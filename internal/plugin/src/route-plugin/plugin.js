@@ -376,6 +376,8 @@
      * pollOnce.
      */
     leaveFlight() {
+      // Our question of the flight left, should it still be open.
+      this.closeDialog();
       this.pending = null;
       this.asked++;
       dropMessages();

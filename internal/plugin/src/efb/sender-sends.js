@@ -123,7 +123,14 @@
      * the pilot changed in it meanwhile; it sets up anew all the same.
      */
     sendNewest() {
-      if (!this.route || this.avionics) {
+      // Not while the button is gone, e.g. as SkyDemonConnect's answer
+      // can't be read: the route kept may no longer be the newest.
+      if (
+        !this.route ||
+        this.avionics ||
+        this.unreadable ||
+        !this.canSend.get()
+      ) {
         return;
       }
       this.withdraw();
@@ -198,9 +205,19 @@
         }
         this.refreshPage();
       };
+      // A fault of the page's is logged: the queue goes on, so that the
+      // next send still goes.
       this.queue = this.queue
         .then(() => this.sendNow(route, pending, flight))
-        .then(done, done);
+        .then(done, done)
+        .catch((e) => {
+          console.error(
+            "[SkyDemonConnect] " +
+              route.name +
+              ": the page not updated after its send: " +
+              errorText(e),
+          );
+        });
       // Send to avionics no longer needed meanwhile.
       this.refreshPage();
       return this.queue;
@@ -375,11 +392,24 @@
     setUpAnew(route) {
       const s = this.setup;
       const ran = s.over || this.setupDone !== "";
-      const why = this.seen.flew
-        ? "the aircraft has flown"
-        : s.whyNot(route, "the set-up is off");
+      // Flown, or away from its start after a set-up, e.g. a route saved
+      // in flight, sent as the pilot does then: nothing to set up, only
+      // logged, but a tap's set-up given up for it. With nothing set up
+      // yet, away from the start it waits as at the start, see below.
+      const flown = this.seen.flew;
+      if (flown || (ran && s.on && !atStart(route))) {
+        const not = flown
+          ? "the aircraft has flown"
+          : "not at the route's start";
+        if (this.notAnew(not, ran)) {
+          this.sayNotAnew(not);
+        }
+        return false;
+      }
+      const why = s.whyNot(route, "the set-up is off");
       if (why) {
         if (ran) {
+          this.notAnew(why, ran);
           this.sayNotAnew(why);
         }
         return !ran;
@@ -391,9 +421,41 @@
       const put = this.loader.putIn;
       const before = put ? put.held : s.noRecord ? null : s.loads;
       const set = !!s.applied || this.setupDone !== "" || s.noRecord;
-      s.anew(route, before, set && !before ? NO_RECORD_WHY : "", ran);
+      s.anew(route, before, set && !before ? NO_RECORD_WHY : "", ran, put);
       this.setupHeld = null;
       return true;
+    }
+
+    /**
+     * Logs that a tap on Send didn't set up the cockpit, anew where one
+     * ran before, ran, for why, and gives up a tap's set-up that would
+     * keep an earlier one, see CockpitSetup.keepsEarlier, waiting for the
+     * avionics' power or about to, without telling: the caller tells, so
+     * that it is said once, as that set-up would give up for the same
+     * reason, see CockpitSetup.setUp. Returns whether one gave up. One
+     * that keeps none waits on, as at the start.
+     * @param {string} why
+     * @param {boolean} ran
+     */
+    notAnew(why, ran) {
+      const s = this.setup;
+      console.log(
+        "[SkyDemonConnect] " +
+          (ran
+            ? "cockpit set-up not started over with the tap: "
+            : "cockpit not set up with the tap: ") +
+          why,
+      );
+      if (!s.keepsEarlier()) {
+        return false;
+      }
+      s.tap = null;
+      const w = s.waiting;
+      if (w && w.renew) {
+        s.giveUp(w, why, true);
+        return true;
+      }
+      return false;
     }
 
     /**
@@ -444,11 +506,19 @@
       // Counted for its flight only, as a new one counts anew.
       const flight = this.flight;
       this.setupsRunning++;
+      // A fault of the page's is logged, not left unhandled.
       const done = () => {
         if (this.flight === flight) {
           this.setupsRunning--;
         }
-        this.refreshPage();
+        try {
+          this.refreshPage();
+        } catch (e) {
+          console.error(
+            "[SkyDemonConnect] the page not updated after the cockpit set-up: " +
+              errorText(e),
+          );
+        }
       };
       return trying
         .then((told) => {

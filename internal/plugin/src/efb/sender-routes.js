@@ -251,6 +251,10 @@
       this.flights++;
       // Its own simFlight, see pollOnce: the first seen is no restart.
       this.simFlight = null;
+      // The flight before's wait for a route plugin, and an answer that
+      // couldn't be read, are of that flight: its own asks anew.
+      this.settleUntil = 0;
+      this.unreadable = false;
       this.first = true;
       this.firstAsk = true;
       // Failed requests of the flight before count for nothing: the route

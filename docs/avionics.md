@@ -56,10 +56,10 @@ you, is only replaced with the route after asking, but for the next route
 of a plan with [several landings](routes.md#routes-with-several-landings), which
 replaces the route flown before it also with the procedures, Direct-Tos
 and holds you added or changed, as there. Should the G1000 outlive a
-flight, e.g. one restarted, also with MSFS's **Restart flight**, which
-SkyDemonConnect tells it, the next one starts over as above, its cockpit
-set-up too: the flight plan the G1000 loads as it starts doesn't count
-as changed.
+flight, e.g. one restarted, the next one starts over as above, its
+cockpit set-up too, see
+[a restarted flight](efb.md#a-restarted-flight): the flight plan the
+G1000 loads as it starts doesn't count as changed.
 
 When something goes wrong, the MFD says so once:
 
@@ -358,8 +358,9 @@ then when it was handed to them, with a green dot: MSFS took it for the
 avionics, which load it if they take routes from the EFB. **Send again**,
 below the status line once tapped, sends it once more, e.g. after the
 flight plan was changed in the avionics. Each tap also sets up the
-cockpit anew, see
-[Anew with a tap](efb.md#cockpit-set-up-at-the-routes-start). In an
+cockpit anew where it can: on the ground at the route's start, not
+taxiing, before the aircraft has flown, see
+[Anew with a tap](efb.md#anew-with-a-tap). In an
 aircraft whose G1000, G3000 or G3X Touch loads the routes, the app sends
 nothing, and says which loads them: the plugin does, the G1000's and the
 G3000's with their altitudes. A route the plugin gave up

@@ -4,6 +4,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { URL } = require("node:url");
+const process = require("node:process");
 const {
   load,
   simVar,
@@ -13227,7 +13228,7 @@ test("Sender: a tap on Send after a set-up sets up anew, everything again, the f
   );
 });
 
-test("Sender: a tap on Send while taxiing or once flown doesn't set up anew: what was set up stays, a notification says why", async () => {
+test("Sender: a tap on Send while taxiing or once flown doesn't set up anew: what was set up stays, a notification says why while taxiing, the log once flown", async () => {
   const box = { route: LEVEL_ROUTE };
   const { s, keys, values, notes } = autopilotSender(box);
   await poll(s);
@@ -13245,17 +13246,15 @@ test("Sender: a tap on Send while taxiing or once flown doesn't set up anew: wha
   assert.deepEqual(keys, [3500]);
   assert.equal(s.setupStatus.get(), AP_SET);
 
-  // Once flown: not either.
+  // Once flown: not either, as no set-up would, which only the log says.
   s.seen = { flew: true, at: null };
+  const told = notes.length;
   s.sendNewest();
   await settle();
   assert.equal(box.sent.length, 3);
   assert.deepEqual(keys, [3500]);
   assert.equal(s.setupStatus.get(), AP_SET);
-  assert.equal(
-    notes[notes.length - 1],
-    "Cockpit not set up anew: the aircraft has flown",
-  );
+  assert.deepEqual(notes.slice(told), ["EDAA-EDBB handed to the avionics"]);
 });
 
 test("Sender: a tap on Send while taxiing before any set-up waits as the set-up does, and sets up once the aircraft stops at the start", async () => {
@@ -14380,4 +14379,312 @@ test("cockpit set-up: a flight the sim restarted between taps knows its own anew
   // Flight 1's own put back: not the aircraft's own in flight 2, left.
   await putBackLate(box, t, 124.85);
   assert.equal(t.values["COM ACTIVE FREQUENCY:2"], 124.85);
+});
+
+test("Sender: a second tap refused while the first waits for the avionics' power says why once", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  const { s, keys, values, notes } = autopilotSender(box);
+  await poll(s);
+  await settle();
+  assert.deepEqual(keys, [3500]);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.ok(s.setup.waiting && s.setup.waiting.renew);
+  values["GROUND VELOCITY"] = 8;
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(
+    notes.filter((n) => /not set up anew/.test(n)),
+    ["Cockpit not set up anew: taxiing"],
+  );
+  // The first tap's is given up: nothing waits to start over.
+  assert.equal(s.setup.waiting, null);
+  assert.equal(s.setupStatus.get(), AP_SET);
+});
+
+test("Sender: a page fault after a send is logged, and the next send still goes", async () => {
+  const box = { route: ROUTE };
+  const { s, logged } = routeSender(box);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  const refresh = s.refreshPage.bind(s);
+  let armed = true;
+  s.refreshPage = () => {
+    if (armed && s.pending === null) {
+      armed = false;
+      throw new Error("a subscriber of the page's threw");
+    }
+    refresh();
+  };
+  let unhandled = 0;
+  const on = () => unhandled++;
+  process.on("unhandledRejection", on);
+  try {
+    s.sendNewest();
+    await settle();
+    assert.equal(box.sent.length, 2);
+    s.sendNewest();
+    await settle();
+  } finally {
+    process.off("unhandledRejection", on);
+  }
+  assert.equal(box.sent.length, 3);
+  assert.equal(unhandled, 0);
+  assert.ok(
+    logged.error.some((l) =>
+      /the page not updated after its send: a subscriber/.test(l),
+    ),
+    logged.error.join("\n"),
+  );
+});
+
+test("Sender: a page fault after the cockpit set-up is logged, not left unhandled", async () => {
+  const { s, logged } = routeSender({ route: ROUTE });
+  await poll(s);
+  s.refreshPage = () => {
+    throw new Error("a subscriber of the page's threw");
+  };
+  await s.saySetup(Promise.resolve(null));
+  assert.equal(s.setupsRunning, 0);
+  assert.ok(
+    logged.error.some((l) =>
+      /the page not updated after the cockpit set-up/.test(l),
+    ),
+  );
+});
+
+for (const nothingBefore of [false, true]) {
+  test(
+    "Sender: a tap on Send in flight, on a route saved in flight, arms no set-up and notifies nothing" +
+      (nothingBefore ? ", nothing set up before" : ""),
+    async () => {
+      const box = { route: LEVEL_ROUTE };
+      const { s, keys, values, notes, logged } = autopilotSender(box);
+      if (!nothingBefore) {
+        await poll(s);
+        await settle();
+        assert.deepEqual(keys, [3500]);
+      }
+      values["SIM ON GROUND"] = 0;
+      values["GROUND VELOCITY"] = 100;
+      values["PLANE ALT ABOVE GROUND"] = 1000;
+      values["PLANE LATITUDE"] = 50.1;
+      await poll(s);
+      values["PLANE LATITUDE"] = 50.2;
+      await poll(s);
+      assert.equal(s.seen.flew, true);
+      box.route = Object.assign({}, LEVEL_ROUTE, {
+        id: "r2",
+        savedAt: Date.now() + 10,
+      });
+      await poll(s);
+      const told = notes.length;
+      const state = s.setup.state;
+      s.sendNewest();
+      await settle();
+      await poll(s);
+      assert.deepEqual(
+        notes.slice(told).filter((n) => !/handed to the avionics/.test(n)),
+        [],
+      );
+      assert.equal(s.setup.waiting, null);
+      assert.equal(s.setup.tap, null);
+      assert.equal(s.setup.state, state);
+      assert.doesNotMatch(s.setupStatus.get(), /not set up/);
+      assert.ok(
+        logged.log.some((l) =>
+          (nothingBefore
+            ? /cockpit not set up with the tap: the aircraft has flown/
+            : /set-up not started over with the tap: the aircraft has flown/
+          ).test(l),
+        ),
+      );
+    },
+  );
+}
+
+test("Sender: a tap on Send away from the route's start arms no set-up, only the log says why", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, values, notes, logged } = autopilotSender(box);
+  await poll(s);
+  await settle();
+  values["PLANE LATITUDE"] = 51;
+  const told = notes.length;
+  s.sendNewest();
+  await settle();
+  assert.deepEqual(notes.slice(told), ["EDAA-EDBB handed to the avionics"]);
+  assert.equal(s.setup.waiting, null);
+  assert.equal(s.setup.tap, null);
+  assert.ok(
+    logged.log.some((l) =>
+      /not started over with the tap: not at the route's start/.test(l),
+    ),
+  );
+});
+
+test("Sender: Load while a tap's set-up waits for the avionics' power is no change of the pilot's", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  const { s, values } = autopilotSender(box);
+  values["ENG COMBUSTION:1"] = 0;
+  values["BRAKE PARKING POSITION"] = 0;
+  values["PAYLOAD STATION WEIGHT:1"] = 0;
+  await poll(s);
+  await settle();
+  values["BRAKE PARKING POSITION"] = 1;
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  assert.ok(s.setup.waiting && s.setup.waiting.renew);
+  // Not offered by what the set-up before said: it sets up anew.
+  assert.equal(s.loadNeeded(), null);
+  await s.loadNewest();
+  await settle();
+  assert.ok(s.loader.putIn);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(s);
+  const fire = box.caught[5000];
+  delete box.caught[5000];
+  if (fire) {
+    fire();
+  }
+  await poll(s);
+  await settle();
+  const lines = s.setupLines.get().join("\n");
+  assert.match(lines, /Fuel and payload/);
+  assert.doesNotMatch(lines, /you changed them since/);
+  assert.equal(s.loadNeeded(), null);
+});
+
+test("Sender: simFlight is of the answer: the same route stays shown as it comes and goes", async () => {
+  const box = { route: Object.assign({}, ROUTE, { simFlight: 1 }) };
+  const { s } = routeSender(box);
+  await poll(s);
+  const shown = s.details.get();
+  box.route = Object.assign({}, ROUTE);
+  await poll(s);
+  assert.equal(s.details.get(), shown);
+  box.route = Object.assign({}, ROUTE, { simFlight: 1 });
+  await poll(s);
+  assert.equal(s.details.get(), shown);
+});
+
+test("Sender: a new flight drops the flight before's wait and unreadable answer", async () => {
+  const { s } = routeSender({ route: ROUTE });
+  await poll(s);
+  s.settleUntil = Date.now() + 60000;
+  s.unreadable = true;
+  s.startFlight();
+  assert.equal(s.settleUntil, 0);
+  assert.equal(s.unreadable, false);
+});
+
+test("Sender: Send does nothing while the route can't be sent, e.g. its answer unreadable", async () => {
+  const box = { route: ROUTE };
+  const { s } = routeSender(box);
+  await poll(s);
+  assert.equal(box.sent.length, 1);
+  s.unreadable = true;
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  s.unreadable = false;
+  s.canSend.set(false);
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  s.canSend.set(true);
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 2);
+});
+
+test("Sender: a tap away from the route's start with nothing set up before waits as at the start, and sets up there", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, keys, values, notes } = autopilotSender(box);
+  // E.g. as MSFS still places the aircraft as the flight starts.
+  values["SIM ON GROUND"] = 0;
+  await poll(s);
+  await settle();
+  assert.deepEqual(keys, []);
+  s.sendNewest();
+  await settle();
+  assert.ok(s.setup.waiting);
+  assert.match(s.setupState.get(), /not at the route's start/);
+  values["SIM ON GROUND"] = 1;
+  await poll(s);
+  await settle();
+  await poll(s);
+  await settle();
+  assert.deepEqual(keys, [3500]);
+  assert.deepEqual(
+    notes.filter((n) => /not set up/.test(n)),
+    [],
+  );
+});
+
+test("Sender: a tap refused keeps a tap's set-up waiting that keeps no earlier one, which sets up once it can", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  await settle();
+  assert.deepEqual(keys, [3500]);
+  // As after a set-up aborted once it had sent values: over, nothing
+  // applied, so that a tap's set-up keeps none.
+  s.setup.applied = null;
+  s.setup.done = false;
+  s.showSetup("", [], null);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  assert.ok(s.setup.waiting && s.setup.waiting.renew);
+  assert.equal(s.setup.keepsEarlier(), false);
+  values["GROUND VELOCITY"] = 8;
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  assert.ok(s.setup.waiting, "given up");
+  values["GROUND VELOCITY"] = 0;
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  for (let i = 0; i < 4; i++) {
+    await poll(s);
+    const fire = box.caught[5000];
+    delete box.caught[5000];
+    if (fire) {
+      fire();
+    }
+    await settle();
+  }
+  assert.equal(s.setup.waiting, null);
+  assert.deepEqual(keys, [3500, 3500]);
+});
+
+test("Sender: a tap in flight gives up a tap's set-up waiting for the avionics' power, and says so once", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  const { s, keys, values, notes } = autopilotSender(box);
+  await poll(s);
+  await settle();
+  assert.deepEqual(keys, [3500]);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.ok(s.setup.waiting && s.setup.waiting.renew);
+  s.seen = { flew: true, at: null };
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.equal(s.setup.waiting, null);
+  assert.deepEqual(
+    notes.filter((n) => /not set up anew/.test(n)),
+    ["Cockpit not set up anew: the aircraft has flown"],
+  );
 });

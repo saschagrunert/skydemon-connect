@@ -165,7 +165,8 @@ Windows holds balloons back while a game runs full screen or Do not
 disturb is on: they are in the notification centre then (Windows key +
 N), and **Open log** has what they told.
 
-In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
+<a id="msfs-menus-and-pause"></a>In MSFS's menus no position is sent
+and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being
 sent, standing still once MSFS's frames stop changing. MSFS 2024's Esc
 menu is no menu to it: the log says `simconnect: pause flags 8`, not
@@ -225,9 +226,11 @@ the ones it saved, left out or dropped:
 - Options this copy was started with, e.g. `-udp`, are saved as
   settings first, where they differ from the defaults and the settings
   can hold them. One given at its default, e.g. `-udp=auto`, removes a
-  setting with another value instead, which the balloon says; until
-  then, the window says Start with MSFS, or Start with Windows, is set
-  up differently.
+  setting with another value instead, which the balloon says. Until
+  then, the window says that Start with MSFS is set up differently, or
+  that Start with Windows "runs this copy without the options it was
+  started with: untick it and save, then tick it again": that box stays
+  ticked meanwhile, as Windows still starts this copy.
 - So are the options of an entry an older version wrote, e.g.
   `-auto -udp=…`. Where the settings have another value for one, that
   option is left out, and the balloon names it.
@@ -711,7 +714,10 @@ An option given goes first, for that start: the [settings](#settings)
 fill in the others. To keep one for every start, also MSFS's, set it in
 **Settings…**, or start the exe with it and tick **Start with MSFS**
 there, which the window then says is set up differently: it saves the
-option as a setting. An entry in `exe.xml` with options, as older
+option as a setting. Where Start with Windows runs this copy, its box
+stays ticked, and the window says it "runs this copy without the
+options it was started with: untick it and save, then tick it again",
+which saves them too. An entry in `exe.xml` with options, as older
 versions wrote, still works, its options going first in MSFS's copy;
 ticking moves them into the settings.
 

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Tells ci.yml's changes job whether an input of the screenshots of the
-# EFB app, and of the bundle, changed since the commit compared with: the
-# base of a pull request, BASE, or the commit before a push, BEFORE. It
-# sets screenshots=true and test-dll=true in GITHUB_OUTPUT then, or when
-# it can't tell, and says why. Run in the checkout, with all its commits,
-# and go.mod's go.
+# EFB app, a page the zip ships, or another input of the bundle changed
+# since the commit compared with: the base of a pull request, BASE, or
+# the commit before a push, BEFORE. It sets screenshots=true, docs=true
+# and test-dll=true in GITHUB_OUTPUT then, or when it can't tell, and
+# says why. The pages alone are zipped cheaply, see make bundle-docs:
+# they need neither the SDK nor the DLL's test. Run in the checkout,
+# with all its commits, and go.mod's go.
 set -eo pipefail
 
 # check_screenshots says why, and sets the output.
@@ -20,9 +22,16 @@ test_dll() {
   exit 0
 }
 
-# both says why for both, and ends the script.
-both() {
+# check_docs says why, and sets the output.
+check_docs() {
+  echo "$1: the shipped pages are zipped alone"
+  echo docs=true >> "$GITHUB_OUTPUT"
+}
+
+# all says why for all three, and ends the script.
+all() {
   check_screenshots "$1"
+  check_docs "$1"
   test_dll "$1"
 }
 
@@ -40,13 +49,13 @@ case "$GITHUB_EVENT_NAME" in
   pull_request) from=$BASE ;;
   *) from= ;;
 esac
-[[ -n "$from" ]] || both "no commit to compare with"
+[[ -n "$from" ]] || all "no commit to compare with"
 # Without renames, a file moved out of an input folder counts; unquoted,
 # a path of other than ASCII matches.
 files=$(git -c core.quotepath=off diff --no-renames --name-only "$from" HEAD) ||
-  both "no diff to $from, e.g. after a forced push"
+  all "no diff to $from, e.g. after a forced push"
 makefile=$(git diff "$from" HEAD -- Makefile) ||
-  both "no diff to $from, e.g. after a forced push"
+  all "no diff to $from, e.g. after a forced push"
 
 # The inputs of the screenshots: the EFB app's script, what renders it,
 # with its states, stand-ins and font, the images committed, Playwright's
@@ -63,22 +72,32 @@ else
   echo "No input of the screenshots changed: they aren't checked"
 fi
 
+# The pages the zip ships, or the Makefile, which lists and zips them:
+# zipped alone, which is cheap. Should make fail, all of it is checked.
+shipped=$(make -s bundle-files) || all "::warning::make bundle-files failed"
+docs=$(printf '%s\n' "$shipped" Makefile .github/workflows/ci.yml tools/ci/changes.sh)
+if changed "$docs" "$files"; then
+  check_docs "a page the zip ships, or the Makefile, changed"
+else
+  echo "No page the zip ships changed: they aren't zipped alone"
+fi
+
 module=$(go list -m) || test_dll "::warning::go list -m failed"
 packages=$(for goos in linux windows; do
   GOOS=$goos go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' \
     ./internal/places/genplaces ./internal/zipfiles ./internal/simconnect || exit
 done) || test_dll "::warning::go list -deps failed"
-shipped=$(make -s bundle-files) || test_dll "::warning::make bundle-files failed"
 # Files, and folders ending in /, of the checkout, with the workflows and
-# this script, which decide whether the DLL is tested.
+# this script, which decide whether the DLL is tested: not the pages the
+# zip ships, see above.
 inputs=$(
   while read -r p; do echo "${p#"$module"/}/"; done <<<"$packages"
-  printf '%s\n' "$shipped" go.mod .github/workflows/ci.yml .github/workflows/simconnect-dll.yml \
+  printf '%s\n' go.mod .github/workflows/ci.yml .github/workflows/simconnect-dll.yml \
     tools/ci/changes.sh
 )
 echo "Inputs of the bundle:"
 sort -u <<<"$inputs"
-pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES|NOTICE|LICENSE|README|docs/)'
+pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES)'
 # No pipes into grep -q: under pipefail, a writer cut off by SIGPIPE would
 # fail the test.
 if changed "$inputs" "$files" || grep -qE "$pins" <<<"$makefile"; then

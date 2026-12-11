@@ -212,18 +212,24 @@ define check_sha256
 	fi
 endef
 
-# verify_checksum checks a downloaded tool against the SHA-256 checksum
-# pinned for the current OS and architecture; without one, it says to
-# install the tool and run the target with it, the third argument.
+# need_checksum fails before a tool's download without a SHA-256
+# checksum pinned for it on the current OS and architecture, and says to
+# install the tool and run the target with it, the second argument.
 # Usage:
-#   $(call verify_checksum,file,TOOL,make lint GOLANGCI_LINT=golangci-lint)
-define verify_checksum
-	if [ -z "$($(2)_SHA256_$(HOST_OS)_$(HOST_ARCH))" ]; then \
-		echo "ERROR: no pinned SHA-256 checksum for $(2) on $(HOST_OS)/$(HOST_ARCH);" \
-			"install it and run $(3)" >&2; \
-		rm -f "$(1)"; \
+#   $(call need_checksum,TOOL,make lint GOLANGCI_LINT=golangci-lint)
+define need_checksum
+	if [ -z "$($(1)_SHA256_$(HOST_OS)_$(HOST_ARCH))" ]; then \
+		echo "ERROR: no pinned SHA-256 checksum for $(1) on $(HOST_OS)/$(HOST_ARCH);" \
+			"install it and run $(2)" >&2; \
 		exit 1; \
-	fi; \
+	fi
+endef
+
+# verify_checksum checks a downloaded tool against the SHA-256 checksum
+# pinned for the current OS and architecture, see need_checksum.
+# Usage:
+#   $(call verify_checksum,file,TOOL)
+define verify_checksum
 	$(call check_sha256,$(1),$($(2)_SHA256_$(HOST_OS)_$(HOST_ARCH)))
 endef
 
@@ -267,11 +273,15 @@ bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the p
 # takes from make bundle-files. Those in docs keep their folder, so that
 # the README's links to them work: every page there, so that a new one
 # ships too, and release.yml's notes link each, which internal/update's
-# tests check. docs/development.md is for developers and stays out: the
-# shipped pages link it on GitHub. So do the screenshots, see make
-# screenshots, which would make each update's download larger by a
-# tenth: the shipped pages show their alt texts, GitHub the images.
-BUNDLE_FILES = README.md $(filter-out docs/development.md,$(sort $(wildcard docs/*.md))) \
+# tests check. Those git tracks, so that a page not committed yet stays
+# out; all there are outside a checkout. docs/development.md is for
+# developers and stays out: the shipped pages link it on GitHub. So do
+# the screenshots, see make screenshots, which would make each update's
+# download larger by a tenth: the shipped pages show their alt texts,
+# GitHub the images.
+BUNDLE_DOCS := $(shell git ls-files ':(glob)docs/*.md' 2>/dev/null)
+BUNDLE_FILES = README.md \
+	$(filter-out docs/development.md,$(sort $(or $(BUNDLE_DOCS),$(wildcard docs/*.md)))) \
 	LICENSE NOTICE.md
 
 # The entries get SOURCE_DATE_EPOCH, or else the commit's time, so the same
@@ -291,6 +301,15 @@ $(BUNDLE): $(BINARY) $(SDK_DIR)/SimConnect.dll $(PLACES) $(BUNDLE_FILES)
 bundle-files:
 	@printf '%s\n' $(BUNDLE_FILES)
 
+.PHONY: bundle-docs
+# The files of the checkout that the zip ships, zipped alone as make
+# bundle zips them, for ci.yml's docs job: a change to them alone needs
+# neither the SDK nor the DLL's test.
+bundle-docs:
+	@mkdir -p $(BUILD_DIR)
+	$(HOST_GO) run ./internal/zipfiles $(BUILD_DIR)/docs.zip "$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}" \
+		$(foreach f,$(BUNDLE_FILES),$(if $(findstring /,$(f)),$(f)=$(f),$(f)))
+
 # The SDK installer is an MSI with external cabinets; msiextract unpacks
 # all of it, of which two files are kept.
 # The download is kept on a checksum mismatch, so that a bump needs it once.
@@ -298,6 +317,8 @@ $(SDK_DIR)/SimConnect.dll:
 	@for tool in curl unzip msiextract; do \
 		command -v $$tool >/dev/null || { echo "ERROR: make bundle needs $$tool" >&2; exit 1; }; \
 	done
+	@[ -n "$(SDK_SHA256)" ] && [ -n "$(EULA_SHA256)" ] && [ -n "$(SIMCONNECT_SHA256)" ] || \
+		{ echo "ERROR: SDK_SHA256, EULA_SHA256 and SIMCONNECT_SHA256 must be pinned" >&2; exit 1; }
 	rm -rf $(SDK_DIR)/msi $(SDK_DIR)/files
 	mkdir -p $(SDK_DIR)/msi
 	[ -f $(SDK_DIR)/sdk.zip ] || curl -sSfL --retry 3 -o $(SDK_DIR)/sdk.zip.part "$(SDK_URL)"
@@ -451,10 +472,11 @@ golangci-lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Check the pinned gol
 
 # Windows releases are zips, see unpack.
 $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):
+	@$(call need_checksum,GOLANGCI_LINT,make lint or make golangci-lint with GOLANGCI_LINT=golangci-lint)
 	@mkdir -p $(BUILD_DIR)
 	curl -sSfL --retry 3 -o $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE) \
 		https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH).$(GOLANGCI_LINT_ARCHIVE)
-	$(call verify_checksum,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),GOLANGCI_LINT,make lint or make golangci-lint with GOLANGCI_LINT=golangci-lint)
+	$(call verify_checksum,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),GOLANGCI_LINT)
 	$(call unpack,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH)/golangci-lint$(EXE))
 	mv $(BUILD_DIR)/golangci-lint$(EXE) $@
 	rm $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE)
@@ -586,10 +608,11 @@ actionlint: $(BUILD_DIR)/actionlint$(EXE) $(filter $(BUILD_DIR)/%,$(SHELLCHECK))
 # Windows', a zip of its amd64 exe alone, which has neither.
 SHELLCHECK_PLATFORM := $(if $(filter windows,$(HOST_OS)),,$(HOST_OS).$(if $(filter arm64,$(HOST_ARCH)),aarch64,x86_64).)
 $(BUILD_DIR)/shellcheck-$(SHELLCHECK_VERSION)$(EXE):
+	@$(call need_checksum,SHELLCHECK,make actionlint SHELLCHECK=shellcheck)
 	@mkdir -p $(BUILD_DIR)
 	curl -sSfL --retry 3 -o $(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE) \
 		https://github.com/koalaman/shellcheck/releases/download/v$(SHELLCHECK_VERSION)/shellcheck-v$(SHELLCHECK_VERSION).$(SHELLCHECK_PLATFORM)$(SHELLCHECK_ARCHIVE)
-	$(call verify_checksum,$(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE),SHELLCHECK,make actionlint SHELLCHECK=shellcheck)
+	$(call verify_checksum,$(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE),SHELLCHECK)
 	$(call unpack,$(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE),$(if $(filter windows,$(HOST_OS)),shellcheck.exe,shellcheck-v$(SHELLCHECK_VERSION)/shellcheck))
 	mv $(BUILD_DIR)/shellcheck$(EXE) $@
 	rm $(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE)
@@ -601,10 +624,11 @@ typos: $(filter $(BUILD_DIR)/%,$(TYPOS)) ## Check the spelling with typos, as _t
 # The archives name the platform as Rust does.
 TYPOS_PLATFORM := $(if $(filter arm64,$(HOST_ARCH)),aarch64,x86_64)-$(if $(filter windows,$(HOST_OS)),pc-windows-msvc,$(if $(filter darwin,$(HOST_OS)),apple-darwin,unknown-linux-musl))
 $(BUILD_DIR)/typos-$(TYPOS_VERSION)$(EXE):
+	@$(call need_checksum,TYPOS,make typos TYPOS=typos)
 	@mkdir -p $(BUILD_DIR)
 	curl -sSfL --retry 3 -o $(BUILD_DIR)/typos.$(TYPOS_ARCHIVE) \
 		https://github.com/crate-ci/typos/releases/download/v$(TYPOS_VERSION)/typos-v$(TYPOS_VERSION)-$(TYPOS_PLATFORM).$(TYPOS_ARCHIVE)
-	$(call verify_checksum,$(BUILD_DIR)/typos.$(TYPOS_ARCHIVE),TYPOS,make typos TYPOS=typos)
+	$(call verify_checksum,$(BUILD_DIR)/typos.$(TYPOS_ARCHIVE),TYPOS)
 	$(call unpack,$(BUILD_DIR)/typos.$(TYPOS_ARCHIVE),$(if $(filter windows,$(HOST_OS)),typos.exe,./typos))
 	mv $(BUILD_DIR)/typos$(EXE) $@
 	rm $(BUILD_DIR)/typos.$(TYPOS_ARCHIVE)

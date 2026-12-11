@@ -389,6 +389,55 @@
     }
 
     /**
+     * Closes the G1000's dialog where it still asks our question, as
+     * its flight is left, see leaveFlight, also one a load at the start
+     * left open: its LOAD would load nothing then, as the question was
+     * of the flight before. Told by the dialog's input, which is ours,
+     * dialogInput, while it asks our question. Not the G1000's own
+     * question, nor with a view service that doesn't tell, see
+     * dialogBusy; the G3000 and the G3X Touch end theirs with the
+     * flight.
+     */
+    closeDialog() {
+      const views = this.binder.viewService;
+      const key = views && views.activeViewKey;
+      const active = views && views.activeView;
+      if (
+        this.avionics.ask ||
+        !this.dialogInput ||
+        !views ||
+        typeof views.closeActiveView !== "function" ||
+        !key ||
+        typeof key.get !== "function" ||
+        key.get() !== G1000_DIALOG ||
+        !active ||
+        typeof active.get !== "function"
+      ) {
+        return;
+      }
+      const dialog = active.get();
+      const input = dialog && dialog.inputData;
+      if (
+        !input ||
+        typeof input.get !== "function" ||
+        input.get() !== this.dialogInput
+      ) {
+        return;
+      }
+      try {
+        views.closeActiveView();
+        console.log(
+          "[SkyDemonConnect] the question of the flight before closed",
+        );
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] the question of the flight before not closed: " +
+            errorText(e),
+        );
+      }
+    }
+
+    /**
      * Asks about route again, and returns whether it did, where the G1000
      * took its dialog for a question of its own: that drops our handlers,
      * so that neither the answer nor the dialog's closing came, and

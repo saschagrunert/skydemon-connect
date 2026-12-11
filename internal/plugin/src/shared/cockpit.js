@@ -619,9 +619,16 @@
   /**
    * A cockpit set-up to start over with a tap on Send, see
    * CockpitSetup.anew: before and loadsNot, what its fuel and payload are
-   * loaded by, see CockpitSetup.loadsBefore and loadsNot; told, that its
-   * wait for the avionics' power was logged.
-   * @typedef {{ before: { gallons: number, lbs: number } | null, loadsNot: string, told?: boolean }} SetupRenew
+   * loaded by, see CockpitSetup.loadsBefore and loadsNot; put, what the
+   * app had last put in as it was tapped, see CockpitSetup.putIn; told,
+   * that its wait for the avionics' power was logged.
+   * @typedef {{ before: { gallons: number, lbs: number } | null, loadsNot: string, put?: LoadsPut | null, told?: boolean }} SetupRenew
+   */
+
+  /**
+   * What the EFB app last put in, see its Loader.putIn: held, what the
+   * aircraft held right after.
+   * @typedef {{ held: { gallons: number, lbs: number } }} LoadsPut
    */
 
   /**
@@ -718,6 +725,11 @@
       /** @type {(why: string) => void} */
       this.onNotAnew = (why) =>
         console.log("[SkyDemonConnect] Cockpit not set up anew: " + why);
+      // putIn: what the EFB app last put in, see its Loader.putIn, null
+      // for nothing, also in a route plugin: a tap's set-up loads by it
+      // where the app put them in after the tap, see byRenew.
+      /** @type {() => LoadsPut | null} */
+      this.putIn = () => null;
       this.reset();
     }
 
@@ -888,6 +900,10 @@
       /** @type {{ gallons: number, lbs: number } | null} */
       this.loadsBefore = null;
       this.loadsNot = "";
+      // loadsPut: what the app had put in as the tap that gave
+      // loadsBefore was made, see byRenew, undefined for none of a tap.
+      /** @type {LoadsPut | null | undefined} */
+      this.loadsPut = undefined;
       // noRecord: a set-up ran with loadsNot, so that what the aircraft
       // holds since is the pilot's, not a record to load by: a tap or a
       // load again after it loads none either, until the app puts them
@@ -943,15 +959,30 @@
      * @param {{ gallons: number, lbs: number } | null} before
      * @param {string} loadsNot
      * @param {boolean} ran
+     * @param {LoadsPut | null} [put] what the app had last put in, see
+     * putIn: one put in after it, e.g. with Load while the set-up waits
+     * for the avionics' power, is no change of the pilot's, see byRenew.
      */
-    anew(route, before, loadsNot, ran) {
+    anew(route, before, loadsNot, ran, put) {
       const w = this.waiting;
       const earlier = (this.tap && this.tap.renew) || (w && w.renew);
       this.tap = {
         id: route.id,
-        renew: earlier || { before, loadsNot },
+        renew: earlier || { before, loadsNot, put: put || null },
         anew: ran,
       };
+    }
+
+    /**
+     * Takes renew, a tap's, see anew, for the fuel and payload of the
+     * next set-up: loadsBefore and loadsNot, but what the app put in
+     * after the tap where it did, as the set-up computes its plan.
+     * @param {SetupRenew} renew
+     */
+    byRenew(renew) {
+      this.loadsBefore = renew.before;
+      this.loadsNot = renew.loadsNot;
+      this.loadsPut = renew.put || null;
     }
 
     /**
@@ -973,8 +1004,7 @@
       this.latest = null;
       this.againFor = null;
       this.againWhy = "";
-      this.loadsBefore = renew.before;
-      this.loadsNot = renew.loadsNot;
+      this.byRenew(renew);
     }
 
     /**
@@ -991,11 +1021,13 @@
     /**
      * Gives up the set-up of w, the route waiting, to start over with a
      * tap on Send, see anew, as why, e.g. "taxiing", says: what was set up
-     * stays, and so does state; onNotAnew is told.
+     * stays, and so does state; onNotAnew is told, unless silent, as a
+     * tap after it told why already.
      * @param {SetupFor} w
      * @param {string} why
+     * @param {boolean} [silent]
      */
-    giveUp(w, why) {
+    giveUp(w, why, silent) {
       if (this.waiting === w) {
         this.waiting = null;
       }
@@ -1007,7 +1039,9 @@
           why +
           "; what was set up stays",
       );
-      this.onNotAnew(why);
+      if (!silent) {
+        this.onNotAnew(why);
+      }
     }
 
     /**
@@ -1109,8 +1143,7 @@
       if (tap && !tap.anew) {
         // None set up in this flight yet: as at the start, by the tap's
         // fuel and payload.
-        this.loadsBefore = tap.renew.before;
-        this.loadsNot = tap.renew.loadsNot;
+        this.byRenew(tap.renew);
       }
       const renew = tap && tap.anew ? tap.renew : null;
       // Once a flight: what the pilot set since stays, but what the
@@ -1424,8 +1457,7 @@
           // the flight's first, as this one set nothing.
           this.supersededLog(w);
           this.over = false;
-          this.loadsBefore = again.renew.before;
-          this.loadsNot = again.renew.loadsNot;
+          this.byRenew(again.renew);
           delete again.renew;
           return null;
         }
@@ -1459,6 +1491,14 @@
       navaidSteps(found, steps, skipped);
       /** @type {ReturnType<typeof loadsPlan>} */
       let plan = null;
+      // Put in by the app after the tap, e.g. with Load while the set-up
+      // waited for the avionics' power: no change of the pilot's.
+      const put = this.putIn();
+      if (this.loadsPut !== undefined && put && put !== this.loadsPut) {
+        this.loadsBefore = put.held;
+        this.loadsNot = "";
+      }
+      this.loadsPut = undefined;
       if (this.loadsNot) {
         skipped.push("Fuel and payload not loaded: " + this.loadsNot);
         this.noRecord = true;
