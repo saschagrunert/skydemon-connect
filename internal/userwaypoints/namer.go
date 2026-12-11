@@ -67,7 +67,7 @@ func NewNamer(dir string, l *log.Logger) *Namer {
 // or deleted, and when a file that couldn't be read is due to be read
 // again.
 func (n *Namer) State() string {
-	files, err := n.files()
+	files, _, err := n.files()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -181,7 +181,7 @@ func (n *Namer) nameOf(i int, p *route.Point) (route.Name, string) {
 // readIfChanged reads the files again if they changed since they were
 // read, and logs what it read; with mu held.
 func (n *Namer) readIfChanged() {
-	files, err := n.files()
+	files, skipped, err := n.files()
 
 	if n.read && n.stateLocked(files, err) == n.state {
 		return
@@ -220,6 +220,11 @@ func (n *Namer) readIfChanged() {
 	if len(read) > 0 {
 		n.log.Printf("route: names of your user waypoints in SkyDemon on: %s, in %s",
 			strings.Join(read, ", "), n.dir)
+	}
+
+	if skipped > 0 {
+		n.log.Printf("route: user waypoints: %d more *%s in %s not read: %d files at most",
+			skipped, Ext, n.dir, maxFiles)
 	}
 
 	n.retryLater(failed)
@@ -285,19 +290,32 @@ type file struct {
 }
 
 // files are the folder's files of user waypoints, by name, at most
-// maxFiles of them.
-func (n *Namer) files() ([]file, error) {
+// maxFiles of them, and how many more there are, left out.
+func (n *Namer) files() ([]file, int, error) {
 	entries, err := os.ReadDir(n.dir)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	var out []file
+	var (
+		out     []file
+		skipped int
+	)
 
 	for _, entry := range entries {
 		// Not IsRegular: in a Documents folder synced by OneDrive the files
 		// are reparse points, which Go reports as irregular.
 		if !strings.HasSuffix(strings.ToLower(entry.Name()), Ext) {
+			continue
+		}
+
+		if entry.IsDir() {
+			continue
+		}
+
+		if len(out) == maxFiles {
+			skipped++
+
 			continue
 		}
 
@@ -309,13 +327,9 @@ func (n *Namer) files() ([]file, error) {
 		out = append(out, file{
 			name: entry.Name(), size: info.Size(), mod: info.ModTime().UnixNano(),
 		})
-
-		if len(out) == maxFiles {
-			break
-		}
 	}
 
-	return out, nil
+	return out, skipped, nil
 }
 
 // readFile reads the user waypoints of the file at path.

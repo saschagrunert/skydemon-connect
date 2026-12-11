@@ -8,8 +8,8 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/pln"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
-	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // Texts of Save route for MSFS.
@@ -77,7 +77,7 @@ func (link *serverLink) saveMSFSPlan(dir func() (string, error)) (string, string
 	if err != nil {
 		link.log.Printf("route: flight plan for MSFS: %v", err)
 
-		return noMSFSPlanText + win.FullStop(err), "", true
+		return noMSFSPlanText + prose.FullStop(err), "", true
 	}
 
 	folder, err := dir()
@@ -93,7 +93,7 @@ func (link *serverLink) saveMSFSPlan(dir func() (string, error)) (string, string
 	if err != nil {
 		link.log.Printf("route: flight plan for MSFS: %v", err)
 
-		return msfsFailedText + win.FullStop(err) + blockedText(err, folder, link.docs), "", true
+		return msfsFailedText + prose.FullStop(err) + blockedText(err, folder, link.docs), "", true
 	}
 
 	link.log.Printf("route: %q for MSFS as %s, %s", plan.Name, filepath.Join(folder, name),

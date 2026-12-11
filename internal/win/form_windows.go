@@ -7,9 +7,14 @@ import (
 	"fmt"
 	"slices"
 	"unsafe"
+
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
-var procEnableWindow = user32.NewProc("EnableWindow")
+var (
+	procEnableWindow = user32.NewProc("EnableWindow")
+	procGetFocus     = user32.NewProc("GetFocus")
+)
 
 // Messages of the form's controls.
 const (
@@ -148,7 +153,7 @@ func (box *formBox) ok(hwnd uintptr) {
 			copy(box.f.Groups[g].Fields, before[g])
 		}
 
-		box.tell(hwnd, Sentence(err))
+		box.tell(hwnd, prose.Sentence(err))
 
 		if wrong, ok := errors.AsType[*FieldError](err); ok {
 			if id, found := box.idOf(wrong.Field); found {
@@ -219,18 +224,26 @@ func (box *formBox) idOf(field *FormField) (uint16, bool) {
 }
 
 // click runs Click, while the window, disabled meanwhile, stays open, and
-// tells its error.
+// tells its error. The control that had the focus gets it back: disabling
+// the window takes it away, and enabling it again doesn't give it back,
+// which would leave the keyboard without one.
 func (box *formBox) click(hwnd uintptr) {
 	if box.f.Click == nil {
 		return
 	}
 
+	focus, _, _ := procGetFocus.Call()
+
 	_, _, _ = procEnableWindow.Call(hwnd, 0)
 	err := box.f.Click()
 	_, _, _ = procEnableWindow.Call(hwnd, 1)
 
+	if focus != 0 {
+		_, _, _ = procSetFocus.Call(focus)
+	}
+
 	if err != nil {
-		box.tell(hwnd, Sentence(err))
+		box.tell(hwnd, prose.Sentence(err))
 	}
 }
 

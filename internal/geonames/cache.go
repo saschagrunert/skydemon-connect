@@ -12,13 +12,13 @@ import (
 )
 
 const (
-	// FreshFor is how long a country's places are used without fetching
+	// freshFor is how long a country's places are used without fetching
 	// them again, as openAIP's: GeoNames' change little. After it they
 	// are still used, but fetched again.
-	FreshFor = 28 * 24 * time.Hour
-	// KeepFor is how long after they were fetched a country's places are
+	freshFor = 28 * 24 * time.Hour
+	// keepFor is how long after they were fetched a country's places are
 	// deleted by Prune: those not used for that long likely won't be soon.
-	KeepFor  = 90 * 24 * time.Hour
+	keepFor  = 90 * 24 * time.Hour
 	cacheExt = ".bin.gz"
 )
 
@@ -35,7 +35,7 @@ type Cache struct {
 // NewCache returns a cache in dir, which it creates when needed; "" keeps
 // nothing.
 func NewCache(dir string) *Cache {
-	return &Cache{files: diskcache.New(dir, cacheExt, KeepFor), now: time.Now, load: places.Load}
+	return &Cache{files: diskcache.New(dir, cacheExt, keepFor), now: time.Now, load: places.Load}
 }
 
 // Get is a country's places as kept, and when they were fetched; false
@@ -102,7 +102,7 @@ func (c *Cache) Downloads() string {
 	return dir
 }
 
-// Prune deletes the countries' places fetched more than KeepFor ago, by
+// Prune deletes the countries' places fetched more than keepFor ago, by
 // their files' modification time, and downloads and files of places
 // being written left over, and returns how many. See diskcache.Dir.Prune.
 func (c *Cache) Prune() int { return c.files.Prune(c.now(), downloads) }

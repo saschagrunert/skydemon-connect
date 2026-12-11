@@ -78,10 +78,13 @@ release, so please check with the latest one.
 - With the TDS GTNXi installed, it writes the route to
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, and its points' names and positions as
   `user.wpt` to `%PROGRAMDATA%\TDS\GTNXi`, folders other users of the PC
-  can read. When it runs as administrator, e.g. started by MSFS run as
-  administrator, or can't tell whether it does, it writes there only if,
-  checked before each write, no folder on the way is a link, such as a
-  junction, and no other user may replace or delete the folders below
+  can read. It writes there only if, checked before each write, no
+  folder on the way is a link, such as a junction, which another user
+  could make in `%PROGRAMDATA%` to lead the files into a folder only you
+  may write to, and holds the folder open while it writes, see below.
+  When it runs as administrator, e.g. started by MSFS run as
+  administrator, or can't tell whether it does, it also checks that no
+  other user may replace or delete the folders below
   `%PROGRAMDATA%`, or what is in them, by their owner or their
   permissions, e.g. one an administrator made that lets Users modify it,
   so that another user can't swap one for a link that leads the file
@@ -243,7 +246,19 @@ headers the plugins read and its body. See
 - **Another Windows user**, or their copy of SkyDemonConnect, listening
   on `127.0.0.1:49080` is another program as above. They can read the
   token too where MSFS keeps its packages outside your user folder, e.g.
-  on another drive, as `UserCfg.opt` tells.
+  on another drive, as `UserCfg.opt` tells. The token stays the guard
+  against them. Besides, SkyDemonConnect closes a connection, logged,
+  whose process Windows' list of processes says runs in another Windows
+  session, e.g. switched to or over Remote Desktop: that stops casual use
+  from another session, e.g. its plugins asking for the route, but not a
+  user who sets out to get past it. It serves the connection, logged once
+  for the process, where Windows doesn't tell its process, e.g. as it
+  closed meanwhile, or names its own, the idle or System process, or
+  the list doesn't hold it, e.g. as the process
+  that opened it ended and left the socket to another, which such a user
+  can arrange. Not refused either is another user's program in the same
+  session, e.g. one run with `runas`, nor one of yours run as
+  administrator, e.g. MSFS.
 - **The network** can't reach it: it listens on `127.0.0.1` only.
 
 A SkyDemonConnect from before the token, which proves nothing, or from

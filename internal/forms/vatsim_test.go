@@ -782,6 +782,12 @@ func TestIFRLevels(t *testing.T) {
 			item15: "N0100F065 DCT 4510N01100E", alt: "6500",
 		},
 		{
+			// Rounded to the nearest hundred feet.
+			name:   "rounded",
+			legs:   `<RhumbLineRoute To="N451000.00 E0110000.00" Level="2450" />`,
+			item15: "N0100A025 DCT", alt: "2450",
+		},
+		{
 			name:   "none",
 			legs:   `<RhumbLineRoute To="N451000.00 E0110000.00" />`,
 			item15: "N0100A000 DCT", alt: "",

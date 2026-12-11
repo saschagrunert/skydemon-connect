@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
-	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // Texts of Import latest SimBrief plan.
@@ -119,12 +119,12 @@ func fetchFailedText(err error) string {
 		return "SimBrief doesn't know your SimBrief user: check the username or pilot ID in " +
 			"Settings… in the tray menu."
 	case errors.Is(err, simbrief.ErrRefused):
-		return win.FullStop(err)
+		return prose.FullStop(err)
 	case errors.Is(err, simbrief.ErrUnreachable):
 		return unreachableText
 	}
 
-	return "Couldn't get your latest plan from SimBrief: " + win.FullStop(err)
+	return "Couldn't get your latest plan from SimBrief: " + prose.FullStop(err)
 }
 
 // savedText is what to tell of plan saved as the file name, with notes:
@@ -267,7 +267,7 @@ func alternateText(plan *simbrief.Plan, found bool) string {
 	if alt == nil {
 		if altErr, ok := errors.AsType[*simbrief.AlternateError](plan.AlternateErr); ok {
 			return " The alternate " + orZZZZ(altErr.Ident) + " is left out: " +
-				win.FullStop(altErr.Err)
+				prose.FullStop(altErr.Err)
 		}
 
 		return ""

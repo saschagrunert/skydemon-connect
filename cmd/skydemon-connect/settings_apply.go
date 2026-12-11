@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -32,7 +33,7 @@ func (a *applied) add(what string, live bool) {
 }
 
 // fail notes err, of a change not made, for the box.
-func (a *applied) fail(err error) { a.boxes = append(a.boxes, win.Sentence(err)) }
+func (a *applied) fail(err error) { a.boxes = append(a.boxes, prose.Sentence(err)) }
 
 // fileChange is a change of the settings file: the setting, and what is
 // done once it is saved, which returns what changed and whether at once.

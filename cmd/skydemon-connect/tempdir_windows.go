@@ -4,7 +4,8 @@ package main
 
 import (
 	"os"
-	"syscall"
+
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // tempDirs is the temporary folder, as %TEMP% names it, often with short
@@ -20,22 +21,13 @@ func tempDirs() []string {
 	return []string{temp, long}
 }
 
-// longName is path with long names, e.g. C:\Users\Administrator\... of
-// C:\Users\ADMINI~1\..., and whether Windows told it: path must be there.
+// longName is path with long names, see win.LongPath, and whether Windows
+// told it: path itself if it didn't.
 func longName(path string) (string, bool) {
-	p, err := syscall.UTF16PtrFromString(path)
+	long, err := win.LongPath(path)
 	if err != nil {
 		return path, false
 	}
 
-	const size = syscall.MAX_PATH
-
-	buf := make([]uint16, size)
-
-	n, err := syscall.GetLongPathName(p, &buf[0], size)
-	if err != nil || n == 0 || n >= size {
-		return path, false
-	}
-
-	return syscall.UTF16ToString(buf[:n]), true
+	return long, true
 }

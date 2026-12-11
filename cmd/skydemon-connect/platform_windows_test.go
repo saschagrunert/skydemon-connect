@@ -123,8 +123,9 @@ func TestNotStartedLogged(t *testing.T) {
 	}
 }
 
-// Only a copy run as administrator checks the GTN's folder before writing
-// there: one of this user's is safe, one below a junction isn't.
+// Every copy checks the GTN's folder before writing there, one run as
+// administrator also its owners: one of this user's is safe, one below a
+// junction isn't.
 func TestGTNCheckOf(t *testing.T) {
 	t.Parallel()
 
@@ -136,25 +137,18 @@ func TestGTNCheckOf(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if gtnCheckOf(false, programData) != nil {
-		t.Error("checked without running as administrator")
-	}
-
-	check := gtnCheckOf(true, programData)
-	if check == nil {
-		t.Fatal("not checked as administrator")
-	}
-
-	err = check(fpl)
-	if err != nil {
-		t.Errorf("this user's folder: %v", err)
-	}
-
 	linked := linkedProgramData(t, programData)
 
-	err = gtnCheckOf(true, linked)(filepath.Join(linked, "TDS", "GTNXi", "FPL"))
-	if !errors.Is(err, gtn.ErrLinked) {
-		t.Errorf("below a junction: %v", err)
+	for _, elevated := range []bool{false, true} {
+		err = gtnCheckOf(elevated, programData)(fpl)
+		if err != nil {
+			t.Errorf("elevated %v: this user's folder: %v", elevated, err)
+		}
+
+		err = gtnCheckOf(elevated, linked)(filepath.Join(linked, "TDS", "GTNXi", "FPL"))
+		if !errors.Is(err, gtn.ErrLinked) {
+			t.Errorf("elevated %v: below a junction: %v", elevated, err)
+		}
 	}
 }
 
@@ -201,9 +195,9 @@ func linkedProgramData(t *testing.T, programData string) string {
 	return linked
 }
 
-// A start checks the GTN's folder before each write when it runs as
-// administrator, or can't tell, as on CI: a %PROGRAMDATA% whose TDS is a
-// junction gets no plan then. Not parallel: it sets %PROGRAMDATA%.
+// A start checks the GTN's folder before each write, run as administrator
+// or not: a %PROGRAMDATA% whose TDS is a junction gets no plan. Not
+// parallel: it sets %PROGRAMDATA%.
 func TestStartWatchedChecksGTN(t *testing.T) {
 	programData := t.TempDir()
 	fpl := filepath.Join(programData, "TDS", "GTNXi", "FPL")
@@ -244,12 +238,9 @@ func TestStartWatchedChecksGTN(t *testing.T) {
 	<-written
 	r.stop()
 
-	checked := win.ElevatedOrUnknown()
-
 	_, err = os.Stat(filepath.Join(fpl, gtn.Name+".gfp"))
-	if (err == nil) == checked ||
-		strings.Contains(logs.String(), "not written as administrator") != checked {
-		t.Errorf("checked %v: plan %v; log:\n%s", checked, err, logs.String())
+	if err == nil || !strings.Contains(logs.String(), "not written: the folder isn't safe") {
+		t.Errorf("plan %v; log:\n%s", err, logs.String())
 	}
 }
 

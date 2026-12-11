@@ -103,6 +103,29 @@ func (s *Server) look() {
 	}
 }
 
+// waitLooks waits for the look running, if one is, for up to wait: Serve
+// returns once it ended, so that it doesn't read the folder, or log, as
+// the app ends or an update replaces its files, but not later than wait
+// for a read that hangs. A look started meanwhile, e.g. by the tray's
+// Status, isn't waited for.
+func (s *Server) waitLooks(wait time.Duration) {
+	s.looks.mu.Lock()
+	running := s.looks.running
+	s.looks.mu.Unlock()
+
+	if running == nil {
+		return
+	}
+
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+
+	select {
+	case <-running:
+	case <-timer.C:
+	}
+}
+
 // runLook is the look of look's goroutine, done closed once it ended: it
 // is logged once should it run longer than slowAfter, with what it reads,
 // and as it ends then, so that the log tells why the routes didn't

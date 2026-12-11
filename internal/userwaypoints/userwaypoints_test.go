@@ -333,7 +333,7 @@ func namesOf(n *userwaypoints.Namer, points ...route.Point) []string {
 
 // Of user waypoints at one position, the first file's by name goes; a
 // folder of the files' name isn't one; and only the first 16 files by
-// name are read.
+// name are read, the others logged.
 func TestNamerFiles(t *testing.T) {
 	t.Parallel()
 
@@ -365,7 +365,10 @@ func TestNamerFiles(t *testing.T) {
 	writeFile(t, dir, "E.userwaypoints.gpx", gpxOf(wpt("51", "12", "Siebzehn", "")), now)
 
 	far := route.Point{Lat: 51, Lon: 12, Type: "UserWaypoint"}
-	if got := namesOf(n, far); got[0] != "/" || strings.Contains(out.String(), "E.userwaypoints") {
+	skipped := "1 more *.userwaypoints.gpx in " + dir + " not read: 16 files at most"
+
+	if got := namesOf(n, far); got[0] != "/" || strings.Contains(out.String(), "E.userwaypoints") ||
+		!strings.Contains(out.String(), skipped) {
 		t.Errorf("names %v, log:\n%s", got, out)
 	}
 }

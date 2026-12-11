@@ -475,12 +475,16 @@ no GDL90, as the ForeFlight messages go there already. It sends:
   that the EFB keeps the device, the heartbeat then saying there is no
   valid position;
 - while there is a position to send, the own aircraft, its Ownship Report and Geometric Altitude, five
-  times a second, with the altitude MSL for both: MSFS's pressure
-  altitude isn't read;
+  times a second, with its vertical speed, and the altitude MSL for
+  both, as MSFS's pressure altitude isn't read;
 - the [traffic](#traffic) once a second, the same aircraft as with the
   X-Plane connection, each with its kind, and its label as ADS-B sends
   it: upper case, letters and digits only, at most 8, e.g. `D-EABC` as
-  `DEABC`.
+  `DEABC`. One moved on from where MSFS last told it was says it is
+  extrapolated.
+
+Below 2 kt, where the ground track is noise, the heading goes in its
+place, and the reports say so.
 
 SkyDemon takes one device at a time: in **Go Flying**, choose **GDL90
 Compatible** instead of **Connect to X-Plane** to use it. It then shows
@@ -656,10 +660,13 @@ The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, of
 dash, e.g. `udp=127.0.0.1,192.168.1.23` or `no-traffic=true`, for any
 option that **Start with MSFS** saves: `-udp`, `-com`, `-baud`,
 `-no-xatt`, `-no-traffic`, `-no-gdl90`, `-no-route`, `-no-simbrief-auto`,
-`-routes`, `-name` and `-updates`. Lines starting with `#` are comments.
-A line that is wrong, e.g. `baud=9600` without `com`, is left out, and
-the log says why (`settings:`). The SimBrief user and the openAIP key keep their own
-files, `simbrief-user.txt` and `openaip-key.txt`, in the same folder,
+`-routes`, `-name` and `-updates`, in any case, e.g. `UDP=auto`. Lines
+starting with `#` are comments. A line that is wrong, e.g. `baud=9600`
+without `com`, is left out, and the log says why (`settings:`). A file none of whose lines reads, and
+garbled, e.g. saved in an encoding the app doesn't read, isn't written
+over: the settings window says so, to correct it in Notepad or delete
+it. The SimBrief user and the openAIP key keep their own files,
+`simbrief-user.txt` and `openaip-key.txt`, in the same folder,
 each on its first line that isn't blank, and so does the EFB app's
 switch of the cockpit set-up, `cockpit-setup.txt`, `off` while it is
 off, see

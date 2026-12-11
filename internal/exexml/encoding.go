@@ -52,7 +52,9 @@ func (e encoding) holds(r rune) bool {
 // reproduces every byte of other add-ons' entries, even ones a tool wrote
 // in another encoding.
 func decode(b []byte) (string, encoding, error) {
-	if charset.IsUTF16(b) {
+	// Also with a NUL anywhere, e.g. a block of them a crash left: no
+	// text, which written back would lose them.
+	if charset.IsUTF16(b) || bytes.IndexByte(b, 0) >= 0 {
 		return "", cp1252, errUTF16
 	}
 

@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -62,4 +64,39 @@ func TestLoadFailsAfterNone(t *testing.T) {
 	if want := "route: r.flightplan: " + errTooBig.Error(); !strings.Contains(out.String(), want) {
 		t.Errorf("log:\n%s", out.String())
 	}
+}
+
+// Serve, as it stops, waits for the look running until it ended, but for
+// one that hangs, no longer than it is told.
+func TestWaitLooks(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := New(&Config{Dir: t.TempDir(), Log: testutil.Log(t)})
+
+		// None running: at once.
+		start := time.Now()
+
+		s.waitLooks(time.Hour)
+
+		running := make(chan struct{})
+		s.looks.running = running
+
+		time.AfterFunc(time.Second, func() { close(running) })
+		s.waitLooks(time.Hour)
+
+		if waited := time.Since(start); waited != time.Second {
+			t.Errorf("waited %v for a look of a second", waited)
+		}
+
+		// Hangs: given up after wait.
+		s.looks.running = make(chan struct{})
+		start = time.Now()
+
+		s.waitLooks(time.Minute)
+
+		if waited := time.Since(start); waited != time.Minute {
+			t.Errorf("waited %v for a look that hangs", waited)
+		}
+	})
 }

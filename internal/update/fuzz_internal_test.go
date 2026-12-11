@@ -1,6 +1,7 @@
 package update
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -127,6 +128,33 @@ func FuzzReadJournal(f *testing.F) {
 					t.Errorf("%s: %q", b, name)
 				}
 			}
+		}
+	})
+}
+
+// A SHA-256 that SHA256SUMS, whatever it holds, gives for a name is the
+// one of a line of the name, or an error.
+func FuzzChecksum(f *testing.F) {
+	const name = "b.zip"
+
+	sum := strings.Repeat("0123456789abcdef", 4)
+
+	for _, sums := range []string{
+		sum + "  " + name, sum + " *" + name + "\r\n", sum + "  a.zip\n" + sum + "  " + name,
+		sum + "  " + name + "\n" + strings.ToUpper(sum) + "  " + name, "xyz  " + name, "",
+	} {
+		f.Add([]byte(sums))
+	}
+
+	f.Fuzz(func(t *testing.T, sums []byte) {
+		got, err := checksum(sums, name)
+		if err != nil {
+			return
+		}
+
+		if !strings.Contains(strings.ToLower(string(sums)), hex.EncodeToString(got[:])+" ") ||
+			!strings.Contains(string(sums), name) {
+			t.Errorf("%q: %x", sums, got)
 		}
 	})
 }

@@ -1,6 +1,8 @@
 package flightplan_test
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"testing/iotest"
+	"unicode/utf16"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -1078,6 +1081,29 @@ func TestReadPlanned(t *testing.T) {
 		"<PrimaryRoute CruiseProfile=\"75 %\" /></DivelementsFlightPlanner>"))
 	if err != nil || got.Name != "Müller" || got.CruiseProfile != "75 %" {
 		t.Errorf("Windows-1252: %+v, %v", got, err)
+	}
+
+	// As ParseRoutes reads them: saved as UTF-16 in Notepad, and with
+	// UTF-8's byte order mark, which wins over what is declared.
+	plan := `<?xml version="1.0" encoding="windows-1252"?><DivelementsFlightPlanner>` +
+		`<AircraftReference Name="Müller" Registration="D-EXXX" />` +
+		`<PrimaryRoute CruiseProfile="75 %" /></DivelementsFlightPlanner>`
+
+	units := utf16.Encode([]rune(strings.Replace(plan, "windows-1252", "utf-16", 1)))
+	utf16LE := []byte{0xFF, 0xFE}
+
+	for _, u := range units {
+		utf16LE = binary.LittleEndian.AppendUint16(utf16LE, u)
+	}
+
+	for name, doc := range map[string][]byte{
+		"UTF-16":    utf16LE,
+		"UTF-8 BOM": append([]byte("\xEF\xBB\xBF"), plan...),
+	} {
+		got, err = flightplan.ReadPlanned(bytes.NewReader(doc))
+		if err != nil || got.Name != "Müller" || got.CruiseProfile != "75 %" {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
 	}
 
 	for _, doc := range []string{

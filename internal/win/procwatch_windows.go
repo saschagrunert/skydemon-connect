@@ -101,7 +101,8 @@ func openProcess(pid int, accept func(h syscall.Handle, path string) bool) *Proc
 // watchHandle returns a context that is done when process h, of the
 // executable name, exits, and closes h then. The watching goroutine lives
 // as long as that process, which with -auto is as long as the app, or
-// until it can check h no more, which it tells gaveUp.
+// until it can check h no more, which it tells gaveUp, or ctx is done,
+// which ends it without a word.
 func watchHandle(
 	ctx context.Context,
 	h syscall.Handle,
@@ -114,8 +115,13 @@ func watchHandle(
 	go func() {
 		defer func() { _ = syscall.CloseHandle(h) }()
 
-		ev, err := syscall.WaitForSingleObject(h, syscall.INFINITE)
-		if ev != syscall.WAIT_OBJECT_0 {
+		result, err := waitOrDone(ctx, h)
+
+		switch {
+		case result == waitDone:
+			// The app stops: what MSFS does now isn't its to log.
+			return
+		case result != syscall.WAIT_OBJECT_0:
 			// Not an exit. Without it, nothing would end the app with
 			// MSFS: poll the exit code instead.
 			l.Printf("auto: waiting for %s failed (%v), polling it", filepath.Base(name), err)
@@ -136,6 +142,52 @@ func watchHandle(
 	}()
 
 	return ctx
+}
+
+var (
+	procCreateEventW           = kernel32.NewProc("CreateEventW")
+	procSetEvent               = kernel32.NewProc("SetEvent")
+	procWaitForMultipleObjects = kernel32.NewProc("WaitForMultipleObjects")
+)
+
+// waitDone is what waitOrDone returns for ctx done: WAIT_OBJECT_0 of its
+// second handle, the event ctx sets.
+const waitDone = syscall.WAIT_OBJECT_0 + 1
+
+// waitOrDone waits until process h exits, WAIT_OBJECT_0, or ctx is done,
+// waitDone, whichever is first, or fails, WAIT_FAILED with the error: so
+// that the watch ends with the app, rather than outlive it, e.g. while an
+// update's new version starts, and tell of MSFS's exit in its log. Should
+// no event for ctx be made, it waits for h alone.
+func waitOrDone(ctx context.Context, h syscall.Handle) (uint32, error) {
+	event, _, _ := procCreateEventW.Call(0, 1, 0, 0) // manual reset, not set
+	if event == 0 {
+		// The caller logs its error.
+		return syscall.WaitForSingleObject(h, syscall.INFINITE) //nolint:wrapcheck // logged
+	}
+
+	defer func() { _ = syscall.CloseHandle(syscall.Handle(event)) }()
+
+	set := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(set)
+
+		_, _, _ = procSetEvent.Call(event)
+	})
+
+	// The event is closed only once nothing sets it any more.
+	defer func() {
+		if !stop() {
+			<-set
+		}
+	}()
+
+	handles := [2]syscall.Handle{h, syscall.Handle(event)}
+
+	r, _, err := procWaitForMultipleObjects.Call(uintptr(len(handles)),
+		uintptr(unsafe.Pointer(&handles[0])), 0, syscall.INFINITE)
+
+	return uint32(r), err //nolint:gosec // a wait's result
 }
 
 // pollExit returns once process h exited, true, or ctx is done or the

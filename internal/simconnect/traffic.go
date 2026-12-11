@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
@@ -144,7 +143,7 @@ const (
 	engineHelicopterTurbine = 3
 )
 
-// The maximum gross weights, in pounds, that part the emitter categories
+// The maximum gross weights, in pounds, that part the categories
 // by size, as the GDL90 ICD does: light below 15,500, small from there,
 // large from 75,000, heavy above 300,000.
 const (
@@ -153,46 +152,46 @@ const (
 	heavyAboveLb = 300000
 )
 
-// category is the emitter category of an aircraft of ENGINE TYPE engine
+// category is the kind of an aircraft of ENGINE TYPE engine
 // and MAX GROSS WEIGHT weightLb: a glider without an engine, if light,
 // as gliders are, a rotorcraft with a helicopter's turbine, else by
 // weight, light where not known. An object without an engine that is
 // heavier, e.g. an airship, or a model whose engine isn't set, goes by
 // its weight too.
-func category(engine, weightLb float64) uint8 {
-	var emitter gdl90.Emitter
+func category(engine, weightLb float64) position.Category {
+	var c position.Category
 
 	switch {
 	case engine == engineNone && weightLb < smallFromLb:
-		emitter = gdl90.EmitterGlider
+		c = position.CategoryGlider
 	case engine == engineHelicopterTurbine:
-		emitter = gdl90.EmitterRotorcraft
+		c = position.CategoryRotorcraft
 	case weightLb > heavyAboveLb:
-		emitter = gdl90.EmitterHeavy
+		c = position.CategoryHeavy
 	case weightLb >= largeFromLb:
-		emitter = gdl90.EmitterLarge
+		c = position.CategoryLarge
 	case weightLb >= smallFromLb:
-		emitter = gdl90.EmitterSmall
+		c = position.CategorySmall
 	default:
-		emitter = gdl90.EmitterLight
+		c = position.CategoryLight
 	}
 
-	return uint8(emitter)
+	return c
 }
 
-// blockCategory is the emitter category of an object's data block, see
+// blockCategory is the kind of aircraft of an object's data block, see
 // category: light for one without the floats of the kind of aircraft, or
 // with values that aren't numbers.
-func blockCategory(data []byte) uint8 {
+func blockCategory(data []byte) position.Category {
 	var v [numCategoryFloats]float64
 
 	if len(data) < trafficDataLen {
-		return uint8(gdl90.EmitterLight)
+		return position.CategoryLight
 	}
 
 	_, err := binary.Decode(data[trafficCategoryAt:], binary.LittleEndian, &v)
 	if err != nil || !allFinite(v[:]) {
-		return uint8(gdl90.EmitterLight)
+		return position.CategoryLight
 	}
 
 	return category(v[cEngineType], v[cMaxWeight])
@@ -428,7 +427,7 @@ func (ts *trafficState) add(id, entry, outOf, objectID uint32, t position.Traffi
 		if ok && outOf > 0 {
 			t.ICAO = ts.address(objectID)
 			if kind.objectType == objectTypeHelicopter {
-				t.Category = uint8(gdl90.EmitterRotorcraft)
+				t.Category = position.CategoryRotorcraft
 			}
 
 			if t.Callsign == "" {

@@ -1678,6 +1678,43 @@ func TestSaveOptionsSettingsUnreadable(t *testing.T) {
 	}
 }
 
+// A settings file none of whose lines reads, garbled, e.g. saved in an
+// encoding that isn't read, isn't written over, which would lose its
+// settings for good; one of comments alone, of settings no longer known
+// only, or of a setting that reads, is.
+func TestSaveKeepsUnreadSettings(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		text  string
+		fails bool
+	}{
+		{"\xFF\xFE\x00\xD8garbled", true},
+		{"secret\r\n", false},
+		{"x\x01\x02y\r\n", true},
+		{"# comment\r\n", false},
+		{"secret\r\nudp=auto\r\n", false},
+	} {
+		s := newTestSettings(t)
+		path := filepath.Join(s.dir, settingsfile.Name)
+
+		err := os.WriteFile(path, []byte(tc.text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = s.save(settingsfile.Setting{Name: "no-traffic", Value: settingsfile.TrueValue})
+		if (err != nil) != tc.fails || tc.fails && !errors.Is(err, errNoSettingRead) {
+			t.Errorf("%q: %v", tc.text, err)
+		}
+
+		got, err := os.ReadFile(path)
+		if err != nil || tc.fails && string(got) != tc.text {
+			t.Errorf("%q: now %q, %v", tc.text, got, err)
+		}
+	}
+}
+
 // The options of an entry that can't be read are dropped, named and
 // logged, and the others saved, so that the entry, which MSFS can't start
 // the app with, can be replaced, and then removed.

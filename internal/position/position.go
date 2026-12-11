@@ -16,6 +16,9 @@ const (
 	KnotsToMetersPerSecond = MetersPerNM / 3600.0
 	// FeetToMeters converts feet to metres.
 	FeetToMeters = 0.3048
+	// MinTrackKnots is the ground speed below which a track is noise: the
+	// heading stands in for it.
+	MinTrackKnots = 2.0
 	// DegPerRad converts radians to degrees.
 	DegPerRad = 180 / math.Pi
 
@@ -46,6 +49,7 @@ type Sample struct {
 	HeadingTrue float64 // degrees true, [0, 360)
 	Pitch       float64 // degrees, nose up positive
 	Roll        float64 // degrees, right wing down positive
+	VSFpm       float64 // vertical speed, feet per minute, climb positive
 	// OnGround is whether the aircraft is on the ground, as the sim's SIM
 	// ON GROUND says: which route of several to serve, see routeserver.
 	OnGround bool

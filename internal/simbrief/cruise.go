@@ -184,7 +184,7 @@ func cruiseRoutes(
 	rec := readRecord(recordPath)
 	own := filepath.Join(dir, FileName)
 
-	err := rec.pilotsRoutes(dir, until, func(path string, info fs.FileInfo) {
+	err := rec.pilotsRoutes(dir, until, inCloud, func(path string, info fs.FileInfo) {
 		// Not a pipe or a device, whose read may never end; a file
 		// OneDrive syncs is irregular too, see flightplan.WalkRoutes.
 		if info.Mode().Type()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice) == 0 &&

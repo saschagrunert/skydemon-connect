@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 const (
@@ -30,13 +30,7 @@ const (
 // for none. It is cleaned first: a byte that isn't UTF-8 becomes U+FFFD,
 // of three.
 func FileBase(name string) string {
-	base := fileio.SafeName(name)
-	for len(base) > maxBase {
-		_, size := utf8.DecodeLastRuneInString(base)
-		base = base[:len(base)-size]
-	}
-
-	base = strings.TrimRight(base, ". ")
+	base := strings.TrimRight(prose.CutBytes(fileio.SafeName(name), maxBase), ". ")
 	if base == "" {
 		return defaultName
 	}

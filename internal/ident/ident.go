@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 const (
@@ -60,11 +62,7 @@ func OneLine(s string, n int) string {
 		return r
 	}, s)), " ")
 
-	if r := []rune(s); len(r) > n {
-		s = strings.TrimSpace(string(r[:n]))
-	}
-
-	return s
+	return prose.CutRunes(s, n)
 }
 
 // Plain is name, Clean, in capitals A-Z, digits and slashes, its words

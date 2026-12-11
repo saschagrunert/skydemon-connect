@@ -89,7 +89,7 @@ func (s Status) String() string {
 		return errorPrefix + s.Err
 	case Sending:
 		pos := fmt.Sprintf("%.0f ft · %.0f kt · trk %03.0f",
-			s.Sample.AltM/position.FeetToMeters, s.Sample.GSKnots,
+			position.Round(s.Sample.AltM/position.FeetToMeters, 0), s.Sample.GSKnots,
 			position.RoundAngle(s.Sample.TrackTrue, 0))
 		if s.FrameRate > 0 {
 			return fmt.Sprintf("%d fps · %s", s.FrameRate, pos)

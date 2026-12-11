@@ -2,6 +2,7 @@ package simbrief
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -77,7 +78,7 @@ func TestRecordFits(t *testing.T) {
 	}
 
 	path := filepath.Join(dir, FileName)
-	if !readRecord(recordPath).own(path) {
+	if !readRecord(recordPath).own(path, nil, func(fs.FileInfo) bool { return false }) {
 		t.Error("not its own")
 	}
 
@@ -382,6 +383,15 @@ func TestNewestRoute(t *testing.T) {
 	newest, err = NewestRoute(dir, recordPath, base.Add(4*time.Hour))
 	if err != nil || !newest.Equal(base.Add(3*time.Hour)) {
 		t.Errorf("saved over: %v, %v", newest, err)
+	}
+
+	// The file the record names, in the cloud, as OneDrive leaves it, is
+	// the import's unread: a read would download it, or fail offline.
+	cloud := func(info fs.FileInfo) bool { return info.Name() == filepath.Base(own) }
+
+	newest, err = newestRoute(dir, recordPath, base.Add(4*time.Hour), cloud)
+	if err != nil || !newest.Equal(base.Add(time.Minute)) {
+		t.Errorf("in the cloud: %v, %v", newest, err)
 	}
 
 	// Dated after until, as synced from a PC whose clock is ahead: left

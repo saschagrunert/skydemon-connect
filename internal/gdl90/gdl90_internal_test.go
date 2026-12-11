@@ -277,6 +277,15 @@ func TestReportFields(t *testing.T) {
 			[]byte{0x0F, 0x08, 0xA9, 0x07, 0xB0, 0x01, 0x00},
 			11,
 		},
+		{
+			func(r *Report) { r.TrackTrue = math.Inf(1) },
+			"infinite track",
+			[]byte{0x0F, 0x08, 0xA9, 0x07, 0xB0, 0x01, 0x00},
+			11,
+		},
+		{func(r *Report) { r.IsHeading = true }, "true heading", []byte{0x0F, 0x0B}, 11},
+		{func(r *Report) { r.Extrapolated = true }, "extrapolated", []byte{0x0F, 0x0D}, 11},
+		{func(r *Report) { r.Lat, r.Lon = nan, math.Inf(-1) }, "no position", make([]byte, 6), 5},
 		{func(r *Report) { r.TrackTrue = 359.5 }, "track wraps to 0", []byte{0x00}, 17},
 		{func(r *Report) { r.TrackTrue = -90 }, "track normalised", []byte{0xC0}, 17},
 		{func(r *Report) { r.NIC, r.NACp = 8, 8 }, "NIC and NACp", []byte{0x88}, 13},
@@ -340,6 +349,13 @@ func TestOwnshipGeoAltitude(t *testing.T) {
 			t.Errorf("OwnshipGeoAltitude(%g) = % X, want % X", tc.ft, got, tc.want)
 		}
 	}
+
+	// None, rather than 0 ft with a good figure of merit.
+	for _, ft := range []float64{math.NaN(), math.Inf(1)} {
+		if got := OwnshipGeoAltitude(ft); got != nil {
+			t.Errorf("OwnshipGeoAltitude(%g) = % X, want none", ft, got)
+		}
+	}
 }
 
 func TestForeFlightID(t *testing.T) {
@@ -360,5 +376,11 @@ func TestForeFlightID(t *testing.T) {
 	short := unframe(t, ForeFlightID("SDC", "SDC"))
 	if !bytes.Equal(short[11:19], []byte("SDC\x00\x00\x00\x00\x00")) || len(short) != idLen {
 		t.Errorf("ForeFlightID of short names = % X", short)
+	}
+
+	// Cut at a character, not in the middle of ö's two bytes.
+	cut := unframe(t, ForeFlightID("SkyDemoö", "SDC"))
+	if !bytes.Equal(cut[11:19], []byte("SkyDemo\x00")) {
+		t.Errorf("ForeFlightID cut = % X", cut[11:19])
 	}
 }

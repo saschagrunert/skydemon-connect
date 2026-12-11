@@ -5,6 +5,7 @@ package win
 import (
 	"errors"
 	"runtime"
+	"syscall"
 	"testing"
 	"unsafe"
 )
@@ -13,9 +14,11 @@ import (
 func TestFormProcsExist(t *testing.T) {
 	t.Parallel()
 
-	err := procEnableWindow.Find()
-	if err != nil {
-		t.Error(err)
+	for _, p := range []*syscall.LazyProc{procEnableWindow, procGetFocus} {
+		err := p.Find()
+		if err != nil {
+			t.Error(err)
+		}
 	}
 }
 

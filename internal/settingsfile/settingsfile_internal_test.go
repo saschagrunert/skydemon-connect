@@ -80,3 +80,63 @@ func TestOfOption(t *testing.T) {
 		}
 	}
 }
+
+// A name is read in any case, and set over in its place; a # in a value
+// is a part of it, as only a line that starts with one is a comment.
+func TestCase(t *testing.T) {
+	t.Parallel()
+
+	text := "UDP=auto\r\nNo-Traffic\r\nroutes=D:\\Flying #1\\Routes\r\n"
+
+	values, notes := Parse(text, map[string]bool{"udp": false, "no-traffic": true, "routes": false})
+
+	want := map[string]string{"udp": "auto", "no-traffic": "true", "routes": `D:\Flying #1\Routes`}
+	if !maps.Equal(values, want) || len(notes) > 0 {
+		t.Errorf("values %v, notes %q, want %v", values, notes, want)
+	}
+
+	got := Set(text, Setting{Name: "udp", Value: "1.2.3.4"})
+	if !strings.HasPrefix(got, "udp=1.2.3.4\r\n") ||
+		strings.Count(strings.ToLower(got), "udp") != 1 {
+		t.Errorf("set: %q", got)
+	}
+}
+
+// What Set writes, Parse reads back: a value without a line break, or a
+// pair of quotes around it, which Unquote takes off, as it was.
+func FuzzSetParse(f *testing.F) {
+	f.Add("udp", "127.0.0.1,192.168.1.23")
+	f.Add("routes", `D:\Flying #1\Routes`)
+	f.Add("name", " My Sim ")
+	f.Add("name", "a=b")
+
+	f.Fuzz(func(t *testing.T, name, value string) {
+		name = strings.ToLower(name)
+		if !validName(name) || strings.ContainsAny(value, "\r\n\"") {
+			t.Skip()
+		}
+
+		values, _ := Parse(
+			Set("# mine\r\n", Setting{Name: name, Value: value}),
+			map[string]bool{name: false},
+		)
+		if got, want := values[name], strings.TrimSpace(value); got != want {
+			t.Errorf("%q=%q read back as %q", name, value, got)
+		}
+	})
+}
+
+// validName reports whether name is an option's name, as the flags are.
+func validName(name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return false
+	}
+
+	for _, c := range name {
+		if (c < 'a' || c > 'z') && c != '-' && (c < '0' || c > '9') {
+			return false
+		}
+	}
+
+	return true
+}

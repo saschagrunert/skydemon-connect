@@ -10,7 +10,7 @@ import (
 
 // A GTN folder open in another program for a moment, as a check tells,
 // isn't a write refused: the next write asks again, and the tray isn't
-// told RefusedText for it. One the check can't tell of otherwise is.
+// told of a refusal for it. One the check can't tell of otherwise is.
 func TestCheckDirInUse(t *testing.T) {
 	t.Parallel()
 

@@ -15,9 +15,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // Sim is the aircraft as the EFB app reads it from the sim's SimVars, in
@@ -290,16 +290,7 @@ const (
 
 // cleanText is s as oneLine makes it, at most n bytes, cut at a
 // character.
-func cleanText(s string, n int) string {
-	s = oneLine(s)
-
-	for len(s) > n {
-		_, size := utf8.DecodeLastRuneInString(s)
-		s = s[:len(s)-size]
-	}
-
-	return strings.TrimSpace(s)
-}
+func cleanText(s string, n int) string { return strings.TrimSpace(prose.CutBytes(oneLine(s), n)) }
 
 // icaoType is the ICAO type designator of the sim's ATC MODEL: one of 2
 // to 4 letters and digits, starting with a letter, as it is, e.g. C172,

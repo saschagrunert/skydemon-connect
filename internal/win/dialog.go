@@ -2,10 +2,7 @@ package win
 
 import (
 	"encoding/binary"
-	"strings"
-	"unicode"
 	"unicode/utf16"
-	"unicode/utf8"
 )
 
 // A dialog's layout, as an in-memory DLGTEMPLATE, which
@@ -119,16 +116,3 @@ func dialogTemplate(title string, width, height uint16, items []dialogItem) []by
 
 	return b
 }
-
-// Sentence is err as a box shows it: a sentence, capitalised, with a full
-// stop, where errors have neither.
-func Sentence(err error) string {
-	text := FullStop(err)
-	r, n := utf8.DecodeRuneInString(text)
-
-	return string(unicode.ToUpper(r)) + text[n:]
-}
-
-// FullStop is err's text with one full stop at its end, to follow a text
-// of its own, e.g. "Couldn't save the plan: " + FullStop(err).
-func FullStop(err error) string { return strings.TrimRight(err.Error(), ".") + "." }

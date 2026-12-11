@@ -15,11 +15,11 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
-	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 const (
@@ -47,7 +47,7 @@ func userErrText(err error) string {
 			"for its settings (%LOCALAPPDATA%)."
 	}
 
-	return "Couldn't read your SimBrief user: " + win.FullStop(err)
+	return "Couldn't read your SimBrief user: " + prose.FullStop(err)
 }
 
 // errNoUserFile: simbriefUserFile isn't there, or is empty.
@@ -479,7 +479,7 @@ func (s *simbriefImport) nowFile(ctx context.Context) (string, bool, string) {
 	if err != nil {
 		s.log.Printf("simbrief: SkyDemon's Routes folder: %v", err)
 
-		return "SkyDemon's Routes folder isn't there: " + win.FullStop(err) +
+		return "SkyDemon's Routes folder isn't there: " + prose.FullStop(err) +
 			" Save a route in SkyDemon once, or set the folder in Settings.", true, ""
 	}
 
@@ -631,7 +631,7 @@ func (s *simbriefImport) write(dir string, plan *simbrief.Plan, p prepared) (sav
 		// Logged by the caller: the watch's import logs it once for each
 		// plan, see autoSave.
 		return saved{text: "Couldn't save the plan to SkyDemon's Routes folder: " +
-			win.FullStop(err) + blockedText(err, dir, s.docs), err: err}, true
+			prose.FullStop(err) + blockedText(err, dir, s.docs), err: err}, true
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s",

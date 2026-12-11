@@ -385,7 +385,6 @@ func TestWriterForeignWaypoints(t *testing.T) {
 		{"own with ours", namedWaypoints + own, nil},
 		{"ours without CRLF", strings.TrimSuffix(namedWaypoints, "\r\n"), nil},
 		{"ours with LF", strings.ReplaceAll(namedWaypoints, "\r\n", "\n"), nil},
-		{"empty", "", nil},
 		{"too large", big, nil},
 		{"folder", "", func(t *testing.T, path string) {
 			t.Helper()
@@ -688,7 +687,7 @@ func TestWriterWaypointsChecked(t *testing.T) {
 
 		_, err := os.Stat(path)
 		if !os.IsNotExist(err) || !strings.Contains(out.String(),
-			"route: GTN user waypoints: not written as administrator: "+gtnxi+" is a link") {
+			"route: GTN user waypoints: not written: the folder isn't safe: "+gtnxi+" is a link") {
 			t.Errorf("written: %v\n%s", err, out.String())
 		}
 
@@ -1297,7 +1296,7 @@ func TestWriterWaypointsFailAgain(t *testing.T) {
 
 	if n := strings.Count(
 		out.String(),
-		"GTN user waypoints: not written as administrator",
+		"GTN user waypoints: not written: the folder isn't safe",
 	); n != 2 {
 		t.Errorf("logged %d times:\n%s", n, out.String())
 	}
@@ -1328,7 +1327,7 @@ func TestWriterWaitSettles(t *testing.T) {
 	w.SetNamedRoute(other, false)
 	w.SetRoute(named())
 
-	failed := "GTN user waypoints: not written as administrator"
+	failed := "GTN user waypoints: not written: the folder isn't safe"
 	if n := strings.Count(out.String(), failed); n != 2 {
 		t.Errorf("logged %d times:\n%s", n, out.String())
 	}

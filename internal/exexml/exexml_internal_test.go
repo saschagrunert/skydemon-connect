@@ -625,6 +625,30 @@ func TestSetRefusesUTF16(t *testing.T) {
 	}
 }
 
+// An exe.xml with NULs, e.g. a block of them a crash left at its end, is
+// left alone too, though it isn't UTF-16.
+func TestSetRefusesNULs(t *testing.T) {
+	t.Parallel()
+
+	installs, store, _ := setup(t)
+
+	doc := []byte(sample + strings.Repeat("\x00", 4<<10))
+
+	err := os.WriteFile(store, doc, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = installs.Set(true, `C:\x.exe`, nil)
+	if !errors.Is(err, errUTF16) {
+		t.Errorf("exe.xml with NULs accepted: %v", err)
+	}
+
+	if !bytes.Equal([]byte(testutil.ReadFile(t, store)), doc) {
+		t.Error("a refused file must be left alone")
+	}
+}
+
 func TestSetReadError(t *testing.T) {
 	t.Parallel()
 

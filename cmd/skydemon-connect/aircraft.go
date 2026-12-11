@@ -13,9 +13,9 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
-	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // aircraftMaker makes SkyDemon aircraft profiles of the sim's aircraft
@@ -99,7 +99,7 @@ func (f *savedFile) notice() *notice {
 
 	return &notice{
 		title: aircraftSavedTitle,
-		text: "Saved " + balloonCut(*path, tray.MaxBalloon-1-len("Saved ")-
+		text: "Saved " + prose.CutEllipsis(*path, tray.MaxBalloon-1-len("Saved ")-
 			len(aircraftSavedText)) + aircraftSavedText,
 		show: showingFile(show, *path), file: *path, trayOnly: true,
 	}
@@ -166,7 +166,7 @@ func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Re
 	if err != nil {
 		m.log.Printf("aircraft: %v", err)
 
-		return nil, fmt.Errorf("%w: %s%s", errNotSaved, withoutDocuments(win.FullStop(err), docs),
+		return nil, fmt.Errorf("%w: %s%s", errNotSaved, withoutDocuments(prose.FullStop(err), docs),
 			blockedText(err, folder, m.docs))
 	}
 

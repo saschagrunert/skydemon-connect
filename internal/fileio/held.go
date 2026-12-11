@@ -24,7 +24,9 @@ type Held struct {
 // for each of Write's ways of putting the file in place. A junction made
 // before the new file is there leads only that file, of a random name,
 // elsewhere, for a moment: the check finds it then, and it is removed,
-// never put in place.
+// never put in place. os.Root, which opens relative to a handle, would
+// do for the new file, but not for those renames: Write's replacing of
+// a file keeps going by path.
 func Hold(path string) (*Held, error) {
 	dir, err := holdDir(path)
 	if err != nil {

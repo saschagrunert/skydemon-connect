@@ -18,6 +18,7 @@
 package flightplan
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/xml"
 	"errors"
@@ -27,7 +28,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -338,44 +338,63 @@ type Planned struct {
 // maxPlanned is how much of a route ReadPlanned reads at most: its
 // aircraft and the start of its PrimaryRoute come first, a few KiB.
 // docDepth is the depth of the document's own elements, below its root.
+// planMarkLen is how much of its start tells whether a route is UTF-16,
+// or has a byte order mark, see charset.HasXMLMark.
 const (
-	maxPlanned = 64 << 10
-	docDepth   = 2
+	maxPlanned  = 64 << 10
+	docDepth    = 2
+	planMarkLen = 512
 )
 
 // ReadPlanned reads what the .flightplan r is planned with, see Planned,
 // and nothing else of it, e.g. none of its points nor its aircraft's
 // file: to tell a pilot's routes of an aircraft cheaply. It reads up to
 // the PrimaryRoute's start, which SkyDemon writes after the aircraft, of
-// the first maxPlanned bytes; one that isn't UTF-8 and says nothing of
-// its encoding is read as Windows-1252, as ParseRoutes does. One without
-// a PrimaryRoute there is an error.
+// the first maxPlanned bytes, decoded as ParseRoutes does, see
+// charset.ReadXML: e.g. one in UTF-16, or one that isn't UTF-8 and says
+// nothing of its encoding as Windows-1252. One without a PrimaryRoute
+// there is an error.
 func ReadPlanned(r io.Reader) (Planned, error) {
 	var read bytes.Buffer
 
-	limited := io.LimitReader(r, maxPlanned)
+	limited := bufio.NewReaderSize(io.LimitReader(r, maxPlanned), planMarkLen)
+	start, _ := limited.Peek(planMarkLen) // what there is: an error comes again
 
-	out, err := readPlanned(io.TeeReader(limited, &read))
-	if err == nil {
-		return out, nil
+	// As SkyDemon writes it, read as it comes, to the PrimaryRoute only.
+	if !charset.HasXMLMark(start) {
+		out, err := readPlanned(charset.NewXMLDecoder(io.TeeReader(limited, &read)))
+		if err == nil {
+			return out, nil
+		}
 	}
 
-	_, copyErr := io.Copy(&read, limited)
-	if copyErr != nil || utf8.Valid(read.Bytes()) {
-		return Planned{}, errors.Join(err, copyErr)
+	_, err := io.Copy(&read, limited)
+	if err != nil {
+		return Planned{}, fmt.Errorf("read flight plan: %w", err)
 	}
 
-	return readPlanned(strings.NewReader(charset.Decode1252(read.Bytes())))
+	var out Planned
+
+	err = charset.ReadXML(read.Bytes(), func(dec *xml.Decoder) error {
+		var readErr error
+
+		out, readErr = readPlanned(dec)
+
+		return readErr
+	})
+	if err != nil {
+		return Planned{}, err
+	}
+
+	return out, nil
 }
 
-// readPlanned is ReadPlanned of r, as read: the attributes of the
+// readPlanned is ReadPlanned of dec, as read: the attributes of the
 // aircraft, Aircraft or AircraftReference, and the PrimaryRoute's
 // CruiseProfile, of the elements of the document's own, until the
 // PrimaryRoute.
-func readPlanned(r io.Reader) (Planned, error) {
+func readPlanned(dec *xml.Decoder) (Planned, error) {
 	var out Planned
-
-	dec := charset.NewXMLDecoder(r)
 
 	for depth := 0; ; {
 		tok, err := dec.Token()

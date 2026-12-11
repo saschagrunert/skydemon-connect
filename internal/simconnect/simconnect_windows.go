@@ -27,20 +27,19 @@ const (
 	unused              = 0xFFFFFFFF
 )
 
-// LoadLibraryEx flags: look for the DLL's own imports, e.g. the VC++
-// runtime, next to it, in the exe's folder and in System32, never in the
-// current directory or on PATH. Given to LoadLibraryEx, they replace the
-// process's default from SetDefaultDllDirectories for this load.
-const (
-	loadLibrarySearchDLLLoadDir  = 0x00000100
-	loadLibrarySearchDefaultDirs = 0x00001000
-)
+// loadLibrarySearchSystem32 is LoadLibraryEx's flag that looks for the
+// DLL's own imports, e.g. the VC++ runtime, which vc_redist installs, in
+// System32 only: never next to it or the exe, e.g. a msvcp140.dll left in
+// Downloads where the zip was unpacked, nor in the current directory or
+// on PATH. Given to LoadLibraryEx, it replaces the process's default from
+// SetDefaultDllDirectories for this load; SimConnect.dll itself is loaded
+// by its absolute path.
+const loadLibrarySearchSystem32 = 0x00000800
 
 var (
-	kernel32                      = syscall.NewLazyDLL("kernel32.dll")
-	procLoadLibraryExW            = kernel32.NewProc("LoadLibraryExW")
-	procCreateEventW              = kernel32.NewProc("CreateEventW")
-	procGetFinalPathNameByHandleW = kernel32.NewProc("GetFinalPathNameByHandleW")
+	kernel32           = syscall.NewLazyDLL("kernel32.dll")
+	procLoadLibraryExW = kernel32.NewProc("LoadLibraryExW")
+	procCreateEventW   = kernel32.NewProc("CreateEventW")
 )
 
 type api struct {
@@ -102,7 +101,7 @@ func loadLibrary(path string) (*syscall.DLL, error) {
 	}
 
 	h, _, err := procLoadLibraryExW.Call(uintptr(unsafe.Pointer(p)), 0,
-		loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
+		loadLibrarySearchSystem32)
 	if h == 0 {
 		return nil, fmt.Errorf("LoadLibraryEx: %w", err)
 	}
@@ -191,12 +190,12 @@ func openHeld(path string, share, flags uint32) (syscall.Handle, error) {
 
 // inFolder reports, as an error, whether file, open, isn't in dir, open.
 func inFolder(file, dir syscall.Handle) error {
-	f, err := finalPath(file)
+	f, err := win.FinalPath(file)
 	if err != nil {
 		return err
 	}
 
-	d, err := finalPath(dir)
+	d, err := win.FinalPath(dir)
 	if err != nil {
 		return err
 	}
@@ -206,27 +205,6 @@ func inFolder(file, dir syscall.Handle) error {
 	}
 
 	return nil
-}
-
-// finalPath is the path of the file or folder open as h, as Windows
-// tells it now, e.g. \\?\C:\Tools\SimConnect.dll.
-func finalPath(h syscall.Handle) (string, error) {
-	buf := make([]uint16, syscall.MAX_PATH)
-
-	for {
-		n, _, err := procGetFinalPathNameByHandleW.Call(uintptr(h),
-			uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0)
-
-		switch {
-		case n == 0:
-			return "", fmt.Errorf("GetFinalPathNameByHandle: %w", err)
-		case int(n) < len(buf):
-			return syscall.UTF16ToString(buf[:n]), nil
-		}
-
-		// Too short: n is the length it needs.
-		buf = make([]uint16, n)
-	}
 }
 
 // release closes h's files.

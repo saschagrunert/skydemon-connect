@@ -733,8 +733,12 @@ func putBack(inst installing, old, target string, man []byte) {
 // manifest that setAside took.
 func moveAside(inst installing, target, old string) (string, []byte, error) {
 	_, err := os.Lstat(target)
-	if err != nil {
-		return "", nil, nil //nolint:nilerr // nothing there to move
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil, nil // nothing there to move
+	case err != nil:
+		return "", nil, fmt.Errorf("replace %s: %w", target, err)
 	}
 
 	err = inst.check(target)

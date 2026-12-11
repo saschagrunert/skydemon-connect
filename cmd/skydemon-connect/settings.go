@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
@@ -314,7 +316,28 @@ func onOff(on bool) string {
 	return "off"
 }
 
-var errNoAppDir = errors.New(`no folder for the settings: %LOCALAPPDATA% isn't set`)
+var (
+	errNoAppDir      = errors.New(`no folder for the settings: %LOCALAPPDATA% isn't set`)
+	errNoSettingRead = errors.New(settingsfile.Name + " has lines but no setting that reads, " +
+		"e.g. as saved in another encoding: correct it in Notepad, or delete it")
+)
+
+// unreadable reports whether text, a settings file's, has lines none of
+// which reads, garbled, e.g. of an encoding it isn't read in: it is kept
+// as it is then, rather than lose its settings for good. One of settings
+// no longer known only isn't.
+func unreadable(text string) bool {
+	values, notes := parseSettings(text)
+
+	return len(values) == 0 && len(notes) > 0 && strings.ContainsFunc(text, garbled)
+}
+
+// garbled reports whether r is in no settings file read as it was saved:
+// U+FFFD of a byte that isn't UTF-8, or a control character but the line
+// breaks and tabs.
+func garbled(r rune) bool {
+	return r == utf8.RuneError || unicode.IsControl(r) && r != '\r' && r != '\n' && r != '\t'
+}
 
 // save sets the settings in the file, in order.
 func (s *liveSettings) save(settings ...settingsfile.Setting) error {
@@ -334,6 +357,10 @@ func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 		text = ""
 	case err != nil:
 		return fmt.Errorf("couldn't save the settings: %w", err)
+	}
+
+	if unreadable(text) {
+		return fmt.Errorf("couldn't save the settings: %w", errNoSettingRead)
 	}
 
 	for _, st := range settings {

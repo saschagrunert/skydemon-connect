@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 const (
@@ -754,23 +755,17 @@ func writeKept(staging, name string, data, sums []byte) error {
 }
 
 // sentence is err's text as a sentence: capitalised, but for a version
-// it starts with, and with a full stop.
+// it starts with, and with a full stop, see prose.Sentence.
 func sentence(err error) string {
-	s := err.Error()
-	if s == "" {
+	switch s := err.Error(); {
+	case s == "":
 		return s
+	case versionStart(s):
+		// Not a version's v, e.g. of "v1.2.0: ...".
+		return prose.FullStop(err)
+	default:
+		return prose.Sentence(err)
 	}
-
-	// Not a version's v, e.g. of "v1.2.0: ...".
-	if !versionStart(s) {
-		s = strings.ToUpper(s[:1]) + s[1:]
-	}
-
-	if !strings.HasSuffix(s, ".") {
-		s += "."
-	}
-
-	return s
 }
 
 // versionStart reports whether s starts with a version, v and a digit,

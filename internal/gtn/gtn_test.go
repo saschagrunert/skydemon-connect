@@ -414,20 +414,21 @@ func TestWriterFolderGone(t *testing.T) {
 }
 
 // A checked Writer asks before each write, and writes nothing while the
-// folder isn't safe, which is logged as a failed write.
+// folder isn't safe, which is logged as a failed write, and told by why:
+// a link, or other users who may replace it.
 func TestWriterChecked(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
 	l, out := testutil.Logger()
 	checks := 0
-	refuse := true
+	refuse := gtn.ErrLinked
 
 	w := gtn.NewChecked(dir, func(d string) error {
 		checks++
 
-		if refuse {
-			return fmt.Errorf("%s %w", d, gtn.ErrLinked)
+		if refuse != nil {
+			return fmt.Errorf("%s %w", d, refuse)
 		}
 
 		return nil
@@ -438,12 +439,12 @@ func TestWriterChecked(t *testing.T) {
 
 	_, err := os.Stat(filepath.Join(dir, gtn.Name+".gfp"))
 	if err == nil || checks != 1 ||
-		!strings.Contains(out.String(), "not written as administrator: "+dir+" is a link") {
+		!strings.Contains(out.String(), "not written: the folder isn't safe: "+dir+" is a link") {
 		t.Errorf("written: %v, checked %d times; log:\n%s", err == nil, checks, out.String())
 	}
 
 	// Told once in the tray, with what to do.
-	if got := w.Warning(); got != gtn.RefusedText || w.Warning() != "" {
+	if got := w.Warning(); got != gtn.LinkedText || w.Warning() != "" {
 		t.Errorf("warning %q", got)
 	}
 
@@ -456,11 +457,11 @@ func TestWriterChecked(t *testing.T) {
 	}
 
 	// Again once a write worked.
-	refuse = false
+	refuse = nil
 
 	w.SetRoute(named())
 
-	refuse = true
+	refuse = gtn.ErrNotTrusted
 
 	w.SetRoute(leipzigHolzdorf(t))
 
@@ -556,12 +557,11 @@ func TestWriterForeignFile(t *testing.T) {
 
 var errDenied = errors.New("access denied")
 
-// warning is w's next warning but those of writes refused as
-// administrator, as a check that fails, e.g. with errDenied, tells, see
-// gtn.RefusedText.
+// warning is w's next warning but those of writes refused as a check
+// fails, e.g. with errDenied, see gtn.UncheckedText.
 func warning(w *gtn.Writer) string {
 	for {
-		if got := w.Warning(); got != gtn.RefusedText {
+		if got := w.Warning(); got != gtn.UncheckedText {
 			return got
 		}
 	}
@@ -634,6 +634,10 @@ func TestCheckFolder(t *testing.T) {
 			"others unknown", among(),
 			func(string) ([]string, error) { return nil, errFailed }, errFailed,
 		},
+		// Links only, as for a copy not run as administrator: from
+		// %PROGRAMDATA%\TDS down, not %PROGRAMDATA% itself, e.g. moved.
+		{"links only, TDS linked", among(tds), nil, gtn.ErrLinked},
+		{"links only, ProgramData linked", among(programData, filepath.Dir(programData)), nil, nil},
 	} {
 		err := gtn.CheckFolder(programData, fpl, tc.linked, tc.others)
 
@@ -1015,11 +1019,16 @@ func TestWriterCheckedHoldsFolder(t *testing.T) {
 	w.SetRoute(leipzigHolzdorf(t))
 
 	_, err = os.Stat(filepath.Join(target, gtn.Name+".gfp"))
-	if err == nil || !strings.Contains(out.String(), "not written as administrator: ") {
+	if err == nil || !strings.Contains(out.String(), "not written: the folder isn't safe: ") {
 		t.Errorf("written through the link: %v; log:\n%s", err == nil, out.String())
 	}
 
-	// Unchecked, as a copy not run as administrator, it writes there.
+	// Told as a link, which it is.
+	if got := w.Warning(); got != gtn.LinkedText {
+		t.Errorf("warning %q", got)
+	}
+
+	// Unchecked, as elsewhere than on Windows, it writes there.
 	plain := gtn.New(link, l)
 	defer plain.Close()
 

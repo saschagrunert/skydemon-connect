@@ -161,8 +161,14 @@ func degreesOf(v float64) string {
 }
 
 // ours reports whether b is a file of user waypoints that UserWaypoints
-// wrote: lines of its, see safeLine, each ending in CRLF, at least one.
+// wrote: lines of its, see safeLine, each ending in CRLF, at least one;
+// or one that holds nothing, blank, e.g. made empty by the pilot or
+// another program, which has no waypoints to lose.
 func ours(b []byte) bool {
+	if strings.TrimSpace(string(b)) == "" {
+		return true
+	}
+
 	text, ok := strings.CutSuffix(string(b), waypointsNewline)
 	if !ok {
 		return false

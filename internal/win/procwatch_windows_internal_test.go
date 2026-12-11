@@ -74,6 +74,48 @@ func TestWatchProcess(t *testing.T) {
 	}
 }
 
+// A watch whose context is done ends then, and doesn't tell of the
+// process's exit after.
+func TestWatchEndsWithContext(t *testing.T) {
+	t.Parallel()
+
+	cmd := exec.CommandContext(t.Context(), "ping", "-n", "60", "127.0.0.1")
+
+	err := cmd.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := openProcess(cmd.Process.Pid, func(syscall.Handle, string) bool { return true })
+	if p.err != nil {
+		t.Fatal(p.err)
+	}
+
+	parent, cancel := context.WithCancel(t.Context())
+	l, out := testutil.Logger()
+
+	ctx, watched := p.UntilExits(parent, l)
+	if !watched {
+		t.Fatal("not watched")
+	}
+
+	cancel()
+	<-ctx.Done()
+
+	// The watch ends with the context; give it a moment, then end the
+	// process.
+	time.Sleep(100 * time.Millisecond)
+
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+
+	time.Sleep(100 * time.Millisecond)
+
+	if strings.Contains(out.String(), "exited") {
+		t.Errorf("told of the exit after the end:\n%s", out)
+	}
+}
+
 // A process opened before it exits, as MSFS is before a start waits for
 // another copy, ends the watch once watched, though it exited before.
 func TestOpenProcessExitedBeforeWatch(t *testing.T) {

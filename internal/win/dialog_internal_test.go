@@ -112,33 +112,3 @@ func parseSized(t *testing.T, b []byte) parsed {
 type textError string
 
 func (e textError) Error() string { return string(e) }
-
-// After a text of its own, an error ends in one full stop, as it is
-// otherwise, e.g. Windows' messages, which end in one already.
-func TestFullStop(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ in, want string }{
-		{"The system cannot find the file specified.", "The system cannot find the file specified."},
-		{"no browser", "no browser."},
-	} {
-		if got := FullStop(textError(tc.in)); got != tc.want {
-			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
-func TestSentence(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ in, want string }{
-		{"no browser", "No browser."},
-		{"not an IP address.", "Not an IP address."},
-		{"ünter", "Ünter."},
-		{"-udp: wrong", "-udp: wrong."},
-	} {
-		if got := Sentence(textError(tc.in)); got != tc.want {
-			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}

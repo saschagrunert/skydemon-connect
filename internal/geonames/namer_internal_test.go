@@ -281,7 +281,7 @@ func TestNames(t *testing.T) {
 
 	// Stale: fetched again; failing, the stale ones stay, and it tries
 	// again later.
-	clk.Add(FreshFor)
+	clk.Add(freshFor)
 
 	f.err = errOffline
 
@@ -424,7 +424,7 @@ func TestNamesUnwritten(t *testing.T) {
 	}
 
 	l, out := testutil.Logger()
-	n.cache.files, n.log = diskcache.New(blocked, cacheExt, KeepFor), l
+	n.cache.files, n.log = diskcache.New(blocked, cacheExt, keepFor), l
 
 	for range 2 {
 		towns, wait := n.towns(t.Context(), t.Context(), []route.Point{talheim()})
@@ -492,7 +492,7 @@ func TestNamesNoListKept(t *testing.T) {
 	}
 
 	// Kept a little after the clock's start.
-	clk.Add(FreshFor + time.Minute)
+	clk.Add(freshFor + time.Minute)
 
 	f.err = fmt.Errorf("GeoNames AT: %w", ErrNoCountry)
 
@@ -550,7 +550,7 @@ func TestNamesLog(t *testing.T) {
 
 	_, _ = n.towns(t.Context(), t.Context(), points)
 
-	clk.Add(FreshFor + time.Minute)
+	clk.Add(freshFor + time.Minute)
 
 	f.mu.Lock()
 

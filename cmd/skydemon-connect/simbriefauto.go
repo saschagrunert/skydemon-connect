@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
-	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // While SkyDemonConnect runs, it looks for the SimBrief user's latest
@@ -471,7 +471,7 @@ func (s *simbriefImport) lookAt(
 		}
 
 		if why == "" {
-			return fmt.Sprintf(noRoutesText, plan.Name(), win.FullStop(err)), false
+			return fmt.Sprintf(noRoutesText, plan.Name(), prose.FullStop(err)), false
 		}
 	}
 
@@ -1158,7 +1158,7 @@ func (w *simbriefWatch) tellText(text string, isErr bool) {
 
 	w.imports.notices.reply(&tray.Balloon{
 		Title: checkTitle, Warning: isErr, Show: nil,
-		Text: balloonCut(text, tray.MaxBalloon-1),
+		Text: prose.CutEllipsis(text, tray.MaxBalloon-1),
 	})
 }
 

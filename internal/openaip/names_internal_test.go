@@ -355,7 +355,7 @@ func TestKeptNone(t *testing.T) {
 	}
 }
 
-// An answer that isn't all of a list, at the refresh after FreshFor,
+// An answer that isn't all of a list, at the refresh after freshFor,
 // replaces nothing kept: the names stay, and are asked for again an hour
 // later, not each time before.
 func TestNamesIncompleteKeepsKept(t *testing.T) {
@@ -368,7 +368,7 @@ func TestNamesIncompleteKeepsKept(t *testing.T) {
 	n := testNamer(lister, cache, testutil.Log(t))
 
 	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
-	clock.Add(FreshFor)
+	clock.Add(freshFor)
 
 	lister.err = fmt.Errorf("openAIP airports of DE: %w: 3 items, of 4 counted", errIncomplete)
 
@@ -384,7 +384,7 @@ func TestNamesIncompleteKeepsKept(t *testing.T) {
 	}
 }
 
-// Countries kept longer than FreshFor are asked for again, and used when
+// Countries kept longer than freshFor are asked for again, and used when
 // openAIP fails, which stops the requests for this time.
 func TestNamesStale(t *testing.T) {
 	t.Parallel()
@@ -397,7 +397,7 @@ func TestNamesStale(t *testing.T) {
 	n := testNamer(lister, cache, l)
 
 	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
-	clock.Add(FreshFor)
+	clock.Add(freshFor)
 
 	// Stale names until the back-off ends.
 	lister.err, lister.backoff = &throttle.WaitError{
@@ -476,7 +476,7 @@ func TestNamesFromAPI(t *testing.T) {
 	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
 }
 
-// The cache keeps a country's items for FreshFor, and stale ones after, but
+// The cache keeps a country's items for freshFor, and stale ones after, but
 // not what it can't read.
 func TestCache(t *testing.T) {
 	t.Parallel()
@@ -529,7 +529,7 @@ func TestCache(t *testing.T) {
 		fresh, found bool
 	}{
 		{0, true, true},
-		{FreshFor - time.Second, true, true},
+		{freshFor - time.Second, true, true},
 		{time.Second, false, true},
 		{365 * 24 * time.Hour, false, true},
 	} {
@@ -555,7 +555,7 @@ func TestCache(t *testing.T) {
 		t.Error("broken file read")
 	}
 
-	// Countries fetched longer than KeepFor ago go, others stay, as do
+	// Countries fetched longer than keepFor ago go, others stay, as do
 	// files not the cache's; the tiles of an earlier version go, whenever
 	// fetched, as do files being written left over for a day.
 	other := filepath.Join(dir, "openaip", "notes.txt")
@@ -570,7 +570,7 @@ func TestCache(t *testing.T) {
 		}
 	}
 
-	old := clock.Now().Add(-KeepFor - time.Hour)
+	old := clock.Now().Add(-keepFor - time.Hour)
 	touch := func(path string, at time.Time) {
 		t.Helper()
 
@@ -582,7 +582,7 @@ func TestCache(t *testing.T) {
 
 	touch(c.path(Airports, south), old)
 	touch(other, old)
-	touch(c.path(Navaids, south), clock.Now().Add(-KeepFor+time.Hour))
+	touch(c.path(Navaids, south), clock.Now().Add(-keepFor+time.Hour))
 	touch(leftOver, clock.Now().Add(-diskcache.PartsFor-time.Hour))
 	touch(written, clock.Now().Add(-time.Minute))
 
@@ -827,7 +827,7 @@ func TestCacheUnwritten(t *testing.T) {
 		t.Errorf("unwritten: %+v, fresh %v, kept %v", items, fresh, ok)
 	}
 
-	clock.Add(FreshFor)
+	clock.Add(freshFor)
 
 	if _, fresh, ok := c.Get(Airports, testCountry); !ok || fresh {
 		t.Errorf("unwritten, later: fresh %v, kept %v", fresh, ok)
