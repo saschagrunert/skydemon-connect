@@ -53,6 +53,9 @@ wiring of the packages below into the tray's run and the console's.
   MSFS.
 - `internal/diskcache`: the namers' cache of openAIP's items and
   GeoNames' places, a file per key.
+- `internal/doclinks`: reads the Markdown pages' links and heading
+  anchors as GitHub renders them, for the tests that check every
+  relative link, and the anchors the workflows and the code point at.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
 - `internal/feed`: sends the newest position to the outputs, and tells
   its status.
@@ -85,11 +88,17 @@ wiring of the packages below into the tray's run and the console's.
   folders, keeps it current over a run, an update waiting for MSFS to
   close, and holds its sources.
 - `internal/position`: the aircraft state from the sim to the outputs.
+- `internal/prose`: cuts text to a size, at a character, and makes an
+  error a sentence, for the names, boxes, balloons and fixed fields of
+  the outputs.
 - `internal/report`: logs errors that repeat once.
 - `internal/route`: the route as the plugins take it, SkyDemon's types
   of its points, and the cap on the countries the namers fetch for one.
 - `internal/routeserver`: serves the newest route to the plugins and
   the EFB app, on this PC only.
+- `internal/semver`: the one order of versions that `internal/update`
+  and `internal/plugin` share; the plugin's parse of the versions it
+  installed is lenient around it.
 - `internal/serial`: opens a COM port for NMEA.
 - `internal/settingsfile`: reads and edits the settings file's text.
 - `internal/simbrief`: imports the latest SimBrief plan as a SkyDemon
@@ -116,7 +125,10 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
 - `internal/win`: the Windows helpers: boxes, the hidden windows, the
-  single instance, the console, MSFS's process, opening files and URLs.
+  single instance, the console, MSFS's process, opening files and URLs,
+  the process list, the session of a connection or a process
+  (`ConnSession`, `ProcessIDSession`), and a path's short, long and final
+  forms (`ShortPath`, `LongPath`, `FinalPath`).
 - `internal/zipfiles`: the command that writes the release zip the same
   each time.
 - `internal/zipname`: checks the names of a zip's entries for Windows.
@@ -295,9 +307,10 @@ attestation, also once the next build replaced it. A pull request's run
 that tests the real `SimConnect.dll` keeps its zip for 7 days, for that
 test.
 
-The check to require for the real `SimConnect.dll`'s test is
-`simconnect-dll-result`: it is there in every run, and passes when the
-test passed or wasn't needed, while the test's own check, which runs only
+The check to require for the real `SimConnect.dll`'s test, and for the
+`docs` job, which zips the shipped pages alone when one changed, is
+`simconnect-dll-result`: it is there in every run, and passes when they
+passed or weren't needed, while the test's own check, which runs only
 when an input of the bundle changed, is named differently when skipped.
 
 The fuzz tests, `Fuzz…` functions in the tests of the packages that
@@ -377,9 +390,10 @@ Pushing a `v*` tag on `main` runs the release workflow, which publishes
 a release with the zip, `SHA256SUMS`, and its signature `SHA256SUMS.sig`
 for the app's updates, see [Update signing](#update-signing). The zip
 has build provenance, which `gh attestation verify` checks, and an SPDX
-SBOM attested to it, naming the Go, the MSFS SDK installer and the
-GeoNames download it was made with. A tag like `v1.2.0-rc.1` makes a
-pre-release, to try the release first, also when published by hand.
+SBOM attested to it, naming the Go, go-winres, the MSFS SDK installer
+and the GeoNames download it was made with. A tag like `v1.2.0-rc.1`
+makes a pre-release, to try the release first, also when published by
+hand.
 
 1. Check that `ci` passed on the commit of `main` to release.
 2. Do a dry run: **Actions → release → Run workflow** on `main`, or
@@ -438,10 +452,11 @@ tag runs:
 
 The release notes:
 
-- **Without a release made by hand**, the notes link the README, the
-  install page, the reference, the pages on routes, the avionics, the
-  EFB app, SimBrief, flight plans, troubleshooting and names, the code
-  signing and privacy policies on GitHub, give the SHA-256 of the
+- **Without a release made by hand**, the notes link the pages the zip
+  ships, and the code signing and privacy policies, on GitHub, as
+  [`release.yml`](../.github/workflows/release.yml) lists them
+  (`internal/update`'s tests check them against the Makefile's
+  `BUNDLE_FILES`), give the SHA-256 of the
   GeoNames `cities500.zip` that `places.bin.gz` was made of, and list
   what GitHub generates from the pull requests merged since the last
   release, the newest tag like `v1.2.0` before it, except Dependabot's:

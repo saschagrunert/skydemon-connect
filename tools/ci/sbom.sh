@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Writes the SBOM of release.yml's bundle, as SPDX, to the file $1: what
-# went into the zip besides the code, the Go that built the exe, the MSFS
-# SDK installer that SimConnect.dll comes from, and the GeoNames download
+# went into the zip besides the code, the Go that built the exe, go-winres,
+# which put the exe's icon and manifest in, of tools/go.mod's version, the
+# MSFS SDK installer that SimConnect.dll comes from, and the GeoNames download
 # of places.bin.gz, with their SHA-256 where there is one to pin. TAG is
 # the release's, REPO the repository, owner/name, and GEONAMES_SHA256 the
 # SHA-256 of the GeoNames download. Run in the checkout. The document's
@@ -11,14 +12,15 @@ set -eo pipefail
 
 var() { sed -n "s/^$1 = //p" Makefile; }
 go=$(sed -n 's/^toolchain //p' go.mod)
+winres=$(sed -n 's|^[[:space:]]*github.com/tc-hib/go-winres \(v[^ ]*\).*|\1|p' tools/go.mod)
 sdk=$(var SDK_VERSION)
 sdk_sha=$(var SDK_SHA256)
 dll_sha=$(var SIMCONNECT_SHA256)
 geonames=$(var GEONAMES_URL)
-for v in "$go" "$sdk" "$sdk_sha" "$dll_sha" "$geonames"; do
+for v in "$go" "$winres" "$sdk" "$sdk_sha" "$dll_sha" "$geonames"; do
   [[ -n "$v" ]] || { echo "::error::go.mod or the Makefile lack a pin the SBOM names"; exit 1; }
 done
-jq -n --arg tag "$TAG" --arg repo "$REPO" --arg go "$go" \
+jq -n --arg tag "$TAG" --arg repo "$REPO" --arg go "$go" --arg winres "$winres" \
   --arg sdk "$sdk" --arg sdkSHA "$sdk_sha" --arg dllSHA "$dll_sha" \
   --arg sdkURL "https://sdk.flightsimulator.com/msfs2024/files/installers/$sdk/MSFS2024_SDK_Core_Installer_$sdk.zip" \
   --arg geonamesURL "$geonames" --arg geonamesSHA "$GEONAMES_SHA256" \
@@ -35,6 +37,7 @@ jq -n --arg tag "$TAG" --arg repo "$REPO" --arg go "$go" \
     packages: [
       pkg("app"; "SkyDemonConnect"; $tag; "https://github.com/" + $repo),
       pkg("go"; "go"; $go; "https://go.dev/dl/"),
+      pkg("winres"; "github.com/tc-hib/go-winres"; $winres; "https://github.com/tc-hib/go-winres"),
       pkg("sdk"; "MSFS 2024 SDK Core Installer"; $sdk; $sdkURL) + sha($sdkSHA),
       pkg("simconnect"; "SimConnect.dll"; $sdk; "NOASSERTION") + sha($dllSHA),
       pkg("geonames"; "GeoNames cities500.zip"; "NOASSERTION"; $geonamesURL) + sha($geonamesSHA)
@@ -42,6 +45,7 @@ jq -n --arg tag "$TAG" --arg repo "$REPO" --arg go "$go" \
     relationships: [
       {spdxElementId: "SPDXRef-DOCUMENT", relationshipType: "DESCRIBES", relatedSpdxElement: "SPDXRef-app"},
       {spdxElementId: "SPDXRef-go", relationshipType: "BUILD_TOOL_OF", relatedSpdxElement: "SPDXRef-app"},
+      {spdxElementId: "SPDXRef-winres", relationshipType: "BUILD_TOOL_OF", relatedSpdxElement: "SPDXRef-app"},
       {spdxElementId: "SPDXRef-app", relationshipType: "CONTAINS", relatedSpdxElement: "SPDXRef-simconnect"},
       {spdxElementId: "SPDXRef-simconnect", relationshipType: "GENERATED_FROM", relatedSpdxElement: "SPDXRef-sdk"},
       {spdxElementId: "SPDXRef-app", relationshipType: "GENERATED_FROM", relatedSpdxElement: "SPDXRef-geonames"}

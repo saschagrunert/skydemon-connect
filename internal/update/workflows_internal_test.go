@@ -3,11 +3,16 @@ package update
 import (
 	"crypto/sha256"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/doclinks"
 )
 
 // workflow is the workflow name's text, of .github/workflows.
@@ -158,31 +163,148 @@ func TestZizmorPin(t *testing.T) {
 	}
 }
 
-// release.yml's notes link every page the zip ships, which the Makefile's
-// BUNDLE_FILES takes as every page in docs but development.md, so that a
-// new page isn't left out of them.
-func TestReleaseNotesLinkDocs(t *testing.T) {
-	t.Parallel()
+// shippedPages are the pages the zip ships, by their paths with a slash,
+// as the Makefile's BUNDLE_FILES lists them: its words, and the pages of
+// its $(wildcard) that git tracks, but those of its $(filter-out), so
+// that the tests run without make too. A change to its shape fails, to
+// be read here anew.
+func shippedPages(t *testing.T) []string {
+	t.Helper()
 
-	pages, err := filepath.Glob(filepath.Join("..", "..", "docs", "*.md"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(pages) == 0 {
-		t.Fatal("no pages in docs")
+	m := regexp.MustCompile(`(?m)^BUNDLE_FILES = ((?:.*\\\n)*.*)$`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("no BUNDLE_FILES in the Makefile")
 	}
 
-	notes := workflow(t, "release.yml")
+	value := strings.ReplaceAll(string(m[1]), "\\\n", " ")
+	glob := regexp.MustCompile(`\$\(wildcard ([^)]+)\)`).FindStringSubmatch(value)
+	out := regexp.MustCompile(`\$\(filter-out ([^,]+),`).FindStringSubmatch(value)
+
+	if glob == nil || out == nil {
+		t.Fatalf("BUNDLE_FILES has no $(wildcard) or no $(filter-out): %s", value)
+	}
+
+	pages := trackedPages(t, glob[1])
+	if len(pages) == 0 {
+		pages, err = filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(glob[1])))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var shipped []string
 
 	for _, page := range pages {
-		name := filepath.Base(page)
-		if name == "development.md" {
+		rel := path.Join(path.Dir(glob[1]), filepath.Base(page))
+		if !slices.Contains(strings.Fields(out[1]), rel) {
+			shipped = append(shipped, rel)
+		}
+	}
+
+	// The words outside $(...), e.g. README.md.
+	depth := 0
+	word := ""
+
+	for _, r := range value + " " {
+		switch {
+		case r == '(' && strings.HasSuffix(word, "$") || depth > 0 && r == '(':
+			depth++
+		case r == ')' && depth > 0:
+			depth--
+		case depth == 0 && (r == ' ' || r == '\t'):
+			if word != "" && !strings.HasPrefix(word, "$") {
+				shipped = append(shipped, word)
+			}
+
+			word = ""
+
 			continue
 		}
 
-		if !strings.Contains(notes, "${docs}/docs/"+name) {
-			t.Errorf("release.yml's notes don't link docs/%s, which the zip ships", name)
+		word += string(r)
+	}
+
+	if len(pages) == 0 || !slices.Contains(shipped, "README.md") {
+		t.Fatalf("BUNDLE_FILES ships no pages, or not README.md: %v", shipped)
+	}
+
+	return shipped
+}
+
+// trackedPages are the files of pattern, e.g. docs/*.md, that git
+// tracks, as the Makefile's BUNDLE_DOCS takes them, none where git can't
+// tell, e.g. outside a checkout: shippedPages then globs, as the
+// Makefile does.
+func trackedPages(t *testing.T, pattern string) []string {
+	t.Helper()
+
+	//nolint:gosec // the pattern is the Makefile's
+	cmd := exec.CommandContext(t.Context(), "git", "ls-files", ":(glob)"+pattern)
+	cmd.Dir = filepath.Join("..", "..")
+
+	out, err := cmd.Output()
+	if err != nil {
+		t.Logf("git ls-files %s: %v; the pages there are taken", pattern, err)
+
+		return nil
+	}
+
+	return strings.Fields(string(out))
+}
+
+// release.yml's notes, the text of their notes=, link every page the zip
+// ships, see shippedPages, so that a new page isn't left out of them,
+// and no other file, at an anchor the page has.
+func TestReleaseNotesLinkDocs(t *testing.T) {
+	t.Parallel()
+
+	notes := regexp.MustCompile(`(?s)\bnotes="((?:[^"\\]|\\.)*)"`).
+		FindStringSubmatch(workflow(t, "release.yml"))
+	if notes == nil {
+		t.Fatal("no notes= in release.yml")
+	}
+
+	linked := map[string]bool{}
+
+	for _, link := range regexp.MustCompile(`\$\{docs\}/([^)#\s]+)(?:#([^)\s]+))?`).
+		FindAllStringSubmatch(notes[1], -1) {
+		page, anchor := link[1], link[2]
+		linked[page] = true
+
+		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(page)))
+		if err != nil {
+			t.Errorf("release.yml's notes link %s, which isn't there: %v", page, err)
+
+			continue
+		}
+
+		if anchor != "" && !doclinks.Anchors(string(b))[anchor] {
+			t.Errorf("release.yml's notes link %s#%s, an anchor it hasn't", page, anchor)
+		}
+	}
+
+	shipped := map[string]bool{}
+
+	for _, page := range shippedPages(t) {
+		if !strings.HasSuffix(page, ".md") || page == "NOTICE.md" {
+			continue
+		}
+
+		shipped[page] = true
+
+		if !linked[page] {
+			t.Errorf("release.yml's notes don't link %s, which the zip ships", page)
+		}
+	}
+
+	for page := range linked {
+		if !shipped[page] {
+			t.Errorf("release.yml's notes link %s, which the zip doesn't ship", page)
 		}
 	}
 }

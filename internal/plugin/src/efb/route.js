@@ -8,6 +8,7 @@
     "cockpitSetupState",
     "simbriefImported",
     "notices",
+    "simFlight",
   ];
 
   /**

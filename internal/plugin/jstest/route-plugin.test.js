@@ -8458,3 +8458,110 @@ test("cockpit set-up: the late read again of a flight the sim restarted sets and
     ),
   );
 });
+
+test("newFlight: our question of the flight before is closed, not the G1000's own", async () => {
+  const { dialog, views } = messageDialog();
+  let closed = 0;
+  // The dialog active, by its key, until it is closed or answered.
+  let active = "MessageDialog";
+  views.closeActiveView = () => {
+    closed++;
+    active = "MapPage";
+  };
+  views.activeViewKey = { get: () => active };
+  views.activeView = {
+    get: () => ({ inputData: { get: () => dialog.input } }),
+  };
+  const { p, scope } = await g1000(AIRBORNE, { views });
+  p.ask({ id: "a", name: "A" });
+  p.newFlight();
+  assert.equal(closed, 1);
+  assert.equal(p.pending, null);
+  // Closed already: not again.
+  p.newFlight();
+  assert.equal(closed, 1);
+  assert.ok(
+    scope.logged.log.includes(
+      "[SkyDemonConnect] the question of the flight before closed",
+    ),
+  );
+
+  // The G1000's own question stays, and so does a dialog answered.
+  active = "MessageDialog";
+  p.ask({ id: "b", name: "B" });
+  dialog.input = { inputString: "Activate the flight plan?" };
+  p.newFlight();
+  assert.equal(closed, 1);
+  p.ask({ id: "c", name: "C" });
+  dialog.accepts[dialog.accepts.length - 1](null, false);
+  active = "MapPage";
+  p.newFlight();
+  assert.equal(closed, 1);
+
+  // Ours left open by a load at the start, which ends pending: closed.
+  active = "MessageDialog";
+  p.ask({ id: "e", name: "E" });
+  p.pending = null;
+  p.newFlight();
+  assert.equal(closed, 2);
+
+  // One that fails to close is logged.
+  views.closeActiveView = () => {
+    throw new Error("no view");
+  };
+  active = "MessageDialog";
+  p.ask({ id: "d", name: "D" });
+  p.newFlight();
+  assert.ok(
+    scope.logged.error.includes(
+      "[SkyDemonConnect] the question of the flight before not closed: no view",
+    ),
+  );
+});
+
+test("saySetup and sayArrival: of a flight left meanwhile, nothing is said", async () => {
+  const { p, scope } = await g1000(AIRBORNE);
+  let setup;
+  let arrival;
+  const setupTrying = new Promise((resolve) => (setup = resolve));
+  const arrivalTrying = new Promise((resolve) => (arrival = resolve));
+  const said = p.saySetup(setupTrying);
+  const arrived = p.sayArrival(arrivalTrying);
+  p.newFlight();
+  setup({
+    route: { id: "a", name: "A" },
+    parts: [],
+    failed: [],
+    lines: ["Altitude 3500 ft"],
+    summary: "Cockpit set up",
+    ok: true,
+  });
+  arrival({ line: "Arrival presets set", summary: "Arrival set", ok: true });
+  await said;
+  await arrived;
+  assert.equal(p.setupDone, "");
+  assert.deepEqual(
+    scope.logged.log.filter((l) => /Cockpit set up|Arrival set/.test(l)),
+    [],
+  );
+});
+
+test("leaveFlight: our question of the flight left is closed, before a new flight starts", async () => {
+  const { dialog, views } = messageDialog();
+  let closed = 0;
+  let active = "MessageDialog";
+  views.closeActiveView = () => {
+    closed++;
+    active = "MapPage";
+  };
+  views.activeViewKey = { get: () => active };
+  views.activeView = {
+    get: () => ({ inputData: { get: () => dialog.input } }),
+  };
+  const { p } = await g1000(AIRBORNE, { views });
+  p.ask({ id: "a", name: "A" });
+  p.leaveFlight();
+  assert.equal(closed, 1);
+  p.newFlight();
+  assert.equal(closed, 1);
+});

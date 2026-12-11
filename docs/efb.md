@@ -66,8 +66,10 @@ where the aircraft didn't take something, grey else, e.g.
 **Send to avionics** is below it only while the route wasn't sent, e.g.
 one saved during the flight or away from its start, or one the route
 plugin gave up on; tapped, the line also shows **Send again**. Either
-sends the route and [sets up the cockpit](#cockpit-set-up-at-the-routes-start)
-for it anew.
+sends the route and sets up the cockpit for it anew where it can: on
+the ground at the route's start, not taxiing, before the aircraft has
+flown, see
+[Anew with a tap](#anew-with-a-tap).
 
 <p>
 <img src="images/efb/flight-1280.png" width="480" alt="The EFB app in flight in a window 1280 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now, the block times and the pilot log">
@@ -608,37 +610,47 @@ The status line tapped, in flight.
   changed all it would set again, `Cockpit set again: nothing set`. The
   fuel and payload load again as [Fuel and payload](#fuel-and-payload)
   says.
-- **Anew with a tap:** **Send to avionics** or **Send again** in the EFB
-  app sends the route, and once it is handed to the avionics sets up
-  the cockpit for it anew, all of it, also what the set-up set before in
-  this flight, e.g. after a GTN restarted and put back its own
-  frequencies, and reads it back, again 10 seconds later, and its
-  frequencies once more 60 seconds after the set-up, as at the start;
-  the set-up it replaces reads nothing more. To that last read, a
-  frequency the aircraft held before the first set-up, or put back
-  after it, is still its own, e.g. one a GTN puts back as it finishes
-  booting. It starts over only where it can set up: with the switch on,
+- <a id="anew-with-a-tap"></a>**Anew with a tap:** **Send to avionics**
+  or **Send again** in the EFB app sends the route, and once it is
+  handed to the avionics sets up the cockpit for it anew where it can:
   on the ground at the route's start, not taxiing, before the aircraft
-  has flown, waiting for the avionics' power at most. Until it sets,
-  what was set up stays, also on the status line; should the aircraft
-  taxi, leave the start or fly first, the switch be turned off, or
-  SkyDemonConnect lose the route meanwhile, it stays for good, and a
-  notification says why, as for a tap while taxiing, e.g.
-  `Cockpit not set up anew: taxiing`: tap again stopped at the start. With the switch turned off on purpose, only the log
-  says so. Where nothing was set up in this flight yet, it sets up as
-  at the start, and waits as that does, the status line saying why,
-  e.g. `Cockpit not set up: taxiing`, and, tapped,
-  `For EDSB-EDDS: sent with a tap on Send`. The fuel and payload load
-  only with the engines off and the parking brake set, and only where
-  the aircraft still holds what was last put in, else what it held
-  after the set-up, as you tapped, also tapped again while it waits for
-  the power: yours since stay, e.g. "Fuel and payload not loaded: you
-  changed them since (fuel 25.0 gal, was 39.7 gal)"; after a set-up
-  that left no record of them, e.g. a route plugin's, they aren't
-  loaded, nor by a tap or a route saved again after it, until the app
-  loads them, e.g. with **Load**. Where a route plugin loads the
-  routes, the app sends
-  nothing, and the plugin's set-up stays as it is.
+  has flown.
+  - **All of it:** also what the set-up set before in this flight, e.g.
+    after a GTN restarted and put back its own frequencies. It reads it
+    back, again 10 seconds later, and its frequencies once more
+    60 seconds after the set-up, as at the start; the set-up it
+    replaces reads nothing more. To that last read, a frequency the
+    aircraft held before the first set-up, or put back after it, is
+    still its own, e.g. one a GTN puts back as it finishes booting.
+  - **Only where it can:** with the switch on, on the ground at the
+    route's start, not taxiing, before the aircraft has flown, waiting
+    for the avionics' power at most. A tap in flight, or away from the
+    start after a set-up, e.g. on a route saved during the flight, only
+    sends the route: the log says why it set up nothing, and a
+    notification too where it gives up a tap's set-up still waiting.
+  - **Until it sets,** what was set up stays, also on the status line.
+    Should the aircraft taxi, leave the start or fly first, the switch
+    be turned off, or SkyDemonConnect lose the route meanwhile, it stays
+    for good, and a notification says why, once, as for a tap while
+    taxiing, e.g. `Cockpit not set up anew: taxiing`: tap again stopped
+    at the start, before the aircraft has flown; once it has, only the
+    next flight sets up. With the switch turned off on purpose, only the
+    log says so.
+  - **Nothing set up yet:** where nothing was set up in this flight
+    yet, it sets up as at the start, and waits as that does, the status
+    line saying why, e.g. `Cockpit not set up: taxiing`, and, tapped,
+    `For EDSB-EDDS: sent with a tap on Send`.
+  - **The fuel and payload** load only with the engines off and the
+    parking brake set, and only where the aircraft still holds what was
+    last put in, else what it held after the set-up, as you tapped, also
+    tapped again while it waits for the power: yours since stay, e.g.
+    "Fuel and payload not loaded: you changed them since (fuel 25.0 gal,
+    was 39.7 gal)". What **Load** puts in meanwhile counts as put in,
+    not as yours. After a set-up that left no record of them, e.g. a
+    route plugin's, they aren't loaded, nor by a tap or a route saved
+    again after it, until the app loads them, e.g. with **Load**.
+  - **A route plugin** that loads the routes: the app sends nothing,
+    and the plugin's set-up stays as it is.
 - **Whatever the aircraft held:** each value is set, and the fuel and
   payload loaded, whatever the aircraft held before, also one you set
   before the set-up, e.g. while it waited for the switch, the start or
@@ -685,13 +697,13 @@ The status line tapped, in flight.
   same flight. Once a route plugin loads the routes, it is forgotten for
   good. As the flight is left, e.g. as MSFS reloads it, it is forgotten
   too: the next flight sends the newest route again at its start, which
-  sets up then. A flight restarted with MSFS's **Restart flight**, which
-  passes no menu, counts as a new one, as SkyDemonConnect counts the
-  flights MSFS starts: the set-up, the pilot log and the arrival presets
-  start over, and the route is sent and set up again, waiting for the
-  avionics' power, as the aircraft is reset too. Once a flight, and
-  never by itself over what you set after it: only a tap on **Send to
-  avionics** or **Send again** sets up anew.
+  sets up then. <a id="a-restarted-flight"></a>A flight restarted with
+  MSFS's **Restart flight**, which passes no menu, counts as a new one,
+  as SkyDemonConnect counts the flights MSFS starts: the set-up, the
+  pilot log and the arrival presets start over, and the route is sent
+  and set up again, waiting for the avionics' power, as the aircraft is
+  reset too. Once a flight, and never by itself over what you set after
+  it: only a tap sets up anew, see [Anew with a tap](#anew-with-a-tap).
 - A set-up whose flight is left before it read back what it set says
   so; one that set nothing tries again in that flight.
 - Until it has set up, the status line says what it does, in grey, e.g.

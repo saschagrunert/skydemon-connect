@@ -465,3 +465,62 @@ test("the EFB's pilot log has the cruise of VATSIM's form", () => {
     );
   }
 });
+
+/**
+ * The JSON names of route.Route's fields whose comment says the route
+ * server sets them with each answer, as in internal/route/route.go.
+ */
+function perAnswerFields() {
+  const src = fs.readFileSync(
+    path.join(__dirname, "..", "..", "route", "route.go"),
+    "utf8",
+  );
+  const start = src.indexOf("\ntype Route struct {\n");
+  assert.ok(start >= 0, "no route.Route in route.go");
+  const body = src.slice(start, src.indexOf("\n}\n", start));
+  const fields = [];
+  let comment = "";
+  let commenting = false;
+  for (const raw of body.split("\n").slice(2)) {
+    const line = raw.trim();
+    if (line.startsWith("//")) {
+      if (!commenting) {
+        comment = "";
+      }
+      commenting = true;
+      comment += " " + line.slice(2).trim();
+      continue;
+    }
+    commenting = false;
+    if (line === "") {
+      comment = "";
+      continue;
+    }
+    const tag = /`json:"([^",]+)/.exec(line);
+    if (tag && /\bwith each answer\b/.test(comment)) {
+      fields.push(tag[1]);
+    }
+  }
+  return fields;
+}
+
+test("ANSWER_FIELDS are route.Route's fields set with each answer", () => {
+  const { ANSWER_FIELDS } = load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject: { create: () => ({}) },
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["ANSWER_FIELDS"],
+  );
+  const fields = perAnswerFields();
+  assert.ok(fields.length >= 5, fields.join(", "));
+  assert.deepEqual([...ANSWER_FIELDS].sort(), fields.sort());
+});

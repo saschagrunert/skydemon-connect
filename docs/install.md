@@ -111,9 +111,11 @@ Community folder when MSFS is closed, or as soon as it closes, see
 To uninstall:
 
 1. In **Settings…**, untick **Start with MSFS** and **Start with
-   Windows**. If the window says one is set up differently or runs
-   another copy, tick it and choose OK, then open **Settings…** again and
-   untick it: ticking puts this copy's entry in its place.
+   Windows**. If the window says Start with MSFS is set up differently,
+   or Start with Windows runs another copy or is turned off in Task
+   Manager, its box is unticked though an entry is there: tick it and
+   choose OK, then open **Settings…** again and untick it. Ticking puts
+   this copy's entry in its place, turned on, which unticking removes.
 2. Choose **Quit**.
 3. Delete SkyDemonConnect's folder.
 4. Delete `skydemon-connect-plugin` from MSFS's Community folder, from

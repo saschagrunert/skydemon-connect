@@ -100,6 +100,8 @@
       this.setup = new CockpitSetup(() => this.facLoader);
       // Why a tap on Send didn't set up anew, once its set-up waited.
       this.setup.onNotAnew = (why) => this.sayNotAnew(why);
+      // What Load put in, for a tap's set-up that starts over after it.
+      this.setup.putIn = () => this.loader.putIn;
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -413,6 +415,11 @@
       if (!this.setupSwitch.on.get()) {
         return "Cockpit set-up is off";
       }
+      // About to set up anew, with a tap: not by what the set-up before
+      // said of them.
+      if (this.setupPending(route)) {
+        return null;
+      }
       // What a set-up did tells of this route's loads: a route plugin's
       // while it loads the routes, the app's own for this route. Not a
       // route plugin's that gave this one up, shown for the flight, of
@@ -431,8 +438,6 @@
         if (lines.some((l) => l.startsWith("Fuel and payload, SkyDemon's"))) {
           return null;
         }
-      } else if (this.setupPending(route)) {
-        return null;
       } else {
         const later = this.setupLater(route);
         if (later) {

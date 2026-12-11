@@ -344,13 +344,15 @@
      * and all it did to SkyDemonConnect for the EFB app's page, see
      * pollUrl; once more at each read again where a value changed a
      * while later, see CockpitSetup.recheck, which comes in its flight
-     * only: on the MFD only where its summary changed.
+     * only: on the MFD only where its summary changed. Of a flight left
+     * meanwhile, nothing: the next one's set-up tells its own.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
+      const flight = this.flight;
       return trying
         .then((told) => {
-          if (!told) {
+          if (!told || this.flight !== flight) {
             return;
           }
           this.setupDone = setupDoneText(told);
@@ -362,6 +364,9 @@
           eachLater(
             told,
             (later, was) => {
+              if (this.flight !== flight) {
+                return;
+              }
               this.setupDone = setupDoneText(later);
               if (later.summary && later.summary !== was.summary) {
                 message(later.summary, !later.ok);
@@ -382,13 +387,15 @@
      * CockpitSetup.arrive: its summary on the MFD, a warning where the
      * aircraft didn't take all, and its line after what the set-up did,
      * to SkyDemonConnect for the EFB app's page and the log, see pollUrl;
-     * without, the set-up's state has it.
+     * without, the set-up's state has it. Of a flight left meanwhile,
+     * nothing.
      * @param {Promise<ArrivalTold | null>} trying
      */
     sayArrival(trying) {
+      const flight = this.flight;
       return trying
         .then((told) => {
-          if (!told) {
+          if (!told || this.flight !== flight) {
             return;
           }
           if (this.setupDone) {

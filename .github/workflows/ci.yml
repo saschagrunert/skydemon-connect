@@ -200,10 +200,10 @@ jobs:
       - run: make govulncheck
 
   # Whether the bundle's SimConnect.dll is to be tested: when what goes
-  # into the zip besides the exe changed (the files make bundle-files
-  # lists, and places.bin.gz with the packages genplaces makes it of), the
-  # Makefile's SDK pins or bundle steps, or the SimConnect binding, in a
-  # push or a pull request, and in every other run, e.g. the weekly one.
+  # into the zip besides the exe and the pages changed (places.bin.gz,
+  # with the packages genplaces makes it of), the Makefile's SDK pins or
+  # bundle steps, or the SimConnect binding, in a push or a pull request,
+  # and in every other run, e.g. the weekly one.
   # Without a diff, e.g. on a first or a forced push, it is tested, and so
   # it is when go or make fails here, with a warning. The packages are
   # those go list -deps lists, for Linux, where genplaces and zipfiles run,
@@ -211,8 +211,9 @@ jobs:
   # imports. tools/go.mod isn't one: of its tools, only go-winres goes into
   # the exe, which every run builds anyway, and the DLL's test doesn't use.
   # Not for a release, which tests the DLL of its bundle itself, and for
-  # which bundle doesn't run. Whether the screenshots of the EFB app are
-  # to be checked, too: see screenshots.
+  # which bundle doesn't run. The pages the zip ships aren't inputs of the
+  # DLL's test: a change to one is zipped alone, see docs. Whether the
+  # screenshots of the EFB app are to be checked, too: see screenshots.
   changes:
     if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
@@ -220,6 +221,7 @@ jobs:
     outputs:
       test-dll: ${{ steps.changed.outputs.test-dll }}
       screenshots: ${{ steps.changed.outputs.screenshots }}
+      docs: ${{ steps.changed.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,6 +239,25 @@ jobs:
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: tools/ci/changes.sh
+
+  # The pages the zip ships, zipped alone as make bundle zips them, where
+  # changes says one, or the Makefile, changed: cheap, without the SDK,
+  # which bundle needs.
+  # Their links are checked by the Go tests, see internal/doclinks.
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make bundle-docs
 
   # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
   # (650 MB): built weekly, on demand, on every push to main, and for a pull
@@ -316,14 +337,15 @@ jobs:
       raw: true
       sha256: ${{ needs.bundle.outputs.zip-sha256 }}
 
-  # The check to require for the DLL's test: simconnect-dll's own is
-  # "simconnect-dll / test" when it runs, but "simconnect-dll" when it is
-  # skipped, as for a change the bundle doesn't see, a release's run of
-  # ci, as release tests the DLL itself, or changes failing. This one is
-  # always there: it fails when a job the test needs, or the test, failed
-  # or was cancelled, and passes when they passed or were skipped.
+  # The check to require for the DLL's test, and for docs: simconnect-dll's
+  # own is "simconnect-dll / test" when it runs, but "simconnect-dll" when
+  # it is skipped, as for a change the bundle doesn't see, a release's run
+  # of ci, as release tests the DLL itself, or changes failing; docs runs
+  # only for a page the zip ships. This one is always there: it fails when
+  # a job the test needs, the test, or docs failed or was cancelled, and
+  # passes when they passed or were skipped.
   simconnect-dll-result:
-    needs: [changes, bundle, simconnect-dll]
+    needs: [changes, bundle, simconnect-dll, docs]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -333,12 +355,13 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           BUNDLE: ${{ needs.bundle.result }}
           DLL: ${{ needs.simconnect-dll.result }}
+          DOCS: ${{ needs.docs.result }}
         run: |
-          echo "changes: $CHANGES, bundle: $BUNDLE, simconnect-dll: $DLL"
-          for result in "$CHANGES" "$BUNDLE" "$DLL"; do
+          echo "changes: $CHANGES, bundle: $BUNDLE, simconnect-dll: $DLL, docs: $DOCS"
+          for result in "$CHANGES" "$BUNDLE" "$DLL" "$DOCS"; do
             case "$result" in
               success | skipped) ;;
-              *) echo "::error::the DLL's test, or a job it needs, didn't pass"; exit 1 ;;
+              *) echo "::error::the DLL's test, docs, or a job they need, didn't pass"; exit 1 ;;
             esac
           done
 
