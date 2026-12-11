@@ -21,10 +21,12 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
@@ -726,7 +728,7 @@ func TestSettingsByHand(t *testing.T) {
 
 	s := newTestSettings(t)
 
-	err := writeAppFile(s.dir, settingsfile.Name,
+	err := userfolders.WriteAppFile(s.dir, settingsfile.Name,
 		"no-traffic=true\nno-gdl90\nudp=192.168.1.9\ncom=COM11\nbaud=9600\n")
 	if err != nil {
 		t.Fatal(err)
@@ -749,7 +751,7 @@ func TestSettingsUDPOff(t *testing.T) {
 
 	s := newTestSettings(t)
 
-	err := writeAppFile(s.dir, settingsfile.Name, "com=COM11\nudp=\n")
+	err := userfolders.WriteAppFile(s.dir, settingsfile.Name, "com=COM11\nudp=\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -957,11 +959,11 @@ func TestSettingsFiles(t *testing.T) {
 		t.Errorf("user: %q", msg)
 	}
 
-	if got := s.file(t, simbriefUserFile); got != "pilot_1\r\n" {
+	if got := s.file(t, simbriefimport.UserFile); got != "pilot_1\r\n" {
 		t.Errorf("user file %q", got)
 	}
 
-	_, _, err = simbriefUser(s.dir)
+	_, _, err = simbriefimport.User(s.dir)
 	if err != nil {
 		t.Errorf("user: %v", err)
 	}
@@ -1028,7 +1030,7 @@ func TestSettingsFiles(t *testing.T) {
 		t.Errorf("removed: %d changes, told %q", changes, msg)
 	}
 
-	if s.file(t, openAIPKeyFile) != "" || s.file(t, simbriefUserFile) != "" {
+	if s.file(t, openAIPKeyFile) != "" || s.file(t, simbriefimport.UserFile) != "" {
 		t.Error("files not removed")
 	}
 
@@ -1165,7 +1167,7 @@ func TestSettingsOff(t *testing.T) {
 
 	moved.optionsMoved(true)
 
-	err = removeAppFile(moved.dir, settingsfile.Name)
+	err = userfolders.RemoveAppFile(moved.dir, settingsfile.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1531,7 +1533,7 @@ func TestSettingsMSFSFirst(t *testing.T) {
 	s := newTestSettings(t)
 	installs := testMSFS(t, s, exe)
 
-	err := writeAppFile(s.dir, settingsfile.Name, "no-traffic=true\n")
+	err := userfolders.WriteAppFile(s.dir, settingsfile.Name, "no-traffic=true\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1597,7 +1599,7 @@ func TestSettingsFailedChange(t *testing.T) {
 		f.Field(labelWindows).Checked = true
 	})
 	if err != nil || told.Title != "" || key.command == "" ||
-		s.file(t, simbriefUserFile) != "pilot_1\r\n" || len(s.traffic) != 0 ||
+		s.file(t, simbriefimport.UserFile) != "pilot_1\r\n" || len(s.traffic) != 0 ||
 		!strings.HasPrefix(told.Text, "Saved: SimBrief user pilot_1, starts with Windows.\n\n") {
 		t.Errorf("told %+v, %v, command %q, traffic %v", told, err, key.command, s.traffic)
 	}
@@ -1849,7 +1851,7 @@ func TestStartFeedSettings(t *testing.T) {
 	first, second := testutil.ListenUDP(t), testutil.ListenUDP(t)
 	dir := t.TempDir()
 
-	err := writeAppFile(dir, settingsfile.Name, "udp="+first.LocalAddr().String()+"\n")
+	err := userfolders.WriteAppFile(dir, settingsfile.Name, "udp="+first.LocalAddr().String()+"\n")
 	if err != nil {
 		t.Fatal(err)
 	}

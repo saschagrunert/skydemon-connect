@@ -19,6 +19,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
 )
@@ -415,8 +416,8 @@ func newRouteServer(
 		// tell.
 		DefaultFolder: c.routes == "",
 		AheadFile:     links.aheadFile,
-		Withheld:      simbriefWithheld(appDir()),
-		Named:         simbriefNamed(appDir()),
+		Withheld:      simbriefimport.Withheld(appDir()),
+		Named:         simbriefimport.Named(appDir()),
 		Notices:       efbNotices(links.notices),
 	}
 

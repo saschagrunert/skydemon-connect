@@ -2147,3 +2147,18 @@ func TestRunRoutesCancelled(t *testing.T) {
 		}
 	}
 }
+
+// -routes is the routes folder, else SkyDemon's own in Documents.
+func TestRoutesFolder(t *testing.T) {
+	t.Parallel()
+
+	dir, err := routesFolder(&config{routes: `D:\Routes`}, nil)
+	if err != nil || dir != `D:\Routes` {
+		t.Errorf("-routes: %q, %v", dir, err)
+	}
+
+	dir, err = routesFolder(&config{}, nil)
+	if err == nil && !strings.HasSuffix(dir, filepath.Join("SkyDemon", "Routes")) {
+		t.Errorf("default: %q", dir)
+	}
+}

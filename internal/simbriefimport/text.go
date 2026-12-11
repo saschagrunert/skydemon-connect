@@ -1,4 +1,4 @@
-package main
+package simbriefimport
 
 import (
 	"cmp"
@@ -13,6 +13,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // Texts of Import latest SimBrief plan.
@@ -34,85 +35,34 @@ const (
 		"alternate's route is handed out as any route of several, after landing at the " +
 		"destination."
 	// keptText is of the plan, see simbrief.Plan.Name, and the file's
-	// name, which the pilot changed since, see simbriefImport.keep.
+	// name, which the pilot changed since, see Import.keep.
 	keptText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
 		"SkyDemon since: yours is kept. A newer plan from SimBrief replaces it."
 	// servedText follows savedText while SkyDemon routes are on.
 	servedText = " It is now the route the avionics and the EFB app get."
 )
 
-// localAppName stands for SkyDemonConnect's folder in %LOCALAPPDATA%, and
-// profileName for the user's profile, in what the EFB app is told, see
-// efbText.
-const (
-	localAppName = `%LOCALAPPDATA%\SkyDemonConnect`
-	profileName  = "%USERPROFILE%"
-)
-
 // efbText is text, of now, for the EFB app: the Documents folder as
-// documentsName, as inDocuments has it, appDir as localAppName and the
-// user's profile, which holds both as a rule, as profileName, also in
-// Windows' \\?\ form of a long path, so that no path in it holds the
-// Windows user name, e.g. one of a Routes folder that isn't there: any
-// MSFS package may ask as the EFB app does, and read the answer. The log
-// has them in full.
-func (s *simbriefImport) efbText(text string) string {
+// userfolders.DocumentsName, as userfolders.InDocuments has it, appDir as
+// userfolders.LocalAppName and the user's profile, which holds both as a
+// rule, as userfolders.ProfileName, also in Windows' \\?\ form of a long
+// path, so that no path in it holds the Windows user name, e.g. one of a
+// Routes folder that isn't there: any MSFS package may ask as the EFB
+// app does, and read the answer. The log has them in full.
+func (s *Import) efbText(text string) string {
 	// A folder not known is in no text.
 	docs, _ := s.docs()
 	home, _ := s.home()
 
-	return withoutUserFolders(text, docs, s.appDir, home)
-}
-
-// withoutUserFolders is text with docs, the Documents folder, as
-// documentsName, app, appDir, as localAppName and home, the user's
-// profile, as profileName, see efbText; each "" for none.
-func withoutUserFolders(text, docs, app, home string) string {
-	text = withoutDocuments(text, docs)
-	text = withoutFolder(text, app, localAppName)
-
-	return withoutFolder(text, home, profileName)
-}
-
-// withoutFolder is text with dir, also in Windows' \\?\ form of a long
-// path, as name, whatever its case, as Windows takes a path typed in
-// another; text as it is without dir.
-func withoutFolder(text, dir, name string) string {
-	if dir == "" {
-		return text
-	}
-
-	text = replaceFold(text, `\\?\`+dir, name)
-
-	return replaceFold(text, dir, name)
-}
-
-// replaceFold is text with each old, whatever its case, as repl.
-func replaceFold(text, old, repl string) string {
-	var b strings.Builder
-
-	for i := 0; i < len(text); {
-		if end := i + len(old); end <= len(text) && strings.EqualFold(text[i:end], old) {
-			b.WriteString(repl)
-
-			i = end
-
-			continue
-		}
-
-		b.WriteByte(text[i])
-		i++
-	}
-
-	return b.String()
+	return userfolders.Hide(text, docs, s.appDir, home)
 }
 
 // unreachableText is what the box says without an answer from SimBrief;
 // the log has the error.
 const unreachableText = "Couldn't reach SimBrief: check the internet connection, then try again."
 
-// fetchFailedText says why SimBrief's plan didn't come.
-func fetchFailedText(err error) string {
+// FetchFailedText says why SimBrief's plan didn't come.
+func FetchFailedText(err error) string {
 	switch {
 	case errors.Is(err, simbrief.ErrNoPlan):
 		return "SimBrief has no flight plan for your SimBrief user yet: generate one there first."
@@ -131,7 +81,7 @@ func fetchFailedText(err error) string {
 // savedText is what to tell of plan saved as the file name, with notes:
 // a warning first, see check, which the log has too, then savedText,
 // the notes and, while served, servedText.
-func (s *simbriefImport) savedText(plan *simbrief.Plan, name, notes string) string {
+func (s *Import) savedText(plan *simbrief.Plan, name, notes string) string {
 	text := fmt.Sprintf(savedText, s.planText(plan), name) + notes
 	if s.served {
 		text += servedText
@@ -158,7 +108,7 @@ func orDash(s string) string {
 // planText is plan as savedText names it: its departure and
 // destination, and how long ago SimBrief made it, if it says, e.g.
 // "EDDK–EDLN, made 3 days ago,".
-func (s *simbriefImport) planText(plan *simbrief.Plan) string {
+func (s *Import) planText(plan *simbrief.Plan) string {
 	if plan.Generated.IsZero() {
 		return plan.Name()
 	}
@@ -201,7 +151,7 @@ const staleAfter = 12 * time.Hour
 // ago, or one whose departure is more than routeserver.NearStartNM from
 // the sim's aircraft on the ground, as the route server has it, as for a
 // route's start; "" for none.
-func (s *simbriefImport) check(plan *simbrief.Plan) string {
+func (s *Import) check(plan *simbrief.Plan) string {
 	var why []string
 
 	if !plan.Generated.IsZero() && s.clock().Sub(plan.Generated) > staleAfter {
@@ -232,7 +182,7 @@ func nmText(nm float64) string {
 // awayNM is how far, in NM, the sim's aircraft on the ground is from
 // plan's departure, ok if more than routeserver.NearStartNM: not without
 // a flight or its position, nor in the air.
-func (s *simbriefImport) awayNM(plan *simbrief.Plan) (float64, bool) {
+func (s *Import) awayNM(plan *simbrief.Plan) (float64, bool) {
 	if s.flight == nil || len(plan.Points) == 0 {
 		return 0, false
 	}

@@ -106,7 +106,7 @@ type config struct {
 	quiet, console   bool
 	auto             bool
 	// noSimBriefAuto is -no-simbrief-auto: no new SimBrief plan is
-	// imported by itself, see simbriefWatch.
+	// imported by itself, see simbriefimport.Watch.
 	noSimBriefAuto bool
 	// logon is -logon: Windows started this copy at logon, see
 	// logonStart.

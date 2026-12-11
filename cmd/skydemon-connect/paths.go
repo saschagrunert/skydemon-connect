@@ -1,22 +1,15 @@
 package main
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
-	"github.com/saschagrunert/skydemon-connect/internal/charset"
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 )
 
 const (
-	// maxAppFile bounds what is read of a file the pilot puts in appDir,
-	// far more than a key or a username; maxSettingsFile of the settings,
-	// far more than every option with a comment.
-	maxAppFile      = 4096
+	// maxSettingsFile bounds what is read of the settings, far more than
+	// every option with a comment.
 	maxSettingsKB   = 64
 	maxSettingsFile = maxSettingsKB << 10
 )
@@ -40,62 +33,6 @@ func pluginTokenCopy() string {
 	}
 
 	return filepath.Join(dir, plugin.TokenCopyName)
-}
-
-// readAppFile reads the small text file at path, one the pilot wrote,
-// e.g. in Notepad, of maxAppFile bytes at most, see charset.DecodeText.
-// A missing file is an error that is fs.ErrNotExist.
-func readAppFile(path string) (string, error) { return readAppFileAtMost(path, maxAppFile) }
-
-// firstLine is the first line of text that isn't blank, trimmed, "" for
-// none: a file's, such as the openAIP key's, which a note may follow, and
-// a blank line may start, as written in Notepad.
-func firstLine(text string) string {
-	for line := range strings.Lines(text) {
-		if line = strings.TrimSpace(line); line != "" {
-			return line
-		}
-	}
-
-	return ""
-}
-
-// readAppFileAtMost is readAppFile of a file of up to limit bytes.
-func readAppFileAtMost(path string, limit int64) (string, error) {
-	// The tray tells of the error, which names the file.
-	b, err := fileio.ReadFileAtMost(path, limit)
-	if err != nil {
-		return "", err
-	}
-
-	return charset.DecodeText(b), nil
-}
-
-// blockedHint follows a write into the Documents folder that was denied:
-// Windows Security's Controlled folder access, which guards Documents,
-// blocks apps it doesn't know there with a bare "Access is denied".
-const blockedHint = " Windows Security's Controlled folder access may have blocked it: " +
-	"in Windows Security, open Virus & threat protection, Manage ransomware protection, " +
-	"Allow an app through Controlled folder access, and add SkyDemonConnect.exe."
-
-// blockedText is blockedHint when err denied access to dir, a folder in
-// the Documents folder docs tells, and "" otherwise.
-func blockedText(err error, dir string, docs func() (string, error)) string {
-	if !errors.Is(err, fs.ErrPermission) {
-		return ""
-	}
-
-	d, docsErr := docs()
-	if docsErr != nil || d == "" {
-		return ""
-	}
-
-	rel, relErr := filepath.Rel(d, dir)
-	if relErr != nil || !filepath.IsLocal(rel) {
-		return ""
-	}
-
-	return blockedHint
 }
 
 // userAgent is what the app tells the servers it asks, e.g.

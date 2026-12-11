@@ -6,6 +6,9 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
+
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // cockpitSetupFile, in appDir, holds "off" on its first line while the
@@ -21,7 +24,7 @@ type cockpitSetup struct {
 	log *log.Logger
 	// dir holds the file, "" for none: the switch can't be changed then.
 	dir string
-	// write writes a file of dir, writeAppFile but in tests.
+	// write writes a file of dir, userfolders.WriteAppFile but in tests.
 	write func(dir, name, text string) error
 
 	// saving keeps one write at a time, outside mu, so that On doesn't
@@ -38,7 +41,7 @@ type cockpitSetup struct {
 
 // newCockpitSetup keeps the cockpit set-up in dir's cockpitSetupFile.
 func newCockpitSetup(dir string, l *log.Logger) *cockpitSetup {
-	return &cockpitSetup{log: l, dir: dir, write: writeAppFile}
+	return &cockpitSetup{log: l, dir: dir, write: userfolders.WriteAppFile}
 }
 
 // On reports whether the cockpit set-up is on: the file's, read until it
@@ -76,9 +79,9 @@ func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
 		return false, nil
 	}
 
-	err := c.write(c.dir, cockpitSetupFile, onOff(turnOn)+"\n")
+	err := c.write(c.dir, cockpitSetupFile, prose.OnOff(turnOn)+"\n")
 	if err != nil {
-		c.log.Printf("settings: the cockpit set-up not saved %s: %v", onOff(turnOn), err)
+		c.log.Printf("settings: the cockpit set-up not saved %s: %v", prose.OnOff(turnOn), err)
 
 		return false, errSetupNotSaved
 	}
@@ -88,7 +91,7 @@ func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
 	c.on = turnOn
 	c.mu.Unlock()
 
-	c.log.Printf("settings: saved the cockpit set-up %s", onOff(turnOn))
+	c.log.Printf("settings: saved the cockpit set-up %s", prose.OnOff(turnOn))
 
 	return true, nil
 }
@@ -101,7 +104,7 @@ func (c *cockpitSetup) readOn() (bool, bool) {
 		return true, true
 	}
 
-	text, err := readAppFile(filepath.Join(c.dir, cockpitSetupFile))
+	text, err := userfolders.ReadAppFile(filepath.Join(c.dir, cockpitSetupFile))
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -116,5 +119,5 @@ func (c *cockpitSetup) readOn() (bool, bool) {
 		return true, false
 	}
 
-	return firstLine(text) != "off", true
+	return userfolders.FirstLine(text) != "off", true
 }

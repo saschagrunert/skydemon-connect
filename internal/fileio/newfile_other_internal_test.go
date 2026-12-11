@@ -39,12 +39,12 @@ func TestLinkOrRename(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "route.flightplan")
 
-			err := writeNew(path, []byte("new"), placeWith(tc.link, os.Lstat), nil)
+			err := writeNew(path, []byte("new"), placeWith(tc.link, os.Lstat))
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			err = writeNew(path, []byte("newer"), placeWith(tc.link, os.Lstat), nil)
+			err = writeNew(path, []byte("newer"), placeWith(tc.link, os.Lstat))
 			if !errors.Is(err, fs.ErrExist) {
 				t.Errorf("again: %v", err)
 			}
@@ -73,7 +73,7 @@ func TestLinkOrRenameUnknown(t *testing.T) {
 	err := writeNew(path, []byte("new"), placeWith(
 		func(string, string) error { return errNoLinks },
 		func(string) (fs.FileInfo, error) { return nil, errOther },
-	), nil)
+	))
 	if !errors.Is(err, errOther) {
 		t.Errorf("written: %v", err)
 	}

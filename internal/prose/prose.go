@@ -88,3 +88,12 @@ func Sentence(err error) string {
 // FullStop is err's text with one full stop at its end, to follow a text
 // of its own, e.g. "Couldn't save the plan: " + FullStop(err).
 func FullStop(err error) string { return strings.TrimRight(err.Error(), ".") + "." }
+
+// OnOff is "on" or "off", as the app logs a setting.
+func OnOff(on bool) string {
+	if on {
+		return "on"
+	}
+
+	return "off"
+}

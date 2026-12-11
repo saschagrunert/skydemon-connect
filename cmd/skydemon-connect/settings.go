@@ -22,6 +22,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // The settings file holds options as the command line takes them, one a
@@ -165,7 +166,10 @@ func readSettings(dir string) (map[string]string, []string, error) {
 		return nil, nil, nil
 	}
 
-	text, err := readAppFileAtMost(filepath.Join(dir, settingsfile.Name), maxSettingsFile)
+	text, err := userfolders.ReadAppFileAtMost(
+		filepath.Join(dir, settingsfile.Name),
+		maxSettingsFile,
+	)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -222,22 +226,6 @@ func isBoolFlag(f *flag.Flag) bool {
 	return ok && b.IsBoolFlag()
 }
 
-// writeAppFile writes text to the file name in dir, which it makes if
-// needed, whole or not at all.
-func writeAppFile(dir, name, text string) error {
-	return fileio.WriteMkdir(filepath.Join(dir, name), []byte(text))
-}
-
-// removeAppFile removes the file name in dir, if it is there.
-func removeAppFile(dir, name string) error {
-	err := os.Remove(filepath.Join(dir, name))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-
-	return err
-}
-
 // liveSettings are the settings while the app runs, which the tray's
 // settings window changes. A change there to where positions go, to the
 // traffic, to GDL90, to the import of new SimBrief plans or to the
@@ -258,8 +246,8 @@ type liveSettings struct {
 	// whether a namer does so now, nil without routes, see liveOpenAIP.
 	keyChanged func() bool
 	// useAutoImport turns the import of new SimBrief plans on or off, see
-	// simbriefWatch.setOn, nil when it can't, and simbriefChanged tells it
-	// the SimBrief user changed, nil for none.
+	// simbriefimport.Watch.SetOn, nil when it can't, and simbriefChanged
+	// tells it the SimBrief user changed, nil for none.
 	useAutoImport   func(on bool)
 	simbriefChanged func()
 	// open opens a file, e.g. the settings file in Notepad.
@@ -288,7 +276,12 @@ type liveSettings struct {
 // newLiveSettings are the settings in dir of the app started with c.
 func newLiveSettings(c *config, dir string, l *log.Logger) *liveSettings {
 	return &liveSettings{
-		l: l, started: c, dir: dir, getenv: os.Getenv, isFolder: isFolder, folderWait: folderWait,
+		l:          l,
+		started:    c,
+		dir:        dir,
+		getenv:     os.Getenv,
+		isFolder:   fileio.IsFolder,
+		folderWait: folderWait,
 	}
 }
 
@@ -309,17 +302,8 @@ func (s *liveSettings) current() (config, map[string]string, error) {
 	return withSettings(&base, values), values, nil
 }
 
-// onOff is "on" or "off".
-func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-
-	return "off"
-}
-
 var (
-	errNoAppDir      = errors.New(`no folder for the settings: %LOCALAPPDATA% isn't set`)
+	errNoAppDir      = userfolders.ErrNoAppDir
 	errNoSettingRead = errors.New(settingsfile.Name + " has lines but no setting that reads, " +
 		"e.g. as saved in another encoding: correct it in Notepad, or delete it")
 )
@@ -352,7 +336,7 @@ func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 
 	path := filepath.Join(s.dir, settingsfile.Name)
 
-	text, err := readAppFileAtMost(path, maxSettingsFile)
+	text, err := userfolders.ReadAppFileAtMost(path, maxSettingsFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -369,7 +353,7 @@ func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 		text = settingsfile.Set(text, st)
 	}
 
-	err = writeAppFile(s.dir, settingsfile.Name, text)
+	err = userfolders.WriteAppFile(s.dir, settingsfile.Name, text)
 	if err != nil {
 		return fmt.Errorf("couldn't save the settings: %w", err)
 	}

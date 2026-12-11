@@ -1,4 +1,4 @@
-package main
+package simbriefimport
 
 import (
 	"encoding/json"
@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // simbriefSeenFile, in appDir, notes the SimBrief plan seen last, by the
@@ -20,7 +21,7 @@ const simbriefSeenFile = "simbrief-seen.json"
 // the user's whose it is, see simbrief.User.Key, "" for not known, so
 // that a user changed while SkyDemonConnect didn't run counts as changed.
 // Kept: the pilot was told that simbrief.FileName keeps their changes to
-// it, see simbriefImport.tellKept, also before a restart; never set but
+// it, see Import.tellKept, also before a restart; never set but
 // in the file, and in what last gives, see plan.
 type seenPlan struct {
 	ID        string `json:"id"`
@@ -71,7 +72,7 @@ func (p *seenPlans) last(dir string, l *log.Logger) (seenPlan, bool) {
 	}
 
 	path := filepath.Join(dir, simbriefSeenFile)
-	text, err := readAppFile(path)
+	text, err := userfolders.ReadAppFile(path)
 
 	var plan seenPlan
 
@@ -116,7 +117,7 @@ func (p *seenPlans) note(seen seenPlan, dir string, l *log.Logger) {
 
 	b, err := json.Marshal(seen)
 	if err == nil {
-		err = writeAppFile(dir, simbriefSeenFile, string(b)+"\r\n")
+		err = userfolders.WriteAppFile(dir, simbriefSeenFile, string(b)+"\r\n")
 	}
 
 	if err != nil {

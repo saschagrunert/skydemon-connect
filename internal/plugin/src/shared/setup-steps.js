@@ -668,52 +668,36 @@
   }
 
   /**
-   * What now, as loadsHeld has it, compares with for a change of the
-   * pilot's, by before, see CockpitSetup.loads: where the aircraft holds
-   * again the fuel, or the payload, it held before a set-up's load, see
-   * LoadsBase, it didn't take that, e.g. put its own back, as a read back
-   * cut short by a tap would have found: no change of the pilot's, now's
-   * then. Without from, also once compared, so that a change the pilot
-   * makes back to it later tells.
-   * @param {{ gallons: number, lbs: number }} now
-   * @param {LoadsBase | null} before
+   * Why the fuel and payload of a record the pilot changed, see
+   * LoadsRecord, stay: where a route plugin's set-up left none, so; else
+   * the change, as it shows now, or as it was first seen, see loadsChange.
+   * @param {LoadsRecord} record
    * @param {ServerRoute} route
-   * @returns {{ gallons: number, lbs: number } | null}
    */
-  function loadsBase(now, before, route) {
-    if (!before || !before.from) {
-      return before;
+  function ownWhy(record, route) {
+    const own = record.own;
+    if (!own || !own.now) {
+      return NO_RECORD_WHY;
     }
-    const from = before.from;
-    const back = (/** @type {{ gallons: number, lbs: number }} */ was) =>
-      loadsChange(now, was, route) === "";
-    return {
-      gallons: back({ gallons: from.gallons, lbs: now.lbs })
-        ? now.gallons
-        : before.gallons,
-      lbs: back({ gallons: now.gallons, lbs: from.lbs }) ? now.lbs : before.lbs,
-    };
+    const change =
+      loadsChange(loadsHeld(), record, route) ||
+      (own.was ? loadsChange(own.now, own.was, route) : "") ||
+      "payload moved between stations";
+    return "you changed them since (" + change + ")";
   }
 
   /**
    * The route's fuel and payload as the EFB app's Load puts them, see
    * loadPlan, null where they aren't loaded, which skipped says: only
    * with the engines off and the parking brake set, in an aircraft with
-   * tanks or seats for them, the fuel only of a known unit; with before,
-   * for a load again after the set-up, not where the pilot changed what
-   * the aircraft holds since, before and now as loadsHeld has them: since
-   * what was last put in, or since they were taken after the set-up, see
-   * CockpitSetup.loads. Kept, the reason says both, see loadsChange.
-   * Compared by loadsBase.
+   * tanks or seats for them, the fuel only of a known unit; with record,
+   * the app's of this flight, see CockpitSetup.loads, not where the pilot
+   * changed them since, see ownWhy.
    * @param {SetupFor} w
-   * @param {LoadsBase | null} before
+   * @param {LoadsRecord | null} record
    * @param {string[]} skipped
    */
-  function loadsPlan(w, before, skipped) {
-    const now = loadsHeld();
-    const base = loadsBase(now, before, w.route);
-    // What the pilot changed since, "" for nothing.
-    const changed = base ? loadsChange(now, base, w.route) : "";
+  function loadsPlan(w, record, skipped) {
     let why = "";
     /** @type {ReturnType<typeof loadPlan> | null} */
     let plan = null;
@@ -723,8 +707,8 @@
       why = "the engines run";
     } else if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
       why = "the parking brake is off";
-    } else if (changed) {
-      why = "you changed them since (" + changed + ")";
+    } else if (record && record.own) {
+      why = ownWhy(record, w.route);
     } else {
       try {
         const all = loadPlan(w.route);

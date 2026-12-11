@@ -10,6 +10,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/pln"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // Texts of Save route for MSFS.
@@ -49,7 +50,7 @@ func (link *serverLink) planForTray(
 	}
 
 	return func(report func(string, bool), saved func(string, string)) {
-		link.work.run(func() (string, bool) {
+		link.work.Run(func() (string, bool) {
 			text, folder, isErr := link.saveMSFSPlan(dir)
 			if folder != "" {
 				saved(text, folder)
@@ -93,7 +94,10 @@ func (link *serverLink) saveMSFSPlan(dir func() (string, error)) (string, string
 	if err != nil {
 		link.log.Printf("route: flight plan for MSFS: %v", err)
 
-		return msfsFailedText + prose.FullStop(err) + blockedText(err, folder, link.docs), "", true
+		why := msfsFailedText + prose.FullStop(err) +
+			userfolders.BlockedText(err, folder, link.docs)
+
+		return why, "", true
 	}
 
 	link.log.Printf("route: %q for MSFS as %s, %s", plan.Name, filepath.Join(folder, name),

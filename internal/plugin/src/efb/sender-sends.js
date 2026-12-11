@@ -383,10 +383,10 @@
      * sayNotAnew, now or once the wait for the power ends. What was set
      * up stays until then too. Where none was set up in this flight yet,
      * it sets up as at the start, waiting for what it waits for. The fuel
-     * and payload load only where the aircraft still holds what the app
-     * last put in, else what it held after the set-up, see resync, as the
-     * pilot tapped, so that the pilot's own stay; not at all after a
-     * set-up that left no record of them, e.g. a route plugin's.
+     * and payload load by the record of them as its set-up runs, see
+     * CockpitSetup.loads, nothing of them taken at the tap, so that the
+     * pilot's own stay; not at all after a route plugin's set-up, which
+     * left no record of them, until the app loads them.
      * @param {ServerRoute} route
      */
     setUpAnew(route) {
@@ -414,18 +414,11 @@
         }
         return !ran;
       }
-      // Set up already, by the app or a route plugin, without a record of
-      // the fuel and payload the pilot's could be told from, also by a tap
-      // after such a set-up, see CockpitSetup.noRecord, until the app put
-      // them in. After the app's own, what it holds is noted once the
-      // engines are off and nothing loads, see noteLoads, also right
-      // here: a tap before takes what is noted by the time its set-up
-      // runs, see CockpitSetup.startOver.
-      this.noteLoads();
-      const put = this.loader.putIn;
-      const before = put ? put.held : s.noRecord ? null : s.loads;
-      const set = this.setupDone !== "" || s.noRecord;
-      s.anew(route, before, set && !before ? NO_RECORD_WHY : "", ran, put);
+      // Set up already by a route plugin, which left no record of the
+      // fuel and payload the pilot's could be told from, see
+      // CockpitSetup.loads: they don't load, until the app puts them in.
+      // Else its set-up loads them by the record as it is then.
+      s.anew(route, this.setupDone !== "" && !s.loads, ran);
       this.setupHeld = null;
       return true;
     }
@@ -536,10 +529,7 @@
             this.resyncFor = told.route.id;
           }
           if (told.parts.some(([name]) => name === "FUEL/PAYLOAD")) {
-            this.loader.putIn = {
-              key: loadsKey(told.route),
-              held: loadsHeld(),
-            };
+            this.loader.putIn = { key: loadsKey(told.route) };
           }
           // Also without a route just then, e.g. as SkyDemonConnect
           // answered without one during the read back: a newer route
@@ -654,16 +644,14 @@
      * flight, by the cockpit set-up, Load or a load again before, see
      * Loader.putIn, or after a set-up that didn't load them: only on the
      * ground at the route's start before the aircraft has flown, the
-     * set-up on, the engines off and the parking brake set, and while the
-     * aircraft holds what was put in, else what it held as the set-up
-     * ran or once the engines were off after it, see
-     * CockpitSetup.loads, noteLoads and loadsPlan, so that the
-     * pilot's own stay; not after a set-up without a record of them, see
-     * CockpitSetup.noRecord, until the app put them in, see Loader.putIn.
-     * Once a route; not while the set-up is about to,
-     * waits or runs, see setupPending, nor while a load runs, nor before
-     * the set-up has run in this flight, which loads them itself then,
-     * nor once it ran for this route. Why not, the line of the fuel and payload says, see
+     * set-up on, the engines off and the parking brake set, and where the
+     * pilot changed none of them since the app last set up or loaded
+     * them, as its record tells, see CockpitSetup.loads and loadsPlan.
+     * Once a route; not while the set-up is about to, waits or runs, see
+     * setupPending, nor while a load is in flight, which it tries again
+     * after, nor without a record, e.g. before the set-up has run in
+     * this flight, which loads them itself then, nor once it ran for
+     * this route. Why not, the line of the fuel and payload says, see
      * notLoadedText, and what it did goes to the log, see loadReport.
      * @param {ServerRoute} route
      */
@@ -672,8 +660,8 @@
       const s = this.setup;
       if (
         route.id === this.resyncFor ||
-        !(put || s.over) ||
-        this.loader.loading ||
+        !s.loads ||
+        s.inFlight() ||
         this.setupPending(route) ||
         (route.loads || []).length === 0 ||
         (put && put.key === loadsKey(route))
@@ -688,17 +676,15 @@
       const skipped = [];
       /** @type {ReturnType<typeof loadPlan> | null} */
       let plan = null;
-      const before = put ? put.held : s.loads;
       if (!this.setupSwitch.on.get()) {
         why = "the cockpit set-up is off";
-      } else if (!put && s.noRecord) {
-        why = NO_RECORD_WHY;
       } else if (this.seen.flew || !atStart(route)) {
         why = "not at the route's start before a flight";
       } else {
+        s.lookLoads();
         plan = loadsPlan(
           { route, departure: null, fixes: [] },
-          before,
+          s.loads,
           skipped,
         );
         why = skipped
@@ -731,28 +717,6 @@
               errorText(e),
           );
         });
-    }
-
-    /**
-     * Takes the fuel and payload the aircraft holds as those a load again
-     * compares with, see resync, once the engines are off after the
-     * set-up ran, where it took none, see CockpitSetup.loads, the app put
-     * in nothing since and nothing loads, by Load, a load again or a
-     * set-up, see CockpitSetup.putting: those the engines burnt before,
-     * or a load not taken, aren't the pilot's. With each poll.
-     */
-    noteLoads() {
-      const s = this.setup;
-      if (
-        s.over &&
-        s.loads === null &&
-        !this.loader.putIn &&
-        !this.loader.loading &&
-        s.putting === null &&
-        enginesOff()
-      ) {
-        s.loads = loadsHeld();
-      }
     }
 
     /**

@@ -893,6 +893,11 @@
   // saved again, as a set-up was to load.
   const LOAD_RUNS_WHY =
     "the app was loading them just then, so what it put in stays";
+  // Why a set-up, or a load again, after a route plugin's set-up, which
+  // left the app no record of the fuel and payload, loads none, see
+  // CockpitSetup.loads.
+  const NO_RECORD_WHY =
+    "the set-up before in this flight left no record of them, so yours stay";
 
   // Said where the fuel unit is a guess.
   const ASSUMED_TEXT =

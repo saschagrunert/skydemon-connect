@@ -34,9 +34,18 @@ func linkOrRename(
 		return err
 	}
 
-	// Renamed only where there is surely nothing: a path that can't be
-	// looked at, e.g. denied, may hold a file.
-	_, err = lstat(path)
+	return renameIfFree(tmp, path, lstat, os.Rename)
+}
+
+// renameIfFree renames tmp to path, with rename, where lstat finds
+// surely nothing at path: a path that can't be looked at, e.g. denied,
+// may hold a file.
+func renameIfFree(
+	tmp, path string,
+	lstat func(string) (fs.FileInfo, error),
+	rename func(string, string) error,
+) error {
+	_, err := lstat(path)
 
 	switch {
 	case err == nil:
@@ -45,5 +54,5 @@ func linkOrRename(
 		return err
 	}
 
-	return replace(tmp, path, replaceTries, os.Rename, busy, time.Sleep)
+	return replace(tmp, path, replaceTries, rename, busy, time.Sleep)
 }

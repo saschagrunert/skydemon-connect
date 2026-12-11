@@ -13,9 +13,17 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
+
+// testSimBriefName is a SimBrief username, not a real one.
+const testSimBriefName = "test.pilot"
+
+// errTestOffline is the error of a SimBrief that can't be reached.
+var errTestOffline = errors.New("dial tcp: no route to host")
 
 // testSim is a made-up aircraft as the EFB app sends it, checked.
 func testSim(t *testing.T) *aircraft.Sim {
@@ -43,7 +51,7 @@ func testMaker(t *testing.T, user string, latest func() (*simbrief.Airframe, err
 	app, docs := t.TempDir(), t.TempDir()
 
 	if user != "" {
-		err := os.WriteFile(filepath.Join(app, simbriefUserFile), []byte(user+"\n"), 0o600)
+		err := os.WriteFile(filepath.Join(app, simbriefimport.UserFile), []byte(user+"\n"), 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -185,8 +193,8 @@ func TestAircraftMakerWithoutSimBrief(t *testing.T) {
 		{"no user", "", testAirframe("C172", "D-EXXX"), 0, "no SimBrief user set up (Settings…"},
 		{"bad user", "a b", testAirframe("C172", "D-EXXX"), 0, "couldn't read your SimBrief user: "},
 		{
-			"huge user file", strings.Repeat("x", maxAppFile+1), testAirframe("C172", "D-EXXX"), 0,
-			"couldn't read your SimBrief user: " + simbriefUserFile + ": file too large",
+			"huge user file", strings.Repeat("x", userfolders.MaxAppFile+1), testAirframe("C172", "D-EXXX"), 0,
+			"couldn't read your SimBrief user: " + simbriefimport.UserFile + ": file too large",
 		},
 		{
 			"unknown user", testSimBriefName,
@@ -270,46 +278,13 @@ func TestAircraftMakerFails(t *testing.T) {
 	}
 
 	// Denied in the Documents folder: the hint.
-	if text := blockedText(os.ErrPermission, folder, docs); text != blockedHint {
+	text := userfolders.BlockedText(os.ErrPermission, folder, docs)
+	if text != userfolders.BlockedHint {
 		t.Errorf("hint %q", text)
 	}
 }
 
 var errTestNoDocuments = errors.New("no Documents folder")
-
-// A folder below the Documents folder is told relative to it, one that
-// isn't, not at all; an error's text loses the Documents folder's path,
-// also in Windows' form of a long path.
-func TestInDocuments(t *testing.T) {
-	t.Parallel()
-
-	docs := filepath.Join(t.TempDir(), "Documents")
-
-	for _, tc := range []struct{ path, want string }{
-		{filepath.Join(docs, "SkyDemon", "Aircraft"), filepath.Join("Documents", "SkyDemon", "Aircraft")},
-		{docs, "Documents"},
-		{filepath.Join(filepath.Dir(docs), "SkyDemon"), ""},
-	} {
-		if got := inDocuments(docs, tc.path); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.path, got, tc.want)
-		}
-	}
-
-	if got := inDocuments("", docs); got != "" {
-		t.Errorf("without the Documents folder: %q", got)
-	}
-
-	text := "make " + filepath.Join(docs, "x") + ": denied; " + `\\?\` + docs + `\y`
-	want := "make " + filepath.Join("Documents", "x") + `: denied; Documents\y`
-
-	if got := withoutDocuments(text, docs); got != want {
-		t.Errorf("%q, want %q", got, want)
-	}
-
-	if got := withoutDocuments(text, ""); got != text {
-		t.Errorf("without the Documents folder: %q", got)
-	}
-}
 
 // The profiles go into SkyDemonConnect\Aircraft in the Documents folder.
 func TestAircraftFolder(t *testing.T) {

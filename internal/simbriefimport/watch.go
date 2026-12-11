@@ -1,4 +1,4 @@
-package main
+package simbriefimport
 
 import (
 	"context"
@@ -11,16 +11,18 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // While SkyDemonConnect runs, it looks for the SimBrief user's latest
-// plan, see simbriefWatch, and imports one newer than the plan seen last,
+// plan, see Watch, and imports one newer than the plan seen last,
 // as Import latest SimBrief plan does: so the pilot needn't.
 
 // How often the watch looks for a new plan: every autoEvery, with MSFS
@@ -72,13 +74,13 @@ const (
 )
 
 // simbriefKey is the key of the notices of SimBrief's plans, see
-// notice.key: the latest of them is told.
+// Notice.Key: the latest of them is told.
 const simbriefKey = "simbrief"
 
-// Texts of Check SimBrief now, in a balloon of checkTitle, but of a plan
+// Texts of Check SimBrief now, in a balloon of CheckTitle, but of a plan
 // imported, which autoDone tells.
 const (
-	checkTitle = "SimBrief checked"
+	CheckTitle = "SimBrief checked"
 	// seenText is of the latest plan, see simbrief.Plan.Name, and its
 	// age, see ageText, looked at before.
 	seenText = "No new SimBrief plan: your latest, %s, made %s, was looked at before."
@@ -103,11 +105,11 @@ const clockSkew = 5 * time.Minute
 
 // lastSeen is the plan seen last, and whether there is one, see
 // seenPlans.last.
-func (s *simbriefImport) lastSeen() (seenPlan, bool) { return s.seen.last(s.appDir, s.log) }
+func (s *Import) lastSeen() (seenPlan, bool) { return s.seen.last(s.appDir, s.log) }
 
 // noteSeen notes plan, of u, as the plan seen last, of which the watch
 // imports only one newer, see seenPlans.note.
-func (s *simbriefImport) noteSeen(plan *simbrief.Plan, u simbrief.User) {
+func (s *Import) noteSeen(plan *simbrief.Plan, u simbrief.User) {
 	s.seen.note(seenOf(plan, u), s.appDir, s.log)
 
 	// Seen, e.g. imported from the tray, or not new as a route saved since
@@ -148,7 +150,7 @@ type looked struct {
 // setting, tells it under the lock that endLook takes, so that turned off
 // it either looks not at all or is ended; one asked for meanwhile ends
 // it, see take.
-func (s *simbriefImport) autoImport(
+func (s *Import) autoImport(
 	parent context.Context,
 	on func() bool,
 	look func(context.Context) looked,
@@ -179,7 +181,7 @@ func (s *simbriefImport) autoImport(
 
 	out := looked{outcome: autoIdle, text: "", warn: false}
 
-	s.work.runNow(func() { out = look(ctx) })
+	s.work.RunNow(func() { out = look(ctx) })
 
 	return out
 }
@@ -190,8 +192,8 @@ func (s *simbriefImport) autoImport(
 // after the SimBrief user changed, see lastSeenOf. The plan seen last
 // again is logged not at all. A plan that waits, see importNew, gives way
 // to another latest.
-func (s *simbriefImport) lookNow(ctx context.Context) looked {
-	u, _, err := simbriefUser(s.appDir)
+func (s *Import) lookNow(ctx context.Context) looked {
+	u, _, err := User(s.appDir)
 	if err != nil {
 		s.forgetOthers("")
 
@@ -211,7 +213,7 @@ func (s *simbriefImport) lookNow(ctx context.Context) looked {
 		s.log.Printf("simbrief: looking for a new plan: %v", err)
 		s.tellRefused(ctx, u, err)
 
-		return looked{outcome: autoFailed, text: fetchFailedText(err), warn: false}
+		return looked{outcome: autoFailed, text: FetchFailedText(err), warn: false}
 	}
 
 	// Got through, also without a plan yet: no refusal stands.
@@ -222,7 +224,7 @@ func (s *simbriefImport) lookNow(ctx context.Context) looked {
 	if err != nil {
 		s.dropWaiting(seenPlan{})
 
-		return looked{outcome: autoLooked, text: fetchFailedText(err), warn: false}
+		return looked{outcome: autoLooked, text: FetchFailedText(err), warn: false}
 	}
 
 	seen := seenOf(plan, u)
@@ -252,12 +254,12 @@ func (s *simbriefImport) lookNow(ctx context.Context) looked {
 // SimBrief doesn't know u or refused it, err, so that no plan is
 // imported by itself: the watch keeps backing off, unsaid otherwise. A
 // look Check SimBrief now asked for, see askedFor, tells it by its reply.
-func (s *simbriefImport) tellRefused(ctx context.Context, u simbrief.User, err error) {
+func (s *Import) tellRefused(ctx context.Context, u simbrief.User, err error) {
 	if !errors.Is(err, simbrief.ErrUnknownUser) && !errors.Is(err, simbrief.ErrRefused) {
 		return
 	}
 
-	text := fetchFailedText(err)
+	text := FetchFailedText(err)
 	key := u.Key() + "\n" + text
 
 	// A look that was under way as the user changed or was removed,
@@ -265,7 +267,7 @@ func (s *simbriefImport) tellRefused(ctx context.Context, u simbrief.User, err e
 	// under mu, as in saveFailed.
 	s.mu.Lock()
 
-	now, _, userErr := simbriefUser(s.appDir)
+	now, _, userErr := User(s.appDir)
 	if userErr != nil || now.Key() != u.Key() {
 		s.mu.Unlock()
 
@@ -281,9 +283,9 @@ func (s *simbriefImport) tellRefused(ctx context.Context, u simbrief.User, err e
 	}
 
 	// Stale once a look got through, or SimBrief refused another way.
-	s.notices.add(&notice{
-		key: simbriefKey, title: refusedTitle, text: text, warning: true,
-		stale: func() bool { return !s.refusing(key) },
+	s.tell(&Notice{
+		Key: simbriefKey, Title: refusedTitle, Text: text, Warning: true,
+		Stale: func() bool { return !s.refusing(key) },
 	})
 }
 
@@ -291,7 +293,7 @@ func (s *simbriefImport) tellRefused(ctx context.Context, u simbrief.User, err e
 // that couldn't be saved, see saveFailed, of another user than the one
 // keyed user, "" for none set up: their warnings go stale, as the user
 // changed or was removed.
-func (s *simbriefImport) forgetOthers(user string) {
+func (s *Import) forgetOthers(user string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -306,7 +308,7 @@ func (s *simbriefImport) forgetOthers(user string) {
 
 // refusing reports whether key, see tellRefused, is still SimBrief's
 // refusal at the last look.
-func (s *simbriefImport) refusing(key string) bool {
+func (s *Import) refusing(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -318,7 +320,7 @@ func (s *simbriefImport) refusing(key string) bool {
 // stays the latest until the next look says otherwise. It gives way, as
 // the SimBrief user changed, or the plan was seen meanwhile, e.g. as an
 // import of the tray's or the EFB app's saved it.
-func (s *simbriefImport) retryWaiting(ctx context.Context) looked {
+func (s *Import) retryWaiting(ctx context.Context) looked {
 	s.mu.Lock()
 	w := s.waiting
 	s.mu.Unlock()
@@ -329,7 +331,7 @@ func (s *simbriefImport) retryWaiting(ctx context.Context) looked {
 		return none
 	}
 
-	u, _, err := simbriefUser(s.appDir)
+	u, _, err := User(s.appDir)
 	if err != nil || u.Key() != w.seen.User {
 		s.dropWaiting(seenPlan{})
 
@@ -349,7 +351,7 @@ func (s *simbriefImport) retryWaiting(ctx context.Context) looked {
 }
 
 // waits reports whether a plan waits, see importNew.
-func (s *simbriefImport) waits() bool {
+func (s *Import) waits() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -358,7 +360,7 @@ func (s *simbriefImport) waits() bool {
 
 // dropWaiting forgets the plan that waits, see importNew, unless it is
 // keep.
-func (s *simbriefImport) dropWaiting(keep seenPlan) {
+func (s *Import) dropWaiting(keep seenPlan) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -372,7 +374,7 @@ func (s *simbriefImport) dropWaiting(keep seenPlan) {
 // another user, as after the SimBrief user changed, also while
 // SkyDemonConnect didn't run. One noted without its user counts as u's.
 // It is without seenPlan.Kept.
-func (s *simbriefImport) lastSeenOf(u simbrief.User) seenPlan {
+func (s *Import) lastSeenOf(u simbrief.User) seenPlan {
 	last, known := s.lastSeen()
 	if !known || last.User != "" && last.User != u.Key() {
 		return seenPlan{}
@@ -393,7 +395,7 @@ func (s *simbriefImport) lastSeenOf(u simbrief.User) seenPlan {
 // simbrief.Edited.
 // A look Check SimBrief now asked for, see askedFor, gets the text to
 // tell instead, "" for nothing, so that the click gets one answer.
-func (s *simbriefImport) tellKept(
+func (s *Import) tellKept(
 	ctx context.Context,
 	plan *simbrief.Plan,
 	u simbrief.User,
@@ -406,7 +408,7 @@ func (s *simbriefImport) tellKept(
 
 	dir, err := s.routes()
 	if err == nil {
-		err = isFolder(dir)
+		err = fileio.IsFolder(dir)
 	}
 
 	if err != nil || !simbrief.Edited(dir, recordFile(s.appDir), plan) {
@@ -419,7 +421,7 @@ func (s *simbriefImport) tellKept(
 // keptNow notes, and tells, that simbrief.FileName keeps the pilot's
 // changes to plan, of u, see tellKept: to a look Check SimBrief now asked
 // for, by the text it returns, else in a notice, returning "".
-func (s *simbriefImport) keptNow(
+func (s *Import) keptNow(
 	ctx context.Context,
 	plan *simbrief.Plan,
 	u simbrief.User,
@@ -433,7 +435,7 @@ func (s *simbriefImport) keptNow(
 		return text
 	}
 
-	s.notices.add(&notice{key: simbriefKey, title: keptTitle, text: text})
+	s.tell(&Notice{Key: simbriefKey, Title: keptTitle, Text: text})
 
 	return ""
 }
@@ -457,7 +459,7 @@ func askedFor(ctx context.Context) bool {
 
 // noteKept notes plan, of u, as the plan seen last, whose changes in
 // simbrief.FileName the pilot was told are kept, see seenPlan.Kept.
-func (s *simbriefImport) noteKept(plan *simbrief.Plan, u simbrief.User) {
+func (s *Import) noteKept(plan *simbrief.Plan, u simbrief.User) {
 	seen := seenOf(plan, u)
 	seen.Kept = true
 
@@ -473,7 +475,7 @@ func (s *simbriefImport) noteKept(plan *simbrief.Plan, u simbrief.User) {
 // importNew. Ended, ctx, before it saves, e.g. for an import asked for or
 // the import turned off, it saves nothing. It also reports whether the
 // plan couldn't be saved, see autoSave.
-func (s *simbriefImport) lookAt(
+func (s *Import) lookAt(
 	ctx context.Context,
 	plan *simbrief.Plan,
 	u simbrief.User,
@@ -532,7 +534,7 @@ type waitingPlan struct {
 // and the watch tries it again every autoCheckEvery, see retryWaiting,
 // without asking SimBrief, and at each look while it is the latest. It
 // also reports whether the plan couldn't be saved, see autoSave.
-func (s *simbriefImport) importNew(
+func (s *Import) importNew(
 	ctx context.Context,
 	dir string,
 	plan *simbrief.Plan,
@@ -575,7 +577,7 @@ func (s *simbriefImport) importNew(
 // stale once it no longer waits, e.g. imported, which is told instead,
 // or as another plan came. A look Check SimBrief now asked for, see
 // askedFor, tells it by its reply, counted as told.
-func (s *simbriefImport) tellWaits(ctx context.Context, plan *simbrief.Plan, seen seenPlan) {
+func (s *Import) tellWaits(ctx context.Context, plan *simbrief.Plan, seen seenPlan) {
 	s.mu.Lock()
 	told := s.waitTold == seen
 	s.waitTold = seen
@@ -585,14 +587,14 @@ func (s *simbriefImport) tellWaits(ctx context.Context, plan *simbrief.Plan, see
 		return
 	}
 
-	s.notices.add(&notice{
-		key: simbriefKey, title: waitsTitle, text: fmt.Sprintf(waitsText, plan.Name(), waitsFlight),
-		stale: func() bool { return !s.waitsAs(seen) },
+	s.tell(&Notice{
+		Key: simbriefKey, Title: waitsTitle, Text: fmt.Sprintf(waitsText, plan.Name(), waitsFlight),
+		Stale: func() bool { return !s.waitsAs(seen) },
 	})
 }
 
 // waitsAs reports whether the plan seen as seen waits, see importNew.
-func (s *simbriefImport) waitsAs(seen seenPlan) bool {
+func (s *Import) waitsAs(seen seenPlan) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -601,7 +603,7 @@ func (s *simbriefImport) waitsAs(seen seenPlan) bool {
 
 // endLook ends a look of the watch's running, if any, before it saves:
 // see lookAt.
-func (s *simbriefImport) endLook() {
+func (s *Import) endLook() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -613,10 +615,10 @@ func (s *simbriefImport) endLook() {
 // newestRoute is SkyDemon's Routes folder, and when the pilot last saved
 // a route there, see simbrief.NewestRoute: a route dated ahead of the
 // PC's clock by more than SimBrief's may be is left out.
-func (s *simbriefImport) newestRoute() (string, time.Time, error) {
+func (s *Import) newestRoute() (string, time.Time, error) {
 	dir, err := s.routes()
 	if err == nil {
-		err = isFolder(dir)
+		err = fileio.IsFolder(dir)
 	}
 
 	if err != nil {
@@ -636,7 +638,7 @@ func (s *simbriefImport) newestRoute() (string, time.Time, error) {
 // simbrief.NewestRoute, by the PC's clock, which lookAt tells: that
 // route stays the newest, which the avionics get. simbrief.FileName
 // counts as the pilot's route once saved over, e.g. in SkyDemon.
-func (s *simbriefImport) notNew(plan *simbrief.Plan, last seenPlan) (string, time.Time) {
+func (s *Import) notNew(plan *simbrief.Plan, last seenPlan) (string, time.Time) {
 	if plan.Generated.IsZero() {
 		return "SimBrief doesn't say when it made it", time.Time{}
 	}
@@ -657,7 +659,7 @@ func (s *simbriefImport) notNew(plan *simbrief.Plan, last seenPlan) (string, tim
 // but now for one made more than clockSkew ahead of the PC's clock,
 // which is logged, once for each plan: its time can't be compared with
 // the PC's.
-func (s *simbriefImport) madeAt(plan *simbrief.Plan) time.Time {
+func (s *Import) madeAt(plan *simbrief.Plan) time.Time {
 	now := s.clock()
 
 	ahead := plan.Generated.Sub(now)
@@ -700,7 +702,7 @@ const (
 // without a flight otherwise, e.g. in the sim's menu, nor without MSFS,
 // nor on the ground below TaxiKnots, e.g. as the flight starts at an
 // airport.
-func (s *simbriefImport) flightState() string {
+func (s *Import) flightState() string {
 	if s.flight == nil {
 		return ""
 	}
@@ -718,7 +720,7 @@ func (s *simbriefImport) flightState() string {
 }
 
 // settling reports whether the sim connected within flightSettle.
-func (s *simbriefImport) settling() bool {
+func (s *Import) settling() bool {
 	s.mu.Lock()
 	connected := s.connectedAt
 	s.mu.Unlock()
@@ -745,7 +747,7 @@ func flightWaits(f position.Flight) string {
 
 // simConnected notes whether the sim is connected, at now: since when,
 // see flightState.
-func (s *simbriefImport) simConnected(connected bool, now time.Time) {
+func (s *Import) simConnected(connected bool, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -766,7 +768,7 @@ func (s *simbriefImport) simConnected(connected bool, now time.Time) {
 // blocked the write, stays unseen, tried again at the next look, which
 // backs off as one that failed: that is logged and told in a warning
 // once for each plan, and reported.
-func (s *simbriefImport) autoSave(
+func (s *Import) autoSave(
 	ctx context.Context,
 	dir string,
 	plan *simbrief.Plan,
@@ -815,7 +817,7 @@ func (s *simbriefImport) autoSave(
 // it again at each look, whose errors differ only in the name of the
 // temporary file. A look Check SimBrief now asked for, see askedFor,
 // tells it by its reply, counted as told.
-func (s *simbriefImport) saveFailed(
+func (s *Import) saveFailed(
 	ctx context.Context,
 	plan *simbrief.Plan,
 	seen seenPlan,
@@ -828,8 +830,8 @@ func (s *simbriefImport) saveFailed(
 	// it is being saved, leaves it the plan's.
 	s.mu.Lock()
 
-	now, _, err := simbriefUser(s.appDir)
-	if errors.Is(err, errNoUserFile) || (err == nil && now.Key() != seen.User) {
+	now, _, err := User(s.appDir)
+	if errors.Is(err, ErrNoUserFile) || (err == nil && now.Key() != seen.User) {
 		s.mu.Unlock()
 		s.log.Printf("simbrief: plan %s of a user no longer set up not imported: %v",
 			orDash(plan.ID), done.err)
@@ -852,15 +854,15 @@ func (s *simbriefImport) saveFailed(
 		return
 	}
 
-	s.notices.add(&notice{
-		key: simbriefKey, title: failedTitle, text: done.text, warning: true,
-		stale: func() bool { return !s.failing(seen) },
+	s.tell(&Notice{
+		Key: simbriefKey, Title: failedTitle, Text: done.text, Warning: true,
+		Stale: func() bool { return !s.failing(seen) },
 	})
 }
 
 // failing reports whether the plan seen as seen still couldn't be saved
 // at the last try, see autoSave.
-func (s *simbriefImport) failing(seen seenPlan) bool {
+func (s *Import) failing(seen seenPlan) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -873,7 +875,7 @@ func (s *simbriefImport) failing(seen seenPlan) bool {
 // whose balloon's click shows the file in Explorer: a reply, with asked,
 // to Check SimBrief now, see askedFor. A warning that the plan may not be
 // the one flown, see check, goes first, as for the tray's import.
-func (s *simbriefImport) autoDone(dir string, plan *simbrief.Plan, done saved, asked bool) {
+func (s *Import) autoDone(dir string, plan *simbrief.Plan, done saved, asked bool) {
 	warning := s.check(plan)
 
 	prefix := ""
@@ -892,18 +894,18 @@ func (s *simbriefImport) autoDone(dir string, plan *simbrief.Plan, done saved, a
 	s.autoAt = s.clock()
 	s.mu.Unlock()
 
-	s.notices.add(&notice{
-		key: simbriefKey, title: autoTitle,
-		text: prefix + fmt.Sprintf(autoSavedText, plan.Name(), done.name), warning: warning != "",
-		show: s.showing(filepath.Join(dir, done.name)), file: filepath.Join(dir, done.name),
-		reply: asked,
+	s.tell(&Notice{
+		Key: simbriefKey, Title: autoTitle,
+		Text: prefix + fmt.Sprintf(autoSavedText, plan.Name(), done.name), Warning: warning != "",
+		Show: s.showing(filepath.Join(dir, done.name)), File: filepath.Join(dir, done.name),
+		Reply: asked,
 	})
 }
 
 // imported is the plan last imported by itself, for the route server's
 // answers to the EFB app, nil for none, after autoShownFor, or since an
 // import of the tray's or the EFB app's.
-func (s *simbriefImport) imported() *route.Imported {
+func (s *Import) imported() *route.Imported {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -917,7 +919,7 @@ func (s *simbriefImport) imported() *route.Imported {
 // seenNow notes plan, of u, which an import of the tray's or the EFB app's
 // saved, as seen, so that the watch doesn't import it again, and forgets
 // the plan imported by itself, which the EFB app no longer shows.
-func (s *simbriefImport) seenNow(plan *simbrief.Plan, u simbrief.User) {
+func (s *Import) seenNow(plan *simbrief.Plan, u simbrief.User) {
 	s.noteSeen(plan, u)
 	s.dropWaiting(seenPlan{})
 
@@ -926,10 +928,10 @@ func (s *simbriefImport) seenNow(plan *simbrief.Plan, u simbrief.User) {
 	s.mu.Unlock()
 }
 
-// simbriefWatch looks for the SimBrief user's new plans while the app
+// Watch looks for the SimBrief user's new plans while the app
 // runs, see run.
-type simbriefWatch struct {
-	imports *simbriefImport
+type Watch struct {
+	imports *Import
 	log     *log.Logger
 	// on is the setting, Import new SimBrief plans.
 	on atomic.Bool
@@ -949,15 +951,15 @@ type simbriefWatch struct {
 	check     bool
 }
 
-// newSimBriefWatch is the watch of imports, on or off, while the sim is
+// NewWatch is the watch of imports, on or off, while the sim is
 // connected as connected says, or not.
-func newSimBriefWatch(
-	imports *simbriefImport,
+func NewWatch(
+	imports *Import,
 	enable bool,
 	connected func() bool,
 	l *log.Logger,
-) *simbriefWatch {
-	w := &simbriefWatch{
+) *Watch {
+	w := &Watch{
 		imports: imports, log: l, wake: make(chan struct{}, 1), clock: imports.clock,
 		connected: connected,
 	}
@@ -966,12 +968,12 @@ func newSimBriefWatch(
 	return w
 }
 
-// run looks for a new plan until ctx is done, while on and a SimBrief
+// Run looks for a new plan until ctx is done, while on and a SimBrief
 // user is set up: at once, then as pace tells; the first look once the
 // sim connected, or simConnectWait after the start without it, unless
 // Check SimBrief now asks first. Between looks, a plan that waits for the
 // flight is tried again each time it wakes, see retryWaiting.
-func (w *simbriefWatch) run(ctx context.Context) {
+func (w *Watch) Run(ctx context.Context) {
 	start := w.clock()
 	p := pace{failures: throttle.Backoff{Min: autoRetry, Max: autoRetryMax}, due: start}
 
@@ -1008,9 +1010,74 @@ func (w *simbriefWatch) run(ctx context.Context) {
 	}
 }
 
-// lookFor is the look for a new plan, see simbriefImport.lookNow: one
+// Configure has the route server of cfg tell the watch that SimBrief's
+// page opened, see planned, and that the EFB app asked first in a
+// flight, see flightStarted, and answer the plan imported by itself.
+func (w *Watch) Configure(cfg *routeserver.Config) {
+	cfg.SimBriefOpened, cfg.EFBFlight, cfg.Imported = w.planned, w.flightStarted,
+		w.imports.imported
+}
+
+// UserChanged is the settings' SimBrief user changed: the watch looks
+// within autoFastEvery of the last look, also while failing, for the new
+// user's latest plan, as at the first start, see lastSeenOf. The
+// warnings of the user before go stale at once, see forgetOthers.
+func (w *Watch) UserChanged() {
+	key := ""
+
+	u, _, err := User(w.imports.appDir)
+	if err == nil {
+		key = u.Key()
+	}
+
+	w.imports.forgetOthers(key)
+	w.fast(0, true)
+}
+
+// SetOn turns the watch on or off, the setting Import new SimBrief plans:
+// on, it looks within autoFastEvery of the last look, also while failing,
+// and imports a plan made while off by the usual rules, see notNew; off,
+// a look running ends, see endLook.
+func (w *Watch) SetOn(enable bool) {
+	w.on.Store(enable)
+
+	if !enable {
+		w.imports.endLook()
+	}
+
+	w.log.Printf("settings: importing new SimBrief plans %s", prose.OnOff(enable))
+	w.fast(0, enable)
+}
+
+// CheckNow is Check SimBrief now of the tray: while the setting is on, a
+// look at once, also while failing, the back-off ended, which tells what
+// it found in a balloon, see tell; while off, an import of the latest
+// plan, as Import latest SimBrief plan, told in a balloon too. It doesn't
+// block.
+func (w *Watch) CheckNow() {
+	if !w.on.Load() {
+		w.imports.start(func(text string, isErr bool) { w.tellText(text, isErr) })
+
+		return
+	}
+
+	w.mu.Lock()
+	w.check = true
+	w.mu.Unlock()
+
+	w.wakeUp()
+}
+
+// planned is the route server's SimBriefOpened: a plan is about to be
+// made in SimBrief, which ends a back-off.
+func (w *Watch) planned() { w.fast(plannedFastFor, true) }
+
+// flightStarted is the route server's EFBFlight.
+func (w *Watch) flightStarted() { w.fast(flightFastFor, false) }
+
+// lookFor is the look for a new plan, see Import.lookNow: one
 // Check SimBrief now asked for with check, see asking.
-func (w *simbriefWatch) lookFor(check bool) func(context.Context) looked {
+func (w *Watch) lookFor(check bool) func(context.Context) looked {
 	if !check {
 		return w.imports.lookNow
 	}
@@ -1020,7 +1087,7 @@ func (w *simbriefWatch) lookFor(check bool) func(context.Context) looked {
 
 // sleepUntil waits until next, or until wakeUp, and reports whether ctx
 // ended it.
-func (w *simbriefWatch) sleepUntil(ctx context.Context, next time.Time) bool {
+func (w *Watch) sleepUntil(ctx context.Context, next time.Time) bool {
 	timer := time.NewTimer(next.Sub(w.clock()))
 	defer timer.Stop()
 
@@ -1039,7 +1106,7 @@ func (w *simbriefWatch) sleepUntil(ctx context.Context, next time.Time) bool {
 // fast, which ends one too; a look due within autoFastEvery of the last,
 // unless failing, while looking fast or after a reset; and Check SimBrief
 // now, which ends a back-off and looks at once, which it reports.
-func (w *simbriefWatch) update(p *pace, now time.Time) bool {
+func (w *Watch) update(p *pace, now time.Time) bool {
 	w.mu.Lock()
 	reset, fast, check := w.reset || w.check, now.Before(w.fastUntil), w.check
 	w.reset, w.check = false, false
@@ -1120,7 +1187,7 @@ func (p *pace) looked(now time.Time, every time.Duration, outcome autoOutcome) {
 
 // every is how long the watch waits at now after a look: autoFastEvery
 // while looking fast, see fast, else autoEvery.
-func (w *simbriefWatch) every(now time.Time) time.Duration {
+func (w *Watch) every(now time.Time) time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -1134,7 +1201,7 @@ func (w *simbriefWatch) every(now time.Time) time.Duration {
 // fast has the watch look every autoFastEvery for d from now, the next
 // time within autoFastEvery of the last; with reset also while failing,
 // the back-off ended.
-func (w *simbriefWatch) fast(d time.Duration, reset bool) {
+func (w *Watch) fast(d time.Duration, reset bool) {
 	until := w.clock().Add(d)
 
 	w.mu.Lock()
@@ -1148,84 +1215,27 @@ func (w *simbriefWatch) fast(d time.Duration, reset bool) {
 	w.wakeUp()
 }
 
-// planned is the route server's SimBriefOpened: a plan is about to be
-// made in SimBrief, which ends a back-off.
-func (w *simbriefWatch) planned() { w.fast(plannedFastFor, true) }
-
-// flightStarted is the route server's EFBFlight.
-func (w *simbriefWatch) flightStarted() { w.fast(flightFastFor, false) }
-
-// userChanged is the settings' SimBrief user changed: the watch looks
-// within autoFastEvery of the last look, also while failing, for the new
-// user's latest plan, as at the first start, see lastSeenOf. The
-// warnings of the user before go stale at once, see forgetOthers.
-func (w *simbriefWatch) userChanged() {
-	key := ""
-
-	u, _, err := simbriefUser(w.imports.appDir)
-	if err == nil {
-		key = u.Key()
-	}
-
-	w.imports.forgetOthers(key)
-	w.fast(0, true)
-}
-
-// setOn turns the watch on or off, the setting Import new SimBrief plans:
-// on, it looks within autoFastEvery of the last look, also while failing,
-// and imports a plan made while off by the usual rules, see notNew; off,
-// a look running ends, see endLook.
-func (w *simbriefWatch) setOn(enable bool) {
-	w.on.Store(enable)
-
-	if !enable {
-		w.imports.endLook()
-	}
-
-	w.log.Printf("settings: importing new SimBrief plans %s", onOff(enable))
-	w.fast(0, enable)
-}
-
-// checkNow is Check SimBrief now of the tray: while the setting is on, a
-// look at once, also while failing, the back-off ended, which tells what
-// it found in a balloon, see tell; while off, an import of the latest
-// plan, as Import latest SimBrief plan, told in a balloon too. It doesn't
-// block.
-func (w *simbriefWatch) checkNow() {
-	if !w.on.Load() {
-		w.imports.start(func(text string, isErr bool) { w.tellText(text, isErr) })
-
-		return
-	}
-
-	w.mu.Lock()
-	w.check = true
-	w.mu.Unlock()
-
-	w.wakeUp()
-}
-
 // tell tells what a look for Check SimBrief now found, out, in a balloon,
 // as tellText.
-func (w *simbriefWatch) tell(out looked) {
+func (w *Watch) tell(out looked) {
 	w.tellText(out.text, out.warn || out.outcome == autoFailed)
 }
 
-// tellText tells text, unless "", in a balloon of checkTitle, a warning
-// with isErr: a reply to the pilot's click, see noticeHub.reply.
-func (w *simbriefWatch) tellText(text string, isErr bool) {
+// tellText tells text, unless "", in a balloon of CheckTitle, a warning
+// with isErr: a reply to the pilot's click, see Notices.Reply.
+func (w *Watch) tellText(text string, isErr bool) {
 	if text == "" {
 		return
 	}
 
-	w.imports.notices.reply(&tray.Balloon{
-		Title: checkTitle, Warning: isErr, Show: nil,
+	w.imports.reply(&tray.Balloon{
+		Title: CheckTitle, Warning: isErr, Show: nil,
 		Text: prose.CutEllipsis(text, tray.MaxBalloon-1),
 	})
 }
 
 // wakeUp cuts the watch's wait short, see run.
-func (w *simbriefWatch) wakeUp() {
+func (w *Watch) wakeUp() {
 	select {
 	case w.wake <- struct{}{}:
 	default:

@@ -14,9 +14,11 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
@@ -107,15 +109,15 @@ func maskKey(key string) string {
 	return "ending in " + key[len(key)-keyShown:]
 }
 
-// fileLine is the first line of the file name in dir, see firstLine, ""
-// for none.
+// fileLine is the first line of the file name in dir, see
+// userfolders.FirstLine, "" for none.
 func (s *liveSettings) fileLine(name string) string {
-	text, err := readAppFile(filepath.Join(s.dir, name))
+	text, err := userfolders.ReadAppFile(filepath.Join(s.dir, name))
 	if err != nil {
 		return ""
 	}
 
-	return firstLine(text)
+	return userfolders.FirstLine(text)
 }
 
 // saveFile writes text alone to the file name in dir, or removes the
@@ -124,9 +126,9 @@ func (s *liveSettings) saveFile(name, text string) error {
 	var err error
 
 	if text == "" {
-		err = removeAppFile(s.dir, name)
+		err = userfolders.RemoveAppFile(s.dir, name)
 	} else {
-		err = writeAppFile(s.dir, name, text+"\r\n")
+		err = userfolders.WriteAppFile(s.dir, name, text+"\r\n")
 	}
 
 	if err != nil {
@@ -418,7 +420,7 @@ func (w *settingsWindow) accountsGroup(
 	return win.FormGroup{Title: "Accounts", Fields: []win.FormField{
 		{
 			Kind: win.FieldText, Label: labelSimBrief, Off: s.off("", values),
-			Text: s.fileLine(simbriefUserFile), Cue: "username or pilot ID",
+			Text: s.fileLine(simbriefimport.UserFile), Cue: "username or pilot ID",
 			Check: func(text string) error {
 				if text == "" {
 					return nil
@@ -476,7 +478,7 @@ func (s *liveSettings) openFile() error {
 
 	_, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		err = writeAppFile(s.dir, settingsfile.Name, settingsfile.Header)
+		err = userfolders.WriteAppFile(s.dir, settingsfile.Name, settingsfile.Header)
 	}
 
 	if err == nil {

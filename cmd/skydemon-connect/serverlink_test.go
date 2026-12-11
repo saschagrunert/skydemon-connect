@@ -15,6 +15,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
@@ -634,5 +635,34 @@ func TestSimFlightConfigured(t *testing.T) {
 
 	if cfg.SimFlight == nil || cfg.SimFlight() != 2 {
 		t.Error("the sim's flight not told")
+	}
+}
+
+// The route server's SimBrief hooks are the watch's, see
+// simbriefimport.Watch; without the watch, none.
+func TestSimBriefWatchConfigured(t *testing.T) {
+	t.Parallel()
+
+	l := testutil.Log(t)
+	link := testLink(l)
+
+	var cfg routeserver.Config
+
+	link.configure(&cfg)
+
+	if cfg.SimBriefOpened != nil || cfg.EFBFlight != nil || cfg.Imported != nil {
+		t.Fatal("hooks without a watch")
+	}
+
+	imports := newSimBriefImport(&config{}, nil, nil, l)
+	link.simbrief = simbriefimport.NewWatch(imports, true, func() bool { return true }, l)
+	link.configure(&cfg)
+
+	if cfg.SimBriefOpened == nil || cfg.EFBFlight == nil || cfg.Imported == nil {
+		t.Fatal("no hooks with a watch")
+	}
+
+	if cfg.Imported() != nil {
+		t.Error("imported at first")
 	}
 }

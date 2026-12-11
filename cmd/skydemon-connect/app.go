@@ -20,6 +20,8 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
@@ -147,7 +149,7 @@ type running struct {
 	// SkyDemon's routes, for the tray, also with -no-route: it only needs
 	// the routes folder.
 	importSimBrief func(report func(text string, isErr bool), saved func(text, folder string))
-	// checkSimBrief is Check SimBrief now, see simbriefWatch.checkNow.
+	// checkSimBrief is Check SimBrief now, see simbriefimport.Watch.CheckNow.
 	checkSimBrief func()
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
@@ -364,14 +366,14 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 	wg.Go(func() { f.Run(ctx) })
 	wg.Go(func() { runInput(ctx, f, c, src, quitWithMSFS, l) })
-	wg.Go(func() { watch.run(ctx) })
+	wg.Go(func() { watch.Run(ctx) })
 
 	udp := newUDPTargets(ctx, &wg, f, l)
 	udp.use(c.spec, outs.resolver, outs.targets)
 	liveOutputs(settings, outs, udp, src.trafficOn, f)
 
 	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
-		links.server.close, imports.close)
+		links.server.close, imports.Close)
 
 	return &running{
 		feed:         f,
@@ -384,8 +386,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		msfsPlan:     links.server.planForTray(msfsPlansDir, c.noRoute),
 		routeStatus:  routeStatus(links.server, links.gtn, links.problems),
 
-		importSimBrief:  imports.forTray,
-		checkSimBrief:   watch.checkNow,
+		importSimBrief:  imports.ForTray,
+		checkSimBrief:   watch.CheckNow,
 		pluginInstalled: func() bool { return links.installed.Swap(false) },
 		notices:         noticesOf(&links),
 		settings:        settings,
@@ -402,14 +404,64 @@ func simbriefOf(
 	links *routeLinks,
 	settings *liveSettings,
 	l *log.Logger,
-) (*simbriefImport, *simbriefWatch) {
+) (*simbriefimport.Import, *simbriefimport.Watch) {
 	imports := newSimBriefImport(c, links.flight, links.notices, l)
-	watch := newSimBriefWatch(imports, !c.noSimBriefAuto, links.msfs, l)
-	links.server.importer, links.server.simbrief = imports.forEFB, watch
-	settings.useAutoImport, settings.simbriefChanged = watch.setOn, watch.userChanged
+	watch := simbriefimport.NewWatch(imports, !c.noSimBriefAuto, links.msfs, l)
+	links.server.importer, links.server.simbrief = imports.ForEFB, watch
+	settings.useAutoImport, settings.simbriefChanged = watch.SetOn, watch.UserChanged
 
 	return imports, watch
 }
+
+// newSimBriefImport imports into c's routes folder, with the user's file
+// in appDir, the sim's aircraft where flight, nil for none, says, and
+// tells notices, nil for none, of a plan imported by itself. Its Config
+// is whole, as TestSimBriefImportWired checks: an error is a bug, which
+// panics at the start rather than failing once used.
+func newSimBriefImport(
+	c *config,
+	flight func() (position.Flight, bool),
+	notices *noticeHub,
+	l *log.Logger,
+) *simbriefimport.Import {
+	var told simbriefimport.Notices
+	if notices != nil {
+		told = simbriefNotices{notices}
+	}
+
+	imports, err := simbriefimport.New(simbriefimport.Config{
+		Log:     l,
+		AppDir:  appDir(),
+		Routes:  func() (string, error) { return routesFolder(c, nil) },
+		Latest:  simbrief.New(userAgent()).Latest,
+		Save:    simbrief.Save,
+		Docs:    documentsDir,
+		Home:    os.UserHomeDir,
+		Served:  !c.noRoute,
+		Flight:  flight,
+		Notices: told,
+		Show:    showFile,
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	return imports
+}
+
+// simbriefNotices tells the hub what the SimBrief import tells.
+type simbriefNotices struct{ hub *noticeHub }
+
+// Add is simbriefimport.Notices.Add.
+func (n simbriefNotices) Add(s *simbriefimport.Notice) {
+	n.hub.add(&notice{
+		key: s.Key, title: s.Title, text: s.Text, warning: s.Warning, show: s.Show,
+		file: s.File, stale: s.Stale, reply: s.Reply,
+	})
+}
+
+// Reply is simbriefimport.Notices.Reply.
+func (n simbriefNotices) Reply(b *tray.Balloon) { n.hub.reply(b) }
 
 // keyChangedOf is what tells the routes, served as served says, that the
 // Settings changed the openAIP key, counting changes, and reports whether

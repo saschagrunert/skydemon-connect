@@ -17,6 +17,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // What the app tells the pilot unprompted goes through one hub, see
@@ -546,7 +547,7 @@ type keptNotice struct {
 // in dir, unless "", for the next start, see restoreFrom: whether one
 // with a stale check still holds can't be judged then. The file is
 // written whole or not at all, of as many of the newest as fit
-// maxAppFile, which restoreFrom reads, the others logged; without a
+// userfolders.MaxAppFile, which restoreFrom reads, the others logged; without a
 // notice to keep, none is written.
 func (h *noticeHub) keepIn(dir string) {
 	if h == nil {
@@ -587,14 +588,14 @@ func (h *noticeHub) keepIn(dir string) {
 		return
 	}
 
-	err := writeAppFile(dir, noticesKeptFile, string(b))
+	err := userfolders.WriteAppFile(dir, noticesKeptFile, string(b))
 	if err != nil {
 		h.log.Printf("notices: couldn't keep them for the next start: %v", err)
 	}
 }
 
 // fitted is kept as noticesKeptFile holds it, of as many of the newest
-// as fit maxAppFile, the others logged; nil for none.
+// as fit userfolders.MaxAppFile, the others logged; nil for none.
 func (h *noticeHub) fitted(kept []keptNotice) []byte {
 	for ; len(kept) > 0; kept = kept[1:] {
 		b, err := json.Marshal(kept)
@@ -605,7 +606,7 @@ func (h *noticeHub) fitted(kept []keptNotice) []byte {
 		}
 
 		b = append(b, "\r\n"...)
-		if len(b) <= maxAppFile {
+		if len(b) <= userfolders.MaxAppFile {
 			return b
 		}
 
@@ -657,7 +658,7 @@ func (h *noticeHub) restoreFrom(dir string) {
 		})
 	}
 
-	err := removeAppFile(dir, noticesKeptFile)
+	err := userfolders.RemoveAppFile(dir, noticesKeptFile)
 	if err != nil {
 		h.log.Printf("notices: %v", err)
 	}
@@ -666,7 +667,7 @@ func (h *noticeHub) restoreFrom(dir string) {
 // readKept is the notices the file at path keeps, see keepIn, and
 // whether it is there: one that can't be read, logged, keeps none.
 func (h *noticeHub) readKept(path string) ([]keptNotice, bool) {
-	text, err := readAppFile(path)
+	text, err := userfolders.ReadAppFile(path)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -768,14 +769,14 @@ func onShare(path string) bool {
 	return len(path) >= 2 && sep(path[0]) && (sep(path[1]) || path[1] == '?')
 }
 
-// hideUserFolders is text without the user's folders, as efbText has it,
-// for the EFB app: any MSFS package may ask as it does, and read the
+// hideUserFolders is text without the user's folders, see
+// userfolders.Hide, for the EFB app: any MSFS package may ask as it does, and read the
 // answer.
 func hideUserFolders(text string) string {
 	docs, _ := documentsDir()
 	home, _ := os.UserHomeDir()
 
-	return withoutUserFolders(text, docs, appDir(), home)
+	return userfolders.Hide(text, docs, appDir(), home)
 }
 
 // balloonQueue holds the balloons for the tray to show, see

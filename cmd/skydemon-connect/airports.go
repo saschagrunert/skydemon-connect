@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/background"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
@@ -35,7 +36,7 @@ type airportStore struct {
 	// read serves every caller, and the sim's airports aren't held up.
 	loading sync.Mutex
 	// work is known's read in the background, which close waits for.
-	work background
+	work background.Work
 
 	mu       sync.Mutex
 	airports []position.Airport
@@ -122,7 +123,7 @@ func (s *airportStore) known() []position.Airport {
 	}
 
 	// Not run once closed, it isn't reading either.
-	if start && !s.work.run(func() (string, bool) {
+	if start && !s.work.Run(func() (string, bool) {
 		s.readCache()
 		done()
 
@@ -136,7 +137,7 @@ func (s *airportStore) known() []position.Airport {
 
 // close starts no more reads in the background, and returns once the
 // one running, if any, ended.
-func (s *airportStore) close() { s.work.close() }
+func (s *airportStore) close() { s.work.Close() }
 
 // toRead reports, with s.mu held, whether the cache is to be read now.
 func (s *airportStore) toRead() bool {

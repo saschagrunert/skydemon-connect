@@ -8,6 +8,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
@@ -192,10 +193,10 @@ func (w *settingsWindow) trafficChange(field *win.FormField, _ *opened) fileChan
 		then: func() (string, bool) {
 			if w.s.useTraffic != nil {
 				w.s.useTraffic(enable)
-				w.s.l.Printf("settings: traffic %s", onOff(enable))
+				w.s.l.Printf("settings: traffic %s", prose.OnOff(enable))
 			}
 
-			return "traffic " + onOff(enable), w.s.useTraffic != nil
+			return "traffic " + prose.OnOff(enable), w.s.useTraffic != nil
 		},
 	}
 }
@@ -218,7 +219,7 @@ func switchChange(field *win.FormField, name, what string, use func(on bool)) fi
 				use(enable)
 			}
 
-			return what + " " + onOff(enable), use != nil
+			return what + " " + prose.OnOff(enable), use != nil
 		},
 	}
 }
@@ -233,7 +234,7 @@ func (w *settingsWindow) routesChange(field *win.FormField, _ *opened) fileChang
 			Name: optNoRoute, Value: settingsfile.TrueValue, Remove: enable,
 		},
 		then: func() (string, bool) {
-			return "SkyDemon routes " + onOff(enable), enable != w.s.started.noRoute
+			return "SkyDemon routes " + prose.OnOff(enable), enable != w.s.started.noRoute
 		},
 	}
 }
@@ -329,7 +330,7 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 // applySimBrief saves the SimBrief user, into done, and tells the import
 // of new plans, which looks for the new user's latest soon.
 func (s *liveSettings) applySimBrief(user string, done *applied) {
-	err := s.saveFile(simbriefUserFile, user)
+	err := s.saveFile(simbriefimport.UserFile, user)
 
 	switch {
 	case err != nil:
