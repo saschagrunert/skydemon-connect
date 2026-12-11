@@ -88,6 +88,9 @@ type appUpdate struct {
 	// with it is up, or the demo flies: a flight may be live. msfsClosed
 	// reports whether the app ends as MSFS closed; nil never.
 	running, connected, msfsClosed func() bool
+	// msfsGone reports whether the routes' end saw MSFS gone already, see
+	// updateAtEnd, nil for never: finish doesn't wait for it again.
+	msfsGone func() bool
 	// start starts a copy of the exe, release lets go of the
 	// single-instance mutex for it, retake takes it again, nil if it
 	// could, see retakeInstance, owner is this process, for the journal,
@@ -103,9 +106,12 @@ type appUpdate struct {
 	// open opens a page in the browser: openBrowser, or a test's.
 	open func(url string) error
 	// installing: the tray quit to install the update; ended: Windows
-	// ends the session, when nothing is installed; noOwner: owner failed,
-	// which is logged once.
+	// ends the session, when nothing is installed, see endSession;
+	// noOwner: owner failed, which is logged once.
 	installing, ended, noOwner atomic.Bool
+	// endedCh is closed as ended is set, so that the end's waits stop.
+	endedCh   chan struct{}
+	endedOnce sync.Once
 	// stop ends the checks and the cleanup of the update before, and
 	// work is done once they ended.
 	stop context.CancelFunc
@@ -131,6 +137,7 @@ func newAppUpdate(
 ) *appUpdate {
 	exe = longExe(exe)
 	a := &appUpdate{
+		endedCh:   make(chan struct{}),
 		c:         c,
 		settings:  s,
 		l:         l,
@@ -230,8 +237,10 @@ func (a *appUpdate) context() context.Context {
 }
 
 // checksWait is how long stopChecks waits for the checks and the cleanup
-// to end, which they do at once, as a rule, once told.
-const checksWait = 10 * time.Second
+// to end, which they do at once, as a rule, once told: within what
+// instanceWait leaves over routesWait, less a moment to close and log,
+// so that a copy MSFS started again meanwhile still finds this one gone.
+const checksWait = instanceWait - routesWait - time.Second
 
 // stopChecks ends the checks and the cleanup, and waits for them, for up
 // to checksWait, so that nothing is downloaded, extracted or deleted
@@ -241,7 +250,16 @@ func (a *appUpdate) stopChecks() bool {
 	a.context()
 	a.stop()
 
-	return waitFor(&a.work, checksWait, nil, "update's checks", a.l)
+	return waitFor(&a.work, checksWait, a.endedCh, "update's checks", a.l)
+}
+
+// endSession notes that Windows ends the session, see ended, and
+// reports whether it is the first to.
+func (a *appUpdate) endSession() bool {
+	first := a.ended.CompareAndSwap(false, true)
+	a.endedOnce.Do(func() { close(a.endedCh) })
+
+	return first
 }
 
 // channel is the updates' channel now: -updates, or the settings', see
@@ -295,7 +313,7 @@ func (a *appUpdate) off(values map[string]string) string {
 	}
 
 	if a.settings != nil {
-		return a.settings.off("updates", values)
+		return a.settings.off(optUpdates, values)
 	}
 
 	return noFolderText
@@ -726,7 +744,15 @@ func (a *appUpdate) finish(closeLog func(), reopen func() (*log.Logger, func()))
 		return true
 	case s == nil:
 		return false
-	case !gone(a.running, a.exitWait(), msfsExitPoll, nil):
+	}
+
+	msfsGone := gone(a.running, a.exitWait(), msfsExitPoll, a.endedCh)
+
+	switch {
+	case a.ended.Load():
+		// Windows ends the session, which stopped the wait for MSFS.
+		return false
+	case !msfsGone:
 		a.l.Printf("update: MSFS still runs, so %s is installed later: it stays downloaded for "+
 			"the next start", s.Version)
 
@@ -758,8 +784,17 @@ func (a *appUpdate) restart(s *update.Staged, h *update.HandOff) {
 
 // exitWait is how long a copy MSFS started waits, as it ends, for MSFS
 // to be gone: msfsExitWait as MSFS closed, which takes a moment; none
-// after a Quit, while MSFS runs.
+// after a Quit, while MSFS runs, nor once the routes' end saw it gone
+// already, as it then updated the plugin, for up to pluginInstallWait:
+// MSFS running by now was started again. Where the routes' end waited
+// in vain, and so installed nothing, this waits once more, as within
+// instanceWait: msfsExitWait, checksWait and msfsExitWait again, and a
+// moment to close.
 func (a *appUpdate) exitWait() time.Duration {
+	if a.msfsGone != nil && a.msfsGone() {
+		return 0
+	}
+
 	if a.msfsClosed != nil && a.msfsClosed() {
 		return msfsExitWait
 	}

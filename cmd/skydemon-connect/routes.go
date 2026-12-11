@@ -42,6 +42,10 @@ type routeLinks struct {
 	// server tells which route of a file of several is flown; nil for
 	// none, which serves the first.
 	flight func() (position.Flight, bool)
+	// msfsGone is set once the routes' end saw MSFS gone, see
+	// updateAtEnd, nil for none to tell, for the update not to wait for
+	// it again.
+	msfsGone *atomic.Bool
 	// installed is set once the plugin was installed while MSFS ran,
 	// which loads it only at its next start, for the tray to say so; nil
 	// for none to tell.
@@ -124,6 +128,9 @@ type routeEnv struct {
 	// tokenRead is how the plugin's token is read, nil for at once and
 	// without a copy.
 	tokenRead *tokenRead
+	// documents is where the Documents folder is, nil for documentsDir,
+	// see routesFolder.
+	documents func() (string, error)
 }
 
 // tokenRead is how the plugin's token is read, see plugin.Token: wait is
@@ -140,7 +147,7 @@ type tokenRead struct {
 // runRoutesOff.
 func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
 	if c.noRoute {
-		runRoutesOff(ctx, links, l)
+		runRoutesOff(ctx, c, links, l)
 
 		return
 	}
@@ -168,15 +175,27 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 
 // runRoutesOff tells the plugin, while SkyDemon routes are off, that they
 // are, until ctx is done, and the EFB app links' notices, see
-// runRoutesOffWith.
-func runRoutesOff(ctx context.Context, links routeLinks, l *log.Logger) {
+// runRoutesOffWith: with -no-route given on the command line, that it
+// was started so, as the Settings can't turn them on then.
+func runRoutesOff(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
 	runRoutesOffWith(ctx, l, routeEnv{
 		installs: exexml.Find(),
 		addr:     routeserver.Addr,
 
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
-	}, nil, links)
+	}, links, offReason(c))
+}
+
+// offReason is why the plugins get no route with the routes off in c:
+// noRouteGivenReason with -no-route given on the command line, which the
+// Settings can't turn on, else routeserver.RoutesOffReason, for "".
+func offReason(c *config) string {
+	if c.given[optNoRoute] {
+		return noRouteGivenReason
+	}
+
+	return ""
 }
 
 // cockpitSetupOf is setup, the cockpit set-up's switch a test gives,
@@ -190,22 +209,20 @@ func cockpitSetupOf(setup routeserver.Setup, l *log.Logger) routeserver.Setup {
 }
 
 // runRoutesOffWith serves, on env.addr, why the route plugin and the EFB
-// app get no routes, see routeserver.Config.Off, proven with the plugin's
+// app get no routes, reason, see offConfig, proven with the plugin's
 // token, until ctx is done: they would say else that SkyDemonConnect
-// doesn't run, with setup's switch of the cockpit set-up, see
-// cockpitSetupOf, the EFB app links' notices, and the sim's flight by
-// links' server link, see routeserver.Config.SimFlight. The plugin is
-// left as it is. A port another program uses, or that can't be served
-// on, and a token that can't be read, or of a Community folder behind a
-// link, are noted in links' problems, nil for none, muted, see
-// routeProblems.mute: only logged, but the EFB app can't get the notices
-// then, so that the tray tells them, see noticeHub.next.
+// doesn't run. The plugin is left as it is. A port another program
+// uses, or that can't be served on, and a token that can't be read, or
+// of a Community folder behind a link, are noted in links' problems, nil
+// for none, muted, see routeProblems.mute: only logged, but the EFB app
+// can't get the notices then, so that the tray tells them, see
+// noticeHub.next.
 func runRoutesOffWith(
 	ctx context.Context,
 	l *log.Logger,
 	env routeEnv,
-	setup routeserver.Setup,
 	links routeLinks,
+	reason string,
 ) {
 	problems := links.problems
 
@@ -230,10 +247,7 @@ func runRoutesOffWith(
 	}
 
 	l.Printf("route: SkyDemon routes off; the route plugin and the EFB app are told so")
-	serveOff(ctx, l, &env, &routeserver.Config{
-		Log: l, Token: token, Setup: cockpitSetupOf(setup, l),
-		Notices: efbNotices(links.notices), SimFlight: links.server.simFlight,
-	}, problems)
+	serveOff(ctx, l, &env, offConfig(links, token, reason, l), problems)
 }
 
 // serveOff serves cfg, with Off set, see routeserver.Config.Off, on
@@ -252,8 +266,9 @@ func serveOff(
 }
 
 // serveNoFolder is runRoutesWith without SkyDemon's Routes folder: the
-// forms have no server, the tray warns, and the route plugin and the EFB
-// app are told why, with token, not that SkyDemonConnect doesn't run.
+// forms have no server, the tray warns and its menu says so, and the
+// route plugin and the EFB app are told why, with token, not that
+// SkyDemonConnect doesn't run, the EFB app also the notices.
 func serveNoFolder(
 	ctx context.Context,
 	l *log.Logger,
@@ -261,15 +276,25 @@ func serveNoFolder(
 	links routeLinks,
 	token string,
 ) {
-	links.server.noServer()
+	links.server.servesOff(noDocumentsLine)
 	links.notices.add(runWarning("", noRoutesFolderText))
 
-	serveOff(ctx, l, env, &routeserver.Config{
-		Log: l, Token: token, OffReason: noDocumentsReason,
+	serveOff(ctx, l, env, offConfig(links, token, noDocumentsReason, l), links.problems)
+}
+
+// offConfig is the route server's that tells the route plugin and the EFB
+// app only why they get no routes, see routeserver.Config.Off: reason,
+// routeserver.RoutesOffReason for "", proven with token, with the
+// cockpit set-up's switch of links' server link, see cockpitSetupOf, the
+// EFB app links' notices, and the sim's flight, see
+// routeserver.Config.SimFlight.
+func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserver.Config {
+	return &routeserver.Config{
+		Log: l, Token: token, OffReason: reason,
 		Setup:     cockpitSetupOf(links.server.setup, l),
 		Notices:   efbNotices(links.notices),
 		SimFlight: links.server.simFlight,
-	}, links.problems)
+	}
 }
 
 func runRoutesWith(
@@ -301,7 +326,7 @@ func runRoutesWith(
 
 	defer wg.Wait()
 
-	dir, err := routesFolder(c)
+	dir, err := routesFolder(c, env.documents)
 	if err != nil {
 		l.Printf("route: %v; set -routes to SkyDemon's Routes folder", err)
 		serveNoFolder(ctx, l, &env, links, upkeep.Token)
@@ -335,14 +360,21 @@ func runRoutesWith(
 
 // noRoutesFolderText is what the tray tells once SkyDemon's Routes folder
 // can't be found, as Windows doesn't say where the Documents folder is,
-// which holds it, so that no route is served; noDocumentsReason is what
-// the route plugin and the EFB app say of it, after "SkyDemonConnect: ".
+// which holds it, so that no route is served; noDocumentsLine is the
+// tray menu's line of it, and noDocumentsReason what the route plugin
+// and the EFB app say of it, after "SkyDemonConnect: ".
 const (
+	noDocumentsLine = "SkyDemon routes aren't served: no Documents folder"
+
 	noRoutesFolderText = "SkyDemon routes aren't served: Windows doesn't tell " +
 		"SkyDemonConnect where your Documents folder is, which holds SkyDemon's Routes " +
 		"folder. Set the Routes folder in Settings… in the tray menu."
 	noDocumentsReason = "no Documents folder, which holds SkyDemon's Routes folder: set the " +
 		"Routes folder in its tray's Settings"
+	// noRouteGivenReason is why the plugins get no route with -no-route
+	// on the command line, which the Settings can't turn on.
+	noRouteGivenReason = "SkyDemon routes are off: it was started with -no-route, which " +
+		"turns them off whatever its Settings say"
 )
 
 // tokenFailedText is what the tray tells once the plugin's token couldn't
@@ -484,13 +516,18 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 }
 
 // routesFolder is the folder SkyDemon saves its routes to: -routes, else
-// SkyDemon's own "SkyDemon\Routes" in Documents.
-func routesFolder(c *config) (string, error) {
+// SkyDemon's own "SkyDemon\Routes" in Documents, which documents tells,
+// documentsDir for nil.
+func routesFolder(c *config, documents func() (string, error)) (string, error) {
 	if c.routes != "" {
 		return c.routes, nil
 	}
 
-	docs, err := documentsDir()
+	if documents == nil {
+		documents = documentsDir
+	}
+
+	docs, err := documents()
 	if err != nil {
 		return "", err
 	}
@@ -625,7 +662,12 @@ func updateAtEnd(
 	}
 
 	// Windows may end the session while MSFS is waited for.
-	if gone(env.running, wait, msfsExitPoll, endingOf(ctx)) && !sessionEnding(ctx) {
+	msfsGone := gone(env.running, wait, msfsExitPoll, endingOf(ctx))
+	if msfsGone && links.msfsGone != nil {
+		links.msfsGone.Store(true)
+	}
+
+	if msfsGone && !sessionEnding(ctx) {
 		upkeep.Install(true)
 
 		return

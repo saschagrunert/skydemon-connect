@@ -160,8 +160,9 @@ type running struct {
 	notices *noticeHub
 	// settings are the settings while the feed runs, for the tray.
 	settings *liveSettings
-	// msfsClosed reports whether the app stops because MSFS closed.
-	msfsClosed func() bool
+	// msfsClosed reports whether the app stops because MSFS closed, and
+	// msfsGone whether the routes' end saw MSFS gone.
+	msfsClosed, msfsGone func() bool
 }
 
 // simFunc runs the simulator connection: simconnect.Run, or a fake in
@@ -241,6 +242,7 @@ func linksOf(
 		connected:  func() bool { return c.demo || f.Status().Connected },
 		flight:     f.Flight,
 		installed:  new(atomic.Bool),
+		msfsGone:   new(atomic.Bool),
 		problems:   new(routeProblems),
 		notices:    newNoticeHub(msfsRunning, l),
 		saved:      new(savedFile),
@@ -353,7 +355,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	src.trafficOn = trafficSwitch(c, src.settingsDir)
 
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
-	settings.keyChanged = keyChangedOf(links.keyChanges, src.routes != nil && !c.noRoute)
+	settings.keyChanged = keyChangedOf(links.keyChanges, links.server,
+		src.routes != nil && !c.noRoute)
 
 	imports, watch := simbriefOf(c, &links, settings, l)
 
@@ -387,6 +390,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		notices:         noticesOf(&links),
 		settings:        settings,
 		msfsClosed:      links.msfsClosed,
+		msfsGone:        links.msfsGone.Load,
 	}, nil
 }
 
@@ -408,14 +412,20 @@ func simbriefOf(
 }
 
 // keyChangedOf is what tells the routes, served as served says, that the
-// Settings changed the openAIP key, counting changes: nil while they
-// aren't served.
-func keyChangedOf(changes *atomic.Uint64, served bool) func() {
+// Settings changed the openAIP key, counting changes, and reports whether
+// it applies at once: not once link's route server won't run, e.g.
+// without a Documents folder, as then no namer reads it. nil while the
+// routes aren't served.
+func keyChangedOf(changes *atomic.Uint64, link *serverLink, served bool) func() bool {
 	if !served {
 		return nil
 	}
 
-	return func() { changes.Add(1) }
+	return func() bool {
+		changes.Add(1)
+
+		return !link.wontRun()
+	}
 }
 
 // trafficSwitch is the switch of the sim's traffic that the settings in
@@ -516,11 +526,11 @@ func udpText(to, failing []netip.AddrPort) string {
 
 // noticesOf is links' notices, which are asked, in this order, for the
 // GTN's warnings, the aircraft profile the EFB app had made, and why
-// the routes don't reach the avionics, which tells, as no route server
-// runs, whether the EFB app can't get them.
+// the routes don't reach the avionics, which tells, as no server answers
+// the EFB app, see serverLink.unanswered, whether it can't get them.
 func noticesOf(links *routeLinks) *noticeHub {
 	h := links.notices
-	h.unreachable = func() bool { return links.server.wontRun() || links.problems.blocking() }
+	h.unreachable = func() bool { return links.server.unanswered() || links.problems.blocking() }
 	h.addSource(gtnWarning(links.gtn))
 	h.addSource(links.saved.notice)
 	h.addSource(links.problems.notice)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
+	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 )
 
@@ -125,11 +126,18 @@ const uncheckedText = "not checked as it didn't answer in time"
 // else hold the box, and with it the tray, until Windows gives up.
 const folderWait = 2 * time.Second
 
+// typedFolder is the routes folder text typed: without the quotes
+// Explorer's Copy as path gives it, nor spaces around, also inside them.
+func typedFolder(text string) string {
+	return strings.TrimSpace(settingsfile.Unquote(text))
+}
+
 // checkFolder says what is wrong with a routes folder typed, nil for
 // nothing: it must be a full path of a folder there, as isFolder tells,
-// or "". A folder isFolder doesn't tell of within wait is taken, and
-// reported unchecked.
+// or "", spaces around left out. A folder isFolder doesn't tell of
+// within wait is taken, and reported unchecked.
 func checkFolder(text string, isFolder func(string) error, wait time.Duration) (bool, error) {
+	text = strings.TrimSpace(text)
 	if text == "" {
 		return false, nil
 	}

@@ -190,12 +190,11 @@ func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Re
 // by its name only, not its path, which holds the Windows user name, as
 // the answer goes to the plugins of any package; the log has it whole.
 func userFileError(err error) string {
-	var pathErr *fs.PathError
-
-	switch {
-	case errors.As(err, &pathErr):
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
 		return simbriefUserFile + ": " + pathErr.Err.Error()
-	case errors.Is(err, fileio.ErrTooBig):
+	}
+
+	if errors.Is(err, fileio.ErrTooBig) {
 		return simbriefUserFile + ": " + fileio.ErrTooBig.Error()
 	}
 

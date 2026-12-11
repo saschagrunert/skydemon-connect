@@ -90,3 +90,15 @@ const (
 
 // CheckEFB is checkEFB, for its test.
 func CheckEFB(s *Server, now time.Time) { s.checkEFB(now) }
+
+// HangLook has a look for the newest route run that never ends, see
+// waitLooks.
+func HangLook(s *Server) {
+	s.looks.mu.Lock()
+	defer s.looks.mu.Unlock()
+
+	s.looks.running = make(chan struct{})
+}
+
+// ShutdownFor is shutdownFor, for a test of Serve's end.
+const ShutdownFor = shutdownFor

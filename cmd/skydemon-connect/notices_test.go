@@ -592,7 +592,13 @@ func TestNoticesUnreachable(t *testing.T) {
 	}
 
 	links.problems = new(routeProblems)
-	links.server.noServer()
+	links.server.servesOff(noDocumentsLine)
+
+	if h.unreachable() {
+		t.Error("unreachable with a server that tells why in the route server's place")
+	}
+
+	links.server.servesOff("")
 
 	if !h.unreachable() {
 		t.Error("reachable without a route server")

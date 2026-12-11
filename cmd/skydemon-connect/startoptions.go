@@ -37,7 +37,9 @@ func entryOptions(line string) ([]settingsfile.Setting, []string, error) {
 			err = friendly(err, set)
 		}
 
-		if err != nil {
+		// A local option isn't saved anyway, read or not.
+		isLocal := strings.HasPrefix(option[0], "-") && local[optionName(option[0])]
+		if err != nil && !isLocal {
 			dropped = append(dropped, strings.Join(option, " "))
 			errs = append(errs, err)
 		}
@@ -65,12 +67,11 @@ func optionArgs(args []string, set *flag.FlagSet) [][]string {
 	for i := 0; i < len(args); i++ {
 		option := []string{args[i]}
 
-		name, dashed := strings.CutPrefix(args[i], "-")
-		name = strings.TrimPrefix(name, "-")
-		_, _, inline := strings.Cut(name, "=")
+		_, dashed := strings.CutPrefix(args[i], "-")
+		_, _, inline := strings.Cut(args[i], "=")
 
-		if f := set.Lookup(name); dashed && !inline && f != nil && !isBoolFlag(f) &&
-			i+1 < len(args) {
+		f := set.Lookup(optionName(args[i]))
+		if dashed && !inline && f != nil && !isBoolFlag(f) && i+1 < len(args) {
 			i++
 			option = append(option, args[i])
 		}
@@ -79,6 +80,14 @@ func optionArgs(args []string, set *flag.FlagSet) [][]string {
 	}
 
 	return out
+}
+
+// optionName is the name of the option arg, "-name=value" or "--name",
+// without its dashes and value.
+func optionName(arg string) string {
+	name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+
+	return name
 }
 
 // startedOptions reports whether this copy was started with options the
@@ -221,6 +230,14 @@ func (s *liveSettings) entrySaves(
 
 	for _, st := range opts {
 		have, ok := values[st.Name]
+		// Given at its default, it went before the settings, see
+		// config.defaults: theirs, without it, is that default.
+		if i := slices.IndexFunc(s.started.defaults, func(o string) bool {
+			return settingsfile.OfOption(o).Name == st.Name
+		}); i >= 0 {
+			have, ok = settingsfile.OfOption(s.started.defaults[i]).Value, true
+		}
+
 		if i := slices.IndexFunc(saves, func(o settingsfile.Setting) bool {
 			return o.Name == st.Name
 		}); i >= 0 {

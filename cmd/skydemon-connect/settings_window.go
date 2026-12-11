@@ -392,7 +392,7 @@ func (w *settingsWindow) routesGroup(
 			Check: func(text string) error {
 				var err error
 
-				seen.unchecked, err = checkFolder(settingsfile.Unquote(text), s.isFolder,
+				seen.unchecked, err = checkFolder(typedFolder(text), s.isFolder,
 					s.folderWait)
 
 				return err

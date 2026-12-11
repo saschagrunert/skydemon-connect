@@ -1798,6 +1798,51 @@ func TestServeWaitsForAnswers(t *testing.T) {
 	}
 }
 
+// Serve waits for an answer and a look that hang within the same
+// shutdownFor, not one after the other.
+func TestServeStopsWithinShutdownFor(t *testing.T) {
+	t.Parallel()
+
+	started, hang := make(chan struct{}), make(chan struct{})
+	defer close(hang)
+
+	s := vatsimOpening(t, func(string) error {
+		close(started)
+		<-hang
+
+		return nil
+	}, "")
+
+	addr, cancel, done := serve(t, s)
+
+	go func() {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost,
+			"http://"+addr+"/vatsim", http.NoBody)
+		req.Header.Set(routeserver.FileHeader, "1")
+
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+
+	<-started
+	routeserver.HangLook(s)
+
+	start := time.Now()
+
+	cancel()
+
+	err := <-done
+	if err != nil {
+		t.Error(err)
+	}
+
+	if took := time.Since(start); took > routeserver.ShutdownFor+time.Second {
+		t.Errorf("stopped after %v", took)
+	}
+}
+
 // Serve that fails, e.g. as its listener does, returns at once, its end
 // with it; the forms still open, e.g. from the tray, as it may serve
 // again, until ctx is done.

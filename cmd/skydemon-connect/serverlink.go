@@ -88,8 +88,10 @@ type serverLink struct {
 
 	mu  sync.Mutex
 	srv *routeserver.Server
-	// failed: the route server won't run.
-	failed bool
+	// failed: the route server won't run; offLine: one that tells only
+	// why, see servesOff, runs in its place, with the tray's line of it.
+	failed  bool
+	offLine string
 }
 
 // newServerLink returns the link to the route server, which gets
@@ -130,20 +132,43 @@ func (link *serverLink) current() *routeserver.Server {
 	return link.srv
 }
 
-// noServer notes that the route server won't run.
-func (link *serverLink) noServer() {
+// servesOff notes that the route server won't run. With line, the tray's
+// line of it, a server runs in its place that tells the route plugin and
+// the EFB app why, and hands the EFB app the notices, see unanswered;
+// "" for none in its place.
+func (link *serverLink) servesOff(line string) {
 	link.mu.Lock()
 	defer link.mu.Unlock()
 
-	link.failed = true
+	link.failed, link.offLine = true, line
 }
 
-// wontRun reports whether the route server won't run, see noServer.
+// wontRun reports whether the route server won't run, see servesOff:
+// the forms have none.
 func (link *serverLink) wontRun() bool {
 	link.mu.Lock()
 	defer link.mu.Unlock()
 
 	return link.failed
+}
+
+// unanswered reports whether no server answers the EFB app: the route
+// server won't run, and none that tells why runs in its place, see
+// servesOff.
+func (link *serverLink) unanswered() bool {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+
+	return link.failed && link.offLine == ""
+}
+
+// offStatus is the tray's line of the server that tells only why, see
+// servesOff, "" for none.
+func (link *serverLink) offStatus() string {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+
+	return link.offLine
 }
 
 // forTray is file of form for the tray, nil when off, with -no-route.

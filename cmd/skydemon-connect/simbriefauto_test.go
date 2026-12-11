@@ -1100,6 +1100,90 @@ func TestSimBriefWatchRefusedStale(t *testing.T) {
 	})
 }
 
+// The warning that SimBrief refused the user goes stale, not told, once
+// the user is removed, though no look gets through: at once by the
+// Settings, or, edited by hand, removed or another, at the next look.
+func TestSimBriefWatchRefusedUserRemoved(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		user     string
+		settings bool
+	}{
+		{"settings, removed", "", true},
+		{"by hand, removed", "", false},
+		{"by hand, another", "434343", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				fake := &fakeSimBrief{err: simbrief.ErrRefused}
+				env := testWatch(t, fake, planMade("0", time.Now().Add(-time.Hour)))
+
+				synctest.Wait()
+
+				userFile := filepath.Join(env.s.appDir, simbriefUserFile)
+
+				err := os.Remove(userFile)
+				if tc.user != "" {
+					err = os.WriteFile(userFile, []byte(tc.user+"\n"), 0o600)
+				}
+
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if tc.settings {
+					env.w.userChanged()
+					synctest.Wait()
+				} else {
+					// Not refused any more, just not answering.
+					fake.set(nil, simbrief.ErrUnreachable)
+					after(autoEvery)
+				}
+
+				if n := env.s.notices.next(); n != nil && n.Title == refusedTitle {
+					t.Errorf("still warned of: %+v\n%s", n, env.out)
+				}
+			})
+		})
+	}
+}
+
+// A look under way as the SimBrief user changes doesn't warn that
+// SimBrief refused the user before, once it answers so.
+func TestSimBriefWatchRefusedAfterUserChanged(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		hold := make(chan struct{})
+		fake := &fakeSimBrief{err: simbrief.ErrRefused, hold: hold}
+		env := testWatch(t, fake, planMade("0", time.Now().Add(-time.Hour)))
+
+		synctest.Wait()
+
+		err := os.WriteFile(filepath.Join(env.s.appDir, simbriefUserFile), []byte("434343\n"),
+			0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		env.w.userChanged()
+		close(hold)
+		synctest.Wait()
+
+		if fake.count() != 1 {
+			t.Fatalf("asked %d", fake.count())
+		}
+
+		if n := env.s.notices.next(); n != nil && n.Title == refusedTitle {
+			t.Errorf("warned of the user before: %+v\n%s", n, env.out)
+		}
+	})
+}
+
 // A plan imported by itself warns, as the tray's import does, of a
 // departure far from the aircraft on the ground: in its balloon and the
 // EFB app's card.

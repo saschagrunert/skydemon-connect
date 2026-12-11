@@ -129,7 +129,7 @@ func (*settingsWindow) changed(f *win.Form, seen *opened, label string) bool {
 
 	text, was := now.Text, before.Text
 	if label == labelFolder {
-		text, was = settingsfile.Unquote(text), settingsfile.Unquote(was)
+		text, was = typedFolder(text), typedFolder(was)
 	}
 
 	return now.Checked != before.Checked || text != was || now.Chosen != before.Chosen
@@ -241,7 +241,7 @@ func (w *settingsWindow) routesChange(field *win.FormField, _ *opened) fileChang
 // folderChange sets SkyDemon's Routes folder, from the next start,
 // unless it is the one this copy runs with.
 func (w *settingsWindow) folderChange(field *win.FormField, seen *opened) fileChange {
-	folder := settingsfile.Unquote(field.Text)
+	folder := typedFolder(field.Text)
 
 	return fileChange{
 		setting: settingsfile.Setting{Name: optRoutes, Value: folder, Remove: folder == ""},
@@ -309,10 +309,7 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 		return
 	}
 
-	live := s.keyChanged != nil
-	if live {
-		s.keyChanged()
-	}
+	live := s.keyChanged != nil && s.keyChanged()
 
 	what := "openAIP key " + maskKey(key)
 	if key == "" {
