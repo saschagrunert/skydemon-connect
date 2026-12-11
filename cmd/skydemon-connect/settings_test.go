@@ -238,6 +238,8 @@ func TestEntryOptions(t *testing.T) {
 			[]string{"-nope", "-baud fast", "stray"},
 			errNotOption,
 		},
+		// A local option isn't saved anyway, read or not.
+		{"-auto -demo-lat north", nil, nil, nil},
 	} {
 		got, dropped, err := entryOptions(tc.line)
 		if !slices.Equal(got, tc.want) || !slices.Equal(dropped, tc.dropped) ||
@@ -926,6 +928,16 @@ func TestSettingsFolderUnchecked(t *testing.T) {
 	if unchecked || !errors.Is(err, fileio.ErrNotDir) {
 		t.Errorf("answered: unchecked %v, %v", unchecked, err)
 	}
+
+	// Spaces around, also inside the quotes, are left out.
+	if got := typedFolder(`" ` + offline + ` "`); got != offline {
+		t.Errorf("typed %q", got)
+	}
+
+	unchecked, err = checkFolder("  ", nil, time.Hour)
+	if unchecked || err != nil {
+		t.Errorf("spaces: unchecked %v, %v", unchecked, err)
+	}
 }
 
 // The SimBrief user and the openAIP key go to their own files, which are
@@ -967,8 +979,20 @@ func TestSettingsFiles(t *testing.T) {
 	}
 
 	// With the routes, it applies at once: they read it anew.
-	changes := 0
-	s.keyChanged = func() { changes++ }
+	changes, served := 0, false
+	s.keyChanged = func() bool {
+		changes++
+
+		return served
+	}
+
+	// Without a namer, e.g. without a Documents folder, it applies later.
+	if msg := s.set(t, map[string]string{labelOpenAIP: key + "1"}); changes != 1 ||
+		msg != later("openAIP key ending in f2a1") {
+		t.Errorf("no namer: %d changes, told %q", changes, msg)
+	}
+
+	changes, served = 0, true
 
 	if msg := s.set(t, map[string]string{labelOpenAIP: key + "0"}); changes != 1 ||
 		msg != "Saved: openAIP key ending in f2a0." {
@@ -1168,6 +1192,47 @@ func TestSettingsOff(t *testing.T) {
 }
 
 var errTestLogon = errors.New("access denied")
+
+// Ticking Start with Windows saves the options first: should the Run key
+// then refuse, the error says they are saved all the same, as they apply
+// from the next start.
+func TestLogonSavedRunKeyFails(t *testing.T) {
+	t.Parallel()
+
+	const exe = `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+
+	key := &fakeLogon{err: errTestLogon}
+	logon := key.start(t, exe)
+	logon.save = func([]string) (savedOptions, error) {
+		return savedOptions{Saved: []string{"udp=192.168.1.23"}}, nil
+	}
+
+	_, _, err := logon.change(true)
+	if !errors.Is(err, errTestLogon) ||
+		!strings.Contains(err.Error(), addedSaved+"udp=192.168.1.23.") {
+		t.Errorf("%v", err)
+	}
+}
+
+// The same exe, as Windows compares paths, in any case; a share's path
+// is compared as it is, without asking the share for its long name.
+func TestSameExe(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{`C:\Tools\SkyDemonConnect.exe`, `c:\tools\skydemonconnect.exe`, true},
+		{`\\nas\tools\SkyDemonConnect.exe`, `\\NAS\Tools\SkyDemonConnect.exe`, true},
+		{`\\nas\tools\SkyDemonConnect.exe`, `\\nas\apps\SkyDemonConnect.exe`, false},
+		{`C:\Tools\SkyDemonConnect.exe`, `D:\Tools\SkyDemonConnect.exe`, false},
+	} {
+		if got := sameExe(tc.a, tc.b); got != tc.want {
+			t.Errorf("sameExe(%q, %q) = %v", tc.a, tc.b, got)
+		}
+	}
+}
 
 // fakeLogon is the user's Run key of a test: the command of logonName,
 // and whether Task Manager turned it off.
@@ -1634,6 +1699,19 @@ func TestSaveOptionsAtDefault(t *testing.T) {
 	if _, has := values[optUDP]; has || !s.optionsSaved() {
 		t.Errorf("values %v", values)
 	}
+
+	// An old entry's other value is left out: this copy's default went
+	// first, as the settings' value would.
+	got, err = s.saveOptions([]string{"-udp 192.168.1.5"})
+	if err != nil || len(got.Saved) != 0 ||
+		!slices.Equal(got.Skipped, []string{"udp=192.168.1.5"}) {
+		t.Errorf("old entry: saved %+v, %v", got, err)
+	}
+
+	values, _, _ = readSettings(s.dir)
+	if _, has := values[optUDP]; has {
+		t.Errorf("old entry: values %v", values)
+	}
 }
 
 // Settings that can't be read now, e.g. held by a virus scanner, don't
@@ -1757,6 +1835,8 @@ func TestStartFeedSettings(t *testing.T) {
 	}
 
 	c := configure(flags(t, "-demo", "-no-simbrief-auto"), dir)
+	// No GDL90 to port 4000, which the settings' parse turned on again.
+	c.noGDL90 = true
 
 	r, err := startFeed(t.Context(), &c, input{sim: simconnect.Run, settingsDir: dir},
 		testutil.Log(t))

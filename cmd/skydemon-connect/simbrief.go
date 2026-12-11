@@ -214,7 +214,7 @@ func newSimBriefImport(
 	return &simbriefImport{
 		log:      l,
 		appDir:   appDir(),
-		routes:   func() (string, error) { return routesFolder(c) },
+		routes:   func() (string, error) { return routesFolder(c, nil) },
 		latest:   simbrief.New(userAgent()).Latest,
 		saveFile: simbrief.Save,
 		docs:     documentsDir,

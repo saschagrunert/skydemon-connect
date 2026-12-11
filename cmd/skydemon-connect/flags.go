@@ -222,22 +222,6 @@ func parseFlags(args []string) (config, string, error) {
 // options are explained.
 func usageText(err error) string { return err.Error() + "\n\n" + optionsHint() }
 
-// parseChecked is parseFlags, then checkCombined: the options of args
-// alone, without the settings file's.
-func parseChecked(args []string) (config, string, error) {
-	c, usage, err := parseFlags(args)
-	if err != nil {
-		return c, usage, err
-	}
-
-	err = checkCombined(&c)
-	if err != nil {
-		return c, usageText(err), fmt.Errorf("parse flags: %w", err)
-	}
-
-	return c, "", nil
-}
-
 // checkCombined checks the options of c that need others, which the
 // settings file may give: once withSettings merged them, so that, e.g.,
 // -baud on the command line takes -com from the settings. parseFlags

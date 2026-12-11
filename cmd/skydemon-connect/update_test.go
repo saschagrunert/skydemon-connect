@@ -1346,6 +1346,72 @@ func TestFinishWaitsForMSFS(t *testing.T) {
 	}
 }
 
+// The end of a copy MSFS started fits in what a copy MSFS starts again
+// waits for it: the routes' wait for MSFS and the plugin's install, or,
+// where MSFS didn't close in time, which installs nothing, that wait and
+// the update's own, each with the update's checks and a moment to close.
+func TestEndWithinInstanceWait(t *testing.T) {
+	t.Parallel()
+
+	for _, end := range []time.Duration{
+		routesWait + checksWait + time.Second,
+		msfsExitWait + checksWait + msfsExitWait + time.Second,
+	} {
+		if end > instanceWait {
+			t.Errorf("an end of %v, but instanceWait is %v", end, instanceWait)
+		}
+	}
+}
+
+// Windows ending the session while a copy MSFS started waits for MSFS
+// to be gone stops the wait, and nothing is installed; once the routes'
+// end waited for MSFS already, the update doesn't wait again.
+func TestFinishSessionEndsInWait(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir, _ := oldApp(t)
+		s := &starts{act: confirmAndEnd, dir: dir}
+		a, out := testUpdate(t, dir, s, "-auto")
+
+		stagedUpdate(t, a)
+
+		start := time.Now()
+		a.running = func() bool {
+			if time.Since(start) >= time.Second {
+				a.endSession()
+			}
+
+			return time.Since(start) < 2*time.Second
+		}
+		a.msfsClosed = func() bool { return true }
+
+		got := a.finish(func() {}, reopenTo(a))
+
+		if got || len(s.args) != 0 || time.Since(start) >= 2*time.Second ||
+			testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new" {
+			t.Errorf("finished %v after %v, started %q\n%s", got, time.Since(start), s.args, out)
+		}
+	})
+
+	synctest.Test(t, func(t *testing.T) {
+		dir, _ := oldApp(t)
+		s := &starts{act: confirmAndEnd, dir: dir}
+		a, out := testUpdate(t, dir, s, "-auto")
+
+		stagedUpdate(t, a)
+
+		start := time.Now()
+		a.running = func() bool { return true }
+		a.msfsClosed = func() bool { return true }
+		a.msfsGone = func() bool { return true }
+
+		if got := a.finish(func() {}, reopenTo(a)); got || time.Since(start) != 0 {
+			t.Errorf("waited again: finished %v after %v\n%s", got, time.Since(start), out)
+		}
+	})
+}
+
 // A copy whose folder can't take an update stops checking, and the
 // channel and Check for updates now say why.
 func TestUpdatesNotWritable(t *testing.T) {

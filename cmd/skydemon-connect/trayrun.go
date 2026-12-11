@@ -118,7 +118,14 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 		return 0
 	}
 
-	r, err := startWatched(context.Background(), c, env.sim, env.routes, l)
+	// Cancelled as this returns, deferred first, so run last: what
+	// watches the feed, e.g. MSFS's end, ends with it. Not before the
+	// update's finish, whose msfsClosed (see msfsExited) tells MSFS
+	// closed only while this parent isn't done.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	r, err := startWatched(ctx, c, env.sim, env.routes, l)
 	if err != nil {
 		l.Printf("startup: %v", err)
 		env.endedCleanly(exe, l)
@@ -128,19 +135,7 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	}
 	defer r.stop()
 
-	updates := newAppUpdate(c, exe, r.settings,
-		func() bool { return c.demo || r.feed.Status().Connected }, l)
-	updates.msfsClosed = r.msfsClosed
-	updates.logPath = logPath
-	updates.tell(note)
-	env.turnOff(updates, r.notices)
-	env.startNotices(r.notices, updates, crashNote)
-
-	if env.updates != nil {
-		env.updates(updates)
-	}
-
-	updates.run()
+	updates := env.startUpdates(c, exe, r, logPath, note, crashNote, l)
 
 	env.watchSessionEnd(r, updates, l)
 
@@ -165,6 +160,34 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	updates.finish(tlog.file.Close, tlog.again)
 
 	return 0
+}
+
+// startUpdates starts the updates of the copy c, of exe, with r running,
+// logging to logPath, telling note, unless "", and crashNote, see
+// startNotices.
+func (env *trayEnv) startUpdates(
+	c *config,
+	exe string,
+	r *running,
+	logPath, note, crashNote string,
+	l *log.Logger,
+) *appUpdate {
+	updates := newAppUpdate(c, exe, r.settings,
+		func() bool { return c.demo || r.feed.Status().Connected }, l)
+	updates.msfsClosed = r.msfsClosed
+	updates.msfsGone = r.msfsGone
+	updates.logPath = logPath
+	updates.tell(note)
+	env.turnOff(updates, r.notices)
+	env.startNotices(r.notices, updates, crashNote)
+
+	if env.updates != nil {
+		env.updates(updates)
+	}
+
+	updates.run()
+
+	return updates
 }
 
 // recoverAt is env.recover of the copy of exe, see recoverAtStart, but
@@ -356,7 +379,7 @@ func (env *trayEnv) watchSessionEnd(r *running, updates *appUpdate, l *log.Logge
 // written at once, well within Windows' time.
 func sessionEnder(r *running, updates *appUpdate, l *log.Logger) func() {
 	return func() {
-		if updates.ended.CompareAndSwap(false, true) {
+		if updates.endSession() {
 			l.Print(logfile.SessionEndLine)
 		}
 

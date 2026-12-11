@@ -33,10 +33,10 @@ const (
 // listenFor does; a server that stops before, e.g. as Windows ran out
 // of socket buffers, is logged, noted as a problem, see problemServe,
 // and listened on again, after env.listening's retry, then twice as long
-// each time, up to listenSlowWait, also where that listen fails for
-// another reason than the port in use. The problem ends once it served
-// for servedWhile again, so that a listener failing at once each time
-// isn't told anew each time.
+// each time, up to listenSlowWait, also where a listen, the first too,
+// fails for another reason than the port in use. The problem ends once
+// it served for servedWhile again, so that a listener failing at once
+// each time isn't told anew each time.
 func serveRoutes(
 	ctx context.Context,
 	srv *routeserver.Server,
@@ -51,9 +51,13 @@ func serveRoutes(
 		listener := env.listening.listenFor(ctx, env.addr, problems, l)
 
 		switch {
-		case listener == nil && (!failed || ctx.Err() != nil):
+		case listener == nil && ctx.Err() != nil:
 			return
-		case listener != nil:
+		case listener == nil:
+			// Failed for another reason than the port in use, also at
+			// first: tried again as after the server stopped.
+			failed = true
+		default:
 			start := time.Now()
 
 			if !serveFor(ctx, srv, listener, failed, problems, l) {

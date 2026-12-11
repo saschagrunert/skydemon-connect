@@ -91,7 +91,10 @@ the routes' port, see
 [The routes' port is in use](troubleshooting.md#the-routes-port-is-in-use),
 with the route then as `Route not served: EDDP-EDAC`;
 `Routes not served: couldn't serve on 127.0.0.1:49080` when it couldn't
-for another reason, which **Open log** says; or
+for another reason, which **Open log** says;
+`SkyDemon routes aren't served: no Documents folder` while Windows
+doesn't say where the Documents folder is, which holds SkyDemon's
+Routes folder: set the Routes folder in **Settings…**; or
 `MSFS plugin not updated: others may change Community` while a copy run
 as administrator refuses to update the plugin, see
 [Run as administrator](#run-as-administrator). The MFD and the EFB app

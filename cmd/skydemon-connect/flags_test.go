@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -181,6 +182,9 @@ func TestCombinedAfterSettings(t *testing.T) {
 		{[]string{"-udp="}, map[string]string{optName: "X-Plane"}, errNoOut},
 		{[]string{"-baud", "9600"}, nil, errBaudNoCom},
 		{[]string{"-test-traffic"}, map[string]string{optUDP: ""}, nil},
+		// A setting that fails another way is left out: the error is
+		// the command line's.
+		{[]string{"-test-traffic", "-udp="}, map[string]string{optNoTraffic: "true"}, errNoOut},
 	} {
 		c, _, err := parseFlags(tc.args)
 		if err != nil {
@@ -266,6 +270,22 @@ func TestInsideArchive(t *testing.T) {
 	}
 }
 
+// parseChecked is parseFlags, then checkCombined: the options of args
+// alone, without the settings file's.
+func parseChecked(args []string) (config, string, error) {
+	c, usage, err := parseFlags(args)
+	if err != nil {
+		return c, usage, err
+	}
+
+	err = checkCombined(&c)
+	if err != nil {
+		return c, usageText(err), fmt.Errorf("parse flags: %w", err)
+	}
+
+	return c, "", nil
+}
+
 // flags returns the config for args, as parseFlags makes it.
 func flags(t *testing.T, args ...string) *config {
 	t.Helper()
@@ -273,6 +293,15 @@ func flags(t *testing.T, args ...string) *config {
 	c, usage, err := parseFlags(args)
 	if err != nil {
 		t.Fatalf("%v: %v\n%s", args, err, usage)
+	}
+
+	// No GDL90 to every local network's port 4000 from a test that
+	// doesn't ask for it: not passed on, nor counted as given, so that
+	// the options read as the test gave them. The settings parse the args
+	// anew, see withSettings: a test that starts the feed after them
+	// turns GDL90 off again.
+	if !slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "gdl90") }) {
+		c.noGDL90 = true
 	}
 
 	return &c

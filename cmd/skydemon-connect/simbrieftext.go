@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -209,7 +210,7 @@ func (s *simbriefImport) check(plan *simbrief.Plan) string {
 
 	if nm, ok := s.awayNM(plan); ok {
 		why = append(why, "the aircraft is on the ground "+nmText(nm)+" from "+
-			orZZZZ(plan.Origin)+", its departure")
+			cmp.Or(plan.Origin, unknownICAO)+", its departure")
 	}
 
 	if len(why) == 0 {
@@ -250,14 +251,8 @@ func (s *simbriefImport) awayNM(plan *simbrief.Plan) (float64, bool) {
 	return m / position.MetersPerNM, m > routeserver.NearStartNM*position.MetersPerNM
 }
 
-// orZZZZ is an ICAO code, ZZZZ for "".
-func orZZZZ(code string) string {
-	if code == "" {
-		return "ZZZZ"
-	}
-
-	return code
-}
+// unknownICAO is told for an ICAO code SimBrief left out.
+const unknownICAO = "ZZZZ"
 
 // alternateText is what to tell of plan's alternate, its second route,
 // with its cruise profile, of SkyDemon's aircraft found or not: "" without
@@ -266,15 +261,15 @@ func alternateText(plan *simbrief.Plan, found bool) string {
 	alt := plan.Alternate
 	if alt == nil {
 		if altErr, ok := errors.AsType[*simbrief.AlternateError](plan.AlternateErr); ok {
-			return " The alternate " + orZZZZ(altErr.Ident) + " is left out: " +
+			return " The alternate " + cmp.Or(altErr.Ident, unknownICAO) + " is left out: " +
 				prose.FullStop(altErr.Err)
 		}
 
 		return ""
 	}
 
-	text := " The alternate " + orZZZZ(alt.Ident) + " is its second route, from " +
-		orZZZZ(plan.Destination)
+	text := " The alternate " + cmp.Or(alt.Ident, unknownICAO) + " is its second route, from " +
+		cmp.Or(plan.Destination, unknownICAO)
 	if proc := alt.Procedures.String(); proc != "" {
 		text += ", " + proc
 	}

@@ -353,8 +353,10 @@ SkyDemonConnect stops handing out the route, so the avionics, the GTN,
 the EFB app, VATSIM, Plan in SimBrief and Save route for MSFS get none,
 and it no longer installs or updates the plugin. A plugin already
 installed stays: the MFD and the EFB app then say "SkyDemon routes are
-off: tick them in its tray's Settings", rather than that
-SkyDemonConnect isn't answering, and the EFB app's Create SkyDemon
+off: tick them in its tray's Settings", or, with `-no-route` given,
+"SkyDemon routes are off: it was started with -no-route, which turns
+them off whatever its Settings say", rather than that SkyDemonConnect
+isn't answering, and the EFB app's Create SkyDemon
 aircraft, File on VATSIM, Plan in SimBrief and Import latest SimBrief
 plan say that the routes are off. The tray's
 [import from SimBrief](simbrief.md#importing-from-simbrief) still works, into

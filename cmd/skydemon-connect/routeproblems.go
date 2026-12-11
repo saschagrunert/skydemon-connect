@@ -236,6 +236,8 @@ func routeStatus(link *serverLink, w *gtn.Writer, problems *routeProblems) func(
 
 		if srv := link.current(); srv != nil {
 			lines = append(lines, srv.Status())
+		} else if line := link.offStatus(); line != "" {
+			lines = append(lines, line)
 		}
 
 		if w != nil {

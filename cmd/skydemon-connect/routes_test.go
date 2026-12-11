@@ -212,7 +212,8 @@ func isOld(t *testing.T, script string) bool {
 
 // At the end, an update pending waits for MSFS to be gone only when the
 // app stops because MSFS closed; a Quit with MSFS running leaves it for the
-// next start at once.
+// next start at once. MSFS seen gone is noted for the app's update, which
+// then doesn't wait for it again; one that still runs isn't.
 func TestUpdatePluginAtEnd(t *testing.T) {
 	t.Parallel()
 
@@ -234,7 +235,9 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
 
-			links := routeLinks{msfsClosed: func() bool { return closed }}
+			links := routeLinks{
+				msfsClosed: func() bool { return closed }, msfsGone: new(atomic.Bool),
+			}
 
 			go func() {
 				upkeep := newUpkeep(env, links, l)
@@ -257,12 +260,46 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 			// Closed: updated once MSFS is gone; else at once, not.
 			took := time.Since(start)
 			if updated != closed || (closed && took < 100*time.Millisecond) ||
-				(!closed && took > 0) {
-				t.Errorf("MSFS closed %v: updated %v after %v\n%s",
-					closed, updated, took, out.String())
+				(!closed && took > 0) || links.msfsGone.Load() != closed {
+				t.Errorf("MSFS closed %v: updated %v after %v, gone %v\n%s",
+					closed, updated, took, links.msfsGone.Load(), out.String())
 			}
 		})
 	}
+}
+
+// MSFS that still runs after the routes' end waited for it isn't noted
+// as gone: the app's update waits for it once more.
+func TestUpdatePluginAtEndMSFSStays(t *testing.T) {
+	t.Parallel()
+
+	installs, script := oldPlugin(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		env := testEnv(installs, func() bool { return true })
+		env.pace.Check, env.exitWait = time.Hour, time.Second
+
+		l := testutil.Log(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		links := routeLinks{msfsClosed: func() bool { return true }, msfsGone: new(atomic.Bool)}
+
+		go func() {
+			upkeep := newUpkeep(env, links, l)
+			upkeep.Later(ctx, func() { updateAtEnd(ctx, l, env, links, upkeep) })
+			close(done)
+		}()
+
+		synctest.Wait()
+		cancel()
+
+		<-done
+
+		if !isOld(t, script) || links.msfsGone.Load() {
+			t.Errorf("updated %v, gone %v", !isOld(t, script), links.msfsGone.Load())
+		}
+	})
 }
 
 // As Windows ends the session, an update pending is left for the next
@@ -540,7 +577,15 @@ const testNonce = "00112233445566778899aabbccddeeff"
 func proofFrom(t *testing.T, addr string) (string, *routeserver.Answer) {
 	t.Helper()
 
-	target := routeserver.RoutePath + "?" + routeserver.NonceParam + "=" + testNonce
+	return proofFromQuery(t, addr, "")
+}
+
+// proofFromQuery is proofFrom with query added to the request's, e.g.
+// the EFB app's client.
+func proofFromQuery(t *testing.T, addr, query string) (string, *routeserver.Answer) {
+	t.Helper()
+
+	target := routeserver.RoutePath + "?" + routeserver.NonceParam + "=" + testNonce + query
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+target,
 		http.NoBody)
 	req.Header.Set("Origin", "coui://html_ui")
@@ -611,9 +656,37 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 
 // With SkyDemon routes off, the plugin, left as it is, is told so, with
 // the proof of the token it was installed with, rather than that
-// SkyDemonConnect doesn't run.
+// SkyDemonConnect doesn't run: to tick them in the Settings where they
+// turned them off, that it was started so with -no-route given.
 func TestRunRoutesOff(t *testing.T) {
 	t.Parallel()
+
+	fromSettings := withSettings(flags(t), map[string]string{optNoRoute: "true"})
+
+	for _, tc := range []struct {
+		name string
+		c    *config
+		want string
+	}{
+		{"settings", &fromSettings, routeserver.RoutesOffReason},
+		{"given", flags(t, "-no-route"), noRouteGivenReason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if !tc.c.noRoute {
+				t.Fatal("routes on")
+			}
+
+			testRunRoutesOff(t, offReason(tc.c), tc.want)
+		})
+	}
+}
+
+// testRunRoutesOff serves with the routes off, for reason, and checks
+// that the plugin is told want.
+func testRunRoutesOff(t *testing.T, reason, want string) {
+	t.Helper()
 
 	installs, script := oldPlugin(t)
 	l, out := testutil.Logger()
@@ -627,9 +700,10 @@ func TestRunRoutesOff(t *testing.T) {
 	problems := new(routeProblems)
 	link := testLink(l)
 	link.simFlight = func() int { return 3 }
+	link.setup = offSetup{}
 
 	go func() {
-		runRoutesOffWith(ctx, l, env, offSetup{}, routeLinks{server: link, problems: problems})
+		runRoutesOffWith(ctx, l, env, routeLinks{server: link, problems: problems}, reason)
 		close(done)
 	}()
 
@@ -651,7 +725,7 @@ func TestRunRoutesOff(t *testing.T) {
 	// It tells the cockpit set-up's switch and the sim's flight all the
 	// same.
 	if answer.Status != http.StatusNotFound ||
-		!strings.Contains(string(answer.Body), routeserver.RoutesOffReason) ||
+		!strings.Contains(string(answer.Body), want) ||
 		!strings.Contains(string(answer.Body), `"cockpitSetup":false`) ||
 		!strings.Contains(string(answer.Body), `"simFlight":3`) ||
 		proof != routeserver.Proof(stampToken(t, communityOf(t, script)), answer) {
@@ -666,24 +740,49 @@ func TestRunRoutesOff(t *testing.T) {
 }
 
 // With the routes off, a port that can't be served on is noted, muted:
-// neither told nor listed, but the EFB app can't get the notices.
+// neither told nor listed, but the EFB app can't get the notices; it is
+// listened on again until the app quits.
 func TestRunRoutesOffUnserved(t *testing.T) {
 	t.Parallel()
 
 	installs, _ := oldPlugin(t)
-	l := testutil.Log(t)
-	env := testEnv(installs, notRunning)
-	env.listening.listen = func(context.Context, string) (net.Listener, error) {
-		return nil, errListen
-	}
-	problems := new(routeProblems)
 
-	runRoutesOffWith(t.Context(), l, env, offSetup{},
-		routeLinks{server: testLink(l), problems: problems})
+	synctest.Test(t, func(t *testing.T) {
+		l := testutil.Log(t)
+		env := testEnv(installs, notRunning)
+		env.listening.retry = time.Second
 
-	if !problems.blocking() || problems.lines() != nil || problems.notice() != nil {
-		t.Errorf("blocking %v, lines %q", problems.blocking(), problems.lines())
-	}
+		var listens atomic.Int32
+
+		env.listening.listen = func(context.Context, string) (net.Listener, error) {
+			listens.Add(1)
+
+			return nil, errListen
+		}
+		problems := new(routeProblems)
+		link := testLink(l)
+		link.setup = offSetup{}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			runRoutesOffWith(ctx, l, env, routeLinks{server: link, problems: problems}, "")
+			close(done)
+		}()
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		if !problems.blocking() || problems.lines() != nil || problems.notice() != nil ||
+			listens.Load() < 2 {
+			t.Errorf("blocking %v, lines %q, listens %d", problems.blocking(), problems.lines(),
+				listens.Load())
+		}
+
+		cancel()
+		<-done
+	})
 }
 
 // A plugin of an older SkyDemonConnect, without a token, found while MSFS
@@ -1713,6 +1812,9 @@ func TestListenForQuitting(t *testing.T) {
 	}
 }
 
+// errNoDocuments is Windows not telling where the Documents folder is.
+var errNoDocuments = errors.New("no Documents")
+
 // errListen is a listen's failure for another reason than the port in
 // use.
 var errListen = errors.New("no sockets")
@@ -1943,4 +2045,105 @@ func TestServeRoutesFailed(t *testing.T) {
 		cancel()
 		<-done
 	})
+}
+
+// Without a Documents folder, and without -routes, there are no routes:
+// the log says to set -routes, the forms that no server runs, the tray's
+// menu why, and a warning that the routes aren't served; the route
+// plugin and the EFB app are told why, not that SkyDemonConnect doesn't
+// run, with the sim's flight and the notices, which the EFB app gets.
+func TestRunRoutesNoDocuments(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	links := testLinks(t, nil)
+	links.server.simFlight = func() int { return 2 }
+	// MSFS runs: the notices are held for the EFB app, unless it can't
+	// get them.
+	links.notices = newNoticeHub(func() bool { return true }, l)
+	notices := noticesOf(&links)
+	env := testEnv(nil, notRunning)
+	env.documents = func() (string, error) { return "", errNoDocuments }
+	addrs := listenedOn(&env)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		runRoutesWith(ctx, &config{}, links, l, env)
+		close(done)
+	}()
+
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	var addr string
+
+	select {
+	case addr = <-addrs:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("not serving:\n%s", out.String())
+	}
+
+	_, answer := proofFromQuery(t, addr,
+		"&"+routeserver.PluginParam+"=efb&"+routeserver.ClientParam+"="+routeserver.ClientEFB)
+	body := string(answer.Body)
+
+	if answer.Status != http.StatusNotFound || !strings.Contains(body, noDocumentsReason) ||
+		!strings.Contains(body, `"simFlight":2`) || !strings.Contains(body, noRoutesFolderText) {
+		t.Errorf("%d %s", answer.Status, body)
+	}
+
+	links.server.mu.Lock()
+	failed, srv := links.server.failed, links.server.srv
+	links.server.mu.Unlock()
+
+	status := routeStatus(links.server, nil, links.problems)()
+
+	if !failed || srv != nil || notices.efbUnreachable() ||
+		!slices.Equal(status, []string{noDocumentsLine}) ||
+		!strings.Contains(out.String(), "set -routes to SkyDemon's Routes folder") {
+		t.Errorf("failed %v, server %v, unreachable %v, status %q, log:\n%s", failed, srv,
+			notices.efbUnreachable(), status, out.String())
+	}
+}
+
+// runRoutes, and with -no-route runRoutesOff, set up as the app does,
+// return once ctx is done, here at once: what they start ends with it.
+// Not parallel: the user's folders are the test's, so that nothing is
+// written to the real ones.
+func TestRunRoutesCancelled(t *testing.T) {
+	if len(exexml.Find()) > 0 {
+		t.Skip("MSFS is installed here, whose plugin runRoutes would update")
+	}
+
+	home := t.TempDir()
+	for _, env := range []string{"HOME", "USERPROFILE", "XDG_CACHE_HOME", "LOCALAPPDATA"} {
+		t.Setenv(env, home)
+	}
+
+	t.Setenv(openAIPKeyEnv, "")
+
+	for _, args := range [][]string{
+		{"-routes", t.TempDir()},
+		{"-no-route"},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		done := make(chan struct{})
+
+		go func() {
+			runRoutes(ctx, flags(t, args...), testLinks(t, nil), testutil.Log(t))
+			close(done)
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%q: still running", args)
+		}
+	}
 }

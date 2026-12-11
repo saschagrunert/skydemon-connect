@@ -125,7 +125,7 @@ func TestSaveMSFSPlan(t *testing.T) {
 
 	// Without SkyDemon's folder, the routes never come.
 	none := testLink(l)
-	none.noServer()
+	none.servesOff("")
 
 	if got, _, isErr := none.saveMSFSPlan(dir); got != "No flight plan for MSFS: "+
 		"SkyDemon's Routes folder not found." || !isErr {

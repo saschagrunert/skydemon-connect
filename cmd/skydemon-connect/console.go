@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
@@ -55,7 +56,7 @@ func (s *statusLine) show(text string) {
 	// Cut to the cleared width, so that a long status, e.g. an error,
 	// leaves nothing behind when a shorter one replaces it.
 	if r := []rune(text); len(r) > statusWidth {
-		text = string(r[:statusWidth-1]) + "…"
+		text = string(r[:statusWidth-1]) + prose.Ellipsis
 	}
 
 	_, _ = fmt.Fprintf(s.out, "\r%-*s", statusWidth, text)

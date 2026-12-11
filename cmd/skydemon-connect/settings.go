@@ -93,15 +93,17 @@ func settingOrder(values map[string]string) []string {
 // alone or with those before, e.g. -baud without -com. c.notes says which
 // it took and why it left any out, for the log. The command line may need
 // a setting, e.g. -baud the settings' -com, which checkCombined checks
-// once merged: while it fails so, a setting is left out only for being
-// wrong alone.
+// once merged: while it fails so, a setting is taken where it makes the
+// check pass, or leaves its error as it is, as an unrelated one does, but
+// not where it fails another way, so that the error the start then
+// reports is the command line's alone.
 func withSettings(c *config, values map[string]string) config {
 	var (
 		taken []string
 		notes []string
 	)
 
-	failing := checkCombined(c) != nil
+	failing := checkCombined(c)
 
 	for _, name := range settingOrder(values) {
 		s := settingsfile.Setting{Name: name, Value: values[name]}
@@ -122,13 +124,13 @@ func withSettings(c *config, values map[string]string) config {
 		}
 
 		combined := checkCombined(&tried)
-		if combined != nil && !failing {
+		if combined != nil && !errors.Is(combined, failing) {
 			notes = append(notes, fmt.Sprintf("%s left out: %v", s, combined))
 
 			continue
 		}
 
-		failing = combined != nil
+		failing = combined
 
 		taken = append(taken, "-"+s.String())
 	}
@@ -240,8 +242,8 @@ func removeAppFile(dir, name string) error {
 // settings window changes. A change there to where positions go, to the
 // traffic, to GDL90, to the import of new SimBrief plans or to the
 // openAIP key applies at once, as the SimBrief user, read at each use,
-// does; the rest, and a change of the
-// file by hand, apply from the next start.
+// does; the rest, and a change of the file by hand, apply from the next
+// start.
 type liveSettings struct {
 	l *log.Logger
 	// started is the config the app started with.
@@ -252,9 +254,9 @@ type liveSettings struct {
 	useUDP     func(spec *targets.Spec)
 	useTraffic func(on bool)
 	useGDL90   func(on bool)
-	// keyChanged has the routes read the openAIP key anew, nil without
-	// routes, see liveOpenAIP.
-	keyChanged func()
+	// keyChanged has the routes read the openAIP key anew, and reports
+	// whether a namer does so now, nil without routes, see liveOpenAIP.
+	keyChanged func() bool
 	// useAutoImport turns the import of new SimBrief plans on or off, see
 	// simbriefWatch.setOn, nil when it can't, and simbriefChanged tells it
 	// the SimBrief user changed, nil for none.
@@ -278,8 +280,8 @@ type liveSettings struct {
 
 	// mu keeps one change of the file at a time, and guards readErr.
 	mu sync.Mutex
-	// readErr is the error reading the file last logged, see items: "" for
-	// none.
+	// readErr is the error reading the file last logged, see logReadErr:
+	// "" for none.
 	readErr string
 }
 

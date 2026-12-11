@@ -117,8 +117,18 @@ func commandExe(command string) string {
 }
 
 // sameExe reports whether a and b are the same exe, as Windows compares
-// paths: in any case, and by their long names, see longExe.
+// paths: in any case, and, only should they differ so, by their long
+// names, see longExe, which aren't asked for of a share's path, see
+// onShare: one that doesn't answer would keep the Settings waiting.
 func sameExe(a, b string) bool {
+	if strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) {
+		return true
+	}
+
+	if onShare(a) || onShare(b) {
+		return false
+	}
+
 	return strings.EqualFold(filepath.Clean(longExe(a)), filepath.Clean(longExe(b)))
 }
 
@@ -156,6 +166,11 @@ func (ls *logonStart) change(on bool) (string, string, error) {
 
 	err := ls.set(logonName, ls.command())
 	if err != nil {
+		// The options are saved already, and apply from the next start.
+		if s := partlySaved(saved, true); s != "" {
+			return "", "", fmt.Errorf("%w: %w\n\n%s", errLogon, err, s)
+		}
+
 		return "", "", fmt.Errorf("%w: %w", errLogon, err)
 	}
 

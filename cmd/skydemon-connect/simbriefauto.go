@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -192,8 +193,12 @@ func (s *simbriefImport) autoImport(
 func (s *simbriefImport) lookNow(ctx context.Context) looked {
 	u, _, err := simbriefUser(s.appDir)
 	if err != nil {
+		s.forgetOthers("")
+
 		return looked{outcome: autoIdle, text: userErrText(err), warn: true}
 	}
+
+	s.forgetOthers(u.Key())
 
 	plan, err := s.latest(ctx, u)
 
@@ -249,6 +254,13 @@ func (s *simbriefImport) tellRefused(ctx context.Context, u simbrief.User, err e
 		return
 	}
 
+	// A look that was under way as the user changed or was removed,
+	// see forgetOthers, doesn't bring back its user's warning.
+	now, _, userErr := simbriefUser(s.appDir)
+	if userErr != nil || now.Key() != u.Key() {
+		return
+	}
+
 	text := fetchFailedText(err)
 	key := u.Key() + "\n" + text
 
@@ -266,6 +278,23 @@ func (s *simbriefImport) tellRefused(ctx context.Context, u simbrief.User, err e
 		key: simbriefKey, title: refusedTitle, text: text, warning: true,
 		stale: func() bool { return !s.refusing(key) },
 	})
+}
+
+// forgetOthers forgets SimBrief's refusal, see tellRefused, and the plan
+// that couldn't be saved, see saveFailed, of another user than the one
+// keyed user, "" for none set up: their warnings go stale, as the user
+// changed or was removed.
+func (s *simbriefImport) forgetOthers(user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if refused, _, _ := strings.Cut(s.refusedTold, "\n"); refused != user {
+		s.refusedTold = ""
+	}
+
+	if s.failed.User != user {
+		s.failed = seenPlan{}
+	}
 }
 
 // refusing reports whether key, see tellRefused, is still SimBrief's
@@ -1106,8 +1135,19 @@ func (w *simbriefWatch) flightStarted() { w.fast(flightFastFor, false) }
 
 // userChanged is the settings' SimBrief user changed: the watch looks
 // within autoFastEvery of the last look, also while failing, for the new
-// user's latest plan, as at the first start, see lastSeenOf.
-func (w *simbriefWatch) userChanged() { w.fast(0, true) }
+// user's latest plan, as at the first start, see lastSeenOf. The
+// warnings of the user before go stale at once, see forgetOthers.
+func (w *simbriefWatch) userChanged() {
+	key := ""
+
+	u, _, err := simbriefUser(w.imports.appDir)
+	if err == nil {
+		key = u.Key()
+	}
+
+	w.imports.forgetOthers(key)
+	w.fast(0, true)
+}
 
 // setOn turns the watch on or off, the setting Import new SimBrief plans:
 // on, it looks within autoFastEvery of the last look, also while failing,

@@ -89,7 +89,7 @@ func TestVATSIMForm(t *testing.T) {
 
 	// Without SkyDemon's folder, the routes never come.
 	none := testLink(testutil.Log(t))
-	none.noServer()
+	none.servesOff("")
 
 	got, isErr := none.fileNow(&f)
 	if got != "No flight plan for VATSIM: SkyDemon's Routes folder not found." || !isErr {
@@ -164,7 +164,7 @@ func TestSimBriefForm(t *testing.T) {
 	}
 
 	none := testLink(testutil.Log(t))
-	none.noServer()
+	none.servesOff("")
 
 	got, isErr = none.fileNow(&f)
 	if got != "No plan for SimBrief: SkyDemon's Routes folder not found." || !isErr {
@@ -470,7 +470,7 @@ func TestFileNowTexts(t *testing.T) {
 
 	// Without SkyDemon's folder, the routes never come.
 	none := testLink(l)
-	none.noServer()
+	none.servesOff("")
 	_, _ = none.fileNow(&f)
 
 	if !strings.HasSuffix(out.String(),

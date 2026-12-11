@@ -71,7 +71,7 @@ func TestOpenOutputsGDL90(t *testing.T) {
 		args []string
 		off  bool
 	}{
-		{[]string{"-udp", "127.0.0.1"}, false},
+		{[]string{"-udp", "127.0.0.1", "-no-gdl90=false"}, false},
 		{[]string{"-udp", "127.0.0.1", "-no-gdl90"}, true},
 	} {
 		l := testutil.Log(t)
@@ -1377,5 +1377,32 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 
 	if !<-got {
 		t.Error("no import for the EFB app")
+	}
+}
+
+// The openAIP key changed counts for the routes, and applies at once
+// only while the route server runs, whose namer reads it: not once one
+// that tells only why runs in its place, e.g. without a Documents
+// folder. Without routes nothing is told.
+func TestKeyChangedOf(t *testing.T) {
+	t.Parallel()
+
+	var changes atomic.Uint64
+
+	link := testLink(testutil.Log(t))
+
+	if keyChangedOf(&changes, link, false) != nil {
+		t.Error("told without routes")
+	}
+
+	changed := keyChangedOf(&changes, link, true)
+	if !changed() || changes.Load() != 1 {
+		t.Errorf("served: %d changes", changes.Load())
+	}
+
+	link.servesOff(noDocumentsLine)
+
+	if changed() || changes.Load() != 2 {
+		t.Errorf("no namer: %d changes", changes.Load())
 	}
 }
