@@ -7,6 +7,7 @@ package settingsfile
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -81,23 +82,32 @@ func Parse(text string, names map[string]bool) (map[string]string, []string) {
 
 // settingLine is a line's setting: its name, without dashes, in lower
 // case, as the options are, and value, without spaces around or quotes,
-// whether it has one, and whether the line has a setting at all.
+// whether it has one, and whether the line has a setting at all. A byte
+// order mark, U+FEFF, around it counts as a space, e.g. of a file pasted
+// in from another, whose mark DecodeText doesn't take out.
 func settingLine(line string) (string, string, bool, bool) {
-	line = strings.TrimSpace(line)
+	line = strings.TrimFunc(line, isSpace)
 	if line == "" || strings.HasPrefix(line, "#") {
 		return "", "", false, false
 	}
 
 	name, value, hasValue := strings.Cut(line, "=")
 
-	return strings.ToLower(strings.TrimLeft(strings.TrimSpace(name), "-")), Unquote(value),
-		hasValue, true
+	return strings.ToLower(strings.TrimLeft(strings.TrimFunc(name, isSpace), "-")),
+		Unquote(value), hasValue, true
 }
 
-// Unquote is s without spaces around, and without one pair of quotes
-// around it, e.g. of a path Explorer's Copy as path gives.
+// isSpace reports whether r is a space, see settingLine.
+func isSpace(r rune) bool { return unicode.IsSpace(r) || r == byteOrderMark }
+
+// byteOrderMark is U+FEFF, a byte order mark, see settingLine.
+const byteOrderMark = '\uFEFF'
+
+// Unquote is s without spaces around, also U+FEFF, see settingLine, and
+// without one pair of quotes around it, e.g. of a path Explorer's Copy
+// as path gives.
 func Unquote(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimFunc(s, isSpace)
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
 		s = s[1 : len(s)-1]
 	}

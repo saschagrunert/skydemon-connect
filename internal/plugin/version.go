@@ -1,12 +1,13 @@
 package plugin
 
 import (
-	"cmp"
 	"encoding/json"
 	"maps"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/semver"
 )
 
 // stampName is the file in the package that says which SkyDemonConnect
@@ -79,122 +80,55 @@ var describeRE = regexp.MustCompile(`^(.+)-(\d+)-g[0-9a-f]+$`)
 // hold hyphens, as of v1.3.0-rc.1 or v1.3.0-beta-2.
 var tagRE = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
 
-// version is a version's parts: its numbers, its pre-release's, e.g. rc
-// and 1 of -rc.1, and the commits since its tag, of git describe.
-type version struct {
-	numbers [3]int
-	pre     []string
-	commits int
-}
-
 // parseVersion is the parts of a version, see describeRE and tagRE, its
 // build metadata after a "+" left out, as semantic versioning orders
-// without it; of one that isn't, the numbers it starts with, else 0.0.0.
-func parseVersion(s string) version {
-	var v version
+// without it; of one that isn't, the numbers it starts with, else 0.0.0:
+// more lenient than semver.Parse, as of any copy's package.
+func parseVersion(s string) semver.Version {
+	var v semver.Version
 
 	s, _, _ = strings.Cut(s, "+")
 
 	tag := strings.TrimSuffix(s, "-dirty")
 	if m := describeRE.FindStringSubmatch(tag); m != nil {
 		tag = m[1]
-		v.commits, _ = strconv.Atoi(m[2]) // too many for an int: 0
+		v.Commits, _ = strconv.Atoi(m[2]) // too many for an int: 0
+		v.Build = true
 	}
 
 	match := tagRE.FindStringSubmatch(tag)
 	if match == nil {
 		match = versionRE.FindStringSubmatch(s)
 		if match == nil {
-			return version{}
+			return semver.Version{}
 		}
 
 		match = append(match, "")
-		v.commits = 0
+		v.Commits, v.Build = 0, false
 	}
 
-	for i := range v.numbers {
+	for i := range v.Numbers {
 		n, err := strconv.Atoi(match[i+1])
 		if err != nil {
-			return version{}
+			return semver.Version{}
 		}
 
-		v.numbers[i] = n
+		v.Numbers[i] = n
 	}
 
 	if match[4] != "" {
-		v.pre = strings.Split(match[4], ".")
+		v.Pre = strings.Split(match[4], ".")
 	}
 
 	return v
 }
 
 // compareVersions compares two versions of SkyDemonConnect, or of the
-// package, see packageVersion: -1 if a is older, 0 if the same, 1 if newer.
-// By their numbers, then a pre-release, e.g. 1.3.0-rc.1, is older than its
-// release, by its parts as in semantic versioning, then a build after a
-// tag, e.g. 1.3.0-5-gabcdef, is newer than the tag, by the commits since.
-// One that isn't a version counts as 0.0.0.
+// package, see packageVersion: -1 if a is older, 0 if the same, 1 if newer,
+// as semver.Version.Compare orders them, of parseVersion's parts. One that
+// isn't a version counts as 0.0.0.
 func compareVersions(a, b string) int {
 	left, right := parseVersion(a), parseVersion(b)
 
-	for i := range left.numbers {
-		if c := cmp.Compare(left.numbers[i], right.numbers[i]); c != 0 {
-			return c
-		}
-	}
-
-	switch {
-	case len(left.pre) == 0 && len(right.pre) > 0:
-		return 1
-	case len(left.pre) > 0 && len(right.pre) == 0:
-		return -1
-	}
-
-	if c := comparePre(left.pre, right.pre); c != 0 {
-		return c
-	}
-
-	return cmp.Compare(left.commits, right.commits)
-}
-
-// comparePre compares two pre-releases' parts as semantic versioning
-// does: numbers by their value and before words, words as text, and a
-// pre-release with more parts after one it starts with.
-func comparePre(a, b []string) int {
-	for i := range min(len(a), len(b)) {
-		numA, okA := preNumber(a[i])
-		numB, okB := preNumber(b[i])
-
-		var c int
-
-		switch {
-		case okA && okB:
-			c = cmp.Compare(numA, numB)
-		case okA:
-			c = -1
-		case okB:
-			c = 1
-		default:
-			c = strings.Compare(a[i], b[i])
-		}
-
-		if c != 0 {
-			return c
-		}
-	}
-
-	return cmp.Compare(len(a), len(b))
-}
-
-// preNumber is the value of a pre-release's part of digits only, which
-// semantic versioning compares as a number: "-1" or "+1" is no number.
-// A number too large for an int counts as a word.
-func preNumber(s string) (int, bool) {
-	if s == "" || strings.Trim(s, "0123456789") != "" {
-		return 0, false
-	}
-
-	n, err := strconv.Atoi(s)
-
-	return n, err == nil
+	return left.Compare(&right)
 }

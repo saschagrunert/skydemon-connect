@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
@@ -23,7 +24,7 @@ func ownSession(listener net.Listener, l *log.Logger) net.Listener {
 	}
 
 	return &sessionListener{
-		Listener: listener, own: own, session: win.ConnSession, log: l, mu: sync.Mutex{},
-		logged: nil,
+		Listener: listener, own: own, session: win.ConnSession, log: l, now: nil,
+		mu: sync.Mutex{}, windowAt: time.Time{}, logged: 0, refused: 0, unknown: 0,
 	}
 }

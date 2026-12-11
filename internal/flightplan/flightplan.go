@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -90,7 +91,7 @@ type Route struct {
 	// e.g. "55 %".
 	CruiseProfile string
 	// Departure is when the flight is planned to depart, SkyDemon's Time
-	// of the route, see fileTime: the zero time without.
+	// of the route, see toFileTime: the zero time without.
 	Departure time.Time
 	// Loads are the route's weight and balance, in SkyDemon's order.
 	Loads []route.Load
@@ -273,15 +274,16 @@ type cruiseDoc struct {
 // SkyDemon may save a plan still being made, is left out, the others
 // still flown: skipped says why, naming it, e.g. "route 3: a route needs
 // at least two points". A primary route that can't be read fails them
-// all.
+// all, as does a file of more than MaxFile bytes.
 func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
-	b, err := io.ReadAll(r)
+	b, err := fileio.ReadAtMost(r, MaxFile)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read flight plan: %w", err)
+		return nil, nil, fmt.Errorf("flight plan: %w", err)
 	}
 
-	// Also one in Windows-1252 or ISO-8859-1, declared or not, as a file
-	// saved by an older SkyDemon or edited by hand may be.
+	// Also one in Windows-1252 or ISO-8859-1, declared, or in the ANSI
+	// code page, not, as a file saved by an older SkyDemon or edited by
+	// hand may be.
 	var d doc
 
 	err = charset.DecodeXML(b, &d)
@@ -335,6 +337,10 @@ type Planned struct {
 	Name, Registration, CruiseProfile string
 }
 
+// MaxFile is the most of a .flightplan ParseRoutes reads, far more than
+// any: SkyDemon's are a few KiB.
+const MaxFile = 1 << 20
+
 // maxPlanned is how much of a route ReadPlanned reads at most: its
 // aircraft and the start of its PrimaryRoute come first, a few KiB.
 // docDepth is the depth of the document's own elements, below its root.
@@ -352,7 +358,7 @@ const (
 // the PrimaryRoute's start, which SkyDemon writes after the aircraft, of
 // the first maxPlanned bytes, decoded as ParseRoutes does, see
 // charset.ReadXML: e.g. one in UTF-16, or one that isn't UTF-8 and says
-// nothing of its encoding as Windows-1252. One without a PrimaryRoute
+// nothing of its encoding in the ANSI code page. One without a PrimaryRoute
 // there is an error.
 func ReadPlanned(r io.Reader) (Planned, error) {
 	var read bytes.Buffer

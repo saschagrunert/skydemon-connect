@@ -1,6 +1,7 @@
 package simbrief
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,8 +18,10 @@ const (
 	// FileName is the file in SkyDemon's routes folder that each import
 	// writes, replacing it, see Save, as the GTN's SKYDEMON flight plan.
 	FileName = "SimBrief.flightplan"
-	// maxOwnFile is far more than a route this package writes.
-	maxOwnFile = 4 << 20
+	// maxOwnFile is far more than a route this package writes, of a few
+	// KiB to some tens of KiB for a long IFR route: what the route server
+	// reads of one too, see flightplan.MaxFile.
+	maxOwnFile = flightplan.MaxFile
 )
 
 // FlightPlan is p as SkyDemon's .flightplan, for aircraft a, nil for
@@ -112,8 +115,8 @@ const namePrefix = "SimBrief "
 // "SimBrief EDDK-EDLN", as earlier versions named the files: a code that
 // is empty once cleaned is ZZZZ.
 func routeName(p *Plan) string {
-	return namePrefix + orZZZZ(ident.Code(p.Origin, maxCode)) + "-" +
-		orZZZZ(ident.Code(p.Destination, maxCode))
+	return namePrefix + cmp.Or(ident.Code(p.Origin, maxCode), noCode) + "-" +
+		cmp.Or(ident.Code(p.Destination, maxCode), noCode)
 }
 
 // alternatePositions are the positions of a's points, as FlightPlan

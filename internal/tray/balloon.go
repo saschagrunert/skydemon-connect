@@ -245,12 +245,12 @@ func fitUTF16(s string, size int) string {
 		return s
 	}
 
-	units = 1 // the ellipsis
+	units = 1 // prose.Ellipsis, of one unit
 
 	for i, r := range s {
 		units += utf16.RuneLen(r)
 		if units >= size {
-			return s[:i] + "…"
+			return s[:i] + prose.Ellipsis
 		}
 	}
 

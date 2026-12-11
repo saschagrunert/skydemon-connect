@@ -31,7 +31,9 @@ const utf16NULShare = 4
 // of UTF-8 or Windows-1252 holds, at twice as many of the one as of the
 // other at least. NULs at the end, e.g. a block of them a save cut short
 // left, which falls on both, don't count: of b without them, holding no
-// NUL, e.g. one character of UTF-16, it isn't UTF-16.
+// NUL, e.g. one character of UTF-16, it isn't UTF-16; nor with one NUL
+// only, e.g. "udp=a\x00\r\n", a stray NUL in a short text, which the share
+// alone would take in a text of 2*utf16NULShare bytes at most.
 func IsUTF16(b []byte) bool {
 	if bytes.HasPrefix(b, []byte(UTF16LEBOM)) || bytes.HasPrefix(b, []byte(utf16BEBOM)) {
 		return true
@@ -41,8 +43,13 @@ func IsUTF16(b []byte) bool {
 	even, odd := nuls(b)
 	most, least := max(even, odd), min(even, odd)
 
-	return most > 0 && most*utf16NULShare >= (len(b)+1)/utf16Unit && most >= 2*least
+	return most >= minUTF16NULs && most*utf16NULShare >= (len(b)+1)/utf16Unit &&
+		most >= 2*least
 }
+
+// minUTF16NULs is the fewest NULs of UTF-16 without a byte order mark,
+// see IsUTF16: a file of settings of one character is longer.
+const minUTF16NULs = 2
 
 // nuls are the NULs of b at its even and at its odd positions.
 func nuls(b []byte) (int, int) {

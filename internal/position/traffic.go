@@ -32,18 +32,20 @@ type Traffic struct {
 	// Category is the kind of aircraft, CategoryNone for no information.
 	Category Category
 	Airborne bool
-	// Extrapolated says that Ahead moved the target on from where the sim
-	// told it was.
+	// Extrapolated says that the target was moved on from where the sim
+	// told it was longer ago than a receiver counts as up to date, or
+	// that the sim keeps telling the same position of a target it says
+	// is moving, see feed's movedOn.
 	Extrapolated bool
 }
 
 // Ahead returns t moved for d along its track at its ground speed, as
-// Sample.Ahead: where it is d after the sim told where it was, then
-// Extrapolated. Its altitude stays.
+// Sample.Ahead: where it is d after the sim told where it was. Its
+// altitude stays, and so does Extrapolated, which the sender sets, see
+// its doc.
 func (t *Traffic) Ahead(d time.Duration) Traffic {
 	out := *t
 	out.Lat, out.Lon = ahead(t.Lat, t.Lon, t.GSKnots, t.TrackTrue, d)
-	out.Extrapolated = t.Extrapolated || out.Lat != t.Lat || out.Lon != t.Lon
 
 	return out
 }

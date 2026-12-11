@@ -103,8 +103,8 @@ func parse(r io.Reader) ([]Waypoint, error) {
 	return out, nil
 }
 
-// decode decodes b as a GPX file, also one in Windows-1252, see
-// charset.DecodeXML.
+// decode decodes b as a GPX file, also one in Windows-1252, or in the
+// ANSI code page undeclared, see charset.DecodeXML.
 func decode(b []byte) (gpx, error) {
 	var doc gpx
 

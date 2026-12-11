@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -103,10 +102,6 @@ func sum(data []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// samePath reports whether a and b name the same file: Windows' names
-// ignore case.
-func samePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
-
 // add is r with path, holding data, whose route alternate is the plan's
 // alternate, nil for none, see recorded, as its newest file, of
 // maxRecorded files at most.
@@ -114,7 +109,7 @@ func (r record) add(path string, data []byte, alternate []string) record {
 	files := make([]recorded, 0, len(r.Files)+1)
 
 	for _, e := range r.Files {
-		if !samePath(e.Path, path) {
+		if !fileio.SamePath(e.Path, path) {
 			files = append(files, e)
 		}
 	}
@@ -179,7 +174,7 @@ func Edited(dir, recordPath string, p *Plan) bool {
 	var entries []recorded
 
 	for _, entry := range r.Files {
-		if samePath(entry.Path, path) {
+		if fileio.SamePath(entry.Path, path) {
 			entries = append(entries, entry)
 		}
 	}
@@ -203,7 +198,7 @@ func Edited(dir, recordPath string, p *Plan) bool {
 // that can't be read, which keeps its file's name.
 func RouteName(recordPath, path string) string {
 	for _, e := range slices.Backward(readRecord(recordPath).Files) {
-		if samePath(e.Path, path) {
+		if fileio.SamePath(e.Path, path) {
 			return e.Name
 		}
 	}
@@ -233,7 +228,7 @@ func Withheld(recordPath, path string, routes []flightplan.Route) []int {
 	var out []int
 
 	for _, file := range readRecord(recordPath).Files {
-		if len(file.Alternate) == 0 || !samePath(file.Path, path) {
+		if len(file.Alternate) == 0 || !fileio.SamePath(file.Path, path) {
 			continue
 		}
 
@@ -327,7 +322,10 @@ func (r record) pilotsRoutes(
 
 // has reports whether r has a file at path, as written or not.
 func (r record) has(path string) bool {
-	return slices.ContainsFunc(r.Files, func(e recorded) bool { return samePath(e.Path, path) })
+	return slices.ContainsFunc(
+		r.Files,
+		func(e recorded) bool { return fileio.SamePath(e.Path, path) },
+	)
 }
 
 // own reports whether the file at path is one r has as written here, as
@@ -352,7 +350,7 @@ func (r record) own(path string, info fs.FileInfo, inCloud func(fs.FileInfo) boo
 	now := sum(b)
 
 	return slices.ContainsFunc(r.Files, func(e recorded) bool {
-		return samePath(e.Path, path) && e.SHA256 == now
+		return fileio.SamePath(e.Path, path) && e.SHA256 == now
 	})
 }
 

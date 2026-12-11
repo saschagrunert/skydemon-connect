@@ -457,6 +457,11 @@ for up to 40, what MSFS gives and the label it got, e.g.
 
 `simconnect: traffic "D-AIBL" airline "DLH" flight "123" -> DLH123`
 
+While MSFS is paused, the traffic is sent where it is, at a ground and
+vertical speed of 0, also as ForeFlight's traffic message for SkyDemon,
+and so is an aircraft whose position MSFS keeps telling the same for 2
+seconds.
+
 Traffic goes over UDP only, as NMEA on `-com` has no traffic sentences,
 and so does `-test-traffic`. **Send traffic** in **Settings…** turns it off
 and on at once, or `-no-traffic` for one start.
@@ -480,8 +485,10 @@ no GDL90, as the ForeFlight messages go there already. It sends:
 - the [traffic](#traffic) once a second, the same aircraft as with the
   X-Plane connection, each with its kind, and its label as ADS-B sends
   it: upper case, letters and digits only, at most 8, e.g. `D-EABC` as
-  `DEABC`. One moved on from where MSFS last told it was says it is
-  extrapolated.
+  `DEABC`. One says it is extrapolated where MSFS told its position
+  more than one and a half seconds before, or keeps telling the same
+  one of an aircraft it says is moving. While MSFS is paused, and for
+  such a held aircraft, the speeds sent are 0.
 
 Below 2 kt, where the ground track is noise, the heading goes in its
 place, and the reports say so.

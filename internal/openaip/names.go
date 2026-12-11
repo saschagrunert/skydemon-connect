@@ -12,6 +12,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/report"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
@@ -678,7 +679,7 @@ func nameOf(item *Item, endpoint Endpoint, icao map[string]string) route.Name {
 				suffix := " (" + code + ")"
 
 				return route.Name{
-					Name:  ident.OneLine(name, ident.MaxName-len(suffix)) + suffix,
+					Name:  prose.OneLine(name, ident.MaxName-len(suffix)) + suffix,
 					Ident: ident.Of(name),
 					From:  route.FromOpenAIP,
 				}

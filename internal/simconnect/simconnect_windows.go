@@ -1,4 +1,11 @@
-//go:build windows
+//go:build windows && amd64
+
+// The calls into SimConnect.dll pass their arguments as 64-bit Windows'
+// calling convention on amd64 takes them, e.g. a float epsilon as an
+// integer register of 0, see addVar, and read its structures at their
+// 8-byte alignment: elsewhere, e.g. on windows/arm64, simconnect_other.go
+// tells that SimConnect needs the amd64 build, which Windows on arm64
+// runs emulated.
 
 package simconnect
 

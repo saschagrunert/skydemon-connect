@@ -616,7 +616,7 @@ func TestSetRefusesUTF16(t *testing.T) {
 	}
 
 	_, err = installs.Set(true, `C:\x.exe`, nil)
-	if !errors.Is(err, errUTF16) {
+	if !errors.Is(err, errNotText) {
 		t.Errorf("UTF-16 exe.xml accepted: %v", err)
 	}
 
@@ -640,7 +640,7 @@ func TestSetRefusesNULs(t *testing.T) {
 	}
 
 	_, err = installs.Set(true, `C:\x.exe`, nil)
-	if !errors.Is(err, errUTF16) {
+	if !errors.Is(err, errNotText) {
 		t.Errorf("exe.xml with NULs accepted: %v", err)
 	}
 

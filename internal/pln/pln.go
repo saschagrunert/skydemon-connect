@@ -29,6 +29,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -460,7 +461,7 @@ func angle(v float64, pos, neg string) string {
 
 // oneLine is s on one line, without control characters, which XML 1.0
 // can't hold.
-func oneLine(s string) string { return ident.OneLine(s, len(s)) }
+func oneLine(s string) string { return prose.OneLineAll(s) }
 
 // escapeText is s as an element's text: & and < are escaped, and > for
 // "]]>"; quotes stay, as in the sim's plans, whose WorldPosition holds

@@ -2,75 +2,164 @@ package routeserver
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/netip"
 	"sync"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
-// maxLoggedProcesses bounds the processes sessionListener logs, each
-// once: refused, or served with its session not known.
-const maxLoggedProcesses = 16
+// The session check's log: at most maxSessionLogs lines a sessionLogEvery,
+// the rest counted, and told in one line, see sessionListener.logf.
+const (
+	maxSessionLogs   = 8
+	sessionLogEvery  = time.Minute
+	sessionLogPrefix = "route: "
+)
 
 // errOtherSession is why a connection is refused: its process runs in
 // another Windows session, e.g. another user's, switched to or over
 // Remote Desktop.
 var errOtherSession = errors.New("of another Windows session")
 
+// errGone is why a connection is refused whose process can't be told:
+// the connection is gone, or the process it names, e.g. as it ended
+// right after it asked, its socket handed on to another: such a
+// connection can't be tied to a session, which another user could
+// arrange to get past the check.
+var errGone = errors.New("its process gone")
+
 // idlePID and systemPID are the PIDs of Windows' idle and System
 // processes, in session 0, which a connection may name, e.g. as its
-// process ended: its session is taken as not known, see errSystemPID.
+// process ended: refused as errGone.
 const (
 	idlePID   = 0
 	systemPID = 4
 )
 
-// errSystemPID is why a connection of idlePID or systemPID is served.
-var errSystemPID = errors.New("of Windows itself, not of a program")
+// errRefused is what a refused connection reads, see sessionConn.
+var errRefused = errors.New("connection refused")
 
-// sessionListener is a listener that refuses the connections whose
-// process runs in another session than own, as session tells it of a
-// connection from local to remote, with the process: so that another
-// user of the PC can't ask the route, make aircraft files, import plans
-// or open forms in this one's. One whose session can't be told, e.g. as
-// its process ended, its socket handed on, is served, logged once a
-// process: refused, the routes could fail for a launch Windows tells
-// oddly.
+// sessionListener is a listener whose connections are checked, see
+// sessionConn: refused, closed, are those whose process runs in another
+// session than own, as session tells it of a connection from local to
+// remote, with the process, so that another user of the PC can't ask the
+// route, make aircraft files, import plans or open forms in this one's,
+// and those whose process can't be told, as the connection or the
+// process is gone, see errGone. Served are those of own, and those whose
+// session can't be told as Windows' lookups failed: refused, the routes
+// could fail for a Windows that tells them oddly. Each but those of own,
+// which aren't logged, is logged, at most maxSessionLogs lines a
+// sessionLogEvery, the rest counted.
 type sessionListener struct {
 	net.Listener
 
 	own     uint32
 	session func(local, remote netip.AddrPort) (uint32, uint32, error)
 	log     *log.Logger
+	// now is the time, nil for time.Now.
+	now func() time.Time
 
-	mu     sync.Mutex
-	logged map[uint32]bool
+	mu       sync.Mutex
+	windowAt time.Time
+	logged   int
+	refused  int
+	unknown  int
 }
 
-// Accept is the next connection not refused, see sessionListener; the
-// refused ones are closed.
+// Accept is the next connection, checked as it is first read or written,
+// see sessionConn: on its own goroutine, not this one, which accepts
+// the next meanwhile.
 func (l *sessionListener) Accept() (net.Conn, error) {
-	for {
-		c, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
 
-		pid, err := l.check(c)
+	return &sessionConn{Conn: c, l: l, once: sync.Once{}, err: nil}, nil
+}
+
+// Close closes the listener, telling what wasn't logged one by one.
+func (l *sessionListener) Close() error {
+	l.mu.Lock()
+	l.summaryLocked()
+	l.mu.Unlock()
+
+	return l.Listener.Close()
+}
+
+// sessionConn is a connection of sessionListener, checked once, as it is
+// first read or written: one refused is closed, and reads and writes
+// errRefused.
+type sessionConn struct {
+	net.Conn
+
+	l    *sessionListener
+	once sync.Once
+	err  error
+}
+
+// Read reads, once the connection is checked.
+func (c *sessionConn) Read(b []byte) (int, error) {
+	err := c.admit()
+	if err != nil {
+		return 0, err
+	}
+
+	return c.Conn.Read(b)
+}
+
+// Write writes, once the connection is checked.
+func (c *sessionConn) Write(b []byte) (int, error) {
+	err := c.admit()
+	if err != nil {
+		return 0, err
+	}
+
+	return c.Conn.Write(b)
+}
+
+// closeWriter is a connection whose writing side shuts on its own, as a
+// *net.TCPConn's does.
+type closeWriter interface{ CloseWrite() error }
+
+// CloseWrite shuts the connection's writing side where it can, as
+// http.Server asks of one before closing it, so that the client reads
+// the whole answer; nil for one that can't.
+func (c *sessionConn) CloseWrite() error {
+	w, ok := c.Conn.(closeWriter)
+	if !ok {
+		return nil
+	}
+
+	return w.CloseWrite()
+}
+
+// admit checks the connection, once, and closes it if refused.
+func (c *sessionConn) admit() error {
+	c.once.Do(func() {
+		pid, err := c.l.check(c.Conn)
 		if err == nil {
-			return c, nil
+			return
 		}
 
-		l.logOncef(pid, "route: refused a connection from %v, of process %d: %v",
+		c.l.logf(true, "refused a connection from %v, of process %d: %v",
 			c.RemoteAddr(), pid, err)
 
 		_ = c.Close()
-	}
+		c.err = fmt.Errorf("%w: %w", errRefused, err)
+	})
+
+	return c.err
 }
 
 // check returns why c is refused, with its process: errOtherSession for
-// one of another session, nil for one of this session, or whose session
-// can't be told.
+// one of another session, errGone for one whose connection or process is
+// gone; nil for one of this session, or whose session can't be told as
+// Windows' lookups failed, which is logged.
 func (l *sessionListener) check(c net.Conn) (uint32, error) {
 	local, okLocal := c.LocalAddr().(*net.TCPAddr)
 	remote, okRemote := c.RemoteAddr().(*net.TCPAddr)
@@ -80,16 +169,17 @@ func (l *sessionListener) check(c net.Conn) (uint32, error) {
 	}
 
 	pid, session, err := l.session(local.AddrPort(), remote.AddrPort())
-	if err == nil && (pid == idlePID || pid == systemPID) {
-		err = errSystemPID
-	}
 
 	switch {
+	case errors.Is(err, win.ErrNoConnection) || errors.Is(err, win.ErrNoProcess):
+		return pid, fmt.Errorf("%w: %w", errGone, err)
 	case err != nil:
-		l.logOncef(pid, "route: served a connection from %v, of process %d, its session "+
-			"not known: %v", c.RemoteAddr(), pid, err)
+		l.logf(false, "served a connection from %v, of process %d, its session not known: %v",
+			c.RemoteAddr(), pid, err)
 
 		return pid, nil
+	case pid == idlePID || pid == systemPID:
+		return pid, fmt.Errorf("%w: of Windows itself, not of a program", errGone)
 	case session != l.own:
 		return pid, errOtherSession
 	}
@@ -97,20 +187,45 @@ func (l *sessionListener) check(c net.Conn) (uint32, error) {
 	return pid, nil
 }
 
-// logOncef logs, once for the process pid, 0 for none known, and for
-// maxLoggedProcesses at most.
-func (l *sessionListener) logOncef(pid uint32, format string, args ...any) {
+// logf logs format, of a connection refused or else served, at most
+// maxSessionLogs lines a sessionLogEvery: those beyond are counted, and
+// told in one line, as the next is logged after, or the listener closes.
+func (l *sessionListener) logf(refused bool, format string, args ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.logged[pid] || len(l.logged) >= maxLoggedProcesses {
+	now := time.Now
+	if l.now != nil {
+		now = l.now
+	}
+
+	if at := now(); at.Sub(l.windowAt) >= sessionLogEvery {
+		l.summaryLocked()
+		l.windowAt, l.logged = at, 0
+	}
+
+	if l.logged < maxSessionLogs {
+		l.logged++
+		l.log.Printf(sessionLogPrefix+format, args...)
+
 		return
 	}
 
-	if l.logged == nil {
-		l.logged = map[uint32]bool{}
+	if refused {
+		l.refused++
+	} else {
+		l.unknown++
+	}
+}
+
+// summaryLocked tells the connections not logged one by one, see logf.
+func (l *sessionListener) summaryLocked() {
+	if l.refused == 0 && l.unknown == 0 {
+		return
 	}
 
-	l.logged[pid] = true
-	l.log.Printf(format, args...)
+	l.log.Printf(sessionLogPrefix+"%d more connections refused, and %d more served with "+
+		"their session not known, not logged one by one", l.refused, l.unknown)
+
+	l.refused, l.unknown = 0, 0
 }

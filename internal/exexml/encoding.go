@@ -46,16 +46,20 @@ func (e encoding) holds(r rune) bool {
 	return true
 }
 
-// decode turns the file into a string. The encoding is taken from the XML
-// declaration only. Files declared Windows-1252, which is MSFS's default,
-// or ISO-8859-1 are read one character per byte, so writing them back
-// reproduces every byte of other add-ons' entries, even ones a tool wrote
-// in another encoding.
+// decode turns the file into a string, with the encoding to write it
+// back in. One with UTF-8's byte order mark is UTF-8; else the encoding
+// is taken from the XML declaration. Files declared Windows-1252, which
+// is MSFS's default, or ISO-8859-1 are read one character per byte, so
+// writing them back reproduces every byte of other add-ons' entries, even
+// ones a tool wrote in another encoding; so are those declared otherwise,
+// e.g. Windows-1250, and those declared UTF-8, or not at all, that aren't
+// valid UTF-8, bytewise. One in UTF-16, or with a NUL anywhere, is
+// errNotText.
 func decode(b []byte) (string, encoding, error) {
 	// Also with a NUL anywhere, e.g. a block of them a crash left: no
 	// text, which written back would lose them.
 	if charset.IsUTF16(b) || bytes.IndexByte(b, 0) >= 0 {
-		return "", cp1252, errUTF16
+		return "", cp1252, errNotText
 	}
 
 	if bytes.HasPrefix(b, []byte(charset.UTF8BOM)) {

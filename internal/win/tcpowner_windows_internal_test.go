@@ -3,11 +3,13 @@
 package win
 
 import (
+	"encoding/binary"
 	"errors"
 	"net"
 	"net/netip"
 	"os"
 	"testing"
+	"time"
 )
 
 // A connection of this process is of it and its own session; one that isn't
@@ -66,7 +68,7 @@ func TestProcessList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, err := processList()
+	buf, list, err := processList(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,5 +83,38 @@ func TestProcessList(t *testing.T) {
 	session, err = listSession(list, systemPID)
 	if err != nil || session != 0 {
 		t.Errorf("System's session %d, %v", session, err)
+	}
+
+	// Asked again in the same buffer.
+	again, _, err := processList(buf)
+	if err != nil || &again[0] != &buf[0] {
+		t.Errorf("not asked again in its buffer: %v", err)
+	}
+
+	// Kept, also for a process not in it: asked anew.
+	var p procList
+
+	for range 2 {
+		session, err = p.session(uint32(os.Getpid()))
+		if err != nil || session != own {
+			t.Errorf("kept list: own session %d, %v", session, err)
+		}
+	}
+
+	_, err = p.session(1)
+	if !errors.Is(err, ErrNoProcess) {
+		t.Errorf("a process not there: %v", err)
+	}
+
+	// A list kept, still fresh, without this process, e.g. one started
+	// since: asked anew at once.
+	stale := make([]byte, procMinLen)
+	binary.LittleEndian.PutUint64(stale[procPIDAt:], 1)
+
+	p = procList{list: stale, at: time.Now()}
+
+	session, err = p.session(uint32(os.Getpid()))
+	if err != nil || session != own {
+		t.Errorf("not asked anew: own session %d, %v", session, err)
 	}
 }

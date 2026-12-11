@@ -39,7 +39,9 @@ func TestTestTraffic(t *testing.T) {
 		// A helicopter, a glider and a light aircraft, in GDL90's
 		// emitter categories.
 		got := []position.Category{targets[0].Category, targets[1].Category, targets[2].Category}
-		if want := []position.Category{7, 9, 1}; !slices.Equal(got, want) {
+		if want := []position.Category{
+			position.CategoryRotorcraft, position.CategoryGlider, position.CategoryLight,
+		}; !slices.Equal(got, want) {
 			t.Errorf("%v: categories %v, want %v", d, got, want)
 		}
 

@@ -77,7 +77,7 @@ var (
 		"Start MSFS once, or add the entry by hand, see " + manual)
 	errChanged      = errors.New("changed while it was being edited, try again")
 	errNoDocClose   = errors.New("exe.xml has no " + docClose + ", not touching it" + byHand)
-	errUTF16        = errors.New("exe.xml is UTF-16 or binary, not touching it" + byHand)
+	errNotText      = errors.New("exe.xml is UTF-16 or binary, not touching it" + byHand)
 	errTooBig       = errors.New("exe.xml is larger than 1 MiB, not touching it" + byHand)
 	errNotEncodable = errors.New("character can't be written in exe.xml's encoding")
 	errReadOnly     = errors.New("is read-only; clear Read-only in its Properties to change it")

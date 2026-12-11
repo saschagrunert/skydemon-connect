@@ -43,7 +43,7 @@ const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 // edited by hand has it; neither yet tried in SkyDemon as written here.
 // CONFIRMED as SkyDemon writes it, of a pilot's route: the departure
 // time, Time, after the CruiseProfile, of the PrimaryRoute alone, see
-// fileTime; not yet tried in SkyDemon as written here.
+// toFileTime; not yet tried in SkyDemon as written here.
 const (
 	courseType  = "GreatCircle"
 	levelChange = "B"

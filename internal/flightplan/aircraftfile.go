@@ -252,8 +252,9 @@ func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
 		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
 	}
 
-	// Also one in Windows-1252 or ISO-8859-1, declared or not, as a file
-	// saved by an older SkyDemon or edited by hand may be.
+	// Also one in Windows-1252 or ISO-8859-1, declared, or in the ANSI
+	// code page, not, as a file saved by an older SkyDemon or edited by
+	// hand may be.
 	var a aircraftDoc
 
 	err = charset.DecodeXML(b, &a)
