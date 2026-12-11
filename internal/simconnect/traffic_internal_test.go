@@ -113,6 +113,16 @@ func TestToTraffic(t *testing.T) {
 		t.Error("on the ground, but airborne")
 	}
 
+	// Too slow for a track: its heading, said to be one.
+	slow := trafficFloats()
+	slow[tGS] = 1
+	slow[tHeading] = 45
+
+	if got, _ := toTraffic(trafficBlock(t, slow, "X"), trafficDataLen); !got.TrackIsHeading ||
+		got.TrackTrue != 45 {
+		t.Errorf("slow: got %+v", got)
+	}
+
 	// Only that label, in any case, is MSFS's generic traffic.
 	got, ok = toTraffic(trafficBlock(t, trafficFloats(), "AS-GENX"), trafficDataLen)
 	if !ok || got.Callsign != "AS-GENX" {

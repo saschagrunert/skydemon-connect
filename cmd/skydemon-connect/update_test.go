@@ -1410,6 +1410,28 @@ func TestFinishSessionEndsInWait(t *testing.T) {
 			t.Errorf("waited again: finished %v after %v\n%s", got, time.Since(start), out)
 		}
 	})
+
+	// The session ends just as MSFS is gone, which the wait sees first:
+	// no install either.
+	synctest.Test(t, func(t *testing.T) {
+		dir, _ := oldApp(t)
+		s := &starts{act: confirmAndEnd, dir: dir}
+		a, out := testUpdate(t, dir, s, "-auto")
+
+		stagedUpdate(t, a)
+
+		a.running = func() bool {
+			a.endSession()
+
+			return false
+		}
+		a.msfsClosed = func() bool { return true }
+
+		got := a.finish(func() {}, reopenTo(a))
+		if got || len(s.args) != 0 || testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new" {
+			t.Errorf("gone as it ended: finished %v, started %q\n%s", got, s.args, out)
+		}
+	})
 }
 
 // A copy whose folder can't take an update stops checking, and the

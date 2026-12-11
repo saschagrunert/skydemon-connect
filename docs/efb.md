@@ -356,9 +356,9 @@ flown, with the cockpit set-up on, the engines off and the parking brake
 set, while the aircraft still holds what the app last put in, by the
 set-up, **Load fuel and payload** or such a load before, or, where the
 set-up couldn't load them, e.g. with the parking brake off then, what it
-held as the set-up ran, or, where the engines ran then or it loaded them
-only in part, what it held once the engines were off and the parking
-brake set after it, see
+held as the set-up ran, or, where the engines ran then or the aircraft
+didn't take all it put in, what it held once the engines were off after
+it, with the limits the cockpit set-up names, see
 [Cockpit set-up](#cockpit-set-up-at-the-routes-start): e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
 which the log says too. Fuel or payload you changed since stays: the
 line of the fuel and payload then says why not, e.g.
@@ -630,25 +630,36 @@ The status line tapped, in flight.
     notification too where it gives up a tap's set-up still waiting.
   - **Until it sets,** what was set up stays, also on the status line.
     Should the aircraft taxi, leave the start or fly first, the switch
-    be turned off, or SkyDemonConnect lose the route meanwhile, it stays
-    for good, and a notification says why, once, as for a tap while
-    taxiing, e.g. `Cockpit not set up anew: taxiing`: tap again stopped
-    at the start, before the aircraft has flown; once it has, only the
-    next flight sets up. With the switch turned off on purpose, only the
-    log says so.
+    be turned off, SkyDemonConnect lose the route or another route come
+    meanwhile, it stays for good, and a notification says why, once, as
+    for a tap while taxiing, e.g. `Cockpit not set up anew: taxiing`:
+    tap again stopped at the start, before the aircraft has flown; once
+    it has, only the next flight sets up. With the switch turned off on
+    purpose, only the log says so.
   - **Nothing set up yet:** where nothing was set up in this flight
     yet, it sets up as at the start, and waits as that does, the status
     line saying why, e.g. `Cockpit not set up: taxiing`, and, tapped,
     `For EDSB-EDDS: sent with a tap on Send`.
   - **The fuel and payload** load only with the engines off and the
     parking brake set, and only where the aircraft still holds what was
-    last put in, else what it held after the set-up, as you tapped, also
-    tapped again while it waits for the power: yours since stay, e.g.
-    "Fuel and payload not loaded: you changed them since (fuel 25.0 gal,
-    was 39.7 gal)". What **Load** puts in meanwhile counts as put in,
-    not as yours. After a set-up that left no record of them, e.g. a
-    route plugin's, they aren't loaded, nor by a tap or a route saved
-    again after it, until the app loads them, e.g. with **Load**.
+    last put in, else what it held after the set-up, or once the engines
+    were off after it, as you tapped, also tapped again while it waits
+    for the power: yours since stay, e.g. "Fuel and payload not loaded:
+    you changed them since (fuel 25.0 gal, was 39.7 gal)". A tap during
+    a set-up's read back compares with what that set-up put in. What
+    **Load** puts in meanwhile counts as put in, not as yours; while the
+    app still loads them, with Load or a load again, they aren't loaded:
+    "the app was loading them just then, so what it put in stays". After
+    a set-up that left no record of them, e.g. a route plugin's, they
+    aren't loaded, nor by a tap or a route saved again after it, until
+    the app loads them, e.g. with **Load**. Limits: what you change
+    while the engines run, or as they stop before the app looks again
+    (every few seconds), can't be told from fuel burnt, so it is loaded
+    over. A load the aircraft took only in part: what it holds after it
+    counts, and a value it set on its own during a set-up's read back
+    may show as yours. A value you set back, during a set-up's read
+    back, to exactly what the aircraft held before the set-up counts as
+    the aircraft's own.
   - **A route plugin** that loads the routes: the app sends nothing,
     and the plugin's set-up stays as it is.
 - **Whatever the aircraft held:** each value is set, and the fuel and

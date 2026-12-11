@@ -73,13 +73,21 @@ func TestIsUTF16(t *testing.T) {
 		"A\x00B\x00C":             true,
 		"udp=a\x00\r\n":           false,
 		"x=1\x00\r\n":             false,
-		"\xEF\xBB\xBF<x>":         false,
-		"<x>":                     false,
-		"":                        false,
+		// Two stray NULs in a long text: too few of its bytes.
+		"\x00x\x00" + strings.Repeat("udp=auto\r\n", 4): false,
+		"\xEF\xBB\xBF<x>": false,
+		"<x>":             false,
+		"":                false,
 	} {
 		if got := charset.IsUTF16([]byte(text)); got != want {
 			t.Errorf("%.20q: %v, want %v", text, got, want)
 		}
+	}
+
+	// Its byte order by its NULs without those at the end, which would
+	// tie them here.
+	if got := charset.DecodeText([]byte("\x00AB\x00\x00CD\x00")); got != "A\u4200C\u4400" {
+		t.Errorf("with a NUL at the end: %q", got)
 	}
 
 	// Read without the block, as UTF-8 or as UTF-16 little endian.

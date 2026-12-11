@@ -321,16 +321,17 @@ func toTraffic(data []byte, minLen int) (position.Traffic, bool) {
 	speed := math.Abs(v[tGS])
 
 	return position.Traffic{
-		Callsign:  label,
-		Lat:       v[tLat],
-		Lon:       v[tLon],
-		AltM:      v[tAlt],
-		VSFpm:     v[tVS],
-		TrackTrue: trackFromVelocity(v[tVelEast], v[tVelNorth], speed, heading),
-		GSKnots:   speed,
-		ICAO:      0,
-		Category:  blockCategory(data),
-		Airborne:  v[tOnGround] == 0,
+		Callsign:       label,
+		Lat:            v[tLat],
+		Lon:            v[tLon],
+		AltM:           v[tAlt],
+		VSFpm:          v[tVS],
+		TrackTrue:      trackFromVelocity(v[tVelEast], v[tVelNorth], speed, heading),
+		GSKnots:        speed,
+		TrackIsHeading: speed < position.MinTrackKnots,
+		ICAO:           0,
+		Category:       blockCategory(data),
+		Airborne:       v[tOnGround] == 0,
 	}, true
 }
 

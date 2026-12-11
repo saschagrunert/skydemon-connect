@@ -230,26 +230,29 @@ func (s *liveSettings) entrySaves(
 
 	for _, st := range opts {
 		have, ok := values[st.Name]
+		keptBy := "the settings have"
 		// Given at its default, it went before the settings, see
 		// config.defaults: theirs, without it, is that default.
 		if i := slices.IndexFunc(s.started.defaults, func(o string) bool {
 			return settingsfile.OfOption(o).Name == st.Name
 		}); i >= 0 {
 			have, ok = settingsfile.OfOption(s.started.defaults[i]).Value, true
+			keptBy = "this copy was started with"
 		}
 
 		if i := slices.IndexFunc(saves, func(o settingsfile.Setting) bool {
 			return o.Name == st.Name
 		}); i >= 0 {
 			have, ok = saves[i].Value, true
+			keptBy = "the settings get"
 		}
 
 		switch {
 		case !ok:
 			saves = append(saves, st)
 		case !sameValue(st.Name, have, st.Value):
-			s.l.Printf("settings: %s of the old entry left out: the settings have %s=%s",
-				st, st.Name, have)
+			s.l.Printf("settings: %s of the old entry left out: %s %s=%s",
+				st, keptBy, st.Name, have)
 
 			skipped = append(skipped, st.String())
 		}

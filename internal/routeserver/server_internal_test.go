@@ -1,6 +1,7 @@
 package routeserver
 
 import (
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,7 +20,8 @@ func TestErrorLog(t *testing.T) {
 	s := New(&Config{Dir: t.TempDir(), Log: l})
 
 	srv := s.httpServer()
-	if srv.ErrorLog == nil || srv.Handler != s {
+	if srv.ErrorLog == nil || srv.Handler != s || srv.MaxHeaderBytes != maxHeaderBytes ||
+		srv.ReadHeaderTimeout != readHeaderTimeout || srv.IdleTimeout != idleTimeout {
 		t.Fatalf("server %+v", srv)
 	}
 
@@ -63,6 +65,54 @@ func TestLoadFailsAfterNone(t *testing.T) {
 
 	if want := "route: r.flightplan: " + errTooBig.Error(); !strings.Contains(out.String(), want) {
 		t.Errorf("log:\n%s", out.String())
+	}
+}
+
+// Serve, also one whose listener fails, returns once the look running
+// ended, at most shutdownFor after it stopped serving.
+func TestServeWaitsLooks(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		look time.Duration
+		want time.Duration
+	}{
+		{"ends", time.Second, time.Second},
+		{"hangs", time.Hour, shutdownFor},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				lc := net.ListenConfig{}
+
+				l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Skipf("no listener in the bubble: %v", err)
+				}
+
+				_ = l.Close()
+
+				s := New(&Config{Dir: t.TempDir(), Log: testutil.Log(t)})
+				running := make(chan struct{})
+				s.looks.running = running
+				look := time.AfterFunc(tc.look, func() { close(running) })
+
+				start := time.Now()
+
+				err = s.Serve(t.Context(), l)
+				if err == nil {
+					t.Error("no error")
+				}
+
+				if waited := time.Since(start); waited != tc.want {
+					t.Errorf("returned after %v, want %v", waited, tc.want)
+				}
+
+				look.Stop()
+			})
+		})
 	}
 }
 

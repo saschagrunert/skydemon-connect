@@ -1077,27 +1077,33 @@ func TestSimBriefWatchTellsRefused(t *testing.T) {
 }
 
 // The warning that SimBrief refused the user goes stale, not told, once a
-// look gets through, e.g. as the user was fixed.
+// look gets through, e.g. as the user was fixed, also to find no plan
+// yet.
 func TestSimBriefWatchRefusedStale(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		old := planMade("0", time.Now().Add(-time.Hour))
-		fake := &fakeSimBrief{err: simbrief.ErrRefused}
-		env := testWatch(t, fake, old)
+	for _, noPlan := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			old := planMade("0", time.Now().Add(-time.Hour))
+			fake := &fakeSimBrief{err: simbrief.ErrRefused}
+			env := testWatch(t, fake, old)
 
-		synctest.Wait()
+			synctest.Wait()
 
-		fake.mu.Lock()
-		fake.err, fake.plan = nil, old
-		fake.mu.Unlock()
+			if noPlan {
+				fake.set(nil, simbrief.ErrNoPlan)
+			} else {
+				fake.set(old, nil)
+			}
 
-		after(autoEvery)
+			after(autoEvery)
 
-		if fake.count() != 2 || env.s.notices.next() != nil {
-			t.Errorf("asked %d, still warned of\n%s", fake.count(), env.out)
-		}
-	})
+			if fake.count() != 2 || env.s.notices.next() != nil {
+				t.Errorf("no plan %v: asked %d, still warned of\n%s", noPlan, fake.count(),
+					env.out)
+			}
+		})
+	}
 }
 
 // The warning that SimBrief refused the user goes stale, not told, once
@@ -1180,6 +1186,190 @@ func TestSimBriefWatchRefusedAfterUserChanged(t *testing.T) {
 
 		if n := env.s.notices.next(); n != nil && n.Title == refusedTitle {
 			t.Errorf("warned of the user before: %+v\n%s", n, env.out)
+		}
+	})
+}
+
+// A look under way as the user changes or is removed, whose plan then
+// can't be saved, doesn't warn of the user before's plan either.
+func TestSimBriefWatchSaveFailsAfterUserChanged(t *testing.T) {
+	t.Parallel()
+
+	for _, user := range []string{"434343", ""} {
+		t.Run("user "+user, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				hold := make(chan struct{})
+				fake := &fakeSimBrief{plan: planMade("1", time.Now()), hold: hold}
+				env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+					func(s *simbriefImport, _ string) { blockSaves(s) })
+
+				synctest.Wait()
+
+				userFile := filepath.Join(env.s.appDir, simbriefUserFile)
+
+				err := os.Remove(userFile)
+				if user != "" {
+					err = os.WriteFile(userFile, []byte(user+"\n"), 0o600)
+				}
+
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				env.w.userChanged()
+				close(hold)
+				synctest.Wait()
+
+				if fake.count() != 1 {
+					t.Fatalf("asked %d", fake.count())
+				}
+
+				if n := env.s.notices.next(); n != nil && n.Title == failedTitle {
+					t.Errorf("warned of the user before's plan: %+v\n%s", n, env.out)
+				}
+
+				env.s.mu.Lock()
+				failed := env.s.failed
+				env.s.mu.Unlock()
+
+				if failed != (seenPlan{}) ||
+					!strings.Contains(env.out.String(), "of a user no longer set up not imported") {
+					t.Errorf("failing %+v\n%s", failed, env.out)
+				}
+			})
+		})
+	}
+}
+
+// A user file that can't be read as a plan can't be saved, e.g. as it is
+// being saved, leaves the warning the plan's.
+func TestSimBriefWatchSaveFailsUserUnreadable(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		hold := make(chan struct{})
+		fake := &fakeSimBrief{plan: planMade("1", time.Now()), hold: hold}
+		env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+			func(s *simbriefImport, _ string) { blockSaves(s) })
+
+		synctest.Wait()
+
+		u, _, err := simbriefUser(env.s.appDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// A folder in its place: it can't be read.
+		userFile := filepath.Join(env.s.appDir, simbriefUserFile)
+
+		err = os.Remove(userFile)
+		if err == nil {
+			err = os.Mkdir(userFile, 0o700)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		close(hold)
+		synctest.Wait()
+
+		b := takeBalloon(t, env.s)
+		if b.Title != failedTitle || !env.s.failing(seenOf(fake.plan, u)) {
+			t.Errorf("balloon %+v\n%s", b, env.out)
+		}
+	})
+}
+
+// Check SimBrief now tells a refusal or a plan it couldn't save by its
+// reply alone, counted as told: no warning comes with it, nor at the
+// looks after.
+func TestSimBriefWatchCheckNowTellsOnce(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		title string
+		save  bool
+	}{
+		{"refused", refusedTitle, false},
+		{"not saved", failedTitle, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				seen := planMade("0", time.Now().Add(-time.Hour))
+				fake := &fakeSimBrief{plan: seen}
+				env := testWatchAfter(t, fake, seen, func(s *simbriefImport, _ string) {
+					blockSaves(s)
+				})
+
+				synctest.Wait()
+
+				if tc.save {
+					fake.set(planMade("1", time.Now()), nil)
+				} else {
+					fake.set(nil, simbrief.ErrRefused)
+				}
+
+				env.w.checkNow()
+				synctest.Wait()
+
+				if b := takeBalloon(t, env.s); !b.Warning || b.Title == tc.title {
+					t.Fatalf("reply %+v\n%s", b, env.out)
+				}
+
+				if env.s.notices.waiting() {
+					t.Fatalf("told twice: %+v\n%s", env.s.notices.next(), env.out)
+				}
+
+				after(time.Hour)
+
+				if env.s.notices.waiting() {
+					t.Errorf("told again: %+v\n%s", env.s.notices.next(), env.out)
+				}
+			})
+		})
+	}
+}
+
+// The warning that a plan couldn't be saved goes stale, not told, once
+// the SimBrief user changes, the plan being the user before's.
+func TestSimBriefWatchSaveFailsUserChanged(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{plan: planMade("1", time.Now())}
+		env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+			func(s *simbriefImport, _ string) { blockSaves(s) })
+
+		synctest.Wait()
+
+		u, _, err := simbriefUser(env.s.appDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		seen := seenOf(fake.plan, u)
+		if !env.s.failing(seen) {
+			t.Fatalf("not failing\n%s", env.out)
+		}
+
+		err = os.WriteFile(filepath.Join(env.s.appDir, simbriefUserFile), []byte("434343\n"),
+			0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fake.set(nil, simbrief.ErrUnreachable)
+		env.w.userChanged()
+		synctest.Wait()
+
+		if env.s.failing(seen) || env.s.notices.next() != nil {
+			t.Errorf("still warned of\n%s", env.out)
 		}
 	})
 }

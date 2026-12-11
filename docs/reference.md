@@ -497,7 +497,9 @@ no GDL90, as the ForeFlight messages go there already. It sends:
   such a held aircraft, the speeds sent are 0.
 
 Below 2 kt, where the ground track is noise, the heading goes in its
-place, and the reports say so.
+place, and the reports say so: of your own aircraft also while sent at
+0, e.g. paused; of traffic only below 2 kt as MSFS told it, so that a
+target sent at 0 while paused or held keeps its track.
 
 SkyDemon takes one device at a time: in **Go Flying**, choose **GDL90
 Compatible** instead of **Connect to X-Plane** to use it. It then shows

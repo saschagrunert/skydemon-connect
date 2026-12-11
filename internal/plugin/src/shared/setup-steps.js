@@ -668,6 +668,34 @@
   }
 
   /**
+   * What now, as loadsHeld has it, compares with for a change of the
+   * pilot's, by before, see CockpitSetup.loads: where the aircraft holds
+   * again the fuel, or the payload, it held before a set-up's load, see
+   * LoadsBase, it didn't take that, e.g. put its own back, as a read back
+   * cut short by a tap would have found: no change of the pilot's, now's
+   * then. Without from, also once compared, so that a change the pilot
+   * makes back to it later tells.
+   * @param {{ gallons: number, lbs: number }} now
+   * @param {LoadsBase | null} before
+   * @param {ServerRoute} route
+   * @returns {{ gallons: number, lbs: number } | null}
+   */
+  function loadsBase(now, before, route) {
+    if (!before || !before.from) {
+      return before;
+    }
+    const from = before.from;
+    const back = (/** @type {{ gallons: number, lbs: number }} */ was) =>
+      loadsChange(now, was, route) === "";
+    return {
+      gallons: back({ gallons: from.gallons, lbs: now.lbs })
+        ? now.gallons
+        : before.gallons,
+      lbs: back({ gallons: now.gallons, lbs: from.lbs }) ? now.lbs : before.lbs,
+    };
+  }
+
+  /**
    * The route's fuel and payload as the EFB app's Load puts them, see
    * loadPlan, null where they aren't loaded, which skipped says: only
    * with the engines off and the parking brake set, in an aircraft with
@@ -676,13 +704,16 @@
    * the aircraft holds since, before and now as loadsHeld has them: since
    * what was last put in, or since they were taken after the set-up, see
    * CockpitSetup.loads. Kept, the reason says both, see loadsChange.
+   * Compared by loadsBase.
    * @param {SetupFor} w
-   * @param {{ gallons: number, lbs: number } | null} before
+   * @param {LoadsBase | null} before
    * @param {string[]} skipped
    */
   function loadsPlan(w, before, skipped) {
+    const now = loadsHeld();
+    const base = loadsBase(now, before, w.route);
     // What the pilot changed since, "" for nothing.
-    const changed = before ? loadsChange(loadsHeld(), before, w.route) : "";
+    const changed = base ? loadsChange(now, base, w.route) : "";
     let why = "";
     /** @type {ReturnType<typeof loadPlan> | null} */
     let plan = null;

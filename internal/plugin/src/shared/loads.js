@@ -889,6 +889,11 @@
     return !!route.fuelUnitAssumed && route.fuelUnit !== "kg";
   }
 
+  // Said where the EFB app loaded, with Load or a load again of a route
+  // saved again, as a set-up was to load.
+  const LOAD_RUNS_WHY =
+    "the app was loading them just then, so what it put in stays";
+
   // Said where the fuel unit is a guess.
   const ASSUMED_TEXT =
     "assumed litres: the aircraft is neither in the route nor in SkyDemon's Aircraft folder";

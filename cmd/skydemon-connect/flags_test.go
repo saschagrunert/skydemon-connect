@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
+	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 )
 
 func TestParseFlags(t *testing.T) {
@@ -197,6 +198,40 @@ func TestCombinedAfterSettings(t *testing.T) {
 		if !errors.Is(err, tc.want) {
 			t.Errorf("%v with %v: %v, want %v; notes %q", tc.args, tc.values, err, tc.want,
 				merged.notes)
+		}
+	}
+
+	// As it starts: without settings, the command line alone fails.
+	for _, tc := range []struct {
+		want error
+		args []string
+	}{
+		{errBaudNoCom, []string{"-baud", "9600"}},
+		{errNoOut, []string{"-udp="}},
+	} {
+		_, err := configured(flags(t, tc.args...), t.TempDir())
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%v: configured %v, want %v", tc.args, err, tc.want)
+		}
+	}
+
+	_, err := configured(flags(t, "-baud", "9600", "-com", "COM11"), t.TempDir())
+	if err != nil {
+		t.Errorf("-com given: configured %v", err)
+	}
+
+	// The settings' -com, merged first, makes them pass.
+	dir := t.TempDir()
+
+	err = os.WriteFile(filepath.Join(dir, settingsfile.Name), []byte("com=COM11\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{{"-baud", "9600"}, {"-udp="}} {
+		out, err := configured(flags(t, args...), dir)
+		if err != nil || out.com != "COM11" {
+			t.Errorf("%v with com=COM11: configured %v, com %q", args, err, out.com)
 		}
 	}
 

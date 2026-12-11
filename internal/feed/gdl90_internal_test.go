@@ -407,4 +407,16 @@ func TestGDL90TrafficReport(t *testing.T) {
 		r.NACp != gdl90NACp || !r.Extrapolated || r.IsHeading {
 		t.Errorf("trafficReport = %+v", r)
 	}
+
+	// Paused or held, sent at 0 kt, it still moved along its track, which
+	// is no heading; one the sim told too slow for a track has its heading.
+	still := movedOn([]position.Traffic{traffic}, trafficMove{paused: true})
+	if r = trafficReport(&still[0]); r.GSKnots != 0 || r.TrackTrue != 270 || r.IsHeading {
+		t.Errorf("paused: trafficReport = %+v", r)
+	}
+
+	traffic.GSKnots, traffic.TrackIsHeading = 1, true
+	if r = trafficReport(&traffic); !r.IsHeading {
+		t.Errorf("slow: trafficReport = %+v", r)
+	}
 }

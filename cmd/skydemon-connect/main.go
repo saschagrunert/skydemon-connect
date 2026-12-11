@@ -36,15 +36,22 @@ func main() {
 
 	// Logged once the log is open, as what the settings did.
 	c.prepared = prepared
-	c = configure(&c, appDir())
 
-	// The options that need others, e.g. -baud's -com, once the settings
-	// may have given those.
-	err = checkCombined(&c)
+	c, err = configured(&c, appDir())
 	if err != nil {
 		reportUsage(usageText(err), c.auto)
 		os.Exit(exitUsage)
 	}
 
 	os.Exit(run(&c))
+}
+
+// configured is c with the settings in dir, see configure, checked for
+// the options that need others, e.g. -baud's -com, once the settings may
+// have given those, see checkCombined.
+func configured(c *config, dir string) (config, error) {
+	out := configure(c, dir)
+	err := checkCombined(&out)
+
+	return out, err
 }

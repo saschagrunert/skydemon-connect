@@ -247,8 +247,10 @@ func ownReport(s position.Sample, name string) gdl90.Report {
 
 // trafficReport is the Traffic Report of t, its altitude MSL as the own
 // aircraft's, see ownReport, its kind sent as GDL90 numbers it, see
-// position.Category, and extrapolated as movedOn tells, see
-// position.Traffic.Extrapolated.
+// position.Category, extrapolated as movedOn tells, see
+// position.Traffic.Extrapolated, and its track a heading as the sim told
+// it, see position.Traffic.TrackIsHeading: not as movedOn zeroed its
+// ground speed, which keeps the track it moved along.
 func trafficReport(t *position.Traffic) gdl90.Report {
 	return gdl90.Report{
 		Callsign:     t.Callsign,
@@ -257,7 +259,7 @@ func trafficReport(t *position.Traffic) gdl90.Report {
 		AltFt:        t.AltM / position.FeetToMeters,
 		GSKnots:      t.GSKnots,
 		TrackTrue:    t.TrackTrue,
-		IsHeading:    t.GSKnots < position.MinTrackKnots,
+		IsHeading:    t.TrackIsHeading,
 		Extrapolated: t.Extrapolated,
 		VSFpm:        t.VSFpm,
 		ICAO:         t.ICAO,
