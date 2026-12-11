@@ -259,10 +259,12 @@ headers the plugins read and its body. See
   where it can't tell its own session, which it logs as it starts. That
   stops use from another session, e.g. its plugins asking for the route,
   but not a user who sets out to get past it, e.g. by a program run in
-  your session. Not refused either is another user's program in the same
-  session, e.g. one run with `runas`, nor one of yours run as
-  administrator, e.g. MSFS. The log has at most 8 such lines a minute;
-  the rest are counted, and told in one line after.
+  your session, or by one given the process ID of a process of your
+  session that ended within the quarter of a second the list is kept.
+  Not refused either is another user's program in the same session,
+  e.g. one run with `runas`, nor one of yours run as administrator, e.g.
+  MSFS. The log has at most 8 such lines a minute; the rest are
+  counted, and told in one line after.
 - **The network** can't reach it: it listens on `127.0.0.1` only.
 
 A SkyDemonConnect from before the token, which proves nothing, or from

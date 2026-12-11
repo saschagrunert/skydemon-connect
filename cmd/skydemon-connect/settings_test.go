@@ -1407,7 +1407,7 @@ func TestSettingsStartWithWindowsOptions(t *testing.T) {
 	}
 
 	if msg := s.set(t, map[string]string{labelWindows: "true"}); msg != "Saved: starts with "+
-		"Windows, with udp=192.168.1.23 saved as settings." || !saved {
+		"Windows, with the options saved as settings: udp=192.168.1.23." || !saved {
 		t.Errorf("ticked: %q", msg)
 	}
 
@@ -1701,11 +1701,31 @@ func TestSaveOptionsAtDefault(t *testing.T) {
 	}
 
 	// An old entry's other value is left out: this copy's default went
-	// first, as the settings' value would.
+	// first, as the settings' value would, which the log says.
+	var logs fmt.Stringer
+
+	s.l, logs = testutil.Logger()
+
 	got, err = s.saveOptions([]string{"-udp 192.168.1.5"})
 	if err != nil || len(got.Saved) != 0 ||
 		!slices.Equal(got.Skipped, []string{"udp=192.168.1.5"}) {
 		t.Errorf("old entry: saved %+v, %v", got, err)
+	}
+
+	if want := "udp=192.168.1.5 of the old entry left out: this copy was started with " +
+		"udp=auto"; !strings.Contains(logs.String(), want) {
+		t.Errorf("old entry: log %q", logs)
+	}
+
+	// Of two old entries, the first's goes first.
+	s.l, logs = testutil.Logger()
+
+	got, err = s.saveOptions([]string{"-name A", "-name B"})
+
+	want := "name=B of the old entry left out: the settings get name=A"
+	if err != nil || !slices.Equal(got.Skipped, []string{"name=B"}) ||
+		!strings.Contains(logs.String(), want) {
+		t.Errorf("two entries: %+v, %v, log %q", got, err, logs)
 	}
 
 	values, _, _ = readSettings(s.dir)

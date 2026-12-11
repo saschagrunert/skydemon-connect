@@ -102,6 +102,8 @@
       this.setup.onNotAnew = (why) => this.sayNotAnew(why);
       // What Load put in, for a tap's set-up that starts over after it.
       this.setup.putIn = () => this.loader.putIn;
+      // Whether Load runs: a set-up loads none then.
+      this.setup.loadRuns = () => !!this.loader.loading;
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.

@@ -12,8 +12,8 @@ import (
 // UNICODE_STRING of 16 bytes, and BasePriority, padded to 8, the
 // UniqueProcessId, a HANDLE, at 0x50; then InheritedFromUniqueProcessId,
 // a HANDLE, and HandleCount, a ULONG, before the SessionId, a ULONG, at
-// 0x64. ConnSession reads it on 64-bit Windows only: on 32-bit, of
-// other offsets, it tells no session, so that the connection is served.
+// 0x64. The package builds for 64-bit Windows only, see the sizes
+// window_windows.go checks.
 const (
 	procNextAt    = 0x00
 	procPIDAt     = 0x50

@@ -46,7 +46,6 @@ const (
 var (
 	errListKeepsGrowing = errors.New("process list keeps growing")
 	errListFailed       = errors.New("process list failed")
-	errNot64Bit         = errors.New("process list read on 64-bit Windows only")
 )
 
 const (
@@ -56,8 +55,10 @@ const (
 	// errInsufficientBuffer is ERROR_INSUFFICIENT_BUFFER.
 	errInsufficientBuffer = syscall.Errno(122)
 	// maxTableTries is how often the table is asked for in a buffer of
-	// the size it last took: connections may be opened meanwhile.
+	// the size it last took, and tableSlack rows more: connections may be
+	// opened meanwhile.
 	maxTableTries = 4
+	tableSlack    = 16
 	// tableRows is how many rows the first buffer holds.
 	tableRows = 16
 )
@@ -94,11 +95,6 @@ func ConnSession(local, remote netip.AddrPort) (uint32, uint32, error) {
 	pid, err := tablePID(table, isV6, remote, local)
 	if err != nil {
 		return 0, 0, err
-	}
-
-	// The list's layout, see procPIDAt, is 64-bit Windows'.
-	if unsafe.Sizeof(uintptr(0)) != wordLen {
-		return pid, 0, errNot64Bit
 	}
 
 	session, err := procLists.session(pid)
@@ -228,10 +224,13 @@ func tcpTable(family uintptr) ([]byte, error) {
 			return buf, nil
 		}
 
-		// Else size is what it takes now.
+		// Else size is what it takes now, and a few rows more for those
+		// opened before the next try, e.g. on a busy PC.
 		if errno != errInsufficientBuffer {
 			return nil, fmt.Errorf("TCP table: %w", errno)
 		}
+
+		size += tableSlack * tcp6RowLen
 	}
 
 	return nil, errTableKeepsGrowing

@@ -31,11 +31,11 @@ Updates by themselves are in [Updates](reference.md#updates).
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its route plugin and EFB app on this PC.
 - **Controlled folder access** may block **Save route for MSFS**,
-  **Import latest SimBrief plan** and the EFB app's **Create SkyDemon
-  aircraft**, which write into Documents: in Windows
-  Security, open Virus & threat protection → Manage ransomware
-  protection → Allow an app through Controlled folder access, and add
-  `SkyDemonConnect.exe`.
+  **Import latest SimBrief plan**, new SimBrief plans imported by
+  themselves and the EFB app's **Create SkyDemon aircraft**, which write
+  into Documents: in Windows Security, open Virus & threat protection →
+  Manage ransomware protection → Allow an app through Controlled folder
+  access, and add `SkyDemonConnect.exe`.
 
 > [!WARNING]
 > **Smart App Control** on Windows 11 blocks unsigned apps, so it blocks

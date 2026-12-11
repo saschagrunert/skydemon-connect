@@ -207,20 +207,23 @@ func (s *simbriefImport) lookNow(ctx context.Context) looked {
 		// Ended for an import asked for, or as the app stops: not after
 		// importWait without an answer, which failed.
 		return looked{outcome: autoIdle, text: "", warn: false}
-	case errors.Is(err, simbrief.ErrNoPlan):
-		s.dropWaiting(seenPlan{})
-
-		return looked{outcome: autoLooked, text: fetchFailedText(err), warn: false}
-	case err != nil:
+	case err != nil && !errors.Is(err, simbrief.ErrNoPlan):
 		s.log.Printf("simbrief: looking for a new plan: %v", err)
 		s.tellRefused(ctx, u, err)
 
 		return looked{outcome: autoFailed, text: fetchFailedText(err), warn: false}
 	}
 
+	// Got through, also without a plan yet: no refusal stands.
 	s.mu.Lock()
 	s.refusedTold = ""
 	s.mu.Unlock()
+
+	if err != nil {
+		s.dropWaiting(seenPlan{})
+
+		return looked{outcome: autoLooked, text: fetchFailedText(err), warn: false}
+	}
 
 	seen := seenOf(plan, u)
 	s.dropWaiting(seen)
@@ -254,17 +257,21 @@ func (s *simbriefImport) tellRefused(ctx context.Context, u simbrief.User, err e
 		return
 	}
 
-	// A look that was under way as the user changed or was removed,
-	// see forgetOthers, doesn't bring back its user's warning.
-	now, _, userErr := simbriefUser(s.appDir)
-	if userErr != nil || now.Key() != u.Key() {
-		return
-	}
-
 	text := fetchFailedText(err)
 	key := u.Key() + "\n" + text
 
+	// A look that was under way as the user changed or was removed,
+	// see forgetOthers, doesn't bring back its user's warning: checked
+	// under mu, as in saveFailed.
 	s.mu.Lock()
+
+	now, _, userErr := simbriefUser(s.appDir)
+	if userErr != nil || now.Key() != u.Key() {
+		s.mu.Unlock()
+
+		return
+	}
+
 	told := s.refusedTold == key
 	s.refusedTold = key
 	s.mu.Unlock()
@@ -814,7 +821,22 @@ func (s *simbriefImport) saveFailed(
 	seen seenPlan,
 	done saved,
 ) {
+	// A look that was under way as the user changed or was removed,
+	// see forgetOthers, doesn't bring back its user's warning: checked
+	// under mu, so that forgetOthers, after the user file changed, comes
+	// before or after it all. A user file that can't be read now, e.g. as
+	// it is being saved, leaves it the plan's.
 	s.mu.Lock()
+
+	now, _, err := simbriefUser(s.appDir)
+	if errors.Is(err, errNoUserFile) || (err == nil && now.Key() != seen.User) {
+		s.mu.Unlock()
+		s.log.Printf("simbrief: plan %s of a user no longer set up not imported: %v",
+			orDash(plan.ID), done.err)
+
+		return
+	}
+
 	told := s.failed == seen
 	s.failed = seen
 	s.mu.Unlock()

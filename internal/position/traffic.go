@@ -27,6 +27,10 @@ type Traffic struct {
 	VSFpm     float64 // vertical speed, feet per minute, climb positive
 	TrackTrue float64 // degrees true, [0, 360)
 	GSKnots   float64 // ground speed
+	// TrackIsHeading says that TrackTrue is the target's true heading:
+	// the sim told it slower than MinTrackKnots, too slow for a track.
+	// It stays as the sender zeroes GSKnots, see feed's movedOn.
+	TrackIsHeading bool
 	// ICAO is the 24-bit transponder address, unique per target.
 	ICAO uint32
 	// Category is the kind of aircraft, CategoryNone for no information.

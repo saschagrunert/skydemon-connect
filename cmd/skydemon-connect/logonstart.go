@@ -178,7 +178,7 @@ func (ls *logonStart) change(on bool) (string, string, error) {
 
 	text := logonOnText
 	if len(saved.Saved) > 0 {
-		text += ", with " + strings.Join(saved.Saved, " ") + " saved as settings"
+		text += ", with the options saved as settings: " + strings.Join(saved.Saved, " ")
 	}
 
 	return text, startWarning(startWarnings{

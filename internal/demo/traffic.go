@@ -147,5 +147,9 @@ func (tt *TestTraffic) At(own position.Sample, now time.Time) []position.Traffic
 		})
 	}
 
+	for i := range traffic {
+		traffic[i].TrackIsHeading = traffic[i].GSKnots < position.MinTrackKnots
+	}
+
 	return traffic
 }

@@ -417,10 +417,14 @@
       // Set up already, by the app or a route plugin, without a record of
       // the fuel and payload the pilot's could be told from, also by a tap
       // after such a set-up, see CockpitSetup.noRecord, until the app put
-      // them in.
+      // them in. After the app's own, what it holds is noted once the
+      // engines are off and nothing loads, see noteLoads, also right
+      // here: a tap before takes what is noted by the time its set-up
+      // runs, see CockpitSetup.startOver.
+      this.noteLoads();
       const put = this.loader.putIn;
       const before = put ? put.held : s.noRecord ? null : s.loads;
-      const set = !!s.applied || this.setupDone !== "" || s.noRecord;
+      const set = this.setupDone !== "" || s.noRecord;
       s.anew(route, before, set && !before ? NO_RECORD_WHY : "", ran, put);
       this.setupHeld = null;
       return true;
@@ -652,8 +656,8 @@
      * ground at the route's start before the aircraft has flown, the
      * set-up on, the engines off and the parking brake set, and while the
      * aircraft holds what was put in, else what it held as the set-up
-     * ran or once the engines were off and the parking brake set after
-     * it, see CockpitSetup.loads, noteLoads and loadsPlan, so that the
+     * ran or once the engines were off after it, see
+     * CockpitSetup.loads, noteLoads and loadsPlan, so that the
      * pilot's own stay; not after a set-up without a record of them, see
      * CockpitSetup.noRecord, until the app put them in, see Loader.putIn.
      * Once a route; not while the set-up is about to,
@@ -731,11 +735,11 @@
 
     /**
      * Takes the fuel and payload the aircraft holds as those a load again
-     * compares with, see resync, once the engines are off and the parking
-     * brake set after the set-up ran, where it took none, see
-     * CockpitSetup.loads, the app put in nothing since and nothing loads:
-     * those the engines burnt before, or a load only partly taken, aren't
-     * the pilot's. With each poll.
+     * compares with, see resync, once the engines are off after the
+     * set-up ran, where it took none, see CockpitSetup.loads, the app put
+     * in nothing since and nothing loads, by Load, a load again or a
+     * set-up, see CockpitSetup.putting: those the engines burnt before,
+     * or a load not taken, aren't the pilot's. With each poll.
      */
     noteLoads() {
       const s = this.setup;
@@ -744,9 +748,8 @@
         s.loads === null &&
         !this.loader.putIn &&
         !this.loader.loading &&
-        this.setupsRunning === 0 &&
-        enginesOff() &&
-        SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")
+        s.putting === null &&
+        enginesOff()
       ) {
         s.loads = loadsHeld();
       }

@@ -215,8 +215,12 @@ with **Import new SimBrief plans** off, it imports your latest plan as
 a request that failed, e.g. offline, waits longer each time, from a
 minute up to an hour, until **Plan in SimBrief**, a SimBrief user
 changed, **Import new SimBrief plans** ticked again, MSFS connecting or
-**Check SimBrief now**. SimBrief having no plan yet is no failure. The
-log says nothing of a look that finds the plan seen last again.
+**Check SimBrief now**. SimBrief having no plan yet is no failure. Where
+SimBrief doesn't know your SimBrief user or refuses it, a warning
+balloon, `SimBrief plans not imported`, says why, once for each user and
+reason, until a request gets through or the SimBrief user changes or is
+removed. The log says nothing of a look that finds the plan seen last
+again.
 
 It notes the plan seen last, by SimBrief's ID of it, when SimBrief made
 it and a hash of your SimBrief user, and whether it told you that
@@ -257,8 +261,16 @@ an import of yours, and imports a plan once it is saved, by these rules:
   imports it at once.
 - An import of yours, from the tray or the EFB app, goes first: it ends
   a look of SkyDemonConnect's running and imports your latest plan, as
-  always. A plan whose save failed, e.g. without the Routes folder, is
-  tried again at the next look.
+  always. A new plan SkyDemonConnect couldn't save, e.g. as Controlled
+  folder access blocks the write, is tried again as a failed request
+  is, waiting longer each time, and a warning balloon,
+  `SimBrief plan not imported`, says why once for the plan,
+  `Couldn't save the plan to SkyDemon's Routes folder: …`, until it is
+  saved, imported otherwise, e.g. from the tray, or the SimBrief user
+  changes or is removed. Without the Routes folder, e.g. before you
+  saved a route in SkyDemon, a new plan is tried again at each look,
+  without waiting longer and without a balloon: the log says so once,
+  and **Check SimBrief now** says how to make the folder.
 - Neither SkyDemonConnect nor an import of yours saves the plan
   `SimBrief.flightplan` holds already again, by SimBrief's ID of it and
   when SimBrief made it, once you changed that file since, e.g. saved it

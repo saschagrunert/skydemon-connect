@@ -383,4 +383,9 @@ func TestForeFlightID(t *testing.T) {
 	if !bytes.Equal(cut[11:19], []byte("SkyDemo\x00")) {
 		t.Errorf("ForeFlightID cut = % X", cut[11:19])
 	}
+
+	cut = unframe(t, ForeFlightID("SDC", "SkyDemonConnectö"))
+	if !bytes.Equal(cut[19:35], []byte("SkyDemonConnect\x00")) {
+		t.Errorf("ForeFlightID long name cut = % X", cut[19:35])
+	}
 }

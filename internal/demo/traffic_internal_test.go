@@ -36,6 +36,12 @@ func TestTestTraffic(t *testing.T) {
 				d, targets[0].Airborne, targets[1].Airborne, targets[2].Airborne)
 		}
 
+		// TEST3, standing, has its heading; the others, moving, a track.
+		if targets[0].TrackIsHeading || targets[1].TrackIsHeading || !targets[2].TrackIsHeading {
+			t.Errorf("%v: heading flags %v %v %v", d, targets[0].TrackIsHeading,
+				targets[1].TrackIsHeading, targets[2].TrackIsHeading)
+		}
+
 		// A helicopter, a glider and a light aircraft, in GDL90's
 		// emitter categories.
 		got := []position.Category{targets[0].Category, targets[1].Category, targets[2].Category}

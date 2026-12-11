@@ -8418,6 +8418,50 @@ const NAV_ROUTE = Object.assign({}, ROUTE, {
   ],
 });
 
+/** Sums the tanks into FUEL TOTAL QUANTITY, as the sim does, each in each. */
+function summedTanks(values, each) {
+  values["FUEL TANK LEFT MAIN QUANTITY"] = each;
+  values["FUEL TANK RIGHT MAIN QUANTITY"] = each;
+  Object.defineProperty(values, "FUEL TOTAL QUANTITY", {
+    configurable: true,
+    enumerable: true,
+    get: () =>
+      (values["FUEL TANK LEFT MAIN QUANTITY"] || 0) +
+      (values["FUEL TANK RIGHT MAIN QUANTITY"] || 0),
+    set: () => {},
+  });
+}
+
+/** The fuel and payload's lines of what the set-up said. */
+const fuelLines = (s) =>
+  plain(s.setupLines.get().filter((l) => /^Fuel/.test(l)));
+
+/** A route of NAV_ROUTE's saved again n minutes later, fuel gallons. */
+function navSavedAgain(n, gallons) {
+  return Object.assign({}, NAV_ROUTE, {
+    id: "r" + n,
+    savedAt: NAV_ROUTE.savedAt + n * 60000,
+    loads: [
+      { name: "Fuel", fuel: true, amount: gallons * 3.785411784 },
+      NAV_ROUTE.loads[1],
+    ],
+  });
+}
+
+/** Holds setup's looks for a departure until the function returned. */
+function holdDeparture(setup) {
+  let release = () => {};
+  const held = new Promise((r) => {
+    release = r;
+  });
+  const withDeparture = setup.withDeparture.bind(setup);
+  setup.withDeparture = (w) => held.then(() => withDeparture(w));
+  return () => {
+    setup.withDeparture = withDeparture;
+    release();
+  };
+}
+
 /**
  * autopilotSender's of box, of NAV_ROUTE's facilities, in an aircraft of
  * two COM and two NAV radios, an ADF and an altimeter at standard, its
@@ -13610,6 +13654,624 @@ test("Sender: a tap on Send after a set-up that loaded nothing keeps the fuel an
   );
 });
 
+test("Sender: a tap on Send while the engines run after the app's set-up says so, and a tap once they are off loads the fuel and payload", async () => {
+  const box = { route: NAV_ROUTE };
+  const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  await poll(s);
+  const before = values["FUEL TANK LEFT MAIN QUANTITY"];
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  const lines = () => s.setupLines.get().join("\n");
+  assert.ok(
+    s.setupLines.get().includes("Fuel and payload not loaded: the engines run"),
+    lines(),
+  );
+  assert.equal(s.setup.noRecord, false);
+  values["ENG COMBUSTION:1"] = 0;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.notEqual(values["FUEL TANK LEFT MAIN QUANTITY"], before, lines());
+  assert.ok(
+    !s.setupLines.get().some((l) => l.startsWith("Fuel and payload not")),
+    lines(),
+  );
+});
+
+test("Sender: a tap while the engines run, its set-up waiting for the avionics' power, keeps the fuel the pilot changed once they were off and the parking brake set", async () => {
+  // Tapped once, or again as the first waits.
+  for (const taps of [1, 2]) {
+    const box = { route: NAV_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+    const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+    await poll(s);
+    values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+    await poll(s);
+    s.sendNewest();
+    await settle();
+    assert.ok(s.setup.waiting && s.setup.waiting.renew, "taps " + taps);
+    // Parked: what it holds is noted, then the pilot's own fuel.
+    values["ENG COMBUSTION:1"] = 0;
+    await poll(s);
+    assert.notEqual(s.setup.loads, null, "taps " + taps);
+    values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
+    values["FUEL TOTAL QUANTITY"] = 25;
+    await poll(s);
+    if (taps === 2) {
+      s.sendNewest();
+      await settle();
+    }
+    values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+    await poll(s);
+    stable(box);
+    await poll(s);
+    await settle();
+    assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15, "taps " + taps);
+    assert.ok(
+      s.setupLines
+        .get()
+        .some((l) =>
+          l.startsWith("Fuel and payload not loaded: you changed them since"),
+        ),
+      "taps " + taps + "\n" + s.setupLines.get().join("\n"),
+    );
+  }
+});
+
+test("Sender: a tap while the engines run, which stop as its set-up looks for its departure, keeps the pilot's fuel and payload by what a poll noted meanwhile; without a poll, the change can't be told", async () => {
+  for (const pollDuring of [false, true]) {
+    const box = { route: NAV_ROUTE };
+    const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+    await poll(s);
+    const setup = s.setup;
+    const release = holdDeparture(setup);
+    s.sendNewest();
+    await settle();
+    assert.ok(setup.lookingAnew, "poll " + pollDuring);
+    values["ENG COMBUSTION:1"] = 0;
+    if (pollDuring) {
+      await poll(s);
+    }
+    values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
+    values["FUEL TOTAL QUANTITY"] = 25;
+    if (pollDuring) {
+      await poll(s);
+    }
+    release();
+    await settle();
+    const lines = s.setupLines.get().join("\n");
+    // A poll as the set-up looked noted what the aircraft held, as the
+    // set-up before put in nothing: the pilot's change since tells, and
+    // stays, also as a route saved again with other fuel comes. Without
+    // a poll between the engines stopping and the change, it can't be
+    // told: they load, as at the flight's first set-up.
+    assert.equal(
+      values["FUEL TANK LEFT MAIN QUANTITY"],
+      pollDuring ? 15 : 10,
+      lines,
+    );
+    const fuel = fuelLines(s);
+    assert.equal(fuel.length, 1, lines);
+    if (pollDuring) {
+      assert.match(
+        fuel[0],
+        /^Fuel and payload not loaded: you changed them since \(/,
+      );
+      box.route = navSavedAgain(2, 30);
+      await poll(s);
+      await poll(s);
+      assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
+      assert.match(
+        s.loadReport,
+        /^SkyDemon's fuel and payload changed: not loaded again, you changed them since \(/,
+      );
+    } else {
+      assert.match(fuel[0], /^Fuel and payload, SkyDemon's: /);
+    }
+    assert.equal(setup.noRecord, false, "poll " + pollDuring);
+  }
+});
+
+test("CockpitSetup: a flight's reset forgets a set-up's fuel and payload still being sent", async () => {
+  const { s } = cockpitSender({ route: NAV_ROUTE });
+  s.setup.putting = 3;
+  s.setup.reset();
+  assert.equal(s.setup.putting, null);
+});
+
+test("Sender: a tap while a set again of the app's set-up looks for its departure, the engines stopped and the parking brake set since that set-up, loads the fuel and payload by what the tap noted", async () => {
+  const box = { route: NAV_ROUTE };
+  const { s, values } = cockpitSender(box, {
+    "ENG COMBUSTION:1": 1,
+    "BRAKE PARKING POSITION": 0,
+  });
+  await poll(s);
+  const release = holdDeparture(s.setup);
+  box.route = navSavedAgain(1, 20);
+  box.route.points = box.route.points.map((p, i) =>
+    i === 1 ? Object.assign({}, p, { levelFt: 5500 }) : p,
+  );
+  await poll(s);
+  assert.equal(s.setupsRunning, 1);
+  values["ENG COMBUSTION:1"] = 0;
+  values["BRAKE PARKING POSITION"] = 1;
+  s.sendNewest();
+  await settle();
+  // A set again loads none: what the aircraft holds is noted at the
+  // tap, as it would be with no set-up running.
+  assert.notEqual(s.setup.loads, null);
+  release();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(plain(s.setupLines.get().filter((l) => /^Fuel/.test(l))), [
+    "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+  ]);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.equal(s.setup.noRecord, false);
+});
+
+test("Sender: a tap during a tap's set-up that loaded none, as the engines ran, keeps the fuel the pilot set once they stopped, as noted during its read back", async () => {
+  const box = { route: NAV_ROUTE };
+  const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  await poll(s);
+  // The first tap's set-up waits out its read back.
+  box.timers = box.timers.filter((t) => t !== 2000);
+  box.caught = {};
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  assert.equal(s.setup.applied, null);
+  assert.equal(typeof box.caught[2000], "function");
+  values["ENG COMBUSTION:1"] = 0;
+  await poll(s);
+  assert.notEqual(s.setup.loads, null);
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
+  values["FUEL TOTAL QUANTITY"] = 25;
+  s.sendNewest();
+  await settle();
+  box.timers.push(2000);
+  box.caught[2000]();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
+  const fuel = fuelLines(s);
+  assert.equal(fuel.length, 1);
+  assert.match(
+    fuel[0],
+    /^Fuel and payload not loaded: you changed them since \(/,
+  );
+  assert.equal(s.setup.noRecord, false);
+});
+
+test("Sender: a tap during the flight's first set-up's read back, after it loaded, keeps the fuel the pilot changed meanwhile, by what it put in", async () => {
+  const box = { route: NAV_ROUTE, caught: {} };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.equal(typeof box.caught[2000], "function");
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
+  values["FUEL TOTAL QUANTITY"] = 25;
+  s.sendNewest();
+  await settle();
+  box.timers.push(2000);
+  box.caught[2000]();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
+  const fuel = s.setupLines.get().filter((l) => /^Fuel/.test(l));
+  assert.equal(fuel.length, 1);
+  assert.match(
+    fuel[0],
+    /^Fuel and payload not loaded: you changed them since \(/,
+  );
+  assert.equal(s.setup.noRecord, false);
+});
+
+test("Sender: a tap during a set-up's read back after it loaded, nothing changed, loads again, as does a tap and a route saved again after it", async () => {
+  for (const start of [true, false]) {
+    const box = { route: NAV_ROUTE };
+    // The set-ups' read backs, held until released, all of them.
+    const readBacks = [];
+    const holdReadBacks = () => {
+      box.timers = box.timers.filter((t) => t !== 2000);
+      box.caught = {};
+      Object.defineProperty(box.caught, 2000, {
+        set: (fn) => {
+          readBacks.push(fn);
+        },
+        get: () => readBacks[0],
+      });
+    };
+    const releaseReadBacks = async () => {
+      box.timers.push(2000);
+      for (const fn of readBacks.splice(0)) {
+        fn();
+      }
+      await settle();
+    };
+    const { s, values } = cockpitSender(
+      box,
+      start ? {} : { "ENG COMBUSTION:1": 1 },
+    );
+    if (start) {
+      holdReadBacks();
+    }
+    await poll(s);
+    if (!start) {
+      // The set-up as the engines ran loaded none; noted once they are
+      // off, tap 1 loads, its read back held.
+      values["ENG COMBUSTION:1"] = 0;
+      await poll(s);
+      assert.notEqual(s.setup.loads, null);
+      holdReadBacks();
+      s.sendNewest();
+      await settle();
+      await poll(s);
+    }
+    assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10, "start " + start);
+    assert.equal(readBacks.length, 1, "start " + start);
+    // Tapped again during the read back, nothing changed.
+    s.sendNewest();
+    await settle();
+    await poll(s);
+    await releaseReadBacks();
+    await poll(s);
+    await poll(s);
+    const fuel = () => s.setupLines.get().filter((l) => /^Fuel/.test(l));
+    assert.deepEqual(plain(fuel()), [
+      "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+    ]);
+    assert.equal(s.setup.noRecord, false, "start " + start);
+    assert.equal(s.setupsRunning, 0, "start " + start);
+    // A route saved again with other fuel, and a tap after it, load.
+    box.route = navSavedAgain(2, 30);
+    await poll(s);
+    await poll(s);
+    assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15, "start " + start);
+    s.sendNewest();
+    await settle();
+    await poll(s);
+    await poll(s);
+    assert.deepEqual(plain(fuel()), [
+      "Fuel and payload, SkyDemon's: fuel 113.6 L (30.0 gal); payload on 2 stations",
+    ]);
+  }
+});
+
+test("Sender: a tap's set-up while Load still reads back what it put in loads none, and says so, not that the pilot changed them", async () => {
+  const box = { route: NAV_ROUTE };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  // Load put in other fuel, and reads it back still.
+  let loaded = () => {};
+  s.loader.loading = new Promise((r) => {
+    loaded = r;
+  });
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 12;
+  values["FUEL TOTAL QUANTITY"] = 24;
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(plain(s.setupLines.get().filter((l) => /^Fuel/.test(l))), [
+    "Fuel and payload not loaded: the app was loading them just then, so what it put in stays",
+  ]);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 12);
+  assert.equal(s.setup.noRecord, false);
+  loaded();
+});
+
+test("Sender: what the aircraft holds is noted as a set again looks for its departure, so that a fuel change of the pilot's meanwhile stays at a tap after it", async () => {
+  const box = { route: NAV_ROUTE };
+  const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  await poll(s);
+  const release = holdDeparture(s.setup);
+  box.route = navSavedAgain(1, 20);
+  box.route.points = box.route.points.map((p, i) =>
+    i === 1 ? Object.assign({}, p, { levelFt: 5500 }) : p,
+  );
+  await poll(s);
+  assert.equal(s.setupsRunning, 1);
+  values["ENG COMBUSTION:1"] = 0;
+  await poll(s);
+  assert.notEqual(s.setup.loads, null);
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
+  values["FUEL TOTAL QUANTITY"] = 25;
+  release();
+  await settle();
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
+  const fuel = s.setupLines.get().filter((l) => /^Fuel/.test(l));
+  assert.equal(fuel.length, 1);
+  assert.match(
+    fuel[0],
+    /^Fuel and payload not loaded: you changed them since \(/,
+  );
+});
+
+test("Sender: fuel the pilot changed with the engines off but the parking brake off is theirs, at a tap after it, also right as the brake is set", async () => {
+  for (const pollAfterBrake of [true, false]) {
+    const box = { route: NAV_ROUTE };
+    const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+    summedTanks(values, 19.85);
+    await poll(s);
+    assert.deepEqual(fuelLines(s), [
+      "Fuel and payload not loaded: the engines run",
+    ]);
+    values["ENG COMBUSTION:1"] = 0;
+    values["BRAKE PARKING POSITION"] = 0;
+    await poll(s);
+    // Noted with the engines off: fuel burns no more.
+    assert.deepEqual(plain(s.setup.loads), { gallons: 39.7, lbs: 0 });
+    values["FUEL TANK LEFT MAIN QUANTITY"] = 7.5;
+    values["FUEL TANK RIGHT MAIN QUANTITY"] = 7.5;
+    await poll(s);
+    values["BRAKE PARKING POSITION"] = 1;
+    if (pollAfterBrake) {
+      await poll(s);
+    }
+    s.sendNewest();
+    await settle();
+    await poll(s);
+    await poll(s);
+    const why = "poll " + pollAfterBrake;
+    assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 7.5, why);
+    assert.deepEqual(
+      fuelLines(s),
+      [
+        "Fuel and payload not loaded: you changed them since (fuel 56.8 L, was 150.3 L)",
+      ],
+      why,
+    );
+    assert.equal(s.setup.noRecord, false, why);
+  }
+});
+
+test("Sender: a double tap, the second before the first's fuel was answered, loads, as do a route saved again and a tap after it", async () => {
+  const box = { route: NAV_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  // The waits of 10 s, e.g. of each set for its answer, all of them.
+  const answers = [];
+  Object.defineProperty(box.caught, 10000, {
+    set: (fn) => {
+      answers.push(fn);
+    },
+    get: () => answers[0],
+  });
+  const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  summedTanks(values, 19.85);
+  await poll(s);
+  values["ENG COMBUSTION:1"] = 0;
+  await poll(s);
+  assert.deepEqual(plain(s.setup.loads), { gallons: 39.7, lbs: 0 });
+  // The first tap's fuel is taken but not answered.
+  box.late = ["FUEL TANK LEFT MAIN QUANTITY"];
+  s.sendNewest();
+  await settle();
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.notEqual(s.setup.putting, null);
+  // Not noted meanwhile: the app's own load.
+  await poll(s);
+  assert.equal(s.setup.loads, null);
+  box.late = [];
+  s.sendNewest();
+  await settle();
+  for (const fn of answers.splice(0)) {
+    fn();
+  }
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(fuelLines(s), [
+    "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+  ]);
+  assert.equal(s.setup.noRecord, false);
+  assert.equal(s.setup.putting, null);
+  box.route = navSavedAgain(3, 30);
+  await poll(s);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15, s.loadReport);
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(fuelLines(s), [
+    "Fuel and payload, SkyDemon's: fuel 113.6 L (30.0 gal); payload on 2 stations",
+  ]);
+});
+
+test("Sender: fuel a set-up put in that the aircraft didn't take, putting its own back, isn't the pilot's: a route saved again and a tap after it load", async () => {
+  const box = { route: NAV_ROUTE, caught: {}, timers: [15000, 1000] };
+  const { s, values } = cockpitSender(box);
+  summedTanks(values, 19.85);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  // What it put in, and what it held right before, until the read back.
+  assert.deepEqual(plain(s.setup.loads), {
+    gallons: 20,
+    lbs: 352.7396192,
+    from: { gallons: 39.7, lbs: 0 },
+  });
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 19.85;
+  values["FUEL TANK RIGHT MAIN QUANTITY"] = 19.85;
+  box.timers.push(2000);
+  const fire = box.caught[2000];
+  delete box.caught[2000];
+  fire();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.match(s.setupStatus.get(), /not taken: fuel and payload$/);
+  assert.equal(s.loader.putIn, null);
+  // Noted anew, the aircraft's own.
+  assert.deepEqual(plain(s.setup.loads), { gallons: 39.7, lbs: 352.7396192 });
+  box.route = navSavedAgain(4, 30);
+  await poll(s);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
+  assert.equal(
+    s.loadReport,
+    "Fuel and payload loaded again at 01:00Z, changed in SkyDemon: fuel 113.6 L (30.0 gal); payload on 2 stations",
+  );
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(fuelLines(s), [
+    "Fuel and payload, SkyDemon's: fuel 113.6 L (30.0 gal); payload on 2 stations",
+  ]);
+});
+
+test("Sender: fuel or payload a set-up put in that the aircraft put its own back over, with a tap during its read back, isn't the pilot's: the tap loads; a change of the pilot's then stays", async () => {
+  for (const by of ["aircraft", "pilot", "payload"]) {
+    const box = { route: NAV_ROUTE, caught: {}, timers: [15000, 1000] };
+    const { s, values } = cockpitSender(box);
+    summedTanks(values, 19.85);
+    await poll(s);
+    assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+    assert.equal(typeof box.caught[2000], "function");
+    // During the read back: the aircraft's own fuel back, the pilot's,
+    // or the aircraft's own payload back, its fuel taken.
+    if (by === "payload") {
+      for (const key of Object.keys(values)) {
+        if (key.startsWith("PAYLOAD STATION WEIGHT:")) {
+          values[key] = 0;
+        }
+      }
+    } else {
+      const left = by === "pilot" ? 7.5 : 19.85;
+      values["FUEL TANK LEFT MAIN QUANTITY"] = left;
+      values["FUEL TANK RIGHT MAIN QUANTITY"] = left;
+    }
+    s.sendNewest();
+    await settle();
+    box.timers.push(2000);
+    const fire = box.caught[2000];
+    delete box.caught[2000];
+    fire();
+    await settle();
+    await poll(s);
+    await poll(s);
+    const why = "by " + by;
+    if (by === "pilot") {
+      assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 7.5, why);
+      assert.deepEqual(
+        fuelLines(s),
+        [
+          "Fuel and payload not loaded: you changed them since (fuel 56.8 L, was 75.7 L)",
+        ],
+        why,
+      );
+    } else {
+      assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10, why);
+      assert.deepEqual(
+        fuelLines(s),
+        [
+          "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+        ],
+        why,
+      );
+    }
+    assert.equal(s.setup.noRecord, false, why);
+  }
+});
+
+test("Sender: a pilot's change during a set-up's read back, kept by a tap, stays the pilot's, also once set back to what the aircraft held before the set-up", async () => {
+  const box = { route: NAV_ROUTE, caught: {}, timers: [15000, 1000] };
+  const { s, values } = cockpitSender(box);
+  summedTanks(values, 19.85);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  // During the read back: the pilot's 30 gal, then a tap.
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
+  values["FUEL TANK RIGHT MAIN QUANTITY"] = 15;
+  s.sendNewest();
+  await settle();
+  box.timers.push(2000);
+  const fire = box.caught[2000];
+  delete box.caught[2000];
+  fire();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(fuelLines(s), [
+    "Fuel and payload not loaded: you changed them since (fuel 113.6 L, was 75.7 L)",
+  ]);
+  // The pilot's back to what the aircraft held before the set-up: still
+  // the pilot's.
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 19.85;
+  values["FUEL TANK RIGHT MAIN QUANTITY"] = 19.85;
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 19.85);
+  assert.deepEqual(fuelLines(s), [
+    "Fuel and payload not loaded: you changed them since (fuel 150.3 L, was 75.7 L)",
+  ]);
+});
+
+test("Sender: a tap's set-up while a load again of a route saved again reads back loads none, and says the app was loading them", async () => {
+  const box = { route: NAV_ROUTE, caught: {}, timers: [15000, 2000] };
+  const { s, values } = cockpitSender(box);
+  summedTanks(values, 19.85);
+  await poll(s);
+  await poll(s);
+  assert.notEqual(s.loader.putIn, null);
+  box.route = navSavedAgain(5, 30);
+  await poll(s);
+  assert.ok(s.loader.loading && s.loader.again);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
+  s.sendNewest();
+  await settle();
+  await poll(s);
+  assert.deepEqual(fuelLines(s), [
+    "Fuel and payload not loaded: the app was loading them just then, so what it put in stays",
+  ]);
+  assert.equal(s.setup.noRecord, false);
+});
+
+test("Sender: a tap's set-up that would load none, as the route has no fuel or payload, says so, also where what the aircraft held wasn't noted", async () => {
+  const route = Object.assign({}, NAV_ROUTE, { loads: [] });
+  const box = { route };
+  const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  await poll(s);
+  const release = holdDeparture(s.setup);
+  s.sendNewest();
+  await settle();
+  values["ENG COMBUSTION:1"] = 0;
+  release();
+  await settle();
+  await poll(s);
+  assert.deepEqual(plain(s.setupLines.get().filter((l) => /^Fuel/.test(l))), [
+    "Fuel and payload not loaded: none in the route",
+  ]);
+  assert.equal(s.setup.noRecord, false);
+});
+
+test("Sender: a tap right as the engines stop, before a poll noted them off, loads the fuel and payload", async () => {
+  const box = { route: NAV_ROUTE };
+  const { s, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  await poll(s);
+  const before = values["FUEL TANK LEFT MAIN QUANTITY"];
+  values["ENG COMBUSTION:1"] = 0;
+  s.sendNewest();
+  await settle();
+  assert.equal(s.setup.noRecord, false);
+  assert.notEqual(values["FUEL TANK LEFT MAIN QUANTITY"], before);
+  assert.ok(
+    !s.setupLines.get().some((l) => l.startsWith("Fuel and payload not")),
+    s.setupLines.get().join("\n"),
+  );
+});
+
 test("Sender: tapped twice while the set-up waits for the avionics' power, the fuel and payload the pilot changed stay", async () => {
   const box = { route: NAV_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
   const { s, all, values } = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
@@ -13925,6 +14587,55 @@ test("Sender: after a lower simFlight, of a new session with MSFS, a restart in 
   assert.equal(s.flights, 2);
 });
 
+test("Sender: a set-up without a record of the fuel and payload is of its flight: in the next one, a tap loads them", async () => {
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, {
+      cockpitSetupDone: "Cockpit set: ALT 4500, HDG 093",
+      simFlight: 1,
+    }),
+    g1000: true,
+    avionics: "G3000",
+  };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  box.g1000 = false;
+  box.route = Object.assign({}, NAV_ROUTE, { simFlight: 1 });
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.equal(s.setup.noRecord, true);
+  // What a tap of this flight left, none of the next's.
+  s.setup.loadsBefore = { gallons: 1, lbs: 1 };
+  s.setup.loadsPut = null;
+  s.setup.tap = {
+    id: NAV_ROUTE.id,
+    renew: { before: null, loadsNot: "left over", put: null },
+    anew: true,
+  };
+  s.setup.ownBack.set("COM ACTIVE FREQUENCY:2", [124.85]);
+  // Restarted by the sim, the engine running: the set-up loads none.
+  values["ENG COMBUSTION:1"] = 1;
+  box.route = Object.assign({}, NAV_ROUTE, { simFlight: 2 });
+  assert.equal(await poll(s), 0);
+  await poll(s);
+  await poll(s);
+  assert.equal(s.setup.noRecord, false);
+  assert.equal(s.setup.loadsBefore, null);
+  assert.equal(s.setup.loadsPut, undefined);
+  assert.equal(s.setup.tap, null);
+  assert.equal(s.setup.ownBack.size, 0);
+  values["ENG COMBUSTION:1"] = 0;
+  await poll(s);
+  const before = values["FUEL TANK LEFT MAIN QUANTITY"];
+  s.sendNewest();
+  await settle();
+  assert.notEqual(values["FUEL TANK LEFT MAIN QUANTITY"], before);
+  assert.ok(
+    !s.setupLines.get().some((l) => l.startsWith("Fuel and payload not")),
+    s.setupLines.get().join("\n"),
+  );
+});
+
 test("Sender: a tap on Send while taxiing, after a route plugin set up and then failed to load the route, doesn't set up anew", async () => {
   const box = {
     route: Object.assign({}, NAV_ROUTE, {
@@ -13947,6 +14658,119 @@ test("Sender: a tap on Send while taxiing, after a route plugin set up and then 
   values["GROUND VELOCITY"] = 0;
   await poll(s);
   assert.deepEqual(plain(all), []);
+});
+
+test("Sender: a tap on Send after a route plugin's set-up, waiting for the avionics' power, gives up once the aircraft taxies: the plugin's set-up stays", async () => {
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, {
+      cockpitSetupDone: "Cockpit set: ALT 4500, HDG 093",
+    }),
+    g1000: true,
+    avionics: "G3000",
+    caught: {},
+    timers: [15000, 1000, 2000],
+  };
+  const { s, all, values, notes } = cockpitSender(box);
+  await poll(s);
+  box.g1000 = false;
+  box.route = NAV_ROUTE;
+  await poll(s);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(s);
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.ok(s.setup.waiting && s.setup.waiting.renew);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  values["GROUND VELOCITY"] = 10;
+  await poll(s);
+  stable(box);
+  await poll(s);
+  assert.equal(notes[notes.length - 1], "Cockpit not set up anew: taxiing");
+  values["GROUND VELOCITY"] = 0;
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(plain(all), []);
+});
+
+test("Sender: a tap on Send after a set-up gives up as the aircraft taxies, or the set-up is turned off, while it looks for its departure: what was set up stays", async () => {
+  for (const late of ["taxiing", "off"]) {
+    const box = { route: NAV_ROUTE };
+    const t = cockpitSender(box);
+    await poll(t.s);
+    const first = plain(t.all);
+    assert.deepEqual(comEvents(t.all), COM_EVENTS);
+    const state = t.s.setup.state;
+    // The tap's look for its departure holds until released.
+    let release = () => {};
+    const held = new Promise((r) => {
+      release = r;
+    });
+    const setup = t.s.setup;
+    const withDeparture = setup.withDeparture.bind(setup);
+    setup.withDeparture = (w) => held.then(() => withDeparture(w));
+    t.s.sendNewest();
+    await settle();
+    assert.ok(setup.lookingAnew, late);
+    if (late === "taxiing") {
+      t.values["GROUND VELOCITY"] = 10;
+    } else {
+      t.s.setup.on = false;
+    }
+    release();
+    await settle();
+    const why = late === "taxiing" ? "taxiing" : "the set-up is off";
+    assert.ok(
+      t.logged.log.includes(
+        "[SkyDemonConnect] cockpit set-up for Aa - Bb not started over: " +
+          why +
+          "; what was set up stays",
+      ),
+      late + "\n" + t.logged.log.join("\n"),
+    );
+    assert.equal(t.s.setup.waiting, null, late);
+    assert.equal(t.s.setup.state, state, late);
+    assert.notEqual(t.s.setup.applied, null, late);
+    t.values["GROUND VELOCITY"] = 0;
+    t.s.setup.on = true;
+    await poll(t.s);
+    await poll(t.s);
+    assert.deepEqual(plain(t.all), first, late);
+  }
+});
+
+test("cockpit set-up: starting over forgets what was set up and the set again waiting, and takes the tap's fuel and payload", async () => {
+  const { s } = cockpitSender({ route: NAV_ROUTE });
+  await poll(s);
+  const setup = s.setup;
+  assert.notEqual(setup.applied, null);
+  setup.againFor = { w: { route: NAV_ROUTE }, current: () => true };
+  setup.againWhy = "taxiing";
+  const generation = setup.generation;
+  const before = { gallons: 20, lbs: 170 };
+  setup.startOver({ before, loadsNot: "", put: null });
+  assert.equal(setup.applied, null);
+  assert.equal(setup.againFor, null);
+  assert.equal(setup.againWhy, "");
+  assert.equal(setup.generation, generation + 1);
+  assert.equal(setup.loadsBefore, before);
+  assert.equal(setup.loadsPut, null);
+});
+
+test("Sender: a tap's set-up waiting for the avionics' power says so in the log once", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  const t = autopilotSender(box);
+  await poll(t.s);
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(t.s);
+  t.s.sendNewest();
+  await settle();
+  await poll(t.s);
+  await poll(t.s);
+  await poll(t.s);
+  const said =
+    "[SkyDemonConnect] cockpit set-up for Aa - Bb waits for the avionics' power to start over; what was set up stays until then";
+  assert.equal(t.logged.log.filter((l) => l === said).length, 1);
 });
 
 test("cockpit set-up: the late read again of a set-up started over with a tap, or of a flight the sim restarted, sets and tells nothing", async () => {
@@ -14559,6 +15383,40 @@ test("Sender: Load while a tap's set-up waits for the avionics' power is no chan
   assert.match(lines, /Fuel and payload/);
   assert.doesNotMatch(lines, /you changed them since/);
   assert.equal(s.loadNeeded(), null);
+});
+
+test("Sender: a tap on Send before any set-up, after Load, keeps the fuel the pilot changed since", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  const { s, values } = autopilotSender(box);
+  values["ENG COMBUSTION:1"] = 0;
+  values["BRAKE PARKING POSITION"] = 1;
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(s);
+  await settle();
+  assert.ok(s.setup.waiting);
+  assert.equal(s.setup.over, false);
+  await s.loadNewest();
+  await settle();
+  assert.ok(s.loader.putIn);
+  // The pilot's own fuel, then a tap.
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
+  values["FUEL TOTAL QUANTITY"] = 25;
+  s.sendNewest();
+  await settle();
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(s);
+  const fire = box.caught[5000];
+  delete box.caught[5000];
+  if (fire) {
+    fire();
+  }
+  await poll(s);
+  await settle();
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
+  assert.match(
+    s.setupLines.get().join("\n"),
+    /Fuel and payload not loaded: you changed them since/,
+  );
 });
 
 test("Sender: simFlight is of the answer: the same route stays shown as it comes and goes", async () => {
