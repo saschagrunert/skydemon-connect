@@ -142,35 +142,14 @@ and what to avoid: see
 with MSFS. When you
 [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
 attach the log it opens, usually `SkyDemonConnect.log`, and
-`SkyDemonConnect.crash.log` if a balloon named it. The most common
-problems:
+`SkyDemonConnect.crash.log` if a balloon named it.
 
-- **I don't see the tray icon:** Windows 11 hides new icons at first.
-  Click ^ at the right of the taskbar; to keep it in view, drag it from
-  there onto the taskbar.
-- **Windows warns of the exe, or it disappeared:** it isn't signed, so
-  SmartScreen asks first, and an antivirus may quarantine it, see
-  [Windows warnings](docs/install.md#windows-warnings).
-- **The icon is green, but SkyDemon shows no position:** in SkyDemon,
-  choose **Go Flying → Connect to X-Plane**, on each device, and close
-  any other simulator bridge. A firewall in security software may block
-  it: allow `SkyDemonConnect.exe` there.
-- **The tablet gets nothing:** it must be on the same network as the PC,
-  not a guest Wi-Fi, and without a VPN in the way; on an iPad or iPhone,
-  turn SkyDemon on in Settings → Privacy & Security → Local Network. See
-  [Tablets and phones](#tablets-and-phones).
-- **The G1000, G3000 or G3X Touch doesn't get the route:** if MSFS
-  hasn't restarted since SkyDemonConnect first started, restart it once.
-  The aircraft needs one of the avionics in
-  [Which aircraft get the route?](#which-aircraft-get-the-route), and
-  the route must be saved in SkyDemon on this PC. It loads by itself
-  only [at the route's start](docs/routes.md#at-the-routes-start); one
-  saved before the flight needs saving again, see
-  [more](docs/troubleshooting.md#common-problems).
-
-These and more problems, by feature, the rarer ones, and what the MFD
-and the EFB app say are in
-[docs/troubleshooting.md](docs/troubleshooting.md).
+The common problems, e.g. a tray icon Windows 11 hides, a Windows
+warning, no position in SkyDemon, a tablet that gets nothing, or
+avionics that don't get the route, are in
+[Common problems](docs/troubleshooting.md#common-problems); the rarer
+ones, those by feature, and what the MFD and the EFB app say are on the
+same page.
 
 ## Questions
 
@@ -300,11 +279,10 @@ accounts. It sends only this, for the features you use:
   and with the EFB app's **Create SkyDemon aircraft** once a SimBrief
   user is set up, your SimBrief username or pilot ID, to
   [SimBrief](https://www.simbrief.com); with a SimBrief user set up, also
-  as it starts, as MSFS connects, every minute and more often after
-  **Plan in SimBrief** and as the EFB app starts a flight, and with
-  **Check SimBrief now** in the tray menu, to
-  [import new plans](docs/simbrief.md#new-plans-by-themselves), unless
-  **Import new SimBrief plans** is off.
+  by itself, when
+  [New plans by themselves](docs/simbrief.md#new-plans-by-themselves)
+  says, and with **Check SimBrief now** in the tray menu, to import new
+  plans, unless **Import new SimBrief plans** is off.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked;
   SimBrief's also with the aircraft's registration and passenger count.

@@ -4,7 +4,9 @@
 # SDK installer that SimConnect.dll comes from, and the GeoNames download
 # of places.bin.gz, with their SHA-256 where there is one to pin. TAG is
 # the release's, REPO the repository, owner/name, and GEONAMES_SHA256 the
-# SHA-256 of the GeoNames download. Run in the checkout.
+# SHA-256 of the GeoNames download. Run in the checkout. The document's
+# namespace is the run's, as SPDX wants one per document and without a #:
+# a re-run, of another day's GeoNames data, makes another.
 set -eo pipefail
 
 var() { sed -n "s/^$1 = //p" Makefile; }
@@ -20,6 +22,7 @@ jq -n --arg tag "$TAG" --arg repo "$REPO" --arg go "$go" \
   --arg sdk "$sdk" --arg sdkSHA "$sdk_sha" --arg dllSHA "$dll_sha" \
   --arg sdkURL "https://sdk.flightsimulator.com/msfs2024/files/installers/$sdk/MSFS2024_SDK_Core_Installer_$sdk.zip" \
   --arg geonamesURL "$geonames" --arg geonamesSHA "$GEONAMES_SHA256" \
+  --arg run "${GITHUB_RUN_ID:-local-$(date -u +%s)}-${GITHUB_RUN_ATTEMPT:-1}" \
   --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
   def pkg($id; $name; $version; $url): {SPDXID: ("SPDXRef-" + $id), name: $name,
     versionInfo: $version, downloadLocation: $url, filesAnalyzed: false};
@@ -27,7 +30,7 @@ jq -n --arg tag "$TAG" --arg repo "$REPO" --arg go "$go" \
   {
     spdxVersion: "SPDX-2.3", dataLicense: "CC0-1.0", SPDXID: "SPDXRef-DOCUMENT",
     name: ("SkyDemonConnect-" + $tag),
-    documentNamespace: ("https://github.com/" + $repo + "/releases/tag/" + $tag + "#sbom"),
+    documentNamespace: ("https://github.com/" + $repo + "/releases/tag/" + $tag + "/sbom-" + $run),
     creationInfo: {created: $created, creators: ["Tool: release.yml"]},
     packages: [
       pkg("app"; "SkyDemonConnect"; $tag; "https://github.com/" + $repo),

@@ -413,7 +413,9 @@ jobs:
   # The workflows, with actionlint of tools/go.mod, which runs the
   # Makefile's pinned shellcheck on their run steps, not the runner's,
   # which an image update could change under unrelated pull requests, and
-  # that shellcheck on the scripts in tools/ci they run.
+  # that shellcheck on the scripts in tools/ci they run. make -n zizmor
+  # runs no container but reads the zizmor job's version as make zizmor
+  # does, and fails where tools/zizmor/Containerfile's image isn't it.
   actionlint:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -427,6 +429,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: make actionlint
+      - run: make -n zizmor >/dev/null
 
   tidy:
     if: github.event_name != 'schedule'
@@ -443,7 +446,8 @@ jobs:
       - run: make verify-tidy
 
   # Neither this nor zizmor for a release, see workflow_call. make typos,
-  # as locally, of the Makefile's pinned typos: Go names the platform.
+  # as locally, of the Makefile's pinned typos: the runner's own Go names
+  # the platform, as GOTOOLCHAIN=local lets any Go do, without setup-go.
   typos:
     if: github.event_name != 'schedule' && !inputs.release
     runs-on: ubuntu-latest
@@ -452,10 +456,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
       - run: make typos
 
   # The workflows and Dependabot's config, audited by zizmor for template

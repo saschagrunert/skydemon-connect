@@ -9,11 +9,40 @@
   }
 
   /**
+   * What of read, a signature of the FMS's primary flight plan, gives of
+   * fms: null where reading the plan throws, as the FMS can't say then
+   * either, so that no load that went through is told as failed for it.
+   * Logged, by what it reads.
+   * @template T
+   * @param {(fms: Fms) => T} read
+   * @param {Fms} fms
+   * @param {string} what
+   * @returns {T | null}
+   */
+  function signed(read, fms, what) {
+    try {
+      return read(fms);
+    } catch (e) {
+      console.error("[SkyDemonConnect] " + what + " not read: " + errorText(e));
+      return null;
+    }
+  }
+
+  /**
    * The primary flight plan's legs, by their fixes, to tell a change by,
-   * or null where the FMS can't say.
+   * or null where the FMS can't say, also where reading it throws.
    * @param {Fms} fms
    */
   function planSignature(fms) {
+    return signed(planLegs, fms, "flight plan's legs");
+  }
+
+  /**
+   * What of fms's primary flight plan planSignature tells, where reading
+   * it doesn't throw.
+   * @param {Fms} fms
+   */
+  function planLegs(fms) {
     const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
     if (!fpl || typeof fpl.legs !== "function") {
       return null;
@@ -38,11 +67,20 @@
    * Direct-To to a leg of it, see DIRECT_TO, nor a hold at one of its
    * points, nor a discontinuity. departureEnd is the fix the departure
    * ends at, arrivalStart the one the arrival, else the approach, starts
-   * at, "" without. null where the FMS can't say, or the plan has none
-   * of these.
+   * at, "" without. null where the FMS can't say, also where reading it
+   * throws, or the plan has none of these.
    * @param {Fms} fms
    */
   function routeSignature(fms) {
+    return signed(routeLegs, fms, "flight plan's route");
+  }
+
+  /**
+   * What of fms's primary flight plan routeSignature tells, where reading
+   * it doesn't throw.
+   * @param {Fms} fms
+   */
+  function routeLegs(fms) {
     const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
     const types = sdk.FlightPlanSegmentType;
     if (!fpl || typeof fpl.segmentsOfType !== "function" || !types) {

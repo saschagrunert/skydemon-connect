@@ -219,6 +219,32 @@
   }
 
   /**
+   * An empty route of the framework's FlightPlanRouteUtils with route's
+   * header, as the EFB app sends routes and the route plugin's v2 loads
+   * them, as the EFB does: departure and destination the airports'
+   * facilities given, none for one not given, the cruise altitude the
+   * route's highest level, see highest, unless it has none, and whether
+   * it is VFR. The route loaders read neither altitude nor VFR now.
+   * @param {ServerRoute} route
+   */
+  function routeHeader(route, departure, destination) {
+    const r = sdk.FlightPlanRouteUtils.emptyRoute();
+    if (departure) {
+      r.departureAirport = departure.icaoStruct;
+    }
+    if (destination) {
+      r.destinationAirport = destination.icaoStruct;
+    }
+    const cruise = highest(route);
+    const cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
+    if (cruiseAltitude) {
+      r.cruiseAltitude = cruiseAltitude;
+    }
+    r.isVfr = !!route.vfr;
+    return r;
+  }
+
+  /**
    * An airport's elevation in feet, or NaN: the highest of its own and its
    * runways', as older facilities have none of their own, and one missing
    * may be 0.

@@ -34,7 +34,11 @@ tools/go.mod `make verify-tidy`.
 lists the targets and what each needs; `make help` lists all of them.
 The plugin's two scripts are made of the fragments in
 `internal/plugin/src`: edit those and run `go generate ./internal/plugin`,
-see [the layout](docs/development.md#build-test-and-release).
+see [the layout](docs/development.md#build-test-and-release). A change to
+the EFB app's page, its HTML, styles or texts, also needs
+`make screenshots` (podman), which renders the images in
+`docs/images/efb` anew: commit those it changes, as CI fails on any
+difference.
 
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
 no dependencies; please keep it that way. CI also checks spelling with

@@ -90,16 +90,25 @@
       }
 
       // 404: no route saved yet, or why there is none. An answer that
-      // can't be read leaves the route shown as it is.
+      // can't be read leaves the route as it is, so a send of it ending
+      // meanwhile says so and a set-up waiting for it stays, but offers
+      // nothing to do with it until the next that can: a tap would act on
+      // the route before, which may no longer be the newest.
       let answer;
       try {
         answer = routeOf(resp, asked.body);
       } catch (e) {
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+        this.unreadable = true;
+        this.canSend.set(false);
+        this.canLoad.set(false);
+        this.canFile.set(false);
         this.status.set("SkyDemonConnect's route can't be read");
         this.sent.set(false);
+        this.refreshPage();
         return POLL_MS;
       }
+      this.unreadable = false;
       this.importer.takeIn(answer.imported);
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
@@ -188,6 +197,9 @@
       this.tracking = false;
       this.live.set(null);
       this.withdraw();
+      // Nor does a route wait for its start or the aircraft's position:
+      // the next flight's offer takes it anew.
+      this.waiting = null;
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
@@ -482,7 +494,8 @@
       const d = this.details.get();
       const route = this.route;
       this.canLoad.set(
-        !!route &&
+        !this.unreadable &&
+          !!route &&
           !!d &&
           d.route.id === route.id &&
           (d.route.loads || []).length > 0 &&
@@ -496,7 +509,7 @@
      * @param {ServerRoute | null} route
      */
     show(route) {
-      const key = route ? JSON.stringify(route) : "";
+      const key = routeKey(route);
       const again = this.showAgainAt > 0 && Date.now() >= this.showAgainAt;
       if (key === this.shown && !again) {
         if (route && onGround()) {
@@ -649,13 +662,14 @@
      * its lookup failed, now done, if it is still the newest and the
      * aircraft still at its start: see offer. Called once its lookup is
      * done, and with each answer after, as SkyDemonConnect may not have
-     * answered then: without its answer, there is no newest route to
-     * tell by, and the resend waits for it. Not between flights, as a
-     * lookup ends after the flight was left: the next sends anew.
+     * answered then: without its answer, or with one that can't be read,
+     * there is no newest route to tell by, and the resend waits for the
+     * next that can. Not between flights, as a lookup ends after the
+     * flight was left: the next sends anew.
      * @param {ServerRoute} route
      */
     resend(route) {
-      if (this.away || !inFlight()) {
+      if (this.away || !inFlight() || this.unreadable) {
         return;
       }
       const facs = this.facs;

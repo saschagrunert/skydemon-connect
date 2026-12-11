@@ -346,6 +346,9 @@
   // aircraft once in as long.
   const AIRCRAFT_MS = 60000;
   const CREATE_AGAIN_MS = 5000;
+  // What the page says of a tap on Load while the fuel and payload are
+  // loaded again by themselves, as changed in SkyDemon.
+  const LOADING_AGAIN_TEXT = "Being loaded again, as changed in SkyDemon";
   // How long importing the latest SimBrief plan may take: SkyDemonConnect
   // asks SimBrief and saves the route, within routeserver.ImportWait,
   // which this is longer than, as contract_internal_test.go checks.
@@ -1476,6 +1479,32 @@
   }
 
   /**
+   * An empty route of the framework's FlightPlanRouteUtils with route's
+   * header, as the EFB app sends routes and the route plugin's v2 loads
+   * them, as the EFB does: departure and destination the airports'
+   * facilities given, none for one not given, the cruise altitude the
+   * route's highest level, see highest, unless it has none, and whether
+   * it is VFR. The route loaders read neither altitude nor VFR now.
+   * @param {ServerRoute} route
+   */
+  function routeHeader(route, departure, destination) {
+    const r = sdk.FlightPlanRouteUtils.emptyRoute();
+    if (departure) {
+      r.departureAirport = departure.icaoStruct;
+    }
+    if (destination) {
+      r.destinationAirport = destination.icaoStruct;
+    }
+    const cruise = highest(route);
+    const cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
+    if (cruiseAltitude) {
+      r.cruiseAltitude = cruiseAltitude;
+    }
+    r.isVfr = !!route.vfr;
+    return r;
+  }
+
+  /**
    * An airport's elevation in feet, or NaN: the highest of its own and its
    * runways', as older facilities have none of their own, and one missing
    * may be 0.
@@ -2333,6 +2362,36 @@
   }
   // ---- end shared: facilities ----
 
+  // The fields of SkyDemonConnect's answer that are of the answer, not of
+  // the route, which change from answer to answer, e.g. what the route
+  // plugin's set-up says while it waits for the avionics' power: see
+  // routeKey.
+  const ANSWER_FIELDS = [
+    "cockpitSetup",
+    "cockpitSetupDone",
+    "cockpitSetupState",
+    "simbriefImported",
+    "notices",
+  ];
+
+  /**
+   * What tells route from another as the page shows it: route without
+   * ANSWER_FIELDS, as JSON, "" for none. Copied by JSON, which reads
+   * every key, not by listing them, as the contract's test has it.
+   * @param {ServerRoute | null} route
+   */
+  function routeKey(route) {
+    if (!route) {
+      return "";
+    }
+    /** @type {Record<string, unknown>} */
+    const own = JSON.parse(JSON.stringify(route));
+    for (const field of ANSWER_FIELDS) {
+      delete own[field];
+    }
+    return JSON.stringify(own);
+  }
+
   /**
    * The highest level of the route's legs, in feet: see highest.
    * @param {ServerRoute} route
@@ -2352,24 +2411,19 @@
    */
   function avionicsRoute(route, facs, idents) {
     const R = sdk.FlightPlanRouteUtils;
-    const r = R.emptyRoute();
     let first = 0;
     let last = route.points.length - 1;
+    let departure = null;
+    let destination = null;
     if (route.points[first].aerodrome && facs[first]) {
-      r.departureAirport = facs[first].icaoStruct;
+      departure = facs[first];
       first++;
     }
     if (last >= first && route.points[last].aerodrome && facs[last]) {
-      r.destinationAirport = facs[last].icaoStruct;
+      destination = facs[last];
       last--;
     }
-
-    const cruise = highest(route);
-    const cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
-    if (cruiseAltitude) {
-      r.cruiseAltitude = cruiseAltitude;
-    }
-    r.isVfr = !!route.vfr;
+    const r = routeHeader(route, departure, destination);
 
     for (let i = first; i <= last; i++) {
       const leg = R.emptyEnrouteLeg();
@@ -5968,6 +6022,34 @@
   }
 
   /**
+   * Calls fn with each read again of told that told something, see
+   * CockpitSetup.recheck, in turn as each comes, with the one before it,
+   * as the route plugin and the EFB app say them. A failure of fn is
+   * logged, after what, not left unhandled, and the read again after it
+   * still comes.
+   * @param {SetupTold} told
+   * @param {(later: SetupTold, was: SetupTold) => void} fn
+   * @param {string} what
+   */
+  function eachLater(told, fn, what) {
+    /** @type {(was: SetupTold) => void} */
+    const follow = (was) => {
+      was.later
+        .then((later) => {
+          if (!later) {
+            return;
+          }
+          follow(later);
+          fn(later, was);
+        })
+        .catch((e) => {
+          console.error("[SkyDemonConnect] " + what + ": " + errorText(e));
+        });
+    };
+    follow(told);
+  }
+
+  /**
    * lines, of what a cockpit set-up does or did, with line, of the
    * arrival presets, see CockpitSetup.arrive, last, in place of one
    * before: without empty lines. With max, as one text, see
@@ -8644,21 +8726,25 @@
       /** @type {Subject<AircraftResult | null>} */
       this.result = sdk.Subject.create(null);
       // running is the request running, null without; madeAt when one
-      // last made an aircraft, in milliseconds since 1970.
+      // last made an aircraft, in milliseconds since 1970, and madeText
+      // what the page said of it.
       this.running = null;
       this.madeAt = 0;
+      this.madeText = "";
     }
 
     /**
      * Asks SkyDemonConnect to make the aircraft, unless a tap before is
-     * asking, or made it within CREATE_AGAIN_MS: a second tap does
-     * nothing.
+     * asking, or made it within CREATE_AGAIN_MS: a second tap asks
+     * nothing, and then says when it was made, so that the tap shows it
+     * was taken.
      */
     create() {
       if (this.running) {
         return this.running;
       }
       if (Date.now() - this.madeAt < CREATE_AGAIN_MS) {
+        this.status.set(this.madeText + ": see the file there");
         return Promise.resolve();
       }
       const done = () => {
@@ -8719,7 +8805,8 @@
         }
         this.result.set(made);
         this.madeAt = Date.now();
-        this.status.set("Created on the PC at " + zuluNow());
+        this.madeText = "Created on the PC at " + zuluNow();
+        this.status.set(this.madeText);
       } catch (e) {
         this.status.set(
           "Not created (" +
@@ -9080,15 +9167,21 @@
       this.loading = null;
       /** @type {{ key: string, held: { gallons: number, lbs: number } } | null} */
       this.putIn = null;
+      // again: the load running is a load again, see loadAgain.
+      this.again = false;
     }
 
     /**
      * Loads route's fuel and payload into flight, as Load does, unless a
-     * load still runs: a tap while it loads loads nothing more. route is
-     * null without one the page shows.
+     * load still runs: a tap while it loads loads nothing more, and, while
+     * a load again runs, which says nothing until it is done, says so.
+     * route is null without one the page shows.
      * @param {ServerRoute | null} route
      */
     loadNewest(route, flight) {
+      if (route && this.loading && this.again) {
+        this.say(LOADING_AGAIN_TEXT);
+      }
       if (!route || this.loading) {
         return this.loading || Promise.resolve();
       }
@@ -9175,7 +9268,7 @@
         if (this.flight() !== flight) {
           return "";
         }
-        const loaded = loadedParts(plan);
+        const loaded = reading(() => loadedParts(plan));
         const text =
           (loaded.ok
             ? "Fuel and payload loaded again at "
@@ -9198,15 +9291,31 @@
         );
         return text;
       })().catch((e) => {
-        console.error(
-          "[SkyDemonConnect] fuel and payload not loaded again: " +
-            errorText(e),
-        );
+        // Logged by pilotText, as by Load, with what it means below.
+        const text =
+          "Fuel and payload not loaded again (" +
+          pilotText(
+            e,
+            e && e.reading ? READ_ERROR_TEXT : OWN_ERROR_TEXT,
+            "MSFS didn't answer",
+          ) +
+          ")";
+        console.error("[SkyDemonConnect] " + text);
+        // A tap on Load meanwhile was told it loads again: it didn't.
+        if (this.status.get() === LOADING_AGAIN_TEXT) {
+          this.say(text);
+        }
         return "";
       });
       const done = () => {
         this.loading = null;
+        this.again = false;
+        // Nor stays it told once the flight was left meanwhile.
+        if (this.status.get() === LOADING_AGAIN_TEXT) {
+          this.say("");
+        }
       };
+      this.again = true;
       this.loading = run.then(done, done);
       return run;
     }
@@ -9447,6 +9556,9 @@
       // what the page says once it is down, null while it answers.
       this.failures = 0;
       this.failing = null;
+      // unreadable: SkyDemonConnect's last answer couldn't be read, which
+      // offers nothing to do with the route until one can, see pollOnce.
+      this.unreadable = false;
       // pollTimer is the next poll's timer, null without; polling while a
       // poll asks, and pollAgain when pollNow asked meanwhile.
       /** @type {ReturnType<typeof setTimeout> | null} */
@@ -10019,16 +10131,25 @@
       }
 
       // 404: no route saved yet, or why there is none. An answer that
-      // can't be read leaves the route shown as it is.
+      // can't be read leaves the route as it is, so a send of it ending
+      // meanwhile says so and a set-up waiting for it stays, but offers
+      // nothing to do with it until the next that can: a tap would act on
+      // the route before, which may no longer be the newest.
       let answer;
       try {
         answer = routeOf(resp, asked.body);
       } catch (e) {
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+        this.unreadable = true;
+        this.canSend.set(false);
+        this.canLoad.set(false);
+        this.canFile.set(false);
         this.status.set("SkyDemonConnect's route can't be read");
         this.sent.set(false);
+        this.refreshPage();
         return POLL_MS;
       }
+      this.unreadable = false;
       this.importer.takeIn(answer.imported);
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
@@ -10117,6 +10238,9 @@
       this.tracking = false;
       this.live.set(null);
       this.withdraw();
+      // Nor does a route wait for its start or the aircraft's position:
+      // the next flight's offer takes it anew.
+      this.waiting = null;
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
@@ -10411,7 +10535,8 @@
       const d = this.details.get();
       const route = this.route;
       this.canLoad.set(
-        !!route &&
+        !this.unreadable &&
+          !!route &&
           !!d &&
           d.route.id === route.id &&
           (d.route.loads || []).length > 0 &&
@@ -10425,7 +10550,7 @@
      * @param {ServerRoute | null} route
      */
     show(route) {
-      const key = route ? JSON.stringify(route) : "";
+      const key = routeKey(route);
       const again = this.showAgainAt > 0 && Date.now() >= this.showAgainAt;
       if (key === this.shown && !again) {
         if (route && onGround()) {
@@ -10578,13 +10703,14 @@
      * its lookup failed, now done, if it is still the newest and the
      * aircraft still at its start: see offer. Called once its lookup is
      * done, and with each answer after, as SkyDemonConnect may not have
-     * answered then: without its answer, there is no newest route to
-     * tell by, and the resend waits for it. Not between flights, as a
-     * lookup ends after the flight was left: the next sends anew.
+     * answered then: without its answer, or with one that can't be read,
+     * there is no newest route to tell by, and the resend waits for the
+     * next that can. Not between flights, as a lookup ends after the
+     * flight was left: the next sends anew.
      * @param {ServerRoute} route
      */
     resend(route) {
-      if (this.away || !inFlight()) {
+      if (this.away || !inFlight() || this.unreadable) {
         return;
       }
       const facs = this.facs;
@@ -10693,18 +10819,26 @@
       );
       // By its name once its airports are known, unless withdrawn by then.
       this.offering = route.id;
-      return this.named(route).then((name) => {
-        if (this.offering === route.id) {
-          this.offering = null;
-          this.offered = this.notify(
-            "New SkyDemon route " +
-              name +
-              ": open SkyDemonConnect and tap Send to avionics to load it",
-            "info",
-            "SkyDemon route",
+      return this.named(route)
+        .then((name) => {
+          if (this.offering === route.id) {
+            this.offering = null;
+            this.offered = this.notify(
+              "New SkyDemon route " +
+                name +
+                ": open SkyDemonConnect and tap Send to avionics to load it",
+              "info",
+              "SkyDemon route",
+            );
+          }
+        })
+        .catch((e) => {
+          // A fault of the page's: logged, not left unhandled, as no
+          // caller waits for it.
+          console.error(
+            "[SkyDemonConnect] new route not notified: " + errorText(e),
           );
-        }
-      });
+        });
     }
 
     /**
@@ -10955,14 +11089,14 @@
      * the flight it was sent in, as the lookup may have taken a minute or
      * more; by itself, auto, only while it is the newest, the G1000
      * doesn't load the routes and the aircraft is at its start. Without
-     * SkyDemonConnect's answer meanwhile, one by itself waits for it: see
-     * resend. Logs why not.
+     * SkyDemonConnect's answer meanwhile, or with one that can't be read,
+     * one by itself waits for the next that can: see resend. Logs why not.
      */
     stillGoes(route, auto, flight) {
       let why = "";
       if (this.flight !== flight) {
         why = "it was for the flight before";
-      } else if (auto && !this.route) {
+      } else if (auto && (!this.route || this.unreadable)) {
         this.resendId = route.id;
         return false;
       } else if (auto && this.route && this.route.id !== route.id) {
@@ -11051,36 +11185,25 @@
               told.failed.length > 0,
             );
           }
-          // Each read again that told something, in turn.
-          /** @type {(was: SetupTold) => void} */
-          const follow = (was) => {
-            was.later
-              .then((later) => {
-                if (!later) {
-                  return;
-                }
-                follow(later);
-                if (
-                  this.flight === flight &&
-                  this.setupShownFor === later.route.id
-                ) {
-                  this.showSetup(
-                    setupText(later.parts, later.failed, at, later.again),
-                    later.lines,
-                    later.route.id,
-                    later.failed.length > 0,
-                  );
-                }
-              })
-              .catch((e) => {
-                // A fault of the page's: logged, not left unhandled.
-                console.error(
-                  "[SkyDemonConnect] cockpit set-up read again, not shown: " +
-                    errorText(e),
+          // Each read again that told something, in turn; a fault of the
+          // page's is logged.
+          eachLater(
+            told,
+            (later) => {
+              if (
+                this.flight === flight &&
+                this.setupShownFor === later.route.id
+              ) {
+                this.showSetup(
+                  setupText(later.parts, later.failed, at, later.again),
+                  later.lines,
+                  later.route.id,
+                  later.failed.length > 0,
                 );
-              });
-          };
-          follow(told);
+              }
+            },
+            "cockpit set-up read again, not shown",
+          );
         })
         .catch((e) => {
           // A set-up that failed says so in its state already, see

@@ -50,6 +50,9 @@
   // aircraft once in as long.
   const AIRCRAFT_MS = 60000;
   const CREATE_AGAIN_MS = 5000;
+  // What the page says of a tap on Load while the fuel and payload are
+  // loaded again by themselves, as changed in SkyDemon.
+  const LOADING_AGAIN_TEXT = "Being loaded again, as changed in SkyDemon";
   // How long importing the latest SimBrief plan may take: SkyDemonConnect
   // asks SimBrief and saves the route, within routeserver.ImportWait,
   // which this is longer than, as contract_internal_test.go checks.

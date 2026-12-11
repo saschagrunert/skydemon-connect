@@ -32,11 +32,10 @@ release, so please check with the latest one.
   flight plan form or SimBrief's dispatch page when asked, see
   [The route server](#the-route-server).
 - When you click **Import latest SimBrief plan**, or tap it in the
-  EFB app, and, with a SimBrief user set up, as it starts, as MSFS
-  connects, every minute, with MSFS running or not, and more often for
-  a while after **Plan in SimBrief** or as the EFB app starts a flight,
-  to import a new plan by itself unless **Import new SimBrief plans** is
-  off, it
+  EFB app, and, with a SimBrief user set up, by itself, when
+  [New plans by themselves](docs/simbrief.md#new-plans-by-themselves)
+  says, with MSFS running or not, to import a new plan unless
+  **Import new SimBrief plans** is off, it
   sends your SimBrief username or pilot ID, from
   `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), gets your latest
   plan back and saves it in SkyDemon's Routes folder as

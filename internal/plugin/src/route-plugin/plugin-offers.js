@@ -479,7 +479,16 @@
         confirmButtonText: "LOAD",
         rejectButtonText: "KEEP",
       };
-      const dialog = views.open(G1000_DIALOG, true).setInput(this.dialogInput);
+      let dialog;
+      try {
+        dialog = views.open(G1000_DIALOG, true).setInput(this.dialogInput);
+      } catch (e) {
+        // Not asked: nothing pending, as no answer comes.
+        if (this.asked === seq) {
+          this.pending = null;
+        }
+        throw e;
+      }
       this.dialog = dialog;
       // The G1000 has one MessageDialog for all its questions: the handlers
       // go with the first answer, or when it is closed with CLR, which
@@ -537,11 +546,20 @@
       const ask = /** @type {(text: string) => Promise<boolean>} */ (
         this.avionics.ask
       );
-      const answer = ask(
-        "Load the SkyDemon route " +
-          this.nameOf(route) +
-          "?\nIt replaces the active flight plan.",
-      );
+      let answer;
+      try {
+        answer = ask(
+          "Load the SkyDemon route " +
+            this.nameOf(route) +
+            "?\nIt replaces the active flight plan.",
+        );
+      } catch (e) {
+        // Not asked: nothing pending, as no answer comes.
+        if (this.asked === seq) {
+          this.pending = null;
+        }
+        throw e;
+      }
       const done = () => {
         const latest = this.asked === seq ? this.pending : null;
         if (this.asked === seq) {

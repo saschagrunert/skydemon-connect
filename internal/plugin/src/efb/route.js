@@ -1,3 +1,33 @@
+  // The fields of SkyDemonConnect's answer that are of the answer, not of
+  // the route, which change from answer to answer, e.g. what the route
+  // plugin's set-up says while it waits for the avionics' power: see
+  // routeKey.
+  const ANSWER_FIELDS = [
+    "cockpitSetup",
+    "cockpitSetupDone",
+    "cockpitSetupState",
+    "simbriefImported",
+    "notices",
+  ];
+
+  /**
+   * What tells route from another as the page shows it: route without
+   * ANSWER_FIELDS, as JSON, "" for none. Copied by JSON, which reads
+   * every key, not by listing them, as the contract's test has it.
+   * @param {ServerRoute | null} route
+   */
+  function routeKey(route) {
+    if (!route) {
+      return "";
+    }
+    /** @type {Record<string, unknown>} */
+    const own = JSON.parse(JSON.stringify(route));
+    for (const field of ANSWER_FIELDS) {
+      delete own[field];
+    }
+    return JSON.stringify(own);
+  }
+
   /**
    * The highest level of the route's legs, in feet: see highest.
    * @param {ServerRoute} route
@@ -17,24 +47,19 @@
    */
   function avionicsRoute(route, facs, idents) {
     const R = sdk.FlightPlanRouteUtils;
-    const r = R.emptyRoute();
     let first = 0;
     let last = route.points.length - 1;
+    let departure = null;
+    let destination = null;
     if (route.points[first].aerodrome && facs[first]) {
-      r.departureAirport = facs[first].icaoStruct;
+      departure = facs[first];
       first++;
     }
     if (last >= first && route.points[last].aerodrome && facs[last]) {
-      r.destinationAirport = facs[last].icaoStruct;
+      destination = facs[last];
       last--;
     }
-
-    const cruise = highest(route);
-    const cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
-    if (cruiseAltitude) {
-      r.cruiseAltitude = cruiseAltitude;
-    }
-    r.isVfr = !!route.vfr;
+    const r = routeHeader(route, departure, destination);
 
     for (let i = first; i <= last; i++) {
       const leg = R.emptyEnrouteLeg();

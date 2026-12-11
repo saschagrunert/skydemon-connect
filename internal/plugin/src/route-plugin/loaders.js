@@ -23,17 +23,7 @@
     const R = sdk.FlightPlanRouteUtils;
     checkUsers(plan);
 
-    const r = R.emptyRoute();
-    if (plan.departure) {
-      r.departureAirport = plan.departure.icaoStruct;
-    }
-    if (plan.destination) {
-      r.destinationAirport = plan.destination.icaoStruct;
-    }
-    // The loader reads neither now; they are set as the EFB sets them.
-    const cruise = highest(route);
-    r.cruiseAltitude = altitude(cruise.feet, cruise.flightLevel);
-    r.isVfr = !!route.vfr;
+    const r = routeHeader(route, plan.departure, plan.destination);
 
     // The user waypoints are ours, not the loader's, which would name
     // them by a prefix and number alone: see userPrefix. In the scope of

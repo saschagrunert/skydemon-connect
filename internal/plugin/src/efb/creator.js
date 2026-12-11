@@ -94,21 +94,25 @@
       /** @type {Subject<AircraftResult | null>} */
       this.result = sdk.Subject.create(null);
       // running is the request running, null without; madeAt when one
-      // last made an aircraft, in milliseconds since 1970.
+      // last made an aircraft, in milliseconds since 1970, and madeText
+      // what the page said of it.
       this.running = null;
       this.madeAt = 0;
+      this.madeText = "";
     }
 
     /**
      * Asks SkyDemonConnect to make the aircraft, unless a tap before is
-     * asking, or made it within CREATE_AGAIN_MS: a second tap does
-     * nothing.
+     * asking, or made it within CREATE_AGAIN_MS: a second tap asks
+     * nothing, and then says when it was made, so that the tap shows it
+     * was taken.
      */
     create() {
       if (this.running) {
         return this.running;
       }
       if (Date.now() - this.madeAt < CREATE_AGAIN_MS) {
+        this.status.set(this.madeText + ": see the file there");
         return Promise.resolve();
       }
       const done = () => {
@@ -169,7 +173,8 @@
         }
         this.result.set(made);
         this.madeAt = Date.now();
-        this.status.set("Created on the PC at " + zuluNow());
+        this.madeText = "Created on the PC at " + zuluNow();
+        this.status.set(this.madeText);
       } catch (e) {
         this.status.set(
           "Not created (" +

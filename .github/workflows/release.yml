@@ -202,12 +202,14 @@ jobs:
 
   # Signs SHA256SUMS for the app's updates with the stable key, see
   # sign.yml, which unstable.yml signs each build of main with too, so
-  # that it runs before a tag does. Not in a dry run. The key is named
-  # here, as a reusable workflow must be passed even an environment's
-  # secret: there is no repository secret of that name, and sign.yml's
-  # job takes it from its environment.
+  # that it runs before a tag does, once the zip's SimConnect.dll and exe
+  # were tested, as unstable.yml signs: no signature is made of a zip
+  # that failed them. Not in a dry run. The key is named here, as a
+  # reusable workflow must be passed even an environment's secret: there
+  # is no repository secret of that name, and sign.yml's job takes it
+  # from its environment.
   sign-sums:
-    needs: [check, bundle]
+    needs: [check, bundle, simconnect-dll, run-exe]
     if: github.event_name == 'push'
     uses: ./.github/workflows/sign.yml
     permissions:

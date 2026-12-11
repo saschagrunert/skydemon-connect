@@ -271,9 +271,12 @@ test("Create SkyDemon aircraft: sends the sim's aircraft and shows what was made
   assert.match(s.createStatus.get(), /^Created on the PC at \d\d:\d\dZ$/);
   assert.deepEqual(plain(s.created.get()), RESULT);
 
-  // Right after, a tap does nothing; a few seconds later it asks again.
+  // Right after, a tap asks nothing, and says so; a few seconds later it
+  // asks again.
+  const made = s.createStatus.get();
   await s.createAircraft();
   assert.equal(asked.length, 1);
+  assert.equal(s.createStatus.get(), made + ": see the file there");
   s.creator.madeAt -= 5000;
   const again = s.createAircraft();
   // What was made goes as it asks anew.
