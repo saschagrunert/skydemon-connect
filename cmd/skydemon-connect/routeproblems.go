@@ -7,6 +7,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
@@ -247,7 +248,7 @@ func routeStatus(link *serverLink, w *gtn.Writer, problems *routeProblems) func(
 
 		for _, line := range lines {
 			if line != "" {
-				out = append(out, balloonCut(line, tray.MaxMenuLine))
+				out = append(out, prose.CutEllipsis(line, tray.MaxMenuLine))
 			}
 		}
 

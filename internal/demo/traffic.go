@@ -4,7 +4,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
@@ -36,11 +35,11 @@ const (
 	icaoTest2 = 0xF00002
 	icaoTest3 = 0xF00003
 
-	// Their GDL90 emitter categories, so that an EFB that reads them
+	// Their kinds, which GDL90 sends, so that an EFB that reads them
 	// shows each with its own symbol.
-	categoryLight      = uint8(gdl90.EmitterLight)
-	categoryRotorcraft = uint8(gdl90.EmitterRotorcraft)
-	categoryGlider     = uint8(gdl90.EmitterGlider)
+	categoryLight      = position.CategoryLight
+	categoryRotorcraft = position.CategoryRotorcraft
+	categoryGlider     = position.CategoryGlider
 )
 
 // offset moves lat/lon dist NM towards bearing (degrees true), also less

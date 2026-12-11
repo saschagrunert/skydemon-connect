@@ -115,15 +115,15 @@ func TestCachePrune(t *testing.T) {
 
 	dir := t.TempDir()
 	files := map[string]time.Duration{
-		"AT.bin.gz":         KeepFor - time.Hour,
-		"DE.bin.gz":         KeepFor + time.Hour,
+		"AT.bin.gz":         keepFor - time.Hour,
+		"DE.bin.gz":         keepFor + time.Hour,
 		"IT-1.zip.part":     diskcache.PartsFor + time.Hour,
 		"CH-2.zip.part":     time.Minute,
-		"notes.txt":         KeepFor + time.Hour,
-		"stale.bin.gz.tmp1": KeepFor + time.Hour,
+		"notes.txt":         keepFor + time.Hour,
+		"stale.bin.gz.tmp1": keepFor + time.Hour,
 		"AT.bin.gz.123.tmp": diskcache.PartsFor + time.Hour,
 		"CH.bin.gz.456.tmp": time.Minute,
-		"notes.tmp":         KeepFor + time.Hour,
+		"notes.tmp":         keepFor + time.Hour,
 	}
 
 	for name, old := range files {

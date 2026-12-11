@@ -5,7 +5,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
-	"github.com/saschagrunert/skydemon-connect/internal/win"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // Balloon is a balloon to show, see Options.Balloons: Title and Text,
@@ -165,7 +165,7 @@ func (t *tray) balloonClicked() {
 	err := clicked()
 	if err != nil {
 		t.opts.Log.Printf("tray: balloon click: %v", err)
-		t.owned(win.Sentence(err), true)
+		t.owned(prose.Sentence(err), true)
 	}
 }
 

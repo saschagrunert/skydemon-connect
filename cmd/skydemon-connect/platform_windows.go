@@ -221,14 +221,17 @@ func gtnCheck(programData string) func(string) error {
 	return gtnCheckOf(win.ElevatedOrUnknown(), programData)
 }
 
-// gtnCheckOf is, for a copy run as administrator, or one that can't tell,
-// as elevated tells, see win.ElevatedOrUnknown, the check of the TDS
-// GTNXi's folder below programData before each write there, see
-// gtn.CheckFolder; nil for any other, which writes with its user's rights
-// only.
+// gtnCheckOf is the check of the TDS GTNXi's folder below programData
+// before each write there, see gtn.CheckFolder: of links and owners for a
+// copy run as administrator, or one that can't tell, as elevated tells,
+// see win.ElevatedOrUnknown; of links only for any other, which writes
+// with its user's rights only, but mustn't be led by another user's
+// junction in %PROGRAMDATA% into a folder only this user may write to.
 func gtnCheckOf(elevated bool, programData string) func(string) error {
 	if !elevated {
-		return nil
+		return func(dir string) error {
+			return gtn.CheckFolder(programData, dir, fileio.IsLink, nil)
+		}
 	}
 
 	return func(dir string) error {

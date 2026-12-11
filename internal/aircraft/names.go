@@ -3,7 +3,8 @@ package aircraft
 import (
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // MaxPointName bounds a loading point's name, in characters, as the EFB
@@ -55,16 +56,7 @@ func oneLine(s string) string {
 
 // pointName is a loading point's name of name: on one line, see oneLine,
 // at most MaxPointName characters.
-func pointName(name string) string { return cut(oneLine(name), MaxPointName) }
-
-// cut is name of at most n characters, without a space at its end.
-func cut(name string, n int) string {
-	if utf8.RuneCountInString(name) > n {
-		name = strings.TrimSpace(string([]rune(name)[:n]))
-	}
-
-	return name
-}
+func pointName(name string) string { return prose.CutRunes(oneLine(name), MaxPointName) }
 
 // PointNames are the loading points' names of tanks and stations, as the
 // EFB app's pointNames makes them, so that its Load finds the stations by
@@ -85,7 +77,7 @@ func PointNames(tanks, stations []string) ([]string, []string) {
 		out := n
 		for k := 2; names[out]; k++ {
 			suffix := " " + strconv.Itoa(k)
-			out = cut(n, MaxPointName-len(suffix)) + suffix
+			out = prose.CutRunes(n, MaxPointName-len(suffix)) + suffix
 		}
 
 		names[out] = true

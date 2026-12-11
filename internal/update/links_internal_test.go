@@ -274,6 +274,18 @@ func TestSwapStagedChanged(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, fileio.ErrNotRegular},
+		{"a folder on the way a link", func(t *testing.T, s *Staged) {
+			t.Helper()
+
+			moved := filepath.Join(t.TempDir(), "docs")
+
+			err := os.Rename(filepath.Join(s.Dir, "docs"), moved)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			linkFolder(t, moved, filepath.Join(s.Dir, "docs"))
+		}, errLinkedFolder},
 	} {
 		dir, staging, files := installed(t)
 		s := stagedOf(t, staging, files)

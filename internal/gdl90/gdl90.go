@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // Port is the UDP port EFBs listen on for GDL90.
@@ -173,8 +174,14 @@ type Report struct {
 	AltFt float64
 	// GSKnots is the ground speed, NaN for none.
 	GSKnots float64
-	// TrackTrue is the true track in degrees, NaN for none.
+	// TrackTrue is the true track in degrees, NaN for none; with
+	// IsHeading the true heading, as of an aircraft too slow for a
+	// track.
 	TrackTrue float64
+	IsHeading bool
+	// Extrapolated says the position was moved on from the one last
+	// told, rather than told so.
+	Extrapolated bool
 	// VSFpm is the vertical speed in feet per minute, climb positive, NaN
 	// for none.
 	VSFpm float64
@@ -201,9 +208,12 @@ const (
 	altStepFt   = 25
 	altNone     = 0xFFF
 	altMax      = 0xFFE
-	// The misc bits after the altitude.
-	miscAirborne  = 0x8
-	miscTrueTrack = 0x1
+	// The misc bits after the altitude: airborne, extrapolated, and the
+	// track field's kind, a true track or a true heading.
+	miscAirborne     = 0x8
+	miscExtrapolated = 0x4
+	miscTrueTrack    = 0x1
+	miscTrueHeading  = 0x3
 	// Horizontal speed in knots, 0xFFF for none, 0xFFE the highest.
 	speedNone = 0xFFF
 	speedMax  = 0xFFE
@@ -228,8 +238,9 @@ func OwnshipReport(r *Report) []byte { return Frame(reportMessage(idOwnship, r))
 
 // reportMessage is the message of r with ID id: no alert, an ADS-B
 // address, the position as 24-bit fractions of a half circle, the misc
-// bits saying airborne or not and the track true, an update rather than
-// an extrapolation, no emergency.
+// bits saying airborne or not, a true track or heading, and an update or
+// an extrapolation, no emergency. A position that isn't finite is sent
+// as 0°/0°: the callers send finite ones only.
 func reportMessage(id byte, r *Report) []byte {
 	msg := make([]byte, reportLen)
 	msg[0] = id
@@ -243,7 +254,16 @@ func reportMessage(id byte, r *Report) []byte {
 		misc |= miscAirborne
 	}
 
-	if !math.IsNaN(r.TrackTrue) {
+	if r.Extrapolated {
+		misc |= miscExtrapolated
+	}
+
+	switch {
+	case !position.Finite(r.TrackTrue):
+	case r.IsHeading:
+		misc |= miscTrueHeading
+		msg[17] = track(r.TrackTrue)
+	default:
 		misc |= miscTrueTrack
 		msg[17] = track(r.TrackTrue)
 	}
@@ -275,14 +295,18 @@ func put24(b []byte, v uint32) {
 
 // semicircles is deg, a latitude or longitude, as a 24-bit two's
 // complement fraction of a half circle, rounded to the nearest: 180°
-// wraps to -180°.
+// wraps to -180°; 0 for one that isn't finite.
 func semicircles(deg float64) uint32 {
+	if !position.Finite(deg) {
+		return 0
+	}
+
 	v := int32(math.Round(deg / halfCircle * semicircleBits))
 
 	return uint32(v) & maxAddress //nolint:gosec // two's complement on purpose
 }
 
-// track is deg, a true track, in steps of 360/256 degrees.
+// track is deg, a true track, finite, in steps of 360/256 degrees.
 func track(deg float64) byte {
 	steps := uint(math.Round(position.Norm360(deg)/fullCircle*trackSteps)) % trackSteps
 
@@ -349,8 +373,13 @@ const (
 )
 
 // OwnshipGeoAltitude is the Ownship Geometric Altitude of ft, the own
-// altitude in feet, MSL as ForeFlightID says, in 5 ft steps.
+// altitude in feet, MSL as ForeFlightID says, in 5 ft steps; nil for none,
+// NaN or infinite, which would else read as a good altitude.
 func OwnshipGeoAltitude(ft float64) []byte {
+	if !position.Finite(ft) {
+		return nil
+	}
+
 	steps := min(max(math.Round(ft/geoAltStepFt), math.MinInt16), math.MaxInt16)
 
 	msg := make([]byte, geoAltLen)
@@ -374,8 +403,8 @@ const (
 )
 
 // ForeFlightID is ForeFlight's ID message, naming the device short, in 8
-// bytes, and long, in 16, cut where longer: version 1, no serial number,
-// geometric altitudes MSL.
+// bytes, and long, in 16, cut at a character where longer: version 1, no
+// serial number, geometric altitudes MSL.
 func ForeFlightID(short, long string) []byte {
 	msg := make([]byte, idLen)
 	msg[0], msg[1], msg[2] = idForeFlight, subIDForeFlightID, idVersion
@@ -385,8 +414,8 @@ func ForeFlightID(short, long string) []byte {
 		msg[i] = byteMask
 	}
 
-	copy(msg[11:11+shortNameLen], short)
-	copy(msg[19:19+longNameLen], long)
+	copy(msg[11:11+shortNameLen], prose.CutBytes(short, shortNameLen))
+	copy(msg[19:19+longNameLen], prose.CutBytes(long, longNameLen))
 	binary.BigEndian.PutUint32(msg[35:], capGeoAltMSL)
 
 	return Frame(msg)

@@ -839,8 +839,10 @@ func TestInstallPluginRefused(t *testing.T) {
 		t.Errorf("%+v; log:\n%s", st, out.String())
 	}
 
-	if len(gtn.RefusedText) >= tray.MaxBalloon {
-		t.Errorf("the GTN's too long for a balloon: %d", len(gtn.RefusedText))
+	for _, text := range []string{gtn.RefusedText, gtn.LinkedText, gtn.UncheckedText} {
+		if len(text) >= tray.MaxBalloon {
+			t.Errorf("the GTN's too long for a balloon: %d", len(text))
+		}
 	}
 
 	if len(pluginRefusedText) >= tray.MaxBalloon {
@@ -1155,7 +1157,7 @@ func TestNewGTNChecked(t *testing.T) {
 
 	_, err = os.Stat(plan)
 	if err == nil || len(checked) != 3 ||
-		!strings.Contains(out.String(), "not written as administrator: "+fpl+" is a link") ||
+		!strings.Contains(out.String(), "not written: the folder isn't safe: "+fpl+" is a link") ||
 		!strings.Contains(out.String(), "checked before each write") {
 		t.Errorf("an unsafe folder: %v, checked %q; log:\n%s", err, checked, out.String())
 	}

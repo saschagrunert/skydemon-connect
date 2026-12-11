@@ -1,10 +1,12 @@
 package charset_test
 
 import (
+	"encoding/binary"
 	"encoding/xml"
 	"io"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
@@ -100,6 +102,16 @@ func TestXMLReader(t *testing.T) {
 	}
 }
 
+// utf16LE is s in UTF-16 little endian with its byte order mark.
+func utf16LE(s string) string {
+	b := []byte(charset.UTF16LEBOM)
+	for _, u := range utf16.Encode([]rune(s)) {
+		b = binary.LittleEndian.AppendUint16(b, u)
+	}
+
+	return string(b)
+}
+
 // failing is a reader that fails.
 type failing struct{}
 
@@ -160,6 +172,33 @@ func TestDecodeXML(t *testing.T) {
 			`<?xml version="1.0" encoding="koi8-r"?><doc><item>` + "\xfc" + `</item></doc>`,
 			[]string{"old"},
 			true,
+		},
+		{
+			// All of it is read as Windows-1252, also what looks like
+			// UTF-8, as text of Windows-1252 may.
+			"UTF-8 and Windows-1252",
+			"<doc><item>Zürich</item><item>K\xf6ln</item></doc>",
+			[]string{"ZÃ¼rich", "Köln"},
+			false,
+		},
+		{
+			// The byte order mark goes first.
+			"UTF-8 BOM, Windows-1252 declared",
+			"\xEF\xBB\xBF" + `<?xml version="1.0" encoding="windows-1252"?><doc><item>Zürich</item></doc>`,
+			[]string{"Zürich"},
+			false,
+		},
+		{
+			"UTF-16 LE, as Notepad saves it",
+			utf16LE(`<?xml version="1.0" encoding="utf-16"?><doc><item>Zürich</item></doc>`),
+			[]string{"Zürich"},
+			false,
+		},
+		{
+			"UTF-16 declared, but UTF-8",
+			`<?xml version="1.0" encoding="utf-16"?><doc><item>Zürich</item></doc>`,
+			[]string{"Zürich"},
+			false,
 		},
 		{"cut short", "<doc><item>a</item><item>", []string{"old"}, true},
 		{"cut short, not UTF-8", "<doc><item>\xfc</item><item>", []string{"old"}, true},

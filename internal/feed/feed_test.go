@@ -60,6 +60,13 @@ func TestStatus(t *testing.T) {
 			t.Errorf("track 359.6 should show as 000: %q", s.String())
 		}
 
+		// A hair below sea level shows as 0 ft, not -0 ft.
+		f.Update(position.Sample{Lat: 51, Lon: 12, AltM: -0.1})
+
+		if s := f.Status(); !strings.HasPrefix(s.String(), "0 ft") {
+			t.Errorf("-0.1 m should show as 0 ft: %q", s.String())
+		}
+
 		f.SetError(errFailed)
 
 		st = f.Status()

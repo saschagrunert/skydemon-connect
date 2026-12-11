@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
@@ -73,7 +74,7 @@ type notice struct {
 // balloon is n's balloon.
 func (n *notice) balloon() *tray.Balloon {
 	return &tray.Balloon{
-		Title: n.title, Text: balloonCut(n.text, tray.MaxBalloon-1), Warning: n.warning,
+		Title: n.title, Text: prose.CutEllipsis(n.text, tray.MaxBalloon-1), Warning: n.warning,
 		Show: n.show,
 	}
 }
@@ -486,7 +487,7 @@ func (h *noticeHub) forEFB(seen int64) []route.Notice {
 			out[i].Text = h.private(out[i].Text)
 		}
 
-		out[i].Text = balloonCut(out[i].Text, maxNoticeText)
+		out[i].Text = prose.CutEllipsis(out[i].Text, maxNoticeText)
 	}
 
 	return out

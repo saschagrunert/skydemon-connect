@@ -134,3 +134,28 @@ func FuzzUnmarshalJSON(f *testing.F) {
 		}
 	})
 }
+
+// A user of any line is of ASCII letters, digits, dots, dashes and
+// underscores, at most maxUser of them, a pilot ID of digits only, and
+// reads again as itself, or the line is an error.
+func FuzzParseUser(f *testing.F) {
+	for _, seed := range []string{
+		"123456", " pilot_1 ", "a.b-c", "", "Zürich", "1 2", strings.Repeat("9", maxUser+1),
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, line string) {
+		u, err := ParseUser(line)
+		if err != nil {
+			return
+		}
+
+		again, err := ParseUser(u.value)
+		if err != nil || again != u || u.value == "" || len(u.value) > maxUser ||
+			strings.ContainsFunc(u.value, notInUser) ||
+			u.id != (strings.Trim(u.value, "0123456789") == "") {
+			t.Errorf("%q: %+v, again %+v %v", line, u, again, err)
+		}
+	})
+}

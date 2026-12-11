@@ -128,7 +128,7 @@ func TestProcsExist(t *testing.T) {
 	t.Parallel()
 
 	for _, p := range []*syscall.LazyProc{
-		procLoadLibraryExW, procCreateEventW, procGetFinalPathNameByHandleW,
+		procLoadLibraryExW, procCreateEventW,
 	} {
 		err := p.Find()
 		if err != nil {

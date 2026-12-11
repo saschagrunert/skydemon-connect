@@ -46,6 +46,31 @@ func TestSendDecodable(t *testing.T) {
 	}
 }
 
+// A handler that wrote nothing, not even its status, answers 200 with an
+// empty body, proven as such.
+func TestSendNothingWritten(t *testing.T) {
+	t.Parallel()
+
+	s := New(
+		&Config{Dir: t.TempDir(), Log: testutil.Log(t), Token: "0123456789abcdef0123456789abcdef"},
+	)
+
+	rec := httptest.NewRecorder()
+	p := &prover{ResponseWriter: rec}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"/route?nonce=00112233445566778899aabbccddeeff", nil)
+
+	s.send(p, req)
+
+	proof := Proof(s.token, &Answer{
+		Method: http.MethodGet, Target: req.URL.RequestURI(), Status: http.StatusOK, Body: nil,
+	})
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 ||
+		rec.Header().Get("Content-Length") != "0" || rec.Header().Get(ProofHeader) != proof {
+		t.Errorf("%d %q, %v", rec.Code, rec.Body, rec.Header())
+	}
+}
+
 // An answer longer than the plugins read is logged and never sent: a 500
 // saying so is, proven, as it fits.
 func TestSendTooLong(t *testing.T) {

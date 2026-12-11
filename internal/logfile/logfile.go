@@ -352,13 +352,18 @@ func (lf *File) Logger() *log.Logger { return lf.l }
 func (lf *File) Path() string { return lf.path }
 
 // Close ends the log with ByeLine, which tells the next start that this
-// one ended as it should, and lets go of it, once until Reopen.
+// one ended as it should, and lets go of it, once until Reopen. The
+// logger writes nowhere first, so that no line of a goroutine still
+// running, e.g. a read that hung and ends now, comes after ByeLine, which
+// would tell the next start of a crash.
 func (lf *File) Close() {
 	if lf.f == nil {
 		return
 	}
 
-	lf.l.Print(ByeLine)
+	out := lf.l.Writer()
+	lf.l.SetOutput(io.Discard)
+	log.New(out, lf.l.Prefix(), lf.l.Flags()).Print(ByeLine)
 	closeFile(lf.f)
 
 	lf.f = nil

@@ -176,7 +176,11 @@ func (f *Feed) runGDL90(ctx context.Context) {
 
 			if send {
 				r := ownReport(own, f.out.Name)
-				msgs = append(msgs, gdl90.OwnshipReport(&r), gdl90.OwnshipGeoAltitude(r.AltFt))
+				msgs = append(msgs, gdl90.OwnshipReport(&r))
+
+				if geo := gdl90.OwnshipGeoAltitude(r.AltFt); geo != nil {
+					msgs = append(msgs, geo)
+				}
 			}
 
 			// Failures show in the ForeFlight messages, which go to
@@ -210,8 +214,14 @@ func (f *Feed) sendAll(msgs [][]byte, dests []netip.AddrPort) {
 
 // ownReport is the Ownship Report of s, called name. The sample has no
 // pressure altitude, so the altitude MSL stands in, as for the traffic,
-// whose altitudes are MSL too; nor a vertical speed, which isn't sent.
+// whose altitudes are MSL too. Below position.MinTrackKnots the track is
+// the heading, and says so.
 func ownReport(s position.Sample, name string) gdl90.Report {
+	vsFpm := s.VSFpm
+	if !position.Finite(vsFpm) {
+		vsFpm = math.NaN()
+	}
+
 	return gdl90.Report{
 		Callsign:  name,
 		Lat:       s.Lat,
@@ -219,7 +229,8 @@ func ownReport(s position.Sample, name string) gdl90.Report {
 		AltFt:     s.AltM / position.FeetToMeters,
 		GSKnots:   s.GSKnots,
 		TrackTrue: s.TrackTrue,
-		VSFpm:     math.NaN(),
+		IsHeading: s.GSKnots < position.MinTrackKnots,
+		VSFpm:     vsFpm,
 		ICAO:      ownICAO,
 		NIC:       gdl90NIC,
 		NACp:      gdl90NACp,
@@ -229,20 +240,23 @@ func ownReport(s position.Sample, name string) gdl90.Report {
 }
 
 // trafficReport is the Traffic Report of t, its altitude MSL as the own
-// aircraft's, see ownReport.
+// aircraft's, see ownReport, its kind sent as GDL90 numbers it, see
+// position.Category, and extrapolated where it was moved on.
 func trafficReport(t *position.Traffic) gdl90.Report {
 	return gdl90.Report{
-		Callsign:  t.Callsign,
-		Lat:       t.Lat,
-		Lon:       t.Lon,
-		AltFt:     t.AltM / position.FeetToMeters,
-		GSKnots:   t.GSKnots,
-		TrackTrue: t.TrackTrue,
-		VSFpm:     t.VSFpm,
-		ICAO:      t.ICAO,
-		NIC:       gdl90NIC,
-		NACp:      gdl90NACp,
-		Emitter:   gdl90.Emitter(t.Category),
-		Airborne:  t.Airborne,
+		Callsign:     t.Callsign,
+		Lat:          t.Lat,
+		Lon:          t.Lon,
+		AltFt:        t.AltM / position.FeetToMeters,
+		GSKnots:      t.GSKnots,
+		TrackTrue:    t.TrackTrue,
+		IsHeading:    t.GSKnots < position.MinTrackKnots,
+		Extrapolated: t.Extrapolated,
+		VSFpm:        t.VSFpm,
+		ICAO:         t.ICAO,
+		NIC:          gdl90NIC,
+		NACp:         gdl90NACp,
+		Emitter:      gdl90.Emitter(t.Category),
+		Airborne:     t.Airborne,
 	}
 }

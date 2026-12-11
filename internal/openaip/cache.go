@@ -14,19 +14,19 @@ import (
 )
 
 const (
-	// FreshFor is how long a country's items are used without asking
+	// freshFor is how long a country's items are used without asking
 	// again: an AIRAC cycle, in which openAIP's data changes little. After
 	// it they are still used, but asked for again.
-	FreshFor = 28 * 24 * time.Hour
+	freshFor = 28 * 24 * time.Hour
 	// cacheVersion is the format of the files: another is read as none.
 	// Bump it with what is asked of openAIP, e.g. a field's name, so that
 	// what was kept without it is asked for anew.
 	cacheVersion = 2
 	// maxCached bounds a file, unpacked: the USA's reporting points.
 	maxCached = 64 << 20
-	// KeepFor is how long after they were fetched a country's items are
+	// keepFor is how long after they were fetched a country's items are
 	// deleted by Prune: those not used for that long likely won't be soon.
-	KeepFor  = 90 * 24 * time.Hour
+	keepFor  = 90 * 24 * time.Hour
 	cacheExt = ".json.gz"
 )
 
@@ -84,7 +84,7 @@ type cached struct {
 // nothing.
 func NewCache(dir string) *Cache {
 	return &Cache{
-		files: diskcache.New(dir, cacheExt, KeepFor), now: time.Now, load: load,
+		files: diskcache.New(dir, cacheExt, keepFor), now: time.Now, load: load,
 		read: map[need]readFile{},
 	}
 }
@@ -104,7 +104,7 @@ func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
 		return nil, false, false
 	}
 
-	return f.items, diskcache.Fresh(f.fetched, c.now(), FreshFor), true
+	return f.items, diskcache.Fresh(f.fetched, c.now(), freshFor), true
 }
 
 // Put keeps endpoint's items in a country, as fetched now. Items it
@@ -141,7 +141,7 @@ func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
 	return err
 }
 
-// Prune deletes the countries' items fetched more than KeepFor ago, by
+// Prune deletes the countries' items fetched more than keepFor ago, by
 // their files' modification time, files of items being written left
 // over, and the tiles of earlier versions, e.g.
 // airports_51.25_12.00.json.gz, which none asks for any more, and

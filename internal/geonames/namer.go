@@ -314,7 +314,7 @@ func (n *Namer) update(ctx context.Context, country string, offline bool) (bool,
 	until := n.noList[country]
 	n.mu.Unlock()
 
-	if ok && diskcache.Fresh(kept.fetched, n.now(), FreshFor) || offline || n.now().Before(until) ||
+	if ok && diskcache.Fresh(kept.fetched, n.now(), freshFor) || offline || n.now().Before(until) ||
 		n.client == nil {
 		return false, nil
 	}

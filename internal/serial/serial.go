@@ -242,7 +242,12 @@ type idleCloser struct {
 
 // cancelRetry is how often Close cancels a write again: a cancel that
 // comes before the write reached the driver finds nothing to cancel.
-const cancelRetry = 50 * time.Millisecond
+// maxCancels bounds it, for a driver that never ends a write: the write
+// still closes the port should it return after.
+const (
+	cancelRetry = 50 * time.Millisecond
+	maxCancels  = 100
+)
 
 func (c *idleCloser) Write(b []byte) (int, error) {
 	c.mu.Lock()
@@ -290,11 +295,12 @@ func (c *idleCloser) Close() error {
 }
 
 // cancelUntil cancels the write in progress, again every cancelRetry, until
-// it returned. It cancels only under the lock while that write is still the
-// one in progress: the handle is closed once it returned, and Windows reuses
-// handle values, so a late cancel could hit another handle's I/O.
+// it returned, maxCancels times at most. It cancels only under the lock
+// while that write is still the one in progress: the handle is closed once
+// it returned, and Windows reuses handle values, so a late cancel could hit
+// another handle's I/O.
 func (c *idleCloser) cancelUntil(wrote chan struct{}) {
-	for {
+	for range maxCancels {
 		c.mu.Lock()
 		if c.wrote != wrote {
 			c.mu.Unlock()

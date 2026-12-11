@@ -399,11 +399,15 @@ func (p *Plan) level() string {
 	case p.LevelFt <= 0:
 		return ""
 	case p.FlightLevel:
-		return fmt.Sprintf("F%03d", min(p.LevelFt/feetPerLevel, maxLevel))
+		return fmt.Sprintf("F%03d", min(levelOf(p.LevelFt), maxLevel))
 	default:
-		return fmt.Sprintf("A%03d", min(p.LevelFt/feetPerLevel, maxLevel))
+		return fmt.Sprintf("A%03d", min(levelOf(p.LevelFt), maxLevel))
 	}
 }
+
+// levelOf is ft in hundreds of feet, as item 15 has a level, rounded to
+// the nearest: 2450 ft is A025, not A024.
+func levelOf(ft int) int { return (ft + feetPerLevel/2) / feetPerLevel }
 
 // callsign is a registration as a callsign: D-EXXX is DEXXX.
 func callsign(registration string) string { return word(registration) }

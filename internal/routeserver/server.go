@@ -29,6 +29,9 @@ const Addr = "127.0.0.1:49080"
 
 const (
 	readHeaderTimeout = 5 * time.Second
+	// maxHeaderBytes bounds a request's line and headers: the plugins'
+	// are small, net/http's 1 MB would only let a program hold more.
+	maxHeaderBytes = 16 << 10
 	// idleTimeout closes a kept-alive connection the plugins left: they
 	// ask every few seconds, and the sim's browser engine keeps few.
 	idleTimeout = 60 * time.Second
@@ -408,12 +411,15 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 
 // Serve serves on listener, e.g. one on 127.0.0.1:0 in tests, until ctx
 // is done, and returns once the answers being given are done, for up to
-// shutdownFor; then their connections are closed. No form opens once ctx
+// shutdownFor; then their connections are closed; and once the look for
+// the newest route running ended, see waitLooks. No form opens once ctx
 // is done, so that none opens after the app said goodbye, or while an
 // update replaces its files. One that failed, e.g. as the listener did,
-// may be called again, on a new listener.
+// may be called again, on a new listener. On Windows the processes of
+// other sessions than this one's are refused, see sessionListener.
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	s.host = listener.Addr().String()
+	listener = ownSession(listener, s.log)
 
 	srv := s.httpServer()
 	served := make(chan struct{})
@@ -461,6 +467,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	// answers.
 	close(served)
 	wg.Wait()
+	s.waitLooks(shutdownFor)
 
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)
@@ -664,6 +671,7 @@ func (s *Server) httpServer() *http.Server {
 	return &http.Server{
 		Handler:           s,
 		ReadHeaderTimeout: readHeaderTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
 		WriteTimeout:      s.writeTimeout,
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          log.New(logWriter{log: s.log}, "", 0),

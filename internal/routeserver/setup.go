@@ -8,7 +8,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
-	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // SetupPath is where the EFB app's POST, with FileHeader and without a
@@ -225,9 +226,5 @@ func cleanText(text string, maxBytes int) string {
 		return cut[:i]
 	}
 
-	for !utf8.ValidString(cut) {
-		cut = cut[:len(cut)-1]
-	}
-
-	return cut
+	return prose.CutBytes(text, maxBytes)
 }

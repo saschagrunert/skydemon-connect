@@ -275,9 +275,21 @@ func near(pt flightplan.Point, recorded string) bool {
 // wrote it doesn't count, but as saved over since, e.g. in SkyDemon, does.
 // The zero time without one; dir that can't be listed is an error.
 func NewestRoute(dir, recordPath string, until time.Time) (time.Time, error) {
+	return newestRoute(dir, recordPath, until, fileio.InCloud)
+}
+
+// newestRoute is NewestRoute, with inCloud telling a file in the cloud:
+// fileio.InCloud, or a test's.
+func newestRoute(
+	dir, recordPath string,
+	until time.Time,
+	inCloud func(fs.FileInfo) bool,
+) (time.Time, error) {
 	var newest time.Time
 
-	err := readRecord(recordPath).pilotsRoutes(dir, until, func(_ string, info fs.FileInfo) {
+	rec := readRecord(recordPath)
+
+	err := rec.pilotsRoutes(dir, until, inCloud, func(_ string, info fs.FileInfo) {
 		if saved := info.ModTime(); saved.After(newest) {
 			newest = saved
 		}
@@ -294,11 +306,17 @@ func NewestRoute(dir, recordPath string, until time.Time) (time.Time, error) {
 // see flightplan.WalkRoutes: each but those r has as written here, as
 // they are now, which only reads the files r names. One dated after
 // until, e.g. synced from a PC whose clock is ahead, doesn't count
-// either: else no plan would be newer until then. dir that can't be
-// listed is the error.
-func (r record) pilotsRoutes(dir string, until time.Time, route func(string, fs.FileInfo)) error {
+// either: else no plan would be newer until then. A file r names whose
+// data is in the cloud, as inCloud tells, e.g. OneDrive's, counts as
+// written here unread, see own. dir that can't be listed is the error.
+func (r record) pilotsRoutes(
+	dir string,
+	until time.Time,
+	inCloud func(fs.FileInfo) bool,
+	route func(string, fs.FileInfo),
+) error {
 	_, err := flightplan.WalkRoutes(dir, func(path string, info fs.FileInfo) {
-		if !info.ModTime().After(until) && !r.own(path) {
+		if !info.ModTime().After(until) && !r.own(path, info, inCloud) {
 			route(path, info)
 		}
 	})
@@ -314,10 +332,16 @@ func (r record) has(path string) bool {
 
 // own reports whether the file at path is one r has as written here, as
 // it is now: only a file r names is read. One that can't be read, e.g.
-// one another program holds, isn't.
-func (r record) own(path string) bool {
+// one another program holds, isn't. One r names whose data is in the
+// cloud, as inCloud tells of info, is, unread: a read would download it
+// first, or fail offline, and the file r names was written here.
+func (r record) own(path string, info fs.FileInfo, inCloud func(fs.FileInfo) bool) bool {
 	if !r.has(path) {
 		return false
+	}
+
+	if inCloud(info) {
+		return true
 	}
 
 	b, err := fileio.ReadFileAtMost(path, maxOwnFile)

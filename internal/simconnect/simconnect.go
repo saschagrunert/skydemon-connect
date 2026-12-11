@@ -274,6 +274,7 @@ func simVars() [numVars]simVar {
 		varBank:     float64Var("PLANE BANK DEGREES", unitDegrees),  // MSFS: left bank positive
 		varOnGround: float64Var("SIM ON GROUND", "bool"),
 		varSimRate:  float64Var("SIMULATION RATE", "number"),
+		varVS:       float64Var("VERTICAL SPEED", "feet per minute"),
 	}
 }
 
@@ -289,13 +290,10 @@ const (
 	varBank
 	varOnGround
 	varSimRate
+	varVS
 
 	numVars
 )
-
-// minTrackSpeedKnots: below this ground speed the velocity vector is mostly
-// noise, so the heading stands in for the track.
-const minTrackSpeedKnots = 2.0
 
 // toSample converts the raw sim variables to a Sample in output
 // conventions (pitch up and roll right positive). GROUND VELOCITY can come
@@ -315,6 +313,7 @@ func toSample(v *[numVars]float64) position.Sample {
 		Roll:        -v[varBank],
 		OnGround:    v[varOnGround] != 0,
 		SimRate:     v[varSimRate],
+		VSFpm:       v[varVS],
 	}
 }
 
@@ -322,7 +321,7 @@ func toSample(v *[numVars]float64) position.Sample {
 // east and north velocity components. Below about 2 kt the track is noise,
 // so headingTrue is returned instead.
 func trackFromVelocity(east, north, gsKnots, headingTrue float64) float64 {
-	if gsKnots < minTrackSpeedKnots {
+	if gsKnots < position.MinTrackKnots {
 		return position.Norm360(headingTrue)
 	}
 

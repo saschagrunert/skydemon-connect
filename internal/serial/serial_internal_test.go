@@ -516,6 +516,53 @@ func TestNoCancelAfterClose(t *testing.T) {
 	}
 }
 
+// stuckPort's write never returns, until released, whatever is cancelled.
+type stuckPort struct{ release chan struct{} }
+
+func (p *stuckPort) Write(b []byte) (int, error) {
+	<-p.release
+
+	return len(b), nil
+}
+
+func (*stuckPort) Close() error { return nil }
+
+// A write a driver never ends is cancelled maxCancels times, then left:
+// the retrying ends rather than run for the rest of the app.
+func TestCancelGivesUp(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		p := &stuckPort{release: make(chan struct{})}
+
+		var cancels atomic.Int32
+
+		c := &idleCloser{port: p, cancel: func() { cancels.Add(1) }}
+
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			_, _ = c.Write([]byte("abc"))
+		}()
+
+		synctest.Wait()
+
+		_ = c.Close()
+
+		time.Sleep(2 * maxCancels * cancelRetry)
+		synctest.Wait()
+
+		if n := cancels.Load(); n != maxCancels {
+			t.Errorf("%d cancels, want %d", n, maxCancels)
+		}
+
+		close(p.release)
+		<-done
+	})
+}
+
 func TestIdleCloserClosesWhenIdle(t *testing.T) {
 	t.Parallel()
 

@@ -79,9 +79,9 @@ func Parse(text string, names map[string]bool) (map[string]string, []string) {
 	return values, notes
 }
 
-// settingLine is a line's setting: its name, without dashes, and value,
-// without spaces around or quotes, whether it has one, and whether the
-// line has a setting at all.
+// settingLine is a line's setting: its name, without dashes, in lower
+// case, as the options are, and value, without spaces around or quotes,
+// whether it has one, and whether the line has a setting at all.
 func settingLine(line string) (string, string, bool, bool) {
 	line = strings.TrimSpace(line)
 	if line == "" || strings.HasPrefix(line, "#") {
@@ -90,7 +90,8 @@ func settingLine(line string) (string, string, bool, bool) {
 
 	name, value, hasValue := strings.Cut(line, "=")
 
-	return strings.TrimLeft(strings.TrimSpace(name), "-"), Unquote(value), hasValue, true
+	return strings.ToLower(strings.TrimLeft(strings.TrimSpace(name), "-")), Unquote(value),
+		hasValue, true
 }
 
 // Unquote is s without spaces around, and without one pair of quotes

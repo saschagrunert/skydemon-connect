@@ -333,21 +333,20 @@ func TestGDL90Log(t *testing.T) {
 	}
 }
 
-// The reports carry the sample's and the target's fields: the altitudes
-// MSL in feet, no vertical speed of the own aircraft, the target's
-// category as its emitter category.
-func TestGDL90Reports(t *testing.T) {
+// The ownship report carries the sample's fields: the altitude MSL in
+// feet, the vertical speed, and a track below 2 kt as a heading.
+func TestGDL90OwnReport(t *testing.T) {
 	t.Parallel()
 
 	s := position.Sample{
 		Lat: 51.5, Lon: 12.25, AltM: 1000 * position.FeetToMeters, GSKnots: 100,
-		TrackTrue: 90, OnGround: true,
+		TrackTrue: 90, OnGround: true, VSFpm: 700,
 	}
 
 	own := ownReport(s, "MSFS")
 	if own.Callsign != "MSFS" || own.Lat != 51.5 || own.Lon != 12.25 ||
 		math.Abs(own.AltFt-1000) > 1e-9 || own.GSKnots != 100 || own.TrackTrue != 90 ||
-		!math.IsNaN(own.VSFpm) || own.ICAO != ownICAO || own.Airborne ||
+		own.VSFpm != 700 || own.IsHeading || own.ICAO != ownICAO || own.Airborne ||
 		own.Emitter != gdl90.EmitterNoInfo || own.NIC != gdl90NIC || own.NACp != gdl90NACp {
 		t.Errorf("ownReport = %+v", own)
 	}
@@ -357,16 +356,31 @@ func TestGDL90Reports(t *testing.T) {
 		t.Error("ownReport off the ground: not airborne")
 	}
 
-	tr := position.Traffic{
+	// Parked: the track is the heading; a vertical speed that isn't a
+	// number is none.
+	s.GSKnots, s.VSFpm = 1, math.Inf(1)
+	if own = ownReport(s, "MSFS"); !own.IsHeading || !math.IsNaN(own.VSFpm) {
+		t.Errorf("ownReport parked = %+v", own)
+	}
+}
+
+// A traffic report carries the target's fields: the altitude MSL in
+// feet, the vertical speed, extrapolated where it was moved on, and its
+// category as its emitter category.
+func TestGDL90TrafficReport(t *testing.T) {
+	t.Parallel()
+
+	traffic := position.Traffic{
 		Callsign: "DLH123", Lat: 51, Lon: 12, AltM: 3000 * position.FeetToMeters, VSFpm: -700,
-		TrackTrue: 270, GSKnots: 250, ICAO: 0x123456, Category: 3, Airborne: true,
+		TrackTrue: 270, GSKnots: 250, ICAO: 0x123456, Category: position.CategoryLarge,
+		Airborne: true, Extrapolated: true,
 	}
 
-	r := trafficReport(&tr)
+	r := trafficReport(&traffic)
 	if r.Callsign != "DLH123" || r.Lat != 51 || r.Lon != 12 || math.Abs(r.AltFt-3000) > 1e-9 ||
 		r.VSFpm != -700 || r.TrackTrue != 270 || r.GSKnots != 250 || r.ICAO != 0x123456 ||
 		r.Emitter != gdl90.EmitterLarge || !r.Airborne || r.NIC != gdl90NIC ||
-		r.NACp != gdl90NACp {
+		r.NACp != gdl90NACp || !r.Extrapolated || r.IsHeading {
 		t.Errorf("trafficReport = %+v", r)
 	}
 }

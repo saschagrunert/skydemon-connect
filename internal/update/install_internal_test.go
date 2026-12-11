@@ -123,6 +123,87 @@ func TestInstallerSwapFails(t *testing.T) {
 	}
 }
 
+// A swap that fails before it began waits for the next try, and one that
+// failed while it put the old files back tells that the next start puts
+// back the rest, as one still can't, here as its folder is gone.
+func TestInstallerSwapFailedStates(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		state State
+		want  string
+	}{
+		{Pending, "update: v1.1.0 waits: " + errOffline.Error()},
+		{Restoring, "update: couldn't swap in v1.1.0, and the files of v1.0.0 aren't all back " +
+			"yet; the next start puts back the rest: " + errOffline.Error()},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var order []string
+
+			installer, out := testInstaller(
+				t,
+				filepath.Join(t.TempDir(), "gone"),
+				&order,
+				func(string, *Staged, *Journal) error { return errOffline },
+				func([]string) (Child, error) { return &watchedChild{done: make(chan struct{})}, nil },
+			)
+
+			j := &Journal{From: "v1.0.0", To: "v1.1.0", State: tc.state}
+			installer.swapFailed(
+				&Staged{Version: mustParse(t, "v1.1.0"), Channel: Releases, Dir: t.TempDir()}, j,
+				errOffline)
+
+			if !strings.Contains(out.String(), tc.want) {
+				t.Errorf("%s: log\n%s\nwant %q", tc.state, out, tc.want)
+			}
+		})
+	}
+}
+
+// A new version that doesn't start has the old files put back, and this
+// version started again, which is logged to the log opened again.
+func TestInstallerStartFails(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	var order []string
+
+	starts := 0
+	installer, out := testInstaller(t, dir, &order,
+		func(dir string, _ *Staged, j *Journal) error {
+			j.State = Pending
+
+			return WriteJournal(dir, j)
+		},
+		func([]string) (Child, error) {
+			starts++
+			if starts == 1 {
+				return nil, errOffline
+			}
+
+			return &watchedChild{done: make(chan struct{})}, nil
+		})
+	installer.Retake = func() error {
+		order = append(order, "retake")
+
+		return nil
+	}
+
+	h := testHandOff(&order, installer.Log)
+	installer.Install(
+		&Staged{Version: mustParse(t, "v1.2.0"), Channel: Releases, Dir: t.TempDir()}, true, h)
+	h.Close()
+
+	want := []string{
+		"shut", "release", "start -auto", "retake", "reopen", "release", "close", "start -auto",
+	}
+	if !slices.Equal(order, want) ||
+		!strings.Contains(out.String(), "update: v1.0.0 back, as v1.2.0 "+errOffline.Error()) {
+		t.Errorf("order %q, want %q\n%s", order, want, out)
+	}
+}
+
 // Without its own start, which the journal needs for a copy started
 // meanwhile to give way, nothing is swapped in: that is logged, and this
 // version starts again.

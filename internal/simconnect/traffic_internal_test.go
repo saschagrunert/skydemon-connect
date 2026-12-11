@@ -147,7 +147,7 @@ func TestTrafficCategory(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		engine, weightLb float64
-		want             uint8
+		want             position.Category
 	}{
 		{"piston, no weight", 0, 0, 1},
 		{"piston, light", 0, 2550, 1},

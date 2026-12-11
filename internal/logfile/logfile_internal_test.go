@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -579,6 +580,51 @@ func TestFile(t *testing.T) {
 
 	if none.Path() != "" {
 		t.Errorf("path %q", none.Path())
+	}
+}
+
+// writerFunc is a writer of its function.
+type writerFunc func([]byte) (int, error)
+
+func (w writerFunc) Write(b []byte) (int, error) { return w(b) }
+
+// As Close writes ByeLine, the logger already writes nowhere: a line of a
+// goroutine still running, e.g. a read that hung and ends now, can't come
+// after ByeLine, before the file is closed, which would tell the next
+// start of a crash. Asked while ByeLine is written, the logger's writer is
+// io.Discard, not still the file's, busy with ByeLine.
+func TestCloseDiscardsFirst(t *testing.T) {
+	t.Parallel()
+
+	f, err := os.Create(filepath.Join(t.TempDir(), "SkyDemonConnect.1.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	logFile := Attach(f)
+
+	var during io.Writer
+
+	logFile.Logger().SetOutput(writerFunc(func(b []byte) (int, error) {
+		if bytes.Contains(b, []byte(ByeLine)) {
+			got := make(chan io.Writer, 1)
+
+			go func() { got <- logFile.Logger().Writer() }()
+
+			select {
+			case during = <-got:
+			case <-time.After(time.Second):
+				// Still busy with ByeLine: a line would follow it.
+			}
+		}
+
+		return len(b), nil
+	}))
+
+	logFile.Close()
+
+	if during != io.Discard {
+		t.Errorf("logger writes to %v as ByeLine is written", during)
 	}
 }
 

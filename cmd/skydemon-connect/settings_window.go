@@ -78,29 +78,6 @@ func (s *liveSettings) off(name string, values map[string]string) string {
 	return "-" + name + " given at start"
 }
 
-// balloonCut is text, cut to n bytes with an ellipsis if longer: a
-// balloon's bytes, see tray.MaxBalloon, never fewer than its UTF-16
-// units.
-func balloonCut(text string, n int) string {
-	const ellipsis = "…"
-
-	if len(text) <= n {
-		return text
-	}
-
-	cut := 0
-
-	for i := range text {
-		if i > n-len(ellipsis) {
-			break
-		}
-
-		cut = i
-	}
-
-	return text[:cut] + ellipsis
-}
-
 // applyUDP sends to value, a -udp checked, from now on, and reports
 // whether it could: not with UDP off at the start.
 func (s *liveSettings) applyUDP(value string) bool {

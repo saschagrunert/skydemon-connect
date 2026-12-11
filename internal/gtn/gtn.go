@@ -82,7 +82,10 @@ var (
 // made in %PROGRAMDATA%, isn't counted, though it lets them make an empty
 // folder a junction: the writes hold the folder open, which refuses a
 // link there, see checkDir. others names them, none for none, as
-// win.OthersWhoCanReplace does.
+// win.OthersWhoCanReplace does; nil checks the links below programData
+// only, as for a copy not run as administrator, which writes with its
+// user's rights, but shouldn't be led by another user's junction into a
+// folder only it may write to.
 func CheckFolder(
 	programData, dir string,
 	linked func(path string) (bool, error),
@@ -96,30 +99,54 @@ func CheckFolder(
 			below = false
 		}
 
-		link, err := linked(p)
-
-		switch {
-		case err != nil:
-			return fmt.Errorf("link: %w", err)
-		case link:
-			return fmt.Errorf("%s %w", p, ErrLinked)
+		// %PROGRAMDATA% itself may be a link, e.g. moved to another
+		// drive: only an administrator could make it one, and a copy not
+		// run as administrator can't be led anywhere its user may not
+		// write.
+		if !below && others == nil {
+			return nil
 		}
 
-		if below {
-			who, err := others(p)
-
-			switch {
-			case err != nil:
-				return fmt.Errorf("who may replace %s: %w", p, err)
-			case len(who) > 0:
-				return fmt.Errorf("%s %w: %s", p, errNotTrusted, strings.Join(who, ", "))
-			}
+		err := checkPath(p, linked, others, below)
+		if err != nil {
+			return err
 		}
 
 		if filepath.Dir(p) == p {
 			return nil
 		}
 	}
+}
+
+// checkPath is CheckFolder of the folder p on the way, below programData
+// with below: no link, nor, below it, one others may replace.
+func checkPath(
+	p string,
+	linked func(path string) (bool, error),
+	others func(path string) ([]string, error),
+	below bool,
+) error {
+	link, err := linked(p)
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("link: %w", err)
+	case link:
+		return fmt.Errorf("%s %w", p, ErrLinked)
+	case !below || others == nil:
+		return nil
+	}
+
+	who, err := others(p)
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("who may replace %s: %w", p, err)
+	case len(who) > 0:
+		return fmt.Errorf("%s %w: %s", p, errNotTrusted, strings.Join(who, ", "))
+	}
+
+	return nil
 }
 
 // Folder is the TDS GTNXi's FPL folder below programData, where the
@@ -514,15 +541,40 @@ func (w *Writer) foreign(path string) {
 	w.log.Printf("route: GTN flight plan: %s belongs to another user of the PC", path)
 }
 
-// errRefused is a write a copy run as administrator refuses, as the
-// folder isn't safe, see checkDir.
-var errRefused = errors.New("not written as administrator")
+// errRefused is a write refused as the folder isn't safe, see checkDir:
+// by a copy run as administrator, or, below a link, by any.
+var errRefused = errors.New("not written: the folder isn't safe")
+
+// LinkedText is what NextWarning tells, once until a write works, of
+// writes refused as a folder on the way is a link, see CheckFolder.
+const LinkedText = "SkyDemonConnect doesn't write the GTN's flight plan: a folder in " +
+	`%PROGRAMDATA%\TDS\GTNXi is a link, e.g. a junction, which another user of the PC ` +
+	"may have made. Delete the link, as administrator."
 
 // RefusedText is what NextWarning tells, once until a write works, of writes
-// a copy run as administrator refuses, see checkDir.
+// a copy run as administrator refuses as others may replace a folder, see
+// CheckFolder.
 const RefusedText = "Run as administrator, SkyDemonConnect doesn't write the GTN's flight " +
 	"plan, as other users may replace its folder. Start SkyDemonConnect once yourself, or " +
 	"remove other users' Modify and Full control on that folder (Properties → Security)."
+
+// UncheckedText is what NextWarning tells, once until a write works, of
+// writes refused as the check of the folder failed, e.g. as Windows
+// wouldn't tell whether a folder is a link.
+const UncheckedText = "SkyDemonConnect doesn't write the GTN's flight plan: it can't tell " +
+	`whether the folders in %PROGRAMDATA%\TDS\GTNXi are safe to write to. The log says why.`
+
+// refusedText is what NextWarning tells of the write refused with err.
+func refusedText(err error) string {
+	switch {
+	case errors.Is(err, ErrLinked):
+		return LinkedText
+	case errors.Is(err, errNotTrusted):
+		return RefusedText
+	}
+
+	return UncheckedText
+}
 
 // foreignText is what NextWarning tells of a file another user made, of the
 // path.
@@ -626,7 +678,7 @@ func (w *Writer) failedWrite(failed *string, data, what string, err error) {
 	switch refused := errors.Is(err, errRefused); {
 	case refused && !w.refusedTold:
 		w.refusedTold = true
-		w.warnings = append(w.warnings, warning{text: RefusedText})
+		w.warnings = append(w.warnings, warning{text: refusedText(err)})
 	case !refused && w.retrying && !w.warned && !w.failingTold:
 		w.failingTold = true
 		w.warnings = append(w.warnings,
@@ -806,12 +858,11 @@ func (c checked) writeFile(path string, data []byte) error {
 
 // checkDir returns why the GTN's folder dir isn't one to write to: it
 // isn't a folder, or check, unless nil, says it isn't safe; nil if it is,
-// with the folder checked, to release once written. With check, for a
-// copy run as administrator, dir is held open first, see fileio.Hold,
-// which refuses a link there, also one made since check last looked,
-// e.g. of an empty folder by a user who may add files to it, and keeps
-// it from being moved or swapped until release; check then looks with
-// it held.
+// with the folder checked, to release once written. With check, see
+// CheckFolder, dir is held open first, see fileio.Hold, which refuses a
+// link there, also one made since check last looked, e.g. of an empty
+// folder by a user who may add files to it, and keeps it from being
+// moved or swapped until release; check then looks with it held.
 func checkDir(dir string, check func(dir string) error) (checked, error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -827,6 +878,11 @@ func checkDir(dir string, check func(dir string) error) (checked, error) {
 	}
 
 	held, err := fileio.Hold(dir)
+	if errors.Is(err, fileio.ErrNotDir) {
+		// Hold refuses a link, e.g. FPL itself a junction.
+		return checked{}, refusal(fmt.Errorf("%s %w: %w", dir, ErrLinked, err))
+	}
+
 	if err != nil {
 		return checked{}, refusal(err)
 	}
@@ -841,11 +897,10 @@ func checkDir(dir string, check func(dir string) error) (checked, error) {
 	return checked{held: held}, nil
 }
 
-// refusal is err, of holding or checking the GTN's folder, as a write a
-// copy run as administrator refuses, see errRefused: a folder that can't
-// be told safe isn't, as for the plugin's Community folder. One open in
-// another program for a moment, see fileio.InUse, isn't: the next write
-// asks again.
+// refusal is err, of holding or checking the GTN's folder, as a write
+// refused, see errRefused: a folder that can't be told safe isn't, as for
+// the plugin's Community folder. One open in another program for a
+// moment, see fileio.InUse, isn't: the next write asks again.
 func refusal(err error) error {
 	if fileio.InUse(err) {
 		return fmt.Errorf("GTN folder: %w", err)

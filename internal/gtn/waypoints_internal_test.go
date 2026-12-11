@@ -64,7 +64,8 @@ func TestDegreesAsGFP(t *testing.T) {
 	}
 }
 
-// Only a file of lines UserWaypoints writes, each ending in CRLF, is ours,
+// Only a file of lines UserWaypoints writes, each ending in CRLF, or a
+// blank one, which holds nothing to lose, is ours,
 // also of the comments of at most 16 characters without / of before.
 func TestOurs(t *testing.T) {
 	t.Parallel()
@@ -85,8 +86,10 @@ func TestOurs(t *testing.T) {
 		{"E,SDC A\\B,47.2000000,11.3000000\r\n", false},
 		{"E,SDC A-B,47.2000000,11.3000000\r\n", false},
 		{"E,SDC/A,47.2000000,11.3000000\r\n", false},
-		{"", false},
-		{"\r\n", false},
+		{"", true},
+		{" \t\r\n", true},
+		{"\xEF\xBB\xBF", false},
+		{"\r\n", true},
 		{line, false},
 		{line + "\n", false},
 		{line + "\r\n\r\n", false},

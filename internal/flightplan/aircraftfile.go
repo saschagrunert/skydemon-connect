@@ -3,12 +3,12 @@ package flightplan
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"path"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -246,7 +246,8 @@ func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
 
 	defer func() { _ = f.Close() }()
 
-	b, err := io.ReadAll(io.LimitReader(f, maxAircraftFile))
+	// One larger is ErrTooBig, rather than cut to broken XML.
+	b, err := fileio.ReadAtMost(f, maxAircraftFile)
 	if err != nil {
 		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
 	}

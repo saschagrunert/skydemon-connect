@@ -211,6 +211,10 @@ func (w *winUI) notify(operation uint32, icon *notifyIcon) bool {
 	return r != 0
 }
 
+// iconSize is the small icon's size at the scaling of the hidden window's
+// monitor, which Windows puts on the primary one: so it assumes the
+// notification area is there too. On a taskbar on another monitor of
+// another scaling, Windows scales the icon to fit.
 func (w *winUI) iconSize() int {
 	if procGetDpiForWindow.Find() == nil && procGetSystemMetricsForDpi.Find() == nil {
 		dpi, _, _ := procGetDpiForWindow.Call(w.hwnd)
