@@ -191,6 +191,9 @@
   // is empty, and a load's tanks not holding that much more spill none.
   const TINY_GAL = 0.01;
   const PAYLOAD_TOLERANCE_LBS = 1;
+  // Fuel the engines off may burn in a minute of sim time, as an APU
+  // does: gone faster, it was taken out, see CockpitSetup.lookLoads.
+  const LOADS_BURN_GAL_MIN = 3;
   // The tanks of the legacy fuel system in the groups they are filled in,
   // the mains and centers first, each group by capacity, and how many of
   // the modular one's are looked at, which says nothing of their kind.

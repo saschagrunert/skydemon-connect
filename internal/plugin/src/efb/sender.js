@@ -35,10 +35,13 @@
       this.canLoad = sdk.Subject.create(false);
       // loader loads the fuel and payload, and says how it went in
       // loadStatus, and what the aircraft weighs then in mass.
+      // What the aircraft holds once a load ended is the cockpit set-up's
+      // record of the fuel and payload, see CockpitSetup.loads.
       this.loader = new Loader(
         (route) => this.nameOf(route),
         (text, style) => this.notify(text, style),
         () => this.flight,
+        () => this.setup.takeLoads(),
       );
       this.loadStatus = this.loader.status;
       this.mass = this.loader.mass;
@@ -100,10 +103,8 @@
       this.setup = new CockpitSetup(() => this.facLoader);
       // Why a tap on Send didn't set up anew, once its set-up waited.
       this.setup.onNotAnew = (why) => this.sayNotAnew(why);
-      // What Load put in, for a tap's set-up that starts over after it.
-      this.setup.putIn = () => this.loader.putIn;
-      // Whether Load runs: a set-up loads none then.
-      this.setup.loadRuns = () => !!this.loader.loading;
+      // Load, or a load again, running: a set-up waits for it.
+      this.setup.loading = () => this.loader.loading;
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.

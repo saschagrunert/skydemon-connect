@@ -15,9 +15,11 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // A balloonQueue hands out its balloons in the order given, once, the
@@ -37,9 +39,9 @@ func TestBalloonQueue(t *testing.T) {
 	queue := new(balloonQueue)
 	queue.add(nil)
 	queue.add(&tray.Balloon{Title: tray.UpdatesTitle, Text: "1"})
-	queue.add(&tray.Balloon{Title: checkTitle, Text: "plan 1"})
+	queue.add(&tray.Balloon{Title: simbriefimport.CheckTitle, Text: "plan 1"})
 	queue.add(&tray.Balloon{Title: tray.UpdatesTitle, Text: "2"})
-	queue.add(&tray.Balloon{Title: checkTitle, Text: "plan 2"})
+	queue.add(&tray.Balloon{Title: simbriefimport.CheckTitle, Text: "plan 2"})
 
 	for _, want := range []string{"2", "plan 2"} {
 		if b := queue.take(); b == nil || b.Text != want {
@@ -479,7 +481,7 @@ func TestNoticeHubKept(t *testing.T) {
 	})
 	h.add(&notice{title: "T", text: "waits", stale: func() bool { return false }})
 	h.add(&notice{made: now.Add(-keptFor), title: "T", text: "old"})
-	h.reply(&tray.Balloon{Title: checkTitle, Text: "asked"})
+	h.reply(&tray.Balloon{Title: simbriefimport.CheckTitle, Text: "asked"})
 
 	h.keepIn(dir)
 
@@ -717,7 +719,7 @@ func TestNoticeHubKeptBound(t *testing.T) {
 	h.keepIn(dir)
 
 	info, err := os.Stat(filepath.Join(dir, noticesKeptFile))
-	if err != nil || info.Size() > maxAppFile ||
+	if err != nil || info.Size() > userfolders.MaxAppFile ||
 		!strings.Contains(out.String(), "too many to keep, not kept: 0x") {
 		t.Fatalf("kept %v, %v\n%s", info, err, out)
 	}

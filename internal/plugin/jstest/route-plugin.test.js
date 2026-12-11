@@ -8,6 +8,7 @@ const {
   load,
   simVar,
   plain,
+  recorded,
   quietConsole,
   TOKEN,
   provenBy,
@@ -7036,7 +7037,7 @@ test("cockpit set-up: the fuel and payload a load again compares with are those 
   g.sim["FUEL TOTAL QUANTITY"] = 30;
   await pollFor(g, NAV_ROUTE);
   assert.equal(g.p.setup.over, true);
-  assert.deepEqual(plain(g.p.setup.loads), { gallons: 30, lbs: 0 });
+  assert.deepEqual(recorded(g.p.setup), { gallons: 30, lbs: 0 });
   // Power off and on again, the fuel changed meanwhile: what a load
   // again compares with stays.
   g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
@@ -7045,7 +7046,7 @@ test("cockpit set-up: the fuel and payload a load again compares with are those 
   g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
   await pollFor(g, NAV_ROUTE);
   k.stable();
-  assert.deepEqual(plain(g.p.setup.loads), { gallons: 30, lbs: 0 });
+  assert.deepEqual(recorded(g.p.setup), { gallons: 30, lbs: 0 });
   assert.match(
     g.scope.logged.log.join("\n"),
     /the avionics' power lasted 5 s$/m,

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // The cockpit set-up is on by default, without the file or a folder, and
@@ -128,7 +129,7 @@ func TestCockpitSetupSavedAside(t *testing.T) {
 
 		<-release
 
-		return writeAppFile(dir, name, text)
+		return userfolders.WriteAppFile(dir, name, text)
 	}
 
 	saved := make(chan error, 2)

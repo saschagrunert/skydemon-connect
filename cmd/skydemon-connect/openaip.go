@@ -14,6 +14,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 const (
@@ -51,7 +52,7 @@ func openAIPKey(dir string, getenv func(string) string) (string, string, error) 
 
 	path := filepath.Join(dir, openAIPKeyFile)
 
-	text, err := readAppFile(path)
+	text, err := userfolders.ReadAppFile(path)
 
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -62,7 +63,7 @@ func openAIPKey(dir string, getenv func(string) string) (string, string, error) 
 
 	// The first line, as the Settings item shows it: a note below it,
 	// e.g. where the key came from, stays out.
-	key := firstLine(text)
+	key := userfolders.FirstLine(text)
 	if key == "" {
 		return "", "", nil
 	}

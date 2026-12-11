@@ -252,10 +252,21 @@ function plain(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
+/**
+ * The fuel and payload of a cockpit set-up's record, see
+ * CockpitSetup.loads, all tanks and stations together: { gallons, lbs },
+ * null without.
+ */
+function recorded(setup) {
+  const r = setup.loads;
+  return r ? { gallons: r.gallons, lbs: r.lbs } : null;
+}
+
 module.exports = {
   load,
   simVar,
   plain,
+  recorded,
   quietConsole,
   TOKEN,
   provenBy,

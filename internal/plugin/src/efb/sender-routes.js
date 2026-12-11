@@ -49,9 +49,10 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
-      // Before the set-up's tick, which may start a load, see
-      // CockpitSetup.putting.
-      this.noteLoads();
+      // The record of the fuel and payload follows the aircraft, see
+      // CockpitSetup.lookLoads, before the set-up's tick, which may
+      // start a load.
+      this.setup.lookLoads();
       // The cockpit set-up, of a route waiting for the avionics' power,
       // while it is the newest and no route plugin loads them: forgotten
       // else, and set up again once it is again, see CockpitSetup.rearm.

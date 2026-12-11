@@ -353,14 +353,12 @@ aircraft weighs now and its maximum, e.g. "The aircraft now weighs 1121 of
 Saved again in SkyDemon with other fuel or payload, e.g. full tanks, a
 route at its start is loaded again by itself, before the aircraft has
 flown, with the cockpit set-up on, the engines off and the parking brake
-set, while the aircraft still holds what the app last put in, by the
-set-up, **Load fuel and payload** or such a load before, or, where the
-set-up couldn't load them, e.g. with the parking brake off then, what it
-held as the set-up ran, or, where the engines ran then or the aircraft
-didn't take all it put in, what it held once the engines were off after
-it, with the limits the cockpit set-up names, see
+set, where you changed none of them since the app last set up or loaded
+them in this flight, by the set-up, **Load fuel and payload** or such a
+load before, with the limits the cockpit set-up names, see
 [Cockpit set-up](#cockpit-set-up-at-the-routes-start): e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
-which the log says too. Fuel or payload you changed since stays: the
+which the log says too. Saved while a load still reads back, it waits
+for its end. Fuel or payload you changed since stays: the
 line of the fuel and payload then says why not, e.g.
 `SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 20.0 gal)`,
 with **Load fuel and payload** below it. A tap on it while they are
@@ -641,29 +639,35 @@ The status line tapped, in flight.
     line saying why, e.g. `Cockpit not set up: taxiing`, and, tapped,
     `For EDSB-EDDS: sent with a tap on Send`.
   - **The fuel and payload** load only with the engines off and the
-    parking brake set, and only where the aircraft still holds what was
-    last put in, else what it held after the set-up, or once the engines
-    were off after it, as you tapped, also tapped again while it waits
-    for the power: yours since stay, e.g. "Fuel and payload not loaded:
-    you changed them since (fuel 25.0 gal, was 39.7 gal)". A tap during
-    a set-up's read back compares with what that set-up put in. What
-    **Load** puts in meanwhile counts as put in, not as yours; while the
-    app still loads them, with Load or a load again, they aren't loaded:
-    "the app was loading them just then, so what it put in stays". After
-    a set-up that left no record of them, e.g. a route plugin's, they
-    aren't loaded, nor by a tap or a route saved again after it, until
-    the app loads them, e.g. with **Load**. Limits: what you change
-    while the engines run, or as they stop before the app looks again
-    (every few seconds), can't be told from fuel burnt, so it is loaded
-    over. A load the aircraft took only in part: what it holds after it
-    counts, and a value it set on its own during a set-up's read back
-    may show as yours. A value you set back, during a set-up's read
-    back, to exactly what the aircraft held before the set-up counts as
-    the aircraft's own.
+    parking brake set, and only where you changed none of them since
+    the app last set up or loaded them in this flight: yours stay, also
+    once set back to what the aircraft held before, e.g. "Fuel and
+    payload not loaded: you changed them since (fuel 25.0 gal, was
+    39.7 gal)". From the app's first set-up or load in a flight, it
+    follows what the aircraft holds: what it put in, all of it or only
+    part, and fuel the engines burn aren't yours, also with the engines
+    off as slowly as an APU burns it (3 gal a minute of sim time);
+    fuel added, fuel gone faster, and payload changed at any station,
+    also moved between stations, are. A set-up waits for a load still
+    reading back, by **Load**, a load again or a set-up before it, up to
+    12 seconds: still running then, it loads none, "the app was loading
+    them just then, so what it put in stays". After a route plugin's
+    set-up, which leaves the app no record of them, they aren't loaded,
+    nor by a tap or a route saved again after it, until the app loads
+    them, e.g. with **Load**. Limits: fuel taken out while the engines
+    run, also until the app looks again after they stop (every 3
+    seconds, or 30 while SkyDemonConnect doesn't answer), or as slowly
+    with them off, counts as burnt, and fuel moved between tanks isn't
+    seen; what changes during a load's read back, up to about 12
+    seconds of a set-up's and 11 of **Load**'s where the sim is slow to
+    answer, counts as the load's; before the app's first set-up or load
+    in a flight nothing is followed, and the app restarting forgets it;
+    fuel or payload an aircraft changes on its own counts as yours.
   - **A route plugin** that loads the routes: the app sends nothing,
     and the plugin's set-up stays as it is.
 - **Whatever the aircraft held:** each value is set, and the fuel and
-  payload loaded, whatever the aircraft held before, also one you set
+  payload loaded, whatever the aircraft held before, unless you used
+  **Load** before it and changed them since, also one you set
   before the set-up, e.g. while it waited for the switch, the start or
   the end of a taxi, or in a flight started with the avionics on: in
   the seconds after the avionics' power came, the aircraft changes them

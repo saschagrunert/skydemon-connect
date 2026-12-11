@@ -47,6 +47,8 @@ wiring of the packages below into the tray's run and the console's.
 
 - `internal/aircraft`: makes a starter SkyDemon aircraft of the sim's
   aircraft, for the EFB app.
+- `internal/background`: the app's work in the background, which it
+  waits for as it stops.
 - `internal/charset`: reads Windows-1252, ISO-8859-1, the ANSI code page
   and text a user wrote in Notepad, whichever its encoding.
 - `internal/demo`: a fake flight, a circle, to test SkyDemon without
@@ -62,7 +64,10 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/fetch`: the HTTP client and GET the web clients share,
   GitHub's too.
 - `internal/fileio`: writes files whole or not at all, under the first
-  free name and one Windows can hold, and reads them up to a size.
+  free name and one Windows can hold, and reads them up to a size; in a
+  folder held, through an `os.Root` of it, so that no name or link leads
+  out of it, except where WriteNew puts its new file in place on Windows,
+  by path, once the folder was found still to be the one held.
 - `internal/flightplan`: reads and writes SkyDemon's `.flightplan`
   files, and knows SkyDemon's Aircraft and Waypoints folders beside
   Routes.
@@ -103,6 +108,9 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/settingsfile`: reads and edits the settings file's text.
 - `internal/simbrief`: imports the latest SimBrief plan as a SkyDemon
   route.
+- `internal/simbriefimport`: the app's SimBrief import, for the tray and
+  the EFB app, and the watch that imports a new plan by itself; the app
+  hands it its folders and notices.
 - `internal/simconnect`: reads the aircraft and traffic from
   `SimConnect.dll`, without cgo, and the sim's airports, waypoints, VORs
   and NDBs.
@@ -122,6 +130,10 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/update`: checks, downloads and stages updates, swaps them
   in over the copy that runs, starts the new version and waits for it to
   confirm that it runs, putting the old files back otherwise.
+- `internal/userfolders`: names the user's folders in what the EFB app
+  is told without the user's name, says how to allow a write that
+  Controlled folder access blocked, and reads and writes the small files
+  in the app's folder in `%LOCALAPPDATA%`.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
 - `internal/win`: the Windows helpers: boxes, the hidden windows, the

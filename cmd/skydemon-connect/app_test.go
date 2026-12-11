@@ -23,6 +23,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -1404,5 +1405,57 @@ func TestKeyChangedOf(t *testing.T) {
 
 	if changed() || changes.Load() != 2 {
 		t.Errorf("no namer: %d changes", changes.Load())
+	}
+}
+
+// The SimBrief import's Config is whole, see newSimBriefImport, and its
+// notices reach the hub as the hub's own: one of the same key replaces
+// the one not shown yet, with its file, warning and click; one of the
+// same title and text isn't held twice while the one held isn't stale;
+// and a reply is the tray's first balloon, whatever is held.
+func TestSimBriefImportWired(t *testing.T) {
+	t.Parallel()
+
+	l := testutil.Log(t)
+	h := newNoticeHub(func() bool { return true }, l)
+	h.private = nil
+
+	if newSimBriefImport(&config{}, nil, h, l) == nil {
+		t.Fatal("no import")
+	}
+
+	told := simbriefNotices{h}
+	file := filepath.Join(t.TempDir(), "SimBrief.flightplan")
+
+	var stale atomic.Bool
+
+	told.Add(&simbriefimport.Notice{Key: "simbrief", Title: "A", Text: "waits"})
+	told.Add(&simbriefimport.Notice{
+		Key: "simbrief", Title: "B", Text: "saved", Warning: true,
+		Show: func() error { return nil }, File: file,
+	})
+	told.Add(&simbriefimport.Notice{Title: "C", Text: "same", Stale: stale.Load})
+	told.Add(&simbriefimport.Notice{Title: "C", Text: "same"})
+	told.Add(&simbriefimport.Notice{Title: "R", Text: "checked", Reply: true})
+
+	if b := h.next(); b == nil || b.Title != "R" || b.Text != "checked" {
+		t.Fatalf("reply: %+v", b)
+	}
+
+	stale.Store(true)
+	told.Add(&simbriefimport.Notice{Title: "C", Text: "same"})
+
+	h.mu.Lock()
+	held := slices.Clone(h.held)
+	h.mu.Unlock()
+
+	got := texts(held, func(n *notice) string { return n.title + ": " + n.text })
+	if !slices.Equal(got, []string{"B: saved", "C: same", "C: same"}) {
+		t.Fatalf("held %q", got)
+	}
+
+	if held[0].key != "simbrief" || held[0].file != file || !held[0].warning ||
+		held[0].show == nil || held[0].reply || held[1].warning || held[1].show != nil {
+		t.Errorf("replaced: %+v", held[0])
 	}
 }

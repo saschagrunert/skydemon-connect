@@ -11,6 +11,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 var errTestDocuments = errors.New("no Documents folder")
@@ -214,7 +215,7 @@ func TestSaveMSFSPlanBlocked(t *testing.T) {
 
 	got, folder, isErr := v.saveMSFSPlan(func() (string, error) { return plans, nil })
 	if !isErr || folder != "" || !strings.HasPrefix(got, msfsFailedText) ||
-		!strings.HasSuffix(got, "."+blockedHint) {
+		!strings.HasSuffix(got, "."+userfolders.BlockedHint) {
 		t.Errorf("%q", got)
 	}
 }

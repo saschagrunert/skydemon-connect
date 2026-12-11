@@ -5,8 +5,10 @@ import (
 	"log"
 	"sync"
 
+	"github.com/saschagrunert/skydemon-connect/internal/background"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 )
 
 // errFormsNoRoutes: the route server never ran, e.g. without SkyDemon's
@@ -62,8 +64,8 @@ type serverLink struct {
 	log *log.Logger
 	// open opens a URL in the browser: openBrowser, or a test's.
 	open func(string) error
-	// docs is the Documents folder, for blockedText: documentsDir, or a
-	// test's.
+	// docs is the Documents folder, for userfolders.BlockedText:
+	// documentsDir, or a test's.
 	docs func() (string, error)
 	// airports are the sim's, or those kept.
 	airports *airportStore
@@ -74,7 +76,7 @@ type serverLink struct {
 	// simbrief looks for new SimBrief plans more often as one is about to
 	// be made, and has the EFB app told of one imported by itself; nil
 	// for none. Set before the route server is made.
-	simbrief *simbriefWatch
+	simbrief *simbriefimport.Watch
 	// setup keeps the cockpit set-up's switch, nil for the one in appDir,
 	// see cockpitSetupOf, or a test's.
 	setup routeserver.Setup
@@ -84,7 +86,7 @@ type serverLink struct {
 	simFlight func() int
 	// work is the forms being opened, and the plans being saved, for the
 	// tray.
-	work background
+	work background.Work
 
 	mu  sync.Mutex
 	srv *routeserver.Server
@@ -110,9 +112,8 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Setup = cockpitSetupOf(link.setup, link.log)
 	cfg.SimFlight = link.simFlight
 
-	if w := link.simbrief; w != nil {
-		cfg.SimBriefOpened, cfg.EFBFlight, cfg.Imported = w.planned, w.flightStarted,
-			w.imports.imported
+	if link.simbrief != nil {
+		link.simbrief.Configure(cfg)
 	}
 }
 
@@ -178,14 +179,14 @@ func (link *serverLink) forTray(form trayForm, off bool) func(func(string, bool)
 	}
 
 	return func(report func(string, bool)) {
-		link.work.run(func() (string, bool) { return link.fileNow(&form) }, report)
+		link.work.Run(func() (string, bool) { return link.fileNow(&form) }, report)
 	}
 }
 
 // close lets no more forms be opened, nor plans saved, nor the airports
 // kept read in the background, and returns once those being are.
 func (link *serverLink) close() {
-	link.work.close()
+	link.work.Close()
 	link.airports.close()
 }
 

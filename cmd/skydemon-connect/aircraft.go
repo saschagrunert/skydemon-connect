@@ -15,7 +15,9 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // aircraftMaker makes SkyDemon aircraft profiles of the sim's aircraft
@@ -24,7 +26,7 @@ import (
 // SimBrief plan is for it.
 type aircraftMaker struct {
 	log *log.Logger
-	// appDir holds simbriefUserFile; "" for none.
+	// appDir holds simbriefimport.UserFile; "" for none.
 	appDir string
 	// skydemon is SkyDemon's Aircraft folder, which the pilot copies
 	// them into, "" when not known.
@@ -111,39 +113,10 @@ func (f *savedFile) notice() *notice {
 // the pilot made.
 func aircraftFolder() string { return filepath.Join(appName, "Aircraft") }
 
-// documentsName stands for the Documents folder in what the EFB app is
-// told, see inDocuments.
-const documentsName = "Documents"
-
-// inDocuments is path, a folder below docs, the Documents folder, as
-// relative to it after documentsName, e.g.
-// Documents\SkyDemonConnect\Aircraft, "" for one that isn't below it: the
-// EFB app shows it, and any program on this PC that asks as it does
-// reads it, without the user's name a full path holds.
-func inDocuments(docs, path string) string {
-	if docs == "" {
-		return ""
-	}
-
-	rel, err := filepath.Rel(docs, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return ""
-	}
-
-	return filepath.Join(documentsName, rel)
-}
-
-// withoutDocuments is text, an error's, with docs, the Documents
-// folder, also in Windows' \\?\ form of a long path, as documentsName,
-// see inDocuments.
-func withoutDocuments(text, docs string) string {
-	return withoutFolder(text, docs, documentsName)
-}
-
 // make makes and saves the profile of the sim's aircraft s: see
 // routeserver.AircraftMaker. The folders in the result, and the error,
-// are relative to the Documents folder, see inDocuments; the log has
-// them in full.
+// are relative to the Documents folder, see userfolders.InDocuments;
+// the log has them in full.
 func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Result, error) {
 	equipment, why := m.equipment(ctx, s)
 
@@ -166,8 +139,10 @@ func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Re
 	if err != nil {
 		m.log.Printf("aircraft: %v", err)
 
-		return nil, fmt.Errorf("%w: %s%s", errNotSaved, withoutDocuments(prose.FullStop(err), docs),
-			blockedText(err, folder, m.docs))
+		text := userfolders.WithoutDocuments(prose.FullStop(err), docs) +
+			userfolders.BlockedText(err, folder, m.docs)
+
+		return nil, fmt.Errorf("%w: %s", errNotSaved, text)
 	}
 
 	from := "without SimBrief's equipment: " + why
@@ -180,22 +155,22 @@ func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Re
 	m.saved.set(filepath.Join(folder, name))
 
 	r := p.Report(why)
-	r.File, r.Folder, r.SkyDemonFolder = name, inDocuments(docs, folder),
-		inDocuments(docs, m.skydemon)
+	r.File, r.Folder, r.SkyDemonFolder = name, userfolders.InDocuments(docs, folder),
+		userfolders.InDocuments(docs, m.skydemon)
 
 	return r, nil
 }
 
-// userFileError is err of simbriefUser, for the EFB app: the file named
+// userFileError is err of simbriefimport.User, for the EFB app: the file named
 // by its name only, not its path, which holds the Windows user name, as
 // the answer goes to the plugins of any package; the log has it whole.
 func userFileError(err error) string {
 	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
-		return simbriefUserFile + ": " + pathErr.Err.Error()
+		return simbriefimport.UserFile + ": " + pathErr.Err.Error()
 	}
 
 	if errors.Is(err, fileio.ErrTooBig) {
-		return simbriefUserFile + ": " + fileio.ErrTooBig.Error()
+		return simbriefimport.UserFile + ": " + fileio.ErrTooBig.Error()
 	}
 
 	// ParseUser's, by the file's name, or errNoAppDir.
@@ -210,10 +185,10 @@ func (m *aircraftMaker) equipment(
 	ctx context.Context,
 	s *aircraft.Sim,
 ) (*aircraft.Equipment, string) {
-	u, _, err := simbriefUser(m.appDir)
+	u, _, err := simbriefimport.User(m.appDir)
 
 	switch {
-	case errors.Is(err, errNoUserFile):
+	case errors.Is(err, simbriefimport.ErrNoUserFile):
 		return nil, "no SimBrief user set up (Settings… in the tray menu)"
 	case err != nil:
 		m.log.Printf("aircraft: SimBrief user: %v", err)
@@ -228,7 +203,7 @@ func (m *aircraftMaker) equipment(
 		m.log.Printf("aircraft: SimBrief: %v", err)
 
 		// Without its full stop: the EFB app puts one after it.
-		return nil, strings.TrimSuffix(fetchFailedText(err), ".")
+		return nil, strings.TrimSuffix(simbriefimport.FetchFailedText(err), ".")
 	}
 
 	eq, why := aircraft.FromSimBrief(s, a)

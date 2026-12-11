@@ -11,13 +11,17 @@
    * Loads a route's fuel and payload into the aircraft, reads back what it
    * holds and says so, with what the aircraft weighs since, for the app's
    * page. nameOf names a route, notify shows a notification, see
-   * Sender.notify, and flight is the flight of now, see Sender.flight.
+   * Sender.notify, flight is the flight of now, see Sender.flight, and
+   * took is told once a load that sent anything ended in its flight, read
+   * back or not, see CockpitSetup.takeLoads.
    */
   class Loader {
-    constructor(nameOf, notify, flight) {
+    constructor(nameOf, notify, flight, took) {
       this.nameOf = nameOf;
       this.notify = notify;
       this.flight = flight;
+      /** @type {() => void} */
+      this.took = took || (() => {});
       this.status = sdk.Subject.create("");
       // mass: what the aircraft weighs now, see totalMass, read each
       // second while weighing: from a load read back until what loading
@@ -27,13 +31,14 @@
       this.weighing = false;
       // weighFailed: a read of the mass failed while weighing, logged once.
       this.weighFailed = false;
-      // loading is the load running, null without. putIn is what the
-      // app last put into the aircraft in this flight, by Load, a load
-      // again or the cockpit set-up, { key, held }, key the route's fuel
-      // and payload, see loadsKey, held what the aircraft held after it,
-      // see loadsHeld: null for nothing, see Sender.resync.
+      // loading is the load running, until its read back ended, null
+      // without. putIn is what the app last put into the aircraft in
+      // this flight, all of it, by Load, a load again or the cockpit
+      // set-up, { key }, the route's fuel and payload, see loadsKey: null
+      // for nothing, see Sender.resync and loadNeeded.
+      /** @type {Promise<unknown> | null} */
       this.loading = null;
-      /** @type {{ key: string, held: { gallons: number, lbs: number } } | null} */
+      /** @type {{ key: string } | null} */
       this.putIn = null;
       // again: the load running is a load again, see loadAgain.
       this.again = false;
@@ -72,6 +77,9 @@
         return;
       }
 
+      // Sent anything: what the aircraft holds once it ended is the
+      // record, see took.
+      let sent = false;
       try {
         const plan = reading(() => loadPlan(route));
         if (!plan.fuel && plan.stations.length === 0) {
@@ -83,6 +91,7 @@
 
         // MSFS's refusals are logged, and what the aircraft holds read
         // back all the same: see putLoads.
+        sent = true;
         await putLoads(plan);
 
         await sleep(VERIFY_MS);
@@ -94,7 +103,7 @@
         const name = this.nameOf(route);
         this.say(loaded.text, true);
         if (loaded.ok) {
-          this.putIn = { key: loadsKey(route), held: loadsHeld() };
+          this.putIn = { key: loadsKey(route) };
         }
         this.notify(
           loaded.ok
@@ -113,6 +122,10 @@
         );
         this.say("Not loaded (" + why + ")");
         this.notify("Fuel and payload not loaded (" + why + ")", "error");
+      } finally {
+        if (sent && this.flight() === flight) {
+          this.took();
+        }
       }
     }
 
@@ -130,7 +143,9 @@
       if (this.loading) {
         return Promise.resolve("");
       }
+      let sent = false;
       const run = (async () => {
+        sent = true;
         await putLoads(plan);
         await sleep(VERIFY_MS);
         if (this.flight() !== flight) {
@@ -146,7 +161,7 @@
           loaded.parts.join("; ");
         this.say(text, true);
         if (loaded.ok) {
-          this.putIn = { key: loadsKey(route), held: loadsHeld() };
+          this.putIn = { key: loadsKey(route) };
         }
         console[loaded.ok ? "log" : "error"]("[SkyDemonConnect] " + text);
         this.notify(
@@ -176,6 +191,9 @@
         return "";
       });
       const done = () => {
+        if (sent && this.flight() === flight) {
+          this.took();
+        }
         this.loading = null;
         this.again = false;
         // Nor stays it told once the flight was left meanwhile.

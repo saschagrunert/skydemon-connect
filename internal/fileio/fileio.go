@@ -67,7 +67,7 @@ func SkipSyncs() { noSync.Store(testing.Testing()) }
 // and then renamed over path, so that no program ever reads half of it. On
 // an error the new file is removed and path is left as it was. A path
 // another program has open is tried again for about a second.
-func Write(path string, data []byte) error { return write(path, data, replaceTries, nil) }
+func Write(path string, data []byte) error { return write(path, data, replaceTries) }
 
 // WriteMkdir is Write, making path's folder, and those above it, first
 // if needed, see DirMode.
@@ -83,17 +83,11 @@ func WriteMkdir(path string, data []byte) error {
 // WriteOnce is Write without waiting for a path another program has open,
 // for a caller that tries again later by itself. A new file left open by
 // another program is removed in the background.
-func WriteOnce(path string, data []byte) error { return write(path, data, 1, nil) }
+func WriteOnce(path string, data []byte) error { return write(path, data, 1) }
 
-// write is Write, tried tries times, with still, unless nil, asked once
-// the new file is there, before it is renamed over path, whether path's
-// folder is still the one written to, see Held.
-func write(path string, data []byte, tries int, still func() error) error {
+// write is Write, tried tries times.
+func write(path string, data []byte, tries int) error {
 	tmp, err := temp(path, data)
-	if err == nil && still != nil {
-		err = still()
-	}
-
 	if err == nil {
 		err = replace(tmp, path, tries, os.Rename, busy, time.Sleep)
 	}
@@ -120,17 +114,23 @@ func temp(path string, data []byte) (string, error) {
 
 	tmp := f.Name()
 
-	_, err = f.Write(data)
+	return tmp, writeTemp(f, data, func() error { return os.Chmod(tmp, Mode) })
+}
+
+// writeTemp writes data to f, a new file, syncs and closes it, and then
+// gives it its mode with chmod, see Mode.
+func writeTemp(f *os.File, data []byte, chmod func() error) error {
+	_, err := f.Write(data)
 	if err == nil && !noSync.Load() {
 		err = f.Sync()
 	}
 
 	err = errors.Join(err, f.Close())
 	if err == nil {
-		err = os.Chmod(tmp, Mode)
+		err = chmod()
 	}
 
-	return tmp, err
+	return err
 }
 
 // IsTemp reports whether the file of name is a new file of Write's, see
@@ -147,29 +147,17 @@ func IsTemp(name, ext string) bool {
 // file at path, also one made meanwhile by another program: then it
 // returns an error that is fs.ErrExist. How the new file is put at path
 // without replacing one is placeNew's, of each system.
-func WriteNew(path string, data []byte) error { return writeNew(path, data, placeNew, nil) }
+func WriteNew(path string, data []byte) error { return writeNew(path, data, placeNew) }
 
 // writeNew is WriteNew, with place putting the new file at path, or a
-// test's, and still, unless nil, asked first, as write does.
-func writeNew(
-	path string,
-	data []byte,
-	place func(tmp, path string) error,
-	still func() error,
-) error {
+// test's.
+func writeNew(path string, data []byte, place func(tmp, path string) error) error {
 	f, err := NewTemp(path, data)
 	if err != nil {
 		return err
 	}
 
 	defer f.Remove()
-
-	if still != nil {
-		err = still()
-		if err != nil {
-			return fmt.Errorf("write: %w", err)
-		}
-	}
 
 	err = place(f.tmp, f.path)
 	if err != nil {
@@ -403,3 +391,18 @@ func readOpened(f *os.File, path string, n int64) ([]byte, error) {
 // do: ignoring case, and of their clean forms, e.g. without a trailing
 // separator.
 func SamePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
+
+// IsFolder is an error unless dir is a folder: ErrNotDir for one that
+// isn't, e.g. a file.
+func IsFolder(dir string) error {
+	info, err := os.Stat(dir)
+
+	switch {
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return fmt.Errorf("%s %w", dir, ErrNotDir)
+	}
+
+	return nil
+}

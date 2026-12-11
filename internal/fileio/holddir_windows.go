@@ -4,6 +4,8 @@ package fileio
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -82,6 +84,46 @@ func (d *heldDir) still() error {
 	}
 
 	return nil
+}
+
+// same returns ErrNotDir unless root, opened by path, is the folder
+// held: the same volume and file ID. os.OpenRoot follows a link at path,
+// which the folder held isn't, so one made of it in between leads root
+// elsewhere.
+func (d *heldDir) same(root *os.Root) error {
+	f, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	var held, opened syscall.ByHandleFileInformation
+
+	err = syscall.GetFileInformationByHandle(d.h, &held)
+	if err == nil {
+		err = syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &opened)
+	}
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("same folder: %w", err)
+	case held.VolumeSerialNumber != opened.VolumeSerialNumber,
+		held.FileIndexHigh != opened.FileIndexHigh, held.FileIndexLow != opened.FileIndexLow:
+		return ErrNotDir
+	}
+
+	return nil
+}
+
+// placeHeld puts the new file tmp at name in h's folder, unless there
+// is a file: moved there by path without replacing, as placeNew does,
+// which Windows refuses at once if name exists, once the folder was
+// found still to be the one held. A link through h's root, then the
+// removal of tmp, would leave a second name of the file where Microsoft
+// Defender holds tmp open for a moment; the move leaves none.
+func placeHeld(h *Held, tmp, name string) error {
+	return placeNew(filepath.Join(h.path, tmp), filepath.Join(h.path, name))
 }
 
 // fileReadAttributes is FILE_READ_ATTRIBUTES.

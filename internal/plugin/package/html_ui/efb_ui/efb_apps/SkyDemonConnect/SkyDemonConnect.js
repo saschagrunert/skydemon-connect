@@ -237,6 +237,9 @@
   // is empty, and a load's tanks not holding that much more spill none.
   const TINY_GAL = 0.01;
   const PAYLOAD_TOLERANCE_LBS = 1;
+  // Fuel the engines off may burn in a minute of sim time, as an APU
+  // does: gone faster, it was taken out, see CockpitSetup.lookLoads.
+  const LOADS_BURN_GAL_MIN = 3;
   // The tanks of the legacy fuel system in the groups they are filled in,
   // the mains and centers first, each group by capacity, and how many of
   // the modular one's are looked at, which says nothing of their kind.
@@ -337,10 +340,6 @@
   // Why the cockpit set-up sets up a route sent with a tap on Send, for
   // the log and its state, see Sender.send.
   const TAPPED_WHY = "sent with a tap on Send";
-  // Why a set-up, or a load again, after one without a record of the fuel
-  // and payload loads none, see Sender.setUpAnew and resync.
-  const NO_RECORD_WHY =
-    "the set-up before in this flight left no record of them, so yours stay";
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
@@ -3042,22 +3041,34 @@
   }
 
   /**
-   * The fuel and payload the aircraft holds, all tanks and stations
-   * together: { gallons, lbs }.
+   * The fuel and payload the aircraft holds: all tanks together, and the
+   * payload of each station and all together, see LoadsHeld.
+   * @returns {LoadsHeld}
    */
   function loadsHeld() {
     const n = simCount("PAYLOAD STATION COUNT", MAX_STATIONS);
-    let lbs = 0;
+    /** @type {number[]} */
+    const stations = [];
     for (let i = 1; i <= n; i++) {
-      lbs +=
+      stations.push(
         Number(
           SimVar.GetSimVarValue("PAYLOAD STATION WEIGHT:" + i, "pounds"),
-        ) || 0;
+        ) || 0,
+      );
     }
     const gallons = Number(
       SimVar.GetSimVarValue("FUEL TOTAL QUANTITY", "gallons"),
     );
-    return { gallons: gallons || 0, lbs };
+    const lbs = stations.reduce((a, b) => a + b, 0);
+    return { gallons: gallons || 0, lbs, stations };
+  }
+
+  /**
+   * The sim's time, in seconds, which stands still while it is paused and
+   * runs with its rate; NaN where it can't be read.
+   */
+  function simTime() {
+    return Number(SimVar.GetSimVarValue("E:SIMULATION TIME", "seconds"));
   }
 
   // The values the cockpit set-up sets, as the sim has them, by their key.
@@ -3286,30 +3297,35 @@
    * fixes, those of the points after it, null for none; noDeparture, why
    * a route that starts at an aerodrome has no departure, once looked up
    * again, see CockpitSetup.withDeparture; renew, of a route sent with a
-   * tap on Send after a set-up in the flight, see CockpitSetup.anew.
-   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew }} SetupFor
+   * tap on Send after a set-up in the flight, see CockpitSetup.anew;
+   * plugin, sent with a tap after a route plugin's set-up while the app
+   * had no record of the fuel and payload, see CockpitSetup.loads.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean }} SetupFor
    */
 
   /**
    * A cockpit set-up to start over with a tap on Send, see
-   * CockpitSetup.anew: before and loadsNot, what its fuel and payload are
-   * loaded by, see CockpitSetup.loadsBefore and loadsNot; put, what the
-   * app had last put in as it was tapped, see CockpitSetup.putIn; told,
-   * that its wait for the avionics' power was logged.
-   * @typedef {{ before: LoadsBase | null, loadsNot: string, put?: LoadsPut | null, told?: boolean }} SetupRenew
+   * CockpitSetup.anew: told, that its wait for the avionics' power was
+   * logged.
+   * @typedef {{ told?: boolean }} SetupRenew
    */
 
   /**
-   * What the EFB app last put in, see its Loader.putIn: held, what the
-   * aircraft held right after.
-   * @typedef {{ held: { gallons: number, lbs: number } }} LoadsPut
+   * The fuel and payload the aircraft holds, see loadsHeld: gallons, all
+   * tanks together, lbs, all stations together, and stations, the
+   * payload of each, by its index.
+   * @typedef {{ gallons: number, lbs: number, stations: number[] }} LoadsHeld
    */
 
   /**
-   * The fuel and payload a load again or a tap compares with, see
-   * loadsHeld; from, after a set-up's load, what the aircraft held right
-   * before it, see CockpitSetup.loads and loadsPlan.
-   * @typedef {{ gallons: number, lbs: number, from?: { gallons: number, lbs: number } }} LoadsBase
+   * The fuel and payload the app followed since it last set up or loaded
+   * them, see CockpitSetup.loads: as it left them, the fuel less what
+   * burnt since, see CockpitSetup.lookLoads; ran, the engines ran at the
+   * last look; at, the sim time of the last look, in seconds; own, what
+   * the pilot changed, null for nothing: now, what the aircraft held as
+   * it was first seen, was, the record then, or now null where a route
+   * plugin's set-up left no record of them.
+   * @typedef {LoadsHeld & { ran: boolean, at: number, own: { now: LoadsHeld | null, was: LoadsHeld | null } | null }} LoadsRecord
    */
 
   /**
@@ -3397,7 +3413,7 @@
       /** @type {{ w: SetupFor, current: () => boolean } | null} */
       this.againFor = null;
       this.againSeq = 0;
-      /** @type {{ id: string, renew: SetupRenew, anew: boolean } | null} */
+      /** @type {{ id: string, renew: SetupRenew, anew: boolean, plugin: boolean } | null} */
       this.tap = null;
       /** @type {SetupFor | null} */
       this.lookingAnew = null;
@@ -3406,15 +3422,14 @@
       /** @type {(why: string) => void} */
       this.onNotAnew = (why) =>
         console.log("[SkyDemonConnect] Cockpit not set up anew: " + why);
-      // putIn: what the EFB app last put in, see its Loader.putIn, null
-      // for nothing, also in a route plugin: a tap's set-up loads by it
-      // where the app put them in after the tap, see byRenew.
-      /** @type {() => LoadsPut | null} */
-      this.putIn = () => null;
-      // loadRuns: whether the EFB app loads, with Load or a load again,
-      // false in a route plugin: a set-up then loads none, see setUp.
-      /** @type {() => boolean} */
-      this.loadRuns = () => false;
+      // loading: the EFB app's load running, with Load or a load again,
+      // until its read back ended, null without, also in a route plugin:
+      // a set-up waits for it, and the record isn't followed meanwhile,
+      // see loadsLanded and lookLoads.
+      /** @type {() => Promise<unknown> | null} */
+      this.loading = () => null;
+      /** @type {{ done: Promise<unknown>, end: () => void } | null} */
+      this.putting = null;
       this.reset();
     }
 
@@ -3510,14 +3525,11 @@
       // over: done, tried or given up in this flight. stable: the
       // avionics' power lasted, see watchPower, false while they have
       // none; busSeen: the avionics bus or circuit had power, see
-      // avionicsPowered; loads: the fuel and payload a load again, or a
-      // tap, compares with, see loadsHeld, else null: those held as the
-      // set-up ran where it left them alone with the engines off, but
-      // those as tapped where the pilot changed them since, see anew;
-      // what it put in, from its sends until its read back finds it not
-      // taken; null where it loaded none with the engines running, as
-      // fuel the engines burn, or a load not taken, isn't the pilot's:
-      // noted later, see Sender.noteLoads. polls counts the
+      // avionicsPowered; loads: the fuel and payload the app followed
+      // since it last set up or loaded them in this flight, see
+      // LoadsRecord, null before: taken by a set-up that loads none
+      // where there is none yet, and at the end of each load, see
+      // takeLoads, followed by lookLoads. polls counts the
       // flight's polls; stableTimer is the timer that tells once the
       // avionics' power lasted, null without. waiting: the route to
       // set up for once the avionics have power, null without; told: a
@@ -3575,31 +3587,22 @@
       this.stable = false;
       this.busSeen = false;
       this.flightStarts();
-      /** @type {LoadsBase | null} */
+      /** @type {LoadsRecord | null} */
       this.loads = null;
-      // loadsBefore: what the aircraft held as the route set up was sent
-      // with a tap on Send, see anew, null before; loadsNot why that one
-      // loads no fuel and payload, "" for none. tap: the tap on Send to
-      // take in by the next set of its route, see anew, null without;
-      // lookingAnew: the route waiting whose set-up to start over looks
-      // for its departure, see setUp, null without.
-      /** @type {{ gallons: number, lbs: number } | null} */
-      this.loadsBefore = null;
-      this.loadsNot = "";
-      // loadsPut: what the app had put in as the tap that gave
-      // loadsBefore was made, see byRenew, undefined for none of a tap.
-      /** @type {LoadsPut | null | undefined} */
-      this.loadsPut = undefined;
-      // putting: the generation of the set-up whose fuel and payload are
-      // sent but not yet answered, null without: what the aircraft holds
-      // meanwhile is noted by none, see Sender.noteLoads.
-      /** @type {number | null} */
+      // putting: the set-up's load in flight, from its sends until its
+      // read back ended, see putLoadsIn, with done, which resolves then,
+      // and end, which resolves it, null without: the record isn't
+      // followed meanwhile, and a set-up waits for it, see loadsLanded.
+      // One of the flight before ends at once.
+      if (this.putting) {
+        this.putting.end();
+      }
+      /** @type {{ done: Promise<unknown>, end: () => void } | null} */
       this.putting = null;
-      // noRecord: a set-up ran with loadsNot, so that what the aircraft
-      // holds since is the pilot's, not a record to load by: a tap or a
-      // load again after it loads none either, until the app puts them
-      // in, see the EFB app's Sender.setUpAnew and resync.
-      this.noRecord = false;
+      // tap: the tap on Send to take in by the next set of its route,
+      // see anew, null without; lookingAnew: the route waiting whose
+      // set-up to start over looks for its departure, see setUp, null
+      // without.
       this.tap = null;
       this.lookingAnew = null;
       // ownHeld: what the aircraft held, by key, right before the
@@ -3635,45 +3638,29 @@
 
     /**
      * Takes in a tap on Send of route, see the EFB app's Sender.sendNow,
-     * for its next set, see set: the fuel and payload load then only
-     * where the aircraft still holds before, as loadsHeld has them, null
-     * for whatever it holds, see loadsPlan: what was last put in, or held
-     * after the set-up, see loads, so that the pilot's own stay; not at
-     * all with loadsNot, why not; those of a tap before it whose set-up
-     * hasn't run yet stay. With ran, as a set-up ran in this flight, the
-     * app's own or a route plugin's, that set-up starts over, but only
-     * once it can set: see setUp and startOver. Until then what was set
-     * up stays, also its read again, and, should the aircraft taxi, be
-     * away from the route's start, have flown or the set-up be turned off
-     * before, it stays for good: see giveUp.
+     * for its next set, see set: its fuel and payload load by the record
+     * as it is then, see loads and loadsPlan, nothing of them taken at
+     * the tap. With plugin, tapped after a route plugin's set-up while
+     * the app has no record, they don't load, see setUp. With ran, as a
+     * set-up ran in this flight, the app's own or a route plugin's, that
+     * set-up starts over, but only once it can set: see setUp and
+     * startOver. Until then what was set up stays, also its read again,
+     * and, should the aircraft taxi, be away from the route's start, have
+     * flown or the set-up be turned off before, it stays for good: see
+     * giveUp.
      * @param {ServerRoute} route
-     * @param {{ gallons: number, lbs: number } | null} before
-     * @param {string} loadsNot
+     * @param {boolean} plugin
      * @param {boolean} ran
-     * @param {LoadsPut | null} [put] what the app had last put in, see
-     * putIn: one put in after it, e.g. with Load while the set-up waits
-     * for the avionics' power, is no change of the pilot's, see byRenew.
      */
-    anew(route, before, loadsNot, ran, put) {
+    anew(route, plugin, ran) {
       const w = this.waiting;
       const earlier = (this.tap && this.tap.renew) || (w && w.renew);
       this.tap = {
         id: route.id,
-        renew: earlier || { before, loadsNot, put: put || null },
+        renew: earlier || {},
         anew: ran,
+        plugin: plugin || !!(this.tap && this.tap.plugin) || !!(w && w.plugin),
       };
-    }
-
-    /**
-     * Takes renew, a tap's, see anew, for the fuel and payload of the
-     * next set-up: loadsBefore and loadsNot, but what the app put in
-     * after the tap where it did, as the set-up computes its plan.
-     * @param {SetupRenew} renew
-     */
-    byRenew(renew) {
-      this.loadsBefore = renew.before;
-      this.loadsNot = renew.loadsNot;
-      this.loadsPut = renew.put || null;
     }
 
     /**
@@ -3682,27 +3669,163 @@
      * up, or set again, is forgotten, as by reset, so that it sets
      * everything again, as at the route's start; one running, or its read
      * again, gives up, as does one looking for its departure, which may
-     * have been the flight's first. The fuel and payload load by renew,
-     * or, where it told none, by loads.
+     * have been the flight's first. The fuel and payload load by the
+     * record, see loads, which stays.
      * The avionics' power as watched, the arrival presets, and what the
      * aircraft holds as its own, see ownHeld and ownBack, stay the
      * flight's.
-     * @param {SetupRenew} renew
      */
-    startOver(renew) {
+    startOver() {
       this.generation++;
       this.looking = false;
       this.applied = null;
       this.latest = null;
       this.againFor = null;
       this.againWhy = "";
-      this.byRenew(renew);
-      // Tapped as nothing told the pilot's yet, e.g. with the engines
-      // running: what the aircraft held once they were off after the
-      // set-up, see loads, as a tap then.
-      if (!this.loadsBefore && !this.loadsNot && this.loads) {
-        this.loadsBefore = this.loads;
+    }
+
+    /**
+     * Takes what the aircraft holds as the record of the fuel and
+     * payload, see loads, nothing of it the pilot's, and returns it.
+     * @returns {LoadsRecord}
+     */
+    takeLoads() {
+      /** @type {LoadsRecord} */
+      const r = Object.assign(loadsHeld(), {
+        ran: !enginesOff(),
+        at: simTime(),
+        own: null,
+      });
+      this.loads = r;
+      return r;
+    }
+
+    /**
+     * Whether a load is in flight, see putting and loading, until its
+     * read back ended.
+     */
+    inFlight() {
+      return !!this.putting || !!this.loading();
+    }
+
+    /**
+     * Marks the set-up's load in flight, see putting, as it sends it, and
+     * returns what ends it once its read back ended, or where it was
+     * started over before: the record is then what the aircraft holds,
+     * see takeLoads, whatever it took, but not in a flight after it.
+     * @returns {() => void}
+     */
+    putLoadsIn() {
+      /** @type {() => void} */
+      let end = () => {};
+      const done = new Promise((resolve) => {
+        end = () => resolve(undefined);
+      });
+      const p = { done, end };
+      this.putting = p;
+      return () => {
+        if (this.putting === p) {
+          this.putting = null;
+          this.takeLoads();
+        }
+        p.end();
+      };
+    }
+
+    /**
+     * Waits for the loads in flight, see inFlight, at most SET_MS and
+     * AP_VERIFY_MS, null for none: whether one still runs then.
+     * @returns {Promise<boolean> | null}
+     */
+    loadsLanded() {
+      /** @type {Promise<unknown>[]} */
+      const waits = [];
+      if (this.putting) {
+        waits.push(this.putting.done);
       }
+      const loading = this.loading();
+      if (loading) {
+        waits.push(loading.catch(() => {}));
+      }
+      if (waits.length === 0) {
+        return null;
+      }
+      /** @type {any} */
+      let timer = null;
+      const out = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(true), SET_MS + AP_VERIFY_MS);
+      });
+      return Promise.race([Promise.all(waits).then(() => false), out]).then(
+        (late) => {
+          clearTimeout(timer);
+          return !!late && this.inFlight();
+        },
+      );
+    }
+
+    /**
+     * Follows the record of the fuel and payload, see loads, with what
+     * the aircraft holds now, also while the pilot's change is marked:
+     * not without one, nor while a load is in flight, see inFlight. A
+     * payload changed at any station, fuel added, or fuel gone with the
+     * engines off at the look before faster than LOADS_BURN_GAL_MIN a
+     * minute of sim time, is the pilot's, marked once, see LoadsRecord;
+     * fuel gone with the engines running at the look before, or slower
+     * with them off, as an APU burns it, burnt: the record follows it.
+     * Stations added or gone are the aircraft's, taken as they are.
+     */
+    lookLoads() {
+      const r = this.loads;
+      if (!r || this.inFlight()) {
+        return;
+      }
+      const now = loadsHeld();
+      const running = !enginesOff();
+      const at = simTime();
+      const mark = () => {
+        if (!r.own) {
+          r.own = {
+            now,
+            was: { gallons: r.gallons, lbs: r.lbs, stations: r.stations },
+          };
+        }
+      };
+      // The stations both have: the pilot's where changed. Others, added
+      // or gone, e.g. as the aircraft changed its layout, the aircraft's,
+      // taken as they are.
+      const shared = Math.min(now.stations.length, r.stations.length);
+      for (let i = 0; i < shared; i++) {
+        if (Math.abs(now.stations[i] - r.stations[i]) > PAYLOAD_TOLERANCE_LBS) {
+          mark();
+        }
+      }
+      if (now.stations.length !== r.stations.length) {
+        r.stations = r.stations
+          .slice(0, shared)
+          .concat(now.stations.slice(shared));
+        r.lbs = r.stations.reduce((a, b) => a + b, 0);
+      }
+      // Fuel gone since the look before: with the engines running then,
+      // burnt, followed; else only as much as an APU burns in the sim
+      // time since, also where they started meanwhile, the rest carried
+      // to the next look: more than the tolerance is the pilot's.
+      const gone = r.gallons - now.gallons;
+      if (gone < -FUEL_TOLERANCE_GAL) {
+        mark();
+      } else if (gone > 0 && r.ran) {
+        r.gallons = now.gallons;
+      } else if (gone > 0) {
+        const minutes =
+          Number.isFinite(at) && Number.isFinite(r.at)
+            ? Math.max(0, at - r.at) / 60
+            : 0;
+        r.gallons -= Math.min(gone, LOADS_BURN_GAL_MIN * minutes);
+        if (r.gallons - now.gallons > FUEL_TOLERANCE_GAL) {
+          mark();
+        }
+      }
+      r.ran = running;
+      r.at = at;
     }
 
     /**
@@ -3775,6 +3898,11 @@
     async lookAnew(w, current) {
       this.lookingAnew = w;
       const found = await this.withDeparture(w);
+      // A load in flight ends first, before what was set up is
+      // forgotten, see loadsLanded: should the aircraft taxi meanwhile,
+      // it stays, as below.
+      const waited = this.loadsLanded();
+      const stillLoads = waited ? await waited : false;
       if (this.lookingAnew === w) {
         this.lookingAnew = null;
       }
@@ -3805,7 +3933,19 @@
         this.done = false;
         return null;
       }
+      if (stillLoads) {
+        this.loadsLateLog();
+      }
       return found;
+    }
+
+    /** Logs that a set-up loads none, as a load still runs after its wait. */
+    loadsLateLog() {
+      console.log(
+        "[SkyDemonConnect] cockpit set-up: a load still runs after " +
+          (SET_MS + AP_VERIFY_MS) / 1000 +
+          " s, so it loads none",
+      );
     }
 
     /**
@@ -3838,12 +3978,9 @@
       // forgotten.
       const tap = this.tap && this.tap.id === route.id ? this.tap : null;
       this.tap = null;
-      if (tap && !tap.anew) {
-        // None set up in this flight yet: as at the start, by the tap's
-        // fuel and payload.
-        this.byRenew(tap.renew);
-      }
+      // None set up in this flight yet: as at the start.
       const renew = tap && tap.anew ? tap.renew : null;
+      const plugin = !!tap && tap.plugin;
       // Once a flight: what the pilot set since stays, but what the
       // route, saved again, changed, see again, and all with a tap. While
       // a set-up looks for its departure, it gives way to this one: see
@@ -3862,9 +3999,14 @@
         this.againFor = { w: { route, departure, fixes }, current };
         return this.tryAgain(flew);
       }
-      this.waiting = renew
+      /** @type {SetupFor} */
+      const w = renew
         ? { route, departure, fixes, renew }
         : { route, departure, fixes };
+      if (plugin) {
+        w.plugin = true;
+      }
+      this.waiting = w;
       this.parked = null;
       this.armed = why || "";
       if (why) {
@@ -4118,7 +4260,7 @@
         if (!found) {
           return null;
         }
-        this.startOver(renew);
+        this.startOver();
       }
       const generation = this.generation;
       this.over = true;
@@ -4133,6 +4275,13 @@
         // Set meanwhile, a newer route waits instead, see set.
         this.looking = true;
         found = await this.withDeparture(w);
+        // A load in flight ends first: the app's Load or load again, or
+        // the load of a set-up before, see putting, as it still looks, so
+        // that a tap meanwhile takes over as below. What the aircraft
+        // holds then is what it compares with, see lookLoads. A tap's
+        // waits before it starts over, see lookAnew.
+        const waited = this.loadsLanded();
+        const stillLoads = waited ? await waited : false;
         // A flight left meanwhile reset it, and its next set-up may look.
         if (generation === this.generation) {
           this.looking = false;
@@ -4155,7 +4304,6 @@
           // the flight's first, as this one set nothing.
           this.supersededLog(w);
           this.over = false;
-          this.byRenew(again.renew);
           delete again.renew;
           return null;
         }
@@ -4170,11 +4318,13 @@
           this.stopped(w, generation, late);
           return null;
         }
+        if (stillLoads) {
+          this.loadsLateLog();
+        }
       }
       // What the aircraft held right before: a value read back as it was
       // is not taken, see recheck too.
       const now = this.values();
-      const held = loadsHeld();
 
       /** @type {string[]} */
       const skipped = [];
@@ -4189,30 +4339,24 @@
       navaidSteps(found, steps, skipped);
       /** @type {ReturnType<typeof loadsPlan>} */
       let plan = null;
-      // Put in by the app after the tap, e.g. with Load while the set-up
-      // waited for the avionics' power: no change of the pilot's.
-      const put = this.putIn();
-      if (this.loadsPut !== undefined && put && put !== this.loadsPut) {
-        this.loadsBefore = put.held;
-        this.loadsNot = "";
+      // Tapped after a route plugin's set-up, with no record: what the
+      // aircraft holds is the pilot's, see LoadsRecord.
+      if (w.plugin && !this.loads) {
+        this.takeLoads().own = { now: null, was: null };
       }
-      this.loadsPut = undefined;
-      if (this.loadsNot) {
-        skipped.push("Fuel and payload not loaded: " + this.loadsNot);
-        this.noRecord = true;
-      } else if (this.loadRuns()) {
-        // The load's own read back would see these as the pilot's change.
+      this.lookLoads();
+      if (this.inFlight()) {
+        // Its own read back would see these as the pilot's change.
         skipped.push("Fuel and payload not loaded: " + LOAD_RUNS_WHY);
       } else {
-        plan = loadsPlan(found, this.loadsBefore, skipped);
+        plan = loadsPlan(found, this.loads, skipped);
       }
-      // Not loaded as the pilot changed them since the tap, see anew:
-      // the tap's still tells the pilot's, for a tap after it, as
-      // compared, see loadsBase.
-      const kept = loadsBase(held, this.loadsBefore, w.route);
-      const changed =
-        !plan && !!kept && loadsChange(held, kept, w.route) !== "";
-      this.loads = !plan && enginesOff() ? (changed ? kept : held) : null;
+      // The flight's first set-up that loads none: what the aircraft
+      // holds is the record from now on, also with the engines running;
+      // not mid-load, whose end takes it.
+      if (!plan && !this.loads && !this.inFlight()) {
+        this.takeLoads();
+      }
 
       // What the aircraft held right before the flight's first set-up of
       // each, see ownHeld: of a set-up started over, the one before's.
@@ -4227,23 +4371,22 @@
       // that comes isn't set up in this flight, see set.
       const live = () => generation === this.generation && current();
       const sends = steps.map((s) => s.set(live));
+      /** @type {(() => void) | null} */
+      let landed = null;
       if (plan) {
-        this.putting = generation;
+        landed = this.putLoadsIn();
         sends.push(putLoads(plan));
       }
-      await Promise.all(sends);
-      // What it put in is what a tap during the read back compares with,
-      // see the EFB app's Sender.setUpAnew: the pilot's after it stay.
-      // With what the aircraft held right before, as its read back may
-      // not run, see below: holding that again, it didn't take them, see
-      // loadsPlan.
-      if (plan && generation === this.generation) {
-        this.loads = Object.assign(loadsHeld(), { from: held });
+      try {
+        await Promise.all(sends);
+        await sleep(AP_VERIFY_MS);
+      } finally {
+        // Its load ended, also where started over meanwhile or failed:
+        // what the aircraft holds is the record, see takeLoads.
+        if (landed) {
+          landed();
+        }
       }
-      if (this.putting === generation) {
-        this.putting = null;
-      }
-      await sleep(AP_VERIFY_MS);
       // Started over meanwhile, see startOver: the set-up after tells.
       if (generation !== this.generation && current()) {
         this.supersededLog(w);
@@ -4280,11 +4423,6 @@
         }
       }
       const loaded = !!load && load.ok;
-      // Not taken, e.g. as the aircraft put its own back: what it holds
-      // is noted anew, see Sender.noteLoads, not blamed on the pilot.
-      if (plan && !loaded) {
-        this.loads = null;
-      }
       const all = lines.concat(skipped);
       for (const line of all) {
         console[bad.has(line) ? "error" : "log"](
@@ -5975,52 +6113,36 @@
   }
 
   /**
-   * What now, as loadsHeld has it, compares with for a change of the
-   * pilot's, by before, see CockpitSetup.loads: where the aircraft holds
-   * again the fuel, or the payload, it held before a set-up's load, see
-   * LoadsBase, it didn't take that, e.g. put its own back, as a read back
-   * cut short by a tap would have found: no change of the pilot's, now's
-   * then. Without from, also once compared, so that a change the pilot
-   * makes back to it later tells.
-   * @param {{ gallons: number, lbs: number }} now
-   * @param {LoadsBase | null} before
+   * Why the fuel and payload of a record the pilot changed, see
+   * LoadsRecord, stay: where a route plugin's set-up left none, so; else
+   * the change, as it shows now, or as it was first seen, see loadsChange.
+   * @param {LoadsRecord} record
    * @param {ServerRoute} route
-   * @returns {{ gallons: number, lbs: number } | null}
    */
-  function loadsBase(now, before, route) {
-    if (!before || !before.from) {
-      return before;
+  function ownWhy(record, route) {
+    const own = record.own;
+    if (!own || !own.now) {
+      return NO_RECORD_WHY;
     }
-    const from = before.from;
-    const back = (/** @type {{ gallons: number, lbs: number }} */ was) =>
-      loadsChange(now, was, route) === "";
-    return {
-      gallons: back({ gallons: from.gallons, lbs: now.lbs })
-        ? now.gallons
-        : before.gallons,
-      lbs: back({ gallons: now.gallons, lbs: from.lbs }) ? now.lbs : before.lbs,
-    };
+    const change =
+      loadsChange(loadsHeld(), record, route) ||
+      (own.was ? loadsChange(own.now, own.was, route) : "") ||
+      "payload moved between stations";
+    return "you changed them since (" + change + ")";
   }
 
   /**
    * The route's fuel and payload as the EFB app's Load puts them, see
    * loadPlan, null where they aren't loaded, which skipped says: only
    * with the engines off and the parking brake set, in an aircraft with
-   * tanks or seats for them, the fuel only of a known unit; with before,
-   * for a load again after the set-up, not where the pilot changed what
-   * the aircraft holds since, before and now as loadsHeld has them: since
-   * what was last put in, or since they were taken after the set-up, see
-   * CockpitSetup.loads. Kept, the reason says both, see loadsChange.
-   * Compared by loadsBase.
+   * tanks or seats for them, the fuel only of a known unit; with record,
+   * the app's of this flight, see CockpitSetup.loads, not where the pilot
+   * changed them since, see ownWhy.
    * @param {SetupFor} w
-   * @param {LoadsBase | null} before
+   * @param {LoadsRecord | null} record
    * @param {string[]} skipped
    */
-  function loadsPlan(w, before, skipped) {
-    const now = loadsHeld();
-    const base = loadsBase(now, before, w.route);
-    // What the pilot changed since, "" for nothing.
-    const changed = base ? loadsChange(now, base, w.route) : "";
+  function loadsPlan(w, record, skipped) {
     let why = "";
     /** @type {ReturnType<typeof loadPlan> | null} */
     let plan = null;
@@ -6030,8 +6152,8 @@
       why = "the engines run";
     } else if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
       why = "the parking brake is off";
-    } else if (changed) {
-      why = "you changed them since (" + changed + ")";
+    } else if (record && record.own) {
+      why = ownWhy(record, w.route);
     } else {
       try {
         const all = loadPlan(w.route);
@@ -7507,6 +7629,11 @@
   // saved again, as a set-up was to load.
   const LOAD_RUNS_WHY =
     "the app was loading them just then, so what it put in stays";
+  // Why a set-up, or a load again, after a route plugin's set-up, which
+  // left the app no record of the fuel and payload, loads none, see
+  // CockpitSetup.loads.
+  const NO_RECORD_WHY =
+    "the set-up before in this flight left no record of them, so yours stay";
 
   // Said where the fuel unit is a guess.
   const ASSUMED_TEXT =
@@ -9621,13 +9748,17 @@
    * Loads a route's fuel and payload into the aircraft, reads back what it
    * holds and says so, with what the aircraft weighs since, for the app's
    * page. nameOf names a route, notify shows a notification, see
-   * Sender.notify, and flight is the flight of now, see Sender.flight.
+   * Sender.notify, flight is the flight of now, see Sender.flight, and
+   * took is told once a load that sent anything ended in its flight, read
+   * back or not, see CockpitSetup.takeLoads.
    */
   class Loader {
-    constructor(nameOf, notify, flight) {
+    constructor(nameOf, notify, flight, took) {
       this.nameOf = nameOf;
       this.notify = notify;
       this.flight = flight;
+      /** @type {() => void} */
+      this.took = took || (() => {});
       this.status = sdk.Subject.create("");
       // mass: what the aircraft weighs now, see totalMass, read each
       // second while weighing: from a load read back until what loading
@@ -9637,13 +9768,14 @@
       this.weighing = false;
       // weighFailed: a read of the mass failed while weighing, logged once.
       this.weighFailed = false;
-      // loading is the load running, null without. putIn is what the
-      // app last put into the aircraft in this flight, by Load, a load
-      // again or the cockpit set-up, { key, held }, key the route's fuel
-      // and payload, see loadsKey, held what the aircraft held after it,
-      // see loadsHeld: null for nothing, see Sender.resync.
+      // loading is the load running, until its read back ended, null
+      // without. putIn is what the app last put into the aircraft in
+      // this flight, all of it, by Load, a load again or the cockpit
+      // set-up, { key }, the route's fuel and payload, see loadsKey: null
+      // for nothing, see Sender.resync and loadNeeded.
+      /** @type {Promise<unknown> | null} */
       this.loading = null;
-      /** @type {{ key: string, held: { gallons: number, lbs: number } } | null} */
+      /** @type {{ key: string } | null} */
       this.putIn = null;
       // again: the load running is a load again, see loadAgain.
       this.again = false;
@@ -9682,6 +9814,9 @@
         return;
       }
 
+      // Sent anything: what the aircraft holds once it ended is the
+      // record, see took.
+      let sent = false;
       try {
         const plan = reading(() => loadPlan(route));
         if (!plan.fuel && plan.stations.length === 0) {
@@ -9693,6 +9828,7 @@
 
         // MSFS's refusals are logged, and what the aircraft holds read
         // back all the same: see putLoads.
+        sent = true;
         await putLoads(plan);
 
         await sleep(VERIFY_MS);
@@ -9704,7 +9840,7 @@
         const name = this.nameOf(route);
         this.say(loaded.text, true);
         if (loaded.ok) {
-          this.putIn = { key: loadsKey(route), held: loadsHeld() };
+          this.putIn = { key: loadsKey(route) };
         }
         this.notify(
           loaded.ok
@@ -9723,6 +9859,10 @@
         );
         this.say("Not loaded (" + why + ")");
         this.notify("Fuel and payload not loaded (" + why + ")", "error");
+      } finally {
+        if (sent && this.flight() === flight) {
+          this.took();
+        }
       }
     }
 
@@ -9740,7 +9880,9 @@
       if (this.loading) {
         return Promise.resolve("");
       }
+      let sent = false;
       const run = (async () => {
+        sent = true;
         await putLoads(plan);
         await sleep(VERIFY_MS);
         if (this.flight() !== flight) {
@@ -9756,7 +9898,7 @@
           loaded.parts.join("; ");
         this.say(text, true);
         if (loaded.ok) {
-          this.putIn = { key: loadsKey(route), held: loadsHeld() };
+          this.putIn = { key: loadsKey(route) };
         }
         console[loaded.ok ? "log" : "error"]("[SkyDemonConnect] " + text);
         this.notify(
@@ -9786,6 +9928,9 @@
         return "";
       });
       const done = () => {
+        if (sent && this.flight() === flight) {
+          this.took();
+        }
         this.loading = null;
         this.again = false;
         // Nor stays it told once the flight was left meanwhile.
@@ -9885,10 +10030,13 @@
       this.canLoad = sdk.Subject.create(false);
       // loader loads the fuel and payload, and says how it went in
       // loadStatus, and what the aircraft weighs then in mass.
+      // What the aircraft holds once a load ended is the cockpit set-up's
+      // record of the fuel and payload, see CockpitSetup.loads.
       this.loader = new Loader(
         (route) => this.nameOf(route),
         (text, style) => this.notify(text, style),
         () => this.flight,
+        () => this.setup.takeLoads(),
       );
       this.loadStatus = this.loader.status;
       this.mass = this.loader.mass;
@@ -9950,10 +10098,8 @@
       this.setup = new CockpitSetup(() => this.facLoader);
       // Why a tap on Send didn't set up anew, once its set-up waited.
       this.setup.onNotAnew = (why) => this.sayNotAnew(why);
-      // What Load put in, for a tap's set-up that starts over after it.
-      this.setup.putIn = () => this.loader.putIn;
-      // Whether Load runs: a set-up loads none then.
-      this.setup.loadRuns = () => !!this.loader.loading;
+      // Load, or a load again, running: a set-up waits for it.
+      this.setup.loading = () => this.loader.loading;
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -10581,9 +10727,10 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
-      // Before the set-up's tick, which may start a load, see
-      // CockpitSetup.putting.
-      this.noteLoads();
+      // The record of the fuel and payload follows the aircraft, see
+      // CockpitSetup.lookLoads, before the set-up's tick, which may
+      // start a load.
+      this.setup.lookLoads();
       // The cockpit set-up, of a route waiting for the avionics' power,
       // while it is the newest and no route plugin loads them: forgotten
       // else, and set up again once it is again, see CockpitSetup.rearm.
@@ -11671,10 +11818,10 @@
      * sayNotAnew, now or once the wait for the power ends. What was set
      * up stays until then too. Where none was set up in this flight yet,
      * it sets up as at the start, waiting for what it waits for. The fuel
-     * and payload load only where the aircraft still holds what the app
-     * last put in, else what it held after the set-up, see resync, as the
-     * pilot tapped, so that the pilot's own stay; not at all after a
-     * set-up that left no record of them, e.g. a route plugin's.
+     * and payload load by the record of them as its set-up runs, see
+     * CockpitSetup.loads, nothing of them taken at the tap, so that the
+     * pilot's own stay; not at all after a route plugin's set-up, which
+     * left no record of them, until the app loads them.
      * @param {ServerRoute} route
      */
     setUpAnew(route) {
@@ -11702,18 +11849,11 @@
         }
         return !ran;
       }
-      // Set up already, by the app or a route plugin, without a record of
-      // the fuel and payload the pilot's could be told from, also by a tap
-      // after such a set-up, see CockpitSetup.noRecord, until the app put
-      // them in. After the app's own, what it holds is noted once the
-      // engines are off and nothing loads, see noteLoads, also right
-      // here: a tap before takes what is noted by the time its set-up
-      // runs, see CockpitSetup.startOver.
-      this.noteLoads();
-      const put = this.loader.putIn;
-      const before = put ? put.held : s.noRecord ? null : s.loads;
-      const set = this.setupDone !== "" || s.noRecord;
-      s.anew(route, before, set && !before ? NO_RECORD_WHY : "", ran, put);
+      // Set up already by a route plugin, which left no record of the
+      // fuel and payload the pilot's could be told from, see
+      // CockpitSetup.loads: they don't load, until the app puts them in.
+      // Else its set-up loads them by the record as it is then.
+      s.anew(route, this.setupDone !== "" && !s.loads, ran);
       this.setupHeld = null;
       return true;
     }
@@ -11824,10 +11964,7 @@
             this.resyncFor = told.route.id;
           }
           if (told.parts.some(([name]) => name === "FUEL/PAYLOAD")) {
-            this.loader.putIn = {
-              key: loadsKey(told.route),
-              held: loadsHeld(),
-            };
+            this.loader.putIn = { key: loadsKey(told.route) };
           }
           // Also without a route just then, e.g. as SkyDemonConnect
           // answered without one during the read back: a newer route
@@ -11942,16 +12079,14 @@
      * flight, by the cockpit set-up, Load or a load again before, see
      * Loader.putIn, or after a set-up that didn't load them: only on the
      * ground at the route's start before the aircraft has flown, the
-     * set-up on, the engines off and the parking brake set, and while the
-     * aircraft holds what was put in, else what it held as the set-up
-     * ran or once the engines were off after it, see
-     * CockpitSetup.loads, noteLoads and loadsPlan, so that the
-     * pilot's own stay; not after a set-up without a record of them, see
-     * CockpitSetup.noRecord, until the app put them in, see Loader.putIn.
-     * Once a route; not while the set-up is about to,
-     * waits or runs, see setupPending, nor while a load runs, nor before
-     * the set-up has run in this flight, which loads them itself then,
-     * nor once it ran for this route. Why not, the line of the fuel and payload says, see
+     * set-up on, the engines off and the parking brake set, and where the
+     * pilot changed none of them since the app last set up or loaded
+     * them, as its record tells, see CockpitSetup.loads and loadsPlan.
+     * Once a route; not while the set-up is about to, waits or runs, see
+     * setupPending, nor while a load is in flight, which it tries again
+     * after, nor without a record, e.g. before the set-up has run in
+     * this flight, which loads them itself then, nor once it ran for
+     * this route. Why not, the line of the fuel and payload says, see
      * notLoadedText, and what it did goes to the log, see loadReport.
      * @param {ServerRoute} route
      */
@@ -11960,8 +12095,8 @@
       const s = this.setup;
       if (
         route.id === this.resyncFor ||
-        !(put || s.over) ||
-        this.loader.loading ||
+        !s.loads ||
+        s.inFlight() ||
         this.setupPending(route) ||
         (route.loads || []).length === 0 ||
         (put && put.key === loadsKey(route))
@@ -11976,17 +12111,15 @@
       const skipped = [];
       /** @type {ReturnType<typeof loadPlan> | null} */
       let plan = null;
-      const before = put ? put.held : s.loads;
       if (!this.setupSwitch.on.get()) {
         why = "the cockpit set-up is off";
-      } else if (!put && s.noRecord) {
-        why = NO_RECORD_WHY;
       } else if (this.seen.flew || !atStart(route)) {
         why = "not at the route's start before a flight";
       } else {
+        s.lookLoads();
         plan = loadsPlan(
           { route, departure: null, fixes: [] },
-          before,
+          s.loads,
           skipped,
         );
         why = skipped
@@ -12019,28 +12152,6 @@
               errorText(e),
           );
         });
-    }
-
-    /**
-     * Takes the fuel and payload the aircraft holds as those a load again
-     * compares with, see resync, once the engines are off after the
-     * set-up ran, where it took none, see CockpitSetup.loads, the app put
-     * in nothing since and nothing loads, by Load, a load again or a
-     * set-up, see CockpitSetup.putting: those the engines burnt before,
-     * or a load not taken, aren't the pilot's. With each poll.
-     */
-    noteLoads() {
-      const s = this.setup;
-      if (
-        s.over &&
-        s.loads === null &&
-        !this.loader.putIn &&
-        !this.loader.loading &&
-        s.putting === null &&
-        enginesOff()
-      ) {
-        s.loads = loadsHeld();
-      }
     }
 
     /**
