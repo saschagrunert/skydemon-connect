@@ -248,7 +248,10 @@ func TestGDL90TrafficFunc(t *testing.T) {
 		f.SetTargets([]netip.AddrPort{target(1)}, nil)
 		f.SetTrafficFunc(func(own position.Sample, _ time.Time) []position.Traffic {
 			return []position.Traffic{
-				{Callsign: "HELI", Lat: own.Lat, Lon: own.Lon, ICAO: 7, Category: 7},
+				{
+					Callsign: "HELI", Lat: own.Lat, Lon: own.Lon, ICAO: 7,
+					Category: position.CategoryRotorcraft,
+				},
 			}
 		})
 		f.SetLive(true)
@@ -334,13 +337,13 @@ func TestGDL90Log(t *testing.T) {
 }
 
 // The ownship report carries the sample's fields: the altitude MSL in
-// feet, the vertical speed, and a track below 2 kt as a heading.
+// feet, the vertical speed, and below 2 kt the heading as its track.
 func TestGDL90OwnReport(t *testing.T) {
 	t.Parallel()
 
 	s := position.Sample{
 		Lat: 51.5, Lon: 12.25, AltM: 1000 * position.FeetToMeters, GSKnots: 100,
-		TrackTrue: 90, OnGround: true, VSFpm: 700,
+		TrackTrue: 90, HeadingTrue: 80, OnGround: true, VSFpm: 700,
 	}
 
 	own := ownReport(s, "MSFS")
@@ -359,14 +362,35 @@ func TestGDL90OwnReport(t *testing.T) {
 	// Parked: the track is the heading; a vertical speed that isn't a
 	// number is none.
 	s.GSKnots, s.VSFpm = 1, math.Inf(1)
-	if own = ownReport(s, "MSFS"); !own.IsHeading || !math.IsNaN(own.VSFpm) {
+	if own = ownReport(s, "MSFS"); !own.IsHeading || own.TrackTrue != 80 ||
+		!math.IsNaN(own.VSFpm) {
 		t.Errorf("ownReport parked = %+v", own)
 	}
 }
 
+// Each kind of aircraft is the GDL90 emitter category of its number, see
+// position.Category, which trafficReport sends as it is.
+func TestCategoriesAreEmitters(t *testing.T) {
+	t.Parallel()
+
+	for category, emitter := range map[position.Category]gdl90.Emitter{
+		position.CategoryNone:       gdl90.EmitterNoInfo,
+		position.CategoryLight:      gdl90.EmitterLight,
+		position.CategorySmall:      gdl90.EmitterSmall,
+		position.CategoryLarge:      gdl90.EmitterLarge,
+		position.CategoryHeavy:      gdl90.EmitterHeavy,
+		position.CategoryRotorcraft: gdl90.EmitterRotorcraft,
+		position.CategoryGlider:     gdl90.EmitterGlider,
+	} {
+		if got := trafficReport(&position.Traffic{Category: category}).Emitter; got != emitter {
+			t.Errorf("category %d: emitter %d, want %d", category, got, emitter)
+		}
+	}
+}
+
 // A traffic report carries the target's fields: the altitude MSL in
-// feet, the vertical speed, extrapolated where it was moved on, and its
-// category as its emitter category.
+// feet, the vertical speed, extrapolated where the target says so, and
+// its category as its emitter category.
 func TestGDL90TrafficReport(t *testing.T) {
 	t.Parallel()
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
@@ -227,7 +228,7 @@ func (a *apiItem) item() (Item, bool) {
 
 	item := Item{
 		ID: a.ID, Name: name, Lat: c[1], Lon: c[0],
-		ICAO: ident.OneLine(a.ICAOCode, maxCode), Identifier: ident.OneLine(a.Identifier, maxCode),
+		ICAO: prose.OneLine(a.ICAOCode, maxCode), Identifier: prose.OneLine(a.Identifier, maxCode),
 		Type: a.Type,
 	}
 
@@ -343,11 +344,11 @@ func refusal(body []byte) string {
 	}
 
 	text := ""
-	if code := ident.OneLine(answer.Code, maxTitle); code != "" {
+	if code := prose.OneLine(answer.Code, maxTitle); code != "" {
 		text += fmt.Sprintf(", code %q", code)
 	}
 
-	if message := ident.OneLine(answer.Message, maxTitle); message != "" {
+	if message := prose.OneLine(answer.Message, maxTitle); message != "" {
 		text += fmt.Sprintf(", %q", message)
 	}
 
@@ -400,7 +401,7 @@ func pageTitle(body []byte) string {
 		title = title[:end]
 	}
 
-	return ident.OneLine(html.UnescapeString(title), maxTitle)
+	return prose.OneLine(html.UnescapeString(title), maxTitle)
 }
 
 // lowerASCII is s with A-Z in lower case and all else as it is, so that

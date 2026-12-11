@@ -24,7 +24,7 @@ const (
 
 // Clean is a name on one line, without control characters, of at most
 // MaxName characters.
-func Clean(s string) string { return OneLine(s, MaxName) }
+func Clean(s string) string { return prose.OneLine(s, MaxName) }
 
 // Of is the ident made from a name, Clean, "" for none: what is in
 // brackets is left out, letters are folded to A-Z, e.g. Ä to A, spelled
@@ -47,24 +47,6 @@ func DropsLetter(name string) bool {
 		func(r rune) bool { return unicode.IsLetter(r) && !isIdentRune(r) })
 }
 
-// OneLine is s on one line, without control characters, of at most n
-// characters: Clean's, for other text too, e.g. a server's error. Line
-// breaks and tabs are spaces, which keep the words apart.
-func OneLine(s string, n int) string {
-	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case unicode.IsControl(r) || !unicode.IsPrint(r):
-			return -1
-		}
-
-		return r
-	}, s)), " ")
-
-	return prose.CutRunes(s, n)
-}
-
 // Plain is name, Clean, in capitals A-Z, digits and slashes, its words
 // apart by single spaces, of at most n characters, for avionics that
 // take no other, e.g. the GTN's comments: letters are folded as Of folds
@@ -76,7 +58,7 @@ func Plain(name string, n int) string {
 		func(r rune) bool { return !isIdentRune(r) && r != '/' })
 	words = slices.DeleteFunc(words, func(w string) bool { return strings.Trim(w, "/") == "" })
 
-	return OneLine(strings.Join(words, " "), n)
+	return prose.OneLine(strings.Join(words, " "), n)
 }
 
 // Valid reports whether s can be an ident in the avionics, e.g. an

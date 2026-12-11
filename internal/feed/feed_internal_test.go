@@ -16,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/report"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
@@ -37,7 +38,9 @@ func moved(s position.Sample) position.Sample {
 }
 
 // flying returns a position in flight.
-func flying() position.Sample { return position.Sample{Lat: 51, Lon: 12, GSKnots: 100} }
+func flying() position.Sample {
+	return position.Sample{Lat: 51, Lon: 12, GSKnots: 100, VSFpm: 500}
+}
 
 type packet struct {
 	msg string
@@ -588,6 +591,15 @@ func TestStaleStandsStill(t *testing.T) {
 		f.SetLive(true)
 		f.Update(flying())
 
+		// What is sent, also as GDL90's ownship report, as Status tells.
+		sent := func() (position.Sample, gdl90.Report) {
+			f.mu.Lock()
+			s, _ := f.toSendLocked(time.Now())
+			f.mu.Unlock()
+
+			return s, ownReport(s, "T")
+		}
+
 		time.Sleep(staleAfter / 2)
 
 		if st := f.Status(); st.Kind != Sending || st.Sample.GSKnots != 100 {
@@ -608,22 +620,35 @@ func TestStaleStandsStill(t *testing.T) {
 		time.Sleep(time.Second / RateHz)
 		f.Update(flying())
 
-		if st := f.Status(); st.Kind != Sending || st.Sample.GSKnots != 0 || st.Sample.Lat != 51 {
+		if st := f.Status(); st.Kind != Sending || st.Sample.GSKnots != 0 ||
+			st.Sample.VSFpm != 0 || st.Sample.Lat != 51 {
 			t.Errorf("stale: %+v", st)
+		}
+
+		if s, own := sent(); s.GSKnots != 0 || s.VSFpm != 0 || own.GSKnots != 0 || own.VSFpm != 0 {
+			t.Errorf("stale, sent: %+v, %+v", s, own)
 		}
 
 		// No frames at all, as from a hung sim: the same.
 		f.Update(moved(flying()))
 		time.Sleep(2 * staleAfter)
 
-		if st := f.Status(); st.Kind != Sending || st.Sample.GSKnots != 0 {
+		if st := f.Status(); st.Kind != Sending || st.Sample.GSKnots != 0 || st.Sample.VSFpm != 0 {
 			t.Errorf("no frames: %+v", st)
+		}
+
+		if s, own := sent(); s.VSFpm != 0 || own.VSFpm != 0 {
+			t.Errorf("no frames, sent: %+v, %+v", s, own)
 		}
 
 		f.Update(moved(moved(flying())))
 
-		if st := f.Status(); st.Sample.GSKnots != 100 {
+		if st := f.Status(); st.Sample.GSKnots != 100 || st.Sample.VSFpm != 500 {
 			t.Errorf("a frame that moved: %+v", st)
+		}
+
+		if s, own := sent(); s.VSFpm != 500 || own.VSFpm != 500 {
+			t.Errorf("a frame that moved, sent: %+v, %+v", s, own)
 		}
 	})
 }
@@ -1106,6 +1131,61 @@ func TestRunMovesTrafficOn(t *testing.T) {
 	}
 }
 
+// A target is sent as GDL90 extrapolated only where the sim told it
+// longer ago than trafficFresh: not an answer a little over a second old.
+func TestRunTrafficExtrapolated(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		age  time.Duration
+		want bool
+	}{
+		{500 * time.Millisecond, false},
+		{1200 * time.Millisecond, false},
+		{1800 * time.Millisecond, true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			u := &fakeUDP{}
+			f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
+			f.SetTargets([]netip.AddrPort{target(1)}, nil)
+			f.SetLive(true)
+			f.Update(position.Sample{Lat: 50, Lon: 12, GSKnots: 100, SimRate: 1})
+
+			// The answer comes age before the first send, a second after
+			// Run starts.
+			traffic := []position.Traffic{
+				{Callsign: "A", Lat: 51, Lon: 12, GSKnots: 100, ICAO: 1, Airborne: true},
+			}
+			before := max(tc.age-time.Second, 0)
+
+			f.SetTraffic(traffic)
+			time.Sleep(before)
+			runFeed(t, f)
+
+			if tc.age < time.Second {
+				time.Sleep(time.Second - tc.age)
+				f.SetTraffic(traffic)
+			}
+
+			time.Sleep(tc.age - before + time.Millisecond)
+			synctest.Wait()
+
+			var reports [][]byte
+
+			for _, m := range u.gdlMessages(gdlTarget(1)) {
+				if m[0] == idTraffic {
+					reports = append(reports, m)
+				}
+			}
+
+			const miscAt, extrapolated = 12, 0x4
+			if len(reports) != 1 || (reports[0][miscAt]&extrapolated != 0) != tc.want {
+				t.Errorf("%v old: reports % X, want extrapolated %v", tc.age, reports, tc.want)
+			}
+		})
+	}
+}
+
 // A target whose position the sim kept for stillAfter isn't moved on,
 // one that moves is; while the sim is paused, none is.
 func TestRunTrafficStill(t *testing.T) {
@@ -1168,6 +1248,59 @@ func TestRunTrafficStill(t *testing.T) {
 				t.Errorf("paused %v: the still one moved on %.2f m", paused, got)
 			}
 		})
+	}
+}
+
+// Targets are moved on, extrapolated only from an answer older than one
+// and a half sends, trafficFresh; held ones, and all while paused, stay where they are at a ground
+// and vertical speed of 0, the held ones extrapolated unless parked; the
+// targets passed stay as they are.
+func TestMovedOn(t *testing.T) {
+	t.Parallel()
+
+	target := position.Traffic{Lat: 51, Lon: 12, GSKnots: 100, VSFpm: 500, ICAO: 1}
+	still := position.Traffic{Lat: 52, Lon: 12, GSKnots: 100, VSFpm: 500, ICAO: 2}
+	parked := position.Traffic{Lat: 53, Lon: 12, ICAO: 3}
+	held := func(t *position.Traffic) bool { return t.ICAO != target.ICAO }
+
+	for _, tc := range []struct {
+		name               string
+		move               trafficMove
+		moved, extrapolate bool
+	}{
+		{"fresh", trafficMove{ahead: time.Second / 2, held: held}, true, false},
+		{"old", trafficMove{ahead: time.Second, old: true, held: held}, true, true},
+		{"none since", trafficMove{held: held}, false, false},
+		{
+			"paused",
+			trafficMove{ahead: time.Second, old: true, paused: true, held: held},
+			false, false,
+		},
+	} {
+		traffic := []position.Traffic{target, still, parked}
+		got := movedOn(traffic, tc.move)
+
+		if traffic[0] != target || traffic[1] != still || traffic[2] != parked {
+			t.Errorf("%s: changed what it was passed: %+v", tc.name, traffic)
+		}
+
+		if moved := got[0].Lat != target.Lat; moved != tc.moved ||
+			got[0].Extrapolated != tc.extrapolate {
+			t.Errorf("%s: %+v", tc.name, got[0])
+		}
+
+		if (got[0].GSKnots == 0) != tc.move.paused || (got[0].VSFpm == 0) != tc.move.paused {
+			t.Errorf("%s: speeds %+v", tc.name, got[0])
+		}
+
+		if got[1].Lat != still.Lat || got[1].GSKnots != 0 || got[1].VSFpm != 0 ||
+			got[1].Extrapolated == tc.move.paused {
+			t.Errorf("%s: held %+v", tc.name, got[1])
+		}
+
+		if got[2] != parked {
+			t.Errorf("%s: parked %+v", tc.name, got[2])
+		}
 	}
 }
 

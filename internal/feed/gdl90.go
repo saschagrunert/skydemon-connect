@@ -215,11 +215,17 @@ func (f *Feed) sendAll(msgs [][]byte, dests []netip.AddrPort) {
 // ownReport is the Ownship Report of s, called name. The sample has no
 // pressure altitude, so the altitude MSL stands in, as for the traffic,
 // whose altitudes are MSL too. Below position.MinTrackKnots the track is
-// the heading, and says so.
+// the heading, and says so: also of a sample whose ground speed the feed
+// zeroed, see stateLocked, whose heading is sent then.
 func ownReport(s position.Sample, name string) gdl90.Report {
 	vsFpm := s.VSFpm
 	if !position.Finite(vsFpm) {
 		vsFpm = math.NaN()
+	}
+
+	isHeading, track := s.GSKnots < position.MinTrackKnots, s.TrackTrue
+	if isHeading {
+		track = s.HeadingTrue
 	}
 
 	return gdl90.Report{
@@ -228,8 +234,8 @@ func ownReport(s position.Sample, name string) gdl90.Report {
 		Lon:       s.Lon,
 		AltFt:     s.AltM / position.FeetToMeters,
 		GSKnots:   s.GSKnots,
-		TrackTrue: s.TrackTrue,
-		IsHeading: s.GSKnots < position.MinTrackKnots,
+		TrackTrue: track,
+		IsHeading: isHeading,
 		VSFpm:     vsFpm,
 		ICAO:      ownICAO,
 		NIC:       gdl90NIC,
@@ -241,7 +247,8 @@ func ownReport(s position.Sample, name string) gdl90.Report {
 
 // trafficReport is the Traffic Report of t, its altitude MSL as the own
 // aircraft's, see ownReport, its kind sent as GDL90 numbers it, see
-// position.Category, and extrapolated where it was moved on.
+// position.Category, and extrapolated as movedOn tells, see
+// position.Traffic.Extrapolated.
 func trafficReport(t *position.Traffic) gdl90.Report {
 	return gdl90.Report{
 		Callsign:     t.Callsign,

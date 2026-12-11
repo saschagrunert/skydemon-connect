@@ -374,7 +374,7 @@ type state struct {
 func (f *Feed) stateLocked(now time.Time) state {
 	st := state{sample: f.sample, kind: Sending, send: f.err == "" && f.have && f.live}
 	if f.same >= staleFrames || now.Sub(f.moved) > staleAfter {
-		st.sample.GSKnots = 0
+		st.sample.GSKnots, st.sample.VSFpm = 0, 0
 	}
 
 	switch {
@@ -391,14 +391,14 @@ func (f *Feed) stateLocked(now time.Time) state {
 // maxAhead (see there) from when it last moved, and whether to send one.
 // It moves as fast as the sim runs, see position.Sample.SimRate: its
 // ground speed is of the sim's time.
-// Once it counts as standing still it is sent with ground speed 0, but
-// still moved on with its own: it stays where the last packets put it
-// instead of stepping back.
+// Once it counts as standing still it is sent with ground and vertical
+// speed 0, see stateLocked, but still moved on with its own: it stays
+// where the last packets put it instead of stepping back.
 func (f *Feed) toSendLocked(now time.Time) (position.Sample, bool) {
 	st := f.stateLocked(now)
 
 	s := f.sample.Ahead(f.sample.SimDuration(min(now.Sub(f.moved), maxAhead)))
-	s.GSKnots = st.sample.GSKnots
+	s.GSKnots, s.VSFpm = st.sample.GSKnots, st.sample.VSFpm
 
 	return s, st.send
 }

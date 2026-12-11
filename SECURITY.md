@@ -247,18 +247,22 @@ headers the plugins read and its body. See
   on `127.0.0.1:49080` is another program as above. They can read the
   token too where MSFS keeps its packages outside your user folder, e.g.
   on another drive, as `UserCfg.opt` tells. The token stays the guard
-  against them. Besides, SkyDemonConnect closes a connection, logged,
-  whose process Windows' list of processes says runs in another Windows
-  session, e.g. switched to or over Remote Desktop: that stops casual use
-  from another session, e.g. its plugins asking for the route, but not a
-  user who sets out to get past it. It serves the connection, logged once
-  for the process, where Windows doesn't tell its process, e.g. as it
-  closed meanwhile, or names its own, the idle or System process, or
-  the list doesn't hold it, e.g. as the process
-  that opened it ended and left the socket to another, which such a user
-  can arrange. Not refused either is another user's program in the same
+  against them. Besides, SkyDemonConnect checks each connection as it
+  reads its request, and closes it, logged, where Windows' list of
+  processes says its process runs in another Windows session, e.g.
+  switched to or over Remote Desktop, and also where its process can't be
+  told: the connection is gone, e.g. closed right after the request was
+  sent, Windows names its own idle or System process for it, or the list
+  doesn't hold the process, e.g. as it ended and left the socket to
+  another: such a connection can't be tied to a session. It serves the
+  connection, logged, only where Windows' lookups themselves fail, or
+  where it can't tell its own session, which it logs as it starts. That
+  stops use from another session, e.g. its plugins asking for the route,
+  but not a user who sets out to get past it, e.g. by a program run in
+  your session. Not refused either is another user's program in the same
   session, e.g. one run with `runas`, nor one of yours run as
-  administrator, e.g. MSFS.
+  administrator, e.g. MSFS. The log has at most 8 such lines a minute;
+  the rest are counted, and told in one line after.
 - **The network** can't reach it: it listens on `127.0.0.1` only.
 
 A SkyDemonConnect from before the token, which proves nothing, or from

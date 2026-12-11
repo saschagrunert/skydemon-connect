@@ -311,14 +311,15 @@ func (p *Plan) message(route string) string {
 		other = "0"
 	}
 
-	// Item 13 has a time, also of a plan without one, as ICAO asks.
+	// Items 13 and 16 have a time, also of a plan without one, as ICAO
+	// asks.
 	return fmt.Sprintf("(FPL-%s-%sG\n-%s/%s-%s/%s\n-%s%s\n-%s%s %s\n-%s%s\n-%s)",
 		p.Callsign, rules,
 		or(p.Type, typeUnknown), or(p.Wake, wakeUnknown),
 		or(p.Equipment, equipmentUnknown), or(p.Transponder, equipmentUnknown),
 		p.Departure, or(clock(p, "1504"), "0000"),
 		or(p.speed(), speedUnknown), or(p.level(), levelUnknown), route,
-		p.Destination, duration(p.EET), other)
+		p.Destination, or(duration(p.EET), "0000"), other)
 }
 
 // or is s, else the placeholder.

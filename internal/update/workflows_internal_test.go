@@ -102,7 +102,7 @@ func TestWorkflowVersions(t *testing.T) {
 		"1.2.3",
 	} {
 		parsed, err := ParseVersion(v)
-		tag := err == nil && !parsed.build
+		tag := err == nil && !parsed.parts.Build
 
 		build := v + "-12-g" + commit
 		_, err = ParseVersion(build)

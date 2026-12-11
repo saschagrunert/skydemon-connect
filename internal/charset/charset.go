@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -35,19 +36,16 @@ func from1252() [latin1Start - high1252]rune {
 
 // Is1252 reports whether label, an XML declaration's encoding, names
 // Windows-1252.
-func Is1252(label string) bool {
-	return strings.EqualFold(label, "windows-1252") || strings.EqualFold(label, "cp1252")
-}
+func Is1252(label string) bool { return isLabel(label, "windows-1252", "cp1252") }
 
 // IsLatin1 reports whether label names ISO-8859-1.
 func IsLatin1(label string) bool {
-	for _, l := range []string{"iso-8859-1", "iso8859-1", "latin1", "latin-1"} {
-		if strings.EqualFold(label, l) {
-			return true
-		}
-	}
+	return isLabel(label, "iso-8859-1", "iso8859-1", "latin1", "latin-1")
+}
 
-	return false
+// isLabel reports whether label is one of labels, in any case.
+func isLabel(label string, labels ...string) bool {
+	return slices.ContainsFunc(labels, func(l string) bool { return strings.EqualFold(label, l) })
 }
 
 // Decode1252 reads b as Windows-1252: each byte becomes its character,
@@ -98,9 +96,7 @@ func To1252(r rune) (byte, bool) {
 
 // IsUTF8 reports whether label names UTF-8, also spelled "utf8". ASCII
 // isn't counted: a file declared so isn't UTF-8 to write back.
-func IsUTF8(label string) bool {
-	return strings.EqualFold(label, "utf-8") || strings.EqualFold(label, "utf8")
-}
+func IsUTF8(label string) bool { return isLabel(label, "utf-8", "utf8") }
 
 // passThrough reports whether label names UTF-8, as Go's own "utf-8"
 // spelled otherwise, or ASCII, which is a part of it: encoding/xml reads
@@ -108,19 +104,12 @@ func IsUTF8(label string) bool {
 // of UTF-16 UTF-8 before, and one that says UTF-16 but holds no NUL is
 // UTF-8, as a program that wrote the declaration of its strings wrote it.
 func passThrough(label string) bool {
-	return IsUTF8(label) || isUTF16Label(label) || strings.EqualFold(label, "us-ascii") ||
-		strings.EqualFold(label, "ascii")
+	return IsUTF8(label) || isUTF16Label(label) || isLabel(label, "us-ascii", "ascii")
 }
 
 // isUTF16Label reports whether label names UTF-16.
 func isUTF16Label(label string) bool {
-	for _, l := range []string{"utf-16", "utf16", "utf-16le", "utf-16be", "unicode"} {
-		if strings.EqualFold(label, l) {
-			return true
-		}
-	}
-
-	return false
+	return isLabel(label, "utf-16", "utf16", "utf-16le", "utf-16be", "unicode")
 }
 
 // errUnknown is an encoding other than these two.
@@ -155,13 +144,13 @@ func xmlReader(label string, input io.Reader) (io.Reader, error) {
 // DecodeXML decodes the XML document b into v, also one declared in
 // Windows-1252 or ISO-8859-1, see xmlReader. One that isn't UTF-8 but
 // doesn't say it is in another encoding, saying UTF-8, ASCII or nothing,
-// e.g. edited by hand or saved by an older program, is read as
-// Windows-1252, all of it, rather than not at all. One in UTF-16, e.g.
-// saved so in Notepad, is
-// read as its text, see DecodeText, and one with UTF-8's byte order mark
-// as UTF-8, whatever it declares, as XML has the mark go first. v is set
-// only once b decoded, to what it holds alone: a try that failed may have
-// filled a T in part.
+// e.g. edited by hand or saved by an older program, is read in the
+// system's ANSI code page, see DecodeANSI, all of it, as Notepad saved it
+// as "ANSI", rather than not at all. One in UTF-16, e.g. saved so in
+// Notepad, is read as its text, see DecodeText, and one with UTF-8's byte
+// order mark as UTF-8, whatever it declares, as XML has the mark go first.
+// v is set only once b decoded, to what it holds alone: a try that failed
+// may have filled a T in part.
 func DecodeXML[T any](b []byte, v *T) error {
 	var doc T
 
@@ -182,8 +171,8 @@ func DecodeXML[T any](b []byte, v *T) error {
 // ReadXML calls read with a decoder of the XML document b, as DecodeXML
 // decodes it, see there, e.g. for a caller that reads only its first
 // tokens: once as b says it is encoded, and, should that fail, of b that
-// isn't UTF-8 and says nothing else, once more with b as Windows-1252.
-// Its error is read's.
+// isn't UTF-8 and says nothing else, once more with all of b in the ANSI
+// code page, see DecodeANSI. Its error is read's.
 func ReadXML(b []byte, read func(dec *xml.Decoder) error) error {
 	asUTF8 := false
 
@@ -198,7 +187,7 @@ func ReadXML(b []byte, read func(dec *xml.Decoder) error) error {
 
 	converted, err := readXML(b, asUTF8, read)
 	if err != nil && !converted && !utf8.Valid(b) {
-		_, err = readXML([]byte(Decode1252(b)), asUTF8, read)
+		_, err = readXML([]byte(DecodeANSI(b)), asUTF8, read)
 	}
 
 	return err
@@ -208,7 +197,7 @@ func ReadXML(b []byte, read func(dec *xml.Decoder) error) error {
 // Windows-1252 or ISO-8859-1, see xmlReader, for a caller that reads only
 // its first tokens as they come: unlike ReadXML, it doesn't read one in
 // UTF-16, or with a byte order mark, see HasXMLMark, nor one that says
-// nothing of its encoding as Windows-1252.
+// nothing of its encoding in the ANSI code page.
 func NewXMLDecoder(r io.Reader) *xml.Decoder {
 	dec := xml.NewDecoder(r)
 	dec.CharsetReader = xmlReader

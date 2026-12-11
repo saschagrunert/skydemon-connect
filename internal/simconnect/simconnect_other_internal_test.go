@@ -1,10 +1,11 @@
-//go:build !windows
+//go:build !windows || !amd64
 
 package simconnect
 
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// Outside Windows, Run reports the missing SimConnect and waits, like the
+// Where SimConnect can't be used, Run reports so and waits, like the
 // Windows Run, until ctx is done.
 func TestRunUnsupported(t *testing.T) {
 	t.Parallel()
@@ -37,5 +38,24 @@ func TestRunUnsupported(t *testing.T) {
 
 	if len(failed) != 1 || !errors.Is(failed[0], errUnsupported) {
 		t.Errorf("failed %v", failed)
+	}
+}
+
+// Windows of another architecture asks for the amd64 build; elsewhere,
+// the demo.
+func TestUnsupported(t *testing.T) {
+	t.Parallel()
+
+	for goos, want := range map[string]struct {
+		err  error
+		text string
+	}{
+		"windows": {errNotAMD64, "64-bit x86 build"},
+		"linux":   {errNotWindows, "-demo"},
+	} {
+		got := unsupported(goos)
+		if !errors.Is(got, want.err) || !strings.Contains(got.Error(), want.text) {
+			t.Errorf("%s: %v", goos, got)
+		}
 	}
 }

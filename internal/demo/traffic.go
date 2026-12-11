@@ -34,12 +34,6 @@ const (
 	icaoTest1 = 0xF00001
 	icaoTest2 = 0xF00002
 	icaoTest3 = 0xF00003
-
-	// Their kinds, which GDL90 sends, so that an EFB that reads them
-	// shows each with its own symbol.
-	categoryLight      = position.CategoryLight
-	categoryRotorcraft = position.CategoryRotorcraft
-	categoryGlider     = position.CategoryGlider
 )
 
 // offset moves lat/lon dist NM towards bearing (degrees true), also less
@@ -134,7 +128,7 @@ func (tt *TestTraffic) At(own position.Sample, now time.Time) []position.Traffic
 	if ok1 {
 		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST1", ICAO: icaoTest1, Lat: lat1, Lon: lon1, AltM: own.AltM,
-			TrackTrue: track1, GSKnots: gs1, Category: categoryRotorcraft, Airborne: true,
+			TrackTrue: track1, GSKnots: gs1, Category: position.CategoryRotorcraft, Airborne: true,
 		})
 	}
 
@@ -142,14 +136,14 @@ func (tt *TestTraffic) At(own position.Sample, now time.Time) []position.Traffic
 		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST2", ICAO: icaoTest2, Lat: lat2, Lon: lon2,
 			AltM:      own.AltM + passAboveFt*position.FeetToMeters,
-			TrackTrue: track2, GSKnots: gs2, Category: categoryGlider, Airborne: true,
+			TrackTrue: track2, GSKnots: gs2, Category: position.CategoryGlider, Airborne: true,
 		})
 	}
 
 	if tt.anchored {
 		traffic = append(traffic, position.Traffic{
 			Callsign: "TEST3", ICAO: icaoTest3, Lat: tt.anchorLat, Lon: tt.anchorLon,
-			AltM: tt.anchorAltM, Category: categoryLight,
+			AltM: tt.anchorAltM, Category: position.CategoryLight,
 		})
 	}
 

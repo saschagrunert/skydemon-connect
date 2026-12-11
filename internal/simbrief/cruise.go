@@ -188,7 +188,7 @@ func cruiseRoutes(
 		// Not a pipe or a device, whose read may never end; a file
 		// OneDrive syncs is irregular too, see flightplan.WalkRoutes.
 		if info.Mode().Type()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice) == 0 &&
-			!inCloud(info) && (!samePath(path, own) || rec.has(path)) {
+			!inCloud(info) && (!fileio.SamePath(path, own) || rec.has(path)) {
 			routes = append(routes, savedRoute{path: path, at: info.ModTime()})
 		}
 	})

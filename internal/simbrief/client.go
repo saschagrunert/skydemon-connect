@@ -6,6 +6,7 @@
 package simbrief
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -108,17 +109,12 @@ type Alternate struct {
 // Name is the plan's name as the tray tells it, its departure and
 // destination, e.g. "EDDK–EDLN", a code that is empty ZZZZ.
 func (p *Plan) Name() string {
-	return orZZZZ(ident.Code(p.Origin, maxCode)) + "–" + orZZZZ(ident.Code(p.Destination, maxCode))
+	return cmp.Or(ident.Code(p.Origin, maxCode), noCode) + "–" +
+		cmp.Or(ident.Code(p.Destination, maxCode), noCode)
 }
 
-// orZZZZ is an ICAO code, ZZZZ for "".
-func orZZZZ(c string) string {
-	if c == "" {
-		return "ZZZZ"
-	}
-
-	return c
-}
+// noCode is ICAO's code for an aerodrome without one.
+const noCode = "ZZZZ"
 
 // Procedures are an IFR plan's SID, with the Runway it starts from, and
 // STAR, with the fix it is joined at, Via: "" for those the plan doesn't
@@ -258,7 +254,7 @@ const (
 
 // oneLine is s on one line of printable ASCII, at most n characters:
 // SimBrief's own words, as shown in a box and the log. Unlike
-// ident.OneLine it keeps ASCII only, as SimBrief's messages are English
+// prose.OneLine it keeps ASCII only, as SimBrief's messages are English
 // and anything else in them is taken for noise.
 func oneLine(s string, n int) string {
 	out := strings.Map(func(r rune) rune {

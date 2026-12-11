@@ -56,6 +56,26 @@ func CutEllipsis(s string, n int) string {
 	return CutBytes(s, n-len(Ellipsis)) + Ellipsis
 }
 
+// OneLine is s on one line, without control characters, of at most n
+// characters, see CutRunes: e.g. a name, or a server's error. Line breaks
+// and tabs are spaces, which keep the words apart, and its spaces are
+// single, none at either end.
+func OneLine(s string, n int) string { return CutRunes(OneLineAll(s), n) }
+
+// OneLineAll is OneLine of s of any length.
+func OneLineAll(s string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.IsControl(r) || !unicode.IsPrint(r):
+			return -1
+		}
+
+		return r
+	}, s)), " ")
+}
+
 // Sentence is err as a box shows it: a sentence, capitalised, with a full
 // stop, where errors have neither.
 func Sentence(err error) string {

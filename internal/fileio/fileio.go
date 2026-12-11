@@ -398,3 +398,8 @@ func readOpened(f *os.File, path string, n int64) ([]byte, error) {
 
 	return b, nil
 }
+
+// SamePath reports whether a and b name the same file, as Windows' paths
+// do: ignoring case, and of their clean forms, e.g. without a trailing
+// separator.
+func SamePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }

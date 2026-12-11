@@ -151,20 +151,19 @@ func checkFixes(t *testing.T, kind simfixes.Kind, fixes []simfixes.Fix) {
 // again after a timeout. A sample that isn't finite is passed on: the
 // feed drops it.
 func FuzzHandle(f *testing.F) {
-	t := &testing.T{}
-	target := trafficBlock(t, trafficFloats(), "D-EXYZ")
+	target := trafficBlock(f, trafficFloats(), "D-EXYZ")
 	eddp, edad, liph := testAirports()
 
 	for _, input := range [][]byte{
 		fuzzInput(atOnce(msgOpen()), atOnce(msgQuit())),
 		fuzzInput(atOnce(msgEvent(eventSim, 1)), atOnce(msgOpen()), atOnce(msgEvent(eventSim, 0))),
-		fuzzInput(atOnce(msgException(7)), atOnce(goldenData(t))),
+		fuzzInput(atOnce(msgException(7)), atOnce(goldenData(f))),
 		fuzzInput(atOnce(msgOpen()), atOnce(msgEvent(eventPause, 4)), atOnce(msgEvent(eventSim, 1))),
 		// Traffic, spread over the entries of the answer, then none.
 		fuzzInput(
 			atOnce(msgOpen()), atOnce(msgEvent(eventSim, 1)),
 			atOnce(msgTraffic(firstAircraft, 7, 1, 2, target)),
-			atOnce(msgTraffic(firstAircraft, 8, 2, 2, trafficBlock(t, trafficFloats(), "X,Y"))),
+			atOnce(msgTraffic(firstAircraft, 8, 2, 2, trafficBlock(f, trafficFloats(), "X,Y"))),
 			atOnce(msgTraffic(firstHelicopters, 0, 0, 0, nil)),
 			fuzzMsg{msg: msgTraffic(firstHelicopters+1, 7, 1, 1, target), wait: 1},
 		),
@@ -241,8 +240,7 @@ func FuzzHandle(f *testing.F) {
 func TestFuzzSeedsReachState(t *testing.T) {
 	t.Parallel()
 
-	tt := &testing.T{}
-	target := trafficBlock(tt, trafficFloats(), "D-EXYZ")
+	target := trafficBlock(t, trafficFloats(), "D-EXYZ")
 	eddp, edad, liph := testAirports()
 
 	for _, tc := range []struct {

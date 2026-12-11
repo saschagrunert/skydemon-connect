@@ -360,26 +360,33 @@ func keeps(file, data string, r *route.Route) bool {
 }
 
 // pointsOf is the set of the points of a file of user waypoints of ours:
-// each line without its name, its comment and position.
+// each line without its name, its comment and position. A line without
+// them, e.g. of a blank file, which ours takes, holds no point.
 func pointsOf(file string) map[string]bool {
 	points := map[string]bool{}
-
-	if file == "" {
-		return points
-	}
 
 	for line := range strings.SplitSeq(strings.TrimSuffix(file, waypointsNewline),
 		waypointsNewline) {
 		_, point, _ := strings.Cut(line, ",")
-		points[point] = true
+		if strings.Count(point, ",") >= pointCommas {
+			points[point] = true
+		}
 	}
 
 	return points
 }
 
+// pointCommas is the commas of a point of pointsOf: its comment, latitude
+// and longitude.
+const pointCommas = 2
+
 // positionOf is the GFP position of a point of pointsOf.
 func positionOf(point string) string {
 	f := strings.Split(point, ",")
+	if len(f) <= pointCommas {
+		return ""
+	}
+
 	lat, _ := strconv.ParseFloat(f[1], 64)
 	lon, _ := strconv.ParseFloat(f[2], 64)
 

@@ -182,7 +182,9 @@ unpack = $(if $(filter windows,$(HOST_OS)),$(WINDOWS_TAR) -xf $(1) -C $(BUILD_DI
 
 # The code is mostly Windows-only (SimConnect, Win32 tray, COM ports), so
 # it is linted for both: the host run never loads *_windows.go files.
-LINT_OSES = $(sort $(HOST_OS) windows)
+# Windows as the release builds it, amd64, the only one with the SimConnect
+# bindings, also on an arm64 host; the host as it is, unless Windows.
+LINT_TARGETS = $(sort $(if $(filter windows,$(HOST_OS)),,$(HOST_OS)/$(HOST_ARCH)) windows/amd64)
 
 # A GOLANGCI_LINT, SHELLCHECK or TYPOS given from outside, e.g.
 # GOLANGCI_LINT=golangci-lint for one on the PATH, is used as it is; the
@@ -431,9 +433,10 @@ demo: ## Fly the demo circle in a console (sends to this PC and the local networ
 
 .PHONY: lint
 lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Run golangci-lint for the host and for Windows
-	@set -e; for goos in $(LINT_OSES); do \
-		echo "GOOS=$$goos golangci-lint run"; \
-		GOOS=$$goos $(GOLANGCI_LINT) run ./...; \
+	@set -e; for target in $(LINT_TARGETS); do \
+		goos=$${target%/*}; goarch=$${target#*/}; \
+		echo "GOOS=$$goos GOARCH=$$goarch golangci-lint run"; \
+		GOOS=$$goos GOARCH=$$goarch $(GOLANGCI_LINT) run ./...; \
 	done
 
 # The golangci-lint make lint runs, downloaded, checked and unpacked
@@ -564,7 +567,7 @@ GOROOT_BIN = $$(d="$$($(GO) env GOROOT)" && { command -v cygpath >/dev/null && c
 # actionlint isn't checked: it runs in CI only and never ships.
 .PHONY: govulncheck
 govulncheck: $(BUILD_DIR)/govulncheck$(EXE) $(BUILD_DIR)/go-winres$(EXE) ## Check the release build and its tools for known vulnerabilities
-	PATH="$(GOROOT_BIN):$$PATH" GOOS=windows $(BUILD_DIR)/govulncheck$(EXE) ./...
+	PATH="$(GOROOT_BIN):$$PATH" GOOS=windows GOARCH=amd64 $(BUILD_DIR)/govulncheck$(EXE) ./...
 	$(BUILD_DIR)/govulncheck$(EXE) -mode=binary $(BUILD_DIR)/go-winres$(EXE)
 
 # Built for the host: go tool would build it for GOOS=windows.

@@ -16,6 +16,15 @@ import (
 // report each target about once a second.
 const trafficHz = 1
 
+// trafficInterval is the time between two sends of the traffic.
+const trafficInterval = time.Second / trafficHz
+
+// trafficFresh is how long ago the sim may have told a target for it to
+// count as up to date, see movedOn: one send, and half of one more, as
+// the sim's answers, about one a second, come a little over a second
+// apart at times.
+const trafficFresh = trafficInterval + trafficInterval/2
+
 // maxTrafficAge caps how far the other aircraft are moved on to the time
 // they are sent, see SetTraffic: the sim answers for aircraft and for
 // helicopters once a second each, so an answer is a second old at most,
@@ -89,7 +98,7 @@ func (f *Feed) SetTrafficFunc(fn TrafficFunc) {
 // runTraffic sends the traffic at trafficHz while positions are sent,
 // until ctx is done.
 func (f *Feed) runTraffic(ctx context.Context) {
-	tick := time.NewTicker(time.Second / trafficHz)
+	tick := time.NewTicker(trafficInterval)
 	defer tick.Stop()
 
 	for {
@@ -115,16 +124,20 @@ func (f *Feed) runTraffic(ctx context.Context) {
 				continue
 			}
 
-			age := own.SimDuration(min(max(now.Sub(answered), 0), maxTrafficAge))
-			if paused {
-				age = 0
+			since := max(now.Sub(answered), 0)
+			ahead := own.SimDuration(min(since, maxTrafficAge))
+
+			// answered is of the last answer of either kind, aircraft or
+			// helicopters, which the sim answers apart: the targets of a
+			// kind whose answers stall are kept as told, and caught as
+			// held, not as old.
+			held := func(t *position.Traffic) bool {
+				return answered.Sub(told[t.ICAO].at) >= stillAfter
 			}
 
-			moving := func(t *position.Traffic) bool {
-				return answered.Sub(told[t.ICAO].at) < stillAfter
-			}
-
-			f.sendTraffic(movedOn(nearest(own, traffic), age, moving), dests, gdl)
+			f.sendTraffic(movedOn(nearest(own, traffic), trafficMove{
+				ahead: ahead, old: since > trafficFresh, paused: paused, held: held,
+			}), dests, gdl)
 		}
 	}
 }
@@ -166,18 +179,40 @@ func nearest(own position.Sample, traffic []position.Traffic) []position.Traffic
 	return sorted[:maxTraffic]
 }
 
-// movedOn returns the targets in traffic that moving takes moved on for
-// d, see position.Traffic.Ahead, the others as they are, leaving traffic
-// as it is: it is shared.
-func movedOn(
-	traffic []position.Traffic,
-	d time.Duration,
-	moving func(*position.Traffic) bool,
-) []position.Traffic {
+// trafficMove is how movedOn moves the targets on.
+type trafficMove struct {
+	// ahead is how far they are moved on, the sim's time since it told.
+	ahead time.Duration
+	// old says the sim told longer than trafficFresh ago.
+	old bool
+	// paused says the sim is paused: none moves.
+	paused bool
+	// held says the sim kept the target's position for stillAfter.
+	held func(*position.Traffic) bool
+}
+
+// movedOn returns traffic as it is sent, leaving traffic as it is: it is
+// shared. While the sim is paused, the targets stay where they are, at a
+// ground and vertical speed of 0; so do the held ones, as still, and
+// Extrapolated where the sim tells them moving, at parkedKnots or more,
+// as their position isn't new then, unlike a parked one's. The others are
+// moved on by move.ahead, see position.Traffic.Ahead, Extrapolated where
+// the sim told longer ago than trafficFresh: a receiver marks those as
+// not up to date, which an answer just before the send is.
+func movedOn(traffic []position.Traffic, move trafficMove) []position.Traffic {
 	out := slices.Clone(traffic)
 	for i := range out {
-		if d > 0 && moving(&out[i]) {
-			out[i] = out[i].Ahead(d)
+		t := &out[i]
+
+		switch {
+		case move.paused:
+			t.GSKnots, t.VSFpm = 0, 0
+		case move.held(t):
+			t.Extrapolated = t.Extrapolated || t.GSKnots >= parkedKnots
+			t.GSKnots, t.VSFpm = 0, 0
+		case move.ahead > 0:
+			*t = t.Ahead(move.ahead)
+			t.Extrapolated = t.Extrapolated || move.old
 		}
 	}
 

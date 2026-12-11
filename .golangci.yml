@@ -165,9 +165,10 @@ linters:
         - unnamedResult
       settings:
         # Above position.Flight and feed.Status, 128 bytes, passed by
-        # value a few times a second.
+        # value a few times a second: copying them costs less than the
+        # pointers would make them harder to read. Larger is flagged.
         hugeParam:
-          sizeThreshold: 136
+          sizeThreshold: 129
     # The defaults, plus the SimConnect connection that openers return,
     # whose real type a test fakes.
     ireturn:

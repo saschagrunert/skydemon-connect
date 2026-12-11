@@ -89,7 +89,7 @@ func FuzzParseVersion(f *testing.F) {
 		}
 
 		same, _ := ParseVersion(s)
-		if v.String() != s || v.Compare(same) != 0 || (v.Release() && v.build) {
+		if v.String() != s || v.Compare(same) != 0 || (v.Release() && v.parts.Build) {
 			t.Errorf("%q: %+v", s, v)
 		}
 	})

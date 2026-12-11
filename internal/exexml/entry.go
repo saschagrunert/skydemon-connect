@@ -3,9 +3,10 @@ package exexml
 import (
 	"encoding/xml"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 // commandLine is the entry's command line for args, each quoted as
@@ -189,7 +190,7 @@ func entryState(doc, exePath, commandLine string) State {
 	path, cmd := pathRE.FindStringSubmatch(entry), cmdRE.FindStringSubmatch(entry)
 
 	if !disabledRE.MatchString(entry) && path != nil &&
-		samePath(unescape(path[1]), exePath) && cmd != nil &&
+		fileio.SamePath(strings.TrimSpace(unescape(path[1])), exePath) && cmd != nil &&
 		strings.TrimSpace(unescape(cmd[1])) == strings.Map(xmlRune, commandLine) {
 		return Ours
 	}
@@ -220,11 +221,6 @@ func entryOptions(doc string) []string {
 
 		pos += end
 	}
-}
-
-// samePath compares Windows paths, which are case-insensitive.
-func samePath(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(strings.TrimSpace(a)), filepath.Clean(b))
 }
 
 // unescape resolves XML entities and character references in s, or

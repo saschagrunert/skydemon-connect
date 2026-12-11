@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -35,6 +37,10 @@ const (
 	// wordLen is the size of the buffer's words, of the entries'
 	// alignment.
 	wordLen = 8
+	// listFresh is how long a process list is used again, see
+	// procLists: connections that come together, e.g. the plugins',
+	// share one.
+	listFresh = 250 * time.Millisecond
 )
 
 var (
@@ -95,25 +101,78 @@ func ConnSession(local, remote netip.AddrPort) (uint32, uint32, error) {
 		return pid, 0, errNot64Bit
 	}
 
-	list, err := processList()
-	if err != nil {
-		return pid, 0, err
-	}
-
-	session, err := listSession(list, pid)
+	session, err := procLists.session(pid)
 
 	return pid, session, err
 }
 
+// procList is the list of the processes, see processList, kept for
+// listFresh and asked anew in the same buffer, as each connection asks
+// for it, see ConnSession: one of a process not in it, e.g. one started
+// since, asks anew at once.
+type procList struct {
+	mu   sync.Mutex
+	buf  []uint64
+	list []byte
+	at   time.Time
+}
+
+// procLists is the process list ConnSession reads.
+var procLists procList
+
+// session is the session of the process pid, see listSession, by the
+// list kept, or one asked anew.
+func (p *procList) session(pid uint32) (uint32, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	stale := p.list == nil || time.Since(p.at) >= listFresh
+	if !stale {
+		session, err := listSession(p.list, pid)
+		if !errors.Is(err, ErrNoProcess) {
+			return session, err
+		}
+	}
+
+	err := p.refresh()
+	if err != nil {
+		return 0, err
+	}
+
+	return listSession(p.list, pid)
+}
+
+// refresh asks for the list anew, see processList, in the buffer kept,
+// which it keeps as processList grew it.
+func (p *procList) refresh() error {
+	buf, list, err := processList(p.buf)
+
+	// Grown also for a list that failed, e.g. that kept growing.
+	p.buf = buf
+	if err != nil {
+		p.list = nil
+
+		return err
+	}
+
+	p.list, p.at = list, time.Now()
+
+	return nil
+}
+
 // processList is NtQuerySystemInformation's list of the processes,
-// SystemProcessInformation, see listSession: asked again in a buffer of
-// the size it said it takes, with room for processes started meanwhile.
-func processList() ([]byte, error) {
-	size := uint32(initialProcList)
+// SystemProcessInformation, see listSession, in buf where it fits, else
+// in a new buffer, which it returns: asked again in a buffer of the size
+// it said it takes, with room for processes started meanwhile.
+func processList(buf []uint64) ([]uint64, []byte, error) {
+	size := uint32(max(initialProcList, len(buf)*wordLen)) //nolint:gosec // a buffer's size
 
 	for range maxListTries {
 		// Of uint64s, for the entries' alignment.
-		buf := make([]uint64, (size+wordLen-1)/wordLen)
+		if words := int((size + wordLen - 1) / wordLen); len(buf) < words {
+			buf = make([]uint64, words)
+		}
+
 		b := unsafe.Slice((*byte)(unsafe.Pointer(&buf[0])), len(buf)*wordLen)
 
 		var need uint32
@@ -124,15 +183,15 @@ func processList() ([]byte, error) {
 		// An NTSTATUS, of 32 bits.
 		switch status := uint32(r); status { //nolint:gosec // G115: see above
 		case 0:
-			return b[:min(int(need), len(b))], nil
+			return buf, b[:min(int(need), len(b))], nil
 		case statusInfoLengthMismatch:
 			size = max(need, size) + listSlack
 		default:
-			return nil, fmt.Errorf("%w: NTSTATUS %#x", errListFailed, status)
+			return buf, nil, fmt.Errorf("%w: NTSTATUS %#x", errListFailed, status)
 		}
 	}
 
-	return nil, errListKeepsGrowing
+	return buf, nil, errListKeepsGrowing
 }
 
 // ProcessIDSession is the Windows session the process pid runs in, as

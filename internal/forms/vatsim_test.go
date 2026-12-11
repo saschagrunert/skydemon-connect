@@ -155,7 +155,7 @@ func TestFixtures(t *testing.T) {
 			// form. A round trip, climbing to 2300.
 			file:     "Bonn-Hangelar round.flightplan",
 			airports: airports(),
-			fpl: "(FPL-DEXXX-VG\n-ZZZZ/L-N/N\n-EDDK1225\n-N0000VFR " + bonn + "\n-EDDK\n" +
+			fpl: "(FPL-DEXXX-VG\n-ZZZZ/L-N/N\n-EDDK1225\n-N0000VFR " + bonn + "\n-EDDK0000\n" +
 				"-DOF/261128 REG/DEXXX)",
 			query: form("altitude", "2000", "route", bonn),
 		},
@@ -163,7 +163,7 @@ func TestFixtures(t *testing.T) {
 			// No sim airports near either end, no points between.
 			file:     "Padova - TrevisoS.Angelo.flightplan",
 			airports: airports(),
-			fpl: "(FPL-DEXXX-VG\n-ZZZZ/L-N/N\n-ZZZZ1225\n-N0000VFR DCT\n-ZZZZ\n" +
+			fpl: "(FPL-DEXXX-VG\n-ZZZZ/L-N/N\n-ZZZZ1225\n-N0000VFR DCT\n-ZZZZ0000\n" +
 				"-DEP/4524N01151E DEST/4539N01212E DOF/261128 REG/DEXXX)",
 			query: form("altitude", "2000", "route", "DCT", "rmk", "DEP 4524N01151E DEST 4539N01212E"),
 		},
@@ -616,7 +616,7 @@ func TestAircraft(t *testing.T) {
 				` Equipment1="SDE2E3FGHIJ2J3J4J5M1RWXY" Equipment2="LB1D1" />`,
 			item9:   "B744/H-SDE2E3FGHIJ2J3J4J5M1RWXY/LB1D1",
 			item15:  "N0000A000 DCT",
-			item16:  "ZZZZ",
+			item16:  "ZZZZ0000",
 			other:   []string{"DEP/4500N01100E", "DEST/4600N01100E", "REG/N744"},
 			remarks: "DEP 4500N01100E DEST 4600N01100E",
 		},

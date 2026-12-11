@@ -16,13 +16,13 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
-	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 const (
-	// maxFile is far more than any route: SkyDemon's are a few KiB.
-	maxFile = 1 << 20
+	// maxFile is far more than any route, see flightplan.MaxFile.
+	maxFile = flightplan.MaxFile
 	ext     = ".flightplan"
 	// retryLoad is when a route that couldn't be loaded is read again,
 	// although its file's size and time didn't change: it may have been
@@ -388,7 +388,7 @@ func (s *Server) logAircraft(name string, routes []*loaded) {
 func registrationOf(plan *flightplan.Route) string {
 	r := plan.Aircraft.Registration
 
-	return ident.OneLine(r, len(r))
+	return prose.OneLineAll(r)
 }
 
 // inFile is the file name for r, of the routes it holds: the name of a

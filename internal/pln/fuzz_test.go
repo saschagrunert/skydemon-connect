@@ -12,6 +12,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/pln"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -133,9 +134,9 @@ func FuzzWrite(f *testing.F) {
 		}
 
 		for _, tc := range []struct{ element, want, or string }{
-			{"Title", ident.OneLine(title, len(title)), ids[0] + " to " + ids[len(ids)-1]},
-			{"DepartureName", ident.OneLine(depName, len(depName)), ids[0]},
-			{"DestinationName", ident.OneLine(destName, len(destName)), ids[len(ids)-1]},
+			{"Title", prose.OneLineAll(title), ids[0] + " to " + ids[len(ids)-1]},
+			{"DepartureName", prose.OneLineAll(depName), ids[0]},
+			{"DestinationName", prose.OneLineAll(destName), ids[len(ids)-1]},
 		} {
 			want := tc.want
 			if want == "" {

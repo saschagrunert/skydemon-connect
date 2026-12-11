@@ -38,6 +38,26 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// A byte order mark around a line, e.g. of a file pasted in from
+// another, is taken as a space.
+func TestParseByteOrderMark(t *testing.T) {
+	t.Parallel()
+
+	values, notes := Parse("udp=auto\r\n\uFEFFbaud=9600\uFEFF\r\n\uFEFF\r\n"+
+		"routes=\uFEFF\"D:\\R\"\r\n", map[string]bool{"udp": false, "baud": false, "routes": false})
+	if want := map[string]string{
+		"udp":    "auto",
+		"baud":   "9600",
+		"routes": `D:\R`,
+	}; !maps.Equal(
+		values,
+		want,
+	) ||
+		len(notes) != 0 {
+		t.Errorf("values %v, notes %q", values, notes)
+	}
+}
+
 // A setting replaces its line, or is added, and is removed with all its
 // lines; other lines stay, and a new file gets the header.
 func TestSet(t *testing.T) {

@@ -179,8 +179,9 @@ type Report struct {
 	// track.
 	TrackTrue float64
 	IsHeading bool
-	// Extrapolated says the position was moved on from the one last
-	// told, rather than told so.
+	// Extrapolated says the position isn't up to date: moved on from one
+	// told a while ago, or one told again of a target said to be moving,
+	// rather than told so just now.
 	Extrapolated bool
 	// VSFpm is the vertical speed in feet per minute, climb positive, NaN
 	// for none.

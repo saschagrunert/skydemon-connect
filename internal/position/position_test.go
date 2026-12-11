@@ -305,8 +305,8 @@ func TestAhead(t *testing.T) {
 	}
 }
 
-// A target moves as a Sample does, keeping its other fields, and is then
-// extrapolated; one not moved isn't.
+// A target moves as a Sample does, keeping its other fields, also
+// Extrapolated, which the sender sets.
 func TestTrafficAhead(t *testing.T) {
 	t.Parallel()
 
@@ -321,11 +321,7 @@ func TestTrafficAhead(t *testing.T) {
 		t.Errorf("east: %+v, %.2f m", got, dLon)
 	}
 
-	if !got.Extrapolated {
-		t.Error("moved, not extrapolated")
-	}
-
-	got.Lat, got.Lon, got.Extrapolated = target.Lat, target.Lon, false
+	got.Lat, got.Lon = target.Lat, target.Lon
 	if got != target {
 		t.Errorf("changed %+v, want %+v", got, target)
 	}

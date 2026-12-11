@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // A user waypoint's position, read back and written as GFP, is the GFP
@@ -119,5 +121,37 @@ func TestOurs(t *testing.T) {
 		if got := ours([]byte(tc.file)); got != tc.want {
 			t.Errorf("%q: %v, want %v", tc.file, got, tc.want)
 		}
+	}
+}
+
+// A blank file of user waypoints, which ours takes, holds no point, nor
+// does it make keeps fail, also for a route without points of its own:
+// it keeps data "" alone, while a short list of airports waits.
+func TestKeepsBlank(t *testing.T) {
+	t.Parallel()
+
+	for _, file := range []string{"", "\r\n", "  ", "\n", " \t\r\n"} {
+		if got := pointsOf(file); len(got) != 0 {
+			t.Errorf("points of %q: %v", file, got)
+		}
+
+		if !keeps(file, "", &route.Route{}) {
+			t.Errorf("%q doesn't keep none", file)
+		}
+
+		if keeps(file, "E,SDC ECHO,51.5000000,12.2000000\r\n", &route.Route{}) {
+			t.Errorf("%q keeps a point", file)
+		}
+	}
+
+	if got := positionOf("SDC ECHO"); got != "" {
+		t.Errorf("position of a point without one: %q", got)
+	}
+
+	// A short list of airports wrote none: the aerodrome a whole one
+	// wrote, and a blank line, are kept.
+	r := &route.Route{Points: []route.Point{{Lat: 50.8659, Lon: 7.1427, Aerodrome: true}}}
+	if !keeps("A,EDDK,50.8659000,7.1427000\r\n\r\n", "", r) {
+		t.Error("the aerodrome of a whole list not kept")
 	}
 }

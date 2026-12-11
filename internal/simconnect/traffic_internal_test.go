@@ -43,12 +43,12 @@ func trafficFloats() [numTrafficFloats]float64 {
 // order of the s* constants, the ATC ID, the airline and the flight
 // number, those left out empty. Its engine type and weight are 0, a
 // piston aircraft of no known weight.
-func trafficBlock(t *testing.T, v [numTrafficFloats]float64, strs ...string) []byte {
-	t.Helper()
+func trafficBlock(tb testing.TB, v [numTrafficFloats]float64, strs ...string) []byte {
+	tb.Helper()
 
 	b, err := binary.Append(nil, binary.LittleEndian, v)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	var s [numTrafficStrings][string32Len]byte

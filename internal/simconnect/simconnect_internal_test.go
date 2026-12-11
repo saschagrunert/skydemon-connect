@@ -102,8 +102,8 @@ func TestTrackFromVelocity(t *testing.T) {
 // hand from SimConnect.h, rather than from the offsets under test: lat
 // 51.5, lon 12.25, ground speed 100 kt, on the ground, in real time,
 // climbing at 500 fpm, every other variable 0.
-func goldenData(t *testing.T) []byte {
-	t.Helper()
+func goldenData(tb testing.TB) []byte {
+	tb.Helper()
 
 	const fields = "" +
 		"88000000" + // dwSize, 136 bytes
@@ -131,7 +131,7 @@ func goldenData(t *testing.T) []byte {
 
 	b, err := hex.DecodeString(fields)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	return b

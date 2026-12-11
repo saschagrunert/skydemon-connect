@@ -17,6 +17,7 @@ import (
 	"testing/iotest"
 	"unicode/utf16"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
@@ -1142,6 +1143,15 @@ func TestReadPlannedStops(t *testing.T) {
 func TestParseErrors(t *testing.T) {
 	t.Parallel()
 
+	// More than any route, not read to its end.
+	huge := io.MultiReader(strings.NewReader("<DivelementsFlightPlanner>"+
+		strings.Repeat(" ", flightplan.MaxFile)), iotest.ErrReader(errNotRead))
+
+	_, err := parsePlan(huge)
+	if !errors.Is(err, fileio.ErrTooBig) {
+		t.Errorf("too large: %v", err)
+	}
+
 	plan := func(start, to string) string {
 		return `<DivelementsFlightPlanner><PrimaryRoute Start="` + start + `" StartType="Aerodrome">` +
 			`<RhumbLineRoute To="` + to + `" ToType="Aerodrome" /></PrimaryRoute></DivelementsFlightPlanner>`
@@ -1181,7 +1191,7 @@ func TestParseErrors(t *testing.T) {
 	doc := `<DivelementsFlightPlanner><PrimaryRoute Start="` + good + `"><WeightBalance/>` +
 		`<RhumbLineRoute To="X1" /></PrimaryRoute></DivelementsFlightPlanner>`
 
-	_, err := parsePlan(strings.NewReader(doc))
+	_, err = parsePlan(strings.NewReader(doc))
 	if err == nil || !strings.HasPrefix(err.Error(), "point 1:") {
 		t.Errorf("error %v", err)
 	}

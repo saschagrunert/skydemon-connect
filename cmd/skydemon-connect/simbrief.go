@@ -13,7 +13,6 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
-	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -601,7 +600,7 @@ func (s *simbriefImport) prepare(ctx context.Context, dir string, plan *simbrief
 		}
 
 		aircraft = fmt.Sprintf("aircraft %q (%s)", a.Name,
-			ident.OneLine(a.Registration, len(a.Registration)))
+			prose.OneLineAll(a.Registration))
 	}
 
 	notes += alternateText(plan, found)

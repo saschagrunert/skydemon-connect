@@ -2,6 +2,7 @@ package simfixes
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
@@ -15,8 +16,13 @@ import (
 // waypoints take a few MB.
 const (
 	magic = "SDCFIX1\n"
-	// record is a fix's length in the file.
-	record = 4 + 4 + MaxIdent + regionLen
+	// latAt, lonAt, identAt and regionAt are where a fix's fields are in
+	// its record, of record bytes.
+	latAt    = 0
+	lonAt    = latAt + 4
+	identAt  = lonAt + 4
+	regionAt = identAt + MaxIdent
+	record   = regionAt + regionLen
 	// maxFixes bounds the fixes of a kind read and kept, and so the
 	// memory they take: far more than the whole world's waypoints.
 	maxFixes = 4 << 20
@@ -38,10 +44,10 @@ func write(w io.Writer, fixes []Fix, limit int) error {
 
 	for i := range fixes[:min(len(fixes), limit)] {
 		f := &fixes[i]
-		_, _ = binary.Encode(b[0:], binary.LittleEndian, f.lat)
-		_, _ = binary.Encode(b[4:], binary.LittleEndian, f.lon)
-		copy(b[8:], f.ident[:])
-		copy(b[8+MaxIdent:], f.region[:])
+		_, _ = binary.Encode(b[latAt:], binary.LittleEndian, f.lat)
+		_, _ = binary.Encode(b[lonAt:], binary.LittleEndian, f.lon)
+		copy(b[identAt:], f.ident[:])
+		copy(b[regionAt:], f.region[:])
 		_, _ = out.Write(b[:])
 	}
 
@@ -110,20 +116,16 @@ func read(r io.Reader, kind Kind, limit int) ([]Fix, error) {
 func fixOf(b []byte, kind Kind) (Fix, bool) {
 	var lat, lon int32
 
-	_, _ = binary.Decode(b[0:], binary.LittleEndian, &lat)
-	_, _ = binary.Decode(b[4:], binary.LittleEndian, &lon)
+	_, _ = binary.Decode(b[latAt:], binary.LittleEndian, &lat)
+	_, _ = binary.Decode(b[lonAt:], binary.LittleEndian, &lon)
 
-	return New(kind, cString(b[8:8+MaxIdent]), cString(b[8+MaxIdent:]),
+	return New(kind, cString(b[identAt:regionAt]), cString(b[regionAt:record]),
 		float64(lat)/unitsPerDegree, float64(lon)/unitsPerDegree)
 }
 
 // cString is b up to its first NUL.
 func cString(b []byte) string {
-	for i, c := range b {
-		if c == 0 {
-			return string(b[:i])
-		}
-	}
+	s, _, _ := bytes.Cut(b, []byte{0})
 
-	return string(b)
+	return string(s)
 }
