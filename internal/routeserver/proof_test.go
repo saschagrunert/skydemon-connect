@@ -360,3 +360,41 @@ func TestRoutesOff(t *testing.T) {
 		}
 	}
 }
+
+// Another reason, e.g. that the Routes folder can't be found, takes
+// RoutesOffReason's place: for the route and a POST alike.
+func TestRoutesOffReason(t *testing.T) {
+	t.Parallel()
+
+	const why = "the Routes folder can't be found"
+
+	s := routeserver.New(&routeserver.Config{
+		Log: testutil.Log(t), Token: token, Off: true, OffReason: why,
+	})
+
+	for _, tc := range []struct{ target, method string }{
+		{"/route?plugin=" + plugin + "&nonce=" + nonce, http.MethodGet},
+		{"/vatsim?nonce=" + nonce, http.MethodPost},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), tc.method,
+			"http://"+routeserver.Addr+tc.target, nil)
+		req.Host = routeserver.Addr
+		req.Header.Set("Origin", coui)
+
+		for k, v := range file() {
+			req.Header.Set(k, v)
+		}
+
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+
+		got := strings.TrimSpace(rec.Body.String())
+		if tc.method == http.MethodGet {
+			got = reason(t, rec)
+		}
+
+		if got != why {
+			t.Errorf("%s %s: %d %q", tc.method, tc.target, rec.Code, got)
+		}
+	}
+}

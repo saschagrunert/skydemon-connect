@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -389,15 +392,15 @@ func TestSimBriefWatchSkips(t *testing.T) {
 		fake.set(planMade("5", time.Now().Add(-time.Minute)), nil)
 		after(autoEvery)
 
-		log := env.out.String()
+		logged := env.out.String()
 		for _, want := range []string{
 			"plan 2 EDDK–EDLN not imported: SimBrief doesn't say when it made it\n",
 			"plan 3 EDDK–EDLN not imported: it isn't newer than the plan seen last\n",
 			"plan 4 EDDK–EDLN not imported: it is more than 12 hours old\n",
 			"plan 5 EDDK–EDLN not imported: a route saved since is newer\n",
 		} {
-			if !strings.Contains(log, want) {
-				t.Errorf("no %q in\n%s", want, log)
+			if !strings.Contains(logged, want) {
+				t.Errorf("no %q in\n%s", want, logged)
 			}
 		}
 
@@ -944,6 +947,182 @@ func TestSimBriefWatchRetriesSave(t *testing.T) {
 	})
 }
 
+// errSaveBlocked is a write of the plan that fails, as Controlled folder
+// access may fail it.
+var errSaveBlocked = errors.New("access denied")
+
+// blockSaves has s's writes of plans fail while the flag it returns is
+// set, as it is at first.
+func blockSaves(s *simbriefImport) *atomic.Bool {
+	var blocked atomic.Bool
+
+	blocked.Store(true)
+
+	save := s.saveFile
+	s.saveFile = func(dir string, p *simbrief.Plan, a *flightplan.Aircraft, record string,
+		l *log.Logger,
+	) error {
+		if blocked.Load() {
+			return errSaveBlocked
+		}
+
+		return save(dir, p, a, record, l)
+	}
+
+	return &blocked
+}
+
+// A new plan that can't be saved, e.g. as Controlled folder access blocks
+// the write, is logged and told in a warning once, and the looks back off
+// as for SimBrief not answering; saved at last, it is imported, the
+// warning stale.
+func TestSimBriefWatchSaveFails(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{plan: planMade("1", time.Now())}
+
+		var blocked *atomic.Bool
+
+		env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+			func(s *simbriefImport, _ string) { blocked = blockSaves(s) })
+
+		synctest.Wait()
+
+		b := takeBalloon(t, env.s)
+		if env.imports() != 0 || fake.count() != 1 || b.Title != failedTitle || !b.Warning ||
+			!strings.HasPrefix(b.Text, "Couldn't save the plan to SkyDemon's Routes folder: ") {
+			t.Fatalf("balloon %+v, asked %d\n%s", b, fake.count(), env.out)
+		}
+
+		// Backing off: after 1 minute, then 2.
+		after(autoEvery)
+		after(autoEvery)
+
+		if fake.count() != 2 {
+			t.Errorf("asked %d, not 2", fake.count())
+		}
+
+		after(autoEvery)
+
+		if fake.count() != 3 || env.s.notices.next() != nil ||
+			strings.Count(env.out.String(), "importing it by itself") != 1 ||
+			strings.Count(env.out.String(), "not imported yet") != 1 {
+			t.Errorf("asked %d, logged again\n%s", fake.count(), env.out)
+		}
+
+		blocked.Store(false)
+		after(4 * autoEvery)
+
+		u, _, _ := simbriefUser(env.s.appDir)
+		if env.imports() != 1 || env.s.failing(seenOf(fake.plan, u)) {
+			t.Errorf("imported %d\n%s", env.imports(), env.out)
+		}
+	})
+}
+
+// The warning that a new plan couldn't be saved goes stale, not told,
+// once the plan is seen otherwise, e.g. imported from the tray.
+func TestSimBriefWatchSaveFailsSeen(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{plan: planMade("1", time.Now())}
+		env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+			func(s *simbriefImport, _ string) { blockSaves(s) })
+
+		synctest.Wait()
+
+		u, _, err := simbriefUser(env.s.appDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		seen := seenOf(fake.plan, u)
+		if !env.s.failing(seen) {
+			t.Fatalf("not failing\n%s", env.out)
+		}
+
+		env.s.seenNow(fake.plan, u)
+
+		if env.s.failing(seen) || env.s.notices.next() != nil {
+			t.Errorf("still warned of\n%s", env.out)
+		}
+	})
+}
+
+// SimBrief not knowing the user, or refusing it, is told in a warning,
+// once for each user and error, as the looks back off unsaid otherwise.
+func TestSimBriefWatchTellsRefused(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{err: simbrief.ErrUnknownUser}
+		env := testWatch(t, fake, planMade("0", time.Now().Add(-time.Hour)))
+
+		synctest.Wait()
+
+		b := takeBalloon(t, env.s)
+		if b.Title != refusedTitle || !b.Warning ||
+			b.Text != fetchFailedText(simbrief.ErrUnknownUser) {
+			t.Fatalf("balloon %+v", b)
+		}
+
+		after(autoEvery)
+
+		if fake.count() != 2 || env.s.notices.next() != nil {
+			t.Errorf("asked %d, told again", fake.count())
+		}
+	})
+}
+
+// The warning that SimBrief refused the user goes stale, not told, once a
+// look gets through, e.g. as the user was fixed.
+func TestSimBriefWatchRefusedStale(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		old := planMade("0", time.Now().Add(-time.Hour))
+		fake := &fakeSimBrief{err: simbrief.ErrRefused}
+		env := testWatch(t, fake, old)
+
+		synctest.Wait()
+
+		fake.mu.Lock()
+		fake.err, fake.plan = nil, old
+		fake.mu.Unlock()
+
+		after(autoEvery)
+
+		if fake.count() != 2 || env.s.notices.next() != nil {
+			t.Errorf("asked %d, still warned of\n%s", fake.count(), env.out)
+		}
+	})
+}
+
+// A plan imported by itself warns, as the tray's import does, of a
+// departure far from the aircraft on the ground: in its balloon and the
+// EFB app's card.
+func TestSimBriefWatchWarnsAway(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		plan := planMade("1", time.Now())
+		plan.Points[0].Lat += 0.25
+
+		fake := &fakeSimBrief{plan: plan}
+		env := testWatch(t, fake, planMade("0", time.Now().Add(-time.Hour)))
+
+		synctest.Wait()
+
+		b := takeBalloon(t, env.s)
+		if env.imports() != 1 || !b.Warning || !strings.HasPrefix(b.Text, checkText) ||
+			!strings.Contains(env.s.imported().Text, checkText) {
+			t.Errorf("balloon %+v, imported %+v\n%s", b, env.s.imported(), env.out)
+		}
+	})
+}
+
 // A look that fails waits longer each time, from a minute up to an hour;
 // Plan in SimBrief, a SimBrief user changed, the sim connecting or Check
 // SimBrief now ends that.
@@ -1434,11 +1613,11 @@ func TestSimBriefWatchRetriesWaiting(t *testing.T) {
 		after(autoEvery)
 		after(3 * autoEvery)
 
-		log := env.out.String()
-		if env.imports() != 0 || strings.Contains(log, "end of the flight") ||
-			strings.Count(log, "plan 2 EDDK–EDLN waits until the aircraft is placed\n") != 1 ||
+		logged := env.out.String()
+		if env.imports() != 0 || strings.Contains(logged, "end of the flight") ||
+			strings.Count(logged, "plan 2 EDDK–EDLN waits until the aircraft is placed\n") != 1 ||
 			env.s.notices.waiting() {
-			t.Fatalf("loading: %d\n%s", env.imports(), log)
+			t.Fatalf("loading: %d\n%s", env.imports(), logged)
 		}
 
 		n := fake.count()

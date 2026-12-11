@@ -138,7 +138,8 @@ func TestRun(t *testing.T) {
 
 	f.SetTargets([]netip.AddrPort{a.AddrPort()}, nil)
 
-	err := conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	// Long, for a busy CI runner: a packet that comes returns at once.
+	err := conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}

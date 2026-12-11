@@ -192,7 +192,9 @@ If the tray menu says
 `Routes not served: couldn't serve on 127.0.0.1:49080` instead, nothing
 else holds the port, but SkyDemonConnect couldn't listen or serve there
 for another reason, e.g. security software that blocks it: **Open log**
-says why. It doesn't try again until it starts again.
+says why. Once it served, it listens again by itself, waiting longer
+each time, and the line goes once it served for a minute; only a first
+listen that fails so waits for its next start.
 
 ### MSFS starts it, but it doesn't run
 
@@ -201,7 +203,7 @@ If MSFS starts SkyDemonConnect and it can't run, it writes why to
 `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
 [Log](reference.md#log). This happens e.g. with a wrong option in
 `exe.xml`, with the exe still in the zip, or when another copy is still
-running after 15 seconds, or 30 seconds if it was asked to quit, as MSFS
+running after 23 seconds, or 30 seconds if it was asked to quit, as MSFS
 runs as administrator.
 
 ## What the MFD and the EFB app say

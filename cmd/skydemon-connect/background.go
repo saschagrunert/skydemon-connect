@@ -13,13 +13,13 @@ type background struct {
 
 // run runs work in the background: what it returns to tell, if anything,
 // goes to report, with whether it is an error. Once closed, it does
-// nothing.
-func (b *background) run(work func() (string, bool), report func(text string, isErr bool)) {
+// nothing. It reports whether work runs.
+func (b *background) run(work func() (string, bool), report func(text string, isErr bool)) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	if b.closed {
-		return
+		return false
 	}
 
 	b.work.Go(func() {
@@ -27,6 +27,8 @@ func (b *background) run(work func() (string, bool), report func(text string, is
 			report(text, isErr)
 		}
 	})
+
+	return true
 }
 
 // close runs no more work, and returns once the work running is done.

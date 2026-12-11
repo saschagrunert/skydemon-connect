@@ -495,6 +495,12 @@ func TestRunTraySessionEnd(t *testing.T) {
 	if code != 0 || !noted || !keptThen || logfile.Crashed([]byte(logged)) {
 		t.Errorf("code %d, noted %v, kept %v\n%s", code, noted, keptThen, logged)
 	}
+
+	// The crash of the run before, a warning of its own, is among them.
+	if got := testutil.ReadFile(t, kept, noticesKeptFile); !strings.Contains(got,
+		`"title":"`+crashedTitle+`"`) || !strings.Contains(got, `"warning":true`) {
+		t.Errorf("kept %s", got)
+	}
 }
 
 // Windows ending the session, told by the tray's window and then by the
@@ -596,7 +602,10 @@ func TestRunTrayExposed(t *testing.T) {
 
 	env.tray = func(o *tray.Options) error {
 		for b := o.Greeting(); b != nil; b = o.Greeting() {
-			notices = append(notices, b.Text)
+			// A warning of its own, not the updates'.
+			if b.Title == exposedTitle && b.Warning {
+				notices = append(notices, b.Text)
+			}
 		}
 
 		return nil

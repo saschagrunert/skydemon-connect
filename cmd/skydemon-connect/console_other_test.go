@@ -135,6 +135,6 @@ func interruptedChild() {
 	status := &statusLine{out: os.Stdout}
 
 	_ = untilInterrupt(status, onSessionEnd, func(ctx context.Context) error {
-		return runConsole(ctx, &c, status, simconnect.Run, stuck, statusEvery)
+		return runConsole(ctx, &c, status, simconnect.Run, stuck, "")
 	})
 }

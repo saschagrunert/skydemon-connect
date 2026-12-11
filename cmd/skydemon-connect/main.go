@@ -38,5 +38,13 @@ func main() {
 	c.prepared = prepared
 	c = configure(&c, appDir())
 
+	// The options that need others, e.g. -baud's -com, once the settings
+	// may have given those.
+	err = checkCombined(&c)
+	if err != nil {
+		reportUsage(usageText(err), c.auto)
+		os.Exit(exitUsage)
+	}
+
 	os.Exit(run(&c))
 }

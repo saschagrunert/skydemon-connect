@@ -17,7 +17,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
@@ -40,7 +39,7 @@ func newFlags() (*flag.FlagSet, map[string]bool) {
 		opts given
 	)
 
-	set := flag.NewFlagSet("SkyDemonConnect", flag.ContinueOnError)
+	set := flag.NewFlagSet(appName, flag.ContinueOnError)
 	set.SetOutput(io.Discard)
 
 	return set, define(set, &c, &opts)
@@ -71,7 +70,7 @@ func parseSettings(text string) (map[string]string, []string) {
 // them: -com and -baud first, as -baud and an empty -udp need -com, then
 // by name.
 func settingOrder(values map[string]string) []string {
-	first := []string{"com", "baud"}
+	first := []string{optCom, optBaud}
 	rank := func(name string) int {
 		i := slices.Index(first, name)
 		if i < 0 {
@@ -90,12 +89,17 @@ func settingOrder(values map[string]string) []string {
 // withSettings is c, as the command line gave it, with values, the
 // settings, for the options not given: each is taken unless it is wrong,
 // alone or with those before, e.g. -baud without -com. c.notes says which
-// it took and why it left any out, for the log.
+// it took and why it left any out, for the log. The command line may need
+// a setting, e.g. -baud the settings' -com, which checkCombined checks
+// once merged: while it fails so, a setting is left out only for being
+// wrong alone.
 func withSettings(c *config, values map[string]string) config {
 	var (
 		taken []string
 		notes []string
 	)
+
+	failing := checkCombined(c) != nil
 
 	for _, name := range settingOrder(values) {
 		s := settingsfile.Setting{Name: name, Value: values[name]}
@@ -108,12 +112,21 @@ func withSettings(c *config, values map[string]string) config {
 
 		try := append(append(slices.Clone(taken), "-"+s.String()), c.args...)
 
-		_, _, err := parseFlags(try)
+		tried, _, err := parseFlags(try)
 		if err != nil {
 			notes = append(notes, fmt.Sprintf("%s left out: %v", s, errors.Unwrap(err)))
 
 			continue
 		}
+
+		combined := checkCombined(&tried)
+		if combined != nil && !failing {
+			notes = append(notes, fmt.Sprintf("%s left out: %v", s, combined))
+
+			continue
+		}
+
+		failing = combined != nil
 
 		taken = append(taken, "-"+s.String())
 	}
@@ -195,71 +208,6 @@ func canonical(name, value string) string {
 	}
 
 	return f.Value.String()
-}
-
-// entryOptions are the options of an exe.xml entry's command line that
-// the settings can hold, unless at their default, as Start with MSFS
-// passed them on; and those that can't be read, as the line has them,
-// e.g. "-nope" or "-udp" without its value, with why, joined. The others
-// are read all the same: MSFS's start of the entry fails on any of them.
-func entryOptions(line string) ([]settingsfile.Setting, []string, error) {
-	set, local := newFlags()
-
-	var (
-		dropped []string
-		errs    []error
-	)
-
-	for _, option := range optionArgs(exexml.SplitArgs(line), set) {
-		err := set.Parse(option)
-		if err == nil && set.NArg() > 0 {
-			err = fmt.Errorf("%q %w", set.Arg(0), errNotOption)
-		} else if err != nil {
-			err = friendly(err, set)
-		}
-
-		if err != nil {
-			dropped = append(dropped, strings.Join(option, " "))
-			errs = append(errs, err)
-		}
-	}
-
-	var out []settingsfile.Setting
-
-	set.Visit(func(f *flag.Flag) {
-		if !local[f.Name] && f.Value.String() != f.DefValue {
-			out = append(out, settingsfile.Setting{Name: f.Name, Value: f.Value.String()})
-		}
-	})
-
-	return out, dropped, errors.Join(errs...)
-}
-
-var errNotOption = errors.New("isn't an option")
-
-// optionArgs are args split into their options, as set would read them:
-// each with its value, if it takes the next arg; an arg that is none
-// alone.
-func optionArgs(args []string, set *flag.FlagSet) [][]string {
-	var out [][]string
-
-	for i := 0; i < len(args); i++ {
-		option := []string{args[i]}
-
-		name, dashed := strings.CutPrefix(args[i], "-")
-		name = strings.TrimPrefix(name, "-")
-		_, _, inline := strings.Cut(name, "=")
-
-		if f := set.Lookup(name); dashed && !inline && f != nil && !isBoolFlag(f) &&
-			i+1 < len(args) {
-			i++
-			option = append(option, args[i])
-		}
-
-		out = append(out, option)
-	}
-
-	return out
 }
 
 // isBoolFlag reports whether f is an option on or off, which takes no
@@ -406,154 +354,4 @@ func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 	}
 
 	return nil
-}
-
-// optionsSaved reports whether the settings hold the options this copy
-// was started with, as Start with MSFS saves them; without a folder for
-// them, or without any, they count as saved, the settings not read.
-func (s *liveSettings) optionsSaved() bool {
-	if s.dir == "" || len(s.started.passOn) == 0 {
-		return true
-	}
-
-	values, _, err := readSettings(s.dir)
-
-	return err == nil && s.savedIn(values)
-}
-
-// savedIn is optionsSaved of values, the settings read, nil for none or
-// for a file that can't be read.
-func (s *liveSettings) savedIn(values map[string]string) bool {
-	if s.dir == "" {
-		return true
-	}
-
-	for _, o := range s.started.passOn {
-		st := settingsfile.OfOption(o)
-
-		v, ok := values[st.Name]
-		if !ok || !sameValue(st.Name, v, st.Value) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// saveOptions saves as settings the options this copy was started with,
-// and those of the exe.xml entries that Start with MSFS replaces with
-// -auto alone, given as their command lines. An entry's option the
-// settings have with another value, or another entry has, is left out:
-// the settings went first in the tray's copy. One that can't be read is
-// dropped, logged: MSFS's start of that entry fails, and so the entry
-// can still be replaced, and then removed. It returns the options saved,
-// left out and dropped, e.g. "udp=192.168.1.23". Without a folder for
-// the settings it fails where there are options to save, so that none is
-// lost from MSFS's list of programs; without any it saves none, nor
-// reads the settings, so that settings that can't be read now don't stop
-// Start with MSFS for nothing.
-func (s *liveSettings) saveOptions(entries []string) (savedOptions, error) {
-	var none savedOptions
-
-	if len(s.started.passOn) == 0 && !slices.ContainsFunc(entries, hasOptions) {
-		return none, nil
-	}
-
-	values, _, err := readSettings(s.dir)
-	if err != nil {
-		return none, fmt.Errorf("couldn't read the settings: %w", err)
-	}
-
-	saves := s.startedSaves(values)
-
-	var out savedOptions
-
-	for _, line := range entries {
-		var skipped, dropped []string
-
-		saves, skipped, dropped = s.entrySaves(line, values, saves)
-		out.Skipped = append(out.Skipped, skipped...)
-		out.Dropped = append(out.Dropped, dropped...)
-	}
-
-	if len(saves) > 0 {
-		err = s.save(saves...)
-		if err != nil {
-			return none, err
-		}
-	}
-
-	for _, st := range saves {
-		out.Saved = append(out.Saved, st.String())
-	}
-
-	return out, nil
-}
-
-// startedSaves are the options this copy was started with that values,
-// the settings, don't have with the same value.
-func (s *liveSettings) startedSaves(values map[string]string) []settingsfile.Setting {
-	var saves []settingsfile.Setting
-
-	for _, o := range s.started.passOn {
-		st := settingsfile.OfOption(o)
-		if v, ok := values[st.Name]; !ok || !sameValue(st.Name, v, st.Value) {
-			saves = append(saves, st)
-		}
-	}
-
-	return saves
-}
-
-// optionsMoved notes that Start with MSFS, after saveOptions, replaced
-// MSFS's entry with -auto alone, moved, so that the options it gave are
-// the settings' from MSFS's next start on; or removed it, not moved.
-func (s *liveSettings) optionsMoved(moved bool) { s.moved.Store(moved) }
-
-// hasOptions reports whether an exe.xml entry's command line has options
-// the settings would hold, also ones that can't be read, see
-// entryOptions.
-func hasOptions(line string) bool {
-	opts, dropped, _ := entryOptions(line)
-
-	return len(opts) > 0 || len(dropped) > 0
-}
-
-// entrySaves is saves with the options of the exe.xml entry's command
-// line added, and those left out: the ones values, the settings, or
-// saves have with another value. The same value counts as saved. It
-// also returns those that can't be read, which it logs.
-func (s *liveSettings) entrySaves(
-	line string,
-	values map[string]string,
-	saves []settingsfile.Setting,
-) ([]settingsfile.Setting, []string, []string) {
-	opts, dropped, err := entryOptions(line)
-	if err != nil {
-		s.l.Printf("settings: the old entry %q: dropped what can't be read: %s (%v)", line,
-			strings.Join(dropped, " "), err)
-	}
-
-	var skipped []string
-
-	for _, st := range opts {
-		have, ok := values[st.Name]
-		if i := slices.IndexFunc(saves, func(o settingsfile.Setting) bool {
-			return o.Name == st.Name
-		}); i >= 0 {
-			have, ok = saves[i].Value, true
-		}
-
-		switch {
-		case !ok:
-			saves = append(saves, st)
-		case !sameValue(st.Name, have, st.Value):
-			s.l.Printf("settings: %s of the old entry left out: the settings have %s=%s",
-				st, st.Name, have)
-
-			skipped = append(skipped, st.String())
-		}
-	}
-
-	return saves, skipped, dropped
 }

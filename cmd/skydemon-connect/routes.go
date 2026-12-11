@@ -99,7 +99,8 @@ func newGTN(programData string, check func(dir string) error, l *log.Logger) *gt
 const (
 	// msfsExitWait is how long the end, as MSFS closed, waits for MSFS to
 	// be gone, to update the plugin: an app not watching MSFS quits with
-	// the session, while MSFS is still closing. Less than routesWait.
+	// the session, while MSFS is still closing. routesWait leaves
+	// pluginInstallWait after it for the update itself.
 	msfsExitWait = 8 * time.Second
 	msfsExitPoll = 250 * time.Millisecond
 )
@@ -226,15 +227,45 @@ func runRoutesOffWith(
 		problems.set(problemToken)
 	}
 
-	// The cockpit set-up's switch is told all the same, as the EFB app
-	// shows it.
-	srv := routeserver.New(&routeserver.Config{
-		Log: l, Token: token, Off: true, Setup: cockpitSetupOf(setup, l),
-		Notices: efbNotices(notices),
-	})
-
 	l.Printf("route: SkyDemon routes off; the route plugin and the EFB app are told so")
-	serveRoutes(ctx, srv, &env, problems, l)
+	serveOff(ctx, l, &env, &routeserver.Config{
+		Log: l, Token: token, Setup: cockpitSetupOf(setup, l), Notices: efbNotices(notices),
+	}, problems)
+}
+
+// serveOff serves cfg, with Off set, see routeserver.Config.Off, on
+// env.addr until ctx is done: the cockpit set-up's switch, which the EFB
+// app shows, and the notices are told all the same.
+func serveOff(
+	ctx context.Context,
+	l *log.Logger,
+	env *routeEnv,
+	cfg *routeserver.Config,
+	problems *routeProblems,
+) {
+	cfg.Off = true
+
+	serveRoutes(ctx, routeserver.New(cfg), env, problems, l)
+}
+
+// serveNoFolder is runRoutesWith without SkyDemon's Routes folder: the
+// forms have no server, the tray warns, and the route plugin and the EFB
+// app are told why, with token, not that SkyDemonConnect doesn't run.
+func serveNoFolder(
+	ctx context.Context,
+	l *log.Logger,
+	env *routeEnv,
+	links routeLinks,
+	token string,
+) {
+	links.server.noServer()
+	links.notices.add(runWarning("", noRoutesFolderText))
+
+	serveOff(ctx, l, env, &routeserver.Config{
+		Log: l, Token: token, OffReason: noDocumentsReason,
+		Setup:   cockpitSetupOf(links.server.setup, l),
+		Notices: efbNotices(links.notices),
+	}, links.problems)
 }
 
 func runRoutesWith(
@@ -269,11 +300,7 @@ func runRoutesWith(
 	dir, err := routesFolder(c)
 	if err != nil {
 		l.Printf("route: %v; set -routes to SkyDemon's Routes folder", err)
-		links.server.noServer()
-
-		n := runWarning("", noRoutesFolderText)
-		n.noEFB = true // no route server runs to tell the EFB app
-		links.notices.add(n)
+		serveNoFolder(ctx, l, &env, links, upkeep.Token)
 
 		return
 	}
@@ -303,9 +330,16 @@ func runRoutesWith(
 }
 
 // noRoutesFolderText is what the tray tells once SkyDemon's Routes folder
-// can't be found, so that no route is served.
-const noRoutesFolderText = "SkyDemon routes aren't served: SkyDemonConnect can't find " +
-	"SkyDemon's Routes folder. Set the Routes folder in Settings… in the tray menu."
+// can't be found, as Windows doesn't say where the Documents folder is,
+// which holds it, so that no route is served; noDocumentsReason is what
+// the route plugin and the EFB app say of it, after "SkyDemonConnect: ".
+const (
+	noRoutesFolderText = "SkyDemon routes aren't served: Windows doesn't tell " +
+		"SkyDemonConnect where your Documents folder is, which holds SkyDemon's Routes " +
+		"folder. Set the Routes folder in Settings… in the tray menu."
+	noDocumentsReason = "no Documents folder, which holds SkyDemon's Routes folder: set the " +
+		"Routes folder in its tray's Settings"
+)
 
 // tokenFailedText is what the tray tells once the plugin's token couldn't
 // be read.

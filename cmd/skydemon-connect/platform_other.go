@@ -135,4 +135,4 @@ func systemAccess() access {
 func tidiedDirs() []namedDir { return nil }
 
 // newLogonStart has no Start with Windows outside Windows.
-func newLogonStart(string, *log.Logger) *logonStart { return nil }
+func newLogonStart(string, *liveSettings, *log.Logger) *logonStart { return nil }

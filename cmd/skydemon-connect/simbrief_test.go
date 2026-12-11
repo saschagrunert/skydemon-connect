@@ -809,6 +809,11 @@ func TestSimBriefImportEFBOnce(t *testing.T) {
 
 	started := make(chan struct{}, 1)
 
+	// Each import, once ended, waits for release before it returns, which
+	// close waits for.
+	release := make(chan struct{}, 2)
+	release <- struct{}{} // the tray's
+
 	var returned atomic.Bool
 
 	s, _, _ := testImport(t, testSimBriefName, nil)
@@ -819,8 +824,7 @@ func TestSimBriefImportEFBOnce(t *testing.T) {
 		started <- struct{}{}
 
 		<-ctx.Done()
-		// Ending takes a moment: close waits for it.
-		time.Sleep(50 * time.Millisecond)
+		<-release
 		returned.Store(true)
 
 		return nil, ctx.Err()
@@ -864,7 +868,24 @@ func TestSimBriefImportEFBOnce(t *testing.T) {
 		t.Errorf("tray during the EFB app's: %q", text)
 	}
 
-	s.close()
+	closed := make(chan struct{})
+
+	go func() {
+		s.close()
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+		t.Error("close returned before the EFB app's import")
+	case err := <-ended:
+		t.Fatalf("the EFB app's import returned before it was released: %v", err)
+	default:
+	}
+
+	release <- struct{}{}
+
+	<-closed
 
 	if !returned.Load() {
 		t.Error("close returned before the EFB app's import")

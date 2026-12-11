@@ -132,10 +132,9 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 		func() bool { return c.demo || r.feed.Status().Connected }, l)
 	updates.msfsClosed = r.msfsClosed
 	updates.logPath = logPath
-	updates.tell(crashNote)
 	updates.tell(note)
-	env.turnOff(updates)
-	env.startNotices(r.notices, updates)
+	env.turnOff(updates, r.notices)
+	env.startNotices(r.notices, updates, crashNote)
 
 	if env.updates != nil {
 		env.updates(updates)
@@ -191,22 +190,47 @@ func (env *trayEnv) endedCleanly(exe string, l *log.Logger) {
 	}
 }
 
-// startNotices has notices ask updates for theirs, and keep those not
-// told in env.noticesDir, holding again those kept there before, see
+// startNotices has notices warn of crashNote, unless "", see
+// trayLog.crashNote, ask updates for theirs, and keep those not told in
+// env.noticesDir, holding again those kept there before, see
 // noticeHub.keepIn.
-func (env *trayEnv) startNotices(notices *noticeHub, updates *appUpdate) {
+func (env *trayEnv) startNotices(notices *noticeHub, updates *appUpdate, crashNote string) {
+	notices.add(greetingWarning(crashedTitle, crashNote))
 	notices.addSource(updates.next)
 	notices.dir = env.noticesDir
 	notices.restoreFrom(notices.dir)
 }
 
 // turnOff turns updates off where others may change the exe's folder,
-// see trayEnv.exposed, and tells so once.
-func (env *trayEnv) turnOff(updates *appUpdate) {
+// see trayEnv.exposed, and tells so once, by notices, as a warning of
+// this run's state only: the next start finds out anew.
+func (env *trayEnv) turnOff(updates *appUpdate, notices *noticeHub) {
 	if env.exposed != "" {
 		updates.exposedOff()
-		updates.tell(exposedNote)
+
+		n := greetingWarning(exposedTitle, exposedNote)
+		n.stale = thisRun
+		notices.add(n)
 	}
+}
+
+// The titles of the warnings at the start: that the run before stopped
+// unexpectedly, see trayLog.crashNote, and that others may change the
+// exe's folder, see exposedNote.
+const (
+	crashedTitle = "SkyDemonConnect stopped unexpectedly"
+	exposedTitle = "SkyDemonConnect folder not safe"
+)
+
+// greetingWarning is the warning of text, titled title, which the tray
+// may show in place of its welcome, see notice.greets; nil for "".
+func greetingWarning(title, text string) *notice {
+	n := warningNotice("", text)
+	if n != nil {
+		n.title, n.greets = title, true
+	}
+
+	return n
 }
 
 // trayLog is the log of a tray's copy, see openTrayLog.
@@ -363,11 +387,11 @@ func trayOptions(
 			save:     r.settings.saveOptions,
 			moved:    r.settings.optionsMoved,
 			exposed:  func() string { return exposure(exe, systemAccess()) },
-			tidied:   func() string { return tidiedFolder(exe, tidiedDirs()) },
+			tidied:   func() string { return tidiedFolder(longExe(exe), tidiedDirs()) },
 			log:      l,
 		}
 		window.msfs = start
-		window.logon = newLogonStart(exe, l)
+		window.logon = newLogonStart(exe, r.settings, l)
 		msfsStarts = func() bool { return start.state().state == exexml.Ours }
 	}
 

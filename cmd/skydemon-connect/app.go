@@ -30,8 +30,11 @@ const (
 	shutdownWait = 2 * time.Second
 	// How long the end waits for the routes, whose plugin may be
 	// updated once MSFS is gone: longer than the rest, as a package cut
-	// off halfway is missing at MSFS's next start.
-	routesWait = 10 * time.Second
+	// off halfway is missing at MSFS's next start. The update waits up
+	// to msfsExitWait for MSFS to be gone, then gets pluginInstallWait
+	// for itself.
+	routesWait        = msfsExitWait + pluginInstallWait
+	pluginInstallWait = 10 * time.Second
 	// sessionEndWait is how long the end waits for the routes as Windows
 	// ends the session: well below the 5 s after which Windows ends the
 	// process, which is why no plugin update is started then.
@@ -420,7 +423,7 @@ func keyChangedOf(changes *atomic.Uint64, served bool) func() {
 // session also while it is off in the settings, but only asked for while
 // on, see trafficWanted: so it can be turned on without a restart.
 func trafficSwitch(c *config, dir string) *atomic.Bool {
-	if dir == "" || c.given["no-traffic"] {
+	if dir == "" || c.given[optNoTraffic] {
 		return nil
 	}
 
@@ -592,7 +595,9 @@ func startRoutes(
 }
 
 // newest returns a send that hands values to fn in order, on a goroutine
-// of work's, until ctx is done. It never blocks: a newer value replaces one
+// of work's, until ctx is done; a value sent before still is handed on
+// then, e.g. the airports MSFS sent just before the app stops, which are
+// kept for the next start. It never blocks: a newer value replaces one
 // not handed on yet. One goroutine sends.
 func newest[T any](ctx context.Context, work *sync.WaitGroup, fn func(T)) func(T) {
 	pending := make(chan T, 1)
@@ -603,6 +608,9 @@ func newest[T any](ctx context.Context, work *sync.WaitGroup, fn func(T)) func(T
 			case v := <-pending:
 				fn(v)
 			case <-ctx.Done():
+				// Both may be ready at once, which select picks at random.
+				handPending(pending, fn)
+
 				return
 			}
 		}
@@ -621,6 +629,15 @@ func newest[T any](ctx context.Context, work *sync.WaitGroup, fn func(T)) func(T
 				}
 			}
 		}
+	}
+}
+
+// handPending hands the value in pending to fn, if one waits there.
+func handPending[T any](pending <-chan T, fn func(T)) {
+	select {
+	case v := <-pending:
+		fn(v)
+	default:
 	}
 }
 

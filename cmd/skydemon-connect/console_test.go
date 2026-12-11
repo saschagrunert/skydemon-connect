@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
 func TestStatusLine(t *testing.T) {
@@ -65,7 +67,7 @@ func TestRunConsole(t *testing.T) {
 
 		go func() {
 			done <- runConsole(ctx, c, &statusLine{out: &out}, simconnect.Run, nil,
-				statusEvery)
+				"")
 		}()
 
 		time.Sleep(2 * statusEvery)
@@ -82,6 +84,85 @@ func TestRunConsole(t *testing.T) {
 			t.Errorf("output %q", got)
 		}
 	})
+}
+
+// The console logs the notices the tray would show, those kept from a
+// start before too, and keeps those not told as it ends for the next.
+func TestRunConsoleNotices(t *testing.T) {
+	t.Parallel()
+
+	conn := testutil.ListenUDP(t)
+	dir := t.TempDir()
+
+	synctest.Test(t, func(t *testing.T) {
+		// Kept in the bubble, whose clock is the one runConsole reads.
+		before := newNoticeHub(func() bool { return false }, testutil.Log(t))
+		before.add(&notice{title: "Before", text: "kept from before"})
+		before.keepIn(dir)
+
+		var out testutil.Buffer
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error)
+		// Without -quiet, which needs -console on Windows.
+		c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-demo")
+
+		routes := func(ctx context.Context, _ *config, links routeLinks, _ *log.Logger) {
+			links.notices.add(&notice{title: "Now", text: "told now"})
+			<-ctx.Done()
+			links.notices.add(&notice{title: "Later", text: "told later"})
+		}
+
+		go func() {
+			done <- runConsole(ctx, c, &statusLine{out: &out}, simconnect.Run, routes,
+				dir)
+		}()
+
+		time.Sleep(2 * statusEvery)
+		synctest.Wait()
+		cancel()
+
+		err := <-done
+		if err != nil {
+			t.Errorf("runConsole: %v", err)
+		}
+
+		if got := out.String(); !strings.Contains(got, "Before: kept from before") ||
+			!strings.Contains(got, "Now: told now") || strings.Contains(got, "Later: told later") {
+			t.Errorf("output %q", got)
+		}
+
+		after := newNoticeHub(func() bool { return false }, testutil.Log(t))
+		after.restoreFrom(dir)
+
+		if b := after.next(); b == nil || b.Text != "told later" || after.next() != nil {
+			t.Errorf("kept %+v", b)
+		}
+	})
+}
+
+// The console's copy ends at once for an update's installer that runs
+// right now, as the tray's does, and says why; not where others may
+// change the exe's folder.
+func TestConsoleGaveWay(t *testing.T) {
+	t.Parallel()
+
+	installs := func(string) (*update.Journal, bool) {
+		return &update.Journal{To: "v1.1.0", Installer: update.Owner{PID: 42, Started: 1}}, true
+	}
+	none := func(string) (*update.Journal, bool) { return nil, false }
+	nobody := func(string) string { return "" }
+
+	if why := consoleGaveWay(`C:\x\SkyDemonConnect.exe`, installs, nobody); !strings.Contains(
+		why, "process 42 installs v1.1.0 right now") {
+		t.Errorf("installing: %q", why)
+	}
+
+	if consoleGaveWay(`C:\x\SkyDemonConnect.exe`, none, nobody) != "" ||
+		consoleGaveWay(`C:\x\SkyDemonConnect.exe`, installs,
+			func(string) string { return `BUILTIN\Users` }) != "" {
+		t.Error("gave way without an installer, or with others who may change the folder")
+	}
 }
 
 // sessionEndOf is a sessionEnd that hands its end to ends and its close

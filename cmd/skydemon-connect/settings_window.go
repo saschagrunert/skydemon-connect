@@ -191,8 +191,10 @@ const (
 	unreadableNote = "The settings file isn't used: it can't be read, see the log."
 	msfsOtherNote  = "Start with MSFS is set up differently: tick it to set it up for " +
 		"this copy."
-	logonOtherNote = "Start with Windows runs another copy: tick it to run this one."
-	logonOffNote   = "Start with Windows is turned off in Task Manager: tick it to turn it on."
+	logonOtherNote   = "Start with Windows runs another copy: tick it to run this one."
+	logonOffNote     = "Start with Windows is turned off in Task Manager: tick it to turn it on."
+	logonDiffersNote = "Start with Windows runs this copy without the options it was " +
+		"started with: untick it and save, then tick it again, to save them as settings."
 	openAIPEnvNote = openAIPKeyEnv + " is set, and goes before the openAIP key here."
 	// savedStart and laterStart start what changed, at once and from the
 	// next start.
@@ -233,7 +235,7 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 	now, values, readErr := s.current()
 	s.logReadErr(readErr)
 
-	saved, has := values["udp"]
+	saved, has := values[optUDP]
 	seen := &opened{udpOff: has && strings.TrimSpace(saved) == ""}
 
 	var notes []string
@@ -304,11 +306,21 @@ func (w *settingsWindow) startGroup(seen *opened, notes *[]string) win.FormGroup
 		msfs.Checked = seen.msfs.state == exexml.Ours
 	}
 
+	return win.FormGroup{Title: "Start", Fields: []win.FormField{msfs, w.logonField(seen, notes)}}
+}
+
+// logonField is Start with Windows, greyed out where it can't be
+// changed, see logonStart.off, noting at the top one set up differently.
+func (w *settingsWindow) logonField(seen *opened, notes *[]string) win.FormField {
 	logon := win.FormField{Kind: win.FieldCheck, Label: labelWindows}
 
 	if w.logon == nil {
 		logon.Off = noExeText
-	} else {
+	} else if w.logon.off != nil {
+		logon.Off = w.logon.off()
+	}
+
+	if logon.Off == "" {
 		seen.logon = w.logon.state()
 
 		switch seen.logon {
@@ -316,13 +328,17 @@ func (w *settingsWindow) startGroup(seen *opened, notes *[]string) win.FormGroup
 			*notes = append(*notes, logonOtherNote)
 		case logonTurnedOff:
 			*notes = append(*notes, logonOffNote)
+		case logonDiffers:
+			*notes = append(*notes, logonDiffersNote)
 		case logonAbsent, logonOurs:
 		}
 
-		logon.Checked = seen.logon == logonOurs
+		// Ticked also while it differs: it runs this copy, which unticking
+		// ends.
+		logon.Checked = seen.logon == logonOurs || seen.logon == logonDiffers
 	}
 
-	return win.FormGroup{Title: "Start", Fields: []win.FormField{msfs, logon}}
+	return logon
 }
 
 // networkGroup is where positions go, the traffic and GDL90. Traffic is
@@ -336,8 +352,8 @@ func (w *settingsWindow) networkGroup(
 	s := w.s
 
 	tablet := win.FormField{
-		Kind: win.FieldText, Label: labelTablet, Off: s.off("udp", values),
-		Text: tabletOf(values["udp"]), Cue: "empty: this PC and every local network",
+		Kind: win.FieldText, Label: labelTablet, Off: s.off(optUDP, values),
+		Text: tabletOf(values[optUDP]), Cue: "empty: this PC and every local network",
 		Check: checkTablet,
 	}
 	if seen.udpOff {
@@ -352,7 +368,7 @@ func (w *settingsWindow) networkGroup(
 	}
 
 	traffic := win.FormField{
-		Kind: win.FieldCheck, Label: labelTraffic, Off: s.off("no-traffic", values),
+		Kind: win.FieldCheck, Label: labelTraffic, Off: s.off(optNoTraffic, values),
 		Checked: !now.noTraffic,
 	}
 
@@ -365,7 +381,7 @@ func (w *settingsWindow) networkGroup(
 	}
 
 	gdl := win.FormField{
-		Kind: win.FieldCheck, Label: labelGDL90, Off: s.off("no-gdl90", values),
+		Kind: win.FieldCheck, Label: labelGDL90, Off: s.off(optNoGDL90, values),
 		Checked: !now.noGDL90,
 	}
 	if gdl.Off == "" && s.started.spec.Empty() {
@@ -387,14 +403,14 @@ func (w *settingsWindow) routesGroup(
 
 	return win.FormGroup{Title: "SkyDemon routes", Fields: []win.FormField{
 		{
-			Kind: win.FieldCheck, Label: labelRoutes, Off: s.off("no-route", values),
+			Kind: win.FieldCheck, Label: labelRoutes, Off: s.off(optNoRoute, values),
 			Checked: !now.noRoute,
 		},
 		{
 			Kind:  win.FieldText,
 			Label: labelFolder,
-			Off:   s.off("routes", values),
-			Text:  values["routes"],
+			Off:   s.off(optRoutes, values),
+			Text:  values[optRoutes],
 			Cue:   `SkyDemon's own, SkyDemon\Routes in Documents`,
 			Check: func(text string) error {
 				var err error
@@ -437,7 +453,7 @@ func (w *settingsWindow) accountsGroup(
 			},
 		},
 		{
-			Kind: win.FieldCheck, Label: labelAuto, Off: s.off("no-simbrief-auto", values),
+			Kind: win.FieldCheck, Label: labelAuto, Off: s.off(optNoSimBriefAuto, values),
 			Checked: !now.noSimBriefAuto,
 		},
 		{

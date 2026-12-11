@@ -979,12 +979,27 @@ func TestSettingsFiles(t *testing.T) {
 		t.Errorf("key field %+v", f)
 	}
 
+	// The key in the environment goes first, which saving one says too.
+	s.getenv = func(string) string { return "env" }
+
+	if msg := s.set(t, map[string]string{labelOpenAIP: key}); msg != "Saved: openAIP key "+
+		"ending in 4f2a ("+openAIPKeyEnv+" goes first)." {
+		t.Errorf("with %s: told %q", openAIPKeyEnv, msg)
+	}
+
+	s.getenv = func(string) string { return "" }
+
+	if msg := s.set(t, map[string]string{labelOpenAIP: key + "0"}); changes != 3 ||
+		msg != "Saved: openAIP key ending in f2a0." {
+		t.Errorf("again: %d changes, told %q", changes, msg)
+	}
+
 	got, from, err := openAIPKey(s.dir, func(string) string { return "" })
 	if got != key+"0" || err != nil {
 		t.Errorf("key %q from %s: %v", got, from, err)
 	}
 
-	if msg := s.set(t, map[string]string{labelOpenAIP: "", labelSimBrief: ""}); changes != 2 ||
+	if msg := s.set(t, map[string]string{labelOpenAIP: "", labelSimBrief: ""}); changes != 4 ||
 		msg != "Saved: SimBrief user removed, openAIP key removed." {
 		t.Errorf("removed: %d changes, told %q", changes, msg)
 	}
@@ -1261,6 +1276,97 @@ func TestSettingsStartWithWindows(t *testing.T) {
 	}
 }
 
+// Start with Windows of this copy, while the settings lack the options it
+// was started with, stays ticked, as it runs this copy, and the note
+// tells how to save them: unticking removes it, as ever, and ticking
+// saves them first, or, should that fail, leaves the Run key as it is. A
+// copy run as another user greys it out.
+func TestSettingsStartWithWindowsOptions(t *testing.T) {
+	t.Parallel()
+
+	const exe = `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+
+	s := newTestSettings(t)
+	key := &fakeLogon{command: `"` + exe + `" -logon`}
+	logon := key.start(t, exe)
+	saved := false
+
+	var saveErr error
+
+	logon.saved = func() bool { return saved }
+	logon.save = func(entries []string) (savedOptions, error) {
+		if entries != nil {
+			t.Errorf("entries %q", entries)
+		}
+
+		if saveErr != nil {
+			return savedOptions{}, saveErr
+		}
+
+		saved = true
+
+		return savedOptions{Saved: []string{"udp=192.168.1.23"}}, nil
+	}
+	s.window.logon = logon
+
+	saveErr = errTestLogon
+	key.command = ""
+
+	if w := s.window.window().Form; w.Field(labelWindows).Checked || w.Note != "" {
+		t.Errorf("absent: note %q", w.Note)
+	}
+
+	told, _ := s.ok(t, func(f *win.Form) { f.Field(labelWindows).Checked = true })
+	if key.command != "" || !strings.Contains(told.Text, "Start with Windows is left as it is") {
+		t.Errorf("save failed: %+v, command %q", told, key.command)
+	}
+
+	saveErr = nil
+	key.command = `"` + exe + `" -logon`
+
+	// Ticked, as it runs this copy: applied as it is, it changes nothing.
+	if w := s.window.window().Form; !w.Field(labelWindows).Checked ||
+		w.Note != logonDiffersNote {
+		t.Errorf("differs: note %q", w.Note)
+	}
+
+	if msg := s.set(t, map[string]string{labelWindows: "true"}); msg != "" || saved ||
+		key.command == "" {
+		t.Errorf("differs, kept ticked: %q, saved %v, command %q", msg, saved, key.command)
+	}
+
+	// Unticked, it is removed, without saving the options.
+	if msg := s.set(t, map[string]string{labelWindows: "false"}); msg !=
+		"Saved: no longer starts with Windows." || saved || key.command != "" {
+		t.Errorf("differs, unticked: %q, saved %v, command %q", msg, saved, key.command)
+	}
+
+	if msg := s.set(t, map[string]string{labelWindows: "true"}); msg != "Saved: starts with "+
+		"Windows, with udp=192.168.1.23 saved as settings." || !saved {
+		t.Errorf("ticked: %q", msg)
+	}
+
+	if !s.field(t, labelWindows).Checked {
+		t.Error("not ticked")
+	}
+
+	logon.off = func() string {
+		return logonOff(func() bool { return true },
+			func() bool { return false })
+	}
+
+	if f := s.field(t, labelWindows); f.Off != logonOtherUserText {
+		t.Errorf("as another user: %+v", f)
+	}
+
+	for _, tc := range []struct{ elevated, self bool }{{false, false}, {true, true}} {
+		if off := logonOff(func() bool { return tc.elevated },
+			func() bool { return tc.self }); off != "" {
+			t.Errorf("%+v: %q", tc, off)
+		}
+	}
+}
+
 // Start with MSFS is ticked for this copy's entry, greyed out without an
 // MSFS, and set up differently noted at the top; changed alone, it tells
 // what it always told, and with others, after them.
@@ -1498,6 +1604,38 @@ func TestSaveOptions(t *testing.T) {
 	}
 }
 
+// An option given at its default goes before the settings all the same:
+// where they have another value, it isn't saved until Start with MSFS
+// saves it; where they have none, the default is theirs too.
+func TestSaveOptionsAtDefault(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t, "-udp", "auto")
+
+	if !s.optionsSaved() {
+		t.Error("the default, without the setting: not saved")
+	}
+
+	err := s.save(settingsfile.Setting{Name: optUDP, Value: "192.168.1.23"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if s.optionsSaved() {
+		t.Error("another value in the settings: saved")
+	}
+
+	got, err := s.saveOptions(nil)
+	if err != nil || !slices.Equal(got.Saved, []string{"udp=auto (setting removed)"}) {
+		t.Errorf("saved %+v, %v", got, err)
+	}
+
+	values, _, _ := readSettings(s.dir)
+	if _, has := values[optUDP]; has || !s.optionsSaved() {
+		t.Errorf("values %v", values)
+	}
+}
+
 // Settings that can't be read now, e.g. held by a virus scanner, don't
 // stop Start with MSFS where there are no options to save: the options
 // count as saved, and none is saved; with options, they fail as before.
@@ -1593,7 +1731,7 @@ func TestStartFeedSettings(t *testing.T) {
 	received := func(conn net.PacketConn) bool {
 		t.Helper()
 
-		err := conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		err := conn.SetReadDeadline(time.Now().Add(udpReadWait))
 		if err != nil {
 			t.Fatal(err)
 		}

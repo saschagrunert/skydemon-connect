@@ -63,6 +63,11 @@ const (
 	keptTitle      = "Your SimBrief route kept"
 	keptNoticeText = "%s keeps your changes: SimBrief's plan %s is imported again only " +
 		"when you generate a new one in SimBrief."
+	// failedTitle is the title of the warning that a new plan couldn't be
+	// saved, see autoSave, and refusedTitle of the one that SimBrief
+	// refused the user, see tellRefused.
+	failedTitle  = "SimBrief plan not imported"
+	refusedTitle = "SimBrief plans not imported"
 )
 
 // simbriefKey is the key of the notices of SimBrief's plans, see
@@ -103,6 +108,12 @@ func (s *simbriefImport) lastSeen() (seenPlan, bool) { return s.seen.last(s.appD
 // imports only one newer, see seenPlans.note.
 func (s *simbriefImport) noteSeen(plan *simbrief.Plan, u simbrief.User) {
 	s.seen.note(seenOf(plan, u), s.appDir, s.log)
+
+	// Seen, e.g. imported from the tray, or not new as a route saved since
+	// is newer: no plan waits to be saved, whose warning goes stale.
+	s.mu.Lock()
+	s.failed = seenPlan{}
+	s.mu.Unlock()
 }
 
 // autoOutcome is how the watch's look for a new plan went.
@@ -197,9 +208,14 @@ func (s *simbriefImport) lookNow(ctx context.Context) looked {
 		return looked{outcome: autoLooked, text: fetchFailedText(err), warn: false}
 	case err != nil:
 		s.log.Printf("simbrief: looking for a new plan: %v", err)
+		s.tellRefused(ctx, u, err)
 
 		return looked{outcome: autoFailed, text: fetchFailedText(err), warn: false}
 	}
+
+	s.mu.Lock()
+	s.refusedTold = ""
+	s.mu.Unlock()
 
 	seen := seenOf(plan, u)
 	s.dropWaiting(seen)
@@ -214,7 +230,51 @@ func (s *simbriefImport) lookNow(ctx context.Context) looked {
 			ageText(s.clock().Sub(plan.Generated))), warn: false}
 	}
 
-	return looked{outcome: autoLooked, text: s.lookAt(ctx, plan, u, last), warn: false}
+	text, failed := s.lookAt(ctx, plan, u, last)
+	if failed {
+		// Backs off as a look that failed does: the folder may stay
+		// blocked a while.
+		return looked{outcome: autoFailed, text: text, warn: true}
+	}
+
+	return looked{outcome: autoLooked, text: text, warn: false}
+}
+
+// tellRefused tells, in a warning, once for each user and error, that
+// SimBrief doesn't know u or refused it, err, so that no plan is
+// imported by itself: the watch keeps backing off, unsaid otherwise. A
+// look Check SimBrief now asked for, see askedFor, tells it by its reply.
+func (s *simbriefImport) tellRefused(ctx context.Context, u simbrief.User, err error) {
+	if !errors.Is(err, simbrief.ErrUnknownUser) && !errors.Is(err, simbrief.ErrRefused) {
+		return
+	}
+
+	text := fetchFailedText(err)
+	key := u.Key() + "\n" + text
+
+	s.mu.Lock()
+	told := s.refusedTold == key
+	s.refusedTold = key
+	s.mu.Unlock()
+
+	if told || askedFor(ctx) {
+		return
+	}
+
+	// Stale once a look got through, or SimBrief refused another way.
+	s.notices.add(&notice{
+		key: simbriefKey, title: refusedTitle, text: text, warning: true,
+		stale: func() bool { return !s.refusing(key) },
+	})
+}
+
+// refusing reports whether key, see tellRefused, is still SimBrief's
+// refusal at the last look.
+func (s *simbriefImport) refusing(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.refusedTold == key
 }
 
 // retryWaiting imports the plan that waits, see importNew, as lookAt
@@ -247,7 +307,7 @@ func (s *simbriefImport) retryWaiting(ctx context.Context) looked {
 		return none
 	}
 
-	s.lookAt(ctx, w.plan, u, last)
+	_, _ = s.lookAt(ctx, w.plan, u, last)
 
 	return none
 }
@@ -375,13 +435,14 @@ func (s *simbriefImport) noteKept(plan *simbrief.Plan, u simbrief.User) {
 // Routes folder, is tried again at the next look. In flight, see
 // flightState, a new plan waits for the end of the flight unseen, see
 // importNew. Ended, ctx, before it saves, e.g. for an import asked for or
-// the import turned off, it saves nothing.
+// the import turned off, it saves nothing. It also reports whether the
+// plan couldn't be saved, see autoSave.
 func (s *simbriefImport) lookAt(
 	ctx context.Context,
 	plan *simbrief.Plan,
 	u simbrief.User,
 	last seenPlan,
-) string {
+) (string, bool) {
 	seen := seenOf(plan, u)
 
 	// Its own times first, so that an old plan is noted as seen also
@@ -410,7 +471,7 @@ func (s *simbriefImport) lookAt(
 		}
 
 		if why == "" {
-			return fmt.Sprintf(noRoutesText, plan.Name(), win.FullStop(err))
+			return fmt.Sprintf(noRoutesText, plan.Name(), win.FullStop(err)), false
 		}
 	}
 
@@ -418,7 +479,7 @@ func (s *simbriefImport) lookAt(
 	s.noteSeen(plan, u)
 	s.log.Printf("simbrief: plan %s %s not imported: %s", orDash(plan.ID), plan.Name(), why)
 
-	return fmt.Sprintf(notNewText, plan.Name(), why)
+	return fmt.Sprintf(notNewText, plan.Name(), why), false
 }
 
 // waitingPlan is a new plan that waits, see importNew: of seen, its
@@ -433,19 +494,20 @@ type waitingPlan struct {
 // flight holds it up, see flightState, and returns what Check SimBrief
 // now tells of it. Held up, it waits unseen, logged once for each reason,
 // and the watch tries it again every autoCheckEvery, see retryWaiting,
-// without asking SimBrief, and at each look while it is the latest.
+// without asking SimBrief, and at each look while it is the latest. It
+// also reports whether the plan couldn't be saved, see autoSave.
 func (s *simbriefImport) importNew(
 	ctx context.Context,
 	dir string,
 	plan *simbrief.Plan,
 	u simbrief.User,
 	seen seenPlan,
-) string {
+) (string, bool) {
 	why := s.flightState()
 	if why == "" && ctx.Err() != nil {
 		// Ended, e.g. for an import asked for: not seen, so a look after
 		// it sees it again.
-		return ""
+		return "", false
 	}
 
 	s.mu.Lock()
@@ -468,7 +530,7 @@ func (s *simbriefImport) importNew(
 		s.tellWaits(ctx, plan, seen)
 	}
 
-	return fmt.Sprintf(waitsText, plan.Name(), why)
+	return fmt.Sprintf(waitsText, plan.Name(), why), false
 }
 
 // tellWaits tells, once for each plan, that plan, seen as seen, waits
@@ -663,37 +725,45 @@ func (s *simbriefImport) simConnected(connected bool, now time.Time) {
 // SimBrief now. Cancelled, ctx, before it writes, e.g. for an import
 // asked for while it looks for the cruise profile, it saves nothing and
 // leaves the plan unseen, as lookAt does; past importWait it saves, the
-// cruise profile the closest, as the tray's import does.
+// cruise profile the closest, as the tray's import does. A plan that
+// couldn't be saved, e.g. as Windows Security's Controlled folder access
+// blocked the write, stays unseen, tried again at the next look, which
+// backs off as one that failed: that is logged and told in a warning
+// once for each plan, and reported.
 func (s *simbriefImport) autoSave(
 	ctx context.Context,
 	dir string,
 	plan *simbrief.Plan,
 	u simbrief.User,
-) string {
+) (string, bool) {
 	if text, kept := s.keep(dir, plan); kept {
 		// Check SimBrief now tells the text, which says it too.
 		s.keptNow(ctx, plan, u)
 
-		return text
+		return text, false
 	}
 
-	s.log.Printf("simbrief: a new plan %s %s, made %s: importing it by itself",
-		orDash(plan.ID), plan.Name(), ageText(s.clock().Sub(plan.Generated)))
-	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
+	seen := seenOf(plan, u)
+
+	if !s.failing(seen) {
+		s.log.Printf("simbrief: a new plan %s %s, made %s: importing it by itself",
+			orDash(plan.ID), plan.Name(), ageText(s.clock().Sub(plan.Generated)))
+		s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
+	}
 
 	p := s.prepare(ctx, dir, plan)
 	if errors.Is(ctx.Err(), context.Canceled) {
 		s.log.Printf("simbrief: plan %s %s not imported by itself: the look was ended",
 			orDash(plan.ID), plan.Name())
 
-		return ""
+		return "", false
 	}
 
 	done, isErr := s.write(dir, plan, p)
 	if isErr {
-		s.log.Printf("simbrief: plan %s not imported yet: %s", orDash(plan.ID), done.text)
+		s.saveFailed(ctx, plan, seen, done)
 
-		return done.text
+		return done.text, true
 	}
 
 	s.noteSeen(plan, u)
@@ -701,16 +771,67 @@ func (s *simbriefImport) autoSave(
 		done.name)
 	s.autoDone(dir, plan, done, askedFor(ctx))
 
-	return ""
+	return "", false
+}
+
+// saveFailed logs, and tells in a warning, that plan, seen as seen,
+// couldn't be saved, as done says: once for each plan, as the watch tries
+// it again at each look, whose errors differ only in the name of the
+// temporary file. A look Check SimBrief now asked for, see askedFor,
+// tells it by its reply, counted as told.
+func (s *simbriefImport) saveFailed(
+	ctx context.Context,
+	plan *simbrief.Plan,
+	seen seenPlan,
+	done saved,
+) {
+	s.mu.Lock()
+	told := s.failed == seen
+	s.failed = seen
+	s.mu.Unlock()
+
+	if told {
+		return
+	}
+
+	s.log.Printf("simbrief: plan %s not imported yet, tried again at the next looks: %v",
+		orDash(plan.ID), done.err)
+
+	if askedFor(ctx) {
+		return
+	}
+
+	s.notices.add(&notice{
+		key: simbriefKey, title: failedTitle, text: done.text, warning: true,
+		stale: func() bool { return !s.failing(seen) },
+	})
+}
+
+// failing reports whether the plan seen as seen still couldn't be saved
+// at the last try, see autoSave.
+func (s *simbriefImport) failing(seen seenPlan) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.failed == seen
 }
 
 // autoDone tells of plan imported by itself into dir, as done: the EFB
 // app, whose card shows it as its own import's for autoShownFor, without
 // what goes stale, e.g. the plan's age, see imported, and the notices,
 // whose balloon's click shows the file in Explorer: a reply, with asked,
-// to Check SimBrief now, see askedFor.
+// to Check SimBrief now, see askedFor. A warning that the plan may not be
+// the one flown, see check, goes first, as for the tray's import.
 func (s *simbriefImport) autoDone(dir string, plan *simbrief.Plan, done saved, asked bool) {
-	text := autoText + s.efbText(fmt.Sprintf(savedText, plan.Name(), done.name)+done.notes)
+	warning := s.check(plan)
+
+	prefix := ""
+	if warning != "" {
+		prefix = warning + " "
+	}
+
+	text := autoText + s.efbText(prefix+fmt.Sprintf(savedText, plan.Name(), done.name)+
+		done.notes)
 
 	s.mu.Lock()
 	s.autoCount++
@@ -722,7 +843,7 @@ func (s *simbriefImport) autoDone(dir string, plan *simbrief.Plan, done saved, a
 
 	s.notices.add(&notice{
 		key: simbriefKey, title: autoTitle,
-		text: fmt.Sprintf(autoSavedText, plan.Name(), done.name),
+		text: prefix + fmt.Sprintf(autoSavedText, plan.Name(), done.name), warning: warning != "",
 		show: s.showing(filepath.Join(dir, done.name)), file: filepath.Join(dir, done.name),
 		reply: asked,
 	})

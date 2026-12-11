@@ -172,7 +172,7 @@ func (w *settingsWindow) tabletChange(field *win.FormField, _ *opened) fileChang
 	value := udpFor(field.Text)
 
 	return fileChange{
-		setting: settingsfile.Setting{Name: "udp", Value: value, Remove: value == targets.Auto},
+		setting: settingsfile.Setting{Name: optUDP, Value: value, Remove: value == targets.Auto},
 		then: func() (string, bool) {
 			return lowerFirst(sendingText(field.Text)), w.s.applyUDP(value)
 		},
@@ -186,7 +186,7 @@ func (w *settingsWindow) trafficChange(field *win.FormField, _ *opened) fileChan
 
 	return fileChange{
 		setting: settingsfile.Setting{
-			Name: "no-traffic", Value: settingsfile.TrueValue, Remove: enable,
+			Name: optNoTraffic, Value: settingsfile.TrueValue, Remove: enable,
 		},
 		then: func() (string, bool) {
 			if w.s.useTraffic != nil {
@@ -201,7 +201,7 @@ func (w *settingsWindow) trafficChange(field *win.FormField, _ *opened) fileChan
 
 // gdl90Change turns GDL90 on or off, at once while UDP is on.
 func (w *settingsWindow) gdl90Change(field *win.FormField, _ *opened) fileChange {
-	return switchChange(field, "no-gdl90", "GDL90", w.s.useGDL90)
+	return switchChange(field, optNoGDL90, "GDL90", w.s.useGDL90)
 }
 
 // switchChange is the change of the option name, which turns off what
@@ -229,7 +229,7 @@ func (w *settingsWindow) routesChange(field *win.FormField, _ *opened) fileChang
 
 	return fileChange{
 		setting: settingsfile.Setting{
-			Name: "no-route", Value: settingsfile.TrueValue, Remove: enable,
+			Name: optNoRoute, Value: settingsfile.TrueValue, Remove: enable,
 		},
 		then: func() (string, bool) {
 			return "SkyDemon routes " + onOff(enable), enable != w.s.started.noRoute
@@ -243,7 +243,7 @@ func (w *settingsWindow) folderChange(field *win.FormField, seen *opened) fileCh
 	folder := settingsfile.Unquote(field.Text)
 
 	return fileChange{
-		setting: settingsfile.Setting{Name: "routes", Value: folder, Remove: folder == ""},
+		setting: settingsfile.Setting{Name: optRoutes, Value: folder, Remove: folder == ""},
 		then: func() (string, bool) {
 			what := "routes folder " + folder
 
@@ -262,7 +262,7 @@ func (w *settingsWindow) folderChange(field *win.FormField, seen *opened) fileCh
 // autoChange turns the import of new SimBrief plans on or off, at once
 // while the app looks for them.
 func (w *settingsWindow) autoChange(field *win.FormField, _ *opened) fileChange {
-	return switchChange(field, "no-simbrief-auto", "importing new SimBrief plans",
+	return switchChange(field, optNoSimBriefAuto, "importing new SimBrief plans",
 		w.s.useAutoImport)
 }
 
@@ -272,7 +272,7 @@ func (w *settingsWindow) channelChange(field *win.FormField, _ *opened) fileChan
 
 	return fileChange{
 		setting: settingsfile.Setting{
-			Name: "updates", Value: channel.String(), Remove: channel == update.Releases,
+			Name: optUpdates, Value: channel.String(), Remove: channel == update.Releases,
 		},
 		then: func() (string, bool) {
 			if channel == update.Off {
@@ -316,6 +316,13 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 	what := "openAIP key " + maskKey(key)
 	if key == "" {
 		what = "openAIP key removed"
+	}
+
+	// The key in the environment goes first, also now, which the window
+	// noted at its top, see openAIPEnvNote: the one saved is used
+	// without it.
+	if s.getenv(openAIPKeyEnv) != "" {
+		what += " (" + openAIPKeyEnv + " goes first)"
 	}
 
 	done.add(what, live)

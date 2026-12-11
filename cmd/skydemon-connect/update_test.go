@@ -346,6 +346,14 @@ func TestInstallFinish(t *testing.T) {
 	if got := finishArgs(flags(t)); !slices.Equal(got, []string{"-finish-update"}) {
 		t.Errorf("finish args %q", got)
 	}
+
+	// -no-route of the settings isn't passed on: -finish-update reads
+	// them anew, which the Settings may have turned the routes on in
+	// since.
+	c := withSettings(flags(t, "-auto"), map[string]string{optNoRoute: "true"})
+	if got := finishArgs(&c); !c.noRoute || !slices.Equal(got, []string{"-finish-update"}) {
+		t.Errorf("settings' -no-route: finish args %q", got)
+	}
 }
 
 // A swap that can't be done, e.g. as a virus scanner took the new exe,
@@ -1253,6 +1261,45 @@ func TestFinish(t *testing.T) {
 			if got != tc.want || closed != tc.want || (len(s.args) == 1) != tc.want ||
 				(testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new") != tc.want {
 				t.Errorf("%+v: finished %v, started %q\n%s", tc, got, s.args, out)
+			}
+		})
+	}
+}
+
+// Checks that don't end within checksWait keep the update from being
+// installed: a copy MSFS started leaves it for later, one started by hand
+// starts again.
+func TestFinishChecksStuck(t *testing.T) {
+	t.Parallel()
+
+	for _, auto := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			dir, _ := oldApp(t)
+			s := &starts{act: confirmAndEnd, dir: dir}
+
+			var args []string
+			if auto {
+				args = []string{"-auto"}
+			}
+
+			a, out := testUpdate(t, dir, s, args...)
+
+			stagedUpdate(t, a)
+			a.installing.Store(!auto)
+
+			stuck := make(chan struct{})
+			defer close(stuck)
+
+			a.work.Go(func() { <-stuck })
+
+			start := time.Now()
+			got := a.finish(func() {}, reopenTo(a))
+
+			if got == auto || time.Since(start) != checksWait ||
+				testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new" ||
+				!strings.Contains(out.String(), "gave up waiting for the update's checks") {
+				t.Errorf("auto %v: finished %v after %v, started %q\n%s", auto, got,
+					time.Since(start), s.args, out)
 			}
 		})
 	}

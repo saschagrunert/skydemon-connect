@@ -1799,7 +1799,8 @@ func TestServeWaitsForAnswers(t *testing.T) {
 }
 
 // Serve that fails, e.g. as its listener does, returns at once, its end
-// with it, and opens no form after.
+// with it; the forms still open, e.g. from the tray, as it may serve
+// again, until ctx is done.
 func TestServeFails(t *testing.T) {
 	t.Parallel()
 
@@ -1829,8 +1830,8 @@ func TestServeFails(t *testing.T) {
 		}
 
 		err = s.OpenVATSIM("the tray")
-		if !errors.Is(err, routeserver.ErrStopping) {
-			t.Errorf("after the end: %v", err)
+		if errors.Is(err, routeserver.ErrStopping) {
+			t.Errorf("after the failure: %v", err)
 		}
 
 		// Nothing is left waiting for the end, which synctest.Test would

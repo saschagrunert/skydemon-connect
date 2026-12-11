@@ -109,7 +109,7 @@ func (f *savedFile) notice() *notice {
 // below the Documents folder: SkyDemonConnect\Aircraft, of
 // SkyDemonConnect's own, never SkyDemon's Aircraft folder, whose profiles
 // the pilot made.
-func aircraftFolder() string { return filepath.Join("SkyDemonConnect", "Aircraft") }
+func aircraftFolder() string { return filepath.Join(appName, "Aircraft") }
 
 // documentsName stands for the Documents folder in what the EFB app is
 // told, see inDocuments.

@@ -200,7 +200,7 @@ instead, which is deleted after a week. So does a copy MSFS starts with
 a wrong option in `exe.xml`: it doesn't start, and says why there, not in
 `SkyDemonConnect.log`.
 
-A copy MSFS starts waits up to 15 seconds for one still ending, e.g.
+A copy MSFS starts waits up to 23 seconds for one still ending, e.g.
 updating the plugin after MSFS closed, and doesn't start if MSFS closed
 meanwhile. With MSFS run as administrator, it first asks a copy that
 isn't, e.g. one you started, to quit, as that one can't reach MSFS, and
@@ -221,7 +221,10 @@ the ones it saved, left out or dropped:
 
 - Options this copy was started with, e.g. `-udp`, are saved as
   settings first, where they differ from the defaults and the settings
-  can hold them.
+  can hold them. One given at its default, e.g. `-udp=auto`, removes a
+  setting with another value instead, which the balloon says; until
+  then, the window says Start with MSFS, or Start with Windows, is set
+  up differently.
 - So are the options of an entry an older version wrote, e.g.
   `-auto -udp=…`. Where the settings have another value for one, that
   option is left out, and the balloon names it.
@@ -395,7 +398,12 @@ in Task Manager's **Startup apps**. Unticking it removes the value. An
 update keeps the exe's path, so the entry stays right; after moving the
 folder, the top of the window says "Start with Windows runs another
 copy": tick it in the new copy. Turned off in **Startup apps**, it is
-unticked and the window says so: ticking it turns it on again.
+unticked and the window says so: ticking it turns it on again. Ticking
+it saves the options this copy was started with as settings, as
+**Start with MSFS** does, since the copy Windows starts has `-logon`
+alone; while the settings lack them, the window says so: untick it,
+save, and tick it again. In a copy that runs as administrator as another
+Windows user, it is greyed out: the entry would be that user's, not yours.
 
 It works with **Start with MSFS** too: the copy MSFS starts finds this one
 running and leaves it, which then sends MSFS's positions as usual. Only

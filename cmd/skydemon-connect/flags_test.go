@@ -156,12 +156,53 @@ func TestParseFlagsValidates(t *testing.T) {
 		{errTrafficUDP, []string{"-test-traffic", "-udp=", "-com", "COM11"}},
 		{errRoutesPath, []string{"-routes", `Routes`}},
 	} {
-		_, usage, err := parseFlags(tc.args)
+		_, usage, err := parseChecked(tc.args)
 		if !errors.Is(err, tc.want) ||
 			!strings.Contains(strings.SplitN(usage, "\n", 2)[0], tc.want.Error()) ||
 			!strings.HasSuffix(usage, optionsHint()) {
 			t.Errorf("%v: %v, usage %q", tc.args, err, usage)
 		}
+	}
+}
+
+// The options that need others are checked once the settings are merged:
+// -baud or an empty -udp on the command line takes -com from the
+// settings.
+func TestCombinedAfterSettings(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		args   []string
+		values map[string]string
+		want   error
+	}{
+		{[]string{"-baud", "9600"}, map[string]string{optCom: "COM11"}, nil},
+		{[]string{"-udp="}, map[string]string{optCom: "COM11"}, nil},
+		{[]string{"-udp="}, map[string]string{optName: "X-Plane"}, errNoOut},
+		{[]string{"-baud", "9600"}, nil, errBaudNoCom},
+		{[]string{"-test-traffic"}, map[string]string{optUDP: ""}, nil},
+	} {
+		c, _, err := parseFlags(tc.args)
+		if err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+
+		merged := withSettings(&c, tc.values)
+
+		err = checkCombined(&merged)
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%v with %v: %v, want %v; notes %q", tc.args, tc.values, err, tc.want,
+				merged.notes)
+		}
+	}
+
+	// Unrelated settings are still taken while the command line needs
+	// one it doesn't get.
+	c := flags(t, "-udp=")
+
+	merged := withSettings(c, map[string]string{optName: "X-Plane"})
+	if merged.name != "X-Plane" {
+		t.Errorf("name %q, notes %q", merged.name, merged.notes)
 	}
 }
 

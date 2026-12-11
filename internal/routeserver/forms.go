@@ -349,7 +349,7 @@ func (s *Server) answerFor(path string) (func(http.ResponseWriter, *http.Request
 
 	switch {
 	case s.off && (form || own):
-		return refuseOff, true
+		return s.refuseOff, true
 	case own:
 		return post, true
 	}
@@ -391,9 +391,10 @@ func (s *Server) ownPost(path string) (func(http.ResponseWriter, *http.Request),
 
 // refuseOff answers a POST of the EFB app's, for a form, an aircraft, an
 // import or the cockpit set-up, while SkyDemon routes are off, see
-// Config.Off: 503, with RoutesOffReason, which the EFB app shows.
-func refuseOff(w http.ResponseWriter, _ *http.Request) {
-	http.Error(w, RoutesOffReason, http.StatusServiceUnavailable)
+// Config.Off: 503, with RoutesOffReason, or Config.OffReason, which the
+// EFB app shows.
+func (s *Server) refuseOff(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, s.offReason, http.StatusServiceUnavailable)
 }
 
 // fileForm opens f for a POST with FileHeader, and says why not in the
