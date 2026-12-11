@@ -4,7 +4,7 @@ module github.com/saschagrunert/skydemon-connect/tools
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 tool (
 	github.com/rhysd/actionlint/cmd/actionlint
