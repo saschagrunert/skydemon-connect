@@ -181,7 +181,8 @@ fresh `SkyDemonConnect.log` next to the exe (or in
 `%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, a link, or
 another user's, or, for a copy run as administrator, one other users may
 change, see [Run as administrator](#run-as-administrator)) and keeps the
-previous one as `SkyDemonConnect.previous.log`; `-console` writes none.
+two before: the previous one as `SkyDemonConnect.previous.log`, the one
+before it as `SkyDemonConnect.previous-2.log`; `-console` writes none.
 **Open log** opens it. The log says whether the copy runs as
 administrator. If the run before stopped unexpectedly, e.g. it crashed or
 was ended in Task Manager, its log is also kept as
@@ -198,11 +199,19 @@ by MSFS run as administrator writes the log next to the exe, and one you
 start writes it to `%LOCALAPPDATA%\SkyDemonConnect`. **Open log** opens
 the one of the copy running.
 
-A copy run from the same folder in another Windows session, or started
-by MSFS while another copy runs, logs to `SkyDemonConnect.<number>.log`
-instead, which is deleted after a week. So does a copy MSFS starts with
-a wrong option in `exe.xml`: it doesn't start, and says why there, not in
-`SkyDemonConnect.log`.
+A copy run from the same folder in another Windows session, whose log is
+in use, logs in `%LOCALAPPDATA%\SkyDemonConnect` instead, keeping the
+two before there too. It writes none if the log there is in use as well,
+or if its log is in `%LOCALAPPDATA%\SkyDemonConnect` already, e.g. as
+the exe's folder is read-only, a link or another user's. A copy MSFS
+starts while another runs in the same Windows session ends without a
+log. One MSFS starts that doesn't start, e.g. with a wrong option in
+`exe.xml`, says why in `SkyDemonConnect.other.log` instead, next to the
+log, which the next such start replaces: it leaves the log and the two
+before alone. An update's balloon names the log that says why it failed
+by its full path if it is in `%LOCALAPPDATA%\SkyDemonConnect` instead.
+The `SkyDemonConnect.<number>.log` files of earlier versions are deleted
+after a week.
 
 A copy MSFS starts waits up to 23 seconds for one still ending, e.g.
 updating the plugin after MSFS closed, and doesn't start if MSFS closed

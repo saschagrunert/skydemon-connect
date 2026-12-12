@@ -242,7 +242,7 @@ func TestStartWatchedGaveUp(t *testing.T) {
 }
 
 // An -auto start whose MSFS closed, while it waited for another copy or
-// before, doesn't start, and says so in a log of its own; one whose MSFS
+// before, doesn't start, and says so in logfile.Other; one whose MSFS
 // runs, or one MSFS didn't start, starts.
 func TestClosedMeanwhile(t *testing.T) {
 	t.Parallel()
@@ -272,7 +272,7 @@ func TestClosedMeanwhile(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, got)
 		}
 
-		b, err := os.ReadFile(logfile.Own(dir))
+		b, err := os.ReadFile(filepath.Join(dir, logfile.Other))
 		if tc.want != "" && (err != nil || !strings.Contains(string(b), tc.want)) {
 			t.Errorf("%s: log %q, %v", tc.name, b, err)
 		}

@@ -49,9 +49,12 @@ func logDirsOf(exe, app string, exposed bool, trusted func(string) bool) []strin
 type trayEnv struct {
 	// logDirs are where the log goes, see logDirs, and exposed who else
 	// may change the exe or its folder, of a copy run as administrator,
-	// "" for none, see exeExposure: the updates are off then.
-	logDirs []string
-	exposed string
+	// "" for none, see exeExposure: the updates are off then. logAside
+	// is where the log goes while it is busy where it would, see
+	// logfile.OpenAside: appDir, "" for none.
+	logDirs  []string
+	exposed  string
+	logAside string
 	// elevated tells whether this copy runs as administrator.
 	elevated func() (bool, error)
 	// givesWay is givesWay, recover recoverAtStart; start and release
@@ -78,21 +81,15 @@ type trayEnv struct {
 }
 
 // gaveWay reports whether the copy of exe ends at once for an update's
-// installer that runs right now, see givesWay, and logs why in a log of
-// its own. It asks before the log is opened, which would move the
-// installer's aside, and the new version's start then once more, out of
-// reach. Not where others may change the exe's folder, whose journal is
-// left alone, see recoverAt: one they put there could end each start.
+// installer that runs right now, see givesWay, without a log: the
+// installer's tells. It asks before the log is opened, which would move
+// the installer's aside, and the new version's start then once more, out
+// of reach. Not where others may change the exe's folder, whose journal
+// is left alone, see recoverAt: one they put there could end each start.
 func (env *trayEnv) gaveWay(exe string) bool {
-	j, ok := env.givesWay(exe)
-	if !ok || env.exposed != "" {
-		return false
-	}
+	_, ok := env.givesWay(exe)
 
-	logfile.Ownf(env.logDirs, "SkyDemonConnect %s: process %d installs %s right now; "+
-		"this copy ends for it", version, j.Installer.PID, j.To)
-
-	return true
+	return ok && env.exposed == ""
 }
 
 // runTrayWith is runTray in env.
@@ -101,7 +98,7 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 		return 0
 	}
 
-	tlog := openTrayLog(env.logDirs)
+	tlog := openTrayLog(env.logAside, env.logDirs)
 	l, logPath, logged := tlog.l, tlog.path, c.auto && tlog.File != nil
 
 	defer tlog.file.Close()
@@ -266,10 +263,11 @@ type trayLog struct {
 }
 
 // openTrayLog starts the log of a tray's copy in the first of dirs it
-// can, see logfile.Open, which a panic's stack goes to as well: the GUI
-// subsystem has no standard error to print it to.
-func openTrayLog(dirs []string) *trayLog {
-	opened := logfile.Open(dirs...)
+// can, or in aside while it is busy there, see logfile.OpenAside, which a
+// panic's stack goes to as well: the GUI subsystem has no standard error
+// to print it to.
+func openTrayLog(aside string, dirs []string) *trayLog {
+	opened := logfile.OpenAside(aside, dirs...)
 	lf := logfile.Attach(opened.File)
 
 	return &trayLog{Opened: opened, file: lf, l: lf.Logger(), path: lf.Path()}
@@ -289,8 +287,8 @@ func (tlog *trayLog) again() (*log.Logger, func()) {
 // copy is to end. If the old version didn't start, this copy takes the
 // single-instance mutex again, and goes on, its log opened again saying
 // why; unless another copy started meanwhile, which then runs instead,
-// or it can't tell, as a copy may run: a log of this process's own says
-// so, as the log may be that copy's now.
+// or it can't tell, as a copy may run: logfile.Other says so, as the log
+// may be that copy's now.
 func (tlog *trayLog) handBack(exe string, args []string, env *trayEnv) bool {
 	err := handOver(exe, args, env.start, func() {
 		tlog.file.Close()
@@ -302,7 +300,7 @@ func (tlog *trayLog) handBack(exe string, args []string, env *trayEnv) bool {
 
 	held := env.retake()
 	if held != nil {
-		logfile.Ownf(env.logDirs, "SkyDemonConnect %s: the old version didn't start (%v), and "+
+		logfile.Writef(env.logDirs, "SkyDemonConnect %s: the old version didn't start (%v), and "+
 			"%v; this copy ends", version, err, held)
 
 		return true
@@ -330,8 +328,8 @@ func (tlog *trayLog) crashNote() string {
 	return note
 }
 
-// logStart logs the start of c, to the log at logPath, which is this
-// process's own as busy, unless nil, tells: it says why, and the start
+// logStart logs the start of c, to the log at logPath, which is in the
+// folder aside, see logfile.OpenAside, as busy, unless nil, tells: it says why, and the start
 // line where it is, as the main log tells nothing of this start. It
 // also logs whether this copy runs as administrator, as elevated tells.
 func logStart(

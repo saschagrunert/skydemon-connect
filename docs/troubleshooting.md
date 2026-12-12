@@ -198,13 +198,13 @@ seconds, and the line goes once it served for a minute.
 
 ### MSFS starts it, but it doesn't run
 
-If MSFS starts SkyDemonConnect and it can't run, it writes why to
-`SkyDemonConnect.<number>.log` next to the exe instead, or in
-`%LOCALAPPDATA%\SkyDemonConnect` if that folder is read-only, see
-[Log](reference.md#log). This happens e.g. with a wrong option in
-`exe.xml`, with the exe still in the zip, or when another copy is still
-running after 23 seconds, or 30 seconds if it was asked to quit, as MSFS
-runs as administrator.
+If MSFS starts SkyDemonConnect and it can't run, e.g. with a wrong
+option in `exe.xml` or with the exe still in the zip, it writes why to
+`SkyDemonConnect.other.log` where the log goes, next to the exe or in
+`%LOCALAPPDATA%\SkyDemonConnect`, see [Log](reference.md#log). One that
+finds another copy still running after 23 seconds, or 30 seconds if it
+was asked to quit, as MSFS runs as administrator, ends without a log:
+that copy's icon is in the tray.
 
 ## What the MFD and the EFB app say
 

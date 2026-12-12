@@ -2024,17 +2024,26 @@ func TestFinishUpdateLog(t *testing.T) {
 }
 
 // The balloon of an update that failed names the log that says why: the
-// installer's own, as the main log was busy, or else the one before.
+// installer's own of an earlier version, as the main log was busy, the
+// installer's by its path in another folder than this copy's log, or
+// else the one before.
 func TestLogOf(t *testing.T) {
 	t.Parallel()
 
-	for path, want := range map[string]string{
-		"":                               logfile.Previous,
-		filepath.Join("x", logfile.Name): logfile.Previous,
-		filepath.Join("x", "SkyDemonConnect.9.log"): "SkyDemonConnect.9.log",
+	here := filepath.Join("x", logfile.Name)
+	elsewhere := filepath.Join("y", logfile.Name)
+
+	for _, tc := range []struct{ path, logPath, want string }{
+		{"", "", logfile.Previous},
+		{"", here, logfile.Previous},
+		{here, "", logfile.Previous},
+		{here, here, logfile.Previous},
+		{elsewhere, here, elsewhere},
+		{filepath.Join("X", logfile.Name), here, logfile.Previous}, // as Windows has folders
+		{filepath.Join("x", "SkyDemonConnect.9.log"), "", "SkyDemonConnect.9.log"},
 	} {
-		if got := logOf(&update.Journal{Log: path}, ""); got != want {
-			t.Errorf("%q: %q, want %q", path, got, want)
+		if got := logOf(&update.Journal{Log: tc.path}, tc.logPath); got != tc.want {
+			t.Errorf("%q, %q: %q, want %q", tc.path, tc.logPath, got, tc.want)
 		}
 	}
 }

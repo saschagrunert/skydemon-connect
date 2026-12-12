@@ -84,9 +84,9 @@ wiring of the packages below into the tray's run and the console's.
   its points' names as the GTN's user waypoints.
 - `internal/icon`: draws the tray icon.
 - `internal/ident`: makes the names and idents of points alike.
-- `internal/logfile`: the log files, kept aside, of a process's own, or
-  of a crash, closed and opened again around an update, and where a
-  panic's stack goes.
+- `internal/logfile`: the log files, the two before kept aside, the one
+  of a copy that ends at once, or of a crash, closed and opened again
+  around an update, and where a panic's stack goes.
 - `internal/nmea`: NMEA 0183 sentences, for `-com`.
 - `internal/openaip`: names the route's points from openAIP.
 - `internal/places`: the places near a position, from the file built

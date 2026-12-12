@@ -109,9 +109,8 @@ func runWith(c *config, env startEnv) int {
 	if !ok {
 		switch {
 		case c.auto || c.logon:
-			// Started by MSFS, or by Windows at logon, so silently: a log
-			// of its own says why nothing happened.
-			logAlreadyRunning(exe, waited, asked)
+			// Started by MSFS, or by Windows at logon, so silently, and
+			// without a log: the copy running has the one to look at.
 		case len(c.args) > 0:
 			env.show("SkyDemonConnect is already running; quit it to start it with " +
 				"these options. " + tray.IconHint)
@@ -172,21 +171,9 @@ func exePath() string {
 	return exe
 }
 
-// logAlreadyRunning logs, to a log of this process's own, that another
-// copy still runs after waited, asked to quit or not, which an -auto
-// start doesn't show.
-func logAlreadyRunning(exe string, waited time.Duration, asked bool) {
-	other := "another copy"
-	if asked {
-		other += ", asked to quit as MSFS runs as administrator,"
-	}
-
-	logfile.Ownf(logDirs(exe), "SkyDemonConnect %s: %s is running after waiting %v; exiting",
-		version, other, waited.Round(time.Second))
-}
-
 // notStarted tells why the app didn't start, text: in a box, or, started
-// by MSFS (auto), in a log of this process's own, see showUnlessLogged.
+// by MSFS (auto), in logfile.Other next to the log of exe, see
+// showUnlessLogged.
 func notStarted(text string, auto bool, exe string) {
 	showUnlessLogged(text, auto && logNotStarted(text, logDirs(exe)...))
 }
@@ -368,7 +355,7 @@ func systemTray(exe string) *trayEnv {
 		elevated: win.SelfElevated, givesWay: givesWay,
 		recover: recoverAtStart, start: update.StartChild, release: releaseInstance,
 		retake: retakeInstance, sim: simconnect.Run, routes: runRoutes, tray: tray.Run,
-		sessionEnd: onSessionEnd, noticesDir: appDir(),
+		sessionEnd: onSessionEnd, noticesDir: appDir(), logAside: appDir(),
 	}
 }
 
@@ -406,8 +393,8 @@ func processAlive(o update.Owner) bool {
 }
 
 // reportUsage tells of a wrong option. Started by MSFS (-auto), where a box
-// would wait unseen at the sim's start, it goes to a log of this process's
-// own instead, unless none can be written. It comes before the
+// would wait unseen at the sim's start, it goes to logfile.Other instead,
+// see logUsage, unless none can be written. It comes before the
 // single-instance mutex is taken: a box doesn't keep it.
 func reportUsage(text string, auto bool) {
 	if auto && logUsage(text, logDirs(exePath())...) {
