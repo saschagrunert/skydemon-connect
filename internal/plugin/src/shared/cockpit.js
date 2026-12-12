@@ -239,21 +239,32 @@
       Clearance: 7,
       Approach: 8,
       Departure: 9,
+      Center: 10,
+      FSS: 11,
+      AWOS: 12,
+      ASOS: 13,
     });
 
   /**
    * The frequencies of airport, a facility of the sim's, of a kind, see
-   * FREQUENCY, that the COM radios tune, in the sim's order: { mhz,
-   * name }, name the sim's, e.g. "ATIS DEP", "" without; none without
-   * the airport's frequencies.
+   * FREQUENCY, of any without type, that the COM radios tune, in the
+   * sim's order: { mhz, name, type }, name the sim's, e.g. "ATIS DEP",
+   * "" without; none without the airport's frequencies.
+   * @param {any} airport
+   * @param {number} [type]
    */
   function airportFrequencies(airport, type) {
-    /** @type {{ mhz: number, name: string }[]} */
+    /** @type {{ mhz: number, name: string, type: number }[]} */
     const out = [];
     for (const f of (airport && airport.frequencies) || []) {
       const mhz = Number(f && f.freqMHz);
-      if (f && f.type === type && mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ) {
-        out.push({ mhz, name: String(f.name || "") });
+      if (
+        f &&
+        (type === undefined || f.type === type) &&
+        mhz >= COM_MIN_MHZ &&
+        mhz < COM_MAX_MHZ
+      ) {
+        out.push({ mhz, name: String(f.name || ""), type: f.type });
       }
     }
     return out;
@@ -584,14 +595,16 @@
    * was set again, see recheck, null where none did: never fails. Its
    * own later is what the set-up's late read again tells after it.
    * again: it set again what the route, saved again in SkyDemon,
-   * changed, see CockpitSetup.again.
-   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean }} SetupTold
+   * changed, see CockpitSetup.again; sim, where all its summary names,
+   * set or not taken, is of the COM radios, whose frequencies the sim's
+   * airport data changed, see simOnly.
+   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean, sim?: boolean }} SetupTold
    */
 
   /**
    * What the cockpit set-up, or a set again, last put in the aircraft:
    * its steps, by key, as read back, the airport at its start.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any }} SetupApplied
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean }} SetupApplied
    */
 
   /**
@@ -670,10 +683,11 @@
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
    * knob clicked to set it, see altitudeSet. Of the set-up, see attempt:
    * held, what the aircraft held right before the flight's first set-up
-   * of it, see CockpitSetup.ownHeld, and side, what the
-   * other side of its radio held at the read back, see radioSide, which
-   * the late read again tells the aircraft's own and the pilot's flip
-   * by, see recheckPass.
+   * of it, see CockpitSetup.ownHeld; of it and of a set again, see
+   * CockpitSetup.again, side, what the other side of its radio held at
+   * the read back, see radioSide, which the late read again tells the
+   * aircraft's own and the pilot's flip by, see recheckPass, and a set
+   * again a fresh side's change by.
    * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, held?: number, side?: number }} SetupStep
    */
 
@@ -1773,6 +1787,7 @@
       this.applied = {
         steps: new Map(steps.map((st) => [st.key, st])),
         departure: found.departure,
+        vfr: !!w.route.vfr,
       };
       told.later = this.recheck(told, steps, loaded, current, generation, true);
       return told;
@@ -1785,15 +1800,18 @@
      * of a new level, the heading and courses of a new first leg, the
      * NAV and ADF standby of a new first VOR or NDB; not QNH, nor the
      * fuel and payload, which the EFB app loads again, see its
-     * Sender.resync. Also one the aircraft didn't take. Only where the
-     * aircraft still holds what was put in, or, of one not taken, what
-     * was last read, see stillSet: a value the pilot changed since, after
-     * the set-up, stays for the flight, which its line says once. Run by
-     * tryAgain, as the set-up would set at all; read back, and once more
-     * a while later, see recheck, which leaves what this set, or kept,
-     * to it. Once for each save. Returns what to tell, null for nothing,
-     * e.g. nothing changed, the flight left, or another route took over,
-     * see forgetAgain. Never fails.
+     * Sender.resync; nor the COM frequencies of a departure found only
+     * since, but those its airport's data in the sim changed, or the
+     * route's rules, VFR or not, see departureCalls, with a radio's other
+     * side the set-up didn't set. Also one the aircraft
+     * didn't take. Only where the aircraft still holds what was put in,
+     * or, of one not taken, what was last read, see stillSet: a value
+     * the pilot changed since, after the set-up, stays for the flight,
+     * which its line says once. Run by tryAgain, as the set-up would set
+     * at all; read back, and once more a while later, see recheck, which
+     * leaves what this set, or kept, to it. Once for each save. Returns
+     * what to tell, null for nothing, e.g. nothing changed, the flight
+     * left, or another route took over, see forgetAgain. Never fails.
      * @param {SetupFor} w
      * @param {() => boolean} current
      * @param {number} seq againSeq as it was queued: forgotten since, it
@@ -1853,22 +1871,63 @@
           skipped,
         );
         navaidSteps(found, all, skipped);
+        // The COM frequencies changed in the sim's airport data, as the
+        // route saved again starts where it did, see savedAgain, at the
+        // same airport; but COM1's standby in SkyDemon where its rules
+        // changed, VFR or not, which order it, see departureCalls.
+        const rules = !!w.route.vfr !== applied.vfr;
+        applied.vfr = !!w.route.vfr;
+        /** @type {(st: SetupStep) => void} */
+        const changed = (st) => {
+          const by =
+            st.group === "COM" && !(rules && st.key === "com1s")
+              ? ", changed in the sim"
+              : ", changed in SkyDemon";
+          st.line += by;
+          st.notTaken += by;
+        };
+        // Whether the aircraft holds what st sets already, any step's,
+        // e.g. a radio the pilot flipped: as set, not said to stay. Also
+        // rounded, see roundedSetupVar, but only by a radio seen to
+        // round: one whose step of either side, of the set-up or a set
+        // again, read back what was set rounded so; one of 8.33 kHz
+        // channels holds the pilot's 121.850 as theirs, not as 121.855.
+        /** @type {(st: SetupStep) => boolean} */
+        const already = (st) =>
+          sameSetupVar(st.key, now[st.key], st.want) ||
+          (roundedSetupVar(st.key, now[st.key], st.want) &&
+            [
+              st.key,
+              /** @type {Record<string, string>} */ (RADIO_SIDES)[st.key],
+            ]
+              .map((k) => applied.steps.get(k || ""))
+              .some(
+                (w) =>
+                  !!w &&
+                  w.got !== undefined &&
+                  roundedSetupVar(w.key, w.got, w.want),
+              ));
         /** @type {SetupStep[]} */
         const steps = [];
+        /** @type {SetupStep[]} */
+        const fresh = [];
         /** @type {string[]} */
         const kept = [];
         for (const st of all) {
           const was = applied.steps.get(st.key);
+          if (!was) {
+            fresh.push(st);
+            continue;
+          }
           // Also one not taken, or changed meanwhile, see readStep: the
           // recheck leaves it to this one, which sets the new value.
           if (
-            !was ||
             was.result === "kept" ||
             sameSetupVar(st.key, st.want, was.want)
           ) {
             continue;
           }
-          if (!stillSet(was, now[st.key])) {
+          if (!stillSet(was, now[st.key]) && !already(st)) {
             // One the aircraft never took may have been changed by it,
             // e.g. a GTN still booting, not by the pilot: said neutrally.
             kept.push(
@@ -1889,8 +1948,43 @@
             );
             continue;
           }
-          st.line += ", changed in SkyDemon";
-          st.notTaken += ", changed in SkyDemon";
+          changed(st);
+          steps.push(st);
+        }
+        // A radio's side the set-up didn't set goes in with its other
+        // side set again, e.g. COM2's standby to guard as an ATIS came on
+        // its active, where it still reads as at that side's last read
+        // back, see attempt and below, or already as wanted: else changed
+        // since, maybe by the pilot, which stays.
+        const setAgain = new Map(steps.map((st) => [st.key, st]));
+        for (const st of fresh) {
+          const other = setAgain.get(
+            /** @type {Record<string, string>} */ (RADIO_SIDES)[st.key] || "",
+          );
+          const was = other && applied.steps.get(other.key);
+          if (!was) {
+            continue;
+          }
+          if (
+            (was.side === undefined ||
+              !sameSetupVar(st.key, now[st.key], was.side)) &&
+            !already(st)
+          ) {
+            kept.push(
+              st.label +
+                " " +
+                setupVarText(st.key, now[st.key]) +
+                " stays, not set to " +
+                setupVarText(st.key, st.want) +
+                ": changed after the set-up",
+            );
+            applied.steps.set(
+              st.key,
+              Object.assign({}, st, { result: "kept" }),
+            );
+            continue;
+          }
+          changed(st);
           steps.push(st);
         }
         if (steps.length === 0 && kept.length === 0) {
@@ -1917,6 +2011,9 @@
         const failed = [];
         for (const st of steps) {
           const line = readStep(st, now);
+          // What a fresh side of a set again after this one compares
+          // with, as attempt's.
+          st.side = radioSide(st.key);
           if (st.result === "not") {
             failed.push(st.label);
           }
@@ -1944,6 +2041,7 @@
           failed,
           later: Promise.resolve(null),
           again: true,
+          sim: simOnly(parts, failed, lines),
         };
         this.state = setupDoneText(told);
         this.done = true;
@@ -2373,10 +2471,9 @@
             const back = setupVarText(s.key, /** @type {number} */ (s.back));
             if (stillSet(s, got)) {
               // Of the last set again only, e.g. the first read again's.
-              const shown = /** @type {string} */ (s.shown).replace(
-                SET_AGAIN_NOTE,
-                "",
-              );
+              // As the aircraft took it now, e.g. rounded, see takenLine,
+              // not as shown before, e.g. changed meanwhile.
+              const shown = takenLine(s, got) || s.line;
               say(
                 s,
                 shown +
@@ -2447,6 +2544,7 @@
           failed,
           later: Promise.resolve(null),
           again: told.again,
+          sim: simOnly(parts, failed, lines),
         };
         if (generation === this.generation && this.done) {
           this.state = setupDoneText(later);

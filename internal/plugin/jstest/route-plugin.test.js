@@ -5182,6 +5182,35 @@ test("cockpit set-up, autopilot altitude: by the KAS 297B's knob where the key e
     /Autopilot altitude FL80: the route's filed level \(KAS 297B, by its knob\)/,
   );
 
+  // Saved again with another level, the selector at it already, e.g.
+  // the pilot's: set by no click, not said to stay.
+  events.length = 0;
+  g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 9000;
+  await pollFor(
+    g,
+    Object.assign({}, IFR_ROUTE, {
+      id: "i1",
+      savedAt: (IFR_ROUTE.savedAt || 0) + 60000,
+      levelFt: 9000,
+      points: IFR_ROUTE.points.map((p, i) =>
+        i === 2 ? Object.assign({}, p, { levelFt: 9000 }) : p,
+      ),
+    }),
+  );
+  for (let i = 0; i < 4; i++) {
+    await settle();
+  }
+  assert.deepEqual(events, []);
+  assert.equal(g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"], 9000);
+  assert.deepEqual(
+    setupLines(g).filter((l) => / stays, /.test(l)),
+    [],
+  );
+  assert.match(
+    setupLines(g)[0],
+    /^Autopilot altitude FL90: .*changed in SkyDemon/,
+  );
+
   // More clicks than it may turn: none, and not taken.
   const far = await withAutopilot(
     {
@@ -5493,14 +5522,14 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
   const coms = (g) => g.all.filter(([event]) => /^K:COM.*_HZ$/.test(event));
 
   // Ground alone goes active, nothing on standby; no ATIS, COM2's active
-  // as it is, its standby guard.
+  // to guard, its standby as it is.
   const ground = await withCockpit(
     {},
     { facilities: airport([{ type: 5, freqMHz: 121.9, name: "GROUND" }]) },
   );
   await pollFor(ground, NAV_ROUTE);
   assert.deepEqual(coms(ground), [
-    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+    ["K:COM2_RADIO_SET_HZ", 121500000],
     ["K:COM_RADIO_SET_HZ", 121900000],
   ]);
   assert.match(ground.scope.screen.textContent, /, COM, /);
@@ -5511,12 +5540,12 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
   );
   assert.ok(
     setupLines(ground).includes(
-      "COM2 active not set: no ATIS in the sim's airport data",
+      "COM2 standby not set: no ATIS in the sim's airport data",
     ),
   );
 
   // Neither Delivery nor Ground: the Tower goes active, as at LOWI, before
-  // a CTAF.
+  // a CTAF, which goes on standby.
   const tower = await withCockpit(
     {},
     {
@@ -5532,6 +5561,7 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
     ["K:COM2_RADIO_SET_HZ", 126030000],
     ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
     ["K:COM_RADIO_SET_HZ", 118100000],
+    ["K:COM_STBY_RADIO_SET_HZ", 122800000],
   ]);
   assert.ok(
     setupLines(tower).includes(
@@ -5554,10 +5584,16 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
       },
     );
     await pollFor(field, NAV_ROUTE);
-    assert.deepEqual(coms(field), [
-      ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
-      ["K:COM_RADIO_SET_HZ", 122800000],
-    ]);
+    assert.deepEqual(
+      coms(field),
+      [
+        ["K:COM2_RADIO_SET_HZ", 121500000],
+        ["K:COM_RADIO_SET_HZ", 122800000],
+      ].concat(
+        // Behind the CTAF, the Unicom.
+        type === 4 ? [["K:COM_STBY_RADIO_SET_HZ", 123500000]] : [],
+      ),
+    );
     assert.ok(
       setupLines(field).includes(
         "COM1 " + what + " 122.800: EDAA's, of the sim's airport data",
@@ -5566,7 +5602,7 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
   }
 
   // None of them: none, also of frequencies the radios don't tune, but
-  // guard.
+  // guard on COM2.
   const none = await withCockpit(
     {},
     {
@@ -5578,7 +5614,7 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
     },
   );
   await pollFor(none, NAV_ROUTE);
-  assert.deepEqual(coms(none), [["K:COM2_STBY_RADIO_SET_HZ", 121500000]]);
+  assert.deepEqual(coms(none), [["K:COM2_RADIO_SET_HZ", 121500000]]);
   assert.ok(
     setupLines(none).includes(
       "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
@@ -5613,8 +5649,8 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
       ].concat(NAV_ROUTE.points.slice(1)),
     }),
   );
-  // COM2's standby to guard all the same, and both receives on.
-  assert.deepEqual(coms(away), [["K:COM2_STBY_RADIO_SET_HZ", 121500000]]);
+  // COM2's active to guard all the same, and both receives on.
+  assert.deepEqual(coms(away), [["K:COM2_RADIO_SET_HZ", 121500000]]);
   assert.deepEqual(
     away.all.filter(([event]) => /RECEIVE/.test(event)),
     [
@@ -5627,6 +5663,12 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
     setupLines(away).includes(
       "COM frequencies of the departure not set: no airport at the route's start in the sim",
     ),
+  );
+  assert.deepEqual(
+    setupLines(away).filter(
+      (l) => l.startsWith("COM2") && !l.includes(" receive "),
+    ),
+    ["COM2 guard 121.500"],
   );
 });
 
@@ -5646,6 +5688,7 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
   const DEP = { type: 9, freqMHz: 119.25, name: "DEPARTURE" };
   const APP = { type: 8, freqMHz: 120.4, name: "APPROACH" };
   const APRON = { type: 5, freqMHz: 121.705, name: "APRON" };
+  const CTR = { type: 10, freqMHz: 127.2, name: "LANGEN RADAR" };
   const line = (what, mhz) =>
     "COM1 " + what + " " + mhz + ": EDAA's, of the sim's airport data";
   for (const [frequencies, active, standby] of [
@@ -5699,11 +5742,58 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
       ["Unicom", 123.5],
       ["Approach", 120.4],
     ],
+    // Without a radar: the Center, before a CTAF or Unicom.
+    [
+      [UNICOM, CTR, TWR],
+      ["Tower", 118.1],
+      ["Center", 127.2],
+    ],
+    [
+      [CTR, UNICOM],
+      ["Unicom", 123.5],
+      ["Center", 127.2],
+    ],
+    // The Departure radar, else the Approach, before the Center.
+    [
+      [CTR, UNICOM, APP, DEP, TWR],
+      ["Tower", 118.1],
+      ["Departure", 119.25],
+    ],
+    [
+      [CTR, APP, TWR],
+      ["Tower", 118.1],
+      ["Approach", 120.4],
+    ],
+    // Without the Center either: the CTAF, else the Unicom, behind the
+    // Tower; behind a field's CTAF its Unicom, behind its Unicom none.
+    [
+      [UNICOM, CTAF, TWR],
+      ["Tower", 118.1],
+      ["CTAF", 122.8],
+    ],
+    [
+      [UNICOM, TWR],
+      ["Tower", 118.1],
+      ["Unicom", 123.5],
+    ],
+    [
+      [UNICOM, CTAF],
+      ["CTAF", 122.8],
+      ["Unicom", 123.5],
+    ],
+    [[UNICOM], ["Unicom", 123.5], null],
+    // A Unicom on the Tower's frequency is one: none.
+    [
+      [TWR, { type: 3, freqMHz: 118.1, name: "UNICOM" }],
+      ["Tower", 118.1],
+      null,
+    ],
     // Nothing next: the standby stays as it is, also where only a radar
-    // would be, behind Delivery or Ground.
+    // or a Center would be, behind Delivery or Ground.
     [[TWR], ["Tower", 118.1], null],
     [[DEL, APP], ["Delivery", 121.855], null],
     [[DEP, GND], ["Ground", 121.9], null],
+    [[CTR, DEL], ["Delivery", 121.855], null],
     // Delivery on Ground's frequency, or Ground on the Tower's, is one:
     // the standby the next of another.
     [
@@ -5775,8 +5865,9 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
       ["Ground", 121.83],
     ],
   ]) {
+    // An IFR route's order: see below for a VFR one's.
     const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
-    await pollFor(g, NAV_ROUTE);
+    await pollFor(g, Object.assign({}, NAV_ROUTE, { vfr: false }));
     const want = [["K:COM_RADIO_SET_HZ", Math.round(active[1] * 1e6)]];
     if (standby) {
       want.push(["K:COM_STBY_RADIO_SET_HZ", Math.round(standby[1] * 1e6)]);
@@ -5796,6 +5887,110 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
       ),
     );
   }
+
+  // A FIS: of the kind FSS, or named INFORMATION, of any kind but a
+  // recorded one; not a field's own "Info". On a VFR route the first
+  // behind the field's station, before the Approach and the Departure
+  // radar; on another after the radar and the Center.
+  const FSS = { type: 11, freqMHz: 124.4, name: "" };
+  const INFO = { type: 3, freqMHz: 126.3, name: "Poznan Information" };
+  const fis = (mhz, name) =>
+    "COM1 standby FIS " +
+    mhz +
+    (name
+      ? ": EDAA's " + name + ", of the sim's airport data"
+      : ": EDAA's, of the sim's airport data");
+  for (const [frequencies, vfr, standby] of [
+    [[APP, DEP, CTR, FSS, TWR], true, fis("124.400", "")],
+    [[APP, DEP, CTR, FSS, TWR], false, line("standby Departure", "119.250")],
+    [[APP, CTR, FSS, TWR], false, line("standby Approach", "120.400")],
+    [[CTR, FSS, TWR], false, line("standby Center", "127.200")],
+    [[UNICOM, FSS, TWR], false, fis("124.400", "")],
+    [[APP, INFO, TWR], true, fis("126.300", "Poznan Information")],
+    // VFR without a FIS: the Approach before the Departure radar.
+    [[DEP, APP, TWR], true, line("standby Approach", "120.400")],
+    // A field's "Info", an ATIS named so: no FIS, the Unicom.
+    [
+      [
+        { type: 3, freqMHz: 123.5, name: "INGOLSTADT INFO" },
+        { type: 1, freqMHz: 125.9, name: "INFORMATION ATIS" },
+        TWR,
+      ],
+      true,
+      line("standby Unicom", "123.500"),
+    ],
+    // The FIS on the field's frequency: the next.
+    [
+      [{ type: 3, freqMHz: 118.1, name: "INFORMATION" }, CTAF, TWR],
+      true,
+      line("standby CTAF", "122.800"),
+    ],
+    // A field's own station named INFORMATION, as a UK AFIS, active:
+    // the next FIS.
+    [
+      [
+        { type: 3, freqMHz: 123.5, name: "WELLESBOURNE INFORMATION" },
+        { type: 11, freqMHz: 124.6, name: "LONDON INFORMATION" },
+      ],
+      true,
+      fis("124.600", "LONDON INFORMATION"),
+    ],
+    // A US FSS named RADIO isn't a FIS: the Approach first.
+    [
+      [{ type: 11, freqMHz: 122.2, name: "MCALESTER RADIO" }, APP, TWR],
+      true,
+      line("standby Approach", "120.400"),
+    ],
+    // INFORMATION as a whole word only; none the radios don't tune,
+    // nor a recorded one, an AWOS or ASOS.
+    [
+      [
+        { type: 3, freqMHz: 123.5, name: "XINFORMATION" },
+        { type: 3, freqMHz: 123.6, name: "INFORMATIONX" },
+        { type: 11, freqMHz: 140, name: "FAR INFORMATION" },
+        { type: 12, freqMHz: 124.6, name: "AWOS INFORMATION" },
+        { type: 13, freqMHz: 124.7, name: "ASOS INFORMATION" },
+        APP,
+        TWR,
+      ],
+      true,
+      line("standby Approach", "120.400"),
+    ],
+    // VFR without a FIS or an Approach: the Departure radar before the
+    // Center.
+    [[CTR, DEP, TWR], true, line("standby Departure", "119.250")],
+    // The sim's name as it is but its spaces.
+    [
+      [{ type: 11, freqMHz: 124.6, name: " LONDON INFORMATION " }, TWR],
+      true,
+      fis("124.600", "LONDON INFORMATION"),
+    ],
+  ]) {
+    const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
+    await pollFor(g, Object.assign({}, NAV_ROUTE, { vfr }));
+    const lines = setupLines(g).filter((l) => l.startsWith("COM1 standby"));
+    assert.deepEqual(lines, [standby], JSON.stringify([frequencies, vfr]));
+    assert.deepEqual(unknownKeys(g), []);
+  }
+
+  // At a field without a Tower, its own station, not a FIS listed
+  // before it, on the active, the FIS on standby.
+  const own = await withCockpit(
+    {},
+    {
+      facilities: edaaWith([
+        { type: 3, freqMHz: 126.3, name: "POZNAN INFORMATION" },
+        { type: 3, freqMHz: 123.5, name: "XYZ RADIO" },
+      ]),
+    },
+  );
+  await pollFor(own, NAV_ROUTE);
+  assert.deepEqual(
+    setupLines(own).filter(
+      (l) => l.startsWith("COM1") && !l.includes(" receive "),
+    ),
+    [line("Unicom", "123.500"), fis("126.300", "POZNAN INFORMATION")],
+  );
 
   // A radar alone is never the first called: none.
   const radar = await withCockpit({}, { facilities: edaaWith([DEP, APP]) });
@@ -5885,6 +6080,49 @@ test("cockpit set-up: the departure's frequencies in the sim go to SkyDemonConne
   // A new flight forgets them.
   g.p.setup.reset();
   assert.equal(g.p.setup.freqs, "");
+});
+
+test("cockpit set-up: at a Tower with POZNAN INFORMATION, a FIS, for the area beyond it, as EPZG, COM1 to both, COM2 to guard", async () => {
+  // EPZG's frequencies in MSFS, as its log lists them: "Tower ZIELONA
+  // GORA 118.755, Unicom POZNAN INFORMATION 126.300"; the FIS on
+  // standby, VFR or not.
+  for (const vfr of [true, false]) {
+    const g = await withCockpit(
+      { "COM STANDBY FREQUENCY:2": 124.325 },
+      {
+        facilities: edaaWith([
+          { type: 6, freqMHz: 118.755, name: "ZIELONA GORA" },
+          { type: 3, freqMHz: 126.3, name: "POZNAN INFORMATION" },
+        ]),
+      },
+    );
+    await pollFor(g, Object.assign({}, NAV_ROUTE, { vfr }));
+    assert.deepEqual(comEvents(g), [
+      ["K:COM2_RADIO_SET_HZ", 121500000],
+      ["K:COM_RADIO_SET_HZ", 118755000],
+      ["K:COM_STBY_RADIO_SET_HZ", 126300000],
+    ]);
+    assert.equal(g.sim["COM ACTIVE FREQUENCY:1"], 118.755);
+    assert.equal(g.sim["COM STANDBY FREQUENCY:1"], 126.3);
+    assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 121.5);
+    assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 124.325);
+    assert.equal(
+      g.p.setup.freqs,
+      "EDAA's frequencies in the sim: Tower ZIELONA GORA 118.755, Unicom POZNAN INFORMATION 126.300",
+    );
+    assert.deepEqual(
+      setupLines(g).filter(
+        (l) => /^COM\d /.test(l) && !l.includes(" receive "),
+      ),
+      [
+        "COM2 guard 121.500",
+        "COM1 Tower 118.755: EDAA's, of the sim's airport data",
+        "COM1 standby FIS 126.300: EDAA's POZNAN INFORMATION, of the sim's airport data",
+        "COM2 standby not set: no ATIS in the sim's airport data",
+      ],
+    );
+    assert.deepEqual(unknownKeys(g), []);
+  }
 });
 
 test("cockpit set-up: COM2 to the departure ATIS, its standby to another of the airport's, by their names", async () => {
@@ -5988,27 +6226,28 @@ test("cockpit set-up: COM2 to the departure ATIS, its standby to another of the 
     );
   }
 
-  // No ATIS: COM2's active as it is, also on guard already, its standby
-  // to guard all the same.
+  // No ATIS: COM2's active to guard, its standby as it is.
   const none = await withCockpit(
-    { "COM ACTIVE FREQUENCY:2": 121.5 },
+    { "COM STANDBY FREQUENCY:2": 124.325 },
     { facilities: edaaWith([{ type: 6, freqMHz: 118.1, name: "TOWER" }]) },
   );
   await pollFor(none, NAV_ROUTE);
   assert.deepEqual(
     none.all.filter(([event]) => /^K:COM2_.*_HZ$/.test(event)),
-    [["K:COM2_STBY_RADIO_SET_HZ", 121500000]],
+    [["K:COM2_RADIO_SET_HZ", 121500000]],
   );
   assert.equal(none.sim["COM ACTIVE FREQUENCY:2"], 121.5);
+  assert.equal(none.sim["COM STANDBY FREQUENCY:2"], 124.325);
   assert.deepEqual(
     setupLines(none).filter(
       (l) => l.startsWith("COM2") && !l.includes(" receive "),
     ),
     [
-      "COM2 standby guard 121.500",
-      "COM2 active not set: no ATIS in the sim's airport data",
+      "COM2 guard 121.500",
+      "COM2 standby not set: no ATIS in the sim's airport data",
     ],
   );
+  assert.deepEqual(unknownKeys(none), []);
   // Without COM2: nothing of it.
   const one = await withCockpit(
     { "COM AVAILABLE:2": 0 },
@@ -6114,7 +6353,7 @@ test("cockpit set-up: COM2's standby is set again on a save again, as the others
     [["K:COM2_STBY_RADIO_SET_HZ", 127500000]],
   );
   assert.deepEqual(setupLines(g), [
-    "COM2 standby arrival ATIS 127.500: EDAA's, of the sim's airport data, changed in SkyDemon",
+    "COM2 standby arrival ATIS 127.500: EDAA's, of the sim's airport data, changed in the sim",
   ]);
 
   // The pilot set it since: it stays, which its line says.
@@ -6156,7 +6395,7 @@ test("cockpit set-up: COM2's standby on guard, and the receives, stay as set on 
   await pollFor(g, again(2, 5500));
   assert.deepEqual(g.all, [["K:COM2_STBY_RADIO_SET_HZ", 126030000]]);
   assert.deepEqual(setupLines(g), [
-    "COM2 standby arrival ATIS 126.030: EDAA's, of the sim's airport data, changed in SkyDemon",
+    "COM2 standby arrival ATIS 126.030: EDAA's, of the sim's airport data, changed in the sim",
   ]);
 
   // ... and back to guard once it is gone.
@@ -6165,8 +6404,485 @@ test("cockpit set-up: COM2's standby on guard, and the receives, stay as set on 
   await pollFor(g, again(3, 5500));
   assert.deepEqual(g.all, [["K:COM2_STBY_RADIO_SET_HZ", 121500000]]);
   assert.deepEqual(setupLines(g), [
-    "COM2 standby guard 121.500, changed in SkyDemon",
+    "COM2 standby guard 121.500, changed in the sim",
   ]);
+  assert.deepEqual(unknownKeys(g), []);
+});
+
+test("cockpit set-up: COM2's active on guard without an ATIS stays as set on a save again, until an ATIS comes or goes in the sim's data", async () => {
+  const frequencies = [{ type: 6, freqMHz: 118.1, name: "TOWER" }];
+  const g = await withCockpit(
+    { "COM STANDBY FREQUENCY:2": 124.325 },
+    { facilities: edaaWith(frequencies) },
+  );
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 121.5);
+  const again = (minutes) =>
+    Object.assign({}, NAV_ROUTE, {
+      id: "n" + minutes,
+      savedAt: NAV_ROUTE.savedAt + minutes * 60000,
+      points: NAV_ROUTE.points.map((p) =>
+        p.levelFt ? Object.assign({}, p, { levelFt: 5500 }) : p,
+      ),
+    });
+
+  // Saved again with another level: only that is set again.
+  g.all.length = 0;
+  await pollFor(g, again(1));
+  assert.deepEqual(g.all, [["K:AP_ALT_VAR_SET_ENGLISH", 5500]]);
+
+  // An ATIS in the sim's data since: the active goes to it, the standby
+  // to guard, as a set-up with it would.
+  frequencies.push({ type: 1, freqMHz: 126.03, name: "ATIS" });
+  g.all.length = 0;
+  await pollFor(g, again(2));
+  assert.deepEqual(g.all, [
+    ["K:COM2_RADIO_SET_HZ", 126030000],
+    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+  ]);
+  assert.deepEqual(setupLines(g), [
+    "COM2 ATIS 126.030: EDAA's, of the sim's airport data, changed in the sim",
+    "COM2 standby guard 121.500, changed in the sim",
+  ]);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 121.5);
+
+  // Gone again: guard on the active, also on the standby still.
+  frequencies.pop();
+  g.all.length = 0;
+  await pollFor(g, again(3));
+  assert.deepEqual(g.all, [["K:COM2_RADIO_SET_HZ", 121500000]]);
+  assert.deepEqual(setupLines(g), ["COM2 guard 121.500, changed in the sim"]);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 121.5);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 121.5);
+  // Not "nothing set": guard is the set again's part.
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set again: COM GUARD",
+  );
+
+  // And back: the ATIS on the active, guard on standby as it was.
+  frequencies.push({ type: 1, freqMHz: 126.03, name: "ATIS" });
+  g.all.length = 0;
+  await pollFor(g, again(4));
+  assert.deepEqual(g.all, [["K:COM2_RADIO_SET_HZ", 126030000]]);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 126.03);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 121.5);
+  assert.deepEqual(unknownKeys(g), []);
+});
+
+test("cockpit set-up: COM2's standby the pilot tuned stays on a save again that brings an ATIS onto its active", async () => {
+  const frequencies = [{ type: 6, freqMHz: 118.1, name: "TOWER" }];
+  const g = await withCockpit(
+    { "COM STANDBY FREQUENCY:2": 124.325 },
+    { facilities: edaaWith(frequencies) },
+  );
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 121.5);
+  g.sim["COM STANDBY FREQUENCY:2"] = 119.0;
+  frequencies.push({ type: 1, freqMHz: 126.03, name: "ATIS" });
+  g.all.length = 0;
+  await pollFor(
+    g,
+    Object.assign({}, NAV_ROUTE, {
+      id: "n1",
+      savedAt: NAV_ROUTE.savedAt + 60000,
+    }),
+  );
+  assert.deepEqual(g.all, [["K:COM2_RADIO_SET_HZ", 126030000]]);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 119.0);
+  assert.deepEqual(setupLines(g), [
+    "COM2 ATIS 126.030: EDAA's, of the sim's airport data, changed in the sim",
+    "COM2 STBY 119.000 stays, not set to 121.500: changed after the set-up",
+  ]);
+
+  // Saved again as it is: kept, neither set nor said again.
+  const said = setupLines(g);
+  const logged = g.scope.logged.log.length;
+  g.all.length = 0;
+  await pollFor(
+    g,
+    Object.assign({}, NAV_ROUTE, {
+      id: "n1b",
+      savedAt: NAV_ROUTE.savedAt + 90000,
+    }),
+  );
+  assert.deepEqual(g.all, []);
+  assert.deepEqual(setupLines(g), said);
+  assert.ok(
+    !g.scope.logged.log.slice(logged).some((l) => / stays, /.test(l)),
+    g.scope.logged.log.slice(logged).join("\n"),
+  );
+
+  // Kept as the pilot's: neither the ATIS going nor coming again sets it.
+  frequencies.pop();
+  g.all.length = 0;
+  await pollFor(
+    g,
+    Object.assign({}, NAV_ROUTE, {
+      id: "n2",
+      savedAt: NAV_ROUTE.savedAt + 120000,
+    }),
+  );
+  assert.deepEqual(g.all, [["K:COM2_RADIO_SET_HZ", 121500000]]);
+  frequencies.push({ type: 1, freqMHz: 126.03, name: "ATIS" });
+  g.all.length = 0;
+  await pollFor(
+    g,
+    Object.assign({}, NAV_ROUTE, {
+      id: "n3",
+      savedAt: NAV_ROUTE.savedAt + 180000,
+    }),
+  );
+  assert.deepEqual(g.all, [["K:COM2_RADIO_SET_HZ", 126030000]]);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 119.0);
+  assert.deepEqual(unknownKeys(g), []);
+});
+
+/** NAV_ROUTE saved again n minutes later, as it was. */
+function savedLater(n) {
+  return Object.assign({}, NAV_ROUTE, {
+    id: "s" + n,
+    savedAt: NAV_ROUTE.savedAt + n * 60000,
+  });
+}
+
+test("cockpit set-up: COM2's standby of guard the pilot tuned stays through saves again of the ATIS going and coming", async () => {
+  const frequencies = [
+    { type: 6, freqMHz: 118.1, name: "TOWER" },
+    { type: 1, freqMHz: 126.03, name: "ATIS" },
+  ];
+  const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 126.03);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 121.5);
+  g.sim["COM STANDBY FREQUENCY:2"] = 119.0;
+
+  // The ATIS gone: guard on the active; the pilot's standby stays,
+  // unsaid, as this one sets none.
+  frequencies.pop();
+  g.all.length = 0;
+  await pollFor(g, savedLater(1));
+  assert.deepEqual(g.all, [["K:COM2_RADIO_SET_HZ", 121500000]]);
+  assert.deepEqual(setupLines(g), ["COM2 guard 121.500, changed in the sim"]);
+
+  // Back: the ATIS on the active, the standby still the pilot's.
+  frequencies.push({ type: 1, freqMHz: 126.03, name: "ATIS" });
+  g.all.length = 0;
+  await pollFor(g, savedLater(2));
+  assert.deepEqual(g.all, [["K:COM2_RADIO_SET_HZ", 126030000]]);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 119.0);
+  assert.deepEqual(setupLines(g), [
+    "COM2 ATIS 126.030: EDAA's, of the sim's airport data, changed in the sim",
+  ]);
+  assert.deepEqual(unknownKeys(g), []);
+});
+
+test("cockpit set-up: a save again leaves COM2's active the pilot tuned, as the ATIS went from the sim's data, and its standby", async () => {
+  const frequencies = [
+    { type: 6, freqMHz: 118.1, name: "TOWER" },
+    { type: 1, freqMHz: 126.03, name: "ATIS" },
+  ];
+  const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 126.03);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 121.5);
+  g.sim["COM ACTIVE FREQUENCY:2"] = 119.0;
+  frequencies.pop();
+  g.all.length = 0;
+  await pollFor(g, savedLater(1));
+  // The active stays the pilot's, the standby on guard as it was.
+  assert.deepEqual(comEvents(g), []);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 119.0);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 121.5);
+  assert.deepEqual(setupLines(g), [
+    "COM2 119.000 stays, not set to 121.500: you changed it after the set-up",
+  ]);
+  assert.deepEqual(unknownKeys(g), []);
+});
+
+test("cockpit set-up: a save again sets a fresh standby that already reads as it would set it, not said to stay", async () => {
+  const frequencies = [{ type: 6, freqMHz: 118.1, name: "TOWER" }];
+  const g = await withCockpit(
+    { "COM STANDBY FREQUENCY:2": 124.325 },
+    { facilities: edaaWith(frequencies) },
+  );
+  await pollFor(g, NAV_ROUTE);
+  // Guard on the standby by the pilot too, then an ATIS.
+  g.sim["COM STANDBY FREQUENCY:2"] = 121.5;
+  frequencies.push({ type: 1, freqMHz: 126.03, name: "ATIS" });
+  g.all.length = 0;
+  await pollFor(g, savedLater(1));
+  assert.deepEqual(comEvents(g), [
+    ["K:COM2_RADIO_SET_HZ", 126030000],
+    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+  ]);
+  assert.deepEqual(setupLines(g), [
+    "COM2 ATIS 126.030: EDAA's, of the sim's airport data, changed in the sim",
+    "COM2 standby guard 121.500, changed in the sim",
+  ]);
+});
+
+test("cockpit set-up: a save again finds a radio already as it would set it, e.g. flipped by the pilot: set, not said to stay", async () => {
+  const frequencies = [
+    { type: 6, freqMHz: 118.1, name: "TOWER" },
+    { type: 1, freqMHz: 126.03, name: "ATIS" },
+  ];
+  const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
+  await pollFor(g, NAV_ROUTE);
+  // Flipped: guard active, the ATIS on standby.
+  g.sim["COM ACTIVE FREQUENCY:2"] = 121.5;
+  g.sim["COM STANDBY FREQUENCY:2"] = 126.03;
+  frequencies.pop();
+  g.all.length = 0;
+  await pollFor(g, savedLater(1));
+  assert.deepEqual(g.all, [["K:COM2_RADIO_SET_HZ", 121500000]]);
+  assert.deepEqual(setupLines(g), ["COM2 guard 121.500, changed in the sim"]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set again: COM GUARD",
+  );
+  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 126.03);
+  assert.deepEqual(unknownKeys(g), []);
+});
+
+// What each value of the set-up is read as, by its key.
+const SETUP_SIMVARS = {
+  alt: "AUTOPILOT ALTITUDE LOCK VAR:1",
+  hdg: "AUTOPILOT HEADING LOCK DIR:1",
+  crs1: "NAV OBS:1",
+  crs2: "NAV OBS:2",
+  com1: "COM ACTIVE FREQUENCY:1",
+  com1s: "COM STANDBY FREQUENCY:1",
+  com2: "COM ACTIVE FREQUENCY:2",
+  com2s: "COM STANDBY FREQUENCY:2",
+  nav1s: "NAV STANDBY FREQUENCY:1",
+  nav2s: "NAV STANDBY FREQUENCY:2",
+  adfs: "ADF STANDBY FREQUENCY:1",
+};
+
+test("cockpit set-up: a save again counts any value already as it would set it as set, not said to stay", async () => {
+  // EDAA's frequencies, and the route saved again by other VORs and an
+  // NDB, another first leg and level; its Delivery, Ground and ATIS
+  // changed in the sim since, and a second ATIS.
+  const frequencies = () => [
+    { type: 1, freqMHz: 123.13, name: "ATIS" },
+    { type: 7, freqMHz: 121.855, name: "DELIVERY" },
+    { type: 5, freqMHz: 121.9, name: "GROUND" },
+  ];
+  const others = [
+    Object.assign(fac("V", "MOR", 50.1, 7.3), { freqMHz: 113.5, type: 2 }),
+    Object.assign(fac("N", "XY", 50.1, 7.5), { freqMHz: 400 }),
+    Object.assign(fac("V", "ZZZ", 50.1, 7.7), { freqMHz: 111, type: 2 }),
+  ];
+  const saved = Object.assign({}, NAV_ROUTE, {
+    id: "n1",
+    savedAt: NAV_ROUTE.savedAt + 60000,
+    points: NAV_ROUTE.points.map((p, i) =>
+      i > 0 && i < 4 ? Object.assign({}, p, { lat: 50.1, levelFt: 5500 }) : p,
+    ),
+  });
+  const run = async (before) => {
+    const freqs = frequencies();
+    const g = await withCockpit(
+      { "COM STANDBY FREQUENCY:2": 124.325 },
+      { facilities: edaaWith(freqs).concat(others) },
+    );
+    await pollFor(g, NAV_ROUTE);
+    freqs.splice(
+      0,
+      3,
+      { type: 1, freqMHz: 123.33, name: "DEP ATIS" },
+      { type: 1, freqMHz: 126.03, name: "ARR ATIS" },
+      { type: 7, freqMHz: 121.755, name: "DELIVERY" },
+      { type: 5, freqMHz: 121.8, name: "GROUND" },
+    );
+    before(g);
+    g.all.length = 0;
+    await pollFor(g, saved);
+    return g;
+  };
+  // What it sets again, by key, each changed.
+  const all = await run(() => {});
+  const want = {};
+  for (const [key, name] of Object.entries(SETUP_SIMVARS)) {
+    want[key] = all.sim[name];
+  }
+  assert.deepEqual(want, {
+    alt: 5500,
+    hdg: 65,
+    crs1: 65,
+    crs2: 65,
+    com1: 121.755,
+    com1s: 121.8,
+    com2: 123.33,
+    com2s: 126.03,
+    nav1s: 113.5,
+    nav2s: 111,
+    adfs: 400,
+  });
+  const lines = setupLines(all);
+  assert.equal(lines.length, 11, lines.join("\n"));
+  // Each already as it would set it, e.g. by the pilot: set all the
+  // same, not said to stay.
+  for (const [key, value] of Object.entries(want)) {
+    const g = await run((t) => {
+      t.sim[SETUP_SIMVARS[key]] = value;
+    });
+    assert.deepEqual(
+      setupLines(g).filter((l) => / stays, /.test(l)),
+      [],
+      key,
+    );
+    assert.equal(setupLines(g).length, 11, key);
+    assert.equal(g.sim[SETUP_SIMVARS[key]], want[key], key);
+  }
+});
+
+test("cockpit set-up: a save again counts COM1 a step off what it sets as set only on a radio seen to round", async () => {
+  const run = async (rounds) => {
+    const frequencies = [
+      { type: 7, freqMHz: 121.705, name: "DELIVERY" },
+      { type: 6, freqMHz: 118.1, name: "TOWER" },
+    ];
+    const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
+    if (rounds) {
+      // A radio of 25 kHz channels, each time.
+      const taken = Object.getOwnPropertyDescriptor(
+        g.sim,
+        "K:COM_RADIO_SET_HZ",
+      ).set;
+      Object.defineProperty(g.sim, "K:COM_RADIO_SET_HZ", {
+        configurable: true,
+        set: (v) => {
+          taken(v);
+          g.sim["COM ACTIVE FREQUENCY:1"] =
+            Math.round(Math.round(v / 25000) * 25) / 1000;
+        },
+      });
+    }
+    await pollFor(g, NAV_ROUTE);
+    // Delivery's frequency changed in the sim since, the radio on the
+    // channel next to it.
+    frequencies[0] = { type: 7, freqMHz: 121.855, name: "DELIVERY" };
+    g.sim["COM ACTIVE FREQUENCY:1"] = 121.85;
+    g.all.length = 0;
+    await pollFor(g, savedLater(1));
+    return g;
+  };
+  // 25 kHz, as its read back showed: as set.
+  const coarse = await run(true);
+  assert.deepEqual(
+    comEvents(coarse).filter(([e]) => /^K:COM_RADIO/.test(e)),
+    [["K:COM_RADIO_SET_HZ", 121855000]],
+  );
+  assert.ok(
+    setupLines(coarse).includes(
+      "COM1 Delivery 121.855: EDAA's, of the sim's airport data, changed in the sim (taken as 121.850)",
+    ),
+    setupLines(coarse).join("\n"),
+  );
+  // 8.33 kHz: 121.850 is a channel of its own, the pilot's.
+  const fine = await run(false);
+  assert.deepEqual(
+    comEvents(fine).filter(([e]) => /^K:COM_RADIO/.test(e)),
+    [],
+  );
+  assert.equal(fine.sim["COM ACTIVE FREQUENCY:1"], 121.85);
+  assert.ok(
+    setupLines(fine).includes(
+      "COM1 121.850 stays, not set to 121.855: you changed it after the set-up",
+    ),
+    setupLines(fine).join("\n"),
+  );
+});
+
+test("cockpit set-up: a save again with only the rules changed in SkyDemon tunes COM1's standby anew, as SkyDemon's change", async () => {
+  const g = await withCockpit(
+    {},
+    {
+      facilities: edaaWith([
+        { type: 8, freqMHz: 120.4, name: "APPROACH" },
+        { type: 11, freqMHz: 124.4, name: "" },
+        { type: 6, freqMHz: 118.1, name: "TOWER" },
+      ]),
+    },
+  );
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:1"], 124.4);
+  // IFR now: the Approach before the FIS.
+  g.all.length = 0;
+  await pollFor(g, Object.assign(savedLater(1), { vfr: false }));
+  assert.deepEqual(
+    comEvents(g).filter(([e]) => /^K:COM_/.test(e)),
+    [["K:COM_STBY_RADIO_SET_HZ", 120400000]],
+  );
+  assert.ok(
+    setupLines(g).includes(
+      "COM1 standby Approach 120.400: EDAA's, of the sim's airport data, changed in SkyDemon",
+    ),
+    setupLines(g).join("\n"),
+  );
+  // VFR again: the FIS, SkyDemon's change too.
+  g.all.length = 0;
+  await pollFor(g, savedLater(2));
+  assert.ok(
+    setupLines(g).includes(
+      "COM1 standby FIS 124.400: EDAA's, of the sim's airport data, changed in SkyDemon",
+    ),
+    setupLines(g).join("\n"),
+  );
+  assert.deepEqual(unknownKeys(g), []);
+
+  // The rules and the ATIS changed: COM1's standby SkyDemon's, guard on
+  // COM2 the sim's.
+  const frequencies = [
+    { type: 1, freqMHz: 123.13, name: "ATIS" },
+    { type: 8, freqMHz: 120.4, name: "APPROACH" },
+    { type: 11, freqMHz: 124.4, name: "" },
+    { type: 6, freqMHz: 118.1, name: "TOWER" },
+  ];
+  const both = await withCockpit({}, { facilities: edaaWith(frequencies) });
+  await pollFor(both, NAV_ROUTE);
+  frequencies.shift();
+  await pollFor(both, Object.assign(savedLater(1), { vfr: false }));
+  assert.deepEqual(
+    setupLines(both).filter((l) => l.startsWith("COM")),
+    [
+      "COM2 guard 121.500, changed in the sim",
+      "COM1 standby Approach 120.400: EDAA's, of the sim's airport data, changed in SkyDemon",
+    ],
+  );
+});
+
+test("cockpit set-up: a save again that changes COM1 twice compares a new standby with what the one before read back", async () => {
+  const frequencies = [{ type: 6, freqMHz: 118.1, name: "TOWER" }];
+  const g = await withCockpit(
+    { "COM STANDBY FREQUENCY:1": 124.85 },
+    { facilities: edaaWith(frequencies) },
+  );
+  await pollFor(g, NAV_ROUTE);
+  // A new Tower frequency, nothing next: COM1 alone.
+  frequencies[0] = { type: 6, freqMHz: 118.2, name: "TOWER" };
+  g.all.length = 0;
+  await pollFor(g, savedLater(1));
+  assert.deepEqual(
+    comEvents(g).filter(([e]) => /^K:COM_/.test(e)),
+    [["K:COM_RADIO_SET_HZ", 118200000]],
+  );
+  // Again, with a Departure radar now: its standby goes in, as it reads
+  // as at that save's read back.
+  frequencies[0] = { type: 6, freqMHz: 118.3, name: "TOWER" };
+  frequencies.push({ type: 9, freqMHz: 119.25, name: "DEPARTURE" });
+  g.all.length = 0;
+  await pollFor(g, savedLater(2));
+  assert.deepEqual(
+    comEvents(g).filter(([e]) => /^K:COM_/.test(e)),
+    [
+      ["K:COM_RADIO_SET_HZ", 118300000],
+      ["K:COM_STBY_RADIO_SET_HZ", 119250000],
+    ],
+  );
+  assert.equal(g.sim["COM STANDBY FREQUENCY:1"], 119.25);
   assert.deepEqual(unknownKeys(g), []);
 });
 
@@ -6196,7 +6912,7 @@ test("cockpit set-up: without the departure at the set-up, a save again that fin
       l.startsWith("COM frequencies of the departure not set: "),
     ),
   );
-  assert.deepEqual(comEvents(g), [["K:COM2_STBY_RADIO_SET_HZ", 121500000]]);
+  assert.deepEqual(comEvents(g), [["K:COM2_RADIO_SET_HZ", 121500000]]);
 
   // Saved again with another level, the airport found now: only the
   // level is set again, guard stays.
@@ -6213,7 +6929,7 @@ test("cockpit set-up: without the departure at the set-up, a save again that fin
     }),
   );
   assert.deepEqual(g.all, [["K:AP_ALT_VAR_SET_ENGLISH", 5500]]);
-  assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 121.5);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 121.5);
   assert.deepEqual(unknownKeys(g), []);
 });
 
@@ -6911,7 +7627,7 @@ test("cockpit set-up: the late read again leaves a radio flipped where the set-u
     return fn;
   };
   // At a field of a Tower only: COM1's active to it, no standby; no
-  // ATIS, so COM2's standby to guard, its active as it is.
+  // ATIS, so COM2's active to guard, its standby as it is.
   const cockpit = async () => {
     const g = await withCockpit(
       {
@@ -6939,21 +7655,21 @@ test("cockpit set-up: the late read again leaves a radio flipped where the set-u
   // Both flipped by the pilot: theirs, only logged.
   const g = await cockpit();
   assert.deepEqual(plain(coms(g)), [
-    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+    ["K:COM2_RADIO_SET_HZ", 121500000],
     ["K:COM_RADIO_SET_HZ", 118100000],
   ]);
   const done = g.p.setupDone;
   const logged = g.scope.logged.log.length;
   g.sim["COM ACTIVE FREQUENCY:1"] = 119.25;
   g.sim["COM STANDBY FREQUENCY:1"] = 118.1;
-  g.sim["COM ACTIVE FREQUENCY:2"] = 121.5;
-  g.sim["COM STANDBY FREQUENCY:2"] = 126.03;
+  g.sim["COM ACTIVE FREQUENCY:2"] = 124.325;
+  g.sim["COM STANDBY FREQUENCY:2"] = 121.5;
   next(50000)();
   await settle();
   assert.equal(coms(g).length, 2);
   assert.equal(g.p.setupDone, done);
   assert.deepEqual(g.scope.logged.log.slice(logged), [
-    "[SkyDemonConnect] cockpit set-up: COM2 STBY at 126.030, flipped after it was set: left as the pilot's",
+    "[SkyDemonConnect] cockpit set-up: COM2 at 124.325, flipped after it was set: left as the pilot's",
     "[SkyDemonConnect] cockpit set-up: COM1 at 119.250, flipped after it was set: left as the pilot's",
   ]);
 
@@ -6992,13 +7708,117 @@ test("cockpit set-up: the late read again leaves a radio flipped where the set-u
   // Put back by a GTN, the other side not as set: set again.
   const h = await cockpit();
   h.sim["COM ACTIVE FREQUENCY:1"] = 124.85;
-  h.sim["COM STANDBY FREQUENCY:2"] = 124.325;
+  h.sim["COM ACTIVE FREQUENCY:2"] = 126.03;
   next(50000)();
   await settle();
   assert.deepEqual(plain(coms(h).slice(2)), [
-    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+    ["K:COM2_RADIO_SET_HZ", 121500000],
     ["K:COM_RADIO_SET_HZ", 118100000],
   ]);
+
+  // Guard tuned away from, the standby as it was: maybe the pilot's, not
+  // set again.
+  const m = await cockpit();
+  const before = m.scope.logged.log.length;
+  m.sim["COM ACTIVE FREQUENCY:2"] = 119.0;
+  next(50000)();
+  await settle();
+  assert.equal(coms(m).length, 2);
+  assert.equal(m.sim["COM ACTIVE FREQUENCY:2"], 119.0);
+  assert.deepEqual(m.scope.logged.log.slice(before), [
+    "[SkyDemonConnect] cockpit set-up: COM2 changed to 119.000 after it was set, not set again: not the aircraft's own, maybe the pilot's",
+  ]);
+  assert.deepEqual(unknownKeys(m), []);
+});
+
+test("cockpit set-up: guard goes on COM2's active also where its standby holds guard already, left as it is", async () => {
+  for (const active of [124.325, 0, 121.5]) {
+    const g = await withCockpit(
+      { "COM ACTIVE FREQUENCY:2": active, "COM STANDBY FREQUENCY:2": 121.5 },
+      { facilities: edaaWith([{ type: 6, freqMHz: 118.1, name: "TOWER" }]) },
+    );
+    await pollFor(g, NAV_ROUTE);
+    assert.deepEqual(
+      comEvents(g).filter(([e]) => /^K:COM2_/.test(e)),
+      [["K:COM2_RADIO_SET_HZ", 121500000]],
+    );
+    assert.equal(g.sim["COM ACTIVE FREQUENCY:2"], 121.5);
+    assert.equal(g.sim["COM STANDBY FREQUENCY:2"], 121.5);
+    assert.deepEqual(
+      setupLines(g).filter(
+        (l) => l.startsWith("COM2") && !l.includes(" receive "),
+      ),
+      [
+        "COM2 guard 121.500",
+        "COM2 standby not set: no ATIS in the sim's airport data",
+      ],
+    );
+    assert.deepEqual(unknownKeys(g), []);
+  }
+});
+
+test("cockpit set-up: a frequency the late read again sets again after a GTN put its own back says how the radio took it", async () => {
+  const caught = {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        return setImmediate(fn);
+      }
+      if (ms === 10000 || ms === 50000) {
+        caught[ms] = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const next = (ms) => {
+    const fn = caught[ms];
+    delete caught[ms];
+    return fn;
+  };
+  const g = await withCockpit(
+    {
+      "COM ACTIVE FREQUENCY:1": 124.85,
+      "NAV AVAILABLE:1": 0,
+      "NAV AVAILABLE:2": 0,
+      "ADF AVAILABLE:1": 0,
+    },
+    {
+      clock,
+      facilities: edaaWith([{ type: 6, freqMHz: 118.105, name: "TOWER" }]),
+    },
+  );
+  // A radio of 25 kHz channels, each time.
+  const taken = Object.getOwnPropertyDescriptor(
+    g.sim,
+    "K:COM_RADIO_SET_HZ",
+  ).set;
+  Object.defineProperty(g.sim, "K:COM_RADIO_SET_HZ", {
+    configurable: true,
+    set: (v) => {
+      taken(v);
+      g.sim["COM ACTIVE FREQUENCY:1"] =
+        Math.round(Math.round(v / 25000) * 25) / 1000;
+    },
+  });
+  await pollFor(g, NAV_ROUTE);
+  next(10000)();
+  await settle();
+  const line =
+    "COM1 Tower 118.105: EDAA's, of the sim's airport data (taken as 118.100)";
+  assert.ok(setupLines(g).includes(line), setupLines(g).join("\n"));
+  g.sim["COM ACTIVE FREQUENCY:1"] = 124.85;
+  next(50000)();
+  await settle();
+  next(10000)();
+  await settle();
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:1"], 118.1);
+  assert.ok(
+    setupLines(g).includes(
+      line + " (set again after the aircraft put back 124.850)",
+    ),
+    setupLines(g).join("\n"),
+  );
 });
 
 test("cockpit set-up: one read again that can't be said is logged, not left unhandled", async () => {

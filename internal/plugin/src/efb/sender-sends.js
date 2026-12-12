@@ -537,7 +537,7 @@
           const at = zuluNow();
           if (!this.route || this.route.id === told.route.id) {
             this.showSetup(
-              setupText(told.parts, told.failed, at, told.again),
+              setupText(told.parts, told.failed, at, told.again, told.sim),
               told.lines,
               told.route.id,
               told.failed.length > 0,
@@ -553,7 +553,13 @@
                 this.setupShownFor === later.route.id
               ) {
                 this.showSetup(
-                  setupText(later.parts, later.failed, at, later.again),
+                  setupText(
+                    later.parts,
+                    later.failed,
+                    at,
+                    later.again,
+                    later.sim,
+                  ),
                   later.lines,
                   later.route.id,
                   later.failed.length > 0,

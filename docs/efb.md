@@ -503,17 +503,29 @@ for it, once a flight, and anew with each tap on the EFB app's
    the route's first point:
    - COM1's active frequency to the first you call there: its Delivery,
      else its Apron, else its Ground, else its Tower, else, at a field
-     without a tower, its CTAF, else its Unicom, e.g. `COM ATIS/TWR` on
-     the MFD at an airport with a Tower but neither Delivery nor Ground.
-     Its standby to the next of these you call on another frequency,
-     then, at an airport with a Tower, CTAF or Unicom, its Departure
-     radar, then its Approach, e.g. Ground after Delivery, the Tower
-     after Ground, the Departure radar after the Tower. An Apron, as at
-     EDDM or EDDB, is a Ground that MSFS's data names so, e.g. `APRON`,
-     but not also Ground, e.g. `GROUND/APRON`, which is the Ground: the
-     Apron after Delivery, Ground after the Apron. Of several of a
-     kind, e.g. two Towers, it takes the first in MSFS's data; the log
-     lists them all, see
+     without a tower, its CTAF, else its Unicom, the first of these
+     that isn't a FIS, else the first, e.g. `COM ATIS/TWR` on the MFD
+     at an airport with a Tower but neither Delivery nor Ground. Its
+     standby to the next of these you call on another frequency, then,
+     at an airport with a Tower, CTAF or Unicom, whom you call once out
+     of its zone: on a VFR route its FIS, then its Approach, its
+     Departure radar and its Center; on an IFR or mixed (IFR and VFR)
+     route its Departure radar, its Approach, its Center and its FIS;
+     then its CTAF, and last its Unicom. E.g. Ground after Delivery, the
+     Tower after Ground, or, as at EPZG, its FIS `POZNAN INFORMATION`
+     after the Tower: "COM1 standby FIS 126.300: EPZG's POZNAN
+     INFORMATION, of the sim's airport data". A FIS, the flight
+     information service, is a frequency MSFS's data names with the
+     whole word `INFORMATION`, but an ATIS, AWOS or ASOS, or is of the
+     kind FSS, but a US one named `RADIO`, e.g. `MCALESTER RADIO`; a
+     field's own station named `INFO`, e.g. `INGOLSTADT INFO`, isn't
+     one. Where the field's own is named `INFORMATION`, as a UK AFIS,
+     e.g. `WELLESBOURNE INFORMATION`, the next FIS goes on standby, e.g.
+     `LONDON INFORMATION`. An Apron, as at EDDM or EDDB, is a Ground
+     that MSFS's data names so, e.g. `APRON`, but not also Ground, e.g.
+     `GROUND/APRON`, which is the Ground: the Apron after Delivery,
+     Ground after the Apron. Of several of a kind, e.g. two Towers, it
+     takes the first in MSFS's data; the log lists them all, see
      [Troubleshooting](troubleshooting.md#the-cockpit-set-up-in-the-log).
    - COM2's active frequency to the departure ATIS, else the first ATIS
      not named an arrival's, else the arrival ATIS, and its standby to
@@ -521,8 +533,11 @@ for it, once a flight, and anew with each tap on the EFB app's
      names in MSFS's data tell them apart, e.g. `ATIS DEP` or
      `ARR ATIS`. Without another ATIS, as at EDDM, its standby goes to
      the guard frequency, "COM2 standby guard 121.500"; without any
-     ATIS, or without that airport, its active frequency stays as it is,
-     its standby to guard all the same.
+     ATIS, or without that airport, its active frequency goes to guard
+     instead, "COM2 guard 121.500", and its standby stays as it is, also
+     where it holds guard already, e.g. of an earlier flight: guard then
+     shows on both sides. The MFD shows it as `COM GUARD`, e.g.
+     `COM GUARD/TWR`.
    - COM1's standby without a next frequency stays as it is.
    - Each COM radio's receive on, so that you hear both, also without an
      airport there, e.g. "COM2 receive on": where the audio panel's
@@ -591,23 +606,33 @@ The status line tapped, in flight.
   start, before the flight, e.g. with another level, sets again what it
   changed of the set-up: the autopilot's altitude to the new level, the
   heading bug and courses to a new first leg, NAV and ADF standby to a
-  new first VOR or NDB, each only where the aircraft still holds what
-  the set-up put there or, of one it didn't take, what it held then; one
-  you changed since stays, e.g. "ALT 9000 stays, not set to 11000: you
-  changed it after the set-up", and so does one it didn't take that
-  changed since, which the aircraft may have done itself: "…: changed
-  after the set-up". It waits as the set-up does, for the
-  set-up to have run, the switch on, and the aircraft on the ground at
-  the start, not taxiing, and is given up once the aircraft has flown;
-  one saved again meanwhile goes after it. It reads back, and once more
-  10 seconds later. Its lines say so, e.g. "Autopilot altitude FL110:
-  the route's filed level, changed in SkyDemon", and so does the status
-  line, e.g.
-  `Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110`, and the
+  new first VOR or NDB. It also sets again the COM frequencies where
+  MSFS's data of the airport changed since, e.g. "COM2 standby guard
+  121.500, changed in the sim" as an ATIS came, and COM1's standby where
+  the route's rules changed, VFR or not, which order it, e.g. "COM1
+  standby Approach 120.400: …, changed in SkyDemon". Each goes in only
+  where the aircraft still holds what the set-up put there, or, of one
+  it didn't take, what it held then; a COM radio's standby the set-up
+  didn't set only where it holds what it held at the last read back. Any
+  value that already holds what it would set, also as the aircraft
+  rounds it, e.g. a radio you flipped or an altitude you set, counts as
+  set. One you changed since stays, e.g. "ALT 9000 stays, not set to
+  11000: you changed it after the set-up", and so does one it didn't
+  take, or a COM standby, that changed since, which the aircraft may
+  have done itself: "…: changed after the set-up". It waits as the
+  set-up does, for the set-up to have run, the switch on, and the
+  aircraft on the ground at the start, not taxiing, and is given up once
+  the aircraft has flown; one saved again meanwhile goes after it. It
+  reads back, and once more 10 seconds later. Its lines say so, e.g.
+  "Autopilot altitude FL110: the route's filed level, changed in
+  SkyDemon", and so does the status line, e.g.
+  `Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110`, or, of
+  the COM frequencies alone,
+  `Cockpit set again 14:40Z (changed in the sim): COM GUARD`, and the
   MFD, `SkyDemonConnect: Cockpit set again: ALT FL110`; where you
-  changed all it would set again, `Cockpit set again: nothing set`. The
-  fuel and payload load again as [Fuel and payload](#fuel-and-payload)
-  says.
+  changed all it would set again, or it set only a standby, which the
+  summary doesn't name, `Cockpit set again: nothing set`. The fuel and
+  payload load again as [Fuel and payload](#fuel-and-payload) says.
 - <a id="anew-with-a-tap"></a>**Anew with a tap:** **Send to avionics**
   or **Send again** in the EFB app sends the route, and once it is
   handed to the avionics sets up the cockpit for it anew where it can:
@@ -837,7 +862,7 @@ and the line of the fuel and payload says so instead, in amber, with
 `Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
 Fuel in assumed litres isn't compared.
 
-<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
+<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM GUARD/CTAF; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.

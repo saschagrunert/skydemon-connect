@@ -328,7 +328,8 @@ from the EFB:
   holds what the set-up put there or, of one not taken, what it held
   then. At an airport without Delivery and Ground in MSFS's data, COM1
   goes to its Tower, else, at a field without one, its CTAF or Unicom,
-  and its standby to the next you call, e.g. the Departure radar. It
+  and its standby to the next you call, e.g. the FIS on a VFR route,
+  the Departure radar on an IFR one. It
   waits for the avionics' power as MSFS tells it, which one of its own
   electrical system may not tell: the status line then says what it
   waits for, and the log too, with what MSFS's power signals say, e.g.

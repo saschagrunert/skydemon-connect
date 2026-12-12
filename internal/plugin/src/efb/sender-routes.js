@@ -471,7 +471,7 @@
           "The " +
             avionics +
             ": " +
-            pluginSetupText(lines[0], this.setupDoneAt),
+            pluginSetupText(lines[0], this.setupDoneAt, lines.slice(1)),
           lines.slice(1),
           null,
           pluginSetupWarn(lines[0], lines.slice(1)),

@@ -69,15 +69,17 @@
    * as SetupTold has them, all of them, not shortened as for the MFD:
    * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, fuel
    * and payload"; with again, of a set again, see CockpitSetup.again,
-   * e.g. "Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110".
+   * e.g. "Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110",
+   * with sim, of the sim's airport data alone, "(changed in the sim)".
    * @param {[string, string][]} parts
    * @param {string[]} failed
    * @param {string} at
    * @param {boolean} [again]
+   * @param {boolean} [sim]
    */
-  function setupText(parts, failed, at, again) {
+  function setupText(parts, failed, at, again, sim) {
     if (again) {
-      return setupText(parts, failed, at + " (changed in SkyDemon)").replace(
+      return setupText(parts, failed, at + againCause(sim)).replace(
         /^Cockpit set(?:-up)?/,
         "Cockpit set again",
       );
@@ -106,22 +108,47 @@
   }
 
   /**
+   * Why a set again set again, as the status line says it, see
+   * setupText: sim, of the sim's airport data alone.
+   * @param {boolean} [sim]
+   */
+  function againCause(sim) {
+    return sim ? " (changed in the sim)" : " (changed in SkyDemon)";
+  }
+
+  /**
    * What a route plugin's cockpit set-up did, its MFD's line, summary,
    * see setupSummary, as the status line says it, seen at, e.g. 14:32Z:
-   * as setupText, but of the parts the MFD's line kept.
+   * as setupText, but of the parts the MFD's line kept, a set again of
+   * the COM radios' alone of the sim's airport data, unless one of its
+   * lines says it changed in SkyDemon, e.g. as the route's rules did.
+   * @param {string} summary
+   * @param {string} at
+   * @param {string[]} [lines]
    */
-  function pluginSetupText(summary, at) {
+  function pluginSetupText(summary, at, lines) {
     const load = (text) =>
       text.replace(/\b(?:FUEL\/PAYLOAD|LOAD)\b/g, "fuel and payload");
     const set = "Cockpit set: ";
     const notTaken = "Cockpit set-up not taken: ";
     const again = "Cockpit set again";
     if (summary.startsWith(again)) {
+      // As simOnly has it, of the summary's names.
+      const items = summary
+        .slice(again.length)
+        .split(/[:;,]/)
+        .map((x) => x.replace(/^\s*(?:not taken\s*)?/, ""))
+        .filter((x) => x);
       return pluginSetupText(
         summary
           .replace(/^Cockpit set again; (?=not taken: )/, "Cockpit set-up ")
           .replace(again, "Cockpit set"),
-        at + " (changed in SkyDemon)",
+        at +
+          againCause(
+            items.length > 0 &&
+              items.every((x) => /^COM/.test(x)) &&
+              !(lines || []).some((l) => l.includes(", changed in SkyDemon")),
+          ),
       ).replace(/^Cockpit set(?:-up)?/, again);
     }
     if (summary.startsWith(set)) {

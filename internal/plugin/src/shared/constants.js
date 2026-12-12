@@ -94,9 +94,6 @@
   // minute of the set-up.
   const SETUP_RECHECK_MS = 10000;
   const SETUP_LATE_RECHECK_MS = 60000;
-  // The note of a line of the cockpit set-up's on a value set again by
-  // its read again, which one set again later replaces.
-  const SET_AGAIN_NOTE = / \(set again after the aircraft [^)]*\)/;
   // The preselector of index 1, which the key event sets without one.
   const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
   // Black Square's Bonanza's KAS 297B altitude selector doesn't take the
@@ -160,7 +157,8 @@
   const FREQ_TOLERANCE_MHZ = 0.004;
   const ADF_TOLERANCE_KHZ = 0.25;
   // The guard frequency, the emergency one, in MHz: COM2's standby where
-  // the departure has no second ATIS, see frequencySteps.
+  // the departure has no second ATIS, its active where it has none or
+  // without a known departure airport, see frequencySteps.
   const GUARD_MHZ = 121.5;
   // An altimeter read back this close to the sim's sea-level pressure, in
   // hPa, took QNH: see qnhSteps.
