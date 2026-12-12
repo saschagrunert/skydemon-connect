@@ -12,7 +12,8 @@ It asks for what helps most:
 - the SkyDemonConnect version, shown at the top of the tray menu;
 - `SkyDemonConnect.log`, from **Open log** in the tray menu, right after
   the problem. Each start writes a new one and keeps the one before as
-  `SkyDemonConnect.previous.log`. If SkyDemonConnect stopped
+  `SkyDemonConnect.previous.log`, and the one before that as
+  `SkyDemonConnect.previous-2.log`. If SkyDemonConnect stopped
   unexpectedly, also `SkyDemonConnect.crash.log` from the same folder,
   which a balloon names;
 - the MSFS version, and whether it is from the Microsoft Store or Steam;

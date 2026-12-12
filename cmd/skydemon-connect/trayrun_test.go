@@ -20,18 +20,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
-// readOwnLog reads the log of this process's own in dir.
-func readOwnLog(t *testing.T, dir string) string {
-	t.Helper()
-
-	b, err := os.ReadFile(logfile.Own(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return string(b)
-}
-
 // The tray gets the running feed's parts, and what the app was started
 // with.
 func TestTrayOptions(t *testing.T) {
@@ -299,7 +287,7 @@ func TestRunTrayHandsOver(t *testing.T) {
 // A new version whose old one doesn't start takes the single-instance
 // mutex again and goes on, with its log open again, which says why. If
 // another copy took the mutex meanwhile, it ends for that one, saying so
-// in a log of its own, and leaves the log, that copy's now, alone.
+// in logfile.Other, and leaves the log, that copy's now, alone.
 func TestRunTrayHandBackFails(t *testing.T) {
 	t.Parallel()
 
@@ -359,16 +347,17 @@ func TestRunTrayHandBackFails(t *testing.T) {
 		}
 
 		_, err := os.Stat(filepath.Join(dir, logfile.Name))
-		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(readOwnLog(t, dir),
-			"and another copy started meanwhile; this copy ends") {
-			t.Errorf("not retaken: log %v", err)
+
+		got := testutil.ReadFile(t, dir, logfile.Other)
+		if !errors.Is(err, os.ErrNotExist) ||
+			!strings.Contains(got, "and another copy started meanwhile; this copy ends") {
+			t.Errorf("not retaken: log %v\n%s", err, got)
 		}
 	}
 }
 
 // A copy started while another installs an update ends before it opens
-// the log, which would move the installer's aside: a log of its own says
-// why.
+// the log, which would move the installer's aside, and writes none.
 func TestRunTrayGivesWay(t *testing.T) {
 	t.Parallel()
 
@@ -387,10 +376,10 @@ func TestRunTrayGivesWay(t *testing.T) {
 
 	code := runTrayWith(flags(t, "-auto"), exe, env)
 
-	if code != 0 || testutil.ReadFile(t, dir, logfile.Name) != "the installer's\n" ||
-		testutil.ReadFile(t, dir, logfile.Previous) != "" ||
-		!strings.Contains(readOwnLog(t, dir), "process 42 installs v1.1.0 right now") {
-		t.Errorf("code %d", code)
+	entries, err := os.ReadDir(dir)
+	if code != 0 || err != nil || len(entries) != 1 ||
+		testutil.ReadFile(t, dir, logfile.Name) != "the installer's\n" {
+		t.Errorf("code %d, files %v, %v", code, entries, err)
 	}
 }
 

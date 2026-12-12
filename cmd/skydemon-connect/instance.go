@@ -23,18 +23,18 @@ type msfsProcess interface {
 
 // closedMeanwhile reports whether MSFS, which started this copy with
 // -auto, closed already, e.g. while the start waited for another copy,
-// and logs that to a log of the copy's own in the first of dirs it can:
-// starting would replace the log, update the plugin and show the icon,
-// only to quit.
+// and logs that as logfile.Other in the first of dirs it can: starting
+// would move the log aside, update the plugin and show the icon, only to
+// quit.
 func closedMeanwhile(c *config, dirs ...string) bool {
 	if !c.auto || c.msfs == nil || !c.msfs.Exited() {
 		return false
 	}
 
 	if c.waited == 0 {
-		logfile.Ownf(dirs, "SkyDemonConnect %s: MSFS closed before the start; exiting", version)
+		logfile.Writef(dirs, "SkyDemonConnect %s: MSFS closed before the start; exiting", version)
 	} else {
-		logfile.Ownf(dirs, "SkyDemonConnect %s: MSFS closed while waiting %v for another "+
+		logfile.Writef(dirs, "SkyDemonConnect %s: MSFS closed while waiting %v for another "+
 			"copy; exiting", version, c.waited.Round(time.Second))
 	}
 

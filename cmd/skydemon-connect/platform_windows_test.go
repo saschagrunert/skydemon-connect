@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -88,26 +89,6 @@ func TestLogDirs(t *testing.T) {
 	}
 }
 
-// A start by MSFS that finds another copy still running says so in a log
-// of its own next to the exe, with whether it asked that copy to quit.
-func TestLogAlreadyRunning(t *testing.T) {
-	t.Parallel()
-
-	for _, asked := range []bool{false, true} {
-		dir := t.TempDir()
-		writeFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "MZ"})
-
-		logAlreadyRunning(filepath.Join(dir, "SkyDemonConnect.exe"), 15*time.Second, asked)
-
-		got := readOwnLog(t, dir)
-		if !strings.Contains(got, "another copy") ||
-			!strings.Contains(got, "is running after waiting 15s; exiting") ||
-			strings.Contains(got, "asked to quit") != asked {
-			t.Errorf("asked %v: log %q", asked, got)
-		}
-	}
-}
-
 // A start by MSFS that can't start logs why next to the exe, instead of a
 // box that would wait unseen.
 func TestNotStartedLogged(t *testing.T) {
@@ -118,7 +99,8 @@ func TestNotStartedLogged(t *testing.T) {
 
 	notStarted(tempDirText, true, filepath.Join(dir, "SkyDemonConnect.exe"))
 
-	if got := readOwnLog(t, dir); !strings.Contains(got, "not started: "+tempDirText) {
+	if got := testutil.ReadFile(t, dir, logfile.Other); !strings.Contains(got,
+		"not started: "+tempDirText) {
 		t.Errorf("log %q", got)
 	}
 }

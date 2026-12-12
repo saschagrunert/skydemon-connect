@@ -7,12 +7,14 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -98,6 +100,245 @@ func TestOpenLog(t *testing.T) {
 	}
 }
 
+// Each start keeps the logs of the two runs before, as Previous and
+// Older, and drops the one before them; nothing else in the folder.
+func TestOpenLogKeepsThree(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	others := map[string]string{
+		"notes.txt": "mine\n", "SkyDemonConnect.123.log": "another copy's\n", Crash: "a crash\n",
+		Other: "a copy that ended at once\n",
+	}
+	writeLogs(t, dir, others)
+
+	run := func(n int) string { return fmt.Sprintf(" run %d\n", n) }
+
+	for n := 1; n <= 4; n++ {
+		writeLog(t, dir, strings.TrimSpace(run(n)))
+
+		for name, of := range map[string]int{Name: n, Previous: n - 1, Older: n - 2} {
+			got := testutil.ReadFile(t, dir, name)
+			if of >= 1 && !strings.HasSuffix(got, run(of)) || of < 1 && got != "" {
+				t.Errorf("start %d: %s %q, want run %d's", n, name, got, of)
+			}
+		}
+	}
+
+	got := dirLogs(t, dir)
+	for name := range others {
+		if got[name] != others[name] {
+			t.Errorf("%s %q, want %q", name, got[name], others[name])
+		}
+
+		delete(got, name)
+	}
+
+	if names := slices.Sorted(maps.Keys(got)); !slices.Equal(names,
+		[]string{Name, Older, Previous}) {
+		t.Errorf("logs %q", names)
+	}
+
+	if strings.Contains(fmt.Sprint(got), run(1)) {
+		t.Errorf("the first run's log kept: %q", got)
+	}
+}
+
+// Previous moves on to Older before the log moves to Previous: should
+// Older be held open, the log replaces Previous, as before Older was
+// kept; should Previous, both stay, and the log is busy, also when Windows
+// refuses the log's move onto it as denied; in a folder this user may not
+// change, it isn't. A busy log, or a start ended between the moves,
+// leaves Previous moved on early: the next start keeps the last three
+// runs all the same. Without a log, nothing moves.
+func TestRotate(t *testing.T) {
+	t.Parallel()
+
+	const (
+		last   = "the run before\n"
+		second = "two runs ago\n"
+		third  = "three runs ago\n"
+	)
+
+	three := map[string]string{Name: last, Previous: second, Older: third}
+	renamed := func(string) func(string, string) error { return os.Rename }
+	// denied refuses the log's move, as of another user's log.
+	denied := func(dir string) func(string, string) error {
+		return func(from, dest string) error {
+			if from == filepath.Join(dir, Name) {
+				return &os.LinkError{Op: "rename", Old: from, New: dest, Err: os.ErrPermission}
+			}
+
+			return os.Rename(from, dest)
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		before map[string]string
+		in     func(dir string) func(from, to string) error
+		want   map[string]string
+		// busy is the file the busy error is of, "" if not busy.
+		busy    string
+		rotated bool
+		// next is what the start after leaves, nil for none.
+		next map[string]string
+	}{
+		{
+			"older held", three,
+			func(dir string) func(string, string) error {
+				return heldOpen(filepath.Join(dir, Older))
+			},
+			map[string]string{Name: "", Previous: last, Older: third},
+			"", true, nil,
+		},
+		{
+			"previous held", three,
+			func(dir string) func(string, string) error {
+				return heldOpen(filepath.Join(dir, Previous))
+			},
+			three, Name, false, nil,
+		},
+		{
+			"previous held, the log's move denied", three,
+			func(dir string) func(string, string) error {
+				held := heldOpen(filepath.Join(dir, Previous))
+
+				return func(from, dest string) error {
+					if from == filepath.Join(dir, Name) {
+						return &os.LinkError{Op: "rename", Old: from, New: dest, Err: os.ErrPermission}
+					}
+
+					return held(from, dest)
+				}
+			},
+			three, Previous, false, nil,
+		},
+		{
+			"not permitted", three,
+			func(string) func(string, string) error {
+				return func(from, dest string) error {
+					return &os.LinkError{Op: "rename", Old: from, New: dest, Err: os.ErrPermission}
+				}
+			},
+			three, "-", false, nil,
+		},
+		{
+			"the log's move denied", three, denied,
+			map[string]string{Name: last, Older: second},
+			"-", false, nil,
+		},
+		{
+			"no previous, the log's move denied",
+			map[string]string{Name: last, Older: third},
+			denied,
+			map[string]string{Name: last, Older: third},
+			"-", false, nil,
+		},
+		{
+			"log busy", three,
+			func(dir string) func(string, string) error {
+				return heldOpen(filepath.Join(dir, Name))
+			},
+			map[string]string{Name: last, Older: second},
+			Name, false,
+			map[string]string{Name: "", Previous: last, Older: second},
+		},
+		{
+			"ended between the moves",
+			map[string]string{Name: last, Older: second},
+			renamed,
+			map[string]string{Name: "", Previous: last, Older: second},
+			"", true, nil,
+		},
+		{
+			"no log",
+			map[string]string{Previous: second, Older: third},
+			renamed,
+			map[string]string{Name: "", Previous: second, Older: third},
+			"", false, nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeLogs(t, dir, tc.before)
+
+			opened, err := createWith(dir, tc.in(dir))
+			if opened.File != nil {
+				_ = opened.File.Close()
+			}
+
+			switch got := dirLogs(t, dir); {
+			case !maps.Equal(got, tc.want) || opened.Rotated != tc.rotated:
+				t.Errorf("logs %q, rotated %v; want %q", got, opened.Rotated, tc.want)
+			case tc.busy == "" && (err != nil || opened.File == nil):
+				t.Errorf("log %+v, %v", opened, err)
+			case tc.busy == "-" && (opened.File != nil || err == nil || isBusy(err)):
+				t.Errorf("log %+v, %v, want not busy", opened, err)
+			case tc.busy != "" && tc.busy != "-" && (opened.File != nil ||
+				!errors.Is(err, errHeld) || !isBusy(err) ||
+				!strings.HasPrefix(err.Error(), "rename "+filepath.Join(dir, tc.busy)+" ")):
+				t.Errorf("log %+v, %v, want busy of %s", opened, err, tc.busy)
+			}
+
+			if tc.next == nil {
+				return
+			}
+
+			opened = Open(dir)
+			if opened.File == nil || !opened.Rotated || opened.Busy != nil {
+				t.Fatalf("next: log %+v", opened)
+			}
+
+			_ = opened.File.Close()
+
+			if got := dirLogs(t, dir); !maps.Equal(got, tc.next) {
+				t.Errorf("next: logs %q, want %q", got, tc.next)
+			}
+		})
+	}
+}
+
+// A link where a log before goes is replaced, not written through, as
+// the logs are moved by name.
+func TestRotateLink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "elsewhere.txt")
+
+	err := os.WriteFile(target, []byte("not the log's\n"), 0o600)
+	if err == nil {
+		err = os.Symlink(target, filepath.Join(dir, Older))
+	}
+
+	if err != nil {
+		t.Skip("no links here:", err)
+	}
+
+	writeLogs(t, dir, map[string]string{Name: "the run before\n", Previous: "two runs ago\n"})
+
+	opened := Open(dir)
+	if opened.File == nil || !opened.Rotated {
+		t.Fatalf("log %+v", opened)
+	}
+
+	_ = opened.File.Close()
+
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != "not the log's\n" {
+		t.Errorf("written through the link: %q %v", got, err)
+	}
+
+	info, err := os.Lstat(filepath.Join(dir, Older))
+	if err != nil || !info.Mode().IsRegular() ||
+		testutil.ReadFile(t, dir, Older) != "two runs ago\n" {
+		t.Errorf("older log %v %v", info, err)
+	}
+}
+
 func TestOpenLogFallback(t *testing.T) {
 	t.Parallel()
 
@@ -131,74 +372,192 @@ func TestOpenLogFallback(t *testing.T) {
 	New(f).Print("discarded")
 }
 
-// When the previous log can't be moved aside, as when another copy in
-// another Windows session has it open, it is left alone: this start logs
-// to a file of its own.
+// errHeld is the error of a move of a file another process has open,
+// which Windows refuses.
+var errHeld = errors.New("the process cannot access the file")
+
+// heldOpen is os.Rename, but for a move of one of paths, or onto one,
+// which fails as one of a file another process has open does on Windows.
+func heldOpen(paths ...string) func(from, to string) error {
+	return func(from, dest string) error {
+		if slices.Contains(paths, from) || slices.Contains(paths, dest) {
+			return &os.LinkError{Op: "rename", Old: from, New: dest, Err: errHeld}
+		}
+
+		return os.Rename(from, dest)
+	}
+}
+
+// writeLogs writes each of files in dir, a name to its text.
+func writeLogs(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+
+	for name, text := range files {
+		testutil.WriteFile(t, filepath.Join(dir, name), text)
+	}
+}
+
+// dirLogs is what dir holds, a name to its text.
+func dirLogs(t *testing.T, dir string) map[string]string {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make(map[string]string, len(entries))
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			got[entry.Name()] = "a folder"
+		} else {
+			got[entry.Name()] = testutil.ReadFile(t, dir, entry.Name())
+		}
+	}
+
+	return got
+}
+
+// When the log can't be moved aside, as when another copy in another
+// Windows session has it open, it is left alone, and so are the logs
+// before: this start logs aside, and in none if the log is busy there
+// too, or without aside. The next of dirs, which may be another user's,
+// is never taken for a busy log.
 func TestOpenLogKeepsBusyLog(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir, fallback := t.TempDir(), t.TempDir()
+	before := map[string]string{
+		Name: "another session\n", Previous: "the run before\n", Older: "the one before that\n",
+	}
+	writeLogs(t, dir, before)
+
 	busy := filepath.Join(dir, Name)
 
-	err := os.WriteFile(busy, []byte("another session\n"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// A non-empty directory where the previous log would go makes the
-	// move fail, as an open file does on Windows.
-	err = os.MkdirAll(filepath.Join(dir, Previous, "x"), 0o750)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	opened := Open(dir)
-	if f := opened.File; f == nil || f.Name() == busy || !isPerProcessLog(f.Name()) ||
-		opened.Busy == nil {
+	opened := openWith(heldOpen(busy), fallback, dir)
+	if f := opened.File; f == nil || f.Name() != filepath.Join(fallback, Name) ||
+		!errors.Is(opened.Busy, errHeld) || opened.Rotated {
 		t.Fatalf("log %+v", opened)
 	}
 
 	_ = opened.File.Close()
 
-	if text := BusyText(opened.Busy); !strings.Contains(text, "log: "+Name+" is in use") ||
+	if text := BusyText(opened.Busy); !strings.Contains(text,
+		"log: "+Name+" couldn't be started afresh there, so this copy logs here: ") ||
 		!strings.Contains(text, opened.Busy.Error()) {
 		t.Errorf("busy %q", text)
 	}
 
-	got, err := os.ReadFile(busy)
-	if err != nil || string(got) != "another session\n" {
-		t.Errorf("the other log: %q, %v", got, err)
+	// The run before is moved on early, the one before that dropped, as
+	// the next start would.
+	want := map[string]string{Name: "another session\n", Older: "the run before\n"}
+	if got := dirLogs(t, dir); !maps.Equal(got, want) {
+		t.Errorf("logs %q, want %q", got, want)
+	}
+
+	opened = openWith(heldOpen(busy, filepath.Join(fallback, Name)), fallback, dir)
+	if opened.File != nil || !errors.Is(opened.Busy, errHeld) {
+		t.Errorf("both busy: log %+v", opened)
+	}
+
+	if got := dirLogs(t, fallback); !maps.Equal(got, map[string]string{Name: ""}) {
+		t.Errorf("both busy: the fallback's logs %q", got)
+	}
+
+	untrusted := t.TempDir()
+
+	for _, aside := range []string{"", dir, filepath.Join(dir, ".")} {
+		opened = openWith(heldOpen(busy), aside, dir, untrusted)
+		if opened.File != nil || !errors.Is(opened.Busy, errHeld) {
+			t.Errorf("aside %q: log %+v", aside, opened)
+		}
+	}
+
+	if got := dirLogs(t, untrusted); len(got) != 0 {
+		t.Errorf("logs in the next folder: %q", got)
+	}
+	// Let go of before the start tries aside, the same folder: it logs
+	// there, not busy after all.
+	held := true
+	once := func(from, dest string) error {
+		if from == busy && held {
+			held = false
+
+			return &os.LinkError{Op: "rename", Old: from, New: dest, Err: errHeld}
+		}
+
+		return os.Rename(from, dest)
+	}
+
+	opened = openWith(once, dir, dir)
+	if opened.File == nil || opened.File.Name() != busy || opened.Busy != nil {
+		t.Fatalf("let go of: log %+v", opened)
+	}
+
+	_ = opened.File.Close()
+}
+
+// A log that can't be moved aside as this user may not, e.g. another
+// user's, or in a read-only folder, isn't busy: no other copy is told of
+// as the next folder is taken.
+func TestOpenLogNotPermitted(t *testing.T) {
+	t.Parallel()
+
+	dir, fallback := t.TempDir(), t.TempDir()
+	writeLogs(t, dir, map[string]string{Name: "another user's\n"})
+
+	denied := func(from, dest string) error {
+		if filepath.Dir(from) == dir {
+			return &os.LinkError{Op: "rename", Old: from, New: dest, Err: os.ErrPermission}
+		}
+
+		return os.Rename(from, dest)
+	}
+
+	opened := openWith(denied, "", dir, fallback)
+	if opened.File == nil || opened.File.Name() != filepath.Join(fallback, Name) ||
+		opened.Busy != nil {
+		t.Errorf("log %+v", opened)
+	}
+
+	if opened.File != nil {
+		_ = opened.File.Close()
 	}
 }
 
 // A log another copy created between our move and our create is not
-// truncated: the exclusive create fails, and this start gets its own.
+// truncated: the exclusive create fails, and this start logs in the next
+// folder.
 func TestCreateLogExclusive(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	dir, fallback := t.TempDir(), t.TempDir()
 	theirs := filepath.Join(dir, Name)
 
-	// The move finds nothing, and the other copy creates its log right
-	// after: it is there when this one creates its own.
-	rename := func(string, string) error {
-		err := os.WriteFile(theirs, []byte("other copy\n"), 0o600)
-		if err != nil {
-			t.Fatal(err)
+	writeLogs(t, dir, map[string]string{Name: "the run before\n"})
+
+	// The other copy creates its log right after this one moved the log
+	// aside: it is there when this one creates its own.
+	rename := func(from, dest string) error {
+		err := os.Rename(from, dest)
+		if err == nil && from == theirs {
+			testutil.WriteFile(t, theirs, "other copy\n")
 		}
 
-		return os.ErrNotExist
+		return err
 	}
 
-	opened, err := createWith(dir, rename)
-	if err != nil {
-		t.Fatal(err)
+	opened := openWith(rename, fallback, dir)
+	if opened.File == nil {
+		t.Fatal("no log")
 	}
 
 	_ = opened.File.Close()
 
-	if !isPerProcessLog(opened.File.Name()) || !errors.Is(opened.Busy, fs.ErrExist) {
-		t.Errorf("log %+v, want a per-process one", opened)
+	if opened.File.Name() != filepath.Join(fallback, Name) ||
+		!errors.Is(opened.Busy, fs.ErrExist) {
+		t.Errorf("log %+v, want one in the fallback", opened)
 	}
 
 	got, err := os.ReadFile(theirs)
@@ -207,73 +566,126 @@ func TestCreateLogExclusive(t *testing.T) {
 	}
 }
 
-// A per-process log left by an exited process whose PID we now have is
-// overwritten, not a reason to log elsewhere.
-func TestCreateLogReusedPID(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	stale := filepath.Join(dir, fmt.Sprintf("%s.%d.log", stem, os.Getpid()))
-
-	err := os.WriteFile(stale, []byte("a process long gone\n"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The main log is busy, so this start needs its own.
-	busy := func(string, string) error { return os.ErrPermission }
-
-	opened, err := createWith(dir, busy)
-	if err != nil || !errors.Is(opened.Busy, os.ErrPermission) {
-		t.Fatal(err, opened.Busy)
-	}
-
-	f := opened.File
-	_ = f.Close()
-
-	got, err := os.ReadFile(stale)
-	if f.Name() != stale || err != nil || len(got) != 0 {
-		t.Errorf("log %q, old content %q, %v", f.Name(), got, err)
-	}
-}
-
-// A start that mustn't touch the main log, e.g. an -auto copy while another
-// copy runs, gets one of its own, in the first folder it can write to.
-func TestOpenOwnLog(t *testing.T) {
+// Writef writes its line as Other in the first folder it can, replacing
+// the one there, at most maxOther of it, and never touches the logs: not
+// the one of the copy running, which it would move aside, nor those
+// before, whose crash the next start tells; nor creates the log, which
+// the copy that runs then couldn't start.
+func TestWritef(t *testing.T) {
 	t.Parallel()
 
 	notADir := filepath.Join(t.TempDir(), "file")
-
-	err := os.WriteFile(notADir, nil, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, notADir, "")
 
 	dir := t.TempDir()
+	logs := map[string]string{
+		Name: "the copy running\n", Previous: "a crashed run\n", Older: "older\n",
+	}
+	writeLogs(t, dir, logs)
 
-	f := openOwn(notADir, dir)
-	if f == nil {
+	for _, line := range []string{"first", "second"} {
+		if !Writef([]string{notADir, dir}, "line %s", line) {
+			t.Fatalf("%s: not written", line)
+		}
+	}
+
+	got := dirLogs(t, dir)
+	if other := got[Other]; !strings.HasSuffix(other, " line second\n") ||
+		strings.Count(other, "\n") != 1 {
+		t.Errorf("other %q", other)
+	}
+
+	delete(got, Other)
+
+	if !maps.Equal(got, logs) {
+		t.Errorf("logs %q, want %q", got, logs)
+	}
+
+	empty := t.TempDir()
+	if !Writef([]string{empty}, "%s", strings.Repeat("x", 2*maxOther)) {
+		t.Fatal("not written")
+	}
+
+	if got := dirLogs(t, empty); len(got) != 1 || len(got[Other]) != maxOther {
+		t.Errorf("logs of %d bytes: %v", len(got[Other]), slices.Collect(maps.Keys(got)))
+	}
+
+	if Writef([]string{notADir}, "x") {
+		t.Error("written without a folder")
+	}
+}
+
+// Writef replaces a link of Other's name, not writing through it.
+func TestWritefLink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "elsewhere.txt")
+
+	err := os.WriteFile(target, []byte("not the log's\n"), 0o600)
+	if err == nil {
+		err = os.Symlink(target, filepath.Join(dir, Other))
+	}
+
+	if err != nil {
+		t.Skip("no links here:", err)
+	}
+
+	if !Writef([]string{dir}, "mine") {
+		t.Fatal("not written")
+	}
+
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != "not the log's\n" {
+		t.Errorf("written through the link: %q %v", got, err)
+	}
+
+	info, err := os.Lstat(filepath.Join(dir, Other))
+	if err != nil || !info.Mode().IsRegular() {
+		t.Errorf("other log %v %v", info, err)
+	}
+}
+
+// Open cleans the folder it logs in of the per-process logs of earlier
+// versions, see removeOld.
+func TestOpenLogRemovesOld(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	week := time.Now().Add(-oldAge - time.Hour)
+	testutil.WriteFileAt(t, filepath.Join(dir, "SkyDemonConnect.123.log"), "old\n", week)
+
+	opened := Open(dir)
+	if opened.File == nil {
 		t.Fatal("no log")
 	}
 
-	_ = f.Close()
+	_ = opened.File.Close()
 
-	if f.Name() != Own(dir) || !isPerProcessLog(f.Name()) {
-		t.Errorf("log %q, want %q", f.Name(), Own(dir))
-	}
-
-	if f := openOwn(notADir); f != nil {
-		t.Errorf("log %q without a writable folder", f.Name())
+	if got := dirLogs(t, dir); !maps.Equal(got, map[string]string{Name: ""}) {
+		t.Errorf("logs %q", got)
 	}
 }
 
-func isPerProcessLog(path string) bool {
-	return strings.HasPrefix(filepath.Base(path), stem+".") &&
-		filepath.Base(path) != Name && filepath.Base(path) != Previous
+// Writef cuts a line longer than maxOther short at a character's start.
+func TestWritefCutsAtRune(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	if !Writef([]string{dir}, "%s", strings.Repeat("ä", maxOther)) {
+		t.Fatal("not written")
+	}
+
+	got := testutil.ReadFile(t, dir, Other)
+	if !utf8.ValidString(got) || len(got) > maxOther || len(got) < maxOther-4 ||
+		!strings.HasSuffix(got, "ä\n") {
+		t.Errorf("%d bytes, valid %v", len(got), utf8.ValidString(got))
+	}
 }
 
-// Per-process logs are cleaned up after a week; the current and previous
-// log are not, nor a log kept under another name; also in a folder whose
+// Per-process logs are cleaned up after a week; the current and the two
+// before are not, nor a log kept under another name; also in a folder whose
 // name holds pattern characters.
 func TestRemoveOldLogs(t *testing.T) {
 	t.Parallel()
@@ -290,7 +702,8 @@ func TestRemoveOldLogs(t *testing.T) {
 		kept := "SkyDemonConnect.crash-2026-05.log"
 
 		for _, name := range []string{
-			"SkyDemonConnect.123.log", "SkyDemonConnect.456.log", Previous, Name, kept,
+			"SkyDemonConnect.123.log", "SkyDemonConnect.456.log", Previous, Older, Name, kept,
+			Other,
 		} {
 			p := filepath.Join(dir, name)
 
@@ -319,46 +732,12 @@ func TestRemoveOldLogs(t *testing.T) {
 			left = append(left, entry.Name())
 		}
 
-		want := []string{"SkyDemonConnect.456.log", kept, Name, Previous} // sorted
+		want := []string{
+			"SkyDemonConnect.456.log", kept, Name, Other, Older, Previous,
+		} // sorted
 		if !slices.Equal(left, want) {
 			t.Errorf("%s: left %q, want %q", folder, left, want)
 		}
-	}
-}
-
-// A process's own log of the name is made anew, not written through: a
-// link of that name, e.g. one another user made, leads nowhere.
-func TestCreateOwnLogLink(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	target := filepath.Join(t.TempDir(), "elsewhere.txt")
-
-	err := os.WriteFile(target, []byte("not the log's\n"), 0o600)
-	if err == nil {
-		err = os.Symlink(target, Own(dir))
-	}
-
-	if err != nil {
-		t.Skip("no links here:", err)
-	}
-
-	f, err := createOwn(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	New(f).Print("mine")
-	_ = f.Close()
-
-	got, err := os.ReadFile(target)
-	if err != nil || string(got) != "not the log's\n" {
-		t.Errorf("written through the link: %q %v", got, err)
-	}
-
-	info, err := os.Lstat(Own(dir))
-	if err != nil || !info.Mode().IsRegular() {
-		t.Errorf("own log %v %v", info, err)
 	}
 }
 
@@ -445,6 +824,53 @@ func TestKeepCrashLog(t *testing.T) {
 
 	if note := KeepCrash(t.TempDir()); note != "" {
 		t.Errorf("no log: %q", note)
+	}
+}
+
+// fileInfo is an fs.FileInfo of mode.
+type fileInfo struct {
+	fs.FileInfo
+
+	mode fs.FileMode
+}
+
+func (fi fileInfo) Mode() fs.FileMode { return fi.mode }
+
+func (fi fileInfo) IsDir() bool { return fi.mode.IsDir() }
+
+// A log before is a file unless it is a folder or a link: one Go reports
+// as irregular, e.g. OneDrive's reparse points, is.
+func TestIsFile(t *testing.T) {
+	t.Parallel()
+
+	for mode, want := range map[fs.FileMode]bool{
+		0: true, fs.ModeIrregular: true, fs.ModeDir: false, fs.ModeSymlink: false,
+	} {
+		if got := isFile(fileInfo{FileInfo: nil, mode: mode}); got != want {
+			t.Errorf("%v: %v, want %v", mode, got, want)
+		}
+	}
+}
+
+// A log before that isn't a file, e.g. a link another user put where
+// the log goes, isn't read through, nor kept as Crash.
+func TestKeepCrashLink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "secret.txt")
+
+	err := os.WriteFile(target, []byte("panic: not the log's\n"), 0o600)
+	if err == nil {
+		err = os.Symlink(target, filepath.Join(dir, Previous))
+	}
+
+	if err != nil {
+		t.Skip("no links here:", err)
+	}
+
+	if note := KeepCrash(dir); note != "" || testutil.ReadFile(t, dir, Crash) != "" {
+		t.Errorf("note %q, crash log %q", note, testutil.ReadFile(t, dir, Crash))
 	}
 }
 

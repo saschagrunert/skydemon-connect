@@ -44,7 +44,9 @@ func TestRealExe(t *testing.T) {
 	// so that the test runs again there; elsewhere, e.g. in
 	// %LOCALAPPDATA%, only those this run writes count.
 	dir := filepath.Dir(exe)
-	for _, name := range []string{logfile.Name, logfile.Previous, logfile.Crash} {
+	for _, name := range []string{
+		logfile.Name, logfile.Previous, logfile.Older, logfile.Crash, logfile.Other,
+	} {
 		_ = os.Remove(filepath.Join(dir, name))
 	}
 

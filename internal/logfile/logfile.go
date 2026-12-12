@@ -1,7 +1,8 @@
 // Package logfile keeps the app's log files: a fresh log each start, the
-// one before kept aside, one of a process's own while another copy has the
-// log open, one kept of a run that stopped unexpectedly, and the logs
-// appended to as an update is installed.
+// two before kept aside, one in the next folder while another copy has
+// the log open, one kept of a run that stopped unexpectedly, one of a
+// copy that ends at once with something to say, and the logs appended to
+// as an update is installed.
 package logfile
 
 import (
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
@@ -28,8 +30,18 @@ const (
 	Name = stem + ".log"
 	// Previous is the log before, which the next start moves Name to.
 	Previous = "SkyDemonConnect.previous.log"
+	// Older is the log before Previous, which the next start moves
+	// Previous to, dropping the one it held. removeOld leaves it, as
+	// isOwn doesn't take its name.
+	Older = "SkyDemonConnect.previous-2.log"
+	// Other is the log of a copy that ends at once with something to
+	// say, e.g. a wrong option in exe.xml, replaced each time: it never
+	// moves the main log aside, which the copy running may have, or of a
+	// crash the next start is to tell; at most maxOther of it.
+	Other    = "SkyDemonConnect.other.log"
+	maxOther = 64 << 10
 	// Crash keeps a copy of the log of a run that stopped
-	// unexpectedly, which the next start's Previous would replace.
+	// unexpectedly, which the next starts move on to Older and drop.
 	Crash = "SkyDemonConnect.crash.log"
 	// Mode is the logs' permission elsewhere. Windows ignores it but for
 	// its write bit: a new log takes the permissions its folder passes
@@ -54,7 +66,8 @@ const (
 	swappedLine = updateLine + "swapped in "
 	// flags are the log's line prefix: date and time.
 	flags = log.Ldate | log.Ltime
-	// oldAge is when a per-process log is cleaned up.
+	// oldAge is when a per-process log of an earlier version is cleaned
+	// up, see removeOld.
 	oldAge = 7 * 24 * time.Hour
 	// maxLog bounds the log a File writes to, e.g. of a run that logs the
 	// same error for days: within maxCrash, so that KeepCrash keeps all
@@ -68,9 +81,20 @@ const (
 	linePrefix = "2006/01/02 15:04:05 "
 )
 
-// Opened is a log Open opened: File, nil without one, and Busy, why it
-// is this process's own rather than Name, nil for Name; Rotated: the log
-// before was moved aside as Previous.
+// errNotLog is a log before that isn't a file, e.g. a link.
+var errNotLog = errors.New("not a file")
+
+// isFile reports whether info, of Lstat, is of a file: not a folder,
+// nor a link, which may lead elsewhere, e.g. one another user put where
+// the log goes. Any other file is: OneDrive's files, e.g., are reparse
+// points, which Go reports as irregular.
+func isFile(info fs.FileInfo) bool {
+	return !info.IsDir() && info.Mode()&fs.ModeSymlink == 0
+}
+
+// Opened is a log Open opened: File, nil without one; Busy, why the log
+// couldn't be started afresh in the folder tried, see isBusy, nil else;
+// Rotated: the log before was moved aside as Previous, see rotate.
 type Opened struct {
 	File    *os.File
 	Busy    error
@@ -78,92 +102,167 @@ type Opened struct {
 }
 
 // Open starts a fresh log in the first of dirs it can write to, keeping
-// the previous run's there as Previous, and returns it; without any,
-// its File is nil, and then logging is discarded rather than stopping the
-// app.
-func Open(dirs ...string) Opened {
+// the previous run's there as Previous and the one before as Older, and
+// returns it; without any, its File is nil, and then logging is
+// discarded rather than stopping the app. A log busy in a folder, see
+// isBusy, is left alone, and this start logs in none.
+func Open(dirs ...string) Opened { return openWith(os.Rename, "", dirs...) }
+
+// OpenAside is Open, but with the log busy in a folder, it starts one in
+// aside instead: the user's own folder, not the next of dirs, which may
+// be one another user can read and put a link in, taken only when the
+// first can't be written to at all.
+func OpenAside(aside string, dirs ...string) Opened {
+	return openWith(os.Rename, aside, dirs...)
+}
+
+// openWith is OpenAside with rename, see rotate, replaced in tests.
+func openWith(rename func(from, to string) error, aside string, dirs ...string) Opened {
 	for _, d := range dirs {
-		_ = os.MkdirAll(d, fileio.DirMode)
+		if os.MkdirAll(d, fileio.DirMode) != nil {
+			continue
+		}
 
-		opened, err := create(d)
+		opened, err := createIn(d, rename)
 		if err == nil {
-			removeOld(d, time.Now().Add(-oldAge))
-
 			return opened
 		}
+
+		if !isBusy(err) {
+			continue
+		}
+
+		if aside != "" && os.MkdirAll(aside, fileio.DirMode) == nil {
+			opened, _ = createIn(aside, rename)
+		}
+
+		// Unless the log is in the same folder after all, as the busy one
+		// was let go of meanwhile.
+		if opened.File == nil || !strings.EqualFold(filepath.Clean(aside), filepath.Clean(d)) {
+			opened.Busy = err
+		}
+
+		return opened
 	}
 
 	return Opened{File: nil, Busy: nil, Rotated: false}
 }
 
-// create creates the log in dir. The previous log is moved aside and a
-// new one created exclusively. If either fails because another copy, e.g.
-// in another Windows session, has the log open or just created it, its log
-// is left alone and this one gets a log of its own, named after its PID,
-// with busy saying why. One of those may be left from an exited process
-// whose PID was reused; no running one shares ours, so it is replaced.
-func create(dir string) (Opened, error) { return createWith(dir, os.Rename) }
+// createIn is createWith in dir, which then is cleaned of the
+// per-process logs of earlier versions, see removeOld.
+func createIn(dir string, rename func(from, to string) error) (Opened, error) {
+	opened, err := createWith(dir, rename)
+	if err == nil {
+		removeOld(dir, time.Now().Add(-oldAge))
+	}
 
-// createWith is create with rename, replaced in tests. The log is
-// appended to, also by this process: another copy may append to it too,
-// e.g. the old one while an update hands over, see File.Reopen, whose
-// lines this one's next don't overwrite then.
+	return opened, err
+}
+
+// isBusy reports whether err, why the log couldn't be started afresh,
+// is likely of another copy: one that has the log open, which Windows
+// doesn't let move, or just created it; not a folder or file this user
+// may not change, e.g. a read-only folder or another user's log, see
+// rotate.
+func isBusy(err error) bool { return !errors.Is(err, fs.ErrPermission) }
+
+// createWith creates the log in dir, with rename, see rotate. The
+// previous log is moved aside and a new one created exclusively; if
+// either fails, the error says why. The log is appended to, also by this
+// process: another copy may append to it too, e.g. the old one while an
+// update hands over, see File.Reopen, whose lines this one's next don't
+// overwrite then.
 func createWith(dir string, rename func(from, to string) error) (Opened, error) {
 	const create = os.O_CREATE | os.O_WRONLY | os.O_EXCL | os.O_APPEND
 
-	path := filepath.Join(dir, Name)
-
-	busy := rename(path, filepath.Join(dir, Previous))
-	if busy == nil || errors.Is(busy, fs.ErrNotExist) {
-		f, err := os.OpenFile(path, create, Mode)
-		if !errors.Is(err, fs.ErrExist) {
-			return Opened{File: f, Busy: nil, Rotated: busy == nil}, err
-		}
-
-		busy = err
+	err := rotate(dir, rename)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Opened{File: nil, Busy: nil, Rotated: false}, err
 	}
 
-	f, err := createOwn(dir)
+	f, err2 := os.OpenFile(filepath.Join(dir, Name), create, Mode)
+	if err2 != nil {
+		return Opened{File: nil, Busy: nil, Rotated: false}, err2
+	}
 
-	return Opened{File: f, Busy: busy, Rotated: false}, err
+	return Opened{File: f, Busy: nil, Rotated: err == nil}, nil
+}
+
+// rotate moves, if there is a log in dir, Previous on to Older,
+// dropping the one Older held, and then the log to Previous, with
+// rename. The error is the log's move's: nil if it is Previous now.
+//
+// A start ended between the moves, or that finds the log busy, has only
+// moved Previous on early: the next start still leaves the last three
+// runs. Two starts at the same moment, in two Windows sessions, may drop
+// Older, or not tell of a crash.
+//
+// If Older is held open, e.g. by a viewer, Previous stays, and the log
+// replaces it. If Previous is held open, both stay; Windows then refuses
+// the log's move with access denied, which isBusy doesn't take for busy,
+// so the error is Previous's own move's.
+//
+// A rename moves a link itself, never what it links to.
+func rotate(dir string, rename func(from, to string) error) error {
+	path := filepath.Join(dir, Name)
+	prev := filepath.Join(dir, Previous)
+
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	moved := rename(prev, filepath.Join(dir, Older))
+
+	err = rename(path, prev)
+	if errors.Is(err, fs.ErrPermission) && moved != nil &&
+		!errors.Is(moved, fs.ErrNotExist) {
+		err = moved
+	}
+
+	return err
 }
 
 // BusyText is what the log of a process that couldn't start Name
-// afresh says why, as busy has it.
+// afresh in the first folder says why, as busy has it.
 func BusyText(busy error) string {
-	return fmt.Sprintf("log: %s is in use, e.g. by another copy, so this copy logs here: %v",
+	return fmt.Sprintf("log: %s couldn't be started afresh there, so this copy logs here: %v",
 		Name, busy)
 }
 
-// Own is the path of this process's own log in dir, which removeOld
-// deletes after a week.
-func Own(dir string) string {
-	return filepath.Join(dir, fmt.Sprintf("%s.%d.log", stem, os.Getpid()))
-}
+// Writef writes one line, formatted, as Other in the first of dirs it
+// can, replacing the one there, and reports whether it could: for a copy
+// that ends at once with something to say. It is written whole or not at
+// all, see fileio.Write; a link of that name is replaced by the file,
+// not written through. A line longer than maxOther is cut short, at a
+// character's start.
+func Writef(dirs []string, format string, args ...any) bool {
+	line := time.Now().AppendFormat(nil, linePrefix)
+	line = fmt.Appendf(line, format, args...)
 
-// createOwn creates this process's own log in dir, Own, anew: one
-// an exited process with its PID left, or anything else of the name,
-// e.g. a link, is removed first, not written through.
-func createOwn(dir string) (*os.File, error) {
-	const create = os.O_CREATE | os.O_WRONLY | os.O_EXCL
+	if cut := maxOther - 1; len(line) > cut {
+		for cut > 0 && !utf8.RuneStart(line[cut]) {
+			cut--
+		}
 
-	path := Own(dir)
-
-	f, err := os.OpenFile(path, create, Mode)
-	if !errors.Is(err, fs.ErrExist) {
-		return f, err
+		line = line[:cut]
 	}
 
-	err = os.Remove(path)
-	if err != nil {
-		return nil, err
+	line = append(line, '\n')
+
+	for _, d := range dirs {
+		if os.MkdirAll(d, fileio.DirMode) == nil &&
+			fileio.Write(filepath.Join(d, Other), line) == nil {
+			return true
+		}
 	}
 
-	return os.OpenFile(path, create, Mode)
+	return false
 }
 
 // isOwn reports whether name is that of a process's own log,
-// SkyDemonConnect.<pid>.log, not e.g. a log kept for a bug report under
+// SkyDemonConnect.<pid>.log, which earlier versions wrote while another
+// copy had the log open, not e.g. a log kept for a bug report under
 // another name.
 func isOwn(name string) bool {
 	pid, ok := strings.CutPrefix(name, stem+".")
@@ -179,36 +278,6 @@ func isOwn(name string) bool {
 	_, err := strconv.Atoi(pid)
 
 	return err == nil
-}
-
-// openOwn opens this process's own log in the first of dirs it can
-// write to, for a start that mustn't touch the main log; nil without any.
-func openOwn(dirs ...string) *os.File {
-	for _, d := range dirs {
-		_ = os.MkdirAll(d, fileio.DirMode)
-
-		f, err := createOwn(d)
-		if err == nil {
-			return f
-		}
-	}
-
-	return nil
-}
-
-// Ownf writes one line, formatted, to this process's own log in the
-// first of dirs it can, and reports whether it could.
-func Ownf(dirs []string, format string, args ...any) bool {
-	f := openOwn(dirs...)
-	if f == nil {
-		return false
-	}
-
-	defer func() { _ = f.Close() }()
-
-	New(f).Printf(format, args...)
-
-	return true
 }
 
 // appendFirst opens Name in the first of dirs it can, to append to, and
@@ -228,8 +297,9 @@ func appendFirst(dirs ...string) (*log.Logger, func()) {
 }
 
 // AppendIn opens the log at path to append to, if it is one of the
-// logs of dirs, the main one or a process's own, as the journal names
-// the one of the copy that installed an update, or else as appendFirst.
+// logs of dirs, the main one, or a process's own of an earlier version,
+// as the journal names the one of the copy that installed an update, or
+// else as appendFirst.
 func AppendIn(path string, dirs ...string) (*log.Logger, func()) {
 	name := filepath.Base(path)
 	if path != "" && slices.Contains(dirs, filepath.Dir(path)) &&
@@ -426,7 +496,7 @@ func KeepCrash(dir string) string {
 	err = fileio.Write(filepath.Join(dir, Crash), b)
 	if err != nil {
 		return "SkyDemonConnect stopped unexpectedly last time: please report it with " +
-			Previous + ", next to " + Name + ", before it starts again."
+			Previous + ", next to " + Name + "; the next start renames it " + Older + "."
 	}
 
 	return "SkyDemonConnect stopped unexpectedly last time: please report it with " + Crash +
@@ -435,10 +505,19 @@ func KeepCrash(dir string) string {
 
 // readCrash reads the log at path, of a run before, whole, or of one
 // larger than maxCrash its end, see readTail: one known to be that large
-// isn't read up to maxCrash first, only to be found so.
+// isn't read up to maxCrash first, only to be found so. Anything but a
+// file, see isFile, is not read.
 func readCrash(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err == nil && info.Size() > maxCrash {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+
+	if !isFile(info) {
+		return nil, fmt.Errorf("%s: %w", path, errNotLog)
+	}
+
+	if info.Size() > maxCrash {
 		return readTail(path, crashTail)
 	}
 
@@ -528,10 +607,11 @@ func New(f *os.File) *log.Logger {
 	return log.New(f, "", flags)
 }
 
-// removeOld deletes the per-process logs in dir, which a busy log
-// leads to, that weren't written since before. The folder is listed
-// rather than globbed: its path may hold pattern characters, as
-// "D:\MSFS [2024]\SkyDemonConnect" does.
+// removeOld deletes the per-process logs in dir, which earlier versions
+// wrote while the log was busy, that weren't written since before: to be
+// dropped a release or two after v0.9.1, once those are gone. The folder
+// is listed rather than globbed: its path may hold pattern characters,
+// as "D:\MSFS [2024]\SkyDemonConnect" does.
 func removeOld(dir string, before time.Time) {
 	entries, _ := os.ReadDir(dir)
 
