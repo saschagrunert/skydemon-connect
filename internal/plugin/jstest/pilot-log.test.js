@@ -676,6 +676,19 @@ test("pilot log: tick reads a GPS waypoint of 0, the sim's without a GPS plan, a
   assert.deepEqual(plain(f.t.gps), { prev: "0LOMED", next: "OSMOX0" });
 });
 
+test("pilot log: tick reads the TDS GTNXi's PPOS and GARMIN without a GPS plan as none", () => {
+  const f = flight({ gpsNext: " garmin ", gpsPrev: "PPOS" });
+  f.tick({});
+  assert.deepEqual(plain(f.t.gps), { prev: "", next: "" });
+  f.tick({ gpsNext: "PPOS", gpsPrev: "GARMIN" });
+  assert.deepEqual(plain(f.t.gps), { prev: "", next: "" });
+  // Not an ident that is only like them.
+  f.tick({ gpsNext: "GARMN", gpsPrev: "PPOSX" });
+  assert.deepEqual(plain(f.t.gps), { prev: "PPOSX", next: "GARMN" });
+  f.tick({ gpsNext: "GARMIN1", gpsPrev: "XPPOS" });
+  assert.deepEqual(plain(f.t.gps), { prev: "XPPOS", next: "GARMIN1" });
+});
+
 /** A round trip from Bologna, east and home. */
 const ROUND = {
   id: "round",

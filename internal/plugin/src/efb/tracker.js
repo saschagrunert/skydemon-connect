@@ -964,14 +964,18 @@
     );
   }
 
+  // What the sim gives for a GPS waypoint without a GPS plan, not a
+  // waypoint: "0", or with the TDS GTNXi once the avionics are on, "PPOS"
+  // for the last and "GARMIN" for the next.
+  const NO_GPS_IDENTS = new Set(["0", "PPOS", "GARMIN"]);
+
   /**
    * A GPS waypoint's ident, a string SimVar, trimmed, in capitals: "" for
-   * none, also for "0", which the sim gives without a GPS plan, e.g. with
-   * the TDS GTNXi once the avionics are on.
+   * none, also for one of NO_GPS_IDENTS.
    */
   function gpsIdent(v) {
     const ident = typeof v === "string" ? v.trim().toUpperCase() : "";
-    return ident === "0" ? "" : ident;
+    return NO_GPS_IDENTS.has(ident) ? "" : ident;
   }
 
   /**
