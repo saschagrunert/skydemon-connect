@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	fill "github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -635,6 +636,30 @@ func TestSimFlightConfigured(t *testing.T) {
 
 	if cfg.SimFlight == nil || cfg.SimFlight() != 2 {
 		t.Error("the sim's flight not told")
+	}
+}
+
+// The route server takes the sim's METARs by the link's weather, none
+// without.
+func TestWeatherConfigured(t *testing.T) {
+	t.Parallel()
+
+	link := testLink(testutil.Log(t))
+
+	var cfg routeserver.Config
+
+	link.configure(&cfg)
+
+	if cfg.Weather != nil {
+		t.Fatal("weather without one")
+	}
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	link.weather = f
+	link.configure(&cfg)
+
+	if cfg.Weather != f {
+		t.Error("the weather not handed on")
 	}
 }
 

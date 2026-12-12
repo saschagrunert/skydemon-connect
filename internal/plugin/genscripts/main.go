@@ -89,6 +89,7 @@ func efbParts() []string {
 		"efb/importer.js",
 		"efb/notices.js",
 		"efb/switch.js",
+		"efb/weather.js",
 		"efb/loader.js",
 		"efb/sender.js",
 		"shared/poll.js",

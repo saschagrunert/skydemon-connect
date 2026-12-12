@@ -319,6 +319,27 @@
   // SkyDemonConnect keeps it, and tells it with each answer.
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";
+  // A POST there, with the header and the sim's METARs as JSON, hands them
+  // to SkyDemonConnect, which sends them on with GDL90 while it says it
+  // wants them, see SimWeather: MAX_METARS at most, each of MAX_METAR_TEXT
+  // characters at most, as routeserver.MaxMETARs and fisb.MaxText take
+  // them, as contract_internal_test.go checks.
+  const WEATHER_URL = "http://127.0.0.1:49080/weather";
+  const MAX_METARS = 40;
+  const MAX_METAR_TEXT = 400;
+  // The METARs are handed over every WEATHER_MS, and as the route or the
+  // flight changes, WEATHER_RETRY_MS after a hand-over that failed: of the
+  // route's aerodromes and of the WEATHER_NEAR airports nearest the
+  // aircraft within WEATHER_NEAR_M, 50 NM.
+  const WEATHER_MS = 300000;
+  const WEATHER_RETRY_MS = 60000;
+  // What the 429 of METARs handed over too often in the last hour says,
+  // routeserver.ErrTooManyWeather's text; any other 429 is of one too
+  // soon after the last.
+  const TOO_MANY_METARS =
+    "too many METARs handed over in the last hour: try again later";
+  const WEATHER_NEAR = 10;
+  const WEATHER_NEAR_M = 92600;
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.
@@ -644,7 +665,7 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported, notices, simFlight },
+   * setupState, imported, notices, simFlight, weather },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -656,7 +677,9 @@
    * importedOf, null for none; notices, for the EFB app, what
    * SkyDemonConnect tells the pilot, see noticesOf, none for none;
    * simFlight, the flight the sim runs, see simFlightOf, null for none,
-   * also from an older SkyDemonConnect. A route that can't be read
+   * also from an older SkyDemonConnect; weather, for the EFB app, the set
+   * of the sim's METARs SkyDemonConnect wants, see weatherSetOf and
+   * SimWeather, 0 while it wants none. A route that can't be read
    * throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -681,6 +704,7 @@
         imported: importedOf(route.simbriefImported),
         notices: noticesOf(route.notices),
         simFlight: simFlightOf(route.simFlight),
+        weather: weatherSetOf(route.gdl90Weather),
       };
     }
     let reason = "";
@@ -693,6 +717,7 @@
     let notices = [];
     /** @type {number | null} */
     let simFlight = null;
+    let weather = 0;
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -705,6 +730,7 @@
         imported = importedOf(why.simbriefImported);
         notices = noticesOf(why.notices);
         simFlight = simFlightOf(why.simFlight);
+        weather = weatherSetOf(why.gdl90Weather);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -718,6 +744,7 @@
       imported,
       notices,
       simFlight,
+      weather,
     };
   }
 
@@ -746,6 +773,19 @@
    */
   function simRestarted(seen, simFlight) {
     return seen !== null && simFlight !== null && simFlight > seen;
+  }
+
+  /**
+   * v, an answer's gdl90Weather, the set of the sim's METARs
+   * SkyDemonConnect keeps while it wants them, one more each time it
+   * dropped them all: 0, wanted none, for one that isn't a whole number
+   * above 0.
+   * @param {unknown} v
+   */
+  function weatherSetOf(v) {
+    return Number.isInteger(v) && /** @type {number} */ (v) > 0
+      ? /** @type {number} */ (v)
+      : 0;
   }
 
   /** v if a string, else "". */
@@ -2414,6 +2454,7 @@
     "simbriefImported",
     "notices",
     "simFlight",
+    "gdl90Weather",
   ];
 
   /**
@@ -10002,6 +10043,254 @@
     }
   }
 
+  // ---- The sim's METARs, for GDL90 ---------------------------------------
+
+  // A station's code, as SkyDemonConnect takes it, see fisb.NewMETAR: 4
+  // letters and digits, with a letter.
+  const STATION = /^(?=[0-9]*[A-Z])[A-Z0-9]{4}$/;
+
+  /**
+   * Hands SkyDemonConnect the sim's METARs while it wants them, as its
+   * answers tell, see tick, which it sends on with GDL90 as FIS-B: of the
+   * route's aerodromes and of the WEATHER_NEAR airports nearest the
+   * aircraft within WEATHER_NEAR_M, by the sim's nearest-airport search,
+   * each by the station its METAR names, MAX_METARS at most, with the
+   * sim's flight they are of; every WEATHER_MS, and as the route or the
+   * flight changes, WEATHER_RETRY_MS later again where they didn't go,
+   * also as they came too soon after the last, WEATHER_MS later where
+   * SkyDemonConnect took too many in the last hour, TOO_MANY_METARS.
+   * loader is the sim's facility loader, made later. Never fails.
+   * @param {() => FacilityLoader} loader
+   */
+  class SimWeather {
+    constructor(loader) {
+      this.loader = loader;
+      // key is what the METARs were last handed over for, of the set, the
+      // flights and the route, at, null for none, also once they didn't go;
+      // running the hand-over running, null without; retryAt when one
+      // may run again after one that failed, 0 for at once.
+      /** @type {string | null} */
+      this.key = null;
+      this.at = 0;
+      this.retryAt = 0;
+      /** @type {Promise<void> | null} */
+      this.running = null;
+      // flight is the flight the search below is of, and session and
+      // found the search, each search reporting what changed since its
+      // last, found the ICAOs it found, by icaoKey.
+      /** @type {number | null} */
+      this.flight = null;
+      /** @type {NearestSearchSession | null} */
+      this.session = null;
+      /** @type {Map<string, unknown>} */
+      this.found = new Map();
+    }
+
+    /**
+     * Hands over the METARs, with an answer of SkyDemonConnect's whose
+     * set, see weatherSetOf, says whether it wants them, 0 for not, and
+     * changes as it dropped those it kept, of route, null for none, in the
+     * app's flight, and simFlight, the sim's, as the answer tells it,
+     * null for none: unless they went for the same within WEATHER_MS,
+     * while a hand-over runs, or before retryAt, which an answer that
+     * doesn't want them ends. Returns that hand-over, null for none.
+     * @param {number} set
+     * @param {ServerRoute | null} route
+     * @param {number} flight
+     * @param {number | null} simFlight
+     */
+    tick(set, route, flight, simFlight) {
+      if (set === 0 || simFlight === null) {
+        this.key = null;
+        this.retryAt = 0;
+        return null;
+      }
+      const key = [set, flight, simFlight, route ? route.id : ""].join(" ");
+      if (
+        this.running ||
+        Date.now() < this.retryAt ||
+        (key === this.key && Date.now() - this.at < WEATHER_MS)
+      ) {
+        return null;
+      }
+      if (flight !== this.flight) {
+        this.flight = flight;
+        this.session = null;
+        this.found.clear();
+      }
+      this.key = key;
+      this.at = Date.now();
+      const done = () => {
+        this.running = null;
+      };
+      this.running = this.handOver(route, simFlight).then(done, done);
+      return this.running;
+    }
+
+    /**
+     * Looks up the METARs of route and nearby, and posts them, of
+     * simFlight: where that fails, they go again after retryAt.
+     * @param {ServerRoute | null} route
+     * @param {number} simFlight
+     */
+    async handOver(route, simFlight) {
+      let tooMany = false;
+      try {
+        const metars = await this.collect(route);
+        if (metars.length === 0) {
+          console.log("[SkyDemonConnect] weather: no METAR of the sim's");
+          return;
+        }
+        const asked = await fetchProven(
+          WEATHER_URL,
+          {
+            method: "POST",
+            headers: { [FILE_HEADER]: "1" },
+            body: JSON.stringify({ metars, simFlight }),
+          },
+          FETCH_MS,
+        );
+        tooMany =
+          asked.resp.status === 429 && asked.body.trim() === TOO_MANY_METARS;
+        if (!asked.resp.ok) {
+          throw new Error(
+            "HTTP " + asked.resp.status + " " + asked.body.trim(),
+          );
+        }
+        console.log(
+          "[SkyDemonConnect] weather: " + metars.map((m) => m.ident).join(", "),
+        );
+        this.retryAt = 0;
+      } catch (e) {
+        this.key = null;
+        this.retryAt = Date.now() + (tooMany ? WEATHER_MS : WEATHER_RETRY_MS);
+        console.error("[SkyDemonConnect] weather: " + errorText(e));
+      }
+    }
+
+    /**
+     * The METARs of route's aerodromes, then of the airports nearby, as
+     * { ident, text }, of a STATION, of printable ASCII, MAX_METAR_TEXT
+     * characters at most, each station once.
+     * @param {ServerRoute | null} route
+     * @returns {Promise<SimMETAR[]>}
+     */
+    async collect(route) {
+      const loader = this.loader();
+      /** @type {string[]} */
+      const idents = [];
+      for (const [i, p] of route ? route.points.entries() : []) {
+        const code = (route && route.airports && route.airports[i]) || p.ident;
+        if (p.aerodrome && code && !idents.includes(code)) {
+          idents.push(code);
+        }
+      }
+      for (const code of await this.nearby(loader)) {
+        if (!idents.includes(code)) {
+          idents.push(code);
+        }
+      }
+      /** @type {SimMETAR[]} */
+      const out = [];
+      for (const code of idents) {
+        if (out.length >= MAX_METARS) {
+          break;
+        }
+        const text = await metarText(loader, code);
+        const station = text.replace(/^(METAR|SPECI) +/, "").split(" ")[0];
+        if (
+          STATION.test(station) &&
+          text.length <= MAX_METAR_TEXT &&
+          /^[\x20-\x7E]+$/.test(text) &&
+          !out.some((m) => m.ident === station)
+        ) {
+          out.push({ ident: station, text });
+        }
+      }
+      return out;
+    }
+
+    /**
+     * The codes of the WEATHER_NEAR airports nearest the aircraft within
+     * WEATHER_NEAR_M, of AIRPORT_IDENT, by a search of this flight's,
+     * kept: none where it fails, which is logged.
+     * @param {FacilityLoader} loader
+     * @returns {Promise<string[]>}
+     */
+    async nearby(loader) {
+      const p = planePosition();
+      if (!onGlobe(p)) {
+        return [];
+      }
+      try {
+        let session = this.session;
+        if (!session) {
+          session = /** @type {NearestSearchSession} */ (
+            await within(
+              Promise.resolve(
+                searchesValues(loader)
+                  ? loader.startNearestSearchSessionWithIcaoStructs(
+                      sdk.FacilitySearchType.Airport,
+                    )
+                  : loader.startNearestSearchSession(
+                      sdk.FacilitySearchType.Airport,
+                    ),
+              ),
+              SEARCH_MS,
+            )
+          );
+          this.session = session;
+        }
+        const diff = await within(
+          session.searchNearest(p.lat, p.lon, WEATHER_NEAR_M, WEATHER_NEAR),
+          SEARCH_MS,
+        );
+        for (const icao of diff.removed || []) {
+          this.found.delete(icaoKey(icao));
+        }
+        for (const icao of diff.added || []) {
+          this.found.set(icaoKey(icao), icao);
+        }
+      } catch (e) {
+        this.session = null;
+        this.found.clear();
+        console.error(
+          "[SkyDemonConnect] weather: no airports nearby: " + errorText(e),
+        );
+        return [];
+      }
+      return Array.from(this.found.values(), (icao) =>
+        typeof icao === "string"
+          ? icao.substring(7).trim()
+          : String(/** @type {any} */ (icao).ident || "").trim(),
+      ).filter((code) => AIRPORT_IDENT.test(code));
+    }
+  }
+
+  /**
+   * The sim's METAR of the airport of code, by loader's getMetar, as its
+   * text, on one line, within SEARCH_MS: "" where it has none, or fails,
+   * which is logged.
+   * @param {FacilityLoader} loader
+   * @param {string} code
+   */
+  async function metarText(loader, code) {
+    try {
+      const metar = await within(
+        Promise.resolve().then(() => loader.getMetar(code)),
+        SEARCH_MS,
+      );
+      return metar && typeof metar.metarString === "string"
+        ? metar.metarString.replace(/\s+/g, " ").trim()
+        : "";
+    } catch (e) {
+      console.log(
+        "[SkyDemonConnect] weather: no METAR of " + code + ": " + errorText(e),
+      );
+      return "";
+    }
+  }
+
   /**
    * A route's fuel and payload, as one text to tell them by: see
    * Loader.putIn.
@@ -10321,6 +10610,9 @@
       // it went in importStatus; the route saved is asked for at once.
       this.importer = new SimBriefImporter(() => this.pollNow());
       this.importStatus = this.importer.status;
+      // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
+      // its answers say it wants them, see pollOnce.
+      this.weather = new SimWeather(() => this.facLoader);
       // notices shows what SkyDemonConnect tells the pilot while MSFS
       // runs, as notifications.
       this.notices = new PcNotices((text, style, title) =>
@@ -11091,6 +11383,8 @@
         this.first = false;
       }
       this.takeSetup(answer, avionics, switched);
+      // In the background: it never fails.
+      this.weather.tick(answer.weather, route, flight, answer.simFlight);
       // Not SkyDemonConnect's: a fault of the page's.
       try {
         this.update(route, avionics, first, settling, answer.reason);

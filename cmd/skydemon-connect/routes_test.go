@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -2064,13 +2065,17 @@ func TestServeRoutesFailed(t *testing.T) {
 // the log says to set -routes, the forms that no server runs, the tray's
 // menu why, and a warning that the routes aren't served; the route
 // plugin and the EFB app are told why, not that SkyDemonConnect doesn't
-// run, with the sim's flight and the notices, which the EFB app gets.
+// run, with the sim's flight, the notices, which the EFB app gets, and
+// that the sim's METARs are wanted.
 func TestRunRoutesNoDocuments(t *testing.T) {
 	t.Parallel()
 
 	l, out := testutil.Logger()
 	links := testLinks(t, nil)
 	links.server.simFlight = func() int { return 2 }
+	weather := feed.New(feed.Outputs{UDP: discardUDP{}, Name: "T"}, l)
+	weather.SetLive(true)
+	links.server.weather = weather
 	// MSFS runs: the notices are held for the EFB app, unless it can't
 	// get them.
 	links.notices = newNoticeHub(func() bool { return true }, l)
@@ -2105,7 +2110,8 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 	body := string(answer.Body)
 
 	if answer.Status != http.StatusNotFound || !strings.Contains(body, noDocumentsReason) ||
-		!strings.Contains(body, `"simFlight":2`) || !strings.Contains(body, noRoutesFolderText) {
+		!strings.Contains(body, `"simFlight":2`) || !strings.Contains(body, noRoutesFolderText) ||
+		!strings.Contains(body, `"gdl90Weather":1`) {
 		t.Errorf("%d %s", answer.Status, body)
 	}
 

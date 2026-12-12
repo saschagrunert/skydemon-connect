@@ -134,16 +134,19 @@ func (f *Feed) GDL90() bool {
 // runGDL90 sends GDL90 while it is on, until ctx is done: the heartbeat
 // and ForeFlight's ID message once a second, so that the EFB keeps the
 // device; while positions are sent, the heartbeat says the GPS position
-// is valid, and the own position goes too, at gdl90Hz. Both begin anew,
-// heartbeat first, as positions start or stop. The traffic goes with the
-// XTRAFFIC, see runTraffic.
+// is valid, and the own position goes too, at gdl90Hz, and the sim's
+// METARs, see weatherDue, once a second, which the next heartbeat counts
+// as uplinks received. Both begin anew, heartbeat first, as positions
+// start or stop. The traffic goes with the XTRAFFIC, see runTraffic.
 func (f *Feed) runGDL90(ctx context.Context) {
 	tick := time.NewTicker(time.Second / gdl90Hz)
 	defer tick.Stop()
 
 	// n counts the ticks since GDL90 was turned on or positions started
-	// or stopped, which sending tells.
-	n, sending := 0, false
+	// or stopped, which sending tells; uplinks the Uplink Data messages
+	// sent since the last heartbeat, which the next tells, see
+	// gdl90.Heartbeat.
+	n, sending, uplinks := 0, false, 0
 
 	for {
 		select {
@@ -156,7 +159,7 @@ func (f *Feed) runGDL90(ctx context.Context) {
 			f.mu.Unlock()
 
 			if !on {
-				n = 0
+				n, uplinks = 0, 0
 
 				continue
 			}
@@ -170,8 +173,9 @@ func (f *Feed) runGDL90(ctx context.Context) {
 
 			var msgs [][]byte
 			if second {
-				msgs = append(msgs, gdl90.Heartbeat(now, send),
+				msgs = append(msgs, gdl90.Heartbeat(now, send, uplinks),
 					gdl90.ForeFlightID(gdl90ShortName, gdl90LongName))
+				uplinks = 0
 			}
 
 			if send {
@@ -180,6 +184,12 @@ func (f *Feed) runGDL90(ctx context.Context) {
 
 				if geo := gdl90.OwnshipGeoAltitude(r.AltFt); geo != nil {
 					msgs = append(msgs, geo)
+				}
+
+				if second {
+					weather := f.weatherDue(own.Lat, own.Lon, now)
+					msgs = append(msgs, weather...)
+					uplinks = len(weather)
 				}
 			}
 

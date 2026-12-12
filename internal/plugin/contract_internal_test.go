@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -98,6 +99,11 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.ImportPath + `"`,
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
+			base + routeserver.WeatherPath + `"`,
+			"const MAX_METARS = " + strconv.Itoa(routeserver.MaxMETARs) + ";",
+			"const MAX_METAR_TEXT = " + strconv.Itoa(fisb.MaxText) + ";",
+			// The 429's text of the hourly limit, which waits longer.
+			"const TOO_MANY_METARS =\n    \"" + routeserver.ErrTooManyWeather.Error() + "\";",
 			// What its own set-up does and its flight, for the log.
 			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
 			`"&` + routeserver.FlightParam + `="`,
@@ -696,6 +702,8 @@ func TestServerTypes(t *testing.T) {
 		"AircraftResult":    reflect.TypeFor[aircraft.Result](),
 		"ImportResult":      reflect.TypeFor[routeserver.Imported](),
 		"SetupResult":       reflect.TypeFor[routeserver.SetupState](),
+		"WeatherPost":       reflect.TypeFor[routeserver.WeatherPost](),
+		"SimMETAR":          reflect.TypeFor[routeserver.PostedMETAR](),
 	}
 
 	interfaceRE := regexp.MustCompile(`(?s)\ninterface (\w+) \{\n(.*?)\n\}`)

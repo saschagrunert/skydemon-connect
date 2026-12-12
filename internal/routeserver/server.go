@@ -226,10 +226,16 @@ type Config struct {
 	// the plugins tell and the EFB app's POST to SetupPath changes:
 	// without, it is on, and the POST is refused.
 	Setup Setup
+	// Weather takes the sim's METARs the EFB app's POST to WeatherPath
+	// hands over, for GDL90, while it wants them, which each answer tells
+	// it, see route.Route.GDL90Weather, also while SkyDemon routes are
+	// off: without, it is never told to, and the POST is refused.
+	Weather Weather
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
-	// with whether the cockpit set-up is on, the notices and the sim's
-	// flight, and nothing else is served: Dir and the other funcs go
+	// with whether the cockpit set-up is on, the notices, the sim's
+	// flight and whether its METARs are wanted, and nothing else is
+	// served but the POST to WeatherPath: Dir and the other funcs go
 	// unused, and Setup is only told. OffReason, unless "", is told in
 	// RoutesOffReason's place, e.g. that the Routes folder can't be found.
 	Off       bool
@@ -269,6 +275,11 @@ type Server struct {
 	withheld   func(path string, routes []flightplan.Route) []int
 	named      func(path string) string
 	setup      Setup
+	// weather is Config's, fixed; weatherPosts limits how often it takes
+	// METARs, and weatherInvalid how often those refused are logged.
+	weather        Weather
+	weatherPosts   limiter
+	weatherInvalid pacedLog
 	// Config's SimBriefOpened, EFBFlight, Imported, Notices and SimFlight.
 	simbriefOpened, efbFlight func()
 	imported                  func() *route.Imported
@@ -366,6 +377,7 @@ func New(cfg *Config) *Server {
 		withheld:       cfg.Withheld,
 		named:          cfg.Named,
 		setup:          cfg.Setup,
+		weather:        cfg.Weather,
 		off:            cfg.Off,
 		offReason:      cmp.Or(cfg.OffReason, RoutesOffReason),
 		simbriefOpened: cfg.SimBriefOpened,
@@ -505,11 +517,12 @@ func shutdown(ctx context.Context, srv *http.Server) {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// see notFound, and POST /vatsim, /simbrief, /aircraft, /simbrief-import
-// and /cockpit-setup, see FileHeader;
-// 403 to a web page: see accept. A request with a body, which none has but
-// the POST to /aircraft, gets 400. While SkyDemon routes are off, each
-// gets RoutesOffReason instead, see Config.Off.
+// see notFound, and POST /vatsim, /simbrief, /aircraft, /simbrief-import,
+// /cockpit-setup and /weather, see FileHeader; 403 to a web page: see
+// accept. A request with a body, which none has but the POSTs to
+// /aircraft and /weather, gets 400. While SkyDemon routes are off, each
+// but /weather, which isn't of the routes, gets RoutesOffReason instead,
+// see Config.Off.
 // Each answer to a request of the sim's with a nonce carries
 // ProofHeader, but a refusal: see proving and send.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -519,8 +532,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// answer. The read deadline passed ends that read at once, and the
 	// connection is closed. A ResponseRecorder has no deadline to set.
 	switch {
-	case postsAircraft(r):
-		// The only request with a body: readBodyFor to send it, also
+	case postsBody(r):
+		// The only requests with a body: readBodyFor to send it, also
 		// when refused unread.
 		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.readBody))
 	case r.ContentLength != 0:
@@ -549,8 +562,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the cockpit set-up is on, setup, as each answer does, and, for the
 // EFB, what the route plugin's set-up did, done, or does, state, the
 // SimBrief plan imported by itself, imported, nil for none, the notices
-// and the sim's flight, see simFlight, as one with a route does, see
-// route.Route.
+// the sim's flight, see simFlight, and whether the sim's METARs are
+// wanted, see weatherSet, as one with a route does, see route.Route.
 func (s *Server) notFound(
 	w http.ResponseWriter,
 	reason string,
@@ -567,7 +580,11 @@ func (s *Server) notFound(
 		SimBriefImported  *route.Imported `json:"simbriefImported,omitempty"`
 		Notices           []route.Notice  `json:"notices,omitempty"`
 		SimFlight         int             `json:"simFlight,omitempty"`
-	}{reason, setup, done, state, imported, notices, s.simFlight()}, "send")
+		GDL90Weather      int             `json:"gdl90Weather,omitempty"`
+	}{
+		reason, setup, done, state, imported, notices, s.simFlight(),
+		s.weatherSet(),
+	}, "send")
 }
 
 // simFlight is the flight the sim runs, by Config's SimFlight, see
@@ -652,6 +669,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out.SimBriefImported = s.importedNow()
 	out.Notices = notices
 	out.SimFlight = s.simFlight()
+	out.GDL90Weather = s.weatherSet()
 
 	s.sendJSON(w, http.StatusOK, &out, "send")
 }

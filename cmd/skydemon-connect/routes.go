@@ -301,14 +301,16 @@ func serveNoFolder(
 // app only why they get no routes, see routeserver.Config.Off: reason,
 // routeserver.RoutesOffReason for "", proven with token, with the
 // cockpit set-up's switch of links' server link, see cockpitSetupOf, the
-// EFB app links' notices, and the sim's flight, see
-// routeserver.Config.SimFlight.
+// EFB app links' notices, the sim's flight, see
+// routeserver.Config.SimFlight, and its METARs, see
+// routeserver.Config.Weather.
 func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserver.Config {
 	return &routeserver.Config{
 		Log: l, Token: token, OffReason: reason,
 		Setup:     cockpitSetupOf(links.server.setup, l),
 		Notices:   efbNotices(links.notices),
 		SimFlight: links.server.simFlight,
+		Weather:   links.server.weather,
 	}
 }
 

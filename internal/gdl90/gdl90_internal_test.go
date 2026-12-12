@@ -172,25 +172,28 @@ func TestFrameEscapesCRC(t *testing.T) {
 func TestHeartbeat(t *testing.T) {
 	t.Parallel()
 
-	// The ICD's example's time, 53467 s after 0000Z. Its CSA Requested
-	// bit and message counts, which Heartbeat leaves 0, are cleared.
+	// The ICD's example's time, 53467 s after 0000Z, and its 1 uplink.
+	// Its CSA Requested bit and its basic and long reports, which
+	// Heartbeat leaves 0, are cleared.
 	example := time.Date(2026, 12, 7, 14, 51, 7, 0, time.UTC)
 	icd := bytes.Clone(icdHeartbeat())
 	icd[2] &^= 0x40
-	icd[5], icd[6] = 0, 0
+	icd[5], icd[6] = icd[5]&^0x07, 0
 
 	tests := []struct {
 		now      time.Time
 		name     string
 		want     []byte
+		uplinks  int
 		gpsValid bool
 	}{
-		{example, "the ICD's example", icd, true},
-		{example, "no GPS position", []byte{0x00, 0x01, 0x01, 0xDB, 0xD0, 0, 0}, false},
+		{example, "the ICD's example", icd, 1, true},
+		{example, "no GPS position", []byte{0x00, 0x01, 0x01, 0xDB, 0xD0, 0, 0}, 0, false},
 		{
 			example.In(time.FixedZone("CET", 3600)),
 			"time zone",
 			[]byte{0x00, 0x81, 0x01, 0xDB, 0xD0, 0, 0},
+			0,
 			true,
 		},
 		// 86399 s is 0x1517F: bit 16 goes into the second status byte.
@@ -198,21 +201,29 @@ func TestHeartbeat(t *testing.T) {
 			time.Date(2026, 12, 7, 23, 59, 59, 0, time.UTC),
 			"timestamp bit 16",
 			[]byte{0x00, 0x01, 0x81, 0x7F, 0x51, 0, 0},
+			0,
 			false,
 		},
 		{
 			time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC),
 			"midnight",
 			[]byte{0x00, 0x01, 0x01, 0, 0, 0, 0},
+			0,
 			false,
 		},
+		// The ICD's counts' example, 4 uplinks: 0x22 with its 567 basic
+		// and long reports, of which Heartbeat sends none.
+		{example, "4 uplinks", []byte{0x00, 0x01, 0x01, 0xDB, 0xD0, 0x20, 0}, 4, false},
+		{example, "31 uplinks", []byte{0x00, 0x01, 0x01, 0xDB, 0xD0, 0xF8, 0}, 31, false},
+		{example, "more, held to 31", []byte{0x00, 0x01, 0x01, 0xDB, 0xD0, 0xF8, 0}, 40, false},
+		{example, "below 0, as 0", []byte{0x00, 0x01, 0x01, 0xDB, 0xD0, 0, 0}, -1, false},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := unframe(t, Heartbeat(tc.now, tc.gpsValid))
+			got := unframe(t, Heartbeat(tc.now, tc.gpsValid, tc.uplinks))
 			if !bytes.Equal(got, tc.want) {
 				t.Errorf("Heartbeat = % X, want % X", got, tc.want)
 			}
@@ -387,5 +398,35 @@ func TestForeFlightID(t *testing.T) {
 	cut = unframe(t, ForeFlightID("SDC", "SkyDemonConnectö"))
 	if !bytes.Equal(cut[19:35], []byte("SkyDemonConnect\x00")) {
 		t.Errorf("ForeFlightID long name cut = % X", cut[19:35])
+	}
+}
+
+func TestUplink(t *testing.T) {
+	t.Parallel()
+
+	// A payload with bytes to escape, as ground uplinks have them.
+	payload := make([]byte, 432)
+	for i := range payload {
+		payload[i] = byte(i)
+	}
+
+	for _, tc := range []struct {
+		ns  int
+		tor []byte
+	}{
+		{0, []byte{0, 0, 0}},
+		// 80 ns steps, least significant byte first.
+		{80 * 0x123456, []byte{0x56, 0x34, 0x12}},
+		{79, []byte{0, 0, 0}},
+		// The end of a second, 12 499 999 steps.
+		{999_999_999, []byte{0x1F, 0xBC, 0xBE}},
+	} {
+		now := time.Date(2026, 12, 12, 18, 50, 7, tc.ns, time.UTC)
+
+		got := unframe(t, Uplink(payload, now))
+		if len(got) != 436 || got[0] != 7 || !bytes.Equal(got[1:4], tc.tor) ||
+			!bytes.Equal(got[4:], payload) {
+			t.Errorf("Uplink at %d ns = % X…, want 07 % X and the payload", tc.ns, got[:4], tc.tor)
+		}
 	}
 }

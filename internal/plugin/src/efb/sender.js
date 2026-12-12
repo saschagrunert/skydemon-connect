@@ -59,6 +59,9 @@
       // it went in importStatus; the route saved is asked for at once.
       this.importer = new SimBriefImporter(() => this.pollNow());
       this.importStatus = this.importer.status;
+      // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
+      // its answers say it wants them, see pollOnce.
+      this.weather = new SimWeather(() => this.facLoader);
       // notices shows what SkyDemonConnect tells the pilot while MSFS
       // runs, as notifications.
       this.notices = new PcNotices((text, style, title) =>

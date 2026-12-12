@@ -1,8 +1,8 @@
-// Package gdl90 encodes the GDL90 messages an EFB reads traffic and its
-// own position from over UDP: Heartbeat, Ownship Report, Ownship
-// Geometric Altitude and Traffic Report, after the FAA's public GDL 90
-// Data Interface Specification (560-1058-00 Rev A, "the ICD"), and
-// ForeFlight's ID message, after its GDL 90 Extended Specification
+// Package gdl90 encodes the GDL90 messages an EFB reads traffic, its own
+// position and weather from over UDP: Heartbeat, Uplink Data, Ownship
+// Report, Ownship Geometric Altitude and Traffic Report, after the FAA's
+// public GDL 90 Data Interface Specification (560-1058-00 Rev A, "the
+// ICD"), and ForeFlight's ID message, after its GDL 90 Extended Specification
 // (https://foreflight.com/connect/spec/). Each function returns one
 // message framed for sending, one to a datagram.
 package gdl90
@@ -24,6 +24,7 @@ const Port = 4000
 // Message IDs, the first byte of each message.
 const (
 	idHeartbeat       = 0
+	idUplink          = 7
 	idOwnship         = 10
 	idOwnshipGeoAlt   = 11
 	idTraffic         = 20
@@ -134,13 +135,20 @@ const (
 	day             = 24 * time.Hour
 	timestampLow    = 0xFFFF
 	heartbeatLen    = 7
+	// The message counts: the uplinks received in the last second, in
+	// the 5 bits at the top of the first byte, 31 at most; the basic and
+	// long reports, 0, in the 10 bits after a reserved one.
+	maxUplinks   = 31
+	uplinksShift = 3
 )
 
 // Heartbeat is the heartbeat at now, which an EFB takes a GDL90 device
 // by, to send once a second: gpsValid sets "GPS position valid", for the
-// ownship reports sent with it. It also says the UAT is initialized and
-// the time valid, "UTC OK"; the message counts are 0.
-func Heartbeat(now time.Time, gpsValid bool) []byte {
+// ownship reports sent with it, and uplinks, of the last second, held
+// to 0-31, is its count of uplinks received, see Uplink. It also says the
+// UAT is initialized and the time valid, "UTC OK"; the count of basic and
+// long reports is 0, as the traffic goes as Traffic Reports.
+func Heartbeat(now time.Time, gpsValid bool, uplinks int) []byte {
 	now = now.UTC()
 	secs := uint32(now.Sub(now.Truncate(day)) / time.Second) //nolint:gosec // under a day
 
@@ -158,6 +166,31 @@ func Heartbeat(now time.Time, gpsValid bool) []byte {
 	}
 
 	binary.LittleEndian.PutUint16(msg[3:], uint16(secs&timestampLow))
+	msg[5] = byte(min(max(uplinks, 0), maxUplinks)) << uplinksShift
+
+	return Frame(msg)
+}
+
+// Uplink Data fields: the time of reception, 24 bits, least significant
+// byte first, in 80 ns steps, then the payload.
+const (
+	torLen      = 3
+	torStep     = 80 * time.Nanosecond
+	uplinkStart = 1 + torLen
+)
+
+// Uplink is the Uplink Data message of payload, a ground uplink's, see
+// fisb.Uplinks, received at now: its time of reception is now's within
+// its second, as a receiver tells it from the GPS's second.
+func Uplink(payload []byte, now time.Time) []byte {
+	tor := uint32(time.Duration(now.Nanosecond()) / torStep) //nolint:gosec // under a second
+
+	var bytes [4]byte
+
+	binary.LittleEndian.PutUint32(bytes[:], tor)
+
+	msg := make([]byte, 0, uplinkStart+len(payload))
+	msg = append(append(append(msg, idUplink), bytes[:torLen]...), payload...)
 
 	return Frame(msg)
 }

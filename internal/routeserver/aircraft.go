@@ -58,10 +58,11 @@ const (
 	logInvalidEvery = time.Minute
 )
 
-// postsAircraft reports whether r posts to AircraftPath: the only
-// request with a body.
-func postsAircraft(r *http.Request) bool {
-	return r.URL.Path == AircraftPath && r.Method == http.MethodPost
+// postsBody reports whether r posts to AircraftPath or WeatherPath: the
+// only requests with a body.
+func postsBody(r *http.Request) bool {
+	return (r.URL.Path == AircraftPath || r.URL.Path == WeatherPath) &&
+		r.Method == http.MethodPost
 }
 
 // makeAircraft makes a profile for a POST with FileHeader, of the sim's

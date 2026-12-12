@@ -146,6 +146,8 @@
         this.first = false;
       }
       this.takeSetup(answer, avionics, switched);
+      // In the background: it never fails.
+      this.weather.tick(answer.weather, route, flight, answer.simFlight);
       // Not SkyDemonConnect's: a fault of the page's.
       try {
         this.update(route, avionics, first, settling, answer.reason);

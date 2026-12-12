@@ -141,7 +141,9 @@ type Feed struct {
 	gdl90 bool
 	// gdl90Said is the log's last line on GDL90, see tellGDL90Locked.
 	gdl90Said string
-	l         *log.Logger
+	// weather is the sim's METARs, which go with GDL90, see SetMETARs.
+	weather weather
+	l       *log.Logger
 }
 
 // New returns a feed sending to out, logging output failures to l.
@@ -259,14 +261,27 @@ func (f *Feed) SetLive(live bool) {
 
 // SetConnected records whether a session with the sim is up, in a flight
 // or not, for Status. A session's end ends its flight, see Flight, and
-// its pause, and the next counts its flights anew, see SimFlight.
+// its pause, and the next counts its flights anew, see SimFlight; the
+// sim's METARs go with either, see SetMETARs.
 func (f *Feed) SetConnected(connected bool) {
 	f.flight.setConnected(connected)
 
 	f.mu.Lock()
-	defer f.mu.Unlock()
+
+	// A session's end, or a new one, which counts its flights from 1
+	// again, leaves none of the sim's METARs: see SetMETARs.
+	var line string
+
+	if connected != f.connected {
+		f.weather.clearLocked()
+		f.weather.sessions++
+		line = f.weather.stationsLine(nil)
+	}
 
 	f.connected = connected
+	f.mu.Unlock()
+
+	f.logGDL90(line)
 }
 
 // SetPaused records whether the sim is paused, the active pause too: the

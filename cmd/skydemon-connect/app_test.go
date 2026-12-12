@@ -1196,6 +1196,31 @@ func TestLinksOfSimFlight(t *testing.T) {
 	}
 }
 
+// The route server hands the feed the sim's METARs, by the server link,
+// which it wants while GDL90 goes over UDP, in a flight.
+func TestLinksOfWeather(t *testing.T) {
+	t.Parallel()
+
+	f := feed.New(feed.Outputs{UDP: discardUDP{}, Name: "T"}, testutil.Log(t))
+	links, _ := linksOf(f, flags(t), input{}, func() {}, testutil.Log(t))
+
+	if links.server.weather == nil || links.server.weather.WeatherSet() != 0 {
+		t.Fatal("the feed's weather not linked, or wanted without a flight")
+	}
+
+	f.SetLive(true)
+
+	if links.server.weather.WeatherSet() == 0 {
+		t.Fatal("the feed's weather not linked")
+	}
+
+	f.SetGDL90(false)
+
+	if links.server.weather.WeatherSet() != 0 {
+		t.Error("weather wanted with GDL90 off")
+	}
+}
+
 // The sim's fixes wait for MSFS while a session with MSFS itself is up,
 // not the demo's, which counts as connected for the GTN.
 func TestLinksOfMSFS(t *testing.T) {

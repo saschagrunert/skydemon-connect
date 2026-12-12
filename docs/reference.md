@@ -26,7 +26,7 @@ how to build it in
 - [Start with Windows](#start-with-windows)
 - [Demo](#demo)
 - [Traffic](#traffic)
-- [GDL90](#gdl90)
+- [GDL90](#gdl90): [weather](#weather)
 - [Updates](#updates):
   [when an update doesn't work](#when-an-update-doesnt-work)
 - [Settings](#settings)
@@ -484,7 +484,8 @@ no GDL90, as the ForeFlight messages go there already. It sends:
 - the heartbeat and ForeFlight's ID message, naming it
   `SkyDemonConnect`, once a second, also without MSFS or a flight, so
   that the EFB keeps the device, the heartbeat then saying there is no
-  valid position;
+  valid position, and counting the uplinks of the [weather](#weather)
+  sent in the last second;
 - while there is a position to send, the own aircraft, its Ownship Report and Geometric Altitude, five
   times a second, with its vertical speed, and the altitude MSL for
   both, as MSFS's pressure altitude isn't read;
@@ -494,7 +495,9 @@ no GDL90, as the ForeFlight messages go there already. It sends:
   `DEABC`. One says it is extrapolated where MSFS told its position
   more than one and a half seconds before, or keeps telling the same
   one of an aircraft it says is moving. While MSFS is paused, and for
-  such a held aircraft, the speeds sent are 0.
+  such a held aircraft, the speeds sent are 0;
+- while there is a position to send, MSFS's own METARs, see
+  [Weather](#weather), once a second, as a ground station broadcasts.
 
 Below 2 kt, where the ground track is noise, the heading goes in its
 place, and the reports say so: of your own aircraft also while sent at
@@ -515,6 +518,43 @@ for one start; the log says `gdl90: GDL90 on port 4000 to …` and where,
 again whenever that changes, e.g. once a tablet's name is looked up, or
 `gdl90: GDL90 off`. Like the rest, it only goes out: nothing needs to
 be let in on this PC.
+
+### Weather
+
+MSFS's own METARs go with GDL90 as the weather of a US ADS-B receiver,
+FIS-B: each as a text report, in the Uplink Data messages such a
+receiver passes on from a ground station, all of them once a second,
+as a ground station broadcasts; the heartbeat counts those of the last
+second. The ground station is placed where your aircraft was as the
+flight's uplinks began, and stays there for the flight, as SkyDemon
+draws a station anew for each place it is told; the next flight, or a
+new SimConnect session, as after any reconnect to MSFS, places it anew.
+MSFS has METARs only, so there is no TAF, radar or other product. The
+EFB app looks them up in MSFS, by the SDK's own METAR lookup, while
+SkyDemonConnect says it wants them, with GDL90 on and a flight running:
+those of the route's aerodromes and of the 10 airports nearest your
+aircraft within 50 NM, by MSFS's nearest-airport search, each station
+once, as MSFS names it in the METAR, every 5 minutes, as the route or
+the flight changes and as SkyDemonConnect dropped those it kept, a
+minute later again where they didn't go, 5 minutes after
+SkyDemonConnect took too many in an hour. SkyDemonConnect keeps the
+latest of each station for 2 hours, of the flight they came in, none
+across a new SimConnect session, and sends them only while MSFS runs
+that flight, in FIS-B's text records: upper case, a space for each
+character FIS-B's text hasn't, runs of spaces made one, without the
+closing `=`, which SkyDemon would read as part of the last group, e.g.
+`METAR EDDP 121850Z 24010KT 9999 FEW040 08/02 Q1018`. One that isn't a
+METAR of a station's code, 4 letters and digits with a letter, is left
+out.
+
+To see them in SkyDemon, use **GDL90 Compatible** in **Go Flying**, as
+above, and turn on the bulletins (METARs and TAFs) in its **Weather**
+menu, where SkyDemon shows the weather a device receives in flight.
+**Send GDL90** turns them off with the rest. The log says which
+stations go as they change, e.g. `gdl90: weather: 3 METARs of the
+sim's, as FIS-B uplinks: EDAQ, EDDC, EDDP`, and `gdl90: weather: no
+METARs of the sim's left to send` once none are left, e.g. in the next
+flight before the EFB app sent its own.
 
 ## Updates
 
@@ -632,7 +672,8 @@ once, for every start, also MSFS's, in groups:
   else at the next start, e.g. after `udp=` turned it off; then an empty
   field keeps UDP off.
 - **Send traffic** turns the [traffic](#traffic) off and on, at once.
-- **Send GDL90** turns [GDL90](#gdl90) off and on, at once.
+- **Send GDL90** turns [GDL90](#gdl90) off and on, at once, with the
+  sim's [METARs](#weather).
 - **SkyDemon routes** turns the [routes](routes.md) off and on, and
   **Routes folder** sets the folder SkyDemon saves them to, as `-routes`
   does; empty, it is SkyDemon's own. A path in quotes, as Explorer's
