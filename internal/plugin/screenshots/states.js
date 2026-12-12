@@ -185,6 +185,9 @@
     });
     sender.files.takeIn(ROUTE);
     sender.canSend.set(true);
+    // As SkyDemonConnect's answers tell it: one, not the build's, so that
+    // the images stay the same.
+    sender.connectVersion.set("v0.9.1-31-gbcaddc6");
   }
 
   /**

@@ -302,8 +302,8 @@ func serveNoFolder(
 // routeserver.RoutesOffReason for "", proven with token, with the
 // cockpit set-up's switch of links' server link, see cockpitSetupOf, the
 // EFB app links' notices, the sim's flight, see
-// routeserver.Config.SimFlight, and its METARs, see
-// routeserver.Config.Weather.
+// routeserver.Config.SimFlight, its METARs, see
+// routeserver.Config.Weather, and SkyDemonConnect's version.
 func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserver.Config {
 	return &routeserver.Config{
 		Log: l, Token: token, OffReason: reason,
@@ -311,6 +311,7 @@ func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserv
 		Notices:   efbNotices(links.notices),
 		SimFlight: links.server.simFlight,
 		Weather:   links.server.weather,
+		Version:   version,
 	}
 }
 
@@ -435,6 +436,7 @@ func newRouteServer(
 		Withheld:      simbriefimport.Withheld(appDir()),
 		Named:         simbriefimport.Named(appDir()),
 		Notices:       efbNotices(links.notices),
+		Version:       version,
 	}
 
 	// A nil pointer would be a namer that isn't nil.

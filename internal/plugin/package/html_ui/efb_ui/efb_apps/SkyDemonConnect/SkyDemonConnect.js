@@ -665,7 +665,7 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported, notices, simFlight, weather },
+   * setupState, imported, notices, simFlight, weather, version },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -679,7 +679,8 @@
    * simFlight, the flight the sim runs, see simFlightOf, null for none,
    * also from an older SkyDemonConnect; weather, for the EFB app, the set
    * of the sim's METARs SkyDemonConnect wants, see weatherSetOf and
-   * SimWeather, 0 while it wants none. A route that can't be read
+   * SimWeather, 0 while it wants none; version, SkyDemonConnect's, e.g.
+   * "v0.9.1-31-gbcaddc6", "" for none. A route that can't be read
    * throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -705,6 +706,7 @@
         notices: noticesOf(route.notices),
         simFlight: simFlightOf(route.simFlight),
         weather: weatherSetOf(route.gdl90Weather),
+        version: textOf(route.version),
       };
     }
     let reason = "";
@@ -718,6 +720,7 @@
     /** @type {number | null} */
     let simFlight = null;
     let weather = 0;
+    let version = "";
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -731,6 +734,7 @@
         notices = noticesOf(why.notices);
         simFlight = simFlightOf(why.simFlight);
         weather = weatherSetOf(why.gdl90Weather);
+        version = textOf(why.version);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -745,6 +749,7 @@
       notices,
       simFlight,
       weather,
+      version,
     };
   }
 
@@ -2455,6 +2460,7 @@
     "notices",
     "simFlight",
     "gdl90Weather",
+    "version",
   ];
 
   /**
@@ -10613,6 +10619,9 @@
       // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
       // its answers say it wants them, see pollOnce.
       this.weather = new SimWeather(() => this.facLoader);
+      // connectVersion is SkyDemonConnect's version, as its answer read
+      // last tells it, for the tools, "" for none, also once it is down.
+      this.connectVersion = sdk.Subject.create("");
       // notices shows what SkyDemonConnect tells the pilot while MSFS
       // runs, as notifications.
       this.notices = new PcNotices((text, style, title) =>
@@ -11349,6 +11358,7 @@
       }
       this.unreadable = false;
       this.importer.takeIn(answer.imported);
+      this.connectVersion.set(answer.version);
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
@@ -11552,7 +11562,8 @@
      * error, e, see pollFailed, and returns when to ask again. Once it is
      * down, the route's buttons go, and the page says so as text, once
      * until it answers again or says another; the route shown stays, but
-     * for the flight before's. Until then all stays.
+     * for the flight before's, and its version goes. Until then all
+     * stays.
      * firstAsk: it was the flight's first request, see failedFirst.
      */
     down(e, text, firstAsk) {
@@ -11574,6 +11585,7 @@
         this.canLoad.set(false);
         this.canFile.set(false);
         this.sent.set(false);
+        this.connectVersion.set("");
         this.status.set(text);
         this.refreshPage();
       }
@@ -14308,6 +14320,7 @@
         "create",
         "createLine",
         "created",
+        "versionLine",
         "end",
       ]) {
         this.refs[name] = sdk.FSComponent.createRef();
@@ -14478,6 +14491,7 @@
             ),
             div("createLine", "sdc-dim"),
             div("created", ""),
+            div("versionLine", "sdc-hint"),
           ),
         ),
       ];
@@ -14546,6 +14560,7 @@
         sender.setupSwitch.status.sub(tool),
         sender.createStatus.sub(tool),
         sender.created.sub(tool),
+        sender.connectVersion.sub(tool),
       );
       // Measured again as the EFB's panel or window says it was resized,
       // where they do: not waiting for the next onUpdate.
@@ -14893,8 +14908,9 @@
 
     /**
      * The tools' line, which tells the cockpit set-up's switch also while
-     * they are closed, the switch, and what it and Create SkyDemon
-     * aircraft said.
+     * they are closed, the switch, what it and Create SkyDemon aircraft
+     * said, and at their end SkyDemonConnect's version, once an answer
+     * told it.
      */
     showTools() {
       const s = this.props.sender;
@@ -14911,6 +14927,12 @@
       const made = createdHtml(s.created.get());
       this.html("created", made);
       this.shown("created", made !== "");
+      const version = s.connectVersion.get();
+      this.html(
+        "versionLine",
+        version ? escapeHtml("SkyDemonConnect " + version) : "",
+      );
+      this.shown("versionLine", version !== "");
     }
 
     /**

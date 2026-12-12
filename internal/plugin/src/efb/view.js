@@ -107,6 +107,7 @@
         "create",
         "createLine",
         "created",
+        "versionLine",
         "end",
       ]) {
         this.refs[name] = sdk.FSComponent.createRef();
@@ -277,6 +278,7 @@
             ),
             div("createLine", "sdc-dim"),
             div("created", ""),
+            div("versionLine", "sdc-hint"),
           ),
         ),
       ];
@@ -345,6 +347,7 @@
         sender.setupSwitch.status.sub(tool),
         sender.createStatus.sub(tool),
         sender.created.sub(tool),
+        sender.connectVersion.sub(tool),
       );
       // Measured again as the EFB's panel or window says it was resized,
       // where they do: not waiting for the next onUpdate.
@@ -692,8 +695,9 @@
 
     /**
      * The tools' line, which tells the cockpit set-up's switch also while
-     * they are closed, the switch, and what it and Create SkyDemon
-     * aircraft said.
+     * they are closed, the switch, what it and Create SkyDemon aircraft
+     * said, and at their end SkyDemonConnect's version, once an answer
+     * told it.
      */
     showTools() {
       const s = this.props.sender;
@@ -710,6 +714,12 @@
       const made = createdHtml(s.created.get());
       this.html("created", made);
       this.shown("created", made !== "");
+      const version = s.connectVersion.get();
+      this.html(
+        "versionLine",
+        version ? escapeHtml("SkyDemonConnect " + version) : "",
+      );
+      this.shown("versionLine", version !== "");
     }
 
     /**

@@ -33,6 +33,7 @@ interface ServerRoute {
   notices?: ServerNotice[];
   simFlight?: number;
   gdl90Weather?: number;
+  version?: string;
 }
 
 // route.Imported: the SimBrief plan SkyDemonConnect last imported by

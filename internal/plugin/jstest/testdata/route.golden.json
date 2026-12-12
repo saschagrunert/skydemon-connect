@@ -80,5 +80,6 @@
     }
   ],
   "simFlight": 2,
-  "gdl90Weather": 3
+  "gdl90Weather": 3,
+  "version": "v0.9.1-31-gbcaddc6"
 }

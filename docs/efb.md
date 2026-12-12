@@ -34,8 +34,10 @@ every aircraft. Its page puts first what you need now:
   line first, then what the aircraft does now, the block times and the
   route, and the card **Plan** further down, to file again.
 - **Tools**, at the page's end, closed: the
-  [cockpit set-up's](#cockpit-set-up-at-the-routes-start) switch and
-  [Create SkyDemon aircraft](#create-skydemon-aircraft).
+  [cockpit set-up's](#cockpit-set-up-at-the-routes-start) switch,
+  [Create SkyDemon aircraft](#create-skydemon-aircraft), and at their end
+  SkyDemonConnect's version, e.g. `SkyDemonConnect v0.9.1`, once it
+  answered, until it stops answering.
 
 <p>
 <img src="images/efb/before-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief; the status line Not sent: it starts 6 NM away, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload with Load fuel and payload; and Tools">
@@ -352,7 +354,7 @@ or `The G1000 loads them at the route's start`, and where they differ
   one is emptied instead, e.g. a bench's third seat for "Row 2", as the
   row's load stands for all of it.
 
-<img src="images/efb/before-expanded-936.png" width="420" alt="The EFB app before the flight with three lines tapped: below the route's line the aircraft, the rules and the cruise profile; below the fuel and payload each load with the station it goes onto, the endurance, and Load fuel and payload, as the cockpit set-up is off; and the Tools, with the switch Cockpit set-up: off and Create SkyDemon aircraft">
+<img src="images/efb/before-expanded-936.png" width="420" alt="The EFB app before the flight with three lines tapped: below the route's line the aircraft, the rules and the cruise profile; below the fuel and payload each load with the station it goes onto, the endurance, and Load fuel and payload, as the cockpit set-up is off; and the Tools, with the switch Cockpit set-up: off, Create SkyDemon aircraft and SkyDemonConnect's version">
 
 The route's line, the fuel and payload, and **Tools** tapped, with the
 cockpit set-up off.

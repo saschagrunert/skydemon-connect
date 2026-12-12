@@ -10,6 +10,7 @@
     "notices",
     "simFlight",
     "gdl90Weather",
+    "version",
   ];
 
   /**

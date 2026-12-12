@@ -62,6 +62,9 @@
       // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
       // its answers say it wants them, see pollOnce.
       this.weather = new SimWeather(() => this.facLoader);
+      // connectVersion is SkyDemonConnect's version, as its answer read
+      // last tells it, for the tools, "" for none, also once it is down.
+      this.connectVersion = sdk.Subject.create("");
       // notices shows what SkyDemonConnect tells the pilot while MSFS
       // runs, as notifications.
       this.notices = new PcNotices((text, style, title) =>

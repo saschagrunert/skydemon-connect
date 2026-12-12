@@ -10734,6 +10734,28 @@ test("view: the tools last, closed, their line telling the cockpit set-up's swit
   assert.equal(r.toolsMore.instance.style.display, "");
 });
 
+test("view: SkyDemonConnect's version at the tools' end, small, once an answer told it, escaped", () => {
+  const { sender, r } = viewed();
+  const line = r.versionLine.instance;
+  assert.equal(r.toolsMore.instance.children.at(-1), line);
+  assert.equal(line.props.class, "sdc-hint");
+  assert.equal(line.style.display, "none");
+  assert.equal(line.innerHTML, "");
+  sender.connectVersion.set("v0.9.1-31-gbcaddc6");
+  assert.equal(line.innerHTML, "SkyDemonConnect v0.9.1-31-gbcaddc6");
+  assert.equal(line.style.display, "");
+  // A line of its own, not a part of the tools' line's list.
+  assert.equal(
+    r.toolsLine.instance.innerHTML,
+    sdcList("Tools", "Cockpit set-up: on"),
+  );
+  assert.doesNotMatch(line.innerHTML, /sdc-dots|sdc-part/);
+  sender.connectVersion.set("<dev>");
+  assert.equal(line.innerHTML, "SkyDemonConnect &lt;dev&gt;");
+  sender.connectVersion.set("");
+  assert.equal(line.style.display, "none");
+});
+
 test("statusHtml: each part on its own line after its dot, green where done, amber where not all taken, escaped", () => {
   const { statusHtml } = app();
   const mark = (cls, text) =>
@@ -14238,6 +14260,42 @@ function noRouteWith(box, more) {
         ),
     });
 }
+
+test("Sender: SkyDemonConnect's version is each answer's, with a route or a 404, none without, nor one that isn't text, nor while it is down", async () => {
+  const box = {
+    route: Object.assign({}, ROUTE, { version: "v0.9.1-31-gbcaddc6" }),
+  };
+  const { s } = routeSender(box);
+  assert.equal(s.connectVersion.get(), "");
+  await poll(s);
+  assert.equal(s.connectVersion.get(), "v0.9.1-31-gbcaddc6");
+  box.route = Object.assign({}, ROUTE, { version: 7 });
+  await poll(s);
+  assert.equal(s.connectVersion.get(), "");
+  noRouteWith(box, { version: "v0.9.2" });
+  await poll(s);
+  assert.equal(s.connectVersion.get(), "v0.9.2");
+  noRouteWith(box, { version: ["v0.9.2"] });
+  await poll(s);
+  assert.equal(s.connectVersion.get(), "");
+  // An older SkyDemonConnect's tells none.
+  noRouteWith(box, { version: "v0.9.2" });
+  await poll(s);
+  noRouteWith(box, {});
+  await poll(s);
+  assert.equal(s.connectVersion.get(), "");
+  // Down: gone once it counts as down, not at the first failure.
+  noRouteWith(box, { version: "v0.9.2" });
+  await poll(s);
+  box.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  await poll(s);
+  assert.equal(s.connectVersion.get(), "v0.9.2");
+  for (let i = 0; i < 2; i++) {
+    await poll(s);
+  }
+  assert.match(s.status.get(), /^SkyDemonConnect isn't answering/);
+  assert.equal(s.connectVersion.get(), "");
+});
 
 test("Sender: a flight the sim restarted, as its simFlight changed, is a new flight: the set-up waits for the power again and sets again", async () => {
   const box = {
