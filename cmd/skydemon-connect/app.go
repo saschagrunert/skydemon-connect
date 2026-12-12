@@ -254,6 +254,7 @@ func linksOf(
 		owners:     pluginOwners(),
 	}
 	links.server.simFlight = f.SimFlight
+	links.server.weather = f
 
 	return links, func() {
 		ended.Store(true)

@@ -18,6 +18,27 @@
   // SkyDemonConnect keeps it, and tells it with each answer.
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";
+  // A POST there, with the header and the sim's METARs as JSON, hands them
+  // to SkyDemonConnect, which sends them on with GDL90 while it says it
+  // wants them, see SimWeather: MAX_METARS at most, each of MAX_METAR_TEXT
+  // characters at most, as routeserver.MaxMETARs and fisb.MaxText take
+  // them, as contract_internal_test.go checks.
+  const WEATHER_URL = "http://127.0.0.1:49080/weather";
+  const MAX_METARS = 40;
+  const MAX_METAR_TEXT = 400;
+  // The METARs are handed over every WEATHER_MS, and as the route or the
+  // flight changes, WEATHER_RETRY_MS after a hand-over that failed: of the
+  // route's aerodromes and of the WEATHER_NEAR airports nearest the
+  // aircraft within WEATHER_NEAR_M, 50 NM.
+  const WEATHER_MS = 300000;
+  const WEATHER_RETRY_MS = 60000;
+  // What the 429 of METARs handed over too often in the last hour says,
+  // routeserver.ErrTooManyWeather's text; any other 429 is of one too
+  // soon after the last.
+  const TOO_MANY_METARS =
+    "too many METARs handed over in the last hour: try again later";
+  const WEATHER_NEAR = 10;
+  const WEATHER_NEAR_M = 92600;
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.

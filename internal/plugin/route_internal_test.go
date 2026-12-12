@@ -95,7 +95,8 @@ func fullRoute() route.Route {
 			ID: 1764500000001, Text: "SimBrief's new plan EDDK–EDLN waits for the end of the " +
 				"flight, then it is imported.", Warning: true,
 		}},
-		SimFlight: 2,
+		SimFlight:    2,
+		GDL90Weather: 3,
 	}
 }
 

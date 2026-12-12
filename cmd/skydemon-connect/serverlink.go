@@ -84,6 +84,10 @@ type serverLink struct {
 	// routeserver.Config.SimFlight, nil for none. Set before the route
 	// server is made.
 	simFlight func() int
+	// weather takes the sim's METARs for GDL90, see
+	// routeserver.Config.Weather, nil for none. Set before the route
+	// server is made.
+	weather routeserver.Weather
 	// work is the forms being opened, and the plans being saved, for the
 	// tray.
 	work background.Work
@@ -105,12 +109,14 @@ func newServerLink(airports *airportStore, l *log.Logger) *serverLink {
 // configure has the route server of cfg open the forms through f, see
 // setServer, import through its importer, tell its SimBrief watch when a
 // plan is about to be made, keep the cockpit set-up's switch in its
-// setup, and tell the sim's flight by its simFlight.
+// setup, tell the sim's flight by its simFlight, and hand its weather the
+// sim's METARs.
 func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 	cfg.Importer = link.importer
 	cfg.Setup = cockpitSetupOf(link.setup, link.log)
 	cfg.SimFlight = link.simFlight
+	cfg.Weather = link.weather
 
 	if link.simbrief != nil {
 		link.simbrief.Configure(cfg)

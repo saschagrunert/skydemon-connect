@@ -109,7 +109,7 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported, notices, simFlight },
+   * setupState, imported, notices, simFlight, weather },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -121,7 +121,9 @@
    * importedOf, null for none; notices, for the EFB app, what
    * SkyDemonConnect tells the pilot, see noticesOf, none for none;
    * simFlight, the flight the sim runs, see simFlightOf, null for none,
-   * also from an older SkyDemonConnect. A route that can't be read
+   * also from an older SkyDemonConnect; weather, for the EFB app, the set
+   * of the sim's METARs SkyDemonConnect wants, see weatherSetOf and
+   * SimWeather, 0 while it wants none. A route that can't be read
    * throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -146,6 +148,7 @@
         imported: importedOf(route.simbriefImported),
         notices: noticesOf(route.notices),
         simFlight: simFlightOf(route.simFlight),
+        weather: weatherSetOf(route.gdl90Weather),
       };
     }
     let reason = "";
@@ -158,6 +161,7 @@
     let notices = [];
     /** @type {number | null} */
     let simFlight = null;
+    let weather = 0;
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -170,6 +174,7 @@
         imported = importedOf(why.simbriefImported);
         notices = noticesOf(why.notices);
         simFlight = simFlightOf(why.simFlight);
+        weather = weatherSetOf(why.gdl90Weather);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -183,6 +188,7 @@
       imported,
       notices,
       simFlight,
+      weather,
     };
   }
 
@@ -211,6 +217,19 @@
    */
   function simRestarted(seen, simFlight) {
     return seen !== null && simFlight !== null && simFlight > seen;
+  }
+
+  /**
+   * v, an answer's gdl90Weather, the set of the sim's METARs
+   * SkyDemonConnect keeps while it wants them, one more each time it
+   * dropped them all: 0, wanted none, for one that isn't a whole number
+   * above 0.
+   * @param {unknown} v
+   */
+  function weatherSetOf(v) {
+    return Number.isInteger(v) && /** @type {number} */ (v) > 0
+      ? /** @type {number} */ (v)
+      : 0;
   }
 
   /** v if a string, else "". */

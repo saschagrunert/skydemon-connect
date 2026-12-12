@@ -297,6 +297,13 @@ type Route struct {
 	// started anew. The route server sets it with each answer, as
 	// Follows.
 	SimFlight int `json:"simFlight,omitempty"`
+	// GDL90Weather is, for the EFB app, whether SkyDemonConnect sends
+	// the sim's METARs with GDL90, which it then hands over: 0, left
+	// out, while it doesn't, e.g. with GDL90 off, else the set of those
+	// it keeps, 1 and more, one more with each session with MSFS that
+	// ends or begins, which drops them, so that the EFB app hands them
+	// over anew. The route server sets it with each answer, as Follows.
+	GDL90Weather int `json:"gdl90Weather,omitempty"`
 }
 
 // Imported is a SimBrief plan SkyDemonConnect imported by itself: ID

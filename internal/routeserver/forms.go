@@ -271,11 +271,11 @@ func (s *Server) readNewest() (*loaded, error) {
 // and answers the preflight before it. Only ever the form of the newest
 // route opens, and each at most once per openEvery. /aircraft makes an
 // aircraft profile alike, see makeAircraft, /simbrief-import imports
-// the pilot's latest SimBrief plan, see importPlan, and /cockpit-setup
-// turns the cockpit set-up on or off, see setSetup. Any other path, or
-// one the server can't answer now, see postFor, is not found; to the
-// others, a request of a foreign origin is 403, and then a POST without
-// FileHeader.
+// the pilot's latest SimBrief plan, see importPlan, /cockpit-setup
+// turns the cockpit set-up on or off, see setSetup, and /weather takes
+// the sim's METARs, see postWeather. Any other path, or one the server
+// can't answer now, see postFor, is not found; to the others, a request
+// of a foreign origin is 403, and then a POST without FileHeader.
 func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 	post, ok := s.postFor(r.URL.Path)
 	if !ok {
@@ -341,9 +341,18 @@ func fileOnly(
 }
 
 // answerFor is what answers a POST to path, nil while the server can't,
-// e.g. without Config's Open, refuseOff while SkyDemon routes are off;
-// ok is false for a path of none.
+// e.g. without Config's Open, refuseOff while SkyDemon routes are off,
+// but for WeatherPath, which isn't of the routes; ok is false for a path
+// of none.
 func (s *Server) answerFor(path string) (func(http.ResponseWriter, *http.Request), bool) {
+	if path == WeatherPath {
+		if s.weather == nil {
+			return nil, true
+		}
+
+		return s.postWeather, true
+	}
+
 	f, form := formAt(path)
 	post, own := s.ownPost(path)
 

@@ -214,14 +214,17 @@ func TestPostsNeedHeader(t *testing.T) {
 		browser, made, imp := &opener{}, &maker{}, &importer{}
 		switched := &setupSwitch{on: true}
 
+		sim := &simWeather{wanted: true}
+
 		s, _ := aircraftServerOf(t, &routeserver.Config{
 			Airports: airports, Open: browser.open, Aircraft: made.make, Importer: imp.run,
-			Setup: switched, Off: off,
+			Setup: switched, Weather: sim, Off: off,
 		})
 
 		for _, path := range []string{
 			routeserver.VATSIMPath, routeserver.SimBriefPath, routeserver.AircraftPath,
 			routeserver.ImportPath, routeserver.SetupPath + "?" + routeserver.SetupParam + "=0",
+			routeserver.WeatherPath,
 		} {
 			for _, header := range []map[string]string{nil, {routeserver.FileHeader: "0"}} {
 				rec := requestTo(t, s, path, http.MethodPost, coui, header)
@@ -231,7 +234,8 @@ func TestPostsNeedHeader(t *testing.T) {
 			}
 		}
 
-		if browser.count() != 0 || made.count() != 0 || imp.count() != 0 || !switched.On() {
+		if browser.count() != 0 || made.count() != 0 || imp.count() != 0 || !switched.On() ||
+			len(sim.taken()) != 0 {
 			t.Errorf("off %v: did something", off)
 		}
 	}

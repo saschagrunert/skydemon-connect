@@ -9,6 +9,7 @@
     "simbriefImported",
     "notices",
     "simFlight",
+    "gdl90Weather",
   ];
 
   /**

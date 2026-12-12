@@ -79,5 +79,6 @@
       "warning": true
     }
   ],
-  "simFlight": 2
+  "simFlight": 2,
+  "gdl90Weather": 3
 }

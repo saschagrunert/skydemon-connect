@@ -32,6 +32,7 @@ interface ServerRoute {
   simbriefImported?: ServerImported;
   notices?: ServerNotice[];
   simFlight?: number;
+  gdl90Weather?: number;
 }
 
 // route.Imported: the SimBrief plan SkyDemonConnect last imported by
@@ -163,4 +164,17 @@ interface ImportResult {
 // answers.
 interface SetupResult {
   cockpitSetup: boolean;
+}
+
+// routeserver.WeatherPost: the sim's METARs as the EFB app sends them to
+// /weather.
+interface WeatherPost {
+  metars: SimMETAR[] | null;
+  simFlight: number;
+}
+
+// routeserver.PostedMETAR: a METAR of the sim's, by its station.
+interface SimMETAR {
+  ident: string;
+  text: string;
 }
