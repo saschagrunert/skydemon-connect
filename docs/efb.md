@@ -62,7 +62,7 @@ sent to the avionics and when, and what the cockpit set-up set and
 when, each on its own line after a dot, green where it went, amber
 where the aircraft didn't take something, grey else, e.g.
 `Handed to the avionics at 14:32Z` and below it
-`Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, QNH 1018, COM ATIS/DEL, fuel and payload`.
+`Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, QNH 1018, COM DEL/ATIS, fuel and payload`.
 **Send to avionics** is below it only while the route wasn't sent, e.g.
 one saved during the flight or away from its start, or one the route
 plugin gave up on; tapped, the line also shows **Send again**. Either
@@ -515,7 +515,7 @@ for it, once a flight, and anew with each tap on the EFB app's
    - COM1's active frequency to the first you call there: its Delivery,
      else its Apron, else its Ground, else its Tower, else, at a field
      without a tower, its CTAF, else its Unicom, the first of these
-     that isn't a FIS, else the first, e.g. `COM ATIS/TWR` on the MFD
+     that isn't a FIS, else the first, e.g. `COM TWR/ATIS` on the MFD
      at an airport with a Tower but neither Delivery nor Ground. Its
      standby to the next of these you call on another frequency, then,
      at an airport with a Tower, CTAF or Unicom, whom you call once out
@@ -548,7 +548,7 @@ for it, once a flight, and anew with each tap on the EFB app's
      instead, "COM2 guard 121.500", and its standby stays as it is, also
      where it holds guard already, e.g. of an earlier flight: guard then
      shows on both sides. The MFD shows it as `COM GUARD`, e.g.
-     `COM GUARD/TWR`.
+     `COM TWR/GUARD`.
    - COM1's standby without a next frequency stays as it is.
    - Frequencies are the same by what they tune, as 8.33 kHz channels
      are named: in each block of 25 kHz, e.g. from 135.150, the channels
@@ -592,10 +592,10 @@ for it, once a flight, and anew with each tap on the EFB app's
    [by its knob](avionics.md#other-avionics).
 
 The MFD says what it set in one line, its parts shortened to fit, e.g.
-`SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN`,
+`SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN`,
 and what the aircraft didn't take after `not taken:`, as a warning. The
 EFB app's status line says it in full, with the time, e.g.
-`Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, QNH 1018, COM ATIS/DEL, NAV INN, fuel and payload`,
+`Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, QNH 1018, COM DEL/ATIS, NAV INN, fuel and payload`,
 after a green dot, amber where something wasn't taken. Tapped, it lists
 it all: each value and where it came from, e.g. "COM1 Delivery 121.855:
 EDDP's, of the sim's airport data", and what wasn't set and why, e.g.
@@ -884,7 +884,7 @@ and the line of the fuel and payload says so instead, in amber, with
 `Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
 Fuel in assumed litres isn't compared.
 
-<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM GUARD/CTAF; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
+<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.

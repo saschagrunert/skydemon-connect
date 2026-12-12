@@ -67,7 +67,7 @@
    * What the app's own cockpit set-up did, at, e.g. 14:32Z, for the
    * status line, its parts and what the aircraft didn't take, failed,
    * as SetupTold has them, all of them, not shortened as for the MFD:
-   * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, fuel
+   * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM DEL/ATIS, fuel
    * and payload"; with again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110",
    * with sim, of the sim's airport data alone, "(changed in the sim)".
