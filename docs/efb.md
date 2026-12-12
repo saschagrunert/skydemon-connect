@@ -90,14 +90,18 @@ Below the line is a pilot log of six columns. Each cell has a second,
 smaller line, and the fuel's a third in flight, so that it fits the
 EFB's window, which doesn't scroll sideways:
 
-| Column  | Top line                      | Below                                                                    |
-| ------- | ----------------------------- | ------------------------------------------------------------------------ |
-| (point) | the point's ident             | its full name, if any, and its position or its frequencies and elevation |
-| Leg alt | the leg's altitude (ft or FL) | the true airspeed (kt)                                                   |
-| Trk     | the track                     | the distance (NM)                                                        |
-| Time    | the leg's time                | in flight, the time to go                                                |
-| ETA     | in flight, the ETA            | the ATA of a point passed                                                |
-| Fuel    | the leg's fuel                | the fuel planned to remain (rem), and in flight the fuel left            |
+| Heading             | Top line                      | Below                                                                                            |
+| ------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| (point)             | the point's ident             | its full name, if any and not the ident again, and its position or its frequencies and elevation |
+| Alt (ft), TAS (kt)  | the leg's altitude (ft or FL) | the true airspeed (kt)                                                                           |
+| Trk (°M), Dist (NM) | the track                     | the distance (NM)                                                                                |
+| Time                | the leg's time                | in flight, the time to go                                                                        |
+| ETA, ATA            | in flight, the ETA            | the ATA of a point passed                                                                        |
+| Fuel (L), Rem/left  | the leg's fuel                | the fuel planned to remain (rem), and in flight the fuel left                                    |
+
+The fuel's heading names the route's fuel unit, e.g. `Fuel (kg)`, or
+`Fuel (IG)` for imperial gallons, and the track's says `°T` where not
+every track is magnetic.
 
 In detail:
 
@@ -107,7 +111,7 @@ In detail:
   aircraft, the rules, and the cruise profile planned with: its
   airspeed, true or indicated as the profile has it, and fuel burn at the
   route's altitude, the climb and the descent;
-- each leg with its altitude (**Leg alt**, that of the leg to the point,
+- each leg with its altitude (**Alt**, that of the leg to the point,
   not the altitude the G1000 crosses the point at, see
   [Altitudes](routes.md#altitudes), so the two
   may differ, e.g. 2000 ft and 2300 ft), magnetic track, distance, to a
@@ -118,7 +122,7 @@ In detail:
   Direct-To made it `VRP03` in the G1000, see
   [How points are matched and named](names.md#how-points-are-matched-and-named)),
   and the time and fuel it takes in still air at that airspeed, with
-  their totals; the units are in the headings;
+  their totals in a last row, Total; the units are in the headings;
 - below the ident of a VOR or NDB its frequency, and of an airport its
   tower's frequency, else its AFIS or other one, its ATIS's and its
   elevation, as MSFS has them, each COM frequency with three decimals,

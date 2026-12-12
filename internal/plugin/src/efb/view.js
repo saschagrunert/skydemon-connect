@@ -698,7 +698,7 @@
     showTools() {
       const s = this.props.sender;
       const on = "Cockpit set-up: " + (s.setupSwitch.on.get() ? "on" : "off");
-      this.html("toolsLine", "Tools · " + on);
+      this.html("toolsLine", listHtml(["Tools", escapeHtml(on)]));
       this.refs.setupSwitch.instance.textContent = on;
       for (const [ref, text] of [
         ["switchLine", s.setupSwitch.status.get()],
@@ -742,11 +742,12 @@
       const d = sender.details.get();
       const live = sender.live.get();
       this.showDetails(d, live);
-      const text = liveText(live, d ? shownUnit(d.route) : "L");
+      const parts = liveParts(live, d ? shownUnit(d.route) : "L");
+      const text = parts.join(" · ");
       if (text !== this.liveShown) {
         this.liveShown = text;
         const el = this.refs.live.instance;
-        el.textContent = keepTogether(text);
+        el.innerHTML = keepTogether(listHtml(parts.map(escapeHtml)));
         el.style.display = text !== "" ? "" : "none";
       }
     }

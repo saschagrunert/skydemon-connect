@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { load, simVar, plain, quietConsole } = require("./load.js");
+const { load, simVar, plain, quietConsole, sdcList } = require("./load.js");
 
 // The framework's enums, as far as the lookups and loads use them.
 const S = { Airport: "sA", Intersection: "sW", Vor: "sV", Ndb: "sN" };
@@ -835,19 +835,25 @@ test("the EFB names the points as the G1000, in the log and to the avionics", as
   const html = app.routeHtml({ route: ROUTE, legs }, null);
   assert.ok(
     html.includes(
-      'VRP01<div class="sdc-pos"><span class="sdc-nowrap">N5000.0 E00706.0</span></div>',
+      'VRP01<div class="sdc-pos">' +
+        sdcList('<span class="sdc-nowrap">N5000.0 E00706.0</span>') +
+        "</div>",
     ),
     html,
   );
   assert.ok(
     html.includes(
-      'TWN01<div class="sdc-pos"><span class="sdc-nowrap">N5006.0 E00754.0</span></div>',
+      'TWN01<div class="sdc-pos">' +
+        sdcList('<span class="sdc-nowrap">N5006.0 E00754.0</span>') +
+        "</div>",
     ),
     html,
   );
   assert.ok(
     html.includes(
-      'USR01<div class="sdc-pos"><span class="sdc-nowrap">N5018.0 E00754.0</span></div>',
+      'USR01<div class="sdc-pos">' +
+        sdcList('<span class="sdc-nowrap">N5018.0 E00754.0</span>') +
+        "</div>",
     ),
     html,
   );

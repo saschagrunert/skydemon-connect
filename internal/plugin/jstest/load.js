@@ -247,6 +247,42 @@ function queryEncoded(s) {
   );
 }
 
+/**
+ * parts, each HTML, as the EFB app's page lists them, see listHtml: each
+ * a part, " · " before each but the first.
+ */
+function sdcList(...parts) {
+  return (
+    '<div class="sdc-dots"><div>' +
+    parts
+      .map(
+        (p, i) =>
+          '<span class="sdc-part">' +
+          (i > 0 ? '<span class="sdc-sep"> · </span>' : "") +
+          p +
+          "</span>",
+      )
+      .join("") +
+    "</div></div>"
+  );
+}
+
+/**
+ * html of a list, see sdcList, as text, its parts with " · " between
+ * them: html as it is where it isn't one.
+ */
+function sdcFlat(html) {
+  const start = '<div class="sdc-dots"><div><span class="sdc-part">';
+  const end = "</span></div></div>";
+  if (!html.startsWith(start) || !html.endsWith(end)) {
+    return html;
+  }
+  return html
+    .slice(start.length, -end.length)
+    .split('</span><span class="sdc-part"><span class="sdc-sep"> · </span>')
+    .join(" · ");
+}
+
 /** v as plain values of this realm, for assert's deep comparisons. */
 function plain(v) {
   return JSON.parse(JSON.stringify(v));
@@ -266,6 +302,8 @@ module.exports = {
   load,
   simVar,
   plain,
+  sdcList,
+  sdcFlat,
   recorded,
   quietConsole,
   TOKEN,

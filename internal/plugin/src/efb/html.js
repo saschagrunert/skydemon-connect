@@ -13,11 +13,6 @@
   // A non-breaking space, which the page's lines never break at.
   const NBSP = "\u00a0";
 
-  // A word longer than this keeps no " · " after it on its line, see
-  // keepTogether: in a narrow cell of the pilot log, the two would break
-  // inside the word.
-  const LONG_WORD = 10;
-
   // The units a number keeps on its line, see keepTogether.
   const UNITS =
     "L|kg|lb|gal|imp|US|h|min|NM|ft|kt|fpm|KIAS|TAS|true|rem|left|stations?|tanks?";
@@ -26,12 +21,8 @@
    * html, the page's, with no break in its text between a number and its
    * unit, e.g. "140 L", "(6 NM" or "130° true", nor inside "imp gal"
    * and "US gal", nor between a short name in capitals and its number,
-   * e.g. "HDG 128°M" or "TOW 1,038", nor before a " · ", so that no
-   * line starts with one, but after a word longer than LONG_WORD, as of
-   * a hyphenated name its last part, e.g. "INTERNATIONAL", where a line
-   * had better start with it than break inside the word; its tags as
-   * they are. For the page only: the same texts go plain to the MFD and
-   * the log.
+   * e.g. "HDG 128°M" or "TOW 1,038"; its tags as they are. For the page
+   * only: the same texts go plain to the MFD and the log.
    * @param {string} html
    */
   function keepTogether(html) {
@@ -42,14 +33,37 @@
         i % 2 === 1
           ? part
           : part
-              .replace(/([^\s·-]*) · /g, (all, word) =>
-                word.length <= LONG_WORD ? word + NBSP + "· " : all,
-              )
               .replace(unit, "$1" + NBSP)
               .replace(/\b(imp|US) gal\b/g, "$1" + NBSP + "gal")
               .replace(/\b([A-Z][A-Za-z]{1,3}) (?=\d)/g, "$1" + NBSP),
       )
       .join("");
+  }
+
+  /**
+   * parts, each HTML, as a list on the page, with " · " between them
+   * where they share a line: each part goes to the next line whole,
+   * unless wider than a line, and the dot before a line's first part is
+   * hidden, so that no line starts or ends with one. Each part is an
+   * inline block, sdc-part, the dot before it in its padding, sdc-sep;
+   * the list's inner block starts one dot's width left of the list,
+   * whose box hides what lies outside it, so that the dot before a
+   * line's first part is out of sight, see STYLE. Copied, its text is the parts with " · " between them.
+   * "" without parts.
+   * @param {string[]} parts
+   */
+  function listHtml(parts) {
+    if (parts.length === 0) {
+      return "";
+    }
+    const items = parts.map(
+      (p, i) =>
+        '<span class="sdc-part">' +
+        (i > 0 ? '<span class="sdc-sep"> · </span>' : "") +
+        p +
+        "</span>",
+    );
+    return '<div class="sdc-dots"><div>' + items.join("") + "</div></div>";
   }
 
   /**
@@ -290,7 +304,7 @@
     if (fuel !== null) {
       parts.push("fuel " + plannedText(fuel, r));
     }
-    return parts.join(" · ");
+    return listHtml(parts);
   }
 
   /**
@@ -309,7 +323,7 @@
     ].filter(Boolean);
     return (
       '<div class="sdc-dim">' +
-      escapeHtml(about.join(" · ")) +
+      listHtml(about.map(escapeHtml)) +
       "</div>" +
       profileHtml(r)
     );
@@ -400,7 +414,7 @@
     if (differences.length > 0) {
       parts.push('<span class="sdc-warn">the aircraft differs</span>');
     }
-    return parts.join(" · ");
+    return listHtml(parts);
   }
 
   /**
@@ -582,23 +596,39 @@
 
   /**
    * A point of the log, as HTML: its name, and below it full, openAIP's,
-   * GeoNames' or SkyDemon's name of it in full, and pos or info if given,
+   * GeoNames' or SkyDemon's name of it in full, but where it is name,
+   * and pos or info if given,
    * its position or what facilityInfo shows. The position stays on one
    * line, after the name where the column has room, else below it.
    */
   function pointHtml(name, pos, info, full) {
     const parts = [];
-    if (full) {
-      parts.push(escapeHtml(full));
+    // Not the ident again, e.g. of the sim's waypoint OBOLA.
+    if (full && !sameName(full, name)) {
+      parts.push(nameHtml(full));
     }
     if (pos) {
       parts.push('<span class="sdc-nowrap">' + escapeHtml(pos) + "</span>");
     } else if (info) {
-      parts.push(escapeHtml(info));
+      // Its parts, e.g. "TWR 118.755 · 189 ft", see facilityInfo.
+      parts.push(...info.split(" · ").map(escapeHtml));
     }
-    return (
-      escapeHtml(name) + (parts.length > 0 ? below(parts.join(" · ")) : "")
-    );
+    return nameHtml(name) + (parts.length > 0 ? below(listHtml(parts)) : "");
+  }
+
+  /** Whether names a and b are the same, trimmed, of any case. */
+  function sameName(a, b) {
+    const norm = (n) => String(n || "").trim();
+    return norm(a).toUpperCase() === norm(b).toUpperCase();
+  }
+
+  /**
+   * A point's name, escaped, as HTML that may break after each "/", e.g.
+   * "ZIELONA GORA/<wbr>BABIMOST", where it is wider than its line, see
+   * listHtml: Chromium breaks at no "/" by itself, but within a word.
+   */
+  function nameHtml(name) {
+    return escapeHtml(name).split("/").join("/<wbr>");
   }
 
   /** A cell's second line, as HTML, of html, the smaller one. */
@@ -643,6 +673,15 @@
    */
   function logsLive(live, route) {
     return !!(live && live.legIndex !== null && live.routeId === route.id);
+  }
+
+  /**
+   * A fuel unit, see fuelUnitText, as the pilot log's heading shows it:
+   * "IG" for imperial gallons, as "imp gal" doesn't fit its column in a
+   * window of about 530 px.
+   */
+  function headUnit(unit) {
+    return unit === "IG" ? "IG" : fuelUnitText(unit);
   }
 
   /**
@@ -743,29 +782,32 @@
         "</tr>";
     });
 
-    // Two lines to a heading, as to a cell, its column's width by the
-    // class, see STYLE.
+    // Two lines to a heading, as to a cell, each naming the value on its
+    // line in the cells below, its unit in parentheses, each line on one,
+    // see sdc-heads; the second empty where the heading has none. Its
+    // column's width by the class, see STYLE.
     const head = (column, top, bottom) =>
       '<td class="sdc-' +
       column +
       '">' +
-      top +
-      (bottom ? below(bottom) : "") +
+      (top ? top + below(bottom || "&nbsp;") : "") +
       "</td>";
 
     return (
-      '<table class="sdc-legs"><tr class="sdc-dim">' +
+      '<table class="sdc-legs"><tr class="sdc-dim sdc-heads">' +
       head("point", "", "") +
       // The leg's altitude, to the point, not the one the G1000 crosses
       // the point at, see levelConstraints in the route plugin.
-      head("alt", "Leg alt", "ft, TAS kt") +
-      head("trk", "Trk " + (allMagnetic ? "°M" : "°T"), "NM") +
-      head("time", "Time", "to go") +
+      head("alt", "Alt (ft)", "TAS (kt)") +
+      head("trk", "Trk (" + (allMagnetic ? "°M" : "°T") + ")", "Dist (NM)") +
+      // The leg's time, and below it in flight the time to go, which the
+      // heading leaves to the cells.
+      head("time", "Time", "") +
       head("eta", "ETA", "ATA") +
-      head("fuel", "Fuel " + fuelUnitText(unit), "rem, left") +
+      head("fuel", "Fuel (" + headUnit(unit) + ")", "Rem/left") +
       "</tr>" +
       rows +
-      '<tr class="sdc-total"><td></td><td></td>' +
+      '<tr class="sdc-total"><td>Total</td><td></td>' +
       cell("", below(d.legs.nm.toFixed(0))) +
       cell(d.legs.sec !== null ? duration(d.legs.sec) : "") +
       "<td></td>" +
@@ -801,16 +843,17 @@
   }
 
   /**
-   * What the aircraft does now, as text, the fuel in unit, the one the
+   * What the aircraft does now, as parts of text, the fuel in unit, the one the
    * route shows fuel in, see shownUnit, and gallons, see gallonsNote, the
-   * sim's wind and the heading to steer on the leg flown with it: ""
+   * sim's wind and the heading to steer on the leg flown with it: none
    * before its engines run.
    * @param {Live | null} live
    * @param {string} unit
+   * @returns {string[]}
    */
-  function liveText(live, unit) {
+  function liveParts(live, unit) {
     if (!live) {
-      return "";
+      return [];
     }
     const parts = [
       "GS " + Math.round(live.gs) + " kt",
@@ -847,7 +890,7 @@
           " on this leg",
       );
     }
-    return parts.join(" · ");
+    return parts;
   }
 
   const TIME_NAMES = [
@@ -1150,6 +1193,19 @@
     // A short hint where a part says nothing else, smaller.
     ".skydemon-connect .sdc-hint { color: #a0a8b8; font-size: 0.8333em; }" +
     ".skydemon-connect .sdc-name { font-weight: bold; }" +
+    // A list of parts with " · " between them, see listHtml: the dot,
+    // in a box of 1 em, wider than " · " in most fonts, e.g. 0.85 em in
+    // Inter, before each part but the first, in its padding, and
+    // the list's inner block as much wider to the left, which hides the
+    // dot before a line's first part. A part wider than a line wraps
+    // within, also inside a word.
+    ".skydemon-connect .sdc-dots { overflow: hidden; }" +
+    ".skydemon-connect .sdc-dots > div { margin-left: -1em; }" +
+    ".skydemon-connect .sdc-part { display: inline-block; max-width: 100%;" +
+    " box-sizing: border-box; padding-left: 1em; vertical-align: top;" +
+    " word-wrap: break-word; }" +
+    ".skydemon-connect .sdc-sep { display: inline-block; width: 1em;" +
+    " margin-left: -1em; text-align: center; white-space: pre; }" +
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
     " background: rgba(255, 255, 255, 0.08); }" +
@@ -1210,9 +1266,10 @@
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +
     // 6 columns, as wide as the page, fixed, their cells of two lines, the
     // fuel's of three in flight: they fit a column of about 530 px, as
-    // the EFB's window may be, which can't scroll sideways. Lines below
-    // the first may wrap, and the points', also within a word, e.g. a
-    // long name, but for a position.
+    // the EFB's window may be, which can't scroll sideways, each as wide
+    // as its heading's lines, e.g. "Dist (NM)", which don't wrap. Lines
+    // below the first may wrap, and the points', also within a word, e.g.
+    // a long name, but for a position.
     ".skydemon-connect .sdc-legs { font-size: 0.75em; width: 100%;" +
     " table-layout: fixed; }" +
     ".skydemon-connect .sdc-legs td { padding-right: 6px; white-space: nowrap;" +
@@ -1225,13 +1282,15 @@
     " width: 100%; }" +
     ".skydemon-connect .sdc-legs td:not(:first-child) .sdc-pos {" +
     " text-align: right; }" +
+    // A heading's lines, each on one, never wrapping in a narrow column.
+    ".skydemon-connect .sdc-legs .sdc-heads .sdc-pos { white-space: nowrap; }" +
     ".skydemon-connect .sdc-legs .sdc-to { white-space: normal;" +
     " word-wrap: break-word; }" +
     ".skydemon-connect .sdc-point { width: 28%; }" +
-    ".skydemon-connect .sdc-alt { width: 16%; }" +
-    ".skydemon-connect .sdc-trk { width: 11%; }" +
-    ".skydemon-connect .sdc-time { width: 12%; }" +
-    ".skydemon-connect .sdc-eta { width: 15%; }" +
+    ".skydemon-connect .sdc-alt { width: 14%; }" +
+    ".skydemon-connect .sdc-trk { width: 17%; }" +
+    ".skydemon-connect .sdc-time { width: 10%; }" +
+    ".skydemon-connect .sdc-eta { width: 13%; }" +
     ".skydemon-connect .sdc-fuel { width: 18%; }" +
     // A position on one line, e.g. N5046.1 E00709.8, where the pilot
     // log has room for it, see LOG_ROOM_PX: in a narrower one, its column

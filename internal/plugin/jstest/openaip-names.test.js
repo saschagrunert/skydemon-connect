@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { load, simVar, plain, quietConsole } = require("./load.js");
+const { load, simVar, plain, quietConsole, sdcList } = require("./load.js");
 
 /** The framework's parts the lookups use. */
 function frameworkParts() {
@@ -196,13 +196,20 @@ test("the EFB's log shows openAIP's names in full, credited", async () => {
   const html = app.routeHtml({ route: ROUTE, legs }, null);
   assert.ok(
     html.includes(
-      'E<div class="sdc-pos">ECHO (QQTA) · <span class="sdc-nowrap">N5000.0 E00706.0</span></div>',
+      'E<div class="sdc-pos">' +
+        sdcList(
+          "ECHO (QQTA)",
+          '<span class="sdc-nowrap">N5000.0 E00706.0</span>',
+        ) +
+        "</div>",
     ),
     html,
   );
   assert.ok(
     html.includes(
-      'VRP02<div class="sdc-pos"><span class="sdc-nowrap">N5000.0 E00724.0</span></div>',
+      'VRP02<div class="sdc-pos">' +
+        sdcList('<span class="sdc-nowrap">N5000.0 E00724.0</span>') +
+        "</div>",
     ),
   );
   assert.ok(
@@ -329,7 +336,9 @@ test("SkyDemon's names of the pilot's user waypoints: their idents, no credit", 
   );
   assert.ok(
     html.includes(
-      'TEST1<div class="sdc-pos">Test 1 · <span class="sdc-nowrap">N5000.0 E00706.0</span></div>',
+      'TEST1<div class="sdc-pos">' +
+        sdcList("Test 1", '<span class="sdc-nowrap">N5000.0 E00706.0</span>') +
+        "</div>",
     ),
     html,
   );

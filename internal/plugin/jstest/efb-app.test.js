@@ -9,6 +9,8 @@ const {
   load,
   simVar,
   plain,
+  sdcList,
+  sdcFlat,
   recorded,
   quietConsole,
   TOKEN,
@@ -82,6 +84,7 @@ function app(values, globals, token) {
       "savedBefore",
       "positionKnown",
       "routeHtml",
+      "pointHtml",
       "routeSummaryHtml",
       "routeMoreHtml",
       "fuelSummaryHtml",
@@ -91,6 +94,8 @@ function app(values, globals, token) {
       "pluginSetupText",
       "pluginSetupWarn",
       "keepTogether",
+      "listHtml",
+      "liveParts",
       "fontFor",
       "within",
       "fetchWithin",
@@ -98,7 +103,6 @@ function app(values, globals, token) {
       "Sender",
       "loadsHtml",
       "timesHtml",
-      "liveText",
       "profileHtml",
       "facilityInfo",
       "comFrequency",
@@ -1056,7 +1060,7 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     // The heading, the fuel left at the start and after the leg, the
     // fuel left in flight, the total.
     log: [
-      "Fuel L",
+      "Fuel (L)",
       "115.5 rem",
       "100.5 rem",
       "37.9 left",
@@ -1072,7 +1076,7 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     endurance: "at 25.0 kg/h, after 4.0 kg taxi fuel",
     climb: "Climb 700 fpm, 25.0 kg/h",
     log: [
-      "Fuel kg",
+      "Fuel (kg)",
       "82.0 rem",
       "69.5 rem",
       "27.2 left",
@@ -1096,7 +1100,7 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
         endurance: "at 8.0 gal/h, after 1.0 gal taxi fuel",
         climb: "Climb 700 fpm, 8.0 gal/h",
         log: [
-          "Fuel gal",
+          "Fuel (gal)",
           "29.0 rem",
           "25.0 rem",
           "10.0 left",
@@ -1118,7 +1122,7 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
           "at 6.0 imp gal/h (7.2 US gal/h), after 1.0 imp gal taxi fuel",
         climb: "Climb 700 fpm, 6.0 imp gal/h (7.2 US gal/h)",
         log: [
-          "Fuel imp gal",
+          "Fuel (IG)",
           "24.0 rem",
           "21.0 rem",
           "8.3 left",
@@ -1154,7 +1158,7 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
         endurance: "at 50.0 lb/h, after 4.0 lb taxi fuel",
         climb: "Climb 700 fpm, 50.0 lb/h",
         log: [
-          "Fuel lb",
+          "Fuel (lb)",
           "186.0 rem",
           "161.0 rem",
           "60.0 left",
@@ -1177,7 +1181,7 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
       profileHtml,
       routeHtml,
       legsOf,
-      liveText,
+      liveParts,
       loadedText,
       aircraftCheck,
       keepTogether,
@@ -1187,8 +1191,16 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     const unit = shownUnit(r);
     assert.equal(unit, want.unit, name);
     const amount = want.planned.replace(/ \(.*/, "");
-    assert.ok(routeSummaryHtml(d).endsWith(" · fuel " + amount), name);
-    assert.ok(fuelSummaryHtml(d, "").startsWith("Fuel " + amount), name);
+    assert.ok(
+      routeSummaryHtml(d).endsWith("fuel " + amount + "</span></div></div>"),
+      name,
+    );
+    assert.ok(
+      fuelSummaryHtml(d, "").startsWith(
+        '<div class="sdc-dots"><div><span class="sdc-part">Fuel ' + amount,
+      ),
+      name,
+    );
     const loads = loadsHtml(d);
     for (const text of [
       "<td>Fuel</td><td>" + want.planned + "</td>",
@@ -1209,10 +1221,10 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
       assert.ok(log.includes(text), name + ": " + text + " in " + log);
     }
     assert.equal(
-      liveText(
+      liveParts(
         { gs: 100, fob: 20, flow: 8, lbsPerGallon: 6, wind: null },
         unit,
-      ),
+      ).join(" · "),
       "GS 100 kt · " + want.live,
       name,
     );
@@ -1717,8 +1729,10 @@ test("routeHtml: the pilot log with planned, live and passed columns", () => {
       "</td><td>01:00Z</td><td>15.0" +
       sub("37.9 left") +
       "</td>",
-    // The totals.
-    "<td>&nbsp;" + sub("120") + "</td><td>1:00</td><td></td><td>30.0</td>",
+    // The totals, named, each under its heading.
+    '<tr class="sdc-total"><td>Total</td><td></td><td>&nbsp;' +
+      sub("120") +
+      "</td><td>1:00</td><td></td><td>30.0</td>",
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
   }
@@ -1742,10 +1756,11 @@ test("routeMoreHtml: which route of its file's several, the aircraft and the rul
   };
   const about = (r) =>
     routeMoreHtml({ route: r, legs: legsOf(r, [null, null]) });
-  const line = (text) => '<div class="sdc-dim">' + text + "</div>";
+  const line = (...parts) =>
+    '<div class="sdc-dim">' + sdcList(...parts) + "</div>";
   assert.equal(
     about(Object.assign({ routeNumber: 2, routeCount: 3 }, route)),
-    line("Route 2 of 3 · DA40 D-EXXX · VFR"),
+    line("Route 2 of 3", "DA40 D-EXXX", "VFR"),
   );
   // One alone, or from an older SkyDemonConnect, says nothing of it.
   for (const r of [
@@ -1753,7 +1768,7 @@ test("routeMoreHtml: which route of its file's several, the aircraft and the rul
     route,
     Object.assign({ routeNumber: "2", routeCount: 3 }, route),
   ]) {
-    assert.equal(about(r), line("DA40 D-EXXX · VFR"));
+    assert.equal(about(r), line("DA40 D-EXXX", "VFR"));
   }
   // The performance below, escaped.
   const perf = Object.assign({}, route, {
@@ -1763,7 +1778,7 @@ test("routeMoreHtml: which route of its file's several, the aircraft and the rul
   });
   assert.equal(
     about(perf),
-    line("&lt;b&gt; · IFR") + '<div class="sdc-dim">Climb 700 fpm</div>',
+    line("&lt;b&gt;", "IFR") + '<div class="sdc-dim">Climb 700 fpm</div>',
   );
 });
 
@@ -1791,20 +1806,19 @@ test("routeSummaryHtml: the route in one line, its name, ends, level and fuel", 
       route: r,
       legs: legsOf(r, [null, null, null], ["AD<1>", "VRP01", "AD02"]),
     });
+  const name = '<span class="sdc-name">Test &lt;A&gt;</span>';
   assert.equal(
     line(route),
-    '<span class="sdc-name">Test &lt;A&gt;</span> · AD&lt;1&gt; → AD02 · FL55' +
-      " · fuel 120.5 L",
+    sdcList(name, "AD&lt;1&gt; → AD02", "FL55", "fuel 120.5 L"),
   );
   // Of feet, in kg, and without a level or fuel, those left out.
   assert.equal(
     line(Object.assign({}, route, { flightLevel: false, fuelUnit: "kg" })),
-    '<span class="sdc-name">Test &lt;A&gt;</span> · AD&lt;1&gt; → AD02' +
-      " · 5,500 ft · fuel 120.5 kg",
+    sdcList(name, "AD&lt;1&gt; → AD02", "5,500 ft", "fuel 120.5 kg"),
   );
   assert.equal(
     line(Object.assign({}, route, { levelFt: 0, loads: null })),
-    '<span class="sdc-name">Test &lt;A&gt;</span> · AD&lt;1&gt; → AD02',
+    sdcList(name, "AD&lt;1&gt; → AD02"),
   );
 });
 
@@ -1826,10 +1840,9 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
       ),
     });
   };
-  const named = (name) =>
-    '<span class="sdc-name">' +
-    name.replace(">", "&gt;") +
-    "</span> · 4,500 ft";
+  const nameHtml = (name) =>
+    '<span class="sdc-name">' + name.replace(">", "&gt;") + "</span>";
+  const named = (name) => sdcList(nameHtml(name), "4,500 ft");
   const edkb = ["EDKB", "VRP01", "EDFE"];
   const round = ["EDKB", "VRP01", "EDKB"];
   for (const [name, idents] of [
@@ -1882,9 +1895,10 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
   ]) {
     assert.equal(
       line(name, idents),
-      named(name).replace(
-        " · ",
-        " · " + idents[0] + " → " + idents[idents.length - 1] + " · ",
+      sdcList(
+        nameHtml(name),
+        idents[0] + " → " + idents[idents.length - 1],
+        "4,500 ft",
       ),
       name,
     );
@@ -1895,7 +1909,7 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
       route: { id: "r", name: "EDKB-EDFE", points: [] },
       legs: { from: "EDKB", legs: [{ to: "EDFE" }] },
     }),
-    '<span class="sdc-name">EDKB-EDFE</span>',
+    sdcList('<span class="sdc-name">EDKB-EDFE</span>'),
   );
   // A point by its position, and one not an ident, aren't named.
   const route = {
@@ -1908,8 +1922,10 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
   };
   assert.equal(
     routeSummaryHtml({ route, legs: legsOf(route, [null, null]) }),
-    '<span class="sdc-name">N0000.0 E00000.0 - N0000.0 E00100.0</span>' +
-      " · N0000.0 E00000.0 → N0000.0 E00100.0",
+    sdcList(
+      '<span class="sdc-name">N0000.0 E00000.0 - N0000.0 E00100.0</span>',
+      "N0000.0 E00000.0 → N0000.0 E00100.0",
+    ),
   );
   const odd = Object.assign({}, route, { name: "AD<1>" });
   assert.equal(
@@ -1917,7 +1933,10 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
       route: odd,
       legs: legsOf(odd, [null, null], ["AD<1>", "AD<1>"]),
     }),
-    '<span class="sdc-name">AD&lt;1&gt;</span> · AD&lt;1&gt; → AD&lt;1&gt;',
+    sdcList(
+      '<span class="sdc-name">AD&lt;1&gt;</span>',
+      "AD&lt;1&gt; → AD&lt;1&gt;",
+    ),
   );
 });
 
@@ -1944,7 +1963,7 @@ test("magnetic and position: a true track as magnetic by the sim's variation, a 
     ],
   };
   const html = routeHtml({ route, legs: legsOf(route, [null, null]) }, null);
-  assert.ok(html.includes("Trk °M"), html);
+  assert.ok(html.includes("Trk (°M)"), html);
   // Its leg's track, 090° true, as 093, without an "M" under °M.
   assert.ok(html.includes("<td>093<div"), html);
 
@@ -1978,28 +1997,30 @@ test("routeHtml: six columns of two lines, with units, as wide as the page", () 
   };
   const html = routeHtml({ route, legs: legsOf(route, [null, null]) }, null);
   const header = html.slice(
-    html.indexOf('<tr class="sdc-dim">'),
+    html.indexOf('<tr class="sdc-dim sdc-heads">'),
     html.indexOf("</tr>"),
   );
   const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
   assert.equal(header.split("<td").length - 1, 6, header);
+  // Each line names the value on its line below, with its unit; the
+  // time's second empty.
   assert.equal(
     header.slice(header.indexOf("<td")),
     '<td class="sdc-point"></td>' +
-      '<td class="sdc-alt">Leg alt' +
-      sub("ft, TAS kt") +
+      '<td class="sdc-alt">Alt (ft)' +
+      sub("TAS (kt)") +
       "</td>" +
-      '<td class="sdc-trk">Trk °T' +
-      sub("NM") +
+      '<td class="sdc-trk">Trk (°T)' +
+      sub("Dist (NM)") +
       "</td>" +
       '<td class="sdc-time">Time' +
-      sub("to go") +
+      sub("&nbsp;") +
       "</td>" +
       '<td class="sdc-eta">ETA' +
       sub("ATA") +
       "</td>" +
-      '<td class="sdc-fuel">Fuel kg' +
-      sub("rem, left") +
+      '<td class="sdc-fuel">Fuel (kg)' +
+      sub("Rem/left") +
       "</td>",
   );
   // The columns' widths, in the style, take the whole page.
@@ -2029,6 +2050,15 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   assert.match(
     STYLE,
     /\.sdc-legs td:not\(:first-child\) \.sdc-pos \{ text-align: right; \}/,
+  );
+  // A heading's lines don't wrap, the first as no cell's first.
+  assert.match(
+    STYLE,
+    /\.sdc-legs \.sdc-heads \.sdc-pos \{ white-space: nowrap; \}/,
+  );
+  assert.match(
+    STYLE,
+    /\.sdc-legs td \{ padding-right: 6px; white-space: nowrap;/,
   );
   // Clear of the EFB's bar over the app above, and spaced by margins, not
   // a flex box's gap, which Coherent GT leaves out.
@@ -2132,12 +2162,15 @@ test("routeHtml: every row has a cell for each column, every value its place", (
       ),
       // Passed in flight: ATA.
       cells(
-        // The ident and the name, both escaped.
+        // The ident and the name, both escaped, the name with a break
+        // point after its "/", outside the entities.
         point(
           "&lt;b&gt;&amp;" +
             sub(
-              "&lt;/td&gt;&lt;td&gt;&lt;x&gt;&amp; · " +
+              sdcList(
+                "&lt;/<wbr>td&gt;&lt;td&gt;&lt;x&gt;&amp;",
                 '<span class="sdc-nowrap">N0000.0 E00100.0</span>',
+              ),
             ),
         ),
         "3,000" + sub("120"),
@@ -2155,8 +2188,8 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         live ? "01:00Z" : "",
         "15.0" + sub("10.0 rem") + (live ? sub("27.2 left") : ""),
       ),
-      // The totals.
-      cells("", "", "&nbsp;" + sub("120"), "1:00", "", "30.0"),
+      // The totals, named.
+      cells("Total", "", "&nbsp;" + sub("120"), "1:00", "", "30.0"),
     ];
     for (const [n, row] of want.entries()) {
       const got = rows[n + 1].slice(0, rows[n + 1].indexOf("</tr>") + 5);
@@ -2164,6 +2197,30 @@ test("routeHtml: every row has a cell for each column, every value its place", (
     }
     // Credited in the hints' smaller size.
     assert.ok(html.includes('<div class="sdc-hint">Names: &copy; openAIP'));
+  }
+});
+
+test("pointHtml: no name below the ident where it is the ident, its details kept", () => {
+  const { pointHtml } = app();
+  const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
+  const pos = '<span class="sdc-nowrap">N5000.0 E00700.0</span>';
+  for (const [args, want] of [
+    // The sim's waypoint, named as its ident, of any case, trimmed.
+    [["OBOLA", "", "", "OBOLA"], "OBOLA"],
+    [["DENKO", "N5000.0 E00700.0", "", " denko "], "DENKO" + sub(sdcList(pos))],
+    // Each of the details a part of the list.
+    [
+      ["EPZG", "", "TWR 118.755 · 189 ft", "EPZG"],
+      "EPZG" + sub(sdcList("TWR 118.755", "189 ft")),
+    ],
+    // Another name stays, also one that only starts with the ident.
+    [
+      ["ECHO", "N5000.0 E00700.0", "", "ECHO 1"],
+      "ECHO" + sub(sdcList("ECHO 1", pos)),
+    ],
+    [["E", "", "", "ECHO"], "E" + sub(sdcList("ECHO"))],
+  ]) {
+    assert.equal(pointHtml(...args), want, args.join("|"));
   }
 });
 
@@ -2781,8 +2838,10 @@ test("timesHtml: the block times, and the flight and block time", () => {
   assert.match(timesHtml(t), /<td>0:17<\/td><\/tr><\/table>$/);
 });
 
-test("liveText: speed, fuel, flow, wind and the heading to steer", () => {
-  const { liveText } = app();
+test("liveParts: speed, fuel, flow, wind and the heading to steer", () => {
+  const { liveParts } = app();
+  // As the page shows them, with dots between them.
+  const liveText = (live, unit) => liveParts(live, unit).join(" · ");
   assert.equal(liveText(null, "L"), "");
   const live = {
     gs: 101.4,
@@ -2947,11 +3006,16 @@ test("routeHtml: frequencies and elevations below the idents", () => {
   const html = routeHtml({ route, legs }, null);
   assert.ok(
     html.includes(
-      'EDDP<div class="sdc-pos">TWR 121.100 · ATIS 126.105 · 463 ft</div>',
+      'EDDP<div class="sdc-pos">' +
+        sdcList("TWR 121.100", "ATIS 126.105", "463 ft") +
+        "</div>",
     ),
     html,
   );
-  assert.ok(html.includes('LEG<div class="sdc-pos">115.95</div>'), html);
+  assert.ok(
+    html.includes('LEG<div class="sdc-pos">' + sdcList("115.95") + "</div>"),
+    html,
+  );
 });
 
 test("routeNameOf: DEP-DEST where the sim has both airports, else the file's", () => {
@@ -6131,17 +6195,15 @@ test("view: the route's part of the page is written only when it changed", () =>
     },
   });
   // The live card's and the loads' writes too.
-  const others = { textContent: 0, innerHTML: 0 };
-  for (const [el, prop] of [
-    [view.refs.live.instance, "textContent"],
-    [view.refs.fuelMore.instance, "innerHTML"],
-  ]) {
-    let v = el[prop];
-    Object.defineProperty(el, prop, {
+  const others = { live: 0, fuelMore: 0 };
+  for (const name of Object.keys(others)) {
+    const el = view.refs[name].instance;
+    let v = el.innerHTML;
+    Object.defineProperty(el, "innerHTML", {
       get: () => v,
       set: (x) => {
         v = x;
-        others[prop]++;
+        others[name]++;
       },
     });
   }
@@ -6156,11 +6218,11 @@ test("view: the route's part of the page is written only when it changed", () =>
   sender.details.set(details());
   assert.match(html, /VRP01/);
   assert.equal(writes, 2);
-  assert.equal(others.innerHTML, 2);
+  assert.equal(others.fuelMore, 2);
   // Shown again, the same: nothing written.
   sender.details.set(details());
   assert.equal(writes, 2);
-  assert.equal(others.innerHTML, 2);
+  assert.equal(others.fuelMore, 2);
   // On the ground, the live log each second, the same: written once.
   const live = {
     routeId: "r",
@@ -6175,9 +6237,12 @@ test("view: the route's part of the page is written only when it changed", () =>
     sender.live.set(Object.assign({}, live));
   }
   assert.equal(writes, 2);
-  assert.match(view.refs.live.instance.textContent, /^GS\u00a00\u00a0kt/);
+  assert.match(
+    view.refs.live.instance.innerHTML,
+    /<span class="sdc-part">GS\u00a00\u00a0kt<\/span>/,
+  );
   // Empty at first, then once.
-  assert.equal(others.textContent, 2);
+  assert.equal(others.live, 2);
 
   // Along the legs, the live log is in the route's part.
   sender.live.set(
@@ -6190,6 +6255,62 @@ test("view: the route's part of the page is written only when it changed", () =>
   assert.equal(writes, 4);
   assert.doesNotMatch(html, /ATD/);
   assert.equal(view.refs.live.instance.style.display, "none");
+});
+
+test("view: the route's line, the live line and the pilot log list their parts, a dot only between two on a line", () => {
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, {
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const view = new scope.SkyDemonConnectView({ sender });
+  view.onAfterRender(view.render());
+  const legs = scope.legsOf(
+    ROUTE,
+    [null, null, null],
+    ["EPZG", "VRP01", "AD02"],
+  );
+  Object.assign(legs, {
+    fromName: "ZIELONA GORA/BABIMOST",
+    fromPos: "",
+    fromInfo: "TWR 118.755 · 189 ft",
+  });
+  sender.details.set({ route: ROUTE, legs, plan: scope.loadPlan(ROUTE) });
+  // Each of the details a part, the name breaking after "/" where it is
+  // wider than its line; each dot of the page in a list's separator,
+  // hidden at a line's start, see listHtml.
+  const log = view.refs.route.instance.innerHTML;
+  assert.ok(
+    log.includes(
+      sdcList("ZIELONA GORA/<wbr>BABIMOST", "TWR\u00a0118.755", "189\u00a0ft"),
+    ),
+    log,
+  );
+  sender.live.set({ gs: 90, fob: 20, flow: 8, lbsPerGallon: 6, wind: null });
+  const line = view.refs.routeLine.instance.innerHTML;
+  const live = view.refs.live.instance.innerHTML;
+  assert.ok(line.startsWith('<div class="sdc-dots">'), line);
+  assert.ok(live.startsWith('<div class="sdc-dots">'), live);
+  for (const html of [log, line, live]) {
+    const dots = html.split("·").length - 1;
+    assert.ok(dots > 0, html);
+    assert.equal(
+      html.split('<span class="sdc-sep"> · </span>').length - 1,
+      dots,
+      html,
+    );
+  }
 });
 
 test("view: paused or closed, the live log waits until resumed or opened", () => {
@@ -6241,7 +6362,10 @@ test("view: paused or closed, the live log waits until resumed or opened", () =>
   });
   sender.live.set(live(90, [3600]));
   assert.equal(writes, 3);
-  assert.match(view.refs.live.instance.textContent, /^GS\u00a090\u00a0kt/);
+  assert.match(
+    view.refs.live.instance.innerHTML,
+    /<span class="sdc-part">GS\u00a090\u00a0kt<\/span>/,
+  );
 
   for (const [hide, show] of [
     ["onPause", "onResume"],
@@ -6254,8 +6378,8 @@ test("view: paused or closed, the live log waits until resumed or opened", () =>
     }
     assert.equal(writes, before, hide);
     assert.match(
-      view.refs.live.instance.textContent,
-      /^GS\u00a090\u00a0kt/,
+      view.refs.live.instance.innerHTML,
+      /<span class="sdc-part">GS\u00a090\u00a0kt<\/span>/,
       hide,
     );
     // Shown again, as it is now, once.
@@ -6263,16 +6387,16 @@ test("view: paused or closed, the live log waits until resumed or opened", () =>
     assert.equal(writes, before + 1, show);
     assert.match(html, /01:01Z/, show);
     assert.match(
-      view.refs.live.instance.textContent,
-      /^GS\u00a094\u00a0kt/,
+      view.refs.live.instance.innerHTML,
+      /<span class="sdc-part">GS\u00a094\u00a0kt<\/span>/,
       show,
     );
     // And each second again.
     sender.live.set(live(90, [3600]));
     assert.equal(writes, before + 2, show);
     assert.match(
-      view.refs.live.instance.textContent,
-      /^GS\u00a090\u00a0kt/,
+      view.refs.live.instance.innerHTML,
+      /<span class="sdc-part">GS\u00a090\u00a0kt<\/span>/,
       show,
     );
   }
@@ -10532,7 +10656,7 @@ test("view: Load fuel and payload below their line, with why, where needed, else
 
   sender.details.set(routeDetails(scope, ROUTE));
   assert.equal(card.style.display, "");
-  assert.equal(r.fuelLine.instance.innerHTML, "Payload 80\u00a0kg");
+  assert.equal(r.fuelLine.instance.innerHTML, sdcList("Payload 80\u00a0kg"));
   assert.equal(r.fuelChevron.instance.style.display, "");
   assert.equal(r.fuelMore.instance.style.display, "none");
   assert.equal(row.style.display, "none");
@@ -10576,7 +10700,7 @@ test("view: the tools last, closed, their line telling the cockpit set-up's swit
   assert.equal(r.colA.instance.children.at(-1), r.toolsCard.instance);
   assert.equal(
     r.toolsLine.instance.innerHTML,
-    "Tools\u00a0· Cockpit set-up: on",
+    sdcList("Tools", "Cockpit set-up: on"),
   );
   assert.equal(r.toolsMore.instance.style.display, "none");
   assert.equal(r.toolsChevron.instance.style.display, "");
@@ -10594,7 +10718,7 @@ test("view: the tools last, closed, their line telling the cockpit set-up's swit
   assert.equal(button.textContent, "Cockpit set-up: off");
   assert.equal(
     r.toolsLine.instance.innerHTML,
-    "Tools\u00a0· Cockpit set-up: off",
+    sdcList("Tools", "Cockpit set-up: off"),
   );
   button.listeners.click();
   assert.equal(toggled, 1);
@@ -10820,8 +10944,14 @@ test("fuelSummaryHtml and takeoffMass: the fuel, payload and take-off mass in on
       { name: "Rear", fuel: false, amount: 120.4 },
     ],
   };
-  const line = (r, taxi) =>
+  const html = (r, taxi) =>
     fuelSummaryHtml({ route: r, plan: safeLoadPlan(r) }, taxi || "");
+  // A list of its parts, see listHtml, read here as its text.
+  const line = (r, taxi) => sdcFlat(html(r, taxi));
+  assert.equal(
+    html(route),
+    sdcList("Fuel 105.0 L", "Payload 200 kg", "TOW 1,172 / 1,200 kg"),
+  );
   // 900 kg, 200.4 kg of payload, 100 L after the taxi fuel at 0.72 kg/L.
   assert.deepEqual(plain(takeoffMass(route)), { kg: 1172.4, maxKg: 1200 });
   assert.equal(
@@ -11510,7 +11640,7 @@ test("Sender: the status line's dot green only while what it says is a send hand
   assert.equal(t.s.sent.get(), false);
 });
 
-test("keepTogether: no break between a number and its unit or name, nor before a dot", () => {
+test("keepTogether: no break between a number and its unit or name", () => {
   const { keepTogether } = app();
   const N = "\u00a0";
   for (const [html, kept] of [
@@ -11522,17 +11652,14 @@ test("keepTogether: no break between a number and its unit or name, nor before a
     ["into 2 of 2 tanks", "into 2 of 2" + N + "tanks"],
     ["ALT 2500, HDG/CRS 133", "ALT" + N + "2500, HDG/CRS" + N + "133"],
     ["TOW 1,038 / 1,111 kg", "TOW" + N + "1,038 / 1,111" + N + "kg"],
-    ["a · b · c", "a" + N + "· b" + N + "· c"],
+    // A list's dots as they are, see listHtml.
+    [
+      'a<span class="sdc-sep"> · </span>TWR 118.755',
+      'a<span class="sdc-sep"> · </span>TWR' + N + "118.755",
+    ],
     // Not a word that only starts like a unit, nor a long name.
     ["2 left, 3 hours, Payload 80", "2" + N + "left, 3 hours, Payload 80"],
     ["sizeOf 3", "sizeOf 3"],
-    // A word too long for the dot on its line, as in a narrow cell: the
-    // line breaks before the dot rather than inside the word; of a
-    // hyphenated name, its last part counts.
-    ["INTERNATIONAL · N5000.0", "INTERNATIONAL · N5000.0"],
-    ["BONN-HANGELAR · N5046.1", "BONN-HANGELAR" + N + "· N5046.1"],
-    ["ABCDEFGHIJ · x", "ABCDEFGHIJ" + N + "· x"],
-    ["ABCDEFGHIJK · x", "ABCDEFGHIJK · x"],
     // Its tags as they are, their text kept together.
     [
       '<span class="sdc-mark ok"></span>Fuel 140 L · <td class="TOW 1 L">',
@@ -11540,14 +11667,47 @@ test("keepTogether: no break between a number and its unit or name, nor before a
         N +
         "140" +
         N +
-        "L" +
-        N +
-        '· <td class="TOW 1 L">',
+        'L · <td class="TOW 1 L">',
     ],
     ["", ""],
   ]) {
     assert.equal(keepTogether(html), kept, html);
   }
+});
+
+test("listHtml: each part an inline block, the dot before each but the first, its text the parts with dots", () => {
+  const { listHtml } = app();
+  const part = '<span class="sdc-part">';
+  const sep = '<span class="sdc-sep"> · </span>';
+  assert.equal(
+    listHtml(["SCHWEINFURT", "AFIS 122.605", '<span class="sdc-low">x</span>']),
+    '<div class="sdc-dots"><div>' +
+      part +
+      "SCHWEINFURT</span>" +
+      part +
+      sep +
+      "AFIS 122.605</span>" +
+      part +
+      sep +
+      '<span class="sdc-low">x</span></span></div></div>',
+  );
+  assert.equal(listHtml(["a"]), sdcList("a"));
+  assert.equal(listHtml([]), "");
+  // Copied, its text reads as the parts with " · " between them.
+  const html = listHtml(["a", "b <i>c</i>", "d"]);
+  assert.equal(html.replace(/<[^>]*>/g, ""), "a · b c · d");
+  assert.equal(sdcFlat(html), "a · b <i>c</i> · d");
+  // The dot of a line's first part hidden, see STYLE.
+  const { STYLE } = app();
+  assert.match(STYLE, /\.sdc-dots \{ overflow: hidden; \}/);
+  assert.match(STYLE, /\.sdc-dots > div \{ margin-left: -1em; \}/);
+  // The part's padding as wide as the dot's box, and as the clip.
+  assert.match(STYLE, /\.sdc-part \{[^}]* padding-left: 1em;/);
+  assert.match(STYLE, /\.sdc-part \{ display: inline-block; max-width: 100%;/);
+  assert.match(
+    STYLE,
+    /\.sdc-sep \{ display: inline-block; width: 1em; margin-left: -1em;/,
+  );
 });
 
 test("Sender: the block times of a flight, from its first tick, also when its first poll comes later", () => {
