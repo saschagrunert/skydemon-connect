@@ -35,7 +35,7 @@ func TestEFBSetupLogged(t *testing.T) {
 
 	s, out := setupServer(t, &setupSwitch{on: true}, false)
 	waits := "waits for the avionics' power"
-	done := "Cockpit set: COM ATIS/DEL\nCOM1 standby not set: no COM1"
+	done := "Cockpit set: COM DEL/ATIS\nCOM1 standby not set: no COM1"
 	query := func(text string) string {
 		return "&" + routeserver.SetupDoneParam + "=" + url.QueryEscape(text)
 	}
@@ -64,7 +64,7 @@ func TestEFBSetupLogged(t *testing.T) {
 		"route: the EFB's cockpit set-up: " + waits + "\n":                       3,
 		"route: the EFB is in its flight 1, counted since the EFB app started\n": 1,
 		"route: the EFB is in its flight 2,":                                     1,
-		"route: the EFB's cockpit set-up: Cockpit set: COM ATIS/DEL | " +
+		"route: the EFB's cockpit set-up: Cockpit set: COM DEL/ATIS | " +
 			"COM1 standby not set: no COM1\n": 2,
 		"from a browser":                        0,
 		"the EFB's cockpit set-up: the G1000's": 0,

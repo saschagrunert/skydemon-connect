@@ -5429,23 +5429,23 @@ test("cockpit set-up: the MFD's line fits, shortened from the last part", () => 
       [
         ["ALT", "5500"],
         ["HDG/CRS", "075"],
-        ["COM", "ATIS/DEL"],
+        ["COM", "DEL/ATIS"],
         ["NAV", "INN"],
       ],
       [],
     ),
-    "Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN",
+    "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN",
   );
   // The radios' values go from the last, the loads' name too.
   const radios = [
     ["ALT", "5500"],
     ["HDG/CRS", "075"],
-    ["COM", "ATIS/DEL"],
+    ["COM", "DEL/ATIS"],
     ["NAV", "INN/LEG"],
   ];
   assert.equal(
     setupSummary(radios, []),
-    "Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV",
+    "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV",
   );
   assert.equal(
     setupSummary(radios.concat([["FUEL/PAYLOAD", ""]]), []),
@@ -5465,7 +5465,7 @@ test("cockpit set-up: the MFD's line fits, shortened from the last part", () => 
   const parts = [
     ["ALT", "FL125"],
     ["HDG/CRS", "075"],
-    ["COM", "ATIS/DEL"],
+    ["COM", "DEL/ATIS"],
   ];
   assert.equal(
     setupSummary(parts, ["NAV1"]),
@@ -6023,7 +6023,7 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
   await pollFor(short, NAV_ROUTE);
   assert.equal(
     short.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/TWR, FUEL/PAYLOAD",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM TWR/ATIS, FUEL/PAYLOAD",
   );
 });
 
@@ -7359,7 +7359,7 @@ test("cockpit set-up: a value the aircraft puts back twice after its read back i
   await pollFor(g, NAV_ROUTE);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM DEL/ATIS, FUEL/PAYLOAD",
   );
   g.sim["COM ACTIVE FREQUENCY:2"] = 124.85;
   recheck();
@@ -7452,7 +7452,7 @@ test("cockpit set-up: a radio that took nothing at first, as it booted, takes th
   assert.equal(g.sim["COM ACTIVE FREQUENCY:1"], 121.855);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM DEL/ATIS, FUEL/PAYLOAD",
   );
   assert.match(
     g.p.setupDone,
@@ -7566,7 +7566,7 @@ test("cockpit set-up: a value the aircraft puts back after the first read again 
   const count = (g) =>
     g.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length;
   const told =
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD";
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM DEL/ATIS, FUEL/PAYLOAD";
 
   // Put back by the GTN 650 as it finished booting: set again, kept, the
   // MFD's line, unchanged, not shown again.
@@ -7736,7 +7736,7 @@ test("cockpit set-up: the late read again says nothing on the MFD where its summ
   next(10000)();
   await settle();
   const full =
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD";
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM DEL/ATIS, FUEL/PAYLOAD";
   assert.equal(g.scope.screen.textContent, full);
   // COM1 put back by its GTN: the late read again sets it again, its
   // summary that of the first read again, not said again.
@@ -8120,7 +8120,7 @@ test("cockpit set-up: without NAV radios no course, without an ADF no NDB", asyn
   }
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM ATIS/DEL, FUEL/PAYLOAD",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM DEL/ATIS, FUEL/PAYLOAD",
   );
   // With NAV1 alone, its course is set, and nothing said of NAV2's.
   const one = await withCockpit({ "NAV AVAILABLE:2": 0 });

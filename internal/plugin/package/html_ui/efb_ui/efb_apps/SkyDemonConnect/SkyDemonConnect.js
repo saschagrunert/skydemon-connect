@@ -6572,8 +6572,9 @@
 
   /**
    * The summary's parts of the steps set, by their group in the order of
-   * the steps, and of the fuel and payload, if loaded: [name, value],
-   * e.g. ["ALT", "5500"], ["HDG/CRS", "075"], ["COM", "ATIS/DEL"].
+   * the steps, COM1's before COM2's, and of the fuel and payload, if
+   * loaded: [name, value], e.g. ["ALT", "5500"], ["HDG/CRS", "075"],
+   * ["COM", "DEL/ATIS"].
    * @param {SetupStep[]} steps
    * @param {boolean} loaded
    * @returns {[string, string][]}
@@ -6597,10 +6598,16 @@
     if (qnh) {
       out.push(["QNH", qnh.part]);
     }
+    // COM1's part first, as the pilot reads the radios, though COM2 is
+    // set first, see frequencySteps: by radio, else in step order.
+    /** @param {SetupStep} s */
+    const radio = (s) => (s.group === "COM" ? Number(s.key.charAt(3)) : 0);
     for (const group of ["COM", "NAV", "ADF"]) {
       const parts = set
         .filter((s) => s.group === group && s.part)
-        .map((s) => s.part);
+        .map((s, i) => ({ s, i }))
+        .sort((a, b) => radio(a.s) - radio(b.s) || a.i - b.i)
+        .map(({ s }) => s.part);
       if (parts.length > 0) {
         out.push([group, parts.join("/")]);
       }
@@ -6638,7 +6645,7 @@
    * by label: at most SETUP_SUMMARY_MAX characters, the parts shortened
    * one by one as needed, from the last, the radios' and the loads'
    * first, then the heading's and the autopilot's, cut as a last resort;
-   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL, NAV INN". ""
+   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". ""
    * for nothing. With again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
    * taken: ALT", or "Cockpit set again: nothing set" for nothing.
@@ -12642,7 +12649,7 @@
    * What the app's own cockpit set-up did, at, e.g. 14:32Z, for the
    * status line, its parts and what the aircraft didn't take, failed,
    * as SetupTold has them, all of them, not shortened as for the MFD:
-   * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, fuel
+   * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM DEL/ATIS, fuel
    * and payload"; with again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110",
    * with sim, of the sim's airport data alone, "(changed in the sim)".

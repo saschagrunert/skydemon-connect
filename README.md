@@ -118,7 +118,7 @@ Which simulators, SkyDemon devices and aircraft work: see
    destination, or its name. The G1000's flight plan is now the route,
    and the tray menu says `Route: EDDP-EDAC`. With the avionics on, it
    says next what it set up in the cockpit, e.g.
-   `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM ATIS/DEL`.
+   `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS`.
 4. Open the EFB app **SkyDemonConnect**: its status line says what was
    set up, and it shows the route as a pilot log.
 

@@ -8645,7 +8645,7 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
   assert.equal(values["KOHLSMAN SETTING MB:1"], 1018.2);
   assert.equal(
     s.setupStatus.get(),
-    "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, COM ATIS/DEL, NAV INN/LEG," +
+    "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, COM DEL/ATIS, NAV INN/LEG," +
       " ADF DR, fuel and payload",
   );
   assert.deepEqual(plain(s.setupLines.get()), [
@@ -8712,7 +8712,7 @@ test("Sender: at a Tower with POZNAN INFORMATION, a FIS, for the area beyond it,
         "COM2 standby not set: no ATIS in the sim's airport data",
       ],
     );
-    assert.match(s.setupStatus.get(), /, COM GUARD\/TWR, /);
+    assert.match(s.setupStatus.get(), /, COM TWR\/GUARD, /);
     // Only the key events the sim's stand-in takes.
     assert.deepEqual(
       Object.keys(values).filter((k) => /^[KH]:/.test(k)),
@@ -8784,7 +8784,7 @@ test("Sender: at EDAQ, its Tower 135.150 and its FSS OPPIN 135.155 one station, 
       "COM2 standby not set: no ATIS in the sim's airport data",
     ],
   );
-  assert.match(s.setupStatus.get(), /, COM GUARD\/TWR, /);
+  assert.match(s.setupStatus.get(), /, COM TWR\/GUARD, /);
 
   // A real FIS on 135.155 beside a Tower on 135.150 is skipped too: the
   // Approach next. COM2's ATIS pair of one frequency, 123.125 and
@@ -8974,7 +8974,7 @@ test("Sender: without an ATIS, guard goes on COM2's active also where its standb
       "COM2 standby not set: no ATIS in the sim's airport data",
     ],
   );
-  assert.match(s.setupStatus.get(), /, COM GUARD\/TWR, /);
+  assert.match(s.setupStatus.get(), /, COM TWR\/GUARD, /);
   assert.deepEqual(
     Object.keys(values).filter((k) => /^[KH]:/.test(k)),
     [],
@@ -10712,13 +10712,13 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
       [
         ["ALT", "5500"],
         ["HDG/CRS", "075"],
-        ["COM", "ATIS/DEL"],
+        ["COM", "DEL/ATIS"],
         ["FUEL/PAYLOAD", ""],
       ],
       [],
       "14:32Z",
     ),
-    "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM ATIS/DEL, fuel and payload",
+    "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM DEL/ATIS, fuel and payload",
   );
   assert.equal(
     setupText([["HDG", "090"]], ["ALT", "LOAD"], "14:32Z"),
@@ -12460,7 +12460,7 @@ test("cockpit set-up: a value changed after its read back is set again, once, wh
   const told = s.setupStatus.get();
   assert.match(
     told,
-    /^Cockpit set 01:00Z: ALT 4500, HDG\/CRS 093, QNH 1018, COM ATIS\/DEL, /,
+    /^Cockpit set 01:00Z: ALT 4500, HDG\/CRS 093, QNH 1018, COM DEL\/ATIS, /,
   );
   // As their radios boot, the aircraft puts back its own frequencies: on
   // COM1 the one it held, on COM2 another it stored, as a TDS GTN 650
@@ -12704,7 +12704,7 @@ test("cockpit set-up: a value not taken at the read back, or changed meanwhile, 
     assert.equal(box.caught[10000], undefined);
     assert.equal(
       t.s.setupStatus.get(),
-      "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, COM ATIS/DEL, NAV INN/LEG, ADF DR, fuel and payload",
+      "Cockpit set 01:00Z: ALT 4500, HDG/CRS 093, QNH 1018, COM DEL/ATIS, NAV INN/LEG, ADF DR, fuel and payload",
     );
     assert.equal(t.s.setupWarn, false);
     const again = " (set again after the aircraft didn't take it at first)";
@@ -12785,7 +12785,7 @@ test("cockpit set-up: a value not taken at the read back, or changed meanwhile, 
     assert.equal(count(t, "K:COM_RADIO_SET_HZ"), 1);
     assert.match(
       t.s.setupStatus.get(),
-      /COM ATIS\/DEL, NAV INN\/LEG, ADF DR, fuel and payload$/,
+      /COM DEL\/ATIS, NAV INN\/LEG, ADF DR, fuel and payload$/,
     );
     assert.ok(
       t.s.setupLines
