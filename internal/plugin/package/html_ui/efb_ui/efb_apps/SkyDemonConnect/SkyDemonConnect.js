@@ -12751,18 +12751,56 @@
   }
 
   /**
-   * The route in one line, as HTML: its name, its first and last point,
-   * its level and the fuel planned, those it has.
+   * Whether name is no more than a route's ends, from and to, as shown:
+   * of any case, after a leading "SimBrief ", as SkyDemonConnect names
+   * an imported SimBrief plan, it is from, a separator, -, –, —, →, >, _
+   * or spaces, with spaces around it or not, and to, e.g. "EDKB-EDFE" or
+   * "SimBrief EPZG – EPSC", or a round trip's from alone, e.g. "EDKB".
+   * Each end is an ident of letters and digits, at least one a letter:
+   * not a point by its position, see legsOf, nor one of digits only,
+   * which a name has as a number.
+   * @param {string} name
+   * @param {string} from
+   * @param {string} to
+   */
+  function namesEnds(name, from, to) {
+    const f = from.toUpperCase();
+    const t = to.toUpperCase();
+    const ident = (/** @type {string} */ e) =>
+      /^[A-Z0-9]+$/.test(e) && /[A-Z]/.test(e);
+    if (!ident(f) || !ident(t)) {
+      return false;
+    }
+    const text = String(name)
+      .toUpperCase()
+      .replace(/^SIMBRIEF /, "");
+    if (f === t && text === f) {
+      return true;
+    }
+    // The separator, empty where text is shorter than both: no match.
+    const between = text.slice(f.length, text.length - t.length);
+    return (
+      text.startsWith(f) &&
+      text.endsWith(t) &&
+      /^( *[-–—→>_] *| +)$/.test(between)
+    );
+  }
+
+  /**
+   * The route in one line, as HTML: its name, its first and last point
+   * unless the name names them, see namesEnds, its level and the fuel
+   * planned, those it has.
    * @param {RouteDetails} d
    */
   function routeSummaryHtml(d) {
     const r = d.route;
     const legs = d.legs.legs;
-    const parts = [
-      escapeHtml(d.legs.from) +
-        " → " +
-        escapeHtml(legs.length > 0 ? legs[legs.length - 1].to : d.legs.from),
-    ];
+    const from = d.legs.from;
+    const to = legs.length > 0 ? legs[legs.length - 1].to : from;
+    const parts = ['<span class="sdc-name">' + escapeHtml(r.name) + "</span>"];
+    if (!namesEnds(r.name, from, to)) {
+      parts.push(escapeHtml(from) + " → " + escapeHtml(to));
+    }
     const level = plannedLevel(r);
     if (level > 0) {
       parts.push(levelText(level, plannedFlightLevel(r)));
@@ -12771,12 +12809,7 @@
     if (fuel !== null) {
       parts.push("fuel " + plannedText(fuel, r));
     }
-    return (
-      '<span class="sdc-name">' +
-      escapeHtml(r.name) +
-      "</span> · " +
-      parts.join(" · ")
-    );
+    return parts.join(" · ");
   }
 
   /**

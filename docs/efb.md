@@ -78,10 +78,17 @@ flown, see
 In flight in a window 1280 px wide: two columns.
 
 The route is one line, its name, its first and last point, its level
-and the fuel planned, e.g. `EDDK-EDLN · EDDK → EDLN · FL55 · fuel 120.0 L`,
-and below it a pilot log of six columns. Each cell has a second, smaller
-line, and the fuel's a third in flight, so that it fits the EFB's
-window, which doesn't scroll sideways:
+and the fuel planned, e.g. `Ausflug · EDDK → EDLN · FL55 · fuel 120.0 L`.
+The points are left out where the name, of any case, after a leading
+`SimBrief `, is the first point's ident, a separator, `-`, `–`, `—`,
+`→`, `>`, `_` or spaces, with spaces around it or not, and the last
+point's ident, e.g. `EDDK-EDLN · FL55 · fuel 120.0 L`, or for a round
+trip the one ident alone, e.g. `EDDK`. An ident counts only with a
+letter in it. Any other name keeps the points, e.g. `EDLN-EDDK` flown
+from EDDK, or `EDDK local`.
+Below the line is a pilot log of six columns. Each cell has a second,
+smaller line, and the fuel's a third in flight, so that it fits the
+EFB's window, which doesn't scroll sideways:
 
 | Column  | Top line                      | Below                                                                    |
 | ------- | ----------------------------- | ------------------------------------------------------------------------ |
