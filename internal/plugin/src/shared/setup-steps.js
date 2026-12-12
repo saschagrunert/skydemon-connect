@@ -371,10 +371,10 @@
    * the next, see departureCalls: of the sim's airport data, of the
    * airport at the route's first point, an aerodrome, else none, skipped
    * saying why, see SetupFor.noDeparture. Without an ATIS, or without
-   * that airport, COM2's active stays as it is, its standby to guard all
-   * the same. COM1's standby without a next stays as it is. A radio the
-   * aircraft lacks is left out. See CockpitSetup.attempt for steps and
-   * skipped.
+   * that airport, COM2's active goes to guard instead, its standby
+   * stays as it is, also where it reads guard already. COM1's standby
+   * without a next stays as it is. A radio the aircraft lacks is left
+   * out. See CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -412,26 +412,33 @@
     const atis = airport ? departureAtis(airport) : null;
     if (!has(2)) {
       skipped.push("COM2 not set: no COM2");
-    } else {
-      if (!atis) {
-        if (airport) {
-          skipped.push(
-            "COM2 active not set: no ATIS in the sim's airport data",
-          );
-        }
-      } else {
-        const a = atis.active;
-        com(
-          "com2",
-          "K:COM2_RADIO_SET_HZ",
-          a.mhz,
-          "COM2",
-          "COM2 " + a.what,
-          "ATIS",
-        );
+    } else if (!atis) {
+      // Without an ATIS to listen to, guard on the active, which the
+      // pilot hears, not of the airport's data: the standby stays.
+      com(
+        "com2",
+        "K:COM2_RADIO_SET_HZ",
+        GUARD_MHZ,
+        "COM2",
+        "COM2 guard",
+        "GUARD",
+        "",
+      );
+      if (airport) {
+        skipped.push("COM2 standby not set: no ATIS in the sim's airport data");
       }
+    } else {
+      const a = atis.active;
+      com(
+        "com2",
+        "K:COM2_RADIO_SET_HZ",
+        a.mhz,
+        "COM2",
+        "COM2 " + a.what,
+        "ATIS",
+      );
       // Without a second ATIS, guard: not of the airport's data.
-      const s = atis && atis.standby;
+      const s = atis.standby;
       com(
         "com2s",
         "K:COM2_STBY_RADIO_SET_HZ",
@@ -446,7 +453,7 @@
     if (!airport) {
       return;
     }
-    const calls = departureCalls(airport);
+    const calls = departureCalls(airport, !!w.route.vfr);
     if (!has(1)) {
       skipped.push("COM1 not set: no COM1");
     } else if (!calls) {
@@ -463,17 +470,54 @@
         "COM1 " + a.what,
         a.part,
       );
-      if (calls.standby) {
+      const b = calls.standby;
+      if (b) {
         com(
           "com1s",
           "K:COM_STBY_RADIO_SET_HZ",
-          calls.standby.mhz,
+          b.mhz,
           "COM1 STBY",
-          "COM1 standby " + calls.standby.what,
+          "COM1 standby " + b.what,
           "",
+          // A FIS by its name, e.g. "EPZG's POZNAN INFORMATION, of the
+          // sim's airport data".
+          b.name
+            ? ident(airport) + "'s " + b.name + ", of the sim's airport data"
+            : of,
         );
       }
     }
+  }
+
+  /**
+   * The flight information service of airport, its FIS, for COM1's
+   * standby, see departureCalls: each of its frequencies the COM radios
+   * tune, see airportFrequencies, in the sim's order, named with the
+   * whole word "INFORMATION", e.g. EPZG's Unicom "POZNAN INFORMATION",
+   * but a recorded one, an ATIS, AWOS or ASOS, or of the kind FSS, but a
+   * US one named "RADIO", e.g. "MCALESTER RADIO", which isn't a FIS:
+   * { mhz, what, part, name }, name the sim's, "" without. A field's own
+   * station named "INFO", e.g. "Ingolstadt Info", isn't one; a UK one
+   * named "INFORMATION", e.g. "WELLESBOURNE INFORMATION", is, so that
+   * where it is the active the next is tried, e.g. "LONDON INFORMATION".
+   * @param {any} airport
+   */
+  function fisFrequencies(airport) {
+    return airportFrequencies(airport)
+      .filter(isFis)
+      .map((f) => ({ mhz: f.mhz, what: "FIS", part: "", name: f.name.trim() }));
+  }
+
+  /**
+   * Whether f, of airportFrequencies, is a FIS, see fisFrequencies.
+   * @param {{ name: string, type: number }} f
+   */
+  function isFis(f) {
+    const word = (/** @type {string} */ w) =>
+      new RegExp("(^|[^A-Z])" + w + "([^A-Z]|$)").test(f.name.toUpperCase());
+    return word("INFORMATION")
+      ? ![FREQUENCY.ATIS, FREQUENCY.AWOS, FREQUENCY.ASOS].includes(f.type)
+      : f.type === FREQUENCY.FSS && !word("RADIO");
   }
 
   /**
@@ -532,35 +576,62 @@
 
   /**
    * The frequencies of airport the pilot calls first as they leave it,
-   * for COM1: { active, standby }, each { mhz, what, part }, what as the
-   * lines say it, part as the summary does; null without one to go
-   * active. In the order called, each the first of its kind: its
-   * Delivery, its Apron, its Ground, its Tower, else, at a field without
-   * one, its CTAF, else its Unicom. active is the first of them; standby
-   * the first of another frequency of those after it, then, at an
-   * airport with a Tower, CTAF or Unicom only, of its Departure radar,
-   * then of its Approach; null without. An Apron, as at EDDM or EDDB, is
-   * a Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by whole
-   * words, but not also Ground, e.g. "GROUND/APRON", which is the Ground:
-   * called before the Ground, as it hands over to it. A US "RAMP" isn't
-   * one: ramp control is the airport's, not ATC's, and rarely a GA
-   * pilot's first call.
+   * for COM1: { active, standby }, each { mhz, what, part, name }, what
+   * as the lines say it, part as the summary does, name the sim's of a
+   * FIS, see fisFrequencies, else ""; null without one to go active. In
+   * the order called, each the first of its kind: its Delivery, its
+   * Apron, its Ground, its Tower, else, at a field without one, its
+   * CTAF, else its Unicom. active is the first of them; standby the
+   * first of another frequency of those after it, then, at an airport
+   * with a Tower, CTAF or Unicom only, of a VFR route, vfr, of its FIS,
+   * each in the sim's order, its Approach, its Departure radar and its
+   * Center, else of its Departure radar, its Approach, its Center and
+   * its FIS, then of its CTAF, then of its Unicom, as at EPZG, a Tower
+   * with POZNAN INFORMATION, a FIS, for the area beyond it; null
+   * without. An Apron, as at EDDM or EDDB, is a
+   * Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by whole
+   * words, but not also Ground, e.g. "GROUND/APRON", which is the
+   * Ground: called before the Ground, as it hands over to it. A US
+   * "RAMP" isn't one: ramp control is the airport's, not ATC's, and
+   * rarely a GA pilot's first call.
    */
-  function departureCalls(airport) {
-    /** @type {(kinds: [number, string, string?][]) => { mhz: number, what: string, part: string } | undefined} */
+  function departureCalls(airport, vfr) {
+    /** @type {(kinds: [number, string, string?][]) => { mhz: number, what: string, part: string, name: string } | undefined} */
     const first = (kinds) =>
       kinds
         .map(([type, what, part]) => ({
           mhz: airportFrequency(airport, type),
           what,
           part: part || "",
+          name: "",
         }))
         .find((f) => f.mhz > 0);
-    const field = first([
+    /** @type {[number, string, string][]} */
+    const fields = [
       [FREQUENCY.Tower, "Tower", "TWR"],
       [FREQUENCY.CTAF, "CTAF", "CTAF"],
       [FREQUENCY.Unicom, "Unicom", "UNICOM"],
-    ]);
+    ];
+    // The field's own station: its Tower, else of its CTAFs and then
+    // Unicoms the first that isn't a FIS, e.g. "XYZ RADIO" listed after
+    // "POZNAN INFORMATION", which goes on standby, else the first, e.g.
+    // a UK AFIS's "WELLESBOURNE INFORMATION".
+    /** @type {{ mhz: number, name: string, type: number, what: string, part: string }[]} */
+    const own = [];
+    for (const [type, what, part] of fields.slice(1)) {
+      for (const f of airportFrequencies(airport, type)) {
+        own.push(Object.assign({}, f, { what, part }));
+      }
+    }
+    const station = own.find((f) => !isFis(f)) || own[0];
+    const field =
+      first(fields.slice(0, 1)) ||
+      (station && {
+        mhz: station.mhz,
+        what: station.what,
+        part: station.part,
+        name: "",
+      });
     const grounds = airportFrequencies(airport, FREQUENCY.Ground);
     const isApron = (/** @type {{ name: string }} */ f) => {
       const name = f.name.toUpperCase();
@@ -573,8 +644,8 @@
     const ground = grounds.find((f) => !isApron(f));
     const calls = [
       first([[FREQUENCY.Clearance, "Delivery", "DEL"]]),
-      apron && { mhz: apron.mhz, what: "Apron", part: "APRON" },
-      ground && { mhz: ground.mhz, what: "Ground", part: "GND" },
+      apron && { mhz: apron.mhz, what: "Apron", part: "APRON", name: "" },
+      ground && { mhz: ground.mhz, what: "Ground", part: "GND", name: "" },
       field,
     ].filter((f) => !!f);
     const active = calls[0];
@@ -582,14 +653,21 @@
       return null;
     }
     const next = calls.slice(1);
-    // The radar, at an airport with a Tower, CTAF or Unicom only.
+    // Who the pilot calls once out of the zone, at an airport with a
+    // Tower, CTAF or Unicom only: VFR, the FIS first; else the radar;
+    // then, behind the Tower, the CTAF or Unicom, or behind the one the
+    // other.
     if (field) {
-      for (const radar of [
-        first([[FREQUENCY.Departure, "Departure"]]),
-        first([[FREQUENCY.Approach, "Approach"]]),
-      ]) {
-        if (radar) {
-          next.push(radar);
+      const dep = first([[FREQUENCY.Departure, "Departure"]]);
+      const app = first([[FREQUENCY.Approach, "Approach"]]);
+      const center = first([[FREQUENCY.Center, "Center"]]);
+      const fis = fisFrequencies(airport);
+      for (const after of (vfr
+        ? [...fis, app, dep, center]
+        : [dep, app, center, ...fis]
+      ).concat(fields.slice(1).map((f) => first([f])))) {
+        if (after) {
+          next.push(after);
         }
       }
     }
@@ -934,6 +1012,27 @@
       out.push(["FUEL/PAYLOAD", ""]);
     }
     return out;
+  }
+
+  /**
+   * Whether a set again's summary, of parts, see summaryParts, and
+   * failed, by label, names something, and all of it of the COM radios,
+   * whose frequencies the sim's airport data changed, as none of its
+   * lines says it changed in SkyDemon, e.g. COM1's standby as the
+   * route's rules did: its status line says so, the EFB app's of a
+   * route plugin's by its MFD's line and lines the same, see
+   * pluginSetupText.
+   * @param {[string, string][]} parts
+   * @param {string[]} failed
+   * @param {string[]} lines
+   */
+  function simOnly(parts, failed, lines) {
+    const names = parts.map(([name]) => name).concat(failed);
+    return (
+      names.length > 0 &&
+      names.every((n) => /^COM/.test(n)) &&
+      !lines.some((l) => l.includes(", changed in SkyDemon"))
+    );
   }
 
   /**
