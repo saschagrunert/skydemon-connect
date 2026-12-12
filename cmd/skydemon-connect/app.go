@@ -190,10 +190,9 @@ type input struct {
 	// programData is where %PROGRAMDATA% points, below which the TDS
 	// GTNXi is looked for; "" looks for none.
 	programData string
-	// gtnCheck, asked before each write, returns why the GTNXi's folder,
-	// its argument, isn't safe to write to; nil writes without asking,
-	// see gtnCheckOf.
-	gtnCheck func(dir string) error
+	// gtnCheck, asked before each write, tells whether the GTNXi's folder
+	// is safe to write to; nil writes without asking, see gtnCheckOf.
+	gtnCheck *folderCheck
 	// gtnOwner, unless nil, tells whether a GTN flight plan that can't be
 	// replaced is the user's, see gtn.Writer.SetOwnerCheck.
 	gtnOwner func(path string) (bool, error)

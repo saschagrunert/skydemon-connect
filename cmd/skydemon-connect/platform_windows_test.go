@@ -124,8 +124,8 @@ func TestNotStartedLogged(t *testing.T) {
 }
 
 // Every copy checks the GTN's folder before writing there, one run as
-// administrator also its owners: one of this user's is safe, one below a
-// junction isn't.
+// administrator, or that can't tell, also its owners: one of this user's
+// is safe, one below a junction isn't. The log says which it checks for.
 func TestGTNCheckOf(t *testing.T) {
 	t.Parallel()
 
@@ -139,15 +139,32 @@ func TestGTNCheckOf(t *testing.T) {
 
 	linked := linkedProgramData(t, programData)
 
-	for _, elevated := range []bool{false, true} {
-		err = gtnCheckOf(elevated, programData)(fpl)
+	for elevated, told := range map[bool]string{
+		false: ", its folder checked for links before each write\n",
+		true: ", its folder checked for links and other owners before each write, " +
+			"as this copy runs as administrator or can't tell whether it does\n",
+	} {
+		err = gtnCheckOf(elevated, programData).safe(fpl)
 		if err != nil {
 			t.Errorf("elevated %v: this user's folder: %v", elevated, err)
 		}
 
-		err = gtnCheckOf(elevated, linked)(filepath.Join(linked, "TDS", "GTNXi", "FPL"))
+		err = gtnCheckOf(elevated, linked).safe(filepath.Join(linked, "TDS", "GTNXi", "FPL"))
 		if !errors.Is(err, gtn.ErrLinked) {
 			t.Errorf("elevated %v: below a junction: %v", elevated, err)
+		}
+
+		l, out := testutil.Logger()
+
+		w := newGTN(programData, gtnCheckOf(elevated, programData), l)
+		if w == nil {
+			t.Fatal("no GTN")
+		}
+
+		w.Close()
+
+		if !strings.Contains(out.String(), told) {
+			t.Errorf("elevated %v: log %q", elevated, out.String())
 		}
 	}
 }

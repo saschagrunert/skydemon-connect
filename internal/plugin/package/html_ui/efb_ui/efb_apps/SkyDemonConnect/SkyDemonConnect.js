@@ -8974,9 +8974,14 @@
     );
   }
 
-  /** A GPS waypoint's ident, a string SimVar, trimmed, in capitals. */
+  /**
+   * A GPS waypoint's ident, a string SimVar, trimmed, in capitals: "" for
+   * none, also for "0", which the sim gives without a GPS plan, e.g. with
+   * the TDS GTNXi once the avionics are on.
+   */
   function gpsIdent(v) {
-    return typeof v === "string" ? v.trim().toUpperCase() : "";
+    const ident = typeof v === "string" ? v.trim().toUpperCase() : "";
+    return ident === "0" ? "" : ident;
   }
 
   /**

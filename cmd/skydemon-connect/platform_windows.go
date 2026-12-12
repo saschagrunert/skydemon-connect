@@ -217,7 +217,7 @@ func addrInUse(err error) bool {
 }
 
 // gtnCheck is gtnCheckOf for this process.
-func gtnCheck(programData string) func(string) error {
+func gtnCheck(programData string) *folderCheck {
 	return gtnCheckOf(win.ElevatedOrUnknown(), programData)
 }
 
@@ -227,15 +227,22 @@ func gtnCheck(programData string) func(string) error {
 // see win.ElevatedOrUnknown; of links only for any other, which writes
 // with its user's rights only, but mustn't be led by another user's
 // junction in %PROGRAMDATA% into a folder only this user may write to.
-func gtnCheckOf(elevated bool, programData string) func(string) error {
+func gtnCheckOf(elevated bool, programData string) *folderCheck {
 	if !elevated {
-		return func(dir string) error {
-			return gtn.CheckFolder(programData, dir, fileio.IsLink, nil)
+		return &folderCheck{
+			safe: func(dir string) error {
+				return gtn.CheckFolder(programData, dir, fileio.IsLink, nil)
+			},
+			told: "for links before each write",
 		}
 	}
 
-	return func(dir string) error {
-		return gtn.CheckFolder(programData, dir, fileio.IsLink, win.OthersWhoCanReplace)
+	return &folderCheck{
+		safe: func(dir string) error {
+			return gtn.CheckFolder(programData, dir, fileio.IsLink, win.OthersWhoCanReplace)
+		},
+		told: "for links and other owners before each write, as this copy runs as " +
+			"administrator or can't tell whether it does",
 	}
 }
 
