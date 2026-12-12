@@ -144,11 +144,6 @@
     Tower: 6,
   };
 
-  /** A frequency in MHz as 119.90 or 118.805. */
-  function mhzText(mhz) {
-    return mhz.toFixed(3).replace(/0$/, "");
-  }
-
   /**
    * An airport's frequency of a pilot log: its tower's as TWR, else the
    * one for an aerodrome without, by its name AFIS or RADIO, else by its
@@ -157,7 +152,7 @@
   function towerText(freqs) {
     const tower = freqs.find((f) => f.type === FREQ.Tower);
     if (tower) {
-      return "TWR " + mhzText(tower.freqMHz);
+      return "TWR " + comText(tower.freqMHz);
     }
     const kinds = [
       [FREQ.CTAF, "CTAF"],
@@ -173,7 +168,7 @@
           : /RADIO/.test(name)
             ? "RADIO"
             : kind;
-        return label + " " + mhzText(f.freqMHz);
+        return label + " " + comText(f.freqMHz);
       }
     }
     return "";
@@ -188,7 +183,7 @@
     const value = icaoValueOf(fac);
     const kind = value ? value.type : fac.icao.charAt(0);
     if (kind === "V" && fac.freqMHz > 0) {
-      return mhzText(fac.freqMHz);
+      return navText(fac.freqMHz);
     }
     // An NDB's is in kHz, whatever its name says.
     if (kind === "N" && fac.freqMHz > 0) {
@@ -197,14 +192,20 @@
     if (kind !== "A") {
       return "";
     }
-    const freqs = (fac.frequencies || []).filter(
+    // Each by its published channel, see publishedChannel: EDAQ's Tower
+    // 135.150 as its FSS's 135.155.
+    const all = (fac.frequencies || []).filter(
       (f) => f && typeof f.freqMHz === "number" && f.freqMHz > 0,
+    );
+    const values = all.map((f) => f.freqMHz);
+    const freqs = all.map((f) =>
+      Object.assign({}, f, { freqMHz: publishedChannel(f.freqMHz, values) }),
     );
     const atis = freqs.find((f) => f.type === FREQ.ATIS);
     const elevation = elevationFt(fac);
     return [
       towerText(freqs),
-      atis ? "ATIS " + mhzText(atis.freqMHz) : "",
+      atis ? "ATIS " + comText(atis.freqMHz) : "",
       Number.isFinite(elevation) ? thousands(elevation) + " ft" : "",
     ]
       .filter(Boolean)

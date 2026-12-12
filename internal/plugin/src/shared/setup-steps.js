@@ -543,11 +543,11 @@
    * standby }, each { mhz, what }, what as the lines say it, e.g.
    * "departure ATIS"; null without one. active is its departure ATIS,
    * else the first not named an arrival's, else its arrival ATIS;
-   * standby another ATIS of a different frequency, its arrival ATIS
-   * first, then one of neither, then another departure ATIS, null
-   * without. Which is which only the sim's name of each tells, e.g.
-   * "ATIS DEP", "DEPARTURES ATIS" or "ARR ATIS", by whole words: a name
-   * of neither, e.g. "ATIS", is neither.
+   * standby another ATIS of a different frequency, see
+   * sameComFrequency, its arrival ATIS first, then one of neither, then
+   * another departure ATIS, null without. Which is which only the sim's
+   * name of each tells, e.g. "ATIS DEP", "DEPARTURES ATIS" or "ARR
+   * ATIS", by whole words: a name of neither, e.g. "ATIS", is neither.
    */
   function departureAtis(airport) {
     const all = airportFrequencies(airport, FREQUENCY.ATIS).map((f) => {
@@ -568,9 +568,7 @@
     if (!active) {
       return null;
     }
-    const others = all.filter(
-      (f) => Math.abs(f.mhz - active.mhz) >= FREQ_TOLERANCE_MHZ,
-    );
+    const others = all.filter((f) => !sameComFrequency(f.mhz, active.mhz));
     return { active, standby: pick(others, ["arrival", "", "departure"]) };
   }
 
@@ -582,13 +580,13 @@
    * the order called, each the first of its kind: its Delivery, its
    * Apron, its Ground, its Tower, else, at a field without one, its
    * CTAF, else its Unicom. active is the first of them; standby the
-   * first of another frequency of those after it, then, at an airport
-   * with a Tower, CTAF or Unicom only, of a VFR route, vfr, of its FIS,
-   * each in the sim's order, its Approach, its Departure radar and its
-   * Center, else of its Departure radar, its Approach, its Center and
-   * its FIS, then of its CTAF, then of its Unicom, as at EPZG, a Tower
-   * with POZNAN INFORMATION, a FIS, for the area beyond it; null
-   * without. An Apron, as at EDDM or EDDB, is a
+   * first of another frequency, see sameComFrequency, of those after
+   * it, then, at an airport with a Tower, CTAF or Unicom only, of a VFR
+   * route, vfr, of its FIS, each in the sim's order, its Approach, its
+   * Departure radar and its Center, else of its Departure radar, its
+   * Approach, its Center and its FIS, then of its CTAF, then of its
+   * Unicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS, for the
+   * area beyond it; null without. An Apron, as at EDDM or EDDB, is a
    * Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by whole
    * words, but not also Ground, e.g. "GROUND/APRON", which is the
    * Ground: called before the Ground, as it hands over to it. A US
@@ -672,10 +670,9 @@
       }
     }
     // Delivery on Ground's frequency, or Ground on the Tower's, is one:
-    // the next of another. So is an Apron on the Ground's.
-    const standby = next.find(
-      (f) => Math.abs(f.mhz - active.mhz) >= FREQ_TOLERANCE_MHZ,
-    );
+    // the next of another. So is an Apron on the Ground's, and EDAQ's
+    // FSS OPPIN 135.155 beside its Tower 135.150, the same frequency.
+    const standby = next.find((f) => !sameComFrequency(f.mhz, active.mhz));
     return { active, standby: standby || null };
   }
 

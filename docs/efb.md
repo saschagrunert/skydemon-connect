@@ -121,7 +121,11 @@ In detail:
   their totals; the units are in the headings;
 - below the ident of a VOR or NDB its frequency, and of an airport its
   tower's frequency, else its AFIS or other one, its ATIS's and its
-  elevation, as MSFS has them;
+  elevation, as MSFS has them, each COM frequency with three decimals,
+  e.g. `TWR 118.750`; one MSFS lists twice, as a 25 kHz and as an 8.33
+  kHz channel of the same frequency, by the 8.33 kHz channel, see
+  [Cockpit set-up](#cockpit-set-up-at-the-routes-start), e.g. EDAQ's
+  `TWR 135.155`;
 - the fuel planned to be left at each point, after the taxi fuel, below
   the leg's fuel, in red below 0;
 - the fuel and payload planned in one line, with the take-off mass,
@@ -546,6 +550,14 @@ for it, once a flight, and anew with each tap on the EFB app's
      shows on both sides. The MFD shows it as `COM GUARD`, e.g.
      `COM GUARD/TWR`.
    - COM1's standby without a next frequency stays as it is.
+   - Frequencies are the same by what they tune, as 8.33 kHz channels
+     are named: in each block of 25 kHz, e.g. from 135.150, the channels
+     135.150 and 135.155 tune 135.150, 135.160 tunes 135.158 and 135.165
+     135.167. Where MSFS's data lists one frequency twice, once as the
+     25 kHz value and once as its 8.33 kHz channel, as at EDAQ its Tower
+     135.150 and its FSS `OPPIN` 135.155, the station's channel goes on
+     the radio, "COM1 Tower 135.155: EDAQ's, of the sim's airport data",
+     and the FSS, of the active's frequency, doesn't go on standby.
    - Each COM radio's receive on, so that you hear both, also without an
      airport there, e.g. "COM2 receive on": where the audio panel's
      button shows it off, by `COM1_RECEIVE_SELECT` or
@@ -830,6 +842,9 @@ didn't tap Send to avionics:
 - COM2's standby to its ATIS: one MSFS's data names an arrival's
   first, e.g. `ARR ATIS`, then one named neither, then a departure one.
   Without an ATIS, COM2 stays as it is.
+- A frequency MSFS's data lists twice, as a 25 kHz value and as its
+  8.33 kHz channel, goes on as the channel, as at the start, e.g. at
+  EDAQ "COM1 standby Tower 135.155".
 - Only the standby frequencies: the active ones, and what you receive
   and transmit on, stay as they are, so that nothing changes under you
   or under an ATC program, e.g. BeyondATC. Flip-flop when it is time.

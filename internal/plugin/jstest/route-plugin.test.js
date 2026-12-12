@@ -87,6 +87,9 @@ function plugin(values, net, sdk, clock, globals, token) {
     "routeNavaids",
     "setupSummary",
     "sameSetupVar",
+    "comFrequency",
+    "sameComFrequency",
+    "publishedChannel",
     "setupDoneText",
     "pickFix",
     "elevationFt",
@@ -6125,6 +6128,127 @@ test("cockpit set-up: at a Tower with POZNAN INFORMATION, a FIS, for the area be
   }
 });
 
+test("cockpit set-up: a COM value tunes its frequency by the 8.33 kHz channels' naming, the same frequency is one", () => {
+  const { comFrequency, sameComFrequency, publishedChannel } = plugin();
+  for (const [mhz, tunes] of [
+    [135.155, 135.15],
+    [135.15, 135.15],
+    [118.755, 118.75],
+    [121.855, 121.85],
+    [132.13, 132.125],
+    [135.16, 135.15 + 0.025 / 3],
+    [135.165, 135.15 + 0.05 / 3],
+    [121.5, 121.5],
+    // No channel: itself.
+    [135.17, 135.17],
+    [135.1583, 135.1583],
+  ]) {
+    assert.ok(Math.abs(comFrequency(mhz) - tunes) < 1e-9, String(mhz));
+  }
+  assert.ok(sameComFrequency(135.15, 135.155));
+  assert.ok(sameComFrequency(132.125, 132.13));
+  assert.ok(sameComFrequency(135.16, 135.1583));
+  assert.ok(!sameComFrequency(135.15, 135.16));
+  assert.ok(!sameComFrequency(135.155, 135.16));
+  assert.ok(!sameComFrequency(135.15, 135.17));
+  // Within half a kHz only: 2 kHz apart, as 3.3 kHz, is another.
+  assert.ok(sameComFrequency(121.5, 121.5004));
+  assert.ok(!sameComFrequency(121.5, 121.502));
+  assert.ok(!sameComFrequency(135.155, 135.1583));
+  // The 8.33 kHz channel of two of the same frequency, else the value.
+  assert.equal(publishedChannel(135.15, [135.155, 135.15]), 135.155);
+  assert.equal(publishedChannel(135.155, [135.155, 135.15]), 135.155);
+  assert.equal(publishedChannel(132.125, [132.13, 132.125]), 132.13);
+  assert.equal(publishedChannel(135.15, [135.15, 135.16]), 135.15);
+  assert.equal(publishedChannel(135.15, [135.15]), 135.15);
+});
+
+test("cockpit set-up: at EDAQ, its Tower 135.150 and its FSS OPPIN 135.155 one station, COM1 to its 8.33 kHz channel, no FIS on standby", async () => {
+  // EDAQ's frequencies in MSFS, as its log lists them: "FSS OPPIN
+  // 135.155, Tower Oppin Info 135.150", the published channel 135.155
+  // ("Oppin Info") of the frequency 135.150 MHz, listed twice.
+  const g = await withCockpit(
+    { "COM STANDBY FREQUENCY:1": 122.8 },
+    {
+      facilities: edaaWith([
+        { type: 11, freqMHz: 135.155, name: "OPPIN" },
+        { type: 6, freqMHz: 135.15, name: "Oppin Info" },
+      ]),
+    },
+  );
+  await pollFor(g, Object.assign({}, NAV_ROUTE, { vfr: true }));
+  assert.deepEqual(comEvents(g), [
+    ["K:COM2_RADIO_SET_HZ", 121500000],
+    ["K:COM_RADIO_SET_HZ", 135155000],
+  ]);
+  assert.equal(g.sim["COM ACTIVE FREQUENCY:1"], 135.155);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:1"], 122.8);
+  assert.equal(
+    g.p.setup.freqs,
+    "EDAA's frequencies in the sim: FSS OPPIN 135.155, Tower Oppin Info 135.150",
+  );
+  assert.deepEqual(
+    setupLines(g).filter((l) => /^COM\d /.test(l) && !l.includes(" receive ")),
+    [
+      "COM2 guard 121.500",
+      "COM1 Tower 135.155: EDAA's, of the sim's airport data",
+      "COM2 standby not set: no ATIS in the sim's airport data",
+    ],
+  );
+  assert.deepEqual(unknownKeys(g), []);
+
+  // A real FIS on 135.155 beside a Tower on 135.150 is skipped too: the
+  // Approach next. Another channel of the block, 135.160, is not, nor a
+  // FIS given as the frequency it tunes, 135.1583, beside a Tower on
+  // 135.155, 3.3 kHz apart; one on 135.150 beside it is skipped.
+  const of = ": EDAA's, of the sim's airport data";
+  for (const [tower, fis, active, standby] of [
+    [
+      135.15,
+      { type: 3, freqMHz: 135.155, name: "LANGEN INFORMATION" },
+      "COM1 Tower 135.155" + of,
+      "COM1 standby Approach 120.400" + of,
+    ],
+    [
+      135.15,
+      { type: 3, freqMHz: 135.16, name: "LANGEN INFORMATION" },
+      "COM1 Tower 135.150" + of,
+      "COM1 standby FIS 135.160: EDAA's LANGEN INFORMATION, of the sim's airport data",
+    ],
+    [
+      135.155,
+      { type: 3, freqMHz: 135.1583, name: "LANGEN INFORMATION" },
+      "COM1 Tower 135.155" + of,
+      "COM1 standby FIS 135.158: EDAA's LANGEN INFORMATION, of the sim's airport data",
+    ],
+    [
+      135.155,
+      { type: 3, freqMHz: 135.15, name: "LANGEN INFORMATION" },
+      "COM1 Tower 135.155" + of,
+      "COM1 standby Approach 120.400" + of,
+    ],
+  ]) {
+    const t = await withCockpit(
+      {},
+      {
+        facilities: edaaWith([
+          { type: 8, freqMHz: 120.4, name: "APPROACH" },
+          { type: 6, freqMHz: tower, name: "TOWER" },
+          fis,
+        ]),
+      },
+    );
+    await pollFor(t, Object.assign({}, NAV_ROUTE, { vfr: true }));
+    assert.deepEqual(
+      setupLines(t).filter(
+        (l) => l.startsWith("COM1") && !l.includes(" receive "),
+      ),
+      [active, standby],
+      JSON.stringify(fis),
+    );
+  }
+});
+
 test("cockpit set-up: COM2 to the departure ATIS, its standby to another of the airport's, by their names", async () => {
   const atis = (freqMHz, name) =>
     name === undefined ? { type: 1, freqMHz } : { type: 1, freqMHz, name };
@@ -6200,6 +6324,30 @@ test("cockpit set-up: COM2 to the departure ATIS, its standby to another of the 
       [atis(123.13, "ARR ATIS"), atis(123.13, "DEP ATIS")],
       ["departure ATIS", 123.13],
       null,
+    ],
+    // So is a 25 kHz value beside the 8.33 kHz channel of its
+    // frequency, 123.125 beside 123.130: the channel's, either way.
+    [
+      [atis(123.125, "ARR ATIS"), atis(123.13, "DEP ATIS")],
+      ["departure ATIS", 123.13],
+      null,
+    ],
+    [
+      [atis(123.125, "DEP ATIS"), atis(123.13, "ARR ATIS")],
+      ["departure ATIS", 123.13],
+      null,
+    ],
+    [
+      [atis(123.13, "DEP ATIS"), atis(123.125, "ARR ATIS"), atis(126.03)],
+      ["departure ATIS", 123.13],
+      ["ATIS", 126.03],
+    ],
+    // One 2 kHz from 123.130, 123.128, which names no channel, is
+    // another: 123.130 tunes 123.125.
+    [
+      [atis(123.13, "DEP ATIS"), atis(123.128, "ARR ATIS")],
+      ["departure ATIS", 123.13],
+      ["arrival ATIS", 123.128],
     ],
   ]) {
     const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
@@ -8548,6 +8696,17 @@ test("arrival presets: COM1's standby to the Approach, else the Tower, CTAF or U
       ],
       ["Unicom", 122.7],
       ["arrival ATIS", 126.405],
+    ],
+    // A frequency listed twice, as at EDAQ, as its 8.33 kHz channel:
+    // the Tower 135.150 beside the FSS OPPIN 135.155 is 135.155.
+    [
+      [
+        { type: 11, freqMHz: 135.155, name: "OPPIN" },
+        { type: 6, freqMHz: 135.15, name: "Oppin Info" },
+        atis(123.13, "ATIS"),
+      ],
+      ["Tower", 135.155],
+      ["ATIS", 123.13],
     ],
   ]) {
     const g = await arriving(7.7, frequencies);
