@@ -7152,16 +7152,18 @@ test("cockpit set-up: each COM radio's receive on where off, never off, the tran
 
   // On already, as the audio panel's buttons read: not sent, as an
   // aircraft may take it as a toggle, but taken. Each by COM RECEIVE
-  // EX1, else, where it can't be read, by COM RECEIVE, and transmitting,
-  // which is heard anyway.
+  // EX1, else, where it can't be read, by COM RECEIVE, also with the
+  // mic on it, which COM RECEIVE reads on while it transmits.
   for (const [n, values] of [
     [1, { "COM RECEIVE EX1:1": 1 }],
     [2, { "COM RECEIVE EX1:2": 1 }],
     [1, { "COM RECEIVE EX1:1": null, "COM RECEIVE:1": 1 }],
     [2, { "COM RECEIVE EX1:2": undefined, "COM RECEIVE:2": 1 }],
     [2, { "COM RECEIVE EX1:2": NaN, "COM RECEIVE:2": 1 }],
-    [1, { "COM TRANSMIT:1": 1 }],
-    [2, { "COM TRANSMIT:2": 1 }],
+    [1, { "COM RECEIVE EX1:1": 1, "COM TRANSMIT:1": 1 }],
+    [2, { "COM RECEIVE EX1:2": 1, "COM TRANSMIT:2": 1 }],
+    [1, { "COM RECEIVE EX1:1": NaN, "COM RECEIVE:1": 1, "COM TRANSMIT:1": 1 }],
+    [2, { "COM RECEIVE EX1:2": NaN, "COM RECEIVE:2": 1, "COM TRANSMIT:2": 1 }],
   ]) {
     const on = await withCockpit(values);
     await pollFor(on, NAV_ROUTE);
@@ -7177,6 +7179,41 @@ test("cockpit set-up: each COM radio's receive on where off, never off, the tran
   const ex1 = await withCockpit({ "COM RECEIVE:2": 1 });
   await pollFor(ex1, NAV_ROUTE);
   assert.deepEqual(receives(ex1), receives(g));
+  // EX1 not read, COM RECEIVE off, the mic on it: by COM RECEIVE alone,
+  // sent, the transmitter left as it is.
+  for (const n of [1, 2]) {
+    const tx = await withCockpit({
+      ["COM RECEIVE EX1:" + n]: NaN,
+      ["COM RECEIVE:" + n]: 0,
+      ["COM TRANSMIT:" + n]: 1,
+    });
+    await pollFor(tx, NAV_ROUTE);
+    assert.deepEqual(receives(tx), receives(g), "COM" + n);
+    assert.equal(tx.sim["COM TRANSMIT:" + n], 1);
+    assert.deepEqual(audio(tx), ["COM1 receive on", "COM2 receive on"]);
+  }
+
+  // The mic on a radio whose button is off, as a GMA 340 after the
+  // pilot deselected it, COM RECEIVE on while it transmits: off, as the
+  // button, so sent and taken, the transmitter left as it is.
+  for (const n of [1, 2]) {
+    const mic = await withCockpit({
+      ["COM TRANSMIT:" + n]: 1,
+      ["COM RECEIVE:" + n]: 1,
+      ["COM RECEIVE EX1:" + n]: 0,
+      ["COM RECEIVE EX1:" + (3 - n)]: 1,
+    });
+    await pollFor(mic, NAV_ROUTE);
+    assert.deepEqual(receives(mic), [["K:COM" + n + "_RECEIVE_SELECT", 1]]);
+    assert.equal(mic.sim["COM RECEIVE EX1:" + n], 1);
+    assert.equal(mic.sim["COM TRANSMIT:" + n], 1);
+    assert.deepEqual(
+      mic.all.filter(([event]) => /TRANSMIT|_TX|RECEIVE_ALL/.test(event)),
+      [],
+    );
+    assert.deepEqual(unknownKeys(mic), []);
+    assert.deepEqual(audio(mic), ["COM1 receive on", "COM2 receive on"]);
+  }
 
   // One radio only: its receive alone.
   const one = await withCockpit({ "COM AVAILABLE:2": 0 });
@@ -7252,6 +7289,24 @@ test("cockpit set-up: each COM radio's receive on where off, never off, the tran
       "COM2 RX went back to off after it was set, also when set again: the aircraft's audio panel keeps its own",
     ),
   );
+
+  // Its button turned off after it was set, the mic on it: off, as the
+  // button, so set again by the recheck, the transmitter left as it is.
+  const mic = await cockpit([]);
+  await pollFor(mic, NAV_ROUTE);
+  mic.sim["COM TRANSMIT:2"] = 1;
+  mic.sim["COM RECEIVE:2"] = 1;
+  mic.sim["COM RECEIVE EX1:2"] = 0;
+  recheck();
+  await settle();
+  assert.equal(mic.sim["COM RECEIVE EX1:2"], 1);
+  assert.equal(mic.sim["COM TRANSMIT:2"], 1);
+  assert.deepEqual(receives(mic), [
+    ["K:COM1_RECEIVE_SELECT", 1],
+    ["K:COM2_RECEIVE_SELECT", 1],
+    ["K:COM2_RECEIVE_SELECT", 1],
+  ]);
+  assert.ok(audio(mic).includes("COM2 receive on"));
 });
 
 test("cockpit set-up: each value is set whatever the aircraft held since the flight's first poll with power, the fuel and payload too", async () => {

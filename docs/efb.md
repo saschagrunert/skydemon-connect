@@ -584,10 +584,12 @@ for it, once a flight, and anew with each tap on the EFB app's
      and the FSS, of the active's frequency, doesn't go on standby.
    - Each COM radio's receive on, so that you hear both, also without an
      airport there, e.g. "COM2 receive on": where the audio panel's
-     button shows it off, by `COM1_RECEIVE_SELECT` or
-     `COM2_RECEIVE_SELECT`, as the button does, a radio you transmit on
-     heard all the same. The mic, the radio you transmit on, stays as you
-     set it, and no receive is turned off.
+     button shows it off, also on the radio you transmit on, by
+     `COM1_RECEIVE_SELECT` or `COM2_RECEIVE_SELECT`, as the button does.
+     Where MSFS doesn't tell the button, by whether the radio receives,
+     which MSFS reads on for the radio you transmit on, so that one stays
+     as it is. The mic, the radio you transmit on, stays as you set it,
+     and no receive is turned off.
    - Where the route's lookup found no airport there, e.g. as MSFS still
      loaded the flight, the set-up looks for it again, by its code as
      SkyDemonConnect finds it among MSFS's airports, then within 1 NM;
