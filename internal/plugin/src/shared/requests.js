@@ -109,7 +109,7 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported, notices, simFlight, weather },
+   * setupState, imported, notices, simFlight, weather, version },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -123,7 +123,8 @@
    * simFlight, the flight the sim runs, see simFlightOf, null for none,
    * also from an older SkyDemonConnect; weather, for the EFB app, the set
    * of the sim's METARs SkyDemonConnect wants, see weatherSetOf and
-   * SimWeather, 0 while it wants none. A route that can't be read
+   * SimWeather, 0 while it wants none; version, SkyDemonConnect's, e.g.
+   * "v0.9.1-31-gbcaddc6", "" for none. A route that can't be read
    * throws, also JSON that isn't one, of two points or
    * more, which the scripts would otherwise fail on at each answer,
    * unsaid.
@@ -149,6 +150,7 @@
         notices: noticesOf(route.notices),
         simFlight: simFlightOf(route.simFlight),
         weather: weatherSetOf(route.gdl90Weather),
+        version: textOf(route.version),
       };
     }
     let reason = "";
@@ -162,6 +164,7 @@
     /** @type {number | null} */
     let simFlight = null;
     let weather = 0;
+    let version = "";
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -175,6 +178,7 @@
         notices = noticesOf(why.notices);
         simFlight = simFlightOf(why.simFlight);
         weather = weatherSetOf(why.gdl90Weather);
+        version = textOf(why.version);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -189,6 +193,7 @@
       notices,
       simFlight,
       weather,
+      version,
     };
   }
 

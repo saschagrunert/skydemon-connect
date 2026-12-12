@@ -400,9 +400,10 @@ func TestRunRoutes(t *testing.T) {
 
 	select {
 	case addr := <-addrs:
-		// It answers: none saved yet.
+		// It answers: none saved yet, with this copy's version.
 		if _, answer := proofFrom(t, addr); answer.Status !=
-			http.StatusNotFound {
+			http.StatusNotFound || !strings.Contains(string(answer.Body),
+			`"version":"`+version+`"`) {
 			t.Errorf("%d %s", answer.Status, answer.Body)
 		}
 	case <-time.After(30 * time.Second):
@@ -723,12 +724,13 @@ func testRunRoutesOff(t *testing.T, reason, want string) {
 
 	proof, answer := proofFrom(t, addr)
 
-	// It tells the cockpit set-up's switch and the sim's flight all the
-	// same.
+	// It tells the cockpit set-up's switch, the sim's flight and the
+	// version all the same.
 	if answer.Status != http.StatusNotFound ||
 		!strings.Contains(string(answer.Body), want) ||
 		!strings.Contains(string(answer.Body), `"cockpitSetup":false`) ||
 		!strings.Contains(string(answer.Body), `"simFlight":3`) ||
+		!strings.Contains(string(answer.Body), `"version":"`+version+`"`) ||
 		proof != routeserver.Proof(stampToken(t, communityOf(t, script)), answer) {
 		t.Errorf("%d %s, proof %q", answer.Status, answer.Body, proof)
 	}
@@ -2111,7 +2113,8 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 
 	if answer.Status != http.StatusNotFound || !strings.Contains(body, noDocumentsReason) ||
 		!strings.Contains(body, `"simFlight":2`) || !strings.Contains(body, noRoutesFolderText) ||
-		!strings.Contains(body, `"gdl90Weather":1`) {
+		!strings.Contains(body, `"gdl90Weather":1`) ||
+		!strings.Contains(body, `"version":"`+version+`"`) {
 		t.Errorf("%d %s", answer.Status, body)
 	}
 

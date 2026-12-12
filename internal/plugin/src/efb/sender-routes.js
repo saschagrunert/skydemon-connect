@@ -112,6 +112,7 @@
       }
       this.unreadable = false;
       this.importer.takeIn(answer.imported);
+      this.connectVersion.set(answer.version);
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
@@ -315,7 +316,8 @@
      * error, e, see pollFailed, and returns when to ask again. Once it is
      * down, the route's buttons go, and the page says so as text, once
      * until it answers again or says another; the route shown stays, but
-     * for the flight before's. Until then all stays.
+     * for the flight before's, and its version goes. Until then all
+     * stays.
      * firstAsk: it was the flight's first request, see failedFirst.
      */
     down(e, text, firstAsk) {
@@ -337,6 +339,7 @@
         this.canLoad.set(false);
         this.canFile.set(false);
         this.sent.set(false);
+        this.connectVersion.set("");
         this.status.set(text);
         this.refreshPage();
       }

@@ -304,6 +304,11 @@ type Route struct {
 	// ends or begins, which drops them, so that the EFB app hands them
 	// over anew. The route server sets it with each answer, as Follows.
 	GDL90Weather int `json:"gdl90Weather,omitempty"`
+	// Version is SkyDemonConnect's, e.g. v0.9.1-31-gbcaddc6, as its log's
+	// first line and -version say it, for the EFB app to show: "", left
+	// out, for none. The route server sets it with each answer, as
+	// Follows.
+	Version string `json:"version,omitempty"`
 }
 
 // Imported is a SimBrief plan SkyDemonConnect imported by itself: ID

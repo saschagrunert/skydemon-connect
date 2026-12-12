@@ -97,6 +97,7 @@ func fullRoute() route.Route {
 		}},
 		SimFlight:    2,
 		GDL90Weather: 3,
+		Version:      "v0.9.1-31-gbcaddc6",
 	}
 }
 

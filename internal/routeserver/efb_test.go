@@ -727,3 +727,40 @@ func TestSimFlightAnswered(t *testing.T) {
 		t.Errorf("without SimFlight: %s", rec.Body)
 	}
 }
+
+// Each answer, with a route or without, also while SkyDemon routes are
+// off, carries SkyDemonConnect's version as Version gives it, see
+// route.Route.Version: left out without.
+func TestVersionAnswered(t *testing.T) {
+	t.Parallel()
+
+	const version = "v0.9.1-31-gbcaddc6"
+
+	cfg := routeserver.Config{Version: version}
+	s, _ := aircraftServerOf(t, &cfg)
+
+	if rec := get(t, s, routeserver.Addr, efbAsks(""), coui); rec.Code != http.StatusNotFound ||
+		!strings.Contains(rec.Body.String(), `"version":"`+version+`"`) {
+		t.Errorf("no route: %d %s", rec.Code, rec.Body)
+	}
+
+	copyRoute(t, cfg.Dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+	if r := decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui)); r.Version != version {
+		t.Errorf("route: version %q", r.Version)
+	}
+
+	off := routeserver.New(&routeserver.Config{Log: testutil.Log(t), Off: true, Version: version})
+
+	if rec := get(t, off, routeserver.Addr, efbAsks(""), coui); !strings.Contains(
+		rec.Body.String(), `"version":"`+version+`"`) {
+		t.Errorf("off: %s", rec.Body)
+	}
+
+	without := routeserver.New(&routeserver.Config{Log: testutil.Log(t), Off: true})
+
+	if rec := get(t, without, routeserver.Addr, efbAsks(""), coui); strings.Contains(
+		rec.Body.String(), `"version"`) {
+		t.Errorf("without Version: %s", rec.Body)
+	}
+}
