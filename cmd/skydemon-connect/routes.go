@@ -81,24 +81,38 @@ type routeLinks struct {
 // routeCheck is how often a newly saved route is looked for, for the GTN.
 const routeCheck = 2 * time.Second
 
+// folderCheck is asked before each write whether a folder is safe to
+// write to, see gtn.NewChecked.
+type folderCheck struct {
+	// safe returns why dir, its argument, isn't safe to write to.
+	safe func(dir string) error
+	// told is how the log tells it, after "its folder checked", e.g.
+	// "for links before each write".
+	told string
+}
+
 // newGTN is the writer of flight plans for the TDS GTNXi installed below
 // programData, nil without one. check, unless nil, is asked before each
-// write whether the folder is safe to write to, see gtn.NewChecked.
-func newGTN(programData string, check func(dir string) error, l *log.Logger) *gtn.Writer {
+// write whether the folder is safe to write to.
+func newGTN(programData string, check *folderCheck, l *log.Logger) *gtn.Writer {
 	dir := gtn.Folder(programData)
 	if dir == "" {
 		return nil
 	}
 
-	checked := ""
+	var (
+		checked string
+		safe    func(dir string) error
+	)
+
 	if check != nil {
-		checked = ", its folder checked before each write as this copy runs as administrator"
+		checked, safe = ", its folder checked "+check.told, check.safe
 	}
 
 	l.Printf("route: routes go to the TDS GTNXi too, as %s in %s, their points' names as %s "+
 		"in %s%s", gtn.Name, dir, gtn.WaypointsName, filepath.Dir(dir), checked)
 
-	return gtn.NewChecked(dir, check, l)
+	return gtn.NewChecked(dir, safe, l)
 }
 
 const (

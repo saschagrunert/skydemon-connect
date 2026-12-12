@@ -174,12 +174,14 @@ In this order:
 <summary>How the plan names its points</summary>
 
 While SkyDemonConnect is connected to MSFS, it writes the newest route,
-and again each time a route is saved or its points' names come. When it
-runs as administrator, SkyDemonConnect doesn't write into a folder
-another user could have redirected, see
+and again each time a route is saved or its points' names come.
+SkyDemonConnect doesn't write where a folder on the way to the GTN's
+is a link, which another user could have made, nor, run as
+administrator or where it can't tell whether it is, into a folder other
+users may replace, see
 [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-skydemonconnect-exposes),
-and the log says so (`route: GTN flight plan: not written as
-administrator`), and a balloon, once until a write works. A write that
+and the log says so (`route: GTN flight plan: not written: the folder
+isn't safe: …`), and a balloon, once until a write works. A write that
 fails otherwise, e.g. while the GTN holds the file, is tried again, less
 often each time; failing again, a balloon says so, once until a write
 works.

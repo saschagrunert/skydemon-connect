@@ -738,10 +738,13 @@ func TestStartFeedRoutes(t *testing.T) {
 
 			src := input{
 				sim: idleSim, routes: routes, programData: programData,
-				gtnCheck: func(string) error {
-					checks.Add(1)
+				gtnCheck: &folderCheck{
+					told: "for links before each write",
+					safe: func(string) error {
+						checks.Add(1)
 
-					return nil
+						return nil
+					},
 				},
 			}
 

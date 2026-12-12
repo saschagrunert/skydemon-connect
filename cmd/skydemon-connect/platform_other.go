@@ -36,7 +36,7 @@ func run(c *config) int {
 func onSessionEnd(_, _ func()) error { return nil }
 
 // gtnCheck checks nothing outside Windows, where the TDS GTNXi isn't.
-func gtnCheck(string) func(string) error { return nil }
+func gtnCheck(string) *folderCheck { return nil }
 
 // pluginOwners asks nothing outside Windows, where MSFS isn't.
 func pluginOwners() *plugin.Owners { return nil }

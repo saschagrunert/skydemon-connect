@@ -667,6 +667,15 @@ test("pilot log: tick reads both GPS waypoints as strings, a number as none", ()
   assert.deepEqual(plain(f.t.gps), { prev: "", next: "" });
 });
 
+test("pilot log: tick reads a GPS waypoint of 0, the sim's without a GPS plan, as none", () => {
+  const f = flight({ gpsNext: "0", gpsPrev: " 0 " });
+  f.tick({});
+  assert.deepEqual(plain(f.t.gps), { prev: "", next: "" });
+  // Not an ident that only starts or ends with 0.
+  f.tick({ gpsNext: "OSMOX0", gpsPrev: "0LOMED" });
+  assert.deepEqual(plain(f.t.gps), { prev: "0LOMED", next: "OSMOX0" });
+});
+
 /** A round trip from Bologna, east and home. */
 const ROUND = {
   id: "round",

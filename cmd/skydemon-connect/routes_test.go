@@ -1198,10 +1198,10 @@ func TestGone(t *testing.T) {
 	}
 }
 
-// A copy run as administrator writes for the TDS GTNXi only while its
-// check finds the folder safe, asked before each write, of the plan into
-// FPL and of the user waypoints into GTNXi, and logs why not: the user
-// waypoints wait for the plan.
+// A copy writes for the TDS GTNXi only while its check finds the folder
+// safe, asked before each write, of the plan into FPL and of the user
+// waypoints into GTNXi, and logs why not: the user waypoints wait for the
+// plan. The log tells the check as it tells itself.
 func TestNewGTNChecked(t *testing.T) {
 	t.Parallel()
 
@@ -1228,7 +1228,7 @@ func TestNewGTNChecked(t *testing.T) {
 
 	l, out := testutil.Logger()
 
-	w := newGTN(programData, check, l)
+	w := newGTN(programData, &folderCheck{safe: check, told: "for links before each write"}, l)
 	if w == nil {
 		t.Fatal("no GTN")
 	}
@@ -1238,6 +1238,13 @@ func TestNewGTNChecked(t *testing.T) {
 	plan := filepath.Join(fpl, gtn.Name+".gfp")
 	gtnxi := filepath.Dir(fpl)
 	waypoints := filepath.Join(gtnxi, gtn.WaypointsName)
+
+	started := "route: routes go to the TDS GTNXi too, as " + gtn.Name + " in " + fpl +
+		", their points' names as " + gtn.WaypointsName + " in " + gtnxi +
+		", its folder checked for links before each write\n"
+	if !strings.Contains(out.String(), started) {
+		t.Errorf("not logged %q; log:\n%s", started, out.String())
+	}
 
 	w.SetNamedRoute(
 		&route.Route{Name: "Safe", Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}}},
@@ -1261,8 +1268,7 @@ func TestNewGTNChecked(t *testing.T) {
 
 	_, err = os.Stat(plan)
 	if err == nil || len(checked) != 3 ||
-		!strings.Contains(out.String(), "not written: the folder isn't safe: "+fpl+" is a link") ||
-		!strings.Contains(out.String(), "checked before each write") {
+		!strings.Contains(out.String(), "not written: the folder isn't safe: "+fpl+" is a link") {
 		t.Errorf("an unsafe folder: %v, checked %q; log:\n%s", err, checked, out.String())
 	}
 }
@@ -1304,6 +1310,13 @@ func TestRunRoutesGTN(t *testing.T) {
 		w := newGTN(programData, nil, l)
 		if w == nil {
 			t.Fatal("no GTN")
+		}
+
+		// Without a check, e.g. outside Windows, the log tells none.
+		started := "route: routes go to the TDS GTNXi too, as " + gtn.Name + " in " + fpl +
+			", their points' names as " + gtn.WaypointsName + " in " + filepath.Dir(fpl) + "\n"
+		if !strings.Contains(out.String(), started) {
+			t.Errorf("not logged %q; log:\n%s", started, out.String())
 		}
 
 		w.SetAirports([]position.Airport{
