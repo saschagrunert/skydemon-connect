@@ -530,11 +530,11 @@
    * The COM radios' frequencies, see frequencySteps, then each radio's
    * receive on, also without a departure, so that the pilot hears both:
    * by COM1_RECEIVE_SELECT and COM2_RECEIVE_SELECT, sent only where it
-   * reads off, read as an audio panel's buttons, see SETUP_VARS, and
-   * read back so. A receive is never turned off, nor the mic's radio,
-   * the transmitter, changed: that stays the pilot's. A radio the
-   * aircraft lacks is left out. See CockpitSetup.attempt for steps and
-   * skipped.
+   * reads off, also on the mic's radio, read as an audio panel's
+   * buttons, see SETUP_VARS, and read back so. A receive is never turned
+   * off, nor the transmitter changed: that stays the pilot's. A radio
+   * the aircraft lacks is left out. See CockpitSetup.attempt for steps
+   * and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped

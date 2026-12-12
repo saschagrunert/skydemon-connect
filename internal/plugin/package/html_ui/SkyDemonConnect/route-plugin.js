@@ -4958,10 +4958,12 @@
 
   // The values the cockpit set-up sets, as the sim has them, by their key.
   // Read back within tolerance of what was set, a value was taken. Of a
-  // bool: fallback, the SimVar read where name's can't be, and or, one that
-  // reads it on too. A COM radio's receive, as an audio panel's button
-  // tells it, is COM RECEIVE EX1, else COM RECEIVE, which may read on
-  // while it transmits; the radio transmitting is heard all the same.
+  // bool: fallback, the SimVar read where name's can't be. A COM radio's
+  // receive is its audio panel's button, COM RECEIVE EX1: the mic on a
+  // radio needn't turn its button on, so one transmitting with its button
+  // off reads off, as a GMA 340 reads it. Where EX1 can't be read, it is
+  // COM RECEIVE, which reads on also while the radio transmits: there,
+  // the mic's radio reads on.
   const SETUP_VARS = {
     alt: { name: AP_ALTITUDE, unit: "feet", tolerance: AP_STEP_FT / 2 },
     hdg: {
@@ -4994,14 +4996,12 @@
     com1rx: {
       name: "COM RECEIVE EX1:1",
       fallback: "COM RECEIVE:1",
-      or: "COM TRANSMIT:1",
       unit: "bool",
       tolerance: 0.5,
     },
     com2rx: {
       name: "COM RECEIVE EX1:2",
       fallback: "COM RECEIVE:2",
-      or: "COM TRANSMIT:2",
       unit: "bool",
       tolerance: 0.5,
     },
@@ -5085,14 +5085,11 @@
 
   /** The value of SETUP_VARS' key in the sim now. */
   function setupVar(key) {
-    /** @type {{ name: string, unit: string, fallback?: string, or?: string }} */
+    /** @type {{ name: string, unit: string, fallback?: string }} */
     const v = SETUP_VARS[key];
     let got = SimVar.GetSimVarValue(v.name, v.unit);
     if (v.fallback && (got === null || got === undefined || isNaN(got))) {
       got = SimVar.GetSimVarValue(v.fallback, v.unit);
-    }
-    if (v.or && !Number(got) && Number(SimVar.GetSimVarValue(v.or, v.unit))) {
-      return 1;
     }
     return Number(got);
   }
@@ -8082,11 +8079,11 @@
    * The COM radios' frequencies, see frequencySteps, then each radio's
    * receive on, also without a departure, so that the pilot hears both:
    * by COM1_RECEIVE_SELECT and COM2_RECEIVE_SELECT, sent only where it
-   * reads off, read as an audio panel's buttons, see SETUP_VARS, and
-   * read back so. A receive is never turned off, nor the mic's radio,
-   * the transmitter, changed: that stays the pilot's. A radio the
-   * aircraft lacks is left out. See CockpitSetup.attempt for steps and
-   * skipped.
+   * reads off, also on the mic's radio, read as an audio panel's
+   * buttons, see SETUP_VARS, and read back so. A receive is never turned
+   * off, nor the transmitter changed: that stays the pilot's. A radio
+   * the aircraft lacks is left out. See CockpitSetup.attempt for steps
+   * and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped

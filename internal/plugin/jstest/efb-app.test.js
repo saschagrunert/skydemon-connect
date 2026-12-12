@@ -10275,6 +10275,71 @@ test("Sender: a tap on Send after the ATIS went from the sim's data puts guard o
   assert.equal(values["COM STANDBY FREQUENCY:2"], 121.5);
 });
 
+test("Sender: each COM radio's receive on by its audio panel's button, the mic's radio too, never off", async () => {
+  /** The receive and transmit events of all. */
+  const receives = (all) =>
+    plain(all).filter(([event]) => /RECEIVE|TRANSMIT/.test(event));
+  // The mic on COM1, its button off, as a GMA 340 after the pilot
+  // deselected it, COM RECEIVE on while it transmits: sent and taken,
+  // the transmitter left as it is.
+  {
+    const box = { route: NAV_ROUTE };
+    const { s, all, values } = cockpitSender(box, {
+      "COM TRANSMIT:1": 1,
+      "COM RECEIVE:1": 1,
+      "COM RECEIVE EX1:1": 0,
+      "COM RECEIVE EX1:2": 1,
+    });
+    await poll(s);
+    assert.deepEqual(receives(all), [["K:COM1_RECEIVE_SELECT", 1]]);
+    assert.equal(values["COM RECEIVE EX1:1"], 1);
+    assert.equal(values["COM TRANSMIT:1"], 1);
+    const lines = plain(s.setupLines.get());
+    assert.ok(lines.includes("COM1 receive on"), lines.join("\n"));
+    assert.ok(lines.includes("COM2 receive on"), lines.join("\n"));
+  }
+  // The mic on COM1, its button on: not sent, as an aircraft may take
+  // it as a toggle, but taken.
+  {
+    const box = { route: NAV_ROUTE };
+    const { s, all } = cockpitSender(box, {
+      "COM TRANSMIT:1": 1,
+      "COM RECEIVE EX1:1": 1,
+    });
+    await poll(s);
+    assert.deepEqual(receives(all), [["K:COM2_RECEIVE_SELECT", 1]]);
+    assert.ok(plain(s.setupLines.get()).includes("COM1 receive on"));
+  }
+  // EX1 not read: by COM RECEIVE, as the fallback reads it.
+  {
+    const box = { route: NAV_ROUTE };
+    const { s, all } = cockpitSender(box, {
+      "COM RECEIVE EX1:2": NaN,
+      "COM RECEIVE:2": 1,
+    });
+    await poll(s);
+    assert.deepEqual(receives(all), [["K:COM1_RECEIVE_SELECT", 1]]);
+  }
+  // EX1 not read, the mic on COM1: by COM RECEIVE alone, off sent and
+  // taken, on, as it reads while the radio transmits, not sent.
+  for (const [rx, want] of [
+    [0, [["K:COM1_RECEIVE_SELECT", 1]]],
+    [1, []],
+  ]) {
+    const box = { route: NAV_ROUTE };
+    const { s, all, values } = cockpitSender(box, {
+      "COM TRANSMIT:1": 1,
+      "COM RECEIVE EX1:1": NaN,
+      "COM RECEIVE:1": rx,
+      "COM RECEIVE EX1:2": 1,
+    });
+    await poll(s);
+    assert.deepEqual(receives(all), want, "COM RECEIVE:1 " + rx);
+    assert.equal(values["COM TRANSMIT:1"], 1);
+    assert.ok(plain(s.setupLines.get()).includes("COM1 receive on"));
+  }
+});
+
 test("Sender: the route plugin's cockpit set-up, as SkyDemonConnect hands it on, is on the page while it loads the routes", async () => {
   const done =
     "Cockpit set: ALT 4500, HDG 093\nAutopilot altitude 4,500 ft: the route's first leg\nADF not set: no ADF";
