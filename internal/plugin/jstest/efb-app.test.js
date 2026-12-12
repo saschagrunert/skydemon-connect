@@ -1805,6 +1805,119 @@ test("routeSummaryHtml: the route in one line, its name, ends, level and fuel", 
   );
 });
 
+test("routeSummaryHtml: the ends left out where the name is no more", () => {
+  const { routeSummaryHtml, legsOf } = app();
+  const line = (name, idents) => {
+    const route = {
+      id: "r",
+      name,
+      levelFt: 4500,
+      points: idents.map((_, i) => ({ lat: 0, lon: i / 2 })),
+    };
+    return routeSummaryHtml({
+      route,
+      legs: legsOf(
+        route,
+        idents.map(() => null),
+        idents,
+      ),
+    });
+  };
+  const named = (name) =>
+    '<span class="sdc-name">' +
+    name.replace(">", "&gt;") +
+    "</span> · 4,500 ft";
+  const edkb = ["EDKB", "VRP01", "EDFE"];
+  const round = ["EDKB", "VRP01", "EDKB"];
+  for (const [name, idents] of [
+    ["EDKB-EDFE", edkb],
+    ["edkb-edfe", edkb],
+    ["EDKB – EDFE", edkb],
+    ["EDKB—EDFE", edkb],
+    ["EDKB → EDFE", edkb],
+    ["EDKB>EDFE", edkb],
+    ["EDKB_EDFE", edkb],
+    ["EDKB  EDFE", edkb],
+    ["EDKB-EDFE", ["edkb", "VRP01", "edfe"]],
+    ["SimBrief EPZG-EPSC", ["EPZG", "EPSC"]],
+    ["simbrief EPZG – EPSC", ["EPZG", "EPSC"]],
+    ["X1-EDFE", ["X1", "EDFE"]],
+    // A round trip by its one ident.
+    ["EDKB", round],
+    ["edkb", round],
+    ["SimBrief EDKB", round],
+  ]) {
+    assert.equal(line(name, idents), named(name), name);
+  }
+  for (const [name, idents] of [
+    // More than the ends, other ends, or the ends the other way round.
+    ["EDKB-EDFE", round],
+    ["EDKB-EDFE (alt EDDF)", ["EDKB", "VRP01", "EDDF"]],
+    ["EDKB-EDFE (alt EDDF)", edkb],
+    ["EDKB-EDFE-EDKB", round],
+    ["EDKB-EDKB", edkb],
+    ["EDKB EDKB-EDFE", edkb],
+    ["EDKB local", round],
+    ["Ausflug EDKB EDFE", edkb],
+    ["EDFE-EDKB", edkb],
+    ["EDKB-EDFE", ["EDFE", "VRP01", "EDKB"]],
+    ["EDKBX-EDFE", edkb],
+    ["EDKX-EDFE", edkb],
+    ["EDKB-EDFX", edkb],
+    ["EDKB-EDFEN", edkb],
+    ["EDKB--EDFE", edkb],
+    ["EDKBEDFE", edkb],
+    ["EDKB-EDFE (route 1 of 2)", edkb],
+    ["SimBrief  EDKB-EDFE", edkb],
+    ["EDKB\tEDFE", edkb],
+    ["EDKB\u00a0-\u00a0EDFE", edkb],
+    ["Ausflug", edkb],
+    ["EDKB", edkb],
+    // Idents of digits only, as numbers of a name.
+    ["Route 1 to 2", ["1", "2"]],
+    ["1-2", ["1", "2"]],
+  ]) {
+    assert.equal(
+      line(name, idents),
+      named(name).replace(
+        " · ",
+        " · " + idents[0] + " → " + idents[idents.length - 1] + " · ",
+      ),
+      name,
+    );
+  }
+  // Nothing else: the name alone.
+  assert.equal(
+    routeSummaryHtml({
+      route: { id: "r", name: "EDKB-EDFE", points: [] },
+      legs: { from: "EDKB", legs: [{ to: "EDFE" }] },
+    }),
+    '<span class="sdc-name">EDKB-EDFE</span>',
+  );
+  // A point by its position, and one not an ident, aren't named.
+  const route = {
+    id: "r",
+    name: "N0000.0 E00000.0 - N0000.0 E00100.0",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1 },
+    ],
+  };
+  assert.equal(
+    routeSummaryHtml({ route, legs: legsOf(route, [null, null]) }),
+    '<span class="sdc-name">N0000.0 E00000.0 - N0000.0 E00100.0</span>' +
+      " · N0000.0 E00000.0 → N0000.0 E00100.0",
+  );
+  const odd = Object.assign({}, route, { name: "AD<1>" });
+  assert.equal(
+    routeSummaryHtml({
+      route: odd,
+      legs: legsOf(odd, [null, null], ["AD<1>", "AD<1>"]),
+    }),
+    '<span class="sdc-name">AD&lt;1&gt;</span> · AD&lt;1&gt; → AD&lt;1&gt;',
+  );
+});
+
 test("magnetic and position: a true track as magnetic by the sim's variation, a position's letters", () => {
   const sdk = {
     DisplayComponent: class {},
