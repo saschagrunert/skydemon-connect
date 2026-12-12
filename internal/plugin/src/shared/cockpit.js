@@ -246,28 +246,82 @@
     });
 
   /**
+   * The frequency in MHz that mhz, a COM radio's value, tunes, by how
+   * 8.33 kHz channels are named: in each block of 25 kHz, from B, the
+   * 25 kHz channel B and the 8.33 kHz channels B+5, B+10 and B+15 tune
+   * B, B, B+8.33 and B+16.67, e.g. 135.155 tunes 135.150, 132.130
+   * 132.125 and 135.160 135.1583. Any other value, e.g. B+20, which
+   * names no channel, tunes itself.
+   * @param {number} mhz
+   */
+  function comFrequency(mhz) {
+    const khz = Math.round(mhz * 1000);
+    const off = khz % 25;
+    const tunes = [0, 0, 25 / 3, 50 / 3][off / 5];
+    return Math.abs(mhz * 1000 - khz) < 0.01 && tunes !== undefined
+      ? (khz - off + tunes) / 1000
+      : mhz;
+  }
+
+  /**
+   * Whether a and b, COM radios' values, are the same frequency: they
+   * tune the same, see comFrequency, e.g. 135.150 and the 8.33 kHz
+   * channel 135.155, but not 135.160.
+   * @param {number} a
+   * @param {number} b
+   */
+  function sameComFrequency(a, b) {
+    return Math.abs(comFrequency(a) - comFrequency(b)) < COM_SAME_MHZ;
+  }
+
+  /**
+   * Whether mhz, a COM radio's value, is on the 25 kHz grid: one of 8.33
+   * kHz spacing is not, e.g. 135.155 or 135.160.
+   * @param {number} mhz
+   */
+  function onComGrid(mhz) {
+    return Math.abs(mhz * 40 - Math.round(mhz * 40)) < 0.0004;
+  }
+
+  /**
+   * The value of mhz, one of an airport's frequencies, of all, the
+   * values of all of them, as the station publishes it: where the sim's
+   * data lists it twice, on the 25 kHz grid and as an 8.33 kHz channel
+   * of the same frequency, see sameComFrequency, as at EDAQ its Tower
+   * 135.150 and its FSS 135.155, the channel's, 135.155; else mhz.
+   * @param {number} mhz
+   * @param {number[]} all
+   */
+  function publishedChannel(mhz, all) {
+    const channel = onComGrid(mhz)
+      ? all.find((m) => !onComGrid(m) && sameComFrequency(m, mhz))
+      : undefined;
+    return channel === undefined ? mhz : channel;
+  }
+
+  /**
    * The frequencies of airport, a facility of the sim's, of a kind, see
    * FREQUENCY, of any without type, that the COM radios tune, in the
    * sim's order: { mhz, name, type }, name the sim's, e.g. "ATIS DEP",
-   * "" without; none without the airport's frequencies.
+   * "" without; none without the airport's frequencies. mhz is the
+   * published channel, see publishedChannel, of those the radios tune:
+   * EDAQ's Tower 135.150 is 135.155.
    * @param {any} airport
    * @param {number} [type]
    */
   function airportFrequencies(airport, type) {
     /** @type {{ mhz: number, name: string, type: number }[]} */
-    const out = [];
+    const all = [];
     for (const f of (airport && airport.frequencies) || []) {
       const mhz = Number(f && f.freqMHz);
-      if (
-        f &&
-        (type === undefined || f.type === type) &&
-        mhz >= COM_MIN_MHZ &&
-        mhz < COM_MAX_MHZ
-      ) {
-        out.push({ mhz, name: String(f.name || ""), type: f.type });
+      if (f && mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ) {
+        all.push({ mhz, name: String(f.name || ""), type: f.type });
       }
     }
-    return out;
+    const values = all.map((f) => f.mhz);
+    return all
+      .filter((f) => type === undefined || f.type === type)
+      .map((f) => Object.assign(f, { mhz: publishedChannel(f.mhz, values) }));
   }
 
   /**

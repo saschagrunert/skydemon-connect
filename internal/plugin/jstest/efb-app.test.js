@@ -101,6 +101,9 @@ function app(values, globals, token) {
       "liveText",
       "profileHtml",
       "facilityInfo",
+      "comFrequency",
+      "sameComFrequency",
+      "publishedChannel",
       "routeNameOf",
       "headingFor",
       "toLeg",
@@ -2909,8 +2912,21 @@ test("routeHtml: frequencies and elevations below the idents", () => {
   };
   const vor = { icao: "VED    LEG  ", freqMHz: 115.95, lat: 0, lon: 1 };
   const ndb = { icao: "NEB    HAL  ", freqMHz: 345, lat: 0, lon: 2 };
-  assert.equal(facilityInfo(airport), "TWR 121.10 · ATIS 126.105 · 463 ft");
-  assert.equal(facilityInfo(afis), "AFIS 122.60 · 100 ft");
+  assert.equal(facilityInfo(airport), "TWR 121.100 · ATIS 126.105 · 463 ft");
+  assert.equal(facilityInfo(afis), "AFIS 122.600 · 100 ft");
+  // A frequency listed twice, as at EDAQ, on the 25 kHz grid and as the
+  // 8.33 kHz channel of the same frequency: by the channel.
+  const edaq = {
+    icao: "A      EDAQ ",
+    frequencies: [
+      { type: 11, freqMHz: 135.155, name: "OPPIN" },
+      { type: 6, freqMHz: 135.15, name: "Oppin Info" },
+      { type: 1, freqMHz: 118.75, name: "ATIS" },
+    ],
+  };
+  assert.equal(facilityInfo(edaq), "TWR 135.155 · ATIS 118.750");
+  edaq.frequencies.push({ type: 4, freqMHz: 118.755, name: "CTAF" });
+  assert.equal(facilityInfo(edaq), "TWR 135.155 · ATIS 118.755");
   assert.equal(facilityInfo(vor), "115.95");
   assert.equal(facilityInfo(ndb), "345 kHz");
   assert.equal(facilityInfo({ icao: "WED    ERUKI" }), "");
@@ -2931,7 +2947,7 @@ test("routeHtml: frequencies and elevations below the idents", () => {
   const html = routeHtml({ route, legs }, null);
   assert.ok(
     html.includes(
-      'EDDP<div class="sdc-pos">TWR 121.10 · ATIS 126.105 · 463 ft</div>',
+      'EDDP<div class="sdc-pos">TWR 121.100 · ATIS 126.105 · 463 ft</div>',
     ),
     html,
   );
@@ -8703,6 +8719,104 @@ test("Sender: at a Tower with POZNAN INFORMATION, a FIS, for the area beyond it,
       [],
     );
   }
+});
+
+test("comFrequency: a COM value tunes its frequency by the 8.33 kHz channels' naming, the same frequency is one", () => {
+  const { comFrequency, sameComFrequency, publishedChannel } = app();
+  for (const [mhz, tunes] of [
+    [135.155, 135.15],
+    [135.15, 135.15],
+    [118.755, 118.75],
+    [121.855, 121.85],
+    [132.13, 132.125],
+    [135.16, 135.15 + 0.025 / 3],
+    [135.165, 135.15 + 0.05 / 3],
+    // No channel: itself.
+    [135.17, 135.17],
+  ]) {
+    assert.ok(Math.abs(comFrequency(mhz) - tunes) < 1e-9, String(mhz));
+  }
+  assert.ok(sameComFrequency(135.15, 135.155));
+  assert.ok(sameComFrequency(132.125, 132.13));
+  assert.ok(!sameComFrequency(135.15, 135.16));
+  assert.ok(!sameComFrequency(135.15, 135.17));
+  // Within half a kHz only.
+  assert.ok(sameComFrequency(121.5, 121.5004));
+  assert.ok(!sameComFrequency(121.5, 121.502));
+  assert.ok(!sameComFrequency(135.155, 135.1583));
+  assert.equal(publishedChannel(135.15, [135.155, 135.15]), 135.155);
+  assert.equal(publishedChannel(135.15, [135.15, 135.16]), 135.15);
+});
+
+test("Sender: at EDAQ, its Tower 135.150 and its FSS OPPIN 135.155 one station, the set-up tunes COM1 to its 8.33 kHz channel, no FIS on standby", async () => {
+  // EDAQ's frequencies in MSFS, as its log lists them: "FSS OPPIN
+  // 135.155, Tower Oppin Info 135.150", the published channel 135.155
+  // of the frequency 135.150 MHz, listed twice.
+  /** EDAA with frequencies, the others of NAV_FACILITIES. */
+  const at = (frequencies) =>
+    [Object.assign(simFac("A", "EDAA", 50, 7), { frequencies })].concat(
+      NAV_FACILITIES.slice(1),
+    );
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, { vfr: true }),
+    facilities: at([
+      { type: 11, freqMHz: 135.155, name: "OPPIN" },
+      { type: 6, freqMHz: 135.15, name: "Oppin Info" },
+    ]),
+  };
+  const { s, all, values } = cockpitSender(box, {
+    "COM STANDBY FREQUENCY:1": 122.8,
+  });
+  await poll(s);
+  assert.deepEqual(comEvents(all), [
+    ["K:COM2_RADIO_SET_HZ", 121500000],
+    ["K:COM_RADIO_SET_HZ", 135155000],
+  ]);
+  assert.equal(values["COM ACTIVE FREQUENCY:1"], 135.155);
+  assert.equal(values["COM STANDBY FREQUENCY:1"], 122.8);
+  assert.deepEqual(
+    plain(s.setupLines.get()).filter(
+      (l) => /^COM\d /.test(l) && !l.includes(" receive "),
+    ),
+    [
+      "COM2 guard 121.500",
+      "COM1 Tower 135.155: EDAA's, of the sim's airport data",
+      "COM2 standby not set: no ATIS in the sim's airport data",
+    ],
+  );
+  assert.match(s.setupStatus.get(), /, COM GUARD\/TWR, /);
+
+  // A real FIS on 135.155 beside a Tower on 135.150 is skipped too: the
+  // Approach next. COM2's ATIS pair of one frequency, 123.125 and
+  // 123.130, is one: the channel on the active, guard on standby.
+  const t = cockpitSender({
+    route: Object.assign({}, NAV_ROUTE, { vfr: true }),
+    facilities: at([
+      { type: 1, freqMHz: 123.125, name: "ARR ATIS" },
+      { type: 1, freqMHz: 123.13, name: "DEP ATIS" },
+      { type: 8, freqMHz: 120.4, name: "APPROACH" },
+      { type: 6, freqMHz: 135.15, name: "TOWER" },
+      { type: 3, freqMHz: 135.155, name: "LANGEN INFORMATION" },
+    ]),
+  });
+  await poll(t.s);
+  assert.deepEqual(comEvents(t.all), [
+    ["K:COM2_RADIO_SET_HZ", 123130000],
+    ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+    ["K:COM_RADIO_SET_HZ", 135155000],
+    ["K:COM_STBY_RADIO_SET_HZ", 120400000],
+  ]);
+  assert.deepEqual(
+    plain(t.s.setupLines.get()).filter(
+      (l) => /^COM\d /.test(l) && !l.includes(" receive "),
+    ),
+    [
+      "COM2 departure ATIS 123.130: EDAA's, of the sim's airport data",
+      "COM2 standby guard 121.500",
+      "COM1 Tower 135.155: EDAA's, of the sim's airport data",
+      "COM1 standby Approach 120.400: EDAA's, of the sim's airport data",
+    ],
+  );
 });
 
 test("Sender: COM1's standby behind the Tower is the FIS first on a VFR route, the Approach first on an IFR one", async () => {

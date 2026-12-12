@@ -156,6 +156,10 @@
   const ADF_MAX_KHZ = 1750;
   const FREQ_TOLERANCE_MHZ = 0.004;
   const ADF_TOLERANCE_KHZ = 0.25;
+  // Two COM values this close, in MHz, by the frequencies they tune, see
+  // comFrequency, are the same frequency: the nearest two channels are
+  // 8.33 kHz apart.
+  const COM_SAME_MHZ = 0.0005;
   // The guard frequency, the emergency one, in MHz: COM2's standby where
   // the departure has no second ATIS, its active where it has none or
   // without a known departure airport, see frequencySteps.

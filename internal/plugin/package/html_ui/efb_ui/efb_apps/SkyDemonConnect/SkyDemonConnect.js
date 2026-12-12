@@ -202,6 +202,10 @@
   const ADF_MAX_KHZ = 1750;
   const FREQ_TOLERANCE_MHZ = 0.004;
   const ADF_TOLERANCE_KHZ = 0.25;
+  // Two COM values this close, in MHz, by the frequencies they tune, see
+  // comFrequency, are the same frequency: the nearest two channels are
+  // 8.33 kHz apart.
+  const COM_SAME_MHZ = 0.0005;
   // The guard frequency, the emergency one, in MHz: COM2's standby where
   // the departure has no second ATIS, its active where it has none or
   // without a known departure airport, see frequencySteps.
@@ -2545,11 +2549,6 @@
     Tower: 6,
   };
 
-  /** A frequency in MHz as 119.90 or 118.805. */
-  function mhzText(mhz) {
-    return mhz.toFixed(3).replace(/0$/, "");
-  }
-
   /**
    * An airport's frequency of a pilot log: its tower's as TWR, else the
    * one for an aerodrome without, by its name AFIS or RADIO, else by its
@@ -2558,7 +2557,7 @@
   function towerText(freqs) {
     const tower = freqs.find((f) => f.type === FREQ.Tower);
     if (tower) {
-      return "TWR " + mhzText(tower.freqMHz);
+      return "TWR " + comText(tower.freqMHz);
     }
     const kinds = [
       [FREQ.CTAF, "CTAF"],
@@ -2574,7 +2573,7 @@
           : /RADIO/.test(name)
             ? "RADIO"
             : kind;
-        return label + " " + mhzText(f.freqMHz);
+        return label + " " + comText(f.freqMHz);
       }
     }
     return "";
@@ -2589,7 +2588,7 @@
     const value = icaoValueOf(fac);
     const kind = value ? value.type : fac.icao.charAt(0);
     if (kind === "V" && fac.freqMHz > 0) {
-      return mhzText(fac.freqMHz);
+      return navText(fac.freqMHz);
     }
     // An NDB's is in kHz, whatever its name says.
     if (kind === "N" && fac.freqMHz > 0) {
@@ -2598,14 +2597,20 @@
     if (kind !== "A") {
       return "";
     }
-    const freqs = (fac.frequencies || []).filter(
+    // Each by its published channel, see publishedChannel: EDAQ's Tower
+    // 135.150 as its FSS's 135.155.
+    const all = (fac.frequencies || []).filter(
       (f) => f && typeof f.freqMHz === "number" && f.freqMHz > 0,
+    );
+    const values = all.map((f) => f.freqMHz);
+    const freqs = all.map((f) =>
+      Object.assign({}, f, { freqMHz: publishedChannel(f.freqMHz, values) }),
     );
     const atis = freqs.find((f) => f.type === FREQ.ATIS);
     const elevation = elevationFt(fac);
     return [
       towerText(freqs),
-      atis ? "ATIS " + mhzText(atis.freqMHz) : "",
+      atis ? "ATIS " + comText(atis.freqMHz) : "",
       Number.isFinite(elevation) ? thousands(elevation) + " ft" : "",
     ]
       .filter(Boolean)
@@ -2917,28 +2922,82 @@
     });
 
   /**
+   * The frequency in MHz that mhz, a COM radio's value, tunes, by how
+   * 8.33 kHz channels are named: in each block of 25 kHz, from B, the
+   * 25 kHz channel B and the 8.33 kHz channels B+5, B+10 and B+15 tune
+   * B, B, B+8.33 and B+16.67, e.g. 135.155 tunes 135.150, 132.130
+   * 132.125 and 135.160 135.1583. Any other value, e.g. B+20, which
+   * names no channel, tunes itself.
+   * @param {number} mhz
+   */
+  function comFrequency(mhz) {
+    const khz = Math.round(mhz * 1000);
+    const off = khz % 25;
+    const tunes = [0, 0, 25 / 3, 50 / 3][off / 5];
+    return Math.abs(mhz * 1000 - khz) < 0.01 && tunes !== undefined
+      ? (khz - off + tunes) / 1000
+      : mhz;
+  }
+
+  /**
+   * Whether a and b, COM radios' values, are the same frequency: they
+   * tune the same, see comFrequency, e.g. 135.150 and the 8.33 kHz
+   * channel 135.155, but not 135.160.
+   * @param {number} a
+   * @param {number} b
+   */
+  function sameComFrequency(a, b) {
+    return Math.abs(comFrequency(a) - comFrequency(b)) < COM_SAME_MHZ;
+  }
+
+  /**
+   * Whether mhz, a COM radio's value, is on the 25 kHz grid: one of 8.33
+   * kHz spacing is not, e.g. 135.155 or 135.160.
+   * @param {number} mhz
+   */
+  function onComGrid(mhz) {
+    return Math.abs(mhz * 40 - Math.round(mhz * 40)) < 0.0004;
+  }
+
+  /**
+   * The value of mhz, one of an airport's frequencies, of all, the
+   * values of all of them, as the station publishes it: where the sim's
+   * data lists it twice, on the 25 kHz grid and as an 8.33 kHz channel
+   * of the same frequency, see sameComFrequency, as at EDAQ its Tower
+   * 135.150 and its FSS 135.155, the channel's, 135.155; else mhz.
+   * @param {number} mhz
+   * @param {number[]} all
+   */
+  function publishedChannel(mhz, all) {
+    const channel = onComGrid(mhz)
+      ? all.find((m) => !onComGrid(m) && sameComFrequency(m, mhz))
+      : undefined;
+    return channel === undefined ? mhz : channel;
+  }
+
+  /**
    * The frequencies of airport, a facility of the sim's, of a kind, see
    * FREQUENCY, of any without type, that the COM radios tune, in the
    * sim's order: { mhz, name, type }, name the sim's, e.g. "ATIS DEP",
-   * "" without; none without the airport's frequencies.
+   * "" without; none without the airport's frequencies. mhz is the
+   * published channel, see publishedChannel, of those the radios tune:
+   * EDAQ's Tower 135.150 is 135.155.
    * @param {any} airport
    * @param {number} [type]
    */
   function airportFrequencies(airport, type) {
     /** @type {{ mhz: number, name: string, type: number }[]} */
-    const out = [];
+    const all = [];
     for (const f of (airport && airport.frequencies) || []) {
       const mhz = Number(f && f.freqMHz);
-      if (
-        f &&
-        (type === undefined || f.type === type) &&
-        mhz >= COM_MIN_MHZ &&
-        mhz < COM_MAX_MHZ
-      ) {
-        out.push({ mhz, name: String(f.name || ""), type: f.type });
+      if (f && mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ) {
+        all.push({ mhz, name: String(f.name || ""), type: f.type });
       }
     }
-    return out;
+    const values = all.map((f) => f.mhz);
+    return all
+      .filter((f) => type === undefined || f.type === type)
+      .map((f) => Object.assign(f, { mhz: publishedChannel(f.mhz, values) }));
   }
 
   /**
@@ -6084,11 +6143,11 @@
    * standby }, each { mhz, what }, what as the lines say it, e.g.
    * "departure ATIS"; null without one. active is its departure ATIS,
    * else the first not named an arrival's, else its arrival ATIS;
-   * standby another ATIS of a different frequency, its arrival ATIS
-   * first, then one of neither, then another departure ATIS, null
-   * without. Which is which only the sim's name of each tells, e.g.
-   * "ATIS DEP", "DEPARTURES ATIS" or "ARR ATIS", by whole words: a name
-   * of neither, e.g. "ATIS", is neither.
+   * standby another ATIS of a different frequency, see
+   * sameComFrequency, its arrival ATIS first, then one of neither, then
+   * another departure ATIS, null without. Which is which only the sim's
+   * name of each tells, e.g. "ATIS DEP", "DEPARTURES ATIS" or "ARR
+   * ATIS", by whole words: a name of neither, e.g. "ATIS", is neither.
    */
   function departureAtis(airport) {
     const all = airportFrequencies(airport, FREQUENCY.ATIS).map((f) => {
@@ -6109,9 +6168,7 @@
     if (!active) {
       return null;
     }
-    const others = all.filter(
-      (f) => Math.abs(f.mhz - active.mhz) >= FREQ_TOLERANCE_MHZ,
-    );
+    const others = all.filter((f) => !sameComFrequency(f.mhz, active.mhz));
     return { active, standby: pick(others, ["arrival", "", "departure"]) };
   }
 
@@ -6123,13 +6180,13 @@
    * the order called, each the first of its kind: its Delivery, its
    * Apron, its Ground, its Tower, else, at a field without one, its
    * CTAF, else its Unicom. active is the first of them; standby the
-   * first of another frequency of those after it, then, at an airport
-   * with a Tower, CTAF or Unicom only, of a VFR route, vfr, of its FIS,
-   * each in the sim's order, its Approach, its Departure radar and its
-   * Center, else of its Departure radar, its Approach, its Center and
-   * its FIS, then of its CTAF, then of its Unicom, as at EPZG, a Tower
-   * with POZNAN INFORMATION, a FIS, for the area beyond it; null
-   * without. An Apron, as at EDDM or EDDB, is a
+   * first of another frequency, see sameComFrequency, of those after
+   * it, then, at an airport with a Tower, CTAF or Unicom only, of a VFR
+   * route, vfr, of its FIS, each in the sim's order, its Approach, its
+   * Departure radar and its Center, else of its Departure radar, its
+   * Approach, its Center and its FIS, then of its CTAF, then of its
+   * Unicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS, for the
+   * area beyond it; null without. An Apron, as at EDDM or EDDB, is a
    * Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by whole
    * words, but not also Ground, e.g. "GROUND/APRON", which is the
    * Ground: called before the Ground, as it hands over to it. A US
@@ -6213,10 +6270,9 @@
       }
     }
     // Delivery on Ground's frequency, or Ground on the Tower's, is one:
-    // the next of another. So is an Apron on the Ground's.
-    const standby = next.find(
-      (f) => Math.abs(f.mhz - active.mhz) >= FREQ_TOLERANCE_MHZ,
-    );
+    // the next of another. So is an Apron on the Ground's, and EDAQ's
+    // FSS OPPIN 135.155 beside its Tower 135.150, the same frequency.
+    const standby = next.find((f) => !sameComFrequency(f.mhz, active.mhz));
     return { active, standby: standby || null };
   }
 
