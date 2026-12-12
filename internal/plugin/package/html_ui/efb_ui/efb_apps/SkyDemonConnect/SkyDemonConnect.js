@@ -14082,8 +14082,11 @@
     // 28 px of 24, as the hint's 20, the legs' 18 and the positions' 16.
     ".skydemon-connect .sdc-head { font-size: 1.1667em; }" +
     ".skydemon-connect .sdc-dim { color: #a0a8b8; }" +
-    // A short hint where a part says nothing else, smaller.
-    ".skydemon-connect .sdc-hint { color: #a0a8b8; font-size: 0.8333em; }" +
+    // A short hint where a part says nothing else, smaller: a block of
+    // its own lines, also as a line's text, as the plan card's, which
+    // its line's larger text would space out.
+    ".skydemon-connect .sdc-hint { display: block; color: #a0a8b8;" +
+    " font-size: 0.8333em; }" +
     ".skydemon-connect .sdc-name { font-weight: bold; }" +
     // A list of parts with " · " between them, see listHtml: the dot,
     // in a box of 1 em, wider than " · " in most fonts, e.g. 0.85 em in
@@ -14130,12 +14133,22 @@
     ".skydemon-connect .sdc-item { position: relative; padding-left: 24px; }" +
     ".skydemon-connect .sdc-item > .sdc-mark { position: absolute; left: 0;" +
     " top: 0.6em; margin-top: -7px; }" +
-    ".skydemon-connect .sdc-item + .sdc-item { margin-top: 4px; }" +
+    ".skydemon-connect .sdc-item + .sdc-item { margin-top: 8px; }" +
     // The route's line, what it leaves out and its pilot log, one part
-    // of the page.
-    ".skydemon-connect .sdc-box > * + * { margin-top: 12px; }" +
-    // What a line shows below it, see sdc-fold.
+    // of the page: spaced below the first two, as they may be hidden,
+    // where a margin above the log would pass up through the box and
+    // set it lower than the other column's first part.
+    ".skydemon-connect .sdc-box > .sdc-fold," +
+    " .skydemon-connect .sdc-box > .sdc-list { margin-bottom: 12px; }" +
+    // The page's spaces: 20 px between its parts, 12 between a part's
+    // blocks, its text, tables and rows of buttons, 8 between the lines
+    // of a list, as the status line's parts. What a line shows below it,
+    // see sdc-fold, is such a list, but for a hint, a row of buttons and
+    // what follows the row, 12 px off, as in a card.
     ".skydemon-connect .sdc-list > * + * { margin-top: 8px; }" +
+    ".skydemon-connect .sdc-list > * + .sdc-hint," +
+    " .skydemon-connect .sdc-list > * + .sdc-buttons," +
+    " .skydemon-connect .sdc-list > .sdc-buttons + * { margin-top: 12px; }" +
     // Text above, buttons below: in a column of about 530 px, two
     // don't fit beside the text, and one, e.g. Load fuel and payload, would
     // leave the text a narrow column of 100 to 130 px. Narrower, two fit
@@ -14144,9 +14157,10 @@
     " align-items: stretch; }" +
     ".skydemon-connect .sdc-card.sdc-stack > * + * { margin-top: 12px; }" +
     // Spaced below and to the right, also when they wrap, the row as much
-    // wider and the card's padding less as much below.
+    // wider and the card's padding less as much below: its top margin
+    // the card's or list's, see sdc-list.
     ".skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap;" +
-    " margin: 0 -12px -12px 0; }" +
+    " margin-right: -12px; margin-bottom: -12px; }" +
     // A button too wide for its row wraps its text, never sticking out.
     ".skydemon-connect .sdc-buttons .sdc-button { padding: 10px 20px;" +
     " margin: 0 12px 12px 0; flex: none; max-width: 100%;" +
@@ -14191,14 +14205,23 @@
     ".skydemon-connect .sdc-to { font-weight: bold; }" +
     // In a cell of the pilot log: 16 px of its 18.
     ".skydemon-connect .sdc-pos { font-weight: normal; font-size: 0.8889em; }" +
-    ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8; }" +
+    // The totals' rule 8 px below the last row and 8 px above them, as
+    // the rows below each other.
+    ".skydemon-connect .sdc-legs tr:nth-last-child(2) td {" +
+    " padding-bottom: 8px; }" +
+    ".skydemon-connect .sdc-total td { border-top: 1px solid #a0a8b8;" +
+    " padding-top: 8px; }" +
+    // The names' credits 12 px below the log's last line, its cells'
+    // padding with it, as the box's other blocks.
+    ".skydemon-connect .sdc-legs + .sdc-hint { margin-top: 8px; }" +
     ".skydemon-connect .sdc-passed { color: #6a7282; }" +
     ".skydemon-connect .sdc-low { color: #ff6060; }" +
-    // Below what loading said, in the fuel and payload's card.
-    ".skydemon-connect .sdc-mass { margin-top: 8px; }" +
+    // The fuel and payload's cells from their top, as the pilot log's,
+    // where a name or a note wraps.
+    ".skydemon-connect .sdc-loads td { padding-right: 12px;" +
+    " vertical-align: top; }" +
     // The fuel and payload's table in the left column of two, about 16
     // em inside its card, smaller: its amounts and units don't break.
-    ".skydemon-connect .sdc-loads td { padding-right: 12px; }" +
     ".skydemon-connect .sdc-wide .sdc-loads { font-size: 0.8333em; }" +
     // Below the table of the fuel and payload, in the page's flow.
     ".skydemon-connect .sdc-check { margin-top: 12px; }" +

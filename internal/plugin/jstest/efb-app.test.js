@@ -2070,7 +2070,14 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   assert.match(STYLE, /\.skydemon-connect > \* \+ \* \{ margin-top: 20px; \}/);
   assert.match(STYLE, /\.sdc-fold > \* \+ \* \{ margin-left: 16px; \}/);
   assert.match(STYLE, /\.sdc-list > \* \+ \* \{ margin-top: 8px; \}/);
-  assert.match(STYLE, /\.sdc-box > \* \+ \* \{ margin-top: 12px; \}/);
+  // Spaced below the route's line and what it leaves out, which may be
+  // hidden, not above the log, whose margin would pass up through the
+  // box, setting it lower than the other column's first part.
+  assert.match(
+    STYLE,
+    /\.sdc-box > \.sdc-fold, \.skydemon-connect \.sdc-box > \.sdc-list \{ margin-bottom: 12px; \}/,
+  );
+  assert.doesNotMatch(STYLE, /\.sdc-box > \* \+ \*/);
   // The triangle and the dots drawn, not of the EFB's font.
   assert.match(STYLE, /\.sdc-chevron \{ flex: none; width: 0; height: 0;/);
   assert.match(STYLE, /\.sdc-fold\.open \.sdc-chevron \{/);
@@ -2100,8 +2107,31 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   );
   assert.match(
     STYLE,
-    /\.sdc-buttons \{ display: flex; flex-wrap: wrap; margin: 0 -12px -12px 0; \}/,
+    /\.sdc-buttons \{ display: flex; flex-wrap: wrap; margin-right: -12px; margin-bottom: -12px; \}/,
   );
+  // A row of buttons keeps the top margin of the card or list it is in,
+  // and in a list it, a hint and what follows the row are 12 px off, as
+  // in a card: not glued to the hint above, nor 8 px from the next one.
+  assert.doesNotMatch(STYLE, /\.sdc-buttons \{[^}]*margin:/);
+  assert.match(
+    STYLE,
+    /\.sdc-list > \* \+ \.sdc-hint, \.skydemon-connect \.sdc-list > \* \+ \.sdc-buttons, \.skydemon-connect \.sdc-list > \.sdc-buttons \+ \* \{ margin-top: 12px; \}/,
+  );
+  // A hint is a block of its own lines, also inside a line of larger
+  // text.
+  assert.match(STYLE, /\.sdc-hint \{ display: block;/);
+  // The status line's parts 8 px apart, as a list's lines.
+  assert.match(STYLE, /\.sdc-item \+ \.sdc-item \{ margin-top: 8px; \}/);
+  // The pilot log's totals' rule 8 px below its last row and 8 px above
+  // them, its credits 12 px below its last line, and the fuel and
+  // payload's cells from the top.
+  assert.match(
+    STYLE,
+    /\.sdc-legs tr:nth-last-child\(2\) td \{ padding-bottom: 8px; \}/,
+  );
+  assert.match(STYLE, /\.sdc-total td \{[^}]* padding-top: 8px; \}/);
+  assert.match(STYLE, /\.sdc-legs \+ \.sdc-hint \{ margin-top: 8px; \}/);
+  assert.match(STYLE, /\.sdc-loads td \{[^}]* vertical-align: top; \}/);
   // The end clear of the EFB's buttons below, by an element of its own.
   assert.match(STYLE, /\.skydemon-connect \.sdc-end \{ height: 92px; \}/);
 });
@@ -6881,14 +6911,18 @@ test("view: what the aircraft weighs now below what loading said, in red above i
   const tree = view.render();
   view.onAfterRender(tree);
   const mass = view.refs.mass.instance;
-  // In the fuel and payload's card, below what loading said, spaced by a
-  // margin as Coherent GT leaves out a flex box's gap.
+  // In the fuel and payload's card, below what loading said, spaced by
+  // the card's margin, as Coherent GT leaves out a flex box's gap.
   const card = view.refs.fuelCard.instance;
   assert.deepEqual(card.children.slice(-2), [
     view.refs.loadStatus.instance,
     mass,
   ]);
-  assert.match(scope.STYLE, /\.sdc-mass \{ margin-top: 8px; \}/);
+  assert.match(
+    scope.STYLE,
+    /\.sdc-card\.sdc-stack > \* \+ \* \{ margin-top: 12px; \}/,
+  );
+  assert.doesNotMatch(scope.STYLE, /\.sdc-mass/);
   assert.equal(mass.style.display, "none");
   // What loading said, escaped, and the card with it.
   assert.equal(card.style.display, "none");
