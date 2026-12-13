@@ -149,11 +149,11 @@ At the route's start means: on the ground, taxiing or stopped below
 and the G3X Touch load a route by themselves, the EFB app sends it to
 other avionics, the one that loads or sends it
 [sets up the cockpit](efb.md#the-cockpit-set-up-at-the-routes-start) for it, once
-a flight, and of a plan with
-[several landings](#routes-with-several-landings) the route starting
-there is the one handed out. Until MSFS has the aircraft's position,
-which it gives as 0°/0° while it still places the aircraft, a new route
-waits for it.
+a flight and once more after each [turnaround](efb.md#a-turnaround),
+and of a plan with [several landings](#routes-with-several-landings)
+the route starting there is the one handed out. Until MSFS has the
+aircraft's position, which it gives as 0°/0° while it still places the
+aircraft, a new route waits for it.
 
 ### Saved before the flight
 
@@ -183,7 +183,9 @@ MSFS** alike. In short:
 2. Land at the next route's start and taxi off the runway: after 20
    seconds on the ground there it hands out that route, which the
    avionics load by themselves, as at any
-   [route's start](#at-the-routes-start).
+   [route's start](#at-the-routes-start). On blocks with the engine
+   stopped, the cockpit is set up for it, as at the flight's start, see
+   [a turnaround](efb.md#a-turnaround).
 3. To start over, save the file again in SkyDemon on the ground away
    from the route handed out, or start a new flight in MSFS.
 

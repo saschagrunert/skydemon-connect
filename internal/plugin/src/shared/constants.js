@@ -66,6 +66,11 @@
   // On the ground this close to its start, a route is loaded, or sent,
   // without asking.
   const NEAR_START_M = 5 * METERS_PER_NM;
+  // A route starting this close to where the leg flown took off, about
+  // an airfield's size, starts there, as the leg flown: no turnaround
+  // sets it up, see CockpitSetup.flewFrom. Not one from an airfield a
+  // few NM away.
+  const TOOK_OFF_M = METERS_PER_NM;
   // The sim reports an aircraft without a position, e.g. one still being
   // placed as a flight starts, at 0°/0°: closer than this to it in both is
   // none, as position.NullIsland has it, which contract_internal_test.go
@@ -282,4 +287,24 @@
   // The hPa of one inHg, for a METAR's altimeter setting in inHg alone,
   // see metarQnh.
   const HPA_PER_INHG = 33.8639;
+  // The block times, see Blocks: taxiing starts above this ground speed,
+  // the aircraft stands below it, for STAND_S to be on blocks.
+  const MOVING_KT = 3;
+  const STANDING_KT = 1;
+  const STAND_S = 5;
+  // Moving off after standing this long on blocks, the engines running,
+  // may be taxiing out for the next flight, which its takeoff then starts,
+  // or on after a long stop while taxiing in, e.g. at a runway crossing.
+  const TURNAROUND_S = 120;
+  // Of an aircraft whose engines tell nothing, e.g. an electric one, on
+  // blocks this long still with the parking brake set, or STILL_S
+  // without, is a turnaround, see Blocks.stillStand: not a stop at a
+  // holding point.
+  const PARKED_S = 30;
+  const STILL_S = 300;
+  // A takeoff counts once this fast or this high, not when the aircraft
+  // only settles as a flight starts: helicopters climb before speeding up.
+  const TAKEOFF_KT = 30;
+  const TAKEOFF_AGL_FT = 50;
+  const SECONDS_PER_DAY = 86400;
   // ---- end shared: constants ----

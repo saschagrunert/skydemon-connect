@@ -4538,9 +4538,11 @@ test("cockpit set-up, autopilot altitude: LOAD over another's flight plan at the
   assert.deepEqual(g.keys, [3000]);
 });
 
-test("cockpit set-up, autopilot altitude: not once the aircraft has flown, also back at the start", async () => {
+test("cockpit set-up, autopilot altitude: not once the aircraft has flown, also back at the start, but in a turnaround", async () => {
   // Started in the air near the start: the route is asked about.
-  const g = await withAutopilot(AIRBORNE);
+  const g = await withAutopilot(
+    Object.assign({ "NUMBER OF ENGINES": 1, "ENG COMBUSTION:1": 1 }, AIRBORNE),
+  );
   g.p.startedAt = 0;
   await pollFor(g, VFR_ROUTE);
   assert.deepEqual(g.inserted, []);
@@ -4555,17 +4557,829 @@ test("cockpit set-up, autopilot altitude: not once the aircraft has flown, also 
     "PLANE LATITUDE": 50,
   });
   // A route saved there loads by itself, without the autopilot's
-  // altitude, as do the next of a plan's.
-  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  // altitude while the engine runs, as do the next of a plan's: it
+  // waits for a turnaround.
+  const r2 = Object.assign({}, VFR_ROUTE, { id: "r2" });
+  await pollFor(g, r2);
   assert.deepEqual(g.inserted, ["USD    VRP01"]);
+  assert.deepEqual(g.keys, []);
+  assert.equal(
+    g.p.setup.state,
+    "Cockpit not set up: after the landing, until on blocks with the engine stopped",
+  );
+  // Flown again, without one: given up, and SkyDemonConnect hears why.
+  Object.assign(g.sim, { "SIM ON GROUND": 0, "GROUND VELOCITY": 90 });
+  await pollFor(g, r2);
+  g.sim["PLANE LATITUDE"] = 50.05;
+  await pollFor(g, r2);
   assert.deepEqual(g.keys, []);
   assert.match(
     g.scope.logged.log.join("\n"),
     /cockpit not set up: the aircraft has flown/,
   );
-  // Given up: SkyDemonConnect hears why.
   assert.equal(g.p.setup.waiting, null);
   assert.equal(g.p.setup.state, "Cockpit not set up: the aircraft has flown");
+});
+
+// The next route, from EDBB, where VFR_ROUTE ends, at 5500 ft, as of a
+// plan with several landings, or one saved or imported there.
+const TURN_ROUTE = Object.assign({}, NEXT_ROUTE, {
+  vfr: true,
+  points: [
+    Object.assign({ ident: "EDBB" }, NEXT_ROUTE.points[0]),
+    Object.assign({}, NEXT_ROUTE.points[1], { levelFt: 5500 }),
+    NEXT_ROUTE.points[2],
+  ],
+});
+
+/**
+ * Has g's aircraft, its engine running, take off from where it is and fly
+ * along lons, at 50° N, a minute between two polls, SkyDemonConnect
+ * serving route: see flyToEnd.
+ */
+async function flyAlong(g, route, lons) {
+  g.sim["ENG COMBUSTION:1"] = g.electric ? 0 : 1;
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+  });
+  // Lifting off near where it stands.
+  g.sim["PLANE LONGITUDE"] += 0.01;
+  g.later(3);
+  await pollFor(g, route);
+  for (const lon of lons) {
+    g.sim["PLANE LONGITUDE"] = lon;
+    g.later(60);
+    await pollFor(g, route);
+  }
+}
+
+/** Has g's aircraft land at lon, at 50° N, rolling out at gs kt. */
+async function landAt(g, route, lon, gs = 40) {
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": gs,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": lon,
+  });
+  g.later(60);
+  await pollFor(g, route);
+}
+
+/**
+ * Has g's aircraft, set up at route's start, its engine running, take
+ * off, fly and land at 50° N 8° E, VFR_ROUTE's end, rolling out at 40 kt,
+ * then slowed to taxiing, at 20 kt, as its polls see it, SkyDemonConnect
+ * serving route all along, the sim's UTC moving on: g.later(s) moves it
+ * on by s seconds, g.before is how many altitudes the set-up sent
+ * before.
+ */
+async function flyToEnd(g, route) {
+  await flyToTouch(g, route);
+  g.sim["GROUND VELOCITY"] = 20;
+  g.later(3);
+  await pollFor(g, route);
+  assert.equal(g.keys.length, g.before);
+  return g;
+}
+
+/** flyToEnd, but only rolling out at 40 kt, as for a touch and go. */
+async function flyToTouch(g, route) {
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  g.before = g.keys.length;
+  assert.ok(g.before > 0);
+  g.sim["ENG COMBUSTION:1"] = g.electric ? 0 : 1;
+  g.later(60);
+  await pollFor(g, route);
+  await flyAlong(g, route, [7.2, 7.5, 7.8]);
+  assert.equal(g.p.seen.flew, true);
+  await landAt(g, route, 8);
+  assert.equal(g.keys.length, g.before);
+  return g;
+}
+
+/**
+ * withAutopilot's G1000, of one engine, running, set up at VFR_ROUTE's
+ * start, landed at its end: see flyToEnd.
+ */
+async function landedAtEnd() {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, VFR_ROUTE);
+  return flyToEnd(g, VFR_ROUTE);
+}
+
+/** Has g's aircraft stand, on blocks after STAND_S, at the next polls. */
+async function standOnBlocks(g, route) {
+  g.sim["GROUND VELOCITY"] = 0;
+  for (let i = 0; i < 3; i++) {
+    g.later(3);
+    await pollFor(g, route);
+  }
+}
+
+/** Has g's aircraft stop its engine, at the next poll. */
+async function engineOff(g, route) {
+  g.sim["ENG COMBUSTION:1"] = 0;
+  g.later(3);
+  await pollFor(g, route);
+}
+
+// What the plugin logs as it sets up TURN_ROUTE in a turnaround.
+const TURN_LOG =
+  "[SkyDemonConnect] cockpit set-up for Aa - Bb: after the landing at EDBB, on blocks with the engine stopped";
+
+/** How often g's plugin logged line. */
+function loggedTimes(g, line) {
+  return g.scope.logged.log.filter((l) => l === line).length;
+}
+
+test("cockpit set-up in a turnaround: the next route at its start sets up once on blocks with the engine stopped, once, as at a start", async () => {
+  const g = await landedAtEnd();
+  // Landed, it started over: what it said, and what the aircraft held,
+  // are of the route flown; what it did stays said until a route comes.
+  assert.equal(g.p.setup.state, "");
+  assert.equal(g.p.setup.ownHeld.size, 0);
+  assert.match(g.p.setupDone, /^Cockpit set: ALT 3000/);
+  // The next route loads by itself at its start, but taxiing in it
+  // waits, and so it does on blocks with the engine running.
+  g.sim["GROUND VELOCITY"] = 10;
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.p.setupDone, "");
+  assert.equal(g.p.loadedPlan.id, "r2");
+  assert.equal(g.keys.length, g.before);
+  assert.equal(g.p.setup.state, "Cockpit not set up: taxiing");
+  await standOnBlocks(g, TURN_ROUTE);
+  assert.equal(g.keys.length, g.before);
+  assert.equal(
+    g.p.setup.state,
+    "Cockpit not set up: after the landing, until on blocks with the engine stopped",
+  );
+  assert.equal(g.p.blocks.ground.turned, false);
+  assert.equal(loggedTimes(g, TURN_LOG), 0);
+  // The engine stopped: set up, as at the flight's start, and said so.
+  await engineOff(g, TURN_ROUTE);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  assert.equal(loggedTimes(g, TURN_LOG), 1);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up for Aa - Bb: after the landing at EDBB, on blocks with the engine stopped",
+    ),
+  );
+  assert.match(g.p.setupDone, /^Cockpit set: ALT 5500/);
+  // By the route waiting, not again as one that came before.
+  assert.ok(
+    !g.scope.logged.log.some((l) => l.includes("set up in the turnaround")),
+  );
+  // Once: neither the polls after it, nor the same route again.
+  for (let i = 0; i < 3; i++) {
+    g.later(3);
+    await pollFor(g, TURN_ROUTE);
+  }
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  assert.equal(loggedTimes(g, TURN_LOG), 1);
+
+  // The engine started, taxiing out and off: nothing more.
+  g.sim["ENG COMBUSTION:1"] = 1;
+  g.later(60);
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.p.setupFlew(), false);
+  await flyAlong(g, TURN_ROUTE, [8.2, 8.5]);
+  assert.equal(g.p.blocks.ground, null);
+  assert.equal(g.p.setupFlew(), true);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+});
+
+test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, sets up nothing; one that comes while the engine runs waits until it stops", async () => {
+  const g = await landedAtEnd();
+  await standOnBlocks(g, VFR_ROUTE);
+  // On blocks, the engine running: the next route comes, and waits.
+  assert.notEqual(g.p.blocks.times.onBlocks, null);
+  g.later(3);
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.p.loadedPlan.id, "r2");
+  assert.equal(g.p.setup.waiting.route.id, "r2");
+  assert.equal(g.keys.length, g.before);
+  // Gone again, for the route just flown: on blocks with the engine
+  // stopped, nothing sets up.
+  g.later(3);
+  await pollFor(g, VFR_ROUTE);
+  await engineOff(g, VFR_ROUTE);
+  for (let i = 0; i < 2; i++) {
+    g.later(3);
+    await pollFor(g, VFR_ROUTE);
+  }
+  assert.equal(g.p.blocks.ground.turned, true);
+  assert.equal(g.p.setupFlew(), false);
+  assert.equal(g.keys.length, g.before);
+  assert.equal(g.p.setup.over, false);
+  // Looked at once a turnaround: a route there later comes as at a start.
+  assert.equal(g.p.setup.rearms(g.p.blocks, TURN_ROUTE, false), false);
+});
+
+test("cockpit set-up in a turnaround: the newest route starting elsewhere, e.g. a diversion asked about in flight, isn't asked about again", async () => {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, VFR_ROUTE);
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  g.before = g.keys.length;
+  g.p.startedAt = 0;
+  await flyAlong(g, VFR_ROUTE, [7.2, 7.5]);
+  const away = Object.assign({}, TURN_ROUTE, {
+    id: "w",
+    points: [{ lat: 51, lon: 8 }, TURN_ROUTE.points[2]],
+  });
+  await pollFor(g, away);
+  assert.equal(g.dialog.accepts.length, 1);
+  await flyAlong(g, away, [7.8]);
+  await landAt(g, away, 8);
+  await standOnBlocks(g, away);
+  await engineOff(g, away);
+  g.later(3);
+  await pollFor(g, away);
+  assert.equal(g.p.setupFlew(), false);
+  assert.equal(g.dialog.accepts.length, 1);
+  assert.equal(g.keys.length, g.before);
+});
+
+test("cockpit set-up in a turnaround: a route that comes as the engine stops, loading at its start, loads once", async () => {
+  const g = await landedAtEnd();
+  await standOnBlocks(g, VFR_ROUTE);
+  g.sim["ENG COMBUSTION:1"] = 0;
+  g.later(3);
+  await pollFor(g, TURN_ROUTE);
+  for (let i = 0; i < 2; i++) {
+    g.later(3);
+    await pollFor(g, TURN_ROUTE);
+  }
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  // At EDBB, as at EDAA before it.
+  const loads = g.scope.logged.log.filter((l) =>
+    l.includes("loaded by itself, at its start, the aircraft at 50.0000, 8"),
+  );
+  assert.equal(loads.length, 1);
+});
+
+test("cockpit set-up in a turnaround: says the engines of an aircraft of more, and what it waits for of one whose engines never ran", async () => {
+  const g = await landedAtEnd();
+  g.sim["GROUND VELOCITY"] = 0;
+  g.sim["NUMBER OF ENGINES"] = 2;
+  assert.equal(
+    g.p.setupFlew(),
+    "after the landing, until on blocks with the engines stopped",
+  );
+  g.p.blocks.ran = false;
+  assert.equal(
+    g.p.setupFlew(),
+    "after the landing, until on blocks for 30 s with the parking brake set, or for 5 min",
+  );
+});
+
+// A circuit from EDAA back to EDAA, at 2000 ft.
+const CIRCUIT = Object.assign({}, VFR_ROUTE, {
+  id: "c",
+  points: [
+    VFR_ROUTE.points[0],
+    { lat: 50, lon: 7.5, type: "ReportingPoint", levelFt: 2000 },
+    VFR_ROUTE.points[0],
+  ],
+});
+
+test("cockpit set-up in a turnaround: the route just flown, starting where it landed, e.g. a circuit, isn't set up again", async () => {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, CIRCUIT);
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  const before = g.keys.length;
+  assert.deepEqual(g.keys, [2000]);
+  await flyAlong(g, CIRCUIT, [7.2, 7.4, 7.2]);
+  await landAt(g, CIRCUIT, 7);
+  await standOnBlocks(g, CIRCUIT);
+  await engineOff(g, CIRCUIT);
+  g.later(3);
+  await pollFor(g, CIRCUIT);
+  assert.equal(g.p.setupFlew(), false);
+  assert.equal(g.keys.length, before);
+  // Nor another route from there, from where the leg began.
+  g.later(3);
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r9" }));
+  assert.deepEqual(g.keys, [2000]);
+  assert.equal(
+    g.p.setup.state,
+    "Cockpit not set up: it starts where the aircraft took off",
+  );
+  assert.equal(g.p.setup.waiting, null);
+});
+
+test("cockpit set-up in a turnaround: of two routes come at the stand, the newest sets up, as at a start", async () => {
+  const g = await landedAtEnd();
+  await standOnBlocks(g, TURN_ROUTE);
+  assert.equal(g.p.setup.waiting.route.id, "r2");
+  // Another saved there, as the engine still runs: it waits instead.
+  // By the sim's code of its airport, its point without an ident.
+  const other = Object.assign({}, TURN_ROUTE, {
+    id: "r3",
+    name: "Bb - Cc",
+    airports: ["EDBX", "EDCC"],
+    points: [
+      NEXT_ROUTE.points[0],
+      Object.assign({}, TURN_ROUTE.points[1], { levelFt: 6500 }),
+      TURN_ROUTE.points[2],
+    ],
+  });
+  g.later(3);
+  await pollFor(g, other);
+  assert.equal(g.p.setup.waiting.route.id, "r3");
+  await engineOff(g, other);
+  assert.deepEqual(g.keys.slice(g.before), [6500]);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up for Bb - Cc: after the landing at EDBX, on blocks with the engine stopped",
+    ),
+  );
+  const done = g.p.setupDone;
+  // Then another at the stand isn't set up, as at a start, once a turn,
+  // and what was set up stays said.
+  g.later(3);
+  await pollFor(g, TURN_ROUTE);
+  assert.deepEqual(g.keys.slice(g.before), [6500]);
+  assert.equal(g.p.setupDone, done);
+  // But saved again, it sets again what it changed, as at a start.
+  g.later(3);
+  await pollFor(
+    g,
+    Object.assign({}, other, {
+      id: "r4",
+      savedAt: other.savedAt + 60000,
+      points: [
+        other.points[0],
+        Object.assign({}, other.points[1], { levelFt: 7500 }),
+        other.points[2],
+      ],
+    }),
+  );
+  assert.deepEqual(g.keys.slice(g.before), [6500, 7500]);
+  assert.match(g.p.setupDone, /^Cockpit set again: ALT 7500/);
+});
+
+test("cockpit set-up in a turnaround: a route saved in flight for the next leg, not loaded, loads by itself at its start then and sets up", async () => {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, VFR_ROUTE);
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  g.before = g.keys.length;
+  // Saved during the flight, as the routes below are.
+  g.p.startedAt = 0;
+  await flyAlong(g, VFR_ROUTE, [7.2, 7.5]);
+  // Saved in flight: asked about, not loaded.
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.dialog.accepts.length, 1);
+  assert.equal(g.p.loadedPlan.id, "r");
+  await flyAlong(g, TURN_ROUTE, [7.8]);
+  await landAt(g, TURN_ROUTE, 8);
+  await standOnBlocks(g, TURN_ROUTE);
+  assert.equal(g.keys.length, g.before);
+  await engineOff(g, TURN_ROUTE);
+  assert.equal(g.p.loadedPlan.id, "r2");
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  for (let i = 0; i < 2; i++) {
+    g.later(3);
+    await pollFor(g, TURN_ROUTE);
+  }
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+});
+
+/**
+ * withAutopilot's G1000, of one engine, running, set up at VFR_ROUTE's
+ * start, which then flies, has route saved in flight and loaded with
+ * LOAD, and lands at lon, standing on blocks there, the engine running.
+ */
+async function loadedInFlight(route, lon) {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, VFR_ROUTE);
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  g.before = g.keys.length;
+  // Saved during the flight, as route is.
+  g.p.startedAt = 0;
+  await flyAlong(g, VFR_ROUTE, [7.2, 7.5]);
+  await pollFor(g, route);
+  g.dialog.accepts[0](null, true);
+  await g.p.loads;
+  await settle();
+  assert.equal(g.p.loadedPlan.id, route.id);
+  g.inserts = g.inserted.length;
+  await flyAlong(g, route, [lon > 7.5 ? 7.8 : 7.2]);
+  await landAt(g, route, lon);
+  await standOnBlocks(g, route);
+  return g;
+}
+
+// The plugin's log of a route set up in a turnaround by its load.
+const AS_LOADED = "set up in the turnaround, as loaded before";
+
+test("cockpit set-up in a turnaround: a route loaded with LOAD in flight sets up by its load, not loaded again, saying anew what it does", async () => {
+  const g = await loadedInFlight(TURN_ROUTE, 8);
+  const before = g.p.setupDone;
+  assert.match(before, /^Cockpit set: ALT 3000/);
+  // Waiting for the avionics' power, it tells what it does, not what it
+  // did for the route before.
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  g.p.fuelLine =
+    "G1000 fuel totalizer set to 1.0 gal: the fuel on board changed on the ground";
+  await engineOff(g, TURN_ROUTE);
+  assert.ok(g.scope.logged.log.some((l) => l.includes(AS_LOADED)));
+  assert.equal(g.p.setupDone, "");
+  assert.equal(g.p.fuelLine, "");
+  assert.match(
+    g.p.setup.state,
+    /^Cockpit set-up waits for the avionics' power\nFor Aa - Bb: after the landing at EDBB, on blocks with the engine stopped\nPower: /,
+  );
+  assert.match(g.p.pollUrl(), /&setupState=Cockpit%20set-up%20waits/);
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  g.p.setup.stable = true;
+  g.later(3);
+  await pollFor(g, TURN_ROUTE);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  assert.equal(g.inserted.length, g.inserts);
+  assert.match(g.p.setupDone, /^Cockpit set: ALT 5500/);
+});
+
+test("cockpit set-up in a turnaround: a route loaded with LOAD in flight whose flight plan changed since, or another loaded since, is offered again, as at a start", async () => {
+  // The pilot added a waypoint: asked about, as another's plan, and set
+  // up once loaded.
+  const g = await loadedInFlight(TURN_ROUTE, 8);
+  g.fms.legs.push({ leg: { type: 1, fixIcao: "USD    OWN01" } });
+  const asked = g.dialog.accepts.length;
+  await engineOff(g, TURN_ROUTE);
+  assert.ok(!g.scope.logged.log.some((l) => l.includes(AS_LOADED)));
+  assert.equal(g.dialog.accepts.length, asked + 1);
+  assert.equal(g.keys.length, g.before);
+  g.dialog.accepts[asked](null, true);
+  await g.p.loads;
+  await settle();
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+
+  // The plan kept of another route: loaded again by itself.
+  const h = await loadedInFlight(TURN_ROUTE, 8);
+  h.p.loaded = Object.assign({}, h.p.loaded, { route: VFR_ROUTE });
+  await engineOff(h, TURN_ROUTE);
+  assert.ok(!h.scope.logged.log.some((l) => l.includes(AS_LOADED)));
+  assert.ok(h.inserted.length > h.inserts);
+  assert.deepEqual(h.keys.slice(h.before), [5500]);
+});
+
+test("cockpit set-up in a turnaround: a circuit loaded with LOAD in flight, back where the leg began, isn't set up", async () => {
+  const g = await loadedInFlight(CIRCUIT, 7);
+  await engineOff(g, CIRCUIT);
+  for (let i = 0; i < 2; i++) {
+    g.later(3);
+    await pollFor(g, CIRCUIT);
+  }
+  assert.equal(g.p.setupFlew(), false);
+  assert.equal(g.keys.length, g.before);
+  assert.equal(g.inserted.length, g.inserts);
+  assert.ok(!g.scope.logged.log.some((l) => l.includes(AS_LOADED)));
+});
+
+test("cockpit set-up in a turnaround: the next leg begins where it took off after the turnaround: back there, a route from there isn't set up", async () => {
+  const g = await landedAtEnd();
+  g.sim["GROUND VELOCITY"] = 10;
+  await pollFor(g, TURN_ROUTE);
+  await standOnBlocks(g, TURN_ROUTE);
+  await engineOff(g, TURN_ROUTE);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  // A circuit from EDBB, back there, and another route from there.
+  await flyAlong(g, TURN_ROUTE, [8.2, 8.4, 8.2]);
+  await landAt(g, TURN_ROUTE, 8);
+  await standOnBlocks(g, TURN_ROUTE);
+  await engineOff(g, TURN_ROUTE);
+  g.later(3);
+  const other = Object.assign({}, TURN_ROUTE, { id: "r5", name: "Bb - Dd" });
+  await pollFor(g, other);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  assert.equal(
+    g.p.setup.state,
+    "Cockpit not set up: it starts where the aircraft took off",
+  );
+});
+
+test("cockpit set-up in a turnaround: back where the leg began, nothing sets up, also with the switch off at the start", async () => {
+  const off = Object.assign({}, VFR_ROUTE, { cockpitSetup: false });
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, off);
+  assert.deepEqual(g.keys, []);
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  await flyAlong(g, off, [7.2, 7.4, 7.2]);
+  await landAt(g, off, 7);
+  await standOnBlocks(g, off);
+  await engineOff(g, off);
+  for (let i = 0; i < 2; i++) {
+    g.later(3);
+    await pollFor(g, VFR_ROUTE);
+  }
+  assert.equal(g.p.setupFlew(), false);
+  assert.deepEqual(g.keys, []);
+  g.later(3);
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r9" }));
+  assert.deepEqual(g.keys, []);
+});
+
+test("cockpit set-up: a landing forgets a tap, what was parked or applied, and a set-up of the flight before gives up; a new flight counts its landings anew", async () => {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, VFR_ROUTE);
+  const s = g.p.setup;
+  assert.notEqual(s.applied, null);
+  s.tap = { id: "x", renew: {}, anew: true, plugin: false };
+  s.parked = {
+    for: { route: VFR_ROUTE, departure: null, fixes: [] },
+    why: "x",
+  };
+  const generation = s.generation;
+  await flyToEnd(g, VFR_ROUTE);
+  assert.equal(s.landing, 1);
+  assert.equal(s.tap, null);
+  assert.equal(s.parked, null);
+  assert.equal(s.applied, null);
+  assert.ok(s.generation > generation);
+  await standOnBlocks(g, VFR_ROUTE);
+  await engineOff(g, VFR_ROUTE);
+  assert.equal(s.turnedAt, 1);
+  g.p.newFlight();
+  assert.equal(s.landing, 0);
+  assert.equal(s.turnedAt, 0);
+  assert.equal(s.rearmedAt, 0);
+  assert.equal(s.legStart, 0);
+  assert.equal(s.legFrom.length, 0);
+});
+
+test("cockpit set-up in a turnaround: the fuel watch's line of the route before goes with it", async () => {
+  const g = await landedAtEnd();
+  g.p.fuelLine =
+    "G1000 fuel totalizer set to 1.0 gal: the fuel on board changed on the ground";
+  g.sim["GROUND VELOCITY"] = 10;
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.p.fuelLine, "");
+  await standOnBlocks(g, TURN_ROUTE);
+  await engineOff(g, TURN_ROUTE);
+  assert.match(g.p.setupDone, /^Cockpit set: ALT 5500/);
+  assert.ok(!g.p.setupDone.includes("1.0 gal"));
+});
+
+test("cockpit set-up in a turnaround: of an electric aircraft, whose engines MSFS never shows running, only after 30 s still with the parking brake set, or 5 min without", async () => {
+  for (const brake of [false, true]) {
+    const g = await withAutopilot({ "NUMBER OF ENGINES": 1 });
+    g.electric = true;
+    await pollFor(g, VFR_ROUTE);
+    await flyToEnd(g, VFR_ROUTE);
+    g.sim["GROUND VELOCITY"] = 10;
+    await pollFor(g, TURN_ROUTE);
+    await standOnBlocks(g, TURN_ROUTE);
+    g.later(3);
+    await pollFor(g, TURN_ROUTE);
+    assert.equal(g.p.blocks.ran, false);
+    assert.equal(g.p.blocks.ground.turned, false, String(brake));
+    assert.equal(g.keys.length, g.before);
+    assert.equal(
+      g.p.setup.state,
+      "Cockpit not set up: after the landing, until on blocks for 30 s with the parking brake set, or for 5 min",
+    );
+    // A minute still, e.g. at a holding point: not yet without the brake.
+    if (brake) {
+      g.sim["BRAKE PARKING POSITION"] = 1;
+    }
+    g.later(60);
+    await pollFor(g, TURN_ROUTE);
+    assert.equal(g.p.blocks.ground.turned, brake, String(brake));
+    if (!brake) {
+      g.later(240);
+      await pollFor(g, TURN_ROUTE);
+    }
+    assert.equal(g.p.blocks.ground.turned, true, String(brake));
+    assert.deepEqual(g.keys.slice(g.before), [5500], String(brake));
+    assert.ok(
+      g.scope.logged.log.includes(
+        "[SkyDemonConnect] cockpit set-up for Aa - Bb: after the landing at EDBB, on blocks for 30 s with the parking brake set, or for 5 min",
+      ),
+      String(brake),
+    );
+  }
+});
+test("cockpit set-up in a turnaround: a route waiting gives up at a stop and go, then sets up landed again, but not one whose load failed for good", async () => {
+  const g = await landedAtEnd();
+  g.sim["GROUND VELOCITY"] = 10;
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.p.setup.waiting.route.id, "r2");
+  // Off again, the engine running, and a circuit: given up.
+  await flyAlong(g, TURN_ROUTE, [8.2, 8.4, 8.2]);
+  assert.equal(g.p.setup.waiting, null);
+  assert.equal(g.p.setup.state, "Cockpit not set up: the aircraft has flown");
+  assert.equal(g.p.blocks.ground, null);
+  // A touch and go back at EDBB doesn't take the stand for a turnaround.
+  await landAt(g, TURN_ROUTE, 8, 60);
+  await flyAlong(g, TURN_ROUTE, [8.2, 8.1]);
+  assert.equal(g.keys.length, g.before);
+  // Landed again: set up in the turnaround, by its load.
+  await landAt(g, TURN_ROUTE, 8);
+  await standOnBlocks(g, TURN_ROUTE);
+  assert.equal(loggedTimes(g, TURN_LOG), 0);
+  await engineOff(g, TURN_ROUTE);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  assert.equal(loggedTimes(g, TURN_LOG), 1);
+
+  // Nor where its load failed for good, which the EFB app sends then.
+  const h = await landedAtEnd();
+  h.sim["GROUND VELOCITY"] = 10;
+  await pollFor(h, TURN_ROUTE);
+  await flyAlong(h, TURN_ROUTE, [8.2, 8.4, 8.2]);
+  h.p.failedSave = {
+    id: "r2",
+    savedAt: TURN_ROUTE.savedAt,
+    key: "r2@" + TURN_ROUTE.savedAt,
+    loadFailed: true,
+  };
+  await landAt(h, TURN_ROUTE, 8);
+  await standOnBlocks(h, TURN_ROUTE);
+  await engineOff(h, TURN_ROUTE);
+  assert.equal(h.keys.length, h.before);
+});
+
+test("cockpit set-up in a turnaround: a touch and go starts nothing over, e.g. for a diversion saved in flight after it", async () => {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, VFR_ROUTE);
+  const s = g.p.setup;
+  const done = g.p.setupDone;
+  assert.match(done, /^Cockpit set: ALT 3000/);
+  const { applied, generation, loads } = s;
+  assert.notEqual(applied, null);
+  // The landing at 40 kt rolled on, and off again: nothing forgotten,
+  // nor the record of the fuel and payload taken anew.
+  await flyToTouch(g, VFR_ROUTE);
+  assert.equal(g.p.setupFlew(), true);
+  await flyAlong(g, VFR_ROUTE, [8.2, 8.4]);
+  assert.equal(s.landing, 0);
+  assert.equal(s.applied, applied);
+  assert.equal(s.generation, generation);
+  assert.equal(s.loads, loads);
+  assert.equal(s.startedOver(g.p.blocks), false);
+  // A diversion saved in flight: asked about; what was set up stays.
+  const diversion = Object.assign({}, TURN_ROUTE, {
+    id: "d",
+    points: [
+      { lat: 50, lon: 8.4 },
+      { lat: 50, lon: 9.5 },
+    ],
+  });
+  await pollFor(g, diversion);
+  assert.equal(g.p.setupDone, done);
+  assert.equal(loggedTimes(g, TURN_LOG), 0);
+  assert.equal(g.keys.length, g.before);
+});
+
+test("cockpit set-up in a turnaround: the engine stopped and started again as the aircraft taxies in, on blocks with it stopped sets up", async () => {
+  const g = await landedAtEnd();
+  g.sim["GROUND VELOCITY"] = 10;
+  await pollFor(g, TURN_ROUTE);
+  // Stalled, and started again: the pilot log's times start anew.
+  await engineOff(g, TURN_ROUTE);
+  g.sim["ENG COMBUSTION:1"] = 1;
+  g.later(3);
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.p.blocks.times.landing, null);
+  await standOnBlocks(g, TURN_ROUTE);
+  assert.equal(g.keys.length, g.before);
+  await engineOff(g, TURN_ROUTE);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  assert.equal(loggedTimes(g, TURN_LOG), 1);
+});
+
+test("cockpit set-up in a turnaround: the next route from an airfield a few NM from where the leg took off sets up", async () => {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, VFR_ROUTE);
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  g.before = g.keys.length;
+  // A hop of some 3.5 NM, from EDAA to EDAX.
+  await flyAlong(g, VFR_ROUTE, [7.04, 7.08]);
+  await landAt(g, VFR_ROUTE, 7.1, 20);
+  const hop = Object.assign({}, TURN_ROUTE, {
+    id: "h",
+    points: [
+      { lat: 50, lon: 7.1, aerodrome: true, type: "Aerodrome", ident: "EDAX" },
+      TURN_ROUTE.points[1],
+      TURN_ROUTE.points[2],
+    ],
+  });
+  await standOnBlocks(g, hop);
+  await engineOff(g, hop);
+  assert.equal(g.p.setupFlew(), false);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up for Aa - Bb: after the landing at EDAX, on blocks with the engine stopped",
+    ),
+  );
+});
+
+test("cockpit set-up in a turnaround: a route saved in flight for the next leg and kept out with KEEP is asked about again, not loaded by itself, and LOAD sets up", async () => {
+  const g = await withAutopilot({
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+  });
+  await pollFor(g, VFR_ROUTE);
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  g.before = g.keys.length;
+  g.p.startedAt = 0;
+  await flyAlong(g, VFR_ROUTE, [7.2, 7.5]);
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.dialog.accepts.length, 1);
+  g.dialog.accepts[0](null, false);
+  await settle();
+  await flyAlong(g, TURN_ROUTE, [7.8]);
+  await landAt(g, TURN_ROUTE, 8, 20);
+  await standOnBlocks(g, TURN_ROUTE);
+  await engineOff(g, TURN_ROUTE);
+  assert.equal(g.p.loadedPlan.id, "r");
+  assert.equal(g.dialog.accepts.length, 2);
+  assert.match(
+    g.dialog.input.inputString,
+    /^Load the SkyDemon route Aa - Bb\?/,
+  );
+  assert.equal(g.keys.length, g.before);
+  assert.ok(
+    g.scope.logged.log.some((l) =>
+      l.includes("asked about again in the turnaround"),
+    ),
+  );
+  // Once a turnaround.
+  g.later(3);
+  await pollFor(g, TURN_ROUTE);
+  assert.equal(g.dialog.accepts.length, 2);
+  g.dialog.accepts[1](null, true);
+  await g.p.loads;
+  await settle();
+  assert.equal(g.p.loadedPlan.id, "r2");
+  assert.equal(g.p.declined, null);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+});
+
+test("cockpit set-up in a turnaround: with the switch off, nothing is set up, nor logged", async () => {
+  const g = await landedAtEnd();
+  const off = Object.assign({}, TURN_ROUTE, { cockpitSetup: false });
+  g.sim["GROUND VELOCITY"] = 10;
+  await pollFor(g, off);
+  await standOnBlocks(g, off);
+  await engineOff(g, off);
+  assert.equal(g.keys.length, g.before);
+  assert.equal(loggedTimes(g, TURN_LOG), 0);
+  assert.equal(g.p.setup.state, "Cockpit not set up: it is off");
+  assert.ok(
+    !g.scope.logged.log.some((l) => l.includes("set up in the turnaround")),
+  );
+  // Turned on at the stand: it sets up then, as at a start.
+  for (let i = 0; i < 2; i++) {
+    g.later(3);
+    await pollFor(g, TURN_ROUTE);
+  }
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
 });
 
 test("cockpit set-up, autopilot altitude: a route asked about away from the start, or whose load failed, loses it", async () => {
@@ -9122,6 +9936,123 @@ test("fuel watch: none while a set-up runs, nor again right after it set the tot
   assert.deepEqual(g.published, [fuelSet(20)]);
   await looks(g, 1);
   assert.deepEqual(g.published, [fuelSet(20), fuelSet(24)]);
+});
+
+test("fuel watch: a set-up in a turnaround sets the totalizer once, the watch none, as the burn in flight is no change of the pilot's", async () => {
+  const g = await withTotalizer(15, {}, { timers: [2000, 10000, 50000] });
+  await looks(g, 1);
+  await pollFor(g, NAV_ROUTE);
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  await flyToEnd(g, NAV_ROUTE);
+  // 6 gal burnt, the engine still running: the totalizer counts it.
+  fuelTo(g, 7);
+  await looks(g, 2);
+  // The next route, 30 gal planned, waits for the turnaround.
+  const next = Object.assign({}, NAV_ROUTE, {
+    id: "n2",
+    loads: [
+      { name: "Fuel", fuel: true, amount: 30 * 3.785411784 },
+      { name: "Pilot & passenger", fuel: false, amount: 160 },
+    ],
+    points: [
+      NAV_ROUTE.points[4],
+      { lat: 50, lon: 8.5, type: "ReportingPoint", levelFt: 5500 },
+      { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+    ],
+  });
+  g.sim["GROUND VELOCITY"] = 10;
+  await pollFor(g, next);
+  await standOnBlocks(g, next);
+  g.sim["ENG COMBUSTION:1"] = 0;
+  await looks(g, 2);
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  g.later(3);
+  await pollFor(g, next);
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 15);
+  assert.deepEqual(g.published, [fuelSet(20), fuelSet(30)]);
+  assert.ok(
+    setupLines(g).includes(
+      "G1000 fuel totalizer set to 113.6 L (30.0 gal): the fuel on board",
+    ),
+  );
+  await looks(g, 3);
+  await g.p.setup.latest.later;
+  await settle();
+  await looks(g, 2);
+  assert.deepEqual(g.published, [fuelSet(20), fuelSet(30)]);
+  assert.ok(
+    !g.scope.logged.log.some((l) => l.includes("changed on the ground")),
+  );
+});
+
+test("cockpit set-up in a turnaround: the pilot's change of the leg before, e.g. of the payload before its takeoff, doesn't hold the next leg's load back; one after the landing does", async () => {
+  // The next route, from EDBB, with its own fuel and payload.
+  const next = (id) =>
+    Object.assign({}, NAV_ROUTE, {
+      id,
+      loads: [
+        { name: "Fuel", fuel: true, amount: 30 * 3.785411784 },
+        { name: "Pilot & passenger", fuel: false, amount: 160 },
+      ],
+      points: [
+        NAV_ROUTE.points[4],
+        { lat: 50, lon: 8.5, type: "ReportingPoint", levelFt: 5500 },
+        { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+      ],
+    });
+  const loaded = (g) =>
+    setupLines(g).some((l) => l.startsWith("Fuel and payload, SkyDemon's"));
+  const g = await withTotalizer(15, {}, { timers: [2000, 10000, 50000] });
+  await pollFor(g, NAV_ROUTE);
+  assert.ok(loaded(g));
+  // A bag more before the takeoff: the pilot's, until the landing.
+  g.sim["PAYLOAD STATION WEIGHT:4"] =
+    (g.sim["PAYLOAD STATION WEIGHT:4"] || 0) + 40;
+  await pollFor(g, NAV_ROUTE);
+  assert.notEqual(g.p.setup.loads.own, null);
+  await flyToEnd(g, NAV_ROUTE);
+  assert.equal(g.p.setup.loads.own, null);
+  g.sim["GROUND VELOCITY"] = 10;
+  await pollFor(g, next("n2"));
+  await standOnBlocks(g, next("n2"));
+  await engineOff(g, next("n2"));
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
+  assert.ok(loaded(g));
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 15);
+
+  // Refuelled after the landing, at the stand with the engine running,
+  // from 20 to 44 gal: it stays, not drained to the next route's 30.
+  const h = await withTotalizer(15, {}, { timers: [2000, 10000, 50000] });
+  await pollFor(h, NAV_ROUTE);
+  await flyToEnd(h, NAV_ROUTE);
+  await standOnBlocks(h, NAV_ROUTE);
+  fuelTo(h, 22);
+  h.later(3);
+  await pollFor(h, NAV_ROUTE);
+  assert.notEqual(h.p.setup.loads.own, null);
+  h.later(3);
+  await pollFor(h, next("n3"));
+  await engineOff(h, next("n3"));
+  assert.deepEqual(h.keys.slice(h.before), [5500]);
+  assert.ok(!loaded(h));
+  assert.equal(h.sim["FUEL TANK LEFT MAIN QUANTITY"], 22);
+  assert.ok(
+    setupLines(h).some((l) =>
+      l.startsWith("Fuel and payload not loaded: you changed them since"),
+    ),
+  );
+  // And so does a change after the turnaround, of a route after it.
+  const k = await withTotalizer(15, {}, { timers: [2000, 10000, 50000] });
+  await pollFor(k, NAV_ROUTE);
+  await flyToEnd(k, NAV_ROUTE);
+  await standOnBlocks(k, NAV_ROUTE);
+  await engineOff(k, NAV_ROUTE);
+  k.sim["PAYLOAD STATION WEIGHT:4"] =
+    (k.sim["PAYLOAD STATION WEIGHT:4"] || 0) + 40;
+  k.later(3);
+  await pollFor(k, next("n4"));
+  assert.deepEqual(k.keys.slice(k.before), [5500]);
+  assert.ok(!loaded(k));
 });
 
 test("fuel watch: a slow refuel sets once, as it stops", async () => {

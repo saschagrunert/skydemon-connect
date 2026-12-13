@@ -49,6 +49,8 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
+      // As the set-up takes it: after a landing, it starts over first.
+      const flew = this.setupFlew();
       // The record of the fuel and payload follows the aircraft, see
       // CockpitSetup.lookLoads, before the set-up's tick, which may
       // start a load.
@@ -58,10 +60,7 @@
       // else, and set up again once it is again, see CockpitSetup.rearm.
       this.keepSetup();
       this.saySetup(
-        this.setup.tick(
-          () => this.flight === flight && inFlight(),
-          this.seen.flew,
-        ),
+        this.setup.tick(() => this.flight === flight && inFlight(), flew),
       );
 
       // An answer to a request asked before a tap on the switch was done
@@ -163,6 +162,11 @@
         if (e && e.stack) {
           console.error(e.stack);
         }
+      }
+      // The newest route in a turnaround, though it came before it, once
+      // it is clear that no route plugin loads the routes.
+      if (route && !avionics && !settling && !first) {
+        this.turnaroundRearm(route, flight);
       }
       // As the set-up at the route's start, once it is clear that no
       // route plugin loads the routes, which presets them itself.
@@ -294,13 +298,18 @@
       // The block times start over, should no tick of this flight have
       // yet, see tick: the flight before's would tell the page it has
       // moved off blocks. Not once one has: it may have seen the engine
-      // start.
+      // start. The landings, takeoffs and turnaround start over all the
+      // same, as the set-up does, see CockpitSetup.flown: else, as MSFS
+      // restarts the flight, the run before's would be this one's.
       if (!this.tracking) {
         this.tracker.reset();
         this.timesShown = JSON.stringify(this.tracker.times);
         this.times.set(Object.assign({}, this.tracker.times));
+      } else {
+        this.tracker.blocks.forgetLegs();
       }
       this.taxiChecked = false;
+      this.taxiLanding = 0;
       this.taxiStatus.set("");
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and

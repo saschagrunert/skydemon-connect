@@ -147,22 +147,8 @@
   const MEASURE_MS = 1000;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
-  // Taxiing starts above this ground speed, the aircraft stands below it,
-  // for STAND_S to be on blocks.
-  const MOVING_KT = 3;
-  const STANDING_KT = 1;
-  const STAND_S = 5;
-  // Moving off after standing this long on blocks, the engines running,
-  // may be taxiing out for the next flight, which its takeoff then starts,
-  // or on after a long stop while taxiing in, e.g. at a runway crossing.
-  const TURNAROUND_S = 120;
-  // A takeoff counts once this fast or this high, not when the aircraft
-  // only settles as a flight starts: helicopters climb before speeding up.
-  const TAKEOFF_KT = 30;
-  const TAKEOFF_AGL_FT = 50;
   // How quickly the fuel flow shown follows the engines': per second.
   const FLOW_SMOOTHING = 0.1;
-  const SECONDS_PER_DAY = 86400;
   // A point counts as passed this close; after an early turn, once the
   // aircraft came within NEAR_NM of it and has since moved AWAY_NM on
   // along the next leg, within TRACK_DEG of its track, from where it came

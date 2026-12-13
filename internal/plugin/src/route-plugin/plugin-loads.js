@@ -303,6 +303,7 @@
         plan: planSignature(fms),
         route: routeSignature(fms),
       };
+      this.loaded = { route, plan };
       const retry = this.sayLoaded(
         route,
         load.name,
@@ -333,9 +334,18 @@
           // that is no airport is the departure of none.
           plan.legs.filter((leg) => leg.index > 0).map((leg) => leg.fix),
           () => this.flight === flight && inFlight(),
-          this.seen.flew,
+          this.setupFlew(),
         ),
       );
+    }
+
+    /**
+     * Whether the aircraft has flown, as the cockpit set-up takes it, see
+     * CockpitSetup.flown: not again in a turnaround, by the block times.
+     * @returns {SetupFlew}
+     */
+    setupFlew() {
+      return this.setup.flown(this.seen, this.blocks);
     }
 
     /**

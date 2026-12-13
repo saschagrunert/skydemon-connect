@@ -221,10 +221,11 @@ leg, and the landing is the ATA there. The log on the PC says each change
 of the leg flown and why, and the GPS's waypoints as the EFB reads them,
 see [Troubleshooting](troubleshooting.md).
 
-Below, it notes the block times as they happen: engine start, off blocks,
-takeoff, landing, on blocks and engine stop, in the sim's UTC, and the
-flight and block time. A flight started in the air has no takeoff or
-times before it, also after a bounce or a touch and go, and one started
+<a id="the-block-times"></a>Below, it notes the block times as they
+happen: engine start, off blocks, takeoff, landing, on blocks and engine
+stop, in the sim's UTC, and the flight and block time. A flight
+started in the air has no takeoff or times before it, also after a
+bounce or a touch and go, and one started
 on the runway with the engine running no engine start or off blocks; at
 parking with it running, off blocks still counts. Lifting off, as a
 helicopter may without taxiing, counts as moving off once the aircraft
@@ -239,7 +240,10 @@ the engine running, off blocks then when the aircraft last moved off or
 lifted off; until that takeoff, e.g. after a long hold while taxiing in,
 the times stay those of the flight before. As both need an engine, two
 flights of a glider in one session share one set of times, from the
-first takeoff to the last landing.
+first takeoff to the last landing. From a landing on, once on blocks
+with every engine stopped, and until the aircraft flies again, also
+after the next engine start, the cockpit set-up sets up the newest route
+at its start, see [a turnaround](#a-turnaround).
 
 Known limits of the pilot log:
 
@@ -312,7 +316,8 @@ balance into the aircraft, also one with a G1000, as the
 [cockpit set-up](#the-cockpit-set-up-at-the-routes-start) does by itself at
 the route's start, with the engines off and the parking brake set. It is
 below the line of the fuel and payload, with why, until the aircraft
-has flown, where the set-up is off, didn't load them, e.g. `Fuel and payload not loaded: the parking brake is off`,
+has flown, and again once it slowed after a landing, where the set-up is off,
+didn't load them, e.g. `Fuel and payload not loaded: the parking brake is off`,
 or hasn't yet, e.g. `The cockpit set-up loads them at the route's start (6 NM away)`
 or `The G1000 loads them at the route's start`, and where they differ
 [before takeoff](#before-takeoff); else tap the line to show it:
@@ -400,7 +405,8 @@ aircraft weighs now and its maximum, e.g. "The aircraft now weighs 1121 of
 
 Saved again in SkyDemon with other fuel or payload, e.g. full tanks, a
 route at its start is loaded again by itself, before the aircraft has
-flown, with the cockpit set-up on, the engines off and the parking brake
+flown or in a [turnaround](#a-turnaround) after the set-up there, with
+the cockpit set-up on, the engines off and the parking brake
 set, where you changed none of them since the app last set up or loaded
 them in this flight, by the set-up, **Load fuel and payload** or such a
 load before, with the limits the cockpit set-up names, see
@@ -538,7 +544,8 @@ aircraft, the equipment stays empty, and the page says why.
 ## The cockpit set-up at the route's start
 
 [At its start](routes.md#at-the-routes-start), the cockpit is set up for
-the route once a flight, and anew with each tap on the EFB app's
+the route once a flight, once more after each
+[turnaround](#a-turnaround), and anew with each tap on the EFB app's
 **Send to avionics** or **Send again**. The one that loads or sends the
 route sets it up:
 
@@ -789,7 +796,8 @@ The status line tapped, in flight.
   tells it to the route plugin and the EFB app alike. It is on by
   default.
 - **Once a flight:** after it, nothing is set again until the next
-  flight, but the [arrival presets](#arrival-presets)' standby
+  flight or a [turnaround](#a-turnaround), but the
+  [arrival presets](#arrival-presets)' standby
   frequencies, so that what you set since stays, e.g. a clearance, also when
   the route is loaded or sent again, or another route comes. But the
   same route saved again in SkyDemon, the same file's from the same
@@ -846,19 +854,20 @@ The status line tapped, in flight.
     aircraft held before the first set-up, or put back after it, is
     still its own, e.g. one a GTN puts back as it finishes booting.
   - **Only where it can:** with the switch on, on the ground at the
-    route's start, not taxiing, before the aircraft has flown, waiting
-    for the avionics' power at most. A tap in flight, or away from the
-    start after a set-up, e.g. on a route saved during the flight, only
-    sends the route: the log says why it set up nothing, and a
-    notification too where it gives up a tap's set-up still waiting.
+    route's start, not taxiing, before the aircraft has flown or in a
+    turnaround, waiting for the avionics' power at most. A tap in
+    flight, or away from the start after a set-up, e.g. on a route saved
+    during the flight, only sends the route: the log says why it set up
+    nothing, and a notification too where it gives up a tap's set-up
+    still waiting.
   - **Until it sets,** what was set up stays, also on the status line.
     Should the aircraft taxi, leave the start or fly first, the switch
     be turned off, SkyDemonConnect lose the route or another route come
     meanwhile, it stays for good, and a notification says why, once, as
     for a tap while taxiing, e.g. `Cockpit not set up anew: taxiing`:
     tap again stopped at the start, before the aircraft has flown; once
-    it has, only the next flight sets up. With the switch turned off on
-    purpose, only the log says so.
+    it has, only the next flight or turnaround sets up. With the switch
+    turned off on purpose, only the log says so.
   - **Nothing set up yet:** where nothing was set up in this flight
     yet, it sets up as at the start, and waits as that does, the status
     line saying why, e.g. `Cockpit not set up: taxiing`, and, tapped,
@@ -904,12 +913,58 @@ The status line tapped, in flight.
   fuel and payload with the engines running or the parking brake off,
   and fuel in assumed litres, which may be kg, see
   [Fuel and payload](#fuel-and-payload): the payload goes all the same.
-- **Only before the aircraft has flown** in this flight, on the ground at
-  the start: never in the air or elsewhere, so not for a route saved
-  during the flight away from its start, also when loaded with **LOAD**
-  or **Send to avionics**, and not after a landing, e.g. for the next
-  route of a plan with [several landings](routes.md#routes-with-several-landings).
-  Only the [arrival presets](#arrival-presets) come in flight.
+- **Only before the aircraft has flown** in this flight, or in a
+  [turnaround](#a-turnaround), on the ground at the start: never in the
+  air or elsewhere, so not for a route saved during the flight away from
+  its start, also when loaded with **LOAD** or **Send to avionics**. Only
+  the [arrival presets](#arrival-presets) come in flight.
+- <a id="a-turnaround"></a>**A turnaround:** landed, on blocks with
+  every engine stopped, as the [block times](#the-block-times) have them,
+  the aircraft counts as not flown again until it flies again, also once
+  an engine starts for the next flight: the newest route at its start
+  sets up as at the flight's start, once, by the same rules, and says
+  so, e.g.
+  `For SimBrief EDDP-EDAC: after the landing at EDDP, on blocks with the engine stopped`.
+  It may be the next of a plan with
+  [several landings](routes.md#routes-with-several-landings), a SimBrief
+  plan imported after the landing, or a route saved in SkyDemon at the
+  stand, also with the engine running again, while none set up since.
+  It may also have come before the turnaround, e.g. saved in flight for
+  the next leg: the G1000, the G3000 or the G3X Touch set it up by its
+  load where their flight plan is still that load, else load it by
+  themselves then, or ask over a plan changed since, as at the flight's
+  start; the EFB app sets up one it sent, else sends it. One you
+  answered with **KEEP** on the G1000's question, or its no on the G3000
+  or the G3X Touch, isn't loaded by itself then: they ask about it
+  again, and **LOAD** sets it up. A route that comes as the aircraft
+  taxies in, or stands with an engine running, waits until then, e.g.
+  `Cockpit not set up: after the landing, until on blocks with the engine stopped`,
+  and is given up should the aircraft fly first, e.g. a stop and go
+  with the engine running, to set up at the next turnaround at its
+  start. The set-up starts over once the aircraft slowed after the
+  landing to below 30 kt: a touch and go or a bounce changes nothing of
+  what was set up. An engine stopped and started again as the aircraft
+  taxies in, e.g. after a stall, starts the
+  [block times](#the-block-times) anew, but the turnaround still comes
+  on blocks with it stopped. Never by itself for a route from where the
+  leg flown began, its first takeoff, within 1 NM, e.g. a circuit, also
+  one loaded or sent in flight, or a return to the departure, whether or
+  not it was set up there:
+  `Cockpit not set up: it starts where the aircraft took off`; only a
+  tap on **Send to avionics** sets it up. The next route from an
+  airfield a few NM away sets up as any other. An aircraft whose engines
+  MSFS never showed running in the flight, e.g. an electric one or a
+  glider, stands on blocks for a turnaround only once it stood still for
+  30 seconds with its parking brake set, or for 5 minutes without, as a
+  Velis parked without it, not at a stop on the way, e.g. at a holding
+  point:
+  `Cockpit not set up: after the landing, until on blocks for 30 s with the parking brake set, or for 5 min`.
+  The fuel and payload load as at the start, by the record of them,
+  which follows the burn and starts anew as the set-up starts over: what
+  you changed in the leg before, e.g. the payload before its takeoff, no
+  longer counts as yours, but what you change from then on does and
+  stays, e.g. a refuel at the stand, also with the engine running, or
+  from a fuel truck. The arrival presets stay as they are.
 - The autopilot's altitude isn't set while an altitude hold is
   engaged, nor for a route without an altitude; neither it nor the
   heading bug in an aircraft without an autopilot.
@@ -930,7 +985,7 @@ The status line tapped, in flight.
 - While the switch is off, the aircraft isn't at the start yet, e.g. as
   MSFS still places it there as the flight starts, or it taxies, the
   route waits, and is set up as that ends, e.g. at once as you turn the
-  switch on: never once the aircraft has flown.
+  switch on: never once the aircraft has flown, until a turnaround.
 - A route waiting is forgotten while it isn't the newest, e.g. as
   another is saved, or while SkyDemonConnect answers without a route or
   doesn't answer, and waits again once it is the newest again, in the
@@ -1077,9 +1132,10 @@ is the route flown.
 ### Before takeoff
 
 As the aircraft taxies out from the route's start, faster than 5 kt and
-before it has flown, the EFB app checks once a flight whether the fuel
-and payload it holds are SkyDemon's, as the page shows them, also with
-the cockpit set-up off. Where they differ by more than 2 %, as
+before it has flown, the EFB app checks once a flight, and once more
+after each [turnaround](#a-turnaround), not as it taxies in, whether the
+fuel and payload it holds are SkyDemon's, as the page shows them, also
+with the cockpit set-up off. Where they differ by more than 2 %, as
 [the aircraft check](#fuel-and-payload) counts it, the fuel less up to
 the taxi fuel planned, which may be burnt by then, a notification warns,
 and the line of the fuel and payload says so instead, in amber, with
