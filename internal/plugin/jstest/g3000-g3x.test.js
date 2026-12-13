@@ -726,6 +726,41 @@ test("fuel watch: the G3000's fuel totalizer and fuel on board are set as its av
   );
 });
 
+test("fuel watch: a G3000 power-on while a set-up runs leaves the totalizer to its set, else sets it once the set-up ended", async () => {
+  const wf = weightFuel();
+  const values = fuelCockpit(15);
+  values["UNUSABLE FUEL TOTAL QUANTITY"] = 1;
+  const { p } = await g3000(values, {}, false, {
+    wtg3000common: wf.global,
+  });
+  const b = fuelBus();
+  p.binder.bus = b.bus;
+  b.emit("avionics_global_power", { previous: undefined, current: true });
+  await looks(p, 2);
+  assert.deepEqual(b.published, [remaining(29)]);
+  // A power cycle as a set-up runs, which sets the totalizer itself.
+  p.setupRuns++;
+  b.emit("avionics_global_power", { previous: true, current: false });
+  b.emit("avionics_global_power", { previous: false, current: true });
+  await looks(p, 3);
+  assert.deepEqual(b.published, [remaining(29)]);
+  const t = /** @type {any} */ (p.fuelTotalizer());
+  t.set(t.gallons());
+  p.setupRuns--;
+  await looks(p, 3);
+  assert.deepEqual(b.published, [remaining(29), remaining(29)]);
+  // One that sets none, e.g. without fuel planned: the watch sets it
+  // once it ended.
+  p.setupRuns++;
+  b.emit("avionics_global_power", { previous: true, current: false });
+  b.emit("avionics_global_power", { previous: false, current: true });
+  await looks(p, 3);
+  assert.equal(b.published.length, 2);
+  p.setupRuns--;
+  await looks(p, 3);
+  assert.deepEqual(b.published, [remaining(29), remaining(29), remaining(29)]);
+});
+
 test("the G3000's fuel totalizer is set also where its fuel on board fails to set, which is logged", async () => {
   const values = fuelCockpit(15);
   const failing = {
@@ -1159,6 +1194,68 @@ test("dialogAsker: closed, or answered without LOAD, is KEEP", async () => {
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(loaded, []);
   assert.equal(p.pending, null);
+});
+
+test("a flight left closes the G3000's and the G3X Touch's question, the GTC's where shown, as KEEP: the next opens anew", async () => {
+  let active = null;
+  let backs = 0;
+  const gtc = {
+    activeView: { get: () => active },
+    goBack: () => {
+      backs++;
+      active = null;
+      const resolve = dialog.resolve;
+      dialog.resolve = null;
+      dialog.isOpen = false;
+      resolve({ wasCancelled: true });
+    },
+  };
+  const { p, s, dialog } = await g3000({}, gtc);
+  const loaded = [];
+  p.load = (route) => loaded.push(route.id);
+  // Not shown, e.g. another page over it: it stays.
+  p.ask({ id: "a", name: "A" });
+  p.leaveFlight();
+  assert.equal(backs, 0);
+  assert.equal(dialog.isOpen, true);
+  // Shown: closed.
+  active = dialog.entry;
+  p.ask({ id: "b", name: "B" });
+  p.leaveFlight();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(backs, 1);
+  assert.deepEqual(loaded, []);
+  assert.ok(
+    s.logged.log.includes(
+      "[SkyDemonConnect] the question of the flight before closed",
+    ),
+  );
+  p.ask({ id: "c", name: "C" });
+  assert.equal(dialog.opened.length, 2);
+
+  // The G3X Touch's, by its UI service, which finds it by its view.
+  const t = await g3x({});
+  /** @type {((popup: any) => boolean)[]} */
+  const filters = [];
+  t.p.binder.uiService.closeMfdPopup = (filter) => {
+    filters.push(filter);
+    const resolve = t.dialog.resolve;
+    t.dialog.resolve = null;
+    t.dialog.isOpen = false;
+    resolve({ wasCancelled: true });
+    return true;
+  };
+  t.p.load = (route) => loaded.push(route.id);
+  t.p.ask({ id: "d", name: "D" });
+  t.p.leaveFlight();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(filters.length, 1);
+  assert.equal(filters[0]({ ref: t.dialog.entry.ref }), true);
+  assert.equal(filters[0]({ ref: {} }), false);
+  assert.deepEqual(loaded, []);
+  // None open: nothing closed.
+  t.p.leaveFlight();
+  assert.equal(filters.length, 1);
 });
 
 test("dialogAsker: a question replaced keeps the dialog open for the next", async () => {

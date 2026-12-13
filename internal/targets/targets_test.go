@@ -1,38 +1,15 @@
 package targets_test
 
 import (
-	"context"
 	"io"
 	"log"
 	"net/netip"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
-
-// resolved is the destinations r's refresh sets first, with the host
-// names looked up.
-func resolved(t *testing.T, r *targets.Resolver) targets.List {
-	t.Helper()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	var got targets.List
-
-	// An invalid address, which no destination is, so that the first
-	// result differs and is set.
-	r.Refresh(ctx, time.Hour, targets.List{{}}, func(l []netip.AddrPort) {
-		got = l
-
-		cancel()
-	})
-
-	return got
-}
 
 func TestParse(t *testing.T) {
 	t.Parallel()
@@ -49,7 +26,7 @@ func TestParse(t *testing.T) {
 		t.Errorf("fixed list: empty %v dynamic %v", s.Empty(), s.Dynamic())
 	}
 
-	got := resolved(t, s.Resolver(testutil.Log(t))).String()
+	got := testutil.Resolved(t, s.Resolver(testutil.Log(t)).Refresh).String()
 	if got != "127.0.0.1:49002, 10.0.0.255:4000" {
 		t.Errorf("resolve: %s", got)
 	}
@@ -92,7 +69,7 @@ func TestAuto(t *testing.T) {
 
 	// Fixed targets first, then this PC once although listed twice, then
 	// whatever broadcast addresses this machine has.
-	got := resolved(t, s.Resolver(testutil.Log(t)))
+	got := testutil.Resolved(t, s.Resolver(testutil.Log(t)).Refresh)
 	if len(got) < 2 || got[0].String() != "192.0.2.1:5000" || got[1].String() != "127.0.0.1:49002" {
 		t.Errorf("resolve: %s", got)
 	}

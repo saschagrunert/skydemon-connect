@@ -22,11 +22,10 @@ import (
 const WeatherPath = "/weather"
 
 // Bounds of what a POST to WeatherPath takes: as many METARs as GDL90
-// sends each from a ground station of its own besides the flight's, one
-// per slot after its slot 1, see fisb.MaxSlot, each of fisb.MaxText
-// characters at most.
+// sends, each from a ground station of its own, see fisb.MaxMETARs, each
+// of fisb.MaxText characters at most.
 const (
-	MaxMETARs         = fisb.MaxSlot - 1
+	MaxMETARs         = fisb.MaxMETARs
 	MaxWeatherRequest = 32 << 10
 )
 

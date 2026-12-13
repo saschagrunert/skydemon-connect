@@ -9,14 +9,21 @@
    * a popup opened twice in a stack, and a request ends the one before,
    * as replaced. One still open in another stack, e.g. of the GTC's MFD
    * mode after the pilot changed to its PFD mode, keeps the question
-   * before, which no longer loads anything: see askIn.
+   * before, which no longer loads anything: see askIn. Its close closes
+   * those still open, as their flight is left, by close, of an entry,
+   * which returns whether it closed it: the avionics close theirs only
+   * at a power-on, not with the flight. It returns how many it closed.
+   * @param {() => any} open
+   * @param {() => unknown} [stack]
+   * @param {(entry: any) => boolean} [close]
    */
-  function dialogAsker(open, stack = () => "") {
+  function dialogAsker(open, stack = () => "", close = () => false) {
     // Our dialogs open, by their stack: { entry, seq }, seq that of the
     // question last asked in it.
     const shown = new Map();
     let asked = 0;
-    return (text) => {
+    /** @param {string} text */
+    const ask = (text) => {
       const seq = ++asked;
       const key = String(stack());
       let held = shown.get(key);
@@ -53,6 +60,20 @@
         },
       );
     };
+    // Closing one ends its question as closed, KEEP, see done: it is
+    // dropped here too, so that the next opens one anew.
+    return Object.assign(ask, {
+      close: () => {
+        let n = 0;
+        for (const [key, held] of [...shown]) {
+          if (close(held.entry)) {
+            shown.delete(key);
+            n++;
+          }
+        }
+        return n;
+      },
+    });
   }
 
   /**
@@ -141,9 +162,24 @@
         scope: "G3K",
         loader: garminLoader,
         altitudes: true,
+        // The GTC closes a popup only as the active view of the stack
+        // shown, by going back: one elsewhere stays.
         ask: dialogAsker(
           () => gtc.openPopup(DIALOG_KEY),
           () => gtcStack(gtc),
+          (entry) => {
+            const active = gtc.activeView;
+            if (
+              !active ||
+              typeof active.get !== "function" ||
+              active.get() !== entry ||
+              typeof gtc.goBack !== "function"
+            ) {
+              return false;
+            }
+            gtc.goBack();
+            return true;
+          },
         ),
         elsewhere: true,
         // Its fuel on board for its weights too, where the framework has
@@ -193,7 +229,13 @@
         loader: () =>
           new g3x.G3XInternalPrimaryFlightPlanRouteLoader(touch.fms),
         altitudes: false,
-        ask: dialogAsker(() => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)),
+        ask: dialogAsker(
+          () => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY),
+          undefined,
+          (entry) =>
+            typeof ui.closeMfdPopup === "function" &&
+            ui.closeMfdPopup((popup) => popup.ref === entry.ref),
+        ),
         elsewhere: false,
         // Of the first display, also with an external navigator, whose
         // cockpit the EFB app sets up.

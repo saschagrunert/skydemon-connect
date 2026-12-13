@@ -37,7 +37,7 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
 
 - **Callsign:** the registration without its dash, e.g. DEXXX, also as
   REG/.
-- **Aircraft:** the type, and the wake category by the maximum take-off
+- **Aircraft:** the type, and the wake category by the maximum takeoff
   mass: L up to 7000 kg, M below 136000 kg, H from there. The equipment
   and the transponder are as SkyDemon has them, with S added where it
   lists VHF, VOR and ILS (V, O and L). PBN/, COM/ and NAV/ are filled in,

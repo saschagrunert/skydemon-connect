@@ -29,8 +29,9 @@ func TestIsMSFS2024(t *testing.T) {
 	t.Parallel()
 
 	for path, want := range map[string]bool{
-		`D:\Steam\steamapps\common\MSFS2024\FlightSimulator2024.exe`:                                        true,
-		`FLIGHTSIMULATOR2024.EXE`:                                                                           true,
+		`D:\Steam\steamapps\common\MSFS2024\FlightSimulator2024.exe`: true,
+		`FLIGHTSIMULATOR2024.EXE`:                                    true,
+
 		`C:\Program Files\WindowsApps\Microsoft.Limitless_1.2.3.0_x64__8wekyb3d8bbwe\FlightSimulator.exe`:   true,
 		`C:\XboxGames\Microsoft.limitless\Content\flightsimulator.exe`:                                      true,
 		`C:\Program Files\WindowsApps\Microsoft.FlightSimulator_1.0_x64__8wekyb3d8bbwe\FlightSimulator.exe`: false,

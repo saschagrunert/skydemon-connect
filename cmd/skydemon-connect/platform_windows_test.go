@@ -316,8 +316,10 @@ func TestRunWith(t *testing.T) {
 		{"runs, options", []string{"-name", "x"}, 1000, false, "show: SkyDemonConnect is " +
 			"already running; quit it to start it with these options. " + tray.IconHint, true},
 		{"finish", []string{"-finish-update"}, 1000, true, "finish", false},
-		// Started by Windows at logon: no box, the log says why.
+		// Started by Windows at logon, or by MSFS: no box, the other log
+		// says why.
 		{"runs, logon", []string{"-logon"}, 1000, false, "", true},
+		{"runs, auto", []string{"-auto"}, 1000, true, "", true},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			var ran []string
@@ -337,6 +339,11 @@ func TestRunWith(t *testing.T) {
 			if code != 0 || !slices.Equal(ran, want) ||
 				(time.Since(start) > 0) != tc.waited {
 				t.Errorf("%s: code %d, ran %q after %v", tc.name, code, ran, time.Since(start))
+			}
+
+			_, err := os.Stat(filepath.Join(filepath.Dir(env.exe), logfile.Other))
+			if logged := err == nil; logged != (tc.want == "") {
+				t.Errorf("%s: logged %v, %v", tc.name, logged, err)
 			}
 		})
 	}

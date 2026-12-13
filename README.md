@@ -15,20 +15,20 @@ brings:
 - [**Traffic:**](docs/reference.md#traffic) the aircraft around you show up
   in SkyDemon, with [GDL90](docs/reference.md#gdl90) each with the symbol
   of its kind, e.g. a helicopter or a glider.
+- [**Weather:**](docs/reference.md#weather) with GDL90, MSFS's own
+  METARs show up in SkyDemon, handed over by the EFB app.
 - **Your route in the avionics:** the route you save in SkyDemon loads into
   the G1000, the G3000, the G3X Touch, the TDS GTNXi, or other avionics
   through the EFB, e.g. the GNS 430, see
   [which aircraft get the route](#which-aircraft-get-the-route). At the
   route's start it also
-  [sets up the cockpit](docs/efb.md#cockpit-set-up-at-the-routes-start)
+  [sets up the cockpit](docs/efb.md#the-cockpit-set-up-at-the-routes-start)
   once a flight, with one switch in the EFB app: the fuel and payload,
   the radios, the heading bug and course, the altimeter and the
   autopilot's altitude. A tap on Send in the EFB app sets it up anew
-  where it can: on the ground at the route's start, not taxiing, before
-  the aircraft has flown, see
-  [Anew with a tap](docs/efb.md#anew-with-a-tap). In flight, 30 NM
-  before the destination, it also puts its frequencies on the COM
-  radios' standby, see
+  where it can, see [Anew with a tap](docs/efb.md#anew-with-a-tap). In
+  flight, 30 NM before the destination, it also puts its frequencies on
+  the COM radios' standby, see
   [arrival presets](docs/efb.md#arrival-presets).
 - [**A pilot log in the EFB:**](docs/efb.md#the-efb-app) the route
   with live times and block times in flight, what was sent and set up,
@@ -117,8 +117,9 @@ Which simulators, SkyDemon devices and aircraft work: see
    as `SkyDemonConnect: EDDP-EDAC loaded`, with the route's departure and
    destination, or its name. The G1000's flight plan is now the route,
    and the tray menu says `Route: EDDP-EDAC`. With the avionics on, it
-   says next what it set up in the cockpit, e.g.
-   `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS`.
+   says next what it set up in the cockpit, e.g. of a route with its fuel
+   and payload and no VOR or NDB
+   `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, LOAD`.
 4. Open the EFB app **SkyDemonConnect**: its status line says what was
    set up, and it shows the route as a pilot log.
 
@@ -146,7 +147,10 @@ and what to avoid: see
 with MSFS. When you
 [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
 attach the log it opens, usually `SkyDemonConnect.log`, and
-`SkyDemonConnect.crash.log` if a balloon named it.
+`SkyDemonConnect.crash.log` if a balloon named it. Each start keeps the
+log before as `SkyDemonConnect.previous.log`, and the one before that as
+`SkyDemonConnect.previous-2.log`: after a restart, attach the one of the
+flight with the problem.
 
 The common problems, e.g. a tray icon Windows 11 hides, a Windows
 warning, no position in SkyDemon, a tablet that gets nothing, or
@@ -179,7 +183,8 @@ on the PC, see [Start with MSFS](docs/reference.md#start-with-msfs).
 
 SkyDemon on the same PC, and on tablets and phones (iPad, iPhone, Android)
 on the same network, see [Tablets and phones](#tablets-and-phones). They
-all get the position and the traffic.
+all get the position and the traffic, and with
+[GDL90](docs/reference.md#gdl90) the weather.
 
 Routes are different: the avionics, VATSIM, SimBrief and MSFS's World Map
 get the route last saved in SkyDemon **on this PC**. SkyDemonConnect reads
@@ -195,7 +200,7 @@ and save it in SkyDemon on the PC.
 | [G1000 NXi](docs/avionics.md#the-g1000)                          | by itself near the start; elsewhere the MFD asks if saved in the flight | yes          |
 | [G3000](docs/avionics.md#the-g3000), e.g. TBM 930                | as the G1000; the GTC asks                                              | yes          |
 | [G3X Touch](docs/avionics.md#the-g3x-touch)                      | as the G1000; the display asks                                          | no           |
-| [TDS GTNXi](docs/avionics.md#tds-gtnxi)                          | you import it on the GTN                                                | no           |
+| [TDS GTNXi](docs/avionics.md#the-tds-gtnxi)                      | you import it on the GTN                                                | no           |
 | [Other avionics](docs/avionics.md#other-avionics)                | the EFB app sends it                                                    | cruise only  |
 | [MSFS's flight plan](docs/flight-plans.md#flight-plans-for-msfs) | **Save route for MSFS**, load in the World Map                          | each point's |
 

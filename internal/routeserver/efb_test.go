@@ -175,6 +175,93 @@ func TestFreqsLogged(t *testing.T) {
 	}
 }
 
+// What a cockpit set-up logged of how it set the cockpit, by its query
+// parameter, is logged a line each, every line of every request, also
+// one the same as before, cleaned and cut short, each client's as its
+// own; not from a request outside the sim. Of each client, up to
+// MaxNoteLines within an hour, then once that they are no longer, and
+// again an hour after the first.
+func TestNotesLogged(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, nil, false)
+		notes := func(text string) string {
+			return "&" + routeserver.NotesParam + "=" + url.QueryEscape(text)
+		}
+		alt := "ALT 700 stepped by K:AP_ALT_VAR_SET_ENGLISH: 11 x, ALT now 4500"
+		fuel := "fuel totalizer set to 40.0 gal: the fuel on board changed on the ground"
+		g1000 := "/route?" + routeserver.PluginParam + "=" + plugin
+		long := strings.Repeat("x", routeserver.MaxNotes+10)
+
+		for _, path := range []string{
+			g1000 + notes(alt+"\n\n "+fuel+"\x07\u202e"),
+			g1000 + notes(alt),
+			g1000,
+			efbAsks(notes(alt)),
+			efbAsks(notes(long)),
+		} {
+			get(t, s, routeserver.Addr, path, coui)
+		}
+
+		get(t, s, routeserver.Addr, g1000+notes("from a browser"), "")
+
+		log := out.String()
+		for text, n := range map[string]int{
+			"route: the G1000's cockpit set-up: " + alt + "\n":                       2,
+			"route: the G1000's cockpit set-up: " + fuel + "\n":                      1,
+			"route: the EFB's cockpit set-up: " + alt + "\n":                         1,
+			"route: the EFB's cockpit set-up: " + long[:routeserver.MaxNotes] + "\n": 1,
+			"from a browser": 0,
+			"\x07":           0,
+			"\u202e":         0,
+		} {
+			if got := strings.Count(log, text); got != n {
+				t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
+			}
+		}
+
+		g3x := "/route?" + routeserver.PluginParam + "=" + plugin + "&" +
+			routeserver.ClientParam + "=" + routeserver.ClientG3X
+		for i := range routeserver.MaxNoteLines {
+			get(t, s, routeserver.Addr, g3x+notes("a\nb "+strconv.Itoa(i)), coui)
+		}
+
+		log = out.String()
+		capped := "route: the G3X Touch's cockpit set-up logged " +
+			strconv.Itoa(routeserver.MaxNoteLines) +
+			" lines within an hour: not logged again until "
+
+		for text, n := range map[string]int{
+			"route: the G3X Touch's cockpit set-up: a\n": routeserver.MaxNoteLines / 2,
+			"route: the G3X Touch's cockpit set-up: b ":  routeserver.MaxNoteLines / 2,
+			"route: the G1000's cockpit set-up logged ":  0,
+			capped: 1,
+		} {
+			if got := strings.Count(log, text); got != n {
+				t.Errorf("%q logged %d times, not %d", text, got, n)
+			}
+		}
+
+		// The G1000's still are.
+		get(t, s, routeserver.Addr, g1000+notes("still"), coui)
+
+		// An hour after the first, again.
+		time.Sleep(time.Hour)
+		get(t, s, routeserver.Addr, g3x+notes("again"), coui)
+
+		log = out.String()
+		for _, text := range []string{
+			"route: the G1000's cockpit set-up: still\n",
+			"route: the G3X Touch's cockpit set-up: again\n",
+		} {
+			if !strings.Contains(log, text) {
+				t.Errorf("%q not logged:\n%s", text, log)
+			}
+		}
+	})
+}
+
 // The width of its page that an older EFB app sends is ignored: answered
 // as without it, and not logged.
 func TestEFBWidthIgnored(t *testing.T) {

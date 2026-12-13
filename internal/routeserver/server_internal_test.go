@@ -2,6 +2,8 @@ package routeserver
 
 import (
 	"net"
+	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +31,58 @@ func TestErrorLog(t *testing.T) {
 
 	if want := "route: http: panic serving 127.0.0.1:1234: boom\n"; out.String() != want {
 		t.Errorf("logged %q, want %q", out, want)
+	}
+}
+
+// The plugins' largest request for the route fits maxHeaderBytes: the
+// EFB app's, each of its texts of the most bytes taken, all of characters
+// percent-encoded, with headers of a few KB besides, gets its answer, not
+// net/http's 431.
+func TestLargestRequestFits(t *testing.T) {
+	t.Parallel()
+
+	s := New(&Config{Dir: t.TempDir(), Log: testutil.Log(t)})
+	srv := s.httpServer()
+
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	go func() { _ = srv.Serve(listener) }()
+
+	t.Cleanup(func() { _ = srv.Close() })
+
+	// Of three bytes in UTF-8, percent-encoded to nine.
+	text := func(bytes int) string { return url.QueryEscape(strings.Repeat("€", bytes/3)) }
+	path := "/route?" + PluginParam + "=" + strings.Repeat("0", 64) +
+		"&" + ClientParam + "=" + ClientEFB +
+		"&" + SetupDoneParam + "=" + text(MaxSetupDone) +
+		"&" + FreqsParam + "=" + text(MaxFreqs) +
+		"&" + NotesParam + "=" + text(MaxNotes) +
+		"&" + LegParam + "=" + text(MaxLeg) +
+		"&" + GPSPrevParam + "=" + text(MaxGPSIdent) +
+		"&" + GPSNextParam + "=" + text(MaxGPSIdent) +
+		"&" + FlightParam + "=1&" + SeenParam + "=1&" + NonceParam + "=" + strings.Repeat("0", 32)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		"http://"+listener.Addr().String()+path, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Origin", "coui://html_ui")
+	req.Header.Set("X-Headers", strings.Repeat("x", 4<<10))
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode == http.StatusRequestHeaderFieldsTooLarge {
+		t.Errorf("a request of %d bytes refused: %s", len(path), resp.Status)
 	}
 }
 

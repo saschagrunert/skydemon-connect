@@ -773,7 +773,7 @@
         );
         return;
       }
-      const text = "Before take-off: " + found.join("; ");
+      const text = "Before takeoff: " + found.join("; ");
       this.taxiStatus.set(text);
       this.notify(text, "warning");
     }

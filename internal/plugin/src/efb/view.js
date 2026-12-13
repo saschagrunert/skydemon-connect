@@ -570,7 +570,7 @@
       const loads = !!this.written.fuelMore;
       this.fold("fuel", loads, loads);
       const needed = page.load !== null;
-      // Why, but where the line says it, before take-off.
+      // Why, but where the line says it, before takeoff.
       this.html("loadWhy", page.load ? escapeHtml(page.load) : "");
       this.shown("loadWhy", !!page.load);
       this.shown("loadButtons", needed || (this.open.fuel && canLoad));

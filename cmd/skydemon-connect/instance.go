@@ -41,6 +41,21 @@ func closedMeanwhile(c *config, dirs ...string) bool {
 	return true
 }
 
+// logAlreadyRunning logs that another copy still runs after waited,
+// asked to quit or not, which a start by MSFS or at logon doesn't show,
+// as logfile.Other in the first of dirs it can: that copy's icon may not
+// be in the tray, e.g. of one in a console window. The logs, the copy
+// running's, it leaves alone.
+func logAlreadyRunning(waited time.Duration, asked bool, dirs ...string) {
+	other := "another copy"
+	if asked {
+		other += ", asked to quit as MSFS runs as administrator,"
+	}
+
+	logfile.Writef(dirs, "SkyDemonConnect %s: %s is running after waiting %v; exiting",
+		version, other, waited.Round(time.Second))
+}
+
 // othersGone reports whether no other copy runs, as running tells,
 // waiting up to wait for one to end, how long it waited, 0 when none
 // ran, and whether it asked that one to quit: quit, unless nil, asks it,

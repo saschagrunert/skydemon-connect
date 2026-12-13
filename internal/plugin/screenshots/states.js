@@ -12,7 +12,7 @@
  * does: the legs and the fuel and payload of the route, the cockpit
  * set-up at the start, by its key events, the tracker's block times and
  * live log tick by tick as the aircraft moves, and the check before
- * take-off.
+ * takeoff.
  */
 "use strict";
 
@@ -349,7 +349,7 @@
     },
     // Taxiing out at the start with 80 L of fuel, as the set-up loaded
     // none, the parking brake being off, nor set NAV1's standby, which
-    // this aircraft ignores: the check before take-off of the fuel and
+    // this aircraft ignores: the check before takeoff of the fuel and
     // payload it holds.
     taxi: {
       widths: TABLET,
@@ -365,7 +365,7 @@
       ignoredKeys: ["K:NAV1_STBY_SET_HZ"],
       errors: [
         "[SkyDemonConnect] cockpit set-up: NAV1 standby 117.20 SGB not taken by this aircraft",
-        "[SkyDemonConnect] Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L",
+        "[SkyDemonConnect] Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L",
       ],
       async setup(app) {
         const { sender } = app;

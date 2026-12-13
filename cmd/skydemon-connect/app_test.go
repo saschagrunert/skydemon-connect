@@ -283,6 +283,30 @@ func TestClosedMeanwhile(t *testing.T) {
 	}
 }
 
+// A start that gives up on another copy says so in logfile.Other, asked
+// to quit or not, and leaves the log, that copy's, alone.
+func TestLogAlreadyRunning(t *testing.T) {
+	t.Parallel()
+
+	for _, asked := range []bool{false, true} {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{logfile.Name: "the copy running\n"})
+
+		logAlreadyRunning(23*time.Second+400*time.Millisecond, asked, dir)
+
+		got := testutil.ReadFile(t, dir, logfile.Other)
+		if !strings.Contains(got, ": another copy") ||
+			!strings.HasSuffix(got, " is running after waiting 23s; exiting\n") ||
+			strings.Contains(got, ", asked to quit as MSFS runs as administrator,") != asked {
+			t.Errorf("asked %v: log %q", asked, got)
+		}
+
+		if got := testutil.ReadFile(t, dir, logfile.Name); got != "the copy running\n" {
+			t.Errorf("asked %v: the log %q", asked, got)
+		}
+	}
+}
+
 // othersGone waits for another copy, and tells how long: not at all when
 // none runs. Given quit, it asks one running to quit first, and none that
 // doesn't run, and waits takeOverWait for one it asked.

@@ -7,12 +7,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
 
-// fileMode is the mode of the files a test writes.
-const fileMode = 0o600
+// fileMode is the mode of the files a test writes; readOnlyDirMode and
+// dirMode those of a folder ReadOnly makes read-only, and gives back.
+const (
+	fileMode        = 0o600
+	readOnlyDirMode = 0o500
+	dirMode         = 0o700
+)
 
 // ReadFile is the content of the file at the path elem joins to, its
 // slashes the OS's, "" if it isn't there.
@@ -79,4 +85,39 @@ func Gzip(tb testing.TB, b []byte) []byte {
 	}
 
 	return out.Bytes()
+}
+
+// Files are the names of the files in dir, by name.
+func Files(tb testing.TB, dir string) []string {
+	tb.Helper()
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+
+	return out
+}
+
+// ReadOnly makes dir one this process can't write to, until the test
+// ends; it skips where a mode can't do that: on Windows, whose folders
+// it doesn't keep from writes, and as root, who writes anyway.
+func ReadOnly(tb testing.TB, dir string) {
+	tb.Helper()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		tb.Skip("a folder's mode doesn't deny writes here")
+	}
+
+	err := os.Chmod(dir, readOnlyDirMode)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	tb.Cleanup(func() { _ = os.Chmod(dir, dirMode) })
 }

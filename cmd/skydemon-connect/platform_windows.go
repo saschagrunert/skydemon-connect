@@ -109,8 +109,9 @@ func runWith(c *config, env startEnv) int {
 	if !ok {
 		switch {
 		case c.auto || c.logon:
-			// Started by MSFS, or by Windows at logon, so silently, and
-			// without a log: the copy running has the one to look at.
+			// Started by MSFS, or by Windows at logon, so silently: the
+			// other log says why nothing happened.
+			logAlreadyRunning(waited, asked, logDirs(exe)...)
 		case len(c.args) > 0:
 			env.show("SkyDemonConnect is already running; quit it to start it with " +
 				"these options. " + tray.IconHint)

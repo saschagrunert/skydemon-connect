@@ -165,11 +165,10 @@
         }
         console[loaded.ok ? "log" : "error"]("[SkyDemonConnect] " + text);
         this.notify(
-          (loaded.ok
-            ? "Fuel and payload of "
-            : "Fuel and payload only partly loaded of ") +
+          "Fuel and payload of " +
             this.nameOf(route) +
-            " loaded again, changed in SkyDemon",
+            (loaded.ok ? " loaded again" : " only partly loaded again") +
+            ", changed in SkyDemon",
           loaded.ok ? "success" : "warning",
         );
         return text;

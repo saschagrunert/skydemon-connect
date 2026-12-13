@@ -111,22 +111,32 @@ The route holds:
   IFR, for VATSIM's form, SimBrief's page and MSFS's flight plan, as
   SkyDemon's own routes of those rules;
 - the aircraft of SkyDemon's `Aircraft` folder with the registration of
-  SimBrief's airframe, whatever its dashes and case. Of several with it,
-  e.g. one for each aircraft MSFS has of it, the one whose type is the
-  airframe's ICAO type, e.g. C182, whatever its case, else the only one
-  of its model: of the same digits, at least two, one's within the
-  other's, in its type or its name, not of a name's avionics, e.g.
-  G1000, e.g. a T182 or a `Cessna T182T` for a C182 or a C82T, never a
-  BE36; else the first by its file's name. The
-  box says so for those two, e.g.
-  `The route has SkyDemon's Beechcraft Bonanza, the first of its 2 aircraft of D-EGRU, as none is of type C182: pick yours in SkyDemon if it isn't.`
-  The log names the aircraft taken and why, e.g.
-  `aircraft "Cessna T182T" (D-EGRU), T182 like the plan's C182, of 2 with D-EGRU`.
-  Of none with it, as for SimBrief's default airframes, which have
-  registrations of their own, e.g. N040SB, the only aircraft of the
-  airframe's type itself, not of its model, and the box says so too;
-  else none: pick your aircraft in SkyDemon then, and save the route
-  there: the alternate stays one the avionics don't get, see below;
+  SimBrief's airframe, whatever its dashes and case. Of none with it, as
+  for SimBrief's default airframes, which have registrations of their
+  own, e.g. N040SB, the only aircraft of the airframe's type itself, not
+  of its model, and the box says so; else none: pick your aircraft in
+  SkyDemon then, and save the route there: the alternate stays one the
+  avionics don't get, see below. The log names the aircraft taken and
+  why. Of several with it, e.g. one for each aircraft MSFS has of it:
+  - the one whose type is the airframe's ICAO type, e.g. C182, whatever
+    its case; of several, the first by its file's name, which the box
+    says, e.g.
+    `The route has SkyDemon's Cessna 182, the first of its 2 aircraft of D-EGRU of type C182: pick yours in SkyDemon if it isn't.`;
+  - else the only one of its model, by its type or its name. One model
+    has the same three digits or more, e.g. a T182 for a C182. Or it is
+    of one maker, by the first letter, with two digits or more of one
+    within the other's, e.g. a `Cessna T182T` for a C82T, or a
+    `Beechcraft Bonanza G36` for a BE36. A name's maker is that of its
+    first word or of its word with the digits: a
+    `Piper PA-31 Navajo Chieftain` is no C310. So a T182 is no C82T by
+    its type, of another first letter, but by a name such as
+    `Cessna T182T`. A name's avionics make no model: three digits or
+    more after a G, e.g. G1000, nor digits after a GTN or GNS, e.g.
+    GTN 650, nor an engine's power, e.g. 180 hp. Never a BE36 for a C182,
+    nor a PA20 for a BE20. The log says why, e.g.
+    `aircraft "Cessna T182T" (D-EGRU), T182 like the plan's C182, of 2 with D-EGRU`;
+  - else the first by its file's name, which the box says, e.g.
+    `The route has SkyDemon's Beechcraft Bonanza, the first of its 2 aircraft of D-EGRU, as none is of type C182: pick yours in SkyDemon if it isn't.`;
 - with that aircraft, the cruise profile of the newest route you saved
   in SkyDemon's Routes folder with it, by its name and registration, as
   SkyDemon tells its aircraft apart, that names one of its profiles, by
@@ -154,7 +164,7 @@ The route holds:
   from scratch, for both routes (not yet confirmed where the tanks'
   defaults differ: SkyDemon may plan another amount then); so the EFB
   app's [Load](efb.md#fuel-and-payload) and the
-  [cockpit set-up](efb.md#cockpit-set-up-at-the-routes-start) have them
+  [cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) have them
   at once. Change them in SkyDemon and save the route there as ever.
   SimBrief's own fuel and payload aren't taken; without the aircraft,
   the route has none;
@@ -194,7 +204,7 @@ Once you move the start or the end of the alternate's route more than
 as it is in a copy you save under another name. An alternate that is
 the departure, e.g. EDDK to EDLN with the alternate EDDK, stays
 withheld while it still ends at EDDK, so to fly back, save the return
-leg in a file of its own.
+route in a file of its own.
 
 The route saved is then the newest one, so SkyDemonConnect hands it to the
 route plugin, the EFB app and the GTN like any route saved in SkyDemon. If

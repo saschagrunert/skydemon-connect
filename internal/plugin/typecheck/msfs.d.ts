@@ -70,7 +70,7 @@ declare global {
     scope: string;
     loader(fms: Fms): FlightPlanRouteLoader;
     altitudes: boolean;
-    ask: ((text: string) => Promise<boolean>) | null;
+    ask: (((text: string) => Promise<boolean>) & { close(): number }) | null;
     elsewhere: boolean;
     totalizer: {
       set(bus: EventBus, gallons: number): string;

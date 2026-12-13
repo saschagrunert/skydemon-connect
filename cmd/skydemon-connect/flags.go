@@ -259,7 +259,7 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 			`"auto" is this PC and every local network (Wi-Fi tablets)`)
 	fs.BoolVar(&c.noAttitude, optNoXATT, false, "don't send XATT attitude messages")
 	fs.BoolVar(&c.noTraffic, optNoTraffic, false,
-		"don't send the aircraft around yours (XTRAFFIC) over UDP")
+		"don't send the aircraft around yours over UDP (XTRAFFIC and GDL90)")
 	fs.BoolVar(&c.noGDL90, optNoGDL90, false,
 		"don't send GDL90 to port "+strconv.Itoa(gdl90.Port)+" of the UDP targets, for EFBs "+
 			"that read it, e.g. SkyDemon's GDL90 Compatible device")

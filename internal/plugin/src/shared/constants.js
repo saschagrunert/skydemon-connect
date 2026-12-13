@@ -158,6 +158,11 @@
   // log, see frequencyList, in at most this many characters, counted as
   // SETUP_DONE_MAX's are, within routeserver's MaxFreqs.
   const FREQS_MAX = 1000;
+  // What the cockpit set-up logged of how it set the cockpit goes to
+  // SkyDemonConnect for the log, see setupNote, in at most this many
+  // characters, counted as SETUP_DONE_MAX's are, within routeserver's
+  // MaxNotes.
+  const SETUP_NOTES_MAX = 1000;
   // Waiting for the avionics' power this long, the cockpit set-up logs
   // what the aircraft's power signals say, see powerSignals: an aircraft
   // of its own electrical system may not tell its avionics' power by

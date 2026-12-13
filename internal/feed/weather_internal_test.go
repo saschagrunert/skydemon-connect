@@ -14,7 +14,6 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
 
 // idUplink is GDL90's Uplink Data message's ID.
@@ -303,8 +302,8 @@ func TestWeatherCountGDL90Off(t *testing.T) {
 	})
 }
 
-// METARs are kept for metarKeep, of their flight only, maxMETARs at most;
-// the log tells as none are left.
+// METARs are kept for metarKeep, of their flight only, fisb.MaxMETARs at
+// most; the log tells as none are left.
 func TestWeatherKept(t *testing.T) {
 	t.Parallel()
 
@@ -358,10 +357,10 @@ func TestWeatherKept(t *testing.T) {
 			t.Errorf("logged %q, want %q", got, want)
 		}
 
-		// The oldest go beyond maxMETARs.
-		many := make([]fisb.METAR, 0, maxMETARs+5)
+		// The oldest go beyond fisb.MaxMETARs.
+		many := make([]fisb.METAR, 0, fisb.MaxMETARs+5)
 
-		for i := range maxMETARs + 5 {
+		for i := range fisb.MaxMETARs + 5 {
 			many = append(many, metars(t, "", fmt.Sprintf("E%03d", i))...)
 			f.SetMETARs(2, many[i:])
 			time.Sleep(time.Second)
@@ -369,11 +368,11 @@ func TestWeatherKept(t *testing.T) {
 
 		f.mu.Lock()
 		_, first := f.weather.metars["E000"]
-		_, last := f.weather.metars[fmt.Sprintf("E%03d", maxMETARs+4)]
+		_, last := f.weather.metars[fmt.Sprintf("E%03d", fisb.MaxMETARs+4)]
 		n := len(f.weather.metars)
 		f.mu.Unlock()
 
-		if n != maxMETARs || first || !last {
+		if n != fisb.MaxMETARs || first || !last {
 			t.Errorf("kept %d, the first %t, the last %t", n, first, last)
 		}
 	})
@@ -440,9 +439,9 @@ func stationAt(msg []byte) (float64, float64) {
 	return lat, lon
 }
 
-// The ground station stays where the own aircraft was as the flight's
-// first uplink went, as the aircraft flies on; a new flight, or a new
-// session, places it anew.
+// The flight's ground station stays where the own aircraft was as the
+// first METAR without a position went from it, see weatherDue, as the
+// aircraft flies on; a new flight, or a new session, places it anew.
 func TestWeatherStationFixed(t *testing.T) {
 	t.Parallel()
 
@@ -614,7 +613,7 @@ func TestWeatherAirports(t *testing.T) {
 
 // An airport's ground station never moves, nor changes its slot: its
 // METAR's next, placed elsewhere or not at all, goes from it too, while
-// others come and go. One dropped, by metarKeep or beyond maxMETARs,
+// others come and go. One dropped, by metarKeep or beyond fisb.MaxMETARs,
 // takes its station with it, whose slot another gets.
 func TestWeatherAirportsFixed(t *testing.T) {
 	t.Parallel()
@@ -682,10 +681,10 @@ func TestWeatherAirportsFixed(t *testing.T) {
 	})
 }
 
-// Beyond maxMETARs, without the own aircraft's position, the oldest go,
-// with their stations: those kept are as many as the slots after the
-// flight's, each in its own, 2 to 31, and their uplinks of a second
-// fewer than the heartbeat counts at most.
+// Beyond fisb.MaxMETARs, without the own aircraft's position, the oldest
+// go, with their stations: those kept are as many as the slots after the
+// flight's, each in its own, 2 to 31, and their uplinks of a second fewer
+// than the heartbeat counts at most.
 func TestWeatherAirportsCapped(t *testing.T) {
 	t.Parallel()
 
@@ -697,8 +696,8 @@ func TestWeatherAirportsCapped(t *testing.T) {
 		time.Sleep(time.Minute)
 
 		// As many as the EFB app sends at most, all placed.
-		many := make([]fisb.METAR, 0, maxMETARs)
-		for i := range maxMETARs {
+		many := make([]fisb.METAR, 0, fisb.MaxMETARs)
+		for i := range fisb.MaxMETARs {
 			many = append(many, placed(t, fmt.Sprintf("E%03d", i), 50+float64(i)/100, 10))
 		}
 
@@ -720,18 +719,18 @@ func TestWeatherAirportsCapped(t *testing.T) {
 		n := len(f.weather.metars)
 		f.mu.Unlock()
 
-		if len(msgs) != maxMETARs || len(slots) != 0 || maxMETARs != fisb.MaxSlot-1 ||
-			edma || n != maxMETARs {
+		if len(msgs) != fisb.MaxMETARs || len(slots) != 0 ||
+			fisb.MaxMETARs != fisb.MaxSlot-flightSlot || edma || n != fisb.MaxMETARs {
 			t.Errorf("%d uplinks, slots %v besides 2 to 31; kept %d, EDMA %t",
 				len(msgs), slots, n, edma)
 		}
 	})
 }
 
-// Beyond maxMETARs, those of the oldest hand-over go first, of one the
-// farthest from the own aircraft first: flying from EDDP to EDMA, whose
-// METAR the last hand-over lacks, EDMA's of the one before stays, the
-// nearby airports of the first two, since passed, go.
+// Beyond fisb.MaxMETARs, those of the oldest hand-over go first, of one
+// the farthest from the own aircraft first: flying from EDDP to EDMA,
+// whose METAR the last hand-over lacks, EDMA's of the one before stays,
+// the nearby airports of the first two, since passed, go.
 func TestWeatherAirportsCappedByAge(t *testing.T) {
 	t.Parallel()
 
@@ -776,7 +775,7 @@ func TestWeatherAirportsCappedByAge(t *testing.T) {
 			return n
 		}
 
-		if len(kept) != maxMETARs || !slices.Contains(kept, "EDMA") ||
+		if len(kept) != fisb.MaxMETARs || !slices.Contains(kept, "EDMA") ||
 			!slices.Contains(kept, "EDDP") || count("R0") != 0 || count("R1") != 8 ||
 			count("R2") != 10 || count("R3") != 10 || slices.Contains(kept, "R1N8") ||
 			slices.Contains(kept, "R1N9") {
@@ -785,10 +784,10 @@ func TestWeatherAirportsCappedByAge(t *testing.T) {
 	})
 }
 
-// Of one hand-over, beyond maxMETARs: with the own aircraft's position,
-// the farthest from it go first, those without one as far as the
-// flight's ground station, while placed; without its position, or as
-// far, the last handed over first.
+// Of one hand-over, beyond fisb.MaxMETARs: with the own aircraft's
+// position, the farthest from it go first, those without one as far as the
+// flight's ground station, while placed; without its position, or as far,
+// the last handed over first.
 func TestWeatherAirportsCapOrder(t *testing.T) {
 	t.Parallel()
 
@@ -849,8 +848,8 @@ func TestWeatherAirportsCapOrder(t *testing.T) {
 				time.Sleep(time.Minute)
 
 				// One more than room is left for.
-				latest := make([]fisb.METAR, 0, maxMETARs)
-				for i := range maxMETARs - len(older) + 1 {
+				latest := make([]fisb.METAR, 0, fisb.MaxMETARs)
+				for i := range fisb.MaxMETARs - len(older) + 1 {
 					station := fmt.Sprintf("L%03d", i)
 					latest = append(latest, placed(t, station, 51+float64(i)/100, 13))
 				}
@@ -862,7 +861,7 @@ func TestWeatherAirportsCapOrder(t *testing.T) {
 				n := len(f.weather.metars)
 				f.mu.Unlock()
 
-				if dropped || n != maxMETARs {
+				if dropped || n != fisb.MaxMETARs {
 					t.Errorf("%s kept %t, %d kept", tc.wantDrop, dropped, n)
 				}
 			})
@@ -879,8 +878,8 @@ func TestWeatherAirportsExpiryOrder(t *testing.T) {
 		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
 		f.SetLive(true)
 
-		all := make([]fisb.METAR, 0, maxMETARs)
-		for i := range maxMETARs {
+		all := make([]fisb.METAR, 0, fisb.MaxMETARs)
+		for i := range fisb.MaxMETARs {
 			all = append(all, placed(t, fmt.Sprintf("E%03d", i), 50+float64(i)/100, 10))
 		}
 
@@ -909,16 +908,6 @@ func TestWeatherAirportsExpiryOrder(t *testing.T) {
 	})
 }
 
-// The feed keeps as many METARs as the route server takes at once, so
-// that none of a hand-over is dropped.
-func TestWeatherKeepsAsManyAsTaken(t *testing.T) {
-	t.Parallel()
-
-	if maxMETARs != routeserver.MaxMETARs {
-		t.Errorf("maxMETARs %d, routeserver.MaxMETARs %d", maxMETARs, routeserver.MaxMETARs)
-	}
-}
-
 // A slot freed goes to another station only once none is left that was
 // never used, the one freed longest ago first.
 func TestWeatherAirportsSlotReuse(t *testing.T) {
@@ -928,8 +917,8 @@ func TestWeatherAirportsSlotReuse(t *testing.T) {
 		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
 		f.SetLive(true)
 
-		all := make([]fisb.METAR, 0, maxMETARs)
-		for i := range maxMETARs {
+		all := make([]fisb.METAR, 0, fisb.MaxMETARs)
+		for i := range fisb.MaxMETARs {
 			all = append(all, placed(t, fmt.Sprintf("E%03d", i), 50+float64(i)/100, 10))
 		}
 
@@ -1035,6 +1024,49 @@ func TestWeatherFromText(t *testing.T) {
 	} {
 		if got := fromText(tc.metars); got != tc.want {
 			t.Errorf("%q, want %q", got, tc.want)
+		}
+	}
+}
+
+// The lines of the sim's METARs, of SetMETARs and SetConnected, are of
+// their own kind: a GDL90 line said before each, logged after it, isn't
+// stale.
+func TestWeatherLinesOfTheirKind(t *testing.T) {
+	t.Parallel()
+
+	f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+	f.SetLive(true)
+
+	said := func(text string) logLine {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		return f.lineLocked(gdl90Kind, text)
+	}
+
+	// A GDL90 line said, then one of the METARs said and logged, then
+	// the GDL90 line logged.
+	before := said("gdl90: before the METARs")
+
+	f.SetMETARs(1, metars(t, "", "EDDP"))
+	f.logGDL90(before)
+
+	before = said("gdl90: before the session")
+
+	f.SetConnected(true)
+	f.logGDL90(before)
+
+	want := []string{
+		"1 METAR of the sim's, as FIS-B uplinks from the flight's ground station: EDDP",
+		"no METARs of the sim's left to send",
+	}
+	if got := weatherLines(logs); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("logged %q, want %q", got, want)
+	}
+
+	for _, line := range []string{"gdl90: before the METARs", "gdl90: before the session"} {
+		if !strings.Contains(logs.String(), line+"\n") {
+			t.Errorf("%q not logged: %q", line, logs.String())
 		}
 	}
 }

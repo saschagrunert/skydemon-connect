@@ -35,13 +35,16 @@
       const avionics = this.avionics.name;
       // fuel follows the fuel on board for the avionics' fuel totalizer,
       // by their binder's event bus, read as it looks: see FuelWatch.
-      // fuelError: the error the look before failed with, "" without.
+      // fuelError: the error the look before failed with, "" without;
+      // fuelLine: the line of its last set in this flight, see lookFuel,
+      // "" for none, or none since the set-up's own.
       /** @type {FuelWatch} */
       this.fuel = new FuelWatch(avionics, this.avionics.totalizer, () => {
         const binder = this.binder;
         return (binder && binder.bus) || null;
       });
       this.fuelError = "";
+      this.fuelLine = "";
       this.watchFuel();
       if (!this.avionics.here) {
         console.log(
@@ -290,13 +293,29 @@
      * Looks at the fuel on board for the totalizer, see FuelWatch.look,
      * in a flight: held while a set-up of the route plugin runs, see
      * setupRuns, which loads the fuel and sets the totalizer itself, and
-     * which a plugin that loads no routes has none of. A look that fails
-     * is logged once for each error in a row, see fuelError.
+     * which a plugin that loads no routes has none of. Its line is in the
+     * unit the route set up last shows fuel in, and takes the place of
+     * the set-up's own of the totalizer in what the EFB app's page shows,
+     * see fuelLine. A look that fails is logged once for each error in a
+     * row, see fuelError.
      */
     lookFuel() {
       try {
         if (inFlight()) {
-          this.fuel.look(this.setupRuns > 0);
+          const setup = this.setup;
+          const told = setup && setup.latest;
+          const line = this.fuel.look(
+            this.setupRuns > 0,
+            told ? shownUnit(told.route) : "",
+          );
+          if (line && setup) {
+            this.fuelLine = line;
+            this.setupDone = withFuelLine(
+              this.setupDone || "",
+              line,
+              this.avionics.name,
+            );
+          }
         }
         this.fuelError = "";
       } catch (e) {
@@ -528,6 +547,7 @@
       this.setup.reset();
       this.setupFor = null;
       this.setupDone = "";
+      this.fuelLine = "";
       this.reason = "";
       this.unreadable = false;
       // Failed requests of the flight before count for nothing, as the

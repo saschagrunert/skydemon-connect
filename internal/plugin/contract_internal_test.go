@@ -133,13 +133,14 @@ func TestScriptsMatchServer(t *testing.T) {
 		}
 	}
 
-	// The departure's frequencies the cockpit set-up looked up, for the
-	// log, from both.
-	re := regexp.MustCompile(
-		`"&` + regexp.QuoteMeta(routeserver.FreqsParam) + `=" \+\s+queryValue\(`)
-	for _, path := range []string{routeScript, efbScript} {
-		if !re.MatchString(script(t, path)) {
-			t.Errorf("%s: no %s through queryValue", path, routeserver.FreqsParam)
+	// The departure's frequencies the cockpit set-up looked up, and what
+	// it logged of how it set the cockpit, for the log, from both.
+	for _, param := range []string{routeserver.FreqsParam, routeserver.NotesParam} {
+		re := regexp.MustCompile(`"&` + regexp.QuoteMeta(param) + `=" \+\s+queryValue\(`)
+		for _, path := range []string{routeScript, efbScript} {
+			if !re.MatchString(script(t, path)) {
+				t.Errorf("%s: no %s through queryValue", path, param)
+			}
 		}
 	}
 }
@@ -298,6 +299,20 @@ func TestFreqsFit(t *testing.T) {
 		if n := number(t, path, "FREQS_MAX"); 3*n > routeserver.MaxFreqs {
 			t.Errorf("%s sends %d characters, the route server takes %d bytes",
 				path, n, routeserver.MaxFreqs)
+		}
+	}
+}
+
+// What a cockpit set-up logged of how it set the cockpit, of
+// SETUP_NOTES_MAX characters at most, as TestSetupDoneFits counts them,
+// fits in what the route server takes.
+func TestNotesFit(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{routeScript, efbScript} {
+		if n := number(t, path, "SETUP_NOTES_MAX"); 3*n > routeserver.MaxNotes {
+			t.Errorf("%s sends %d characters, the route server takes %d bytes",
+				path, n, routeserver.MaxNotes)
 		}
 	}
 }

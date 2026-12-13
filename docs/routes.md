@@ -25,15 +25,15 @@ the [README](../README.md), the [reference](reference.md) and
   [the G1000](avionics.md#the-g1000),
   [the G3000](avionics.md#the-g3000),
   [the G3X Touch](avionics.md#the-g3x-touch),
-  [the TDS GTNXi](avionics.md#tds-gtnxi) and
+  [the TDS GTNXi](avionics.md#the-tds-gtnxi) and
   [other avionics](avionics.md#other-avionics), through the EFB app
 - [The EFB app and the cockpit set-up](efb.md):
   [the EFB app](efb.md#the-efb-app), its
   [fuel and payload](efb.md#fuel-and-payload) and
   [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft), and
-  [the cockpit set-up](efb.md#cockpit-set-up-at-the-routes-start) with
+  [the cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) with
   the [arrival presets](efb.md#arrival-presets) and the check
-  [before take-off](efb.md#before-take-off)
+  [before takeoff](efb.md#before-takeoff)
 - [SimBrief](simbrief.md):
   [importing from SimBrief](simbrief.md#importing-from-simbrief),
   [checking it is the right plan](simbrief.md#checking-it-is-the-right-plan),
@@ -66,7 +66,7 @@ The tray menu names the route handed out, e.g.
 `Route: EDDP-EDAC (route 2 of 3)`, see
 [Tray icon](reference.md#tray-icon).
 
-The [TDS GTNXi](avionics.md#tds-gtnxi) gets the route as a flight plan file, and
+The [TDS GTNXi](avionics.md#the-tds-gtnxi) gets the route as a flight plan file, and
 its points' names as user waypoints, which you import on the GTN. The
 [EFB app](efb.md#the-efb-app) shows it as a pilot log in every aircraft. It
 sends it to [other avionics](avionics.md#other-avionics), e.g. the GNS 430, by
@@ -148,7 +148,7 @@ At the route's start means: on the ground, taxiing or stopped below
 30 kt, within 5 NM of the route's first point. There the G1000, the G3000
 and the G3X Touch load a route by themselves, the EFB app sends it to
 other avionics, the one that loads or sends it
-[sets up the cockpit](efb.md#cockpit-set-up-at-the-routes-start) for it, once
+[sets up the cockpit](efb.md#the-cockpit-set-up-at-the-routes-start) for it, once
 a flight, and of a plan with
 [several landings](#routes-with-several-landings) the route starting
 there is the one handed out. Until MSFS has the aircraft's position,
@@ -304,7 +304,7 @@ In detail:
 
 The [G3000](avionics.md#the-g3000) gets the same altitudes; the
 [G3X Touch](avionics.md#the-g3x-touch) and the
-[TDS GTNXi](avionics.md#tds-gtnxi) get none,
+[TDS GTNXi](avionics.md#the-tds-gtnxi) get none,
 [other avionics](avionics.md#other-avionics) the highest as the cruise
 altitude only, and [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs)
 each point at the altitude of the leg to it.

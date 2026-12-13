@@ -230,8 +230,8 @@ type Namer struct {
 	none report.Changes
 
 	mu sync.Mutex
-	// lastNames are the names logged last.
-	lastNames []route.Name
+	// said are the lines logged last, see logLines.
+	said []string
 }
 
 // NewNamer returns a namer of the fixes of store that waits for them
@@ -373,7 +373,9 @@ func (n *Namer) lists(ctx context.Context) ([Kinds]*Index, bool) {
 }
 
 // names are the names of points by lists, see match, logged unless the
-// same were logged last.
+// same lines were logged last: also the same names anew once what they
+// say of a fix changed, e.g. a VOR's frequency, which the sim's lists
+// have, after the lists kept, which don't.
 func (n *Namer) names(points []route.Point, lists [Kinds]*Index) []route.Name {
 	if empty(lists) {
 		if n.none.Changed("none") {
@@ -395,27 +397,35 @@ func (n *Namer) names(points []route.Point, lists [Kinds]*Index) []route.Name {
 		}
 	}
 
+	lines := logLines(points, matched, twins)
+
 	n.mu.Lock()
-	same := slices.Equal(names, n.lastNames)
-	n.lastNames = names
+	same := slices.Equal(lines, n.said)
+	n.said = lines
 	n.mu.Unlock()
 
 	if !same {
-		n.logNames(points, matched, twins)
+		for _, line := range lines {
+			n.log.Print(line)
+		}
 	}
 
 	return names
 }
 
-// logNames logs the points named by the fixes matched, how far each was,
-// and how many, and the waypoints left out as twins.
-func (n *Namer) logNames(points []route.Point, matched []*found, twins []*Fix) {
-	named := 0
+// logLines are the lines that log the points named by the fixes matched,
+// what each is and how far it was, and how many, and the waypoints left
+// out as twins.
+func logLines(points []route.Point, matched []*found, twins []*Fix) []string {
+	var (
+		lines []string
+		named int
+	)
 
 	for i, f := range matched {
 		if twins[i] != nil {
-			n.log.Printf("route: point %d (%s): the sim's waypoint %q is the twin of its VOR "+
-				"or NDB, left out", i+1, points[i].Type, twins[i].Ident())
+			lines = append(lines, fmt.Sprintf("route: point %d (%s): the sim's waypoint %q is "+
+				"the twin of its VOR or NDB, left out", i+1, points[i].Type, twins[i].Ident()))
 		}
 
 		if f == nil {
@@ -434,14 +444,19 @@ func (n *Namer) logNames(points []route.Point, matched []*found, twins []*Fix) {
 			radio = ", " + radio
 		}
 
-		n.log.Printf("route: point %d (%s) is the sim's %s %q%s%s, %.0f m away",
-			i+1, points[i].Type, f.fix.Station(), f.fix.Ident(), region, radio, f.m)
+		lines = append(
+			lines,
+			fmt.Sprintf("route: point %d (%s) is the sim's %s %q%s%s, %.0f m away",
+				i+1, points[i].Type, f.fix.Station(), f.fix.Ident(), region, radio, f.m),
+		)
 	}
 
 	if named > 0 {
-		n.log.Printf("route: names of %d of %d points from the sim's waypoints, VORs and NDBs",
-			named, len(points))
+		lines = append(lines, fmt.Sprintf("route: names of %d of %d points from the sim's "+
+			"waypoints, VORs and NDBs", named, len(points)))
 	}
+
+	return lines
 }
 
 // orList is words joined by commas and a last "or", e.g. "waypoint, VOR

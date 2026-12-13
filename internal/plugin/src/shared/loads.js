@@ -396,6 +396,25 @@
   };
 
   /**
+   * A fuel amount of route's aircraft profile, in its fuel unit, as
+   * gallons, a volume, as the aircraft check compares the fuel capacity,
+   * see fuelCapacityText, and fullTanks the tanks: kg by SkyDemon's
+   * density of its fuel, the profile's fuelKgPerL, as the sim's fuel
+   * weight may be another fuel's, e.g. Jet A's for a diesel; without
+   * one, by lbsPerGallon, see gallonsOf.
+   * @param {number} amount
+   * @param {ServerRoute} route
+   * @param {number} lbsPerGallon
+   */
+  function profileGallons(amount, route, lbsPerGallon) {
+    const density = route.profile ? Number(route.profile.fuelKgPerL) : NaN;
+    if (route.fuelUnit === "kg" && density > 0) {
+      return amount / density / LITRES_PER_GALLON;
+    }
+    return gallonsOf(amount, route.fuelUnit, lbsPerGallon);
+  }
+
+  /**
    * A fuel amount in unit, a route's fuel unit, "L" or "kg", as gallons,
    * the kg by lbsPerGallon, the aircraft's fuel weight, else Jet A's.
    */
@@ -451,6 +470,16 @@
     return Object.prototype.hasOwnProperty.call(SHOWN_PER_UNIT[unit], shown)
       ? shown
       : unit;
+  }
+
+  /**
+   * An amount of a route's fuel, in its fuel unit, in the unit it shows
+   * fuel in, see shownUnit.
+   * @param {ServerRoute} route
+   */
+  function shownAmount(amount, route) {
+    const unit = route.fuelUnit === "kg" ? "kg" : "L";
+    return amount * SHOWN_PER_UNIT[unit][shownUnit(route)];
   }
 
   /**
@@ -522,12 +551,15 @@
 
   /**
    * How SkyDemon's fuel and payload go into the aircraft:
-   * - fuel: { gallons, capacity, skyDemon, unusable, tanks: [{ simvar,
-   *   gallons }], byName, unmatched, unnamed, assumed, unit, shown,
-   *   lbsPerGallon }, null without fuel planned or tanks, skyDemon and
-   *   unusable the gallons of its profile's capacity and unusable fuel,
-   *   0 without, byName, unmatched and unnamed as fuelByName has them,
-   *   assumed as assumedLitres, unit the route's,
+   * - fuel: { gallons, volume, capacity, skyDemon, unusable,
+   *   unusableShown, kgPerL, tanks: [{ simvar, gallons }], byName,
+   *   unmatched, unnamed, assumed, unit, shown, lbsPerGallon }, null
+   *   without fuel planned or tanks, volume the gallons planned as a
+   *   volume, skyDemon and unusable those of its profile's capacity and
+   *   unusable fuel, 0 without, see profileGallons, unusableShown the
+   *   profile's unusable fuel in the unit shown, see shownAmount, kgPerL
+   *   its fuel's density, 0 without, byName, unmatched and unnamed as
+   *   fuelByName has them, assumed as assumedLitres, unit the route's,
    *   shown the unit it shows fuel in, see shownUnit, and lbsPerGallon
    *   the aircraft's;
    * - noTanks: whether fuel is planned but the aircraft has no tanks;
@@ -726,21 +758,22 @@
         };
       });
     const named = loads.length > 1 ? fuelByName(loads, groups) : {};
-    // The profile's, as gallons as the fuel planned is.
-    const profile = (name) => {
-      const v = gallonsOf(
-        (route.profile && Number(route.profile[name])) || 0,
-        route.fuelUnit,
-        lbsPerGallon,
-      );
+    // The profile's, in its unit, and as gallons as the aircraft check has
+    // them.
+    const own = (name) => {
+      const v = (route.profile && Number(route.profile[name])) || 0;
       return v > 0 ? v : 0;
     };
+    const profile = (name) => profileGallons(own(name), route, lbsPerGallon);
     return {
       fuel: {
         gallons,
+        volume: profileGallons(amount, route, lbsPerGallon),
         capacity,
         skyDemon: profile("fuelCapacity"),
         unusable: profile("fuelUnusable"),
+        unusableShown: shownAmount(own("fuelUnusable"), route),
+        kgPerL: own("fuelKgPerL"),
         tanks: named.tanks || fillTanks(groups, gallons),
         byName: named.byName || null,
         unmatched: named.unmatched || [],
@@ -896,22 +929,58 @@
   /**
    * Whether fuel, of a loadPlan, filled its tanks with what they don't
    * take of it, up to its unusable fuel, where the sim's tanks hold
-   * SkyDemon's usable fuel to all of it, as the aircraft check has it,
-   * see fuelCapacityText: the sim's tanks may hold the usable fuel only,
-   * SkyDemon's all of it, e.g. the C182T's 87 gal of SkyDemon's 92 gal,
-   * 5 gal unusable. Such full tanks are as planned; those of a smaller
-   * aircraft than SkyDemon's aren't.
+   * SkyDemon's usable fuel to all of it, all as volumes, as the aircraft
+   * check has them, see fuelCapacityText and profileGallons: the sim's
+   * tanks may hold the usable fuel only, SkyDemon's all of it, e.g. the
+   * C182T's 87 gal of SkyDemon's 92 gal, 5 gal unusable. Such full tanks
+   * are as planned; those of a smaller aircraft than SkyDemon's aren't.
+   * The tanks must also have spilled some of the sim's gallons: else the
+   * volumes differ only by the two densities, e.g. kg of Jet by
+   * SkyDemon's 0.80 kg/L and the sim's 6.7 lb/gal, of tanks filled in
+   * part.
    */
   function fullTanks(fuel) {
-    const left =
-      fuel.gallons - fuel.tanks.reduce((sum, t) => sum + t.gallons, 0);
+    const placed = fuel.tanks.reduce((sum, t) => sum + t.gallons, 0);
+    const left = fuel.volume - placed;
+    return (
+      capacityAgrees(fuel) &&
+      fuel.gallons - placed > FUEL_TOLERANCE_GAL &&
+      left > FUEL_TOLERANCE_GAL &&
+      left <= fuel.unusable + FUEL_TOLERANCE_GAL
+    );
+  }
+
+  /**
+   * Whether the sim's tanks, of fuel of a loadPlan, hold SkyDemon's usable
+   * fuel to all of it, as volumes, as the aircraft check has them, see
+   * fuelCapacityText: false without SkyDemon's capacity.
+   */
+  function capacityAgrees(fuel) {
     return (
       fuel.skyDemon > 0 &&
       fuel.capacity >=
         (fuel.skyDemon - fuel.unusable) * (1 - CHECK_TOLERANCE) &&
-      fuel.capacity <= fuel.skyDemon * (1 + CHECK_TOLERANCE) &&
-      left > FUEL_TOLERANCE_GAL &&
-      left <= fuel.unusable + FUEL_TOLERANCE_GAL
+      fuel.capacity <= fuel.skyDemon * (1 + CHECK_TOLERANCE)
+    );
+  }
+
+  /**
+   * Whether fuel, of a loadPlan, by mass, fills its tanks with some of the
+   * sim's gallons left over, yet fits them as a volume, by SkyDemon's
+   * density of its fuel, see profileGallons, as the aircraft check has
+   * them: the sim's fuel is the lighter, e.g. Jet A's 6.7 lb/gal for
+   * SkyDemon's diesel of 0.84 kg/L. Such full tanks hold all SkyDemon
+   * plans, where they agree with its capacity, see capacityAgrees, and it
+   * plans no more than that; fullTanks those that hold all but some of
+   * its unusable fuel.
+   */
+  function fitsTanks(fuel) {
+    const placed = fuel.tanks.reduce((sum, t) => sum + t.gallons, 0);
+    return (
+      capacityAgrees(fuel) &&
+      fuel.gallons - placed > FUEL_TOLERANCE_GAL &&
+      fuel.volume <= placed + FUEL_TOLERANCE_GAL &&
+      fuel.volume <= fuel.skyDemon + FUEL_TOLERANCE_GAL
     );
   }
 
@@ -1010,26 +1079,56 @@
             fuel(set) +
             " set: it may manage its fuel itself",
         );
-      } else if (fullTanks(plan.fuel)) {
-        // SkyDemon's less its unusable fuel where that is what the tanks
-        // hold; else, short of SkyDemon's full, more than they hold by no
-        // more than it.
-        const plain = (gallons) =>
-          fuelText(gallons, plan.fuel.shown, plan.fuel.lbsPerGallon, false);
-        const less =
-          Math.abs(plan.fuel.gallons - plan.fuel.unusable - set) <=
-          FUEL_TOLERANCE_GAL;
-        out.push(
-          "fuel " +
-            fuel(set) +
-            ", full: SkyDemon's " +
-            plain(plan.fuel.gallons) +
-            (less
-              ? " less its " + plain(plan.fuel.unusable) + " unusable"
-              : ", more than they hold by no more than its " +
-                plain(plan.fuel.unusable) +
-                " unusable"),
+      } else if (fullTanks(plan.fuel) || fitsTanks(plan.fuel)) {
+        // SkyDemon's by its own figures, by mass with their volumes, by its
+        // density, after them: the volumes add up, the kg of the two
+        // densities may not.
+        const shown = plan.fuel.shown;
+        const skyDemons = (amount, gallons) =>
+          withFuelUnit(
+            amount.toFixed(1),
+            shown,
+            plan.fuel.unit === "kg" ? gallonsNote(gallons, shown, "") : [],
+          );
+        const planned = fuelIn(
+          plan.fuel.gallons,
+          shown,
+          plan.fuel.lbsPerGallon,
         );
+        const unusable = skyDemons(plan.fuel.unusableShown, plan.fuel.unusable);
+        // All of SkyDemon's fuel where the tanks hold it as a volume;
+        // else its less its unusable fuel where that is what they hold;
+        // else, short of SkyDemon's full, more than they hold by no more
+        // than it.
+        let why;
+        if (fitsTanks(plan.fuel)) {
+          why =
+            "SkyDemon's " +
+            withFuelUnit(planned.toFixed(1), shown, []) +
+            " is " +
+            plan.fuel.volume.toFixed(1) +
+            " gal by its " +
+            plan.fuel.kgPerL.toFixed(2) +
+            " kg/L";
+        } else if (
+          Math.abs(plan.fuel.volume - plan.fuel.unusable - set) <=
+          FUEL_TOLERANCE_GAL
+        ) {
+          why =
+            "SkyDemon's " +
+            skyDemons(planned, plan.fuel.volume) +
+            " less its " +
+            unusable +
+            " unusable";
+        } else {
+          why =
+            "SkyDemon's " +
+            skyDemons(planned, plan.fuel.volume) +
+            ", more than they hold by no more than its " +
+            unusable +
+            " unusable";
+        }
+        out.push("fuel " + fuel(set) + ", full: " + why);
       } else if (plan.fuel.gallons > plan.fuel.capacity + FUEL_TOLERANCE_GAL) {
         ok = false;
         out.push(

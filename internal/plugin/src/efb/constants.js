@@ -45,6 +45,10 @@
   const WEATHER_SEARCH = 50;
   const WEATHER_LOOKUPS = 30;
   const WEATHER_ROUND_MS = 60000;
+  // The least of the round left for the search nearby: one that has no
+  // answer within what is left fails, and a search session, which the
+  // SDK can't end, would go with it.
+  const WEATHER_NEARBY_MIN_MS = 1000;
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.

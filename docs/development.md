@@ -60,7 +60,8 @@ wiring of the packages below into the tray's run and the console's.
   anchors as GitHub renders them, for the tests that check every
   relative link, and the anchors the workflows and the code point at.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
-- `internal/feed`: sends the newest position to the outputs, and tells
+- `internal/feed`: sends the newest position to the outputs, keeps the
+  sim's METARs the EFB app hands over and sends them as FIS-B, and tells
   its status.
 - `internal/fetch`: the HTTP client and GET the web clients share,
   GitHub's too.
@@ -69,14 +70,14 @@ wiring of the packages below into the tray's run and the console's.
   folder held, through an `os.Root` of it, so that no name or link leads
   out of it, except where WriteNew puts its new file in place on Windows,
   by path, once the folder was found still to be the one held.
+- `internal/fisb`: the sim's METARs as FIS-B, the weather of ADS-B
+  receivers, for GDL90's Uplink Data messages.
 - `internal/flightplan`: reads and writes SkyDemon's `.flightplan`
   files, and knows SkyDemon's Aircraft and Waypoints folders beside
   Routes.
 - `internal/foreflight`: the ForeFlight simulator messages SkyDemon reads.
 - `internal/forms`: fills in VATSIM's flight plan form and SimBrief's
   dispatch page.
-- `internal/fisb`: the sim's METARs as FIS-B, the weather of ADS-B
-  receivers, for GDL90's Uplink Data messages.
 - `internal/gdl90`: the GDL90 messages of the own aircraft, the traffic
   and the weather.
 - `internal/geonames`: names SkyDemon's towns from GeoNames.
@@ -163,6 +164,7 @@ gives the same exe everywhere; CI installs that one, which
 | `make test-js`           | checks the plugin's scripts are up to date (with Go), checks them with node and runs their tests   | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
 | `make lint`              | runs the pinned golangci-lint, for the host and Windows                                            | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | Go, curl and tar (Windows' own tar on Windows)                                   |
+| `make format-go`         | formats the Go code with the pinned golangci-lint                                                  | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make lint-js`           | checks the plugin's JavaScript, its tests and the screenshots' scripts with ESLint                 | podman                                                                           |
 | `make typecheck-js`      | checks the plugin's scripts against the MSFS SDK's typings, tsc                                    | podman                                                                           |
 | `make actionlint`        | checks the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck | Go, curl and tar (Windows' own tar on Windows)                                   |
@@ -228,7 +230,7 @@ as high as it is, at each width the state names, 936 px, the tablet's app
 area in portrait, or 1280 px, a wide window, on the EFB's background, at
 twice the pixels, as `<state>-<width>.png`. A state runs what the app does
 where it can: the cockpit set-up by its key events, the tracker tick by
-tick as the aircraft moves, the check before take-off. It runs in the
+tick as the aircraft moves, the check before takeoff. It runs in the
 linux/amd64 build of Playwright's image, which
 `tools/playwright/Containerfile` pins by digest, with the Playwright of
 `tools/js`, and every text is in the Inter of `fonts/`, so that no system
@@ -276,6 +278,9 @@ embeds them, and node, ESLint, Prettier and `make typecheck-js` check
 them; the fragments, indented as in the scripts and no scripts on their
 own, are left out (`.prettierignore`, `eslint.config.mjs`). Should
 `make format` change a script, make the same change in its fragment.
+The tests' coverage for Codecov, of `make test-js JS_COVERAGE=1`, is of
+the fragments: genscripts puts the scripts' coverage onto them, of a
+shared one the better of its two copies.
 
 `make typecheck-js` runs tsc, with `checkJs`, on the two scripts, against
 the typings Working Title publishes on npm of the avionics framework the

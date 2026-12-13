@@ -5,7 +5,6 @@ import (
 	"net/netip"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
@@ -120,7 +119,7 @@ func TestUDPTargetsNamedByRefresh(t *testing.T) {
 	}
 
 	host := netip.MustParseAddrPort("127.0.0.1:4000")
-	if !slices.Contains(resolved(t, spec.Resolver(testutil.Log(t))), host) {
+	if !slices.Contains(testutil.Resolved(t, spec.Resolver(testutil.Log(t)).Refresh), host) {
 		t.Skip("localhost doesn't resolve to 127.0.0.1 on this system")
 	}
 
@@ -172,7 +171,7 @@ func TestUDPTargetsChangeKeepsHostNames(t *testing.T) {
 
 	r := spec.Resolver(testutil.Log(t))
 
-	looked := resolved(t, r)
+	looked := testutil.Resolved(t, r.Refresh)
 	if len(looked) == 0 {
 		t.Skip("localhost doesn't resolve on this system")
 	}
@@ -199,25 +198,4 @@ func TestUDPTargetsChangeKeepsHostNames(t *testing.T) {
 	if len(sets) != 2 || !slices.Equal(sets[1], looked) {
 		t.Errorf("applied again: sets %v, want %v kept", sets, looked)
 	}
-}
-
-// resolved is the destinations r's refresh sets first, with the host
-// names looked up.
-func resolved(t *testing.T, r *targets.Resolver) targets.List {
-	t.Helper()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	var got targets.List
-
-	// An invalid address, which no destination is, so that the first
-	// result differs and is set.
-	r.Refresh(ctx, time.Hour, targets.List{{}}, func(l []netip.AddrPort) {
-		got = l
-
-		cancel()
-	})
-
-	return got
 }

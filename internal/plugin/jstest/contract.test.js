@@ -11,7 +11,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { load, simVar, quietConsole } = require("./load.js");
+const { load, simVar, quietConsole, settle } = require("./load.js");
 
 // Keys sent that neither script reads, by their paths: none, as the route
 // server sends none such.
@@ -165,13 +165,6 @@ function someTimers(now) {
       clock.on && now.includes(ms) ? setImmediate(fn) : null,
     clearTimeout: (t) => t && clearImmediate(t),
   };
-}
-
-/** Lets the promises and the timers that fire on their own run. */
-async function settle() {
-  for (let i = 0; i < 30; i++) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
 }
 
 // The sim: a Cessna on the ground at the route's start, its engine

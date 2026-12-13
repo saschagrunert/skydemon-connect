@@ -67,7 +67,13 @@
       // An answer to a request asked before a tap on the switch was done
       // doesn't take it back: see takeSetup.
       const switched = this.setupSwitch.version;
-      const asked = await askServer(this.routeUrl());
+      // What the set-up logged goes with it, kept for the next where
+      // SkyDemonConnect doesn't answer: see setupNote.
+      const notes = takeNotes();
+      const asked = await askServer(this.routeUrl(notes));
+      if (!asked.resp) {
+        keepNotes(notes, true);
+      }
       const firstAsk = this.firstAsk;
       this.firstAsk = false;
       // The flight was left meanwhile: the next poll says so.

@@ -341,6 +341,12 @@ type GroundStation struct {
 // the slot ID's 5 bits hold.
 const MaxSlot = 31
 
+// MaxMETARs is the most METARs a feed sends, each from its airport's
+// GroundStation, in a slot of its own after slot 1, which is the flight's
+// station's, for those without a place: an uplink a second each, which
+// a heartbeat counts.
+const MaxMETARs = MaxSlot - 1
+
 // The UAT-specific header's fields: 23 bits of latitude and 24 of
 // longitude, each of 360/2^24 degrees, a ground station that is
 // positioned, coupled to UTC, with valid application data, in its slot of

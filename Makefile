@@ -414,7 +414,9 @@ test-go: ## Run the Go tests with the race detector and coverage
 # the PATH; NODE='$(NODE_IN_IMAGE)' runs the one of the pinned node image
 # instead, without a network, as CI's js job does. JS_COVERAGE=1 also
 # writes the coverage of the package's scripts to build/js-lcov.info, for
-# Codecov.
+# Codecov, put onto their fragments in internal/plugin/src by go, see
+# genscripts: else a shared fragment's lines would read as covered in one
+# script and not in the other.
 NODE ?= node
 NODE_IN_IMAGE = $(CONTAINER_RUNTIME) run --rm --network none -v "$(CURDIR)":/w:z -w /w \
 	$(CONTAINER_USER) --entrypoint node $(NODE_IMAGE_CHECKED)
@@ -426,27 +428,37 @@ JS_COVERAGE_FLAGS = --experimental-test-coverage \
 	--test-reporter=spec --test-reporter-destination=stdout \
 	--test-reporter=lcov --test-reporter-destination=$(BUILD_DIR)/js-lcov.info
 # NO_NODE is what test-js says without its node, before make test's Go
-# tests run.
+# tests run; NO_GO_COVERAGE what it says of JS_COVERAGE without go.
 NO_NODE = $(firstword $(NODE)) not found: install Node.js, or run \
 	make test-js NODE='\$$(NODE_IN_IMAGE)' with podman (or CONTAINER_RUNTIME=docker)
+NO_GO_COVERAGE = $(firstword $(GO)) not found: JS_COVERAGE puts the coverage onto \
+	internal/plugin/src with it; install Go, or run make test-js without JS_COVERAGE
 
 # The tests load the scripts of the package, which go generate makes of
 # internal/plugin/src: test-js first checks that they are up to date, so
 # that a fragment edited without go generate fails here, not after the
 # tests passed on the scripts before it, also in CI's js job, which sets
 # up go.mod's Go for it. Without go, it says so, and test-go's run of the
-# same test checks it.
+# same test checks it. go test passes when no test matches -run: a renamed
+# test would check nothing, so its PASS line must be there. JS_COVERAGE
+# needs go, to put the coverage onto the fragments: without, it says so
+# before the tests run.
 .PHONY: test-js
 test-js: ## Check the plugin's JavaScript and run its unit tests (needs node)
 	@command -v $(firstword $(NODE)) >/dev/null || { echo "ERROR: $(NO_NODE)" >&2; exit 1; }
+	@$(if $(JS_COVERAGE),command -v $(firstword $(GO)) >/dev/null || { echo "ERROR: $(NO_GO_COVERAGE)" >&2; exit 1; })
 	$(if $(JS_FILES),,$(error no plugin JavaScript found, e.g. with Windows' find first on the PATH))
 	$(if $(JS_TESTS),,$(error no JavaScript tests found in internal/plugin/jstest))
 	@if command -v $(firstword $(GO)) >/dev/null; then \
-		$(HOST_GO) test -count=1 -run '^TestScriptsUpToDate$$' ./internal/plugin/genscripts; \
+		out=$$($(HOST_GO) test -count=1 -run '^TestScriptsUpToDate$$' -v ./internal/plugin/genscripts); \
+		status=$$?; printf '%s\n' "$$out"; [ "$$status" -eq 0 ] || exit "$$status"; \
+		printf '%s\n' "$$out" | grep -q -- '--- PASS: TestScriptsUpToDate' || \
+			{ echo "ERROR: TestScriptsUpToDate didn't run" >&2; exit 1; }; \
 	else echo "$(firstword $(GO)) not found: the scripts aren't checked against internal/plugin/src"; fi
 	@set -e; for f in $(JS_FILES); do echo "node --check $$f"; $(NODE) --check "$$f"; done
 	@$(if $(JS_COVERAGE),mkdir -p $(BUILD_DIR))
 	$(NODE) --test $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
+	$(if $(JS_COVERAGE),$(HOST_GO) run ./internal/plugin/genscripts -lcov $(BUILD_DIR)/js-lcov.info)
 
 .PHONY: demo
 demo: ## Fly the demo circle in a console (sends to this PC and the local networks, ports 49002 and 4000, GDL90)
@@ -469,6 +481,12 @@ lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Run golangci-lint for the hos
 golangci-lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Check the pinned golangci-lint, and the Go code's formatting with it
 	$(GOLANGCI_LINT) version
 	$(GOLANGCI_LINT) fmt --diff ./...
+
+# The Go code formatted by the pinned golangci-lint's formatters, as make
+# golangci-lint checks it: gofmt of another Go may align it otherwise.
+.PHONY: format-go
+format-go: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Format the Go code with the pinned golangci-lint's formatters
+	$(GOLANGCI_LINT) fmt ./...
 
 # Windows releases are zips, see unpack.
 $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):

@@ -79,8 +79,8 @@ func TestKindString(t *testing.T) {
 }
 
 // A VOR with what it sends, as the sim's list says, is named for the log
-// by it, with its frequency: a DME without a VOR's signal as one. Of a
-// VOR of a file, and of another kind, none is known.
+// by it, with its frequency within the VORs' band: a DME without a VOR's
+// signal as one. Of a VOR of a file, and of another kind, none is known.
 func TestStation(t *testing.T) {
 	t.Parallel()
 
@@ -123,8 +123,28 @@ func TestStation(t *testing.T) {
 			hz: 655_355_000, station: "DME",
 		},
 		{
+			name: "lowest", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
+			hz: 108_000_000, station: "VOR", radio: "108.00 MHz",
+		},
+		{
 			name: "highest", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
-			hz: 655_349_999, station: "VOR", radio: "655.35 MHz",
+			hz: 117_950_000, station: "VOR", radio: "117.95 MHz",
+		},
+		{
+			name: "above the band", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
+			hz: 117_995_000, station: "VOR",
+		},
+		{
+			name: "below the band", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
+			hz: 107_950_000, station: "VOR",
+		},
+		{
+			name: "in kHz", kind: simfixes.VOR, known: true, hz: 114_700, station: "VOR",
+			radio: "no signal",
+		},
+		{
+			name: "far too high", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
+			hz: 655_349_999, station: "VOR",
 		},
 		{
 			name: "an NDB", kind: simfixes.NDB, known: true, signal: simfixes.SignalDME,

@@ -40,6 +40,24 @@ const (
 	MaxFreqs   = 3072
 )
 
+// NotesParam is what a plugin's cockpit set-up logged of how it set the
+// cockpit, one line each, as text, in its requests for the route, for
+// the log only, see logNotes: how it stepped the autopilot's altitude,
+// what the aircraft holds of it where not taken, and the fuel watch's
+// sets of the fuel totalizer, which the instrument's console, MSFS's
+// developer mode's, has else only. A plugin sends each once, with the
+// next request that SkyDemonConnect answers: at most MaxNotes bytes are
+// taken.
+const (
+	NotesParam = "notes"
+	MaxNotes   = 3072
+)
+
+// maxNoteLines is how many lines of NotesParam are logged at most within
+// setupLogWindow, of each client: a set-up logs a few, but any MSFS
+// package could send others with each request.
+const maxNoteLines = 100
+
 // SetupStateParam is what the route plugin's cockpit set-up does while it
 // hasn't done it, as text, in its requests for the route, e.g. that it
 // waits for the avionics' power or why it didn't set up, see

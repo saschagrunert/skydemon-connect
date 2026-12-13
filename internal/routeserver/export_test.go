@@ -79,13 +79,14 @@ func (s *Server) RunOn(ctx context.Context, addr string) error {
 	return s.Serve(ctx, listener)
 }
 
-// MaxSetupStates and MaxEFBPauses are how often what the plugins tell of
-// themselves is logged at most, and EFBQuietFor how long the EFB app may
-// not ask before it is, for their test.
+// MaxSetupStates, MaxEFBPauses and MaxNoteLines are how often what the
+// plugins tell of themselves is logged at most, and EFBQuietFor how long
+// the EFB app may not ask before it is, for their test.
 const (
 	MaxSetupStates = maxSetupStates
 	MaxEFBPauses   = maxEFBPauses
 	EFBQuietFor    = efbQuietFor
+	MaxNoteLines   = maxNoteLines
 )
 
 // CheckEFB is checkEFB, for its test.

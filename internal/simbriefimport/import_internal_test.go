@@ -620,15 +620,17 @@ func TestSimBriefImportAircraftModel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, typ := range []string{"C182", "C82T"} {
+	// A C82T and a T182 start with other letters, as of other makers:
+	// of one model by the name, a Cessna's, only.
+	for typ, like := range map[string]string{"C182": "T182", "C82T": `named "Cessna T182T"`} {
 		plan.Registration, plan.AircraftType = "D-EGRU", typ
 
 		text, isErr := imp.s.now(t.Context())
 		if want := " SID NVO1A (runway 14L). The route has SkyDemon's Cessna T182T, of its 2 " +
 			"aircraft of D-EGRU the one like SimBrief's " + typ + ": pick yours in SkyDemon " +
 			"if it isn't."; isErr || !strings.Contains(text, want) ||
-			!strings.Contains(out.String(), `aircraft "Cessna T182T" (D-EGRU), T182 like the `+
-				`plan's `+typ+`, of 2 with D-EGRU, saved as`) {
+			!strings.Contains(out.String(), `aircraft "Cessna T182T" (D-EGRU), `+like+` like `+
+				`the plan's `+typ+`, of 2 with D-EGRU, saved as`) {
 			t.Errorf("%s: %q, want %q\n%s", typ, text, want, out)
 		}
 
@@ -661,6 +663,37 @@ func TestSimBriefImportAircraftModel(t *testing.T) {
 	}
 }
 
+// Of SkyDemon's aircraft of the plan's registration, several of its type,
+// e.g. a profile for each of MSFS's variants of it, the first by its
+// file's name is the route's, and the box and the log say so.
+func TestSimBriefImportAircraftOfTypes(t *testing.T) {
+	t.Parallel()
+
+	imp := newTypeImport(t)
+	plan, out := imp.plan, imp.out
+
+	err := os.WriteFile(filepath.Join(imp.aircraft, "Cessna 182 G1000 (D-EGRU).aircraft"),
+		[]byte(`<Aircraft Name="Cessna 182 G1000" Registration="D-EGRU" Type="C182" />`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plan.Registration, plan.AircraftType = "D-EGRU", "C182"
+
+	text, isErr := imp.s.now(t.Context())
+	if want := " SID NVO1A (runway 14L). The route has SkyDemon's Cessna 182, the first of its " +
+		"2 aircraft of D-EGRU of type C182: pick yours in SkyDemon if it isn't."; isErr ||
+		!strings.Contains(text, want) ||
+		!strings.Contains(out.String(), `aircraft "Cessna 182" (D-EGRU), the first by its `+
+			`file's name of 2 of type C182, of 3 with D-EGRU, saved as`) {
+		t.Errorf("%q, want %q\n%s", text, want, out)
+	}
+
+	if r := imp.saved(t, "two of the type")[0]; r.Aircraft.Name != "Cessna 182" {
+		t.Errorf("route %+v", r)
+	}
+}
+
 // A record that can't be written doesn't keep an import from replacing
 // the file the import before wrote.
 func TestSimBriefImportUnrecorded(t *testing.T) {
@@ -685,8 +718,8 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 		text, isErr := s.now(t.Context())
 		if isErr || text != fmt.Sprintf(savedText, "EDDK–EDLN", "SimBrief.flightplan")+
 			testNoAircraftText+servedText ||
-			!slices.Equal(files(t, routes), []string{"SimBrief.flightplan"}) {
-			t.Errorf("%q, %v, %v", text, isErr, files(t, routes))
+			!slices.Equal(testutil.Files(t, routes), []string{"SimBrief.flightplan"}) {
+			t.Errorf("%q, %v, %v", text, isErr, testutil.Files(t, routes))
 		}
 	}
 
@@ -963,7 +996,7 @@ func TestSimBriefImportBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	readOnly(t, routes)
+	testutil.ReadOnly(t, routes)
 
 	text, isErr := s.now(t.Context())
 	if !isErr || !strings.HasPrefix(text, "Couldn't save the plan to SkyDemon's Routes folder: ") ||

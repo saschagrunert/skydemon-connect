@@ -420,3 +420,81 @@ func TestGDL90TrafficReport(t *testing.T) {
 		t.Errorf("slow: trafficReport = %+v", r)
 	}
 }
+
+// Lines said under the feed's lock and logged after it come in the order
+// said: one said before another of its kind already logged is stale, and
+// dropped, one of another kind isn't.
+func TestLogLinesInOrder(t *testing.T) {
+	t.Parallel()
+
+	f, logs := newFeed(Outputs{})
+
+	f.mu.Lock()
+	stale := f.lineLocked(weatherKind, "gdl90: weather: no METARs of the sim's left to send")
+	gdl := f.lineLocked(gdl90Kind, "gdl90: GDL90 off")
+	latest := f.lineLocked(weatherKind, "gdl90: weather: 1 METAR of the sim's")
+	none := f.lineLocked(weatherKind, "")
+	f.mu.Unlock()
+
+	f.logGDL90(latest)
+	f.logGDL90(none)
+	f.logGDL90(stale)
+	f.logGDL90(gdl)
+
+	want := "gdl90: weather: 1 METAR of the sim's\ngdl90: GDL90 off\n"
+	if got := logs.String(); got != want {
+		t.Errorf("logged %q, want %q", got, want)
+	}
+}
+
+// Each call that says a line for the log says it as of its kind: one of
+// the other kind would drop a newer line of that kind, or let a stale one
+// of its own through.
+func TestLogLineKinds(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f.SetLive(true)
+
+		logged := func(kind lineKind) uint64 {
+			f.logMu.Lock()
+			defer f.logMu.Unlock()
+
+			return f.logged[kind]
+		}
+		said := func() uint64 {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+
+			return f.lines
+		}
+
+		for _, tc := range []struct {
+			name string
+			kind lineKind
+			do   func()
+		}{
+			{"SetGDL90", gdl90Kind, func() { f.SetGDL90(true) }},
+			{"SetTargets", gdl90Kind, func() { f.SetTargets([]netip.AddrPort{gdlTarget(1)}, nil) }},
+			{"SetMETARs", weatherKind, func() { f.SetMETARs(1, metars(t, "", "EDDP")) }},
+			{"weatherDue", weatherKind, func() {
+				time.Sleep(3 * time.Hour)
+				f.weatherDue(51, 12, time.Now())
+			}},
+		} {
+			other := logged(lineKinds - 1 - tc.kind)
+			before := logs.String()
+
+			tc.do()
+
+			if logs.String() == before {
+				t.Fatalf("%s logged nothing", tc.name)
+			}
+
+			if logged(tc.kind) != said() || logged(lineKinds-1-tc.kind) != other {
+				t.Errorf("%s: its line not logged as of its kind", tc.name)
+			}
+		}
+	})
+}
