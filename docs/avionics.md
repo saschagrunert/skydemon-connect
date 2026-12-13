@@ -112,9 +112,12 @@ plugin to use.
 In aircraft with Working Title's G3X Touch of MSFS 2024, the route goes to
 it as to the [G1000](#the-g1000), but without altitudes, unless the G3X
 Touch can fly the flight plan of another navigator, e.g. a GNS 430 or a
-GTN, or its configuration doesn't say: the plugin then does nothing, and
-the [EFB app](#other-avionics) sends the route to the aircraft's
-avionics, as without the plugin. What differs:
+GTN, or its configuration doesn't say: the plugin then only sets the
+G3X Touch's
+[fuel totalizer](efb.md#cockpit-set-up-at-the-routes-start), once as it
+starts at none and as the fuel on board changes on the ground, and the
+[EFB app](#other-avionics) sends the route to the aircraft's avionics,
+as without the plugin. What differs:
 
 - The plugin runs in the first display, the only one or usually the
   PFD. That display shows what the G1000's MFD says, and it asks in the

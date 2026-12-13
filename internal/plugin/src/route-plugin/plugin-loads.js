@@ -345,11 +345,13 @@
      * pollUrl; once more at each read again where a value changed a
      * while later, see CockpitSetup.recheck, which comes in its flight
      * only: on the MFD only where its summary changed. Of a flight left
-     * meanwhile, nothing: the next one's set-up tells its own.
+     * meanwhile, nothing: the next one's set-up tells its own. Counted in
+     * setupRuns until it came to it.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
       const flight = this.flight;
+      this.setupRuns++;
       return trying
         .then((told) => {
           if (!told || this.flight !== flight) {
@@ -379,6 +381,9 @@
           console.error(
             "[SkyDemonConnect] cockpit not set up: " + errorText(e),
           );
+        })
+        .then(() => {
+          this.setupRuns--;
         });
     }
 

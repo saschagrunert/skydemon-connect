@@ -103,9 +103,15 @@
    *   EFB's, in another instrument, whose changes to the flight plan the
    *   loads wait for too: see idle;
    * - totalizer, their fuel totalizer: set(bus, gallons) sets its fuel
-   *   remaining by their event bus, see g1000Totalizer and
-   *   garminTotalizer, to gallons(), the fuel on board as their own
-   *   figure has it, see fuelTotal and usableFuel, which what names.
+   *   remaining by their event bus, see g1000Totalizer, garminTotalizer
+   *   and g3000Totalizer, to gallons(), the fuel on board as their own
+   *   figure has it, see fuelTotal and usableFuel, which what names, and
+   *   returns what it set, e.g. "fuel totalizer"; here, whether this
+   *   instrument follows the fuel on board for it, see FuelWatch, also
+   *   where it loads no routes, e.g. a G3X Touch with an external
+   *   navigator; none, whether it starts at none; power, the topic of
+   *   their power, each power-on of which sets it back to none, "" for
+   *   none.
    * @returns {Avionics | null}
    */
   function avionicsOf(binder) {
@@ -119,15 +125,16 @@
       /** @type {G3000GtcPluginBinder} */
       const g3000 = b;
       const gtc = g3000.gtcService;
+      // The GTC that controls the MFD, whose flight plan it is, on the
+      // left: of two horizontal ones, as in the TBM 930, the pilot's; of
+      // four vertical ones, the left of the MFD's two. Its MFD loads the
+      // EFB's routes, which the GTC's flight planner and facility
+      // repository are synced with.
+      const left = !!gtc.hasMfdMode && gtc.displayPaneControlIndex === 1;
       return {
         name: "G3000",
         client: "g3000",
-        // The GTC that controls the MFD, whose flight plan it is, on the
-        // left: of two horizontal ones, as in the TBM 930, the pilot's; of
-        // four vertical ones, the left of the MFD's two. Its MFD loads the
-        // EFB's routes, which the GTC's flight planner and facility
-        // repository are synced with.
-        here: !!gtc.hasMfdMode && gtc.displayPaneControlIndex === 1,
+        here: left,
         why: "",
         loads: hasGarminLoader,
         fms: (bb) => /** @type {G3000GtcPluginBinder} */ (bb).fms,
@@ -139,10 +146,15 @@
           () => gtcStack(gtc),
         ),
         elsewhere: true,
+        // Its fuel on board for its weights too, where the framework has
+        // its setting, see g3000Totalizer.
         totalizer: {
-          set: garminTotalizer,
+          set: g3000Totalizer,
           gallons: usableFuel,
           what: "the usable fuel on board",
+          here: left,
+          none: true,
+          power: "avionics_global_power",
         },
       };
     }
@@ -183,10 +195,15 @@
         altitudes: false,
         ask: dialogAsker(() => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)),
         elsewhere: false,
+        // Of the first display, also with an external navigator, whose
+        // cockpit the EFB app sets up.
         totalizer: {
           set: garminTotalizer,
           gallons: usableFuel,
           what: "the usable fuel on board",
+          here: !!touch.fms.internalFms.isPrimary,
+          none: true,
+          power: "",
         },
       };
     }
@@ -222,6 +239,9 @@
         set: g1000Totalizer,
         gallons: fuelTotal,
         what: "the fuel on board",
+        here: true,
+        none: false,
+        power: "",
       },
     };
   }
@@ -236,6 +256,7 @@
    * later doesn't take it again.
    * @param {EventBus} bus
    * @param {number} gallons
+   * @returns {string} what it set
    */
   function g1000Totalizer(bus, gallons) {
     bus.pub(
@@ -244,6 +265,7 @@
       true,
       false,
     );
+    return "fuel totalizer";
   }
 
   /**
@@ -251,13 +273,47 @@
    * Touch, to gallons remaining, by the command their own pages send it,
    * which counts the fuel used from 0 again: theirs starts at none, and
    * the G3000's again with each power-on of its avionics. Only the
-   * totalizer: the G3000's fuel on board for its weights, a setting of
-   * its own, stays as it is. Synced and not cached, as g1000Totalizer.
+   * totalizer: see g3000Totalizer for the G3000's fuel on board. Synced
+   * and not cached, as g1000Totalizer.
    * @param {EventBus} bus
    * @param {number} gallons
+   * @returns {string} what it set
    */
   function garminTotalizer(bus, gallons) {
     bus.pub("fuel_totalizer_set_remaining", gallons, true, false);
+    return "fuel totalizer";
+  }
+
+  /**
+   * Sets the G3000's fuel totalizer, see garminTotalizer, to gallons,
+   * then its fuel on board for its weights, its Weight and Fuel page's
+   * FOB, the user setting weightFuelInitialFob of g3000WeightFuel, where
+   * the framework has it, as its Weight and Balance page's FOB SYNC sets
+   * both: the usable gallons in pounds by G3000_LBS_PER_GALLON, by which
+   * the MFD counts the totalizer's fuel remaining in pounds for its
+   * weights. A fuel on board that fails to set is logged, the totalizer
+   * set all the same, which alone it returns then. Each power-on of its
+   * avionics sets both back to none.
+   * @param {EventBus} bus
+   * @param {number} gallons
+   * @returns {string} what it set
+   */
+  function g3000Totalizer(bus, gallons) {
+    const set = garminTotalizer(bus, gallons);
+    if (!g3000WeightFuel) {
+      return set;
+    }
+    try {
+      g3000WeightFuel.getManager(bus).getSetting("weightFuelInitialFob").value =
+        gallons * G3000_LBS_PER_GALLON;
+      return set + " and fuel on board";
+    } catch (e) {
+      console.error(
+        "[SkyDemonConnect] G3000 fuel on board not set, its fuel totalizer is: " +
+          errorText(e),
+      );
+      return set;
+    }
   }
 
   /**

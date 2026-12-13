@@ -33,6 +33,16 @@
         return;
       }
       const avionics = this.avionics.name;
+      // fuel follows the fuel on board for the avionics' fuel totalizer,
+      // by their binder's event bus, read as it looks: see FuelWatch.
+      // fuelError: the error the look before failed with, "" without.
+      /** @type {FuelWatch} */
+      this.fuel = new FuelWatch(avionics, this.avionics.totalizer, () => {
+        const binder = this.binder;
+        return (binder && binder.bus) || null;
+      });
+      this.fuelError = "";
+      this.watchFuel();
       if (!this.avionics.here) {
         console.log(
           "[SkyDemonConnect] route plugin not run here: " +
@@ -139,8 +149,12 @@
         return fms && fms.facLoader ? fms.facLoader : null;
       });
       // The set-up sets the avionics' fuel totalizer once it loaded the
-      // fuel, see fuelTotalizer.
+      // fuel, see fuelTotalizer. setupRuns counts the set-ups running,
+      // see saySetup, with their loads and sets again, while which the
+      // fuel watch sets none, see lookFuel.
       this.setup.totalizer = () => this.fuelTotalizer();
+      /** @type {number} */
+      this.setupRuns = 0;
       // And steps the avionics' altitude select away and back where it
       // isn't initialised, see altSelectInitialized.
       this.setup.altInitialized = () => this.altSelectInitialized();
@@ -241,22 +255,57 @@
     /**
      * The avionics' fuel totalizer, see CockpitSetup.totalizer, by their
      * event bus, the binder's, which syncs it to their other instruments,
-     * e.g. the G3000's MFD, whose totalizer it is. null without.
+     * e.g. the G3000's MFD, whose totalizer it is. null without. Its set
+     * is the fuel watch's too, see FuelWatch.took, so that it doesn't set
+     * it again.
      * @returns {FuelTotalizer | null}
      */
     fuelTotalizer() {
-      const binder = this.binder;
-      const bus = binder && binder.bus;
-      if (!bus || typeof bus.pub !== "function") {
-        return null;
+      return this.fuel.totalizer();
+    }
+
+    /**
+     * Follows the fuel on board for the avionics' fuel totalizer, see
+     * lookFuel, every POLL_MS, by a timer of its own, whether
+     * SkyDemonConnect answers or not, in the instrument whose totalizer
+     * it is, also where the route plugin isn't run there, e.g. a G3X
+     * Touch's first display with an external navigator: one timer each,
+     * started as the plugin is installed, which a look that fails
+     * doesn't stop.
+     */
+    watchFuel() {
+      if (!this.avionics.totalizer.here) {
+        return;
       }
-      const totalizer = this.avionics.totalizer;
-      return {
-        name: this.avionics.name,
-        gallons: totalizer.gallons,
-        what: totalizer.what,
-        set: (gallons) => totalizer.set(bus, gallons),
-      };
+      setTimeout(() => {
+        try {
+          this.lookFuel();
+        } finally {
+          this.watchFuel();
+        }
+      }, POLL_MS);
+    }
+
+    /**
+     * Looks at the fuel on board for the totalizer, see FuelWatch.look,
+     * in a flight: held while a set-up of the route plugin runs, see
+     * setupRuns, which loads the fuel and sets the totalizer itself, and
+     * which a plugin that loads no routes has none of. A look that fails
+     * is logged once for each error in a row, see fuelError.
+     */
+    lookFuel() {
+      try {
+        if (inFlight()) {
+          this.fuel.look(this.setupRuns > 0);
+        }
+        this.fuelError = "";
+      } catch (e) {
+        const why = errorText(e);
+        if (why !== this.fuelError) {
+          this.fuelError = why;
+          console.error("[SkyDemonConnect] fuel on board not followed: " + why);
+        }
+      }
     }
 
     /**

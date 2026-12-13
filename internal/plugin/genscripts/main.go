@@ -56,6 +56,7 @@ func routePluginParts() []string {
 		"shared/loads.js",
 		"shared/cockpit.js",
 		"shared/setup-steps.js",
+		"route-plugin/fuel-watch.js",
 		"route-plugin/plugin.js",
 		"shared/poll.js",
 		"route-plugin/plugin-offers.js",

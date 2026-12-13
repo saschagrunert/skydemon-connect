@@ -1449,8 +1449,9 @@ const AT_START = {
  * A G1000 v1 with a plugin installed, its own route loaded, its FMS's
  * waypoints refused where refuse says, searches hang as for facLoader,
  * timers fired as for someTimers, else as clock has them, fetch
- * net.fetch, if net is given, and the globals of garminsdk, e.g. v2's:
- * { scope, p, fms, inserted, sim }, sim the SimVars, to change.
+ * net.fetch, if net is given, the globals of garminsdk, e.g. v2's, and
+ * the framework's parts of sdk over FRAMEWORK: { scope, p, fms,
+ * inserted, sim }, sim the SimVars, to change.
  */
 async function g1000(values, opts) {
   const o = opts || {};
@@ -1458,7 +1459,7 @@ async function g1000(values, opts) {
   const scope = plugin(
     sim,
     o.net || {},
-    FRAMEWORK,
+    Object.assign({}, FRAMEWORK, o.sdk),
     null,
     Object.assign(
       {},
@@ -8034,6 +8035,292 @@ test("cockpit set-up: no fuel totalizer without the binder's event bus; one that
   ]);
   // Not the aircraft's: the MFD's line is as without.
   assert.match(g.scope.screen.textContent, /, LOAD$/);
+});
+
+/**
+ * Has g's plugin look at the fuel on board n times, as its timer does,
+ * see lookFuel.
+ */
+async function looks(g, n) {
+  for (let i = 0; i < n; i++) {
+    g.p.lookFuel();
+    await settle();
+  }
+}
+
+/** Has g's tanks hold gallons each. */
+function fuelTo(g, gallons) {
+  g.sim["FUEL TANK LEFT MAIN QUANTITY"] = gallons;
+  g.sim["FUEL TANK RIGHT MAIN QUANTITY"] = gallons;
+}
+
+// What the fuel watch logs as it sets the G1000's fuel totalizer.
+const WATCH_LINE = (gal) =>
+  "[SkyDemonConnect] G1000 fuel totalizer set to " +
+  gal +
+  " gal: the fuel on board changed on the ground";
+
+test("fuel watch: a change of the fuel on the ground with the engine off sets the G1000's fuel totalizer once it settled, logged once", async () => {
+  const g = await withTotalizer(15);
+  // Its first look takes the 30 gal, as the G1000's fuel computer starts.
+  await looks(g, 2);
+  assert.deepEqual(g.published, []);
+  // The EFB app's Load, or the sim's fuel menu: first seen, then the
+  // same at the next look.
+  fuelTo(g, 12);
+  await looks(g, 1);
+  assert.deepEqual(g.published, []);
+  fuelTo(g, 10);
+  await looks(g, 1);
+  assert.deepEqual(g.published, []);
+  await looks(g, 1);
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  assert.deepEqual(
+    g.scope.logged.log.filter((l) => l.includes("fuel totalizer")),
+    [WATCH_LINE("20.0")],
+  );
+  // Set once: the looks after set none.
+  await looks(g, 3);
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  // A rise too, which the G1000 wouldn't count.
+  fuelTo(g, 18);
+  await looks(g, 3);
+  assert.deepEqual(g.published, [fuelSet(20), fuelSet(36)]);
+  assert.equal(
+    g.scope.logged.log.filter((l) => l.includes("fuel totalizer")).length,
+    2,
+  );
+  assert.deepEqual(g.scope.logged.error, []);
+});
+
+test("fuel watch: none with an engine running or in the air, nor after it, where the totalizer counts the burn", async () => {
+  for (const [name, value, why] of [
+    ["ENG COMBUSTION:1", 1, "an engine running"],
+    ["SIM ON GROUND", 0, "in the air"],
+  ]) {
+    const g = await withTotalizer(15);
+    await looks(g, 1);
+    const was = g.sim[name];
+    g.sim[name] = value;
+    fuelTo(g, 12);
+    await looks(g, 3);
+    assert.deepEqual(g.published, [], why);
+    // Back on the ground, the engine off: what it burnt stays counted.
+    g.sim[name] = was;
+    await looks(g, 3);
+    assert.deepEqual(g.published, [], why);
+    assert.ok(
+      !g.scope.logged.log.some((l) => l.includes("fuel totalizer")),
+      why,
+    );
+  }
+});
+
+test("fuel watch: none for a little jitter, nor a burn as slow as an APU's with the engines off", async () => {
+  const g = await withTotalizer(15);
+  await looks(g, 1);
+  fuelTo(g, 15.05);
+  await looks(g, 3);
+  fuelTo(g, 14.95);
+  await looks(g, 3);
+  assert.deepEqual(g.published, []);
+  // 0.1 gal gone every 3 s of sim time, 2 gal a minute: burnt.
+  let t = 100;
+  g.sim["E:SIMULATION TIME"] = t;
+  await looks(g, 1);
+  for (let i = 1; i <= 10; i++) {
+    fuelTo(g, 15 - i * 0.05);
+    t += 3;
+    g.sim["E:SIMULATION TIME"] = t;
+    await looks(g, 1);
+  }
+  assert.deepEqual(g.published, []);
+  // Taken out faster: set, once it settled but for the APU's burn.
+  fuelTo(g, 10);
+  t += 3;
+  g.sim["E:SIMULATION TIME"] = t;
+  await looks(g, 1);
+  fuelTo(g, 9.95);
+  t += 3;
+  g.sim["E:SIMULATION TIME"] = t;
+  await looks(g, 1);
+  assert.deepEqual(g.published, [fuelSet(19.9)]);
+});
+
+test("fuel watch: none while a set-up runs, nor again right after it set the totalizer", async () => {
+  /** @type {() => void} */
+  let readBack = () => {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        readBack = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  const g = await withTotalizer(15, {}, { clock });
+  await looks(g, 1);
+  await pollFor(g, NAV_ROUTE);
+  // Its load went in, the read back to come: the watch leaves it to
+  // the set-up.
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  await looks(g, 3);
+  assert.deepEqual(g.published, []);
+  readBack();
+  await settle();
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  assert.equal(g.p.setupRuns, 0);
+  await looks(g, 3);
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  assert.ok(
+    !g.scope.logged.log.some((l) => l.includes("changed on the ground")),
+  );
+
+  // A change seen before a set-up ran settles anew after it: set at
+  // the second look after, if it set none.
+  fuelTo(g, 12);
+  await looks(g, 1);
+  g.p.setupRuns++;
+  await looks(g, 2);
+  g.p.setupRuns--;
+  await looks(g, 1);
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  await looks(g, 1);
+  assert.deepEqual(g.published, [fuelSet(20), fuelSet(24)]);
+});
+
+test("fuel watch: a slow refuel sets once, as it stops", async () => {
+  const g = await withTotalizer(10);
+  await looks(g, 1);
+  // 0.1 gal a look, less than the tolerance, for 3 gal.
+  for (let i = 1; i <= 30; i++) {
+    fuelTo(g, 10 + i * 0.05);
+    await looks(g, 1);
+  }
+  assert.deepEqual(g.published, []);
+  await looks(g, 1);
+  assert.deepEqual(g.published, [fuelSet(23)]);
+  await looks(g, 3);
+  assert.equal(g.published.length, 1);
+});
+
+test("fuel watch: none without the binder's event bus", async () => {
+  const g = await withCockpit({
+    "FUEL TANK LEFT MAIN QUANTITY": 15,
+    "FUEL TANK RIGHT MAIN QUANTITY": 15,
+    "FUEL TOTAL QUANTITY": 30,
+  });
+  await looks(g, 1);
+  g.sim["FUEL TOTAL QUANTITY"] = 20;
+  await looks(g, 3);
+  // Nor with one that can't publish.
+  g.p.binder.bus = {};
+  await looks(g, 1);
+  g.sim["FUEL TOTAL QUANTITY"] = 10;
+  await looks(g, 3);
+  assert.ok(!g.scope.logged.log.some((l) => l.includes("fuel totalizer")));
+  assert.deepEqual(g.scope.logged.error, []);
+});
+
+test("fuel watch: a totalizer that fails to set is logged once, not set again at the looks after", async () => {
+  const g = await withTotalizer(15);
+  const tried = [];
+  g.p.binder.bus = {
+    pub: (topic) => {
+      tried.push(topic);
+      throw new Error("no bus");
+    },
+  };
+  await looks(g, 1);
+  fuelTo(g, 10);
+  await looks(g, 5);
+  assert.deepEqual(tried, ["fuel_adjustment"]);
+  assert.deepEqual(g.scope.logged.error, [
+    "[SkyDemonConnect] G1000 fuel totalizer not set: no bus",
+  ]);
+  assert.ok(!g.scope.logged.log.some((l) => l.includes("fuel totalizer")));
+});
+
+test("fuel watch: a timer of its own looks every 3 s, one for each display, in a flight only, also after a look that fails", async () => {
+  const timers = [];
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 3000) {
+        timers.push(fn);
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  let state = 3;
+  const sdk = {
+    GameState: { ingame: 3, mainmenu: 1 },
+    GameStateProvider: {
+      get: () => ({
+        get: () => state,
+        sub: () => ({ destroy: () => {} }),
+      }),
+    },
+  };
+  const g = await withTotalizer(15, {}, { clock, sdk });
+  const fire = async () => {
+    assert.equal(timers.length, 1);
+    /** @type {() => void} */ (timers.shift())();
+    await settle();
+  };
+  await fire();
+  fuelTo(g, 10);
+  // Not between flights.
+  state = 1;
+  await fire();
+  await fire();
+  assert.deepEqual(g.published, []);
+  state = 3;
+  await fire();
+  await fire();
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  // A look that fails is logged once for each error in a row, the next
+  // comes all the same.
+  let why = "no fuel";
+  g.p.fuel.look = () => {
+    throw new Error(why);
+  };
+  await fire();
+  await fire();
+  why = "no bus";
+  await fire();
+  assert.deepEqual(g.scope.logged.error, [
+    "[SkyDemonConnect] fuel on board not followed: no fuel",
+    "[SkyDemonConnect] fuel on board not followed: no bus",
+  ]);
+  // Also once the game state can't be read.
+  g.p.fuel.look = () => {};
+  const get = sdk.GameStateProvider.get;
+  sdk.GameStateProvider.get = () => {
+    throw new Error("no state");
+  };
+  await fire();
+  assert.equal(
+    g.scope.logged.error[2],
+    "[SkyDemonConnect] fuel on board not followed: no state",
+  );
+  sdk.GameStateProvider.get = get;
+  // Again after a look that didn't fail.
+  await fire();
+  why = "no state";
+  g.p.fuel.look = () => {
+    throw new Error(why);
+  };
+  await fire();
+  assert.equal(g.scope.logged.error.length, 4);
+  // A look that throws past it still has the timer go on.
+  g.p.lookFuel = () => {
+    throw new Error("broken");
+  };
+  assert.equal(timers.length, 1);
+  assert.throws(() => /** @type {() => void} */ (timers.shift())(), /broken/);
+  assert.equal(timers.length, 1);
 });
 
 test("cockpit set-up: what the aircraft doesn't take is said as a warning, what changed meanwhile only in its line", async () => {

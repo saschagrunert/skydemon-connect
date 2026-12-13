@@ -382,6 +382,16 @@
     : 1;
   // The G3X Touch's own part of the framework, with its route loader.
   const g3x = window.g3xtouch;
+  // The G3000's Weight and Fuel user settings, of its common part, which
+  // its GTC and MFD load before their plugins: their manager, by the
+  // event bus, syncs them to the other instruments, the MFD's too. null
+  // without, e.g. in another avionics.
+  const g3000WeightFuel =
+    (window.wtg3000common && window.wtg3000common.WeightFuelUserSettings) ||
+    null;
+  // The G3000's pounds per gallon of fuel, UnitType.GALLON_FUEL's, by
+  // which it converts the fuel on board and its totalizer's fuel.
+  const G3000_LBS_PER_GALLON = 6.7;
   // The key of the message dialog of the G3000's GTC, GtcViewKeys's, and of
   // the G3X Touch, UiViewKeys's, and the G3X Touch's layer of popups,
   // UiViewStackLayer.Overlay.
@@ -505,9 +515,15 @@
    *   EFB's, in another instrument, whose changes to the flight plan the
    *   loads wait for too: see idle;
    * - totalizer, their fuel totalizer: set(bus, gallons) sets its fuel
-   *   remaining by their event bus, see g1000Totalizer and
-   *   garminTotalizer, to gallons(), the fuel on board as their own
-   *   figure has it, see fuelTotal and usableFuel, which what names.
+   *   remaining by their event bus, see g1000Totalizer, garminTotalizer
+   *   and g3000Totalizer, to gallons(), the fuel on board as their own
+   *   figure has it, see fuelTotal and usableFuel, which what names, and
+   *   returns what it set, e.g. "fuel totalizer"; here, whether this
+   *   instrument follows the fuel on board for it, see FuelWatch, also
+   *   where it loads no routes, e.g. a G3X Touch with an external
+   *   navigator; none, whether it starts at none; power, the topic of
+   *   their power, each power-on of which sets it back to none, "" for
+   *   none.
    * @returns {Avionics | null}
    */
   function avionicsOf(binder) {
@@ -521,15 +537,16 @@
       /** @type {G3000GtcPluginBinder} */
       const g3000 = b;
       const gtc = g3000.gtcService;
+      // The GTC that controls the MFD, whose flight plan it is, on the
+      // left: of two horizontal ones, as in the TBM 930, the pilot's; of
+      // four vertical ones, the left of the MFD's two. Its MFD loads the
+      // EFB's routes, which the GTC's flight planner and facility
+      // repository are synced with.
+      const left = !!gtc.hasMfdMode && gtc.displayPaneControlIndex === 1;
       return {
         name: "G3000",
         client: "g3000",
-        // The GTC that controls the MFD, whose flight plan it is, on the
-        // left: of two horizontal ones, as in the TBM 930, the pilot's; of
-        // four vertical ones, the left of the MFD's two. Its MFD loads the
-        // EFB's routes, which the GTC's flight planner and facility
-        // repository are synced with.
-        here: !!gtc.hasMfdMode && gtc.displayPaneControlIndex === 1,
+        here: left,
         why: "",
         loads: hasGarminLoader,
         fms: (bb) => /** @type {G3000GtcPluginBinder} */ (bb).fms,
@@ -541,10 +558,15 @@
           () => gtcStack(gtc),
         ),
         elsewhere: true,
+        // Its fuel on board for its weights too, where the framework has
+        // its setting, see g3000Totalizer.
         totalizer: {
-          set: garminTotalizer,
+          set: g3000Totalizer,
           gallons: usableFuel,
           what: "the usable fuel on board",
+          here: left,
+          none: true,
+          power: "avionics_global_power",
         },
       };
     }
@@ -585,10 +607,15 @@
         altitudes: false,
         ask: dialogAsker(() => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)),
         elsewhere: false,
+        // Of the first display, also with an external navigator, whose
+        // cockpit the EFB app sets up.
         totalizer: {
           set: garminTotalizer,
           gallons: usableFuel,
           what: "the usable fuel on board",
+          here: !!touch.fms.internalFms.isPrimary,
+          none: true,
+          power: "",
         },
       };
     }
@@ -624,6 +651,9 @@
         set: g1000Totalizer,
         gallons: fuelTotal,
         what: "the fuel on board",
+        here: true,
+        none: false,
+        power: "",
       },
     };
   }
@@ -638,6 +668,7 @@
    * later doesn't take it again.
    * @param {EventBus} bus
    * @param {number} gallons
+   * @returns {string} what it set
    */
   function g1000Totalizer(bus, gallons) {
     bus.pub(
@@ -646,6 +677,7 @@
       true,
       false,
     );
+    return "fuel totalizer";
   }
 
   /**
@@ -653,13 +685,47 @@
    * Touch, to gallons remaining, by the command their own pages send it,
    * which counts the fuel used from 0 again: theirs starts at none, and
    * the G3000's again with each power-on of its avionics. Only the
-   * totalizer: the G3000's fuel on board for its weights, a setting of
-   * its own, stays as it is. Synced and not cached, as g1000Totalizer.
+   * totalizer: see g3000Totalizer for the G3000's fuel on board. Synced
+   * and not cached, as g1000Totalizer.
    * @param {EventBus} bus
    * @param {number} gallons
+   * @returns {string} what it set
    */
   function garminTotalizer(bus, gallons) {
     bus.pub("fuel_totalizer_set_remaining", gallons, true, false);
+    return "fuel totalizer";
+  }
+
+  /**
+   * Sets the G3000's fuel totalizer, see garminTotalizer, to gallons,
+   * then its fuel on board for its weights, its Weight and Fuel page's
+   * FOB, the user setting weightFuelInitialFob of g3000WeightFuel, where
+   * the framework has it, as its Weight and Balance page's FOB SYNC sets
+   * both: the usable gallons in pounds by G3000_LBS_PER_GALLON, by which
+   * the MFD counts the totalizer's fuel remaining in pounds for its
+   * weights. A fuel on board that fails to set is logged, the totalizer
+   * set all the same, which alone it returns then. Each power-on of its
+   * avionics sets both back to none.
+   * @param {EventBus} bus
+   * @param {number} gallons
+   * @returns {string} what it set
+   */
+  function g3000Totalizer(bus, gallons) {
+    const set = garminTotalizer(bus, gallons);
+    if (!g3000WeightFuel) {
+      return set;
+    }
+    try {
+      g3000WeightFuel.getManager(bus).getSetting("weightFuelInitialFob").value =
+        gallons * G3000_LBS_PER_GALLON;
+      return set + " and fuel on board";
+    } catch (e) {
+      console.error(
+        "[SkyDemonConnect] G3000 fuel on board not set, its fuel totalizer is: " +
+          errorText(e),
+      );
+      return set;
+    }
   }
 
   /**
@@ -5375,8 +5441,10 @@
    * loaded the fuel, see CockpitSetup.totalizer: name, of the avionics,
    * e.g. "G1000"; gallons(), the fuel on board as the avionics count it,
    * e.g. all of it or the usable, in US gallons, which what names, e.g.
-   * "the usable fuel on board"; set(gallons), sets its fuel remaining.
-   * @typedef {{ name: string, gallons: () => number, what: string, set: (gallons: number) => void }} FuelTotalizer
+   * "the usable fuel on board"; set(gallons), sets its fuel remaining,
+   * and returns what it set, e.g. "fuel totalizer", or the G3000's
+   * "fuel totalizer and fuel on board".
+   * @typedef {{ name: string, gallons: () => number, what: string, set: (gallons: number) => string }} FuelTotalizer
    */
 
   /**
@@ -6575,11 +6643,13 @@
       }
       try {
         const now = t.gallons();
-        t.set(now);
+        const set = t.set(now);
         return {
           line:
             t.name +
-            " fuel totalizer set to " +
+            " " +
+            set +
+            " set to " +
             fuelText(now, fuel.shown, fuel.lbsPerGallon, true) +
             ": " +
             t.what,
@@ -9310,6 +9380,209 @@
   }
   // ---- end shared: setup-steps ----
 
+  /**
+   * Follows the fuel on board for the avionics' fuel totalizer, see
+   * Avionics' totalizer, at each look, every POLL_MS, see look: theirs
+   * takes each drop of the fuel for fuel used, a load's too, and the
+   * G3000's and the G3X Touch's start at none. On the ground with every
+   * engine off, a change of more than FUEL_TOLERANCE_GAL since the fuel
+   * it last held sets it again once the fuel is the same, within
+   * TINY_GAL, at two looks in a row: the EFB app's Load, or a load
+   * again, the sim's fuel menu, a fuel truck, or the EFB app's set-up
+   * where the route plugin sets up none, e.g. a G3X Touch with an
+   * external navigator. So does a totalizer at none, as the G3000's and
+   * the G3X Touch's start or the G3000's after a power-on of its
+   * avionics, see listen, once, also in the air or with an engine
+   * running, e.g. at a start on the runway. Else never in the air or
+   * with an engine running, where the totalizer counts the burn: the
+   * fuel it holds follows it then, as it does a burn with the engines
+   * off as slow as an APU's, see LOADS_BURN_GAL_MIN; a flight started
+   * anew so keeps the figures of the one before until the next change
+   * on the ground. Nor while a set-up of the route plugin runs, which
+   * sets it itself: what that sets is what it holds, see took, so it
+   * isn't set twice. Each set is logged once.
+   */
+  class FuelWatch {
+    /**
+     * @param {string} name the avionics', e.g. "G1000"
+     * @param {Avionics["totalizer"]} part their totalizer
+     * @param {() => any} bus their event bus, null without
+     */
+    constructor(name, part, bus) {
+      this.name = name;
+      this.part = part;
+      this.bus = bus;
+      // held: the fuel the totalizer holds as followed, in gallons, null
+      // where it holds none, unset saying why, else "": the G1000's
+      // starts at the fuel on board, taken at the first look. pending:
+      // the fuel of a change at the look before, null without; at: the
+      // sim time of the look before; off: the avionics' power is off, as
+      // their power topic last said; anyway: the totalizer holds none,
+      // as it started or the power came on since the last set, see
+      // listen, so it is set once also in the air or with an engine
+      // running, where no burn it counted is left to keep, e.g. at a
+      // start on the runway or in the air; heard:
+      // their bus whose power topic is listened to, null before.
+      /** @type {number | null} */
+      this.held = null;
+      this.unset = part.none ? ", as it starts at none" : "";
+      /** @type {number | null} */
+      this.pending = null;
+      this.at = NaN;
+      this.off = false;
+      this.anyway = !!part.none;
+      this.heard = null;
+    }
+
+    /**
+     * The avionics' fuel totalizer by their bus, see FuelTotalizer, null
+     * without one: its set is taken as the fuel it holds, see took.
+     * @returns {FuelTotalizer | null}
+     */
+    totalizer() {
+      const bus = this.bus();
+      if (!bus || typeof bus.pub !== "function") {
+        return null;
+      }
+      const part = this.part;
+      return {
+        name: this.name,
+        gallons: part.gallons,
+        what: part.what,
+        set: (gallons) => {
+          try {
+            return part.set(bus, gallons);
+          } finally {
+            // Also where it failed, which is said once.
+            this.took(gallons);
+          }
+        },
+      };
+    }
+
+    /**
+     * Takes gallons as the fuel the totalizer holds, as just set.
+     * @param {number} gallons
+     */
+    took(gallons) {
+      this.held = gallons;
+      this.pending = null;
+      this.anyway = false;
+    }
+
+    /**
+     * Listens to the avionics' power topic, if any, on bus, once: each
+     * power-on sets the totalizer back to none, see FuelWatch, as the
+     * G3000's MFD does, so it is set again, once, also in the air or
+     * with an engine running, as no burn it counted is left to keep:
+     * the fuel on board is the best it can hold then. While off, none
+     * is set, as the power-on to come sets it back.
+     */
+    listen(bus) {
+      const topic = this.part.power;
+      if (
+        !topic ||
+        this.heard === bus ||
+        typeof bus.getSubscriber !== "function"
+      ) {
+        return;
+      }
+      this.heard = bus;
+      bus
+        .getSubscriber()
+        .on(topic)
+        .handle((e) => {
+          const on = !!e && e.current === true;
+          if (on && this.off) {
+            this.held = null;
+            this.unset = ", as the avionics' power came on";
+            this.pending = null;
+            this.anyway = true;
+          }
+          this.off = !on;
+        });
+    }
+
+    /**
+     * Looks at the fuel on board, see FuelWatch, and sets the totalizer
+     * where it changed and settled; not where hold, a set-up of the route
+     * plugin runs, which sets it itself.
+     * @param {boolean} hold
+     */
+    look(hold) {
+      const t = this.totalizer();
+      if (!t) {
+        return;
+      }
+      this.listen(this.bus());
+      const now = t.gallons();
+      const at = simTime();
+      const was = this.at;
+      this.at = at;
+      const grounded = onGround() && enginesOff();
+      if (!grounded && !this.anyway) {
+        // Burnt, which the totalizer counts.
+        this.took(now);
+        return;
+      }
+      if (hold || this.off) {
+        this.pending = null;
+        return;
+      }
+      if (this.held === null && !this.unset) {
+        this.held = now;
+        return;
+      }
+      // As slow as an APU's burn since the look before: burnt too.
+      const minutes =
+        Number.isFinite(at) && Number.isFinite(was)
+          ? Math.max(0, at - was) / 60
+          : 0;
+      const burnt = LOADS_BURN_GAL_MIN * minutes;
+      if (this.held !== null && now < this.held) {
+        this.held -= Math.min(this.held - now, burnt);
+      }
+      if (
+        this.held !== null &&
+        Math.abs(now - this.held) <= FUEL_TOLERANCE_GAL
+      ) {
+        this.pending = null;
+        return;
+      }
+      // Not yet settled while it moves by more than TINY_GAL a look, or
+      // drops faster than an APU burns, e.g. as the tanks fill one after
+      // the other, or a fuel truck slowly: set once it stops. After a
+      // power-on in the air or with an engine running, any drop is
+      // the engines' burn.
+      const moved = this.pending === null ? NaN : now - this.pending;
+      const drop = grounded ? Math.max(TINY_GAL, burnt) : Infinity;
+      if (!(moved <= TINY_GAL && moved >= -drop)) {
+        this.pending = now;
+        return;
+      }
+      const why =
+        t.what + (this.held === null ? this.unset : " changed on the ground");
+      try {
+        const what = t.name + " " + t.set(now);
+        console.log(
+          "[SkyDemonConnect] " +
+            what +
+            " set to " +
+            fuelText(now, "USG", DEFAULT_LBS_PER_GALLON, true) +
+            ": " +
+            why,
+        );
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] " +
+            t.name +
+            " fuel totalizer not set: " +
+            errorText(e),
+        );
+      }
+    }
+  }
+
   // How many routes' names are kept: see named and keptNames.
   const MAX_NAMES = 20;
 
@@ -9345,6 +9618,16 @@
         return;
       }
       const avionics = this.avionics.name;
+      // fuel follows the fuel on board for the avionics' fuel totalizer,
+      // by their binder's event bus, read as it looks: see FuelWatch.
+      // fuelError: the error the look before failed with, "" without.
+      /** @type {FuelWatch} */
+      this.fuel = new FuelWatch(avionics, this.avionics.totalizer, () => {
+        const binder = this.binder;
+        return (binder && binder.bus) || null;
+      });
+      this.fuelError = "";
+      this.watchFuel();
       if (!this.avionics.here) {
         console.log(
           "[SkyDemonConnect] route plugin not run here: " +
@@ -9451,8 +9734,12 @@
         return fms && fms.facLoader ? fms.facLoader : null;
       });
       // The set-up sets the avionics' fuel totalizer once it loaded the
-      // fuel, see fuelTotalizer.
+      // fuel, see fuelTotalizer. setupRuns counts the set-ups running,
+      // see saySetup, with their loads and sets again, while which the
+      // fuel watch sets none, see lookFuel.
       this.setup.totalizer = () => this.fuelTotalizer();
+      /** @type {number} */
+      this.setupRuns = 0;
       // And steps the avionics' altitude select away and back where it
       // isn't initialised, see altSelectInitialized.
       this.setup.altInitialized = () => this.altSelectInitialized();
@@ -9553,22 +9840,57 @@
     /**
      * The avionics' fuel totalizer, see CockpitSetup.totalizer, by their
      * event bus, the binder's, which syncs it to their other instruments,
-     * e.g. the G3000's MFD, whose totalizer it is. null without.
+     * e.g. the G3000's MFD, whose totalizer it is. null without. Its set
+     * is the fuel watch's too, see FuelWatch.took, so that it doesn't set
+     * it again.
      * @returns {FuelTotalizer | null}
      */
     fuelTotalizer() {
-      const binder = this.binder;
-      const bus = binder && binder.bus;
-      if (!bus || typeof bus.pub !== "function") {
-        return null;
+      return this.fuel.totalizer();
+    }
+
+    /**
+     * Follows the fuel on board for the avionics' fuel totalizer, see
+     * lookFuel, every POLL_MS, by a timer of its own, whether
+     * SkyDemonConnect answers or not, in the instrument whose totalizer
+     * it is, also where the route plugin isn't run there, e.g. a G3X
+     * Touch's first display with an external navigator: one timer each,
+     * started as the plugin is installed, which a look that fails
+     * doesn't stop.
+     */
+    watchFuel() {
+      if (!this.avionics.totalizer.here) {
+        return;
       }
-      const totalizer = this.avionics.totalizer;
-      return {
-        name: this.avionics.name,
-        gallons: totalizer.gallons,
-        what: totalizer.what,
-        set: (gallons) => totalizer.set(bus, gallons),
-      };
+      setTimeout(() => {
+        try {
+          this.lookFuel();
+        } finally {
+          this.watchFuel();
+        }
+      }, POLL_MS);
+    }
+
+    /**
+     * Looks at the fuel on board for the totalizer, see FuelWatch.look,
+     * in a flight: held while a set-up of the route plugin runs, see
+     * setupRuns, which loads the fuel and sets the totalizer itself, and
+     * which a plugin that loads no routes has none of. A look that fails
+     * is logged once for each error in a row, see fuelError.
+     */
+    lookFuel() {
+      try {
+        if (inFlight()) {
+          this.fuel.look(this.setupRuns > 0);
+        }
+        this.fuelError = "";
+      } catch (e) {
+        const why = errorText(e);
+        if (why !== this.fuelError) {
+          this.fuelError = why;
+          console.error("[SkyDemonConnect] fuel on board not followed: " + why);
+        }
+      }
     }
 
     /**
@@ -10948,11 +11270,13 @@
      * pollUrl; once more at each read again where a value changed a
      * while later, see CockpitSetup.recheck, which comes in its flight
      * only: on the MFD only where its summary changed. Of a flight left
-     * meanwhile, nothing: the next one's set-up tells its own.
+     * meanwhile, nothing: the next one's set-up tells its own. Counted in
+     * setupRuns until it came to it.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
       const flight = this.flight;
+      this.setupRuns++;
       return trying
         .then((told) => {
           if (!told || this.flight !== flight) {
@@ -10982,6 +11306,9 @@
           console.error(
             "[SkyDemonConnect] cockpit not set up: " + errorText(e),
           );
+        })
+        .then(() => {
+          this.setupRuns--;
         });
     }
 
