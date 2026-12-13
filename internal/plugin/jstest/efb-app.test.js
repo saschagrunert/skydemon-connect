@@ -9875,6 +9875,38 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
   assert.equal(all.length, 14);
 });
 
+test("Sender: the set-up's NAV and ADF lines name the stations in full, the status line by ident", async () => {
+  // MSFS's names, DR's a key of its texts. INN is named by the sim's
+  // ident only, as SkyDemonConnect names it by MSFS's list, LEG by
+  // openAIP, by its ident, of any case.
+  const names = { INN: "INNSBRUCK", DR: "TT:NAV.DR", LEG: "LEGGEND" };
+  const named = {
+    1: { name: "INN", ident: "INN", nameFrom: "sim" },
+    3: { name: "LEGEND", ident: "leg", nameFrom: "openaip" },
+  };
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, {
+      points: NAV_ROUTE.points.map((p, i) => Object.assign({}, p, named[i])),
+    }),
+    facilities: NAV_FACILITIES.map((f) => {
+      const id = f.icao.substring(7).trim();
+      return names[id] ? Object.assign({}, f, { name: names[id] }) : f;
+    }),
+  };
+  const { s } = cockpitSender(box);
+  await poll(s);
+  const lines = plain(
+    s.setupLines.get().filter((l) => /^(NAV\d|ADF) standby/.test(l)),
+  );
+  // Without the sim's Utils, a key is no name.
+  assert.deepEqual(lines, [
+    "NAV1 standby 115.00 INN (INNSBRUCK): the route's first VOR",
+    "NAV2 standby 112.30 LEG (LEGEND): the route's second VOR",
+    "ADF standby 340.5 DR: the route's first NDB",
+  ]);
+  assert.match(s.setupStatus.get(), /, NAV INN\/LEG, ADF DR,/);
+});
+
 test("Sender: without a VOR to tune, the set-up's line says why of each radio aid", async () => {
   // INN with no frequency in the sim, LEG not there: a user waypoint by
   // SkyDemonConnect's name. The points after the first are those of the

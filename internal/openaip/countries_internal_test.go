@@ -313,14 +313,14 @@ func TestNeedsManyCountries(t *testing.T) {
 	n.airports = func() []position.Airport { return airports }
 
 	for range 2 {
-		needs, _, err := n.needsOf(points)
+		w, err := n.needsOf(points)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		var asked []string
 
-		for _, want := range needs {
+		for _, want := range w.needs {
 			if !slices.Contains(asked, want.country) {
 				asked = append(asked, want.country)
 			}
@@ -340,7 +340,7 @@ func TestNeedsManyCountries(t *testing.T) {
 	// Others left out, as the sim's airports changed: logged again.
 	airports = airports[:len(airports)-1]
 
-	_, _, err := n.needsOf(points)
+	_, err := n.needsOf(points)
 	if err != nil {
 		t.Fatal(err)
 	}

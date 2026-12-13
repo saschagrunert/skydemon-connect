@@ -24,4 +24,86 @@
   function notFoundText(n, bare) {
     return (bare ? String(n) : count(n, "point")) + " not found yet";
   }
+
+  /** Whether names or idents a and b are the same, trimmed, of any case. */
+  function sameText(a, b) {
+    const norm = (n) =>
+      String(n || "")
+        .trim()
+        .toUpperCase();
+    return norm(a) === norm(b);
+  }
+
+  /** Whether fac is the sim's VOR or NDB. */
+  function navaidOf(fac) {
+    const type = icaoType(fac);
+    return !!fac && (type === "V" || type === "N");
+  }
+
+  /**
+   * The name of fac, the sim's VOR or NDB, as its facility has it, e.g.
+   * RODING of RDG: on one line, in the sim's own case, translated where
+   * it is a key of the sim's texts, "TT:…", as the avionics show it; ""
+   * for any other facility, none, a key without a text, and the ident
+   * again, e.g. an NDB named DR. A key is no name also where the sim's
+   * Utils, which translates it, isn't there, as it may not be in the EFB
+   * app's instrument: SkyDemonConnect has no name of it either, as MSFS's
+   * list of its VORs and NDBs, which names the points, has their idents
+   * only, see docs/names.md.
+   */
+  function navaidName(fac) {
+    if (!navaidOf(fac)) {
+      return "";
+    }
+    let name = String(fac.name || "");
+    if (name.startsWith("TT:")) {
+      name =
+        typeof Utils !== "undefined" && typeof Utils.Translate === "function"
+          ? String(Utils.Translate(name) || "")
+          : "";
+    }
+    name = name.replace(/\s+/g, " ").trim();
+    return name.startsWith("TT:") || sameText(name, ident(fac)) ? "" : name;
+  }
+
+  /**
+   * The name in full of the station fac, the sim's VOR or NDB at p, a
+   * point of a route: the name SkyDemonConnect gave p, e.g. openAIP's,
+   * where it names p by fac's ident, so that one of another station there
+   * isn't taken as fac's, or p has no ident, as a route of SkyDemon's own
+   * names its points, else MSFS's of fac, see navaidName; the first
+   * that isn't the ident again, "" without. The sim's name of p is its
+   * ident, so that MSFS's goes in its place.
+   * @param {ServerPoint | undefined} p
+   */
+  function navaidFullName(p, fac) {
+    const id = ident(fac);
+    const own =
+      p && (!p.ident || sameText(p.ident, id)) ? String(p.name || "") : "";
+    return [own, navaidName(fac)].find((n) => n && !sameText(n, id)) || "";
+  }
+
+  // The most characters of a station's name in the cockpit set-up's lines,
+  // see navaidText: their text for SkyDemonConnect drops the lines that
+  // don't fit, see setupDoneText, and the NAV and ADF lines come late.
+  const STATION_NAME_MAX = 20;
+
+  /**
+   * The VOR or NDB fac, the sim's facility of one of the points of w's
+   * route, as the cockpit set-up's lines name it: by its ident, and its
+   * name in full, see navaidFullName, e.g. "RDG (RODING)", one longer than
+   * STATION_NAME_MAX cut with an ellipsis; its ident alone without, e.g.
+   * "DR". The MFD's line keeps the ident.
+   * @param {SetupFor} w
+   */
+  function navaidText(w, fac) {
+    const id = ident(fac);
+    const at = w.fixes.indexOf(fac);
+    const p = at >= 0 ? w.route.points[at + 1] : undefined;
+    let name = navaidFullName(p, fac);
+    if (name.length > STATION_NAME_MAX) {
+      name = name.substring(0, STATION_NAME_MAX - 1).replace(/\s+$/, "") + "…";
+    }
+    return name ? id + " (" + name + ")" : id;
+  }
   // ---- end shared: names ----

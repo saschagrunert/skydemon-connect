@@ -1044,7 +1044,7 @@ func TestNear(t *testing.T) {
 
 	// Nothing kept yet.
 	if got := n.Near(points); got[4] != "no openAIP reporting point within 5 km" ||
-		got[1] != "no openAIP VOR or NDB within 5 km" || lister.calls != 0 {
+		got[1] != "openAIP has no navaids of DE fetched or kept" || lister.calls != 0 {
 		t.Errorf("none kept: %q, %d requests", got, lister.calls)
 	}
 
@@ -1055,7 +1055,7 @@ func TestNear(t *testing.T) {
 
 	for i, want := range map[int]string{
 		0: "",
-		1: `nearest openAIP navaid "TESTVOR" 66 m away`,
+		1: `nearest openAIP navaid "TESTVOR" (TVR) 66 m away`,
 		4: `nearest openAIP reporting point "WHISKEY" 143 m away`,
 		5: "",
 		8: "",
@@ -1092,5 +1092,102 @@ func TestNearestWithinTie(t *testing.T) {
 	got, _, _ := nearestWithin(p, kindReporting, items, 1e6)
 	if got == nil || got.ID != "second" {
 		t.Errorf("nearest %+v", got)
+	}
+}
+
+// Near tells of a radio aid why openAIP names none there: the nearest VOR
+// too far, none near, none of its country kept, no country; with the
+// navaids of another of its countries missing besides.
+func TestNearRadioAids(t *testing.T) {
+	t.Parallel()
+
+	l, _ := testutil.Logger()
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
+	n := testNamer(lister, NewCache(t.TempDir()), l)
+
+	points := []route.Point{
+		{Lat: 50.1003, Lon: 8.6004, Type: "Aerodrome"},
+		{Lat: 50.1500, Lon: 8.6600, Type: "RadioAid"},
+		{Lat: 50.0300, Lon: 8.5300, Type: "RadioAid"},
+		{Lat: 50.1000, Lon: 9.2500, Type: "RadioAid"},
+		{Lat: 10, Lon: 10, Type: "RadioAid"},
+		// Within 30 km of a DE and an FR airport: in both, FR's navaids
+		// none.
+		{Lat: 50.1500, Lon: 8.9000, Type: "RadioAid"},
+	}
+
+	n.Names(t.Context(), t.Context(), points)
+
+	got := n.Near(points)
+	for i, want := range []string{
+		"",
+		`no openAIP VOR or NDB within 0.25 NM, nearest openAIP navaid "TESTVOR" (TVR) 713 m away`,
+		"no openAIP VOR or NDB within 5 km",
+		"openAIP has no navaids of FR fetched or kept",
+		"no country for openAIP, no airport of the sim being within 300 km",
+		"no openAIP VOR or NDB within 5 km; openAIP has no navaids of FR fetched or kept",
+	} {
+		if got[i] != want {
+			t.Errorf("point %d: %q, want %q", i+1, got[i], want)
+		}
+	}
+}
+
+// radioAidNear also tells of countries left out, alone or besides, a DME
+// alone, the nearer of two, and a VOR without a name, which goes before a
+// DME nearer.
+func TestRadioAidNear(t *testing.T) {
+	t.Parallel()
+
+	p := route.Point{Lat: 50, Lon: 8.001, Type: "RadioAid"}
+	have := map[need]bool{{ep: Navaids, country: "DE"}: true}
+	dme := func(name string, lon float64) Item {
+		return Item{Name: name, Identifier: "TDM", Type: 0, Lat: 50, Lon: lon}
+	}
+
+	for _, c := range []struct {
+		name      string
+		countries []string
+		navaids   []Item
+		want      string
+	}{
+		{
+			name: "left out", countries: []string{"CZ", "PL"}, navaids: nil,
+			want: "CZ, PL left out of openAIP's, the route being in more than 10 countries",
+		},
+		{
+			name: "missing and left out", countries: []string{"AT", "CZ"}, navaids: nil,
+			want: "openAIP has no navaids of AT fetched or kept; CZ left out of openAIP's, " +
+				"the route being in more than 10 countries",
+		},
+		{
+			name: "two missing", countries: []string{"DE", "AT", "CH"},
+			navaids: []Item{{Name: "FAR", Identifier: "FAR", Type: 3, Lat: 50, Lon: 8.02}},
+			want: `no openAIP VOR or NDB within 0.25 NM, nearest openAIP navaid "FAR" (FAR) ` +
+				"1.4 km away; openAIP has no navaids of AT, CH fetched or kept",
+		},
+		{
+			name: "DME", countries: []string{"DE", "CZ"},
+			navaids: []Item{dme("TESTDME", 8), dme("FARDME", 8.004)},
+			want: `only an openAIP DME or TACAN within 0.25 NM: "TESTDME" (TDM) 71 m away; ` +
+				"CZ left out of openAIP's, the route being in more than 10 countries",
+		},
+		{
+			name: "unnamed", countries: []string{"DE"},
+			navaids: []Item{dme("TESTDME", 8.001), {Type: 3, Lat: 50, Lon: 8}},
+			want:    "openAIP's VOR or NDB 71 m away has no name",
+		},
+		{
+			name: "no identifier", countries: []string{"DE"},
+			navaids: []Item{{Name: "FAR", Type: 3, Lat: 50, Lon: 8.02}},
+			want:    `no openAIP VOR or NDB within 0.25 NM, nearest openAIP navaid "FAR" 1.4 km away`,
+		},
+	} {
+		items := map[Endpoint][]Item{Navaids: c.navaids}
+
+		got := radioAidNear(p, c.countries, []string{"DE", "AT", "CH"}, have, items)
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }

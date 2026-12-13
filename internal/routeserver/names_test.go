@@ -1045,6 +1045,110 @@ func TestNamesMissed(t *testing.T) {
 	})
 }
 
+// A radio aid that only the sim's VOR or NDB names, by its ident, is
+// logged too, with what the namers that didn't name it tell, in one line;
+// another point the sim names isn't, nor a radio aid openAIP names that
+// the sim lacks.
+func TestNamesMissedRadioAid(t *testing.T) {
+	t.Parallel()
+
+	echoed := route.Name{Name: "ECHO (QQTA)", Ident: "E"}
+	umveg := route.Name{Name: "UMVEG", Ident: "UMVEG", From: route.FromSim}
+
+	for _, c := range []struct {
+		name         string
+		openAIP, sim map[int]route.Name
+		// radioAid is the line of point 7, the radio aid, "" for none.
+		radioAid string
+	}{
+		{
+			name:    "sim",
+			openAIP: map[int]route.Name{2: echoed},
+			sim: map[int]route.Name{
+				3: umveg, 6: {Name: "BAM", Ident: "BAM", From: route.FromSim},
+			},
+			radioAid: "has no name from openAIP: openAIP 6",
+		},
+		{
+			name: "openAIP",
+			openAIP: map[int]route.Name{
+				2: echoed, 6: {Name: "BAMBERG", Ident: "BAM", From: route.FromOpenAIP},
+			},
+			sim:      map[int]route.Name{3: umveg},
+			radioAid: "",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				points, log := missedOf(t, c.openAIP, c.sim)
+
+				var want strings.Builder
+
+				for i, p := range points {
+					switch {
+					case i == 0 || c.openAIP[i].Name != "" || (c.sim[i].Name != "" && i != 6):
+					case i == 6:
+						if c.radioAid != "" {
+							fmt.Fprintf(&want, "route: point 7 (%s) %s\n", p.Type, c.radioAid)
+						}
+					default:
+						fmt.Fprintf(&want, "route: point %d (%s) has no name: openAIP %d, sim %d\n",
+							i+1, p.Type, i, i)
+					}
+				}
+
+				if got := missLines(log); got != want.String() {
+					t.Errorf("log\n%s\nwant\n%s", got, want.String())
+				}
+			})
+		})
+	}
+}
+
+// missedOf is the points of Bonn-Hangelar round, named by two namers of
+// openAIP's and the sim's names by index, each telling nearOf, and the
+// log once both answered.
+func missedOf(t *testing.T, openAIP, sim map[int]route.Name) ([]route.Point, string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+
+	l, out := testutil.Logger()
+
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: l, Namers: []route.Namer{
+			&nearNamer{names: namesAt(openAIP), near: nearOf("openAIP")},
+			&nearNamer{names: namesAt(sim), near: nearOf("sim")},
+		},
+	})
+	startNamer(t, s)
+
+	r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+
+	synctest.Wait()
+
+	if r.Points[6].Type != route.TypeRadioAid {
+		t.Fatalf("point 7: %+v", r.Points[6])
+	}
+
+	return r.Points, out.String()
+}
+
+// namesAt names the points of named by their index, all at once.
+func namesAt(named map[int]route.Name) namesFunc {
+	return func(_, _ context.Context, points []route.Point) ([]route.Name, time.Duration) {
+		names := make([]route.Name, len(points))
+		for i, name := range named {
+			names[i] = name
+		}
+
+		return names, 0
+	}
+}
+
 // missLines are the lines of log that tell a point without a name.
 func missLines(log string) string {
 	var b strings.Builder

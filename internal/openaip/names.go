@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -188,23 +189,35 @@ type need struct {
 	country string
 }
 
+// wanted is what a route's points need of openAIP, see needsOf: needs,
+// the countries' items of each endpoint; each, the countries of each
+// point, see lookedUpCountries; kept, those asked for, see
+// route.Busiest; and short, whether the sim's airports are fewer than a
+// whole world's, position.WholeWorld, which may leave out countries.
+type wanted struct {
+	needs []need
+	each  [][]string
+	kept  []string
+	short bool
+}
+
 // Kept is Names from the countries' items kept only, fresh or not,
 // without asking openAIP: quick, for a route about to be served. A point
 // whose countries aren't kept has no name.
 func (n *Namer) Kept(points []route.Point) []route.Name {
-	needs, _, err := n.needsOf(points)
+	w, err := n.needsOf(points)
 	if err != nil {
 		return make([]route.Name, len(points))
 	}
 
 	items := map[Endpoint][]Item{}
 
-	for _, want := range needs {
+	for _, want := range w.needs {
 		kept, _, _ := n.cache.Get(want.ep, want.country)
 		items[want.ep] = append(items[want.ep], kept...)
 	}
 
-	n.cache.retain(needs)
+	n.cache.retain(w.needs)
 
 	return n.match(points, items)
 }
@@ -225,7 +238,7 @@ func (n *Namer) Names(
 	app, ctx context.Context,
 	points []route.Point,
 ) ([]route.Name, time.Duration) {
-	needs, short, err := n.needsOf(points)
+	w, err := n.needsOf(points)
 	if err != nil {
 		if n.lastErr.Changed(err.Error()) {
 			n.log.Printf("route: names from openAIP: %v", err)
@@ -234,17 +247,17 @@ func (n *Namer) Names(
 		return make([]route.Name, len(points)), throttle.MinRetry
 	}
 
-	items, failed := n.fetchAll(app, ctx, needs)
+	items, failed := n.fetchAll(app, ctx, w.needs)
 
 	// With ctx done, a newer route's files, which Kept read, stay.
 	if ctx.Err() == nil {
-		n.cache.retain(needs)
+		n.cache.retain(w.needs)
 	}
 
 	names := n.match(points, items)
 
-	wait := n.heldBackFor(needs)
-	if short {
+	wait := n.heldBackFor(w.needs)
+	if w.short {
 		wait = throttle.Sooner(wait, throttle.MinRetry)
 	}
 
@@ -264,21 +277,25 @@ func (n *Namer) Names(
 // aid or one of no type, the item of the countries' items kept nearest to
 // it within route.NearM that the point could be, e.g. `nearest openAIP
 // reporting point "ECHO" 640 m away`, or that there is none, see
-// route.Nearer; "" for any other, and for all without the sim's
-// airports. It asks openAIP nothing.
+// route.Nearer, of a radio aid also why openAIP names none there, see
+// radioAidNear, e.g. `no openAIP VOR or NDB within 0.25 NM, nearest
+// openAIP navaid "RODING" (RDG) 740 m away`; "" for any other, and for
+// all without the sim's airports. It asks openAIP nothing.
 func (n *Namer) Near(points []route.Point) []string {
 	out := make([]string, len(points))
 
-	needs, _, err := n.needsOf(points)
+	w, err := n.needsOf(points)
 	if err != nil {
 		return out
 	}
 
 	items := map[Endpoint][]Item{}
+	have := map[need]bool{}
 
-	for _, want := range needs {
+	for _, want := range w.needs {
 		kept, _, _ := n.cache.Get(want.ep, want.country)
 		items[want.ep] = append(items[want.ep], kept...)
+		have[want] = len(kept) > 0
 	}
 
 	for i, p := range points {
@@ -289,7 +306,9 @@ func (n *Namer) Near(points []route.Point) []string {
 		switch pointKind {
 		case kindReporting, kindUnknown:
 		case kindRadioAid:
-			what = "VOR or NDB"
+			out[i] = radioAidNear(p, w.each[i], w.kept, have, items)
+
+			continue
 		case kindAerodrome, kindOwn:
 			continue
 		}
@@ -300,10 +319,6 @@ func (n *Namer) Near(points []route.Point) []string {
 				position.DistanceText(route.NearM))
 
 			continue
-		}
-
-		if pointKind == kindRadioAid {
-			what = "navaid"
 		}
 
 		out[i] = fmt.Sprintf("nearest openAIP %s %q %s away", what, ident.Clean(item.Name),
@@ -362,14 +377,13 @@ func (n *Namer) heldBackFor(needs []need) time.Duration {
 	return wait
 }
 
-// needsOf is the countries' items of each endpoint that points need, or
-// errNoAirports, and whether the sim's airports are fewer than a whole
-// world's, position.WholeWorld, which may leave out countries; none for
-// points looked up in nothing, e.g. towns and user waypoints alone.
-func (n *Namer) needsOf(points []route.Point) ([]need, bool, error) {
+// needsOf is what points need of openAIP, see wanted, or errNoAirports;
+// nothing for points looked up in nothing, e.g. towns and user waypoints
+// alone.
+func (n *Namer) needsOf(points []route.Point) (wanted, error) {
 	lookedUp := func(p route.Point) bool { return len(kindOf(p.Type).endpoints()) > 0 }
 	if !slices.ContainsFunc(points, lookedUp) {
-		return nil, false, nil
+		return wanted{}, nil
 	}
 
 	var airports []position.Airport
@@ -378,7 +392,7 @@ func (n *Namer) needsOf(points []route.Point) ([]need, bool, error) {
 	}
 
 	if len(airports) == 0 {
-		return nil, false, errNoAirports
+		return wanted{}, errNoAirports
 	}
 
 	each, none := lookedUpCountries(airports, points)
@@ -399,7 +413,9 @@ func (n *Namer) needsOf(points []route.Point) ([]need, bool, error) {
 
 	n.logCountries(points, none, left)
 
-	return needs, !position.IsWholeWorld(airports), nil
+	return wanted{
+		needs: needs, each: each, kept: kept, short: !position.IsWholeWorld(airports),
+	}, nil
 }
 
 // lookedUpCountries are the countries of each of points by airports, see
@@ -427,13 +443,7 @@ func lookedUpCountries(airports []position.Airport, points []route.Point) ([][]s
 // countries left out, see route.Busiest, once for those places and
 // countries, which may change as the sim's airports come.
 func (n *Namer) logCountries(points []route.Point, none int, left []string) {
-	var b strings.Builder
-
-	for _, p := range points {
-		fmt.Fprintf(&b, "%v %v %v;", p.Lat, p.Lon, p.Type)
-	}
-
-	key := b.String()
+	key := placesOf(points)
 	leftKey := key + strings.Join(left, ",")
 
 	n.mu.Lock()
@@ -451,6 +461,18 @@ func (n *Namer) logCountries(points []route.Point, none int, left []string) {
 			"countries; those only in %s have no name from openAIP", route.MaxCountries,
 			strings.Join(left, ", "))
 	}
+}
+
+// placesOf is what tells points' places and types from others', as
+// logCountries logs them once for.
+func placesOf(points []route.Point) string {
+	var b strings.Builder
+
+	for _, p := range points {
+		fmt.Fprintf(&b, "%v %v %v;", p.Lat, p.Lon, p.Type)
+	}
+
+	return b.String()
 }
 
 // heldBackAfter is how long a country isn't asked for again after err,
@@ -606,6 +628,120 @@ func (n *Namer) logNames(points []route.Point, names []route.Name, dists []float
 		n.log.Printf("route: names of %d of %d points from openAIP (www.openaip.net)",
 			named, len(points))
 	}
+}
+
+// radioAidNear is what openAIP's data kept tells of p, a radio aid of
+// countries, kept those of the route asked for, have those of their
+// navaids kept that have any, and items those kept: why openAIP names
+// none at p, or the navaid it names p by, see Namer.Near. The why is
+// that p has no country, its countries were left out or none of their
+// navaids are kept, that openAIP's VOR or NDB within the radius has no
+// name, that only a DME or TACAN is within it, the nearest VOR or NDB
+// farther, or none within route.NearM; with what is missing besides,
+// e.g. "; openAIP has no navaids of CZ fetched or kept".
+func radioAidNear(
+	p route.Point,
+	countries, kept []string,
+	have map[need]bool,
+	items map[Endpoint][]Item,
+) string {
+	var asked, left, missing []string
+
+	for _, c := range countries {
+		switch {
+		case !slices.Contains(kept, c):
+			left = append(left, c)
+		case !have[need{ep: Navaids, country: c}]:
+			missing = append(missing, c)
+		default:
+			asked = append(asked, c)
+		}
+	}
+
+	var besides []string
+
+	if len(missing) > 0 {
+		besides = append(besides, "openAIP has no navaids of "+strings.Join(missing, ", ")+
+			" fetched or kept")
+	}
+
+	if len(left) > 0 {
+		besides = append(besides, fmt.Sprintf("%s left out of openAIP's, the route being in "+
+			"more than %d countries", strings.Join(left, ", "), route.MaxCountries))
+	}
+
+	switch {
+	case len(countries) == 0:
+		return fmt.Sprintf("no country for openAIP, no airport of the sim being within %d km",
+			farKm)
+	case len(asked) == 0:
+		return strings.Join(besides, "; ")
+	}
+
+	return strings.Join(append([]string{radioAidItem(p, items)}, besides...), "; ")
+}
+
+// radioAidItem is what openAIP's navaids tell of p, a radio aid: the VOR
+// or NDB it names p by, as `nearest openAIP navaid "RODING" (RDG) 12 m
+// away`, else why none, see radioAidNear.
+func radioAidItem(p route.Point, items map[Endpoint][]Item) string {
+	radius := strconv.FormatFloat(float64(radioAidM)/position.MetersPerNM, 'f', -1, 64) + " NM"
+
+	item, _, dist := nearestWithin(p, kindRadioAid, items, route.NearM)
+	if item != nil && dist <= radioAidM {
+		if ident.Clean(item.Name) == "" {
+			return fmt.Sprintf("openAIP's VOR or NDB %s away has no name",
+				position.DistanceText(dist))
+		}
+
+		return fmt.Sprintf("nearest openAIP navaid %s %s away", navaidText(item),
+			position.DistanceText(dist))
+	}
+
+	if other := nearestOther(p, items[Navaids]); other != nil {
+		return fmt.Sprintf("only an openAIP DME or TACAN within %s: %s %s away", radius,
+			navaidText(other),
+			position.DistanceText(position.DistanceM(p.Lat, p.Lon, other.Lat, other.Lon)))
+	}
+
+	if item == nil {
+		return "no openAIP VOR or NDB within " + position.DistanceText(route.NearM)
+	}
+
+	return fmt.Sprintf("no openAIP VOR or NDB within %s, nearest openAIP navaid %s %s away",
+		radius, navaidText(item), position.DistanceText(dist))
+}
+
+// nearestOther is the navaid of navaids within radioAidM of p that no
+// radio aid takes, e.g. a DME alone, the nearest; nil without.
+func nearestOther(p route.Point, navaids []Item) *Item {
+	var best *Item
+
+	bestM := float64(radioAidM)
+
+	for i := range navaids {
+		item := &navaids[i]
+		if kindRadioAid.takes(Navaids, item) {
+			continue
+		}
+
+		if d := position.DistanceM(p.Lat, p.Lon, item.Lat, item.Lon); d <= bestM {
+			best, bestM = item, d
+		}
+	}
+
+	return best
+}
+
+// navaidText is how the log names navaid item: its name, quoted, and its
+// identifier, e.g. `"RODING" (RDG)`.
+func navaidText(item *Item) string {
+	text := strconv.Quote(ident.Clean(item.Name))
+	if id := ident.Clean(item.Identifier); id != "" {
+		text += " (" + id + ")"
+	}
+
+	return text
 }
 
 // nearest is the item nearest to p of those pointKind takes, within its

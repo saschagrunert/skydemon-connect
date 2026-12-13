@@ -588,8 +588,9 @@
 
   /**
    * A point of the log, as HTML: its name, and below it full, openAIP's,
-   * GeoNames' or SkyDemon's name of it in full, but where it is name,
-   * and pos or info if given,
+   * GeoNames' or SkyDemon's name of it in full, or MSFS's of the sim's
+   * VOR or NDB it is, see fullName, but where it is name, and pos or info
+   * if given,
    * its position or what facilityInfo shows. The position stays on one
    * line, after the name where the column has room, else below it.
    */

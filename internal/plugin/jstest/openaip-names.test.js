@@ -45,8 +45,8 @@ function g1000() {
   );
 }
 
-/** The EFB app's scope. */
-function efb() {
+/** The EFB app's scope, with globals besides, if given. */
+function efb(globals) {
   const Subject = {
     create: (v) => ({ get: () => v, set: () => {}, sub: () => ({}) }),
   };
@@ -65,8 +65,17 @@ function efb() {
         frameworkParts(),
       ),
       EFB_API: { use: () => {} },
+      ...globals,
     },
-    ["userIdents", "facilitiesOf", "legsOf", "routeHtml", "avionicsRoute"],
+    [
+      "userIdents",
+      "facilitiesOf",
+      "legsOf",
+      "routeHtml",
+      "avionicsRoute",
+      "navaidName",
+      "navaidFullName",
+    ],
   );
 }
 
@@ -441,13 +450,18 @@ const FIX_MATCHES = JSON.parse(
   fs.readFileSync(path.join(__dirname, "testdata", "fix-matches.json"), "utf8"),
 );
 
-/** A facility loader of fixes { kind, ident, lat, lon }, as the sim's. */
+/**
+ * A facility loader of fixes { kind, ident, lat, lon }, as the sim's, each
+ * with the fields of its fac besides, if any, e.g. a VOR's name.
+ */
 function fixLoader(fixes) {
-  const facs = fixes.map((f) => ({
-    icao: f.kind + "ED    " + f.ident.padEnd(5),
-    lat: f.lat,
-    lon: f.lon,
-  }));
+  const facs = fixes.map((f) =>
+    Object.assign({}, f.fac, {
+      icao: f.kind + "ED    " + f.ident.padEnd(5),
+      lat: f.lat,
+      lon: f.lon,
+    }),
+  );
   return {
     startNearestSearchSession: (search) =>
       Promise.resolve({
@@ -481,3 +495,195 @@ for (const [name, scope] of [
     },
   );
 }
+
+// A route by the sim's VOR RDG, NDB DR and VOR TVR, as MSFS has them:
+// RDG named by its ident, as SkyDemonConnect names it by MSFS's list, DR
+// not named, TVR named by its ident, which is its name too.
+const NAVAID_FIXES = [
+  {
+    kind: "V",
+    ident: "RDG",
+    ...at(1),
+    fac: { name: "RODING", freqMHz: 114.7 },
+  },
+  { kind: "N", ident: "DR", ...at(2), fac: { name: "DREIEICH", freqMHz: 340 } },
+  { kind: "V", ident: "TVR", ...at(3), fac: { name: "TVR", freqMHz: 113.1 } },
+];
+const NAVAID_ROUTE = {
+  id: "n",
+  name: "Navaids",
+  points: [
+    { ...at(0), aerodrome: true, type: "Aerodrome" },
+    { ...at(1), type: "RadioAid", name: "RDG", ident: "RDG", nameFrom: "sim" },
+    { ...at(2), type: "RadioAid" },
+    { ...at(3), type: "RadioAid", name: "TVR", ident: "TVR", nameFrom: "sim" },
+    { ...at(4), aerodrome: true, type: "Aerodrome" },
+  ],
+};
+const OPENAIP_CREDIT = "Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0";
+
+test("the EFB's log names the sim's VORs and NDBs in full, without a credit", async () => {
+  const app = efb();
+  const route = NAVAID_ROUTE;
+  const { facs, idents } = await app.facilitiesOf(
+    fixLoader(NAVAID_FIXES),
+    route,
+  );
+  const legs = app.legsOf(route, facs, idents);
+  assert.deepEqual(plain(legs.legs.map((l) => [l.to, l.toName])), [
+    ["RDG", "RODING"],
+    ["DR", "DREIEICH"],
+    ["TVR", "TVR"],
+    ["AD02", ""],
+  ]);
+  const html = app.routeHtml({ route, legs }, null);
+  assert.ok(
+    html.includes('RDG<div class="sdc-pos">' + sdcList("RODING", "114.70")),
+    html,
+  );
+  assert.ok(
+    html.includes('DR<div class="sdc-pos">' + sdcList("DREIEICH", "340 kHz")),
+    html,
+  );
+  // Not the ident again.
+  assert.ok(html.includes('TVR<div class="sdc-pos">' + sdcList("113.10")));
+  // MSFS's names are no openAIP's: no credit.
+  assert.ok(!html.includes("openAIP") && !html.includes("GeoNames"), html);
+  // The avionics load the sim's facilities, as before, not the names.
+  assert.deepEqual(
+    plain(
+      app
+        .avionicsRoute(route, facs, idents)
+        .enroute.map((l) => [l.hasLatLon, l.name]),
+    ),
+    [
+      [true, "AD01"],
+      [false, ""],
+      [false, ""],
+      [false, ""],
+      [true, "AD02"],
+    ],
+  );
+});
+
+test("the EFB's log names a VOR by openAIP's name where it has one, credited", async () => {
+  const app = efb();
+  const route = {
+    ...NAVAID_ROUTE,
+    points: NAVAID_ROUTE.points.map((p, i) => {
+      switch (i) {
+        case 1:
+          return {
+            ...p,
+            name: "RODING VOR",
+            ident: "rdg",
+            nameFrom: "openaip",
+          };
+        case 2:
+          // openAIP's of another station there.
+          return { ...p, name: "OTHERS", ident: "OTH", nameFrom: "openaip" };
+        default:
+          return p;
+      }
+    }),
+  };
+  const { facs, idents } = await app.facilitiesOf(
+    fixLoader(NAVAID_FIXES),
+    route,
+  );
+  const legs = app.legsOf(route, facs, idents);
+  assert.equal(legs.legs[0].toName, "RODING VOR");
+  // MSFS's of DR, not openAIP's of another station.
+  assert.equal(legs.legs[1].toName, "DREIEICH");
+  const html = app.routeHtml({ route, legs }, null);
+  assert.ok(html.includes(OPENAIP_CREDIT), html);
+  assert.ok(!html.includes(">RODING<"), html);
+});
+
+test("the EFB's log names another point at the sim's VOR by MSFS's name, but where openAIP names it", async () => {
+  const app = efb();
+  // Reporting points on RDG and DR, named by the sim's idents, and by
+  // openAIP's name of another ident, which goes first.
+  const route = {
+    ...NAVAID_ROUTE,
+    points: NAVAID_ROUTE.points.map((p, i) => {
+      switch (i) {
+        case 1:
+          return { ...p, type: "ReportingPoint" };
+        case 2:
+          return {
+            ...p,
+            type: "ReportingPoint",
+            name: "MIKE 3",
+            ident: "M3",
+            nameFrom: "openaip",
+          };
+        default:
+          return p;
+      }
+    }),
+  };
+  const { facs, idents } = await app.facilitiesOf(
+    fixLoader(NAVAID_FIXES),
+    route,
+  );
+  const legs = app.legsOf(route, facs, idents);
+  assert.deepEqual(plain(legs.legs.slice(0, 2).map((l) => [l.to, l.toName])), [
+    ["RDG", "RODING"],
+    ["DR", "MIKE 3"],
+  ]);
+});
+
+test("navaidName: a VOR's or an NDB's name, translated, never its ident", () => {
+  const texts = { "TT:NAV.RDG": "  Roding\n Ost " };
+  const app = efb({
+    Utils: { Translate: (k) => (k in texts ? texts[k] : k) },
+  });
+  const vor = (name, id) => ({
+    icao: "VED    " + (id || "RDG").padEnd(5),
+    name,
+  });
+  assert.equal(app.navaidName(vor("RODING")), "RODING");
+  // The sim's case, on one line.
+  assert.equal(app.navaidName(vor("TT:NAV.RDG")), "Roding Ost");
+  // A key without a text, the ident again, none: no name.
+  assert.equal(app.navaidName(vor("TT:NAV.XYZ")), "");
+  assert.equal(app.navaidName(vor("rdg")), "");
+  assert.equal(app.navaidName(vor("")), "");
+  assert.equal(app.navaidName(vor(undefined)), "");
+  assert.equal(
+    app.navaidName({ icao: "NED    DR   ", name: "DREIEICH" }),
+    "DREIEICH",
+  );
+  // A waypoint's or an airport's name is none, nor of no facility.
+  assert.equal(app.navaidName({ icao: "WED    ERUKI", name: "ERUKI X" }), "");
+  assert.equal(app.navaidName({ icao: "A      EDDF ", name: "FRANKFURT" }), "");
+  assert.equal(app.navaidName(null), "");
+  // Without the sim's Utils, a key is none.
+  assert.equal(efb().navaidName(vor("TT:NAV.RDG")), "");
+});
+
+test("navaidFullName: the point's name by the station's ident, or without one", () => {
+  const app = efb();
+  const sgb = { icao: "VED    SGB  ", name: "SIEGBURG VOR" };
+  // A route of SkyDemon's own names its point without an ident.
+  assert.equal(
+    app.navaidFullName({ type: "RadioAid", name: "SIEGBURG" }, sgb),
+    "SIEGBURG",
+  );
+  // openAIP's by the station's ident, also in another case.
+  assert.equal(
+    app.navaidFullName({ name: "SIEGBURG", ident: "sgb" }, sgb),
+    "SIEGBURG",
+  );
+  // Another station's ident: MSFS's name instead.
+  assert.equal(
+    app.navaidFullName({ name: "BONN", ident: "BOT" }, sgb),
+    "SIEGBURG VOR",
+  );
+  // The sim's name, its ident: MSFS's name instead.
+  assert.equal(
+    app.navaidFullName({ name: "SGB", ident: "SGB", nameFrom: "sim" }, sgb),
+    "SIEGBURG VOR",
+  );
+});

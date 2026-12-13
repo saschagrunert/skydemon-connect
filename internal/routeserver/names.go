@@ -328,18 +328,27 @@ func (s *Server) setNames(n *naming, id string, names []route.Name, done bool) b
 	return true
 }
 
+// nearer is a namer's route.Nearer, and its names of the route, see
+// missesLocked.
+type nearer struct {
+	near  route.Nearer
+	names []route.Name
+}
+
 // missesLocked is what logs the points of the route read, of ID id, that
 // are left without a name once every namer answered, by what the namers'
 // Near tells, e.g. `route: point 6 (Unknown) has no name: nearest openAIP
-// reporting point "X" 640 m away, nearest sim waypoint "Y" 1.2 km away`;
+// reporting point "X" 640 m away, nearest sim waypoint "Y" 1.2 km away`,
+// and the radio aids named by the sim's VOR or NDB alone, see logMisses;
 // once a route, so as not to log the same again as names are asked for
-// again. It does nothing before, or without a namer's Near. With mu held.
+// again, also where the namers' Near would tell otherwise by then. It
+// does nothing before, or without a namer's Near. With mu held.
 func (s *Server) missesLocked(id string) func() {
-	var nears []route.Nearer
+	var nears []nearer
 
 	for _, n := range s.namings {
 		if near, ok := n.namer.(route.Nearer); ok {
-			nears = append(nears, near)
+			nears = append(nears, nearer{near: near, names: n.named.names})
 		}
 	}
 
@@ -355,31 +364,48 @@ func (s *Server) missesLocked(id string) func() {
 }
 
 // logMisses logs each of points without a name with what nears tell of
-// it, unless they tell nothing.
-func (s *Server) logMisses(points []route.Point, nears []route.Nearer) {
+// it, unless they tell nothing, and so each radio aid that only the sim's
+// VOR or NDB names, by its ident, with what the nears that didn't name it
+// tell, e.g. `route: point 12 (RadioAid) has no name from openAIP: no
+// openAIP VOR or NDB within 0.25 NM, nearest openAIP navaid "RODING"
+// (RDG) 740 m away`: one line a point.
+func (s *Server) logMisses(points []route.Point, nears []nearer) {
 	told := make([][]string, 0, len(nears))
 	for _, near := range nears {
-		told = append(told, near.Near(points))
+		told = append(told, near.near.Near(points))
 	}
 
 	for i, p := range points {
-		if p.Name != "" {
+		what := "has no name"
+
+		switch {
+		case p.Name == "":
+		case p.NameFrom == route.FromSim && p.Is(route.TypeRadioAid):
+			what = "has no name from openAIP"
+		default:
 			continue
 		}
 
-		var parts []string
-
-		for _, t := range told {
-			if i < len(t) && t[i] != "" {
-				parts = append(parts, t[i])
-			}
-		}
-
-		if len(parts) > 0 {
-			s.log.Printf("route: point %d (%s) has no name: %s", i+1, p.Type,
+		if parts := toldOf(i, nears, told); len(parts) > 0 {
+			s.log.Printf("route: point %d (%s) %s: %s", i+1, p.Type, what,
 				strings.Join(parts, ", "))
 		}
 	}
+}
+
+// toldOf is what told, the Near of each of nears, tells of point i, of
+// the nears that didn't name it.
+func toldOf(i int, nears []nearer, told [][]string) []string {
+	var parts []string
+
+	for k, t := range told {
+		named := i < len(nears[k].names) && nears[k].names[i].Name != ""
+		if !named && i < len(t) && t[i] != "" {
+			parts = append(parts, t[i])
+		}
+	}
+
+	return parts
 }
 
 // withNames is a copy of r with names, and its local names for the

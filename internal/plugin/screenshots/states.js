@@ -364,7 +364,7 @@
       }),
       ignoredKeys: ["K:NAV1_STBY_SET_HZ"],
       errors: [
-        "[SkyDemonConnect] cockpit set-up: NAV1 standby 117.20 SGB not taken by this aircraft",
+        "[SkyDemonConnect] cockpit set-up: NAV1 standby 117.20 SGB (SIEGBURG) not taken by this aircraft",
         "[SkyDemonConnect] Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L",
       ],
       async setup(app) {

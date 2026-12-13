@@ -975,7 +975,8 @@
         return;
       }
       const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
-      const what = "NAV" + n + " standby " + navText(mhz) + " " + ident(fac);
+      const what =
+        "NAV" + n + " standby " + navText(mhz) + " " + navaidText(w, fac);
       steps.push({
         key: "nav" + n + "s",
         want: mhz,
@@ -1005,7 +1006,7 @@
       return;
     }
     const khz = Math.round(Number(ndb.freqMHz) * 10) / 10;
-    const what = "ADF standby " + adfText(khz) + " " + ident(ndb);
+    const what = "ADF standby " + adfText(khz) + " " + navaidText(w, ndb);
     steps.push({
       key: "adfs",
       want: khz,
