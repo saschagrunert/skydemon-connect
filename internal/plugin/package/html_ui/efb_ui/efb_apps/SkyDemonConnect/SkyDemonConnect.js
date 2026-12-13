@@ -204,6 +204,11 @@
   // log, see frequencyList, in at most this many characters, counted as
   // SETUP_DONE_MAX's are, within routeserver's MaxFreqs.
   const FREQS_MAX = 1000;
+  // What the cockpit set-up logged of how it set the cockpit goes to
+  // SkyDemonConnect for the log, see setupNote, in at most this many
+  // characters, counted as SETUP_DONE_MAX's are, within routeserver's
+  // MaxNotes.
+  const SETUP_NOTES_MAX = 1000;
   // Waiting for the avionics' power this long, the cockpit set-up logs
   // what the aircraft's power signals say, see powerSignals: an aircraft
   // of its own electrical system may not tell its avionics' power by
@@ -372,6 +377,10 @@
   const WEATHER_SEARCH = 50;
   const WEATHER_LOOKUPS = 30;
   const WEATHER_ROUND_MS = 60000;
+  // The least of the round left for the search nearby: one that has no
+  // answer within what is left fails, and a search session, which the
+  // SDK can't end, would go with it.
+  const WEATHER_NEARBY_MIN_MS = 1000;
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.
@@ -2126,19 +2135,21 @@
    * again. One the sim says it has no airport of the code for is none,
    * as one without a code, e.g. a glider site: SkyDemonConnect's list
    * may be one kept from before, e.g. with an add-on's airport since
-   * removed. Logged where the search found none.
+   * removed. Logged where the search found none, as point n, its number
+   * on the route from 1, as SkyDemonConnect's log counts them.
    * @param {FacilityLoader} loader
    * @param {ServerPoint} p
    * @param {string | undefined} code
+   * @param {number} n
    */
-  async function airportAt(loader, p, code, index, look) {
+  async function airportAt(loader, p, code, n, look) {
     const near = await nearestAirport(loader, p);
     if (near || !code) {
       return near;
     }
     const what =
       "[SkyDemonConnect] point " +
-      index +
+      n +
       " (" +
       p.type +
       "): no airport within " +
@@ -2229,6 +2240,14 @@
       .sort((a, b) => a.rank - b.rank || a.m - b.m)[0];
   }
 
+  /**
+   * Whether the route's point p is a radio aid, a VOR or NDB in SkyDemon.
+   * @param {ServerPoint} p
+   */
+  function isRadioAid(p) {
+    return String(p.type || "").toLowerCase() === "radioaid";
+  }
+
   // SkyDemon's kinds of point that are the pilot's own: a town, and one
   // of the pilot's user waypoints in SkyDemon, which its route file has
   // by position alone. They are never matched to the sim's facilities,
@@ -2252,12 +2271,13 @@
    * point before stays a user waypoint, as the avionics would make one leg
    * of the two, and sets same: a run of points on one fix gives the fix
    * once. It logs which it found, or the nearest one too far off, to tune
-   * the radii.
+   * the radii, as point n, see airportAt.
    * @param {FacilityLoader} loader
    * @param {ServerPoint} p
+   * @param {number} n
    */
-  async function nearestFix(loader, p, index, look) {
-    const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
+  async function nearestFix(loader, p, n, look) {
+    const what = "[SkyDemonConnect] point " + n + " (" + p.type + "): ";
     const before = look.before;
     look.before = null;
     if (OWN_TYPES.has(String(p.type || "").toLowerCase())) {
@@ -2267,17 +2287,16 @@
     const S = sdk.FacilitySearchType;
     const T = sdk.FacilityType;
     /** @type {[unknown, unknown, number, string][]} */
-    const kinds =
-      String(p.type || "").toLowerCase() === "radioaid"
-        ? [
-            [S.Vor, T.VOR, NAVAID_MATCH_M, "VOR"],
-            [S.Ndb, T.NDB, NAVAID_MATCH_M, "NDB"],
-          ]
-        : [
-            [S.Intersection, T.Intersection, FIX_MATCH_M, "waypoint"],
-            [S.Vor, T.VOR, FIX_MATCH_M, "VOR"],
-            [S.Ndb, T.NDB, FIX_MATCH_M, "NDB"],
-          ];
+    const kinds = isRadioAid(p)
+      ? [
+          [S.Vor, T.VOR, NAVAID_MATCH_M, "VOR"],
+          [S.Ndb, T.NDB, NAVAID_MATCH_M, "NDB"],
+        ]
+      : [
+          [S.Intersection, T.Intersection, FIX_MATCH_M, "waypoint"],
+          [S.Vor, T.VOR, FIX_MATCH_M, "VOR"],
+          [S.Ndb, T.NDB, FIX_MATCH_M, "NDB"],
+        ];
     const text = (f) =>
       ident(f.fac) + " (" + f.kind + ") at " + Math.round(f.m) + " m";
     if (look.timeouts >= MAX_TIMEOUTS) {
@@ -2500,8 +2519,8 @@
     for (const [index, p] of route.points.entries()) {
       look.same = false;
       const fac = p.aerodrome
-        ? await airportAt(loader, p, codes[index], index, look)
-        : await nearestFix(loader, p, index, look);
+        ? await airportAt(loader, p, codes[index], index + 1, look)
+        : await nearestFix(loader, p, index + 1, look);
       if (p.aerodrome) {
         look.before = fac;
       }
@@ -3012,9 +3031,9 @@
    * frequency" or "frequency 114700, not a NAV one", as read, to 3
    * decimals; "" for a VOR to tune,
    * or an NDB, which is the ADF's. n counts from 1, as SkyDemonConnect's
-   * log does, from the departure; the plugin's own console log counts
-   * from 0, see nearestFix. The point is named by the sim's ident, else
-   * by its own name, if any.
+   * log and the plugin's own do, see nearestFix, from the departure. The
+   * point is named by the sim's ident, else by its own for the avionics,
+   * ServerPoint's ident, if any: its name comes with it, or not at all.
    * @param {ServerPoint} p
    */
   function vorMiss(p, n, fac) {
@@ -3058,11 +3077,7 @@
     const why = [];
     route.points.forEach((p, i) => {
       // The route plugin's fixes end before an airport at the end.
-      if (
-        i === 0 ||
-        i > fixes.length ||
-        String(p.type || "").toLowerCase() !== "radioaid"
-      ) {
+      if (i === 0 || i > fixes.length || !isRadioAid(p)) {
         return;
       }
       const miss = vorMiss(p, i + 1, fixes[i - 1]);
@@ -3471,6 +3486,25 @@
       await wait.done;
       return v;
     };
+  }
+
+  /**
+   * Sets steps, see SetupStep, each by its set while live, and reads each
+   * back after its own, by after, see readBacks: what each read, its
+   * value and its radio's other side, see radioSide, in their order. Each
+   * fails as its set does.
+   * @param {SetupStep[]} steps
+   * @param {() => boolean} live
+   * @param {ReturnType<typeof readBacks>} after
+   * @returns {Promise<{ got: number, side: number | undefined }>[]}
+   */
+  function setAndRead(steps, live, after) {
+    return steps.map((s) =>
+      after(s.set(live)).then(() => ({
+        got: setupVar(s.key),
+        side: radioSide(s.key),
+      })),
+    );
   }
 
   /** The value of SETUP_VARS' key in the sim now. */
@@ -4697,14 +4731,9 @@
       const live = () => generation === this.generation && current();
       // Each read back after its own set, see readBacks.
       const after = readBacks();
-      /** @type {Map<SetupStep, { got: number, side: number | undefined }>} */
-      const reads = new Map();
+      const reading = setAndRead(steps, live, after);
       /** @type {Promise<unknown>[]} */
-      const sends = steps.map((s) =>
-        after(s.set(live)).then(() =>
-          reads.set(s, { got: setupVar(s.key), side: radioSide(s.key) }),
-        ),
-      );
+      const sends = reading.slice();
       /** @type {(() => void) | null} */
       let landed = null;
       /** @type {{ line: ReturnType<typeof loadedLine> | null }} */
@@ -4723,8 +4752,14 @@
             }),
         );
       }
+      /** @type {{ got: number, side: number | undefined }[]} */
+      let reads;
       try {
         await Promise.all(sends);
+        reads = await Promise.all(reading);
+        // Also with nothing to read back: a flight left meanwhile, as the
+        // sim may be out of it for a moment, may have read the aircraft
+        // as having nothing to set, so it tries again, see aborted.
         if (sends.length === 0) {
           await sleep(AP_VERIFY_MS);
         }
@@ -4751,10 +4786,8 @@
       const failed = [];
       // The lines of what the aircraft didn't take, logged as errors.
       const bad = new Set();
-      for (const s of steps) {
-        const r = /** @type {{ got: number, side: number | undefined }} */ (
-          reads.get(s)
-        );
+      for (const [i, s] of steps.entries()) {
+        const r = reads[i];
         const line = readStep(s, now, r.got);
         s.side = r.side;
         if (s.result === "not") {
@@ -5061,15 +5094,7 @@
         const live = () =>
           seq === this.againSeq && generation === this.generation && current();
         // Each read back after its own set, see readBacks.
-        const after = readBacks();
-        const reads = await Promise.all(
-          steps.map((st) =>
-            after(st.set(live)).then(() => ({
-              got: setupVar(st.key),
-              side: radioSide(st.key),
-            })),
-          ),
-        );
+        const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
           return null;
         }
@@ -5513,16 +5538,20 @@
                   false,
                 );
               } else if (
-                s.byKnob &&
+                (s.byKnob || s.stepped) &&
                 !sameSetupVar(s.key, got, /** @type {number} */ (s.back))
               ) {
-                // Left between by the knob: not taken, see readStep.
+                // Left between by the knob, or the key event's steps: not
+                // taken, see readStep.
                 s.result = "not";
                 s.got = got;
                 say(
                   s,
                   s.label +
-                    " not taken at first; set again, the KAS 297B's knob left it at " +
+                    " not taken at first; set again, " +
+                    (s.byKnob
+                      ? "the KAS 297B's knob left it at "
+                      : "its key event's steps left it at ") +
                     setupVarText(s.key, got) +
                     ": not taken" +
                     heldNote(s),
@@ -5532,10 +5561,8 @@
                 s.result = "not";
                 s.got = got;
                 // Said once, as at the read back, where it was not taken,
-                // whatever the aircraft holds now, see heldNote.
-                if (
-                  withoutHeld(/** @type {string} */ (s.shown)) !== s.notTaken
-                ) {
+                // with or without heldNote's after it.
+                if (!(s.shown || "").startsWith(s.notTaken)) {
                   say(s, s.notTaken + heldNote(s), true);
                 }
               }
@@ -5749,7 +5776,7 @@
      * destination's QNH of the sim's METAR there, if the framework gives
      * one, never set. In flight, as the aircraft comes within
      * ARRIVAL_PRESET_NM of it and nearer it than the route's departure,
-     * so not right after take-off, never for a circuit, a destination
+     * so not right after takeoff, never for a circuit, a destination
      * within AERODROME_MATCH_M of the departure; while the set-up is on,
      * once a destination in a flight, see arrivals: a route saved again
      * in flight with another destination presets it in turn. The
@@ -5785,7 +5812,7 @@
       ) {
         return null;
       }
-      // Not right after take-off: nearer the destination than the
+      // Not right after takeoff: nearer the destination than the
       // departure, and never on a circuit, back at the departure.
       const at = planePosition();
       const start = route.points[0];
@@ -5869,14 +5896,12 @@
         }
         // Set from here on, never again: said in its flight only.
         sent = true;
-        await Promise.all(steps.map((s) => s.set(live)));
-        if (steps.length > 0) {
-          await sleep(AP_VERIFY_MS);
-        }
+        // Each read back after its own set, see readBacks.
+        const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
           return null;
         }
-        const parts = steps.map((s) => readStep(s, now));
+        const parts = steps.map((s, i) => readStep(s, now, reads[i].got));
         if (qnh > 0) {
           parts.push("QNH " + qnh);
         }
@@ -6193,8 +6218,8 @@
    * @param {number} sent
    */
   function altitudeNudgeLog(held, sent) {
-    console.log(
-      "[SkyDemonConnect] cockpit set-up: ALT " +
+    setupNote(
+      "ALT " +
         Math.round(held) +
         " not initialised by the avionics: sent " +
         sent +
@@ -6221,12 +6246,13 @@
       await sleep(ALT_WAIT_MS);
     }
     step.unselected = initialized() === false;
-    console[step.unselected ? "error" : "log"](
-      "[SkyDemonConnect] cockpit set-up: ALT " +
+    setupNote(
+      "ALT " +
         Math.round(setupVar("alt")) +
         (step.unselected
           ? ", still not initialised by the avionics"
           : ", initialised by the avionics now"),
+      step.unselected,
     );
   }
 
@@ -6268,8 +6294,8 @@
    * @param {boolean} short
    */
   function altitudeLog(from, sends, moves, why, short) {
-    console[short ? "error" : "log"](
-      "[SkyDemonConnect] cockpit set-up: ALT " +
+    setupNote(
+      "ALT " +
         Math.round(from) +
         (moves > 0 ? " stepped by " : " unchanged by ") +
         AP_ALT_EVENT +
@@ -6278,6 +6304,7 @@
         " x, ALT now " +
         Math.round(setupVar("alt")) +
         (why ? ": " + why : ""),
+      short,
     );
   }
 
@@ -6303,14 +6330,13 @@
   }
 
   /**
-   * What the aircraft holds of its autopilot's altitude, as the line of
-   * one not taken, or changed meanwhile, adds it, see heldNote: the
-   * indicated altitude, the preselectors of index 1 to 3, the slot the
-   * autopilot uses, and whether it and its altitude hold are on. One
-   * that takes the key event as a step, e.g. the C182T's G1000 NXi, which
-   * stepped to 700 ft of 4,500, is sent it again, see altitudeSet; why
-   * another didn't take it, or changed what it set, is UNCONFIRMED: these
-   * tell it.
+   * What the aircraft holds of its autopilot's altitude, for the log,
+   * see heldNote: the indicated altitude, the preselectors of index 1 to
+   * 3, the slot the autopilot uses, and whether it and its altitude hold
+   * are on. One that takes the key event as a step, e.g. the C182T's
+   * G1000 NXi, which stepped to 700 ft of 4,500, is sent it again, see
+   * altitudeSet; why another didn't take it, or changed what it set, is
+   * UNCONFIRMED: these tell it.
    */
   function altitudeHeld() {
     const number = (name, unit) => {
@@ -6319,16 +6345,20 @@
     };
     const feet = (name) => number(name, "feet") + " ft";
     const on = (name) => (SimVar.GetSimVarValue(name, "bool") ? "on" : "off");
+    // The preselectors of the other indexes, as AP_ALTITUDE's is named.
+    const other = (/** @type {number} */ i) =>
+      AP_ALTITUDE.replace(/\d+$/, String(i));
     return (
-      HELD_HEAD +
       "indicated altitude " +
       feet("INDICATED ALTITUDE") +
-      ", AUTOPILOT ALTITUDE LOCK VAR:1 " +
-      feet("AUTOPILOT ALTITUDE LOCK VAR:1") +
+      ", " +
+      AP_ALTITUDE +
+      " " +
+      feet(AP_ALTITUDE) +
       ", :2 " +
-      feet("AUTOPILOT ALTITUDE LOCK VAR:2") +
+      feet(other(2)) +
       ", :3 " +
-      feet("AUTOPILOT ALTITUDE LOCK VAR:3") +
+      feet(other(3)) +
       ", slot " +
       number("AUTOPILOT ALTITUDE SLOT INDEX", "number") +
       ", autopilot " +
@@ -6338,34 +6368,30 @@
     );
   }
 
-  // How the note of altitudeHeld starts, in heldNote's parentheses.
-  const HELD_HEAD = "the aircraft holds: ";
-
   /**
    * What the line of step s adds where it wasn't taken, or changed
-   * meanwhile: for the autopilot's altitude, what the aircraft holds,
-   * see altitudeHeld, in parentheses; else "".
+   * meanwhile: for the autopilot's altitude, ALT_UNSELECTED in
+   * parentheses where the avionics' altitude select is still not
+   * initialised, see altitudeNudged; else "". For the autopilot's
+   * altitude, logs what the aircraft holds of it, see altitudeHeld and
+   * setupNote, as an error where not taken, e.g. "ALT 4500, the aircraft
+   * holds: indicated altitude 1203 ft, ...": the line stays short.
    * @param {SetupStep} s
    */
   function heldNote(s) {
-    return s.key === "alt"
-      ? " (" + altitudeHeld() + (s.unselected ? ALT_UNSELECTED : "") + ")"
-      : "";
+    if (s.key !== "alt") {
+      return "";
+    }
+    setupNote(
+      "ALT " + Math.round(s.want) + ", the aircraft holds: " + altitudeHeld(),
+      s.result === "not",
+    );
+    return s.unselected ? " (" + ALT_UNSELECTED + ")" : "";
   }
 
   // What heldNote adds of an altitude select still not initialised, see
   // altitudeNudged.
-  const ALT_UNSELECTED = ", no altitude selected on the avionics";
-
-  /**
-   * line without heldNote's after it, if any: the same line, also where
-   * what the aircraft holds changed, e.g. its indicated altitude.
-   * @param {string} line
-   */
-  function withoutHeld(line) {
-    const i = line.lastIndexOf(" (" + HELD_HEAD);
-    return i >= 0 && line.endsWith(")") ? line.slice(0, i) : line;
-  }
+  const ALT_UNSELECTED = "no altitude selected on the avionics";
 
   /**
    * Whether the KAS 297B's knob is acted on: the aircraft is Black
@@ -6484,9 +6510,7 @@
 
   /** Logs text of the KAS 297B's knob, as an error with bad. */
   function kasLog(text, bad) {
-    console[bad ? "error" : "log"](
-      "[SkyDemonConnect] cockpit set-up: KAS 297B: " + text,
-    );
+    setupNote("KAS 297B: " + text, bad);
   }
 
   /**
@@ -7083,9 +7107,9 @@
    * the avionics' altitude select not initialised, see altitudeNudged;
    * else "", changed meanwhile, e.g. by a GTN that booted and put back a
    * frequency it stored, its line saying so. s.shown is the line, with
-   * heldNote's after it where not taken. Each not set is set again by
-   * the recheck, see CockpitSetup.recheck. got, what was read, see
-   * readBacks, else what the aircraft holds now.
+   * heldNote's after it where not taken, or changed meanwhile. Each not
+   * set is set again by the recheck, see CockpitSetup.recheck. got, what
+   * was read, see readBacks, else what the aircraft holds now.
    * @param {SetupStep} s
    * @param {Record<string, number>} before
    * @param {number} [got]
@@ -7294,7 +7318,10 @@
    * summaryParts has them, and of what the aircraft didn't take, failed,
    * by label: at most SETUP_SUMMARY_MAX characters, the parts shortened
    * one by one as needed, from the last, the radios' and the loads'
-   * first, then the heading's and the autopilot's, cut as a last resort;
+   * first, then the heading's and the autopilot's, then left out from the
+   * last, "…" in their place, so that what wasn't taken is named; where
+   * that is too long even without them, the line of all the parts
+   * shortened is cut, as a last resort;
    * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". ""
    * for nothing. With again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
@@ -7310,14 +7337,20 @@
     }
     const notTaken = failed.length > 0 ? "not taken: " + failed.join(", ") : "";
     const head = again ? "Cockpit set again" : "Cockpit set";
-    /** @param {Set<number>} short the parts shown without their value */
-    const text = (short) => {
-      const shown = parts.map(([name, value], i) => {
+    /**
+     * @param {Set<number>} short the parts shown without their value
+     * @param {number} n how many of them are shown, "…" for the others
+     */
+    const text = (short, n) => {
+      const shown = parts.slice(0, n).map(([name, value], i) => {
         if (name === "FUEL/PAYLOAD") {
           return short.has(i) ? "LOAD" : name;
         }
         return value && !short.has(i) ? name + " " + value : name;
       });
+      if (n < parts.length) {
+        shown.push("…");
+      }
       if (shown.length === 0) {
         return again ? head + "; " + notTaken : "Cockpit set-up " + notTaken;
       }
@@ -7328,13 +7361,20 @@
     const order = parts.map((p, i) => parts.length - 1 - i);
     const short = new Set();
     for (const i of order.concat([-1])) {
-      const line = text(short);
+      const line = text(short, parts.length);
       if (line.length <= SETUP_SUMMARY_MAX) {
         return line;
       }
       short.add(i);
     }
-    return text(short).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
+    // Then the parts from the last, so that what wasn't taken stays.
+    for (let n = parts.length - 1; n >= 0; n--) {
+      const line = text(short, n);
+      if (line.length <= SETUP_SUMMARY_MAX) {
+        return line;
+      }
+    }
+    return text(short, parts.length).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
   }
 
   /**
@@ -7569,6 +7609,62 @@
       out.pop();
     }
     return out.concat([line]);
+  }
+
+  // What the cockpit set-up logged of how it set the cockpit that hasn't
+  // gone to SkyDemonConnect yet, a line each, oldest first: see
+  // setupNote.
+  /** @type {string[]} */
+  const setupNotes = [];
+
+  /**
+   * Logs text, of how the cockpit set-up set the cockpit, as an error
+   * with bad, e.g. how it stepped the autopilot's altitude, and keeps it
+   * for SkyDemonConnect's log, see takeNotes, which the instrument's
+   * console, MSFS's developer mode's, has else only.
+   * @param {string} text
+   * @param {boolean} [bad]
+   */
+  function setupNote(text, bad) {
+    console[bad ? "error" : "log"]("[SkyDemonConnect] cockpit set-up: " + text);
+    keepNotes([text], false);
+  }
+
+  /**
+   * The notes kept for SkyDemonConnect, see setupNote, as they go with a
+   * request, and kept no more: see keepNotes for one that wasn't
+   * answered.
+   */
+  function takeNotes() {
+    return setupNotes.splice(0, setupNotes.length);
+  }
+
+  /**
+   * Keeps notes for SkyDemonConnect, before those kept with first, else
+   * after them: in all, the newest whole lines of at most SETUP_NOTES_MAX
+   * characters, a line each, see notesQuery, one longer cut short.
+   * @param {string[]} notes
+   * @param {boolean} first
+   */
+  function keepNotes(notes, first) {
+    const cut = notes.map((n) => n.slice(0, SETUP_NOTES_MAX));
+    if (first) {
+      setupNotes.unshift(...cut);
+    } else {
+      setupNotes.push(...cut);
+    }
+    while (setupNotes.join("\n").length > SETUP_NOTES_MAX) {
+      setupNotes.shift();
+    }
+  }
+
+  /**
+   * The query parameter of notes, see takeNotes, which SkyDemonConnect
+   * logs a line each: "" for none.
+   * @param {string[]} notes
+   */
+  function notesQuery(notes) {
+    return notes.length > 0 ? "&notes=" + queryValue(notes.join("\n")) : "";
   }
   // ---- end shared: setup-steps ----
 
@@ -8040,6 +8136,25 @@
   };
 
   /**
+   * A fuel amount of route's aircraft profile, in its fuel unit, as
+   * gallons, a volume, as the aircraft check compares the fuel capacity,
+   * see fuelCapacityText, and fullTanks the tanks: kg by SkyDemon's
+   * density of its fuel, the profile's fuelKgPerL, as the sim's fuel
+   * weight may be another fuel's, e.g. Jet A's for a diesel; without
+   * one, by lbsPerGallon, see gallonsOf.
+   * @param {number} amount
+   * @param {ServerRoute} route
+   * @param {number} lbsPerGallon
+   */
+  function profileGallons(amount, route, lbsPerGallon) {
+    const density = route.profile ? Number(route.profile.fuelKgPerL) : NaN;
+    if (route.fuelUnit === "kg" && density > 0) {
+      return amount / density / LITRES_PER_GALLON;
+    }
+    return gallonsOf(amount, route.fuelUnit, lbsPerGallon);
+  }
+
+  /**
    * A fuel amount in unit, a route's fuel unit, "L" or "kg", as gallons,
    * the kg by lbsPerGallon, the aircraft's fuel weight, else Jet A's.
    */
@@ -8095,6 +8210,16 @@
     return Object.prototype.hasOwnProperty.call(SHOWN_PER_UNIT[unit], shown)
       ? shown
       : unit;
+  }
+
+  /**
+   * An amount of a route's fuel, in its fuel unit, in the unit it shows
+   * fuel in, see shownUnit.
+   * @param {ServerRoute} route
+   */
+  function shownAmount(amount, route) {
+    const unit = route.fuelUnit === "kg" ? "kg" : "L";
+    return amount * SHOWN_PER_UNIT[unit][shownUnit(route)];
   }
 
   /**
@@ -8166,12 +8291,15 @@
 
   /**
    * How SkyDemon's fuel and payload go into the aircraft:
-   * - fuel: { gallons, capacity, skyDemon, unusable, tanks: [{ simvar,
-   *   gallons }], byName, unmatched, unnamed, assumed, unit, shown,
-   *   lbsPerGallon }, null without fuel planned or tanks, skyDemon and
-   *   unusable the gallons of its profile's capacity and unusable fuel,
-   *   0 without, byName, unmatched and unnamed as fuelByName has them,
-   *   assumed as assumedLitres, unit the route's,
+   * - fuel: { gallons, volume, capacity, skyDemon, unusable,
+   *   unusableShown, kgPerL, tanks: [{ simvar, gallons }], byName,
+   *   unmatched, unnamed, assumed, unit, shown, lbsPerGallon }, null
+   *   without fuel planned or tanks, volume the gallons planned as a
+   *   volume, skyDemon and unusable those of its profile's capacity and
+   *   unusable fuel, 0 without, see profileGallons, unusableShown the
+   *   profile's unusable fuel in the unit shown, see shownAmount, kgPerL
+   *   its fuel's density, 0 without, byName, unmatched and unnamed as
+   *   fuelByName has them, assumed as assumedLitres, unit the route's,
    *   shown the unit it shows fuel in, see shownUnit, and lbsPerGallon
    *   the aircraft's;
    * - noTanks: whether fuel is planned but the aircraft has no tanks;
@@ -8370,21 +8498,22 @@
         };
       });
     const named = loads.length > 1 ? fuelByName(loads, groups) : {};
-    // The profile's, as gallons as the fuel planned is.
-    const profile = (name) => {
-      const v = gallonsOf(
-        (route.profile && Number(route.profile[name])) || 0,
-        route.fuelUnit,
-        lbsPerGallon,
-      );
+    // The profile's, in its unit, and as gallons as the aircraft check has
+    // them.
+    const own = (name) => {
+      const v = (route.profile && Number(route.profile[name])) || 0;
       return v > 0 ? v : 0;
     };
+    const profile = (name) => profileGallons(own(name), route, lbsPerGallon);
     return {
       fuel: {
         gallons,
+        volume: profileGallons(amount, route, lbsPerGallon),
         capacity,
         skyDemon: profile("fuelCapacity"),
         unusable: profile("fuelUnusable"),
+        unusableShown: shownAmount(own("fuelUnusable"), route),
+        kgPerL: own("fuelKgPerL"),
         tanks: named.tanks || fillTanks(groups, gallons),
         byName: named.byName || null,
         unmatched: named.unmatched || [],
@@ -8540,22 +8669,58 @@
   /**
    * Whether fuel, of a loadPlan, filled its tanks with what they don't
    * take of it, up to its unusable fuel, where the sim's tanks hold
-   * SkyDemon's usable fuel to all of it, as the aircraft check has it,
-   * see fuelCapacityText: the sim's tanks may hold the usable fuel only,
-   * SkyDemon's all of it, e.g. the C182T's 87 gal of SkyDemon's 92 gal,
-   * 5 gal unusable. Such full tanks are as planned; those of a smaller
-   * aircraft than SkyDemon's aren't.
+   * SkyDemon's usable fuel to all of it, all as volumes, as the aircraft
+   * check has them, see fuelCapacityText and profileGallons: the sim's
+   * tanks may hold the usable fuel only, SkyDemon's all of it, e.g. the
+   * C182T's 87 gal of SkyDemon's 92 gal, 5 gal unusable. Such full tanks
+   * are as planned; those of a smaller aircraft than SkyDemon's aren't.
+   * The tanks must also have spilled some of the sim's gallons: else the
+   * volumes differ only by the two densities, e.g. kg of Jet by
+   * SkyDemon's 0.80 kg/L and the sim's 6.7 lb/gal, of tanks filled in
+   * part.
    */
   function fullTanks(fuel) {
-    const left =
-      fuel.gallons - fuel.tanks.reduce((sum, t) => sum + t.gallons, 0);
+    const placed = fuel.tanks.reduce((sum, t) => sum + t.gallons, 0);
+    const left = fuel.volume - placed;
+    return (
+      capacityAgrees(fuel) &&
+      fuel.gallons - placed > FUEL_TOLERANCE_GAL &&
+      left > FUEL_TOLERANCE_GAL &&
+      left <= fuel.unusable + FUEL_TOLERANCE_GAL
+    );
+  }
+
+  /**
+   * Whether the sim's tanks, of fuel of a loadPlan, hold SkyDemon's usable
+   * fuel to all of it, as volumes, as the aircraft check has them, see
+   * fuelCapacityText: false without SkyDemon's capacity.
+   */
+  function capacityAgrees(fuel) {
     return (
       fuel.skyDemon > 0 &&
       fuel.capacity >=
         (fuel.skyDemon - fuel.unusable) * (1 - CHECK_TOLERANCE) &&
-      fuel.capacity <= fuel.skyDemon * (1 + CHECK_TOLERANCE) &&
-      left > FUEL_TOLERANCE_GAL &&
-      left <= fuel.unusable + FUEL_TOLERANCE_GAL
+      fuel.capacity <= fuel.skyDemon * (1 + CHECK_TOLERANCE)
+    );
+  }
+
+  /**
+   * Whether fuel, of a loadPlan, by mass, fills its tanks with some of the
+   * sim's gallons left over, yet fits them as a volume, by SkyDemon's
+   * density of its fuel, see profileGallons, as the aircraft check has
+   * them: the sim's fuel is the lighter, e.g. Jet A's 6.7 lb/gal for
+   * SkyDemon's diesel of 0.84 kg/L. Such full tanks hold all SkyDemon
+   * plans, where they agree with its capacity, see capacityAgrees, and it
+   * plans no more than that; fullTanks those that hold all but some of
+   * its unusable fuel.
+   */
+  function fitsTanks(fuel) {
+    const placed = fuel.tanks.reduce((sum, t) => sum + t.gallons, 0);
+    return (
+      capacityAgrees(fuel) &&
+      fuel.gallons - placed > FUEL_TOLERANCE_GAL &&
+      fuel.volume <= placed + FUEL_TOLERANCE_GAL &&
+      fuel.volume <= fuel.skyDemon + FUEL_TOLERANCE_GAL
     );
   }
 
@@ -8654,26 +8819,56 @@
             fuel(set) +
             " set: it may manage its fuel itself",
         );
-      } else if (fullTanks(plan.fuel)) {
-        // SkyDemon's less its unusable fuel where that is what the tanks
-        // hold; else, short of SkyDemon's full, more than they hold by no
-        // more than it.
-        const plain = (gallons) =>
-          fuelText(gallons, plan.fuel.shown, plan.fuel.lbsPerGallon, false);
-        const less =
-          Math.abs(plan.fuel.gallons - plan.fuel.unusable - set) <=
-          FUEL_TOLERANCE_GAL;
-        out.push(
-          "fuel " +
-            fuel(set) +
-            ", full: SkyDemon's " +
-            plain(plan.fuel.gallons) +
-            (less
-              ? " less its " + plain(plan.fuel.unusable) + " unusable"
-              : ", more than they hold by no more than its " +
-                plain(plan.fuel.unusable) +
-                " unusable"),
+      } else if (fullTanks(plan.fuel) || fitsTanks(plan.fuel)) {
+        // SkyDemon's by its own figures, by mass with their volumes, by its
+        // density, after them: the volumes add up, the kg of the two
+        // densities may not.
+        const shown = plan.fuel.shown;
+        const skyDemons = (amount, gallons) =>
+          withFuelUnit(
+            amount.toFixed(1),
+            shown,
+            plan.fuel.unit === "kg" ? gallonsNote(gallons, shown, "") : [],
+          );
+        const planned = fuelIn(
+          plan.fuel.gallons,
+          shown,
+          plan.fuel.lbsPerGallon,
         );
+        const unusable = skyDemons(plan.fuel.unusableShown, plan.fuel.unusable);
+        // All of SkyDemon's fuel where the tanks hold it as a volume;
+        // else its less its unusable fuel where that is what they hold;
+        // else, short of SkyDemon's full, more than they hold by no more
+        // than it.
+        let why;
+        if (fitsTanks(plan.fuel)) {
+          why =
+            "SkyDemon's " +
+            withFuelUnit(planned.toFixed(1), shown, []) +
+            " is " +
+            plan.fuel.volume.toFixed(1) +
+            " gal by its " +
+            plan.fuel.kgPerL.toFixed(2) +
+            " kg/L";
+        } else if (
+          Math.abs(plan.fuel.volume - plan.fuel.unusable - set) <=
+          FUEL_TOLERANCE_GAL
+        ) {
+          why =
+            "SkyDemon's " +
+            skyDemons(planned, plan.fuel.volume) +
+            " less its " +
+            unusable +
+            " unusable";
+        } else {
+          why =
+            "SkyDemon's " +
+            skyDemons(planned, plan.fuel.volume) +
+            ", more than they hold by no more than its " +
+            unusable +
+            " unusable";
+        }
+        out.push("fuel " + fuel(set) + ", full: " + why);
       } else if (plan.fuel.gallons > plan.fuel.capacity + FUEL_TOLERANCE_GAL) {
         ok = false;
         out.push(
@@ -8849,8 +9044,8 @@
     if (!(gallons > 0)) {
       return "";
     }
-    // In litres, and SkyDemon's in its unit.
-    const toLitres = byMass ? 1 / density : 1;
+    // In litres, and SkyDemon's in its unit, as fullTanks has them.
+    const toLitres = profileGallons(1, route, NaN) * LITRES_PER_GALLON;
     const litres = gallons * LITRES_PER_GALLON;
     // No more than the capacity, as SkyDemonConnect sends it.
     const usable = capacity - (Number(p.fuelUnusable) || 0);
@@ -10734,7 +10929,9 @@
     constructor(loader) {
       this.loader = loader;
       // key is what the METARs were last handed over for, of the set, the
-      // flights and the route, at, null for none, also once they didn't go;
+      // flights and the route, its alternates and airports, which come
+      // once SkyDemonConnect has the sim's airports, at, null for none,
+      // also once they didn't go;
       // running the hand-over running, null without; retryAt when one
       // may run again after one that failed, 0 for at once.
       /** @type {string | null} */
@@ -10743,11 +10940,14 @@
       this.retryAt = 0;
       /** @type {Promise<void> | null} */
       this.running = null;
-      // flight is the flight the search below is of, and session and
-      // found the search, each search reporting what changed since its
-      // last, found the ICAOs it found, by icaoKey, each with where its
-      // airport lies, null until looked up, see nearby; places where the
-      // airports of stations lie, by their codes, as found, see place.
+      // flight is the app's flight the positions below are of; session
+      // and found the search, each search reporting what changed since
+      // its last, found the ICAOs it found, by icaoKey, each with where
+      // its airport lies, null until looked up, see nearby; places where
+      // the airports of stations lie, by their codes, as found, see
+      // place. The SDK has no way to end a search session, each kept for
+      // good: one goes on across flights, a new one only where a search
+      // failed.
       /** @type {number | null} */
       this.flight = null;
       /** @type {NearestSearchSession | null} */
@@ -10777,7 +10977,14 @@
         this.retryAt = 0;
         return null;
       }
-      const key = [set, flight, simFlight, route ? route.id : ""].join(" ");
+      const key = JSON.stringify([
+        set,
+        flight,
+        simFlight,
+        route ? route.id : "",
+        (route && route.alternates) || [],
+        (route && route.airports) || [],
+      ]);
       if (
         this.running ||
         Date.now() < this.retryAt ||
@@ -10786,9 +10993,11 @@
         return null;
       }
       if (flight !== this.flight) {
+        // Where the airports lie, looked up anew in each.
         this.flight = flight;
-        this.session = null;
-        this.found.clear();
+        for (const a of this.found.values()) {
+          a.at = null;
+        }
         this.places.clear();
       }
       this.key = key;
@@ -10802,7 +11011,9 @@
 
     /**
      * Looks up the METARs of route and nearby, and posts them, of
-     * simFlight: where that fails, they go again after retryAt.
+     * simFlight: where that fails, also where it found none, e.g. as the
+     * sim's weather isn't loaded yet, or the answer isn't
+     * SkyDemonConnect's, they go again after retryAt.
      * @param {ServerRoute | null} route
      * @param {number} simFlight
      */
@@ -10811,6 +11022,8 @@
       try {
         const metars = await this.collect(route);
         if (metars.length === 0) {
+          this.key = null;
+          this.retryAt = Date.now() + WEATHER_RETRY_MS;
           console.log("[SkyDemonConnect] weather: no METAR of the sim's");
           return;
         }
@@ -10823,6 +11036,11 @@
           },
           FETCH_MS,
         );
+        if (!asked.proven) {
+          throw new Error(
+            "HTTP " + asked.resp.status + " without SkyDemonConnect's proof",
+          );
+        }
         tooMany =
           asked.resp.status === 429 && asked.body.trim() === TOO_MANY_METARS;
         if (!asked.resp.ok) {
@@ -10932,7 +11150,8 @@
      * airports nearby, nearest first, see nearby, as addMETAR adds them:
      * of the WEATHER_NEAR nearest of those whose METAR is of a station not
      * yet among them, of the WEATHER_LOOKUPS nearest looked up at most, as
-     * most small airfields have none; none looked up once round is over.
+     * most small airfields have none; none looked up, nor searched for,
+     * once round is over.
      * @param {FacilityLoader} loader
      * @param {string[]} idents
      * @param {SimMETAR[]} out
@@ -10945,9 +11164,12 @@
         }
         await addMETAR(out, loader, code, round);
       }
+      if (out.length >= MAX_METARS || Date.now() >= round.end) {
+        return;
+      }
       let near = 0;
       let lookups = 0;
-      for (const code of await this.nearby(loader)) {
+      for (const code of await this.nearby(loader, round)) {
         if (
           near >= WEATHER_NEAR ||
           lookups >= WEATHER_LOOKUPS ||
@@ -10969,16 +11191,25 @@
      * The codes of the airports nearest the aircraft within
      * WEATHER_NEAR_M, nearest first, of AIRPORT_IDENT: the WEATHER_SEARCH
      * nearest of those nearClasses lets the sim's search find, by a search
-     * of this flight's, kept, each by where its airport lies, looked up
-     * once, those whose lookup failed last, in the order found; where
-     * each lies goes to places too, by its code. None where the search
-     * fails, which is logged.
+     * kept, each by where its airport lies, looked up once a flight,
+     * those whose lookup failed last, in the order found; where each lies
+     * goes to places too, by its code. The search and the lookups each
+     * within what is left of round, SEARCH_MS at most; none with less
+     * than WEATHER_NEARBY_MIN_MS left, before the search's start or after
+     * it, which keeps it for the next round. None where the search fails,
+     * which is logged.
      * @param {FacilityLoader} loader
+     * @param {METARRound} round
      * @returns {Promise<string[]>}
      */
-    async nearby(loader) {
+    async nearby(loader, round) {
       const p = planePosition();
       if (!onGlobe(p)) {
+        return [];
+      }
+      const left = () =>
+        Math.max(0, Math.min(SEARCH_MS, round.end - Date.now()));
+      if (left() < WEATHER_NEARBY_MIN_MS) {
         return [];
       }
       try {
@@ -10995,15 +11226,19 @@
                       sdk.FacilitySearchType.Airport,
                     ),
               ),
-              SEARCH_MS,
+              left(),
             )
           );
           nearClasses(session);
           this.session = session;
         }
+        // Kept for the next round: too little time left for its search.
+        if (left() < WEATHER_NEARBY_MIN_MS) {
+          return [];
+        }
         const diff = await within(
           session.searchNearest(p.lat, p.lon, WEATHER_NEAR_M, WEATHER_SEARCH),
-          SEARCH_MS,
+          left(),
         );
         for (const icao of diff.removed || []) {
           this.found.delete(icaoKey(icao));
@@ -11023,9 +11258,12 @@
         return [];
       }
       const found = Array.from(this.found.values());
-      await Promise.all(
-        found.filter((a) => !a.at).map((a) => locate(loader, a)),
-      );
+      const ms = left();
+      if (ms > 0) {
+        await Promise.all(
+          found.filter((a) => !a.at).map((a) => locate(loader, a, ms)),
+        );
+      }
       for (const a of found) {
         if (a.at) {
           this.places.set(icaoIdent(a.icao), a.at);
@@ -11129,15 +11367,15 @@
 
   /**
    * Looks up where a, an airport the weather's search found, lies, by its
-   * facility of the sim's, its data beyond that left out, within
-   * SEARCH_MS: a stays as it was where that fails, and is looked up again
-   * the next time.
+   * facility of the sim's, its data beyond that left out, within ms: a
+   * stays not known where that fails, last, see nearby, and is looked up
+   * again the next time.
    * @param {FacilityLoader} loader
    * @param {NearAirport} a
+   * @param {number} ms
    */
-  async function locate(loader, a) {
-    // Where it fails, not known where: last, see nearby.
-    a.at = (await airportPlace(loader, a.icao, SEARCH_MS)) || a.at;
+  async function locate(loader, a, ms) {
+    a.at = await airportPlace(loader, a.icao, ms);
   }
 
   /**
@@ -11399,11 +11637,10 @@
         }
         console[loaded.ok ? "log" : "error"]("[SkyDemonConnect] " + text);
         this.notify(
-          (loaded.ok
-            ? "Fuel and payload of "
-            : "Fuel and payload only partly loaded of ") +
+          "Fuel and payload of " +
             this.nameOf(route) +
-            " loaded again, changed in SkyDemon",
+            (loaded.ok ? " loaded again" : " only partly loaded again") +
+            ", changed in SkyDemon",
           loaded.ok ? "success" : "warning",
         );
         return text;
@@ -11663,7 +11900,7 @@
         }
         this.refreshPage();
       });
-      // taxiChecked: the fuel and payload were checked before take-off in
+      // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, and taxiStatus says what differed, see checkTaxi.
       this.taxiChecked = false;
       this.taxiStatus = sdk.Subject.create("");
@@ -12010,9 +12247,12 @@
      * see flights, and, in a flight, the pilot log's last change of the
      * leg flown, see Tracker.note, and the GPS's waypoints, see
      * Tracker.gps, which SkyDemonConnect logs as they change, see
-     * routeserver.logEFB; and the notices shown, see PcNotices.query.
+     * routeserver.logEFB; notes, what the set-up logged of how it set the
+     * cockpit, see setupNote, which it logs a line each; and the notices
+     * shown, see PcNotices.query.
+     * @param {string[]} [notes]
      */
-    routeUrl() {
+    routeUrl(notes) {
       // Whole lines, up to SETUP_DONE_MAX characters, what loading again
       // did kept, the set-up's last lines left out first.
       const tail =
@@ -12037,6 +12277,7 @@
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         (this.flights > 0 ? "&flight=" + this.flights : "") +
         this.trackerQuery() +
+        notesQuery(notes || []) +
         this.notices.query()
       );
     }
@@ -12248,7 +12489,13 @@
       // An answer to a request asked before a tap on the switch was done
       // doesn't take it back: see takeSetup.
       const switched = this.setupSwitch.version;
-      const asked = await askServer(this.routeUrl());
+      // What the set-up logged goes with it, kept for the next where
+      // SkyDemonConnect doesn't answer: see setupNote.
+      const notes = takeNotes();
+      const asked = await askServer(this.routeUrl(notes));
+      if (!asked.resp) {
+        keepNotes(notes, true);
+      }
       const firstAsk = this.firstAsk;
       this.firstAsk = false;
       // The flight was left meanwhile: the next poll says so.
@@ -13716,7 +13963,7 @@
         );
         return;
       }
-      const text = "Before take-off: " + found.join("; ");
+      const text = "Before takeoff: " + found.join("; ");
       this.taxiStatus.set(text);
       this.notify(text, "warning");
     }
@@ -13961,8 +14208,9 @@
    * What a route plugin's cockpit set-up did, its MFD's line, summary,
    * see setupSummary, as the status line says it, seen at, e.g. 14:32Z:
    * as setupText, but of the parts the MFD's line kept, a set again of
-   * the COM radios' alone of the sim's airport data, unless one of its
-   * lines says it changed in SkyDemon, e.g. as the route's rules did.
+   * the COM radios' alone, its "…" of parts left out besides, of the
+   * sim's airport data, unless one of its lines says it changed in
+   * SkyDemon, e.g. as the route's rules did.
    * @param {string} summary
    * @param {string} at
    * @param {string[]} [lines]
@@ -13987,7 +14235,7 @@
         at +
           againCause(
             items.length > 0 &&
-              items.every((x) => /^COM/.test(x)) &&
+              items.every((x) => /^COM/.test(x) || x === "…") &&
               !(lines || []).some((l) => l.includes(", changed in SkyDemon")),
           ),
       ).replace(/^Cockpit set(?:-up)?/, again);
@@ -14025,7 +14273,8 @@
           // Gone back once read again, see CockpitSetup.recheck.
           l.includes(" after it was set, not set again: ") ||
           l.includes(" after it was set, also when set again: ") ||
-          l.endsWith(": not taken"),
+          // Also with a note after it, see heldNote.
+          /: not taken( \(|$)/.test(l),
       )
     );
   }
@@ -14191,9 +14440,9 @@
 
   /**
    * The fuel and payload in one line, as HTML: the fuel planned, the
-   * payload and the take-off mass, see takeoffMass, in red above its
+   * payload and the takeoff mass, see takeoffMass, in red above its
    * maximum, and where SkyDemon's aircraft and the sim's differ, that
-   * they do, as a warning; "" without any. Before take-off, taxi, what
+   * they do, as a warning; "" without any. Before takeoff, taxi, what
    * differs from SkyDemon's fuel and payload, see Sender.checkTaxi, in
    * its place, as a warning.
    * @param {RouteDetails | null} d
@@ -14306,16 +14555,6 @@
       String(min % 60).padStart(2, "0") +
       "Z"
     );
-  }
-
-  /**
-   * An amount of a route's fuel, in its fuel unit, in the unit it shows
-   * fuel in, see shownUnit.
-   * @param {ServerRoute} route
-   */
-  function shownAmount(amount, route) {
-    const unit = route.fuelUnit === "kg" ? "kg" : "L";
-    return amount * SHOWN_PER_UNIT[unit][shownUnit(route)];
   }
 
   /**
@@ -14886,7 +15125,7 @@
    * fuelByName, as fuelLoadRow says it: "" without; where it went into
    * the other tanks, and what none had room for, which isn't loaded,
    * unless the tanks are full with it of SkyDemon's unusable fuel, see
-   * fullTanks.
+   * fullTanks, or hold all SkyDemon's as a volume, see fitsTanks.
    */
   function overText(l, fuel) {
     if (!(l.over > FUEL_TOLERANCE_GAL)) {
@@ -14899,13 +15138,15 @@
     if (!(lost > FUEL_TOLERANCE_GAL)) {
       return head + " into the other tanks";
     }
-    const full = fullTanks(fuel);
+    let full = "";
+    if (fullTanks(fuel)) {
+      full = "full, SkyDemon counts the unusable fuel";
+    } else if (fitsTanks(fuel)) {
+      full = "full, they hold it as a volume by SkyDemon's density";
+    }
     if (!(l.spilled > FUEL_TOLERANCE_GAL)) {
       return (
-        head +
-        (full
-          ? ": full, SkyDemon counts the unusable fuel"
-          : ", not loaded: no other tank has room")
+        head + (full ? ": " + full : ", not loaded: no other tank has room")
       );
     }
     return (
@@ -14914,9 +15155,7 @@
       amount(l.spilled) +
       " into the other tanks, " +
       amount(lost) +
-      (full
-        ? " more: full, SkyDemon counts the unusable fuel"
-        : " not loaded: no tank has room")
+      (full ? " more: " + full : " not loaded: no tank has room")
     );
   }
 
@@ -15751,7 +15990,7 @@
       const loads = !!this.written.fuelMore;
       this.fold("fuel", loads, loads);
       const needed = page.load !== null;
-      // Why, but where the line says it, before take-off.
+      // Why, but where the line says it, before takeoff.
       this.html("loadWhy", page.load ? escapeHtml(page.load) : "");
       this.shown("loadWhy", !!page.load);
       this.shown("loadButtons", needed || (this.open.fuel && canLoad));

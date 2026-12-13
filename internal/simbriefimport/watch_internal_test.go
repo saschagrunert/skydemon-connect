@@ -223,23 +223,6 @@ func after(d time.Duration) {
 	synctest.Wait()
 }
 
-// files are the names of the files in dir.
-func files(t *testing.T, dir string) []string {
-	t.Helper()
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	out := make([]string, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, e.Name())
-	}
-
-	return out
-}
-
 // imports is how often the log says a plan was imported by itself.
 func (env *watchTest) imports() int { return strings.Count(env.out.String(), "by itself as") }
 
@@ -258,11 +241,12 @@ func TestSimBriefWatchImportsNew(t *testing.T) {
 
 		synctest.Wait()
 
-		if fake.count() != 1 || strings.Join(files(t, env.routes), ",") != "SimBrief.flightplan" ||
+		files := testutil.Files(t, env.routes)
+		if fake.count() != 1 || strings.Join(files, ",") != "SimBrief.flightplan" ||
 			s.imported() == nil || s.imported().ID != s.since.UnixMilli()+1 ||
 			!strings.Contains(env.out.String(), "simbrief: imported plan 1 EDDK–EDLN by itself "+
 				"as SimBrief.flightplan\n") {
-			t.Fatalf("at the start: asked %d, %v\n%s", fake.count(), files(t, env.routes), env.out)
+			t.Fatalf("at the start: asked %d, %v\n%s", fake.count(), files, env.out)
 		}
 
 		after(autoEvery)
@@ -344,7 +328,7 @@ func TestSimBriefWatchFirstStartRouteNewer(t *testing.T) {
 		synctest.Wait()
 
 		if seen, known := env.s.lastSeen(); env.imports() != 0 || !known || seen.ID != "1" ||
-			strings.Join(files(t, env.routes), ",") != "Mine.flightplan" ||
+			strings.Join(testutil.Files(t, env.routes), ",") != "Mine.flightplan" ||
 			!strings.Contains(env.out.String(), "plan 1 EDDK–EDLN not imported: a route saved "+
 				"since is newer\n") {
 			t.Errorf("seen %+v\n%s", seen, env.out)
@@ -404,8 +388,8 @@ func TestSimBriefWatchSkips(t *testing.T) {
 			}
 		}
 
-		if seen, _ := env.s.lastSeen(); seen.ID != "5" || len(files(t, env.routes)) != 1 {
-			t.Fatalf("seen %+v, %v", seen, files(t, env.routes))
+		if seen, _ := env.s.lastSeen(); seen.ID != "5" || len(testutil.Files(t, env.routes)) != 1 {
+			t.Fatalf("seen %+v, %v", seen, testutil.Files(t, env.routes))
 		}
 
 		// Made after it, then 2 minutes ahead of the PC's clock: within
@@ -879,9 +863,9 @@ func TestSimBriefWatchReplacesEdited(t *testing.T) {
 		after(autoEvery)
 
 		if testutil.ReadFile(t, env.routes, "SimBrief.flightplan") == edited ||
-			strings.Join(files(t, env.routes), ",") != "SimBrief.flightplan" ||
+			strings.Join(testutil.Files(t, env.routes), ",") != "SimBrief.flightplan" ||
 			env.imports() != 2 {
-			t.Errorf("%v\n%s", files(t, env.routes), env.out)
+			t.Errorf("%v\n%s", testutil.Files(t, env.routes), env.out)
 		}
 	})
 }

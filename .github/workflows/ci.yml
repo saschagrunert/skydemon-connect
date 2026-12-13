@@ -88,9 +88,9 @@ jobs:
 
   # The plugin's JavaScript, which runs in the sim only: its syntax and
   # unit tests, with node of the image tools/node/Containerfile pins for
-  # Prettier, and, but weekly, their coverage of the package's scripts.
-  # Go of go.mod checks first that the scripts are what their fragments
-  # make, see the Makefile's test-js.
+  # Prettier, and, but weekly, their coverage of the package's scripts,
+  # which Go of go.mod puts onto their fragments. It checks first that the
+  # scripts are what their fragments make, see the Makefile's test-js.
   js:
     runs-on: ubuntu-latest
     timeout-minutes: 10

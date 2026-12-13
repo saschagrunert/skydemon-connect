@@ -124,13 +124,19 @@
     /**
      * Looks at the fuel on board, see FuelWatch, and sets the totalizer
      * where it changed and settled; not where hold, a set-up of the route
-     * plugin runs, which sets it itself.
+     * plugin runs, which sets it itself. Returns the line of its set, in
+     * unit, the unit the route set up shows fuel in, see shownUnit, by
+     * the aircraft's fuel weight, else in gallons, as the set-up's line
+     * of it, e.g. "G1000 fuel totalizer set to 40.0 gal: the fuel on
+     * board changed on the ground", or why it failed, logged, and kept
+     * for SkyDemonConnect's log, see keepNotes; "" for none.
      * @param {boolean} hold
+     * @param {string} [unit]
      */
-    look(hold) {
+    look(hold, unit) {
       const t = this.totalizer();
       if (!t) {
-        return;
+        return "";
       }
       this.listen(this.bus());
       const now = t.gallons();
@@ -141,15 +147,15 @@
       if (!grounded && !this.anyway) {
         // Burnt, which the totalizer counts.
         this.took(now);
-        return;
+        return "";
       }
       if (hold || this.off) {
         this.pending = null;
-        return;
+        return "";
       }
       if (this.held === null && !this.unset) {
         this.held = now;
-        return;
+        return "";
       }
       // As slow as an APU's burn since the look before: burnt too.
       const minutes =
@@ -165,7 +171,7 @@
         Math.abs(now - this.held) <= FUEL_TOLERANCE_GAL
       ) {
         this.pending = null;
-        return;
+        return "";
       }
       // Not yet settled while it moves by more than TINY_GAL a look, or
       // drops faster than an APU burns, e.g. as the tanks fill one after
@@ -176,27 +182,59 @@
       const drop = grounded ? Math.max(TINY_GAL, burnt) : Infinity;
       if (!(moved <= TINY_GAL && moved >= -drop)) {
         this.pending = now;
-        return;
+        return "";
       }
       const why =
         t.what + (this.held === null ? this.unset : " changed on the ground");
+      let line;
+      let bad = false;
       try {
-        const what = t.name + " " + t.set(now);
-        console.log(
-          "[SkyDemonConnect] " +
-            what +
-            " set to " +
-            fuelText(now, "USG", DEFAULT_LBS_PER_GALLON, true) +
-            ": " +
-            why,
-        );
+        line =
+          t.name +
+          " " +
+          t.set(now) +
+          " set to " +
+          fuelText(
+            now,
+            unit || "USG",
+            SimVar.GetSimVarValue("FUEL WEIGHT PER GALLON", "pounds"),
+            true,
+          ) +
+          ": " +
+          why;
       } catch (e) {
-        console.error(
-          "[SkyDemonConnect] " +
-            t.name +
-            " fuel totalizer not set: " +
-            errorText(e),
-        );
+        line = t.name + " fuel totalizer not set: " + errorText(e);
+        bad = true;
       }
+      console[bad ? "error" : "log"]("[SkyDemonConnect] " + line);
+      keepNotes([line], false);
+      return line;
     }
+  }
+
+  /**
+   * done, what a set-up of the route plugin did, as setupDoneText has it,
+   * with line, of the fuel watch's set, see FuelWatch.look, in place of
+   * its line of the fuel totalizer of the avionics of name, else after
+   * its lines: what the EFB app's page shows of it. done as it is where
+   * either is "", or where it wouldn't fit in SETUP_DONE_MAX characters.
+   * @param {string} done
+   * @param {string} line
+   * @param {string} name
+   */
+  function withFuelLine(done, line, name) {
+    if (!done || !line) {
+      return done;
+    }
+    const lines = done.split("\n");
+    const i = lines.findIndex(
+      (l, n) => n > 0 && l.startsWith(name + " fuel totalizer"),
+    );
+    if (i > 0) {
+      lines[i] = line;
+    } else {
+      lines.push(line);
+    }
+    const text = lines.join("\n");
+    return text.length <= SETUP_DONE_MAX ? text : done;
   }

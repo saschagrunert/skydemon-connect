@@ -247,6 +247,40 @@ route: names of 4 of 5 points from the sim's waypoints, VORs and NDBs
 	}
 }
 
+// The same names are logged anew once the sim's own lists say more of a
+// fix than the lists kept, which keep no VOR's signal nor frequency, and
+// once only.
+func TestNamesLogSimsAfterKept(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	setWhole(t, simfixes.NewStore(dir, testutil.Log(t)), wholeVORs(t))
+
+	l, out := testutil.Logger()
+	s := simfixes.NewStore(dir, testutil.Log(t))
+	n := simfixes.NewNamer(s, nil, l)
+	points := []route.Point{{Lat: 47, Lon: 11, Type: "RadioAid"}}
+
+	n.Kept(points)
+
+	tst := fix(t, simfixes.VOR, "TST", 47, 11)
+	tst.SetSignal(simfixes.SignalDME, 114_700_000)
+	setWhole(t, s, append(vors(t, 999), tst))
+
+	for range 2 {
+		n.Names(t.Context(), t.Context(), points)
+	}
+
+	want := `route: point 1 (RadioAid) is the sim's VOR "TST" (XX), 0 m away
+route: names of 1 of 1 points from the sim's waypoints, VORs and NDBs
+route: point 1 (RadioAid) is the sim's DME "TST" (XX), 114.70 MHz, 0 m away
+route: names of 1 of 1 points from the sim's waypoints, VORs and NDBs
+`
+	if out.String() != want {
+		t.Errorf("log %q, want %q", out.String(), want)
+	}
+}
+
 // Without the sim's lists there are no names, which is logged once,
 // and without MSFS they are answered at once; a route of points looked
 // up in nothing waits for nothing.

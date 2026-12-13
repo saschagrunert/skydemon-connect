@@ -19,17 +19,21 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// writeLog writes text to the log Open opens in dir and returns its
+// openLog is OpenAside without aside: a log busy in a folder is left
+// alone, and this start logs in none.
+func openLog(dirs ...string) Opened { return openWith(os.Rename, "", dirs...) }
+
+// writeLog writes text to the log openLog opens in dir and returns its
 // path.
 func writeLog(t *testing.T, dir, text string) string {
 	t.Helper()
 
-	f := Open(dir).File
+	f := openLog(dir).File
 	if f == nil {
 		t.Fatal("no log")
 	}
 
-	New(f).Print(text)
+	newLogger(f).Print(text)
 
 	_ = f.Close()
 
@@ -43,7 +47,7 @@ func TestOpenLogAppends(t *testing.T) {
 
 	dir := t.TempDir()
 
-	opened := Open(dir)
+	opened := openLog(dir)
 	if opened.File == nil {
 		t.Fatal("no log")
 	}
@@ -62,7 +66,7 @@ func TestOpenLogAppends(t *testing.T) {
 
 	write(opened.File, "new copy\n")
 
-	other, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, Mode)
+	other, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, logMode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +291,7 @@ func TestRotate(t *testing.T) {
 				return
 			}
 
-			opened = Open(dir)
+			opened = openLog(dir)
 			if opened.File == nil || !opened.Rotated || opened.Busy != nil {
 				t.Fatalf("next: log %+v", opened)
 			}
@@ -320,7 +324,7 @@ func TestRotateLink(t *testing.T) {
 
 	writeLogs(t, dir, map[string]string{Name: "the run before\n", Previous: "two runs ago\n"})
 
-	opened := Open(dir)
+	opened := openLog(dir)
 	if opened.File == nil || !opened.Rotated {
 		t.Fatalf("log %+v", opened)
 	}
@@ -353,7 +357,7 @@ func TestOpenLogFallback(t *testing.T) {
 
 	fallback := t.TempDir()
 
-	opened := Open(readOnly, fallback)
+	opened := openLog(readOnly, fallback)
 	f := opened.File
 
 	if f == nil || f.Name() != filepath.Join(fallback, Name) || opened.Busy != nil {
@@ -364,12 +368,43 @@ func TestOpenLogFallback(t *testing.T) {
 		_ = f.Close()
 	}
 
-	f = Open(readOnly).File
+	f = openLog(readOnly).File
 	if f != nil {
 		t.Errorf("log %q without a writable folder", f.Name())
 	}
 
-	New(f).Print("discarded")
+	newLogger(f).Print("discarded")
+}
+
+// BusyText names the file whose move or creation failed: the log, or
+// Previous, held open, e.g. by a viewer, see rotate.
+func TestBusyText(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	afresh := "log: " + Name + " couldn't be started afresh there, so this copy logs here: "
+	previous := "log: " + Previous + " couldn't be moved aside, so " + Name + " couldn't be " +
+		"started afresh there, and this copy logs here: "
+
+	for _, tc := range []struct {
+		busy error
+		want string
+	}{
+		{
+			&os.LinkError{Op: "rename", Old: filepath.Join(dir, Name), New: "x", Err: errHeld},
+			afresh,
+		},
+		{
+			&os.LinkError{Op: "rename", Old: filepath.Join(dir, Previous), New: "x", Err: errHeld},
+			previous,
+		},
+		{&fs.PathError{Op: "open", Path: filepath.Join(dir, Name), Err: errHeld}, afresh},
+		{errHeld, afresh},
+	} {
+		if got := BusyText(tc.busy); got != tc.want+tc.busy.Error() {
+			t.Errorf("%v: %q, want %q", tc.busy, got, tc.want+tc.busy.Error())
+		}
+	}
 }
 
 // errHeld is the error of a move of a file another process has open,
@@ -646,7 +681,7 @@ func TestWritefLink(t *testing.T) {
 	}
 }
 
-// Open cleans the folder it logs in of the per-process logs of earlier
+// A start cleans the folder it logs in of the per-process logs of earlier
 // versions, see removeOld.
 func TestOpenLogRemovesOld(t *testing.T) {
 	t.Parallel()
@@ -655,7 +690,7 @@ func TestOpenLogRemovesOld(t *testing.T) {
 	week := time.Now().Add(-oldAge - time.Hour)
 	testutil.WriteFileAt(t, filepath.Join(dir, "SkyDemonConnect.123.log"), "old\n", week)
 
-	opened := Open(dir)
+	opened := openLog(dir)
 	if opened.File == nil {
 		t.Fatal("no log")
 	}
@@ -741,14 +776,14 @@ func TestRemoveOldLogs(t *testing.T) {
 	}
 }
 
-// Open tells whether it moved a log before aside.
+// A start tells whether it moved a log before aside.
 func TestOpenLogRotated(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 
 	for _, want := range []bool{false, true} {
-		opened := Open(dir)
+		opened := openLog(dir)
 		if opened.File == nil || opened.Rotated != want {
 			t.Errorf("rotated %v, want %v", opened.Rotated, want)
 		}
@@ -961,7 +996,7 @@ func TestFile(t *testing.T) {
 	testutil.WriteFile(t, own, "own\n")
 	testutil.WriteFile(t, filepath.Join(dir, Name), "main\n")
 
-	f, err := os.OpenFile(own, os.O_APPEND|os.O_WRONLY, Mode)
+	f, err := os.OpenFile(own, os.O_APPEND|os.O_WRONLY, logMode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1129,14 +1164,14 @@ func TestFileCapped(t *testing.T) {
 
 	// Sized before it's opened to append to: Windows doesn't let a file
 	// opened so be truncated.
-	err := os.WriteFile(path, nil, Mode)
+	err := os.WriteFile(path, nil, logMode)
 	if err == nil {
 		err = os.Truncate(path, maxLog-1)
 	}
 
 	var f *os.File
 	if err == nil {
-		f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, Mode)
+		f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, logMode)
 	}
 
 	if err != nil {
@@ -1202,7 +1237,7 @@ func TestCloseFile(t *testing.T) {
 
 	dir := t.TempDir()
 
-	f := Open(dir).File
+	f := openLog(dir).File
 	if f == nil {
 		t.Fatal("no log")
 	}

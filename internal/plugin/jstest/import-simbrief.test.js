@@ -12,6 +12,7 @@ const {
   quietConsole,
   TOKEN,
   provenBy,
+  response,
 } = require("./load.js");
 
 /** A Subject of the avionics framework that tells its subscribers. */
@@ -113,16 +114,6 @@ function app(net, token, globals) {
     ],
     token,
   );
-}
-
-/** A response of SkyDemonConnect's: status and its body, as text. */
-function response(status, text) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    headers: { get: () => null },
-    text: () => Promise.resolve(text || ""),
-  };
 }
 
 // What the route server answers for a plan saved, as a Go test writes

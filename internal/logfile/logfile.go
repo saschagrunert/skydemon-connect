@@ -1,8 +1,8 @@
 // Package logfile keeps the app's log files: a fresh log each start, the
-// two before kept aside, one in the next folder while another copy has
-// the log open, one kept of a run that stopped unexpectedly, one of a
-// copy that ends at once with something to say, and the logs appended to
-// as an update is installed.
+// two before kept aside, one in %LOCALAPPDATA% while another copy has the
+// log open, see OpenAside, one kept of a run that stopped unexpectedly,
+// one of a copy that ends at once with something to say, and the logs
+// appended to as an update is installed.
 package logfile
 
 import (
@@ -43,11 +43,11 @@ const (
 	// Crash keeps a copy of the log of a run that stopped
 	// unexpectedly, which the next starts move on to Older and drop.
 	Crash = "SkyDemonConnect.crash.log"
-	// Mode is the logs' permission elsewhere. Windows ignores it but for
-	// its write bit: a new log takes the permissions its folder passes
-	// on, e.g. one next to an exe directly under D:\ is readable by
-	// every user of the PC.
-	Mode = 0o640
+	// logMode is the logs' permission elsewhere. Windows ignores it but
+	// for its write bit: a new log takes the permissions its folder
+	// passes on, e.g. one next to an exe directly under D:\ is readable
+	// by every user of the PC.
+	logMode = 0o640
 	// ByeLine ends the log of a run that ended as it should; maxCrash
 	// bounds the log read for it, and of a longer one, the end read,
 	// crashTail, holds it, as a panic's stack.
@@ -92,26 +92,23 @@ func isFile(info fs.FileInfo) bool {
 	return !info.IsDir() && info.Mode()&fs.ModeSymlink == 0
 }
 
-// Opened is a log Open opened: File, nil without one; Busy, why the log
-// couldn't be started afresh in the folder tried, see isBusy, nil else;
-// Rotated: the log before was moved aside as Previous, see rotate.
+// Opened is a log OpenAside opened: File, nil without one; Busy, why the
+// log couldn't be started afresh in the folder tried, see isBusy, nil
+// else; Rotated: the log before was moved aside as Previous, see rotate.
 type Opened struct {
 	File    *os.File
 	Busy    error
 	Rotated bool
 }
 
-// Open starts a fresh log in the first of dirs it can write to, keeping
-// the previous run's there as Previous and the one before as Older, and
-// returns it; without any, its File is nil, and then logging is
-// discarded rather than stopping the app. A log busy in a folder, see
-// isBusy, is left alone, and this start logs in none.
-func Open(dirs ...string) Opened { return openWith(os.Rename, "", dirs...) }
-
-// OpenAside is Open, but with the log busy in a folder, it starts one in
-// aside instead: the user's own folder, not the next of dirs, which may
-// be one another user can read and put a link in, taken only when the
-// first can't be written to at all.
+// OpenAside starts a fresh log in the first of dirs it can write to,
+// keeping the previous run's there as Previous and the one before as
+// Older, and returns it; without any, its File is nil, and then logging
+// is discarded rather than stopping the app. A log busy in a folder, see
+// isBusy, is left alone, and this start logs in aside instead, the
+// user's own folder, or in none without it: not in the next of dirs,
+// which may be one another user can read and put a link in, taken only
+// when the first can't be written to at all.
 func OpenAside(aside string, dirs ...string) Opened {
 	return openWith(os.Rename, aside, dirs...)
 }
@@ -180,7 +177,7 @@ func createWith(dir string, rename func(from, to string) error) (Opened, error) 
 		return Opened{File: nil, Busy: nil, Rotated: false}, err
 	}
 
-	f, err2 := os.OpenFile(filepath.Join(dir, Name), create, Mode)
+	f, err2 := os.OpenFile(filepath.Join(dir, Name), create, logMode)
 	if err2 != nil {
 		return Opened{File: nil, Busy: nil, Rotated: false}, err2
 	}
@@ -224,8 +221,21 @@ func rotate(dir string, rename func(from, to string) error) error {
 }
 
 // BusyText is what the log of a process that couldn't start Name
-// afresh in the first folder says why, as busy has it.
+// afresh in the first folder says why, as busy has it, of the file whose
+// move or creation failed, e.g. Previous, held open by a viewer, see
+// rotate: the one a move's error names, else Name, the only file
+// createWith looks at or creates.
 func BusyText(busy error) string {
+	failed := Name
+	if link, ok := errors.AsType[*os.LinkError](busy); ok {
+		failed = filepath.Base(link.Old)
+	}
+
+	if failed != Name {
+		return fmt.Sprintf("log: %s couldn't be moved aside, so %s couldn't be started afresh "+
+			"there, and this copy logs here: %v", failed, Name, busy)
+	}
+
 	return fmt.Sprintf("log: %s couldn't be started afresh there, so this copy logs here: %v",
 		Name, busy)
 }
@@ -287,13 +297,13 @@ func isOwn(name string) bool {
 func appendFirst(dirs ...string) (*log.Logger, func()) {
 	for _, d := range dirs {
 		f, err := os.OpenFile(filepath.Join(d, Name), os.O_APPEND|os.O_CREATE|os.O_WRONLY,
-			Mode)
+			logMode)
 		if err == nil {
 			return appended(f)
 		}
 	}
 
-	return New(nil), func() {}
+	return newLogger(nil), func() {}
 }
 
 // AppendIn opens the log at path to append to, if it is one of the
@@ -304,7 +314,7 @@ func AppendIn(path string, dirs ...string) (*log.Logger, func()) {
 	name := filepath.Base(path)
 	if path != "" && slices.Contains(dirs, filepath.Dir(path)) &&
 		(strings.EqualFold(name, Name) || isOwn(name)) {
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, Mode)
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, logMode)
 		if err == nil {
 			return appended(f)
 		}
@@ -335,7 +345,7 @@ type File struct {
 // Attach is the File of f, opened to write to; nil for none, whose logger
 // discards. Its logger writes up to maxLog to it, see capped.
 func Attach(f *os.File) *File {
-	file := &File{l: New(nil), f: f, path: ""}
+	file := &File{l: newLogger(nil), f: f, path: ""}
 	if f != nil {
 		file.path = f.Name()
 		file.l.SetOutput(capTo(f))
@@ -446,7 +456,7 @@ func (lf *File) Reopen() {
 		return
 	}
 
-	f, err := os.OpenFile(lf.path, os.O_APPEND|os.O_WRONLY, Mode)
+	f, err := os.OpenFile(lf.path, os.O_APPEND|os.O_WRONLY, logMode)
 	if err != nil {
 		return
 	}
@@ -597,9 +607,9 @@ func Crashed(b []byte) bool {
 		!strings.Contains(last, " "+swappedLine)
 }
 
-// New returns a logger writing to f, which Open opened, or one
-// that discards its output when f is nil.
-func New(f *os.File) *log.Logger {
+// newLogger returns a logger writing to f, a log, or one that discards
+// its output when f is nil.
+func newLogger(f *os.File) *log.Logger {
 	if f == nil {
 		return log.New(io.Discard, "", flags)
 	}

@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { load, simVar, plain, quietConsole } = require("./load.js");
+const { load, simVar, plain, quietConsole, TOKEN } = require("./load.js");
 
 /** A Subject of the avionics framework, enough for the app. */
 const Subject = {
@@ -48,9 +48,10 @@ const SURFACES = {
 /**
  * The app's scope, of the names given, with the aircraft at 51.4° N
  * 12.2° E, the sim in a flight, and fetch net's, with the globals of
- * more, if given, e.g. a console, and the SDK's of sdk, if given.
+ * more, if given, e.g. a console, and the SDK's of sdk, if given, as
+ * installed with token, if given.
  */
-function app(net, names, more, sdk) {
+function app(net, names, more, sdk, token) {
   return load(
     "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
     Object.assign(
@@ -77,6 +78,7 @@ function app(net, names, more, sdk) {
       more,
     ),
     names,
+    token,
   );
 }
 
@@ -210,12 +212,19 @@ test("SimWeather: the route's aerodromes, then the nearest airports, each statio
   assert.equal(w.tick(0, ROUTE, 1, 8), null);
   await w.tick(2, Object.assign({}, ROUTE, { id: "r2" }), 1, 8);
   assert.equal(net.posts.length, 6);
-  // A new flight of the app's searches anew.
+  // A new flight of the app's searches on, by the same session, which
+  // keeps what it found: the SDK has no way to end one.
   asked.length = 0;
   await w.tick(1, null, 2, 8);
-  assert.deepEqual(asked, ["search 1", "51.4 12.2 92600 50"]);
-  // Nothing found: nothing posted.
-  assert.equal(net.posts.length, 6);
+  assert.deepEqual(asked, [
+    "51.4 12.2 92600 50",
+    "EDAQ",
+    "EDCS",
+    "EDCK",
+    "EDAB",
+    "1234",
+  ]);
+  assert.equal(net.posts.length, 7);
 });
 
 /**
@@ -731,11 +740,9 @@ test("SimWeather: without the extended filter, or where it throws, airports with
       ),
     );
     await w.tick(1, null, 1, 1);
+    // Of the session, which the next flight's search goes on with.
     await w.tick(1, null, 2, 1);
-    assert.deepEqual(filters, [
-      ["classes", false, 1 << 1],
-      ["classes", false, 1 << 1],
-    ]);
+    assert.deepEqual(filters, [["classes", false, 1 << 1]]);
   }
   const failed = logged.error.filter((l) => l.includes("airport filter"));
   assert.equal(failed.length, 1, logged.error.join("\n"));
@@ -882,6 +889,184 @@ test("SimWeather: METARs SkyDemonConnect didn't take go again a minute later, al
   answering(net, 204);
   await w.tick(1, ROUTE, 2, 1);
   assert.equal(net.bodies.length, 6);
+});
+
+test("SimWeather: a hand-over without a METAR, or answered but not by SkyDemonConnect, goes again a minute later", async () => {
+  const net = {};
+  answering(net, 204);
+  const { logged, console } = quietConsole();
+  const { SimWeather } = app(net, ["SimWeather"], { console });
+  const asked = [];
+  // None at all, e.g. as the sim's weather isn't loaded yet.
+  const w = new SimWeather(() => loader([], asked));
+  await w.tick(1, null, 1, 1);
+  assert.equal(net.bodies.length, 0);
+  assert.ok(
+    logged.log.includes("[SkyDemonConnect] weather: no METAR of the sim's"),
+  );
+  assert.ok(w.retryAt - Date.now() > 59000 && w.retryAt - Date.now() <= 60000);
+  assert.equal(w.tick(1, null, 1, 1), null);
+  w.retryAt -= 60000;
+  asked.length = 0;
+  await w.tick(1, null, 1, 1);
+  assert.deepEqual(asked, ["51.4 12.2 92600 50"]);
+
+  // Installed with a token, an answer without SkyDemonConnect's proof
+  // isn't one: logged, not counted as handed over.
+  const unproven = {};
+  answering(unproven, 204);
+  const quiet = quietConsole();
+  const scope = app(
+    unproven,
+    ["SimWeather"],
+    { console: quiet.console },
+    undefined,
+    TOKEN,
+  );
+  const u = new scope.SimWeather(() => loader([], []));
+  await u.tick(1, ROUTE, 1, 1);
+  assert.equal(unproven.bodies.length, 1);
+  assert.deepEqual(quiet.logged.error, [
+    "[SkyDemonConnect] weather: HTTP 204 without SkyDemonConnect's proof",
+  ]);
+  assert.ok(!quiet.logged.log.some((l) => /weather: EDDP/.test(l)));
+  assert.ok(u.retryAt - Date.now() > 59000 && u.retryAt - Date.now() <= 60000);
+  assert.equal(u.key, null);
+});
+
+test("SimWeather: the route's alternates and airports, which come later, hand over at once", async () => {
+  const net = {};
+  answering(net, 204);
+  const { SimWeather } = app(net, ["SimWeather"]);
+  const asked = [];
+  const w = new SimWeather(() => loader([], asked));
+  const route = { id: "late", points: ROUTE.points };
+  await w.tick(1, route, 1, 1);
+  assert.equal(w.tick(1, route, 1, 1), null);
+  const coded = Object.assign({}, route, { airports: ROUTE.airports });
+  asked.length = 0;
+  await w.tick(1, coded, 1, 1);
+  assert.deepEqual(asked.slice(0, 2), ["EDDP", "EDFAIL"]);
+  asked.length = 0;
+  await w.tick(1, Object.assign({}, coded, { alternates: ["EDDM"] }), 1, 1);
+  assert.deepEqual(asked.slice(0, 3), ["EDDP", "EDFAIL", "EDDM"]);
+  assert.equal(net.bodies.length, 3);
+});
+
+test("SimWeather: no search nearby with less than WEATHER_NEARBY_MIN_MS of the round left, else within what is left of it", async () => {
+  const net = {};
+  answering(net, 204);
+  const clock = { t: 1e12 };
+  /** @type {number[]} */
+  const limits = [];
+  const { SimWeather, WEATHER_ROUND_MS, WEATHER_NEARBY_MIN_MS } = app(
+    net,
+    ["SimWeather", "WEATHER_ROUND_MS", "WEATHER_NEARBY_MIN_MS"],
+    {
+      setTimeout: (fn, ms) => {
+        limits.push(ms);
+        return 0;
+      },
+      clearTimeout: () => {},
+      Date: class extends Date {
+        static now() {
+          return clock.t;
+        }
+      },
+    },
+  );
+  const asked = [];
+  let spend = WEATHER_ROUND_MS;
+  const base = loader([icao("EDAQ")], asked);
+  const w = new SimWeather(() =>
+    Object.assign({}, base, {
+      getMetar: (code) => {
+        clock.t += spend;
+        return base.getMetar(code);
+      },
+    }),
+  );
+  const route = { id: "a", points: [ROUTE.points[0]] };
+  // The route's METARs take the whole round: none searched.
+  await w.tick(1, route, 1, 1);
+  assert.deepEqual(asked, ["EDDP"]);
+  // Nor with just less than WEATHER_NEARBY_MIN_MS left, which the
+  // search's start would take.
+  spend = WEATHER_ROUND_MS - WEATHER_NEARBY_MIN_MS + 1;
+  asked.length = 0;
+  w.at -= 300000;
+  await w.tick(1, route, 1, 1);
+  assert.deepEqual(asked, ["EDDP"]);
+  // A second left: the search's start and its search within it.
+  assert.equal(WEATHER_NEARBY_MIN_MS, 1000);
+  spend = WEATHER_ROUND_MS - 1000;
+  asked.length = 0;
+  limits.length = 0;
+  w.at -= 300000;
+  await w.tick(1, route, 1, 1);
+  assert.deepEqual(asked.slice(0, 3), [
+    "EDDP",
+    "search 1",
+    "51.4 12.2 92600 50",
+  ]);
+  // The search's start, its search and the lookup of where the airport
+  // found lies, each within what is left.
+  assert.deepEqual(limits.slice(1, 4), [1000, 1000, 1000]);
+
+  // A search started with that second, which its start took most of:
+  // kept, searched with in the next round, not started again.
+  const slow = new SimWeather(() =>
+    Object.assign({}, base, {
+      getMetar: (code) => {
+        clock.t += spend;
+        return base.getMetar(code);
+      },
+      startNearestSearchSession: (type) => {
+        clock.t += 500;
+        return base.startNearestSearchSession(type);
+      },
+    }),
+  );
+  asked.length = 0;
+  await slow.tick(1, route, 1, 1);
+  assert.deepEqual(asked, ["EDDP", "search 1"]);
+  asked.length = 0;
+  slow.at -= 300000;
+  await slow.tick(1, route, 1, 1);
+  assert.deepEqual(asked.slice(0, 2), ["EDDP", "51.4 12.2 92600 50"]);
+
+  // The route's METARs as many as are sent, with time left: none
+  // searched.
+  spend = 0;
+  const codes = [];
+  for (let i = 0; i < 30; i++) {
+    codes.push(
+      "ED" + "AB"[Math.floor(i / 26)] + String.fromCharCode(65 + (i % 26)),
+    );
+  }
+  const many = new SimWeather(() =>
+    Object.assign({}, base, {
+      getMetar: (code) => {
+        asked.push(code);
+        return Promise.resolve({
+          icao: code,
+          metarString: code + " 121850Z 24010KT CAVOK 08/02 Q1018",
+        });
+      },
+    }),
+  );
+  asked.length = 0;
+  await many.tick(
+    1,
+    {
+      id: "m",
+      points: codes.map((ident) => ({ aerodrome: true, ident })),
+      airports: codes,
+    },
+    1,
+    1,
+  );
+  assert.deepEqual(asked, codes);
 });
 
 test("SimWeather: a failed search, a failed post and a loader without searches leave the route's METARs, never failing", async () => {

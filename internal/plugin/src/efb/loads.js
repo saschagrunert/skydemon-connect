@@ -122,8 +122,8 @@
     if (!(gallons > 0)) {
       return "";
     }
-    // In litres, and SkyDemon's in its unit.
-    const toLitres = byMass ? 1 / density : 1;
+    // In litres, and SkyDemon's in its unit, as fullTanks has them.
+    const toLitres = profileGallons(1, route, NaN) * LITRES_PER_GALLON;
     const litres = gallons * LITRES_PER_GALLON;
     // No more than the capacity, as SkyDemonConnect sends it.
     const usable = capacity - (Number(p.fuelUnusable) || 0);

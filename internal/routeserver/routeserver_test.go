@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -790,6 +791,33 @@ func TestRoutesOffFirstAskFromSim(t *testing.T) {
 	if !strings.Contains(out.String(), "the EFB asked for the first time; told that SkyDemon "+
 		"routes are off") {
 		t.Errorf("the EFB's first request not logged:\n%s", out)
+	}
+}
+
+// While SkyDemon routes are off, what a cockpit set-up logged of how it
+// set the cockpit is logged too, as the plugins drop it at any answer;
+// not from a request outside the sim.
+func TestRoutesOffNotesLogged(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	s := routeserver.New(&routeserver.Config{Log: l, Off: true})
+	notes := "&" + routeserver.NotesParam + "=" + url.QueryEscape("ALT 700 stepped\nfuel set")
+
+	get(t, s, routeserver.Addr, "/route?plugin="+plugin+notes+"%20by%20a%20page", "")
+	get(t, s, routeserver.Addr, "/route?plugin="+plugin+notes, coui)
+	get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&client=efb"+notes, coui)
+
+	log := out.String()
+	for text, n := range map[string]int{
+		"route: the G1000's cockpit set-up: ALT 700 stepped\n": 1,
+		"route: the G1000's cockpit set-up: fuel set\n":        1,
+		"route: the EFB's cockpit set-up: fuel set\n":          1,
+		"by a page": 0,
+	} {
+		if got := strings.Count(log, text); got != n {
+			t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
+		}
 	}
 }
 

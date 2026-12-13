@@ -285,13 +285,15 @@ func TestMatchType(t *testing.T) {
 	}
 
 	a, found, err = Match(dir, "D-EGRU", "C182")
-	if !found || err != nil || a.Name != "Another 182" || a.Registered != 3 || !a.ByType {
+	if !found || err != nil || a.Name != "Another 182" || a.Registered != 3 || a.OfType != 2 ||
+		!a.ByType {
 		t.Errorf("two of the type: %+v, %v, %v", a, found, err)
 	}
 }
 
 // Types are of one model by a run of at least two digits of one in one
-// of the other's, also of a name.
+// of the other's, of one maker, by their first letters, else by a run of
+// at least three digits alike, also of a name.
 func TestSameModel(t *testing.T) {
 	t.Parallel()
 
@@ -302,16 +304,32 @@ func TestSameModel(t *testing.T) {
 		{"C182", "T182", true},
 		{"T182", "C182", true},
 		{"C182", "C82T", true},
-		{"C82T", "T182", true},
+		{"C82T", "C182", true},
 		{"C182", "C182", true},
 		{"Cessna T182T", "C182", true},
+		{"Beechcraft Bonanza G36", "BE36", true},
+		{"Bonanza G36", "BE36", true},
+		{"PA28", "P28A", true},
+		{"Piper PA-28", "PA28", true},
+		{"DA40", "DA40NG", true},
+		{"DR40", "DR400", true},
 		{"BE36", "C182", false},
 		{"BE36", "T182", false},
 		{"BE36", "C82T", false},
 		{"PA28", "PA18", false},
 		{"PA28", "C182", false},
 		{"PA28", "C208", false},
-		{"DA40", "C340", true},
+		// Of other makers, the shorter run in the longer, or of two
+		// digits alike, is no model.
+		{"C82T", "T182", false},
+		{"DA40", "C340", false},
+		{"C310", "PA31", false},
+		{"BE20", "PA20", false},
+		{"Bonanza 20", "PA20", false},
+		// A name's maker is of its first word, or of the word with the
+		// digits: not a Chieftain's C, nor a Club's.
+		{"Piper PA-31 Navajo Chieftain", "C310", false},
+		{"Diamond DA40 Club", "C340", false},
 		// A digit alone, or none, is no model.
 		{"C1", "T1", false},
 		{"GLID", "GLID", false},
@@ -323,8 +341,11 @@ func TestSameModel(t *testing.T) {
 	}
 }
 
-// A name's runs of digits are those of at most four digits, not right
-// after a G, as of avionics: a Cessna 172 G1000 is no TB10.
+// A name's runs of digits are those of at most four digits, not of three
+// or more right after a G, nor after a GTN or GNS, as of avionics, nor of
+// an engine's power: a Cessna 172 G1000 is no TB10, a DA40 GTN 650 no
+// C650, a Cessna 172 (180 hp) no C180, but a Bonanza G36 a BE36, a Baron
+// G58 a BE58. A digit alone is no model, also after a G, e.g. G3X's.
 func TestNameRuns(t *testing.T) {
 	t.Parallel()
 
@@ -334,8 +355,16 @@ func TestNameRuns(t *testing.T) {
 	}{
 		{"Cessna T182T", []string{"182"}},
 		{"Cessna 172 G1000", []string{"172"}},
-		{"DA40 NG g1000 G3X", []string{"40"}},
+		{"DA40 NG g1000 G3X", []string{"40", "3"}},
+		{"Cessna 172 G500", []string{"172"}},
+		{"Beechcraft Bonanza G36", []string{"36"}},
 		{"Bonanza 20190", nil},
+		{"DA40 NG GTN 650", []string{"40"}},
+		{"Cessna 172 GNS530/gtn-750", []string{"172"}},
+		{"Cessna 172 (180 hp)", []string{"172"}},
+		{"C172 180HP", []string{"172"}},
+		{"Cessna 172 180 hpa", []string{"172", "180"}},
+		{"AGTN 650", []string{"650"}},
 		{"182", []string{"182"}},
 		{"", nil},
 	} {
@@ -349,6 +378,60 @@ func TestNameRuns(t *testing.T) {
 
 	if ofModel(a, "TB10") || !ofModel(a, "C172") {
 		t.Errorf("%s: of a TB10's model, or not of a C172's", a.Name)
+	}
+
+	for name, typ := range map[string]string{
+		"Beechcraft Bonanza G36": "BE36", "Beechcraft Baron G58": "BE58",
+		"Piper PA-28": "P28A",
+		// Of the maker of a word in lower case, or of the second word.
+		"cessna t182t": "C82T", "Asobo C182T": "C82T",
+		"DA40 NG GTN 650": "DA40", "Cessna 172 (180 hp)": "C172",
+	} {
+		a.Name = name
+		if !ofModel(a, typ) {
+			t.Errorf("%s: not of a %s's model", name, typ)
+		}
+	}
+
+	for name, typ := range map[string]string{
+		"Cessna 172 G3X": "C310", "Cessna 172 G3X Touch": "C340",
+		"DA40 NG GTN 650": "C650", "Cessna 172 (180 hp)": "C180",
+		// Three digits of another maker's in four digits.
+		"Beechcraft 1900D": "C190",
+	} {
+		a.Name = name
+		if ofModel(a, typ) {
+			t.Errorf("%s: of a %s's model", name, typ)
+		}
+	}
+
+	// Of the maker of the name's first word, or of its word with the
+	// digits, not of the others.
+	a.Type = "PA31"
+	a.Name = "Piper PA-31 Navajo Chieftain"
+
+	if ofModel(a, "C310") || !ofModel(a, "PA31") {
+		t.Errorf("%s: of a C310's model, or not of a PA31's", a.Name)
+	}
+}
+
+// A type's or a name's initials are of its first word and of each word
+// with a run of digits nameRuns takes.
+func TestInitials(t *testing.T) {
+	t.Parallel()
+
+	for s, want := range map[string]string{
+		"BE36":                         "B",
+		"Beechcraft Bonanza G36":       "BG",
+		"Piper PA-31 Navajo Chieftain": "PP",
+		"Diamond DA40 Club":            "DD",
+		"Cessna 172 G1000":             "C",
+		"Cessna T182T":                 "CT",
+		"":                             "",
+	} {
+		if got := initials(s); got != want {
+			t.Errorf("%q: %q, want %q", s, got, want)
+		}
 	}
 }
 
@@ -498,26 +581,10 @@ func TestSave(t *testing.T) {
 		t.Errorf("the earlier version's file %q, %v", b, err)
 	}
 
-	if got := files(t, dir); !slices.Equal(got, []string{filepath.Base(earlier), FileName}) {
+	got := testutil.Files(t, dir)
+	if !slices.Equal(got, []string{filepath.Base(earlier), FileName}) {
 		t.Errorf("files %q", got)
 	}
-}
-
-// files are the names of the files in dir, by name.
-func files(t *testing.T, dir string) []string {
-	t.Helper()
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	out := make([]string, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, e.Name())
-	}
-
-	return out
 }
 
 // The route of FileName is named after its plan's airports, as the files

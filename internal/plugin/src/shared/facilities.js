@@ -475,19 +475,21 @@
    * again. One the sim says it has no airport of the code for is none,
    * as one without a code, e.g. a glider site: SkyDemonConnect's list
    * may be one kept from before, e.g. with an add-on's airport since
-   * removed. Logged where the search found none.
+   * removed. Logged where the search found none, as point n, its number
+   * on the route from 1, as SkyDemonConnect's log counts them.
    * @param {FacilityLoader} loader
    * @param {ServerPoint} p
    * @param {string | undefined} code
+   * @param {number} n
    */
-  async function airportAt(loader, p, code, index, look) {
+  async function airportAt(loader, p, code, n, look) {
     const near = await nearestAirport(loader, p);
     if (near || !code) {
       return near;
     }
     const what =
       "[SkyDemonConnect] point " +
-      index +
+      n +
       " (" +
       p.type +
       "): no airport within " +
@@ -578,6 +580,14 @@
       .sort((a, b) => a.rank - b.rank || a.m - b.m)[0];
   }
 
+  /**
+   * Whether the route's point p is a radio aid, a VOR or NDB in SkyDemon.
+   * @param {ServerPoint} p
+   */
+  function isRadioAid(p) {
+    return String(p.type || "").toLowerCase() === "radioaid";
+  }
+
   // SkyDemon's kinds of point that are the pilot's own: a town, and one
   // of the pilot's user waypoints in SkyDemon, which its route file has
   // by position alone. They are never matched to the sim's facilities,
@@ -601,12 +611,13 @@
    * point before stays a user waypoint, as the avionics would make one leg
    * of the two, and sets same: a run of points on one fix gives the fix
    * once. It logs which it found, or the nearest one too far off, to tune
-   * the radii.
+   * the radii, as point n, see airportAt.
    * @param {FacilityLoader} loader
    * @param {ServerPoint} p
+   * @param {number} n
    */
-  async function nearestFix(loader, p, index, look) {
-    const what = "[SkyDemonConnect] point " + index + " (" + p.type + "): ";
+  async function nearestFix(loader, p, n, look) {
+    const what = "[SkyDemonConnect] point " + n + " (" + p.type + "): ";
     const before = look.before;
     look.before = null;
     if (OWN_TYPES.has(String(p.type || "").toLowerCase())) {
@@ -616,17 +627,16 @@
     const S = sdk.FacilitySearchType;
     const T = sdk.FacilityType;
     /** @type {[unknown, unknown, number, string][]} */
-    const kinds =
-      String(p.type || "").toLowerCase() === "radioaid"
-        ? [
-            [S.Vor, T.VOR, NAVAID_MATCH_M, "VOR"],
-            [S.Ndb, T.NDB, NAVAID_MATCH_M, "NDB"],
-          ]
-        : [
-            [S.Intersection, T.Intersection, FIX_MATCH_M, "waypoint"],
-            [S.Vor, T.VOR, FIX_MATCH_M, "VOR"],
-            [S.Ndb, T.NDB, FIX_MATCH_M, "NDB"],
-          ];
+    const kinds = isRadioAid(p)
+      ? [
+          [S.Vor, T.VOR, NAVAID_MATCH_M, "VOR"],
+          [S.Ndb, T.NDB, NAVAID_MATCH_M, "NDB"],
+        ]
+      : [
+          [S.Intersection, T.Intersection, FIX_MATCH_M, "waypoint"],
+          [S.Vor, T.VOR, FIX_MATCH_M, "VOR"],
+          [S.Ndb, T.NDB, FIX_MATCH_M, "NDB"],
+        ];
     const text = (f) =>
       ident(f.fac) + " (" + f.kind + ") at " + Math.round(f.m) + " m";
     if (look.timeouts >= MAX_TIMEOUTS) {
@@ -849,8 +859,8 @@
     for (const [index, p] of route.points.entries()) {
       look.same = false;
       const fac = p.aerodrome
-        ? await airportAt(loader, p, codes[index], index, look)
-        : await nearestFix(loader, p, index, look);
+        ? await airportAt(loader, p, codes[index], index + 1, look)
+        : await nearestFix(loader, p, index + 1, look);
       if (p.aerodrome) {
         look.before = fac;
       }

@@ -180,7 +180,7 @@ file and its name, and cut where too long. Its POST to
 as the tray's **Import latest SimBrief plan** does, and can do nothing
 else: it takes nothing from the request, and is refused with the routes
 off. Its POST to `/cockpit-setup`, without a body, turns the
-[cockpit set-up](docs/efb.md#cockpit-set-up-at-the-routes-start) on
+[cockpit set-up](docs/efb.md#the-cockpit-set-up-at-the-routes-start) on
 or off, by `on=1` or `on=0`, and nothing else: it writes only
 `cockpit-setup.txt`, as it changes, once a second and 60 times an hour
 at most, and is refused with the routes off; its answers name no folder
@@ -189,7 +189,11 @@ its cockpit set-up did, as text, which the server cleans of control and
 format characters, e.g. one that turns the text around, takes up to
 3 KiB of, and hands on only to the EFB app, for its page, which shows it
 as text, never as markup: any MSFS package could send such a text in
-the plugin's place.
+the plugin's place. The route plugin's or the EFB app's request for the route may also
+carry, as `notes`, lines of how its set-up set the cockpit, which the
+server cleans the same way, takes up to 3 KiB of, and only logs, each
+line on its own, up to 100 lines an hour of each client, then once that
+it stops: any MSFS package could write such lines into the log.
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its

@@ -171,7 +171,7 @@
         }
         this.refreshPage();
       });
-      // taxiChecked: the fuel and payload were checked before take-off in
+      // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, and taxiStatus says what differed, see checkTaxi.
       this.taxiChecked = false;
       this.taxiStatus = sdk.Subject.create("");
@@ -518,9 +518,12 @@
      * see flights, and, in a flight, the pilot log's last change of the
      * leg flown, see Tracker.note, and the GPS's waypoints, see
      * Tracker.gps, which SkyDemonConnect logs as they change, see
-     * routeserver.logEFB; and the notices shown, see PcNotices.query.
+     * routeserver.logEFB; notes, what the set-up logged of how it set the
+     * cockpit, see setupNote, which it logs a line each; and the notices
+     * shown, see PcNotices.query.
+     * @param {string[]} [notes]
      */
-    routeUrl() {
+    routeUrl(notes) {
       // Whole lines, up to SETUP_DONE_MAX characters, what loading again
       // did kept, the set-up's last lines left out first.
       const tail =
@@ -545,6 +548,7 @@
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         (this.flights > 0 ? "&flight=" + this.flights : "") +
         this.trackerQuery() +
+        notesQuery(notes || []) +
         this.notices.query()
       );
     }

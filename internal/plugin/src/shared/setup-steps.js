@@ -244,8 +244,8 @@
    * @param {number} sent
    */
   function altitudeNudgeLog(held, sent) {
-    console.log(
-      "[SkyDemonConnect] cockpit set-up: ALT " +
+    setupNote(
+      "ALT " +
         Math.round(held) +
         " not initialised by the avionics: sent " +
         sent +
@@ -272,12 +272,13 @@
       await sleep(ALT_WAIT_MS);
     }
     step.unselected = initialized() === false;
-    console[step.unselected ? "error" : "log"](
-      "[SkyDemonConnect] cockpit set-up: ALT " +
+    setupNote(
+      "ALT " +
         Math.round(setupVar("alt")) +
         (step.unselected
           ? ", still not initialised by the avionics"
           : ", initialised by the avionics now"),
+      step.unselected,
     );
   }
 
@@ -319,8 +320,8 @@
    * @param {boolean} short
    */
   function altitudeLog(from, sends, moves, why, short) {
-    console[short ? "error" : "log"](
-      "[SkyDemonConnect] cockpit set-up: ALT " +
+    setupNote(
+      "ALT " +
         Math.round(from) +
         (moves > 0 ? " stepped by " : " unchanged by ") +
         AP_ALT_EVENT +
@@ -329,6 +330,7 @@
         " x, ALT now " +
         Math.round(setupVar("alt")) +
         (why ? ": " + why : ""),
+      short,
     );
   }
 
@@ -354,14 +356,13 @@
   }
 
   /**
-   * What the aircraft holds of its autopilot's altitude, as the line of
-   * one not taken, or changed meanwhile, adds it, see heldNote: the
-   * indicated altitude, the preselectors of index 1 to 3, the slot the
-   * autopilot uses, and whether it and its altitude hold are on. One
-   * that takes the key event as a step, e.g. the C182T's G1000 NXi, which
-   * stepped to 700 ft of 4,500, is sent it again, see altitudeSet; why
-   * another didn't take it, or changed what it set, is UNCONFIRMED: these
-   * tell it.
+   * What the aircraft holds of its autopilot's altitude, for the log,
+   * see heldNote: the indicated altitude, the preselectors of index 1 to
+   * 3, the slot the autopilot uses, and whether it and its altitude hold
+   * are on. One that takes the key event as a step, e.g. the C182T's
+   * G1000 NXi, which stepped to 700 ft of 4,500, is sent it again, see
+   * altitudeSet; why another didn't take it, or changed what it set, is
+   * UNCONFIRMED: these tell it.
    */
   function altitudeHeld() {
     const number = (name, unit) => {
@@ -370,16 +371,20 @@
     };
     const feet = (name) => number(name, "feet") + " ft";
     const on = (name) => (SimVar.GetSimVarValue(name, "bool") ? "on" : "off");
+    // The preselectors of the other indexes, as AP_ALTITUDE's is named.
+    const other = (/** @type {number} */ i) =>
+      AP_ALTITUDE.replace(/\d+$/, String(i));
     return (
-      HELD_HEAD +
       "indicated altitude " +
       feet("INDICATED ALTITUDE") +
-      ", AUTOPILOT ALTITUDE LOCK VAR:1 " +
-      feet("AUTOPILOT ALTITUDE LOCK VAR:1") +
+      ", " +
+      AP_ALTITUDE +
+      " " +
+      feet(AP_ALTITUDE) +
       ", :2 " +
-      feet("AUTOPILOT ALTITUDE LOCK VAR:2") +
+      feet(other(2)) +
       ", :3 " +
-      feet("AUTOPILOT ALTITUDE LOCK VAR:3") +
+      feet(other(3)) +
       ", slot " +
       number("AUTOPILOT ALTITUDE SLOT INDEX", "number") +
       ", autopilot " +
@@ -389,34 +394,30 @@
     );
   }
 
-  // How the note of altitudeHeld starts, in heldNote's parentheses.
-  const HELD_HEAD = "the aircraft holds: ";
-
   /**
    * What the line of step s adds where it wasn't taken, or changed
-   * meanwhile: for the autopilot's altitude, what the aircraft holds,
-   * see altitudeHeld, in parentheses; else "".
+   * meanwhile: for the autopilot's altitude, ALT_UNSELECTED in
+   * parentheses where the avionics' altitude select is still not
+   * initialised, see altitudeNudged; else "". For the autopilot's
+   * altitude, logs what the aircraft holds of it, see altitudeHeld and
+   * setupNote, as an error where not taken, e.g. "ALT 4500, the aircraft
+   * holds: indicated altitude 1203 ft, ...": the line stays short.
    * @param {SetupStep} s
    */
   function heldNote(s) {
-    return s.key === "alt"
-      ? " (" + altitudeHeld() + (s.unselected ? ALT_UNSELECTED : "") + ")"
-      : "";
+    if (s.key !== "alt") {
+      return "";
+    }
+    setupNote(
+      "ALT " + Math.round(s.want) + ", the aircraft holds: " + altitudeHeld(),
+      s.result === "not",
+    );
+    return s.unselected ? " (" + ALT_UNSELECTED + ")" : "";
   }
 
   // What heldNote adds of an altitude select still not initialised, see
   // altitudeNudged.
-  const ALT_UNSELECTED = ", no altitude selected on the avionics";
-
-  /**
-   * line without heldNote's after it, if any: the same line, also where
-   * what the aircraft holds changed, e.g. its indicated altitude.
-   * @param {string} line
-   */
-  function withoutHeld(line) {
-    const i = line.lastIndexOf(" (" + HELD_HEAD);
-    return i >= 0 && line.endsWith(")") ? line.slice(0, i) : line;
-  }
+  const ALT_UNSELECTED = "no altitude selected on the avionics";
 
   /**
    * Whether the KAS 297B's knob is acted on: the aircraft is Black
@@ -535,9 +536,7 @@
 
   /** Logs text of the KAS 297B's knob, as an error with bad. */
   function kasLog(text, bad) {
-    console[bad ? "error" : "log"](
-      "[SkyDemonConnect] cockpit set-up: KAS 297B: " + text,
-    );
+    setupNote("KAS 297B: " + text, bad);
   }
 
   /**
@@ -1134,9 +1133,9 @@
    * the avionics' altitude select not initialised, see altitudeNudged;
    * else "", changed meanwhile, e.g. by a GTN that booted and put back a
    * frequency it stored, its line saying so. s.shown is the line, with
-   * heldNote's after it where not taken. Each not set is set again by
-   * the recheck, see CockpitSetup.recheck. got, what was read, see
-   * readBacks, else what the aircraft holds now.
+   * heldNote's after it where not taken, or changed meanwhile. Each not
+   * set is set again by the recheck, see CockpitSetup.recheck. got, what
+   * was read, see readBacks, else what the aircraft holds now.
    * @param {SetupStep} s
    * @param {Record<string, number>} before
    * @param {number} [got]
@@ -1345,7 +1344,10 @@
    * summaryParts has them, and of what the aircraft didn't take, failed,
    * by label: at most SETUP_SUMMARY_MAX characters, the parts shortened
    * one by one as needed, from the last, the radios' and the loads'
-   * first, then the heading's and the autopilot's, cut as a last resort;
+   * first, then the heading's and the autopilot's, then left out from the
+   * last, "…" in their place, so that what wasn't taken is named; where
+   * that is too long even without them, the line of all the parts
+   * shortened is cut, as a last resort;
    * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". ""
    * for nothing. With again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
@@ -1361,14 +1363,20 @@
     }
     const notTaken = failed.length > 0 ? "not taken: " + failed.join(", ") : "";
     const head = again ? "Cockpit set again" : "Cockpit set";
-    /** @param {Set<number>} short the parts shown without their value */
-    const text = (short) => {
-      const shown = parts.map(([name, value], i) => {
+    /**
+     * @param {Set<number>} short the parts shown without their value
+     * @param {number} n how many of them are shown, "…" for the others
+     */
+    const text = (short, n) => {
+      const shown = parts.slice(0, n).map(([name, value], i) => {
         if (name === "FUEL/PAYLOAD") {
           return short.has(i) ? "LOAD" : name;
         }
         return value && !short.has(i) ? name + " " + value : name;
       });
+      if (n < parts.length) {
+        shown.push("…");
+      }
       if (shown.length === 0) {
         return again ? head + "; " + notTaken : "Cockpit set-up " + notTaken;
       }
@@ -1379,13 +1387,20 @@
     const order = parts.map((p, i) => parts.length - 1 - i);
     const short = new Set();
     for (const i of order.concat([-1])) {
-      const line = text(short);
+      const line = text(short, parts.length);
       if (line.length <= SETUP_SUMMARY_MAX) {
         return line;
       }
       short.add(i);
     }
-    return text(short).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
+    // Then the parts from the last, so that what wasn't taken stays.
+    for (let n = parts.length - 1; n >= 0; n--) {
+      const line = text(short, n);
+      if (line.length <= SETUP_SUMMARY_MAX) {
+        return line;
+      }
+    }
+    return text(short, parts.length).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
   }
 
   /**
@@ -1620,5 +1635,61 @@
       out.pop();
     }
     return out.concat([line]);
+  }
+
+  // What the cockpit set-up logged of how it set the cockpit that hasn't
+  // gone to SkyDemonConnect yet, a line each, oldest first: see
+  // setupNote.
+  /** @type {string[]} */
+  const setupNotes = [];
+
+  /**
+   * Logs text, of how the cockpit set-up set the cockpit, as an error
+   * with bad, e.g. how it stepped the autopilot's altitude, and keeps it
+   * for SkyDemonConnect's log, see takeNotes, which the instrument's
+   * console, MSFS's developer mode's, has else only.
+   * @param {string} text
+   * @param {boolean} [bad]
+   */
+  function setupNote(text, bad) {
+    console[bad ? "error" : "log"]("[SkyDemonConnect] cockpit set-up: " + text);
+    keepNotes([text], false);
+  }
+
+  /**
+   * The notes kept for SkyDemonConnect, see setupNote, as they go with a
+   * request, and kept no more: see keepNotes for one that wasn't
+   * answered.
+   */
+  function takeNotes() {
+    return setupNotes.splice(0, setupNotes.length);
+  }
+
+  /**
+   * Keeps notes for SkyDemonConnect, before those kept with first, else
+   * after them: in all, the newest whole lines of at most SETUP_NOTES_MAX
+   * characters, a line each, see notesQuery, one longer cut short.
+   * @param {string[]} notes
+   * @param {boolean} first
+   */
+  function keepNotes(notes, first) {
+    const cut = notes.map((n) => n.slice(0, SETUP_NOTES_MAX));
+    if (first) {
+      setupNotes.unshift(...cut);
+    } else {
+      setupNotes.push(...cut);
+    }
+    while (setupNotes.join("\n").length > SETUP_NOTES_MAX) {
+      setupNotes.shift();
+    }
+  }
+
+  /**
+   * The query parameter of notes, see takeNotes, which SkyDemonConnect
+   * logs a line each: "" for none.
+   * @param {string[]} notes
+   */
+  function notesQuery(notes) {
+    return notes.length > 0 ? "&notes=" + queryValue(notes.join("\n")) : "";
   }
   // ---- end shared: setup-steps ----

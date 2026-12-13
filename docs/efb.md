@@ -4,6 +4,8 @@ SkyDemonConnect's EFB app shows the route you last saved in SkyDemon on
 this PC as a pilot log in every aircraft, loads its fuel and payload,
 and makes a SkyDemon aircraft of the one in MSFS. At the route's start
 the avionics' plugin or the EFB app also sets up the cockpit for it.
+With GDL90 on, the EFB app also hands MSFS's METARs to SkyDemonConnect,
+which sends them to SkyDemon, see [Weather](reference.md#weather).
 How the route gets there is in
 [SkyDemon routes](routes.md#how-the-route-gets-there); the EFB app sends
 it to [other avionics](avionics.md#other-avionics) and
@@ -13,31 +15,31 @@ the [README](../README.md) and the [reference](reference.md).
 - [The EFB app](#the-efb-app): its pilot log,
   [fuel and payload](#fuel-and-payload) and
   [Create SkyDemon aircraft](#create-skydemon-aircraft)
-- [The cockpit set-up at the route's start](#cockpit-set-up-at-the-routes-start),
+- [The cockpit set-up at the route's start](#the-cockpit-set-up-at-the-routes-start),
   the [arrival presets](#arrival-presets) and the check
-  [before take-off](#before-take-off)
+  [before takeoff](#before-takeoff)
 
 ## The EFB app
 
 SkyDemonConnect's package also brings the EFB app **SkyDemonConnect**, in
 every aircraft. Its page puts first what you need now:
 
-- **Before the flight**, on the ground before a route was sent in this
-  flight, by itself or with a tap, or the cockpit set up: the card
-  **Plan**, with **Import latest SimBrief plan**, **File
-  on VATSIM** and **Plan in SimBrief**, each with one line of what it
-  did, or a hint; then the status line, and the route.
-- **From the route's start on**, once the app sent a route in this
-  flight, by itself or with a tap, the cockpit was set up, by the app or
-  the route plugin, or the aircraft moved off blocks or has flown, and
-  until the flight ends: the status
-  line first, then what the aircraft does now, the block times and the
-  route, and the card **Plan** further down, to file again.
+- **Before the flight:** the card **Plan** first, with **Import latest
+  SimBrief plan**, **File on VATSIM** and **Plan in SimBrief**. Each has
+  one line of what it did, or a hint. Then come the status line and the
+  route. This lasts until the page moves on, below.
+- **From the route's start on:** the status line first, then what the
+  aircraft does now, the block times and the route. The card **Plan**
+  comes further down, to file again. This starts once one of these
+  happened in this flight, and lasts until the flight ends:
+  - the app sent a route, by itself or with a tap;
+  - the cockpit was set up, by the app or the route plugin;
+  - the aircraft moved off blocks or has flown.
 - **Tools**, at the page's end, closed: the
-  [cockpit set-up's](#cockpit-set-up-at-the-routes-start) switch,
+  [cockpit set-up's](#the-cockpit-set-up-at-the-routes-start) switch,
   [Create SkyDemon aircraft](#create-skydemon-aircraft), and at their end
-  SkyDemonConnect's version, e.g. `SkyDemonConnect v0.9.1`, once it
-  answered, until it stops answering.
+  SkyDemonConnect's version, e.g. `SkyDemonConnect v0.9.1`. The version
+  shows once SkyDemonConnect answered, until it stops answering.
 
 <p>
 <img src="images/efb/before-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief; the status line Not sent: it starts 6 NM away, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload with Load fuel and payload; and Tools">
@@ -47,31 +49,43 @@ every aircraft. Its page puts first what you need now:
 Before the flight, then in flight after the cockpit set-up at the
 route's start, on the tablet, 936 px wide, in portrait.
 
-The page fills the EFB's window, whose size varies: on the tablet in
-the cockpit it is 936 px wide and about 1370 px high, in portrait, and
-has one column; its text is as large as the EFB's own there, and
-smaller in a narrower window, down to the size of a window 530 px wide.
-In a window 1140 px wide or more it has two columns: the cards on the
-left, and on the right the route, what the aircraft does now and the
-block times, before the flight in that order, from the route's start on
-what the aircraft does now and the block times first. The
-parts change places for the phase once a flight at
-most, and between one and two columns as the window's width changes,
-never during a tap. A line with a triangle at its end shows more below
-it when tapped, and hides it when tapped again; each stays so until the
-flight ends. The status line says what happened by itself: what was
-sent to the avionics and when, and what the cockpit set-up set and
-when, each on its own line after a dot, green where it went, amber
-where the aircraft didn't take something, grey else, e.g.
-`Handed to the avionics at 14:32Z` and below it
-`Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, QNH 1018, COM DEL/ATIS, fuel and payload`.
-**Send to avionics** is below it only while the route wasn't sent, e.g.
-one saved during the flight or away from its start, or one the route
-plugin gave up on; tapped, the line also shows **Send again**. Either
-sends the route and sets up the cockpit for it anew where it can: on
-the ground at the route's start, not taxiing, before the aircraft has
-flown, see
-[Anew with a tap](#anew-with-a-tap).
+The page fills the EFB's window, whose size varies:
+
+- On the tablet in the cockpit the window is 936 px wide and about
+  1370 px high, in portrait. The page has one column there, and its text
+  is as large as the EFB's own.
+- In a narrower window the text is smaller, down to the size of a
+  window 530 px wide.
+- In a window 1140 px wide or more the page has two columns: the cards
+  on the left, and on the right the route, what the aircraft does now
+  and the block times. Before the flight they come in that order; from
+  the route's start on, what the aircraft does now and the block times
+  come first.
+- The parts change places for the phase once a flight at most, and
+  between one and two columns as the window's width changes, never
+  during a tap.
+
+A line with a triangle at its end shows more below it when tapped, and
+hides it when tapped again. Each stays so until the flight ends.
+
+The status line says what happened by itself, each on its own line
+after a dot:
+
+- what was sent to the avionics and when, e.g.
+  `Handed to the avionics at 14:32Z`;
+- what [the cockpit set-up](#the-cockpit-set-up-at-the-routes-start) at
+  the route's start set and when, also the route plugin's, e.g.
+  `Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, QNH 1018, COM DEL/ATIS, fuel and payload`.
+  Tapped, it also says what it didn't set.
+
+The dot is green where it went, amber where the aircraft didn't take
+something, and grey else. **Send to avionics** is below the line only
+while the route wasn't sent, e.g. one saved during the flight or away
+from its start, or one the route plugin gave up on. Tapped, the line
+also shows **Send again**. Either sends the route and sets up the
+cockpit for it anew where it can, see [Anew with a tap](#anew-with-a-tap).
+The line of the fuel and payload warns [before takeoff](#before-takeoff)
+where they differ from SkyDemon's.
 
 <p>
 <img src="images/efb/flight-1280.png" width="480" alt="The EFB app in flight in a window 1280 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now, the block times and the pilot log">
@@ -130,11 +144,11 @@ In detail:
   elevation, as MSFS has them, each COM frequency with three decimals,
   e.g. `TWR 118.750`; one MSFS lists twice, as a 25 kHz and as an 8.33
   kHz channel of the same frequency, by the 8.33 kHz channel, see
-  [Cockpit set-up](#cockpit-set-up-at-the-routes-start), e.g. EDAQ's
+  [Cockpit set-up](#the-cockpit-set-up-at-the-routes-start), e.g. EDAQ's
   `TWR 135.155`;
 - the fuel planned to be left at each point, after the taxi fuel, below
   the leg's fuel, in red below 0;
-- the fuel and payload planned in one line, with the take-off mass,
+- the fuel and payload planned in one line, with the takeoff mass,
   SkyDemon's aircraft's empty weight, the payload and the fuel less the
   taxi fuel, and its maximum, in red above it, e.g.
   `Fuel 301.0 L · Payload 418 kg · TOW 1,720 / 1,828 kg`, and
@@ -142,7 +156,7 @@ In detail:
   tapped, each load, the endurance at the cruise burn after the taxi
   fuel, and below them where the aircraft differ, see
   [Fuel and payload](#fuel-and-payload). Fuel of no known mass, e.g. in
-  assumed litres, leaves the take-off mass out.
+  assumed litres, leaves the takeoff mass out.
 
 SkyDemon saves no winds with a route, so there is no heading or ground
 speed planned. In flight the page fills them in from the aircraft
@@ -264,12 +278,6 @@ show by the time MSFS closes, the tray tells then, and what it can't
 get, as the routes aren't served, the tray tells at once; see
 [Tray icon](reference.md#tray-icon).
 
-Its status line says what
-[the cockpit set-up](#cockpit-set-up-at-the-routes-start) at the route's
-start set, and, tapped, what not, also the route plugin's; the line of
-the fuel and payload warns [before take-off](#before-take-off) where
-they differ from SkyDemon's.
-
 Its card **Plan**'s **Import latest SimBrief plan** imports your latest
 SimBrief plan as the tray menu's item does, see
 [Importing from SimBrief](simbrief.md#importing-from-simbrief), and shows the route
@@ -287,13 +295,13 @@ and what to do, is in
 
 On the ground, **Load fuel and payload** puts the route's weight and
 balance into the aircraft, also one with a G1000, as the
-[cockpit set-up](#cockpit-set-up-at-the-routes-start) does by itself at
+[cockpit set-up](#the-cockpit-set-up-at-the-routes-start) does by itself at
 the route's start, with the engines off and the parking brake set. It is
 below the line of the fuel and payload, with why, until the aircraft
 has flown, where the set-up is off, didn't load them, e.g. `Fuel and payload not loaded: the parking brake is off`,
 or hasn't yet, e.g. `The cockpit set-up loads them at the route's start (6 NM away)`
 or `The G1000 loads them at the route's start`, and where they differ
-[before take-off](#before-take-off); else tap the line to show it:
+[before takeoff](#before-takeoff); else tap the line to show it:
 
 - The fuel planned, all tanks together, goes into the aircraft's main and
   centre tanks first, then into its auxiliary, tip and external ones, each
@@ -302,7 +310,11 @@ or `The G1000 loads them at the route's start`, and where they differ
   them as planned where they hold its usable fuel to all of it, as MSFS's
   tanks may hold the usable fuel only, e.g.
   `fuel 87.0 gal, full: SkyDemon's 92.0 gal less its 5.0 gal unusable` in
-  the C182T, not loaded in part. Aircraft with
+  the C182T, not loaded in part. So does fuel by mass that the tanks hold
+  all of as a volume, by SkyDemon's density of it, where the sim's fuel
+  is lighter, e.g.
+  `fuel 279.6 kg (92.0 gal), full: SkyDemon's 292.5 kg is 92.0 gal by its 0.84 kg/L`
+  of a diesel where the sim's fuel weighs as Jet A. Aircraft with
   MSFS 2024's modular fuel system don't say which tank is which: there it
   is spread over all of them. SkyDemon saves fuel in litres, or in kg for
   an aircraft that measures it by mass; a route whose aircraft isn't in it
@@ -378,7 +390,7 @@ flown, with the cockpit set-up on, the engines off and the parking brake
 set, where you changed none of them since the app last set up or loaded
 them in this flight, by the set-up, **Load fuel and payload** or such a
 load before, with the limits the cockpit set-up names, see
-[Cockpit set-up](#cockpit-set-up-at-the-routes-start): e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
+[Cockpit set-up](#the-cockpit-set-up-at-the-routes-start): e.g. `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
 which the log says too. Saved while a load still reads back, it waits
 for its end. Fuel or payload you changed since stays: the
 line of the fuel and payload then says why not, e.g.
@@ -509,50 +521,74 @@ type, e.g. one of yours for each aircraft MSFS has, is another aircraft.
 Without a SimBrief user, without SimBrief's answer, or for another
 aircraft, the equipment stays empty, and the page says why.
 
-## Cockpit set-up at the route's start
+## The cockpit set-up at the route's start
 
-[At its start](routes.md#at-the-routes-start), as the G1000, the G3000 or the G3X
-Touch loads the route, by itself or with **LOAD** over another flight
-plan there, or the EFB app sends it by itself to
-[other avionics](avionics.md#other-avionics), the one that does sets up the cockpit
-for it, once a flight, and anew with each tap on the EFB app's
-**Send to avionics** or **Send again**:
+[At its start](routes.md#at-the-routes-start), the cockpit is set up for
+the route once a flight, and anew with each tap on the EFB app's
+**Send to avionics** or **Send again**. The one that loads or sends the
+route sets it up:
+
+- the G1000, the G3000 or the G3X Touch, as it loads the route, by
+  itself or with **LOAD** over another flight plan there;
+- the EFB app, as it sends the route by itself to
+  [other avionics](avionics.md#other-avionics).
+
+It sets:
 
 1. **Fuel and payload:** the route's, as
    [Load fuel and payload](#fuel-and-payload) puts them into the
-   aircraft, only with the engines off and the parking brake set. Where
-   the G1000, the G3000 or the G3X Touch sets up, the fuel loaded and
-   taken, also where the tanks held it already, sets its fuel
-   totalizer's fuel remaining to the fuel on board as it counts it, and
-   its fuel used to 0, e.g. "G1000 fuel totalizer set to 66.0 gal: the
-   fuel on board": the G1000's all the tanks hold, as it starts at,
-   the G3000's and the G3X Touch's the usable fuel, as the G3000's FOB
-   SYNC takes it, "…: the usable fuel on board". Else the G1000's
-   would take fuel a load took out for fuel used and count none it put
-   in, and the others' would start at none. The G3000's fuel on board
-   for its weights, on its Weight and Fuel page, is set with it, as the
-   FOB SYNC of its Weight and Balance page sets it: the usable gallons
-   at 6.7 lb each, "G3000 fuel totalizer and fuel on board set to …".
-   None where the fuel wasn't loaded or taken.
-   Besides, the plugin of the G1000, the G3000 or the G3X Touch sets
-   them the same way by itself on the ground with every engine off, a
-   few seconds after the fuel on board changed by more than 0.2 gal,
-   once it stops changing, e.g. after a fuel truck: after the EFB app's
-   **Load fuel and payload** or its set-up, also for a G3X Touch with
-   another navigator, or MSFS's fuel menu, e.g. "G1000 fuel totalizer
-   set to 40.0 gal: the fuel on board changed on the ground". So does
-   it for the G3000's and the G3X Touch's as they start at none, "…, as
-   it starts at none", and for the G3000's after each power-on of its
-   avionics, which sets its totalizer and fuel on board back to none,
-   "…, as the avionics' power came on": once, also in the air or with
-   an engine running, e.g. at a start on the runway, as no burn counted
-   is left to keep. Else never in the air or with an engine running,
-   where the totalizer counts the burn, which stays counted once the
-   engines stopped, nor for fuel gone as slowly as an APU burns it, nor
-   while the set-up runs, which sets them itself. A flight started anew
-   in the air or with an engine running, e.g. one MSFS restarted, keeps
-   the totalizer's figures of the flight before until the fuel next
-   changes on the ground.
+   aircraft, only with the engines off and the parking brake set.
+
+   Where the G1000, the G3000 or the G3X Touch sets up, it also sets its
+   fuel totalizer once the fuel was loaded and taken, also where the
+   tanks held it already. None where the fuel wasn't loaded or taken.
+   - The fuel remaining goes to the fuel on board as the totalizer
+     counts it, and the fuel used to 0, e.g. "G1000 fuel totalizer set
+     to 66.0 gal: the fuel on board".
+   - The G1000's counts all the tanks hold, as it starts at.
+   - The G3000's and the G3X Touch's count the usable fuel, as the
+     G3000's FOB SYNC takes it: "…: the usable fuel on board".
+   - The G3000's fuel on board for its weights, on its Weight and Fuel
+     page, is set with it, as the FOB SYNC of its Weight and Balance page
+     sets it: the usable gallons at 6.7 lb each, "G3000 fuel totalizer
+     and fuel on board set to …".
+   - Without this, the G1000's would take fuel a load took out for fuel
+     used and count none it put in, and the others' would start at none.
+
+   The plugin of the G1000, the G3000 or the G3X Touch also sets them
+   the same way by itself:
+   - on the ground with every engine off, a few seconds after the fuel
+     on board changed by more than 0.2 gal, once it stops changing:
+     after a fuel truck, MSFS's fuel menu, or the EFB app's
+     **Load fuel and payload** or its set-up, also for a G3X Touch with
+     another navigator. E.g. "G1000 fuel totalizer set to 40.0 gal: the
+     fuel on board changed on the ground", in the unit the page shows
+     fuel in, see [Fuel and payload](#fuel-and-payload); in gallons
+     before a route was set up;
+   - once where the totalizer starts at none, also in the air or with an
+     engine running, e.g. at a start on the runway, as no burn counted
+     is left to keep: the G3000's and the G3X Touch's as they start,
+     "…, as it starts at none", and the G3000's after each power-on of
+     its avionics, which sets its totalizer and fuel on board back to
+     none, "…, as the avionics' power came on".
+
+   It never sets them:
+   - in the air or with an engine running, but at a start at none, as
+     above: there the totalizer counts the burn, which stays counted
+     once the engines stopped. A flight started anew in the air or with
+     an engine running, e.g. one MSFS restarted, keeps the totalizer's
+     figures of the flight before until the fuel next changes on the
+     ground;
+   - for fuel gone as slowly as an APU burns it;
+   - while the set-up runs, which sets them itself.
+
+   Its line shows:
+   - in SkyDemonConnect's log;
+   - on the EFB app's page, in place of the set-up's line of the
+     totalizer;
+   - for a G3X Touch with another navigator, in MSFS's developer console
+     only, as its plugin asks for no routes.
+
 2. **COM radios and their receive:** from MSFS's data of the airport at
    the route's first point:
    - COM1's active frequency to the first you call there: its Delivery,
@@ -632,50 +668,67 @@ for it, once a flight, and anew with each tap on the EFB app's
    sets it (`BAROMETRIC`), read back from the first altimeter, e.g.
    "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
    `QNH 1018` on the MFD, in hPa alone.
-6. **The autopilot's altitude:** the altitude preselector, to 100 ft, a
-   flight level as its feet, e.g. FL65 as 6500 ft: for a VFR route to
-   the altitude of the first leg, the route's altitude where that leg
-   has none of its own; for an IFR route, also SkyDemon's IFR+VFR, to
-   the route's filed level, e.g. "Autopilot altitude 8,000 ft: the
-   route's filed level", whatever its first leg; an IFR route without a
-   route level takes its first leg's, as a VFR route does. ATC's initial
-   clearance may be lower: the set-up runs once, at the start, so set
-   that yourself after it. An autopilot that takes MSFS's event as one
-   step towards the altitude gets it again, half a second or more
-   apart, until it holds the altitude: the G3X Touch's, and the G1000
-   NXi's unless the aircraft sets its `alt-sel-compat` to false or
-   announces a KAP 140, by 1000 ft, or 100 ft within 999 ft, by 500 or
-   50 m with the PFD in metres, its first from the indicated altitude,
-   maybe away from it. E.g. 12 times from 653 ft to 4,500 ft, some 6
-   seconds; at most 12 more than the thousands between, 60 in all, and
-   not after two in a row that didn't move it. Steps that go back and
-   forth around the altitude, e.g. of 50 m, stop at the nearer, taken
-   as the aircraft has it, e.g. "(taken as 4429)". The log says how
-   many it sent, e.g. "ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 12 x,
-   ALT now 4500". Stopped short, it is not taken, and the log's line is
-   an error, e.g. "ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 5 x, ALT
-   now 2700: stopped, 2 in a row didn't move it". Black Square's
-   Bonanza's KAS 297B is set [by its knob](avionics.md#other-avionics).
-   In a G1000 NXi, G3000 or G3X Touch the route plugin also sees
-   whether the avionics' altitude select is initialised: until it takes
-   an altitude other than the one it holds, the PFD shows none selected
-   and the autopilot arms no altitude capture. Where it isn't, while the
-   preselector holds the altitude already, e.g. of a flight before, it
-   sends 100 ft above first, which one that takes it as a step takes as
-   a step from the indicated altitude, then the altitude, as above, and
-   logs it, e.g. in a G3000 "ALT 4500 not initialised by the avionics:
-   sent 4600 first, ALT now 4600", then "ALT 4500, initialised by the
-   avionics now"; still not initialised, it is not taken.
-   Not taken, or changed meanwhile, its line adds what the aircraft
-   holds, for the log to tell why, e.g. "Autopilot altitude 5,000 ft:
-   changed to 2,000 ft meanwhile (the aircraft holds: indicated altitude
-   1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, :2 0 ft, :3 0 ft,
-   slot 1, autopilot off, altitude hold off)".
+6. **The autopilot's altitude:** the altitude preselector, to 100 ft. A
+   flight level goes in as its feet, e.g. FL65 as 6500 ft.
+   - A VFR route sets the altitude of the first leg, or the route's
+     altitude where that leg has none of its own.
+   - An IFR route, also SkyDemon's IFR+VFR, sets the route's filed
+     level, whatever its first leg, e.g. "Autopilot altitude 8,000 ft:
+     the route's filed level". An IFR route without a route level takes
+     its first leg's, as a VFR route does.
+   - ATC's initial clearance may be lower. The set-up runs once, at the
+     start, so set that yourself after it.
+   - **By steps:** some autopilots take MSFS's event as one step towards
+     the altitude: the G3X Touch's, and the G1000 NXi's unless the
+     aircraft sets its `alt-sel-compat` to false or announces a KAP 140.
+     They get the event again, half a second or more apart, until they
+     hold the altitude. Each step is 1000 ft, or 100 ft within 999 ft, or
+     500 or 50 m with the PFD in metres. The first goes from the
+     indicated altitude, maybe away from it.
 
-The MFD says what it set in one line, its parts shortened to fit, e.g.
-`SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN`,
-and what the aircraft didn't take after `not taken:`, as a warning. The
-EFB app's status line says it in full, with the time, e.g.
+     <details>
+     <summary>How many steps, and where they stop</summary>
+
+     E.g. 12 times from 653 ft to 4,500 ft, some 6 seconds. At most 12
+     more than the thousands between, 60 in all, and not after two in a
+     row that didn't move it. Steps that go back and forth around the
+     altitude, e.g. of 50 m, stop at the nearer, taken as the aircraft
+     has it, e.g. "(taken as 4429)".
+
+     </details>
+
+     SkyDemonConnect's log says how many it sent, e.g. "route: the
+     G1000's cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH:
+     12 x, ALT now 4500". Stopped short, it is not taken, e.g. "…: ALT 0
+     stepped by K:AP_ALT_VAR_SET_ENGLISH: 5 x, ALT now 2700: stopped, 2
+     in a row didn't move it".
+
+   - Black Square's Bonanza's KAS 297B is set
+     [by its knob](avionics.md#other-avionics).
+   - **Not initialised:** in a G1000 NXi, G3000 or G3X Touch the route
+     plugin also sees whether the avionics' altitude select is
+     initialised. Until it takes an altitude other than the one it
+     holds, the PFD shows none selected and the autopilot arms no
+     altitude capture. Where it isn't initialised while the preselector
+     holds the altitude already, e.g. of a flight before, the plugin
+     sends 100 ft above first, then the altitude, as above. An autopilot
+     that takes the event as a step takes the first as a step from the
+     indicated altitude. It logs it, e.g. in a G3000 "ALT 4500 not
+     initialised by the avionics: sent 4600 first, ALT now 4600", then
+     "ALT 4500, initialised by the avionics now". Still not initialised,
+     it is not taken, its line ending in "(no altitude selected on the
+     avionics)".
+   - Not taken, or changed meanwhile, the log says what the aircraft
+     holds, to tell why, e.g. "ALT 5000, the aircraft holds: indicated
+     altitude 1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, :2 0 ft,
+     :3 0 ft, slot 1, autopilot off, altitude hold off".
+
+The MFD says what it set in one line, e.g.
+`SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, QNH, COM, NAV, LOAD`,
+and what the aircraft didn't take after `not taken:`, as a warning. Its
+parts are shortened to fit, then the last ones left out, `…` in their place,
+so that what wasn't taken is named; a list of it too long even so is cut
+short. The EFB app's status line says it in full, with the time, e.g.
 `Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, QNH 1018, COM DEL/ATIS, NAV INN, fuel and payload`,
 after a green dot, amber where something wasn't taken. Tapped, it lists
 it all: each value and where it came from, e.g. "COM1 Delivery 121.855:
@@ -735,9 +788,8 @@ The status line tapped, in flight.
   payload load again as [Fuel and payload](#fuel-and-payload) says.
 - <a id="anew-with-a-tap"></a>**Anew with a tap:** **Send to avionics**
   or **Send again** in the EFB app sends the route, and once it is
-  handed to the avionics sets up the cockpit for it anew where it can:
-  on the ground at the route's start, not taxiing, before the aircraft
-  has flown.
+  handed to the avionics sets up the cockpit for it anew where it can,
+  see **Only where it can** below.
   - **All of it:** also what the set-up set before in this flight, e.g.
     after a GTN restarted and put back its own frequencies. It reads it
     back, again 10 seconds later, and its frequencies once more
@@ -866,57 +918,75 @@ The status line tapped, in flight.
 - Only the one that loads the route sets it up: where the plugin loads
   the routes, the EFB app doesn't; a route the plugin failed to load for
   good, which you send with **Send to avionics**, the app sets up.
-- Each value is set with MSFS's standard event for it, e.g.
-  `AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
-  `COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`, and read back
-  2 seconds after it was set, the autopilot's altitude 2 seconds after
-  its last step, see above, the fuel and payload 2 seconds after they
-  were put in. Unchanged then, as in an aircraft that doesn't take
-  that event, it is not taken, e.g. "COM2 ATIS 123.130 not taken by
-  this aircraft". One the aircraft rounds to its own steps, e.g. a radio
-  of 25 kHz channels 121.855 to 121.850, is taken as it has it, e.g.
-  "COM1 Delivery 121.855: EDDP's, of the sim's airport data (taken as
-  121.850)". One changed meanwhile to another value says so, e.g. "COM1
-  Delivery 121.730: changed to 121.900 meanwhile". Each is read once
-  more 10 seconds after the last of these read backs, so after a long
-  climb of the autopilot's altitude by steps that much later: an
-  aircraft whose radios boot slower than the avionics' power lasts,
-  e.g. with a TDS GTN, may put back its own frequency over the one set,
-  the one it held before or another it stored, or not take it at all
-  while it boots. Any value no longer as
-  set, not taken or changed meanwhile is set again, once, while the
-  switch is on and the aircraft at the start, not taxiing, and read
-  again 10 seconds later, e.g. "COM1 Ground 121.830: EDSB's, of the
-  sim's airport data (set again after the aircraft put back 124.850)",
-  or "… (set again after the aircraft didn't take it at first)"; changed
-  again, it is not taken, e.g. "COM2 went back to 124.325 after it was
-  set, also when set again: the aircraft's radio keeps its own", and so
-  is one not set again, e.g. "…, not set again: taxiing". One not taken
-  at first stays not taken where the set again isn't taken either.
-  Within these seconds the aircraft's own change can't be told from
-  yours: set yours after them. Each radio's frequency taken by then is
-  read once more 60 seconds after the set-up, as a GTN 650 may finish
-  booting, and put back its own, only after the first read: one back
-  at the aircraft's own, what it held before the set-up or put back
-  since, is set again, once, and read again 10 seconds later, its line
-  saying so as above. One you tuned to another frequency, or a radio
-  you flipped, stays yours, only logged, as does one not set again,
-  e.g. while taxiing, not said as not taken. None is read after that:
-  for about 70 seconds after the set-up, a frequency you set back to
-  what the radio held before may be set again. The status line and
-  its list say so anew, at the time of the set-up, and the MFD where
-  its line changed. An aircraft that keeps its own fuel and payload,
-  e.g. with its own tablet for them, takes none.
+- **Read back:** each value is set with MSFS's standard event for it,
+  e.g. `AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
+  `COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`. It is read
+  back 2 seconds after it was set: the autopilot's altitude 2 seconds
+  after its last step, see above, and the fuel and payload 2 seconds
+  after they were put in.
+  - Unchanged then, as in an aircraft that doesn't take that event, it
+    is not taken, e.g. "COM2 ATIS 123.130 not taken by this aircraft".
+  - One the aircraft rounds to its own steps, e.g. a radio of 25 kHz
+    channels 121.855 to 121.850, is taken as it has it, e.g. "COM1
+    Delivery 121.855: EDDP's, of the sim's airport data (taken as
+    121.850)".
+  - One changed meanwhile to another value says so, e.g. "COM1 Delivery
+    121.730: changed to 121.900 meanwhile".
+  - An aircraft that keeps its own fuel and payload, e.g. with its own
+    tablet for them, takes none.
+
+  <details>
+  <summary>Read again 10 and 60 seconds later</summary>
+
+  Each value is read once more 10 seconds after the last of these read
+  backs, so after a long climb of the autopilot's altitude by steps that
+  much later. An aircraft whose radios boot slower than the avionics'
+  power lasts, e.g. with a TDS GTN, may put back its own frequency over
+  the one set: the one it held before, or another it stored. Or it may
+  not take it at all while it boots.
+
+  - Any value no longer as set, not taken or changed meanwhile is set
+    again, once, while the switch is on and the aircraft at the start,
+    not taxiing. It is read again 10 seconds later, e.g. "COM1 Ground
+    121.830: EDSB's, of the sim's airport data (set again after the
+    aircraft put back 124.850)", or "… (set again after the aircraft
+    didn't take it at first)".
+  - Changed again, it is not taken, e.g. "COM2 went back to 124.325
+    after it was set, also when set again: the aircraft's radio keeps
+    its own". So is one not set again, e.g. "…, not set again: taxiing".
+  - One not taken at first stays not taken where the set again isn't
+    taken either.
+  - Within these seconds the aircraft's own change can't be told from
+    yours: set yours after them.
+
+  Each radio's frequency taken by then is read once more 60 seconds after
+  the set-up, as a GTN 650 may finish booting, and put back its own, only
+  after the first read:
+
+  - One back at the aircraft's own, what it held before the set-up or
+    put back since, is set again, once, and read again 10 seconds later,
+    its line saying so as above.
+  - One you tuned to another frequency, or a radio you flipped, stays
+    yours, only logged. So does one not set again, e.g. while taxiing,
+    not said as not taken.
+  - None is read after that. Until then, for about 70 seconds after the
+    set-up, a frequency you set back to what the radio held before may
+    be set again.
+
+  The status line and its list say so anew, at the time of the set-up,
+  and the MFD where its line changed.
+
+  </details>
 
 ### Arrival presets
 
 In flight, as the aircraft comes within 30 NM of the route's
 destination, its last point, where that is an aerodrome MSFS knows, and
-is nearer it than the route's departure, so not right after take-off,
+is nearer it than the route's departure, so not right after takeoff,
 e.g. only past half way on a route of 20 NM, the one of the route
 plugin and the EFB app that sets up the cockpit presets the COM radios'
 standby for the arrival, once a destination in a flight, while the
-[switch](#cockpit-set-up-at-the-routes-start) is on; never for a
+[switch](#the-cockpit-set-up-at-the-routes-start) is on; never for a
 circuit, a route that ends within 1 NM of its start. They follow the
 route SkyDemonConnect serves, the one you fly in SkyDemon, also where
 the avionics kept their own flight plan, e.g. as you answered KEEP, or
@@ -956,7 +1026,7 @@ the aircraft comes within 30 NM of it.
 SimBrief's alternate, never served by itself, is preset only where it
 is the route flown.
 
-### Before take-off
+### Before takeoff
 
 As the aircraft taxies out from the route's start, faster than 5 kt and
 before it has flown, the EFB app checks once a flight whether the fuel
@@ -966,10 +1036,10 @@ the cockpit set-up off. Where they differ by more than 2 %, as
 the taxi fuel planned, which may be burnt by then, a notification warns,
 and the line of the fuel and payload says so instead, in amber, with
 **Load fuel and payload** below it, e.g.
-`Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
+`Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
 Fuel in assumed litres isn't compared.
 
-<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before take-off: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
+<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.

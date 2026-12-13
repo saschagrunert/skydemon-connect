@@ -141,6 +141,12 @@ type Feed struct {
 	gdl90 bool
 	// gdl90Said is the log's last line on GDL90, see tellGDL90Locked.
 	gdl90Said string
+	// lines counts the lines said for the log, see lineLocked; logged,
+	// under logMu, is the count of the last logged of each kind, see
+	// logGDL90.
+	lines  uint64
+	logMu  sync.Mutex
+	logged [lineKinds]uint64
 	// weather is the sim's METARs, which go with GDL90, see SetMETARs.
 	weather weather
 	l       *log.Logger
@@ -270,12 +276,12 @@ func (f *Feed) SetConnected(connected bool) {
 
 	// A session's end, or a new one, which counts its flights from 1
 	// again, leaves none of the sim's METARs: see SetMETARs.
-	var line string
+	var line logLine
 
 	if connected != f.connected {
 		f.weather.clearLocked()
 		f.weather.sessions++
-		line = f.weather.stationsLine(nil)
+		line = f.lineLocked(weatherKind, f.weather.stationsLine(nil))
 	}
 
 	f.connected = connected
@@ -351,7 +357,7 @@ func (f *Feed) SetTargets(t, named []netip.AddrPort) {
 		f.keys[i] = udpKey(to)
 	}
 
-	line := f.tellGDL90Locked()
+	line := f.lineLocked(gdl90Kind, f.tellGDL90Locked())
 	f.forgottenLocked(gone)
 	f.mu.Unlock()
 

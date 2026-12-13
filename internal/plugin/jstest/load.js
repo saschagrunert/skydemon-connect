@@ -90,7 +90,9 @@ function simVar(values) {
 
 // The key events of the cockpit set-up, each with the SimVar it sets, as
 // the sim reads it back, of the value sent and the others: frequencies
-// sent in Hz are read back in MHz, the ADF's, sent as BCD32 Hz, in kHz.
+// sent in Hz are read back in MHz, the ADF's, sent as BCD32 Hz, in kHz;
+// and the one it sets where the first can't be read, NaN, as an aircraft
+// without COM RECEIVE EX1 has COM RECEIVE only.
 const COCKPIT_KEYS = {
   "K:AP_ALT_VAR_SET_ENGLISH": ["AUTOPILOT ALTITUDE LOCK VAR:1", (v) => v],
   "K:HEADING_BUG_SET": ["AUTOPILOT HEADING LOCK DIR:1", (v) => v],
@@ -100,8 +102,8 @@ const COCKPIT_KEYS = {
   "K:COM_STBY_RADIO_SET_HZ": ["COM STANDBY FREQUENCY:1", (v) => v / 1e6],
   "K:COM2_RADIO_SET_HZ": ["COM ACTIVE FREQUENCY:2", (v) => v / 1e6],
   "K:COM2_STBY_RADIO_SET_HZ": ["COM STANDBY FREQUENCY:2", (v) => v / 1e6],
-  "K:COM1_RECEIVE_SELECT": ["COM RECEIVE EX1:1", (v) => v],
-  "K:COM2_RECEIVE_SELECT": ["COM RECEIVE EX1:2", (v) => v],
+  "K:COM1_RECEIVE_SELECT": ["COM RECEIVE EX1:1", (v) => v, "COM RECEIVE:1"],
+  "K:COM2_RECEIVE_SELECT": ["COM RECEIVE EX1:2", (v) => v, "COM RECEIVE:2"],
   "K:NAV1_STBY_SET_HZ": ["NAV STANDBY FREQUENCY:1", (v) => v / 1e6],
   "K:NAV2_STBY_SET_HZ": ["NAV STANDBY FREQUENCY:2", (v) => v / 1e6],
   "K:ADF_STBY_SET": [
@@ -123,7 +125,7 @@ const COCKPIT_KEYS = {
 function cockpitKeys(values, ignores) {
   const all = [];
   const keys = [];
-  for (const [event, [name, read]] of Object.entries(COCKPIT_KEYS)) {
+  for (const [event, [name, read, without]] of Object.entries(COCKPIT_KEYS)) {
     Object.defineProperty(values, event, {
       configurable: true,
       set: (v) => {
@@ -132,7 +134,8 @@ function cockpitKeys(values, ignores) {
           keys.push(v);
         }
         if (!(ignores || []).includes(event)) {
-          values[name] = read(v, values);
+          const to = without && Number.isNaN(values[name]) ? without : name;
+          values[to] = read(v, values);
         }
       },
     });
@@ -209,15 +212,17 @@ function altSteps(values, initialized, metric) {
 }
 
 /**
- * What the cockpit set-up's line of an autopilot altitude not taken, or
- * changed meanwhile, adds, of an aircraft whose AUTOPILOT ALTITUDE LOCK
- * VAR:1 holds lock, of no other values given.
+ * What the cockpit set-up logs of an autopilot altitude of want not
+ * taken, or changed meanwhile, as an error, of an aircraft whose
+ * AUTOPILOT ALTITUDE LOCK VAR:1 holds lock, of no other values given.
  */
-function altHeld(lock) {
+function altHeld(want, lock) {
   return (
-    " (the aircraft holds: indicated altitude 0 ft, AUTOPILOT ALTITUDE LOCK VAR:1 " +
+    "[SkyDemonConnect] cockpit set-up: ALT " +
+    want +
+    ", the aircraft holds: indicated altitude 0 ft, AUTOPILOT ALTITUDE LOCK VAR:1 " +
     lock +
-    " ft, :2 0 ft, :3 0 ft, slot 0, autopilot off, altitude hold off)"
+    " ft, :2 0 ft, :3 0 ft, slot 0, autopilot off, altitude hold off"
   );
 }
 
@@ -341,6 +346,28 @@ function sdcFlat(html) {
     .join(" · ");
 }
 
+/** Lets the promises and the timers that fire on their own run. */
+async function settle() {
+  for (let i = 0; i < 30; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/** A response of SkyDemonConnect's: status and its body, as text. */
+function response(status, text) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => null },
+    text: () => Promise.resolve(text || ""),
+  };
+}
+
+/** s as a regular expression of itself. */
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /** v as plain values of this realm, for assert's deep comparisons. */
 function plain(v) {
   return JSON.parse(JSON.stringify(v));
@@ -372,4 +399,7 @@ module.exports = {
   altSteps,
   kasKnob,
   altHeld,
+  settle,
+  response,
+  escapeRe,
 };

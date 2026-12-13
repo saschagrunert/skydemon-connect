@@ -198,8 +198,9 @@ type Matched struct {
 
 	// Registered is how many of SkyDemon's aircraft have the plan's
 	// registration, the one picked among them; 0 for one picked by its
-	// type alone.
-	Registered int
+	// type alone. OfType is how many of those are of the plan's type, the
+	// one picked the first of them by its file's name.
+	Registered, OfType int
 	// ByType is whether its type is the plan's: of those of the
 	// registration, the one of the type, else, without one of the
 	// registration, the only one of the type. ByModel is whether, of
@@ -279,15 +280,26 @@ func byRegistration(all []flightplan.Aircraft, want, typ string) (Matched, bool)
 	}
 
 	matched := Matched{
-		Aircraft: registered[0], Registered: len(registered), ByType: false, ByModel: false,
+		Aircraft: registered[0], Registered: len(registered), OfType: 0, ByType: false,
+		ByModel: false,
 	}
 
-	if i := slices.IndexFunc(registered, func(a flightplan.Aircraft) bool {
-		return ofType(&a, typ)
-	}); i >= 0 {
-		matched.Aircraft, matched.ByType = registered[i], true
-	} else if i, ok := onlyWhere(registered, typ, ofModel); ok {
-		matched.Aircraft, matched.ByModel = registered[i], true
+	for i := range registered {
+		if !ofType(&registered[i], typ) {
+			continue
+		}
+
+		if matched.OfType == 0 {
+			matched.Aircraft, matched.ByType = registered[i], true
+		}
+
+		matched.OfType++
+	}
+
+	if !matched.ByType {
+		if i, ok := onlyWhere(registered, typ, ofModel); ok {
+			matched.Aircraft, matched.ByModel = registered[i], true
+		}
 	}
 
 	return matched, true
@@ -301,7 +313,7 @@ func onlyOfType(all []flightplan.Aircraft, typ string) (Matched, bool) {
 		return Matched{}, false
 	}
 
-	return Matched{Aircraft: all[i], Registered: 0, ByType: true, ByModel: false}, true
+	return Matched{Aircraft: all[i], Registered: 0, OfType: 0, ByType: true, ByModel: false}, true
 }
 
 // onlyWhere is the index of the only one of all that is of the type typ
@@ -329,20 +341,32 @@ func onlyWhere(
 }
 
 // minModelDigits is how many digits of a type's model make one: of a
-// single digit, e.g. the 2 of a PA28's, many types share it.
-const minModelDigits = 2
+// single digit, e.g. the 2 of a PA28's, many types share it. Those of
+// minMakerlessDigits or more make one whatever the type's maker, e.g.
+// 182 of a C182 and a T182, but fewer only of one maker: a BE20 is no
+// PA20.
+const (
+	minModelDigits     = 2
+	minMakerlessDigits = 3
+)
 
 // SameModel reports whether the ICAO types a and b, e.g. C182 and T182,
-// or C82T, are of one model: a run of digits of one, of at least
-// minModelDigits, is in one of the other's, e.g. 182 and 82, not BE36's
-// 36.
+// or C182 and C82T, are of one model, see sameRuns: of a run of digits
+// alike, of at least minMakerlessDigits, e.g. 182, or, of one first
+// letter, as of one maker, of a run of at least minModelDigits in one of
+// the other's, e.g. C82T's 82 in C182's 182; not BE36's 36 and C182's,
+// nor DA40's 40 and C340's 340.
 func SameModel(a, b string) bool {
-	return sameRuns(digitRuns(a), digitRuns(b))
+	return sameRuns(digitRuns(a), digitRuns(b), initials(a), initials(b))
 }
 
-// sameRuns reports whether a run of digits of xs, or of ys, of at least
-// minModelDigits, is in one of the other's.
-func sameRuns(xs, ys []string) bool {
+// sameRuns reports whether a run of digits of xs and one of ys are of
+// one model: alike, of at least minMakerlessDigits, or, of names or types
+// of one maker, as their initials share a letter, see initials, the
+// shorter, of at least minModelDigits, in the longer.
+func sameRuns(xs, ys []string, xInitials, yInitials string) bool {
+	maker := strings.ContainsAny(xInitials, yInitials)
+
 	for _, x := range xs {
 		for _, y := range ys {
 			short, long := x, y
@@ -350,13 +374,37 @@ func sameRuns(xs, ys []string) bool {
 				short, long = long, short
 			}
 
-			if len(short) >= minModelDigits && strings.Contains(long, short) {
+			switch {
+			case len(short) < minModelDigits:
+			case maker && strings.Contains(long, short),
+				short == long && len(short) >= minMakerlessDigits:
 				return true
 			}
 		}
 	}
 
 	return false
+}
+
+// initials are the makers' first letters of s, a type or a name, in
+// capitals: of its first word, the maker's in a name, and of each word
+// with a run of digits nameRuns takes, a type, e.g. "BG" of Beechcraft
+// Bonanza G36, "PP" of Piper PA-31 Navajo Chieftain, "B" of BE36. Not of
+// its other words, e.g. a Chieftain's C.
+func initials(s string) string {
+	var out []byte
+
+	for i, word := range strings.Fields(s) {
+		if i > 0 && len(nameRuns(word)) == 0 {
+			continue
+		}
+
+		if c := word[0] &^ ('a' - 'A'); c >= 'A' && c <= 'Z' {
+			out = append(out, c)
+		}
+	}
+
+	return string(out)
 }
 
 // digitRuns are the runs of digits of s, e.g. 182 of C182 and of Cessna
@@ -369,13 +417,20 @@ func digitRuns(s string) []string {
 func notDigit(r rune) bool { return r < '0' || r > '9' }
 
 // maxNameDigits is the most digits of a type's model in a name: more,
-// e.g. a year, is no type.
-const maxNameDigits = 4
+// e.g. a year, is no type. minAvionicsDigits is the fewest of avionics
+// after a G, e.g. G500 or G1000: fewer are of a model, e.g. a Bonanza
+// G36's.
+const (
+	maxNameDigits     = 4
+	minAvionicsDigits = 3
+)
 
 // nameRuns are the runs of digits of name that may be a type's model, as
-// digitRuns: of at most maxNameDigits, and not right after a G, as of
-// avionics, e.g. G1000 or G3X, which many types have; e.g. 172 of
-// Cessna 172 G1000.
+// digitRuns: of at most maxNameDigits, and not of avionics, which many
+// types have: of minAvionicsDigits or more right after a G, e.g. G1000,
+// or after one of avionicsWords, e.g. GTN 650; nor of an engine's power,
+// e.g. 180 hp. E.g. 172 of Cessna 172 G1000, 36 of Beechcraft Bonanza
+// G36, 40 of DA40 GTN 650, 172 of Cessna 172 (180 hp).
 func nameRuns(name string) []string {
 	var out []string
 
@@ -391,9 +446,8 @@ func nameRuns(name string) []string {
 		}
 
 		run := rest[start:end]
-		avionics := start > 0 && (rest[start-1] == 'G' || rest[start-1] == 'g')
-
-		if len(run) <= maxNameDigits && !avionics {
+		if len(run) <= maxNameDigits && !ofAvionics(rest[:start], run) &&
+			!wordAfter(rest[end:], "HP") {
 			out = append(out, run)
 		}
 
@@ -402,6 +456,41 @@ func nameRuns(name string) []string {
 
 	return out
 }
+
+// ofAvionics reports whether run, a run of digits of a name after before,
+// is of avionics, see nameRuns: of minAvionicsDigits or more right after a
+// G, e.g. G1000, or after an avionics' name whose models follow it, e.g.
+// GTN 650 or GNS530, of no type's, e.g. a C650's.
+func ofAvionics(before, run string) bool {
+	if strings.HasSuffix(before, "G") || strings.HasSuffix(before, "g") {
+		return len(run) >= minAvionicsDigits
+	}
+
+	return slices.ContainsFunc([]string{"GTN", "GNS", "GTX", "GFC", "GMA"}, func(w string) bool {
+		return wordBefore(before, w)
+	})
+}
+
+// wordBefore reports whether s ends in the word w, whatever its case, and
+// the spaces or dashes after it, if any: of "Cessna 172 GTN " and GTN.
+func wordBefore(s, w string) bool {
+	s = strings.TrimRight(s, " -")
+
+	return len(s) >= len(w) && strings.EqualFold(s[len(s)-len(w):], w) &&
+		(len(s) == len(w) || !isLetter(s[len(s)-len(w)-1]))
+}
+
+// wordAfter reports whether s starts with the word w, whatever its case,
+// after spaces, if any: of " hp)" and HP.
+func wordAfter(s, w string) bool {
+	s = strings.TrimLeft(s, " ")
+
+	return len(s) >= len(w) && strings.EqualFold(s[:len(w)], w) &&
+		(len(s) == len(w) || !isLetter(s[len(w)]))
+}
+
+// isLetter reports whether c is an ASCII letter.
+func isLetter(c byte) bool { return c|('a'-'A') >= 'a' && c|('a'-'A') <= 'z' }
 
 // TypeOf is a's Type as Match compares it, an ICAO type designator as
 // ident.Code has it, e.g. T182.
@@ -412,7 +501,8 @@ func TypeOf(a *flightplan.Aircraft) string { return ident.Code(a.Type, maxCode) 
 // runs of digits nameRuns takes, e.g. Cessna T182T: never for typ "".
 func ofModel(a *flightplan.Aircraft, typ string) bool {
 	return typ != "" &&
-		(SameModel(TypeOf(a), typ) || sameRuns(nameRuns(a.Name), digitRuns(typ)))
+		(SameModel(TypeOf(a), typ) ||
+			sameRuns(nameRuns(a.Name), digitRuns(typ), initials(a.Name), initials(typ)))
 }
 
 // ofType reports whether a's Type is typ, an ICAO type designator as

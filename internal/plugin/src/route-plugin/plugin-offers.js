@@ -37,7 +37,13 @@
           this.seen.flew,
         ),
       );
-      const asked = await askServer(this.pollUrl());
+      // What the set-up logged goes with it, kept for the next where
+      // SkyDemonConnect doesn't answer: see setupNote.
+      const notes = takeNotes();
+      const asked = await askServer(this.pollUrl(notes));
+      if (!asked.resp) {
+        keepNotes(notes, true);
+      }
       // The flight was left meanwhile: its request, answered or not,
       // counts for nothing in the next, see newFlight.
       if (this.flight !== flight) {
@@ -162,9 +168,11 @@
      * else what it does, e.g. that it waits for the avionics' power, or
      * why it didn't set up, which SkyDemonConnect logs and hands on to
      * the EFB app's page while the plugin asks, and the departure's
-     * frequencies in the sim, see CockpitSetup.freqs, for the log.
+     * frequencies in the sim, see CockpitSetup.freqs, and notes, what it
+     * logged of how it set the cockpit, see setupNote, for the log.
+     * @param {string[]} [notes]
      */
-    pollUrl() {
+    pollUrl(notes) {
       const failed = this.failedSave;
       return (
         this.url +
@@ -176,7 +184,8 @@
           : this.setup.state
             ? "&setupState=" + queryValue(this.setup.state)
             : "") +
-        (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "")
+        (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
+        notesQuery(notes || [])
       );
     }
 
@@ -395,15 +404,30 @@
      * of the flight before. Told by the dialog's input, which is ours,
      * dialogInput, while it asks our question. Not the G1000's own
      * question, nor with a view service that doesn't tell, see
-     * dialogBusy; the G3000 and the G3X Touch end theirs with the
-     * flight.
+     * dialogBusy. The G3000's and the G3X Touch's close only at a
+     * power-on of theirs, not with the flight: closed by their asker,
+     * see dialogAsker, the GTC's only where shown.
      */
     closeDialog() {
+      if (this.avionics.ask) {
+        try {
+          if (this.avionics.ask.close() > 0) {
+            console.log(
+              "[SkyDemonConnect] the question of the flight before closed",
+            );
+          }
+        } catch (e) {
+          console.error(
+            "[SkyDemonConnect] the question of the flight before not closed: " +
+              errorText(e),
+          );
+        }
+        return;
+      }
       const views = this.binder.viewService;
       const key = views && views.activeViewKey;
       const active = views && views.activeView;
       if (
-        this.avionics.ask ||
         !this.dialogInput ||
         !views ||
         typeof views.closeActiveView !== "function" ||

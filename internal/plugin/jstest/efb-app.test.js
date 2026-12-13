@@ -21,6 +21,8 @@ const {
   altSteps,
   kasKnob,
   altHeld,
+  settle,
+  escapeRe,
 } = require("./load.js");
 
 /**
@@ -1010,7 +1012,7 @@ test("loadPlan: tanks full with SkyDemon's fuel less its unusable are as planned
   assert.equal(l.loaded.ok, true);
   assert.equal(
     l.loaded.text,
-    "Loaded at 01:00Z: fuel 236.8 kg (87.0 gal), full: SkyDemon's 250.4 kg less its 13.6 kg unusable",
+    "Loaded at 01:00Z: fuel 236.8 kg (87.0 gal), full: SkyDemon's 250.4 kg (92.0 gal) less its 13.6 kg (5.0 gal) unusable",
   );
   l = loaded([["Fuel", 92]], "kg", {
     fuelCapacity: 100 * KG,
@@ -1066,6 +1068,83 @@ test("loadPlan: tanks full with SkyDemon's fuel less its unusable are as planned
     l.loaded.text,
     /fuel 110\.0 gal, full: SkyDemon's 115\.0 gal less its 5\.0 gal unusable$/,
   );
+});
+
+test("loadPlan: kg of a heavier fuel than the sim's, its tanks holding all of it as a volume, are full", () => {
+  // SkyDemon's diesel, 0.84 kg/L, 92 gal, 5 gal of it unusable; the sim's
+  // fuel Jet A, 6.7 lb/gal, lighter: its 92 gal hold all of SkyDemon's as
+  // a volume, though fewer kg than planned.
+  const KG = 0.84 * GAL;
+  const loaded = (fuel, profile, mains) => {
+    const values = {
+      "E:ZULU TIME": 3600,
+      "FUEL WEIGHT PER GALLON": 6.7,
+      "FUEL TANK LEFT MAIN CAPACITY": mains / 2,
+      "FUEL TANK RIGHT MAIN CAPACITY": mains / 2,
+    };
+    const { loadPlan, loadsHtml, loadedText } = app(values);
+    const route = {
+      fuelUnit: "kg",
+      fuelShown: "kg",
+      levelFt: 3000,
+      profile: Object.assign({ fuelKgPerL: 0.84 }, profile),
+      loads: fuel.map(([name, gal]) => ({
+        name,
+        fuel: true,
+        amount: gal * KG,
+      })),
+    };
+    const plan = loadPlan(route);
+    for (const t of plan.fuel.tanks) {
+      values[t.simvar] = t.gallons;
+    }
+    return { html: loadsHtml({ route, plan }), loaded: loadedText(plan) };
+  };
+  const profile = { fuelCapacity: 92 * KG, fuelUnusable: 5 * KG };
+
+  let l = loaded([["Fuel", 92]], profile, 92);
+  assert.equal(l.loaded.ok, true);
+  assert.equal(
+    l.loaded.text,
+    "Loaded at 01:00Z: fuel 279.6 kg (92.0 gal), full: SkyDemon's 292.5 kg is 92.0 gal by its 0.84 kg/L",
+  );
+  // By the tanks' names, the rows say so.
+  l = loaded(
+    [
+      ["Left Main", 46],
+      ["Right Main", 46],
+    ],
+    profile,
+    92,
+  );
+  assert.equal(l.loaded.ok, true);
+  assert.ok(
+    l.html.includes(
+      "→ Left main tank; 6.5 kg more than they hold: full, they hold it" +
+        " as a volume by SkyDemon's density</td>",
+    ),
+    l.html,
+  );
+  assert.doesNotMatch(l.html, /not loaded/);
+
+  // Tanks of its usable fuel: SkyDemon's own unusable, 15.9 kg, not the
+  // sim's 15.2 kg, the volumes after them adding up.
+  l = loaded([["Fuel", 92]], profile, 87);
+  assert.equal(
+    l.loaded.text,
+    "Loaded at 01:00Z: fuel 264.4 kg (87.0 gal), full: SkyDemon's 292.5 kg (92.0 gal) less its 15.9 kg (5.0 gal) unusable",
+  );
+
+  // More than SkyDemon's capacity, or the sim's tanks less than its
+  // usable fuel: in part.
+  for (const [gal, p, mains] of [
+    [92, { fuelCapacity: 90 * KG }, 92],
+    [91, { fuelCapacity: 100 * KG, fuelUnusable: 5 * KG }, 92],
+  ]) {
+    l = loaded([["Fuel", gal]], p, mains);
+    assert.equal(l.loaded.ok, false, gal + " gal");
+    assert.match(l.loaded.text, /all its tanks hold, not the/);
+  }
 });
 
 test("loadPlan: a fuel load of no sim tanks puts all fuel by total, and says so", () => {
@@ -1429,10 +1508,10 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
   }
 });
 
-// Each tank's fuel, what its tanks don't hold, the check before take-off
+// Each tank's fuel, what its tanks don't hold, the check before takeoff
 // and the pilot's changes, in US gallons and in lb, the lb by the sim's
 // fuel weight, 6 lb/gal, not Jet A's 6.7.
-test("fuel shown by tank, before take-off and as changed, in gal and lb", () => {
+test("fuel shown by tank, before takeoff and as changed, in gal and lb", () => {
   const KG_PER_LB = 0.45359237;
   for (const [fuelUnit, fuelShown, per, text] of [
     ["L", "USG", GAL, "gal"],
@@ -5077,13 +5156,6 @@ function routeSender(box) {
   return { s, notes, values, logged: quiet.logged, clock };
 }
 
-/** Lets the promises and the timers that fire on their own run. */
-async function settle() {
-  for (let i = 0; i < 30; i++) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-}
-
 /** Asks for the route once, and lets what follows run. */
 async function poll(s) {
   const next = await s.pollOnce();
@@ -7798,10 +7870,7 @@ test("Sender: a route saved again sets its level over one changed meanwhile, nev
   assert.ok(
     s.setupLines
       .get()
-      .includes(
-        "Autopilot altitude 3,500 ft: changed to 6,000 ft meanwhile" +
-          altHeld(6000),
-      ),
+      .includes("Autopilot altitude 3,500 ft: changed to 6,000 ft meanwhile"),
   );
   const first = box.caught[10000];
   delete box.caught[10000];
@@ -7894,8 +7963,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken at first, left
   );
   assert.equal(
     s.setupLines.get()[0],
-    "ALT not taken at first; set again, the KAS 297B's knob left it at 8500: not taken" +
-      altHeld(8500),
+    "ALT not taken at first; set again, the KAS 297B's knob left it at 8500: not taken",
   );
   // Its hundreds taken again.
   kasKnob(values);
@@ -8424,9 +8492,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken is said once a
   assert.ok(
     s.setupLines
       .get()
-      .includes(
-        "Autopilot altitude 3,500 ft not taken by this aircraft" + altHeld(0),
-      ),
+      .includes("Autopilot altitude 3,500 ft not taken by this aircraft"),
   );
   assert.match(logged.error.join("\n"), /3,500 ft not taken by this aircraft/);
   box.route = Object.assign({}, LEVEL_ROUTE, { id: "r2" });
@@ -8683,11 +8749,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: steps stopped short are 
   );
   assert.equal(
     s.setupLines.get()[0],
-    "Autopilot altitude 4,500 ft not taken by this aircraft" +
-      altHeld(2700).replace(
-        "indicated altitude 0 ft",
-        "indicated altitude 653 ft",
-      ),
+    "Autopilot altitude 4,500 ft not taken by this aircraft",
   );
   assert.ok(
     logged.error.includes(
@@ -8999,9 +9061,14 @@ test("Sender: cockpit set-up, the autopilot's altitude: steps in metres back and
   assert.equal(d.keys.length, 10);
   assert.equal(Math.round(d.values["AUTOPILOT ALTITUDE LOCK VAR:1"]), 4593);
   assert.match(d.s.setupStatus.get(), /; not taken: ALT$/);
-  assert.match(
+  assert.equal(
     d.s.setupLines.get()[0],
-    /^Autopilot altitude 4,700 ft not taken by this aircraft \(the aircraft holds: /,
+    "Autopilot altitude 4,700 ft not taken by this aircraft",
+  );
+  // What the aircraft holds goes to the log, not in the line.
+  assert.match(
+    d.logged.error.join("\n"),
+    /cockpit set-up: ALT 4700, the aircraft holds: indicated altitude /,
   );
   assert.ok(
     d.logged.error.includes(
@@ -9232,11 +9299,47 @@ test("Sender: cockpit set-up, the autopilot's altitude: the re-check steps it ag
   assert.match(b.s.setupStatus.get(), /; not taken: ALT$/);
   assert.equal(
     b.s.setupLines.get()[0],
-    "ALT went back to 2000 after it was set; set again, its key event's steps left it at 4000: not taken" +
-      altHeld(4000).replace(
-        "indicated altitude 0 ft",
-        "indicated altitude 653 ft",
-      ),
+    "ALT went back to 2000 after it was set; set again, its key event's steps left it at 4000: not taken",
+  );
+
+  // Short at first, and short again when set again: said so too.
+  const twice = { route: legRoute(4500), caught: {} };
+  twice.timers = [15000, 1000, 2000, 500];
+  const w = autopilotSender(twice);
+  altSteps(w.values);
+  w.values["INDICATED ALTITUDE"] = 653;
+  const wstep = Object.getOwnPropertyDescriptor(
+    w.values,
+    "K:AP_ALT_VAR_SET_ENGLISH",
+  ).set;
+  let upTo = 3;
+  Object.defineProperty(w.values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      if (w.keys.length >= upTo) {
+        w.keys.push(v);
+      } else {
+        wstep(v);
+      }
+    },
+  });
+  await poll(w.s);
+  await stepped();
+  assert.match(w.s.setupStatus.get(), /; not taken: ALT$/);
+  const first = w.values["AUTOPILOT ALTITUDE LOCK VAR:1"];
+  // One step more, none after.
+  upTo = w.keys.length + 1;
+  twice.caught[10000]();
+  await stepped();
+  twice.caught[10000]();
+  await stepped();
+  assert.ok(w.values["AUTOPILOT ALTITUDE LOCK VAR:1"] > first);
+  assert.match(w.s.setupStatus.get(), /; not taken: ALT$/);
+  assert.equal(
+    w.s.setupLines.get()[0],
+    "ALT not taken at first; set again, its key event's steps left it at " +
+      w.values["AUTOPILOT ALTITUDE LOCK VAR:1"] +
+      ": not taken",
   );
 });
 
@@ -9292,7 +9395,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: no KAS 297B knob turned 
     assert.equal(
       s.setupLines.get()[0],
       ignores
-        ? "Autopilot altitude FL80 not taken by this aircraft" + altHeld(3500)
+        ? "Autopilot altitude FL80 not taken by this aircraft"
         : "Autopilot altitude FL80: the route's filed level",
     );
   }
@@ -9322,7 +9425,11 @@ test("Sender: cockpit set-up, the autopilot's altitude: no KAS 297B knob turned 
 });
 
 test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stops where the selector doesn't move by its thousands", async () => {
-  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const box = {
+    route: IFR_ROUTE,
+    timers: [15000, 1000, 2000, 500, 50],
+    urls: [],
+  };
   const { s, keys, values, logged } = autopilotSender(box, true);
   const events = kasKnob(values);
   // Its H events taken, but the selector read stays.
@@ -9342,12 +9449,36 @@ test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stop
   assert.deepEqual(events, Array(5).fill("H:kas297b_1000_INC"));
   assert.equal(
     s.setupLines.get()[0],
-    "Autopilot altitude FL80 not taken by this aircraft" + altHeld(3500),
+    "Autopilot altitude FL80 not taken by this aircraft",
   );
   assert.match(
     logged.error.join("\n"),
     /KAS 297B: ALT 3500 unchanged by K:AP_ALT_VAR_SET_ENGLISH, its knob turned 5 x H:kas297b_1000_INC, the selector didn't move by 5000 ft: no hundreds turned: ALT now 3500/,
   );
+  // To SkyDemonConnect's log with the next request, and what the
+  // aircraft holds, once: again with the one after a request it didn't
+  // answer.
+  box.offline = true;
+  await poll(s);
+  box.offline = false;
+  await poll(s);
+  await poll(s);
+  const notes = box.urls.map((u) => new URL(u).searchParams.get("notes") || "");
+  assert.equal(notes[0], "");
+  assert.match(
+    notes[1],
+    /^KAS 297B: ALT 3500 unchanged by K:AP_ALT_VAR_SET_ENGLISH, .*: ALT now 3500$/m,
+  );
+  assert.match(
+    notes[1],
+    /^ALT 8000, the aircraft holds: indicated altitude 0 ft, AUTOPILOT ALTITUDE LOCK VAR:1 3500 ft, /m,
+  );
+  assert.equal(notes[2], notes[1]);
+  assert.ok(
+    logged.error.includes(altHeld(8000, 3500)),
+    logged.error.join("\n"),
+  );
+  assert.equal(notes[3], "");
 });
 
 test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stops once the flight is left", async () => {
@@ -9400,8 +9531,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken where the KAS 
   assert.equal(s.setupWarn, true);
   assert.equal(
     s.setupLines.get()[0],
-    "Autopilot altitude FL80 not taken by this aircraft (KAS 297B, by its knob)" +
-      altHeld(8500),
+    "Autopilot altitude FL80 not taken by this aircraft (KAS 297B, by its knob)",
   );
   assert.match(
     logged.error.join("\n"),
@@ -9437,8 +9567,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken where the KAS 
   box.caught[10000]();
   await settle();
   const line =
-    "ALT went back to 3500 after it was set; set again, the KAS 297B's knob left it at 8500: not taken" +
-    altHeld(8500);
+    "ALT went back to 3500 after it was set; set again, the KAS 297B's knob left it at 8500: not taken";
   assert.equal(
     s.setupStatus.get(),
     "Cockpit set 01:00Z: HDG 090; not taken: ALT",
@@ -9472,8 +9601,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: a KAS 297B click without
   // Left between again, at 5500, said so.
   assert.equal(
     s.setupLines.get()[0],
-    "ALT not taken at first; set again, the KAS 297B's knob left it at 5500: not taken" +
-      altHeld(5500),
+    "ALT not taken at first; set again, the KAS 297B's knob left it at 5500: not taken",
   );
   assert.match(
     logged.error.join("\n"),
@@ -9504,8 +9632,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: put back again after the
   await settle();
   assert.equal(
     s.setupLines.get()[0],
-    "ALT went back to 3500 after it was set, also when set again: the aircraft's autopilot keeps its own" +
-      altHeld(3500),
+    "ALT went back to 3500 after it was set, also when set again: the aircraft's autopilot keeps its own",
   );
   assert.equal(s.setupWarn, true);
 });
@@ -9529,8 +9656,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: changed meanwhile where 
   await poll(s);
   assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: HDG 090");
   assert.equal(s.setupWarn, false);
-  const line =
-    "Autopilot altitude FL80: changed to FL50 meanwhile" + altHeld(5000);
+  const line = "Autopilot altitude FL80: changed to FL50 meanwhile";
   assert.equal(s.setupLines.get()[0], line);
   assert.ok(logged.log.includes("[SkyDemonConnect] cockpit set-up: " + line));
 });
@@ -9562,7 +9688,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: the KAS 297B's knob stop
   );
   assert.equal(
     s.setupLines.get()[0],
-    "Autopilot altitude FL80 not taken by this aircraft" + altHeld(3500),
+    "Autopilot altitude FL80 not taken by this aircraft",
   );
 });
 
@@ -10362,6 +10488,9 @@ test("Sender: each COM radio's receive on by its audio panel's button, the mic's
     });
     await poll(s);
     assert.deepEqual(receives(all), want, "COM RECEIVE:1 " + rx);
+    // Read back by the fallback, which the key event set.
+    assert.equal(values["COM RECEIVE:1"], 1);
+    assert.ok(Number.isNaN(values["COM RECEIVE EX1:1"]));
     assert.equal(values["COM TRANSMIT:1"], 1);
     assert.ok(plain(s.setupLines.get()).includes("COM1 receive on"));
   }
@@ -10791,7 +10920,7 @@ test("Sender: taxiing out, the fuel and payload are checked once a flight, also 
   const { s, values, notes, logged } = cockpitSender(box);
   await poll(s);
   const warn =
-    "Before take-off: the aircraft holds 0.0 L of fuel, SkyDemon plans 75.7 L; payload 0 kg, SkyDemon plans 160 kg";
+    "Before takeoff: the aircraft holds 0.0 L of fuel, SkyDemon plans 75.7 L; payload 0 kg, SkyDemon plans 160 kg";
   // Standing or slow, nothing.
   s.checkTaxi();
   values["GROUND VELOCITY"] = 5;
@@ -10964,7 +11093,7 @@ test("Sender: the airport at the route's start that the sim's search missed is f
   assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
   assert.ok(
     logged.log.includes(
-      "[SkyDemonConnect] point 0 (Aerodrome): no airport within 1 NM by" +
+      "[SkyDemonConnect] point 1 (Aerodrome): no airport within 1 NM by" +
         " the sim's search, EDAA by its code",
     ),
   );
@@ -11726,12 +11855,12 @@ test("view: Load fuel and payload below their line, with why, where needed, else
   r.load.instance.listeners.click();
   assert.equal(loaded, 1);
 
-  // The warning before take-off in the line's place, Load below it,
+  // The warning before takeoff in the line's place, Load below it,
   // without a why of its own.
-  sender.taxiStatus.set("Before take-off: <payload>");
+  sender.taxiStatus.set("Before takeoff: <payload>");
   assert.equal(
     r.fuelLine.instance.innerHTML,
-    '<span class="sdc-warn">Before take-off: &lt;payload&gt;</span>',
+    '<span class="sdc-warn">Before takeoff: &lt;payload&gt;</span>',
   );
   sender.page.set(pageState({ load: "" }));
   assert.equal(row.style.display, "");
@@ -11882,6 +12011,13 @@ test("pluginSetupWarn: a route plugin's set-up not all taken, by its line or, cu
       ],
       true,
     ],
+    // With a note after it, of an altitude select not initialised.
+    [
+      [
+        "ALT went back to 3500 after it was set; set again, its key event's steps left it at 4000: not taken (no altitude selected on the avionics)",
+      ],
+      true,
+    ],
     [["COM1 Ground 121.900 not taken by this aircraft"], true],
     // Of a KAS 297B's knob, the line goes on.
     [
@@ -11973,6 +12109,15 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
       "Cockpit set again; not taken: COM2",
       "Cockpit set again 14:32Z (changed in the sim): not taken: COM2",
     ],
+    // Its parts left out, "…" in their place, and cut.
+    [
+      "Cockpit set again: COM, …; not taken: COM2",
+      "Cockpit set again 14:32Z (changed in the sim): COM, …; not taken: COM2",
+    ],
+    [
+      "Cockpit set again: COM; not taken: COM1 STBY, COM2, COM2 …",
+      "Cockpit set again 14:32Z (changed in the sim): COM; not taken: COM1 STBY, COM2, COM2 …",
+    ],
     // Nothing set again, all of it kept: of SkyDemon's change.
     [
       "Cockpit set again: nothing set",
@@ -11997,7 +12142,7 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
   );
 });
 
-test("fuelSummaryHtml and takeoffMass: the fuel, payload and take-off mass in one line", () => {
+test("fuelSummaryHtml and takeoffMass: the fuel, payload and takeoff mass in one line", () => {
   const values = Object.assign({}, C172, { "EMPTY WEIGHT": 900 * LBS });
   const { fuelSummaryHtml, takeoffMass, safeLoadPlan } = app(values);
   const route = {
@@ -12075,16 +12220,16 @@ test("fuelSummaryHtml and takeoffMass: the fuel, payload and take-off mass in on
     line(Object.assign({}, differs, { loads: [] })),
     'Fuel and payload · <span class="sdc-warn">the aircraft differs</span>',
   );
-  // Nothing to say: nothing; the warning before take-off in its place.
+  // Nothing to say: nothing; the warning before takeoff in its place.
   assert.equal(line(Object.assign({}, route, { loads: null })), "");
   assert.equal(fuelSummaryHtml(null, ""), "");
   assert.equal(
-    line(route, "Before take-off: <x>"),
-    '<span class="sdc-warn">Before take-off: &lt;x&gt;</span>',
+    line(route, "Before takeoff: <x>"),
+    '<span class="sdc-warn">Before takeoff: &lt;x&gt;</span>',
   );
   assert.equal(
-    fuelSummaryHtml(null, "Before take-off: x"),
-    '<span class="sdc-warn">Before take-off: x</span>',
+    fuelSummaryHtml(null, "Before takeoff: x"),
+    '<span class="sdc-warn">Before takeoff: x</span>',
   );
 });
 
@@ -12297,7 +12442,7 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   s.setupSwitch.on.set(true);
   assert.equal(why(), null);
   // Why, their line says.
-  s.taxiStatus.set("Before take-off: payload 80 kg, SkyDemon plans 160 kg");
+  s.taxiStatus.set("Before takeoff: payload 80 kg, SkyDemon plans 160 kg");
   assert.equal(why(), "");
 });
 
@@ -13115,7 +13260,7 @@ const FULL_ROUTE = Object.assign({}, NAV_ROUTE, {
 
 test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed at the start", async () => {
   const box = { route: NAV_ROUTE, urls: [] };
-  const { s, values, logged } = cockpitSender(box);
+  const { s, values, logged, notes } = cockpitSender(box);
   await poll(s);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
   // Saved again with the tanks full: loaded, said and logged.
@@ -13128,6 +13273,10 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
   );
   assert.equal(s.page.get().load, null);
   assert.match(logged.log.join("\n"), /loaded again at 01:00Z/);
+  assert.match(
+    notes.at(-1),
+    /^Fuel and payload of .* loaded again, changed in SkyDemon$/,
+  );
   await poll(s);
   assert.match(
     decodeURIComponent(box.urls[box.urls.length - 1]),
@@ -13138,6 +13287,18 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
   box.route = NAV_ROUTE;
   await poll(s);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  // One the aircraft takes in part: said so.
+  box.refused = ["FUEL TANK LEFT MAIN QUANTITY"];
+  box.route = FULL_ROUTE;
+  await poll(s);
+  assert.match(
+    s.loadStatus.get(),
+    /^Fuel and payload only partly loaded again at 01:00Z, changed in SkyDemon: /,
+  );
+  assert.match(
+    notes.at(-1),
+    /^Fuel and payload of .* only partly loaded again, changed in SkyDemon$/,
+  );
 });
 
 test("Sender: Load while the fuel and payload are loaded again says so, and loads nothing more", async () => {
@@ -13425,11 +13586,6 @@ test("cockpit set-up: QNH, set whatever the altimeter held, not taken, or withou
       .includes("QNH not set: no sea-level pressure from the sim"),
   );
 });
-
-/** s, matching itself in a RegExp. */
-function escapeRe(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 test("Sender: what the cockpit set-up waited for goes with the route it waited for, said, and comes back with it", async () => {
   // Waiting for the avionics' power, a newer route comes, whose send

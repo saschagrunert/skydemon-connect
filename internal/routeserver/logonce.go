@@ -38,6 +38,9 @@ type logOnce struct {
 	pluginDone  toldLog
 	efbFreqs    toldLog
 	pluginFreqs toldLog
+	// notes counts the lines of each client's notes logged, see
+	// noteTaken.
+	notes map[string]*toldLog
 	// efbAt is when the EFB app asked last, zero before; efbSilent is set
 	// once it was logged that it hasn't for a while, and efbPauses counts
 	// those lines and those that it asks again: see efbAsked and efbQuiet.
@@ -186,24 +189,55 @@ func (o *logOnce) changed(told *toldLog, value string, now time.Time) (bool, tim
 		return false, time.Time{}
 	}
 
-	if told.since.IsZero() || now.Sub(told.since) >= setupLogWindow {
-		told.since, told.count, told.capped = now, 0, false
+	logIt, until := told.take(now, maxSetupStates)
+	if logIt {
+		told.last = value
 	}
 
-	if told.count >= maxSetupStates {
-		if told.capped {
+	return logIt, until
+}
+
+// take reports whether told may log a line at now, of the first
+// maxLogged within setupLogWindow, and counts it. The first past those
+// returns until, when they are logged again, else zero.
+func (t *toldLog) take(now time.Time, maxLogged int) (bool, time.Time) {
+	if t.since.IsZero() || now.Sub(t.since) >= setupLogWindow {
+		t.since, t.count, t.capped = now, 0, false
+	}
+
+	if t.count >= maxLogged {
+		if t.capped {
 			return false, time.Time{}
 		}
 
-		told.capped = true
+		t.capped = true
 
-		return false, told.since.Add(setupLogWindow)
+		return false, t.since.Add(setupLogWindow)
 	}
 
-	told.last = value
-	told.count++
+	t.count++
 
 	return true, time.Time{}
+}
+
+// noteTaken reports whether a line of client's notes, see NotesParam,
+// may be logged at now, see toldLog.take: each line is, also one the
+// same as before, as the plugin sends each once.
+func (o *logOnce) noteTaken(client string, now time.Time, maxLogged int) (bool, time.Time) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	if o.notes == nil {
+		o.notes = map[string]*toldLog{}
+	}
+
+	told := o.notes[client]
+	if told == nil {
+		told = &toldLog{}
+		o.notes[client] = told
+	}
+
+	return told.take(now, maxLogged)
 }
 
 // efbAsked notes that the EFB app asks at now, and returns how long it

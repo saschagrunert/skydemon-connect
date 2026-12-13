@@ -12,6 +12,7 @@ const {
   quietConsole,
   TOKEN,
   provenBy,
+  response,
 } = require("./load.js");
 
 /** A Subject of the avionics framework that tells its subscribers. */
@@ -217,16 +218,6 @@ test("tankName: the legacy tanks by their place, the modular ones by number", ()
   assert.equal(tankName("FUEL TANK RIGHT AUX QUANTITY"), "Right aux tank");
   assert.equal(tankName("FUELSYSTEM TANK QUANTITY:12"), "Tank 12");
 });
-
-/** A response of SkyDemonConnect's: status and its body, as text. */
-function response(status, text) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    headers: { get: () => null },
-    text: () => Promise.resolve(text || ""),
-  };
-}
 
 // What SkyDemonConnect answers for an aircraft made.
 const RESULT = Object.assign({}, GOLDEN.result, { simBrief: "" });

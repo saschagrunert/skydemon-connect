@@ -12,6 +12,7 @@ const {
   quietConsole,
   TOKEN,
   provenBy,
+  response,
 } = require("./load.js");
 
 /** A Subject of the avionics framework, enough for the app. */
@@ -48,16 +49,6 @@ function sender(net, token) {
     token,
   );
   return new scope.Sender({}, null);
-}
-
-/** A response of SkyDemonConnect's: status and its body, as text. */
-function response(status, text) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    headers: { get: () => null },
-    text: () => Promise.resolve(text || ""),
-  };
 }
 
 // What the route server answers for the set-up turned off, as a Go test

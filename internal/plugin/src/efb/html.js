@@ -134,8 +134,9 @@
    * What a route plugin's cockpit set-up did, its MFD's line, summary,
    * see setupSummary, as the status line says it, seen at, e.g. 14:32Z:
    * as setupText, but of the parts the MFD's line kept, a set again of
-   * the COM radios' alone of the sim's airport data, unless one of its
-   * lines says it changed in SkyDemon, e.g. as the route's rules did.
+   * the COM radios' alone, its "…" of parts left out besides, of the
+   * sim's airport data, unless one of its lines says it changed in
+   * SkyDemon, e.g. as the route's rules did.
    * @param {string} summary
    * @param {string} at
    * @param {string[]} [lines]
@@ -160,7 +161,7 @@
         at +
           againCause(
             items.length > 0 &&
-              items.every((x) => /^COM/.test(x)) &&
+              items.every((x) => /^COM/.test(x) || x === "…") &&
               !(lines || []).some((l) => l.includes(", changed in SkyDemon")),
           ),
       ).replace(/^Cockpit set(?:-up)?/, again);
@@ -198,7 +199,8 @@
           // Gone back once read again, see CockpitSetup.recheck.
           l.includes(" after it was set, not set again: ") ||
           l.includes(" after it was set, also when set again: ") ||
-          l.endsWith(": not taken"),
+          // Also with a note after it, see heldNote.
+          /: not taken( \(|$)/.test(l),
       )
     );
   }
@@ -364,9 +366,9 @@
 
   /**
    * The fuel and payload in one line, as HTML: the fuel planned, the
-   * payload and the take-off mass, see takeoffMass, in red above its
+   * payload and the takeoff mass, see takeoffMass, in red above its
    * maximum, and where SkyDemon's aircraft and the sim's differ, that
-   * they do, as a warning; "" without any. Before take-off, taxi, what
+   * they do, as a warning; "" without any. Before takeoff, taxi, what
    * differs from SkyDemon's fuel and payload, see Sender.checkTaxi, in
    * its place, as a warning.
    * @param {RouteDetails | null} d
@@ -479,16 +481,6 @@
       String(min % 60).padStart(2, "0") +
       "Z"
     );
-  }
-
-  /**
-   * An amount of a route's fuel, in its fuel unit, in the unit it shows
-   * fuel in, see shownUnit.
-   * @param {ServerRoute} route
-   */
-  function shownAmount(amount, route) {
-    const unit = route.fuelUnit === "kg" ? "kg" : "L";
-    return amount * SHOWN_PER_UNIT[unit][shownUnit(route)];
   }
 
   /**
@@ -1059,7 +1051,7 @@
    * fuelByName, as fuelLoadRow says it: "" without; where it went into
    * the other tanks, and what none had room for, which isn't loaded,
    * unless the tanks are full with it of SkyDemon's unusable fuel, see
-   * fullTanks.
+   * fullTanks, or hold all SkyDemon's as a volume, see fitsTanks.
    */
   function overText(l, fuel) {
     if (!(l.over > FUEL_TOLERANCE_GAL)) {
@@ -1072,13 +1064,15 @@
     if (!(lost > FUEL_TOLERANCE_GAL)) {
       return head + " into the other tanks";
     }
-    const full = fullTanks(fuel);
+    let full = "";
+    if (fullTanks(fuel)) {
+      full = "full, SkyDemon counts the unusable fuel";
+    } else if (fitsTanks(fuel)) {
+      full = "full, they hold it as a volume by SkyDemon's density";
+    }
     if (!(l.spilled > FUEL_TOLERANCE_GAL)) {
       return (
-        head +
-        (full
-          ? ": full, SkyDemon counts the unusable fuel"
-          : ", not loaded: no other tank has room")
+        head + (full ? ": " + full : ", not loaded: no other tank has room")
       );
     }
     return (
@@ -1087,9 +1081,7 @@
       amount(l.spilled) +
       " into the other tanks, " +
       amount(lost) +
-      (full
-        ? " more: full, SkyDemon counts the unusable fuel"
-        : " not loaded: no tank has room")
+      (full ? " more: " + full : " not loaded: no tank has room")
     );
   }
 

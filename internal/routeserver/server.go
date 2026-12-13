@@ -30,8 +30,12 @@ const Addr = "127.0.0.1:49080"
 const (
 	readHeaderTimeout = 5 * time.Second
 	// maxHeaderBytes bounds a request's line and headers: the plugins'
-	// are small, net/http's 1 MB would only let a program hold more.
-	maxHeaderBytes = 16 << 10
+	// are some 31 KB at most, their texts, of MaxSetupDone, MaxFreqs,
+	// MaxNotes, MaxLeg and MaxGPSIdent bytes, percent-encoded, three
+	// bytes each, with room for the sim's headers. A larger one gets
+	// net/http's 431, as not answered, and the plugin keeps its notes;
+	// net/http's 1 MB would only let a program hold more.
+	maxHeaderBytes = 64 << 10
 	// idleTimeout closes a kept-alive connection the plugins left: they
 	// ask every few seconds, and the sim's browser engine keeps few.
 	idleTimeout = 60 * time.Second
@@ -76,10 +80,12 @@ const G1000Header = "Skydemonconnect-G1000"
 // ClientG3X, and the EFB app's POST to VATSIMPath and SimBriefPath. The
 // route plugin's carry FailedParam, the ID of a route it failed to load
 // for good, which the EFB app may then send, SetupDoneParam and
-// SetupStateParam: see fromPlugin. The EFB app's carry SetupDoneParam
-// too, FlightParam, LegParam, GPSPrevParam and GPSNextParam, for the
-// log: see logEFB; and SeenParam, see Config.Notices. The scripts have
-// them as text: a test checks that they match.
+// SetupStateParam: see fromPlugin. Both carry FreqsParam and NotesParam,
+// for the log: see logFreqs and logNotes. The EFB app's carry
+// SetupDoneParam too, FlightParam, LegParam, GPSPrevParam and
+// GPSNextParam, for the log: see logEFB; and SeenParam, see
+// Config.Notices. The scripts have them as text: a test checks that they
+// match.
 const (
 	RoutePath    = "/route"
 	VATSIMPath   = "/vatsim"
@@ -689,10 +695,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 // serveOff answers a request for the route, of query, from origin, while
 // SkyDemon routes are off, see Config.Off: no route, with
 // RoutesOffReason, which the plugins show, and the EFB app's notices. A
-// client's first request from the sim's origin is logged, and what the
-// EFB app tells of itself, as with the routes on, see logEFB: a web
-// page's, e.g. an image's without an origin, would take the plugin's
-// place in the log otherwise.
+// client's first request from the sim's origin is logged, what the EFB
+// app tells of itself and what a cockpit set-up logged, as with the
+// routes on, see logEFB and logNotes: the plugins drop their notes at
+// any answer. A web page's, e.g. an image's without an origin, would
+// take the plugin's place in the log otherwise.
 func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string) {
 	var notices []route.Notice
 
@@ -708,6 +715,8 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string
 		if client == clientEFB {
 			s.logEFB(query)
 		}
+
+		s.logNotes(client, query.Get(NotesParam))
 	}
 
 	s.notFound(w, s.offReason, s.setupOn(), "", "", nil, notices)
@@ -855,6 +864,7 @@ func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin strin
 	}
 
 	s.logFreqs(client, query.Get(FreqsParam))
+	s.logNotes(client, query.Get(NotesParam))
 
 	got := s.current(client)
 	s.logAnswer(client, got)
@@ -887,6 +897,30 @@ func (s *Server) logFreqs(client, text string) {
 	}
 
 	s.logCapped("the departure's frequencies "+client+" read", until)
+}
+
+// logNotes logs each line of text, what client's cockpit set-up logged
+// of how it set the cockpit, see NotesParam, on its own, of the first
+// maxNoteLines within setupLogWindow, e.g. "route: the G1000's cockpit
+// set-up: ALT 700 stepped by K:AP_ALT_VAR_SET_ENGLISH: 11 x, ALT now
+// 4500", and once that those past them aren't.
+func (s *Server) logNotes(client, text string) {
+	for line := range strings.SplitSeq(cleanText(text, MaxNotes), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		logIt, until := s.once.noteTaken(client, time.Now(), maxNoteLines)
+		if logIt {
+			s.log.Printf("route: %s's cockpit set-up: %s", client, line)
+		}
+
+		if !until.IsZero() {
+			s.log.Printf("route: %s's cockpit set-up logged %d lines within an hour: "+
+				"not logged again until %s", client, maxNoteLines, until.Format("15:04:05"))
+		}
+	}
 }
 
 // maxAnswerChanges is how often a plugin's answer is logged at most

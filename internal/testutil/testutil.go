@@ -3,6 +3,7 @@ package testutil
 
 import (
 	"bytes"
+	"context"
 	"log"
 	"net"
 	"net/netip"
@@ -88,3 +89,30 @@ func WaitFor(timeout time.Duration, cond func() bool) bool {
 // MetresNorth is m metres along a meridian, in degrees of latitude, on
 // position's earth.
 func MetresNorth(m float64) float64 { return m / position.DistanceM(0, 0, 1, 0) }
+
+// Resolved is the destinations refresh, a targets.Resolver's Refresh,
+// sets first, with the host names looked up, as the list type it takes:
+// targets imports testutil in its own tests, so testutil can't import it.
+//
+//nolint:ireturn // L is the caller's list type, targets.List.
+func Resolved[L ~[]netip.AddrPort](
+	tb testing.TB,
+	refresh func(ctx context.Context, every time.Duration, current L, set func([]netip.AddrPort)),
+) L {
+	tb.Helper()
+
+	ctx, cancel := context.WithCancel(tb.Context())
+	defer cancel()
+
+	var got L
+
+	// An invalid address, which no destination is, so that the first
+	// result differs and is set.
+	refresh(ctx, time.Hour, L{{}}, func(l []netip.AddrPort) {
+		got = l
+
+		cancel()
+	})
+
+	return got
+}

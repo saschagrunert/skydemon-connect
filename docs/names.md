@@ -140,7 +140,7 @@ output so:
 | [G1000, G3000, G3X Touch](avionics.md#the-g1000)                                                       | the sim's, by its ident: `VP047`                                                                                                                                     | a user waypoint named by the ident of its name: `E`, else by its kind: `VRP01`                       |
 | [EFB app's pilot log](efb.md#the-efb-app)                                                              | top line the sim's ident, `VP047`; below the name: `MIKE 3`                                                                                                          | top line the user waypoint's ident, as in the G1000: `E`; below the name and position: `ECHO (EDXY)` |
 | [EFB app's Send to avionics](avionics.md#other-avionics)                                               | the sim's, by its ident: `VP047`                                                                                                                                     | its position, named as the G1000's user waypoint: `E`                                                |
-| [TDS GTNXi](avionics.md#tds-gtnxi)                                                                     | by its ident: `VP047`, which the GTN's map labels `MIKE 3 (VP047)`; an airport by its code                                                                           | its position, with a user waypoint named as in MSFS's flight plans: `E`                              |
+| [TDS GTNXi](avionics.md#the-tds-gtnxi)                                                                 | by its ident: `VP047`, which the GTN's map labels `MIKE 3 (VP047)`; an airport by its code                                                                           | its position, with a user waypoint named as in MSFS's flight plans: `E`                              |
 | [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs)                                           | an airport by its code; a navaid or waypoint as a user waypoint named by the ident of its name: `M3`                                                                 | a user waypoint named by the ident of its name: `E`, else by its kind: `VRP01`                       |
 | [VATSIM's form](flight-plans.md#filing-on-vatsim), [SimBrief's page](simbrief.md#planning-in-simbrief) | openAIP's code where it has one item 15 takes, e.g. `EDKB` or `NVO`, else the sim's ident of a five-letter waypoint or a VOR or NDB, e.g. `UMVEG`, else its position | openAIP's code where it has one item 15 takes, else its position                                     |
 
@@ -226,7 +226,7 @@ for a second `TOWER 12`: such a second one is named by its kind
 instead, e.g. `VRP01`.
 [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs) have the same
 idents, but take the codes of the plan's airports as used too, e.g.
-`EDKB2`, and so do [the GTN's user waypoints](avionics.md#tds-gtnxi).
+`EDKB2`, and so do [the GTN's user waypoints](avionics.md#the-tds-gtnxi).
 The EFB app's pilot log shows the name in full below each point, with
 `Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below the legs.
 
@@ -317,7 +317,7 @@ the sim's ident is in [Which name goes where](#which-name-goes-where).
 The point's name and ident are the sim's ident, e.g. `UMVEG`, which the
 G1000 and the EFB app take as they take openAIP's, see above, as do
 [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs), as a user
-waypoint of that name. [The GTN's plan](avionics.md#tds-gtnxi) has the
+waypoint of that name. [The GTN's plan](avionics.md#the-tds-gtnxi) has the
 point by that ident, as the GTN's own waypoint, VOR or NDB, and no user
 waypoint of it. A waypoint's ident of five letters, an ICAO
 name-code, and a VOR's or NDB's of two or three go in
@@ -349,19 +349,24 @@ many came.
 
 The log says at the start `route: names from the sim's waypoints, VORs
 and NDBs on`, as MSFS gives them `simconnect: 1000 VORs` and the like,
-for each point named e.g.
-`route: point 8 (ReportingPoint) is the sim's waypoint "UMVEG" (LO), 12 m away`,
-with its ICAO region and how far it was; of a VOR of MSFS's list, also
-its frequency, e.g. `is the sim's VOR "RDG" (ED), 114.70 MHz, 0 m
-away`, as a DME where MSFS says it sends a DME's signal but no VOR's,
-`the sim's DME "RDG"`, which the cockpit set-up likely doesn't tune, as
-it goes by MSFS's type of the VOR, and `the sim's VOR "RDG" (ED), no
-signal` where it says neither; of one of the lists kept, which keep
-neither, without them;
-`route: point 3 (ReportingPoint): the sim's waypoint "SBG" is the twin
-of its VOR or NDB, left out` for a waypoint left out as above, and
-`route: names from the sim's waypoints, VORs and NDBs: MSFS hasn't given
-them yet` while there are none.
+then:
+
+- for each point named, e.g.
+  `route: point 8 (ReportingPoint) is the sim's waypoint "UMVEG" (LO), 12 m away`,
+  with its ICAO region and how far it was;
+- of a VOR of MSFS's list, also its frequency, within the VORs' 108 to
+  118 MHz, e.g. `is the sim's VOR "RDG" (ED), 114.70 MHz, 0 m away`;
+- of one where MSFS says it sends a DME's signal but no VOR's, a DME,
+  `the sim's DME "RDG"`, which the cockpit set-up likely doesn't tune,
+  as it goes by MSFS's type of the VOR;
+- of one where it says neither, `the sim's VOR "RDG" (ED), no signal`;
+- of one of the lists kept, which keep neither, without them, and the
+  same points once more as MSFS's lists come, where those say more, e.g.
+  the frequency;
+- for a waypoint left out as above,
+  `route: point 3 (ReportingPoint): the sim's waypoint "SBG" is the twin of its VOR or NDB, left out`;
+- while there are none,
+  `route: names from the sim's waypoints, VORs and NDBs: MSFS hasn't given them yet`.
 
 ## Town names from GeoNames
 

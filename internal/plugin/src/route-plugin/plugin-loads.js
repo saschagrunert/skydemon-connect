@@ -357,7 +357,13 @@
           if (!told || this.flight !== flight) {
             return;
           }
-          this.setupDone = setupDoneText(told);
+          // One that set the fuel totalizer itself: its line is the
+          // newest of it, see lookFuel.
+          const name = this.avionics.name + " fuel totalizer";
+          if (told.lines.some((l) => l.startsWith(name))) {
+            this.fuelLine = "";
+          }
+          this.setupDone = this.doneText(told);
           if (told.summary) {
             message(told.summary, !told.ok);
           }
@@ -369,7 +375,7 @@
               if (this.flight !== flight) {
                 return;
               }
-              this.setupDone = setupDoneText(later);
+              this.setupDone = this.doneText(later);
               if (later.summary && later.summary !== was.summary) {
                 message(later.summary, !later.ok);
               }
@@ -385,6 +391,20 @@
         .then(() => {
           this.setupRuns--;
         });
+    }
+
+    /**
+     * What the cockpit set-up told, as setupDoneText has it, for
+     * SkyDemonConnect, see pollUrl: with the fuel watch's last set in
+     * place of its line of the fuel totalizer, see lookFuel.
+     * @param {SetupTold} told
+     */
+    doneText(told) {
+      return withFuelLine(
+        setupDoneText(told),
+        this.fuelLine,
+        this.avionics.name,
+      );
     }
 
     /**

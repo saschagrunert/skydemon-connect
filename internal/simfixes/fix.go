@@ -59,6 +59,11 @@ const (
 	// tens of kHz.
 	hzPerTensKHz  = 10000
 	tensKHzPerMHz = 100
+	// minVORTensKHz and maxVORTensKHz bound a VOR's band, 108 to 118 MHz:
+	// a frequency outside it is not told, e.g. one of a list in a unit
+	// other than Hz.
+	minVORTensKHz = 10800
+	maxVORTensKHz = 11800
 )
 
 // Signal is what a VOR of the sim's sends, as SimConnect's list says:
@@ -143,7 +148,8 @@ func (f *Fix) Station() string {
 
 // Radio is what the log says of f's signal and frequency, e.g. "114.70
 // MHz", or "no signal, 114.70 MHz" of a VOR that sends neither a VOR's
-// nor a DME's; "" where unknown.
+// nor a DME's; "" where unknown. A frequency outside the VORs' band, 108
+// to 118 MHz, isn't told.
 func (f *Fix) Radio() string {
 	var parts []string
 
@@ -151,7 +157,7 @@ func (f *Fix) Radio() string {
 		parts = append(parts, "no signal")
 	}
 
-	if f.tensKHz > 0 {
+	if f.tensKHz >= minVORTensKHz && f.tensKHz < maxVORTensKHz {
 		parts = append(parts, fmt.Sprintf("%d.%02d MHz", f.tensKHz/tensKHzPerMHz,
 			f.tensKHz%tensKHzPerMHz))
 	}

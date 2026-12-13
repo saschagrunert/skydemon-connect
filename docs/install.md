@@ -138,7 +138,7 @@ These can go too, if you don't want them any more:
   [Import latest SimBrief plan](simbrief.md#importing-from-simbrief) saves
   in SkyDemon's Routes folder, and the `SimBrief … .flightplan` routes
   earlier versions saved there.
-- With the [TDS GTNXi](avionics.md#tds-gtnxi): `SKYDEMON.gfp`, and
+- With the [TDS GTNXi](avionics.md#the-tds-gtnxi): `SKYDEMON.gfp`, and
   `SKYDEMONP.gfp` earlier versions wrote, in
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, and
   `%PROGRAMDATA%\TDS\GTNXi\user.wpt`

@@ -212,9 +212,9 @@
    * frequency" or "frequency 114700, not a NAV one", as read, to 3
    * decimals; "" for a VOR to tune,
    * or an NDB, which is the ADF's. n counts from 1, as SkyDemonConnect's
-   * log does, from the departure; the plugin's own console log counts
-   * from 0, see nearestFix. The point is named by the sim's ident, else
-   * by its own name, if any.
+   * log and the plugin's own do, see nearestFix, from the departure. The
+   * point is named by the sim's ident, else by its own for the avionics,
+   * ServerPoint's ident, if any: its name comes with it, or not at all.
    * @param {ServerPoint} p
    */
   function vorMiss(p, n, fac) {
@@ -258,11 +258,7 @@
     const why = [];
     route.points.forEach((p, i) => {
       // The route plugin's fixes end before an airport at the end.
-      if (
-        i === 0 ||
-        i > fixes.length ||
-        String(p.type || "").toLowerCase() !== "radioaid"
-      ) {
+      if (i === 0 || i > fixes.length || !isRadioAid(p)) {
         return;
       }
       const miss = vorMiss(p, i + 1, fixes[i - 1]);
@@ -671,6 +667,25 @@
       await wait.done;
       return v;
     };
+  }
+
+  /**
+   * Sets steps, see SetupStep, each by its set while live, and reads each
+   * back after its own, by after, see readBacks: what each read, its
+   * value and its radio's other side, see radioSide, in their order. Each
+   * fails as its set does.
+   * @param {SetupStep[]} steps
+   * @param {() => boolean} live
+   * @param {ReturnType<typeof readBacks>} after
+   * @returns {Promise<{ got: number, side: number | undefined }>[]}
+   */
+  function setAndRead(steps, live, after) {
+    return steps.map((s) =>
+      after(s.set(live)).then(() => ({
+        got: setupVar(s.key),
+        side: radioSide(s.key),
+      })),
+    );
   }
 
   /** The value of SETUP_VARS' key in the sim now. */
@@ -1897,14 +1912,9 @@
       const live = () => generation === this.generation && current();
       // Each read back after its own set, see readBacks.
       const after = readBacks();
-      /** @type {Map<SetupStep, { got: number, side: number | undefined }>} */
-      const reads = new Map();
+      const reading = setAndRead(steps, live, after);
       /** @type {Promise<unknown>[]} */
-      const sends = steps.map((s) =>
-        after(s.set(live)).then(() =>
-          reads.set(s, { got: setupVar(s.key), side: radioSide(s.key) }),
-        ),
-      );
+      const sends = reading.slice();
       /** @type {(() => void) | null} */
       let landed = null;
       /** @type {{ line: ReturnType<typeof loadedLine> | null }} */
@@ -1923,8 +1933,14 @@
             }),
         );
       }
+      /** @type {{ got: number, side: number | undefined }[]} */
+      let reads;
       try {
         await Promise.all(sends);
+        reads = await Promise.all(reading);
+        // Also with nothing to read back: a flight left meanwhile, as the
+        // sim may be out of it for a moment, may have read the aircraft
+        // as having nothing to set, so it tries again, see aborted.
         if (sends.length === 0) {
           await sleep(AP_VERIFY_MS);
         }
@@ -1951,10 +1967,8 @@
       const failed = [];
       // The lines of what the aircraft didn't take, logged as errors.
       const bad = new Set();
-      for (const s of steps) {
-        const r = /** @type {{ got: number, side: number | undefined }} */ (
-          reads.get(s)
-        );
+      for (const [i, s] of steps.entries()) {
+        const r = reads[i];
         const line = readStep(s, now, r.got);
         s.side = r.side;
         if (s.result === "not") {
@@ -2261,15 +2275,7 @@
         const live = () =>
           seq === this.againSeq && generation === this.generation && current();
         // Each read back after its own set, see readBacks.
-        const after = readBacks();
-        const reads = await Promise.all(
-          steps.map((st) =>
-            after(st.set(live)).then(() => ({
-              got: setupVar(st.key),
-              side: radioSide(st.key),
-            })),
-          ),
-        );
+        const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
           return null;
         }
@@ -2713,16 +2719,20 @@
                   false,
                 );
               } else if (
-                s.byKnob &&
+                (s.byKnob || s.stepped) &&
                 !sameSetupVar(s.key, got, /** @type {number} */ (s.back))
               ) {
-                // Left between by the knob: not taken, see readStep.
+                // Left between by the knob, or the key event's steps: not
+                // taken, see readStep.
                 s.result = "not";
                 s.got = got;
                 say(
                   s,
                   s.label +
-                    " not taken at first; set again, the KAS 297B's knob left it at " +
+                    " not taken at first; set again, " +
+                    (s.byKnob
+                      ? "the KAS 297B's knob left it at "
+                      : "its key event's steps left it at ") +
                     setupVarText(s.key, got) +
                     ": not taken" +
                     heldNote(s),
@@ -2732,10 +2742,8 @@
                 s.result = "not";
                 s.got = got;
                 // Said once, as at the read back, where it was not taken,
-                // whatever the aircraft holds now, see heldNote.
-                if (
-                  withoutHeld(/** @type {string} */ (s.shown)) !== s.notTaken
-                ) {
+                // with or without heldNote's after it.
+                if (!(s.shown || "").startsWith(s.notTaken)) {
                   say(s, s.notTaken + heldNote(s), true);
                 }
               }
@@ -2949,7 +2957,7 @@
      * destination's QNH of the sim's METAR there, if the framework gives
      * one, never set. In flight, as the aircraft comes within
      * ARRIVAL_PRESET_NM of it and nearer it than the route's departure,
-     * so not right after take-off, never for a circuit, a destination
+     * so not right after takeoff, never for a circuit, a destination
      * within AERODROME_MATCH_M of the departure; while the set-up is on,
      * once a destination in a flight, see arrivals: a route saved again
      * in flight with another destination presets it in turn. The
@@ -2985,7 +2993,7 @@
       ) {
         return null;
       }
-      // Not right after take-off: nearer the destination than the
+      // Not right after takeoff: nearer the destination than the
       // departure, and never on a circuit, back at the departure.
       const at = planePosition();
       const start = route.points[0];
@@ -3069,14 +3077,12 @@
         }
         // Set from here on, never again: said in its flight only.
         sent = true;
-        await Promise.all(steps.map((s) => s.set(live)));
-        if (steps.length > 0) {
-          await sleep(AP_VERIFY_MS);
-        }
+        // Each read back after its own set, see readBacks.
+        const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
           return null;
         }
-        const parts = steps.map((s) => readStep(s, now));
+        const parts = steps.map((s, i) => readStep(s, now, reads[i].got));
         if (qnh > 0) {
           parts.push("QNH " + qnh);
         }

@@ -209,7 +209,7 @@ func TestSaveMSFSPlanBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	readOnly(t, docs)
+	testutil.ReadOnly(t, docs)
 
 	plans := filepath.Join(docs, "SkyDemonConnect", "Flight plans")
 

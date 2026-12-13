@@ -12,7 +12,7 @@ See also the [README](../README.md) and the [reference](reference.md).
 
 - [The G1000](#the-g1000), [the G3000](#the-g3000) and
   [the G3X Touch](#the-g3x-touch), with the plugin
-- [The TDS GTNXi](#tds-gtnxi), with its files
+- [The TDS GTNXi](#the-tds-gtnxi), with its files
 - [Other avionics](#other-avionics), through the EFB app
 
 ## The G1000
@@ -30,7 +30,7 @@ C182T:
   typed in or loaded by another tool such as Navigraph's plugin, makes
   the MFD ask first, as below. A plan loaded as the flight starts, before
   the G1000's own load has settled, counts as the G1000's own. It also
-  [sets up the cockpit](efb.md#cockpit-set-up-at-the-routes-start) for it.
+  [sets up the cockpit](efb.md#the-cockpit-set-up-at-the-routes-start) for it.
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
   either way the route isn't offered again until it is saved with changes to
@@ -102,6 +102,11 @@ same [altitudes](routes.md#altitudes). What differs:
   path the same way, one descent at 6° at most. Where an aircraft has
   the G3000's advanced VNAV, its flight plan may show the climbs'
   altitudes too.
+- The cockpit set-up also sets the G3000's
+  [fuel totalizer](efb.md#the-cockpit-set-up-at-the-routes-start) and
+  its fuel on board on the Weight and Fuel page, and the plugin sets
+  them again as they start at none, after each power-on of the
+  avionics, and as the fuel on board changes on the ground.
 
 The plugin is set up for the G3000 of MSFS 2024 only, not for a copy of
 MSFS 2020's, which uses other targets and has no route loader for the
@@ -114,7 +119,7 @@ it as to the [G1000](#the-g1000), but without altitudes, unless the G3X
 Touch can fly the flight plan of another navigator, e.g. a GNS 430 or a
 GTN, or its configuration doesn't say: the plugin then only sets the
 G3X Touch's
-[fuel totalizer](efb.md#cockpit-set-up-at-the-routes-start), once as it
+[fuel totalizer](efb.md#the-cockpit-set-up-at-the-routes-start), once as it
 starts at none and as the fuel on board changes on the ground, and the
 [EFB app](#other-avionics) sends the route to the aircraft's avionics,
 as without the plugin. What differs:
@@ -138,7 +143,7 @@ as without the plugin. What differs:
 As for the G3000, the plugin is set up for the G3X Touch of MSFS 2024
 only.
 
-## TDS GTNXi
+## The TDS GTNXi
 
 With the [TDS GTNXi](https://www.tdssim.com) installed, the saved route also
 goes to its flight plan folder, `%PROGRAMDATA%\TDS\GTNXi\FPL`, as
@@ -299,7 +304,7 @@ from the EFB:
 
 - **[At the route's start](routes.md#at-the-routes-start)** it sends it right
   away, 15 seconds after the flight has started, or as soon as you save
-  it, and [sets up the cockpit](efb.md#cockpit-set-up-at-the-routes-start)
+  it, and [sets up the cockpit](efb.md#the-cockpit-set-up-at-the-routes-start)
   for it. Should SkyDemonConnect start only during the flight,
   or not answer for a few seconds (two requests in a row or more), the
   app waits about half a minute once it answers, until a route plugin
@@ -316,7 +321,7 @@ from the EFB:
   aircraft has flown.
 - Until MSFS has the aircraft's position the app waits for it, and the
   page says so.
-- The [cockpit set-up](efb.md#cockpit-set-up-at-the-routes-start) sets
+- The [cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) sets
   the radios and the altimeter with MSFS's standard events, which an
   aircraft of its own systems may not take, or may put back its own
   over, e.g. a TDS GTN as it boots, the frequency it held or another it
@@ -364,8 +369,7 @@ then when it was handed to them, with a green dot: MSFS took it for the
 avionics, which load it if they take routes from the EFB. **Send again**,
 below the status line once tapped, sends it once more, e.g. after the
 flight plan was changed in the avionics. Each tap also sets up the
-cockpit anew where it can: on the ground at the route's start, not
-taxiing, before the aircraft has flown, see
+cockpit anew where it can, see
 [Anew with a tap](efb.md#anew-with-a-tap). In an
 aircraft whose G1000, G3000 or G3X Touch loads the routes, the app sends
 nothing, and says which loads them: the plugin does, the G1000's and the
