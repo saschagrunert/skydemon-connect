@@ -527,6 +527,321 @@ test("the G3000's and the G3X Touch's plugin set their fuel totalizer by their b
   }
 });
 
+/**
+ * An event bus of the avionics: what is published on it, [topic, data,
+ * sync, cached], in published, its subscribers' handlers by topic, and
+ * emit(topic, data), which publishes data to them, cached, as the
+ * framework's.
+ */
+function fuelBus() {
+  const published = [];
+  const handlers = {};
+  const cached = {};
+  return {
+    published,
+    handlers,
+    emit(topic, data) {
+      cached[topic] = data;
+      for (const fn of handlers[topic] || []) {
+        fn(data);
+      }
+    },
+    bus: {
+      pub: (topic, data, sync, keep) =>
+        published.push([topic, data, sync, keep]),
+      getSubscriber: () => ({
+        on: (topic) => ({
+          handle: (fn) => {
+            (handlers[topic] = handlers[topic] || []).push(fn);
+            if (topic in cached) {
+              fn(cached[topic]);
+            }
+          },
+        }),
+      }),
+    },
+  };
+}
+
+/**
+ * The G3000's common part, wtg3000common, as far as its Weight and Fuel
+ * user settings: set holds each setting set, [name, value], and buses
+ * the buses their manager was asked for by.
+ */
+function weightFuel() {
+  const set = [];
+  const buses = [];
+  return {
+    set,
+    buses,
+    global: {
+      WeightFuelUserSettings: {
+        getManager: (bus) => {
+          buses.push(bus);
+          return {
+            getSetting: (name) => ({
+              set value(v) {
+                set.push([name, v]);
+              },
+            }),
+          };
+        },
+      },
+    },
+  };
+}
+
+/** What sets the G3000's or the G3X Touch's totalizer to gallons. */
+function remaining(gallons) {
+  return ["fuel_totalizer_set_remaining", gallons, true, false];
+}
+
+/** The fuel on board in pounds the G3000 is set to, as gallons do. */
+function fob(gallons) {
+  return ["weightFuelInitialFob", gallons * 6.7];
+}
+
+/**
+ * Has p look at the fuel on board n times, as its timer does, see
+ * lookFuel, and what follows run.
+ */
+async function looks(p, n) {
+  for (let i = 0; i < n; i++) {
+    p.lookFuel();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/** The lines s's plugin logged of a fuel totalizer. */
+function totalizerLines(s) {
+  return s.logged.log.filter((l) => l.includes("fuel totalizer"));
+}
+
+test("the G3000's set-up sets its fuel on board for its weights too, in pounds, as its FOB SYNC does", async () => {
+  const wf = weightFuel();
+  const values = fuelCockpit(15);
+  values["UNUSABLE FUEL TOTAL QUANTITY"] = 1;
+  const { p } = await g3000(
+    values,
+    {},
+    false,
+    Object.assign({ wtg3000common: wf.global }, READ_BACK),
+  );
+  const a = await fuelSetUp(p, 20, "USG");
+  assert.deepEqual(a.published, [remaining(19)]);
+  assert.deepEqual(wf.set, [fob(19)]);
+  assert.deepEqual(wf.buses, [p.binder.bus]);
+  assert.ok(
+    a.lines.includes(
+      "G3000 fuel totalizer and fuel on board set to 19.0 gal: the usable fuel on board",
+    ),
+    a.lines.join("\n"),
+  );
+});
+
+test("fuel watch: the G3000's fuel totalizer and fuel on board are set as its avionics' power comes on, after a change on the ground, and after each power cycle", async () => {
+  const wf = weightFuel();
+  const values = fuelCockpit(15);
+  values["UNUSABLE FUEL TOTAL QUANTITY"] = 1;
+  const { s, p } = await g3000(values, {}, false, {
+    wtg3000common: wf.global,
+  });
+  const b = fuelBus();
+  // As its client starts: no power state yet, none set.
+  b.emit("avionics_global_power", { previous: undefined, current: undefined });
+  p.binder.bus = b.bus;
+  await looks(p, 3);
+  assert.deepEqual(b.published, []);
+  // Its handshake with the avionics' power on, as the MFD sets both to
+  // none: set once the fuel is the same at the next look.
+  b.emit("avionics_global_power", { previous: undefined, current: true });
+  await looks(p, 1);
+  assert.deepEqual(b.published, []);
+  await looks(p, 1);
+  assert.deepEqual(b.published, [remaining(29)]);
+  assert.deepEqual(wf.set, [fob(29)]);
+  await looks(p, 3);
+  assert.deepEqual(b.published, [remaining(29)]);
+  // Listened to once, not at each look.
+  assert.equal(b.handlers.avionics_global_power.length, 1);
+
+  // Loaded on the ground: 19 gal usable.
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 10;
+  values["FUEL TANK RIGHT MAIN QUANTITY"] = 10;
+  await looks(p, 2);
+  assert.deepEqual(b.published, [remaining(29), remaining(19)]);
+  assert.deepEqual(wf.set, [fob(29), fob(19)]);
+
+  // A power cycle of its avionics sets both back to none: set again
+  // after the power-on, none while off, also where the fuel changed.
+  b.emit("avionics_global_power", { previous: true, current: false });
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 12;
+  values["FUEL TANK RIGHT MAIN QUANTITY"] = 12;
+  await looks(p, 3);
+  assert.equal(b.published.length, 2);
+  b.emit("avionics_global_power", { previous: false, current: true });
+  await looks(p, 2);
+  assert.deepEqual(b.published, [remaining(29), remaining(19), remaining(23)]);
+  assert.deepEqual(wf.set, [fob(29), fob(19), fob(23)]);
+  // Not again for an event that tells it on still.
+  b.emit("avionics_global_power", { previous: true, current: true });
+  await looks(p, 2);
+  assert.equal(b.published.length, 3);
+
+  // A power cycle with an engine running, or in the air, left no burn
+  // to keep: set once it settled, the engines' burn not holding it up,
+  // once only, though the fuel drops on.
+  for (const [name, value, back] of [
+    ["ENG COMBUSTION:1", 1, 0],
+    ["SIM ON GROUND", 0, 1],
+  ]) {
+    values[name] = value;
+    b.emit("avionics_global_power", { previous: true, current: false });
+    b.emit("avionics_global_power", { previous: false, current: true });
+    await looks(p, 1);
+    assert.equal(b.published.length, 3, name);
+    values["FUEL TANK LEFT MAIN QUANTITY"] -= 0.2;
+    await looks(p, 1);
+    assert.deepEqual(b.published.slice(3), [remaining(22.8)], name);
+    values["FUEL TANK LEFT MAIN QUANTITY"] -= 0.5;
+    await looks(p, 3);
+    // Back on the ground, the engines off: what they burnt stays
+    // counted.
+    values[name] = back;
+    await looks(p, 3);
+    assert.equal(b.published.length, 4, name);
+    b.published.pop();
+    values["FUEL TANK LEFT MAIN QUANTITY"] = 12;
+    await looks(p, 2);
+    b.published.splice(3);
+  }
+  assert.deepEqual(totalizerLines(s).slice(0, 3), [
+    "[SkyDemonConnect] G3000 fuel totalizer and fuel on board set to 29.0 gal: the usable fuel on board, as the avionics' power came on",
+    "[SkyDemonConnect] G3000 fuel totalizer and fuel on board set to 19.0 gal: the usable fuel on board changed on the ground",
+    "[SkyDemonConnect] G3000 fuel totalizer and fuel on board set to 23.0 gal: the usable fuel on board, as the avionics' power came on",
+  ]);
+  assert.deepEqual(
+    s.logged.error.filter((l) => l.includes("fuel")),
+    [],
+  );
+});
+
+test("the G3000's fuel totalizer is set also where its fuel on board fails to set, which is logged", async () => {
+  const values = fuelCockpit(15);
+  const failing = {
+    WeightFuelUserSettings: {
+      getManager: () => ({
+        getSetting: () => {
+          throw new Error("no such setting");
+        },
+      }),
+    },
+  };
+  const { s, p } = await g3000(values, {}, false, {
+    wtg3000common: failing,
+  });
+  const b = fuelBus();
+  p.binder.bus = b.bus;
+  await looks(p, 2);
+  assert.deepEqual(b.published, [remaining(30)]);
+  assert.deepEqual(s.logged.error, [
+    "[SkyDemonConnect] G3000 fuel on board not set, its fuel totalizer is: no such setting",
+  ]);
+  assert.deepEqual(totalizerLines(s), [
+    "[SkyDemonConnect] G3000 fuel totalizer set to 30.0 gal: the usable fuel on board, as it starts at none",
+  ]);
+  await looks(p, 2);
+  assert.equal(b.published.length, 1);
+});
+
+test("fuel watch: the G3000's fuel totalizer alone where the framework has no Weight and Fuel settings", async () => {
+  const values = fuelCockpit(15);
+  const { s, p } = await g3000(values);
+  const b = fuelBus();
+  p.binder.bus = b.bus;
+  await looks(p, 2);
+  assert.deepEqual(b.published, [remaining(30)]);
+  assert.deepEqual(totalizerLines(s), [
+    "[SkyDemonConnect] G3000 fuel totalizer set to 30.0 gal: the usable fuel on board, as it starts at none",
+  ]);
+});
+
+test("fuel watch: a start with an engine running or in the air sets the G3000's and the G3X Touch's totalizer once, at none, and never again after landing", async () => {
+  for (const [name, value] of [
+    ["ENG COMBUSTION:1", 1],
+    ["SIM ON GROUND", 0],
+  ]) {
+    for (const make of ["G3000", "G3X Touch"]) {
+      const values = fuelCockpit(15);
+      values[name] = value;
+      const b = fuelBus();
+      const { s, p } =
+        make === "G3000" ? await g3000(values) : await g3x(values);
+      // The G3000's power on as its first look sees it.
+      b.emit("avionics_global_power", { previous: undefined, current: true });
+      p.binder.bus = b.bus;
+      // Set once the fuel settled, though the engine burns it.
+      await looks(p, 1);
+      values["FUEL TANK LEFT MAIN QUANTITY"] -= 0.3;
+      await looks(p, 1);
+      assert.deepEqual(b.published, [remaining(29.7)], make + ", " + name);
+      // The flight's burn, then the engine off on the ground: kept.
+      for (let i = 0; i < 10; i++) {
+        values["FUEL TANK LEFT MAIN QUANTITY"] -= 1;
+        await looks(p, 1);
+      }
+      values[name] = name === "SIM ON GROUND" ? 1 : 0;
+      await looks(p, 3);
+      assert.equal(b.published.length, 1, make + ", " + name);
+      assert.equal(totalizerLines(s).length, 1, make + ", " + name);
+    }
+  }
+});
+
+test("fuel watch: a G3X Touch with an external navigator follows the fuel on board by itself, as its first display only", async () => {
+  const timers = [];
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 3000) {
+        timers.push(fn);
+      }
+      return 0;
+    },
+    clearTimeout: () => {},
+  };
+  const values = fuelCockpit(15);
+  const { s, p } = await g3x(values, { external: true, globals: clock });
+  const b = fuelBus();
+  p.binder.bus = b.bus;
+  const looks = (n) => {
+    for (let i = 0; i < n; i++) {
+      /** @type {() => void} */ (timers.shift())();
+    }
+  };
+  looks(2);
+  assert.deepEqual(b.published, [remaining(30)]);
+  // The EFB app's set-up, or its Load.
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 12;
+  values["FUEL TANK RIGHT MAIN QUANTITY"] = 12;
+  looks(3);
+  assert.deepEqual(b.published, [remaining(30), remaining(24)]);
+  assert.deepEqual(totalizerLines(s), [
+    "[SkyDemonConnect] G3X Touch fuel totalizer set to 30.0 gal: the usable fuel on board, as it starts at none",
+    "[SkyDemonConnect] G3X Touch fuel totalizer set to 24.0 gal: the usable fuel on board changed on the ground",
+  ]);
+
+  // Not its second display, nor a G3000 GTC other than the left of the
+  // MFD: their instrument's isn't the totalizer.
+  timers.length = 0;
+  await g3x(fuelCockpit(15), {
+    external: true,
+    secondary: true,
+    globals: clock,
+  });
+  await g3000(fuelCockpit(15), { displayPaneControlIndex: 2 }, false, clock);
+  assert.equal(timers.length, 0);
+});
+
 test("the G3000's plugin runs in the left GTC of the MFD only, asking as the G3000", async () => {
   const { p } = await g3000({});
   assert.match(p.url, /\/route\?plugin=.*&client=g3000$/);

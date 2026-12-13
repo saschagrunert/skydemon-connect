@@ -529,11 +529,30 @@ for it, once a flight, and anew with each tap on the EFB app's
    the G3000's and the G3X Touch's the usable fuel, as the G3000's FOB
    SYNC takes it, "…: the usable fuel on board". Else the G1000's
    would take fuel a load took out for fuel used and count none it put
-   in, and the others' would start at none. Only the totalizer: the G3000's fuel on board for its weights
-   stays for you to set, on its Weight and Fuel page. A power cycle of
-   the G3000's avionics after the set-up sets its totalizer back to
-   none, and the set-up doesn't set it again. None where the fuel
-   wasn't loaded or taken, nor where the EFB app sets up or loads.
+   in, and the others' would start at none. The G3000's fuel on board
+   for its weights, on its Weight and Fuel page, is set with it, as the
+   FOB SYNC of its Weight and Balance page sets it: the usable gallons
+   at 6.7 lb each, "G3000 fuel totalizer and fuel on board set to …".
+   None where the fuel wasn't loaded or taken.
+   Besides, the plugin of the G1000, the G3000 or the G3X Touch sets
+   them the same way by itself on the ground with every engine off, a
+   few seconds after the fuel on board changed by more than 0.2 gal,
+   once it stops changing, e.g. after a fuel truck: after the EFB app's
+   **Load fuel and payload** or its set-up, also for a G3X Touch with
+   another navigator, or MSFS's fuel menu, e.g. "G1000 fuel totalizer
+   set to 40.0 gal: the fuel on board changed on the ground". So does
+   it for the G3000's and the G3X Touch's as they start at none, "…, as
+   it starts at none", and for the G3000's after each power-on of its
+   avionics, which sets its totalizer and fuel on board back to none,
+   "…, as the avionics' power came on": once, also in the air or with
+   an engine running, e.g. at a start on the runway, as no burn counted
+   is left to keep. Else never in the air or with an engine running,
+   where the totalizer counts the burn, which stays counted once the
+   engines stopped, nor for fuel gone as slowly as an APU burns it, nor
+   while the set-up runs, which sets them itself. A flight started anew
+   in the air or with an engine running, e.g. one MSFS restarted, keeps
+   the totalizer's figures of the flight before until the fuel next
+   changes on the ground.
 2. **COM radios and their receive:** from MSFS's data of the airport at
    the route's first point:
    - COM1's active frequency to the first you call there: its Delivery,

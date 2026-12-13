@@ -3633,8 +3633,10 @@
    * loaded the fuel, see CockpitSetup.totalizer: name, of the avionics,
    * e.g. "G1000"; gallons(), the fuel on board as the avionics count it,
    * e.g. all of it or the usable, in US gallons, which what names, e.g.
-   * "the usable fuel on board"; set(gallons), sets its fuel remaining.
-   * @typedef {{ name: string, gallons: () => number, what: string, set: (gallons: number) => void }} FuelTotalizer
+   * "the usable fuel on board"; set(gallons), sets its fuel remaining,
+   * and returns what it set, e.g. "fuel totalizer", or the G3000's
+   * "fuel totalizer and fuel on board".
+   * @typedef {{ name: string, gallons: () => number, what: string, set: (gallons: number) => string }} FuelTotalizer
    */
 
   /**
@@ -4833,11 +4835,13 @@
       }
       try {
         const now = t.gallons();
-        t.set(now);
+        const set = t.set(now);
         return {
           line:
             t.name +
-            " fuel totalizer set to " +
+            " " +
+            set +
+            " set to " +
             fuelText(now, fuel.shown, fuel.lbsPerGallon, true) +
             ": " +
             t.what,

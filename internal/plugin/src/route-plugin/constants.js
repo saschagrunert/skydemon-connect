@@ -73,6 +73,16 @@
     : 1;
   // The G3X Touch's own part of the framework, with its route loader.
   const g3x = window.g3xtouch;
+  // The G3000's Weight and Fuel user settings, of its common part, which
+  // its GTC and MFD load before their plugins: their manager, by the
+  // event bus, syncs them to the other instruments, the MFD's too. null
+  // without, e.g. in another avionics.
+  const g3000WeightFuel =
+    (window.wtg3000common && window.wtg3000common.WeightFuelUserSettings) ||
+    null;
+  // The G3000's pounds per gallon of fuel, UnitType.GALLON_FUEL's, by
+  // which it converts the fuel on board and its totalizer's fuel.
+  const G3000_LBS_PER_GALLON = 6.7;
   // The key of the message dialog of the G3000's GTC, GtcViewKeys's, and of
   // the G3X Touch, UiViewKeys's, and the G3X Touch's layer of popups,
   // UiViewStackLayer.Overlay.

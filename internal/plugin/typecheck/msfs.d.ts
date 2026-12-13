@@ -4,13 +4,15 @@
 // framework the sim ships, as Working Title publishes them on npm, pinned
 // in tools/js/package.json: the avionics framework (msfssdk), Garmin's
 // part of it (garminsdk), the G3X Touch's (g3xtouch), the G3000 GTC's,
-// of its plugins' binder, and the EFB's app registry (EFB_API, which its
-// package declares itself). The G1000 NXi has no such package: what the
-// plugin reads of its binder isn't checked.
+// of its plugins' binder, the G3000's common part (wtg3000common), and
+// the EFB's app registry (EFB_API, which its package declares itself).
+// The G1000 NXi has no such package: what the plugin reads of its binder
+// isn't checked.
 import type * as MsfsSdk from "@microsoft/msfs-sdk";
 import type * as GarminSdk from "@microsoft/msfs-garminsdk";
 import type * as G3XTouch from "@microsoft/msfs-wtg3x";
 import type * as G3000Gtc from "@microsoft/msfs-wtg3000-gtc";
+import type * as G3000Common from "@microsoft/msfs-wtg3000-common";
 import type {} from "@microsoft/msfs-efb-api";
 
 declare global {
@@ -21,6 +23,8 @@ declare global {
     msfssdk: typeof MsfsSdk & { GameState?: Record<string, number> };
     garminsdk: typeof GarminSdk;
     g3xtouch: typeof G3XTouch;
+    // The G3000's common part, which its GTC loads: see g3000WeightFuel.
+    wtg3000common?: typeof G3000Common;
   }
 
   // What the scripts' own errors carry: see pilotError, within and
@@ -69,9 +73,12 @@ declare global {
     ask: ((text: string) => Promise<boolean>) | null;
     elsewhere: boolean;
     totalizer: {
-      set(bus: EventBus, gallons: number): void;
+      set(bus: EventBus, gallons: number): string;
       gallons(): number;
       what: string;
+      here: boolean;
+      none: boolean;
+      power: string;
     };
   }
 }
