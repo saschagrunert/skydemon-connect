@@ -297,7 +297,12 @@ or `The G1000 loads them at the route's start`, and where they differ
 
 - The fuel planned, all tanks together, goes into the aircraft's main and
   centre tanks first, then into its auxiliary, tip and external ones, each
-  group spread by the tanks' capacity, up to what they hold. Aircraft with
+  group spread by the tanks' capacity, up to what they hold. More than
+  they hold by no more than the SkyDemon aircraft's unusable fuel fills
+  them as planned where they hold its usable fuel to all of it, as MSFS's
+  tanks may hold the usable fuel only, e.g.
+  `fuel 87.0 gal, full: SkyDemon's 92.0 gal less its 5.0 gal unusable` in
+  the C182T, not loaded in part. Aircraft with
   MSFS 2024's modular fuel system don't say which tank is which: there it
   is spread over all of them. SkyDemon saves fuel in litres, or in kg for
   an aircraft that measures it by mass; a route whose aircraft isn't in it
@@ -595,7 +600,12 @@ for it, once a flight, and anew with each tap on the EFB app's
    route level takes its first leg's, as a VFR route does. ATC's initial
    clearance may be lower: the set-up runs once, at the start, so set
    that yourself after it. Black Square's Bonanza's KAS 297B is set
-   [by its knob](avionics.md#other-avionics).
+   [by its knob](avionics.md#other-avionics). Not taken, or changed
+   meanwhile, its line adds what the aircraft holds, for the log to tell
+   why, e.g. "Autopilot altitude 5,000 ft: changed to 2,000 ft meanwhile
+   (the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE
+   LOCK VAR:1 2000 ft, :2 0 ft, :3 0 ft, slot 1, autopilot off,
+   altitude hold off)".
 
 The MFD says what it set in one line, its parts shortened to fit, e.g.
 `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN`,

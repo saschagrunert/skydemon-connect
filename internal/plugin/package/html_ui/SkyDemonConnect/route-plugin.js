@@ -221,6 +221,13 @@
   // is empty, and a load's tanks not holding that much more spill none.
   const TINY_GAL = 0.01;
   const PAYLOAD_TOLERANCE_LBS = 1;
+  // SkyDemon's aircraft and the sim's differ by more than this part of the
+  // larger mass or fuel capacity to be told apart, also for full tanks,
+  // see fullTanks: by less, e.g. an empty weight with or without the oil
+  // and the unusable fuel, a few kg of 800, or pounds and gallons
+  // rounded, they are the same; a profile of another variant differs by
+  // more, e.g. a maximum mass of 1280 kg for 1200 kg, 6 %.
+  const CHECK_TOLERANCE = 0.02;
   // Fuel the engines off may burn in a minute of sim time, as an APU
   // does: gone faster, it was taken out, see CockpitSetup.lookLoads.
   const LOADS_BURN_GAL_MIN = 3;
@@ -3831,10 +3838,12 @@
 
   /**
    * How SkyDemon's fuel and payload go into the aircraft:
-   * - fuel: { gallons, capacity, tanks: [{ simvar, gallons }], byName,
-   *   unmatched, unnamed, assumed, unit, shown, lbsPerGallon }, null
-   *   without fuel planned or tanks, byName, unmatched and unnamed as
-   *   fuelByName has them, assumed as assumedLitres, unit the route's,
+   * - fuel: { gallons, capacity, skyDemon, unusable, tanks: [{ simvar,
+   *   gallons }], byName, unmatched, unnamed, assumed, unit, shown,
+   *   lbsPerGallon }, null without fuel planned or tanks, skyDemon and
+   *   unusable the gallons of its profile's capacity and unusable fuel,
+   *   0 without, byName, unmatched and unnamed as fuelByName has them,
+   *   assumed as assumedLitres, unit the route's,
    *   shown the unit it shows fuel in, see shownUnit, and lbsPerGallon
    *   the aircraft's;
    * - noTanks: whether fuel is planned but the aircraft has no tanks;
@@ -4033,10 +4042,21 @@
         };
       });
     const named = loads.length > 1 ? fuelByName(loads, groups) : {};
+    // The profile's, as gallons as the fuel planned is.
+    const profile = (name) => {
+      const v = gallonsOf(
+        (route.profile && Number(route.profile[name])) || 0,
+        route.fuelUnit,
+        lbsPerGallon,
+      );
+      return v > 0 ? v : 0;
+    };
     return {
       fuel: {
         gallons,
         capacity,
+        skyDemon: profile("fuelCapacity"),
+        unusable: profile("fuelUnusable"),
         tanks: named.tanks || fillTanks(groups, gallons),
         byName: named.byName || null,
         unmatched: named.unmatched || [],
@@ -4190,6 +4210,28 @@
   }
 
   /**
+   * Whether fuel, of a loadPlan, filled its tanks with what they don't
+   * take of it, up to its unusable fuel, where the sim's tanks hold
+   * SkyDemon's usable fuel to all of it, as the aircraft check has it,
+   * see fuelCapacityText: the sim's tanks may hold the usable fuel only,
+   * SkyDemon's all of it, e.g. the C182T's 87 gal of SkyDemon's 92 gal,
+   * 5 gal unusable. Such full tanks are as planned; those of a smaller
+   * aircraft than SkyDemon's aren't.
+   */
+  function fullTanks(fuel) {
+    const left =
+      fuel.gallons - fuel.tanks.reduce((sum, t) => sum + t.gallons, 0);
+    return (
+      fuel.skyDemon > 0 &&
+      fuel.capacity >=
+        (fuel.skyDemon - fuel.unusable) * (1 - CHECK_TOLERANCE) &&
+      fuel.capacity <= fuel.skyDemon * (1 + CHECK_TOLERANCE) &&
+      left > FUEL_TOLERANCE_GAL &&
+      left <= fuel.unusable + FUEL_TOLERANCE_GAL
+    );
+  }
+
+  /**
    * Whether the fuel is taken as litres for want of the aircraft, which the
    * route only refers to: it may be kg.
    * @param {ServerRoute} route
@@ -4280,6 +4322,26 @@
             " of fuel, not the " +
             fuel(set) +
             " set: it may manage its fuel itself",
+        );
+      } else if (fullTanks(plan.fuel)) {
+        // SkyDemon's less its unusable fuel where that is what the tanks
+        // hold; else, short of SkyDemon's full, more than they hold by no
+        // more than it.
+        const plain = (gallons) =>
+          fuelText(gallons, plan.fuel.shown, plan.fuel.lbsPerGallon, false);
+        const less =
+          Math.abs(plan.fuel.gallons - plan.fuel.unusable - set) <=
+          FUEL_TOLERANCE_GAL;
+        out.push(
+          "fuel " +
+            fuel(set) +
+            ", full: SkyDemon's " +
+            plain(plan.fuel.gallons) +
+            (less
+              ? " less its " + plain(plan.fuel.unusable) + " unusable"
+              : ", more than they hold by no more than its " +
+                plain(plan.fuel.unusable) +
+                " unusable"),
         );
       } else if (plan.fuel.gallons > plan.fuel.capacity + FUEL_TOLERANCE_GAL) {
         ok = false;
@@ -6750,7 +6812,8 @@
                 " went back to " +
                 text +
                 " after it was set, not set again: " +
-                not,
+                not +
+                heldNote(s),
               true,
             );
             continue;
@@ -6843,15 +6906,19 @@
                   s.label +
                     " not taken at first; set again, the KAS 297B's knob left it at " +
                     setupVarText(s.key, got) +
-                    ": not taken",
+                    ": not taken" +
+                    heldNote(s),
                   true,
                 );
               } else {
                 s.result = "not";
                 s.got = got;
-                // Said once, as at the read back, where it was not taken.
-                if (s.shown !== s.notTaken) {
-                  say(s, s.notTaken, true);
+                // Said once, as at the read back, where it was not taken,
+                // whatever the aircraft holds now, see heldNote.
+                if (
+                  withoutHeld(/** @type {string} */ (s.shown)) !== s.notTaken
+                ) {
+                  say(s, s.notTaken + heldNote(s), true);
                 }
               }
               continue;
@@ -6885,7 +6952,8 @@
                   back +
                   " after it was set; set again, the KAS 297B's knob left it at " +
                   setupVarText(s.key, got) +
-                  ": not taken",
+                  ": not taken" +
+                  heldNote(s),
                 true,
               );
             } else {
@@ -6898,7 +6966,8 @@
                   setupVarText(s.key, got) +
                   " after it was set, also when set again: the aircraft's " +
                   s.keeper +
-                  " keeps its own",
+                  " keeps its own" +
+                  heldNote(s),
                 true,
               );
             }
@@ -7396,6 +7465,63 @@
       step.line += KAS_BY_KNOB;
       step.notTaken += KAS_BY_KNOB;
     }
+  }
+
+  /**
+   * What the aircraft holds of its autopilot's altitude, as the line of
+   * one not taken, or changed meanwhile, adds it, see heldNote: the
+   * indicated altitude, the preselectors of index 1 to 3, the slot the
+   * autopilot uses, and whether it and its altitude hold are on. Why an
+   * aircraft didn't take the key event, or changed what it set, e.g. the
+   * C182T's G1000 to 2,000 ft, is UNCONFIRMED: these tell it.
+   */
+  function altitudeHeld() {
+    const number = (name, unit) => {
+      const v = Number(SimVar.GetSimVarValue(name, unit));
+      return Number.isFinite(v) ? String(Math.round(v)) : "none";
+    };
+    const feet = (name) => number(name, "feet") + " ft";
+    const on = (name) => (SimVar.GetSimVarValue(name, "bool") ? "on" : "off");
+    return (
+      HELD_HEAD +
+      "indicated altitude " +
+      feet("INDICATED ALTITUDE") +
+      ", AUTOPILOT ALTITUDE LOCK VAR:1 " +
+      feet("AUTOPILOT ALTITUDE LOCK VAR:1") +
+      ", :2 " +
+      feet("AUTOPILOT ALTITUDE LOCK VAR:2") +
+      ", :3 " +
+      feet("AUTOPILOT ALTITUDE LOCK VAR:3") +
+      ", slot " +
+      number("AUTOPILOT ALTITUDE SLOT INDEX", "number") +
+      ", autopilot " +
+      on("AUTOPILOT MASTER") +
+      ", altitude hold " +
+      on("AUTOPILOT ALTITUDE LOCK")
+    );
+  }
+
+  // How the note of altitudeHeld starts, in heldNote's parentheses.
+  const HELD_HEAD = "the aircraft holds: ";
+
+  /**
+   * What the line of step s adds where it wasn't taken, or changed
+   * meanwhile: for the autopilot's altitude, what the aircraft holds,
+   * see altitudeHeld, in parentheses; else "".
+   * @param {SetupStep} s
+   */
+  function heldNote(s) {
+    return s.key === "alt" ? " (" + altitudeHeld() + ")" : "";
+  }
+
+  /**
+   * line without heldNote's after it, if any: the same line, also where
+   * what the aircraft holds changed, e.g. its indicated altitude.
+   * @param {string} line
+   */
+  function withoutHeld(line) {
+    const i = line.lastIndexOf(" (" + HELD_HEAD);
+    return i >= 0 && line.endsWith(")") ? line.slice(0, i) : line;
   }
 
   /**
@@ -8110,8 +8236,8 @@
    * is as before, or where a KAS 297B's knob turned it, but not to want,
    * see altitudeSet; else "", changed meanwhile, e.g. by a GTN that
    * booted and put back a frequency it stored, its line saying so. s.shown
-   * is the line. Each not set is set again by the recheck, see
-   * CockpitSetup.recheck.
+   * is the line, with heldNote's after it where not taken. Each not set
+   * is set again by the recheck, see CockpitSetup.recheck.
    * @param {SetupStep} s
    * @param {Record<string, number>} before
    */
@@ -8127,7 +8253,8 @@
       s.result = "";
     }
     s.shown =
-      taken || (s.result === "not" ? s.notTaken : meanwhileLine(s, got));
+      taken ||
+      (s.result === "not" ? s.notTaken : meanwhileLine(s, got)) + heldNote(s);
     return s.shown;
   }
 

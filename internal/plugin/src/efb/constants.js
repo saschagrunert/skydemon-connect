@@ -193,13 +193,6 @@
   // the usual 2 % per 1000 ft, as for VATSIM's form, which
   // contract.test.js checks.
   const TAS_PER_FOOT = 0.02 / 1000;
-  // SkyDemon's aircraft and the sim's differ by more than this part of the
-  // larger mass or fuel capacity to be told apart: by less, e.g. an empty
-  // weight with or without the oil and the unusable fuel, a few kg of 800,
-  // or pounds and gallons rounded, they are the same; a profile of another
-  // variant differs by more, e.g. a maximum mass of 1280 kg for 1200 kg,
-  // 6 %.
-  const CHECK_TOLERANCE = 0.02;
   // How much of the strings an aircraft made of the sim's sends, in
   // characters: SkyDemonConnect cuts them shorter.
   const MAX_SENT_TEXT = 200;

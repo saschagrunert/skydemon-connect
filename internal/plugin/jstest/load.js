@@ -167,6 +167,19 @@ function kasKnob(values) {
 }
 
 /**
+ * What the cockpit set-up's line of an autopilot altitude not taken, or
+ * changed meanwhile, adds, of an aircraft whose AUTOPILOT ALTITUDE LOCK
+ * VAR:1 holds lock, of no other values given.
+ */
+function altHeld(lock) {
+  return (
+    " (the aircraft holds: indicated altitude 0 ft, AUTOPILOT ALTITUDE LOCK VAR:1 " +
+    lock +
+    " ft, :2 0 ft, :3 0 ft, slot 0, autopilot off, altitude hold off)"
+  );
+}
+
+/**
  * Has values, a simVar's of cockpitKeys, leave its SimVar as it was the
  * first time it gets event, then run first, as a radio still booting,
  * e.g. nothing, or putting back a frequency it stored; taken as before
@@ -312,4 +325,5 @@ module.exports = {
   cockpitKeys,
   firstSet,
   kasKnob,
+  altHeld,
 };

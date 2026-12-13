@@ -193,6 +193,13 @@
   // is empty, and a load's tanks not holding that much more spill none.
   const TINY_GAL = 0.01;
   const PAYLOAD_TOLERANCE_LBS = 1;
+  // SkyDemon's aircraft and the sim's differ by more than this part of the
+  // larger mass or fuel capacity to be told apart, also for full tanks,
+  // see fullTanks: by less, e.g. an empty weight with or without the oil
+  // and the unusable fuel, a few kg of 800, or pounds and gallons
+  // rounded, they are the same; a profile of another variant differs by
+  // more, e.g. a maximum mass of 1280 kg for 1200 kg, 6 %.
+  const CHECK_TOLERANCE = 0.02;
   // Fuel the engines off may burn in a minute of sim time, as an APU
   // does: gone faster, it was taken out, see CockpitSetup.lookLoads.
   const LOADS_BURN_GAL_MIN = 3;
