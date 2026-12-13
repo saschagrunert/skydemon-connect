@@ -167,6 +167,48 @@ function kasKnob(values) {
 }
 
 /**
+ * Has values, a simVar's of cockpitKeys, take the altitude preselector's
+ * key event as WT's AltitudeSelectManager does where it takes a set as a
+ * step, as the G1000 NXi's and the G3X Touch's autopilots: one step
+ * towards the altitude sent from AUTOPILOT ALTITUDE LOCK VAR:1, none
+ * where it holds that one, from what it holds, but the first from the
+ * INDICATED ALTITUDE unless initialized; a large step where the altitude
+ * sent is more than 999 ft away and the step starts on a whole small
+ * one, else a small one, from the start floored to a small step going
+ * up, ceiled going down: 1000 and 100 ft, or with metric, as a G1000
+ * NXi's PFD in metres, 500 and 50 m, read back in feet. Each is recorded
+ * as cockpitKeys records them.
+ */
+function altSteps(values, initialized, metric) {
+  const event = "K:AP_ALT_VAR_SET_ENGLISH";
+  const name = COCKPIT_KEYS[event][0];
+  const taken = Object.getOwnPropertyDescriptor(values, event).set;
+  // The steps' unit per foot: metres, else feet.
+  const unit = metric ? 0.3048 : 1;
+  const [small, large] = metric ? [50, 500] : [100, 1000];
+  let init = !!initialized;
+  Object.defineProperty(values, event, {
+    configurable: true,
+    set: (v) => {
+      const held = values[name] || 0;
+      taken(v);
+      values[name] = held;
+      if (v === held) {
+        return;
+      }
+      const start = Math.round(
+        (init ? held : values["INDICATED ALTITUDE"] || 0) * unit,
+      );
+      init = true;
+      const dir = v < held ? -1 : 1;
+      const big = Math.abs(v - held) > 999 && start % small === 0;
+      const from = (dir > 0 ? Math.floor : Math.ceil)(start / small) * small;
+      values[name] = (from + dir * (big ? large : small)) / unit;
+    },
+  });
+}
+
+/**
  * What the cockpit set-up's line of an autopilot altitude not taken, or
  * changed meanwhile, adds, of an aircraft whose AUTOPILOT ALTITUDE LOCK
  * VAR:1 holds lock, of no other values given.
@@ -181,11 +223,12 @@ function altHeld(lock) {
 
 /**
  * Has values, a simVar's of cockpitKeys, leave its SimVar as it was the
- * first time it gets event, then run first, as a radio still booting,
- * e.g. nothing, or putting back a frequency it stored; taken as before
- * from then on. Each is recorded as cockpitKeys records them.
+ * first time it gets event, or the first times times, then run first, as
+ * a radio still booting, e.g. nothing, or putting back a frequency it
+ * stored; taken as before from then on. Each is recorded as cockpitKeys
+ * records them.
  */
-function firstSet(values, event, first) {
+function firstSet(values, event, first, times) {
   const taken = Object.getOwnPropertyDescriptor(values, event).set;
   const name = COCKPIT_KEYS[event][0];
   let sent = 0;
@@ -194,9 +237,11 @@ function firstSet(values, event, first) {
     set: (v) => {
       const held = values[name];
       taken(v);
-      if (sent++ === 0) {
+      if (sent++ < (times || 1)) {
         values[name] = held;
-        first();
+        if (sent === (times || 1)) {
+          first();
+        }
       }
     },
   });
@@ -324,6 +369,7 @@ module.exports = {
   queryEncoded,
   cockpitKeys,
   firstSet,
+  altSteps,
   kasKnob,
   altHeld,
 };

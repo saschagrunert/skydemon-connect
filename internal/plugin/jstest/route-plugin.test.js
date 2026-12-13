@@ -4332,8 +4332,9 @@ const VFR_ROUTE = Object.assign({}, LOAD_ROUTE, { vfr: true });
  * on the ground at the route's start unless values say otherwise,
  * SkyDemonConnect serving net's route, which takes the cockpit set-up's
  * key events, but those of o.ignores, or, with o.ignores true, the
- * altitude preselector's, its read back done at once, unless o.clock
- * has the timers: { scope, p, sim, inserted, keys, all, net, dialog },
+ * altitude preselector's, its read back done at once, as are those of
+ * the preselector after its key event, unless o.timers or o.clock has
+ * the timers: { scope, p, sim, inserted, keys, all, net, dialog },
  * keys the altitudes the preselector's key event got, all every key
  * event's [event, value].
  */
@@ -4347,7 +4348,7 @@ async function withAutopilot(values, opts) {
       AT_START,
       values,
     ),
-    Object.assign({ net, views, timers: [2000] }, o),
+    Object.assign({ net, views, timers: [2000, 500] }, o),
   );
   return Object.assign(
     g,
@@ -5001,7 +5002,10 @@ test("cockpit set-up, autopilot altitude: cold and dark, set once the avionics' 
 test("cockpit set-up, autopilot altitude: not taken by the aircraft is said once a flight", async () => {
   const g = await withAutopilot({}, { ignores: true });
   await pollFor(g, VFR_ROUTE);
-  assert.deepEqual(g.keys, [3000]);
+  // Its reads wait for their timers.
+  await settle();
+  // Sent once more, as the first didn't move it.
+  assert.deepEqual(g.keys, [3000, 3000]);
   assert.equal(
     g.scope.screen.textContent,
     "SkyDemonConnect: Cockpit set: HDG 090; not taken: ALT",
@@ -5013,14 +5017,15 @@ test("cockpit set-up, autopilot altitude: not taken by the aircraft is said once
   );
   // A newer route in the same flight tries nothing.
   await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
-  assert.deepEqual(g.keys, [3000]);
+  assert.deepEqual(g.keys, [3000, 3000]);
   assert.equal(g.scope.screen.textContent, "SkyDemonConnect: EDAA-EDBB loaded");
   // A new flight tries again.
   g.p.newFlight();
   askNow(g.p);
   ownLoad(g.scope, g.p);
   await pollFor(g, VFR_ROUTE);
-  assert.deepEqual(g.keys, [3000, 3000]);
+  await settle();
+  assert.deepEqual(g.keys, Array(4).fill(3000));
 
   // Read back within half a step it is taken, e.g. by an autopilot of
   // 20 ft steps.
@@ -5034,20 +5039,29 @@ test("cockpit set-up, autopilot altitude: not taken by the aircraft is said once
   const off = await withAutopilot({}, { ignores: true });
   off.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2950;
   await pollFor(off, VFR_ROUTE);
+  await settle();
   assert.match(off.scope.screen.textContent, /not taken: ALT$/);
 });
 
 test("cockpit set-up, autopilot altitude: not taken, said once, also where what the aircraft holds changed by the re-check", async () => {
   // Its indicated altitude drifting by a foot a read, as in the air.
-  const g = await withAutopilot({}, { ignores: true, timers: [2000, 10000] });
+  const g = await withAutopilot(
+    {},
+    { ignores: true, timers: [2000, 10000, 500] },
+  );
   let feet = 1200;
   Object.defineProperty(g.sim, "INDICATED ALTITUDE", {
     configurable: true,
     get: () => feet++,
   });
   await pollFor(g, VFR_ROUTE);
-  // Set again by the re-check, not taken again.
-  assert.deepEqual(g.keys, [3000, 3000]);
+  // Its reads wait for their timers.
+  for (let i = 0; i < 3; i++) {
+    await settle();
+  }
+  // Set again by the re-check, not taken again: each sent twice, as the
+  // first didn't move it.
+  assert.deepEqual(g.keys, Array(4).fill(3000));
   assert.equal(
     g.scope.logged.error.filter((l) => /Autopilot altitude/.test(l)).length,
     1,

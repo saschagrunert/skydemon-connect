@@ -130,6 +130,10 @@
   const AP_STEP_FT = 100;
   const AP_VERIFY_MS = 2000;
   const AP_SET_MS = 10000;
+  // The set-up reads each value back AP_VERIFY_MS after its own set
+  // ended: those ended within this of a read back's start, well within
+  // AP_VERIFY_MS, share it, see readBacks.
+  const AP_READ_JOIN_MS = 250;
   // This long after the read back, the cockpit set-up reads each value it
   // set once more: an aircraft whose radios boot slower than the
   // avionics' power lasts, e.g. a TDS GTN, may put back its own a moment
@@ -142,21 +146,36 @@
   const SETUP_LATE_RECHECK_MS = 60000;
   // The preselector of index 1, which the key event sets without one.
   const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  // The preselector's key event, see altitudeSet. Some autopilots take
+  // it as one step towards the altitude: the G1000 NXi's, unless its
+  // panel.xml sets alt-sel-compat="false" or it announces a KAP 140, and
+  // the G3X Touch's, by 1000 ft where more than 999 ft away, else 100 ft,
+  // in metres, as the G1000 NXi's PFD may show the altitude, by 500 and
+  // 50 m; the first from the indicated altitude, while their selector
+  // isn't set since they loaded. After a step they drop another until
+  // they see the step's change, at most 250 ms.
+  const AP_ALT_EVENT = "K:AP_ALT_VAR_SET_ENGLISH";
+  // The cockpit set-up reads the preselector at once after its key event,
+  // and, where not as set, ALT_READS times more, ALT_WAIT_MS apart, for an
+  // aircraft slow to show it, and so that the next comes after a step's
+  // lock: one that moved it, but not as set, gets it again, see
+  // altitudeSet, at most as often as the thousands between the altitude
+  // and what the first left, and ALT_SETS_MORE more, ALT_SETS_MAX in all.
+  const ALT_READS = 3;
+  const ALT_WAIT_MS = 500;
+  const ALT_SETS_MORE = 12;
+  const ALT_SETS_MAX = 60;
   // Black Square's Bonanza's KAS 297B altitude selector doesn't take the
   // preselector's key event: the cockpit set-up turns its knob instead,
   // by the aircraft's H events, see kasKnob, which it acts on only in
   // that aircraft, whose TITLE matches each of KAS_TITLE, UNCONFIRMED:
   // its circuit, KAS_CIRCUIT, of other aircraft too, and a missing
   // L:var, KAS_TEST, reading 0, tell no aircraft; and only while that
-  // circuit is on and the self-test off. It reads the selector
-  // KAS_READS times, KAS_WAIT_MS apart, after the key event, turns at
-  // most KAS_MAX_TURNS clicks, KAS_TURN_MS apart, for the gauge to keep
-  // up.
+  // circuit is on and the self-test off. It turns at most KAS_MAX_TURNS
+  // clicks, KAS_TURN_MS apart, for the gauge to keep up.
   const KAS_TITLE = [/black\s*_?square/i, /bonanza/i];
   const KAS_CIRCUIT = "CIRCUIT ON:61";
   const KAS_TEST = "L:var_AutopilotTest";
-  const KAS_READS = 3;
-  const KAS_WAIT_MS = 500;
   const KAS_TURN_MS = 50;
   const KAS_MAX_TURNS = 50;
   // What the line of the autopilot's altitude adds, set by the knob.
@@ -3299,6 +3318,32 @@
       : Number(SimVar.GetSimVarValue(side, SETUP_VARS[key].unit));
   }
 
+  /**
+   * How the cockpit set-up waits to read back what it set, its steps,
+   * see SetupStep, and its load: a function that waits for p, a set, and
+   * then AP_VERIFY_MS, after its own set ended, not after the slowest's,
+   * e.g. the autopilot's altitude's steps, see altitudeSet, so that a
+   * radio is read before a GTN still booting puts back its own, which
+   * the recheck then tells, and a load ends whatever the steps take, see
+   * CockpitSetup.inFlight. Sets that end within AP_READ_JOIN_MS of a
+   * wait's start, shorter than the wait, share it. Fails as p does,
+   * without the wait.
+   * @returns {<T>(p: Promise<T>) => Promise<T>}
+   */
+  function readBacks() {
+    /** @type {{ at: number, done: Promise<unknown> } | null} */
+    let wait = null;
+    return async (p) => {
+      const v = await p;
+      const at = Date.now();
+      if (!wait || at - wait.at > AP_READ_JOIN_MS) {
+        wait = { at, done: sleep(AP_VERIFY_MS) };
+      }
+      await wait.done;
+      return v;
+    };
+  }
+
   /** The value of SETUP_VARS' key in the sim now. */
   function setupVar(key) {
     /** @type {{ name: string, unit: string, fallback?: string, or?: string }} */
@@ -3479,14 +3524,16 @@
    * see readStep; got, what was read back, shown, the line said of it
    * since, and back, what the aircraft put back, or held as one not
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
-   * knob clicked to set it, see altitudeSet. Of the set-up, see attempt:
+   * knob clicked to set it, stepped: its key event's steps moved it but
+   * stopped short, near: the nearest its steps reach, taken as want, see
+   * altitudeSet. Of the set-up, see attempt:
    * held, what the aircraft held right before the flight's first set-up
    * of it, see CockpitSetup.ownHeld; of it and of a set again, see
    * CockpitSetup.again, side, what the other side of its radio held at
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
    * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, held?: number, side?: number }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, held?: number, side?: number }} SetupStep
    */
 
   /**
@@ -4514,16 +4561,39 @@
       // The set-up runs while its flight does: once it started, a route
       // that comes isn't set up in this flight, see set.
       const live = () => generation === this.generation && current();
-      const sends = steps.map((s) => s.set(live));
+      // Each read back after its own set, see readBacks.
+      const after = readBacks();
+      /** @type {Map<SetupStep, { got: number, side: number | undefined }>} */
+      const reads = new Map();
+      /** @type {Promise<unknown>[]} */
+      const sends = steps.map((s) =>
+        after(s.set(live)).then(() =>
+          reads.set(s, { got: setupVar(s.key), side: radioSide(s.key) }),
+        ),
+      );
       /** @type {(() => void) | null} */
       let landed = null;
+      /** @type {{ line: ReturnType<typeof loadedLine> | null }} */
+      const loadBack = { line: null };
       if (plan) {
-        landed = this.putLoadsIn();
-        sends.push(putLoads(plan));
+        const end = this.putLoadsIn();
+        landed = end;
+        sends.push(
+          after(putLoads(plan))
+            .then(end, (e) => {
+              end();
+              throw e;
+            })
+            .then(() => {
+              loadBack.line = loadedLine(plan);
+            }),
+        );
       }
       try {
         await Promise.all(sends);
-        await sleep(AP_VERIFY_MS);
+        if (sends.length === 0) {
+          await sleep(AP_VERIFY_MS);
+        }
       } finally {
         // Its load ended, also where started over meanwhile or failed:
         // what the aircraft holds is the record, see takeLoads.
@@ -4548,8 +4618,11 @@
       // The lines of what the aircraft didn't take, logged as errors.
       const bad = new Set();
       for (const s of steps) {
-        const line = readStep(s, now);
-        s.side = radioSide(s.key);
+        const r = /** @type {{ got: number, side: number | undefined }} */ (
+          reads.get(s)
+        );
+        const line = readStep(s, now, r.got);
+        s.side = r.side;
         if (s.result === "not") {
           failed.push(s.label);
           bad.add(line);
@@ -4558,7 +4631,7 @@
           lines.push(line);
         }
       }
-      const load = plan ? loadedLine(plan) : null;
+      const load = loadBack.line;
       if (load) {
         lines.push(load.line);
         if (!load.ok) {
@@ -4851,10 +4924,16 @@
         }
         const live = () =>
           seq === this.againSeq && generation === this.generation && current();
-        await Promise.all(steps.map((st) => st.set(live)));
-        if (steps.length > 0) {
-          await sleep(AP_VERIFY_MS);
-        }
+        // Each read back after its own set, see readBacks.
+        const after = readBacks();
+        const reads = await Promise.all(
+          steps.map((st) =>
+            after(st.set(live)).then(() => ({
+              got: setupVar(st.key),
+              side: radioSide(st.key),
+            })),
+          ),
+        );
         if (generation !== this.generation || !current()) {
           return null;
         }
@@ -4862,11 +4941,11 @@
         const lines = [];
         /** @type {string[]} */
         const failed = [];
-        for (const st of steps) {
-          const line = readStep(st, now);
+        for (const [i, st] of steps.entries()) {
+          const line = readStep(st, now, reads[i].got);
           // What a fresh side of a set again after this one compares
           // with, as attempt's.
-          st.side = radioSide(st.key);
+          st.side = reads[i].side;
           if (st.result === "not") {
             failed.push(st.label);
           }
@@ -5342,10 +5421,11 @@
                 false,
               );
             } else if (
-              s.byKnob &&
+              (s.byKnob || s.stepped) &&
               !sameSetupVar(s.key, got, /** @type {number} */ (s.back))
             ) {
-              // Left between by the knob: not taken, see readStep.
+              // Left between by the knob, or the key event's steps: not
+              // taken, see readStep.
               s.result = "not";
               s.got = got;
               say(
@@ -5353,7 +5433,10 @@
                 s.label +
                   " went back to " +
                   back +
-                  " after it was set; set again, the KAS 297B's knob left it at " +
+                  " after it was set; set again, " +
+                  (s.byKnob
+                    ? "the KAS 297B's knob left it at "
+                    : "its key event's steps left it at ") +
                   setupVarText(s.key, got) +
                   ": not taken" +
                   heldNote(s),
@@ -5771,8 +5854,9 @@
    * The autopilot's altitude preselector to the level of a VFR route's
    * first leg, or to an IFR route's filed level, the route's own, to
    * whole AP_STEP_FT, a flight level as its feet: by the preselector's
-   * key event, of index 1 without one, which the Garmin autopilots take
-   * as a set, not as a step, else by a KAS 297B's knob, see altitudeSet.
+   * key event, of index 1 without one, which most autopilots take as a
+   * set, some as a step towards it, sent again then, else by a KAS
+   * 297B's knob, see altitudeSet.
    * Not while an altitude hold is engaged, nor without an autopilot. See
    * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
@@ -5824,39 +5908,182 @@
   }
 
   /**
-   * Sets the altitude preselector to step's want by its key event, else
-   * by the knob of Black Square's Bonanza's KAS 297B, which doesn't take
-   * it, see kasKnob: where the key event left the preselector as it was,
-   * read KAS_READS times KAS_WAIT_MS apart, for an aircraft slow to show
-   * it, while the aircraft is that Bonanza, see kasOn. A knob that may
-   * have clicked marks step byKnob, so that one that left it between,
-   * neither as it was nor as wanted, is read back as not taken, see
-   * readStep and CockpitSetup.recheck; only one that changed the
-   * preselector, as first set, is told in step's lines. live tells
-   * whether the set-up still runs: the knob stops once it doesn't. Never
-   * fails: what it did is read back.
+   * Sets the altitude preselector to step's want by its key event, read
+   * back at once and, where not as set, ALT_READS times more, ALT_WAIT_MS
+   * apart, see altitudeRead. One that moved it, but not to want, as an
+   * autopilot that takes the key event as one step towards it does, see
+   * AP_ALT_EVENT, its first maybe away from want, gets it again, and so
+   * on; one that didn't move it once more, as a key event the aircraft
+   * dropped may. It stops as set; once live doesn't tell the set-up
+   * still runs; at a key event refused or without an answer, see
+   * sendKey; at a second in a row that didn't move it; and after as many
+   * as the thousands between want and what the first left, and
+   * ALT_SETS_MORE more, ALT_SETS_MAX at most. Back at a value it had, as
+   * steps coarser than want's tolerance go back and forth around it,
+   * e.g. the G1000 NXi's of 50 m, it stops at the nearer of the last
+   * two, sent once more where it isn't there, which marks step near,
+   * taken as the aircraft has it, see takenLine; where those two aren't
+   * either side of want, it stops short. One that stopped short of want
+   * after it moved it, but for the set-up's end, marks step stepped,
+   * read back as not taken, see readStep and CockpitSetup.recheck. Logs
+   * what it sent where it sent more than one, or stopped after a move,
+   * as an error where it stopped short. Where the key event left the
+   * preselector as it was, the knob of Black Square's Bonanza's KAS 297B,
+   * which doesn't take it, see kasKnob, while the aircraft is that
+   * Bonanza, see kasOn. A knob that may have clicked marks step byKnob,
+   * so that one that left it between, neither as it was nor as wanted,
+   * is read back as not taken, see readStep and CockpitSetup.recheck;
+   * only one that changed the preselector, as first set, is told in
+   * step's lines. The knob stops once live doesn't tell the set-up still
+   * runs. Never fails: what it did is read back.
    * @param {SetupStep} step
    * @param {() => boolean} live
    */
   async function altitudeSet(step, live) {
     // Of this set only: set again, see recheck, the key event may take.
     step.byKnob = false;
-    const before = setupVar("alt");
-    await sendKey("K:AP_ALT_VAR_SET_ENGLISH", "number", step.want);
-    if (!kasOn()) {
-      return;
-    }
-    for (let i = 0; i < KAS_READS; i++) {
-      await sleep(KAS_WAIT_MS);
-      const moved = !sameSetupVar("alt", setupVar("alt"), before);
-      if (moved || !live() || !kasOn()) {
-        return;
+    step.near = undefined;
+    const from = setupVar("alt");
+    // What each key event that moved it left, to tell one it had.
+    /** @type {number[]} */
+    const seen = [];
+    let sends = 0;
+    let moves = 0;
+    let still = 0;
+    let most = 0;
+    let why = "";
+    let note = "";
+    let ended = false;
+    let knob = NaN;
+    for (;;) {
+      const before = setupVar("alt");
+      const took = await sendKey(AP_ALT_EVENT, "number", step.want);
+      sends++;
+      const now = await altitudeRead(before, step.want, live);
+      if (sameSetupVar("alt", now, step.want)) {
+        break;
+      }
+      if (sends === 1) {
+        const gap = Math.abs(step.want - now);
+        most = Math.min(
+          ALT_SETS_MAX,
+          (Number.isFinite(gap) ? Math.ceil(gap / 1000) : 0) + ALT_SETS_MORE,
+        );
+      }
+      // Not a value read as none, NaN.
+      const moved = Number.isFinite(now) && !sameSetupVar("alt", now, before);
+      const back = moved && seen.some((v) => sameSetupVar("alt", v, now));
+      const last = seen[seen.length - 1];
+      if (moved) {
+        moves++;
+        still = 0;
+        seen.push(now);
+      } else if (Number.isFinite(now) && live() && kasOn()) {
+        knob = now;
+        break;
+      }
+      if (!live()) {
+        ended = true;
+        why = "stopped, the set-up ended";
+      } else if (took === "late") {
+        why = "stopped, one got no answer";
+      } else if (!took) {
+        why = "stopped, one was refused";
+      } else if (!moved && ++still > 1) {
+        why = "stopped, 2 in a row didn't move it";
+      } else if (back) {
+        const near =
+          Math.abs(last - step.want) < Math.abs(now - step.want) ? last : now;
+        if ((last - step.want) * (now - step.want) < 0) {
+          if (!sameSetupVar("alt", near, now)) {
+            await sendKey(AP_ALT_EVENT, "number", step.want);
+            sends++;
+            await altitudeRead(now, step.want, live);
+          }
+          if (sameSetupVar("alt", setupVar("alt"), near)) {
+            step.near = near;
+            note = "the nearest of its steps to " + step.want;
+            break;
+          }
+        }
+        why = "stopped, it went back and forth";
+      } else if (sends >= most) {
+        why = "stopped, " + most + " sent";
+      }
+      if (why) {
+        break;
       }
     }
-    const now = setupVar("alt");
-    if (sameSetupVar("alt", now, step.want)) {
-      return;
+    // Short but for the set-up's end, e.g. a tap's set-up taking over.
+    const short = !!why && !ended;
+    step.stepped = short && moves > 0;
+    if (sends > 1 || (why && moves > 0)) {
+      altitudeLog(from, sends, moves, why || note, short);
     }
+    if (Number.isFinite(knob)) {
+      await altitudeKnob(step, knob, live);
+    }
+  }
+
+  /**
+   * The preselector, read at once after its key event, and, where neither
+   * as want nor moved from before, ALT_READS times more, ALT_WAIT_MS
+   * apart, see altitudeSet: once moved, not at once, so that the next key
+   * event comes no sooner. Not once live doesn't tell the set-up still
+   * runs.
+   * @param {number} before
+   * @param {number} want
+   * @param {() => boolean} live
+   */
+  async function altitudeRead(before, want, live) {
+    let now = setupVar("alt");
+    for (
+      let i = 0;
+      i < ALT_READS && !sameSetupVar("alt", now, want) && live();
+      i++
+    ) {
+      await sleep(ALT_WAIT_MS);
+      now = setupVar("alt");
+      if (!sameSetupVar("alt", now, before)) {
+        break;
+      }
+    }
+    return now;
+  }
+
+  /**
+   * Logs what altitudeSet sent, of the preselector at from first, sends
+   * key events, moves of which moved it, and why it stopped, as an error
+   * where short, e.g. "ALT 700 stepped by K:AP_ALT_VAR_SET_ENGLISH: 11 x,
+   * ALT now 4500".
+   * @param {number} from
+   * @param {number} sends
+   * @param {number} moves
+   * @param {string} why
+   * @param {boolean} short
+   */
+  function altitudeLog(from, sends, moves, why, short) {
+    console[short ? "error" : "log"](
+      "[SkyDemonConnect] cockpit set-up: ALT " +
+        Math.round(from) +
+        (moves > 0 ? " stepped by " : " unchanged by ") +
+        AP_ALT_EVENT +
+        ": " +
+        sends +
+        " x, ALT now " +
+        Math.round(setupVar("alt")) +
+        (why ? ": " + why : ""),
+    );
+  }
+
+  /**
+   * Sets the altitude preselector to step's want by the KAS 297B's knob,
+   * from now, which the key event left as it was, see altitudeSet.
+   * @param {SetupStep} step
+   * @param {number} now
+   * @param {() => boolean} live
+   */
+  async function altitudeKnob(step, now, live) {
     step.byKnob = (await kasKnob(now, step.want, live)) > 0;
     // Once read back, recheck says what it set again: see it.
     if (
@@ -5874,9 +6101,11 @@
    * What the aircraft holds of its autopilot's altitude, as the line of
    * one not taken, or changed meanwhile, adds it, see heldNote: the
    * indicated altitude, the preselectors of index 1 to 3, the slot the
-   * autopilot uses, and whether it and its altitude hold are on. Why an
-   * aircraft didn't take the key event, or changed what it set, e.g. the
-   * C182T's G1000 to 2,000 ft, is UNCONFIRMED: these tell it.
+   * autopilot uses, and whether it and its altitude hold are on. One
+   * that takes the key event as a step, e.g. the C182T's G1000 NXi, which
+   * stepped to 700 ft of 4,500, is sent it again, see altitudeSet; why
+   * another didn't take it, or changed what it set, is UNCONFIRMED: these
+   * tell it.
    */
   function altitudeHeld() {
     const number = (name, unit) => {
@@ -5945,7 +6174,7 @@
    * both in feet, by the aircraft's H events: the outer knob in 1000 ft,
    * the inner in 100 ft, the hundreds within the thousand from has, so
    * that none crosses a thousand, whether the selector carries it or
-   * not. The thousands are read back first, KAS_WAIT_MS after their last
+   * not. The thousands are read back first, ALT_WAIT_MS after their last
    * click, the hundreds turned only where the selector moved by them: one
    * that keeps its selection elsewhere gets no more. Stops once live
    * doesn't tell the set-up still runs, and at a click without an
@@ -6020,7 +6249,7 @@
         continue;
       }
       // As slow to show as the key event may be, see altitudeSet.
-      await sleep(KAS_WAIT_MS);
+      await sleep(ALT_WAIT_MS);
       if (!sameSetupVar("alt", setupVar("alt"), a + n * 1000)) {
         why =
           "the selector didn't move by " + n * 1000 + " ft: no hundreds turned";
@@ -6030,7 +6259,9 @@
     kasLog(
       "ALT " +
         Math.round(from) +
-        " unchanged by K:AP_ALT_VAR_SET_ENGLISH, its knob turned " +
+        " unchanged by " +
+        AP_ALT_EVENT +
+        ", its knob turned " +
         sent.join(", ") +
         (why ? ", " + why : "") +
         ": ALT now " +
@@ -6636,21 +6867,30 @@
    * aircraft held right before the set-up, by key, and returns the line
    * to tell of it. s.got: the value read; s.result: "set", also where the
    * aircraft rounded it to its own steps, see takenLine; "not" where it
-   * is as before, or where a KAS 297B's knob turned it, but not to want,
-   * see altitudeSet; else "", changed meanwhile, e.g. by a GTN that
-   * booted and put back a frequency it stored, its line saying so. s.shown
-   * is the line, with heldNote's after it where not taken. Each not set
-   * is set again by the recheck, see CockpitSetup.recheck.
+   * is as before, or where a KAS 297B's knob turned it, or the key
+   * event's steps moved it, but not to want, see altitudeSet; else "",
+   * changed meanwhile, e.g. by a GTN that booted and put back a frequency
+   * it stored, its line saying so. s.shown is the line, with heldNote's
+   * after it where not taken. Each not set is set again by the recheck,
+   * see CockpitSetup.recheck. got, what was read, see readBacks, else
+   * what the aircraft holds now.
    * @param {SetupStep} s
    * @param {Record<string, number>} before
+   * @param {number} [got]
    */
-  function readStep(s, before) {
-    const got = setupVar(s.key);
+  function readStep(s, before, got) {
+    if (got === undefined) {
+      got = setupVar(s.key);
+    }
     s.got = got;
     const taken = takenLine(s, got);
     if (taken) {
       s.result = "set";
-    } else if (s.byKnob || sameSetupVar(s.key, got, before[s.key])) {
+    } else if (
+      s.byKnob ||
+      s.stepped ||
+      sameSetupVar(s.key, got, before[s.key])
+    ) {
       s.result = "not";
     } else {
       s.result = "";
@@ -6665,9 +6905,10 @@
    * The line of step s, see readStep, where got, the value read, is as
    * set: also where the aircraft rounded it to its own steps, the one
    * nearest to what was set, then as it has it, e.g. "COM1 Delivery
-   * 121.855: EDDP's, of the sim's airport data (taken as 121.850)"; ""
-   * where it isn't. Also where the aircraft had that one already: taken,
-   * as it has it.
+   * 121.855: EDDP's, of the sim's airport data (taken as 121.850)", or
+   * an autopilot's altitude its steps went back and forth around, at the
+   * nearer of them, see altitudeSet; "" where it isn't. Also where the
+   * aircraft had that one already: taken, as it has it.
    * @param {SetupStep} s
    * @param {number} got
    */
@@ -6675,7 +6916,10 @@
     if (sameSetupVar(s.key, got, s.want)) {
       return s.line;
     }
-    if (roundedSetupVar(s.key, got, s.want)) {
+    if (
+      roundedSetupVar(s.key, got, s.want) ||
+      (s.near !== undefined && sameSetupVar(s.key, got, s.near))
+    ) {
       return s.line + " (taken as " + setupVarText(s.key, got) + ")";
     }
     return "";

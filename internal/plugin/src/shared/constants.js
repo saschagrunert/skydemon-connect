@@ -84,6 +84,10 @@
   const AP_STEP_FT = 100;
   const AP_VERIFY_MS = 2000;
   const AP_SET_MS = 10000;
+  // The set-up reads each value back AP_VERIFY_MS after its own set
+  // ended: those ended within this of a read back's start, well within
+  // AP_VERIFY_MS, share it, see readBacks.
+  const AP_READ_JOIN_MS = 250;
   // This long after the read back, the cockpit set-up reads each value it
   // set once more: an aircraft whose radios boot slower than the
   // avionics' power lasts, e.g. a TDS GTN, may put back its own a moment
@@ -96,21 +100,36 @@
   const SETUP_LATE_RECHECK_MS = 60000;
   // The preselector of index 1, which the key event sets without one.
   const AP_ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  // The preselector's key event, see altitudeSet. Some autopilots take
+  // it as one step towards the altitude: the G1000 NXi's, unless its
+  // panel.xml sets alt-sel-compat="false" or it announces a KAP 140, and
+  // the G3X Touch's, by 1000 ft where more than 999 ft away, else 100 ft,
+  // in metres, as the G1000 NXi's PFD may show the altitude, by 500 and
+  // 50 m; the first from the indicated altitude, while their selector
+  // isn't set since they loaded. After a step they drop another until
+  // they see the step's change, at most 250 ms.
+  const AP_ALT_EVENT = "K:AP_ALT_VAR_SET_ENGLISH";
+  // The cockpit set-up reads the preselector at once after its key event,
+  // and, where not as set, ALT_READS times more, ALT_WAIT_MS apart, for an
+  // aircraft slow to show it, and so that the next comes after a step's
+  // lock: one that moved it, but not as set, gets it again, see
+  // altitudeSet, at most as often as the thousands between the altitude
+  // and what the first left, and ALT_SETS_MORE more, ALT_SETS_MAX in all.
+  const ALT_READS = 3;
+  const ALT_WAIT_MS = 500;
+  const ALT_SETS_MORE = 12;
+  const ALT_SETS_MAX = 60;
   // Black Square's Bonanza's KAS 297B altitude selector doesn't take the
   // preselector's key event: the cockpit set-up turns its knob instead,
   // by the aircraft's H events, see kasKnob, which it acts on only in
   // that aircraft, whose TITLE matches each of KAS_TITLE, UNCONFIRMED:
   // its circuit, KAS_CIRCUIT, of other aircraft too, and a missing
   // L:var, KAS_TEST, reading 0, tell no aircraft; and only while that
-  // circuit is on and the self-test off. It reads the selector
-  // KAS_READS times, KAS_WAIT_MS apart, after the key event, turns at
-  // most KAS_MAX_TURNS clicks, KAS_TURN_MS apart, for the gauge to keep
-  // up.
+  // circuit is on and the self-test off. It turns at most KAS_MAX_TURNS
+  // clicks, KAS_TURN_MS apart, for the gauge to keep up.
   const KAS_TITLE = [/black\s*_?square/i, /bonanza/i];
   const KAS_CIRCUIT = "CIRCUIT ON:61";
   const KAS_TEST = "L:var_AutopilotTest";
-  const KAS_READS = 3;
-  const KAS_WAIT_MS = 500;
   const KAS_TURN_MS = 50;
   const KAS_MAX_TURNS = 50;
   // What the line of the autopilot's altitude adds, set by the knob.
