@@ -5813,6 +5813,85 @@ test("cockpit set-up: at the route's start, all at once, with one line on the MF
   assert.doesNotMatch(urls[1], /&setup=/);
 });
 
+/**
+ * NAV_FACILITIES with the names of names by ident, as MSFS has them.
+ * @param {Record<string, string>} names
+ */
+function namedNavaids(names) {
+  return NAV_FACILITIES.map((f) => {
+    const id = f.icao.substring(7).trim();
+    return names[id] ? Object.assign({}, f, { name: names[id] }) : f;
+  });
+}
+
+// The NAV and ADF lines name each station in full too: openAIP's name of
+// the point where it names that station by its ident, else MSFS's of it,
+// but none that is its ident again, of any case; the MFD's line by its
+// ident alone. INN is named by the sim's ident only, as SkyDemonConnect
+// names it by MSFS's list, DR by openAIP after another station, LEG by
+// openAIP by its ident.
+test("cockpit set-up: the NAV and ADF lines name the stations in full", async () => {
+  const g = await withCockpit(
+    {},
+    {
+      facilities: namedNavaids({
+        INN: "INNSBRUCK",
+        DR: "DREIEICH",
+        LEG: "LEGGEND",
+      }),
+    },
+  );
+  const points = NAV_ROUTE.points.slice();
+  const named = (i, name, ident, from) => {
+    points[i] = Object.assign({}, points[i], { name, ident, nameFrom: from });
+  };
+  named(1, "INN", "INN", "sim");
+  named(2, "OTHERS", "OTH", "openaip");
+  named(3, "Leg", "LEG", "openaip");
+  await pollFor(g, Object.assign({}, NAV_ROUTE, { points }));
+  const lines = setupLines(g).filter((l) => /^(NAV\d|ADF) standby/.test(l));
+  assert.deepEqual(lines, [
+    "NAV1 standby 115.00 INN (INNSBRUCK): the route's first VOR",
+    "NAV2 standby 112.30 LEG (LEGGEND): the route's second VOR",
+    "ADF standby 340.5 DR (DREIEICH): the route's first NDB",
+  ]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD",
+  );
+});
+
+// A long name is cut, so that the set-up's text keeps its last line,
+// without a space before the ellipsis.
+test("cockpit set-up: the NAV and ADF lines cut a long name", async () => {
+  const long = (name) => (name + " ").repeat(10).substring(0, 80);
+  const g = await withCockpit(
+    {},
+    {
+      facilities: namedNavaids({
+        INN: long("INNSBRUCK"),
+        DR: "DREIEICH FRANKFURT NDB",
+        LEG: long("LEGGEND"),
+      }),
+    },
+  );
+  await pollFor(g, NAV_ROUTE);
+  const lines = setupLines(g);
+  assert.ok(
+    lines.includes(
+      "NAV1 standby 115.00 INN (INNSBRUCK INNSBRUCK…): the route's first VOR",
+    ),
+    lines.join("\n"),
+  );
+  assert.ok(
+    lines.includes(
+      "ADF standby 340.5 DR (DREIEICH FRANKFURT…): the route's first NDB",
+    ),
+    lines.join("\n"),
+  );
+  assert.equal(lines[lines.length - 1], "QNH not set: no altimeter in the sim");
+});
+
 test("cockpit set-up: the MFD's line fits, shortened from the last part", () => {
   const { setupSummary } = plugin(
     {},

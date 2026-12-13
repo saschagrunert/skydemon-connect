@@ -9,7 +9,8 @@
    * see facilitiesOf. idents are those of the route's first answer, kept
    * for its ID as the G1000 keeps its own, also when names come later.
    * fromName and toName are openAIP's, GeoNames' or SkyDemon's name of
-   * the point in full, "" without, as the route has them now.
+   * the point in full, as the route has them now, else that of the sim's
+   * VOR or NDB it is, see fullName; "" without.
    * @param {ServerRoute} route
    * @param {any[]} facs
    * @param {(string | null)[] | null} [idents]
@@ -20,7 +21,7 @@
       facs[i] ? ident(facs[i]) : user(i) || position(route.points[i]);
     const pos = (i) => (user(i) ? position(route.points[i]) : "");
     const info = (i) => (facs[i] ? facilityInfo(facs[i]) : "");
-    const full = (i) => String(route.points[i].name || "");
+    const full = (i) => fullName(route.points[i], facs[i]);
     const legs = [];
     let nm = 0;
     /** @type {number | null} */
@@ -66,4 +67,22 @@
       sec: legs.length > 0 ? sec : null,
       fuel: legs.length > 0 ? fuel : null,
     };
+  }
+
+  /**
+   * A route's point p in full, fac the sim's facility of it, if any: the
+   * name SkyDemonConnect gave it, of openAIP, GeoNames or SkyDemon's user
+   * waypoints, else that of the sim's VOR or NDB it is, see navaidName,
+   * else the sim's ident it is named by, if any; "" without. Of a radio
+   * aid at the sim's VOR or NDB, the station's, see navaidFullName, as the
+   * cockpit set-up's lines name it: not openAIP's of another station.
+   * @param {ServerPoint} p
+   */
+  function fullName(p, fac) {
+    const name = String(p.name || "");
+    const sim = p.nameFrom === "sim" ? name : "";
+    if (String(p.type || "").toLowerCase() === "radioaid" && navaidOf(fac)) {
+      return navaidFullName(p, fac) || sim;
+    }
+    return (p.nameFrom !== "sim" && name) || navaidName(fac) || name;
   }

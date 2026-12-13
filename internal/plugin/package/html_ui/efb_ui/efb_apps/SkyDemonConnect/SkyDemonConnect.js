@@ -2815,6 +2815,88 @@
   function notFoundText(n, bare) {
     return (bare ? String(n) : count(n, "point")) + " not found yet";
   }
+
+  /** Whether names or idents a and b are the same, trimmed, of any case. */
+  function sameText(a, b) {
+    const norm = (n) =>
+      String(n || "")
+        .trim()
+        .toUpperCase();
+    return norm(a) === norm(b);
+  }
+
+  /** Whether fac is the sim's VOR or NDB. */
+  function navaidOf(fac) {
+    const type = icaoType(fac);
+    return !!fac && (type === "V" || type === "N");
+  }
+
+  /**
+   * The name of fac, the sim's VOR or NDB, as its facility has it, e.g.
+   * RODING of RDG: on one line, in the sim's own case, translated where
+   * it is a key of the sim's texts, "TT:…", as the avionics show it; ""
+   * for any other facility, none, a key without a text, and the ident
+   * again, e.g. an NDB named DR. A key is no name also where the sim's
+   * Utils, which translates it, isn't there, as it may not be in the EFB
+   * app's instrument: SkyDemonConnect has no name of it either, as MSFS's
+   * list of its VORs and NDBs, which names the points, has their idents
+   * only, see docs/names.md.
+   */
+  function navaidName(fac) {
+    if (!navaidOf(fac)) {
+      return "";
+    }
+    let name = String(fac.name || "");
+    if (name.startsWith("TT:")) {
+      name =
+        typeof Utils !== "undefined" && typeof Utils.Translate === "function"
+          ? String(Utils.Translate(name) || "")
+          : "";
+    }
+    name = name.replace(/\s+/g, " ").trim();
+    return name.startsWith("TT:") || sameText(name, ident(fac)) ? "" : name;
+  }
+
+  /**
+   * The name in full of the station fac, the sim's VOR or NDB at p, a
+   * point of a route: the name SkyDemonConnect gave p, e.g. openAIP's,
+   * where it names p by fac's ident, so that one of another station there
+   * isn't taken as fac's, or p has no ident, as a route of SkyDemon's own
+   * names its points, else MSFS's of fac, see navaidName; the first
+   * that isn't the ident again, "" without. The sim's name of p is its
+   * ident, so that MSFS's goes in its place.
+   * @param {ServerPoint | undefined} p
+   */
+  function navaidFullName(p, fac) {
+    const id = ident(fac);
+    const own =
+      p && (!p.ident || sameText(p.ident, id)) ? String(p.name || "") : "";
+    return [own, navaidName(fac)].find((n) => n && !sameText(n, id)) || "";
+  }
+
+  // The most characters of a station's name in the cockpit set-up's lines,
+  // see navaidText: their text for SkyDemonConnect drops the lines that
+  // don't fit, see setupDoneText, and the NAV and ADF lines come late.
+  const STATION_NAME_MAX = 20;
+
+  /**
+   * The VOR or NDB fac, the sim's facility of one of the points of w's
+   * route, as the cockpit set-up's lines name it: by its ident, and its
+   * name in full, see navaidFullName, e.g. "RDG (RODING)", one longer than
+   * STATION_NAME_MAX cut with an ellipsis; its ident alone without, e.g.
+   * "DR". The MFD's line keeps the ident.
+   * @param {SetupFor} w
+   */
+  function navaidText(w, fac) {
+    const id = ident(fac);
+    const at = w.fixes.indexOf(fac);
+    const p = at >= 0 ? w.route.points[at + 1] : undefined;
+    let name = navaidFullName(p, fac);
+    if (name.length > STATION_NAME_MAX) {
+      name = name.substring(0, STATION_NAME_MAX - 1).replace(/\s+$/, "") + "…";
+    }
+    return name ? id + " (" + name + ")" : id;
+  }
   // ---- end shared: names ----
 
   // ---- shared: cockpit ----
@@ -6949,7 +7031,8 @@
         return;
       }
       const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
-      const what = "NAV" + n + " standby " + navText(mhz) + " " + ident(fac);
+      const what =
+        "NAV" + n + " standby " + navText(mhz) + " " + navaidText(w, fac);
       steps.push({
         key: "nav" + n + "s",
         want: mhz,
@@ -6979,7 +7062,7 @@
       return;
     }
     const khz = Math.round(Number(ndb.freqMHz) * 10) / 10;
-    const what = "ADF standby " + adfText(khz) + " " + ident(ndb);
+    const what = "ADF standby " + adfText(khz) + " " + navaidText(w, ndb);
     steps.push({
       key: "adfs",
       want: khz,
@@ -7679,7 +7762,8 @@
    * see facilitiesOf. idents are those of the route's first answer, kept
    * for its ID as the G1000 keeps its own, also when names come later.
    * fromName and toName are openAIP's, GeoNames' or SkyDemon's name of
-   * the point in full, "" without, as the route has them now.
+   * the point in full, as the route has them now, else that of the sim's
+   * VOR or NDB it is, see fullName; "" without.
    * @param {ServerRoute} route
    * @param {any[]} facs
    * @param {(string | null)[] | null} [idents]
@@ -7690,7 +7774,7 @@
       facs[i] ? ident(facs[i]) : user(i) || position(route.points[i]);
     const pos = (i) => (user(i) ? position(route.points[i]) : "");
     const info = (i) => (facs[i] ? facilityInfo(facs[i]) : "");
-    const full = (i) => String(route.points[i].name || "");
+    const full = (i) => fullName(route.points[i], facs[i]);
     const legs = [];
     let nm = 0;
     /** @type {number | null} */
@@ -7736,6 +7820,24 @@
       sec: legs.length > 0 ? sec : null,
       fuel: legs.length > 0 ? fuel : null,
     };
+  }
+
+  /**
+   * A route's point p in full, fac the sim's facility of it, if any: the
+   * name SkyDemonConnect gave it, of openAIP, GeoNames or SkyDemon's user
+   * waypoints, else that of the sim's VOR or NDB it is, see navaidName,
+   * else the sim's ident it is named by, if any; "" without. Of a radio
+   * aid at the sim's VOR or NDB, the station's, see navaidFullName, as the
+   * cockpit set-up's lines name it: not openAIP's of another station.
+   * @param {ServerPoint} p
+   */
+  function fullName(p, fac) {
+    const name = String(p.name || "");
+    const sim = p.nameFrom === "sim" ? name : "";
+    if (String(p.type || "").toLowerCase() === "radioaid" && navaidOf(fac)) {
+      return navaidFullName(p, fac) || sim;
+    }
+    return (p.nameFrom !== "sim" && name) || navaidName(fac) || name;
   }
 
   // ---- shared: loads ----
@@ -14662,8 +14764,9 @@
 
   /**
    * A point of the log, as HTML: its name, and below it full, openAIP's,
-   * GeoNames' or SkyDemon's name of it in full, but where it is name,
-   * and pos or info if given,
+   * GeoNames' or SkyDemon's name of it in full, or MSFS's of the sim's
+   * VOR or NDB it is, see fullName, but where it is name, and pos or info
+   * if given,
    * its position or what facilityInfo shows. The position stays on one
    * line, after the name where the column has room, else below it.
    */

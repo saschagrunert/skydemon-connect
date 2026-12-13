@@ -117,7 +117,9 @@ EFB's window, which doesn't scroll sideways:
 
 The fuel's heading names the route's fuel unit, e.g. `Fuel (kg)`, or
 `Fuel (IG)` for imperial gallons, and the track's says `°T` where not
-every track is magnetic.
+every track is magnetic. The full name of the sim's VOR or NDB that
+openAIP doesn't name is MSFS's, e.g. `RODING` below `RDG`, see
+[Names from the sim's navigation data](names.md#names-from-the-sims-navigation-data).
 
 In detail:
 
@@ -652,7 +654,11 @@ It sets:
      departure not set: no airport at the route's start in the sim: none
      within 1 NM of it, nor EDDP by its code".
 3. **NAV and ADF:** NAV1's standby frequency to the route's first VOR,
-   NAV2's to its second, and the ADF's standby to its first NDB. Without
+   NAV2's to its second, and the ADF's standby to its first NDB, each
+   line with the station's ident and name, openAIP's, else MSFS's, e.g.
+   "NAV1 standby 114.70 RDG (RODING): the route's first VOR", see
+   [Names from the sim's navigation data](names.md#names-from-the-sims-navigation-data);
+   the MFD's line has the ident alone, e.g. `NAV RDG`. Without
    a VOR to tune, the NAV line says why of the route's radio aids, two
    and how many more, by their number from the departure, as the log
    counts them: e.g. "NAV not set: point 12 RDG: loaded as a user

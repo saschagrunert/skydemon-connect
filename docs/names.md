@@ -148,7 +148,10 @@ The name is the first source's above: openAIP's `MIKE 3` goes before the
 sim's `VP047`, so MSFS's flight plans name the point `M3`, after
 openAIP's `MIKE 3`, and the pilot log's second line shows `MIKE 3`,
 while the avionics and the GTN load the sim's `VP047`. The forms never
-take a name, only codes.
+take a name, only codes. A VOR or NDB of the sim's that openAIP doesn't
+name, e.g. without a key, shows MSFS's name of the station on the pilot
+log's second line and in the cockpit set-up's NAV and ADF lines, see
+[Names from the sim's navigation data](#names-from-the-sims-navigation-data).
 
 ## Names from openAIP
 
@@ -208,9 +211,11 @@ short, e.g. `NOVEMBER 1` becomes `N1`, `ECHO 2A` `E2A`, `Mühlwiese`
 `MUHLW`: words of the spelling alphabet become their letters only in a
 name of no others but numbers, and a number at the end of up to 3
 characters stays, e.g. `AUTOBAHN 2A` becomes `AUT2A`. The log lists
-each point named and how far openAIP's position was from SkyDemon's. The
-ICAO codes and the navaids' identifiers, not the idents made short, also
-go in [VATSIM's form](flight-plans.md#filing-on-vatsim) and
+each point named and how far openAIP's position was from SkyDemon's,
+and why openAIP names none of a radio aid, see
+[Points without a name](#points-without-a-name). The ICAO codes and the
+navaids' identifiers, not the idents made short, also go in
+[VATSIM's form](flight-plans.md#filing-on-vatsim) and
 [SimBrief's dispatch page](simbrief.md#planning-in-simbrief).
 
 In the G1000, the G3000 and the G3X Touch, a point the sim has no
@@ -327,7 +332,24 @@ the position; one with digits, e.g. a terminal waypoint's, doesn't.
 MSFS's list doesn't tell an IFR en-route waypoint from a terminal or a
 VFR one: one of those with five letters goes in as its ident too, which
 ATC may not know; check the route on the form. The EFB app's pilot log
-shows the ident below the point, without a credit.
+shows the ident below the point, without a credit, or a VOR's or NDB's
+name, see below.
+
+MSFS's list has no names of its VORs and NDBs, but the route plugin and
+the EFB app load each point's facility from MSFS, which has: of a point
+that is the sim's VOR or NDB and has no name from openAIP, the EFB app's
+pilot log shows the station's name below its ident, e.g. `RODING` below
+`RDG`, and the cockpit set-up's NAV and ADF lines name it after the
+ident, e.g. `NAV1 standby 114.70 RDG (RODING)`, in MSFS's own case,
+neither where it is the ident again. A name from openAIP goes first,
+as do GeoNames' and your user waypoints' in the pilot log, though those
+are never the sim's VOR or NDB; of a radio aid, only where openAIP names
+it by the station's ident, so that its name of another station there
+isn't taken as this one's. A name longer than 20 characters is cut in
+the NAV and ADF lines, e.g. `INNSBRUCK INNSBRUCK…`. These names aren't
+openAIP's, so they need no credit, and only these two show them: the
+avionics load the sim's VOR or NDB by its ident, and the MFD's line of
+the set-up has the ident alone.
 
 MSFS gives the lists some seconds after SkyDemonConnect connected, also
 in its main menu, where they may be only part of the world's: those are
@@ -551,3 +573,19 @@ that there is none, to tell how far off the point was, e.g.
 `route: point 6 (Unknown) has no name: nearest openAIP reporting point
 "X" 640 m away, nearest sim waypoint "Y" 1.2 km away`. openAIP's part
 is of the data kept only, and left out without a key.
+
+Of a radio aid, openAIP's part says why it names none there, also where
+the sim's VOR or NDB names the point by its ident, in one line a point:
+e.g.
+`route: point 12 (RadioAid) has no name from openAIP: no openAIP VOR or NDB within 0.25 NM, nearest openAIP navaid "RODING" (RDG) 740 m away`,
+or `only an openAIP DME or TACAN within 0.25 NM: "RODING" (RDG) 12 m
+away`, `openAIP's VOR or NDB 12 m away has no name`, `no openAIP VOR or
+NDB within 5 km`, `openAIP has no navaids of CZ fetched or kept`,
+`CZ left out of openAIP's, the route being in more than 10 countries`
+or `no country for openAIP, no airport of the sim being within 300 km`;
+a country of the point's whose navaids are missing or left out is told
+after the rest, e.g. `…; openAIP has no navaids of CZ fetched or kept`.
+As the rest, it is logged once a route, when every source first
+answered: names that come later, e.g. once a country's navaids came,
+log no line again, nor does the same route read again; another route
+does.
