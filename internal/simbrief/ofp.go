@@ -122,10 +122,9 @@ func refusedError(message string) error {
 }
 
 // apiOFP is the part of an OFP that is used, of the many sections, e.g.
-// also weather, NOTAMs, the fuel and the weights, which are left alone:
-// the route is loaded with its aircraft's defaults in SkyDemon. CONFIRMED:
-// SimBrief makes its JSON from its XML, so numbers come as strings, and an
-// empty value as {}: see number and text. Unused, e.g.: general.route and
+// also weather and NOTAMs, which are left alone. CONFIRMED: SimBrief
+// makes its JSON from its XML, so numbers come as strings, and an empty
+// value as {}: see number and text. Unused, e.g.: general.route and
 // atc.route, aircraft's name, and the fixes' stage. A SID's or STAR's
 // fixes, CONFIRMED wpts, flagged with is_sid_star "1" or reached via its
 // name, are left out of an IFR route but the SID's last, see procedures,
@@ -135,6 +134,9 @@ type apiOFP struct {
 
 	Params struct {
 		RequestID text `json:"request_id"`
+		// Units are the fuel's and the weights', "kgs" or "lbs",
+		// CONFIRMED kgs.
+		Units text `json:"units"`
 		// TimeGenerated is when SimBrief made the OFP, in seconds since
 		// 1970 (Unix time), UNCONFIRMED: as SimBrief's examples have it.
 		TimeGenerated number `json:"time_generated"`
@@ -146,6 +148,13 @@ type apiOFP struct {
 		SchedOut number `json:"sched_out"`
 		SchedOff number `json:"sched_off"`
 	} `json:"times"`
+	// Fuel's plan_ramp is the block fuel planned, and plan_landing the
+	// fuel left on landing at the destination, in Units, UNCONFIRMED.
+	Fuel struct {
+		PlanRamp    number `json:"plan_ramp"`
+		PlanLanding number `json:"plan_landing"`
+	} `json:"fuel"`
+	Weights     apiWeights `json:"weights"`
 	Origin      apiAirport `json:"origin"`
 	Destination apiAirport `json:"destination"`
 	// Alternate is the destination's alternate, UNCONFIRMED: an airport
@@ -186,6 +195,19 @@ type apiOFP struct {
 	Navlog struct {
 		Fixes fixes `json:"fix"`
 	} `json:"navlog"`
+}
+
+// apiWeights are the payload planned, in the OFP's units, UNCONFIRMED:
+// pax_count passengers, pax_weight each, and cargo, the bags and freight
+// together, which payload, if given, is the sum of; oew is the
+// aircraft's empty weight, which a GA airframe's plan was seen to give
+// without the pilot, its one passenger the pilot, see crewInOEW.
+type apiWeights struct {
+	OEW       number `json:"oew"`
+	PaxCount  number `json:"pax_count"`
+	PaxWeight number `json:"pax_weight"`
+	Cargo     number `json:"cargo"`
+	Payload   number `json:"payload"`
 }
 
 // apiAirport is the origin or the destination. CONFIRMED: their
@@ -532,6 +554,7 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	p.CruiseKt = cruiseKt(ofp.General.CruiseTAS)
 	p.Generated = generated(ofp.Params.TimeGenerated)
 	p.Departure = departure(ofp)
+	loadsOf(p, ofp)
 	alternateOf(p, ofp, destination)
 	p.Read = asRead(ofp, p)
 
@@ -649,15 +672,17 @@ func alternateRoute(ofp *apiOFP, destination Point, vfr bool) (*Alternate, error
 }
 
 // maxRead bounds asRead's line.
-const maxRead = 600
+const maxRead = 800
 
-// asRead is what the procedures, cruise, age, departure and alternate of
-// p were made of, the OFP's fields as read, by their names, "-" for one
-// not given, for the log, so that the pilot can compare them with
-// SimBrief's plan: on one line, at most maxRead characters, without the
-// SimBrief user, which the OFP's fields used don't hold.
+// asRead is what the fuel, payload, procedures, cruise, age, departure
+// and alternate of p were made of, the OFP's fields as read, by their
+// names, "-" for one not given, for the log, so that the pilot can
+// compare them with SimBrief's plan: on one line, at most maxRead
+// characters, without the SimBrief user, which the OFP's fields used
+// don't hold.
 func asRead(ofp *apiOFP, p *Plan) string {
 	proc := p.Procedures
+	w := ofp.Weights
 
 	parts := []string{
 		"initial_altitude " + numText(ofp.General.InitialAltitude) + " ft, trans_alt " +
@@ -669,6 +694,13 @@ func asRead(ofp *apiOFP, p *Plan) string {
 		"SID " + orNone(proc.SID) + " runway " + orNone(proc.Runway) + ", STAR " +
 			orNone(proc.STAR) + " via " + orNone(proc.Via),
 		alternateRead(ofp, p),
+		// Last, so that the cap cuts them rather than the alternate's.
+		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),
+		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + ", plan_landing " +
+			numText(ofp.Fuel.PlanLanding) + " (in units)",
+		"weights oew " + numText(w.OEW) + ", pax_count " + numText(w.PaxCount) +
+			", pax_weight " + numText(w.PaxWeight) + ", cargo " + numText(w.Cargo) +
+			", payload " + numText(w.Payload) + " (in units)",
 	}
 
 	return oneLine(strings.Join(parts, "; "), maxRead)

@@ -61,7 +61,7 @@ func TestSimBrief(t *testing.T) {
 	}
 
 	want := "https://dispatch.simbrief.com/options/custom?orig=EDDK&dest=EDDK&type=DA40" +
-		"&reg=D-EHYL&callsign=DEHYL&pax=0&fl=2300&flightrules=v&date=28NOV26&deph=12&depm=25" +
+		"&reg=D-EHYL&callsign=DEHYL&pax=1&fl=2300&flightrules=v&date=28NOV26&deph=12&depm=25" +
 		"&route=EDKB+DCT+503338N0071029E+DCT+503630N0064509E+DCT+504050N0063547E" +
 		"+DCT+504137N0062505E+DCT+NVO"
 
@@ -436,8 +436,9 @@ func TestMixedRulesAreIFR(t *testing.T) {
 
 // SimBrief gets SkyDemon's registration, as it has it, in capitals, if it
 // is one: letters and digits, of a flight plan's 7 at most, with at most
-// two dashes between them; and the passengers the route's weight and balance
-// seats besides the pilot, also none, but not without seats.
+// two dashes between them; and those the route's weight and balance
+// seats, the pilot among them, the pilot alone too, but not without
+// seats: without the pilot, those besides.
 func TestSimBriefRegistrationPassengers(t *testing.T) {
 	t.Parallel()
 
@@ -449,7 +450,7 @@ func TestSimBriefRegistrationPassengers(t *testing.T) {
 		loads              []route.Load
 		reg, pax           string
 	}{
-		{"solo", "D-EHYL", r.Loads, "D-EHYL", "0"},
+		{"solo", "D-EHYL", r.Loads, "D-EHYL", "1"},
 		{"lower case, spaces", " n123ab ", nil, "N123AB", ""},
 		{"no seats", "D-EHYL", []route.Load{{Name: "Main", Fuel: true, Amount: 70}}, "D-EHYL", ""},
 		{"two passengers", "G-ABCD", []route.Load{
@@ -458,7 +459,10 @@ func TestSimBriefRegistrationPassengers(t *testing.T) {
 			{Name: "Front Passenger", Amount: 70},
 			{Name: "Rear seats", Amount: 75},
 			{Name: "Baggage", Amount: 20},
-		}, "G-ABCD", "2"},
+		}, "G-ABCD", "3"},
+		{"no one in the pilot's seat", "G-ABCD", []route.Load{
+			{Name: "Pilot"}, {Name: "Front Passenger", Amount: 70},
+		}, "G-ABCD", "1"},
 		{"seven letters and digits", "D-EABCDE", nil, "D-EABCDE", ""},
 		{"eight", "D-EABCDEF", nil, "", ""},
 		{"a dash first", "-DEXXX", nil, "", ""},

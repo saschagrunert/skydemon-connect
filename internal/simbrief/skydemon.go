@@ -14,6 +14,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 const (
@@ -30,17 +31,24 @@ const (
 // none, from p's first point at its cruise altitude, a flight level or
 // not, each leg at it too, an IFR plan as SkyDemon's IFR+VFR, with p's
 // cruise profile, if any, see PickCruise, and its departure time. Its
-// weight and balance and planned fuel are a's defaults, see
-// flightplan.Aircraft.Defaults, as SkyDemon loads the aircraft for a
-// route planned in it, not SimBrief's fuel and payload; without a, none
-// is written. p's alternate, if any, is a second route after it, from
-// the destination, as SkyDemon saves a plan of several flights, at its
-// own cruise altitude, with its own cruise profile and the same
-// defaults, without a time; the route server hands out the first at the
-// departure. See flightplan.FormatRoutes for what of it is CONFIRMED to
-// open in SkyDemon.
+// weight and balance and planned fuel are SimBrief's block fuel and
+// payload, in a's tanks and on its seats and baggage points, else a's
+// defaults, see Loads; without a, none is written. p's alternate, if
+// any, is a second route after it, from the destination, as SkyDemon
+// saves a plan of several flights, at its own cruise altitude, with its
+// own cruise profile and the same payload, with SimBrief's fuel at the
+// destination, see AlternateLoads, without a time; the route server
+// hands out the first at the departure. See
+// flightplan.FormatRoutes for what of it is CONFIRMED to open in
+// SkyDemon.
 func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
-	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, p.Cruise.Profile)
+	var loads, altLoads []route.Load
+	if a != nil {
+		loads, _ = Loads(p, a)
+		altLoads, _ = AlternateLoads(p, a)
+	}
+
+	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, loads, p.Cruise.Profile)
 	main.Departure = p.Departure
 
 	if p.Alternate == nil {
@@ -48,19 +56,21 @@ func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
 	}
 
 	alt := p.Alternate
-	second := routeOf(alt.Points, alt.LevelFt, alt.FlightLevel, p.VFR, a, alt.Cruise.Profile)
+	second := routeOf(alt.Points, alt.LevelFt, alt.FlightLevel, p.VFR, a, altLoads,
+		alt.Cruise.Profile)
 
 	return flightplan.FormatRoutes(&main, &second)
 }
 
 // routeOf is a route of points, from the first at levelFt, a flight
 // level or not, each leg at it too, VFR or not, for aircraft a, nil for
-// none, loaded by its defaults, at its cruise profile, "" for none.
+// none, loaded as loads has it, at its cruise profile, "" for none.
 func routeOf(
 	points []Point,
 	levelFt int,
 	atFlightLevel, vfr bool,
 	a *flightplan.Aircraft,
+	loads []route.Load,
 	cruise string,
 ) flightplan.Route {
 	r := flightplan.Route{
@@ -73,7 +83,7 @@ func routeOf(
 	}
 
 	if a != nil {
-		r.Aircraft, r.Loads = a.Aircraft, slices.Clone(a.Defaults)
+		r.Aircraft, r.Loads = a.Aircraft, slices.Clone(loads)
 	}
 
 	for i, pt := range points {

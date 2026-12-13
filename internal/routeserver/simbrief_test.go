@@ -98,7 +98,7 @@ func TestSimBriefOpens(t *testing.T) {
 		if rec.Code != http.StatusNoContent || browser.count() != 1 ||
 			!strings.HasPrefix(browser.opened[0], forms.SimBriefURL+"?orig=EDDP&") ||
 			!strings.Contains(browser.opened[0],
-				"&type=DA40&reg=D-EXXX&callsign=DEXXX&pax=0&fl=2000&") {
+				"&type=DA40&reg=D-EXXX&callsign=DEXXX&pax=1&fl=2000&") {
 			t.Fatalf("%d, opened %v", rec.Code, browser.opened)
 		}
 

@@ -122,6 +122,11 @@ var (
 	errTestPosition = errors.New("no valid position")
 )
 
+// testDefaultsText tells of the loads of testSimBriefPlan, for SkyDemon's
+// aircraft: its defaults, as the plan gives no fuel nor payload.
+const testDefaultsText = " Fuel and payload: SkyDemon's defaults, as SimBrief's plan gives " +
+	"neither."
+
 // testNoAircraftText follows the saved text of testSimBriefPlan without
 // SkyDemon's aircraft of its registration: its SID, and that it has none.
 const testNoAircraftText = " SID NVO1A (runway 14L)." + noAircraftText
@@ -202,8 +207,9 @@ func TestSimBriefImportFails(t *testing.T) {
 }
 
 // The plan goes into SkyDemon's routes, for SkyDemon's aircraft of its
-// registration, its weight and balance the aircraft's defaults, as
-// SkyDemon loads it for a new route, and the tray says where.
+// registration, its weight and balance the aircraft's defaults, as the
+// plan gives no fuel nor payload, as SkyDemon loads it for a new route,
+// and the tray says where.
 func TestSimBriefImport(t *testing.T) {
 	t.Parallel()
 
@@ -239,7 +245,8 @@ func TestSimBriefImport(t *testing.T) {
 	// airspeed.
 	want := "Saved SimBrief's plan EDDK–EDLN as SimBrief.flightplan in SkyDemon's " +
 		"Routes folder: open it in SkyDemon. SID NVO1A (runway 14L). " +
-		"Cruise profile: 65 %, 115 kt at 3,500 ft, closest to SimBrief's 115 kt." + servedText
+		"Cruise profile: 65 %, 115 kt at 3,500 ft, closest to SimBrief's 115 kt." +
+		testDefaultsText + servedText
 
 	text, isErr := s.now(t.Context())
 	if isErr || text != want {
@@ -299,7 +306,7 @@ func TestSimBriefImport(t *testing.T) {
 
 	text, isErr = s.now(t.Context())
 	if want := "Cruise profile: 55 %, 108 kt at 3,500 ft, as your newest route with " +
-		"Diamond DA40D (D-EXXX)." +
+		"Diamond DA40D (D-EXXX)." + testDefaultsText +
 		servedText; isErr || !strings.HasSuffix(text, want) ||
 		!strings.Contains(out.String(), "simbrief: the newest route with that aircraft, "+
 			mine+`, names cruise profile "55 %"`+"\n") {
@@ -322,9 +329,138 @@ func TestSimBriefImport(t *testing.T) {
 	}
 
 	text, isErr = s.now(t.Context())
-	if want := "open it in SkyDemon. SID NVO1A (runway 14L)."; isErr ||
+	if want := "open it in SkyDemon. SID NVO1A (runway 14L)." + testDefaultsText; isErr ||
 		!strings.HasSuffix(text, want+servedText) {
 		t.Errorf("no cruise profiles: %q, want %q", text, want)
+	}
+}
+
+// SimBrief's fuel and payload go into the route's weight and balance, in
+// litres by the fuel's density, its first passenger the pilot, as its
+// empty weight is SkyDemon's, without the crew, and the tray and the log
+// say so.
+func TestSimBriefImportLoads(t *testing.T) {
+	t.Parallel()
+
+	var withAlternate atomic.Bool
+
+	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := testSimBriefPlan()
+		p.Fuel = simbrief.Fuel{Kg: 50.4, Known: true}
+		p.Payload = simbrief.Payload{
+			Passengers: 2, PassengerKg: 80, CargoKg: 15, OEWKg: 760.4, Known: true,
+			OEWKnown: true,
+		}
+
+		if withAlternate.Load() {
+			p.Alternate = &simbrief.Alternate{
+				Ident: "EDDL", LevelFt: 3000,
+				Points: []simbrief.Point{
+					p.Points[len(p.Points)-1],
+					{Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome"},
+				},
+			}
+			p.LandingFuel = simbrief.Fuel{Kg: 42, Known: true}
+		}
+
+		return p, nil
+	})
+
+	aircraft := filepath.Join(filepath.Dir(routes), "Aircraft")
+
+	err := os.MkdirAll(aircraft, 0o700)
+	if err == nil {
+		err = os.MkdirAll(routes, 0o700)
+	}
+
+	if err == nil {
+		err = os.WriteFile(filepath.Join(aircraft, "Diamond DA40D (D-EXXX).aircraft"),
+			[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" Type="DA40" `+
+				`FuelType="MoDiesel" FuelMeasurementType="Volume" EmptyWeight="760">`+
+				`<LoadingPoints>`+
+				`<FuelLoadingPoint Name="Main Fuel Tank" Capacity="77" Unusable="3" `+
+				`DefaultValue="74" />`+
+				`<LoadingPoint Name="Pilot" DefaultValue="90" />`+
+				`<LoadingPoint Name="Front Passenger" />`+
+				`<LoadingPoint Name="Baggage" DefaultValue="5" /></LoadingPoints></Aircraft>`),
+			0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 50.4 kg of diesel at 0.84 kg/L, and the tank's unusable fuel.
+	want := " SID NVO1A (runway 14L). Fuel and payload from SimBrief: 50.4 kg (60 L) plus " +
+		"its 3 L unusable, 2 passengers of 80 kg, the pilot among them, 15 kg of baggage."
+
+	text, isErr := s.now(t.Context())
+	if isErr || !strings.HasSuffix(text, want+servedText) ||
+		!strings.Contains(out.String(), want+"\n") {
+		t.Fatalf("%q, %v; log %s", text, isErr, out.String())
+	}
+
+	f, err := os.Open(filepath.Join(routes, "SimBrief.flightplan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plans, _, err := flightplan.ParseRoutes(f, os.DirFS(aircraft))
+	_ = f.Close()
+
+	if err != nil || len(plans) != 1 || !slices.Equal(plans[0].Loads, []route.Load{
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 63},
+		{Name: "Pilot", Amount: 80},
+		{Name: "Front Passenger", Amount: 80},
+		{Name: "Baggage", Amount: 15},
+	}) || strings.Contains(out.String(), "PlannedFuel") {
+		t.Errorf("routes %+v, %v", plans, err)
+	}
+
+	// Of tanks that hold different amounts, the log says PlannedFuel is
+	// the first's, of the route and of its alternate, of 50 L; the box
+	// doesn't.
+	withAlternate.Store(true)
+
+	err = os.WriteFile(filepath.Join(aircraft, "Diamond DA40D (D-EXXX).aircraft"),
+		[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" Type="DA40" `+
+			`FuelType="MoDiesel" FuelMeasurementType="Volume" EmptyWeight="760">`+
+			`<LoadingPoints><FuelLoadingPoint Name="Main Tank" Capacity="40" />`+
+			`<FuelLoadingPoint Name="Aux Tank" Capacity="40" />`+
+			`<LoadingPoint Name="Pilot" DefaultValue="90" /></LoadingPoints></Aircraft>`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr = s.now(t.Context())
+	if isErr || strings.Contains(text, "PlannedFuel") || !strings.Contains(out.String(),
+		"simbrief: the route's weight and balance: the tanks hold different amounts, so "+
+			"PlannedFuel is the first tank's, 40: how SkyDemon takes that is UNCONFIRMED\n") ||
+		!strings.Contains(out.String(), "simbrief: the alternate's weight and balance: the "+
+			"tanks hold different amounts, so PlannedFuel is the first tank's, 40: how "+
+			"SkyDemon takes that is UNCONFIRMED\n") {
+		t.Errorf("tanks apart: %q; log %s", text, out)
+	}
+
+	// Of tanks alike, the alternate's, 25 L each, isn't logged; the
+	// route's, 25 and 35 L, is.
+	alternates := strings.Count(out.String(), "alternate's weight and balance")
+	routesLogged := strings.Count(out.String(), "route's weight and balance")
+
+	err = os.WriteFile(filepath.Join(aircraft, "Diamond DA40D (D-EXXX).aircraft"),
+		[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" Type="DA40" `+
+			`FuelType="MoDiesel" FuelMeasurementType="Volume" EmptyWeight="760">`+
+			`<LoadingPoints><FuelLoadingPoint Name="Main Tank" Capacity="25" />`+
+			`<FuelLoadingPoint Name="Aux Tank" Capacity="40" />`+
+			`<LoadingPoint Name="Pilot" DefaultValue="90" /></LoadingPoints></Aircraft>`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = s.now(t.Context())
+	if strings.Count(out.String(), "alternate's weight and balance") != alternates ||
+		strings.Count(out.String(), "route's weight and balance") != routesLogged+1 {
+		t.Errorf("alternate alike: log %s", out)
 	}
 }
 
@@ -434,7 +570,7 @@ func TestSimBriefImportAircraftType(t *testing.T) {
 
 	text, isErr := imp.s.now(t.Context())
 	if want := " SID NVO1A (runway 14L). Cruise profile: Fast, 140 kt at 3,500 ft, closest " +
-		"to SimBrief's 135 kt." + servedText; isErr || !strings.HasSuffix(text, want) {
+		"to SimBrief's 135 kt." + testDefaultsText + servedText; isErr || !strings.HasSuffix(text, want) {
 		t.Errorf("the C182: %q, want %q", text, want)
 	}
 
@@ -459,7 +595,7 @@ func TestSimBriefImportAircraftType(t *testing.T) {
 	if want := " SID NVO1A (runway 14L). The route has SkyDemon's Beechcraft Bonanza, the " +
 		"first of its 2 aircraft of D-EGRU, as SimBrief's plan gives no type: pick yours in " +
 		"SkyDemon if it isn't. Cruise profile: Slow, 150 kt at 3,500 ft, as your newest " +
-		"route with Beechcraft Bonanza (D-EGRU)." + servedText; isErr ||
+		"route with Beechcraft Bonanza (D-EGRU)." + testDefaultsText + servedText; isErr ||
 		!strings.HasSuffix(text, want) {
 		t.Errorf("no type: %q, want %q", text, want)
 	}
@@ -1515,6 +1651,8 @@ func TestSimBriefImportAlternate(t *testing.T) {
 			},
 		}
 		p.Read = "units kgs; alternate EDDL"
+		p.Fuel = simbrief.Fuel{Kg: 84, Known: true}
+		p.LandingFuel = simbrief.Fuel{Kg: 42, Known: true}
 
 		return p, nil
 	})
@@ -1551,7 +1689,8 @@ func TestSimBriefImportAlternate(t *testing.T) {
 	}
 
 	// With SkyDemon's aircraft, the alternate has its own cruise profile,
-	// and neither route a weight and balance.
+	// and SimBrief's fuel at the destination; both SkyDemon's payload, as
+	// the plan gives none.
 	aircraft := filepath.Join(filepath.Dir(routes), "Aircraft")
 
 	err = os.MkdirAll(aircraft, 0o700)
@@ -1572,8 +1711,11 @@ func TestSimBriefImportAlternate(t *testing.T) {
 	// Its cruise profile at its own level: 110 KIAS at 3000 ft are 117
 	// KTAS.
 	text, isErr = s.now(t.Context())
-	if isErr || !strings.HasSuffix(text, " The alternate's cruise profile: Cruise, 117 kt at "+
-		"3,000 ft."+servedText) {
+	if isErr || !strings.HasSuffix(text, " Fuel from SimBrief: 84 kg (100 L). Payload: "+
+		"SkyDemon's defaults, as SimBrief's plan gives no payload. The alternate EDDL is its "+
+		"second route, from EDLN. The alternate's cruise profile: Cruise, 117 kt at "+
+		"3,000 ft. The alternate's route has SimBrief's fuel at the destination: 42 kg "+
+		"(50 L)."+servedText) {
 		t.Fatalf("with the aircraft: %q", text)
 	}
 
@@ -1585,11 +1727,13 @@ func TestSimBriefImportAlternate(t *testing.T) {
 	plans, _, err = flightplan.ParseRoutes(f, os.DirFS(aircraft))
 	_ = f.Close()
 
-	defaults := []route.Load{
-		{Name: "Main Fuel Tank", Fuel: true, Amount: 74}, {Name: "Pilot", Amount: 80},
+	loads := []route.Load{
+		{Name: "Main Fuel Tank", Fuel: true, Amount: 100}, {Name: "Pilot", Amount: 80},
 	}
-	if err != nil || len(plans) != 2 || !slices.Equal(plans[0].Loads, defaults) ||
-		!slices.Equal(plans[1].Loads, defaults) || plans[0].CruiseProfile != "Cruise" ||
+	if err != nil || len(plans) != 2 || !slices.Equal(plans[0].Loads, loads) ||
+		!slices.Equal(plans[1].Loads, []route.Load{
+			{Name: "Main Fuel Tank", Fuel: true, Amount: 50}, {Name: "Pilot", Amount: 80},
+		}) || plans[0].CruiseProfile != "Cruise" ||
 		plans[1].CruiseProfile != "Cruise" {
 		t.Errorf("with the aircraft: %+v, %v", plans, err)
 	}

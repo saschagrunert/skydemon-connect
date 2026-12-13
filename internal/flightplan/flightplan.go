@@ -226,8 +226,9 @@ type aircraftDoc struct {
 
 // loadingPointDoc is one of an aircraft's loading points: a tank, a
 // FuelLoadingPoint, with what it holds and the part of it that can't be
-// used, in the fuel's unit, or a place for payload, in kg; DefaultValue
-// is what SkyDemon puts there for a new route.
+// used, in the fuel's unit, or a place for payload, in kg, with what it
+// holds, UNCONFIRMED, see Aircraft.Capacities; DefaultValue is what
+// SkyDemon puts there for a new route.
 type loadingPointDoc struct {
 	XMLName      xml.Name
 	Name         string `xml:"Name,attr"`

@@ -17,15 +17,15 @@ const emptySeatKg = 1
 const passengerKg = 79
 
 // Passengers is how many passengers a route's weight and balance, loads,
-// seats, besides the pilot, for SimBrief's dispatch page, and whether it
-// tells: not without seats, a tank and a loading point of no kind being
-// none, see SeatKind. The seats are told apart by their names, as the
-// EFB app's Load tells them, the pilot's as payloadPoints has it, each
-// other seat holding emptySeatKg or more one passenger. A row of
-// seats, see SeatRow, holds as many as its weight is of passengerKg each,
-// one at least, but not more than it seats; the front row the pilot sits
-// in the others besides the pilot, the second over 138 kg, see
-// pilotRowSlack.
+// seats, besides the pilot, for SimBrief's dispatch page, see Aboard,
+// and whether it tells: not without seats, a tank and a loading point of
+// no kind being none, see SeatKind. The seats are told apart by their
+// names, as the EFB app's Load tells them, the pilot's as payloadPoints
+// has it, each other seat holding emptySeatKg or more one passenger. A
+// row of seats, see SeatRow, holds as many as its weight is of
+// passengerKg each, one at least, but not more than it seats; the front
+// row the pilot sits in the others besides the pilot, the second over
+// 138 kg, see pilotRowSlack.
 func Passengers(loads []route.Load) (int, bool) {
 	seats, pilot := payloadPoints(loads)
 	if len(seats) == 0 && pilot < 0 {
@@ -36,6 +36,25 @@ func Passengers(loads []route.Load) (int, bool) {
 
 	for _, st := range seats {
 		n += seated(st, loads[st.index].Amount)
+	}
+
+	return n, true
+}
+
+// Aboard is how many a route's weight and balance, loads, seats, the
+// pilot among them, for SimBrief's dispatch page, and whether it tells,
+// see Passengers: one more than Passengers where the pilot's seat, see
+// payloadPoints, holds someone, emptySeatKg or more, as SimBrief's GA
+// airframes count the pilot as a passenger, their empty weight without
+// the crew, which an import reads back so, see crewInOEW.
+func Aboard(loads []route.Load) (int, bool) {
+	n, ok := Passengers(loads)
+	if !ok {
+		return 0, false
+	}
+
+	if _, pilot := payloadPoints(loads); pilot >= 0 && loads[pilot].Amount >= emptySeatKg {
+		n++
 	}
 
 	return n, true
@@ -103,10 +122,12 @@ func payloadPoints(loads []route.Load) ([]seatSlot, int) {
 
 // seatKinds are an aircraft's seats by kind: the pilot's own seat, -1
 // for none, the other front seats, the front rows, and the rest of the
-// seats and rows, each in its order.
+// seats and rows, each in its order; and the indices of its baggage
+// points, its holds, in their order.
 type seatKinds struct {
 	pilot              int
 	fronts, rows, rest []seatSlot
+	holds              []int
 }
 
 // sortSeats are the seats of loads by kind, see payloadPoints.
@@ -132,12 +153,13 @@ func sortSeats(loads []route.Load) seatKinds {
 }
 
 // add notes the load i of the name, of loads whose first row is behind
-// or not, by its kind: a hold is none.
+// or not, by its kind.
 func (k *seatKinds) add(i int, name string, behind bool) {
 	kind, row := SeatKind(name, behind), SeatRow(name, behind)
 
 	switch {
 	case kind == KindBaggage:
+		k.holds = append(k.holds, i)
 	case row == RowFront:
 		k.rows = append(k.rows, seatSlot{index: i, room: rowSeats(name)})
 	case row == RowRear:

@@ -111,9 +111,9 @@ type Plan struct {
 	// "" without one or for one that isn't letters, digits and dashes,
 	// for SimBrief.
 	Registration string
-	// Passengers are those the route's weight and balance seats, besides
-	// the pilot, with PassengersKnown, for SimBrief: see
-	// simbrief.Passengers.
+	// Passengers are those the route's weight and balance seats, the
+	// pilot among them, with PassengersKnown, for SimBrief: see
+	// simbrief.Aboard.
 	Passengers      int
 	PassengersKnown bool
 }
@@ -192,7 +192,7 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		Registration: registration(r.Aircraft.Registration),
 	}
 
-	p.Passengers, p.PassengersKnown = simbrief.Passengers(r.Loads)
+	p.Passengers, p.PassengersKnown = simbrief.Aboard(r.Loads)
 
 	p.Equipment, p.Transponder = equipment(r.Equipment)
 

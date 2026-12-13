@@ -515,11 +515,11 @@ type saved struct {
 // save writes plan into SkyDemon's routes folder dir, as
 // simbrief.FileName, for its aircraft in SkyDemon, with the cruise profile
 // of the pilot's newest route with it, looked for within ctx, else the
-// one closest to SimBrief's, and its alternate, and returns what to tell: the plan and
-// the file, the SID and STAR left out, the cruise profile, and the
-// alternate. SimBrief's fuel and payload aren't taken: SkyDemon loads the
-// aircraft's defaults, as for a route planned in it. It also returns the
-// file's name and the notes, see saved.
+// one closest to SimBrief's, SimBrief's fuel and payload, see
+// simbrief.Loads, and its alternate, and returns what to tell: the plan
+// and the file, the SID and STAR left out, the cruise profile, the fuel
+// and payload, and the alternate. It also returns the file's name and
+// the notes, see saved.
 func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) (saved, bool) {
 	done, isErr := s.write(dir, plan, s.prepare(ctx, dir, plan))
 	if isErr {
@@ -530,8 +530,8 @@ func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) (sav
 }
 
 // prepared is what save writes a plan with, see prepare: the aircraft in
-// SkyDemon, nil for none, with its loading defaults, the notes, and the
-// aircraft as the log names it.
+// SkyDemon, nil for none, the notes, and the aircraft as the log names
+// it.
 type prepared struct {
 	ref             *flightplan.Aircraft
 	notes, aircraft string
@@ -562,6 +562,13 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 			notes += " " + cruise
 		}
 
+		loads, text := simbrief.Loads(plan, a)
+		notes += text
+
+		if note := simbrief.PlannedFuelNote(loads); note != "" {
+			s.log.Printf("simbrief: the route's weight and balance: %s", note)
+		}
+
 		aircraft = fmt.Sprintf("aircraft %q", prose.OneLineAll(a.Name))
 		if r := prose.OneLineAll(a.Registration); r != "" {
 			aircraft += " (" + r + ")"
@@ -570,13 +577,30 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		aircraft += matchedLog(plan, &matched, unread)
 	}
 
-	notes += alternateText(plan, found)
+	notes += alternateText(plan, found) + s.alternateLoads(plan, ref)
 
 	if proc := plan.Procedures.String(); proc != "" {
 		notes = " " + proc + "." + notes
 	}
 
 	return prepared{ref: ref, notes: notes, aircraft: aircraft}
+}
+
+// alternateLoads is what to tell of the fuel of plan's alternate's
+// route, for SkyDemon's aircraft a, nil for none, see
+// simbrief.AlternateLoads, whose planned fuel it logs as Loads' is: ""
+// without either.
+func (s *Import) alternateLoads(plan *simbrief.Plan, a *flightplan.Aircraft) string {
+	if a == nil || plan.Alternate == nil {
+		return ""
+	}
+
+	loads, text := simbrief.AlternateLoads(plan, a)
+	if note := simbrief.PlannedFuelNote(loads); note != "" {
+		s.log.Printf("simbrief: the alternate's weight and balance: %s", note)
+	}
+
+	return text
 }
 
 // matchedLog is what the log adds to the aircraft matched for plan,

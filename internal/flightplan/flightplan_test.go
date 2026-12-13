@@ -1197,11 +1197,23 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+// checkFuel checks a's capacities, fuel and empty weight against want's.
+func checkFuel(t *testing.T, a, want *flightplan.Aircraft) {
+	t.Helper()
+
+	if !slices.Equal(a.Capacities, want.Capacities) || a.FuelMass != want.FuelMass ||
+		a.FuelKgPerL != want.FuelKgPerL || a.FuelShown != want.FuelShown ||
+		a.EmptyKg != want.EmptyKg || a.FuelUnusable != want.FuelUnusable {
+		t.Errorf("fuel: %+v, %v, %v, %q, %v, %v", a.Capacities, a.FuelMass, a.FuelKgPerL,
+			a.FuelShown, a.EmptyKg, a.FuelUnusable)
+	}
+}
+
 // plainAircraft are the aircraft of all, without their cruise profiles.
 func plainAircraft(all []flightplan.Aircraft) []route.Aircraft {
 	out := make([]route.Aircraft, 0, len(all))
-	for _, a := range all {
-		out = append(out, a.Aircraft)
+	for i := range all {
+		out = append(out, all[i].Aircraft)
 	}
 
 	return out
@@ -1239,11 +1251,18 @@ func TestAircraftIn(t *testing.T) {
 		t.Errorf("defaults: %+v", d)
 	}
 
+	// The tanks' capacities, in litres, the diesel's density, the unit
+	// SkyDemon shows it in, the empty weight and the unusable fuel.
+	checkFuel(t, &all[0], &flightplan.Aircraft{
+		Capacities: []float64{77, 0, 0, 0, 0, 0, 77}, FuelKgPerL: 0.84,
+		FuelShown: flightplan.FuelShownUSGallons, EmptyKg: 824.6, FuelUnusable: 6,
+	})
+
 	all, err = flightplan.AircraftIn(fstest.MapFS{
 		"m.aircraft": {Data: []byte(`<Aircraft Name="M" Registration="D-EMMM" ` +
 			`FuelMeasurementType="Mass" FuelType="JetA"><LoadingPoints>` +
 			`<FuelLoadingPoint Name="T" Capacity="100" Unusable="200" />` +
-			`<Other Name="X" /><LoadingPoint Name="P" DefaultValue="-1" />` +
+			`<Other Name="X" /><LoadingPoint Name="P" DefaultValue="-1" Capacity="40" />` +
 			`</LoadingPoints><CruiseProfiles>` +
 			`<CruiseProfile Name="Fast" AirspeedType="Indicated" Airspeed="150" FuelBurn="90" />` +
 			`<CruiseProfile Name="Slow" AirspeedType="True" Airspeed="100">` +
@@ -1268,6 +1287,12 @@ func TestAircraftIn(t *testing.T) {
 	}) {
 		t.Errorf("defaults: %+v", d)
 	}
+
+	// Unusable fuel no more than the tank holds.
+	checkFuel(t, &all[0], &flightplan.Aircraft{
+		Capacities: []float64{100, 40}, FuelMass: true, FuelKgPerL: 0.8,
+		FuelShown: flightplan.FuelShownKg, FuelUnusable: 100,
+	})
 
 	got, err := flightplan.AircraftIn(fstest.MapFS{
 		"b.AIRCRAFT":   {Data: []byte(`<Aircraft Name="B" Registration="D-EBBB" />`)},
