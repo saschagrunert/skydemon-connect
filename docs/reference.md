@@ -541,11 +541,15 @@ new SimConnect session, as after any reconnect to MSFS, places it anew.
 MSFS has METARs only, so there is no TAF, radar or other product. The
 EFB app looks them up in MSFS, by the SDK's own METAR lookup, while
 SkyDemonConnect says it wants them, with GDL90 on and a flight running:
-those of the route's aerodromes and of the 10 airports nearest your
-aircraft within 50 NM, by MSFS's nearest-airport search, each station
-once, as MSFS names it in the METAR, every 5 minutes, as the route or
-the flight changes and as SkyDemonConnect dropped those it kept, a
-minute later again where they didn't go, 5 minutes after
+those of the route's aerodromes, of the alternate's of a SimBrief plan
+imported with one, and of the 10 airports nearest your aircraft within
+50 NM that have a METAR of their own, by MSFS's nearest-airport search,
+of the 50 nearest with a runway of a hard surface, such as asphalt or
+concrete, not grass, gravel or water, the 30 nearest of those looked up
+at most, as most small airfields have none; all looked up in a minute at
+most, each station once, as MSFS names it in the METAR, every 5 minutes,
+as the route or the flight changes and as SkyDemonConnect dropped those
+it kept, a minute later again where they didn't go, 5 minutes after
 SkyDemonConnect took too many in an hour. SkyDemonConnect keeps the
 latest of each station for 2 hours, of the flight they came in, none
 across a new SimConnect session, and sends them only while MSFS runs

@@ -472,5 +472,20 @@ func load(
 		out = append(out, r)
 	}
 
+	withAlternates(out)
+
 	return out, skipped, nil
+}
+
+// withAlternates lets each of a file's routes know the points of those
+// withheld, SimBrief's alternate, for the EFB app's METARs: see
+// loaded.alternate.
+func withAlternates(routes []*loaded) {
+	for _, r := range routes {
+		for _, held := range routes {
+			if held.withheld {
+				r.alternate = append(r.alternate, held.Points...)
+			}
+		}
+	}
 }

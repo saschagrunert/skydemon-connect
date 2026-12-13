@@ -28,8 +28,11 @@
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the
   // flight changes, WEATHER_RETRY_MS after a hand-over that failed: of the
-  // route's aerodromes and of the WEATHER_NEAR airports nearest the
-  // aircraft within WEATHER_NEAR_M, 50 NM.
+  // route's aerodromes, of its alternate's, and of the WEATHER_NEAR
+  // airports nearest the aircraft within WEATHER_NEAR_M, 50 NM, that have
+  // one, of the WEATHER_SEARCH nearest the sim's search finds, the
+  // WEATHER_LOOKUPS nearest of those looked up at most; the METARs of a
+  // hand-over are looked up for WEATHER_ROUND_MS at most.
   const WEATHER_MS = 300000;
   const WEATHER_RETRY_MS = 60000;
   // What the 429 of METARs handed over too often in the last hour says,
@@ -39,6 +42,9 @@
     "too many METARs handed over in the last hour: try again later";
   const WEATHER_NEAR = 10;
   const WEATHER_NEAR_M = 92600;
+  const WEATHER_SEARCH = 50;
+  const WEATHER_LOOKUPS = 30;
+  const WEATHER_ROUND_MS = 60000;
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.

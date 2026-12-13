@@ -302,17 +302,20 @@
    * throws for other failures only, and takes an IcaoValue. getFacility,
    * of older ones, takes a string and throws for both alike: null then
    * for navaids and waypoints, which can do without, but not for an
-   * airport, whose lookup fails then.
+   * airport, whose lookup fails then. flags, if given, are the data of
+   * an airport to load, see AirportFacilityDataFlags, of tryGetFacility
+   * only: all by default.
    * @param {FacilityLoader} loader
+   * @param {number} [flags]
    */
-  function facility(loader, type, icao) {
+  function facility(loader, type, icao, flags) {
     const ICAO = sdk.ICAO;
     if (typeof loader.tryGetFacility === "function") {
       if (typeof icao !== "string") {
-        return loader.tryGetFacility(type, icao);
+        return loader.tryGetFacility(type, icao, flags);
       }
       if (ICAO && typeof ICAO.stringV1ToValue === "function") {
-        return loader.tryGetFacility(type, ICAO.stringV1ToValue(icao));
+        return loader.tryGetFacility(type, ICAO.stringV1ToValue(icao), flags);
       }
     }
     // A value, of a loader without tryGetFacility, by its string, which

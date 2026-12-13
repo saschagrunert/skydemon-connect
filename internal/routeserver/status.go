@@ -2,6 +2,7 @@ package routeserver
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -87,6 +88,21 @@ func airportsAt(points []route.Point, airports []position.Airport) []string {
 
 		if a, ok := position.NearestAirport(airports, p.Lat, p.Lon, position.IsIdent); ok {
 			out[i] = a.Ident
+		}
+	}
+
+	return out
+}
+
+// alternatesAt are the codes of the sim's airports, among airports, at
+// the aerodromes of points, those of the routes withheld, see
+// loaded.alternate, each once, as airportsAt finds them: nil for none.
+func alternatesAt(points []route.Point, airports []position.Airport) []string {
+	var out []string
+
+	for _, code := range airportsAt(points, airports) {
+		if code != "" && !slices.Contains(out, code) {
+			out = append(out, code)
 		}
 	}
 

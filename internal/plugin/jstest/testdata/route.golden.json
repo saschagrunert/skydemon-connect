@@ -81,5 +81,6 @@
   ],
   "simFlight": 2,
   "gdl90Weather": 3,
+  "alternates": ["EDLN", "EDDL"],
   "version": "v0.9.1-31-gbcaddc6"
 }

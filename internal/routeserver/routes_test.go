@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1380,8 +1381,10 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 // still after landing and stopping at the destination, also for a flight
 // started there, once saved in SkyDemon with its aircraft picked, with
 // the alternate's VOR moved to SkyDemon's position of it and the first
-// route's cruise profile changed, and with a point added between. With
-// its end moved beyond a nautical mile, it is a route of several as any.
+// route's cruise profile changed, and with a point added between. The
+// plan's route carries the alternate's aerodromes, for the EFB app's
+// METARs. With its end moved beyond a nautical mile, it is a route of
+// several as any.
 func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 	t.Parallel()
 
@@ -1426,15 +1429,27 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 		Flight:   flight.get,
 		Withheld: withheld,
 		Named:    func(path string) string { return simbrief.RouteName(record, path) },
+		Airports: func() []position.Airport {
+			return []position.Airport{
+				{Ident: "EDXK", Lat: kamenzLat, Lon: kamenzLon},
+				{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon},
+				{Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon},
+			}
+		},
 	})
 
 	flight.moved(kamenzLat, kamenzLon)
 
-	// Named after the plan's airports, not its file.
+	// Named after the plan's airports, not its file; with the alternate's
+	// aerodromes.
 	first := served(t, s)
 	if first.RouteNumber != 1 || first.RouteCount != 2 || first.LevelFt != 2500 ||
 		first.Name != "SimBrief EDXK-EDXB" {
 		t.Fatalf("at the departure %+v", first)
+	}
+
+	if !slices.Equal(first.Alternates, []string{"EDXB", "EDXR"}) {
+		t.Errorf("alternates %q, want EDXB and EDXR", first.Alternates)
 	}
 
 	flight.fly()
@@ -1465,6 +1480,9 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 
 	if got := served(t, again); got.ID != first.ID {
 		t.Errorf("started at the destination: route %d", got.RouteNumber)
+	} else if got.Alternates != nil {
+		// Without the sim's airports.
+		t.Errorf("alternates without airports %q", got.Alternates)
 	}
 
 	// Saved in SkyDemon, as it saves a file once the aircraft is picked,
@@ -1516,7 +1534,7 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 	})
 
 	if got := served(t, s); got.RouteNumber != 2 || got.LevelFt != 3000 ||
-		len(got.Points) != 4 {
+		len(got.Points) != 4 || got.Alternates != nil {
 		t.Errorf("its end moved %+v", got)
 	}
 }
