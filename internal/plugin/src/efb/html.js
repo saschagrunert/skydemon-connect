@@ -1057,7 +1057,9 @@
   /**
    * What of a fuel load l of fuel's byName its tanks didn't hold, see
    * fuelByName, as fuelLoadRow says it: "" without; where it went into
-   * the other tanks, and what none had room for, which isn't loaded.
+   * the other tanks, and what none had room for, which isn't loaded,
+   * unless the tanks are full with it of SkyDemon's unusable fuel, see
+   * fullTanks.
    */
   function overText(l, fuel) {
     if (!(l.over > FUEL_TOLERANCE_GAL)) {
@@ -1070,8 +1072,14 @@
     if (!(lost > FUEL_TOLERANCE_GAL)) {
       return head + " into the other tanks";
     }
+    const full = fullTanks(fuel);
     if (!(l.spilled > FUEL_TOLERANCE_GAL)) {
-      return head + ", not loaded: no other tank has room";
+      return (
+        head +
+        (full
+          ? ": full, SkyDemon counts the unusable fuel"
+          : ", not loaded: no other tank has room")
+      );
     }
     return (
       head +
@@ -1079,7 +1087,9 @@
       amount(l.spilled) +
       " into the other tanks, " +
       amount(lost) +
-      " not loaded: no tank has room"
+      (full
+        ? " more: full, SkyDemon counts the unusable fuel"
+        : " not loaded: no tank has room")
     );
   }
 

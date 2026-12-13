@@ -2416,7 +2416,8 @@
                 " went back to " +
                 text +
                 " after it was set, not set again: " +
-                not,
+                not +
+                heldNote(s),
               true,
             );
             continue;
@@ -2509,15 +2510,19 @@
                   s.label +
                     " not taken at first; set again, the KAS 297B's knob left it at " +
                     setupVarText(s.key, got) +
-                    ": not taken",
+                    ": not taken" +
+                    heldNote(s),
                   true,
                 );
               } else {
                 s.result = "not";
                 s.got = got;
-                // Said once, as at the read back, where it was not taken.
-                if (s.shown !== s.notTaken) {
-                  say(s, s.notTaken, true);
+                // Said once, as at the read back, where it was not taken,
+                // whatever the aircraft holds now, see heldNote.
+                if (
+                  withoutHeld(/** @type {string} */ (s.shown)) !== s.notTaken
+                ) {
+                  say(s, s.notTaken + heldNote(s), true);
                 }
               }
               continue;
@@ -2551,7 +2556,8 @@
                   back +
                   " after it was set; set again, the KAS 297B's knob left it at " +
                   setupVarText(s.key, got) +
-                  ": not taken",
+                  ": not taken" +
+                  heldNote(s),
                 true,
               );
             } else {
@@ -2564,7 +2570,8 @@
                   setupVarText(s.key, got) +
                   " after it was set, also when set again: the aircraft's " +
                   s.keeper +
-                  " keeps its own",
+                  " keeps its own" +
+                  heldNote(s),
                 true,
               );
             }

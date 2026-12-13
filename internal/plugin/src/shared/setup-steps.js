@@ -141,6 +141,63 @@
   }
 
   /**
+   * What the aircraft holds of its autopilot's altitude, as the line of
+   * one not taken, or changed meanwhile, adds it, see heldNote: the
+   * indicated altitude, the preselectors of index 1 to 3, the slot the
+   * autopilot uses, and whether it and its altitude hold are on. Why an
+   * aircraft didn't take the key event, or changed what it set, e.g. the
+   * C182T's G1000 to 2,000 ft, is UNCONFIRMED: these tell it.
+   */
+  function altitudeHeld() {
+    const number = (name, unit) => {
+      const v = Number(SimVar.GetSimVarValue(name, unit));
+      return Number.isFinite(v) ? String(Math.round(v)) : "none";
+    };
+    const feet = (name) => number(name, "feet") + " ft";
+    const on = (name) => (SimVar.GetSimVarValue(name, "bool") ? "on" : "off");
+    return (
+      HELD_HEAD +
+      "indicated altitude " +
+      feet("INDICATED ALTITUDE") +
+      ", AUTOPILOT ALTITUDE LOCK VAR:1 " +
+      feet("AUTOPILOT ALTITUDE LOCK VAR:1") +
+      ", :2 " +
+      feet("AUTOPILOT ALTITUDE LOCK VAR:2") +
+      ", :3 " +
+      feet("AUTOPILOT ALTITUDE LOCK VAR:3") +
+      ", slot " +
+      number("AUTOPILOT ALTITUDE SLOT INDEX", "number") +
+      ", autopilot " +
+      on("AUTOPILOT MASTER") +
+      ", altitude hold " +
+      on("AUTOPILOT ALTITUDE LOCK")
+    );
+  }
+
+  // How the note of altitudeHeld starts, in heldNote's parentheses.
+  const HELD_HEAD = "the aircraft holds: ";
+
+  /**
+   * What the line of step s adds where it wasn't taken, or changed
+   * meanwhile: for the autopilot's altitude, what the aircraft holds,
+   * see altitudeHeld, in parentheses; else "".
+   * @param {SetupStep} s
+   */
+  function heldNote(s) {
+    return s.key === "alt" ? " (" + altitudeHeld() + ")" : "";
+  }
+
+  /**
+   * line without heldNote's after it, if any: the same line, also where
+   * what the aircraft holds changed, e.g. its indicated altitude.
+   * @param {string} line
+   */
+  function withoutHeld(line) {
+    const i = line.lastIndexOf(" (" + HELD_HEAD);
+    return i >= 0 && line.endsWith(")") ? line.slice(0, i) : line;
+  }
+
+  /**
    * Whether the KAS 297B's knob is acted on: the aircraft is Black
    * Square's Bonanza, by its TITLE, see KAS_TITLE, the KAS 297B's circuit
    * on, its self-test off.
@@ -852,8 +909,8 @@
    * is as before, or where a KAS 297B's knob turned it, but not to want,
    * see altitudeSet; else "", changed meanwhile, e.g. by a GTN that
    * booted and put back a frequency it stored, its line saying so. s.shown
-   * is the line. Each not set is set again by the recheck, see
-   * CockpitSetup.recheck.
+   * is the line, with heldNote's after it where not taken. Each not set
+   * is set again by the recheck, see CockpitSetup.recheck.
    * @param {SetupStep} s
    * @param {Record<string, number>} before
    */
@@ -869,7 +926,8 @@
       s.result = "";
     }
     s.shown =
-      taken || (s.result === "not" ? s.notTaken : meanwhileLine(s, got));
+      taken ||
+      (s.result === "not" ? s.notTaken : meanwhileLine(s, got)) + heldNote(s);
     return s.shown;
   }
 

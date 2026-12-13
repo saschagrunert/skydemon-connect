@@ -5037,6 +5037,31 @@ test("cockpit set-up, autopilot altitude: not taken by the aircraft is said once
   assert.match(off.scope.screen.textContent, /not taken: ALT$/);
 });
 
+test("cockpit set-up, autopilot altitude: not taken, said once, also where what the aircraft holds changed by the re-check", async () => {
+  // Its indicated altitude drifting by a foot a read, as in the air.
+  const g = await withAutopilot({}, { ignores: true, timers: [2000, 10000] });
+  let feet = 1200;
+  Object.defineProperty(g.sim, "INDICATED ALTITUDE", {
+    configurable: true,
+    get: () => feet++,
+  });
+  await pollFor(g, VFR_ROUTE);
+  // Set again by the re-check, not taken again.
+  assert.deepEqual(g.keys, [3000, 3000]);
+  assert.equal(
+    g.scope.logged.error.filter((l) => /Autopilot altitude/.test(l)).length,
+    1,
+  );
+  assert.match(
+    setupLines(g)[0],
+    /^Autopilot altitude 3,000 ft not taken by this aircraft \(the aircraft holds: indicated altitude 1200 ft, /,
+  );
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /ALT at 0, not taken at first: set again/,
+  );
+});
+
 test("cockpit set-up, autopilot altitude: one changed before the read back is neither taken nor not, its line says so", async () => {
   let readBack = () => {};
   const clock = {
@@ -5048,7 +5073,16 @@ test("cockpit set-up, autopilot altitude: one changed before the read back is ne
     },
     clearTimeout: () => {},
   };
-  const g = await withAutopilot({}, { clock });
+  // With what the aircraft holds of its altitude after it, for the log.
+  const g = await withAutopilot(
+    {
+      "INDICATED ALTITUDE": 1203.4,
+      "AUTOPILOT ALTITUDE LOCK VAR:3": 2000,
+      "AUTOPILOT ALTITUDE SLOT INDEX": 1,
+      "AUTOPILOT MASTER": 1,
+    },
+    { clock },
+  );
   await pollFor(g, VFR_ROUTE);
   assert.deepEqual(g.keys, [3000]);
   g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"] = 5500;
@@ -5061,8 +5095,11 @@ test("cockpit set-up, autopilot altitude: one changed before the read back is ne
   assert.doesNotMatch(g.scope.logged.error.join("\n"), /not taken/);
   assert.ok(
     g.scope.logged.log.includes(
-      "[SkyDemonConnect] cockpit set-up: Autopilot altitude 3,000 ft: changed to 5,500 ft meanwhile",
+      "[SkyDemonConnect] cockpit set-up: Autopilot altitude 3,000 ft: changed to 5,500 ft meanwhile" +
+        " (the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 5500 ft," +
+        " :2 0 ft, :3 2000 ft, slot 1, autopilot on, altitude hold off)",
     ),
+    g.scope.logged.log.join("\n"),
   );
   // Not again in that flight, but in the next.
   await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
@@ -7286,6 +7323,50 @@ test("cockpit set-up: the fuel and payload only with the engines off, the parkin
     /Fuel and payload only partly loaded: the aircraft holds 37\.9 L/,
   );
   assert.match(own.scope.logged.error.join("\n"), /only partly loaded/);
+});
+
+test("cockpit set-up: full tanks that hold SkyDemon's fuel less its unusable are loaded, not taken in part", async () => {
+  // A C182T: SkyDemon's 92 gal, 5 gal of it unusable, the sim's tanks
+  // 87 gal, its usable.
+  const GAL = 3.785411784;
+  const route = Object.assign({}, NAV_ROUTE, {
+    fuelShown: "USG",
+    profile: { fuelCapacity: 92 * GAL, fuelUnusable: 5 * GAL },
+    loads: [
+      { name: "Fuel", fuel: true, amount: 92 * GAL },
+      { name: "Pilot & passenger", fuel: false, amount: 160 },
+    ],
+  });
+  const tanks = {
+    "FUEL TANK LEFT MAIN CAPACITY": 43.5,
+    "FUEL TANK RIGHT MAIN CAPACITY": 43.5,
+  };
+  const g = await withCockpit(tanks);
+  await pollFor(g, route);
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 43.5);
+  assert.match(g.scope.screen.textContent, /, LOAD$/);
+  assert.ok(
+    setupLines(g).includes(
+      "Fuel and payload, SkyDemon's: fuel 87.0 gal, full: SkyDemon's 92.0 gal less its 5.0 gal unusable; payload on 2 stations",
+    ),
+    setupLines(g).join("\n"),
+  );
+
+  // More than the unusable over: in part, as before.
+  const over = await withCockpit(tanks);
+  await pollFor(
+    over,
+    Object.assign({}, route, {
+      loads: [{ name: "Fuel", fuel: true, amount: 95 * GAL }],
+    }),
+  );
+  assert.match(over.scope.screen.textContent, /; not taken: LOAD$/);
+  assert.ok(
+    setupLines(over).includes(
+      "Fuel and payload only partly loaded: fuel 87.0 gal, all its tanks hold, not the 95.0 gal planned",
+    ),
+    setupLines(over).join("\n"),
+  );
 });
 
 test("cockpit set-up: what the aircraft doesn't take is said as a warning, what changed meanwhile only in its line", async () => {

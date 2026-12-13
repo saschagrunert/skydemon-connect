@@ -522,10 +522,12 @@
 
   /**
    * How SkyDemon's fuel and payload go into the aircraft:
-   * - fuel: { gallons, capacity, tanks: [{ simvar, gallons }], byName,
-   *   unmatched, unnamed, assumed, unit, shown, lbsPerGallon }, null
-   *   without fuel planned or tanks, byName, unmatched and unnamed as
-   *   fuelByName has them, assumed as assumedLitres, unit the route's,
+   * - fuel: { gallons, capacity, skyDemon, unusable, tanks: [{ simvar,
+   *   gallons }], byName, unmatched, unnamed, assumed, unit, shown,
+   *   lbsPerGallon }, null without fuel planned or tanks, skyDemon and
+   *   unusable the gallons of its profile's capacity and unusable fuel,
+   *   0 without, byName, unmatched and unnamed as fuelByName has them,
+   *   assumed as assumedLitres, unit the route's,
    *   shown the unit it shows fuel in, see shownUnit, and lbsPerGallon
    *   the aircraft's;
    * - noTanks: whether fuel is planned but the aircraft has no tanks;
@@ -724,10 +726,21 @@
         };
       });
     const named = loads.length > 1 ? fuelByName(loads, groups) : {};
+    // The profile's, as gallons as the fuel planned is.
+    const profile = (name) => {
+      const v = gallonsOf(
+        (route.profile && Number(route.profile[name])) || 0,
+        route.fuelUnit,
+        lbsPerGallon,
+      );
+      return v > 0 ? v : 0;
+    };
     return {
       fuel: {
         gallons,
         capacity,
+        skyDemon: profile("fuelCapacity"),
+        unusable: profile("fuelUnusable"),
         tanks: named.tanks || fillTanks(groups, gallons),
         byName: named.byName || null,
         unmatched: named.unmatched || [],
@@ -881,6 +894,28 @@
   }
 
   /**
+   * Whether fuel, of a loadPlan, filled its tanks with what they don't
+   * take of it, up to its unusable fuel, where the sim's tanks hold
+   * SkyDemon's usable fuel to all of it, as the aircraft check has it,
+   * see fuelCapacityText: the sim's tanks may hold the usable fuel only,
+   * SkyDemon's all of it, e.g. the C182T's 87 gal of SkyDemon's 92 gal,
+   * 5 gal unusable. Such full tanks are as planned; those of a smaller
+   * aircraft than SkyDemon's aren't.
+   */
+  function fullTanks(fuel) {
+    const left =
+      fuel.gallons - fuel.tanks.reduce((sum, t) => sum + t.gallons, 0);
+    return (
+      fuel.skyDemon > 0 &&
+      fuel.capacity >=
+        (fuel.skyDemon - fuel.unusable) * (1 - CHECK_TOLERANCE) &&
+      fuel.capacity <= fuel.skyDemon * (1 + CHECK_TOLERANCE) &&
+      left > FUEL_TOLERANCE_GAL &&
+      left <= fuel.unusable + FUEL_TOLERANCE_GAL
+    );
+  }
+
+  /**
    * Whether the fuel is taken as litres for want of the aircraft, which the
    * route only refers to: it may be kg.
    * @param {ServerRoute} route
@@ -971,6 +1006,26 @@
             " of fuel, not the " +
             fuel(set) +
             " set: it may manage its fuel itself",
+        );
+      } else if (fullTanks(plan.fuel)) {
+        // SkyDemon's less its unusable fuel where that is what the tanks
+        // hold; else, short of SkyDemon's full, more than they hold by no
+        // more than it.
+        const plain = (gallons) =>
+          fuelText(gallons, plan.fuel.shown, plan.fuel.lbsPerGallon, false);
+        const less =
+          Math.abs(plan.fuel.gallons - plan.fuel.unusable - set) <=
+          FUEL_TOLERANCE_GAL;
+        out.push(
+          "fuel " +
+            fuel(set) +
+            ", full: SkyDemon's " +
+            plain(plan.fuel.gallons) +
+            (less
+              ? " less its " + plain(plan.fuel.unusable) + " unusable"
+              : ", more than they hold by no more than its " +
+                plain(plan.fuel.unusable) +
+                " unusable"),
         );
       } else if (plan.fuel.gallons > plan.fuel.capacity + FUEL_TOLERANCE_GAL) {
         ok = false;
