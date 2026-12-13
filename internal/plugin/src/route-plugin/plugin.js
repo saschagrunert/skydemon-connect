@@ -141,6 +141,13 @@
       // The set-up sets the avionics' fuel totalizer once it loaded the
       // fuel, see fuelTotalizer.
       this.setup.totalizer = () => this.fuelTotalizer();
+      // And steps the avionics' altitude select away and back where it
+      // isn't initialised, see altSelectInitialized.
+      this.setup.altInitialized = () => this.altSelectInitialized();
+      // altSelect: what the avionics' event bus, bus, last told of their
+      // altitude select, see altSelectInitialized.
+      /** @type {{ bus: EventBus | null, initialized: boolean | null }} */
+      this.altSelect = { bus: null, initialized: null };
       /** @type {string | null} */
       this.setupFor = null;
       this.setupDone = "";
@@ -250,6 +257,33 @@
         what: totalizer.what,
         set: (gallons) => totalizer.set(bus, gallons),
       };
+    }
+
+    /**
+     * Whether the avionics' altitude select is initialised, see
+     * CockpitSetup.altInitialized, as WT's AltitudeSelectManager
+     * publishes it on their event bus, the binder's, synced to their
+     * other instruments and cached, so that it is told at once to one
+     * that subscribes late: until its first input that changes the
+     * altitude, the PFD shows none selected and the autopilot arms no
+     * altitude capture. null where it isn't told, e.g. without the bus.
+     * @returns {boolean | null}
+     */
+    altSelectInitialized() {
+      const binder = this.binder;
+      const bus = binder && binder.bus;
+      if (!bus || typeof bus.on !== "function") {
+        return null;
+      }
+      if (this.altSelect.bus !== bus) {
+        /** @type {{ bus: EventBus, initialized: boolean | null }} */
+        const told = { bus, initialized: null };
+        this.altSelect = told;
+        bus.on(ALT_SELECT_INITIALIZED, (v) => {
+          told.initialized = !!v;
+        });
+      }
+      return this.altSelect.initialized;
     }
 
     /**

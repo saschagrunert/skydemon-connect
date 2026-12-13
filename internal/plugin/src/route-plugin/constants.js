@@ -22,6 +22,9 @@
   // which may go on after LOAD_MS, this long at most: should it never be,
   // the loads don't stop for good.
   const LOADER_MS = 180000;
+  // The topic of the avionics' event bus that tells whether their
+  // autopilot's altitude select is initialised, see altSelectInitialized.
+  const ALT_SELECT_INITIALIZED = "alt_select_is_initialized";
   // What the MFD says once SkyDemonConnect answers again after it was
   // down, see DOWN_POLLS.
   const BACK_TEXT = "SkyDemonConnect is back: SkyDemon routes load again";
