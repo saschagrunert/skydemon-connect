@@ -24,7 +24,7 @@
   // characters at most, as routeserver.MaxMETARs and fisb.MaxText take
   // them, as contract_internal_test.go checks.
   const WEATHER_URL = "http://127.0.0.1:49080/weather";
-  const MAX_METARS = 40;
+  const MAX_METARS = 30;
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the
   // flight changes, WEATHER_RETRY_MS after a hand-over that failed: of the

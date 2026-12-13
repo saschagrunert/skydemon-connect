@@ -48,9 +48,9 @@ const SURFACES = {
 /**
  * The app's scope, of the names given, with the aircraft at 51.4° N
  * 12.2° E, the sim in a flight, and fetch net's, with the globals of
- * more, if given, e.g. a console.
+ * more, if given, e.g. a console, and the SDK's of sdk, if given.
  */
-function app(net, names, more) {
+function app(net, names, more, sdk) {
   return load(
     "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
     Object.assign(
@@ -70,6 +70,7 @@ function app(net, names, more) {
           AirportClass: { HardSurface: 1, SoftSurface: 2, Private: 5 },
           AirportFacilityDataFlags: { Minimal: 0, All: 127 },
           RunwaySurfaceType: SURFACES,
+          ...sdk,
         },
         EFB_API: { use: () => {} },
       },
@@ -476,6 +477,240 @@ test("SimWeather: an airport nearby not looked up goes last, in the order found,
   assert.deepEqual(asked, ["EB01", "EB03"]);
 });
 
+// The SDK's ICAO, of the IcaoValues of valueLoader's.
+const ICAO = {
+  ICAO: { value: (type, region, airport, ident) => icaoValue(ident) },
+};
+
+test("SimWeather: each METAR with where its station's airport lies, as the search found it or looked up once, none where that fails or is 0°/0°, looked up again next time", async () => {
+  const net = {};
+  answering(net, 204);
+  const { logged, console } = quietConsole();
+  const { SimWeather } = app(net, ["SimWeather"], { console }, ICAO);
+  const report = " 121850Z 24010KT CAVOK 08/02 Q1018";
+  // EDDX has EDDY's METAR, whose airport isn't loaded yet; EDDZ's is at
+  // 0°/0°; EB02 nearby has EB09's, which isn't nearby.
+  const metars = {
+    EDDP: "EDDP" + report,
+    EDDX: "EDDY" + report,
+    EDDZ: "EDDZ" + report,
+    EB01: "EB01" + report,
+    EB02: "EB09" + report,
+  };
+  const at = {
+    EDDP: [51.4239, 12.2364],
+    EDDY: [51.3, 12.4],
+    EDDZ: [0, 0],
+    EB01: [51.41, 12.2],
+    EB02: [51.42, 12.2],
+    EB09: [51.5, 12.1],
+  };
+  const route = {
+    id: "r",
+    points: ["EDDP", "EDDX", "EDDZ"].map((ident) => ({
+      aerodrome: true,
+      ident,
+    })),
+  };
+  const looked = [];
+  const failing = ["EDDY"];
+  const w = new SimWeather(() =>
+    valueLoader({
+      near: ["EB01", "EB02"],
+      at,
+      metars,
+      asked: [],
+      looked,
+      filters: [],
+      failing,
+    }),
+  );
+  await w.tick(1, route, 1, 1);
+  assert.deepEqual(net.bodies[0].metars, [
+    { ident: "EDDP", text: metars.EDDP, lat: 51.4239, lon: 12.2364 },
+    { ident: "EDDY", text: metars.EDDX },
+    { ident: "EDDZ", text: metars.EDDZ },
+    { ident: "EB01", text: metars.EB01, lat: 51.41, lon: 12.2 },
+    { ident: "EB09", text: metars.EB02, lat: 51.5, lon: 12.1 },
+  ]);
+  // The airports found, farthest first, of their position only, then,
+  // once the METARs are in, the stations not found, at once: EB01 as
+  // found.
+  assert.deepEqual(looked, [
+    "LOAD_AIRPORT EB02 0",
+    "LOAD_AIRPORT EB01 0",
+    "LOAD_AIRPORT EDDP 0",
+    "LOAD_AIRPORT EDDY 0",
+    "LOAD_AIRPORT EDDZ 0",
+    "LOAD_AIRPORT EB09 0",
+  ]);
+  assert.deepEqual(
+    logged.log.filter((l) => l.includes("no position")),
+    [
+      "[SkyDemonConnect] weather: no position of EDDY, EDDZ, from the flight's ground station",
+    ],
+  );
+
+  // Next time, only those not placed are looked up again.
+  failing.length = 0;
+  looked.length = 0;
+  w.at -= 300000;
+  await w.tick(1, route, 1, 1);
+  assert.deepEqual(looked, ["LOAD_AIRPORT EDDY 0", "LOAD_AIRPORT EDDZ 0"]);
+  assert.deepEqual(net.bodies[1].metars[1], {
+    ident: "EDDY",
+    text: metars.EDDX,
+    lat: 51.3,
+    lon: 12.4,
+  });
+  assert.equal(net.bodies[1].metars[2].lat, undefined);
+
+  // The app's next flight looks them up anew.
+  looked.length = 0;
+  await w.tick(1, route, 2, 1);
+  assert.equal(looked.length, 6);
+});
+
+test("SimWeather: the positions looked up in what is left of the round, a lookup that takes longer left out, none once the round is over", async () => {
+  const net = {};
+  answering(net, 204);
+  const clock = { t: 1e12 };
+  const { logged, console } = quietConsole();
+  const { SimWeather } = app(
+    net,
+    ["SimWeather"],
+    {
+      console,
+      // Real timers: the lookup's limit runs out.
+      setTimeout,
+      clearTimeout,
+      Date: class extends Date {
+        static now() {
+          return clock.t;
+        }
+      },
+    },
+    ICAO,
+  );
+  const route = {
+    id: "slow",
+    points: ["EDDP", "EDAQ"].map((ident) => ({ aerodrome: true, ident })),
+  };
+  // The METARs take all but 50 ms of the round, EDAQ's lookup forever.
+  const looked = [];
+  let spend = 30000 - 25;
+  const w = new SimWeather(() => ({
+    getMetar: (code) => {
+      clock.t += spend;
+      return Promise.resolve({ metarString: code + " 121850Z 24010KT CAVOK" });
+    },
+    tryGetFacility: (type, icao) => {
+      looked.push(icao.ident);
+      return icao.ident === "EDAQ"
+        ? new Promise(() => {})
+        : Promise.resolve({ lat: 51.4239, lon: 12.2364 });
+    },
+  }));
+  await w.tick(1, route, 1, 1);
+  assert.deepEqual(looked, ["EDDP", "EDAQ"]);
+  assert.deepEqual(net.bodies[0].metars, [
+    {
+      ident: "EDDP",
+      text: "EDDP 121850Z 24010KT CAVOK",
+      lat: 51.4239,
+      lon: 12.2364,
+    },
+    { ident: "EDAQ", text: "EDAQ 121850Z 24010KT CAVOK" },
+  ]);
+  assert.deepEqual(
+    logged.log.filter((l) => l.includes("no position")),
+    [
+      "[SkyDemonConnect] weather: no position of EDAQ, from the flight's ground station",
+    ],
+  );
+
+  // The next time, the METARs take the whole round: EDAQ isn't looked
+  // up, EDDP placed as before.
+  looked.length = 0;
+  spend = 30000;
+  w.at -= 300000;
+  await w.tick(1, route, 1, 1);
+  assert.deepEqual(looked, []);
+  assert.equal(net.bodies[1].metars[0].lat, 51.4239);
+  assert.equal(net.bodies[1].metars[1].lat, undefined);
+  assert.equal(
+    logged.log.filter((l) => l.includes("no position")).pop(),
+    "[SkyDemonConnect] weather: no position of EDAQ: no time left, from the flight's ground station",
+  );
+});
+
+test("SimWeather: the positions looked up all at once, each for SEARCH_MS at most", async () => {
+  const net = {};
+  answering(net, 204);
+  const clock = { t: 1e12 };
+  const timers = [];
+  const route = {
+    id: "both",
+    points: ["EDDP", "EDAQ"].map((ident) => ({ aerodrome: true, ident })),
+  };
+  const { SimWeather } = app(
+    net,
+    ["SimWeather"],
+    {
+      // Real timers, after 10 ms at most, each limit noted.
+      setTimeout: (fn, ms) => {
+        timers.push(ms);
+        return setTimeout(fn, Math.min(ms, 10));
+      },
+      clearTimeout,
+      Date: class extends Date {
+        static now() {
+          return clock.t;
+        }
+      },
+    },
+    ICAO,
+  );
+
+  // EDDP's lookup answers once EDAQ's is asked: only where both are
+  // asked at once. The METARs leave 100 ms of the round.
+  let release;
+  const both = new SimWeather(() => ({
+    getMetar: (code) => {
+      clock.t += 30000 - 50;
+      return Promise.resolve({ metarString: code + " 121850Z 24010KT CAVOK" });
+    },
+    tryGetFacility: (type, icao) => {
+      if (icao.ident === "EDDP") {
+        return new Promise((resolve) => {
+          release = () => resolve({ lat: 51.4239, lon: 12.2364 });
+        });
+      }
+      release();
+      return Promise.resolve({ lat: 51.5522, lon: 12.0528 });
+    },
+  }));
+  await both.tick(1, route, 1, 1);
+  assert.deepEqual(
+    net.bodies[0].metars.map((m) => [m.ident, m.lat]),
+    [
+      ["EDDP", 51.4239],
+      ["EDAQ", 51.5522],
+    ],
+  );
+
+  // With most of the round left, each lookup ends after SEARCH_MS.
+  timers.length = 0;
+  const slow = new SimWeather(() => ({
+    getMetar: (code) =>
+      Promise.resolve({ metarString: code + " 121850Z 24010KT CAVOK" }),
+    tryGetFacility: () => new Promise(() => {}),
+  }));
+  await slow.tick(1, route, 1, 1);
+  assert.equal(net.bodies[1].metars[0].lat, undefined);
+  assert.equal(Math.max(...timers), 10000);
+});
+
 test("SimWeather: without the extended filter, or where it throws, airports with a hard runway by their class, not private ones, the failure logged once", async () => {
   const net = {};
   answering(net, 204);
@@ -552,10 +787,10 @@ test("SimWeather: MAX_METARS at most, looked up no further", async () => {
     },
   }));
   await w.tick(1, route, 1, 1);
-  assert.equal(asked.length, 40);
+  assert.equal(asked.length, 30);
   assert.ok(!asked.includes("search 1"));
-  assert.equal(net.bodies[0].metars.length, 40);
-  assert.equal(net.bodies[0].metars[39].ident, "E039");
+  assert.equal(net.bodies[0].metars.length, 30);
+  assert.equal(net.bodies[0].metars[29].ident, "E029");
 });
 
 test("SimWeather: the METARs of a hand-over looked up for WEATHER_ROUND_MS at most, those that failed logged in one line", async () => {

@@ -189,7 +189,7 @@ func TestHeader(t *testing.T) {
 	// To the nearest unit, of 360/2^24 degrees: 1000.6 is 1001, -1000.4
 	// -1000, in two's complement.
 	unit := fullCircle / (1 << lonBits)
-	h := Header(1000.6*unit, -1000.4*unit)
+	h := Header(GroundStation{Lat: 1000.6 * unit, Lon: -1000.4 * unit, Slot: 1})
 	la := uint32(h[0])<<15 | uint32(h[1])<<7 | uint32(h[2])>>1
 	lo := uint32(h[2]&1)<<23 | uint32(h[3])<<15 | uint32(h[4])<<7 | uint32(h[5])>>1
 
@@ -205,7 +205,7 @@ func TestHeader(t *testing.T) {
 		{0, 0},
 		{89.99, 179.99},
 	} {
-		h := Header(p[0], p[1])
+		h := Header(GroundStation{Lat: p[0], Lon: p[1], Slot: 1})
 
 		lat, lon, flags, positioned := readHeader(h[:])
 		if math.Abs(lat-p[0]) > 3e-5 || math.Abs(lon-p[1]) > 3e-5 {
@@ -216,6 +216,56 @@ func TestHeader(t *testing.T) {
 		if !positioned || flags != [2]byte{0xA1, 0x00} {
 			t.Errorf("Header(%v): positioned %t, % X", p, positioned, flags)
 		}
+	}
+
+	// Each station's slot, in the slot ID's 5 bits, the position as it
+	// was.
+	for _, tc := range []struct {
+		slot int
+		want byte
+	}{{2, 0xA2}, {17, 0xB1}, {MaxSlot, 0xBF}} {
+		h := Header(GroundStation{Lat: 48.4254, Lon: 10.9317, Slot: tc.slot})
+
+		lat, lon, flags, _ := readHeader(h[:])
+		if flags != [2]byte{tc.want, 0x00} || math.Abs(lat-48.4254) > 3e-5 ||
+			math.Abs(lon-10.9317) > 3e-5 {
+			t.Errorf("slot %d: % X at %.5f, %.5f", tc.slot, flags, lat, lon)
+		}
+	}
+}
+
+// A METAR is placed at a position on the globe only, not at 0°/0°.
+func TestPlace(t *testing.T) {
+	t.Parallel()
+
+	metar, err := NewMETAR("EDMA", "EDMA 121850Z 24010KT CAVOK 08/02 Q1018")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range [][2]float64{
+		{91, 10},
+		{-90.5, 10},
+		{48, 180.1},
+		{48, -181},
+		{0, 0},
+		{0.00005, -0.00005},
+		{math.NaN(), 10},
+		{48, math.Inf(1)},
+	} {
+		err := metar.Place(p[0], p[1])
+		if !errors.Is(err, errInvalid) || metar.Placed || metar.Lat != 0 || metar.Lon != 0 {
+			t.Errorf("placed at %v: %v, %+v", p, err, metar)
+		}
+	}
+
+	err = metar.Place(48.4254, 10.9317)
+	if err != nil || !metar.Placed || metar.Lat != 48.4254 || metar.Lon != 10.9317 {
+		t.Errorf("placed at 48.4254, 10.9317: %v, %+v", err, metar)
+	}
+
+	if want := "EDMA: 91, 10 is no position"; metar.Place(91, 10).Error() != want {
+		t.Errorf("why not %q", want)
 	}
 }
 
@@ -260,12 +310,14 @@ func TestPayloads(t *testing.T) {
 		frame(1),
 	}
 
-	got := payloads(51, 13, frames)
+	station := GroundStation{Lat: 51, Lon: 13, Slot: 4}
+
+	got := payloads(station, frames)
 	if len(got) != 5 {
 		t.Fatalf("%d payloads, want 5", len(got))
 	}
 
-	header := Header(51, 13)
+	header := Header(station)
 
 	for i, want := range [][]int{{200, 200}, {100}, {maxFrameData}, {210, 210}, {1}} {
 		p := got[i]
@@ -278,7 +330,7 @@ func TestPayloads(t *testing.T) {
 		}
 	}
 
-	if payloads(51, 13, nil) != nil {
+	if payloads(station, nil) != nil {
 		t.Error("payloads of no frames")
 	}
 }
@@ -307,18 +359,18 @@ func TestNewMETAR(t *testing.T) {
 		want          METAR
 		why           string
 	}{
-		{"EDDP", eddp, METAR{"EDDP", "METAR", eddp}, ""},
-		{"EDDP", "METAR " + eddp + "=", METAR{"EDDP", "METAR", eddp}, ""},
-		{"EDDP", eddp + " ==", METAR{"EDDP", "METAR", eddp}, ""},
-		{"EDDP", " speci  " + strings.ToLower(eddp) + " = ", METAR{"EDDP", "SPECI", eddp}, ""},
-		{"K2W6", "K2W6 121853Z AUTO 00000KT", METAR{"K2W6", "METAR", "K2W6 121853Z AUTO 00000KT"}, ""},
+		{"EDDP", eddp, METAR{Station: "EDDP", Kind: "METAR", Text: eddp}, ""},
+		{"EDDP", "METAR " + eddp + "=", METAR{Station: "EDDP", Kind: "METAR", Text: eddp}, ""},
+		{"EDDP", eddp + " ==", METAR{Station: "EDDP", Kind: "METAR", Text: eddp}, ""},
+		{"EDDP", " speci  " + strings.ToLower(eddp) + " = ", METAR{Station: "EDDP", Kind: "SPECI", Text: eddp}, ""},
+		{"K2W6", "K2W6 121853Z AUTO 00000KT", METAR{Station: "K2W6", Kind: "METAR", Text: "K2W6 121853Z AUTO 00000KT"}, ""},
 		// What DLAC hasn't goes as a space, never two.
 		{
 			"EDDP", "EDDP 121850Z @ 24010KT_9999 {FEW040}  08/02 Q1018~",
-			METAR{"EDDP", "METAR", "EDDP 121850Z 24010KT 9999 FEW040 08/02 Q1018"},
+			METAR{Station: "EDDP", Kind: "METAR", Text: "EDDP 121850Z 24010KT 9999 FEW040 08/02 Q1018"},
 			"",
 		},
-		{"EDDP", "EDDP_121850Z", METAR{"EDDP", "METAR", "EDDP 121850Z"}, ""},
+		{"EDDP", "EDDP_121850Z", METAR{Station: "EDDP", Kind: "METAR", Text: "EDDP 121850Z"}, ""},
 		{"EDD", eddp, METAR{}, `"EDD" is no station`},
 		{"1234", "1234 121850Z", METAR{}, "no station"},
 		{"eddp", eddp, METAR{}, "no station"},
@@ -395,7 +447,9 @@ func TestUplinks(t *testing.T) {
 		metars = append(metars, met)
 	}
 
-	got := Uplinks(metars, 51.4, 12.2, now)
+	station := GroundStation{Lat: 51.4, Lon: 12.2, Slot: 1}
+
+	got := Uplinks(metars, station, now)
 	if len(got) != 1 {
 		t.Fatalf("%d payloads, want 1", len(got))
 	}
@@ -428,7 +482,7 @@ func TestUplinks(t *testing.T) {
 		many = append(many, metars[0])
 	}
 
-	got = Uplinks(many, 51.4, 12.2, now)
+	got = Uplinks(many, station, now)
 
 	n := 0
 	for _, p := range got {
@@ -439,7 +493,7 @@ func TestUplinks(t *testing.T) {
 		t.Errorf("%d records in %d payloads", n, len(got))
 	}
 
-	if Uplinks(nil, 51.4, 12.2, now) != nil {
+	if Uplinks(nil, station, now) != nil {
 		t.Error("payloads of no METARs")
 	}
 }

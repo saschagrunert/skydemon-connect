@@ -21,10 +21,12 @@ import (
 // not as text.
 const WeatherPath = "/weather"
 
-// Bounds of what a POST to WeatherPath takes: more METARs than the EFB
-// app sends, each of fisb.MaxText characters at most.
+// Bounds of what a POST to WeatherPath takes: as many METARs as GDL90
+// sends each from a ground station of its own besides the flight's, one
+// per slot after its slot 1, see fisb.MaxSlot, each of fisb.MaxText
+// characters at most.
 const (
-	MaxMETARs         = 40
+	MaxMETARs         = fisb.MaxSlot - 1
 	MaxWeatherRequest = 32 << 10
 )
 
@@ -38,10 +40,14 @@ type WeatherPost struct {
 
 // PostedMETAR is a METAR of the sim's: its station, e.g. EDDP, and its
 // text, as the sim gives it, e.g. "EDDP 121850Z 24010KT 9999 FEW040 08/02
-// Q1018", see fisb.NewMETAR.
+// Q1018", see fisb.NewMETAR, and where the station's airport lies, Lat
+// and Lon, in degrees, north and east positive, both or neither, see
+// fisb.METAR.Place: from a ground station there, else from the flight's.
 type PostedMETAR struct {
-	Ident string `json:"ident"`
-	Text  string `json:"text"`
+	Ident string   `json:"ident"`
+	Text  string   `json:"text"`
+	Lat   *float64 `json:"lat,omitempty"`
+	Lon   *float64 `json:"lon,omitempty"`
 }
 
 // Weather takes the sim's METARs for GDL90: WeatherSet is 0 while it
@@ -76,12 +82,26 @@ const (
 // parseWeather refuses.
 var errWeatherRequest = errors.New("the request isn't the EFB app's")
 
+// errHalfPosition is a PostedMETAR's position of a latitude or a
+// longitude alone, which parseWeather refuses.
+var errHalfPosition = errors.New("a latitude or a longitude alone is no position")
+
+// parsedWeather is what parseWeather read: the METARs of the sim's flight
+// flight, and why each it left out was, leftOut, and why each it took
+// without a position was, unplaced.
+type parsedWeather struct {
+	metars            []fisb.METAR
+	leftOut, unplaced []error
+	flight            int
+}
+
 // parseWeather reads the METARs of body, WeatherPost's JSON with no
 // other fields, which postWeather reads MaxWeatherRequest bytes of at
-// most, of a flight above 0,
-// MaxMETARs at most, each checked by fisb.NewMETAR: those it refuses are
-// left out, with why in skipped, its errors.
-func parseWeather(body []byte) (int, []fisb.METAR, []error, error) {
+// most, of a flight above 0, MaxMETARs at most, each checked by
+// fisb.NewMETAR, and placed where it tells, see place: those it refuses
+// are left out, and those of a position it refuses taken without one,
+// with why in leftOut and unplaced.
+func parseWeather(body []byte) (parsedWeather, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 
@@ -89,38 +109,70 @@ func parseWeather(body []byte) (int, []fisb.METAR, []error, error) {
 
 	err := dec.Decode(&post)
 	if err != nil {
-		return 0, nil, nil, fmt.Errorf("%w: %w", errWeatherRequest, err)
+		return parsedWeather{}, fmt.Errorf("%w: %w", errWeatherRequest, err)
 	}
 
 	_, rest := dec.Token()
 	if !errors.Is(rest, io.EOF) {
-		return 0, nil, nil, fmt.Errorf("%w: more after it", errWeatherRequest)
+		return parsedWeather{}, fmt.Errorf("%w: more after it", errWeatherRequest)
 	}
 
 	switch {
 	case len(post.METARs) > MaxMETARs:
-		return 0, nil, nil, fmt.Errorf("%w: more than %d METARs", errWeatherRequest, MaxMETARs)
+		return parsedWeather{}, fmt.Errorf("%w: more than %d METARs", errWeatherRequest, MaxMETARs)
 	case post.SimFlight < 1:
-		return 0, nil, nil, fmt.Errorf("%w: no flight of the sim's", errWeatherRequest)
+		return parsedWeather{}, fmt.Errorf("%w: no flight of the sim's", errWeatherRequest)
 	}
 
-	var (
-		out     = make([]fisb.METAR, 0, len(post.METARs))
-		skipped []error
-	)
+	got := parsedWeather{metars: make([]fisb.METAR, 0, len(post.METARs)), flight: post.SimFlight}
 
 	for _, p := range post.METARs {
 		metar, err := fisb.NewMETAR(p.Ident, p.Text)
 		if err != nil {
-			skipped = append(skipped, err)
+			got.leftOut = append(got.leftOut, err)
 
 			continue
 		}
 
-		out = append(out, metar)
+		err = place(&metar, p)
+		if err != nil {
+			got.unplaced = append(got.unplaced, err)
+		}
+
+		got.metars = append(got.metars, metar)
 	}
 
-	return post.SimFlight, out, skipped, nil
+	return got, nil
+}
+
+// place places metar where p tells, see fisb.METAR.Place: nowhere where p
+// tells no position; the error is why not.
+func place(metar *fisb.METAR, p PostedMETAR) error {
+	switch {
+	case p.Lat == nil && p.Lon == nil:
+		return nil
+	case p.Lat == nil || p.Lon == nil:
+		return fmt.Errorf("%s: %w", metar.Station, errHalfPosition)
+	}
+
+	return metar.Place(*p.Lat, *p.Lon)
+}
+
+// refusedText is the log's text of why parsed left METARs out, and took
+// some without their positions: "" where it did neither.
+func (p *parsedWeather) refusedText() string {
+	var parts []string
+
+	if len(p.leftOut) > 0 {
+		parts = append(parts, errors.Join(p.leftOut...).Error()+"; left out")
+	}
+
+	if len(p.unplaced) > 0 {
+		parts = append(parts,
+			errors.Join(p.unplaced...).Error()+"; sent from the flight's ground station")
+	}
+
+	return strings.Join(parts, "; ")
 }
 
 // postWeather takes the sim's METARs for a POST with FileHeader, as its
@@ -128,8 +180,9 @@ func parseWeather(body []byte) (int, []fisb.METAR, []error, error) {
 // text: a body that can't be read, 400; while Weather doesn't want them,
 // 503; a body parseWeather refuses, 422, which doesn't count for
 // weatherEvery and weatherPerHour; within weatherEvery of the last taken,
-// or beyond weatherPerHour, 429. That 422 and the METARs parseWeather
-// leaves out are logged at most once a minute, see logWeather.
+// or beyond weatherPerHour, 429. That 422, the METARs parseWeather leaves
+// out and the positions it refuses are logged at most once a minute, see
+// logWeather.
 func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 	// ServeHTTP set a deadline for it: the server has no read timeout.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxWeatherRequest))
@@ -146,7 +199,7 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flight, metars, skipped, err := parseWeather(body)
+	got, err := parseWeather(body)
 	if err != nil {
 		s.logWeather(err.Error())
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
@@ -161,11 +214,11 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(skipped) > 0 {
-		s.logWeather(errors.Join(skipped...).Error() + "; left out")
+	if why := got.refusedText(); why != "" {
+		s.logWeather(why)
 	}
 
-	s.weather.SetMETARs(flight, metars)
+	s.weather.SetMETARs(got.flight, got.metars)
 	w.WriteHeader(http.StatusNoContent)
 }
 

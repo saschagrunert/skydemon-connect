@@ -175,8 +175,11 @@ interface WeatherPost {
   simFlight: number;
 }
 
-// routeserver.PostedMETAR: a METAR of the sim's, by its station.
+// routeserver.PostedMETAR: a METAR of the sim's, by its station, with
+// where the station's airport lies, where known.
 interface SimMETAR {
   ident: string;
   text: string;
+  lat?: number;
+  lon?: number;
 }

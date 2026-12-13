@@ -3,8 +3,10 @@ package feed
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"math"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
 
 // idUplink is GDL90's Uplink Data message's ID.
@@ -127,7 +130,9 @@ func TestWeatherSent(t *testing.T) {
 
 		// The ground station is the own aircraft, at 51° N 12° E, moved
 		// on a little, see toSendLocked.
-		head, near := sent[0][4:12], fisb.Header(51, 12)
+		near := fisb.Header(fisb.GroundStation{Lat: 51, Lon: 12, Slot: flightSlot})
+
+		head := sent[0][4:12]
 		if !bytes.Equal(head[:2], near[:2]) || !bytes.Equal(head[3:5], near[3:5]) ||
 			!bytes.Equal(head[6:], near[6:]) {
 			t.Errorf("header % X, want about % X", head, near)
@@ -148,8 +153,10 @@ func TestWeatherSent(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 		synctest.Wait()
 
+		both := append(metars(t, "", "EDAQ"), newer...)
+		want := fisb.Uplinks(both, fisb.GroundStation{}, time.Now())
+
 		sent = u.uplinks()
-		want := fisb.Uplinks(append(metars(t, "", "EDAQ"), newer...), 0, 0, time.Now())
 
 		if len(sent) != 61 || len(want) != 1 || !bytes.Equal(sent[60][12:], want[0][8:]) {
 			t.Errorf("%d uplinks, the last not of EDAQ's and EDDP's newer METAR", len(sent))
@@ -165,7 +172,9 @@ func TestWeatherSent(t *testing.T) {
 			t.Errorf("heartbeats counted %d uplinks of %d, want 61", counted, len(u.uplinks()))
 		}
 
-		lines := []string{"2 METARs of the sim's, as FIS-B uplinks: EDAQ, EDDP"}
+		lines := []string{
+			"2 METARs of the sim's, as FIS-B uplinks from the flight's ground station: EDAQ, EDDP",
+		}
 		if got := weatherLines(logs); strings.Join(got, "|") != strings.Join(lines, "|") {
 			t.Errorf("logged %q, want %q", got, lines)
 		}
@@ -340,9 +349,9 @@ func TestWeatherKept(t *testing.T) {
 		}
 
 		want := []string{
-			"1 METAR of the sim's, as FIS-B uplinks: EDDP",
-			"2 METARs of the sim's, as FIS-B uplinks: EDAQ, EDDP",
-			"1 METAR of the sim's, as FIS-B uplinks: EDAQ",
+			"1 METAR of the sim's, as FIS-B uplinks from the flight's ground station: EDDP",
+			"2 METARs of the sim's, as FIS-B uplinks from the flight's ground station: EDAQ, EDDP",
+			"1 METAR of the sim's, as FIS-B uplinks from the flight's ground station: EDAQ",
 			"no METARs of the sim's left to send",
 		}
 		if got := weatherLines(logs); strings.Join(got, "|") != strings.Join(want, "|") {
@@ -498,4 +507,534 @@ func TestWeatherStationFixed(t *testing.T) {
 		synctest.Wait()
 		near([2]float64{50.03, 8.57}, "new session")
 	})
+}
+
+// placed is the METAR of station, see metars, placed at its airport, at
+// lat and lon.
+func placed(t *testing.T, station string, lat, lon float64) fisb.METAR {
+	t.Helper()
+
+	metar := metars(t, "", station)[0]
+
+	err := metar.Place(lat, lon)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return metar
+}
+
+// slotOf is the slot of the ground station of an Uplink Data message.
+func slotOf(msg []byte) int { return int(msg[4+6] & 0x1F) }
+
+// stationsOf are the ground stations of msgs, Uplink Data messages, each
+// where it is, to 4 decimals, and its slot, e.g. "48.4254 10.9317 #2".
+func stationsOf(msgs [][]byte) []string {
+	out := make([]string, len(msgs))
+
+	for i, m := range msgs {
+		lat, lon := stationAt(m)
+		out[i] = fmt.Sprintf("%.4f %.4f #%d", lat, lon, slotOf(m))
+	}
+
+	return out
+}
+
+// Each METAR placed at its airport goes from a ground station there, in
+// an uplink of its own, in a slot of its own, once a second, each counted
+// by the next heartbeat; those not placed together from the flight's,
+// first; the log tells which go from where.
+func TestWeatherAirports(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		u := &fakeUDP{}
+		f, logs := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
+		f.SetLive(true)
+		f.Update(flying())
+
+		edma, eddm := placed(t, "EDMA", 48.4254, 10.9317), placed(t, "EDDM", 48.3538, 11.7861)
+		f.SetMETARs(1, append([]fisb.METAR{edma, eddm}, metars(t, "", "EDAQ", "EDDP")...))
+		runFeed(t, f)
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		sent := u.uplinks()
+		want := []string{"51.0000 12.0000 #1", "48.3538 11.7861 #2", "48.4254 10.9317 #3"}
+
+		if got := stationsOf(sent); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("stations %q, want %q", got, want)
+		}
+
+		// Each airport's its METAR alone; the flight's the others.
+		now := time.Now()
+		airport := fisb.Uplinks([]fisb.METAR{eddm},
+			fisb.GroundStation{Lat: 48.3538, Lon: 11.7861, Slot: 2}, now)
+		others := fisb.Uplinks(metars(t, "", "EDAQ", "EDDP"), fisb.GroundStation{}, now)
+
+		if !bytes.Equal(sent[1][4:], airport[0]) || !bytes.Equal(sent[0][12:], others[0][8:]) {
+			t.Errorf("uplinks not of EDDM's METAR and of EDAQ's and EDDP's")
+		}
+
+		// Each station once a second.
+		time.Sleep(59 * time.Second)
+		synctest.Wait()
+
+		sent = u.uplinks()
+		if len(sent) != 3*60 {
+			t.Fatalf("%d uplinks in a minute, want %d", len(sent), 3*60)
+		}
+
+		for i := range 60 {
+			got := stationsOf(sent[3*i : 3*i+3])
+			if strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Fatalf("second %d: stations %q", i, got)
+			}
+		}
+
+		f.SetLive(false)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+
+		if counted := uplinkCounts(t, u); counted != 3*60 {
+			t.Errorf("heartbeats counted %d uplinks, want %d", counted, 3*60)
+		}
+
+		lines := []string{
+			"4 METARs of the sim's, as FIS-B uplinks from their airports: EDDM, EDMA; " +
+				"from the flight's ground station: EDAQ, EDDP",
+		}
+		if got := weatherLines(logs); strings.Join(got, "|") != strings.Join(lines, "|") {
+			t.Errorf("logged %q, want %q", got, lines)
+		}
+	})
+}
+
+// An airport's ground station never moves, nor changes its slot: its
+// METAR's next, placed elsewhere or not at all, goes from it too, while
+// others come and go. One dropped, by metarKeep or beyond maxMETARs,
+// takes its station with it, whose slot another gets.
+func TestWeatherAirportsFixed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f.SetLive(true)
+
+		due := func() []string {
+			msgs := f.weatherDue(51, 12, time.Now())
+			for i, m := range msgs {
+				msgs[i] = unframed(string(m))
+			}
+
+			return stationsOf(msgs)
+		}
+
+		check := func(why string, want ...string) {
+			t.Helper()
+
+			if got := due(); strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Errorf("%s: stations %q, want %q", why, got, want)
+			}
+		}
+
+		f.SetMETARs(1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)})
+		check("first", "48.4254 10.9317 #2")
+
+		// Placed elsewhere, then not at all: where it was.
+		f.SetMETARs(
+			1,
+			[]fisb.METAR{placed(t, "EDMA", 48.5, 11), placed(t, "EDDM", 48.3538, 11.7861)},
+		)
+		check("elsewhere", "48.3538 11.7861 #3", "48.4254 10.9317 #2")
+
+		time.Sleep(time.Hour)
+		f.SetMETARs(1, metars(t, "", "EDMA", "EDDN"))
+		check("unplaced", "51.0000 12.0000 #1", "48.3538 11.7861 #3", "48.4254 10.9317 #2")
+
+		// EDDM goes after metarKeep, its station with it; the next
+		// airport's gets a slot never used, not EDDM's.
+		time.Sleep(time.Hour)
+		f.SetMETARs(1, []fisb.METAR{placed(t, "EDDF", 50.0333, 8.5706)})
+		check("EDDM kept no longer",
+			"51.0000 12.0000 #1", "50.0333 8.5706 #4", "48.4254 10.9317 #2")
+
+		want := []string{
+			"1 METAR of the sim's, as FIS-B uplinks from its airport: EDMA",
+			"2 METARs of the sim's, as FIS-B uplinks from their airports: EDDM, EDMA",
+			"3 METARs of the sim's, as FIS-B uplinks from their airports: EDDM, EDMA; " +
+				"from the flight's ground station: EDDN",
+			"3 METARs of the sim's, as FIS-B uplinks from their airports: EDDF, EDMA; " +
+				"from the flight's ground station: EDDN",
+		}
+		if got := weatherLines(logs); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("logged %q, want %q", got, want)
+		}
+
+		// A new flight drops them all, their stations too: placed anew,
+		// in a slot not used yet.
+		f.SetLive(false)
+		f.SetLive(true)
+		f.SetMETARs(2, []fisb.METAR{placed(t, "EDMA", 48.5, 11)})
+		check("next flight", "48.5000 11.0000 #5")
+	})
+}
+
+// Beyond maxMETARs, without the own aircraft's position, the oldest go,
+// with their stations: those kept are as many as the slots after the
+// flight's, each in its own, 2 to 31, and their uplinks of a second
+// fewer than the heartbeat counts at most.
+func TestWeatherAirportsCapped(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f.SetLive(true)
+
+		f.SetMETARs(1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)})
+		time.Sleep(time.Minute)
+
+		// As many as the EFB app sends at most, all placed.
+		many := make([]fisb.METAR, 0, maxMETARs)
+		for i := range maxMETARs {
+			many = append(many, placed(t, fmt.Sprintf("E%03d", i), 50+float64(i)/100, 10))
+		}
+
+		f.SetMETARs(1, many)
+
+		msgs := f.weatherDue(51, 12, time.Now())
+		slots := map[int]bool{}
+
+		for _, m := range msgs {
+			slots[slotOf(unframed(string(m)))] = true
+		}
+
+		for slot := flightSlot + 1; slot <= fisb.MaxSlot; slot++ {
+			delete(slots, slot)
+		}
+
+		f.mu.Lock()
+		_, edma := f.weather.metars["EDMA"]
+		n := len(f.weather.metars)
+		f.mu.Unlock()
+
+		if len(msgs) != maxMETARs || len(slots) != 0 || maxMETARs != fisb.MaxSlot-1 ||
+			edma || n != maxMETARs {
+			t.Errorf("%d uplinks, slots %v besides 2 to 31; kept %d, EDMA %t",
+				len(msgs), slots, n, edma)
+		}
+	})
+}
+
+// Beyond maxMETARs, those of the oldest hand-over go first, of one the
+// farthest from the own aircraft first: flying from EDDP to EDMA, whose
+// METAR the last hand-over lacks, EDMA's of the one before stays, the
+// nearby airports of the first two, since passed, go.
+func TestWeatherAirportsCappedByAge(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f.SetLive(true)
+
+		eddp, edma := placed(t, "EDDP", 51.4239, 12.2364), placed(t, "EDMA", 48.4254, 10.9317)
+
+		for round := range 4 {
+			lat := 51.4 - float64(round)/2
+			f.Update(position.Sample{Lat: lat, Lon: 12, GSKnots: 100})
+
+			handOver := []fisb.METAR{eddp, edma}
+			if round == 3 {
+				handOver = handOver[:1]
+			}
+
+			// The 10 nearest, northwards, the farthest last.
+			for i := range 10 {
+				handOver = append(handOver,
+					placed(t, fmt.Sprintf("R%dN%d", round, i), lat+float64(i)/100, 12.1))
+			}
+
+			f.SetMETARs(1, handOver)
+			time.Sleep(5 * time.Minute)
+		}
+
+		f.mu.Lock()
+		kept := slices.Sorted(maps.Keys(f.weather.metars))
+		f.mu.Unlock()
+
+		count := func(prefix string) int {
+			n := 0
+
+			for _, station := range kept {
+				if strings.HasPrefix(station, prefix) {
+					n++
+				}
+			}
+
+			return n
+		}
+
+		if len(kept) != maxMETARs || !slices.Contains(kept, "EDMA") ||
+			!slices.Contains(kept, "EDDP") || count("R0") != 0 || count("R1") != 8 ||
+			count("R2") != 10 || count("R3") != 10 || slices.Contains(kept, "R1N8") ||
+			slices.Contains(kept, "R1N9") {
+			t.Errorf("kept %q", kept)
+		}
+	})
+}
+
+// Of one hand-over, beyond maxMETARs: with the own aircraft's position,
+// the farthest from it go first, those without one as far as the
+// flight's ground station, while placed; without its position, or as
+// far, the last handed over first.
+func TestWeatherAirportsCapOrder(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		own      bool
+		flightAt []float64
+		handOver func(t *testing.T) []fisb.METAR
+		wantDrop string
+	}{
+		{
+			"no position: the last", false, nil,
+			func(t *testing.T) []fisb.METAR {
+				t.Helper()
+
+				return []fisb.METAR{placed(t, "FARA", 60, 10), placed(t, "NEAB", 40, 10)}
+			},
+			"NEAB",
+		},
+		{
+			"the flight's station, far", true,
+			[]float64{40, 12},
+			func(t *testing.T) []fisb.METAR {
+				t.Helper()
+
+				return append(metars(t, "", "UNPL"), placed(t, "NEAR", 51.5, 12))
+			},
+			"UNPL",
+		},
+		{
+			"as far: the last", true, nil,
+			func(t *testing.T) []fisb.METAR {
+				t.Helper()
+
+				return metars(t, "", "UNP1", "UNP2")
+			},
+			"UNP2",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+				f.SetLive(true)
+
+				if tc.own {
+					f.Update(position.Sample{Lat: 51, Lon: 12})
+				}
+
+				older := tc.handOver(t)
+				f.SetMETARs(1, older)
+
+				if tc.flightAt != nil {
+					f.weatherDue(tc.flightAt[0], tc.flightAt[1], time.Now())
+				}
+
+				time.Sleep(time.Minute)
+
+				// One more than room is left for.
+				latest := make([]fisb.METAR, 0, maxMETARs)
+				for i := range maxMETARs - len(older) + 1 {
+					station := fmt.Sprintf("L%03d", i)
+					latest = append(latest, placed(t, station, 51+float64(i)/100, 13))
+				}
+
+				f.SetMETARs(1, latest)
+
+				f.mu.Lock()
+				_, dropped := f.weather.metars[tc.wantDrop]
+				n := len(f.weather.metars)
+				f.mu.Unlock()
+
+				if dropped || n != maxMETARs {
+					t.Errorf("%s kept %t, %d kept", tc.wantDrop, dropped, n)
+				}
+			})
+		})
+	}
+}
+
+// METARs that expire together free their slots by station, which the
+// next stations get in that order.
+func TestWeatherAirportsExpiryOrder(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f.SetLive(true)
+
+		all := make([]fisb.METAR, 0, maxMETARs)
+		for i := range maxMETARs {
+			all = append(all, placed(t, fmt.Sprintf("E%03d", i), 50+float64(i)/100, 10))
+		}
+
+		f.SetMETARs(1, all)
+		time.Sleep(time.Hour)
+		// E000 to E009 aren't handed over again: they expire together.
+		f.SetMETARs(1, all[10:])
+		time.Sleep(time.Hour)
+
+		next := make([]fisb.METAR, 0, 10)
+		for i := range 10 {
+			next = append(next, placed(t, fmt.Sprintf("N%03d", i), 49+float64(i)/100, 9))
+		}
+
+		f.SetMETARs(1, next)
+
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		for i := range 10 {
+			// E000 had slot 2, E001 slot 3, and so on.
+			if got := f.weather.metars[fmt.Sprintf("N%03d", i)].slot; got != 2+i {
+				t.Errorf("N%03d in slot %d, want E%03d's %d", i, got, i, 2+i)
+			}
+		}
+	})
+}
+
+// The feed keeps as many METARs as the route server takes at once, so
+// that none of a hand-over is dropped.
+func TestWeatherKeepsAsManyAsTaken(t *testing.T) {
+	t.Parallel()
+
+	if maxMETARs != routeserver.MaxMETARs {
+		t.Errorf("maxMETARs %d, routeserver.MaxMETARs %d", maxMETARs, routeserver.MaxMETARs)
+	}
+}
+
+// A slot freed goes to another station only once none is left that was
+// never used, the one freed longest ago first.
+func TestWeatherAirportsSlotReuse(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f.SetLive(true)
+
+		all := make([]fisb.METAR, 0, maxMETARs)
+		for i := range maxMETARs {
+			all = append(all, placed(t, fmt.Sprintf("E%03d", i), 50+float64(i)/100, 10))
+		}
+
+		without := func(stations ...string) []fisb.METAR {
+			return slices.DeleteFunc(slices.Clone(all), func(m fisb.METAR) bool {
+				return slices.Contains(stations, m.Station)
+			})
+		}
+
+		slotOfStation := func(station string) int {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+
+			return f.weather.metars[station].slot
+		}
+
+		// E000 in slot 2, E003 in slot 5: E003 goes first, at 2 h, E000
+		// at 3 h.
+		f.SetMETARs(1, all)
+		time.Sleep(time.Hour)
+		f.SetMETARs(1, without("E003"))
+		time.Sleep(30 * time.Minute)
+		f.SetMETARs(1, without("E000", "E003"))
+		time.Sleep(30 * time.Minute)
+		f.SetMETARs(1, nil)
+		time.Sleep(time.Hour)
+		f.SetMETARs(1, []fisb.METAR{placed(t, "NEW1", 49, 9)})
+		time.Sleep(time.Minute)
+		f.SetMETARs(1, []fisb.METAR{placed(t, "NEW2", 49, 8)})
+
+		if a, b := slotOfStation("NEW1"), slotOfStation("NEW2"); a != 5 || b != 2 {
+			t.Errorf("slots %d and %d, want 5 and 2", a, b)
+		}
+	})
+}
+
+// The flight's ground station is placed at the own aircraft as the first
+// METAR without a position goes, not before, and stays there.
+func TestWeatherFlightStationPlaced(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f.SetLive(true)
+
+		due := func(lat, lon float64) []string {
+			msgs := f.weatherDue(lat, lon, time.Now())
+			for i, m := range msgs {
+				msgs[i] = unframed(string(m))
+			}
+
+			return stationsOf(msgs)
+		}
+
+		f.SetMETARs(1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)})
+		due(51, 12)
+
+		f.SetMETARs(1, metars(t, "", "EDAQ"))
+
+		want := "50.0000 10.0000 #1|48.4254 10.9317 #2"
+		if got := strings.Join(due(50, 10), "|"); got != want {
+			t.Errorf("stations %q, want %q", got, want)
+		}
+
+		if got := strings.Join(due(49, 9), "|"); got != want {
+			t.Errorf("flown on: stations %q, want %q", got, want)
+		}
+	})
+}
+
+// The log tells which go from their airports, which from the flight's
+// ground station.
+func TestWeatherFromText(t *testing.T) {
+	t.Parallel()
+
+	held := func(metars ...fisb.METAR) []heldMETAR {
+		out := make([]heldMETAR, len(metars))
+		for i, m := range metars {
+			out[i] = heldMETAR{metar: m}
+		}
+
+		return out
+	}
+
+	edma, eddm := placed(t, "EDMA", 48.4254, 10.9317), placed(t, "EDDM", 48.3538, 11.7861)
+	unplaced := metars(t, "", "EDAQ", "EDDP")
+
+	for _, tc := range []struct {
+		metars []heldMETAR
+		want   string
+	}{
+		{held(edma), "from its airport: EDMA"},
+		{held(eddm, edma), "from their airports: EDDM, EDMA"},
+		{held(unplaced[0]), "from the flight's ground station: EDAQ"},
+		{
+			held(unplaced[0], edma),
+			"from its airport: EDMA; from the flight's ground station: EDAQ",
+		},
+		{
+			held(unplaced[0], eddm, edma, unplaced[1]),
+			"from their airports: EDDM, EDMA; from the flight's ground station: EDAQ, EDDP",
+		},
+	} {
+		if got := fromText(tc.metars); got != tc.want {
+			t.Errorf("%q, want %q", got, tc.want)
+		}
+	}
 }

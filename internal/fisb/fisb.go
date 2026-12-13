@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // PayloadLen is the length of a ground uplink's payload, which an Uplink
@@ -49,6 +51,11 @@ type METAR struct {
 	// its closing "=", starting with the station, e.g. "EDDP 121850Z
 	// 24010KT 9999 FEW040 08/02 Q1018".
 	Text string
+	// Lat and Lon are where the station's airport lies, in degrees,
+	// north and east positive, while Placed, see Place: a ground station
+	// of its own there can send it, see GroundStation.
+	Lat, Lon float64
+	Placed   bool
 }
 
 // errInvalid is a METAR that NewMETAR refuses. Its errors say why.
@@ -144,6 +151,20 @@ func isStation(s string) bool {
 	}
 
 	return letter
+}
+
+// Place places m's station at lat and lon, in degrees, north and east
+// positive, see METAR.Placed: a position on the globe, not 0°/0°, which
+// the sim tells for none, see position.NullIsland. Elsewhere, m stays as
+// it was, and the error is errInvalid with why.
+func (m *METAR) Place(lat, lon float64) error {
+	if !position.ValidLatLon(lat, lon) || position.NullIsland(lat, lon) {
+		return invalid("%s: %v, %v is no position", m.Station, lat, lon)
+	}
+
+	m.Lat, m.Lon, m.Placed = lat, lon, true
+
+	return nil
 }
 
 // Record is m as FIS-B's text record has it: its kind and the report,
@@ -307,9 +328,22 @@ func infoFrame(data []byte) []byte {
 	return append(head[:], data...)
 }
 
+// GroundStation is a UAT ground station, which uplinks go from: where it
+// is, Lat and Lon, in degrees, north and east positive, and Slot, the
+// slot of the ground segment's 32 a second it sends in, 1 to MaxSlot, of
+// its own among those in reach of each other, as real ones have it.
+type GroundStation struct {
+	Lat, Lon float64
+	Slot     int
+}
+
+// MaxSlot is the highest slot a GroundStation sends in, see Header, which
+// the slot ID's 5 bits hold.
+const MaxSlot = 31
+
 // The UAT-specific header's fields: 23 bits of latitude and 24 of
 // longitude, each of 360/2^24 degrees, a ground station that is
-// positioned, coupled to UTC, with valid application data, in slot 1 of
+// positioned, coupled to UTC, with valid application data, in its slot of
 // the ground segment, without a TIS-B site, as it sends no TIS-B.
 const (
 	latBits    = 23
@@ -320,7 +354,7 @@ const (
 	posValid   = 0x01
 	utcCoupled = 0x80
 	appValid   = 0x20
-	slotID     = 1
+	slotMask   = MaxSlot
 	tisbSite   = 0
 	nibble     = 4
 	// The bits after the position: its valid bit, then flagsBits, the
@@ -329,17 +363,17 @@ const (
 	afterLon  = 1 + flagsBits
 )
 
-// Header is the UAT-specific header of a ground station at lat and lon,
-// in degrees, north and east positive.
-func Header(lat, lon float64) [headerLen]byte {
+// Header is the UAT-specific header of s's uplinks.
+func Header(s GroundStation) [headerLen]byte {
 	units := func(deg float64, mask uint64) uint64 {
 		v := int64(math.Round(deg / fullCircle * (1 << lonBits)))
 
 		return uint64(v) & mask //nolint:gosec // two's complement on purpose
 	}
 
-	fields := units(lat, latMask)<<(lonBits+afterLon) | units(lon, lonMask)<<afterLon |
-		posValid<<flagsBits | (utcCoupled|appValid|slotID)<<byteBits | tisbSite<<nibble
+	slot := uint64(s.Slot) & slotMask //nolint:gosec // 5 bits of it
+	fields := units(s.Lat, latMask)<<(lonBits+afterLon) | units(s.Lon, lonMask)<<afterLon |
+		posValid<<flagsBits | (utcCoupled|appValid|slot)<<byteBits | tisbSite<<nibble
 
 	var out [headerLen]byte
 
@@ -349,11 +383,11 @@ func Header(lat, lon float64) [headerLen]byte {
 }
 
 // payloads are frames, information frames, packed into as few payloads
-// of a ground station at lat and lon as they fit, in their order, each
-// whole in one, of maxFrameData bytes of data at most: the rest of each
-// payload is zeros, a frame of length 0, which ends its frames.
-func payloads(lat, lon float64, frames [][]byte) [][]byte {
-	header := Header(lat, lon)
+// of the ground station s as they fit, in their order, each whole in one,
+// of maxFrameData bytes of data at most: the rest of each payload is
+// zeros, a frame of length 0, which ends its frames.
+func payloads(s GroundStation, frames [][]byte) [][]byte {
+	header := Header(s)
 
 	var (
 		out [][]byte
@@ -387,9 +421,9 @@ func payloads(lat, lon float64, frames [][]byte) [][]byte {
 
 // Uplinks are the payloads of ms, each a text record, see METAR.Record,
 // of the generic text product, of its time group's hour and minute, else
-// now's, in its own information frame, from a ground station at lat and
-// lon: nil for none.
-func Uplinks(ms []METAR, lat, lon float64, now time.Time) [][]byte {
+// now's, in its own information frame, from the ground station s, their
+// positions aside: nil for none. One METAR fits one payload, see MaxText.
+func Uplinks(ms []METAR, s GroundStation, now time.Time) [][]byte {
 	frames := make([][]byte, 0, len(ms))
 
 	for i := range ms {
@@ -397,5 +431,5 @@ func Uplinks(ms []METAR, lat, lon float64, now time.Time) [][]byte {
 		frames = append(frames, infoFrame(apdu(productText, h, m, dlac(ms[i].Record()))))
 	}
 
-	return payloads(lat, lon, frames)
+	return payloads(s, frames)
 }
