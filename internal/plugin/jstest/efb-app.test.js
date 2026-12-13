@@ -18,6 +18,7 @@ const {
   queryEncoded,
   cockpitKeys,
   firstSet,
+  altSteps,
   kasKnob,
   altHeld,
 } = require("./load.js");
@@ -4924,7 +4925,8 @@ function simLoader(box) {
  * never answered. Date.now is clock.now; the
  * timers of box.timers' delays fire on their own, those of box.advance's
  * moving the clock by their delay, the others never, but are kept in
- * box.caught by their delay, if given; box.fetch, if given,
+ * box.caught by their delay, if given, each delay in box.delays, if
+ * given; box.fetch, if given,
  * answers every request in place of all that, and box.urls, if given,
  * gets each request's URL:
  * { s, notes, values, logged, clock }.
@@ -4982,6 +4984,9 @@ function routeSender(box) {
       },
       Date: SimDate,
       setTimeout: (fn, ms) => {
+        if (box.delays) {
+          box.delays.push(ms);
+        }
         if (box.timers.includes(ms)) {
           return setImmediate(() => {
             if ((box.advance || []).includes(ms)) {
@@ -7469,7 +7474,8 @@ const LEVEL_ROUTE = Object.assign({}, ROUTE, {
  * preselector's key event got, all every key event's [event, value].
  */
 function autopilotSender(box, ignores) {
-  box.timers = box.timers || (box.caught ? [15000, 1000] : [15000, 1000, 2000]);
+  box.timers =
+    box.timers || (box.caught ? [15000, 1000] : [15000, 1000, 2000, 500]);
   const t = routeSender(box);
   t.values["AUTOPILOT AVAILABLE"] = 1;
   t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
@@ -7682,12 +7688,13 @@ test("Sender: a route saved again within the set-up's read again is set again, w
 });
 
 test("Sender: a route saved again within the read again sets its level where the old one wasn't taken, never the old", async () => {
-  // The autopilot ignores its first set, as it boots: ALT not taken.
+  // The autopilot ignores its first two sets, as it boots, the set-up's
+  // and the one sent again: ALT not taken.
   const box = { route: LEVEL_ROUTE, caught: {} };
-  box.timers = [15000, 1000, 2000];
+  box.timers = [15000, 1000, 2000, 500];
   const { s, keys, values } = autopilotSender(box);
   values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
-  firstSet(values, "K:AP_ALT_VAR_SET_ENGLISH", () => {});
+  firstSet(values, "K:AP_ALT_VAR_SET_ENGLISH", () => {}, 2);
   await poll(s);
   assert.equal(
     s.setupStatus.get(),
@@ -7699,14 +7706,14 @@ test("Sender: a route saved again within the read again sets its level where the
   // that read leaves it alone.
   box.route = savedAgainRoute(1, 5500, 50);
   await poll(s);
-  assert.deepEqual(keys, [3500, 5500]);
+  assert.deepEqual(keys, [3500, 3500, 5500]);
   assert.equal(
     s.setupStatus.get(),
     "Cockpit set again 01:00Z (changed in SkyDemon): ALT 5500",
   );
   first();
   await settle();
-  assert.deepEqual(keys, [3500, 5500]);
+  assert.deepEqual(keys, [3500, 3500, 5500]);
   assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 5500);
   assert.doesNotMatch(s.setup.state, /didn't take it at first/);
 
@@ -7714,17 +7721,17 @@ test("Sender: a route saved again within the read again sets its level where the
   // boots, then saved again: it stays, said neutrally, not as the
   // pilot's, and the read again leaves it to the set again.
   const moved = { route: LEVEL_ROUTE, caught: {} };
-  moved.timers = [15000, 1000, 2000];
+  moved.timers = [15000, 1000, 2000, 500];
   const m = autopilotSender(moved);
   m.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
-  firstSet(m.values, "K:AP_ALT_VAR_SET_ENGLISH", () => {});
+  firstSet(m.values, "K:AP_ALT_VAR_SET_ENGLISH", () => {}, 2);
   await poll(m.s);
   const movedFirst = moved.caught[10000];
   delete moved.caught[10000];
   m.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 4000;
   moved.route = savedAgainRoute(1, 5500, 50);
   await poll(m.s);
-  assert.deepEqual(m.keys, [3500]);
+  assert.deepEqual(m.keys, [3500, 3500]);
   const movedLines = m.s.setupLines.get();
   assert.ok(
     movedLines.includes(
@@ -7735,21 +7742,22 @@ test("Sender: a route saved again within the read again sets its level where the
   assert.doesNotMatch(movedLines.join("\n"), /you changed it/);
   movedFirst();
   await settle();
-  assert.deepEqual(m.keys, [3500]);
+  assert.deepEqual(m.keys, [3500, 3500]);
 
   // Never taken, saved again after the read again: the new level is
   // set, as one the aircraft still holds as it was read; not where the
-  // pilot changed it since.
+  // pilot changed it since. Each sent twice, the second as the first
+  // didn't move it.
   for (const pilot of [false, true]) {
     const late = { route: LEVEL_ROUTE, caught: {} };
-    late.timers = [15000, 1000, 2000];
+    late.timers = [15000, 1000, 2000, 500];
     const t = autopilotSender(late, true);
     await poll(t.s);
     late.caught[10000]();
     await settle();
     late.caught[10000]();
     await settle();
-    assert.deepEqual(t.keys, [3500, 3500]);
+    assert.deepEqual(t.keys, Array(4).fill(3500));
     assert.match(t.s.setupStatus.get(), /; not taken: ALT$/);
     if (pilot) {
       t.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 7000;
@@ -7757,7 +7765,7 @@ test("Sender: a route saved again within the read again sets its level where the
     late.route = savedAgainRoute(1, 5500, 50);
     await poll(t.s);
     if (pilot) {
-      assert.deepEqual(t.keys, [3500, 3500]);
+      assert.deepEqual(t.keys, Array(4).fill(3500));
       assert.ok(
         t.s.setupLines
           .get()
@@ -7766,7 +7774,7 @@ test("Sender: a route saved again within the read again sets its level where the
           ),
       );
     } else {
-      assert.deepEqual(t.keys, [3500, 3500, 5500]);
+      assert.deepEqual(t.keys, Array(4).fill(3500).concat(5500, 5500));
       assert.equal(
         t.s.setupStatus.get(),
         "Cockpit set again 01:00Z (changed in SkyDemon): not taken: ALT",
@@ -7776,16 +7784,17 @@ test("Sender: a route saved again within the read again sets its level where the
 });
 
 test("Sender: a route saved again sets its level over one changed meanwhile, never the old, and over what the re-check left", async () => {
-  // ALT read back at a third value: changed meanwhile. Saved again
-  // before the re-check: the new level is set, the old one never.
+  // ALT read back at a third value, the aircraft's after it was taken:
+  // changed meanwhile. Saved again before the re-check: the new level
+  // is set, the old one never.
   const box = { route: LEVEL_ROUTE, caught: {} };
-  box.timers = [15000, 1000, 2000];
+  box.timers = [15000, 1000];
   const { s, keys, values } = autopilotSender(box);
   values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
-  firstSet(values, "K:AP_ALT_VAR_SET_ENGLISH", () => {
-    values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 6000;
-  });
   await poll(s);
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 6000;
+  box.caught[2000]();
+  await settle();
   assert.ok(
     s.setupLines
       .get()
@@ -7798,6 +7807,8 @@ test("Sender: a route saved again sets its level over one changed meanwhile, nev
   delete box.caught[10000];
   box.route = savedAgainRoute(1, 5500, 50);
   await poll(s);
+  box.caught[2000]();
+  await settle();
   assert.deepEqual(keys, [3500, 5500]);
   first();
   await settle();
@@ -7894,7 +7905,9 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken at first, left
     savedAt: IFR_ROUTE.savedAt + 60000,
   });
   await poll(s);
-  assert.deepEqual(keys, [8000, 8000, 9000]);
+  // Sent twice at the set-up, as the first didn't move it, once by the
+  // re-check, before its knob.
+  assert.deepEqual(keys, [8000, 8000, 8000, 9000]);
   assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 9000);
   assert.doesNotMatch(s.setupLines.get().join("\n"), /you changed it/);
 });
@@ -8395,12 +8408,19 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken is said once a
   const box = { route: LEVEL_ROUTE };
   const { s, keys, logged } = autopilotSender(box, true);
   await poll(s);
-  assert.deepEqual(keys, [3500]);
+  // Sent once more, as the first didn't move it: no more.
+  assert.deepEqual(keys, [3500, 3500]);
   assert.equal(
     s.setupStatus.get(),
     "Cockpit set 01:00Z: HDG 090; not taken: ALT",
   );
   assert.equal(s.setupWarn, true);
+  assert.ok(
+    logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 unchanged by K:AP_ALT_VAR_SET_ENGLISH: 2 x, ALT now 0: stopped, 2 in a row didn't move it",
+    ),
+    logged.error.join("\n"),
+  );
   assert.ok(
     s.setupLines
       .get()
@@ -8412,7 +8432,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken is said once a
   box.route = Object.assign({}, LEVEL_ROUTE, { id: "r2" });
   await poll(s);
   assert.equal(box.sent.length, 2);
-  assert.deepEqual(keys, [3500]);
+  assert.deepEqual(keys, [3500, 3500]);
 });
 
 test("Sender: cockpit set-up, the autopilot's altitude: is the route plugin's to set where it loads the routes", async () => {
@@ -8520,6 +8540,706 @@ test("Sender: cockpit set-up, the autopilot's altitude: not for an IFR route wit
   );
 });
 
+/** LEVEL_ROUTE with its first leg at feet. */
+function legRoute(feet) {
+  return Object.assign({}, LEVEL_ROUTE, {
+    points: LEVEL_ROUTE.points.map((p, i) =>
+      i === 1 ? Object.assign({}, p, { levelFt: feet }) : p,
+    ),
+  });
+}
+
+/** Lets a set-up of many key events, each read back by a timer, run. */
+async function stepped() {
+  for (let i = 0; i < 10; i++) {
+    await settle();
+  }
+}
+
+// The step lines the set-up logs of the preselector's key event.
+const ALT_STEPS = /cockpit set-up: ALT \d+ (stepped|unchanged) by /;
+
+test("Sender: cockpit set-up, the autopilot's altitude: sent once where the aircraft takes it as a set", async () => {
+  const box = { route: legRoute(4500) };
+  const { s, keys, values, logged } = autopilotSender(box);
+  values["INDICATED ALTITUDE"] = 653;
+  await poll(s);
+  assert.deepEqual(keys, [4500]);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 4500);
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
+  assert.ok(
+    !logged.log.concat(logged.error).some((l) => ALT_STEPS.test(l)),
+    logged.log.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: sent again where the aircraft takes each as a step towards it", async () => {
+  // A G1000 NXi just loaded, at 653 ft: its first step from there, to
+  // 700, then by 1000 ft while more than 999 ft away, then by 100.
+  const box = { route: legRoute(4500) };
+  const { s, keys, values, logged } = autopilotSender(box);
+  altSteps(values);
+  values["INDICATED ALTITUDE"] = 653;
+  const seen = [];
+  const read = Object.getOwnPropertyDescriptor(
+    values,
+    "K:AP_ALT_VAR_SET_ENGLISH",
+  ).set;
+  Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      read(v);
+      seen.push(values["AUTOPILOT ALTITUDE LOCK VAR:1"]);
+    },
+  });
+  box.delays = [];
+  await poll(s);
+  await stepped();
+  assert.deepEqual(keys, Array(12).fill(4500));
+  // Read again once after each that moved it, but the last, at want.
+  assert.equal(box.delays.filter((ms) => ms === 500).length, 11);
+  assert.deepEqual(
+    seen,
+    [700, 1700, 2700, 3700, 3800, 3900, 4000, 4100, 4200, 4300, 4400, 4500],
+  );
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude 4,500 ft: the route's first leg",
+  );
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 12 x, ALT now 4500",
+    ),
+    logged.log.join("\n"),
+  );
+  assert.doesNotMatch(logged.error.join("\n"), /ALT|Autopilot altitude/);
+
+  // Down from 9000 ft, the G1000 at it already: by 1000 ft.
+  const down = { route: legRoute(3000) };
+  const d = autopilotSender(down);
+  altSteps(d.values, true);
+  d.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 9000;
+  await poll(d.s);
+  await stepped();
+  assert.deepEqual(d.keys, Array(6).fill(3000));
+  assert.equal(d.values["AUTOPILOT ALTITUDE LOCK VAR:1"], 3000);
+  assert.equal(d.s.setupStatus.get(), "Cockpit set 01:00Z: ALT 3000, HDG 090");
+  assert.ok(
+    d.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 9000 stepped by K:AP_ALT_VAR_SET_ENGLISH: 6 x, ALT now 3000",
+    ),
+    d.logged.log.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: stepped on where its first step went away from it", async () => {
+  // Up from 1650 ft indicated, as the preselector held 0: 1700 first.
+  const box = { route: legRoute(1500) };
+  const { s, keys, values, logged } = autopilotSender(box);
+  altSteps(values);
+  values["INDICATED ALTITUDE"] = 1650;
+  await poll(s);
+  await stepped();
+  assert.deepEqual(keys, Array(3).fill(1500));
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 1500);
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 1500, HDG 090");
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 3 x, ALT now 1500",
+    ),
+    logged.log.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: steps stopped short are not taken, not changed meanwhile", async () => {
+  // Steps taken until 2700, the key event dropped from then on: once
+  // more, then no more.
+  const box = { route: legRoute(4500) };
+  const { s, keys, values, logged } = autopilotSender(box);
+  altSteps(values);
+  values["INDICATED ALTITUDE"] = 653;
+  const step = Object.getOwnPropertyDescriptor(
+    values,
+    "K:AP_ALT_VAR_SET_ENGLISH",
+  ).set;
+  Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      if (keys.length < 3) {
+        step(v);
+      } else {
+        keys.push(v);
+      }
+    },
+  });
+  await poll(s);
+  await stepped();
+  assert.deepEqual(keys, Array(5).fill(4500));
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 2700);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set 01:00Z: HDG 090; not taken: ALT",
+  );
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude 4,500 ft not taken by this aircraft" +
+      altHeld(2700).replace(
+        "indicated altitude 0 ft",
+        "indicated altitude 653 ft",
+      ),
+  );
+  assert.ok(
+    logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 5 x, ALT now 2700: stopped, 2 in a row didn't move it",
+    ),
+    logged.error.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: steps stop after the thousands between and 12 more", async () => {
+  // Each key event 100 ft up, whatever was sent: 100 at first, 3,400 ft
+  // short, so 4 and 12 sent.
+  const box = { route: legRoute(3500) };
+  const { s, keys, values, logged } = autopilotSender(box);
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 0;
+  Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      keys.push(v);
+      values["AUTOPILOT ALTITUDE LOCK VAR:1"] += 100;
+    },
+  });
+  await poll(s);
+  await stepped();
+  assert.deepEqual(keys, Array(16).fill(3500));
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 1600);
+  assert.match(s.setupStatus.get(), /; not taken: ALT$/);
+  assert.ok(
+    logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 16 x, ALT now 1600: stopped, 16 sent",
+    ),
+    logged.error.join("\n"),
+  );
+
+  // Read as none, NaN: not as moved, so sent once more only.
+  const none = { route: legRoute(3500) };
+  const n = autopilotSender(none);
+  Object.defineProperty(n.values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      n.keys.push(v);
+      n.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = NaN;
+    },
+  });
+  await poll(n.s);
+  await stepped();
+  assert.deepEqual(n.keys, [3500, 3500]);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: steps stop once the flight is left", async () => {
+  const box = { route: legRoute(4500) };
+  const { s, keys, values, logged } = autopilotSender(box);
+  altSteps(values);
+  values["INDICATED ALTITUDE"] = 653;
+  const step = Object.getOwnPropertyDescriptor(
+    values,
+    "K:AP_ALT_VAR_SET_ENGLISH",
+  ).set;
+  // The flight left at the third.
+  Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      step(v);
+      if (keys.length === 3) {
+        box.state = 1;
+      }
+    },
+  });
+  box.delays = [];
+  await poll(s);
+  await stepped();
+  assert.deepEqual(keys, Array(3).fill(4500));
+  // Not short, not an error: as a tap's set-up taking over.
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 3 x, ALT now 2700: stopped, the set-up ended",
+    ),
+    logged.log.join("\n"),
+  );
+  assert.ok(!logged.error.some((l) => ALT_STEPS.test(l)));
+  // Read after the first two, not after the third, the flight left.
+  assert.equal(box.delays.filter((ms) => ms === 500).length, 2);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: steps on past a key event dropped now and then", async () => {
+  // The third and the sixth dropped, as within a step's lock.
+  const box = { route: legRoute(4500) };
+  const { s, keys, values, logged } = autopilotSender(box);
+  altSteps(values);
+  values["INDICATED ALTITUDE"] = 653;
+  const step = Object.getOwnPropertyDescriptor(
+    values,
+    "K:AP_ALT_VAR_SET_ENGLISH",
+  ).set;
+  Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      if ([2, 5].includes(keys.length)) {
+        keys.push(v);
+      } else {
+        step(v);
+      }
+    },
+  });
+  await poll(s);
+  await stepped();
+  assert.deepEqual(keys, Array(14).fill(4500));
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 14 x, ALT now 4500",
+    ),
+    logged.log.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: steps stop at a key event refused or without an answer", async () => {
+  // Refused: not sent again.
+  const box = { route: legRoute(4500), refused: ["K:AP_ALT_VAR_SET_ENGLISH"] };
+  const { s, logged } = autopilotSender(box);
+  await poll(s);
+  await stepped();
+  assert.equal(
+    logged.error.filter((l) =>
+      l.startsWith("[SkyDemonConnect] K:AP_ALT_VAR_SET_ENGLISH: "),
+    ).length,
+    1,
+  );
+  assert.match(s.setupStatus.get(), /; not taken: ALT$/);
+
+  // Without an answer, after its step: no more, short.
+  const late = {
+    route: legRoute(4500),
+    late: ["K:AP_ALT_VAR_SET_ENGLISH"],
+    timers: [15000, 1000, 2000, 500, 10000],
+  };
+  const t = autopilotSender(late);
+  altSteps(t.values);
+  t.values["INDICATED ALTITUDE"] = 653;
+  await poll(t.s);
+  await stepped();
+  assert.ok(
+    t.logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 1 x, ALT now 700: stopped, one got no answer",
+    ),
+    t.logged.error.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: one read as none before it is moved from by the first step", async () => {
+  // Black Square's Bonanza, its selector read as none, NaN, the key
+  // event taken as steps: no knob, as the key event moved it.
+  const box = { route: legRoute(4500) };
+  const { s, keys, values } = autopilotSender(box);
+  altSteps(values);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["INDICATED ALTITUDE"] = 653;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = NaN;
+  await poll(s);
+  await stepped();
+  assert.deepEqual(keys, Array(12).fill(4500));
+  assert.deepEqual(events, []);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 4500);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: no KAS 297B knob once the flight is left at a key event that didn't move it", async () => {
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, keys, values, logged } = autopilotSender(box);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      keys.push(v);
+      box.state = 1;
+    },
+  });
+  await poll(s);
+  for (let i = 0; i < 4; i++) {
+    await settle();
+  }
+  assert.deepEqual(keys, [8000]);
+  assert.deepEqual(events, []);
+  assert.ok(
+    !logged.log.concat(logged.error).some((l) => /KAS 297B: /.test(l)),
+    logged.error.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: by the KAS 297B's knob where a later key event didn't move it", async () => {
+  // Its first key event moved the selector, from 3500 to 4500, the next
+  // didn't: the knob from there.
+  const box = { route: IFR_ROUTE, timers: [15000, 1000, 2000, 500, 50] };
+  const { s, keys, values, logged } = autopilotSender(box);
+  const events = kasKnob(values);
+  values.TITLE = KAS_TITLE;
+  values["CIRCUIT ON:61"] = 1;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
+  Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      keys.push(v);
+      if (keys.length === 1) {
+        values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 4500;
+      }
+    },
+  });
+  await poll(s);
+  for (let i = 0; i < 4; i++) {
+    await settle();
+  }
+  assert.deepEqual(keys, [8000, 8000]);
+  assert.deepEqual(
+    events,
+    Array(4)
+      .fill("H:kas297b_1000_INC")
+      .concat(Array(5).fill("H:kas297b_100_DEC")),
+  );
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8000);
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80: the route's filed level (KAS 297B, by its knob)",
+  );
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 3500 stepped by K:AP_ALT_VAR_SET_ENGLISH: 2 x, ALT now 4500",
+    ),
+    logged.log.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: steps in metres back and forth around it are taken at the nearest", async () => {
+  // A G1000 NXi's PFD in metres: 50 m steps, 164 ft, around 4,500 ft,
+  // 4429 and 4593: the nearer, 4429.
+  const box = { route: legRoute(4500) };
+  const { s, keys, values, logged } = autopilotSender(box);
+  altSteps(values, false, true);
+  values["INDICATED ALTITUDE"] = 653;
+  await poll(s);
+  await stepped();
+  assert.equal(keys.length, 8);
+  assert.equal(Math.round(values["AUTOPILOT ALTITUDE LOCK VAR:1"]), 4429);
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude 4,500 ft: the route's first leg (taken as 4429)",
+  );
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 8 x, ALT now 4429: the nearest of its steps to 4500",
+    ),
+    logged.log.join("\n"),
+  );
+
+  // 3,300 ft, past by the 500 m step to 3937, then down to 3281: within
+  // its tolerance, taken.
+  const past = { route: legRoute(3300) };
+  const p = autopilotSender(past);
+  altSteps(p.values, false, true);
+  p.values["INDICATED ALTITUDE"] = 653;
+  await poll(p.s);
+  await stepped();
+  assert.equal(Math.round(p.values["AUTOPILOT ALTITUDE LOCK VAR:1"]), 3281);
+  assert.equal(
+    p.s.setupLines.get()[0],
+    "Autopilot altitude 3,300 ft: the route's first leg",
+  );
+
+  // 4,700 ft: back from 4757 to 4593, the farther, at its second visit:
+  // sent once more, to the nearer.
+  const far = { route: legRoute(4700) };
+  const f = autopilotSender(far);
+  altSteps(f.values, false, true);
+  f.values["INDICATED ALTITUDE"] = 653;
+  await poll(f.s);
+  await stepped();
+  assert.equal(f.keys.length, 10);
+  assert.equal(Math.round(f.values["AUTOPILOT ALTITUDE LOCK VAR:1"]), 4757);
+  assert.equal(
+    f.s.setupLines.get()[0],
+    "Autopilot altitude 4,700 ft: the route's first leg (taken as 4757)",
+  );
+
+  // That one more dropped: left at the farther, 4593, not taken.
+  const dropped = { route: legRoute(4700) };
+  const d = autopilotSender(dropped);
+  altSteps(d.values, false, true);
+  d.values["INDICATED ALTITUDE"] = 653;
+  const step = Object.getOwnPropertyDescriptor(
+    d.values,
+    "K:AP_ALT_VAR_SET_ENGLISH",
+  ).set;
+  Object.defineProperty(d.values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      if (d.keys.length === 9) {
+        d.keys.push(v);
+      } else {
+        step(v);
+      }
+    },
+  });
+  await poll(d.s);
+  await stepped();
+  assert.equal(d.keys.length, 10);
+  assert.equal(Math.round(d.values["AUTOPILOT ALTITUDE LOCK VAR:1"]), 4593);
+  assert.match(d.s.setupStatus.get(), /; not taken: ALT$/);
+  assert.match(
+    d.s.setupLines.get()[0],
+    /^Autopilot altitude 4,700 ft not taken by this aircraft \(the aircraft holds: /,
+  );
+  assert.ok(
+    d.logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 10 x, ALT now 4593: stopped, it went back and forth",
+    ),
+    d.logged.error.join("\n"),
+  );
+
+  // Back and forth not either side of it: not taken.
+  const odd = { route: legRoute(4500) };
+  const o = autopilotSender(odd);
+  o.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 0;
+  Object.defineProperty(o.values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      o.keys.push(v);
+      o.values["AUTOPILOT ALTITUDE LOCK VAR:1"] =
+        o.values["AUTOPILOT ALTITUDE LOCK VAR:1"] === 1000 ? 2000 : 1000;
+    },
+  });
+  await poll(o.s);
+  await stepped();
+  assert.equal(o.keys.length, 3);
+  assert.match(o.s.setupStatus.get(), /; not taken: ALT$/);
+  assert.ok(
+    o.logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 3 x, ALT now 1000: stopped, it went back and forth",
+    ),
+    o.logged.error.join("\n"),
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: at most 60 sent, whatever the first read", async () => {
+  // Read as 1,000,000 ft after the first, 100 ft down with each after.
+  const box = { route: legRoute(4500) };
+  const { s, keys, values } = autopilotSender(box);
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 0;
+  Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      keys.push(v);
+      values["AUTOPILOT ALTITUDE LOCK VAR:1"] =
+        keys.length === 1 ? 1e6 : values["AUTOPILOT ALTITUDE LOCK VAR:1"] - 100;
+    },
+  });
+  await poll(s);
+  for (let i = 0; i < 6; i++) {
+    await stepped();
+  }
+  assert.equal(keys.length, 60);
+  assert.match(s.setupStatus.get(), /; not taken: ALT$/);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: a long climb by steps holds back neither the fuel nor the radios' read back", async () => {
+  // FL250 from 653 ft, its steps held: the fuel's and the radios' read
+  // back come 2 s after their own sets, not after the steps.
+  const level = Object.assign({}, NAV_ROUTE, {
+    points: NAV_ROUTE.points.map((p) =>
+      p.levelFt ? Object.assign({}, p, { levelFt: 25000 }) : p,
+    ),
+  });
+  const box = { route: level, caught: {}, timers: [15000, 1000] };
+  const { s, keys, values } = cockpitSender(box);
+  altSteps(values);
+  values["INDICATED ALTITUDE"] = 653;
+  await poll(s);
+  assert.deepEqual(keys, [25000]);
+  assert.notEqual(s.setup.putting, null);
+  // The read back of all but the altitude, one wait: the load ends.
+  box.caught[2000]();
+  await settle();
+  assert.equal(s.setup.putting, null);
+  // Fuel taken out after its read back: not the load's, told as read.
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 1;
+  // A GTN puts back its own COM1 meanwhile, the steps still running.
+  values["COM ACTIVE FREQUENCY:1"] = 118;
+  box.timers.push(500);
+  box.caught[500]();
+  await stepped();
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 25000);
+  box.caught[2000]();
+  await settle();
+  const lines = s.setupLines.get();
+  assert.ok(
+    lines.includes("Autopilot altitude 25,000 ft: the route's first leg"),
+    lines.join("\n"),
+  );
+  // COM1 read back as set, before the GTN put back its own.
+  assert.ok(
+    lines.some((l) => /^COM1 Delivery 121\.855: /.test(l)),
+    lines.join("\n"),
+  );
+  assert.match(lines.join("\n"), /^Fuel and payload, SkyDemon's: /m);
+  // The re-check, its set again and its read.
+  box.caught[10000]();
+  await settle();
+  box.caught[10000]();
+  await settle();
+  assert.ok(
+    s.setupLines
+      .get()
+      .some((l) =>
+        /^COM1 Delivery 121\.855: .*\(set again after the aircraft put back 118\.000\)$/.test(
+          l,
+        ),
+      ),
+    s.setupLines.get().join("\n"),
+  );
+
+  // Tapped as the first set-up steps on: its set-up loads, as the first
+  // one's load ended.
+  const tap = { route: level, caught: {}, timers: [15000, 1000, 2000] };
+  const t = cockpitSender(tap);
+  altSteps(t.values);
+  t.values["INDICATED ALTITUDE"] = 653;
+  await poll(t.s);
+  await settle();
+  assert.equal(t.s.setup.putting, null);
+  t.s.sendNewest();
+  await settle();
+  tap.timers.push(500);
+  tap.caught[500]();
+  for (let i = 0; i < 3; i++) {
+    await stepped();
+  }
+  assert.equal(tap.sent.length, 2);
+  assert.equal(t.values["AUTOPILOT ALTITUDE LOCK VAR:1"], 25000);
+  const fuel = t.s.setupLines.get().filter((l) => /^Fuel/.test(l));
+  assert.equal(fuel.length, 1, t.s.setupLines.get().join("\n"));
+  assert.match(fuel[0], /^Fuel and payload, SkyDemon's: /);
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: the re-check steps it again, put back or short at first", async () => {
+  // Taken by steps, then put back to 2000 by the aircraft, as the
+  // C182T's G1000 did: set again by steps.
+  const box = { route: legRoute(4500), caught: {} };
+  box.timers = [15000, 1000, 2000, 500];
+  const { s, keys, values } = autopilotSender(box);
+  altSteps(values);
+  values["INDICATED ALTITUDE"] = 653;
+  await poll(s);
+  await stepped();
+  assert.equal(keys.length, 12);
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
+  box.caught[10000]();
+  await stepped();
+  // 3000, 4000, then 4100 to 4500.
+  assert.equal(keys.length, 12 + 7);
+  assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 4500);
+  box.caught[10000]();
+  await stepped();
+  assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude 4,500 ft: the route's first leg (set again after the aircraft put back 2000)",
+  );
+
+  // Short at first, the key event dropped from 2700 on: the re-check's
+  // steps take it on from there.
+  const short = { route: legRoute(4500), caught: {} };
+  short.timers = [15000, 1000, 2000, 500];
+  const t = autopilotSender(short);
+  altSteps(t.values);
+  t.values["INDICATED ALTITUDE"] = 653;
+  const step = Object.getOwnPropertyDescriptor(
+    t.values,
+    "K:AP_ALT_VAR_SET_ENGLISH",
+  ).set;
+  let drop = true;
+  Object.defineProperty(t.values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      if (drop && t.keys.length >= 3) {
+        t.keys.push(v);
+      } else {
+        step(v);
+      }
+    },
+  });
+  await poll(t.s);
+  await stepped();
+  assert.match(t.s.setupStatus.get(), /; not taken: ALT$/);
+  drop = false;
+  short.caught[10000]();
+  await stepped();
+  assert.equal(t.values["AUTOPILOT ALTITUDE LOCK VAR:1"], 4500);
+  short.caught[10000]();
+  await stepped();
+  assert.equal(t.s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
+  assert.equal(
+    t.s.setupLines.get()[0],
+    "Autopilot altitude 4,500 ft: the route's first leg (set again after the aircraft didn't take it at first)",
+  );
+
+  // Put back, its steps stopping short when set again: said so.
+  const back = { route: legRoute(4500), caught: {} };
+  back.timers = [15000, 1000, 2000, 500];
+  const b = autopilotSender(back);
+  altSteps(b.values);
+  b.values["INDICATED ALTITUDE"] = 653;
+  const bstep = Object.getOwnPropertyDescriptor(
+    b.values,
+    "K:AP_ALT_VAR_SET_ENGLISH",
+  ).set;
+  let stop = Infinity;
+  Object.defineProperty(b.values, "K:AP_ALT_VAR_SET_ENGLISH", {
+    configurable: true,
+    set: (v) => {
+      if (b.keys.length >= stop) {
+        b.keys.push(v);
+      } else {
+        bstep(v);
+      }
+    },
+  });
+  await poll(b.s);
+  await stepped();
+  assert.equal(b.s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
+  b.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 2000;
+  // Two steps taken, to 4000, none after.
+  stop = b.keys.length + 2;
+  back.caught[10000]();
+  await stepped();
+  back.caught[10000]();
+  await stepped();
+  assert.equal(b.values["AUTOPILOT ALTITUDE LOCK VAR:1"], 4000);
+  assert.match(b.s.setupStatus.get(), /; not taken: ALT$/);
+  assert.equal(
+    b.s.setupLines.get()[0],
+    "ALT went back to 2000 after it was set; set again, its key event's steps left it at 4000: not taken" +
+      altHeld(4000).replace(
+        "indicated altitude 0 ft",
+        "indicated altitude 653 ft",
+      ),
+  );
+});
+
 test("Sender: cockpit set-up, the autopilot's altitude: by the KAS 297B's knob where the key event doesn't take", async () => {
   // Black Square's Bonanza: its circuit on, its self-test off, its
   // selector at 3500, which the key event leaves as it is.
@@ -8566,7 +9286,8 @@ test("Sender: cockpit set-up, the autopilot's altitude: no KAS 297B knob turned 
     values["L:var_AutopilotTest"] = selfTest;
     values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 3500;
     await poll(s);
-    assert.deepEqual(keys, [8000]);
+    // Not taken, sent once more, as the first didn't move it.
+    assert.deepEqual(keys, ignores ? [8000, 8000] : [8000]);
     assert.deepEqual(events, []);
     assert.equal(
       s.setupLines.get()[0],

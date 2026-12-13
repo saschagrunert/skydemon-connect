@@ -612,13 +612,27 @@ for it, once a flight, and anew with each tap on the EFB app's
    route's filed level", whatever its first leg; an IFR route without a
    route level takes its first leg's, as a VFR route does. ATC's initial
    clearance may be lower: the set-up runs once, at the start, so set
-   that yourself after it. Black Square's Bonanza's KAS 297B is set
-   [by its knob](avionics.md#other-avionics). Not taken, or changed
-   meanwhile, its line adds what the aircraft holds, for the log to tell
-   why, e.g. "Autopilot altitude 5,000 ft: changed to 2,000 ft meanwhile
-   (the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE
-   LOCK VAR:1 2000 ft, :2 0 ft, :3 0 ft, slot 1, autopilot off,
-   altitude hold off)".
+   that yourself after it. An autopilot that takes MSFS's event as one
+   step towards the altitude gets it again, half a second or more
+   apart, until it holds the altitude: the G3X Touch's, and the G1000
+   NXi's unless the aircraft sets its `alt-sel-compat` to false or
+   announces a KAP 140, by 1000 ft, or 100 ft within 999 ft, by 500 or
+   50 m with the PFD in metres, its first from the indicated altitude,
+   maybe away from it. E.g. 12 times from 653 ft to 4,500 ft, some 6
+   seconds; at most 12 more than the thousands between, 60 in all, and
+   not after two in a row that didn't move it. Steps that go back and
+   forth around the altitude, e.g. of 50 m, stop at the nearer, taken
+   as the aircraft has it, e.g. "(taken as 4429)". The log says how
+   many it sent, e.g. "ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 12 x,
+   ALT now 4500". Stopped short, it is not taken, and the log's line is
+   an error, e.g. "ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 5 x, ALT
+   now 2700: stopped, 2 in a row didn't move it". Black Square's
+   Bonanza's KAS 297B is set [by its knob](avionics.md#other-avionics).
+   Not taken, or changed meanwhile, its line adds what the aircraft
+   holds, for the log to tell why, e.g. "Autopilot altitude 5,000 ft:
+   changed to 2,000 ft meanwhile (the aircraft holds: indicated altitude
+   1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, :2 0 ft, :3 0 ft,
+   slot 1, autopilot off, altitude hold off)".
 
 The MFD says what it set in one line, its parts shortened to fit, e.g.
 `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN`,
@@ -817,17 +831,21 @@ The status line tapped, in flight.
 - Each value is set with MSFS's standard event for it, e.g.
   `AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
   `COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`, and read back
-  2 seconds later. Unchanged then, as in an aircraft that doesn't take
+  2 seconds after it was set, the autopilot's altitude 2 seconds after
+  its last step, see above, the fuel and payload 2 seconds after they
+  were put in. Unchanged then, as in an aircraft that doesn't take
   that event, it is not taken, e.g. "COM2 ATIS 123.130 not taken by
   this aircraft". One the aircraft rounds to its own steps, e.g. a radio
   of 25 kHz channels 121.855 to 121.850, is taken as it has it, e.g.
   "COM1 Delivery 121.855: EDDP's, of the sim's airport data (taken as
   121.850)". One changed meanwhile to another value says so, e.g. "COM1
   Delivery 121.730: changed to 121.900 meanwhile". Each is read once
-  more 10 seconds later: an aircraft whose radios boot slower than the
-  avionics' power lasts, e.g. with a TDS GTN, may put back its own
-  frequency over the one set, the one it held before or another it
-  stored, or not take it at all while it boots. Any value no longer as
+  more 10 seconds after the last of these read backs, so after a long
+  climb of the autopilot's altitude by steps that much later: an
+  aircraft whose radios boot slower than the avionics' power lasts,
+  e.g. with a TDS GTN, may put back its own frequency over the one set,
+  the one it held before or another it stored, or not take it at all
+  while it boots. Any value no longer as
   set, not taken or changed meanwhile is set again, once, while the
   switch is on and the aircraft at the start, not taxiing, and read
   again 10 seconds later, e.g. "COM1 Ground 121.830: EDSB's, of the

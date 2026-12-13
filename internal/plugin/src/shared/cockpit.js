@@ -566,6 +566,32 @@
       : Number(SimVar.GetSimVarValue(side, SETUP_VARS[key].unit));
   }
 
+  /**
+   * How the cockpit set-up waits to read back what it set, its steps,
+   * see SetupStep, and its load: a function that waits for p, a set, and
+   * then AP_VERIFY_MS, after its own set ended, not after the slowest's,
+   * e.g. the autopilot's altitude's steps, see altitudeSet, so that a
+   * radio is read before a GTN still booting puts back its own, which
+   * the recheck then tells, and a load ends whatever the steps take, see
+   * CockpitSetup.inFlight. Sets that end within AP_READ_JOIN_MS of a
+   * wait's start, shorter than the wait, share it. Fails as p does,
+   * without the wait.
+   * @returns {<T>(p: Promise<T>) => Promise<T>}
+   */
+  function readBacks() {
+    /** @type {{ at: number, done: Promise<unknown> } | null} */
+    let wait = null;
+    return async (p) => {
+      const v = await p;
+      const at = Date.now();
+      if (!wait || at - wait.at > AP_READ_JOIN_MS) {
+        wait = { at, done: sleep(AP_VERIFY_MS) };
+      }
+      await wait.done;
+      return v;
+    };
+  }
+
   /** The value of SETUP_VARS' key in the sim now. */
   function setupVar(key) {
     /** @type {{ name: string, unit: string, fallback?: string, or?: string }} */
@@ -746,14 +772,16 @@
    * see readStep; got, what was read back, shown, the line said of it
    * since, and back, what the aircraft put back, or held as one not
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
-   * knob clicked to set it, see altitudeSet. Of the set-up, see attempt:
+   * knob clicked to set it, stepped: its key event's steps moved it but
+   * stopped short, near: the nearest its steps reach, taken as want, see
+   * altitudeSet. Of the set-up, see attempt:
    * held, what the aircraft held right before the flight's first set-up
    * of it, see CockpitSetup.ownHeld; of it and of a set again, see
    * CockpitSetup.again, side, what the other side of its radio held at
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
    * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, held?: number, side?: number }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, held?: number, side?: number }} SetupStep
    */
 
   /**
@@ -1781,16 +1809,39 @@
       // The set-up runs while its flight does: once it started, a route
       // that comes isn't set up in this flight, see set.
       const live = () => generation === this.generation && current();
-      const sends = steps.map((s) => s.set(live));
+      // Each read back after its own set, see readBacks.
+      const after = readBacks();
+      /** @type {Map<SetupStep, { got: number, side: number | undefined }>} */
+      const reads = new Map();
+      /** @type {Promise<unknown>[]} */
+      const sends = steps.map((s) =>
+        after(s.set(live)).then(() =>
+          reads.set(s, { got: setupVar(s.key), side: radioSide(s.key) }),
+        ),
+      );
       /** @type {(() => void) | null} */
       let landed = null;
+      /** @type {{ line: ReturnType<typeof loadedLine> | null }} */
+      const loadBack = { line: null };
       if (plan) {
-        landed = this.putLoadsIn();
-        sends.push(putLoads(plan));
+        const end = this.putLoadsIn();
+        landed = end;
+        sends.push(
+          after(putLoads(plan))
+            .then(end, (e) => {
+              end();
+              throw e;
+            })
+            .then(() => {
+              loadBack.line = loadedLine(plan);
+            }),
+        );
       }
       try {
         await Promise.all(sends);
-        await sleep(AP_VERIFY_MS);
+        if (sends.length === 0) {
+          await sleep(AP_VERIFY_MS);
+        }
       } finally {
         // Its load ended, also where started over meanwhile or failed:
         // what the aircraft holds is the record, see takeLoads.
@@ -1815,8 +1866,11 @@
       // The lines of what the aircraft didn't take, logged as errors.
       const bad = new Set();
       for (const s of steps) {
-        const line = readStep(s, now);
-        s.side = radioSide(s.key);
+        const r = /** @type {{ got: number, side: number | undefined }} */ (
+          reads.get(s)
+        );
+        const line = readStep(s, now, r.got);
+        s.side = r.side;
         if (s.result === "not") {
           failed.push(s.label);
           bad.add(line);
@@ -1825,7 +1879,7 @@
           lines.push(line);
         }
       }
-      const load = plan ? loadedLine(plan) : null;
+      const load = loadBack.line;
       if (load) {
         lines.push(load.line);
         if (!load.ok) {
@@ -2118,10 +2172,16 @@
         }
         const live = () =>
           seq === this.againSeq && generation === this.generation && current();
-        await Promise.all(steps.map((st) => st.set(live)));
-        if (steps.length > 0) {
-          await sleep(AP_VERIFY_MS);
-        }
+        // Each read back after its own set, see readBacks.
+        const after = readBacks();
+        const reads = await Promise.all(
+          steps.map((st) =>
+            after(st.set(live)).then(() => ({
+              got: setupVar(st.key),
+              side: radioSide(st.key),
+            })),
+          ),
+        );
         if (generation !== this.generation || !current()) {
           return null;
         }
@@ -2129,11 +2189,11 @@
         const lines = [];
         /** @type {string[]} */
         const failed = [];
-        for (const st of steps) {
-          const line = readStep(st, now);
+        for (const [i, st] of steps.entries()) {
+          const line = readStep(st, now, reads[i].got);
           // What a fresh side of a set again after this one compares
           // with, as attempt's.
-          st.side = radioSide(st.key);
+          st.side = reads[i].side;
           if (st.result === "not") {
             failed.push(st.label);
           }
@@ -2609,10 +2669,11 @@
                 false,
               );
             } else if (
-              s.byKnob &&
+              (s.byKnob || s.stepped) &&
               !sameSetupVar(s.key, got, /** @type {number} */ (s.back))
             ) {
-              // Left between by the knob: not taken, see readStep.
+              // Left between by the knob, or the key event's steps: not
+              // taken, see readStep.
               s.result = "not";
               s.got = got;
               say(
@@ -2620,7 +2681,10 @@
                 s.label +
                   " went back to " +
                   back +
-                  " after it was set; set again, the KAS 297B's knob left it at " +
+                  " after it was set; set again, " +
+                  (s.byKnob
+                    ? "the KAS 297B's knob left it at "
+                    : "its key event's steps left it at ") +
                   setupVarText(s.key, got) +
                   ": not taken" +
                   heldNote(s),
