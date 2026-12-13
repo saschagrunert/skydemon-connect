@@ -43,11 +43,9 @@ type Config struct {
 	// Flight is the sim's aircraft in its flight, as the route server
 	// has it, nil for none.
 	Flight func() (position.Flight, bool)
-	// Notices is told of a plan imported by itself, of one that waits,
-	// and replies to the tray's imports, nil for none.
+	// Notices is told of a plan imported by itself, of one that couldn't
+	// be, and replies to the tray's imports, nil for none.
 	Notices Notices
-	// Show shows a file in Explorer, nil for none.
-	Show func(path string) error
 }
 
 // ErrConfig is a Config without what an Import needs: all but AppDir,
@@ -56,14 +54,13 @@ var ErrConfig = errors.New("incomplete SimBrief import config")
 
 // New is the import of c, made now: the plans it imports by itself are
 // counted from now. ErrConfig without what it needs, as a nil one would
-// fail only once used, e.g. Show as the pilot clicks a balloon.
+// fail only once used, e.g. Save as the first plan is imported.
 func New(c Config) (*Import, error) {
 	var missing []string
 
 	for name, unset := range map[string]bool{
 		"Log": c.Log == nil, "Routes": c.Routes == nil, "Latest": c.Latest == nil,
 		"Save": c.Save == nil, "Docs": c.Docs == nil, "Home": c.Home == nil,
-		"Show": c.Show == nil,
 	} {
 		if unset {
 			missing = append(missing, name)
@@ -82,6 +79,7 @@ func New(c Config) (*Import, error) {
 		routes:   c.Routes,
 		latest:   c.Latest,
 		saveFile: c.Save,
+		keepFile: simbrief.KeepChanges,
 		docs:     c.Docs,
 		home:     c.Home,
 		served:   c.Served,
@@ -89,7 +87,6 @@ func New(c Config) (*Import, error) {
 		clock:    time.Now,
 		since:    time.Now(),
 		notices:  c.Notices,
-		show:     c.Show,
 	}, nil
 }
 
@@ -108,15 +105,11 @@ type Notice struct {
 	// Key is what a newer notice of the same key replaces it by, while
 	// it isn't shown yet.
 	Key string
-	// Title is its balloon's, Text what it says, a warning with Warning;
-	// a click on its balloon calls Show, if set, which shows File in
-	// Explorer.
+	// Title is its balloon's, Text what it says, a warning with Warning.
 	Title, Text string
 	Warning     bool
-	Show        func() error
-	File        string
 	// Stale, unless nil, reports whether it is no longer news, e.g. a
-	// plan that no longer waits.
+	// plan saved since that couldn't be.
 	Stale func() bool
 	// Reply: it answers the pilot's click, Check SimBrief now.
 	Reply bool
@@ -133,22 +126,5 @@ func (s *Import) tell(n *Notice) {
 func (s *Import) reply(b *tray.Balloon) {
 	if s.notices != nil {
 		s.notices.Reply(b)
-	}
-}
-
-// showingFile is what shows file in Explorer with show, nil for "", for a
-// balloon's click.
-func showingFile(show func(string) error, file string) func() error {
-	if file == "" {
-		return nil
-	}
-
-	return func() error {
-		err := show(file)
-		if err != nil {
-			return fmt.Errorf("couldn't show %s in Explorer: %w", file, err)
-		}
-
-		return nil
 	}
 }

@@ -171,10 +171,12 @@ type Config struct {
 	// proof.
 	Token string
 	// Aircraft makes the profiles the EFB app's POST to AircraftPath asks
-	// for, and Importer imports the SimBrief plans its POST to ImportPath
-	// asks for.
+	// for, Importer imports the SimBrief plans its POST to ImportPath
+	// asks for, and Answer answers their questions its POST to
+	// AnswerPath answers, nil for none.
 	Aircraft AircraftMaker
 	Importer Importer
+	Answer   Answerer
 	// Flight tells which route of a file of several the aircraft flies,
 	// by where the sim's aircraft is, with whether there is a flight: see
 	// choose and source.first. Without, the first is served.
@@ -267,9 +269,9 @@ type Server struct {
 	// listens. Set before serving, read only after.
 	host string
 	// plugin, updating, refused, token, defaultDir, airports, open, flight,
-	// aircraft, importer, withheld, named, setup, off, simbriefOpened,
-	// efbFlight and imported are Config's, fixed; offReason is
-	// Config.OffReason, RoutesOffReason for "".
+	// aircraft, importer, answer, withheld, named, setup, off,
+	// simbriefOpened, efbFlight and imported are Config's, fixed;
+	// offReason is Config.OffReason, RoutesOffReason for "".
 	off        bool
 	offReason  string
 	plugin     string
@@ -282,6 +284,7 @@ type Server struct {
 	flight     func() (position.Flight, bool)
 	aircraft   AircraftMaker
 	importer   Importer
+	answer     Answerer
 	withheld   func(path string, routes []flightplan.Route) []int
 	named      func(path string) string
 	setup      Setup
@@ -302,10 +305,11 @@ type Server struct {
 	writeTimeout time.Duration
 	readBody     time.Duration
 	// makes limits the profiles aircraft makes, imports the imports
-	// importer runs, and setups how often the switch of the cockpit
-	// set-up is turned.
+	// importer runs, answers the answers answer takes, and setups how
+	// often the switch of the cockpit set-up is turned.
 	makes   makeLimiter
 	imports limiter
+	answers limiter
 	setups  limiter
 	// known is Config's KnownAirports, fixed.
 	known func() []position.Airport
@@ -386,6 +390,7 @@ func New(cfg *Config) *Server {
 		flight:         cfg.Flight,
 		aircraft:       cfg.Aircraft,
 		importer:       cfg.Importer,
+		answer:         cfg.Answer,
 		withheld:       cfg.Withheld,
 		named:          cfg.Named,
 		setup:          cfg.Setup,
@@ -531,11 +536,11 @@ func shutdown(ctx context.Context, srv *http.Server) {
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, and POST /vatsim, /simbrief, /aircraft, /simbrief-import,
-// /cockpit-setup and /weather, see FileHeader; 403 to a web page: see
-// accept. A request with a body, which none has but the POSTs to
-// /aircraft and /weather, gets 400. While SkyDemon routes are off, each
-// but /weather, which isn't of the routes, gets RoutesOffReason instead,
-// see Config.Off.
+// /simbrief-answer, /cockpit-setup and /weather, see FileHeader; 403 to a
+// web page: see accept. A request with a body, which none has but the
+// POSTs to /aircraft and /weather, gets 400. While SkyDemon routes are
+// off, each but /weather, which isn't of the routes, gets RoutesOffReason
+// instead, see Config.Off.
 // Each answer to a request of the sim's with a nonce carries
 // ProofHeader, but a refusal: see proving and send.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

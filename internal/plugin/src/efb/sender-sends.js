@@ -805,6 +805,15 @@
     }
 
     /**
+     * Answers the question of the SimBrief import, replace the pilot's
+     * changes with SimBrief's plan or keep them: see SimBriefImporter.
+     * @param {boolean} replace
+     */
+    answerSimBrief(replace) {
+      return this.importer.answer(replace);
+    }
+
+    /**
      * Loads the fuel and payload the page shows, of the newest route, as
      * Load does: see showCanLoad and Loader.
      */

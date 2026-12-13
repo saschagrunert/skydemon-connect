@@ -31,7 +31,7 @@ type importer struct {
 	deadline time.Duration
 }
 
-func (imp *importer) run(ctx context.Context) (string, error) {
+func (imp *importer) run(ctx context.Context) (routeserver.Imported, error) {
 	imp.mu.Lock()
 	imp.n++
 	block := imp.block
@@ -45,15 +45,15 @@ func (imp *importer) run(ctx context.Context) (string, error) {
 		select {
 		case <-block:
 		case <-ctx.Done():
-			return "", fmt.Errorf("import: %w", ctx.Err())
+			return routeserver.Imported{}, fmt.Errorf("import: %w", ctx.Err())
 		}
 	}
 
 	if imp.err != nil {
-		return "", imp.err
+		return routeserver.Imported{}, imp.err
 	}
 
-	return testSavedText, nil
+	return routeserver.Imported{Text: testSavedText}, nil
 }
 
 func (imp *importer) count() int {
@@ -384,10 +384,10 @@ func TestImportProvenAndSlow(t *testing.T) {
 	}
 
 	s, _ = aircraftServerOf(t, &routeserver.Config{
-		Importer: func(context.Context) (string, error) {
+		Importer: func(context.Context) (routeserver.Imported, error) {
 			time.Sleep(300 * time.Millisecond)
 
-			return testSavedText, nil
+			return routeserver.Imported{Text: testSavedText}, nil
 		},
 		Token: token,
 	})
@@ -413,4 +413,216 @@ func TestImportProvenAndSlow(t *testing.T) {
 		resp.Header.Get(routeserver.ProofHeader) == "" {
 		t.Errorf("slow: %d %s, %v", resp.StatusCode, body, err)
 	}
+}
+
+// answerer is an Answerer that notes its answers, answering err, or else
+// what it did.
+type answerer struct {
+	mu      sync.Mutex
+	answers []string
+	err     error
+}
+
+func (a *answerer) answer(_ context.Context, ask string, replace bool) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.answers = append(a.answers, fmt.Sprint(ask, " ", replace))
+	if a.err != nil {
+		return "", a.err
+	}
+
+	if replace {
+		return "Replaced", nil
+	}
+
+	return "Kept", nil
+}
+
+// postAnswer is the EFB app's POST of query to AnswerPath, from the sim.
+func postAnswer(t *testing.T, s http.Handler, query string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	return requestTo(t, s, routeserver.AnswerPath+"?"+query, http.MethodPost, coui, file())
+}
+
+// An import's question is asked as Imported's Ask, and the EFB app's POST
+// to AnswerPath answers it, by its ID: replace or keep, answered as JSON,
+// as an import is; a question no longer open is 409. Only the sim's
+// pages, with the header, may answer, an ID and 1 or 0 for replace, each
+// a second apart at most; without an Answerer, there is nothing to
+// answer.
+func TestImportAnswer(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := aircraftServerOf(t, &routeserver.Config{
+			Importer: func(context.Context) (routeserver.Imported, error) {
+				return routeserver.Imported{Text: "Replace it?", Ask: "Q1"}, nil
+			},
+		})
+
+		rec := postImport(t, s, http.MethodPost, file())
+
+		var asked routeserver.Imported
+
+		err := json.Unmarshal(rec.Body.Bytes(), &asked)
+		if rec.Code != http.StatusOK || err != nil || asked.Text != "Replace it?" ||
+			asked.Ask != "Q1" || !strings.Contains(rec.Body.String(), `"ask":"Q1"`) {
+			t.Fatalf("asked: %d %s, %v", rec.Code, rec.Body, err)
+		}
+
+		ans := &answerer{}
+		s, _ = aircraftServerOf(t, &routeserver.Config{Answer: ans.answer})
+
+		for _, tc := range []struct {
+			query, want string
+			code        int
+		}{
+			{"ask=Q1&replace=1", "Replaced", http.StatusOK},
+			{"ask=Q1&replace=0", "Kept", http.StatusOK},
+			{"ask=Q1", routeserver.ReplaceParam + " must be 1 or 0", http.StatusBadRequest},
+			{
+				"ask=Q1&replace=yes", routeserver.ReplaceParam + " must be 1 or 0",
+				http.StatusBadRequest,
+			},
+			{"replace=1", routeserver.AskParam + " must be a question's ID", http.StatusBadRequest},
+			{
+				"ask=" + strings.Repeat("Q", 65) + "&replace=1",
+				routeserver.AskParam + " must be a question's ID", http.StatusBadRequest,
+			},
+		} {
+			time.Sleep(time.Second)
+
+			rec := postAnswer(t, s, tc.query)
+			if rec.Code != tc.code || strings.TrimSpace(rec.Body.String()) != tc.want &&
+				!strings.Contains(rec.Body.String(), `"text":"`+tc.want+`"`) ||
+				strings.Contains(rec.Body.String(), `"ask"`) {
+				t.Errorf("%s: %d %s", tc.query, rec.Code, rec.Body)
+			}
+		}
+
+		if strings.Join(ans.answers, ",") != "Q1 true,Q1 false" {
+			t.Errorf("answers %q", ans.answers)
+		}
+
+		// Too soon after the last.
+		time.Sleep(time.Second)
+		postAnswer(t, s, "ask=Q1&replace=1")
+
+		if rec := postAnswer(t, s, "ask=Q1&replace=1"); rec.Code != http.StatusTooManyRequests {
+			t.Errorf("too soon: %d %s", rec.Code, rec.Body)
+		}
+
+		for _, tc := range []struct {
+			err  error
+			code int
+		}{
+			{routeserver.ErrNoQuestion, http.StatusConflict},
+			{routeserver.ErrImporting, http.StatusTooManyRequests},
+			{routeserver.ErrStopping, http.StatusServiceUnavailable},
+			{errTestNoUser, http.StatusInternalServerError},
+		} {
+			time.Sleep(time.Second)
+
+			ans.mu.Lock()
+			ans.err = tc.err
+			ans.mu.Unlock()
+
+			rec := postAnswer(t, s, "ask=Q1&replace=1")
+			if rec.Code != tc.code || strings.TrimSpace(rec.Body.String()) != tc.err.Error() {
+				t.Errorf("%v: %d %s", tc.err, rec.Code, rec.Body)
+			}
+		}
+
+		// A web page's, or one without the header, is refused.
+		n := len(ans.answers)
+
+		time.Sleep(time.Second)
+
+		if rec := requestTo(t, s, routeserver.AnswerPath+"?ask=Q1&replace=1", http.MethodPost,
+			"https://example.com", file()); rec.Code != http.StatusForbidden {
+			t.Errorf("web page: %d", rec.Code)
+		}
+
+		if rec := requestTo(t, s, routeserver.AnswerPath+"?ask=Q1&replace=1", http.MethodPost,
+			coui, nil); rec.Code != http.StatusForbidden {
+			t.Errorf("without the header: %d", rec.Code)
+		}
+
+		if len(ans.answers) != n {
+			t.Errorf("answered %q", ans.answers)
+		}
+
+		if rec := postAnswer(t, importServer(t, nil), "ask=Q1&replace=1"); rec.Code !=
+			http.StatusNotFound {
+			t.Errorf("without an answerer: %d", rec.Code)
+		}
+	})
+}
+
+// Answers are taken one a second at most, and 40 an hour: any MSFS
+// package can send them, each asked for by an import first. An hour on,
+// they are taken again.
+func TestImportAnswersPerHour(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ans := &answerer{}
+		s, _ := aircraftServerOf(t, &routeserver.Config{Answer: ans.answer})
+
+		for i := range 40 {
+			if rec := postAnswer(t, s, "ask=Q1&replace=0"); rec.Code != http.StatusOK {
+				t.Fatalf("answer %d: %d %s", i+1, rec.Code, rec.Body)
+			}
+
+			time.Sleep(time.Second)
+		}
+
+		rec := postAnswer(t, s, "ask=Q1&replace=0")
+		if rec.Code != http.StatusTooManyRequests ||
+			strings.TrimSpace(rec.Body.String()) != routeserver.ErrTooManyAnswers.Error() ||
+			len(ans.answers) != 40 {
+			t.Errorf("41st: %d %s, %d answered", rec.Code, rec.Body, len(ans.answers))
+		}
+
+		time.Sleep(time.Hour)
+
+		if rec := postAnswer(t, s, "ask=Q1&replace=0"); rec.Code != http.StatusOK {
+			t.Errorf("an hour on: %d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+// Answers refused as another import runs, or the app stops, aren't
+// counted: the next is taken a second on, also after 40 of them.
+func TestImportAnswersRefusedUncounted(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ans := &answerer{err: routeserver.ErrImporting}
+		s, _ := aircraftServerOf(t, &routeserver.Config{Answer: ans.answer})
+
+		for i := range 45 {
+			time.Sleep(time.Second)
+
+			if rec := postAnswer(
+				t,
+				s,
+				"ask=Q1&replace=1",
+			); rec.Code != http.StatusTooManyRequests ||
+				strings.TrimSpace(rec.Body.String()) != routeserver.ErrImporting.Error() {
+				t.Fatalf("answer %d: %d %s", i+1, rec.Code, rec.Body)
+			}
+		}
+
+		ans.mu.Lock()
+		ans.err = nil
+		ans.mu.Unlock()
+
+		// A refused one counts for answerEvery neither.
+		if rec := postAnswer(t, s, "ask=Q1&replace=1"); rec.Code != http.StatusOK {
+			t.Errorf("then: %d %s", rec.Code, rec.Body)
+		}
+	})
 }

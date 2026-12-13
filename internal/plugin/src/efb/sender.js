@@ -56,9 +56,11 @@
       this.createStatus = this.creator.status;
       this.created = this.creator.result;
       // importer imports the latest SimBrief plan on the PC, and says how
-      // it went in importStatus; the route saved is asked for at once.
+      // it went in importStatus, or asks importQuestion; the route saved is
+      // asked for at once.
       this.importer = new SimBriefImporter(() => this.pollNow());
       this.importStatus = this.importer.status;
+      this.importQuestion = this.importer.question;
       // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
       // its answers say it wants them, see pollOnce.
       this.weather = new SimWeather(() => this.facLoader);

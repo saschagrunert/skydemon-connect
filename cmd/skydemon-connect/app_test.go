@@ -1404,7 +1404,8 @@ func TestTrayFailedText(t *testing.T) {
 	}
 }
 
-// The routes get the app's SimBrief import for the EFB app, the tray's.
+// The routes get the app's SimBrief import for the EFB app, the tray's,
+// and what answers its questions.
 func TestStartFeedImportsForEFB(t *testing.T) {
 	t.Parallel()
 
@@ -1412,7 +1413,7 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 	got := make(chan bool, 1)
 
 	routes := func(_ context.Context, _ *config, links routeLinks, _ *log.Logger) {
-		got <- links.server.importer != nil
+		got <- links.server.importer != nil && links.server.answer != nil
 	}
 
 	r, err := startFeed(
@@ -1462,9 +1463,10 @@ func TestKeyChangedOf(t *testing.T) {
 
 // The SimBrief import's Config is whole, see newSimBriefImport, and its
 // notices reach the hub as the hub's own: one of the same key replaces
-// the one not shown yet, with its file, warning and click; one of the
-// same title and text isn't held twice while the one held isn't stale;
-// and a reply is the tray's first balloon, whatever is held.
+// the one not shown yet, with its warning, without a click to show a
+// file; one of the same title and text isn't held twice while the one
+// held isn't stale; and a reply is the tray's first balloon, whatever is
+// held.
 func TestSimBriefImportWired(t *testing.T) {
 	t.Parallel()
 
@@ -1477,14 +1479,12 @@ func TestSimBriefImportWired(t *testing.T) {
 	}
 
 	told := simbriefNotices{h}
-	file := filepath.Join(t.TempDir(), "SimBrief.flightplan")
 
 	var stale atomic.Bool
 
 	told.Add(&simbriefimport.Notice{Key: "simbrief", Title: "A", Text: "waits"})
 	told.Add(&simbriefimport.Notice{
 		Key: "simbrief", Title: "B", Text: "saved", Warning: true,
-		Show: func() error { return nil }, File: file,
 	})
 	told.Add(&simbriefimport.Notice{Title: "C", Text: "same", Stale: stale.Load})
 	told.Add(&simbriefimport.Notice{Title: "C", Text: "same"})
@@ -1506,8 +1506,8 @@ func TestSimBriefImportWired(t *testing.T) {
 		t.Fatalf("held %q", got)
 	}
 
-	if held[0].key != "simbrief" || held[0].file != file || !held[0].warning ||
-		held[0].show == nil || held[0].reply || held[1].warning || held[1].show != nil {
+	if held[0].key != "simbrief" || held[0].file != "" || !held[0].warning ||
+		held[0].show != nil || held[0].reply || held[1].warning || held[1].show != nil {
 		t.Errorf("replaced: %+v", held[0])
 	}
 }

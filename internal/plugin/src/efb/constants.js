@@ -13,6 +13,12 @@
   // pilot's latest SimBrief plan into SkyDemon's routes on the PC, as the
   // tray's Import latest SimBrief plan does.
   const IMPORT_URL = "http://127.0.0.1:49080/simbrief-import";
+  // A POST there, with the header, ASK_PARAM the question's ID and
+  // REPLACE_PARAM 1 or 0, answers an import's question, whether to replace
+  // the pilot's changes to the plan SimBrief.flightplan holds already.
+  const ANSWER_URL = "http://127.0.0.1:49080/simbrief-answer";
+  const ASK_PARAM = "ask";
+  const REPLACE_PARAM = "replace";
   // A POST there, with the header and without a body, turns the cockpit
   // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch:
   // SkyDemonConnect keeps it, and tells it with each answer.
@@ -91,6 +97,11 @@
   // asks SimBrief and saves the route, within routeserver.ImportWait,
   // which this is longer than, as contract_internal_test.go checks.
   const IMPORT_MS = 90000;
+  // How long the card asks an import's question: a little less than
+  // routeserver.AnswerWait, within which SkyDemonConnect takes the answer,
+  // so that a tap at the end still reaches it in time, as
+  // contract_internal_test.go checks; not answered, the pilot's is kept.
+  const ANSWER_MS = 110000;
   // A route whose facilities the sim didn't all find, as a search failed,
   // is looked up again after this, not with every answer, and after twice
   // as long with each failure again, up to LOOKUP_RETRY_MAX_MS.

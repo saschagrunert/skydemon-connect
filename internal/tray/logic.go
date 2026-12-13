@@ -118,6 +118,18 @@ type note struct {
 	// folder is where the file the note tells of was saved, which the box
 	// offers to open, "" for none.
 	folder string
+	// answer, unless nil, takes the reply to the question text asks, in
+	// a box with Yes and No, and whether the pilot gave it: not for a note
+	// never shown, see dropped, nor for a box answered as the tray quits.
+	answer func(yes, answered bool)
+}
+
+// dropped answers n's question, if any, as never shown: not answered,
+// see note.answer.
+func (n note) dropped() {
+	if n.answer != nil {
+		n.answer(false, false)
+	}
 }
 
 // openFolderText ends a note's box that offers to open its folder.

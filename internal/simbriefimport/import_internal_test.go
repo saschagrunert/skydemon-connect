@@ -12,10 +12,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -95,7 +97,6 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 		Docs:   func() (string, error) { return docs, nil },
 		Home:   os.UserHomeDir,
 		Served: true,
-		Show:   func(string) error { return errNoExplorer },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -984,35 +985,35 @@ func TestSimBriefImportStart(t *testing.T) {
 	s.Close()
 }
 
-// trayImport is an import of the tray's of plan, whose files shown and
-// boxes boxed are noted, see forTray.
+// trayImport is an import of the tray's of plan, whose boxes boxed and
+// questions asked are noted, see run, each answered replace.
 type trayImport struct {
 	s            *Import
 	plan         *simbrief.Plan
 	routes, file string
-	shown, boxed []string
+	boxed, asked []string
+	// replace is each answer, and answered whether the pilot gave it.
+	replace, answered bool
+	// later, unless 0, is how much later than the question it is
+	// answered, by the import's clock.
+	later time.Duration
 }
 
 // newTrayImport is a trayImport of a plan made now, without SID and STAR,
 // with SkyDemon routes off and MSFS running.
-func newTrayImport(t *testing.T) *trayImport {
+func newTrayImport(t *testing.T) (*trayImport, *testutil.Buffer) {
 	t.Helper()
 
 	imp := &trayImport{plan: planMade("7", time.Now())}
 	imp.plan.Procedures = simbrief.Procedures{}
 
-	s, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
 		p := *imp.plan
 
 		return &p, nil
 	})
 	s.notices = newNoticeHub(func() bool { return true }, s.log)
 	s.served = false
-	s.show = func(path string) error {
-		imp.shown = append(imp.shown, path)
-
-		return nil
-	}
 
 	err := os.MkdirAll(routes, 0o700)
 	if err != nil {
@@ -1021,69 +1022,286 @@ func newTrayImport(t *testing.T) *trayImport {
 
 	imp.s, imp.routes, imp.file = s, routes, filepath.Join(routes, simbrief.FileName)
 
-	return imp
+	return imp, out
 }
 
-// run runs the import, and waits for it.
+// run runs the import, and waits for it, and for what an answer did.
 func (imp *trayImport) run() {
 	imp.s.ForTray(
 		func(text string, isErr bool) { imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr)) },
-		func(text, folder string) { imp.boxed = append(imp.boxed, folder+": "+text) },
+		func(text string, answer func(bool, bool)) {
+			imp.asked = append(imp.asked, text)
+
+			if imp.later != 0 {
+				at := time.Now().Add(imp.later)
+				imp.s.clock = func() time.Time { return at }
+			}
+
+			answer(imp.replace, imp.answered)
+		},
 	)
 	imp.s.work.Wait()
 }
 
-// Import latest SimBrief plan of the tray tells a plan saved, or the
-// pilot's changes kept, in a balloon whose click shows the file in
-// Explorer, a reply also while MSFS runs, where the text fits one whole
-// and doesn't warn that the plan may not be the one wanted.
+// Import latest SimBrief plan of the tray tells a plan saved in a
+// balloon, without a click to show the file in Explorer, a reply also
+// while MSFS runs, where the text fits one whole and doesn't warn that
+// the plan may not be the one wanted.
 func TestSimBriefImportForTray(t *testing.T) {
 	t.Parallel()
 
-	imp := newTrayImport(t)
+	imp, _ := newTrayImport(t)
 	imp.run()
 
 	b := hubOf(imp.s).next()
 	if b == nil || b.Title != importTitle || b.Warning || len(b.Text) >= tray.MaxBalloon ||
 		!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK–EDLN") ||
-		strings.HasSuffix(b.Text, "…") || b.Show == nil || imp.boxed != nil {
-		t.Fatalf("saved: %+v, boxed %q", b, imp.boxed)
+		strings.HasSuffix(b.Text, "…") || b.Show != nil || imp.boxed != nil ||
+		imp.asked != nil {
+		t.Fatalf("saved: %+v, boxed %q, asked %q", b, imp.boxed, imp.asked)
 	}
+}
 
-	err := b.Show()
-	if err != nil || len(imp.shown) != 1 || imp.shown[0] != imp.file {
-		t.Errorf("shown %q, %v", imp.shown, err)
-	}
+// The tray's import of the plan SimBrief.flightplan holds already, which
+// the pilot changed since, asks in a box whether to replace it: No, or a
+// box never shown, keeps the pilot's file, saying nothing more, which the
+// log tells apart; Yes saves SimBrief's plan as an import does, the
+// pilot's kept first as a copy, told as an import, and the log says it
+// was the pilot's answer, also long after it was asked: the tray's box
+// waits. The watch doesn't tell of it.
+func TestSimBriefImportForTrayAsks(t *testing.T) {
+	t.Parallel()
 
-	// Changed in SkyDemon: kept, and the watch doesn't tell it again.
-	err = os.WriteFile(imp.file, []byte("<DivelementsFlightPlanner />"), 0o600)
+	imp, out := newTrayImport(t)
+	imp.answered = true
+	imp.run()
+	hubOf(imp.s).next()
+
+	edited := []byte("<DivelementsFlightPlanner />")
+
+	err := os.WriteFile(imp.file, edited, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	want := "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan, and you " +
+		"changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?"
+
 	imp.run()
 
-	b = hubOf(imp.s).next()
-	if seen, _ := imp.s.lastSeen(); b == nil || !strings.Contains(b.Text, "you changed it") ||
-		b.Show == nil || !seen.Kept || imp.boxed != nil {
-		t.Fatalf("kept: %+v, seen %+v, boxed %q", b, seen, imp.boxed)
+	b, err := os.ReadFile(imp.file)
+	if seen, _ := imp.s.lastSeen(); len(imp.asked) != 1 || imp.asked[0] != want ||
+		imp.boxed != nil || hubOf(imp.s).next() != nil || err != nil ||
+		!bytes.Equal(b, edited) || seen.ID != "7" || !strings.Contains(out.String(),
+		"simbrief: plan 7 EDDK–EDLN not replaced, as the pilot answered: SimBrief.flightplan "+
+			"keeps their changes") {
+		t.Fatalf("kept: asked %q, boxed %q, %q, %v, seen %+v\n%s", imp.asked, imp.boxed, b, err,
+			seen, out)
 	}
 
-	imp.s.show = func(string) error { return errTestOffline }
+	imp.answered = false
+	imp.run()
 
-	err = imp.s.showing(imp.file)()
-	if !errors.Is(err, errTestOffline) || imp.s.showing("") != nil {
-		t.Errorf("showing: %v", err)
+	if !strings.Contains(out.String(), "simbrief: plan 7 EDDK–EDLN not replaced: the question "+
+		"wasn't shown, or the app quits, so SimBrief.flightplan keeps the pilot's changes") ||
+		strings.Contains(out.String(), "no longer open") || imp.boxed != nil {
+		t.Fatalf("not shown: boxed %q\n%s", imp.boxed, out)
+	}
+
+	imp.replace, imp.answered, imp.later = true, true, routeserver.AnswerWait+time.Hour
+	imp.run()
+
+	b, err = os.ReadFile(imp.file)
+	if len(imp.asked) != 3 || len(imp.boxed) != 1 || !strings.HasPrefix(imp.boxed[0],
+		"Saved SimBrief's plan EDDK–EDLN") || !strings.HasSuffix(imp.boxed[0],
+		" Your changed route is kept as SimBrief (your changes).flightplan.false") ||
+		err != nil || bytes.Equal(b, edited) ||
+		testutil.ReadFile(t, imp.routes, simbrief.KeptName) != string(edited) ||
+		!strings.Contains(out.String(),
+			"simbrief: plan 7 EDDK–EDLN replaced SimBrief.flightplan, as the pilot answered") {
+		t.Fatalf("replaced: asked %q, boxed %q, %q, %v\n%s", imp.asked, imp.boxed, b, err, out)
+	}
+}
+
+// A question answered after a newer plan was seen, its user changed, or
+// asked anew replaces nothing, and says so; the tray's is answered at any
+// time.
+func TestSimBriefImportAnswerNoLongerOpen(t *testing.T) {
+	t.Parallel()
+
+	imp, out := newTrayImport(t)
+	imp.run()
+	hubOf(imp.s).next()
+
+	edited := []byte("<DivelementsFlightPlanner />")
+
+	ask := func() func(bool, bool) {
+		t.Helper()
+
+		err := os.WriteFile(imp.file, edited, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var answer func(bool, bool)
+
+		imp.s.ForTray(func(text string, isErr bool) {
+			imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr))
+		}, func(_ string, a func(bool, bool)) { answer = a })
+		imp.s.work.Wait()
+
+		if answer == nil {
+			t.Fatal("not asked")
+		}
+
+		return answer
+	}
+
+	tell := func(answer func(bool, bool)) {
+		t.Helper()
+
+		answer(true, true)
+		imp.s.work.Wait()
+
+		b, err := os.ReadFile(imp.file)
+		if err != nil || !bytes.Equal(b, edited) {
+			t.Errorf("replaced: %q, %v", b, err)
+		}
+	}
+
+	// A newer plan seen meanwhile, e.g. imported by itself.
+	u, _, err := User(imp.s.appDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	answer := ask()
+
+	imp.s.noteSeen(planMade("8", time.Now()), u)
+	tell(answer)
+
+	if b := hubOf(imp.s).next(); b != nil || len(imp.boxed) != 1 ||
+		imp.boxed[0] != noQuestionText+"true" ||
+		!strings.Contains(out.String(), "another plan was seen since it was asked") {
+		t.Errorf("newer seen: %+v, boxed %q\n%s", b, imp.boxed, out)
+	}
+
+	// Asked anew: the first box answers nothing.
+	imp.boxed = nil
+	first, second := ask(), ask()
+
+	tell(first)
+
+	if len(imp.boxed) != 1 || imp.boxed[0] != noQuestionText+"true" {
+		t.Errorf("asked anew: boxed %q", imp.boxed)
+	}
+
+	// The user changed.
+	imp.boxed = nil
+
+	err = os.WriteFile(filepath.Join(imp.s.appDir, UserFile), []byte("other\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tell(second)
+
+	if len(imp.boxed) != 1 || imp.boxed[0] != noQuestionText+"true" ||
+		!strings.Contains(out.String(), "the SimBrief user changed since it was asked") {
+		t.Errorf("user changed: boxed %q\n%s", imp.boxed, out)
+	}
+}
+
+// Yes in the tray's box while another import runs replaces nothing: the
+// question goes, as no box is left to answer it again, the log says so,
+// and the pilot is told to import again; Yes once it ended is a question
+// no longer open. Another import taken as the answer's starts is told
+// alike.
+func TestSimBriefImportAnswerWhileImporting(t *testing.T) {
+	t.Parallel()
+
+	imp, out := newTrayImport(t)
+	imp.run()
+	hubOf(imp.s).next()
+
+	edited := []byte("<DivelementsFlightPlanner />")
+
+	err := os.WriteFile(imp.file, edited, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var answer func(bool, bool)
+
+	imp.s.ForTray(func(text string, isErr bool) {
+		imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr))
+	}, func(_ string, a func(bool, bool)) { answer = a })
+	imp.s.work.Wait()
+
+	if answer == nil {
+		t.Fatal("not asked")
+	}
+
+	started, ended := make(chan struct{}), make(chan string, 1)
+	imp.s.latest = func(ctx context.Context, _ simbrief.User) (*simbrief.Plan, error) {
+		close(started)
+		<-ctx.Done()
+
+		return nil, ctx.Err()
+	}
+
+	imp.s.start(func(text string, _ bool) { ended <- text })
+	<-started
+
+	answer(true, true)
+
+	imp.s.mu.Lock()
+	open := imp.s.question
+	imp.s.cancel()
+	imp.s.mu.Unlock()
+	<-ended
+	imp.s.work.Wait()
+
+	b, err := os.ReadFile(imp.file)
+	if len(imp.boxed) != 1 || imp.boxed[0] != answerBusyText+"true" || open != nil ||
+		err != nil || !bytes.Equal(b, edited) || !strings.Contains(out.String(),
+		"simbrief: plan 7 EDDK–EDLN not replaced: another import ran as the pilot answered, "+
+			"so SimBrief.flightplan keeps the pilot's changes") {
+		t.Fatalf("while importing: boxed %q, open %+v, %q, %v\n%s", imp.boxed, open, b, err, out)
+	}
+
+	answer(true, true)
+	imp.s.work.Wait()
+
+	if len(imp.boxed) != 2 || imp.boxed[1] != noQuestionText+"true" {
+		t.Errorf("again: boxed %q", imp.boxed)
+	}
+
+	// Taken by another as the answer's starts: told alike.
+	err = imp.s.take(func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := imp.s.runAlone(func(context.Context) outcome {
+		t.Error("ran while another import runs")
+
+		return outcome{}
+	}, func() outcome { return failed(answerBusyText) })
+	imp.s.release()
+
+	if got != failed(answerBusyText) {
+		t.Errorf("taken meanwhile: %+v", got)
 	}
 }
 
 // What doesn't fit a balloon whole, or warns that the plan may not be
-// the one wanted, is the box, which offers to open the folder; an error
-// is a box too, through report.
+// the one wanted, is a box, without an offer to open the folder; an
+// error is a box too.
 func TestSimBriefImportForTrayBoxed(t *testing.T) {
 	t.Parallel()
 
-	imp := newTrayImport(t)
+	imp, _ := newTrayImport(t)
 
 	for _, long := range []bool{true, false} {
 		*imp.plan = *planMade("8", time.Now().Add(-13*time.Hour))
@@ -1098,7 +1316,9 @@ func TestSimBriefImportForTrayBoxed(t *testing.T) {
 		imp.run()
 
 		if b := hubOf(imp.s).next(); b != nil || len(imp.boxed) != 1 ||
-			!strings.HasPrefix(imp.boxed[0], imp.routes+": ") ||
+			!strings.HasPrefix(imp.boxed[0], "Saved SimBrief's plan EDDK–EDLN") &&
+				!strings.HasPrefix(imp.boxed[0], checkText) ||
+			!strings.HasSuffix(imp.boxed[0], "false") ||
 			strings.Contains(imp.boxed[0], "…") {
 			t.Errorf("long %v: %+v, boxed %q", long, b, imp.boxed)
 		}
@@ -1153,11 +1373,11 @@ func TestSimBriefImportForEFB(t *testing.T) {
 	docs, _ := s.docs()
 	inDocs := filepath.Join(userfolders.DocumentsName, "SkyDemon", "Routes")
 
-	text, err := s.ForEFB(t.Context())
-	if err == nil || text != "" ||
+	done, err := s.ForEFB(t.Context())
+	if err == nil || done.Text != "" ||
 		!strings.HasPrefix(err.Error(), "SkyDemon's Routes folder isn't there: ") ||
 		!strings.Contains(err.Error(), inDocs) || strings.Contains(err.Error(), docs) {
-		t.Errorf("no folder: %q, %v", text, err)
+		t.Errorf("no folder: %+v, %v", done, err)
 	}
 
 	err = os.MkdirAll(routes, 0o700)
@@ -1165,10 +1385,10 @@ func TestSimBriefImportForEFB(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	text, err = s.ForEFB(t.Context())
-	if err != nil || text != fmt.Sprintf(savedText, "EDDK–EDLN", "SimBrief.flightplan")+
-		testNoAircraftText+servedText {
-		t.Errorf("saved: %q, %v", text, err)
+	done, err = s.ForEFB(t.Context())
+	if err != nil || done.Ask != "" || done.Text != fmt.Sprintf(savedText, "EDDK–EDLN",
+		"SimBrief.flightplan")+testNoAircraftText+servedText {
+		t.Errorf("saved: %+v, %v", done, err)
 	}
 
 	if strings.Count(out.String(), "simbrief: the EFB app asked for the latest plan") != 2 ||
@@ -1190,10 +1410,13 @@ func TestSimBriefImportForEFB(t *testing.T) {
 	}
 }
 
-// An import, the EFB app's or the tray's, of the plan SimBrief.flightplan
-// holds already, which the pilot changed since, e.g. saved in SkyDemon
-// with another level, keeps the pilot's file and says so; a newer plan
-// replaces it, as ever.
+// The EFB app's import of the plan SimBrief.flightplan holds already,
+// which the pilot changed since, e.g. saved in SkyDemon with another
+// level, asks whether to replace it, by the question's ID: keep keeps the
+// pilot's file, and says so, replace saves SimBrief's plan, as an import
+// does, each once; not answered within routeserver.AnswerWait, the
+// pilot's is kept. An import that can't ask, Check SimBrief now's, keeps
+// it and says so. A newer plan replaces it, as ever, without asking.
 func TestSimBriefImportKeepsEdited(t *testing.T) {
 	t.Parallel()
 
@@ -1220,41 +1443,243 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 	edited := []byte(`<DivelementsFlightPlanner><PrimaryRoute Level="11000" />` +
 		`</DivelementsFlightPlanner>`)
 
-	err = os.WriteFile(path, edited, 0o600)
+	edit := func() {
+		t.Helper()
+
+		err := os.WriteFile(path, edited, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kept := func(what string) {
+		t.Helper()
+
+		b, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(b, edited) {
+			t.Fatalf("%s: replaced: %q, %v\n%s", what, b, err, out)
+		}
+	}
+
+	question := "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan, and you " +
+		"changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?"
+
+	ask := func() string {
+		t.Helper()
+
+		done, err := s.ForEFB(t.Context())
+		if err != nil || done.Text != question || len(done.Ask) < 20 {
+			t.Fatalf("asked: %+v, %v", done, err)
+		}
+
+		return done.Ask
+	}
+
+	edit()
+
+	// Keep.
+	id := ask()
+
+	text, err := s.AnswerEFB(t.Context(), id, false)
+	if err != nil || text != "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK–EDLN "+
+		"is imported again only when you generate a new one in SimBrief." {
+		t.Errorf("keep: %q, %v", text, err)
+	}
+
+	kept("keep")
+
+	_, err = s.AnswerEFB(t.Context(), id, true)
+	if !errors.Is(err, routeserver.ErrNoQuestion) {
+		t.Errorf("answered again: %v", err)
+	}
+
+	kept("answered again")
+
+	// Not answered in time; another question's ID answers nothing.
+	id = ask()
+
+	_, err = s.AnswerEFB(t.Context(), "x"+id, true)
+	if !errors.Is(err, routeserver.ErrNoQuestion) {
+		t.Errorf("another ID: %v", err)
+	}
+
+	s.clock = func() time.Time { return time.Now().Add(routeserver.AnswerWait + time.Second) }
+
+	_, err = s.AnswerEFB(t.Context(), id, true)
+	if !errors.Is(err, routeserver.ErrNoQuestion) || !strings.Contains(out.String(),
+		"simbrief: plan 196259292 EDDK–EDLN not replaced: the question wasn't answered in time") {
+		t.Errorf("late: %v\n%s", err, out)
+	}
+
+	kept("late")
+
+	s.clock = time.Now
+
+	// Replace, the pilot's kept first as a copy, so that it can be undone.
+	id = ask()
+
+	text, err = s.AnswerEFB(t.Context(), id, true)
+	if err != nil || text != fmt.Sprintf(savedText, "EDDK–EDLN, made 1 hour ago,",
+		"SimBrief.flightplan")+testNoAircraftText+servedText+
+		" Your changed route is kept as SimBrief (your changes).flightplan." ||
+		testutil.ReadFile(t, routes, simbrief.KeptName) != string(edited) ||
+		!strings.Contains(out.String(), "simbrief: plan 196259292 EDDK–EDLN replaced "+
+			"SimBrief.flightplan, as the pilot answered") {
+		t.Errorf("replace: %q, %v\n%s", text, err, out)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil || bytes.Equal(b, edited) {
+		t.Errorf("replace, kept: %q, %v", b, err)
+	}
+
+	// Check SimBrief now's import keeps it, and says so.
+	edit()
+
+	text, isErr := s.now(t.Context())
+	if isErr || text != "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan, "+
+		"and you changed it in SkyDemon since: yours is kept. A newer plan from SimBrief "+
+		"replaces it." || s.question != nil {
+		t.Errorf("kept by Check SimBrief now: %q, %v", text, isErr)
+	}
+
+	kept("Check SimBrief now")
+
+	if strings.Count(out.String(), "simbrief: plan 196259292 EDDK–EDLN not saved again yet: "+
+		"SimBrief.flightplan holds it, changed since it was written") != 3 ||
+		strings.Count(out.String(), "simbrief: plan 196259292 EDDK–EDLN not saved again: "+
+			"SimBrief.flightplan holds it, changed since it was written") != 1 {
+		t.Errorf("log %s", out)
+	}
+}
+
+// An EFB question left unanswered, e.g. as the EFB app closed, is
+// forgotten once it may no longer be answered, which the log says: the
+// pilot's file is kept.
+func TestSimBriefImportQuestionExpires(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		plan := planMade("5", time.Now().Add(-time.Hour))
+
+		s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+			p := *plan
+
+			return &p, nil
+		})
+
+		err := os.MkdirAll(routes, 0o700)
+		if err == nil {
+			_, err = s.ForEFB(t.Context())
+		}
+
+		if err == nil {
+			err = os.WriteFile(filepath.Join(routes, simbrief.FileName),
+				[]byte("<DivelementsFlightPlanner />"), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		done, err := s.ForEFB(t.Context())
+		if err != nil || done.Ask == "" {
+			t.Fatalf("not asked: %+v, %v", done, err)
+		}
+
+		time.Sleep(routeserver.AnswerWait - time.Second)
+		synctest.Wait()
+
+		if strings.Contains(out.String(), "wasn't answered in time") {
+			t.Fatalf("too soon\n%s", out)
+		}
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		if !strings.Contains(out.String(), "simbrief: plan 5 EDDK–EDLN not replaced: the "+
+			"question wasn't answered in time, so SimBrief.flightplan keeps the pilot's changes") {
+			t.Errorf("expired\n%s", out)
+		}
+
+		s.mu.Lock()
+		open := s.question != nil
+		s.mu.Unlock()
+
+		if open {
+			t.Error("still open")
+		}
+	})
+}
+
+// The EFB app's import of a newer plan than SimBrief.flightplan holds,
+// which the pilot changed since, replaces it without asking, the pilot's
+// kept first as SimBrief (your changes).flightplan, which it says; one
+// that can't be kept saves nothing, and says why.
+func TestSimBriefImportKeepsCopy(t *testing.T) {
+	t.Parallel()
+
+	plan := testSimBriefPlan()
+	plan.ID, plan.Generated = "196259292", time.Now().Add(-time.Hour)
+
+	s, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := *plan
+
+		return &p, nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err == nil {
+		_, err = s.ForEFB(t.Context())
+	}
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan, and you " +
-		"changed it in SkyDemon since: yours is kept. A newer plan from SimBrief replaces it."
+	path := filepath.Join(routes, simbrief.FileName)
+	edited := []byte("<DivelementsFlightPlanner />")
 
-	text, err := s.ForEFB(t.Context())
-	if err != nil || text != want {
-		t.Errorf("EFB: %q, %v", text, err)
+	edit := func() {
+		t.Helper()
+
+		err := os.WriteFile(path, edited, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	text, isErr := s.now(t.Context())
-	if isErr || text != want {
-		t.Errorf("tray: %q, %v", text, isErr)
-	}
-
-	b, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(b, edited) ||
-		strings.Count(out.String(), "simbrief: plan 196259292 EDDK–EDLN not saved again: "+
-			"SimBrief.flightplan holds it, changed since it was written") != 2 {
-		t.Fatalf("kept: %q, %v\n%s", b, err, out)
-	}
+	edit()
 
 	plan.Generated = time.Now()
 
-	text, err = s.ForEFB(t.Context())
-	if err != nil || !strings.HasPrefix(text, "Saved SimBrief's plan EDDK–EDLN") {
-		t.Errorf("newer: %q, %v", text, err)
+	done, err := s.ForEFB(t.Context())
+	if err != nil || done.Ask != "" || !strings.HasPrefix(done.Text,
+		"Saved SimBrief's plan EDDK–EDLN") || !strings.HasSuffix(done.Text,
+		" Your changed route is kept as SimBrief (your changes).flightplan.") {
+		t.Errorf("newer: %+v, %v", done, err)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil || bytes.Equal(b, edited) ||
+		testutil.ReadFile(t, routes, simbrief.KeptName) != string(edited) {
+		t.Errorf("newer, kept: %q, %v", b, err)
+	}
+
+	edit()
+
+	plan.Generated = time.Now().Add(time.Minute)
+	s.keepFile = func(string, string) (string, error) { return "", errTestOffline }
+
+	_, err = s.ForEFB(t.Context())
+	if err == nil || err.Error() != "Couldn't keep your changes, so SimBrief's plan isn't "+
+		"saved: "+prose.FullStop(errTestOffline) {
+		t.Errorf("not kept: %v", err)
 	}
 
 	b, err = os.ReadFile(path)
-	if err != nil || bytes.Equal(b, edited) {
-		t.Errorf("newer, kept: %q, %v", b, err)
+	if err != nil || !bytes.Equal(b, edited) {
+		t.Errorf("not kept, replaced: %q, %v", b, err)
 	}
 }
 
@@ -1569,6 +1994,72 @@ func TestSimBriefImportCheck(t *testing.T) {
 	}
 }
 
+// A plan more than 12 hours old, at most 36, isn't warned of while its
+// off-block time is ahead within 36 hours, or passed within 2 hours, e.g.
+// planned the evening before.
+func TestSimBriefImportCheckOffBlocks(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := testImport(t, testSimBriefName, nil)
+	s.clock = testNow
+
+	for _, tc := range []struct {
+		age, off time.Duration
+		warned   bool
+	}{
+		{13 * time.Hour, 10 * time.Hour, false},
+		{13 * time.Hour, -time.Hour, false},
+		{13 * time.Hour, -3 * time.Hour, true},
+		{13 * time.Hour, 37 * time.Hour, true},
+		{37 * time.Hour, time.Hour, true},
+		{72 * time.Hour, time.Hour, true},
+	} {
+		p := testSimBriefPlan()
+		p.Generated, p.Departure = testNow().Add(-tc.age), testNow().Add(tc.off)
+
+		if got := s.check(p); (got != "") != tc.warned {
+			t.Errorf("made %v ago, off blocks in %v: %q", tc.age, tc.off, got)
+		}
+	}
+}
+
+// A plan is planned ahead, and imported by itself though more than 12
+// hours old, made within 36 hours, its off-block time ahead within 36
+// hours, or passed within 2, each 5 minutes more, as SimBrief's clock
+// may be off the PC's.
+func TestPlannedAhead(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := testImport(t, testSimBriefName, nil)
+	s.clock = testNow
+
+	for _, tc := range []struct {
+		made, off time.Duration
+		ahead     bool
+	}{
+		{maxPlannedAhead + clockSkew - time.Second, time.Hour, true},
+		{maxPlannedAhead + clockSkew + time.Second, time.Hour, false},
+		{13 * time.Hour, -departedFor - clockSkew + time.Second, true},
+		{13 * time.Hour, -departedFor - clockSkew - time.Second, false},
+		{13 * time.Hour, maxPlannedAhead + clockSkew - time.Second, true},
+		{13 * time.Hour, maxPlannedAhead + clockSkew + time.Second, false},
+	} {
+		p := testSimBriefPlan()
+		p.Generated, p.Departure = testNow().Add(-tc.made), testNow().Add(tc.off)
+
+		if got := s.plannedAhead(p, p.Generated); got != tc.ahead {
+			t.Errorf("made %v ago, off blocks in %v: %v", tc.made, tc.off, got)
+		}
+	}
+
+	p := testSimBriefPlan()
+	p.Generated = testNow().Add(-13 * time.Hour)
+
+	if s.plannedAhead(p, p.Generated) {
+		t.Error("planned ahead without an off-block time")
+	}
+}
+
 // The alternate is told: its route from the destination, its procedures,
 // and with SkyDemon's aircraft its cruise profile and fuel, left on
 // landing; one left out says why.
@@ -1786,7 +2277,7 @@ func TestNewIncomplete(t *testing.T) {
 
 	s, err := New(Config{Log: testutil.Log(t), Served: true})
 	if s != nil || !errors.Is(err, ErrConfig) ||
-		!strings.HasSuffix(err.Error(), ": no Docs, Home, Latest, Routes, Save, Show") {
+		!strings.HasSuffix(err.Error(), ": no Docs, Home, Latest, Routes, Save") {
 		t.Errorf("%v, %v", s, err)
 	}
 }

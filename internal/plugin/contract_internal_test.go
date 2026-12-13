@@ -97,6 +97,9 @@ func TestScriptsMatchServer(t *testing.T) {
 			header("BEING_CREATED", routeserver.ErrBeingCreated.Error()),
 			header("JUST_CREATED", routeserver.ErrJustCreated.Error()),
 			base + routeserver.ImportPath + `"`,
+			base + routeserver.AnswerPath + `"`,
+			header("ASK_PARAM", routeserver.AskParam),
+			header("REPLACE_PARAM", routeserver.ReplaceParam),
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
 			base + routeserver.WeatherPath + `"`,
@@ -342,6 +345,18 @@ func TestEFBWaitsForImport(t *testing.T) {
 	if efb, want := number(t, efbScript, "IMPORT_MS"),
 		int(routeserver.ImportWait.Milliseconds()); efb <= want {
 		t.Errorf("the EFB waits %d ms for an import, not more than the route server's %d ms",
+			efb, want)
+	}
+}
+
+// The EFB asks an import's question for less than the route server takes
+// its answer, so that an answer at the end still comes in time.
+func TestEFBAsksWhileOpen(t *testing.T) {
+	t.Parallel()
+
+	if efb, want := number(t, efbScript, "ANSWER_MS"),
+		int(routeserver.AnswerWait.Milliseconds()); efb >= want {
+		t.Errorf("the EFB asks for %d ms, the route server takes the answer for only %d ms",
 			efb, want)
 	}
 }

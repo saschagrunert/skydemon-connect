@@ -301,7 +301,7 @@ func TestHeldNote(t *testing.T) {
 		t.Errorf("replaced %+v", old)
 	}
 
-	if n := h.take(); n == nil || *n != (note{text: "b", isErr: true}) || h.take() != nil {
+	if n := h.take(); n == nil || n.text != "b" || !n.isErr || h.take() != nil {
 		t.Errorf("took %+v", n)
 	}
 }

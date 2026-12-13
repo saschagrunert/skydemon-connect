@@ -70,9 +70,11 @@ type serverLink struct {
 	// airports are the sim's, or those kept.
 	airports *airportStore
 	// importer imports the latest SimBrief plan for the EFB app, as the
-	// tray's Import latest SimBrief plan does, one at a time of both; nil
-	// for none. Set before the route server is made.
+	// tray's Import latest SimBrief plan does, one at a time of both, and
+	// answer answers its question; nil for none. Set before the route
+	// server is made.
 	importer routeserver.Importer
+	answer   routeserver.Answerer
 	// simbrief looks for new SimBrief plans more often as one is about to
 	// be made, and has the EFB app told of one imported by itself; nil
 	// for none. Set before the route server is made.
@@ -107,13 +109,13 @@ func newServerLink(airports *airportStore, l *log.Logger) *serverLink {
 }
 
 // configure has the route server of cfg open the forms through f, see
-// setServer, import through its importer, tell its SimBrief watch when a
-// plan is about to be made, keep the cockpit set-up's switch in its
-// setup, tell the sim's flight by its simFlight, and hand its weather the
-// sim's METARs.
+// setServer, import through its importer and answer, tell its SimBrief
+// watch when a plan is about to be made, keep the cockpit set-up's switch
+// in its setup, tell the sim's flight by its simFlight, and hand its
+// weather the sim's METARs.
 func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
-	cfg.Importer = link.importer
+	cfg.Importer, cfg.Answer = link.importer, link.answer
 	cfg.Setup = cockpitSetupOf(link.setup, link.log)
 	cfg.SimFlight = link.simFlight
 	cfg.Weather = link.weather

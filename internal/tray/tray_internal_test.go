@@ -186,11 +186,11 @@ func TestCommandVATSIM(t *testing.T) {
 		opts: Options{
 			Log: testutil.Log(t), VATSIM: func(func(string, bool)) { filed++ },
 			SimBrief: func(func(string, bool)) { planned++ }, LogPath: `C:\x.log`,
-			Import: func(report func(string, bool), saved func(string, string)) {
+			Import: func(report func(string, bool), ask func(string, func(bool, bool))) {
 				imported++
 
-				if saved == nil {
-					t.Error("import without saved")
+				if ask == nil {
+					t.Error("import without ask")
 				}
 
 				report("saved", false)
@@ -234,7 +234,7 @@ func TestCommandVATSIM(t *testing.T) {
 	}
 
 	// The import's report waits for the tray's thread.
-	if n := <-clicked.notes; n != (note{text: "saved", isErr: false}) {
+	if n := <-clicked.notes; n.text != "saved" || n.isErr || n.folder != "" || n.answer != nil {
 		t.Errorf("note %+v", n)
 	}
 }
@@ -255,7 +255,10 @@ type fakeUI struct {
 	posted      []uint32
 	quits       int
 	menusEnded  int
-	drawn       uintptr
+	// noFirst counts the questions asked with No the default, see
+	// confirmNo.
+	noFirst int
+	drawn   uintptr
 	// during runs once, while the next box is open.
 	during func()
 	// postFails: posting fails.
@@ -344,6 +347,13 @@ func (f *fakeUI) confirm(text string) bool {
 	f.infos = append(f.infos, text)
 
 	return false
+}
+
+// confirmNo is confirm, counted in noFirst.
+func (f *fakeUI) confirmNo(text string) bool {
+	f.noFirst++
+
+	return f.confirm(text)
 }
 
 func (f *fakeUI) form(form *win.Form) (bool, error) {
@@ -533,9 +543,141 @@ func TestReportSaved(t *testing.T) {
 	}
 	if !slices.Equal(asked, want) || !slices.Equal(opened, []string{`C:\Plans`, `D:\Plans`}) ||
 		!slices.Equal(screen.errs, []string{`Couldn't open the folder D:\Plans.`}) ||
-		reported.modal {
+		reported.modal || screen.noFirst != 0 {
 		t.Errorf("asked %q, opened %q, errors %q, modal %v", asked, opened, screen.errs,
 			reported.modal)
+	}
+}
+
+// A question, e.g. Import latest SimBrief plan's whether to replace the
+// pilot's changes, is asked in a box with Yes and No, No the default, and
+// the reply goes to its answer once, on the tray's thread: No for a box
+// closed, held while another is open, then asked. One never asked is
+// answered no: one dropped as another waits, one replaced while held, one
+// the window wasn't told of, one as the tray quits or is closed.
+func TestReportAsk(t *testing.T) {
+	t.Parallel()
+
+	reported, screen, out := fakeTray(t)
+
+	var (
+		asked   []string
+		answers []string
+		yes     = true
+	)
+
+	screen.onConfirm = func(text string) bool {
+		asked = append(asked, text)
+
+		return yes
+	}
+
+	// Each answer as "name yes", "name no", or "name unanswered".
+	answer := func(name string) func(bool, bool) {
+		return func(replace, answered bool) {
+			reply := "unanswered"
+
+			switch {
+			case answered && replace:
+				reply = "yes"
+			case answered:
+				reply = "no"
+			case replace:
+				reply = "yes, unanswered"
+			}
+
+			answers = append(answers, name+" "+reply)
+		}
+	}
+
+	reported.ask("Replace it?", answer("a"))
+	reported.showNote()
+
+	yes = false
+
+	reported.ask("Replace it again?", answer("b"))
+	reported.showNote()
+
+	if !slices.Equal(asked, []string{"Replace it?", "Replace it again?"}) ||
+		!slices.Equal(answers, []string{"a yes", "b no"}) || reported.modal ||
+		len(screen.infos) != 0 || screen.noFirst != 2 {
+		t.Fatalf("asked %q, answers %q, information %q", asked, answers, screen.infos)
+	}
+
+	// Held while a box is open: the newer replaces it, which is answered
+	// no; then asked as the box closes.
+	yes = true
+	reported.modal = true
+	reported.ask("older", answer("c"))
+	reported.showNote()
+	reported.ask("newer", answer("d"))
+	reported.showNote()
+
+	if !slices.Equal(answers, []string{"a yes", "b no", "c unanswered"}) {
+		t.Errorf("held: answers %q", answers)
+	}
+
+	reported.modal = false
+	reported.showHeld()
+
+	if !slices.Equal(
+		answers,
+		[]string{"a yes", "b no", "c unanswered", "d yes"},
+	) ||
+		asked[len(asked)-1] != "newer" {
+		t.Errorf("after the box: asked %q, answers %q", asked, answers)
+	}
+
+	// Dropped as another note waits, or the window is gone; quitting,
+	// also held.
+	answers = nil
+
+	reported.report("waits", false)
+	reported.ask("dropped", answer("e"))
+	reported.showNote()
+
+	reported.window.Store(0)
+	reported.ask("closed", answer("f"))
+	reported.window.Store(fakeHWND)
+
+	screen.postFails = true
+
+	reported.ask("not posted", answer("f2"))
+
+	screen.postFails = false
+
+	reported.modal = true
+	reported.ask("held at the end", answer("g"))
+	reported.showNote()
+	reported.quitting = true
+	reported.showHeld()
+	reported.ask("at the end", answer("h"))
+	reported.showNote()
+
+	if !slices.Equal(
+		answers,
+		[]string{"e unanswered", "f unanswered", "f2 unanswered", "g unanswered", "h unanswered"},
+	) ||
+		slices.Contains(asked, "dropped") ||
+		!strings.Contains(out.String(),
+			"tray: not shown, another note waits: dropped") {
+		t.Errorf("not asked: answers %q, asked %q\n%s", answers, asked, out)
+	}
+
+	// The box answered as the tray quits is no.
+	answers = nil
+	quitting, screen2, _ := fakeTray(t)
+	screen2.onConfirm = func(string) bool {
+		quitting.quitting = true
+
+		return true
+	}
+
+	quitting.ask("Replace it?", answer("i"))
+	quitting.showNote()
+
+	if !slices.Equal(answers, []string{"i unanswered"}) {
+		t.Errorf("quit while asked: answers %q", answers)
 	}
 }
 

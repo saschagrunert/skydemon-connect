@@ -1,7 +1,6 @@
 package simbriefimport
 
 import (
-	"errors"
 	"log"
 	"slices"
 	"sync"
@@ -120,12 +119,9 @@ func (h *noticeHub) next() *tray.Balloon {
 func balloonOf(n *Notice) *tray.Balloon {
 	return &tray.Balloon{
 		Title: n.Title, Text: prose.CutEllipsis(n.Text, tray.MaxBalloon-1), Warning: n.Warning,
-		Show: n.Show,
+		Show: nil,
 	}
 }
-
-// errNoExplorer is the tests' Show's: no Explorer to show a file in.
-var errNoExplorer = errors.New("no Explorer to show a file in")
 
 // hubOf is s's notices, the tests' hub.
 func hubOf(s *Import) *noticeHub {

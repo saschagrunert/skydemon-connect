@@ -285,11 +285,23 @@ SimBrief plan as the tray menu's item does, see
 [Importing from SimBrief](simbrief.md#importing-from-simbrief), and shows the route
 saved right away. It says the tray's text, of its balloon or box: which plan
 it was and how old, its alternate, and first a warning,
-`Check it is the plan you want: …`, for a plan over 12 hours old or one
-that departs elsewhere than where the aircraft stands. A plan
+`Check it is the plan you want: …`, for a plan over 12 hours old, but
+not one planned ahead, whose off-block time is near, or one that departs
+elsewhere than where the aircraft stands. Where you changed the plan
+`SimBrief.flightplan` holds already in SkyDemon since, e.g. its fuel or
+payload, the card asks whether to replace it, as the tray's box does,
+with two buttons, **Replace with SimBrief's plan** and **Keep mine**, in
+place of **File on VATSIM** and **Plan in SimBrief**: replaced, the
+route is SimBrief's plan anew, its fuel and payload too, yours kept as
+`SimBrief (your changes).flightplan`; kept, or not answered within
+about 2 minutes, yours stays. An answer refused for the
+moment, e.g. while another import runs, keeps the buttons, to tap
+again, until the 2 minutes are up. A newer plan replaces your changed
+route without asking, kept as `SimBrief (your changes).flightplan`. A plan
 SkyDemonConnect [imported by itself](simbrief.md#new-plans-by-themselves)
 the card says for 30 minutes, after `New in SimBrief:`: which plan it
-saved, and as which file, without its age or a warning. What each text means,
+saved, and as which file, without its age or a warning, and where it
+kept your changed route. What each text means,
 and what to do, is in
 [What the MFD and the EFB app say](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
 

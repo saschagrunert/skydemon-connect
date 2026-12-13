@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // While SkyDemonConnect runs, it looks for the SimBrief user's latest
@@ -34,10 +34,11 @@ import (
 // failing. autoCheckEvery is how often the watch looks whether the sim
 // connected, and whether a plan that waits for the flight may be
 // imported now, which asks SimBrief nothing. simConnectWait is how long
-// its first look waits for the sim to connect, as SkyDemonConnect
-// starts, e.g. again in flight: SimConnect may take that long to answer,
-// and a flight not known yet only counts as one once it did, see
-// flightState.
+// a new plan its first looks find waits for the sim to connect, as
+// SkyDemonConnect starts, e.g. again in flight: SimConnect may take that
+// long to answer, and a flight not known yet only counts as one once it
+// did, see flightState. The first look asks SimBrief at once all the
+// same.
 const (
 	autoEvery      = time.Minute
 	autoFastEvery  = 30 * time.Second
@@ -57,13 +58,17 @@ const (
 	// the plan, see simbrief.Plan.Name, and the file's name.
 	autoTitle     = "SimBrief plan imported"
 	autoSavedText = "Saved SimBrief's new plan %s as %s."
-	// waitsTitle is the title of the notice of a new plan that waits for
-	// the end of the flight, see tellWaits, which says waitsText.
-	waitsTitle = "SimBrief plan waits"
-	// keptTitle is the title of the notice that the pilot's changes to
-	// the plan are kept, and keptNoticeText its text, of the file's name
-	// and the plan, see tellKept.
-	keptTitle      = "Your SimBrief route kept"
+	// keptCopyText follows what is told of a plan imported that replaced
+	// the pilot's changes, of the file that keeps them, see keepChanges;
+	// keptFailedText starts why it couldn't, which saves nothing, see
+	// Import.keptFailedText, and notSavedText follows it but before
+	// Controlled folder access's hint.
+	keptCopyText   = " Your changed route is kept as %s."
+	keptFailedText = "Couldn't keep your changes"
+	notSavedText   = ", so SimBrief's plan isn't saved: "
+	// keptNoticeText says that the pilot's changes to the plan are kept,
+	// of the file's name and the plan: Check SimBrief now's, see
+	// tellKept, and the answer keep to an import's question, see answer.
 	keptNoticeText = "%s keeps your changes: SimBrief's plan %s is imported again only " +
 		"when you generate a new one in SimBrief."
 	// failedTitle is the title of the warning that a new plan couldn't be
@@ -373,36 +378,41 @@ func (s *Import) dropWaiting(keep seenPlan) {
 // the zero seenPlan, without one, as at the first start, or for one of
 // another user, as after the SimBrief user changed, also while
 // SkyDemonConnect didn't run. One noted without its user counts as u's.
-// It is without seenPlan.Kept.
 func (s *Import) lastSeenOf(u simbrief.User) seenPlan {
 	last, known := s.lastSeen()
 	if !known || last.User != "" && last.User != u.Key() {
 		return seenPlan{}
 	}
 
-	return last.plan()
+	return last
 }
 
-// tellKept tells, once for each plan, also across restarts, see
-// seenPlan.Kept, that simbrief.FileName keeps the pilot's changes to
-// plan, of u, the plan seen last, as the record says, see
-// simbrief.Edited: so that the pilot knows why it isn't imported again.
-// The watch asks at each look, which reads the record and the file, but
-// asks SimBrief nothing more. Not of a plan made more than staleAfter
-// ago, e.g. edited long before an update to a version that tells this,
-// nor of one SimBrief doesn't say when it made, which, as notNew has it,
-// isn't imported by itself, and which the record can't tell, see
+// tellKept is what Check SimBrief now tells, as a look it asked for, see
+// askedFor, of plan, of u, the plan seen last, which simbrief.FileName
+// keeps the pilot's changes to, as the record says, see simbrief.Edited:
+// so that the pilot knows why it isn't imported again; "" for nothing. A
+// look of the watch's own tells no one: the log says it, once for each
+// plan while the app runs, after which such a look reads neither the
+// record nor the file again, and asks SimBrief nothing more. Not of a
+// plan made more than staleAfter ago, e.g. edited long before, nor of one
+// SimBrief doesn't say when it made, which, as notNew has it, isn't
+// imported by itself, and which the record can't tell, see
 // simbrief.Edited.
-// A look Check SimBrief now asked for, see askedFor, gets the text to
-// tell instead, "" for nothing, so that the click gets one answer.
 func (s *Import) tellKept(
 	ctx context.Context,
 	plan *simbrief.Plan,
 	u simbrief.User,
 ) string {
 	seen := seenOf(plan, u)
-	if last, known := s.lastSeen(); known && last.Kept && last.plan() == seen ||
-		plan.Generated.IsZero() || s.clock().Sub(plan.Generated) > staleAfter+clockSkew {
+	asked := askedFor(ctx)
+
+	s.mu.Lock()
+	logged := s.keptLogged == seen
+	s.mu.Unlock()
+
+	if logged && !asked || plan.Generated.IsZero() ||
+		s.clock().Sub(plan.Generated) > staleAfter+clockSkew &&
+			!s.plannedAhead(plan, plan.Generated) {
 		return ""
 	}
 
@@ -418,26 +428,31 @@ func (s *Import) tellKept(
 	return s.keptNow(ctx, plan, u)
 }
 
-// keptNow notes, and tells, that simbrief.FileName keeps the pilot's
-// changes to plan, of u, see tellKept: to a look Check SimBrief now asked
-// for, by the text it returns, else in a notice, returning "".
+// keptNow logs, once for each plan, that simbrief.FileName keeps the
+// pilot's changes to plan, of u, see tellKept, and returns what a look
+// Check SimBrief now asked for tells of it, "" for another.
 func (s *Import) keptNow(
 	ctx context.Context,
 	plan *simbrief.Plan,
 	u simbrief.User,
 ) string {
-	s.noteKept(plan, u)
-	s.log.Printf("simbrief: %s keeps the changes to plan %s %s; the pilot is told so",
-		simbrief.FileName, orDash(plan.ID), plan.Name())
+	seen := seenOf(plan, u)
 
-	text := fmt.Sprintf(keptNoticeText, simbrief.FileName, plan.Name())
-	if askedFor(ctx) {
-		return text
+	s.mu.Lock()
+	logged := s.keptLogged == seen
+	s.keptLogged = seen
+	s.mu.Unlock()
+
+	if !logged {
+		s.log.Printf("simbrief: %s keeps the changes to plan %s %s", simbrief.FileName,
+			orDash(plan.ID), plan.Name())
 	}
 
-	s.tell(&Notice{Key: simbriefKey, Title: keptTitle, Text: text})
+	if !askedFor(ctx) {
+		return ""
+	}
 
-	return ""
+	return fmt.Sprintf(keptNoticeText, simbrief.FileName, plan.Name())
 }
 
 // askedKey is the key of a context's value that tells a look Check
@@ -455,15 +470,6 @@ func askedFor(ctx context.Context) bool {
 	asked, _ := ctx.Value(askedKey{}).(bool)
 
 	return asked
-}
-
-// noteKept notes plan, of u, as the plan seen last, whose changes in
-// simbrief.FileName the pilot was told are kept, see seenPlan.Kept.
-func (s *Import) noteKept(plan *simbrief.Plan, u simbrief.User) {
-	seen := seenOf(plan, u)
-	seen.Kept = true
-
-	s.seen.note(seen, s.appDir, s.log)
 }
 
 // lookAt imports plan, the latest, not last, the plan seen last, none
@@ -531,9 +537,10 @@ type waitingPlan struct {
 // importNew imports plan, of u, new, seen as seen, into dir, unless the
 // flight holds it up, see flightState, and returns what Check SimBrief
 // now tells of it. Held up, it waits unseen, logged once for each reason,
-// and the watch tries it again every autoCheckEvery, see retryWaiting,
-// without asking SimBrief, and at each look while it is the latest. It
-// also reports whether the plan couldn't be saved, see autoSave.
+// told no one else, and the watch tries it again every autoCheckEvery,
+// see retryWaiting, without asking SimBrief, and at each look while it is
+// the latest. It also reports whether the plan couldn't be saved, see
+// autoSave.
 func (s *Import) importNew(
 	ctx context.Context,
 	dir string,
@@ -564,41 +571,7 @@ func (s *Import) importNew(
 		s.log.Printf("simbrief: plan %s %s waits %s", orDash(plan.ID), plan.Name(), why)
 	}
 
-	if why == waitsFlight {
-		s.tellWaits(ctx, plan, seen)
-	}
-
 	return fmt.Sprintf(waitsText, plan.Name(), why), false
-}
-
-// tellWaits tells, once for each plan, that plan, seen as seen, waits
-// for the end of the flight: not that it waits until the aircraft is
-// placed, which lasts seconds while a flight loads. The notice goes
-// stale once it no longer waits, e.g. imported, which is told instead,
-// or as another plan came. A look Check SimBrief now asked for, see
-// askedFor, tells it by its reply, counted as told.
-func (s *Import) tellWaits(ctx context.Context, plan *simbrief.Plan, seen seenPlan) {
-	s.mu.Lock()
-	told := s.waitTold == seen
-	s.waitTold = seen
-	s.mu.Unlock()
-
-	if told || askedFor(ctx) {
-		return
-	}
-
-	s.tell(&Notice{
-		Key: simbriefKey, Title: waitsTitle, Text: fmt.Sprintf(waitsText, plan.Name(), waitsFlight),
-		Stale: func() bool { return !s.waitsAs(seen) },
-	})
-}
-
-// waitsAs reports whether the plan seen as seen waits, see importNew.
-func (s *Import) waitsAs(seen seenPlan) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.waiting != nil && s.waiting.seen == seen
 }
 
 // endLook ends a look of the watch's running, if any, before it saves:
@@ -633,7 +606,8 @@ func (s *Import) newestRoute() (string, time.Time, error) {
 // notNew is why plan, not last, the plan seen last, isn't imported by
 // itself by its own times, "" for none, and when it was made, see
 // madeAt: it doesn't say when SimBrief made it, it isn't newer than last,
-// if any, by SimBrief's times, or it was made more than staleAfter ago.
+// if any, by SimBrief's times, or it was made more than staleAfter ago,
+// unless planned ahead, see plannedAhead.
 // Nor is one made before the pilot last saved a route in SkyDemon, see
 // simbrief.NewestRoute, by the PC's clock, which lookAt tells: that
 // route stays the newest, which the avionics get. simbrief.FileName
@@ -648,11 +622,48 @@ func (s *Import) notNew(plan *simbrief.Plan, last seenPlan) (string, time.Time) 
 	switch {
 	case last.Generated != 0 && plan.Generated.Unix() <= last.Generated:
 		return "it isn't newer than the plan seen last", made
-	case s.clock().Sub(made) > staleAfter+clockSkew:
+	case s.clock().Sub(made) > staleAfter+clockSkew && !s.plannedAhead(plan, made):
 		return "it is more than 12 hours old", made
 	}
 
 	return "", made
+}
+
+// plannedAhead reports whether plan, made at made, more than staleAfter
+// ago, is imported by itself all the same, as planned ahead, e.g. the
+// evening before: made within maxPlannedAhead, and its off-block time,
+// see departsSoon, still ahead, or passed within departedFor. clockSkew
+// is added to both, as to staleAfter.
+func (s *Import) plannedAhead(plan *simbrief.Plan, made time.Time) bool {
+	return s.clock().Sub(made) <= maxPlannedAhead+clockSkew && s.departsSoon(plan)
+}
+
+// departsSoon reports whether plan's off-block time, see
+// simbrief.Plan.Departure, is ahead within maxPlannedAhead, or passed
+// within departedFor, each and clockSkew: not without one.
+func (s *Import) departsSoon(plan *simbrief.Plan) bool {
+	since := s.clock().Sub(plan.Departure)
+
+	return !plan.Departure.IsZero() && since <= departedFor+clockSkew &&
+		-since <= maxPlannedAhead+clockSkew
+}
+
+// aheadLog is what the log adds to a plan imported by itself, made more
+// than staleAfter ago, of its off-block time, see plannedAhead, e.g. ",
+// its off-block time 09:00Z still ahead": "" for one made since.
+func (s *Import) aheadLog(plan *simbrief.Plan) string {
+	now := s.clock()
+	if plan.Generated.IsZero() || now.Sub(plan.Generated) <= staleAfter+clockSkew ||
+		plan.Departure.IsZero() {
+		return ""
+	}
+
+	text := ", its off-block time " + plan.Departure.UTC().Format("15:04Z")
+	if passed := now.Sub(plan.Departure); passed >= time.Minute {
+		return text + " passed " + ageText(passed)
+	}
+
+	return text + " still ahead"
 }
 
 // madeAt is when plan was made, for the watch's rules: SimBrief's time,
@@ -691,6 +702,8 @@ const flightSettle = 2 * time.Minute
 const (
 	waitsFlight = "for the end of the flight"
 	waitsPlaced = "until the aircraft is placed"
+	// waitsStart: MSFS may connect within simConnectWait of the start.
+	waitsStart = "up to 30 seconds for MSFS to connect"
 )
 
 // flightState is why no new plan is imported now, as the sim has it, ""
@@ -698,8 +711,10 @@ const (
 // faster, e.g. landing, waitsFlight; or the flight isn't known yet,
 // waitsPlaced: without a position, as the flight starts, or within
 // flightSettle of the sim connecting, or in the air before the sim placed
-// the aircraft, see position.Flight.Placed, as MSFS loads the flight. Not
-// without a flight otherwise, e.g. in the sim's menu, nor without MSFS,
+// the aircraft, see position.Flight.Placed, as MSFS loads the flight; or,
+// waitsStart, within simConnectWait of the watch's start without the sim,
+// which may be about to connect. Not without a flight
+// otherwise, e.g. in the sim's menu, nor without MSFS once that passed,
 // nor on the ground below TaxiKnots, e.g. as the flight starts at an
 // airport.
 func (s *Import) flightState() string {
@@ -709,23 +724,32 @@ func (s *Import) flightState() string {
 
 	f, ok := s.flight()
 
-	switch {
-	case ok:
+	if ok {
 		return flightWaits(f)
-	case s.settling():
+	}
+
+	s.mu.Lock()
+	connected, started := s.connectedAt, s.startedAt
+	s.mu.Unlock()
+
+	now := s.clock()
+
+	switch {
+	case !connected.IsZero() && now.Sub(connected) < flightSettle:
 		return waitsPlaced
+	case connected.IsZero() && !started.IsZero() && now.Sub(started) < simConnectWait:
+		return waitsStart
 	}
 
 	return ""
 }
 
-// settling reports whether the sim connected within flightSettle.
-func (s *Import) settling() bool {
+// watchStarted notes that the watch started at now, see flightState.
+func (s *Import) watchStarted(now time.Time) {
 	s.mu.Lock()
-	connected := s.connectedAt
-	s.mu.Unlock()
+	defer s.mu.Unlock()
 
-	return !connected.IsZero() && s.clock().Sub(connected) < flightSettle
+	s.startedAt = now
 }
 
 // flightWaits is what a new plan waits for in f, the sim's flight, see
@@ -774,18 +798,21 @@ func (s *Import) autoSave(
 	plan *simbrief.Plan,
 	u simbrief.User,
 ) (string, bool) {
-	if text, kept := s.keep(dir, plan); kept {
-		// Check SimBrief now tells the text, which says it too.
+	if simbrief.Edited(dir, recordFile(s.appDir), plan) {
+		// Check SimBrief now tells the text, which says it too; else only
+		// the log, once, see keptNow.
+		s.noteSeen(plan, u)
 		s.keptNow(ctx, plan, u)
 
-		return text, false
+		return fmt.Sprintf(keptText, plan.Name(), simbrief.FileName), false
 	}
 
 	seen := seenOf(plan, u)
 
 	if !s.failing(seen) {
-		s.log.Printf("simbrief: a new plan %s %s, made %s: importing it by itself",
-			orDash(plan.ID), plan.Name(), ageText(s.clock().Sub(plan.Generated)))
+		s.log.Printf("simbrief: a new plan %s %s, made %s%s: importing it by itself",
+			orDash(plan.ID), plan.Name(), ageText(s.clock().Sub(plan.Generated)),
+			s.aheadLog(plan))
 		s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
 	}
 
@@ -797,6 +824,14 @@ func (s *Import) autoSave(
 		return "", false
 	}
 
+	kept, err := s.keepChanges(dir)
+	if err != nil {
+		done := saved{text: s.keptFailedText(err, dir), err: err}
+		s.saveFailed(ctx, plan, seen, done)
+
+		return done.text, true
+	}
+
 	done, isErr := s.write(dir, plan, p)
 	if isErr {
 		s.saveFailed(ctx, plan, seen, done)
@@ -804,12 +839,53 @@ func (s *Import) autoSave(
 		return done.text, true
 	}
 
+	done.kept = kept
+
 	s.noteSeen(plan, u)
 	s.log.Printf("simbrief: imported plan %s %s by itself as %s", orDash(plan.ID), plan.Name(),
 		done.name)
-	s.autoDone(dir, plan, done, askedFor(ctx))
+	s.autoDone(plan, done, askedFor(ctx))
 
 	return "", false
+}
+
+// keepChanges keeps the pilot's changes to simbrief.FileName in SkyDemon's
+// routes folder dir, before a newer plan replaces it, see
+// simbrief.KeepChanges, and returns the copy's name, logged, "" for none;
+// the error is why it couldn't, which keeps the file from being replaced.
+// A copy not recorded, logged, is kept all the same.
+func (s *Import) keepChanges(dir string) (string, error) {
+	kept, err := s.keepFile(dir, recordFile(s.appDir))
+
+	switch {
+	case errors.Is(err, simbrief.ErrNotRecorded):
+		s.log.Printf("simbrief: %s: %v", kept, err)
+	case err != nil:
+		s.log.Printf("simbrief: couldn't keep the changes to %s, so it isn't replaced: %v",
+			simbrief.FileName, err)
+
+		return "", err
+	case kept == "":
+		return "", nil
+	}
+
+	s.log.Printf("simbrief: %s, changed since it was written, kept as %s before it is replaced",
+		simbrief.FileName, kept)
+
+	return kept, nil
+}
+
+// keptFailedText is what to tell of err, why the pilot's changes to
+// simbrief.FileName in dir couldn't be kept, see keepChanges, which saved
+// nothing: where Controlled folder access may have blocked it, the hint
+// alone, which says how to allow the app, within what a balloon holds;
+// the log has the error.
+func (s *Import) keptFailedText(err error, dir string) string {
+	if hint := userfolders.BlockedText(err, dir, s.docs); hint != "" {
+		return keptFailedText + "." + hint
+	}
+
+	return keptFailedText + notSavedText + prose.FullStop(err)
 }
 
 // saveFailed logs, and tells in a warning, that plan, seen as seen,
@@ -869,13 +945,13 @@ func (s *Import) failing(seen seenPlan) bool {
 	return s.failed == seen
 }
 
-// autoDone tells of plan imported by itself into dir, as done: the EFB
-// app, whose card shows it as its own import's for autoShownFor, without
-// what goes stale, e.g. the plan's age, see imported, and the notices,
-// whose balloon's click shows the file in Explorer: a reply, with asked,
-// to Check SimBrief now, see askedFor. A warning that the plan may not be
-// the one flown, see check, goes first, as for the tray's import.
-func (s *Import) autoDone(dir string, plan *simbrief.Plan, done saved, asked bool) {
+// autoDone tells of plan imported by itself, as done: the EFB app, whose
+// card shows it as its own import's for autoShownFor, without what goes
+// stale, e.g. the plan's age, see imported, and the notices: a reply,
+// with asked, to Check SimBrief now, see askedFor. A warning that the
+// plan may not be the one flown, see check, goes first, as for the
+// tray's import.
+func (s *Import) autoDone(plan *simbrief.Plan, done saved, asked bool) {
 	warning := s.check(plan)
 
 	prefix := ""
@@ -883,8 +959,13 @@ func (s *Import) autoDone(dir string, plan *simbrief.Plan, done saved, asked boo
 		prefix = warning + " "
 	}
 
+	kept := ""
+	if done.kept != "" {
+		kept = fmt.Sprintf(keptCopyText, done.kept)
+	}
+
 	text := autoText + s.efbText(prefix+fmt.Sprintf(savedText, plan.Name(), done.name)+
-		done.notes)
+		done.notes+kept)
 
 	s.mu.Lock()
 	s.autoCount++
@@ -896,9 +977,9 @@ func (s *Import) autoDone(dir string, plan *simbrief.Plan, done saved, asked boo
 
 	s.tell(&Notice{
 		Key: simbriefKey, Title: autoTitle,
-		Text: prefix + fmt.Sprintf(autoSavedText, plan.Name(), done.name), Warning: warning != "",
-		Show: s.showing(filepath.Join(dir, done.name)), File: filepath.Join(dir, done.name),
-		Reply: asked,
+		Text:    prefix + fmt.Sprintf(autoSavedText, plan.Name(), done.name) + kept,
+		Warning: warning != "",
+		Reply:   asked,
 	})
 }
 
@@ -969,12 +1050,14 @@ func NewWatch(
 }
 
 // Run looks for a new plan until ctx is done, while on and a SimBrief
-// user is set up: at once, then as pace tells; the first look once the
-// sim connected, or simConnectWait after the start without it, unless
-// Check SimBrief now asks first. Between looks, a plan that waits for the
-// flight is tried again each time it wakes, see retryWaiting.
+// user is set up: at once, then as pace tells, again as the sim connects.
+// A new plan found before the sim connected waits for it up to
+// simConnectWait, see flightState. Between looks, a plan that waits for
+// the flight is tried again each time it wakes, see retryWaiting.
 func (w *Watch) Run(ctx context.Context) {
 	start := w.clock()
+	w.imports.watchStarted(start)
+
 	p := pace{failures: throttle.Backoff{Min: autoRetry, Max: autoRetryMax}, due: start}
 
 	for {
@@ -984,12 +1067,6 @@ func (w *Watch) Run(ctx context.Context) {
 
 		now := w.clock()
 		check := w.update(&p, now)
-
-		if wait := start.Add(simConnectWait); p.last.IsZero() && !p.connected && !check &&
-			now.Before(wait) {
-			// Its connecting looks at once, see update.
-			p.due = wait
-		}
 
 		if now.Before(p.due) {
 			if w.imports.waits() {

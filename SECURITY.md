@@ -179,7 +179,15 @@ file and its name, and cut where too long. Its POST to
 `/simbrief-import`, without a body, imports your latest SimBrief plan,
 as the tray's **Import latest SimBrief plan** does, and can do nothing
 else: it takes nothing from the request, and is refused with the routes
-off. Its POST to `/cockpit-setup`, without a body, turns the
+off. Where you changed the plan it imported before, it answers a
+question instead, with a random ID, which its POST to
+`/simbrief-answer`, without a body, answers by that ID, of 64 bytes at
+most, and `replace=1` or `replace=0`, and nothing else: within 2
+minutes, only the question asked last, and once; once a second and 40
+times an hour at most, and refused with the routes off. Replacing saves
+the plan the question named, as an import does, your changed route
+kept first as `SimBrief (your changes).flightplan`; any other ID
+replaces nothing. Its POST to `/cockpit-setup`, without a body, turns the
 [cockpit set-up](docs/efb.md#the-cockpit-set-up-at-the-routes-start) on
 or off, by `on=1` or `on=0`, and nothing else: it writes only
 `cockpit-setup.txt`, as it changes, once a second and 60 times an hour
@@ -217,7 +225,10 @@ headers the plugins read and its body. See
   route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
   dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, to
   import your latest SimBrief plan into SkyDemon's Routes folder, or to
-  turn the cockpit set-up on or off.
+  turn the cockpit set-up on or off; it can also ask for an import and
+  answer its question, so that SimBrief's plan replaces your changed
+  route, which is kept as a copy first, see
+  [New plans by themselves](docs/simbrief.md#new-plans-by-themselves).
   It can also read SkyDemonConnect's notices for the EFB app, whose
   texts name no folder of yours by a full path, and tell it that the EFB
   app showed them, by their IDs, so that the EFB app doesn't: a number

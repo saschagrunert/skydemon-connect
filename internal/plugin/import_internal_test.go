@@ -26,12 +26,14 @@ func TestImportGolden(t *testing.T) {
 	s := routeserver.New(&routeserver.Config{
 		Dir: t.TempDir(),
 		Log: log.New(&strings.Builder{}, "", 0),
-		Importer: func(context.Context) (string, error) {
-			return "Check it is the plan you want: it is more than 12 hours old. Saved " +
-				"SimBrief's plan EDDK–EDLN, made 3 days ago, as SimBrief.flightplan " +
-				"in SkyDemon's Routes folder: open it in SkyDemon. The alternate EDDL is its " +
-				"second route, from EDLN. It is now the route the avionics and the EFB app " +
-				"get.", nil
+		Importer: func(context.Context) (routeserver.Imported, error) {
+			return routeserver.Imported{
+				Text: "Check it is the plan you want: it is more than 12 hours old. Saved " +
+					"SimBrief's plan EDDK–EDLN, made 3 days ago, as SimBrief.flightplan " +
+					"in SkyDemon's Routes folder: open it in SkyDemon. The alternate EDDL is its " +
+					"second route, from EDLN. It is now the route the avionics and the EFB app " +
+					"get.",
+			}, nil
 		},
 	})
 

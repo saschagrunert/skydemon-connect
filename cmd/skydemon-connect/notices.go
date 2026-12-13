@@ -741,8 +741,8 @@ func openingPage(open func(string) error, page string) func() error {
 // hands to Explorer or the browser: a share's path, \\host\share\...,
 // would have Windows sign in to that host, telling it the user's
 // credentials, so is never shown. That drops the click of a kept notice
-// of a file there too, e.g. a SimBrief plan saved in a Documents folder
-// redirected to a share, which this run's notice still shows; a drive
+// of a file there too, e.g. an aircraft profile saved in a Documents
+// folder redirected to a share, which this run's notice still shows; a drive
 // letter mapped to the share passes.
 func (h *noticeHub) keptLinks(file, page string) (string, string) {
 	if file != "" && (!filepath.IsAbs(file) || onShare(file)) {

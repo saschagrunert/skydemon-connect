@@ -85,9 +85,29 @@ func WriteMkdir(path string, data []byte) error {
 // another program is removed in the background.
 func WriteOnce(path string, data []byte) error { return write(path, data, 1) }
 
+// WriteDated is Write of a file modified at modified, as the new file is
+// dated before it is renamed over path: no program sees it at path with
+// another time.
+func WriteDated(path string, data []byte, modified time.Time) error {
+	return writeDated(path, data, replaceTries, modified)
+}
+
 // write is Write, tried tries times.
 func write(path string, data []byte, tries int) error {
+	return writeDated(path, data, tries, time.Time{})
+}
+
+// writeDated is write of a file modified at modified, the time it is
+// written for the zero time.
+func writeDated(path string, data []byte, tries int, modified time.Time) error {
 	tmp, err := temp(path, data)
+	if err == nil && !modified.IsZero() {
+		// A virus scanner checking the new file may hold it a moment, as
+		// for replace.
+		err = whileBusy(tries, func() error { return os.Chtimes(tmp, modified, modified) },
+			busy, time.Sleep)
+	}
+
 	if err == nil {
 		err = replace(tmp, path, tries, os.Rename, busy, time.Sleep)
 	}
@@ -274,6 +294,17 @@ func replace(
 	busy func(error) bool,
 	sleep func(time.Duration),
 ) error {
+	return whileBusy(tries, func() error { return rename(tmp, path) }, busy, sleep)
+}
+
+// whileBusy calls attempt, and again after replaceWait while it fails as
+// busy tells, tries times in all, and returns its last error.
+func whileBusy(
+	tries int,
+	attempt func() error,
+	busy func(error) bool,
+	sleep func(time.Duration),
+) error {
 	var err error
 
 	for try := range tries {
@@ -281,7 +312,7 @@ func replace(
 			sleep(replaceWait)
 		}
 
-		err = rename(tmp, path)
+		err = attempt()
 		if err == nil || !busy(err) {
 			return err
 		}
@@ -333,6 +364,35 @@ func ReadFileAtMost(path string, n int64) ([]byte, error) {
 // as it is opened, is ErrNotRegular, naming path too.
 func ReadRegularFileAtMost(path string, n int64) ([]byte, error) {
 	return readRegular(path, n, func() {})
+}
+
+// ReadRegularWhileBusy is ReadRegularFileAtMost of a file another
+// program may have open for a moment, e.g. SkyDemon saving it or a virus
+// scanner checking it: tried again for about a second, as Write is. Any
+// other error is returned at once, one still busy after the retries too.
+func ReadRegularWhileBusy(path string, n int64) ([]byte, error) {
+	return readRegularWhileBusy(path, n, busy, time.Sleep)
+}
+
+// readRegularWhileBusy is ReadRegularWhileBusy, with busy telling the
+// errors tried again, and sleep waiting between: a test's.
+func readRegularWhileBusy(
+	path string,
+	n int64,
+	busy func(error) bool,
+	sleep func(time.Duration),
+) ([]byte, error) {
+	var b []byte
+
+	err := whileBusy(replaceTries, func() error {
+		var err error
+
+		b, err = ReadRegularFileAtMost(path, n)
+
+		return err
+	}, busy, sleep)
+
+	return b, err
 }
 
 // readRegular is ReadRegularFileAtMost, calling between after the file

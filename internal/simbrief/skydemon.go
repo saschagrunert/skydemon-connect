@@ -21,6 +21,10 @@ const (
 	// FileName is the file in SkyDemon's routes folder that each import
 	// writes, replacing it, see Save, as the GTN's SKYDEMON flight plan.
 	FileName = "SimBrief.flightplan"
+	// KeptName is the file in SkyDemon's routes folder that keeps the
+	// pilot's changes to FileName as a newer plan replaces it, see
+	// KeepChanges.
+	KeptName = "SimBrief (your changes).flightplan"
 	// maxOwnFile is far more than a route this package writes, of a few
 	// KiB to some tens of KiB for a long IFR route: what the route server
 	// reads of one too, see flightplan.MaxFile.

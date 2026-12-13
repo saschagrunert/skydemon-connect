@@ -147,8 +147,12 @@ type running struct {
 	routeStatus func() []string
 	// importSimBrief imports the pilot's latest SimBrief plan into
 	// SkyDemon's routes, for the tray, also with -no-route: it only needs
-	// the routes folder.
-	importSimBrief func(report func(text string, isErr bool), saved func(text, folder string))
+	// the routes folder. It asks the tray's ask before it replaces the
+	// pilot's changes, see simbriefimport.Import.ForTray.
+	importSimBrief func(
+		report func(text string, isErr bool),
+		ask func(text string, answer func(replace, answered bool)),
+	)
 	// checkSimBrief is Check SimBrief now, see simbriefimport.Watch.CheckNow.
 	checkSimBrief func()
 	// pluginInstalled reports once that the plugin was installed while
@@ -407,7 +411,8 @@ func simbriefOf(
 ) (*simbriefimport.Import, *simbriefimport.Watch) {
 	imports := newSimBriefImport(c, links.flight, links.notices, l)
 	watch := simbriefimport.NewWatch(imports, !c.noSimBriefAuto, links.msfs, l)
-	links.server.importer, links.server.simbrief = imports.ForEFB, watch
+	links.server.importer, links.server.answer = imports.ForEFB, imports.AnswerEFB
+	links.server.simbrief = watch
 	settings.useAutoImport, settings.simbriefChanged = watch.SetOn, watch.UserChanged
 
 	return imports, watch
@@ -440,7 +445,6 @@ func newSimBriefImport(
 		Served:  !c.noRoute,
 		Flight:  flight,
 		Notices: told,
-		Show:    showFile,
 	})
 	if err != nil {
 		panic(err)
@@ -455,8 +459,8 @@ type simbriefNotices struct{ hub *noticeHub }
 // Add is simbriefimport.Notices.Add.
 func (n simbriefNotices) Add(s *simbriefimport.Notice) {
 	n.hub.add(&notice{
-		key: s.Key, title: s.Title, text: s.Text, warning: s.Warning, show: s.Show,
-		file: s.File, stale: s.Stale, reply: s.Reply,
+		key: s.Key, title: s.Title, text: s.Text, warning: s.Warning, stale: s.Stale,
+		reply: s.Reply,
 	})
 }
 
