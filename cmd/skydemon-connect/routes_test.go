@@ -1735,7 +1735,8 @@ func TestPluginGaveUpTold(t *testing.T) {
 }
 
 // The route server imports for the EFB app with the import it is given,
-// the app's, as the tray does.
+// the app's, as the tray does, and answers its question with the answer
+// it is given.
 func TestRunRoutesImports(t *testing.T) {
 	t.Parallel()
 
@@ -1743,7 +1744,12 @@ func TestRunRoutesImports(t *testing.T) {
 	defer cancel()
 
 	links := testLinks(t, nil)
-	links.server.importer = func(context.Context) (string, error) { return "imported", nil }
+	links.server.importer = func(context.Context) (routeserver.Imported, error) {
+		return routeserver.Imported{Text: "imported"}, nil
+	}
+	links.server.answer = func(_ context.Context, ask string, replace bool) (string, error) {
+		return fmt.Sprint("answered ", ask, " ", replace), nil
+	}
 
 	addrs := make(chan string, 1)
 	env := testEnv(nil, notRunning)
@@ -1799,6 +1805,28 @@ func TestRunRoutesImports(t *testing.T) {
 
 	if resp.StatusCode != http.StatusOK || err != nil || got.Text != "imported" {
 		t.Errorf("%d %+v, %v", resp.StatusCode, got, err)
+	}
+
+	req, err = http.NewRequestWithContext(t.Context(), http.MethodPost,
+		"http://"+addr+routeserver.AnswerPath+"?ask=Q1&replace=1", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Origin", "coui://html_ui")
+	req.Header.Set(routeserver.FileHeader, "1")
+
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = routeserver.Imported{}
+	err = json.NewDecoder(resp.Body).Decode(&got)
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK || err != nil || got.Text != "answered Q1 true" {
+		t.Errorf("answer: %d %+v, %v", resp.StatusCode, got, err)
 	}
 
 	cancel()

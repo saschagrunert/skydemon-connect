@@ -289,6 +289,8 @@ func (w *winUI) box(text string, isErr bool) {
 
 func (w *winUI) confirm(text string) bool { return win.AskFor(w.hwnd, text) }
 
+func (w *winUI) confirmNo(text string) bool { return win.AskNoFirst(w.hwnd, text) }
+
 func (w *winUI) form(f *win.Form) (bool, error) {
 	if w.dialogs == nil {
 		w.dialogs = win.NewDialogs()

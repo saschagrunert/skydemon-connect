@@ -157,9 +157,11 @@ interface AircraftResult {
 }
 
 // routeserver.Imported: what an import of the latest SimBrief plan for the
-// EFB app did.
+// EFB app did, or, with ask, the ID of the question text asks, which a
+// POST to /simbrief-answer answers; the answer's has no ask.
 interface ImportResult {
   text: string;
+  ask?: string;
 }
 
 // routeserver.SetupState: whether the cockpit set-up is on, as /cockpit-setup

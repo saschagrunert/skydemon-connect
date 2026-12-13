@@ -126,11 +126,14 @@ Without a route saved, or with one that can't be read, **File on VATSIM…**,
 **Save route for MSFS** says once clicked which file it saved, or why it
 couldn't, and offers to open the folder of the plan saved. **Import
 latest SimBrief plan**, which works also with `-no-route`, says which
-file it saved, or kept, in a balloon, also while MSFS runs: click it to
-show the file in Explorer. Where that doesn't fit a balloon whole, or
-starts with a warning that it may not be the plan you want, a box says
-it instead, and offers to open the folder; why it couldn't, e.g.
-without a SimBrief user set up in **Settings…**, is a box too. When the
+file it saved in a balloon, also while MSFS runs. Where that doesn't fit
+a balloon whole, or starts with a warning that it may not be the plan
+you want, a box says it instead; why it couldn't, e.g. without a
+SimBrief user set up in **Settings…**, is a box too. Where your latest
+plan is the one it imported before, which you changed in SkyDemon since,
+a box asks whether to replace it, **No** the default; a newer plan
+replaces your changed route, kept as a copy, see
+[New plans by themselves](simbrief.md#new-plans-by-themselves). When the
 EFB app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft)
 saved an aircraft, its page says so; as MSFS runs then, no balloon
 follows.
@@ -141,7 +144,9 @@ imports it by the same rules; a balloon says what it found, e.g.
 `No new SimBrief plan: your latest, EDDK–EDLN, made 3 hours ago, was looked at before.`,
 or that it waits for the end of the flight, or that
 `SimBrief.flightplan` keeps your changes, and a plan imported has its
-usual balloon: each an answer to the click, also while MSFS runs. With
+usual balloon: each an answer to the click, also while MSFS runs. Of
+its own looks, SkyDemonConnect tells only a plan imported and a plan it
+couldn't import. With
 **Import new SimBrief plans** off in **Settings…**, it imports your
 latest plan as **Import latest SimBrief plan** does, told in a balloon.
 

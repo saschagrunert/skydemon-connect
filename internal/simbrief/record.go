@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -160,17 +162,29 @@ func planKey(p *Plan) string {
 // beside p's, see save, isn't: the file may still hold the plan before,
 // changed by the pilot or not, and p was never written. A file the record
 // doesn't have, or of another plan, or without a plan noted, as of an
-// earlier version, isn't either; nor is one that can't be read, nor the
-// file gone.
+// earlier version, isn't either; nor is one that can't be read, nor a
+// link, which isn't followed, nor the file gone.
 func Edited(dir, recordPath string, p *Plan) bool {
 	key := planKey(p)
 	if key == "" {
 		return false
 	}
 
-	path := filepath.Join(dir, FileName)
-	r := readRecord(recordPath)
+	entry, _, changed, err := changedEntry(filepath.Join(dir, FileName), readRecord(recordPath))
 
+	return err == nil && changed && entry.Plan == key
+}
+
+// changedEntry is r's one entry of the file at path, which the import
+// wrote, and the file's data, ok if the file changed since, see Edited:
+// not without one entry, nor for a file gone. The file is read as a
+// regular one only, never through a link, and tried again for about a
+// second while another program has it open, e.g. SkyDemon saving it, see
+// fileio.ReadRegularWhileBusy. A file of an entry that still can't be
+// read, e.g. one another program holds for longer, too large, in the
+// cloud, offline, or a link, is the error: it may well hold the pilot's
+// changes.
+func changedEntry(path string, r record) (recorded, []byte, bool, error) {
 	var entries []recorded
 
 	for _, entry := range r.Files {
@@ -179,16 +193,177 @@ func Edited(dir, recordPath string, p *Plan) bool {
 		}
 	}
 
-	if len(entries) != 1 || entries[0].Plan != key {
+	if len(entries) != 1 {
+		return recorded{}, nil, false, nil
+	}
+
+	b, err := fileio.ReadRegularWhileBusy(path, maxOwnFile)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return recorded{}, nil, false, nil
+	case err != nil:
+		return recorded{}, nil, false, fmt.Errorf("read %s: %w", FileName, err)
+	case entries[0].SHA256 == sum(b):
+		return recorded{}, nil, false, nil
+	}
+
+	return entries[0], b, true, nil
+}
+
+// keptSuffix ends the name of the routes of a copy KeepChanges keeps,
+// and maxKept is how many copies it numbers, see keptName.
+const (
+	keptSuffix = " (your changes)"
+	maxKept    = 99
+)
+
+// keptName is the name of the copy n, from 1, KeepChanges keeps: KeptName
+// for the first, e.g. "SimBrief (your changes 2).flightplan" for the
+// second.
+func keptName(n int) string {
+	if n == 1 {
+		return KeptName
+	}
+
+	return "SimBrief (your changes " + strconv.Itoa(n) + ").flightplan"
+}
+
+// isKept reports whether path is of a copy KeepChanges keeps, by its
+// name, see keptName.
+func isKept(path string) bool {
+	middle, ok := strings.CutPrefix(filepath.Base(path), "SimBrief (your changes")
+	if !ok {
 		return false
 	}
 
-	b, err := fileio.ReadFileAtMost(path, maxOwnFile)
+	middle, ok = strings.CutSuffix(middle, ").flightplan")
+
+	switch {
+	case !ok:
+		return false
+	case middle == "":
+		return true
+	}
+
+	number, ok := strings.CutPrefix(middle, " ")
+	n, err := strconv.Atoi(number)
+
+	return ok && err == nil && keptName(n) == filepath.Base(path) && n > 1 && n <= maxKept
+}
+
+// KeepChanges copies FileName in SkyDemon's routes folder dir, as the
+// pilot changed it since the import wrote it, of whichever plan, as the
+// record at recordPath has it, before a newer plan replaces FileName, and
+// returns the copy's name, "" for none: KeptName, replacing an older copy
+// of the record's, but not one the pilot saved since, e.g. in SkyDemon,
+// nor any other file, which take the next of keptName's numbers; with
+// all of them taken, the oldest copy, see keptPath. It writes the copy
+// whole or not at all, as Save writes, and neither from nor over a link:
+// FileName is read as a regular file only, see changedEntry. The copy
+// keeps FileName's modification time, as the pilot saved it, from the
+// start, so that FileName written after it is the newest route, which
+// the route server hands out; and it goes into the record as written
+// here, its alternate withheld as FileName's was, see Withheld, and
+// named after its routes, e.g. "SimBrief EDDK-EDLN (your changes)", see
+// RouteName, so that it isn't the pilot's newest route either, see
+// NewestRoute, until saved in SkyDemon. A record that can't be written
+// then is ErrNotRecorded: the copy is there. FileName of the record that
+// can't be read, e.g. held by another program for more than a moment, is
+// an error, as is any copy not written: FileName is then not to be
+// replaced.
+func KeepChanges(dir, recordPath string) (string, error) {
+	return keepChanges(dir, recordPath, fileio.InCloud, record.write)
+}
+
+// keepChanges is KeepChanges, with inCloud telling a file in the cloud,
+// see record.own, and write writing the record: a test's, to fail it.
+func keepChanges(
+	dir, recordPath string,
+	inCloud func(fs.FileInfo) bool,
+	write func(r record, path string) error,
+) (string, error) {
+	path := filepath.Join(dir, FileName)
+
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		// None to keep, e.g. gone, or not the import's: a link.
+		return "", nil //nolint:nilerr // nothing to keep
+	}
+
+	rec := readRecord(recordPath)
+
+	entry, data, changed, err := changedEntry(path, rec)
+
+	switch {
+	case err != nil:
+		return "", err
+	case !changed:
+		return "", nil
+	}
+
+	kept, err := rec.keptPath(dir, inCloud)
+	if err == nil {
+		err = fileio.WriteDated(kept, data, info.ModTime())
+	}
+
 	if err != nil {
-		return false
+		return "", err
 	}
 
-	return entries[0].SHA256 != sum(b)
+	name := entry.Name
+	if name != "" {
+		name += keptSuffix
+	}
+
+	err = write(rec.add(kept, data, entry.Alternate).named(name, ""), recordPath)
+	if err != nil {
+		return filepath.Base(kept), fmt.Errorf("%w: %w", ErrNotRecorded, err)
+	}
+
+	return filepath.Base(kept), nil
+}
+
+// errNoKeptName is every name keptName gives in use by something other
+// than a regular file, e.g. a folder or a link.
+var errNoKeptName = fmt.Errorf("%s to %d of its numbers taken by folders or links", KeptName,
+	maxKept)
+
+// keptPath is where KeepChanges keeps its copy in dir: the first of
+// keptName's names that is free, or r's copy as written here, see own.
+// With none of those, the oldest copy, by its modification time, as the
+// pilot saved it, the first by its number of those as old: copies drop
+// out of r, e.g. as r begins anew or keeps its newest files only, see
+// fitted, and the pilot's own copies stay, so that the names would run
+// out, and each import then fail. Never a folder, nor a link.
+func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, error) {
+	var (
+		oldest   string
+		oldestAt time.Time
+	)
+
+	for n := 1; n <= maxKept; n++ {
+		path := filepath.Join(dir, keptName(n))
+
+		info, err := os.Lstat(path)
+
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return path, nil
+		case err != nil || !info.Mode().IsRegular():
+			continue
+		case r.own(path, info, inCloud):
+			return path, nil
+		case oldest == "" || info.ModTime().Before(oldestAt):
+			oldest, oldestAt = path, info.ModTime()
+		}
+	}
+
+	if oldest == "" {
+		return "", errNoKeptName
+	}
+
+	return oldest, nil
 }
 
 // RouteName is the name of the routes of the file at path, as the record
@@ -373,9 +548,11 @@ func (r record) write(path string) error {
 }
 
 // fitted is r as write writes it, its oldest files dropped until it fits
-// maxRecordFile.
+// maxRecordFile: the copies of the pilot's changes, see KeepChanges, after
+// the others, so that one isn't taken for the pilot's newest route while
+// a file of an older plan is still noted; the newest file never.
 func (r record) fitted() ([]byte, error) {
-	for files := r.Files; ; files = files[1:] {
+	for files := slices.Clone(r.Files); ; {
 		b, err := json.MarshalIndent(record{Files: files}, "", "  ")
 		if err != nil {
 			return nil, err //nolint:wrapcheck // write says what failed
@@ -389,5 +566,12 @@ func (r record) fitted() ([]byte, error) {
 		case len(files) <= 1:
 			return nil, errTooLarge
 		}
+
+		older := files[:len(files)-1]
+
+		// Of none but copies, the oldest copy.
+		drop := max(slices.IndexFunc(older, func(e recorded) bool { return !isKept(e.Path) }), 0)
+
+		files = slices.Delete(files, drop, drop+1)
 	}
 }

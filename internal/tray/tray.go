@@ -110,6 +110,9 @@ type popups interface {
 	// reports whether Yes was clicked.
 	box(text string, isErr bool)
 	confirm(text string) bool
+	// confirmNo is confirm with No the default button, which Enter
+	// clicks.
+	confirmNo(text string) bool
 	// form shows f in a window the tray window owns, and reports whether
 	// OK took it, which fills it in.
 	form(f *win.Form) (bool, error)
@@ -153,10 +156,16 @@ type Options struct {
 	SimBrief func(report func(text string, isErr bool))
 	// Import, called by "Import latest SimBrief plan", saves the pilot's
 	// latest SimBrief plan into SkyDemon's routes in the background, and
-	// hands what to tell to report as VATSIM does, or, once saved, to
-	// saved, with the folder, as MSFSPlan does, unless it tells it in a
-	// balloon of its own. Nil greys the item out.
-	Import func(report func(text string, isErr bool), saved func(text, folder string))
+	// hands what to tell to report as VATSIM does, unless it tells it in a
+	// balloon of its own; or a question to ask, in a box with Yes and No,
+	// whose reply the tray hands answer, on its thread, with whether the
+	// pilot gave it: not for a box never shown, e.g. as the tray quits,
+	// answered from where it was dropped, so answer must not block. Nil
+	// greys the item out.
+	Import func(
+		report func(text string, isErr bool),
+		ask func(text string, answer func(yes, answered bool)),
+	)
 	// CheckSimBrief, called by "Check SimBrief now", looks for a new
 	// SimBrief plan in the background, or imports the latest while new
 	// plans aren't imported by themselves, and tells what it found in a

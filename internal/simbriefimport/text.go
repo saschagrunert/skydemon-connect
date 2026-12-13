@@ -38,6 +38,17 @@ const (
 	// name, which the pilot changed since, see Import.keep.
 	keptText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
 		"SkyDemon since: yours is kept. A newer plan from SimBrief replaces it."
+	// askText asks whether to replace the file, of the plan and the
+	// file's name, which the pilot changed since, see Import.keepOrAsk.
+	askText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
+		"SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?"
+	// noQuestionText answers a question no longer open, see
+	// Import.takeQuestion, as routeserver.ErrNoQuestion does.
+	noQuestionText = "The question is no longer open, so nothing is replaced: import again."
+	// answerBusyText answers the tray's question while another import
+	// runs, see Import.answerTray.
+	answerBusyText = "Your latest SimBrief plan is being imported, so nothing is replaced: " +
+		"import again once it is done."
 	// servedText follows savedText while SkyDemon routes are on.
 	servedText = " It is now the route the avionics and the EFB app get."
 )
@@ -143,18 +154,27 @@ func countText(n int, what string) string {
 }
 
 // staleAfter is how old a plan is warned of, see check: older than a
-// flight planned for the same day.
-const staleAfter = 12 * time.Hour
+// flight planned for the same day. A plan made longer ago, but within
+// maxPlannedAhead, whose off-block time is ahead within maxPlannedAhead,
+// or passed within departedFor, e.g. planned the evening before, isn't:
+// see Import.plannedAhead.
+const (
+	staleAfter      = 12 * time.Hour
+	maxPlannedAhead = 36 * time.Hour
+	departedFor     = 2 * time.Hour
+)
 
 // check warns of a plan that may not be the one the pilot means to fly,
 // though it is saved all the same: one SimBrief made more than staleAfter
-// ago, or one whose departure is more than routeserver.NearStartNM from
-// the sim's aircraft on the ground, as the route server has it, as for a
-// route's start; "" for none.
+// ago, but for one the watch imports as planned ahead, see
+// Import.plannedAhead, or one whose departure is more than
+// routeserver.NearStartNM from the sim's aircraft on the ground, as the
+// route server has it, as for a route's start; "" for none.
 func (s *Import) check(plan *simbrief.Plan) string {
 	var why []string
 
-	if !plan.Generated.IsZero() && s.clock().Sub(plan.Generated) > staleAfter {
+	if !plan.Generated.IsZero() && s.clock().Sub(plan.Generated) > staleAfter &&
+		!s.plannedAhead(plan, plan.Generated) {
 		why = append(why, "it is more than 12 hours old")
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -27,13 +28,39 @@ const ImportWait = time.Minute
 // the import ends and waits for, or ErrStopping. Neither names a folder by
 // a full path, which holds the Windows user name: the answer goes to the
 // plugins of any package.
-type Importer func(ctx context.Context) (string, error)
+type Importer func(ctx context.Context) (Imported, error)
 
-// Imported is the answer to an import that saved a plan: Text says
-// which file, as the tray does.
+// Imported is the answer to an import: Text says which file it saved, as
+// the tray does; or, with Ask, the ID of the question it asks instead,
+// whether to replace the pilot's changes to the plan imported before, see
+// AnswerPath.
 type Imported struct {
 	Text string `json:"text"`
+	Ask  string `json:"ask,omitempty"`
 }
+
+// AnswerPath is where the EFB app's POST, with FileHeader and without a
+// body, answers the question of an import, see Imported.Ask, by its ID in
+// AskParam: ReplaceParam 1 replaces the pilot's changes with SimBrief's
+// plan, 0 keeps them. The answer is Imported's JSON, without Ask, or why
+// not as text: ErrNoQuestion for a question no longer open, e.g. answered
+// after AnswerWait.
+const (
+	AnswerPath   = "/simbrief-answer"
+	AskParam     = "ask"
+	ReplaceParam = "replace"
+	// AnswerWait is how long the EFB app's question may be answered:
+	// it asks for no longer, as contract_internal_test.go checks.
+	AnswerWait = 2 * time.Minute
+	// maxAsk is how long a question's ID is at most, in bytes.
+	maxAsk = 64
+)
+
+// Answerer answers the question of an import, ask, its ID, within ctx,
+// replacing the pilot's changes or not, and says what it did, as
+// Importer does: ErrNoQuestion for a question no longer open,
+// ErrImporting, ErrStopping, or why not as the tray tells it.
+type Answerer func(ctx context.Context, ask string, replace bool) (string, error)
 
 // Why a plan wasn't imported.
 var (
@@ -44,6 +71,14 @@ var (
 	// one asked for within importEvery of the last is ErrTooSoon.
 	ErrTooManyImports = errors.New(
 		"too many imports asked for in the last hour: try again later")
+	// ErrNoQuestion: the question answered is no longer open, e.g.
+	// answered already, asked anew since, or not answered within
+	// AnswerWait.
+	ErrNoQuestion = errors.New(
+		"the question is no longer open, so nothing is replaced: import again")
+	// ErrTooManyAnswers: answersPerHour were given in the last hour.
+	ErrTooManyAnswers = errors.New(
+		"too many answers given in the last hour: try again later")
 )
 
 const (
@@ -53,6 +88,11 @@ const (
 	// Routes folder; a pilot taps far less.
 	importEvery    = 5 * time.Second
 	importsPerHour = 20
+	// answerEvery is how often a question is answered at most, and
+	// answersPerHour how many in an hour: each asks for an import first,
+	// but any MSFS package can send the request too.
+	answerEvery    = time.Second
+	answersPerHour = 2 * importsPerHour
 )
 
 // importPlan imports for a POST with FileHeader, and answers what it did
@@ -80,7 +120,7 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), ImportWait)
 	defer cancel()
 
-	text, err := s.importer(ctx)
+	done, err := s.importer(ctx)
 
 	// One the importer refused, as another runs or the app stops, isn't
 	// counted, as an aircraft asked for while another is made isn't: it
@@ -89,16 +129,80 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 		s.imports.undo(asked)
 	}
 
+	if err != nil {
+		importFailed(w, err)
+
+		return
+	}
+
+	s.sendJSON(w, http.StatusOK, done, "import: send")
+}
+
+// importFailed answers err, an Importer's or an Answerer's: while
+// another import runs, 429; while the app stops, 503; a question no
+// longer open, 409; else 500.
+func importFailed(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrImporting):
 		http.Error(w, ErrImporting.Error(), http.StatusTooManyRequests)
 	case errors.Is(err, ErrStopping):
 		http.Error(w, ErrStopping.Error(), http.StatusServiceUnavailable)
-	case err != nil:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	case errors.Is(err, ErrNoQuestion):
+		http.Error(w, ErrNoQuestion.Error(), http.StatusConflict)
 	default:
-		s.sendJSON(w, http.StatusOK, Imported{Text: text}, "import: send")
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+// answerPlan answers an import's question for a POST with FileHeader, see
+// AnswerPath, and answers what it did as JSON, or why not as text, as
+// importPlan does: AskParam not an ID or ReplaceParam not 1 or 0, 400;
+// within answerEvery of the last, or beyond answersPerHour, 429, of
+// those the answerer ran, but not refused as another import runs or the
+// app stops.
+func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
+	// Replacing asks nothing of SimBrief, but writes the file within
+	// ImportWait.
+	noWriteTimeout(w)
+
+	if s.stopping.Load() {
+		http.Error(w, ErrStopping.Error(), http.StatusServiceUnavailable)
+
+		return
+	}
+
+	ask, replace, why := answerOf(r.URL.Query())
+	if why != "" {
+		http.Error(w, why, http.StatusBadRequest)
+
+		return
+	}
+
+	asked, err := s.answers.start(answerEvery, answersPerHour, ErrTooManyAnswers)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
+
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), ImportWait)
+	defer cancel()
+
+	text, err := s.answer(ctx, ask, replace)
+
+	// One refused as an import runs, or the app stops, isn't counted, as
+	// an import isn't: the pilot taps again.
+	if errors.Is(err, ErrImporting) || errors.Is(err, ErrStopping) {
+		s.answers.undo(asked)
+	}
+
+	if err != nil {
+		importFailed(w, err)
+
+		return
+	}
+
+	s.sendJSON(w, http.StatusOK, Imported{Text: text, Ask: ""}, "import: send")
 }
 
 // importedNow is Config's Imported now, nil without.
@@ -108,4 +212,26 @@ func (s *Server) importedNow() *route.Imported {
 	}
 
 	return s.imported()
+}
+
+// answerOf is the answer query gives, see AnswerPath: the question's ID
+// and whether to replace, or why it gives none.
+func answerOf(query url.Values) (string, bool, string) {
+	ask := query.Get(AskParam)
+
+	var replace bool
+
+	switch query.Get(ReplaceParam) {
+	case "1":
+		replace = true
+	case "0":
+	default:
+		return "", false, ReplaceParam + " must be 1 or 0"
+	}
+
+	if ask == "" || len(ask) > maxAsk {
+		return "", false, AskParam + " must be a question's ID"
+	}
+
+	return ask, replace, ""
 }

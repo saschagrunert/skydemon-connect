@@ -14,10 +14,10 @@ import (
 
 // FileHeader is "1" in the EFB app's POST to /vatsim, which opens VATSIM's
 // flight plan form in the PC's browser, to /simbrief, which opens
-// SimBrief's dispatch page, and to AircraftPath and ImportPath. A web
-// page can't send it: a header of its own
-// makes the browser ask first, with a preflight, which only the sim's
-// coui:// pages are answered.
+// SimBrief's dispatch page, and to AircraftPath, ImportPath and
+// AnswerPath. A web page can't send it: a header of its own makes the
+// browser ask first, with a preflight, which only the sim's coui:// pages
+// are answered.
 const FileHeader = "Skydemonconnect-File"
 
 const (
@@ -271,9 +271,10 @@ func (s *Server) readNewest() (*loaded, error) {
 // and answers the preflight before it. Only ever the form of the newest
 // route opens, and each at most once per openEvery. /aircraft makes an
 // aircraft profile alike, see makeAircraft, /simbrief-import imports
-// the pilot's latest SimBrief plan, see importPlan, /cockpit-setup
-// turns the cockpit set-up on or off, see setSetup, and /weather takes
-// the sim's METARs, see postWeather. Any other path, or one the server
+// the pilot's latest SimBrief plan, see importPlan, /simbrief-answer
+// answers its question, see answerPlan, /cockpit-setup turns the cockpit
+// set-up on or off, see setSetup, and /weather takes the sim's METARs,
+// see postWeather. Any other path, or one the server
 // can't answer now, see postFor, is not found; to the others, a request
 // of a foreign origin is 403, and then a POST without FileHeader.
 func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
@@ -370,9 +371,9 @@ func (s *Server) answerFor(path string) (func(http.ResponseWriter, *http.Request
 	return func(w http.ResponseWriter, _ *http.Request) { s.fileForm(w, f) }, true
 }
 
-// ownPost is what answers a POST to AircraftPath, ImportPath or
-// SetupPath, nil without Config's Aircraft, Importer or Setup; ok is
-// false for another path.
+// ownPost is what answers a POST to AircraftPath, ImportPath, AnswerPath
+// or SetupPath, nil without Config's Aircraft, Importer, Answer or Setup;
+// ok is false for another path.
 func (s *Server) ownPost(path string) (func(http.ResponseWriter, *http.Request), bool) {
 	switch path {
 	case AircraftPath:
@@ -387,6 +388,12 @@ func (s *Server) ownPost(path string) (func(http.ResponseWriter, *http.Request),
 		}
 
 		return s.importPlan, true
+	case AnswerPath:
+		if s.answer == nil {
+			return nil, true
+		}
+
+		return s.answerPlan, true
 	case SetupPath:
 		if s.setup == nil {
 			return nil, true
@@ -399,7 +406,7 @@ func (s *Server) ownPost(path string) (func(http.ResponseWriter, *http.Request),
 }
 
 // refuseOff answers a POST of the EFB app's, for a form, an aircraft, an
-// import or the cockpit set-up, while SkyDemon routes are off, see
+// import, its answer or the cockpit set-up, while SkyDemon routes are off, see
 // Config.Off: 503, with RoutesOffReason, or Config.OffReason, which the
 // EFB app shows.
 func (s *Server) refuseOff(w http.ResponseWriter, _ *http.Request) {

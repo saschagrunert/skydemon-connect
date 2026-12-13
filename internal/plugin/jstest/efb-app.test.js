@@ -4558,12 +4558,12 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the planning card,
   const [file] = withText(tree, "File on VATSIM");
   const [plan] = withText(tree, "Plan in SimBrief");
   assert.ok(file && plan);
-  // In the planning card, in one row of buttons, after the import's, a
-  // line below them.
+  // In the planning card, in one row of buttons, after the import's and
+  // its question's, a line below them.
   const card = view.refs.planCard.instance;
   const buttons = view.refs.buttons.instance;
   const line = view.refs.fileLine.instance;
-  assert.deepEqual(card.children.slice(3), [buttons, line]);
+  assert.deepEqual(card.children.slice(4), [buttons, line]);
   assert.deepEqual(buttons.children, [file, plan]);
   assert.equal(buttons.props.class, "sdc-buttons");
   assert.equal(plan.props.class, "sdc-button");

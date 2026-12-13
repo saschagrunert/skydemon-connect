@@ -1,6 +1,8 @@
 package simbrief
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -406,5 +409,434 @@ func TestNewestRoute(t *testing.T) {
 	_, err = NewestRoute(filepath.Join(dir, "gone"), recordPath, base)
 	if err == nil {
 		t.Error("no folder: no error")
+	}
+}
+
+// KeepChanges copies FileName, as the pilot changed it since it was
+// written, to KeptName, of the plan written or another, at the time the
+// pilot saved it, recorded as written here, named after its routes, its
+// alternate withheld as FileName's: not before the first import, nor of
+// a file unchanged, nor of one that is a link, see TestKeepChangesLink.
+func TestKeepChanges(t *testing.T) {
+	t.Parallel()
+
+	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	if err != nil || p.Alternate == nil {
+		t.Fatalf("%v, alternate %v", err, p.Alternate)
+	}
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	path, kept := filepath.Join(dir, FileName), filepath.Join(dir, KeptName)
+	saved := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	keep := func(want string) {
+		t.Helper()
+
+		got, err := KeepChanges(dir, recordPath)
+		if got != want || err != nil {
+			t.Fatalf("kept %q, %v, want %q", got, err, want)
+		}
+	}
+
+	edit := func(edited string) {
+		t.Helper()
+
+		err := os.WriteFile(path, []byte(edited), 0o600)
+		if err == nil {
+			err = os.Chtimes(path, saved, saved)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	keep("")
+
+	err = Save(dir, p, nil, recordPath, testutil.Log(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keep("")
+	edit("<DivelementsFlightPlanner />")
+	keep(KeptName)
+
+	b, err := os.ReadFile(kept)
+	if err != nil || string(b) != "<DivelementsFlightPlanner />" {
+		t.Fatalf("copy %q, %v", b, err)
+	}
+
+	info, err := os.Stat(kept)
+	if err != nil || !info.ModTime().Equal(saved) {
+		t.Errorf("copy saved %v, %v", info, err)
+	}
+
+	r := readRecord(recordPath)
+	if !r.own(kept, info, func(fs.FileInfo) bool { return false }) ||
+		RouteName(recordPath, kept) != routeName(p)+" (your changes)" {
+		t.Errorf("record %+v", r)
+	}
+
+	// Its alternate withheld, as FileName's was.
+	routes := parsed(t, FlightPlan(p, nil))
+	if got := Withheld(recordPath, kept, routes); !slices.Equal(got, []int{2}) {
+		t.Errorf("withheld %v", got)
+	}
+
+	newest, err := NewestRoute(dir, recordPath, time.Now())
+	if err != nil || !newest.Equal(saved) {
+		t.Errorf("newest %v, %v: the copy, not FileName, is the import's", newest, err)
+	}
+}
+
+// keptEnv is a Routes folder of FileName as Save wrote it, with the
+// record at recordPath, for KeepChanges' tests.
+type keptEnv struct {
+	t                     *testing.T
+	p                     *Plan
+	dir, recordPath, path string
+	saved                 time.Time
+}
+
+// newKeptEnv is a keptEnv of the IFR plan, saved.
+func newKeptEnv(t *testing.T) *keptEnv {
+	t.Helper()
+
+	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env := &keptEnv{
+		t: t, p: p, dir: t.TempDir(),
+		recordPath: filepath.Join(t.TempDir(), "simbrief-written.json"),
+		saved:      time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
+	}
+	env.path = filepath.Join(env.dir, FileName)
+	env.resave()
+
+	return env
+}
+
+// resave saves a plan newer than the last.
+func (env *keptEnv) resave() {
+	env.t.Helper()
+
+	env.p.Generated = env.p.Generated.Add(time.Hour)
+
+	err := Save(env.dir, env.p, nil, env.recordPath, testutil.Log(env.t))
+	if err != nil {
+		env.t.Fatal(err)
+	}
+}
+
+// edit has the pilot save FileName as edited.
+func (env *keptEnv) edit(edited string) {
+	env.t.Helper()
+
+	err := os.WriteFile(env.path, []byte(edited), 0o600)
+	if err == nil {
+		err = os.Chtimes(env.path, env.saved, env.saved)
+	}
+
+	if err != nil {
+		env.t.Fatal(err)
+	}
+}
+
+// keep keeps the changes, into want.
+func (env *keptEnv) keep(want string) {
+	env.t.Helper()
+
+	got, err := KeepChanges(env.dir, env.recordPath)
+	if got != want || err != nil {
+		env.t.Fatalf("kept %q, %v, want %q", got, err, want)
+	}
+}
+
+// Another plan written, changed again, the record's copy is replaced; one
+// the pilot saved since in SkyDemon stays, and the next copy is numbered,
+// which in turn is replaced as the record's. A folder of a copy's name is
+// no copy either.
+func TestKeepChangesNumbered(t *testing.T) {
+	t.Parallel()
+
+	env := newKeptEnv(t)
+	kept := filepath.Join(env.dir, KeptName)
+
+	env.edit("<DivelementsFlightPlanner />")
+	env.keep(KeptName)
+	env.resave()
+	env.edit(`<DivelementsFlightPlanner Changed="1" />`)
+	env.keep(KeptName)
+
+	if got := testutil.ReadFile(t, env.dir, KeptName); !strings.Contains(got, "Changed") {
+		t.Errorf("copy again %q", got)
+	}
+
+	err := os.WriteFile(kept, []byte(`<DivelementsFlightPlanner Mine="1" />`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := keptName(2)
+
+	for range 2 {
+		env.resave()
+		env.edit(`<DivelementsFlightPlanner Changed="2" />`)
+		env.keep(second)
+	}
+
+	if got := testutil.ReadFile(t, env.dir, KeptName); !strings.Contains(got, "Mine") {
+		t.Errorf("the pilot's copy %q", got)
+	}
+
+	if second != "SimBrief (your changes 2).flightplan" ||
+		testutil.ReadFile(t, env.dir, second) != `<DivelementsFlightPlanner Changed="2" />` {
+		t.Errorf("numbered %q", second)
+	}
+
+	err = os.Mkdir(filepath.Join(env.dir, keptName(3)), 0o700)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(env.dir, second), []byte("<DivelementsFlightPlanner />"),
+			0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.resave()
+	env.edit(`<DivelementsFlightPlanner Changed="4" />`)
+	env.keep(keptName(4))
+}
+
+// With each of the copies' names taken by the pilot's files, the oldest
+// of them, by its modification time, takes the copy, the first by its
+// number of those as old, never a folder: the import doesn't fail for
+// want of a name. Of folders only, it does.
+func TestKeepChangesAllTaken(t *testing.T) {
+	t.Parallel()
+
+	env := newKeptEnv(t)
+	base := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	mine := `<DivelementsFlightPlanner Mine="1" />`
+
+	for n := 1; n <= maxKept; n++ {
+		path := filepath.Join(env.dir, keptName(n))
+
+		var (
+			modified time.Time
+			err      error
+		)
+
+		switch n {
+		case 1:
+			// Older than all, but a folder.
+			modified = base.Add(-time.Hour)
+			err = os.Mkdir(path, 0o700)
+		case 40, 41:
+			modified = base
+			err = os.WriteFile(path, []byte(mine), 0o600)
+		default:
+			modified = base.Add(time.Duration(n) * time.Hour)
+			err = os.WriteFile(path, []byte(mine), 0o600)
+		}
+
+		if err == nil {
+			err = os.Chtimes(path, modified, modified)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	oldest, changed := keptName(40), `<DivelementsFlightPlanner Changed="1" />`
+
+	env.edit(changed)
+	env.keep(oldest)
+
+	if got := testutil.ReadFile(t, env.dir, oldest); got != changed ||
+		testutil.ReadFile(t, env.dir, keptName(41)) != mine {
+		t.Errorf("oldest %q", got)
+	}
+
+	// The copy is the record's now: the next replaces it.
+	env.resave()
+	env.edit(`<DivelementsFlightPlanner Changed="2" />`)
+	env.keep(oldest)
+
+	only := t.TempDir()
+
+	for n := 1; n <= maxKept; n++ {
+		err := os.Mkdir(filepath.Join(only, keptName(n)), 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := record{}.keptPath(only, func(fs.FileInfo) bool { return false })
+	if !errors.Is(err, errNoKeptName) {
+		t.Errorf("folders only: %v", err)
+	}
+}
+
+// A copy whose record can't be written is kept all the same:
+// ErrNotRecorded, its name told.
+func TestKeepChangesNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+
+	err := Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, FileName), []byte("<DivelementsFlightPlanner />"),
+			0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := keepChanges(dir, recordPath, func(fs.FileInfo) bool { return false },
+		func(record, string) error { return errDiskFull })
+	if got != KeptName || !errors.Is(err, ErrNotRecorded) || !errors.Is(err, errDiskFull) {
+		t.Errorf("%q, %v", got, err)
+	}
+
+	if testutil.ReadFile(t, dir, KeptName) != "<DivelementsFlightPlanner />" {
+		t.Error("not kept")
+	}
+}
+
+// FileName of the record that can't be read, e.g. too large, as one
+// another program holds or that is in the cloud offline would be, is an
+// error: it may hold the pilot's changes, so it isn't to be replaced.
+// FileName gone has nothing to keep.
+func TestKeepChangesUnreadable(t *testing.T) {
+	t.Parallel()
+
+	env := newKeptEnv(t)
+
+	err := os.WriteFile(env.path, bytes.Repeat([]byte("x"), maxOwnFile+1), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := KeepChanges(env.dir, env.recordPath)
+	if got != "" || !errors.Is(err, fileio.ErrTooBig) {
+		t.Errorf("too large: %q, %v", got, err)
+	}
+
+	_, err = os.Lstat(filepath.Join(env.dir, KeptName))
+	if err == nil {
+		t.Error("kept")
+	}
+
+	err = os.Remove(env.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.keep("")
+}
+
+// Of a link, nothing is read, nor followed: it isn't edited either.
+func TestKeepChangesLink(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	target := filepath.Join(t.TempDir(), "elsewhere.flightplan")
+	p := testPlan(t)
+	p.ID = "196259292"
+
+	err := Save(dir, p, nil, recordPath, testutil.Log(t))
+	if err == nil {
+		err = os.WriteFile(target, []byte("<DivelementsFlightPlanner />"), 0o600)
+	}
+
+	if err == nil {
+		err = os.Remove(filepath.Join(dir, FileName))
+	}
+
+	if err == nil {
+		err = os.Symlink(target, filepath.Join(dir, FileName))
+	}
+
+	if err != nil {
+		t.Skip(err)
+	}
+
+	got, err := KeepChanges(dir, recordPath)
+	_, statErr := os.Lstat(filepath.Join(dir, KeptName))
+
+	if got != "" || err != nil || statErr == nil {
+		t.Errorf("link: kept %q, %v", got, err)
+	}
+
+	if Edited(dir, recordPath, p) {
+		t.Error("link: edited")
+	}
+}
+
+// The names of the copies are told from others'; the record drops its
+// oldest files to fit, the copies after the others, the newest never.
+func TestKeptInRecord(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		kept bool
+	}{
+		{KeptName, true},
+		{keptName(2), true},
+		{keptName(maxKept), true},
+		{"SimBrief (your changes 1).flightplan", false},
+		{"SimBrief (your changes 02).flightplan", false},
+		{"SimBrief (your changes 100).flightplan", false},
+		{"SimBrief (your changes2).flightplan", false},
+		{"SimBrief (your changes x).flightplan", false},
+		{FileName, false},
+	} {
+		if got := isKept(filepath.Join("Routes", tc.name)); got != tc.kept {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+
+	// Two files of these alternates are more than the record holds, one
+	// is less.
+	pos := flightplan.Position(50, 7)
+	big := slices.Repeat([]string{pos}, maxRecordFile*2/3/(len(pos)+8))
+
+	r := record{Files: []recorded{
+		{Path: "Routes/" + KeptName, SHA256: "2"},
+		{Path: "Routes/Old.flightplan", SHA256: "1", Alternate: big},
+		{Path: "Routes/Older.flightplan", SHA256: "3", Alternate: big},
+		{Path: "Routes/" + FileName, SHA256: "4"},
+	}}
+
+	b, err := r.fitted()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got record
+
+	err = json.Unmarshal(b, &got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	paths := make([]string, 0, len(got.Files))
+	for _, e := range got.Files {
+		paths = append(paths, e.Path)
+	}
+
+	if !slices.Equal(paths, []string{
+		"Routes/" + KeptName, "Routes/Older.flightplan", "Routes/" + FileName,
+	}) {
+		t.Errorf("kept %q", paths)
 	}
 }

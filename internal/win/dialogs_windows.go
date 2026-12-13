@@ -8,6 +8,7 @@ import (
 
 const (
 	mbYesNo         = 0x4
+	mbDefButton2    = 0x100
 	mbIconError     = 0x10
 	mbIconQuestion  = 0x20
 	mbIconInfo      = 0x40
@@ -48,4 +49,10 @@ func ShowInfoFor(owner uintptr, text string) { _ = messageBox(owner, text, mbIco
 // clicked.
 func AskFor(owner uintptr, text string) bool {
 	return messageBox(owner, text, mbYesNo|mbIconQuestion) == idYes
+}
+
+// AskNoFirst is AskFor with No the default button, which Enter clicks:
+// for a question whose Yes undoes something.
+func AskNoFirst(owner uintptr, text string) bool {
+	return messageBox(owner, text, mbYesNo|mbIconQuestion|mbDefButton2) == idYes
 }

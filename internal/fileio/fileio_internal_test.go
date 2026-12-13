@@ -132,6 +132,38 @@ func TestWrite(t *testing.T) {
 	}
 }
 
+// WriteDated writes as Write does, the file modified at the time given,
+// replacing one there; no file is left next to it.
+func TestWriteDated(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "route.flightplan")
+	modified := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	for _, text := range []string{"first", "second"} {
+		err := WriteDated(path, []byte(text), modified)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		b, err := os.ReadFile(path)
+		if err != nil || string(b) != text {
+			t.Errorf("holds %q, %v", b, err)
+		}
+	}
+
+	info, err := os.Stat(path)
+	if err != nil || !info.ModTime().Equal(modified) {
+		t.Errorf("modified %v, %v", info, err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("files left: %v, %v", entries, err)
+	}
+}
+
 // WriteNew writes a file that isn't there, and not one that is, which
 // Write then replaces: also one WriteNew made, as a second import
 // replaces the first's file. No new file is left behind.
@@ -373,6 +405,55 @@ func TestReadRegularSwapped(t *testing.T) {
 	})
 	if !errors.Is(err, ErrNotRegular) || len(b) != 0 {
 		t.Errorf("%q, %v", b, err)
+	}
+}
+
+// ReadRegularWhileBusy reads a file busy for a moment once it no longer
+// is, here missing as busy, and tells another error at once, a link one,
+// and one busy for too long after about a second.
+func TestReadRegularWhileBusy(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "route.flightplan")
+	missing := func(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+
+	slept := 0
+
+	b, err := readRegularWhileBusy(path, 16, missing, func(time.Duration) {
+		slept++
+		if slept == 2 {
+			err := os.WriteFile(path, []byte("mine"), 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if err != nil || string(b) != "mine" || slept != 2 {
+		t.Errorf("busy for a moment: %q, %v, slept %d", b, err, slept)
+	}
+
+	link := filepath.Join(dir, "link")
+	if os.Symlink(path, link) == nil {
+		slept = 0
+
+		b, err = readRegularWhileBusy(link, 16, missing, func(time.Duration) { slept++ })
+		if !errors.Is(err, ErrNotRegular) || len(b) != 0 || slept != 0 {
+			t.Errorf("link: %q, %v, slept %d", b, err, slept)
+		}
+	}
+
+	var waited time.Duration
+
+	b, err = readRegularWhileBusy(filepath.Join(dir, "gone"), 16, missing,
+		func(d time.Duration) { waited += d })
+	if !errors.Is(err, fs.ErrNotExist) || len(b) != 0 || waited > time.Second {
+		t.Errorf("busy for too long: %q, %v, waited %v", b, err, waited)
+	}
+
+	b, err = ReadRegularWhileBusy(path, 16)
+	if err != nil || string(b) != "mine" {
+		t.Errorf("of the system's busy: %q, %v", b, err)
 	}
 }
 

@@ -84,6 +84,9 @@
         "planCard",
         "import",
         "importLine",
+        "askButtons",
+        "replace",
+        "keep",
         "buttons",
         "file",
         "plan",
@@ -233,6 +236,12 @@
           ),
           div("importLine", "sdc-dim"),
           div(
+            "askButtons",
+            "sdc-buttons",
+            button("replace", "Replace with SimBrief's plan"),
+            button("keep", "Keep mine"),
+          ),
+          div(
             "buttons",
             "sdc-buttons",
             button("file", "File on VATSIM"),
@@ -299,6 +308,8 @@
       tap("plan", () => sender.planInSimBrief());
       tap("create", () => sender.createAircraft());
       tap("import", () => sender.importSimBrief());
+      tap("replace", () => sender.answerSimBrief(true));
+      tap("keep", () => sender.answerSimBrief(false));
       tap("setupSwitch", () => sender.toggleSetup());
       for (const name of Object.keys(this.open)) {
         tap(name + "Fold", () => this.toggle(name));
@@ -343,6 +354,7 @@
         sender.canFile.sub(plan),
         sender.fileStatus.sub(plan),
         sender.importStatus.sub(plan),
+        sender.importQuestion.sub(plan),
         sender.setupSwitch.on.sub(tool),
         sender.setupSwitch.status.sub(tool),
         sender.createStatus.sub(tool),
@@ -674,9 +686,11 @@
 
     /**
      * The planning card: Import latest SimBrief plan with what it said,
-     * else a hint; File on VATSIM and Plan in SimBrief only when a route
-     * can open them, with what they said, else a hint, the line also
-     * once the route went, without a row left for the buttons.
+     * else a hint, and the buttons that answer its question while it
+     * asks one, in place of File on VATSIM's; File on VATSIM and Plan in
+     * SimBrief only when a route can open them, with what they said, else
+     * a hint, the line also once the route went, without a row left for
+     * the buttons.
      */
     showPlan() {
       const s = this.props.sender;
@@ -686,11 +700,14 @@
         "importLine",
         imported ? escapeHtml(imported) : hint(escapeHtml(IMPORT_HINT)),
       );
+      const asking = s.importQuestion.get() !== "";
+      this.shown("askButtons", asking);
       const can = s.canFile.get();
       const filed = s.fileStatus.get();
       this.html("fileLine", filed ? escapeHtml(filed) : hint(FILE_HINT));
       this.shown("fileLine", can || filed !== "");
-      this.shown("buttons", can);
+      // While the import asks, its buttons are the card's only row.
+      this.shown("buttons", can && !asking);
     }
 
     /**
