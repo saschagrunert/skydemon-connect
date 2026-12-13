@@ -153,7 +153,7 @@
   // this many characters, UTF-16 code units, see setupDoneText: each of
   // 3 bytes at most in UTF-8, within what SkyDemonConnect takes,
   // routeserver's MaxSetupDone, as contract_internal_test.go checks.
-  const SETUP_DONE_MAX = 1000;
+  const SETUP_DONE_MAX = 1500;
   // The departure's frequencies in the sim go to SkyDemonConnect for the
   // log, see frequencyList, in at most this many characters, counted as
   // SETUP_DONE_MAX's are, within routeserver's MaxFreqs.

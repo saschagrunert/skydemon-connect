@@ -53,7 +53,7 @@
     "NAV AVAILABLE:1": 1,
     "NAV AVAILABLE:2": 1,
     "COM ACTIVE FREQUENCY:1": 121.5,
-    "NAV STANDBY FREQUENCY:1": 110.5,
+    "NAV ACTIVE FREQUENCY:1": 110.5,
     "KOHLSMAN SETTING MB:1": 1013.25,
     "SEA LEVEL PRESSURE": 1018.4,
     "BRAKE PARKING POSITION": 1,
@@ -348,7 +348,7 @@
       },
     },
     // Taxiing out at the start with 80 L of fuel, as the set-up loaded
-    // none, the parking brake being off, nor set NAV1's standby, which
+    // none, the parking brake being off, nor set NAV1's active, which
     // this aircraft ignores: the check before takeoff of the fuel and
     // payload it holds.
     taxi: {
@@ -362,9 +362,9 @@
         "PAYLOAD STATION WEIGHT:2": 72 * LBS_PER_KG,
         "PAYLOAD STATION WEIGHT:4": 15 * LBS_PER_KG,
       }),
-      ignoredKeys: ["K:NAV1_STBY_SET_HZ"],
+      ignoredKeys: ["K:NAV1_RADIO_SET_HZ"],
       errors: [
-        "[SkyDemonConnect] cockpit set-up: NAV1 standby 117.20 SGB (SIEGBURG) not taken by this aircraft",
+        "[SkyDemonConnect] cockpit set-up: NAV1 117.20 SGB (SIEGBURG) not taken by this aircraft",
         "[SkyDemonConnect] Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L",
       ],
       async setup(app) {

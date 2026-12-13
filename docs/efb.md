@@ -653,12 +653,22 @@ It sets:
      found neither way, its line says so, e.g. "COM frequencies of the
      departure not set: no airport at the route's start in the sim: none
      within 1 NM of it, nor EDDP by its code".
-3. **NAV and ADF:** NAV1's standby frequency to the route's first VOR,
-   NAV2's to its second, and the ADF's standby to its first NDB, each
-   line with the station's ident and name, openAIP's, else MSFS's, e.g.
-   "NAV1 standby 114.70 RDG (RODING): the route's first VOR", see
+3. **NAV and ADF:** the NAV radios leapfrog the route's VORs: NAV1's
+   active frequency to the first, its standby to the second, NAV2's
+   active to the second and its standby to the third, so that NAV1's
+   flip-flop past the first VOR tunes the next. The ADF's standby goes
+   to the route's first NDB. Each line has the station's ident and
+   name, openAIP's, else MSFS's, e.g. "NAV1 114.70 RDG (RODING): the
+   route's first VOR", "NAV1 standby 117.80 DKB (DINKELSBUEHL): the
+   route's second VOR", see
    [Names from the sim's navigation data](names.md#names-from-the-sims-navigation-data);
-   the MFD's line has the ident alone, e.g. `NAV RDG`. Without
+   the MFD's line has the actives' idents alone, e.g. `NAV RDG/DKB`.
+   With fewer VORs, what has none stays as it is, its line saying so,
+   e.g. "NAV1 standby and NAV2 not set: no second VOR on the route" or
+   "NAV2 standby not set: no third VOR on the route". The active and
+   the standby are set by `NAV1_RADIO_SET_HZ` and `NAV1_STBY_SET_HZ`,
+   or NAV2's, which the G1000 NXi, the G3000 and the G3X Touch pass to
+   the radios as they are. Without
    a VOR to tune, the NAV line says why of the route's radio aids, two
    and how many more, by their number from the departure, as the log
    counts them: e.g. "NAV not set: point 12 RDG: loaded as a user
@@ -666,10 +676,19 @@ It sets:
    answer, or found the same as for the point before; "point 12 RDG: a
    TACAN, no VOR", also a DME or an ILS; "point 12 RDG: no frequency".
    A route without such a radio aid has "no VOR on the route".
-4. **Heading and course:** the heading bug, with an autopilot, and the
-   course (CRS or OBS) of NAV1, and of NAV2 where there is one, to the
+4. **Heading and course:** the heading bug, with an autopilot, to the
    first leg's magnetic course: its true course less MSFS's magnetic
-   variation there.
+   variation there. The course (CRS or OBS) of each NAV radio goes to
+   the course in to the VOR on its active, NAV1's the first, NAV2's the
+   second, on the leg of the route to it, magnetic by the station's own
+   declination, else by MSFS's variation there, e.g. "NAV2 course 015°:
+   the leg to DKB's magnetic course, 012° true, variation 3° W". A NAV
+   radio without a VOR takes the first leg's. Where the first VOR ends
+   the first leg, NAV1's is about the first leg's. A course other than
+   the heading bug's is on the EFB app's status line as `CRS1` or
+   `CRS2`, e.g. `HDG/CRS1 093, CRS2 015`, but not on the MFD, whose line
+   stays short; the other radio's then goes by its own name there too,
+   e.g. `HDG/CRS1 093`.
 5. **Altimeter:** to QNH, MSFS's sea-level pressure there, as its B key
    sets it (`BAROMETRIC`), read back from the first altimeter, e.g.
    "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
@@ -764,25 +783,36 @@ The status line tapped, in flight.
   same route saved again in SkyDemon, the same file's from the same
   start, before the flight, e.g. with another level, sets again what it
   changed of the set-up: the autopilot's altitude to the new level, the
-  heading bug and courses to a new first leg, NAV and ADF standby to a
-  new first VOR or NDB. It also sets again the COM frequencies where
-  MSFS's data of the airport changed since, e.g. "COM2 standby guard
-  121.500, changed in the sim" as an ATIS came, and COM1's standby where
-  the route's rules changed, VFR or not, which order it, e.g. "COM1
-  standby Approach 120.400: …, changed in SkyDemon". Each goes in only
+  heading bug and courses to a new first leg, the NAV radios to new
+  VORs, also those a route of fewer VORs left alone, a NAV radio's
+  course to a new VOR or leg to it, only with the radio on that VOR,
+  e.g. "CRS2 093 stays, not set to 015: NAV2 isn't on DKB", and the
+  ADF's standby to a new first NDB. The NAV sides of VORs the route no
+  longer has stay as they are, said in one line, e.g. "NAV1 STBY, NAV2
+  and NAV2 STBY stay as they are: their VORs no longer on the route",
+  and so does a course to such a VOR while its radio is on it, e.g.
+  "CRS2 015 stays: NAV2 still on DKB, no second VOR on the route now".
+  It also sets again the COM frequencies where MSFS's data of the
+  airport changed since, e.g. "COM2 standby guard 121.500, changed in
+  the sim" as an ATIS came, and COM1's standby where the route's rules
+  changed, VFR or not, which order it, e.g. "COM1 standby Approach
+  120.400: …, changed in SkyDemon". Each goes in only
   where the aircraft still holds what the set-up put there, or, of one
   it didn't take, what it held then; a COM radio's standby the set-up
-  didn't set only where it holds what it held at the last read back. Any
-  value that already holds what it would set, also as the aircraft
-  rounds it, e.g. a radio you flipped or an altitude you set, counts as
-  set. One you changed since stays, e.g. "ALT 9000 stays, not set to
-  11000: you changed it after the set-up", and so does one it didn't
-  take, or a COM standby, that changed since, which the aircraft may
-  have done itself: "…: changed after the set-up". It waits as the
-  set-up does, for the set-up to have run, the switch on, and the
-  aircraft on the ground at the start, not taxiing, and is given up once
-  the aircraft has flown; one saved again meanwhile goes after it. It
-  reads back, and once more 10 seconds later. Its lines say so, e.g.
+  didn't set only with its other side set again, and where it holds
+  what it held at the last read back; a NAV radio's side it didn't set,
+  e.g. NAV2's standby without a third VOR then, where it holds what it
+  held at its other side's last read back, else right before the
+  set-up. Any value that already holds what it would set, also as the
+  aircraft rounds it, e.g. a radio you flipped or an altitude you set,
+  counts as set. One you changed since stays, e.g. "ALT 9000 stays, not
+  set to 11000: you changed it after the set-up", and so does one it
+  didn't take, or a side it didn't set, that changed since, which the
+  aircraft may have done itself: "…: changed after the set-up". It
+  waits as the set-up does, for the set-up to have run, the switch on,
+  and the aircraft on the ground at the start, not taxiing, and is
+  given up once the aircraft has flown; one saved again meanwhile goes
+  after it. It reads back, and once more 10 seconds later. Its lines say so, e.g.
   "Autopilot altitude FL110: the route's filed level, changed in
   SkyDemon", and so does the status line, e.g.
   `Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110`, or, of

@@ -30,7 +30,7 @@ const Addr = "127.0.0.1:49080"
 const (
 	readHeaderTimeout = 5 * time.Second
 	// maxHeaderBytes bounds a request's line and headers: the plugins'
-	// are some 31 KB at most, their texts, of MaxSetupDone, MaxFreqs,
+	// are some 36 KB at most, their texts, of MaxSetupDone, MaxFreqs,
 	// MaxNotes, MaxLeg and MaxGPSIdent bytes, percent-encoded, three
 	// bytes each, with room for the sim's headers. A larger one gets
 	// net/http's 431, as not answered, and the plugin keeps its notes;

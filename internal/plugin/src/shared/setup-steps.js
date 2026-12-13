@@ -540,8 +540,12 @@
   }
 
   /**
-   * The heading bug, with an autopilot, and the course selector of each
-   * NAV radio the aircraft has to the first leg's magnetic course. See
+   * The heading bug, with an autopilot, to the first leg's magnetic
+   * course, and the course selector of each NAV radio the aircraft has
+   * to the course in to the VOR its active tunes, see navaidSteps, NAV1's
+   * the route's first, NAV2's its second, on the leg to it, see
+   * vorLegCourse, else to the first leg's: in the summary as CRS1 or
+   * CRS2 where it differs from that, see summaryParts. See
    * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
@@ -553,45 +557,72 @@
       skipped.push("Heading and course not set: a first leg of no length");
       return;
     }
-    const deg = degreesText(c.magnetic) + "°";
-    const from =
-      "the first leg's magnetic course, " +
-      degreesText(c.course) +
-      "° true, variation " +
-      variationText(c.variation);
-    /** @type {(key: string, event: string, label: string, what: string, part: string, keeper: string) => void} */
-    const add = (key, event, label, what, part, keeper) => {
-      steps.push({
+    /** @type {(key: string, event: string, label: string, what: string, part: string, keeper: string, course: NonNullable<typeof c>, leg: string) => SetupStep} */
+    const add = (key, event, label, what, part, keeper, course, leg) => {
+      const deg = degreesText(course.magnetic) + "°";
+      const own = course.magnetic !== c.magnetic;
+      /** @type {SetupStep} */
+      const step = {
         key,
-        want: c.magnetic,
-        set: keySetter(event, "number", c.magnetic),
-        group: "HDG",
-        part,
+        want: course.magnetic,
+        set: keySetter(event, "number", course.magnetic),
+        group: own ? label : "HDG",
+        part: own ? label : part,
         label,
         keeper,
         what: what + " " + deg,
         text: (v) => setupVarText(key, v) + "°",
-        line: what + " " + deg + ": " + from,
+        line:
+          what +
+          " " +
+          deg +
+          ": " +
+          leg +
+          " magnetic course, " +
+          degreesText(course.course) +
+          "° true, variation " +
+          variationText(course.variation),
         notTaken: what + " " + deg + " not taken by this aircraft",
-      });
+      };
+      steps.push(step);
+      return step;
     };
+    const first = "the first leg's";
     if (SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
-      add("hdg", "K:HEADING_BUG_SET", "HDG", "Heading bug", "HDG", "autopilot");
+      add(
+        "hdg",
+        "K:HEADING_BUG_SET",
+        "HDG",
+        "Heading bug",
+        "HDG",
+        "autopilot",
+        c,
+        first,
+      );
     } else {
       skipped.push("Heading bug not set: no autopilot");
     }
     const navs = [1, 2].filter(
       (n) => !!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool"),
     );
+    const { vors } = routeNavaids(w.fixes);
     for (const n of navs) {
-      add(
+      const vor = vors[n - 1];
+      const to = vor ? vorLegCourse(w, vor) : null;
+      const step = add(
         "crs" + n,
         "K:VOR" + n + "_SET",
         "CRS" + n,
         "NAV" + n + " course",
         "CRS",
         "NAV radio",
+        to || c,
+        to ? "the leg to " + ident(vor) + "'s" : first,
       );
+      // Set again only with its radio on that VOR, see again.
+      if (to) {
+        step.follows = { key: "nav" + n, vor: ident(vor) };
+      }
     }
     if (navs.length === 0) {
       skipped.push("Course not set: no NAV radio");
@@ -955,10 +986,30 @@
     return { active, standby: standby || null };
   }
 
+  // Each side of the NAV radios the set-up tunes, leapfrogging the
+  // route's VORs: [radio, standby, which VOR, from 0], NAV1 to the first
+  // and on standby the second, which NAV2 has active, its standby the
+  // third, so that a flip-flop of NAV1 tunes the next.
+  /** @type {[number, boolean, number][]} */
+  const NAV_SIDES = [
+    [1, false, 0],
+    [1, true, 1],
+    [2, false, 1],
+    [2, true, 2],
+  ];
+
+  // The VORs of the route by their order, as the NAV lines say it.
+  const NTH_VOR = ["first", "second", "third"];
+
   /**
-   * NAV1's standby frequency to the route's first VOR, NAV2's to its
-   * second, and the ADF's to its first NDB, of each radio the aircraft
-   * has. See CockpitSetup.attempt for steps and skipped.
+   * The NAV radios to the route's first VORs, see NAV_SIDES: NAV1's
+   * active frequency to its first VOR, its standby to its second, NAV2's
+   * active to its second, its standby to its third; and the ADF's
+   * standby to its first NDB, of each radio the aircraft has. A side
+   * without a VOR, of fewer, stays as it is, which skipped says, e.g.
+   * "NAV1 standby and NAV2 not set: no second VOR on the route". The
+   * summary has the actives' idents. See CockpitSetup.attempt for steps
+   * and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -967,34 +1018,56 @@
     const { vors, ndbs } = routeNavaids(w.fixes);
     if (vors.length === 0) {
       skipped.push("NAV not set: " + noVorText(w.route, w.fixes));
-    }
-    vors.slice(0, 2).forEach((fac, i) => {
-      const n = i + 1;
-      if (!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool")) {
-        skipped.push("NAV" + n + " not set: no NAV" + n);
-        return;
+    } else {
+      // The sides without a VOR, by which VOR they lack.
+      /** @type {Map<number, string[]>} */
+      const without = new Map();
+      for (const [n, standby, i] of NAV_SIDES) {
+        if (!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool")) {
+          if (!standby) {
+            skipped.push("NAV" + n + " not set: no NAV" + n);
+          }
+          continue;
+        }
+        const name = "NAV" + n + (standby ? " standby" : "");
+        const fac = vors[i];
+        if (!fac) {
+          // A standby whose active has none goes unsaid, as its radio.
+          if (!standby || vors[i - 1]) {
+            without.set(i, (without.get(i) || []).concat(name));
+          }
+          continue;
+        }
+        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const what = name + " " + navText(mhz) + " " + navaidText(w, fac);
+        steps.push({
+          key: "nav" + n + (standby ? "s" : ""),
+          want: mhz,
+          set: keySetter(
+            "K:NAV" + n + (standby ? "_STBY_SET_HZ" : "_RADIO_SET_HZ"),
+            "Hz",
+            Math.round(mhz * 100) * 10000,
+          ),
+          group: "NAV",
+          // A standby has no part in the summary, which stays short.
+          part: standby ? "" : ident(fac),
+          label: "NAV" + n + (standby ? " STBY" : ""),
+          keeper: "radio",
+          what,
+          text: navText,
+          line: what + ": the route's " + NTH_VOR[i] + " VOR",
+          notTaken: what + " not taken by this aircraft",
+        });
       }
-      const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
-      const what =
-        "NAV" + n + " standby " + navText(mhz) + " " + navaidText(w, fac);
-      steps.push({
-        key: "nav" + n + "s",
-        want: mhz,
-        set: keySetter(
-          "K:NAV" + n + "_STBY_SET_HZ",
-          "Hz",
-          Math.round(mhz * 100) * 10000,
-        ),
-        group: "NAV",
-        part: ident(fac),
-        label: "NAV" + n,
-        keeper: "radio",
-        what,
-        text: navText,
-        line: what + ": the route's " + (n === 1 ? "first" : "second") + " VOR",
-        notTaken: what + " not taken by this aircraft",
-      });
-    });
+      for (const [i, names] of without) {
+        skipped.push(
+          names.join(" and ") +
+            " not set: no " +
+            NTH_VOR[i] +
+            " VOR on the route",
+        );
+      }
+    }
 
     const ndb = ndbs[0];
     if (!ndb) {
@@ -1275,7 +1348,8 @@
    * The summary's parts of the steps set, by their group in the order of
    * the steps, COM1's before COM2's, and of the fuel and payload, if
    * loaded: [name, value], e.g. ["ALT", "5500"], ["HDG/CRS", "075"],
-   * ["COM", "DEL/ATIS"].
+   * ["CRS2", "120"], a NAV radio's own course, see courseSteps, ["COM",
+   * "DEL/ATIS"], ["NAV", "INN/LEG"], the NAV radios' actives.
    * @param {SetupStep[]} steps
    * @param {boolean} loaded
    * @returns {[string, string][]}
@@ -1289,11 +1363,17 @@
       out.push(["ALT", alt.part]);
     }
     const course = set.filter((s) => s.group === "HDG");
+    // A NAV radio's own course, to its VOR, see courseSteps: the other
+    // radio's then by its label, e.g. "HDG/CRS2" beside CRS1's.
+    const own = set.filter((s) => /^CRS\d$/.test(s.group));
     if (course.length > 0) {
       const names = course
-        .map((s) => s.part)
+        .map((s) => (own.length > 0 && s.part === "CRS" ? s.label : s.part))
         .filter((p, i, all) => all.indexOf(p) === i);
       out.push([names.join("/"), degreesText(course[0].want)]);
+    }
+    for (const s of own) {
+      out.push([s.part, degreesText(s.want)]);
     }
     const qnh = set.find((s) => s.group === "QNH");
     if (qnh) {
@@ -1352,12 +1432,16 @@
    * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". ""
    * for nothing. With again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
-   * taken: ALT", or "Cockpit set again: nothing set" for nothing.
-   * @param {[string, string][]} parts
+   * taken: ALT", or "Cockpit set again: nothing set" for nothing. A NAV
+   * radio's own course, e.g. CRS2, which the EFB app's status line has,
+   * isn't on it, but where it is all that was set.
+   * @param {[string, string][]} all
    * @param {string[]} failed
    * @param {boolean} [again]
    */
-  function setupSummary(parts, failed, again) {
+  function setupSummary(all, failed, again) {
+    const others = all.filter(([name]) => !/^CRS\d$/.test(name));
+    const parts = others.length > 0 ? others : all;
     if (parts.length === 0 && failed.length === 0) {
       // A set again that kept only the pilot's values: its lines say so.
       return again ? "Cockpit set again: nothing set" : "";

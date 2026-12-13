@@ -187,7 +187,7 @@ at most, and is refused with the routes off; its answers name no folder
 by a full path. The route plugin's request for the route carries what
 its cockpit set-up did, as text, which the server cleans of control and
 format characters, e.g. one that turns the text around, takes up to
-3 KiB of, and hands on only to the EFB app, for its page, which shows it
+4.5 KiB of, and hands on only to the EFB app, for its page, which shows it
 as text, never as markup: any MSFS package could send such a text in
 the plugin's place. The route plugin's or the EFB app's request for the route may also
 carry, as `notes`, lines of how its set-up set the cockpit, which the

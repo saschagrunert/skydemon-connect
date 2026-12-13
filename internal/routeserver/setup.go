@@ -28,7 +28,7 @@ const (
 // most MaxSetupDone bytes are taken.
 const (
 	SetupDoneParam = "setup"
-	MaxSetupDone   = 3072
+	MaxSetupDone   = 4608
 )
 
 // FreqsParam is the departure's frequencies in the sim, as text, as the
