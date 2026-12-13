@@ -3,37 +3,54 @@ package feed
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // The sim's METARs, which the EFB app hands over, see SetMETARs, go with
 // GDL90 as FIS-B, the weather of ADS-B receivers, see fisb.Uplinks: in
-// Uplink Data messages, while a flight runs, from a ground station placed
-// where the own aircraft was as the flight's first uplink went: once a
+// Uplink Data messages, while a flight runs, each from a ground station
+// of its own at its airport, where the EFB app tells where that lies,
+// see fisb.METAR.Place, so that SkyDemon draws an antenna at each; the
+// others together from the flight's ground station, placed where the own
+// aircraft was as the first of them went. Each station sends once a
 // second, as a ground station broadcasts, which an EFB takes as in reach
-// while they come, e.g. SkyDemon's antenna of it. It stays there for the
-// flight: SkyDemon takes a station elsewhere for another one, which it
-// would draw anew, the one before out of reach, as the aircraft moves.
+// while they come, e.g. SkyDemon's antenna of it, and in a slot of its
+// own. None ever moves: SkyDemon takes a station elsewhere for another
+// one, which it would draw anew, the one before out of reach. One whose
+// METAR is dropped stops, as a real one out of reach: SkyDemon shows it
+// as such.
 
 const (
 	// metarKeep is how long a METAR is kept after it came, if none of
 	// its station comes meanwhile: the EFB app sends them every few
 	// minutes.
 	metarKeep = 2 * time.Hour
-	// maxMETARs is the most kept, the oldest going first: more than the
-	// EFB app sends at once.
-	maxMETARs = 50
+	// flightSlot is the slot of the flight's ground station, see
+	// fisb.GroundStation; the airports' have the others, one each.
+	flightSlot = 1
+	// maxMETARs is the most kept, see capLocked: each may have an
+	// airport's ground station, in a slot of its own besides the
+	// flight's, and an uplink a second, which the heartbeat counts, 31 at
+	// most. The EFB app sends as many at most, some 14 as a rule, see
+	// routeserver.MaxMETARs.
+	maxMETARs = fisb.MaxSlot - flightSlot
 )
 
-// heldMETAR is a METAR kept, and when it came.
+// heldMETAR is a METAR kept, when it came, and seq, which counts up with
+// each kept, see capLocked; slot is its airport's ground station's, while
+// placed, see slotLocked.
 type heldMETAR struct {
 	at    time.Time
 	metar fisb.METAR
+	seq   int
+	slot  int
 }
 
 // weather is the sim's METARs kept, under the feed's lock.
@@ -42,11 +59,16 @@ type weather struct {
 	// Feed.SimFlight; said is the log's last line of them, see
 	// stationsLine. The ground station is at lat and lon while placed,
 	// see weatherDue. sessions counts the sessions with the sim that
-	// ended or began, see WeatherSet.
+	// ended or began, see WeatherSet; seq the METARs kept, see heldMETAR.
+	// freed is when each slot was last freed, by frees, which counts the
+	// slots freed, 0 for never, see slotLocked.
 	metars   map[string]heldMETAR
 	said     string
 	flight   int
 	sessions int
+	seq      int
+	frees    int
+	freed    [fisb.MaxSlot + 1]int
 	lat, lon float64
 	placed   bool
 }
@@ -71,11 +93,12 @@ func (f *Feed) WeatherSet() int {
 }
 
 // SetMETARs keeps metars, the sim's METARs of its flight flight, see
-// SimFlight, the latest of each station: of the flight the sim runs
-// only, none of another, e.g. one before, nor while it runs none. Those
-// of another flight before go, and so does each after metarKeep, the
-// oldest beyond maxMETARs too. The log tells their stations as they
-// change.
+// SimFlight, the latest of each station, at its airport where placed,
+// see keepLocked: of the flight the sim runs only, none of another, e.g.
+// one before, nor while it runs none. Those of another flight before go,
+// and so does each after metarKeep, and those beyond maxMETARs, see
+// capLocked, each with its airport's ground station. The log tells their
+// stations as they change.
 func (f *Feed) SetMETARs(flight int, metars []fisb.METAR) {
 	f.mu.Lock()
 
@@ -91,10 +114,11 @@ func (f *Feed) SetMETARs(flight int, metars []fisb.METAR) {
 		}
 
 		for _, m := range metars {
-			w.metars[m.Station] = heldMETAR{at: now, metar: m}
+			w.keepLocked(m, now)
 		}
 
-		w.capLocked()
+		w.capLocked(f.sample, f.have)
+		w.slotLocked()
 	}
 
 	line := w.stationsLine(w.sortedLocked())
@@ -111,9 +135,11 @@ func (w *weather) pruneLocked(flight int, now time.Time) {
 		w.clearLocked()
 	}
 
-	for station, held := range w.metars {
-		if now.Sub(held.at) >= metarKeep {
-			delete(w.metars, station)
+	// By station, so that their slots are freed in an order of their own,
+	// see slotLocked.
+	for _, station := range slices.Sorted(maps.Keys(w.metars)) {
+		if now.Sub(w.metars[station].at) >= metarKeep {
+			w.dropLocked(station)
 		}
 	}
 }
@@ -121,49 +147,134 @@ func (w *weather) pruneLocked(flight int, now time.Time) {
 // clearLocked drops all the METARs, and the ground station's place: of a
 // flight, or a session, before.
 func (w *weather) clearLocked() {
-	clear(w.metars)
+	for _, station := range slices.Sorted(maps.Keys(w.metars)) {
+		w.dropLocked(station)
+	}
 
 	w.placed = false
 }
 
-// capLocked drops the oldest METARs beyond maxMETARs.
-func (w *weather) capLocked() {
-	for len(w.metars) > maxMETARs {
-		var oldest string
+// dropLocked drops the METAR of station, and frees its slot, if any.
+func (w *weather) dropLocked(station string) {
+	if slot := w.metars[station].slot; slot != 0 {
+		w.frees++
+		w.freed[slot] = w.frees
+	}
 
-		for station, held := range w.metars {
-			if oldest == "" || held.at.Before(w.metars[oldest].at) {
-				oldest = station
+	delete(w.metars, station)
+}
+
+// keepLocked keeps metar, come at now, in place of its station's before,
+// if any: one placed before stays where it was, in its slot, as an
+// airport's ground station never moves, also where metar isn't placed, or
+// is elsewhere.
+func (w *weather) keepLocked(metar fisb.METAR, now time.Time) {
+	w.seq++
+	held := heldMETAR{at: now, metar: metar, seq: w.seq}
+
+	if before, ok := w.metars[metar.Station]; ok && before.metar.Placed {
+		held.metar.Lat, held.metar.Lon, held.metar.Placed = before.metar.Lat, before.metar.Lon, true
+		held.slot = before.slot
+	}
+
+	w.metars[metar.Station] = held
+}
+
+// capLocked drops the METARs beyond maxMETARs: those of the oldest
+// hand-over first, so that none of a later one goes while one of an
+// earlier is kept, e.g. the destination's, which a hand-over after
+// lacked, for nearby airports since passed; of one hand-over, the
+// farthest from own, the own aircraft, first, while have, else the last
+// kept, as the EFB app sends the route's first.
+func (w *weather) capLocked(own position.Sample, have bool) {
+	for len(w.metars) > maxMETARs {
+		var drop string
+
+		for station := range w.metars {
+			if drop == "" || w.dropsBefore(w.metars[station], w.metars[drop], own, have) {
+				drop = station
 			}
 		}
 
-		delete(w.metars, oldest)
+		w.dropLocked(drop)
+	}
+}
+
+// dropsBefore reports whether capLocked drops a before b, see there.
+func (w *weather) dropsBefore(a, b heldMETAR, own position.Sample, have bool) bool {
+	if !a.at.Equal(b.at) {
+		return a.at.Before(b.at)
+	}
+
+	if have {
+		if da, db := w.awayM(a, own), w.awayM(b, own); da != db {
+			return da > db
+		}
+	}
+
+	return a.seq > b.seq
+}
+
+// awayM is how far held's ground station is from own, in meters: its
+// airport's, else the flight's, which is placed at the own aircraft
+// while not yet placed.
+func (w *weather) awayM(held heldMETAR, own position.Sample) float64 {
+	switch {
+	case held.metar.Placed:
+		return position.DistanceM(own.Lat, own.Lon, held.metar.Lat, held.metar.Lon)
+	case w.placed:
+		return position.DistanceM(own.Lat, own.Lon, w.lat, w.lon)
+	}
+
+	return 0
+}
+
+// slotLocked gives each METAR placed without a slot its airport's ground
+// station's, by station: of the slots after flightSlot that none kept
+// has, the one freed longest ago, any never used first, the lowest first,
+// so that a slot is another station's as late as can be. maxMETARs kept
+// at most leave one.
+func (w *weather) slotLocked() {
+	var used [fisb.MaxSlot + 1]bool
+
+	for _, held := range w.metars {
+		used[held.slot] = true
+	}
+
+	for _, station := range slices.Sorted(maps.Keys(w.metars)) {
+		held := w.metars[station]
+		if !held.metar.Placed || held.slot != 0 {
+			continue
+		}
+
+		for slot := flightSlot + 1; slot <= fisb.MaxSlot; slot++ {
+			if !used[slot] && (held.slot == 0 || w.freed[slot] < w.freed[held.slot]) {
+				held.slot = slot
+			}
+		}
+
+		used[held.slot] = true
+		w.metars[station] = held
 	}
 }
 
 // sortedLocked are the METARs kept, by station.
-func (w *weather) sortedLocked() []fisb.METAR {
-	out := make([]fisb.METAR, 0, len(w.metars))
-	for _, held := range w.metars {
-		out = append(out, held.metar)
-	}
+func (w *weather) sortedLocked() []heldMETAR {
+	out := slices.Collect(maps.Values(w.metars))
 
-	slices.SortFunc(out, func(a, b fisb.METAR) int { return cmp.Compare(a.Station, b.Station) })
+	slices.SortFunc(out, func(a, b heldMETAR) int {
+		return cmp.Compare(a.metar.Station, b.metar.Station)
+	})
 
 	return out
 }
 
 // stationsLine is the log's line of the stations of metars, those kept,
-// by station, e.g. "gdl90: weather: 2 METARs of the sim's, as FIS-B
-// uplinks: EDAQ, EDDP": "" while they are those it told last, or none
-// were ever told.
-func (w *weather) stationsLine(metars []fisb.METAR) string {
-	stations := make([]string, len(metars))
-
-	for i := range metars {
-		stations[i] = metars[i].Station
-	}
-
+// by station, e.g. "gdl90: weather: 3 METARs of the sim's, as FIS-B
+// uplinks from their airports: EDAQ, EDDP; from the flight's ground
+// station: EDCK": "" while it is the one it told last, or none were ever
+// told.
+func (w *weather) stationsLine(metars []heldMETAR) string {
 	line := ""
 
 	switch len(metars) {
@@ -172,10 +283,10 @@ func (w *weather) stationsLine(metars []fisb.METAR) string {
 			line = "gdl90: weather: no METARs of the sim's left to send"
 		}
 	case 1:
-		line = "gdl90: weather: 1 METAR of the sim's, as FIS-B uplinks: " + stations[0]
+		line = "gdl90: weather: 1 METAR of the sim's, as FIS-B uplinks " + fromText(metars)
 	default:
-		line = fmt.Sprintf("gdl90: weather: %d METARs of the sim's, as FIS-B uplinks: %s",
-			len(metars), strings.Join(stations, ", "))
+		line = fmt.Sprintf("gdl90: weather: %d METARs of the sim's, as FIS-B uplinks %s",
+			len(metars), fromText(metars))
 	}
 
 	if line == w.said || line == "" {
@@ -187,11 +298,42 @@ func (w *weather) stationsLine(metars []fisb.METAR) string {
 	return line
 }
 
+// fromText is the log's text of where metars, by station, go from, e.g.
+// "from their airports: EDAQ, EDDP; from the flight's ground station:
+// EDCK", see stationsLine.
+func fromText(metars []heldMETAR) string {
+	var airports, flight []string
+
+	for i := range metars {
+		if metars[i].metar.Placed {
+			airports = append(airports, metars[i].metar.Station)
+		} else {
+			flight = append(flight, metars[i].metar.Station)
+		}
+	}
+
+	var from []string
+
+	switch {
+	case len(airports) == 1:
+		from = append(from, "from its airport: "+airports[0])
+	case len(airports) > 0:
+		from = append(from, "from their airports: "+strings.Join(airports, ", "))
+	}
+
+	if len(flight) > 0 {
+		from = append(from, "from the flight's ground station: "+strings.Join(flight, ", "))
+	}
+
+	return strings.Join(from, "; ")
+}
+
 // weatherDue are the Uplink Data messages of the METARs kept, to send at
-// now, once a second, from the flight's ground station: placed at lat and
-// lon, the own aircraft's, with the flight's first uplink, and kept there
-// for it, see clearLocked. None while none is kept, e.g. of the flight, see
-// SetMETARs.
+// now, once a second: each placed from its airport's ground station, see
+// SetMETARs, the others from the flight's, placed at lat and lon, the own
+// aircraft's, with the first of them, and kept there for the flight, see
+// clearLocked; each station's in uplinks of its own, the flight's first.
+// None while none is kept, e.g. of the flight, see SetMETARs.
 func (f *Feed) weatherDue(lat, lon float64, now time.Time) [][]byte {
 	f.mu.Lock()
 
@@ -201,16 +343,32 @@ func (f *Feed) weatherDue(lat, lon float64, now time.Time) [][]byte {
 	metars := w.sortedLocked()
 	line := w.stationsLine(metars)
 
-	if len(metars) > 0 && !w.placed {
+	if !w.placed && slices.ContainsFunc(metars, func(h heldMETAR) bool { return !h.metar.Placed }) {
 		w.lat, w.lon, w.placed = lat, lon, true
 	}
 
-	lat, lon = w.lat, w.lon
+	flight := fisb.GroundStation{Lat: w.lat, Lon: w.lon, Slot: flightSlot}
 	f.mu.Unlock()
 
 	f.logGDL90(line)
 
-	payloads := fisb.Uplinks(metars, lat, lon, now)
+	var (
+		unplaced []fisb.METAR
+		airports [][]byte
+	)
+
+	for _, held := range metars {
+		if !held.metar.Placed {
+			unplaced = append(unplaced, held.metar)
+
+			continue
+		}
+
+		at := fisb.GroundStation{Lat: held.metar.Lat, Lon: held.metar.Lon, Slot: held.slot}
+		airports = append(airports, fisb.Uplinks([]fisb.METAR{held.metar}, at, now)...)
+	}
+
+	payloads := append(fisb.Uplinks(unplaced, flight, now), airports...)
 	msgs := make([][]byte, len(payloads))
 
 	for i, p := range payloads {

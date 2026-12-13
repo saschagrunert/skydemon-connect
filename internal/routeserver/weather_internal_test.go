@@ -2,19 +2,46 @@ package routeserver
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 )
 
+// postedAgain is metar, taken of b, as the EFB app would post it, checked
+// to be of DLAC's characters, see FuzzParseWeather, and placed on the
+// globe or not at all.
+func postedAgain(t *testing.T, b []byte, metar fisb.METAR) PostedMETAR {
+	t.Helper()
+
+	if metar.Placed && (math.Abs(metar.Lat) > 90 || math.Abs(metar.Lon) > 180) ||
+		!metar.Placed && (metar.Lat != 0 || metar.Lon != 0) {
+		t.Fatalf("%s: placed %t at %v, %v", b, metar.Placed, metar.Lat, metar.Lon)
+	}
+
+	record := metar.Record()
+	if len(record) > fisb.MaxText+len("SPECI \n") || strings.Contains(record, "  ") ||
+		strings.HasSuffix(record, "=\n") ||
+		strings.ContainsFunc(record, func(r rune) bool { return r > '~' }) {
+		t.Fatalf("%s: record %q", b, record)
+	}
+
+	posted := PostedMETAR{Ident: metar.Station, Text: metar.Kind + " " + metar.Text}
+	if metar.Placed {
+		posted.Lat, posted.Lon = &metar.Lat, &metar.Lon
+	}
+
+	return posted
+}
+
 // The seeds of the fuzz test run with go test as any test; go test -fuzz
 // runs them further, which CI doesn't.
 
 // Whatever the EFB app sends is of a flight, MaxMETARs METARs at most,
-// those taken each of a station, as fisb.NewMETAR has them, its record in DLAC's characters,
-// or an error: METARs taken, posted as they were, are taken again as
-// they are.
+// those taken each of a station, as fisb.NewMETAR has them, its record in
+// DLAC's characters, placed on the globe or not at all, or an error:
+// METARs taken, posted as they were, are taken again as they are.
 func FuzzParseWeather(f *testing.F) {
 	for _, seed := range []string{
 		`{"metars":[{"ident":"EDDP","text":"METAR EDDP 121850Z 24010KT 9999 FEW040 08/02 Q1018="}],` +
@@ -24,33 +51,30 @@ func FuzzParseWeather(f *testing.F) {
 		`{"metars":[{"ident":"EDDP","text":"EDDP\u0000"}],"simFlight":1}`,
 		`{"metars":[{"ident":"EDDP","text":"EDDP é"},{"ident":"1234","text":"1234"}],"simFlight":1}`,
 		`{"metars":[{"ident":"EDDP"`,
+		`{"metars":[{"ident":"EDMA","text":"EDMA 121850Z","lat":48.4254,"lon":10.9317},` +
+			`{"ident":"EDDM","text":"EDDM 121850Z","lat":91,"lon":11},` +
+			`{"ident":"EDDN","text":"EDDN 121850Z","lat":49.5}],"simFlight":1}`,
 	} {
 		f.Add([]byte(seed))
 	}
 
 	f.Fuzz(func(t *testing.T, b []byte) {
-		flight, metars, skipped, err := parseWeather(b)
+		parsed, err := parseWeather(b)
 		if err != nil {
 			return
 		}
 
-		if len(metars)+len(skipped) > MaxMETARs || flight < 1 {
-			t.Fatalf("%s: %d METARs, %d left out, flight %d", b, len(metars), len(skipped),
-				flight)
+		flight, metars := parsed.flight, parsed.metars
+		if len(metars)+len(parsed.leftOut) > MaxMETARs || len(parsed.unplaced) > len(metars) ||
+			flight < 1 {
+			t.Fatalf("%s: %d METARs, %d left out, %d unplaced, flight %d", b, len(metars),
+				len(parsed.leftOut), len(parsed.unplaced), flight)
 		}
 
 		post := WeatherPost{METARs: []PostedMETAR{}, SimFlight: flight}
 
 		for _, metar := range metars {
-			record := metar.Record()
-			if len(record) > fisb.MaxText+len("SPECI \n") || strings.Contains(record, "  ") ||
-				strings.HasSuffix(record, "=\n") ||
-				strings.ContainsFunc(record, func(r rune) bool { return r > '~' }) {
-				t.Fatalf("%s: record %q", b, record)
-			}
-
-			post.METARs = append(post.METARs,
-				PostedMETAR{Ident: metar.Station, Text: metar.Kind + " " + metar.Text})
+			post.METARs = append(post.METARs, postedAgain(t, b, metar))
 		}
 
 		again, err := json.Marshal(post)
@@ -58,8 +82,11 @@ func FuzzParseWeather(f *testing.F) {
 			t.Fatal(err)
 		}
 
-		gotFlight, got, leftOut, err := parseWeather(again)
-		if err != nil || len(got) != len(metars) || len(leftOut) != 0 || gotFlight != flight {
+		reparsed, err := parseWeather(again)
+
+		got := reparsed.metars
+		if err != nil || len(got) != len(metars) || len(reparsed.leftOut) != 0 ||
+			len(reparsed.unplaced) != 0 || reparsed.flight != flight {
 			t.Fatalf("%s read, as %s, not again: %v", b, again, err)
 		}
 

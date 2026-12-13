@@ -351,7 +351,7 @@
   // characters at most, as routeserver.MaxMETARs and fisb.MaxText take
   // them, as contract_internal_test.go checks.
   const WEATHER_URL = "http://127.0.0.1:49080/weather";
-  const MAX_METARS = 40;
+  const MAX_METARS = 30;
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the
   // flight changes, WEATHER_RETRY_MS after a hand-over that failed: of the
@@ -10717,13 +10717,13 @@
    * answers tell, see tick, which it sends on with GDL90 as FIS-B: of the
    * route's aerodromes, of its alternate's, and of the WEATHER_NEAR
    * airports nearest the aircraft within WEATHER_NEAR_M that have one,
-   * see collect, each by the station its METAR names, MAX_METARS at most,
-   * with the sim's flight they are of; every WEATHER_MS, and as the
-   * route or the flight changes, WEATHER_RETRY_MS later again where they
-   * didn't go, also as they came too soon after the last, WEATHER_MS
-   * later where SkyDemonConnect took too many in the last hour,
-   * TOO_MANY_METARS. loader is the sim's facility loader, made later.
-   * Never fails.
+   * see collect, each by the station its METAR names, with where its
+   * airport lies, see place, MAX_METARS at most, with the sim's flight
+   * they are of; every WEATHER_MS, and as the route or the flight
+   * changes, WEATHER_RETRY_MS later again where they didn't go, also as
+   * they came too soon after the last, WEATHER_MS later where
+   * SkyDemonConnect took too many in the last hour, TOO_MANY_METARS.
+   * loader is the sim's facility loader, made later. Never fails.
    * @param {() => FacilityLoader} loader
    */
   class SimWeather {
@@ -10742,13 +10742,16 @@
       // flight is the flight the search below is of, and session and
       // found the search, each search reporting what changed since its
       // last, found the ICAOs it found, by icaoKey, each with where its
-      // airport lies, null until looked up, see nearby.
+      // airport lies, null until looked up, see nearby; places where the
+      // airports of stations lie, by their codes, as found, see place.
       /** @type {number | null} */
       this.flight = null;
       /** @type {NearestSearchSession | null} */
       this.session = null;
       /** @type {Map<string, NearAirport>} */
       this.found = new Map();
+      /** @type {Map<string, LatLon>} */
+      this.places = new Map();
     }
 
     /**
@@ -10782,6 +10785,7 @@
         this.flight = flight;
         this.session = null;
         this.found.clear();
+        this.places.clear();
       }
       this.key = key;
       this.at = Date.now();
@@ -10836,8 +10840,8 @@
     /**
      * The METARs of route's aerodromes, then of its alternate's, see
      * ServerRoute.alternates, then of the airports nearby, see lookUp,
-     * looked up for WEATHER_ROUND_MS at most: those that failed are
-     * logged, in one line.
+     * looked up for WEATHER_ROUND_MS at most, then placed, see place:
+     * those that failed are logged, in one line.
      * @param {ServerRoute | null} route
      * @returns {Promise<SimMETAR[]>}
      */
@@ -10861,6 +10865,7 @@
       /** @type {SimMETAR[]} */
       const out = [];
       await this.lookUp(loader, idents, out, round);
+      await this.place(loader, out, round);
       if (round.failed.length > 0) {
         console.log(
           "[SkyDemonConnect] weather: no METAR of " +
@@ -10870,6 +10875,52 @@
         );
       }
       return out;
+    }
+
+    /**
+     * Places each METAR of out where its station's airport lies, see
+     * SimMETAR: of places, by its code, else looked up, see airportPlace,
+     * all at once, in what is left of round, SEARCH_MS at most, none once
+     * it is over, and kept in places. So SkyDemonConnect sends each from a
+     * ground station there, which SkyDemon shows, and those not placed,
+     * which are logged, in one line, from the flight's; those are looked
+     * up again the next time.
+     * @param {FacilityLoader} loader
+     * @param {SimMETAR[]} out
+     * @param {METARRound} round
+     */
+    async place(loader, out, round) {
+      const left = Math.min(SEARCH_MS, round.end - Date.now());
+      const missing = out.filter((m) => !this.places.has(m.ident));
+      if (left > 0) {
+        await Promise.all(
+          missing.map(async (m) => {
+            const at = await airportPlace(loader, airportIcao(m.ident), left);
+            if (at) {
+              this.places.set(m.ident, at);
+            }
+          }),
+        );
+      }
+      /** @type {string[]} */
+      const unplaced = [];
+      for (const m of out) {
+        const at = this.places.get(m.ident);
+        if (at) {
+          m.lat = at.lat;
+          m.lon = at.lon;
+        } else {
+          unplaced.push(m.ident);
+        }
+      }
+      if (unplaced.length > 0) {
+        console.log(
+          "[SkyDemonConnect] weather: no position of " +
+            unplaced.join(", ") +
+            (left > 0 ? "" : ": no time left") +
+            ", from the flight's ground station",
+        );
+      }
     }
 
     /**
@@ -10915,8 +10966,9 @@
      * WEATHER_NEAR_M, nearest first, of AIRPORT_IDENT: the WEATHER_SEARCH
      * nearest of those nearClasses lets the sim's search find, by a search
      * of this flight's, kept, each by where its airport lies, looked up
-     * once, those whose lookup failed last, in the order found. None where
-     * the search fails, which is logged.
+     * once, those whose lookup failed last, in the order found; where
+     * each lies goes to places too, by its code. None where the search
+     * fails, which is logged.
      * @param {FacilityLoader} loader
      * @returns {Promise<string[]>}
      */
@@ -10970,6 +11022,11 @@
       await Promise.all(
         found.filter((a) => !a.at).map((a) => locate(loader, a)),
       );
+      for (const a of found) {
+        if (a.at) {
+          this.places.set(icaoIdent(a.icao), a.at);
+        }
+      }
       return found
         .map((a) => ({
           code: icaoIdent(a.icao),
@@ -10982,9 +11039,14 @@
   }
 
   /**
+   * Where an airport lies, in degrees, north and east positive.
+   * @typedef {{ lat: number, lon: number }} LatLon
+   */
+
+  /**
    * An airport the weather's search found, by its ICAO, a V1 string or an
    * IcaoValue, and where it lies, null until looked up.
-   * @typedef {{ icao: unknown, at: { lat: number, lon: number } | null }} NearAirport
+   * @typedef {{ icao: unknown, at: LatLon | null }} NearAirport
    */
 
   // The runway surfaces the SDK counts as hard, see RunwayUtils, but
@@ -11070,22 +11132,33 @@
    * @param {NearAirport} a
    */
   async function locate(loader, a) {
-    const flags = sdk.AirportFacilityDataFlags;
     // Where it fails, not known where: last, see nearby.
+    a.at = (await airportPlace(loader, a.icao, SEARCH_MS)) || a.at;
+  }
+
+  /**
+   * Where the airport of icao, a V1 string or an IcaoValue, lies, by its
+   * facility of the sim's, its data beyond that left out, within ms: null
+   * where that fails, or it lies nowhere on the globe, see onGlobe.
+   * @param {FacilityLoader} loader
+   * @param {unknown} icao
+   * @param {number} ms
+   * @returns {Promise<LatLon | null>}
+   */
+  async function airportPlace(loader, icao, ms) {
+    const flags = sdk.AirportFacilityDataFlags;
     const fac = await within(
       Promise.resolve().then(() =>
         facility(
           loader,
           sdk.FacilityType.Airport,
-          a.icao,
+          icao,
           flags ? flags.Minimal : undefined,
         ),
       ),
-      SEARCH_MS,
+      ms,
     ).catch(() => null);
-    if (fac && Number.isFinite(fac.lat) && Number.isFinite(fac.lon)) {
-      a.at = { lat: fac.lat, lon: fac.lon };
-    }
+    return fac && onGlobe(fac) ? { lat: fac.lat, lon: fac.lon } : null;
   }
 
   /**
@@ -11109,7 +11182,8 @@
    * Adds to out the sim's METAR of the airport of code, see metarText, as
    * { ident, text }, of a STATION, of printable ASCII, MAX_METAR_TEXT
    * characters at most, unless out has one of its station: returns
-   * whether it did.
+   * whether it did. Where its airport lies goes with it later, see
+   * SimWeather.place.
    * @param {SimMETAR[]} out
    * @param {FacilityLoader} loader
    * @param {string} code

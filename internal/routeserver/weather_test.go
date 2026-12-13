@@ -218,7 +218,7 @@ func TestWeatherInvalid(t *testing.T) {
 		{"not JSON", "METAR EDDP", "the request isn't the EFB app's"},
 		{"other field", `{"metars":[],"simFlight":1,"taf":[]}`, `unknown field "taf"`},
 		{"two", `{"metars":[],"simFlight":1}{"metars":[]}`, "more after it"},
-		{"too many", weatherBody(t, many...), "more than 40 METARs"},
+		{"too many", weatherBody(t, many...), "more than 30 METARs"},
 		{"no flight", `{"metars":[]}`, "no flight of the sim's"},
 		{"flight 0", `{"metars":[],"simFlight":0}`, "no flight of the sim's"},
 		{
@@ -302,6 +302,70 @@ func TestWeatherLeftOut(t *testing.T) {
 
 		if out.String() != want || len(sim.taken()) != 2 {
 			t.Errorf("logged again within the minute: %q", out)
+		}
+	})
+}
+
+// Each METAR is placed where the EFB app tells its airport lies; one
+// without a position, or of one refused, is taken unplaced, which goes
+// from the flight's ground station, the refusal logged with those left
+// out, once a minute at most.
+func TestWeatherPlaced(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		sim := &simWeather{wanted: true}
+		s, out := aircraftServerOf(t, &routeserver.Config{Weather: sim})
+
+		body := `{"simFlight":3,"metars":[` +
+			`{"ident":"EDMA","text":"EDMA 121850Z","lat":48.4254,"lon":10.9317},` +
+			`{"ident":"EDDM","text":"EDDM 121850Z"},` +
+			`{"ident":"EDDN","text":"EDDN 121850Z","lat":49.4987},` +
+			`{"ident":"EDDF","text":"EDDF 121850Z","lon":8.5706,"lat":null},` +
+			`{"ident":"EDDP","text":"EDDP 121850Z","lat":91,"lon":12},` +
+			`{"ident":"EDAQ","text":"EDAQ 121850Z","lat":51,"lon":-180.5},` +
+			`{"ident":"EDAC","text":"EDAC 121850Z","lat":0,"lon":0},` +
+			`{"ident":"ED","text":"ED 121850Z","lat":48,"lon":11}]}`
+
+		rec := postWeather(t, s, body, file())
+		got := sim.taken()
+
+		if rec.Code != http.StatusNoContent || len(got) != 1 || len(got[0]) != 7 {
+			t.Fatalf("%d %s, took %+v", rec.Code, rec.Body, got)
+		}
+
+		edma := got[0][0]
+		if !edma.Placed || edma.Lat != 48.4254 || edma.Lon != 10.9317 {
+			t.Errorf("EDMA placed %t at %v, %v", edma.Placed, edma.Lat, edma.Lon)
+		}
+
+		for _, m := range got[0][1:] {
+			if m.Placed || m.Lat != 0 || m.Lon != 0 {
+				t.Errorf("%s placed %t at %v, %v", m.Station, m.Placed, m.Lat, m.Lon)
+			}
+		}
+
+		want := `route: weather: "ED" is no station of 4 letters and digits; left out; ` +
+			"EDDN: a latitude or a longitude alone is no position; " +
+			"EDDF: a latitude or a longitude alone is no position; " +
+			"EDDP: 91, 12 is no position; EDAQ: 51, -180.5 is no position; " +
+			"EDAC: 0, 0 is no position; sent from the flight's ground station; " +
+			"the next ones for a minute aren't logged\n"
+		if out.String() != want {
+			t.Errorf("logged %q, want %q", out, want)
+		}
+
+		// Of positions only, without a METAR left out.
+		time.Sleep(time.Minute)
+
+		body = `{"simFlight":3,"metars":[{"ident":"EDDP","text":"EDDP 121850Z","lat":91,"lon":12}]}`
+		if rec := postWeather(t, s, body, file()); rec.Code != http.StatusNoContent {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+
+		if !strings.HasSuffix(out.String(), "route: weather: EDDP: 91, 12 is no position; "+
+			"sent from the flight's ground station; the next ones for a minute aren't logged\n") {
+			t.Errorf("logged %q", out)
 		}
 	})
 }

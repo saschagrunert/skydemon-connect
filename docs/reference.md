@@ -532,42 +532,54 @@ be let in on this PC.
 
 MSFS's own METARs go with GDL90 as the weather of a US ADS-B receiver,
 FIS-B: each as a text report, in the Uplink Data messages such a
-receiver passes on from a ground station, all of them once a second,
-as a ground station broadcasts; the heartbeat counts those of the last
-second. The ground station is placed where your aircraft was as the
-flight's uplinks began, and stays there for the flight, as SkyDemon
-draws a station anew for each place it is told; the next flight, or a
-new SimConnect session, as after any reconnect to MSFS, places it anew.
-MSFS has METARs only, so there is no TAF, radar or other product. The
-EFB app looks them up in MSFS, by the SDK's own METAR lookup, while
-SkyDemonConnect says it wants them, with GDL90 on and a flight running:
-those of the route's aerodromes, of the alternate's of a SimBrief plan
-imported with one, and of the 10 airports nearest your aircraft within
-50 NM that have a METAR of their own, by MSFS's nearest-airport search,
-of the 50 nearest with a runway of a hard surface, such as asphalt or
-concrete, not grass, gravel or water, the 30 nearest of those looked up
-at most, as most small airfields have none; all looked up in a minute at
-most, each station once, as MSFS names it in the METAR, every 5 minutes,
-as the route or the flight changes and as SkyDemonConnect dropped those
-it kept, a minute later again where they didn't go, 5 minutes after
-SkyDemonConnect took too many in an hour. SkyDemonConnect keeps the
-latest of each station for 2 hours, of the flight they came in, none
-across a new SimConnect session, and sends them only while MSFS runs
-that flight, in FIS-B's text records: upper case, a space for each
-character FIS-B's text hasn't, runs of spaces made one, without the
-closing `=`, which SkyDemon would read as part of the last group, e.g.
-`METAR EDDP 121850Z 24010KT 9999 FEW040 08/02 Q1018`. One that isn't a
-METAR of a station's code, 4 letters and digits with a letter, is left
-out.
+receiver passes on from a ground station, once a second, as a ground
+station broadcasts; the heartbeat counts those of the last second. Each
+METAR goes from a ground station of its own at its airport, where the
+EFB app found the airport in MSFS, so that SkyDemon shows a ground
+station's antenna at each airport with a METAR. One whose airport MSFS
+didn't tell in time goes from one ground station for the flight, placed
+where your aircraft was as the first such METAR went, often next to the
+departure's, until a later hand-over finds the airport; one whose
+airport's station sent it before goes on from there. No station moves
+for the flight, as SkyDemon draws a station anew for each place it is
+told; the next flight, or a new SimConnect session, as after any
+reconnect to MSFS, places them anew. A station that stops, as its METARs
+are dropped, see below, or go from their airports' stations, and every
+station as a new flight begins, is out of reach for SkyDemon, as a real
+ground station far behind you would be: SkyDemon shows its antenna as
+such, e.g. red, where it stood. MSFS has METARs only, so there is no
+TAF, radar or other product. The EFB app looks them up in MSFS, by the
+SDK's own METAR lookup, while SkyDemonConnect says it wants them, with
+GDL90 on and a flight running: those of the route's aerodromes, of the
+alternate's of a SimBrief plan imported with one, and of the 10 airports
+nearest your aircraft within 50 NM that have a METAR of their own, by
+MSFS's nearest-airport search, of the 50 nearest with a runway of a hard
+surface, such as asphalt or concrete, not grass, gravel or water, the 30
+nearest of those looked up at most, as most small airfields have none;
+all looked up in a minute at most, each station once, as MSFS names it
+in the METAR, every 5 minutes, as the route or the flight changes and as
+SkyDemonConnect dropped those it kept, a minute later again where they
+didn't go, 5 minutes after SkyDemonConnect took too many in an hour.
+SkyDemonConnect keeps the latest of each station for 2 hours, of the
+flight they came in, none across a new SimConnect session, 30 at most,
+as many as the EFB app sends at most: beyond, those of the oldest
+hand-over go first, of one the farthest from your aircraft first. It
+sends them only while MSFS runs that flight, in FIS-B's text records:
+upper case, a space for each character FIS-B's text hasn't, runs of
+spaces made one, without the closing `=`, which SkyDemon would read as
+part of the last group, e.g. `METAR EDDP 121850Z 24010KT 9999 FEW040
+08/02 Q1018`. One that isn't a METAR of a station's code, 4 letters and
+digits with a letter, is left out.
 
 To see them in SkyDemon, use **GDL90 Compatible** in **Go Flying**, as
 above, and turn on the bulletins (METARs and TAFs) in its **Weather**
 menu, where SkyDemon shows the weather a device receives in flight.
-**Send GDL90** turns them off with the rest. The log says which
-stations go as they change, e.g. `gdl90: weather: 3 METARs of the
-sim's, as FIS-B uplinks: EDAQ, EDDC, EDDP`, and `gdl90: weather: no
-METARs of the sim's left to send` once none are left, e.g. in the next
-flight before the EFB app sent its own.
+**Send GDL90** turns them off with the rest. The log says which stations
+go from where as they change, e.g. `gdl90: weather: 3 METARs of the
+sim's, as FIS-B uplinks from their airports: EDAC, EDDP; from the
+flight's ground station: EDAQ`, and `gdl90: weather: no METARs of the
+sim's left to send` once none are left, e.g. in the next flight before
+the EFB app sent its own.
 
 ## Updates
 
