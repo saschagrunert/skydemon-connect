@@ -152,6 +152,23 @@ type Aircraft struct {
 	// units SkyDemon saves, see route.Load: a route's weight and balance
 	// as SkyDemon loads the aircraft by its defaults.
 	Defaults []route.Load
+	// Capacities are what each of Defaults holds at most, in its order
+	// and units: a tank's Capacity, its unusable fuel among it, and a
+	// place for payload's, UNCONFIRMED, as no aircraft SkyDemon saved
+	// has one; 0 for none.
+	Capacities []float64
+	// FuelMass is whether its fuel is measured by mass, in kg, else by
+	// volume, in litres, as SkyDemon saves them; FuelKgPerL is its
+	// fuel's density, 0 for one of no known density, see fuelDensity;
+	// and FuelShown the unit SkyDemon shows it in, see Route.FuelShown.
+	FuelMass   bool
+	FuelKgPerL float64
+	FuelShown  string
+	// EmptyKg is its empty weight, in kg, 0 for none; FuelUnusable is
+	// the unusable fuel of its tanks together, in the fuel's units, each
+	// tank's no more than its capacity, as Route.Profile has it.
+	EmptyKg      float64
+	FuelUnusable float64
 }
 
 // CruiseProfile is one of an aircraft's cruise profiles: its airspeeds,
@@ -205,6 +222,10 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 		Registration: a.Registration,
 		Type:         a.Type,
 		Cruise:       make([]CruiseProfile, 0, len(a.Cruise)),
+		FuelMass:     a.fuelMass(),
+		FuelKgPerL:   fuelDensity(a.FuelType),
+		FuelShown:    a.fuelShown(),
+		EmptyKg:      number(a.EmptyWeight),
 	}
 
 	for i := range a.Cruise {
@@ -220,6 +241,11 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 		out.Defaults = append(out.Defaults, route.Load{
 			Name: p.Name, Fuel: fuel, Amount: max(number(p.DefaultValue), 0),
 		})
+		out.Capacities = append(out.Capacities, number(p.Capacity))
+
+		if fuel {
+			out.FuelUnusable += min(number(p.Unusable), number(p.Capacity))
+		}
 	}
 
 	return out

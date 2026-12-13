@@ -770,9 +770,9 @@ func TestSaveNotRecorded(t *testing.T) {
 	}
 }
 
-// The route and its alternate are loaded by the aircraft's defaults, as
-// SkyDemon loads it for a new route, its first tank's as the planned
-// fuel.
+// Without SimBrief's fuel and payload, the route and its alternate are
+// loaded by the aircraft's defaults, as SkyDemon loads it for a new
+// route, its first tank's as the planned fuel.
 func TestFlightPlanDefaults(t *testing.T) {
 	t.Parallel()
 
@@ -780,6 +780,8 @@ func TestFlightPlanDefaults(t *testing.T) {
 	if err != nil || p.Alternate == nil {
 		t.Fatalf("%+v, %v", p, err)
 	}
+
+	p.Fuel, p.Payload = Fuel{}, Payload{}
 
 	b := FlightPlan(p, &flightplan.Aircraft{
 		Name: "Bonanza", Registration: "N123AB", Defaults: []route.Load{

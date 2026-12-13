@@ -87,9 +87,19 @@ type Plan struct {
 	// no alternate or one.
 	Alternate    *Alternate
 	AlternateErr error
-	// Read is what of the OFP its procedures, cruise, age, departure and
-	// alternate were made of, by the OFP's names, on one line for the
-	// log: never the SimBrief user.
+	// Fuel and Payload are the block fuel and the payload planned, see
+	// Loads, and LandingFuel the fuel on landing at the destination, the
+	// alternate's, see AlternateLoads; Pounds is whether SimBrief planned
+	// them in pounds, else in kg, as the import tells them, and
+	// UnitsUnread whether it gives them in units that can't be read.
+	Fuel        Fuel
+	LandingFuel Fuel
+	Payload     Payload
+	Pounds      bool
+	UnitsUnread bool
+	// Read is what of the OFP its fuel, payload, procedures, cruise, age,
+	// departure and alternate were made of, by the OFP's names, on one
+	// line for the log: never the SimBrief user.
 	Read string
 }
 

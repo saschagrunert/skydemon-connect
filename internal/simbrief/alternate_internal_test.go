@@ -239,6 +239,8 @@ func TestAsRead(t *testing.T) {
 	}
 
 	for _, want := range []string{
+		"; units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights oew 2400, " +
+			"pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)",
 		"initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; ",
 		"time_generated 1795000000 (2026-11-18 11:06Z); ",
 		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); ",
@@ -262,6 +264,9 @@ func TestAsRead(t *testing.T) {
 	}
 
 	for _, want := range []string{
+		"left out: alternate EDDL: no valid position; units kgs; fuel plan_ramp -, " +
+			"plan_landing - (in units); weights oew -, pax_count -, pax_weight -, cargo -, " +
+			"payload - (in units)",
 		"sched_out -, sched_off -; ",
 		"cruise_tas - kt",
 		"SID - runway -, STAR - via -",
@@ -272,10 +277,29 @@ func TestAsRead(t *testing.T) {
 		}
 	}
 
+	// The alternate's reason why it is left out, of a long ident, isn't
+	// cut for the fuel and the weights.
+	p, err = decodeOFP(ofpAlternate(`{"icao_code":"`+strings.Repeat("B", 12)+`"}`, ""))
+	if err != nil || !strings.Contains(p.Read, "left out: alternate BBBBBBBBBBBB: no valid "+
+		"position; units") {
+		t.Errorf("alternate first: %q, %v", p.Read, err)
+	}
+
 	// Long values are cut, and noise is spaces.
 	p, err = decodeOFP(ofpAlternate(`{"icao_code":"`+strings.Repeat("A", 5000)+`"}`, ""))
 	if err != nil || len(p.Read) > maxRead || strings.ContainsAny(p.Read, "\n\r") {
 		t.Errorf("long: %q, %v", p.Read, err)
+	}
+
+	// A line of very long numbers is cut at 800 characters, after the
+	// alternate's.
+	b := ofpAlternate(`{"icao_code":"EDDL"}`, "")
+	b = append(b[:len(b)-1], []byte(`,"weights":{"pax_weight":"1e300","cargo":"1e300",`+
+		`"payload":"1e300"}}`)...)
+
+	p, err = decodeOFP(b)
+	if err != nil || len(p.Read) != 800 || !strings.Contains(p.Read, "alternate EDDL") {
+		t.Errorf("long numbers: %d %q, %v", len(p.Read), p.Read, err)
 	}
 
 	if got := alternateRead(&apiOFP{}, &Plan{}); got != "alternate -" {
@@ -343,6 +367,39 @@ func TestPassengers(t *testing.T) {
 		}, 0, true},
 	} {
 		got, known := Passengers(tc.loads)
+		if got != tc.want || known != tc.known {
+			t.Errorf("%s: %d, %v, want %d, %v", tc.name, got, known, tc.want, tc.known)
+		}
+	}
+}
+
+// Aboard counts the pilot too, where the pilot's seat holds someone, also
+// in the front row; without seats it doesn't tell.
+func TestAboard(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		loads []route.Load
+		want  int
+		known bool
+	}{
+		{"none", nil, 0, false},
+		{"bags only", []route.Load{{Name: "Baggage", Amount: 20}}, 0, false},
+		{"solo", []route.Load{{Name: "Pilot", Amount: 80}, {Name: "Front Passenger"}}, 1, true},
+		{"two", []route.Load{
+			{Name: "Pilot", Amount: 80}, {Name: "Front Passenger", Amount: 70},
+		}, 2, true},
+		{"the pilot's seat empty", []route.Load{
+			{Name: "Pilot", Amount: 0.5}, {Name: "Front Passenger", Amount: 70},
+		}, 1, true},
+		{"front row, two", []route.Load{{Name: "Front seats", Amount: 160}}, 2, true},
+		{"front row, pilot alone", []route.Load{{Name: "Front seats", Amount: 80}}, 1, true},
+		{"front row, empty", []route.Load{{Name: "Front seats"}}, 0, true},
+		{"a pilot of 1 kg", []route.Load{{Name: "Pilot", Amount: 1}}, 1, true},
+		{"a pilot of less", []route.Load{{Name: "Pilot", Amount: 0.99}}, 0, true},
+	} {
+		got, known := Aboard(tc.loads)
 		if got != tc.want || known != tc.known {
 			t.Errorf("%s: %d, %v, want %d, %v", tc.name, got, known, tc.want, tc.known)
 		}

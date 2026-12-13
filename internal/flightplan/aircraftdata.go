@@ -231,55 +231,67 @@ func magnitude(s string) float64 {
 }
 
 // fuelMass is whether the aircraft's fuel is measured by mass.
-func fuelMass(d *doc) bool {
-	return d.Aircraft != nil && strings.EqualFold(d.Aircraft.FuelMeasurementType, "Mass")
-}
+func fuelMass(d *doc) bool { return d.Aircraft != nil && d.Aircraft.fuelMass() }
+
+// fuelMass is whether a's fuel is measured by mass.
+func (a *aircraftDoc) fuelMass() bool { return strings.EqualFold(a.FuelMeasurementType, "Mass") }
 
 // fuelUnitKnown is whether the aircraft says how its fuel is measured.
-func fuelUnitKnown(d *doc) bool {
-	if d.Aircraft == nil {
-		return false
-	}
+func fuelUnitKnown(d *doc) bool { return d.Aircraft != nil && d.Aircraft.fuelUnitKnown() }
 
-	t := d.Aircraft.FuelMeasurementType
+// fuelUnitKnown is whether a says how its fuel is measured.
+func (a *aircraftDoc) fuelUnitKnown() bool {
+	t := a.FuelMeasurementType
 
 	return strings.EqualFold(t, "Mass") || strings.EqualFold(t, "Volume")
 }
 
-// The units SkyDemon shows fuel in, of Route.FuelShown.
+// The units SkyDemon shows fuel in, of Route.FuelShown and
+// Aircraft.FuelShown.
 const (
-	fuelShownLitres          = "L"
-	fuelShownUSGallons       = "USG"
-	fuelShownImperialGallons = "IG"
-	fuelShownKg              = "kg"
-	fuelShownLb              = "lb"
+	FuelShownLitres          = "L"
+	FuelShownUSGallons       = "USG"
+	FuelShownImperialGallons = "IG"
+	FuelShownKg              = "kg"
+	FuelShownLb              = "lb"
 )
 
 // fuelShown is the unit SkyDemon shows the aircraft's fuel in, see
-// Route.FuelShown: by its FuelMeasurementMassType where it measures its
-// fuel by mass, else by its FuelMeasurementVolumeType; litres where it
-// doesn't say how it measures its fuel, as the fuel is then taken as
-// litres, see fuelUnitKnown.
+// Route.FuelShown and aircraftDoc.fuelShown: litres without the
+// aircraft.
 func fuelShown(d *doc) string {
-	if !fuelUnitKnown(d) {
-		return fuelShownLitres
+	if d.Aircraft == nil {
+		return FuelShownLitres
 	}
 
-	if fuelMass(d) {
-		if strings.EqualFold(d.Aircraft.FuelMeasurementMassType, "Pounds") {
-			return fuelShownLb
+	return d.Aircraft.fuelShown()
+}
+
+// fuelShown is the unit SkyDemon shows a's fuel in: by its
+// FuelMeasurementMassType where it measures its fuel by mass, else by
+// its FuelMeasurementVolumeType; litres where it doesn't say how it
+// measures its fuel, as the fuel is then taken as litres, see
+// fuelUnitKnown.
+func (a *aircraftDoc) fuelShown() string {
+	if !a.fuelUnitKnown() {
+		return FuelShownLitres
+	}
+
+	if a.fuelMass() {
+		if strings.EqualFold(a.FuelMeasurementMassType, "Pounds") {
+			return FuelShownLb
 		}
 
-		return fuelShownKg
+		return FuelShownKg
 	}
 
-	switch t := d.Aircraft.FuelMeasurementVolumeType; {
+	switch t := a.FuelMeasurementVolumeType; {
 	case strings.EqualFold(t, "USGallons"):
-		return fuelShownUSGallons
+		return FuelShownUSGallons
 	case strings.EqualFold(t, "ImperialGallons"):
-		return fuelShownImperialGallons
+		return FuelShownImperialGallons
 	default:
-		return fuelShownLitres
+		return FuelShownLitres
 	}
 }
 

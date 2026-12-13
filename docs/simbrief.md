@@ -157,17 +157,81 @@ The route holds:
   SkyDemonConnect and the EFB app then take the aircraft's first
   profile, as SkyDemon seems to, and the box says so where the aircraft
   has more than one;
-- with that aircraft, SkyDemon's default loading and fuel, from the
-  aircraft's own defaults: each of its loading points with what SkyDemon
-  puts there for a new route, its tanks and seats in its order, and the
-  planned fuel of its first tank, as SkyDemon saves a route planned there
-  from scratch, for both routes (not yet confirmed where the tanks'
-  defaults differ: SkyDemon may plan another amount then); so the EFB
+- with that aircraft, SimBrief's block fuel and payload as the route's
+  weight and balance, each of the aircraft's loading points in its
+  order, and the planned fuel of its first tank, as SkyDemon saves a
+  route. Where the tanks hold different amounts, how SkyDemon takes a
+  planned fuel of the first alone isn't confirmed, and the log says so:
+  `simbrief: the route's weight and balance: the tanks hold different amounts, so PlannedFuel is the first tank's, …`.
+  So the EFB
   app's [Load](efb.md#fuel-and-payload) and the
   [cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) have them
   at once. Change them in SkyDemon and save the route there as ever.
-  SimBrief's own fuel and payload aren't taken; without the aircraft,
-  the route has none;
+  SimBrief's fuel and weights are in its plan's units, kg or lb, and
+  SkyDemonConnect takes them so:
+  - the block fuel, `plan_ramp`, in litres by the density of the
+    aircraft's fuel, e.g. 0.72 kg/L for avgas, or in kg for an aircraft
+    whose fuel SkyDemon measures by mass. It goes into the tanks by their
+    names, the main tanks first, then the center, aux, tip and external
+    ones, then the others, those of a kind by their capacity, each up to
+    it, its unusable fuel among it, as SkyDemon's own full tanks hold
+    it, then those of the kind without a capacity, alike, which take all
+    that is left. SimBrief's fuel is usable fuel, while SkyDemon's tanks
+    hold their unusable fuel too, so that of the aircraft's tanks goes in
+    on top, and SkyDemon's endurance is SimBrief's, e.g.
+    `108 kg (150 L) plus its 11.4 L unusable`. More than the tanks hold
+    is left out, and the box says so, e.g.
+    `SimBrief's fuel is more than the tanks hold: they are full, 200 L.`;
+  - the passengers, `pax_count` of `pax_weight` each, onto the seats,
+    told apart by their names as for
+    [Planning in SimBrief](#planning-in-simbrief), the front ones first,
+    a row of seats as many as it seats. Whether the pilot is one of them
+    depends on SimBrief's empty weight, `oew`, against the empty weight
+    of SkyDemon's aircraft:
+    - SimBrief's 50 kg or more heavier: it holds the crew, so the
+      passengers are besides the pilot, whose seat keeps the pilot's
+      weight SkyDemon has, e.g. `2 passengers of 80 kg besides the pilot`.
+      Of a front row the pilot sits in, that is the row's weight less
+      those it seats besides the pilot, of 79 kg each, as for
+      [Planning in SimBrief](#planning-in-simbrief). An empty weight that
+      holds two crew is taken so too: the second isn't on a seat, so
+      add them in SkyDemon. Changing the empty weight of SkyDemon's
+      aircraft so that it is 50 kg or more below SimBrief's, or no
+      longer, switches between this and the next;
+    - else, as SimBrief's GA airframes have it, its empty weight is
+      without the pilot, and the first passenger is the pilot, on the
+      pilot's seat at SimBrief's weight, the others on the other seats,
+      e.g. `1 passenger of 80 kg, the pilot` or
+      `3 passengers of 80 kg, the pilot among them`: so the seats and
+      baggage hold SimBrief's payload. A plan without passengers leaves
+      the pilot's seat at SkyDemon's weight, as a flight needs a pilot,
+      and the box says so; so it does where SimBrief's plan, or
+      SkyDemon's aircraft, gives no empty weight, which is taken so too.
+
+    Passengers left over sit on the last seat, the pilot's without
+    another, so that the route's mass stays SimBrief's for SkyDemon's
+    weight and balance, and the box says so; without seats they are
+    left out, which it says too;
+
+  - the bags and freight, `cargo`, onto the baggage points in their
+    order, the first taking all of it, as SkyDemon's aircraft have no
+    limit for their loading points (one SkyDemon may keep as a point's
+    `Capacity` is taken, but isn't known). More than the points hold
+    goes onto the last, and the box says so; without a baggage point it
+    is left out, which it says too;
+  - any other loading point keeps SkyDemon's default.
+
+  The box and the log say what was taken, in SimBrief's units and in
+  those SkyDemon shows the aircraft's fuel in, e.g.
+  `Fuel and payload from SimBrief: 108 kg (150 L), 2 passengers of 80 kg, the pilot among them, 30 kg of baggage.`
+  Where SimBrief's plan doesn't give the fuel or the payload, gives them
+  in units other than kg or lb, or its payload isn't its passengers and
+  cargo, or the fuel can't be loaded, e.g. of no known density, that
+  part is SkyDemon's default, as for a route planned there from scratch,
+  and the box says so, e.g.
+  `Payload: SkyDemon's defaults, as SimBrief's plan gives no payload.`
+  Without the aircraft, the route has no weight and balance;
+
 - SimBrief's off-block time, the Departure its plan shows, else its
   planned takeoff time, as the route's departure time, as SkyDemon saves
   it, in UTC, as SkyDemon shows it; the alternate's route has none.
@@ -180,7 +244,10 @@ for the route itself, at SimBrief's cruise altitude to the alternate,
 else the highest of those points, a flight level above the
 destination's transition altitude, or from 18,000 ft on, with the
 route's rules. With
-SkyDemon's aircraft its cruise profile is the route's, or, where that
+SkyDemon's aircraft it has the route's payload, and SimBrief's fuel on
+landing at the destination, `plan_landing`, loaded as the block fuel
+is, else, without it, the block fuel, which the box says. Its cruise
+profile is the route's, or, where that
 has no airspeed at the alternate's level, the one closest to SimBrief's
 cruise airspeed there. The box names it, e.g.
 `The alternate EDDL is its second route, from EDLN.`, or says why it is
@@ -332,24 +399,26 @@ as made just now.
 
 ### What SkyDemonConnect read of the plan
 
-Some of SimBrief's values, the cruise airspeed, the times, the
-procedures and the alternate, are read as SimBrief's documentation
-and other tools show them, not yet checked against every plan. So that
-you can compare them with SimBrief's own plan, each import writes one
-line to the log (**Open log**), e.g.:
+Some of SimBrief's values, the fuel and the weights, the cruise
+airspeed, the times, the procedures and the alternate, are read as
+SimBrief's documentation and other tools show them, not yet checked
+against every plan. So that you can compare them with SimBrief's own
+plan, each import writes one line to the log (**Open log**), e.g.:
 
 ```text
-simbrief: plan 100002 as read: initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF
+simbrief: plan 100002 as read: initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF; units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights oew 2400, pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)
 ```
 
 It names SimBrief's fields as SimBrief's plan has them: the cruise
 altitude and the departure's transition altitude in feet, the cruise's
 true airspeed in knots, when SimBrief made the plan and the off-block
 and takeoff times it plans, with the route's departure time of them, in
-UTC, the SID with its runway, the STAR with the
-point it is joined at, and the alternate, `-` for what the plan
-doesn't give. It never names your SimBrief user. If a value differs
-from SimBrief's plan, please
+UTC, the SID with its runway, the STAR with the point it is joined at,
+the alternate, and then the units of the fuel and the weights, the
+block fuel and the fuel on landing, the aircraft's empty weight, the
+passengers, each one's weight, the bags and freight and the payload,
+`-` for what the plan doesn't give. It never names your SimBrief user.
+If a value differs from SimBrief's plan, please
 [report it](https://github.com/saschagrunert/skydemon-connect/issues/new/choose)
 with the line.
 
@@ -376,17 +445,22 @@ The link gives SimBrief:
   between them;
 - the callsign, left out without a registration or for one over 7
   characters, which SimBrief doesn't need: you can type one in there;
-- the passengers, as `pax`: those the route's weight and balance in
-  SkyDemon seats besides the pilot, also none, told apart by the seats'
+- the passengers, as `pax`: everyone the route's weight and balance in
+  SkyDemon seats, the pilot among them, as SimBrief's GA airframes count
+  the pilot as a passenger, so a solo flight is `pax=1`; without anyone
+  in the pilot's seat, those besides. The seats are told apart by their
   names as the EFB app's [Load](efb.md#fuel-and-payload) does: the
   pilot's is one named so, e.g. `Pilot`, else a front row the pilot sits
   in, e.g. `Front seats`, else the first front seat, else the first
   seat. A seat holding 1
   kg or more is one; a row of seats, e.g. `Rear seats`, as many as its
   weight is of SimBrief's 79 kg, at least one and no more than it seats;
-  the front row the pilot sits in, those besides the pilot, a second
+  the front row the pilot sits in, the pilot and those besides, a second
   person only over 138 kg, so that a heavy pilot alone isn't two. Left
-  out for a route without seats;
+  out for a route without seats. The
+  [import](#importing-from-simbrief) reads it back so, but of an
+  airframe whose empty weight holds the crew it takes `pax` as besides
+  the pilot, so a plan made there and imported has one passenger more;
 - the cruising altitude in feet, also for a flight level;
 - the rules, VFR or IFR, as `flightrules`, which SimBrief's public
   documentation doesn't list: whether it takes them isn't verified, so
