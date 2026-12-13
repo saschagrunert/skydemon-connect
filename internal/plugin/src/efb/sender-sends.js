@@ -377,9 +377,10 @@
      * up: what a set-up set in this flight, the app's own or a route
      * plugin's, for this route or another, is set anew, everything, but
      * only where it can, on the ground at the route's start, not taxiing,
-     * the switch on, before the aircraft has flown, waiting for the
-     * avionics' power at most; else what was set up stays, also on the
-     * page, and a notification says once why it wasn't set up anew, see
+     * the switch on, before the aircraft has flown or in a turnaround
+     * after a landing, see CockpitSetup.flown, waiting for the avionics'
+     * power at most; else what was set up stays, also on the page, and a
+     * notification says once why it wasn't set up anew, see
      * sayNotAnew, now or once the wait for the power ends. What was set
      * up stays until then too. Where none was set up in this flight yet,
      * it sets up as at the start, waiting for what it waits for. The fuel
@@ -396,7 +397,8 @@
       // in flight, sent as the pilot does then: nothing to set up, only
       // logged, but a tap's set-up given up for it. With nothing set up
       // yet, away from the start it waits as at the start, see below.
-      const flown = this.seen.flew;
+      // In a turnaround, not flown, see CockpitSetup.flown.
+      const flown = this.setupFlew() === true;
       if (flown || (ran && s.on && !atStart(route))) {
         const not = flown
           ? "the aircraft has flown"
@@ -484,10 +486,61 @@
           route.points[0].aerodrome ? facs[0] : null,
           facs.slice(1),
           () => this.flight === flight && inFlight(),
-          this.seen.flew,
+          this.setupFlew(),
           this.setupWhy || "sent by itself at its start",
         ),
       );
+    }
+
+    /**
+     * Sets up route, the newest, in a turnaround, though it came before
+     * it, see CockpitSetup.rearms: by the facilities it was sent with,
+     * where it was sent, e.g. with a tap in flight, else sent by itself
+     * at its start, which sets up then. Not while the app's own set-up is
+     * about to set it up, see setupPending; pollOnce calls it only while
+     * no route plugin loads the routes.
+     * @param {ServerRoute} route
+     * @param {number} flight
+     */
+    turnaroundRearm(route, flight) {
+      const busy =
+        this.setupPending(route) ||
+        (!!this.pending && this.pending.id === route.id);
+      if (!this.setup.rearms(this.tracker.blocks, route, busy)) {
+        return;
+      }
+      this.withdraw();
+      this.waiting = null;
+      if (this.sentId !== route.id) {
+        this.decided(route, "sent by itself, at its start in the turnaround");
+        this.send(route, true, "sent by itself at its start");
+        return;
+      }
+      this.decided(route, "set up in the turnaround, as sent before");
+      this.setupFor = route.id;
+      this.setupWhy = "sent before the turnaround";
+      this.facilitiesFor(route)
+        .then(({ facs }) => {
+          const newest = !!this.route && this.route.id === route.id;
+          if (this.flight === flight && newest) {
+            this.setUp(route, facs, flight);
+          }
+        })
+        .catch((e) => {
+          console.error(
+            "[SkyDemonConnect] not set up in the turnaround: " + errorText(e),
+          );
+        });
+    }
+
+    /**
+     * Whether the aircraft has flown, as the cockpit set-up takes it, see
+     * CockpitSetup.flown: not again in a turnaround, by the pilot log's
+     * block times.
+     * @returns {SetupFlew}
+     */
+    setupFlew() {
+      return this.setup.flown(this.seen, this.tracker.blocks);
     }
 
     /**
@@ -649,14 +702,16 @@
      * saved again in SkyDemon with others than those loaded in this
      * flight, by the cockpit set-up, Load or a load again before, see
      * Loader.putIn, or after a set-up that didn't load them: only on the
-     * ground at the route's start before the aircraft has flown, the
-     * set-up on, the engines off and the parking brake set, and where the
-     * pilot changed none of them since the app last set up or loaded
-     * them, as its record tells, see CockpitSetup.loads and loadsPlan.
+     * ground at the route's start before the aircraft has flown, or in a
+     * turnaround, see CockpitSetup.flown, the set-up on, the engines off
+     * and the parking brake set, and where the pilot changed none of them
+     * since the app last set up or loaded them, as its record tells, see
+     * CockpitSetup.loads and loadsPlan.
      * Once a route; not while the set-up is about to, waits or runs, see
      * setupPending, nor while a load is in flight, which it tries again
      * after, nor without a record, e.g. before the set-up has run in
-     * this flight, which loads them itself then, nor once it ran for
+     * this flight, which loads them itself then, nor after a landing
+     * before it ran again, see CockpitSetup.flown, nor once it ran for
      * this route. Why not, the line of the fuel and payload says, see
      * notLoadedText, and what it did goes to the log, see loadReport.
      * @param {ServerRoute} route
@@ -667,6 +722,7 @@
       if (
         route.id === this.resyncFor ||
         !s.loads ||
+        s.startedOver(this.tracker.blocks) ||
         s.inFlight() ||
         this.setupPending(route) ||
         (route.loads || []).length === 0 ||
@@ -684,7 +740,7 @@
       let plan = null;
       if (!this.setupSwitch.on.get()) {
         why = "the cockpit set-up is off";
-      } else if (this.seen.flew || !atStart(route)) {
+      } else if (this.setupFlew() !== false || !atStart(route)) {
         why = "not at the route's start before a flight";
       } else {
         s.lookLoads();
@@ -737,12 +793,22 @@
      * Checks the fuel and payload the aircraft holds against the newest
      * route's, as the page shows them, once a flight, as the aircraft
      * taxies out from its start, faster than TAXI_OUT_KT, before it has
-     * flown: where they clearly differ, see taxiCheck, the page says so
-     * and a notification warns. Whether or not the cockpit set-up is on.
-     * Not before a route was shown in this flight, see startFlight: the
-     * flight before's, still kept, may be of another aircraft.
+     * flown, and once again for the next leg after each turnaround, see
+     * CockpitSetup.flown, not as it taxies in: where they clearly differ,
+     * see taxiCheck, the page says so and a notification warns. Whether
+     * or not the cockpit set-up is on. Not before a route was shown in
+     * this flight, see startFlight: the flight before's, still kept, may
+     * be of another aircraft.
      */
     checkTaxi() {
+      const flew = this.setupFlew();
+      // Started over after a landing: what the leg before's check said
+      // goes with it.
+      if (this.taxiLanding !== this.setup.landing) {
+        this.taxiLanding = this.setup.landing;
+        this.taxiChecked = false;
+        this.taxiStatus.set("");
+      }
       const d = this.details.get();
       if (
         this.taxiChecked ||
@@ -751,7 +817,7 @@
         !d ||
         !this.route ||
         d.route.id !== this.route.id ||
-        this.seen.flew ||
+        flew !== false ||
         !(groundSpeedKt() > TAXI_OUT_KT) ||
         !atStart(d.route)
       ) {

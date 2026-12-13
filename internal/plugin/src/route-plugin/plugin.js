@@ -114,10 +114,16 @@
       // or, forStart, for the aircraft at its start, { first, forStart },
       // first as offer had it; null when it doesn't: see recheck. seen:
       // whether the aircraft has flown in this flight, see flightSeen,
-      // which ends such a wait for its start.
+      // which ends such a wait for its start. blocks: its block times, as
+      // the EFB app's pilot log tells them, looked at with each poll, by
+      // which a turnaround after a landing sets up anew, see setupFlew.
       this.waiting = null;
       /** @type {FlightSeen} */
       this.seen = notFlown();
+      /** @type {Blocks} */
+      this.blocks = new Blocks((name, unit) =>
+        SimVar.GetSimVarValue(name, unit),
+      );
       // failures counts the requests in a row SkyDemonConnect didn't
       // answer, toldDown is what the MFD said of it, "" for nothing.
       /** @type {number} */
@@ -137,8 +143,13 @@
       this.retried = null;
       this.failedSave = null;
       // confirmed is the save of a route the pilot chose LOAD for whose
-      // load failed: tried again without asking again.
+      // load failed: tried again without asking again. declined is the
+      // save of the route last asked about that the pilot answered with
+      // KEEP, null without: a turnaround asks about it again rather than
+      // loading it by itself, see turnaroundRearm.
       this.confirmed = null;
+      /** @type {string | null} */
+      this.declined = null;
       // setup sets up the cockpit for setupFor, the route last loaded by
       // itself at its start, also should it be asked about after all over
       // another's flight plan there, until it is offered away from it or
@@ -209,8 +220,12 @@
       // startLate: the flight's start wasn't seen within START_MS.
       // loadedPlan is the route last loaded, { id, plan, route }, plan as
       // planSignature has it once loaded, route as routeSignature does.
+      // loaded is the route last loaded and its plan, as resolve made it,
+      // { route, plan }, null before: a turnaround sets it up by them,
+      // see turnaroundRearm.
       this.startLate = false;
       this.loadedPlan = null;
+      this.loaded = null;
       this.watchFlights();
       flightStarted()
         .then(() => {
@@ -541,9 +556,11 @@
       this.deferred = null;
       this.askNext = null;
       this.seen = notFlown();
+      this.blocks.reset();
       this.retried = null;
       this.failedSave = null;
       this.confirmed = null;
+      this.declined = null;
       this.setup.reset();
       this.setupFor = null;
       this.setupDone = "";
@@ -558,6 +575,7 @@
       this.toldDown = "";
       // The G1000 loads its own route again: not a change of the pilot's.
       this.loadedPlan = null;
+      this.loaded = null;
       this.ownPlan = null;
       this.kept.clear();
       if (this.busy.clear) {

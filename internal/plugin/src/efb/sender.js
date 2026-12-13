@@ -167,15 +167,18 @@
           this.saySetup(
             this.setup.attempt(
               () => this.flight === flight && inFlight(),
-              this.seen.flew,
+              this.setupFlew(),
             ),
           );
         }
         this.refreshPage();
       });
       // taxiChecked: the fuel and payload were checked before takeoff in
-      // this flight, and taxiStatus says what differed, see checkTaxi.
+      // this flight, or since the set-up started over after a landing,
+      // taxiLanding, see CockpitSetup.landing, and taxiStatus says what
+      // differed, see checkTaxi.
       this.taxiChecked = false;
+      this.taxiLanding = 0;
       this.taxiStatus = sdk.Subject.create("");
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only sent near its start. startedAt is
@@ -416,8 +419,9 @@
     loadNeeded() {
       const route = this.route;
       // Once flown, nothing loads them by itself: not offered, though
-      // below their line, see SkyDemonConnectView.showParts.
-      if (!route || !this.canLoad.get() || this.seen.flew) {
+      // below their line, see SkyDemonConnectView.showParts. Again from
+      // the landing on, as the set-up sets up anew in a turnaround.
+      if (!route || !this.canLoad.get() || this.setupFlew() === true) {
         return null;
       }
       if (this.taxiStatus.get() !== "") {

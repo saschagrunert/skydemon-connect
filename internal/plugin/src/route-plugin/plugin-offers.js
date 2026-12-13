@@ -30,11 +30,17 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't loaded once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
-      // The cockpit set-up, of a route waiting for the avionics' power.
+      this.blocks.lookNow();
+      // The record of the fuel and payload follows the aircraft, see
+      // CockpitSetup.lookLoads, as the EFB app's does, so that the burn
+      // isn't taken for the pilot's change by a set-up in a turnaround.
+      this.setup.lookLoads();
+      // The cockpit set-up, of a route waiting for the avionics' power,
+      // or for a turnaround after a landing.
       this.saySetup(
         this.setup.tick(
           () => this.flight === flight && inFlight(),
-          this.seen.flew,
+          this.setupFlew(),
         ),
       );
       // What the set-up logged goes with it, kept for the next where
@@ -112,6 +118,7 @@
           } else if (!this.askAgain(route)) {
             await this.recheck(route);
           }
+          await this.turnaroundRearm(route, flight);
         } catch (e) {
           this.pending = null;
           this.notOffered(route, e);
@@ -142,6 +149,98 @@
       this.sayArrival(
         this.setup.arrive(route, () => this.flight === flight && inFlight()),
       );
+    }
+
+    /**
+     * Sets up route, the newest, in a turnaround, though it came before
+     * it, see CockpitSetup.rearms: by the plan it was loaded with, where
+     * it is the route loaded last, e.g. with LOAD in flight, or given up
+     * as the aircraft flew once more after a landing, and the FMS still
+     * holds it as loaded, what the set-up did before going, as the set-up
+     * says anew; else it is offered again, as at the flight's start,
+     * which loads it by itself at its start, or asks over another's plan,
+     * and sets up then. One the pilot answered with KEEP, e.g. in flight,
+     * is asked about again instead, see declined, and LOAD sets up then.
+     * Not while it is being loaded at its start, which sets up itself,
+     * nor one whose load failed for good, which the EFB app sends.
+     * @param {ServerRoute} route
+     * @param {number} flight
+     */
+    async turnaroundRearm(route, flight) {
+      const kept = this.loaded;
+      const loaded =
+        !!kept &&
+        kept.route.id === route.id &&
+        !!this.loadedPlan &&
+        this.loadedPlan.id === route.id;
+      const held = loaded && this.holdsLoaded();
+      const failed = this.failedSave;
+      const busy =
+        (this.setupFor === route.id && !loaded) ||
+        (!!failed && !!failed.loadFailed && failed.id === route.id);
+      if (!this.setup.rearms(this.blocks, route, busy)) {
+        return;
+      }
+      if (held && kept) {
+        this.decided(route, "set up in the turnaround, as loaded before");
+        this.setupFor = route.id;
+        this.setupDone = "";
+        this.fuelLine = "";
+        this.setUp(route, kept.plan, flight);
+        return;
+      }
+      this.lastId = route.id;
+      if (this.declined === saveOf(route).key) {
+        this.waiting = null;
+        this.askNext = null;
+        this.dropSetup();
+        // As over another's plan at its start: LOAD sets up the cockpit.
+        this.setupFor = route.id;
+        this.askOrDefer(
+          route,
+          "asked about again in the turnaround, answered with KEEP before",
+          true,
+        );
+        return;
+      }
+      await this.offer(route, false);
+    }
+
+    /**
+     * Forgets the cockpit set-up of the route before, as another is
+     * offered, see offer: only one loaded by itself at its start sets up
+     * the cockpit, see loadAtStart, and a route before it waiting for the
+     * avionics' power doesn't any more. After a landing, with nothing set
+     * up since, see CockpitSetup.flown, what the set-up did is of the
+     * route before: it says anew what it does for this one.
+     */
+    dropSetup() {
+      this.setupFor = null;
+      this.setup.forget();
+      if (this.setup.startedOver(this.blocks)) {
+        this.setupDone = "";
+        this.fuelLine = "";
+      }
+    }
+
+    /**
+     * Whether the FMS's flight plan is still the route loaded last, as
+     * loaded, see loadedPlan: false where it can't be read.
+     */
+    holdsLoaded() {
+      const fms = this.fms();
+      try {
+        return (
+          !!fms &&
+          !!this.loadedPlan &&
+          planSignature(fms) === this.loadedPlan.plan
+        );
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] flight plan not read: " + errorText(e),
+        );
+        return false;
+      }
     }
 
     /**
@@ -285,12 +384,7 @@
         return;
       }
       this.askNext = null;
-
-      // Only one loaded by itself at its start sets up the cockpit: see
-      // loadAtStart. A route before it waiting for the avionics' power
-      // doesn't any more.
-      this.setupFor = null;
-      this.setup.forget();
+      this.dropSetup();
 
       if (!positionKnown()) {
         // E.g. as the flight is still being placed.
@@ -609,8 +703,8 @@
       const onAccept = (sender, accept) => {
         const latest = this.asked === seq ? this.pending : null;
         done();
-        if (accept && latest) {
-          this.load(latest);
+        if (latest) {
+          this.answered(latest, !!accept);
         }
       };
       acceptSub = dialog.onAccept.on(onAccept);
@@ -659,8 +753,8 @@
       answer.then(
         (accept) => {
           const latest = done();
-          if (accept && latest) {
-            this.load(latest);
+          if (latest) {
+            this.answered(latest, !!accept);
           }
         },
         (e) => {
@@ -671,4 +765,23 @@
           }
         },
       );
+    }
+
+    /**
+     * Takes the pilot's answer to the question about route, the latest
+     * asked: LOAD, accept, loads it; KEEP notes it as declined, see
+     * declined, so that a turnaround doesn't load it by itself.
+     * @param {ServerRoute} route
+     * @param {boolean} accept
+     */
+    answered(route, accept) {
+      const key = saveOf(route).key;
+      if (accept) {
+        if (this.declined === key) {
+          this.declined = null;
+        }
+        this.load(route);
+        return;
+      }
+      this.declined = key;
     }

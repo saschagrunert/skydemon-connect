@@ -94,6 +94,11 @@
   // On the ground this close to its start, a route is loaded, or sent,
   // without asking.
   const NEAR_START_M = 5 * METERS_PER_NM;
+  // A route starting this close to where the leg flown took off, about
+  // an airfield's size, starts there, as the leg flown: no turnaround
+  // sets it up, see CockpitSetup.flewFrom. Not one from an airfield a
+  // few NM away.
+  const TOOK_OFF_M = METERS_PER_NM;
   // The sim reports an aircraft without a position, e.g. one still being
   // placed as a flight starts, at 0°/0°: closer than this to it in both is
   // none, as position.NullIsland has it, which contract_internal_test.go
@@ -310,6 +315,26 @@
   // The hPa of one inHg, for a METAR's altimeter setting in inHg alone,
   // see metarQnh.
   const HPA_PER_INHG = 33.8639;
+  // The block times, see Blocks: taxiing starts above this ground speed,
+  // the aircraft stands below it, for STAND_S to be on blocks.
+  const MOVING_KT = 3;
+  const STANDING_KT = 1;
+  const STAND_S = 5;
+  // Moving off after standing this long on blocks, the engines running,
+  // may be taxiing out for the next flight, which its takeoff then starts,
+  // or on after a long stop while taxiing in, e.g. at a runway crossing.
+  const TURNAROUND_S = 120;
+  // Of an aircraft whose engines tell nothing, e.g. an electric one, on
+  // blocks this long still with the parking brake set, or STILL_S
+  // without, is a turnaround, see Blocks.stillStand: not a stop at a
+  // holding point.
+  const PARKED_S = 30;
+  const STILL_S = 300;
+  // A takeoff counts once this fast or this high, not when the aircraft
+  // only settles as a flight starts: helicopters climb before speeding up.
+  const TAKEOFF_KT = 30;
+  const TAKEOFF_AGL_FT = 50;
+  const SECONDS_PER_DAY = 86400;
   // ---- end shared: constants ----
 
   const ROUTE_URL =
@@ -5724,6 +5749,49 @@
   }
 
   /**
+   * Whether the aircraft has flown, as the cockpit set-up takes it, see
+   * CockpitSetup.flown: false before it has flown in the flight, and again
+   * from a turnaround on, until it flies again; on the ground after a
+   * landing before the turnaround, why the set-up waits; else true.
+   * @typedef {boolean | string} SetupFlew
+   */
+
+  /**
+   * How the aircraft stands in a turnaround, by blocks, see Blocks.ground:
+   * "on blocks with the engine stopped", the engines of an aircraft with
+   * more; of one whose engines were never seen running, e.g. an electric
+   * one or a glider, as Blocks.stillStand takes it.
+   * @param {Blocks} blocks
+   */
+  function turnaroundText(blocks) {
+    if (!blocks.ran) {
+      return (
+        "on blocks for " +
+        PARKED_S +
+        " s with the parking brake set, or for " +
+        STILL_S / 60 +
+        " min"
+      );
+    }
+    const n = simCount("NUMBER OF ENGINES", MAX_ENGINES);
+    return "on blocks with the engine" + (n > 1 ? "s" : "") + " stopped";
+  }
+
+  /**
+   * Why the cockpit set-up sets up for route in a turnaround, see
+   * CockpitSetup.flown, for the log and its state, see armedLine, e.g.
+   * "after the landing at EDDP, on blocks with the engine stopped": at
+   * the route's start, by the sim's code of its airport, else its
+   * ident, if any; how is how the aircraft stands, see turnaroundText.
+   * @param {ServerRoute} route
+   * @param {string} how
+   */
+  function turnaroundWhy(route, how) {
+    const at = (route.airports || [])[0] || route.points[0].ident || "";
+    return "after the landing" + (at ? " at " + at : "") + ", " + how;
+  }
+
+  /**
    * A route for the cockpit set-up, with the sim's facilities of its
    * points: departure, the airport at its first point, null without, and
    * fixes, those of the points after it, null for none; noDeparture, why
@@ -5731,8 +5799,10 @@
    * again, see CockpitSetup.withDeparture; renew, of a route sent with a
    * tap on Send after a set-up in the flight, see CockpitSetup.anew;
    * plugin, sent with a tap after a route plugin's set-up while the app
-   * had no record of the fuel and payload, see CockpitSetup.loads.
-   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean }} SetupFor
+   * had no record of the fuel and payload, see CockpitSetup.loads;
+   * turned, its set-up's why tells of the turnaround it sets up in, see
+   * turnaroundWhy; tapped, sent with a tap on Send, see anew.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean, turned?: boolean, tapped?: boolean }} SetupFor
    */
 
   /**
@@ -5809,7 +5879,9 @@
    * that what the pilot sets after it stays, e.g. a clearance, also with
    * a route saved anew, but anew once the pilot sends the route with a
    * tap, see anew; only on the ground at the start, before the
-   * aircraft has flown, and while on: the switch on the EFB app's page,
+   * aircraft has flown, or in a turnaround after a landing, on blocks
+   * with every engine stopped, which starts it over, see flown, and
+   * while on: the switch on the EFB app's page,
    * which SkyDemonConnect keeps and tells with each answer. Each value
    * is set whatever the aircraft held, also one the pilot set before,
    * e.g. while the route waited for the switch, the start or the end of
@@ -6039,6 +6111,24 @@
       this.looking = false;
       this.parked = null;
       this.armed = "";
+      // landing: the landing, as Blocks counts them, the set-up started
+      // over after, see flown, 0 before one; turnedAt: the landing whose
+      // turnaround it took, see flown, and rearmedAt the one whose newest
+      // route was looked at, see rearms, 0 before; legFrom: where the leg
+      // flown to that landing began, the first takeoff of Blocks.takeoffs
+      // from legStart on, none for a flight started in the air, see
+      // flewFrom; legStart, the next leg's first; turnText: how the
+      // aircraft stands in the turnaround, see turnaroundText, as of the
+      // last look after a landing, "" before.
+      this.landing = 0;
+      /** @type {string} */
+      this.turnText = "";
+      this.turnedAt = 0;
+      this.rearmedAt = 0;
+      /** @type {{ lat: number, lon: number }[]} */
+      this.legFrom = [];
+      /** @type {number} */
+      this.legStart = 0;
       this.powered = null;
       this.power = { text: "", key: "" };
       this.over = false;
@@ -6119,6 +6209,156 @@
         anew: ran,
         plugin: plugin || !!(this.tap && this.tap.plugin) || !!(w && w.plugin),
       };
+    }
+
+    /**
+     * Whether the aircraft has flown, as the set-up takes it, see
+     * SetupFlew, by seen, the flight as flightSeen tells it, and blocks,
+     * its block times, see Blocks: a turnaround, on blocks after a
+     * landing with every engine stopped, is a new start, as the flight's
+     * is, until the aircraft flies again: the newest route sets up then
+     * at its start, by the same rules, once. Each landing after the
+     * aircraft has flown starts the set-up over, once, see afterLanding,
+     * as the aircraft slowed after it to taxiing, see Landed.stayed, not
+     * at a touch and go or a bounce, which flies on as before, so that a
+     * route that comes on the ground after it, e.g. the next of a plan
+     * with several landings, sent or loaded as the aircraft taxies in,
+     * waits for the turnaround, see setUp. Called with each poll, and as
+     * a route comes, before the set-up is told whether it flew.
+     * @param {FlightSeen} seen
+     * @param {Blocks} blocks
+     * @returns {SetupFlew}
+     */
+    flown(seen, blocks) {
+      if (!seen.flew) {
+        return false;
+      }
+      const g = blocks.ground;
+      if (!g || !g.stayed) {
+        return true;
+      }
+      if (g.landing !== this.landing) {
+        this.landing = g.landing;
+        this.afterLanding();
+      }
+      this.turnText = turnaroundText(blocks);
+      // The leg ends at the turnaround: a takeoff after it is the next's.
+      if (this.turnedAt !== g.landing) {
+        this.legFrom = blocks.takeoffs.slice(this.legStart, this.legStart + 1);
+      }
+      if (!g.turned) {
+        return "after the landing, until " + this.turnText;
+      }
+      if (this.turnedAt !== g.landing) {
+        this.turnedAt = g.landing;
+        this.legStart = blocks.takeoffs.length;
+      }
+      return false;
+    }
+
+    /**
+     * Whether route starts where the leg flown to the landing began, its
+     * first takeoff, see legFrom, within TOOK_OFF_M, e.g. a circuit's,
+     * or the route back to the departure after a touch and go at the
+     * destination: the leg flown, which no turnaround sets up again,
+     * whether or not it was set up at its start. Not the next route from
+     * an airfield near the departure, e.g. after a hop of a few NM.
+     * @param {ServerRoute} route
+     */
+    flewFrom(route) {
+      const start = route.points[0];
+      return this.legFrom.some(
+        (p) => distanceM(p.lat, p.lon, start.lat, start.lon) <= TOOK_OFF_M,
+      );
+    }
+
+    /**
+     * Whether the set-up started over after a landing, see flown, and the
+     * aircraft is still on the ground since, by blocks, see Blocks.ground,
+     * with nothing set up since: what it said or did before is of the
+     * route flown. Not in flight after a touch and go.
+     * @param {Blocks} blocks
+     */
+    startedOver(blocks) {
+      const g = blocks.ground;
+      return (
+        !!g && this.landing > 0 && g.landing === this.landing && !this.over
+      );
+    }
+
+    /**
+     * Whether route, the newest, is to be set up now in the turnaround,
+     * see flown, by blocks, though it came before it, e.g. saved in
+     * SkyDemon in flight for the next leg, or given up as the aircraft
+     * flew once more after a landing: at its start, not one from where
+     * the leg flown began, see flewFrom, where nothing was set up since
+     * and none waits, nor busy, the caller about to set it up itself. Looked at
+     * once a turnaround, see turnedAt, the first time a route is there to
+     * look at.
+     * @param {Blocks} blocks
+     * @param {ServerRoute | null} route
+     * @param {boolean} busy
+     */
+    rearms(blocks, route, busy) {
+      const g = blocks.ground;
+      if (
+        !route ||
+        !g ||
+        g.landing !== this.landing ||
+        this.turnedAt !== g.landing ||
+        this.rearmedAt === g.landing
+      ) {
+        return false;
+      }
+      this.rearmedAt = g.landing;
+      return (
+        !busy &&
+        !this.over &&
+        !this.waiting &&
+        !this.flewFrom(route) &&
+        atStart(route)
+      );
+    }
+
+    /**
+     * Starts the set-up over after a landing, see flown, for the next
+     * route, as at the flight's start: what was set up, or set again,
+     * what waited, was parked or tapped, and what the aircraft held as its
+     * own, see ownHeld, are forgotten, as by reset, as the avionics may
+     * boot anew in the turnaround; a set-up of the flight before, or its
+     * read again, gives up, see generation. The record of the fuel and
+     * payload, see loads, is taken anew of what the aircraft holds, see
+     * takeLoads, as for a new leg, so that a change of the pilot's in the
+     * leg before, e.g. of the payload before its takeoff, doesn't hold
+     * the next leg's load back, but one after the landing, e.g. a refuel
+     * at the stand, does; not while a load is in flight, whose end takes
+     * it. The avionics' power as watched and the arrival presets stay the
+     * flight's. Nothing waits for the route just flown.
+     */
+    afterLanding() {
+      if (this.loads && !this.inFlight()) {
+        this.takeLoads();
+      }
+      this.generation++;
+      this.over = false;
+      this.looking = false;
+      this.lookingAnew = null;
+      this.applied = null;
+      this.setupRoute = null;
+      this.forgetAgain();
+      this.againWhy = "";
+      this.waiting = null;
+      this.parked = null;
+      this.tap = null;
+      this.armed = "";
+      this.ownHeld = new Map();
+      this.ownBack = new Map();
+      this.told = false;
+      this.waitedAt = 0;
+      this.signals = "";
+      this.state = "";
+      this.done = false;
+      this.why = "";
     }
 
     /**
@@ -6427,7 +6667,7 @@
      * why tells why it is set up, e.g. "sent by itself at its start",
      * which the log and state say, see armedLine.
      * @param {() => boolean} current
-     * @param {boolean} flew
+     * @param {SetupFlew} flew
      * @param {string} [why]
      * @returns {Promise<SetupTold | null>}
      */
@@ -6464,6 +6704,9 @@
       if (plugin) {
         w.plugin = true;
       }
+      if (tap) {
+        w.tapped = true;
+      }
       this.waiting = w;
       this.parked = null;
       this.armed = why || "";
@@ -6480,7 +6723,7 @@
      * watchPower, and sets up for the route waiting for it, if it has
      * come, see attempt.
      * @param {() => boolean} current
-     * @param {boolean} flew
+     * @param {SetupFlew} flew
      * @returns {Promise<SetupTold | null>}
      */
     tick(current, flew) {
@@ -6507,7 +6750,7 @@
      * the set again running, if any; given up once flown. With each
      * poll, see tick, and as the route comes, see set. Returns what to
      * tell, see again.
-     * @param {boolean} flew
+     * @param {SetupFlew} flew
      * @returns {Promise<SetupTold | null>}
      */
     tryAgain(flew) {
@@ -6519,14 +6762,14 @@
         "[SkyDemonConnect] cockpit set-up for " +
         p.w.route.name +
         ", saved again in SkyDemon: ";
-      if (flew) {
+      if (flew === true) {
         this.againFor = null;
         console.log(what + "not set again, the aircraft has flown");
         return Promise.resolve(null);
       }
-      const why = this.applied
-        ? this.whyNot(p.w.route, "it is off")
-        : "the set-up hasn't run yet";
+      const why = !this.applied
+        ? "the set-up hasn't run yet"
+        : this.whyNot(p.w.route, "it is off");
       if (why) {
         if (why !== this.againWhy) {
           this.againWhy = why;
@@ -6635,13 +6878,14 @@
      * one not taken, see recheck.
      * Not while the aircraft taxies, faster than TAXI_OUT_KT, nor away
      * from the route's start, nor while it is off: the route waits then,
-     * tried again with each poll, see tick, the reason in state; given up
-     * once flown. flew tells whether the aircraft has flown in this
-     * flight, current whether the flight it was for still runs.
+     * tried again with each poll, see tick, the reason in state, also on
+     * the ground after a landing until the turnaround; given up once
+     * flown. flew tells whether the aircraft has flown in this flight, see
+     * SetupFlew, current whether the flight it was for still runs.
      * One that fails says so in state, in the flight it was for, and
      * rejects: it isn't left saying it sets up.
      * @param {() => boolean} current
-     * @param {boolean} flew
+     * @param {SetupFlew} flew
      * @returns {Promise<SetupTold | null>}
      */
     async attempt(current, flew) {
@@ -6660,7 +6904,7 @@
     /**
      * attempt, without its failure said.
      * @param {() => boolean} current
-     * @param {boolean} flew
+     * @param {SetupFlew} flew
      * @returns {Promise<SetupTold | null>}
      */
     async setUp(current, flew) {
@@ -6670,21 +6914,31 @@
       if (!w || (this.over && !w.renew) || this.lookingAnew === w) {
         return null;
       }
+      // After a landing, why it waits for the turnaround, see flown, once
+      // nothing else holds it up; never for a route from where the leg
+      // flown began, see flewFrom, but with a tap.
+      const untilTurnaround = typeof flew === "string" ? flew : "";
+      const flownFrom =
+        this.landing > 0 && !w.tapped && !w.renew && this.flewFrom(w.route)
+          ? "it starts where the aircraft took off"
+          : "";
       // A tap's after a set-up waits only for the avionics' power: else
       // what was set up stays.
       const keep = !!w.renew && this.keepsEarlier();
       if (keep) {
-        const not = flew
-          ? "the aircraft has flown"
-          : this.whyNot(w.route, "the set-up is off");
+        const not =
+          flew === true
+            ? "the aircraft has flown"
+            : this.whyNot(w.route, "the set-up is off") || untilTurnaround;
         if (not) {
           this.giveUp(w, not);
           return null;
         }
       }
-      const why = flew
-        ? "the aircraft has flown"
-        : this.whyNot(w.route, "it is off");
+      const why =
+        flew === true
+          ? "the aircraft has flown"
+          : flownFrom || this.whyNot(w.route, "it is off") || untilTurnaround;
       if (why !== this.why && why) {
         console.log("[SkyDemonConnect] cockpit not set up: " + why);
       }
@@ -6694,11 +6948,25 @@
         this.done = false;
         // Tried again with each poll, see tick, should the reason go,
         // e.g. the switch turned on, the aircraft settled at the start
-        // as the flight starts or stopped taxiing: not once flown.
-        if (flew) {
+        // as the flight starts or stopped taxiing, or stood on blocks
+        // after a landing with every engine stopped: not once flown.
+        if (flew === true || flownFrom) {
           this.waiting = null;
         }
         return null;
+      }
+      // In a turnaround, see flown: said once, also while it waits for
+      // the avionics' power.
+      if (this.landing > 0 && !w.turned && !w.renew) {
+        w.turned = true;
+        const turned = turnaroundWhy(w.route, this.turnText);
+        this.armed = turned;
+        console.log(
+          "[SkyDemonConnect] cockpit set-up for " +
+            w.route.name +
+            ": " +
+            turned,
+        );
       }
       if (!this.watchPower()) {
         if (keep) {
@@ -9931,6 +10199,451 @@
   }
   // ---- end shared: setup-steps ----
 
+  // ---- shared: blocks ----
+  // The block times of a flight, as the EFB app's pilot log shows them,
+  // and the turnaround they tell, by which the cockpit set-up of the route
+  // plugin and of the EFB app sets up anew for the next route, see
+  // CockpitSetup.flown.
+
+  /**
+   * The block times of a flight, the sim's UTC in seconds of the day,
+   * each null until then.
+   * @typedef {{ engineStart: number | null, offBlocks: number | null, takeoff: number | null, landing: number | null, onBlocks: number | null, engineStop: number | null }} BlockTimes
+   */
+
+  /**
+   * No block times yet: the sim's UTC in seconds of the day, null until
+   * then.
+   * @returns {BlockTimes}
+   */
+  function noTimes() {
+    return {
+      engineStart: null,
+      offBlocks: null,
+      takeoff: null,
+      landing: null,
+      onBlocks: null,
+      engineStop: null,
+    };
+  }
+
+  /**
+   * Where the aircraft stands after a landing, see Blocks.ground: landing
+   * counts the landing, see Blocks.landings; stayed, that it slowed on the
+   * ground since to taxiing, below TAXI_KT, as a touch and go or a bounce
+   * doesn't; turned, that it stood on blocks since, with every engine
+   * stopped: a turnaround.
+   * @typedef {{ landing: number, stayed: boolean, turned: boolean }} Landed
+   */
+
+  /**
+   * Notes the block times of a flight as the aircraft changes, at each
+   * look, see look: when its engines started, it left the blocks, took
+   * off, landed, stood on blocks and stopped its engines; an engine start
+   * after an engine stop or on blocks starts them anew, for the next
+   * flight, as does a takeoff after a long stand on blocks with the
+   * engines running, see TURNAROUND_S, and restarted is told so, held for
+   * the latter. And, from each landing on until the aircraft flies again,
+   * whether it has stood on blocks with every engine stopped since, a
+   * turnaround, see ground, and where it took off, see takeoffs: not
+   * started anew with the times, see forgetLegs. The EFB
+   * app's pilot log looks every second, see Tracker, a route plugin with
+   * each poll. read is SimVar.GetSimVarValue, or one for tests.
+   */
+  class Blocks {
+    /**
+     * @param {(name: string, unit: string) => any} read
+     * @param {(held: boolean) => void} [restarted]
+     */
+    constructor(read, restarted) {
+      this.read = read;
+      this.restarted = restarted || (() => {});
+      this.reset();
+    }
+
+    /** For a new flight. */
+    reset() {
+      // prev is the last look's { running, onGround }, null before one.
+      /** @type {{ running: boolean, onGround: boolean } | null} */
+      this.prev = null;
+      // runwayStart: the flight started on a runway with its engines
+      // running, as MSFS starts one ready for takeoff, told on its first
+      // look on the ground, also after settling onto it; null until then.
+      /** @type {boolean | null} */
+      this.runwayStart = null;
+      this.forgetLegs();
+      this.restart();
+    }
+
+    /**
+     * Forgets the landings, the takeoffs and the turnaround, as for a new
+     * flight, see reset, but keeps the block times: as MSFS restarts the
+     * flight, whose pilot log goes on, see Sender.startFlight.
+     */
+    forgetLegs() {
+      // landings counts the flight's landings, and ground is where the
+      // aircraft stands after the last, null before one and once it flies
+      // again, see Landed: kept as the times start anew for the next
+      // flight, see restart.
+      /** @type {number} */
+      this.landings = 0;
+      /** @type {Landed | null} */
+      this.ground = null;
+      // takeoffs: where the aircraft left the ground, in order, for each
+      // lift-off it flew after, also of a touch and go, see liftOff, the
+      // last one's position, null once taken; ran: an engine was seen
+      // running in the flight, see blockTimes. stillSince: when the
+      // aircraft, on the ground after the last landing, came to stand,
+      // null while it moves, on blocks for the turnaround once it stood
+      // for STAND_S, see standing: as the block times' onBlocks, but
+      // apart from them, so that an engine stopped and started again as
+      // it taxies in, which starts the times anew, see restart, doesn't
+      // lose the turnaround. Kept with ground.
+      /** @type {{ lat: number, lon: number }[]} */
+      this.takeoffs = [];
+      /** @type {{ lat: number, lon: number } | null} */
+      this.liftOff = null;
+      this.ran = false;
+      /** @type {number | null} */
+      this.stillSince = null;
+    }
+
+    /** For a new flight, also one after another in the same session. */
+    restart() {
+      this.stopSince = null;
+      // nextOffBlocks is when the aircraft moved off after a long stand on
+      // blocks, the engines running, the next flight's off blocks if it
+      // takes off: see TURNAROUND_S.
+      this.nextOffBlocks = null;
+      // airborneSince is when the aircraft left the ground last; lifted,
+      // that it stayed up long enough to have moved off, see blockTimes;
+      // flown, whether it flew since, as fast or high as for a takeoff.
+      // airStart: the flight started in the air, flown without a lift-off
+      // seen, so that none after it is its takeoff. lastLook is where the
+      // aircraft was at the last look, and whether off the ground as fast
+      // or high as for a takeoff, { at, up }, null before: see flies.
+      this.airborneSince = null;
+      this.lifted = false;
+      this.flown = false;
+      this.airStart = false;
+      /** @type {{ at: { lat: number, lon: number }, up: boolean } | null} */
+      this.lastLook = null;
+      /** @type {BlockTimes} */
+      this.times = noTimes();
+    }
+
+    /**
+     * Whether an engine runs, of the aircraft's, at least the first, and
+     * their fuel flow together, in gallons an hour: { running, flow }.
+     */
+    engines() {
+      const read = this.read;
+      const n = Math.max(1, simCount("NUMBER OF ENGINES", MAX_ENGINES, read));
+      let running = false;
+      let flow = 0;
+      for (let i = 1; i <= n; i++) {
+        running = running || read("ENG COMBUSTION:" + i, "bool") !== 0;
+        flow += read("ENG FUEL FLOW GPH:" + i, "gallons per hour");
+      }
+      return { running, flow };
+    }
+
+    /**
+     * Looks at the aircraft, as of zulu, the sim's UTC in seconds of the
+     * day, gs its ground speed, agl its height above the ground, 0 on it,
+     * and whether an engine runs: notes the block times, see blockTimes,
+     * and returns whether it landed.
+     * @param {number} zulu
+     * @param {number} gs
+     * @param {number} agl
+     * @param {boolean} onGround
+     * @param {boolean} running
+     */
+    look(zulu, gs, agl, onGround, running) {
+      // A sim without the SimVar says null: no runway.
+      if (this.runwayStart === null && onGround) {
+        this.runwayStart = running && this.read("ON ANY RUNWAY", "bool") > 0;
+      }
+      const landed = this.blockTimes(zulu, gs, agl, onGround, running);
+      this.prev = { running, onGround };
+      return landed;
+    }
+
+    /** look, of the sim as it is now. */
+    lookNow() {
+      const read = this.read;
+      const onGround = read("SIM ON GROUND", "bool") !== 0;
+      return this.look(
+        read("E:ZULU TIME", "seconds"),
+        read("GROUND VELOCITY", "knots"),
+        onGround ? 0 : read("PLANE ALT ABOVE GROUND", "feet"),
+        onGround,
+        this.engines().running,
+      );
+    }
+
+    /**
+     * Whether the aircraft flies, off the ground as fast or high as for a
+     * takeoff, moved since the look before, and as fast as for a takeoff
+     * or off the ground so at that look too, as a helicopter lifting off
+     * straight up: as a flight starts, the sim may have it in the air for
+     * a moment, high above terrain not loaded yet, but standing, which
+     * would be a takeoff and a landing at the start, as flightSeen tells
+     * a flight. A flight started in the air flies from its second look.
+     * Where the sim has no position, e.g. 0°/0° before it placed the
+     * aircraft, it doesn't look: moving from there would be flying.
+     */
+    flies(gs, agl, onGround) {
+      const up = !onGround && (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT);
+      const at = {
+        lat: this.read("PLANE LATITUDE", "degrees"),
+        lon: this.read("PLANE LONGITUDE", "degrees"),
+      };
+      if (!onGlobe(at)) {
+        this.lastLook = null;
+        return false;
+      }
+      const before = this.lastLook;
+      this.lastLook = { at, up };
+      return (
+        up &&
+        !!before &&
+        (gs >= TAKEOFF_KT || before.up) &&
+        (at.lat !== before.at.lat || at.lon !== before.at.lon)
+      );
+    }
+
+    /**
+     * Notes the block times as the aircraft changes, see look, and
+     * returns whether it landed.
+     */
+    blockTimes(zulu, gs, agl, onGround, running) {
+      const prev = this.prev;
+      const flies = this.flies(gs, agl, onGround);
+
+      if (prev && !prev.running && running) {
+        // After an engine stop or on blocks, as for another flight in the
+        // same session: its own times, and its own pilot log.
+        if (this.times.engineStop !== null || this.times.onBlocks !== null) {
+          this.restart();
+          this.restarted(false);
+        }
+        if (this.times.engineStart === null) {
+          this.times.engineStart = zulu;
+        }
+      }
+      let t = this.times;
+      if (onGround && gs > MOVING_KT) {
+        this.movedOff(zulu, running);
+      }
+
+      if (prev && prev.onGround && !onGround) {
+        this.airborneSince = zulu;
+        this.lifted = false;
+        this.liftOff = {
+          lat: this.read("PLANE LATITUDE", "degrees"),
+          lon: this.read("PLANE LONGITUDE", "degrees"),
+        };
+      }
+      // Lifting off is moving off, at airborneSince, as a helicopter may
+      // without taxiing, once the aircraft flies, see flies, or stayed up
+      // for STAND_S: not as the sim's ground flag drops for a moment, e.g.
+      // as it settles or as the flight starts. The stand before then
+      // ends, also as one on blocks for a turnaround, see below, and the
+      // next starts as it stands again.
+      const since = this.airborneSince;
+      if (
+        !onGround &&
+        since !== null &&
+        !this.lifted &&
+        (flies || secondsBetween(since, zulu) >= STAND_S)
+      ) {
+        this.lifted = true;
+        this.movedOff(since, running);
+        if (this.turnaround(since, running)) {
+          this.nextOffBlocks = since;
+        }
+        this.stopSince = null;
+      }
+      if (onGround) {
+        this.airborneSince = null;
+      } else if (flies) {
+        this.flown = true;
+        // Flies again: the stand after the landing, if any, is over.
+        this.ground = null;
+        if (this.liftOff) {
+          this.takeoffs.push(this.liftOff);
+          this.liftOff = null;
+        }
+        if (this.airborneSince === null && t.takeoff === null) {
+          this.airStart = true;
+        }
+        if (this.airborneSince !== null && this.nextOffBlocks !== null) {
+          // The next flight, the engines kept running since the last: its
+          // own times, and its own pilot log.
+          const off = this.nextOffBlocks;
+          this.restart();
+          this.airborneSince = since;
+          this.lifted = true;
+          this.flown = true;
+          this.restarted(true);
+          t = this.times;
+          t.offBlocks = off;
+        }
+        if (this.airborneSince !== null) {
+          // Not after a landing of a flight started in the air, e.g. a
+          // bounce or a touch and go: its takeoff came before it.
+          if (t.takeoff === null && !this.airStart) {
+            t.takeoff = this.airborneSince;
+          }
+          // A touch and go, a bounce: the landing is the next one.
+          t.landing = null;
+          t.onBlocks = null;
+          t.engineStop = null;
+        }
+      }
+      // Also without a takeoff, for a flight started in the air.
+      const landed = !!prev && !prev.onGround && onGround && this.flown;
+      if (landed) {
+        t.landing = zulu;
+        this.landings++;
+        this.ground = { landing: this.landings, stayed: false, turned: false };
+        this.stillSince = null;
+      }
+      if (onGround) {
+        this.flown = false;
+      }
+
+      if (t.landing !== null && onGround) {
+        if (gs < STANDING_KT) {
+          if (this.stopSince === null) {
+            this.stopSince = zulu;
+          }
+          if (
+            t.onBlocks === null &&
+            secondsBetween(this.stopSince, zulu) >= STAND_S
+          ) {
+            t.onBlocks = this.stopSince;
+          }
+        } else if (gs > MOVING_KT || t.onBlocks === null) {
+          // Only a stop for taxiing, unless the next takeoff tells that a
+          // long one was a turnaround: off blocks is then the last time
+          // the aircraft moved off.
+          if (this.turnaround(zulu, running)) {
+            this.nextOffBlocks = zulu;
+          }
+          this.stopSince = null;
+          t.onBlocks = null;
+        }
+        if (prev && prev.running && !running) {
+          t.engineStop = zulu;
+        } else if (running) {
+          t.engineStop = null;
+        }
+      }
+      // On blocks with every engine stopped: a turnaround, until it flies
+      // again, also once an engine starts since, for the next flight. Of
+      // an aircraft whose engines were never seen running in the flight,
+      // e.g. an electric one MSFS shows none of, or a glider, that tells
+      // nothing: once it stood still for PARKED_S with its parking brake
+      // set, or for STILL_S without, see stillStand. On blocks, as the
+      // block times have it, but by stillSince, see forgetLegs.
+      this.ran = this.ran || running;
+      const g = this.ground;
+      if (g && onGround) {
+        if (gs < TAXI_KT) {
+          g.stayed = true;
+        }
+        if (gs < STANDING_KT) {
+          if (this.stillSince === null) {
+            this.stillSince = zulu;
+          }
+        } else if (gs > MOVING_KT || this.standing(zulu) < STAND_S) {
+          this.stillSince = null;
+        }
+        if (
+          !g.turned &&
+          this.standing(zulu) >= STAND_S &&
+          !running &&
+          (this.ran || this.stillStand(zulu))
+        ) {
+          g.turned = true;
+        }
+      }
+      return landed;
+    }
+
+    /**
+     * How long the aircraft has stood still after the last landing, see
+     * stillSince, at zulu, in seconds: -1 while it moves.
+     * @param {number} zulu
+     */
+    standing(zulu) {
+      return this.stillSince === null
+        ? -1
+        : secondsBetween(this.stillSince, zulu);
+    }
+
+    /**
+     * Notes off blocks at at, the aircraft moving off, taxiing or lifting
+     * off, see blockTimes. Started on the runway with the engines running,
+     * only after an engine start seen: the takeoff roll would be. At
+     * parking, also with them running, as MSFS starts one ready to taxi.
+     * Not after a landing or as it lands, as for a flight started in the
+     * air.
+     */
+    movedOff(at, running) {
+      const t = this.times;
+      if (
+        running &&
+        (t.engineStart !== null || this.runwayStart === false) &&
+        t.offBlocks === null &&
+        t.takeoff === null &&
+        t.landing === null &&
+        !this.flown
+      ) {
+        t.offBlocks = at;
+      }
+    }
+
+    /**
+     * Whether the aircraft, on blocks, stands as for a turnaround where its
+     * engines tell nothing, see blockTimes, at zulu: still for PARKED_S
+     * with its parking brake set, or for STILL_S without, as a Velis
+     * parked without it; not a stop at a holding point, as a short one
+     * with the brake set, or a long one without.
+     * @param {number} zulu
+     */
+    stillStand(zulu) {
+      const s = this.standing(zulu);
+      return (
+        s >= STILL_S ||
+        (s >= PARKED_S && this.read("BRAKE PARKING POSITION", "bool") > 0)
+      );
+    }
+
+    /**
+     * Whether the aircraft moving off at zulu may be off blocks for the
+     * next flight: on blocks after a stand of TURNAROUND_S, the engines
+     * running, or moving off again after such a stand.
+     */
+    turnaround(zulu, running) {
+      return (
+        this.times.onBlocks !== null &&
+        (this.nextOffBlocks !== null ||
+          (running &&
+            this.stopSince !== null &&
+            secondsBetween(this.stopSince, zulu) >= TURNAROUND_S))
+      );
+    }
+  }
+
+  /** Seconds from one UTC time of day to another, over midnight too. */
+  function secondsBetween(from, to) {
+    return (to - from + SECONDS_PER_DAY) % SECONDS_PER_DAY;
+  }
+  // ---- end shared: blocks ----
+
   /**
    * Follows the fuel on board for the avionics' fuel totalizer, see
    * Avionics' totalizer, at each look, every POLL_MS, see look: theirs
@@ -10288,10 +11001,16 @@
       // or, forStart, for the aircraft at its start, { first, forStart },
       // first as offer had it; null when it doesn't: see recheck. seen:
       // whether the aircraft has flown in this flight, see flightSeen,
-      // which ends such a wait for its start.
+      // which ends such a wait for its start. blocks: its block times, as
+      // the EFB app's pilot log tells them, looked at with each poll, by
+      // which a turnaround after a landing sets up anew, see setupFlew.
       this.waiting = null;
       /** @type {FlightSeen} */
       this.seen = notFlown();
+      /** @type {Blocks} */
+      this.blocks = new Blocks((name, unit) =>
+        SimVar.GetSimVarValue(name, unit),
+      );
       // failures counts the requests in a row SkyDemonConnect didn't
       // answer, toldDown is what the MFD said of it, "" for nothing.
       /** @type {number} */
@@ -10311,8 +11030,13 @@
       this.retried = null;
       this.failedSave = null;
       // confirmed is the save of a route the pilot chose LOAD for whose
-      // load failed: tried again without asking again.
+      // load failed: tried again without asking again. declined is the
+      // save of the route last asked about that the pilot answered with
+      // KEEP, null without: a turnaround asks about it again rather than
+      // loading it by itself, see turnaroundRearm.
       this.confirmed = null;
+      /** @type {string | null} */
+      this.declined = null;
       // setup sets up the cockpit for setupFor, the route last loaded by
       // itself at its start, also should it be asked about after all over
       // another's flight plan there, until it is offered away from it or
@@ -10383,8 +11107,12 @@
       // startLate: the flight's start wasn't seen within START_MS.
       // loadedPlan is the route last loaded, { id, plan, route }, plan as
       // planSignature has it once loaded, route as routeSignature does.
+      // loaded is the route last loaded and its plan, as resolve made it,
+      // { route, plan }, null before: a turnaround sets it up by them,
+      // see turnaroundRearm.
       this.startLate = false;
       this.loadedPlan = null;
+      this.loaded = null;
       this.watchFlights();
       flightStarted()
         .then(() => {
@@ -10715,9 +11443,11 @@
       this.deferred = null;
       this.askNext = null;
       this.seen = notFlown();
+      this.blocks.reset();
       this.retried = null;
       this.failedSave = null;
       this.confirmed = null;
+      this.declined = null;
       this.setup.reset();
       this.setupFor = null;
       this.setupDone = "";
@@ -10732,6 +11462,7 @@
       this.toldDown = "";
       // The G1000 loads its own route again: not a change of the pilot's.
       this.loadedPlan = null;
+      this.loaded = null;
       this.ownPlan = null;
       this.kept.clear();
       if (this.busy.clear) {
@@ -10913,11 +11644,17 @@
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't loaded once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
-      // The cockpit set-up, of a route waiting for the avionics' power.
+      this.blocks.lookNow();
+      // The record of the fuel and payload follows the aircraft, see
+      // CockpitSetup.lookLoads, as the EFB app's does, so that the burn
+      // isn't taken for the pilot's change by a set-up in a turnaround.
+      this.setup.lookLoads();
+      // The cockpit set-up, of a route waiting for the avionics' power,
+      // or for a turnaround after a landing.
       this.saySetup(
         this.setup.tick(
           () => this.flight === flight && inFlight(),
-          this.seen.flew,
+          this.setupFlew(),
         ),
       );
       // What the set-up logged goes with it, kept for the next where
@@ -10995,6 +11732,7 @@
           } else if (!this.askAgain(route)) {
             await this.recheck(route);
           }
+          await this.turnaroundRearm(route, flight);
         } catch (e) {
           this.pending = null;
           this.notOffered(route, e);
@@ -11025,6 +11763,98 @@
       this.sayArrival(
         this.setup.arrive(route, () => this.flight === flight && inFlight()),
       );
+    }
+
+    /**
+     * Sets up route, the newest, in a turnaround, though it came before
+     * it, see CockpitSetup.rearms: by the plan it was loaded with, where
+     * it is the route loaded last, e.g. with LOAD in flight, or given up
+     * as the aircraft flew once more after a landing, and the FMS still
+     * holds it as loaded, what the set-up did before going, as the set-up
+     * says anew; else it is offered again, as at the flight's start,
+     * which loads it by itself at its start, or asks over another's plan,
+     * and sets up then. One the pilot answered with KEEP, e.g. in flight,
+     * is asked about again instead, see declined, and LOAD sets up then.
+     * Not while it is being loaded at its start, which sets up itself,
+     * nor one whose load failed for good, which the EFB app sends.
+     * @param {ServerRoute} route
+     * @param {number} flight
+     */
+    async turnaroundRearm(route, flight) {
+      const kept = this.loaded;
+      const loaded =
+        !!kept &&
+        kept.route.id === route.id &&
+        !!this.loadedPlan &&
+        this.loadedPlan.id === route.id;
+      const held = loaded && this.holdsLoaded();
+      const failed = this.failedSave;
+      const busy =
+        (this.setupFor === route.id && !loaded) ||
+        (!!failed && !!failed.loadFailed && failed.id === route.id);
+      if (!this.setup.rearms(this.blocks, route, busy)) {
+        return;
+      }
+      if (held && kept) {
+        this.decided(route, "set up in the turnaround, as loaded before");
+        this.setupFor = route.id;
+        this.setupDone = "";
+        this.fuelLine = "";
+        this.setUp(route, kept.plan, flight);
+        return;
+      }
+      this.lastId = route.id;
+      if (this.declined === saveOf(route).key) {
+        this.waiting = null;
+        this.askNext = null;
+        this.dropSetup();
+        // As over another's plan at its start: LOAD sets up the cockpit.
+        this.setupFor = route.id;
+        this.askOrDefer(
+          route,
+          "asked about again in the turnaround, answered with KEEP before",
+          true,
+        );
+        return;
+      }
+      await this.offer(route, false);
+    }
+
+    /**
+     * Forgets the cockpit set-up of the route before, as another is
+     * offered, see offer: only one loaded by itself at its start sets up
+     * the cockpit, see loadAtStart, and a route before it waiting for the
+     * avionics' power doesn't any more. After a landing, with nothing set
+     * up since, see CockpitSetup.flown, what the set-up did is of the
+     * route before: it says anew what it does for this one.
+     */
+    dropSetup() {
+      this.setupFor = null;
+      this.setup.forget();
+      if (this.setup.startedOver(this.blocks)) {
+        this.setupDone = "";
+        this.fuelLine = "";
+      }
+    }
+
+    /**
+     * Whether the FMS's flight plan is still the route loaded last, as
+     * loaded, see loadedPlan: false where it can't be read.
+     */
+    holdsLoaded() {
+      const fms = this.fms();
+      try {
+        return (
+          !!fms &&
+          !!this.loadedPlan &&
+          planSignature(fms) === this.loadedPlan.plan
+        );
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] flight plan not read: " + errorText(e),
+        );
+        return false;
+      }
     }
 
     /**
@@ -11168,12 +11998,7 @@
         return;
       }
       this.askNext = null;
-
-      // Only one loaded by itself at its start sets up the cockpit: see
-      // loadAtStart. A route before it waiting for the avionics' power
-      // doesn't any more.
-      this.setupFor = null;
-      this.setup.forget();
+      this.dropSetup();
 
       if (!positionKnown()) {
         // E.g. as the flight is still being placed.
@@ -11492,8 +12317,8 @@
       const onAccept = (sender, accept) => {
         const latest = this.asked === seq ? this.pending : null;
         done();
-        if (accept && latest) {
-          this.load(latest);
+        if (latest) {
+          this.answered(latest, !!accept);
         }
       };
       acceptSub = dialog.onAccept.on(onAccept);
@@ -11542,8 +12367,8 @@
       answer.then(
         (accept) => {
           const latest = done();
-          if (accept && latest) {
-            this.load(latest);
+          if (latest) {
+            this.answered(latest, !!accept);
           }
         },
         (e) => {
@@ -11554,6 +12379,25 @@
           }
         },
       );
+    }
+
+    /**
+     * Takes the pilot's answer to the question about route, the latest
+     * asked: LOAD, accept, loads it; KEEP notes it as declined, see
+     * declined, so that a turnaround doesn't load it by itself.
+     * @param {ServerRoute} route
+     * @param {boolean} accept
+     */
+    answered(route, accept) {
+      const key = saveOf(route).key;
+      if (accept) {
+        if (this.declined === key) {
+          this.declined = null;
+        }
+        this.load(route);
+        return;
+      }
+      this.declined = key;
     }
 
     /**
@@ -11861,6 +12705,7 @@
         plan: planSignature(fms),
         route: routeSignature(fms),
       };
+      this.loaded = { route, plan };
       const retry = this.sayLoaded(
         route,
         load.name,
@@ -11891,9 +12736,18 @@
           // that is no airport is the departure of none.
           plan.legs.filter((leg) => leg.index > 0).map((leg) => leg.fix),
           () => this.flight === flight && inFlight(),
-          this.seen.flew,
+          this.setupFlew(),
         ),
       );
+    }
+
+    /**
+     * Whether the aircraft has flown, as the cockpit set-up takes it, see
+     * CockpitSetup.flown: not again in a turnaround, by the block times.
+     * @returns {SetupFlew}
+     */
+    setupFlew() {
+      return this.setup.flown(this.seen, this.blocks);
     }
 
     /**

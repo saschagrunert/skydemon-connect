@@ -11,12 +11,6 @@
   }
 
   /**
-   * The block times of a flight, the sim's UTC in seconds of the day,
-   * each null until then.
-   * @typedef {{ engineStart: number | null, offBlocks: number | null, takeoff: number | null, landing: number | null, onBlocks: number | null, engineStop: number | null }} BlockTimes
-   */
-
-  /**
    * The times and fuel at a point ahead, see Tracker.ahead: in seconds,
    * eta the sim's UTC, fuel in gallons, each null where not known.
    * @typedef {{ ete: number | null, eta: number | null, fuel: number | null }} Ahead
@@ -28,47 +22,47 @@
    */
 
   /**
-   * No block times yet: the sim's UTC in seconds of the day, null until
-   * then.
-   * @returns {BlockTimes}
-   */
-  function noTimes() {
-    return {
-      engineStart: null,
-      offBlocks: null,
-      takeoff: null,
-      landing: null,
-      onBlocks: null,
-      engineStop: null,
-    };
-  }
-
-  /**
    * Follows the flight, each tick: where along the route the aircraft is,
    * with what ground speed and fuel, when it passed each point, and when
    * its engines started, it left the blocks, took off, landed, stood and
-   * stopped its engines. read is SimVar.GetSimVarValue, or one for tests.
+   * stopped its engines, see Blocks. read is SimVar.GetSimVarValue, or one
+   * for tests.
    */
   class Tracker {
     constructor(read) {
       this.read = read;
+      // blocks tells the block times, and starts the route followed anew
+      // with them, for the next flight: see restartRoute.
+      this.blocks = new Blocks(read, (held) => {
+        this.restartRoute();
+        this.heldStart = held;
+      });
       this.reset();
     }
 
     /** For a new flight. */
     reset() {
-      this.restart();
+      this.blocks.reset();
+      this.restartRoute();
       this.flow = null;
-      // prev is the last tick's { running, onGround }, null before one.
-      this.prev = null;
-      // runwayStart: the flight started on a runway with its engines
-      // running, as MSFS starts one ready for takeoff, told on its first
-      // tick on the ground, also after settling onto it; null until then.
-      this.runwayStart = null;
     }
 
     /** For a new flight, also one after another in the same session. */
     restart() {
+      this.blocks.restart();
+      this.restartRoute();
+    }
+
+    /** The block times of the flight, see Blocks. */
+    get times() {
+      return this.blocks.times;
+    }
+
+    /**
+     * Follows a route anew, for a new flight, see restart, also as the
+     * block times start anew for the next, see Blocks.
+     */
+    restartRoute() {
       this.routeId = null;
       // legIndex is the leg flown, by the point it goes to; holding, that
       // it is the first one until the takeoff: see follow.
@@ -104,29 +98,13 @@
       this.alongFrom = null;
       // untracked: the leg was picked up in the air without a track.
       this.untracked = false;
-      this.stopSince = null;
-      // nextOffBlocks is when the aircraft moved off after a long stand on
-      // blocks, the engines running, the next flight's off blocks if it
-      // takes off: see TURNAROUND_S. heldStart: that flight's route starts
-      // at its first leg.
-      this.nextOffBlocks = null;
+      // heldStart: the next flight, which took off after a long stand on
+      // blocks with the engines running, see Blocks.nextOffBlocks, starts
+      // its route at its first leg.
       this.heldStart = false;
       // motion is where the track moved along was taken last, { at,
       // track }: see trackOf.
       this.motion = null;
-      // airborneSince is when the aircraft left the ground last; lifted,
-      // that it stayed up long enough to have moved off, see blockTimes;
-      // flown, whether it flew since, as fast or high as for a takeoff.
-      // airStart: the flight started in the air, flown without a lift-off
-      // seen, so that none after it is its takeoff. lastLook is where the
-      // aircraft was at the last tick, and whether off the ground as fast
-      // or high as for a takeoff, { at, up }, null before: see flies.
-      this.airborneSince = null;
-      this.lifted = false;
-      this.flown = false;
-      this.airStart = false;
-      /** @type {{ at: { lat: number, lon: number }, up: boolean } | null} */
-      this.lastLook = null;
       // landedOn is the route followed as the aircraft last landed, whose
       // destination's ATA that landing is: see tick.
       this.landedOn = null;
@@ -144,8 +122,6 @@
       // note says the last change of the leg flown, and why, for the log
       // on the PC, "" before: see noteLeg.
       this.note = "";
-      /** @type {BlockTimes} */
-      this.times = noTimes();
     }
 
     /**
@@ -170,28 +146,16 @@
       const zulu = read("E:ZULU TIME", "seconds");
       const gs = read("GROUND VELOCITY", "knots");
       const onGround = read("SIM ON GROUND", "bool") !== 0;
-      const engines = Math.max(
-        1,
-        simCount("NUMBER OF ENGINES", MAX_ENGINES, read),
-      );
-      let running = false;
-      let flow = 0;
-      for (let i = 1; i <= engines; i++) {
-        running = running || read("ENG COMBUSTION:" + i, "bool") !== 0;
-        flow += read("ENG FUEL FLOW GPH:" + i, "gallons per hour");
-      }
+      const { running, flow } = this.blocks.engines();
       this.flow =
         this.flow === null || !running
           ? flow
           : this.flow + FLOW_SMOOTHING * (flow - this.flow);
 
       const agl = onGround ? 0 : read("PLANE ALT ABOVE GROUND", "feet");
-      // A sim without the SimVar says null: no runway.
-      if (this.runwayStart === null && onGround) {
-        this.runwayStart = running && read("ON ANY RUNWAY", "bool") > 0;
+      if (this.blocks.look(zulu, gs, agl, onGround, running)) {
+        this.landedOn = this.routeId;
       }
-      this.blockTimes(zulu, gs, agl, onGround, running);
-      this.prev = { running, onGround };
 
       const t = this.times;
       this.gps = {
@@ -252,187 +216,6 @@
     }
 
     /**
-     * Whether the aircraft flies, off the ground as fast or high as for a
-     * takeoff, moved since the tick before, and as fast as for a takeoff
-     * or off the ground so at that tick too, as a helicopter lifting off
-     * straight up: as a flight starts, the sim may have it in the air for
-     * a moment, high above terrain not loaded yet, but standing, which
-     * would be a takeoff and a landing at the start, as flightSeen tells
-     * a flight. A flight started in the air flies from its second tick.
-     * Where the sim has no position, e.g. 0°/0° before it placed the
-     * aircraft, it doesn't look: moving from there would be flying.
-     */
-    flies(gs, agl, onGround) {
-      const up = !onGround && (gs >= TAKEOFF_KT || agl >= TAKEOFF_AGL_FT);
-      const at = {
-        lat: this.read("PLANE LATITUDE", "degrees"),
-        lon: this.read("PLANE LONGITUDE", "degrees"),
-      };
-      if (!onGlobe(at)) {
-        this.lastLook = null;
-        return false;
-      }
-      const before = this.lastLook;
-      this.lastLook = { at, up };
-      return (
-        up &&
-        !!before &&
-        (gs >= TAKEOFF_KT || before.up) &&
-        (at.lat !== before.at.lat || at.lon !== before.at.lon)
-      );
-    }
-
-    /** Notes the block times as the aircraft changes. */
-    blockTimes(zulu, gs, agl, onGround, running) {
-      const prev = this.prev;
-      const flies = this.flies(gs, agl, onGround);
-
-      if (prev && !prev.running && running) {
-        // After an engine stop or on blocks, as for another flight in the
-        // same session: its own times, and its own pilot log.
-        if (this.times.engineStop !== null || this.times.onBlocks !== null) {
-          this.restart();
-        }
-        if (this.times.engineStart === null) {
-          this.times.engineStart = zulu;
-        }
-      }
-      let t = this.times;
-      if (onGround && gs > MOVING_KT) {
-        this.movedOff(zulu, running);
-      }
-
-      if (prev && prev.onGround && !onGround) {
-        this.airborneSince = zulu;
-        this.lifted = false;
-      }
-      // Lifting off is moving off, at airborneSince, as a helicopter may
-      // without taxiing, once the aircraft flies, see flies, or stayed up
-      // for STAND_S: not as the sim's ground flag drops for a moment, e.g.
-      // as it settles or as the flight starts. The stand before then
-      // ends, also as one on blocks for a turnaround, see below, and the
-      // next starts as it stands again.
-      const since = this.airborneSince;
-      if (
-        !onGround &&
-        since !== null &&
-        !this.lifted &&
-        (flies || secondsBetween(since, zulu) >= STAND_S)
-      ) {
-        this.lifted = true;
-        this.movedOff(since, running);
-        if (this.turnaround(since, running)) {
-          this.nextOffBlocks = since;
-        }
-        this.stopSince = null;
-      }
-      if (onGround) {
-        this.airborneSince = null;
-      } else if (flies) {
-        this.flown = true;
-        if (this.airborneSince === null && t.takeoff === null) {
-          this.airStart = true;
-        }
-        if (this.airborneSince !== null && this.nextOffBlocks !== null) {
-          // The next flight, the engines kept running since the last: its
-          // own times, and its own pilot log.
-          const off = this.nextOffBlocks;
-          this.restart();
-          this.airborneSince = since;
-          this.lifted = true;
-          this.flown = true;
-          this.heldStart = true;
-          t = this.times;
-          t.offBlocks = off;
-        }
-        if (this.airborneSince !== null) {
-          // Not after a landing of a flight started in the air, e.g. a
-          // bounce or a touch and go: its takeoff came before it.
-          if (t.takeoff === null && !this.airStart) {
-            t.takeoff = this.airborneSince;
-          }
-          // A touch and go, a bounce: the landing is the next one.
-          t.landing = null;
-          t.onBlocks = null;
-          t.engineStop = null;
-        }
-      }
-      // Also without a takeoff, for a flight started in the air.
-      if (prev && !prev.onGround && onGround && this.flown) {
-        t.landing = zulu;
-        this.landedOn = this.routeId;
-      }
-      if (onGround) {
-        this.flown = false;
-      }
-
-      if (t.landing !== null && onGround) {
-        if (gs < STANDING_KT) {
-          if (this.stopSince === null) {
-            this.stopSince = zulu;
-          }
-          if (
-            t.onBlocks === null &&
-            secondsBetween(this.stopSince, zulu) >= STAND_S
-          ) {
-            t.onBlocks = this.stopSince;
-          }
-        } else if (gs > MOVING_KT || t.onBlocks === null) {
-          // Only a stop for taxiing, unless the next takeoff tells that a
-          // long one was a turnaround: off blocks is then the last time
-          // the aircraft moved off.
-          if (this.turnaround(zulu, running)) {
-            this.nextOffBlocks = zulu;
-          }
-          this.stopSince = null;
-          t.onBlocks = null;
-        }
-        if (prev && prev.running && !running) {
-          t.engineStop = zulu;
-        } else if (running) {
-          t.engineStop = null;
-        }
-      }
-    }
-
-    /**
-     * Notes off blocks at at, the aircraft moving off, taxiing or lifting
-     * off, see blockTimes. Started on the runway with the engines running,
-     * only after an engine start seen: the takeoff roll would be. At
-     * parking, also with them running, as MSFS starts one ready to taxi.
-     * Not after a landing or as it lands, as for a flight started in the
-     * air.
-     */
-    movedOff(at, running) {
-      const t = this.times;
-      if (
-        running &&
-        (t.engineStart !== null || this.runwayStart === false) &&
-        t.offBlocks === null &&
-        t.takeoff === null &&
-        t.landing === null &&
-        !this.flown
-      ) {
-        t.offBlocks = at;
-      }
-    }
-
-    /**
-     * Whether the aircraft moving off at zulu may be off blocks for the
-     * next flight: on blocks after a stand of TURNAROUND_S, the engines
-     * running, or moving off again after such a stand.
-     */
-    turnaround(zulu, running) {
-      return (
-        this.times.onBlocks !== null &&
-        (this.nextOffBlocks !== null ||
-          (running &&
-            this.stopSince !== null &&
-            secondsBetween(this.stopSince, zulu) >= TURNAROUND_S))
-      );
-    }
-
-    /**
      * Finds the leg flown, noting the points it moved past at zulu. A
      * route new to it on the ground, as the next flight takes off, or
      * before the aircraft was seen flying, e.g. in the air as a flight
@@ -474,7 +257,7 @@
         this.alongFrom = null;
         this.untracked = false;
         this.gpsSeen = null;
-        this.holding = onGround || this.heldStart || !this.flown;
+        this.holding = onGround || this.heldStart || !this.blocks.flown;
         this.passed = route.points.map(() => null);
         if (this.holding) {
           this.note =
@@ -488,18 +271,19 @@
       const track = this.trackOf(ac);
       if (this.holding) {
         this.legIndex = 1;
-        if (onGround || !this.flown) {
+        if (onGround || !this.blocks.flown) {
           return;
         }
         this.holding = false;
         // The GPS's next waypoint as the aircraft took off counts as seen:
         // only a change of it moves the leg flown on.
         this.gpsSeen = this.gps.next;
-        if (this.airborneSince !== null) {
+        const since = this.blocks.airborneSince;
+        if (since !== null) {
           const start = pts[0];
           this.passed[0] =
             distanceM(ac.lat, ac.lon, start.lat, start.lon) <= NEAR_START_M
-              ? this.airborneSince
+              ? since
               : null;
           this.noteLeg(route, 1, "took off", 0);
         } else {
@@ -1036,9 +820,4 @@
   function lonApart(a, b) {
     const d = (b - a) % 360;
     return d > 180 ? d - 360 : d < -180 ? d + 360 : d;
-  }
-
-  /** Seconds from one UTC time of day to another, over midnight too. */
-  function secondsBetween(from, to) {
-    return (to - from + SECONDS_PER_DAY) % SECONDS_PER_DAY;
   }
