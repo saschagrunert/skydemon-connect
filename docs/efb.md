@@ -520,7 +520,20 @@ for it, once a flight, and anew with each tap on the EFB app's
 
 1. **Fuel and payload:** the route's, as
    [Load fuel and payload](#fuel-and-payload) puts them into the
-   aircraft, only with the engines off and the parking brake set.
+   aircraft, only with the engines off and the parking brake set. Where
+   the G1000, the G3000 or the G3X Touch sets up, the fuel loaded and
+   taken, also where the tanks held it already, sets its fuel
+   totalizer's fuel remaining to the fuel on board as it counts it, and
+   its fuel used to 0, e.g. "G1000 fuel totalizer set to 66.0 gal: the
+   fuel on board": the G1000's all the tanks hold, as it starts at,
+   the G3000's and the G3X Touch's the usable fuel, as the G3000's FOB
+   SYNC takes it, "…: the usable fuel on board". Else the G1000's
+   would take fuel a load took out for fuel used and count none it put
+   in, and the others' would start at none. Only the totalizer: the G3000's fuel on board for its weights
+   stays for you to set, on its Weight and Fuel page. A power cycle of
+   the G3000's avionics after the set-up sets its totalizer back to
+   none, and the set-up doesn't set it again. None where the fuel
+   wasn't loaded or taken, nor where the EFB app sets up or loads.
 2. **COM radios and their receive:** from MSFS's data of the airport at
    the route's first point:
    - COM1's active frequency to the first you call there: its Delivery,

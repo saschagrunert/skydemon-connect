@@ -101,7 +101,11 @@
    *   null, asks its own way, see ask;
    * - elsewhere, whether the avionics load routes of their own, e.g. the
    *   EFB's, in another instrument, whose changes to the flight plan the
-   *   loads wait for too: see idle.
+   *   loads wait for too: see idle;
+   * - totalizer, their fuel totalizer: set(bus, gallons) sets its fuel
+   *   remaining by their event bus, see g1000Totalizer and
+   *   garminTotalizer, to gallons(), the fuel on board as their own
+   *   figure has it, see fuelTotal and usableFuel, which what names.
    * @returns {Avionics | null}
    */
   function avionicsOf(binder) {
@@ -135,6 +139,11 @@
           () => gtcStack(gtc),
         ),
         elsewhere: true,
+        totalizer: {
+          set: garminTotalizer,
+          gallons: usableFuel,
+          what: "the usable fuel on board",
+        },
       };
     }
     if (b.uiService && b.fms && b.fms.internalFms) {
@@ -174,6 +183,11 @@
         altitudes: false,
         ask: dialogAsker(() => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)),
         elsewhere: false,
+        totalizer: {
+          set: garminTotalizer,
+          gallons: usableFuel,
+          what: "the usable fuel on board",
+        },
       };
     }
     // The G1000's MFD binds its view service, which its dialog opens in,
@@ -203,7 +217,66 @@
       altitudes: true,
       ask: null,
       elsewhere: false,
+      // As its fuel computer starts at FUEL TOTAL QUANTITY.
+      totalizer: {
+        set: g1000Totalizer,
+        gallons: fuelTotal,
+        what: "the fuel on board",
+      },
     };
+  }
+
+  /**
+   * Sets the G1000's fuel totalizer, its MFD's fuel computer, which GAL
+   * REM and GAL USED show, to gallons remaining, as its FUEL REM softkeys
+   * do, which counts the fuel used from 0 again: it starts at the fuel
+   * the aircraft holds as the MFD starts, and takes each drop of it
+   * since for fuel used, a load's too, but no rise. Synced, as from
+   * another instrument, and not cached, so that an instrument started
+   * later doesn't take it again.
+   * @param {EventBus} bus
+   * @param {number} gallons
+   */
+  function g1000Totalizer(bus, gallons) {
+    bus.pub(
+      "fuel_adjustment",
+      { direction: "set", amount: gallons },
+      true,
+      false,
+    );
+  }
+
+  /**
+   * Sets the fuel totalizer of the G3000, in its MFD, or of the G3X
+   * Touch, to gallons remaining, by the command their own pages send it,
+   * which counts the fuel used from 0 again: theirs starts at none, and
+   * the G3000's again with each power-on of its avionics. Only the
+   * totalizer: the G3000's fuel on board for its weights, a setting of
+   * its own, stays as it is. Synced and not cached, as g1000Totalizer.
+   * @param {EventBus} bus
+   * @param {number} gallons
+   */
+  function garminTotalizer(bus, gallons) {
+    bus.pub("fuel_totalizer_set_remaining", gallons, true, false);
+  }
+
+  /**
+   * The usable fuel the aircraft holds, in gallons, the framework's
+   * fuel_usable_total, by which the G3000's FOB SYNC sets its totalizer
+   * and the G3X Touch counts its fuel on board: FUEL TOTAL QUANTITY less
+   * UNUSABLE FUEL TOTAL QUANTITY, but in the sim's new fuel system,
+   * whose total is usable already.
+   */
+  function usableFuel() {
+    const total = fuelTotal();
+    if (SimVar.GetSimVarValue("NEW FUEL SYSTEM", "bool")) {
+      return total;
+    }
+    const unusable =
+      Number(
+        SimVar.GetSimVarValue("UNUSABLE FUEL TOTAL QUANTITY", "gallons"),
+      ) || 0;
+    return Math.max(total - unusable, 0);
   }
 
   /**

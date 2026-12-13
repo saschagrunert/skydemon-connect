@@ -981,12 +981,14 @@
 
   /**
    * What putting plan into the aircraft did, read back from it:
-   * { parts, ok }, parts what it holds now, as plain text. Some aircraft
-   * keep their own fuel or payload and take none.
+   * { parts, ok, fuel }, parts what it holds now, as plain text, fuel
+   * whether its tanks hold plan's fuel as set. Some aircraft keep their
+   * own fuel or payload and take none.
    */
   function loadedParts(plan) {
     const out = [];
     let ok = true;
+    let fuelTaken = false;
 
     if (plan.fuel) {
       let held = 0;
@@ -998,7 +1000,8 @@
       // In the unit the route shows fuel in, as planned.
       const fuel = (gallons) =>
         fuelText(gallons, plan.fuel.shown, plan.fuel.lbsPerGallon, true);
-      if (Math.abs(held - set) > FUEL_TOLERANCE_GAL) {
+      fuelTaken = Math.abs(held - set) <= FUEL_TOLERANCE_GAL;
+      if (!fuelTaken) {
         ok = false;
         out.push(
           "the aircraft holds " +
@@ -1074,6 +1077,6 @@
           othersText(plan.others),
       );
     }
-    return { parts: out, ok };
+    return { parts: out, ok, fuel: fuelTaken };
   }
   // ---- end shared: loads ----

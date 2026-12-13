@@ -7369,6 +7369,271 @@ test("cockpit set-up: full tanks that hold SkyDemon's fuel less its unusable are
   );
 });
 
+/**
+ * withCockpit's G1000, values besides, its tanks holding gallons each,
+ * FUEL TOTAL QUANTITY theirs together, as the sim's, and its binder's
+ * event bus recording what is published on it, [topic, data, sync,
+ * cached], in g.published.
+ */
+async function withTotalizer(gallons, values, opts) {
+  const g = await withCockpit(
+    Object.assign(
+      {
+        "FUEL TANK LEFT MAIN QUANTITY": gallons,
+        "FUEL TANK RIGHT MAIN QUANTITY": gallons,
+      },
+      values,
+    ),
+    opts,
+  );
+  Object.defineProperty(g.sim, "FUEL TOTAL QUANTITY", {
+    get: () =>
+      g.sim["FUEL TANK LEFT MAIN QUANTITY"] +
+      g.sim["FUEL TANK RIGHT MAIN QUANTITY"],
+  });
+  const published = [];
+  g.p.binder.bus = {
+    pub: (topic, data, sync, cached) =>
+      published.push([topic, plain(data), sync, cached]),
+  };
+  return Object.assign(g, { published });
+}
+
+/** What sets the G1000's fuel computer to gallons remaining, published. */
+function fuelSet(gallons) {
+  return [
+    "fuel_adjustment",
+    { direction: "set", amount: gallons },
+    true,
+    false,
+  ];
+}
+
+test("cockpit set-up: the fuel loaded and taken sets the G1000's fuel totalizer to all the tanks hold, once", async () => {
+  // 30 gal before, 20 gal loaded: the G1000 would take 10 gal for used.
+  // All of it, the unusable too, as its fuel computer starts at.
+  const g = await withTotalizer(
+    15,
+    { "UNUSABLE FUEL TOTAL QUANTITY": 1 },
+    { timers: [2000, 10000, 50000] },
+  );
+  await pollFor(g, NAV_ROUTE);
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  assert.deepEqual(setupLines(g).slice(-3), [
+    "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+    "G1000 fuel totalizer set to 75.7 L (20.0 gal): the fuel on board",
+    "QNH not set: no altimeter in the sim",
+  ]);
+  // Folded into LOAD on the MFD.
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD",
+  );
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: G1000 fuel totalizer set to 75.7 L (20.0 gal): the fuel on board",
+    ),
+  );
+  assert.deepEqual(g.scope.logged.error, []);
+  // Neither read again, the late one of the frequencies too, sets it.
+  await g.p.setup.latest.later;
+  await settle();
+  assert.deepEqual(g.published, [fuelSet(20)]);
+  // Nor a save again, which loads none.
+  await pollFor(
+    g,
+    Object.assign({}, NAV_ROUTE, {
+      id: "n1",
+      savedAt: NAV_ROUTE.savedAt + 60000,
+      loads: [{ name: "Fuel", fuel: true, amount: 30 * 3.785411784 }],
+    }),
+  );
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.deepEqual(g.published, [fuelSet(20)]);
+
+  // Loaded again in a new flight, from the 20 gal left: set again, in
+  // the unit the route shows fuel in.
+  g.p.newFlight();
+  askNow(g.p);
+  ownLoad(g.scope, g.p);
+  await pollFor(
+    g,
+    Object.assign({}, NAV_ROUTE, {
+      id: "n2",
+      fuelShown: "USG",
+      loads: [{ name: "Fuel", fuel: true, amount: 30 * 3.785411784 }],
+    }),
+  );
+  assert.deepEqual(g.published, [fuelSet(20), fuelSet(30)]);
+  assert.ok(
+    setupLines(g).includes(
+      "G1000 fuel totalizer set to 30.0 gal: the fuel on board",
+    ),
+    setupLines(g).join("\n"),
+  );
+});
+
+test("cockpit set-up: the G1000's fuel totalizer is set also where the tanks held the fuel already, to what they hold as read back", async () => {
+  // Held already, e.g. after the EFB app's Load, which the G1000 may
+  // have counted as fuel used: set all the same.
+  const held = await withTotalizer(10);
+  await pollFor(held, NAV_ROUTE);
+  assert.match(held.scope.screen.textContent, /, LOAD$/);
+  assert.deepEqual(held.published, [fuelSet(20)]);
+  assert.ok(
+    setupLines(held).includes(
+      "G1000 fuel totalizer set to 75.7 L (20.0 gal): the fuel on board",
+    ),
+  );
+
+  // Tanks that take a little less than set, within the tolerance: what
+  // they hold, not what was planned.
+  const less = await withTotalizer(15);
+  for (const tank of [
+    "FUEL TANK LEFT MAIN QUANTITY",
+    "FUEL TANK RIGHT MAIN QUANTITY",
+  ]) {
+    let v = 15;
+    Object.defineProperty(less.sim, tank, {
+      get: () => v,
+      set: (x) => {
+        v = x - 0.05;
+      },
+    });
+  }
+  await pollFor(less, NAV_ROUTE);
+  assert.match(less.scope.screen.textContent, /, LOAD$/);
+  assert.equal(less.published.length, 1);
+  assert.ok(Math.abs(less.published[0][1].amount - 19.9) < 1e-9);
+  assert.ok(
+    setupLines(less).includes(
+      "G1000 fuel totalizer set to 75.3 L (19.9 gal): the fuel on board",
+    ),
+    setupLines(less).join("\n"),
+  );
+});
+
+test("cockpit set-up: SkyDemon's fuel over what the tanks hold sets the fuel totalizer to what they hold, LOAD not taken", async () => {
+  const g = await withTotalizer(15);
+  await pollFor(
+    g,
+    Object.assign({}, NAV_ROUTE, {
+      fuelShown: "USG",
+      loads: [{ name: "Fuel", fuel: true, amount: 45 * 3.785411784 }],
+    }),
+  );
+  assert.match(g.scope.screen.textContent, /; not taken: LOAD$/);
+  assert.ok(
+    setupLines(g).includes(
+      "Fuel and payload only partly loaded: fuel 40.0 gal, all its tanks hold, not the 45.0 gal planned",
+    ),
+    setupLines(g).join("\n"),
+  );
+  assert.deepEqual(g.published, [fuelSet(40)]);
+  assert.ok(
+    setupLines(g).includes(
+      "G1000 fuel totalizer set to 40.0 gal: the fuel on board",
+    ),
+  );
+});
+
+test("cockpit set-up: one started over, or whose flight was left, before its read back sets no fuel totalizer", async () => {
+  /** @type {() => void} */
+  let readBack = () => {};
+  const clock = {
+    setTimeout: (fn, ms) => {
+      if (ms === 2000) {
+        readBack = fn;
+      }
+      return null;
+    },
+    clearTimeout: () => {},
+  };
+  for (const [why, end] of [
+    ["started over", (g) => g.p.setup.startOver()],
+    ["flight left", (g) => g.p.newFlight()],
+  ]) {
+    const g = await withTotalizer(15, {}, { clock });
+    await pollFor(g, NAV_ROUTE);
+    // Its load went in, the read back to come.
+    assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10, why);
+    end(g);
+    readBack();
+    await settle();
+    assert.deepEqual(g.published, [], why);
+    assert.ok(
+      !g.scope.logged.log.some((l) => l.includes("fuel totalizer")),
+      why,
+    );
+  }
+});
+
+test("cockpit set-up: no fuel totalizer set where the fuel wasn't loaded or wasn't taken", async () => {
+  const none = (g, why) => {
+    assert.deepEqual(g.published, [], why);
+    assert.ok(!setupLines(g).some((l) => l.includes("fuel totalizer")), why);
+  };
+  // Not loaded.
+  for (const [values, route, why] of [
+    [{ "BRAKE PARKING POSITION": 0 }, NAV_ROUTE, "the parking brake is off"],
+    [{ "ENG COMBUSTION:1": 1 }, NAV_ROUTE, "the engines run"],
+    [{}, Object.assign({}, NAV_ROUTE, { loads: [] }), "none in the route"],
+    [
+      {},
+      Object.assign({}, NAV_ROUTE, {
+        loads: [{ name: "Pilot & passenger", fuel: false, amount: 160 }],
+      }),
+      "payload only",
+    ],
+  ]) {
+    const g = await withTotalizer(15, values);
+    await pollFor(g, route);
+    none(g, why);
+  }
+
+  // Not taken: the aircraft keeps its own fuel.
+  const own = await withTotalizer(15);
+  Object.defineProperty(own.sim, "FUEL TANK LEFT MAIN QUANTITY", {
+    get: () => 15,
+    set: () => {},
+  });
+  await pollFor(own, NAV_ROUTE);
+  assert.match(own.scope.screen.textContent, /; not taken: LOAD$/);
+  none(own, "not taken");
+
+  // The payload not taken, the fuel taken: set all the same.
+  const payload = await withTotalizer(15);
+  Object.defineProperty(payload.sim, "PAYLOAD STATION WEIGHT:1", {
+    get: () => 0,
+    set: () => {},
+  });
+  await pollFor(payload, NAV_ROUTE);
+  assert.match(payload.scope.screen.textContent, /; not taken: LOAD$/);
+  assert.deepEqual(payload.published, [fuelSet(20)]);
+});
+
+test("cockpit set-up: no fuel totalizer without the binder's event bus; one that fails is said and logged", async () => {
+  const bare = await withCockpit();
+  assert.equal(bare.p.fuelTotalizer(), null);
+  await pollFor(bare, NAV_ROUTE);
+  assert.ok(!setupLines(bare).some((l) => l.includes("fuel totalizer")));
+
+  const g = await withTotalizer(15);
+  g.p.binder.bus = {
+    pub: () => {
+      throw new Error("no bus");
+    },
+  };
+  await pollFor(g, NAV_ROUTE);
+  const line = "G1000 fuel totalizer not set: no bus";
+  assert.ok(setupLines(g).includes(line), setupLines(g).join("\n"));
+  assert.deepEqual(g.scope.logged.error, [
+    "[SkyDemonConnect] cockpit set-up: " + line,
+  ]);
+  // Not the aircraft's: the MFD's line is as without.
+  assert.match(g.scope.screen.textContent, /, LOAD$/);
+});
+
 test("cockpit set-up: what the aircraft doesn't take is said as a warning, what changed meanwhile only in its line", async () => {
   let readBack = () => {};
   const clock = {
