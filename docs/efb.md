@@ -597,7 +597,14 @@ for it, once a flight, and anew with each tap on the EFB app's
      departure not set: no airport at the route's start in the sim: none
      within 1 NM of it, nor EDDP by its code".
 3. **NAV and ADF:** NAV1's standby frequency to the route's first VOR,
-   NAV2's to its second, and the ADF's standby to its first NDB.
+   NAV2's to its second, and the ADF's standby to its first NDB. Without
+   a VOR to tune, the NAV line says why of the route's radio aids, two
+   and how many more, by their number from the departure, as the log
+   counts them: e.g. "NAV not set: point 12 RDG: loaded as a user
+   waypoint", where MSFS's search found no VOR or NDB there, didn't
+   answer, or found the same as for the point before; "point 12 RDG: a
+   TACAN, no VOR", also a DME or an ILS; "point 12 RDG: no frequency".
+   A route without such a radio aid has "no VOR on the route".
 4. **Heading and course:** the heading bug, with an autopilot, and the
    course (CRS or OBS) of NAV1, and of NAV2 where there is one, to the
    first leg's magnetic course: its true course less MSFS's magnetic

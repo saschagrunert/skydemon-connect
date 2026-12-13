@@ -9749,6 +9749,33 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
   assert.equal(all.length, 14);
 });
 
+test("Sender: without a VOR to tune, the set-up's line says why of each radio aid", async () => {
+  // INN with no frequency in the sim, LEG not there: a user waypoint by
+  // SkyDemonConnect's name. The points after the first are those of the
+  // EFB's lookup, the destination too.
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, {
+      points: NAV_ROUTE.points.map((p, i) =>
+        i === 3 ? Object.assign({}, p, { ident: "LEG" }) : p,
+      ),
+    }),
+    facilities: NAV_FACILITIES.filter((f) => !/LEG/.test(f.icao)).map((f) =>
+      /INN/.test(f.icao) ? Object.assign({}, f, { freqMHz: 0 }) : f,
+    ),
+  };
+  const { s, all } = cockpitSender(box);
+  await poll(s);
+  assert.ok(!all.some(([event]) => /^K:NAV\d_STBY/.test(event)));
+  assert.ok(
+    s.setupLines
+      .get()
+      .includes(
+        "NAV not set: point 2 INN: no frequency; point 4 LEG: loaded as a user waypoint",
+      ),
+    s.setupLines.get().join("\n"),
+  );
+});
+
 test("Sender: at a Tower with POZNAN INFORMATION, a FIS, for the area beyond it, as EPZG, the set-up tunes COM1 to both and COM2 to guard", async () => {
   // EPZG's frequencies in MSFS, as its log lists them: "Tower ZIELONA
   // GORA 118.755, Unicom POZNAN INFORMATION 126.300"; the FIS on

@@ -16,11 +16,11 @@ import (
 )
 
 // testFix is a fix as a list has it: its ident and region, as many bytes
-// as given, its position and, for a VOR, its Flags.
+// as given, its position and, for a VOR, its Flags and frequency in Hz.
 type testFix struct {
 	ident, region string
 	lat, lon      float64
-	flags         uint32
+	flags, hz     uint32
 }
 
 // msgFixes is a packet of the list recv, e.g. recvWaypointList, entry of
@@ -41,7 +41,9 @@ func msgFixes(recv, request, entry, outOf uint32, identLen, tail int, fixes ...t
 
 		end := make([]byte, tail)
 		if tail == vorTail {
-			// After fMagVar and fFrequency, as SimConnect.h has it.
+			// fFrequency after fMagVar, and Flags after them, as
+			// SimConnect.h has it.
+			binary.LittleEndian.PutUint32(end[4:], f.hz)
 			binary.LittleEndian.PutUint32(end[8:], f.flags)
 		}
 
@@ -113,11 +115,26 @@ func TestFixLists(t *testing.T) {
 	vors.ask(time.Now())
 
 	got := vors.add(msgFixes(recvVORList, vorsRequestID, 0, 1, 9, vorTail,
-		testFix{ident: "TST", region: "XX", lat: 50, lon: 7, flags: 1 | 8},
+		testFix{ident: "TST", region: "XX", lat: 50, lon: 7, flags: 1 | 8, hz: 114_700_000},
 		testFix{ident: "ITST", region: "XX", lat: 50, lon: 7.1, flags: 1 | vorLocalizer | 4},
+		testFix{ident: "DMA", region: "XX", lat: 50, lon: 7.2, flags: 8, hz: 112_300_000},
+		testFix{ident: "NON", region: "XX", lat: 50, lon: 7.3},
 	), time.Now())
-	if !slices.Equal(fixesText(got), []string{"VOR TST XX 50 7"}) || vors.size != 80 {
+
+	wantVORs := []string{"VOR TST XX 50 7", "VOR DMA XX 50 7.2", "VOR NON XX 50 7.3"}
+	if !slices.Equal(fixesText(got), wantVORs) || vors.size != 80 {
 		t.Errorf("VORs %q, element size %d", fixesText(got), vors.size)
+	}
+
+	// What each sends, by its Flags, and its frequency.
+	stations := make([]string, 0, len(got))
+	for _, f := range got {
+		stations = append(stations, f.Station()+" "+f.Radio())
+	}
+
+	wantStations := []string{"VOR 114.70 MHz", "DME 112.30 MHz", "VOR no signal"}
+	if !slices.Equal(stations, wantStations) {
+		t.Errorf("stations %q, want %q", stations, wantStations)
 	}
 
 	var ndbs listState[simfixes.Fix, ndbKind]

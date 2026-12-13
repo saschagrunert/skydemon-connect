@@ -216,11 +216,21 @@ func TestNamesLog(t *testing.T) {
 		t.Fatal("no fix")
 	}
 
-	n, out := namerOf(t, umveg, fix(t, simfixes.VOR, "TST", 48, 11))
+	// A VOR as the sim's list gives it, with its frequency, a DME alone,
+	// and one of a file, without.
+	rdg := fix(t, simfixes.VOR, "RDG", 49, 11)
+	rdg.SetSignal(simfixes.SignalNAV|simfixes.SignalDME, 114_700_000)
+
+	dme := fix(t, simfixes.VOR, "DMA", 50, 11)
+	dme.SetSignal(simfixes.SignalDME, 112_300_000)
+
+	n, out := namerOf(t, umveg, fix(t, simfixes.VOR, "TST", 48, 11), rdg, dme)
 	points := []route.Point{
 		{Lat: 47, Lon: 11, Type: "Aerodrome", Aerodrome: true},
 		{Lat: 47.2, Lon: 11.9, Type: "ReportingPoint"},
 		{Lat: 48, Lon: 11, Type: "RadioAid"},
+		{Lat: 49, Lon: 11, Type: "RadioAid"},
+		{Lat: 50, Lon: 11, Type: "RadioAid"},
 	}
 
 	n.Kept(points)
@@ -228,7 +238,9 @@ func TestNamesLog(t *testing.T) {
 
 	want := `route: point 2 (ReportingPoint) is the sim's waypoint "TESTA" (LO), 12 m away
 route: point 3 (RadioAid) is the sim's VOR "TST" (XX), 0 m away
-route: names of 2 of 3 points from the sim's waypoints, VORs and NDBs
+route: point 4 (RadioAid) is the sim's VOR "RDG" (XX), 114.70 MHz, 0 m away
+route: point 5 (RadioAid) is the sim's DME "DMA" (XX), 112.30 MHz, 0 m away
+route: names of 4 of 5 points from the sim's waypoints, VORs and NDBs
 `
 	if out.String() != want {
 		t.Errorf("log %q, want %q", out.String(), want)

@@ -7,6 +7,7 @@
 package simfixes
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -54,15 +55,39 @@ const (
 	// unitsPerDegree: positions are kept in tenths of a microdegree, a
 	// centimetre, which int32 holds to 214°.
 	unitsPerDegree = 1e7
+	// hzPerTensKHz and tensKHzPerMHz convert a VOR's frequency, kept in
+	// tens of kHz.
+	hzPerTensKHz  = 10000
+	tensKHzPerMHz = 100
 )
 
-// Fix is a waypoint, VOR or NDB of the sim's, in 16 bytes: its position,
-// its ident, NUL-padded, its ICAO region and its kind.
+// Signal is what a VOR of the sim's sends, as SimConnect's list says:
+// the VOR's own, which the NAV radios tune, a DME's, both or neither.
+type Signal uint8
+
+const (
+	// SignalNAV is a VOR's signal, which the NAV radios tune.
+	SignalNAV Signal = 1 << iota
+	// SignalDME is a DME's.
+	SignalDME
+	// signalKnown marks a Signal the list gave, also one of neither.
+	signalKnown
+)
+
+// Fix is a waypoint, VOR or NDB of the sim's, in 20 bytes: its position,
+// its ident, NUL-padded, its ICAO region and its kind, and of a VOR what
+// it sends and its frequency, see SetSignal.
 type Fix struct {
 	lat, lon int32
 	ident    [MaxIdent]byte
 	region   [regionLen]byte
 	kind     Kind
+	// signal is a VOR's, as the sim's list says: none known of a VOR of
+	// a file, which keeps neither, nor of the other kinds.
+	signal Signal
+	// tensKHz is a VOR's frequency in tens of kHz, e.g. 11470 for 114.70
+	// MHz, 0 where unknown.
+	tensKHz uint16
 }
 
 // New is the fix of kind, ident, region and position, and whether it can
@@ -83,11 +108,56 @@ func New(kind Kind, id, region string, lat, lon float64) (Fix, bool) {
 	return f, true
 }
 
+// SetSignal sets what f, a VOR, sends, signal, on freqHz, its frequency
+// in Hz, as the sim's list says; one of more than 655.35 MHz, rounded to
+// tens of kHz, is none. Of another kind, f stays as it is.
+func (f *Fix) SetSignal(signal Signal, freqHz uint32) {
+	if f.kind != VOR {
+		return
+	}
+
+	f.signal = signal | signalKnown
+
+	f.tensKHz = 0
+	if tens := (uint64(freqHz) + hzPerTensKHz/2) / hzPerTensKHz; tens <= math.MaxUint16 {
+		f.tensKHz = uint16(tens)
+	}
+}
+
 // units is v in tenths of a microdegree.
 func units(v float64) int32 { return int32(math.Round(v * unitsPerDegree)) }
 
 // Kind is f's kind.
 func (f *Fix) Kind() Kind { return f.kind }
+
+// Station is what f is, as the log names it: of a VOR whose signal is
+// known, "DME" for a DME without a VOR's signal, else its kind's name,
+// e.g. "VOR".
+func (f *Fix) Station() string {
+	if f.signal&signalKnown != 0 && f.signal&SignalNAV == 0 && f.signal&SignalDME != 0 {
+		return "DME"
+	}
+
+	return f.kind.String()
+}
+
+// Radio is what the log says of f's signal and frequency, e.g. "114.70
+// MHz", or "no signal, 114.70 MHz" of a VOR that sends neither a VOR's
+// nor a DME's; "" where unknown.
+func (f *Fix) Radio() string {
+	var parts []string
+
+	if f.signal&signalKnown != 0 && f.signal&(SignalNAV|SignalDME) == 0 {
+		parts = append(parts, "no signal")
+	}
+
+	if f.tensKHz > 0 {
+		parts = append(parts, fmt.Sprintf("%d.%02d MHz", f.tensKHz/tensKHzPerMHz,
+			f.tensKHz%tensKHzPerMHz))
+	}
+
+	return strings.Join(parts, ", ")
+}
 
 // Ident is f's ident, e.g. UMVEG.
 func (f *Fix) Ident() string { return strings.TrimRight(string(f.ident[:]), "\x00") }

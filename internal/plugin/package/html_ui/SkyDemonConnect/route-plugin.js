@@ -2061,6 +2061,17 @@
     "VFR",
   ];
 
+  /** The bits of the values that names have in values, an SDK's enum. */
+  function flagsOf(values, names) {
+    let mask = 0;
+    for (const name of names) {
+      if (typeof values[name] === "number") {
+        mask |= 1 << values[name];
+      }
+    }
+    return mask;
+  }
+
   // Whether a filter that failed was logged: once is enough.
   let filterFailed = false;
 
@@ -2074,20 +2085,55 @@
     if (!types || typeof session.setIntersectionFilter !== "function") {
       return;
     }
-    let mask = 0;
-    for (const name of INTERSECTION_TYPES) {
-      if (typeof types[name] === "number") {
-        mask |= 1 << types[name];
-      }
-    }
     try {
-      session.setIntersectionFilter(mask, true);
+      session.setIntersectionFilter(flagsOf(types, INTERSECTION_TYPES), true);
     } catch (e) {
       if (!filterFailed) {
         filterFailed = true;
         console.error(
           "[SkyDemonConnect] no waypoint filter, RNAV and VFR waypoints " +
             "may be missed: " +
+            errorText(e),
+        );
+      }
+    }
+  }
+
+  // The VOR classes and types a search finds: those of the SDK's own
+  // filter, NearestVorSearchSession.Defaults, and Unknown, which it leaves
+  // out, so that a radio aid on a VOR of either isn't left a user
+  // waypoint; the SDK sets no filter on a new session, so what the sim's
+  // search finds without one it doesn't say. Not an ILS or a VOT, which
+  // is no radio aid of SkyDemon's. A DME alone and a TACAN, as before:
+  // the cockpit set-up says why it doesn't tune them, see vorMiss.
+  const VOR_CLASSES = ["Unknown", "Terminal", "LowAlt", "HighAlt"];
+  const VOR_TYPES = ["Unknown", "VOR", "VORDME", "DME", "TACAN", "VORTAC"];
+
+  // Whether a VOR filter that failed was logged: once is enough.
+  let vorFilterFailed = false;
+
+  /**
+   * Lets a VOR search session find the VOR_CLASSES and VOR_TYPES the SDK
+   * names. A session without the filter, of an older SDK, or whose filter
+   * throws, searches without one.
+   */
+  function allVors(session) {
+    const classes = sdk.VorClass;
+    const types = sdk.VorType;
+    if (!classes || !types || typeof session.setVorFilter !== "function") {
+      return;
+    }
+    try {
+      session.setVorFilter(
+        flagsOf(classes, VOR_CLASSES),
+        flagsOf(types, VOR_TYPES),
+      );
+    } catch (e) {
+      if (!vorFilterFailed) {
+        vorFilterFailed = true;
+        console.error(
+          "[SkyDemonConnect] no VOR filter, VORs of an unknown class or " +
+            "type may be missed: " +
             errorText(e),
         );
       }
@@ -2119,6 +2165,8 @@
       };
       if (searchType === sdk.FacilitySearchType.Intersection) {
         allIntersections(search.session);
+      } else if (searchType === sdk.FacilitySearchType.Vor) {
+        allVors(search.session);
       }
       if (started === searchGeneration) {
         searches.set(searchType, search);
@@ -4676,8 +4724,13 @@
     return v ? String(v.type) : String((fac && fac.icao) || "").charAt(0);
   }
 
-  // The VorTypes without a VOR to tune: a DME alone, a TACAN and an ILS.
-  const NO_VOR_TYPES = [3, 4, 6];
+  // The VorTypes without a VOR to tune, by what they are: a DME alone, a
+  // TACAN and an ILS.
+  const NO_VOR_TYPES = new Map([
+    [3, "a DME"],
+    [4, "a TACAN"],
+    [6, "an ILS"],
+  ]);
 
   /**
    * Whether fac, the facility of a route's point, is a VOR the NAV radios
@@ -4689,7 +4742,83 @@
       icaoType(fac) === "V" &&
       f >= NAV_MIN_MHZ &&
       f < NAV_MAX_MHZ &&
-      !NO_VOR_TYPES.includes(fac.type)
+      !NO_VOR_TYPES.has(fac.type)
+    );
+  }
+
+  /**
+   * Why the route's point p, its nth, a radio aid, gives the NAV radios
+   * no VOR, fac the sim's facility of it, null for none, e.g. as the
+   * sim's search found no VOR or NDB there, or didn't answer: "point 12
+   * RDG: " and "loaded as a user waypoint", "a TACAN, no VOR", "no
+   * frequency" or "frequency 114700, not a NAV one", as read, to 3
+   * decimals; "" for a VOR to tune,
+   * or an NDB, which is the ADF's. n counts from 1, as SkyDemonConnect's
+   * log does, from the departure; the plugin's own console log counts
+   * from 0, see nearestFix. The point is named by the sim's ident, else
+   * by its own name, if any.
+   * @param {ServerPoint} p
+   */
+  function vorMiss(p, n, fac) {
+    const type = fac ? icaoType(fac) : "U";
+    if (type === "N" || tunableVor(fac)) {
+      return "";
+    }
+    const id = type === "V" ? ident(fac) : p.ident;
+    const point = "point " + n + (id ? " " + id : "") + ": ";
+    if (!fac) {
+      return point + "loaded as a user waypoint";
+    }
+    // A radio aid's facility is a VOR or an NDB: another type would be
+    // icaoType's misreading of it, said as the type it read.
+    if (type !== "V") {
+      return point + "no VOR (ICAO type " + JSON.stringify(type) + ")";
+    }
+    if (NO_VOR_TYPES.has(fac.type)) {
+      return point + NO_VOR_TYPES.get(fac.type) + ", no VOR";
+    }
+    const f = Number(fac.freqMHz);
+    return Number.isFinite(f) && f > 0
+      ? point + "frequency " + Number(f.toFixed(3)) + ", not a NAV one"
+      : point + "no frequency";
+  }
+
+  // How many radio aids noVorText tells of, the line kept short: the
+  // set-up's text for SkyDemonConnect ends at the first line that
+  // doesn't fit, see setupDoneText.
+  const NO_VOR_MAX = 2;
+
+  /**
+   * Why route has no VOR the NAV radios tune, fixes the sim's facilities
+   * of its points after the first, see SetupFor: why each of its radio
+   * aids after the first gives none, see vorMiss, up to NO_VOR_MAX of
+   * them, and how many more, else "no VOR on the route".
+   * @param {ServerRoute} route
+   * @param {any[]} fixes
+   */
+  function noVorText(route, fixes) {
+    const why = [];
+    route.points.forEach((p, i) => {
+      // The route plugin's fixes end before an airport at the end.
+      if (
+        i === 0 ||
+        i > fixes.length ||
+        String(p.type || "").toLowerCase() !== "radioaid"
+      ) {
+        return;
+      }
+      const miss = vorMiss(p, i + 1, fixes[i - 1]);
+      if (miss) {
+        why.push(miss);
+      }
+    });
+    if (why.length === 0) {
+      return "no VOR on the route";
+    }
+    const more = why.length - NO_VOR_MAX;
+    return (
+      why.slice(0, NO_VOR_MAX).join("; ") +
+      (more > 0 ? "; and " + count(more, "more radio aid") : "")
     );
   }
 
@@ -8525,7 +8654,7 @@
   function navaidSteps(w, steps, skipped) {
     const { vors, ndbs } = routeNavaids(w.fixes);
     if (vors.length === 0) {
-      skipped.push("NAV not set: no VOR on the route");
+      skipped.push("NAV not set: " + noVorText(w.route, w.fixes));
     }
     vors.slice(0, 2).forEach((fac, i) => {
       const n = i + 1;

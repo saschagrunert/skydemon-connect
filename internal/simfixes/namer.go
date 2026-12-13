@@ -429,8 +429,13 @@ func (n *Namer) logNames(points []route.Point, matched []*found, twins []*Fix) {
 			region = " (" + r + ")"
 		}
 
-		n.log.Printf("route: point %d (%s) is the sim's %s %q%s, %.0f m away",
-			i+1, points[i].Type, f.fix.Kind(), f.fix.Ident(), region, f.m)
+		radio := f.fix.Radio()
+		if radio != "" {
+			radio = ", " + radio
+		}
+
+		n.log.Printf("route: point %d (%s) is the sim's %s %q%s%s, %.0f m away",
+			i+1, points[i].Type, f.fix.Station(), f.fix.Ident(), region, radio, f.m)
 	}
 
 	if named > 0 {

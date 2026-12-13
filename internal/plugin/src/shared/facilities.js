@@ -166,6 +166,17 @@
     "VFR",
   ];
 
+  /** The bits of the values that names have in values, an SDK's enum. */
+  function flagsOf(values, names) {
+    let mask = 0;
+    for (const name of names) {
+      if (typeof values[name] === "number") {
+        mask |= 1 << values[name];
+      }
+    }
+    return mask;
+  }
+
   // Whether a filter that failed was logged: once is enough.
   let filterFailed = false;
 
@@ -179,20 +190,55 @@
     if (!types || typeof session.setIntersectionFilter !== "function") {
       return;
     }
-    let mask = 0;
-    for (const name of INTERSECTION_TYPES) {
-      if (typeof types[name] === "number") {
-        mask |= 1 << types[name];
-      }
-    }
     try {
-      session.setIntersectionFilter(mask, true);
+      session.setIntersectionFilter(flagsOf(types, INTERSECTION_TYPES), true);
     } catch (e) {
       if (!filterFailed) {
         filterFailed = true;
         console.error(
           "[SkyDemonConnect] no waypoint filter, RNAV and VFR waypoints " +
             "may be missed: " +
+            errorText(e),
+        );
+      }
+    }
+  }
+
+  // The VOR classes and types a search finds: those of the SDK's own
+  // filter, NearestVorSearchSession.Defaults, and Unknown, which it leaves
+  // out, so that a radio aid on a VOR of either isn't left a user
+  // waypoint; the SDK sets no filter on a new session, so what the sim's
+  // search finds without one it doesn't say. Not an ILS or a VOT, which
+  // is no radio aid of SkyDemon's. A DME alone and a TACAN, as before:
+  // the cockpit set-up says why it doesn't tune them, see vorMiss.
+  const VOR_CLASSES = ["Unknown", "Terminal", "LowAlt", "HighAlt"];
+  const VOR_TYPES = ["Unknown", "VOR", "VORDME", "DME", "TACAN", "VORTAC"];
+
+  // Whether a VOR filter that failed was logged: once is enough.
+  let vorFilterFailed = false;
+
+  /**
+   * Lets a VOR search session find the VOR_CLASSES and VOR_TYPES the SDK
+   * names. A session without the filter, of an older SDK, or whose filter
+   * throws, searches without one.
+   */
+  function allVors(session) {
+    const classes = sdk.VorClass;
+    const types = sdk.VorType;
+    if (!classes || !types || typeof session.setVorFilter !== "function") {
+      return;
+    }
+    try {
+      session.setVorFilter(
+        flagsOf(classes, VOR_CLASSES),
+        flagsOf(types, VOR_TYPES),
+      );
+    } catch (e) {
+      if (!vorFilterFailed) {
+        vorFilterFailed = true;
+        console.error(
+          "[SkyDemonConnect] no VOR filter, VORs of an unknown class or " +
+            "type may be missed: " +
             errorText(e),
         );
       }
@@ -224,6 +270,8 @@
       };
       if (searchType === sdk.FacilitySearchType.Intersection) {
         allIntersections(search.session);
+      } else if (searchType === sdk.FacilitySearchType.Vor) {
+        allVors(search.session);
       }
       if (started === searchGeneration) {
         searches.set(searchType, search);

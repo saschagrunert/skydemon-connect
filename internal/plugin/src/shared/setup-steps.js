@@ -967,7 +967,7 @@
   function navaidSteps(w, steps, skipped) {
     const { vors, ndbs } = routeNavaids(w.fixes);
     if (vors.length === 0) {
-      skipped.push("NAV not set: no VOR on the route");
+      skipped.push("NAV not set: " + noVorText(w.route, w.fixes));
     }
     vors.slice(0, 2).forEach((fac, i) => {
       const n = i + 1;
