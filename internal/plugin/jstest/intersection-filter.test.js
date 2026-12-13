@@ -29,14 +29,40 @@ const DEFAULT_MASK =
   (1 << TYPES.IAF) |
   (1 << TYPES.FAF);
 
-/** The framework's parts the lookups use, with types as IntersectionType. */
-function frameworkParts(types) {
+// The SDK's VorClass and VorType, as msfs-sdk 2.3 has them.
+const VOR_CLASS = {
+  Unknown: 0,
+  Terminal: 1,
+  LowAlt: 2,
+  HighAlt: 3,
+  ILS: 4,
+  VOT: 5,
+};
+const VOR_TYPE = {
+  Unknown: 0,
+  VOR: 1,
+  VORDME: 2,
+  DME: 3,
+  TACAN: 4,
+  VORTAC: 5,
+  ILS: 6,
+  VOT: 7,
+};
+
+/**
+ * The framework's parts the lookups use, with types as IntersectionType,
+ * and vors as VorClass and VorType, [VOR_CLASS, VOR_TYPE] unless given.
+ */
+function frameworkParts(types, vors = [VOR_CLASS, VOR_TYPE]) {
   const parts = {
     FacilitySearchType: { Airport: "A", Intersection: "W", Vor: "V", Ndb: "N" },
     FacilityType: { Airport: "A", Intersection: "W", VOR: "V", NDB: "N" },
   };
   if (types) {
     parts.IntersectionType = types;
+  }
+  if (vors) {
+    [parts.VorClass, parts.VorType] = vors;
   }
   return parts;
 }
@@ -45,7 +71,7 @@ function frameworkParts(types) {
  * The G1000 plugin's scope, with types as the SDK's IntersectionType,
  * logging to con.
  */
-function g1000(types, con) {
+function g1000(types, con, vors) {
   return load(
     "SkyDemonConnect/route-plugin.js",
     {
@@ -53,7 +79,7 @@ function g1000(types, con) {
       SimVar: simVar({}),
       msfssdk: Object.assign(
         { registerPlugin: () => {}, AvionicsPlugin: class {} },
-        frameworkParts(types),
+        frameworkParts(types, vors),
       ),
       garminsdk: {},
     },
@@ -62,7 +88,7 @@ function g1000(types, con) {
 }
 
 /** The EFB app's scope, with types as the SDK's IntersectionType. */
-function efb(types, con) {
+function efb(types, con, vors) {
   const Subject = {
     create: (v) => ({ get: () => v, set: () => {}, sub: () => ({}) }),
   };
@@ -78,7 +104,7 @@ function efb(types, con) {
           FacilityLoader: class {},
           FacilityRepository: { getRepository: () => ({}) },
         },
-        frameworkParts(types),
+        frameworkParts(types, vors),
       ),
       EFB_API: { use: () => {} },
     },
@@ -269,4 +295,95 @@ for (const [name, scope] of [
     await scope(old).facilitiesOf(l, ROUTE);
     assert.deepEqual(l.filters, [[(1 << 1) | (1 << 2) | (1 << 5), true]]);
   });
+
+  test(
+    name +
+      ": the VOR search finds those of an unknown class or type too, not ILSs or VOTs",
+    async () => {
+      // RDG of class and type Unknown, which the fake sim's search leaves
+      // out without a filter, as the SDK's default filter would.
+      const rdg = { icao: "VED    RDG  ", lat: 49.2, lon: 12.5 };
+      const route = {
+        points: [{ lat: rdg.lat, lon: rdg.lon, type: "RadioAid" }],
+      };
+      const vorLoader = (withFilter, throwFilter) => {
+        const filters = [];
+        return {
+          filters,
+          startNearestSearchSession: (search) => {
+            let found = false;
+            const session = {
+              searchNearest: () =>
+                Promise.resolve({
+                  added: search === "V" && found ? [rdg.icao] : [],
+                  removed: [],
+                }),
+            };
+            if (withFilter && search === "V") {
+              session.setVorFilter = (classMask, typeMask) => {
+                filters.push([classMask, typeMask]);
+                if (throwFilter) {
+                  throw new Error("no filter here");
+                }
+                found = !!(classMask & 1 && typeMask & 1);
+              };
+            }
+            return Promise.resolve(session);
+          },
+          getFacility: (type, icao) =>
+            icao === rdg.icao
+              ? Promise.resolve(rdg)
+              : Promise.reject(new Error("none")),
+        };
+      };
+
+      const l = vorLoader(true);
+      const { facs } = await scope(TYPES).facilitiesOf(l, route);
+      assert.equal(facs[0] && facs[0].icao, rdg.icao);
+      // Set once, for the one VOR session.
+      assert.equal(l.filters.length, 1);
+      const [classes, types] = l.filters[0];
+      for (const c of Object.keys(VOR_CLASS)) {
+        assert.equal(
+          !!(classes & (1 << VOR_CLASS[c])),
+          c !== "ILS" && c !== "VOT",
+          c,
+        );
+      }
+      for (const t of Object.keys(VOR_TYPE)) {
+        assert.equal(
+          !!(types & (1 << VOR_TYPE[t])),
+          t !== "ILS" && t !== "VOT",
+          t,
+        );
+      }
+
+      // Without the filter, of an older SDK, or one that throws, logged
+      // once, the search goes on without it: a user waypoint here.
+      const old = quietConsole();
+      for (const [lu, s] of [
+        [vorLoader(false), scope(TYPES, old.console)],
+        [vorLoader(true), scope(TYPES, old.console, null)],
+      ]) {
+        const { facs: none } = await s.facilitiesOf(lu, route);
+        assert.equal(none[0], null);
+        assert.equal(lu.filters.length, 0);
+      }
+      // Quietly, as no filter was tried.
+      assert.deepEqual(old.logged.error, []);
+      const { logged, console: con } = quietConsole();
+      const lookup = scope(TYPES, con);
+      for (const [lu, s] of [
+        [vorLoader(true, true), lookup],
+        [vorLoader(true, true), lookup],
+      ]) {
+        const { facs: none, idents } = await s.facilitiesOf(lu, route);
+        assert.equal(none[0], null);
+        assert.deepEqual(plain(idents), ["NAV01"]);
+      }
+      const errors = logged.error.filter((e) => e.includes("no VOR filter"));
+      assert.equal(errors.length, 1, logged.error.join("\n"));
+      assert.ok(errors[0].includes("no filter here"));
+    },
+  );
 }

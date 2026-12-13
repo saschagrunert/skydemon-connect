@@ -182,8 +182,13 @@
     return v ? String(v.type) : String((fac && fac.icao) || "").charAt(0);
   }
 
-  // The VorTypes without a VOR to tune: a DME alone, a TACAN and an ILS.
-  const NO_VOR_TYPES = [3, 4, 6];
+  // The VorTypes without a VOR to tune, by what they are: a DME alone, a
+  // TACAN and an ILS.
+  const NO_VOR_TYPES = new Map([
+    [3, "a DME"],
+    [4, "a TACAN"],
+    [6, "an ILS"],
+  ]);
 
   /**
    * Whether fac, the facility of a route's point, is a VOR the NAV radios
@@ -195,7 +200,83 @@
       icaoType(fac) === "V" &&
       f >= NAV_MIN_MHZ &&
       f < NAV_MAX_MHZ &&
-      !NO_VOR_TYPES.includes(fac.type)
+      !NO_VOR_TYPES.has(fac.type)
+    );
+  }
+
+  /**
+   * Why the route's point p, its nth, a radio aid, gives the NAV radios
+   * no VOR, fac the sim's facility of it, null for none, e.g. as the
+   * sim's search found no VOR or NDB there, or didn't answer: "point 12
+   * RDG: " and "loaded as a user waypoint", "a TACAN, no VOR", "no
+   * frequency" or "frequency 114700, not a NAV one", as read, to 3
+   * decimals; "" for a VOR to tune,
+   * or an NDB, which is the ADF's. n counts from 1, as SkyDemonConnect's
+   * log does, from the departure; the plugin's own console log counts
+   * from 0, see nearestFix. The point is named by the sim's ident, else
+   * by its own name, if any.
+   * @param {ServerPoint} p
+   */
+  function vorMiss(p, n, fac) {
+    const type = fac ? icaoType(fac) : "U";
+    if (type === "N" || tunableVor(fac)) {
+      return "";
+    }
+    const id = type === "V" ? ident(fac) : p.ident;
+    const point = "point " + n + (id ? " " + id : "") + ": ";
+    if (!fac) {
+      return point + "loaded as a user waypoint";
+    }
+    // A radio aid's facility is a VOR or an NDB: another type would be
+    // icaoType's misreading of it, said as the type it read.
+    if (type !== "V") {
+      return point + "no VOR (ICAO type " + JSON.stringify(type) + ")";
+    }
+    if (NO_VOR_TYPES.has(fac.type)) {
+      return point + NO_VOR_TYPES.get(fac.type) + ", no VOR";
+    }
+    const f = Number(fac.freqMHz);
+    return Number.isFinite(f) && f > 0
+      ? point + "frequency " + Number(f.toFixed(3)) + ", not a NAV one"
+      : point + "no frequency";
+  }
+
+  // How many radio aids noVorText tells of, the line kept short: the
+  // set-up's text for SkyDemonConnect ends at the first line that
+  // doesn't fit, see setupDoneText.
+  const NO_VOR_MAX = 2;
+
+  /**
+   * Why route has no VOR the NAV radios tune, fixes the sim's facilities
+   * of its points after the first, see SetupFor: why each of its radio
+   * aids after the first gives none, see vorMiss, up to NO_VOR_MAX of
+   * them, and how many more, else "no VOR on the route".
+   * @param {ServerRoute} route
+   * @param {any[]} fixes
+   */
+  function noVorText(route, fixes) {
+    const why = [];
+    route.points.forEach((p, i) => {
+      // The route plugin's fixes end before an airport at the end.
+      if (
+        i === 0 ||
+        i > fixes.length ||
+        String(p.type || "").toLowerCase() !== "radioaid"
+      ) {
+        return;
+      }
+      const miss = vorMiss(p, i + 1, fixes[i - 1]);
+      if (miss) {
+        why.push(miss);
+      }
+    });
+    if (why.length === 0) {
+      return "no VOR on the route";
+    }
+    const more = why.length - NO_VOR_MAX;
+    return (
+      why.slice(0, NO_VOR_MAX).join("; ") +
+      (more > 0 ? "; and " + count(more, "more radio aid") : "")
     );
   }
 

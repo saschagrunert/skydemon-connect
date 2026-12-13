@@ -77,3 +77,75 @@ func TestKindString(t *testing.T) {
 		}
 	}
 }
+
+// A VOR with what it sends, as the sim's list says, is named for the log
+// by it, with its frequency: a DME without a VOR's signal as one. Of a
+// VOR of a file, and of another kind, none is known.
+func TestStation(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name           string
+		kind           simfixes.Kind
+		known          bool
+		signal         simfixes.Signal
+		hz             uint32
+		station, radio string
+	}{
+		{name: "of a file", kind: simfixes.VOR, station: "VOR"},
+		{
+			name: "VOR-DME", kind: simfixes.VOR, known: true,
+			signal: simfixes.SignalNAV | simfixes.SignalDME, hz: 114_700_000,
+			station: "VOR", radio: "114.70 MHz",
+		},
+		{
+			name: "VOR", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
+			hz: 108_050_000, station: "VOR", radio: "108.05 MHz",
+		},
+		{
+			name: "DME alone", kind: simfixes.VOR, known: true, signal: simfixes.SignalDME,
+			hz: 114_700_000, station: "DME", radio: "114.70 MHz",
+		},
+		{
+			name: "neither", kind: simfixes.VOR, known: true, hz: 114_700_000, station: "VOR",
+			radio: "no signal, 114.70 MHz",
+		},
+		{
+			name: "no frequency", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
+			station: "VOR",
+		},
+		{
+			name: "rounded", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
+			hz: 114_699_997, station: "VOR", radio: "114.70 MHz",
+		},
+		{
+			name: "too high", kind: simfixes.VOR, known: true, signal: simfixes.SignalDME,
+			hz: 655_355_000, station: "DME",
+		},
+		{
+			name: "highest", kind: simfixes.VOR, known: true, signal: simfixes.SignalNAV,
+			hz: 655_349_999, station: "VOR", radio: "655.35 MHz",
+		},
+		{
+			name: "an NDB", kind: simfixes.NDB, known: true, signal: simfixes.SignalDME,
+			hz: 340_000, station: "NDB",
+		},
+	} {
+		f, ok := simfixes.New(tc.kind, "RDG", "ED", 49.2, 12.5)
+		if !ok {
+			t.Fatal("no fix")
+		}
+
+		if tc.known {
+			f.SetSignal(tc.signal, tc.hz)
+		}
+
+		if got := f.Station(); got != tc.station {
+			t.Errorf("%s: station %q, want %q", tc.name, got, tc.station)
+		}
+
+		if got := f.Radio(); got != tc.radio {
+			t.Errorf("%s: radio %q, want %q", tc.name, got, tc.radio)
+		}
+	}
+}

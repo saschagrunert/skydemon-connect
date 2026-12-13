@@ -37,11 +37,17 @@ const (
 	waypointTail = 4
 	ndbTail      = waypointTail + 4
 	vorTail      = ndbTail + 4 + 4 + 3*8 + 4
-	// vorFlagsAt is where a VOR's Flags are in its tail, and
-	// vorLocalizer its flag of a localizer: an ILS's or a localizer's,
-	// which no route point is.
-	vorFlagsAt   = ndbTail
-	vorLocalizer = 2 // SIMCONNECT_RECV_ID_VOR_LIST_HAS_LOCALIZER
+	// vorFlagsAt is where a VOR's Flags are in its tail, vorLocalizer
+	// its flag of a localizer: an ILS's or a localizer's, which no route
+	// point is; vorNAVSignal and vorDME those of a VOR's signal and a
+	// DME's. vorFrequencyAt is where its fFrequency is, in Hz.
+	// UNCONFIRMED: the flags of a VOR and of a DME alone, and the unit,
+	// as MSFS 2024 gives them.
+	vorFlagsAt     = ndbTail
+	vorFrequencyAt = waypointTail
+	vorNAVSignal   = 1 // SIMCONNECT_RECV_ID_VOR_LIST_HAS_NAV_SIGNAL
+	vorLocalizer   = 2 // SIMCONNECT_RECV_ID_VOR_LIST_HAS_LOCALIZER
+	vorDME         = 8 // SIMCONNECT_RECV_ID_VOR_LIST_HAS_DME
 
 	// maxFixPackets bounds the packets kept for one list: far more than
 	// even a million waypoints need.
@@ -98,14 +104,33 @@ func (ndbKind) whole(list []simfixes.Fix) bool { return simfixes.IsWhole(simfixe
 
 func (ndbKind) read(el []byte) (simfixes.Fix, bool) { return readFix(el, simfixes.NDB, ndbTail) }
 
-// read reads a VOR, not a localizer.
+// read reads a VOR, not a localizer, with what it sends and its
+// frequency.
 func (vorKind) read(element []byte) (simfixes.Fix, bool) {
 	tail := element[len(element)-vorTail:]
-	if binary.LittleEndian.Uint32(tail[vorFlagsAt:])&vorLocalizer != 0 {
+
+	flags := binary.LittleEndian.Uint32(tail[vorFlagsAt:])
+	if flags&vorLocalizer != 0 {
 		return simfixes.Fix{}, false
 	}
 
-	return readFix(element, simfixes.VOR, vorTail)
+	fix, ok := readFix(element, simfixes.VOR, vorTail)
+	if !ok {
+		return fix, false
+	}
+
+	var signal simfixes.Signal
+	if flags&vorNAVSignal != 0 {
+		signal |= simfixes.SignalNAV
+	}
+
+	if flags&vorDME != 0 {
+		signal |= simfixes.SignalDME
+	}
+
+	fix.SetSignal(signal, binary.LittleEndian.Uint32(tail[vorFrequencyAt:]))
+
+	return fix, true
 }
 
 // readFix reads a fix of kind from el, whose doubles are followed by tail

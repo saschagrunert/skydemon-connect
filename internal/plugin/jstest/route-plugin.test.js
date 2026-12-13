@@ -85,6 +85,7 @@ function plugin(values, net, sdk, clock, globals, token) {
     "firstLegLevel",
     "firstLegCourse",
     "routeNavaids",
+    "noVorText",
     "setupSummary",
     "sameSetupVar",
     "comFrequency",
@@ -8841,6 +8842,81 @@ test("cockpit set-up: a value is the same within its tolerance, a heading also a
   assert.ok(!sameSetupVar("alt", 3000, 3050));
 });
 
+test("cockpit set-up: without a VOR to tune, its line says why of each radio aid", async () => {
+  // INN not in the sim, a user waypoint by SkyDemonConnect's name, and
+  // LEG a TACAN there.
+  const named = Object.assign({}, NAV_ROUTE, {
+    points: NAV_ROUTE.points.map((p, i) =>
+      i === 1 ? Object.assign({}, p, { ident: "INN" }) : p,
+    ),
+  });
+  const g = await withCockpit(
+    {},
+    {
+      facilities: [
+        EDAA,
+        fac("A", "EDBB", 50, 8),
+        DR,
+        Object.assign({}, LEG, { type: 4 }),
+      ],
+    },
+  );
+  await pollFor(g, named);
+  assert.ok(!g.all.some(([event]) => /^K:NAV\d_STBY/.test(event)));
+  assert.ok(
+    setupLines(g).includes(
+      "NAV not set: point 2 INN: loaded as a user waypoint; point 4 LEG: a TACAN, no VOR",
+    ),
+    setupLines(g).join("\n"),
+  );
+  // The ADF's NDB is no reason; with no radio aid but it, no VOR.
+  assert.ok(
+    setupLines(g).includes("ADF standby 340.5 DR: the route's first NDB"),
+  );
+  const ndb = await withCockpit(
+    {},
+    { facilities: [EDAA, fac("A", "EDBB", 50, 8), DR] },
+  );
+  await pollFor(
+    ndb,
+    Object.assign({}, NAV_ROUTE, {
+      points: NAV_ROUTE.points.map((p, i) =>
+        i === 2
+          ? p
+          : Object.assign({}, p, { type: p.aerodrome ? p.type : "Unknown" }),
+      ),
+    }),
+  );
+  assert.ok(setupLines(ndb).includes("NAV not set: no VOR on the route"));
+});
+
+test("cockpit set-up: the NAV line of a long route without VORs stays in what it hands on", async () => {
+  // Fourteen radio aids the sim has none of, of names of five letters,
+  // after EDAA's COM lines: the NAV line and the ADF's after it are in
+  // the text for SkyDemonConnect, within its 1000 characters.
+  const aids = Array.from({ length: 14 }, (_, i) => ({
+    lat: 50,
+    lon: 7.05 + i * 0.06,
+    type: "RadioAid",
+    levelFt: 4500,
+    ident: "NAV" + String(i + 1).padStart(2, "0"),
+  }));
+  const route = Object.assign({}, NAV_ROUTE, {
+    points: [NAV_ROUTE.points[0]].concat(aids).concat([NAV_ROUTE.points[4]]),
+  });
+  const g = await withCockpit(
+    {},
+    { facilities: [EDAA, fac("A", "EDBB", 50, 8)] },
+  );
+  await pollFor(g, route);
+  const nav =
+    "NAV not set: point 2 NAV01: loaded as a user waypoint;" +
+    " point 3 NAV02: loaded as a user waypoint; and 12 more radio aids";
+  assert.ok(setupLines(g).includes(nav), setupLines(g).join("\n"));
+  assert.ok(setupLines(g).includes("ADF not set: no NDB on the route"));
+  assert.ok(g.p.setupDone.length <= 1000, String(g.p.setupDone.length));
+});
+
 test("cockpit set-up: without NAV radios no course, without an ADF no NDB", async () => {
   const g = await withCockpit({
     "NAV AVAILABLE:1": 0,
@@ -9179,6 +9255,120 @@ test("cockpit set-up: the route's VORs and NDBs, each once, only those the radio
   assert.deepEqual(plain(found.ndbs.map((f) => f.icao.trim().slice(-2))), [
     "DR",
   ]);
+});
+
+test("cockpit set-up: without a VOR to tune, why for each radio aid of the route", () => {
+  const { noVorText } = plugin();
+  const vor = (id, freq, type) =>
+    Object.assign(fac("V", id, 50, 7), { freqMHz: freq, type });
+  const aid = (ident) => ({ lat: 50, lon: 7, type: "RadioAid", ident });
+  const route = (...points) => ({
+    points: [{ lat: 50, lon: 7, aerodrome: true, type: "Aerodrome" }].concat(
+      points,
+    ),
+  });
+  // Not found in the sim: a user waypoint, by the point's name, else by
+  // its number alone, from 1 as SkyDemonConnect's log counts them.
+  assert.equal(
+    noVorText(route({ type: "Unknown" }, aid("RDG"), aid()), [
+      fac("W", "ABCDE", 50, 7),
+      null,
+      null,
+    ]),
+    "point 3 RDG: loaded as a user waypoint; point 4: loaded as a user waypoint",
+  );
+  // The sim's VOR, but none the NAV radios tune: a DME alone, a TACAN
+  // or an ILS, by the sim's ident, not the point's name.
+  assert.equal(
+    noVorText(route(aid("RDG"), aid("TAC")), [
+      vor("RDG", 113, 3),
+      vor("TCN", 113, 4),
+    ]),
+    "point 2 RDG: a DME, no VOR; point 3 TCN: a TACAN, no VOR",
+  );
+  assert.equal(
+    noVorText(route(aid("ILS")), [vor("ILS", 110.3, 6)]),
+    "point 2 ILS: an ILS, no VOR",
+  );
+  // Without a frequency, or with one in another unit.
+  assert.equal(
+    noVorText(route(aid("RDG"), aid("KHZ")), [
+      vor("RDG", undefined, 2),
+      vor("KHZ", 114700, 2),
+    ]),
+    "point 2 RDG: no frequency; point 3 KHZ: frequency 114700, not a NAV one",
+  );
+  // Rounded to 3 decimals, as read.
+  assert.equal(
+    noVorText(route(aid("GHZ")), [vor("GHZ", 0.11469999, 2)]),
+    "point 2 GHZ: frequency 0.115, not a NAV one",
+  );
+  assert.equal(
+    noVorText(route(aid("ZER")), [vor("ZER", 0, 2)]),
+    "point 2 ZER: no frequency",
+  );
+  // Told by its IcaoValue, as MSFS 2024 has it, its V1 string empty.
+  assert.equal(
+    noVorText(route(aid("RDG")), [
+      {
+        icao: "",
+        icaoStruct: { __Type: "JS_ICAO", type: "V", ident: "RDG " },
+        freqMHz: 114.7,
+        type: 4,
+      },
+    ]),
+    "point 2 RDG: a TACAN, no VOR",
+  );
+  // A facility whose type icaoType misreads, said as it read it.
+  assert.equal(
+    noVorText(route(aid("ODD")), [{ icao: "", lat: 50, lon: 7 }]),
+    'point 2 ODD: no VOR (ICAO type "")',
+  );
+  // Up to two, and how many more, the line kept short.
+  assert.equal(
+    noVorText(route(aid("A"), aid("B"), aid("C"), aid("D")), [
+      null,
+      null,
+      null,
+      null,
+    ]),
+    "point 2 A: loaded as a user waypoint; point 3 B: loaded as a user waypoint;" +
+      " and 2 more radio aids",
+  );
+  assert.match(
+    noVorText(route(aid("A"), aid("B"), aid("C")), [null, null, null]),
+    /; and 1 more radio aid$/,
+  );
+  // SkyDemon's type in any case.
+  assert.equal(
+    noVorText(route({ lat: 50, lon: 7, type: "RADIOAID", ident: "RDG" }), [
+      null,
+    ]),
+    "point 2 RDG: loaded as a user waypoint",
+  );
+  // An NDB is the ADF's, a VOR to tune none to say, nor a first point,
+  // nor one the route plugin's points end before, nor other points: no
+  // VOR on the route.
+  assert.equal(
+    noVorText(
+      {
+        points: [
+          aid("FST"),
+          aid("NDB"),
+          aid("INN"),
+          { lat: 50, lon: 7, type: "ReportingPoint" },
+          aid("END"),
+        ],
+      },
+      [
+        Object.assign(fac("N", "DR", 50, 7), { freqMHz: 340.5 }),
+        vor("INN", 115, 2),
+        null,
+      ],
+    ),
+    "no VOR on the route",
+  );
+  assert.equal(noVorText(route(), []), "no VOR on the route");
 });
 
 test("cockpit set-up: what it did goes to SkyDemonConnect in whole lines, within its length", () => {

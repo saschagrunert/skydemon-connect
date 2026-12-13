@@ -131,13 +131,32 @@ func checkAirports(t *testing.T, airports []position.Airport) {
 }
 
 // checkFixes checks what the dispatcher passes to Fixes: fixes of the
-// kind, as simfixes.New makes them.
+// kind, as simfixes.New makes them, but for a VOR's signal and
+// frequency, which its list gives: a VOR or a DME, of a frequency, if
+// any, in MHz.
 func checkFixes(t *testing.T, kind simfixes.Kind, fixes []simfixes.Fix) {
 	t.Helper()
 
 	for _, f := range fixes {
 		again, ok := simfixes.New(f.Kind(), f.Ident(), f.Region(), f.Lat(), f.Lon())
-		if f.Kind() != kind || !ok || again != f {
+		if f.Kind() != kind || !ok {
+			t.Errorf("%v fix %+v", kind, f)
+
+			continue
+		}
+
+		if kind != simfixes.VOR {
+			if again != f {
+				t.Errorf("%v fix %+v", kind, f)
+			}
+
+			continue
+		}
+
+		radio := strings.TrimPrefix(strings.TrimPrefix(f.Radio(), "no signal"), ", ")
+		if again.Ident() != f.Ident() || again.Region() != f.Region() || again.Lat() != f.Lat() ||
+			again.Lon() != f.Lon() || f.Station() != "VOR" && f.Station() != "DME" ||
+			radio != "" && !strings.HasSuffix(radio, " MHz") {
 			t.Errorf("%v fix %+v", kind, f)
 		}
 	}

@@ -58,15 +58,17 @@ other point, e.g. a reporting point, an IFR waypoint or one SkyDemon
 knows no type of, the sim's nearest waypoint, VOR or NDB within 0.1 NM,
 185 m, as SkyDemon places it on one. The waypoints include the sim's
 IFR, terminal, RNAV and VFR ones, so any of them within 0.1 NM takes
-the point. Within 10 m of each other, a VOR goes before an NDB, and for
-other points a waypoint before both. That finds a VOR or NDB, an IFR or
-RNAV waypoint such as ERUKI or ADMUM, and a VFR reporting point where
-the sim has one there among its waypoints. A point found so is the
-sim's facility, by its ident, e.g. `VP047`, also where
-[openAIP](#names-from-openaip) has a name for it, e.g. `MIKE 3`. A town
-is kept as your town, and one of your own user waypoints in SkyDemon as
-your point, never matched to the sim's facilities, also one right at
-it. Runways, circuits and procedures aren't carried over.
+the point, and the VORs those of an unknown class or type too, as well
+as DMEs and TACANs, but not ILSs or VOTs. Within 10 m of each other, a
+VOR goes before an NDB, and for other points a waypoint before both.
+That finds a VOR or NDB, an IFR or RNAV waypoint such as ERUKI or
+ADMUM, and a VFR reporting point where the sim has one there among its
+waypoints. A point found so is the sim's facility, by its ident, e.g.
+`VP047`, also where [openAIP](#names-from-openaip) has a name for it,
+e.g. `MIKE 3`.
+A town is kept as your town, and one of your own user waypoints in
+SkyDemon as your point, never matched to the sim's facilities, also one
+right at it. Runways, circuits and procedures aren't carried over.
 
 SkyDemonConnect finds the sim's waypoints, VORs and NDBs the same way,
 by the same radii and order, for the outputs it writes itself, e.g. the
@@ -349,7 +351,13 @@ The log says at the start `route: names from the sim's waypoints, VORs
 and NDBs on`, as MSFS gives them `simconnect: 1000 VORs` and the like,
 for each point named e.g.
 `route: point 8 (ReportingPoint) is the sim's waypoint "UMVEG" (LO), 12 m away`,
-with its ICAO region and how far it was,
+with its ICAO region and how far it was; of a VOR of MSFS's list, also
+its frequency, e.g. `is the sim's VOR "RDG" (ED), 114.70 MHz, 0 m
+away`, as a DME where MSFS says it sends a DME's signal but no VOR's,
+`the sim's DME "RDG"`, which the cockpit set-up likely doesn't tune, as
+it goes by MSFS's type of the VOR, and `the sim's VOR "RDG" (ED), no
+signal` where it says neither; of one of the lists kept, which keep
+neither, without them;
 `route: point 3 (ReportingPoint): the sim's waypoint "SBG" is the twin
 of its VOR or NDB, left out` for a waypoint left out as above, and
 `route: names from the sim's waypoints, VORs and NDBs: MSFS hasn't given
