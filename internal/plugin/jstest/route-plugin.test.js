@@ -85,6 +85,7 @@ function plugin(values, net, sdk, clock, globals, token) {
     "levelConstraints",
     "firstLegLevel",
     "firstLegCourse",
+    "vorLegCourse",
     "routeNavaids",
     "noVorText",
     "setupSummary",
@@ -5673,6 +5674,32 @@ const DR = Object.assign(fac("N", "DR", 50, 7.5), { freqMHz: 340.5 });
 const LEG = Object.assign(fac("V", "LEG", 50, 7.7), { freqMHz: 112.3 });
 const NAV_FACILITIES = [EDAA, fac("A", "EDBB", 50, 8), INN, DR, LEG];
 
+// Two more VORs, SPR north of the way, and WLD.
+const SPR = Object.assign(fac("V", "SPR", 50.3, 7.6), { freqMHz: 116.6 });
+const WLD = Object.assign(fac("V", "WLD", 50.1, 7.9), { freqMHz: 117.8 });
+
+/**
+ * NAV_ROUTE by the facilities of ids, in order, of NAV_FACILITIES, SPR
+ * and WLD, and others, from EDAA to EDBB.
+ * @param {string[]} ids
+ */
+function navRouteBy(ids, others) {
+  const all = NAV_FACILITIES.concat([SPR, WLD], others || []);
+  const at = (id) => all.find((f) => f.icao.substring(7).trim() === id);
+  return Object.assign({}, NAV_ROUTE, {
+    points: [NAV_ROUTE.points[0]]
+      .concat(
+        ids.map((id) => ({
+          lat: at(id).lat,
+          lon: at(id).lon,
+          type: "RadioAid",
+          levelFt: 4500,
+        })),
+      )
+      .concat([NAV_ROUTE.points[4]]),
+  });
+}
+
 // A VFR route from EDAA by INN, DR and LEG to EDBB, its first leg at
 // 4500 ft, with fuel and a row of two seats planned.
 const NAV_ROUTE = {
@@ -5756,8 +5783,10 @@ test("cockpit set-up: at the route's start, all at once, with one line on the MF
     ["K:COM_STBY_RADIO_SET_HZ", 121900000],
     ["K:COM1_RECEIVE_SELECT", 1],
     ["K:COM2_RECEIVE_SELECT", 1],
-    ["K:NAV1_STBY_SET_HZ", 115000000],
-    ["K:NAV2_STBY_SET_HZ", 112300000],
+    // Leapfrogging the VORs: INN, LEG on standby, and LEG on NAV2.
+    ["K:NAV1_RADIO_SET_HZ", 115000000],
+    ["K:NAV1_STBY_SET_HZ", 112300000],
+    ["K:NAV2_RADIO_SET_HZ", 112300000],
     // 340.5 kHz as BCD32 Hz.
     ["K:ADF_STBY_SET", 0x340500],
   ]);
@@ -5774,19 +5803,21 @@ test("cockpit set-up: at the route's start, all at once, with one line on the MF
   assert.deepEqual(setupLines(g), [
     "Autopilot altitude 4,500 ft: the route's first leg",
     "Heading bug 093°: the first leg's magnetic course, 090° true, variation 3° W",
-    "NAV1 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
-    "NAV2 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
+    "NAV1 course 093°: the leg to INN's magnetic course, 090° true, variation 3° W",
+    "NAV2 course 093°: the leg to LEG's magnetic course, 090° true, variation 3° W",
     "COM2 ATIS 123.130: EDAA's, of the sim's airport data",
     "COM2 standby guard 121.500",
     "COM1 Delivery 121.855: EDAA's, of the sim's airport data",
     "COM1 standby Ground 121.900: EDAA's, of the sim's airport data",
     "COM1 receive on",
     "COM2 receive on",
-    "NAV1 standby 115.00 INN: the route's first VOR",
-    "NAV2 standby 112.30 LEG: the route's second VOR",
+    "NAV1 115.00 INN: the route's first VOR",
+    "NAV1 standby 112.30 LEG: the route's second VOR",
+    "NAV2 112.30 LEG: the route's second VOR",
     "ADF standby 340.5 DR: the route's first NDB",
     "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
     "QNH not set: no altimeter in the sim",
+    "NAV2 standby not set: no third VOR on the route",
   ]);
   assert.match(g.p.setupDone, /^Cockpit set: ALT 4500, HDG\/CRS 093/);
   assert.deepEqual(g.scope.logged.error, []);
@@ -5849,10 +5880,13 @@ test("cockpit set-up: the NAV and ADF lines name the stations in full", async ()
   named(2, "OTHERS", "OTH", "openaip");
   named(3, "Leg", "LEG", "openaip");
   await pollFor(g, Object.assign({}, NAV_ROUTE, { points }));
-  const lines = setupLines(g).filter((l) => /^(NAV\d|ADF) standby/.test(l));
+  const lines = setupLines(g).filter((l) =>
+    /^(NAV\d|ADF)( standby)? \d/.test(l),
+  );
   assert.deepEqual(lines, [
-    "NAV1 standby 115.00 INN (INNSBRUCK): the route's first VOR",
-    "NAV2 standby 112.30 LEG (LEGGEND): the route's second VOR",
+    "NAV1 115.00 INN (INNSBRUCK): the route's first VOR",
+    "NAV1 standby 112.30 LEG (LEGGEND): the route's second VOR",
+    "NAV2 112.30 LEG (LEGGEND): the route's second VOR",
     "ADF standby 340.5 DR (DREIEICH): the route's first NDB",
   ]);
   assert.equal(
@@ -5877,19 +5911,221 @@ test("cockpit set-up: the NAV and ADF lines cut a long name", async () => {
   );
   await pollFor(g, NAV_ROUTE);
   const lines = setupLines(g);
-  assert.ok(
-    lines.includes(
-      "NAV1 standby 115.00 INN (INNSBRUCK INNSBRUCK…): the route's first VOR",
-    ),
-    lines.join("\n"),
+  for (const line of [
+    "NAV1 115.00 INN (INNSBRUCK INNSBRUCK…): the route's first VOR",
+    "NAV1 standby 112.30 LEG (LEGGEND LEGGEND LEG…): the route's second VOR",
+    "NAV2 112.30 LEG (LEGGEND LEGGEND LEG…): the route's second VOR",
+    "ADF standby 340.5 DR (DREIEICH FRANKFURT…): the route's first NDB",
+  ]) {
+    assert.ok(lines.includes(line), lines.join("\n"));
+  }
+  assert.deepEqual(lines.slice(-2), [
+    "QNH not set: no altimeter in the sim",
+    "NAV2 standby not set: no third VOR on the route",
+  ]);
+});
+
+// NAV1 to the route's first VOR, its standby to the second, NAV2 to the
+// second, its standby to the third, as far as there are: the others
+// stay, said so; each NAV radio's course the course in to its VOR on
+// the leg to it, else the first leg's.
+test("cockpit set-up: the NAV radios leapfrog the route's VORs, as many as there are", async () => {
+  const course = (n, deg, leg) =>
+    "NAV" +
+    n +
+    " course " +
+    deg +
+    "°: " +
+    leg +
+    " magnetic course, 090° true, variation 3° W";
+  for (const [ids, keys, lines, mfd] of [
+    [
+      ["DR"],
+      [
+        ["K:VOR1_SET", 93],
+        ["K:VOR2_SET", 93],
+      ],
+      [
+        course(1, "093", "the first leg's"),
+        course(2, "093", "the first leg's"),
+        "NAV not set: no VOR on the route",
+      ],
+      "HDG/CRS 093, COM, ADF, LOAD",
+    ],
+    [
+      ["INN", "DR"],
+      [
+        ["K:VOR1_SET", 93],
+        ["K:VOR2_SET", 93],
+        ["K:NAV1_RADIO_SET_HZ", 115000000],
+      ],
+      [
+        course(1, "093", "the leg to INN's"),
+        course(2, "093", "the first leg's"),
+        "NAV1 115.00 INN: the route's first VOR",
+        "NAV1 standby and NAV2 not set: no second VOR on the route",
+      ],
+      "HDG/CRS 093, COM, NAV, ADF, LOAD",
+    ],
+    [
+      ["INN", "DR", "LEG"],
+      [
+        ["K:VOR1_SET", 93],
+        ["K:VOR2_SET", 93],
+        ["K:NAV1_RADIO_SET_HZ", 115000000],
+        ["K:NAV1_STBY_SET_HZ", 112300000],
+        ["K:NAV2_RADIO_SET_HZ", 112300000],
+      ],
+      [
+        course(1, "093", "the leg to INN's"),
+        course(2, "093", "the leg to LEG's"),
+        "NAV1 115.00 INN: the route's first VOR",
+        "NAV1 standby 112.30 LEG: the route's second VOR",
+        "NAV2 112.30 LEG: the route's second VOR",
+        "NAV2 standby not set: no third VOR on the route",
+      ],
+      "HDG/CRS 093, COM, NAV, ADF, LOAD",
+    ],
+    // WLD, the fourth, isn't tuned. SPR lies north of DR: NAV2's course
+    // is the course in to it, on the leg to it; not on the MFD, which
+    // has the EFB app's status line, see below.
+    [
+      ["INN", "DR", "SPR", "LEG", "WLD"],
+      [
+        ["K:VOR1_SET", 93],
+        ["K:VOR2_SET", 15],
+        ["K:NAV1_RADIO_SET_HZ", 115000000],
+        ["K:NAV1_STBY_SET_HZ", 116600000],
+        ["K:NAV2_RADIO_SET_HZ", 116600000],
+        ["K:NAV2_STBY_SET_HZ", 112300000],
+      ],
+      [
+        course(1, "093", "the leg to INN's"),
+        "NAV2 course 015°: the leg to SPR's magnetic course, 012° true, variation 3° W",
+        "NAV1 115.00 INN: the route's first VOR",
+        "NAV1 standby 116.60 SPR: the route's second VOR",
+        "NAV2 116.60 SPR: the route's second VOR",
+        "NAV2 standby 112.30 LEG: the route's third VOR",
+      ],
+      "HDG/CRS1 093, COM, NAV, ADF, LOAD",
+    ],
+    // SPR, the only VOR, after DR: NAV1's course its own, NAV2's the
+    // first leg's, as the heading bug's, by its label beside CRS1's.
+    [
+      ["DR", "SPR"],
+      [
+        ["K:VOR1_SET", 15],
+        ["K:VOR2_SET", 93],
+        ["K:NAV1_RADIO_SET_HZ", 116600000],
+      ],
+      [
+        "NAV1 course 015°: the leg to SPR's magnetic course, 012° true, variation 3° W",
+        course(2, "093", "the first leg's"),
+        "NAV1 116.60 SPR: the route's first VOR",
+        "NAV1 standby and NAV2 not set: no second VOR on the route",
+      ],
+      "HDG/CRS2 093, COM, NAV, ADF, LOAD",
+    ],
+    // The first VOR not the first point: NAV1's course too the course in
+    // to it, the heading bug the first leg's.
+    [
+      ["DR", "SPR", "LEG"],
+      [
+        ["K:VOR1_SET", 15],
+        ["K:VOR2_SET", 171],
+        ["K:NAV1_RADIO_SET_HZ", 116600000],
+        ["K:NAV1_STBY_SET_HZ", 112300000],
+        ["K:NAV2_RADIO_SET_HZ", 112300000],
+      ],
+      [
+        "NAV1 course 015°: the leg to SPR's magnetic course, 012° true, variation 3° W",
+        "NAV2 course 171°: the leg to LEG's magnetic course, 168° true, variation 3° W",
+        "NAV1 116.60 SPR: the route's first VOR",
+        "NAV1 standby 112.30 LEG: the route's second VOR",
+        "NAV2 112.30 LEG: the route's second VOR",
+        "NAV2 standby not set: no third VOR on the route",
+      ],
+      "HDG 093, COM, NAV, ADF, LOAD",
+    ],
+  ]) {
+    const g = await withCockpit(
+      {},
+      { facilities: NAV_FACILITIES.concat([SPR, WLD]) },
+    );
+    await pollFor(g, navRouteBy(ids));
+    const what = ids.join(", ");
+    assert.deepEqual(
+      g.all.filter(([e]) => /^K:(NAV|VOR)/.test(e)),
+      keys,
+      what,
+    );
+    assert.deepEqual(
+      setupLines(g).filter((l) => /^NAV(\d| not)/.test(l)),
+      lines,
+      what,
+    );
+    assert.equal(
+      g.scope.screen.textContent,
+      "SkyDemonConnect: Cockpit set: ALT 4500, " + mfd,
+      what,
+    );
+    assert.deepEqual(g.scope.logged.error, [], what);
+  }
+});
+
+// With NAV1 only, it takes the first VOR, its standby the second.
+test("cockpit set-up: one NAV radio only tunes the first and second VORs", async () => {
+  const g = await withCockpit(
+    { "NAV AVAILABLE:2": 0 },
+    { facilities: NAV_FACILITIES.concat([SPR, WLD]) },
   );
-  assert.ok(
-    lines.includes(
-      "ADF standby 340.5 DR (DREIEICH FRANKFURT…): the route's first NDB",
-    ),
-    lines.join("\n"),
+  await pollFor(g, navRouteBy(["INN", "DR", "SPR", "LEG"]));
+  assert.deepEqual(
+    g.all.filter(([e]) => /^K:(NAV|VOR)/.test(e)),
+    [
+      ["K:VOR1_SET", 93],
+      ["K:NAV1_RADIO_SET_HZ", 115000000],
+      ["K:NAV1_STBY_SET_HZ", 116600000],
+    ],
   );
-  assert.equal(lines[lines.length - 1], "QNH not set: no altimeter in the sim");
+  assert.deepEqual(
+    setupLines(g).filter((l) => /^NAV/.test(l)),
+    [
+      "NAV1 course 093°: the leg to INN's magnetic course, 090° true, variation 3° W",
+      "NAV1 115.00 INN: the route's first VOR",
+      "NAV1 standby 116.60 SPR: the route's second VOR",
+      "NAV2 not set: no NAV2",
+    ],
+  );
+});
+
+// Each side is read back on its own: one the aircraft ignores is not
+// taken, the MFD says which.
+test("cockpit set-up: the NAV radios' actives and standbys are read back, each", async () => {
+  const g = await withCockpit(
+    {
+      "NAV ACTIVE FREQUENCY:1": 110.5,
+      "NAV STANDBY FREQUENCY:2": 110.5,
+    },
+    {
+      facilities: NAV_FACILITIES.concat([SPR, WLD]),
+      ignores: ["K:NAV1_RADIO_SET_HZ", "K:NAV2_STBY_SET_HZ"],
+    },
+  );
+  await pollFor(g, navRouteBy(["INN", "DR", "SPR", "LEG"]));
+  assert.deepEqual(
+    setupLines(g).filter((l) => /^NAV\d( standby)? \d/.test(l)),
+    [
+      "NAV1 115.00 INN not taken by this aircraft",
+      "NAV1 standby 116.60 SPR: the route's second VOR",
+      "NAV2 116.60 SPR: the route's second VOR",
+      "NAV2 standby 112.30 LEG not taken by this aircraft",
+    ],
+  );
+  assert.equal(g.sim["NAV ACTIVE FREQUENCY:1"], 110.5);
+  assert.equal(g.sim["NAV STANDBY FREQUENCY:1"], 116.6);
+  assert.equal(g.sim["NAV ACTIVE FREQUENCY:2"], 116.6);
+  assert.match(g.scope.screen.textContent, /; not taken: NAV1, NAV2 STBY$/);
 });
 
 test("cockpit set-up: the MFD's line fits, shortened from the last part", () => {
@@ -5913,6 +6149,22 @@ test("cockpit set-up: the MFD's line fits, shortened from the last part", () => 
       [],
     ),
     "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN",
+  );
+  // A NAV radio's own course is the EFB app's, but where it is all.
+  assert.equal(
+    setupSummary(
+      [
+        ["HDG/CRS", "093"],
+        ["CRS2", "015"],
+        ["NAV", "INN/SPR"],
+      ],
+      [],
+    ),
+    "Cockpit set: HDG/CRS 093, NAV INN/SPR",
+  );
+  assert.equal(
+    setupSummary([["CRS2", "015"]], [], true),
+    "Cockpit set again: CRS2 015",
   );
   // The radios' values go from the last, the loads' name too.
   const radios = [
@@ -7312,7 +7564,9 @@ const SETUP_SIMVARS = {
   com1s: "COM STANDBY FREQUENCY:1",
   com2: "COM ACTIVE FREQUENCY:2",
   com2s: "COM STANDBY FREQUENCY:2",
+  nav1: "NAV ACTIVE FREQUENCY:1",
   nav1s: "NAV STANDBY FREQUENCY:1",
+  nav2: "NAV ACTIVE FREQUENCY:2",
   nav2s: "NAV STANDBY FREQUENCY:2",
   adfs: "ADF STANDBY FREQUENCY:1",
 };
@@ -7329,13 +7583,15 @@ test("cockpit set-up: a save again counts any value already as it would set it a
   const others = [
     Object.assign(fac("V", "MOR", 50.1, 7.3), { freqMHz: 113.5, type: 2 }),
     Object.assign(fac("N", "XY", 50.1, 7.5), { freqMHz: 400 }),
-    Object.assign(fac("V", "ZZZ", 50.1, 7.7), { freqMHz: 111, type: 2 }),
+    Object.assign(fac("V", "ZZZ", 50.3, 7.7), { freqMHz: 111, type: 2 }),
   ];
   const saved = Object.assign({}, NAV_ROUTE, {
     id: "n1",
     savedAt: NAV_ROUTE.savedAt + 60000,
     points: NAV_ROUTE.points.map((p, i) =>
-      i > 0 && i < 4 ? Object.assign({}, p, { lat: 50.1, levelFt: 5500 }) : p,
+      i > 0 && i < 4
+        ? Object.assign({}, p, { lat: i === 3 ? 50.3 : 50.1, levelFt: 5500 })
+        : p,
     ),
   });
   const run = async (before) => {
@@ -7362,23 +7618,32 @@ test("cockpit set-up: a save again counts any value already as it would set it a
   const all = await run(() => {});
   const want = {};
   for (const [key, name] of Object.entries(SETUP_SIMVARS)) {
-    want[key] = all.sim[name];
+    // No third VOR for NAV2's standby, in either.
+    if (key !== "nav2s") {
+      want[key] = all.sim[name];
+    }
   }
+  // The NAV radios' courses the courses in to "MOR" and "ZZZ", on the legs
+  // to them: NAV1's at "MOR", where the great circle bent a degree.
   assert.deepEqual(want, {
     alt: 5500,
     hdg: 65,
-    crs1: 65,
-    crs2: 65,
+    crs1: 66,
+    crs2: 36,
     com1: 121.755,
     com1s: 121.8,
     com2: 123.33,
     com2s: 126.03,
-    nav1s: 113.5,
-    nav2s: 111,
+    nav1: 113.5,
+    nav1s: 111,
+    nav2: 111,
     adfs: 400,
   });
-  const lines = setupLines(all);
-  assert.equal(lines.length, 11, lines.join("\n"));
+  // All its lines, as the set again told them: its text for
+  // SkyDemonConnect, of every value changed, is cut, see setupDoneText.
+  const told = (g) => plain(g.p.setup.latest.lines);
+  const lines = told(all);
+  assert.equal(lines.length, 12, lines.join("\n"));
   // Each already as it would set it, e.g. by the pilot: set all the
   // same, not said to stay.
   for (const [key, value] of Object.entries(want)) {
@@ -7386,13 +7651,188 @@ test("cockpit set-up: a save again counts any value already as it would set it a
       t.sim[SETUP_SIMVARS[key]] = value;
     });
     assert.deepEqual(
-      setupLines(g).filter((l) => / stays, /.test(l)),
+      told(g).filter((l) => / stays, /.test(l)),
       [],
       key,
     );
-    assert.equal(setupLines(g).length, 11, key);
+    assert.equal(told(g).length, 12, key);
     assert.equal(g.sim[SETUP_SIMVARS[key]], want[key], key);
   }
+});
+
+// A route of one VOR saved again with three: NAV1's standby and NAV2
+// go to the new ones, NAV2's course with it, where the aircraft still
+// holds what it held; one the pilot tuned since stays, and so does
+// NAV2's course while NAV2 isn't on its VOR.
+test("cockpit set-up: a save again with more VORs tunes the NAV radios to them", async () => {
+  const run = async (before) => {
+    const g = await withCockpit(
+      {
+        "NAV STANDBY FREQUENCY:1": 110.5,
+        "NAV ACTIVE FREQUENCY:2": 110.5,
+        "NAV STANDBY FREQUENCY:2": 110.5,
+      },
+      { facilities: NAV_FACILITIES.concat([SPR, WLD]) },
+    );
+    await pollFor(g, navRouteBy(["INN", "DR"]));
+    before(g);
+    g.all.length = 0;
+    await pollFor(
+      g,
+      Object.assign(navRouteBy(["INN", "DR", "SPR", "LEG"]), {
+        id: "n1",
+        savedAt: NAV_ROUTE.savedAt + 60000,
+      }),
+    );
+    return g;
+  };
+  const all = await run(() => {});
+  assert.deepEqual(all.all, [
+    ["K:VOR2_SET", 15],
+    ["K:NAV1_STBY_SET_HZ", 116600000],
+    ["K:NAV2_RADIO_SET_HZ", 116600000],
+    ["K:NAV2_STBY_SET_HZ", 112300000],
+  ]);
+  assert.deepEqual(plain(all.p.setup.latest.lines), [
+    "NAV2 course 015°: the leg to SPR's magnetic course, 012° true, variation 3° W, changed in SkyDemon",
+    "NAV1 standby 116.60 SPR: the route's second VOR, changed in SkyDemon",
+    "NAV2 116.60 SPR: the route's second VOR, changed in SkyDemon",
+    "NAV2 standby 112.30 LEG: the route's third VOR, changed in SkyDemon",
+  ]);
+
+  // NAV2 tuned by the pilot since: it stays, its course too.
+  const tuned = await run((g) => {
+    g.sim["NAV ACTIVE FREQUENCY:2"] = 113.1;
+  });
+  assert.deepEqual(tuned.all, [
+    ["K:NAV1_STBY_SET_HZ", 116600000],
+    ["K:NAV2_STBY_SET_HZ", 112300000],
+  ]);
+  assert.equal(tuned.sim["NAV ACTIVE FREQUENCY:2"], 113.1);
+  assert.equal(tuned.sim["NAV OBS:2"], 93);
+  const lines = plain(tuned.p.setup.latest.lines);
+  for (const line of [
+    "NAV2 113.10 stays, not set to 116.60: changed after the set-up",
+    "CRS2 093 stays, not set to 015: NAV2 isn't on SPR",
+  ]) {
+    assert.ok(lines.includes(line), lines.join("\n"));
+  }
+
+  // Its course at SPR's already, as the pilot set it: as set, not said
+  // to stay.
+  const both = await run((g) => {
+    g.sim["NAV ACTIVE FREQUENCY:2"] = 113.1;
+    g.sim["NAV OBS:2"] = 15;
+  });
+  const said = plain(both.p.setup.latest.lines);
+  assert.ok(!said.some((l) => /^CRS2 /.test(l)), said.join("\n"));
+  assert.equal(both.sim["NAV OBS:2"], 15);
+});
+
+/**
+ * withCockpit's G1000, NAV_FACILITIES, SPR, WLD and others besides, set
+ * up for navRouteBy(from), before(g) after it, then a save again of
+ * navRouteBy(to), which g.all has the key events of alone.
+ */
+async function savedWithVors(from, to, before, values, others) {
+  const g = await withCockpit(values || {}, {
+    facilities: NAV_FACILITIES.concat([SPR, WLD], others || []),
+  });
+  await pollFor(g, navRouteBy(from, others));
+  before(g);
+  g.all.length = 0;
+  await pollFor(
+    g,
+    Object.assign(navRouteBy(to, others), {
+      id: "n1",
+      savedAt: NAV_ROUTE.savedAt + 60000,
+    }),
+  );
+  return g;
+}
+
+// A route saved again with fewer VORs: the NAV sides of those it lost
+// stay as they are, said once, and so does NAV2's course while NAV2 is
+// on its VOR still; once retuned, the course goes to the first leg's.
+test("cockpit set-up: a save again with fewer VORs leaves the NAV radios as they are", async () => {
+  const from = ["INN", "DR", "SPR", "LEG"];
+  const g = await savedWithVors(from, ["INN", "DR"], () => {});
+  assert.deepEqual(g.all, []);
+  assert.deepEqual(plain(g.p.setup.latest.lines), [
+    "CRS2 015 stays: NAV2 still on SPR, no second VOR on the route now",
+    "NAV1 STBY, NAV2 and NAV2 STBY stay as they are: their VORs no longer on the route",
+  ]);
+  assert.equal(g.sim["NAV ACTIVE FREQUENCY:2"], 116.6);
+  assert.equal(g.sim["NAV OBS:2"], 15);
+
+  const tuned = await savedWithVors(from, ["INN", "DR"], (t) => {
+    t.sim["NAV ACTIVE FREQUENCY:2"] = 113.1;
+  });
+  assert.deepEqual(tuned.all, [["K:VOR2_SET", 93]]);
+  assert.deepEqual(plain(tuned.p.setup.latest.lines), [
+    "NAV2 course 093°: the first leg's magnetic course, 090° true, variation 3° W, changed in SkyDemon",
+    "NAV1 STBY, NAV2 and NAV2 STBY stay as they are: their VORs no longer on the route",
+  ]);
+});
+
+// The point before SPR moved, SPR still NAV2's: its course goes to the
+// new leg's, as NAV2 holds SPR already.
+test("cockpit set-up: a save again sets a NAV radio's course of a new leg to its VOR, the radio on it", async () => {
+  const xy = Object.assign(fac("N", "XY", 50.1, 7.5), { freqMHz: 400 });
+  const g = await savedWithVors(
+    ["INN", "DR", "SPR", "LEG"],
+    ["INN", "XY", "SPR", "LEG"],
+    () => {},
+    {},
+    [xy],
+  );
+  assert.deepEqual(g.all, [
+    ["K:VOR2_SET", 21],
+    ["K:ADF_STBY_SET", 0x400000],
+  ]);
+  const lines = plain(g.p.setup.latest.lines);
+  assert.ok(
+    lines.includes(
+      "NAV2 course 021°: the leg to SPR's magnetic course, 018° true, variation 3° W, changed in SkyDemon",
+    ),
+    lines.join("\n"),
+  );
+  assert.ok(!lines.some((l) => / isn't on /.test(l)), lines.join("\n"));
+});
+
+// NAV1's standby the set-up didn't set, which the aircraft changed as
+// it booted, before the read back: a save again with a second VOR goes
+// by what it read then, its active's record, not by what it held before.
+test("cockpit set-up: a save again tunes a NAV standby the set-up didn't set by its active's read back", async () => {
+  const booted = await withCockpit(
+    { "NAV STANDBY FREQUENCY:1": 110.5 },
+    { facilities: NAV_FACILITIES.concat([SPR, WLD]) },
+  );
+  const taken = Object.getOwnPropertyDescriptor(
+    booted.sim,
+    "K:NAV1_RADIO_SET_HZ",
+  ).set;
+  Object.defineProperty(booted.sim, "K:NAV1_RADIO_SET_HZ", {
+    configurable: true,
+    set: (v) => {
+      taken(v);
+      booted.sim["NAV STANDBY FREQUENCY:1"] = 109.0;
+    },
+  });
+  await pollFor(booted, navRouteBy(["INN", "DR"]));
+  booted.all.length = 0;
+  await pollFor(
+    booted,
+    Object.assign(navRouteBy(["INN", "DR", "SPR"]), {
+      id: "n1",
+      savedAt: NAV_ROUTE.savedAt + 60000,
+    }),
+  );
+  assert.ok(
+    booted.all.some(([e, v]) => e === "K:NAV1_STBY_SET_HZ" && v === 116600000),
+    JSON.stringify(booted.all),
+  );
+  assert.equal(booted.sim["NAV STANDBY FREQUENCY:1"], 116.6);
 });
 
 test("cockpit set-up: a save again counts COM1 a step off what it sets as set only on a radio seen to round", async () => {
@@ -7785,7 +8225,7 @@ test("cockpit set-up: each value is set whatever the aircraft held since the fli
     "K:COM2_RADIO_SET_HZ",
     "K:VOR1_SET",
     "K:VOR2_SET",
-    "K:NAV2_STBY_SET_HZ",
+    "K:NAV2_RADIO_SET_HZ",
     "K:ADF_STBY_SET",
   ]) {
     assert.ok(events.includes(set), set);
@@ -8040,10 +8480,11 @@ test("cockpit set-up: the fuel loaded and taken sets the G1000's fuel totalizer 
   );
   await pollFor(g, NAV_ROUTE);
   assert.deepEqual(g.published, [fuelSet(20)]);
-  assert.deepEqual(setupLines(g).slice(-3), [
+  assert.deepEqual(setupLines(g).slice(-4), [
     "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
     "G1000 fuel totalizer set to 75.7 L (20.0 gal): the fuel on board",
     "QNH not set: no altimeter in the sim",
+    "NAV2 standby not set: no third VOR on the route",
   ]);
   // Folded into LOAD on the MFD.
   assert.equal(
@@ -8542,7 +8983,7 @@ test("withFuelLine: the fuel watch's line in place of the totalizer's, else afte
     withFuelLine("Cockpit set: QNH", "", "G1000"),
     "Cockpit set: QNH",
   );
-  const full = "Cockpit set: QNH\n" + "x".repeat(990);
+  const full = "Cockpit set: QNH\n" + "x".repeat(1490);
   assert.equal(withFuelLine(full, watch, "G1000"), full);
 });
 
@@ -9561,7 +10002,7 @@ test("cockpit set-up: off by SkyDemonConnect's switch, nothing is set", async ()
   // On again, a route loaded by itself at its start sets it up, as the
   // flight has none yet.
   await pollFor(g, Object.assign({}, NAV_ROUTE, { id: "n2" }));
-  assert.equal(g.all.length, 13);
+  assert.equal(g.all.length, 14);
 
   // Turned off while a route waits for the avionics' power: none.
   const cold = await withCockpit({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
@@ -9583,7 +10024,7 @@ test("cockpit set-up: a route waits while off or taxiing, set up as that ends", 
   assert.match(g.p.pollUrl(), /&setupState=Cockpit%20not%20set%20up/);
   await pollFor(g, NAV_ROUTE);
   await pollFor(g, NAV_ROUTE);
-  assert.equal(g.all.length, 13);
+  assert.equal(g.all.length, 14);
 
   // Taxiing as it loads: once stopped.
   const t = await withCockpit({ "GROUND VELOCITY": 8 });
@@ -9592,7 +10033,7 @@ test("cockpit set-up: a route waits while off or taxiing, set up as that ends", 
   assert.equal(t.p.setup.state, "Cockpit not set up: taxiing");
   t.sim["GROUND VELOCITY"] = 0;
   await pollFor(t, NAV_ROUTE);
-  assert.equal(t.all.length, 13);
+  assert.equal(t.all.length, 14);
 });
 
 test("cockpit set-up: what it waited for goes with the route it waited for", async () => {
@@ -9673,7 +10114,7 @@ test("cockpit set-up: without a VOR to tune, its line says why of each radio aid
 test("cockpit set-up: the NAV line of a long route without VORs stays in what it hands on", async () => {
   // Fourteen radio aids the sim has none of, of names of five letters,
   // after EDAA's COM lines: the NAV line and the ADF's after it are in
-  // the text for SkyDemonConnect, within its 1000 characters.
+  // the text for SkyDemonConnect, within its 1500 characters.
   const aids = Array.from({ length: 14 }, (_, i) => ({
     lat: 50,
     lon: 7.05 + i * 0.06,
@@ -9694,7 +10135,7 @@ test("cockpit set-up: the NAV line of a long route without VORs stays in what it
     " point 3 NAV02: loaded as a user waypoint; and 12 more radio aids";
   assert.ok(setupLines(g).includes(nav), setupLines(g).join("\n"));
   assert.ok(setupLines(g).includes("ADF not set: no NDB on the route"));
-  assert.ok(g.p.setupDone.length <= 1000, String(g.p.setupDone.length));
+  assert.ok(g.p.setupDone.length <= 1500, String(g.p.setupDone.length));
 });
 
 test("cockpit set-up: without NAV radios no course, without an ADF no NDB", async () => {
@@ -9830,7 +10271,7 @@ test("cockpit set-up: nothing while the aircraft taxies, faster than 5 kt", asyn
   // Stopped again, a route loaded by itself at its start sets it up.
   g.sim["GROUND VELOCITY"] = 5;
   await pollFor(g, Object.assign({}, NAV_ROUTE, { id: "n2" }));
-  assert.equal(g.all.length, 13);
+  assert.equal(g.all.length, 14);
 });
 
 test("cockpit set-up: the route's first point, no airport, is no navaid of the set-up, as for the EFB app", async () => {
@@ -9852,12 +10293,12 @@ test("cockpit set-up: the route's first point, no airport, is no navaid of the s
   );
   assert.ok(
     g.all.some(
-      ([event, v]) => event === "K:NAV1_STBY_SET_HZ" && v === 115000000,
+      ([event, v]) => event === "K:NAV1_RADIO_SET_HZ" && v === 115000000,
     ),
   );
   assert.ok(
     g.all.some(
-      ([event, v]) => event === "K:NAV2_STBY_SET_HZ" && v === 112300000,
+      ([event, v]) => event === "K:NAV2_RADIO_SET_HZ" && v === 112300000,
     ),
   );
   assert.ok(
@@ -10006,6 +10447,54 @@ test("cockpit set-up: the first leg's course, magnetic by the sim's variation", 
   assert.equal(west.magnetic, 93);
   assert.equal(west.variation, -3);
   assert.equal(firstLegCourse(leg(50, 7)), null);
+});
+
+test("cockpit set-up: the course in to a VOR on the leg to it, magnetic by its declination, else the variation there", () => {
+  const vor = fac("V", "VOR", 51, 7);
+  const w = (from) => ({
+    route: { points: [{ lat: 50, lon: 6 }, from, { lat: 51, lon: 7 }] },
+    fixes: [null, vor],
+  });
+  // Without the framework's MagVar, by the sim's where the aircraft is.
+  const { vorLegCourse } = plugin({ MAGVAR: 2 });
+  assert.equal(vorLegCourse(w({ lat: 50, lon: 7 }), vor).magnetic, 358);
+  // From the west, the course at the VOR, not the initial one: less
+  // than 090 at the start, more at the end, as the great circle bends.
+  const east = vorLegCourse(w({ lat: 51, lon: 5 }), vor);
+  assert.ok(east.course > 90.7 && east.course < 90.8, String(east.course));
+  // By the framework's MagVar at the VOR, without its declination.
+  const at = [];
+  const mag = plugin({ MAGVAR: 2 }, undefined, {
+    MagVar: {
+      get: (lat, lon) => {
+        at.push([lat, lon]);
+        return 357;
+      },
+    },
+  }).vorLegCourse(w({ lat: 50, lon: 7 }), vor);
+  assert.deepEqual(plain(at), [[51, 7]]);
+  assert.equal(mag.variation, -3);
+  assert.equal(mag.magnetic, 3);
+  // By the station's own declination before all, west positive as WT
+  // has it, maybe of up to 360: 357 is 3° E, 4 is 4° W.
+  for (const [own, variation, magnetic] of [
+    [357, 3, 357],
+    [4, -4, 4],
+    [0, 0, 360],
+  ]) {
+    const named = Object.assign({}, vor, { magneticVariation: own });
+    const by = plugin({ MAGVAR: 2 }, undefined, {
+      MagVar: { get: () => 10 },
+    }).vorLegCourse(
+      Object.assign(w({ lat: 50, lon: 7 }), { fixes: [null, named] }),
+      named,
+    );
+    assert.equal(by.variation, variation, String(own));
+    assert.equal(by.magnetic, magnetic, String(own));
+  }
+  // None for a leg of no length, nor a VOR not on the route.
+  assert.equal(vorLegCourse(w({ lat: 51, lon: 7 }), vor), null);
+  assert.equal(vorLegCourse(w({ lat: 50, lon: 7 }), fac("V", "X", 0, 0)), null);
 });
 
 test("cockpit set-up: the route's VORs and NDBs, each once, only those the radios tune", () => {
@@ -10171,8 +10660,8 @@ test("cockpit set-up: what it did goes to SkyDemonConnect in whole lines, within
     ok: true,
     route,
   });
-  assert.ok(long.length <= 1000, String(long.length));
-  assert.ok(long.length > 900, String(long.length));
+  assert.ok(long.length <= 1500, String(long.length));
+  assert.ok(long.length > 1400, String(long.length));
   assert.ok(
     long
       .split("\n")
@@ -10189,18 +10678,18 @@ test("cockpit set-up: what it did goes to SkyDemonConnect in whole lines, within
   const most = setupText({
     summary: "Cockpit set: HDG 090",
     lines: Array.from(
-      { length: 16 },
+      { length: 24 },
       (_, i) => String(i).padStart(2, "0") + "x".repeat(58),
     ).concat(loads, ["QNH not set: no altimeter in the sim"]),
     ok: true,
     route,
   });
-  assert.ok(most.length <= 1000, String(most.length));
+  assert.ok(most.length <= 1500, String(most.length));
   const kept = most.split("\n");
   assert.deepEqual(kept.slice(-2), loads);
   assert.equal(kept[1], "00" + "x".repeat(58));
   const others = kept.slice(1, -2);
-  assert.ok(others.length > 10 && others.length < 16, String(others.length));
+  assert.ok(others.length > 18 && others.length < 24, String(others.length));
   assert.ok(others.every((l, i) => l.startsWith(String(i).padStart(2, "0"))));
 });
 

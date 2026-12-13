@@ -9840,8 +9840,9 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
     ["K:COM_STBY_RADIO_SET_HZ", 121900000],
     ["K:COM1_RECEIVE_SELECT", 1],
     ["K:COM2_RECEIVE_SELECT", 1],
-    ["K:NAV1_STBY_SET_HZ", 115000000],
-    ["K:NAV2_STBY_SET_HZ", 112300000],
+    ["K:NAV1_RADIO_SET_HZ", 115000000],
+    ["K:NAV1_STBY_SET_HZ", 112300000],
+    ["K:NAV2_RADIO_SET_HZ", 112300000],
     ["K:ADF_STBY_SET", 0x340500],
   ]);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
@@ -9854,8 +9855,8 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
   assert.deepEqual(plain(s.setupLines.get()), [
     "Autopilot altitude 4,500 ft: the route's first leg",
     "Heading bug 093°: the first leg's magnetic course, 090° true, variation 3° W",
-    "NAV1 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
-    "NAV2 course 093°: the first leg's magnetic course, 090° true, variation 3° W",
+    "NAV1 course 093°: the leg to INN's magnetic course, 090° true, variation 3° W",
+    "NAV2 course 093°: the leg to LEG's magnetic course, 090° true, variation 3° W",
     "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
     "COM2 ATIS 123.130: EDAA's, of the sim's airport data",
     "COM2 standby guard 121.500",
@@ -9863,16 +9864,18 @@ test("Sender: a route sent by itself at its start sets up the cockpit, all at on
     "COM1 standby Ground 121.900: EDAA's, of the sim's airport data",
     "COM1 receive on",
     "COM2 receive on",
-    "NAV1 standby 115.00 INN: the route's first VOR",
-    "NAV2 standby 112.30 LEG: the route's second VOR",
+    "NAV1 115.00 INN: the route's first VOR",
+    "NAV1 standby 112.30 LEG: the route's second VOR",
+    "NAV2 112.30 LEG: the route's second VOR",
     "ADF standby 340.5 DR: the route's first NDB",
     "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations",
+    "NAV2 standby not set: no third VOR on the route",
   ]);
   // Once a flight.
   box.route = Object.assign({}, NAV_ROUTE, { id: "n2" });
   await poll(s);
   assert.equal(box.sent.length, 2);
-  assert.equal(all.length, 14);
+  assert.equal(all.length, 15);
 });
 
 test("Sender: the set-up's NAV and ADF lines name the stations in full, the status line by ident", async () => {
@@ -9896,15 +9899,59 @@ test("Sender: the set-up's NAV and ADF lines name the stations in full, the stat
   const { s } = cockpitSender(box);
   await poll(s);
   const lines = plain(
-    s.setupLines.get().filter((l) => /^(NAV\d|ADF) standby/.test(l)),
+    s.setupLines.get().filter((l) => /^(NAV\d|ADF)( standby)? \d/.test(l)),
   );
   // Without the sim's Utils, a key is no name.
   assert.deepEqual(lines, [
-    "NAV1 standby 115.00 INN (INNSBRUCK): the route's first VOR",
-    "NAV2 standby 112.30 LEG (LEGEND): the route's second VOR",
+    "NAV1 115.00 INN (INNSBRUCK): the route's first VOR",
+    "NAV1 standby 112.30 LEG (LEGEND): the route's second VOR",
+    "NAV2 112.30 LEG (LEGEND): the route's second VOR",
     "ADF standby 340.5 DR: the route's first NDB",
   ]);
   assert.match(s.setupStatus.get(), /, NAV INN\/LEG, ADF DR,/);
+});
+
+test("Sender: the status line names the NAV radios' actives, and NAV2's course of its own", async () => {
+  // INN, then SPR north of DR, LEG and WLD: NAV1 INN, its standby and
+  // NAV2 SPR, NAV2's standby LEG; NAV2's course the leg's to SPR.
+  const spr = Object.assign(simFac("V", "SPR", 50.3, 7.6), { freqMHz: 116.6 });
+  const wld = Object.assign(simFac("V", "WLD", 50.1, 7.9), { freqMHz: 117.8 });
+  const at = (f) => ({ lat: f.lat, lon: f.lon, type: "RadioAid" });
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, {
+      points: NAV_ROUTE.points
+        .slice(0, 3)
+        .concat([at(spr)], NAV_ROUTE.points.slice(3, 4), [at(wld)])
+        .concat(NAV_ROUTE.points.slice(4)),
+    }),
+    facilities: NAV_FACILITIES.concat([spr, wld]),
+  };
+  const { s, all } = cockpitSender(box);
+  await poll(s);
+  assert.deepEqual(
+    plain(all).filter(([e]) => /^K:(NAV|VOR)/.test(e)),
+    [
+      ["K:VOR1_SET", 93],
+      ["K:VOR2_SET", 15],
+      ["K:NAV1_RADIO_SET_HZ", 115000000],
+      ["K:NAV1_STBY_SET_HZ", 116600000],
+      ["K:NAV2_RADIO_SET_HZ", 116600000],
+      ["K:NAV2_STBY_SET_HZ", 112300000],
+    ],
+  );
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set 01:00Z: ALT 4500, HDG/CRS1 093, CRS2 015, QNH 1018, COM DEL/ATIS," +
+      " NAV INN/SPR, ADF DR, fuel and payload",
+  );
+  assert.deepEqual(plain(s.setupLines.get().filter((l) => /^NAV/.test(l))), [
+    "NAV1 course 093°: the leg to INN's magnetic course, 090° true, variation 3° W",
+    "NAV2 course 015°: the leg to SPR's magnetic course, 012° true, variation 3° W",
+    "NAV1 115.00 INN: the route's first VOR",
+    "NAV1 standby 116.60 SPR: the route's second VOR",
+    "NAV2 116.60 SPR: the route's second VOR",
+    "NAV2 standby 112.30 LEG: the route's third VOR",
+  ]);
 });
 
 test("Sender: without a VOR to tune, the set-up's line says why of each radio aid", async () => {
@@ -11031,7 +11078,7 @@ test("Sender: the route's first point, no airport, is no navaid of the set-up, a
   await poll(s);
   assert.ok(
     plain(all).some(
-      ([event, v]) => event === "K:NAV1_STBY_SET_HZ" && v === 115000000,
+      ([event, v]) => event === "K:NAV1_RADIO_SET_HZ" && v === 115000000,
     ),
   );
   assert.ok(
@@ -14486,49 +14533,73 @@ test("cockpit set-up: a value the aircraft puts back after the first read again 
     none(box);
   }
 
-  // NAV1 flipped to identify INN, its standby the active before: theirs;
-  // NAV2's standby put back, its active not INN's: set again.
+  // The pilot flipped NAV1 past INN, LEG on its active, INN on standby:
+  // theirs, only logged; NAV2's active put back as the aircraft held it:
+  // set again.
   {
     const { box, t, late } = await ran({
       "NAV ACTIVE FREQUENCY:1": 110.5,
       "NAV STANDBY FREQUENCY:1": 110.5,
       "NAV ACTIVE FREQUENCY:2": 110.5,
-      "NAV STANDBY FREQUENCY:2": 110.5,
     });
     const count = (event) => t.all.filter(([e]) => e === event).length;
-    t.values["NAV ACTIVE FREQUENCY:1"] = 115;
-    t.values["NAV STANDBY FREQUENCY:1"] = 110.5;
-    t.values["NAV STANDBY FREQUENCY:2"] = 110.5;
+    const lines = t.s.setupLines.get();
+    const logged = t.logged.log.length;
+    t.values["NAV ACTIVE FREQUENCY:1"] = 112.3;
+    t.values["NAV STANDBY FREQUENCY:1"] = 115;
+    t.values["NAV ACTIVE FREQUENCY:2"] = 110.5;
     late();
     await settle();
+    assert.equal(count("K:NAV1_RADIO_SET_HZ"), 1);
     assert.equal(count("K:NAV1_STBY_SET_HZ"), 1);
-    assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 110.5);
-    assert.equal(count("K:NAV2_STBY_SET_HZ"), 2);
-    assert.ok(!t.logged.log.some((l) => l.includes(": NAV1 went back")));
-    assert.ok(
-      t.logged.log.some((l) =>
-        l.endsWith(": NAV2 went back to 110.500 after it was set: set again"),
-      ),
-      t.logged.log.join("\n"),
-    );
+    assert.equal(count("K:NAV2_RADIO_SET_HZ"), 2);
+    assert.equal(t.values["NAV ACTIVE FREQUENCY:1"], 112.3);
+    assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 115);
+    assert.deepEqual(t.logged.log.slice(logged), [
+      said + "NAV1 at 112.30, flipped after it was set: left as the pilot's",
+      said +
+        "NAV1 STBY at 115.00, flipped after it was set: left as the pilot's",
+      said + "NAV2 went back to 110.50 after it was set: set again",
+    ]);
     next(box)();
     await settle();
+    assert.equal(t.values["NAV ACTIVE FREQUENCY:2"], 112.3);
+    const line =
+      "NAV2 112.30 LEG: the route's second VOR (set again after the aircraft put back 110.50)";
+    assert.deepEqual(
+      t.s.setupLines.get(),
+      lines.map((l) =>
+        l === "NAV2 112.30 LEG: the route's second VOR" ? line : l,
+      ),
+    );
+    none(box);
   }
 
-  // NAV1's active INN's already at the set-up, its standby put back: not
-  // flipped, as its active held INN's at the read back, set again.
+  // NAV1's active put back as a GTN restores its own, its standby as
+  // set: not flipped, its active set again.
   {
-    const { box, t, late } = await ran({
-      "NAV ACTIVE FREQUENCY:1": 115,
-      "NAV STANDBY FREQUENCY:1": 110.5,
-    });
+    const { box, t, late } = await ran({ "NAV ACTIVE FREQUENCY:1": 110.5 });
+    t.values["NAV ACTIVE FREQUENCY:1"] = 110.5;
+    late();
+    await settle();
+    assert.equal(t.all.filter(([e]) => e === "K:NAV1_RADIO_SET_HZ").length, 2);
+    assert.equal(t.all.filter(([e]) => e === "K:NAV1_STBY_SET_HZ").length, 1);
+    next(box)();
+    await settle();
+    assert.equal(t.values["NAV ACTIVE FREQUENCY:1"], 115);
+    assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 112.3);
+  }
+
+  // NAV1's standby put back, its active as set: set again.
+  {
+    const { box, t, late } = await ran({ "NAV STANDBY FREQUENCY:1": 110.5 });
     t.values["NAV STANDBY FREQUENCY:1"] = 110.5;
     late();
     await settle();
     assert.equal(t.all.filter(([e]) => e === "K:NAV1_STBY_SET_HZ").length, 2);
     next(box)();
     await settle();
-    assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 115);
+    assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 112.3);
   }
 
   // COM1's standby at its active's as set, its active the one it held
@@ -14826,7 +14897,7 @@ test("Sender: what goes to SkyDemonConnect of the set-up is whole lines within S
     .join("\n");
   s.loadReport = "Fuel and payload loaded again at 01:00Z, changed in SkyDemon";
   const report = decodeURIComponent(/&setup=([^&]*)/.exec(s.routeUrl())[1]);
-  assert.ok(report.length <= 1000, String(report.length));
+  assert.ok(report.length <= 1500, String(report.length));
   const lines = report.split("\n");
   assert.equal(lines[0], "Cockpit set: HDG 090");
   assert.equal(lines[lines.length - 1], s.loadReport);
@@ -15356,7 +15427,7 @@ test("Sender: a tap on Send after a set-up sets up anew, everything again, the f
   const box = { route: NAV_ROUTE };
   const { s, all, values, logged } = cockpitSender(box);
   await poll(s);
-  assert.equal(all.length, 14);
+  assert.equal(all.length, 15);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
   // The aircraft reset, as by a GTN that came back up, but the fuel
   // and payload as loaded: set again, all of it, loaded again.
@@ -15369,8 +15440,8 @@ test("Sender: a tap on Send after a set-up sets up anew, everything again, the f
   await settle();
   assert.equal(box.sent.length, 2);
   assert.deepEqual(
-    plain(all.slice(14).map(([event]) => event)),
-    plain(all.slice(0, 14).map(([event]) => event)).filter(
+    plain(all.slice(15).map(([event]) => event)),
+    plain(all.slice(0, 15).map(([event]) => event)).filter(
       (event) => event !== "K:COM2_RECEIVE_SELECT",
     ),
   );
@@ -17276,7 +17347,7 @@ test("cockpit set-up: a standby the aircraft put back at the first read again st
     await settle();
   }
   delete box.caught[50000];
-  assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 115);
+  assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 112.3);
   box.route = Object.assign({}, NAV_ROUTE, {
     simFlight: 1,
     id: "n1",
@@ -17290,7 +17361,7 @@ test("cockpit set-up: a standby the aircraft put back at the first read again st
   t.s.sendNewest();
   await settle();
   await lateWith(box, t, { "NAV STANDBY FREQUENCY:1": 109.0 });
-  assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 115);
+  assert.equal(t.values["NAV STANDBY FREQUENCY:1"], 112.3);
 });
 
 test("cockpit set-up: a frequency the aircraft held instead at the read back, set again, is its own to the late read again, also after a tap", async () => {

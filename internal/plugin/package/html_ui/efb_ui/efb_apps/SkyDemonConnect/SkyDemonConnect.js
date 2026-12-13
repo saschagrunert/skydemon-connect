@@ -199,7 +199,7 @@
   // this many characters, UTF-16 code units, see setupDoneText: each of
   // 3 bytes at most in UTF-8, within what SkyDemonConnect takes,
   // routeserver's MaxSetupDone, as contract_internal_test.go checks.
-  const SETUP_DONE_MAX = 1000;
+  const SETUP_DONE_MAX = 1500;
   // The departure's frequencies in the sim go to SkyDemonConnect for the
   // log, see frequencyList, in at most this many characters, counted as
   // SETUP_DONE_MAX's are, within routeserver's MaxFreqs.
@@ -3044,20 +3044,74 @@
     if (!a || !b || distanceM(a.lat, a.lon, b.lat, b.lon) < 1) {
       return null;
     }
+    return magneticCourse(initialCourse(a, b), simVariation());
+  }
+
+  /**
+   * The sim's magnetic variation where the aircraft is, east positive,
+   * from -180 to 180.
+   */
+  function simVariation() {
+    // The sim may give a west variation as one of up to 360, e.g. 357.
+    return (
+      heading360(
+        (Number(SimVar.GetSimVarValue("MAGVAR", "degrees")) || 0) + 180,
+      ) - 180
+    );
+  }
+
+  /**
+   * The course of the leg of w's route to fac, a VOR of w.fixes, as a
+   * NAV radio's course selector takes it to fly it to the VOR: as
+   * firstLegCourse's, course the course in to the VOR, that at the VOR
+   * of the great circle from the point before, and variation the
+   * station's declination, else the framework's MagVar at the VOR, else
+   * the sim's where the aircraft is. null for a leg of no length, or a
+   * VOR not on the route.
+   * @param {SetupFor} w
+   * @param {any} fac
+   */
+  function vorLegCourse(w, fac) {
+    const at = w.fixes.indexOf(fac);
+    const a = at >= 0 ? w.route.points[at] : undefined;
+    const b = at >= 0 ? w.route.points[at + 1] : undefined;
+    if (!a || !b || distanceM(a.lat, a.lon, b.lat, b.lon) < 1) {
+      return null;
+    }
+    // The station's own declination, which its radials go by, west
+    // positive as WT's FacilityUtils.getMagVar takes it, maybe of up to
+    // 360; else the framework's variation there; else the sim's.
+    const own =
+      typeof fac.magneticVariation === "number" ? fac.magneticVariation : NaN;
+    const v = Number.isFinite(own)
+      ? -own
+      : sdk.MagVar && typeof sdk.MagVar.get === "function"
+        ? Number(sdk.MagVar.get(b.lat, b.lon))
+        : NaN;
+    const variation = Number.isFinite(v)
+      ? heading360(v + 180) - 180
+      : simVariation();
+    return magneticCourse(heading360(initialCourse(b, a) + 180), variation);
+  }
+
+  /** The initial true course of the great circle from a to b, 0 to 360. */
+  function initialCourse(a, b) {
     const rad = Math.PI / 180;
     const dLon = (b.lon - a.lon) * rad;
-    const course = heading360(
+    return heading360(
       Math.atan2(
         Math.sin(dLon) * Math.cos(b.lat * rad),
         Math.cos(a.lat * rad) * Math.sin(b.lat * rad) -
           Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos(dLon),
       ) / rad,
     );
-    // The sim may give a west variation as one of up to 360, e.g. 357.
-    const variation =
-      heading360(
-        (Number(SimVar.GetSimVarValue("MAGVAR", "degrees")) || 0) + 180,
-      ) - 180;
+  }
+
+  /**
+   * course, true, with variation, east positive, as firstLegCourse gives
+   * them: { magnetic, course, variation }.
+   */
+  function magneticCourse(course, variation) {
     const magnetic = Math.round(heading360(course - variation)) || 360;
     return { magnetic, course, variation };
   }
@@ -3492,8 +3546,18 @@
       unit: "bool",
       tolerance: 0.5,
     },
+    nav1: {
+      name: "NAV ACTIVE FREQUENCY:1",
+      unit: "MHz",
+      tolerance: FREQ_TOLERANCE_MHZ,
+    },
     nav1s: {
       name: "NAV STANDBY FREQUENCY:1",
+      unit: "MHz",
+      tolerance: FREQ_TOLERANCE_MHZ,
+    },
+    nav2: {
+      name: "NAV ACTIVE FREQUENCY:2",
       unit: "MHz",
       tolerance: FREQ_TOLERANCE_MHZ,
     },
@@ -3522,8 +3586,10 @@
     com1s: "com1",
     com2: "com2s",
     com2s: "com2",
-    nav1s: "NAV ACTIVE FREQUENCY:1",
-    nav2s: "NAV ACTIVE FREQUENCY:2",
+    nav1: "nav1s",
+    nav1s: "nav1",
+    nav2: "nav2s",
+    nav2s: "nav2",
     adfs: "ADF ACTIVE FREQUENCY:1",
   };
 
@@ -3641,11 +3707,15 @@
     return onStep(got) && !onStep(want);
   }
 
-  /** A value of SETUP_VARS' key as the page says it, e.g. "121.850". */
+  /**
+   * A value of SETUP_VARS' key as the page says it, e.g. "121.850", a
+   * NAV radio's "115.00".
+   */
   function setupVarText(key, value) {
     const unit = SETUP_VARS[key].unit;
     if (unit === "MHz") {
-      return value.toFixed(3);
+      // A NAV frequency as the NAV lines say it, see navText.
+      return value.toFixed(/^nav/.test(key) ? 2 : 3);
     }
     if (unit === "KHz") {
       return value.toFixed(1);
@@ -3679,8 +3749,9 @@
 
   /**
    * What the cockpit set-up, or a set again, last put in the aircraft:
-   * its steps, by key, as read back, the airport at its start.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean }} SetupApplied
+   * its steps, by key, as read back, the airport at its start; before,
+   * the values of SETUP_VARS right before the set-up, by key.
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, before: Record<string, number> }} SetupApplied
    */
 
   /**
@@ -3778,17 +3849,18 @@
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
    * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, unselected?: boolean, held?: number, side?: number }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string } }} SetupStep
    */
 
   /**
    * Sets up the cockpit for a route at its start, as the route plugin
    * loads it by itself there, or the EFB app sends it so: the fuel and
    * payload, the COM radios to the departure's ATIS and the frequencies
-   * the pilot calls first there, see comSteps, the NAV and ADF radios'
-   * standby to the route's first VORs and NDB, the heading bug and the
-   * course selectors to the first leg's course, the altimeter to QNH,
-   * and the autopilot's altitude to its level. Once a flight, so
+   * the pilot calls first there, see comSteps, the NAV radios to the
+   * route's first VORs, see navaidSteps, the ADF's standby to its first
+   * NDB, the heading bug to the first leg's course, the course selectors
+   * to the course in to their VORs, see courseSteps, the altimeter to
+   * QNH, and the autopilot's altitude to its level. Once a flight, so
    * that what the pilot sets after it stays, e.g. a clearance, also with
    * a route saved anew, but anew once the pilot sends the route with a
    * tap, see anew; only on the ground at the start, before the
@@ -4923,6 +4995,7 @@
         steps: new Map(steps.map((st) => [st.key, st])),
         departure: found.departure,
         vfr: !!w.route.vfr,
+        before: now,
       };
       told.later = this.recheck(told, steps, loaded, current, generation, true);
       return told;
@@ -4975,7 +5048,10 @@
      * in SkyDemon at its start, see savedAgain, changed of what the
      * set-up put in the aircraft, see applied: the autopilot's altitude
      * of a new level, the heading and courses of a new first leg, the
-     * NAV and ADF standby of a new first VOR or NDB; not QNH, nor the
+     * NAV radios of new VORs, the ADF's standby of a new first NDB, and
+     * a NAV radio's course of a new VOR or leg to it, with the radio on
+     * that VOR; the NAV sides of VORs the route lost stay, and so does a
+     * course to one with its radio still on it; not QNH, nor the
      * fuel and payload, which the EFB app loads again, see its
      * Sender.resync; nor the COM frequencies of a departure found only
      * since, but those its airport's data in the sim changed, or the
@@ -5090,6 +5166,8 @@
         const fresh = [];
         /** @type {string[]} */
         const kept = [];
+        // As before this set again, not of a side kept here.
+        const had = new Map(applied.steps);
         for (const st of all) {
           const was = applied.steps.get(st.key);
           if (!was) {
@@ -5125,26 +5203,74 @@
             );
             continue;
           }
+          // A course to a VOR the route no longer has, see courseSteps,
+          // stays while its radio is still on that VOR.
+          const radio = was.follows && !st.follows && had.get(was.follows.key);
+          if (
+            was.follows &&
+            radio &&
+            sameSetupVar(radio.key, now[radio.key], radio.want) &&
+            !already(st)
+          ) {
+            kept.push(
+              st.label +
+                " " +
+                setupVarText(st.key, now[st.key]) +
+                " stays: " +
+                radio.label +
+                " still on " +
+                was.follows.vor +
+                ", no " +
+                NTH_VOR[Number(radio.key.charAt(3)) - 1] +
+                " VOR on the route now",
+            );
+            continue;
+          }
           changed(st);
           steps.push(st);
+        }
+        // The NAV radios' sides of VORs the route no longer has stay as
+        // they are, said once.
+        const gone = Array.from(had.values())
+          .filter(
+            (st) => st.group === "NAV" && !all.some((a) => a.key === st.key),
+          )
+          .map((st) => st.label);
+        if (gone.length > 0) {
+          kept.push(
+            gone.slice(0, -1).join(", ") +
+              (gone.length > 1 ? " and " : "") +
+              gone[gone.length - 1] +
+              (gone.length > 1
+                ? " stay as they are: their VORs no longer on the route"
+                : " stays as it is: its VOR no longer on the route"),
+          );
         }
         // A radio's side the set-up didn't set goes in with its other
         // side set again, e.g. COM2's standby to guard as an ATIS came on
         // its active, where it still reads as at that side's last read
         // back, see attempt and below, or already as wanted: else changed
-        // since, maybe by the pilot, which stays.
+        // since, maybe by the pilot, which stays. A NAV side goes in by
+        // itself, a VOR the route has now, e.g. NAV2's of a route of one
+        // VOR saved with three: where its radio's other side was set, as
+        // it read then, else as right before the set-up.
         const setAgain = new Map(steps.map((st) => [st.key, st]));
         for (const st of fresh) {
-          const other = setAgain.get(
-            /** @type {Record<string, string>} */ (RADIO_SIDES)[st.key] || "",
-          );
-          const was = other && applied.steps.get(other.key);
-          if (!was) {
+          const side =
+            /** @type {Record<string, string>} */ (RADIO_SIDES)[st.key] || "";
+          const nav = st.group === "NAV";
+          const was = (setAgain.has(side) || nav) && had.get(side);
+          /** @type {number | undefined} */
+          let held;
+          if (was) {
+            held = was.side;
+          } else if (nav) {
+            held = applied.before[st.key];
+          } else {
             continue;
           }
           if (
-            (was.side === undefined ||
-              !sameSetupVar(st.key, now[st.key], was.side)) &&
+            (held === undefined || !sameSetupVar(st.key, now[st.key], held)) &&
             !already(st)
           ) {
             kept.push(
@@ -5163,6 +5289,31 @@
           }
           changed(st);
           steps.push(st);
+        }
+        // A NAV radio's course to its VOR, see courseSteps, only where
+        // the radio is on that VOR, set again or already: else it stays
+        // as it is, for the VOR the radio has.
+        const on = (/** @type {string} */ key) =>
+          all.some(
+            (st) =>
+              st.key === key &&
+              (steps.includes(st) || sameSetupVar(key, now[key], st.want)),
+          );
+        for (const st of steps.slice()) {
+          if (st.follows && !on(st.follows.key) && !already(st)) {
+            steps.splice(steps.indexOf(st), 1);
+            kept.push(
+              st.label +
+                " " +
+                setupVarText(st.key, now[st.key]) +
+                " stays, not set to " +
+                setupVarText(st.key, st.want) +
+                ": " +
+                st.follows.key.toUpperCase() +
+                " isn't on " +
+                st.follows.vor,
+            );
+          }
         }
         if (steps.length === 0 && kept.length === 0) {
           console.log(what + "nothing it set up changed");
@@ -6596,8 +6747,12 @@
   }
 
   /**
-   * The heading bug, with an autopilot, and the course selector of each
-   * NAV radio the aircraft has to the first leg's magnetic course. See
+   * The heading bug, with an autopilot, to the first leg's magnetic
+   * course, and the course selector of each NAV radio the aircraft has
+   * to the course in to the VOR its active tunes, see navaidSteps, NAV1's
+   * the route's first, NAV2's its second, on the leg to it, see
+   * vorLegCourse, else to the first leg's: in the summary as CRS1 or
+   * CRS2 where it differs from that, see summaryParts. See
    * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
@@ -6609,45 +6764,72 @@
       skipped.push("Heading and course not set: a first leg of no length");
       return;
     }
-    const deg = degreesText(c.magnetic) + "°";
-    const from =
-      "the first leg's magnetic course, " +
-      degreesText(c.course) +
-      "° true, variation " +
-      variationText(c.variation);
-    /** @type {(key: string, event: string, label: string, what: string, part: string, keeper: string) => void} */
-    const add = (key, event, label, what, part, keeper) => {
-      steps.push({
+    /** @type {(key: string, event: string, label: string, what: string, part: string, keeper: string, course: NonNullable<typeof c>, leg: string) => SetupStep} */
+    const add = (key, event, label, what, part, keeper, course, leg) => {
+      const deg = degreesText(course.magnetic) + "°";
+      const own = course.magnetic !== c.magnetic;
+      /** @type {SetupStep} */
+      const step = {
         key,
-        want: c.magnetic,
-        set: keySetter(event, "number", c.magnetic),
-        group: "HDG",
-        part,
+        want: course.magnetic,
+        set: keySetter(event, "number", course.magnetic),
+        group: own ? label : "HDG",
+        part: own ? label : part,
         label,
         keeper,
         what: what + " " + deg,
         text: (v) => setupVarText(key, v) + "°",
-        line: what + " " + deg + ": " + from,
+        line:
+          what +
+          " " +
+          deg +
+          ": " +
+          leg +
+          " magnetic course, " +
+          degreesText(course.course) +
+          "° true, variation " +
+          variationText(course.variation),
         notTaken: what + " " + deg + " not taken by this aircraft",
-      });
+      };
+      steps.push(step);
+      return step;
     };
+    const first = "the first leg's";
     if (SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
-      add("hdg", "K:HEADING_BUG_SET", "HDG", "Heading bug", "HDG", "autopilot");
+      add(
+        "hdg",
+        "K:HEADING_BUG_SET",
+        "HDG",
+        "Heading bug",
+        "HDG",
+        "autopilot",
+        c,
+        first,
+      );
     } else {
       skipped.push("Heading bug not set: no autopilot");
     }
     const navs = [1, 2].filter(
       (n) => !!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool"),
     );
+    const { vors } = routeNavaids(w.fixes);
     for (const n of navs) {
-      add(
+      const vor = vors[n - 1];
+      const to = vor ? vorLegCourse(w, vor) : null;
+      const step = add(
         "crs" + n,
         "K:VOR" + n + "_SET",
         "CRS" + n,
         "NAV" + n + " course",
         "CRS",
         "NAV radio",
+        to || c,
+        to ? "the leg to " + ident(vor) + "'s" : first,
       );
+      // Set again only with its radio on that VOR, see again.
+      if (to) {
+        step.follows = { key: "nav" + n, vor: ident(vor) };
+      }
     }
     if (navs.length === 0) {
       skipped.push("Course not set: no NAV radio");
@@ -7011,10 +7193,30 @@
     return { active, standby: standby || null };
   }
 
+  // Each side of the NAV radios the set-up tunes, leapfrogging the
+  // route's VORs: [radio, standby, which VOR, from 0], NAV1 to the first
+  // and on standby the second, which NAV2 has active, its standby the
+  // third, so that a flip-flop of NAV1 tunes the next.
+  /** @type {[number, boolean, number][]} */
+  const NAV_SIDES = [
+    [1, false, 0],
+    [1, true, 1],
+    [2, false, 1],
+    [2, true, 2],
+  ];
+
+  // The VORs of the route by their order, as the NAV lines say it.
+  const NTH_VOR = ["first", "second", "third"];
+
   /**
-   * NAV1's standby frequency to the route's first VOR, NAV2's to its
-   * second, and the ADF's to its first NDB, of each radio the aircraft
-   * has. See CockpitSetup.attempt for steps and skipped.
+   * The NAV radios to the route's first VORs, see NAV_SIDES: NAV1's
+   * active frequency to its first VOR, its standby to its second, NAV2's
+   * active to its second, its standby to its third; and the ADF's
+   * standby to its first NDB, of each radio the aircraft has. A side
+   * without a VOR, of fewer, stays as it is, which skipped says, e.g.
+   * "NAV1 standby and NAV2 not set: no second VOR on the route". The
+   * summary has the actives' idents. See CockpitSetup.attempt for steps
+   * and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -7023,34 +7225,56 @@
     const { vors, ndbs } = routeNavaids(w.fixes);
     if (vors.length === 0) {
       skipped.push("NAV not set: " + noVorText(w.route, w.fixes));
-    }
-    vors.slice(0, 2).forEach((fac, i) => {
-      const n = i + 1;
-      if (!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool")) {
-        skipped.push("NAV" + n + " not set: no NAV" + n);
-        return;
+    } else {
+      // The sides without a VOR, by which VOR they lack.
+      /** @type {Map<number, string[]>} */
+      const without = new Map();
+      for (const [n, standby, i] of NAV_SIDES) {
+        if (!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool")) {
+          if (!standby) {
+            skipped.push("NAV" + n + " not set: no NAV" + n);
+          }
+          continue;
+        }
+        const name = "NAV" + n + (standby ? " standby" : "");
+        const fac = vors[i];
+        if (!fac) {
+          // A standby whose active has none goes unsaid, as its radio.
+          if (!standby || vors[i - 1]) {
+            without.set(i, (without.get(i) || []).concat(name));
+          }
+          continue;
+        }
+        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const what = name + " " + navText(mhz) + " " + navaidText(w, fac);
+        steps.push({
+          key: "nav" + n + (standby ? "s" : ""),
+          want: mhz,
+          set: keySetter(
+            "K:NAV" + n + (standby ? "_STBY_SET_HZ" : "_RADIO_SET_HZ"),
+            "Hz",
+            Math.round(mhz * 100) * 10000,
+          ),
+          group: "NAV",
+          // A standby has no part in the summary, which stays short.
+          part: standby ? "" : ident(fac),
+          label: "NAV" + n + (standby ? " STBY" : ""),
+          keeper: "radio",
+          what,
+          text: navText,
+          line: what + ": the route's " + NTH_VOR[i] + " VOR",
+          notTaken: what + " not taken by this aircraft",
+        });
       }
-      const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
-      const what =
-        "NAV" + n + " standby " + navText(mhz) + " " + navaidText(w, fac);
-      steps.push({
-        key: "nav" + n + "s",
-        want: mhz,
-        set: keySetter(
-          "K:NAV" + n + "_STBY_SET_HZ",
-          "Hz",
-          Math.round(mhz * 100) * 10000,
-        ),
-        group: "NAV",
-        part: ident(fac),
-        label: "NAV" + n,
-        keeper: "radio",
-        what,
-        text: navText,
-        line: what + ": the route's " + (n === 1 ? "first" : "second") + " VOR",
-        notTaken: what + " not taken by this aircraft",
-      });
-    });
+      for (const [i, names] of without) {
+        skipped.push(
+          names.join(" and ") +
+            " not set: no " +
+            NTH_VOR[i] +
+            " VOR on the route",
+        );
+      }
+    }
 
     const ndb = ndbs[0];
     if (!ndb) {
@@ -7331,7 +7555,8 @@
    * The summary's parts of the steps set, by their group in the order of
    * the steps, COM1's before COM2's, and of the fuel and payload, if
    * loaded: [name, value], e.g. ["ALT", "5500"], ["HDG/CRS", "075"],
-   * ["COM", "DEL/ATIS"].
+   * ["CRS2", "120"], a NAV radio's own course, see courseSteps, ["COM",
+   * "DEL/ATIS"], ["NAV", "INN/LEG"], the NAV radios' actives.
    * @param {SetupStep[]} steps
    * @param {boolean} loaded
    * @returns {[string, string][]}
@@ -7345,11 +7570,17 @@
       out.push(["ALT", alt.part]);
     }
     const course = set.filter((s) => s.group === "HDG");
+    // A NAV radio's own course, to its VOR, see courseSteps: the other
+    // radio's then by its label, e.g. "HDG/CRS2" beside CRS1's.
+    const own = set.filter((s) => /^CRS\d$/.test(s.group));
     if (course.length > 0) {
       const names = course
-        .map((s) => s.part)
+        .map((s) => (own.length > 0 && s.part === "CRS" ? s.label : s.part))
         .filter((p, i, all) => all.indexOf(p) === i);
       out.push([names.join("/"), degreesText(course[0].want)]);
+    }
+    for (const s of own) {
+      out.push([s.part, degreesText(s.want)]);
     }
     const qnh = set.find((s) => s.group === "QNH");
     if (qnh) {
@@ -7408,12 +7639,16 @@
    * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". ""
    * for nothing. With again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
-   * taken: ALT", or "Cockpit set again: nothing set" for nothing.
-   * @param {[string, string][]} parts
+   * taken: ALT", or "Cockpit set again: nothing set" for nothing. A NAV
+   * radio's own course, e.g. CRS2, which the EFB app's status line has,
+   * isn't on it, but where it is all that was set.
+   * @param {[string, string][]} all
    * @param {string[]} failed
    * @param {boolean} [again]
    */
-  function setupSummary(parts, failed, again) {
+  function setupSummary(all, failed, again) {
+    const others = all.filter(([name]) => !/^CRS\d$/.test(name));
+    const parts = others.length > 0 ? others : all;
     if (parts.length === 0 && failed.length === 0) {
       // A set again that kept only the pilot's values: its lines say so.
       return again ? "Cockpit set again: nothing set" : "";

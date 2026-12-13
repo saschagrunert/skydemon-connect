@@ -456,7 +456,7 @@ func TestSetupDoneCut(t *testing.T) {
 	t.Parallel()
 
 	line := strings.Repeat("°", 100) // 200 bytes
-	long := strings.Repeat(line+"\n", 20)
+	long := strings.Repeat(line+"\n", 30)
 	oneLine := "a" + strings.Repeat("°", routeserver.MaxSetupDone)
 
 	for _, tc := range []struct {

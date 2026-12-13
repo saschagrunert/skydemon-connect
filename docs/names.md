@@ -340,7 +340,7 @@ the EFB app load each point's facility from MSFS, which has: of a point
 that is the sim's VOR or NDB and has no name from openAIP, the EFB app's
 pilot log shows the station's name below its ident, e.g. `RODING` below
 `RDG`, and the cockpit set-up's NAV and ADF lines name it after the
-ident, e.g. `NAV1 standby 114.70 RDG (RODING)`, in MSFS's own case,
+ident, e.g. `NAV1 114.70 RDG (RODING)`, in MSFS's own case,
 neither where it is the ident again. A name from openAIP goes first,
 as do GeoNames' and your user waypoints' in the pilot log, though those
 are never the sim's VOR or NDB; of a radio aid, only where openAIP names
