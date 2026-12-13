@@ -630,6 +630,16 @@ for it, once a flight, and anew with each tap on the EFB app's
    an error, e.g. "ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 5 x, ALT
    now 2700: stopped, 2 in a row didn't move it". Black Square's
    Bonanza's KAS 297B is set [by its knob](avionics.md#other-avionics).
+   In a G1000 NXi, G3000 or G3X Touch the route plugin also sees
+   whether the avionics' altitude select is initialised: until it takes
+   an altitude other than the one it holds, the PFD shows none selected
+   and the autopilot arms no altitude capture. Where it isn't, while the
+   preselector holds the altitude already, e.g. of a flight before, it
+   sends 100 ft above first, which one that takes it as a step takes as
+   a step from the indicated altitude, then the altitude, as above, and
+   logs it, e.g. in a G3000 "ALT 4500 not initialised by the avionics:
+   sent 4600 first, ALT now 4600", then "ALT 4500, initialised by the
+   avionics now"; still not initialised, it is not taken.
    Not taken, or changed meanwhile, its line adds what the aircraft
    holds, for the log to tell why, e.g. "Autopilot altitude 5,000 ft:
    changed to 2,000 ft meanwhile (the aircraft holds: indicated altitude

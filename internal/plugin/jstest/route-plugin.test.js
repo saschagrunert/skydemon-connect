@@ -114,6 +114,7 @@ function plugin(values, net, sdk, clock, globals, token) {
     "planSignature",
     "routeSignature",
     "sameRoute",
+    "altitudeSet",
     "SkyDemonConnectRoutePlugin",
     "MESSAGE_HOLD_MS",
   ];
@@ -5074,6 +5075,337 @@ test("cockpit set-up, autopilot altitude: not taken, said once, also where what 
     g.scope.logged.log.join("\n"),
     /ALT at 0, not taken at first: set again/,
   );
+});
+
+/**
+ * Gives g's binder an event bus that tells whether the avionics'
+ * altitude select is initialised, as WT's AltitudeSelectManager
+ * publishes it, cached: initialized, or nothing with undefined. The
+ * preselector's key event that changes it initialises it, one to the
+ * altitude it holds already doesn't, unless o.stays keeps it so for
+ * good; o.late tells it a moment later, as another instrument's would.
+ * With o.steps it takes a set as a step, as the G1000 NXi's and the G3X
+ * Touch's: by 1000 ft where more than 999 ft away, else by 100 ft, the
+ * first from the INDICATED ALTITUDE while not initialised, and drops
+ * another until the step's lock ends, at the next timer. Returns
+ * { bus, subs, tell }, bus its state, subs how often it was subscribed
+ * to, tell(v) tells v.
+ */
+function altSelect(g, initialized, o) {
+  const opts = o || {};
+  /** @type {((v: boolean) => void)[]} */
+  const handlers = [];
+  const told = {
+    bus: initialized,
+    subs: 0,
+    tell: (v) => {
+      told.bus = v;
+      handlers.forEach((h) => h(v));
+    },
+  };
+  g.p.binder.bus = {
+    on: (topic, handler) => {
+      assert.equal(topic, "alt_select_is_initialized");
+      told.subs++;
+      handlers.push(handler);
+      if (told.bus !== undefined) {
+        handler(told.bus);
+      }
+      return {};
+    },
+  };
+  const name = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  const take = Object.getOwnPropertyDescriptor(g.sim, ALT_KEY).set;
+  let locked = false;
+  Object.defineProperty(g.sim, ALT_KEY, {
+    configurable: true,
+    set: (v) => {
+      const held = g.sim[name] || 0;
+      take(v);
+      if (v === held || locked) {
+        g.sim[name] = held;
+        return;
+      }
+      if (opts.steps) {
+        const start =
+          told.bus === false ? g.sim["INDICATED ALTITUDE"] || 0 : held;
+        const dir = v < held ? -1 : 1;
+        const big = Math.abs(v - held) > 999 && start % 100 === 0;
+        const base = (dir > 0 ? Math.floor : Math.ceil)(start / 100) * 100;
+        g.sim[name] = base + dir * (big ? 1000 : 100);
+        locked = true;
+        setImmediate(() => {
+          locked = false;
+        });
+      }
+      if (told.bus === false && !opts.stays) {
+        if (opts.late) {
+          told.bus = null;
+          setImmediate(() => told.tell(true));
+        } else {
+          told.tell(true);
+        }
+      }
+    },
+  });
+  return told;
+}
+
+/** What the set-up logs of the nudge from 3000, ALT then at now. */
+function altNudged(now) {
+  return (
+    "[SkyDemonConnect] cockpit set-up: ALT 3000 not initialised by the" +
+    " avionics: sent 3100 first, ALT now " +
+    now
+  );
+}
+
+// What the set-up logs of an altitude select it initialised, at 3000.
+const ALT_INITIALISED =
+  "[SkyDemonConnect] cockpit set-up: ALT 3000, initialised by the avionics now";
+
+test("cockpit set-up, autopilot altitude: an altitude select not initialised, at the altitude already, is stepped away and back", async () => {
+  // At 3000 from a flight before: the key event to it would be ignored.
+  const g = await withAutopilot({ "AUTOPILOT ALTITUDE LOCK VAR:1": 3000 });
+  const told = altSelect(g, false);
+  await pollFor(g, VFR_ROUTE);
+  assert.deepEqual(g.keys, [3100, 3000]);
+  assert.equal(g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"], 3000);
+  assert.equal(told.bus, true);
+  assert.equal(told.subs, 1);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
+  );
+  assert.equal(
+    setupLines(g)[0],
+    "Autopilot altitude 3,000 ft: the route's first leg",
+  );
+  const log = g.scope.logged.log;
+  assert.deepEqual(
+    log.filter((l) => /cockpit set-up: ALT /.test(l)),
+    [altNudged(3100), ALT_INITIALISED],
+    log.join("\n"),
+  );
+  assert.doesNotMatch(g.scope.logged.error.join("\n"), /ALT|Autopilot/);
+
+  // Told a moment later, by the instrument that holds it: read again.
+  const late = await withAutopilot({ "AUTOPILOT ALTITUDE LOCK VAR:1": 3000 });
+  altSelect(late, false, { late: true });
+  await pollFor(late, VFR_ROUTE);
+  assert.deepEqual(late.keys, [3100, 3000]);
+  assert.equal(
+    late.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
+  );
+  assert.ok(
+    late.scope.logged.log.includes(ALT_INITIALISED),
+    late.scope.logged.log.join("\n"),
+  );
+});
+
+test("cockpit set-up, autopilot altitude: an altitude select not initialised that takes a set as a step is stepped from the indicated altitude", async () => {
+  // At 650 ft: 3100 is one step up from there, then the steps to 3000,
+  // each after the one before's lock.
+  const g = await withAutopilot({
+    "AUTOPILOT ALTITUDE LOCK VAR:1": 3000,
+    "INDICATED ALTITUDE": 650,
+  });
+  const told = altSelect(g, false, { steps: true });
+  const seen = [];
+  const sent = Object.getOwnPropertyDescriptor(g.sim, ALT_KEY).set;
+  Object.defineProperty(g.sim, ALT_KEY, {
+    configurable: true,
+    set: (v) => {
+      sent(v);
+      seen.push(g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"]);
+    },
+  });
+  await pollFor(g, VFR_ROUTE);
+  await settle();
+  assert.deepEqual(g.keys, [3100].concat(Array(5).fill(3000)));
+  assert.deepEqual(seen, [700, 1700, 2700, 2800, 2900, 3000]);
+  assert.equal(told.bus, true);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
+  );
+  // The nudge, then the steps from where it left it, then the state.
+  assert.deepEqual(
+    g.scope.logged.log.filter((l) => /cockpit set-up: ALT /.test(l)),
+    [
+      altNudged(700),
+      "[SkyDemonConnect] cockpit set-up: ALT 700 stepped by K:AP_ALT_VAR_SET_ENGLISH: 5 x, ALT now 3000",
+      ALT_INITIALISED,
+    ],
+  );
+  assert.doesNotMatch(g.scope.logged.error.join("\n"), /ALT|Autopilot/);
+
+  // At 12000 ft: up to 12100, then down by 1000 ft and the last 100.
+  const high = await withAutopilot({
+    "AUTOPILOT ALTITUDE LOCK VAR:1": 3000,
+    "INDICATED ALTITUDE": 12000,
+  });
+  altSelect(high, false, { steps: true });
+  await pollFor(high, VFR_ROUTE);
+  // Its reads wait for their timers.
+  for (let i = 0; i < 3; i++) {
+    await settle();
+  }
+  assert.deepEqual(high.keys, [3100].concat(Array(10).fill(3000)));
+  assert.equal(high.sim["AUTOPILOT ALTITUDE LOCK VAR:1"], 3000);
+  assert.equal(
+    high.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
+  );
+  assert.ok(
+    high.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 12100 stepped by K:AP_ALT_VAR_SET_ENGLISH: 10 x, ALT now 3000",
+    ),
+    high.scope.logged.log.join("\n"),
+  );
+});
+
+test("cockpit set-up, autopilot altitude: sent once where the altitude select is initialised, not told, or elsewhere", async () => {
+  for (const [why, initialized, at] of [
+    ["initialised, at it already", true, 3000],
+    ["not told, at it already", undefined, 3000],
+    ["not initialised, elsewhere", false, 0],
+    ["no bus, at it already", null, 3000],
+  ]) {
+    const g = await withAutopilot({ "AUTOPILOT ALTITUDE LOCK VAR:1": at });
+    const told = initialized === null ? null : altSelect(g, initialized);
+    await pollFor(g, VFR_ROUTE);
+    assert.deepEqual(g.keys, [3000], why);
+    assert.equal(g.sim["AUTOPILOT ALTITUDE LOCK VAR:1"], 3000, why);
+    if (told && initialized === false) {
+      // The key event to another altitude initialised it.
+      assert.equal(told.bus, true, why);
+    }
+    assert.equal(
+      g.scope.screen.textContent,
+      "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
+      why,
+    );
+    assert.doesNotMatch(
+      g.scope.logged.log.concat(g.scope.logged.error).join("\n"),
+      /not initialised/,
+      why,
+    );
+  }
+});
+
+test("cockpit set-up, autopilot altitude: an altitude select still not initialised once stepped is not taken, said, and stepped again", async () => {
+  const g = await withAutopilot(
+    { "AUTOPILOT ALTITUDE LOCK VAR:1": 3000 },
+    { timers: [2000, 10000, 500] },
+  );
+  altSelect(g, false, { stays: true });
+  await pollFor(g, VFR_ROUTE);
+  for (let i = 0; i < 3; i++) {
+    await settle();
+  }
+  // Stepped again by the re-check.
+  assert.deepEqual(g.keys, [3100, 3000, 3100, 3000]);
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: HDG 090; not taken: ALT",
+  );
+  assert.match(
+    setupLines(g)[0],
+    /^Autopilot altitude 3,000 ft not taken by this aircraft \(the aircraft holds: .*, no altitude selected on the avionics\)$/,
+  );
+  const still =
+    "[SkyDemonConnect] cockpit set-up: ALT 3000, still not initialised by the avionics";
+  assert.equal(
+    g.scope.logged.error.filter((l) => l === still).length,
+    2,
+    g.scope.logged.error.join("\n"),
+  );
+  assert.equal(
+    g.scope.logged.error.filter((l) => /Autopilot altitude/.test(l)).length,
+    1,
+  );
+});
+
+test("cockpit set-up, autopilot altitude: an altitude select not initialised at the read back, initialised by the re-check, is taken then", async () => {
+  // Initialised by then, e.g. by the pilot's knob: set again as any.
+  const bus = { told: /** @type {any} */ (null) };
+  let readBack = false;
+  let tell = true;
+  const g = await withAutopilot(
+    { "AUTOPILOT ALTITUDE LOCK VAR:1": 3000 },
+    {
+      clock: {
+        setTimeout: (fn, ms) => {
+          if (ms === 2000) {
+            setImmediate(() => {
+              fn();
+              readBack = true;
+            });
+          } else if (ms === 500 || (ms === 10000 && readBack)) {
+            if (ms === 10000 && tell) {
+              tell = false;
+              bus.told.tell(true);
+            }
+            setImmediate(fn);
+          }
+          return null;
+        },
+        clearTimeout: () => {},
+      },
+    },
+  );
+  bus.told = altSelect(g, false, { stays: true });
+  await pollFor(g, VFR_ROUTE);
+  for (let i = 0; i < 3; i++) {
+    await settle();
+  }
+  assert.equal(tell, false);
+  assert.deepEqual(g.keys, [3100, 3000, 3000]);
+  assert.ok(
+    g.scope.logged.error.includes(
+      "[SkyDemonConnect] cockpit set-up: ALT 3000, still not initialised by the avionics",
+    ),
+    g.scope.logged.error.join("\n"),
+  );
+  assert.equal(
+    setupLines(g)[0],
+    "Autopilot altitude 3,000 ft: the route's first leg (set again after the aircraft didn't take it at first)",
+  );
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Cockpit set: ALT 3000, HDG 090",
+  );
+});
+
+test("altitudeSet: no nudge once the set-up ended before it, and no wait for the altitude select once it ended during it", async () => {
+  // An altitude select not initialised at 3000, which stays so, e.g. as
+  // a tap's set-up took over: before the nudge, and during it.
+  const run = async (live) => {
+    const sim = { "AUTOPILOT ALTITUDE LOCK VAR:1": 3000 };
+    const { keys } = cockpitKeys(sim);
+    const delays = [];
+    const scope = plugin(sim, {}, FRAMEWORK, null, {
+      setTimeout: (fn, ms) => {
+        delays.push(ms);
+        return ms === 500 ? setImmediate(fn) : null;
+      },
+      clearTimeout: () => {},
+    });
+    const step = { key: "alt", want: 3000, line: "", notTaken: "" };
+    await scope.altitudeSet(
+      step,
+      () => live(keys),
+      () => false,
+    );
+    return { keys, delays };
+  };
+  const before = await run(() => false);
+  assert.deepEqual(before.keys, [3000]);
+  const during = await run((keys) => keys.length === 0);
+  assert.deepEqual(during.keys, [3100, 3000]);
+  assert.ok(!during.delays.includes(500), String(during.delays));
 });
 
 test("cockpit set-up, autopilot altitude: one changed before the read back is neither taken nor not, its line says so", async () => {

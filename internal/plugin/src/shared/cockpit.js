@@ -771,14 +771,15 @@
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
    * knob clicked to set it, stepped: its key event's steps moved it but
    * stopped short, near: the nearest its steps reach, taken as want, see
-   * altitudeSet. Of the set-up, see attempt:
+   * altitudeSet, unselected: the avionics' altitude select still not
+   * initialised after it, see altitudeNudged. Of the set-up, see attempt:
    * held, what the aircraft held right before the flight's first set-up
    * of it, see CockpitSetup.ownHeld; of it and of a set again, see
    * CockpitSetup.again, side, what the other side of its radio held at
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
    * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, held?: number, side?: number }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, unselected?: boolean, held?: number, side?: number }} SetupStep
    */
 
   /**
@@ -864,6 +865,11 @@
       // EFB app, see setTotalizer; a route plugin gives its avionics'.
       /** @type {() => FuelTotalizer | null} */
       this.totalizer = () => null;
+      // altInitialized: whether the avionics' altitude select is
+      // initialised, see altitudeSet, null where that can't be told, as
+      // in the EFB app; a route plugin gives its avionics'.
+      /** @type {() => boolean | null} */
+      this.altInitialized = () => null;
       /** @type {{ done: Promise<unknown>, end: () => void } | null} */
       this.putting = null;
       this.reset();
@@ -1766,7 +1772,7 @@
       const skipped = [];
       /** @type {SetupStep[]} */
       const steps = [];
-      altitudeSteps(found, steps, skipped);
+      altitudeSteps(found, steps, skipped, () => this.altInitialized());
       courseSteps(found, steps, skipped);
       qnhSteps(steps, skipped);
       // What the set-up picks the radios' frequencies from, for the log.
@@ -2029,7 +2035,7 @@
         const skipped = [];
         /** @type {SetupStep[]} */
         const all = [];
-        altitudeSteps(found, all, skipped);
+        altitudeSteps(found, all, skipped, () => this.altInitialized());
         courseSteps(found, all, skipped);
         // Without the departure at the set-up, which set only guard of
         // its frequencies, see frequencySteps, they stay as they are: one

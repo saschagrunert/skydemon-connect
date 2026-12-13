@@ -331,6 +331,9 @@
   // which may go on after LOAD_MS, this long at most: should it never be,
   // the loads don't stop for good.
   const LOADER_MS = 180000;
+  // The topic of the avionics' event bus that tells whether their
+  // autopilot's altitude select is initialised, see altSelectInitialized.
+  const ALT_SELECT_INITIALIZED = "alt_select_is_initialized";
   // What the MFD says once SkyDemonConnect answers again after it was
   // down, see DOWN_POLLS.
   const BACK_TEXT = "SkyDemonConnect is back: SkyDemon routes load again";
@@ -5262,14 +5265,15 @@
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
    * knob clicked to set it, stepped: its key event's steps moved it but
    * stopped short, near: the nearest its steps reach, taken as want, see
-   * altitudeSet. Of the set-up, see attempt:
+   * altitudeSet, unselected: the avionics' altitude select still not
+   * initialised after it, see altitudeNudged. Of the set-up, see attempt:
    * held, what the aircraft held right before the flight's first set-up
    * of it, see CockpitSetup.ownHeld; of it and of a set again, see
    * CockpitSetup.again, side, what the other side of its radio held at
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
    * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, held?: number, side?: number }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, unselected?: boolean, held?: number, side?: number }} SetupStep
    */
 
   /**
@@ -5355,6 +5359,11 @@
       // EFB app, see setTotalizer; a route plugin gives its avionics'.
       /** @type {() => FuelTotalizer | null} */
       this.totalizer = () => null;
+      // altInitialized: whether the avionics' altitude select is
+      // initialised, see altitudeSet, null where that can't be told, as
+      // in the EFB app; a route plugin gives its avionics'.
+      /** @type {() => boolean | null} */
+      this.altInitialized = () => null;
       /** @type {{ done: Promise<unknown>, end: () => void } | null} */
       this.putting = null;
       this.reset();
@@ -6257,7 +6266,7 @@
       const skipped = [];
       /** @type {SetupStep[]} */
       const steps = [];
-      altitudeSteps(found, steps, skipped);
+      altitudeSteps(found, steps, skipped, () => this.altInitialized());
       courseSteps(found, steps, skipped);
       qnhSteps(steps, skipped);
       // What the set-up picks the radios' frequencies from, for the log.
@@ -6520,7 +6529,7 @@
         const skipped = [];
         /** @type {SetupStep[]} */
         const all = [];
-        altitudeSteps(found, all, skipped);
+        altitudeSteps(found, all, skipped, () => this.altInitialized());
         courseSteps(found, all, skipped);
         // Without the departure at the set-up, which set only guard of
         // its frequencies, see frequencySteps, they stay as they are: one
@@ -7594,12 +7603,14 @@
    * set, some as a step towards it, sent again then, else by a KAS
    * 297B's knob, see altitudeSet.
    * Not while an altitude hold is engaged, nor without an autopilot. See
-   * CockpitSetup.attempt for steps and skipped.
+   * CockpitSetup.attempt for steps and skipped, and altitudeSet for
+   * initialized.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
+   * @param {() => boolean | null} initialized
    */
-  function altitudeSteps(w, steps, skipped) {
+  function altitudeSteps(w, steps, skipped, initialized) {
     // An IFR route, also SkyDemon's IFR+VFR, Mixed, which SkyDemonConnect
     // serves as IFR, is filed at the route's level, its cruise, whatever
     // its first leg: its legs at that level say "MSL", which
@@ -7627,7 +7638,7 @@
     const step = {
       key: "alt",
       want: feet,
-      set: (live) => altitudeSet(step, live),
+      set: (live) => altitudeSet(step, live, initialized),
       group: "ALT",
       part: level.flightLevel ? "FL" + Math.round(feet / 100) : String(feet),
       label: "ALT",
@@ -7671,14 +7682,33 @@
    * is read back as not taken, see readStep and CockpitSetup.recheck;
    * only one that changed the preselector, as first set, is told in
    * step's lines. The knob stops once live doesn't tell the set-up still
-   * runs. Never fails: what it did is read back.
+   * runs. Where initialized tells that the avionics' altitude select
+   * isn't initialised yet, see CockpitSetup.altInitialized, and the
+   * preselector holds want already, WT's AltitudeSelectManager would
+   * ignore the key event and stay so, showing no altitude: it is sent
+   * want + AP_STEP_FT first, which one that takes a set as a step takes
+   * as one from the indicated altitude, read back as each is, then want
+   * as above, and its state is read back after, see altitudeNudged.
+   * Never fails: what it did is read back.
    * @param {SetupStep} step
    * @param {() => boolean} live
+   * @param {() => boolean | null} initialized
    */
-  async function altitudeSet(step, live) {
+  async function altitudeSet(step, live, initialized) {
     // Of this set only: set again, see recheck, the key event may take.
     step.byKnob = false;
     step.near = undefined;
+    step.unselected = false;
+    const held = setupVar("alt");
+    const nudge =
+      live() && initialized() === false && sameSetupVar("alt", held, step.want);
+    if (nudge) {
+      await sendKey(AP_ALT_EVENT, "number", step.want + AP_STEP_FT);
+      // Read back, also so that the next comes after a step's lock.
+      await altitudeRead(held, step.want + AP_STEP_FT, live);
+      altitudeNudgeLog(held, step.want + AP_STEP_FT);
+    }
+    // After the nudge, which the log says first, the steps from there.
     const from = setupVar("alt");
     // What each key event that moved it left, to tell one it had.
     /** @type {number[]} */
@@ -7759,6 +7789,54 @@
     if (Number.isFinite(knob)) {
       await altitudeKnob(step, knob, live);
     }
+    if (nudge) {
+      await altitudeNudged(step, live, initialized);
+    }
+  }
+
+  /**
+   * Logs that altitudeSet sent sent first, as the avionics' altitude
+   * select wasn't initialised at held, e.g. "ALT 3000 not initialised by
+   * the avionics: sent 3100 first, ALT now 700".
+   * @param {number} held
+   * @param {number} sent
+   */
+  function altitudeNudgeLog(held, sent) {
+    console.log(
+      "[SkyDemonConnect] cockpit set-up: ALT " +
+        Math.round(held) +
+        " not initialised by the avionics: sent " +
+        sent +
+        " first, ALT now " +
+        Math.round(setupVar("alt")),
+    );
+  }
+
+  /**
+   * Reads back whether the avionics' altitude select is initialised
+   * after altitudeSet sent want + AP_STEP_FT, then want: once more
+   * ALT_WAIT_MS later where not yet, as another of the avionics'
+   * instruments may hold it and tell it a moment later. One still not
+   * initialised marks step unselected, read back as not taken, see
+   * readStep: the PFD shows no altitude, and the autopilot arms no
+   * altitude capture. Logs it, as an error where so, e.g. "ALT 3000,
+   * initialised by the avionics now".
+   * @param {SetupStep} step
+   * @param {() => boolean} live
+   * @param {() => boolean | null} initialized
+   */
+  async function altitudeNudged(step, live, initialized) {
+    if (initialized() === false && live()) {
+      await sleep(ALT_WAIT_MS);
+    }
+    step.unselected = initialized() === false;
+    console[step.unselected ? "error" : "log"](
+      "[SkyDemonConnect] cockpit set-up: ALT " +
+        Math.round(setupVar("alt")) +
+        (step.unselected
+          ? ", still not initialised by the avionics"
+          : ", initialised by the avionics now"),
+    );
   }
 
   /**
@@ -7879,8 +7957,14 @@
    * @param {SetupStep} s
    */
   function heldNote(s) {
-    return s.key === "alt" ? " (" + altitudeHeld() + ")" : "";
+    return s.key === "alt"
+      ? " (" + altitudeHeld() + (s.unselected ? ALT_UNSELECTED : "") + ")"
+      : "";
   }
+
+  // What heldNote adds of an altitude select still not initialised, see
+  // altitudeNudged.
+  const ALT_UNSELECTED = ", no altitude selected on the avionics";
 
   /**
    * line without heldNote's after it, if any: the same line, also where
@@ -8604,12 +8688,13 @@
    * to tell of it. s.got: the value read; s.result: "set", also where the
    * aircraft rounded it to its own steps, see takenLine; "not" where it
    * is as before, or where a KAS 297B's knob turned it, or the key
-   * event's steps moved it, but not to want, see altitudeSet; else "",
-   * changed meanwhile, e.g. by a GTN that booted and put back a frequency
-   * it stored, its line saying so. s.shown is the line, with heldNote's
-   * after it where not taken. Each not set is set again by the recheck,
-   * see CockpitSetup.recheck. got, what was read, see readBacks, else
-   * what the aircraft holds now.
+   * event's steps moved it, but not to want, see altitudeSet, or left
+   * the avionics' altitude select not initialised, see altitudeNudged;
+   * else "", changed meanwhile, e.g. by a GTN that booted and put back a
+   * frequency it stored, its line saying so. s.shown is the line, with
+   * heldNote's after it where not taken. Each not set is set again by
+   * the recheck, see CockpitSetup.recheck. got, what was read, see
+   * readBacks, else what the aircraft holds now.
    * @param {SetupStep} s
    * @param {Record<string, number>} before
    * @param {number} [got]
@@ -8625,6 +8710,7 @@
     } else if (
       s.byKnob ||
       s.stepped ||
+      s.unselected ||
       sameSetupVar(s.key, got, before[s.key])
     ) {
       s.result = "not";
@@ -8643,12 +8729,16 @@
    * nearest to what was set, then as it has it, e.g. "COM1 Delivery
    * 121.855: EDDP's, of the sim's airport data (taken as 121.850)", or
    * an autopilot's altitude its steps went back and forth around, at the
-   * nearer of them, see altitudeSet; "" where it isn't. Also where the
-   * aircraft had that one already: taken, as it has it.
+   * nearer of them, see altitudeSet; "" where it isn't, or where the
+   * avionics' altitude select isn't initialised, see altitudeNudged.
+   * Also where the aircraft had that one already: taken, as it has it.
    * @param {SetupStep} s
    * @param {number} got
    */
   function takenLine(s, got) {
+    if (s.unselected) {
+      return "";
+    }
     if (sameSetupVar(s.key, got, s.want)) {
       return s.line;
     }
@@ -9234,6 +9324,13 @@
       // The set-up sets the avionics' fuel totalizer once it loaded the
       // fuel, see fuelTotalizer.
       this.setup.totalizer = () => this.fuelTotalizer();
+      // And steps the avionics' altitude select away and back where it
+      // isn't initialised, see altSelectInitialized.
+      this.setup.altInitialized = () => this.altSelectInitialized();
+      // altSelect: what the avionics' event bus, bus, last told of their
+      // altitude select, see altSelectInitialized.
+      /** @type {{ bus: EventBus | null, initialized: boolean | null }} */
+      this.altSelect = { bus: null, initialized: null };
       /** @type {string | null} */
       this.setupFor = null;
       this.setupDone = "";
@@ -9343,6 +9440,33 @@
         what: totalizer.what,
         set: (gallons) => totalizer.set(bus, gallons),
       };
+    }
+
+    /**
+     * Whether the avionics' altitude select is initialised, see
+     * CockpitSetup.altInitialized, as WT's AltitudeSelectManager
+     * publishes it on their event bus, the binder's, synced to their
+     * other instruments and cached, so that it is told at once to one
+     * that subscribes late: until its first input that changes the
+     * altitude, the PFD shows none selected and the autopilot arms no
+     * altitude capture. null where it isn't told, e.g. without the bus.
+     * @returns {boolean | null}
+     */
+    altSelectInitialized() {
+      const binder = this.binder;
+      const bus = binder && binder.bus;
+      if (!bus || typeof bus.on !== "function") {
+        return null;
+      }
+      if (this.altSelect.bus !== bus) {
+        /** @type {{ bus: EventBus, initialized: boolean | null }} */
+        const told = { bus, initialized: null };
+        this.altSelect = told;
+        bus.on(ALT_SELECT_INITIALIZED, (v) => {
+          told.initialized = !!v;
+        });
+      }
+      return this.altSelect.initialized;
     }
 
     /**
