@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -156,8 +157,15 @@ func TestMatch(t *testing.T) {
 		{"N040SB", ""},
 		{"", ""},
 	} {
-		a, found, err := Match(testAircraft(), tc.registration)
-		if found != (tc.want != "") || a.Name != tc.want {
+		// The one found is the only one of the registration.
+		registered := 0
+		if tc.want != "" {
+			registered = 1
+		}
+
+		a, found, err := Match(testAircraft(), tc.registration, "")
+		if found != (tc.want != "") || a.Name != tc.want || a.ByType ||
+			a.Registered != registered {
 			t.Errorf("%q: %+v, %v", tc.registration, a, found)
 		}
 
@@ -168,9 +176,259 @@ func TestMatch(t *testing.T) {
 	}
 
 	// Without SkyDemon's folder of aircraft, there is none, and no error.
-	_, found, err := Match(os.DirFS(filepath.Join(t.TempDir(), "Aircraft")), "D-EXXX")
+	_, found, err := Match(os.DirFS(filepath.Join(t.TempDir(), "Aircraft")), "D-EXXX", "DA40")
 	if found || err != nil {
 		t.Errorf("no folder: %v, %v", found, err)
+	}
+}
+
+// matchCase is a Match of an aircraft of the registration and the
+// type: want, as "Name (Registration)", "" for none, of registered of
+// the registration, by the type or by its model.
+type matchCase struct {
+	registration, icaoType string
+	want                   string
+	registered             int
+	byType, byModel        bool
+}
+
+// checkMatch checks Match of the aircraft in dir as tc says.
+func checkMatch(t *testing.T, dir fs.FS, tc matchCase) {
+	t.Helper()
+
+	what := tc.registration + " " + tc.icaoType
+
+	a, found, err := Match(dir, tc.registration, tc.icaoType)
+	if err != nil || found != (tc.want != "") || a.Registered != tc.registered ||
+		a.ByType != tc.byType || a.ByModel != tc.byModel {
+		t.Errorf("%s: %+v, %v, %v", what, a, found, err)
+	}
+
+	if got := a.Name + " (" + a.Registration + ")"; found && got != tc.want {
+		t.Errorf("%s: %s, want %s", what, got, tc.want)
+	}
+}
+
+// testSameRegistration is SkyDemon's folder of aircraft with two of
+// D-EGRU, of two types, and another of one of them.
+func testSameRegistration() fstest.MapFS {
+	return fstest.MapFS{
+		"Beechcraft Bonanza (D-EGRU).aircraft": {
+			Data: []byte(`<Aircraft Name="Beechcraft Bonanza" Registration="D-EGRU" ` +
+				`Type="BE36" />`),
+		},
+		"Cessna 182 (D-EGRU).aircraft": {
+			Data: []byte(`<Aircraft Name="Cessna 182" Registration="D-EGRU" Type="c182" />`),
+		},
+		"Cessna 182 (D-EGRV).aircraft": {
+			Data: []byte(`<Aircraft Name="Cessna 182" Registration="D-EGRV" Type="C182" />`),
+		},
+		"Diamond DA40 (D-EXXX).aircraft": {
+			Data: []byte(`<Aircraft Name="Diamond DA40" Registration="D-EXXX" Type="DA40" />`),
+		},
+		"Untyped (D-EYYY).aircraft": {
+			Data: []byte(`<Aircraft Name="Untyped" Registration="D-EYYY" />`),
+		},
+	}
+}
+
+// Of several aircraft of the registration, the one of the plan's type,
+// whatever its case, else the first by its file's name; of none, the
+// only one of the type, not one of several.
+func TestMatchType(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []matchCase{
+		{"D-EGRU", "C182", "Cessna 182 (D-EGRU)", 2, true, false},
+		{"DEGRU", "c182", "Cessna 182 (D-EGRU)", 2, true, false},
+		{"D-EGRU", "BE36", "Beechcraft Bonanza (D-EGRU)", 2, true, false},
+		// Not by the type: the first by its file's name.
+		{"D-EGRU", "", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
+		{"D-EGRU", "PA28", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
+		{"D-EGRU", "DA40", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
+		// One of the registration, of another type: as ever.
+		{"D-EXXX", "C182", "Diamond DA40 (D-EXXX)", 1, false, false},
+		{"D-EYYY", "C182", "Untyped (D-EYYY)", 1, false, false},
+		// None of the registration: the only one of the type.
+		{"N040SB", "DA40", "Diamond DA40 (D-EXXX)", 0, true, false},
+		{"", "da40", "Diamond DA40 (D-EXXX)", 0, true, false},
+		{"N040SB", "BE36", "Beechcraft Bonanza (D-EGRU)", 0, true, false},
+		// Of several, or of none, none.
+		{"N182SB", "C182", "", 0, false, false},
+		{"N040SB", "PA28", "", 0, false, false},
+		{"N040SB", "", "", 0, false, false},
+		{"", "", "", 0, false, false},
+	} {
+		checkMatch(t, testSameRegistration(), tc)
+	}
+
+	// A file that can't be read may be another of the type: none by
+	// the type alone, but by the registration.
+	dir := testSameRegistration()
+	dir["broken.aircraft"] = &fstest.MapFile{Data: []byte(`<Aircraft`)}
+
+	a, found, err := Match(dir, "N040SB", "DA40")
+	if found || err == nil {
+		t.Errorf("broken, by the type alone: %+v, %v, %v", a, found, err)
+	}
+
+	a, found, err = Match(dir, "D-EGRU", "C182")
+	if !found || err == nil || a.Name != "Cessna 182" {
+		t.Errorf("broken, by the registration: %+v, %v, %v", a, found, err)
+	}
+
+	// Of several of the registration and the type, the first by its
+	// file's name.
+	dir = testSameRegistration()
+	dir["Another 182 (D-EGRU).aircraft"] = &fstest.MapFile{
+		Data: []byte(`<Aircraft Name="Another 182" Registration="D-EGRU" Type="C182" />`),
+	}
+
+	a, found, err = Match(dir, "D-EGRU", "C182")
+	if !found || err != nil || a.Name != "Another 182" || a.Registered != 3 || !a.ByType {
+		t.Errorf("two of the type: %+v, %v, %v", a, found, err)
+	}
+}
+
+// Types are of one model by a run of at least two digits of one in one
+// of the other's, also of a name.
+func TestSameModel(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"C182", "T182", true},
+		{"T182", "C182", true},
+		{"C182", "C82T", true},
+		{"C82T", "T182", true},
+		{"C182", "C182", true},
+		{"Cessna T182T", "C182", true},
+		{"BE36", "C182", false},
+		{"BE36", "T182", false},
+		{"BE36", "C82T", false},
+		{"PA28", "PA18", false},
+		{"PA28", "C182", false},
+		{"PA28", "C208", false},
+		{"DA40", "C340", true},
+		// A digit alone, or none, is no model.
+		{"C1", "T1", false},
+		{"GLID", "GLID", false},
+		{"", "C182", false},
+	} {
+		if got := SameModel(tc.a, tc.b); got != tc.want {
+			t.Errorf("%s %s: %v", tc.a, tc.b, got)
+		}
+	}
+}
+
+// A name's runs of digits are those of at most four digits, not right
+// after a G, as of avionics: a Cessna 172 G1000 is no TB10.
+func TestNameRuns(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"Cessna T182T", []string{"182"}},
+		{"Cessna 172 G1000", []string{"172"}},
+		{"DA40 NG g1000 G3X", []string{"40"}},
+		{"Bonanza 20190", nil},
+		{"182", []string{"182"}},
+		{"", nil},
+	} {
+		if got := nameRuns(tc.name); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	a := &flightplan.Aircraft{}
+	a.Name = "Cessna 172 G1000"
+
+	if ofModel(a, "TB10") || !ofModel(a, "C172") {
+		t.Errorf("%s: of a TB10's model, or not of a C172's", a.Name)
+	}
+}
+
+// testModels is SkyDemon's folder of aircraft with a Bonanza and a T182
+// of D-EGRU, a T182 by its name alone of D-EGRV, as two of D-EGRW, and
+// the only T182 of D-EGRX.
+func testModels() fstest.MapFS {
+	aircraft := func(name, registration, typ string) *fstest.MapFile {
+		return &fstest.MapFile{Data: []byte(`<Aircraft Name="` + name + `" Registration="` +
+			registration + `" Type="` + typ + `" />`)}
+	}
+
+	return fstest.MapFS{
+		"Beechcraft Bonanza (D-EGRU).aircraft": aircraft("Beechcraft Bonanza", "D-EGRU", "BE36"),
+		"Cessna T182T (D-EGRU).aircraft":       aircraft("Cessna T182T", "D-EGRU", "T182"),
+		"Beechcraft Bonanza (D-EGRV).aircraft": aircraft("Beechcraft Bonanza", "D-EGRV", "BE36"),
+		"Cessna T182T (D-EGRV).aircraft":       aircraft("Cessna T182T", "D-EGRV", ""),
+		"Beechcraft Bonanza (D-EGRW).aircraft": aircraft("Beechcraft Bonanza", "D-EGRW", "BE36"),
+		"Cessna 182 (D-EGRW).aircraft":         aircraft("Cessna 182", "D-EGRW", "T182"),
+		"Cessna T182T (D-EGRW).aircraft":       aircraft("Cessna T182T", "D-EGRW", "T182"),
+		"Cessna T182T (D-EGRX).aircraft":       aircraft("Cessna T182T", "D-EGRX", "T182"),
+	}
+}
+
+// Of several aircraft of the registration, none of the plan's type, the
+// only one of its model, by its type or its name, else the first; of
+// none of the registration, one of the type itself only.
+func TestMatchModel(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []matchCase{
+		{"D-EGRU", "C182", "Cessna T182T (D-EGRU)", 2, false, true},
+		{"D-EGRU", "c82t", "Cessna T182T (D-EGRU)", 2, false, true},
+		{"D-EGRU", "T182", "Cessna T182T (D-EGRU)", 2, true, false},
+		{"D-EGRU", "BE36", "Beechcraft Bonanza (D-EGRU)", 2, true, false},
+		{"D-EGRU", "PA28", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
+		{"D-EGRU", "", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
+		// By its name alone.
+		{"D-EGRV", "C182", "Cessna T182T (D-EGRV)", 2, false, true},
+		// Of two of the model, the first.
+		{"D-EGRW", "C182", "Beechcraft Bonanza (D-EGRW)", 3, false, false},
+		// Of the type itself, the first of it, not the other of its model.
+		{"D-EGRW", "T182", "Cessna 182 (D-EGRW)", 3, true, false},
+		// One alone of the registration: as ever.
+		{"D-EGRX", "BE36", "Cessna T182T (D-EGRX)", 1, false, false},
+		// Of none of the registration, not by the model.
+		{"N182SB", "C182", "", 0, false, false},
+	} {
+		checkMatch(t, testModels(), tc)
+	}
+
+	// Not even the only one of the model.
+	const file = "Cessna T182T (D-EGRX).aircraft"
+
+	only := fstest.MapFS{file: testModels()[file]}
+
+	a, found, err := Match(only, "N182SB", "C182")
+	if found || err != nil {
+		t.Errorf("by the model alone: %+v, %v, %v", a, found, err)
+	}
+}
+
+// An aircraft is named by its name and registration, either alone
+// without the other, on one line.
+func TestAircraftName(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, registration, want string }{
+		{"Cessna 182", "D-EGRU", "Cessna 182 (D-EGRU)"},
+		{"Cessna 182", "", "Cessna 182"},
+		{"", "D-EGRU", "D-EGRU"},
+		{"", "", ""},
+		{" Cessna\n182 ", "D-EGRU\t", "Cessna 182 (D-EGRU)"},
+	} {
+		a := &flightplan.Aircraft{}
+		a.Name, a.Registration = tc.name, tc.registration
+
+		if got := AircraftName(a); got != tc.want {
+			t.Errorf("%q %q: %q, want %q", tc.name, tc.registration, got, tc.want)
+		}
 	}
 }
 

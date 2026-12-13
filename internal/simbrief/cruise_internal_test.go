@@ -322,7 +322,7 @@ func TestPickCruiseNewest(t *testing.T) {
 		if p.Cruise.Profile != "75 % (25/2500)" || p.Alternate.Cruise != (Cruise{
 			Profile: "75 % (25/2500)", Kt: 130, LevelFt: 2000,
 		}) || told != "Cruise profile: 75 % (25/2500), 142 kt at 6,000 ft, as your newest "+
-			"route with D-EZZZ." {
+			"route with Test Single (D-EZZZ)." {
 			t.Errorf("%v kt: %+v, %+v, %q", simbriefKt, p.Cruise, p.Alternate.Cruise, told)
 		}
 	}

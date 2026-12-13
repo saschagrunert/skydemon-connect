@@ -33,19 +33,19 @@ type Cruise struct {
 // PickCruise notes in p the cruise profile of SkyDemon's aircraft a as
 // the route's CruiseProfile, see Cruise, and says which, and why, a
 // sentence: newest's, the one the pilot's newest route with a names, see
-// NewestCruise, unless none; else the one whose true airspeed at the
-// route's level is closest to SimBrief's planned one, p.CruiseKt, of two
-// as close the first. p's alternate, if any, is flown at the same
-// profile, rather than at the one closest to SimBrief's airspeed at its
-// level, as a rule lower, which would be of more power and burn; only
-// where that profile has no airspeed at its level, at the closest.
-// Without the pilot's and SimBrief's airspeed or a profile of one, none
-// is, as before, SkyDemonConnect and the EFB app then taking the
-// aircraft's first, as SkyDemon does too, UNCONFIRMED. An indicated
-// airspeed is made true by the usual 2 % per 1000 ft, see
-// flightplan.CruiseProfile.TrueAirspeedAt. "" says nothing, also without
-// SimBrief's airspeed for an aircraft of less than two profiles to pick
-// from.
+// NewestCruise, the sentence naming a, see AircraftName, unless none;
+// else the one whose true airspeed at the route's level is closest to
+// SimBrief's planned one, p.CruiseKt, of two as close the first. p's
+// alternate, if any, is flown at the same profile, rather than at the
+// one closest to SimBrief's airspeed at its level, as a rule lower,
+// which would be of more power and burn; only where that profile has no
+// airspeed at its level, at the closest. Without the pilot's and
+// SimBrief's airspeed or a profile of one, none is, as before,
+// SkyDemonConnect and the EFB app then taking the aircraft's first, as
+// SkyDemon does too, UNCONFIRMED. An indicated airspeed is made true by
+// the usual 2 % per 1000 ft, see flightplan.CruiseProfile.TrueAirspeedAt.
+// "" says nothing, also without SimBrief's airspeed for an aircraft of
+// less than two profiles to pick from.
 func PickCruise(p *Plan, a *flightplan.Aircraft, newest RouteCruise) string {
 	p.Cruise = Cruise{}
 	if p.Alternate != nil {
@@ -63,7 +63,7 @@ func PickCruise(p *Plan, a *flightplan.Aircraft, newest RouteCruise) string {
 
 	switch {
 	case ok:
-		why = "as your newest route with " + cmp.Or(a.Registration, a.Name)
+		why = "as your newest route with " + AircraftName(a)
 	case p.CruiseKt <= 0:
 		if pickable(a.Cruise) < minPickable {
 			return ""
