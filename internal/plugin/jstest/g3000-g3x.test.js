@@ -257,7 +257,8 @@ async function g3000(values, gtc, refuse, globals) {
  * A G3X Touch with the plugin installed in its display, the first one
  * unless secondary, as g3000 does, without its framework's route loader
  * with noLoader, with an external navigator's flight plans with
- * external; fms is the internal one, g3xFms its G3XFms.
+ * external, and the other globals of globals; fms is the internal one,
+ * g3xFms its G3XFms.
  */
 async function g3x(values, opts) {
   const o = opts || {};
@@ -266,12 +267,18 @@ async function g3x(values, opts) {
   const g3xFms = { internalFms: fms };
   const loader = routeLoader((f) => f.internalFms, o.refuse);
   const dialog = messageDialog();
-  const s = scope(values, {
-    garminsdk: {},
-    g3xtouch: o.noLoader
-      ? {}
-      : { G3XInternalPrimaryFlightPlanRouteLoader: loader.Loader },
-  });
+  const s = scope(
+    values,
+    Object.assign(
+      {
+        garminsdk: {},
+        g3xtouch: o.noLoader
+          ? {}
+          : { G3XInternalPrimaryFlightPlanRouteLoader: loader.Loader },
+      },
+      o.globals,
+    ),
+  );
   const binder = {
     fms: g3xFms,
     uiService: { openMfdPopup: dialog.open },
@@ -318,6 +325,206 @@ test("avionicsOf: the G3000 by its GTC, the G3X Touch by its UI, the G1000 by it
     ["G3X Touch", "g3x", "G3X", false, false],
   );
   assert.deepEqual([first.here, display(false).here], [true, false]);
+});
+
+test("avionicsOf: each sets its fuel totalizer by its own topic, synced, not cached", () => {
+  const { avionicsOf } = scope();
+  const published = [];
+  const bus = {
+    pub: (topic, data, sync, cached) =>
+      published.push([topic, plain(data), sync, cached]),
+  };
+  const g1000 = avionicsOf({ fms: {}, viewService: { open: () => null } });
+  const g3000 = avionicsOf({
+    fms: {},
+    gtcService: { hasMfdMode: true, displayPaneControlIndex: 1 },
+  });
+  const touch = avionicsOf({
+    uiService: {},
+    fms: { internalFms: { isPrimary: true } },
+    config: { fms: { externalFplSourceCount: 0 } },
+  });
+  g1000.totalizer.set(bus, 66);
+  g3000.totalizer.set(bus, 55.5);
+  touch.totalizer.set(bus, 12);
+  assert.deepEqual(published, [
+    ["fuel_adjustment", { direction: "set", amount: 66 }, true, false],
+    ["fuel_totalizer_set_remaining", 55.5, true, false],
+    ["fuel_totalizer_set_remaining", 12, true, false],
+  ]);
+  // Each by its own figure of the fuel on board: the G1000's all of it,
+  // as its fuel computer starts at, the others' the usable fuel, as the
+  // G3000's FOB SYNC, but in the sim's new fuel system, whose total is
+  // usable already.
+  const sim = scope({
+    "FUEL TOTAL QUANTITY": 20,
+    "UNUSABLE FUEL TOTAL QUANTITY": 1.5,
+  }).avionicsOf;
+  const figures = () =>
+    [
+      sim({ fms: {}, viewService: { open: () => null } }),
+      sim({
+        fms: {},
+        gtcService: { hasMfdMode: true, displayPaneControlIndex: 1 },
+      }),
+      sim({
+        uiService: {},
+        fms: { internalFms: { isPrimary: true } },
+        config: { fms: { externalFplSourceCount: 0 } },
+      }),
+    ].map((a) => a.totalizer.gallons());
+  assert.deepEqual(figures(), [20, 18.5, 18.5]);
+  const newSystem = scope({
+    "FUEL TOTAL QUANTITY": 20,
+    "UNUSABLE FUEL TOTAL QUANTITY": 1.5,
+    "NEW FUEL SYSTEM": 1,
+  }).avionicsOf;
+  assert.deepEqual(
+    newSystem({
+      fms: {},
+      gtcService: { hasMfdMode: true, displayPaneControlIndex: 1 },
+    }).totalizer.gallons(),
+    20,
+  );
+  // Never below none.
+  const empty = scope({
+    "FUEL TOTAL QUANTITY": 1,
+    "UNUSABLE FUEL TOTAL QUANTITY": 1.5,
+  }).avionicsOf;
+  assert.equal(
+    empty({
+      fms: {},
+      gtcService: { hasMfdMode: true, displayPaneControlIndex: 1 },
+    }).totalizer.gallons(),
+    0,
+  );
+});
+
+// An aircraft at ROUTE's start, its avionics powered, its engine off and
+// its parking brake set, with two tanks of 20 gal, FUEL TOTAL QUANTITY
+// theirs together, as the sim's.
+function fuelCockpit(gallons) {
+  const values = Object.assign({}, AT_START, {
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 28,
+    "NUMBER OF ENGINES": 1,
+    "BRAKE PARKING POSITION": 1,
+    "FUEL TANK LEFT MAIN CAPACITY": 20,
+    "FUEL TANK RIGHT MAIN CAPACITY": 20,
+    "FUEL TANK LEFT MAIN QUANTITY": gallons,
+    "FUEL TANK RIGHT MAIN QUANTITY": gallons,
+  });
+  Object.defineProperty(values, "FUEL TOTAL QUANTITY", {
+    get: () =>
+      values["FUEL TANK LEFT MAIN QUANTITY"] +
+      values["FUEL TANK RIGHT MAIN QUANTITY"],
+  });
+  return values;
+}
+
+/**
+ * Has p, of fuelCockpit's aircraft, set up the cockpit for ROUTE with
+ * SkyDemon's fuel, gal of it, its power as lasted, and returns its
+ * lines and what its binder's bus got published.
+ */
+async function fuelSetUp(p, gal, shown) {
+  const published = [];
+  p.binder.bus = {
+    pub: (topic, data, sync, cached) =>
+      published.push([topic, data, sync, cached]),
+  };
+  p.setup.stable = true;
+  const route = Object.assign({}, ROUTE, {
+    fuelUnit: "L",
+    fuelShown: shown,
+    loads: [{ name: "Fuel", fuel: true, amount: gal * 3.785411784 }],
+  });
+  const told = await p.setup.set(route, AIRPORTS[0], [], () => true, false);
+  return { lines: told.lines, published };
+}
+
+// Timers that fire the set-up's read back, 2 s after it set.
+const READ_BACK = {
+  setTimeout: (fn, ms) => (ms === 2000 ? setImmediate(fn) : null),
+  clearTimeout: () => {},
+};
+
+test("the G3000's and the G3X Touch's fuel totalizer is set to the usable fuel on board, also where the tanks held SkyDemon's fuel already", async () => {
+  for (const [make, name] of [
+    [(v) => g3000(v, {}, false, READ_BACK), "G3000"],
+    [(v) => g3x(v, { globals: READ_BACK }), "G3X Touch"],
+  ]) {
+    // Loaded: 30 gal before, 20 gal now, 1 gal of it unusable.
+    const values = fuelCockpit(15);
+    values["UNUSABLE FUEL TOTAL QUANTITY"] = 1;
+    const loaded = await make(values);
+    const a = await fuelSetUp(loaded.p, 20, "USG");
+    assert.deepEqual(
+      a.published,
+      [["fuel_totalizer_set_remaining", 19, true, false]],
+      name,
+    );
+    assert.ok(
+      a.lines.includes(
+        name + " fuel totalizer set to 19.0 gal: the usable fuel on board",
+      ),
+      a.lines.join("\n"),
+    );
+
+    // Held already: set all the same, as theirs starts at none.
+    const held = await make(fuelCockpit(10));
+    const b = await fuelSetUp(held.p, 20, "L");
+    assert.deepEqual(
+      b.published,
+      [["fuel_totalizer_set_remaining", 20, true, false]],
+      name,
+    );
+    assert.ok(
+      b.lines.includes(
+        name +
+          " fuel totalizer set to 75.7 L (20.0 gal): the usable fuel on board",
+      ),
+      b.lines.join("\n"),
+    );
+
+    // Not taken: none.
+    const kept = fuelCockpit(15);
+    const stuck = await make(kept);
+    Object.defineProperty(kept, "FUEL TANK LEFT MAIN QUANTITY", {
+      get: () => 15,
+      set: () => {},
+    });
+    const c = await fuelSetUp(stuck.p, 20, "USG");
+    assert.deepEqual(c.published, [], name);
+    assert.ok(!c.lines.some((l) => l.includes("fuel totalizer")), name);
+
+    // Skipped, the parking brake off: none.
+    const brake = fuelCockpit(10);
+    brake["BRAKE PARKING POSITION"] = 0;
+    const off = await make(brake);
+    const d = await fuelSetUp(off.p, 20, "USG");
+    assert.deepEqual(d.published, [], name);
+    assert.ok(
+      d.lines.includes("Fuel and payload not loaded: the parking brake is off"),
+      d.lines.join("\n"),
+    );
+  }
+});
+
+test("the G3000's and the G3X Touch's plugin set their fuel totalizer by their binder's bus", async () => {
+  for (const make of [g3000, g3x]) {
+    const { p } = await make({});
+    const published = [];
+    p.binder.bus = {
+      pub: (topic, data, sync, cached) =>
+        published.push([topic, data, sync, cached]),
+    };
+    const t = p.fuelTotalizer();
+    assert.equal(t.name, make === g3000 ? "G3000" : "G3X Touch");
+    t.set(40);
+    assert.deepEqual(published, [
+      ["fuel_totalizer_set_remaining", 40, true, false],
+    ]);
+  }
 });
 
 test("the G3000's plugin runs in the left GTC of the MFD only, asking as the G3000", async () => {

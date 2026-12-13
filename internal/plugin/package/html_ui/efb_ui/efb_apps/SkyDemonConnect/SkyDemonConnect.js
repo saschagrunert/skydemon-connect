@@ -3181,11 +3181,13 @@
         ) || 0,
       );
     }
-    const gallons = Number(
-      SimVar.GetSimVarValue("FUEL TOTAL QUANTITY", "gallons"),
-    );
     const lbs = stations.reduce((a, b) => a + b, 0);
-    return { gallons: gallons || 0, lbs, stations };
+    return { gallons: fuelTotal(), lbs, stations };
+  }
+
+  /** The fuel the aircraft holds, all tanks together, in gallons, now. */
+  function fuelTotal() {
+    return Number(SimVar.GetSimVarValue("FUEL TOTAL QUANTITY", "gallons")) || 0;
   }
 
   /**
@@ -3456,6 +3458,15 @@
    */
 
   /**
+   * The avionics' fuel totalizer, which the cockpit set-up sets once it
+   * loaded the fuel, see CockpitSetup.totalizer: name, of the avionics,
+   * e.g. "G1000"; gallons(), the fuel on board as the avionics count it,
+   * e.g. all of it or the usable, in US gallons, which what names, e.g.
+   * "the usable fuel on board"; set(gallons), sets its fuel remaining.
+   * @typedef {{ name: string, gallons: () => number, what: string, set: (gallons: number) => void }} FuelTotalizer
+   */
+
+  /**
    * A value the cockpit set-up sets: key, of SETUP_VARS; want, as read
    * back; set, how it is set, e.g. by a key event, see keySetter, which
    * never fails; group, the part of the summary it is in, part what it
@@ -3503,7 +3514,8 @@
    * while later, see recheck, each of which sets again, once, what didn't
    * stay or wasn't taken: one the pilot sets after the last stays. Each
    * step it takes is in state, which SkyDemonConnect logs as it changes:
-   * never one that no longer holds.
+   * never one that no longer holds. The fuel loaded sets the avionics'
+   * fuel totalizer too, where it has one, see setTotalizer.
    */
   class CockpitSetup {
     /**
@@ -3556,6 +3568,10 @@
       // see loadsLanded and lookLoads.
       /** @type {() => Promise<unknown> | null} */
       this.loading = () => null;
+      // totalizer: the avionics' fuel totalizer, null without, as in the
+      // EFB app, see setTotalizer; a route plugin gives its avionics'.
+      /** @type {() => FuelTotalizer | null} */
+      this.totalizer = () => null;
       /** @type {{ done: Promise<unknown>, end: () => void } | null} */
       this.putting = null;
       this.reset();
@@ -4550,6 +4566,16 @@
           bad.add(load.line);
         }
       }
+      // Only of fuel loaded and taken, with each load of a set-up, not of
+      // a set again nor of a read again, which load none.
+      const totalizer =
+        plan && load && load.fuel ? this.setTotalizer(plan) : null;
+      if (totalizer) {
+        lines.push(totalizer.line);
+        if (!totalizer.ok) {
+          bad.add(totalizer.line);
+        }
+      }
       const loaded = !!load && load.ok;
       const all = lines.concat(skipped);
       for (const line of all) {
@@ -4578,6 +4604,46 @@
       };
       told.later = this.recheck(told, steps, loaded, current, generation, true);
       return told;
+    }
+
+    /**
+     * Sets the avionics' fuel totalizer, see totalizer, to the fuel on
+     * board as they count it, read now, once the set-up loaded plan's
+     * fuel and read it back as taken, also where the tanks held it
+     * already: it may count otherwise, e.g. the G1000's took a drop of a
+     * load before for fuel used, or kept the flight before's. Returns its
+     * line, in the unit the route shows fuel in, as the fuel's line, e.g.
+     * { line: "G1000 fuel totalizer set to 66.0 gal: the fuel on board",
+     * ok: true }, or "G3000 …: the usable fuel on board", or, not ok, why
+     * it wasn't set, logged as an error; null for nothing, without such
+     * avionics. Its failure to set is said, not thrown.
+     * @param {NonNullable<ReturnType<typeof loadPlan>>} plan
+     * @returns {{ line: string, ok: boolean } | null}
+     */
+    setTotalizer(plan) {
+      const fuel = plan.fuel;
+      const t = fuel ? this.totalizer() : null;
+      if (!t || !fuel) {
+        return null;
+      }
+      try {
+        const now = t.gallons();
+        t.set(now);
+        return {
+          line:
+            t.name +
+            " fuel totalizer set to " +
+            fuelText(now, fuel.shown, fuel.lbsPerGallon, true) +
+            ": " +
+            t.what,
+          ok: true,
+        };
+      } catch (e) {
+        return {
+          line: t.name + " fuel totalizer not set: " + errorText(e),
+          ok: false,
+        };
+      }
     }
 
     /**
@@ -6644,7 +6710,8 @@
 
   /**
    * What the set-up says of plan's fuel and payload, put in and read
-   * back, see loadedParts: { line, ok }, ok where all of it was taken.
+   * back, see loadedParts: { line, ok, fuel }, ok where all of it was
+   * taken, fuel where its fuel was.
    * @param {ReturnType<typeof loadPlan>} plan
    */
   function loadedLine(plan) {
@@ -6653,7 +6720,7 @@
       (read.ok
         ? "Fuel and payload, SkyDemon's: "
         : "Fuel and payload only partly loaded: ") + read.parts.join("; ");
-    return { line, ok: read.ok };
+    return { line, ok: read.ok, fuel: read.fuel };
   }
 
   /**
@@ -8097,12 +8164,14 @@
 
   /**
    * What putting plan into the aircraft did, read back from it:
-   * { parts, ok }, parts what it holds now, as plain text. Some aircraft
-   * keep their own fuel or payload and take none.
+   * { parts, ok, fuel }, parts what it holds now, as plain text, fuel
+   * whether its tanks hold plan's fuel as set. Some aircraft keep their
+   * own fuel or payload and take none.
    */
   function loadedParts(plan) {
     const out = [];
     let ok = true;
+    let fuelTaken = false;
 
     if (plan.fuel) {
       let held = 0;
@@ -8114,7 +8183,8 @@
       // In the unit the route shows fuel in, as planned.
       const fuel = (gallons) =>
         fuelText(gallons, plan.fuel.shown, plan.fuel.lbsPerGallon, true);
-      if (Math.abs(held - set) > FUEL_TOLERANCE_GAL) {
+      fuelTaken = Math.abs(held - set) <= FUEL_TOLERANCE_GAL;
+      if (!fuelTaken) {
         ok = false;
         out.push(
           "the aircraft holds " +
@@ -8190,7 +8260,7 @@
           othersText(plan.others),
       );
     }
-    return { parts: out, ok };
+    return { parts: out, ok, fuel: fuelTaken };
   }
   // ---- end shared: loads ----
 

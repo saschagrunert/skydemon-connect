@@ -980,7 +980,8 @@
 
   /**
    * What the set-up says of plan's fuel and payload, put in and read
-   * back, see loadedParts: { line, ok }, ok where all of it was taken.
+   * back, see loadedParts: { line, ok, fuel }, ok where all of it was
+   * taken, fuel where its fuel was.
    * @param {ReturnType<typeof loadPlan>} plan
    */
   function loadedLine(plan) {
@@ -989,7 +990,7 @@
       (read.ok
         ? "Fuel and payload, SkyDemon's: "
         : "Fuel and payload only partly loaded: ") + read.parts.join("; ");
-    return { line, ok: read.ok };
+    return { line, ok: read.ok, fuel: read.fuel };
   }
 
   /**

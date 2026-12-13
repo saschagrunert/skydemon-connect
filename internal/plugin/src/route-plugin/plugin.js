@@ -138,6 +138,9 @@
         const fms = this.fms();
         return fms && fms.facLoader ? fms.facLoader : null;
       });
+      // The set-up sets the avionics' fuel totalizer once it loaded the
+      // fuel, see fuelTotalizer.
+      this.setup.totalizer = () => this.fuelTotalizer();
       /** @type {string | null} */
       this.setupFor = null;
       this.setupDone = "";
@@ -226,6 +229,27 @@
     fms() {
       const binder = this.binder;
       return binder && binder.fms ? this.avionics.fms(binder) || null : null;
+    }
+
+    /**
+     * The avionics' fuel totalizer, see CockpitSetup.totalizer, by their
+     * event bus, the binder's, which syncs it to their other instruments,
+     * e.g. the G3000's MFD, whose totalizer it is. null without.
+     * @returns {FuelTotalizer | null}
+     */
+    fuelTotalizer() {
+      const binder = this.binder;
+      const bus = binder && binder.bus;
+      if (!bus || typeof bus.pub !== "function") {
+        return null;
+      }
+      const totalizer = this.avionics.totalizer;
+      return {
+        name: this.avionics.name,
+        gallons: totalizer.gallons,
+        what: totalizer.what,
+        set: (gallons) => totalizer.set(bus, gallons),
+      };
     }
 
     /**

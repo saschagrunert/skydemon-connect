@@ -34,6 +34,7 @@ declare global {
   // The framework's types the scripts name in JSDoc.
   type ComponentProps = MsfsSdk.ComponentProps;
   type DisplayComponent<P> = MsfsSdk.DisplayComponent<P>;
+  type EventBus = MsfsSdk.EventBus;
   type FacilityLoader = MsfsSdk.FacilityLoader;
   type FlightPlan = MsfsSdk.FlightPlan;
   type NearestSearchSession =
@@ -67,6 +68,11 @@ declare global {
     altitudes: boolean;
     ask: ((text: string) => Promise<boolean>) | null;
     elsewhere: boolean;
+    totalizer: {
+      set(bus: EventBus, gallons: number): void;
+      gallons(): number;
+      what: string;
+    };
   }
 }
 
