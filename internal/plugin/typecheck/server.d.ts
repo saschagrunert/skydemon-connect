@@ -33,6 +33,7 @@ interface ServerRoute {
   notices?: ServerNotice[];
   simFlight?: number;
   gdl90Weather?: number;
+  alternates?: string[];
   version?: string;
 }
 

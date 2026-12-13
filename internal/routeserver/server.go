@@ -669,8 +669,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := s.withKept(got.route).Route
-	out.Airports = airportsAt(out.Points, s.knownAirports())
+	kept, airports := s.withKept(got.route), s.knownAirports()
+	out := kept.Route
+	out.Airports = airportsAt(out.Points, airports)
+	out.Alternates = alternatesAt(kept.alternate, airports)
 	out.Follows = got.follows
 	out.CockpitSetup = s.setupOn()
 	out.CockpitSetupDone = got.setupDone

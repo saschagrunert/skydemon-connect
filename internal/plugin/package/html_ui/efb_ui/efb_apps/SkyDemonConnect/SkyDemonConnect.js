@@ -329,8 +329,11 @@
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the
   // flight changes, WEATHER_RETRY_MS after a hand-over that failed: of the
-  // route's aerodromes and of the WEATHER_NEAR airports nearest the
-  // aircraft within WEATHER_NEAR_M, 50 NM.
+  // route's aerodromes, of its alternate's, and of the WEATHER_NEAR
+  // airports nearest the aircraft within WEATHER_NEAR_M, 50 NM, that have
+  // one, of the WEATHER_SEARCH nearest the sim's search finds, the
+  // WEATHER_LOOKUPS nearest of those looked up at most; the METARs of a
+  // hand-over are looked up for WEATHER_ROUND_MS at most.
   const WEATHER_MS = 300000;
   const WEATHER_RETRY_MS = 60000;
   // What the 429 of METARs handed over too often in the last hour says,
@@ -340,6 +343,9 @@
     "too many METARs handed over in the last hour: try again later";
   const WEATHER_NEAR = 10;
   const WEATHER_NEAR_M = 92600;
+  const WEATHER_SEARCH = 50;
+  const WEATHER_LOOKUPS = 30;
+  const WEATHER_ROUND_MS = 60000;
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.
@@ -1928,17 +1934,20 @@
    * throws for other failures only, and takes an IcaoValue. getFacility,
    * of older ones, takes a string and throws for both alike: null then
    * for navaids and waypoints, which can do without, but not for an
-   * airport, whose lookup fails then.
+   * airport, whose lookup fails then. flags, if given, are the data of
+   * an airport to load, see AirportFacilityDataFlags, of tryGetFacility
+   * only: all by default.
    * @param {FacilityLoader} loader
+   * @param {number} [flags]
    */
-  function facility(loader, type, icao) {
+  function facility(loader, type, icao, flags) {
     const ICAO = sdk.ICAO;
     if (typeof loader.tryGetFacility === "function") {
       if (typeof icao !== "string") {
-        return loader.tryGetFacility(type, icao);
+        return loader.tryGetFacility(type, icao, flags);
       }
       if (ICAO && typeof ICAO.stringV1ToValue === "function") {
-        return loader.tryGetFacility(type, ICAO.stringV1ToValue(icao));
+        return loader.tryGetFacility(type, ICAO.stringV1ToValue(icao), flags);
       }
     }
     // A value, of a loader without tryGetFacility, by its string, which
@@ -2460,6 +2469,7 @@
     "notices",
     "simFlight",
     "gdl90Weather",
+    "alternates",
     "version",
   ];
 
@@ -10058,14 +10068,15 @@
   /**
    * Hands SkyDemonConnect the sim's METARs while it wants them, as its
    * answers tell, see tick, which it sends on with GDL90 as FIS-B: of the
-   * route's aerodromes and of the WEATHER_NEAR airports nearest the
-   * aircraft within WEATHER_NEAR_M, by the sim's nearest-airport search,
-   * each by the station its METAR names, MAX_METARS at most, with the
-   * sim's flight they are of; every WEATHER_MS, and as the route or the
-   * flight changes, WEATHER_RETRY_MS later again where they didn't go,
-   * also as they came too soon after the last, WEATHER_MS later where
-   * SkyDemonConnect took too many in the last hour, TOO_MANY_METARS.
-   * loader is the sim's facility loader, made later. Never fails.
+   * route's aerodromes, of its alternate's, and of the WEATHER_NEAR
+   * airports nearest the aircraft within WEATHER_NEAR_M that have one,
+   * see collect, each by the station its METAR names, MAX_METARS at most,
+   * with the sim's flight they are of; every WEATHER_MS, and as the
+   * route or the flight changes, WEATHER_RETRY_MS later again where they
+   * didn't go, also as they came too soon after the last, WEATHER_MS
+   * later where SkyDemonConnect took too many in the last hour,
+   * TOO_MANY_METARS. loader is the sim's facility loader, made later.
+   * Never fails.
    * @param {() => FacilityLoader} loader
    */
   class SimWeather {
@@ -10083,12 +10094,13 @@
       this.running = null;
       // flight is the flight the search below is of, and session and
       // found the search, each search reporting what changed since its
-      // last, found the ICAOs it found, by icaoKey.
+      // last, found the ICAOs it found, by icaoKey, each with where its
+      // airport lies, null until looked up, see nearby.
       /** @type {number | null} */
       this.flight = null;
       /** @type {NearestSearchSession | null} */
       this.session = null;
-      /** @type {Map<string, unknown>} */
+      /** @type {Map<string, NearAirport>} */
       this.found = new Map();
     }
 
@@ -10175,9 +10187,10 @@
     }
 
     /**
-     * The METARs of route's aerodromes, then of the airports nearby, as
-     * { ident, text }, of a STATION, of printable ASCII, MAX_METAR_TEXT
-     * characters at most, each station once.
+     * The METARs of route's aerodromes, then of its alternate's, see
+     * ServerRoute.alternates, then of the airports nearby, see lookUp,
+     * looked up for WEATHER_ROUND_MS at most: those that failed are
+     * logged, in one line.
      * @param {ServerRoute | null} route
      * @returns {Promise<SimMETAR[]>}
      */
@@ -10191,35 +10204,72 @@
           idents.push(code);
         }
       }
-      for (const code of await this.nearby(loader)) {
-        if (!idents.includes(code)) {
+      for (const code of (route && route.alternates) || []) {
+        if (AIRPORT_IDENT.test(code) && !idents.includes(code)) {
           idents.push(code);
         }
       }
+      /** @type {METARRound} */
+      const round = { end: Date.now() + WEATHER_ROUND_MS, failed: [], why: "" };
       /** @type {SimMETAR[]} */
       const out = [];
-      for (const code of idents) {
-        if (out.length >= MAX_METARS) {
-          break;
-        }
-        const text = await metarText(loader, code);
-        const station = text.replace(/^(METAR|SPECI) +/, "").split(" ")[0];
-        if (
-          STATION.test(station) &&
-          text.length <= MAX_METAR_TEXT &&
-          /^[\x20-\x7E]+$/.test(text) &&
-          !out.some((m) => m.ident === station)
-        ) {
-          out.push({ ident: station, text });
-        }
+      await this.lookUp(loader, idents, out, round);
+      if (round.failed.length > 0) {
+        console.log(
+          "[SkyDemonConnect] weather: no METAR of " +
+            round.failed.join(", ") +
+            ": " +
+            round.why,
+        );
       }
       return out;
     }
 
     /**
-     * The codes of the WEATHER_NEAR airports nearest the aircraft within
-     * WEATHER_NEAR_M, of AIRPORT_IDENT, by a search of this flight's,
-     * kept: none where it fails, which is logged.
+     * Adds to out the METARs of the airports of idents, then of the
+     * airports nearby, nearest first, see nearby, as addMETAR adds them:
+     * of the WEATHER_NEAR nearest of those whose METAR is of a station not
+     * yet among them, of the WEATHER_LOOKUPS nearest looked up at most, as
+     * most small airfields have none; none looked up once round is over.
+     * @param {FacilityLoader} loader
+     * @param {string[]} idents
+     * @param {SimMETAR[]} out
+     * @param {METARRound} round
+     */
+    async lookUp(loader, idents, out, round) {
+      for (const code of idents) {
+        if (out.length >= MAX_METARS || Date.now() >= round.end) {
+          return;
+        }
+        await addMETAR(out, loader, code, round);
+      }
+      let near = 0;
+      let lookups = 0;
+      for (const code of await this.nearby(loader)) {
+        if (
+          near >= WEATHER_NEAR ||
+          lookups >= WEATHER_LOOKUPS ||
+          out.length >= MAX_METARS ||
+          Date.now() >= round.end
+        ) {
+          return;
+        }
+        if (!idents.includes(code)) {
+          lookups++;
+          if (await addMETAR(out, loader, code, round)) {
+            near++;
+          }
+        }
+      }
+    }
+
+    /**
+     * The codes of the airports nearest the aircraft within
+     * WEATHER_NEAR_M, nearest first, of AIRPORT_IDENT: the WEATHER_SEARCH
+     * nearest of those nearClasses lets the sim's search find, by a search
+     * of this flight's, kept, each by where its airport lies, looked up
+     * once, those whose lookup failed last, in the order found. None where
+     * the search fails, which is logged.
      * @param {FacilityLoader} loader
      * @returns {Promise<string[]>}
      */
@@ -10245,17 +10295,21 @@
               SEARCH_MS,
             )
           );
+          nearClasses(session);
           this.session = session;
         }
         const diff = await within(
-          session.searchNearest(p.lat, p.lon, WEATHER_NEAR_M, WEATHER_NEAR),
+          session.searchNearest(p.lat, p.lon, WEATHER_NEAR_M, WEATHER_SEARCH),
           SEARCH_MS,
         );
         for (const icao of diff.removed || []) {
           this.found.delete(icaoKey(icao));
         }
         for (const icao of diff.added || []) {
-          this.found.set(icaoKey(icao), icao);
+          const key = icaoKey(icao);
+          if (!this.found.has(key)) {
+            this.found.set(key, { icao, at: null });
+          }
         }
       } catch (e) {
         this.session = null;
@@ -10265,34 +10319,190 @@
         );
         return [];
       }
-      return Array.from(this.found.values(), (icao) =>
-        typeof icao === "string"
-          ? icao.substring(7).trim()
-          : String(/** @type {any} */ (icao).ident || "").trim(),
-      ).filter((code) => AIRPORT_IDENT.test(code));
+      const found = Array.from(this.found.values());
+      await Promise.all(
+        found.filter((a) => !a.at).map((a) => locate(loader, a)),
+      );
+      return found
+        .map((a) => ({
+          code: icaoIdent(a.icao),
+          m: a.at ? distanceM(p.lat, p.lon, a.at.lat, a.at.lon) : Infinity,
+        }))
+        .filter((a) => AIRPORT_IDENT.test(a.code))
+        .sort((a, b) => a.m - b.m)
+        .map((a) => a.code);
     }
   }
 
   /**
-   * The sim's METAR of the airport of code, by loader's getMetar, as its
-   * text, on one line, within SEARCH_MS: "" where it has none, or fails,
-   * which is logged.
+   * An airport the weather's search found, by its ICAO, a V1 string or an
+   * IcaoValue, and where it lies, null until looked up.
+   * @typedef {{ icao: unknown, at: { lat: number, lon: number } | null }} NearAirport
+   */
+
+  // The runway surfaces the SDK counts as hard, see RunwayUtils, but
+  // Paint, whose bit, 32, no mask of the sim's has.
+  const HARD_SURFACES = [
+    "Asphalt",
+    "Bituminous",
+    "Brick",
+    "Concrete",
+    "Ice",
+    "Macadam",
+    "Planks",
+    "SteelMats",
+    "Tarmac",
+    "Urban",
+  ];
+
+  // Whether nearClasses failed: once in the log is enough.
+  let classesFailed = false;
+
+  /**
+   * Lets the weather's nearest-airport search session find only airports
+   * with a runway of HARD_SURFACES, by its extended filter, not closed
+   * ones, private ones too, e.g. military, which may have a METAR, but
+   * not grass, gravel or water runways only, nor heliports, which hardly
+   * ever have one: so the WEATHER_SEARCH nearest reach farther. Without
+   * the extended filter, of an older SDK, or where it throws, by the
+   * airports' classes: those with a hard runway, not private ones, which
+   * may have any. A session without either, or where both throw,
+   * searches airports of any kind.
+   */
+  function nearClasses(session) {
+    const s = /** @type {any} */ (session);
+    const surfaces = sdk.RunwaySurfaceType;
+    const classes = sdk.AirportClass;
+    let hard = false;
+    if (surfaces && typeof s.setExtendedAirportFilters === "function") {
+      let mask = 0;
+      for (const name of HARD_SURFACES) {
+        mask |= 1 << surfaces[name];
+      }
+      // Any approach, towered or not, as the SDK's defaults, and any
+      // runway's length.
+      hard = filterNear(() =>
+        s.setExtendedAirportFilters(mask, 0x7fffffff, 3, 0),
+      );
+    }
+    if (classes && typeof s.setAirportFilter === "function") {
+      const mask =
+        (1 << classes.HardSurface) | (hard ? 1 << classes.Private : 0);
+      filterNear(() => s.setAirportFilter(false, mask));
+    }
+  }
+
+  /**
+   * Sets a filter of nearClasses by set: whether it did, the first that
+   * throws logged.
+   * @param {() => void} set
+   */
+  function filterNear(set) {
+    try {
+      set();
+      return true;
+    } catch (e) {
+      if (!classesFailed) {
+        classesFailed = true;
+        console.error(
+          "[SkyDemonConnect] weather: an airport filter failed, the " +
+            "nearest airports searched may be of any kind: " +
+            errorText(e),
+        );
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Looks up where a, an airport the weather's search found, lies, by its
+   * facility of the sim's, its data beyond that left out, within
+   * SEARCH_MS: a stays as it was where that fails, and is looked up again
+   * the next time.
+   * @param {FacilityLoader} loader
+   * @param {NearAirport} a
+   */
+  async function locate(loader, a) {
+    const flags = sdk.AirportFacilityDataFlags;
+    // Where it fails, not known where: last, see nearby.
+    const fac = await within(
+      Promise.resolve().then(() =>
+        facility(
+          loader,
+          sdk.FacilityType.Airport,
+          a.icao,
+          flags ? flags.Minimal : undefined,
+        ),
+      ),
+      SEARCH_MS,
+    ).catch(() => null);
+    if (fac && Number.isFinite(fac.lat) && Number.isFinite(fac.lon)) {
+      a.at = { lat: fac.lat, lon: fac.lon };
+    }
+  }
+
+  /**
+   * The ident of an airport's ICAO, as the weather's search finds it: of
+   * a V1 string, type, region and airport, 7 characters, before it, or of
+   * an IcaoValue.
+   */
+  function icaoIdent(icao) {
+    return typeof icao === "string"
+      ? icao.substring(7).trim()
+      : String((icao && /** @type {any} */ (icao).ident) || "").trim();
+  }
+
+  /**
+   * A hand-over's lookups of METARs: until end, by Date.now, with the
+   * codes of those that failed, and why the first did.
+   * @typedef {{ end: number, failed: string[], why: string }} METARRound
+   */
+
+  /**
+   * Adds to out the sim's METAR of the airport of code, see metarText, as
+   * { ident, text }, of a STATION, of printable ASCII, MAX_METAR_TEXT
+   * characters at most, unless out has one of its station: returns
+   * whether it did.
+   * @param {SimMETAR[]} out
    * @param {FacilityLoader} loader
    * @param {string} code
+   * @param {METARRound} round
    */
-  async function metarText(loader, code) {
+  async function addMETAR(out, loader, code, round) {
+    const text = await metarText(loader, code, round);
+    const station = text.replace(/^(METAR|SPECI) +/, "").split(" ")[0];
+    if (
+      STATION.test(station) &&
+      text.length <= MAX_METAR_TEXT &&
+      /^[\x20-\x7E]+$/.test(text) &&
+      !out.some((m) => m.ident === station)
+    ) {
+      out.push({ ident: station, text });
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * The sim's METAR of the airport of code, by loader's getMetar, as its
+   * text, on one line, within SEARCH_MS and before round ends: "" where it
+   * has none, or fails, which round notes.
+   * @param {FacilityLoader} loader
+   * @param {string} code
+   * @param {METARRound} round
+   */
+  async function metarText(loader, code, round) {
     try {
       const metar = await within(
         Promise.resolve().then(() => loader.getMetar(code)),
-        SEARCH_MS,
+        Math.min(SEARCH_MS, round.end - Date.now()),
       );
       return metar && typeof metar.metarString === "string"
         ? metar.metarString.replace(/\s+/g, " ").trim()
         : "";
     } catch (e) {
-      console.log(
-        "[SkyDemonConnect] weather: no METAR of " + code + ": " + errorText(e),
-      );
+      round.failed.push(code);
+      round.why = round.why || errorText(e);
       return "";
     }
   }

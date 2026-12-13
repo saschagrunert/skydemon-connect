@@ -27,6 +27,9 @@ type loaded struct {
 	// withheld: it is never chosen by the aircraft's position, see
 	// Config.Withheld and choose.
 	withheld bool
+	// alternate are the points of the routes of its file withheld, nil
+	// for none: see route.Route.Alternates.
+	alternate []route.Point
 }
 
 // loadedOf is plan, a route of the given name, as the plugins take it.
