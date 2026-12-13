@@ -20,7 +20,8 @@ func isCode(s string, n int) bool {
 
 // decodeOFP never panics, and a plan it gives is a route: from the origin
 // to the destination, every point on the globe, at a cruise altitude up
-// to FL999, its codes of capitals and digits only.
+// to FL999, its codes, the aircraft's type too, of capitals and digits
+// only.
 func FuzzDecodeOFP(f *testing.F) {
 	files, err := filepath.Glob("testdata/*.json")
 	if err != nil {
@@ -51,7 +52,8 @@ func FuzzDecodeOFP(f *testing.F) {
 		}
 
 		if len(p.Points) < 2 || p.LevelFt < 1 || p.LevelFt > flightplan.MaxLevelFt ||
-			!isCode(p.Origin, maxCode) || !isCode(p.Destination, maxCode) || !isCode(p.ID, maxID) {
+			!isCode(p.Origin, maxCode) || !isCode(p.Destination, maxCode) || !isCode(p.ID, maxID) ||
+			!isCode(p.AircraftType, maxCode) {
 			t.Fatalf("plan %+v", p)
 		}
 

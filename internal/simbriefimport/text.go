@@ -204,6 +204,48 @@ func (s *Import) awayNM(plan *simbrief.Plan) (float64, bool) {
 // unknownICAO is told for an ICAO code SimBrief left out.
 const unknownICAO = "ZZZZ"
 
+// pickYoursText ends matchText's sentences.
+const pickYoursText = ": pick yours in SkyDemon if it isn't."
+
+// matchText is what to tell of SkyDemon's aircraft matched for plan,
+// see simbrief.Match, with files of aircraft unread or not, where it may
+// not be the plan's: of several of the registration the one of the
+// plan's type's model, or the first, as none is of the type, or of none
+// the only one of the type. "" for the one of the registration, or the
+// one of the type of several.
+func matchText(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) string {
+	with := prose.OneLineAll(matched.Registration)
+
+	switch {
+	case matched.Registered == 0:
+		why := "none has SimBrief's registration " + prose.OneLineAll(plan.Registration)
+		if plan.Registration == "" {
+			why = "SimBrief's plan gives no registration"
+		}
+
+		return " The route has SkyDemon's only " + plan.AircraftType + ", " +
+			simbrief.AircraftName(&matched.Aircraft) + ", as " + why + pickYoursText
+	case matched.Registered == 1 || matched.ByType:
+		return ""
+	case matched.ByModel:
+		return fmt.Sprintf(" The route has SkyDemon's %s, of its %d aircraft of %s the one like "+
+			"SimBrief's %s", cmp.Or(prose.OneLineAll(matched.Name), with), matched.Registered,
+			with, plan.AircraftType) + pickYoursText
+	}
+
+	why := "none is of type " + plan.AircraftType
+	switch {
+	case plan.AircraftType == "":
+		why = "SimBrief's plan gives no type"
+	case unread:
+		why = "none that could be read is of type " + plan.AircraftType
+	}
+
+	return fmt.Sprintf(" The route has SkyDemon's %s, the first of its %d aircraft of %s, as %s",
+		cmp.Or(prose.OneLineAll(matched.Name), with), matched.Registered, with, why) +
+		pickYoursText
+}
+
 // alternateText is what to tell of plan's alternate, its second route,
 // with its cruise profile, of SkyDemon's aircraft found or not: "" without
 // one.

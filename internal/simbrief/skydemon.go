@@ -8,10 +8,12 @@ import (
 	"log"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 const (
@@ -190,27 +192,231 @@ func save(
 	return nil
 }
 
+// Matched is the aircraft of SkyDemon's that Match picked, and why.
+type Matched struct {
+	flightplan.Aircraft
+
+	// Registered is how many of SkyDemon's aircraft have the plan's
+	// registration, the one picked among them; 0 for one picked by its
+	// type alone.
+	Registered int
+	// ByType is whether its type is the plan's: of those of the
+	// registration, the one of the type, else, without one of the
+	// registration, the only one of the type. ByModel is whether, of
+	// those of the registration, none of the type, it is the only one of
+	// the type's model, see SameModel, by its type or its name.
+	ByType, ByModel bool
+}
+
+// AircraftName is a as the import names it, on one line: its name and
+// registration, e.g. "Cessna 182 (D-EGRU)", either alone without the
+// other, "" without both.
+func AircraftName(a *flightplan.Aircraft) string {
+	name, registration := prose.OneLineAll(a.Name), prose.OneLineAll(a.Registration)
+
+	switch {
+	case registration == "":
+		return name
+	case name == "":
+		return registration
+	}
+
+	return name + " (" + registration + ")"
+}
+
 // Match is the aircraft in SkyDemon's folder of aircraft dir of the
 // registration, whatever its dashes and case, e.g. DEXXX for D-EXXX, with
-// how it is loaded: the first by its file's name. ok is false without,
-// also for no registration or without the folder; the error tells of the
-// files that couldn't be read.
-func Match(dir fs.FS, registration string) (flightplan.Aircraft, bool, error) {
-	want := ident.PlainRegistration(registration)
-	if want == "" {
-		return flightplan.Aircraft{}, false, nil
+// how it is loaded. Of several, e.g. a pilot's profiles of one
+// registration for each aircraft MSFS has of it, the one whose Type is
+// icaoType, the plan's ICAO type designator, whatever its case, else the
+// only one of its model, see SameModel, by its Type or its Name, e.g. a
+// T182 or a Cessna T182T for a C182, else the first, each by its file's
+// name. Without one of the registration, the only one of icaoType itself,
+// not of its model, as an aircraft of another registration is a guess
+// already, e.g. for SimBrief's default airframe of its own registration,
+// N040SB for a DA40, but not with files that couldn't be read, of which
+// one may be another. ok is false without, also without the folder; the
+// error tells of the files that couldn't be read.
+func Match(dir fs.FS, registration, icaoType string) (Matched, bool, error) {
+	want, typ := ident.PlainRegistration(registration), ident.Code(icaoType, maxCode)
+	if want == "" && typ == "" {
+		return Matched{}, false, nil
 	}
 
 	all, err := flightplan.AircraftIn(dir)
 	if len(all) == 0 && errors.Is(err, fs.ErrNotExist) {
-		return flightplan.Aircraft{}, false, nil
+		return Matched{}, false, nil
 	}
 
-	for _, a := range all {
-		if ident.PlainRegistration(a.Registration) == want {
-			return a, true, err
+	if matched, ok := byRegistration(all, want, typ); ok {
+		return matched, true, err
+	}
+
+	if err != nil {
+		return Matched{}, false, err
+	}
+
+	matched, ok := onlyOfType(all, typ)
+
+	return matched, ok, nil
+}
+
+// byRegistration is the one of all of the registration want, plain, see
+// ident.PlainRegistration, of the type typ, see ofType, else the only one
+// of its model, see ofModel, else the first; ok is false without one of
+// want.
+func byRegistration(all []flightplan.Aircraft, want, typ string) (Matched, bool) {
+	var registered []flightplan.Aircraft
+
+	for i := range all {
+		if want != "" && ident.PlainRegistration(all[i].Registration) == want {
+			registered = append(registered, all[i])
 		}
 	}
 
-	return flightplan.Aircraft{}, false, err
+	if len(registered) == 0 {
+		return Matched{}, false
+	}
+
+	matched := Matched{
+		Aircraft: registered[0], Registered: len(registered), ByType: false, ByModel: false,
+	}
+
+	if i := slices.IndexFunc(registered, func(a flightplan.Aircraft) bool {
+		return ofType(&a, typ)
+	}); i >= 0 {
+		matched.Aircraft, matched.ByType = registered[i], true
+	} else if i, ok := onlyWhere(registered, typ, ofModel); ok {
+		matched.Aircraft, matched.ByModel = registered[i], true
+	}
+
+	return matched, true
+}
+
+// onlyOfType is the only one of all of the type typ, see ofType; ok is
+// false without, or of several.
+func onlyOfType(all []flightplan.Aircraft, typ string) (Matched, bool) {
+	i, ok := onlyWhere(all, typ, ofType)
+	if !ok {
+		return Matched{}, false
+	}
+
+	return Matched{Aircraft: all[i], Registered: 0, ByType: true, ByModel: false}, true
+}
+
+// onlyWhere is the index of the only one of all that is of the type typ
+// as is tells; ok is false without, or of several.
+func onlyWhere(
+	all []flightplan.Aircraft,
+	typ string,
+	is func(a *flightplan.Aircraft, typ string) bool,
+) (int, bool) {
+	only := -1
+
+	for i := range all {
+		if !is(&all[i], typ) {
+			continue
+		}
+
+		if only >= 0 {
+			return 0, false
+		}
+
+		only = i
+	}
+
+	return only, only >= 0
+}
+
+// minModelDigits is how many digits of a type's model make one: of a
+// single digit, e.g. the 2 of a PA28's, many types share it.
+const minModelDigits = 2
+
+// SameModel reports whether the ICAO types a and b, e.g. C182 and T182,
+// or C82T, are of one model: a run of digits of one, of at least
+// minModelDigits, is in one of the other's, e.g. 182 and 82, not BE36's
+// 36.
+func SameModel(a, b string) bool {
+	return sameRuns(digitRuns(a), digitRuns(b))
+}
+
+// sameRuns reports whether a run of digits of xs, or of ys, of at least
+// minModelDigits, is in one of the other's.
+func sameRuns(xs, ys []string) bool {
+	for _, x := range xs {
+		for _, y := range ys {
+			short, long := x, y
+			if len(short) > len(long) {
+				short, long = long, short
+			}
+
+			if len(short) >= minModelDigits && strings.Contains(long, short) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// digitRuns are the runs of digits of s, e.g. 182 of C182 and of Cessna
+// T182T.
+func digitRuns(s string) []string {
+	return strings.FieldsFunc(s, notDigit)
+}
+
+// notDigit reports whether r isn't an ASCII digit.
+func notDigit(r rune) bool { return r < '0' || r > '9' }
+
+// maxNameDigits is the most digits of a type's model in a name: more,
+// e.g. a year, is no type.
+const maxNameDigits = 4
+
+// nameRuns are the runs of digits of name that may be a type's model, as
+// digitRuns: of at most maxNameDigits, and not right after a G, as of
+// avionics, e.g. G1000 or G3X, which many types have; e.g. 172 of
+// Cessna 172 G1000.
+func nameRuns(name string) []string {
+	var out []string
+
+	for rest := name; rest != ""; {
+		start := strings.IndexFunc(rest, func(r rune) bool { return !notDigit(r) })
+		if start < 0 {
+			break
+		}
+
+		end := start + strings.IndexFunc(rest[start:], notDigit)
+		if end < start {
+			end = len(rest)
+		}
+
+		run := rest[start:end]
+		avionics := start > 0 && (rest[start-1] == 'G' || rest[start-1] == 'g')
+
+		if len(run) <= maxNameDigits && !avionics {
+			out = append(out, run)
+		}
+
+		rest = rest[end:]
+	}
+
+	return out
+}
+
+// TypeOf is a's Type as Match compares it, an ICAO type designator as
+// ident.Code has it, e.g. T182.
+func TypeOf(a *flightplan.Aircraft) string { return ident.Code(a.Type, maxCode) }
+
+// ofModel reports whether a is of the model of the type typ, see
+// SameModel, by its Type, e.g. T182 for a C182, or by its Name, of the
+// runs of digits nameRuns takes, e.g. Cessna T182T: never for typ "".
+func ofModel(a *flightplan.Aircraft, typ string) bool {
+	return typ != "" &&
+		(SameModel(TypeOf(a), typ) || sameRuns(nameRuns(a.Name), digitRuns(typ)))
+}
+
+// ofType reports whether a's Type is typ, an ICAO type designator as
+// ident.Code has it, e.g. C182, whatever a's case: never for typ "".
+func ofType(a *flightplan.Aircraft, typ string) bool {
+	return typ != "" && TypeOf(a) == typ
 }

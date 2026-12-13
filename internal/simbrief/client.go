@@ -70,6 +70,10 @@ type Plan struct {
 	VFR bool
 	// Registration is the aircraft's, as SimBrief has it, "" without.
 	Registration string
+	// AircraftType is its ICAO type designator, e.g. C182, letters and
+	// digits only, "" without: of SkyDemon's aircraft of Registration,
+	// the one of the type, see Match.
+	AircraftType string
 	// Procedures are the SID and the STAR of an IFR plan, which Points
 	// leave out but for the SID's last fix, where it ends; the STAR
 	// starts at the point before its fixes, Via.

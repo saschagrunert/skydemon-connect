@@ -542,24 +542,32 @@ type prepared struct {
 func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) prepared {
 	aircraftDir := flightplan.AircraftFolder(dir)
 
-	a, found, err := simbrief.Match(os.DirFS(aircraftDir), plan.Registration)
+	matched, found, err := simbrief.Match(os.DirFS(aircraftDir), plan.Registration,
+		plan.AircraftType)
 	if err != nil {
 		s.log.Printf("simbrief: aircraft: %v", err)
 	}
 
 	var ref *flightplan.Aircraft
 
+	unread := err != nil
 	notes := noAircraftText
-	aircraft := "no aircraft of its registration in " + aircraftDir
+	aircraft := "no aircraft of its registration in " + aircraftDir + noneOfType(plan, unread)
 
 	if found {
-		ref, notes = &a, ""
-		if cruise := simbrief.PickCruise(plan, &a, s.newestCruise(ctx, dir, &a)); cruise != "" {
-			notes = " " + cruise
+		a := &matched.Aircraft
+
+		ref, notes = a, matchText(plan, &matched, unread)
+		if cruise := simbrief.PickCruise(plan, a, s.newestCruise(ctx, dir, a)); cruise != "" {
+			notes += " " + cruise
 		}
 
-		aircraft = fmt.Sprintf("aircraft %q (%s)", a.Name,
-			prose.OneLineAll(a.Registration))
+		aircraft = fmt.Sprintf("aircraft %q", prose.OneLineAll(a.Name))
+		if r := prose.OneLineAll(a.Registration); r != "" {
+			aircraft += " (" + r + ")"
+		}
+
+		aircraft += matchedLog(plan, &matched, unread)
 	}
 
 	notes += alternateText(plan, found)
@@ -569,6 +577,80 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 	}
 
 	return prepared{ref: ref, notes: notes, aircraft: aircraft}
+}
+
+// matchedLog is what the log adds to the aircraft matched for plan,
+// of how it was picked, see simbrief.Match, with files of aircraft
+// unread or not: "" for the one of the registration, else e.g. ", C182
+// as the plan's, of 2 with D-EGRU", or ", T182 like the plan's C182, of 2
+// with D-EGRU".
+func matchedLog(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) string {
+	with := prose.OneLineAll(matched.Registration)
+
+	switch {
+	case matched.Registered == 0:
+		return ", the only " + plan.AircraftType + ", " + noneWith(plan)
+	case matched.Registered == 1:
+		return ""
+	case matched.ByType:
+		return fmt.Sprintf(", %s as the plan's, of %d with %s", plan.AircraftType,
+			matched.Registered, with)
+	case matched.ByModel:
+		return fmt.Sprintf(", %s like the plan's %s, of %d with %s", likeWhat(&matched.Aircraft,
+			plan.AircraftType), plan.AircraftType, matched.Registered, with)
+	}
+
+	return fmt.Sprintf(", the first by its file's name of %d with %s, %s", matched.Registered,
+		with, noType(plan, unread))
+}
+
+// likeWhat is what of a is of the model of the type typ, see
+// simbrief.SameModel: its type, e.g. T182, else its name, e.g. named
+// "Cessna T182T".
+func likeWhat(a *flightplan.Aircraft, typ string) string {
+	if t := simbrief.TypeOf(a); simbrief.SameModel(t, typ) {
+		return t
+	}
+
+	return fmt.Sprintf("named %q", prose.OneLineAll(a.Name))
+}
+
+// noneWith is why no aircraft of plan's registration was picked: none has
+// it, e.g. "none with N040SB", or the plan gives none.
+func noneWith(plan *simbrief.Plan) string {
+	if r := prose.OneLineAll(plan.Registration); r != "" {
+		return "none with " + r
+	}
+
+	return "the plan gives no registration"
+}
+
+// noType is why of several aircraft of plan's registration none was
+// picked by its type: none is of it, e.g. "none of type C182", of the
+// files read where some were unread, or the plan gives none.
+func noType(plan *simbrief.Plan, unread bool) string {
+	switch {
+	case plan.AircraftType == "":
+		return "the plan gives no type"
+	case unread:
+		return "none of type " + plan.AircraftType + " of the files read"
+	}
+
+	return "none of type " + plan.AircraftType
+}
+
+// noneOfType is what the log adds to no aircraft of plan's registration
+// of its type, with files of aircraft unread or not, see simbrief.Match:
+// e.g. ", and none or several of type C182"; "" for a plan without one.
+func noneOfType(plan *simbrief.Plan, unread bool) string {
+	switch {
+	case plan.AircraftType == "":
+		return ""
+	case unread:
+		return ", nor by type " + plan.AircraftType + " alone, as some files couldn't be read"
+	}
+
+	return ", and none or several of type " + plan.AircraftType
 }
 
 // write writes plan into dir as p says, see save.

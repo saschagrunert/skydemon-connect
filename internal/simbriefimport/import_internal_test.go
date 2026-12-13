@@ -298,7 +298,8 @@ func TestSimBriefImport(t *testing.T) {
 	}
 
 	text, isErr = s.now(t.Context())
-	if want := "Cruise profile: 55 %, 108 kt at 3,500 ft, as your newest route with D-EXXX." +
+	if want := "Cruise profile: 55 %, 108 kt at 3,500 ft, as your newest route with " +
+		"Diamond DA40D (D-EXXX)." +
 		servedText; isErr || !strings.HasSuffix(text, want) ||
 		!strings.Contains(out.String(), "simbrief: the newest route with that aircraft, "+
 			mine+`, names cruise profile "55 %"`+"\n") {
@@ -324,6 +325,339 @@ func TestSimBriefImport(t *testing.T) {
 	if want := "open it in SkyDemon. SID NVO1A (runway 14L)."; isErr ||
 		!strings.HasSuffix(text, want+servedText) {
 		t.Errorf("no cruise profiles: %q, want %q", text, want)
+	}
+}
+
+// typeImport is an import of plan, of SkyDemon's aircraft of D-EGRU, a
+// Bonanza and a C182, and the pilot's newest route, with the Bonanza.
+type typeImport struct {
+	s                *Import
+	routes, aircraft string
+	out              *testutil.Buffer
+	plan             *simbrief.Plan
+}
+
+// newTypeImport is a typeImport of testSimBriefPlan.
+func newTypeImport(t *testing.T) *typeImport {
+	t.Helper()
+
+	imp := &typeImport{plan: testSimBriefPlan()}
+
+	var routes string
+
+	imp.s, routes, imp.out = testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := *imp.plan
+
+		return &p, nil
+	})
+	imp.routes, imp.aircraft = routes, filepath.Join(filepath.Dir(routes), "Aircraft")
+	aircraft := imp.aircraft
+
+	err := os.MkdirAll(aircraft, 0o700)
+	if err == nil {
+		err = os.MkdirAll(routes, 0o700)
+	}
+
+	for _, f := range []struct{ path, data string }{
+		{
+			filepath.Join(aircraft, "Beechcraft Bonanza (D-EGRU).aircraft"),
+			`<Aircraft Name="Beechcraft Bonanza" Registration="D-EGRU" Type="BE36" ` +
+				`FuelMeasurementType="Volume" FuelMeasurementVolumeType="USGallons">` +
+				`<LoadingPoints><FuelLoadingPoint Name="Tanks" DefaultValue="280" />` +
+				`<LoadingPoint Name="Pilot" DefaultValue="90" /></LoadingPoints>` +
+				`<CruiseProfiles><CruiseProfile Name="Fast" AirspeedType="True" Airspeed="165" />` +
+				`<CruiseProfile Name="Slow" AirspeedType="True" Airspeed="150" />` +
+				`</CruiseProfiles></Aircraft>`,
+		},
+		{
+			filepath.Join(aircraft, "Cessna 182 (D-EGRU).aircraft"),
+			`<Aircraft Name="Cessna 182" Registration="D-EGRU" Type="C182" ` +
+				`FuelMeasurementType="Volume" FuelMeasurementVolumeType="Litres">` +
+				`<LoadingPoints><FuelLoadingPoint Name="Left" DefaultValue="100" />` +
+				`<LoadingPoint Name="Front" DefaultValue="80" /></LoadingPoints>` +
+				`<CruiseProfiles><CruiseProfile Name="Fast" AirspeedType="True" Airspeed="140" />` +
+				`<CruiseProfile Name="Slow" AirspeedType="True" Airspeed="110" />` +
+				`</CruiseProfiles></Aircraft>`,
+		},
+		// The pilot's newest route, with the Bonanza: not the Cessna's.
+		{
+			filepath.Join(routes, "Bonanza.flightplan"),
+			`<DivelementsFlightPlanner><AircraftReference Name="Beechcraft Bonanza" ` +
+				`Registration="D-EGRU" /><PrimaryRoute CruiseProfile="Slow" ` +
+				`Start="N500000.00 E0080000.00" /></DivelementsFlightPlanner>`,
+		},
+	} {
+		if err == nil {
+			err = os.WriteFile(f.path, []byte(f.data), 0o600)
+		}
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return imp
+}
+
+// saved are the routes of the file the import saved, what for.
+func (imp *typeImport) saved(t *testing.T, what string) []flightplan.Route {
+	t.Helper()
+
+	f, err := os.Open(filepath.Join(imp.routes, "SimBrief.flightplan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plans, _, err := flightplan.ParseRoutes(f, os.DirFS(imp.aircraft))
+	// Closed before the import again: Windows can't replace an open
+	// file.
+	_ = f.Close()
+
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+
+	return plans
+}
+
+// Of SkyDemon's aircraft of the plan's registration, the one of its type
+// is the route's, with its loading, fuel unit and cruise profiles, not
+// another one's newest route's; without the type, the first by its
+// file's name, and the tray says so. Of none of the registration, the
+// only one of the type.
+func TestSimBriefImportAircraftType(t *testing.T) {
+	t.Parallel()
+
+	imp := newTypeImport(t)
+	plan, out, aircraft := imp.plan, imp.out, imp.aircraft
+	plan.Registration, plan.AircraftType, plan.CruiseKt = "DEGRU", "C182", 135
+
+	text, isErr := imp.s.now(t.Context())
+	if want := " SID NVO1A (runway 14L). Cruise profile: Fast, 140 kt at 3,500 ft, closest " +
+		"to SimBrief's 135 kt." + servedText; isErr || !strings.HasSuffix(text, want) {
+		t.Errorf("the C182: %q, want %q", text, want)
+	}
+
+	if r := imp.saved(t, "the C182")[0]; r.Aircraft.Name != "Cessna 182" ||
+		r.Aircraft.Type != "C182" || r.FuelShown != "L" || r.CruiseProfile != "Fast" ||
+		!slices.Equal(r.Loads, []route.Load{
+			{Name: "Left", Fuel: true, Amount: 100}, {Name: "Front", Amount: 80},
+		}) {
+		t.Errorf("the C182: route %+v", r)
+	}
+
+	if !strings.Contains(out.String(),
+		`aircraft "Cessna 182" (D-EGRU), C182 as the plan's, of 2 with D-EGRU, saved as`) {
+		t.Errorf("the C182: log %s", out)
+	}
+
+	// Without the plan's type, the first by its file's name, with its
+	// newest route's profile.
+	plan.AircraftType = ""
+
+	text, isErr = imp.s.now(t.Context())
+	if want := " SID NVO1A (runway 14L). The route has SkyDemon's Beechcraft Bonanza, the " +
+		"first of its 2 aircraft of D-EGRU, as SimBrief's plan gives no type: pick yours in " +
+		"SkyDemon if it isn't. Cruise profile: Slow, 150 kt at 3,500 ft, as your newest " +
+		"route with Beechcraft Bonanza (D-EGRU)." + servedText; isErr ||
+		!strings.HasSuffix(text, want) {
+		t.Errorf("no type: %q, want %q", text, want)
+	}
+
+	if r := imp.saved(t, "no type")[0]; r.Aircraft.Name != "Beechcraft Bonanza" ||
+		r.FuelShown != "USG" {
+		t.Errorf("no type: route %+v", r)
+	}
+
+	if !strings.Contains(out.String(), `aircraft "Beechcraft Bonanza" (D-EGRU), the first by `+
+		`its file's name of 2 with D-EGRU, the plan gives no type, saved as`) {
+		t.Errorf("no type: log %s", out)
+	}
+
+	// Of another type, the same.
+	plan.AircraftType = "PA28"
+
+	text, isErr = imp.s.now(t.Context())
+	if want := "the first of its 2 aircraft of D-EGRU, as none is of type PA28: pick yours"; isErr ||
+		!strings.Contains(text, want) ||
+		!strings.Contains(out.String(), "of 2 with D-EGRU, none of type PA28, saved as") {
+		t.Errorf("another type: %q, want %q\n%s", text, want, out)
+	}
+
+	// SimBrief's default airframe: the only C182, whatever its
+	// registration.
+	plan.Registration, plan.AircraftType = "N182SB", "C182"
+
+	text, isErr = imp.s.now(t.Context())
+	if want := " SID NVO1A (runway 14L). The route has SkyDemon's only C182, Cessna 182 " +
+		"(D-EGRU), as none has SimBrief's registration N182SB: pick yours in SkyDemon if it " +
+		"isn't. Cruise profile: Fast"; isErr || !strings.Contains(text, want) ||
+		!strings.Contains(out.String(), `aircraft "Cessna 182" (D-EGRU), the only C182, none `+
+			`with N182SB, saved as`) {
+		t.Errorf("by type alone: %q, want %q\n%s", text, want, out)
+	}
+
+	if r := imp.saved(t, "by type alone")[0]; r.Aircraft.Name != "Cessna 182" {
+		t.Errorf("by type alone: route %+v", r)
+	}
+
+	// Of a plan without a registration, the same.
+	plan.Registration = ""
+
+	text, isErr = imp.s.now(t.Context())
+	if want := "SkyDemon's only C182, Cessna 182 (D-EGRU), as SimBrief's plan gives no " +
+		"registration: pick yours"; isErr || !strings.Contains(text, want) ||
+		!strings.Contains(out.String(), `aircraft "Cessna 182" (D-EGRU), the only C182, the `+
+			`plan gives no registration, saved as`) {
+		t.Errorf("no registration: %q, want %q\n%s", text, want, out)
+	}
+
+	// Of a type none is, none.
+	plan.Registration, plan.AircraftType = "N182SB", "PA28"
+
+	text, isErr = imp.s.now(t.Context())
+	if isErr || !strings.HasSuffix(text, testNoAircraftText+servedText) ||
+		!strings.Contains(out.String(), "no aircraft of its registration in "+aircraft+
+			", and none or several of type PA28, saved as") {
+		t.Errorf("none: %q\n%s", text, out)
+	}
+}
+
+// An aircraft without a registration is named without one; the
+// alternate's route is of the aircraft picked; a file that can't be read
+// may be the one of the type: the box says so, and the type alone picks
+// none.
+func TestSimBriefImportAircraftTypeMore(t *testing.T) {
+	t.Parallel()
+
+	imp := newTypeImport(t)
+	plan, out, aircraft := imp.plan, imp.out, imp.aircraft
+
+	// An aircraft without a registration is named without one.
+	err := os.WriteFile(filepath.Join(aircraft, "Piper Arrow.aircraft"),
+		[]byte(`<Aircraft Name="Piper Arrow" Type="P28R" />`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plan.Registration, plan.AircraftType = "N182SB", "P28R"
+
+	text, isErr := imp.s.now(t.Context())
+	if want := "SkyDemon's only P28R, Piper Arrow, as none has SimBrief's registration " +
+		"N182SB: pick yours"; isErr || !strings.Contains(text, want) ||
+		!strings.Contains(out.String(), `aircraft "Piper Arrow", the only P28R, none with `+
+			`N182SB, saved as`) {
+		t.Errorf("no registration of SkyDemon's: %q, want %q\n%s", text, want, out)
+	}
+
+	// The alternate's route is of the aircraft picked too.
+	plan.Registration, plan.AircraftType, plan.CruiseKt = "D-EGRU", "C182", 135
+	plan.Alternate = &simbrief.Alternate{
+		Ident: "EDDL", LevelFt: 3000,
+		Points: []simbrief.Point{
+			plan.Points[len(plan.Points)-1],
+			{Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome"},
+		},
+	}
+
+	text, isErr = imp.s.now(t.Context())
+	if want := "The alternate's cruise profile: Fast, 140 kt at 3,000 ft."; isErr ||
+		!strings.Contains(text, want) {
+		t.Errorf("alternate: %q, want %q", text, want)
+	}
+
+	if r := imp.saved(t, "alternate"); len(r) != 2 || r[1].Aircraft.Name != "Cessna 182" ||
+		r[1].CruiseProfile != "Fast" || !slices.Equal(r[1].Loads, r[0].Loads) ||
+		r[0].Aircraft.Name != "Cessna 182" {
+		t.Errorf("alternate: routes %+v", r)
+	}
+
+	// With a file that can't be read, which may be the aircraft of the
+	// type, the box says so, and the type alone picks none.
+	plan.Alternate = nil
+
+	err = os.WriteFile(filepath.Join(aircraft, "broken.aircraft"), []byte(`<Aircraft`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plan.AircraftType = "PA28"
+
+	text, isErr = imp.s.now(t.Context())
+	if want := "the first of its 2 aircraft of D-EGRU, as none that could be read is of type " +
+		"PA28: pick yours"; isErr || !strings.Contains(text, want) ||
+		!strings.Contains(out.String(), "of 2 with D-EGRU, none of type PA28 of the files "+
+			"read, saved as") {
+		t.Errorf("unread, another type: %q, want %q\n%s", text, want, out)
+	}
+
+	plan.Registration, plan.AircraftType = "N182SB", "C182"
+
+	text, isErr = imp.s.now(t.Context())
+	if isErr || !strings.HasSuffix(text, testNoAircraftText+servedText) ||
+		!strings.Contains(out.String(), "no aircraft of its registration in "+aircraft+
+			", nor by type C182 alone, as some files couldn't be read, saved as") {
+		t.Errorf("unread, by type alone: %q\n%s", text, out)
+	}
+}
+
+// Of SkyDemon's aircraft of the plan's registration, none of its type, the
+// only one of its model is the route's, a Cessna T182T, Type T182, for
+// SimBrief's C182, and the box and the log say so.
+func TestSimBriefImportAircraftModel(t *testing.T) {
+	t.Parallel()
+
+	imp := newTypeImport(t)
+	plan, out := imp.plan, imp.out
+
+	err := os.Remove(filepath.Join(imp.aircraft, "Cessna 182 (D-EGRU).aircraft"))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(imp.aircraft, "Cessna T182T (D-EGRU).aircraft"),
+			[]byte(`<Aircraft Name="Cessna T182T" Registration="D-EGRU" Type="T182" />`), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, typ := range []string{"C182", "C82T"} {
+		plan.Registration, plan.AircraftType = "D-EGRU", typ
+
+		text, isErr := imp.s.now(t.Context())
+		if want := " SID NVO1A (runway 14L). The route has SkyDemon's Cessna T182T, of its 2 " +
+			"aircraft of D-EGRU the one like SimBrief's " + typ + ": pick yours in SkyDemon " +
+			"if it isn't."; isErr || !strings.Contains(text, want) ||
+			!strings.Contains(out.String(), `aircraft "Cessna T182T" (D-EGRU), T182 like the `+
+				`plan's `+typ+`, of 2 with D-EGRU, saved as`) {
+			t.Errorf("%s: %q, want %q\n%s", typ, text, want, out)
+		}
+
+		if r := imp.saved(t, typ)[0]; r.Aircraft.Name != "Cessna T182T" {
+			t.Errorf("%s: route %+v", typ, r)
+		}
+	}
+
+	// Of its name alone, the log says so.
+	err = os.WriteFile(filepath.Join(imp.aircraft, "Cessna T182T (D-EGRU).aircraft"),
+		[]byte(`<Aircraft Name="Cessna T182T" Registration="D-EGRU" />`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plan.AircraftType = "C182"
+
+	text, isErr := imp.s.now(t.Context())
+	if isErr || !strings.Contains(out.String(), `aircraft "Cessna T182T" (D-EGRU), named `+
+		`"Cessna T182T" like the plan's C182, of 2 with D-EGRU, saved as`) {
+		t.Errorf("by its name: %q\n%s", text, out)
+	}
+
+	// The Bonanza is never of a C182's model: of another type, the first.
+	plan.AircraftType = "PA28"
+
+	text, isErr = imp.s.now(t.Context())
+	if isErr || !strings.Contains(text, "SkyDemon's Beechcraft Bonanza, the first of its 2") {
+		t.Errorf("another type: %q", text)
 	}
 }
 

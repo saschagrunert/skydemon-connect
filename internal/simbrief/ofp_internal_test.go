@@ -48,12 +48,36 @@ func TestDecodeOFP(t *testing.T) {
 	}
 
 	if p.ID != "100001" || p.Origin != "EDDK" || p.Destination != "EDLN" || p.LevelFt != 3500 ||
-		!p.VFR || p.Registration != "D-EXXX" {
+		!p.VFR || p.Registration != "D-EXXX" || p.AircraftType != "DA40" {
 		t.Errorf("plan %+v", p)
 	}
 
 	if last := p.Points[len(p.Points)-1]; last.Lat != 51.230361 || last.Lon != 6.5045 {
 		t.Errorf("destination %+v", last)
+	}
+}
+
+// The aircraft's type is icao_code, else icaocode, in capitals, of
+// letters and digits only; "" without.
+func TestDecodeOFPAircraftType(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ aircraft, want string }{
+		{`{"icao_code":"C182","icaocode":"BE36"}`, "C182"},
+		{`{"icao_code":"c182 "}`, "C182"},
+		{`{"icaocode":"BE36"}`, "BE36"},
+		{`{"icao_code":{},"icaocode":"BE36"}`, "BE36"},
+		{`{"icao_code":"<C-182>"}`, "C182"},
+		{`{"reg":"D-EGRU"}`, ""},
+		{`{}`, ""},
+	} {
+		body := bytes.Replace(ofpWith(`[]`, testDestination, testGeneral, testATC),
+			[]byte(`"aircraft":{"reg":{}}`), []byte(`"aircraft":`+tc.aircraft), 1)
+
+		p, err := decodeOFP(body)
+		if err != nil || p.AircraftType != tc.want {
+			t.Errorf("%s: %+v, %v, want %q", tc.aircraft, p, err, tc.want)
+		}
 	}
 }
 

@@ -126,10 +126,10 @@ func refusedError(message string) error {
 // the route is loaded with its aircraft's defaults in SkyDemon. CONFIRMED:
 // SimBrief makes its JSON from its XML, so numbers come as strings, and an
 // empty value as {}: see number and text. Unused, e.g.: general.route and
-// atc.route, aircraft's icaocode and name, and the fixes' stage. A SID's
-// or STAR's fixes, CONFIRMED wpts, flagged with is_sid_star "1" or reached
-// via its name, are left out of an IFR route but the SID's last, see
-// procedures, which tells them.
+// atc.route, aircraft's name, and the fixes' stage. A SID's or STAR's
+// fixes, CONFIRMED wpts, flagged with is_sid_star "1" or reached via its
+// name, are left out of an IFR route but the SID's last, see procedures,
+// which tells them.
 type apiOFP struct {
 	apiStatus
 
@@ -174,6 +174,11 @@ type apiOFP struct {
 		// Registration is SimBrief's airframe's, CONFIRMED, also its
 		// default airframe's own, e.g. N040SB for a DA40.
 		Registration text `json:"reg"`
+		// ICAO is its ICAO type designator, e.g. C182: icao_code,
+		// CONFIRMED, as apiAirframe reads it; else icaocode, which
+		// SimBrief's OFP documents too, UNCONFIRMED without icao_code.
+		ICAO     text `json:"icao_code"`
+		ICAOCode text `json:"icaocode"`
 	} `json:"aircraft"`
 	// Navlog's fixes are CONFIRMED an array, the origin not among them,
 	// the destination the last; one fix alone, UNCONFIRMED, is taken
@@ -488,6 +493,8 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 		FlightLevel:  false,
 		VFR:          vfr(string(ofp.ATC.FlightRules)),
 		Registration: strings.TrimSpace(string(ofp.Aircraft.Registration)),
+		AircraftType: first(ident.Code(string(ofp.Aircraft.ICAO), maxCode),
+			ident.Code(string(ofp.Aircraft.ICAOCode), maxCode)),
 	}
 
 	legs, highest, err := fixesOf(ofp.Navlog.Fixes, origin.Ident, destination.Ident)

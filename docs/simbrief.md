@@ -111,14 +111,27 @@ The route holds:
   IFR, for VATSIM's form, SimBrief's page and MSFS's flight plan, as
   SkyDemon's own routes of those rules;
 - the aircraft of SkyDemon's `Aircraft` folder with the registration of
-  SimBrief's airframe, whatever its dashes, else none: SimBrief's
-  default airframes have registrations of their own, e.g. N040SB, so pick
-  your aircraft in SkyDemon then, and save the route there: the alternate
-  stays one the avionics don't get, see below;
+  SimBrief's airframe, whatever its dashes and case. Of several with it,
+  e.g. one for each aircraft MSFS has of it, the one whose type is the
+  airframe's ICAO type, e.g. C182, whatever its case, else the only one
+  of its model: of the same digits, at least two, one's within the
+  other's, in its type or its name, not of a name's avionics, e.g.
+  G1000, e.g. a T182 or a `Cessna T182T` for a C182 or a C82T, never a
+  BE36; else the first by its file's name. The
+  box says so for those two, e.g.
+  `The route has SkyDemon's Beechcraft Bonanza, the first of its 2 aircraft of D-EGRU, as none is of type C182: pick yours in SkyDemon if it isn't.`
+  The log names the aircraft taken and why, e.g.
+  `aircraft "Cessna T182T" (D-EGRU), T182 like the plan's C182, of 2 with D-EGRU`.
+  Of none with it, as for SimBrief's default airframes, which have
+  registrations of their own, e.g. N040SB, the only aircraft of the
+  airframe's type itself, not of its model, and the box says so too;
+  else none: pick your aircraft in SkyDemon then, and save the route
+  there: the alternate stays one the avionics don't get, see below;
 - with that aircraft, the cruise profile of the newest route you saved
-  in SkyDemon's Routes folder with it that names one of its profiles, by
+  in SkyDemon's Routes folder with it, by its name and registration, as
+  SkyDemon tells its aircraft apart, that names one of its profiles, by
   the files' times, the way you plan, e.g.
-  `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with D-EXXX`.
+  `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX)`.
   SkyDemonConnect reads only the start of your 50 newest routes, for
   their aircraft and cruise profile, not those OneDrive keeps in the
   cloud only, which it would have to download, and leaves out
