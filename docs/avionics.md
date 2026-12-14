@@ -345,7 +345,9 @@ from the EFB:
   In flight, 30 NM before the route's destination, nearer it than the
   departure and never on a circuit, it also puts the destination's
   Approach or Tower on COM1's standby and its ATIS on COM2's, read back
-  once, not set again: see [Arrival presets](efb.md#arrival-presets).
+  once, not set again, but not one you tuned already, nor over a
+  standby that holds the other: see
+  [Arrival presets](efb.md#arrival-presets).
 - **Black Square's Bonanza:** its KAS 297B altitude selector doesn't
   take MSFS's event for the autopilot's altitude. In that aircraft, told
   by its title holding "Black Square" and "Bonanza", where that event

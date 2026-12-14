@@ -242,6 +242,11 @@
   // An altimeter read back this close to the sim's sea-level pressure, in
   // hPa, took QNH: see qnhSteps.
   const QNH_TOLERANCE_HPA = 0.5;
+  // The L:var that holds whether the first altimeter is on STD, as MSFS's
+  // own gauges and WT's G3000 keep it, and the standard pressure in hPa,
+  // which it shows then: see stdHeld.
+  const BARO_STD_VAR = "L:XMLVAR_Baro1_ForcedToSTD";
+  const STD_HPA = 1013.25;
   // The MFD shows the cockpit set-up's summary in a line of 75 characters
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;
@@ -6270,9 +6275,10 @@
      * Presets the COM radios' standby for the arrival at route's
      * destination, its last point, an aerodrome, a few minutes before it:
      * COM1's to the first frequency called inbound, COM2's to the ATIS,
-     * see arrivalSteps, never an active frequency, and tells the
-     * destination's QNH of the sim's METAR there, if the framework gives
-     * one, never set. In flight, as the aircraft comes within
+     * see arrivalSteps, never an active frequency, nor one the COM
+     * radios hold already, an active or a standby, which it tells; tells
+     * the destination's QNH of the sim's METAR there, if the framework
+     * gives one, never set. In flight, as the aircraft comes within
      * ARRIVAL_PRESET_NM of it and nearer it than the route's departure,
      * so not right after takeoff, never for a circuit, a destination
      * within AERODROME_MATCH_M of the departure; while the set-up is on,
@@ -6384,11 +6390,14 @@
         const steps = [];
         /** @type {string[]} */
         const skipped = [];
-        arrivalSteps(found.fac, steps, skipped);
+        const items = arrivalSteps(found.fac, steps, skipped, now);
+        const tuned = /** @type {ArrivalTuned[]} */ (
+          items.map((i) => i.tuned).filter(Boolean)
+        );
         for (const line of skipped) {
           console.log(what + line);
         }
-        if (steps.length === 0 && !(qnh > 0)) {
+        if (steps.length === 0 && tuned.length === 0 && !(qnh > 0)) {
           console.log(what + name + ": nothing to preset");
           return null;
         }
@@ -6399,7 +6408,13 @@
         if (generation !== this.generation || !current()) {
           return null;
         }
-        const parts = steps.map((s, i) => readStep(s, now, reads[i].got));
+        const lines = new Map(
+          steps.map((s, i) => [s, readStep(s, now, reads[i].got)]),
+        );
+        // In the arrival's order, COM1's call first.
+        const parts = items.map((i) =>
+          i.step ? String(lines.get(i.step)) : String(i.tuned && i.tuned.line),
+        );
         if (qnh > 0) {
           parts.push("QNH " + qnh);
         }
@@ -6414,7 +6429,7 @@
           line,
           SETUP_DONE_MAX,
         ).join("\n");
-        return { line, summary: arrivalSummary(name, steps, qnh), ok };
+        return { line, summary: arrivalSummary(name, steps, tuned, qnh), ok };
       } catch (e) {
         if (sent) {
           console.error(what + "not said: " + errorText(e));
@@ -6474,7 +6489,10 @@
   /**
    * The altimeter to QNH, the sim's sea-level pressure there, by
    * BAROMETRIC, as MSFS's B key sets it, read back from the first
-   * altimeter's setting: not without one, nor without the pressure. See
+   * altimeter's setting: not without one, nor without the pressure. An
+   * altimeter left on STD, see stdHeld, is read back as not taken: WT's
+   * G3000 with its baro preselect takes BAROMETRIC as the preselected
+   * QNH and stays on STD; heldNote's line says so. See
    * CockpitSetup.attempt for steps and skipped.
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -6507,6 +6525,25 @@
       line: "Altimeter set to " + what + ": the sim's sea-level pressure",
       notTaken: "Altimeter " + what + " not taken by this aircraft",
     });
+  }
+
+  /**
+   * Whether step s is the QNH's and the first altimeter is on STD, see
+   * qnhSteps: by BARO_STD_VAR, the L:var MSFS's own gauges and WT's
+   * G3000 keep it in, with the altimeter at STD_HPA, not at s's QNH, so
+   * that the L:var left on by another aircraft, which MSFS keeps until
+   * it restarts, doesn't count where this one took the QNH. The G1000
+   * NXi keeps its own, and takes BAROMETRIC below 18,000 ft off STD, by
+   * WT's source, UNCONFIRMED in the sim.
+   * @param {SetupStep} s
+   */
+  function stdHeld(s) {
+    return (
+      s.key === "qnh" &&
+      !!Number(SimVar.GetSimVarValue(BARO_STD_VAR, "bool")) &&
+      sameSetupVar("qnh", setupVar("qnh"), STD_HPA) &&
+      !sameSetupVar("qnh", s.want, STD_HPA)
+    );
   }
 
   /**
@@ -6870,13 +6907,18 @@
    * What the line of step s adds where it wasn't taken, or changed
    * meanwhile: for the autopilot's altitude, ALT_UNSELECTED in
    * parentheses where the avionics' altitude select is still not
-   * initialised, see altitudeNudged; else "". For the autopilot's
-   * altitude, logs what the aircraft holds of it, see altitudeHeld and
-   * setupNote, as an error where not taken, e.g. "ALT 4500, the aircraft
-   * holds: indicated altitude 1203 ft, ...": the line stays short.
+   * initialised, see altitudeNudged; for the QNH, QNH_STD in
+   * parentheses where the altimeter is on STD, see stdHeld; else "". For
+   * the autopilot's altitude, logs what the aircraft holds of it, see
+   * altitudeHeld and setupNote, as an error where not taken, e.g. "ALT
+   * 4500, the aircraft holds: indicated altitude 1203 ft, ...": the line
+   * stays short.
    * @param {SetupStep} s
    */
   function heldNote(s) {
+    if (s.key === "qnh") {
+      return stdHeld(s) ? " (" + QNH_STD + ")" : "";
+    }
     if (s.key !== "alt") {
       return "";
     }
@@ -6890,6 +6932,9 @@
   // What heldNote adds of an altitude select still not initialised, see
   // altitudeNudged.
   const ALT_UNSELECTED = "no altitude selected on the avionics";
+
+  // What heldNote adds of an altimeter on STD, see stdHeld.
+  const QNH_STD = "the altimeter is on STD";
 
   /**
    * Whether the KAS 297B's knob is acted on: the aircraft is Black
@@ -7676,8 +7721,9 @@
    * aircraft rounded it to its own steps, see takenLine; "not" where it
    * is as before, or where a KAS 297B's knob turned it, or the key
    * event's steps moved it, but not to want, see altitudeSet, or left
-   * the avionics' altitude select not initialised, see altitudeNudged;
-   * else "", changed meanwhile, e.g. by a GTN that booted and put back a
+   * the avionics' altitude select not initialised, see altitudeNudged,
+   * or the QNH's with the altimeter on STD, see stdHeld; else "",
+   * changed meanwhile, e.g. by a GTN that booted and put back a
    * frequency it stored, its line saying so. s.shown is the line, with
    * heldNote's after it where not taken, or changed meanwhile. Each not
    * set is set again by the recheck, see CockpitSetup.recheck. got, what
@@ -7698,6 +7744,7 @@
       s.byKnob ||
       s.stepped ||
       s.unselected ||
+      stdHeld(s) ||
       sameSetupVar(s.key, got, before[s.key])
     ) {
       s.result = "not";
@@ -7716,14 +7763,15 @@
    * nearest to what was set, then as it has it, e.g. "COM1 Delivery
    * 121.855: EDDP's, of the sim's airport data (taken as 121.850)", or
    * an autopilot's altitude its steps went back and forth around, at the
-   * nearer of them, see altitudeSet; "" where it isn't, or where the
-   * avionics' altitude select isn't initialised, see altitudeNudged.
+   * nearer of them, see altitudeSet; "" where it isn't, where the
+   * avionics' altitude select isn't initialised, see altitudeNudged, or
+   * where the altimeter is on STD, see stdHeld.
    * Also where the aircraft had that one already: taken, as it has it.
    * @param {SetupStep} s
    * @param {number} got
    */
   function takenLine(s, got) {
-    if (s.unselected) {
+    if (s.unselected || stdHeld(s)) {
       return "";
     }
     if (sameSetupVar(s.key, got, s.want)) {
@@ -8003,32 +8051,35 @@
    * arrivals, see arrivalAtis. Only standby: the active frequencies stay
    * as they are, for the pilot to flip-flop. A radio the aircraft lacks,
    * or the airport's frequency of it, is left out, which skipped says.
-   * A step's line is the arrival's part of it, e.g. "COM1 standby
-   * Approach 120.855".
+   * One the COM radios hold already, an active or a standby, see
+   * comTuned, by now, what the aircraft holds, is left out too, told as
+   * tuned, see ArrivalTuned, e.g. after ATC handed the aircraft to the
+   * Approach; and a standby that holds the other of the two, also of a
+   * radio the aircraft lacks, is never set, so that what the pilot set
+   * for the next call stays: the one for it goes on the other radio's
+   * standby then, whose own is tuned,
+   * e.g. the ATIS on COM1's with the Approach on COM2's, else it is
+   * left out, which skipped says. Returns the arrival's parts, COM1's
+   * call first, each a step, pushed to steps, or tuned; a step's line is
+   * the arrival's part of it, e.g. "COM1 standby Approach 120.855".
    * @param {any} airport
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
+   * @param {Record<string, number>} now
+   * @returns {{ step?: SetupStep, tuned?: ArrivalTuned }[]}
    */
-  function arrivalSteps(airport, steps, skipped) {
-    /** @type {(n: number, event: string, f: { mhz: number, what: string, part: string }) => void} */
-    const standby = (n, event, f) => {
-      const what = "COM" + n + " standby " + f.what + " " + comText(f.mhz);
-      steps.push({
-        key: "com" + n + "s",
-        want: f.mhz,
-        set: keySetter(event, "Hz", Math.round(f.mhz * 1000) * 1000),
-        group: "ARR",
-        part: f.part,
-        label: "COM" + n + " STBY",
-        keeper: "radio",
-        what,
-        text: comText,
-        line: what,
-        notTaken: what + " not taken by this aircraft",
-      });
-    };
-    const has = (n) => !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
+  function arrivalSteps(airport, steps, skipped, now) {
+    const has = (/** @type {number} */ n) =>
+      !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
+    /** @type {{ n: number, f: { mhz: number, what: string, part: string } }[]} */
+    const wants = [];
     const call = arrivalCall(airport);
+    const atis = arrivalAtis(airport);
+    // Both, also for a radio the aircraft lacks, as a standby that holds
+    // either stays; the ATIS once, where it is the call's frequency too.
+    const both = [call, atis].filter(
+      (f, i) => f && !(i === 1 && call && sameComFrequency(f.mhz, call.mhz)),
+    );
     if (!has(1)) {
       skipped.push("COM1 standby not preset: no COM1");
     } else if (!call) {
@@ -8036,19 +8087,130 @@
         "COM1 standby not preset: no Approach, Tower, CTAF or Unicom in the sim's airport data",
       );
     } else {
-      standby(1, "K:COM_STBY_RADIO_SET_HZ", call);
+      wants.push({ n: 1, f: call });
     }
-    const atis = arrivalAtis(airport);
     if (!has(2)) {
       skipped.push("COM2 standby not preset: no COM2");
     } else if (!atis) {
       skipped.push(
         "COM2 standby not preset: no ATIS in the sim's airport data",
       );
+    } else if (both.includes(atis)) {
+      wants.push({ n: 2, f: atis });
     } else {
-      standby(2, "K:COM2_STBY_RADIO_SET_HZ", atis);
+      skipped.push(
+        "COM2 standby not preset: the ATIS is on the call's frequency",
+      );
     }
+    // The one of both radio n's standby holds, if any.
+    const holds = (/** @type {number} */ n) => {
+      const got = Number(now["com" + n + "s"]);
+      return has(n) && got > 0
+        ? both.find((f) => !!f && sameComFrequency(got, f.mhz))
+        : undefined;
+    };
+    /** @type {{ step?: SetupStep, tuned?: ArrivalTuned }[]} */
+    const items = [];
+    for (const { n, f } of wants) {
+      const on = comTuned(f.mhz, now, has);
+      if (on) {
+        // As the radio shows it, where that differs, e.g. a 25 kHz
+        // radio's 120.850 for the channel 120.855.
+        const as =
+          Math.abs(on.got - f.mhz) < COM_SAME_MHZ
+            ? ""
+            : " (as " + comText(on.got) + ")";
+        items.push({
+          tuned: {
+            line:
+              f.what +
+              " " +
+              comText(f.mhz) +
+              " on " +
+              on.radio +
+              " already" +
+              as,
+            part: f.part,
+            mhz: f.mhz,
+          },
+        });
+        continue;
+      }
+      const held = holds(n);
+      const other = 3 - n;
+      const to = !held ? n : has(other) && !holds(other) ? other : 0;
+      if (held && !to) {
+        skipped.push(
+          "COM" +
+            n +
+            " standby not preset with " +
+            f.what +
+            " " +
+            comText(f.mhz) +
+            ": it holds the " +
+            held.what +
+            " " +
+            comText(held.mhz),
+        );
+        continue;
+      }
+      const what = "COM" + to + " standby " + f.what + " " + comText(f.mhz);
+      const step = {
+        key: "com" + to + "s",
+        want: f.mhz,
+        set: keySetter(
+          to === 1 ? "K:COM_STBY_RADIO_SET_HZ" : "K:COM2_STBY_RADIO_SET_HZ",
+          "Hz",
+          Math.round(f.mhz * 1000) * 1000,
+        ),
+        group: "ARR",
+        part: f.part,
+        label: "COM" + to + " STBY",
+        keeper: "radio",
+        what,
+        text: comText,
+        line: what,
+        notTaken: what + " not taken by this aircraft",
+      };
+      steps.push(step);
+      items.push({ step });
+    }
+    return items;
   }
+
+  /**
+   * Where mhz, an arrival frequency, is on the COM radios already, by
+   * now, what the aircraft holds, see CockpitSetup.values: { radio, got },
+   * radio "COM1" or "COM2", an active, before "COM1 standby" or "COM2
+   * standby", got what it holds, the same frequency, see
+   * sameComFrequency, e.g. 135.150 for the channel 135.155; null where
+   * none holds it. Only a radio the aircraft has, by has.
+   * @param {number} mhz
+   * @param {Record<string, number>} now
+   * @param {(n: number) => boolean} has
+   */
+  function comTuned(mhz, now, has) {
+    for (const [key, n, side] of /** @type {[string, number, string][]} */ ([
+      ["com1", 1, ""],
+      ["com2", 2, ""],
+      ["com1s", 1, " standby"],
+      ["com2s", 2, " standby"],
+    ])) {
+      const got = Number(now[key]);
+      if (has(n) && got > 0 && sameComFrequency(got, mhz)) {
+        return { radio: "COM" + n + side, got };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * An arrival frequency the COM radios hold already, see arrivalSteps:
+   * line, as the arrival's line says it, e.g. "Approach 120.855 on COM1
+   * already", or "Approach 120.855 on COM2 already (as 120.850)"; part,
+   * as the MFD's line names it, e.g. "APP", and mhz, see arrivalSummary.
+   * @typedef {{ line: string, part: string, mhz: number }} ArrivalTuned
+   */
 
   /**
    * The frequency of airport the pilot calls first inbound, for COM1's
@@ -8110,27 +8272,36 @@
 
   /**
    * The MFD's line of the arrival presets at the airport named name, of
-   * steps, read back, see readStep, and qnh, the destination's, NaN for
-   * none: e.g. "Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012",
-   * or "Arrival EDDP: STBY APP 120.855; not taken: COM2 STBY"; at most
-   * SETUP_SUMMARY_MAX characters, without the frequencies where it would
-   * be longer, cut as a last resort.
+   * steps, read back, see readStep, tuned, the frequencies the COM
+   * radios held already, see arrivalSteps, and qnh, the destination's,
+   * NaN for none: e.g. "Arrival EDDP: STBY APP 120.855, ATIS 126.405,
+   * QNH 1012", "Arrival EDDP: STBY ATIS 126.405, TUNED APP 120.855", or
+   * "Arrival EDDP: STBY APP 120.855; not taken: COM2 STBY"; at most
+   * SETUP_SUMMARY_MAX characters, without the frequencies tuned already,
+   * then without any, where it would be longer, cut as a last resort.
    * @param {string} name
    * @param {SetupStep[]} steps
+   * @param {ArrivalTuned[]} tuned
    * @param {number} qnh
    */
-  function arrivalSummary(name, steps, qnh) {
+  function arrivalSummary(name, steps, tuned, qnh) {
     const set = steps.filter((s) => s.result === "set");
     // As the set-up counts them: one changed meanwhile isn't "not".
     const failed = steps.filter((s) => s.result === "not").map((s) => s.label);
-    /** @param {boolean} full with the frequencies */
-    const text = (full) => {
+    /**
+     * @param {boolean} full with the frequencies set
+     * @param {boolean} fullTuned with those tuned already
+     */
+    const text = (full, fullTuned) => {
       const parts = set.map((s) =>
         full ? s.part + " " + s.text(s.want) : s.part,
       );
-      const all = (parts.length > 0 ? ["STBY " + parts.join(", ")] : []).concat(
-        qnh > 0 ? ["QNH " + qnh] : [],
+      const held = tuned.map((t) =>
+        fullTuned ? t.part + " " + comText(t.mhz) : t.part,
       );
+      const all = (parts.length > 0 ? ["STBY " + parts.join(", ")] : [])
+        .concat(held.length > 0 ? ["TUNED " + held.join(", ")] : [])
+        .concat(qnh > 0 ? ["QNH " + qnh] : []);
       return (
         "Arrival " +
         name +
@@ -8138,13 +8309,18 @@
         (failed.length > 0 ? "; not taken: " + failed.join(", ") : "")
       );
     };
-    for (const full of [true, false]) {
-      const line = text(full);
+    // Those tuned already lose theirs first: the pilot has them.
+    for (const [full, fullTuned] of [
+      [true, true],
+      [true, false],
+      [false, false],
+    ]) {
+      const line = text(full, fullTuned);
       if (line.length <= SETUP_SUMMARY_MAX) {
         return line;
       }
     }
-    return text(false).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
+    return text(false, false).slice(0, SETUP_SUMMARY_MAX - 1) + "…";
   }
 
   /**

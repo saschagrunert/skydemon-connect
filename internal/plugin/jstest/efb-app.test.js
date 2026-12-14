@@ -14253,6 +14253,48 @@ test("cockpit set-up: QNH, set whatever the altimeter held, not taken, or withou
       .includes("Altimeter QNH 1018 hPa not taken by this aircraft"),
   );
 
+  // On STD, as WT's G3000 stays, BAROMETRIC taken as the preselected
+  // QNH: not taken, said why.
+  const std = { route: NAV_ROUTE };
+  const x = cockpitSender(
+    std,
+    { "L:XMLVAR_Baro1_ForcedToSTD": 1, "KOHLSMAN SETTING MB:1": 1013.25 },
+    ["K:BAROMETRIC"],
+  );
+  await poll(x.s);
+  assert.match(x.s.setupStatus.get(), /; not taken: QNH$/);
+  assert.ok(
+    x.s.setupLines
+      .get()
+      .includes(
+        "Altimeter QNH 1018 hPa not taken by this aircraft (the altimeter is on STD)",
+      ),
+  );
+  // The L:var left on, e.g. by another aircraft, with the altimeter at
+  // the QNH: taken.
+  const left = { route: NAV_ROUTE };
+  const z = cockpitSender(left, {
+    "L:XMLVAR_Baro1_ForcedToSTD": 1,
+    "KOHLSMAN SETTING MB:1": 1013.25,
+  });
+  await poll(z.s);
+  assert.ok(
+    z.s.setupLines
+      .get()
+      .includes("Altimeter set to QNH 1018 hPa: the sim's sea-level pressure"),
+  );
+  const off = { route: NAV_ROUTE };
+  const y = cockpitSender(off, { "KOHLSMAN SETTING MB:1": 1013.25 });
+  Object.defineProperty(y.values, "L:XMLVAR_Baro1_ForcedToSTD", {
+    get: () => (y.values["KOHLSMAN SETTING MB:1"] === 1013.25 ? 1 : 0),
+  });
+  await poll(y.s);
+  assert.ok(
+    y.s.setupLines
+      .get()
+      .includes("Altimeter set to QNH 1018 hPa: the sim's sea-level pressure"),
+  );
+
   const none = { route: NAV_ROUTE };
   const w = cockpitSender(none, { "SEA LEVEL PRESSURE": 0 });
   await poll(w.s);

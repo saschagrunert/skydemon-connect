@@ -711,7 +711,12 @@ It sets:
 5. **Altimeter:** to QNH, MSFS's sea-level pressure there, as its B key
    sets it (`BAROMETRIC`), read back from the first altimeter, e.g.
    "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
-   `QNH 1018` on the MFD, in hPa alone.
+   `QNH 1018` on the MFD, in hPa alone. An altimeter left on STD, as
+   MSFS's own gauges and the G3000 show it, isn't taken: "Altimeter QNH
+   1018 hPa not taken by this aircraft (the altimeter is on STD)". The
+   G3000 keeps the QNH as its preselected setting then: push the BARO
+   knob to leave STD. An altimeter that took the QNH counts as taken,
+   whatever MSFS's STD flag of another aircraft says.
 6. **The autopilot's altitude:** the altitude preselector, to 100 ft. A
    flight level goes in as its feet, e.g. FL65 as 6500 ft.
    - A VFR route sets the altitude of the first leg, or the route's
@@ -1106,6 +1111,13 @@ didn't tap Send to avionics:
 - Only the standby frequencies: the active ones, and what you receive
   and transmit on, stay as they are, so that nothing changes under you
   or under an ATC program, e.g. BeyondATC. Flip-flop when it is time.
+- A frequency you tuned already, on either COM radio, active or
+  standby, isn't preset, e.g. after ATC handed you to the Approach: the
+  notification says where it is, e.g. "Approach 120.855 on COM1
+  already", `TUNED APP 120.855` on the MFD.
+- A standby that holds the other of the two stays as you set it: the
+  one for it goes on the other radio's standby then, e.g. with the
+  Approach on COM2's standby the ATIS on COM1's.
 - The destination's QNH, where MSFS has a METAR there, is told, never
   set.
 

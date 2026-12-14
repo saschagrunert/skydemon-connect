@@ -196,6 +196,11 @@
   // An altimeter read back this close to the sim's sea-level pressure, in
   // hPa, took QNH: see qnhSteps.
   const QNH_TOLERANCE_HPA = 0.5;
+  // The L:var that holds whether the first altimeter is on STD, as MSFS's
+  // own gauges and WT's G3000 keep it, and the standard pressure in hPa,
+  // which it shows then: see stdHeld.
+  const BARO_STD_VAR = "L:XMLVAR_Baro1_ForcedToSTD";
+  const STD_HPA = 1013.25;
   // The MFD shows the cockpit set-up's summary in a line of 75 characters
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;

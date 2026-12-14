@@ -3347,9 +3347,10 @@
      * Presets the COM radios' standby for the arrival at route's
      * destination, its last point, an aerodrome, a few minutes before it:
      * COM1's to the first frequency called inbound, COM2's to the ATIS,
-     * see arrivalSteps, never an active frequency, and tells the
-     * destination's QNH of the sim's METAR there, if the framework gives
-     * one, never set. In flight, as the aircraft comes within
+     * see arrivalSteps, never an active frequency, nor one the COM
+     * radios hold already, an active or a standby, which it tells; tells
+     * the destination's QNH of the sim's METAR there, if the framework
+     * gives one, never set. In flight, as the aircraft comes within
      * ARRIVAL_PRESET_NM of it and nearer it than the route's departure,
      * so not right after takeoff, never for a circuit, a destination
      * within AERODROME_MATCH_M of the departure; while the set-up is on,
@@ -3461,11 +3462,14 @@
         const steps = [];
         /** @type {string[]} */
         const skipped = [];
-        arrivalSteps(found.fac, steps, skipped);
+        const items = arrivalSteps(found.fac, steps, skipped, now);
+        const tuned = /** @type {ArrivalTuned[]} */ (
+          items.map((i) => i.tuned).filter(Boolean)
+        );
         for (const line of skipped) {
           console.log(what + line);
         }
-        if (steps.length === 0 && !(qnh > 0)) {
+        if (steps.length === 0 && tuned.length === 0 && !(qnh > 0)) {
           console.log(what + name + ": nothing to preset");
           return null;
         }
@@ -3476,7 +3480,13 @@
         if (generation !== this.generation || !current()) {
           return null;
         }
-        const parts = steps.map((s, i) => readStep(s, now, reads[i].got));
+        const lines = new Map(
+          steps.map((s, i) => [s, readStep(s, now, reads[i].got)]),
+        );
+        // In the arrival's order, COM1's call first.
+        const parts = items.map((i) =>
+          i.step ? String(lines.get(i.step)) : String(i.tuned && i.tuned.line),
+        );
         if (qnh > 0) {
           parts.push("QNH " + qnh);
         }
@@ -3491,7 +3501,7 @@
           line,
           SETUP_DONE_MAX,
         ).join("\n");
-        return { line, summary: arrivalSummary(name, steps, qnh), ok };
+        return { line, summary: arrivalSummary(name, steps, tuned, qnh), ok };
       } catch (e) {
         if (sent) {
           console.error(what + "not said: " + errorText(e));
