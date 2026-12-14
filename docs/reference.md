@@ -593,6 +593,11 @@ SkyDemonConnect says it wants them, with GDL90 on and a flight running:
   not grass, gravel or water. Of those, the 30 nearest are looked up at
   most, as most small airfields have none.
 
+In a [flight without a route](efb.md#a-flight-without-a-route), e.g.
+where the newest route starts at another airport, only the airports
+near your aircraft: not the route's, nor its alternate's, until a
+route counts for the flight.
+
 All are looked up in a minute at most, each station once, as MSFS names
 it in the METAR. The EFB app looks them up:
 

@@ -93,7 +93,7 @@ func TestNoRouteYet(t *testing.T) {
 	l, _ := testutil.Logger()
 
 	s := New(&Config{Dir: t.TempDir(), Log: l})
-	if got := s.noRouteYet(); got != "the first look at SkyDemon's routes hasn't ended yet" {
+	if got := s.noRouteYet(); got != "SkyDemon's routes are still being read" {
 		t.Errorf("before: %q", got)
 	}
 

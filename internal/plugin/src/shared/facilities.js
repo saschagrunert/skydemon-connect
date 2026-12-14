@@ -426,6 +426,33 @@
   }
 
   /**
+   * The sim's airport where the aircraft stands, for the cockpit set-up
+   * without a route, see CockpitSetup.airport: nearest to it within m,
+   * NEAR_START_M by default, the start test's radius, see nearStart, of a
+   * code of AIRPORT_IDENT, as nearestAirport finds the airport at a
+   * route's start, in a new search session unless kept, which the EFB
+   * app's names of a flight without a route search in, see
+   * Sender.nameFrom; null without. Fails after limitMs without an
+   * answer.
+   * @param {FacilityLoader} loader
+   * @param {number} limitMs
+   * @param {number} [m]
+   * @param {boolean} [kept]
+   */
+  async function airportHere(loader, limitMs, m = NEAR_START_M, kept = false) {
+    const near = await nearestFacility(
+      loader,
+      planePosition(),
+      sdk.FacilitySearchType.Airport,
+      sdk.FacilityType.Airport,
+      m,
+      limitMs,
+      !kept,
+    );
+    return near ? near.fac : null;
+  }
+
+  /**
    * The ICAO of the sim's airport of code, as facility takes it: an
    * IcaoValue where the framework makes them, else its V1 string. An
    * airport's has neither region nor airport.

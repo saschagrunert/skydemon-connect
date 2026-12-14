@@ -370,8 +370,9 @@ func TestFirstLook(t *testing.T) {
 		start := time.Now()
 		rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
 
+		// Said, so that the plugins wait, not taking it for none saved.
 		if took := time.Since(start); took < time.Second || rec.Code != http.StatusNotFound ||
-			reason(t, rec) != "" {
+			reason(t, rec) != "SkyDemon's routes are still being read" {
 			t.Errorf("first: after %s, status %d: %s", took, rec.Code, rec.Body)
 		}
 
