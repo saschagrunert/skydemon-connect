@@ -364,7 +364,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	settings.keyChanged = keyChangedOf(links.keyChanges, links.server,
 		src.routes != nil && !c.noRoute)
 
-	imports, watch := simbriefOf(c, &links, settings, l)
+	imports, watch := simbriefOf(c, &links, settings, simbrief.New(userAgent()).Latest, l)
 
 	startRoutes(ctx, &routes, c, &src, &links, l)
 
@@ -401,15 +401,19 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 }
 
 // simbriefOf is the import of SimBrief plans, for the tray and, through
-// links' route server, the EFB app, and its watch of new plans, which
-// settings turn on and off.
+// links' route server, the EFB app, which fetches the plans with latest,
+// handing each to the server link for Plan in SimBrief's units, see
+// serverLink.fetched, and its watch of new plans, which settings turn on
+// and off.
 func simbriefOf(
 	c *config,
 	links *routeLinks,
 	settings *liveSettings,
+	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
 	l *log.Logger,
 ) (*simbriefimport.Import, *simbriefimport.Watch) {
-	imports := newSimBriefImport(c, links.flight, links.notices, l)
+	imports := newSimBriefImport(c, links.flight, links.notices,
+		latestHandedTo(latest, links.server.fetched), l)
 	watch := simbriefimport.NewWatch(imports, !c.noSimBriefAuto, links.msfs, l)
 	links.server.importer, links.server.answer = imports.ForEFB, imports.AnswerEFB
 	links.server.simbrief = watch
@@ -419,14 +423,16 @@ func simbriefOf(
 }
 
 // newSimBriefImport imports into c's routes folder, with the user's file
-// in appDir, the sim's aircraft where flight, nil for none, says, and
-// tells notices, nil for none, of a plan imported by itself. Its Config
-// is whole, as TestSimBriefImportWired checks: an error is a bug, which
-// panics at the start rather than failing once used.
+// in appDir, the sim's aircraft where flight, nil for none, says, tells
+// notices, nil for none, of a plan imported by itself, and fetches the
+// plans with latest. Its Config is whole, as TestSimBriefImportWired
+// checks: an error is a bug, which panics at the start rather than
+// failing once used.
 func newSimBriefImport(
 	c *config,
 	flight func() (position.Flight, bool),
 	notices *noticeHub,
+	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
 	l *log.Logger,
 ) *simbriefimport.Import {
 	var told simbriefimport.Notices
@@ -438,7 +444,7 @@ func newSimBriefImport(
 		Log:     l,
 		AppDir:  appDir(),
 		Routes:  func() (string, error) { return routesFolder(c, nil) },
-		Latest:  simbrief.New(userAgent()).Latest,
+		Latest:  latest,
 		Save:    simbrief.Save,
 		Docs:    documentsDir,
 		Home:    os.UserHomeDir,
@@ -451,6 +457,21 @@ func newSimBriefImport(
 	}
 
 	return imports
+}
+
+// latestHandedTo is latest, which hands fetched each plan it fetches.
+func latestHandedTo(
+	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
+	fetched func(*simbrief.Plan),
+) func(context.Context, simbrief.User) (*simbrief.Plan, error) {
+	return func(ctx context.Context, u simbrief.User) (*simbrief.Plan, error) {
+		plan, err := latest(ctx, u)
+		if err == nil && plan != nil {
+			fetched(plan)
+		}
+
+		return plan, err
+	}
 }
 
 // simbriefNotices tells the hub what the SimBrief import tells.

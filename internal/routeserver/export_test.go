@@ -66,7 +66,9 @@ func (s *Server) VATSIM(now time.Time) (string, error) {
 		return "", err
 	}
 
-	return formVATSIM.of(route, s.airportsNow(), now)
+	u, _, err := formVATSIM.of(route, s.airportsNow(), now, false)
+
+	return u, err
 }
 
 // RunOn serves on addr until ctx is done, see Listen and Serve.

@@ -3,8 +3,10 @@ package simbrief
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -816,6 +818,72 @@ func TestLoadsOf(t *testing.T) {
 			got.Pounds != tc.want.Pounds {
 			t.Errorf("%s %s %s: %+v %+v, want %+v %+v", tc.units, tc.fuel, tc.weights,
 				got.Fuel, got.Payload, tc.want.Fuel, tc.want.Payload)
+		}
+	}
+}
+
+// A plan made by Plan in SimBrief's link reads back into the tanks and
+// the baggage point. The link is the one of the forms' TestSimBriefFuel,
+// of 284.15 L of avgas, 10 L of it unusable, and 12 kg of baggage, in
+// either units; the OFP is made of it as SimBrief makes it: the block
+// fuel minfob, more than SimBrief plans of its own for so short a flight,
+// and the cargo the freight given plus the airframe's bags per passenger,
+// SimBrief's own weights. So the tanks get SkyDemon's fuel, the unusable
+// fuel on top, within the rounding, and the baggage point SkyDemon's
+// baggage only where the airframe's bags weigh nothing, else the bags on
+// top.
+func TestLoadsOfPlanned(t *testing.T) {
+	t.Parallel()
+
+	a := testLoadsAircraft("L", false, 0.72, testPoint{"Tank", true, 100, 300},
+		testPoint{"Pilot", false, 85, 0}, testPoint{"Front Passenger", false, 0, 0},
+		testPoint{"Baggage", false, 0, 0})
+	a.FuelUnusable = 10
+
+	for _, tc := range []struct {
+		units, minfob, cargo string
+		// The airframe's weights, in the units: its empty weight, of a
+		// passenger and their bags.
+		oew, each, bags float64
+		perUnit         float64
+	}{
+		{"KGS", "0.197", "0.012", testEmptyKg, 79, 0, 1},
+		{"KGS", "0.197", "0.012", testEmptyKg, 79, 20, 1},
+		{"LBS", "0.435", "0.026", testEmptyKg / kgPerLb, 175, 0, kgPerLb},
+		{"LBS", "0.435", "0.026", testEmptyKg / kgPerLb, 175, 44, kgPerLb},
+	} {
+		// The link's pax, the pilot and a passenger.
+		const pax = 2
+
+		minfob, errFuel := strconv.ParseFloat(tc.minfob, 64)
+		freight, errCargo := strconv.ParseFloat(tc.cargo, 64)
+
+		if errFuel != nil || errCargo != nil {
+			t.Fatal(errFuel, errCargo)
+		}
+
+		cargo := freight*1000 + pax*tc.bags
+
+		var ofp apiOFP
+
+		err := json.Unmarshal(fmt.Appendf(nil, `{"params":{"units":%q},`+
+			`"fuel":{"plan_ramp":%g},"weights":{"oew":%g,"pax_count":%d,"pax_weight":%g,`+
+			`"cargo":%g,"payload":%g}}`, strings.ToLower(tc.units), minfob*1000, tc.oew, pax,
+			tc.each, cargo, pax*tc.each+cargo), &ofp)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var p Plan
+
+		loadsOf(&p, &ofp)
+
+		loads, text := Loads(&p, a)
+
+		// Half a unit either way, as litres of avgas, and as kg.
+		if len(loads) != 4 || math.Abs(loads[0].Amount-284.15) > tc.perUnit/2/0.72 ||
+			math.Abs(loads[3].Amount-(12+pax*tc.bags*tc.perUnit)) > tc.perUnit/2 {
+			t.Errorf("%s, bags of %g: %+v\n%s", tc.units, tc.bags, loads, text)
 		}
 	}
 }

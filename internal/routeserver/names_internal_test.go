@@ -100,13 +100,17 @@ func TestFormKeyCodes(t *testing.T) {
 	names := make([]route.Name, len(r.Points))
 	names[3] = route.Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
 
-	key := formVATSIM.key(r, nil)
-	if key == "" || formVATSIM.key(withNames(r, names), nil) != key {
-		t.Errorf("key %q, with a made-up ident %q", key, formVATSIM.key(withNames(r, names), nil))
+	key := formVATSIM.key(r, nil, false)
+	if key == "" || formVATSIM.key(withNames(r, names), nil, false) != key {
+		t.Errorf(
+			"key %q, with a made-up ident %q",
+			key,
+			formVATSIM.key(withNames(r, names), nil, false),
+		)
 	}
 
 	names[6] = route.Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
-	if coded := formVATSIM.key(withNames(r, names), nil); coded == key ||
+	if coded := formVATSIM.key(withNames(r, names), nil, false); coded == key ||
 		!strings.Contains(coded, "+DCT+NVO") {
 		t.Errorf("key with a code %q, without %q", coded, key)
 	}
@@ -116,13 +120,13 @@ func TestFormKeyCodes(t *testing.T) {
 	timed := *r
 	timed.plan.Departure = time.Date(2026, 11, 28, 17, 15, 10, 0, time.UTC)
 
-	dated := formVATSIM.key(&timed, nil)
+	dated := formVATSIM.key(&timed, nil, false)
 	if dated == key {
 		t.Errorf("key with a departure time %q, without", dated)
 	}
 
 	timed.plan.Departure = timed.plan.Departure.Add(40 * time.Second)
-	if again := formVATSIM.key(&timed, nil); again != dated {
+	if again := formVATSIM.key(&timed, nil, false); again != dated {
 		t.Errorf("key in the same minute %q, want %q", again, dated)
 	}
 }

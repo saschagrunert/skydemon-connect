@@ -406,6 +406,40 @@ func TestAboard(t *testing.T) {
 	}
 }
 
+// Baggage adds up the baggage points told apart by their names, those a
+// cargo is stowed on, not the seats, the tanks or a load of no kind.
+func TestBaggage(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		loads []route.Load
+		want  float64
+	}{
+		{"none", nil, 0},
+		{"seats and a tank only", []route.Load{
+			{Name: "Main Tank", Fuel: true, Amount: 100}, {Name: "Pilot", Amount: 80},
+		}, 0},
+		{"empty", []route.Load{{Name: "Pilot", Amount: 80}, {Name: "Baggage"}}, 0},
+		{"two holds", []route.Load{
+			{Name: "Pilot", Amount: 80},
+			{Name: "Baggage 1", Amount: 20},
+			{Name: "Rear seats", Amount: 70},
+			{Name: "Baggage 2", Amount: 5.5},
+		}, 25.5},
+		{"a nose cone and a hook", []route.Load{
+			{Name: "Nose cone", Amount: 10}, {Name: "Cargo hook", Amount: 200},
+		}, 10},
+		{"no kind", []route.Load{
+			{Name: "Baggage", Amount: 12}, {Name: "Avionics bay", Amount: 10},
+		}, 12},
+	} {
+		if got := Baggage(tc.loads); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // parsed are the routes of a file's data.
 func parsed(t *testing.T, data []byte) []flightplan.Route {
 	t.Helper()

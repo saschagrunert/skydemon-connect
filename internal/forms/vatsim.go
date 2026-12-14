@@ -116,6 +116,14 @@ type Plan struct {
 	// simbrief.Aboard.
 	Passengers      int
 	PassengersKnown bool
+	// FuelKg is the usable fuel the route plans at the start, in kg, 0
+	// where it doesn't tell, see usableFuelKg, and BaggageKg what its
+	// weight and balance has on the baggage points, in kg, see
+	// simbrief.Baggage: for SimBrief. SimBriefPounds is whether SimBrief
+	// gets them in pounds, else in kg, which Draft leaves to the caller,
+	// see SimBrief.
+	FuelKg, BaggageKg float64
+	SimBriefPounds    bool
 }
 
 var (
@@ -190,6 +198,8 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		Other:        nil,
 		Remarks:      "",
 		Registration: registration(r.Aircraft.Registration),
+		FuelKg:       usableFuelKg(r),
+		BaggageKg:    simbrief.Baggage(r.Loads),
 	}
 
 	p.Passengers, p.PassengersKnown = simbrief.Aboard(r.Loads)
@@ -652,6 +662,32 @@ const maxHHMM = 99*time.Hour + 59*time.Minute
 // burn of almost 0 gives one too long for a Duration, even infinite.
 func inHours(hours float64) time.Duration {
 	return time.Duration(min(hours, maxHHMM.Hours()) * float64(time.Hour)).Round(time.Minute)
+}
+
+// usableFuelKg is the fuel r plans at the start, all tanks together, as
+// the EFB app's Load loads it, less the unusable fuel of r's aircraft,
+// in kg: SimBrief plans usable fuel, which its import tops up with the
+// unusable fuel again, see simbrief.Loads. Fuel in litres goes by the
+// density of the aircraft's fuel, e.g. 0.72 kg/L for avgas. 0 where r
+// doesn't tell: without fuel, for litres only assumed, see
+// flightplan.Route.FuelUnitKnown, or a fuel of no known density, as the
+// EFB app's takeoff mass has it.
+func usableFuelKg(r *flightplan.Route) float64 {
+	fuel := r.Fuel()
+	if r.Profile != nil {
+		fuel -= r.Profile.FuelUnusable
+	}
+
+	switch {
+	case fuel <= 0:
+		return 0
+	case r.FuelMass:
+		return fuel
+	case !r.FuelUnitKnown || r.Profile == nil:
+		return 0
+	}
+
+	return fuel * r.Profile.FuelKgPerL
 }
 
 // endurance is how long the fuel of the weight and balance, less the

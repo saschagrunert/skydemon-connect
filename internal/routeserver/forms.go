@@ -73,26 +73,44 @@ func (f form) String() string {
 
 // of is the form filled in with route, with its aerodromes among
 // airports, to go off blocks shortly after now, or at the route's
-// departure time, within a day of now, see forms.New.
-func (f form) of(route *loaded, airports []position.Airport, now time.Time) (string, error) {
-	plan, fill := forms.New, (*forms.Plan).URL
+// departure time, within a day of now, see forms.New; SimBrief's with
+// its weights in pounds or not, see forms.Plan.SimBriefPounds, and
+// whether it left them out for the URL's length, see
+// forms.Plan.SimBriefLink.
+func (f form) of(
+	route *loaded,
+	airports []position.Airport,
+	now time.Time,
+	pounds bool,
+) (string, bool, error) {
+	plan, fill := forms.New, vatsimURL
 	if f == formSimBrief {
-		plan, fill = forms.Draft, (*forms.Plan).SimBrief
+		plan, fill = forms.Draft, (*forms.Plan).SimBriefLink
 	}
 
 	// No form for the route, e.g. one without a registration, or with
 	// too many points.
 	p, err := plan(&route.plan, airports, codes(route), now)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", route.Title(), err)
+		return "", false, fmt.Errorf("%s: %w", route.Title(), err)
 	}
 
-	u, err := fill(&p)
+	p.SimBriefPounds = pounds
+
+	u, leftOut, err := fill(&p)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", route.Title(), err)
+		return "", false, fmt.Errorf("%s: %w", route.Title(), err)
 	}
 
-	return u, nil
+	return u, leftOut, nil
+}
+
+// vatsimURL is VATSIM's form of p, as of fills it in: it leaves nothing
+// out.
+func vatsimURL(p *forms.Plan) (string, bool, error) {
+	u, err := p.URL()
+
+	return u, false, err
 }
 
 // openState is when a form, for the EFB or the tray, last opened, key
@@ -149,8 +167,10 @@ func codes(route *loaded) []string {
 // the clock. The zero time is centuries before any route's departure
 // time, which the form then leaves out too, so its minute, which may
 // fill them, is added: a departure time corrected in SkyDemon opens.
-func (f form) key(route *loaded, airports []position.Airport) string {
-	key, err := f.of(route, airports, time.Time{})
+// pounds is as for of: the units of SimBrief's weights tell its fillings
+// apart too.
+func (f form) key(route *loaded, airports []position.Airport, pounds bool) string {
+	key, _, err := f.of(route, airports, time.Time{}, pounds)
 	if err != nil {
 		return "" // fails as the form does
 	}
@@ -188,7 +208,8 @@ func (s *Server) openForm(f form, client string) error {
 	}
 
 	airports := s.airportsNow()
-	key := f.key(route, airports)
+	pounds := s.inPounds()
+	key := f.key(route, airports, pounds)
 
 	efb := client == clientEFB
 
@@ -201,7 +222,7 @@ func (s *Server) openForm(f form, client string) error {
 
 	defer func() { s.forms.done(f, since, done, key, efb) }()
 
-	u, err := f.of(route, airports, time.Now())
+	u, leftOut, err := f.of(route, airports, time.Now(), pounds)
 	if err != nil {
 		return err
 	}
@@ -220,14 +241,34 @@ func (s *Server) openForm(f form, client string) error {
 
 	done = true
 
+	s.opened(f, client, leftOut)
+
+	return nil
+}
+
+// opened logs that f opened for client, and that it left the weights out
+// where leftOut, see forms.Plan.SimBriefLink, and tells Config's
+// SimBriefOpened of SimBrief's.
+func (s *Server) opened(f form, client string, leftOut bool) {
 	s.log.Printf("route: %s opened for %s", f, client)
+
+	if leftOut {
+		s.log.Printf("route: %s: %s", f, weightsLeftOut)
+	}
 
 	if f == formSimBrief && s.simbriefOpened != nil {
 		s.simbriefOpened()
 	}
-
-	return nil
 }
+
+// weightsLeftOut is what the log says of SimBrief's page that opened
+// without the fuel and the baggage, see forms.Plan.SimBriefLink.
+const weightsLeftOut = "the fuel and the baggage are left out, as the route has too many " +
+	"points for them as well"
+
+// inPounds is whether SimBrief's page gets its weights in pounds, see
+// Config.SimBriefPounds.
+func (s *Server) inPounds() bool { return s.simbriefPounds != nil && s.simbriefPounds() }
 
 // newestOrWhy is the newest route, with the names the namer has kept for
 // it, as the route's first answer has them, so that the form has their

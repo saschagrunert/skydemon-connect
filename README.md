@@ -294,7 +294,8 @@ accounts. It sends only this, for the features you use:
   plans, unless **Import new SimBrief plans** is off.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked;
-  SimBrief's also with the aircraft's registration and passenger count.
+  SimBrief's also with the aircraft's registration, passenger count,
+  fuel and baggage.
 - Unless **Channel** in **Settings…** is **Off**, as it starts and
   every six hours, its own version, as the user agent, to
   [GitHub](https://github.com), to ask for a newer one, which it

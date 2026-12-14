@@ -2,6 +2,7 @@ package forms
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,21 +21,63 @@ const SimBriefURL = "https://dispatch.simbrief.com/options/custom"
 // than maxURL.
 var ErrTooLongSimBrief = errors.New("the route has too many points for SimBrief's dispatch page")
 
-// SimBrief is SimBrief's dispatch page filled in with the plan: the
-// departure and destination, the type, the registration, the callsign,
-// the passengers, the cruising altitude in feet, also of a flight level,
-// the rules, the off-block date and time in UTC, and the route with its
-// coordinates to the second. What the plan doesn't know, or SimBrief
-// wouldn't take, e.g. ZZZZ, is left out, for the pilot to fill in there.
-// ErrTooLongSimBrief when the URL would be longer than maxURL.
-//
-// reg and pax are as SimBrief's API documentation names them, "Aircraft
-// Registration" and "Passengers", e.g. N123XX and 100, UNCONFIRMED on the
-// page itself; pax=0, which SimBrief's forum has to plan a random load
-// for some, isn't verified either. The cargo isn't given: the
-// documentation's example, 5.0, may be thousands of the plan's units, but
-// which isn't verified, and a wrong unit is a thousand times off.
+// SimBrief is SimBrief's dispatch page filled in with the plan, see
+// SimBriefLink, without telling whether it left the weights out.
 func (p *Plan) SimBrief() (string, error) {
+	u, _, err := p.SimBriefLink()
+
+	return u, err
+}
+
+// SimBriefLink is SimBrief's dispatch page filled in with the plan: the
+// departure and destination, the type, the registration, the callsign,
+// the passengers, the fuel at the start and the baggage, the cruising
+// altitude in feet, also of a flight level, the rules, the off-block
+// date and time in UTC, and the route with its coordinates to the
+// second. What the plan doesn't know, or SimBrief wouldn't take, e.g.
+// ZZZZ, is left out, for the pilot to fill in there. Where the URL would
+// be longer than maxURL with the fuel and the baggage, they are left out,
+// their units with them, so that the page opens with the route, which is
+// reported; ErrTooLongSimBrief where it would be without them too.
+//
+// reg and pax are as SimBrief's Dispatch Redirect Guide on Navigraph's
+// forum, for this page, names them, "Aircraft Registration" and
+// "Passengers", e.g. N123XX and 100, UNCONFIRMED on the page itself;
+// pax=0, which SimBrief's forum has to plan a random load for some, isn't
+// verified either. minfob, "Block Fuel", with minfob_units=wgt, a weight,
+// is in SimBrief's API documentation only, not in the guide: SimBrief's
+// staff confirmed on the forum, thread 17372, that it is the minimum fuel
+// on board at the gate, which SimBrief adds fuel up to but keeps a plan of
+// more, in thousands of the units, LBS or KGS, e.g. units=KGS&minfob=9.259
+// for 9,259 kg. cargo, the guide's "Cargo Weight" and the documentation's
+// "Freight Added", e.g. 5.0, is taken so too, very likely but not said
+// outright for it: the documentation has, contrary to its other
+// parameters, only the weights of acdata in thousands of pounds, the
+// staff's answer has only those to keep and "the other ones" to convert,
+// and the forum's request it called correct gives units=KGS&cargo=0.698.
+// That SimBrief adds the airframe's bags per passenger on top is
+// UNCONFIRMED, as "Freight Added" and acdata's bagwgt suggest. That the
+// dispatch page takes minfob and cargo is UNCONFIRMED too. units, which
+// also sets the OFP's, is given only with them, so that the link is
+// otherwise as before: LBS with SimBriefPounds, else KGS.
+func (p *Plan) SimBriefLink() (string, bool, error) {
+	w := p.simbriefWeights()
+
+	u, err := p.simbriefURL(w)
+	if !errors.Is(err, ErrTooLongSimBrief) || w == (simbriefWeights{}) {
+		return u, false, err
+	}
+
+	u, err = p.simbriefURL(simbriefWeights{})
+	if err != nil {
+		return "", false, err
+	}
+
+	return u, true, nil
+}
+
+// simbriefURL is SimBriefLink's URL, with the weights w.
+func (p *Plan) simbriefURL(w simbriefWeights) (string, error) {
 	rules := "i"
 	if p.VFR {
 		rules = "v"
@@ -47,6 +90,10 @@ func (p *Plan) SimBrief() (string, error) {
 		{"reg", p.Registration},
 		{"callsign", flightCallsign(p.Callsign)},
 		{"pax", count(p.Passengers, p.PassengersKnown)},
+		{"units", w.units},
+		{"minfob", w.fuel},
+		{"minfob_units", w.fuelUnits},
+		{"cargo", w.cargo},
 		{"fl", positive(p.LevelFt)},
 		// UNCONFIRMED: no public SimBrief documentation, neither its
 		// Dispatch Redirect Guide nor developers.navigraph.com, lists
@@ -66,6 +113,63 @@ func (p *Plan) SimBrief() (string, error) {
 	params = slices.DeleteFunc(params, func(kv [2]string) bool { return kv[1] == "" })
 
 	return pageURL(SimBriefURL, params, ErrTooLongSimBrief)
+}
+
+// A pound, in kg, and the most a weight SimBrief is given may be: more
+// than any aircraft lifts is read wrong. SimBrief takes weights in
+// thousands, to thousandDecimals.
+const (
+	kgPerLb          = 0.45359237
+	maxSimBriefKg    = 1e6
+	thousand         = 1000
+	thousandDecimals = 3
+)
+
+// simbriefWeights are the plan's weights as SimBrief's dispatch page
+// takes them: its units, the fuel at the start as minfob, a weight,
+// minfob_units=wgt, and the baggage as cargo, in them, see SimBrief and
+// inThousands. Each is "" where the plan has none, or none that rounds
+// to a whole kg or lb; units too without either.
+type simbriefWeights struct {
+	units, fuel, fuelUnits, cargo string
+}
+
+// simbriefWeights are the plan's simbriefWeights.
+func (p *Plan) simbriefWeights() simbriefWeights {
+	units, perUnit := "KGS", 1.0
+	if p.SimBriefPounds {
+		units, perUnit = "LBS", kgPerLb
+	}
+
+	w := simbriefWeights{
+		units:     units,
+		fuel:      inThousands(p.FuelKg, perUnit),
+		fuelUnits: "wgt",
+		cargo:     inThousands(p.BaggageKg, perUnit),
+	}
+
+	if w.fuel == "" {
+		w.fuelUnits = ""
+	}
+
+	if w.fuel == "" && w.cargo == "" {
+		w.units = ""
+	}
+
+	return w
+}
+
+// inThousands is a weight of kg as SimBrief takes it, in thousands of its
+// units of perUnit kg each, to 3 decimals, so to a whole kg or lb, e.g.
+// 0.150 of 150 kg: "" for one that rounds to none, or of more than
+// maxSimBriefKg.
+func inThousands(kg, perUnit float64) string {
+	n := math.Round(kg / perUnit)
+	if !(n >= 1) || kg > maxSimBriefKg {
+		return ""
+	}
+
+	return strconv.FormatFloat(n/thousand, 'f', thousandDecimals, 64)
 }
 
 // count is n if known, "" otherwise.
