@@ -11712,11 +11712,146 @@ test("arrival presets: in flight within 30 NM of the destination, both COM radio
   await pollArriving(g, NAV_ROUTE);
   assert.equal(g.all.length, 2);
 
-  // A new flight presets anew.
+  // A new flight presets anew: the standbys hold them still, said so.
   g.p.newFlight();
   g.p.askFrom = 0;
   await pollArriving(g, NAV_ROUTE);
+  assert.equal(g.all.length, 2);
+  assert.equal(
+    g.p.setup.state,
+    "Arrival EDBB: Approach 120.855 on COM1 standby already, arrival ATIS 126.405 on COM2 standby already",
+  );
+  g.p.newFlight();
+  g.p.askFrom = 0;
+  g.sim["COM STANDBY FREQUENCY:1"] = 118;
+  g.sim["COM STANDBY FREQUENCY:2"] = 118;
+  await pollArriving(g, NAV_ROUTE);
   assert.equal(g.all.length, 4);
+});
+
+test("arrival presets: a frequency the COM radios hold already, active or standby, is left out, said so", async () => {
+  for (const [values, keys, line, mfd, logged] of [
+    // Handed to the Approach: COM1's standby stays the pilot's.
+    [
+      { "COM ACTIVE FREQUENCY:1": 120.855, "COM STANDBY FREQUENCY:1": 124.5 },
+      [["K:COM2_STBY_RADIO_SET_HZ", 126405000]],
+      "Arrival EDBB: Approach 120.855 on COM1 already, COM2 standby arrival ATIS 126.405",
+      "Arrival EDBB: STBY ATIS 126.405, TUNED APP 120.855",
+    ],
+    // On the other radio, the ATIS on COM1's standby; a 25 kHz radio's
+    // 120.850 tunes the channel 120.855, said as it shows it.
+    [
+      { "COM ACTIVE FREQUENCY:2": 120.85, "COM STANDBY FREQUENCY:1": 126.405 },
+      [],
+      "Arrival EDBB: Approach 120.855 on COM2 already (as 120.850), arrival ATIS 126.405 on COM1 standby already",
+      "Arrival EDBB: TUNED APP 120.855, ATIS 126.405",
+    ],
+    // The Approach on COM2's standby: kept, the ATIS on COM1's instead.
+    [
+      { "COM STANDBY FREQUENCY:2": 120.855 },
+      [["K:COM_STBY_RADIO_SET_HZ", 126405000]],
+      "Arrival EDBB: Approach 120.855 on COM2 standby already, COM1 standby arrival ATIS 126.405",
+      "Arrival EDBB: STBY ATIS 126.405, TUNED APP 120.855",
+    ],
+    // The ATIS on COM1's standby: kept, the Approach on COM2's instead,
+    // also where COM2's active has it too, said as the active.
+    [
+      { "COM STANDBY FREQUENCY:1": 126.405 },
+      [["K:COM2_STBY_RADIO_SET_HZ", 120855000]],
+      "Arrival EDBB: COM2 standby Approach 120.855, arrival ATIS 126.405 on COM1 standby already",
+      "Arrival EDBB: STBY APP 120.855, TUNED ATIS 126.405",
+    ],
+    [
+      { "COM ACTIVE FREQUENCY:2": 126.405, "COM STANDBY FREQUENCY:1": 126.405 },
+      [["K:COM2_STBY_RADIO_SET_HZ", 120855000]],
+      "Arrival EDBB: COM2 standby Approach 120.855, arrival ATIS 126.405 on COM2 already",
+      "Arrival EDBB: STBY APP 120.855, TUNED ATIS 126.405",
+    ],
+    // Both standbys hold the ATIS: the Approach has none to go on.
+    [
+      {
+        "COM STANDBY FREQUENCY:1": 126.405,
+        "COM STANDBY FREQUENCY:2": 126.405,
+      },
+      [],
+      "Arrival EDBB: arrival ATIS 126.405 on COM1 standby already",
+      "Arrival EDBB: TUNED ATIS 126.405",
+      "COM1 standby not preset with Approach 120.855: it holds the arrival ATIS 126.405",
+    ],
+    // Not of a radio the aircraft lacks, nor an unpowered one's values.
+    [
+      { "COM AVAILABLE:2": 0, "COM ACTIVE FREQUENCY:2": 120.855 },
+      [["K:COM_STBY_RADIO_SET_HZ", 120855000]],
+      "Arrival EDBB: COM1 standby Approach 120.855",
+      "Arrival EDBB: STBY APP 120.855",
+    ],
+    [
+      { "COM ACTIVE FREQUENCY:1": NaN, "COM STANDBY FREQUENCY:2": 0 },
+      [
+        ["K:COM_STBY_RADIO_SET_HZ", 120855000],
+        ["K:COM2_STBY_RADIO_SET_HZ", 126405000],
+      ],
+      EDBB_LINE,
+      "Arrival EDBB: STBY APP 120.855, ATIS 126.405",
+    ],
+  ]) {
+    const g = await arriving(7.7, null, values);
+    g.fms.facLoader.getMetar = () => Promise.resolve(null);
+    await pollArriving(g, NAV_ROUTE);
+    assert.deepEqual(standbys(g), keys, line);
+    assert.equal(g.p.setup.state, line);
+    assert.equal(g.scope.screen.textContent, "SkyDemonConnect: " + mfd);
+    assert.equal(g.scope.screen.style.borderColor, "#00ffff");
+    if (logged) {
+      assert.ok(
+        g.scope.logged.log.some((l) => l.endsWith(": " + logged)),
+        logged,
+      );
+    }
+  }
+  // Without COM2, the ATIS the pilot put on COM1's standby stays.
+  const single = await arriving(7.7, null, {
+    "COM AVAILABLE:2": 0,
+    "COM STANDBY FREQUENCY:1": 126.405,
+  });
+  await pollArriving(single, NAV_ROUTE);
+  assert.deepEqual(single.all, []);
+  assert.match(
+    single.scope.logged.log.join("\n"),
+    /COM1 standby not preset with Approach 120\.855: it holds the arrival ATIS 126\.405/,
+  );
+  // The ATIS on the call's frequency: once.
+  const same = await arriving(7.7, [
+    { type: 1, freqMHz: 118.1, name: "ATIS" },
+    { type: 6, freqMHz: 118.1, name: "TOWER" },
+  ]);
+  await pollArriving(same, NAV_ROUTE);
+  assert.deepEqual(standbys(same), [["K:COM_STBY_RADIO_SET_HZ", 118100000]]);
+  assert.equal(same.p.setup.state, "Arrival EDBB: COM1 standby Tower 118.100");
+  // With the QNH on the MFD, those tuned already lose their frequency
+  // first.
+  const mfd = await arriving(7.7, null, { "COM ACTIVE FREQUENCY:1": 120.855 });
+  mfd.fms.facLoader.getMetar = () => Promise.resolve({ altimeterQ: 1012 });
+  await pollArriving(mfd, NAV_ROUTE);
+  assert.equal(
+    mfd.scope.screen.textContent,
+    "SkyDemonConnect: Arrival EDBB: STBY ATIS 126.405, TUNED APP, QNH 1012",
+  );
+  // Both held already, with the QNH: said, and once a destination.
+  const g = await arriving(7.7, null, {
+    "COM ACTIVE FREQUENCY:1": 120.855,
+    "COM ACTIVE FREQUENCY:2": 126.405,
+  });
+  g.fms.facLoader.getMetar = () => Promise.resolve({ altimeterQ: 1012 });
+  await pollArriving(g, NAV_ROUTE);
+  assert.deepEqual(g.all, []);
+  assert.equal(
+    g.p.setup.state,
+    "Arrival EDBB: Approach 120.855 on COM1 already, arrival ATIS 126.405 on COM2 already, QNH 1012",
+  );
+  g.sim["COM ACTIVE FREQUENCY:1"] = 118;
+  await pollArriving(g, NAV_ROUTE);
+  assert.deepEqual(g.all, []);
 });
 
 test("arrival presets: not right after takeoff, only nearer the destination than the departure, never on a circuit", async () => {
