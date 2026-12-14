@@ -177,8 +177,9 @@ type Import struct {
 	looking chan struct{}
 	// closed: the app is stopping, nothing more is imported.
 	closed bool
-	// auto is the plan last imported by itself, nil for none, at autoAt,
-	// see imported, and autoCount counts those.
+	// auto is the plan last imported by itself, or left in SimBrief, see
+	// leaveOwn, nil for none, at autoAt, see imported, and autoCount
+	// counts those.
 	auto      *route.Imported
 	autoAt    time.Time
 	autoCount int64

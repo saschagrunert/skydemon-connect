@@ -249,6 +249,13 @@ func TestSimBriefMissing(t *testing.T) {
 		if err != nil || got != forms.SimBriefURL+"?"+tc.want {
 			t.Errorf("%s: %s, %v", tc.name, got, err)
 		}
+
+		// The airports the page is given, as SimBrief's import compares
+		// them.
+		q := simbrief(t, &p)
+		if dep, dest := p.SimBriefAirports(); dep != q.Get("orig") || dest != q.Get("dest") {
+			t.Errorf("%s: airports %q-%q", tc.name, dep, dest)
+		}
 	}
 
 	// A plan without a departure time, IFR, at a flight level: in feet.

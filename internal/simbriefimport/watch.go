@@ -1,10 +1,12 @@
 package simbriefimport
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -76,7 +78,25 @@ const (
 	// refused the user, see tellRefused.
 	failedTitle  = "SimBrief plan not imported"
 	refusedTitle = "SimBrief plans not imported"
+	// ownTitle is the title of the notice of a plan made from the route
+	// sent to SimBrief's page, left there, and ownText its text, of the
+	// plan, see leaveOwn: also what the EFB app's card says of it.
+	ownTitle = "SimBrief plan left in SimBrief"
+	ownText  = "SimBrief's plan %s, made from your SkyDemon route, wasn't imported: your " +
+		"route stays. Import latest SimBrief plan brings it in."
 )
+
+// sentFor is how long after Plan in SimBrief opened SimBrief's page, or
+// after the window was renewed by a plan left of the route, see
+// leftFrom, a plan SimBrief makes of the route sent counts as made from
+// it, see madeFrom: so that one made from the page, e.g. generated again
+// with more fuel, or the next morning for fresh weather, isn't imported
+// by itself, but one made of the same airports long after, e.g. days
+// later, is the pilot's own plan. It counts by when SimBrief made the
+// plan, see madeAt, not by when it is looked at, so a plan made from the
+// page the evening before, and looked at the morning after, planned
+// ahead, see plannedAhead, stays in SimBrief too.
+const sentFor = staleAfter
 
 // simbriefKey is the key of the notices of SimBrief's plans, see
 // Notice.Key: the latest of them is told.
@@ -114,8 +134,12 @@ func (s *Import) lastSeen() (seenPlan, bool) { return s.seen.last(s.appDir, s.lo
 
 // noteSeen notes plan, of u, as the plan seen last, of which the watch
 // imports only one newer, see seenPlans.note.
-func (s *Import) noteSeen(plan *simbrief.Plan, u simbrief.User) {
-	s.seen.note(seenOf(plan, u), s.appDir, s.log)
+func (s *Import) noteSeen(plan *simbrief.Plan, u simbrief.User) { s.markSeen(plan, u, false) }
+
+// markSeen is noteSeen, of a plan left in SimBrief with own, see
+// leaveOwn.
+func (s *Import) markSeen(plan *simbrief.Plan, u simbrief.User, own bool) {
+	s.seen.note(seenOf(plan, u), own, s.appDir, s.log)
 
 	// Seen, e.g. imported from the tray, or not new as a route saved since
 	// is newer: no plan waits to be saved, whose warning goes stale.
@@ -237,12 +261,7 @@ func (s *Import) lookNow(ctx context.Context) looked {
 
 	last := s.lastSeenOf(u)
 	if seen == last {
-		if kept := s.tellKept(ctx, plan, u); kept != "" {
-			return looked{outcome: autoLooked, text: kept, warn: false}
-		}
-
-		return looked{outcome: autoLooked, text: fmt.Sprintf(seenText, plan.Name(),
-			ageText(s.clock().Sub(plan.Generated))), warn: false}
+		return looked{outcome: autoLooked, text: s.seenText(ctx, plan, u), warn: false}
 	}
 
 	text, failed := s.lookAt(ctx, plan, u, last)
@@ -253,6 +272,23 @@ func (s *Import) lookNow(ctx context.Context) looked {
 	}
 
 	return looked{outcome: autoLooked, text: text, warn: false}
+}
+
+// seenText is what Check SimBrief now tells of plan, of u, the plan seen
+// last: that it was left in SimBrief, see leaveOwn, told once by itself,
+// while recent, as tellKept tells, that simbrief.FileName keeps the
+// pilot's changes to it, see tellKept, else that it was looked at
+// before. A look of the watch's own tells nothing, see tellKept.
+func (s *Import) seenText(ctx context.Context, plan *simbrief.Plan, u simbrief.User) string {
+	if askedFor(ctx) && s.recent(plan) && s.seen.leftLast(seenOf(plan, u), s.appDir, s.log) {
+		return fmt.Sprintf(ownText, plan.Name())
+	}
+
+	if kept := s.tellKept(ctx, plan, u); kept != "" {
+		return kept
+	}
+
+	return fmt.Sprintf(seenText, plan.Name(), ageText(s.clock().Sub(plan.Generated)))
 }
 
 // tellRefused tells, in a warning, once for each user and error, that
@@ -410,9 +446,7 @@ func (s *Import) tellKept(
 	logged := s.keptLogged == seen
 	s.mu.Unlock()
 
-	if logged && !asked || plan.Generated.IsZero() ||
-		s.clock().Sub(plan.Generated) > staleAfter+clockSkew &&
-			!s.plannedAhead(plan, plan.Generated) {
+	if logged && !asked || !s.recent(plan) {
 		return ""
 	}
 
@@ -426,6 +460,15 @@ func (s *Import) tellKept(
 	}
 
 	return s.keptNow(ctx, plan, u)
+}
+
+// recent reports whether plan is one the watch would still import by
+// itself by its age, see notNew, by when SimBrief made it: made within
+// staleAfter, or planned ahead, see plannedAhead; not one SimBrief
+// doesn't say when it made.
+func (s *Import) recent(plan *simbrief.Plan) bool {
+	return !plan.Generated.IsZero() && (s.clock().Sub(plan.Generated) <= staleAfter+clockSkew ||
+		s.plannedAhead(plan, plan.Generated))
 }
 
 // keptNow logs, once for each plan, that simbrief.FileName keeps the
@@ -476,47 +519,28 @@ func askedFor(ctx context.Context) bool {
 // for the zero seenPlan, if new, see notNew, and returns what Check
 // SimBrief now tells of it. A plan not imported for good is noted as seen
 // at once, one imported once saved: one not saved, e.g. without the
-// Routes folder, is tried again at the next look. In flight, see
-// flightState, a new plan waits for the end of the flight unseen, see
-// importNew. Ended, ctx, before it saves, e.g. for an import asked for or
-// the import turned off, it saves nothing. It also reports whether the
-// plan couldn't be saved, see autoSave.
+// Routes folder, is tried again at the next look. A new plan made from
+// the route Plan in SimBrief sent, see fromRoute, is left in SimBrief,
+// see leaveOwn. In flight, see flightState, a new plan waits for the end
+// of the flight unseen, see importNew. Ended, ctx, before it saves, e.g.
+// for an import asked for or the import turned off, it saves nothing. It
+// also reports whether the plan couldn't be saved, see autoSave.
 func (s *Import) lookAt(
 	ctx context.Context,
 	plan *simbrief.Plan,
 	u simbrief.User,
 	last seenPlan,
 ) (string, bool) {
-	seen := seenOf(plan, u)
-
 	// Its own times first, so that an old plan is noted as seen also
 	// without the Routes folder, not looked at again at each look.
 	why, made := s.notNew(plan, last)
 	if why == "" {
-		dir, newest, err := s.newestRoute()
-
-		s.mu.Lock()
-		logged := s.noRoutes != nil && *s.noRoutes == seen
-		s.noRoutes = nil
-
-		if err != nil {
-			s.noRoutes = &seen
-		}
-		s.mu.Unlock()
-
-		switch {
-		case err != nil && !logged:
-			s.log.Printf("simbrief: plan %s %s not imported yet: SkyDemon's Routes folder: %v",
-				orDash(plan.ID), plan.Name(), err)
-		case made.Before(newest) && err == nil:
-			why = "a route saved since is newer"
-		case err == nil:
-			return s.importNew(ctx, dir, plan, u, seen)
+		text, failed, older := s.lookAtNew(ctx, plan, u, made)
+		if older == "" {
+			return text, failed
 		}
 
-		if why == "" {
-			return fmt.Sprintf(noRoutesText, plan.Name(), prose.FullStop(err)), false
-		}
+		why = older
 	}
 
 	s.dropWaiting(seenPlan{})
@@ -524,6 +548,184 @@ func (s *Import) lookAt(
 	s.log.Printf("simbrief: plan %s %s not imported: %s", orDash(plan.ID), plan.Name(), why)
 
 	return fmt.Sprintf(notNewText, plan.Name(), why), false
+}
+
+// lookAtNew is lookAt of plan, of u, new by its own times, made at made,
+// see madeAt: left in SimBrief, see leaveOwn, or imported, see
+// importNew, unless older than the pilot's newest route, which it
+// reports, see notNew, or SkyDemon's Routes folder isn't there. It
+// returns what Check SimBrief now tells of it, and whether the plan
+// couldn't be saved, see lookAt.
+func (s *Import) lookAtNew(
+	ctx context.Context,
+	plan *simbrief.Plan,
+	u simbrief.User,
+	made time.Time,
+) (string, bool, string) {
+	if sent, own := s.fromRoute(plan, u, made); own {
+		s.leaveOwn(ctx, plan, u, sent, made)
+
+		return "", false, ""
+	}
+
+	seen := seenOf(plan, u)
+	dir, newest, err := s.newestRoute()
+
+	s.mu.Lock()
+	logged := s.noRoutes != nil && *s.noRoutes == seen
+	s.noRoutes = nil
+
+	if err != nil {
+		s.noRoutes = &seen
+	}
+	s.mu.Unlock()
+
+	switch {
+	case err != nil && !logged:
+		s.log.Printf("simbrief: plan %s %s not imported yet: SkyDemon's Routes folder: %v",
+			orDash(plan.ID), plan.Name(), err)
+	case made.Before(newest) && err == nil:
+		return "", false, "a route saved since is newer"
+	case err == nil:
+		text, failed := s.importNew(ctx, dir, plan, u, seen)
+
+		return text, failed, ""
+	}
+
+	return fmt.Sprintf(noRoutesText, plan.Name(), prose.FullStop(err)), false, ""
+}
+
+// fromRoute is the route Plan in SimBrief sent, see sentRoute, the
+// newest, that plan, of u, made at made, see madeAt, was made from, and
+// whether there is one, of those noted, see seenPlans.noteSent: so that
+// a plan generated again in the tab of a route sent before another is
+// made from it too. See madeFrom.
+func (s *Import) fromRoute(plan *simbrief.Plan, u simbrief.User, made time.Time) (
+	sentRoute, bool,
+) {
+	for _, sent := range slices.Backward(s.seen.sentRoutes(s.appDir, s.log)) {
+		if madeFrom(plan, u, made, sent) {
+			return sent, true
+		}
+	}
+
+	return sentRoute{}, false
+}
+
+// madeFrom reports whether plan, of u, made at made, was made from sent:
+// of its departure and its destination, both known, whatever their case,
+// made after the page opened, or within clockSkew before, as SimBrief's
+// clock may be behind the PC's, and within sentFor after its window
+// starts, see sentRoute.since; of the user set up as it opened, or of
+// any, of none. The ICAO type doesn't count: the
+// pilot may pick another airframe in SimBrief, which also asks for one
+// where the route gave none. A plan of another departure or destination
+// is another plan.
+func madeFrom(plan *simbrief.Plan, u simbrief.User, made time.Time, sent sentRoute) bool {
+	if sent.Departure == "" || sent.Destination == "" ||
+		sent.User != "" && sent.User != u.Key() ||
+		!strings.EqualFold(sent.Departure, plan.Origin) ||
+		!strings.EqualFold(sent.Destination, plan.Destination) {
+		return false
+	}
+
+	opened := time.Unix(sent.Opened, 0)
+
+	return !made.Before(opened.Add(-clockSkew)) && made.Sub(sent.since()) <= sentFor
+}
+
+// leftFrom is when plan, made at made, left in SimBrief, renews the
+// window of the route it was made from, see madeFrom: so that a plan
+// generated again later, e.g. the next morning for fresh weather, is
+// left too. From when it was made, or from its off-block time, see
+// simbrief.Plan.Departure, if later, but no more than maxPlannedAhead
+// after it was made: so that a plan made the evening before for the
+// morning is renewed until 12 hours after the departure.
+func leftFrom(plan *simbrief.Plan, made time.Time) time.Time {
+	switch d := plan.Departure; {
+	case d.After(made.Add(maxPlannedAhead)):
+		return made.Add(maxPlannedAhead)
+	case d.After(made):
+		return d
+	}
+
+	return made
+}
+
+// leaveOwn leaves plan, of u, new, made from the route sent, see
+// fromRoute, in SimBrief: SimBrief's plan of the pilot's route is for
+// SimBrief, e.g. for BeyondATC, and importing it would replace the
+// pilot's route with it, the newest, which the avionics and the EFB app
+// get. It is noted as seen, as left so, so that it is told once, logged,
+// in a notice, not a warning, and by the EFB app's card, as a plan
+// imported by itself is, see imported: a look Check SimBrief now asked
+// for, see askedFor, tells it by its reply. Import latest SimBrief plan
+// imports it, as any. Ended, ctx, e.g. for an import asked for, it leaves
+// it unseen and tells nothing, as importNew does; the notice goes stale
+// once another plan is seen, e.g. as an import asked for meanwhile saved
+// this one. A plan that waits, see importNew, and is left now is dropped
+// by retryWaiting, as seen. made, when the plan was made, see madeAt,
+// renews the route sent's window, see leftFrom.
+func (s *Import) leaveOwn(ctx context.Context, plan *simbrief.Plan, u simbrief.User,
+	sent sentRoute, made time.Time,
+) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	seen := seenOf(plan, u)
+
+	s.seen.renew(sent, leftFrom(plan, made), s.appDir, s.log)
+	s.markSeen(plan, u, true)
+	s.log.Printf("simbrief: plan %s %s not imported by itself: made from the route sent to "+
+		"SimBrief's page at %s, so it stays in SimBrief; Import latest SimBrief plan imports it",
+		orDash(plan.ID), plan.Name(), time.Unix(sent.Opened, 0).UTC().Format("15:04Z"))
+
+	text := fmt.Sprintf(ownText, plan.Name())
+
+	s.mu.Lock()
+	s.autoCount++
+	s.auto = &route.Imported{ID: s.since.UnixMilli() + s.autoCount, Text: text}
+	s.autoAt = s.clock()
+	s.mu.Unlock()
+
+	// Stale once another plan is seen, e.g. this one imported from the
+	// tray.
+	s.tell(&Notice{
+		Key: simbriefKey, Title: ownTitle, Text: text, Warning: false,
+		Stale: func() bool { return !s.seen.leftLast(seen, s.appDir, s.log) },
+		Reply: askedFor(ctx),
+	})
+}
+
+// noteSent notes that SimBrief's dispatch page opened now, by Plan in
+// SimBrief of the tray or the EFB app, with the route from departure to
+// destination, ICAO codes, "" for none, see sentRoute: a plan SimBrief
+// makes of it is left there, see fromRoute, also once another route is
+// sent, see seenPlans.noteSent.
+func (s *Import) noteSent(departure, destination string) {
+	key := ""
+
+	u, _, err := User(s.appDir)
+	if err == nil {
+		key = u.Key()
+	}
+
+	now := s.clock()
+	s.seen.noteSent(sentRoute{
+		Departure: departure, Destination: destination, Opened: now.Unix(), User: key,
+	}, now, s.appDir, s.log)
+
+	name := cmp.Or(departure, unknownICAO) + "–" + cmp.Or(destination, unknownICAO)
+	if departure == "" || destination == "" {
+		s.log.Printf("simbrief: SimBrief's page opened with %s: without both ICAO codes, a "+
+			"plan SimBrief makes of it is imported by itself as any other new plan", name)
+
+		return
+	}
+
+	s.log.Printf("simbrief: SimBrief's page opened with %s: a plan SimBrief makes of it "+
+		"isn't imported by itself", name)
 }
 
 // waitingPlan is a new plan that waits, see importNew: of seen, its
@@ -983,9 +1185,10 @@ func (s *Import) autoDone(plan *simbrief.Plan, done saved, asked bool) {
 	})
 }
 
-// imported is the plan last imported by itself, for the route server's
-// answers to the EFB app, nil for none, after autoShownFor, or since an
-// import of the tray's or the EFB app's.
+// imported is the plan last imported by itself, or left in SimBrief,
+// see leaveOwn, for the route server's answers to the EFB app, nil for
+// none, after autoShownFor, or since an import of the tray's or the EFB
+// app's.
 func (s *Import) imported() *route.Imported {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1089,7 +1292,8 @@ func (w *Watch) Run(ctx context.Context) {
 
 // Configure has the route server of cfg tell the watch that SimBrief's
 // page opened, see planned, and that the EFB app asked first in a
-// flight, see flightStarted, and answer the plan imported by itself.
+// flight, see flightStarted, and answer the plan imported by itself, or
+// left in SimBrief.
 func (w *Watch) Configure(cfg *routeserver.Config) {
 	cfg.SimBriefOpened, cfg.EFBFlight, cfg.Imported = w.planned, w.flightStarted,
 		w.imports.imported
@@ -1145,9 +1349,13 @@ func (w *Watch) CheckNow() {
 	w.wakeUp()
 }
 
-// planned is the route server's SimBriefOpened: a plan is about to be
-// made in SimBrief, which ends a back-off.
-func (w *Watch) planned() { w.fast(plannedFastFor, true) }
+// planned is the route server's SimBriefOpened, of the route from
+// departure to destination: a plan is about to be made in SimBrief, of
+// that route, see Import.noteSent, which ends a back-off.
+func (w *Watch) planned(departure, destination string) {
+	w.imports.noteSent(departure, destination)
+	w.fast(plannedFastFor, true)
+}
 
 // flightStarted is the route server's EFBFlight.
 func (w *Watch) flightStarted() { w.fast(flightFastFor, false) }

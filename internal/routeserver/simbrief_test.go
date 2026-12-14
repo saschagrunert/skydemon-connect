@@ -383,9 +383,10 @@ func TestSimBriefBeingOpened(t *testing.T) {
 	}
 }
 
-// SimBrief's page opened, for the EFB app or the tray, is told, so that
-// the import looks for a new plan more often; neither a page not opened,
-// nor VATSIM's form.
+// SimBrief's page opened, for the EFB app or the tray, is told, with the
+// departure and the destination it was given, so that the import looks
+// for a new plan more often, and leaves one of that route in SimBrief;
+// neither a page not opened, nor VATSIM's form.
 func TestSimBriefOpenedTold(t *testing.T) {
 	t.Parallel()
 
@@ -395,16 +396,22 @@ func TestSimBriefOpenedTold(t *testing.T) {
 		dir := t.TempDir()
 		copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
 
-		var told atomic.Int32
+		var (
+			told  atomic.Int32
+			route atomic.Value
+		)
 
 		s := routeserver.New(&routeserver.Config{
 			Dir: dir, Plugin: plugin, Log: testutil.Log(t), Airports: airports,
-			Open: browser.open, SimBriefOpened: func() { told.Add(1) },
+			Open: browser.open, SimBriefOpened: func(departure, destination string) {
+				told.Add(1)
+				route.Store(departure + "-" + destination)
+			},
 		})
 
 		if rec := simbriefRequest(t, s, http.MethodPost, coui, file()); rec.Code !=
-			http.StatusNoContent || told.Load() != 1 {
-			t.Fatalf("%d, told %d", rec.Code, told.Load())
+			http.StatusNoContent || told.Load() != 1 || route.Load() != "EDDP-" {
+			t.Fatalf("%d, told %d of %v", rec.Code, told.Load(), route.Load())
 		}
 
 		// Just opened: not again.

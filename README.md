@@ -44,7 +44,7 @@ brings:
   your own SimBrief account, and
   [imports your latest SimBrief plan](docs/simbrief.md#importing-from-simbrief)
   as a SkyDemon route, with its alternate, also by itself as you
-  generate a new one.
+  generate a new one, but for one made from the route it sent.
 - **MSFS's World Map:** it saves the route
   [as a flight plan for MSFS](docs/flight-plans.md#flight-plans-for-msfs), to
   load in the World Map, for aircraft whose avionics take the sim's

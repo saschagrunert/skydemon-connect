@@ -282,8 +282,8 @@ type Route struct {
 	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
 	CockpitSetupState string `json:"cockpitSetupState,omitempty"`
 	// SimBriefImported is, for the EFB app, the SimBrief plan
-	// SkyDemonConnect last imported by itself, nil for none: the route
-	// server sets it with each answer, as Follows.
+	// SkyDemonConnect last imported by itself, or left in SimBrief, nil
+	// for none: the route server sets it with each answer, as Follows.
 	SimBriefImported *Imported `json:"simbriefImported,omitempty"`
 	// Notices are, for the EFB app, what SkyDemonConnect tells the pilot
 	// while MSFS runs, in place of its tray's balloons, nil for none: the

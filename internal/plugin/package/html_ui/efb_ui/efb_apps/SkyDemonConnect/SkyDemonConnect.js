@@ -734,8 +734,9 @@
    * plugin's set-up did, also with a 404, "" for nothing, see
    * CockpitSetup, and setupState what it does meanwhile, e.g. that it
    * waits for the avionics' power, "" for nothing; imported, for the EFB
-   * app, the SimBrief plan SkyDemonConnect last imported by itself, see
-   * importedOf, null for none; notices, for the EFB app, what
+   * app, the SimBrief plan SkyDemonConnect last imported by itself, or
+   * left in SimBrief as made from the route, see importedOf, null for
+   * none; notices, for the EFB app, what
    * SkyDemonConnect tells the pilot, see noticesOf, none for none;
    * simFlight, the flight the sim runs, see simFlightOf, null for none,
    * also from an older SkyDemonConnect; weather, for the EFB app, the set
@@ -860,8 +861,9 @@
   }
 
   /**
-   * v, an answer's SimBrief plan imported by itself, as { id, text }, if
-   * it is one, of a whole id and a text, else null.
+   * v, an answer's SimBrief plan imported by itself, or left in
+   * SimBrief, as { id, text }, if it is one, of a whole id and a text,
+   * else null.
    * @param {unknown} v
    * @returns {ServerImported | null}
    */
@@ -11992,8 +11994,9 @@
    * is called then, to ask for it at once. Where the pilot changed the
    * plan SimBrief.flightplan holds already, SkyDemonConnect asks whether
    * to replace it instead: question holds its ID while the card asks, for
-   * ANSWER_MS, see answer. A plan SkyDemonConnect imported by itself, as
-   * its answers for the route tell, is said alike, once, see takeIn.
+   * ANSWER_MS, see answer. A plan SkyDemonConnect imported by itself, or
+   * left in SimBrief as made from the route, as its answers for the route
+   * tell, is said alike, once, see takeIn.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */

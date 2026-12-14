@@ -564,7 +564,7 @@ func TestSimBriefWatchWaitsForFlight(t *testing.T) {
 		// MSFS not running.
 		env.sim.connected.Store(false)
 		fake.set(planMade("5", time.Now()), nil)
-		env.w.planned()
+		env.w.planned("EDDS", "EDDP")
 		after(autoFastEvery)
 
 		if env.imports() != 3 || !strings.Contains(env.out.String(),
@@ -1654,7 +1654,7 @@ func TestSimBriefWatchBacksOff(t *testing.T) {
 		}
 
 		// Plan in SimBrief: within 30 s, then backing off from a minute.
-		env.w.planned()
+		env.w.planned("EDDS", "EDDP")
 		after(autoFastEvery)
 
 		if fake.count() != 8 {
@@ -1669,7 +1669,7 @@ func TestSimBriefWatchBacksOff(t *testing.T) {
 
 		// No plan yet: every 30 s.
 		fake.set(nil, simbrief.ErrNoPlan)
-		env.w.planned()
+		env.w.planned("EDDS", "EDDP")
 		after(autoFastEvery)
 		after(time.Minute)
 
@@ -1748,7 +1748,7 @@ func TestSimBriefWatchPace(t *testing.T) {
 			t.Fatalf("not connected: asked %d", fake.count())
 		}
 
-		env.w.planned()
+		env.w.planned("EDDS", "EDDP")
 		synctest.Wait()
 		after(plannedFastFor)
 
@@ -1962,7 +1962,7 @@ func TestSimBriefWatchManualImport(t *testing.T) {
 
 		s.start(func(text string, _ bool) { told <- text })
 		synctest.Wait()
-		env.w.planned()
+		env.w.planned("EDDS", "EDDP")
 		after(autoFastEvery)
 
 		if fake.count() != n+1 {
@@ -2036,8 +2036,9 @@ func TestSimBriefWatchSeenUnwritable(t *testing.T) {
 }
 
 // The route server tells the watch that SimBrief's page opened, for 30
-// minutes of fast looks, and that the EFB app asked first in a flight,
-// for 2, the longer staying; and answers the plan imported by itself.
+// minutes of fast looks, and of which route, and that the EFB app asked
+// first in a flight, for 2, the longer staying; and answers the plan
+// imported by itself.
 func TestSimBriefWatchConfigured(t *testing.T) {
 	t.Parallel()
 
@@ -2056,12 +2057,19 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 		t.Errorf("flight: until %v, reset %v", w.fastUntil.Sub(now), w.reset)
 	}
 
-	cfg.SimBriefOpened()
+	cfg.SimBriefOpened("EDDK", "EDLN")
 	cfg.EFBFlight()
 
 	if !w.fastUntil.Equal(now.Add(plannedFastFor)) || !w.reset ||
 		w.every(now) != autoFastEvery || w.every(now.Add(plannedFastFor)) != autoEvery {
 		t.Errorf("planned: until %v", w.fastUntil.Sub(now))
+	}
+
+	// The route sent, of the user set up, "" for none.
+	if sent := s.seen.sentRoutes(s.appDir, s.log); len(sent) != 1 || sent[0] != (sentRoute{
+		Departure: "EDDK", Destination: "EDLN", Opened: now.Unix(), User: "",
+	}) {
+		t.Errorf("sent %+v", sent)
 	}
 
 	if cfg.Imported() != nil {

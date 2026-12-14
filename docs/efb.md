@@ -309,7 +309,11 @@ route without asking, kept as `SimBrief (your changes).flightplan`. A plan
 SkyDemonConnect [imported by itself](simbrief.md#new-plans-by-themselves)
 the card says for 30 minutes, after `New in SimBrief:`: which plan it
 saved, and as which file, without its age or a warning, and where it
-kept your changed route. What each text means,
+kept your changed route. A plan made from your route by **Plan in
+SimBrief**, which SkyDemonConnect leaves in SimBrief, it says alike,
+without `New in SimBrief:`, e.g.
+`SimBrief's plan EDDK–EDLN, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.`:
+nothing waits to replace your route. What each text means,
 and what to do, is in
 [What the MFD and the EFB app say](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
 

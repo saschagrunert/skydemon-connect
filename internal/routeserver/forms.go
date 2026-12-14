@@ -83,6 +83,18 @@ func (f form) of(
 	now time.Time,
 	pounds bool,
 ) (string, bool, error) {
+	u, _, leftOut, err := f.filled(route, airports, now, pounds)
+
+	return u, leftOut, err
+}
+
+// filled is of's form, and the plan it is filled in with.
+func (f form) filled(
+	route *loaded,
+	airports []position.Airport,
+	now time.Time,
+	pounds bool,
+) (string, *forms.Plan, bool, error) {
 	plan, fill := forms.New, vatsimURL
 	if f == formSimBrief {
 		plan, fill = forms.Draft, (*forms.Plan).SimBriefLink
@@ -92,17 +104,17 @@ func (f form) of(
 	// too many points.
 	p, err := plan(&route.plan, airports, codes(route), now)
 	if err != nil {
-		return "", false, fmt.Errorf("%s: %w", route.Title(), err)
+		return "", nil, false, fmt.Errorf("%s: %w", route.Title(), err)
 	}
 
 	p.SimBriefPounds = pounds
 
 	u, leftOut, err := fill(&p)
 	if err != nil {
-		return "", false, fmt.Errorf("%s: %w", route.Title(), err)
+		return "", nil, false, fmt.Errorf("%s: %w", route.Title(), err)
 	}
 
-	return u, leftOut, nil
+	return u, &p, leftOut, nil
 }
 
 // vatsimURL is VATSIM's form of p, as of fills it in: it leaves nothing
@@ -222,7 +234,7 @@ func (s *Server) openForm(f form, client string) error {
 
 	defer func() { s.forms.done(f, since, done, key, efb) }()
 
-	u, leftOut, err := f.of(route, airports, time.Now(), pounds)
+	u, plan, leftOut, err := f.filled(route, airports, time.Now(), pounds)
 	if err != nil {
 		return err
 	}
@@ -241,15 +253,15 @@ func (s *Server) openForm(f form, client string) error {
 
 	done = true
 
-	s.opened(f, client, leftOut)
+	s.opened(f, client, plan, leftOut)
 
 	return nil
 }
 
 // opened logs that f opened for client, and that it left the weights out
 // where leftOut, see forms.Plan.SimBriefLink, and tells Config's
-// SimBriefOpened of SimBrief's.
-func (s *Server) opened(f form, client string, leftOut bool) {
+// SimBriefOpened of SimBrief's, with plan's departure and destination.
+func (s *Server) opened(f form, client string, plan *forms.Plan, leftOut bool) {
 	s.log.Printf("route: %s opened for %s", f, client)
 
 	if leftOut {
@@ -257,7 +269,7 @@ func (s *Server) opened(f form, client string, leftOut bool) {
 	}
 
 	if f == formSimBrief && s.simbriefOpened != nil {
-		s.simbriefOpened()
+		s.simbriefOpened(plan.SimBriefAirports())
 	}
 }
 
