@@ -221,12 +221,15 @@ type Config struct {
 	// plan's airports. Nil for none.
 	Named func(path string) string
 	// SimBriefOpened is called as SimBrief's dispatch page opened, for
-	// the tray or the EFB app, and EFBFlight as the EFB app asks first in
-	// a flight, see efbStarted: the SimBrief import then looks for a new
-	// plan more often. Imported is the SimBrief plan it last imported by
-	// itself, nil for none, which each answer carries for the EFB app,
-	// see route.Route.SimBriefImported. Each nil for none.
-	SimBriefOpened func()
+	// the tray or the EFB app, with the departure and the destination it
+	// was given, ICAO codes, "" for none, and EFBFlight as the EFB app
+	// asks first in a flight, see efbStarted: the SimBrief import then
+	// looks for a new plan more often, and leaves one made of that route
+	// in SimBrief. Imported is the SimBrief plan it last imported by
+	// itself, or left in SimBrief, nil for none, which each answer
+	// carries for the EFB app, see route.Route.SimBriefImported. Each nil
+	// for none.
+	SimBriefOpened func(departure, destination string)
 	EFBFlight      func()
 	Imported       func() *route.Imported
 	// SimBriefPounds is whether the pilot's latest SimBrief plan, the
@@ -300,12 +303,13 @@ type Server struct {
 	weatherInvalid pacedLog
 	// Config's SimBriefOpened, EFBFlight, Imported, SimBriefPounds,
 	// Notices, SimFlight and Version.
-	simbriefOpened, efbFlight func()
-	simbriefPounds            func() bool
-	imported                  func() *route.Imported
-	notices                   func(seen int64) []route.Notice
-	simFlightOf               func() int
-	version                   string
+	simbriefOpened func(departure, destination string)
+	efbFlight      func()
+	simbriefPounds func() bool
+	imported       func() *route.Imported
+	notices        func(seen int64) []route.Notice
+	simFlightOf    func() int
+	version        string
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration

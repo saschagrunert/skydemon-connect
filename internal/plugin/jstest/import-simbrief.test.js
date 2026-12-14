@@ -362,6 +362,23 @@ test("a plan imported by itself: routeOf takes it of an answer, with a route or 
   assert.equal(s.importStatus.get(), DONE_TEXT);
 });
 
+test("a plan left in SimBrief: the card says what SkyDemonConnect tells of it, once, asks nothing and asks for no route", () => {
+  const { s, polled } = sender({});
+  const left = {
+    id: 4,
+    text:
+      "SimBrief's plan EDDK–EDLN, made from your SkyDemon route, wasn't" +
+      " imported: your route stays. Import latest SimBrief plan brings it in.",
+  };
+  s.importer.takeIn(left);
+  assert.equal(s.importStatus.get(), left.text);
+  assert.equal(s.importQuestion.get(), "");
+  assert.equal(polled.n, 0);
+  s.importStatus.set("Saved by a tap");
+  s.importer.takeIn(left);
+  assert.equal(s.importStatus.get(), "Saved by a tap");
+});
+
 test("pollNow: polls at once between polls, right after the one running during one, never before polling started", async () => {
   const timers = [];
   const cleared = [];

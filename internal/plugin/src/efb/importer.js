@@ -22,8 +22,9 @@
    * is called then, to ask for it at once. Where the pilot changed the
    * plan SimBrief.flightplan holds already, SkyDemonConnect asks whether
    * to replace it instead: question holds its ID while the card asks, for
-   * ANSWER_MS, see answer. A plan SkyDemonConnect imported by itself, as
-   * its answers for the route tell, is said alike, once, see takeIn.
+   * ANSWER_MS, see answer. A plan SkyDemonConnect imported by itself, or
+   * left in SimBrief as made from the route, as its answers for the route
+   * tell, is said alike, once, see takeIn.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */
