@@ -439,6 +439,65 @@
   }
 
   /**
+   * What the aircraft holds, without SkyDemon's plan, as the page shows
+   * it while no route counts for the flight, see Sender.countRoute:
+   * gallons, its fuel on board, in US gallons, the sim's, NaN without;
+   * mass, its mass of now, see totalMass.
+   * @typedef {{ gallons: number, mass: { kg: number, maxKg: number } | null }} OwnLoads
+   */
+
+  /**
+   * What the aircraft holds now, see OwnLoads, its fuel to a tenth of a
+   * gallon.
+   * @returns {OwnLoads}
+   */
+  function ownLoads() {
+    const gallons = Number(
+      SimVar.GetSimVarValue("FUEL TOTAL QUANTITY", "gallons"),
+    );
+    return {
+      gallons:
+        Number.isFinite(gallons) && gallons >= 0
+          ? Math.round(gallons * 10) / 10
+          : NaN,
+      mass: totalMass(),
+    };
+  }
+
+  /**
+   * The line of the fuel and payload without SkyDemon's plan, of own,
+   * see OwnLoads, e.g. "The aircraft's own: fuel 40.0 gal · 1,121 /
+   * 1,200 kg", the mass in red above its maximum: "" without either.
+   * @param {OwnLoads | null} own
+   */
+  function ownLoadsHtml(own) {
+    if (!own) {
+      return "";
+    }
+    const parts = [];
+    if (Number.isFinite(own.gallons)) {
+      parts.push("fuel " + own.gallons.toFixed(1) + " gal");
+    }
+    const m = own.mass;
+    if (m) {
+      const text =
+        thousands(m.kg) +
+        (m.maxKg > 0 ? " / " + thousands(m.maxKg) : "") +
+        " kg";
+      parts.push(
+        m.maxKg > 0 && m.kg > m.maxKg
+          ? '<span class="sdc-low">' + text + "</span>"
+          : text,
+      );
+    }
+    if (parts.length === 0) {
+      return "";
+    }
+    parts[0] = "The aircraft's own: " + parts[0];
+    return listHtml(parts);
+  }
+
+  /**
    * The aircraft's mass of now, see totalMass, as HTML, in red above its
    * maximum: "" without.
    */

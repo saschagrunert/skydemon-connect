@@ -238,8 +238,23 @@
    */
   function awayText(route) {
     return (
-      "Not sent: it starts " +
-      Math.round(distanceFromStart(route) / METERS_PER_NM) +
+      "Not sent: it starts " + nmText(distanceFromStart(route)) + " NM away"
+    );
+  }
+
+  /**
+   * What the page says of the newest route as no route for this flight,
+   * see startsElsewhere, by its name, e.g. "No route for this flight:
+   * your newest, EDDS-EDDP, starts 120 NM away".
+   * @param {ServerRoute} route
+   * @param {string} name
+   */
+  function noRouteText(route, name) {
+    return (
+      "No route for this flight: your newest, " +
+      name +
+      ", starts " +
+      nmText(distanceFromStart(route)) +
       " NM away"
     );
   }

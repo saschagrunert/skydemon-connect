@@ -120,6 +120,26 @@
       this.waiting = null;
       /** @type {FlightSeen} */
       this.seen = notFlown();
+      // elsewhere is the ID of the route offered while it is no route for
+      // this flight, see startsElsewhere, null else: its destination isn't
+      // preset, see presetArrival, and the airport where the aircraft
+      // stands sets up instead, see setUpAirport.
+      /** @type {string | null} */
+      this.elsewhere = null;
+      // firstRoute: the ID of the flight's first route, which alone may be
+      // none for it, see offer, null before one came; decidedPos: where
+      // the aircraft stood as which route counts was last decided, at the
+      // flight's first answer, in a turnaround or after a move, see
+      // movedOnGround, null before.
+      /** @type {{ lat: number, lon: number } | null} */
+      this.decidedPos = null;
+      // movePending: a move on the ground is decided with the first
+      // answer that tells, see pollOnce; moveRestarted: a set-up done
+      // before it started over, see CockpitSetup.moved.
+      this.movePending = false;
+      this.moveRestarted = false;
+      /** @type {string | null} */
+      this.firstRoute = null;
       /** @type {Blocks} */
       this.blocks = new Blocks((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -556,6 +576,11 @@
       this.deferred = null;
       this.askNext = null;
       this.seen = notFlown();
+      this.elsewhere = null;
+      this.firstRoute = null;
+      this.decidedPos = null;
+      this.movePending = false;
+      this.moveRestarted = false;
       this.blocks.reset();
       this.retried = null;
       this.failedSave = null;

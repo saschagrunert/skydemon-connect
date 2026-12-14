@@ -13,6 +13,7 @@ it to [other avionics](avionics.md#other-avionics) and
 the [README](../README.md) and the [reference](reference.md).
 
 - [The EFB app](#the-efb-app): its pilot log,
+  [a flight without a route](#a-flight-without-a-route),
   [fuel and payload](#fuel-and-payload) and
   [Create SkyDemon aircraft](#create-skydemon-aircraft)
 - [The cockpit set-up at the route's start](#the-cockpit-set-up-at-the-routes-start),
@@ -42,12 +43,13 @@ every aircraft. Its page puts first what you need now:
   shows once SkyDemonConnect answered, until it stops answering.
 
 <p>
-<img src="images/efb/before-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief; the status line Not sent: it starts 6 NM away, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload with Load fuel and payload; and Tools">
+<img src="images/efb/before-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief; the status line Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload, which the cockpit set-up loads at the route's start, 5.6 NM away, with Load fuel and payload; and Tools">
 <img src="images/efb/flight-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, in flight: the status line with green dots, Handed to the avionics at 14:32Z and below it Cockpit set 14:32Z; the ground speed, fuel, wind and heading; the block times; the pilot log with the legs flown in grey, their times passed, and the ETAs and fuel left ahead; the fuel and payload; the card Plan; and Tools">
 </p>
 
-Before the flight, then in flight after the cockpit set-up at the
-route's start, on the tablet, 936 px wide, in portrait.
+Before the flight, a route saved during it, 5.6 NM from its start, then
+in flight after the cockpit set-up at the route's start, on the tablet,
+936 px wide, in portrait.
 
 The page fills the EFB's window, whose size varies:
 
@@ -72,7 +74,9 @@ The status line says what happened by itself, each on its own line
 after a dot:
 
 - what was sent to the avionics and when, e.g.
-  `Handed to the avionics at 14:32Z`;
+  `Handed to the avionics at 14:32Z`, or that the newest route is
+  [no route for this flight](#a-flight-without-a-route), e.g.
+  `No route for this flight: your newest, EDDS-EDDP, starts 120 NM away`;
 - what [the cockpit set-up](#the-cockpit-set-up-at-the-routes-start) at
   the route's start set and when, also the route plugin's, e.g.
   `Cockpit set 14:32Z: ALT 2700, HDG/CRS 075, QNH 1018, COM DEL/ATIS, fuel and payload`.
@@ -271,7 +275,7 @@ Just after a flight has started, until
 SkyDemonConnect's first answer about 15 seconds later, it says "Flight
 started: asking SkyDemonConnect for the route".
 
-<img src="images/efb/routes-off-936.png" width="420" alt="The EFB app with SkyDemon routes off: the status line SkyDemonConnect: SkyDemon routes are off: tick them in its tray's Settings, and No route yet">
+<img src="images/efb/routes-off-936.png" width="420" alt="The EFB app with SkyDemon routes off: the status line SkyDemonConnect: SkyDemon routes are off: tick them in its tray's Settings, the pilot log named EDKB (no route), where the aircraft stands, and the fuel and payload, The aircraft's own: fuel 10.0 gal and its mass">
 
 With SkyDemon routes off in SkyDemonConnect's settings.
 
@@ -309,6 +313,143 @@ kept your changed route. What each text means,
 and what to do, is in
 [What the MFD and the EFB app say](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
 
+### A flight without a route
+
+As a flight starts on the ground, the newest route counts for it only
+if it starts where the aircraft stands, within 5 NM of its first point,
+as [at the route's start](routes.md#at-the-routes-start). A route saved
+before the flight that starts elsewhere, e.g. the last flight's from
+another airport, is no route for this flight, however old or new it is:
+
+- The status line says so, e.g.
+  `No route for this flight: your newest, EDDS-EDDP, starts 120 NM away`,
+  with **Send to avionics** below it, which sends it all the same.
+  Below 10 NM the distance has a tenth, e.g. `starts 5.4 NM away`.
+- The pilot log doesn't show that route. It names the flight by its
+  airports instead: where the aircraft stood, the nearest airport MSFS
+  has within 5 NM, e.g. `EDDS (no route)`, and, once landed, the
+  nearest airport within 5 NM of the touchdown, e.g.
+  `EDDS → EDMA (no route)`. Where there is none, it says `no airport`,
+  e.g. `EDDS → no airport (no route)`. It notes the
+  [block times](#the-block-times) only. A flight without any route
+  saved is named the same way.
+- The fuel and payload show what the aircraft holds, in US gallons,
+  without SkyDemon's plan, e.g.
+  `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg`, the mass in red
+  above the maximum. There is no **Load fuel and payload**, and no
+  check [before takeoff](#before-takeoff).
+- METARs are handed over only for the airports near the aircraft, see
+  [Weather](reference.md#weather), and the
+  [arrival presets](#arrival-presets) preset nothing.
+- The cockpit set-up sets up the airport where the aircraft stands, see
+  below.
+
+The same happens where a route plugin loads the routes: the G1000, the
+G3000 or the G3X Touch doesn't load such a route, as before, and its
+MFD says
+`SkyDemonConnect: No route for this flight: EDDS-EDDP starts 120 NM away`.
+The route counts from then on, as any route does, once:
+
+- it is saved again in SkyDemon, even unchanged, or another route is
+  saved or imported, e.g. from SimBrief, during the flight;
+- **Send to avionics** sends it: it stays counted, also as another route
+  comes and goes;
+- the aircraft gets to its start on the ground before it has flown,
+  where it is sent or loaded by itself;
+- a [turnaround](#a-turnaround) at its start sets it up: the stand is
+  the start then, by the same test.
+
+As the flight starts, only the first route it gets can be no route for
+it: a route that comes later counts, as one saved during the flight
+does. Started in the air, the newest route counts, as before, e.g.
+`Not sent: it starts 120 NM away`. While SkyDemonConnect is still
+reading SkyDemon's routes, or can't read them, nothing is decided yet.
+
+- **In a turnaround,** on blocks with every engine stopped, this is
+  decided again, once: the newest route counts for the next flight from
+  the stand only if it starts there, however old or new it is, e.g. not
+  a route that ends here, such as the one just flown, unless it starts
+  here too, as a circuit does. Where none does, all of the above holds from
+  then on, and the airport there is set up, see below. The route just
+  flown, its pilot log with its ATAs and its fuel and payload, stays
+  shown until the next takeoff, or until another route is the newest;
+  then the pilot log names the flight by the stand's airport, e.g.
+  `EDMA (no route)`. So it is also for a route made in flight, e.g. a
+  diversion.
+- **Moved on the ground** within the flight, more than 5 NM from where
+  this was decided, without having flown since, e.g. with MSFS's
+  airport selection or slew, it is decided again there: any route
+  counts only if it starts within 5 NM of where the aircraft stands
+  now, or once it is saved again or sent with a tap after the move. A
+  taxi rarely comes near 5 NM. Where a set-up ran at the place left, the new place
+  sets up once, as at a start: the route that counts there, at its
+  start, sent or loaded by itself, else the airport alone. Where none
+  ran, a route's set-up that waits goes on waiting. Never in the air.
+  While SkyDemonConnect doesn't answer, or tells nothing yet, the move
+  is decided once it answers with a route, or that it has none.
+
+<img src="images/efb/no-route-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, at EDDK before the flight: the card Plan; the status line No route for this flight: your newest, EDKB-EDFE, starts 5.6 NM away, with Send to avionics, and below it Cockpit set 14:32Z: QNH 1018, COM DEL/ATIS; the pilot log named EDDK (no route); and the fuel and payload, The aircraft's own: fuel 10.0 gal and its mass">
+
+At EDDK, 5.6 NM from the newest route's start: the cockpit set up for
+EDDK. The card **Plan** stays first, as before a flight with a route.
+
+<a id="the-cockpit-set-up-without-a-route"></a>**The cockpit set-up
+without a route:** where no route counts for the flight as it starts,
+in a turnaround or after a move on the ground, because the newest
+starts elsewhere or none was saved, the
+[cockpit set-up](#the-cockpit-set-up-at-the-routes-start) sets up the
+airport where the aircraft stands, the nearest MSFS has within 5 NM of
+it, with the rules of a VFR route, as a flight without a route is most
+likely VFR:
+
+- the altimeter to QNH, and the COM radios and their receive, as at a
+  route's departure, see its step 2. COM1's active goes to the first
+  you call there, e.g. its Delivery, and its standby to the next, e.g.
+  its Ground. Only at an airport with a Tower, CTAF or Unicom alone,
+  without a Delivery, Apron or Ground of its own frequency, does its
+  FIS come next on standby, e.g. at EPZG
+  `COM1 standby FIS 126.300: EPZG's POZNAN INFORMATION, of the sim's airport data`,
+  else the next
+  of the VFR order, e.g. its Approach. COM2 goes to its ATIS, else to
+  guard;
+- nothing of a route's: no autopilot altitude, heading bug, course, NAV
+  or ADF, nor the fuel and payload or the fuel totalizer.
+
+It sets them as for a route, by the same rules: with the switch on, once
+at the flight's start, once in each turnaround and once after each
+move, on the ground, not after the aircraft has flown, not taxiing,
+waiting for the avionics' power, read back and read again 10 and 60
+seconds later; never in the air. Not with SkyDemon routes off in
+SkyDemonConnect's settings, as the switch can't be turned then. Its
+lines start with the airport and why, e.g.
+`For EDDS, without a route: your newest route starts 120 NM away`,
+`For EDDS, without a route: no SkyDemon route on this PC`, or in a
+turnaround
+`For EDMA, without a route: after the landing at EDMA, on blocks with the engine stopped`;
+the status line says e.g. `Cockpit set 14:32Z: QNH 1018, COM DEL/ATIS`
+at EDDS, with its Delivery and ATIS, and the MFD
+`SkyDemonConnect: Cockpit set: QNH 1018, COM DEL/ATIS`. The route
+plugin sets it up where it loads the routes, else the EFB app. Without
+an airport within 5 NM it sets nothing, and says
+`Cockpit not set up: no airport where the aircraft stands`.
+
+- **Send to avionics** with no route for the flight sends the route and
+  sets up the airport anew, all of it, as a tap does, e.g. to have QNH
+  and the frequencies anew:
+  `For EDDS, without a route: set up anew with a tap on Send`. Tapped
+  while the set-up still waits, e.g. as the aircraft taxies, it sets up
+  once that ends. The route's own set-up comes once the aircraft gets
+  to its start on the ground, before it has flown, keeping what you
+  changed since, as below. Tapped in flight, nothing is set up anew, as
+  for any route.
+- A route that comes to count at the stand, saved or imported there,
+  sets up as at its start, all of a route's: of what the set-up of the
+  airport set, what you changed since stays yours, as for a route saved
+  again, e.g.
+  `COM1 122.500 stays, not set to 121.855: you changed it after the set-up`.
+  A tap on **Send again** at the route's start sets up all of it anew,
+  as any tap.
+
 ### Fuel and payload
 
 On the ground, **Load fuel and payload** puts the route's weight and
@@ -318,7 +459,7 @@ the route's start, with the engines off and the parking brake set. It is
 below the line of the fuel and payload, with why, until the aircraft
 has flown, and again once it slowed after a landing, where the set-up is off,
 didn't load them, e.g. `Fuel and payload not loaded: the parking brake is off`,
-or hasn't yet, e.g. `The cockpit set-up loads them at the route's start (6 NM away)`
+or hasn't yet, e.g. `The cockpit set-up loads them at the route's start (5.6 NM away)`
 or `The G1000 loads them at the route's start`, and where they differ
 [before takeoff](#before-takeoff); else tap the line to show it:
 
@@ -390,7 +531,7 @@ or `The G1000 loads them at the route's start`, and where they differ
   one is emptied instead, e.g. a bench's third seat for "Row 2", as the
   row's load stands for all of it.
 
-<img src="images/efb/before-expanded-936.png" width="420" alt="The EFB app before the flight with three lines tapped: below the route's line the aircraft, the rules and the cruise profile; below the fuel and payload each load with the station it goes onto, the endurance, and Load fuel and payload, as the cockpit set-up is off; and the Tools, with the switch Cockpit set-up: off, Create SkyDemon aircraft and SkyDemonConnect's version">
+<img src="images/efb/before-expanded-936.png" width="420" alt="The EFB app before the flight, with a route saved during the flight away from its start, and three lines tapped: below the route's line the aircraft, the rules and the cruise profile; below the fuel and payload each load with the station it goes onto, the endurance, and Load fuel and payload, as the cockpit set-up is off; and the Tools, with the switch Cockpit set-up: off, Create SkyDemon aircraft and SkyDemonConnect's version">
 
 The route's line, the fuel and payload, and **Tools** tapped, with the
 cockpit set-up off.
@@ -553,6 +694,10 @@ route sets it up:
   itself or with **LOAD** over another flight plan there;
 - the EFB app, as it sends the route by itself to
   [other avionics](avionics.md#other-avionics).
+
+Where no route counts for the flight, it sets up the airport where the
+aircraft stands instead, its QNH and COM radios alone, see
+[the cockpit set-up without a route](#the-cockpit-set-up-without-a-route).
 
 It sets:
 
@@ -930,6 +1075,9 @@ The status line tapped, in flight.
   sets up as at the flight's start, once, by the same rules, and says
   so, e.g.
   `For SimBrief EDDP-EDAC: after the landing at EDDP, on blocks with the engine stopped`.
+  Where the newest route doesn't start at the stand, none counts for the
+  next flight from there, and the airport there sets up alone, see
+  [A flight without a route](#a-flight-without-a-route).
   It may be the next of a plan with
   [several landings](routes.md#routes-with-several-landings), a SimBrief
   plan imported after the landing, or a route saved in SkyDemon at the
@@ -1153,7 +1301,8 @@ the taxi fuel planned, which may be burnt by then, a notification warns,
 and the line of the fuel and payload says so instead, in amber, with
 **Load fuel and payload** below it, e.g.
 `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
-Fuel in assumed litres isn't compared.
+Fuel in assumed litres isn't compared, nor a route that is
+[no route for this flight](#a-flight-without-a-route).
 
 <img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 

@@ -163,6 +163,61 @@
   }
 
   /**
+   * What an answer of SkyDemonConnect's without a route tells of a
+   * flight without one, by its reason, see routeOf: "none", none saved
+   * yet, "", as SkyDemonConnect says it; "off", SkyDemon routes turned off in
+   * SkyDemonConnect, whose reason says so, when the cockpit set-up
+   * without a route doesn't run, as its switch can't be turned then;
+   * "wait" for any other, e.g. the first look at the routes not ended,
+   * or the route saved last unreadable: nothing is decided then.
+   * @param {string} reason
+   */
+  function noneKind(reason) {
+    if (reason === "") {
+      return "none";
+    }
+    return reason.startsWith("SkyDemon routes are off") ? "off" : "wait";
+  }
+
+  /**
+   * How far m metres are, in NM, as the texts say it: to a tenth below
+   * 10 NM, so that 5.4 NM doesn't read as within NEAR_START_M, else
+   * whole, e.g. "5.4" or "120". Just beyond NEAR_START_M it rounds up,
+   * e.g. 5.02 NM as "5.1", never "5.0", which would read as within it.
+   * @param {number} m
+   */
+  function nmText(m) {
+    const nm = m / METERS_PER_NM;
+    let tenths = Math.round(nm * 10) / 10;
+    if (m > NEAR_START_M && tenths * METERS_PER_NM <= NEAR_START_M) {
+      tenths = Math.ceil(nm * 10 + 1e-9) / 10;
+    }
+    return tenths < 10 ? tenths.toFixed(1) : String(Math.round(nm));
+  }
+
+  /**
+   * Whether route, the newest as it comes, is no route for the flight:
+   * saved before the flight, see savedBefore, at startedAt, first as
+   * there, while the aircraft stands on the ground at the flight's start,
+   * not flown yet, as seen tells, see flightSeen, farther than
+   * NEAR_START_M from its start, the start test the sends and the
+   * cockpit set-up go by, see nearStart: e.g. the last flight's route of
+   * another airport. Its start alone tells, not its age. Not without the
+   * aircraft's position, see positionKnown.
+   * @param {ServerRoute} route
+   * @param {FlightSeen} seen
+   */
+  function startsElsewhere(route, startedAt, first, seen) {
+    return (
+      !seen.flew &&
+      onGround() &&
+      positionKnown() &&
+      savedBefore(route, startedAt, first) &&
+      !nearStart(route)
+    );
+  }
+
+  /**
    * Where the sim has the aircraft, for the log: its position, whether on
    * the ground, and its ground speed.
    */

@@ -674,8 +674,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if got.route == nil {
-		s.notFound(w, got.reason, s.setupOn(), got.setupDone, got.setupState, s.importedNow(),
-			notices)
+		// Before the first look ended, why, so that the plugins wait for
+		// it rather than take it for none saved yet.
+		s.notFound(w, cmp.Or(got.reason, s.firstLookReason()), s.setupOn(), got.setupDone,
+			got.setupState, s.importedNow(), notices)
 
 		return
 	}
@@ -956,6 +958,23 @@ func (s *Server) logAnswer(client string, got shown) {
 	s.log.Printf("route: %q for %s again", got.route.Title(), client)
 }
 
+// firstLookReason is noRouteYet while the first look for a route hasn't
+// ended, "" after, as the plugins take a 404 without a reason for none
+// saved yet.
+func (s *Server) firstLookReason() string {
+	s.looks.mu.Lock()
+	defer s.looks.mu.Unlock()
+
+	if !s.looks.looked {
+		return firstLookText
+	}
+
+	return ""
+}
+
+// firstLookText is noRouteYet's while the first look hasn't ended.
+const firstLookText = "SkyDemon's routes are still being read"
+
 // noRouteYet is why there is no route without a reason for the plugins:
 // the first look for one hasn't ended yet, see firstLookFor, or none was
 // saved yet.
@@ -964,7 +983,7 @@ func (s *Server) noRouteYet() string {
 	defer s.looks.mu.Unlock()
 
 	if !s.looks.looked {
-		return "the first look at SkyDemon's routes hasn't ended yet"
+		return firstLookText
 	}
 
 	return "none saved yet"

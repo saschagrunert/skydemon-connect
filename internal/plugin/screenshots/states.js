@@ -70,7 +70,7 @@
   // The tablet's app area, in portrait, the width of most images.
   const TABLET = [936];
 
-  // 6 NM north of the start, before the flight.
+  // 5.6 NM north of the start, before the flight.
   const AWAY = { "PLANE LATITUDE": 50.86, "PLANE LONGITUDE": 7.14 };
 
   const ROUTE = {
@@ -172,6 +172,23 @@
     },
   ];
   const IDENTS = [null, "ECHO", null, "NOVEM", null];
+
+  // Cologne/Bonn, EDDK, where AWAY is, with made-up frequencies: where
+  // the aircraft stands before the flight, for the cockpit set-up
+  // without a route.
+  const EDDK = {
+    icao: "A      EDDK ",
+    lat: 50.8659,
+    lon: 7.1427,
+    altitude: 91.44,
+    runways: [{ elevation: 91.44 }],
+    frequencies: [
+      { type: 1, freqMHz: 119.025, name: "ATIS" },
+      { type: 7, freqMHz: 121.855, name: "DELIVERY" },
+      { type: 5, freqMHz: 121.73, name: "GROUND" },
+      { type: 6, freqMHz: 124.975, name: "TOWER" },
+    ],
+  };
 
   /** The route as the newest, shown on the page with its legs. */
   function withRoute({ sender, get }) {
@@ -301,18 +318,23 @@
     sender.refreshPage();
   }
 
+  // What the page says of a route saved during the flight, away from its
+  // start, as Sender.offer says it.
+  const OFFERED =
+    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
+
   window.screenshotStates = {
-    // Before the flight: saved before it, away from its start, so not
+    // Before the flight: saved during it, away from its start, so not
     // sent yet; the cockpit set-up waits for the start.
     before: {
       widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       setup(app) {
-        const { sender, get } = app;
+        const { sender } = app;
         withRoute(app);
         sender.lastId = ROUTE.id;
-        sender.say(get("awayText")(ROUTE));
-        sender.waiting = { first: true, start: true, savedBefore: true };
+        sender.say(OFFERED);
+        sender.waiting = { first: true, start: true };
         sender.showCanLoad();
         sender.refreshPage();
       },
@@ -323,10 +345,10 @@
       widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       setup(app) {
-        const { sender, get, view } = app;
+        const { sender, view } = app;
         withRoute(app);
         sender.lastId = ROUTE.id;
-        sender.say(get("awayText")(ROUTE));
+        sender.say(OFFERED);
         sender.showCanLoad();
         sender.setupSwitch.on.set(false);
         sender.refreshPage();
@@ -376,13 +398,53 @@
         sender.refreshPage();
       },
     },
+    // At the flight's start on the ground at EDDK, the newest route,
+    // saved before it, starting 5.6 NM away: no route for this flight,
+    // named by EDDK in the pilot log, the cockpit set up for EDDK alone,
+    // the aircraft's own fuel and mass.
+    "no-route": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY, {
+        "TOTAL WEIGHT": 767 * LBS_PER_KG + 10 * 6 + 170,
+      }),
+      async setup(app) {
+        const { sender, get } = app;
+        withRoute(app);
+        sender.lastId = ROUTE.id;
+        sender.decidedFor = ROUTE.id;
+        sender.elsewhere = ROUTE.id;
+        sender.fromAirport = "EDDK";
+        sender.waiting = { first: true, start: true, savedBefore: true };
+        sender.say(sender.notSentText(ROUTE));
+        sender.setup.tick(() => true, false);
+        await sender.saySetup(
+          sender.setup.set(
+            get("airportRoute")(EDDK),
+            EDDK,
+            [],
+            () => true,
+            false,
+            "your newest route starts 5.6 NM away",
+          ),
+        );
+        sender.showCanLoad();
+        sender.refreshPage();
+        sender.aircraft.set(get("ownLoads")());
+      },
+    },
     // SkyDemon routes off in SkyDemonConnect's tray: its answer says so.
     "routes-off": {
       widths: TABLET,
-      simVars: AIRCRAFT,
-      setup({ sender }) {
+      simVars: Object.assign({}, AIRCRAFT, {
+        "TOTAL WEIGHT": 767 * LBS_PER_KG + 10 * 6 + 170,
+      }),
+      setup({ sender, get }) {
         sender.away = false;
         sender.flight = 1;
+        // A flight without a route: named by EDKB, where the aircraft
+        // stands, as the sim's search would find it, with the aircraft's
+        // own fuel and mass; no cockpit set-up with SkyDemon routes off.
+        sender.lookAirport = (took) => took("EDKB");
         sender.update(
           null,
           false,
@@ -391,6 +453,7 @@
           "SkyDemon routes are off: tick them in its tray's Settings",
         );
         sender.refreshPage();
+        sender.aircraft.set(get("ownLoads")());
       },
     },
   };

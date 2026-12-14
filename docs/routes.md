@@ -159,10 +159,16 @@ aircraft, a new route waits for it.
 
 A route saved before the flight started, likely one for another day, is
 only loaded or sent by itself [at its start](#at-the-routes-start).
-Elsewhere the MFD says once that it was saved before the flight and how
-far away its start is, e.g.
-`SkyDemonConnect: EDDP-EDAC saved before flight, 42 NM away: save it again`,
-and the EFB app how far, as the aircraft moves: save it again in
+Elsewhere on the ground as the flight starts it is no route for this
+flight, see
+[A flight without a route](efb.md#a-flight-without-a-route): the MFD
+says so once, e.g.
+`SkyDemonConnect: No route for this flight: EDDP-EDAC starts 42 NM away`,
+and the EFB app how far, as the aircraft moves. Started in the air, the
+MFD says once that it was saved before the flight and how far away its
+start is, e.g.
+`SkyDemonConnect: EDDP-EDAC saved before flight, 42 NM away: save again`,
+and the EFB app `Not sent: it starts 42 NM away`. Either way, save it again in
 SkyDemon, even unchanged, and it is offered as one saved during the
 flight. Should the aircraft get to its start on the ground before it has
 flown in this flight, as when MSFS had it elsewhere at first, it loads

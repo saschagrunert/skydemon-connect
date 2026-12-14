@@ -32,10 +32,11 @@
       }
 
       if (savedBefore(route, this.startedAt, first)) {
-        // Saved before the flight: likely one for another day.
+        // Saved before the flight: likely one for another day, at the
+        // flight's start on the ground no route for it, see countRoute.
         this.decided(route, "saved before the flight, not sent");
         this.waiting = { first, start: true, savedBefore: true };
-        this.say(awayText(route));
+        this.say(this.notSentText(route));
         return;
       }
 
@@ -110,9 +111,52 @@
         this.say(
           !w.start && nearStart(route)
             ? "Not sent: you have flown since"
-            : awayText(route),
+            : this.notSentText(route),
         );
       }
+    }
+
+    /**
+     * What the page says of route, saved before the flight, away from its
+     * start: no route for this flight where it is none, see countRoute,
+     * else how far away it starts, see awayText.
+     * @param {ServerRoute} route
+     */
+    notSentText(route) {
+      return this.elsewhere === route.id
+        ? noRouteText(route, this.nameOf(route))
+        : awayText(route);
+    }
+
+    /**
+     * Sets up the cockpit without a route, for the airport where the
+     * aircraft stands, see CockpitSetup.airport, why for its lines, as no
+     * route counts for this flight: by itself once a flight at its start,
+     * or, tapped, anew with a tap on Send, see sendNewest. Not where a
+     * route plugin loads the routes, which sets up itself, nor between
+     * flights.
+     * @param {string} why
+     * @param {boolean} [tapped]
+     */
+    setUpAirport(why, tapped) {
+      const flew = this.setupFlew();
+      if (
+        this.avionics ||
+        this.away ||
+        !inFlight() ||
+        !this.setup.airportDue(flew, tapped)
+      ) {
+        return;
+      }
+      const flight = this.flight;
+      this.saySetup(
+        this.setup.airport(
+          () => this.flight === flight && inFlight(),
+          flew,
+          why,
+          tapped,
+        ),
+      );
     }
 
     /**
@@ -140,6 +184,16 @@
       this.resendId = null;
       this.waiting = null;
       this.lastId = this.route.id;
+      // No route for this flight until now, see countRoute: sent all the
+      // same, it counts from now on, and the airport where the aircraft
+      // stands sets up anew now; the route's own set-up comes at its
+      // start, see sendNow.
+      if (!this.counts(this.route)) {
+        this.counted("sent with a tap on Send");
+        this.setUpAirport("set up anew with a tap on Send", true);
+        this.send(this.route, false, TAPPED_WHY, true);
+        return;
+      }
       if (this.pending && this.pending.id === this.route.id) {
         this.pending.auto = false;
         this.setupFor = this.route.id;
@@ -157,12 +211,19 @@
     /**
      * Sends a route; auto: by itself, at its start, else with a tap on
      * Send, why saying why for the cockpit set-up, see setUp, which both
-     * have once sent, see sendNow. The page says so while it is the
-     * newest, until the send says how it went; one that ends without,
-     * e.g. as a newer route came, leaves the page as it was.
+     * have once sent, see sendNow, but airport, tapped as no route for
+     * the flight, which set up the airport anew instead, see sendNewest.
+     * The page says so while it is the newest, until the send says how it
+     * went; one that ends without, e.g. as a newer route came, leaves the
+     * page as it was. A route sent counts for this flight, see counts.
      */
-    send(route, auto, why) {
+    send(route, auto, why, airport) {
       const flight = this.flight;
+      if (this.route && this.route.id === route.id) {
+        this.counted(auto ? "sent by itself" : "sent with a tap on Send");
+        // Its own send sets it up, see sendNow: not again after a move.
+        this.movedSetUp = false;
+      }
       // What the page said before: of a send still queued, that one's,
       // not its "Sending…", which would stay with nothing queued.
       const before =
@@ -174,6 +235,7 @@
         auto: !!auto,
         said: before.said,
         status: before.status,
+        airport: !!airport,
       };
       this.pending = pending;
       this.setupFor = route.id;
@@ -301,9 +363,20 @@
         // once they are, see resend: that send sets up the cockpit, by
         // the navaids among them, or, should the next lookup not find
         // them either, that lookup does. A tap sets up anew, where it can.
+        // Tapped as no route for the flight, see sendNewest, away from
+        // its start on the ground before the aircraft has flown: the
+        // airport was set up anew; the route's own sets up at its start,
+        // see startSetUp, keeping what the pilot changed since, see
+        // CockpitSetup.keepOwn. At its start, or flown, as any tap.
+        const atItsStart =
+          !pending.airport || this.setupFlew() === true || atStart(route);
+        if (this.setupFor === route.id && !this.avionics && !atItsStart) {
+          this.startSetUp = route.id;
+        }
         if (
           this.setupFor === route.id &&
           !this.avionics &&
+          atItsStart &&
           (pending.auto || this.setUpAnew(route))
         ) {
           if (this.resendId === route.id) {
@@ -509,16 +582,36 @@
       if (!this.setup.rearms(this.tracker.blocks, route, busy)) {
         return;
       }
+      this.armAtStart(
+        route,
+        flight,
+        "in the turnaround",
+        "sent before the turnaround",
+      );
+    }
+
+    /**
+     * Sets up route, the newest, at its start, as the set-up started
+     * over, in a turnaround, see turnaroundRearm, or after a move on the
+     * ground, see movedOnGround: by the facilities it was sent with, why
+     * for the log, where it was sent, else sent by itself at its start,
+     * which sets up then; where, e.g. "in the turnaround", for the log.
+     * @param {ServerRoute} route
+     * @param {number} flight
+     * @param {string} where
+     * @param {string} why
+     */
+    armAtStart(route, flight, where, why) {
       this.withdraw();
       this.waiting = null;
       if (this.sentId !== route.id) {
-        this.decided(route, "sent by itself, at its start in the turnaround");
+        this.decided(route, "sent by itself, at its start " + where);
         this.send(route, true, "sent by itself at its start");
         return;
       }
-      this.decided(route, "set up in the turnaround, as sent before");
+      this.decided(route, "set up " + where + ", as sent before");
       this.setupFor = route.id;
-      this.setupWhy = "sent before the turnaround";
+      this.setupWhy = why;
       this.facilitiesFor(route)
         .then(({ facs }) => {
           const newest = !!this.route && this.route.id === route.id;
@@ -578,7 +671,8 @@
           // Its route's fuel and payload are those to load again from,
           // see resync: not of a set again, which loads none, so that
           // they still load again.
-          if (!told.again) {
+          // Nor of the airport alone, which has none.
+          if (!told.again && !airportOnly(told.route)) {
             this.resyncFor = told.route.id;
           }
           if (told.parts.some(([name]) => name === "FUEL/PAYLOAD")) {
@@ -588,7 +682,11 @@
           // answered without one during the read back: a newer route
           // clears it, see update.
           const at = zuluNow();
-          if (!this.route || this.route.id === told.route.id) {
+          if (
+            !this.route ||
+            this.route.id === told.route.id ||
+            airportOnly(told.route)
+          ) {
             this.showSetup(
               setupText(told.parts, told.failed, at, told.again, told.sim),
               told.lines,
@@ -798,7 +896,9 @@
      * see taxiCheck, the page says so and a notification warns. Whether
      * or not the cockpit set-up is on. Not before a route was shown in
      * this flight, see startFlight: the flight before's, still kept, may
-     * be of another aircraft.
+     * be of another aircraft. A route that is no route for this flight,
+     * see countRoute, starts elsewhere: never at its start here, before
+     * it counts again.
      */
     checkTaxi() {
       const flew = this.setupFlew();

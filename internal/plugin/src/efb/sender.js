@@ -194,6 +194,64 @@
       // flightSeen, which ends a wait for its start.
       this.waiting = null;
       this.seen = notFlown();
+      // elsewhere is the ID of the newest route as it came while it is no
+      // route for this flight, see decide and countRoute, null while it
+      // is one, or none; decidedFor, the route that was decided of, null
+      // for none. aircraft: what the aircraft holds while no route
+      // counts, its fuel and mass, see ownLoads, null else.
+      /** @type {string | null} */
+      this.elsewhere = null;
+      /** @type {string | null} */
+      this.decidedFor = null;
+      // firstFor: the flight's first route, by its ID, and whether it
+      // came first, see savedBefore, null before one came.
+      /** @type {{ id: string, first: boolean } | null} */
+      this.firstFor = null;
+      // decidedPos: where that was decided last, see decide, null before;
+      // noneHere: no route then, none saved; elsewhereSaved: the savedAt
+      // of elsewhere then, which counts once saved again. fromAirport and
+      // toAirport name the flight without a route, see flightName, null
+      // while not known; landedFor: the landing, as Blocks counts them,
+      // toAirport is of; nameSeq counts the names started, see nameFrom.
+      /** @type {{ lat: number, lon: number } | null} */
+      this.decidedPos = null;
+      this.noneHere = false;
+      this.elsewhereSaved = 0;
+      /** @type {string | null} */
+      this.fromAirport = null;
+      /** @type {string | null} */
+      this.toAirport = null;
+      this.landedFor = 0;
+      this.nameSeq = 0;
+      // keptFlown: the route flown, which the page still shows after a
+      // turnaround where it doesn't count for what is flown next, see
+      // shows, { id, takeoffs }, takeoffs as Blocks counted them then,
+      // null without; reason: why the last answer had no route, see
+      // noneKind.
+      /** @type {{ id: string, takeoffs: number } | null} */
+      this.keptFlown = null;
+      // movedSetUp: a set-up done before a move on the ground started
+      // over, see CockpitSetup.moved, and the route sent before is to
+      // set up at its start where the aircraft is now, see pollOnce;
+      // movePending: the move is decided with the next answer that tells,
+      // see decideMoved. startSetUp: the ID of a route sent with a tap
+      // away from its start, as no route for the flight, whose set-up
+      // comes at its start, see sendNow, null without. countedRoutes:
+      // the savedAt of each route that came to count in this flight, by
+      // ID, e.g. with a tap, which a newer route coming and going doesn't
+      // undo, see decide; a move or a turnaround forgets them.
+      this.movedSetUp = false;
+      this.movePending = false;
+      /** @type {string | null} */
+      this.startSetUp = null;
+      /** @type {Map<string, number>} */
+      this.countedRoutes = new Map();
+      this.reason = "";
+      // noRoute: the flight's name, see flightName, while no route counts
+      // for it, "" else, for the page.
+      this.noRoute = sdk.Subject.create("");
+      /** @type {Subject<OwnLoads | null>} */
+      this.aircraft = sdk.Subject.create(/** @type {OwnLoads | null} */ (null));
       // avionics is the name of the avionics whose route plugin loads the
       // routes, e.g. the G1000, false without.
       this.avionics = false;
@@ -302,8 +360,11 @@
           }
           // The route shown, whose legs the live log goes on: a newer
           // one once its own are. Its points named as the avionics have
-          // them, by which the tracker knows the GPS's waypoints.
-          const d = this.details.get();
+          // them, by which the tracker knows the GPS's waypoints. None
+          // that is no route for this flight, see countRoute: the block
+          // times alone, as without a route.
+          const shown = this.details.get();
+          const d = shown && this.shows(shown.route) ? shown : null;
           const t = this.tracker.tick(
             d ? d.route : null,
             d && d.legs
@@ -318,9 +379,21 @@
             this.times.set(Object.assign({}, t.times));
           }
           this.checkTaxi();
+          this.nameLanding();
         }
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));
+      }
+      try {
+        // What the aircraft holds while no route counts, as it changes.
+        const own = this.noRoute.get() !== "" && inFlight() ? ownLoads() : null;
+        if (JSON.stringify(own) !== JSON.stringify(this.aircraft.get())) {
+          this.aircraft.set(own);
+        }
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] the aircraft's loads: " + errorText(e),
+        );
       }
       try {
         // After a load, what the aircraft weighs as it changes, e.g. as
@@ -345,6 +418,11 @@
      */
     refreshPage() {
       this.showSetupState();
+      this.dropFlown();
+      const name = this.flightName();
+      if (name !== this.noRoute.get()) {
+        this.noRoute.set(name);
+      }
       const was = this.page.get();
       /** @type {PageState} */
       const now = {
@@ -380,8 +458,13 @@
       if (was.phase === "flight" && was.flight === this.flight) {
         return "flight";
       }
+      // Not by the set-up of the airport alone, see CockpitSetup.airport:
+      // without a route, the Plan card stays first.
+      const setUp =
+        this.setupStatus.get() !== "" &&
+        !(this.setupShownFor || "").startsWith(AIRPORT_ROUTE);
       return this.sentId !== null ||
-        this.setupStatus.get() !== "" ||
+        setUp ||
         this.seen.flew ||
         this.times.get().offBlocks !== null
         ? "flight"
@@ -406,6 +489,280 @@
     }
 
     /**
+     * Whether route counts for this flight: any but the one that came
+     * as no route for it, see countRoute, while it is that.
+     * @param {ServerRoute | null} route
+     */
+    counts(route) {
+      return !!route && route.id !== this.elsewhere;
+    }
+
+    /**
+     * Decides whether route, the newest, counts for this flight, see
+     * counts, with each answer, see update: the flight's first, once the
+     * sim has the aircraft's position, see decide; any later one counts,
+     * as one saved during the flight does. Without a route, the flight's
+     * start is decided once. One that is none counts again once saved
+     * again since, or once the aircraft is at its start before it has
+     * flown, or since a turnaround, which sends or loads it, also once
+     * sent, see send, or set up in a turnaround at its start, see
+     * turnaroundRearm.
+     * @param {ServerRoute | null} route
+     */
+    countRoute(route, first) {
+      if (!route) {
+        if (
+          this.firstFor === null &&
+          !this.noneHere &&
+          noneKind(this.reason) !== "wait" &&
+          positionKnown()
+        ) {
+          this.decide(null, "start");
+        }
+        return;
+      }
+      if (route.id !== this.decidedFor) {
+        // The flight's first route, and first as it came, should the
+        // position come later.
+        if (!this.firstFor) {
+          this.firstFor = { id: route.id, first };
+        }
+        if (!positionKnown()) {
+          return;
+        }
+        this.decide(route, route.id === this.firstFor.id ? "start" : "later");
+        return;
+      }
+      if (
+        this.elsewhere === route.id &&
+        ((route.savedAt || 0) !== this.elsewhereSaved ||
+          (this.setupFlew() === false && atStart(route)))
+      ) {
+        this.counted("saved again or at its start");
+      }
+    }
+
+    /**
+     * Decides whether route, the newest, null for none, counts for this
+     * flight where the aircraft stands now, see counts, by kind: "start",
+     * the flight's first route at its start, none where it starts
+     * elsewhere, see startsElsewhere; "here", in a turnaround, see
+     * CockpitSetup.turnaroundNew, or after a move on the ground, see
+     * decideMoved, none unless it starts here, see nearStart, whatever
+     * its age; "later", a route after the flight's first, which counts.
+     * One counted since, see countedRoutes, counts. Notes where,
+     * decidedPos, which a move on the ground is told by, see
+     * movedOnGround, and, where none counts, names the flight by the
+     * airport there, see nameFrom.
+     * @param {ServerRoute | null} route
+     * @param {string} kind
+     */
+    decide(route, kind) {
+      this.decidedFor = route ? route.id : null;
+      this.decidedPos = positionKnown() ? planePosition() : null;
+      this.noneHere = !route;
+      let none = false;
+      if (route && kind === "here") {
+        none = !nearStart(route);
+      } else if (route && kind === "start") {
+        none = startsElsewhere(
+          route,
+          this.startedAt,
+          !!this.firstFor && this.firstFor.first,
+          this.seen,
+        );
+      }
+      if (
+        route &&
+        none &&
+        this.countedRoutes.get(route.id) === (route.savedAt || 0)
+      ) {
+        none = false;
+      }
+      this.elsewhere = none && route ? route.id : null;
+      this.elsewhereSaved = route ? route.savedAt || 0 : 0;
+      if (route && none) {
+        console.log(
+          "[SkyDemonConnect] " +
+            this.nameOf(route) +
+            ": no route for this flight, it starts " +
+            nmText(distanceFromStart(route)) +
+            " NM away",
+        );
+      }
+      if (!route || none) {
+        this.nameFrom();
+      }
+    }
+
+    /**
+     * Whether the aircraft moved on the ground since which route counts
+     * was last decided, see decide, without having flown since, as flew
+     * tells, see setupFlew: farther than NEAR_START_M from decidedPos,
+     * which flying forgets, far beyond any taxi, e.g. as MSFS put it at
+     * another airport, by slew or by its airport selection within the
+     * flight. Never in the air, nor without the aircraft's position.
+     * @param {SetupFlew} flew
+     */
+    movedOnGround(flew) {
+      // Flown since: the next decision is the turnaround's.
+      if (flew !== false) {
+        this.decidedPos = null;
+        this.movedSetUp = false;
+        this.startSetUp = null;
+      }
+      const p = this.decidedPos;
+      if (!p || flew !== false || !onGround() || !positionKnown()) {
+        return false;
+      }
+      const at = planePosition();
+      return distanceM(p.lat, p.lon, at.lat, at.lon) > NEAR_START_M;
+    }
+
+    /**
+     * Names the flight without a route by the airport where the aircraft
+     * stands, see airportHere, fromAirport, its code, "" for none, null
+     * while it is looked up; its landing's airport, toAirport, starts
+     * over. See flightName.
+     */
+    nameFrom() {
+      const seq = ++this.nameSeq;
+      this.fromAirport = null;
+      this.toAirport = null;
+      this.landedFor = this.tracker.blocks.landings;
+      this.lookAirport((code) => {
+        if (this.nameSeq === seq) {
+          this.fromAirport = code;
+          this.refreshPage();
+        }
+      }, NEAR_START_M);
+    }
+
+    /**
+     * Names the airport of the landing of a flight without a route, see
+     * nameFrom, as the aircraft touched down: the sim's nearest within
+     * NEAR_START_M of it, "" for none, as a big airport's runways end
+     * some NM from where the sim has it. With each tick, once a
+     * landing, as Blocks counts them.
+     */
+    nameLanding() {
+      const landings = this.tracker.blocks.landings;
+      if (landings === this.landedFor || !this.noRoute.get()) {
+        return;
+      }
+      this.landedFor = landings;
+      const seq = this.nameSeq;
+      this.lookAirport((code) => {
+        if (this.nameSeq === seq && this.landedFor === landings) {
+          this.toAirport = code;
+          this.refreshPage();
+        }
+      }, NEAR_START_M);
+    }
+
+    /**
+     * Looks up the sim's airport nearest the aircraft within m, see
+     * airportHere, in the search kept, and hands its code to took, ""
+     * for none, also where the search fails, which is logged.
+     * @param {(code: string) => void} took
+     * @param {number} m
+     */
+    lookAirport(took, m) {
+      airportHere(this.facLoader, SEARCH_MS, m, true)
+        .then(
+          (fac) => took(fac ? ident(fac) : ""),
+          (e) => {
+            console.error(
+              "[SkyDemonConnect] no airport where the aircraft stands: " +
+                errorText(e),
+            );
+            took("");
+          },
+        )
+        .catch((e) => {
+          console.error(
+            "[SkyDemonConnect] the flight's airport not shown: " + errorText(e),
+          );
+        });
+    }
+
+    /**
+     * The name of the flight while no route counts for it, see counts,
+     * in the pilot log, by its airports, see nameFrom and nameLanding,
+     * e.g. "EDDS (no route)", "EDDS → EDMA (no route)", "no airport" for
+     * none, "…" while looked up; "" while a route counts, or while no
+     * flight runs, or SkyDemonConnect doesn't answer, or before which
+     * route counts was decided.
+     */
+    flightName() {
+      // As decided, also while SkyDemonConnect doesn't answer; not while
+      // the route flown before a turnaround is still shown, see
+      // keptFlown.
+      if (
+        this.away ||
+        this.keptFlown ||
+        (this.elsewhere === null && !this.noneHere)
+      ) {
+        return "";
+      }
+      /** @type {(code: string | null) => string} */
+      const name = (code) =>
+        code === null ? "…" : code === "" ? "no airport" : code;
+      return (
+        name(this.fromAirport) +
+        (this.toAirport === null ? "" : " → " + name(this.toAirport)) +
+        " (no route)"
+      );
+    }
+
+    /**
+     * Whether the page shows route as this flight's, its pilot log and
+     * its fuel and payload: where it counts, see counts, or it is the
+     * route flown before a turnaround where it doesn't, until the next
+     * takeoff or another route, see keptFlown.
+     * @param {ServerRoute | null} route
+     */
+    shows(route) {
+      return (
+        this.counts(route) ||
+        (!!route && !!this.keptFlown && route.id === this.keptFlown.id)
+      );
+    }
+
+    /**
+     * Forgets the route flown kept shown after a turnaround, see
+     * keptFlown, once the aircraft took off again, or another route is
+     * the newest.
+     */
+    dropFlown() {
+      const k = this.keptFlown;
+      if (
+        k &&
+        (this.tracker.blocks.takeoffs.length !== k.takeoffs ||
+          (!!this.route && this.route.id !== k.id))
+      ) {
+        this.keptFlown = null;
+      }
+    }
+
+    /**
+     * The newest route counts for this flight from now on, see counts,
+     * why for the log.
+     * @param {string} why
+     */
+    counted(why) {
+      if (this.elsewhere !== null) {
+        console.log(
+          "[SkyDemonConnect] the newest route counts for this flight: " + why,
+        );
+      }
+      this.elsewhere = null;
+      if (this.route) {
+        this.countedRoutes.set(this.route.id, this.route.savedAt || 0);
+      }
+    }
+
+    /**
      * Why the page offers Load fuel and payload without a tap on their
      * line, null where it doesn't: where it can load, see showCanLoad,
      * and the aircraft holds other fuel or payload as it taxies out, see
@@ -421,7 +778,12 @@
       // Once flown, nothing loads them by itself: not offered, though
       // below their line, see SkyDemonConnectView.showParts. Again from
       // the landing on, as the set-up sets up anew in a turnaround.
-      if (!route || !this.canLoad.get() || this.setupFlew() === true) {
+      if (
+        !route ||
+        !this.counts(route) ||
+        !this.canLoad.get() ||
+        this.setupFlew() === true
+      ) {
         return null;
       }
       if (this.taxiStatus.get() !== "") {
@@ -490,7 +852,7 @@
             .replace(/^Cockpit set-up /, "it ")
         );
       }
-      if (!this.avionics && s.over) {
+      if (!this.avionics && s.routeRan()) {
         return not + ": it set up for an earlier route in this flight";
       }
       return not;
@@ -594,14 +956,14 @@
       }
       // Once a flight: set up for an earlier route, it loads none again,
       // as notLoadedText says.
-      if (this.setup.over) {
+      if (this.setup.routeRan()) {
         return "";
       }
       const w = this.waiting;
       if (w && w.start && route.id === this.lastId && positionKnown()) {
         return (
           "The cockpit set-up loads them at the route's start (" +
-          Math.round(distanceFromStart(route) / METERS_PER_NM) +
+          nmText(distanceFromStart(route)) +
           " NM away)"
         );
       }
@@ -627,7 +989,7 @@
         !this.avionics &&
         s.on &&
         (this.setupsRunning > 0 ||
-          ((!s.over || tapped) &&
+          ((!s.routeRan() || tapped) &&
             ((!!p && p.id === route.id && this.setupFor === route.id) ||
               (!!this.setupHeld && this.setupHeld.id === route.id) ||
               (!!s.waiting && s.waiting.route.id === route.id && !s.why))))

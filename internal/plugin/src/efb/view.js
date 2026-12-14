@@ -34,8 +34,8 @@
   const IMPORT_HINT = "Your SimBrief user is set in the tray's Settings";
   const FILE_HINT = "Opens in the PC's browser";
   const SETUP_HINT =
-    "At the route's start, once a flight: fuel and payload, radios," +
-    " heading, course and altitude";
+    "At the route's start: fuel and payload, radios, heading, course and" +
+    " altitude; without a route, the airport's QNH and radios";
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
 
   /**
@@ -160,6 +160,8 @@
       // detailsShown is the details the pilot log was last made of, with
       // the live log if loggedShown; liveShown is the live card's text.
       this.detailsShown = undefined;
+      // noneShown: whether that was of a flight without a route.
+      this.noneShown = false;
       this.loggedShown = false;
       this.liveShown = null;
       // hidden: the EFB paused or closed the app, until it resumes or
@@ -349,6 +351,8 @@
         sender.canLoad.sub(fuel),
         sender.loadStatus.sub(fuel),
         sender.mass.sub(fuel),
+        sender.noRoute.sub(route),
+        sender.aircraft.sub(fuel),
         sender.live.sub(() => this.showLive()),
         sender.times.sub(times),
         sender.canFile.sub(plan),
@@ -575,7 +579,7 @@
       this.fold("status", lines || (canSend && !page.send), lines);
       this.shown("sendButtons", page.send || (this.open.status && canSend));
 
-      this.fold("route", !!s.details.get(), true);
+      this.fold("route", !!this.routeShown(), true);
 
       const canLoad = s.canLoad.get();
       // It can load only loads, which the line shows below it.
@@ -656,24 +660,41 @@
      */
     showRoute() {
       const sender = this.props.sender;
-      const d = sender.details.get();
+      const d = this.routeShown();
       if (!this.hidden) {
         this.showDetails(d, sender.live.get());
       }
-      this.html("routeLine", d ? routeSummaryHtml(d) : "");
+      const name = sender.noRoute.get();
+      this.html(
+        "routeLine",
+        name
+          ? '<span class="sdc-name">' + escapeHtml(name) + "</span>"
+          : d
+            ? routeSummaryHtml(d)
+            : "",
+      );
       this.html("routeMore", d ? routeMoreHtml(d) : "");
-      this.shown("routeFold", !!d);
+      // The line of a flight without a route too, by its name alone.
+      this.shown("routeFold", !!d || name !== "");
       this.showFuel();
     }
 
     /**
      * The fuel and payload's line, see fuelSummaryHtml, all of them below
-     * it, what loading said and what the aircraft weighs since.
+     * it, what loading said and what the aircraft weighs since; while no
+     * route counts for the flight, see Sender.countRoute, what the
+     * aircraft holds, see ownLoadsHtml, without SkyDemon's plan.
      */
     showFuel() {
       const s = this.props.sender;
-      const d = s.details.get();
-      this.html("fuelLine", fuelSummaryHtml(d, s.taxiStatus.get()));
+      const d = this.routeShown();
+      const none = !d && s.noRoute.get() !== "";
+      this.html(
+        "fuelLine",
+        none
+          ? ownLoadsHtml(s.aircraft.get())
+          : fuelSummaryHtml(d, s.taxiStatus.get()),
+      );
       this.html("fuelMore", d ? loadsHtml(d) : "");
       const said = s.loadStatus.get();
       this.html("loadStatus", escapeHtml(said));
@@ -746,14 +767,36 @@
      */
     showDetails(d, live) {
       const logged = !!d && logsLive(live, d.route);
-      if (d === this.detailsShown && !logged && !this.loggedShown) {
+      // A flight without a route has its name alone, in the route's line,
+      // see showRoute.
+      const none = this.props.sender.noRoute.get() !== "";
+      if (
+        d === this.detailsShown &&
+        !logged &&
+        !this.loggedShown &&
+        none === this.noneShown
+      ) {
         return;
       }
       this.detailsShown = d;
       this.loggedShown = logged;
+      this.noneShown = none;
       // Written only when it changed: the live log is new each second,
       // even where nothing in it changed.
-      this.html("route", d ? routeHtml(d, live) : "No route yet");
+      this.html("route", d ? routeHtml(d, live) : none ? "" : "No route yet");
+    }
+
+    /**
+     * The details of the route the pilot log shows, see Sender.details:
+     * only of a route the page shows as this flight's, see Sender.shows,
+     * also while SkyDemonConnect doesn't answer; without, the flight's
+     * name, see Sender.flightName, names it by its airports instead.
+     * @returns {RouteDetails | null}
+     */
+    routeShown() {
+      const s = this.props.sender;
+      const d = s.details.get();
+      return d && s.shows(d.route) ? d : null;
     }
 
     /**
@@ -766,7 +809,7 @@
         return;
       }
       const sender = this.props.sender;
-      const d = sender.details.get();
+      const d = this.routeShown();
       const live = sender.live.get();
       this.showDetails(d, live);
       const parts = liveParts(live, d ? shownUnit(d.route) : "L");

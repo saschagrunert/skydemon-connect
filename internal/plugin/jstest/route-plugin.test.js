@@ -349,7 +349,7 @@ test("a route saved during the flight is asked about, though SkyDemonConnect was
   assert.deepEqual(asked, ["A"]);
   assert.equal(
     old.scope.screen.textContent,
-    "SkyDemonConnect: B saved before flight, 200 NM away: save it again",
+    "SkyDemonConnect: B saved before flight, 200 NM away: save again",
   );
 });
 
@@ -371,7 +371,7 @@ test("a route saved before the flight is offered once saved again, unchanged", a
   await p.pollOnce();
   assert.match(
     scope.screen.textContent,
-    /^SkyDemonConnect: A saved before flight, \d+ NM away: save it again$/,
+    /^SkyDemonConnect: A saved before flight, [\d.]+ NM away: save again$/,
   );
   // Again, the same save: said once.
   scope.screen.textContent = "";
@@ -2843,7 +2843,7 @@ test("the next route away from its start isn't loaded by itself", async () => {
   await g.p.loads;
   assert.equal(g.inserted.length, 1);
   assert.deepEqual(g.dialog.accepts, []);
-  assert.match(g.scope.screen.textContent, /before flight, 6 NM away/);
+  assert.match(g.scope.screen.textContent, /before flight, 6\.0 NM away/);
 });
 
 test("a route saved before the flight loads by itself once the aircraft is at its start", async () => {
@@ -2863,7 +2863,10 @@ test("a route saved before the flight loads by itself once the aircraft is at it
   await g.p.pollOnce();
   await g.p.loads;
   assert.deepEqual(g.inserted, []);
-  assert.match(g.scope.screen.textContent, /before flight, \d+ NM away/);
+  assert.match(
+    g.scope.screen.textContent,
+    /No route for this flight: EDAA-EDBB starts \d+ NM away$/,
+  );
   // Said once, logged once, with where the sim had the aircraft.
   g.scope.screen.textContent = "";
   await g.p.pollOnce();
@@ -3107,7 +3110,10 @@ test("a route waits for the aircraft's position, none at 0°/0°", async () => {
   old.sim["PLANE LONGITUDE"] = 6;
   await old.p.pollOnce();
   assert.deepEqual(asked, ["r"]);
-  assert.match(old.scope.screen.textContent, /before flight, 39 NM away/);
+  assert.match(
+    old.scope.screen.textContent,
+    /No route for this flight: EDAA-EDBB starts 39 NM away$/,
+  );
   const later = Object.assign({}, unsaved, { id: "later" });
   net.fetch = () => Promise.resolve(answer(later));
   old.sim["PLANE LATITUDE"] = 0;
@@ -4755,7 +4761,7 @@ test("cockpit set-up in a turnaround: the next route at its start sets up once o
   assert.deepEqual(g.keys.slice(g.before), [5500]);
 });
 
-test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, sets up nothing; one that comes while the engine runs waits until it stops", async () => {
+test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, isn't set up, the airport where the aircraft stands is; one that comes while the engine runs waits until it stops", async () => {
   const g = await landedAtEnd();
   await standOnBlocks(g, VFR_ROUTE);
   // On blocks, the engine running: the next route comes, and waits.
@@ -4766,7 +4772,9 @@ test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, 
   assert.equal(g.p.setup.waiting.route.id, "r2");
   assert.equal(g.keys.length, g.before);
   // Gone again, for the route just flown: on blocks with the engine
-  // stopped, nothing sets up.
+  // stopped, it is no route for the next flight, as it doesn't start
+  // here, and the airport where the aircraft stands sets up, nothing of
+  // a route's.
   g.later(3);
   await pollFor(g, VFR_ROUTE);
   await engineOff(g, VFR_ROUTE);
@@ -4777,9 +4785,24 @@ test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, 
   assert.equal(g.p.blocks.ground.turned, true);
   assert.equal(g.p.setupFlew(), false);
   assert.equal(g.keys.length, g.before);
-  assert.equal(g.p.setup.over, false);
+  assert.equal(g.p.elsewhere, VFR_ROUTE.id);
+  assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
+  assert.match(
+    g.p.setupDone,
+    /\nFor EDBB, without a route: after the landing at EDBB, on blocks with the engine stopped\n/,
+  );
+  assert.ok(
+    shown.has(
+      "SkyDemonConnect: No route for this flight: EDAA-EDBB starts 39 NM away",
+    ),
+  );
   // Looked at once a turnaround: a route there later comes as at a start.
   assert.equal(g.p.setup.rearms(g.p.blocks, TURN_ROUTE, false), false);
+  // Where it was decided: a move of 6 NM from the stand is one.
+  g.sim["PLANE LATITUDE"] = 50.1;
+  g.later(3);
+  await pollFor(g, VFR_ROUTE);
+  assert.ok(g.scope.logged.log.some((l) => l.includes("moved on the ground")));
 });
 
 test("cockpit set-up in a turnaround: the newest route starting elsewhere, e.g. a diversion asked about in flight, isn't asked about again", async () => {
@@ -12823,4 +12846,237 @@ test("leaveFlight: our question of the flight left is closed, before a new fligh
   assert.equal(closed, 1);
   p.newFlight();
   assert.equal(closed, 1);
+});
+
+// ---- A flight without a route ----------------------------------------
+
+// NAV_ROUTE, saved before the flight, starting 60 NM north of the
+// aircraft at EDAA.
+const FAR_NAV_ROUTE = Object.assign({}, NAV_ROUTE, {
+  id: "far",
+  points: NAV_ROUTE.points.map((p) => Object.assign({}, p, { lat: p.lat + 1 })),
+});
+
+// What the plugin's set-up of EDAA alone sets, by its key events, in
+// withCockpit's aircraft, which has no altimeter.
+const EDAA_ALONE = [
+  ["K:COM2_RADIO_SET_HZ", 123130000],
+  ["K:COM2_STBY_RADIO_SET_HZ", 121500000],
+  ["K:COM_RADIO_SET_HZ", 121855000],
+  ["K:COM_STBY_RADIO_SET_HZ", 121900000],
+  ["K:COM1_RECEIVE_SELECT", 1],
+  ["K:COM2_RECEIVE_SELECT", 1],
+];
+
+test("no route for the flight: the newest, saved before it and starting elsewhere, isn't loaded, the MFD says so, and the plugin sets up the airport where the aircraft stands", async () => {
+  const g = await withCockpit();
+  const arrivals = [];
+  g.p.setup.arrive = (route) => {
+    arrivals.push(route.id);
+    return Promise.resolve(null);
+  };
+  await pollFor(g, FAR_NAV_ROUTE);
+  assert.deepEqual(g.inserted, []);
+  assert.equal(g.p.elsewhere, "far");
+  assert.ok(
+    shown.has(
+      "SkyDemonConnect: No route for this flight: Aa - Bb starts 60 NM away",
+    ),
+  );
+  assert.deepEqual(g.all, EDAA_ALONE);
+  assert.deepEqual(g.p.setupDone.split("\n"), [
+    "Cockpit set: COM DEL/ATIS",
+    "For EDAA, without a route: your newest route starts 60 NM away",
+    "COM2 ATIS 123.130: EDAA's, of the sim's airport data",
+    "COM2 standby guard 121.500",
+    "COM1 Delivery 121.855: EDAA's, of the sim's airport data",
+    "COM1 standby Ground 121.900: EDAA's, of the sim's airport data",
+    "COM1 receive on",
+    "COM2 receive on",
+    "Autopilot altitude, heading bug, courses, NAV and ADF not set, fuel and payload not loaded: no route",
+    "QNH not set: no altimeter in the sim",
+  ]);
+  assert.ok(shown.has("SkyDemonConnect: Cockpit set: COM DEL/ATIS"));
+  assert.match(g.p.pollUrl(), /&setup=Cockpit%20set%3A%20COM%20DEL%2FATIS/);
+  // Nothing loaded, nor its destination preset.
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
+  await pollFor(g, FAR_NAV_ROUTE);
+  assert.deepEqual(arrivals, []);
+  assert.deepEqual(g.all, EDAA_ALONE);
+
+  // Then a route saved at the stand: loaded by itself, and set up as at
+  // its start, the receive on already.
+  await pollFor(g, NAV_ROUTE);
+  assert.equal(g.p.elsewhere, null);
+  assert.deepEqual(g.all.slice(EDAA_ALONE.length, EDAA_ALONE.length + 4), [
+    ["K:AP_ALT_VAR_SET_ENGLISH", 4500],
+    ["K:HEADING_BUG_SET", 93],
+    ["K:VOR1_SET", 93],
+    ["K:VOR2_SET", 93],
+  ]);
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.match(g.p.setupDone, /^Cockpit set: ALT 4500, /);
+});
+
+test("no route for the flight: none saved, the plugin sets up the airport where the aircraft stands, once, not in the air", async () => {
+  const g = await withCockpit();
+  await pollFor(g, null);
+  assert.deepEqual(g.all, EDAA_ALONE);
+  assert.equal(
+    g.p.setupDone.split("\n")[1],
+    "For EDAA, without a route: no SkyDemon route on this PC",
+  );
+  await pollFor(g, null);
+  assert.deepEqual(g.all, EDAA_ALONE);
+
+  // Started in the air: none.
+  const air = await withCockpit({ "SIM ON GROUND": 0, "GROUND VELOCITY": 90 });
+  await pollFor(air, null);
+  assert.deepEqual(air.all, []);
+  // Nor one without an airport there, which it says.
+  const far = await withCockpit({ "PLANE LATITUDE": 52 });
+  await pollFor(far, null);
+  assert.deepEqual(far.all, []);
+  assert.match(
+    far.p.pollUrl(),
+    /&setupState=Cockpit%20not%20set%20up%3A%20no%20airport%20where%20the%20aircraft%20stands/,
+  );
+});
+
+test("no route for the flight: in the air at the flight's start, the newest saved before it says how far away it starts, as before", async () => {
+  const g = await withCockpit({ "SIM ON GROUND": 0, "GROUND VELOCITY": 90 });
+  await pollFor(g, FAR_NAV_ROUTE);
+  assert.equal(g.p.elsewhere, null);
+  assert.ok(
+    shown.has(
+      "SkyDemonConnect: Aa - Bb saved before flight, 60 NM away: save again",
+    ),
+  );
+  assert.deepEqual(g.all, []);
+});
+
+test("no route for the flight: moved on the ground within the flight, the plugin decides anew which route counts and sets up there, never in the air", async () => {
+  const g = await withCockpit();
+  await pollFor(g, FAR_NAV_ROUTE);
+  assert.deepEqual(g.all, EDAA_ALONE);
+  // In the air, e.g. placed there: nothing.
+  Object.assign(g.sim, { "SIM ON GROUND": 0, "PLANE LONGITUDE": 8 });
+  await pollFor(g, FAR_NAV_ROUTE);
+  assert.deepEqual(g.all, EDAA_ALONE);
+  // At EDBB on the ground: as at a start, its airport alone.
+  g.sim["SIM ON GROUND"] = 1;
+  await pollFor(g, FAR_NAV_ROUTE);
+  assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
+  assert.equal(
+    g.p.setupDone.split("\n")[1],
+    "For EDBB, without a route: your newest route starts 71 NM away",
+  );
+  // Then to the route's start: it counts, loaded and set up there.
+  Object.assign(g.sim, { "PLANE LATITUDE": 51, "PLANE LONGITUDE": 7 });
+  await pollFor(g, FAR_NAV_ROUTE);
+  assert.equal(g.p.elsewhere, null);
+  assert.deepEqual(g.keys, [4500]);
+  assert.match(g.p.setupDone, /^Cockpit set: ALT 4500, /);
+});
+
+/** Has g's SkyDemonConnect answer without a route, why reason. */
+async function pollWithout(g, reason) {
+  g.net.fetch = () =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      text: () =>
+        Promise.resolve(JSON.stringify({ reason, cockpitSetup: true })),
+    });
+  await g.p.pollOnce();
+  await g.p.loads;
+  await settle();
+}
+
+test("no route for the flight: the plugin sets up the airport only for none saved, not while SkyDemonConnect tells nothing yet, nor with SkyDemon routes off", async () => {
+  for (const reason of [
+    "SkyDemon's routes are still being read",
+    "the route saved last can't be read: see the log",
+  ]) {
+    const g = await withCockpit();
+    await pollWithout(g, reason);
+    await pollWithout(g, reason);
+    assert.deepEqual(g.all, [], reason);
+    assert.equal(g.p.setup.airportAt, -1, reason);
+    await pollWithout(g, "");
+    assert.deepEqual(g.all, EDAA_ALONE, reason);
+  }
+  const off = await withCockpit();
+  await pollWithout(
+    off,
+    "SkyDemon routes are off: tick them in its tray's Settings",
+  );
+  await pollWithout(
+    off,
+    "SkyDemon routes are off: tick them in its tray's Settings",
+  );
+  assert.deepEqual(off.all, []);
+  assert.equal(off.p.setup.airportAt, -1);
+});
+
+test("no route for the flight: an answer without a route after the flight's first isn't one without a route for the plugin", async () => {
+  // Saved during the flight, asked about away from its start, then gone
+  // for a moment.
+  const g = await withCockpit({ "PLANE LATITUDE": 51 });
+  await pollFor(g, Object.assign({}, NAV_ROUTE, { savedAt: 9e15 }));
+  assert.deepEqual(g.all, []);
+  assert.equal(g.p.setup.waiting, null);
+  await pollWithout(g, "");
+  await pollWithout(g, "");
+  assert.deepEqual(g.all, []);
+  assert.equal(g.p.setup.airportAt, -1);
+});
+
+test("no route for the flight: after a move, the plugin counts a route only where it starts where the aircraft stands, or once saved again", async () => {
+  // Saved during the flight, set up at its start; moved to EDBB: it no
+  // longer counts there, as it starts at EDAA, 39 NM away.
+  const during = Object.assign({}, NAV_ROUTE, { savedAt: 9e15 });
+  const g = await withCockpit();
+  await pollFor(g, during);
+  assert.equal(g.p.setup.setupRoute.id, "n");
+  g.sim["PLANE LONGITUDE"] = 8;
+  await pollFor(g, during);
+  assert.equal(g.p.elsewhere, "n");
+  assert.ok(
+    shown.has(
+      "SkyDemonConnect: No route for this flight: EDAA-EDBB starts 39 NM away",
+    ),
+  );
+  assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
+  // Saved again there: offered, as any route saved during the flight.
+  const asked = [];
+  g.p.ask = (route) => asked.push(route.id);
+  await pollFor(g, Object.assign({}, during, { savedAt: 9e15 + 1 }));
+  assert.equal(g.p.elsewhere, null);
+  assert.deepEqual(asked, ["n"]);
+});
+test("no route for the flight: reached at its start before flying, the route loads there, and its destination is preset again", async () => {
+  // Saved before the flight, starting 6 NM north.
+  const near = Object.assign({}, NAV_ROUTE, {
+    id: "near",
+    points: NAV_ROUTE.points.map((p, i) =>
+      i === 0 ? Object.assign({}, p, { lat: 50.1 }) : p,
+    ),
+  });
+  const g = await withCockpit();
+  const arrivals = [];
+  g.p.setup.arrive = (route) => {
+    arrivals.push(route.id);
+    return Promise.resolve(null);
+  };
+  await pollFor(g, near);
+  assert.equal(g.p.elsewhere, "near");
+  assert.deepEqual(arrivals, []);
+  // Taxied 3 NM north, within 5 NM of its start: loaded, no move.
+  g.sim["PLANE LATITUDE"] = 50.05;
+  await pollFor(g, near);
+  assert.equal(g.p.elsewhere, null);
+  assert.equal(g.inserted.length > 0, true);
+  assert.deepEqual(arrivals, ["near"]);
 });
