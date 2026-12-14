@@ -4,10 +4,12 @@ import (
 	"errors"
 	"log"
 	"sync"
+	"sync/atomic"
 
 	"github.com/saschagrunert/skydemon-connect/internal/background"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 )
 
@@ -93,6 +95,10 @@ type serverLink struct {
 	// work is the forms being opened, and the plans being saved, for the
 	// tray.
 	work background.Work
+	// simbriefPounds is whether the SimBrief plan fetched last, see
+	// fetched, gives its weights in pounds, for the route server's
+	// SimBriefPounds.
+	simbriefPounds atomic.Bool
 
 	mu  sync.Mutex
 	srv *routeserver.Server
@@ -109,13 +115,15 @@ func newServerLink(airports *airportStore, l *log.Logger) *serverLink {
 }
 
 // configure has the route server of cfg open the forms through f, see
-// setServer, import through its importer and answer, tell its SimBrief
-// watch when a plan is about to be made, keep the cockpit set-up's switch
-// in its setup, tell the sim's flight by its simFlight, and hand its
-// weather the sim's METARs.
+// setServer, import through its importer and answer, give SimBrief's
+// weights in the units of the plan fetched last, see fetched, tell its
+// SimBrief watch when a plan is about to be made, keep the cockpit
+// set-up's switch in its setup, tell the sim's flight by its simFlight,
+// and hand its weather the sim's METARs.
 func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 	cfg.Importer, cfg.Answer = link.importer, link.answer
+	cfg.SimBriefPounds = link.simbriefPounds.Load
 	cfg.Setup = cockpitSetupOf(link.setup, link.log)
 	cfg.SimFlight = link.simFlight
 	cfg.Weather = link.weather
@@ -123,6 +131,13 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 	if link.simbrief != nil {
 		link.simbrief.Configure(cfg)
 	}
+}
+
+// fetched notes the units of plan, the pilot's latest SimBrief plan as
+// the import fetched it, for Plan in SimBrief: pounds, or kg, also of a
+// plan whose units can't be read.
+func (link *serverLink) fetched(plan *simbrief.Plan) {
+	link.simbriefPounds.Store(plan.Pounds)
 }
 
 // setServer hands over the route server, configured, before it serves.

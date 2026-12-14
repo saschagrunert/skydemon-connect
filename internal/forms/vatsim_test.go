@@ -262,6 +262,51 @@ func TestURLLength(t *testing.T) {
 	}
 }
 
+// SimBrief's URL that the fuel and baggage would make too long leaves
+// them out, their units too, and says so, up to the points that make it
+// too long without them.
+func TestSimBriefLinkLength(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+	shorter := ""
+
+	for range 200 {
+		p := r.Points[1]
+		p.Lat, p.Lon = 49+float64(len(r.Points))/60, 10
+		r.Points = slices.Insert(r.Points, 1, p)
+
+		d := newPlan(t, &r, airports(), now())
+
+		u, leftOut, err := d.SimBriefLink()
+
+		switch {
+		case errors.Is(err, forms.ErrTooLongSimBrief):
+			if shorter == "" || u != "" || leftOut {
+				t.Errorf("%d points: too long at once, or %q, %v", len(r.Points), u, leftOut)
+			}
+
+			return
+		case err != nil:
+			t.Fatal(err)
+		case !leftOut && (shorter != "" || !strings.Contains(u, "&units=KGS&minfob=")):
+			t.Errorf("%d points: weights again, or none: %s", len(r.Points), u)
+		case leftOut && (len(u) > forms.MaxURL || strings.Contains(u, "units=") ||
+			strings.Contains(u, "minfob") || strings.Contains(u, "cargo=")):
+			t.Errorf("%d points: %d characters, %s", len(r.Points), len(u), u)
+		case leftOut && shorter == "":
+			shorter = u
+
+			s, err := d.SimBrief()
+			if err != nil || s != u {
+				t.Errorf("SimBrief %s, %v", s, err)
+			}
+		}
+	}
+
+	t.Error("never too long")
+}
+
 // A transponder without other equipment is one: 10a has its placeholder
 // in raw, empty in the form.
 func TestTransponderOnly(t *testing.T) {

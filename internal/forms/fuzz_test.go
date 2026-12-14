@@ -34,7 +34,7 @@ func pageQuery(t *testing.T, s, base string) url.Values {
 // however many points a route has, the pages' URLs are URLs on the pages,
 // of at most forms.MaxURL characters, else ErrTooLong, and give the
 // plan's route and remarks as they are, and SimBrief's the registration
-// and the passengers.
+// and the passengers, and its units only with a weight.
 func FuzzURL(f *testing.F) {
 	f.Add("D-EXXX", "DA40", "SDGLOVY", "S", "B2", "RNVINS", "VHF", "3C6DD4", "NVO", uint8(3))
 	f.Add("", "", "", "", "", "", "", "", "", uint8(0))
@@ -112,7 +112,8 @@ func FuzzURL(f *testing.F) {
 			q := pageQuery(t, s, forms.SimBriefURL)
 			if q.Get("route") != want || q.Get("reg") != p.Registration ||
 				p.PassengersKnown && q.Get("pax") != strconv.Itoa(p.Passengers) ||
-				!p.PassengersKnown && q.Has("pax") || p.Passengers < 1 || p.Passengers > 4 {
+				!p.PassengersKnown && q.Has("pax") || p.Passengers < 1 || p.Passengers > 4 ||
+				q.Has("units") != (q.Has("minfob") || q.Has("cargo")) {
 				t.Errorf("SimBrief %q of plan %+v", s, p)
 			}
 		} else if !errors.Is(err, forms.ErrTooLongSimBrief) {

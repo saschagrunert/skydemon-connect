@@ -23,6 +23,8 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
@@ -1461,6 +1463,68 @@ func TestKeyChangedOf(t *testing.T) {
 	}
 }
 
+// Plan in SimBrief's units are those of the plan simbriefOf's import
+// fetched last: kg before one, pounds once an import of the tray's fetched
+// one in pounds. Not parallel: the app's folder is the test's, with its
+// SimBrief user, and the routes go into one of the test's. The user's
+// profile is left alone, and the tray's import, unlike the EFB app's,
+// doesn't look for the Documents folder: on Windows, it would fail with
+// another profile, and Windows would keep that failure for the other
+// tests.
+func TestSimBriefUnitsWired(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("LOCALAPPDATA", cache)
+
+	// os.UserCacheDir's elsewhere: XDG_CACHE_HOME, or HOME/Library/Caches.
+	for _, env := range []string{"XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(env, cache)
+	}
+
+	dir := appDir()
+	if !strings.HasPrefix(dir, cache) {
+		t.Fatalf("the app's folder %s isn't the test's", dir)
+	}
+
+	err := os.MkdirAll(dir, 0o700)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, simbriefimport.UserFile), []byte("pilot\n"), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l := testutil.Log(t)
+	links := testLinks(t, nil)
+	// No Documents folder for the notices either.
+	links.notices.private = nil
+	c := &config{routes: t.TempDir(), noSimBriefAuto: true}
+
+	var fetches atomic.Int32
+
+	imports, _ := simbriefOf(c, &links, newLiveSettings(c, "", l),
+		func(context.Context, simbrief.User) (*simbrief.Plan, error) {
+			fetches.Add(1)
+
+			return &simbrief.Plan{Pounds: true}, nil
+		}, l)
+	defer imports.Close()
+
+	var cfg routeserver.Config
+
+	links.server.configure(&cfg)
+
+	if cfg.SimBriefPounds == nil || cfg.SimBriefPounds() {
+		t.Fatal("not kg before a plan")
+	}
+
+	imports.ForTray(func(string, bool) {}, func(string, func(bool, bool)) {})
+
+	if !testutil.WaitFor(10*time.Second, cfg.SimBriefPounds) || fetches.Load() != 1 {
+		t.Errorf("%d fetches, pounds %v", fetches.Load(), cfg.SimBriefPounds())
+	}
+}
+
 // The SimBrief import's Config is whole, see newSimBriefImport, and its
 // notices reach the hub as the hub's own: one of the same key replaces
 // the one not shown yet, with its warning, without a click to show a
@@ -1474,7 +1538,7 @@ func TestSimBriefImportWired(t *testing.T) {
 	h := newNoticeHub(func() bool { return true }, l)
 	h.private = nil
 
-	if newSimBriefImport(&config{}, nil, h, l) == nil {
+	if newSimBriefImport(&config{}, nil, h, simbrief.New("test").Latest, l) == nil {
 		t.Fatal("no import")
 	}
 

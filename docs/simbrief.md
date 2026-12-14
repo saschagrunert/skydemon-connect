@@ -516,6 +516,26 @@ The link gives SimBrief:
   [import](#importing-from-simbrief) reads it back so, but of an
   airframe whose empty weight holds the crew it takes `pax` as besides
   the pilot, so a plan made there and imported has one passenger more;
+- the fuel at the start, as `minfob`, the least fuel on board at the
+  gate, with `minfob_units=wgt`, a weight: what the tanks of the route's
+  weight and balance in SkyDemon hold together, as the EFB app's
+  [Load](efb.md#fuel-and-payload) loads it, less the aircraft's
+  unusable fuel, as SimBrief plans usable fuel. Its weight is by the
+  density of the aircraft's fuel, e.g. 0.72 kg/L for avgas and 0.80 kg/L
+  for Jet A, or as SkyDemon has it for an aircraft whose fuel it
+  measures by mass.
+  SimBrief adds fuel up to it, but keeps its own plan where that is
+  more, e.g. for its reserves. Left out without fuel, or with no more
+  than the unusable fuel, for an aircraft the route only refers to and
+  that isn't found, whose fuel may be kg, and for fuel in litres of no
+  known density;
+- the baggage, as `cargo`: what the route's weight and balance has on
+  its baggage points, told apart by their names as for the passengers,
+  e.g. `Baggage`, not a load of no kind. SimBrief likely takes it as
+  freight and adds the bags of its airframe, a weight for each
+  passenger, on top, as its API documentation's "Freight Added" and the
+  airframe's bag weight suggest, which isn't confirmed. Left out at 0 or
+  without one;
 - the cruising altitude in feet, also for a flight level;
 - the rules, VFR or IFR, as `flightrules`, which SimBrief's public
   documentation doesn't list: whether it takes them isn't verified, so
@@ -527,15 +547,52 @@ The link gives SimBrief:
   same minute but not the same second are both kept, where VATSIM's
   route keeps one.
 
-`reg` and `pax` are the names SimBrief's API documentation gives;
-whether the dispatch page takes the registration over the airframe's,
-and what it plans for no passengers, which SimBrief's forum reports may
-be a random load, isn't verified: check both on the page. The cargo,
-SkyDemon's baggage, isn't given: SimBrief's documentation shows it as
-e.g. `5.0`, which may be thousands of kg or pounds, but which isn't
-verified, and a wrong unit would be a thousand times off. SimBrief plans
-the rest itself, e.g. the alternate, the fuel and the speed, and may
-change the altitude, e.g. 2300 ft to 3500 ft. Its own prefile on VATSIM
+The fuel and the baggage go in the units of your latest SimBrief plan,
+as SkyDemonConnect last fetched it since it started, to import it or to
+look for a new one, with `units=LBS` or `units=KGS`, which also sets the
+units of SimBrief's new plan. While it has fetched none since it
+started, the link sends kg, so SimBrief's new plan is in kg too: without
+a SimBrief user, or with **Import new SimBrief plans** off and neither
+**Import latest SimBrief plan** nor **Check SimBrief now**, which then
+imports your latest plan too, used since. With a SimBrief
+user and **Import new SimBrief plans** on, it fetches your latest plan
+as it starts, see [New plans by themselves](#new-plans-by-themselves).
+A plan whose units can't be read goes as kg as well. SimBrief takes
+them in thousands of the units, to 3 decimals, so to the whole kg or lb,
+e.g. `units=KGS&minfob=0.197&minfob_units=wgt&cargo=0.012` for 197 kg of
+fuel and 12 kg of baggage. One that rounds to nothing is left out, and
+`units` without either. Where the fuel and the baggage would make the
+link too long, for a route of many points, they are left out, their
+`units` too, so that the page opens with the route, and the log says
+`route: SimBrief's dispatch page: the fuel and the baggage are left out, as the route has too many points for them as well`.
+
+A plan made so and [imported](#importing-from-simbrief) has SkyDemon's
+fuel again, the unusable fuel on top, to the kg or lb, unless SimBrief
+planned more. Its baggage is SimBrief's cargo, which the import reads as
+the bags and the freight together, which isn't confirmed either: where
+SimBrief adds the bags of its airframe for each passenger, as is likely,
+they come back with SkyDemon's baggage. Set the bag weight of the
+SimBrief airframe to 0 for SkyDemon's baggage alone.
+
+`reg`, `pax` and `cargo`, "Cargo Weight", are the names SimBrief's
+Dispatch Redirect Guide on Navigraph's forum gives for this page;
+`minfob`, "Block Fuel", is only in SimBrief's API documentation there.
+SimBrief's staff confirmed on the forum that `minfob` is the least fuel
+on board at the gate, in thousands of the units, e.g.
+`units=KGS&minfob=9.259` for 9,259 kg. That `cargo`, which the API
+documentation calls "Freight Added", is in thousands of the units too is
+very likely, though not said outright for it: the documentation has,
+contrary to its other parameters, only the airframe data's weights in
+thousands of pounds; the staff's answer has only those to keep and "the
+other ones" to convert; and the request it called correct has
+`units=KGS&cargo=0.698`. Whether the dispatch page takes the
+registration over the airframe's, the fuel and the cargo, and what it
+plans for no passengers, which SimBrief's forum reports may be a random
+load, isn't
+verified: check them on the page. SimBrief takes the fuel as a minimum
+at the gate and may plan more. It plans the rest itself, e.g.
+the alternate, the fuel beyond SkyDemon's and the speed, and may change
+the altitude, e.g. 2300 ft to 3500 ft. Its own prefile on VATSIM
 takes its plan's values, with the equipment and the registration of
 SimBrief's airframe for the type and the points without DCT between
 them. To file on VATSIM, use **File on VATSIM**: it takes

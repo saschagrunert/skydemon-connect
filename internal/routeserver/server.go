@@ -229,6 +229,11 @@ type Config struct {
 	SimBriefOpened func()
 	EFBFlight      func()
 	Imported       func() *route.Imported
+	// SimBriefPounds is whether the pilot's latest SimBrief plan, the
+	// one fetched last, gives its weights in pounds: SimBrief's dispatch
+	// page then gets the route's fuel and baggage in pounds, else in kg,
+	// see forms.Plan.SimBrief. Nil for kg.
+	SimBriefPounds func() bool
 	// Notices are what the EFB app is to show, see route.Route.Notices,
 	// those it showed, up to the ID seen, see SeenParam, done: each of
 	// its answers, with a route or without, also while SkyDemon routes
@@ -293,9 +298,10 @@ type Server struct {
 	weather        Weather
 	weatherPosts   limiter
 	weatherInvalid pacedLog
-	// Config's SimBriefOpened, EFBFlight, Imported, Notices, SimFlight
-	// and Version.
+	// Config's SimBriefOpened, EFBFlight, Imported, SimBriefPounds,
+	// Notices, SimFlight and Version.
 	simbriefOpened, efbFlight func()
+	simbriefPounds            func() bool
 	imported                  func() *route.Imported
 	notices                   func(seen int64) []route.Notice
 	simFlightOf               func() int
@@ -400,6 +406,7 @@ func New(cfg *Config) *Server {
 		simbriefOpened: cfg.SimBriefOpened,
 		efbFlight:      cfg.EFBFlight,
 		imported:       cfg.Imported,
+		simbriefPounds: cfg.SimBriefPounds,
 		notices:        cfg.Notices,
 		simFlightOf:    cfg.SimFlight,
 		version:        cfg.Version,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -679,7 +681,7 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 		t.Fatal("hooks without a watch")
 	}
 
-	imports := newSimBriefImport(&config{}, nil, nil, l)
+	imports := newSimBriefImport(&config{}, nil, nil, simbrief.New("test").Latest, l)
 	link.simbrief = simbriefimport.NewWatch(imports, true, func() bool { return true }, l)
 	link.configure(&cfg)
 
@@ -689,5 +691,40 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 
 	if cfg.Imported() != nil {
 		t.Error("imported at first")
+	}
+}
+
+// SimBrief's page gets its weights in the units of the plan the import
+// fetched last, a plan whose units can't be read in kg; kg before one,
+// and after a fetch that failed, the last plan's.
+func TestSimBriefUnitsConfigured(t *testing.T) {
+	t.Parallel()
+
+	link := testLink(testutil.Log(t))
+
+	var cfg routeserver.Config
+
+	link.configure(&cfg)
+
+	// A fetch that failed counts for none, whatever it returned.
+	plans := []*simbrief.Plan{{Pounds: true}, {}, {UnitsUnread: true}}
+	errs := []error{nil, simbrief.ErrNoPlan, nil}
+	latest := latestHandedTo(func(context.Context, simbrief.User) (*simbrief.Plan, error) {
+		p, err := plans[0], errs[0]
+		plans, errs = plans[1:], errs[1:]
+
+		return p, err
+	}, link.fetched)
+
+	if cfg.SimBriefPounds == nil || cfg.SimBriefPounds() {
+		t.Fatal("not kg at first")
+	}
+
+	for i, want := range []bool{true, true, false} {
+		_, _ = latest(t.Context(), simbrief.User{})
+
+		if got := cfg.SimBriefPounds(); got != want {
+			t.Errorf("fetch %d: pounds %v, want %v", i, got, want)
+		}
 	}
 }

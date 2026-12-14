@@ -61,7 +61,8 @@ func TestSimBrief(t *testing.T) {
 	}
 
 	want := "https://dispatch.simbrief.com/options/custom?orig=EDDK&dest=EDDK&type=DA40" +
-		"&reg=D-EHYL&callsign=DEHYL&pax=1&fl=2300&flightrules=v&date=28NOV26&deph=12&depm=25" +
+		"&reg=D-EHYL&callsign=DEHYL&pax=1&units=KGS&cargo=0.005&fl=2300&flightrules=v" +
+		"&date=28NOV26&deph=12&depm=25" +
 		"&route=EDKB+DCT+503338N0071029E+DCT+503630N0064509E+DCT+504050N0063547E" +
 		"+DCT+504137N0062505E+DCT+NVO"
 
@@ -77,6 +78,132 @@ func TestSimBrief(t *testing.T) {
 			" DCT 5042N00625E DCT NVO" ||
 		!strings.HasPrefix(p.FPL(), "(FPL-DEHYL-VG\n-DA40/L-N/N\n-EDDK1225\n") {
 		t.Errorf("VATSIM's form %v, FPL %q", q, p.FPL())
+	}
+}
+
+// SimBrief gets the route's fuel at the start, less the unusable fuel, as
+// the least on board at the gate, by the density of its fuel or by mass,
+// and its baggage, both in the units of the pilot's latest SimBrief plan,
+// to the whole kg or lb; what the route doesn't tell, or that rounds to
+// none, is left out, and the units without either.
+func TestSimBriefFuel(t *testing.T) {
+	t.Parallel()
+
+	// 231.75 L and 52.40 L of avgas less 10 L unusable, 274.15 L at
+	// 0.72 kg/L, 197.388 kg or 435 lb; 12 kg of baggage, or 26 lb.
+	base := parseFile(t, "Test Airfield - Test Field.flightplan")
+
+	for _, tc := range []struct {
+		name   string
+		change func(r *flightplan.Route)
+		pounds bool
+		want   string
+	}{
+		{"avgas", nil, false, "units=KGS&minfob=0.197&minfob_units=wgt&cargo=0.012"},
+		{"avgas in pounds", nil, true, "units=LBS&minfob=0.435&minfob_units=wgt&cargo=0.026"},
+		{
+			"jet A", func(r *flightplan.Route) { r.Profile.FuelKgPerL = 0.8 }, false,
+			"units=KGS&minfob=0.219&minfob_units=wgt&cargo=0.012",
+		},
+		{
+			"by mass", func(r *flightplan.Route) { r.FuelMass = true }, false,
+			"units=KGS&minfob=0.274&minfob_units=wgt&cargo=0.012",
+		},
+		{
+			"by mass in pounds", func(r *flightplan.Route) { r.FuelMass = true }, true,
+			"units=LBS&minfob=0.604&minfob_units=wgt&cargo=0.026",
+		},
+		{"a heavy one", func(r *flightplan.Route) {
+			r.FuelMass = true
+			r.Loads[0].Amount, r.Loads[4].Amount = 9269, 0
+		}, false, "units=KGS&minfob=9.259&minfob_units=wgt&cargo=0.012"},
+		{"a heavy one in pounds", func(r *flightplan.Route) {
+			r.FuelMass = true
+			r.Loads[0].Amount, r.Loads[4].Amount = 9269, 0
+		}, true, "units=LBS&minfob=20.413&minfob_units=wgt&cargo=0.026"},
+		{
+			"no fuel", func(r *flightplan.Route) { r.Loads[0].Amount, r.Loads[4].Amount = 0, 0 },
+			false, "units=KGS&cargo=0.012",
+		},
+		{"the unusable fuel only", func(r *flightplan.Route) {
+			r.Loads[0].Amount, r.Loads[4].Amount = 10, 0
+		}, false, "units=KGS&cargo=0.012"},
+		{
+			"no tanks", func(r *flightplan.Route) { r.Loads = r.Loads[1:4] }, false,
+			"units=KGS&cargo=0.012",
+		},
+		{
+			"litres only assumed", func(r *flightplan.Route) { r.FuelUnitKnown = false }, false,
+			"units=KGS&cargo=0.012",
+		},
+		{
+			"a fuel of no known density", func(r *flightplan.Route) { r.Profile.FuelKgPerL = 0 },
+			false, "units=KGS&cargo=0.012",
+		},
+		{
+			"no aircraft", func(r *flightplan.Route) { r.Profile = nil }, false,
+			"units=KGS&cargo=0.012",
+		},
+		{
+			"no baggage", func(r *flightplan.Route) { r.Loads[3].Amount = 0 }, true,
+			"units=LBS&minfob=0.435&minfob_units=wgt",
+		},
+		{
+			"half a kg of baggage", func(r *flightplan.Route) { r.Loads[3].Amount = 0.5 }, false,
+			"units=KGS&minfob=0.197&minfob_units=wgt&cargo=0.001",
+		},
+		{
+			"less", func(r *flightplan.Route) { r.Loads[3].Amount = 0.49 }, false,
+			"units=KGS&minfob=0.197&minfob_units=wgt",
+		},
+		{
+			"less than half a pound", func(r *flightplan.Route) { r.Loads[3].Amount = 0.2 }, true,
+			"units=LBS&minfob=0.435&minfob_units=wgt",
+		},
+		{
+			"negative", func(r *flightplan.Route) { r.Loads[3].Amount = -5 }, false,
+			"units=KGS&minfob=0.197&minfob_units=wgt",
+		},
+		{"neither", func(r *flightplan.Route) {
+			r.Loads[0].Amount, r.Loads[3].Amount, r.Loads[4].Amount = 0, 0, 0
+		}, true, ""},
+		{"not a number", func(r *flightplan.Route) {
+			r.Loads[3].Amount, r.Profile.FuelKgPerL = math.NaN(), math.NaN()
+		}, false, ""},
+		{
+			"more than any aircraft lifts", func(r *flightplan.Route) { r.Loads[3].Amount = 2e6 },
+			false, "units=KGS&minfob=0.197&minfob_units=wgt",
+		},
+	} {
+		r := base
+		r.Loads = slices.Clone(base.Loads)
+		profile := *base.Profile
+		r.Profile = &profile
+
+		if tc.change != nil {
+			tc.change(&r)
+		}
+
+		p, err := forms.Draft(&r, airports(), nil, now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		p.SimBriefPounds = tc.pounds
+
+		got, err := p.SimBrief()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := "&pax=2&fl=8000&"
+		if tc.want != "" {
+			want = "&pax=2&" + tc.want + "&fl=8000&"
+		}
+
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: %s, want %s", tc.name, got, want)
+		}
 	}
 }
 

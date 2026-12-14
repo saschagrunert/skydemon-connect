@@ -60,6 +60,21 @@ func Aboard(loads []route.Load) (int, bool) {
 	return n, true
 }
 
+// Baggage is what a route's weight and balance, loads, has on its
+// baggage points, in kg, for SimBrief's dispatch page: on the holds the
+// EFB app's Load tells apart by their names, see SeatKind, which an
+// import puts SimBrief's cargo onto, see stow. 0 without one. A load of
+// no kind is neither a seat nor a hold, as for Passengers.
+func Baggage(loads []route.Load) float64 {
+	total := 0.0
+
+	for _, i := range sortSeats(loads).holds {
+		total += loads[i].Amount
+	}
+
+	return total
+}
+
 // pilotRowSlack is how much more than a whole passenger's weight the
 // front row the pilot sits in counts as one more: a second one only from
 // 1.75 passengers' weight, over 138 kg, as a heavy pilot alone, e.g. of

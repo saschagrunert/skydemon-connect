@@ -2,16 +2,19 @@ package routeserver_test
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -98,7 +101,8 @@ func TestSimBriefOpens(t *testing.T) {
 		if rec.Code != http.StatusNoContent || browser.count() != 1 ||
 			!strings.HasPrefix(browser.opened[0], forms.SimBriefURL+"?orig=EDDP&") ||
 			!strings.Contains(browser.opened[0],
-				"&type=DA40&reg=D-EXXX&callsign=DEXXX&pax=1&fl=2000&") {
+				"&type=DA40&reg=D-EXXX&callsign=DEXXX&pax=1&units=KGS&minfob=0.119"+
+					"&minfob_units=wgt&cargo=0.013&fl=2000&") {
 			t.Fatalf("%d, opened %v", rec.Code, browser.opened)
 		}
 
@@ -129,6 +133,110 @@ func TestSimBriefOpens(t *testing.T) {
 			t.Errorf("log:\n%s", out.String())
 		}
 	})
+}
+
+// SimBrief's page gives the route's fuel and baggage in the units of the
+// pilot's latest SimBrief plan, kg without one: the same route opens
+// again at once in the other units, then not.
+func TestSimBriefUnits(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+	var pounds atomic.Bool
+
+	browser := &opener{}
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0),
+		Airports: airports, Open: browser.open, SimBriefPounds: pounds.Load,
+	})
+
+	// 148 L of diesel less 6 L unusable, at 0.84 kg/L, 119.28 kg, or
+	// 263 lb; 12.5 kg of baggage, to the kg 13, or 28 lb.
+	inKg := "&pax=1&units=KGS&minfob=0.119&minfob_units=wgt&cargo=0.013&fl="
+	inLb := "&pax=1&units=LBS&minfob=0.263&minfob_units=wgt&cargo=0.028&fl="
+
+	err := s.OpenSimBrief("the tray")
+	if err != nil || browser.count() != 1 || !strings.Contains(browser.opened[0], inKg) {
+		t.Fatalf("kg: %v, opened %v", err, browser.opened)
+	}
+
+	pounds.Store(true)
+
+	err = s.OpenSimBrief("the tray")
+	if err != nil || browser.count() != 2 || !strings.Contains(browser.opened[1], inLb) {
+		t.Fatalf("lb: %v, opened %v", err, browser.opened)
+	}
+
+	err = s.OpenSimBrief("the tray")
+	if !errors.Is(err, routeserver.ErrJustOpened) {
+		t.Errorf("again: %v", err)
+	}
+}
+
+// A route of so many points that its baggage would make SimBrief's URL
+// too long opens the page without it, which the log says.
+func TestSimBriefWeightsLeftOut(t *testing.T) {
+	t.Parallel()
+
+	// n points a minute apart, and 12.5 kg of baggage.
+	flightPlan := func(n int) string {
+		var legs strings.Builder
+		for i := range n {
+			fmt.Fprintf(&legs, `<RhumbLineRoute To="N%02d%02d00.00 E0110000.00" />`,
+				46+i/60, i%60)
+		}
+
+		return `<DivelementsFlightPlanner><AircraftReference Registration="D-EXXX" />` +
+			`<PrimaryRoute Start="N450000.00 E0110000.00">` + legs.String() +
+			`<WeightBalance><LoadingPoint Name="Pilot" Weight="80.00" />` +
+			`<LoadingPoint Name="Baggage" Weight="12.50" /></WeightBalance>` +
+			`</PrimaryRoute></DivelementsFlightPlanner>`
+	}
+
+	// The fewest points that leave it out, as forms has them.
+	n := 0
+
+	for i := 60; i < 120 && n == 0; i++ {
+		routes, _, err := flightplan.ParseRoutes(strings.NewReader(flightPlan(i)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		p, err := forms.Draft(&routes[0], airports(), nil, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, leftOut, err := p.SimBriefLink()
+		if err == nil && leftOut {
+			n = i
+		}
+	}
+
+	dir := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(dir, "Long.flightplan"), []byte(flightPlan(n)), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out testutil.Buffer
+
+	browser := &opener{}
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Airports: airports,
+		Open: browser.open,
+	})
+
+	err = s.OpenSimBrief("the tray")
+	if n == 0 || err != nil || browser.count() != 1 ||
+		strings.Contains(browser.opened[0], "cargo=") ||
+		!strings.Contains(out.String(), "route: SimBrief's dispatch page: the fuel and the "+
+			"baggage are left out, as the route has too many points for them as well") {
+		t.Errorf("%d points: %v, opened %v, log:\n%s", n, err, browser.opened, out.String())
+	}
 }
 
 // A route without a registration has no VATSIM form, but SimBrief's page,
