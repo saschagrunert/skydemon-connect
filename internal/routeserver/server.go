@@ -259,13 +259,21 @@ type Config struct {
 	// it, see route.Route.GDL90Weather, also while SkyDemon routes are
 	// off: without, it is never told to, and the POST is refused.
 	Weather Weather
+	// FIS is the FIS at lat, lon, an airport's, of code icao, "" for
+	// none, that a GET of FISPath asks for: within ctx, with what it asks
+	// run with app, the context Serve serves with, to its end, also once
+	// ctx is done; an error tells why there is none, which the answer
+	// tells, see FISAnswer. Without, there is none, as SkyDemonConnect
+	// has with SkyDemon routes off.
+	FIS func(app, ctx context.Context, lat, lon float64, icao string) (FISAnswer, error)
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
 	// with whether the cockpit set-up is on, the notices, the sim's
 	// flight, whether its METARs are wanted and the version, and nothing
-	// else is served but the POST to WeatherPath: Dir and the other funcs
-	// go unused, and Setup is only told. OffReason, unless "", is told in
-	// RoutesOffReason's place, e.g. that the Routes folder can't be found.
+	// else is served but the POST to WeatherPath and the GET of FISPath,
+	// with FIS, if any: Dir and the other funcs go unused, and Setup is
+	// only told. OffReason, unless "", is told in RoutesOffReason's
+	// place, e.g. that the Routes folder can't be found.
 	Off       bool
 	OffReason string
 }
@@ -282,8 +290,10 @@ type Server struct {
 	// for a route that only refers to its aircraft.
 	aircraftDir string
 	// host is the address requests must name: Addr, or where Serve
-	// listens. Set before serving, read only after.
+	// listens, and app the context Serve serves with, nil before. Set
+	// before serving, read only after.
 	host string
+	app  context.Context //nolint:containedctx // Serve's, for what outlives an answer
 	// plugin, updating, refused, token, defaultDir, airports, open, flight,
 	// aircraft, importer, answer, withheld, named, setup, off,
 	// simbriefOpened, efbFlight and imported are Config's, fixed;
@@ -309,6 +319,8 @@ type Server struct {
 	weather        Weather
 	weatherPosts   limiter
 	weatherInvalid pacedLog
+	// fis is Config's, fixed.
+	fis func(app, ctx context.Context, lat, lon float64, icao string) (FISAnswer, error)
 	// Config's SimBriefOpened, EFBFlight, Imported, SimBriefPounds,
 	// SimBriefAirframes, Notices, SimFlight and Version.
 	simbriefOpened func(departure, destination string)
@@ -414,6 +426,7 @@ func New(cfg *Config) *Server {
 		named:          cfg.Named,
 		setup:          cfg.Setup,
 		weather:        cfg.Weather,
+		fis:            cfg.FIS,
 		off:            cfg.Off,
 		offReason:      cmp.Or(cfg.OffReason, RoutesOffReason),
 		simbriefOpened: cfg.SimBriefOpened,
@@ -476,7 +489,7 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 // on a new listener. On Windows the processes of other sessions than
 // this one's are refused, see sessionListener.
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
-	s.host = listener.Addr().String()
+	s.host, s.app = listener.Addr().String(), ctx
 	listener = ownSession(listener, s.log)
 
 	srv := s.httpServer()
@@ -556,12 +569,13 @@ func shutdown(ctx context.Context, srv *http.Server) {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// see notFound, and POST /vatsim, /simbrief, /aircraft, /simbrief-import,
-// /simbrief-answer, /cockpit-setup and /weather, see FileHeader; 403 to a
-// web page: see accept. A request with a body, which none has but the
-// POSTs to /aircraft and /weather, gets 400. While SkyDemon routes are
-// off, each but /weather, which isn't of the routes, gets RoutesOffReason
-// instead, see Config.Off.
+// see notFound, GET /fis with a FIS, see FISPath, and POST /vatsim,
+// /simbrief, /aircraft, /simbrief-import, /simbrief-answer,
+// /cockpit-setup and /weather, see FileHeader; 403 to a web page: see
+// accept. A request with a body, which none has but the POSTs to
+// /aircraft and /weather, gets 400. While SkyDemon routes are off, each
+// but /weather and /fis, which aren't of the routes, gets
+// RoutesOffReason instead, see Config.Off.
 // Each answer to a request of the sim's with a nonce carries
 // ProofHeader, but a refusal: see proving and send.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -778,7 +792,7 @@ func (w logWriter) Write(p []byte) (int, error) {
 }
 
 // accept reports whether r asks for the route, and answers it if not,
-// e.g. a POST to /vatsim.
+// e.g. a POST to /vatsim or a GET of FISPath.
 func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 	// A web page that makes the browser ask a name that points to
 	// 127.0.0.1, e.g. by DNS rebinding, gets nothing: the Host header
@@ -791,7 +805,12 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	if r.URL.Path != RoutePath || r.Method != http.MethodGet {
+	switch {
+	case r.URL.Path == FISPath:
+		s.serveFIS(w, r)
+
+		return false
+	case r.URL.Path != RoutePath || r.Method != http.MethodGet:
 		s.serveForm(w, r)
 
 		return false

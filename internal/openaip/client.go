@@ -4,8 +4,9 @@
 // API with the user's own API key for all items of the countries the
 // points are in, told by the sim's airports near them, never for an area
 // or the points themselves, matches the points here, and keeps what it
-// got on disk for an AIRAC cycle. See api.go for what it assumes about
-// the API.
+// got on disk for an AIRAC cycle. It also tells the FIS of an airport,
+// from the FIS sectors of its countries, see Namer.FIS. See api.go for
+// what it assumes about the API.
 package openaip
 
 import (
@@ -44,8 +45,10 @@ var (
 	// errTooManyPages: a country has more than maxPages pages.
 	errTooManyPages = fmt.Errorf("more than %d pages", maxPages)
 	// errTooLarge: a country's items would take more than a cache file
-	// holds, see maxCached.
-	errTooLarge = errors.New("items of more than a cache file holds")
+	// holds, see maxCached; errPageTooBig: one of its pages is larger
+	// than maxBody.
+	errTooLarge   = errors.New("items of more than a cache file holds")
+	errPageTooBig = fmt.Errorf("a page larger than %d MiB", maxBodyMiB)
 	// ErrNoKey: the client has no API key, so asks nothing.
 	ErrNoKey = errors.New("no openAIP API key")
 	// ErrAuth: openAIP refused the key.
@@ -62,8 +65,8 @@ var (
 // ReportingPoints.
 type Endpoint string
 
-// Item is an airport, navaid or reporting point, as kept: the API's
-// answer without what isn't used.
+// Item is an airport, navaid, reporting point or FIS sector, as kept: the
+// API's answer without what isn't used.
 type Item struct {
 	ID   string  `json:"id"`
 	Name string  `json:"name"`
@@ -77,6 +80,9 @@ type Item struct {
 	Type int `json:"type"`
 	// Airports are a reporting point's airports, by their IDs.
 	Airports []string `json:"airports,omitempty"`
+	// Sector is a FIS sector's, nil for any other item; Lat and Lon are
+	// then its first corner's.
+	Sector *Sector `json:"sector,omitempty"`
 }
 
 // itemOverhead is about what an Item takes in a cache file besides its
@@ -88,6 +94,10 @@ func (it *Item) size() int {
 	n := itemOverhead + len(it.ID) + len(it.Name) + len(it.ICAO) + len(it.Identifier)
 	for _, a := range it.Airports {
 		n += len(a) + len(`"",`)
+	}
+
+	if it.Sector != nil {
+		n += it.Sector.size()
 	}
 
 	return n
@@ -164,7 +174,8 @@ func New(key, userAgent string) *Client {
 
 // List is endpoint's items in a country, by its ISO 3166-1 alpha-2 code,
 // of up to maxPages pages, an error with more, or with more than a cache
-// file holds, see maxCached. An answer that isn't all
+// file holds, see maxCached, or of Airspaces more than maxSectors FIS
+// sectors. An answer that isn't all
 // of the list, as the pages had more or fewer items than it counts, or
 // counted them otherwise, or one that has items but none with a name and
 // a position, is an error too: kept, it would stand for the whole country
@@ -214,7 +225,7 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 		}
 	}
 
-	part := got.whole()
+	part := got.whole(endpoint)
 	if part != nil {
 		return nil, fmt.Errorf("openAIP %s of %s: %w", endpoint, country, part)
 	}
@@ -243,13 +254,15 @@ func (p *pages) add(page *listPage, maxSize int) error {
 	return nil
 }
 
-// whole is the error of pages that aren't all of a list, nil for those
-// that are: part of a country would be kept for an AIRAC cycle as all of
-// it.
-func (p *pages) whole() error {
+// whole is the error of pages of endpoint that aren't all of a list, nil
+// for those that are: part of a country would be kept for an AIRAC cycle
+// as all of it. Of Airspaces, more than maxSectors are errTooManySectors.
+func (p *pages) whole(endpoint Endpoint) error {
 	switch {
 	case p.next != 0:
 		return errTooManyPages
+	case endpoint == Airspaces && len(p.items) > maxSectors:
+		return errTooManySectors
 	case p.recount:
 		return fmt.Errorf("%w: its count changed between pages", errIncomplete)
 	case p.total >= 0 && p.raw != p.total:
@@ -363,6 +376,11 @@ func (c *Client) page(
 	}
 
 	b, err := fileio.ReadAtMost(resp.Body, maxBody)
+	if errors.Is(err, fileio.ErrTooBig) {
+		// Too large again at the next try: held back, see heldBackAfter.
+		return listPage{}, errPageTooBig
+	}
+
 	if err != nil {
 		return listPage{}, fmt.Errorf("answer: %w", err)
 	}

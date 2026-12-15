@@ -89,7 +89,8 @@ wiring of the packages below into the tray's run and the console's.
   of a copy that ends at once, or of a crash, closed and opened again
   around an update, and where a panic's stack goes.
 - `internal/nmea`: NMEA 0183 sentences, for `-com`.
-- `internal/openaip`: names the route's points from openAIP.
+- `internal/openaip`: names the route's points from openAIP, and tells an
+  airport's FIS from its FIS sectors.
 - `internal/places`: the places near a position, from the file built
   from GeoNames.
 - `internal/pln`: writes the route as an MSFS `.pln` flight plan.

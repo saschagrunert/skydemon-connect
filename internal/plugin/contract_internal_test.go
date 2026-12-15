@@ -66,6 +66,12 @@ func TestScriptsMatchServer(t *testing.T) {
 		"const target = sentAs(withNonce(url, newNonce()));",
 		"const resp = await fetchWithin(target, options, ms);",
 		"proven(resp, read.bytes, method, targetOf(target))",
+
+		// The FIS of an airport, by its position and code.
+		header("FIS_URL", "http://"+routeserver.Addr+routeserver.FISPath),
+		`"?` + routeserver.LatParam + `=" +`,
+		`"&` + routeserver.LonParam + `=" +`,
+		`"&` + routeserver.ICAOParam + `=" +`,
 	}
 
 	for path, want := range map[string][]string{

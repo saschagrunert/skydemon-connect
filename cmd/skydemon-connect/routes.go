@@ -561,12 +561,19 @@ func routesFolder(c *config, documents func() (string, error)) (string, error) {
 // apart from openAIP's, which go first, and the sim's waypoints', VORs'
 // and NDBs', which go next, by fixes, nil for none. The names kept go
 // with a route's first answer, the others come later, if at all: the
-// routes go out without them meanwhile.
+// routes go out without them meanwhile. openAIP's namer tells the FIS of
+// an airport too, see fisFinder.
 func setNamers(cfg *routeserver.Config, env routeEnv, fixes route.Namer, l *log.Logger) {
 	cfg.Locals = []routeserver.LocalNamer{
 		userwaypoints.NewNamer(flightplan.WaypointsFolder(cfg.Dir), l),
 	}
-	cfg.Namers = []route.Namer{namerOf(env, l), fixes}
+
+	openAIP := namerOf(env, l)
+	cfg.Namers = []route.Namer{openAIP, fixes}
+
+	if f, ok := openAIP.(fisFinder); ok {
+		cfg.FIS = f.FIS
+	}
 
 	if env.towns != nil {
 		if towns := env.towns(l); towns != nil {
@@ -574,6 +581,12 @@ func setNamers(cfg *routeserver.Config, env routeEnv, fixes route.Namer, l *log.
 			cfg.Namers = append(cfg.Namers, towns.namer)
 		}
 	}
+}
+
+// fisFinder is a namer that tells the FIS of an airport too, see
+// routeserver.Config.FIS: liveOpenAIP.
+type fisFinder interface {
+	FIS(app, ctx context.Context, lat, lon float64, icao string) (routeserver.FISAnswer, error)
 }
 
 // namerOf is env's namer of the routes' points, nil for none.

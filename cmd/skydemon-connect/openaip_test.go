@@ -14,6 +14,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
@@ -228,7 +229,12 @@ func TestLiveOpenAIP(t *testing.T) {
 		t.Errorf("without a key: %v, %v, made %d", names, wait, made)
 	}
 
-	err := os.WriteFile(filepath.Join(dir, openAIPKeyFile), []byte(testOpenAIPKey+"\r\n"), 0o600)
+	fis, err := n.FIS(t.Context(), t.Context(), 47.8, 10.3, "")
+	if !errors.Is(err, errNoOpenAIPKey) || fis.MHz != 0 {
+		t.Errorf("FIS without a key: %+v, %v", fis, err)
+	}
+
+	err = os.WriteFile(filepath.Join(dir, openAIPKeyFile), []byte(testOpenAIPKey+"\r\n"), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,11 +250,48 @@ func TestLiveOpenAIP(t *testing.T) {
 		t.Errorf("with a key: kept %v, made %d", kept, made)
 	}
 
-	// Asked again: not made again.
+	// Asked again: not made again. The FIS too is openAIP's namer's,
+	// which tells no country without the sim's airports.
 	n.Near(points)
 
-	if made != 2 {
-		t.Errorf("made %d times", made)
+	_, err = n.FIS(t.Context(), t.Context(), 47.8, 10.3, "")
+	if err == nil || errors.Is(err, errNoOpenAIPKey) || made != 2 {
+		t.Errorf("FIS with a key: %v, made %d", err, made)
+	}
+}
+
+// The FIS of openAIP's namer goes to the route server as its frequency,
+// its name, the station's, and its sector's: of the sectors kept, here,
+// openAIP isn't asked.
+func TestLiveOpenAIPFIS(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	l := testutil.Log(t)
+
+	err := openaip.NewCache(filepath.Join(dir, openAIPCache)).Put(openaip.Airspaces, "DE",
+		[]openaip.Item{{
+			ID: "1", Name: "FIS MUENCHEN", Lat: 47, Lon: 9, Type: 33,
+			Sector: &openaip.Sector{
+				MHz: 126.95, Station: "MUENCHEN INFORMATION",
+				Lower: openaip.Limit{Ft: 0, Datum: openaip.DatumGND},
+				Upper: openaip.Limit{Ft: 13000, Datum: openaip.DatumSTD},
+				Rings: []position.Ring{{{47, 9}, {47, 11}, {49, 11}, {49, 9}}},
+			},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	n := newLiveOpenAIP(func() (*openaip.Namer, bool) {
+		return openAIPNamer(dir, env(testOpenAIPKey), nil, nil, nil, l)
+	}, nil)
+
+	got, err := n.FIS(t.Context(), t.Context(), 47.7987, 10.3397, "EDMK")
+	if err != nil || got != (routeserver.FISAnswer{
+		MHz: 126.95, Name: "MUENCHEN INFORMATION", Sector: "FIS MUENCHEN",
+	}) {
+		t.Errorf("FIS %+v, %v", got, err)
 	}
 }
 

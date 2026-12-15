@@ -227,7 +227,9 @@ their codes. Airports, navaids and reporting points get their names from
 [openAIP](https://www.openaip.net) with an API key of your own, in
 **Settings…**, which asks openAIP for the route's countries only, not
 its area or points; it is off without a key. See
-[Names of the route's points](docs/names.md).
+[Names of the route's points](docs/names.md). The same key gives the
+cockpit set-up the FIS of an airport whose data in MSFS has none, see
+[The FIS of an airport](docs/names.md#the-fis-of-an-airport).
 
 ## More
 
@@ -278,8 +280,8 @@ accounts. It sends only this, for the features you use:
   [tablets and phones](#tablets-and-phones): by default as a broadcast in
   every network the PC is in, or to this PC and the one tablet you set,
   see [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
-- With an openAIP API key of your own, the route's countries, to
-  [openAIP](https://www.openaip.net), see
+- With an openAIP API key of your own, the route's countries, and an
+  airport's for its FIS, to [openAIP](https://www.openaip.net), see
   [Names from openAIP](docs/names.md#names-from-openaip)
 - For a route with towns, the towns' country codes, to
   [GeoNames](https://www.geonames.org), to download its lists of those

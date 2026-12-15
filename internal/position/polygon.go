@@ -1,0 +1,105 @@
+package position
+
+import "math"
+
+// Ring is a ring of a polygon: its corners, each its latitude, then its
+// longitude, in degrees. The last may repeat the first, as GeoJSON's
+// does; it is closed either way.
+type Ring [][2]float64
+
+// MinRing is the fewest corners of a ring: fewer cover nothing.
+const MinRing = 3
+
+// onEdgeDeg is how close to a polygon's edge, in degrees, a position
+// counts as on it, about 10 cm: a corner's position is rounded, so one
+// on an edge may come out a hair off either side.
+const onEdgeDeg = 1e-6
+
+// InPolygon reports whether lat, lon is in the polygon of rings, by the
+// even-odd rule: a ring inside another is a hole, and rings apart are
+// parts of one area, as a GeoJSON MultiPolygon's are. A position on an
+// edge or a corner is in it. Each ring, and lon, are taken by their
+// longitudes as they lie from the ring's first corner, within 180° east
+// or west of it, so that a ring over the antimeridian is one too; a ring
+// wider than that can't be.
+func InPolygon(lat, lon float64, rings []Ring) bool {
+	inside := false
+
+	for _, ring := range rings {
+		n := len(ring)
+		if n < MinRing {
+			continue
+		}
+
+		lon0 := ring[0][1]
+		pointLon := lon0 + Norm180(lon-lon0)
+
+		for i := range n {
+			aLat, aLon := ring[i][0], lon0+Norm180(ring[i][1]-lon0)
+			j := (i + 1) % n
+			bLat, bLon := ring[j][0], lon0+Norm180(ring[j][1]-lon0)
+
+			if onSegment(lat, pointLon, aLat, aLon, bLat, bLon) {
+				return true
+			}
+
+			// The edge crosses the parallel of lat, east of the position:
+			// each crossing flips in and out. A corner on the parallel
+			// counts for the edge above it only, so that it counts once.
+			if (aLat > lat) != (bLat > lat) &&
+				pointLon < aLon+(lat-aLat)*(bLon-aLon)/(bLat-aLat) {
+				inside = !inside
+			}
+		}
+	}
+
+	return inside
+}
+
+// onSegment reports whether lat, lon is within onEdgeDeg of the edge from
+// a to b.
+func onSegment(lat, lon, aLat, aLon, bLat, bLon float64) bool {
+	dLat, dLon := bLat-aLat, bLon-aLon
+
+	t := 0.0
+	if l := dLat*dLat + dLon*dLon; l > 0 {
+		t = math.Max(0, math.Min(1, ((lat-aLat)*dLat+(lon-aLon)*dLon)/l))
+	}
+
+	return math.Hypot(lat-(aLat+t*dLat), lon-(aLon+t*dLon)) <= onEdgeDeg
+}
+
+// AreaKm2 is about how many square kilometres the polygon of rings
+// covers, as InPolygon takes them: each ring's area, by the shoelace
+// formula on a plane its first corner's latitude scales, the holes' and
+// the outer rings' alike. Enough to tell a small polygon from a larger
+// one, not to measure either.
+func AreaKm2(rings []Ring) float64 {
+	const (
+		kmPerDeg = earthRadius / DegPerRad / 1000
+		half     = 0.5
+	)
+
+	area := 0.0
+
+	for _, ring := range rings {
+		n := len(ring)
+		if n < MinRing {
+			continue
+		}
+
+		lon0 := ring[0][1]
+		scale := math.Cos(ring[0][0] / DegPerRad)
+		twice := 0.0
+
+		for i := range n {
+			j := (i + 1) % n
+			x1, x2 := Norm180(ring[i][1]-lon0)*scale, Norm180(ring[j][1]-lon0)*scale
+			twice += x1*ring[j][0] - x2*ring[i][0]
+		}
+
+		area += math.Abs(twice) * half
+	}
+
+	return area * kmPerDeg * kmPerDeg
+}

@@ -50,7 +50,7 @@ func (f *fakeLister) Backoff() time.Duration {
 	return f.backoff
 }
 
-func (f *fakeLister) List(_ context.Context, endpoint Endpoint, country string) ([]Item, error) {
+func (f *fakeLister) List(ctx context.Context, endpoint Endpoint, country string) ([]Item, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -59,6 +59,11 @@ func (f *fakeLister) List(_ context.Context, endpoint Endpoint, country string) 
 
 	if f.onList != nil {
 		f.onList()
+	}
+
+	// As a request would, done with ctx.
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("list: %w", ctx.Err())
 	}
 
 	if f.err != nil {
@@ -96,7 +101,8 @@ func testNamer(lister lister, cache *Cache, l *log.Logger) *Namer {
 	return &Namer{
 		client: lister, cache: cache, log: l, airports: testAirports,
 		now:      func() time.Time { return cache.now() },
-		heldBack: map[need]time.Time{},
+		heldBack: map[need]time.Time{}, fetching: map[need]*fetched{},
+		memos: map[need]memo{},
 	}
 }
 

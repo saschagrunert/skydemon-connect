@@ -31,10 +31,14 @@ const (
 	// errors and logs. It is never sent that way.
 	keyHeader = "X-Openaip-Api-Key"
 	// pageLimit is the spec's limit, which it says usually defaults to
-	// 1000.
-	pageLimit = 1000
+	// 1000; sectorPageLimit is the airspaces', fewer, as each has a
+	// polygon of up to thousands of corners, e.g. 1122 of a German FIS
+	// sector (3P strata's recorded answer).
+	pageLimit       = 1000
+	sectorPageLimit = 100
 	// maxBody bounds a page: 1000 items take a few hundred KiB.
-	maxBody = 16 << 20
+	maxBody    = maxBodyMiB << 20
+	maxBodyMiB = 16
 	// maxID bounds an item's ID, and an airport's of a reporting point:
 	// openAIP's are 24 hex digits. maxCode bounds an ICAO code or a
 	// navaid's identifier, which have up to 5 characters, and
@@ -46,11 +50,17 @@ const (
 	maxAirports = 16
 )
 
+// fisSectorType is the spec's airspace type of a FIS sector; 10 is an
+// FIR's, which isn't asked for.
+const fisSectorType = 33
+
 // Endpoints of the Core API, the spec's paths without their slash.
 const (
 	Airports        Endpoint = "airports"
 	Navaids         Endpoint = "navaids"
 	ReportingPoints Endpoint = "reporting-points"
+	// Airspaces are asked for as FIS sectors only, see listURL.
+	Airspaces Endpoint = "airspaces"
 )
 
 // fieldsOf are the spec's names of what is used of endpoint's items, see
@@ -63,9 +73,20 @@ func fieldsOf(endpoint Endpoint) string {
 		return "_id,name,identifier,type,geometry"
 	case ReportingPoints:
 		return "_id,name,airports,geometry"
+	case Airspaces:
+		return "_id,name,type,frequencies,lowerLimit,upperLimit,geometry"
 	}
 
 	return "_id,name,geometry"
+}
+
+// limitOf is the items asked for of endpoint's page.
+func limitOf(endpoint Endpoint) int {
+	if endpoint == Airspaces {
+		return sectorPageLimit
+	}
+
+	return pageLimit
 }
 
 // listURL is the URL of one page of endpoint's items in a country, by
@@ -76,12 +97,21 @@ func fieldsOf(endpoint Endpoint) string {
 // 2026 (its issue #483), and a request with bbox is CONFIRMED to get
 // Cloudflare's HTML 403, with any key. Points are matched here instead,
 // against all of their countries' items.
+//
+// Airspaces are asked for of the type of a FIS sector, fisSectorType:
+// the SPEC's type is an array, one value of which a query of the form it
+// takes by default, type=33, is; UNCONFIRMED that openAIP filters by it,
+// so the items of other types are left out here too, see apiItem.item.
 func listURL(base string, endpoint Endpoint, country string, page int) string {
 	query := url.Values{}
 	query.Set("page", strconv.Itoa(page))
-	query.Set("limit", strconv.Itoa(pageLimit))
+	query.Set("limit", strconv.Itoa(limitOf(endpoint)))
 	query.Set("fields", fieldsOf(endpoint))
 	query.Set("country", country)
+
+	if endpoint == Airspaces {
+		query.Set("type", strconv.Itoa(fisSectorType))
+	}
 
 	return strings.TrimRight(base, "/") + "/" + string(endpoint) + "?" + query.Encode()
 }
@@ -101,7 +131,7 @@ type apiPage struct {
 	TotalCount *int       `json:"totalCount"`
 }
 
-// apiItem is an airport, navaid or reporting point of a page.
+// apiItem is an airport, navaid, reporting point or airspace of a page.
 //
 // CONFIRMED: _id, name and geometry, a GeoJSON Point, longitude first;
 // an airport's icaoCode, absent for a strip; a navaid's identifier and
@@ -109,18 +139,49 @@ type apiPage struct {
 // and a reporting point's airports, their IDs, taken also as objects
 // with an _id, should openAIP ever expand them. A field gone missing, by
 // another name, makes no error: see Namer.checkFields.
+//
+// An airspace's type is the SPEC's number, 33 a FIS sector's. Its
+// frequencies, lowerLimit and upperLimit and its geometry, a GeoJSON
+// Polygon, are 3P: of strata's recorded answer of openAIP's and
+// enrouteServer's openAIP2.py; a MultiPolygon is UNCONFIRMED, taken as
+// its polygons' rings. See apiItem.sector.
 type apiItem struct {
-	ID         string            `json:"_id"`
-	Name       string            `json:"name"`
-	ICAOCode   string            `json:"icaoCode"`
-	Identifier string            `json:"identifier"`
-	Type       int               `json:"type"`
-	Airports   []json.RawMessage `json:"airports"`
-	Geometry   struct {
+	ID          string            `json:"_id"`
+	Name        string            `json:"name"`
+	ICAOCode    string            `json:"icaoCode"`
+	Identifier  string            `json:"identifier"`
+	Type        int               `json:"type"`
+	Airports    []json.RawMessage `json:"airports"`
+	Frequencies []apiFrequency    `json:"frequencies"`
+	LowerLimit  *apiLimit         `json:"lowerLimit"`
+	UpperLimit  *apiLimit         `json:"upperLimit"`
+	Geometry    struct {
 		Type string `json:"type"`
-		// Coordinates are GeoJSON's: longitude first.
-		Coordinates []float64 `json:"coordinates"`
+		// Coordinates are GeoJSON's, longitude first: a Point's
+		// position, a Polygon's rings of them, a MultiPolygon's
+		// polygons; decoded by Type, see point and rings.
+		Coordinates json.RawMessage `json:"coordinates"`
 	} `json:"geometry"`
+}
+
+// apiFrequency is a frequency of an airspace, 3P: its value, a text in
+// MHz, e.g. "126.950", unit 2, or in kHz, unit 1, also taken as a number
+// (UNCONFIRMED); its name, e.g. "LANGEN INFORMATION", and whether it is
+// the airspace's primary one.
+type apiFrequency struct {
+	Value   json.RawMessage `json:"value"`
+	Unit    *int            `json:"unit"`
+	Name    string          `json:"name"`
+	Primary bool            `json:"primary"`
+}
+
+// apiLimit is an airspace's lower or upper limit, 3P: its value, in the
+// unit, 0 metres, 1 feet, 6 a flight level, above the referenceDatum, 0
+// GND, 1 MSL, 2 STD.
+type apiLimit struct {
+	Value          float64 `json:"value"`
+	Unit           int     `json:"unit"`
+	ReferenceDatum int     `json:"referenceDatum"`
 }
 
 // Errors of an answer that isn't all of a list.
@@ -215,11 +276,27 @@ func onGlobe(c []float64) bool {
 // have, see maxID.
 func (a *apiItem) sized() bool { return len(a.ID) <= maxID && len(a.Airports) <= maxAirports }
 
+// point is a's position, GeoJSON's coordinates of a Point, longitude
+// first; nil for none.
+func (a *apiItem) point() []float64 {
+	var c []float64
+	if json.Unmarshal(a.Geometry.Coordinates, &c) != nil {
+		return nil
+	}
+
+	return c
+}
+
 // item is a as kept, and whether it has a name and a position, and
 // fields of the sizes openAIP's have, see maxID: its name Clean, its
-// codes on one line.
+// codes on one line. An airspace, of a Polygon or MultiPolygon, is a FIS
+// sector's, see sector.
 func (a *apiItem) item() (Item, bool) {
-	c := a.Geometry.Coordinates
+	if a.Geometry.Type == geoPolygon || a.Geometry.Type == geoMultiPolygon {
+		return a.sector()
+	}
+
+	c := a.point()
 	name := ident.Clean(a.Name)
 
 	if name == "" || !a.sized() || !onGlobe(c) {

@@ -7,8 +7,8 @@
  * avionics framework's FSComponent makes elements, its Subject tells its
  * subscribers, SimVar answers with the values of the state shown, and
  * MagVar gives one variation everywhere. Nothing asks SkyDemonConnect:
- * the app's Sender never starts, and each state sets what a poll would
- * have, see states.js.
+ * the app's Sender never starts, each state sets what a poll would
+ * have, see states.js, and its cockpit set-up has no FIS of openAIP's.
  */
 "use strict";
 
@@ -161,6 +161,7 @@
     const Sender = get("Sender");
     const View = get("SkyDemonConnectView");
     const sender = new Sender({}, notifications);
+    sender.setup.fisAt = () => Promise.resolve(null);
     const view = new View({ sender });
     const root = view.render();
     document.body.appendChild(root);

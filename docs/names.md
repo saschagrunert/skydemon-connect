@@ -26,7 +26,8 @@ See also [SkyDemon routes](routes.md), the [README](../README.md) and the
 
 - [How points are matched and named](#how-points-are-matched-and-named)
 - [Which name goes where](#which-name-goes-where)
-- [Names from openAIP](#names-from-openaip)
+- [Names from openAIP](#names-from-openaip):
+  [the FIS of an airport](#the-fis-of-an-airport)
 - [Names from the sim's navigation data](#names-from-the-sims-navigation-data)
 - [Town names from GeoNames](#town-names-from-geonames):
   [the countries' places](#the-countries-places)
@@ -260,9 +261,11 @@ a minute later at the earliest, else after 5 minutes.
 
 What is sent: only with a key, SkyDemonConnect asks openAIP's server
 `api.core.openaip.net` for all airports, navaids and reporting points of
-each country the route's points are in, by its two-letter code, e.g. `DE`,
-never for an area or the points themselves, with your key, which ties the
-requests to your openAIP account. The key goes to openAIP only, in a
+each country the route's points are in, and for the FIS sectors of the
+country of an airport the cockpit set-up asks the FIS of, see
+[The FIS of an airport](#the-fis-of-an-airport), by its two-letter code,
+e.g. `DE`, never for an area or the points themselves, with your key,
+which ties the requests to your openAIP account. The key goes to openAIP only, in a
 header, and SkyDemonConnect never logs it or writes it anywhere.
 
 openAIP's answers are kept in `%LOCALAPPDATA%\SkyDemonConnect\openaip`,
@@ -277,7 +280,8 @@ days ago are deleted when SkyDemonConnect starts, as are files left over
 for a day from a write that broke off. An answer that can't be written,
 e.g. to a full disk, is kept in memory while the route needs it, and not
 asked for again meanwhile. A kind of a country of more than 50 pages of
-openAIP's, 50000 items, or whose items all lack a name or a position, is
+openAIP's, 50000 items, of a page larger than 16 MiB, or whose items all
+lack a name or a position, is
 used as kept and asked for again a day later, also for the same route,
 noted while SkyDemonConnect runs only. SkyDemonConnect asks at most once
 a second. When a request for a page fails, the next try within an hour
@@ -296,6 +300,60 @@ The names are openAIP's data, © openAIP,
 non-commercial use, with attribution. SkyDemonConnect ships none of it:
 each user fetches it with their own key. SkyDemonConnect is not
 affiliated with openAIP.
+
+### The FIS of an airport
+
+Where MSFS's data has no FIS of an airport, e.g. EDMK's only frequency is
+its Radio, Kempten Radio, the
+[cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) of the
+EFB app or the route plugin asks SkyDemonConnect for openAIP's, with the
+same key: for the departure where the FIS would go on COM1's standby,
+e.g. "COM1 standby FIS 126.950: MUENCHEN INFORMATION, of openAIP
+(www.openaip.net), CC BY-NC 4.0", and for an
+[arrival](efb.md#arrival-presets) where the destination has nothing else
+to call, e.g. "COM1 standby FIS 126.950 of openAIP (www.openaip.net, CC
+BY-NC 4.0)". It asks by the airport's position and code, on this PC
+only, and waits for the answer for up to 8 seconds; SkyDemonConnect
+answers the sim's pages only, not a web page in a browser. The FIS of
+MSFS's data always goes first, but one on COM1's active frequency, e.g.
+a UK field's own AFIS named `INFORMATION`, which doesn't count.
+
+SkyDemonConnect tells the airport's countries by its ICAO code and by
+the sim's airports near it, as for the names, and asks openAIP for all
+FIS sectors of each, its airspaces of type 33, never for the airport's
+position. Of those whose polygon holds the airport and that reach down
+to GND, or to at most 1000 ft above it or 3000 ft above the sea, it
+takes the one of the lowest lower limit, of several the smallest, and
+its primary frequency, else its first a COM radio tunes, from 118.000
+to 136.975 MHz in 25 kHz or 8.33 kHz channels. Its name is the
+frequency's, e.g. `MUENCHEN INFORMATION`, else the sector's. A sector's
+polygon of more than 4000 corners is thinned out to about that many, and
+a country of more than 500 sectors is held back for a day, as one too
+large to keep.
+
+The sectors are kept as the names are, in the same folder as
+`airspaces_DE.json.gz`, and asked for again after 28 days. A country
+not kept is asked for as the set-up asks; one whose answer doesn't come
+within 5 seconds comes for the next time, and the set-up goes on
+without it. Without a cache folder, or where its file can't be written,
+those fetched are kept in memory while SkyDemonConnect runs. A request
+that failed isn't sent again for 5 minutes, or for as long as openAIP
+holds SkyDemonConnect back, see above, which the log and the set-up's
+console say, e.g. `openAIP's FIS sectors of DE couldn't be fetched;
+asking again in 5m0s`. Without a key, with SkyDemon routes off,
+without an answer, or with no sector over the airport, there is no FIS
+of openAIP's, and the set-up goes on as without one. With a key, the log
+says what it found, with openAIP's credit, e.g.
+`route: FIS of EDMK (47.8190, 10.3510) from openAIP (www.openaip.net): MUENCHEN INFORMATION 126.950, of its FIS sector "FIS MUENCHEN", GND to FL 100`,
+or why there is none, once each as it changes, see
+[Troubleshooting](troubleshooting.md#the-cockpit-set-up-in-the-log);
+without a key it says nothing of the FIS, and `route: names from openAIP
+off` tells why, and with the routes off openAIP isn't asked at all.
+
+The FIS sectors are openAIP's data too, © openAIP,
+[www.openaip.net](https://www.openaip.net), under the same licence,
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), which
+the set-up's and the arrival's lines credit.
 
 ## Names from the sim's navigation data
 

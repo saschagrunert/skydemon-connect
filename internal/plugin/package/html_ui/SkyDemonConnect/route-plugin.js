@@ -55,6 +55,11 @@
   const DOWN_POLLS = 3;
   // A request SkyDemonConnect doesn't answer fails after this.
   const FETCH_MS = 10000;
+  // Where SkyDemonConnect tells openAIP's FIS at an airport whose data in
+  // the sim has none, see openaipFis, and how long the cockpit set-up
+  // waits for it at most: SkyDemonConnect answers within 5 s.
+  const FIS_URL = "http://127.0.0.1:49080/fis";
+  const FIS_MS = 8000;
   const METERS_PER_NM = 1852;
   const METERS_PER_FT = 0.3048;
   const EARTH_RADIUS_M = 6371008.8;
@@ -6038,8 +6043,10 @@
    * had no record of the fuel and payload, see CockpitSetup.loads;
    * turned, its set-up's why tells of the turnaround it sets up in, see
    * turnaroundWhy; tapped, sent with a tap on Send, see anew;
-   * afterAirport, a route's after a set-up of the airport alone, see set.
-   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean, turned?: boolean, tapped?: boolean, afterAirport?: boolean }} SetupFor
+   * afterAirport, a route's after a set-up of the airport alone, see set;
+   * fis, the departure's FIS of openAIP's, see CockpitSetup.withFis,
+   * null for none.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean, turned?: boolean, tapped?: boolean, afterAirport?: boolean, fis?: { mhz: number, what: string, part: string, name: string, from: string } | null }} SetupFor
    */
 
   /**
@@ -6145,6 +6152,8 @@
      */
     constructor(facLoader) {
       this.facLoader = facLoader || (() => null);
+      // fisAt: openAIP's FIS at an airport, see openaipFis, a test's.
+      this.fisAt = openaipFis;
       // on: the switch, as SkyDemonConnect's last answer had it. The
       // rest is the flight's, see reset, set here too for their types.
       this.on = true;
@@ -8049,11 +8058,41 @@
      * the lookup as the route came may have found none as the sim still
      * loaded the flight. How it was found is logged; without, why not is
      * in noDeparture, for the line of the COM radios. At most
-     * SETUP_LOOKUP_MS, without a facility loader not at all. Never fails.
+     * SETUP_LOOKUP_MS, without a facility loader not at all. With the
+     * departure's FIS of openAIP's, see withFis. Never fails.
      * @param {SetupFor} w
      * @returns {Promise<SetupFor>}
      */
     async withDeparture(w) {
+      return this.withFis(await this.departureAgain(w));
+    }
+
+    /**
+     * w, with fis, its departure's FIS of openAIP's, see openaipFis,
+     * where it would go on COM1's standby, see wantsOpenaipFis, of an
+     * aircraft with a COM1, null for none; else, or with fis asked for
+     * already, w as it is. At most FIS_MS. Never fails.
+     * @param {SetupFor} w
+     * @returns {Promise<SetupFor>}
+     */
+    async withFis(w) {
+      if (
+        !w.departure ||
+        w.fis !== undefined ||
+        !SimVar.GetSimVarValue("COM AVAILABLE:1", "bool") ||
+        !wantsOpenaipFis(w.departure, !!w.route.vfr)
+      ) {
+        return w;
+      }
+      return Object.assign({}, w, { fis: await this.fisAt(w.departure) });
+    }
+
+    /**
+     * withDeparture, without the FIS.
+     * @param {SetupFor} w
+     * @returns {Promise<SetupFor>}
+     */
+    async departureAgain(w) {
       const p = w.route.points[0];
       if (w.departure || !p || !p.aerodrome) {
         return w;
@@ -8689,7 +8728,9 @@
      * once a destination in a flight, see arrivals: a route saved again
      * in flight with another destination presets it in turn. The
      * destination is looked up as the departure is, by its code, then by
-     * a search, see airportAgain; none found, nothing is preset. One that
+     * a search, see airportAgain; none found, nothing is preset. Where
+     * its data in the sim has nothing to call, nor a FIS, openAIP's FIS
+     * is asked for, see openaipFis. One that
      * didn't get to set, as the switch was turned off, the aircraft
      * landed, the flight was left or a newer route came meanwhile, see
      * arrivalFor, tries again with a later poll, and so does one whose
@@ -8781,6 +8822,13 @@
         }
         const name = ident(found.fac);
         console.log(what + frequencyList(found.fac));
+        // openAIP's FIS only where the airport has none of its own, nor
+        // another to call, see arrivalCall.
+        const fis =
+          SimVar.GetSimVarValue("COM AVAILABLE:1", "bool") &&
+          !arrivalCall(found.fac, null)
+            ? await this.fisAt(found.fac)
+            : null;
         const qnh = metarQnh(await destinationMetar(loader, found.fac));
         // The lookups may have taken a while.
         if (!live()) {
@@ -8794,7 +8842,7 @@
         const steps = [];
         /** @type {string[]} */
         const skipped = [];
-        const items = arrivalSteps(found.fac, steps, skipped, now);
+        const items = arrivalSteps(found.fac, steps, skipped, now, fis);
         const tuned = /** @type {ArrivalTuned[]} */ (
           items.map((i) => i.tuned).filter(Boolean)
         );
@@ -9863,13 +9911,19 @@
     if (!airport) {
       return;
     }
-    const calls = departureCalls(airport, !!w.route.vfr);
+    const calls = departureCalls(airport, !!w.route.vfr, w.fis || null);
     // A FIS or the field's FSS by its name, e.g. "EPZG's POZNAN
-    // INFORMATION, of the sim's airport data".
-    const named = (/** @type {{ name: string }} */ f) =>
-      f.name
+    // INFORMATION, of the sim's airport data", or openAIP's FIS, with
+    // openAIP's credit, e.g. "MUENCHEN INFORMATION, of openAIP
+    // (www.openaip.net), CC BY-NC 4.0".
+    const named = (/** @type {{ name: string, from?: string }} */ f) => {
+      if (f.from === OPENAIP) {
+        return (f.name ? f.name + ", " : "") + OPENAIP_CREDIT;
+      }
+      return f.name
         ? ident(airport) + "'s " + f.name + ", of the sim's airport data"
         : of;
+    };
     if (!has(1)) {
       skipped.push("COM1 not set: no COM1");
     } else if (!calls) {
@@ -9930,6 +9984,85 @@
           (tower || fisNamed(airport, f) || fssRank(airport, f) === 0),
       )
       .map((f) => ({ mhz: f.mhz, what: "FIS", part: "", name: f.name.trim() }));
+  }
+
+  // Where a FIS came from that isn't of the sim's airport data, see
+  // openaipFis, and how a line says it, with openAIP's credit, as the
+  // pilot log's names have it, and an arrival's, as one of its parts.
+  const OPENAIP = "openAIP";
+  const OPENAIP_CREDIT = "of openAIP (www.openaip.net), CC BY-NC 4.0";
+  const OPENAIP_PART = "of openAIP (www.openaip.net, CC BY-NC 4.0)";
+
+  /**
+   * The FIS of openAIP's at airport, the sim's facility, as
+   * SkyDemonConnect tells it, see FIS_URL, by the airport's position and
+   * code: { mhz, what, part, name, from }, what "FIS", part "", name the
+   * FIS's, e.g. "MUENCHEN INFORMATION", else its sector's, from OPENAIP;
+   * null without one, as with openAIP off or without a key in
+   * SkyDemonConnect, without an answer within FIS_MS, or one that isn't
+   * SkyDemonConnect's, as from an older one: logged, with why.
+   * Never fails.
+   * @param {any} airport
+   * @returns {Promise<{ mhz: number, what: string, part: string, name: string, from: string } | null>}
+   */
+  async function openaipFis(airport) {
+    const code = ident(airport);
+    const what = "[SkyDemonConnect] FIS of " + code + " of openAIP: ";
+    const lat = Number(airport.lat);
+    const lon = Number(airport.lon);
+    if (!isFinite(lat) || !isFinite(lon)) {
+      return null;
+    }
+    try {
+      const asked = await fetchProven(
+        FIS_URL +
+          "?lat=" +
+          lat.toFixed(5) +
+          "&lon=" +
+          lon.toFixed(5) +
+          "&icao=" +
+          queryValue(code),
+        undefined,
+        FIS_MS,
+      );
+      if (!asked.proven || !asked.resp.ok) {
+        console.log(
+          what +
+            "none, HTTP " +
+            asked.resp.status +
+            (asked.proven ? "" : " without SkyDemonConnect's proof"),
+        );
+        return null;
+      }
+      const v = JSON.parse(asked.body) || {};
+      const mhz = Number(v.mhz);
+      if (!(mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ)) {
+        console.log(what + "none, " + (textOf(v.reason) || "none told"));
+        return null;
+      }
+      const name = (textOf(v.name) || textOf(v.sector)).trim();
+      console.log(what + comText(mhz) + (name ? " " + name : ""));
+      return { mhz, what: "FIS", part: "", name, from: OPENAIP };
+    } catch (e) {
+      console.log(what + "none, " + errorText(e));
+      return null;
+    }
+  }
+
+  /**
+   * Whether a FIS of openAIP's would go on COM1's standby at airport, see
+   * departureCalls, of a VFR route, vfr: at one whose own data in the
+   * sim has no FIS but on COM1's active, see fisFrequencies, where it
+   * would be the next called once out of the zone, so that it is asked
+   * for only then.
+   * @param {any} airport
+   * @param {boolean} vfr
+   */
+  function wantsOpenaipFis(airport, vfr) {
+    // A stand-in of no frequency, which none is the same as.
+    const probe = { mhz: NaN, what: "FIS", part: "", name: "", from: OPENAIP };
+    const calls = departureCalls(airport, vfr, probe);
+    return !!calls && calls.standby === probe;
   }
 
   // The words of a station's name that tell its kind, not its place, see
@@ -10228,15 +10361,19 @@
    * Approach, its Departure radar and its Center, else of its Departure
    * radar, its Approach, its Center and its FIS, then of its CTAF, then
    * of its Unicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS,
-   * for the area beyond it; null without. An Apron, as at EDDM or EDDB,
-   * is a Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by
-   * whole words, but not also Ground, e.g. "GROUND/APRON", which is the
-   * Ground: called before the Ground, as it hands over to it. A US
+   * for the area beyond it; null without. Its FIS is openaip, of
+   * openAIP's, see openaipFis, where its own data in the sim has none, as
+   * at EDMK, whose FSS KEMPTEN is its Radio, or none but on the active's
+   * frequency, null without. An Apron, as
+   * at EDDM or EDDB, is a Ground the sim names so, e.g. "APRON" or
+   * "MUNCHEN APRON", by whole words, but not also Ground, e.g.
+   * "GROUND/APRON", which is the Ground: called before the Ground, as it
+   * hands over to it. A US
    * "RAMP" isn't one: ramp control is the airport's, not ATC's, and
    * rarely a GA pilot's first call.
    */
-  function departureCalls(airport, vfr) {
-    /** @type {(kinds: [number, string, string?][]) => { mhz: number, what: string, part: string, name: string } | undefined} */
+  function departureCalls(airport, vfr, openaip) {
+    /** @type {(kinds: [number, string, string?][]) => { mhz: number, what: string, part: string, name: string, from?: string } | undefined} */
     const first = (kinds) =>
       kinds
         .map(([type, what, part]) => ({
@@ -10311,7 +10448,12 @@
       const dep = first([[FREQUENCY.Departure, "Departure"]]);
       const app = first([[FREQUENCY.Approach, "Approach"]]);
       const center = first([[FREQUENCY.Center, "Center"]]);
-      const fis = fisFrequencies(airport);
+      // The sim's FIS on the active's frequency, e.g. a UK AFIS named
+      // INFORMATION, isn't one to go on standby.
+      const own = fisFrequencies(airport).filter(
+        (f) => !sameComFrequency(f.mhz, active.mhz),
+      );
+      const fis = own.length > 0 ? own : openaip ? [openaip] : [];
       for (const after of (vfr
         ? [...fis, app, dep, center]
         : [dep, app, center, ...fis]
@@ -10944,19 +11086,22 @@
    * e.g. the ATIS on COM1's with the Approach on COM2's, else it is
    * left out, which skipped says. Returns the arrival's parts, COM1's
    * call first, each a step, pushed to steps, or tuned; a step's line is
-   * the arrival's part of it, e.g. "COM1 standby Approach 120.855".
+   * the arrival's part of it, e.g. "COM1 standby Approach 120.855". The
+   * call is openaip, openAIP's FIS, see openaipFis, where the airport's
+   * data in the sim has neither a call nor a FIS, null without.
    * @param {any} airport
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
    * @param {Record<string, number>} now
+   * @param {{ mhz: number } | null} [openaip]
    * @returns {{ step?: SetupStep, tuned?: ArrivalTuned }[]}
    */
-  function arrivalSteps(airport, steps, skipped, now) {
+  function arrivalSteps(airport, steps, skipped, now, openaip) {
     const has = (/** @type {number} */ n) =>
       !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
-    /** @type {{ n: number, f: { mhz: number, what: string, part: string } }[]} */
+    /** @type {{ n: number, f: { mhz: number, what: string, part: string, of?: string } }[]} */
     const wants = [];
-    const call = arrivalCall(airport);
+    const call = arrivalCall(airport, openaip || null);
     const atis = arrivalAtis(airport);
     // Both, also for a radio the aircraft lacks, as a standby that holds
     // either stays; the ATIS once, where it is the call's frequency too.
@@ -10967,7 +11112,7 @@
       skipped.push("COM1 standby not preset: no COM1");
     } else if (!call) {
       skipped.push(
-        "COM1 standby not preset: no Approach, Tower, CTAF or Unicom in the sim's airport data",
+        "COM1 standby not preset: no Approach, Tower, CTAF, Unicom or FIS in the sim's airport data, nor openAIP's FIS",
       );
     } else {
       wants.push({ n: 1, f: call });
@@ -10995,6 +11140,8 @@
     /** @type {{ step?: SetupStep, tuned?: ArrivalTuned }[]} */
     const items = [];
     for (const { n, f } of wants) {
+      // A FIS's lines say where it came from, with openAIP's credit.
+      const from = f.of ? " " + f.of : "";
       const on = comTuned(f.mhz, now, has);
       if (on) {
         // As the radio shows it, where that differs, e.g. a 25 kHz
@@ -11009,6 +11156,7 @@
               f.what +
               " " +
               comText(f.mhz) +
+              from +
               " on " +
               on.radio +
               " already" +
@@ -11030,6 +11178,7 @@
             f.what +
             " " +
             comText(f.mhz) +
+            from +
             ": it holds the " +
             held.what +
             " " +
@@ -11052,7 +11201,7 @@
         keeper: "radio",
         what,
         text: comText,
-        line: what,
+        line: what + from,
         notTaken: what + " not taken by this aircraft",
       };
       steps.push(step);
@@ -11100,10 +11249,15 @@
    * standby: its Approach, the arrival radar, else its Tower, else its
    * CTAF, else its Unicom, the first of its kind of airportFrequencies,
    * else, or where each of those is another's FIS, its FSS named after
-   * it, its "Radio", see fieldFss: { mhz, what, part }, what as the lines
-   * say it, part as the MFD's line does; null without.
+   * it, its "Radio", see fieldFss, else its FIS, see fisFrequencies, the
+   * first, else openaip, openAIP's, see openaipFis, null for none:
+   * { mhz, what, part, of }, what as the lines say it, part as the MFD's
+   * line does, of, of a FIS, where it came from, as its line says it,
+   * e.g. "of the sim's airport data"; null without.
+   * @param {any} airport
+   * @param {{ mhz: number } | null} [openaip]
    */
-  function arrivalCall(airport) {
+  function arrivalCall(airport, openaip) {
     const fss = fieldFss(airport);
     for (const [type, what, part] of [
       [FREQUENCY.Approach, "Approach", "APP"],
@@ -11120,7 +11274,21 @@
         return { mhz, what: String(what), part: String(part) };
       }
     }
-    return fss ? { mhz: fss.mhz, what: "Radio", part: "RADIO" } : null;
+    if (fss) {
+      return { mhz: fss.mhz, what: "Radio", part: "RADIO" };
+    }
+    const own = fisFrequencies(airport)[0];
+    if (own) {
+      return {
+        mhz: own.mhz,
+        what: "FIS",
+        part: "FIS",
+        of: "of the sim's airport data",
+      };
+    }
+    return openaip
+      ? { mhz: openaip.mhz, what: "FIS", part: "FIS", of: OPENAIP_PART }
+      : null;
   }
 
   /**

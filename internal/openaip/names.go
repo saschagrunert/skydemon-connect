@@ -34,8 +34,9 @@ const (
 	// on a reporting point gets its name.
 	unknownM = 100
 	// heldBackFor is how long a country of more than maxPages pages, of
-	// items too large to keep, or one whose items are all left out, isn't
-	// asked for again: it would be the same again soon.
+	// items too large to keep, of a page too large to read, or one whose
+	// items are all left out, isn't asked for again: it would be the same
+	// again soon.
 	heldBackFor = 24 * time.Hour
 	// incompleteFor is how long a country whose answer wasn't all of the
 	// list isn't asked for again: as long as the pages of a failed request
@@ -167,6 +168,12 @@ type Namer struct {
 	// heldBack is until when a country's items of an endpoint aren't
 	// asked for, see fetch.
 	heldBack map[need]time.Time
+	// fetching are the countries' FIS sectors being fetched, see
+	// sectors, memos those fetched that the cache may not keep, see memo,
+	// and lastFIS is what FIS logged last.
+	fetching map[need]*fetched
+	memos    map[need]memo
+	lastFIS  string
 }
 
 // NewNamer returns a namer that asks c, keeping countries' items in cache,
@@ -174,7 +181,8 @@ type Namer struct {
 func NewNamer(c *Client, cache *Cache, airports func() []position.Airport, l *log.Logger) *Namer {
 	return &Namer{
 		client: c, cache: cache, log: l, airports: airports, now: time.Now,
-		heldBack: map[need]time.Time{},
+		heldBack: map[need]time.Time{}, fetching: map[need]*fetched{},
+		memos: map[need]memo{},
 	}
 }
 
@@ -482,7 +490,7 @@ func placesOf(points []route.Point) string {
 func heldBackAfter(err error) time.Duration {
 	switch {
 	case errors.Is(err, errTooManyPages), errors.Is(err, errTooLarge),
-		errors.Is(err, errNoneUsable):
+		errors.Is(err, errPageTooBig), errors.Is(err, errNoneUsable):
 		return heldBackFor
 	case errors.Is(err, errIncomplete):
 		return incompleteFor
@@ -519,8 +527,8 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, boo
 		n.heldBack[want] = n.now().Add(wait)
 		n.mu.Unlock()
 
-		n.log.Printf("route: names from openAIP: %v; using those kept of it, asking again in %s",
-			err, wait)
+		n.log.Printf("route: %s: %v; using those kept of it, asking again in %s",
+			topic(want.ep), err, wait)
 
 		return kept, true, nil
 	}
@@ -533,10 +541,20 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, boo
 
 	err = n.cache.Put(want.ep, want.country, got)
 	if err != nil {
-		n.log.Printf("route: names from openAIP: %v", err)
+		n.log.Printf("route: %s: %v", topic(want.ep), err)
 	}
 
 	return got, true, nil
+}
+
+// topic is what the log calls what ep's items are asked for: the FIS of
+// Airspaces, else the names.
+func topic(ep Endpoint) string {
+	if ep == Airspaces {
+		return "FIS from openAIP"
+	}
+
+	return "names from openAIP"
 }
 
 // checkFields logs a field that none of a country's items has, e.g. an
@@ -565,7 +583,7 @@ func (n *Namer) checkFields(want need, items []Item) {
 		if !slices.ContainsFunc(items, func(it Item) bool { return it.Identifier != "" }) {
 			missing = append(missing, "identifier")
 		}
-	case ReportingPoints:
+	case ReportingPoints, Airspaces:
 	}
 
 	for _, field := range missing {
@@ -821,6 +839,7 @@ func nameOf(item *Item, endpoint Endpoint, icao map[string]string) route.Name {
 				}
 			}
 		}
+	case Airspaces:
 	}
 
 	return route.Name{Name: name, Ident: ident.Of(name), From: route.FromOpenAIP}

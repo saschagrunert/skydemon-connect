@@ -26,6 +26,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -1587,6 +1588,34 @@ func TestSetNamers(t *testing.T) {
 
 	if body := get(); !strings.Contains(body, `"name":"Zielfeld","ident":"ZIELF"`) {
 		t.Errorf("renamed: %s\nlog:\n%s", body, out)
+	}
+}
+
+// The route server tells the FIS of openAIP's namer, none of another.
+func TestSetNamersFIS(t *testing.T) {
+	t.Parallel()
+
+	l := testutil.Log(t)
+	live := newLiveOpenAIP(func() (*openaip.Namer, bool) { return nil, false }, nil)
+
+	cfg := routeserver.Config{Dir: t.TempDir(), Log: l}
+	setNamers(&cfg, routeEnv{namer: func(*log.Logger) route.Namer { return live }}, nil, l)
+
+	if cfg.FIS == nil {
+		t.Fatal("no FIS")
+	}
+
+	_, err := cfg.FIS(t.Context(), t.Context(), 47.8, 10.3, "EDMK")
+	if !errors.Is(err, errNoOpenAIPKey) {
+		t.Errorf("FIS: %v", err)
+	}
+
+	other := routeserver.Config{Dir: t.TempDir(), Log: l}
+	setNamers(&other, routeEnv{namer: func(*log.Logger) route.Namer { return keptNamer("X") }},
+		nil, l)
+
+	if other.FIS != nil {
+		t.Error("a FIS of another namer")
 	}
 }
 
