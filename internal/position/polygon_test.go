@@ -1,0 +1,109 @@
+package position_test
+
+import (
+	"math"
+	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+)
+
+func TestInPolygon(t *testing.T) {
+	t.Parallel()
+
+	// A square of 1° from 47° N 10° E, closed as GeoJSON closes it, and
+	// one left open.
+	square := position.Ring{{47, 10}, {47, 11}, {48, 11}, {48, 10}, {47, 10}}
+	open := position.Ring{{47, 10}, {47, 11}, {48, 11}, {48, 10}}
+	hole := position.Ring{{47.4, 10.4}, {47.4, 10.6}, {47.6, 10.6}, {47.6, 10.4}}
+	// A U, open to the north: its middle is out, its arms in.
+	u := position.Ring{
+		{47, 10},
+		{47, 13},
+		{48, 13},
+		{48, 12},
+		{47.5, 12},
+		{47.5, 11},
+		{48, 11},
+		{48, 10},
+	}
+	// A diamond, whose corners lie on the parallels of the positions
+	// tried, where a ray passes through a corner.
+	diamond := position.Ring{{47, 10.5}, {47.5, 11}, {48, 10.5}, {47.5, 10}}
+	// Over the antimeridian, from 179° E to 179° W.
+	pacific := position.Ring{{-18, 179}, {-18, -179}, {-17, -179}, {-17, 179}}
+
+	for _, tc := range []struct {
+		name     string
+		lat, lon float64
+		rings    []position.Ring
+		want     bool
+	}{
+		{"inside", 47.5, 10.5, []position.Ring{square}, true},
+		{"open ring", 47.5, 10.5, []position.Ring{open}, true},
+		{"north of it", 48.5, 10.5, []position.Ring{square}, false},
+		{"east of it", 47.5, 11.5, []position.Ring{square}, false},
+		{"west of it", 47.5, 9.5, []position.Ring{square}, false},
+		{"on its west edge", 47.5, 10, []position.Ring{square}, true},
+		{"on its north edge", 48, 10.5, []position.Ring{square}, true},
+		{"a hair beyond its edge", 48.00001, 10.5, []position.Ring{square}, false},
+		{"on a corner", 48, 11, []position.Ring{square}, true},
+		{"in a hole", 47.5, 10.5, []position.Ring{square, hole}, false},
+		{"on a hole's edge", 47.4, 10.5, []position.Ring{square, hole}, true},
+		{"beside a hole", 47.2, 10.5, []position.Ring{square, hole}, true},
+		{"in the U's gap", 47.75, 11.5, []position.Ring{u}, false},
+		{"in the U's arm", 47.75, 12.5, []position.Ring{u}, true},
+		{"in the U's base", 47.25, 11.5, []position.Ring{u}, true},
+		{"level with a corner, inside", 47.5, 10.5, []position.Ring{diamond}, true},
+		{"level with a corner, west", 47.5, 9.5, []position.Ring{diamond}, false},
+		{"level with the top corner", 48, 10, []position.Ring{diamond}, false},
+		{"in a second part", 47.5, 20.5, []position.Ring{
+			square, {{47, 20}, {47, 21}, {48, 21}, {48, 20}},
+		}, true},
+		{"over the antimeridian, east", -17.5, 179.5, []position.Ring{pacific}, true},
+		{"over the antimeridian, west", -17.5, -179.5, []position.Ring{pacific}, true},
+		{"beside it", -17.5, 178.5, []position.Ring{pacific}, false},
+		// Half the world away from one over the antimeridian.
+		{"opposite it", 10, 0, []position.Ring{{{5, 179}, {5, -179}, {15, -179}, {15, 179}}}, false},
+		{"in it, from the west", 10, -179.5, []position.Ring{{
+			{5, 179},
+			{5, -179},
+			{15, -179},
+			{15, 179},
+		}}, true},
+		{"a ring of two corners", 47.5, 10.5, []position.Ring{{{47, 10}, {48, 11}}}, false},
+		{"no ring", 47.5, 10.5, nil, false},
+	} {
+		if got := position.InPolygon(tc.lat, tc.lon, tc.rings); got != tc.want {
+			t.Errorf("%s: InPolygon(%v, %v) = %v, want %v", tc.name, tc.lat, tc.lon, got, tc.want)
+		}
+	}
+}
+
+func TestAreaKm2(t *testing.T) {
+	t.Parallel()
+
+	// 1° by 1° at the equator: about 111 km by 111 km.
+	equator := position.Ring{{0, 0}, {0, 1}, {1, 1}, {1, 0}, {0, 0}}
+	if got := position.AreaKm2([]position.Ring{equator}); math.Abs(got-12364) > 100 {
+		t.Errorf("AreaKm2 at the equator = %.0f, want about 12364", got)
+	}
+
+	// At 60° N, half as wide; the corners' order doesn't matter.
+	north := position.Ring{{60, 0}, {61, 0}, {61, 1}, {60, 1}}
+	if got := position.AreaKm2([]position.Ring{north}); math.Abs(got-6182) > 100 {
+		t.Errorf("AreaKm2 at 60° N = %.0f, want about 6182", got)
+	}
+
+	// Over the antimeridian as on either side of it.
+	pacific := position.Ring{{-18, 179.5}, {-18, -179.5}, {-17, -179.5}, {-17, 179.5}}
+	west := position.Ring{{-18, 178.5}, {-18, 179.5}, {-17, 179.5}, {-17, 178.5}}
+
+	got, want := position.AreaKm2([]position.Ring{pacific}), position.AreaKm2([]position.Ring{west})
+	if math.Abs(got-want) > 1 {
+		t.Errorf("AreaKm2 over the antimeridian = %.0f, want %.0f", got, want)
+	}
+
+	if got := position.AreaKm2([]position.Ring{{{0, 0}, {1, 1}}}); got != 0 {
+		t.Errorf("AreaKm2 of a ring of two corners = %v, want 0", got)
+	}
+}

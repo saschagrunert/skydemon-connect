@@ -51,6 +51,7 @@ func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	query := r.URL.Query()
+	endpoint := Endpoint(strings.TrimPrefix(r.URL.Path, "/api/"))
 
 	switch {
 	case r.Header.Get(keyHeader) != testKey:
@@ -59,9 +60,9 @@ func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.t.Errorf("key in the URL: %s", r.URL)
 	case r.Header.Get("User-Agent") != "SkyDemonConnect/test":
 		s.t.Errorf("User-Agent %q", r.Header.Get("User-Agent"))
-	case query.Get("limit") != "1000" || query.Get("page") == "" ||
-		query.Get("fields") != fieldsOf(Endpoint(strings.TrimPrefix(r.URL.Path, "/api/"))) ||
-		!places.IsCountry(query.Get("country")):
+	case query.Get("limit") != strconv.Itoa(limitOf(endpoint)) || query.Get("page") == "" ||
+		query.Get("fields") != fieldsOf(endpoint) || !places.IsCountry(query.Get("country")) ||
+		(endpoint == Airspaces) != (query.Get("type") == "33"):
 		s.t.Errorf("query %s", r.URL.RawQuery)
 	case query.Has("bbox") || query.Has("pos") || query.Has("dist"):
 		s.t.Errorf("an area asked for: %s", r.URL.RawQuery)

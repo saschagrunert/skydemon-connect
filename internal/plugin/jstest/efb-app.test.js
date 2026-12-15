@@ -19977,6 +19977,52 @@ test("Sender: the set-up without a route puts the FIS on COM1's standby, as for 
   );
 });
 
+test("Sender: the set-up without a route puts openAIP's FIS on COM1's standby where the airport's own data has none", async () => {
+  const asked = [];
+  const box = {
+    route: FAR_OLD_ROUTE,
+    facilities: [
+      Object.assign(simFac("A", "EDAA", 50, 7), {
+        frequencies: [
+          { type: 6, freqMHz: 118.5, name: "TOWER" },
+          { type: 8, freqMHz: 120.4, name: "APPROACH" },
+        ],
+      }),
+    ].concat(NAV_FACILITIES.slice(1)),
+    fetch: (url) => {
+      const fis = String(url).startsWith("http://127.0.0.1:49080/fis?");
+      if (fis) {
+        asked.push(String(url));
+      }
+      const body = fis
+        ? { mhz: 126.95, name: "MUENCHEN INFORMATION" }
+        : box.route;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        text: () => Promise.resolve(JSON.stringify(body)),
+      });
+    },
+  };
+  const a = cockpitSender(box);
+  await poll(a.s);
+  await settle();
+  assert.deepEqual(plain(a.all.filter(([e]) => /^K:COM_/.test(e))), [
+    ["K:COM_RADIO_SET_HZ", 118500000],
+    ["K:COM_STBY_RADIO_SET_HZ", 126950000],
+  ]);
+  assert.ok(
+    a.s.setupLines
+      .get()
+      .includes(
+        "COM1 standby FIS 126.950: MUENCHEN INFORMATION, of openAIP (www.openaip.net), CC BY-NC 4.0",
+      ),
+  );
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /\/fis\?lat=50\.00000&lon=7\.00000&icao=EDAA&nonce=/);
+});
+
 test("Sender: the set-up without a route says why where no airport is where the aircraft stands", async () => {
   const box = { route: FAR_OLD_ROUTE };
   const t = cockpitSender(box, { "PLANE LATITUDE": 52 });

@@ -417,6 +417,7 @@ likely VFR:
   its FSS named after it, alone, without a Delivery, Apron or Ground
   of its own frequency, does its FIS come next on standby, e.g. at EPZG
   `COM1 standby FIS 126.300: EPZG's POZNAN INFORMATION, of the sim's airport data`,
+  else openAIP's, see [The FIS of an airport](names.md#the-fis-of-an-airport),
   else the next
   of the VFR order, e.g. its Approach. COM2 goes to its ATIS, else to
   guard;
@@ -778,7 +779,14 @@ It sets:
      its Center and its FIS; then its CTAF, and last its Unicom. E.g.
      Ground after Delivery, the Tower after Ground, or, as at EPZG, its
      FIS `POZNAN INFORMATION` after the Tower: "COM1 standby FIS
-     126.300: EPZG's POZNAN INFORMATION, of the sim's airport data". A
+     126.300: EPZG's POZNAN INFORMATION, of the sim's airport data".
+     Where MSFS's data has no FIS of the airport, with an openAIP key
+     its FIS is openAIP's, of the FIS sector over it, e.g. at EDMK
+     "COM1 standby FIS 126.950: MUENCHEN INFORMATION, of openAIP
+     (www.openaip.net), CC BY-NC 4.0", see
+     [The FIS of an airport](names.md#the-fis-of-an-airport); without
+     a key or an answer, it has none. A FIS of MSFS's data on COM1's
+     active frequency, e.g. a UK field's own AFIS, doesn't count. A
      FIS, the flight information service, is a frequency MSFS's data
      names with the whole word `INFORMATION`, but an ATIS, AWOS or ASOS,
      or is of the kind FSS, but one named `RADIO`, e.g.
@@ -1311,7 +1319,12 @@ didn't tap Send to avionics:
   Approach, else its Tower, else its CTAF, else its Unicom, else its
   Radio, an FSS named after it, see
   [the cockpit set-up](#the-cockpit-set-up-at-the-routes-start), e.g.
-  at EDMK "COM1 standby Radio 124.005".
+  at EDMK "COM1 standby Radio 124.005", else its FIS, MSFS's, else,
+  with an openAIP key, openAIP's, see
+  [The FIS of an airport](names.md#the-fis-of-an-airport), its line
+  saying which, e.g. "COM1 standby FIS 126.950 of openAIP
+  (www.openaip.net, CC BY-NC 4.0)" or "COM1 standby FIS 128.950 of the
+  sim's airport data".
 - COM2's standby to its ATIS: one MSFS's data names an arrival's
   first, e.g. `ARR ATIS`, then one named neither, then a departure one.
   Without an ATIS, COM2 stays as it is.

@@ -12,7 +12,7 @@ which most PCs that run MSFS already have; otherwise install
 Microsoft.
 
 With an API key of the user's own, SkyDemonConnect fetches names of
-airports, navaids and reporting points from
+airports, navaids and reporting points, and FIS sectors, from
 [openAIP](https://www.openaip.net) while it runs, by country, see
 [Names from openAIP](docs/names.md#names-from-openaip). That data is
 © openAIP, under openAIP's licence,

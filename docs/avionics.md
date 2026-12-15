@@ -342,14 +342,16 @@ from the EFB:
   goes to its Tower, else, at a field without one, its CTAF or Unicom,
   else its FSS named after it, e.g. EDMK's `KEMPTEN`, as its Radio,
   and its standby to the next you call, e.g. the FIS on a VFR route,
-  the Departure radar on an IFR one. It
+  MSFS's or else [openAIP's](names.md#the-fis-of-an-airport), the
+  Departure radar on an IFR one. It
   waits for the avionics' power as MSFS tells it, which one of its own
   electrical system may not tell: the status line then says what it
   waits for, and the log too, with what MSFS's power signals say, e.g.
   `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`.
   In flight, 30 NM before the route's destination, nearer it than the
   departure and never on a circuit, it also puts the destination's
-  Approach or Tower on COM1's standby and its ATIS on COM2's, read back
+  Approach, Tower or Radio, else its FIS, on COM1's standby and its
+  ATIS on COM2's, read back
   once, not set again, but not one you tuned already, nor over a
   standby that holds the other: see
   [Arrival presets](efb.md#arrival-presets).

@@ -14,6 +14,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
@@ -274,6 +275,30 @@ func (n *liveOpenAIP) Kept(points []route.Point) []route.Name {
 	}
 
 	return nil
+}
+
+// errNoOpenAIPKey is why there is no FIS of openAIP's without a key.
+var errNoOpenAIPKey = errors.New("no openAIP API key, see Settings… in the tray menu")
+
+// FIS is the openAIP namer's, see openaip.Namer.FIS, as the route server
+// answers it, see routeserver.Config.FIS; without a key, none, with
+// errNoOpenAIPKey.
+func (n *liveOpenAIP) FIS(
+	app, ctx context.Context,
+	lat, lon float64,
+	icao string,
+) (routeserver.FISAnswer, error) {
+	namer := n.current()
+	if namer == nil {
+		return routeserver.FISAnswer{}, errNoOpenAIPKey
+	}
+
+	fis, err := namer.FIS(app, ctx, lat, lon, icao)
+	if err != nil {
+		return routeserver.FISAnswer{}, err
+	}
+
+	return routeserver.FISAnswer{MHz: fis.MHz, Name: fis.Station, Sector: fis.Sector}, nil
 }
 
 // Near is the openAIP namer's, nothing without a key.

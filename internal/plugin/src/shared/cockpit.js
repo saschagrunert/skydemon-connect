@@ -1002,8 +1002,10 @@
    * had no record of the fuel and payload, see CockpitSetup.loads;
    * turned, its set-up's why tells of the turnaround it sets up in, see
    * turnaroundWhy; tapped, sent with a tap on Send, see anew;
-   * afterAirport, a route's after a set-up of the airport alone, see set.
-   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean, turned?: boolean, tapped?: boolean, afterAirport?: boolean }} SetupFor
+   * afterAirport, a route's after a set-up of the airport alone, see set;
+   * fis, the departure's FIS of openAIP's, see CockpitSetup.withFis,
+   * null for none.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean, turned?: boolean, tapped?: boolean, afterAirport?: boolean, fis?: { mhz: number, what: string, part: string, name: string, from: string } | null }} SetupFor
    */
 
   /**
@@ -1109,6 +1111,8 @@
      */
     constructor(facLoader) {
       this.facLoader = facLoader || (() => null);
+      // fisAt: openAIP's FIS at an airport, see openaipFis, a test's.
+      this.fisAt = openaipFis;
       // on: the switch, as SkyDemonConnect's last answer had it. The
       // rest is the flight's, see reset, set here too for their types.
       this.on = true;
@@ -3013,11 +3017,41 @@
      * the lookup as the route came may have found none as the sim still
      * loaded the flight. How it was found is logged; without, why not is
      * in noDeparture, for the line of the COM radios. At most
-     * SETUP_LOOKUP_MS, without a facility loader not at all. Never fails.
+     * SETUP_LOOKUP_MS, without a facility loader not at all. With the
+     * departure's FIS of openAIP's, see withFis. Never fails.
      * @param {SetupFor} w
      * @returns {Promise<SetupFor>}
      */
     async withDeparture(w) {
+      return this.withFis(await this.departureAgain(w));
+    }
+
+    /**
+     * w, with fis, its departure's FIS of openAIP's, see openaipFis,
+     * where it would go on COM1's standby, see wantsOpenaipFis, of an
+     * aircraft with a COM1, null for none; else, or with fis asked for
+     * already, w as it is. At most FIS_MS. Never fails.
+     * @param {SetupFor} w
+     * @returns {Promise<SetupFor>}
+     */
+    async withFis(w) {
+      if (
+        !w.departure ||
+        w.fis !== undefined ||
+        !SimVar.GetSimVarValue("COM AVAILABLE:1", "bool") ||
+        !wantsOpenaipFis(w.departure, !!w.route.vfr)
+      ) {
+        return w;
+      }
+      return Object.assign({}, w, { fis: await this.fisAt(w.departure) });
+    }
+
+    /**
+     * withDeparture, without the FIS.
+     * @param {SetupFor} w
+     * @returns {Promise<SetupFor>}
+     */
+    async departureAgain(w) {
       const p = w.route.points[0];
       if (w.departure || !p || !p.aerodrome) {
         return w;
@@ -3653,7 +3687,9 @@
      * once a destination in a flight, see arrivals: a route saved again
      * in flight with another destination presets it in turn. The
      * destination is looked up as the departure is, by its code, then by
-     * a search, see airportAgain; none found, nothing is preset. One that
+     * a search, see airportAgain; none found, nothing is preset. Where
+     * its data in the sim has nothing to call, nor a FIS, openAIP's FIS
+     * is asked for, see openaipFis. One that
      * didn't get to set, as the switch was turned off, the aircraft
      * landed, the flight was left or a newer route came meanwhile, see
      * arrivalFor, tries again with a later poll, and so does one whose
@@ -3745,6 +3781,13 @@
         }
         const name = ident(found.fac);
         console.log(what + frequencyList(found.fac));
+        // openAIP's FIS only where the airport has none of its own, nor
+        // another to call, see arrivalCall.
+        const fis =
+          SimVar.GetSimVarValue("COM AVAILABLE:1", "bool") &&
+          !arrivalCall(found.fac, null)
+            ? await this.fisAt(found.fac)
+            : null;
         const qnh = metarQnh(await destinationMetar(loader, found.fac));
         // The lookups may have taken a while.
         if (!live()) {
@@ -3758,7 +3801,7 @@
         const steps = [];
         /** @type {string[]} */
         const skipped = [];
-        const items = arrivalSteps(found.fac, steps, skipped, now);
+        const items = arrivalSteps(found.fac, steps, skipped, now, fis);
         const tuned = /** @type {ArrivalTuned[]} */ (
           items.map((i) => i.tuned).filter(Boolean)
         );

@@ -72,8 +72,16 @@ release, so please check with the latest one.
   running as you can read; the key is never in the settings file or the
   log. The cockpit set-up's switch is there too, in `cockpit-setup.txt`.
 - Only with an openAIP API key set up, it asks openAIP for the data of
-  the countries the route's points are in, by their codes, with the key,
-  see [Names from openAIP](docs/names.md#names-from-openaip).
+  the countries the route's points are in, and for the FIS sectors of
+  the countries of an airport whose FIS the cockpit set-up asks it for,
+  by their codes, never a position, with the key, see
+  [Names from openAIP](docs/names.md#names-from-openaip) and
+  [The FIS of an airport](docs/names.md#the-fis-of-an-airport). The
+  set-up asks SkyDemonConnect for that FIS by the airport's position and
+  code, on this PC only; SkyDemonConnect answers that request only from
+  the sim's pages, of the `coui://` origin, never a web page's, also
+  not one without an origin, e.g. an image's, so that no web page can
+  make it ask openAIP with your key.
 - It names the route's towns from `places.bin.gz` next to the exe, and,
   only for a route with towns, from the lists of the towns' countries,
   which it downloads from GeoNames (`download.geonames.org`), sending

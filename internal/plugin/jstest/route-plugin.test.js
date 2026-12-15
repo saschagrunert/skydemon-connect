@@ -95,6 +95,8 @@ function plugin(values, net, sdk, clock, globals, token) {
     "publishedChannel",
     "fieldFss",
     "fisFrequencies",
+    "openaipFis",
+    "CockpitSetup",
     "simText",
     "setupDoneText",
     "pickFix",
@@ -12680,7 +12682,8 @@ test("arrival presets: COM1's standby to the destination's own FSS, named after 
     "SkyDemonConnect: Arrival EDBB: STBY RADIO 124.005",
   );
 
-  // The Approach first; a CTAF before it; one of another name none.
+  // The Approach first; a CTAF before it; one of another name is a FIS,
+  // called where nothing else is.
   for (const [frequencies, want] of [
     [
       [KEMPTEN, { type: 8, freqMHz: 120.4, name: "APPROACH" }],
@@ -12694,7 +12697,10 @@ test("arrival presets: COM1's standby to the destination's own FSS, named after 
       [{ type: 3, freqMHz: 128.95, name: "LANGEN INFORMATION" }, KEMPTEN],
       ["K:COM_STBY_RADIO_SET_HZ", 124005000],
     ],
-    [[{ type: 11, freqMHz: 128.95, name: "LANGEN INFORMATION" }], null],
+    [
+      [{ type: 11, freqMHz: 128.95, name: "LANGEN INFORMATION" }],
+      ["K:COM_STBY_RADIO_SET_HZ", 128950000],
+    ],
   ]) {
     const a = await named(frequencies);
     await pollArriving(a, NAV_ROUTE);
@@ -12704,14 +12710,338 @@ test("arrival presets: COM1's standby to the destination's own FSS, named after 
       JSON.stringify(frequencies),
     );
   }
-  const none = await named([
+  const fis = await named([
     { type: 11, freqMHz: 128.95, name: "LANGEN INFORMATION" },
   ]);
+  await pollArriving(fis, NAV_ROUTE);
+  assert.equal(
+    fis.p.setup.state,
+    "Arrival EDBB: COM1 standby FIS 128.950 of the sim's airport data",
+  );
+  const none = await named([{ type: 1, freqMHz: 123.13, name: "ATIS" }]);
   await pollArriving(none, NAV_ROUTE);
   assert.match(
     none.scope.logged.log.join("\n"),
-    /COM1 standby not preset: no Approach, Tower, CTAF or Unicom in the sim's airport data/,
+    /COM1 standby not preset: no Approach, Tower, CTAF, Unicom or FIS in the sim's airport data, nor openAIP's FIS/,
   );
+});
+
+/**
+ * pollArriving, with SkyDemonConnect answering a request of its FIS with
+ * fis, its JSON, null for a 404, or rejecting it as fis, an Error; the
+ * URLs of those asked go to asked.
+ */
+async function pollWithFis(g, route, fis, asked) {
+  g.net.fetch = (url) => {
+    if (!String(url).startsWith("http://127.0.0.1:49080/fis?")) {
+      return Promise.resolve(answer(route));
+    }
+    asked.push(String(url));
+    return fis instanceof Error
+      ? Promise.reject(fis)
+      : Promise.resolve(answer(fis));
+  };
+  await g.p.pollOnce();
+  await g.p.loads;
+  for (let i = 0; i < 7; i++) {
+    await settle();
+  }
+}
+
+// How the set-up's line names openAIP's FIS, with its credit.
+const OPENAIP_CREDIT = "of openAIP (www.openaip.net), CC BY-NC 4.0";
+
+// openAIP's FIS as SkyDemonConnect answers it, at EDMK.
+const MUENCHEN_FIS = {
+  mhz: 126.95,
+  name: "MUENCHEN INFORMATION",
+  sector: "FIS MUENCHEN",
+};
+
+test("cockpit set-up: openAIP's FIS on COM1's standby where the field's own data in the sim has none", async () => {
+  // As EDMK: its FSS KEMPTEN, its Radio, alone.
+  const field = (frequencies) =>
+    [
+      Object.assign(fac("A", "EDAA", 50, 7), {
+        name: "KEMPTEN-DURACH",
+        city: "Kempten",
+        frequencies,
+      }),
+    ].concat(NAV_FACILITIES.slice(1));
+  const KEMPTEN = { type: 11, freqMHz: 124.005, name: "KEMPTEN" };
+  const LANGEN = { type: 11, freqMHz: 128.95, name: "LANGEN INFORMATION" };
+  const APP = { type: 8, freqMHz: 120.4, name: "APPROACH" };
+  const com1 = (g) =>
+    setupLines(g).filter(
+      (l) => l.startsWith("COM1") && !l.includes(" receive "),
+    );
+  const radio = "COM1 Radio 124.005: EDAA's KEMPTEN, of the sim's airport data";
+
+  const asked = [];
+  const g = await withCockpit({}, { facilities: field([KEMPTEN]) });
+  await pollWithFis(g, NAV_ROUTE, MUENCHEN_FIS, asked);
+  assert.deepEqual(com1(g), [
+    radio,
+    "COM1 standby FIS 126.950: MUENCHEN INFORMATION, " + OPENAIP_CREDIT,
+  ]);
+  assert.deepEqual(
+    g.all.filter(([event]) => /^K:COM_/.test(event)),
+    [
+      ["K:COM_RADIO_SET_HZ", 124005000],
+      ["K:COM_STBY_RADIO_SET_HZ", 126950000],
+    ],
+  );
+  // By the airport's position and code, once.
+  assert.equal(asked.length, 1);
+  assert.match(
+    asked[0],
+    /^http:\/\/127\.0\.0\.1:49080\/fis\?lat=50\.00000&lon=7\.00000&icao=EDAA&nonce=/,
+  );
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] FIS of EDAA of openAIP: 126.950 MUENCHEN INFORMATION",
+    ),
+  );
+  assert.deepEqual(unknownKeys(g), []);
+
+  // Without a name, the sector's.
+  const sector = await withCockpit({}, { facilities: field([KEMPTEN]) });
+  await pollWithFis(
+    sector,
+    NAV_ROUTE,
+    { mhz: 126.95, sector: "FIS MUENCHEN" },
+    [],
+  );
+  assert.deepEqual(
+    com1(sector)[1],
+    "COM1 standby FIS 126.950: FIS MUENCHEN, " + OPENAIP_CREDIT,
+  );
+
+  // The sim's own FIS first: openAIP isn't asked.
+  const own = [];
+  const sim = await withCockpit({}, { facilities: field([KEMPTEN, LANGEN]) });
+  await pollWithFis(sim, NAV_ROUTE, MUENCHEN_FIS, own);
+  assert.deepEqual(com1(sim), [
+    radio,
+    "COM1 standby FIS 128.950: EDAA's LANGEN INFORMATION, of the sim's airport data",
+  ]);
+  assert.deepEqual(own, []);
+
+  // An IFR route's radar first: openAIP isn't asked either, where it
+  // wouldn't go on standby.
+  const ifr = [];
+  const radar = await withCockpit({}, { facilities: field([KEMPTEN, APP]) });
+  await pollWithFis(
+    radar,
+    Object.assign({}, NAV_ROUTE, { vfr: false }),
+    MUENCHEN_FIS,
+    ifr,
+  );
+  assert.deepEqual(com1(radar), [
+    radio,
+    "COM1 standby Approach 120.400: EDAA's, of the sim's airport data",
+  ]);
+  assert.deepEqual(ifr, []);
+  // A VFR route's FIS before the radar.
+  const vfr = await withCockpit({}, { facilities: field([KEMPTEN, APP]) });
+  await pollWithFis(vfr, NAV_ROUTE, MUENCHEN_FIS, []);
+  assert.deepEqual(
+    com1(vfr)[1],
+    "COM1 standby FIS 126.950: MUENCHEN INFORMATION, " + OPENAIP_CREDIT,
+  );
+
+  // Without openAIP, as without a key, from an older SkyDemonConnect, or
+  // not answering: as without it, why logged.
+  for (const [fis, why] of [
+    [{ reason: "no openAIP API key" }, "none, no openAIP API key"],
+    [null, "none, HTTP 404"],
+    [{ mhz: 99.5 }, "none, none told"],
+    [new Error("down"), "none, down"],
+  ]) {
+    const off = await withCockpit({}, { facilities: field([KEMPTEN]) });
+    await pollWithFis(off, NAV_ROUTE, fis, []);
+    assert.deepEqual(com1(off), [radio], JSON.stringify(fis));
+    assert.ok(
+      off.scope.logged.log.includes(
+        "[SkyDemonConnect] FIS of EDAA of openAIP: " + why,
+      ),
+      why,
+    );
+  }
+
+  // Never the active's frequency on standby too.
+  const same = await withCockpit({}, { facilities: field([KEMPTEN]) });
+  await pollWithFis(same, NAV_ROUTE, { mhz: 124.005, name: "KEMPTEN" }, []);
+  assert.deepEqual(com1(same), [radio]);
+
+  // A field's own station named INFORMATION, as a UK AFIS, its only FIS
+  // in the sim's data: on the active, so openAIP's goes on standby.
+  const afis = [];
+  const uk = await withCockpit(
+    {},
+    {
+      facilities: [
+        Object.assign(fac("A", "EDAA", 50, 7), {
+          name: "WELLESBOURNE MOUNTFORD",
+          frequencies: [
+            { type: 3, freqMHz: 123.5, name: "WELLESBOURNE INFORMATION" },
+          ],
+        }),
+      ].concat(NAV_FACILITIES.slice(1)),
+    },
+  );
+  await pollWithFis(
+    uk,
+    NAV_ROUTE,
+    { mhz: 124.6, name: "LONDON INFORMATION" },
+    afis,
+  );
+  assert.equal(afis.length, 1);
+  assert.deepEqual(
+    com1(uk)[1],
+    "COM1 standby FIS 124.600: LONDON INFORMATION, " + OPENAIP_CREDIT,
+  );
+
+  // Without COM1: not asked.
+  const none = [];
+  const noCom1 = await withCockpit(
+    { "COM AVAILABLE:1": 0 },
+    { facilities: field([KEMPTEN]) },
+  );
+  await pollWithFis(noCom1, NAV_ROUTE, MUENCHEN_FIS, none);
+  assert.deepEqual(none, []);
+});
+
+test("CockpitSetup.withFis: asked once for a set-up, also when looked up again", async () => {
+  const { CockpitSetup } = plugin(FULL_COCKPIT);
+  const setup = new CockpitSetup();
+  const asked = [];
+  setup.fisAt = (fac) => {
+    asked.push(fac);
+    return Promise.resolve(null);
+  };
+  const departure = Object.assign(fac("A", "EDAA", 50, 7), {
+    frequencies: [{ type: 11, freqMHz: 124.005, name: "KEMPTEN" }],
+    name: "KEMPTEN-DURACH",
+  });
+  const w = await setup.withFis({ route: NAV_ROUTE, departure, fixes: [] });
+  assert.equal(w.fis, null);
+  assert.equal(await setup.withFis(w), w);
+  assert.equal(asked.length, 1);
+});
+
+test("openaipFis: none without an answer within FIS_MS", async () => {
+  const net = {};
+  const waits = [];
+  const { openaipFis, logged } = plugin({}, net, undefined, undefined, {
+    setTimeout: (fn, ms) => {
+      waits.push(ms);
+      if (ms === 8000) {
+        fn();
+      }
+      return 0;
+    },
+  });
+  net.fetch = () => new Promise(() => {});
+  assert.equal(await openaipFis(fac("A", "EDAA", 50, 7)), null);
+  assert.ok(waits.includes(8000), JSON.stringify(waits));
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] FIS of EDAA of openAIP: none, no answer in 8 s",
+    ),
+  );
+});
+
+test("openaipFis: an answer without SkyDemonConnect's proof isn't taken", async () => {
+  const net = {};
+  const { openaipFis, logged } = plugin(
+    {},
+    net,
+    undefined,
+    undefined,
+    {},
+    TOKEN,
+  );
+  const edaa = fac("A", "EDAA", 50, 7);
+  net.fetch = () => Promise.resolve(answer(MUENCHEN_FIS));
+  assert.equal(await openaipFis(edaa), null);
+  assert.ok(
+    logged.log.includes(
+      "[SkyDemonConnect] FIS of EDAA of openAIP: none, HTTP 200 without SkyDemonConnect's proof",
+    ),
+  );
+  net.fetch = provenBy(TOKEN, answer(MUENCHEN_FIS));
+  assert.deepEqual(plain(await openaipFis(edaa)), {
+    mhz: 126.95,
+    what: "FIS",
+    part: "",
+    name: "MUENCHEN INFORMATION",
+    from: "openAIP",
+  });
+});
+
+test("arrival presets: openAIP's FIS on COM1's standby where the destination's data has nothing to call", async () => {
+  const atis = { type: 1, freqMHz: 126.405, name: "ATIS" };
+  const asked = [];
+  const g = await arriving(7.7, [atis]);
+  await pollWithFis(g, NAV_ROUTE, MUENCHEN_FIS, asked);
+  assert.deepEqual(standbys(g), [
+    ["K:COM_STBY_RADIO_SET_HZ", 126950000],
+    ["K:COM2_STBY_RADIO_SET_HZ", 126405000],
+  ]);
+  assert.equal(
+    g.p.setup.state,
+    "Arrival EDBB: COM1 standby FIS 126.950 of openAIP (www.openaip.net, CC BY-NC 4.0), COM2 standby ATIS 126.405",
+  );
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /\/fis\?lat=50\.00000&lon=8\.00000&icao=EDBB&/);
+
+  // One to call: openAIP isn't asked.
+  const call = [];
+  const tower = await arriving(7.7, [
+    { type: 6, freqMHz: 118.1, name: "TOWER" },
+  ]);
+  await pollWithFis(tower, NAV_ROUTE, MUENCHEN_FIS, call);
+  assert.deepEqual(standbys(tower), [["K:COM_STBY_RADIO_SET_HZ", 118100000]]);
+  assert.deepEqual(call, []);
+
+  // Without openAIP, nothing on COM1, as said.
+  const off = await arriving(7.7, [atis]);
+  await pollWithFis(off, NAV_ROUTE, { reason: "no openAIP API key" }, []);
+  assert.deepEqual(standbys(off), [["K:COM2_STBY_RADIO_SET_HZ", 126405000]]);
+  assert.match(
+    off.scope.logged.log.join("\n"),
+    /COM1 standby not preset: no Approach, Tower, CTAF, Unicom or FIS in the sim's airport data, nor openAIP's FIS/,
+  );
+
+  // On COM1 already, the pilot's on the FIS: said so, not set.
+  const on = await arriving(7.7, [atis], { "COM ACTIVE FREQUENCY:1": 126.95 });
+  await pollWithFis(on, NAV_ROUTE, MUENCHEN_FIS, []);
+  assert.deepEqual(standbys(on), [["K:COM2_STBY_RADIO_SET_HZ", 126405000]]);
+  assert.equal(
+    on.p.setup.state,
+    "Arrival EDBB: FIS 126.950 of openAIP (www.openaip.net, CC BY-NC 4.0) on COM1 already, COM2 standby ATIS 126.405",
+  );
+
+  // COM1's standby holding the ATIS, without a COM2 for it: not
+  // preset, said with openAIP's credit.
+  const held = await arriving(7.7, [atis], {
+    "COM STANDBY FREQUENCY:1": 126.405,
+    "COM AVAILABLE:2": 0,
+  });
+  await pollWithFis(held, NAV_ROUTE, MUENCHEN_FIS, []);
+  assert.deepEqual(standbys(held), []);
+  assert.match(
+    held.scope.logged.log.join("\n"),
+    /COM1 standby not preset with FIS 126\.950 of openAIP \(www\.openaip\.net, CC BY-NC 4\.0\): it holds the ATIS 126\.405/,
+  );
+
+  // Without COM1, openAIP isn't asked.
+  const noCom1 = [];
+  const two = await arriving(7.7, [atis], { "COM AVAILABLE:1": 0 });
+  await pollWithFis(two, NAV_ROUTE, MUENCHEN_FIS, noCom1);
+  assert.deepEqual(noCom1, []);
+  assert.deepEqual(standbys(two), [["K:COM2_STBY_RADIO_SET_HZ", 126405000]]);
 });
 
 test("arrival presets: the destination's QNH of the sim's METAR, if any, told, never set", async () => {

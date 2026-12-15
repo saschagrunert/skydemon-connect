@@ -1,0 +1,246 @@
+{
+  "limit": 100,
+  "totalCount": 9,
+  "totalPages": 1,
+  "page": 1,
+  "items": [
+    {
+      "_id": "0c0000000000000000000001",
+      "name": "FIS SECTOR TESTLAND",
+      "type": 33,
+      "frequencies": [
+        {
+          "value": "123.455",
+          "unit": 2,
+          "name": "TESTLAND INFORMATION",
+          "primary": true
+        }
+      ],
+      "lowerLimit": { "value": 0, "unit": 1, "referenceDatum": 0 },
+      "upperLimit": { "value": 100, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.0, 49.5],
+            [9.0, 49.5],
+            [9.0, 50.5],
+            [8.0, 50.5],
+            [8.0, 49.5]
+          ]
+        ]
+      }
+    },
+    {
+      "_id": "0c0000000000000000000002",
+      "name": "FIS SECTOR TESTDORF",
+      "type": 33,
+      "frequencies": [
+        {
+          "value": "135.020",
+          "unit": 2,
+          "name": "BAD CHANNEL",
+          "primary": true
+        },
+        { "value": "119.355", "unit": 2, "name": "TESTDORF INFORMATION" }
+      ],
+      "lowerLimit": { "value": 0, "unit": 0, "referenceDatum": 0 },
+      "upperLimit": { "value": 65, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.55, 50.05],
+            [8.65, 50.05],
+            [8.65, 50.15],
+            [8.55, 50.15],
+            [8.55, 50.05]
+          ]
+        ]
+      }
+    },
+    {
+      "_id": "0c0000000000000000000003",
+      "name": "UPPER FIS TESTLAND",
+      "type": 33,
+      "frequencies": [
+        {
+          "value": "132.605",
+          "unit": 2,
+          "name": "TESTLAND RADAR",
+          "primary": true
+        }
+      ],
+      "lowerLimit": { "value": 100, "unit": 6, "referenceDatum": 2 },
+      "upperLimit": { "value": 245, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.5, 50.0],
+            [8.7, 50.0],
+            [8.7, 50.2],
+            [8.5, 50.2],
+            [8.5, 50.0]
+          ]
+        ]
+      }
+    },
+    {
+      "_id": "0c0000000000000000000004",
+      "name": "TESTDORF GLIDING",
+      "type": 21,
+      "frequencies": [
+        {
+          "value": "122.805",
+          "unit": 2,
+          "name": "TESTDORF SEGELFLUG",
+          "primary": true
+        }
+      ],
+      "lowerLimit": { "value": 0, "unit": 1, "referenceDatum": 0 },
+      "upperLimit": { "value": 65, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.59, 50.09],
+            [8.61, 50.09],
+            [8.61, 50.11],
+            [8.59, 50.11],
+            [8.59, 50.09]
+          ]
+        ]
+      }
+    },
+    {
+      "_id": "0c0000000000000000000005",
+      "name": "FIS SECTOR SILENT",
+      "type": 33,
+      "lowerLimit": { "value": 0, "unit": 1, "referenceDatum": 0 },
+      "upperLimit": { "value": 65, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.59, 50.09],
+            [8.61, 50.09],
+            [8.61, 50.11],
+            [8.59, 50.09]
+          ]
+        ]
+      }
+    },
+    {
+      "_id": "0c0000000000000000000006",
+      "name": "FIS SECTOR NORDFELD",
+      "type": 33,
+      "frequencies": [
+        { "value": 124.73, "name": "NORDFELD INFORMATION", "primary": true }
+      ],
+      "lowerLimit": { "value": 2500, "unit": 1, "referenceDatum": 1 },
+      "upperLimit": { "value": 65, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [8.5, 50.25],
+              [8.7, 50.25],
+              [8.7, 50.35],
+              [8.5, 50.35],
+              [8.5, 50.25]
+            ]
+          ],
+          [
+            [
+              [8.9, 50.25],
+              [9.1, 50.25],
+              [9.1, 50.35],
+              [8.9, 50.35],
+              [8.9, 50.25]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "_id": "0c0000000000000000000007",
+      "name": "FIS SECTOR HIGH",
+      "type": 33,
+      "frequencies": [
+        {
+          "value": "126.100",
+          "unit": 2,
+          "name": "HIGH INFORMATION",
+          "primary": true
+        }
+      ],
+      "lowerLimit": { "value": 1500, "unit": 1, "referenceDatum": 0 },
+      "upperLimit": { "value": 65, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.5, 50.25],
+            [8.7, 50.25],
+            [8.7, 50.35],
+            [8.5, 50.25]
+          ]
+        ]
+      }
+    },
+    {
+      "_id": "0c0000000000000000000008",
+      "name": "FIS SECTOR OFF THE GLOBE",
+      "type": 33,
+      "frequencies": [
+        {
+          "value": "126.100",
+          "unit": 2,
+          "name": "OFF INFORMATION",
+          "primary": true
+        }
+      ],
+      "lowerLimit": { "value": 0, "unit": 1, "referenceDatum": 0 },
+      "upperLimit": { "value": 65, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.5, 50.25],
+            [8.7, 95.0],
+            [8.7, 50.35],
+            [8.5, 50.25]
+          ]
+        ]
+      }
+    },
+    {
+      "_id": "0c0000000000000000000009",
+      "name": "FIS SECTOR FLOORED AT A FLIGHT LEVEL BY FEET",
+      "type": 33,
+      "frequencies": [
+        {
+          "value": "126.100",
+          "unit": 2,
+          "name": "ODD INFORMATION",
+          "primary": true
+        }
+      ],
+      "lowerLimit": { "value": 0, "unit": 6, "referenceDatum": 0 },
+      "upperLimit": { "value": 65, "unit": 6, "referenceDatum": 2 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.5, 50.25],
+            [8.7, 50.25],
+            [8.7, 50.35],
+            [8.5, 50.25]
+          ]
+        ]
+      }
+    }
+  ]
+}

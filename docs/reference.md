@@ -760,8 +760,13 @@ once, for every start, also MSFS's, in groups:
   turns it off and on at once; on by default, it does so only with a
   SimBrief user set.
 - **openAIP key** sets the API key for
-  [names from openAIP](names.md#names-from-openaip), and applies at once
-  with the routes on; the field hides it. `OPENAIP_API_KEY`, if set, goes
+  [names from openAIP](names.md#names-from-openaip), which asks openAIP
+  for the airports, navaids and reporting points of the route's
+  countries, and for
+  [the FIS of an airport](names.md#the-fis-of-an-airport) MSFS's data
+  has none of, which asks for the FIS sectors, the airspaces of type 33,
+  of the airport's countries. It applies at once with the routes on;
+  the field hides it. `OPENAIP_API_KEY`, if set, goes
   first, which the top of the window says.
 - **Channel** is what SkyDemonConnect [updates itself](#updates) to,
   kept as `updates=unstable` or `updates=off`, and applies at once.
