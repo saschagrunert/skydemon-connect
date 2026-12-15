@@ -40,7 +40,12 @@ release, so please check with the latest one.
   `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), gets your latest
   plan back and saves it in SkyDemon's Routes folder as
   `SimBrief.flightplan`, replacing that file, and notes the files it
-  wrote in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. Any MSFS
+  wrote in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and
+  the plan's airframe, its registration, Internal ID and types, with a
+  hash of your SimBrief user, in `simbrief-airframes.json` there, for
+  Plan in SimBrief. The hash only tells users apart: an Internal ID
+  starts with your SimBrief pilot ID, which the file so holds in
+  clear. Any MSFS
   package can ask as the EFB app does: one import runs at a time, the
   tray's or the EFB app's, one is asked for every 5 seconds and 20 an
   hour at most, and its answer, the tray's text, names no folder by a
@@ -163,8 +168,12 @@ for the EFB app each opens 20 times an hour at most, the tray's clicks
 not counted. The plan is in the page's link: opening it sends the
 plan, e.g. the route, the callsign, the aerodromes and the off-block
 time, to the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's
-also gets the registration of SkyDemon's aircraft and how many
-passengers the route's weight and balance seats. Nothing is
+also gets the registration of SkyDemon's aircraft, unless it would
+select another airframe you saved with it, or, for your airframe saved
+in SimBrief, its Internal ID in its place, which holds
+your SimBrief pilot ID, see
+[Planning in SimBrief](docs/simbrief.md#planning-in-simbrief), and how
+many passengers the route's weight and balance seats. Nothing is
 filed or planned until you do it there, logged in to VATSIM or signed in
 to your own SimBrief account. With SkyDemon routes off, it still listens
 there, with the same checks, but answers each request of the plugin and

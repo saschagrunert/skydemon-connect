@@ -81,6 +81,114 @@ func TestDecodeOFPAircraftType(t *testing.T) {
 	}
 }
 
+// A plan made for an airframe the pilot saved in SimBrief has its
+// Internal ID, with SimBrief's type and its registration, as SimBrief
+// keeps it, without the dash; one of SimBrief's own airframes, one not
+// said to be saved, is_custom "1", or of an ID that isn't valid, has
+// none.
+func TestDecodeOFPAirframeID(t *testing.T) {
+	t.Parallel()
+
+	p, err := decodeOFP(readFixture(t, "ofp-airframe.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if p.AirframeID != "123456_1582090020" || p.AircraftType != "C182" ||
+		p.AirframeType != "C182" || p.Registration != "DEXXX" || p.Pounds {
+		t.Errorf("plan %+v", p)
+	}
+
+	// SimBrief's type is base_type, else the ICAO type; the ICAO type
+	// stays the one for Match.
+	for _, tc := range []struct{ aircraft, icao, simbrief string }{
+		{`{"icao_code":"C82T","base_type":"C182"}`, "C82T", "C182"},
+		{`{"icao_code":"C182","base_type":{}}`, "C182", "C182"},
+		{`{"icaocode":"BE36"}`, "BE36", "BE36"},
+		{`{"base_type":"c 182"}`, "", "C182"},
+		{`{}`, "", ""},
+	} {
+		body := bytes.Replace(ofpWith(`[]`, testDestination, testGeneral, testATC),
+			[]byte(`"aircraft":{"reg":{}}`), []byte(`"aircraft":`+tc.aircraft), 1)
+
+		p, err := decodeOFP(body)
+		if err != nil || p.AircraftType != tc.icao || p.AirframeType != tc.simbrief {
+			t.Errorf("%s: %+v, %v", tc.aircraft, p, err)
+		}
+	}
+
+	for _, tc := range []struct{ aircraft, want string }{
+		{`{"internal_id":"123456_1582090020","is_custom":"1"}`, "123456_1582090020"},
+		{`{"internal_id":" 123456_1582090020 ","is_custom":" 1 "}`, "123456_1582090020"},
+		{`{"internal_id":"123456_1582090020"}`, ""},
+		{`{"internal_id":"123456_1582090020","is_custom":"true"}`, ""},
+		{`{"internal_id":"123456_1582090020","is_custom":"0"}`, ""},
+		{`{"internal_id":"1582090020","is_custom":"1"}`, ""},
+		{`{"internal_id":"C182","is_custom":"0"}`, ""},
+		{`{"internal_id":"123456_15820&type=B738","is_custom":"1"}`, ""},
+		{`{"internal_id":{},"is_custom":"1"}`, ""},
+		{`{"icao_code":"C182"}`, ""},
+	} {
+		body := bytes.Replace(ofpWith(`[]`, testDestination, testGeneral, testATC),
+			[]byte(`"aircraft":{"reg":{}}`), []byte(`"aircraft":`+tc.aircraft), 1)
+
+		p, err := decodeOFP(body)
+		if err != nil || p.AirframeID != tc.want {
+			t.Errorf("%s: %+v, %v, want %q", tc.aircraft, p, err, tc.want)
+		}
+	}
+
+	// Of the OFP's pilot, user_id, where it is digits: another pilot's,
+	// e.g. one shared, is none.
+	for _, tc := range []struct{ userID, want string }{
+		{`"123456"`, "123456_1582090020"},
+		{`" 123456 "`, "123456_1582090020"},
+		{`"654321"`, ""},
+		{`"pilot"`, "123456_1582090020"},
+		{`""`, "123456_1582090020"},
+		{`{}`, "123456_1582090020"},
+	} {
+		body := bytes.Replace(ofpWith(`[]`, testDestination, testGeneral, testATC),
+			[]byte(`"aircraft":{"reg":{}}`),
+			[]byte(`"aircraft":{"internal_id":"123456_1582090020","is_custom":"1"}`), 1)
+		body = bytes.Replace(body, []byte(`"params":{"request_id":"1"}`),
+			[]byte(`"params":{"request_id":"1","user_id":`+tc.userID+`}`), 1)
+
+		p, err := decodeOFP(body)
+		if err != nil || p.AirframeID != tc.want {
+			t.Errorf("user_id %s: %+v, %v, want %q", tc.userID, p, err, tc.want)
+		}
+	}
+}
+
+// An airframe's Internal ID is the pilot ID, an underscore and a number,
+// digits only and not too long: anything else is none.
+func TestAirframeID(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ id, want string }{
+		{"123456_1582090020", "123456_1582090020"},
+		{"1_1", "1_1"},
+		{" 123456_1582090020\n", "123456_1582090020"},
+		{"1582090020", ""},
+		{"_1582090020", ""},
+		{"123456_", ""},
+		{"123456_1582_090020", ""},
+		{"123456-1582090020", ""},
+		{"12345a_1582090020", ""},
+		{"123456_1582090020 ", "123456_1582090020"},
+		{"123456 _1582090020", ""},
+		{"1234567890123_1", ""},
+		{"1_123456789012345678901", ""},
+		{"١_1", ""},
+		{"", ""},
+	} {
+		if got := AirframeID(tc.id); got != tc.want {
+			t.Errorf("AirframeID(%q) = %q, want %q", tc.id, got, tc.want)
+		}
+	}
+}
+
 // ofpWith is a small OFP of the fixes, the destination, the general and
 // the atc sections given as JSON.
 func ofpWith(fixes, destination, general, atc string) []byte {

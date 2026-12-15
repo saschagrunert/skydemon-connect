@@ -545,12 +545,21 @@ SimBrief is imported by itself as any new plan.
 The link gives SimBrief:
 
 - the departure and the destination, as ICAO codes, left out for ZZZZ;
-- the aircraft's ICAO type, left out without one: SimBrief then asks;
-- the registration of SkyDemon's aircraft, as `reg`, e.g. `D-EXXX`: left
-  out unless it is letters and digits, at most 7, with at most two dashes
-  between them;
-- the callsign, left out without a registration or for one over 7
-  characters, which SimBrief doesn't need: you can type one in there;
+- the aircraft, as `type`, by what SkyDemonConnect knows of your
+  SimBrief airframe of the registration of SkyDemon's aircraft, see
+  below: your own airframe saved in SimBrief, by its Internal ID, e.g.
+  `type=123456_1582090020`, without the registration; else SimBrief's
+  type of it, e.g. `type=C182`, with the registration as `reg`; with
+  neither of the type or model of SkyDemon's aircraft, the aircraft's
+  ICAO type, left out without one, so SimBrief asks, and the
+  registration. The registration, e.g. `D-EXXX`, is left out unless it
+  is letters and digits, at most 7, with at most two dashes between
+  them, and where you saved an airframe of another model with it, which
+  `reg` would select, see below;
+- the callsign, e.g. `DEXXX`, the registration without its dashes, also
+  where the registration isn't sent, left out without a registration or
+  for one over 7 characters, which SimBrief doesn't need: you can type
+  one in there;
 - the passengers, as `pax`: everyone the route's weight and balance in
   SkyDemon seats, the pilot among them, as SimBrief's GA airframes count
   the pilot as a passenger, so a solo flight is `pax=1`; without anyone
@@ -589,14 +598,74 @@ The link gives SimBrief:
   without one;
 - the cruising altitude in feet, also for a flight level;
 - the rules, VFR or IFR, as `flightrules`, which SimBrief's public
-  documentation doesn't list: whether it takes them isn't verified, so
-  check them on the page;
+  documentation doesn't list, but the page takes, unless `reg` selects
+  an airframe whose own rules win;
 - the off-block date and time, in UTC, as for VATSIM, also the next day
   past midnight UTC;
 - the same points as VATSIM's route, without its leading DCT and with
   positions to the second, e.g. `503338N0071029E`: two points in the
   same minute but not the same second are both kept, where VATSIM's
   route keeps one.
+
+Given `reg`, SimBrief's page selects your airframe saved there of that
+registration and loads its own options over the link's: its flight
+rules, e.g. IFR for a VFR route, and its altitude, passengers and block
+fuel, which then read AUTO. So SkyDemonConnect names your airframe by
+its Internal ID instead, as SimBrief's API documentation has it for
+airframes saved, which the page takes as the type: it selects your
+airframe and keeps the link's values, and even sets the type of flight
+to General Aviation. Where your latest SimBrief plan of the
+registration's aircraft was on SimBrief's own airframe of a type, not
+on one you saved, the link sends SimBrief's type, e.g. `C182` for
+SkyDemon's `T182`, which SimBrief doesn't know, and the registration,
+so that SimBrief's plan has it, not that of SimBrief's airframe. Of no
+airframe you saved with it, the registration likely only fills in the
+field, which isn't verified. Where SkyDemonConnect knows an airframe
+you saved with the registration, of another model, e.g. a BE36 for a
+C182 route, it leaves `reg` out, as `reg` would select that one, with
+its type and options, and SimBrief's plan then has the registration of
+SimBrief's airframe: change it there.
+
+It learns them from your latest SimBrief plan, each time it fetches it,
+which needs a SimBrief user set up: as it looks for new plans by
+itself, with **Import latest SimBrief plan** or with **Check SimBrief
+now**. It reads the plan's aircraft: its Internal ID, e.g.
+`123456_1582090020`, your pilot ID, an underscore and a number, for an
+airframe you saved, as the plan's `is_custom` of `1` tells, SimBrief's
+type of it, its ICAO type and the
+registration, which SimBrief keeps without dashes, so `DEXXX` is
+SkyDemon's `D-EXXX`. It keeps them, the latest plan's for each
+registration and model, so a BE36 and a C182 of one registration are
+both kept, and a plan on SimBrief's own airframe doesn't replace one
+you saved of its model, which `reg` would select, 20 at most, those seen last, with a hash of your SimBrief
+user, in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-airframes.json`, so
+that they hold after a restart; another SimBrief user's aren't used.
+The hash only tells users apart: the IDs hold your pilot ID. An
+airframe you gave another registration is named for the newest plan's
+only. An ID that isn't digits, an underscore and digits counts as none.
+Where the file is there but can't be read for a moment, e.g. while a
+virus scanner has it open, it is read again later, not replaced. Generate
+a plan in SimBrief once with your airframe, and have it fetched, so
+that the page names it from then on. An airframe you deleted in
+SimBrief stays named until a newer plan of it is fetched: SimBrief's
+API documentation says SimBrief then answers "Unknown Aircraft".
+
+The page names the newest airframe of the registration that is of the
+type or model of SkyDemon's aircraft, by SimBrief's type or the ICAO
+type, as the [import](#importing-from-simbrief) tells models apart,
+e.g. a C182 for a T182, or any for an aircraft of no type. Where none
+is, and where it knows none for the registration, e.g. before your
+first SimBrief plan with it, the link sends the type and the
+registration, as before, the registration left out for an airframe you
+saved of another model, see above, and SimBrief may load your
+airframe's options over the link's: check the rules, the altitude, the
+passengers and the fuel there. The log says how each page named the aircraft, e.g.
+`route: SimBrief's dispatch page: your airframe D-EXXX from SimBrief, by its ID`,
+`route: SimBrief's dispatch page: SimBrief's type C182 and the registration D-EXXX, as your latest SimBrief plan of it was on SimBrief's own airframe`,
+`route: SimBrief's dispatch page: D-EXXX's type BE36 and registration, as your SimBrief plan of it was on SimBrief's own airframe of another type, a C182: SimBrief may load your airframe's options over the link's`,
+`route: SimBrief's dispatch page: D-EXXX's type C182, without the registration, which would select your saved airframe of it, a BE36, and load its options over the link's`
+or
+`route: SimBrief's dispatch page: D-EXXX's type T182 and registration: SimBrief may load your airframe's options over the link's`.
 
 The fuel and the baggage go in the units of your latest SimBrief plan,
 as SkyDemonConnect last fetched it since it started, to import it or to
@@ -636,11 +705,11 @@ very likely, though not said outright for it: the documentation has,
 contrary to its other parameters, only the airframe data's weights in
 thousands of pounds; the staff's answer has only those to keep and "the
 other ones" to convert; and the request it called correct has
-`units=KGS&cargo=0.698`. Whether the dispatch page takes the
-registration over the airframe's, the fuel and the cargo, and what it
-plans for no passengers, which SimBrief's forum reports may be a random
-load, isn't
-verified: check them on the page. SimBrief takes the fuel as a minimum
+`units=KGS&cargo=0.698`. Tried on the page: without `reg` selecting an
+airframe, it takes `fl`, `pax`, `minfob` and `flightrules`; whether it
+takes `cargo`, and what it plans for no passengers, which SimBrief's
+forum reports may be a random load, isn't verified: check them on the
+page. SimBrief takes the fuel as a minimum
 at the gate and may plan more. It plans the rest itself, e.g.
 the alternate, the fuel beyond SkyDemon's and the speed, and may change
 the altitude, e.g. 2300 ft to 3500 ft. Its own prefile on VATSIM

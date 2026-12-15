@@ -6,9 +6,11 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -172,6 +174,92 @@ func TestSimBriefUnits(t *testing.T) {
 	err = s.OpenSimBrief("the tray")
 	if !errors.Is(err, routeserver.ErrJustOpened) {
 		t.Errorf("again: %v", err)
+	}
+}
+
+// SimBrief's page names the pilot's SimBrief airframe known for the
+// route's registration, of its type, not a newer one of another, by its
+// Internal ID, without reg, the callsign kept, which the log says; once
+// it is known, the same route opens again at once. VATSIM's form doesn't
+// ask for it.
+func TestSimBriefAirframeNamed(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+	var (
+		guard sync.Mutex
+		asked []string
+		known []forms.SimBriefAirframe
+	)
+
+	airframes := func(registration string) []forms.SimBriefAirframe {
+		guard.Lock()
+		defer guard.Unlock()
+
+		asked = append(asked, registration)
+
+		return known
+	}
+
+	var out testutil.Buffer
+
+	browser := &opener{}
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0),
+		Airports: airports, Open: browser.open, SimBriefAirframes: airframes,
+	})
+
+	err := s.OpenSimBrief("the tray")
+	if err != nil || browser.count() != 1 || !strings.Contains(browser.opened[0], "&reg=D-EXXX&") ||
+		!strings.Contains(out.String(), "route: SimBrief's dispatch page: D-EXXX's type ") {
+		t.Fatalf("none known: %v, opened %v, log:\n%s", err, browser.opened, out.String())
+	}
+
+	guard.Lock()
+	known = []forms.SimBriefAirframe{
+		{ID: "123456_1", Type: "C182", ICAO: "C182"},
+		{ID: "123456_1582090020", Type: "DA40", ICAO: "DA40"},
+	}
+	guard.Unlock()
+
+	err = s.OpenSimBrief("the tray")
+	if err != nil || browser.count() != 2 {
+		t.Fatalf("known: %v, opened %v", err, browser.opened)
+	}
+
+	u, err := url.Parse(browser.opened[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	q := u.Query()
+	if q.Get("type") != "123456_1582090020" || q.Has("reg") || q.Get("callsign") != "DEXXX" ||
+		q.Get("orig") == "" || q.Get("minfob") == "" {
+		t.Errorf("known: %v", q)
+	}
+
+	if !strings.Contains(out.String(),
+		"route: SimBrief's dispatch page: your airframe D-EXXX from SimBrief, by its ID\n") {
+		t.Errorf("log:\n%s", out.String())
+	}
+
+	err = s.OpenSimBrief("the tray")
+	if !errors.Is(err, routeserver.ErrJustOpened) {
+		t.Errorf("again: %v", err)
+	}
+
+	err = s.OpenVATSIM("the tray")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	guard.Lock()
+	defer guard.Unlock()
+
+	if len(asked) != 3 || asked[0] != "D-EXXX" {
+		t.Errorf("asked for %q", asked)
 	}
 }
 

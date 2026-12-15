@@ -124,6 +124,10 @@ type Plan struct {
 	// see SimBrief.
 	FuelKg, BaggageKg float64
 	SimBriefPounds    bool
+	// SimBriefAirframes are the pilot's SimBrief airframes known for
+	// Registration, newest first, which Draft leaves to the caller, see
+	// SimBrief: none for none.
+	SimBriefAirframes []SimBriefAirframe
 }
 
 var (
