@@ -145,25 +145,39 @@
     Unicom: 3,
     CTAF: 4,
     Tower: 6,
+    FSS: 11,
   };
 
   /**
    * An airport's frequency of a pilot log: its tower's as TWR, else the
-   * one for an aerodrome without, by its name AFIS or RADIO, else by its
-   * type, e.g. CTAF: "" without.
+   * one for an aerodrome without, radio, its Radio as the cockpit set-up
+   * tunes it, only without a CTAF or Unicom of its own, see fieldFss,
+   * else its CTAF, else its Unicom, else its Multicom, by its name AFIS
+   * or RADIO, else by its kind, e.g. CTAF, a Radio's RADIO: "" without.
+   * @param {any[]} freqs
+   * @param {{ mhz: number, name: string } | null} radio
    */
-  function towerText(freqs) {
+  function towerText(freqs, radio) {
     const tower = freqs.find((f) => f.type === FREQ.Tower);
     if (tower) {
       return "TWR " + comText(tower.freqMHz);
     }
+    /** @type {[(x: any) => boolean, string][]} */
     const kinds = [
-      [FREQ.CTAF, "CTAF"],
-      [FREQ.Unicom, "UNICOM"],
-      [FREQ.Multicom, "MULTICOM"],
+      [
+        (x) =>
+          !!radio &&
+          x.type === FREQ.FSS &&
+          String(x.name || "") === radio.name &&
+          x.freqMHz === radio.mhz,
+        "RADIO",
+      ],
+      [(x) => x.type === FREQ.CTAF, "CTAF"],
+      [(x) => x.type === FREQ.Unicom, "UNICOM"],
+      [(x) => x.type === FREQ.Multicom, "MULTICOM"],
     ];
-    for (const [type, kind] of kinds) {
-      const f = freqs.find((x) => x.type === type);
+    for (const [is, kind] of kinds) {
+      const f = freqs.find(is);
       if (f) {
         const name = String(f.name || "").toUpperCase();
         const label = /AFIS|INFO/.test(name)
@@ -179,8 +193,9 @@
 
   /**
    * What a pilot log shows of a facility below its ident: a VOR's or an
-   * NDB's frequency, an airport's tower or AFIS and ATIS frequencies and
-   * its elevation, "" for any other.
+   * NDB's frequency, an airport's tower or AFIS, see towerText, e.g.
+   * EDMK's Radio "RADIO 124.005", and ATIS frequencies and its
+   * elevation, "" for any other.
    */
   function facilityInfo(fac) {
     const value = icaoValueOf(fac);
@@ -207,7 +222,7 @@
     const atis = freqs.find((f) => f.type === FREQ.ATIS);
     const elevation = elevationFt(fac);
     return [
-      towerText(freqs),
+      towerText(freqs, fieldFss(fac)),
       atis ? "ATIS " + comText(atis.freqMHz) : "",
       Number.isFinite(elevation) ? thousands(elevation) + " ft" : "",
     ]

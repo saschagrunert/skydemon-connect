@@ -55,15 +55,27 @@
     if (!navaidOf(fac)) {
       return "";
     }
-    let name = String(fac.name || "");
-    if (name.startsWith("TT:")) {
-      name =
+    const name = simText(fac.name);
+    return sameText(name, ident(fac)) ? "" : name;
+  }
+
+  /**
+   * A text of a facility of the sim's, e.g. its name, on one line, in
+   * the sim's own case, translated where it is a key of the sim's texts,
+   * "TT:…"; "" for none, and for a key without a text, also where the
+   * sim's Utils, which translates it, isn't there, as it may not be in
+   * the EFB app's instrument.
+   */
+  function simText(raw) {
+    let text = String(raw || "");
+    if (text.startsWith("TT:")) {
+      text =
         typeof Utils !== "undefined" && typeof Utils.Translate === "function"
-          ? String(Utils.Translate(name) || "")
+          ? String(Utils.Translate(text) || "")
           : "";
     }
-    name = name.replace(/\s+/g, " ").trim();
-    return name.startsWith("TT:") || sameText(name, ident(fac)) ? "" : name;
+    text = text.replace(/\s+/g, " ").trim();
+    return text.startsWith("TT:") ? "" : text;
   }
 
   /**

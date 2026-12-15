@@ -3417,6 +3417,47 @@ test("routeHtml: frequencies and elevations below the idents", () => {
   const ndb = { icao: "NEB    HAL  ", freqMHz: 345, lat: 0, lon: 2 };
   assert.equal(facilityInfo(airport), "TWR 121.100 · ATIS 126.105 · 463 ft");
   assert.equal(facilityInfo(afis), "AFIS 122.600 · 100 ft");
+  // Without a Tower, CTAF or Unicom, its FSS named after it, as the
+  // cockpit set-up's Radio, as at EDMK; not one of another name.
+  const edmk = {
+    icao: "A      EDMK ",
+    name: "KEMPTEN-DURACH",
+    frequencies: [
+      { type: 11, freqMHz: 128.95, name: "LANGEN INFORMATION" },
+      { type: 11, freqMHz: 124.005, name: "KEMPTEN" },
+    ],
+  };
+  assert.equal(facilityInfo(edmk), "RADIO 124.005");
+  // Before a Multicom, as the set-up tunes it, but after a Tower.
+  const multicom = { type: 2, freqMHz: 122.9, name: "MULTICOM" };
+  edmk.frequencies.push(multicom);
+  assert.equal(facilityInfo(edmk), "RADIO 124.005");
+  edmk.frequencies.push({ type: 6, freqMHz: 118.1, name: "TOWER" });
+  assert.equal(facilityInfo(edmk), "TWR 118.100");
+  // One named a FIS's as AFIS, as a CTAF so named would be.
+  const lklt = {
+    icao: "A      LKLT ",
+    name: "PRAHA LETNANY",
+    city: "Praha",
+    frequencies: [
+      { type: 11, freqMHz: 124.6, name: "PRAHA INFORMATION" },
+      { type: 11, freqMHz: 122.6, name: "LETNANY INFORMATION" },
+    ],
+  };
+  assert.equal(facilityInfo(lklt), "AFIS 122.600");
+  // Before a Unicom that is another's FIS.
+  const unicom = { type: 3, freqMHz: 128.95, name: "LANGEN INFORMATION" };
+  assert.equal(
+    facilityInfo(
+      Object.assign({}, edmk, { frequencies: [unicom, edmk.frequencies[1]] }),
+    ),
+    "RADIO 124.005",
+  );
+  // Without the field's own FSS, the Multicom; without that, none.
+  edmk.frequencies = [edmk.frequencies[0], multicom];
+  assert.equal(facilityInfo(edmk), "MULTICOM 122.900");
+  edmk.frequencies.pop();
+  assert.equal(facilityInfo(edmk), "");
   // A frequency listed twice, as at EDAQ, on the 25 kHz grid and as the
   // 8.33 kHz channel of the same frequency: by the channel.
   const edaq = {
