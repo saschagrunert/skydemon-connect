@@ -117,6 +117,8 @@ const COCKPIT_KEYS = {
     "KOHLSMAN SETTING MB:1",
     (v, values) => values["SEA LEVEL PRESSURE"],
   ],
+  // In sixteenths of a hPa.
+  "K:KOHLSMAN_SET": ["KOHLSMAN SETTING MB:1", (v) => v / 16],
 };
 
 /**

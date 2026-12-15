@@ -118,6 +118,8 @@
       "KOHLSMAN SETTING MB:1",
       () => values["SEA LEVEL PRESSURE"],
     ],
+    // In sixteenths of a hPa.
+    "K:KOHLSMAN_SET": ["KOHLSMAN SETTING MB:1", (v) => v / 16],
   };
 
   window.SimVar = {

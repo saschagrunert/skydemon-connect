@@ -11166,7 +11166,7 @@ test("cockpit set-up: cold and dark, what the aircraft restores as it boots, als
     ),
   );
   assert.ok(g.all.some(([event]) => event === "K:COM2_RADIO_SET_HZ"));
-  assert.equal(g.sim["KOHLSMAN SETTING MB:1"], 1018.2);
+  assert.equal(g.sim["KOHLSMAN SETTING MB:1"], 1018);
   assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
   assert.ok(
     setupLines(g).some((l) => l.startsWith("Fuel and payload, SkyDemon's")),
