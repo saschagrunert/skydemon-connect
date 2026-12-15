@@ -221,14 +221,78 @@
   // the departure has no second ATIS, its active where it has none or
   // without a known departure airport, see frequencySteps.
   const GUARD_MHZ = 121.5;
-  // An altimeter read back this close to the sim's sea-level pressure, in
-  // hPa, took QNH: see qnhSteps.
-  const QNH_TOLERANCE_HPA = 0.5;
-  // The L:var that holds whether the first altimeter is on STD, as MSFS's
-  // own gauges and WT's G3000 keep it, and the standard pressure in hPa,
-  // which it shows then: see stdHeld.
-  const BARO_STD_VAR = "L:XMLVAR_Baro1_ForcedToSTD";
+  // An altimeter read back this close to the QNH set, in hPa, took it:
+  // half of 0.01 inHg, so that the avionics, in either unit, show it as
+  // told, see qnhSteps.
+  const QNH_TOLERANCE_HPA = 0.17;
+  // The cockpit set-up sets a QNH from this to this, in hPa, never one
+  // outside: see qnhSteps.
+  const QNH_MIN_HPA = 900;
+  const QNH_MAX_HPA = 1100;
+  // The starts of the ICAO codes, and of the sim's regions, of the
+  // airports whose QNH is given in inHg, the rest's in hPa, see qnhInHg:
+  // the USA's, of the FAA's AIP, also Alaska's (PA, PF, PO, PP),
+  // Hawaii's, Guam's and the Northern Marianas', the US Pacific islands',
+  // the Marshall Islands', Micronesia's and Palau's, Puerto Rico's and
+  // the US Virgin Islands'; Canada's; Mexico's; Japan's, also Okinawa's.
+  // Belize's, by its AIP, and the Bahamas', whose METARs give inHg alone,
+  // UNCONFIRMED by its AIP. Not Kiribati's (PL, PC), nor South Korea's,
+  // whose AIP gives hPa, as do the rest of Central America's. In
+  // full, the US fields of a prefix shared with others: American Samoa's,
+  // NS as Samoa's, and Palmyra's, PL as Kiribati's.
+  const INHG_PREFIXES = [
+    "K",
+    "PA",
+    "PF",
+    "PO",
+    "PP",
+    "PH",
+    "PG",
+    "PJ",
+    "PM",
+    "PW",
+    "PK",
+    "PT",
+    "C",
+    "TJ",
+    "TI",
+    "MM",
+    "RJ",
+    "RO",
+    "MZ",
+    "MY",
+    "NSTU",
+    "NSFQ",
+    "NSAS",
+    "PLPA",
+  ];
+  // The altimeters but the first that the cockpit set-up looks at, by
+  // their index in the sim, see qnhOthers.
+  const ALTIMETERS = [2, 3, 4];
+  // Where an airport of no ICAO code, nor region in the sim, gives its QNH
+  // in inHg, see qnhInHg, as [south, north, west, east] in degrees: the
+  // USA with Alaska, and Canada, but for its far north-east, beside
+  // Greenland, whose airports have ICAO codes; Mexico; Hawaii; and Puerto
+  // Rico with the US Virgin Islands.
+  const INHG_AREAS = [
+    [24.4, 60, -180, -52],
+    [60, 84, -168.5, -74],
+    [18, 24.4, -118, -87],
+    [18.5, 22.5, -161, -154.5],
+    [17.6, 18.6, -68, -64.5],
+  ];
+  // The L:vars that hold whether an altimeter, from the first, is on STD,
+  // as MSFS's own gauges and WT's G3000 keep it, and the first's
+  // preselected setting then, in sixteenths of a hPa, as WT's G3000 keeps
+  // it, and the standard pressure in hPa, which one on STD shows: see
+  // baroStd and qnhSet. An altimeter on STD gets BARO_WAIT_MS to take
+  // BAROMETRIC, see qnhSet.
+  const BARO_STD_VARS = [1, 2, 3, 4].map(
+    (n) => "L:XMLVAR_Baro" + n + "_ForcedToSTD",
+  );
+  const BARO_PRESELECT_VAR = "L:XMLVAR_Baro1_SavedPressure";
   const STD_HPA = 1013.25;
+  const BARO_WAIT_MS = 500;
   // The MFD shows the cockpit set-up's summary in a line of 75 characters
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;
@@ -5750,12 +5814,14 @@
   // The coarser steps, by unit, an aircraft may round a frequency to, and
   // how far that may be off what was set: a radio of 25 kHz channels takes
   // an 8.33 kHz one's 121.855 as 121.850, an ADF of whole kHz 340.5 as
-  // 340 or 341. The altitude, the heading and the courses are set in its
-  // steps already, and the altimeter within its tolerance.
+  // 340 or 341, an altimeter of whole hPa 29.93 inHg, 1013.56 hPa, as
+  // 1013 or 1014. The altitude, the heading and the courses are set in its steps
+  // already.
   /** @type {Record<string, { step: number, near: number }>} */
   const SETUP_STEPS = {
     MHz: { step: 0.025, near: 0.0126 },
     KHz: { step: 1, near: 1 },
+    millibars: { step: 1, near: 1 },
   };
 
   /**
@@ -5798,6 +5864,15 @@
       return value ? "on" : "off";
     }
     return String(Math.round(value));
+  }
+  /**
+   * A value of step s as the page says it, see setupVarText: the QNH's by
+   * its own text, in the unit it is told in, e.g. "29.92 inHg".
+   * @param {SetupStep} s
+   * @param {number} value
+   */
+  function stepText(s, value) {
+    return s.key === "qnh" ? s.text(value) : setupVarText(s.key, value);
   }
 
   /**
@@ -6018,15 +6093,17 @@
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
    * knob clicked to set it, stepped: its key event's steps moved it but
    * stopped short, near: the nearest its steps reach, taken as want, see
-   * altitudeSet, unselected: the avionics' altitude select still not
-   * initialised after it, see altitudeNudged. Of the set-up, see attempt:
+   * altitudeSet, or the sim's sea-level pressure of the QNH's, see
+   * qnhSteps, and inHg, the QNH told in inHg, unselected: the avionics'
+   * altitude select still not initialised after it, see altitudeNudged.
+   * Of the set-up, see attempt:
    * held, what the aircraft held right before the flight's first set-up
    * of it, see CockpitSetup.ownHeld; of it and of a set again, see
    * CockpitSetup.again, side, what the other side of its radio held at
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
    * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string } }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string } }} SetupStep
    */
 
   /**
@@ -7373,7 +7450,7 @@
         altitudeSteps(found, steps, skipped, () => this.altInitialized());
         courseSteps(found, steps, skipped);
       }
-      qnhSteps(steps, skipped);
+      qnhSteps(found, steps, skipped);
       // What the set-up picks the radios' frequencies from, for the log.
       this.freqs = frequencyList(found.departure);
       comSteps(found, steps, skipped);
@@ -7566,7 +7643,8 @@
         if (
           !was ||
           sameSetupVar(st.key, now[st.key], st.want) ||
-          (was.result !== "kept" && stillSet(was, now[st.key]))
+          (was.result !== "kept" &&
+            (stillSet(was, now[st.key]) || takenLine(was, now[st.key])))
         ) {
           continue;
         }
@@ -7574,9 +7652,9 @@
         out.lines.push(
           st.label +
             " " +
-            setupVarText(st.key, now[st.key]) +
+            stepText(st, now[st.key]) +
             " stays, not set to " +
-            setupVarText(st.key, st.want) +
+            stepText(st, st.want) +
             (was.result === "set"
               ? ": you changed it after the set-up"
               : ": changed after the set-up"),
@@ -7773,9 +7851,9 @@
             kept.push(
               st.label +
                 " " +
-                setupVarText(st.key, now[st.key]) +
+                stepText(st, now[st.key]) +
                 " stays, not set to " +
-                setupVarText(st.key, st.want) +
+                stepText(st, st.want) +
                 (was.result === "set"
                   ? ": you changed it after the set-up"
                   : ": changed after the set-up"),
@@ -7800,7 +7878,7 @@
             kept.push(
               st.label +
                 " " +
-                setupVarText(st.key, now[st.key]) +
+                stepText(st, now[st.key]) +
                 " stays: " +
                 radio.label +
                 " still on " +
@@ -7861,9 +7939,9 @@
             kept.push(
               st.label +
                 " " +
-                setupVarText(st.key, now[st.key]) +
+                stepText(st, now[st.key]) +
                 " stays, not set to " +
-                setupVarText(st.key, st.want) +
+                stepText(st, st.want) +
                 ": changed after the set-up",
             );
             applied.steps.set(
@@ -7890,9 +7968,9 @@
             kept.push(
               st.label +
                 " " +
-                setupVarText(st.key, now[st.key]) +
+                stepText(st, now[st.key]) +
                 " stays, not set to " +
-                setupVarText(st.key, st.want) +
+                stepText(st, st.want) +
                 ": " +
                 st.follows.key.toUpperCase() +
                 " isn't on " +
@@ -8228,7 +8306,7 @@
           if (replaced(s) || stillSet(s, got)) {
             continue;
           }
-          const text = setupVarText(s.key, got);
+          const text = stepText(s, got);
           if (late && flipped(s)) {
             console.log(
               "[SkyDemonConnect] cockpit set-up: " +
@@ -8261,6 +8339,14 @@
                 " after it was set, not set again: " +
                 not,
             );
+            continue;
+          }
+          const taken = not && takenLine(s, got);
+          if (taken) {
+            // As taken, if not as read back, e.g. the sim's pressure of
+            // the pilot's B key, where the QNH is that rounded down.
+            s.got = got;
+            say(s, taken, false);
             continue;
           }
           if (not) {
@@ -8306,7 +8392,7 @@
             "[SkyDemonConnect] cockpit set-up: " +
               s.label +
               " at " +
-              setupVarText(s.key, got) +
+              stepText(s, got) +
               ", not taken at first: " +
               (not ? "not set again, " + not : "set again"),
           );
@@ -8370,7 +8456,7 @@
                     (s.byKnob
                       ? "the KAS 297B's knob left it at "
                       : "its key event's steps left it at ") +
-                    setupVarText(s.key, got) +
+                    stepText(s, got) +
                     ": not taken" +
                     heldNote(s),
                   true,
@@ -8386,12 +8472,15 @@
               }
               continue;
             }
-            const back = setupVarText(s.key, /** @type {number} */ (s.back));
-            if (stillSet(s, got)) {
+            const back = stepText(s, /** @type {number} */ (s.back));
+            const now = takenLine(s, got);
+            if (now || stillSet(s, got)) {
               // Of the last set again only, e.g. the first read again's.
               // As the aircraft took it now, e.g. rounded, see takenLine,
-              // not as shown before, e.g. changed meanwhile.
-              const shown = takenLine(s, got) || s.line;
+              // not as shown before, e.g. changed meanwhile: also in the
+              // summary.
+              s.got = got;
+              const shown = now || s.line;
               say(
                 s,
                 shown +
@@ -8418,7 +8507,7 @@
                   (s.byKnob
                     ? "the KAS 297B's knob left it at "
                     : "its key event's steps left it at ") +
-                  setupVarText(s.key, got) +
+                  stepText(s, got) +
                   ": not taken" +
                   heldNote(s),
                 true,
@@ -8430,7 +8519,7 @@
                 s,
                 s.label +
                   " went back to " +
-                  setupVarText(s.key, got) +
+                  stepText(s, got) +
                   " after it was set, also when set again: the aircraft's " +
                   s.keeper +
                   " keeps its own" +
@@ -8802,17 +8891,23 @@
 
   // ---- shared: setup-steps ----
   /**
-   * The altimeter to QNH, the sim's sea-level pressure there, by
-   * BAROMETRIC, as MSFS's B key sets it, read back from the first
-   * altimeter's setting: not without one, nor without the pressure. An
-   * altimeter left on STD, see stdHeld, is read back as not taken: WT's
-   * G3000 with its baro preselect takes BAROMETRIC as the preselected
-   * QNH and stays on STD; heldNote's line says so. See
+   * The altimeter to QNH, the sim's sea-level pressure, which has the
+   * altimeter read the field's elevation in the sim, rounded down, as
+   * ICAO rounds a QNH, in the unit the departure, w's, gives it in, see
+   * qnhInHg: to whole hPa, or to 0.01 inHg. Set by qnhSet to exactly
+   * that, in sixteenths of a hPa, so that the display, the read back and
+   * the line show the same: a display of the other unit shows its
+   * nearest. Read back from the first altimeter's setting: not without
+   * one, nor without the pressure, nor outside QNH_MIN_HPA to
+   * QNH_MAX_HPA. An altimeter left on STD, see stdHeld, is read back as
+   * not taken: WT's G3000 with its baro preselect takes BAROMETRIC as
+   * the preselected QNH and stays on STD; heldNote's line says so. See
    * CockpitSetup.attempt for steps and skipped.
+   * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
    */
-  function qnhSteps(steps, skipped) {
+  function qnhSteps(w, steps, skipped) {
     const hpa = Number(
       SimVar.GetSimVarValue("SEA LEVEL PRESSURE", "millibars"),
     );
@@ -8824,41 +8919,214 @@
       skipped.push("QNH not set: no sea-level pressure from the sim");
       return;
     }
-    const shown = String(Math.round(hpa));
-    // In hPa alone, also in the lines and the summary.
-    const what = "QNH " + shown + " hPa";
+    const inHg = qnhInHg(w);
+    // Rounded down, a hair below a step, as the sim's value may read,
+    // as that step: in inHg by more, as the sim's hPa of one inHg and
+    // HPA_PER_INHG differ in the 5th decimal.
+    const qnh = inHg
+      ? Math.floor((hpa / HPA_PER_INHG) * 100 + 0.05) / 100
+      : Math.floor(hpa + 0.001);
+    const unit = inHg ? " inHg" : " hPa";
+    const shown = inHg ? qnh.toFixed(2) : String(qnh);
+    // In hPa, as the altimeter's setting is read.
+    const set = inHg ? qnh * HPA_PER_INHG : qnh;
+    if (set < QNH_MIN_HPA || set > QNH_MAX_HPA) {
+      skipped.push(
+        "QNH not set: the sim's sea-level pressure of " +
+          shown +
+          unit +
+          " is out of range",
+      );
+      return;
+    }
+    // In sixteenths of a hPa, as KOHLSMAN_SET takes it.
+    const raw = Math.round(set * 16);
+    // In the unit it is given in alone, also in the lines and the summary.
+    const what = "QNH " + shown + unit;
     steps.push({
       key: "qnh",
-      want: hpa,
-      set: keySetter("K:BAROMETRIC", "number", 0),
+      want: raw / 16,
+      set: (live) => qnhSet(raw, hpa, live),
+      // As BAROMETRIC sets it, where the aircraft takes no KOHLSMAN_SET.
+      near: hpa,
+      inHg,
       group: "QNH",
       part: shown,
       label: "QNH",
       keeper: "altimeter",
       what: "Altimeter " + what,
-      text: (v) => Math.round(v) + " hPa",
+      // Read back, as the avionics show it, to the nearest.
+      text: (v) => qnhNumber(v, inHg) + unit,
       line: "Altimeter set to " + what + ": the sim's sea-level pressure",
       notTaken: "Altimeter " + what + " not taken by this aircraft",
     });
   }
 
   /**
+   * Whether the QNH at the start of w's route is given in inHg, see
+   * INHG_PREFIXES: by the ICAO code of its departure, or, where the sim
+   * hasn't found it, of the route's own for it, else, of an ident that
+   * isn't one, e.g. a US field's "1G4", by the departure's region in the
+   * sim, and without one, as the sim may have for an airport, UNCONFIRMED,
+   * by its place, see INHG_AREAS. Of no airport, in hPa.
+   * @param {SetupFor} w
+   */
+  function qnhInHg(w) {
+    const fac = w.departure;
+    const start = w.route.points[0];
+    if (!fac && !(start && start.aerodrome)) {
+      return false;
+    }
+    const code = fac
+      ? ident(fac)
+      : (w.route.airports || [])[0] || start.ident || "";
+    const of = /^[A-Z]{4}$/.test(code)
+      ? code
+      : String((fac && fac.region) || "").trim();
+    if (of) {
+      return INHG_PREFIXES.some((p) => of.startsWith(p));
+    }
+    const { lat, lon } = fac || start;
+    return INHG_AREAS.some(
+      ([south, north, west, east]) =>
+        lat >= south && lat <= north && lon >= west && lon <= east,
+    );
+  }
+
+  /**
+   * hpa, a QNH in hPa, as an altimeter shows it, to the nearest: in inHg
+   * to 0.01, e.g. "29.92", else in whole hPa, e.g. "1013".
+   * @param {number} hpa
+   * @param {boolean} inHg
+   */
+  function qnhNumber(hpa, inHg) {
+    return inHg ? (hpa / HPA_PER_INHG).toFixed(2) : String(Math.round(hpa));
+  }
+
+  /**
+   * Sets the first altimeter to raw, in sixteenths of a hPa, see
+   * qnhSteps: by BAROMETRIC, as MSFS's B key, which takes an altimeter off
+   * STD where the aircraft does, e.g. WT's G1000 NXi below 18,000 ft, and
+   * sets it to the sim's sea-level pressure, hpa, then by KOHLSMAN_SET to
+   * raw itself, as WT's G1000 NXi sets its own, then the other altimeters,
+   * see qnhOthers. Not where BAROMETRIC was refused; without an answer in
+   * time, which the sim may have taken, while live. Nor KOHLSMAN_SET
+   * while the altimeter is on STD, see baroStd, BARO_WAIT_MS after
+   * BAROMETRIC: WT's G3000 would pass it, of no altimeter's index, to the
+   * sim's altimeter on STD. With its baro
+   * preselect, it keeps BAROMETRIC as the preselected setting instead,
+   * which is set to raw then, in BARO_PRESELECT_VAR, as WT's G3000 sets
+   * it of a KOHLSMAN_SET on STD: the first PFD's, of the first
+   * altimeter, not a second PFD's. Nothing after the wait once live
+   * tells the set-up ended, e.g. started over. Never fails, see sendKey.
+   * @param {number} raw
+   * @param {number} hpa
+   * @param {() => boolean} live
+   * @returns {Promise<boolean | "late">}
+   */
+  async function qnhSet(raw, hpa, live) {
+    const sent = await sendKey("K:BAROMETRIC", "number", 0);
+    if (!sent || (sent === "late" && !live())) {
+      return sent;
+    }
+    let std = baroStd(hpa);
+    if (std) {
+      await sleep(BARO_WAIT_MS);
+      if (!live()) {
+        return false;
+      }
+      std = baroStd(hpa);
+    }
+    const set = await sendKey(
+      std ? BARO_PRESELECT_VAR : "K:KOHLSMAN_SET",
+      "number",
+      raw,
+    );
+    await qnhOthers(raw, hpa, live, std);
+    return set;
+  }
+
+  /**
+   * Sets the altimeters but the first, e.g. a second PFD's or the standby
+   * one, to raw, see qnhSet, where they hold hpa, as BAROMETRIC set them,
+   * BARO_WAIT_MS later, for the sim to have what it set: as KOHLSMAN_SET,
+   * sent without an altimeter's index, set only the first, which the SDK
+   * doesn't tell, UNCONFIRMED in the sim, or, with std, as the first is on
+   * STD, wasn't sent. Each by a KOHLSMAN_SET of its index, see triggerKey.
+   * Not where the first didn't take it and holds hpa too, so that all
+   * show the same, nor one that holds another setting, the pilot's, or is
+   * on STD. Never fails.
+   * @param {number} raw
+   * @param {number} hpa
+   * @param {() => boolean} live
+   * @param {boolean} std
+   */
+  async function qnhOthers(raw, hpa, live, std) {
+    if (!ALTIMETERS.some((n) => altimeterHpa(n) > 0)) {
+      return;
+    }
+    await sleep(BARO_WAIT_MS);
+    const left = (/** @type {number} */ n) => {
+      const held = altimeterHpa(n);
+      return (
+        sameSetupVar("qnh", held, hpa) && !sameSetupVar("qnh", held, raw / 16)
+      );
+    };
+    if (!live() || (!std && left(1))) {
+      return;
+    }
+    await Promise.all(
+      ALTIMETERS.filter((n) => left(n) && !baroStd(hpa, n)).map((n) =>
+        triggerKey("KOHLSMAN_SET", raw, n),
+      ),
+    );
+  }
+
+  /** The setting of altimeter n, from 1, in hPa. */
+  function altimeterHpa(n) {
+    return Number(
+      SimVar.GetSimVarValue("KOHLSMAN SETTING MB:" + n, "millibars"),
+    );
+  }
+
+  /**
+   * Whether altimeter n, the first without, is on STD: by BARO_STD_VARS,
+   * the L:vars MSFS's own gauges and WT's G3000 keep it in, with the
+   * altimeter at STD_HPA, so that the L:var left on by another aircraft,
+   * which MSFS keeps until it restarts, doesn't count where this one is
+   * off it: nor where it is nearer hpa, the sim's sea-level pressure,
+   * which BAROMETRIC set it to. The G1000 NXi keeps its own, and takes
+   * BAROMETRIC below 18,000 ft off STD, by WT's source, UNCONFIRMED in
+   * the sim.
+   * @param {number} hpa
+   * @param {number} [n]
+   */
+  function baroStd(hpa, n) {
+    const held = altimeterHpa(n || 1);
+    return (
+      !!Number(SimVar.GetSimVarValue(BARO_STD_VARS[(n || 1) - 1], "bool")) &&
+      sameSetupVar("qnh", held, STD_HPA) &&
+      Math.abs(held - STD_HPA) <= Math.abs(held - hpa)
+    );
+  }
+
+  /**
    * Whether step s is the QNH's and the first altimeter is on STD, see
-   * qnhSteps: by BARO_STD_VAR, the L:var MSFS's own gauges and WT's
-   * G3000 keep it in, with the altimeter at STD_HPA, not at s's QNH, so
-   * that the L:var left on by another aircraft, which MSFS keeps until
-   * it restarts, doesn't count where this one took the QNH. The G1000
-   * NXi keeps its own, and takes BAROMETRIC below 18,000 ft off STD, by
-   * WT's source, UNCONFIRMED in the sim.
+   * qnhSteps and baroStd, not at s's QNH: not where the QNH reads as
+   * STD_HPA in its unit, e.g. 1013 hPa, 1013.25 hPa rounded down, or
+   * 29.92 inHg, which the altimeter on STD shows, see takenLine.
    * @param {SetupStep} s
    */
   function stdHeld(s) {
-    return (
-      s.key === "qnh" &&
-      !!Number(SimVar.GetSimVarValue(BARO_STD_VAR, "bool")) &&
-      sameSetupVar("qnh", setupVar("qnh"), STD_HPA) &&
-      !sameSetupVar("qnh", s.want, STD_HPA)
-    );
+    return qnhOnStd(s) && s.text(s.want) !== s.text(STD_HPA);
+  }
+
+  /**
+   * Whether step s is the QNH's and the first altimeter is on STD.
+   * @param {SetupStep} s
+   */
+  function qnhOnStd(s) {
+    return s.key === "qnh" && baroStd(/** @type {number} */ (s.near));
   }
 
   /**
@@ -10259,6 +10527,42 @@
     );
   }
 
+  // Once the sim takes key events of triggerKey.
+  /** @type {Promise<void> | null} */
+  let keyEvents = null;
+
+  /**
+   * Sends a key event of two values, value and index, e.g. an altimeter's,
+   * which SetSimVarValue can't send: as WT's KeyEventManager does, whose
+   * view listener it needs, made once, but not past the avionics' own
+   * handling of it. At most AP_SET_MS. Never fails, as sendKey:
+   * UNCONFIRMED in the sim.
+   * @param {string} event
+   * @param {number} value
+   * @param {number} index
+   */
+  function triggerKey(event, value, index) {
+    keyEvents =
+      keyEvents ||
+      new Promise((resolve) => {
+        RegisterViewListener("JS_LISTENER_KEYEVENT", () => resolve());
+      });
+    return within(
+      keyEvents.then(() =>
+        Coherent.call("TRIGGER_KEY_EVENT", event, false, value, index, 0),
+      ),
+      AP_SET_MS,
+    ).then(
+      () => true,
+      (e) => {
+        console.error(
+          "[SkyDemonConnect] " + event + " of " + index + ": " + errorText(e),
+        );
+        return false;
+      },
+    );
+  }
+
   /**
    * How a SetupStep is set by a key event, see sendKey: a function that
    * sends it, which never fails.
@@ -10322,8 +10626,9 @@
    * an autopilot's altitude its steps went back and forth around, at the
    * nearer of them, see altitudeSet; "" where it isn't, where the
    * avionics' altitude select isn't initialised, see altitudeNudged, or
-   * where the altimeter is on STD, see stdHeld.
-   * Also where the aircraft had that one already: taken, as it has it.
+   * where the altimeter is on STD, see stdHeld; one on STD whose QNH
+   * reads as the standard pressure is as set. Also where the aircraft had
+   * that one already: taken, as it has it.
    * @param {SetupStep} s
    * @param {number} got
    */
@@ -10331,16 +10636,31 @@
     if (s.unselected || stdHeld(s)) {
       return "";
     }
-    if (sameSetupVar(s.key, got, s.want)) {
+    if (sameSetupVar(s.key, got, s.want) || qnhShown(s, got) || qnhOnStd(s)) {
       return s.line;
     }
     if (
       roundedSetupVar(s.key, got, s.want) ||
-      (s.near !== undefined && sameSetupVar(s.key, got, s.near))
+      (s.near !== undefined &&
+        (sameSetupVar(s.key, got, s.near) ||
+          roundedSetupVar(s.key, got, s.near)))
     ) {
-      return s.line + " (taken as " + setupVarText(s.key, got) + ")";
+      // Shown as set, e.g. a QNH of the sim's pressure in the same hPa.
+      return stepText(s, got) === stepText(s, s.want)
+        ? s.line
+        : s.line + " (taken as " + stepText(s, got) + ")";
     }
     return "";
+  }
+
+  /**
+   * Whether step s is the QNH's and got, an altimeter's setting, shows it
+   * as told, e.g. of one that keeps 0.01 inHg rounded down.
+   * @param {SetupStep} s
+   * @param {number} got
+   */
+  function qnhShown(s, got) {
+    return s.key === "qnh" && s.text(got) === s.text(s.want);
   }
 
   /**
@@ -10366,7 +10686,8 @@
     return (
       sameSetupVar(s.key, got, s.want) ||
       sameSetupVar(s.key, got, /** @type {number} */ (s.got)) ||
-      roundedSetupVar(s.key, got, s.want)
+      roundedSetupVar(s.key, got, s.want) ||
+      qnhShown(s, got)
     );
   }
 
@@ -10454,7 +10775,12 @@
     }
     const qnh = set.find((s) => s.group === "QNH");
     if (qnh) {
-      out.push(["QNH", qnh.part]);
+      // What the altimeter holds, as it shows it, e.g. one that took
+      // BAROMETRIC alone.
+      out.push([
+        "QNH",
+        qnh.got === undefined ? qnh.part : qnhNumber(qnh.got, !!qnh.inHg),
+      ]);
     }
     // COM1's part first, as the pilot reads the radios, though COM2 is
     // set first, see frequencySteps: by radio, else in step order.

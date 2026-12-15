@@ -322,15 +322,19 @@ from the EFB:
 - Until MSFS has the aircraft's position the app waits for it, and the
   page says so.
 - The [cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) sets
-  the radios and the altimeter with MSFS's standard events, which an
-  aircraft of its own systems may not take, or may put back its own
-  over, e.g. a TDS GTN as it boots, the frequency it held or another it
-  stored: it reads each again 10 seconds later, sets any not taken or no
-  longer as set again, once, reads the radios' frequencies taken once
-  more 60 seconds after the set-up, as a GTN may finish booting only
-  then, sets any back at what the aircraft held before or put back
-  again, once, but not one you tuned or flipped, and says what still
-  wasn't taken or didn't stay as not taken. A route saved again in
+  the radios and the altimeter with MSFS's standard events. It sets the
+  altimeter to MSFS's sea-level pressure rounded down, to whole hPa, or
+  to 0.01 inHg where the field gives its QNH in inHg, and to exactly
+  that, so that the altimeter shows the QNH it tells. An aircraft with
+  radios or avionics of its own may ignore those events, or put back
+  its own setting over them, e.g. a TDS GTN as it boots, the frequency
+  it held or another it stored. The set-up reads each again 10 seconds
+  later, sets any not taken or no longer as set again, once, reads the
+  radios' frequencies taken once more 60 seconds after the set-up, as a
+  GTN may finish booting only then, sets any back at what the aircraft
+  held before or put back again, once, but not one you tuned or
+  flipped, and says what still wasn't taken or didn't stay as not
+  taken. A route saved again in
   SkyDemon at its start before the flight sets again what it changed,
   e.g. the autopilot's altitude to a new level, where the aircraft still
   holds what the set-up put there or, of one not taken, what it held

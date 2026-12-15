@@ -193,14 +193,78 @@
   // the departure has no second ATIS, its active where it has none or
   // without a known departure airport, see frequencySteps.
   const GUARD_MHZ = 121.5;
-  // An altimeter read back this close to the sim's sea-level pressure, in
-  // hPa, took QNH: see qnhSteps.
-  const QNH_TOLERANCE_HPA = 0.5;
-  // The L:var that holds whether the first altimeter is on STD, as MSFS's
-  // own gauges and WT's G3000 keep it, and the standard pressure in hPa,
-  // which it shows then: see stdHeld.
-  const BARO_STD_VAR = "L:XMLVAR_Baro1_ForcedToSTD";
+  // An altimeter read back this close to the QNH set, in hPa, took it:
+  // half of 0.01 inHg, so that the avionics, in either unit, show it as
+  // told, see qnhSteps.
+  const QNH_TOLERANCE_HPA = 0.17;
+  // The cockpit set-up sets a QNH from this to this, in hPa, never one
+  // outside: see qnhSteps.
+  const QNH_MIN_HPA = 900;
+  const QNH_MAX_HPA = 1100;
+  // The starts of the ICAO codes, and of the sim's regions, of the
+  // airports whose QNH is given in inHg, the rest's in hPa, see qnhInHg:
+  // the USA's, of the FAA's AIP, also Alaska's (PA, PF, PO, PP),
+  // Hawaii's, Guam's and the Northern Marianas', the US Pacific islands',
+  // the Marshall Islands', Micronesia's and Palau's, Puerto Rico's and
+  // the US Virgin Islands'; Canada's; Mexico's; Japan's, also Okinawa's.
+  // Belize's, by its AIP, and the Bahamas', whose METARs give inHg alone,
+  // UNCONFIRMED by its AIP. Not Kiribati's (PL, PC), nor South Korea's,
+  // whose AIP gives hPa, as do the rest of Central America's. In
+  // full, the US fields of a prefix shared with others: American Samoa's,
+  // NS as Samoa's, and Palmyra's, PL as Kiribati's.
+  const INHG_PREFIXES = [
+    "K",
+    "PA",
+    "PF",
+    "PO",
+    "PP",
+    "PH",
+    "PG",
+    "PJ",
+    "PM",
+    "PW",
+    "PK",
+    "PT",
+    "C",
+    "TJ",
+    "TI",
+    "MM",
+    "RJ",
+    "RO",
+    "MZ",
+    "MY",
+    "NSTU",
+    "NSFQ",
+    "NSAS",
+    "PLPA",
+  ];
+  // The altimeters but the first that the cockpit set-up looks at, by
+  // their index in the sim, see qnhOthers.
+  const ALTIMETERS = [2, 3, 4];
+  // Where an airport of no ICAO code, nor region in the sim, gives its QNH
+  // in inHg, see qnhInHg, as [south, north, west, east] in degrees: the
+  // USA with Alaska, and Canada, but for its far north-east, beside
+  // Greenland, whose airports have ICAO codes; Mexico; Hawaii; and Puerto
+  // Rico with the US Virgin Islands.
+  const INHG_AREAS = [
+    [24.4, 60, -180, -52],
+    [60, 84, -168.5, -74],
+    [18, 24.4, -118, -87],
+    [18.5, 22.5, -161, -154.5],
+    [17.6, 18.6, -68, -64.5],
+  ];
+  // The L:vars that hold whether an altimeter, from the first, is on STD,
+  // as MSFS's own gauges and WT's G3000 keep it, and the first's
+  // preselected setting then, in sixteenths of a hPa, as WT's G3000 keeps
+  // it, and the standard pressure in hPa, which one on STD shows: see
+  // baroStd and qnhSet. An altimeter on STD gets BARO_WAIT_MS to take
+  // BAROMETRIC, see qnhSet.
+  const BARO_STD_VARS = [1, 2, 3, 4].map(
+    (n) => "L:XMLVAR_Baro" + n + "_ForcedToSTD",
+  );
+  const BARO_PRESELECT_VAR = "L:XMLVAR_Baro1_SavedPressure";
   const STD_HPA = 1013.25;
+  const BARO_WAIT_MS = 500;
   // The MFD shows the cockpit set-up's summary in a line of 75 characters
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;

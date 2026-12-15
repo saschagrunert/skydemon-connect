@@ -778,12 +778,14 @@
   // The coarser steps, by unit, an aircraft may round a frequency to, and
   // how far that may be off what was set: a radio of 25 kHz channels takes
   // an 8.33 kHz one's 121.855 as 121.850, an ADF of whole kHz 340.5 as
-  // 340 or 341. The altitude, the heading and the courses are set in its
-  // steps already, and the altimeter within its tolerance.
+  // 340 or 341, an altimeter of whole hPa 29.93 inHg, 1013.56 hPa, as
+  // 1013 or 1014. The altitude, the heading and the courses are set in its steps
+  // already.
   /** @type {Record<string, { step: number, near: number }>} */
   const SETUP_STEPS = {
     MHz: { step: 0.025, near: 0.0126 },
     KHz: { step: 1, near: 1 },
+    millibars: { step: 1, near: 1 },
   };
 
   /**
@@ -826,6 +828,15 @@
       return value ? "on" : "off";
     }
     return String(Math.round(value));
+  }
+  /**
+   * A value of step s as the page says it, see setupVarText: the QNH's by
+   * its own text, in the unit it is told in, e.g. "29.92 inHg".
+   * @param {SetupStep} s
+   * @param {number} value
+   */
+  function stepText(s, value) {
+    return s.key === "qnh" ? s.text(value) : setupVarText(s.key, value);
   }
 
   /**
@@ -1046,15 +1057,17 @@
    * taken at first, once set again, see recheck; byKnob: a KAS 297B's
    * knob clicked to set it, stepped: its key event's steps moved it but
    * stopped short, near: the nearest its steps reach, taken as want, see
-   * altitudeSet, unselected: the avionics' altitude select still not
-   * initialised after it, see altitudeNudged. Of the set-up, see attempt:
+   * altitudeSet, or the sim's sea-level pressure of the QNH's, see
+   * qnhSteps, and inHg, the QNH told in inHg, unselected: the avionics'
+   * altitude select still not initialised after it, see altitudeNudged.
+   * Of the set-up, see attempt:
    * held, what the aircraft held right before the flight's first set-up
    * of it, see CockpitSetup.ownHeld; of it and of a set again, see
    * CockpitSetup.again, side, what the other side of its radio held at
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
    * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string } }} SetupStep
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string } }} SetupStep
    */
 
   /**
@@ -2401,7 +2414,7 @@
         altitudeSteps(found, steps, skipped, () => this.altInitialized());
         courseSteps(found, steps, skipped);
       }
-      qnhSteps(steps, skipped);
+      qnhSteps(found, steps, skipped);
       // What the set-up picks the radios' frequencies from, for the log.
       this.freqs = frequencyList(found.departure);
       comSteps(found, steps, skipped);
@@ -2594,7 +2607,8 @@
         if (
           !was ||
           sameSetupVar(st.key, now[st.key], st.want) ||
-          (was.result !== "kept" && stillSet(was, now[st.key]))
+          (was.result !== "kept" &&
+            (stillSet(was, now[st.key]) || takenLine(was, now[st.key])))
         ) {
           continue;
         }
@@ -2602,9 +2616,9 @@
         out.lines.push(
           st.label +
             " " +
-            setupVarText(st.key, now[st.key]) +
+            stepText(st, now[st.key]) +
             " stays, not set to " +
-            setupVarText(st.key, st.want) +
+            stepText(st, st.want) +
             (was.result === "set"
               ? ": you changed it after the set-up"
               : ": changed after the set-up"),
@@ -2801,9 +2815,9 @@
             kept.push(
               st.label +
                 " " +
-                setupVarText(st.key, now[st.key]) +
+                stepText(st, now[st.key]) +
                 " stays, not set to " +
-                setupVarText(st.key, st.want) +
+                stepText(st, st.want) +
                 (was.result === "set"
                   ? ": you changed it after the set-up"
                   : ": changed after the set-up"),
@@ -2828,7 +2842,7 @@
             kept.push(
               st.label +
                 " " +
-                setupVarText(st.key, now[st.key]) +
+                stepText(st, now[st.key]) +
                 " stays: " +
                 radio.label +
                 " still on " +
@@ -2889,9 +2903,9 @@
             kept.push(
               st.label +
                 " " +
-                setupVarText(st.key, now[st.key]) +
+                stepText(st, now[st.key]) +
                 " stays, not set to " +
-                setupVarText(st.key, st.want) +
+                stepText(st, st.want) +
                 ": changed after the set-up",
             );
             applied.steps.set(
@@ -2918,9 +2932,9 @@
             kept.push(
               st.label +
                 " " +
-                setupVarText(st.key, now[st.key]) +
+                stepText(st, now[st.key]) +
                 " stays, not set to " +
-                setupVarText(st.key, st.want) +
+                stepText(st, st.want) +
                 ": " +
                 st.follows.key.toUpperCase() +
                 " isn't on " +
@@ -3256,7 +3270,7 @@
           if (replaced(s) || stillSet(s, got)) {
             continue;
           }
-          const text = setupVarText(s.key, got);
+          const text = stepText(s, got);
           if (late && flipped(s)) {
             console.log(
               "[SkyDemonConnect] cockpit set-up: " +
@@ -3289,6 +3303,14 @@
                 " after it was set, not set again: " +
                 not,
             );
+            continue;
+          }
+          const taken = not && takenLine(s, got);
+          if (taken) {
+            // As taken, if not as read back, e.g. the sim's pressure of
+            // the pilot's B key, where the QNH is that rounded down.
+            s.got = got;
+            say(s, taken, false);
             continue;
           }
           if (not) {
@@ -3334,7 +3356,7 @@
             "[SkyDemonConnect] cockpit set-up: " +
               s.label +
               " at " +
-              setupVarText(s.key, got) +
+              stepText(s, got) +
               ", not taken at first: " +
               (not ? "not set again, " + not : "set again"),
           );
@@ -3398,7 +3420,7 @@
                     (s.byKnob
                       ? "the KAS 297B's knob left it at "
                       : "its key event's steps left it at ") +
-                    setupVarText(s.key, got) +
+                    stepText(s, got) +
                     ": not taken" +
                     heldNote(s),
                   true,
@@ -3414,12 +3436,15 @@
               }
               continue;
             }
-            const back = setupVarText(s.key, /** @type {number} */ (s.back));
-            if (stillSet(s, got)) {
+            const back = stepText(s, /** @type {number} */ (s.back));
+            const now = takenLine(s, got);
+            if (now || stillSet(s, got)) {
               // Of the last set again only, e.g. the first read again's.
               // As the aircraft took it now, e.g. rounded, see takenLine,
-              // not as shown before, e.g. changed meanwhile.
-              const shown = takenLine(s, got) || s.line;
+              // not as shown before, e.g. changed meanwhile: also in the
+              // summary.
+              s.got = got;
+              const shown = now || s.line;
               say(
                 s,
                 shown +
@@ -3446,7 +3471,7 @@
                   (s.byKnob
                     ? "the KAS 297B's knob left it at "
                     : "its key event's steps left it at ") +
-                  setupVarText(s.key, got) +
+                  stepText(s, got) +
                   ": not taken" +
                   heldNote(s),
                 true,
@@ -3458,7 +3483,7 @@
                 s,
                 s.label +
                   " went back to " +
-                  setupVarText(s.key, got) +
+                  stepText(s, got) +
                   " after it was set, also when set again: the aircraft's " +
                   s.keeper +
                   " keeps its own" +

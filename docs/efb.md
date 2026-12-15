@@ -887,15 +887,40 @@ INFORMATION` at LONDON CITY or `MILANO INFORMATION` at LIMB, is, as
    `CRS2`, e.g. `HDG/CRS1 093, CRS2 015`, but not on the MFD, whose line
    stays short; the other radio's then goes by its own name there too,
    e.g. `HDG/CRS1 093`.
-5. **Altimeter:** to QNH, MSFS's sea-level pressure there, as its B key
-   sets it (`BAROMETRIC`), read back from the first altimeter, e.g.
-   "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
-   `QNH 1018` on the MFD, in hPa alone. An altimeter left on STD, as
-   MSFS's own gauges and the G3000 show it, isn't taken: "Altimeter QNH
-   1018 hPa not taken by this aircraft (the altimeter is on STD)". The
-   G3000 keeps the QNH as its preselected setting then: push the BARO
-   knob to leave STD. An altimeter that took the QNH counts as taken,
-   whatever MSFS's STD flag of another aircraft says.
+5. **Altimeter:** to QNH, MSFS's sea-level pressure there, which has the
+   altimeter show the field's elevation in the sim, rounded down, as
+   ICAO rounds a QNH, in the unit the field gives it in: to whole hPa,
+   e.g. 1018.6 hPa as "Altimeter set to QNH 1018 hPa: the sim's
+   sea-level pressure", `QNH 1018` on the MFD; or to 0.01 inHg at a
+   field of the USA, also Alaska, Hawaii, Guam and the US Pacific
+   islands, American Samoa's too, of the Marshall Islands, Micronesia
+   and Palau, Puerto Rico and the US Virgin Islands, of Canada, Mexico,
+   Japan, Belize and the Bahamas, by its ICAO code, or the route's for
+   it where MSFS hasn't found the airport, else, of an ident that isn't
+   one, e.g. a US field's `1G4`, by MSFS's region of it or, without one,
+   by its place, e.g. "Altimeter set to QNH 29.92 inHg", `QNH 29.92`.
+   Elsewhere, e.g. in Kiribati, South Korea or Colombia, and where the
+   set-up knows no airport, in hPa. It goes in by MSFS's B key
+   (`BAROMETRIC`), which takes the altimeter off STD where the aircraft
+   does, then exactly that value (`KOHLSMAN_SET`), so that the altimeter
+   shows what the line says. An altimeter in the other unit shows its
+   nearest, e.g. 29.92 inHg as 1013 hPa, 1018 hPa as 30.06 inHg. It is
+   read back from the first altimeter. Never below 900 or above 1100
+   hPa: "QNH not set: the sim's sea-level pressure of 1101 hPa is out of
+   range". An aircraft that takes the B key but not the exact value
+   holds MSFS's sea-level pressure, and one may round it to whole hPa;
+   where its altimeter shows another number than the QNH told, the line
+   says what it shows, e.g. "(taken as 1019 hPa)", and so does the
+   status line. A second PFD's or a standby altimeter that the B key set
+   gets the same exact value, also where the first stays on STD. An
+   altimeter left on STD, as MSFS's own gauges and the G3000 show it,
+   isn't taken: "Altimeter QNH 1018 hPa not taken by this aircraft (the
+   altimeter is on STD)". The G3000 keeps the QNH told as its
+   preselected setting then, the first PFD's, not a second PFD's: push
+   the BARO knob to leave STD. An altimeter that took the QNH counts as
+   taken, whatever MSFS's STD flag of another aircraft says, and so does
+   one on STD where the QNH reads as the standard pressure, 1013 hPa or
+   29.92 inHg.
 6. **The autopilot's altitude:** the altitude preselector, to 100 ft. A
    flight level goes in as its feet, e.g. FL65 as 6500 ft.
    - A VFR route sets the altitude of the first leg, or the route's

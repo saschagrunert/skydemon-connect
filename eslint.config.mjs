@@ -192,6 +192,7 @@ export default [
         "AbortController",
         "Coherent",
         "GameState",
+        "RegisterViewListener",
         "SimVar",
         "Utils",
         "clearTimeout",
