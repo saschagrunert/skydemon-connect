@@ -222,10 +222,30 @@
     await sender.setUp(ROUTE, FACILITIES, sender.flight);
   }
 
+  // The sim's METARs near the route, made up, as the app keeps them for
+  // the live card's nearest, see SimWeather.keep: Cologne/Bonn's, near
+  // the start, and Frankfurt's, near the third leg.
+  const METARS = [
+    {
+      ident: "EDDK",
+      name: "KOLN/BONN",
+      text: "EDDK 151420Z 24012KT 9999 FEW035 SCT045 12/06 Q1018 NOSIG",
+      lat: 50.8659,
+      lon: 7.1427,
+    },
+    {
+      ident: "EDDF",
+      name: "FRANKFURT/MAIN",
+      text: "EDDF 151450Z 25013KT CAVOK 14/05 Q1018 NOSIG",
+      lat: 50.0333,
+      lon: 8.5706,
+    },
+  ];
+
   /**
    * Takes the SimVars of each step, a tick of a second or more apart, and
-   * ticks the app's tracker with them, then shows its live log and block
-   * times, as the Sender's tick does.
+   * ticks the app's tracker with them, then shows its live log, with the
+   * nearest of METARS, and block times, as the Sender's tick does.
    */
   function track(app, steps) {
     const { sender, values } = app;
@@ -235,6 +255,11 @@
       t = sender.tracker.tick(ROUTE);
     }
     sender.tracking = true;
+    sender.weather.kept = METARS;
+    t.live.metar = sender.weather.nearest({
+      lat: values["PLANE LATITUDE"],
+      lon: values["PLANE LONGITUDE"],
+    });
     sender.live.set(t.live);
     sender.times.set(Object.assign({}, t.times));
   }

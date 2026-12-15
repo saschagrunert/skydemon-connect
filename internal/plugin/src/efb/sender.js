@@ -62,7 +62,8 @@
       this.importStatus = this.importer.status;
       this.importQuestion = this.importer.question;
       // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
-      // its answers say it wants them, see pollOnce.
+      // its answers say it wants them, see pollOnce, and keeps the
+      // nearest for the live card, see tick.
       this.weather = new SimWeather(() => this.facLoader);
       // connectVersion is SkyDemonConnect's version, as its answer read
       // last tells it, for the tools, "" for none, also once it is down.
@@ -371,6 +372,13 @@
               ? [d.legs.from].concat(d.legs.legs.map((l) => l.to))
               : null,
           );
+          // The nearest METAR below the live line, of those kept, looked
+          // up again every minute meanwhile: none before the engines run,
+          // as the live line.
+          if (t.live) {
+            this.weather.gather(this.flight);
+            t.live.metar = this.weather.nearest(planePosition());
+          }
           this.live.set(t.live);
           // A copy when they changed, so that a change is one.
           const times = JSON.stringify(t.times);

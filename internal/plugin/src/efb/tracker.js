@@ -18,7 +18,9 @@
 
   /**
    * What the page shows of the flight as it goes, see Tracker.tick.
-   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[] }} Live
+   * metar is the nearest METAR, which Sender.tick adds, see
+   * SimWeather.nearest, null or none for none.
+   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null }} Live
    */
 
   /**

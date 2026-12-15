@@ -44,7 +44,7 @@ every aircraft. Its page puts first what you need now:
 
 <p>
 <img src="images/efb/before-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief; the status line Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload, which the cockpit set-up loads at the route's start, 5.6 NM away, with Load fuel and payload; and Tools">
-<img src="images/efb/flight-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, in flight: the status line with green dots, Handed to the avionics at 14:32Z and below it Cockpit set 14:32Z; the ground speed, fuel, wind and heading; the block times; the pilot log with the legs flown in grey, their times passed, and the ETAs and fuel left ahead; the fuel and payload; the card Plan; and Tools">
+<img src="images/efb/flight-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, in flight: the status line with green dots, Handed to the avionics at 14:32Z and below it Cockpit set 14:32Z; the ground speed, fuel, wind and heading, and below them the nearest METAR, of Frankfurt/Main (EDDF), 14 NM away; the block times; the pilot log with the legs flown in grey, their times passed, and the ETAs and fuel left ahead; the fuel and payload; the card Plan; and Tools">
 </p>
 
 Before the flight, a route saved during it, 5.6 NM from its start, then
@@ -92,7 +92,7 @@ The line of the fuel and payload warns [before takeoff](#before-takeoff)
 where they differ from SkyDemon's.
 
 <p>
-<img src="images/efb/flight-1280.png" width="480" alt="The EFB app in flight in a window 1280 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now, the block times and the pilot log">
+<img src="images/efb/flight-1280.png" width="480" alt="The EFB app in flight in a window 1280 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now with the nearest METAR, the block times and the pilot log">
 </p>
 
 In flight in a window 1280 px wide: two columns.
@@ -177,6 +177,28 @@ left there, in red below 0, as the aircraft flies now, the fuel in the
 unit the page shows it in, see [Fuel and payload](#fuel-and-payload);
 the legs behind it turn grey, with the time each waypoint was passed,
 and the takeoff as ATD at the start.
+
+Below that line is the nearest METAR MSFS has, of a station within 30
+NM of the aircraft, on the ground and in flight. It shows from the
+engine start on, as the line above does: the station, named by its
+airport where MSFS has a name, how far it is, and the METAR as MSFS
+gives it, e.g.
+`METAR Memmingen (EDJA), 14 NM: EDJA 151150Z 04003KT 9999 FEW040 05/M01 Q1028`,
+or `METAR EDJA, 14 NM: …` without a name. Of the METAR's text, a
+`METAR` or `SPECI` before it and a closing `=` are left out, its line
+breaks are joined, and it is cut at 200 characters. Its wind is the
+station's, as an ATIS or a controller tells it; the line above has
+MSFS's wind at the aircraft, which can differ, e.g. where a weather
+injector sets the stations' winds and blends between them. Without a
+METAR within 30 NM the line is left out.
+
+While the line shows, from the engine start on, the EFB app looks up
+every minute, also with GDL90 off, the METARs of the 3 airports nearest
+the aircraft that have one, of the 15 nearest at most; after a search
+for them that failed, it waits 5 minutes. It takes those of each
+[hand-over](reference.md#weather) too, keeps each station's latest for
+30 minutes, and shows the nearest of them as the aircraft moves on.
+Those it looks up for the line go nowhere else.
 
 <details>
 <summary>How the pilot log follows the flight, and the block times</summary>
@@ -1379,7 +1401,7 @@ and the line of the fuel and payload says so instead, in amber, with
 Fuel in assumed litres isn't compared, nor a route that is
 [no route for this flight](#a-flight-without-a-route).
 
-<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
+<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt, and below it the nearest METAR, of Koln/Bonn (EDDK), 5.9 NM away; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.

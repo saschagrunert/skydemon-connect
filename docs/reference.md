@@ -609,6 +609,10 @@ it in the METAR. The EFB app looks them up:
   e.g. as MSFS's weather isn't loaded yet;
 - 5 minutes after SkyDemonConnect took too many in an hour.
 
+For its line of the nearest METAR, the EFB app looks up METARs of its
+own, also with GDL90 off, and doesn't hand those over, see
+[The EFB app](efb.md#the-efb-app).
+
 SkyDemonConnect keeps the latest METAR of each station for 2 hours, of
 the flight they came in, and none across a new SimConnect session. It
 keeps 30 at most, as many as the EFB app sends at most. Beyond that,

@@ -945,6 +945,131 @@
     return parts;
   }
 
+  /**
+   * The live card's line of metar, the nearest METAR, see
+   * SimWeather.nearest, as HTML: its station, named by its airport, see
+   * airportName, its distance, see nmText, and its text, see metarBody,
+   * e.g. "METAR Memmingen (EDJA), 14 NM: EDJA 151150Z 04003KT 9999
+   * FEW040 05/M01 Q1028", "METAR EDJA, 14 NM: …" without a name; ""
+   * without metar. Its text as the sim gives it, unlike the
+   * live line's parts, each of which keeps to its line, see keepTogether:
+   * it wraps where a line ends.
+   * @param {NearestMETAR | null | undefined} metar
+   */
+  function metarHtml(metar) {
+    if (!metar) {
+      return "";
+    }
+    const name = airportName(metar.name, metar.ident);
+    const head =
+      "METAR " +
+      (name ? name + " (" + metar.ident + ")" : metar.ident) +
+      ", " +
+      nmText(metar.m) +
+      " NM:";
+    return (
+      '<div class="sdc-metar"><span class="sdc-dim">' +
+      keepTogether(escapeHtml(head)) +
+      "</span> " +
+      escapeHtml(metarBody(metar.text)) +
+      "</div>"
+    );
+  }
+
+  /**
+   * text, a METAR of the sim's, as the live card's line shows it, see
+   * metarHtml: on one line, from its station on, without "METAR" or
+   * "SPECI" before it, which the line starts with, nor the "=" at its
+   * end; NEAREST_METAR_TEXT characters at most, one longer cut after a
+   * word, with " …" after it, within them.
+   * @param {string} text
+   */
+  function metarBody(text) {
+    let body = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^(METAR|SPECI) /, "")
+      .replace(/ ?=$/, "");
+    if (body.length > NEAREST_METAR_TEXT) {
+      const cut = body.substring(0, NEAREST_METAR_TEXT - 2);
+      const word = cut.lastIndexOf(" ");
+      body = (word > 0 ? cut.substring(0, word) : cut) + " …";
+    }
+    return body;
+  }
+
+  // The words of airports' names that stay in capitals, see
+  // airportName: those of military fields, e.g. "Edwards AFB" or "RAF
+  // Brize Norton". Not every short word without a vowel: "ST", "MT" and
+  // "FT" are words.
+  const NAME_ACRONYMS = new Set([
+    "AAF",
+    "AB",
+    "AFB",
+    "ANG",
+    "ANGB",
+    "ARB",
+    "CFB",
+    "JRB",
+    "MCAF",
+    "MCAS",
+    "NAF",
+    "NAS",
+    "NAWS",
+    "RAAF",
+    "RAF",
+    "RCAF",
+    "RNAS",
+    "USAF",
+  ]);
+
+  /**
+   * name, the sim's of the airport of ident, as the page shows it: one in
+   * capitals alone, as many of the sim's are, e.g. "MEMMINGEN ALLGAEU",
+   * with each word's first letter a capital, the rest small, e.g.
+   * "Memmingen Allgaeu", "Frankfurt/Main" or "O'Hare", but the lone "s"
+   * after an apostrophe, e.g. "Pilot's", the letters after a digit, e.g.
+   * "1st", and NAME_ACRONYMS, e.g. "Edwards AFB"; one with small letters
+   * as it is; "" for none, and for the ident again.
+   * @param {string} name
+   * @param {string} ident
+   */
+  function airportName(name, ident) {
+    const text = String(name || "").trim();
+    if (!text || sameText(text, ident)) {
+      return "";
+    }
+    if (text !== text.toUpperCase()) {
+      return text;
+    }
+    // Runs of letters, and of what lies between them, which casing
+    // leaves as they are.
+    /** @type {string[]} */
+    const runs = [];
+    let letters = false;
+    for (const c of text) {
+      const letter = c.toLowerCase() !== c.toUpperCase();
+      if (runs.length === 0 || letter !== letters) {
+        runs.push("");
+        letters = letter;
+      }
+      runs[runs.length - 1] += c;
+    }
+    return runs
+      .map((run, i) => {
+        const before = i > 0 ? runs[i - 1].slice(-1) : "";
+        if (/[0-9]/.test(before) || (run === "S" && /['’]/.test(before))) {
+          return run.toLowerCase();
+        }
+        if (NAME_ACRONYMS.has(run)) {
+          return run;
+        }
+        const chars = Array.from(run.toLowerCase());
+        return chars[0].toUpperCase() + chars.slice(1).join("");
+      })
+      .join("");
+  }
+
   const TIME_NAMES = [
     ["engineStart", "Engine start"],
     ["offBlocks", "Off blocks"],
@@ -1271,6 +1396,11 @@
     " word-wrap: break-word; }" +
     ".skydemon-connect .sdc-sep { display: inline-block; width: 1em;" +
     " margin-left: -1em; text-align: center; white-space: pre; }" +
+    // The live card's line of the nearest METAR, see metarHtml, below the
+    // live line, as small as a hint: it wraps where a line ends, also
+    // inside a word wider than one.
+    ".skydemon-connect .sdc-metar { font-size: 0.8333em;" +
+    " word-wrap: break-word; }" +
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
     " background: rgba(255, 255, 255, 0.08); }" +

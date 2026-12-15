@@ -158,7 +158,7 @@
       this.written = {};
       this.subs = [];
       // detailsShown is the details the pilot log was last made of, with
-      // the live log if loggedShown; liveShown is the live card's text.
+      // the live log if loggedShown; liveShown is the live card's HTML.
       this.detailsShown = undefined;
       // noneShown: whether that was of a flight without a route.
       this.noneShown = false;
@@ -271,7 +271,7 @@
           div("loadStatus", ""),
           div("mass", "sdc-mass"),
         ),
-        div("live", "sdc-card"),
+        div("live", "sdc-card sdc-stack"),
         div("times", ""),
         div(
           "toolsCard",
@@ -813,12 +813,16 @@
       const live = sender.live.get();
       this.showDetails(d, live);
       const parts = liveParts(live, d ? shownUnit(d.route) : "L");
-      const text = parts.join(" · ");
-      if (text !== this.liveShown) {
-        this.liveShown = text;
+      // The nearest METAR below the live line, of live, which the line
+      // shows.
+      const html =
+        keepTogether(listHtml(parts.map(escapeHtml))) +
+        metarHtml(live && live.metar);
+      if (html !== this.liveShown) {
+        this.liveShown = html;
         const el = this.refs.live.instance;
-        el.innerHTML = keepTogether(listHtml(parts.map(escapeHtml)));
-        el.style.display = text !== "" ? "" : "none";
+        el.innerHTML = html;
+        el.style.display = html !== "" ? "" : "none";
       }
     }
 
