@@ -55,6 +55,22 @@
   // answer within what is left fails, and a search session, which the
   // SDK can't end, would go with it.
   const WEATHER_NEARBY_MIN_MS = 1000;
+  // The page's line of the nearest METAR, see SimWeather.nearest: of a
+  // station within NEAREST_METAR_M, 30 NM, of those the hand-overs and
+  // its own lookups found, which look up those of the NEAREST_NEAR
+  // airports nearest the aircraft that have one, of the NEAREST_LOOKUPS
+  // nearest looked up at most, every NEAREST_METAR_MS, for
+  // NEAREST_ROUND_MS at most, while the live card shows. Each is kept
+  // for NEAREST_KEEP_MS, NEAREST_KEPT at most; its text on the page
+  // NEAREST_METAR_TEXT characters at most.
+  const NEAREST_METAR_M = 55560;
+  const NEAREST_METAR_MS = 60000;
+  const NEAREST_NEAR = 3;
+  const NEAREST_LOOKUPS = 15;
+  const NEAREST_ROUND_MS = 20000;
+  const NEAREST_KEEP_MS = 1800000;
+  const NEAREST_KEPT = 30;
+  const NEAREST_METAR_TEXT = 200;
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.

@@ -486,6 +486,22 @@
   // answer within what is left fails, and a search session, which the
   // SDK can't end, would go with it.
   const WEATHER_NEARBY_MIN_MS = 1000;
+  // The page's line of the nearest METAR, see SimWeather.nearest: of a
+  // station within NEAREST_METAR_M, 30 NM, of those the hand-overs and
+  // its own lookups found, which look up those of the NEAREST_NEAR
+  // airports nearest the aircraft that have one, of the NEAREST_LOOKUPS
+  // nearest looked up at most, every NEAREST_METAR_MS, for
+  // NEAREST_ROUND_MS at most, while the live card shows. Each is kept
+  // for NEAREST_KEEP_MS, NEAREST_KEPT at most; its text on the page
+  // NEAREST_METAR_TEXT characters at most.
+  const NEAREST_METAR_M = 55560;
+  const NEAREST_METAR_MS = 60000;
+  const NEAREST_NEAR = 3;
+  const NEAREST_LOOKUPS = 15;
+  const NEAREST_ROUND_MS = 20000;
+  const NEAREST_KEEP_MS = 1800000;
+  const NEAREST_KEPT = 30;
+  const NEAREST_METAR_TEXT = 200;
   // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.
@@ -11551,7 +11567,9 @@
 
   /**
    * What the page shows of the flight as it goes, see Tracker.tick.
-   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[] }} Live
+   * metar is the nearest METAR, which Sender.tick adds, see
+   * SimWeather.nearest, null or none for none.
+   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null }} Live
    */
 
   /**
@@ -13210,7 +13228,11 @@
    * changes, WEATHER_RETRY_MS later again where they didn't go, also as
    * they came too soon after the last, WEATHER_MS later where
    * SkyDemonConnect took too many in the last hour, TOO_MANY_METARS.
-   * loader is the sim's facility loader, made later. Never fails.
+   * Keeps those it placed for the page's line of the nearest METAR, see
+   * nearest, and looks up those of the airports nearest the aircraft
+   * itself every NEAREST_METAR_MS for it, also while SkyDemonConnect
+   * wants none, see gather. loader is the sim's facility loader, made
+   * later. Never fails.
    * @param {() => FacilityLoader} loader
    */
   class SimWeather {
@@ -13242,8 +13264,35 @@
       this.session = null;
       /** @type {Map<string, NearAirport>} */
       this.found = new Map();
-      /** @type {Map<string, LatLon>} */
+      /** @type {Map<string, AirportPlace>} */
       this.places = new Map();
+      // kept are the METARs looked up in this flight that were placed,
+      // for the page's line of the nearest, see keep, keptAt when they
+      // were last looked up, 0 for never, also by a lookup that found
+      // none, or failed. searchFailed: the search nearby failed last,
+      // see nearby and gather.
+      /** @type {KeptMETAR[]} */
+      this.kept = [];
+      this.keptAt = 0;
+      this.searchFailed = false;
+    }
+
+    /**
+     * Starts flight, the app's, where it is another: where the airports
+     * lie is looked up anew in each, and the METARs kept are dropped.
+     * @param {number} flight
+     */
+    forFlight(flight) {
+      if (flight === this.flight) {
+        return;
+      }
+      this.flight = flight;
+      for (const a of this.found.values()) {
+        a.at = null;
+      }
+      this.places.clear();
+      this.kept = [];
+      this.keptAt = 0;
     }
 
     /**
@@ -13280,35 +13329,30 @@
       ) {
         return null;
       }
-      if (flight !== this.flight) {
-        // Where the airports lie, looked up anew in each.
-        this.flight = flight;
-        for (const a of this.found.values()) {
-          a.at = null;
-        }
-        this.places.clear();
-      }
+      this.forFlight(flight);
       this.key = key;
       this.at = Date.now();
       const done = () => {
         this.running = null;
       };
-      this.running = this.handOver(route, simFlight).then(done, done);
+      this.running = this.handOver(route, flight, simFlight).then(done, done);
       return this.running;
     }
 
     /**
-     * Looks up the METARs of route and nearby, and posts them, of
-     * simFlight: where that fails, also where it found none, e.g. as the
+     * Looks up the METARs of route and nearby, keeps them for the app's
+     * flight, see keep, and posts them, of simFlight: where that fails, also where it found none, e.g. as the
      * sim's weather isn't loaded yet, or the answer isn't
      * SkyDemonConnect's, they go again after retryAt.
      * @param {ServerRoute | null} route
+     * @param {number} flight
      * @param {number} simFlight
      */
-    async handOver(route, simFlight) {
+    async handOver(route, flight, simFlight) {
       let tooMany = false;
       try {
         const metars = await this.collect(route);
+        this.keep(metars, flight);
         if (metars.length === 0) {
           this.key = null;
           this.retryAt = Date.now() + WEATHER_RETRY_MS;
@@ -13393,13 +13437,14 @@
      * all at once, in what is left of round, SEARCH_MS at most, none once
      * it is over, and kept in places. So SkyDemonConnect sends each from a
      * ground station there, which SkyDemon shows, and those not placed,
-     * which are logged, in one line, from the flight's; those are looked
-     * up again the next time.
+     * which are logged, in one line, but where quiet, from the flight's;
+     * those are looked up again the next time.
      * @param {FacilityLoader} loader
      * @param {SimMETAR[]} out
      * @param {METARRound} round
+     * @param {boolean} [quiet]
      */
-    async place(loader, out, round) {
+    async place(loader, out, round, quiet) {
       const left = Math.min(SEARCH_MS, round.end - Date.now());
       const missing = out.filter((m) => !this.places.has(m.ident));
       if (left > 0) {
@@ -13423,7 +13468,7 @@
           unplaced.push(m.ident);
         }
       }
-      if (unplaced.length > 0) {
+      if (unplaced.length > 0 && !quiet) {
         console.log(
           "[SkyDemonConnect] weather: no position of " +
             unplaced.join(", ") +
@@ -13476,6 +13521,155 @@
     }
 
     /**
+     * Keeps the METARs of out that were placed, see place, for the page's
+     * line of the nearest, see nearest, with their stations' names, of
+     * the app's flight, none of another, should a lookup end in the
+     * next, which neither lets begin while it runs: each in place of the one of its station kept, the
+     * others kept on, but those older than NEAREST_KEEP_MS, and, beyond
+     * NEAREST_KEPT, the farthest from the aircraft, or without its
+     * position, the oldest. So a lookup that found fewer, or none, drops
+     * none found before.
+     * @param {SimMETAR[]} out
+     * @param {number} flight
+     */
+    keep(out, flight) {
+      if (flight !== this.flight) {
+        return;
+      }
+      const now = Date.now();
+      /** @type {Map<string, KeptMETAR>} */
+      const kept = new Map();
+      for (const k of this.kept) {
+        if (now - k.seen < NEAREST_KEEP_MS) {
+          kept.set(k.ident, k);
+        }
+      }
+      for (const m of out) {
+        const at = this.places.get(m.ident);
+        if (at) {
+          kept.set(m.ident, {
+            ident: m.ident,
+            name: at.name,
+            text: m.text,
+            lat: at.lat,
+            lon: at.lon,
+            seen: now,
+          });
+        }
+      }
+      let all = Array.from(kept.values());
+      if (all.length > NEAREST_KEPT) {
+        const p = planePosition();
+        /** @type {(k: KeptMETAR) => number} */
+        const far = onGlobe(p)
+          ? (k) => distanceM(p.lat, p.lon, k.lat, k.lon)
+          : (k) => now - k.seen;
+        all = all
+          .map((k) => ({ k, far: far(k) }))
+          .sort((a, b) => a.far - b.far)
+          .slice(0, NEAREST_KEPT)
+          .map((x) => x.k);
+      }
+      this.kept = all;
+      this.keptAt = now;
+    }
+
+    /**
+     * Looks up the METARs of the airports nearest the aircraft for the
+     * page's line of the nearest, see nearest, in the app's flight: every
+     * NEAREST_METAR_MS since they were last looked up, also by a
+     * hand-over, see keep, WEATHER_MS after a search nearby that failed;
+     * not while a hand-over runs, nor while one of these does, which tick
+     * waits for, and only then of another flight, see forFlight, as tick
+     * does, so that neither writes into the next what it found in the
+     * last. Returns that lookup, null for none. Never fails, and never
+     * posts them to SkyDemonConnect.
+     * @param {number} flight
+     */
+    gather(flight) {
+      if (this.running) {
+        return null;
+      }
+      this.forFlight(flight);
+      const every = this.searchFailed ? WEATHER_MS : NEAREST_METAR_MS;
+      if (Date.now() - this.keptAt < every) {
+        return null;
+      }
+      // Also where it fails: again a minute later, not with each tick.
+      this.keptAt = Date.now();
+      const done = () => {
+        this.running = null;
+      };
+      this.running = this.gatherNear(flight)
+        .catch((e) => {
+          console.error("[SkyDemonConnect] nearest METAR: " + errorText(e));
+        })
+        .then(done);
+      return this.running;
+    }
+
+    /**
+     * The METARs of the NEAREST_NEAR nearest airports nearby that have
+     * one, see nearby, each station once, see addMETAR, of the
+     * NEAREST_LOOKUPS nearest looked up at most, as most small airfields
+     * have none, for NEAREST_ROUND_MS at most, placed, see place, and
+     * kept for flight: those that failed, or weren't placed, left out,
+     * unlogged, as this runs every NEAREST_METAR_MS, as is a search that
+     * failed as the last did.
+     * @param {number} flight
+     */
+    async gatherNear(flight) {
+      const loader = this.loader();
+      /** @type {METARRound} */
+      const round = {
+        end: Date.now() + NEAREST_ROUND_MS,
+        failed: [],
+        why: "",
+      };
+      /** @type {SimMETAR[]} */
+      const out = [];
+      let near = 0;
+      let lookups = 0;
+      for (const code of await this.nearby(loader, round, true)) {
+        if (
+          near >= NEAREST_NEAR ||
+          lookups >= NEAREST_LOOKUPS ||
+          Date.now() >= round.end
+        ) {
+          break;
+        }
+        lookups++;
+        if (await addMETAR(out, loader, code, round)) {
+          near++;
+        }
+      }
+      await this.place(loader, out, round, true);
+      this.keep(out, flight);
+    }
+
+    /**
+     * The METAR kept, see keep, of the station nearest p, the aircraft's
+     * position, within NEAREST_METAR_M, with how far it is, in metres:
+     * null without one, or without p, see onGlobe.
+     * @param {{ lat: number, lon: number }} p
+     * @returns {NearestMETAR | null}
+     */
+    nearest(p) {
+      if (!onGlobe(p)) {
+        return null;
+      }
+      /** @type {NearestMETAR | null} */
+      let best = null;
+      for (const k of this.kept) {
+        const m = distanceM(p.lat, p.lon, k.lat, k.lon);
+        if (m <= NEAREST_METAR_M && (!best || m < best.m)) {
+          best = { ident: k.ident, name: k.name, text: k.text, m };
+        }
+      }
+      return best;
+    }
+
+    /**
      * The codes of the airports nearest the aircraft within
      * WEATHER_NEAR_M, nearest first, of AIRPORT_IDENT: the WEATHER_SEARCH
      * nearest of those nearClasses lets the sim's search find, by a search
@@ -13485,12 +13679,14 @@
      * within what is left of round, SEARCH_MS at most; none with less
      * than WEATHER_NEARBY_MIN_MS left, before the search's start or after
      * it, which keeps it for the next round. None where the search fails,
-     * which is logged.
+     * which is logged, but where quiet as it failed the last time too,
+     * see searchFailed.
      * @param {FacilityLoader} loader
      * @param {METARRound} round
+     * @param {boolean} [quiet]
      * @returns {Promise<string[]>}
      */
-    async nearby(loader, round) {
+    async nearby(loader, round, quiet) {
       const p = planePosition();
       if (!onGlobe(p)) {
         return [];
@@ -13537,12 +13733,16 @@
             this.found.set(key, { icao, at: null });
           }
         }
+        this.searchFailed = false;
       } catch (e) {
         this.session = null;
         this.found.clear();
-        console.error(
-          "[SkyDemonConnect] weather: no airports nearby: " + errorText(e),
-        );
+        if (!quiet || !this.searchFailed) {
+          console.error(
+            "[SkyDemonConnect] weather: no airports nearby: " + errorText(e),
+          );
+        }
+        this.searchFailed = true;
         return [];
       }
       const found = Array.from(this.found.values());
@@ -13569,14 +13769,30 @@
   }
 
   /**
-   * Where an airport lies, in degrees, north and east positive.
-   * @typedef {{ lat: number, lon: number }} LatLon
+   * Where an airport lies, in degrees, north and east positive, and its
+   * name, as the sim has it, see simText, "" for none.
+   * @typedef {{ lat: number, lon: number, name: string }} AirportPlace
    */
 
   /**
    * An airport the weather's search found, by its ICAO, a V1 string or an
    * IcaoValue, and where it lies, null until looked up.
-   * @typedef {{ icao: unknown, at: LatLon | null }} NearAirport
+   * @typedef {{ icao: unknown, at: AirportPlace | null }} NearAirport
+   */
+
+  /**
+   * A METAR kept for the page's line of the nearest, see SimWeather.keep:
+   * its station, the name of the station's airport, "" for none, its
+   * text, where the airport lies, and when it was looked up, by
+   * Date.now.
+   * @typedef {{ ident: string, name: string, text: string, lat: number, lon: number, seen: number }} KeptMETAR
+   */
+
+  /**
+   * The METAR of the station nearest the aircraft, see
+   * SimWeather.nearest: its station, the name of its airport, "" for
+   * none, its text, and how far it is, in metres.
+   * @typedef {{ ident: string, name: string, text: string, m: number }} NearestMETAR
    */
 
   // The runway surfaces the SDK counts as hard, see RunwayUtils, but
@@ -13667,13 +13883,14 @@
   }
 
   /**
-   * Where the airport of icao, a V1 string or an IcaoValue, lies, by its
-   * facility of the sim's, its data beyond that left out, within ms: null
-   * where that fails, or it lies nowhere on the globe, see onGlobe.
+   * Where the airport of icao, a V1 string or an IcaoValue, lies, and its
+   * name, by its facility of the sim's, its data beyond that left out,
+   * within ms: null where that fails, or it lies nowhere on the globe,
+   * see onGlobe.
    * @param {FacilityLoader} loader
    * @param {unknown} icao
    * @param {number} ms
-   * @returns {Promise<LatLon | null>}
+   * @returns {Promise<AirportPlace | null>}
    */
   async function airportPlace(loader, icao, ms) {
     const flags = sdk.AirportFacilityDataFlags;
@@ -13688,7 +13905,9 @@
       ),
       ms,
     ).catch(() => null);
-    return fac && onGlobe(fac) ? { lat: fac.lat, lon: fac.lon } : null;
+    return fac && onGlobe(fac)
+      ? { lat: fac.lat, lon: fac.lon, name: simText(fac.name) }
+      : null;
   }
 
   /**
@@ -14079,7 +14298,8 @@
       this.importStatus = this.importer.status;
       this.importQuestion = this.importer.question;
       // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
-      // its answers say it wants them, see pollOnce.
+      // its answers say it wants them, see pollOnce, and keeps the
+      // nearest for the live card, see tick.
       this.weather = new SimWeather(() => this.facLoader);
       // connectVersion is SkyDemonConnect's version, as its answer read
       // last tells it, for the tools, "" for none, also once it is down.
@@ -14388,6 +14608,13 @@
               ? [d.legs.from].concat(d.legs.legs.map((l) => l.to))
               : null,
           );
+          // The nearest METAR below the live line, of those kept, looked
+          // up again every minute meanwhile: none before the engines run,
+          // as the live line.
+          if (t.live) {
+            this.weather.gather(this.flight);
+            t.live.metar = this.weather.nearest(planePosition());
+          }
           this.live.set(t.live);
           // A copy when they changed, so that a change is one.
           const times = JSON.stringify(t.times);
@@ -18043,6 +18270,131 @@
     return parts;
   }
 
+  /**
+   * The live card's line of metar, the nearest METAR, see
+   * SimWeather.nearest, as HTML: its station, named by its airport, see
+   * airportName, its distance, see nmText, and its text, see metarBody,
+   * e.g. "METAR Memmingen (EDJA), 14 NM: EDJA 151150Z 04003KT 9999
+   * FEW040 05/M01 Q1028", "METAR EDJA, 14 NM: …" without a name; ""
+   * without metar. Its text as the sim gives it, unlike the
+   * live line's parts, each of which keeps to its line, see keepTogether:
+   * it wraps where a line ends.
+   * @param {NearestMETAR | null | undefined} metar
+   */
+  function metarHtml(metar) {
+    if (!metar) {
+      return "";
+    }
+    const name = airportName(metar.name, metar.ident);
+    const head =
+      "METAR " +
+      (name ? name + " (" + metar.ident + ")" : metar.ident) +
+      ", " +
+      nmText(metar.m) +
+      " NM:";
+    return (
+      '<div class="sdc-metar"><span class="sdc-dim">' +
+      keepTogether(escapeHtml(head)) +
+      "</span> " +
+      escapeHtml(metarBody(metar.text)) +
+      "</div>"
+    );
+  }
+
+  /**
+   * text, a METAR of the sim's, as the live card's line shows it, see
+   * metarHtml: on one line, from its station on, without "METAR" or
+   * "SPECI" before it, which the line starts with, nor the "=" at its
+   * end; NEAREST_METAR_TEXT characters at most, one longer cut after a
+   * word, with " …" after it, within them.
+   * @param {string} text
+   */
+  function metarBody(text) {
+    let body = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^(METAR|SPECI) /, "")
+      .replace(/ ?=$/, "");
+    if (body.length > NEAREST_METAR_TEXT) {
+      const cut = body.substring(0, NEAREST_METAR_TEXT - 2);
+      const word = cut.lastIndexOf(" ");
+      body = (word > 0 ? cut.substring(0, word) : cut) + " …";
+    }
+    return body;
+  }
+
+  // The words of airports' names that stay in capitals, see
+  // airportName: those of military fields, e.g. "Edwards AFB" or "RAF
+  // Brize Norton". Not every short word without a vowel: "ST", "MT" and
+  // "FT" are words.
+  const NAME_ACRONYMS = new Set([
+    "AAF",
+    "AB",
+    "AFB",
+    "ANG",
+    "ANGB",
+    "ARB",
+    "CFB",
+    "JRB",
+    "MCAF",
+    "MCAS",
+    "NAF",
+    "NAS",
+    "NAWS",
+    "RAAF",
+    "RAF",
+    "RCAF",
+    "RNAS",
+    "USAF",
+  ]);
+
+  /**
+   * name, the sim's of the airport of ident, as the page shows it: one in
+   * capitals alone, as many of the sim's are, e.g. "MEMMINGEN ALLGAEU",
+   * with each word's first letter a capital, the rest small, e.g.
+   * "Memmingen Allgaeu", "Frankfurt/Main" or "O'Hare", but the lone "s"
+   * after an apostrophe, e.g. "Pilot's", the letters after a digit, e.g.
+   * "1st", and NAME_ACRONYMS, e.g. "Edwards AFB"; one with small letters
+   * as it is; "" for none, and for the ident again.
+   * @param {string} name
+   * @param {string} ident
+   */
+  function airportName(name, ident) {
+    const text = String(name || "").trim();
+    if (!text || sameText(text, ident)) {
+      return "";
+    }
+    if (text !== text.toUpperCase()) {
+      return text;
+    }
+    // Runs of letters, and of what lies between them, which casing
+    // leaves as they are.
+    /** @type {string[]} */
+    const runs = [];
+    let letters = false;
+    for (const c of text) {
+      const letter = c.toLowerCase() !== c.toUpperCase();
+      if (runs.length === 0 || letter !== letters) {
+        runs.push("");
+        letters = letter;
+      }
+      runs[runs.length - 1] += c;
+    }
+    return runs
+      .map((run, i) => {
+        const before = i > 0 ? runs[i - 1].slice(-1) : "";
+        if (/[0-9]/.test(before) || (run === "S" && /['’]/.test(before))) {
+          return run.toLowerCase();
+        }
+        if (NAME_ACRONYMS.has(run)) {
+          return run;
+        }
+        const chars = Array.from(run.toLowerCase());
+        return chars[0].toUpperCase() + chars.slice(1).join("");
+      })
+      .join("");
+  }
+
   const TIME_NAMES = [
     ["engineStart", "Engine start"],
     ["offBlocks", "Off blocks"],
@@ -18369,6 +18721,11 @@
     " word-wrap: break-word; }" +
     ".skydemon-connect .sdc-sep { display: inline-block; width: 1em;" +
     " margin-left: -1em; text-align: center; white-space: pre; }" +
+    // The live card's line of the nearest METAR, see metarHtml, below the
+    // live line, as small as a hint: it wraps where a line ends, also
+    // inside a word wider than one.
+    ".skydemon-connect .sdc-metar { font-size: 0.8333em;" +
+    " word-wrap: break-word; }" +
     ".skydemon-connect .sdc-card { display: flex; align-items: center;" +
     " padding: 16px 20px; border-radius: 10px;" +
     " background: rgba(255, 255, 255, 0.08); }" +
@@ -18662,7 +19019,7 @@
       this.written = {};
       this.subs = [];
       // detailsShown is the details the pilot log was last made of, with
-      // the live log if loggedShown; liveShown is the live card's text.
+      // the live log if loggedShown; liveShown is the live card's HTML.
       this.detailsShown = undefined;
       // noneShown: whether that was of a flight without a route.
       this.noneShown = false;
@@ -18775,7 +19132,7 @@
           div("loadStatus", ""),
           div("mass", "sdc-mass"),
         ),
-        div("live", "sdc-card"),
+        div("live", "sdc-card sdc-stack"),
         div("times", ""),
         div(
           "toolsCard",
@@ -19317,12 +19674,16 @@
       const live = sender.live.get();
       this.showDetails(d, live);
       const parts = liveParts(live, d ? shownUnit(d.route) : "L");
-      const text = parts.join(" · ");
-      if (text !== this.liveShown) {
-        this.liveShown = text;
+      // The nearest METAR below the live line, of live, which the line
+      // shows.
+      const html =
+        keepTogether(listHtml(parts.map(escapeHtml))) +
+        metarHtml(live && live.metar);
+      if (html !== this.liveShown) {
+        this.liveShown = html;
         const el = this.refs.live.instance;
-        el.innerHTML = keepTogether(listHtml(parts.map(escapeHtml)));
-        el.style.display = text !== "" ? "" : "none";
+        el.innerHTML = html;
+        el.style.display = html !== "" ? "" : "none";
       }
     }
 

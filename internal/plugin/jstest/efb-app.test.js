@@ -101,6 +101,8 @@ function app(values, globals, token) {
       "keepTogether",
       "listHtml",
       "liveParts",
+      "metarHtml",
+      "airportName",
       "fontFor",
       "within",
       "fetchWithin",
@@ -2873,6 +2875,33 @@ test("Sender: the tracker knows the route's points as the page and the avionics 
   assert.equal(s.tracker.names, null);
 });
 
+test("Sender: the nearest METAR goes with the live line each tick, looked up by the weather's, none before the engines run", () => {
+  const { s, values } = sender();
+  const gathered = [];
+  const at = [];
+  s.weather.gather = (flight) => gathered.push(flight);
+  s.weather.nearest = (p) => {
+    at.push([p.lat, p.lon]);
+    return { ident: "EDJA", name: "", text: "EDJA 151150Z", m: 1852 };
+  };
+  s.tick();
+  s.tick();
+  assert.deepEqual(gathered, [s.flight, s.flight]);
+  assert.deepEqual(at, [
+    [0, 0.01],
+    [0, 0.01],
+  ]);
+  assert.equal(s.live.get().metar.ident, "EDJA");
+
+  // Before the engines run, as the live line: neither.
+  values["ENG COMBUSTION:1"] = 0;
+  s.tracker.reset();
+  s.tick();
+  assert.equal(s.live.get(), null);
+  assert.equal(gathered.length, 2);
+  assert.equal(at.length, 2);
+});
+
 test("loadPlan: SkyDemon's DA40, its row 1 behind the front seats", () => {
   const values = Object.assign({}, C172, {
     "PAYLOAD STATION COUNT": 5,
@@ -3280,6 +3309,115 @@ test("timesHtml: the block times, and the flight and block time", () => {
   t.onBlocks = 600;
   t.offBlocks = 86000;
   assert.match(timesHtml(t), /<td>0:17<\/td><\/tr><\/table>$/);
+});
+
+test("metarHtml: the nearest METAR's line, its station by its airport's name, how far, and its text from the station on", () => {
+  const { metarHtml } = app();
+  const text = (o) =>
+    metarHtml(
+      Object.assign(
+        {
+          ident: "EDJA",
+          name: "MEMMINGEN ALLGAEU",
+          text: "EDJA 151150Z 04003KT 9999 FEW040 05/M01 Q1028",
+          m: 14.2 * 1852,
+        },
+        o,
+      ),
+    )
+      .replace(/<[^>]*>/g, "")
+      .replace(/\u00a0/g, " ");
+  const report = "151150Z 04003KT 9999 FEW040 05/M01 Q1028";
+  assert.equal(
+    text({}),
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: EDJA " + report,
+  );
+  // Without a name, or one that is its code again.
+  assert.equal(text({ name: "" }), "METAR EDJA, 14 NM: EDJA " + report);
+  assert.equal(text({ name: "edja" }), "METAR EDJA, 14 NM: EDJA " + report);
+  // A tenth below 10 NM, as the other texts.
+  assert.equal(
+    text({ m: 5.44 * 1852 }).split(":")[0],
+    "METAR Memmingen Allgaeu (EDJA), 5.4 NM",
+  );
+  assert.equal(
+    text({ m: 0.3 * 1852 }).split(":")[0],
+    "METAR Memmingen Allgaeu (EDJA), 0.3 NM",
+  );
+  // On one line, without "METAR" or "SPECI" before it, which the line
+  // starts with, nor the "=" at its end; a station other than the one
+  // named kept, as the sim gives it.
+  assert.equal(
+    text({ text: " METAR  EDJA 151150Z\n04003KT 9999 FEW040 05/M01 Q1028= " }),
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: EDJA " + report,
+  );
+  assert.equal(
+    text({ text: "SPECI EDJA " + report + "=" }),
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: EDJA " + report,
+  );
+  assert.equal(
+    text({ text: "COR EDJA " + report }),
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: COR EDJA " + report,
+  );
+  // 200 characters at most, " …" with them, one longer cut after a
+  // word; one of 200 whole.
+  const long = "EDJA " + report + " RMK" + " AO2 SLP123".repeat(30);
+  const cut = text({ text: long }).split("NM: ")[1];
+  assert.ok(cut.length <= 200 && cut.length > 190, cut);
+  assert.ok(cut.endsWith(" SLP123 …") || cut.endsWith(" AO2 …"), cut);
+  assert.ok(long.startsWith(cut.slice(0, -2) + " "), cut);
+  assert.equal(
+    text({ text: "X".repeat(199) + " YY" }).split("NM: ")[1],
+    "X".repeat(198) + " …",
+  );
+  const whole = "EDJA " + "X".repeat(195);
+  assert.equal(text({ text: whole }).split("NM: ")[1], whole);
+  assert.equal(text({ text: whole + "Y" }).split("NM: ")[1], "EDJA …");
+  // Escaped, and its head kept together where a number and its unit are.
+  const html = metarHtml({
+    ident: "EDJA",
+    name: "A <b> & B",
+    text: "EDJA <x>",
+    m: 14 * 1852,
+  });
+  assert.equal(
+    html,
+    '<div class="sdc-metar"><span class="sdc-dim">METAR A &lt;b&gt; &amp; B (EDJA), 14\u00a0NM:</span> EDJA &lt;x&gt;</div>',
+  );
+  // None without a METAR.
+  assert.equal(metarHtml(null), "");
+  assert.equal(metarHtml(undefined), "");
+});
+
+test("airportName: an airport's name in capitals alone cased as a name, any other as it is", () => {
+  const { airportName } = app();
+  for (const [name, want] of [
+    ["MEMMINGEN ALLGAEU", "Memmingen Allgaeu"],
+    ["FRANKFURT/MAIN", "Frankfurt/Main"],
+    ["KOLN-BONN", "Koln-Bonn"],
+    ["MÜNCHEN", "München"],
+    ["ST. GALLEN-ALTENRHEIN", "St. Gallen-Altenrhein"],
+    ["MT. HOOD", "Mt. Hood"],
+    ["KING'S LYNN", "King's Lynn"],
+    ["PILOT'S FIELD", "Pilot's Field"],
+    ["CHICAGO O'HARE INTL", "Chicago O'Hare Intl"],
+    ["D'ARCY", "D'Arcy"],
+    ["L\u2019AQUILA", "L\u2019Aquila"],
+    ["1ST AIR", "1st Air"],
+    ["(HELI) 09L", "(Heli) 09l"],
+    ["EDWARDS AFB", "Edwards AFB"],
+    ["RAF BRIZE NORTON", "RAF Brize Norton"],
+    ["NAS PENSACOLA", "NAS Pensacola"],
+    ["SAFB", "Safb"],
+    ["  ZELL AM SEE ", "Zell Am See"],
+    ["Memmingen", "Memmingen"],
+    ["McCarran Intl", "McCarran Intl"],
+    ["EDJA", ""],
+    ["edja", ""],
+    ["", ""],
+  ]) {
+    assert.equal(airportName(name, "EDJA"), want, name);
+  }
 });
 
 test("liveParts: speed, fuel, flow, wind and the heading to steer", () => {
@@ -6819,6 +6957,66 @@ test("view: the route's line, the live line and the pilot log list their parts, 
       html,
     );
   }
+});
+
+test("view: the nearest METAR below the live line, while it shows, written only when it changed", () => {
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(values, {
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const view = new scope.SkyDemonConnectView({ sender });
+  view.onAfterRender(view.render());
+  const el = view.refs.live.instance;
+  let writes = 0;
+  let v = el.innerHTML;
+  Object.defineProperty(el, "innerHTML", {
+    get: () => v,
+    set: (x) => {
+      v = x;
+      writes++;
+    },
+  });
+  const live = { gs: 90, fob: 20, flow: 0, lbsPerGallon: 6, wind: null };
+  const metar = {
+    ident: "EDJA",
+    name: "MEMMINGEN",
+    text: "EDJA 151150Z 04003KT 9999 FEW040 05/M01 Q1028",
+    m: 14 * 1852,
+  };
+  // Without a METAR within 30 NM: the live line alone.
+  sender.live.set(Object.assign({}, live, { metar: null }));
+  assert.doesNotMatch(el.innerHTML, /sdc-metar|METAR/);
+  assert.equal(writes, 1);
+  // With one: below the live line, in the card's column.
+  for (let i = 0; i < 3; i++) {
+    sender.live.set(Object.assign({}, live, { metar }));
+  }
+  assert.equal(writes, 2);
+  assert.equal(
+    el.innerHTML,
+    scope.keepTogether(scope.listHtml(scope.liveParts(live, "L"))) +
+      scope.metarHtml(metar),
+  );
+  assert.match(
+    el.innerHTML,
+    /<\/div><\/div><div class="sdc-metar"><span class="sdc-dim">METAR Memmingen \(EDJA\), 14\u00a0NM:<\/span> EDJA 151150Z/,
+  );
+  // Gone with the live line, e.g. as the engines stopped.
+  sender.live.set(null);
+  assert.equal(el.innerHTML, "");
+  assert.equal(el.style.display, "none");
 });
 
 test("view: paused or closed, the live log waits until resumed or opened", () => {

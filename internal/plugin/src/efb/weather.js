@@ -15,7 +15,11 @@
    * changes, WEATHER_RETRY_MS later again where they didn't go, also as
    * they came too soon after the last, WEATHER_MS later where
    * SkyDemonConnect took too many in the last hour, TOO_MANY_METARS.
-   * loader is the sim's facility loader, made later. Never fails.
+   * Keeps those it placed for the page's line of the nearest METAR, see
+   * nearest, and looks up those of the airports nearest the aircraft
+   * itself every NEAREST_METAR_MS for it, also while SkyDemonConnect
+   * wants none, see gather. loader is the sim's facility loader, made
+   * later. Never fails.
    * @param {() => FacilityLoader} loader
    */
   class SimWeather {
@@ -47,8 +51,35 @@
       this.session = null;
       /** @type {Map<string, NearAirport>} */
       this.found = new Map();
-      /** @type {Map<string, LatLon>} */
+      /** @type {Map<string, AirportPlace>} */
       this.places = new Map();
+      // kept are the METARs looked up in this flight that were placed,
+      // for the page's line of the nearest, see keep, keptAt when they
+      // were last looked up, 0 for never, also by a lookup that found
+      // none, or failed. searchFailed: the search nearby failed last,
+      // see nearby and gather.
+      /** @type {KeptMETAR[]} */
+      this.kept = [];
+      this.keptAt = 0;
+      this.searchFailed = false;
+    }
+
+    /**
+     * Starts flight, the app's, where it is another: where the airports
+     * lie is looked up anew in each, and the METARs kept are dropped.
+     * @param {number} flight
+     */
+    forFlight(flight) {
+      if (flight === this.flight) {
+        return;
+      }
+      this.flight = flight;
+      for (const a of this.found.values()) {
+        a.at = null;
+      }
+      this.places.clear();
+      this.kept = [];
+      this.keptAt = 0;
     }
 
     /**
@@ -85,35 +116,30 @@
       ) {
         return null;
       }
-      if (flight !== this.flight) {
-        // Where the airports lie, looked up anew in each.
-        this.flight = flight;
-        for (const a of this.found.values()) {
-          a.at = null;
-        }
-        this.places.clear();
-      }
+      this.forFlight(flight);
       this.key = key;
       this.at = Date.now();
       const done = () => {
         this.running = null;
       };
-      this.running = this.handOver(route, simFlight).then(done, done);
+      this.running = this.handOver(route, flight, simFlight).then(done, done);
       return this.running;
     }
 
     /**
-     * Looks up the METARs of route and nearby, and posts them, of
-     * simFlight: where that fails, also where it found none, e.g. as the
+     * Looks up the METARs of route and nearby, keeps them for the app's
+     * flight, see keep, and posts them, of simFlight: where that fails, also where it found none, e.g. as the
      * sim's weather isn't loaded yet, or the answer isn't
      * SkyDemonConnect's, they go again after retryAt.
      * @param {ServerRoute | null} route
+     * @param {number} flight
      * @param {number} simFlight
      */
-    async handOver(route, simFlight) {
+    async handOver(route, flight, simFlight) {
       let tooMany = false;
       try {
         const metars = await this.collect(route);
+        this.keep(metars, flight);
         if (metars.length === 0) {
           this.key = null;
           this.retryAt = Date.now() + WEATHER_RETRY_MS;
@@ -198,13 +224,14 @@
      * all at once, in what is left of round, SEARCH_MS at most, none once
      * it is over, and kept in places. So SkyDemonConnect sends each from a
      * ground station there, which SkyDemon shows, and those not placed,
-     * which are logged, in one line, from the flight's; those are looked
-     * up again the next time.
+     * which are logged, in one line, but where quiet, from the flight's;
+     * those are looked up again the next time.
      * @param {FacilityLoader} loader
      * @param {SimMETAR[]} out
      * @param {METARRound} round
+     * @param {boolean} [quiet]
      */
-    async place(loader, out, round) {
+    async place(loader, out, round, quiet) {
       const left = Math.min(SEARCH_MS, round.end - Date.now());
       const missing = out.filter((m) => !this.places.has(m.ident));
       if (left > 0) {
@@ -228,7 +255,7 @@
           unplaced.push(m.ident);
         }
       }
-      if (unplaced.length > 0) {
+      if (unplaced.length > 0 && !quiet) {
         console.log(
           "[SkyDemonConnect] weather: no position of " +
             unplaced.join(", ") +
@@ -281,6 +308,155 @@
     }
 
     /**
+     * Keeps the METARs of out that were placed, see place, for the page's
+     * line of the nearest, see nearest, with their stations' names, of
+     * the app's flight, none of another, should a lookup end in the
+     * next, which neither lets begin while it runs: each in place of the one of its station kept, the
+     * others kept on, but those older than NEAREST_KEEP_MS, and, beyond
+     * NEAREST_KEPT, the farthest from the aircraft, or without its
+     * position, the oldest. So a lookup that found fewer, or none, drops
+     * none found before.
+     * @param {SimMETAR[]} out
+     * @param {number} flight
+     */
+    keep(out, flight) {
+      if (flight !== this.flight) {
+        return;
+      }
+      const now = Date.now();
+      /** @type {Map<string, KeptMETAR>} */
+      const kept = new Map();
+      for (const k of this.kept) {
+        if (now - k.seen < NEAREST_KEEP_MS) {
+          kept.set(k.ident, k);
+        }
+      }
+      for (const m of out) {
+        const at = this.places.get(m.ident);
+        if (at) {
+          kept.set(m.ident, {
+            ident: m.ident,
+            name: at.name,
+            text: m.text,
+            lat: at.lat,
+            lon: at.lon,
+            seen: now,
+          });
+        }
+      }
+      let all = Array.from(kept.values());
+      if (all.length > NEAREST_KEPT) {
+        const p = planePosition();
+        /** @type {(k: KeptMETAR) => number} */
+        const far = onGlobe(p)
+          ? (k) => distanceM(p.lat, p.lon, k.lat, k.lon)
+          : (k) => now - k.seen;
+        all = all
+          .map((k) => ({ k, far: far(k) }))
+          .sort((a, b) => a.far - b.far)
+          .slice(0, NEAREST_KEPT)
+          .map((x) => x.k);
+      }
+      this.kept = all;
+      this.keptAt = now;
+    }
+
+    /**
+     * Looks up the METARs of the airports nearest the aircraft for the
+     * page's line of the nearest, see nearest, in the app's flight: every
+     * NEAREST_METAR_MS since they were last looked up, also by a
+     * hand-over, see keep, WEATHER_MS after a search nearby that failed;
+     * not while a hand-over runs, nor while one of these does, which tick
+     * waits for, and only then of another flight, see forFlight, as tick
+     * does, so that neither writes into the next what it found in the
+     * last. Returns that lookup, null for none. Never fails, and never
+     * posts them to SkyDemonConnect.
+     * @param {number} flight
+     */
+    gather(flight) {
+      if (this.running) {
+        return null;
+      }
+      this.forFlight(flight);
+      const every = this.searchFailed ? WEATHER_MS : NEAREST_METAR_MS;
+      if (Date.now() - this.keptAt < every) {
+        return null;
+      }
+      // Also where it fails: again a minute later, not with each tick.
+      this.keptAt = Date.now();
+      const done = () => {
+        this.running = null;
+      };
+      this.running = this.gatherNear(flight)
+        .catch((e) => {
+          console.error("[SkyDemonConnect] nearest METAR: " + errorText(e));
+        })
+        .then(done);
+      return this.running;
+    }
+
+    /**
+     * The METARs of the NEAREST_NEAR nearest airports nearby that have
+     * one, see nearby, each station once, see addMETAR, of the
+     * NEAREST_LOOKUPS nearest looked up at most, as most small airfields
+     * have none, for NEAREST_ROUND_MS at most, placed, see place, and
+     * kept for flight: those that failed, or weren't placed, left out,
+     * unlogged, as this runs every NEAREST_METAR_MS, as is a search that
+     * failed as the last did.
+     * @param {number} flight
+     */
+    async gatherNear(flight) {
+      const loader = this.loader();
+      /** @type {METARRound} */
+      const round = {
+        end: Date.now() + NEAREST_ROUND_MS,
+        failed: [],
+        why: "",
+      };
+      /** @type {SimMETAR[]} */
+      const out = [];
+      let near = 0;
+      let lookups = 0;
+      for (const code of await this.nearby(loader, round, true)) {
+        if (
+          near >= NEAREST_NEAR ||
+          lookups >= NEAREST_LOOKUPS ||
+          Date.now() >= round.end
+        ) {
+          break;
+        }
+        lookups++;
+        if (await addMETAR(out, loader, code, round)) {
+          near++;
+        }
+      }
+      await this.place(loader, out, round, true);
+      this.keep(out, flight);
+    }
+
+    /**
+     * The METAR kept, see keep, of the station nearest p, the aircraft's
+     * position, within NEAREST_METAR_M, with how far it is, in metres:
+     * null without one, or without p, see onGlobe.
+     * @param {{ lat: number, lon: number }} p
+     * @returns {NearestMETAR | null}
+     */
+    nearest(p) {
+      if (!onGlobe(p)) {
+        return null;
+      }
+      /** @type {NearestMETAR | null} */
+      let best = null;
+      for (const k of this.kept) {
+        const m = distanceM(p.lat, p.lon, k.lat, k.lon);
+        if (m <= NEAREST_METAR_M && (!best || m < best.m)) {
+          best = { ident: k.ident, name: k.name, text: k.text, m };
+        }
+      }
+      return best;
+    }
+
+    /**
      * The codes of the airports nearest the aircraft within
      * WEATHER_NEAR_M, nearest first, of AIRPORT_IDENT: the WEATHER_SEARCH
      * nearest of those nearClasses lets the sim's search find, by a search
@@ -290,12 +466,14 @@
      * within what is left of round, SEARCH_MS at most; none with less
      * than WEATHER_NEARBY_MIN_MS left, before the search's start or after
      * it, which keeps it for the next round. None where the search fails,
-     * which is logged.
+     * which is logged, but where quiet as it failed the last time too,
+     * see searchFailed.
      * @param {FacilityLoader} loader
      * @param {METARRound} round
+     * @param {boolean} [quiet]
      * @returns {Promise<string[]>}
      */
-    async nearby(loader, round) {
+    async nearby(loader, round, quiet) {
       const p = planePosition();
       if (!onGlobe(p)) {
         return [];
@@ -342,12 +520,16 @@
             this.found.set(key, { icao, at: null });
           }
         }
+        this.searchFailed = false;
       } catch (e) {
         this.session = null;
         this.found.clear();
-        console.error(
-          "[SkyDemonConnect] weather: no airports nearby: " + errorText(e),
-        );
+        if (!quiet || !this.searchFailed) {
+          console.error(
+            "[SkyDemonConnect] weather: no airports nearby: " + errorText(e),
+          );
+        }
+        this.searchFailed = true;
         return [];
       }
       const found = Array.from(this.found.values());
@@ -374,14 +556,30 @@
   }
 
   /**
-   * Where an airport lies, in degrees, north and east positive.
-   * @typedef {{ lat: number, lon: number }} LatLon
+   * Where an airport lies, in degrees, north and east positive, and its
+   * name, as the sim has it, see simText, "" for none.
+   * @typedef {{ lat: number, lon: number, name: string }} AirportPlace
    */
 
   /**
    * An airport the weather's search found, by its ICAO, a V1 string or an
    * IcaoValue, and where it lies, null until looked up.
-   * @typedef {{ icao: unknown, at: LatLon | null }} NearAirport
+   * @typedef {{ icao: unknown, at: AirportPlace | null }} NearAirport
+   */
+
+  /**
+   * A METAR kept for the page's line of the nearest, see SimWeather.keep:
+   * its station, the name of the station's airport, "" for none, its
+   * text, where the airport lies, and when it was looked up, by
+   * Date.now.
+   * @typedef {{ ident: string, name: string, text: string, lat: number, lon: number, seen: number }} KeptMETAR
+   */
+
+  /**
+   * The METAR of the station nearest the aircraft, see
+   * SimWeather.nearest: its station, the name of its airport, "" for
+   * none, its text, and how far it is, in metres.
+   * @typedef {{ ident: string, name: string, text: string, m: number }} NearestMETAR
    */
 
   // The runway surfaces the SDK counts as hard, see RunwayUtils, but
@@ -472,13 +670,14 @@
   }
 
   /**
-   * Where the airport of icao, a V1 string or an IcaoValue, lies, by its
-   * facility of the sim's, its data beyond that left out, within ms: null
-   * where that fails, or it lies nowhere on the globe, see onGlobe.
+   * Where the airport of icao, a V1 string or an IcaoValue, lies, and its
+   * name, by its facility of the sim's, its data beyond that left out,
+   * within ms: null where that fails, or it lies nowhere on the globe,
+   * see onGlobe.
    * @param {FacilityLoader} loader
    * @param {unknown} icao
    * @param {number} ms
-   * @returns {Promise<LatLon | null>}
+   * @returns {Promise<AirportPlace | null>}
    */
   async function airportPlace(loader, icao, ms) {
     const flags = sdk.AirportFacilityDataFlags;
@@ -493,7 +692,9 @@
       ),
       ms,
     ).catch(() => null);
-    return fac && onGlobe(fac) ? { lat: fac.lat, lon: fac.lon } : null;
+    return fac && onGlobe(fac)
+      ? { lat: fac.lat, lon: fac.lon, name: simText(fac.name) }
+      : null;
   }
 
   /**

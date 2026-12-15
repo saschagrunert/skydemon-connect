@@ -308,7 +308,8 @@ function icaoValue(code) {
  * o.asked the METARs and in o.looked the airports looked up, with the
  * data asked for, and in o.filters the search's filters, the extended
  * one but with o.noExtended, which throws with o.extendedFails; an
- * airport of a code in o.failing fails to be looked up.
+ * airport of a code in o.failing fails to be looked up. Each airport is
+ * named as o.names has it, if given.
  */
 function valueLoader(o) {
   const session = {
@@ -342,7 +343,8 @@ function valueLoader(o) {
         return Promise.reject(new Error("not loaded"));
       }
       const p = o.at[icao.ident];
-      return Promise.resolve(p ? { lat: p[0], lon: p[1] } : null);
+      const name = (o.names || {})[icao.ident];
+      return Promise.resolve(p ? { lat: p[0], lon: p[1], name } : null);
     },
     startNearestSearchSessionWithIcaoStructs: () => Promise.resolve(session),
   };
@@ -1154,4 +1156,409 @@ test("Sender: each answer in a flight tells the hand-over whether SkyDemonConnec
   s.weather.tick = (...a) => ticks.push(a);
   await s.pollOnce();
   assert.deepEqual(ticks, [[4, null, s.flight, 2]]);
+});
+
+// Due north of the aircraft, at 51.4° N 12.2° E, nm NM away, south
+// below 0.
+const north = (nm) => [51.4 + nm / 60, 12.2];
+
+const NEAR_REPORT = " 151150Z 04003KT 9999 FEW040 05/M01 Q1028";
+
+/**
+ * A SimWeather of a newer loader, see valueLoader, of o's airports, its
+ * net net, the aircraft where values has it, if given, else at 51.4° N
+ * 12.2° E; with logged, the app's console's.
+ */
+function nearWeather(o, net, values) {
+  const { logged, console } = quietConsole();
+  const more = { console };
+  if (values) {
+    more.SimVar = simVar(values);
+  }
+  const { SimWeather } = app(net || {}, ["SimWeather"], more, ICAO);
+  const w = new SimWeather(() => valueLoader(o));
+  return { w, logged };
+}
+
+/** The idents of the METARs w keeps. */
+const keptIdents = (w) => plain(w.kept.map((k) => k.ident));
+
+test("SimWeather: the nearest METAR, of the 3 nearest airports that have one, of the 15 nearest looked up at most, every minute in a flight, also while SkyDemonConnect wants none, never posted", async () => {
+  const net = {
+    posts: 0,
+    fetch: () => {
+      net.posts++;
+      return Promise.reject(new Error("not to be posted"));
+    },
+  };
+  // Five small fields within 5 NM without a METAR; EDAX's at 12 NM, as
+  // EDAY's, named, and EDAZ's, which has EDZZ's, whose airport isn't
+  // loaded; EDAW, a fourth with one, isn't looked up.
+  const metars = {
+    EDAX: "EDAX" + NEAR_REPORT,
+    EDAY: "EDAY" + NEAR_REPORT,
+    EDAZ: "EDZZ" + NEAR_REPORT,
+    EDAW: "EDAW" + NEAR_REPORT,
+  };
+  const at = {
+    EDA1: north(1),
+    EDA2: north(-2),
+    EDA3: north(3),
+    EDA4: north(-4),
+    EDA5: north(5),
+    EDAX: north(-12),
+    EDAY: north(14),
+    EDAZ: north(20),
+    EDAW: north(25),
+  };
+  const asked = [];
+  const o = {
+    near: Object.keys(at),
+    at,
+    metars,
+    asked,
+    looked: [],
+    filters: [],
+    failing: ["EDZZ"],
+    names: { EDAY: "MEMMINGEN ALLGAEU" },
+  };
+  const { w, logged } = nearWeather(o, net);
+  assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }), null);
+  await w.gather(1);
+  assert.deepEqual(asked, [
+    "EDA1",
+    "EDA2",
+    "EDA3",
+    "EDA4",
+    "EDA5",
+    "EDAX",
+    "EDAY",
+    "EDAZ",
+  ]);
+  assert.equal(net.posts, 0);
+  // The station not placed is left out, unlogged.
+  assert.deepEqual(keptIdents(w), ["EDAX", "EDAY"]);
+  assert.deepEqual(logged.log, []);
+  assert.deepEqual(logged.error, []);
+
+  const nearest = w.nearest({ lat: 51.4, lon: 12.2 });
+  assert.deepEqual(
+    { ident: nearest.ident, name: nearest.name, text: nearest.text },
+    { ident: "EDAX", name: "", text: metars.EDAX },
+  );
+  assert.ok(Math.abs(nearest.m / 1852 - 12) < 0.05, String(nearest.m));
+  // Another station the nearest as the aircraft moves: at once, of those
+  // kept, without a lookup, with its name.
+  const lon = 12.2;
+  assert.equal(w.nearest({ lat: north(10)[0], lon }).ident, "EDAY");
+  assert.equal(w.nearest({ lat: north(10)[0], lon }).name, "MEMMINGEN ALLGAEU");
+  // Within 30 NM only.
+  assert.equal(w.nearest({ lat: north(-41.5)[0], lon }).ident, "EDAX");
+  assert.equal(w.nearest({ lat: north(-42.5)[0], lon }), null);
+  assert.equal(w.nearest({ lat: north(43.5)[0], lon }).ident, "EDAY");
+  assert.equal(w.nearest({ lat: north(44.5)[0], lon }), null);
+  assert.equal(asked.length, 8);
+
+  // Again only a minute later.
+  assert.equal(w.gather(1), null);
+  w.keptAt -= 59000;
+  assert.equal(w.gather(1), null);
+  w.keptAt -= 1000;
+  await w.gather(1);
+  assert.equal(asked.length, 16);
+  assert.equal(net.posts, 0);
+
+  // The app's next flight drops them, and looks them up at once.
+  const next = w.gather(2);
+  assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }), null);
+  await next;
+  assert.equal(asked.length, 24);
+  assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }).ident, "EDAX");
+
+  // Of 20 without one, the 15 nearest looked up: none.
+  const none = {};
+  for (let i = 1; i <= 20; i++) {
+    none["ED" + String(i).padStart(2, "0")] = north(i / 2);
+  }
+  none.EDAX = north(11);
+  const others = Object.assign({}, o, {
+    near: Object.keys(none),
+    at: none,
+    asked: [],
+  });
+  const lone = nearWeather(others, net).w;
+  await lone.gather(1);
+  assert.equal(others.asked.length, 15);
+  assert.deepEqual(keptIdents(lone), []);
+  assert.equal(lone.nearest({ lat: 51.4, lon: 12.2 }), null);
+});
+
+test("SimWeather: the nearest METAR of the hand-overs and the minute's lookups, each station's latest, none dropped by a lookup that finds fewer, for 30 minutes, 30 at most, the farthest first", async () => {
+  const net = {};
+  answering(net, 204);
+  const at = {
+    EDA1: north(1),
+    EDA2: north(-2),
+    EDAX: north(-12),
+    EDDP: north(25),
+  };
+  const metars = { EDAX: "EDAX" + NEAR_REPORT, EDDP: "EDDP" + NEAR_REPORT };
+  const asked = [];
+  const o = {
+    near: ["EDA1", "EDA2", "EDAX"],
+    at,
+    metars,
+    asked,
+    looked: [],
+    filters: [],
+  };
+  const values = { "PLANE LATITUDE": 51.4, "PLANE LONGITUDE": 12.2 };
+  const { w } = nearWeather(o, net, values);
+  const route = {
+    id: "r",
+    points: [
+      { aerodrome: true, ident: "EDDP" },
+      { aerodrome: true, ident: "EDDP" },
+    ],
+  };
+  await w.tick(1, route, 1, 1);
+  assert.equal(net.bodies.length, 1);
+  assert.deepEqual(keptIdents(w), ["EDDP", "EDAX"]);
+  assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }).ident, "EDAX");
+
+  // The minute's lookup, as EDAX's METAR is gone meanwhile: EDAX kept,
+  // as EDDP of the route, which it doesn't look up.
+  delete metars.EDAX;
+  metars.EDA2 = "EDA2" + NEAR_REPORT;
+  w.keptAt -= 60000;
+  await w.gather(1);
+  assert.deepEqual(keptIdents(w), ["EDDP", "EDAX", "EDA2"]);
+  assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }).ident, "EDA2");
+  assert.equal(w.nearest({ lat: north(-11)[0], lon: 12.2 }).ident, "EDAX");
+  // Each station's latest METAR.
+  metars.EDA2 = "EDA2 151220Z 05004KT CAVOK 06/M01 Q1027";
+  w.keptAt -= 60000;
+  await w.gather(1);
+  assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }).text, metars.EDA2);
+  assert.deepEqual(keptIdents(w), ["EDDP", "EDAX", "EDA2"]);
+
+  // Those not looked up again for 30 minutes go.
+  for (const k of w.kept) {
+    if (k.ident !== "EDA2") {
+      k.seen -= 1800000;
+    }
+  }
+  w.keptAt -= 60000;
+  await w.gather(1);
+  assert.deepEqual(keptIdents(w), ["EDA2"]);
+
+  // Beyond 30, the farthest from the aircraft go, EF01 and EF02, or
+  // without its position, the oldest.
+  const out = [];
+  for (let i = 1; i <= 31; i++) {
+    const ident = "EF" + String(i).padStart(2, "0");
+    const [lat, lon] = north(i % 2 ? 32 - i : i - 32);
+    w.places.set(ident, { lat, lon, name: "" });
+    out.push({ ident, text: ident + NEAR_REPORT });
+  }
+  w.keep(out, 1);
+  assert.equal(w.kept.length, 30);
+  assert.ok(!keptIdents(w).includes("EF01"));
+  assert.ok(!keptIdents(w).includes("EF02"));
+  assert.ok(keptIdents(w).includes("EF31"));
+  assert.ok(keptIdents(w).includes("EDA2"));
+  Object.assign(values, { "PLANE LATITUDE": 0, "PLANE LONGITUDE": 0 });
+  for (const k of w.kept) {
+    k.seen -= k.ident === "EF29" ? 2000 : 1000;
+  }
+  w.places.set("EF40", { lat: 60, lon: 12.2, name: "" });
+  w.keep([{ ident: "EF40", text: "EF40" + NEAR_REPORT }], 1);
+  assert.equal(w.kept.length, 30);
+  assert.ok(!keptIdents(w).includes("EF29"));
+  assert.ok(keptIdents(w).includes("EF40"));
+  // Of another flight, none kept.
+  w.keep([{ ident: "EF40", text: "EF40 again" }], 2);
+  assert.notEqual(w.kept.find((k) => k.ident === "EF40").text, "EF40 again");
+});
+
+test("SimWeather: the nearest METAR's lookup and a hand-over wait for each other, neither keeping its METARs into the next flight", async () => {
+  const net = {};
+  answering(net, 204);
+  const asked = [];
+  const o = {
+    near: ["EDAX"],
+    at: { EDDP: north(25), EDAX: north(-12) },
+    metars: { EDDP: "EDDP" + NEAR_REPORT, EDAX: "EDAX" + NEAR_REPORT },
+    asked,
+    looked: [],
+    filters: [],
+  };
+  const { w } = nearWeather(o, net);
+  const route = {
+    id: "r",
+    points: [
+      { aerodrome: true, ident: "EDDP" },
+      { aerodrome: true, ident: "EDDP" },
+    ],
+  };
+  const handOver = w.tick(1, route, 1, 1);
+  // Not while the hand-over runs, which keeps them.
+  assert.equal(w.gather(1), null);
+  await handOver;
+  assert.equal(net.bodies.length, 1);
+  assert.deepEqual(keptIdents(w), ["EDDP", "EDAX"]);
+  // Looked up a moment ago, by the hand-over: none of its own yet.
+  assert.equal(w.gather(1), null);
+
+  // A minute later its own, which a hand-over waits for.
+  w.keptAt -= 60000;
+  asked.length = 0;
+  const gathered = w.gather(1);
+  const r2 = Object.assign({}, route, { id: "r2" });
+  assert.equal(w.tick(1, r2, 1, 1), null);
+  await gathered;
+  assert.deepEqual(asked, ["EDAX"]);
+  assert.equal(net.bodies.length, 1);
+  await w.tick(1, r2, 1, 1);
+  assert.equal(net.bodies.length, 2);
+
+  // The next flight begins as a hand-over of the last runs: the next
+  // starts once it is done, so that it writes nothing of the last into
+  // the next.
+  const late = w.tick(1, Object.assign({}, route, { id: "r3" }), 1, 1);
+  assert.equal(w.gather(2), null);
+  assert.equal(w.flight, 1);
+  assert.deepEqual(keptIdents(w), ["EDDP", "EDAX"]);
+  await late;
+  assert.equal(net.bodies.length, 3);
+  assert.equal(w.flight, 1);
+  o.looked.length = 0;
+  asked.length = 0;
+  await w.gather(2);
+  assert.equal(w.flight, 2);
+  assert.deepEqual(keptIdents(w), ["EDAX"]);
+  assert.deepEqual(asked, ["EDAX"]);
+  assert.ok(o.looked.some((l) => l.includes("EDAX")));
+  // As does a lookup of the last.
+  const lookup = w.gather(3);
+  assert.equal(w.gather(4), null);
+  assert.equal(w.flight, 3);
+  await lookup;
+  assert.equal(w.flight, 3);
+  delete o.metars.EDAX;
+  await w.gather(4);
+  assert.equal(w.flight, 4);
+  assert.deepEqual(keptIdents(w), []);
+  // A lookup's METARs of another flight, should one end late, aren't
+  // kept.
+  w.places.set("EDAX", { lat: 51.2, lon: 12.2, name: "" });
+  w.keep([{ ident: "EDAX", text: "EDAX" + NEAR_REPORT }], 3);
+  assert.deepEqual(keptIdents(w), []);
+});
+
+test("SimWeather: the nearest METAR's lookup ends with its round, NEAREST_ROUND_MS", async () => {
+  const clock = { t: 1e12 };
+  const { SimWeather } = app(
+    {},
+    ["SimWeather"],
+    {
+      Date: class extends Date {
+        static now() {
+          return clock.t;
+        }
+      },
+    },
+    ICAO,
+  );
+  const near = [];
+  const at = {};
+  for (let i = 1; i <= 10; i++) {
+    const code = "ED" + String(i).padStart(2, "0");
+    near.push(code);
+    at[code] = north(i);
+  }
+  const asked = [];
+  const o = { near, at, metars: {}, asked, looked: [], filters: [] };
+  const loader = valueLoader(o);
+  // Each lookup takes 6 s, none has a METAR.
+  const getMetar = loader.getMetar;
+  loader.getMetar = (code) => {
+    clock.t += 6000;
+    return getMetar(code);
+  };
+  const w = new SimWeather(() => loader);
+  const started = clock.t;
+  await w.gather(1);
+  assert.deepEqual(asked, ["ED01", "ED02", "ED03", "ED04"]);
+  assert.equal(clock.t - started, 24000);
+  assert.equal(w.running, null);
+});
+
+test("SimWeather: the nearest METAR's lookup never fails, also without a loader, then again a minute later, or one that can't search, logged once, then again five minutes later", async () => {
+  const { logged, console } = quietConsole();
+  const { SimWeather } = app({}, ["SimWeather"], { console });
+  // No loader: a minute later again, not with each tick.
+  const lost = new SimWeather(() => {
+    throw new Error("no loader");
+  });
+  await lost.gather(1);
+  assert.equal(lost.running, null);
+  assert.equal(lost.gather(1), null);
+  assert.deepEqual(logged.error, [
+    "[SkyDemonConnect] nearest METAR: no loader",
+  ]);
+  lost.keptAt -= 60000;
+  await lost.gather(1);
+  assert.equal(logged.error.length, 2);
+
+  // A search that keeps failing: logged once, its lookups five minutes
+  // apart, until it works again.
+  logged.error.length = 0;
+  let sessions = 0;
+  let works = false;
+  const w = new SimWeather(() => ({
+    getMetar: () => Promise.resolve(undefined),
+    startNearestSearchSession: () => {
+      sessions++;
+      return Promise.resolve({
+        searchNearest: () =>
+          works
+            ? Promise.resolve({ added: [], removed: [] })
+            : Promise.reject(new Error("search failed")),
+      });
+    },
+  }));
+  await w.gather(1);
+  assert.deepEqual(plain(w.kept), []);
+  assert.equal(logged.error.length, 1);
+  assert.match(logged.error[0], /no airports nearby: search failed/);
+  w.keptAt -= 60000;
+  assert.equal(w.gather(1), null);
+  w.keptAt -= 240000;
+  await w.gather(1);
+  assert.equal(sessions, 2);
+  assert.equal(logged.error.length, 1);
+  works = true;
+  w.keptAt -= 300000;
+  await w.gather(1);
+  assert.equal(sessions, 3);
+  w.keptAt -= 60000;
+  await w.gather(1);
+  assert.equal(sessions, 3);
+  // Failing again, after it worked: logged again.
+  works = false;
+  w.keptAt -= 60000;
+  await w.gather(1);
+  assert.equal(logged.error.length, 2);
+});
+
+test("SimWeather: no nearest METAR without the aircraft's position, also with stations kept near 0°/0°", () => {
+  const { SimWeather } = app({}, ["SimWeather"]);
+  const w = new SimWeather(() => ({}));
+  w.forFlight(1);
+  w.places.set("FZZZ", { lat: 0.1, lon: 0.1, name: "" });
+  w.keep([{ ident: "FZZZ", text: "FZZZ" + NEAR_REPORT }], 1);
+  assert.equal(w.nearest({ lat: 0.2, lon: 0.1 }).ident, "FZZZ");
+  assert.equal(w.nearest({ lat: 0, lon: 0 }), null);
+  assert.equal(w.nearest({ lat: NaN, lon: 0.1 }), null);
 });
