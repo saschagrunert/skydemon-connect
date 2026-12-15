@@ -3723,15 +3723,27 @@
     if (!navaidOf(fac)) {
       return "";
     }
-    let name = String(fac.name || "");
-    if (name.startsWith("TT:")) {
-      name =
+    const name = simText(fac.name);
+    return sameText(name, ident(fac)) ? "" : name;
+  }
+
+  /**
+   * A text of a facility of the sim's, e.g. its name, on one line, in
+   * the sim's own case, translated where it is a key of the sim's texts,
+   * "TT:…"; "" for none, and for a key without a text, also where the
+   * sim's Utils, which translates it, isn't there, as it may not be in
+   * the EFB app's instrument.
+   */
+  function simText(raw) {
+    let text = String(raw || "");
+    if (text.startsWith("TT:")) {
+      text =
         typeof Utils !== "undefined" && typeof Utils.Translate === "function"
-          ? String(Utils.Translate(name) || "")
+          ? String(Utils.Translate(text) || "")
           : "";
     }
-    name = name.replace(/\s+/g, " ").trim();
-    return name.startsWith("TT:") || sameText(name, ident(fac)) ? "" : name;
+    text = text.replace(/\s+/g, " ").trim();
+    return text.startsWith("TT:") ? "" : text;
   }
 
   /**
@@ -9584,6 +9596,12 @@
       return;
     }
     const calls = departureCalls(airport, !!w.route.vfr);
+    // A FIS or the field's FSS by its name, e.g. "EPZG's POZNAN
+    // INFORMATION, of the sim's airport data".
+    const named = (/** @type {{ name: string }} */ f) =>
+      f.name
+        ? ident(airport) + "'s " + f.name + ", of the sim's airport data"
+        : of;
     if (!has(1)) {
       skipped.push("COM1 not set: no COM1");
     } else if (!calls) {
@@ -9599,6 +9617,7 @@
         "COM1",
         "COM1 " + a.what,
         a.part,
+        named(a),
       );
       const b = calls.standby;
       if (b) {
@@ -9609,11 +9628,7 @@
           "COM1 STBY",
           "COM1 standby " + b.what,
           "",
-          // A FIS by its name, e.g. "EPZG's POZNAN INFORMATION, of the
-          // sim's airport data".
-          b.name
-            ? ident(airport) + "'s " + b.name + ", of the sim's airport data"
-            : of,
+          named(b),
         );
       }
     }
@@ -9630,12 +9645,240 @@
    * station named "INFO", e.g. "Ingolstadt Info", isn't one; a UK one
    * named "INFORMATION", e.g. "WELLESBOURNE INFORMATION", is, so that
    * where it is the active the next is tried, e.g. "LONDON INFORMATION".
+   * Nor is the field's Radio, see fieldFss, nor, at a field without a
+   * Tower, an FSS named after the field but not as an FIR's, see fssRank
+   * and fisNamed, also beside its CTAF; beside a Tower it isn't the
+   * field's own.
    * @param {any} airport
    */
   function fisFrequencies(airport) {
+    const own = fieldFss(airport);
+    const tower = airportFrequency(airport, FREQUENCY.Tower) > 0;
     return airportFrequencies(airport)
-      .filter(isFis)
+      .filter(
+        (f) =>
+          isFis(f) &&
+          !(own && f.mhz === own.mhz && f.name === own.name) &&
+          (tower || fisNamed(airport, f) || fssRank(airport, f) === 0),
+      )
       .map((f) => ({ mhz: f.mhz, what: "FIS", part: "", name: f.name.trim() }));
+  }
+
+  // The words of a station's name that tell its kind, not its place, see
+  // fssRank: "KEMPTEN RADIO" is Kempten's.
+  const STATION_WORDS = ["RADIO", "INFO", "INFORMATION", "AFIS", "FIS"];
+
+  // Words of an airport's name that don't tell its place, see nameRank.
+  const FIELD_WORDS = [
+    "AERODROME",
+    "AERODROMO",
+    "AEROPORT",
+    "AEROPORTO",
+    "AEROPUERTO",
+    "AIRFIELD",
+    "AIRPARK",
+    "AIRPORT",
+    "FIELD",
+    "FLUGHAFEN",
+    "FLUGPLATZ",
+    "INTERNATIONAL",
+    "INTL",
+    "MUNICIPAL",
+    "REGIONAL",
+  ];
+
+  /**
+   * The words of text, upper case, of letters and digits, the letters
+   * without their accents, e.g. "MUNCHEN" of "München", also of one
+   * decomposed, or with umlauts spelt out, e.g. "MUENCHEN"; ß is SS, Æ
+   * AE, Ł L, Ø O and Đ D.
+   * @param {string} text
+   * @param {boolean} umlauts
+   */
+  function textWords(text, umlauts) {
+    let upper = text.normalize("NFC").toUpperCase();
+    if (umlauts) {
+      upper = upper.replace(/Ä/g, "AE").replace(/Ö/g, "OE").replace(/Ü/g, "UE");
+    }
+    return upper
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/Æ/g, "AE")
+      .replace(/Ł/g, "L")
+      .replace(/Ø/g, "O")
+      .replace(/Đ/g, "D")
+      .split(/[^A-Z0-9]+/)
+      .filter((w) => !!w);
+  }
+
+  /**
+   * The start of the ICAO code of airport's country, e.g. "ED", by its
+   * region in the sim, without one by its ident, "" without either.
+   * @param {any} airport
+   */
+  function countryOf(airport) {
+    return (
+      String(airport.region || "").trim() ||
+      (airport.icaoStruct || airport.icao ? ident(airport) : "")
+    ).toUpperCase();
+  }
+
+  /**
+   * Whether f, a station of airport, is named as an FIR's FIS may be,
+   * after the FIR's city, e.g. "PRAHA INFORMATION": with the word
+   * INFORMATION or FIS, or INFO, e.g. France's "LYON INFO", but not AFIS,
+   * an aerodrome's always. Not at a German field, whose own "Info" is,
+   * nor at a UK one, whose own AFIS is an "Information", as only London's
+   * and Scottish are an FIR's there. A Canadian "RADIO" is too, e.g. the
+   * flight information centre's "EDMONTON RADIO".
+   * @param {any} airport
+   * @param {{ name: string }} f
+   */
+  function fisNamed(airport, f) {
+    const country = countryOf(airport);
+    const words = textWords(f.name, false);
+    const has = (/** @type {string[]} */ ...any) =>
+      words.some((w) => any.includes(w));
+    if (/^EG/.test(country)) {
+      return has("INFORMATION", "INFO", "FIS") && has("LONDON", "SCOTTISH");
+    }
+    return (
+      has("INFORMATION", "FIS") ||
+      (has("INFO") && !/^E[DT]/.test(country)) ||
+      (has("RADIO") && /^C/.test(country))
+    );
+  }
+
+  /**
+   * Whether airport is a US field, where an FSS is Flight Service,
+   * whatever its name, never the field's own: by its region, the sim's,
+   * K, P, TJ or TI, e.g. "K4", "PA" or "TJ" of Puerto Rico; without one by
+   * its ident, of 4 characters and the same letters, e.g. KMLC or TJSJ. A
+   * US field's ident of 3 characters, the FAA's, e.g. "K3A", is one
+   * only by its region: without, it could be any country's.
+   * @param {any} airport
+   */
+  function usField(airport) {
+    const region = String(airport.region || "").trim();
+    if (region) {
+      return /^([KP]|T[JI])/i.test(region);
+    }
+    const id = airport.icaoStruct || airport.icao ? ident(airport) : "";
+    return /^([KP][A-Z0-9]{3}|T[JI][A-Z0-9]{2})$/.test(id);
+  }
+
+  /**
+   * How well f, of airportFrequencies, an FSS of airport, is named after
+   * it, as the field's own station, see fieldFss and nameRank: 0 for not,
+   * as at a US field, see usField.
+   * @param {any} airport
+   * @param {{ name: string, type: number }} f
+   */
+  function fssRank(airport, f) {
+    return f.type !== FREQUENCY.FSS || usField(airport)
+      ? 0
+      : nameRank(airport, f);
+  }
+
+  /**
+   * How well f, a station of airport, is named after it: 0 for not, else
+   * from 1, the best. Named after it, the words of its name, see
+   * textWords, but single letters, e.g. of "A/G", and those of its kind,
+   * STATION_WORDS, are all words of the airport's name, but FIELD_WORDS,
+   * or of its city, as the sim's facility has them, see simText, with or
+   * without umlauts, and at least one. One named as an FIR's, see
+   * fisNamed, is by the name only, and of a name of several words by one
+   * after the first, which may be the FIR's city, whatever the sim has as
+   * the field's: e.g. "LETNANY INFORMATION" at PRAHA LETNANY, but not
+   * "PRAHA INFORMATION", nor "LONDON INFORMATION" at Elstree, in London.
+   * E.g. "KEMPTEN" at EDMK, "KEMPTEN-DURACH", the field's "Kempten Radio"
+   * as MSFS has it, or "INGOLSTADT INFO". One named as an FIR's ranks
+   * after one that isn't, then by a word after the first, one that isn't
+   * the city's before another. A name or city that is a key of the sim's
+   * texts counts only where the sim's Utils translates it, which it may
+   * not in the EFB app's instrument.
+   * @param {any} airport
+   * @param {{ name: string }} f
+   */
+  function nameRank(airport, f) {
+    const plain = textWords(f.name, false);
+    const umlauts = textWords(f.name, true);
+    const fis = fisNamed(airport, f);
+    // The words of text in both spellings, each in order.
+    const spelt = (/** @type {string} */ text) =>
+      [false, true].map((u) =>
+        textWords(text, u).filter(
+          (w) => w.length > 1 && !FIELD_WORDS.includes(w),
+        ),
+      );
+    const names = spelt(simText(airport.name));
+    const name = new Set(names[0].concat(names[1]));
+    const first = names.map((n) => n[0]);
+    const later = new Set([...name].filter((w) => !first.includes(w)));
+    // The city alone, not its state after it, whose words are many
+    // fields', e.g. "Alma, Quebec": each may be a key of the sim's texts,
+    // as may both in one.
+    const town = simText(String(airport.city || "").split(",")[0]);
+    const cities = spelt(town.split(",")[0]);
+    const city = new Set(cities[0].concat(cities[1]));
+    // Both spellings of each word, at the same place of either.
+    const words = plain
+      .map((w, i) => [w, umlauts[i]])
+      .filter(([w]) => w.length > 1 && !STATION_WORDS.includes(w));
+    const some = (/** @type {(w: string) => boolean} */ is) =>
+      words.some((pair) => pair.some(is));
+    if (
+      words.length === 0 ||
+      !words.every((pair) =>
+        pair.some((w) => name.has(w) || (!fis && city.has(w))),
+      ) ||
+      (fis && names[0].length > 1 && !some((w) => later.has(w)))
+    ) {
+      return 0;
+    }
+    const place = some((w) => later.has(w) && !city.has(w))
+      ? 1
+      : some((w) => later.has(w))
+        ? 2
+        : 3;
+    return (fis ? 3 : 0) + place;
+  }
+
+  /**
+   * The FSS of airport that is the field's own station, its Radio, for
+   * COM1 as its CTAF or Unicom would be, see departureCalls and
+   * arrivalCall, and for a pilot log, see facilityInfo: at a field
+   * without a Tower, CTAF or Unicom, but one that is a FIS not named
+   * after the field, see isFis and nameRank, e.g. a Unicom "LANGEN
+   * INFORMATION", of the FSS of airportFrequencies named after it, see
+   * fssRank, the best, the first of those. It goes before such a CTAF or
+   * Unicom, which is the FIS behind it, see fisFrequencies. One of
+   * another name, e.g. "LANGEN INFORMATION", stays a FIS, see isFis.
+   * { mhz, name, type }, of airportFrequencies; null without.
+   * @param {any} airport
+   */
+  function fieldFss(airport) {
+    if (
+      airportFrequency(airport, FREQUENCY.Tower) > 0 ||
+      [FREQUENCY.CTAF, FREQUENCY.Unicom].some((type) =>
+        airportFrequencies(airport, type).some(
+          (f) => !isFis(f) || nameRank(airport, f) > 0,
+        ),
+      )
+    ) {
+      return null;
+    }
+    /** @type {{ mhz: number, name: string, type: number } | null} */
+    let best = null;
+    let bestRank = 0;
+    for (const f of airportFrequencies(airport, FREQUENCY.FSS)) {
+      const rank = fssRank(airport, f);
+      if (rank > 0 && (!best || rank < bestRank)) {
+        best = f;
+        bestRank = rank;
+      }
+    }
+    return best;
   }
 
   /**
@@ -9706,19 +9949,20 @@
    * The frequencies of airport the pilot calls first as they leave it,
    * for COM1: { active, standby }, each { mhz, what, part, name }, what
    * as the lines say it, part as the summary does, name the sim's of a
-   * FIS, see fisFrequencies, else ""; null without one to go active. In
-   * the order called, each the first of its kind: its Delivery, its
-   * Apron, its Ground, its Tower, else, at a field without one, its
-   * CTAF, else its Unicom. active is the first of them; standby the
+   * FIS or of the field's FSS, see fisFrequencies and fieldFss, else "";
+   * null without one to go active. In the order called, each the first
+   * of its kind: its Delivery, its Apron, its Ground, its Tower, else, at
+   * a field without one, its CTAF, else its Unicom, else its FSS named
+   * after it, its "Radio". active is the first of them; standby the
    * first of another frequency, see sameComFrequency, of those after
-   * it, then, at an airport with a Tower, CTAF or Unicom only, of a VFR
-   * route, vfr, of its FIS, each in the sim's order, its Approach, its
-   * Departure radar and its Center, else of its Departure radar, its
-   * Approach, its Center and its FIS, then of its CTAF, then of its
-   * Unicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS, for the
-   * area beyond it; null without. An Apron, as at EDDM or EDDB, is a
-   * Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by whole
-   * words, but not also Ground, e.g. "GROUND/APRON", which is the
+   * it, then, at an airport with a Tower, CTAF, Unicom or Radio only,
+   * of a VFR route, vfr, of its FIS, each in the sim's order, its
+   * Approach, its Departure radar and its Center, else of its Departure
+   * radar, its Approach, its Center and its FIS, then of its CTAF, then
+   * of its Unicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS,
+   * for the area beyond it; null without. An Apron, as at EDDM or EDDB,
+   * is a Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by
+   * whole words, but not also Ground, e.g. "GROUND/APRON", which is the
    * Ground: called before the Ground, as it hands over to it. A US
    * "RAMP" isn't one: ramp control is the airport's, not ATC's, and
    * rarely a GA pilot's first call.
@@ -9743,7 +9987,10 @@
     // The field's own station: its Tower, else of its CTAFs and then
     // Unicoms the first that isn't a FIS, e.g. "XYZ RADIO" listed after
     // "POZNAN INFORMATION", which goes on standby, else the first, e.g.
-    // a UK AFIS's "WELLESBOURNE INFORMATION".
+    // a UK AFIS's "WELLESBOURNE INFORMATION"; without any, or where each
+    // is another's FIS, its FSS named after it, e.g. EDMK's "KEMPTEN", as
+    // the sim's data has a German field's "Radio" or "Info", see
+    // fieldFss.
     /** @type {{ mhz: number, name: string, type: number, what: string, part: string }[]} */
     const own = [];
     for (const [type, what, part] of fields.slice(1)) {
@@ -9752,8 +9999,15 @@
       }
     }
     const station = own.find((f) => !isFis(f)) || own[0];
+    const fss = fieldFss(airport);
     const field =
       first(fields.slice(0, 1)) ||
+      (fss && {
+        mhz: fss.mhz,
+        what: "Radio",
+        part: "RADIO",
+        name: fss.name.trim(),
+      }) ||
       (station && {
         mhz: station.mhz,
         what: station.what,
@@ -9782,9 +10036,9 @@
     }
     const next = calls.slice(1);
     // Who the pilot calls once out of the zone, at an airport with a
-    // Tower, CTAF or Unicom only: VFR, the FIS first; else the radar;
-    // then, behind the Tower, the CTAF or Unicom, or behind the one the
-    // other.
+    // Tower, CTAF, Unicom or Radio only: VFR, the FIS first; else the
+    // radar; then, behind the Tower, the CTAF or Unicom, or behind the
+    // one the other.
     if (field) {
       const dep = first([[FREQUENCY.Departure, "Departure"]]);
       const app = first([[FREQUENCY.Approach, "Approach"]]);
@@ -10518,23 +10772,29 @@
   /**
    * The frequency of airport the pilot calls first inbound, for COM1's
    * standby: its Approach, the arrival radar, else its Tower, else its
-   * CTAF, else its Unicom, the first of its kind of airportFrequencies:
-   * { mhz, what, part }, what as the lines say it, part as the MFD's
-   * line does; null without.
+   * CTAF, else its Unicom, the first of its kind of airportFrequencies,
+   * else, or where each of those is another's FIS, its FSS named after
+   * it, its "Radio", see fieldFss: { mhz, what, part }, what as the lines
+   * say it, part as the MFD's line does; null without.
    */
   function arrivalCall(airport) {
+    const fss = fieldFss(airport);
     for (const [type, what, part] of [
       [FREQUENCY.Approach, "Approach", "APP"],
       [FREQUENCY.Tower, "Tower", "TWR"],
       [FREQUENCY.CTAF, "CTAF", "CTAF"],
       [FREQUENCY.Unicom, "Unicom", "UNICOM"],
     ]) {
+      // A CTAF or Unicom beside the field's FSS is a FIS.
+      if (fss && type !== FREQUENCY.Approach) {
+        break;
+      }
       const mhz = airportFrequency(airport, /** @type {number} */ (type));
       if (mhz > 0) {
         return { mhz, what: String(what), part: String(part) };
       }
     }
-    return null;
+    return fss ? { mhz: fss.mhz, what: "Radio", part: "RADIO" } : null;
   }
 
   /**

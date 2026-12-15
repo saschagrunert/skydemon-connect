@@ -93,6 +93,9 @@ function plugin(values, net, sdk, clock, globals, token) {
     "comFrequency",
     "sameComFrequency",
     "publishedChannel",
+    "fieldFss",
+    "fisFrequencies",
+    "simText",
     "setupDoneText",
     "pickFix",
     "elevationFt",
@@ -7625,6 +7628,580 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
   );
 });
 
+test("cockpit set-up: a field's own FSS, named after it, goes on COM1 as its Radio where it has no Tower, CTAF or Unicom", async () => {
+  // EDAA as the sim's facility names it, of frequencies.
+  const field = (frequencies, name, city, region) =>
+    [
+      Object.assign(fac("A", "EDAA", 50, 7), {
+        name: name === undefined ? "KEMPTEN-DURACH" : name,
+        city: city || "",
+        region: region || "",
+        frequencies,
+      }),
+    ].concat(NAV_FACILITIES.slice(1));
+  const line = (what, mhz, name) =>
+    "COM1 " +
+    what +
+    " " +
+    mhz +
+    ": EDAA's" +
+    (name ? " " + name : "") +
+    ", of the sim's airport data";
+  const KEMPTEN = { type: 11, freqMHz: 124.005, name: "KEMPTEN" };
+  const LANGEN = { type: 11, freqMHz: 128.95, name: "LANGEN INFORMATION" };
+  const CTAF = { type: 4, freqMHz: 122.8, name: "CTAF" };
+  const APP = { type: 8, freqMHz: 120.4, name: "APPROACH" };
+  const GND = { type: 5, freqMHz: 121.9, name: "GROUND" };
+  const MCALESTER = { type: 11, freqMHz: 122.2, name: "MCALESTER RADIO" };
+  const UNICOM = { type: 3, freqMHz: 123.5, name: "UNICOM" };
+  const NOT_SET =
+    "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data";
+  for (const [frequencies, vfr, want, name, city, region] of [
+    // As at EDMK: its only frequency, on the active.
+    [[KEMPTEN], true, [line("Radio", "124.005", "KEMPTEN")]],
+    // Behind it, a VFR route's FIS first, an IFR one's the radar; it
+    // isn't a FIS itself.
+    [
+      [APP, KEMPTEN, LANGEN],
+      true,
+      [
+        line("Radio", "124.005", "KEMPTEN"),
+        line("standby FIS", "128.950", "LANGEN INFORMATION"),
+      ],
+    ],
+    [
+      [LANGEN, KEMPTEN, APP],
+      false,
+      [
+        line("Radio", "124.005", "KEMPTEN"),
+        line("standby Approach", "120.400"),
+      ],
+    ],
+    // After the field's Ground, as a CTAF would be.
+    [
+      [KEMPTEN, GND],
+      true,
+      [line("Ground", "121.900"), line("standby Radio", "124.005", "KEMPTEN")],
+    ],
+    // By its city too, as the sim's facility has it, without accents.
+    [
+      [{ type: 11, freqMHz: 124.005, name: "Munchen Info" }],
+      true,
+      [line("Radio", "124.005", "Munchen Info")],
+      "SONDERLANDEPLATZ",
+      "München, Bayern",
+    ],
+    // A FIS, also an AFIS, by the field's name, not its city: an FIR's,
+    // e.g. LONDON INFORMATION at Elstree, in London, stays a FIS.
+    [
+      [{ type: 11, freqMHz: 124.6, name: "WELLESBOURNE INFORMATION" }],
+      true,
+      [line("Radio", "124.600", "WELLESBOURNE INFORMATION")],
+      "WELLESBOURNE MOUNTFORD",
+      "Wellesbourne",
+      "EG",
+    ],
+    // At a UK field, one London's is the FIR's all the same.
+    [
+      [{ type: 11, freqMHz: 124.6, name: "LONDON INFORMATION" }],
+      true,
+      [NOT_SET],
+      "LONDON CITY",
+      "London",
+      "EG",
+    ],
+    // An AFIS is the field's, also by its town.
+    [
+      [{ type: 11, freqMHz: 124.6, name: "SANDANE AFIS" }],
+      true,
+      [line("Radio", "124.600", "SANDANE AFIS")],
+      "SANDANE ANDA",
+      "Sandane",
+      "EN",
+    ],
+    // Named just as the FIR's city, beside a Tower: a FIS.
+    [
+      [
+        { type: 6, freqMHz: 118.1, name: "TOWER" },
+        APP,
+        { type: 11, freqMHz: 124.6, name: "LYON" },
+      ],
+      true,
+      [line("Tower", "118.100"), line("standby FIS", "124.600", "LYON")],
+      "LYON BRON",
+      "Lyon",
+      "LF",
+    ],
+    // Canada's flight information centres are no field's of their city.
+    [
+      [{ type: 11, freqMHz: 126.7, name: "EDMONTON RADIO" }],
+      true,
+      [NOT_SET],
+      "COOKING LAKE",
+      "Edmonton, Alberta",
+      "CY",
+    ],
+    [
+      [{ type: 11, freqMHz: 124.6, name: "KEMPTEN AFIS" }],
+      true,
+      [line("Radio", "124.600", "KEMPTEN AFIS")],
+    ],
+    [
+      [{ type: 11, freqMHz: 124.6, name: "LONDON INFORMATION" }],
+      true,
+      [NOT_SET],
+      "ELSTREE",
+      "London",
+    ],
+    [
+      [{ type: 11, freqMHz: 124.6, name: "MUNCHEN INFORMATION" }, UNICOM],
+      true,
+      [
+        line("Unicom", "123.500"),
+        line("standby FIS", "124.600", "MUNCHEN INFORMATION"),
+      ],
+      "SONDERLANDEPLATZ",
+      "München",
+    ],
+    // A FIS of the field's name stays one beside its own station, e.g.
+    // at MILANO BRESSO or LONDON CITY.
+    [
+      [
+        { type: 3, freqMHz: 123.5, name: "BRESSO RADIO" },
+        { type: 11, freqMHz: 124.6, name: "MILANO INFORMATION" },
+      ],
+      true,
+      [
+        line("Unicom", "123.500"),
+        line("standby FIS", "124.600", "MILANO INFORMATION"),
+      ],
+      "MILANO BRESSO",
+      "Milano",
+    ],
+    [
+      [
+        { type: 6, freqMHz: 118.1, name: "TOWER" },
+        { type: 11, freqMHz: 124.6, name: "LONDON INFORMATION" },
+      ],
+      true,
+      [
+        line("Tower", "118.100"),
+        line("standby FIS", "124.600", "LONDON INFORMATION"),
+      ],
+      "LONDON CITY",
+      "London",
+    ],
+    // Of several named after the field, one without a FIS's word, also
+    // listed after one, as at LIMB or LIPU; else one of a word of the
+    // name that isn't the city's, as at LKLT. The other stays a FIS.
+    [
+      [
+        { type: 11, freqMHz: 124.6, name: "MILANO INFORMATION" },
+        { type: 11, freqMHz: 122.6, name: "BRESSO RADIO" },
+      ],
+      true,
+      [
+        line("Radio", "122.600", "BRESSO RADIO"),
+        line("standby FIS", "124.600", "MILANO INFORMATION"),
+      ],
+      "MILANO BRESSO",
+      "Milano",
+    ],
+    [
+      [
+        { type: 11, freqMHz: 124.6, name: "PADOVA INFORMATION" },
+        { type: 11, freqMHz: 122.6, name: "PADOVA RADIO" },
+      ],
+      true,
+      [
+        line("Radio", "122.600", "PADOVA RADIO"),
+        line("standby FIS", "124.600", "PADOVA INFORMATION"),
+      ],
+      "PADOVA",
+      "Padova",
+    ],
+    [
+      [
+        { type: 11, freqMHz: 124.6, name: "PRAHA INFORMATION" },
+        { type: 11, freqMHz: 122.6, name: "LETNANY INFORMATION" },
+      ],
+      true,
+      [
+        line("Radio", "122.600", "LETNANY INFORMATION"),
+        line("standby FIS", "124.600", "PRAHA INFORMATION"),
+      ],
+      "PRAHA LETNANY",
+      "Praha",
+    ],
+    // A US FSS named RADIO is Flight Service, never the field's, by its
+    // region; nor a FIS.
+    [[MCALESTER], true, [NOT_SET], "MCALESTER REGIONAL", "", "K4"],
+    [
+      [MCALESTER, CTAF],
+      true,
+      [line("CTAF", "122.800")],
+      "MCALESTER REGIONAL",
+      "",
+      "K4",
+    ],
+    // Nor one without the word, which stays a FIS beside a CTAF.
+    [
+      [{ type: 11, freqMHz: 122.2, name: "MCALESTER" }],
+      true,
+      [NOT_SET],
+      "MCALESTER REGIONAL",
+      "",
+      "K4",
+    ],
+    [
+      [{ type: 11, freqMHz: 122.2, name: "MCALESTER" }, CTAF],
+      true,
+      [line("CTAF", "122.800"), line("standby FIS", "122.200", "MCALESTER")],
+      "MCALESTER REGIONAL",
+      "",
+      "K4",
+    ],
+    // An FIR's alone at a field of its city with a name of its own: a
+    // FIS, not the field's.
+    [
+      [{ type: 11, freqMHz: 124.6, name: "PRAHA INFORMATION" }],
+      true,
+      [NOT_SET],
+      "PRAHA LETNANY",
+      "Praha",
+    ],
+    // So is France's INFO, also beside a Tower or the field's own.
+    [
+      [{ type: 11, freqMHz: 124.6, name: "LYON INFO" }],
+      true,
+      [NOT_SET],
+      "CORBAS",
+      "Lyon",
+      "LF",
+    ],
+    [
+      [
+        { type: 6, freqMHz: 118.1, name: "TOWER" },
+        APP,
+        { type: 11, freqMHz: 124.6, name: "LYON INFO" },
+      ],
+      true,
+      [line("Tower", "118.100"), line("standby FIS", "124.600", "LYON INFO")],
+      "LYON BRON",
+      "Lyon",
+      "LF",
+    ],
+    [
+      [
+        { type: 11, freqMHz: 124.6, name: "LYON INFO" },
+        { type: 11, freqMHz: 122.6, name: "CORBAS INFORMATION" },
+      ],
+      true,
+      [
+        line("Radio", "122.600", "CORBAS INFORMATION"),
+        line("standby FIS", "124.600", "LYON INFO"),
+      ],
+      "LYON CORBAS",
+      "Lyon",
+      "LF",
+    ],
+    // A German field's own is named so, also by its city.
+    [
+      [{ type: 11, freqMHz: 124.005, name: "KEMPTEN INFO" }],
+      true,
+      [line("Radio", "124.005", "KEMPTEN INFO")],
+      "KEMPTEN-DURACH",
+      "Kempten",
+      "ED",
+    ],
+    // Before a Unicom or CTAF that is another's FIS, which comes next.
+    ...[3, 4].map((type) => [
+      [{ type, freqMHz: 128.95, name: "LANGEN INFORMATION" }, KEMPTEN],
+      true,
+      [
+        line("Radio", "124.005", "KEMPTEN"),
+        line("standby FIS", "128.950", "LANGEN INFORMATION"),
+      ],
+    ]),
+    // Not before one of the field's name.
+    [
+      [
+        { type: 4, freqMHz: 122.8, name: "KEMPTEN INFORMATION" },
+        { type: 11, freqMHz: 124.005, name: "KEMPTEN" },
+      ],
+      true,
+      [line("CTAF", "122.800")],
+      "KEMPTEN",
+    ],
+    // Elsewhere one named RADIO is.
+    [
+      [{ type: 11, freqMHz: 124.005, name: "KEMPTEN RADIO" }],
+      true,
+      [line("Radio", "124.005", "KEMPTEN RADIO")],
+      undefined,
+      "",
+      "ED",
+    ],
+    // Beside a field's CTAF: the CTAF, the FSS named after the field no
+    // FIS behind it; nor a second one so named behind its Radio.
+    [[KEMPTEN, CTAF], true, [line("CTAF", "122.800")]],
+    [
+      [KEMPTEN, { type: 11, freqMHz: 123, name: "KEMPTEN" }],
+      true,
+      [line("Radio", "124.005", "KEMPTEN")],
+    ],
+    // An FSS of another name stays a FIS, behind the field's Unicom;
+    // without one, it isn't the field's station, nor is one of a part
+    // of its name only, or of its kind alone: the Ground, nothing next.
+    [
+      [LANGEN, { type: 3, freqMHz: 123.5, name: "UNICOM" }],
+      true,
+      [
+        line("Unicom", "123.500"),
+        line("standby FIS", "128.950", "LANGEN INFORMATION"),
+      ],
+    ],
+    [[LANGEN, GND], true, [line("Ground", "121.900")]],
+    [
+      [{ type: 11, freqMHz: 124.005, name: "KEMPTEN SUED" }, GND],
+      true,
+      [line("Ground", "121.900")],
+    ],
+    [
+      [{ type: 11, freqMHz: 124.005, name: "INFO" }, GND],
+      true,
+      [line("Ground", "121.900")],
+      "INFO FIELD",
+    ],
+    // Without a name of the field's, none is its own.
+    [[KEMPTEN, GND], true, [line("Ground", "121.900")], ""],
+  ]) {
+    const g = await withCockpit(
+      {},
+      { facilities: field(frequencies, name, city, region) },
+    );
+    await pollFor(g, Object.assign({}, NAV_ROUTE, { vfr }));
+    assert.deepEqual(
+      setupLines(g).filter(
+        (l) => l.startsWith("COM1") && !l.includes(" receive "),
+      ),
+      want,
+      JSON.stringify([frequencies, vfr, name, city, region]),
+    );
+    assert.deepEqual(unknownKeys(g), []);
+  }
+
+  // The summary names it so.
+  const edmk = await withCockpit(
+    { "NAV AVAILABLE:1": 0, "NAV AVAILABLE:2": 0, "ADF AVAILABLE:1": 0 },
+    { facilities: field([KEMPTEN]) },
+  );
+  await pollFor(edmk, NAV_ROUTE);
+  assert.deepEqual(
+    edmk.all.filter(([event]) => /^K:COM_/.test(event)),
+    [["K:COM_RADIO_SET_HZ", 124005000]],
+  );
+  assert.match(
+    edmk.scope.screen.textContent,
+    /^SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, COM RADIO\/GUARD, /,
+  );
+
+  // An FSS of another name alone: none on COM1, as said.
+  const other = await withCockpit({}, { facilities: field([LANGEN, APP]) });
+  await pollFor(other, NAV_ROUTE);
+  assert.deepEqual(
+    other.all.filter(([event]) => /^K:COM_/.test(event)),
+    [],
+  );
+  assert.ok(setupLines(other).includes(NOT_SET));
+});
+
+test("simText: a facility's text on one line, translated, none of a key without a text", () => {
+  const { simText } = plugin({}, {}, {}, undefined, {
+    Utils: { Translate: (k) => (k === "TT:CITY.X" ? " Kempten\n Durach " : k) },
+  });
+  assert.equal(simText("  Kempten\n  Durach "), "Kempten Durach");
+  assert.equal(simText("TT:CITY.X"), "Kempten Durach");
+  assert.equal(simText("TT:CITY.Y"), "");
+  assert.equal(simText(undefined), "");
+  // Without the sim's Utils, a key is none.
+  assert.equal(plugin().simText("TT:CITY.X"), "");
+});
+
+test("fieldFss: of the field's name or city, translated, by whole words but of its kind", () => {
+  const texts = {
+    "TT:AIRPORT.EDAA.name": "Kempten-Durach",
+    "TT:CITY.EDAA": "Ingolstadt",
+    "TT:CITY.ALMA": "Alma, Quebec",
+  };
+  const { fieldFss } = plugin({}, {}, {}, undefined, {
+    Utils: { Translate: (k) => (k in texts ? texts[k] : k) },
+  });
+  const fss = (name, freqMHz) => ({
+    type: 11,
+    freqMHz: freqMHz || 124.005,
+    name,
+  });
+  const at = (frequencies, name, city, icao, region) => ({
+    icao: "A      " + (icao || "EDAA").padEnd(5),
+    region,
+    name,
+    city,
+    frequencies,
+  });
+  const own = (airport) => {
+    const f = fieldFss(airport);
+    return f ? f.name : null;
+  };
+  // Of the name or of a part of the city, each a key of the sim's texts.
+  assert.equal(own(at([fss("KEMPTEN")], "TT:AIRPORT.EDAA.name")), "KEMPTEN");
+  assert.equal(
+    own(at([fss("Ingolstadt Info")], "X", "TT:CITY.EDAA, TT:STATE.BY")),
+    "Ingolstadt Info",
+  );
+  // A key without a text, or no facility: none.
+  assert.equal(own(at([fss("KEMPTEN")], "TT:AIRPORT.EDXX.name")), null);
+  assert.equal(own(null), null);
+  // The first that is the field's, not another's before it.
+  assert.equal(
+    own(
+      at([fss("LANGEN INFORMATION"), fss("KEMPTEN RADIO", 124.4)], "Kempten"),
+    ),
+    "KEMPTEN RADIO",
+  );
+  // A/G's single letters aren't words of its place.
+  assert.equal(own(at([fss("KEMPTEN A/G")], "KEMPTEN")), "KEMPTEN A/G");
+  // By whole words only.
+  assert.equal(own(at([fss("KEMPTENER")], "KEMPTEN-DURACH")), null);
+  // Of either spelling of an umlaut, also of one decomposed, ß as SS,
+  // Æ as AE, Ł as L, Ø as O, Đ as D.
+  for (const [name, place] of [
+    ["MUEHLDORF", "Mühldorf"],
+    ["MUEHLDORF", "Mu\u0308hldorf"],
+    ["AERO", "Ærø"],
+    ["SORSTOKKEN", "Sørstokken"],
+    ["DAKOVO", "Đakovo"],
+    ["MÜHLDORF", "Muehldorf"],
+    ["MUHLDORF", "Mühldorf"],
+    ["GROSSENHAIN", "Großenhain"],
+    ["LODZ RADIO", "Łódź"],
+  ]) {
+    assert.equal(own(at([fss(name)], place)), name);
+  }
+  // FIS and INFORMATION are of its kind, by the field's name only, not
+  // its city; AFIS, INFO and RADIO by either.
+  for (const kind of ["FIS", "INFORMATION"]) {
+    const name = "DURACH " + kind;
+    assert.equal(own(at([fss(name)], "KEMPTEN-DURACH")), name);
+    assert.equal(own(at([fss(name)], "X", "Durach")), null);
+  }
+  for (const kind of ["AFIS", "INFO", "RADIO"]) {
+    const name = "DURACH " + kind;
+    assert.equal(own(at([fss(name)], "X", "Durach")), name);
+  }
+  // INFO by the name only but at a German field, by region or ident.
+  const info = [fss("DURACH INFO")];
+  assert.equal(own(at(info, "X", "Durach", "LFAA")), null);
+  assert.equal(own(at(info, "X", "Durach", "EDAA", "LF")), null);
+  assert.equal(own(at(info, "X", "Durach", "LFAA", "ET")), "DURACH INFO");
+  assert.equal(own(at(info, "DURACH", "Durach", "LFAA")), "DURACH INFO");
+  // Of several named after the field, by a word of its name that isn't
+  // its city's, also of either spelling.
+  assert.equal(
+    own(
+      at(
+        [fss("BAYERN INFORMATION"), fss("MÜHLDORF INFORMATION", 124.4)],
+        "Bayern Muehldorf",
+        "Bayern",
+      ),
+    ),
+    "MÜHLDORF INFORMATION",
+  );
+  // Not of the state after the city, many fields'.
+  assert.equal(own(at([fss("QUEBEC RADIO")], "ALMA", "Alma, Quebec")), null);
+  assert.equal(own(at([fss("QUEBEC RADIO")], "ALMA", "TT:CITY.ALMA")), null);
+  // Whatever the sim has as the city, an FIR's of the name's first word
+  // is none, also alone.
+  for (const city of ["", "TT:CITY.LKLT", "Praha", "Prague", "Letnany"]) {
+    const fir = fss("PRAHA INFORMATION");
+    const letnany = fss("LETNANY INFORMATION", 124.4);
+    for (const listed of [
+      [fir, letnany],
+      [letnany, fir],
+    ]) {
+      assert.equal(own(at(listed, "PRAHA LETNANY", city)), letnany.name);
+    }
+    assert.equal(own(at([fir], "PRAHA LETNANY", city)), null);
+  }
+  // Of a name of one word it is, also with one that tells no place.
+  for (const name of ["PADOVA", "PADOVA AIRPORT", "Aeroporto Padova"]) {
+    const padova = "PADOVA INFORMATION";
+    assert.equal(own(at([fss(padova)], name, "Padova")), padova);
+  }
+  // A Canadian field's "RADIO" by its name only.
+  const alma = [fss("ALMA RADIO")];
+  assert.equal(own(at(alma, "ALMA", "Alma, Quebec", "CYTF")), "ALMA RADIO");
+  assert.equal(own(at(alma, "X", "Alma, Quebec", "CYTF")), null);
+  // At a US field, by its region, else its ident, none: Flight Service,
+  // also without RADIO.
+  const radio = fss("MCALESTER RADIO");
+  assert.equal(own(at([radio], "MCALESTER", "", "EDAA", "K4")), null);
+  assert.equal(own(at([radio], "MCALESTER", "", "PAMC", "")), null);
+  assert.equal(own(at([radio], "MCALESTER", "", "KMLC")), null);
+  assert.equal(own(at([fss("MCALESTER")], "MCALESTER", "", "KMLC")), null);
+  assert.equal(own(at([radio], "MCALESTER", "", "KMLC", "ED")), radio.name);
+  assert.equal(own(at([radio], "MCALESTER", "", "K1C5")), null);
+  // Puerto Rico's and the US Virgin Islands' too.
+  for (const [icao, region] of [
+    ["EDAA", "TJ"],
+    ["EDAA", "TI"],
+    ["TJSJ", ""],
+    ["TIST", ""],
+  ]) {
+    assert.equal(own(at([radio], "MCALESTER", "", icao, region)), null);
+  }
+  // A US ident of 3 characters, the FAA's, is one by its region only:
+  // without, it could be any country's.
+  assert.equal(own(at([radio], "MCALESTER", "", "1C5")), radio.name);
+  assert.equal(own(at([radio], "MCALESTER", "", "K3A")), radio.name);
+  assert.equal(own(at([radio], "MCALESTER", "", "K3A", "K4")), null);
+
+  // The Radio is no FIS, nor one named after the field without a FIS's
+  // word; one with, as LKLT's PRAHA INFORMATION, is.
+  const { fisFrequencies } = plugin();
+  const fis = (airport) => plain(fisFrequencies(airport).map((f) => f.name));
+  assert.deepEqual(
+    fis(
+      at(
+        [fss("PRAHA INFORMATION"), fss("LETNANY INFORMATION", 124.4)],
+        "PRAHA LETNANY",
+        "Praha",
+      ),
+    ),
+    ["PRAHA INFORMATION"],
+  );
+  assert.deepEqual(
+    fis(
+      at(
+        [fss("KEMPTEN"), fss("LANGEN INFORMATION", 124.4)].concat([
+          { type: 4, freqMHz: 122.8, name: "" },
+        ]),
+        "KEMPTEN-DURACH",
+      ),
+    ),
+    ["LANGEN INFORMATION"],
+  );
+  // Not at a field with a Tower, CTAF or Unicom, nor of one the radios
+  // don't tune.
+  for (const type of [6, 4, 3]) {
+    assert.equal(
+      own(at([fss("KEMPTEN"), { type, freqMHz: 122.8, name: "" }], "KEMPTEN")),
+      null,
+    );
+  }
+  assert.equal(own(at([fss("KEMPTEN", 140)], "KEMPTEN")), null);
+});
+
 test("cockpit set-up: the departure's frequencies in the sim go to SkyDemonConnect, for the log", async () => {
   const g = await withCockpit(
     {},
@@ -12074,6 +12651,66 @@ test("arrival presets: COM1's standby to the Approach, else the Tower, CTAF or U
   assert.equal(
     qnh.scope.screen.textContent,
     "SkyDemonConnect: Arrival EDBB: QNH 1012",
+  );
+});
+
+test("arrival presets: COM1's standby to the destination's own FSS, named after it, where it has no Tower, CTAF or Unicom", async () => {
+  // EDBB as the sim's facility names it, of frequencies.
+  const named = (frequencies) =>
+    arriving(7.7, null, undefined, {
+      facilities: [
+        EDAA,
+        Object.assign(fac("A", "EDBB", 50, 8), {
+          name: "KEMPTEN-DURACH",
+          city: "Kempten",
+          frequencies,
+        }),
+        INN,
+        DR,
+        LEG,
+      ],
+    });
+  const KEMPTEN = { type: 11, freqMHz: 124.005, name: "KEMPTEN" };
+  const g = await named([KEMPTEN]);
+  await pollArriving(g, NAV_ROUTE);
+  assert.deepEqual(standbys(g), [["K:COM_STBY_RADIO_SET_HZ", 124005000]]);
+  assert.equal(g.p.setup.state, "Arrival EDBB: COM1 standby Radio 124.005");
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Arrival EDBB: STBY RADIO 124.005",
+  );
+
+  // The Approach first; a CTAF before it; one of another name none.
+  for (const [frequencies, want] of [
+    [
+      [KEMPTEN, { type: 8, freqMHz: 120.4, name: "APPROACH" }],
+      ["K:COM_STBY_RADIO_SET_HZ", 120400000],
+    ],
+    [
+      [KEMPTEN, { type: 4, freqMHz: 122.8, name: "CTAF" }],
+      ["K:COM_STBY_RADIO_SET_HZ", 122800000],
+    ],
+    [
+      [{ type: 3, freqMHz: 128.95, name: "LANGEN INFORMATION" }, KEMPTEN],
+      ["K:COM_STBY_RADIO_SET_HZ", 124005000],
+    ],
+    [[{ type: 11, freqMHz: 128.95, name: "LANGEN INFORMATION" }], null],
+  ]) {
+    const a = await named(frequencies);
+    await pollArriving(a, NAV_ROUTE);
+    assert.deepEqual(
+      standbys(a),
+      want ? [want] : [],
+      JSON.stringify(frequencies),
+    );
+  }
+  const none = await named([
+    { type: 11, freqMHz: 128.95, name: "LANGEN INFORMATION" },
+  ]);
+  await pollArriving(none, NAV_ROUTE);
+  assert.match(
+    none.scope.logged.log.join("\n"),
+    /COM1 standby not preset: no Approach, Tower, CTAF or Unicom in the sim's airport data/,
   );
 });
 

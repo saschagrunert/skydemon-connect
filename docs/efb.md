@@ -146,7 +146,11 @@ In detail:
   and the time and fuel it takes in still air at that airspeed, with
   their totals in a last row, Total; the units are in the headings;
 - below the ident of a VOR or NDB its frequency, and of an airport its
-  tower's frequency, else its AFIS or other one, its ATIS's and its
+  tower's frequency, else its Radio, as the
+  [cockpit set-up](#the-cockpit-set-up-at-the-routes-start) tunes it at
+  a field without a CTAF or Unicom of its own, else the first of its
+  CTAF, Unicom and Multicom, as `AFIS` where its name has `INFO` or `AFIS`, `RADIO`
+  where it has `RADIO`, e.g. EDMK's `RADIO 124.005`, its ATIS's and its
   elevation, as MSFS has them, each COM frequency with three decimals,
   e.g. `TWR 118.750`; one MSFS lists twice, as a 25 kHz and as an 8.33
   kHz channel of the same frequency, by the 8.33 kHz channel, see
@@ -409,9 +413,9 @@ likely VFR:
 - the altimeter to QNH, and the COM radios and their receive, as at a
   route's departure, see its step 2. COM1's active goes to the first
   you call there, e.g. its Delivery, and its standby to the next, e.g.
-  its Ground. Only at an airport with a Tower, CTAF or Unicom alone,
-  without a Delivery, Apron or Ground of its own frequency, does its
-  FIS come next on standby, e.g. at EPZG
+  its Ground. Only at an airport with a Tower, CTAF, Unicom or Radio,
+  its FSS named after it, alone, without a Delivery, Apron or Ground
+  of its own frequency, does its FIS come next on standby, e.g. at EPZG
   `COM1 standby FIS 126.300: EPZG's POZNAN INFORMATION, of the sim's airport data`,
   else the next
   of the VFR order, e.g. its Approach. COM2 goes to its ATIS, else to
@@ -763,26 +767,52 @@ It sets:
    the route's first point:
    - COM1's active frequency to the first you call there: its Delivery,
      else its Apron, else its Ground, else its Tower, else, at a field
-     without a tower, its CTAF, else its Unicom, the first of these
-     that isn't a FIS, else the first, e.g. `COM TWR/ATIS` on the MFD
-     at an airport with a Tower but neither Delivery nor Ground. Its
-     standby to the next of these you call on another frequency, then,
-     at an airport with a Tower, CTAF or Unicom, whom you call once out
-     of its zone: on a VFR route its FIS, then its Approach, its
-     Departure radar and its Center; on an IFR or mixed (IFR and VFR)
-     route its Departure radar, its Approach, its Center and its FIS;
-     then its CTAF, and last its Unicom. E.g. Ground after Delivery, the
-     Tower after Ground, or, as at EPZG, its FIS `POZNAN INFORMATION`
-     after the Tower: "COM1 standby FIS 126.300: EPZG's POZNAN
-     INFORMATION, of the sim's airport data". A FIS, the flight
-     information service, is a frequency MSFS's data names with the
-     whole word `INFORMATION`, but an ATIS, AWOS or ASOS, or is of the
-     kind FSS, but a US one named `RADIO`, e.g. `MCALESTER RADIO`; a
-     field's own station named `INFO`, e.g. `INGOLSTADT INFO`, isn't
-     one. Where the field's own is named `INFORMATION`, as a UK AFIS,
-     e.g. `WELLESBOURNE INFORMATION`, the next FIS goes on standby, e.g.
-     `LONDON INFORMATION`. An Apron, as at EDDM or EDDB, is a Ground
-     that MSFS's data names so, e.g. `APRON`, but not also Ground, e.g.
+     without a tower, its CTAF, else its Unicom, the first of these that
+     isn't a FIS, else the first, e.g. `COM TWR/ATIS` on the MFD at an
+     airport with a Tower but neither Delivery nor Ground; else its
+     Radio, see below. Its standby to the next of these you call on
+     another frequency, then, at an airport with a Tower, CTAF, Unicom
+     or Radio, whom you call once out of its zone: on a VFR route its
+     FIS, then its Approach, its Departure radar and its Center; on an
+     IFR or mixed (IFR and VFR) route its Departure radar, its Approach,
+     its Center and its FIS; then its CTAF, and last its Unicom. E.g.
+     Ground after Delivery, the Tower after Ground, or, as at EPZG, its
+     FIS `POZNAN INFORMATION` after the Tower: "COM1 standby FIS
+     126.300: EPZG's POZNAN INFORMATION, of the sim's airport data". A
+     FIS, the flight information service, is a frequency MSFS's data
+     names with the whole word `INFORMATION`, but an ATIS, AWOS or ASOS,
+     or is of the kind FSS, but one named `RADIO`, e.g.
+     `MCALESTER RADIO`; a German field's own station named `INFO`, e.g.
+     `INGOLSTADT INFO`, isn't one. Where the field's own is named
+     `INFORMATION`, as a UK AFIS, e.g. `WELLESBOURNE INFORMATION`, the
+     next FIS goes on standby, e.g. `LONDON INFORMATION`. The Radio is
+     an FSS named after the field, at a field without a Tower, CTAF or
+     Unicom, but one that is a FIS of another name, which then comes
+     next, as MSFS's data has a German field's "Radio" or "Info": each
+     word of its name, but single letters, e.g. of `A/G`, and `RADIO`,
+     `INFO`, `INFORMATION`, `AFIS` and `FIS`, is one of the airport's
+     name or city in MSFS's data, with or without its accents or
+     umlauts, e.g. `MUEHLDORF` of Mühldorf; at EDMK, `KEMPTEN-DURACH`,
+     its FSS `KEMPTEN`, Kempten Radio: "COM1 Radio 124.005: EDMK's
+     KEMPTEN, of the sim's airport data", `COM RADIO` on the MFD. One
+     named `INFORMATION` or `FIS`, or `INFO` but at a German field, e.g.
+     France's `LYON INFO`, or `RADIO` at a Canadian one, counts by the
+     airport's name only, as an FIR's is named after a city, e.g.
+     `LONDON INFORMATION` at Elstree, and where that name has several
+     words, only by one after the first, e.g. `LETNANY INFORMATION` at
+     LKLT, Praha Letňany, not `PRAHA INFORMATION`. At a UK field, whose
+     own AFIS is an `INFORMATION`, only London's and Scottish count as
+     an FIR's. The city's state or province doesn't count, nor do words
+     such as `AIRPORT`. At a US field, by MSFS's region of it, K, P, TJ or TI, else
+     by an ident of 4 characters such as `KMLC`, no FSS is the Radio, as
+     it is Flight Service. Of several, one without those words comes
+     first, e.g. `PADOVA RADIO` before `PADOVA INFORMATION` at LIPU. The
+     Radio is never a FIS, nor, at a field without a Tower, is an FSS
+     named after the field without those words; one with, e.g. `LONDON
+INFORMATION` at LONDON CITY or `MILANO INFORMATION` at LIMB, is, as
+     is one of another name, e.g. `LANGEN INFORMATION`. A name MSFS gives as a key of its texts counts
+     only where the avionics translate it, which the EFB app may not. An Apron, as at EDDM or EDDB, is a Ground that
+     MSFS's data names so, e.g. `APRON`, but not also Ground, e.g.
      `GROUND/APRON`, which is the Ground: the Apron after Delivery,
      Ground after the Apron. Of several of a kind, e.g. two Towers, it
      takes the first in MSFS's data; the log lists them all, see
@@ -1253,7 +1283,10 @@ the avionics kept their own flight plan, e.g. as you answered KEEP, or
 didn't tap Send to avionics:
 
 - COM1's standby to the first you call inbound: the destination's
-  Approach, else its Tower, else its CTAF, else its Unicom.
+  Approach, else its Tower, else its CTAF, else its Unicom, else its
+  Radio, an FSS named after it, see
+  [the cockpit set-up](#the-cockpit-set-up-at-the-routes-start), e.g.
+  at EDMK "COM1 standby Radio 124.005".
 - COM2's standby to its ATIS: one MSFS's data names an arrival's
   first, e.g. `ARR ATIS`, then one named neither, then a departure one.
   Without an ATIS, COM2 stays as it is.

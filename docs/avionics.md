@@ -336,6 +336,7 @@ from the EFB:
   holds what the set-up put there or, of one not taken, what it held
   then. At an airport without Delivery and Ground in MSFS's data, COM1
   goes to its Tower, else, at a field without one, its CTAF or Unicom,
+  else its FSS named after it, e.g. EDMK's `KEMPTEN`, as its Radio,
   and its standby to the next you call, e.g. the FIS on a VFR route,
   the Departure radar on an IFR one. It
   waits for the avionics' power as MSFS tells it, which one of its own
