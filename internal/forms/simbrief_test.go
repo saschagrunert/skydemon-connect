@@ -207,6 +207,228 @@ func TestSimBriefFuel(t *testing.T) {
 	}
 }
 
+// Of the pilot's SimBrief airframes known for SkyDemon's registration,
+// the newest of SkyDemon's type or model, by SimBrief's type or the
+// plan's ICAO type, or any for an aircraft of no type, goes by its
+// Internal ID as the type, without reg, so that SimBrief's page keeps the
+// link's values; one of SimBrief's own airframes by SimBrief's type, with
+// reg. Without one, valid, SkyDemon's type and registration go. reg is
+// left out where an airframe saved of another model is known, which it
+// would select. The callsign goes in each, and the rest of the link
+// stays.
+func TestSimBriefAirframe(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Bonn-Hangelar round.flightplan")
+	r.Aircraft.Registration, r.LevelFt = "D-EHYL", 2300
+
+	rest := "&callsign=DEHYL&pax=1&units=KGS&cargo=0.005&fl=2300&flightrules=v" +
+		"&date=28NOV26&deph=12&depm=25" +
+		"&route=EDKB+DCT+503338N0071029E+DCT+503630N0064509E+DCT+504050N0063547E" +
+		"+DCT+504137N0062505E+DCT+NVO"
+	mayLoad := ": SimBrief may load your airframe's options over the link's"
+	overLink := ", and load its options over the link's"
+	saved := "123456_1582090020"
+	own := "SimBrief's type C182 and the registration D-EHYL, as your latest SimBrief" +
+		" plan of it was on SimBrief's own airframe"
+
+	type airframes = []forms.SimBriefAirframe
+
+	for _, tc := range []struct {
+		name      string
+		typ       string
+		airframes airframes
+		aircraft  string
+		log       string
+	}{
+		{
+			"by its ID", "T182",
+			airframes{{ID: saved, Type: "C182", ICAO: "C182"}},
+			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+		},
+		{
+			"of its type", "C182",
+			airframes{{ID: saved, Type: "C182"}},
+			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+		},
+		{
+			"of no type in SkyDemon", "",
+			airframes{{ID: saved, Type: "C182"}},
+			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+		},
+		{
+			"of SimBrief's type", "C208",
+			airframes{{ID: saved, Type: "C208", ICAO: "C210"}},
+			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+		},
+		{
+			"of the plan's ICAO type", "C210",
+			airframes{{ID: saved, Type: "C208", ICAO: "C210"}},
+			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+		},
+		{
+			"of neither", "BE36",
+			airframes{{ID: saved, Type: "C208", ICAO: "C210"}},
+			"type=BE36",
+			"D-EHYL's type BE36, without the registration, which would select your saved" +
+				" airframe of it, a C208 (ICAO C210)" + overLink,
+		},
+		{
+			"the newest of its type", "BE36",
+			airframes{
+				{ID: "123456_3", Type: "C182"},
+				{ID: "123456_2", Type: "BE36"},
+				{ID: "123456_1", Type: "BE36"},
+			},
+			"type=123456_2", "your airframe D-EHYL from SimBrief, by its ID",
+		},
+		{
+			"SimBrief's type", "T182",
+			airframes{{ID: "", Type: "C182", ICAO: "C182"}},
+			"type=C182&reg=D-EHYL", own,
+		},
+		{
+			"SimBrief's type, not the ICAO type", "C210",
+			airframes{{ID: "", Type: "C208", ICAO: "C210"}},
+			"type=C208&reg=D-EHYL",
+			"SimBrief's type C208 and the registration D-EHYL, as your latest SimBrief" +
+				" plan of it was on SimBrief's own airframe",
+		},
+		{
+			"an invalid ID", "T182",
+			airframes{{ID: "1582090020", Type: "C182"}},
+			"type=C182&reg=D-EHYL", own,
+		},
+		{
+			"another type", "BE36",
+			airframes{{ID: saved, Type: "C182"}},
+			"type=BE36",
+			"D-EHYL's type BE36, without the registration, which would select your saved" +
+				" airframe of it, a C182" + overLink,
+		},
+		{
+			"other types", "BE36",
+			airframes{{ID: "", Type: "C182"}, {ID: saved}, {ID: "123456_1", ICAO: "DA40"}},
+			"type=BE36",
+			"D-EHYL's type BE36, without the registration, which would select one of your" +
+				" saved airframes of it, one of no type known and a DA40" + overLink,
+		},
+		{
+			"SimBrief's own of other types", "BE36",
+			airframes{{ID: "", Type: "C182"}, {ID: "", Type: "DA40"}},
+			"type=BE36&reg=D-EHYL",
+			"D-EHYL's type BE36 and registration, as your SimBrief plans of it were on SimBrief's" +
+				" own airframes of other types, a C182 and a DA40" + mayLoad,
+		},
+		{
+			"SimBrief's own of another type", "BE36",
+			airframes{{ID: "", Type: "C182"}},
+			"type=BE36&reg=D-EHYL",
+			"D-EHYL's type BE36 and registration, as your SimBrief plan of it was on SimBrief's" +
+				" own airframe of another type, a C182" + mayLoad,
+		},
+		{
+			"SimBrief's type, one of it saved", "T182",
+			airframes{{ID: "", Type: "C182"}, {ID: saved, Type: "C182"}},
+			"type=C182",
+			"SimBrief's type C182, as your latest SimBrief plan of D-EHYL was on SimBrief's own" +
+				" airframe, without the registration, which would select your saved airframe of it," +
+				" a C182" + overLink,
+		},
+		{
+			"SimBrief's type, another saved", "T182",
+			airframes{{ID: "", Type: "C182"}, {ID: saved, Type: "BE36"}},
+			"type=C182",
+			"SimBrief's type C182, as your latest SimBrief plan of D-EHYL was on SimBrief's own" +
+				" airframe, without the registration, which would select your saved airframe of it," +
+				" a BE36" + overLink,
+		},
+		{
+			"an ID and type of more", "T182",
+			airframes{{ID: saved + "&reg=X", Type: "B738&reg=X", ICAO: "C182"}},
+			"type=T182&reg=D-EHYL", "D-EHYL's type T182 and registration" + mayLoad,
+		},
+		{
+			"nothing known", "T182", nil,
+			"type=T182&reg=D-EHYL", "D-EHYL's type T182 and registration" + mayLoad,
+		},
+	} {
+		r.Aircraft.Type = tc.typ
+
+		p, err := forms.Draft(&r, airports(), bonnCodes(len(r.Points)), now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		p.SimBriefAirframes = tc.airframes
+
+		want := forms.SimBriefURL + "?orig=EDDK&dest=EDDK&" + tc.aircraft + rest
+
+		got, err := p.SimBrief()
+		if err != nil || got != want {
+			t.Errorf("%s:\n%s\nwant\n%s\n%v", tc.name, got, want, err)
+		}
+
+		if log := p.SimBriefAircraft(); log != tc.log {
+			t.Errorf("%s: log %q, want %q", tc.name, log, tc.log)
+		}
+
+		// The departure and destination stay, for Plan in SimBrief's
+		// rule of plans made from it.
+		if dep, dest := p.SimBriefAirports(); dep != "EDDK" || dest != "EDDK" {
+			t.Errorf("%s: airports %q-%q", tc.name, dep, dest)
+		}
+	}
+}
+
+// Without SkyDemon's registration, an airframe known isn't used: it is
+// known only for one.
+func TestSimBriefAirframeWithoutRegistration(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Padova - TrevisoS.Angelo.flightplan")
+	r.Aircraft.Registration, r.Aircraft.Type = " - ", "c172"
+
+	p, err := forms.Draft(&r, nil, nil, now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.SimBriefAirframes = []forms.SimBriefAirframe{{ID: "123456_1582090020", Type: "C172"}}
+
+	got, err := p.SimBrief()
+	if err != nil || !strings.HasPrefix(got, forms.SimBriefURL+"?type=C172&pax=0&") {
+		t.Errorf("SimBrief %s, %v", got, err)
+	}
+
+	if log := p.SimBriefAircraft(); log != "the type C172, without a registration" {
+		t.Errorf("log %q", log)
+	}
+
+	r.Aircraft.Type = ""
+
+	p, err = forms.Draft(&r, nil, nil, now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if log := p.SimBriefAircraft(); log != "no type and no registration" {
+		t.Errorf("log %q", log)
+	}
+
+	r.Aircraft.Registration, r.Aircraft.Type = "I-ABCD", "DA 40"
+
+	p, err = forms.Draft(&r, nil, nil, now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if log := p.SimBriefAircraft(); log != "I-ABCD's registration, without a type: "+
+		"SimBrief may load your airframe's options over the link's" {
+		t.Errorf("log %q", log)
+	}
+}
+
 // What the plan doesn't know, or SimBrief wouldn't take, is left out:
 // ZZZZ aerodromes and types, no callsign or one too long, no altitude
 // (see TestSimBriefCoordinates).

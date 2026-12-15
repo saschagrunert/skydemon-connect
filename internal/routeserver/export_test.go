@@ -66,7 +66,7 @@ func (s *Server) VATSIM(now time.Time) (string, error) {
 		return "", err
 	}
 
-	u, _, err := formVATSIM.of(route, s.airportsNow(), now, false)
+	u, _, err := formVATSIM.of(route, s.airportsNow(), now, simbriefFill{})
 
 	return u, err
 }

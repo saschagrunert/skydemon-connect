@@ -74,6 +74,13 @@ type Plan struct {
 	// digits only, "" without: of SkyDemon's aircraft of Registration,
 	// the one of the type, see Match.
 	AircraftType string
+	// AirframeID is the Internal ID of the pilot's SimBrief airframe the
+	// plan was made for, see AirframeID, "" for SimBrief's own airframe
+	// of the type, or none that is valid; AirframeType is SimBrief's
+	// type of the airframe, e.g. C182, letters and digits only, "" for
+	// none, for SimBrief's page to name it by, not for Match, which
+	// takes AircraftType.
+	AirframeID, AirframeType string
 	// Procedures are the SID and the STAR of an IFR plan, which Points
 	// leave out but for the SID's last fix, where it ends; the STAR
 	// starts at the point before its fixes, Via.

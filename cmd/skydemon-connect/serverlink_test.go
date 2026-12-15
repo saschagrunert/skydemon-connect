@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -567,7 +568,7 @@ func testLink(l *log.Logger) *serverLink { return keepingLink("", l) }
 
 // keepingLink is testLink with the airports kept in cache.
 func keepingLink(cache string, l *log.Logger) *serverLink {
-	return newServerLink(newAirportStore(cache, l), l)
+	return newServerLink(newAirportStore(cache, l), "", l)
 }
 
 // The GTN's warning that a write keeps failing goes stale once a write
@@ -726,5 +727,68 @@ func TestSimBriefUnitsConfigured(t *testing.T) {
 		if got := cfg.SimBriefPounds(); got != want {
 			t.Errorf("fetch %d: pounds %v, want %v", i, got, want)
 		}
+	}
+}
+
+// Plan in SimBrief's airframe is the one of the plan fetched last for the
+// route's registration, of the SimBrief user set up in the link's
+// folder, kept there for the next start: none without a user set up,
+// for another user, or of a fetch that failed.
+func TestSimBriefAirframeConfigured(t *testing.T) {
+	t.Parallel()
+
+	dir, l := t.TempDir(), testutil.Log(t)
+	link := newServerLink(newAirportStore("", l), dir, l)
+	// Nothing of the cockpit set-up in the app's folder.
+	link.setup = offSetup{}
+
+	var cfg routeserver.Config
+
+	link.configure(&cfg)
+
+	pilot, err := simbrief.ParseUser("123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plans := []*simbrief.Plan{
+		{
+			Registration: "DEXXX", AircraftType: "C82T", AirframeID: "123456_1582090020",
+			AirframeType: "C182",
+		},
+		{Registration: "DEXXX", AirframeType: "DA40", AirframeID: "123456_1"},
+	}
+	errs := []error{nil, simbrief.ErrNoPlan}
+	latest := latestHandedTo(func(context.Context, simbrief.User) (*simbrief.Plan, error) {
+		p, err := plans[0], errs[0]
+		plans, errs = plans[1:], errs[1:]
+
+		return p, err
+	}, link.fetched)
+
+	_, _ = latest(t.Context(), pilot)
+
+	if got := cfg.SimBriefAirframes("D-EXXX"); got != nil {
+		t.Errorf("no user set up: %+v", got)
+	}
+
+	testutil.WriteFile(t, filepath.Join(dir, simbriefimport.UserFile), "123456\r\n")
+
+	want := []fill.SimBriefAirframe{{ID: "123456_1582090020", Type: "C182", ICAO: "C82T"}}
+	if got := cfg.SimBriefAirframes("D-EXXX"); !slices.Equal(got, want) {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+
+	_, _ = latest(t.Context(), pilot)
+
+	restarted := newServerLink(newAirportStore("", l), dir, l)
+	if got := restarted.simbriefAirframes("d-exxx"); !slices.Equal(got, want) {
+		t.Errorf("after a restart, a fetch failed: %+v, want %+v", got, want)
+	}
+
+	testutil.WriteFile(t, filepath.Join(dir, simbriefimport.UserFile), "someone\r\n")
+
+	if got := cfg.SimBriefAirframes("D-EXXX"); got != nil {
+		t.Errorf("another user: %+v", got)
 	}
 }

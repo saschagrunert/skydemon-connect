@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
@@ -237,6 +238,13 @@ type Config struct {
 	// page then gets the route's fuel and baggage in pounds, else in kg,
 	// see forms.Plan.SimBrief. Nil for kg.
 	SimBriefPounds func() bool
+	// SimBriefAirframes are the pilot's SimBrief airframes known for a
+	// registration, SkyDemon's as the route has it, as their latest
+	// SimBrief plans of it had them, newest first, none for none:
+	// SimBrief's dispatch page then names the one of the aircraft's type
+	// by its Internal ID, else by SimBrief's type, see
+	// forms.Plan.SimBrief. Nil for none.
+	SimBriefAirframes func(registration string) []forms.SimBriefAirframe
 	// Notices are what the EFB app is to show, see route.Route.Notices,
 	// those it showed, up to the ID seen, see SeenParam, done: each of
 	// its answers, with a route or without, also while SkyDemon routes
@@ -302,10 +310,11 @@ type Server struct {
 	weatherPosts   limiter
 	weatherInvalid pacedLog
 	// Config's SimBriefOpened, EFBFlight, Imported, SimBriefPounds,
-	// Notices, SimFlight and Version.
+	// SimBriefAirframes, Notices, SimFlight and Version.
 	simbriefOpened func(departure, destination string)
 	efbFlight      func()
 	simbriefPounds func() bool
+	airframesOf    func(registration string) []forms.SimBriefAirframe
 	imported       func() *route.Imported
 	notices        func(seen int64) []route.Notice
 	simFlightOf    func() int
@@ -411,6 +420,7 @@ func New(cfg *Config) *Server {
 		efbFlight:      cfg.EFBFlight,
 		imported:       cfg.Imported,
 		simbriefPounds: cfg.SimBriefPounds,
+		airframesOf:    cfg.SimBriefAirframes,
 		notices:        cfg.Notices,
 		simFlightOf:    cfg.SimFlight,
 		version:        cfg.Version,

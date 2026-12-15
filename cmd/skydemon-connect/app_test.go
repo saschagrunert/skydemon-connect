@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -1465,12 +1466,13 @@ func TestKeyChangedOf(t *testing.T) {
 
 // Plan in SimBrief's units are those of the plan simbriefOf's import
 // fetched last: kg before one, pounds once an import of the tray's fetched
-// one in pounds. Not parallel: the app's folder is the test's, with its
-// SimBrief user, and the routes go into one of the test's. The user's
-// profile is left alone, and the tray's import, unlike the EFB app's,
-// doesn't look for the Documents folder: on Windows, it would fail with
-// another profile, and Windows would keep that failure for the other
-// tests.
+// one in pounds; its airframe is the one of that plan's registration,
+// kept in the app's folder, of the SimBrief user set up. Not parallel:
+// the app's folder is the test's, with its SimBrief user, and the routes
+// go into one of the test's. The user's profile is left alone, and the
+// tray's import, unlike the EFB app's, doesn't look for the Documents
+// folder: on Windows, it would fail with another profile, and Windows
+// would keep that failure for the other tests.
 func TestSimBriefUnitsWired(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("LOCALAPPDATA", cache)
@@ -1496,6 +1498,9 @@ func TestSimBriefUnitsWired(t *testing.T) {
 
 	l := testutil.Log(t)
 	links := testLinks(t, nil)
+	// The app's folder, as the app has it.
+	links.server = newServerLink(links.server.airports, dir, l)
+	links.server.setup = offSetup{}
 	// No Documents folder for the notices either.
 	links.notices.private = nil
 	c := &config{routes: t.TempDir(), noSimBriefAuto: true}
@@ -1506,7 +1511,10 @@ func TestSimBriefUnitsWired(t *testing.T) {
 		func(context.Context, simbrief.User) (*simbrief.Plan, error) {
 			fetches.Add(1)
 
-			return &simbrief.Plan{Pounds: true}, nil
+			return &simbrief.Plan{
+				Pounds: true, Registration: "DEXXX", AircraftType: "C182",
+				AirframeID: "123456_1582090020", AirframeType: "C182",
+			}, nil
 		}, l)
 	defer imports.Close()
 
@@ -1522,6 +1530,27 @@ func TestSimBriefUnitsWired(t *testing.T) {
 
 	if !testutil.WaitFor(10*time.Second, cfg.SimBriefPounds) || fetches.Load() != 1 {
 		t.Errorf("%d fetches, pounds %v", fetches.Load(), cfg.SimBriefPounds())
+	}
+
+	// Noted before the units, so by now.
+	want := []forms.SimBriefAirframe{{ID: "123456_1582090020", Type: "C182", ICAO: "C182"}}
+	if got := cfg.SimBriefAirframes("D-EXXX"); !slices.Equal(got, want) {
+		t.Errorf("airframes %+v", got)
+	}
+
+	// Kept for the next start, but not for another SimBrief user.
+	_, err = os.Stat(filepath.Join(dir, simbriefimport.AirframesFile))
+	if err != nil {
+		t.Error(err)
+	}
+
+	err = os.WriteFile(filepath.Join(dir, simbriefimport.UserFile), []byte("other\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cfg.SimBriefAirframes("D-EXXX"); got != nil {
+		t.Errorf("another user's airframes %+v", got)
 	}
 }
 

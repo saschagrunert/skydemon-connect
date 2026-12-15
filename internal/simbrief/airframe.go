@@ -119,3 +119,51 @@ func registration(r string) string {
 
 	return out
 }
+
+// An airframe's Internal ID is the pilot ID, an underscore and a
+// number, e.g. 123456_1582090020: of digits, at most maxPilotID and
+// maxAirframeNumber of them.
+const (
+	maxPilotID        = 12
+	maxAirframeNumber = 20
+)
+
+// AirframeID is id as the Internal ID of a SimBrief airframe a pilot
+// saved, which SimBrief's dispatch page and API take as the type, see
+// SimBrief's API documentation: the pilot ID, an underscore and a
+// number, of digits only, e.g. 123456_1582090020. Anything else is "",
+// also the number without the pilot ID, which names no airframe.
+func AirframeID(id string) string {
+	pilot, number, ok := strings.Cut(strings.TrimSpace(id), "_")
+	if !ok || !digits(pilot, maxPilotID) || !digits(number, maxAirframeNumber) {
+		return ""
+	}
+
+	return pilot + "_" + number
+}
+
+// digits reports whether s is of 1 to n ASCII digits.
+func digits(s string, n int) bool {
+	return s != "" && len(s) <= n && strings.Trim(s, "0123456789") == ""
+}
+
+// savedAirframe is the airframe ID of an OFP's internal_id, see
+// AirframeID, of one the pilot saved, is_custom "1", whose pilot ID is
+// owner's, the OFP's user_id, where that is one of digits: "" for any
+// other is_custom, also none, and for another pilot's, so that an ID of
+// SimBrief's own airframes, or of one another pilot shared, isn't taken
+// as the pilot's.
+func savedAirframe(id, custom, owner string) string {
+	if strings.TrimSpace(custom) != "1" {
+		return ""
+	}
+
+	out := AirframeID(id)
+	owner = strings.TrimSpace(owner)
+
+	if pilot, _, _ := strings.Cut(out, "_"); digits(owner, maxPilotID) && pilot != owner {
+		return ""
+	}
+
+	return out
+}

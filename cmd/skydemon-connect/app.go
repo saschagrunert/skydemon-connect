@@ -240,7 +240,7 @@ func linksOf(
 	var ended atomic.Bool
 
 	links := routeLinks{
-		server: newServerLink(newAirportStore(airportsFile(), l), l),
+		server: newServerLink(newAirportStore(airportsFile(), l), appDir(), l),
 		msfsClosed: func() bool {
 			return ended.Load() || (src.msfsExited != nil && src.msfsExited())
 		},
@@ -402,9 +402,9 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 // simbriefOf is the import of SimBrief plans, for the tray and, through
 // links' route server, the EFB app, which fetches the plans with latest,
-// handing each to the server link for Plan in SimBrief's units, see
-// serverLink.fetched, and its watch of new plans, which settings turn on
-// and off.
+// handing each to the server link for Plan in SimBrief's units and
+// airframe, see serverLink.fetched, and its watch of new plans, which
+// settings turn on and off.
 func simbriefOf(
 	c *config,
 	links *routeLinks,
@@ -459,15 +459,16 @@ func newSimBriefImport(
 	return imports
 }
 
-// latestHandedTo is latest, which hands fetched each plan it fetches.
+// latestHandedTo is latest, which hands fetched each plan it fetches,
+// with the user it is of.
 func latestHandedTo(
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
-	fetched func(*simbrief.Plan),
+	fetched func(*simbrief.Plan, simbrief.User),
 ) func(context.Context, simbrief.User) (*simbrief.Plan, error) {
 	return func(ctx context.Context, u simbrief.User) (*simbrief.Plan, error) {
 		plan, err := latest(ctx, u)
 		if err == nil && plan != nil {
-			fetched(plan)
+			fetched(plan, u)
 		}
 
 		return plan, err

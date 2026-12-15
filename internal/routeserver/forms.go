@@ -71,19 +71,27 @@ func (f form) String() string {
 	return "VATSIM's flight plan form"
 }
 
+// simbriefFill is what SimBrief's page is filled in with besides the
+// route: whether its weights go in pounds, see Config.SimBriefPounds,
+// and the pilot's SimBrief airframes of the route's registration, see
+// Config.SimBriefAirframes, none for none. VATSIM's form takes neither.
+type simbriefFill struct {
+	pounds    bool
+	airframes []forms.SimBriefAirframe
+}
+
 // of is the form filled in with route, with its aerodromes among
 // airports, to go off blocks shortly after now, or at the route's
 // departure time, within a day of now, see forms.New; SimBrief's with
-// its weights in pounds or not, see forms.Plan.SimBriefPounds, and
-// whether it left them out for the URL's length, see
+// extra, and whether it left the weights out for the URL's length, see
 // forms.Plan.SimBriefLink.
 func (f form) of(
 	route *loaded,
 	airports []position.Airport,
 	now time.Time,
-	pounds bool,
+	extra simbriefFill,
 ) (string, bool, error) {
-	u, _, leftOut, err := f.filled(route, airports, now, pounds)
+	u, _, leftOut, err := f.filled(route, airports, now, extra)
 
 	return u, leftOut, err
 }
@@ -93,7 +101,7 @@ func (f form) filled(
 	route *loaded,
 	airports []position.Airport,
 	now time.Time,
-	pounds bool,
+	extra simbriefFill,
 ) (string, *forms.Plan, bool, error) {
 	plan, fill := forms.New, vatsimURL
 	if f == formSimBrief {
@@ -107,7 +115,7 @@ func (f form) filled(
 		return "", nil, false, fmt.Errorf("%s: %w", route.Title(), err)
 	}
 
-	p.SimBriefPounds = pounds
+	p.SimBriefPounds, p.SimBriefAirframes = extra.pounds, extra.airframes
 
 	u, leftOut, err := fill(&p)
 	if err != nil {
@@ -179,10 +187,10 @@ func codes(route *loaded) []string {
 // the clock. The zero time is centuries before any route's departure
 // time, which the form then leaves out too, so its minute, which may
 // fill them, is added: a departure time corrected in SkyDemon opens.
-// pounds is as for of: the units of SimBrief's weights tell its fillings
-// apart too.
-func (f form) key(route *loaded, airports []position.Airport, pounds bool) string {
-	key, _, err := f.of(route, airports, time.Time{}, pounds)
+// extra is as for of: the units of SimBrief's weights and the airframe
+// it names tell its fillings apart too.
+func (f form) key(route *loaded, airports []position.Airport, extra simbriefFill) string {
+	key, _, err := f.of(route, airports, time.Time{}, extra)
 	if err != nil {
 		return "" // fails as the form does
 	}
@@ -220,8 +228,8 @@ func (s *Server) openForm(f form, client string) error {
 	}
 
 	airports := s.airportsNow()
-	pounds := s.inPounds()
-	key := f.key(route, airports, pounds)
+	extra := s.simbriefFillOf(f, route)
+	key := f.key(route, airports, extra)
 
 	efb := client == clientEFB
 
@@ -234,7 +242,7 @@ func (s *Server) openForm(f form, client string) error {
 
 	defer func() { s.forms.done(f, since, done, key, efb) }()
 
-	u, plan, leftOut, err := f.filled(route, airports, time.Now(), pounds)
+	u, plan, leftOut, err := f.filled(route, airports, time.Now(), extra)
 	if err != nil {
 		return err
 	}
@@ -258,11 +266,17 @@ func (s *Server) openForm(f form, client string) error {
 	return nil
 }
 
-// opened logs that f opened for client, and that it left the weights out
-// where leftOut, see forms.Plan.SimBriefLink, and tells Config's
-// SimBriefOpened of SimBrief's, with plan's departure and destination.
+// opened logs that f opened for client, how SimBrief's was given the
+// aircraft, see forms.Plan.SimBriefAircraft, and that it left the
+// weights out where leftOut, see forms.Plan.SimBriefLink, and tells
+// Config's SimBriefOpened of SimBrief's, with plan's departure and
+// destination.
 func (s *Server) opened(f form, client string, plan *forms.Plan, leftOut bool) {
 	s.log.Printf("route: %s opened for %s", f, client)
+
+	if f == formSimBrief {
+		s.log.Printf("route: %s: %s", f, plan.SimBriefAircraft())
+	}
 
 	if leftOut {
 		s.log.Printf("route: %s: %s", f, weightsLeftOut)
@@ -278,9 +292,20 @@ func (s *Server) opened(f form, client string, plan *forms.Plan, leftOut bool) {
 const weightsLeftOut = "the fuel and the baggage are left out, as the route has too many " +
 	"points for them as well"
 
-// inPounds is whether SimBrief's page gets its weights in pounds, see
-// Config.SimBriefPounds.
-func (s *Server) inPounds() bool { return s.simbriefPounds != nil && s.simbriefPounds() }
+// simbriefFillOf is what f is filled in with for route besides it, see
+// simbriefFill: the zero for VATSIM's form, which takes none of it.
+func (s *Server) simbriefFillOf(f form, route *loaded) simbriefFill {
+	if f != formSimBrief {
+		return simbriefFill{}
+	}
+
+	extra := simbriefFill{pounds: s.simbriefPounds != nil && s.simbriefPounds()}
+	if s.airframesOf != nil {
+		extra.airframes = s.airframesOf(route.plan.Aircraft.Registration)
+	}
+
+	return extra
+}
 
 // newestOrWhy is the newest route, with the names the namer has kept for
 // it, as the route's first answer has them, so that the form has their

@@ -134,6 +134,9 @@ type apiOFP struct {
 
 	Params struct {
 		RequestID text `json:"request_id"`
+		// UserID is the pilot ID of the pilot whose OFP it is, e.g.
+		// 123456, UNCONFIRMED: as SimBrief's examples have it.
+		UserID text `json:"user_id"`
 		// Units are the fuel's and the weights', "kgs" or "lbs",
 		// CONFIRMED kgs.
 		Units text `json:"units"`
@@ -181,13 +184,25 @@ type apiOFP struct {
 	} `json:"atc"`
 	Aircraft struct {
 		// Registration is SimBrief's airframe's, CONFIRMED, also its
-		// default airframe's own, e.g. N040SB for a DA40.
+		// default airframe's own, e.g. N040SB for a DA40; SimBrief keeps
+		// a saved airframe's without dashes, CONFIRMED, e.g. DEXXX for
+		// D-EXXX, so it is matched whatever its dashes.
 		Registration text `json:"reg"`
 		// ICAO is its ICAO type designator, e.g. C182: icao_code,
 		// CONFIRMED, as apiAirframe reads it; else icaocode, which
 		// SimBrief's OFP documents too, UNCONFIRMED without icao_code.
 		ICAO     text `json:"icao_code"`
 		ICAOCode text `json:"icaocode"`
+		// BaseType is SimBrief's type the airframe is of, e.g. C182,
+		// CONFIRMED, as the ICAO type may be the pilot's own, see
+		// AirframeType.
+		BaseType text `json:"base_type"`
+		// InternalID is the SimBrief airframe's Internal ID, as its
+		// options show it, of the pilot ID, an underscore and a number,
+		// e.g. 123456_1582090020, with IsCustom "1" for one the pilot
+		// saved, CONFIRMED, see AirframeID.
+		InternalID text `json:"internal_id"`
+		IsCustom   text `json:"is_custom"`
 	} `json:"aircraft"`
 	// Navlog's fixes are CONFIRMED an array, the origin not among them,
 	// the destination the last; one fix alone, UNCONFIRMED, is taken
@@ -507,17 +522,16 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	}
 
 	p := &Plan{
-		ID:           ident.Code(string(ofp.Params.RequestID), maxID),
-		Origin:       origin.Ident,
-		Destination:  destination.Ident,
-		Points:       []Point{origin},
-		LevelFt:      0,
-		FlightLevel:  false,
-		VFR:          vfr(string(ofp.ATC.FlightRules)),
-		Registration: strings.TrimSpace(string(ofp.Aircraft.Registration)),
-		AircraftType: first(ident.Code(string(ofp.Aircraft.ICAO), maxCode),
-			ident.Code(string(ofp.Aircraft.ICAOCode), maxCode)),
+		ID:          ident.Code(string(ofp.Params.RequestID), maxID),
+		Origin:      origin.Ident,
+		Destination: destination.Ident,
+		Points:      []Point{origin},
+		LevelFt:     0,
+		FlightLevel: false,
+		VFR:         vfr(string(ofp.ATC.FlightRules)),
 	}
+
+	aircraftOf(p, ofp)
 
 	legs, highest, err := fixesOf(ofp.Navlog.Fixes, origin.Ident, destination.Ident)
 	if err != nil {
@@ -559,6 +573,24 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	p.Read = asRead(ofp, p)
 
 	return p, nil
+}
+
+// aircraftOf sets p's aircraft as the OFP has it: its registration, its
+// type, the Internal ID of the pilot's airframe, see savedAirframe, and
+// SimBrief's type of it, base_type, else the ICAO type.
+func aircraftOf(p *Plan, ofp *apiOFP) {
+	a := &ofp.Aircraft
+	p.Registration = strings.TrimSpace(string(a.Registration))
+	p.AircraftType = first(
+		ident.Code(string(a.ICAO), maxCode),
+		ident.Code(string(a.ICAOCode), maxCode),
+	)
+	p.AirframeID = savedAirframe(
+		string(a.InternalID),
+		string(a.IsCustom),
+		string(ofp.Params.UserID),
+	)
+	p.AirframeType = first(ident.Code(string(a.BaseType), maxCode), p.AircraftType)
 }
 
 // maxCruiseKt is far above any aircraft's cruise: a speed above it is no

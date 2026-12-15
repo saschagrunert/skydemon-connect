@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/saschagrunert/skydemon-connect/internal/background"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -97,8 +98,12 @@ type serverLink struct {
 	work background.Work
 	// simbriefPounds is whether the SimBrief plan fetched last, see
 	// fetched, gives its weights in pounds, for the route server's
-	// SimBriefPounds.
+	// SimBriefPounds; airframes are the pilot's SimBrief airframes of
+	// the plans fetched, kept in appDir, for its SimBriefAirframes, of
+	// the SimBrief user set up there, see simbriefAirframes.
 	simbriefPounds atomic.Bool
+	airframes      *simbriefimport.Airframes
+	appDir         string
 
 	mu  sync.Mutex
 	srv *routeserver.Server
@@ -109,14 +114,19 @@ type serverLink struct {
 }
 
 // newServerLink returns the link to the route server, which gets
-// airports.
-func newServerLink(airports *airportStore, l *log.Logger) *serverLink {
-	return &serverLink{log: l, open: openBrowser, docs: documentsDir, airports: airports}
+// airports, with the SimBrief user and airframes in dir, appDir, "" for
+// none.
+func newServerLink(airports *airportStore, dir string, l *log.Logger) *serverLink {
+	return &serverLink{
+		log: l, open: openBrowser, docs: documentsDir, airports: airports,
+		airframes: simbriefimport.NewAirframes(dir, l), appDir: dir,
+	}
 }
 
 // configure has the route server of cfg open the forms through f, see
 // setServer, import through its importer and answer, give SimBrief's
-// weights in the units of the plan fetched last, see fetched, tell its
+// weights in the units of the plan fetched last, and name the pilot's
+// SimBrief airframe of the plans fetched, see fetched, tell its
 // SimBrief watch when a plan is about to be made, keep the cockpit
 // set-up's switch in its setup, tell the sim's flight by its simFlight,
 // and hand its weather the sim's METARs.
@@ -124,6 +134,7 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 	cfg.Importer, cfg.Answer = link.importer, link.answer
 	cfg.SimBriefPounds = link.simbriefPounds.Load
+	cfg.SimBriefAirframes = link.simbriefAirframes
 	cfg.Setup = cockpitSetupOf(link.setup, link.log)
 	cfg.SimFlight = link.simFlight
 	cfg.Weather = link.weather
@@ -134,10 +145,25 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 }
 
 // fetched notes the units of plan, the pilot's latest SimBrief plan as
-// the import fetched it, for Plan in SimBrief: pounds, or kg, also of a
-// plan whose units can't be read.
-func (link *serverLink) fetched(plan *simbrief.Plan) {
+// the import fetched it for u, for Plan in SimBrief: pounds, or kg, also
+// of a plan whose units can't be read; and its airframe, see
+// simbriefimport.Airframes.Note, first, so that it is kept once the
+// units tell of the plan.
+func (link *serverLink) fetched(plan *simbrief.Plan, u simbrief.User) {
+	link.airframes.Note(plan, u)
 	link.simbriefPounds.Store(plan.Pounds)
+}
+
+// simbriefAirframes are the pilot's SimBrief airframes kept for
+// registration, of the SimBrief user set up now, see
+// simbriefimport.Airframes.Of: none without one.
+func (link *serverLink) simbriefAirframes(registration string) []forms.SimBriefAirframe {
+	u, _, err := simbriefimport.User(link.appDir)
+	if err != nil {
+		return nil
+	}
+
+	return link.airframes.Of(registration, u)
 }
 
 // setServer hands over the route server, configured, before it serves.
