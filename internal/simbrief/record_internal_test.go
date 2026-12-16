@@ -43,6 +43,8 @@ func longRecord(dir string) record {
 func TestRecordFits(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	long := longRecord(dir)
 
@@ -74,7 +76,7 @@ func TestRecordFits(t *testing.T) {
 	}
 
 	for range 2 {
-		err := Save(dir, p, nil, recordPath, testutil.Log(t))
+		err := writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,6 +132,8 @@ func TestRecordTooLarge(t *testing.T) {
 func TestSaveUnreadableRecord(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	for _, tc := range []struct {
 		name   string
 		record []byte // nil for none
@@ -151,7 +155,7 @@ func TestSaveUnreadableRecord(t *testing.T) {
 
 		l, out := testutil.Logger()
 
-		err := Save(dir, testPlan(t), nil, recordPath, l)
+		err := writer.Save(dir, testPlan(t), nil, recordPath, l)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -174,6 +178,8 @@ func TestSaveUnreadableRecord(t *testing.T) {
 func TestEdited(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	p := testPlan(t)
 	p.ID = "196259292"
@@ -183,7 +189,7 @@ func TestEdited(t *testing.T) {
 		t.Error("edited before the first import")
 	}
 
-	err := Save(dir, p, nil, recordPath, testutil.Log(t))
+	err := writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +226,7 @@ func TestEdited(t *testing.T) {
 		t.Error("edited after a failed write of the newer plan")
 	}
 
-	err = Save(dir, p, nil, recordPath, testutil.Log(t))
+	err = writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err == nil {
 		err = os.WriteFile(path, []byte("<DivelementsFlightPlanner />"), 0o600)
 	}
@@ -264,12 +270,14 @@ func TestEdited(t *testing.T) {
 func TestSaveFailedKeepsRecord(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	p := testPlan(t)
 	p.ID = "196259292"
 	path := filepath.Join(dir, FileName)
 
-	err := Save(dir, p, nil, recordPath, testutil.Log(t))
+	err := writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err == nil {
 		err = os.WriteFile(path, []byte("<DivelementsFlightPlanner />"), 0o600)
 	}
@@ -292,7 +300,7 @@ func TestSaveFailedKeepsRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if Save(dir, &newer, nil, recordPath, testutil.Log(t)) == nil {
+	if writer.Save(dir, &newer, nil, recordPath, testutil.Log(t)) == nil {
 		t.Fatal("saved over a folder")
 	}
 
@@ -420,6 +428,8 @@ func TestNewestRoute(t *testing.T) {
 func TestKeepChanges(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
 	if err != nil || p.Alternate == nil {
 		t.Fatalf("%v, alternate %v", err, p.Alternate)
@@ -427,12 +437,12 @@ func TestKeepChanges(t *testing.T) {
 
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	path, kept := filepath.Join(dir, FileName), filepath.Join(dir, KeptName)
-	saved := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	saved := time.Now().Truncate(time.Second).Add(-time.Hour)
 
 	keep := func(want string) {
 		t.Helper()
 
-		got, err := KeepChanges(dir, recordPath)
+		got, err := writer.KeepChanges(dir, recordPath)
 		if got != want || err != nil {
 			t.Fatalf("kept %q, %v, want %q", got, err, want)
 		}
@@ -453,7 +463,7 @@ func TestKeepChanges(t *testing.T) {
 
 	keep("")
 
-	err = Save(dir, p, nil, recordPath, testutil.Log(t))
+	err = writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,6 +503,7 @@ func TestKeepChanges(t *testing.T) {
 // keptEnv is a Routes folder of FileName as Save wrote it, with the
 // record at recordPath, for KeepChanges' tests.
 type keptEnv struct {
+	writer                Writer
 	t                     *testing.T
 	p                     *Plan
 	dir, recordPath, path string
@@ -511,7 +522,7 @@ func newKeptEnv(t *testing.T) *keptEnv {
 	env := &keptEnv{
 		t: t, p: p, dir: t.TempDir(),
 		recordPath: filepath.Join(t.TempDir(), "simbrief-written.json"),
-		saved:      time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
+		saved:      time.Now().Truncate(time.Second).Add(-time.Hour),
 	}
 	env.path = filepath.Join(env.dir, FileName)
 	env.resave()
@@ -525,7 +536,7 @@ func (env *keptEnv) resave() {
 
 	env.p.Generated = env.p.Generated.Add(time.Hour)
 
-	err := Save(env.dir, env.p, nil, env.recordPath, testutil.Log(env.t))
+	err := env.writer.Save(env.dir, env.p, nil, env.recordPath, testutil.Log(env.t))
 	if err != nil {
 		env.t.Fatal(err)
 	}
@@ -549,7 +560,7 @@ func (env *keptEnv) edit(edited string) {
 func (env *keptEnv) keep(want string) {
 	env.t.Helper()
 
-	got, err := KeepChanges(env.dir, env.recordPath)
+	got, err := env.writer.KeepChanges(env.dir, env.recordPath)
 	if got != want || err != nil {
 		env.t.Fatalf("kept %q, %v, want %q", got, err, want)
 	}
@@ -655,6 +666,13 @@ func TestKeepChangesAllTaken(t *testing.T) {
 
 	oldest, changed := keptName(40), `<DivelementsFlightPlanner Changed="1" />`
 
+	// Even with no record, an unchanged import mustn't displace a
+	// real edit when every backup name is already taken.
+	kept, keepErr := env.writer.KeepChanges(env.dir, "")
+	if keepErr != nil || kept != "" || testutil.ReadFile(t, env.dir, oldest) != mine {
+		t.Errorf("unchanged import kept as %q, %v", kept, keepErr)
+	}
+
 	env.edit(changed)
 	env.keep(oldest)
 
@@ -688,9 +706,11 @@ func TestKeepChangesAllTaken(t *testing.T) {
 func TestKeepChangesNotRecorded(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	err := Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	err := writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
 	if err == nil {
 		err = os.WriteFile(filepath.Join(dir, FileName), []byte("<DivelementsFlightPlanner />"),
 			0o600)
@@ -700,7 +720,7 @@ func TestKeepChangesNotRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := keepChanges(dir, recordPath, func(fs.FileInfo) bool { return false },
+	got, err := writer.keepChanges(dir, recordPath, func(fs.FileInfo) bool { return false },
 		func(record, string) error { return errDiskFull })
 	if got != KeptName || !errors.Is(err, ErrNotRecorded) || !errors.Is(err, errDiskFull) {
 		t.Errorf("%q, %v", got, err)
@@ -725,7 +745,7 @@ func TestKeepChangesUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := KeepChanges(env.dir, env.recordPath)
+	got, err := env.writer.KeepChanges(env.dir, env.recordPath)
 	if got != "" || !errors.Is(err, fileio.ErrTooBig) {
 		t.Errorf("too large: %q, %v", got, err)
 	}
@@ -747,12 +767,14 @@ func TestKeepChangesUnreadable(t *testing.T) {
 func TestKeepChangesLink(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	target := filepath.Join(t.TempDir(), "elsewhere.flightplan")
 	p := testPlan(t)
 	p.ID = "196259292"
 
-	err := Save(dir, p, nil, recordPath, testutil.Log(t))
+	err := writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err == nil {
 		err = os.WriteFile(target, []byte("<DivelementsFlightPlanner />"), 0o600)
 	}
@@ -769,7 +791,7 @@ func TestKeepChangesLink(t *testing.T) {
 		t.Skip(err)
 	}
 
-	got, err := KeepChanges(dir, recordPath)
+	got, err := writer.KeepChanges(dir, recordPath)
 	_, statErr := os.Lstat(filepath.Join(dir, KeptName))
 
 	if got != "" || err != nil || statErr == nil {
@@ -848,6 +870,8 @@ func TestKeptInRecord(t *testing.T) {
 func TestKeepChangesSaveCutShort(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	path := filepath.Join(dir, FileName)
 
@@ -878,7 +902,7 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 	for _, text := range []string{"first", "second"} {
 		testutil.WriteFile(t, path, text)
 
-		kept, err := KeepChanges(dir, recordPath)
+		kept, err := writer.KeepChanges(dir, recordPath)
 		if err != nil || kept != "" {
 			t.Errorf("%s as written: kept %q, %v", text, kept, err)
 		}
@@ -886,7 +910,7 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 
 	testutil.WriteFile(t, path, "mine")
 
-	kept, err := KeepChanges(dir, recordPath)
+	kept, err := writer.KeepChanges(dir, recordPath)
 	if err != nil || kept != KeptName {
 		t.Fatalf("changed: kept %q, %v", kept, err)
 	}
@@ -907,14 +931,16 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 // the pilot changed the file: nothing is kept, saved, nor told of the
 // pilot's newest route, each ErrRecord; once it can be, all are. One that
 // is none for good, corrupt or a folder, holds up no save; the file, which
-// may hold the pilot's changes, is kept first where corrupt.
+// may hold the pilot's changes, is kept first even then.
 func TestRecordHeld(t *testing.T) {
 	t.Parallel()
+
+	var writer Writer
 
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	path := filepath.Join(dir, FileName)
 
-	err := Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	err := writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -923,9 +949,14 @@ func TestRecordHeld(t *testing.T) {
 
 	letGo := testutil.Hold(t, recordPath)
 
-	kept, err := KeepChanges(dir, recordPath)
+	kept, err := writer.KeepChanges(dir, recordPath)
 	if !errors.Is(err, ErrRecord) || kept != "" {
 		t.Errorf("kept %q, %v", kept, err)
+	}
+
+	_, _, err = RouteInfo(recordPath, path, nil)
+	if !errors.Is(err, ErrRecord) {
+		t.Errorf("route info: %v", err)
 	}
 
 	_, err = NewestRoute(dir, recordPath, time.Now().Add(time.Hour))
@@ -933,14 +964,14 @@ func TestRecordHeld(t *testing.T) {
 		t.Errorf("newest route: %v", err)
 	}
 
-	err = Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	err = writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
 	if !errors.Is(err, ErrRecord) || testutil.ReadFile(t, path) != "mine" {
 		t.Errorf("saved: %v", err)
 	}
 
 	letGo()
 
-	kept, err = KeepChanges(dir, recordPath)
+	kept, err = writer.KeepChanges(dir, recordPath)
 	if err != nil || kept != KeptName || testutil.ReadFile(t, dir, KeptName) != "mine" {
 		t.Errorf("let go: kept %q, %v", kept, err)
 	}
@@ -960,9 +991,14 @@ func TestRecordHeld(t *testing.T) {
 
 		testutil.WriteFile(t, path, name)
 
-		kept, err := KeepChanges(dir, recordPath)
-		if err != nil || (kept != "") != (name == "corrupt") ||
-			kept != "" && testutil.ReadFile(t, dir, kept) != name {
+		kept, err := writer.KeepChanges(dir, recordPath)
+
+		var wantErr error
+		if name == "folder" {
+			wantErr = ErrNotRecorded
+		}
+
+		if !errors.Is(err, wantErr) || kept == "" || testutil.ReadFile(t, dir, kept) != name {
 			t.Errorf("%s: kept %q, %v", name, kept, err)
 		}
 
@@ -970,15 +1006,64 @@ func TestRecordHeld(t *testing.T) {
 		if name == "corrupt" {
 			testutil.WriteFile(t, path, "again")
 
-			kept, err = KeepChanges(dir, recordPath)
+			kept, err = writer.KeepChanges(dir, recordPath)
 			if err != nil || kept == "" || testutil.ReadFile(t, dir, kept) != "again" {
 				t.Errorf("%s, again: kept %q, %v", name, kept, err)
 			}
 		}
 
-		err = Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+		err = writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
 		if err != nil && !errors.Is(err, ErrNotRecorded) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A recorded copy changed on another PC may be only a cloud placeholder.
+// Its name is no proof that the copy is still ours to replace.
+func TestKeepChangesCloudCopy(t *testing.T) {
+	t.Parallel()
+
+	env := newKeptEnv(t)
+	env.edit("first edit")
+	env.keep(KeptName)
+	env.resave()
+
+	path := filepath.Join(env.dir, KeptName)
+	testutil.WriteFile(t, path, "pilot edited the first backup")
+	env.edit("second edit")
+
+	cloud := func(info fs.FileInfo) bool { return info.Name() == KeptName }
+
+	name, err := env.writer.keepChanges(env.dir, env.recordPath, cloud, record.write)
+	if err != nil || name != keptName(2) ||
+		testutil.ReadFile(t, path) != "pilot edited the first backup" {
+		t.Errorf("kept as %q, %v", name, err)
+	}
+}
+
+// A synced file can arrive on a PC with no record or without an entry
+// for this path. Both are as uncertain as a damaged record.
+func TestKeepChangesUnknown(t *testing.T) {
+	t.Parallel()
+
+	for _, missing := range []bool{false, true} {
+		env := newKeptEnv(t)
+		env.edit("mine")
+
+		if missing {
+			err := os.Remove(env.recordPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			testutil.WriteFile(t, env.recordPath, "{}")
+		}
+
+		env.keep(KeptName)
+
+		if got := testutil.ReadFile(t, env.dir, KeptName); got != "mine" {
+			t.Errorf("copy %q", got)
 		}
 	}
 }

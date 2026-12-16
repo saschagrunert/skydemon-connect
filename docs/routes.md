@@ -143,9 +143,12 @@ in SkyDemon on the PC.
   Linux until Windows sets its clock, and the clock is set right while
   SkyDemonConnect runs, such a route that isn't dated ahead any more by
   it counts as saved at that start: newer than the routes of before, older
-  than one saved since, which the log says, and at the next start as
-  saved on its date. Set
-  right while SkyDemonConnect doesn't run, it can't tell the two apart:
+  than one saved since. The log and the plugins get the corrected time
+  even if the same route stays newest. Learning the save time this way
+  doesn't make the EFB app pick a route it ruled out at the start of
+  the flight. At the next start its file date counts again. If the clock
+  was set right while SkyDemonConnect wasn't running, it can't tell the
+  two apart:
   save the route again. A route at most 2 minutes ahead, as of a
   clock a little off, counts as saved when first seen, as SkyDemonConnect
   starts too, and is kept in that file the same way.

@@ -52,10 +52,11 @@ const (
 	rankParked
 )
 
-// toldAt is a target's position, and when the sim first told it.
+// toldAt is a target's position and when the sim first and last
+// reported it. A vertical climb counts as motion too.
 type toldAt struct {
-	lat, lon float64
-	at       time.Time
+	lat, lon, alt float64
+	first, last   time.Time
 }
 
 // SetTraffic replaces the other aircraft sent while positions are. They
@@ -72,15 +73,21 @@ func (f *Feed) SetTraffic(t []position.Traffic) {
 	told := make(map[uint32]toldAt, len(t))
 
 	for _, target := range t {
-		was, ok := f.told[target.ICAO]
-		if !ok || was.lat != target.Lat || was.lon != target.Lon {
-			was = toldAt{lat: target.Lat, lon: target.Lon, at: now}
+		received := target.Received
+		if received.IsZero() {
+			received = now
 		}
 
+		was, ok := f.told[target.ICAO]
+		if !ok || was.lat != target.Lat || was.lon != target.Lon || was.alt != target.AltM {
+			was = toldAt{lat: target.Lat, lon: target.Lon, alt: target.AltM, first: received}
+		}
+
+		was.last = received
 		told[target.ICAO] = was
 	}
 
-	f.traffic, f.trafficAt, f.told = t, now, told
+	f.traffic, f.told = t, told
 }
 
 // TrafficFunc makes the other aircraft around own, the position about to
@@ -108,7 +115,7 @@ func (f *Feed) runTraffic(ctx context.Context) {
 		case now := <-tick.C:
 			f.mu.Lock()
 			own, send := f.toSendLocked(now)
-			traffic, answered, fn, dests := f.traffic, f.trafficAt, f.trafficFunc, f.targets
+			traffic, fn, dests := f.traffic, f.trafficFunc, f.targets
 			told, gdl := f.told, f.gdl90
 			f.mu.Unlock()
 
@@ -124,19 +131,8 @@ func (f *Feed) runTraffic(ctx context.Context) {
 				continue
 			}
 
-			since := max(now.Sub(answered), 0)
-			ahead := own.SimDuration(min(since, maxTrafficAge))
-
-			// answered is of the last answer of either kind, aircraft or
-			// helicopters, which the sim answers apart: the targets of a
-			// kind whose answers stall are kept as told, and caught as
-			// held, not as old.
-			held := func(t *position.Traffic) bool {
-				return answered.Sub(told[t.ICAO].at) >= stillAfter
-			}
-
 			f.sendTraffic(movedOn(nearest(own, traffic), trafficMove{
-				ahead: ahead, old: since > trafficFresh, paused: paused, held: held,
+				now: now, simDuration: own.SimDuration, paused: paused, told: told,
 			}), dests, gdl)
 		}
 	}
@@ -181,14 +177,10 @@ func nearest(own position.Sample, traffic []position.Traffic) []position.Traffic
 
 // trafficMove is how movedOn moves the targets on.
 type trafficMove struct {
-	// ahead is how far they are moved on, the sim's time since it told.
-	ahead time.Duration
-	// old says the sim told longer than trafficFresh ago.
-	old bool
-	// paused says the sim is paused: none moves.
-	paused bool
-	// held says the sim kept the target's position for stillAfter.
-	held func(*position.Traffic) bool
+	now         time.Time
+	simDuration func(time.Duration) time.Duration
+	paused      bool
+	told        map[uint32]toldAt
 }
 
 // movedOn returns traffic as it is sent, leaving traffic as it is: it is
@@ -196,23 +188,25 @@ type trafficMove struct {
 // ground and vertical speed of 0; so do the held ones, as still, and
 // Extrapolated where the sim tells them moving, at parkedKnots or more,
 // as their position isn't new then, unlike a parked one's. The others are
-// moved on by move.ahead, see position.Traffic.Ahead, Extrapolated where
+// moved on by their own age at the sim's rate, Extrapolated where
 // the sim told longer ago than trafficFresh: a receiver marks those as
 // not up to date, which an answer just before the send is.
 func movedOn(traffic []position.Traffic, move trafficMove) []position.Traffic {
 	out := slices.Clone(traffic)
 	for i := range out {
 		t := &out[i]
+		when := move.told[t.ICAO]
+		age := move.now.Sub(when.last)
 
 		switch {
 		case move.paused:
 			t.GSKnots, t.VSFpm = 0, 0
-		case move.held(t):
+		case when.last.Sub(when.first) >= stillAfter:
 			t.Extrapolated = t.Extrapolated || t.GSKnots >= parkedKnots
 			t.GSKnots, t.VSFpm = 0, 0
-		case move.ahead > 0:
-			*t = t.Ahead(move.ahead)
-			t.Extrapolated = t.Extrapolated || move.old
+		case age > 0:
+			*t = t.Ahead(move.simDuration(min(age, maxTrafficAge)))
+			t.Extrapolated = t.Extrapolated || age > trafficFresh
 		}
 	}
 

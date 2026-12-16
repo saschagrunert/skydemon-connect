@@ -46,10 +46,11 @@ func (f *Feed) Run(ctx context.Context) {
 		case now := <-tick.C:
 			f.mu.Lock()
 			s, send := f.toSendLocked(now)
+			gen := f.gen
 			f.mu.Unlock()
 
 			if send {
-				f.send(s, now)
+				f.send(fix{sample: s, at: now, gen: gen})
 			}
 		}
 	}
@@ -104,20 +105,16 @@ func (f *Feed) report(key string, gen uint64, err error) {
 	}
 }
 
-// send sends s to every output. NMEA goes out at the full rate too, not
+// send sends x to every output. NMEA goes out at the full rate too, not
 // the 1-10 Hz of GPS receivers: a smooth map is the point, and a slow port
 // limits itself, since only the newest fix waits for it.
-func (f *Feed) send(s position.Sample, now time.Time) {
+func (f *Feed) send(x fix) {
 	if f.out.UDP != nil {
-		f.sendUDP(s)
+		f.sendUDP(x.sample)
 	}
 
 	if f.out.Serial != nil {
-		f.mu.Lock()
-		gen := f.gen
-		f.mu.Unlock()
-
-		f.queueNMEA(fix{sample: s, at: now, gen: gen})
+		f.queueNMEA(x)
 	}
 }
 
@@ -184,6 +181,16 @@ func (f *Feed) runSerial(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case x := <-f.nmea:
+			// A blocked port can leave a fix queued past the end of
+			// its flight. A change to UDP targets alone keeps it valid.
+			f.mu.Lock()
+			stale := f.forgotten[keySerial] > x.gen
+			f.mu.Unlock()
+
+			if stale {
+				continue
+			}
+
 			buf = nmea.AppendSentences(buf[:0], x.sample, x.at)
 
 			_, err := f.out.Serial.Write(buf)

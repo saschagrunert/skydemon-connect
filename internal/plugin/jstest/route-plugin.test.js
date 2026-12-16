@@ -5446,6 +5446,29 @@ test("cockpit set-up, autopilot altitude: a route asked about away from the star
   assert.equal(g.p.setup.waiting, null);
 });
 
+test("cockpit set-up: a change to the loads alone while the avionics are off", async () => {
+  const k = powerClock();
+  const g = await withCockpit(
+    { "ELECTRICAL AVIONICS BUS VOLTAGE": 0 },
+    { clock: k },
+  );
+  await pollFor(g, NAV_ROUTE);
+  const next = Object.assign({}, NAV_ROUTE, {
+    savedAt: NAV_ROUTE.savedAt + 60000,
+    loads: [
+      Object.assign({}, NAV_ROUTE.loads[0], { amount: 40 * 3.785411784 }),
+      NAV_ROUTE.loads[1],
+    ],
+  });
+  await pollFor(g, next);
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollFor(g, next);
+  k.stable();
+  await pollFor(g, next);
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 20);
+  assert.equal(g.sim["FUEL TANK RIGHT MAIN QUANTITY"], 20);
+});
+
 test("cockpit set-up: cold and dark, a route waiting for power is forgotten once a newer one comes, whose load sets up", async () => {
   const { g, k } = await coldAutopilot();
   await pollFor(g, VFR_ROUTE);

@@ -236,7 +236,7 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 		},
 	}
 
-	if g, ok := w.updatesGroup(values); ok {
+	if g, ok := w.updatesGroup(values, now.updates, readErr); ok {
 		f.Groups = append(f.Groups, g)
 	}
 
@@ -451,16 +451,23 @@ func (w *settingsWindow) accountsGroup(
 }
 
 // updatesGroup is the updates' channel, ok false without updates.
-func (w *settingsWindow) updatesGroup(values map[string]string) (win.FormGroup, bool) {
+func (w *settingsWindow) updatesGroup(
+	values map[string]string, channel update.Channel, readErr error,
+) (win.FormGroup, bool) {
 	a := w.updates
 	if a == nil {
 		return win.FormGroup{}, false
 	}
 
+	off := a.off(values)
+	if readErr != nil && off == "" {
+		off, channel = settingsOffText, update.Off
+	}
+
 	channels := update.Channels()
 	choice := win.FormField{
-		Kind: win.FieldChoice, Label: labelChannel, Off: a.off(values),
-		Choices: make([]string, len(channels)), Chosen: slices.Index(channels, a.channel()),
+		Kind: win.FieldChoice, Label: labelChannel, Off: off,
+		Choices: make([]string, len(channels)), Chosen: slices.Index(channels, channel),
 	}
 
 	for i, ch := range channels {

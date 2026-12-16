@@ -189,6 +189,8 @@ type Writer struct {
 	// list of airports writes all the same.
 	written string
 	kept    bool
+	// The files as last written or kept, also for Ready.
+	planFile, waypointsFile fs.FileInfo
 	// oldFallbackDone is set once the fallback plan of a version before
 	// is gone or left alone, see removeOldFallback, and oldFallbackFailed
 	// once a failure to remove it was logged.
@@ -318,29 +320,43 @@ func (w *Writer) Failing() bool {
 //
 // It never waits for a write going on: it is what the last write left,
 // see snapshot, but "" once the plan, or the user waypoints it tells of,
-// are gone, e.g. as the pilot cleared the folder, until the route is
+// changed or are gone, e.g. as the pilot cleared the folder, until the route is
 // saved again.
 func (w *Writer) Ready() string {
 	ready := w.ready.Load()
-	if ready == nil || ready.text == "" || gone(w.planPath()) ||
-		ready.waypoints && gone(w.waypointsPath()) {
+	if ready == nil || ready.text == "" || !stillThere(w.planPath(), ready.plan) ||
+		ready.waypoints != nil && !stillThere(w.waypointsPath(), ready.waypoints) {
 		return ""
 	}
 
 	return ready.text
 }
 
-// readiness is Ready's text, and whether it tells of user waypoints.
+// readiness is Ready's text and the files it tells of.
 type readiness struct {
-	text      string
-	waypoints bool
+	text            string
+	plan, waypoints fs.FileInfo
 }
 
-// gone reports whether nothing is at path.
-func gone(path string) bool {
-	_, err := os.Lstat(path)
+// writtenFile notes the file at path. On Windows SameFile looks up the
+// file ID by path on first use, so ask now, before another file can take
+// its place. An unknown file never counts as unchanged.
+func writtenFile(path string) fs.FileInfo {
+	info, err := os.Lstat(path)
+	if err != nil || !fileio.IsFile(info.Mode()) || !os.SameFile(info, info) {
+		return nil
+	}
 
-	return errors.Is(err, fs.ErrNotExist)
+	return info
+}
+
+// stillThere reports whether path still holds the file noted, with the
+// same size and modification time. The GTN's folders are shared.
+func stillThere(path string, was fs.FileInfo) bool {
+	now, err := os.Lstat(path)
+
+	return err == nil && was != nil && now.Size() == was.Size() &&
+		now.ModTime().Equal(was.ModTime()) && os.SameFile(was, now)
 }
 
 // SetNamedRoute hands over the newest route, with named whether its names
@@ -411,7 +427,16 @@ func (w *Writer) readyLocked() readiness {
 		text = "GTN: " + Name + " + 1 user waypoint ready"
 	}
 
-	return readiness{text: text, waypoints: n > 0}
+	ready := readiness{text: text, plan: w.planFile}
+	if n > 0 {
+		if w.waypointsFile == nil {
+			return readiness{}
+		}
+
+		ready.waypoints = w.waypointsFile
+	}
+
+	return ready
 }
 
 // holdsRoute reports whether the files hold the route, see Ready; with
@@ -468,7 +493,7 @@ func (w *Writer) writePlan() bool {
 	}
 
 	if keep {
-		w.written, w.kept = plan, true
+		w.written, w.kept, w.planFile = plan, true, writtenFile(path)
 		w.log.Printf("route: %q for the GTN kept as %s, with more airport codes than known yet",
 			w.route.Title(), Name)
 
@@ -483,7 +508,7 @@ func (w *Writer) writePlan() bool {
 		return false
 	}
 
-	w.written, w.kept = plan, false
+	w.written, w.kept, w.planFile = plan, false, writtenFile(path)
 
 	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Title(), Name, via(idents, w.route))
 
@@ -629,10 +654,10 @@ func (w *Writer) settled() {
 
 // unchanged reports whether plan is the one written, or kept instead of,
 // and stays so: a plan kept for a short list of airports is written once
-// a whole one came, and one whose file is gone, e.g. as the pilot or a
+// a whole one came, and one whose file changed or is gone, e.g. as the pilot or a
 // new GTN cleared the folder, as the route comes again.
 func (w *Writer) unchanged(plan string, whole bool) bool {
-	return plan == w.written && (!w.kept || !whole) && !gone(w.planPath())
+	return plan == w.written && (!w.kept || !whole) && stillThere(w.planPath(), w.planFile)
 }
 
 // moreCodes reports whether the plan at path is r's with more than n

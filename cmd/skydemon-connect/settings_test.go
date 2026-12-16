@@ -1103,6 +1103,39 @@ func TestSettingsFileTooLarge(t *testing.T) {
 	}
 }
 
+// A save must leave a file the next start can read, including when
+// converting LF to CRLF takes the file past the limit.
+func TestSettingsSaveLimit(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+
+	const line = "no-traffic=true\r\n"
+
+	for _, text := range []string{
+		"updates=off\n" + strings.Repeat("#aaa\n", 12000),
+		"#" + strings.Repeat("x", maxSettingsFile-len(line)-2) + "\r\n",
+	} {
+		writeFiles(t, s.dir, map[string]string{settingsfile.Name: text})
+
+		told, err := s.ok(t, func(f *win.Form) { f.Field(labelTraffic).Checked = false })
+		if err != nil || told.Title != "" || !strings.Contains(told.Text, "over 64 KB") ||
+			len(s.traffic) != 0 || s.file(t, settingsfile.Name) != text {
+			t.Errorf("saved a file too large: %+v, %v, traffic %v", told, err, s.traffic)
+		}
+	}
+
+	text := "#" + strings.Repeat("x", maxSettingsFile-len(line)-3) + "\r\n"
+	writeFiles(t, s.dir, map[string]string{settingsfile.Name: text})
+	s.set(t, map[string]string{labelTraffic: "false"})
+
+	values, _, err := readSettings(s.dir)
+	if err != nil || values[optNoTraffic] != settingsfile.TrueValue ||
+		s.file(t, settingsfile.Name) != text+line {
+		t.Errorf("at the limit: %v, %v", values, err)
+	}
+}
+
 // An option given at the start greys its field out, as do -test-traffic
 // and UDP off the traffic's, and UDP off GDL90's; without a folder, all
 // are, and nothing opens the file.

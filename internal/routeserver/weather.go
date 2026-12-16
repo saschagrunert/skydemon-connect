@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,11 +53,11 @@ type PostedMETAR struct {
 // Weather takes the sim's METARs for GDL90: WeatherSet is 0 while it
 // doesn't want them, else the set of those it keeps, see
 // route.Route.GDL90Weather, asked with every answer to the EFB app, so it
-// mustn't wait; SetMETARs takes them, of the sim's flight flight, see
+// mustn't wait; SetMETARs takes them for that set and flight only, see
 // route.Route.SimFlight.
 type Weather interface {
 	WeatherSet() int
-	SetMETARs(flight int, metars []fisb.METAR)
+	SetMETARs(set, flight int, metars []fisb.METAR)
 }
 
 // ErrNoWeather is why METARs weren't taken while Weather doesn't want
@@ -177,7 +178,7 @@ func (p *parsedWeather) refusedText() string {
 // postWeather takes the sim's METARs for a POST with FileHeader, as its
 // body tells them, see parseWeather, and answers 204, or why not as
 // text: a body that can't be read, 400; while Weather doesn't want them,
-// 503; a body parseWeather refuses, 422, which doesn't count for
+// 503; a previous session's set, 409; a body parseWeather refuses, 422, which doesn't count for
 // weatherEvery and weatherPerHour; within weatherEvery of the last taken,
 // or beyond weatherPerHour, 429. That 422, the METARs parseWeather leaves
 // out and the positions it refuses are logged at most once a minute, see
@@ -192,8 +193,17 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.cfg.Weather.WeatherSet() == 0 {
+	set := s.cfg.Weather.WeatherSet()
+	if set == 0 {
 		http.Error(w, ErrNoWeather.Error(), http.StatusServiceUnavailable)
+
+		return
+	}
+
+	// A hand-over can outlast the session. Older EFB apps omit set,
+	// and older servers ignore it in the query, unlike a new JSON field.
+	if q := r.URL.Query(); q.Has("set") && q.Get("set") != strconv.Itoa(set) {
+		http.Error(w, "the weather set changed", http.StatusConflict)
 
 		return
 	}
@@ -217,7 +227,7 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 		s.logWeather(why)
 	}
 
-	s.cfg.Weather.SetMETARs(got.flight, got.metars)
+	s.cfg.Weather.SetMETARs(set, got.flight, got.metars)
 	w.WriteHeader(http.StatusNoContent)
 }
 

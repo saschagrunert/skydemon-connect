@@ -200,8 +200,9 @@ type sight struct {
 	// aircraft and local are the states of the route's aircraft and of
 	// what the local namers name by.
 	aircraft aircraftState
+	record   file
 	local    string
-	// changed: f, its aircraft or local changed, and retry: f is read
+	// changed: f, its aircraft, record or local changed. On retry f is read
 	// again after a load that failed; then read is what was read. With
 	// keep, f was read again for its aircraft, see
 	// source.aircraftFailed, in vain: what was read before stays.
@@ -216,8 +217,8 @@ const goneFor = retryLoad
 
 // see looks for the newest route, given what was read before, was, and
 // the state of what the local namers named it by then, local, and reads
-// it if needed: when its file, its aircraft or what the local namers
-// name by changed, or a load that failed, or failed to read its
+// it if needed: when its file, save time, import record, aircraft or
+// local names changed, or a load that failed, or failed to read its
 // aircraft, is due to be retried, less often each time. Without mu held.
 func (s *Server) see(was *source, local string) sight {
 	s.looks.read("SkyDemon's Routes folder " + s.cfg.Dir)
@@ -241,7 +242,9 @@ func (s *Server) see(was *source, local string) sight {
 
 	s.looks.read("the files of the local names, e.g. " + flightplan.WaypointsFolder(s.cfg.Dir))
 	got.local = s.localNow()
-	got.changed = !f.same(was.read) || got.aircraft != was.aircraft || got.local != local
+	got.record = s.importRecord(f.path)
+	got.changed = !f.same(was.read) || !f.saved.Equal(was.read.saved) ||
+		!got.record.same(was.record) || got.aircraft != was.aircraft || got.local != local
 	got.retry = !got.changed && was.retryDue()
 
 	if got.changed || got.retry {
@@ -253,7 +256,7 @@ func (s *Server) see(was *source, local string) sight {
 
 // readAgain reads got's file, changed or retried since was, into got.
 func (s *Server) readAgain(got *sight, was *source) {
-	got.read = s.readRoutes(got.f)
+	got.read = s.readRoutes(got.f, got.record.path)
 
 	// The aircraft's state from before the read, where it is of the same
 	// file: one saved since is then read again, not missed.
@@ -261,7 +264,13 @@ func (s *Server) readAgain(got *sight, was *source) {
 		got.read.aircraft = got.aircraft
 	}
 
-	got.keep = got.retry && was.err == nil && (got.read.err != nil || got.read.aircraftErr() != nil)
+	// Keep serving the previous result if the retry recovered nothing.
+	// The aircraft and the import record can recover independently.
+	if got.retry && was.err == nil {
+		recordRecovered := was.recordFailed && got.read.recordErr == nil
+		aircraftRecovered := was.aircraftFailed() && got.read.aircraftErr() == nil
+		got.keep = got.read.err != nil || !recordRecovered && !aircraftRecovered
+	}
 }
 
 // holds reports whether the route served, as was has it, is still served
@@ -328,11 +337,12 @@ func (s *Server) saw(got *sight) {
 	case got.keep:
 		src.loadedAt, src.retryIn = got.read.at, src.retries.Next()
 	case got.changed:
-		src.retries = retriesOf(got.read.err)
+		src.record = got.record
+		src.retries = retriesOf(cmp.Or(got.read.err, got.read.recordErr))
 		src.retryIn, s.localState = src.retries.Next(), got.local
 		s.loadLocked(got.f, true, &got.read)
 	case got.retry:
-		src.retryIn = src.nextRetry(got.read.err)
+		src.retryIn = src.nextRetry(cmp.Or(got.read.err, got.read.recordErr))
 
 		s.loadLocked(got.f, false, &got.read)
 	}

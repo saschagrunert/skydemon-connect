@@ -522,6 +522,8 @@ func TestAircraftName(t *testing.T) {
 func TestSave(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "app", "simbrief-written.json")
 	path := filepath.Join(dir, FileName)
 
@@ -540,7 +542,7 @@ func TestSave(t *testing.T) {
 	save := func(what string) {
 		t.Helper()
 
-		err := Save(dir, p, nil, recordPath, testutil.Log(t))
+		err := writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 		if err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
@@ -594,6 +596,8 @@ func TestSave(t *testing.T) {
 func TestRouteName(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	for _, tc := range []struct {
 		origin, destination, want string
 	}{
@@ -611,7 +615,7 @@ func TestRouteName(t *testing.T) {
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	path := filepath.Join(dir, FileName)
 
-	err := Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	err := writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
 	if err == nil {
 		err = os.WriteFile(path, []byte("saved in SkyDemon"), 0o600)
 	}
@@ -641,11 +645,13 @@ func TestRouteName(t *testing.T) {
 func TestSaveRecordedFirst(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
 	path := filepath.Join(dir, FileName)
 	p := testPlan(t)
 
-	err := Save(dir, p, nil, recordPath, testutil.Log(t))
+	err := writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -681,7 +687,7 @@ func TestSaveRecordedFirst(t *testing.T) {
 		t.Errorf("record %+v", r)
 	}
 
-	err = Save(filepath.Join(dir, "gone"), p, nil, "", testutil.Log(t))
+	err = writer.Save(filepath.Join(dir, "gone"), p, nil, "", testutil.Log(t))
 	if err == nil {
 		t.Error("no folder: no error")
 	}
@@ -691,6 +697,8 @@ func TestSaveRecordedFirst(t *testing.T) {
 // replaced all the same.
 func TestSaveNoRecord(t *testing.T) {
 	t.Parallel()
+
+	var writer Writer
 
 	for _, tc := range []struct {
 		name, record string
@@ -719,7 +727,7 @@ func TestSaveNoRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		err = Save(dir, p, nil, recordPath, testutil.Log(t))
+		err = writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 		if b := testutil.ReadFile(t, dir, FileName); err != nil ||
 			b != string(FlightPlan(p, nil)) {
 			t.Errorf("%s: %v, %q", tc.name, err, b)
@@ -749,6 +757,8 @@ func TestRecordPruned(t *testing.T) {
 func TestSaveNotRecorded(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	dir := t.TempDir()
 
 	// A folder where the record would go.
@@ -759,7 +769,7 @@ func TestSaveNotRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	err = writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
 	if !errors.Is(err, ErrNotRecorded) {
 		t.Errorf("saved: %v", err)
 	}

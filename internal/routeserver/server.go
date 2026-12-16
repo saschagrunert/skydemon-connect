@@ -212,15 +212,9 @@ type Config struct {
 	// AheadFile keeps the route files dated ahead of the PC's clock
 	// across starts, see ahead: "" for none.
 	AheadFile string
-	// Withheld are the numbers of the routes of the file at path, of
-	// those read, see flightplan.Route.Number, that are never chosen by
-	// the aircraft's position, see choose: SimBrief's alternate, as the
-	// import wrote it, its start and end where they were. Nil for none.
-	Withheld func(path string, routes []flightplan.Route) []int
-	// Named is the name of the routes of the file at path, "" for its
-	// file's name, without its extension: SimBrief's import's, of its
-	// plan's airports. Nil for none.
-	Named func(path string) string
+	// SimBriefRecord is the file recording the imports' names and
+	// alternates, see simbrief.RouteInfo. Empty without one.
+	SimBriefRecord string
 	// SimBriefOpened is called as SimBrief's dispatch page opened, for
 	// the tray or the EFB app, with the departure and the destination it
 	// was given, ICAO codes, "" for none, and EFBFlight as the EFB app

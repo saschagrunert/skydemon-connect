@@ -4852,6 +4852,15 @@
     return !!route.fuelUnitAssumed && route.fuelUnit !== "kg";
   }
 
+  /**
+   * Whether the set-up or a load again leaves out the planned fuel, see
+   * loadsPlan. Only Load itself puts in fuel of an unknown unit.
+   * @param {ServerRoute} route
+   */
+  function skipsFuel(route) {
+    return assumedLitres(route) && plannedFuel(route) !== null;
+  }
+
   // Said where the EFB app loaded, with Load or a load again of a route
   // saved again, as a set-up was to load.
   const LOAD_RUNS_WHY =
@@ -6219,6 +6228,9 @@
       // see loadsLanded and lookLoads.
       /** @type {() => Promise<unknown> | null} */
       this.loading = () => null;
+      // The EFB app forgets its previous load as this one goes in.
+      /** @type {() => void} */
+      this.onLoad = () => {};
       // totalizer: the avionics' fuel totalizer, null without, as in the
       // EFB app, see setTotalizer; a route plugin gives its avionics'.
       /** @type {() => FuelTotalizer | null} */
@@ -6614,6 +6626,17 @@
     }
 
     /**
+     * Take the newest loads while waiting, e.g. for power. A change to
+     * those alone keeps the ID, so no new send or load arms the set-up.
+     * @param {ServerRoute | null} route
+     */
+    refreshWaiting(route) {
+      if (route && this.waiting && this.waiting.route.id === route.id) {
+        this.waiting.route = route;
+      }
+    }
+
+    /**
      * Takes in a tap on Send of route, see the EFB app's Sender.sendNow,
      * for its next set, see set: its fuel and payload load by the record
      * as it is then, see loads and loadsPlan, nothing of them taken at
@@ -6844,6 +6867,7 @@
      * @returns {() => void}
      */
     putLoadsIn() {
+      this.onLoad();
       /** @type {() => void} */
       let end = () => {};
       const done = new Promise((resolve) => {
@@ -7764,7 +7788,7 @@
           "[SkyDemonConnect] cockpit set-up: " + line,
         );
       }
-      const parts = summaryParts(steps, loaded);
+      const parts = summaryParts(steps, loaded, route);
       /** @type {SetupTold} */
       const told = {
         summary: setupSummary(parts, failed),
@@ -7996,7 +8020,7 @@
         lines.push(line);
         console.log("[SkyDemonConnect] cockpit set-up: " + line);
       }
-      const parts = summaryParts(steps, false);
+      const parts = summaryParts(steps, false, route);
       /** @type {SetupTold} */
       const told = {
         summary: setupSummary(parts, failed, true),
@@ -8292,7 +8316,7 @@
         return null;
       }
       const { steps, lines, generation } = pass;
-      const parts = summaryParts(steps, loaded);
+      const parts = summaryParts(steps, loaded, told.route);
       // In the steps' order, as attempt has them, the fuel and payload's
       // last.
       const failed = steps
@@ -11248,9 +11272,10 @@
    * "DEL/ATIS"], ["NAV", "INN/LEG"], the NAV radios' actives.
    * @param {SetupStep[]} steps
    * @param {boolean} loaded
+   * @param {ServerRoute} route
    * @returns {[string, string][]}
    */
-  function summaryParts(steps, loaded) {
+  function summaryParts(steps, loaded, route) {
     /** @type {[string, string][]} */
     const out = [];
     const set = steps.filter((s) => s.result === "set");
@@ -11295,7 +11320,7 @@
       }
     }
     if (loaded) {
-      out.push(["FUEL/PAYLOAD", ""]);
+      out.push([skipsFuel(route) ? "PAYLOAD" : "FUEL/PAYLOAD", ""]);
     }
     return out;
   }
@@ -13435,6 +13460,7 @@
       this.setup.on = answer.setup;
       this.because(answer.reason);
       const route = answer.route;
+      this.setup.refreshWaiting(route);
       if (route) {
         this.keptNames(route);
         if (this.firstRoute === null) {

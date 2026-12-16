@@ -20,7 +20,7 @@ func routesVia(points ...route.Point) []*loaded {
 	return out
 }
 
-// withheld is r, withheld: see Config.Withheld.
+// withheld is r, withheld: see Config.SimBriefRecord.
 func withheld(r *loaded) *loaded {
 	r.withheld = true
 

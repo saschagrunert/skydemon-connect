@@ -34,9 +34,13 @@ func (w *simWeather) WeatherSet() int {
 	return 2
 }
 
-func (w *simWeather) SetMETARs(flight int, metars []fisb.METAR) {
+func (w *simWeather) SetMETARs(set, flight int, metars []fisb.METAR) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
+	if set != 2 {
+		return
+	}
 
 	w.got = append(w.got, metars)
 	w.flights = append(w.flights, flight)
@@ -111,6 +115,40 @@ func TestWeatherPosted(t *testing.T) {
 
 	if rec := postWeather(t, s, weatherBody(t), file()); rec.Code != http.StatusNotFound {
 		t.Errorf("without a Weather: %d", rec.Code)
+	}
+}
+
+// A delayed hand-over from the previous session doesn't count against
+// the new one's rate limit. Older apps omit set, see TestWeatherPosted.
+func TestWeatherSetChanged(t *testing.T) {
+	t.Parallel()
+
+	sim := &simWeather{wanted: true}
+	s, _ := aircraftServerOf(t, &routeserver.Config{Weather: sim})
+
+	for _, tc := range []struct {
+		set  string
+		want int
+	}{
+		{"1", http.StatusConflict},
+		{"2", http.StatusNoContent},
+	} {
+		addr := "http://" + routeserver.Addr + routeserver.WeatherPath + "?set=" + tc.set
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, addr,
+			strings.NewReader(weatherBody(t, [2]string{"EDDP", eddpMETAR})))
+		req.Header.Set("Origin", coui)
+		req.Header.Set(routeserver.FileHeader, "1")
+
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+
+		if rec.Code != tc.want {
+			t.Errorf("set %s: %d %s, want %d", tc.set, rec.Code, rec.Body, tc.want)
+		}
+	}
+
+	if n := len(sim.taken()); n != 1 {
+		t.Errorf("took %d hand-overs, want only the new one", n)
 	}
 }
 

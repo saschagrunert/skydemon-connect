@@ -38,8 +38,8 @@ const stopFor = 20 * time.Second
 //
 // Only on the ground within NearStartNM of a route's start, slower than
 // position.TaxiKnots, so not on a takeoff or landing run nor a touch and
-// go, is another route chosen; in flight, elsewhere, without a flight
-// and in its Esc menu, which holds its last position, current stays.
+// go, is another route chosen. In the air, elsewhere or without a
+// current position, the route stays as it was.
 // There:
 //
 //  1. current stays at its own start, unless flown since since, as the
@@ -57,7 +57,7 @@ const stopFor = 20 * time.Second
 //  4. Else the first route whose start is there: one before current,
 //     for a flight started at its start, or the aircraft moved there.
 //
-// A route withheld, SimBrief's alternate as imported, see Config.Withheld,
+// A route withheld, SimBrief's alternate as imported, see Config.SimBriefRecord,
 // also once SkyDemon saved the file, is never chosen, not by rule 2 after
 // landing at the destination either: so the avionics never load it by
 // themselves, nor does anything done at a route's start happen at the
@@ -185,7 +185,8 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 // only as choose chose it, and as savedAgain does at the end of the route
 // flown, or at the start of the route served.
 func (src *source) first(flight func() (position.Flight, bool)) {
-	if src.good.same(src.read) && len(src.goodRoutes) == len(src.routes) {
+	if src.good.same(src.read) && len(src.goodRoutes) == len(src.routes) &&
+		!src.routes[src.chosen].withheld {
 		return
 	}
 
@@ -206,8 +207,8 @@ func (src *source) first(flight func() (position.Flight, bool)) {
 // changed; and where it ends once flown since, e.g. back at A after a
 // round trip, still flown, unless the next route starts there, as choose
 // has it. Elsewhere on the ground the route the aircraft is at is chosen
-// at once, see choose, also in the Esc menu, by the last position, so
-// that the route served doesn't change as the flight goes on. followed is
+// at once by the last known position, see choose, so that the route
+// served doesn't change as the flight goes on. followed is
 // the ID of the route flown followed, "" for none.
 func (src *source) savedAgain(
 	f position.Flight, flown *loaded, was int, since time.Time, followed string,
@@ -222,7 +223,7 @@ func (src *source) savedAgain(
 		return
 	}
 
-	// By the last position, also in the Esc menu.
+	// A new save can use the last known position.
 	f.Live = true
 	src.onGroundAgain(f, flown, i, alike, since, followed)
 }

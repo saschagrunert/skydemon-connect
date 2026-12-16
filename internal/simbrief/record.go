@@ -298,8 +298,8 @@ func isKept(path string) bool {
 // all of them taken, the oldest copy, see keptPath. It writes the copy
 // whole or not at all, as Save writes, and neither from nor over a link:
 // FileName is read as a regular file only, see changedEntry. The copy
-// keeps FileName's modification time, as the pilot saved it, from the
-// start, so that FileName written after it is the newest route, which
+// keeps FileName's modification time unless too close to the next
+// save or in the future, so that the import is the newest route, which
 // the route server hands out; and it goes into the record as written
 // here, its alternate withheld as FileName's was, see Withheld, and
 // named after its routes, e.g. "SimBrief EDDK-EDLN (your changes)", see
@@ -308,15 +308,16 @@ func isKept(path string) bool {
 // then is ErrNotRecorded: the copy is there. FileName of the record that
 // can't be read, e.g. held by another program for more than a moment, is
 // an error, as is any copy not written: FileName is then not to be
-// replaced. With a record that is none for good, e.g. corrupt, FileName
-// is copied too, without a name: whether the pilot changed it isn't known.
-func KeepChanges(dir, recordPath string) (string, error) {
-	return keepChanges(dir, recordPath, fileio.InCloud, record.write)
+// replaced. Without an entry for FileName, e.g. after a move to a new
+// PC or with a damaged record, it is copied too, without a name,
+// unless it still matches this writer's last save.
+func (w *Writer) KeepChanges(dir, recordPath string) (string, error) {
+	return w.keepChanges(dir, recordPath, fileio.InCloud, record.write)
 }
 
 // keepChanges is KeepChanges, with inCloud telling a file in the cloud,
 // see record.own, and write writing the record: a test's, to fail it.
-func keepChanges(
+func (w *Writer) keepChanges(
 	dir, recordPath string,
 	inCloud func(fs.FileInfo) bool,
 	write func(r record, path string) error,
@@ -324,9 +325,13 @@ func keepChanges(
 	path := filepath.Join(dir, FileName)
 
 	info, err := os.Lstat(path)
-	if err != nil || !fileio.IsFile(info.Mode()) {
-		// None to keep, e.g. gone, or not the import's: a link.
-		return "", nil //nolint:nilerr // nothing to keep
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", err
+	case !fileio.IsFile(info.Mode()):
+		return "", nil
 	}
 
 	rec, entry, data, err := toKeep(path, recordPath)
@@ -334,21 +339,20 @@ func keepChanges(
 		return "", err
 	}
 
+	if w.unchanged(path, data) {
+		return "", nil
+	}
+
 	kept, err := rec.keptPath(dir, inCloud)
 	if err == nil {
-		err = fileio.WriteDated(kept, data, info.ModTime())
+		err = fileio.WriteDated(kept, data, copyTime(info.ModTime(), time.Now()))
 	}
 
 	if err != nil {
 		return "", err
 	}
 
-	name := entry.Name
-	if name != "" {
-		name += keptSuffix
-	}
-
-	err = write(rec.add(kept, data, entry.Alternate).named(name, ""), recordPath)
+	err = write(rec.add(kept, data, entry.Alternate).named(entry.copyName(), ""), recordPath)
 	if err != nil {
 		return filepath.Base(kept), fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
@@ -356,20 +360,44 @@ func keepChanges(
 	return filepath.Base(kept), nil
 }
 
-// toKeep is what keepChanges keeps of the file at path: the record at
-// recordPath, its entry of the file and the file's data, nil for nothing
-// to keep, as changedEntry tells. But with a record that is none for
-// good, e.g. corrupt, and begins anew, the file is kept without its
-// entry, as it may hold the pilot's changes. Not without any record, nor
-// with a folder in its place, where none can be written: each import
-// would keep a copy of the one before.
+// unchanged recognises our last write even if the record is missing
+// or a failed record write left an older entry for this path.
+func (w *Writer) unchanged(path string, data []byte) bool {
+	return w.checksum != "" && fileio.SamePath(w.path, path) && w.checksum == sum(data)
+}
+
+// copyName is the name to show for a copy, empty for its file name.
+func (entry recorded) copyName() string {
+	if entry.Name == "" {
+		return ""
+	}
+
+	return entry.Name + keptSuffix
+}
+
+// copyTime dates the copy before the next import even on a file system
+// with two-second timestamps, also for a synced route dated ahead of
+// this PC's clock.
+func copyTime(saved, now time.Time) time.Time {
+	const resolution = 2 * time.Second
+
+	if latest := now.Add(-resolution); saved.After(latest) {
+		return latest
+	}
+
+	return saved
+}
+
+// toKeep is the record, entry and changed data of the file at path,
+// nil for no changes. Without a usable entry, including on a PC where
+// only the routes folder was synced, the file may be the pilot's.
 func toKeep(path, recordPath string) (record, recorded, []byte, error) {
 	rec, err := loadRecord(recordPath)
 
 	switch {
 	case errors.Is(err, ErrRecord):
 		return record{}, recorded{}, nil, err
-	case err == nil || fileio.IsFolder(recordPath) == nil:
+	case rec.has(path):
 		entry, data, changed, readErr := changedEntry(path, rec)
 		if readErr != nil || !changed {
 			return record{}, recorded{}, nil, readErr
@@ -396,8 +424,8 @@ func toKeep(path, recordPath string) (record, recorded, []byte, error) {
 func nonNil(data []byte) []byte { return append([]byte{}, data...) }
 
 // errNoKeptName is every name keptName gives in use by something other
-// than a regular file, e.g. a folder or a link.
-var errNoKeptName = fmt.Errorf("%s to %d of its numbers taken by folders or links", KeptName,
+// than a local regular file, e.g. a folder, a link or a cloud placeholder.
+var errNoKeptName = fmt.Errorf("%s to %d of its numbers unavailable", KeptName,
 	maxKept)
 
 // keptPath is where KeepChanges keeps its copy in dir: the first of
@@ -406,7 +434,9 @@ var errNoKeptName = fmt.Errorf("%s to %d of its numbers taken by folders or link
 // pilot saved it, the first by its number of those as old: copies drop
 // out of r, e.g. as r begins anew or keeps its newest files only, see
 // fitted, and the pilot's own copies stay, so that the names would run
-// out, and each import then fail. Never a folder, nor a link.
+// out, and each import then fail. Never a folder, link or cloud-only
+// file: own skips downloading those while looking for routes, which
+// cannot establish whether the pilot changed a copy.
 func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, error) {
 	var (
 		oldest   string
@@ -421,9 +451,9 @@ func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, er
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			return path, nil
-		case err != nil || !fileio.IsFile(info.Mode()):
+		case err != nil || !fileio.IsFile(info.Mode()) || inCloud(info):
 			continue
-		case r.own(path, info, inCloud):
+		case r.matches(path):
 			return path, nil
 		case oldest == "" || info.ModTime().Before(oldestAt):
 			oldest, oldestAt = path, info.ModTime()
@@ -437,13 +467,30 @@ func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, er
 	return oldest, nil
 }
 
+// RouteInfo reads the name and alternate of a route from the same
+// record. A temporarily unreadable record is retried by the route
+// server. A missing or damaged one has no entries, as in readRecord.
+func RouteInfo(recordPath, path string, routes []flightplan.Route) (string, []int, error) {
+	rec, err := loadRecord(recordPath)
+	if errors.Is(err, ErrRecord) {
+		return "", nil, err
+	}
+
+	return rec.nameOf(path), rec.withheld(path, routes), nil
+}
+
 // RouteName is the name of the routes of the file at path, as the record
 // at recordPath has it, of the plan the import wrote there last, e.g.
 // "SimBrief EDDK-EDLN" for FileName, also once saved in SkyDemon since:
 // "" for a file the record doesn't name, also without a record or for one
 // that can't be read, which keeps its file's name.
 func RouteName(recordPath, path string) string {
-	for _, e := range slices.Backward(readRecord(recordPath).Files) {
+	return readRecord(recordPath).nameOf(path)
+}
+
+// nameOf is RouteName in r.
+func (r record) nameOf(path string) string {
+	for _, e := range slices.Backward(r.Files) {
 		if fileio.SamePath(e.Path, path) {
 			return e.Name
 		}
@@ -471,18 +518,23 @@ const alternateEndsM = position.AerodromeMatchM
 // but by the next Save, which writes it anew. The route server never
 // hands it out by itself.
 func Withheld(recordPath, path string, routes []flightplan.Route) []int {
+	return readRecord(recordPath).withheld(path, routes)
+}
+
+// withheld is Withheld in r.
+func (r record) withheld(path string, routes []flightplan.Route) []int {
 	var out []int
 
-	for _, file := range readRecord(recordPath).Files {
+	for _, file := range r.Files {
 		if len(file.Alternate) == 0 || !fileio.SamePath(file.Path, path) {
 			continue
 		}
 
 		for i := range routes {
-			r := &routes[i]
-			if r.Number > 1 && sameEnds(r.Points, file.Alternate) &&
-				!slices.Contains(out, r.Number) {
-				out = append(out, r.Number)
+			plan := &routes[i]
+			if plan.Number > 1 && sameEnds(plan.Points, file.Alternate) &&
+				!slices.Contains(out, plan.Number) {
+				out = append(out, plan.Number)
 			}
 		}
 	}
@@ -585,15 +637,21 @@ func (r record) has(path string) bool {
 // cloud, as inCloud tells of info, is, unread: a read would download it
 // first, or fail offline, and the file r names was written here.
 func (r record) own(path string, info fs.FileInfo, inCloud func(fs.FileInfo) bool) bool {
+	if inCloud(info) {
+		return r.has(path)
+	}
+
+	return r.matches(path)
+}
+
+// matches verifies a file against its checksum before replacing a copy.
+// A name in the record alone only suffices for discovery, see own.
+func (r record) matches(path string) bool {
 	if !r.has(path) {
 		return false
 	}
 
-	if inCloud(info) {
-		return true
-	}
-
-	b, err := fileio.ReadFileAtMost(path, maxOwnFile)
+	b, err := fileio.ReadRegularFileAtMost(path, maxOwnFile)
 	if err != nil {
 		return false
 	}

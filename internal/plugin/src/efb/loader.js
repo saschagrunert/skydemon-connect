@@ -4,7 +4,20 @@
    * @param {ServerRoute} route
    */
   function loadsKey(route) {
-    return JSON.stringify([route.loads || [], route.fuelUnit || ""]);
+    return JSON.stringify([
+      route.loads || [],
+      route.fuelUnit || "",
+      assumedLitres(route),
+    ]);
+  }
+
+  /**
+   * The route and its loads for Sender.resync. Its ID alone stays the
+   * same when only the fuel or payload changed, see routeserver.routeID.
+   * @param {ServerRoute} route
+   */
+  function resyncKey(route) {
+    return route.id + ":" + loadsKey(route);
   }
 
   /**
@@ -117,6 +130,8 @@
         // MSFS's refusals are logged, and what the aircraft holds read
         // back all the same: see putLoads.
         sent = true;
+        // A partial write also changes what the aircraft holds.
+        this.putIn = null;
         await putLoads(plan);
 
         await sleep(VERIFY_MS);
@@ -172,30 +187,33 @@
       let sent = false;
       const run = (async () => {
         sent = true;
+        // A partial write also changes what the aircraft holds.
+        this.putIn = null;
         await putLoads(plan);
         await sleep(VERIFY_MS);
         if (this.flight() !== flight) {
           return "";
         }
         const loaded = reading(() => loadedParts(plan));
+        const all = loaded.ok && !skipsFuel(route);
         const text =
-          (loaded.ok
+          (all
             ? "Fuel and payload loaded again at "
             : "Fuel and payload only partly loaded again at ") +
           zuluNow() +
           ", changed in SkyDemon: " +
           loaded.parts.join("; ");
         this.say(text, true);
-        if (loaded.ok) {
+        if (all) {
           this.tookAll(route);
         }
-        console[loaded.ok ? "log" : "error"]("[SkyDemonConnect] " + text);
+        console[all ? "log" : "error"]("[SkyDemonConnect] " + text);
         this.notify(
           "Fuel and payload of " +
             this.nameOf(route) +
-            (loaded.ok ? " loaded again" : " only partly loaded again") +
+            (all ? " loaded again" : " only partly loaded again") +
             ", changed in SkyDemon",
-          loaded.ok ? "success" : "warning",
+          all ? "success" : "warning",
         );
         return text;
       })().catch((e) => {

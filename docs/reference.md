@@ -128,8 +128,9 @@ checks at once. An item is greyed out when it can't work, and says why:
   routes are off");
 - **Open log** when no folder for the log was writable ("can't save a log
   file");
-- **Check for updates now** with updates off ("updates are off"), or
-  when this copy can't update itself, see
+- **Check for updates now** with updates off ("updates are off"), while
+  it can't read the channel ("can't read the settings file"), or when
+  this copy can't update itself, see
   [When an update doesn't work](#when-an-update-doesnt-work).
 
 Without a route saved, or with one that can't be read, **File on VATSIM…**,
@@ -494,7 +495,8 @@ for up to 40, what MSFS gives and the label it got, e.g.
 While MSFS is paused, the traffic is sent where it is, at a ground and
 vertical speed of 0, also as ForeFlight's traffic message for SkyDemon,
 and so is an aircraft whose position MSFS keeps telling the same for 2
-seconds.
+seconds. A change in altitude alone counts as movement, as when a
+helicopter climbs straight up.
 
 Traffic goes over UDP only, as NMEA on `-com` has no traffic sentences,
 and so does `-test-traffic`. **Send traffic** in **Settings…** turns it off
@@ -625,8 +627,10 @@ own, also with GDL90 off, and doesn't hand those over, see
 [The nearest METAR](efb.md#the-nearest-metar).
 
 SkyDemonConnect keeps the latest METAR of each station for 2 hours, of
-the flight they came in, and none across a new SimConnect session. It
-keeps 30 at most, as many as the EFB app sends at most. Beyond that,
+the flight they came in, and none across a new SimConnect session.
+If MSFS reconnects while the EFB app looks up METARs, the app hands
+them over anew for the new session. SkyDemonConnect keeps 30 at most,
+as many as the EFB app sends at most. Beyond that,
 those of the oldest hand-over go first, and of one hand-over the
 farthest from your aircraft first.
 
@@ -822,7 +826,10 @@ Windows. To go back to the defaults,
 delete `settings.txt`; **Open settings file** shows where it is. One that
 can't be read, also when tried again for about a second while another
 program has it open, or is over 64 KB, isn't used, which the top of the
-window says.
+window says. Until it can read the file, SkyDemonConnect also skips
+update checks and leaves downloaded updates uninstalled, unless you
+gave `-updates` at the start. If a change would put the file over 64 KB,
+the window leaves the file as it was and asks you to shorten it.
 
 A field is greyed out when this copy was started with its option, and
 says so below it, e.g. "-udp given at start": an option given goes

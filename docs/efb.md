@@ -268,7 +268,8 @@ starts at its nearest leg, of those about as near the one the aircraft
 tracks along, e.g. the last on final of a round trip, else the first;
 more than 5 NM off every leg, e.g. on a SID or vectors, at the first,
 until the aircraft reaches the route. Where MSFS has no position for the
-aircraft, which it gives as 0°/0°, nothing moves.
+aircraft, which it gives as 0°/0°, the leg and times passed stay. The
+times and fuel predicted at the points ahead return with the position.
 
 Where the avionics give MSFS's GPS their next waypoint, the pilot log
 follows them too: as it changes to a later point of the route, by its
@@ -665,8 +666,13 @@ aircraft weighs now and its maximum, e.g. "The aircraft now weighs 1121 of
 
 ### Loaded again as changed in SkyDemon
 
-Saved again in SkyDemon with other fuel or payload, e.g. full tanks, a
-route at its start is loaded again by itself, e.g.
+Changing only the fuel or payload in SkyDemon leaves the flight plan in
+the avionics alone. If the cockpit set-up is waiting for power, it takes
+the latest fuel and payload when the power comes on.
+
+After the set-up, if you save the route again with other fuel or
+payload, e.g. full tanks, the EFB app loads them again at the route's
+start. It says what it loaded, e.g.
 `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
 which the log says too. This happens only:
 

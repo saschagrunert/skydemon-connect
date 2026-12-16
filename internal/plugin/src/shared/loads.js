@@ -993,6 +993,15 @@
     return !!route.fuelUnitAssumed && route.fuelUnit !== "kg";
   }
 
+  /**
+   * Whether the set-up or a load again leaves out the planned fuel, see
+   * loadsPlan. Only Load itself puts in fuel of an unknown unit.
+   * @param {ServerRoute} route
+   */
+  function skipsFuel(route) {
+    return assumedLitres(route) && plannedFuel(route) !== null;
+  }
+
   // Said where the EFB app loaded, with Load or a load again of a route
   // saved again, as a set-up was to load.
   const LOAD_RUNS_WHY =

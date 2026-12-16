@@ -412,6 +412,83 @@ func TestWriterFilesGone(t *testing.T) {
 	}
 }
 
+// A plan or waypoints truncated in place no longer count as ready.
+// A save of the same route restores both.
+func TestWriterFilesChanged(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+
+	w := gtn.New(dir, testutil.Log(t))
+	defer w.Close()
+
+	w.SetAirports(wholeList())
+	w.SetRoute(named())
+
+	for _, path := range []string{filepath.Join(dir, gtn.Name+".gfp"), waypointsOf(dir)} {
+		want := testutil.ReadFile(t, path)
+		testutil.WriteFile(t, path, "")
+
+		if got := w.Ready(); got != "" {
+			t.Errorf("%s truncated: ready %q", path, got)
+		}
+
+		w.SetRoute(named())
+
+		if got := testutil.ReadFile(t, path); got != want || w.Ready() == "" {
+			t.Errorf("%s: got %q, want %q, ready %q", path, got, want, w.Ready())
+		}
+	}
+
+	// A replacement user.wpt may be the pilot's. Leave it alone.
+	path := waypointsOf(dir)
+	testutil.WriteFile(t, path, "mine")
+	w.SetRoute(named())
+
+	if got := testutil.ReadFile(t, path); got != "mine" || w.Ready() != "GTN: SKYDEMON ready" {
+		t.Errorf("user waypoints %q, ready %q", got, w.Ready())
+	}
+}
+
+// A replacement can have the same size and timestamp, as when another
+// program copies a plan into the GTN folder.
+func TestWriterPlanReplaced(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+
+	w := gtn.New(dir, testutil.Log(t))
+	defer w.Close()
+
+	w.SetAirports(wholeList())
+	w.SetRoute(named())
+
+	path := filepath.Join(dir, gtn.Name+".gfp")
+	want := testutil.ReadFile(t, path)
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testutil.WriteFileAt(t, path+".new", strings.Repeat("x", len(want)), info.ModTime())
+
+	err = os.Rename(path+".new", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := w.Ready(); got != "" {
+		t.Errorf("replacement ready: %q", got)
+	}
+
+	w.SetRoute(named())
+
+	if got := testutil.ReadFile(t, path); got != want || w.Ready() == "" {
+		t.Errorf("got %q, want %q, ready %q", got, want, w.Ready())
+	}
+}
+
 // A link planted in the shared FPL folder under the plan's name is
 // replaced, and what it points to left alone.
 func TestWriterReplacesLink(t *testing.T) {
@@ -856,7 +933,7 @@ func TestWriterFailureEndsWithPlan(t *testing.T) {
 		w.SetRoute(leipzigHolzdorf(t))
 
 		// A folder in the plan's place: writing another plan fails.
-		err := os.Remove(path)
+		err := os.Rename(path, path+".before")
 		if err == nil {
 			err = os.Mkdir(path, 0o700)
 		}
@@ -872,7 +949,27 @@ func TestWriterFailureEndsWithPlan(t *testing.T) {
 		time.Sleep(20 * time.Second) // retried after 5 s and 15
 		synctest.Wait()
 
+		// Restore the actual plan. The folder alone is no longer enough.
+		err = os.Remove(path)
+		if err == nil {
+			err = os.Rename(path+".before", path)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
 		w.SetRoute(leipzigHolzdorf(t))
+
+		err = os.Remove(path)
+		if err == nil {
+			err = os.Mkdir(path, 0o700)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
 		w.SetRoute(short)
 
 		if n := strings.Count(out.String(), "trying again in 5s"); n != 2 {

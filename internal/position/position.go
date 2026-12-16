@@ -80,20 +80,19 @@ func (s *Sample) SimDuration(d time.Duration) time.Duration {
 const TaxiKnots = 30
 
 // Flight is the user aircraft in the flight the sim runs: its newest
-// sample, and when it last flew in that flight, off the ground at
-// TaxiKnots or more, zero if not yet.
+// sample, and when it last flew in that flight, placed and off the
+// ground at TaxiKnots or more, zero if not yet.
 type Flight struct {
 	Sample     Sample
 	AirborneAt time.Time
 	// Stopped is how much of the sim's time the aircraft has been on the
 	// ground below TaxiKnots without a break, since the sim last went
-	// live: 0 while it isn't, and in the Esc menu; a pause, also the
+	// live: 0 while it isn't; a pause, also the
 	// active one, doesn't count. A landing that ends the flight stays so;
 	// a touch and go, or a go-around after touching down, doesn't for
 	// long.
 	Stopped time.Duration
-	// Live is whether Sample is current: not while the sim's Esc menu
-	// holds the flight, Sample then the last before it.
+	// Live is whether Sample is current in the running flight.
 	Live bool
 	// Placed is whether the sim has placed the aircraft in the flight:
 	// it stood on the ground, or flew, off the ground at TaxiKnots or

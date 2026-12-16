@@ -105,6 +105,12 @@ func routeOf(
 	return r
 }
 
+// Writer remembers the last route this import wrote, even without a
+// writable record. Use one per importer, one import at a time.
+type Writer struct {
+	path, checksum string
+}
+
 // Save writes p, for aircraft a, nil for none, see FlightPlan, into
 // SkyDemon's routes folder dir as FileName, whole, replacing the file
 // there, also one the pilot changed since, e.g. saved in SkyDemon: a plan
@@ -115,14 +121,22 @@ func routeOf(
 // failing is ErrNotRecorded: the file is saved. A record there that is
 // none, e.g. corrupt, is logged to l, and one that can't be read now is
 // ErrRecord, nothing saved, see save.
-func Save(dir string, p *Plan, a *flightplan.Aircraft, recordPath string, l *log.Logger) error {
+func (w *Writer) Save(
+	dir string, p *Plan, a *flightplan.Aircraft, recordPath string, l *log.Logger,
+) error {
 	var alternate []string
 	if p.Alternate != nil {
 		alternate = alternatePositions(p.Alternate)
 	}
 
-	return save(dir, FlightPlan(p, a), alternate, routeName(p), planKey(p), recordPath, l,
-		record.write)
+	data := FlightPlan(p, a)
+
+	err := save(dir, data, alternate, routeName(p), planKey(p), recordPath, l, record.write)
+	if err == nil || errors.Is(err, ErrNotRecorded) {
+		w.path, w.checksum = filepath.Join(dir, FileName), sum(data)
+	}
+
+	return err
 }
 
 // namePrefix starts a route's name, see routeName.

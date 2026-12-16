@@ -463,6 +463,8 @@ func parsed(t *testing.T, data []byte) []flightplan.Route {
 func TestWithheld(t *testing.T) {
 	t.Parallel()
 
+	var writer Writer
+
 	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -471,7 +473,7 @@ func TestWithheld(t *testing.T) {
 	dir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 
-	err = Save(dir, p, nil, recordPath, testutil.Log(t))
+	err = writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -574,7 +576,7 @@ func TestWithheld(t *testing.T) {
 	// Without an alternate, the file written has none.
 	p.Alternate = nil
 
-	err = Save(dir, p, nil, recordPath, testutil.Log(t))
+	err = writer.Save(dir, p, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}

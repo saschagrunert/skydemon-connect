@@ -122,7 +122,10 @@
       const done = () => {
         this.running = null;
       };
-      this.running = this.handOver(route, flight, simFlight).then(done, done);
+      this.running = this.handOver(route, flight, simFlight, set).then(
+        done,
+        done,
+      );
       return this.running;
     }
 
@@ -134,8 +137,11 @@
      * @param {ServerRoute | null} route
      * @param {number} flight
      * @param {number} simFlight
+     * @param {number} set The weather set at the start of the lookup,
+     * so a late answer cannot enter another session's flight of the same
+     * number. Older servers ignore the query parameter.
      */
-    async handOver(route, flight, simFlight) {
+    async handOver(route, flight, simFlight, set) {
       let tooMany = false;
       try {
         const metars = await this.collect(route);
@@ -147,7 +153,7 @@
           return;
         }
         const asked = await fetchProven(
-          WEATHER_URL,
+          WEATHER_URL + "?set=" + set,
           {
             method: "POST",
             headers: { [FILE_HEADER]: "1" },
@@ -159,6 +165,13 @@
           throw new Error(
             "HTTP " + asked.resp.status + " without SkyDemonConnect's proof",
           );
+        }
+        // The sim reconnected during the lookup. The next poll has
+        // the new weather set, so it can start a fresh lookup at once.
+        if (asked.resp.status === 409) {
+          this.key = null;
+          this.retryAt = 0;
+          return;
         }
         tooMany =
           asked.resp.status === 429 && asked.body.trim() === TOO_MANY_METARS;

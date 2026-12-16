@@ -988,7 +988,7 @@ func TestSimBriefWatchReplacesEdited(t *testing.T) {
 		}
 
 		// Not the pilot's route, but the import's, named after it.
-		record := recordFile(env.s.appDir)
+		record := RecordFile(env.s.appDir)
 
 		newest, err := simbrief.NewestRoute(env.routes, record, time.Now())
 		if err != nil || !newest.IsZero() ||
@@ -2524,7 +2524,7 @@ func TestSimBriefWatchRecordHeld(t *testing.T) {
 
 		testutil.WriteFile(t, filepath.Join(env.routes, simbrief.FileName), "mine")
 
-		letGo := testutil.Hold(t, recordFile(env.s.appDir))
+		letGo := testutil.Hold(t, RecordFile(env.s.appDir))
 
 		after(time.Minute)
 		fake.set(planMade("2", time.Now()), nil)

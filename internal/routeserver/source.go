@@ -13,10 +13,12 @@ type source struct {
 	// read is the file route, or err, is from, and aircraft the state
 	// of its aircraft's file then. lookedAt is when the folder was last
 	// looked at for it, loadedAt when read was, and retryIn when read is
-	// read again after an error, or one of its aircraft, see
-	// aircraftFailed, of retries, the waits since it changed.
-	read     file
-	aircraft aircraftState
+	// read again after an error reading the route, its import record
+	// or its aircraft. retries gives the waits since the last change.
+	read         file
+	record       file // SimBrief import record at the last read, see importRecord.
+	recordFailed bool
+	aircraft     aircraftState
 	// routes are those of the file read, in its order, nil without; route
 	// is the one of them served, routes[chosen], with the names that came,
 	// chosen since chosenAt: see choose.
@@ -69,16 +71,17 @@ func (src *source) aircraftFailed() bool {
 }
 
 // retryDue reports whether the file read, which didn't change, is to be
-// read again now: as it, or its route's aircraft, couldn't be read.
+// read again now because it, its record or its aircraft couldn't be read.
 func (src *source) retryDue() bool {
-	return (src.err != nil || src.aircraftFailed()) && time.Since(src.loadedAt) >= src.retryIn
+	return (src.err != nil || src.recordFailed || src.aircraftFailed()) &&
+		time.Since(src.loadedAt) >= src.retryIn
 }
 
 // nextRetry is how long the file read again, with err, waits to be read
 // again: one read at last, whose aircraft may still fail, by waits of its
 // own, see retriesOf.
 func (src *source) nextRetry(err error) time.Duration {
-	if src.err != nil && err == nil {
+	if (src.err != nil || src.recordFailed) && err == nil {
 		src.retries = retriesOf(nil)
 	}
 

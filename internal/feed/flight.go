@@ -30,9 +30,7 @@ type flightTracker struct {
 	// flight ended.
 	sample position.Sample
 	// airborneAt is when the aircraft last flew in the flight the sim
-	// runs, see position.Flight; newFlight that the next position starts
-	// another flight: none came yet since the sim was in its menu or
-	// loading, as a position at 0°/0° tells, or since a session ended.
+	// runs, see position.Flight.
 	airborneAt time.Time
 	// stopped is how long of the sim's time the aircraft has been on the
 	// ground below position.TaxiKnots, see position.Flight.Stopped, until
@@ -45,7 +43,6 @@ type flightTracker struct {
 	stopped   time.Duration
 	mu        sync.Mutex
 	have      bool
-	newFlight bool
 	paused    bool
 	// placed is whether the sim has placed the aircraft in the flight,
 	// see position.Flight.Placed.
@@ -56,28 +53,23 @@ type flightTracker struct {
 	flights int
 }
 
-func newFlightTracker() *flightTracker { return &flightTracker{newFlight: true} }
-
 // update takes the newest position s, finite and on the globe, come at now.
 // One at 0°/0°, the menu or loading, ends the flight.
 func (ft *flightTracker) update(s position.Sample, now time.Time) {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
 
-	if s.IsNullIsland() {
+	if !ft.live || s.IsNullIsland() {
 		ft.endFlightLocked()
 
 		return
 	}
 
-	if ft.newFlight {
-		ft.newFlight, ft.airborneAt, ft.placed = false, time.Time{}, false
-	}
-
 	ft.endPauseLocked(s, now)
 	ft.notePlacedLocked(s)
 
-	if !s.OnGround && s.GSKnots >= position.TaxiKnots {
+	// MSFS can report speed while loading a stationary aircraft.
+	if ft.placed && !s.OnGround && s.GSKnots >= position.TaxiKnots {
 		ft.airborneAt = now
 	}
 
@@ -132,20 +124,13 @@ func (ft *flightTracker) stopStepLocked(s position.Sample, now time.Time) time.D
 // endFlightLocked makes the next position start another flight, with mu
 // held.
 func (ft *flightTracker) endFlightLocked() {
-	ft.newFlight = true
-	ft.resetLocked()
-}
-
-// resetLocked starts a new run, with mu held: the aircraft counts as
-// stopped anew from the next position, and a pause ends.
-func (ft *flightTracker) resetLocked() {
+	ft.airborneAt, ft.placed = time.Time{}, false
 	ft.have, ft.stopped, ft.stoppedAt, ft.paused = false, 0, time.Time{}, false
 }
 
 // setLive records whether the sim is connected and in a flight, see
-// Feed.SetLive. Either change starts a new run: an Esc menu on a landing
-// run isn't time stopped. Going live counts a flight, see
-// Feed.SimFlight.
+// Feed.SetLive. A restart can skip the menu's 0°/0° position. Either
+// change ends the previous flight, also for the choice of route.
 func (ft *flightTracker) setLive(live bool) {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
@@ -156,7 +141,7 @@ func (ft *flightTracker) setLive(live bool) {
 			ft.flights++
 		}
 
-		ft.resetLocked()
+		ft.endFlightLocked()
 	}
 }
 
@@ -207,17 +192,14 @@ func (ft *flightTracker) flight() (position.Flight, bool) {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
 
-	live := ft.have && ft.live
-
-	var stopped time.Duration
-	if live {
-		stopped = ft.stopped
+	if !ft.have {
+		return position.Flight{}, false
 	}
 
 	return position.Flight{
-		Sample: ft.sample, AirborneAt: ft.airborneAt, Stopped: stopped, Live: live,
+		Sample: ft.sample, AirborneAt: ft.airborneAt, Stopped: ft.stopped, Live: true,
 		Placed: ft.placed,
-	}, !ft.newFlight
+	}, true
 }
 
 // simFlight is the flight the sim runs, see Feed.SimFlight.

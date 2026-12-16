@@ -34,6 +34,7 @@ const (
 	renamedText     = "its program file isn't named " + update.ExeName
 	checkingText    = "Checking for updates…"
 	updatesOffOff   = "updates are off"
+	settingsOffText = "can't read the settings file"
 	// updatedText is told by the first tray of the new version: the
 	// version and the channel. A click on its balloon opens the release's
 	// page.
@@ -200,7 +201,7 @@ func updaterOff(exe, self string) string {
 // updater is the updater of a, asking source.
 func (a *appUpdate) updater(source update.Source) *update.Updater {
 	return update.New(&update.Config{
-		Source: source, Log: a.l, Channel: a.channel, Skip: a.skip,
+		Source: source, Log: a.l, Channel: a.readChannel, Skip: a.skip,
 		Version: a.self, Dir: a.dir, Keys: a.keys,
 		// A copy MSFS started installs only as MSFS closes: no hurry
 		// while MSFS starts.
@@ -258,19 +259,22 @@ func (a *appUpdate) endSession() bool {
 	return first
 }
 
-// channel is the updates' channel now: -updates, or the settings', see
-// liveSettings.current.
-func (a *appUpdate) channel() update.Channel {
-	if a.settings == nil {
-		return a.c.updates
+// readChannel is the channel now, from -updates or the settings. While
+// the file can't be read, neither check nor install a download. The pilot
+// may have turned updates off since start.
+func (a *appUpdate) readChannel() (update.Channel, bool) {
+	if a.settings == nil || a.c.given[optUpdates] {
+		return a.c.updates, true
 	}
 
 	now, _, err := a.settings.current()
+	a.settings.logReadErr(err)
+
 	if err != nil {
-		return a.c.updates
+		return update.Off, false
 	}
 
-	return now.updates
+	return now.updates, true
 }
 
 // skip is the version the journal keeps from installing now, and why, ""
@@ -319,8 +323,14 @@ func (a *appUpdate) off(values map[string]string) string {
 // or the updates are off.
 func (a *appUpdate) checkUpdates() tray.Command {
 	off := a.checkOff()
-	if off == "" && a.channel() == update.Off {
-		off = updatesOffOff
+	if off == "" {
+		ch, ok := a.readChannel()
+		switch {
+		case !ok:
+			off = settingsOffText
+		case ch == update.Off:
+			off = updatesOffOff
+		}
 	}
 
 	return tray.Command{Off: off, Run: func() string {

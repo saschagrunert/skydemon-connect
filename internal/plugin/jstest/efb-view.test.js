@@ -1894,6 +1894,7 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
       "Cockpit set: FUEL/PAYLOAD; not taken: COM1, LOAD",
       "Cockpit set 14:32Z: fuel and payload; not taken: COM1, fuel and payload",
     ],
+    ["Cockpit set: PAYLOAD", "Cockpit set 14:32Z: payload"],
     ["Cockpit set-up not taken: ALT", "Cockpit set-up 14:32Z: not taken: ALT"],
     ["Cockpit set-up", "Cockpit set-up 14:32Z: nothing set"],
     // A word with LOAD in it stays.
