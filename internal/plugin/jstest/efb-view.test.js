@@ -1018,7 +1018,8 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the planning card,
   const card = view.refs.planCard.instance;
   const buttons = view.refs.buttons.instance;
   const line = view.refs.fileLine.instance;
-  assert.deepEqual(card.children.slice(4), [buttons, line]);
+  const routes = view.refs.fileRoutes.instance;
+  assert.deepEqual(card.children.slice(4), [buttons, routes, line]);
   assert.deepEqual(buttons.children, [file, plan]);
   assert.equal(buttons.props.class, "sdc-buttons");
   assert.equal(plan.props.class, "sdc-button");
@@ -1046,6 +1047,9 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the planning card,
   file.listeners.click();
   assert.deepEqual(tapped, ["SimBrief", "VATSIM"]);
 
+  // Of a file of one, no row of its routes.
+  assert.equal(routes.style.display, "none");
+
   // What it said, escaped, stays when the route goes, the buttons' row
   // doesn't, so no gap is left for it.
   sender.fileStatus.set("SimBrief: <opened>");
@@ -1053,6 +1057,82 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the planning card,
   assert.equal(line.innerHTML, "SimBrief: &lt;opened&gt;");
   assert.equal(line.style.display, "");
   assert.equal(buttons.style.display, "none");
+});
+
+test("view: of a file of several, a row of its routes below File on VATSIM and Plan in SimBrief picks the one they open with", () => {
+  const scope = app(Object.assign({}, C172, { "E:ZULU TIME": 3600 }), {
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const view = new scope.SkyDemonConnectView({ sender });
+  view.onAfterRender(view.render());
+  const routes = view.refs.fileRoutes.instance;
+  const line = view.refs.fileLine.instance;
+  assert.equal(routes.props.class, "sdc-buttons");
+
+  // Route 1 of 2 handed out: the row, with it picked, the hint saying so.
+  sender.files.takeIn(
+    Object.assign({}, ROUTE, {
+      routeNumber: 1,
+      routeCount: 3,
+      formRoutes: [
+        { number: 1, name: "EDMK-EDNV" },
+        { number: 3, name: "" },
+      ],
+    }),
+  );
+  assert.equal(routes.style.display, "");
+  assert.equal(
+    routes.innerHTML,
+    '<div class="sdc-button sdc-route sdc-picked" data-route="1">1 EDMK-EDNV</div>' +
+      '<div class="sdc-button sdc-route" data-route="3">Route 3</div>',
+  );
+  assert.equal(
+    line.innerHTML,
+    '<span class="sdc-hint">Opens the route picked in the PC\'s browser</span>',
+  );
+
+  // A tap on the third's button, or its text, picks it; one between
+  // them, nothing.
+  const button = (n) => ({
+    getAttribute: (name) => (name === "data-route" ? String(n) : null),
+    parentNode: routes,
+  });
+  const between = { getAttribute: () => null, parentNode: null };
+  routes.listeners.click({ target: { parentNode: button(3) } });
+  assert.equal(sender.filePicked.get(), 3);
+  assert.match(routes.innerHTML, /sdc-picked" data-route="3"/);
+  routes.listeners.click({ target: between });
+  routes.listeners.click({});
+  assert.equal(sender.filePicked.get(), 3);
+
+  // While the import asks, no row.
+  sender.importQuestion.set("Replace?");
+  assert.equal(routes.style.display, "none");
+  sender.importQuestion.set("");
+  assert.equal(routes.style.display, "");
+
+  // The style: smaller, outlined, the one picked filled lighter than a
+  // button, and bold.
+  assert.match(
+    scope.STYLE,
+    /\.sdc-buttons \.sdc-route \{ padding: 6px 14px; background: none; border: 2px solid #0078c0; \}/,
+  );
+  assert.match(
+    scope.STYLE,
+    /\.sdc-buttons \.sdc-route\.sdc-picked \{ background: rgba\(0, 120, 192, 0\.35\); font-weight: bold; \}/,
+  );
 });
 
 test("view: the route's part of the page is written only when it changed", () => {

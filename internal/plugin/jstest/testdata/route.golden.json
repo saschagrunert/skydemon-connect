@@ -82,5 +82,20 @@
   "simFlight": 2,
   "gdl90Weather": 3,
   "alternates": ["EDLN", "EDDL"],
+  "formRoutes": [
+    {
+      "number": 1,
+      "name": "EDDK-EDLN"
+    },
+    {
+      "number": 2,
+      "name": "EDLN-EDDL"
+    },
+    {
+      "number": 3,
+      "name": "EDDL-EDDK"
+    }
+  ],
+  "formRevision": "ABC123",
   "version": "v0.9.1-31-gbcaddc6"
 }

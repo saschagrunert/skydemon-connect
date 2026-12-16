@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -272,6 +273,12 @@ func (s *Server) readLocked(f file, read *readRoutes) {
 	src.route = nil
 
 	if src.err == nil {
+		// Reading the same save again for names or aircraft data keeps
+		// the pilot's selection, as does handing out another of its routes.
+		if !src.good.same(f) {
+			src.revision = rand.Text()
+		}
+
 		src.first(s.cfg.Flight)
 		src.good, src.goodRoutes = f, src.routes
 		src.route = src.routes[src.chosen]

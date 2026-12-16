@@ -118,22 +118,42 @@ func alternatesAt(points []route.Point, airports []position.Airport) []string {
 // which of its file's routes it is, where that holds several, e.g.
 // "EDDP-EDAC (route 2 of 3)".
 func routeLabel(r *loaded, airports []position.Airport) string {
-	name := r.Name
-
-	if last := len(r.Points) - 1; last > 0 && r.Points[0].Aerodrome && r.Points[last].Aerodrome {
-		dep, okDep := position.NearestAirport(airports, r.Points[0].Lat, r.Points[0].Lon,
-			position.IsIdent)
-		dest, okDest := position.NearestAirport(airports, r.Points[last].Lat,
-			r.Points[last].Lon, position.IsIdent)
-
-		if okDep && okDest {
-			name = dep.Ident + "-" + dest.Ident
-		}
-	}
+	name := routeName(r, airports)
 
 	if r.RouteCount > 1 {
 		return fmt.Sprintf("%s (route %d of %d)", name, r.RouteNumber, r.RouteCount)
 	}
 
 	return name
+}
+
+// routeName is r's name of routeLabel, without which of its file's routes
+// it is, e.g. "EDDP-EDAC", else its file's name.
+func routeName(r *loaded, airports []position.Airport) string {
+	if name := airportsName(r, airports); name != "" {
+		return name
+	}
+
+	return r.Name
+}
+
+// airportsName is r's name by the sim's airports among airports at its
+// first and last point, DEP-DEST, as routeLabel finds them, "" where
+// either isn't an aerodrome the sim has.
+func airportsName(r *loaded, airports []position.Airport) string {
+	last := len(r.Points) - 1
+	if last <= 0 || !r.Points[0].Aerodrome || !r.Points[last].Aerodrome {
+		return ""
+	}
+
+	dep, okDep := position.NearestAirport(airports, r.Points[0].Lat, r.Points[0].Lon,
+		position.IsIdent)
+	dest, okDest := position.NearestAirport(airports, r.Points[last].Lat, r.Points[last].Lon,
+		position.IsIdent)
+
+	if !okDep || !okDest {
+		return ""
+	}
+
+	return dep.Ident + "-" + dest.Ident
 }

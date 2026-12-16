@@ -357,7 +357,10 @@ type Server struct {
 // the EFB, what the route plugin's cockpit set-up did or does, see
 // route.Route.CockpitSetupDone and CockpitSetupState.
 type shown struct {
-	route      *loaded
+	route *loaded
+	// routes are those of route's file, see formRoutesOf.
+	routes     []*loaded
+	revision   string
 	reason     string
 	follows    string
 	setupDone  string
@@ -655,6 +658,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out := kept.Route
 	out.Airports = airportsAt(out.Points, airports)
 	out.Alternates = alternatesAt(kept.alternate, airports)
+	out.FormRoutes = formRoutesOf(got.routes, airports)
+
+	if len(out.FormRoutes) > 0 {
+		out.FormRevision = got.revision
+	}
+
 	out.Follows = got.follows
 	out.CockpitSetup = s.setupOn()
 	out.CockpitSetupDone = got.setupDone

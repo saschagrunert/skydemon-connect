@@ -120,6 +120,15 @@ type popups interface {
 	open(path string) error
 }
 
+// FormRoute is a route of the newest file, for the forms' submenus, see
+// Options.FormRoutes: its Number in the file, from 1, its Name, e.g.
+// "EDMK-EDNV", "" for none, and whether it is the route handed out now.
+type FormRoute struct {
+	Number int
+	Name   string
+	Now    bool
+}
+
 // Options configure the tray.
 type Options struct {
 	Feed *feed.Feed
@@ -151,13 +160,22 @@ type Options struct {
 	// VATSIM, called by "File on VATSIM…", opens VATSIM's flight plan form
 	// filled in with the newest route in the background, and hands what to
 	// tell instead to report, from any goroutine: it must not block, as the
-	// route is read only then. The tray shows that in a box of its own. Nil,
+	// route is read only then. The tray shows that in a box of its own.
+	// route is the number of the route of the newest file picked in the
+	// item's submenu, see FormRoutes, 0 for the route handed out. Nil,
 	// with -no-route, greys the item out.
-	VATSIM func(report func(text string, isErr bool))
+	VATSIM func(route int, revision string, report func(text string, isErr bool))
 	// SimBrief, called by "Plan in SimBrief…", opens SimBrief's dispatch
 	// page filled in with the newest route as VATSIM opens VATSIM's form.
 	// Nil, with -no-route, greys the item out.
-	SimBrief func(report func(text string, isErr bool))
+	SimBrief func(route int, revision string, report func(text string, isErr bool))
+	// FormRoutes, if set, returns the routes of the newest file VATSIM's
+	// form and SimBrief's page can be filled in with, asked each time the
+	// menu opens: with two or more, File on VATSIM and Plan in SimBrief
+	// are submenus of them. Each item sends its Number and the revision
+	// returned with the list to VATSIM or SimBrief. Now marks the route
+	// handed out.
+	FormRoutes func() ([]FormRoute, string)
 	// Import, called by "Import latest SimBrief plan", saves the pilot's
 	// latest SimBrief plan into SkyDemon's routes in the background, and
 	// hands what to tell to report as VATSIM does, unless it tells it in a

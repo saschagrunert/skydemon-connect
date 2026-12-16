@@ -73,9 +73,17 @@
   // 5.6 NM north of the start, before the flight.
   const AWAY = { "PLANE LATITUDE": 50.86, "PLANE LONGITUDE": 7.14 };
 
+  // The first of a round trip's two routes, EDKB to EDFE and back, as
+  // SkyDemon saves a plan with a landing: the planning card offers both.
   const ROUTE = {
     id: "r",
     name: "EDKB-EDFE",
+    routeNumber: 1,
+    routeCount: 2,
+    formRoutes: [
+      { number: 1, name: "EDKB-EDFE" },
+      { number: 2, name: "EDFE-EDKB" },
+    ],
     savedAt: 1,
     fuelUnit: "L",
     fuelShown: "L",

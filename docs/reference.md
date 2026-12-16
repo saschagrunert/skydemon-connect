@@ -133,6 +133,13 @@ checks at once. An item is greyed out when it can't work, and says why:
   this copy can't update itself, see
   [When an update doesn't work](#when-an-update-doesnt-work).
 
+With a file of several routes, of a plan with
+[several landings](routes.md#routes-with-several-landings), **File on
+VATSIM** and **Plan in SimBrief** are submenus of its routes, e.g.
+`Route 1: EDDP-EDAC (handed out)` and `Route 2: EDAC-EDDP`, to fill the
+form in with another than the route handed out; SimBrief's alternate as
+imported isn't one of them.
+
 Without a route saved, or with one that can't be read, **File on VATSIM…**,
 **Plan in SimBrief…** and **Save route for MSFS** say so once clicked.
 **Save route for MSFS** says once clicked which file it saved, or why it

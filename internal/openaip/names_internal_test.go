@@ -274,6 +274,26 @@ func TestNames(t *testing.T) {
 		t.Errorf("%d files kept read after a route without any", got)
 	}
 
+	// Peek names alike, of the files, for a route not about to be served,
+	// without keeping them read, nor logging, nor changing the names
+	// logged last.
+	logged := out.String()
+
+	n.mu.Lock()
+	last := slices.Clone(n.lastNames)
+	n.mu.Unlock()
+
+	checkNames(t, n.Peek(testPoints()))
+
+	n.mu.Lock()
+	same := slices.Equal(n.lastNames, last)
+	n.mu.Unlock()
+
+	if got := len(cache.read); got != 0 || out.String() != logged || !same {
+		t.Errorf("peeked: %d files kept read, names logged last changed %v, log:\n%s", got,
+			!same, strings.TrimPrefix(out.String(), logged))
+	}
+
 	// Names for a route since replaced, thrown away, leave the newer
 	// route's files read.
 	checkNames(t, n.Kept(testPoints()))
@@ -285,6 +305,14 @@ func TestNames(t *testing.T) {
 
 	if got := len(cache.read); got != 3 {
 		t.Errorf("%d files kept read after names thrown away", got)
+	}
+
+	// Nor does Peek let go of those read, as Kept does.
+	checkNames(t, n.Peek(testPoints()))
+	n.Peek([]route.Point{{Lat: 50.1, Lon: 8.6, Type: "Town"}})
+
+	if got := len(cache.read); got != 3 {
+		t.Errorf("%d files kept read after Peek", got)
 	}
 }
 

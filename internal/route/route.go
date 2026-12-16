@@ -131,6 +131,17 @@ type Keeper interface {
 	Kept(points []Point) []Name
 }
 
+// Peeker is a Namer that names them from what it holds, as a Keeper,
+// but without the side effects of naming a route about to be served: it
+// keeps nothing more for it nor lets go of anything, and logs nothing of
+// its names, nor changes the names logged last. For a route that isn't
+// about to be served, e.g. another of its file for a form. One that reads
+// what it keeps on disk once, lazily, e.g. the sim's lists of fixes, may
+// still do so, with that read's log, if no route asked for it before.
+type Peeker interface {
+	Peek(points []Point) []Name
+}
+
 // Nearer is a Namer that tells, for each of points, the nearest item it
 // holds of those it could name the point by, within NearM, e.g. `nearest
 // openAIP reporting point "ECHO" 640 m away`, or that there is none: for
@@ -311,6 +322,17 @@ type Route struct {
 	// and without the sim's airports. The route server sets it with each
 	// answer, as Follows.
 	Alternates []string `json:"alternates,omitempty"`
+	// FormRoutes are, for the EFB app, the routes of its file VATSIM's
+	// form and SimBrief's page can be filled in with, in its order, each
+	// by the number a POST for the forms names: nil, left out, for a file
+	// of one besides those never served by themselves. The route server
+	// sets it with each answer, as Follows.
+	FormRoutes []FormRoute `json:"formRoutes,omitempty"`
+	// FormRevision identifies the save that supplied FormRoutes. A form
+	// request echoes it so a route number can't refer to a different flight
+	// after another save. The route server sets it with each answer that
+	// includes FormRoutes.
+	FormRevision string `json:"formRevision,omitempty"`
 	// Version is SkyDemonConnect's, e.g. v0.9.1-31-gbcaddc6, as its log's
 	// first line and -version say it, for the EFB app to show: "", left
 	// out, for none. The route server sets it with each answer, as
@@ -334,6 +356,15 @@ type Notice struct {
 	ID      int64  `json:"id"`
 	Text    string `json:"text"`
 	Warning bool   `json:"warning"`
+}
+
+// FormRoute is a route of a file of several, for the forms, see
+// Route.FormRoutes: its Number in the file, from 1, as RouteNumber has
+// it, and its Name by the sim's airports at its ends, e.g. EDMK-EDNV, ""
+// where the sim has either end as none of its airports.
+type FormRoute struct {
+	Number int    `json:"number"`
+	Name   string `json:"name"`
 }
 
 // Title is the route's name, with which of its file's routes it is where

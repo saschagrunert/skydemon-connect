@@ -46,6 +46,7 @@ const (
 
 	mfString    = 0x000
 	mfGrayed    = 0x001
+	mfPopup     = 0x010
 	mfSeparator = 0x800
 
 	tpmRightButton = 0x0002

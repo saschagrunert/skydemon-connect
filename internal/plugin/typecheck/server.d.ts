@@ -34,7 +34,16 @@ interface ServerRoute {
   simFlight?: number;
   gdl90Weather?: number;
   alternates?: string[];
+  formRoutes?: ServerFormRoute[];
+  formRevision?: string;
   version?: string;
+}
+
+// route.FormRoute: a route of the route's file the forms can be filled
+// in with, see FileOpener.
+interface ServerFormRoute {
+  number: number;
+  name: string;
 }
 
 // route.Imported: the SimBrief plan SkyDemonConnect last imported by

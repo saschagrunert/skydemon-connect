@@ -212,6 +212,12 @@ func (s *Server) withKept(r *loaded) *loaded {
 		kept[i] = keeper.Kept(r.Points)
 	}
 
+	return s.applyKept(r, unnamed, kept)
+}
+
+// applyKept merges the names read by withKept with any that arrived
+// during the lookup.
+func (s *Server) applyKept(r *loaded, unnamed []*naming, kept [][]route.Name) *loaded {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -226,9 +232,59 @@ func (s *Server) withKept(r *loaded) *loaded {
 		}
 	}
 
-	s.src.route = withNames(s.src.route, s.namesLocked(r.ID))
+	// A save during the lookup can keep the same route ID while changing
+	// the form's loads or departure time. Keep the requested snapshot.
+	names := s.namesLocked(r.ID)
+	named := withNames(r, names)
 
-	return s.src.route
+	if s.src.route == r {
+		s.src.route = named
+	} else {
+		s.src.route = withNames(s.src.route, names)
+	}
+
+	return named
+}
+
+// withKeptOf is r, a route of the file read, with the names the namers
+// have kept for it, for a form of it, see formRoute: withKept's for the
+// route served, else those the Peekers give its points, each point's of
+// the first that names it, as namesLocked has them. The namers name only
+// the route served, see NameRoutes: a form of another, e.g. to plan the
+// file's second flight before the first, gets the codes kept, as the
+// route served does at first, but without what a Keeper does for a route
+// about to be served, e.g. letting go of the other countries' items or
+// logging the names. r is a copy then, nor kept: the route served stays
+// as it was.
+func (s *Server) withKeptOf(r *loaded) *loaded {
+	s.mu.Lock()
+
+	served := s.src.route != nil && s.src.route.ID == r.ID
+
+	var peekers []route.Peeker
+
+	for _, n := range s.namings {
+		if peeker, ok := n.namer.(route.Peeker); ok {
+			peekers = append(peekers, peeker)
+		}
+	}
+
+	s.mu.Unlock()
+
+	if served {
+		return s.withKept(r)
+	}
+
+	if len(peekers) == 0 {
+		return r
+	}
+
+	kept := make([][]route.Name, 0, len(peekers))
+	for _, peeker := range peekers {
+		kept = append(kept, peeker.Peek(r.Points))
+	}
+
+	return withNames(r, firstNames(kept))
 }
 
 // namedLocked reports whether every namer answered for the route of ID
@@ -247,18 +303,28 @@ func (s *Server) namedLocked(id string) bool {
 // namesLocked are the names of the route of ID id, of the namers that
 // named it, each point's of the first that names it; with mu held.
 func (s *Server) namesLocked(id string) []route.Name {
-	var names []route.Name
+	var lists [][]route.Name
 
 	for _, n := range s.namings {
-		if n.named.id != id {
-			continue
+		if n.named.id == id {
+			lists = append(lists, n.named.names)
 		}
+	}
 
-		for len(names) < len(n.named.names) {
+	return firstNames(lists)
+}
+
+// firstNames are the names of a route's points of lists, the namers',
+// each point's of the first list that names it, see namesLocked.
+func firstNames(lists [][]route.Name) []route.Name {
+	var names []route.Name
+
+	for _, list := range lists {
+		for len(names) < len(list) {
 			names = append(names, route.Name{})
 		}
 
-		for i, name := range n.named.names {
+		for i, name := range list {
 			fix := names[i]
 
 			if names[i].Name == "" {

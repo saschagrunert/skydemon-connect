@@ -6,26 +6,111 @@
   class FileOpener {
     constructor() {
       // canFile: a route to open them with; status says what happened
-      // when one was opened with the route of id. opening holds the
-      // requests to open one running, by their URL.
+      // when one was opened. id identifies both the route handed out and
+      // the save its other routes belong to. opening holds pending requests
+      // by URL and id.
       this.canFile = sdk.Subject.create(false);
       this.status = sdk.Subject.create("");
       this.id = null;
       this.opening = new Map();
+      // routes are those of the route's file they can be filled in with,
+      // see formRoutesOf, none for a file of one, and picked the number
+      // of the one they open with, the route handed out, served, until
+      // the pilot picks another, chosen, null for none: see pick. file
+      // tells the file they are of, see fileKey.
+      /** @type {Subject<ServerFormRoute[]>} */
+      this.routes = sdk.Subject.create([]);
+      this.picked = sdk.Subject.create(0);
+      this.served = 0;
+      /** @type {number | null} */
+      this.chosen = null;
+      this.routesKey = "";
+      this.file = "";
+      this.revision = "";
     }
 
     /**
      * Takes in the newest route, null without: what VATSIM's form or
-     * SimBrief did is of the route it opened with.
+     * SimBrief did is of the route it opened with. A route picked stays
+     * while its file stays, see fileKey, also as another of it is handed
+     * out, e.g. after a landing; a file saved anew, or another, picks
+     * none, so that the route handed out opens.
      * @param {ServerRoute | null} route
      */
     takeIn(route) {
       this.canFile.set(!!route);
-      const id = route ? route.id : null;
+      const routes = route ? formRoutesOf(route.formRoutes) : [];
+      this.revision = route ? textOf(route.formRevision) : "";
+      const file = route ? fileKey(route, routes) : "";
+      // A save can change only the flight picked for a form. The ID
+      // of the route handed out then stays the same.
+      const id = route ? route.id + ":" + file : null;
       if (id !== this.id) {
         this.id = id;
         this.status.set("");
       }
+      const key = JSON.stringify(routes);
+      if (key !== this.routesKey) {
+        this.routesKey = key;
+        this.routes.set(routes);
+      }
+      if (file !== this.file) {
+        this.file = file;
+        this.chosen = null;
+      }
+      this.served = route ? route.routeNumber : 0;
+      this.showPicked();
+    }
+
+    /**
+     * Picks the route numbered number of those the forms can be filled in
+     * with, see routes, for the next tap on File on VATSIM or Plan in
+     * SimBrief; one the file hasn't, nothing. The route handed out picks
+     * none: they follow it then, as it changes, e.g. after a landing.
+     */
+    pick(number) {
+      if (this.routes.get().some((r) => r.number === number)) {
+        this.chosen = number === this.served ? null : number;
+        this.showPicked();
+      }
+    }
+
+    /** Sets picked: see the constructor. */
+    showPicked() {
+      const routes = this.routes.get();
+      this.picked.set(
+        routes.length === 0
+          ? 0
+          : this.chosen !== null
+            ? this.chosen
+            : this.served,
+      );
+    }
+
+    /**
+     * Send the highlighted route with its file revision, even when
+     * following the aircraft. A landing between polls mustn't open a
+     * different route from the one named in the status.
+     */
+    forPicked(url, name) {
+      const number = this.picked.get();
+      if (number > 0 && number <= MAX_ROUTE && this.revision) {
+        url +=
+          "?" +
+          ROUTE_PARAM +
+          "=" +
+          number +
+          "&" +
+          REVISION_PARAM +
+          "=" +
+          queryValue(this.revision);
+      } else if (this.chosen !== null) {
+        url += "?" + ROUTE_PARAM + "=" + this.chosen;
+      }
+      return {
+        url,
+        name: number > 0 ? name + ", route " + number : name,
+      };
     }
 
     /**
@@ -57,11 +142,13 @@
     /**
      * Asks SkyDemonConnect, at url, to open name's page in the PC's
      * browser, and says what happened in status, by name, then what
-     * the pilot does there. A tap while it asks for the same route asks
-     * nothing more; one for a newer route asks, its answer saying what
-     * happened, e.g. that the page is being opened.
+     * the pilot does there, of the route picked, see forPicked. A tap
+     * while it asks for the same route asks nothing more; one for a newer
+     * route, or another picked, asks, its answer saying what happened,
+     * e.g. that the page is being opened.
      */
-    openOnPc(url, name, then) {
+    openOnPc(form, what, then) {
+      const { url, name } = this.forPicked(form, what);
       const key = url + " " + this.id;
       const running = this.opening.get(key);
       if (running) {
@@ -119,4 +206,46 @@
         );
       }
     }
+  }
+
+  /**
+   * What tells the file of route, of routes, as formRoutesOf has them,
+   * from another, also from itself saved anew. Older servers have only
+   * the save time. Keep the pick as airport names arrive, but reset it
+   * when the set of available routes changes.
+   * @param {ServerRoute} route
+   * @param {ServerFormRoute[]} routes
+   */
+  function fileKey(route, routes) {
+    const revision = textOf(route.formRevision) || route.savedAt;
+    return revision + ":" + routes.map((r) => r.number).join(",");
+  }
+
+  /**
+   * v, an answer's routes of its file for the forms, see FileOpener, as
+   * { number, name }, those of a whole number from 1 to MAX_ROUTE, each
+   * once, with a name, "" for none: none for fewer than two, or for v
+   * that isn't a list, e.g. from an older SkyDemonConnect, which sends
+   * none.
+   * @param {unknown} v
+   * @returns {ServerFormRoute[]}
+   */
+  function formRoutesOf(v) {
+    if (!Array.isArray(v)) {
+      return [];
+    }
+    /** @type {ServerFormRoute[]} */
+    const out = [];
+    for (const r of v) {
+      const number = r && typeof r === "object" ? r.number : null;
+      if (
+        Number.isInteger(number) &&
+        number >= 1 &&
+        number <= MAX_ROUTE &&
+        !out.some((o) => o.number === number)
+      ) {
+        out.push({ number, name: textOf(r.name) });
+      }
+    }
+    return out.length > 1 ? out : [];
   }

@@ -233,7 +233,14 @@ func TestNamesLog(t *testing.T) {
 		{Lat: 50, Lon: 11, Type: "RadioAid"},
 	}
 
+	// Peek, for a route not about to be served, logs nothing, and leaves
+	// the lines logged last as they were.
+	if names := n.Peek(points); names[1].Ident != "TESTA" || out.String() != "" {
+		t.Errorf("peeked %+v, logged %q", names, out.String())
+	}
+
 	n.Kept(points)
+	n.Peek(points[:2])
 	n.Names(t.Context(), t.Context(), points)
 
 	want := `route: point 2 (ReportingPoint) is the sim's waypoint "TESTA" (LO), 12 m away

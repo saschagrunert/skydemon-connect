@@ -217,6 +217,91 @@ func TestMenuVATSIM(t *testing.T) {
 	}
 }
 
+// Of a file of several routes, File on VATSIM and Plan in SimBrief are
+// submenus of them, one item for each, the route handed out marked, one
+// without a name by its number alone; of one, plain items as before;
+// greyed out, as before, whatever the routes.
+func TestMenuRoutes(t *testing.T) {
+	t.Parallel()
+
+	two := []FormRoute{
+		{Number: 1, Name: "EDMK-EDNV", Now: true},
+		{Number: 2, Name: "EDNV-EDMK"},
+		{Number: 3},
+	}
+
+	items := menu(&menuState{routes: two})
+
+	i := slices.IndexFunc(items, func(m menuItem) bool { return m.text == vatsimRoutesText })
+	if i < 0 || i+1 >= len(items) || items[i].id != 0 || items[i].sub == nil ||
+		items[i+1].text != simbriefRoutesText || items[i+1].sub == nil {
+		t.Fatalf("menu %+v", items)
+	}
+
+	for _, tc := range []struct {
+		item menuItem
+		base int
+	}{{items[i], idVATSIMRoute}, {items[i+1], idSimBriefRoute}} {
+		want := []menuItem{
+			{text: "Route 1: EDMK-EDNV (handed out)", id: tc.base + 1},
+			{text: "Route 2: EDNV-EDMK", id: tc.base + 2},
+			{text: "Route 3", id: tc.base + 3},
+		}
+		if !slices.Equal(tc.item.sub.items, want) {
+			t.Errorf("%s: %+v, want %+v", tc.item.text, tc.item.sub.items, want)
+		}
+	}
+
+	// One route, as without: plain items.
+	for _, routes := range [][]FormRoute{nil, two[:1]} {
+		items := menu(&menuState{routes: routes})
+		if !slices.Contains(items, menuItem{text: vatsimText, id: idVATSIM}) ||
+			!slices.Contains(items, menuItem{text: simbriefText, id: idSimBrief}) {
+			t.Errorf("%d routes: menu %+v", len(routes), items)
+		}
+	}
+
+	// Greyed out, each says why, without a submenu.
+	items = menu(&menuState{routes: two, noVATSIM: routesOffText, noSimBrief: routesOffText})
+	if !slices.Contains(items, menuItem{text: "File on VATSIM (SkyDemon routes are off)"}) ||
+		!slices.Contains(items, menuItem{text: "Plan in SimBrief (SkyDemon routes are off)"}) {
+		t.Errorf("greyed out: menu %+v", items)
+	}
+
+	// A number no item's ID holds is left out.
+	sub := routeItems(
+		idVATSIMRoute,
+		[]FormRoute{{Number: 0}, {Number: maxMenuRoute + 1}, {Number: 2}},
+	)
+	if !slices.Equal(sub.items, []menuItem{{text: "Route 2", id: idVATSIMRoute + 2}}) {
+		t.Errorf("items %+v", sub.items)
+	}
+}
+
+// The command of a route's item is its form and number; any other none.
+func TestRouteCommand(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		cmd, base, number int
+		ok                bool
+	}{
+		{idVATSIMRoute + 1, idVATSIMRoute, 1, true},
+		{idVATSIMRoute + maxMenuRoute, idVATSIMRoute, maxMenuRoute, true},
+		{idSimBriefRoute + 2, idSimBriefRoute, 2, true},
+		{idVATSIMRoute, 0, 0, false},
+		{idSimBriefRoute, 0, 0, false},
+		{idSimBriefRoute + maxMenuRoute + 1, 0, 0, false},
+		{idVATSIM, 0, 0, false},
+		{idQuit, 0, 0, false},
+	} {
+		base, number, ok := routeCommand(tc.cmd)
+		if base != tc.base || number != tc.number || ok != tc.ok {
+			t.Errorf("%d: %d, %d, %v", tc.cmd, base, number, ok)
+		}
+	}
+}
+
 // Import latest SimBrief plan comes right after Plan in SimBrief, and
 // Check SimBrief now after it, also with -no-route, as they only need
 // SkyDemon's routes folder; without the app's import, or its watch, each

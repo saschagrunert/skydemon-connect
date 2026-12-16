@@ -137,8 +137,11 @@ type running struct {
 	destinations func() []string
 	// vatsim opens VATSIM's flight plan form for the newest route, for the
 	// tray, which gets what to tell instead, and simbrief SimBrief's
-	// dispatch page; nil with -no-route.
-	vatsim, simbrief func(report func(text string, isErr bool))
+	// dispatch page, of the route of the newest file the tray names, 0
+	// for the route handed out; nil with -no-route. formRoutes are the
+	// routes the tray names, see serverLink.formRoutes.
+	vatsim, simbrief func(route int, revision string, report func(text string, isErr bool))
+	formRoutes       func() ([]tray.FormRoute, string)
 	// msfsPlan saves the newest route as a flight plan for MSFS's World
 	// Map, for the tray, which gets what to tell, and the folder once
 	// saved; nil with -no-route.
@@ -388,6 +391,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		destinations: destinationsOf(outs, f, c),
 		vatsim:       links.server.forTray(vatsimTray(), c.noRoute),
 		simbrief:     links.server.forTray(simbriefTray(), c.noRoute),
+		formRoutes:   links.server.formRoutes,
 		msfsPlan:     links.server.planForTray(msfsPlansDir, c.noRoute),
 		routeStatus:  routeStatus(links.server, links.gtn, links.problems),
 

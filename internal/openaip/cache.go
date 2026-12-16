@@ -107,6 +107,38 @@ func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
 	return f.items, diskcache.Fresh(f.fetched, c.now(), freshFor), true
 }
 
+// Peek is endpoint's items in a country as kept, as Get, but read from its
+// file without keeping them read, and without forgetting those read: for
+// a route that isn't about to be served, see Namer.Peek.
+func (c *Cache) Peek(endpoint Endpoint, country string) []Item {
+	if !c.files.Keeps() || !places.IsCountry(country) {
+		return nil
+	}
+
+	key := need{ep: endpoint, country: country}
+
+	defer c.loads.Lock(key)()
+
+	path := c.path(endpoint, country)
+	info, err := os.Stat(path)
+
+	c.mu.Lock()
+	f, ok := c.read[key]
+	c.mu.Unlock()
+
+	if ok && f.of(info, err) {
+		return f.items
+	}
+
+	if err != nil {
+		return nil
+	}
+
+	items, _, _ := c.load(path)
+
+	return items
+}
+
 // Put keeps endpoint's items in a country, as fetched now. Items it
 // can't write, e.g. to a full disk, it keeps in memory while the file
 // stays as it was, or none, see retain: they aren't fetched again for

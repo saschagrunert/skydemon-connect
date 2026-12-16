@@ -1085,6 +1085,14 @@
     }
 
     /**
+     * Picks the route of the file numbered number for VATSIM's form and
+     * SimBrief's page: see FileOpener.pick.
+     */
+    pickFileRoute(number) {
+      this.files.pick(number);
+    }
+
+    /**
      * Makes a SkyDemon aircraft of the sim's on the PC: see
      * AircraftCreator.
      */

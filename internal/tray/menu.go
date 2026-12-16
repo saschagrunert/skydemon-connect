@@ -22,6 +22,12 @@ func (t *tray) showMenu() {
 		state.routeStatus = t.opts.RouteStatus()
 	}
 
+	var revision string
+
+	if t.opts.FormRoutes != nil {
+		state.routes, revision = t.opts.FormRoutes()
+	}
+
 	if t.opts.VATSIM == nil {
 		state.noVATSIM = routesOffText
 	}
@@ -52,7 +58,7 @@ func (t *tray) showMenu() {
 	// The tray may have quit meanwhile, e.g. with MSFS: a command picked
 	// as the menu closed isn't run then.
 	if !t.quitting {
-		t.command(cmd)
+		t.menuCommand(cmd, revision)
 	}
 
 	// A note that came while the menu was open, unless the command
@@ -60,16 +66,29 @@ func (t *tray) showMenu() {
 	t.showHeld()
 }
 
-// command runs the menu's command cmd, none for another, e.g. 0 of a menu
-// closed.
+// menuCommand uses the revision shown when the menu opened, even if a
+// background refresh has since found a newer file.
+func (t *tray) menuCommand(cmd int, revision string) {
+	base, number, ok := routeCommand(cmd)
+	switch {
+	case !ok:
+		t.command(cmd)
+	case base == idVATSIMRoute:
+		t.fileOnVATSIM(number, revision)
+	default:
+		t.planInSimBrief(number, revision)
+	}
+}
+
+// command runs a command outside the route submenus.
 func (t *tray) command(cmd int) {
 	run := map[int]func(){
 		idSettings: t.openSettings,
 		idCheck:    t.checkUpdates,
 		idLog:      t.openLog,
 		idHelp:     t.openHelp,
-		idVATSIM:   t.fileOnVATSIM,
-		idSimBrief: t.planInSimBrief,
+		idVATSIM:   func() { t.fileOnVATSIM(0, "") },
+		idSimBrief: func() { t.planInSimBrief(0, "") },
 		idImport:   t.importFromSimBrief,
 		idLook:     t.checkSimBrief,
 		idMSFSPlan: t.saveForMSFS,
@@ -159,18 +178,20 @@ func (t *tray) openHelp() {
 }
 
 // fileOnVATSIM opens VATSIM's flight plan form, filled in with the newest
-// route, in the default browser, in the background.
-func (t *tray) fileOnVATSIM() {
+// route, or that of the newest file numbered route, 0 for none, in the
+// default browser, in the background.
+func (t *tray) fileOnVATSIM(route int, revision string) {
 	if t.opts.VATSIM != nil {
-		t.opts.VATSIM(t.report)
+		t.opts.VATSIM(route, revision, t.report)
 	}
 }
 
 // planInSimBrief opens SimBrief's dispatch page, filled in with the
-// newest route, in the default browser, in the background.
-func (t *tray) planInSimBrief() {
+// newest route, or that numbered route, as fileOnVATSIM, in the default
+// browser, in the background.
+func (t *tray) planInSimBrief(route int, revision string) {
 	if t.opts.SimBrief != nil {
-		t.opts.SimBrief(t.report)
+		t.opts.SimBrief(route, revision, t.report)
 	}
 }
 

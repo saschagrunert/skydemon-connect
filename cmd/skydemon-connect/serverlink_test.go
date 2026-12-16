@@ -52,14 +52,18 @@ func TestVATSIMForm(t *testing.T) {
 
 	f := vatsimTray()
 
-	if got, isErr := v.fileNow(&f); got != formsReadyText || isErr {
+	if got, isErr := v.fileNow(&f, 0, ""); got != formsReadyText || isErr {
 		t.Errorf("not ready: %q", got)
 	}
 
 	dir := t.TempDir()
 	serveForms(v, &routeserver.Config{Dir: dir, Log: log.New(&testutil.Buffer{}, "", 0)})
 
-	if got, isErr := v.fileNow(&f); got != "No flight plan for VATSIM: no route saved yet." ||
+	if got, isErr := v.fileNow(
+		&f,
+		0,
+		"",
+	); got != "No flight plan for VATSIM: no route saved yet." ||
 		!isErr {
 		t.Errorf("no route: %q", got)
 	}
@@ -77,17 +81,17 @@ func TestVATSIMForm(t *testing.T) {
 	v.airports.set([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
 
 	failed := "Couldn't open VATSIM's flight plan form in the browser."
-	if got, isErr := v.fileNow(&f); got != failed || !isErr || len(opened) != 1 ||
+	if got, isErr := v.fileNow(&f, 0, ""); got != failed || !isErr || len(opened) != 1 ||
 		!strings.Contains(opened[0], "%0A-LIPU") {
 		t.Errorf("no browser: %q, opened %q", got, opened)
 	}
 
 	// Opened, then just opened, by the EFB or here: the tray says so.
-	if got, _ := v.fileNow(&f); got != "" || len(opened) != 2 {
+	if got, _ := v.fileNow(&f, 0, ""); got != "" || len(opened) != 2 {
 		t.Errorf("opened: %q", got)
 	}
 
-	if got, isErr := v.fileNow(&f); got != f.justText() || isErr || len(opened) != 2 ||
+	if got, isErr := v.fileNow(&f, 0, ""); got != f.justText() || isErr || len(opened) != 2 ||
 		!strings.HasPrefix(got, "VATSIM's flight plan form was opened a moment ago") {
 		t.Errorf("just opened: %q", got)
 	}
@@ -96,7 +100,7 @@ func TestVATSIMForm(t *testing.T) {
 	none := testLink(testutil.Log(t))
 	none.servesOff("")
 
-	got, isErr := none.fileNow(&f)
+	got, isErr := none.fileNow(&f, 0, "")
 	if got != "No flight plan for VATSIM: SkyDemon's Routes folder not found." || !isErr {
 		t.Errorf("no routes: %q", got)
 	}
@@ -129,7 +133,11 @@ func TestSimBriefForm(t *testing.T) {
 	dir := t.TempDir()
 	serveForms(v, &routeserver.Config{Dir: dir, Log: log.New(&testutil.Buffer{}, "", 0)})
 
-	if got, isErr := v.fileNow(&f); got != "No plan for SimBrief: no route saved yet." || !isErr {
+	if got, isErr := v.fileNow(
+		&f,
+		0, "",
+	); got != "No plan for SimBrief: no route saved yet." ||
+		!isErr {
 		t.Errorf("no route: %q", got)
 	}
 
@@ -148,30 +156,40 @@ func TestSimBriefForm(t *testing.T) {
 
 	v.airports.set([]position.Airport{{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478}})
 
-	got, isErr := v.fileNow(&f)
+	got, isErr := v.fileNow(&f, 0, "")
 	if got != "Couldn't open SimBrief's dispatch page in the browser." || !isErr ||
 		len(opened) != 1 || !strings.HasPrefix(opened[0], fill.SimBriefURL+"?orig=LIPU&") {
 		t.Errorf("no browser: %q, opened %q", got, opened)
 	}
 
-	if got, _ := v.fileNow(&f); got != "" || len(opened) != 2 {
+	if got, _ := v.fileNow(&f, 0, ""); got != "" || len(opened) != 2 {
 		t.Errorf("opened: %q", got)
 	}
 
-	if got, isErr := v.fileNow(&f); got != "SimBrief's dispatch page was opened a moment ago,"+
-		" from the EFB or here. If it didn't come up, try again in a few seconds." || isErr {
+	if got, isErr := v.fileNow(
+		&f,
+		0,
+		"",
+	); got != "SimBrief's dispatch page was opened a moment ago,"+
+		" from the EFB or here. If it didn't come up, try again in a few seconds." ||
+		isErr {
 		t.Errorf("just opened: %q", got)
 	}
 
-	if got, isErr := v.fileNow(&file); !strings.HasPrefix(got, "No flight plan for VATSIM: ") ||
-		!strings.Contains(got, "registration") || !isErr || len(opened) != 2 {
+	if got, isErr := v.fileNow(
+		&file,
+		0,
+		"",
+	); !strings.HasPrefix(got, "No flight plan for VATSIM: ") ||
+		!strings.Contains(got, "registration") || !isErr ||
+		len(opened) != 2 {
 		t.Errorf("VATSIM without a registration: %q", got)
 	}
 
 	none := testLink(testutil.Log(t))
 	none.servesOff("")
 
-	got, isErr = none.fileNow(&f)
+	got, isErr = none.fileNow(&f, 0, "")
 	if got != "No plan for SimBrief: SkyDemon's Routes folder not found." || !isErr {
 		t.Errorf("no routes: %q", got)
 	}
@@ -404,14 +422,14 @@ func TestVATSIMFormClose(t *testing.T) {
 
 		f := vatsimTray()
 
-		v.forTray(f, false)(report)
+		v.forTray(f, false)(0, "", report)
 		v.close()
 
 		if len(told) != 1 || <-told != formsReadyText {
 			t.Error("closed before the form was done")
 		}
 
-		v.forTray(f, false)(report)
+		v.forTray(f, false)(0, "", report)
 		synctest.Wait()
 
 		if len(told) != 0 {
@@ -428,7 +446,7 @@ func TestFormForTray(t *testing.T) {
 	v := testLink(testutil.Log(t))
 	told := make(chan string, 1)
 
-	v.forTray(simbriefTray(), false)(func(text string, _ bool) { told <- text })
+	v.forTray(simbriefTray(), false)(0, "", func(text string, _ bool) { told <- text })
 
 	if got := <-told; got != formsReadyText {
 		t.Errorf("told %q", got)
@@ -462,9 +480,9 @@ func TestFileNowTexts(t *testing.T) {
 		{routeserver.ErrNotOpened, f.failedText(), true},
 		{errTestNoAerodrome, "No flight plan for VATSIM: the route starts at no aerodrome.", true},
 	} {
-		f.open = func(*routeserver.Server, string) error { return tc.err }
+		f.open = func(*routeserver.Server, string, int, string) error { return tc.err }
 
-		if got, isErr := v.fileNow(&f); got != tc.want || isErr != tc.isErr {
+		if got, isErr := v.fileNow(&f, 0, ""); got != tc.want || isErr != tc.isErr {
 			t.Errorf("%v: %q, %v; want %q, %v", tc.err, got, isErr, tc.want, tc.isErr)
 		}
 	}
@@ -476,7 +494,7 @@ func TestFileNowTexts(t *testing.T) {
 	// Without SkyDemon's folder, the routes never come.
 	none := testLink(l)
 	none.servesOff("")
-	_, _ = none.fileNow(&f)
+	_, _ = none.fileNow(&f, 0, "")
 
 	if !strings.HasSuffix(out.String(),
 		"route: No flight plan for VATSIM: SkyDemon's Routes folder not found\n") {
@@ -559,6 +577,81 @@ func TestRouteStatus(t *testing.T) {
 
 	if got := status(); len(got) != 2 {
 		t.Errorf("port free again: %q", got)
+	}
+}
+
+// The tray's forms of a file of several: its routes, by the sim's
+// airports, the one handed out told; one picked opens that route's form,
+// one the file hasn't says why. None before the route server runs.
+func TestFormRoutesForTray(t *testing.T) {
+	t.Parallel()
+
+	var opened []string
+
+	v := testLink(testutil.Log(t))
+	v.open = func(u string) error {
+		opened = append(opened, u)
+
+		return nil
+	}
+
+	if got, _ := v.formRoutes(); len(got) != 0 {
+		t.Errorf("before the server: %+v", got)
+	}
+
+	dir := t.TempDir()
+	testutil.CopyFile(t, "../../internal/flightplan/testdata/Kamenz - Rothenburg.flightplan",
+		filepath.Join(dir, "Kamenz - Rothenburg.flightplan"), time.Now().Add(-time.Minute))
+	v.airports.set([]position.Airport{
+		{Ident: "EDXK", Lat: 51 + 17.0/60 + 48.0/3600, Lon: 14 + 7.0/60 + 42.0/3600},
+		{Ident: "EDXB", Lat: 51 + 11.0/60 + 36.0/3600, Lon: 14 + 31.0/60 + 12.0/3600},
+	})
+	serveForms(v, &routeserver.Config{Dir: dir, Log: log.New(&testutil.Buffer{}, "", 0)})
+
+	// The tray's item of route 2 opens it in the background, telling
+	// nothing; it is done once the work is closed.
+	var told []string
+
+	f := simbriefTray()
+	v.forTray(f, false)(2, "", func(text string, _ bool) { told = append(told, text) })
+	v.work.Close()
+
+	if len(told) != 0 || len(opened) != 1 || !strings.Contains(opened[0], "orig=EDXB") {
+		t.Errorf("route 2: told %q, opened %q", told, opened)
+	}
+
+	want := []tray.FormRoute{
+		{Number: 1, Name: "EDXK-EDXB", Now: true}, {Number: 2}, {Number: 3},
+	}
+	got, revision := v.formRoutes()
+
+	if revision == "" || !slices.Equal(got, want) {
+		t.Errorf("routes %+v, want %+v", got, want)
+	}
+
+	// Another route opens at once, here as from the tray's work.
+	if got, isErr := v.fileNow(&f, 1, revision); got != "" || isErr || len(opened) != 2 ||
+		!strings.Contains(opened[1], "orig=EDXK") {
+		t.Errorf("route 1: %q, opened %q", got, opened)
+	}
+
+	if got, isErr := v.fileNow(
+		&f,
+		5,
+		revision,
+	); got != "No plan for SimBrief: route 5: not in the file "+
+		"saved last, of 3 routes." ||
+		!isErr {
+		t.Errorf("route 5: %q", got)
+	}
+
+	// The menu stays open while a new save replaces its routes.
+	testutil.CopyFile(t, "../../internal/flightplan/testdata/Kamenz - Rothenburg.flightplan",
+		filepath.Join(dir, "New.flightplan"), time.Now())
+
+	if text, isErr := v.fileNow(&f, 2, revision); !isErr || len(opened) != 2 ||
+		text != "No plan for SimBrief: the route file changed, pick the route again." {
+		t.Errorf("stale menu: %q, opened %q", text, opened)
 	}
 }
 

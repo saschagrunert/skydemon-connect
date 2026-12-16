@@ -437,6 +437,13 @@
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
   const SIMBRIEF_URL = "http://127.0.0.1:49080/simbrief";
   const FILE_HEADER = "Skydemonconnect-File";
+  // ROUTE_PARAM, in such a POST, names the route of a file of several the
+  // form is filled in with, by its number from 1, see FileOpener.pick:
+  // without it, the route SkyDemonConnect hands out. MAX_ROUTE is the
+  // highest it takes. REVISION_PARAM identifies the save the pilot saw.
+  const ROUTE_PARAM = "route";
+  const REVISION_PARAM = "revision";
+  const MAX_ROUTE = 999;
   // A POST there, with the header and the sim's aircraft as JSON, makes a
   // SkyDemon aircraft of it on the PC.
   const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
@@ -2754,6 +2761,8 @@
     "simFlight",
     "gdl90Weather",
     "alternates",
+    "formRoutes",
+    "formRevision",
     "version",
   ];
 
@@ -12940,26 +12949,111 @@
   class FileOpener {
     constructor() {
       // canFile: a route to open them with; status says what happened
-      // when one was opened with the route of id. opening holds the
-      // requests to open one running, by their URL.
+      // when one was opened. id identifies both the route handed out and
+      // the save its other routes belong to. opening holds pending requests
+      // by URL and id.
       this.canFile = sdk.Subject.create(false);
       this.status = sdk.Subject.create("");
       this.id = null;
       this.opening = new Map();
+      // routes are those of the route's file they can be filled in with,
+      // see formRoutesOf, none for a file of one, and picked the number
+      // of the one they open with, the route handed out, served, until
+      // the pilot picks another, chosen, null for none: see pick. file
+      // tells the file they are of, see fileKey.
+      /** @type {Subject<ServerFormRoute[]>} */
+      this.routes = sdk.Subject.create([]);
+      this.picked = sdk.Subject.create(0);
+      this.served = 0;
+      /** @type {number | null} */
+      this.chosen = null;
+      this.routesKey = "";
+      this.file = "";
+      this.revision = "";
     }
 
     /**
      * Takes in the newest route, null without: what VATSIM's form or
-     * SimBrief did is of the route it opened with.
+     * SimBrief did is of the route it opened with. A route picked stays
+     * while its file stays, see fileKey, also as another of it is handed
+     * out, e.g. after a landing; a file saved anew, or another, picks
+     * none, so that the route handed out opens.
      * @param {ServerRoute | null} route
      */
     takeIn(route) {
       this.canFile.set(!!route);
-      const id = route ? route.id : null;
+      const routes = route ? formRoutesOf(route.formRoutes) : [];
+      this.revision = route ? textOf(route.formRevision) : "";
+      const file = route ? fileKey(route, routes) : "";
+      // A save can change only the flight picked for a form. The ID
+      // of the route handed out then stays the same.
+      const id = route ? route.id + ":" + file : null;
       if (id !== this.id) {
         this.id = id;
         this.status.set("");
       }
+      const key = JSON.stringify(routes);
+      if (key !== this.routesKey) {
+        this.routesKey = key;
+        this.routes.set(routes);
+      }
+      if (file !== this.file) {
+        this.file = file;
+        this.chosen = null;
+      }
+      this.served = route ? route.routeNumber : 0;
+      this.showPicked();
+    }
+
+    /**
+     * Picks the route numbered number of those the forms can be filled in
+     * with, see routes, for the next tap on File on VATSIM or Plan in
+     * SimBrief; one the file hasn't, nothing. The route handed out picks
+     * none: they follow it then, as it changes, e.g. after a landing.
+     */
+    pick(number) {
+      if (this.routes.get().some((r) => r.number === number)) {
+        this.chosen = number === this.served ? null : number;
+        this.showPicked();
+      }
+    }
+
+    /** Sets picked: see the constructor. */
+    showPicked() {
+      const routes = this.routes.get();
+      this.picked.set(
+        routes.length === 0
+          ? 0
+          : this.chosen !== null
+            ? this.chosen
+            : this.served,
+      );
+    }
+
+    /**
+     * Send the highlighted route with its file revision, even when
+     * following the aircraft. A landing between polls mustn't open a
+     * different route from the one named in the status.
+     */
+    forPicked(url, name) {
+      const number = this.picked.get();
+      if (number > 0 && number <= MAX_ROUTE && this.revision) {
+        url +=
+          "?" +
+          ROUTE_PARAM +
+          "=" +
+          number +
+          "&" +
+          REVISION_PARAM +
+          "=" +
+          queryValue(this.revision);
+      } else if (this.chosen !== null) {
+        url += "?" + ROUTE_PARAM + "=" + this.chosen;
+      }
+      return {
+        url,
+        name: number > 0 ? name + ", route " + number : name,
+      };
     }
 
     /**
@@ -12991,11 +13085,13 @@
     /**
      * Asks SkyDemonConnect, at url, to open name's page in the PC's
      * browser, and says what happened in status, by name, then what
-     * the pilot does there. A tap while it asks for the same route asks
-     * nothing more; one for a newer route asks, its answer saying what
-     * happened, e.g. that the page is being opened.
+     * the pilot does there, of the route picked, see forPicked. A tap
+     * while it asks for the same route asks nothing more; one for a newer
+     * route, or another picked, asks, its answer saying what happened,
+     * e.g. that the page is being opened.
      */
-    openOnPc(url, name, then) {
+    openOnPc(form, what, then) {
+      const { url, name } = this.forPicked(form, what);
       const key = url + " " + this.id;
       const running = this.opening.get(key);
       if (running) {
@@ -13053,6 +13149,48 @@
         );
       }
     }
+  }
+
+  /**
+   * What tells the file of route, of routes, as formRoutesOf has them,
+   * from another, also from itself saved anew. Older servers have only
+   * the save time. Keep the pick as airport names arrive, but reset it
+   * when the set of available routes changes.
+   * @param {ServerRoute} route
+   * @param {ServerFormRoute[]} routes
+   */
+  function fileKey(route, routes) {
+    const revision = textOf(route.formRevision) || route.savedAt;
+    return revision + ":" + routes.map((r) => r.number).join(",");
+  }
+
+  /**
+   * v, an answer's routes of its file for the forms, see FileOpener, as
+   * { number, name }, those of a whole number from 1 to MAX_ROUTE, each
+   * once, with a name, "" for none: none for fewer than two, or for v
+   * that isn't a list, e.g. from an older SkyDemonConnect, which sends
+   * none.
+   * @param {unknown} v
+   * @returns {ServerFormRoute[]}
+   */
+  function formRoutesOf(v) {
+    if (!Array.isArray(v)) {
+      return [];
+    }
+    /** @type {ServerFormRoute[]} */
+    const out = [];
+    for (const r of v) {
+      const number = r && typeof r === "object" ? r.number : null;
+      if (
+        Number.isInteger(number) &&
+        number >= 1 &&
+        number <= MAX_ROUTE &&
+        !out.some((o) => o.number === number)
+      ) {
+        out.push({ number, name: textOf(r.name) });
+      }
+    }
+    return out.length > 1 ? out : [];
   }
 
   // ---- Create SkyDemon aircraft ------------------------------------------
@@ -14762,10 +14900,14 @@
       this.loadStatus = this.loader.status;
       this.mass = this.loader.mass;
       // files opens VATSIM's form or SimBrief's page: canFile, whether
-      // there is a route to open them with, and fileStatus, what happened.
+      // there is a route to open them with, and fileStatus, what happened;
+      // of a file of several, fileRoutes are its routes they can be filled
+      // in with, and filePicked the number of the one they open with.
       this.files = new FileOpener();
       this.canFile = this.files.canFile;
       this.fileStatus = this.files.status;
+      this.fileRoutes = this.files.routes;
+      this.filePicked = this.files.picked;
       // creator makes a SkyDemon aircraft of the sim's on the PC: what
       // happened in createStatus, what it made in created.
       this.creator = new AircraftCreator();
@@ -17906,6 +18048,14 @@
     }
 
     /**
+     * Picks the route of the file numbered number for VATSIM's form and
+     * SimBrief's page: see FileOpener.pick.
+     */
+    pickFileRoute(number) {
+      this.files.pick(number);
+    }
+
+    /**
      * Makes a SkyDemon aircraft of the sim's on the PC: see
      * AircraftCreator.
      */
@@ -19312,6 +19462,53 @@
     );
   }
 
+  // The attribute of a button of fileRoutesHtml that tells its route.
+  const ROUTE_ATTR = "data-route";
+
+  /**
+   * The row of the routes of a file of several VATSIM's form and
+   * SimBrief's page can be filled in with, routes, as HTML: a button for
+   * each, e.g. "1 EDMK-EDNV", or "Route 2" without a name, its number in
+   * ROUTE_ATTR, the one picked, of that number, marked; "" for none.
+   * @param {ServerFormRoute[]} routes
+   * @param {number} picked
+   */
+  function fileRoutesHtml(routes, picked) {
+    return routes
+      .map(
+        (r) =>
+          '<div class="sdc-button sdc-route' +
+          (r.number === picked ? " sdc-picked" : "") +
+          '" ' +
+          ROUTE_ATTR +
+          '="' +
+          r.number +
+          '">' +
+          escapeHtml(r.name ? r.number + " " + r.name : "Route " + r.number) +
+          "</div>",
+      )
+      .join("");
+  }
+
+  /**
+   * The number of the route of the button of fileRoutesHtml el is, or is
+   * in, e.g. its text, null for none, e.g. the row between the buttons.
+   * @param {any} el
+   * @returns {number | null}
+   */
+  function tappedRoute(el) {
+    for (let at = el; at; at = at.parentNode) {
+      const n =
+        typeof at.getAttribute === "function"
+          ? Number(at.getAttribute(ROUTE_ATTR))
+          : 0;
+      if (Number.isInteger(n) && n >= 1) {
+        return n;
+      }
+    }
+    return null;
+  }
+
   /**
    * What SkyDemonConnect made of the sim's aircraft, r, aircraft.Result's
    * JSON, as HTML: where the file is, how it gets into SkyDemon, and what
@@ -19501,6 +19698,13 @@
     " box-sizing: border-box; }" +
     ".skydemon-connect .sdc-button { padding: 10px 28px; border-radius: 8px;" +
     " background: #0078c0; color: white; }" +
+    // The routes of a file of several for the forms, see fileRoutesHtml:
+    // smaller, outlined, the one picked filled lighter than a button, and
+    // bold, so that it isn't taken for one that opens something.
+    ".skydemon-connect .sdc-buttons .sdc-route { padding: 6px 14px;" +
+    " background: none; border: 2px solid #0078c0; }" +
+    ".skydemon-connect .sdc-buttons .sdc-route.sdc-picked {" +
+    " background: rgba(0, 120, 192, 0.35); font-weight: bold; }" +
     ".skydemon-connect table { border-collapse: collapse; }" +
     ".skydemon-connect td { padding: 4px 24px 4px 0; }" +
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +
@@ -19603,6 +19807,7 @@
   // The lines a part shows while it has nothing else to say.
   const IMPORT_HINT = "Your SimBrief user is set in the tray's Settings";
   const FILE_HINT = "Opens in the PC's browser";
+  const FILE_ROUTES_HINT = "Opens the route picked in the PC's browser";
   const SETUP_HINT =
     "At the route's start: fuel and payload, radios, heading, course and" +
     " altitude; without a route, the airport's QNH and radios";
@@ -19660,6 +19865,7 @@
         "buttons",
         "file",
         "plan",
+        "fileRoutes",
         "fileLine",
         "statusCard",
         "sendButtons",
@@ -19819,6 +20025,7 @@
             button("file", "File on VATSIM"),
             button("plan", "Plan in SimBrief"),
           ),
+          div("fileRoutes", "sdc-buttons"),
           div("fileLine", "sdc-dim"),
         ),
         div(
@@ -19878,6 +20085,12 @@
       tap("load", () => sender.loadNewest());
       tap("file", () => sender.fileOnVatsim());
       tap("plan", () => sender.planInSimBrief());
+      r.fileRoutes.instance.addEventListener("click", (e) => {
+        const number = tappedRoute(e && e.target);
+        if (number !== null) {
+          sender.pickFileRoute(number);
+        }
+      });
       tap("create", () => sender.createAircraft());
       tap("import", () => sender.importSimBrief());
       tap("replace", () => sender.answerSimBrief(true));
@@ -19927,6 +20140,8 @@
         sender.times.sub(times),
         sender.canFile.sub(plan),
         sender.fileStatus.sub(plan),
+        sender.fileRoutes.sub(plan),
+        sender.filePicked.sub(plan),
         sender.importStatus.sub(plan),
         sender.importQuestion.sub(plan),
         sender.setupSwitch.on.sub(tool),
@@ -20279,9 +20494,10 @@
      * The planning card: Import latest SimBrief plan with what it said,
      * else a hint, and the buttons that answer its question while it
      * asks one, in place of File on VATSIM's; File on VATSIM and Plan in
-     * SimBrief only when a route can open them, with what they said, else
-     * a hint, the line also once the route went, without a row left for
-     * the buttons.
+     * SimBrief only when a route can open them, of a file of several
+     * with a row of its routes below, to pick the one they open with,
+     * with what they said, else a hint, the line also once the route
+     * went, without a row left for the buttons.
      */
     showPlan() {
       const s = this.props.sender;
@@ -20295,10 +20511,18 @@
       this.shown("askButtons", asking);
       const can = s.canFile.get();
       const filed = s.fileStatus.get();
-      this.html("fileLine", filed ? escapeHtml(filed) : hint(FILE_HINT));
+      const routes = s.fileRoutes.get();
+      this.html(
+        "fileLine",
+        filed
+          ? escapeHtml(filed)
+          : hint(routes.length > 0 ? FILE_ROUTES_HINT : FILE_HINT),
+      );
       this.shown("fileLine", can || filed !== "");
+      this.html("fileRoutes", fileRoutesHtml(routes, s.filePicked.get()));
       // While the import asks, its buttons are the card's only row.
       this.shown("buttons", can && !asking);
+      this.shown("fileRoutes", can && !asking && routes.length > 0);
     }
 
     /**

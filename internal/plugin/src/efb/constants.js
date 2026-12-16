@@ -6,6 +6,13 @@
   const VATSIM_URL = "http://127.0.0.1:49080/vatsim";
   const SIMBRIEF_URL = "http://127.0.0.1:49080/simbrief";
   const FILE_HEADER = "Skydemonconnect-File";
+  // ROUTE_PARAM, in such a POST, names the route of a file of several the
+  // form is filled in with, by its number from 1, see FileOpener.pick:
+  // without it, the route SkyDemonConnect hands out. MAX_ROUTE is the
+  // highest it takes. REVISION_PARAM identifies the save the pilot saw.
+  const ROUTE_PARAM = "route";
+  const REVISION_PARAM = "revision";
+  const MAX_ROUTE = 999;
   // A POST there, with the header and the sim's aircraft as JSON, makes a
   // SkyDemon aircraft of it on the PC.
   const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
