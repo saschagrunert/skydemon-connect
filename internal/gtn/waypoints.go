@@ -183,10 +183,16 @@ func ours(b []byte) bool {
 	return true
 }
 
+// waypointsPath is where the user waypoints are.
+func (w *Writer) waypointsPath() string {
+	return filepath.Join(filepath.Dir(w.dir), WaypointsName)
+}
+
 // writeWaypoints writes the route's user waypoints, see UserWaypoints,
-// into the folder above the plan's, if they changed, or removes the file
-// for a route without, and reports whether the file is as it should be,
-// or one not SkyDemonConnect's was left alone. Without a whole list of
+// into the folder above the plan's, if they changed or the file is gone,
+// see unchangedWaypoints, or removes the file for a route without, and
+// reports whether the file is as it should be, or one not
+// SkyDemonConnect's was left alone. Without a whole list of
 // airports, a file of ours that holds them, and more at the route's
 // aerodromes only, is kept, see keeps, until a whole list came, also one
 // that gives the same. Each is logged. A failure is logged and tried
@@ -194,8 +200,10 @@ func ours(b []byte) bool {
 func (w *Writer) writeWaypoints() bool {
 	whole := position.IsWholeWorld(w.airports)
 
+	path := w.waypointsPath()
+
 	data := UserWaypoints(w.route, w.airports)
-	if w.waypointsSet && data == w.waypoints && (!w.waypointsKept || !whole) {
+	if w.unchangedWaypoints(path, data, whole) {
 		return true
 	}
 
@@ -205,8 +213,6 @@ func (w *Writer) writeWaypoints() bool {
 
 		return true
 	}
-
-	path := filepath.Join(filepath.Dir(w.dir), WaypointsName)
 
 	kept, err := w.placeWaypoints(path, data, whole)
 
@@ -227,6 +233,14 @@ func (w *Writer) writeWaypoints() bool {
 	w.logWaypoints(path, data, kept)
 
 	return true
+}
+
+// unchangedWaypoints reports whether the file of user waypoints at path
+// holds data, or is kept instead, and stays so, as unchanged does of the
+// plan.
+func (w *Writer) unchangedWaypoints(path, data string, whole bool) bool {
+	return w.waypointsSet && data == w.waypoints && (!w.waypointsKept || !whole) &&
+		(data == "" || !gone(path))
 }
 
 // logWaypoints logs the file of user waypoints at path: data written, or

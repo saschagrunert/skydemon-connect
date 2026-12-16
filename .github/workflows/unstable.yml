@@ -372,8 +372,17 @@ jobs:
           (cd release && sha256sum --check --strict SHA256SUMS)
       # Which gh attestation verify checks with this workflow as the signer,
       # on main: that the zip is what this repository's workflows built and
-      # published, not that this job built it.
-      - if: steps.head.outputs.publish == 'true'
+      # published, not that this job built it. Tried twice, as Sigstore may
+      # answer with an error for a moment.
+      - id: attest
+        if: steps.head.outputs.publish == 'true'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/SkyDemonConnect-${{ needs.prepare.outputs.version }}.zip
+      - if: steps.attest.outcome == 'failure'
+        run: sleep 30
+      - if: steps.attest.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/SkyDemonConnect-${{ needs.prepare.outputs.version }}.zip

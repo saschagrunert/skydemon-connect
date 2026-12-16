@@ -201,54 +201,27 @@
     async post(url, what, failed) {
       this.busy = false;
       try {
-        const asked = await fetchProven(
-          url,
-          { method: "POST", headers: { [FILE_HEADER]: "1" } },
-          IMPORT_MS,
-        );
-        const resp = asked.resp;
-        if (!asked.proven) {
-          console.error(
-            "[SkyDemonConnect] " +
-              what +
-              ": HTTP " +
-              resp.status +
-              " without SkyDemonConnect's proof",
-          );
-          throw pilotError(
-            "another program or an older SkyDemonConnect answers",
-          );
-        }
-        if (!resp.ok) {
+        const answer = await postProven(url, what, IMPORT_MS);
+        if (!answer.ok) {
           // SkyDemonConnect says why, e.g. that no SimBrief user is set
           // up, that one is being imported, or that the routes are off.
-          const why = asked.body.trim();
-          console.error("[SkyDemonConnect] " + what + ": HTTP " + resp.status);
-          this.busy = resp.status === 429;
-          if (!why) {
-            throw pilotError("SkyDemonConnect refused it");
+          const refused = refusedError(answer, what);
+          this.busy = answer.status === 429;
+          if (!answer.said) {
+            throw refused;
           }
-          this.status.set(sentence(why));
+          this.status.set(sentence(answer.said));
           return null;
         }
-        /** @type {ImportResult} */
-        let done;
-        try {
-          done = JSON.parse(asked.body);
-        } catch (e) {
-          console.error("[SkyDemonConnect] " + what + ": " + errorText(e));
-          throw pilotError("SkyDemonConnect's answer can't be read");
-        }
-        if (
-          !done ||
-          typeof done.text !== "string" ||
-          !done.text ||
-          (done.ask !== undefined &&
-            (typeof done.ask !== "string" || !done.ask))
-        ) {
-          throw pilotError("SkyDemonConnect's answer can't be read");
-        }
-        return done;
+        return answerJson(
+          answer,
+          what,
+          (v) =>
+            !!v &&
+            typeof v.text === "string" &&
+            !!v.text &&
+            (v.ask === undefined || (typeof v.ask === "string" && !!v.ask)),
+        );
       } catch (e) {
         this.status.set(
           failed +

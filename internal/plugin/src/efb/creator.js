@@ -129,48 +129,22 @@
       try {
         // Read before asking: a failure is the aircraft's, not the PC's.
         const body = reading(() => JSON.stringify(simAircraft()));
-        const asked = await fetchProven(
-          AIRCRAFT_URL,
-          {
-            method: "POST",
-            headers: { [FILE_HEADER]: "1" },
-            body,
-          },
-          AIRCRAFT_MS,
-        );
-        const resp = asked.resp;
-        if (!asked.proven) {
-          console.error(
-            "[SkyDemonConnect] aircraft: HTTP " +
-              resp.status +
-              " without SkyDemonConnect's proof",
-          );
-          throw pilotError(
-            "another program or an older SkyDemonConnect answers",
-          );
-        }
-        const said = asked.body.trim();
-        if (resp.status === 429 && said === BEING_CREATED) {
+        const what = "aircraft";
+        const answer = await postProven(AIRCRAFT_URL, what, AIRCRAFT_MS, body);
+        if (answer.status === 429 && answer.said === BEING_CREATED) {
           this.status.set("Being created on the PC");
           return;
         }
-        if (resp.status === 429 && said === JUST_CREATED) {
+        if (answer.status === 429 && answer.said === JUST_CREATED) {
           this.status.set("Created a moment ago: see the file on the PC");
           return;
         }
-        if (!resp.ok) {
+        if (!answer.ok) {
           // SkyDemonConnect says why, e.g. that the sim gives no
           // registration.
-          console.error("[SkyDemonConnect] aircraft: HTTP " + resp.status);
-          throw pilotError(asked.body.trim() || "SkyDemonConnect refused it");
+          throw refusedError(answer, what);
         }
-        let made;
-        try {
-          made = JSON.parse(asked.body);
-        } catch (e) {
-          console.error("[SkyDemonConnect] aircraft: " + errorText(e));
-          throw pilotError("SkyDemonConnect's answer can't be read");
-        }
+        const made = answerJson(answer, what);
         this.result.set(made);
         this.madeAt = Date.now();
         this.madeText = "Created on the PC at " + zuluNow();

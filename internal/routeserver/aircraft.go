@@ -131,7 +131,7 @@ func (s *Server) makeProfile(
 	ctx, cancel := context.WithTimeout(ctx, AircraftWait)
 	defer cancel()
 
-	result, err := s.aircraft(ctx, sim)
+	result, err := s.cfg.Aircraft(ctx, sim)
 	made = err == nil
 
 	return result, err

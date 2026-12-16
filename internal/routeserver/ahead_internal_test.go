@@ -217,12 +217,12 @@ func TestAheadWalkFails(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(routes, "x.flightplan"), "x")
 	testutil.WriteFile(t, filepath.Join(locked, "y.flightplan"), "y")
 
-	err = os.Chmod(locked, 0o300) //nolint:gosec // a folder: neither listed nor read
+	err = os.Chmod(locked, 0o300) // a folder: neither listed nor read
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // a folder, as it was
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) // a folder, as it was
 
 	y := filepath.Join(locked, "y.flightplan")
 	a.files = map[string]seenAhead{y: before["x"]}

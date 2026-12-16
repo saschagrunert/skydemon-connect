@@ -30,7 +30,7 @@ C182T:
   typed in or loaded by another tool such as Navigraph's plugin, makes
   the MFD ask first, as below. A plan loaded as the flight starts, before
   the G1000's own load has settled, counts as the G1000's own. It also
-  [sets up the cockpit](efb.md#the-cockpit-set-up-at-the-routes-start) for it.
+  [sets up the cockpit](cockpit-setup.md) for it.
 - **Elsewhere and in flight**, a route saved during the flight makes the MFD
   ask first: **LOAD** replaces the active flight plan, **KEEP** leaves it, and
   either way the route isn't offered again until it is saved with changes to
@@ -58,7 +58,7 @@ replaces the route flown before it also with the procedures, Direct-Tos
 and holds you added or changed, as there. Should the G1000 outlive a
 flight, e.g. one restarted, the next one starts over as above, its
 cockpit set-up too, see
-[a restarted flight](efb.md#a-restarted-flight): the flight plan the
+[a restarted flight](cockpit-setup.md#a-restarted-flight): the flight plan the
 G1000 loads as it starts doesn't count as changed.
 
 When something goes wrong, the MFD says so once:
@@ -103,7 +103,7 @@ same [altitudes](routes.md#altitudes). What differs:
   the G3000's advanced VNAV, its flight plan may show the climbs'
   altitudes too.
 - The cockpit set-up also sets the G3000's
-  [fuel totalizer](efb.md#the-cockpit-set-up-at-the-routes-start) and
+  [fuel totalizer](cockpit-setup.md#the-fuel-totalizer) and
   its fuel on board on the Weight and Fuel page, and the plugin sets
   them again as they start at none, after each power-on of the
   avionics, and as the fuel on board changes on the ground.
@@ -119,7 +119,7 @@ it as to the [G1000](#the-g1000), but without altitudes, unless the G3X
 Touch can fly the flight plan of another navigator, e.g. a GNS 430 or a
 GTN, or its configuration doesn't say: the plugin then only sets the
 G3X Touch's
-[fuel totalizer](efb.md#the-cockpit-set-up-at-the-routes-start), once as it
+[fuel totalizer](cockpit-setup.md#the-fuel-totalizer), once as it
 starts at none and as the fuel on board changes on the ground, and the
 [EFB app](#other-avionics) sends the route to the aircraft's avionics,
 as without the plugin. What differs:
@@ -169,6 +169,7 @@ In this order:
 
 | What happens                                                                                  | What to do                                                                                                                                                                          |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the tray's `GTN: SKYDEMON … ready` line is gone                                               | the files were deleted: save the route in SkyDemon again, also unchanged                                                                                                            |
 | SKYDEMON isn't listed                                                                         | restart the GTN: some versions read the folder only when they start                                                                                                                 |
 | importing SKYDEMON fails                                                                      | the GTN's own data may lack one of the sim's idents, see below: the log says which points went by ident; please report it with the log                                              |
 | a point by the GTN's own data is far from where SkyDemon has it                               | the GTN took another point of its ident: please report it with the log                                                                                                              |
@@ -304,7 +305,7 @@ from the EFB:
 
 - **[At the route's start](routes.md#at-the-routes-start)** it sends it right
   away, 15 seconds after the flight has started, or as soon as you save
-  it, and [sets up the cockpit](efb.md#the-cockpit-set-up-at-the-routes-start)
+  it, and [sets up the cockpit](cockpit-setup.md)
   for it. Should SkyDemonConnect start only during the flight,
   or not answer for a few seconds (two requests in a row or more), the
   app waits about half a minute once it answers, until a route plugin
@@ -321,7 +322,7 @@ from the EFB:
   aircraft has flown.
 - Until MSFS has the aircraft's position the app waits for it, and the
   page says so.
-- The [cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) sets
+- The [cockpit set-up](cockpit-setup.md) sets
   the radios and the altimeter with MSFS's standard events. It sets the
   altimeter to MSFS's sea-level pressure rounded down, to whole hPa, or
   to 0.01 inHg where the field gives its QNH in inHg, and to exactly
@@ -354,7 +355,7 @@ from the EFB:
   ATIS on COM2's, read back
   once, not set again, but not one you tuned already, nor over a
   standby that holds the other: see
-  [Arrival presets](efb.md#arrival-presets).
+  [Arrival presets](cockpit-setup.md#arrival-presets).
 - **Black Square's Bonanza:** its KAS 297B altitude selector doesn't
   take MSFS's event for the autopilot's altitude. In that aircraft, told
   by its title holding "Black Square" and "Bonanza", where that event
@@ -379,7 +380,7 @@ avionics, which load it if they take routes from the EFB. **Send again**,
 below the status line once tapped, sends it once more, e.g. after the
 flight plan was changed in the avionics. Each tap also sets up the
 cockpit anew where it can, see
-[Anew with a tap](efb.md#anew-with-a-tap). In an
+[Anew with a tap](cockpit-setup.md#anew-with-a-tap). In an
 aircraft whose G1000, G3000 or G3X Touch loads the routes, the app sends
 nothing, and says which loads them: the plugin does, the G1000's and the
 G3000's with their altitudes. A route the plugin gave up

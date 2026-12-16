@@ -9,20 +9,29 @@
   }
 
   /**
-   * How long the fuel planned, less the taxi fuel, lasts at the cruise
-   * burn of the planned level, in seconds: null without a burn or more
-   * fuel than taxiing takes. As VATSIM's form has it, see vatsim.go's
-   * endurance, which contract.test.js checks.
+   * The unusable fuel of a route's aircraft, in its unit, which its fuel
+   * planned holds: 0 without.
+   * @param {ServerRoute} route
+   */
+  function unusableFuel(route) {
+    return (route.profile && Number(route.profile.fuelUnusable)) || 0;
+  }
+
+  /**
+   * How long the fuel planned, less the taxi fuel and the unusable fuel,
+   * lasts at the cruise burn of the planned level, in seconds: null
+   * without a burn or more fuel than those. As VATSIM's form has it, see
+   * vatsim.go's endurance, which contract.test.js checks.
    * @param {ServerRoute} route
    */
   function enduranceOf(route) {
     const amount = plannedFuel(route);
     const cruise = cruiseAt(route.performance, plannedLevel(route));
-    const taxi = taxiFuel(route);
-    if (amount === null || !cruise || !(cruise.burn > 0) || !(amount > taxi)) {
+    const left = Number(amount) - taxiFuel(route) - unusableFuel(route);
+    if (amount === null || !cruise || !(cruise.burn > 0) || !(left > 0)) {
       return null;
     }
-    return ((amount - taxi) / cruise.burn) * 3600;
+    return (left / cruise.burn) * 3600;
   }
 
   /**

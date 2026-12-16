@@ -368,6 +368,50 @@ func TestWriter(t *testing.T) {
 	}
 }
 
+// Files gone, e.g. as the pilot or a new GTN cleared the folders, are
+// written again as the same route comes again, and not told as ready
+// until then.
+func TestWriterFilesGone(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+	l, out := testutil.Logger()
+
+	w := gtn.New(dir, l)
+	defer w.Close()
+
+	w.SetAirports(wholeList())
+	w.SetRoute(named())
+
+	const ready = "GTN: SKYDEMON + 8 user waypoints ready"
+
+	plan, waypoints := filepath.Join(dir, gtn.Name+".gfp"), waypointsOf(dir)
+
+	for _, gone := range [][]string{{plan}, {waypoints}, {plan, waypoints}} {
+		for _, path := range gone {
+			err := os.Remove(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if got := w.Ready(); got != "" {
+			t.Errorf("%v gone: ready %q", gone, got)
+		}
+
+		w.SetRoute(named())
+
+		if b, _ := os.ReadFile(waypoints); string(b) != namedWaypoints {
+			t.Errorf("%v gone: user waypoints %q", gone, b)
+		}
+
+		_, err := os.Stat(plan)
+		if err != nil || w.Ready() != ready {
+			t.Errorf("%v gone: %v, ready %q\n%s", gone, err, w.Ready(), out.String())
+		}
+	}
+}
+
 // A link planted in the shared FPL folder under the plan's name is
 // replaced, and what it points to left alone.
 func TestWriterReplacesLink(t *testing.T) {

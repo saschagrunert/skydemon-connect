@@ -15,7 +15,8 @@ import (
 )
 
 // importGolden is the route server's answer to the EFB app's import, as
-// it sends it, which efb-app.test.js gives the EFB app as its answer.
+// it sends it, which import-simbrief.test.js gives the EFB app as its
+// answer.
 const importGolden = "jstest/testdata/import.golden.json"
 
 // The route server answers an import with the JSON the EFB app reads: go

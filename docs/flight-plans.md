@@ -89,8 +89,8 @@ The plan comes from the route and its aircraft, as set up in SkyDemon:
   doesn't open the same form again.
 - **Times:** the enroute time is the legs' at the profile's true airspeeds,
   without wind, which SkyDemon doesn't save with a route. The endurance is
-  the fuel planned, after the taxi fuel, at the cruise burn, as the EFB
-  app shows it.
+  the fuel planned, after the taxi fuel and without the aircraft's
+  unusable fuel, at the cruise burn, as the EFB app shows it.
 
 No alternate is set. A route whose aircraft isn't in it nor in SkyDemon's
 `Aircraft` folder leaves the type, the equipment, the speed and the times

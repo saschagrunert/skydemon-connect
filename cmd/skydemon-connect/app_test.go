@@ -583,15 +583,29 @@ func TestUDPText(t *testing.T) {
 	local := netip.MustParseAddrPort("127.0.0.1:49002")
 	tablet := netip.MustParseAddrPort("192.168.1.23:4000")
 
+	// The broadcasts of many networks, as auto's on a PC with WSL, Docker
+	// and VirtualBox.
+	many := []netip.AddrPort{
+		local,
+		netip.MustParseAddrPort("192.168.178.255:49002"),
+		netip.MustParseAddrPort("172.17.255.255:49002"),
+		netip.MustParseAddrPort("172.28.175.255:49002"),
+		netip.MustParseAddrPort("192.168.56.255:49002"),
+	}
+
 	for _, tc := range []struct {
 		to, failing []netip.AddrPort
 		want        string
 	}{
 		{nil, nil, ""},
+		{many, nil, "127.0.0.1, 192.168.178.255, 172.17.255.255 and 2 more"},
+		{many, many[4:], "192.168.56.255 (failing), 127.0.0.1 and 3 more"},
+		{many, many[2:], "172.17.255.255 (failing) and 4 more, 2 failing"},
 		{[]netip.AddrPort{local, tablet}, nil, "127.0.0.1, 192.168.1.23:4000"},
 		{[]netip.AddrPort{local, tablet}, []netip.AddrPort{tablet}, "127.0.0.1, 192.168.1.23:4000 (failing)"},
 	} {
-		if got := udpText(tc.to, tc.failing); got != tc.want {
+		// As long as the menu's line has room for after "UDP: ".
+		if got := udpText(tc.to, tc.failing, 59); got != tc.want {
 			t.Errorf("%v, failing %v: %q, want %q", tc.to, tc.failing, got, tc.want)
 		}
 	}

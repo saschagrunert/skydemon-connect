@@ -613,13 +613,13 @@ type cruiseCase struct {
 }
 
 // cruiseRoute is a route of two points, at level, the second's at legFt,
-// of the cruise entries given, true or indicated, with fuel and taxi
-// fuel.
+// of the cruise entries given, true or indicated, with fuel, taxi fuel
+// and unusable fuel.
 func cruiseRoute(
 	level, legFt int,
 	trueAirspeed bool,
 	entries []route.CruiseEntry,
-	fuel, taxi float64,
+	fuel, taxi, unusable float64,
 ) flightplan.Route {
 	return flightplan.Route{
 		Points: []flightplan.Point{
@@ -631,6 +631,7 @@ func cruiseRoute(
 		Performance: &flightplan.Performance{
 			TrueAirspeed: trueAirspeed, Entries: entries, TaxiFuel: taxi,
 		},
+		Profile: &route.Profile{FuelUnusable: unusable},
 	}
 }
 
@@ -648,15 +649,15 @@ func TestCruiseAsVATSIM(t *testing.T) {
 
 	routes := []flightplan.Route{
 		// Indicated, between the entries, at the route's level.
-		cruiseRoute(4500, 3000, false, two, 100, 5),
+		cruiseRoute(4500, 3000, false, two, 100, 5, 10),
 		// True, above the highest entry, at the highest leg's.
-		cruiseRoute(0, 7500, true, two, 50, 0),
+		cruiseRoute(0, 7500, true, two, 50, 0, 0),
 		// Indicated, below the lowest.
-		cruiseRoute(1000, 0, false, two, 80, 3),
-		// One entry; no more fuel than taxiing takes.
-		cruiseRoute(3000, 0, false, two[:1], 5, 5),
+		cruiseRoute(1000, 0, false, two, 80, 3, 2),
+		// One entry; no more fuel than taxiing takes and is unusable.
+		cruiseRoute(3000, 0, false, two[:1], 9, 5, 4),
 		// No burn.
-		cruiseRoute(3000, 0, true, []route.CruiseEntry{{LevelFt: 3000, Kt: 90}}, 60, 2),
+		cruiseRoute(3000, 0, true, []route.CruiseEntry{{LevelFt: 3000, Kt: 90}}, 60, 2, 0),
 	}
 
 	cases := make([]cruiseCase, 0, len(routes))
@@ -670,7 +671,7 @@ func TestCruiseAsVATSIM(t *testing.T) {
 		cases = append(cases, cruiseCase{
 			Route: route.Route{
 				Points: r.Points, LevelFt: r.LevelFt, Loads: r.Loads,
-				Performance: &r.Performance.Performance,
+				Performance: &r.Performance.Performance, Profile: r.Profile,
 			},
 			SpeedKt:      plan.SpeedKt,
 			EnduranceMin: int(plan.Endurance.Minutes()),

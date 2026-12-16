@@ -284,8 +284,9 @@ const RoutesOffReason = "SkyDemon routes are off: tick them in its tray's Settin
 
 // Server serves the newest route of a folder.
 type Server struct {
+	// cfg is New's, fixed, but Log, which is log.
+	cfg Config
 	log *log.Logger
-	dir string
 	// aircraftDir is SkyDemon's folder of aircraft, see flightplan.AircraftFolder,
 	// for a route that only refers to its aircraft.
 	aircraftDir string
@@ -294,56 +295,23 @@ type Server struct {
 	// before serving, read only after.
 	host string
 	app  context.Context //nolint:containedctx // Serve's, for what outlives an answer
-	// plugin, updating, refused, token, defaultDir, airports, open, flight,
-	// aircraft, importer, answer, withheld, named, setup, off,
-	// simbriefOpened, efbFlight and imported are Config's, fixed;
 	// offReason is Config.OffReason, RoutesOffReason for "".
-	off        bool
-	offReason  string
-	plugin     string
-	updating   func() bool
-	refused    func() bool
-	token      string
-	defaultDir bool
-	airports   func() []position.Airport
-	open       func(string) error
-	flight     func() (position.Flight, bool)
-	aircraft   AircraftMaker
-	importer   Importer
-	answer     Answerer
-	withheld   func(path string, routes []flightplan.Route) []int
-	named      func(path string) string
-	setup      Setup
-	// weather is Config's, fixed; weatherPosts limits how often it takes
-	// METARs, and weatherInvalid how often those refused are logged.
-	weather        Weather
+	offReason string
+	// weatherPosts limits how often Config's Weather takes METARs, and
+	// weatherInvalid how often those refused are logged.
 	weatherPosts   limiter
 	weatherInvalid pacedLog
-	// fis is Config's, fixed.
-	fis func(app, ctx context.Context, lat, lon float64, icao string) (FISAnswer, error)
-	// Config's SimBriefOpened, EFBFlight, Imported, SimBriefPounds,
-	// SimBriefAirframes, Notices, SimFlight and Version.
-	simbriefOpened func(departure, destination string)
-	efbFlight      func()
-	simbriefPounds func() bool
-	airframesOf    func(registration string) []forms.SimBriefAirframe
-	imported       func() *route.Imported
-	notices        func(seen int64) []route.Notice
-	simFlightOf    func() int
-	version        string
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
 	readBody     time.Duration
-	// makes limits the profiles aircraft makes, imports the imports
-	// importer runs, answers the answers answer takes, and setups how
-	// often the switch of the cockpit set-up is turned.
+	// makes limits the profiles Config's Aircraft makes, imports the
+	// imports its Importer runs, answers the answers its Answer takes, and
+	// setups how often the switch of the cockpit set-up is turned.
 	makes   makeLimiter
 	imports limiter
 	answers limiter
 	setups  limiter
-	// known is Config's KnownAirports, fixed.
-	known func() []position.Airport
 	// stopping is set once Serve is told to stop: no form opens after it.
 	// serving is set while Serve serves, see Status.
 	stopping, serving atomic.Bool
@@ -359,12 +327,11 @@ type Server struct {
 	efbSeen efbSeen
 	// looks runs the looks for the newest route, see look, and ahead are
 	// the files they found dated ahead of the PC's clock, kept in
-	// aheadFile, Config's, by now, time.Now or a test's, which only the
+	// Config's AheadFile, by now, time.Now or a test's, which only the
 	// look running uses.
-	looks     looks
-	ahead     ahead
-	aheadFile string
-	now       func() time.Time
+	looks looks
+	ahead ahead
+	now   func() time.Time
 
 	mu sync.Mutex
 	// src is the route file read and the route of it served.
@@ -406,44 +373,17 @@ type shown struct {
 // New returns a Server of cfg.
 func New(cfg *Config) *Server {
 	s := &Server{
-		log:            cfg.Log,
-		dir:            cfg.Dir,
-		aircraftDir:    flightplan.AircraftFolder(cfg.Dir),
-		host:           Addr,
-		plugin:         cfg.Plugin,
-		updating:       cfg.Updating,
-		refused:        cfg.Refused,
-		token:          cfg.Token,
-		defaultDir:     cfg.DefaultFolder,
-		airports:       cfg.Airports,
-		known:          cfg.KnownAirports,
-		open:           cfg.Open,
-		flight:         cfg.Flight,
-		aircraft:       cfg.Aircraft,
-		importer:       cfg.Importer,
-		answer:         cfg.Answer,
-		withheld:       cfg.Withheld,
-		named:          cfg.Named,
-		setup:          cfg.Setup,
-		weather:        cfg.Weather,
-		fis:            cfg.FIS,
-		off:            cfg.Off,
-		offReason:      cmp.Or(cfg.OffReason, RoutesOffReason),
-		simbriefOpened: cfg.SimBriefOpened,
-		efbFlight:      cfg.EFBFlight,
-		imported:       cfg.Imported,
-		simbriefPounds: cfg.SimBriefPounds,
-		airframesOf:    cfg.SimBriefAirframes,
-		notices:        cfg.Notices,
-		simFlightOf:    cfg.SimFlight,
-		version:        cfg.Version,
-		writeTimeout:   writeTimeout,
-		readBody:       readBodyFor,
-		cache:          cacheFor,
-		once:           newLogOnce(),
-		forms:          formLimiter{opened: map[form]openState{}},
-		now:            time.Now,
-		aheadFile:      cfg.AheadFile,
+		cfg:          *cfg,
+		log:          cfg.Log,
+		aircraftDir:  flightplan.AircraftFolder(cfg.Dir),
+		host:         Addr,
+		offReason:    cmp.Or(cfg.OffReason, RoutesOffReason),
+		writeTimeout: writeTimeout,
+		readBody:     readBodyFor,
+		cache:        cacheFor,
+		once:         newLogOnce(),
+		forms:        formLimiter{opened: map[form]openState{}},
+		now:          time.Now,
 	}
 
 	s.ahead.files = s.readAhead(cfg.AheadFile)
@@ -638,18 +578,18 @@ func (s *Server) notFound(
 		Version           string          `json:"version,omitempty"`
 	}{
 		reason, setup, done, state, imported, notices, s.simFlight(),
-		s.weatherSet(), s.version,
+		s.weatherSet(), s.cfg.Version,
 	}, "send")
 }
 
 // simFlight is the flight the sim runs, by Config's SimFlight, see
 // route.Route.SimFlight: 0 without.
 func (s *Server) simFlight() int {
-	if s.simFlightOf == nil {
+	if s.cfg.SimFlight == nil {
 		return 0
 	}
 
-	return s.simFlightOf()
+	return s.cfg.SimFlight()
 }
 
 // sendJSON answers v as JSON, with status. One that can't be sent, e.g.
@@ -682,11 +622,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	query := r.URL.Query()
 
-	if s.plugin != "" {
+	if s.cfg.Plugin != "" {
 		w.Header().Set(PluginHeader, s.pluginHeader(query.Get(PluginParam)))
 	}
 
-	if s.off {
+	if s.cfg.Off {
 		s.serveOff(w, query, r.Header.Get("Origin"))
 
 		return
@@ -729,7 +669,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out.Notices = notices
 	out.SimFlight = s.simFlight()
 	out.GDL90Weather = s.weatherSet()
-	out.Version = s.version
+	out.Version = s.cfg.Version
 
 	s.sendJSON(w, http.StatusOK, &out, "send")
 }
@@ -881,15 +821,15 @@ func simOrigin(origin string) bool { return strings.HasPrefix(origin, "coui://")
 // PluginUpdating while one waits.
 func (s *Server) pluginHeader(id string) string {
 	switch {
-	case id == s.plugin:
-		return s.plugin
-	case s.refused != nil && s.refused():
+	case id == s.cfg.Plugin:
+		return s.cfg.Plugin
+	case s.cfg.Refused != nil && s.cfg.Refused():
 		return PluginRefused
-	case s.updating != nil && s.updating():
+	case s.cfg.Updating != nil && s.cfg.Updating():
 		return PluginUpdating
 	}
 
-	return s.plugin
+	return s.cfg.Plugin
 }
 
 // forPlugin is the route for a plugin's request of query, from origin,
@@ -1069,7 +1009,7 @@ func (s *Server) fromPlugin(
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
-	if s.plugin != "" && id != s.plugin && s.once.otherPluginFirst() {
+	if s.cfg.Plugin != "" && id != s.cfg.Plugin && s.once.otherPluginFirst() {
 		s.logOtherPlugin(id)
 	}
 

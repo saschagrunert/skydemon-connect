@@ -139,7 +139,7 @@ output so:
 | Output                                                                                                 | A point the sim has                                                                                                                                                  | Any other point                                                                                      |
 | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | [G1000, G3000, G3X Touch](avionics.md#the-g1000)                                                       | the sim's, by its ident: `VP047`                                                                                                                                     | a user waypoint named by the ident of its name: `E`, else by its kind: `VRP01`                       |
-| [EFB app's pilot log](efb.md#the-efb-app)                                                              | top line the sim's ident, `VP047`; below the name: `MIKE 3`                                                                                                          | top line the user waypoint's ident, as in the G1000: `E`; below the name and position: `ECHO (EDXY)` |
+| [EFB app's pilot log](efb.md#the-pilot-log)                                                            | top line the sim's ident, `VP047`; below the name: `MIKE 3`                                                                                                          | top line the user waypoint's ident, as in the G1000: `E`; below the name and position: `ECHO (EDXY)` |
 | [EFB app's Send to avionics](avionics.md#other-avionics)                                               | the sim's, by its ident: `VP047`                                                                                                                                     | its position, named as the G1000's user waypoint: `E`                                                |
 | [TDS GTNXi](avionics.md#the-tds-gtnxi)                                                                 | by its ident: `VP047`, which the GTN's map labels `MIKE 3 (VP047)`; an airport by its code                                                                           | its position, with a user waypoint named as in MSFS's flight plans: `E`                              |
 | [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs)                                           | an airport by its code; a navaid or waypoint as a user waypoint named by the ident of its name: `M3`                                                                 | a user waypoint named by the ident of its name: `E`, else by its kind: `VRP01`                       |
@@ -305,12 +305,12 @@ affiliated with openAIP.
 
 Where MSFS's data has no FIS of an airport, e.g. EDMK's only frequency is
 its Radio, Kempten Radio, the
-[cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) of the
+[cockpit set-up](cockpit-setup.md#com1s-standby-whom-you-call-next) of the
 EFB app or the route plugin asks SkyDemonConnect for openAIP's, with the
 same key: for the departure where the FIS would go on COM1's standby,
 e.g. "COM1 standby FIS 126.950: MUENCHEN INFORMATION, of openAIP
 (www.openaip.net), CC BY-NC 4.0", and for an
-[arrival](efb.md#arrival-presets) where the destination has nothing else
+[arrival](cockpit-setup.md#arrival-presets) where the destination has nothing else
 to call, e.g. "COM1 standby FIS 126.950 of openAIP (www.openaip.net, CC
 BY-NC 4.0)". It asks by the airport's position and code, on this PC
 only, and waits for the answer for up to 8 seconds; SkyDemonConnect

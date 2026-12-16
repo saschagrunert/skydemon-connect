@@ -4,6 +4,7 @@ How SkyDemonConnect works, and how to build, test and release it. See
 also the [README](../README.md), [Install](install.md), the
 [reference](reference.md), [SkyDemon routes](routes.md),
 [the avionics](avionics.md), [the EFB app](efb.md),
+[the cockpit set-up](cockpit-setup.md),
 [SimBrief](simbrief.md),
 [Flight plans for VATSIM and MSFS](flight-plans.md),
 [Troubleshooting](troubleshooting.md) and
@@ -222,7 +223,7 @@ aerodrome may be or which names are tanks', are checked by
 `internal/plugin/contract_internal_test.go`.
 
 The screenshots of the EFB app's page in `docs/images/efb`, which
-`docs/efb.md` and the README show, are made by
+`docs/efb.md`, `docs/cockpit-setup.md` and the README show, are made by
 `internal/plugin/screenshots/render.js`: it loads the app's script of
 `internal/plugin/package` into Chromium, unchanged, with stand-ins for the
 EFB's globals (`harness.js`), sets up each state of `states.js`, e.g.
@@ -266,8 +267,14 @@ script's fragments, in the order it lists them, a blank line apart:
 - `src/shared` holds what both scripts have, each fragment between its
   "shared" lines: the constants the shared code reads, the requests and
   the proof of their answers, the helpers, the facility lookups, the
-  route's names, the fuel and payload, the cockpit set-up, its steps and
-  summary, and the poll.
+  route's names, the fuel and payload, the cockpit set-up and the poll.
+  The set-up's are `power.js`, the avionics' power, `courses.js`, the
+  first leg's level and the courses, `frequencies.js`, the NAV, ADF and
+  COM frequencies, `setup-vars.js`, the SimVars it sets and reads back,
+  `setup-routes.js`, the route or airport it is for, `cockpit.js`, the
+  class that runs it, `set-again.js`, what a route saved again changes,
+  `recheck.js`, the reads again after it, `setup-steps.js`, its steps and
+  summary, and `arrival.js`, the arrival presets.
 - `src/route-plugin` and `src/efb` hold what only one has, by concern,
   e.g. the avionics, the loads, the levels, the tracker, the sender, the
   HTML and the view.
@@ -352,8 +359,9 @@ To bump the MSFS SDK, golangci-lint, shellcheck, typos, node's major
 version (to the next LTS), Playwright (its image and `tools/js`
 together), Go or zizmor (`ci.yml`'s version and the image in
 `tools/zizmor/Containerfile` together), see the comments in the Makefile
-and in `.github/workflows/ci.yml`; the weekly `ci` run fails, which GitHub
-emails about, while any but node's is behind its latest release.
+and in `.github/workflows/ci.yml`; the weekly `pins` run fails, which
+GitHub emails about, while any but node's is behind its latest release of
+a week ago or more, Go and the SDK behind their latest.
 Dependabot covers the actions, the node image's minor and patch versions
 in `tools/node/Containerfile`, Prettier, ESLint, tsc, the MSFS SDK's
 typings, oxipng and their dependencies in `tools/js/package-lock.json`,
@@ -361,8 +369,8 @@ but for Playwright, and go-winres, govulncheck and actionlint in
 `tools/go.mod`, with the dependencies they require. A Prettier bump may
 format some files anew: run `make format` and push that to Dependabot's
 pull request. GitHub turns off scheduled workflows after 60 days without
-activity in the repository; re-enable the weekly `ci` run in the Actions
-tab if it was.
+activity in the repository; re-enable the weekly `ci` and `pins` runs in
+the Actions tab if they were.
 
 ### Trying an update
 

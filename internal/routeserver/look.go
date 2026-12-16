@@ -202,9 +202,11 @@ type sight struct {
 	aircraft aircraftState
 	local    string
 	// changed: f, its aircraft or local changed, and retry: f is read
-	// again after a load that failed; then read is what was read.
-	changed, retry bool
-	read           readRoutes
+	// again after a load that failed; then read is what was read. With
+	// keep, f was read again for its aircraft, see
+	// source.aircraftFailed, in vain: what was read before stays.
+	changed, retry, keep bool
+	read                 readRoutes
 }
 
 // goneFor is how long the route of a file that is gone is still served,
@@ -215,13 +217,13 @@ const goneFor = retryLoad
 // see looks for the newest route, given what was read before, was, and
 // the state of what the local namers named it by then, local, and reads
 // it if needed: when its file, its aircraft or what the local namers
-// name by changed, or a load that failed is due to be retried, less
-// often each time. Without mu held.
+// name by changed, or a load that failed, or failed to read its
+// aircraft, is due to be retried, less often each time. Without mu held.
 func (s *Server) see(was *source, local string) sight {
-	s.looks.read("SkyDemon's Routes folder " + s.dir)
+	s.looks.read("SkyDemon's Routes folder " + s.cfg.Dir)
 
 	before := s.ahead
-	f, err := newest(s.dir, &s.ahead, s.now())
+	f, err := newest(s.cfg.Dir, &s.ahead, s.now())
 	s.logAhead(f, before)
 	s.keepAhead(before)
 
@@ -237,16 +239,29 @@ func (s *Server) see(was *source, local string) sight {
 
 	got := sight{f: f, aircraft: s.aircraftOf(was.route)}
 
-	s.looks.read("the files of the local names, e.g. " + flightplan.WaypointsFolder(s.dir))
+	s.looks.read("the files of the local names, e.g. " + flightplan.WaypointsFolder(s.cfg.Dir))
 	got.local = s.localNow()
 	got.changed = !f.same(was.read) || got.aircraft != was.aircraft || got.local != local
-	got.retry = !got.changed && was.err != nil && time.Since(was.loadedAt) >= was.retryIn
+	got.retry = !got.changed && was.retryDue()
 
 	if got.changed || got.retry {
-		got.read = s.readRoutes(f)
+		s.readAgain(&got, was)
 	}
 
 	return got
+}
+
+// readAgain reads got's file, changed or retried since was, into got.
+func (s *Server) readAgain(got *sight, was *source) {
+	got.read = s.readRoutes(got.f)
+
+	// The aircraft's state from before the read, where it is of the same
+	// file: one saved since is then read again, not missed.
+	if was.route != nil && got.read.sameAircraft(was.route) {
+		got.read.aircraft = got.aircraft
+	}
+
+	got.keep = got.retry && was.err == nil && (got.read.err != nil || got.read.aircraftErr() != nil)
 }
 
 // holds reports whether the route served, as was has it, is still served
@@ -278,6 +293,16 @@ func replaced(was *source, f file, err error) bool {
 	return errors.Is(statErr, fs.ErrNotExist)
 }
 
+// retriesOf are the waits before a file just read, with err, is read
+// again, see source.retryDue.
+func retriesOf(err error) throttle.Backoff {
+	if err == nil {
+		return throttle.Backoff{Min: retryLoad, Max: maxRetryAircraft}
+	}
+
+	return throttle.Backoff{Min: retryLoad, Max: maxRetryLoad}
+}
+
 // saw sets what a look found, with mu held. A folder that failed is
 // logged when its error is another.
 func (s *Server) saw(got *sight) {
@@ -291,9 +316,7 @@ func (s *Server) saw(got *sight) {
 
 	switch {
 	case got.hold:
-		if src.goneAt.IsZero() {
-			src.goneAt = time.Now()
-		}
+		src.goneAt = cmp.Or(src.goneAt, time.Now())
 	case got.err != nil:
 		if src.err == nil || src.err.Error() != got.err.Error() {
 			s.log.Printf("route: %v", got.err)
@@ -302,12 +325,14 @@ func (s *Server) saw(got *sight) {
 		src.clear(got.err, s.folderReason(got.err))
 
 		return
+	case got.keep:
+		src.loadedAt, src.retryIn = got.read.at, src.retries.Next()
 	case got.changed:
-		src.retries = throttle.Backoff{Min: retryLoad, Max: maxRetryLoad}
+		src.retries = retriesOf(got.read.err)
 		src.retryIn, s.localState = src.retries.Next(), got.local
 		s.loadLocked(got.f, true, &got.read)
 	case got.retry:
-		src.retryIn = src.retries.Next()
+		src.retryIn = src.nextRetry(got.read.err)
 
 		s.loadLocked(got.f, false, &got.read)
 	}

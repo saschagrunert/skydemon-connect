@@ -135,7 +135,7 @@ func TestFixtures(t *testing.T) {
 			airports: airports(),
 			fpl: "(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-EDDP1225\n-N0108VFR " + kvRoute + "\n" +
 				"-LKKV0057\n-DOF/261128 REG/DEXXX)",
-			query: form(append(da40, "fuel_time", "1009", "enroute_time", "0057",
+			query: form(append(da40, "fuel_time", "0943", "enroute_time", "0057",
 				"altitude", "2000", "speed", "108", "route", kvRoute)...),
 		},
 		{
@@ -145,7 +145,7 @@ func TestFixtures(t *testing.T) {
 			airports: nil,
 			fpl: "(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-ZZZZ1225\n-N0108VFR " + kvRoute + "\n" +
 				"-ZZZZ0057\n-DEP/5125N01214E DEST/5012N01255E DOF/261128 REG/DEXXX)",
-			query: form(append(da40, "fuel_time", "1009", "enroute_time", "0057",
+			query: form(append(da40, "fuel_time", "0943", "enroute_time", "0057",
 				"altitude", "2000", "speed", "108", "route", kvRoute,
 				"rmk", "DEP 5125N01214E DEST 5012N01255E")...),
 		},
@@ -203,7 +203,7 @@ func TestURL(t *testing.T) {
 
 	want := "https://my.vatsim.net/pilots/flightplan?aircraft=DA40&wake_category=L" +
 		"&equipment=SDGLOVY&transponder=S&altitude=2000&speed=108&enroute_time=0057" +
-		"&fuel_time=1009&alternate=&rmk=&pbn=&nav=&com=&code=" +
+		"&fuel_time=0943&alternate=&rmk=&pbn=&nav=&com=&code=" +
 		"&raw=%28FPL-DEXXX-VG%0A-DA40%2FL-SDGLOVY%2FS%0A-EDDP1225%0A-N0108VFR+DCT" +
 		"%0A-LKKV0057%0A-DOF%2F261128+REG%2FDEXXX%29" +
 		"&route=DCT+5122N01156E+DCT+5059N01230E+DCT+5045N01250E+DCT+5039N01308E"
@@ -602,14 +602,15 @@ func TestAircraft(t *testing.T) {
 		endurance             string
 	}{
 		{
-			// 60 NM at 120 kt; 300 kg less 20 at 40 an hour.
+			// 60 NM at 120 kt; 300 kg less 20, and 10 unusable, at 40 an hour.
 			name: "IFR, flight level, Mode S, PBN",
 			aircraft: `<Aircraft Registration="n-172sb" Type="c172" MaximumWeight="1111" Equipment1="SDFGRY"` +
 				` Equipment2="EB1" PbnEquipment="B2 D2" OtherCommsEquipment="" OtherNavEquipment="RNVD1E2A1"` +
 				` HexCode="a1b2c3" TaxiFuel="20" FuelMeasurementType="Mass"><CruiseProfiles>` +
 				`<CruiseProfile Name="Cruise" AirspeedType="True"><Entry Level="5000" Airspeed="110" FuelBurn="40" />` +
 				`<Entry Level="7000" Airspeed="130" FuelBurn="40" /></CruiseProfile></CruiseProfiles>` +
-				`<LoadingPoints><FuelLoadingPoint Name="Fuel" /></LoadingPoints></Aircraft>`,
+				`<LoadingPoints><FuelLoadingPoint Name="Fuel" Capacity="400" Unusable="10" />` +
+				`</LoadingPoints></Aircraft>`,
 			level:  "FL60",
 			item9:  "C172/L-SDFGRY/EB1",
 			item15: "N0120F060 DCT",
@@ -621,7 +622,7 @@ func TestAircraft(t *testing.T) {
 			remarks:   "DEP 4500N01100E DEST 4600N01100E",
 			speed:     120,
 			altitude:  6000,
-			endurance: "0700",
+			endurance: "0645",
 		},
 		{
 			// Indicated 100 kt at 5000 ft is 110 kt true; S is added for V,

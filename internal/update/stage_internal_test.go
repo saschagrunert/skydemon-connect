@@ -383,12 +383,12 @@ func TestStage(t *testing.T) {
 
 	readOnly := t.TempDir()
 
-	err = os.Chmod(readOnly, 0o500) //nolint:gosec // read-only, for the test
+	err = os.Chmod(readOnly, 0o500) // read-only, for the test
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(readOnly, 0o700) }) //nolint:gosec // its own again
+	t.Cleanup(func() { _ = os.Chmod(readOnly, 0o700) }) // its own again
 
 	probe := filepath.Join(readOnly, "probe")
 	if os.Mkdir(probe, 0o700) == nil {
@@ -445,12 +445,12 @@ func TestStageHeld(t *testing.T) {
 	write(t, held, map[string]string{"file": "x"})
 
 	// Its file can't be removed, as on Windows while a program holds it.
-	err := os.Chmod(held, 0o500) //nolint:gosec // read-only, for the test
+	err := os.Chmod(held, 0o500) // read-only, for the test
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(held, 0o700) }) //nolint:gosec // its own again
+	t.Cleanup(func() { _ = os.Chmod(held, 0o700) }) // its own again
 
 	if os.Remove(filepath.Join(held, "file")) == nil {
 		t.Skip("the file can be removed all the same, e.g. as root or on Windows")

@@ -228,6 +228,13 @@ linters:
       - linters:
           - gosec
         text: G(304|703)
+      # Windows ignores a mode but for its write bit: files and folders
+      # take the permissions their folder passes on, see fileio.Mode. Not
+      # of signsums, which handles the signing key's seed on Linux.
+      - linters:
+          - gosec
+        text: G(301|302|306)
+        path-except: internal/update/signsums/
       # Win32 calls go through syscall's untyped Proc.Call, whose results are
       # checked by value (handle 0, BOOL) rather than by the error it always
       # returns.

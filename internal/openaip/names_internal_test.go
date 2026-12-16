@@ -770,12 +770,12 @@ func TestCachePutWhileRead(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		err = os.Chmod(dir, 0o500) //nolint:gosec // a folder: read, not written
+		err = os.Chmod(dir, 0o500) // a folder: read, not written
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a folder, as it was
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // a folder, as it was
 
 		c := NewCache(dir)
 		release := make(chan struct{})
@@ -863,12 +863,12 @@ func TestCacheUnwrittenOver(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = os.Chmod(dir, 0o500) //nolint:gosec // a folder: read, not written
+	err = os.Chmod(dir, 0o500) // a folder: read, not written
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a folder, as it was
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // a folder, as it was
 
 	err = c.Put(Airports, testCountry, []Item{{ID: "1", Name: "NEW", Lat: 50.1, Lon: 8.6}})
 	if err == nil {

@@ -86,42 +86,23 @@
       };
       say("opening on the PC…");
       try {
-        const asked = await fetchProven(
-          url,
-          { method: "POST", headers: { [FILE_HEADER]: "1" } },
-          OPEN_MS,
-        );
-        const resp = asked.resp;
-        if (!asked.proven) {
-          console.error(
-            "[SkyDemonConnect] " +
-              name +
-              ": HTTP " +
-              resp.status +
-              " without SkyDemonConnect's proof",
-          );
-          throw pilotError(
-            "another program or an older SkyDemonConnect answers",
-          );
-        }
+        const answer = await postProven(url, name, OPEN_MS);
         // Being opened, or just opened, by a tap before or the tray.
-        const said = asked.body.trim();
-        if (resp.status === 429 && said === BEING_OPENED) {
+        if (answer.status === 429 && answer.said === BEING_OPENED) {
           say("being opened in the PC's browser");
           return;
         }
-        if (resp.status === 429 && said === JUST_OPENED) {
+        if (answer.status === 429 && answer.said === JUST_OPENED) {
           say(
             "opened a moment ago on the PC; if it didn't come up, try" +
               " again in a few seconds",
           );
           return;
         }
-        if (!resp.ok) {
+        if (!answer.ok) {
           // SkyDemonConnect says why, e.g. "no route saved yet", or that
           // it was opened too often in the last hour.
-          console.error("[SkyDemonConnect] " + name + ": HTTP " + resp.status);
-          throw pilotError(said || "SkyDemonConnect refused it");
+          throw refusedError(answer, name);
         }
         say("opened in the PC's browser at " + zuluNow() + "; " + then);
       } catch (e) {

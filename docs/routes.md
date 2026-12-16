@@ -27,13 +27,13 @@ the [README](../README.md), the [reference](reference.md) and
   [the G3X Touch](avionics.md#the-g3x-touch),
   [the TDS GTNXi](avionics.md#the-tds-gtnxi) and
   [other avionics](avionics.md#other-avionics), through the EFB app
-- [The EFB app and the cockpit set-up](efb.md):
-  [the EFB app](efb.md#the-efb-app), its
+- [The EFB app](efb.md): its [pilot log](efb.md#the-pilot-log),
   [fuel and payload](efb.md#fuel-and-payload) and
-  [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft), and
-  [the cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) with
-  the [arrival presets](efb.md#arrival-presets) and the check
+  [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft), and the check
   [before takeoff](efb.md#before-takeoff)
+- [The cockpit set-up](cockpit-setup.md) at the route's start, with
+  [what it sets](cockpit-setup.md#what-it-sets) and the
+  [arrival presets](cockpit-setup.md#arrival-presets)
 - [SimBrief](simbrief.md):
   [importing from SimBrief](simbrief.md#importing-from-simbrief),
   [checking it is the right plan](simbrief.md#checking-it-is-the-right-plan),
@@ -103,6 +103,8 @@ in SkyDemon on the PC.
   A route usually only names its aircraft: SkyDemonConnect then reads it
   from SkyDemon's `Aircraft` folder, the file with the same name and
   registration, and again when the aircraft is changed or added there.
+  One it can't read, e.g. as SkyDemon is still writing it, it tries again
+  after 3 seconds, then less often, up to every 10 minutes.
   With `-routes`, that folder is the one beside the nearest folder named
   `Routes` the given one is in, else the one beside the given folder.
 - A plugin for the G1000, the G3000 and the G3X Touch asks for it every
@@ -148,8 +150,8 @@ At the route's start means: on the ground, taxiing or stopped below
 30 kt, within 5 NM of the route's first point. There the G1000, the G3000
 and the G3X Touch load a route by themselves, the EFB app sends it to
 other avionics, the one that loads or sends it
-[sets up the cockpit](efb.md#the-cockpit-set-up-at-the-routes-start) for it, once
-a flight and once more after each [turnaround](efb.md#a-turnaround),
+[sets up the cockpit](cockpit-setup.md) for it, once
+a flight and once more after each [turnaround](cockpit-setup.md#a-turnaround),
 and of a plan with [several landings](#routes-with-several-landings)
 the route starting there is the one handed out. Until MSFS has the
 aircraft's position, which it gives as 0°/0° while it still places the
@@ -191,7 +193,7 @@ MSFS** alike. In short:
    avionics load by themselves, as at any
    [route's start](#at-the-routes-start). On blocks with the engine
    stopped, the cockpit is set up for it, as at the flight's start, see
-   [a turnaround](efb.md#a-turnaround).
+   [a turnaround](cockpit-setup.md#a-turnaround).
 3. To start over, save the file again in SkyDemon on the ground away
    from the route handed out, or start a new flight in MSFS.
 

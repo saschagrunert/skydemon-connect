@@ -28,7 +28,7 @@ var (
 )
 
 // Link is a link of a page: Line, its line, from 1, and Target, as
-// written, e.g. docs/efb.md#the-cockpit-set-up.
+// written, e.g. docs/cockpit-setup.md#the-switch.
 type Link struct {
 	Line   int
 	Target string

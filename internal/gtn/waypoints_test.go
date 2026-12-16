@@ -1092,7 +1092,7 @@ func TestWriterWaypointsNotRemoved(t *testing.T) {
 		w.SetAirports(wholeList())
 		w.SetRoute(named())
 
-		err := os.Chmod(gtnxi, 0o500) //nolint:gosec // a folder: listed, not changed
+		err := os.Chmod(gtnxi, 0o500) // a folder: listed, not changed
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1106,7 +1106,7 @@ func TestWriterWaypointsNotRemoved(t *testing.T) {
 			t.Errorf("removed: %v\n%s", err, out.String())
 		}
 
-		err = os.Chmod(gtnxi, 0o700) //nolint:gosec // a folder, as it was
+		err = os.Chmod(gtnxi, 0o700) // a folder, as it was
 		if err != nil {
 			t.Fatal(err)
 		}

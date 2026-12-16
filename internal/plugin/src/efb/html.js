@@ -1163,9 +1163,10 @@
                   plan.fuel.unmatched.map(escapeHtml).join(", "))
           : "no tanks found") +
         "</td></tr>";
-      // At the cruise burn, without what taxiing takes.
+      // At the cruise burn, without what taxiing takes and what is unusable.
       const cruise = cruiseAt(r.performance, plannedLevel(r));
       const taxi = taxiFuel(r);
+      const unusable = unusableFuel(r);
       const lasts = enduranceOf(r);
       if (lasts !== null) {
         rows +=
@@ -1174,6 +1175,9 @@
           ' h</td><td class="sdc-dim">at ' +
           burnText(cruise.burn, r) +
           (taxi > 0 ? ", after " + plannedText(taxi, r) + " taxi fuel" : "") +
+          (unusable > 0
+            ? ", without " + plannedText(unusable, r) + " unusable"
+            : "") +
           "</td></tr>";
       }
       for (const l of (plan.fuel && plan.fuel.byName) || []) {
@@ -1514,7 +1518,7 @@
     // The names' credits 12 px below the log's last line, its cells'
     // padding with it, as the box's other blocks.
     ".skydemon-connect .sdc-legs + .sdc-hint { margin-top: 8px; }" +
-    ".skydemon-connect .sdc-passed { color: #6a7282; }" +
+    ".skydemon-connect .sdc-passed { color: #868e9e; }" +
     ".skydemon-connect .sdc-low { color: #ff6060; }" +
     // The fuel and payload's cells from their top, as the pilot log's,
     // where a name or a note wraps.

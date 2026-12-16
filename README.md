@@ -1,6 +1,6 @@
 # SkyDemonConnect
 
-[![ci](https://github.com/saschagrunert/skydemon-connect/actions/workflows/ci.yml/badge.svg)](https://github.com/saschagrunert/skydemon-connect/actions/workflows/ci.yml)
+[![ci](https://github.com/saschagrunert/skydemon-connect/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/saschagrunert/skydemon-connect/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/saschagrunert/skydemon-connect/graph/badge.svg)](https://codecov.io/gh/saschagrunert/skydemon-connect)
 
 Smooth moving map for [SkyDemon](https://www.skydemon.aero) in Microsoft
@@ -22,15 +22,15 @@ brings:
   through the EFB, e.g. the GNS 430, see
   [which aircraft get the route](#which-aircraft-get-the-route). At the
   route's start it also
-  [sets up the cockpit](docs/efb.md#the-cockpit-set-up-at-the-routes-start)
+  [sets up the cockpit](docs/cockpit-setup.md)
   once a flight, with one switch in the EFB app: the fuel and payload,
   the radios, the heading bug and course, the altimeter and the
   autopilot's altitude. A tap on Send in the EFB app sets it up anew
-  where it can, see [Anew with a tap](docs/efb.md#anew-with-a-tap). In
-  flight, 30 NM before the destination, it also puts its frequencies on
-  the COM radios' standby, see
-  [arrival presets](docs/efb.md#arrival-presets).
-- [**A pilot log in the EFB:**](docs/efb.md#the-efb-app) the route
+  where it can, see
+  [Anew with a tap](docs/cockpit-setup.md#anew-with-a-tap). In flight,
+  30 NM before the destination, it also puts its frequencies on the COM
+  radios' standby, see [arrival presets](docs/cockpit-setup.md#arrival-presets).
+- [**A pilot log in the EFB:**](docs/efb.md#the-pilot-log) the route
   with live times and block times in flight, what was sent and set up,
   and planning before the flight. It also loads the route's
   [fuel and payload](docs/efb.md#fuel-and-payload) where the set-up
@@ -213,7 +213,7 @@ and plans with several landings: see
 [The route in the avionics](docs/avionics.md) and
 [SkyDemon routes](docs/routes.md).
 
-The [EFB app's pilot log](docs/efb.md#the-efb-app) works in every
+The [EFB app's pilot log](docs/efb.md#the-pilot-log) works in every
 aircraft.
 
 ### Can the route's points have names?
@@ -244,7 +244,9 @@ cockpit set-up the FIS of an airport whose data in MSFS has none, see
   what the MFD and the EFB app say.
 - [docs/routes.md](docs/routes.md): how SkyDemon routes reach the
   avionics; [docs/avionics.md](docs/avionics.md): each kind of avionics;
-  [docs/efb.md](docs/efb.md): the EFB app and the cockpit set-up.
+  [docs/efb.md](docs/efb.md): the EFB app;
+  [docs/cockpit-setup.md](docs/cockpit-setup.md): what the cockpit
+  set-up sets at the route's start, and why it may not.
 - [docs/simbrief.md](docs/simbrief.md): SimBrief;
   [docs/flight-plans.md](docs/flight-plans.md): VATSIM and MSFS's World
   Map; [docs/names.md](docs/names.md): how the route's points get names.

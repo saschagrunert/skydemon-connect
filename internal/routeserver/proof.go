@@ -77,7 +77,7 @@ func Proof(token string, a *Answer) string {
 // looked up last, see cachedRoute, without G1000Header.
 func (s *Server) proving(r *http.Request) bool {
 	nonce := r.URL.Query().Get(NonceParam)
-	if s.token == "" || !simOrigin(r.Header.Get("Origin")) || nonce == "" ||
+	if s.cfg.Token == "" || !simOrigin(r.Header.Get("Origin")) || nonce == "" ||
 		len(nonce) > maxNonce {
 		return false
 	}
@@ -151,7 +151,7 @@ func (s *Server) send(p *prover, r *http.Request) {
 	}
 
 	if p.status != http.StatusForbidden {
-		h.Set(ProofHeader, Proof(s.token, &Answer{
+		h.Set(ProofHeader, Proof(s.cfg.Token, &Answer{
 			Method: r.Method,
 			Target: r.URL.RequestURI(),
 			Status: p.status,

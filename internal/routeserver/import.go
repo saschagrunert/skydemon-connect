@@ -120,7 +120,7 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), ImportWait)
 	defer cancel()
 
-	done, err := s.importer(ctx)
+	done, err := s.cfg.Importer(ctx)
 
 	// One the importer refused, as another runs or the app stops, isn't
 	// counted, as an aircraft asked for while another is made isn't: it
@@ -188,7 +188,7 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), ImportWait)
 	defer cancel()
 
-	text, err := s.answer(ctx, ask, replace)
+	text, err := s.cfg.Answer(ctx, ask, replace)
 
 	// One refused as an import runs, or the app stops, isn't counted, as
 	// an import isn't: the pilot taps again.
@@ -207,11 +207,11 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
 
 // importedNow is Config's Imported now, nil without.
 func (s *Server) importedNow() *route.Imported {
-	if s.imported == nil {
+	if s.cfg.Imported == nil {
 		return nil
 	}
 
-	return s.imported()
+	return s.cfg.Imported()
 }
 
 // answerOf is the answer query gives, see AnswerPath: the question's ID

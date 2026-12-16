@@ -168,7 +168,7 @@ The route holds:
   `simbrief: the route's weight and balance: the tanks hold different amounts, so PlannedFuel is the first tank's, …`.
   So the EFB
   app's [Load](efb.md#fuel-and-payload) and the
-  [cockpit set-up](efb.md#the-cockpit-set-up-at-the-routes-start) have them
+  [cockpit set-up](cockpit-setup.md#fuel-and-payload) have them
   at once. Change them in SkyDemon and save the route there as ever.
   SimBrief's fuel and weights are in its plan's units, kg or lb, and
   SkyDemonConnect takes them so:

@@ -15,9 +15,9 @@ export GOWORK := off
 # hand. typos, the spell checker CI runs as make typos, ships binaries
 # only too: bump it and its checksums by hand. govulncheck, go-winres and
 # actionlint are pinned in tools/go.mod, which Dependabot keeps current.
-GOLANGCI_LINT_VERSION = 2.15.0
-SHELLCHECK_VERSION = 0.11.0
-TYPOS_VERSION = 1.52.2
+GOLANGCI_LINT_VERSION = 2.16.0
+SHELLCHECK_VERSION = 0.12.0
+TYPOS_VERSION = 1.53.0
 
 # Prettier and ESLint, of the Markdown, YAML, JSON and the plugin's
 # JavaScript, and tsc, of the plugin's scripts, run in the node image,
@@ -43,7 +43,7 @@ NODE_IMAGE_CHECKED = $(or $(NODE_IMAGE),$(error no FROM line in tools/node/Conta
 # version of Playwright that tools/js/package-lock.json pins, which needs
 # that image's Chromium. Bump both together, by hand: Dependabot leaves
 # both alone, as it would bump each in a pull request of its own, and
-# the weekly pins job of ci.yml warns of a newer release. The image's tag
+# the weekly pins workflow warns of a newer release. The image's tag
 # and digest are those of docker buildx imagetools inspect
 # mcr.microsoft.com/playwright:v<version>-noble; the lock's, see
 # JS_TOOL, with playwright@<version> --save-exact added to npm install.
@@ -55,33 +55,33 @@ CONTAINER_RUNTIME ?= podman
 # SHA-256 checksums for downloaded tools, named <TOOL>_SHA256_<os>_<arch>.
 # Downloads fail when no checksum is pinned for the current platform.
 # golangci-lint's, from the release's checksums.txt:
-GOLANGCI_LINT_SHA256_linux_amd64 = 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
-GOLANGCI_LINT_SHA256_linux_arm64 = b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998
-GOLANGCI_LINT_SHA256_darwin_amd64 = 767b899a28285e88ded2823d5dcc4bc5ef681173eb2d80f029a7b17ee4ece3b8
-GOLANGCI_LINT_SHA256_darwin_arm64 = d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5
-GOLANGCI_LINT_SHA256_windows_amd64 = cd7ea6063c95de245e17e5246e42bdc14bb221792c429dbd239ab3a6ade6ca6a
-GOLANGCI_LINT_SHA256_windows_arm64 = 4fb8988abf186158e30af1b8a0fb3671cf2cb02bc91d7e6ce6996f4c1e922e9a
+GOLANGCI_LINT_SHA256_linux_amd64 = 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+GOLANGCI_LINT_SHA256_linux_arm64 = 528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066
+GOLANGCI_LINT_SHA256_darwin_amd64 = 7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073
+GOLANGCI_LINT_SHA256_darwin_arm64 = 8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf
+GOLANGCI_LINT_SHA256_windows_amd64 = 56481aba18cd0c47d93598c85e369090375e83c0ee1da0b4e08f381d6cec8219
+GOLANGCI_LINT_SHA256_windows_arm64 = f0441ab6d2510278e337ef9e5d62ad4e5bcc3ffc52828016054a19750448e420
 # shellcheck's releases have no checksums file: these are the SHA-256
 # digests GitHub shows for the release's .tar.gz and .zip assets, see
 #   gh api repos/koalaman/shellcheck/releases/tags/v<version> \
 #     --jq '.assets[] | "\(.name) \(.digest)"'
 # Windows has an amd64 exe only, which Windows on arm64 emulates.
-SHELLCHECK_SHA256_linux_amd64 = b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
-SHELLCHECK_SHA256_linux_arm64 = 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
-SHELLCHECK_SHA256_darwin_amd64 = c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
-SHELLCHECK_SHA256_darwin_arm64 = 339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f
-SHELLCHECK_SHA256_windows_amd64 = 8a4e35ab0b331c85d73567b12f2a444df187f483e5079ceffa6bda1faa2e740e
+SHELLCHECK_SHA256_linux_amd64 = 11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
+SHELLCHECK_SHA256_linux_arm64 = 67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed
+SHELLCHECK_SHA256_darwin_amd64 = 5d7d970bb3b1f4bbc085bb832931732628969873df9e13678cd0204ab540fc65
+SHELLCHECK_SHA256_darwin_arm64 = c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307
+SHELLCHECK_SHA256_windows_amd64 = 42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507
 SHELLCHECK_SHA256_windows_arm64 = $(SHELLCHECK_SHA256_windows_amd64)
 # typos' releases have no checksums file either: these are the digests
 # GitHub shows for its assets, see
 #   gh api repos/crate-ci/typos/releases/tags/v<version> \
 #     --jq '.assets[] | "\(.name) \(.digest)"'
-TYPOS_SHA256_linux_amd64 = 3b13d1291281d39d01822e54035636487a7a0f228e70097899b1e33aeb0e7e93
-TYPOS_SHA256_linux_arm64 = f2f54b567f5f4688f000f1bf85c585ee22cce3b55befc9418bcdd4c5adc16595
-TYPOS_SHA256_darwin_amd64 = 2c1e5cd3be644005d27543d7d83a32dbba36eb285bc12678818709938a63a988
-TYPOS_SHA256_darwin_arm64 = b8e7b8b81f28cc808fd763b6d935536e15ba1ef72613bbb6d628b58a891da7ef
-TYPOS_SHA256_windows_amd64 = ab79036832cea0f2a21aa947731d39512250cc0f7a6a2f6add26262738a8cc11
-TYPOS_SHA256_windows_arm64 = 02e5999a19d090eeb48b6b4b74cba939e38de1e56507c48d4ce9b61ab976bc9f
+TYPOS_SHA256_linux_amd64 = e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681
+TYPOS_SHA256_linux_arm64 = 836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6
+TYPOS_SHA256_darwin_amd64 = 5324d78ad8e0ee0579e515fdfb473c5730b5c76ebbc3da99832f5c48bd08e3b2
+TYPOS_SHA256_darwin_arm64 = a4877e9ec7062dcd4115a65184c31452dbdc59f06e42c81e13a2230710d92717
+TYPOS_SHA256_windows_amd64 = 275d91f4f695cd26a1f296154e4073ff1efbbe7ebbdd6d041ed5cd5dd96ebf1b
+TYPOS_SHA256_windows_arm64 = 0f9b02f7f239fd09bcf0dca56fea07a23aec82d1cbd0f2d2b2eb1320de38eb48
 
 BUILD_DIR := build
 BINARY := $(BUILD_DIR)/SkyDemonConnect.exe
