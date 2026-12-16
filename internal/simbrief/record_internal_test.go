@@ -840,3 +840,145 @@ func TestKeptInRecord(t *testing.T) {
 		t.Errorf("kept %q", paths)
 	}
 }
+
+// A save cut short, or whose record couldn't be written once the file
+// was, leaves the record with two entries of the file: one of them as
+// the file is, it has no changes to keep, and as neither, e.g. saved in
+// SkyDemon since, it does, and the next plan doesn't lose them.
+func TestKeepChangesSaveCutShort(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	path := filepath.Join(dir, FileName)
+
+	saveText := func(text, name string, write func(record, string) error) {
+		err := save(dir, []byte(text), nil, name, name, recordPath, testutil.Log(t), write)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	saveText("first", "SimBrief EDDK-EDLN", record.write)
+
+	calls := 0
+
+	saveText("second", "SimBrief EDDK-EDDP", func(r record, path string) error {
+		calls++
+		if calls > 1 {
+			return errDiskFull
+		}
+
+		return r.write(path)
+	})
+
+	if n := len(readRecord(recordPath).entriesOf(path)); n != 2 {
+		t.Fatalf("%d entries", n)
+	}
+
+	for _, text := range []string{"first", "second"} {
+		testutil.WriteFile(t, path, text)
+
+		kept, err := KeepChanges(dir, recordPath)
+		if err != nil || kept != "" {
+			t.Errorf("%s as written: kept %q, %v", text, kept, err)
+		}
+	}
+
+	testutil.WriteFile(t, path, "mine")
+
+	kept, err := KeepChanges(dir, recordPath)
+	if err != nil || kept != KeptName {
+		t.Fatalf("changed: kept %q, %v", kept, err)
+	}
+
+	saveText("third", "SimBrief EDDK-EDDL", record.write)
+
+	if got := testutil.ReadFile(t, dir, KeptName); got != "mine" {
+		t.Errorf("kept %q", got)
+	}
+
+	if got := RouteName(recordPath, filepath.Join(dir, KeptName)); got !=
+		"SimBrief EDDK-EDDP (your changes)" {
+		t.Errorf("named %q", got)
+	}
+}
+
+// While the record is there but can't be read, it isn't known whether
+// the pilot changed the file: nothing is kept, saved, nor told of the
+// pilot's newest route, each ErrRecord; once it can be, all are. One that
+// is none for good, corrupt or a folder, holds up no save; the file, which
+// may hold the pilot's changes, is kept first where corrupt.
+func TestRecordHeld(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	path := filepath.Join(dir, FileName)
+
+	err := Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testutil.WriteFile(t, path, "mine")
+
+	letGo := testutil.Hold(t, recordPath)
+
+	kept, err := KeepChanges(dir, recordPath)
+	if !errors.Is(err, ErrRecord) || kept != "" {
+		t.Errorf("kept %q, %v", kept, err)
+	}
+
+	_, err = NewestRoute(dir, recordPath, time.Now().Add(time.Hour))
+	if !errors.Is(err, ErrRecord) {
+		t.Errorf("newest route: %v", err)
+	}
+
+	err = Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+	if !errors.Is(err, ErrRecord) || testutil.ReadFile(t, path) != "mine" {
+		t.Errorf("saved: %v", err)
+	}
+
+	letGo()
+
+	kept, err = KeepChanges(dir, recordPath)
+	if err != nil || kept != KeptName || testutil.ReadFile(t, dir, KeptName) != "mine" {
+		t.Errorf("let go: kept %q, %v", kept, err)
+	}
+
+	for name, spoil := range map[string]func() error{
+		"corrupt": func() error { return os.WriteFile(recordPath, []byte("{"), 0o600) },
+		"folder":  func() error { return os.Mkdir(recordPath, 0o700) },
+	} {
+		err := os.Remove(recordPath)
+		if err == nil {
+			err = spoil()
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		testutil.WriteFile(t, path, name)
+
+		kept, err := KeepChanges(dir, recordPath)
+		if err != nil || (kept != "") != (name == "corrupt") ||
+			kept != "" && testutil.ReadFile(t, dir, kept) != name {
+			t.Errorf("%s: kept %q, %v", name, kept, err)
+		}
+
+		// Changed again, as the plan couldn't be written: kept too.
+		if name == "corrupt" {
+			testutil.WriteFile(t, path, "again")
+
+			kept, err = KeepChanges(dir, recordPath)
+			if err != nil || kept == "" || testutil.ReadFile(t, dir, kept) != "again" {
+				t.Errorf("%s, again: kept %q, %v", name, kept, err)
+			}
+		}
+
+		err = Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
+		if err != nil && !errors.Is(err, ErrNotRecorded) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

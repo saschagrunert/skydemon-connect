@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/report"
 )
 
 // wholeWaypoints and wholeNavaids are the least number of fixes of a
@@ -44,6 +48,11 @@ func fileName(kind Kind) string {
 	return "ndbs.gz"
 }
 
+// readRetry is how long after a kept file that couldn't be read, e.g. as
+// a virus scanner held it, it is read again: the points are named anew
+// about as often while only lists kept are there, see Namer.lists.
+const readRetry = time.Minute
+
 // Store holds the sim's fixes of each kind, as they come once a session,
 // and keeps whole lists in files, so that a route read at the desk, or
 // before MSFS gave them, is named by them too.
@@ -62,11 +71,14 @@ type Store struct {
 	indexes [Kinds]*Index
 	// whole is whether a kind's list is a whole world's, from the sim or
 	// a file, and sims whether it is this MSFS session's, whole, see
-	// Ended; read whether the files were read; session counts the
-	// sessions ended, see Session.
-	whole, sims [Kinds]bool
-	read        bool
-	session     int
+	// Ended; read whether its file was read, or isn't there, see
+	// readFiles; session counts the sessions ended, see Session.
+	whole, sims, read [Kinds]bool
+	session           int
+	// retryAt is when the files that couldn't be read are read again, and
+	// unread why they couldn't, logged as it changes.
+	retryAt time.Time
+	unread  report.Changes
 	// changed is closed as a list comes, and made anew.
 	changed chan struct{}
 }
@@ -149,7 +161,7 @@ func (s *Store) Ended() {
 // Lists are the fixes of each kind, the sim's, else those kept, whether
 // all are whole lists, and whether all are whole lists of this MSFS
 // session, not kept ones nor an earlier session's, see Ended; the files
-// are read first, once.
+// are read first, once, see readFiles.
 func (s *Store) Lists() ([Kinds]*Index, bool, bool) {
 	s.readFiles()
 
@@ -171,45 +183,90 @@ func (s *Store) Changed() <-chan struct{} {
 func allOf(flags [Kinds]bool) bool { return !slices.Contains(flags[:], false) }
 
 // readFiles reads the lists kept, once: where the sim's whole list came
-// first, also while the files are read, that one counts.
+// first, also while the files are read, that one counts. A file that is
+// there but can't be read now, e.g. while another program has it open,
+// also when tried again for about a second, is read again after
+// readRetry, the others aren't; one that is none, e.g. damaged, isn't.
 func (s *Store) readFiles() {
 	s.loading.Lock()
 	defer s.loading.Unlock()
 
-	s.mu.Lock()
-	read := s.read || s.dir == ""
-	s.mu.Unlock()
-
-	if read {
+	kinds := s.toRead()
+	if len(kinds) == 0 {
 		return
 	}
 
-	var kept [Kinds]*Index
+	var failed []string
 
-	for kind := range Kinds {
+	for _, kind := range kinds {
 		fixes, err := readFixes(filepath.Join(s.dir, fileName(kind)), kind, s.limit)
-		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				s.log.Printf("route: the sim's %ss kept: %v", kind, err)
-			}
+		again := unreadNow(err)
 
-			continue
+		switch {
+		case again:
+			failed = append(failed, fmt.Sprintf("the sim's %ss kept, read again later: %v",
+				kind, err))
+		case err != nil && !errors.Is(err, os.ErrNotExist):
+			s.log.Printf("route: the sim's %ss kept: %v", kind, err)
 		}
 
-		kept[kind] = NewIndex(fixes)
+		s.keptRead(kind, NewIndex(fixes), !again)
 	}
 
+	if s.unread.Changed(strings.Join(failed, "\n")) {
+		for _, line := range failed {
+			s.log.Printf("route: %s", line)
+		}
+	}
+}
+
+// toRead are the kinds whose files are to be read now, see readFiles:
+// none while readRetry after a read that failed isn't over, which it
+// starts anew.
+func (s *Store) toRead() []Kind {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.read = true
+	now := time.Now()
+	if s.dir == "" || now.Before(s.retryAt) {
+		return nil
+	}
 
-	for kind, index := range kept {
-		// Only whole lists are kept.
-		if !s.whole[kind] && index.Len() > s.indexes[kind].Len() {
-			s.indexes[kind], s.whole[kind] = index, IsWhole(Kind(kind), index.Len())
+	var kinds []Kind
+
+	for kind := range Kinds {
+		if !s.read[kind] {
+			kinds = append(kinds, kind)
 		}
 	}
+
+	if len(kinds) > 0 {
+		s.retryAt = now.Add(readRetry)
+	}
+
+	return kinds
+}
+
+// keptRead takes index as the list of kind its file keeps, empty for
+// none, with read whether the file was read, see readFiles.
+func (s *Store) keptRead(kind Kind, index *Index, read bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.read[kind] = read
+
+	// Only whole lists are kept.
+	if !s.whole[kind] && index.Len() > s.indexes[kind].Len() {
+		s.indexes[kind], s.whole[kind] = index, IsWhole(kind, index.Len())
+	}
+}
+
+// unreadNow reports whether err, of readFixes, is of a file that is
+// there but can't be read now, rather than of what it holds.
+func unreadNow(err error) bool {
+	var pathErr *fs.PathError
+
+	return errors.As(err, &pathErr) && !errors.Is(err, fs.ErrNotExist)
 }
 
 // writeFixes writes fixes to path whole, see fileio.WriteMkdir, making
@@ -229,9 +286,19 @@ func writeFixes(path string, fixes []Fix) error {
 	return nil
 }
 
-// readFixes reads the fixes of kind kept at path, limit at most.
+// readFixes reads the fixes of kind kept at path, limit at most. A file
+// another program has open is tried again for about a second, see
+// fileio.WhileInUse.
 func readFixes(path string, kind Kind, limit int) ([]Fix, error) {
-	f, err := os.Open(path)
+	var f *os.File
+
+	err := fileio.WhileInUse(func() error {
+		var err error
+
+		f, err = os.Open(path)
+
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("fixes: %w", err)
 	}

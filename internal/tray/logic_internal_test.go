@@ -129,15 +129,32 @@ func TestMenu(t *testing.T) {
 
 	if !slices.Equal(ids,
 		[]int{
-			idVATSIM, idSimBrief, idImport, idLook, idMSFSPlan, idSettings, idCheck, idLog, idQuit,
+			idVATSIM, idSimBrief, idImport, idLook, idMSFSPlan, idSettings, idCheck, idLog,
+			idHelp, idQuit,
 		}) {
 		t.Errorf("command IDs %v", ids)
 	}
 
 	want := []string{
-		"SkyDemonConnect v1.2.3", "Waiting for MSFS", "UDP: 127.0.0.1", "NMEA: COM11 at 115200",
-		"Route: EDDP-EDAC (route 2 of 3)", "GTN: SKYDEMON ready", "", vatsimText, simbriefText,
-		importText, lookText, msfsPlanText, "", settingsText, checkText, "Open log", "", "Quit",
+		"SkyDemonConnect v1.2.3",
+		"Waiting for MSFS",
+		"UDP: 127.0.0.1",
+		"NMEA: COM11 at 115200",
+		"Route: EDDP-EDAC (route 2 of 3)",
+		"GTN: SKYDEMON ready",
+		"",
+		vatsimText,
+		simbriefText,
+		importText,
+		lookText,
+		msfsPlanText,
+		"",
+		settingsText,
+		checkText,
+		"Open log",
+		helpText,
+		"",
+		"Quit",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("menu %q, want %q", texts, want)

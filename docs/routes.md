@@ -138,7 +138,15 @@ in SkyDemon on the PC.
   starts, and the log says so. One it finds as it starts, without a
   record, counts as older than any other route, also once the clock got
   to its date, as it may have come long ago: save it again in SkyDemon on
-  this PC to make it the newest. A route at most 2 minutes ahead, as of a
+  this PC to make it the newest. But where it was this PC's clock that
+  was behind as SkyDemonConnect started, e.g. on a PC that also runs
+  Linux until Windows sets its clock, and the clock is set right while
+  SkyDemonConnect runs, such a route that isn't dated ahead any more by
+  it counts as saved at that start: newer than the routes of before, older
+  than one saved since, which the log says, and at the next start as
+  saved on its date. Set
+  right while SkyDemonConnect doesn't run, it can't tell the two apart:
+  save the route again. A route at most 2 minutes ahead, as of a
   clock a little off, counts as saved when first seen, as SkyDemonConnect
   starts too, and is kept in that file the same way.
 

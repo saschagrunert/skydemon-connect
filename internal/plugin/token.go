@@ -254,8 +254,7 @@ func isOurs(target string) (bool, error) {
 // folder it names, which Install tells of.
 func knownCommunity(dir string) (string, error) {
 	community, err := communityFolder(dir)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoPackagesPath) ||
-		errors.Is(err, errNotAbsolute) {
+	if noCommunity(err) {
 		return "", nil
 	}
 

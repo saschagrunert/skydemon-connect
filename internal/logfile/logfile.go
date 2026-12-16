@@ -108,9 +108,10 @@ type Opened struct {
 // isBusy, is left alone, and this start logs in aside instead, the
 // user's own folder, or in none without it: not in the next of dirs,
 // which may be one another user can read and put a link in, taken only
-// when the first can't be written to at all.
+// when the first can't be written to at all. One held for a moment, e.g.
+// by a virus scanner, is waited for, see fileio.Rename.
 func OpenAside(aside string, dirs ...string) Opened {
-	return openWith(os.Rename, aside, dirs...)
+	return openWith(fileio.Rename, aside, dirs...)
 }
 
 // openWith is OpenAside with rename, see rotate, replaced in tests.

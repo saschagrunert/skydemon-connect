@@ -361,7 +361,8 @@ func ReadFileAtMost(path string, n int64) ([]byte, error) {
 // ReadRegularFileAtMost is ReadFileAtMost of a regular file only, not
 // one through a link, for a folder another program, or user, may put a
 // link in: a link or another kind of file, also one swapped for a link
-// as it is opened, is ErrNotRegular, naming path too.
+// as it is opened, is ErrNotRegular, naming path too. A file of a folder
+// OneDrive syncs isn't one, see IsFile.
 func ReadRegularFileAtMost(path string, n int64) ([]byte, error) {
 	return readRegular(path, n, func() {})
 }
@@ -372,6 +373,15 @@ func ReadRegularFileAtMost(path string, n int64) ([]byte, error) {
 // other error is returned at once, one still busy after the retries too.
 func ReadRegularWhileBusy(path string, n int64) ([]byte, error) {
 	return readRegularWhileBusy(path, n, busy, time.Sleep)
+}
+
+// WhileInUse calls read, which reads a file, and again for about a second
+// while it fails as another program has the file open, see InUse, and
+// returns its last error. Any other error is returned at once, also a
+// refused access, unlike ReadRegularWhileBusy: a file that isn't there,
+// or that may not be read, holds up no start.
+func WhileInUse(read func() error) error {
+	return whileBusy(replaceTries, read, InUse, time.Sleep)
 }
 
 // readRegularWhileBusy is ReadRegularWhileBusy, with busy telling the
@@ -395,6 +405,13 @@ func readRegularWhileBusy(
 	return b, err
 }
 
+// IsFile reports whether mode, as os.Lstat has it, is a file's: not a
+// folder's, a link's, a pipe's or a device's. A file of a folder OneDrive
+// syncs counts, a reparse point on Windows, which Go reports as irregular
+// and fs.FileMode.IsRegular doesn't take. So does any other such point:
+// one that leads to another file is told as it is opened, see readRegular.
+func IsFile(mode fs.FileMode) bool { return mode.Type()&^fs.ModeIrregular == 0 }
+
 // readRegular is ReadRegularFileAtMost, calling between after the file
 // was looked at and before it is opened, e.g. a test's swap.
 func readRegular(path string, n int64, between func()) ([]byte, error) {
@@ -407,7 +424,7 @@ func readRegular(path string, n int64, between func()) ([]byte, error) {
 	// then by path, of whatever is there by then: read now, as SameFile
 	// keeps it, of the file looked at. One whose ID can't be read can't
 	// be told from another.
-	if !link.Mode().IsRegular() || !os.SameFile(link, link) {
+	if !IsFile(link.Mode()) || !os.SameFile(link, link) {
 		return nil, fmt.Errorf("%s %w", path, ErrNotRegular)
 	}
 

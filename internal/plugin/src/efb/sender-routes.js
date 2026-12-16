@@ -165,11 +165,16 @@
         );
         // A set-up done before the move starts over, see
         // CockpitSetup.moved: the route sent before sets up at its start
-        // there, also once no longer settling, see movedSetUp.
-        this.movedSetUp = this.setup.moved();
+        // there, also once no longer settling, see movedSetUp, or after
+        // another move, from a place where none ran.
+        this.movedSetUp = this.setup.moved() || this.movedSetUp;
         this.decidedPos = planePosition();
         this.movePending = true;
         this.countedRoutes.clear();
+        // The check before takeoff was of the place left.
+        this.taxiChecked = false;
+        this.taxiOf = null;
+        this.taxiStatus.set("");
       }
       // Not SkyDemonConnect's: a fault of the page's.
       try {
@@ -231,7 +236,7 @@
         this.countedRoutes.clear();
         this.decide(route, "here");
         if (route && !this.counts(route)) {
-          this.say(this.notSentText(route));
+          this.sayNotSent(route);
           if (flown) {
             this.keptFlown = {
               id: route.id,
@@ -381,6 +386,7 @@
       // The aircraft may be another: its answers say whether a route
       // plugin loads the routes.
       this.avionics = false;
+      this.pluginHad = null;
       this.lastId = null;
       this.seen = notFlown();
       this.elsewhere = null;
@@ -397,6 +403,8 @@
       this.fromAirport = null;
       this.toAirport = null;
       this.sentId = null;
+      this.sentSaid = "";
+      this.noneSaid = "";
       this.pending = null;
       this.resendId = null;
       this.setupHeld = null;
@@ -409,6 +417,7 @@
       this.resyncWhy = "";
       this.loadReport = "";
       this.loader.putIn = null;
+      this.pluginLoads = "";
       // The block times start over, should no tick of this flight have
       // yet, see tick: the flight before's would tell the page it has
       // moved off blocks. Not once one has: it may have seen the engine
@@ -423,6 +432,7 @@
         this.tracker.blocks.forgetLegs();
       }
       this.taxiChecked = false;
+      this.taxiOf = null;
       this.taxiLanding = 0;
       this.taxiStatus.set("");
       this.said = "";
@@ -540,6 +550,9 @@
           this.lastId = route.id;
           this.said = "";
         }
+        if (route) {
+          this.pluginHad = route.id;
+        }
         this.waiting = null;
         this.withdraw();
         this.canSend.set(false);
@@ -579,13 +592,14 @@
       this.sent.set(route.id === this.sentId);
       if (route.id === this.lastId) {
         // Again, e.g. after SkyDemonConnect was back, or the G1000 gone.
-        this.status.set(this.said || "Not sent to the avionics yet");
+        this.status.set(this.said || NOT_SENT_TEXT);
         // A resend its lookup was done for meanwhile goes now, and one
         // waiting, see offer, is taken again: see recheck.
         if (!settling) {
           this.resend(route);
           this.recheck(route);
         }
+        this.sayCounts(route);
         return;
       }
       if (settling) {
@@ -605,7 +619,11 @@
      * that tells, see update: any route counts only where it starts
      * within NEAR_START_M of where the aircraft stands now, as in a
      * turnaround, or once saved again or sent with a tap since, see
-     * countRoute and counted. One that is none is said so.
+     * countRoute and counted. One that is none is said so. One not sent
+     * waits for its start again, also where the aircraft flew before the
+     * move, as at a flight's start: see recheck, which sends it. Not one
+     * a route plugin had, which may load it anew after the move: that one
+     * takes Send, should the plugin have given it up.
      * @param {ServerRoute | null} route
      */
     decideMoved(route, first) {
@@ -613,8 +631,21 @@
         this.firstFor = { id: route.id, first };
       }
       this.decide(route, "here");
-      if (route && !this.counts(route)) {
-        this.say(this.notSentText(route));
+      if (!route) {
+        return;
+      }
+      if (!this.counts(route)) {
+        this.sayNotSent(route);
+      }
+      const sending = !!this.pending && this.pending.id === route.id;
+      const had = this.pluginHad === route.id;
+      if (this.sentId !== route.id && !sending && !had) {
+        this.waiting = {
+          first,
+          start: true,
+          savedBefore: !!this.waiting && !!this.waiting.savedBefore,
+          moved: true,
+        };
       }
     }
 
@@ -670,6 +701,13 @@
         }
         this.setupDone = answer.setupDone;
         const lines = answer.setupDone.split("\n");
+        // A set again loads none, and has no line of them.
+        this.pluginLoads =
+          lines.find((l) =>
+            /^Fuel (?:and payload, SkyDemon's|(?:and payload )?only partly)/.test(
+              l,
+            ),
+          ) || this.pluginLoads;
         this.showSetup(
           "The " +
             avionics +

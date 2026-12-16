@@ -2507,3 +2507,43 @@ func TestSeenPlanKeptOfBefore(t *testing.T) {
 		t.Errorf("noted %s", b)
 	}
 }
+
+// A new plan isn't imported while the record of the routes written can't
+// be read, as it isn't known whether the pilot changed the file: that is
+// warned of, the file kept, and the plan imported once it can be, the
+// pilot's changes kept.
+func TestSimBriefWatchRecordHeld(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{plan: planMade("1", time.Now().Add(-time.Hour))}
+		env := testWatch(t, fake, nil)
+
+		synctest.Wait()
+		takeNotice(env.s.notices)
+
+		testutil.WriteFile(t, filepath.Join(env.routes, simbrief.FileName), "mine")
+
+		letGo := testutil.Hold(t, recordFile(env.s.appDir))
+
+		after(time.Minute)
+		fake.set(planMade("2", time.Now()), nil)
+		// On Windows each read of it is tried again for about a second.
+		after(autoEvery + 5*time.Second)
+
+		n := takeNotice(env.s.notices)
+		if env.imports() != 1 || n == nil || n.Title != failedTitle || !n.Warning ||
+			!strings.HasPrefix(n.Text, keptFailedText+notSavedText+simbrief.ErrRecord.Error()) ||
+			testutil.ReadFile(t, env.routes, simbrief.FileName) != "mine" {
+			t.Fatalf("held: %+v\n%s", n, env.out)
+		}
+
+		letGo()
+		after(5 * autoEvery)
+
+		if env.imports() != 2 ||
+			testutil.ReadFile(t, env.routes, simbrief.KeptName) != "mine" {
+			t.Errorf("let go: %d\n%s", env.imports(), env.out)
+		}
+	})
+}

@@ -21,7 +21,9 @@ type Summary struct {
 	// installation. Current: each installation that can run the plugin
 	// holds this package, up to date, with nothing left, failed or
 	// refused in any, see allCurrent.
-	Later, Foreign, Ours, Unsure, Installed, Current bool
+	// Missing: MSFS was found, but none of its installations has the
+	// plugin, see Result.Missing.
+	Later, Foreign, Ours, Unsure, Installed, Current, Missing bool
 	// Refused is the first Result.Refused, nil for none: the package
 	// isn't, or wouldn't be, installed or updated by a copy run as
 	// administrator, which doesn't try again.
@@ -30,20 +32,9 @@ type Summary struct {
 
 // Summarize is the Summary of results, Install's.
 func Summarize(results []Result) Summary {
-	var (
-		s              Summary
-		found, foreign int
-	)
+	var s Summary
 
 	for _, r := range results {
-		if r.found() {
-			found++
-		}
-
-		if r.Foreign {
-			foreign++
-		}
-
 		s.Later = s.Later || r.Pending()
 		s.Installed = s.Installed || (r.Changed && r.Err == nil)
 
@@ -52,7 +43,11 @@ func Summarize(results []Result) Summary {
 		}
 	}
 
-	s.Foreign = found > 0 && foreign == found
+	found := count(results, Result.found)
+	missing := count(results, func(r Result) bool { return r.Missing })
+
+	s.Foreign = found > 0 && found == count(results, func(r Result) bool { return r.Foreign })
+	s.Missing = missing > 0 && missing == len(results)
 	s.Ours = slices.ContainsFunc(results, func(r Result) bool {
 		return r.Err == nil && !r.Foreign
 	})
@@ -60,6 +55,19 @@ func Summarize(results []Result) Summary {
 	s.Current = allCurrent(results)
 
 	return s
+}
+
+// count is how many of results is says.
+func count(results []Result, is func(Result) bool) int {
+	n := 0
+
+	for _, r := range results {
+		if is(r) {
+			n++
+		}
+	}
+
+	return n
 }
 
 // allCurrent reports whether each installation that can run the plugin,

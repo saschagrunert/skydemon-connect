@@ -34,9 +34,20 @@ const (
 	// port for another reason than another program using it, or stopped
 	// serving there, see serveFailedText.
 	problemServe
+	// problemNotInstalled: the plugin is in no installation of MSFS, and
+	// couldn't be installed, see pluginNotInstalledText.
+	problemNotInstalled
+	// problemNoMSFS: no MSFS 2024 was found to install the plugin in.
+	problemNoMSFS
+	// problemForeign: another package of the plugin's name, a link, or a
+	// newer SkyDemonConnect's, is in its place, and left alone.
+	problemForeign
 )
 
-// text is what is told of p as it starts.
+// text is what is told of p as it starts, "" for one only listed in the
+// menu, see line: of no MSFS 2024, e.g. on a PC with MSFS 2020, and of
+// another package in the plugin's place, e.g. the pilot's own link, which
+// last over every start, perhaps on purpose.
 func (p routeProblem) text() string {
 	switch p {
 	case problemToken:
@@ -49,6 +60,9 @@ func (p routeProblem) text() string {
 		return pluginBehindLinkText
 	case problemServe:
 		return serveFailedText
+	case problemNotInstalled:
+		return pluginNotInstalledText
+	case problemNoMSFS, problemForeign:
 	}
 
 	return ""
@@ -70,6 +84,12 @@ func (p routeProblem) line() string {
 		return "MSFS plugin not checked: others may move a folder above it"
 	case problemServe:
 		return "Routes not served: couldn't serve on " + routeserver.Addr
+	case problemNotInstalled:
+		return "MSFS plugin not installed: see Open log"
+	case problemNoMSFS:
+		return "MSFS plugin not installed: no MSFS 2024 found"
+	case problemForeign:
+		return "MSFS plugin not installed: another is in its place"
 	}
 
 	return ""
@@ -115,7 +135,7 @@ func (r *routeProblems) set(p routeProblem) {
 	if !slices.Contains(r.now, p) {
 		r.now = append(r.now, p)
 
-		if !r.quiet {
+		if !r.quiet && p.text() != "" {
 			r.untold = append(r.untold, p)
 		}
 	}
@@ -139,6 +159,23 @@ func (r *routeProblems) end(p routeProblem) {
 	is := func(q routeProblem) bool { return q == p }
 	r.now = slices.DeleteFunc(r.now, is)
 	r.untold = slices.DeleteFunc(r.untold, is)
+}
+
+// installed notes what an install of the plugin told, st, see
+// plugin.Upkeep.OnInstall, with MSFS 2024 found or not: that MSFS runs no
+// plugin of SkyDemonConnect's, or that it does again.
+func (r *routeProblems) installed(msfs bool, st plugin.Summary) {
+	note := func(p routeProblem, is bool) {
+		if is {
+			r.set(p)
+		} else {
+			r.end(p)
+		}
+	}
+
+	note(problemNoMSFS, !msfs)
+	note(problemNotInstalled, st.Missing)
+	note(problemForeign, st.Foreign)
 }
 
 // notice is the warning of the oldest problem not told yet, nil for
@@ -168,14 +205,16 @@ func (r *routeProblems) notice() *notice {
 // blocksEFB reports whether p keeps the EFB app from getting a proven
 // answer, so that it can't tell p, see notice.noEFB: the port another
 // program holds, or that couldn't be served on, a token that couldn't
-// be read, or the Community folder not looked at, whose plugin's token
-// isn't known. Not a refused update: the plugin there still has the
-// token.
+// be read, the Community folder not looked at, whose plugin's token
+// isn't known, or no plugin, and so no EFB app. Not a refused update: the
+// plugin there still has the token; nor another package in its place,
+// which may be SkyDemonConnect's own, e.g. linked.
 func (p routeProblem) blocksEFB() bool {
 	switch p {
-	case problemPort, problemServe, problemToken, problemBehindLink:
+	case problemPort, problemServe, problemToken, problemBehindLink, problemNotInstalled,
+		problemNoMSFS:
 		return true
-	case problemRefused:
+	case problemRefused, problemForeign:
 	}
 
 	return false
@@ -196,6 +235,10 @@ func (r *routeProblems) blocking() bool {
 
 // lasts reports whether p lasts.
 func (r *routeProblems) lasts(p routeProblem) bool {
+	if r == nil {
+		return false
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 

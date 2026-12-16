@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -1018,8 +1019,8 @@ func TestFile(t *testing.T) {
 		t.Errorf("log:\n%s", got)
 	}
 
-	// Let go of: it can be moved aside.
-	err = os.Rename(own, filepath.Join(dir, Previous))
+	// Let go of: it can be moved aside, once a virus scanner did too.
+	err = fileio.Rename(own, filepath.Join(dir, Previous))
 	if err != nil {
 		t.Error(err)
 	}

@@ -60,7 +60,8 @@ func TestSummarize(t *testing.T) {
 	foreign := Result{Community: community, Err: errOther, Foreign: true}
 	failed := Result{Community: community, Err: errOther, Changed: true}
 	unknown := Result{Community: community, Err: denied(pkg)}
-	none := Result{Err: errOther}
+	none := Result{Err: errOther, Missing: true}
+	firstFailed := Result{Community: community, Err: errOther, Changed: true, Missing: true}
 
 	for _, tc := range []struct {
 		name    string
@@ -68,7 +69,11 @@ func TestSummarize(t *testing.T) {
 		want    Summary
 	}{
 		{"nothing", nil, Summary{}},
-		{"no Community folder", []Result{none}, Summary{}},
+		{"no Community folder", []Result{none}, Summary{Missing: true}},
+		{"first install failed", []Result{firstFailed}, Summary{
+			Later: true, Unsure: true, Missing: true,
+		}},
+		{"missing in one", []Result{none, upToDate}, Summary{Ours: true, Unsure: true}},
 		{"up to date", []Result{upToDate}, Summary{Ours: true, Unsure: true, Current: true}},
 		{"installed", []Result{installed}, Summary{
 			Ours: true, Unsure: true, Installed: true, Current: true,

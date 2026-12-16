@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -276,4 +278,47 @@ func TestStoreSetLate(t *testing.T) {
 		t.Errorf("this session's: %d VORs, whole %v, sims %v", lists[simfixes.VOR].Len(), whole,
 			sims)
 	}
+}
+
+// A kept file that is there but can't be read is read again a minute
+// later, logged once, the others not again; one that is none is logged
+// and not read again.
+func TestStoreFileHeld(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		first := simfixes.NewStore(dir, testutil.Log(t))
+		first.Set(simfixes.VOR, vors(t, 1000))
+		first.Set(simfixes.NDB, ndbs(t, 1000))
+
+		waypoints := filepath.Join(dir, "waypoints.gz")
+		testutil.WriteFile(t, waypoints, "x")
+
+		letGo := testutil.Hold(t, filepath.Join(dir, "vors.gz"))
+		l, out := testutil.Logger()
+		s := simfixes.NewStore(dir, l)
+
+		for range 3 {
+			lists, _, _ := s.Lists()
+			if lists[simfixes.VOR].Len() != 0 || lists[simfixes.NDB].Len() != 1000 {
+				t.Fatalf("held: %d VORs, %d NDBs", lists[simfixes.VOR].Len(),
+					lists[simfixes.NDB].Len())
+			}
+
+			time.Sleep(time.Minute)
+		}
+
+		letGo()
+
+		lists, _, _ := s.Lists()
+		if lists[simfixes.VOR].Len() != 1000 {
+			t.Errorf("let go: %d VORs", lists[simfixes.VOR].Len())
+		}
+
+		if strings.Count(out.String(), "read again later") != 1 ||
+			strings.Count(out.String(), "waypoints kept: ") != 1 {
+			t.Errorf("log:\n%s", out)
+		}
+	})
 }

@@ -12,11 +12,13 @@ import (
 const (
 	// confirmWait is how long awaitConfirm waits for the new version to confirm
 	// that it runs: its tray's start, or the plugin's update of
-	// -finish-update. confirmPoll is how often it looks, and killWait how
-	// long it waits for a new copy it ended to be gone.
-	confirmWait = time.Minute
-	confirmPoll = 250 * time.Millisecond
-	killWait    = 5 * time.Second
+	// -finish-update. confirmPoll is how often it looks, confirmPolls
+	// how many times in confirmWait, and killWait how long it waits for a
+	// new copy it ended to be gone.
+	confirmWait  = time.Minute
+	confirmPoll  = 250 * time.Millisecond
+	confirmPolls = int(confirmWait / confirmPoll)
+	killWait     = 5 * time.Second
 	// restoreEvery is how often restoreGuarded tries to put the old files
 	// back once the new version failed, which may hold them for a moment
 	// as it ends, and restoreTries how often; what is left goes at the
@@ -75,21 +77,27 @@ func StartChild(exe string, args []string) (Child, error) {
 // update to version want, see Ran, or ended, or confirmWait passed, when
 // it is ended: ErrConfirmedLate if it confirmed just then.
 func awaitConfirm(dir string, p Child, want string) error {
-	deadline := time.NewTimer(confirmWait)
-	defer deadline.Stop()
-
 	tick := time.NewTicker(confirmPoll)
 	defer tick.Stop()
 
-	for {
-		var ended, late bool
+	return awaitPolls(dir, p, want, tick.C)
+}
+
+// awaitPolls is awaitConfirm, looking at each of polls, confirmPolls of
+// them at most. It counts them rather than take the time: Windows' clock
+// goes on while the PC sleeps, e.g. as the pilot closes MSFS, which lets
+// the update in, and then the laptop. The new version, which slept too,
+// would be ended as the PC wakes, and the version never be tried again;
+// a ticker gives one tick for the time asleep.
+func awaitPolls(dir string, p Child, want string, polls <-chan time.Time) error {
+	for n := 0; ; {
+		ended := false
 
 		select {
 		case <-p.Done():
 			ended = true
-		case <-tick.C:
-		case <-deadline.C:
-			late = true
+		case <-polls:
+			n++
 		}
 
 		switch {
@@ -97,7 +105,7 @@ func awaitConfirm(dir string, p Child, want string) error {
 			return nil
 		case ended:
 			return errEnded
-		case late:
+		case n >= confirmPolls:
 			err := kill(p)
 
 			// It may have confirmed just before it ended.

@@ -18,7 +18,11 @@ const {
   poll,
   UNREADABLE,
 } = require("./efb-helpers.js");
-const { NAV_ROUTE, cockpitSender } = require("./efb-cockpit-helpers.js");
+const {
+  NAV_ROUTE,
+  cockpitSender,
+  summedTanks,
+} = require("./efb-cockpit-helpers.js");
 
 test("kindOf: the kind of seat or hold of a name", () => {
   const { kindOf } = app();
@@ -2528,6 +2532,158 @@ test("Sender: taxiing out, the fuel and payload are checked once a flight, also 
     t.s.checkTaxi();
     assert.equal(t.s.taxiStatus.get(), "");
   }
+});
+
+/** NAV_ROUTE with gallons of fuel alone, by id, saved n minutes later. */
+function fuelRoute(id, gallons, n = 0) {
+  return Object.assign({}, NAV_ROUTE, {
+    id,
+    savedAt: NAV_ROUTE.savedAt + n * 60000,
+    loads: [{ name: "Fuel", fuel: true, amount: gallons * 3.785411784 }],
+  });
+}
+
+/**
+ * A sender of box that taxies out with 10 gal aboard, 30 planned, and the
+ * warning of it: look is a second of the tracker's and the check's.
+ */
+async function warnedTaxiing(box) {
+  box.route = fuelRoute("n", 30);
+  const t = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  summedTanks(t.values, 5);
+  const look = () => {
+    t.values["E:ZULU TIME"] += 1;
+    t.s.tracker.tick(null);
+    t.s.checkTaxi();
+  };
+  await poll(t.s);
+  t.values["GROUND VELOCITY"] = 8;
+  look();
+  assert.equal(
+    t.s.taxiStatus.get(),
+    "Before takeoff: the aircraft holds 37.9 L of fuel, SkyDemon plans 113.6 L",
+  );
+  const warnings = () =>
+    t.notes.filter((n) => n.startsWith("Before takeoff: ")).length;
+  assert.equal(warnings(), 1);
+  return Object.assign(t, { look, warnings });
+}
+
+test("Sender: the warning of the fuel and payload taxiing out goes once they are loaded, or follows a load only partly taken, without another notification", async () => {
+  const box = {};
+  const t = await warnedTaxiing(box);
+  // One tank refuses: the line says what the aircraft holds now.
+  box.refused = ["FUEL TANK LEFT MAIN QUANTITY"];
+  t.s.loadNewest();
+  await settle();
+  t.look();
+  assert.match(t.s.loadStatus.get(), /fuel/);
+  assert.equal(
+    t.s.taxiStatus.get(),
+    "Before takeoff: the aircraft holds 75.7 L of fuel, SkyDemon plans 113.6 L",
+  );
+  assert.equal(t.warnings(), 1);
+  // Loaded, still taxiing: it goes, and so does the offer to load.
+  box.refused = [];
+  t.s.loadNewest();
+  await settle();
+  t.look();
+  t.s.refreshPage();
+  assert.equal(t.s.taxiStatus.get(), "");
+  assert.equal(t.s.page.get().load, null);
+  // Nor does it come back by itself, e.g. as the fuel burns.
+  summedTanks(t.values, 5);
+  t.look();
+  assert.equal(t.s.taxiStatus.get(), "");
+  assert.equal(t.warnings(), 1);
+});
+
+test("Sender: a route saved again with its fuel as before doesn't bring the warning of fuel burnt since", async () => {
+  const box = { route: fuelRoute("a", 30) };
+  const t = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  summedTanks(t.values, 15);
+  const look = () => {
+    t.values["E:ZULU TIME"] += 1;
+    t.s.tracker.tick(null);
+    t.s.checkTaxi();
+  };
+  await poll(t.s);
+  t.values["GROUND VELOCITY"] = 8;
+  look();
+  assert.equal(t.s.taxiChecked, true);
+  summedTanks(t.values, 14.5);
+  box.route = Object.assign(fuelRoute("b", 30, 1), {
+    points: NAV_ROUTE.points.map((p) =>
+      Object.assign({}, p, p.levelFt ? { levelFt: 6500 } : {}),
+    ),
+  });
+  await poll(t.s);
+  look();
+  assert.equal(t.s.details.get().route.id, "b");
+  assert.equal(t.s.taxiStatus.get(), "");
+});
+
+test("Sender: the warning of the fuel and payload taxiing out follows the route's, saved again in SkyDemon, without another notification", async () => {
+  const box = {};
+  const t = await warnedTaxiing(box);
+  // Saved again with what the aircraft holds.
+  box.route = fuelRoute("n1", 10, 1);
+  await poll(t.s);
+  t.look();
+  assert.equal(t.s.details.get().route.id, "n1");
+  assert.equal(t.s.taxiStatus.get(), "");
+  // And with other fuel: said, not notified again.
+  box.route = fuelRoute("n2", 20, 2);
+  await poll(t.s);
+  t.look();
+  assert.equal(
+    t.s.taxiStatus.get(),
+    "Before takeoff: the aircraft holds 37.9 L of fuel, SkyDemon plans 75.7 L",
+  );
+  assert.equal(t.warnings(), 1);
+  // Another route, starting elsewhere: none of it.
+  box.route = Object.assign(fuelRoute("n3", 30, 3), {
+    points: NAV_ROUTE.points.map((p) => Object.assign({}, p, { lat: 51 })),
+  });
+  await poll(t.s);
+  t.look();
+  assert.equal(t.s.taxiStatus.get(), "");
+  assert.equal(t.warnings(), 1);
+});
+
+test("Sender: the warning of the fuel and payload taxiing out goes with the takeoff", async () => {
+  const t = await warnedTaxiing({});
+  Object.assign(t.values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+  });
+  for (const lon of [7.01, 7.2, 7.5]) {
+    t.values["PLANE LONGITUDE"] = lon;
+    t.look();
+    await poll(t.s);
+  }
+  assert.equal(t.s.setupFlew(), true);
+  assert.equal(t.s.taxiStatus.get(), "");
+  assert.equal(t.warnings(), 1);
+});
+
+test("Sender: taxiing out while a load is in flight, the fuel and payload are checked once it ended", async () => {
+  const box = { route: fuelRoute("n", 30) };
+  const t = cockpitSender(box, { "ENG COMBUSTION:1": 1 });
+  summedTanks(t.values, 5);
+  await poll(t.s);
+  t.values["GROUND VELOCITY"] = 8;
+  const loading = t.s.loadNewest();
+  summedTanks(t.values, 5);
+  t.s.checkTaxi();
+  assert.equal(t.s.taxiChecked, false);
+  summedTanks(t.values, 15);
+  await loading;
+  await settle();
+  t.s.checkTaxi();
+  assert.equal(t.s.taxiChecked, true);
+  assert.equal(t.s.taxiStatus.get(), "");
 });
 
 test("Sender: the live log's tick checks the fuel and payload taxiing out", () => {

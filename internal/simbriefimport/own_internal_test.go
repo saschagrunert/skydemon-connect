@@ -708,3 +708,116 @@ func TestRenewKeeps(t *testing.T) {
 		t.Errorf("from the renewal: %+v", got)
 	}
 }
+
+// While the seen file is there but can't be read, as SkyDemonConnect
+// starts, the watch imports nothing, warned of once: a plan made from the
+// route sent before would be taken for a new one. It stays in SimBrief
+// once the file can be read, and the file keeps its route sent, and gets
+// the one sent meanwhile.
+func TestSimBriefWatchSeenHeld(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var letGo func()
+
+		fake := &fakeSimBrief{plan: planMade("2", time.Now().Add(-15*time.Minute))}
+		env := testWatchAfter(t, fake, planMade("1", time.Now().Add(-30*time.Hour)),
+			func(s *Import, _ string) {
+				run, _, _ := testImport(t, testSimBriefName, nil)
+				run.appDir = s.appDir
+				run.clock = func() time.Time { return time.Now().Add(-20 * time.Minute) }
+				run.noteSent("EDDK", "EDLN")
+
+				letGo = testutil.Hold(t, filepath.Join(s.appDir, simbriefSeenFile))
+			})
+
+		after(5 * time.Second)
+
+		n := takeNotice(env.s.notices)
+		if fake.count() != 0 || n == nil || n.Title != refusedTitle || n.Text != unreadText ||
+			!n.Warning || n.Stale() || len(n.Text) >= tray.MaxBalloon {
+			t.Fatalf("held: %+v\n%s", n, env.out)
+		}
+
+		env.s.noteSent("EDLN", "EDDK")
+		after(autoRetry + 5*time.Second)
+
+		if fake.count() != 0 || takeNotice(env.s.notices) != nil ||
+			strings.Count(env.out.String(), "can't be read now") != 1 {
+			t.Fatalf("still held\n%s", env.out)
+		}
+
+		letGo()
+		after(5 * autoRetry)
+
+		var record seenRecord
+
+		err := json.Unmarshal([]byte(testutil.ReadFile(t, env.s.appDir, simbriefSeenFile)), &record)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if env.imports() != 0 || env.ownLeft() != 1 || !n.Stale() || record.ID != "2" ||
+			!record.Own || len(record.Sent) != 2 {
+			t.Errorf("let go: %+v\n%s", record, env.out)
+		}
+	})
+}
+
+// What was noted while the seen file couldn't be read is written as the
+// app ends, if it can be read then, with what it held.
+func TestSeenFlushed(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := testImport(t, testSimBriefName, nil)
+	path := filepath.Join(s.appDir, simbriefSeenFile)
+
+	s.noteSent("EDDK", "EDLN")
+
+	again, _, _ := testImport(t, testSimBriefName, nil)
+	again.appDir = s.appDir
+
+	letGo := testutil.Hold(t, path)
+
+	again.noteSent("EDLN", "EDDK")
+	letGo()
+	again.Close()
+
+	var record seenRecord
+
+	err := json.Unmarshal([]byte(testutil.ReadFile(t, path)), &record)
+	if err != nil || len(record.Sent) != 2 {
+		t.Errorf("record %+v, %v", record, err)
+	}
+}
+
+// What was noted while the seen file couldn't be read goes first once it
+// can be: its plan, and its routes sent as the newest, at most maxSent,
+// written at once. Read, or with nothing noted, nothing is.
+func TestSeenMerge(t *testing.T) {
+	t.Parallel()
+
+	sent := func(dest string) sentRoute { return sentRoute{Departure: "EDDK", Destination: dest} }
+	file := seenRecord{ID: "1", Own: true}
+
+	for i := range maxSent {
+		file.Sent = append(file.Sent, sent(fmt.Sprintf("ED%02d", i)))
+	}
+
+	var none seenPlans
+
+	if none.merge(&file) || none.seen.ID != "1" || !none.own || len(none.sent) != maxSent {
+		t.Errorf("nothing noted: %+v", none.record())
+	}
+
+	p := seenPlans{seen: &seenPlan{ID: "2"}, sent: []sentRoute{sent("EDLN")}, unsaved: true}
+
+	if !p.merge(&file) || p.seen.ID != "2" || p.own || len(p.sent) != maxSent ||
+		p.sent[0].Destination != "ED01" || p.sent[maxSent-1].Destination != "EDLN" {
+		t.Errorf("noted meanwhile: %+v", p.record())
+	}
+
+	if p.merge(&file) || len(p.sent) != maxSent {
+		t.Error("read twice")
+	}
+}

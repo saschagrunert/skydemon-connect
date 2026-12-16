@@ -42,6 +42,7 @@ const {
   COM_EVENTS,
   lookingSender,
   noRouteWith,
+  FAR_OLD_ROUTE,
 } = require("./efb-cockpit-helpers.js");
 
 test("Sender: a cockpit set-up read again that the page fails to show is logged, not left unhandled", async () => {
@@ -1696,4 +1697,32 @@ test("Sender: the flight's first set-up waits for a load: taxiing meanwhile, it 
   await settle();
   assert.notEqual(t.s.setup.applied, null);
   assert.deepEqual(comEvents(t.all), COM_EVENTS);
+});
+
+test("Sender: a route saved again while its set-up after one of the airport alone reads back is set with what changed", async () => {
+  const box = { route: FAR_OLD_ROUTE };
+  const t = cockpitSender(box);
+  await poll(t.s);
+  // The read back held.
+  box.timers.splice(box.timers.indexOf(2000), 1);
+  box.caught = {};
+  box.route = NAV_ROUTE;
+  await poll(t.s);
+  assert.deepEqual(plain(t.keys), [4500]);
+  box.route = Object.assign({}, NAV_ROUTE, {
+    id: "again",
+    savedAt: NAV_ROUTE.savedAt + 60000,
+    points: NAV_ROUTE.points.map((p) =>
+      Object.assign({}, p, p.levelFt ? { levelFt: 6500 } : {}),
+    ),
+  });
+  await poll(t.s);
+  box.timers.push(2000);
+  for (const fire of Object.values(box.caught)) {
+    fire();
+  }
+  await settle();
+  await poll(t.s);
+  await settle();
+  assert.deepEqual(plain(t.keys), [4500, 6500]);
 });

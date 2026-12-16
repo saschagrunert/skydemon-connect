@@ -135,11 +135,14 @@ wiring of the packages below into the tray's run and the console's.
   Win32 calls behind an interface.
 - `internal/update`: checks, downloads and stages updates, swaps them
   in over the copy that runs, starts the new version and waits for it to
-  confirm that it runs, putting the old files back otherwise.
+  confirm that it runs, putting the old files back otherwise, after a
+  minute in which the time the PC sleeps doesn't count.
 - `internal/userfolders`: names the user's folders in what the EFB app
   is told without the user's name, says how to allow a write that
   Controlled folder access blocked, and reads and writes the small files
-  in the app's folder in `%LOCALAPPDATA%`.
+  in the app's folder in `%LOCALAPPDATA%`. A file there but not read
+  just now isn't one missing: what would be lost with it, e.g. the note
+  of SimBrief's plans seen, is read again later, and not written before.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
 - `internal/win`: the Windows helpers: boxes, the hidden windows, the
@@ -489,7 +492,10 @@ The release notes:
   GeoNames `cities500.zip` that `places.bin.gz` was made of, and list
   what GitHub generates from the pull requests merged since the last
   release, the newest tag like `v1.2.0` before it, except Dependabot's:
-  their titles.
+  their titles, those labelled `for pilots` first, the others below
+  **Internal**, see [`.github/release.yml`](../.github/release.yml). So
+  before tagging, check that each change a pilot notices has the label
+  and a title they understand.
 - **For notes users can read**, publish a release on GitHub's page, which
   also makes the tag on `main`, or save a draft for the tag before
   pushing it. With **Generate release notes** there, pick the `v*` tag

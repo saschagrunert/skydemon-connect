@@ -29,6 +29,7 @@ const {
   efbFlyAlong,
   NAV_FACILITIES,
   NAV_ROUTE,
+  navSavedAgain,
   cockpitSender,
   noRouteWith,
   FAR_OLD_ROUTE,
@@ -1003,6 +1004,214 @@ test("Sender: set up without a route, then moved to the route's start: sent and 
     [["K:AP_ALT_VAR_SET_ENGLISH", 4500]],
   );
   assert.equal(t.s.movedSetUp, false);
+});
+
+// A second aerodrome with a Tower and an ATIS at each end, by code.
+const towered = (code, lat, lon) =>
+  Object.assign(simFac("A", code, lat, lon), {
+    frequencies: EDBB_TOWER.frequencies,
+  });
+
+// From EDCC, 60 NM north of EDBB, to EDDD: the next leg, saved in flight.
+const NEXT_LEG = Object.assign({}, LEVEL_ROUTE, {
+  id: "next",
+  name: "Cc - Dd",
+  savedAt: LEVEL_ROUTE.savedAt + 60000,
+  points: [
+    { lat: 51, lon: 8, aerodrome: true, type: "Aerodrome" },
+    { lat: 51, lon: 8.5, type: "ReportingPoint", levelFt: 5500 },
+    { lat: 51, lon: 9, aerodrome: true, type: "Aerodrome" },
+  ],
+});
+
+/**
+ * A sender of box, whose route is LEVEL_ROUTE, sent and set up at EDAA,
+ * with the facilities of all four aerodromes.
+ */
+async function fourFields(box) {
+  box.route = LEVEL_ROUTE;
+  box.facilities = NAV_FACILITIES.slice(0, 1).concat([
+    EDBB_TOWER,
+    towered("EDCC", 51, 8),
+    towered("EDDD", 51, 9),
+  ]);
+  const t = autopilotSender(box);
+  Object.assign(t.values, {
+    "COM AVAILABLE:1": 1,
+    "COM AVAILABLE:2": 1,
+    "KOHLSMAN SETTING MB:1": 1013.25,
+    "SEA LEVEL PRESSURE": 1018.2,
+  });
+  await poll(t.s);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(t.keys, [3500]);
+  return t;
+}
+
+test("Sender: after a landing, a move on the ground is a start: the route from where the leg began sets up there, said to be sent, and not as after the landing", async () => {
+  const box = {};
+  const t = await fourFields(box);
+  const handed = "Handed to the avionics at 01:00Z";
+  assert.equal(t.s.status.get(), handed);
+  // Lifting off right at EDAA, where the leg begins.
+  t.values["E:ZULU TIME"] += 1;
+  t.s.tracker.tick(null);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+    "PLANE LONGITUDE": 7.01,
+  });
+  await efbLandedAtEnd(t);
+  await efbTurnAround(t);
+  await poll(t.s);
+  // EDBB, where the route flown doesn't start, alone.
+  assert.match(t.s.status.get(), /^No route for this flight: /);
+  assert.match(t.s.setupLines.get()[0], /^For EDBB, without a route: /);
+  // Back to EDAA, e.g. with MSFS's airport selection.
+  const logged = t.logged.log.length;
+  t.values["PLANE LONGITUDE"] = 7;
+  for (let i = 0; i < 4; i++) {
+    t.look();
+    await poll(t.s);
+  }
+  assert.deepEqual(t.keys, [3500, 3500]);
+  assert.match(t.s.setupStatus.get(), /^Cockpit set 01:00Z: ALT 3500/);
+  assert.doesNotMatch(
+    t.logged.log.slice(logged).join("\n"),
+    /after the landing|it starts where the aircraft took off/,
+  );
+  // Sent before, once: the page says so again.
+  assert.equal(box.sent.length, 1);
+  assert.equal(t.s.status.get(), handed);
+  assert.equal(t.s.sent.get(), true);
+});
+
+test("Sender: moved away and back on the ground without flying, the page says again that the route was sent", async () => {
+  const box = {};
+  const t = await fourFields(box);
+  t.values["PLANE LONGITUDE"] = 8;
+  await poll(t.s);
+  assert.match(t.s.status.get(), /^No route for this flight: /);
+  t.values["PLANE LONGITUDE"] = 7;
+  await poll(t.s);
+  assert.equal(t.s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.equal(box.sent.length, 1);
+});
+
+test("Sender: flown back to the start of a route sent, landed and turned around there, the page says again that it was sent", async () => {
+  const box = {};
+  const t = await fourFields(box);
+  await efbLandedAtEnd(t);
+  await efbTurnAround(t);
+  await poll(t.s);
+  assert.match(t.s.status.get(), /^No route for this flight: /);
+  await efbFlyAlong(t, [7.8, 7.5, 7.2]);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 40,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": 7,
+  });
+  t.look();
+  await poll(t.s);
+  await efbTurnAround(t);
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.equal(t.s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.equal(box.sent.length, 1);
+});
+
+test("Sender: the next leg's route, saved in flight, is sent and set up once the aircraft is moved to its start after the landing, also with the set-up off", async () => {
+  for (const on of [true, false]) {
+    const box = {};
+    const t = await fourFields(box);
+    box.route = Object.assign({}, NEXT_LEG, { cockpitSetup: on });
+    await efbLandedAtEnd(t);
+    await efbTurnAround(t);
+    await poll(t.s);
+    assert.equal(box.sent.length, 1);
+    t.values["PLANE LATITUDE"] = 51;
+    for (let i = 0; i < 4; i++) {
+      t.look();
+      await poll(t.s);
+    }
+    assert.equal(box.sent.length, 2);
+    assert.equal(t.s.sentId, "next");
+    assert.equal(t.s.status.get(), "Handed to the avionics at 01:00Z");
+    // Once, the set-up of the send.
+    assert.deepEqual(t.keys, on ? [3500, 5500] : [3500]);
+  }
+});
+
+test("Sender: moved to the start of a route not sent, it is left to a route plugin that loads the routes, or had it", async () => {
+  // The G1000 loads the routes: nothing is sent, nor set up.
+  const box = { g1000: true };
+  box.route = FAR_OLD_ROUTE;
+  const t = cockpitSender(box);
+  await poll(t.s);
+  Object.assign(t.values, { "PLANE LATITUDE": 51, "PLANE LONGITUDE": 7 });
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  assert.deepEqual(box.sent, []);
+  assert.deepEqual(t.all, []);
+  // It gave the route up where the aircraft stood before: it may load it
+  // anew after the move, so the app leaves it to Send.
+  const gone = { g1000: true, route: FAR_OLD_ROUTE };
+  const u = cockpitSender(gone);
+  await poll(u.s);
+  gone.g1000 = false;
+  await poll(u.s);
+  u.all.length = 0;
+  Object.assign(u.values, { "PLANE LATITUDE": 51, "PLANE LONGITUDE": 7 });
+  for (let i = 0; i < 3; i++) {
+    await poll(u.s);
+  }
+  assert.deepEqual(gone.sent, []);
+  assert.deepEqual(u.all, []);
+  assert.equal(u.s.canSend.get(), true);
+});
+
+test("Sender: a route saved again while its set-up looks for the departure keeps what the pilot changed since the airport's set-up", async () => {
+  const box = { route: FAR_OLD_ROUTE };
+  const t = cockpitSender(box);
+  await poll(t.s);
+  assert.deepEqual(plain(t.all), EDAA_ALONE);
+  t.values["COM ACTIVE FREQUENCY:1"] = 122.5;
+  // The route's first lookup of its departure waits.
+  const setup = t.s.setup;
+  const look = setup.withDeparture;
+  let release = () => {};
+  const held = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  let looks = 0;
+  setup.withDeparture = async function (...args) {
+    looks++;
+    if (looks === 1) {
+      await held;
+    }
+    return look.apply(this, args);
+  };
+  box.route = NAV_ROUTE;
+  await poll(t.s);
+  assert.equal(looks, 1);
+  box.route = navSavedAgain(1, 20);
+  await poll(t.s);
+  release();
+  await settle();
+  await poll(t.s);
+  await settle();
+  assert.equal(looks, 2);
+  assert.match(t.s.setupStatus.get(), /^Cockpit set 01:00Z: ALT /);
+  assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 122.5);
+  assert.ok(
+    t.s.setupLines
+      .get()
+      .includes(
+        "COM1 122.500 stays, not set to 121.855: you changed it after the set-up",
+      ),
+  );
 });
 
 test("Sender: SkyDemon routes turned off while the set-up without a route waits: it is forgotten, as a route's is", async () => {

@@ -364,6 +364,18 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
     STYLE,
     /\.sdc-box > \.sdc-fold, \.skydemon-connect \.sdc-box > \.sdc-list \{ margin-bottom: 12px; \}/,
   );
+  // A line to tap alone is 44 px high, its padding taken back by its
+  // margins.
+  assert.match(
+    STYLE,
+    /\.sdc-fold \{ display: flex; align-items: flex-start; padding: 8px 0; margin-top: -8px; margin-bottom: -8px; \}/,
+  );
+  assert.match(
+    STYLE,
+    /\.sdc-box > \.sdc-fold \{ padding: 16px 0 0; margin-top: -16px; \}/,
+  );
+  // A word wider than its line, e.g. a file's path, wraps within.
+  assert.match(STYLE, /\.skydemon-connect \{ [^}]* word-wrap: break-word; \}/);
   assert.doesNotMatch(STYLE, /\.sdc-box > \* \+ \*/);
   // The triangle and the dots drawn, not of the EFB's font.
   assert.match(STYLE, /\.sdc-chevron \{ flex: none; width: 0; height: 0;/);

@@ -6031,8 +6031,9 @@
   /**
    * What the cockpit set-up, or a set again, last put in the aircraft:
    * its steps, by key, as read back, the airport at its start; before,
-   * the values of SETUP_VARS right before the set-up, by key.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, before: Record<string, number> }} SetupApplied
+   * the values of SETUP_VARS right before the set-up, by key; alone, it
+   * set up the airport alone, see airportRoute.
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, before: Record<string, number>, alone: boolean }} SetupApplied
    */
 
   /**
@@ -6388,8 +6389,10 @@
       // from legStart on, none for a flight started in the air, see
       // flewFrom; legStart, the next leg's first; turnText: how the
       // aircraft stands in the turnaround, see turnaroundText, as of the
-      // last look after a landing, "" before.
+      // last look after a landing, "" before; movedFor: the landing after
+      // which the aircraft moved on the ground since, see moved, 0 before.
       this.landing = 0;
+      this.movedFor = 0;
       /** @type {string} */
       this.turnText = "";
       this.turnedAt = 0;
@@ -6400,12 +6403,20 @@
       this.legStart = 0;
       this.powered = null;
       this.power = { text: "", key: "" };
+      // over: a set-up ran in this flight, or since it started over;
+      // overAt: where the aircraft stood as it started, see moved.
       this.over = false;
+      /** @type {{ lat: number, lon: number } | null} */
+      this.overAt = null;
       this.stable = false;
       this.busSeen = false;
       this.flightStarts();
       /** @type {LoadsRecord | null} */
       this.loads = null;
+      // loadsRun counts the set-up's loads that ended: unlike loads, the
+      // record, which is taken without one too.
+      /** @type {number} */
+      this.loadsRun = 0;
       // putting: the set-up's load in flight, from its sends until its
       // read back ended, see putLoadsIn, with done, which resolves then,
       // and end, which resolves it, null without: the record isn't
@@ -6487,22 +6498,39 @@
      * having flown, farther than NEAR_START_M from where the caller last
      * decided which route counts, e.g. as MSFS put it at another airport
      * within the flight: where a set-up ran, as after a landing, see
-     * afterLanding, so that the new place sets up once, as at a start;
+     * afterLanding, so that the new place sets up once, as at a start,
+     * but not where it ran here already, as it waited for this place and
+     * the caller tells of the move only after it, see overAt;
      * else a route's set-up waiting waits on as usual, but one of the
      * airport alone, of the place left, is forgotten. Either way the
      * airport where the aircraft stands now may set up without a route,
-     * see airport. Returns whether it started over.
+     * see airport. After a landing, the leg flown to it ends for the
+     * set-up: where it began is a start as any, see flewFrom, and what
+     * sets up is no longer said to be after the landing, see
+     * noteTurnaround. Returns whether the caller is to have it set up the
+     * route at its start there anew: as it started over, or none ran or
+     * waits, e.g. as the avionics were off at the place left.
      */
     moved() {
       this.airportAt = -1;
+      this.legFrom = [];
+      this.movedFor = this.landing;
       if (this.over) {
+        const at = this.overAt;
+        const here = planePosition();
+        if (
+          at &&
+          distanceM(at.lat, at.lon, here.lat, here.lon) <= NEAR_START_M
+        ) {
+          return false;
+        }
         this.afterLanding();
         return true;
       }
       if (this.waiting && airportOnly(this.waiting.route)) {
         this.forget(this.waiting.route, "the aircraft moved");
       }
-      return false;
+      return !this.waiting;
     }
 
     /**
@@ -6663,7 +6691,8 @@
      * or the route back to the departure after a touch and go at the
      * destination: the leg flown, which no turnaround sets up again,
      * whether or not it was set up at its start. Not the next route from
-     * an airfield near the departure, e.g. after a hop of a few NM.
+     * an airfield near the departure, e.g. after a hop of a few NM, nor
+     * once the aircraft moved on the ground since, see moved.
      * @param {ServerRoute} route
      */
     flewFrom(route) {
@@ -6825,6 +6854,7 @@
       return () => {
         if (this.putting === p) {
           this.putting = null;
+          this.loadsRun++;
           this.takeLoads();
         }
         p.end();
@@ -7086,10 +7116,18 @@
       // setUp.
       // After a set-up of the airport alone, see airport, a route sets
       // up as at the start, but what the pilot changed since stays, see
-      // keepOwn.
+      // keepOwn: also where one of a route started since and gave way as
+      // it looked for its departure, or stopped then, as it set nothing.
+      const onAirport = this.over && airportOnly(this.setupRoute);
       const afterAirport =
-        this.over && airportOnly(this.setupRoute) && !airportOnly(route);
-      if (this.over && !this.looking && !renew && !afterAirport) {
+        !airportOnly(route) &&
+        (onAirport || (!!this.applied && this.applied.alone));
+      if (
+        this.over &&
+        !this.looking &&
+        !renew &&
+        !(onAirport && afterAirport)
+      ) {
         if (this.setupRoute && route.id === this.setupRoute.id) {
           // The same route again, e.g. sent once more: what waits stays.
           return Promise.resolve(null);
@@ -7176,9 +7214,12 @@
         console.log(what + "not set again, the aircraft has flown");
         return Promise.resolve(null);
       }
-      const why = !this.applied
-        ? "the set-up hasn't run yet"
-        : this.whyNot(p.w.route, "it is off");
+      // Nor while it still reads back what it set, after one of the
+      // airport alone, whose values applied still has.
+      const why =
+        !this.applied || this.applied.alone
+          ? "the set-up hasn't run yet"
+          : this.whyNot(p.w.route, "it is off");
       if (why) {
         if (why !== this.againWhy) {
           this.againWhy = why;
@@ -7322,7 +7363,9 @@
       // its departure yet.
       if (
         !w ||
-        (this.over && !w.renew && !w.afterAirport) ||
+        (this.over &&
+          !w.renew &&
+          !(w.afterAirport && airportOnly(this.setupRoute))) ||
         this.lookingAnew === w
       ) {
         return null;
@@ -7356,6 +7399,7 @@
       }
       const generation = this.generation;
       this.over = true;
+      this.overAt = positionKnown() ? planePosition() : null;
       this.waiting = null;
       this.setupRoute = w.route;
       const started =
@@ -7486,11 +7530,13 @@
     /**
      * Notes that w, the route waiting, sets up in a turnaround, see flown
      * and turnaroundWhy: said once, also while it waits for the avionics'
-     * power.
+     * power; not once the aircraft moved on the ground since the landing,
+     * see moved, where it sets up as at a start.
      * @param {SetupFor} w
      */
     noteTurnaround(w) {
-      if (this.landing > 0 && !w.turned && !w.renew) {
+      const landed = this.landing > 0 && this.movedFor !== this.landing;
+      if (landed && !w.turned && !w.renew) {
         w.turned = true;
         const turned = turnaroundWhy(w.route, this.turnText);
         this.armed = turned;
@@ -7737,6 +7783,7 @@
         departure: d.w.departure,
         vfr: !!route.vfr,
         before: d.now,
+        alone: d.alone,
       };
       return told;
     }
@@ -13484,6 +13531,11 @@
     movedOnGround(flew) {
       if (flew !== false) {
         this.decidedPos = null;
+      }
+      // Nor is a move before still decided, in the air.
+      if (flew === true) {
+        this.movePending = false;
+        this.moveRestarted = false;
       }
       const p = this.decidedPos;
       if (!p || flew !== false || !onGround() || !positionKnown()) {

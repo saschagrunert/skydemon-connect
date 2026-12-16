@@ -13978,6 +13978,23 @@ test("no route for the flight: moved on the ground within the flight, the plugin
   assert.match(g.p.setupDone, /^Cockpit set: ALT 4500, /);
 });
 
+test("the plugin loads and sets up a route at the start the aircraft was moved to, the avionics off until then, once, and decides no move in the air", async () => {
+  const g = await withCockpit({ "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  await pollFor(g, FAR_NAV_ROUTE);
+  g.sim["PLANE LONGITUDE"] = 8;
+  await pollFor(g, FAR_NAV_ROUTE);
+  Object.assign(g.sim, { "PLANE LATITUDE": 51, "PLANE LONGITUDE": 7 });
+  await pollFor(g, FAR_NAV_ROUTE);
+  assert.equal(g.p.elsewhere, null);
+  assert.equal(g.p.setup.waiting.route.id, FAR_NAV_ROUTE.id);
+  assert.deepEqual(g.keys, []);
+  g.p.movePending = true;
+  g.p.moveRestarted = true;
+  assert.equal(g.p.movedOnGround(true), false);
+  assert.equal(g.p.movePending, false);
+  assert.equal(g.p.moveRestarted, false);
+});
+
 /** Has g's SkyDemonConnect answer without a route, why reason. */
 async function pollWithout(g, reason) {
   g.net.fetch = () =>
@@ -14078,4 +14095,27 @@ test("no route for the flight: reached at its start before flying, the route loa
   assert.equal(g.p.elsewhere, null);
   assert.equal(g.inserted.length > 0, true);
   assert.deepEqual(arrivals, ["near"]);
+});
+
+test("no route for the flight: after a landing, a move on the ground is a start for the plugin: the route from where the leg began loads and sets up there", async () => {
+  const g = await landedAtEnd();
+  await standOnBlocks(g, VFR_ROUTE);
+  await engineOff(g, VFR_ROUTE);
+  g.later(3);
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.p.elsewhere, VFR_ROUTE.id);
+  const keys = g.keys.length;
+  const logged = g.scope.logged.log.length;
+  g.sim["PLANE LONGITUDE"] = 7;
+  for (let i = 0; i < 4; i++) {
+    g.later(3);
+    await pollFor(g, VFR_ROUTE);
+  }
+  assert.equal(g.p.elsewhere, null);
+  assert.equal(g.keys.length, keys + 1);
+  assert.match(g.p.setupDone, /^Cockpit set: /);
+  assert.doesNotMatch(
+    g.scope.logged.log.slice(logged).join("\n"),
+    /after the landing|it starts where the aircraft took off/,
+  );
 });

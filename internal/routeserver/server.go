@@ -386,7 +386,7 @@ func New(cfg *Config) *Server {
 		now:          time.Now,
 	}
 
-	s.ahead.files = s.readAhead(cfg.AheadFile)
+	s.ahead = ahead{files: s.readAhead(cfg.AheadFile), passed: passed}
 
 	for _, namer := range cfg.Namers {
 		if namer != nil {

@@ -1349,10 +1349,12 @@
     // Its spaces are margins: Coherent GT, the EFB's, leaves out a flex
     // box's gap. Its text FONT_PX, larger in a wider window, which
     // SkyDemonConnectView.measure sets, see fontFor: the rest in em of
-    // it, also the columns' least widths.
+    // it, also the columns' least widths. A word wider than its line, e.g.
+    // a file's path, wraps within, as the page doesn't scroll sideways.
     ".skydemon-connect { display: flex; flex-direction: column;" +
     " padding: 52px 24px 0; color: white; font-size: 24px;" +
-    " overflow-y: auto; height: 100%; box-sizing: border-box; }" +
+    " overflow-y: auto; height: 100%; box-sizing: border-box;" +
+    " word-wrap: break-word; }" +
     // As high as their content, to scroll: Coherent GT shrinks a column's
     // items to its height, below their content, which then lies over the
     // next.
@@ -1414,7 +1416,11 @@
     // The triangle beside the line's first line, also where it wraps or
     // has several, as the status line's parts: at the middle of its
     // capitals, as sdc-item's dot, its 18 px, or 12 px open, centred there.
-    ".skydemon-connect .sdc-fold { display: flex; align-items: flex-start; }" +
+    // With a padding, so that one line alone is 44 px high to tap, which
+    // the margins take back: the first in its card or box, it is spaced
+    // as without.
+    ".skydemon-connect .sdc-fold { display: flex; align-items: flex-start;" +
+    " padding: 8px 0; margin-top: -8px; margin-bottom: -8px; }" +
     ".skydemon-connect .sdc-fold > * + * { margin-left: 16px; }" +
     ".skydemon-connect .sdc-chevron { flex: none; width: 0; height: 0;" +
     " position: relative; top: 0.6em; margin-top: -9px;" +
@@ -1423,7 +1429,7 @@
     ".skydemon-connect .sdc-fold.open .sdc-chevron { margin-top: -6px;" +
     " border-left: 9px solid transparent; border-right: 9px solid transparent;" +
     " border-top: 12px solid #a0a8b8; border-bottom: 0; }" +
-    ".skydemon-connect .sdc-grow { flex: 1; }" +
+    ".skydemon-connect .sdc-grow { flex: 1; min-width: 0; }" +
     // The status line's dots, each before its part, see sdc-item: drawn,
     // as the EFB's font may lack a check mark.
     ".skydemon-connect .sdc-mark { display: inline-block; width: 14px;" +
@@ -1441,9 +1447,13 @@
     // The route's line, what it leaves out and its pilot log, one part
     // of the page: spaced below the first two, as they may be hidden,
     // where a margin above the log would pass up through the box and
-    // set it lower than the other column's first part.
+    // set it lower than the other column's first part. The line's
+    // padding, see sdc-fold, all above it, in the page's 20 px there: its
+    // margin below runs into the next part's where it is all that shows.
     ".skydemon-connect .sdc-box > .sdc-fold," +
     " .skydemon-connect .sdc-box > .sdc-list { margin-bottom: 12px; }" +
+    ".skydemon-connect .sdc-box > .sdc-fold { padding: 16px 0 0;" +
+    " margin-top: -16px; }" +
     // The page's spaces: 20 px between its parts, 12 between a part's
     // blocks, its text, tables and rows of buttons, 8 between the lines
     // of a list, as the status line's parts. What a line shows below it,

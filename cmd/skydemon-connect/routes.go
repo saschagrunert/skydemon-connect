@@ -487,6 +487,12 @@ const pluginNotUpdatedText = "SkyDemonConnect's MSFS plugin couldn't be updated 
 	"closed: it is updated the next time SkyDemonConnect starts and MSFS is closed. See " +
 	"Open log in the tray menu."
 
+// pluginNotInstalledText is what the tray tells as MSFS 2024 was found, but
+// the plugin couldn't be installed, see plugin.Summary.Missing.
+const pluginNotInstalledText = "SkyDemonConnect couldn't install its MSFS plugin: the " +
+	"avionics and the EFB app get no routes. MSFS's Community folder wasn't found or can't " +
+	"be written to: see Open log in the tray menu, and start SkyDemonConnect again after."
+
 // efbNotices is the route server's Config.Notices of notices, nil for
 // none.
 func efbNotices(notices *noticeHub) func(seen int64) []route.Notice {
@@ -525,7 +531,13 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 		Owners:    links.owners,
 		Running:   env.running,
 		OnRefused: func(why error) { links.problems.set(refusalOf(why)) },
-		OnGaveUp:  func() { links.notices.add(runWarning("", pluginNotUpdatedText)) },
+		// Without any plugin, the problem told already says what to do.
+		OnGaveUp: func() {
+			if !links.problems.lasts(problemNotInstalled) {
+				links.notices.add(runWarning("", pluginNotUpdatedText))
+			}
+		},
+		OnInstall: func(st plugin.Summary) { links.problems.installed(len(dirs) > 0, st) },
 		// The plugin with the new token, as MSFS loads it at its next
 		// start, proves the answers again.
 		OnInstalled: func() { links.problems.end(problemToken) },

@@ -42,7 +42,7 @@ func TestTrayOptions(t *testing.T) {
 
 	if opts.Feed != r.feed || opts.Quit != r.quit || opts.Log != l || !opts.Auto ||
 		opts.Version != version || opts.MSFSStarts == nil ||
-		opts.LogPath != "x.log" || opts.Settings == nil || opts.Destinations == nil ||
+		opts.LogPath != "x.log" || opts.Help == nil || opts.Settings == nil || opts.Destinations == nil ||
 		opts.PluginInstalled == nil || opts.VATSIM != nil ||
 		opts.CheckUpdates == nil || opts.Greeting == nil || len(opts.Balloons) != 1 ||
 		opts.Quiet == nil ||
@@ -66,6 +66,38 @@ func TestTrayOptions(t *testing.T) {
 	// Started by Windows at logon: no welcome balloon either.
 	if opts := trayOptions(flags(t, "-logon"), r, updates, exe, "x.log", l); !opts.Auto {
 		t.Error("-logon: welcome balloon")
+	}
+}
+
+// Help… opens the docs of this build, and tells the address if the browser
+// doesn't open.
+func TestHelpOpener(t *testing.T) {
+	t.Parallel()
+
+	page := docsURL("docs/troubleshooting.md", "common-problems")
+	opened := make(chan string, 1)
+
+	helpOpener(func(u string) error {
+		opened <- u
+
+		return nil
+	}, testutil.Log(t))(func(text string, _ bool) { t.Errorf("told %q", text) })
+
+	if got := <-opened; got != page {
+		t.Errorf("opened %q, want %q", got, page)
+	}
+
+	told := make(chan string, 1)
+
+	helpOpener(func(string) error { return errNoDocuments }, testutil.Log(t))(
+		func(text string, isErr bool) {
+			if isErr {
+				told <- text
+			}
+		})
+
+	if got := <-told; !strings.Contains(got, page) {
+		t.Errorf("told %q", got)
 	}
 }
 

@@ -112,8 +112,9 @@ func routeOf(
 // goes into the record at recordPath, "" for none, with its alternate's
 // route, see Withheld, and its route's name, see RouteName, so that
 // NewestRoute and NewestCruise tell it from the pilot's routes; that
-// failing is ErrNotRecorded: the file is saved. A record there that
-// can't be read is logged to l, see save.
+// failing is ErrNotRecorded: the file is saved. A record there that is
+// none, e.g. corrupt, is logged to l, and one that can't be read now is
+// ErrRecord, nothing saved, see save.
 func Save(dir string, p *Plan, a *flightplan.Aircraft, recordPath string, l *log.Logger) error {
 	var alternate []string
 	if p.Alternate != nil {
@@ -161,9 +162,11 @@ func alternatePositions(a *Alternate) []string {
 // record written once saved fail, the one written before, of the same
 // file, does: it is recorded.
 //
-// A record there that can't be read, e.g. of an older version, larger
-// than maxRecordFile, is logged to l: the record written begins anew, so
-// that the files of the record before count as the pilot's.
+// A record there that is none for good, e.g. of an older version, larger
+// than maxRecordFile, is logged to l: the record written begins
+// anew, so that the files of the record before count as the pilot's. One
+// that can't be read now, ErrRecord, is the error, nothing written: the
+// files it has would be lost from it.
 func save(
 	dir string,
 	data []byte,
@@ -173,7 +176,11 @@ func save(
 	write func(r record, path string) error,
 ) error {
 	rec, err := loadRecord(recordPath)
-	if err != nil {
+
+	switch {
+	case errors.Is(err, ErrRecord):
+		return fmt.Errorf("save %s: %w", FileName, err)
+	case err != nil:
 		l.Printf("simbrief: the record of the routes written can't be read, so it begins anew: %v",
 			err)
 	}

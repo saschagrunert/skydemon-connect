@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 func TestBusy(t *testing.T) {
@@ -91,5 +93,35 @@ func TestReplaceWaitsForBusyFile(t *testing.T) {
 	b, err := os.ReadFile(path)
 	if err != nil || string(b) != "new" {
 		t.Errorf("file holds %q, %v", b, err)
+	}
+}
+
+// WhileInUse tries a read of a file another program has open without
+// sharing again, until it lets go.
+func TestWhileInUseWaits(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "settings.txt")
+
+	err := os.WriteFile(path, []byte("udp=auto"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	letGo := testutil.Hold(t, path)
+	calls := 0
+
+	err = WhileInUse(func() error {
+		calls++
+		if calls == 3 {
+			letGo()
+		}
+
+		_, err := ReadFileAtMost(path, 16)
+
+		return err
+	})
+	if err != nil || calls != 3 {
+		t.Errorf("%v after %d calls", err, calls)
 	}
 }

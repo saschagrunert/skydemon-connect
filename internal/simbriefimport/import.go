@@ -292,7 +292,7 @@ func (s *Import) AnswerEFB(ctx context.Context, ask string, replace bool) (strin
 }
 
 // Close imports nothing more, ends the import running, and returns once
-// it ended.
+// it ended, with what was noted written.
 func (s *Import) Close() {
 	s.mu.Lock()
 	s.closed = true
@@ -303,6 +303,8 @@ func (s *Import) Close() {
 	s.mu.Unlock()
 
 	s.work.Close()
+	// What was noted while the file couldn't be read, see seenPlans.
+	s.seen.flush(s.appDir, s.log)
 }
 
 // trayTell is what tells the tray what an import did, see ForTray.
@@ -554,22 +556,12 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 		return s.keepOrAsk(plan, u, how)
 	}
 
-	// A newer plan replaces the pilot's changes, kept first.
-	kept, err := s.keepChanges(dir)
-	if err != nil {
-		return failed(s.keptFailedText(err, dir))
-	}
-
 	done, isErr := s.save(ctx, dir, plan)
 	if isErr {
 		return failed(done.text)
 	}
 
 	s.seenNow(plan, u)
-
-	if kept != "" {
-		done.text += fmt.Sprintf(keptCopyText, kept)
-	}
 
 	return outcome{text: done.text, isErr: false, ask: ""}
 }
@@ -625,14 +617,30 @@ type saved struct {
 // simbrief.Loads, and its alternate, and returns what to tell: the plan
 // and the file, the SID and STAR left out, the cruise profile, the fuel
 // and payload, and the alternate. It also returns the file's name and
-// the notes, see saved.
+// the notes, see saved. The pilot's changes it replaces are kept first,
+// see keepChanges, which it tells too: right before, not before the
+// cruise profile is looked for, as the pilot may save the route meanwhile.
 func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) (saved, bool) {
-	done, isErr := s.write(dir, plan, s.prepare(ctx, dir, plan))
-	if isErr {
-		s.log.Printf("simbrief: %v", done.err)
+	p := s.prepare(ctx, dir, plan)
+
+	kept, err := s.keepChanges(dir)
+	if err != nil {
+		return saved{text: s.keptFailedText(err, dir), err: err}, true
 	}
 
-	return done, isErr
+	done, isErr := s.write(dir, plan, p)
+	if isErr {
+		s.log.Printf("simbrief: %v", done.err)
+
+		return done, true
+	}
+
+	if kept != "" {
+		done.kept = kept
+		done.text += fmt.Sprintf(keptCopyText, kept)
+	}
+
+	return done, false
 }
 
 // prepared is what save writes a plan with, see prepare: the aircraft in
@@ -805,7 +813,7 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) (saved, bool
 		// Logged by the caller: the watch's import logs it once for each
 		// plan, see autoSave.
 		return saved{text: "Couldn't save the plan to SkyDemon's Routes folder: " +
-			prose.FullStop(err) + userfolders.BlockedText(err, dir, s.docs), err: err}, true
+			prose.FullStop(err) + s.blockedText(err, dir), err: err}, true
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s",
