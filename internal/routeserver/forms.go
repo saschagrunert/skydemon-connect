@@ -163,11 +163,11 @@ var (
 
 // airportsNow is Config's Airports now, nil without.
 func (s *Server) airportsNow() []position.Airport {
-	if s.airports == nil {
+	if s.cfg.Airports == nil {
 		return nil
 	}
 
-	return s.airports()
+	return s.cfg.Airports()
 }
 
 // codes are the official codes of route's points openAIP gave, by index,
@@ -214,7 +214,7 @@ func (s *Server) OpenSimBrief(client string) error { return s.openForm(formSimBr
 
 // openForm opens f for the newest route: see OpenVATSIM.
 func (s *Server) openForm(f form, client string) error {
-	if s.open == nil {
+	if s.cfg.Open == nil {
 		return ErrNotOpened
 	}
 
@@ -252,7 +252,7 @@ func (s *Server) openForm(f form, client string) error {
 		return ErrStopping
 	}
 
-	err = s.open(u)
+	err = s.cfg.Open(u)
 	if err != nil {
 		s.log.Printf("route: %s: %v", f, err)
 
@@ -282,8 +282,8 @@ func (s *Server) opened(f form, client string, plan *forms.Plan, leftOut bool) {
 		s.log.Printf("route: %s: %s", f, weightsLeftOut)
 	}
 
-	if f == formSimBrief && s.simbriefOpened != nil {
-		s.simbriefOpened(plan.SimBriefAirports())
+	if f == formSimBrief && s.cfg.SimBriefOpened != nil {
+		s.cfg.SimBriefOpened(plan.SimBriefAirports())
 	}
 }
 
@@ -299,9 +299,9 @@ func (s *Server) simbriefFillOf(f form, route *loaded) simbriefFill {
 		return simbriefFill{}
 	}
 
-	extra := simbriefFill{pounds: s.simbriefPounds != nil && s.simbriefPounds()}
-	if s.airframesOf != nil {
-		extra.airframes = s.airframesOf(route.plan.Aircraft.Registration)
+	extra := simbriefFill{pounds: s.cfg.SimBriefPounds != nil && s.cfg.SimBriefPounds()}
+	if s.cfg.SimBriefAirframes != nil {
+		extra.airframes = s.cfg.SimBriefAirframes(route.plan.Aircraft.Registration)
 	}
 
 	return extra
@@ -425,7 +425,7 @@ func fileOnly(
 // of none.
 func (s *Server) answerFor(path string) (func(http.ResponseWriter, *http.Request), bool) {
 	if path == WeatherPath {
-		if s.weather == nil {
+		if s.cfg.Weather == nil {
 			return nil, true
 		}
 
@@ -436,13 +436,13 @@ func (s *Server) answerFor(path string) (func(http.ResponseWriter, *http.Request
 	post, own := s.ownPost(path)
 
 	switch {
-	case s.off && (form || own):
+	case s.cfg.Off && (form || own):
 		return s.refuseOff, true
 	case own:
 		return post, true
 	}
 
-	if !form || s.open == nil {
+	if !form || s.cfg.Open == nil {
 		return nil, form
 	}
 
@@ -455,25 +455,25 @@ func (s *Server) answerFor(path string) (func(http.ResponseWriter, *http.Request
 func (s *Server) ownPost(path string) (func(http.ResponseWriter, *http.Request), bool) {
 	switch path {
 	case AircraftPath:
-		if s.aircraft == nil {
+		if s.cfg.Aircraft == nil {
 			return nil, true
 		}
 
 		return s.makeAircraft, true
 	case ImportPath:
-		if s.importer == nil {
+		if s.cfg.Importer == nil {
 			return nil, true
 		}
 
 		return s.importPlan, true
 	case AnswerPath:
-		if s.answer == nil {
+		if s.cfg.Answer == nil {
 			return nil, true
 		}
 
 		return s.answerPlan, true
 	case SetupPath:
-		if s.setup == nil {
+		if s.cfg.Setup == nil {
 			return nil, true
 		}
 

@@ -187,9 +187,10 @@ to your own SimBrief account. With SkyDemon routes off, it still listens
 there, with the same checks, but answers each request of the plugin and
 the EFB app only that the routes are off, with whether the cockpit
 set-up is on and, to the EFB app, SkyDemonConnect's notices, and serves
-nothing else. The
-EFB app's POST to `/aircraft`, the only request with a body, of at most
-32 KiB, which must come within 5 seconds, makes an aircraft of the sim's
+nothing else but `/weather` and `/fis`, see below. The requests with a
+body are the EFB app's POSTs to `/aircraft` and to `/weather`, each of at
+most 32 KiB, which must come within 5 seconds. The one to `/aircraft`
+makes an aircraft of the sim's
 values it sends: each number is checked to be finite and within bounds,
 the counts of tanks and seats too, and the names are cleaned for the
 file and its name, and cut where too long. Its POST to
@@ -205,7 +206,7 @@ times an hour at most, and refused with the routes off. Replacing saves
 the plan the question named, as an import does, your changed route
 kept first as `SimBrief (your changes).flightplan`; any other ID
 replaces nothing. Its POST to `/cockpit-setup`, without a body, turns the
-[cockpit set-up](docs/efb.md#the-cockpit-set-up-at-the-routes-start) on
+[cockpit set-up](docs/cockpit-setup.md#the-switch) on
 or off, by `on=1` or `on=0`, and nothing else: it writes only
 `cockpit-setup.txt`, as it changes, once a second and 60 times an hour
 at most, and is refused with the routes off; its answers name no folder
@@ -219,6 +220,15 @@ carry, as `notes`, lines of how its set-up set the cockpit, which the
 server cleans the same way, takes up to 3 KiB of, and only logs, each
 line on its own, up to 100 lines an hour of each client, then once that
 it stops: any MSFS package could write such lines into the log.
+
+The EFB app's POST to `/weather` hands over the sim's METARs, at most 30,
+while GDL90 is on, which SkyDemonConnect sends out over the network with
+it: each must look like a METAR, in printable ASCII of a bounded length,
+of a flight the sim runs. Any MSFS package could hand over METARs of its
+own in the EFB app's place, which SkyDemon would then show, once every 2
+seconds and 60 times an hour at most. A GET of `/fis` tells the flight
+information service at a position from openAIP's data, with your openAIP
+key, which the answer never holds.
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its

@@ -44,11 +44,11 @@ const SeenParam = "seen"
 // noticesFor are the notices for the EFB app's request of query, see
 // Config.Notices, nil for another client's: the route plugin shows none.
 func (s *Server) noticesFor(query url.Values) []route.Notice {
-	if s.notices == nil || clientOf(query.Get(ClientParam)) != clientEFB {
+	if s.cfg.Notices == nil || clientOf(query.Get(ClientParam)) != clientEFB {
 		return nil
 	}
 
-	return s.notices(seenOf(query.Get(SeenParam)))
+	return s.cfg.Notices(seenOf(query.Get(SeenParam)))
 }
 
 // seenOf is the EFB app's SeenParam, 0 for none, or one that isn't a
@@ -158,7 +158,7 @@ type efbSeen struct {
 // flight, or one after gap, efbAnewAfter or more, without, as MSFS may
 // have restarted meanwhile.
 func (s *Server) efbStarted(flight string, gap time.Duration) {
-	if s.efbFlight == nil {
+	if s.cfg.EFBFlight == nil {
 		return
 	}
 
@@ -170,7 +170,7 @@ func (s *Server) efbStarted(flight string, gap time.Duration) {
 	seen.mu.Unlock()
 
 	if first {
-		s.efbFlight()
+		s.cfg.EFBFlight()
 	}
 }
 

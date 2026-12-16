@@ -56,39 +56,22 @@
       /** @type {SetupResult} */
       let done;
       try {
-        const asked = await fetchProven(
+        const what = "cockpit set-up";
+        const answer = await postProven(
           SETUP_URL + "?" + SETUP_PARAM + "=" + (on ? "1" : "0"),
-          { method: "POST", headers: { [FILE_HEADER]: "1" } },
+          what,
           FETCH_MS,
         );
-        const resp = asked.resp;
-        if (!asked.proven) {
-          console.error(
-            "[SkyDemonConnect] cockpit set-up: HTTP " +
-              resp.status +
-              " without SkyDemonConnect's proof",
-          );
-          throw pilotError(
-            "another program or an older SkyDemonConnect answers",
-          );
-        }
-        if (!resp.ok) {
+        if (!answer.ok) {
           // SkyDemonConnect says why, e.g. that its folder can't be
           // written, or that the routes are off.
-          console.error(
-            "[SkyDemonConnect] cockpit set-up: HTTP " + resp.status,
-          );
-          throw pilotError(asked.body.trim() || "SkyDemonConnect refused it");
+          throw refusedError(answer, what);
         }
-        try {
-          done = JSON.parse(asked.body);
-        } catch (e) {
-          console.error("[SkyDemonConnect] cockpit set-up: " + errorText(e));
-          throw pilotError("SkyDemonConnect's answer can't be read");
-        }
-        if (!done || typeof done.cockpitSetup !== "boolean") {
-          throw pilotError("SkyDemonConnect's answer can't be read");
-        }
+        done = answerJson(
+          answer,
+          what,
+          (v) => !!v && typeof v.cockpitSetup === "boolean",
+        );
       } catch (e) {
         this.status.set(
           "Not changed (" +

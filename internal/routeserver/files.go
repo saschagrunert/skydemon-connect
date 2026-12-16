@@ -31,6 +31,10 @@ const (
 	// file changes: one that stays broken isn't read every few seconds.
 	retryLoad    = 3 * time.Second
 	maxRetryLoad = time.Minute
+	// maxRetryAircraft is maxRetryLoad for a route whose aircraft's file
+	// couldn't be read, see source.aircraftFailed: it is served
+	// meanwhile, and each retry may read all of SkyDemon's aircraft.
+	maxRetryAircraft = 10 * time.Minute
 )
 
 var errTooBig = errors.New("larger than 1 MiB, not a SkyDemon route")
@@ -56,7 +60,8 @@ func (f file) same(o file) bool {
 // namedLocked: the names may come after the route, see NameRoutes, and
 // the GTN waits a while for them. With none left, what was handed on
 // stays; with the newest deleted, the one saved before it is the newest,
-// and handed on.
+// and handed on. A route saved again unchanged is handed on again too, as
+// the GTN's files may be gone.
 func (s *Server) Watch(
 	ctx context.Context,
 	every time.Duration,
@@ -88,13 +93,14 @@ func (s *Server) Watch(
 	}
 }
 
-// watched is what Watch hands on a route anew for: its ID, its points'
-// names and the sim's fixes they are, which the GTN's plan names them by,
-// and whether they are all in, named.
+// watched is what Watch hands on a route anew for: its ID, when it was
+// saved, its points' names and the sim's fixes they are, which the GTN's
+// plan names them by, and whether they are all in, named.
 func watched(r *route.Route, named bool) string {
 	var b strings.Builder
 
-	b.WriteString(r.ID + "\x00" + strconv.FormatBool(named))
+	b.WriteString(r.ID + "\x00" + strconv.FormatInt(r.SavedAt, 10) + "\x00" +
+		strconv.FormatBool(named))
 
 	for i := range r.Points {
 		p := &r.Points[i]
@@ -200,13 +206,36 @@ type readRoutes struct {
 	aircraft aircraftState
 }
 
+// sameAircraft reports whether the routes' aircraft, which they share, is
+// of the same file as that of before, a route read before: also where both
+// refer to one not found.
+func (r *readRoutes) sameAircraft(before *loaded) bool {
+	if len(r.routes) == 0 {
+		return false
+	}
+
+	now, then := r.routes[0].plan, before.plan
+
+	return now.AircraftReferred == then.AircraftReferred && now.AircraftFile == then.AircraftFile
+}
+
+// aircraftErr is what failed looking for the routes' aircraft, see
+// flightplan.Route.AircraftFile.
+func (r *readRoutes) aircraftErr() error {
+	if len(r.routes) == 0 {
+		return nil
+	}
+
+	return r.routes[0].plan.AircraftErr
+}
+
 // readRoutes reads the routes of f, with their local names, without mu
 // held: the local namers lock themselves.
 func (s *Server) readRoutes(f file) readRoutes {
 	got := readRoutes{at: time.Now()}
 
 	s.looks.read(f.path + " and its aircraft in " + s.aircraftDir)
-	got.routes, got.skipped, got.err = load(f.path, s.aircraftDir, s.withheld, s.named)
+	got.routes, got.skipped, got.err = load(f.path, s.aircraftDir, s.cfg.Withheld, s.cfg.Named)
 
 	s.looks.read("the files of the local names of " + f.path)
 
@@ -236,7 +265,7 @@ func (s *Server) readLocked(f file, read *readRoutes) {
 	src.route = nil
 
 	if src.err == nil {
-		src.first(s.flight)
+		src.first(s.cfg.Flight)
 		src.good, src.goodRoutes = f, src.routes
 		src.route = src.routes[src.chosen]
 	}
@@ -267,7 +296,7 @@ func reasonFor(path string, err error) string {
 // folderReason is reasonFor the routes folder's err, for the plugins: ""
 // for SkyDemon's own folder that isn't there, see Config.DefaultFolder.
 func (s *Server) folderReason(err error) string {
-	if s.defaultDir && errors.Is(err, fs.ErrNotExist) {
+	if s.cfg.DefaultFolder && errors.Is(err, fs.ErrNotExist) {
 		return ""
 	}
 

@@ -58,13 +58,13 @@ func lockedUpkeep(t *testing.T, running func() bool) (*Upkeep, string, func()) {
 	u, target := oldUpkeep(t, running)
 	community := filepath.Dir(target)
 
-	err := os.Chmod(community, 0o500) //nolint:gosec // a folder: read and list only
+	err := os.Chmod(community, 0o500) // a folder: read and list only
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	unlock := func() {
-		err := os.Chmod(community, 0o700) //nolint:gosec // a folder, as it was
+		err := os.Chmod(community, 0o700) // a folder, as it was
 		if err != nil {
 			t.Error(err)
 		}
@@ -473,7 +473,7 @@ func TestUpkeepDenied(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(community, 0o700) }) //nolint:gosec // a folder, as it was
+	t.Cleanup(func() { _ = os.Chmod(community, 0o700) }) // a folder, as it was
 
 	l, out := testutil.Logger()
 	u.Log = l

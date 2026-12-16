@@ -106,6 +106,8 @@ function plugin(values, net, sdk, clock, globals, token) {
     "savedBefore",
     "errorText",
     "pilotText",
+    "metarQnh",
+    "inHgAt",
     "within",
     "message",
     "dropMessages",
@@ -13046,9 +13048,10 @@ test("arrival presets: openAIP's FIS on COM1's standby where the destination's d
 
 test("arrival presets: the destination's QNH of the sim's METAR, if any, told, never set", async () => {
   for (const [metar, qnh] of [
-    [{ altimeterQ: 1012.6 }, " QNH 1013"],
+    // Rounded down, as the set-up's.
+    [{ altimeterQ: 1012.6 }, " QNH 1012"],
     // In inHg only: 1013.55 hPa.
-    [{ altimeterA: 29.93 }, " QNH 1014"],
+    [{ altimeterA: 29.93 }, " QNH 1013"],
     [{}, ""],
     [undefined, ""],
   ]) {
@@ -13069,6 +13072,35 @@ test("arrival presets: the destination's QNH of the sim's METAR, if any, told, n
     assert.equal(g.sim["KOHLSMAN SETTING MB:1"], undefined);
     assert.equal(standbys(g).length, 2);
   }
+  // At a field that gives it in inHg, in inHg, as at the start.
+  const { metarQnh, inHgAt } = (await arriving(7.7)).scope;
+  for (const [metar, qnh] of [
+    [{ altimeterA: 29.93, altimeterQ: 1014 }, "29.93"],
+    [{ altimeterA: 30.1 }, "30.10"],
+    [{ altimeterQ: 1013.25 }, "29.92"],
+    [{ altimeterQ: 0, altimeterA: 0 }, ""],
+    [null, ""],
+  ]) {
+    assert.equal(metarQnh(metar, true), qnh);
+  }
+  assert.equal(inHgAt("KSFO", null, { lat: 37.6, lon: -122.4 }), true);
+  assert.equal(inHgAt("EDDK", null, { lat: 50.9, lon: 7.1 }), false);
+  const us = await arriving(7.7, null, null, {
+    facilities: [
+      EDAA,
+      Object.assign(fac("A", "KBBB", 50, 8), { frequencies: EDBB_FREQS }),
+    ],
+  });
+  us.fms.facLoader.getMetar = () => Promise.resolve({ altimeterQ: 1013.4 });
+  await pollArriving(
+    us,
+    Object.assign({}, NAV_ROUTE, {
+      points: NAV_ROUTE.points.map((p) =>
+        p.ident === "EDBB" ? Object.assign({}, p, { ident: "KBBB" }) : p,
+      ),
+    }),
+  );
+  assert.match(us.p.setup.state, /^Arrival KBBB: .*, QNH 29\.92$/);
   // A METAR that fails: without.
   const g = await arriving(7.7);
   g.fms.facLoader.getMetar = () => Promise.reject(new Error("no weather"));

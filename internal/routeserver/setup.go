@@ -110,7 +110,7 @@ type SetupState struct {
 
 // setupOn is whether the cockpit set-up is on: on without Config's
 // Setup, as it is by default.
-func (s *Server) setupOn() bool { return s.setup == nil || s.setup.On() }
+func (s *Server) setupOn() bool { return s.cfg.Setup == nil || s.cfg.Setup.On() }
 
 // setSetup turns the cockpit set-up on or off for a POST with FileHeader,
 // as its SetupParam says, "1" or "0", and answers SetupState's JSON, or
@@ -136,7 +136,7 @@ func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	changed, err := s.setup.SetOn(turnOn)
+	changed, err := s.cfg.Setup.SetOn(turnOn)
 	if err != nil {
 		s.log.Printf("route: cockpit set-up not turned %s: %v", onOff(turnOn), err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -148,7 +148,7 @@ func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
 		s.log.Printf("route: the EFB turned the cockpit set-up %s", onOff(turnOn))
 	}
 
-	s.sendJSON(w, http.StatusOK, SetupState{On: s.setup.On()}, "cockpit set-up: send")
+	s.sendJSON(w, http.StatusOK, SetupState{On: s.cfg.Setup.On()}, "cockpit set-up: send")
 }
 
 // onOff is "on" or "off".

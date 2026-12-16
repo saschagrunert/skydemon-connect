@@ -140,11 +140,11 @@ func nearStart(m float64) bool { return m <= NearStartNM*position.MetersPerNM }
 // chooseLocked serves the route of the file read the aircraft flies, see
 // source.choose, with mu held, and logs a change.
 func (s *Server) chooseLocked() {
-	if len(s.src.routes) < 2 || s.flight == nil {
+	if len(s.src.routes) < 2 || s.cfg.Flight == nil {
 		return
 	}
 
-	f, ok := s.flight()
+	f, ok := s.cfg.Flight()
 	if !s.src.choose(f, ok) {
 		return
 	}

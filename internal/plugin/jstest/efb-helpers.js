@@ -1,0 +1,604 @@
+// What the unit tests of the EFB app, efb-*.test.js, share: its scope
+// with stand-ins for the sim's globals, aircraft and routes, and Senders
+// in them: see load.js.
+"use strict";
+
+const { load, simVar, quietConsole, settle } = require("./load.js");
+
+/**
+ * A Subject of the avionics framework, enough for the app: get, set and
+ * sub.
+ */
+const Subject = {
+  create: (v) => ({
+    get: () => v,
+    set: (x) => {
+      v = x;
+    },
+    sub: () => ({ destroy: () => {} }),
+  }),
+};
+
+/**
+ * The app's scope, with the SimVars given, and other globals, installed
+ * with token, if given: see load.
+ */
+function app(values, globals, token) {
+  return load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    Object.assign(
+      {
+        console: quietConsole().console,
+        SimVar: simVar(values || {}),
+        msfssdk: {
+          DisplayComponent: class {},
+          Subject,
+          FacilityLoader: class {},
+          FacilityRepository: { getRepository: () => ({}) },
+        },
+        EFB_API: { use: () => {} },
+      },
+      globals,
+    ),
+    [
+      "kindOf",
+      "rowOf",
+      "tankKinds",
+      "loadPlan",
+      "safeLoadPlan",
+      "aircraftCheck",
+      "differ",
+      "taxiCheck",
+      "loadsChange",
+      "loadedText",
+      "totalMass",
+      "massHtml",
+      "Tracker",
+      "cruiseAt",
+      "rhumbLine",
+      "magnetic",
+      "position",
+      "gallonsOf",
+      "fuelIn",
+      "fuelText",
+      "shownUnit",
+      "legsOf",
+      "levelText",
+      "savedAgain",
+      "savedBefore",
+      "startsElsewhere",
+      "positionKnown",
+      "routeHtml",
+      "pointHtml",
+      "routeSummaryHtml",
+      "routeMoreHtml",
+      "fuelSummaryHtml",
+      "takeoffMass",
+      "statusHtml",
+      "setupText",
+      "pluginSetupText",
+      "pluginSetupWarn",
+      "keepTogether",
+      "listHtml",
+      "liveParts",
+      "metarHtml",
+      "airportName",
+      "fontFor",
+      "within",
+      "fetchWithin",
+      "nearestFix",
+      "Sender",
+      "loadsHtml",
+      "timesHtml",
+      "profileHtml",
+      "facilityInfo",
+      "comFrequency",
+      "sameComFrequency",
+      "publishedChannel",
+      "routeNameOf",
+      "headingFor",
+      "toLeg",
+      "noTimes",
+      "STYLE",
+      "SkyDemonConnectView",
+    ],
+    token,
+  );
+}
+
+// A Cessna's tanks and stations, legacy fuel system.
+const C172 = {
+  "FUEL TANK LEFT MAIN CAPACITY": 20,
+  "FUEL TANK RIGHT MAIN CAPACITY": 20,
+  "FUEL WEIGHT PER GALLON": 6,
+  "PAYLOAD STATION COUNT": 4,
+  "PAYLOAD STATION NAME:1": "Pilot",
+  "PAYLOAD STATION NAME:2": "Front Passenger",
+  "PAYLOAD STATION NAME:3": "Rear Passengers",
+  "PAYLOAD STATION NAME:4": "Baggage",
+};
+
+/**
+ * A Sender in flight on the ground, its engines running, and the routes
+ * old and new.
+ */
+function sender() {
+  const values = Object.assign({}, C172, {
+    "SIM ON GROUND": 1,
+    "ENG COMBUSTION:1": 1,
+    "NUMBER OF ENGINES": 1,
+    "PLANE LONGITUDE": 0.01,
+  });
+  const scope = app(values);
+  const route = (id, kg) => ({
+    id,
+    name: id,
+    fuelUnit: "L",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1 },
+    ],
+    loads: [{ name: "Pilot", fuel: false, amount: kg }],
+  });
+  return {
+    s: new scope.Sender({}, null),
+    values,
+    old: route("old", 70),
+    fresh: route("new", 90),
+  };
+}
+
+const LBS = 2.20462262;
+
+/**
+ * A Sender with fetch net.fetch, set by a test, and its notifications in
+ * notes, installed with token, if given.
+ */
+function talking(net, token) {
+  const notes = [];
+  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+  const scope = app(
+    values,
+    {
+      fetch: (...a) => net.fetch(...a),
+    },
+    token,
+  );
+  const s = new scope.Sender(
+    {},
+    {
+      addNotification: (n) => notes.push(n.description),
+      deletePermanentNotification: () => {},
+    },
+  );
+  s.away = false;
+  return { s, notes, values };
+}
+
+/**
+ * A response of SkyDemonConnect's: status, its body, text, or a value as
+ * JSON, none without.
+ */
+function response(status, body) {
+  let text = "";
+  if (typeof body === "string") {
+    text = body;
+  } else if (body !== undefined) {
+    text = JSON.stringify(body);
+  }
+  return {
+    ok: status === 200,
+    status,
+    headers: { get: () => null },
+    text: () => Promise.resolve(text),
+  };
+}
+
+/** A Subject that calls its handlers on set, and at once if asked. */
+const LiveSubject = {
+  create: (v) => {
+    const handlers = [];
+    return {
+      get: () => v,
+      set: (x) => {
+        v = x;
+        for (const h of handlers) {
+          h(v);
+        }
+      },
+      sub: (h, now) => {
+        handlers.push(h);
+        if (now) {
+          h(v);
+        }
+        return { destroy: () => {} };
+      },
+    };
+  },
+};
+
+/** Elements as the avionics framework builds them, enough for the view. */
+const FSComponent = {
+  createRef: () => ({ instance: null }),
+  buildComponent: (tag, props, ...children) => {
+    const el = {
+      tag,
+      props: props || {},
+      children,
+      style: {},
+      textContent: "",
+      innerHTML: "",
+      listeners: {},
+      // Its classes toggled, besides its class.
+      classes: new Set(),
+      classList: {
+        toggle: (name, on) => {
+          if (on) {
+            el.classes.add(name);
+          } else {
+            el.classes.delete(name);
+          }
+        },
+      },
+      addEventListener(type, h) {
+        this.listeners[type] = h;
+      },
+      // Moved to its end, from where it was, as the DOM's.
+      appendChild(child) {
+        const from = child.parent.children;
+        from.splice(from.indexOf(child), 1);
+        this.children.push(child);
+        child.parent = this;
+        return child;
+      },
+    };
+    for (const child of children) {
+      if (child && typeof child === "object") {
+        child.parent = el;
+      }
+    }
+    if (props && props.ref) {
+      props.ref.instance = el;
+    }
+    return el;
+  },
+};
+
+// The framework's enums, as far as the lookups use them.
+const SEARCH = { Airport: "sA", Intersection: "sW", Vor: "sV", Ndb: "sN" };
+const FAC_TYPE = { Airport: "A", Intersection: "W", VOR: "V", NDB: "N" };
+const BY_SEARCH = { sA: "A", sW: "W", sV: "V", sN: "N" };
+
+/** A facility of type at a position: its ICAO string has ident. */
+function simFac(type, id, lat, lon) {
+  return { icao: type + "ED    " + id.padEnd(5), icaoStruct: { id }, lat, lon };
+}
+
+// A route from EDAA to EDBB by a reporting point, saved during the
+// flight, and the sim's airports; the aircraft is on the ground at EDAA.
+const AIRPORTS = [simFac("A", "EDAA", 50, 7), simFac("A", "EDBB", 50, 8)];
+const ROUTE = {
+  id: "r",
+  name: "Aa - Bb",
+  savedAt: 2000000,
+  fuelUnit: "L",
+  points: [
+    { lat: 50, lon: 7, aerodrome: true, type: "Aerodrome" },
+    { lat: 50, lon: 7.5, type: "ReportingPoint" },
+    { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+  ],
+  loads: [{ name: "Pilot", fuel: false, amount: 80 }],
+};
+
+/**
+ * The sim's facility loader: each search finds all facilities of its
+ * kind in box.facilities, but the airport searches fail while box.down,
+ * the waypoint searches never answer while box.hang, the VOR searches
+ * fail while box.vorDown, and those held wait for box.release.
+ */
+function simLoader(box) {
+  return {
+    startNearestSearchSession: (search) =>
+      Promise.resolve({
+        searchNearest: () => {
+          if (search === SEARCH.Airport && box.down) {
+            return Promise.reject(new Error("no answer in 60 s"));
+          }
+          if (search === SEARCH.Intersection && box.hang) {
+            return new Promise(() => {});
+          }
+          if (search === SEARCH.Vor && box.vorDown) {
+            return Promise.reject(new Error("no VORs"));
+          }
+          const found = {
+            added: box.facilities
+              .filter((f) => f.icao[0] === BY_SEARCH[search])
+              .map((f) => f.icao),
+            removed: [],
+          };
+          return box.held ? box.held.then(() => found) : found;
+        },
+      }),
+    getFacility: (type, icao) => {
+      const f = box.facilities.find((x) => x.icao === icao);
+      return f ? Promise.resolve(f) : Promise.reject(new Error("none"));
+    },
+  };
+}
+
+/**
+ * A Sender of an app in the game state box.state, on the ground at EDAA,
+ * its engines running, asking SkyDemonConnect for box.route, which
+ * doesn't answer while box.offline, with the G1000 plugin asking too
+ * while box.g1000; the sim's facilities as for simLoader, its sends to
+ * the avionics in box.sent, failing while box.sendFails, never answered
+ * while box.sendHangs, taken once box.sendHeld is done, if given, and
+ * the SimVars named in box.refused refused, the route to send failing
+ * to be made while box.badRoute,
+ * those in box.slow never set nor answered, those in box.late set but
+ * never answered. Date.now is clock.now; the
+ * timers of box.timers' delays fire on their own, those of box.advance's
+ * moving the clock by their delay, the others never, but are kept in
+ * box.caught by their delay, if given, each delay in box.delays, if
+ * given; box.globals, if given, the sim's globals besides; box.fetch, if
+ * given, answers every request in place of all that, and box.urls, if
+ * given, gets each request's URL:
+ * { s, notes, values, logged, clock }.
+ */
+function routeSender(box) {
+  const defaults = {
+    state: 3,
+    facilities: AIRPORTS,
+    sent: [],
+    timers: [15000, 1000],
+  };
+  for (const [k, v] of Object.entries(defaults)) {
+    if (!(k in box)) {
+      box[k] = v;
+    }
+  }
+  const clock = { now: 1000000 };
+  class SimDate extends Date {
+    static now() {
+      return clock.now;
+    }
+  }
+  const values = Object.assign({}, C172, {
+    "SIM ON GROUND": 1,
+    "ENG COMBUSTION:1": 1,
+    "NUMBER OF ENGINES": 1,
+    "PLANE LATITUDE": 50,
+    "PLANE LONGITUDE": 7,
+    "E:ZULU TIME": 3600,
+  });
+  const quiet = quietConsole();
+  const loader = simLoader(box);
+  const sim = simVar(values);
+  const scope = load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quiet.console,
+      // The sim's SetSimVarValue answers with a promise.
+      SimVar: {
+        GetSimVarValue: sim.GetSimVarValue,
+        SetSimVarValue: (...a) => {
+          if ((box.refused || []).includes(a[0])) {
+            return Promise.reject(new Error("refused"));
+          }
+          if ((box.slow || []).includes(a[0])) {
+            return new Promise(() => {});
+          }
+          if ((box.late || []).includes(a[0])) {
+            sim.SetSimVarValue(...a);
+            return new Promise(() => {});
+          }
+          sim.SetSimVarValue(...a);
+          return Promise.resolve();
+        },
+      },
+      Date: SimDate,
+      setTimeout: (fn, ms) => {
+        if (box.delays) {
+          box.delays.push(ms);
+        }
+        if (box.timers.includes(ms)) {
+          return setImmediate(() => {
+            if ((box.advance || []).includes(ms)) {
+              clock.now += ms;
+            }
+            fn();
+          });
+        }
+        if (box.caught) {
+          box.caught[ms] = fn;
+        }
+        return null;
+      },
+      clearTimeout: (t) => t && clearImmediate(t),
+      GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 },
+      ...box.globals,
+      fetch: (url, init) => {
+        if (box.urls) {
+          box.urls.push(url);
+        }
+        return box.fetch
+          ? box.fetch(url, init)
+          : box.fetchHeld
+            ? box.fetchHeld.then(() => {
+                throw new Error("connection refused");
+              })
+            : box.offline
+              ? Promise.reject(new Error("connection refused"))
+              : Promise.resolve({
+                  ok: !!box.route,
+                  status: box.route ? 200 : 404,
+                  headers: {
+                    get: (h) =>
+                      h === "Skydemonconnect-G1000" && box.g1000
+                        ? box.avionics || "1"
+                        : null,
+                  },
+                  text: () =>
+                    Promise.resolve(JSON.stringify(box.route ? box.route : {})),
+                });
+      },
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject,
+        FacilityLoader: class {
+          constructor() {
+            return loader;
+          }
+        },
+        FacilityRepository: { getRepository: () => ({}) },
+        GameStateProvider: { get: () => ({ get: () => box.state }) },
+        FacilitySearchType: SEARCH,
+        FacilityType: FAC_TYPE,
+        FlightPlanRouteUtils: {
+          emptyRoute: () => {
+            if (box.badRoute) {
+              throw new TypeError("route is undefined");
+            }
+            return { enroute: [] };
+          },
+          emptyEnrouteLeg: () => ({ fixIcao: null, hasLatLon: false }),
+        },
+        FlightPlanRouteManager: {
+          getManager: () =>
+            Promise.resolve({
+              sendRouteToAvionics: (r) =>
+                box.sendHangs
+                  ? new Promise(() => {})
+                  : box.sendHeld
+                    ? box.sendHeld.then(() => box.sent.push(r))
+                    : box.sendFails
+                      ? Promise.reject(new Error("refused"))
+                      : Promise.resolve(box.sent.push(r)),
+            }),
+        },
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["Sender"],
+  );
+  const notes = [];
+  const s = new scope.Sender(
+    {},
+    {
+      addNotification: (n) => notes.push(n.description),
+      deletePermanentNotification: () => {},
+    },
+  );
+  return { s, notes, values, logged: quiet.logged, clock };
+}
+
+/** Asks for the route once, and lets what follows run. */
+async function poll(s) {
+  const next = await s.pollOnce();
+  await settle();
+  return next;
+}
+
+/** What the page says of a route saved before the flight, nm away. */
+function away(nm) {
+  return "Not sent: it starts " + nm + " NM away";
+}
+
+/**
+ * What the page says of a route saved before the flight, nm away, as the
+ * flight starts on the ground: no route for the flight, by its name.
+ */
+function noRoute(nm, name = "EDAA-EDBB") {
+  return (
+    "No route for this flight: your newest, " +
+    name +
+    ", starts " +
+    nm +
+    " NM away"
+  );
+}
+
+const OFFERED =
+  "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
+
+/** The lines logged that say text. */
+function saying(lines, text) {
+  return lines.filter((l) => l.includes(text));
+}
+
+// An answer of SkyDemonConnect's that can't be read, see poll.
+const UNREADABLE = () =>
+  Promise.resolve({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    text: () => Promise.resolve("not a route"),
+  });
+
+/**
+ * A view of a new Sender, made, with the SimVars of C172 and values, and
+ * globals besides: the timers set, [fn, ms], in timers, those cleared in
+ * cleared.
+ */
+function viewed(values, globals) {
+  const timers = [];
+  const cleared = [];
+  const scope = app(Object.assign({}, C172, { "E:ZULU TIME": 3600 }, values), {
+    ...globals,
+    setTimeout: (fn, ms) => timers.push([fn, ms]),
+    clearTimeout: (t) => cleared.push(t),
+    msfssdk: {
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+        destroy() {}
+      },
+      Subject: LiveSubject,
+      FSComponent,
+      FacilityLoader: class {},
+      FacilityRepository: { getRepository: () => ({}) },
+    },
+  });
+  const sender = new scope.Sender({}, null);
+  const view = new scope.SkyDemonConnectView({ sender });
+  const tree = view.render();
+  view.onAfterRender(tree);
+  return { scope, sender, view, tree, r: view.refs, timers, cleared };
+}
+
+/** ROUTE's details as the page shows them, see Sender.details. */
+function routeDetails(scope, route) {
+  return {
+    route,
+    legs: scope.legsOf(route, [null, null, null], ["AD01", "VRP01", "AD02"]),
+    plan: scope.safeLoadPlan(route),
+  };
+}
+
+module.exports = {
+  Subject,
+  app,
+  C172,
+  sender,
+  LBS,
+  talking,
+  response,
+  LiveSubject,
+  FSComponent,
+  SEARCH,
+  FAC_TYPE,
+  simFac,
+  AIRPORTS,
+  ROUTE,
+  routeSender,
+  poll,
+  away,
+  noRoute,
+  OFFERED,
+  saying,
+  UNREADABLE,
+  viewed,
+  routeDetails,
+};

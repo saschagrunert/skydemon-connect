@@ -23,7 +23,7 @@ const NoRouteYet = "No SkyDemon route on this PC yet"
 // tells what was looked up last, and has the folder looked at again in
 // the background if that was more than cacheFor ago, for the next time.
 func (s *Server) Status() string {
-	if s.off {
+	if s.cfg.Off {
 		return ""
 	}
 
@@ -63,8 +63,8 @@ func (s *Server) Status() string {
 
 // knownAirports are Config's KnownAirports now, else its Airports.
 func (s *Server) knownAirports() []position.Airport {
-	if s.known != nil {
-		return s.known()
+	if s.cfg.KnownAirports != nil {
+		return s.cfg.KnownAirports()
 	}
 
 	return s.airportsNow()

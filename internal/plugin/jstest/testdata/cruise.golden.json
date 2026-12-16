@@ -69,11 +69,18 @@
         "ceilingFt": 0,
         "taxiFuel": 5
       },
-      "profile": null,
+      "profile": {
+        "emptyKg": 0,
+        "maxKg": 0,
+        "envelopeMaxKg": 0,
+        "fuelCapacity": 0,
+        "fuelUnusable": 10,
+        "fuelKgPerL": 0
+      },
       "cockpitSetup": false
     },
     "speedKt": 123,
-    "enduranceMin": 212
+    "enduranceMin": 190
   },
   {
     "route": {
@@ -145,7 +152,14 @@
         "ceilingFt": 0,
         "taxiFuel": 0
       },
-      "profile": null,
+      "profile": {
+        "emptyKg": 0,
+        "maxKg": 0,
+        "envelopeMaxKg": 0,
+        "fuelCapacity": 0,
+        "fuelUnusable": 0,
+        "fuelKgPerL": 0
+      },
       "cockpitSetup": false
     },
     "speedKt": 121,
@@ -221,11 +235,18 @@
         "ceilingFt": 0,
         "taxiFuel": 3
       },
-      "profile": null,
+      "profile": {
+        "emptyKg": 0,
+        "maxKg": 0,
+        "envelopeMaxKg": 0,
+        "fuelCapacity": 0,
+        "fuelUnusable": 2,
+        "fuelKgPerL": 0
+      },
       "cockpitSetup": false
     },
     "speedKt": 102,
-    "enduranceMin": 231
+    "enduranceMin": 225
   },
   {
     "route": {
@@ -266,7 +287,7 @@
         {
           "name": "Fuel",
           "fuel": true,
-          "amount": 5
+          "amount": 9
         }
       ],
       "fuelUnit": "",
@@ -292,7 +313,14 @@
         "ceilingFt": 0,
         "taxiFuel": 5
       },
-      "profile": null,
+      "profile": {
+        "emptyKg": 0,
+        "maxKg": 0,
+        "envelopeMaxKg": 0,
+        "fuelCapacity": 0,
+        "fuelUnusable": 4,
+        "fuelKgPerL": 0
+      },
       "cockpitSetup": false
     },
     "speedKt": 106,
@@ -363,7 +391,14 @@
         "ceilingFt": 0,
         "taxiFuel": 2
       },
-      "profile": null,
+      "profile": {
+        "emptyKg": 0,
+        "maxKg": 0,
+        "envelopeMaxKg": 0,
+        "fuelCapacity": 0,
+        "fuelUnusable": 0,
+        "fuelKgPerL": 0
+      },
       "cockpitSetup": false
     },
     "speedKt": 90,

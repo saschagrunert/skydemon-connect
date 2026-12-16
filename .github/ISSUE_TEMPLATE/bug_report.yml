@@ -19,8 +19,8 @@ body:
   - type: dropdown
     id: updates
     attributes:
-      label: Updates
-      description: What Updates in the tray menu is set to.
+      label: Update channel
+      description: What Channel is set to, in the tray menu's Settings…, under Updates.
       options:
         - Releases
         - "Unstable: each build of main"

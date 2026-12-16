@@ -85,10 +85,10 @@ func (s *Server) serveFIS(w http.ResponseWriter, r *http.Request) {
 
 	answer := FISAnswer{Reason: noFIS}
 
-	if s.fis != nil {
+	if s.cfg.FIS != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), fisWait)
 
-		got, err := s.fis(s.appContext(r), ctx, lat, lon, icao)
+		got, err := s.cfg.FIS(s.appContext(r), ctx, lat, lon, icao)
 
 		cancel()
 

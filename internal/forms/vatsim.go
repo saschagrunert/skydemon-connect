@@ -695,8 +695,10 @@ func usableFuelKg(r *flightplan.Route) float64 {
 }
 
 // endurance is how long the fuel of the weight and balance, less the
-// taxi fuel, lasts at the cruise burn at a level, to the minute, as the
-// EFB app's pilot log shows it, at most maxHHMM: 0 without.
+// taxi fuel and the aircraft's unusable fuel, which SkyDemon's tanks hold
+// too, see usableFuelKg, lasts at the cruise burn at a level, to the
+// minute, as the EFB app's pilot log shows it, at most maxHHMM: 0
+// without.
 func endurance(r *flightplan.Route, levelFt int) time.Duration {
 	c, ok := r.Performance.CruiseAt(levelFt)
 	if !ok || c.Burn <= 0 {
@@ -704,6 +706,10 @@ func endurance(r *flightplan.Route, levelFt int) time.Duration {
 	}
 
 	fuel := r.Fuel() - r.Performance.TaxiFuel
+	if r.Profile != nil {
+		fuel -= r.Profile.FuelUnusable
+	}
+
 	if fuel <= 0 {
 		return 0
 	}

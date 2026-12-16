@@ -215,7 +215,7 @@ func keptFirst(a, b time.Time) int {
 // Those first seen at a time not known are kept first, see keptFirst:
 // one left out would count as saved on its date again.
 func (s *Server) keepAhead(was ahead) {
-	if s.aheadFile == "" || maps.EqualFunc(was.files, s.ahead.files, sameAhead) {
+	if s.cfg.AheadFile == "" || maps.EqualFunc(was.files, s.ahead.files, sameAhead) {
 		return
 	}
 
@@ -241,7 +241,7 @@ func (s *Server) keepAhead(was ahead) {
 
 	b, _ := json.Marshal(records) //nolint:errchkjson // plain values
 
-	err := fileio.WriteMkdir(s.aheadFile, b)
+	err := fileio.WriteMkdir(s.cfg.AheadFile, b)
 	if err != nil {
 		s.log.Printf("route: the routes dated ahead of this PC's clock: %v", err)
 	}

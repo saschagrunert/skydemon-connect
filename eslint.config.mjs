@@ -203,7 +203,16 @@ export default [
         "window",
       ),
     },
-    rules: { ...rules, ...es2017 },
+    rules: {
+      ...rules,
+      ...es2017,
+      // Just above the longest, but the script's own function, an IIFE,
+      // which the rule leaves out.
+      "max-lines-per-function": [
+        "error",
+        { max: 180, skipBlankLines: true, skipComments: true },
+      ],
+    },
   },
   {
     // Their tests, which node runs.

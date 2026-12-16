@@ -13,7 +13,8 @@ type source struct {
 	// read is the file route, or err, is from, and aircraft the state
 	// of its aircraft's file then. lookedAt is when the folder was last
 	// looked at for it, loadedAt when read was, and retryIn when read is
-	// read again after an error, of retries, the waits since it changed.
+	// read again after an error, or one of its aircraft, see
+	// aircraftFailed, of retries, the waits since it changed.
 	read     file
 	aircraft aircraftState
 	// routes are those of the file read, in its order, nil without; route
@@ -56,6 +57,32 @@ type source struct {
 	// goneAt is when read, of the route served, was found gone, while the
 	// newest file was saved before it, zero otherwise: see replaced.
 	goneAt time.Time
+}
+
+// aircraftFailed reports whether the route read only refers to an
+// aircraft that wasn't found as a file couldn't be read: e.g. one read
+// while SkyDemon wrote it, or one OneDrive has in the cloud only, offline.
+// Neither need change the folder or the file later, see aircraftState, so
+// the route is read again, see Server.see.
+func (src *source) aircraftFailed() bool {
+	return src.err == nil && src.route != nil && src.route.plan.AircraftErr != nil
+}
+
+// retryDue reports whether the file read, which didn't change, is to be
+// read again now: as it, or its route's aircraft, couldn't be read.
+func (src *source) retryDue() bool {
+	return (src.err != nil || src.aircraftFailed()) && time.Since(src.loadedAt) >= src.retryIn
+}
+
+// nextRetry is how long the file read again, with err, waits to be read
+// again: one read at last, whose aircraft may still fail, by waits of its
+// own, see retriesOf.
+func (src *source) nextRetry(err error) time.Duration {
+	if src.err != nil && err == nil {
+		src.retries = retriesOf(nil)
+	}
+
+	return src.retries.Next()
 }
 
 // shown is the route the plugins get, nil without one, and why not: the

@@ -810,12 +810,12 @@ func TestMoveAsideStuck(t *testing.T) {
 	}
 
 	// Its manifest can't be removed from it.
-	err := os.Chmod(target, 0o500) //nolint:gosec // a folder: read and list only
+	err := os.Chmod(target, 0o500) // a folder: read and list only
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(target, 0o700) }) //nolint:gosec // a folder, as it was
+	t.Cleanup(func() { _ = os.Chmod(target, 0o700) }) // a folder, as it was
 
 	inst := installing{community: filepath.Dir(target), owners: nil}
 

@@ -19,6 +19,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
@@ -571,12 +572,14 @@ func destinationsOf(outs *outputs, f *feed.Feed, c *config) func() []string {
 		var lines []string
 
 		if outs.UDP != nil {
-			t := udpText(f.Targets(), f.FailingTargets())
+			const udp = "UDP: "
+
+			t := udpText(f.Targets(), f.FailingTargets(), tray.MaxMenuLine-len(udp))
 			if t == "" {
 				t = "no target yet"
 			}
 
-			lines = append(lines, "UDP: "+t)
+			lines = append(lines, udp+t)
 		}
 
 		if c.com != "" {
@@ -587,19 +590,47 @@ func destinationsOf(outs *outputs, f *feed.Feed, c *config) func() []string {
 	}
 }
 
-// udpText is the menu's list of the UDP targets to, without the default
+// udpText is the menu's list of the UDP targets given, without the default
 // port, with "(failing)" after each that is in failing. Which failures
-// also turn the icon red, feed.Feed decides, see its udpFailureLocked.
-func udpText(to, failing []netip.AddrPort) string {
-	s := make([]string, len(to))
-	for i, a := range to {
-		s[i] = targets.List{a}.Format(foreflight.Port)
-		if slices.Contains(failing, a) {
-			s[i] += " (failing)"
+// also turn the icon red, feed.Feed decides, see its udpFailureLocked. Of
+// more than size bytes, e.g. of "auto" on a PC with many networks, those
+// failing go first, and those that don't fit are counted: "and 4 more",
+// or "and 4 more, 2 failing".
+func udpText(targeted, failing []netip.AddrPort, size int) string {
+	text := func(of []netip.AddrPort) string {
+		s := make([]string, len(of))
+		for i, a := range of {
+			s[i] = targets.List{a}.Format(foreflight.Port)
+			if slices.Contains(failing, a) {
+				s[i] += " (failing)"
+			}
+		}
+
+		return strings.Join(s, ", ")
+	}
+
+	all := text(targeted)
+	if len(all) <= size {
+		return all
+	}
+
+	fails := func(a netip.AddrPort) bool { return slices.Contains(failing, a) }
+	works := func(a netip.AddrPort) bool { return !fails(a) }
+	first := slices.DeleteFunc(slices.Clone(targeted), works)
+	sorted := slices.Concat(first, slices.DeleteFunc(slices.Clone(targeted), fails))
+
+	for n := len(sorted) - 1; n > 0; n-- {
+		more := fmt.Sprintf(" and %d more", len(sorted)-n)
+		if left := len(first) - n; left > 0 {
+			more += fmt.Sprintf(", %d failing", left)
+		}
+
+		if line := text(sorted[:n]) + more; len(line) <= size {
+			return line
 		}
 	}
 
-	return strings.Join(s, ", ")
+	return prose.CutEllipsis(all, size)
 }
 
 // noticesOf is links' notices, which are asked, in this order, for the

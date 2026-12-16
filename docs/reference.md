@@ -12,7 +12,8 @@ settings and all options, and sending to a tablet. Installing, updating
 by hand and uninstalling are in [Install](install.md), problems in
 [Troubleshooting](troubleshooting.md). SkyDemon routes are in
 [SkyDemon routes](routes.md), [the avionics](avionics.md),
-[the EFB app](efb.md), [SimBrief](simbrief.md),
+[the EFB app](efb.md), [the cockpit set-up](cockpit-setup.md),
+[SimBrief](simbrief.md),
 [Flight plans for VATSIM and MSFS](flight-plans.md), the names of
 their points in [Names of the route's points](names.md), how it works and
 how to build it in
@@ -63,7 +64,8 @@ Quit
 ```
 
 At the top are the version, the status and where positions go: the UDP
-addresses, each marked `(failing)` while sending to it fails, and with
+addresses, each marked `(failing)` while sending to it fails, of many
+only some, the failing ones first, and how many more there are, and with
 `-com` the COM port (`NMEA: COM11 at 115200 baud`). The icon turns red
 when sending fails to every address, or to every address you named, e.g.
 a tablet behind a firewall or VPN, see
@@ -80,7 +82,9 @@ else by its file's name, and which of a plan with
 `Route: EDDP-EDAC (route 2 of 3)`; or `No SkyDemon route on this PC
 yet`, or why there is none, e.g. `No route: SkyDemon's Routes folder not
 found`. With the [TDS GTNXi](avionics.md#the-tds-gtnxi), once its files hold
-the route: `GTN: SKYDEMON + 3 user waypoints ready`. A long line is cut.
+the route: `GTN: SKYDEMON + 3 user waypoints ready`. That line goes when
+the files are deleted; save the route again to write them anew. A long
+line is cut.
 The menu shows what was looked up last, without waiting for SkyDemon's
 folder: a route saved a moment ago shows the next time it opens.
 
@@ -155,7 +159,7 @@ answering a click in the tray menu, the welcome when you start
 SkyDemonConnect yourself, the one saying to restart MSFS, and those the
 EFB app can't get, as the routes aren't served or their answers can't be
 proven, e.g. `SkyDemon routes not served`, then also the feed's problem:
-the [EFB app](efb.md#the-efb-app) shows what SkyDemonConnect tells by itself
+the [EFB app](efb.md#news-and-warnings) shows what SkyDemonConnect tells by itself
 instead, in a flight, as notifications, each once, a warning until you
 dismiss it. What it didn't show by the time MSFS closes, e.g. as no
 flight started, is a balloon then, the latest of each kind, but for what
@@ -611,7 +615,7 @@ it in the METAR. The EFB app looks them up:
 
 For its line of the nearest METAR, the EFB app looks up METARs of its
 own, also with GDL90 off, and doesn't hand those over, see
-[The EFB app](efb.md#the-efb-app).
+[The nearest METAR](efb.md#the-nearest-metar).
 
 SkyDemonConnect keeps the latest METAR of each station for 2 hours, of
 the flight they came in, and none across a new SimConnect session. It
@@ -804,7 +808,7 @@ it. The SimBrief user and the openAIP key keep their own files,
 each on its first line that isn't blank, and so does the EFB app's
 switch of the cockpit set-up, `cockpit-setup.txt`, `off` while it is
 off, see
-[The cockpit set-up at the route's start](efb.md#the-cockpit-set-up-at-the-routes-start).
+[The switch](cockpit-setup.md#the-switch).
 Notepad may save them in any of its encodings, UTF-16 and ANSI too,
 which is read in Windows' code page, e.g. Windows-1250 on a Polish
 Windows. To go back to the defaults,

@@ -1,6 +1,7 @@
 package routeserver_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -316,6 +317,228 @@ func TestRouteAircraftFile(t *testing.T) {
 		len(r.Performance.Entries) == 0 {
 		t.Errorf("profile gone: %+v", r.Performance)
 	}
+}
+
+// A route whose aircraft's file couldn't be read, e.g. read while SkyDemon
+// wrote it, is served without it, and read again later, less often each
+// time, although neither the file's nor the folder's time changed: found
+// then, it counts; meanwhile nothing is logged again.
+func TestRouteAircraftRetried(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		root := t.TempDir()
+		routes := filepath.Join(root, "Routes")
+		aircraft := filepath.Join(root, "Aircraft")
+
+		for _, d := range []string{routes, aircraft} {
+			err := os.MkdirAll(d, 0o700)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		mod := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+		copyRoute(t, routes, "Bonn-Hangelar round.flightplan", mod)
+		file := copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", mod)
+		touch(t, aircraft, mod)
+
+		whole, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		write := func(b []byte, saved time.Time) {
+			t.Helper()
+
+			err := os.WriteFile(file, b, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			touch(t, file, saved)
+		}
+
+		l, out := testutil.Logger()
+		s := routeserver.New(&routeserver.Config{Dir: routes, Plugin: plugin, Log: l})
+		routeserver.SetNow(s, pastFiles)
+
+		performance := func() bool {
+			t.Helper()
+
+			r := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+
+			return r.Performance != nil
+		}
+
+		if !performance() {
+			t.Fatal("no performance at first")
+		}
+
+		// Half written, then whole, in place: the folder didn't change.
+		write(whole[:len(whole)/2], mod.Add(time.Second))
+		time.Sleep(2 * time.Second)
+
+		if performance() {
+			t.Error("performance of half a file")
+		}
+
+		time.Sleep(3 * time.Second)
+
+		if performance() {
+			t.Error("performance of half a file, read again")
+		}
+
+		write(whole, mod.Add(2*time.Second))
+		time.Sleep(3 * time.Second)
+
+		if performance() {
+			t.Error("read again after 3 s, not 6")
+		}
+
+		time.Sleep(3 * time.Second)
+
+		if !performance() {
+			t.Errorf("not read again:\n%s", out.String())
+		}
+
+		if n := strings.Count(out.String(), "not found in"); n != 1 {
+			t.Errorf("logged %d times:\n%s", n, out.String())
+		}
+
+		if n := strings.Count(out.String(), "aircraft D-EXXX from "); n != 2 {
+			t.Errorf("found, logged %d times:\n%s", n, out.String())
+		}
+	})
+}
+
+// A route file that failed to read, then read while its aircraft's still
+// fails, waits for the aircraft as long as one read at once does: up to
+// ten minutes, as each read may read all of SkyDemon's aircraft.
+func TestRouteAircraftRetriedAfterRoute(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		root := t.TempDir()
+		routes := filepath.Join(root, "Routes")
+		aircraft := filepath.Join(root, "Aircraft")
+
+		for _, d := range []string{routes, aircraft} {
+			err := os.MkdirAll(d, 0o700)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		mod := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+		plan := copyRoute(t, routes, "Bonn-Hangelar round.flightplan", mod)
+		file := copyRoute(t, aircraft, "Diamond DA40D (D-EXXX).aircraft", mod)
+
+		// Each half written, then whole, of the same time: the plan of the
+		// same size too, so that only a retry reads it.
+		mend := func(path string, pad bool) func() {
+			whole, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			half := bytes.Clone(whole[:len(whole)/2])
+			if pad {
+				half = append(half, make([]byte, len(whole)-len(half))...)
+			}
+
+			write := func(b []byte) {
+				err := os.WriteFile(path, b, 0o600)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				touch(t, path, mod)
+			}
+			write(half)
+
+			return func() { write(whole) }
+		}
+		mendPlan, mendAircraft := mend(plan, true), mend(file, false)
+
+		touch(t, aircraft, mod)
+
+		l, out := testutil.Logger()
+		s := routeserver.New(&routeserver.Config{Dir: routes, Plugin: plugin, Log: l})
+		routeserver.SetNow(s, pastFiles)
+
+		get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+		mendPlan()
+
+		performance := func() bool {
+			r := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+
+			return r.Performance != nil
+		}
+
+		for range 4 * 60 {
+			time.Sleep(15 * time.Second)
+
+			if performance() {
+				t.Fatal("performance of half a file")
+			}
+		}
+
+		mendAircraft()
+
+		waited := time.Duration(0)
+		for !performance() {
+			if waited > 11*time.Minute {
+				t.Fatalf("not read again:\n%s", out.String())
+			}
+
+			time.Sleep(15 * time.Second)
+
+			waited += 15 * time.Second
+		}
+
+		if waited <= 2*time.Minute {
+			t.Errorf("read again after %v, as often as a route that fails", waited)
+		}
+	})
+}
+
+// A route that refers to an aircraft SkyDemon doesn't have, after one that
+// holds its own, is read once.
+func TestRouteAircraftMissingReadOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		root := t.TempDir()
+		routes := filepath.Join(root, "Routes")
+
+		for _, d := range []string{routes, filepath.Join(root, "Aircraft")} {
+			err := os.MkdirAll(d, 0o700)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		mod := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+		copyRoute(t, routes, "LeipzigHalle - Karlovy Vary.flightplan", mod)
+
+		l, out := testutil.Logger()
+		s := routeserver.New(&routeserver.Config{Dir: routes, Plugin: plugin, Log: l})
+		routeserver.SetNow(s, pastFiles)
+
+		poll := func() { get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui) }
+		poll()
+		copyRoute(t, routes, "Bonn-Hangelar round.flightplan", mod.Add(time.Hour))
+
+		for range 5 {
+			time.Sleep(15 * time.Second)
+			poll()
+		}
+
+		if n := strings.Count(out.String(), "not found in"); n != 1 {
+			t.Errorf("logged %d times:\n%s", n, out.String())
+		}
+	})
 }
 
 // A route read while SkyDemon was still writing it, its file already of
@@ -1226,7 +1449,7 @@ func TestUnreadableSubfolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // a folder, as it was
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) // a folder, as it was
 
 	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
 
@@ -1372,12 +1595,12 @@ func unreadable(t *testing.T) string {
 	dir := t.TempDir()
 	copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
 
-	err := os.Chmod(dir, 0o300) //nolint:gosec // a folder: neither listed nor read
+	err := os.Chmod(dir, 0o300) // a folder: neither listed nor read
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a folder, as it was
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // a folder, as it was
 
 	return dir
 }
@@ -1938,8 +2161,9 @@ func TestWatch(t *testing.T) {
 			close(done)
 		}()
 
-		// None yet, then one, the same again, then another; inactive, a
-		// third isn't looked for, and is once active again.
+		// None yet, then one, the same file again, then another; inactive,
+		// a third isn't looked for, and is once active again; saved again
+		// unchanged, it is handed on again.
 		time.Sleep(1500 * time.Millisecond)
 		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now)
 		time.Sleep(2 * time.Second)
@@ -1960,10 +2184,15 @@ func TestWatch(t *testing.T) {
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
 
+		copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", now.Add(3*time.Minute))
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+
 		cancel()
 		<-done
 
-		want := "LeipzigHalle - Holzdorf,Padova - TrevisoS.Angelo,LeipzigHalle - Holzdorf"
+		want := "LeipzigHalle - Holzdorf,Padova - TrevisoS.Angelo,LeipzigHalle - Holzdorf," +
+			"LeipzigHalle - Holzdorf"
 		if strings.Join(got, ",") != want {
 			t.Errorf("changed %q, want %q", got, want)
 		}

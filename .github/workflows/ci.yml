@@ -5,9 +5,11 @@ on:
   pull_request:
     branches: [main]
   # New standard library vulnerabilities appear, the pinned MSFS SDK
-  # installer may go away, a new runner image or Go may break the tests,
-  # and the versions pinned by hand age, without a code change: the weekly
-  # run is govulncheck, the tests, the release bundle and pins.
+  # installer may go away, and a new runner image or Go may break the
+  # tests, without a code change: the weekly run is govulncheck, the tests
+  # and the release bundle. The versions pinned by hand, which age too,
+  # have a run of their own, pins.yml, so that one behind doesn't hide a
+  # failure here.
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -46,7 +48,7 @@ defaults:
 # current stable release, so that the binary does not ship a standard
 # library with known vulnerabilities. Dependabot doesn't bump it; a
 # failing weekly govulncheck is the signal to bump it and release, and
-# the weekly pins job warns of a newer one.
+# the weekly pins workflow warns of a newer one.
 # Caching is off: the main module has no dependencies and the tools
 # module is small, so a cache would mostly save compiling the standard
 # library. The Linux tests take about a minute; the Windows ones about
@@ -509,86 +511,3 @@ jobs:
           # too, in its image pinned by digest in
           # tools/zizmor/Containerfile: bump that with it.
           version: 1.33.1
-
-  # The versions pinned by hand, which Dependabot doesn't bump: the
-  # Makefile's golangci-lint, shellcheck, typos and MSFS SDK, zizmor's
-  # above, the Go toolchain of go.mod and tools/go.mod, and Playwright's
-  # image, whose version tools/js pins too. One behind
-  # upstream's latest fails the weekly run, which GitHub tells of, unlike
-  # a warning of a green run; on demand it is a warning. A version that
-  # couldn't be read, e.g. offline, is a warning only. Not in release's dry
-  # run, which runs on demand too.
-  pins:
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.release
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # check says whether pinned, of what, is latest, "" where that
-          # couldn't be read, and notes one behind.
-          behind=
-          check() {
-            if [[ -z "$2" || -z "$3" ]]; then
-              echo "::warning::$1: pinned ${2:-?}, latest ${3:-?}: couldn't read both"
-            elif [[ "$2" != "$3" ]]; then
-              echo "::warning::$1 is pinned at $2, the latest is $3: bump it by hand"
-              behind=1
-            else
-              echo "$1: $2, the latest"
-            fi
-          }
-          # release is the version of repository $1's latest release.
-          release() {
-            local tag
-            tag=$(gh api "repos/$1/releases/latest" --jq .tag_name) || return 0
-            echo "${tag#v}"
-          }
-          # aged is the highest version of repository $1's releases a week
-          # old or more, as tools/js's lock and Dependabot's cooldown take
-          # them: a newer release isn't behind yet.
-          aged() {
-            local cutoff tags
-            cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
-            tags=$(gh api "repos/$1/releases?per_page=50" --jq \
-              ".[] | select(.draft or .prerelease | not) | select(.published_at <= \"$cutoff\") | .tag_name | ltrimstr(\"v\")") ||
-              return 0
-            sort -V <<<"$tags" | tail -n 1
-          }
-          check golangci-lint "$(sed -n 's/^GOLANGCI_LINT_VERSION = //p' Makefile)" \
-            "$(release golangci/golangci-lint)"
-          check shellcheck "$(sed -n 's/^SHELLCHECK_VERSION = //p' Makefile)" \
-            "$(release koalaman/shellcheck)"
-          check typos "$(sed -n 's/^TYPOS_VERSION = //p' Makefile)" \
-            "$(release crate-ci/typos)"
-          check zizmor \
-            "$(sed -nE '/zizmor-action@/,/version:/ s/^ +version: ([0-9.]+)$/\1/p' .github/workflows/ci.yml)" \
-            "$(release zizmorcore/zizmor)"
-          # Of the image's tag on its FROM line, e.g. v1.65.1-noble; make
-          # screenshots fails unless tools/js pins the same. Against its
-          # release a week old, see aged.
-          check Playwright \
-            "$(awk '$1 == "FROM" { for (i = 2; i <= NF; i++) if ($i !~ /^--/) { print $i; break }; exit }' \
-              tools/playwright/Containerfile | sed -nE 's/^[^:]+:v([0-9.]+)-.*/\1/p')" \
-            "$(aged microsoft/playwright)"
-          go=$(curl -fsSL --retry 3 'https://go.dev/dl/?mode=json' |
-            jq -r '[.[] | select(.stable)][0].version') || go=
-          for mod in go.mod tools/go.mod; do
-            check "Go of $mod" "$(sed -n 's/^toolchain //p' "$mod")" "$go"
-          done
-          # The SDK installer (Core) of sdk.json's first, the newest, entry,
-          # e.g. installers/1.8.2/MSFS2024_SDK_Core_Installer_1.8.2.zip.
-          sdk=$(curl -fsSL --retry 3 https://sdk.flightsimulator.com/msfs2024/files/sdk.json |
-            jq -r '.game_versions[0].downloads_menu["SDK Installer (Core)"].value' |
-            sed -n 's|^installers/\([^/]*\)/.*|\1|p') || sdk=
-          check "MSFS SDK" "$(sed -n 's/^SDK_VERSION = //p' Makefile)" "$sdk"
-          if [[ -n "$behind" && "$GITHUB_EVENT_NAME" == schedule ]]; then
-            echo "::error::a pinned version is behind, see the warnings"
-            exit 1
-          fi

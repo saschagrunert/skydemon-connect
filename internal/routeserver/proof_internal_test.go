@@ -37,7 +37,7 @@ func TestSendDecodable(t *testing.T) {
 		t.Errorf("%d %q, %v", rec.Code, body, rec.Header())
 	}
 
-	proof := Proof(s.token, &Answer{
+	proof := Proof(s.cfg.Token, &Answer{
 		Method: http.MethodPost, Target: req.URL.RequestURI(),
 		Status: http.StatusUnprocessableEntity, Body: []byte(want),
 	})
@@ -62,7 +62,7 @@ func TestSendNothingWritten(t *testing.T) {
 
 	s.send(p, req)
 
-	proof := Proof(s.token, &Answer{
+	proof := Proof(s.cfg.Token, &Answer{
 		Method: http.MethodGet, Target: req.URL.RequestURI(), Status: http.StatusOK, Body: nil,
 	})
 	if rec.Code != http.StatusOK || rec.Body.Len() != 0 ||
@@ -97,7 +97,7 @@ func TestSendTooLong(t *testing.T) {
 		t.Errorf("%d %q, %v; log:\n%s", rec.Code, rec.Body, rec.Header(), out)
 	}
 
-	proof := Proof(s.token, &Answer{
+	proof := Proof(s.cfg.Token, &Answer{
 		Method: http.MethodGet, Target: req.URL.RequestURI(),
 		Status: http.StatusInternalServerError, Body: []byte(want),
 	})

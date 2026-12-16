@@ -1,0 +1,1452 @@
+// Unit tests of the EFB app's Tracker, which follows the flight along the
+// route: the block times, the landings, the leg flown and when each point
+// was passed, and the legs' times, fuel, tracks and headings it works
+// with. See load.js and efb-helpers.js.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { plain } = require("./load.js");
+const { Subject, app, talking } = require("./efb-helpers.js");
+
+test("cruiseAt: between the profile's levels", () => {
+  const { cruiseAt } = app();
+  const perf = {
+    entries: [
+      { levelFt: 6000, kt: 120, burn: 30 },
+      { levelFt: 2000, kt: 110, burn: 34 },
+    ],
+  };
+  assert.deepEqual(plain(cruiseAt(perf, 4000)), { kt: 115, burn: 32 });
+  assert.equal(cruiseAt(perf, 0).kt, 110);
+  assert.equal(cruiseAt(perf, 9000).kt, 120);
+  assert.equal(cruiseAt(null, 4000), null);
+});
+
+test("rhumbLine: distance and true track", () => {
+  const { rhumbLine } = app();
+  const east = rhumbLine({ lat: 0, lon: 0 }, { lat: 0, lon: 1 });
+  assert.ok(Math.abs(east.nm - 60.04) < 0.01, east.nm);
+  assert.ok(Math.abs(east.track - 90) < 1e-9);
+  const north = rhumbLine({ lat: 50, lon: 7 }, { lat: 51, lon: 7 });
+  assert.ok(Math.abs(north.nm - 60.04) < 0.01, north.nm);
+  assert.ok(Math.abs(north.track) < 1e-9);
+  // Across the date line, the short way.
+  const west = rhumbLine({ lat: 0, lon: 179.5 }, { lat: 0, lon: -179.5 });
+  assert.ok(Math.abs(west.track - 90) < 1e-9 && west.nm < 61);
+});
+
+test("legsOf: still-air time and fuel of each leg, and their totals", () => {
+  const { legsOf, levelText } = app();
+  const route = {
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1, levelFt: 5500, flightLevel: true },
+      { lat: 0, lon: 2, levelFt: 5500, flightLevel: true },
+    ],
+    performance: {
+      trueAirspeed: true,
+      entries: [{ levelFt: 0, kt: 120, burn: 30 }],
+    },
+  };
+  const legs = legsOf(route, [null, null, null]);
+  // 60 NM at 120 kt: half an hour, 15 L.
+  assert.ok(Math.abs(legs.legs[0].sec - 1801) < 2, legs.legs[0].sec);
+  assert.ok(Math.abs(legs.legs[0].fuel - 15.01) < 0.02, legs.legs[0].fuel);
+  assert.ok(Math.abs(legs.sec - 3602) < 3);
+  assert.ok(Math.abs(legs.fuel - 30.02) < 0.03);
+  assert.equal(legs.legs[0].flightLevel, true);
+  assert.equal(levelText(5500, true), "FL55");
+  assert.equal(levelText(4500, false), "4,500 ft");
+
+  // An indicated airspeed is made true, 2 % per 1000 ft.
+  route.performance.trueAirspeed = false;
+  const ias = legsOf(route, [null, null, null]);
+  assert.ok(Math.abs(ias.legs[0].sec - 1801 / 1.11) < 2, ias.legs[0].sec);
+
+  // Without the profile, none.
+  route.performance = null;
+  const none = legsOf(route, [null, null, null]);
+  assert.equal(none.legs[0].sec, null);
+  assert.equal(none.sec, null);
+  assert.equal(none.fuel, null);
+});
+
+test("positionKnown: on the globe, not at 0°/0°, as position.NullIsland", () => {
+  for (const [lat, lon, want] of [
+    [50, 7, true],
+    [0, 7, true],
+    [50, 0, true],
+    [-0.0001, 0, true],
+    [0, 0.0001, true],
+    [0.00009, -0.00009, false],
+    [0, 0, false],
+    [90, -180, true],
+    [90.1, 7, false],
+    [50, 180.1, false],
+    [NaN, 7, false],
+    [50, NaN, false],
+  ]) {
+    const { positionKnown } = app({
+      "PLANE LATITUDE": lat,
+      "PLANE LONGITUDE": lon,
+    });
+    assert.equal(positionKnown(), want, lat + "/" + lon);
+  }
+});
+
+/**
+ * A Tracker, read from state, which ticks change: zulu, gs, ground,
+ * runway, running, agl, lat and lon, lat moving on its own in the air.
+ */
+function tracker(state) {
+  const { Tracker } = app();
+  const read = (name) => {
+    switch (name) {
+      case "E:ZULU TIME":
+        return state.zulu;
+      case "GROUND VELOCITY":
+        return state.gs;
+      case "SIM ON GROUND":
+        return state.ground ? 1 : 0;
+      case "ON ANY RUNWAY":
+        // A sim without it says null.
+        return state.runway === undefined ? null : state.runway ? 1 : 0;
+      case "NUMBER OF ENGINES":
+        return 1;
+      case "ENG COMBUSTION:1":
+        return state.running ? 1 : 0;
+      case "ENG FUEL FLOW GPH:1":
+        return state.running ? 8 : 0;
+      case "PLANE ALT ABOVE GROUND":
+        return state.agl || 0;
+      case "BRAKE PARKING POSITION":
+        return state.brake ? 1 : 0;
+      case "FUEL TOTAL QUANTITY":
+        return 40;
+      case "FUEL WEIGHT PER GALLON":
+        return 6;
+      case "PLANE LATITUDE":
+        return state.lat || 0;
+      case "PLANE LONGITUDE":
+        // Somewhere, not at 0°/0°, which the sim has for no position.
+        return state.lon === undefined ? 8 : state.lon;
+      case "GPS GROUND TRUE TRACK":
+        return state.track === undefined ? NaN : state.track;
+      default:
+        return 0;
+    }
+  };
+  const t = new Tracker(read);
+  const tick = (change, route) => {
+    Object.assign(state, change);
+    // Off the ground, it moves a little each tick, by which the tracker
+    // tells that it flies, but where a tick says where it is.
+    if (!state.ground && !("lat" in change)) {
+      state.lat = (state.lat || 0) + 1e-6;
+    }
+    state.zulu++;
+    return t.tick(route || null);
+  };
+  return { t, tick };
+}
+
+/** Stands for s seconds, a tick a second. */
+function stand(tick, s) {
+  for (let i = 0; i < s; i++) {
+    tick({ gs: 0 });
+  }
+}
+
+/** A flight from parking to parking, the engine started and stopped. */
+function fly(tick) {
+  tick({ running: true, gs: 0, ground: true }); // engine start
+  tick({ gs: 10 }); // off blocks
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 }); // takeoff
+  tick({ agl: 1000, gs: 100 });
+  tick({ ground: true, agl: 0, gs: 60 }); // landing
+  tick({ gs: 10 });
+  stand(tick, 6); // on blocks at the first
+  return tick({ running: false }); // engine stop
+}
+
+test("Tracker: the sim's engines, at least the first, at most 16", () => {
+  const { Tracker } = app();
+  for (const [count, want] of [
+    [2, 2],
+    [1000, 16],
+    [0, 1],
+    [NaN, 1],
+    [null, 1],
+  ]) {
+    let read = 0;
+    const t = new Tracker((name) => {
+      if (name === "NUMBER OF ENGINES") {
+        return count;
+      }
+      if (name.startsWith("ENG COMBUSTION:")) {
+        read++;
+      }
+      return 0;
+    });
+    t.tick(null);
+    assert.equal(read, want, String(count));
+  }
+});
+
+test("blockTimes: a flight from parking to parking", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  const { times } = fly(tick);
+  assert.deepEqual(plain(times), {
+    engineStart: 1002,
+    offBlocks: 1003,
+    takeoff: 1005,
+    landing: 1007,
+    onBlocks: 1009,
+    engineStop: 1015,
+  });
+});
+
+test("blockTimes: a second flight in the same session starts anew", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  fly(tick);
+  stand(tick, 10);
+  const { times } = tick({ running: true });
+  assert.deepEqual(plain(times), {
+    engineStart: 1026,
+    offBlocks: null,
+    takeoff: null,
+    landing: null,
+    onBlocks: null,
+    engineStop: null,
+  });
+  const second = fly(tick).times;
+  assert.equal(second.takeoff, 1030);
+  assert.equal(second.engineStop, 1040);
+});
+
+test("blockTimes: each landing, and the turnaround after it, on blocks with the engine stopped, until it flies again", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { t, tick } = tracker(state);
+  tick({});
+  assert.equal(t.blocks.ground, null);
+  // A bounce and a touch and go land each time, until it flies again.
+  tick({ running: true, gs: 10 });
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  tick({ agl: 1000, gs: 100 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  // Not slowed to taxiing: a touch and go yet.
+  assert.deepEqual(plain(t.blocks.ground), {
+    landing: 1,
+    stayed: false,
+    turned: false,
+  });
+  tick({ ground: false, agl: 100 });
+  assert.equal(t.blocks.ground, null);
+  tick({ ground: true, agl: 0, gs: 60 });
+  tick({ gs: 10 });
+  assert.deepEqual(plain(t.blocks.ground), {
+    landing: 2,
+    stayed: true,
+    turned: false,
+  });
+  // On blocks with the engine running: no turnaround yet.
+  stand(tick, 6);
+  assert.notEqual(t.times.onBlocks, null);
+  assert.equal(t.blocks.ground.turned, false);
+  tick({ running: false });
+  assert.deepEqual(plain(t.blocks.ground), {
+    landing: 2,
+    stayed: true,
+    turned: true,
+  });
+  // Kept as the next flight's times start with the engine, until the
+  // takeoff.
+  tick({ running: true });
+  assert.equal(t.times.onBlocks, null);
+  assert.equal(t.blocks.ground.turned, true);
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  tick({ agl: 1000, gs: 100 });
+  assert.equal(t.blocks.ground, null);
+  assert.equal(t.blocks.landings, 2);
+  // Where it took off, each time it flew after.
+  assert.equal(t.blocks.takeoffs.length, 3);
+  assert.equal(t.blocks.ran, true);
+  // A new flight counts anew.
+  t.reset();
+  assert.equal(t.blocks.landings, 0);
+  assert.equal(t.blocks.takeoffs.length, 0);
+  assert.equal(t.blocks.ran, false);
+});
+
+test("blockTimes: the engine stopped and started again as the aircraft taxies in starts the times anew, but keeps the turnaround", () => {
+  // Stopped as it taxies in and started again, as after a stall.
+  const u = tracker({ zulu: 1000, gs: 0, ground: true, running: false });
+  u.tick({});
+  u.tick({ running: true, gs: 0, ground: true });
+  u.tick({ gs: 10 });
+  u.tick({ gs: 60 });
+  u.tick({ ground: false, agl: 10 });
+  u.tick({ agl: 1000, gs: 100 });
+  u.tick({ ground: true, agl: 0, gs: 60 });
+  u.tick({ gs: 10 });
+  u.tick({ running: false });
+  assert.notEqual(u.t.times.engineStop, null);
+  u.tick({ running: true });
+  // The pilot log's times start anew, as before, off blocks as it moves.
+  assert.deepEqual(plain(u.t.times), {
+    engineStart: 1010,
+    offBlocks: 1010,
+    takeoff: null,
+    landing: null,
+    onBlocks: null,
+    engineStop: null,
+  });
+  u.tick({ gs: 10 });
+  stand(u.tick, 6);
+  assert.equal(u.t.times.onBlocks, null);
+  assert.equal(u.t.blocks.ground.turned, false);
+  u.tick({ running: false });
+  assert.equal(u.t.blocks.ground.turned, true);
+});
+
+test("blockTimes: of an aircraft whose engines never run, a turnaround after 30 s still with the parking brake set, or 5 min without", () => {
+  for (const [brake, want] of [
+    [true, 30],
+    [false, 300],
+  ]) {
+    const state = { zulu: 1000, gs: 0, ground: true, running: false, brake };
+    const { t, tick } = tracker(state);
+    tick({});
+    tick({ gs: 10 });
+    tick({ gs: 60 });
+    tick({ ground: false, agl: 10 });
+    tick({ agl: 1000, gs: 100 });
+    tick({ ground: true, agl: 0, gs: 60 });
+    tick({ gs: 10 });
+    assert.equal(t.blocks.ran, false);
+    // A stop on the way, e.g. at a holding point, moving on after it.
+    stand(tick, want - 1);
+    assert.notEqual(t.times.onBlocks, null);
+    assert.equal(t.blocks.ground.turned, false, String(brake));
+    tick({ gs: 10 });
+    // On blocks at last.
+    stand(tick, want);
+    assert.equal(t.blocks.ground.turned, false, String(brake));
+    tick({ gs: 0 });
+    assert.equal(t.blocks.ground.turned, true, String(brake));
+  }
+  // The parking brake set at a short stop isn't enough.
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { t, tick } = tracker(state);
+  tick({});
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  tick({ agl: 1000, gs: 100 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  tick({ gs: 10 });
+  stand(tick, 6);
+  tick({ brake: true });
+  stand(tick, 20);
+  assert.equal(t.blocks.ground.turned, false);
+});
+
+test("blockTimes: forgetLegs forgets the landings, takeoffs and turnaround, not the block times", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { t, tick } = tracker(state);
+  tick({});
+  const times = plain(fly(tick).times);
+  assert.equal(t.blocks.ground.turned, true);
+  t.blocks.forgetLegs();
+  assert.equal(t.blocks.ground, null);
+  assert.equal(t.blocks.landings, 0);
+  assert.equal(t.blocks.takeoffs.length, 0);
+  assert.equal(t.blocks.liftOff, null);
+  assert.equal(t.blocks.ran, false);
+  assert.equal(t.blocks.stillSince, null);
+  assert.deepEqual(plain(t.times), times);
+});
+
+test("blockTimes: started on the runway, the takeoff roll isn't off blocks", () => {
+  const state = {
+    zulu: 1000,
+    gs: 0,
+    ground: true,
+    runway: true,
+    running: true,
+  };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ gs: 40 });
+  tick({ gs: 60 });
+  const { times } = tick({ ground: false, agl: 20 });
+  assert.equal(times.engineStart, null);
+  assert.equal(times.offBlocks, null);
+  assert.equal(times.takeoff, 1004);
+});
+
+test("blockTimes: started at parking ready to taxi, off blocks as it moves", () => {
+  const state = {
+    zulu: 1000,
+    gs: 0,
+    ground: true,
+    running: true,
+    runway: false,
+  };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ gs: 10, runway: true }); // onto the runway later: no matter
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 20 });
+  tick({ ground: true, agl: 0, gs: 50, runway: false });
+  tick({ gs: 10 });
+  stand(tick, 6);
+  const { times } = tick({ running: false });
+  assert.deepEqual(plain(times), {
+    engineStart: null,
+    offBlocks: 1002,
+    takeoff: 1004,
+    landing: 1005,
+    onBlocks: 1007,
+    engineStop: 1013,
+  });
+});
+
+test("blockTimes: without the runway SimVar, a start counts as at parking", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: true };
+  const { tick } = tracker(state);
+  tick({});
+  const { times } = tick({ gs: 10 });
+  assert.equal(times.offBlocks, 1002);
+});
+
+test("blockTimes: started on the runway, settling onto it first", () => {
+  const state = {
+    zulu: 1000,
+    gs: 0,
+    ground: false,
+    agl: 2,
+    running: true,
+    runway: true,
+  };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ ground: true, agl: 0 });
+  tick({ gs: 40 });
+  tick({ gs: 60 });
+  const { times } = tick({ ground: false, agl: 20 });
+  assert.equal(times.offBlocks, null);
+  assert.equal(times.landing, null);
+  assert.equal(times.takeoff, 1005);
+});
+
+test("blockTimes: a touch and go, and a bounce, land with the last touch", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ running: true });
+  tick({ gs: 10 });
+  tick({ gs: 60, ground: false, agl: 10 }); // takeoff at 1004
+  tick({ gs: 90, agl: 1000 });
+  tick({ gs: 60, ground: true, agl: 0 }); // touch at 1006
+  assert.equal(tick({ gs: 65 }).times.landing, 1006);
+  let { times } = tick({ ground: false, agl: 20 }); // and go
+  assert.equal(times.landing, null);
+  assert.equal(times.takeoff, 1004);
+  tick({ agl: 800, gs: 90 });
+  tick({ ground: true, agl: 0, gs: 55 }); // lands at 1010
+  tick({ ground: false, agl: 3, gs: 50 }); // bounces
+  ({ times } = tick({ ground: true, gs: 45 })); // lands at 1012
+  assert.equal(times.landing, 1012);
+  assert.equal(times.takeoff, 1004);
+});
+
+test("blockTimes: started in the air, the landing and after it", () => {
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 2000,
+  };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 50 });
+  tick({ gs: 10 });
+  stand(tick, 6);
+  const { times, live } = tick({ running: false });
+  assert.deepEqual(plain(times), {
+    engineStart: null,
+    offBlocks: null,
+    takeoff: null,
+    landing: 1003,
+    onBlocks: 1005,
+    engineStop: 1011,
+  });
+  // The live log stays after the flight.
+  assert.notEqual(live, null);
+});
+
+test("blockTimes: settling as the flight starts on the ground is no landing", () => {
+  const state = { zulu: 1000, gs: 0, ground: false, running: false, agl: 2 };
+  const { tick } = tracker(state);
+  tick({});
+  const { times } = tick({ ground: true, agl: 0 });
+  assert.equal(times.landing, null);
+});
+
+test("the time each point was passed, as the leg flown moves on", () => {
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 2000,
+  };
+  const { tick } = tracker(state);
+  const route = {
+    id: "r",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1 },
+      { lat: 0, lon: 2 },
+    ],
+  };
+  let { live } = tick({ lat: 0, lon: 0.5 }, route);
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [null, null, null]);
+  ({ live } = tick({ lon: 1.01 }, route));
+  assert.equal(live.legIndex, 2);
+  assert.equal(live.routeId, "r");
+  assert.deepEqual(plain(live.passed), [null, 1002, null]);
+  ({ live } = tick({ lon: 1.5 }, route));
+  assert.deepEqual(plain(live.passed), [null, 1002, null]);
+  // Fuel ahead in gallons, by the flow.
+  assert.ok(live.at[2].fuel < 40 && live.at[1] === null);
+  // The destination's is the landing.
+  ({ live } = tick({ lon: 2, ground: true, agl: 0, gs: 50 }, route));
+  assert.deepEqual(plain(live.passed), [null, 1002, 1004]);
+  ({ live } = tick({ gs: 10 }, route));
+  assert.deepEqual(plain(live.passed), [null, 1002, 1004]);
+});
+
+test("magnetic and position: a true track as magnetic by the sim's variation, a position's letters", () => {
+  const sdk = {
+    DisplayComponent: class {},
+    Subject,
+    FacilityLoader: class {},
+    FacilityRepository: { getRepository: () => ({}) },
+  };
+  const { magnetic, routeHtml, legsOf } = app(
+    {},
+    { msfssdk: Object.assign({}, sdk, { MagVar: { get: () => -3 } }) },
+  );
+  // 3° west: magnetic is 3° more.
+  assert.deepEqual(plain(magnetic(90, 50, 7)), { deg: 93, mag: true });
+  assert.deepEqual(plain(magnetic(358, 50, 7)), { deg: 1, mag: true });
+  const route = {
+    id: "r",
+    name: "Test",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1, levelFt: 3000 },
+    ],
+  };
+  const html = routeHtml({ route, legs: legsOf(route, [null, null]) }, null);
+  assert.ok(html.includes("Trk (°M)"), html);
+  // Its leg's track, 090° true, as 093, without an "M" under °M.
+  assert.ok(html.includes("<td>093<div"), html);
+
+  // Without the sim's variation, true.
+  const plainApp = app();
+  assert.deepEqual(plain(plainApp.magnetic(90, 50, 7)), {
+    deg: 90,
+    mag: false,
+  });
+  // A position that rounds to 0 takes N and E, as Go's does.
+  assert.equal(
+    plainApp.position({ lat: -0.00001, lon: -0.00001 }),
+    "N0000.0 E00000.0",
+  );
+  assert.equal(
+    plainApp.position({ lat: -51.38, lon: -11.9417 }),
+    "S5122.8 W01156.5",
+  );
+});
+
+test("headingFor: into the wind, none too slow or too windy", () => {
+  const { headingFor } = app();
+  const p = { lat: 0, lon: 0 };
+  // Wind from the right: steer right of the track, without a variation
+  // true.
+  const h = headingFor(90, { dir: 180, kt: 20 }, 100, p);
+  assert.equal(h.mag, false);
+  assert.equal(h.deg, 102);
+  assert.equal(headingFor(90, { dir: 90, kt: 20 }, 100, p).deg, 90);
+  assert.equal(headingFor(90, { dir: 180, kt: 20 }, 10, p), null);
+  assert.equal(headingFor(90, { dir: 180, kt: 120 }, 100, p), null);
+});
+
+// A round trip, A to B to C and back to A, the usual local flight.
+const ROUND_TRIP = {
+  id: "round",
+  points: [
+    { lat: 50, lon: 8 },
+    { lat: 50, lon: 8.5 },
+    { lat: 50.4, lon: 8.25 },
+    { lat: 50, lon: 8 },
+  ],
+};
+
+test("follow: a round trip holds its first leg on the ground until the takeoff", () => {
+  const state = { zulu: 1000, gs: 10, ground: true, running: true };
+  const { tick } = tracker(state);
+  // Taxiing at A, towards C, nearer to the last leg than the first.
+  for (const [lat, lon] of [
+    [50.0, 8.0],
+    [50.003, 8.001],
+    [50.006, 8.0005],
+  ]) {
+    const { live } = tick({ lat, lon }, ROUND_TRIP);
+    assert.equal(live.legIndex, 1);
+    assert.deepEqual(plain(live.passed), [null, null, null, null]);
+  }
+  // Takeoff at 1004, on towards B.
+  tick({ ground: false, gs: 60, agl: 20 }, ROUND_TRIP);
+  let { live } = tick({ gs: 90, lat: 50, lon: 8.1 }, ROUND_TRIP);
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [1004, null, null, null]);
+  ({ live } = tick({ lon: 8.5 }, ROUND_TRIP));
+  assert.equal(live.legIndex, 2);
+  ({ live } = tick({ lat: 50.4, lon: 8.25 }, ROUND_TRIP));
+  assert.equal(live.legIndex, 3);
+  // Back near A: the last leg, and the landing there.
+  ({ live } = tick({ lat: 50.01, lon: 8.0 }, ROUND_TRIP));
+  assert.equal(live.legIndex, 3);
+  ({ live } = tick({ lat: 50, ground: true, agl: 0, gs: 50 }, ROUND_TRIP));
+  assert.deepEqual(plain(live.passed), [1004, 1006, 1007, 1009]);
+});
+
+test("follow: a route picked up in the air just after a round trip's takeoff", () => {
+  const state = {
+    zulu: 1000,
+    gs: 90,
+    ground: false,
+    running: true,
+    agl: 500,
+    lat: 50.002,
+    lon: 8.001,
+  };
+  const { tick } = tracker(state);
+  const { live } = tick({}, ROUND_TRIP);
+  assert.equal(live.legIndex, 1);
+  assert.equal(live.passed[0], null);
+});
+
+test("follow: a figure of eight goes on along the route where it crosses", () => {
+  const state = {
+    zulu: 1000,
+    gs: 90,
+    ground: false,
+    running: true,
+    agl: 2000,
+  };
+  const { tick } = tracker(state);
+  // Out on a diagonal, along the top, back on the other diagonal across
+  // the first, and along the bottom home.
+  const eight = {
+    id: "eight",
+    points: [
+      { lat: 50, lon: 8 },
+      { lat: 50.2, lon: 8.4 },
+      { lat: 50.2, lon: 8 },
+      { lat: 50, lon: 8.4 },
+      { lat: 50, lon: 8 },
+    ],
+  };
+  let { live } = tick({ lat: 50.05, lon: 8.1 }, eight);
+  assert.equal(live.legIndex, 1);
+  // At the crossing, on the first leg.
+  ({ live } = tick({ lat: 50.1, lon: 8.2 }, eight));
+  assert.equal(live.legIndex, 1);
+  ({ live } = tick({ lat: 50.2, lon: 8.4 }, eight));
+  assert.equal(live.legIndex, 2);
+  ({ live } = tick({ lat: 50.2, lon: 8 }, eight));
+  assert.equal(live.legIndex, 3);
+  // At the crossing again, on the third.
+  ({ live } = tick({ lat: 50.1, lon: 8.2 }, eight));
+  assert.equal(live.legIndex, 3);
+  ({ live } = tick({ lat: 50, lon: 8.4 }, eight));
+  assert.equal(live.legIndex, 4);
+});
+
+test("follow: an early turn passes the point, as does flying past it", () => {
+  const state = {
+    zulu: 1000,
+    gs: 90,
+    ground: false,
+    running: true,
+    agl: 2000,
+  };
+  const { tick } = tracker(state);
+  const route = {
+    id: "turn",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1 },
+      { lat: 1, lon: 1 },
+    ],
+  };
+  tick({ lat: 0, lon: 0.5 }, route);
+  // Turned 1.8 NM before the point, north as the next leg goes: passed
+  // there, once 3 NM on.
+  tick({ lat: 0, lon: 0.97 }, route);
+  let { live } = tick({ lat: 0.045, lon: 0.97 }, route);
+  assert.equal(live.legIndex, 1);
+  ({ live } = tick({ lat: 0.055, lon: 0.97 }, route));
+  assert.equal(live.legIndex, 2);
+  assert.equal(live.passed[1], 1002);
+});
+
+/** Ticks along a line from a to b, every 0.1 NM, in NM east and north. */
+function along(tick, route, a, b, change) {
+  const k = Math.cos((50 * Math.PI) / 180);
+  const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1));
+  let out = null;
+  for (let i = 1; i <= n; i++) {
+    const x = a[0] + ((b[0] - a[0]) * i) / n;
+    const y = a[1] + ((b[1] - a[1]) * i) / n;
+    out = tick(
+      Object.assign({ lat: 50 + y / 60, lon: x / (60 * k) }, change),
+      route,
+    );
+  }
+  return out;
+}
+
+/** A route of points in NM east and north of 50° N 0°. */
+function nmRoute(id, points) {
+  const k = Math.cos((50 * Math.PI) / 180);
+  return {
+    id,
+    points: points.map(([x, y]) => ({ lat: 50 + y / 60, lon: x / (60 * k) })),
+  };
+}
+
+test("follow: out and back, turned back short of the far point", () => {
+  for (const short of [0.6, 1]) {
+    const state = { zulu: 1000, gs: 0, ground: true, running: true };
+    const { tick } = tracker(state);
+    const route = nmRoute("back", [
+      [0, 0],
+      [0, 10],
+      [0, 0],
+    ]);
+    along(tick, route, [0, 0], [0, 0.3], { gs: 50 });
+    along(tick, route, [0, 0.3], [0, 10 - short], {
+      ground: false,
+      gs: 100,
+      agl: 1000,
+    });
+    let { live } = along(tick, route, [0, 10 - short], [0, 5], {});
+    assert.equal(live.legIndex, 2, short + " NM short");
+    along(tick, route, [0, 5], [0, 0], {});
+    ({ live } = tick({ ground: true, agl: 0, gs: 50 }, route));
+    assert.ok(
+      live.passed.every((t) => t !== null),
+      short + " NM short",
+    );
+  }
+});
+
+test("follow: a detour inside the first leg stays on it", () => {
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 1000,
+  };
+  const { tick } = tracker(state);
+  const route = nmRoute("acute", [
+    [0, 0],
+    [0, 10],
+    [3, 3],
+    [6, 0],
+  ]);
+  along(tick, route, [0, 0.5], [0, 5], {});
+  // Towards the next leg, which passes 1.3 NM off, and back.
+  let { live } = along(tick, route, [0, 5], [1.8, 5], {});
+  assert.equal(live.legIndex, 1);
+  ({ live } = along(tick, route, [1.8, 5], [0, 6], {}));
+  assert.equal(live.legIndex, 1);
+  ({ live } = along(tick, route, [0, 6], [0, 10], {}));
+  assert.equal(live.legIndex, 2);
+});
+
+test("follow: picked up on final of a round trip, on its last leg", () => {
+  const route = nmRoute("tri", [
+    [0, 0],
+    [0, 10],
+    [10, 10],
+    [0, 0],
+  ]);
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 500,
+  };
+  const { tick } = tracker(state);
+  // Coming from the north-east, 0.8 NM out: picked once it is seen
+  // flying, at its second tick, held at the first leg before.
+  let { live } = tick(
+    { lat: route.points[0].lat + 1 / 60, lon: route.points[0].lon, track: 225 },
+    route,
+  );
+  assert.equal(live.legIndex, 1);
+  ({ live } = along(tick, route, [0.9, 0.9], [0.8, 0.8], { track: 225 }));
+  assert.equal(live.legIndex, 3);
+  // Just after the takeoff, northbound: the first.
+  const after = tracker(Object.assign({}, state, { zulu: 2000 }));
+  ({ live } = along(after.tick, route, [0, 0.4], [0, 0.6], { track: 0 }));
+  assert.equal(live.legIndex, 1);
+});
+
+test("blockTimes: taxiing out again after on blocks, the engine running", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ running: true, gs: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60, ground: false, agl: 10 });
+  tick({ gs: 100, agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  tick({ gs: 10 });
+  // On blocks at 1008, the engine left running for two minutes.
+  stand(tick, 120);
+  assert.equal(tick({ gs: 2 }).times.onBlocks, 1008);
+  // Moving off: the flight's times until the next takeoff.
+  let { times } = tick({ gs: 10 });
+  assert.equal(times.takeoff, 1004);
+  assert.equal(times.onBlocks, null);
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  ({ times } = tick({ agl: 1000, gs: 100 }));
+  assert.deepEqual(plain(times), {
+    engineStart: null,
+    offBlocks: 1129,
+    takeoff: 1131,
+    landing: null,
+    onBlocks: null,
+    engineStop: null,
+  });
+});
+
+test("blockTimes: a long hold while taxiing in keeps the flight's times", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ running: true, gs: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60, ground: false, agl: 10 });
+  tick({ gs: 100, agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  tick({ gs: 10 });
+  // Holding short of a runway for over two minutes, then on to parking.
+  stand(tick, 130);
+  tick({ gs: 10 });
+  tick({ gs: 10 });
+  stand(tick, 6);
+  const { times } = tick({ running: false });
+  assert.deepEqual(plain(times), {
+    engineStart: 1002,
+    offBlocks: 1003,
+    takeoff: 1004,
+    landing: 1006,
+    onBlocks: 1140,
+    engineStop: 1146,
+  });
+});
+
+test("blockTimes: a short stop while taxiing in isn't on blocks", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ running: true, gs: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60, ground: false, agl: 10 });
+  tick({ gs: 100, agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  stand(tick, 10);
+  let { times } = tick({ gs: 10 });
+  assert.equal(times.onBlocks, null);
+  assert.equal(times.takeoff, 1004);
+  stand(tick, 6);
+  ({ times } = tick({ running: false }));
+  assert.equal(times.takeoff, 1004);
+  assert.equal(times.onBlocks, 1018);
+});
+
+/**
+ * A helicopter's flight from its pad, straight up and down at gs 0, its
+ * engine started: landed at 1007, stood for stood seconds after.
+ */
+function hover(tick, stood) {
+  tick({ running: true }); // engine start
+  tick({ ground: false, agl: 10 }); // lift-off, off blocks
+  tick({ agl: 100 }); // takeoff
+  tick({ agl: 1000, gs: 100 });
+  tick({ agl: 5, gs: 0 });
+  tick({ ground: true, agl: 0 }); // landing
+  stand(tick, stood);
+}
+
+test("blockTimes: a helicopter lifting off and touching down straight up", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  hover(tick, 8);
+  let { times } = tick({});
+  assert.deepEqual(plain(times), {
+    engineStart: 1002,
+    offBlocks: 1003,
+    takeoff: 1003,
+    landing: 1007,
+    onBlocks: 1007,
+    engineStop: null,
+  });
+  // Up again after a short stand, the same flight, for 10 minutes.
+  tick({ ground: false, agl: 10 });
+  tick({ agl: 500 });
+  for (let i = 0; i < 600; i++) {
+    tick({ agl: 1000, gs: 100 });
+  }
+  tick({ agl: 5, gs: 0 });
+  // The stand before is none of this landing's.
+  ({ times } = tick({ ground: true, agl: 0 }));
+  assert.equal(times.landing, 1620);
+  assert.equal(times.onBlocks, null);
+  stand(tick, 6);
+  ({ times } = tick({ running: false }));
+  assert.deepEqual(plain(times), {
+    engineStart: 1002,
+    offBlocks: 1003,
+    takeoff: 1003,
+    landing: 1620,
+    onBlocks: 1620,
+    engineStop: 1627,
+  });
+});
+
+test("blockTimes: a helicopter lifting off after two minutes on blocks starts the next flight", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  hover(tick, 125);
+  assert.equal(tick({}).times.onBlocks, 1007);
+  tick({ ground: false, agl: 10 }); // lift-off at 1134
+  // Flies once it climbs on, moving.
+  tick({ agl: 100 });
+  const { times } = tick({ agl: 150 });
+  assert.deepEqual(plain(times), {
+    engineStart: null,
+    offBlocks: 1134,
+    takeoff: 1134,
+    landing: null,
+    onBlocks: null,
+    engineStop: null,
+  });
+});
+
+test("blockTimes: started in the air, a bounce or a touch and go is no takeoff", () => {
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 2000,
+  };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 }); // touches at 1003
+  // Bounces for three seconds.
+  tick({ ground: false, agl: 3, gs: 55 });
+  tick({ agl: 8 });
+  tick({ agl: 4 });
+  let { times } = tick({ ground: true, agl: 0, gs: 50 }); // lands at 1007
+  assert.equal(times.takeoff, null);
+  assert.equal(times.landing, 1007);
+  // And goes, around the circuit, to land at 1015.
+  tick({ ground: false, agl: 20, gs: 60 });
+  for (let i = 0; i < 6; i++) {
+    tick({ agl: 1000, gs: 90 });
+  }
+  ({ times } = tick({ ground: true, agl: 0, gs: 55 }));
+  assert.equal(times.takeoff, null);
+  assert.equal(times.landing, 1015);
+});
+
+test("blockTimes: the ground flag dropping for a moment at the stand isn't off blocks", () => {
+  const state = {
+    zulu: 1000,
+    gs: 0,
+    ground: true,
+    running: true,
+    runway: false,
+  };
+  const { tick } = tracker(state);
+  tick({});
+  tick({});
+  tick({ ground: false, agl: 1 }); // at 1003, as it settles
+  tick({ ground: true, agl: 0 });
+  stand(tick, 95);
+  const { times } = tick({ gs: 10 }); // taxiing at 1100
+  assert.equal(times.offBlocks, 1100);
+});
+
+test("blockTimes: after two minutes on blocks, the ground flag dropping for a moment isn't moving off", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  hover(tick, 125);
+  tick({ ground: false, agl: 2 }); // at 1133, for a moment
+  tick({ ground: true, agl: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  const { times } = tick({ agl: 100 });
+  // A turnaround still, off blocks as it moved off.
+  assert.equal(times.offBlocks, 1135);
+  assert.equal(times.takeoff, 1137);
+});
+
+test("blockTimes: hovering off blocks onto a taxiway keeps the flight", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({});
+  hover(tick, 8); // on blocks at 1007
+  // Up for six seconds, low and slow, and down rolling.
+  for (let i = 0; i < 6; i++) {
+    tick({ ground: false, agl: 10 });
+  }
+  tick({ ground: true, agl: 0, gs: 5 });
+  tick({ gs: 10 });
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  const { times } = tick({ agl: 100 });
+  assert.equal(times.offBlocks, 1003);
+  assert.equal(times.takeoff, 1003);
+});
+
+test("follow: without an engine, e.g. a glider, the takeoff is the start's ATD", () => {
+  const state = {
+    zulu: 1000,
+    gs: 0,
+    ground: true,
+    running: false,
+    lat: 50,
+    lon: 8,
+  };
+  const { tick } = tracker(state);
+  assert.equal(tick({}, ROUND_TRIP).live, null);
+  assert.equal(tick({ gs: 20, lon: 8.001 }, ROUND_TRIP).live, null); // on tow
+  const { live, times } = tick(
+    { gs: 45, ground: false, agl: 10, lon: 8.003 },
+    ROUND_TRIP,
+  );
+  assert.equal(times.takeoff, 1003);
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [1003, null, null, null]);
+  // Off blocks needs an engine.
+  assert.equal(times.offBlocks, null);
+});
+
+test("follow: a direct route after a landing gets no ATA of it, but of its own", () => {
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 1000,
+    lat: 50,
+    lon: 8.4,
+  };
+  const { tick } = tracker(state);
+  const ab = {
+    id: "ab",
+    points: [
+      { lat: 50, lon: 8 },
+      { lat: 50, lon: 8.5 },
+    ],
+  };
+  const bc = {
+    id: "bc",
+    points: [
+      { lat: 50, lon: 8.5 },
+      { lat: 50, lon: 9 },
+    ],
+  };
+  tick({}, ab);
+  tick({ lon: 8.45 }, ab);
+  let { live } = tick({ lon: 8.5, ground: true, agl: 0, gs: 50 }, ab);
+  assert.deepEqual(plain(live.passed), [null, 1003]);
+  stand(tick, 20);
+  // B to C, at B.
+  ({ live } = tick({}, bc));
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [null, null]);
+  tick({ gs: 60, lon: 8.501 }, bc);
+  tick({ ground: false, agl: 100, gs: 80, lon: 8.51 }, bc); // takeoff at 1026
+  tick({ agl: 1000, lon: 8.8 }, bc);
+  ({ live } = tick({ ground: true, agl: 0, gs: 50, lon: 9 }, bc));
+  assert.deepEqual(plain(live.passed), [1026, 1028]);
+});
+
+test("follow: after a direct-to, on along the leg joined", () => {
+  const route = nmRoute("direct", [
+    [0, 0],
+    [0, 10],
+    [5, 5],
+    [10, 0],
+    [20, 0],
+  ]);
+  const flying = { ground: false, gs: 100, agl: 1000 };
+  // Direct to C, or to D, from halfway along the first leg: the points
+  // left out have no time.
+  for (const [name, path, skipped] of [
+    [
+      "C",
+      [
+        [0, 5, 0],
+        [5, 5, 90],
+        [10, 0, 135],
+      ],
+      [1],
+    ],
+    [
+      "D",
+      [
+        [0, 5, 0],
+        [10, 0, 117],
+      ],
+      [1, 2],
+    ],
+  ]) {
+    const state = { zulu: 1000, gs: 0, ground: true, running: true };
+    const { tick } = tracker(state);
+    along(tick, route, [0, 0], [0, 0.3], { gs: 50, track: 0 });
+    let from = [0, 0.3];
+    for (const [x, y, track] of path) {
+      along(tick, route, from, [x, y], { ...flying, track });
+      from = [x, y];
+    }
+    const { live } = along(tick, route, from, [20, 0], {
+      ...flying,
+      track: 90,
+    });
+    assert.equal(live.legIndex, 4, name);
+    for (let i = 1; i <= 3; i++) {
+      assert.equal(live.passed[i] === null, skipped.includes(i), name + i);
+    }
+  }
+});
+
+test("follow: taking off near a later leg joins it", () => {
+  const route = nmRoute("join", [
+    [0, 0],
+    [0, 10],
+    [10, 10],
+    [10, 0],
+    [20, 0],
+  ]);
+  const state = { zulu: 1000, gs: 0, ground: true, running: true };
+  const { tick } = tracker(state);
+  tick({ lat: 50 + 5 / 60 }, route);
+  const flying = { ground: false, gs: 100, agl: 1000 };
+  along(tick, route, [12, 5], [10, 4], { ...flying, track: 243 });
+  // Once 3 NM along it.
+  let { live } = along(tick, route, [10, 4], [10, 2], {
+    ...flying,
+    track: 180,
+  });
+  assert.equal(live.legIndex, 1);
+  ({ live } = along(tick, route, [10, 2], [10, 0.5], {
+    ...flying,
+    track: 180,
+  }));
+  assert.equal(live.legIndex, 3);
+  // Neither the start nor B was flown, nor C, more than 2 NM off.
+  assert.deepEqual(plain(live.passed.slice(0, 3)), [null, null, null]);
+});
+
+test("follow: an orbit short of an out-and-back's far point stays outbound", () => {
+  const route = nmRoute("hold", [
+    [0, 0],
+    [0, 10],
+    [0, 0],
+  ]);
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 1000,
+  };
+  const { tick } = tracker(state);
+  along(tick, route, [0, 0.5], [0, 8.5], { track: 0 });
+  // A 360 of 0.7 NM radius, east of the leg, 1.5 NM short of B.
+  const k = Math.cos((50 * Math.PI) / 180);
+  let live;
+  for (let a = 0; a <= 360; a += 5) {
+    const r = (a * Math.PI) / 180;
+    const x = 0.7 - 0.7 * Math.cos(r);
+    const y = 8.5 + 0.7 * Math.sin(r);
+    ({ live } = tick({ lat: 50 + y / 60, lon: x / (60 * k), track: a }, route));
+    assert.equal(live.legIndex, 1, "at " + a + "°");
+  }
+  ({ live } = along(tick, route, [0, 8.5], [0, 10], { track: 0 }));
+  assert.equal(live.legIndex, 2);
+});
+
+test("follow: without the sim's track, by the aircraft's motion", () => {
+  const route = nmRoute("motion", [
+    [0, 0],
+    [0, 10],
+    [5, 5],
+    [10, 0],
+    [20, 0],
+  ]);
+  for (const track of [null, undefined]) {
+    const state = { zulu: 1000, gs: 0, ground: true, running: true };
+    const { tick } = tracker(state);
+    const flying = { ground: false, gs: 100, agl: 1000, track };
+    along(tick, route, [0, 0], [0, 0.3], { gs: 50, track });
+    along(tick, route, [0, 0.3], [0, 5], flying);
+    // Direct to D, B and C left out.
+    along(tick, route, [0, 5], [10, 0], flying);
+    const { live } = along(tick, route, [10, 0], [20, 0], flying);
+    assert.equal(live.legIndex, 4, String(track));
+    assert.deepEqual(
+      plain(live.passed.slice(1, 4)).map((t) => t !== null),
+      [false, false, true],
+      String(track),
+    );
+  }
+
+  // Picked up on final, the leg found once it moved.
+  const tri = nmRoute("tri", [
+    [0, 0],
+    [0, 10],
+    [10, 10],
+    [0, 0],
+  ]);
+  const state = { zulu: 1000, gs: 100, ground: false, running: true };
+  const { tick } = tracker(Object.assign(state, { agl: 500, track: null }));
+  const { live } = along(tick, tri, [1.2, 1.2], [0.8, 0.8], {});
+  assert.equal(live.legIndex, 3);
+});
+
+test("follow: an orbit off the leg near a later one doesn't join it", () => {
+  const k = Math.cos((50 * Math.PI) / 180);
+  // A figure of eight, an orbit 2.5 NM off its first leg, right by its
+  // third, which sweeps every track.
+  const eight = nmRoute("orbit", [
+    [0, 0],
+    [10, 10],
+    [10, 0],
+    [0, 10],
+    [0, 0],
+  ]);
+  const state = {
+    zulu: 1000,
+    gs: 100,
+    ground: false,
+    running: true,
+    agl: 1000,
+  };
+  const { tick } = tracker(state);
+  along(tick, eight, [0.5, 0.5], [3, 3], { track: 45 });
+  along(tick, eight, [3, 3], [3, 5.8], { track: 0 });
+  for (let a = 0; a <= 360; a += 3) {
+    const r = (a * Math.PI) / 180;
+    const x = 3 + 0.7 * Math.sin(r + Math.PI);
+    const y = 6.5 + 0.7 * Math.cos(r + Math.PI);
+    const { live } = tick(
+      { lat: 50 + y / 60, lon: x / (60 * k), track: (a + 90) % 360 },
+      eight,
+    );
+    assert.equal(live.legIndex, 1, a + "°");
+  }
+  along(tick, eight, [3, 5.8], [5, 5], { track: 135 });
+  const { live } = along(tick, eight, [5, 5], [10, 10], { track: 45 });
+  assert.equal(live.legIndex, 2);
+});
+
+test("toLeg: a leg over 180° of longitude, as the rhumb line goes", () => {
+  const { toLeg } = app();
+  const a = { lat: 0, lon: 179.5 };
+  const b = { lat: 0, lon: -179.5 };
+  const mid = toLeg({ lat: 0.1, lon: 180 }, a, b);
+  assert.ok(Math.abs(mid.nm - 6) < 1e-9, String(mid.nm));
+  assert.ok(Math.abs(mid.along - 0.5) < 1e-9, String(mid.along));
+  // East of b, past its end; west of a, before its start.
+  assert.ok(toLeg({ lat: 0, lon: -179 }, a, b).along > 1);
+  assert.ok(toLeg({ lat: 0, lon: 179 }, a, b).along < 0);
+  // The other way, too.
+  const back = toLeg({ lat: 0, lon: -179.75 }, b, a);
+  assert.ok(Math.abs(back.along - 0.25) < 1e-9, String(back.along));
+});
+
+test("blockTimes: a flight over midnight", () => {
+  const state = { zulu: 86390, gs: 0, ground: true, running: false };
+  const { t } = tracker(state);
+  // The sim's time of day starts over at midnight.
+  const tick = (change) => {
+    Object.assign(state, change);
+    if (!state.ground) {
+      state.lat = (state.lat || 0) + 1e-6;
+    }
+    state.zulu = (state.zulu + 1) % 86400;
+    return t.tick(null);
+  };
+  tick({});
+  const { times } = fly(tick);
+  assert.deepEqual(plain(times), {
+    engineStart: 86392,
+    offBlocks: 86393,
+    takeoff: 86395,
+    landing: 86397,
+    onBlocks: 86399,
+    engineStop: 5,
+  });
+});
+
+test("Tracker: an ETA after midnight is the next day's time", () => {
+  const state = { zulu: 86000, lat: 50, lon: 7 };
+  const { t } = tracker(state);
+  t.legIndex = 1;
+  const route = {
+    points: [
+      { lat: 50, lon: 7 },
+      { lat: 51, lon: 7 },
+    ],
+  };
+  // About 60 NM at 120 kt: half an hour, past midnight.
+  const at = t.ahead(route, 86000, 120, 40);
+  assert.ok(Math.abs(at[1].ete - 1800) < 5, String(at[1].ete));
+  assert.equal(at[1].eta, (86000 + at[1].ete) % 86400);
+  assert.ok(Math.abs(at[1].eta - 1400) < 5, String(at[1].eta));
+});
+
+test("Sender: the block times of a flight, from its first tick, also when its first poll comes later", () => {
+  const { s, values } = talking({});
+  values["SIM ON GROUND"] = 1;
+  values["E:ZULU TIME"] = 3600;
+  const phase = () => {
+    s.refreshPage();
+    return s.page.get().phase;
+  };
+  // A flight that moved off blocks, see Tracker.
+  s.startFlight();
+  s.tick();
+  s.tracker.times.offBlocks = 3600;
+  s.tick();
+  assert.equal(s.times.get().offBlocks, 3600);
+  assert.equal(phase(), "flight");
+  // The next one, its first poll before its first tick: before, also
+  // after that tick.
+  s.leaveFlight();
+  s.startFlight();
+  assert.equal(s.times.get().offBlocks, null);
+  assert.equal(phase(), "before");
+  s.tick();
+  assert.equal(s.times.get().offBlocks, null);
+  assert.equal(phase(), "before");
+  // The next one, its first tick before its first poll: what that tick
+  // saw stays, e.g. the engine start.
+  s.leaveFlight();
+  s.tick();
+  s.tracker.times.engineStart = 3600;
+  s.tick();
+  s.startFlight();
+  assert.equal(s.times.get().engineStart, 3600);
+  assert.equal(phase(), "before");
+});
+
+test("Sender: a new flight starts before, its block times over, also before the next tick", async () => {
+  const { s, values } = talking({});
+  values["SIM ON GROUND"] = 1;
+  s.startFlight();
+  s.times.set(Object.assign({}, s.tracker.times, { offBlocks: 3600 }));
+  s.refreshPage();
+  assert.equal(s.page.get().phase, "flight");
+  s.setupsRunning = 1;
+  s.leaveFlight();
+  s.startFlight();
+  assert.equal(s.times.get().offBlocks, null);
+  assert.equal(s.setupsRunning, 0);
+  assert.equal(s.page.get().phase, "before");
+  // A set-up of the flight before, done since, counts for none.
+  s.setupsRunning = 0;
+  const flight = s.flight;
+  let told;
+  const trying = new Promise((resolve) => {
+    told = resolve;
+  });
+  const saying = s.saySetup(trying);
+  assert.equal(s.setupsRunning, 1);
+  s.leaveFlight();
+  s.startFlight();
+  assert.notEqual(s.flight, flight);
+  told(null);
+  await saying;
+  assert.equal(s.setupsRunning, 0);
+});
+
+test("blockTimes: in the air for a moment as the flight starts, standing, is no flight", () => {
+  // Cold and dark, then high above terrain not loaded yet, not moving,
+  // as the sim loads, and down again: no takeoff, landing or on blocks.
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { tick } = tracker(state);
+  tick({ lat: 50, lon: 7 });
+  for (let i = 0; i < 4; i++) {
+    tick({ ground: false, agl: 400, lat: 50, lon: 7 });
+  }
+  tick({ ground: true, agl: 0, lat: 50, lon: 7 });
+  stand(tick, 10);
+  const { times } = tick({});
+  assert.deepEqual(plain(times), {
+    engineStart: null,
+    offBlocks: null,
+    takeoff: null,
+    landing: null,
+    onBlocks: null,
+    engineStop: null,
+  });
+  // Nor at parking ready to taxi, the engine running.
+  const ready = { zulu: 1000, gs: 0, ground: true, running: true };
+  const r = tracker(ready);
+  r.tick({ lat: 50, lon: 7, runway: false });
+  r.tick({ ground: false, agl: 400, lat: 50, lon: 7 });
+  r.tick({ ground: false, agl: 400, lat: 50, lon: 7 });
+  r.tick({ ground: true, agl: 0, lat: 50, lon: 7 });
+  stand(r.tick, 10);
+  assert.equal(r.tick({}).times.landing, null);
+  // A flight started in the air flies from its second look, moving.
+  const air = { zulu: 1000, gs: 100, ground: false, agl: 2000, running: true };
+  const a = tracker(air);
+  a.tick({});
+  a.tick({});
+  assert.equal(a.tick({ ground: true, agl: 0, gs: 50 }).times.landing, 1003);
+});

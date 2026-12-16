@@ -12,6 +12,7 @@ package gtn
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"math"
 	"os"
@@ -241,8 +242,9 @@ type Writer struct {
 	// works; retrying is set while a retry writes, see again.
 	refusedTold, failingTold, retrying bool
 
-	// ready is Ready's text as the last write left it, read without mu.
-	ready atomic.Pointer[string]
+	// ready is what Ready tells by, as the last write left it, read without
+	// mu.
+	ready atomic.Pointer[readiness]
 }
 
 // NewChecked returns a Writer into dir that asks check, unless nil, before
@@ -314,14 +316,31 @@ func (w *Writer) Failing() bool {
 // waypoints, also while a file of them not SkyDemonConnect's is left
 // alone.
 //
-// It never waits, also not for a write going on: it is what the last
-// write left, see snapshot.
+// It never waits for a write going on: it is what the last write left,
+// see snapshot, but "" once the plan, or the user waypoints it tells of,
+// are gone, e.g. as the pilot cleared the folder, until the route is
+// saved again.
 func (w *Writer) Ready() string {
-	if ready := w.ready.Load(); ready != nil {
-		return *ready
+	ready := w.ready.Load()
+	if ready == nil || ready.text == "" || gone(w.planPath()) ||
+		ready.waypoints && gone(w.waypointsPath()) {
+		return ""
 	}
 
-	return ""
+	return ready.text
+}
+
+// readiness is Ready's text, and whether it tells of user waypoints.
+type readiness struct {
+	text      string
+	waypoints bool
+}
+
+// gone reports whether nothing is at path.
+func gone(path string) bool {
+	_, err := os.Lstat(path)
+
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // SetNamedRoute hands over the newest route, with named whether its names
@@ -364,16 +383,18 @@ func (w *Writer) Close() {
 	w.snapshot()
 }
 
+// planPath is where the plan is.
+func (w *Writer) planPath() string { return filepath.Join(w.dir, Name+".gfp") }
+
 // snapshot notes what Ready tells now, with mu held.
 func (w *Writer) snapshot() {
-	ready := w.readyLocked()
-	w.ready.Store(&ready)
+	w.ready.Store(new(w.readyLocked()))
 }
 
-// readyLocked is Ready's text now, with mu held.
-func (w *Writer) readyLocked() string {
+// readyLocked is what Ready tells by now, with mu held.
+func (w *Writer) readyLocked() readiness {
 	if !w.holdsRoute() {
-		return ""
+		return readiness{}
 	}
 
 	n := 0
@@ -381,14 +402,16 @@ func (w *Writer) readyLocked() string {
 		n = strings.Count(w.waypoints, waypointsNewline)
 	}
 
+	text := fmt.Sprintf("GTN: %s + %d user waypoints ready", Name, n)
+
 	switch n {
 	case 0:
-		return "GTN: " + Name + " ready"
+		text = "GTN: " + Name + " ready"
 	case 1:
-		return "GTN: " + Name + " + 1 user waypoint ready"
+		text = "GTN: " + Name + " + 1 user waypoint ready"
 	}
 
-	return fmt.Sprintf("GTN: %s + %d user waypoints ready", Name, n)
+	return readiness{text: text, waypoints: n > 0}
 }
 
 // holdsRoute reports whether the files hold the route, see Ready; with
@@ -429,7 +452,7 @@ func (w *Writer) writePlan() bool {
 		return true
 	}
 
-	path := filepath.Join(w.dir, Name+".gfp")
+	path := w.planPath()
 
 	// The plan the file holds may be this route's with more codes, e.g.
 	// at the start before the airports came, or from a whole list while
@@ -606,9 +629,10 @@ func (w *Writer) settled() {
 
 // unchanged reports whether plan is the one written, or kept instead of,
 // and stays so: a plan kept for a short list of airports is written once
-// a whole one came.
+// a whole one came, and one whose file is gone, e.g. as the pilot or a
+// new GTN cleared the folder, as the route comes again.
 func (w *Writer) unchanged(plan string, whole bool) bool {
-	return plan == w.written && (!w.kept || !whole)
+	return plan == w.written && (!w.kept || !whole) && !gone(w.planPath())
 }
 
 // moreCodes reports whether the plan at path is r's with more than n

@@ -289,6 +289,16 @@ func testClient(srv *httptest.Server, now time.Time) *Client {
 		func() time.Time { return now })
 }
 
+// sendJSON answers v as JSON.
+func sendJSON(t *testing.T, w http.ResponseWriter, v any) {
+	t.Helper()
+
+	err := json.NewEncoder(w).Encode(v)
+	if err != nil {
+		t.Error(err)
+	}
+}
+
 // The client asks for the latest release, or the tag unstable, with the
 // app's user agent only, and downloads an asset of the size GitHub
 // gives, no larger than asked.
@@ -313,7 +323,7 @@ func TestClient(t *testing.T) {
 
 		switch r.URL.Path {
 		case "/repos/x/releases/latest":
-			_ = json.NewEncoder(w).Encode(releaseJSON{
+			sendJSON(t, w, releaseJSON{
 				TagName: "v1.1.0",
 				Assets: []assetJSON{
 					asset("v1.1.0", "SkyDemonConnect-v1.1.0.zip"), asset("v1.1.0", sumsName),
@@ -324,7 +334,7 @@ func TestClient(t *testing.T) {
 				t.Errorf("query %q", r.URL.RawQuery)
 			}
 
-			_ = json.NewEncoder(w).Encode([]releaseJSON{unstable("v1.1.0-1-gabcdef0")})
+			sendJSON(t, w, []releaseJSON{unstable("v1.1.0-1-gabcdef0")})
 		case "/file":
 			_, _ = w.Write([]byte("0123456789"))
 		case "/away":

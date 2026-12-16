@@ -192,7 +192,7 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.weather.WeatherSet() == 0 {
+	if s.cfg.Weather.WeatherSet() == 0 {
 		http.Error(w, ErrNoWeather.Error(), http.StatusServiceUnavailable)
 
 		return
@@ -217,7 +217,7 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 		s.logWeather(why)
 	}
 
-	s.weather.SetMETARs(got.flight, got.metars)
+	s.cfg.Weather.SetMETARs(got.flight, got.metars)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -233,11 +233,11 @@ func (s *Server) logWeather(why string) {
 // weatherSet is Config's Weather's set of the sim's METARs, see Weather:
 // 0, not wanted, without.
 func (s *Server) weatherSet() int {
-	if s.weather == nil {
+	if s.cfg.Weather == nil {
 		return 0
 	}
 
-	return s.weather.WeatherSet()
+	return s.cfg.Weather.WeatherSet()
 }
 
 // pacedLog lets a line of a kind be logged once per logInvalidEvery at
