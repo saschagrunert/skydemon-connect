@@ -113,6 +113,23 @@ test("Sender: at the flight's start on the ground, the newest route saved before
   assert.equal(s.live.get().routeId, "r");
 });
 
+test("Sender: learning the save time after a clock correction leaves a distant route out", async () => {
+  const box = { route: Object.assign({}, OLD_ROUTE, { savedAt: 0 }) };
+  const { s, arrivals } = startedElsewhere(box);
+  await poll(s);
+  assert.equal(s.counts(s.route), false);
+  box.route = OLD_ROUTE;
+  await poll(s);
+  await poll(s);
+  assert.equal(s.counts(s.route), false);
+  assert.deepEqual(arrivals, []);
+  // A subsequent save of the same route does count.
+  box.route = Object.assign({}, OLD_ROUTE, { savedAt: 2000000 });
+  await poll(s);
+  assert.equal(s.counts(s.route), true);
+  assert.deepEqual(arrivals, ["r"]);
+});
+
 test("Sender: the newest route saved before the flight counts where it starts at the aircraft, or once sent with a tap, or the aircraft got there", async () => {
   // At its start: sent, as today.
   const here = { route: OLD_ROUTE, timers: [15000] };

@@ -477,7 +477,7 @@ func TestLogLineKinds(t *testing.T) {
 		}{
 			{"SetGDL90", gdl90Kind, func() { f.SetGDL90(true) }},
 			{"SetTargets", gdl90Kind, func() { f.SetTargets([]netip.AddrPort{gdlTarget(1)}, nil) }},
-			{"SetMETARs", weatherKind, func() { f.SetMETARs(1, metars(t, "", "EDDP")) }},
+			{"SetMETARs", weatherKind, func() { f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP")) }},
 			{"weatherDue", weatherKind, func() {
 				time.Sleep(3 * time.Hour)
 				f.weatherDue(51, 12, time.Now())

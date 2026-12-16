@@ -98,8 +98,14 @@
         "Cockpit set again",
       );
     }
-    const load = (name) =>
-      name === "FUEL/PAYLOAD" || name === "LOAD" ? "fuel and payload" : name;
+    const load = (name) => {
+      if (name === "PAYLOAD") {
+        return "payload";
+      }
+      return name === "FUEL/PAYLOAD" || name === "LOAD"
+        ? "fuel and payload"
+        : name;
+    };
     const shown = parts.map(([name, value]) =>
       value ? name + " " + value : load(name),
     );
@@ -143,7 +149,9 @@
    */
   function pluginSetupText(summary, at, lines) {
     const load = (text) =>
-      text.replace(/\b(?:FUEL\/PAYLOAD|LOAD)\b/g, "fuel and payload");
+      text
+        .replace(/\b(?:FUEL\/PAYLOAD|LOAD)\b/g, "fuel and payload")
+        .replace(/\bPAYLOAD\b/g, "payload");
     const set = "Cockpit set: ";
     const notTaken = "Cockpit set-up not taken: ";
     const again = "Cockpit set again";

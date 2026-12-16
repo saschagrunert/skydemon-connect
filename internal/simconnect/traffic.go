@@ -426,6 +426,10 @@ func (ts *trafficState) add(id, entry, outOf, objectID uint32, t position.Traffi
 		}
 
 		if ok && outOf > 0 {
+			// all passes this position on again with the other kind's
+			// next answer. Keep its original age.
+			t.Received = time.Now()
+
 			t.ICAO = ts.address(objectID)
 			if kind.objectType == objectTypeHelicopter {
 				t.Category = position.CategoryRotorcraft

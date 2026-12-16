@@ -223,6 +223,26 @@ func TestTrafficCategory(t *testing.T) {
 	}
 }
 
+// A reply of the other kind keeps the first target's time.
+func TestTrafficReceiptTimes(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var state trafficState
+
+		first := time.Now()
+		_, _ = state.due(first, noAsk)
+		state.add(firstAircraft, 1, 1, 100, position.Traffic{}, true)
+		time.Sleep(time.Second)
+		state.add(firstHelicopters, 1, 1, 101, position.Traffic{}, true)
+
+		got := state.all()
+		if len(got) != 2 || !got[0].Received.Equal(first) || !got[1].Received.Equal(time.Now()) {
+			t.Errorf("receipt times: %+v", got)
+		}
+	})
+}
+
 // A helicopter, by the object type asked for, is a rotorcraft whatever
 // its block says; an aircraft keeps its own category.
 func TestTrafficHelicopterCategory(t *testing.T) {

@@ -86,37 +86,8 @@ func User(dir string) (simbrief.User, string, error) {
 	return u, path, nil
 }
 
-// Withheld is the route server's Config.Withheld of the import's
-// record in dir, nil without dir: the alternates of the routes the import
-// wrote, their start and end where they were, which the route server
-// never hands out by itself.
-func Withheld(dir string) func(path string, routes []flightplan.Route) []int {
-	if dir == "" {
-		return nil
-	}
-
-	record := recordFile(dir)
-
-	return func(path string, routes []flightplan.Route) []int {
-		return simbrief.Withheld(record, path, routes)
-	}
-}
-
-// Named is the route server's Config.Named of the import's record
-// in dir, nil without dir: the name of the routes of the import's file,
-// e.g. "SimBrief EDDK-EDLN", of its plan's airports.
-func Named(dir string) func(path string) string {
-	if dir == "" {
-		return nil
-	}
-
-	record := recordFile(dir)
-
-	return func(path string) string { return simbrief.RouteName(record, path) }
-}
-
-// recordFile is the import's record in dir, "" without dir: none.
-func recordFile(dir string) string {
+// RecordFile is the import's record in dir, "" without dir: none.
+func RecordFile(dir string) string {
 	if dir == "" {
 		return ""
 	}
@@ -136,12 +107,12 @@ type Import struct {
 	// latest fetches the user's latest plan: simbrief.Client's, or a
 	// test's.
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error)
-	// saveFile writes a plan into SkyDemon's routes folder: simbrief.Save,
+	// saveFile writes a plan into SkyDemon's routes folder: simbrief.Writer.Save,
 	// or a test's.
 	saveFile func(dir string, p *simbrief.Plan, a *flightplan.Aircraft, record string,
 		l *log.Logger) error
 	// keepFile keeps the pilot's changes to simbrief.FileName, see
-	// keepChanges: simbrief.KeepChanges, or a test's.
+	// keepChanges: simbrief.Writer.KeepChanges, or a test's.
 	keepFile func(dir, record string) (string, error)
 	// docs is the Documents folder, for userfolders.BlockedText and
 	// efbText; home the user's profile, for efbText.
@@ -549,7 +520,7 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 	// Once for each import, to compare with SimBrief's plan.
 	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
 
-	if simbrief.Edited(dir, recordFile(s.appDir), plan) {
+	if simbrief.Edited(dir, RecordFile(s.appDir), plan) {
 		// Seen: the watch doesn't import it again, nor tell of it.
 		s.seenNow(plan, u)
 
@@ -798,7 +769,7 @@ func noneOfType(plan *simbrief.Plan, unread bool) string {
 // write writes plan into dir as p says, see save.
 func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) (saved, bool) {
 	name, notes := simbrief.FileName, p.notes
-	err := s.saveFile(dir, plan, p.ref, recordFile(s.appDir), s.log)
+	err := s.saveFile(dir, plan, p.ref, RecordFile(s.appDir), s.log)
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):
@@ -831,7 +802,7 @@ func (s *Import) newestCruise(
 	dir string,
 	a *flightplan.Aircraft,
 ) simbrief.RouteCruise {
-	newest, err := simbrief.NewestCruise(ctx, dir, recordFile(s.appDir), a,
+	newest, err := simbrief.NewestCruise(ctx, dir, RecordFile(s.appDir), a,
 		s.clock().Add(clockSkew))
 
 	switch {

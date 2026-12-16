@@ -208,6 +208,9 @@
       // see loadsLanded and lookLoads.
       /** @type {() => Promise<unknown> | null} */
       this.loading = () => null;
+      // The EFB app forgets its previous load as this one goes in.
+      /** @type {() => void} */
+      this.onLoad = () => {};
       // totalizer: the avionics' fuel totalizer, null without, as in the
       // EFB app, see setTotalizer; a route plugin gives its avionics'.
       /** @type {() => FuelTotalizer | null} */
@@ -603,6 +606,17 @@
     }
 
     /**
+     * Take the newest loads while waiting, e.g. for power. A change to
+     * those alone keeps the ID, so no new send or load arms the set-up.
+     * @param {ServerRoute | null} route
+     */
+    refreshWaiting(route) {
+      if (route && this.waiting && this.waiting.route.id === route.id) {
+        this.waiting.route = route;
+      }
+    }
+
+    /**
      * Takes in a tap on Send of route, see the EFB app's Sender.sendNow,
      * for its next set, see set: its fuel and payload load by the record
      * as it is then, see loads and loadsPlan, nothing of them taken at
@@ -833,6 +847,7 @@
      * @returns {() => void}
      */
     putLoadsIn() {
+      this.onLoad();
       /** @type {() => void} */
       let end = () => {};
       const done = new Promise((resolve) => {
@@ -1753,7 +1768,7 @@
           "[SkyDemonConnect] cockpit set-up: " + line,
         );
       }
-      const parts = summaryParts(steps, loaded);
+      const parts = summaryParts(steps, loaded, route);
       /** @type {SetupTold} */
       const told = {
         summary: setupSummary(parts, failed),
@@ -1985,7 +2000,7 @@
         lines.push(line);
         console.log("[SkyDemonConnect] cockpit set-up: " + line);
       }
-      const parts = summaryParts(steps, false);
+      const parts = summaryParts(steps, false, route);
       /** @type {SetupTold} */
       const told = {
         summary: setupSummary(parts, failed, true),
@@ -2281,7 +2296,7 @@
         return null;
       }
       const { steps, lines, generation } = pass;
-      const parts = summaryParts(steps, loaded);
+      const parts = summaryParts(steps, loaded, told.route);
       // In the steps' order, as attempt has them, the fuel and payload's
       // last.
       const failed = steps

@@ -153,12 +153,21 @@ func failureLogs(logs *testutil.Buffer) string {
 	return b.String()
 }
 
+// sendNow sends a fix of the current generation, as Run does.
+func sendNow(f *Feed, s position.Sample) {
+	f.mu.Lock()
+	gen := f.gen
+	f.mu.Unlock()
+
+	f.send(fix{sample: s, at: time.Now(), gen: gen})
+}
+
 // sendSettled sends s, and again once outputSettle has passed, so that a
 // failure or a recovery counts. It runs in a synctest bubble.
 func sendSettled(f *Feed, s position.Sample) {
-	f.send(s, time.Now())
+	sendNow(f, s)
 	time.Sleep(outputSettle)
-	f.send(s, time.Now())
+	sendNow(f, s)
 }
 
 func TestSendUDP(t *testing.T) {
@@ -171,7 +180,7 @@ func TestSendUDP(t *testing.T) {
 		f, logs := newFeed(Outputs{UDP: u, Name: "T"})
 		f.SetTargets([]netip.AddrPort{target(1), target(2), target(3)}, nil)
 		sendSettled(f, flying())
-		f.send(flying(), time.Now())
+		sendNow(f, flying())
 
 		want := []string{"XGPS", "XATT", "XGPS", "XATT", "XGPS", "XATT"}
 		for _, to := range []netip.AddrPort{target(1), target(3)} {
@@ -192,7 +201,7 @@ func TestSendUDP(t *testing.T) {
 	u := &fakeUDP{}
 	f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
 	f.SetTargets([]netip.AddrPort{target(1)}, nil)
-	f.send(flying(), time.Now())
+	sendNow(f, flying())
 
 	if got := u.kinds(target(1)); !slices.Equal(got, []string{"XGPS"}) {
 		t.Errorf("NoAttitude: got %v", got)
@@ -428,7 +437,7 @@ func TestUDPFlappingSettles(t *testing.T) {
 				u.setFail()
 			}
 
-			f.send(flying(), time.Now())
+			sendNow(f, flying())
 
 			if f.Status().Kind == Failed {
 				t.Fatal("a flapping target made the feed Failed")
@@ -457,10 +466,10 @@ func TestSerialFailure(t *testing.T) {
 
 		go f.runSerial(ctx)
 
-		f.send(flying(), time.Now())
+		sendNow(f, flying())
 		synctest.Wait()
 		time.Sleep(outputSettle)
-		f.send(flying(), time.Now())
+		sendNow(f, flying())
 		synctest.Wait()
 
 		if st := f.Status(); st.Kind != Failed || st.Err != serialFails("") {
@@ -468,10 +477,10 @@ func TestSerialFailure(t *testing.T) {
 		}
 
 		w.setErr(nil)
-		f.send(flying(), time.Now())
+		sendNow(f, flying())
 		synctest.Wait()
 		time.Sleep(outputSettle)
-		f.send(flying(), time.Now())
+		sendNow(f, flying())
 		synctest.Wait()
 
 		if st := f.Status(); st.Kind != Sending {
@@ -507,7 +516,7 @@ func TestSerialPartialWriteWorks(t *testing.T) {
 		go f.runSerial(ctx)
 
 		for range 3 {
-			f.send(flying(), time.Now())
+			sendNow(f, flying())
 			synctest.Wait()
 			time.Sleep(outputSettle)
 		}
@@ -516,6 +525,35 @@ func TestSerialPartialWriteWorks(t *testing.T) {
 			t.Errorf("status %+v, log %q", st, logs)
 		}
 	})
+}
+
+// A fix queued while the port is busy must not outlive its flight.
+func TestSerialDropsQueuedFix(t *testing.T) {
+	t.Parallel()
+
+	for _, end := range []func(*Feed){
+		func(f *Feed) { f.SetLive(false) },
+		func(f *Feed) { f.SetLive(false); f.SetLive(true) },
+		func(f *Feed) { f.Update(position.Sample{}) },
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			w := &serialWriter{block: true, release: make(chan struct{})}
+			f, _ := newFeed(Outputs{Serial: w})
+			f.SetLive(true)
+			f.Update(flying())
+			runFeed(t, f)
+			time.Sleep(time.Second)
+			synctest.Wait()
+			end(f)
+			time.Sleep(time.Minute)
+			close(w.release)
+			synctest.Wait()
+
+			if n := len(w.written()); n != 1 {
+				t.Errorf("%d writes despite stopping, want only the one in progress", n)
+			}
+		})
+	}
 }
 
 func TestNMEAQueueKeepsNewest(t *testing.T) {
@@ -533,7 +571,7 @@ func TestNMEAQueueKeepsNewest(t *testing.T) {
 		// The first fix is being written, and the write hangs; the
 		// four queued after it replace each other.
 		for lat := range 5 {
-			f.send(position.Sample{Lat: float64(50 + lat), Lon: 12}, time.Now())
+			sendNow(f, position.Sample{Lat: float64(50 + lat), Lon: 12})
 			synctest.Wait()
 		}
 
@@ -731,10 +769,10 @@ func TestSetLiveForgetsOutputErrors(t *testing.T) {
 
 		go f.runSerial(ctx)
 
-		f.send(flying(), time.Now())
+		sendNow(f, flying())
 		synctest.Wait()
 		time.Sleep(outputSettle)
-		f.send(flying(), time.Now())
+		sendNow(f, flying())
 		synctest.Wait()
 
 		if st := f.Status(); st.Kind != Failed {
@@ -1205,11 +1243,14 @@ func TestRunTrafficStill(t *testing.T) {
 			moving := position.Traffic{Callsign: "A", Lat: 51, Lon: 12, GSKnots: 100, ICAO: 1}
 			still := position.Traffic{Callsign: "B", Lat: 52, Lon: 12, GSKnots: 100, ICAO: 2}
 
-			f.SetTraffic([]position.Traffic{moving, still})
+			climbing := position.Traffic{Callsign: "C", Lat: 53, Lon: 12, VSFpm: 600, ICAO: 3}
+
+			f.SetTraffic([]position.Traffic{moving, still, climbing})
 			time.Sleep(stillAfter + time.Second/2)
 
 			moving.Lat = 51.01
-			f.SetTraffic([]position.Traffic{moving, still})
+			climbing.AltM += 10
+			f.SetTraffic([]position.Traffic{moving, still, climbing})
 
 			// The first send, a second after the answer.
 			ctx, cancel := context.WithCancel(t.Context())
@@ -1228,11 +1269,20 @@ func TestRunTrafficStill(t *testing.T) {
 
 			lats := map[string]float64{}
 
+			var climb string
+
 			for _, p := range u.got {
 				fields := strings.Split(p.msg, ",")
 				if strings.HasPrefix(p.msg, "XTRAFFIC") {
 					lats[fields[1]], _ = strconv.ParseFloat(fields[2], 64)
+					if fields[1] == "3" {
+						climb = fields[5]
+					}
 				}
+			}
+
+			if paused && climb != "0.0" || !paused && climb != "600.0" {
+				t.Errorf("paused %v: climbing at %s fpm", paused, climb)
 			}
 
 			wantA := 51.44 // a second at 100 kt
@@ -1251,6 +1301,89 @@ func TestRunTrafficStill(t *testing.T) {
 	}
 }
 
+// A reply to the helicopter request doesn't make the last aircraft
+// reply fresh. Only the older target's report is extrapolated.
+func TestTrafficAgeByTarget(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		u := &fakeUDP{}
+		f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
+		f.SetLive(true)
+		f.Update(flying())
+
+		a := position.Traffic{
+			Callsign: "A",
+			Lat:      51,
+			Lon:      12,
+			GSKnots:  100,
+			ICAO:     1,
+			Airborne: true,
+			Received: time.Now(),
+		}
+		h := position.Traffic{
+			Callsign: "H",
+			Lat:      50,
+			Lon:      12,
+			GSKnots:  50,
+			ICAO:     2,
+			Category: position.CategoryRotorcraft,
+			Airborne: true,
+			VSFpm:    600,
+		}
+
+		f.SetTraffic([]position.Traffic{a})
+		time.Sleep(800 * time.Millisecond)
+		runFeed(t, f)
+		time.Sleep(400 * time.Millisecond)
+		// A helicopter reply re-emits the earlier aircraft batch unchanged.
+		f.SetTraffic([]position.Traffic{a, h})
+		time.Sleep(601 * time.Millisecond)
+		synctest.Wait()
+
+		var reports int
+
+		for _, m := range u.gdlMessages(gdlTarget(1)) {
+			if m[0] == idTraffic {
+				reports++
+
+				if (m[12]&4 != 0) != (m[4] == 1) {
+					t.Errorf("wrong extrapolation flag in % X", m)
+				}
+			}
+		}
+
+		if reports != 2 {
+			t.Errorf("got %d reports, want 2", reports)
+		}
+
+		// At 100 kt the aircraft has moved 92.6 m in 1.8 s, not
+		// 30.9 m in the 0.6 s since the helicopter reply.
+		if !slices.ContainsFunc(u.got, func(p packet) bool {
+			return strings.HasPrefix(p.msg, "XTRAFFICT,1,51.000833,")
+		}) {
+			t.Error("aircraft wasn't moved on for 1.8 seconds")
+		}
+	})
+}
+
+// A helicopter can climb without moving across the ground.
+func TestVerticalMovement(t *testing.T) {
+	t.Parallel()
+
+	f, _ := newFeed(Outputs{})
+	f.SetLive(true)
+
+	for i := range staleFrames + 1 {
+		f.Update(position.Sample{Lat: 51, Lon: 12, AltM: 100 + float64(i)/10, VSFpm: 600})
+	}
+
+	if s := f.Status().Sample; s.VSFpm != 600 {
+		t.Errorf("ascending helicopter at %.1fm, VS=%.0f", s.AltM, s.VSFpm)
+	}
+}
+
 // Targets are moved on, extrapolated only from an answer older than one
 // and a half sends, trafficFresh; held ones, and all while paused, stay where they are at a ground
 // and vertical speed of 0, the held ones extrapolated unless parked; the
@@ -1261,24 +1394,28 @@ func TestMovedOn(t *testing.T) {
 	target := position.Traffic{Lat: 51, Lon: 12, GSKnots: 100, VSFpm: 500, ICAO: 1}
 	still := position.Traffic{Lat: 52, Lon: 12, GSKnots: 100, VSFpm: 500, ICAO: 2}
 	parked := position.Traffic{Lat: 53, Lon: 12, ICAO: 3}
-	held := func(t *position.Traffic) bool { return t.ICAO != target.ICAO }
+	received := time.Now()
+	told := map[uint32]toldAt{
+		target.ICAO: {first: received, last: received},
+		still.ICAO:  {first: received.Add(-stillAfter), last: received},
+		parked.ICAO: {first: received.Add(-stillAfter), last: received},
+	}
 
 	for _, tc := range []struct {
-		name               string
-		move               trafficMove
-		moved, extrapolate bool
+		name                       string
+		age                        time.Duration
+		paused, moved, extrapolate bool
 	}{
-		{"fresh", trafficMove{ahead: time.Second / 2, held: held}, true, false},
-		{"old", trafficMove{ahead: time.Second, old: true, held: held}, true, true},
-		{"none since", trafficMove{held: held}, false, false},
-		{
-			"paused",
-			trafficMove{ahead: time.Second, old: true, paused: true, held: held},
-			false, false,
-		},
+		{"fresh", time.Second / 2, false, true, false},
+		{"old", 2 * time.Second, false, true, true},
+		{"none since", 0, false, false, false},
+		{"paused", 2 * time.Second, true, false, false},
 	} {
 		traffic := []position.Traffic{target, still, parked}
-		got := movedOn(traffic, tc.move)
+		own := flying()
+		got := movedOn(traffic, trafficMove{
+			now: received.Add(tc.age), simDuration: own.SimDuration, paused: tc.paused, told: told,
+		})
 
 		if traffic[0] != target || traffic[1] != still || traffic[2] != parked {
 			t.Errorf("%s: changed what it was passed: %+v", tc.name, traffic)
@@ -1289,12 +1426,12 @@ func TestMovedOn(t *testing.T) {
 			t.Errorf("%s: %+v", tc.name, got[0])
 		}
 
-		if (got[0].GSKnots == 0) != tc.move.paused || (got[0].VSFpm == 0) != tc.move.paused {
+		if (got[0].GSKnots == 0) != tc.paused || (got[0].VSFpm == 0) != tc.paused {
 			t.Errorf("%s: speeds %+v", tc.name, got[0])
 		}
 
 		if got[1].Lat != still.Lat || got[1].GSKnots != 0 || got[1].VSFpm != 0 ||
-			got[1].Extrapolated == tc.move.paused {
+			got[1].Extrapolated == tc.paused {
 			t.Errorf("%s: held %+v", tc.name, got[1])
 		}
 
@@ -1437,7 +1574,7 @@ func TestNearestAirborneFirst(t *testing.T) {
 // Flight tells when the aircraft last flew in the flight the sim runs:
 // off the ground at position.TaxiKnots or more, not a blip of it set down
 // as the flight starts. The main menu, loading or a session's end start
-// another flight, an Esc menu doesn't: it holds its last position.
+// another flight, a pause doesn't: it holds its last position.
 func TestFlight(t *testing.T) {
 	t.Parallel()
 
@@ -1483,30 +1620,19 @@ func TestFlight(t *testing.T) {
 			t.Errorf("flew at %v, want %v", got.AirborneAt, flew)
 		}
 
-		// Landed, and through the Esc menu: the same flight.
-		time.Sleep(time.Second)
+		// A pause holds the flight. A restart ends it even without
+		// the main menu's 0°/0° position.
 		f.Update(ground)
-		f.SetLive(false)
-
-		// Its last position stays, not live.
-		if got, ok := f.Flight(); !ok || got.Live || got.Sample != ground {
-			t.Errorf("in the Esc menu: %+v, %v", got, ok)
-		}
-
-		f.SetLive(true)
-
-		// Resumed, its position is still the one from before.
-		if got, ok := f.Flight(); !ok || got.Live {
-			t.Errorf("resumed, before a position: %+v, %v", got, ok)
-		}
-
+		f.SetPaused(true)
+		f.SetPaused(false)
 		f.Update(ground)
 
 		if got, ok := f.Flight(); !ok || !got.Live || !got.AirborneAt.Equal(flew) {
-			t.Errorf("after the Esc menu: %+v, %v", got, ok)
+			t.Errorf("after pausing: %+v, %v", got, ok)
 		}
 
 		for name, end := range map[string]func(){
+			"restart":     func() { f.SetLive(false); f.SetLive(true) },
 			"main menu":   func() { f.Update(position.Sample{}) },
 			"session end": func() { f.SetConnected(true); f.SetConnected(false) },
 		} {
@@ -1531,7 +1657,7 @@ func TestFlight(t *testing.T) {
 // The aircraft counts as placed once it stood on the ground or flew,
 // moving at 30 kt or more off the ground: not while MSFS loads the
 // flight, as it reports a position in the air that stands still, also
-// with a speed. The Esc menu keeps it placed, another flight doesn't.
+// with a speed. A pause keeps it placed, another flight doesn't.
 func TestFlightPlaced(t *testing.T) {
 	t.Parallel()
 
@@ -1558,9 +1684,14 @@ func TestFlightPlaced(t *testing.T) {
 	f.Update(position.Sample{Lat: 47.26, Lon: 11.35, OnGround: true})
 	placed(true, "on the ground")
 
+	f.SetPaused(true)
+	f.SetPaused(false)
+	placed(true, "after a pause")
+
 	f.SetLive(false)
 	f.SetLive(true)
-	placed(true, "after the Esc menu")
+	f.Update(still)
+	placed(false, "loading after restart")
 
 	f.Update(position.Sample{})
 	f.Update(flying())
@@ -1634,7 +1765,7 @@ func TestFlightPausedStuck(t *testing.T) {
 
 		// Going live or not, or another flight, ends it.
 		for name, end := range map[string]func(){
-			"the Esc menu":   func() { f.SetLive(false); f.SetLive(true) },
+			"a restart":      func() { f.SetLive(false); f.SetLive(true) },
 			"another flight": func() { f.Update(position.Sample{}) },
 		} {
 			f.SetPaused(true)
@@ -1649,8 +1780,8 @@ func TestFlightPausedStuck(t *testing.T) {
 // Flight tells how long the aircraft has stopped, on the ground below
 // position.TaxiKnots without a break, in the sim's time: a landing run or
 // a touch and go at 30 kt or more, or off the ground, is no stop, and the
-// count starts anew after it, as it does after the Esc menu, where it is
-// 0, and in another flight. A pause, also the active one, and a gap
+// count starts anew after it, as it does after a restart or in
+// another flight. A pause, also the active one, and a gap
 // without positions don't count, a sim running at half the speed counts
 // half.
 func TestFlightStopped(t *testing.T) {
@@ -1708,13 +1839,13 @@ func TestFlightStopped(t *testing.T) {
 		f.Update(slow)
 		stopped(6*time.Second, "after a gap")
 
-		// The Esc menu: none, and anew after it, also with positions
+		// Between flights: none, and anew after it, also with positions
 		// meanwhile.
 		f.SetLive(false)
-		stopped(0, "Esc menu")
+		stopped(0, "between flights")
 		f.Update(slow)
 		stay(slow, time.Minute)
-		stopped(0, "Esc menu, positions coming")
+		stopped(0, "between flights, positions coming")
 		f.SetLive(true)
 		stopped(0, "resumed, before a position")
 		f.Update(slow)
@@ -1751,7 +1882,7 @@ func TestFlightPauseMovedSameRun(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		tracker := newFlightTracker()
+		tracker := new(flightTracker)
 		before := position.Sample{Lat: 51, Lon: 12, OnGround: true}
 		after := position.Sample{Lat: 51.001, Lon: 12, OnGround: true}
 
@@ -1768,7 +1899,7 @@ func TestFlightPauseMovedSameRun(t *testing.T) {
 		tracker.update(after, time.Now())
 
 		if !tracker.isPaused() {
-			t.Error("a position unlike the one before the Esc menu ended the pause")
+			t.Error("a position unlike the one before a restart ended the pause")
 		}
 
 		if got, _ := tracker.flight(); got.Stopped != 0 {
@@ -1793,7 +1924,7 @@ func TestFlightPauseEndsAirborne(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		tracker := newFlightTracker()
+		tracker := new(flightTracker)
 		flying := position.Sample{Lat: 51, Lon: 12, GSKnots: 100}
 
 		tracker.setLive(true)

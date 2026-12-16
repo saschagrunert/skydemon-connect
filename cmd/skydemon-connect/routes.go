@@ -431,12 +431,11 @@ func newRouteServer(
 		Flight:   links.flight,
 		// A folder given with -routes that is missing is a mistake to
 		// tell.
-		DefaultFolder: c.routes == "",
-		AheadFile:     links.aheadFile,
-		Withheld:      simbriefimport.Withheld(appDir()),
-		Named:         simbriefimport.Named(appDir()),
-		Notices:       efbNotices(links.notices),
-		Version:       version,
+		DefaultFolder:  c.routes == "",
+		AheadFile:      links.aheadFile,
+		SimBriefRecord: simbriefimport.RecordFile(appDir()),
+		Notices:        efbNotices(links.notices),
+		Version:        version,
 	}
 
 	// A nil pointer would be a namer that isn't nil.

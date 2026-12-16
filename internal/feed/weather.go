@@ -88,14 +88,12 @@ func (f *Feed) WeatherSet() int {
 	return f.weather.sessions + 1
 }
 
-// SetMETARs keeps metars, the sim's METARs of its flight flight, see
-// SimFlight, the latest of each station, at its airport where placed,
-// see keepLocked: of the flight the sim runs only, none of another, e.g.
-// one before, nor while it runs none. Those of another flight before go,
-// and so does each after metarKeep, and those beyond fisb.MaxMETARs, see
-// capLocked, each with its airport's ground station. The log tells their
-// stations as they change.
-func (f *Feed) SetMETARs(flight int, metars []fisb.METAR) {
+// SetMETARs keeps the latest METAR of each station for the current
+// WeatherSet and SimFlight. A hand-over from a previous session can
+// have the same flight number, but its set differs. A report goes with
+// its ground station when the flight ends, after metarKeep or beyond
+// fisb.MaxMETARs, see capLocked. The log names the stations as they change.
+func (f *Feed) SetMETARs(set, flight int, metars []fisb.METAR) {
 	f.mu.Lock()
 
 	// Under f.mu, as weatherDue's: one read before it could prune the
@@ -104,7 +102,7 @@ func (f *Feed) SetMETARs(flight int, metars []fisb.METAR) {
 	w := &f.weather
 	w.pruneLocked(running, now)
 
-	if running != 0 && flight == running {
+	if running != 0 && flight == running && set == w.sessions+1 {
 		if w.metars == nil {
 			w.metars = map[string]heldMETAR{}
 		}

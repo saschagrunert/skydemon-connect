@@ -91,12 +91,14 @@ func TestFormKeyCodes(t *testing.T) {
 
 	path := filepath.Join("..", "flightplan", "testdata", "Bonn-Hangelar round.flightplan")
 
-	routes, _, err := load(path, "", nil, nil)
+	var got readRoutes
+
+	err := got.load(path, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	r := routes[0]
+	r := got.routes[0]
 	names := make([]route.Name, len(r.Points))
 	names[3] = route.Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
 

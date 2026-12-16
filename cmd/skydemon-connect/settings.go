@@ -179,12 +179,12 @@ func readSettings(dir string) (map[string]string, []string, error) {
 		return nil, nil, err
 	}
 
-	values, notes := parseSettings(text)
+	values, notes, err := checkedSettings(text)
 	for i, n := range notes {
 		notes[i] = settingsfile.Name + " " + n
 	}
 
-	return values, notes, nil
+	return values, notes, err
 }
 
 // configure is c with the settings of dir, see withSettings.
@@ -309,14 +309,16 @@ var (
 		"e.g. as saved in another encoding: correct it in Notepad, or delete it")
 )
 
-// unreadable reports whether text, a settings file's, has lines none of
-// which reads, garbled, e.g. of an encoding it isn't read in: it is kept
-// as it is then, rather than lose its settings for good. One of settings
-// no longer known only isn't.
-func unreadable(text string) bool {
+// checkedSettings rejects a garbled file if none of its settings can
+// be read. Its options might otherwise be lost on save or appear to
+// have been cleared. Comments and obsolete options alone are fine.
+func checkedSettings(text string) (map[string]string, []string, error) {
 	values, notes := parseSettings(text)
+	if len(values) == 0 && len(notes) > 0 && strings.ContainsFunc(text, garbled) {
+		return nil, notes, errNoSettingRead
+	}
 
-	return len(values) == 0 && len(notes) > 0 && strings.ContainsFunc(text, garbled)
+	return values, notes, nil
 }
 
 // garbled reports whether r is in no settings file read as it was saved:
@@ -346,12 +348,20 @@ func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 		return fmt.Errorf("couldn't save the settings: %w", err)
 	}
 
-	if unreadable(text) {
-		return fmt.Errorf("couldn't save the settings: %w", errNoSettingRead)
+	_, _, err = checkedSettings(text)
+	if err != nil {
+		return fmt.Errorf("couldn't save the settings: %w", err)
 	}
 
 	for _, st := range settings {
 		text = settingsfile.Set(text, st)
+	}
+
+	// Set writes CRLF and the file is saved as UTF-8. Even the lines
+	// kept as they were may now take more bytes than we can read.
+	if len(text) > maxSettingsFile {
+		return fmt.Errorf("couldn't save the settings: %w (over %d KB), "+
+			"shorten %s first", fileio.ErrTooBig, maxSettingsKB, settingsfile.Name)
 	}
 
 	err = userfolders.WriteAppFile(s.dir, settingsfile.Name, text)

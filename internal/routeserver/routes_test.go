@@ -1388,6 +1388,8 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 	t.Parallel()
 
+	var writer simbrief.Writer
+
 	dir, app := t.TempDir(), t.TempDir()
 	record := filepath.Join(app, "simbrief-written.json")
 	plan := &simbrief.Plan{
@@ -1406,16 +1408,13 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 		},
 	}
 
-	err := simbrief.Save(dir, plan, nil, record, testutil.Log(t))
+	err := writer.Save(dir, plan, nil, record, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	name := simbrief.FileName
 	path := filepath.Join(dir, name)
-	withheld := func(path string, routes []flightplan.Route) []int {
-		return simbrief.Withheld(record, path, routes)
-	}
 
 	var (
 		out    testutil.Buffer
@@ -1423,12 +1422,11 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 	)
 
 	s := routeserver.New(&routeserver.Config{
-		Dir:      dir,
-		Plugin:   plugin,
-		Log:      log.New(&out, "", 0),
-		Flight:   flight.get,
-		Withheld: withheld,
-		Named:    func(path string) string { return simbrief.RouteName(record, path) },
+		Dir:            dir,
+		Plugin:         plugin,
+		Log:            log.New(&out, "", 0),
+		Flight:         flight.get,
+		SimBriefRecord: record,
 		Airports: func() []position.Airport {
 			return []position.Airport{
 				{Ident: "EDXK", Lat: kamenzLat, Lon: kamenzLon},
@@ -1471,11 +1469,11 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 	there.moved(bautzenLat, bautzenLon)
 
 	again := routeserver.New(&routeserver.Config{
-		Dir:      dir,
-		Plugin:   plugin,
-		Log:      log.New(&testutil.Buffer{}, "", 0),
-		Flight:   there.get,
-		Withheld: withheld,
+		Dir:            dir,
+		Plugin:         plugin,
+		Log:            log.New(&testutil.Buffer{}, "", 0),
+		Flight:         there.get,
+		SimBriefRecord: record,
 	})
 
 	if got := served(t, again); got.ID != first.ID {

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -31,9 +30,6 @@ type Config struct {
 	Routes func() (string, error)
 	// Latest fetches the user's latest plan: simbrief.Client's.
 	Latest func(context.Context, simbrief.User) (*simbrief.Plan, error)
-	// Save writes a plan into SkyDemon's routes folder: simbrief.Save.
-	Save func(dir string, p *simbrief.Plan, a *flightplan.Aircraft, record string,
-		l *log.Logger) error
 	// Docs is the Documents folder, and Home the user's profile, see
 	// userfolders.Hide.
 	Docs, Home func() (string, error)
@@ -54,13 +50,13 @@ var ErrConfig = errors.New("incomplete SimBrief import config")
 
 // New is the import of c, made now: the plans it imports by itself are
 // counted from now. ErrConfig without what it needs, as a nil one would
-// fail only once used, e.g. Save as the first plan is imported.
+// fail only once used, e.g. Latest as the first plan is imported.
 func New(c Config) (*Import, error) {
 	var missing []string
 
 	for name, unset := range map[string]bool{
 		"Log": c.Log == nil, "Routes": c.Routes == nil, "Latest": c.Latest == nil,
-		"Save": c.Save == nil, "Docs": c.Docs == nil, "Home": c.Home == nil,
+		"Docs": c.Docs == nil, "Home": c.Home == nil,
 	} {
 		if unset {
 			missing = append(missing, name)
@@ -73,13 +69,15 @@ func New(c Config) (*Import, error) {
 		return nil, fmt.Errorf("%w: no %s", ErrConfig, strings.Join(missing, ", "))
 	}
 
+	var writer simbrief.Writer
+
 	return &Import{
 		log:      c.Log,
 		appDir:   c.AppDir,
 		routes:   c.Routes,
 		latest:   c.Latest,
-		saveFile: c.Save,
-		keepFile: simbrief.KeepChanges,
+		saveFile: writer.Save,
+		keepFile: writer.KeepChanges,
 		docs:     c.Docs,
 		home:     c.Home,
 		served:   c.Served,

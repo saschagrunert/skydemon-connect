@@ -128,11 +128,11 @@ type channelOf struct {
 	ch Channel
 }
 
-func (c *channelOf) get() Channel {
+func (c *channelOf) get() (Channel, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	return c.ch
+	return c.ch, true
 }
 
 func (c *channelOf) set(ch Channel) {
@@ -728,6 +728,42 @@ func TestUpdaterUnstableMismatch(t *testing.T) {
 	wait, _ = u.check(t.Context(), false, &failures)
 	if wait <= minBackoff {
 		t.Errorf("release: wait %v", wait)
+	}
+}
+
+// Losing access to settings holds a download until the channel can be
+// confirmed again. No request goes out in the meantime.
+func TestUpdaterWaitsForChannel(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{}
+	src.publish(t, Releases, "v1.1.0", appFiles()...)
+
+	channel := &channelOf{ch: Releases}
+	u, _ := newTest(t, "v1.0.0", src, channel)
+	failures := 0
+
+	u.check(t.Context(), false, &failures)
+
+	staged := u.Staged()
+	if staged == nil {
+		t.Fatal("not staged")
+	}
+
+	u.cfg.Channel = func() (Channel, bool) { return Releases, false }
+
+	wait, stop := u.check(t.Context(), true, &failures)
+	if stop || wait != LaterCheck || u.Staged() != nil || src.asked() != 1 {
+		t.Errorf("wait %v, stop %v, staged %v, checks %d", wait, stop, u.Staged(), src.asked())
+	}
+
+	if msg, asked := u.TakeNotice(); !asked || !strings.Contains(msg, "settings file") {
+		t.Errorf("notice %q, asked %v", msg, asked)
+	}
+
+	u.cfg.Channel = channel.get
+	if u.Staged() != staged {
+		t.Error("download lost")
 	}
 }
 

@@ -134,7 +134,7 @@ const ROUTE = {
 test("SimWeather: the route's aerodromes, then the nearest airports, each station once, as printable ASCII, posted with the header", async () => {
   const net = { posts: [] };
   net.fetch = (url, init) => {
-    net.posts.push([url.replace(/\?nonce=[0-9a-f]{32}$/, ""), init]);
+    net.posts.push([url.replace(/&nonce=[0-9a-f]{32}$/, ""), init]);
     return Promise.resolve({
       ok: true,
       status: 204,
@@ -173,7 +173,7 @@ test("SimWeather: the route's aerodromes, then the nearest airports, each statio
   ]);
   assert.equal(net.posts.length, 1);
   const [url, init] = net.posts[0];
-  assert.equal(url, "http://127.0.0.1:49080/weather");
+  assert.equal(url, "http://127.0.0.1:49080/weather?set=1");
   assert.equal(init.method, "POST");
   assert.deepEqual(plain(init.headers), { "Skydemonconnect-File": "1" });
   assert.deepEqual(JSON.parse(init.body), {
@@ -207,6 +207,7 @@ test("SimWeather: the route's aerodromes, then the nearest airports, each statio
   // ended, of the same flight number: at once.
   await w.tick(2, Object.assign({}, ROUTE, { id: "r2" }), 1, 8);
   assert.equal(net.posts.length, 5);
+  assert.equal(net.posts[4][0], "http://127.0.0.1:49080/weather?set=2");
   assert.equal(w.tick(2, Object.assign({}, ROUTE, { id: "r2" }), 1, 8), null);
   // Once not wanted, at once again as wanted.
   assert.equal(w.tick(0, ROUTE, 1, 8), null);
@@ -837,6 +838,21 @@ test("SimWeather: the METARs of a hand-over looked up for WEATHER_ROUND_MS at mo
     logged.log.filter((l) => l.includes("no METAR")),
     ["[SkyDemonConnect] weather: no METAR of EC00, EC01, EC02: no weather"],
   );
+});
+
+test("SimWeather: a 409 after reconnect retries at the next poll even for the same flight number", async () => {
+  const net = {};
+  answering(net, 409, "the weather set changed");
+  const { SimWeather } = app(net, ["SimWeather"]);
+  const w = new SimWeather(() => loader([], []));
+  await w.tick(1, ROUTE, 1, 1);
+  assert.equal(net.bodies.length, 1);
+  assert.equal(w.key, null);
+  assert.equal(w.retryAt, 0);
+  answering(net, 204);
+  await w.tick(2, ROUTE, 1, 1);
+  assert.equal(net.bodies.length, 2);
+  assert.equal(w.tick(2, ROUTE, 1, 1), null);
 });
 
 test("SimWeather: METARs SkyDemonConnect didn't take go again a minute later, also after a 429 of too soon, five after the hourly limit's, at once once it wanted none meanwhile", async () => {

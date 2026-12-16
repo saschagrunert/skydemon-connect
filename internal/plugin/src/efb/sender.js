@@ -115,6 +115,10 @@
       this.setup.onNotAnew = (why) => this.sayNotAnew(why);
       // Load, or a load again, running: a set-up waits for it.
       this.setup.loading = () => this.loader.loading;
+      // Even a partial load by the set-up replaces the previous one.
+      this.setup.onLoad = () => {
+        this.loader.putIn = null;
+      };
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -132,7 +136,7 @@
       // route plugin's, pluginState, see showSetupState.
       this.setupState = sdk.Subject.create("");
       this.pluginState = "";
-      // resyncFor is the route whose fuel and payload were looked at to
+      // resyncFor is the resyncKey of the route and loads looked at to
       // load again, see resync, and resyncWhy why they weren't, "" for
       // nothing to say; loadReport what that did, for the log, see
       // routeUrl.
@@ -319,7 +323,7 @@
       /** @type {string | null} */
       this.shown = "";
       this.showAgainAt = 0;
-      this.shownLoads = "[]";
+      this.shownLoads = "";
       // sends run one after the other. A load of fuel and payload, while
       // loading, runs on its own: it needs no lookup, which a send may
       // wait a minute or more for.
@@ -557,10 +561,18 @@
         this.decide(route, route.id === this.firstFor.id ? "start" : "later");
         return;
       }
+      if (this.elsewhere !== route.id) {
+        return;
+      }
+      // A file dated ahead of the PC clock can gain a save time when
+      // the clock is corrected. Use it as the baseline for later saves.
+      const saved = route.savedAt || 0;
+      if (!this.elsewhereSaved) {
+        this.elsewhereSaved = saved;
+      }
       if (
-        this.elsewhere === route.id &&
-        ((route.savedAt || 0) !== this.elsewhereSaved ||
-          (this.setupFlew() === false && atStart(route)))
+        (saved && saved !== this.elsewhereSaved) ||
+        (this.setupFlew() === false && atStart(route))
       ) {
         this.counted("saved again or at its start");
       }
@@ -831,7 +843,9 @@
       // the route it set up for.
       const told = this.setupByPlugin
         ? !!this.avionics
-        : this.setupShownFor === route.id;
+        : this.setupShownFor === route.id &&
+          (!this.setup.latest ||
+            loadsKey(this.setup.latest.route) === loadsKey(route));
       if (this.setupStatus.get() !== "" && told) {
         const lines = this.setupLines.get();
         const not = lines.find((l) =>
@@ -870,7 +884,7 @@
     notLoadedText(route) {
       const not = "Not loaded by the cockpit set-up";
       const s = this.setup;
-      if (this.resyncWhy && this.resyncFor === route.id) {
+      if (this.resyncWhy && this.resyncFor === resyncKey(route)) {
         return this.resyncWhy;
       }
       if (!this.avionics && s.state && !s.done) {

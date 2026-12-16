@@ -538,6 +538,33 @@ test("the time each point was passed, as the leg flown moves on", () => {
   assert.deepEqual(plain(live.passed), [null, 1002, 1004]);
 });
 
+test("Tracker: without a position the leg stays, with no estimates from 0°/0°", () => {
+  const { tick } = tracker({
+    zulu: 1000,
+    gs: 100,
+    running: true,
+    agl: 2000,
+    track: 90,
+  });
+  const route = {
+    id: "r",
+    points: [
+      { lat: 50, lon: 7 },
+      { lat: 50, lon: 8 },
+    ],
+  };
+  tick({ lat: 50, lon: 7 }, route);
+  const before = tick({ lat: 50, lon: 7.2 }, route).live;
+  assert.ok(before.at[1].fuel > 37);
+  const missing = tick({ lat: 0, lon: 0 }, route).live;
+  assert.equal(missing.legIndex, before.legIndex);
+  assert.deepEqual(missing.passed, before.passed);
+  assert.deepEqual(plain(missing.at), []);
+  const after = tick({ lat: 50, lon: 7.22 }, route).live;
+  assert.equal(after.legIndex, before.legIndex);
+  assert.ok(after.at[1].ete < before.at[1].ete);
+});
+
 test("magnetic and position: a true track as magnetic by the sim's variation, a position's letters", () => {
   const sdk = {
     DisplayComponent: class {},
@@ -610,12 +637,12 @@ test("the live log's times and the headings from 30 kt on, not below", () => {
   };
   t.legIndex = 1;
   t.flow = 8;
-  assert.deepEqual(plain(t.ahead(route, 0, 29.9, 40)[1]), {
+  assert.deepEqual(plain(t.ahead(route, 0, 29.9, 40, { lat: 50, lon: 8 })[1]), {
     ete: null,
     eta: null,
     fuel: null,
   });
-  const at = t.ahead(route, 0, 30, 40)[1];
+  const at = t.ahead(route, 0, 30, 40, { lat: 50, lon: 8 })[1];
   assert.ok(at.ete > 0 && at.eta > 0 && at.fuel < 40, JSON.stringify(at));
 });
 
@@ -1367,7 +1394,7 @@ test("Tracker: an ETA after midnight is the next day's time", () => {
     ],
   };
   // About 60 NM at 120 kt: half an hour, past midnight.
-  const at = t.ahead(route, 86000, 120, 40);
+  const at = t.ahead(route, 86000, 120, 40, state);
   assert.ok(Math.abs(at[1].ete - 1800) < 5, String(at[1].ete));
   assert.equal(at[1].eta, (86000 + at[1].ete) % 86400);
   assert.ok(Math.abs(at[1].eta - 1400) < 5, String(at[1].eta));

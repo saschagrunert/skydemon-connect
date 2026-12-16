@@ -593,9 +593,12 @@
      * @param {any[]} facs
      */
     setUp(route, facs, flight) {
+      // The loads may have changed while the send waited on the sim.
+      const latest =
+        this.route && this.route.id === route.id ? this.route : route;
       return this.saySetup(
         this.setup.set(
-          route,
+          latest,
           route.points[0].aerodrome ? facs[0] : null,
           facs.slice(1),
           () => this.flight === flight && inFlight(),
@@ -713,7 +716,8 @@
           // they still load again.
           // Nor of the airport alone, which has none.
           if (!told.again && !airportOnly(told.route)) {
-            this.resyncFor = told.route.id;
+            this.resyncFor = resyncKey(told.route);
+            this.resyncWhy = "";
           }
           if (told.parts.some(([name]) => name === "FUEL/PAYLOAD")) {
             this.loader.tookAll(told.route);
@@ -845,7 +849,7 @@
      * and the parking brake set, and where the pilot changed none of them
      * since the app last set up or loaded them, as its record tells, see
      * CockpitSetup.loads and loadsPlan.
-     * Once a route; not while the set-up is about to, waits or runs, see
+     * Once per route and set of loads; not while the set-up waits or runs, see
      * setupPending, nor while a load is in flight, which it tries again
      * after, nor without a record, e.g. before the set-up has run in
      * this flight, which loads them itself then, nor after a landing
@@ -855,21 +859,24 @@
      * @param {ServerRoute} route
      */
     resync(route) {
+      const key = resyncKey(route);
       const put = this.loader.putIn;
       const s = this.setup;
       if (
-        route.id === this.resyncFor ||
+        key === this.resyncFor ||
         !s.loads ||
         s.startedOver(this.tracker.blocks) ||
         s.inFlight() ||
         this.setupPending(route) ||
-        (route.loads || []).length === 0 ||
-        (put && put.key === loadsKey(route))
+        (route.loads || []).length === 0
       ) {
         return;
       }
-      this.resyncFor = route.id;
+      this.resyncFor = key;
       this.resyncWhy = "";
+      if (put && put.key === loadsKey(route)) {
+        return;
+      }
       /** @type {string} */
       let why;
       /** @type {string[]} */
@@ -887,6 +894,8 @@
           s.loads,
           skipped,
         );
+        this.resyncWhy =
+          skipped.find((l) => l.startsWith("Fuel not loaded: ")) || "";
         why = skipped
           .filter((l) => l.startsWith("Fuel and payload not loaded: "))
           .map((l) => l.slice("Fuel and payload not loaded: ".length))
@@ -1107,7 +1116,9 @@
     loadNewest() {
       const d = this.details.get();
       const route =
-        d && this.route && d.route.id === this.route.id ? d.route : null;
+        d && this.route && resyncKey(d.route) === resyncKey(this.route)
+          ? d.route
+          : null;
       return this.loader.loadNewest(route, this.flight);
     }
 

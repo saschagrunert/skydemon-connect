@@ -483,7 +483,7 @@ func (s *Import) tellKept(
 		err = fileio.IsFolder(dir)
 	}
 
-	if err != nil || !simbrief.Edited(dir, recordFile(s.appDir), plan) {
+	if err != nil || !simbrief.Edited(dir, RecordFile(s.appDir), plan) {
 		return ""
 	}
 
@@ -848,7 +848,7 @@ func (s *Import) newestRoute() (string, time.Time, error) {
 		return "", time.Time{}, err
 	}
 
-	newest, err := simbrief.NewestRoute(dir, recordFile(s.appDir), s.clock().Add(clockSkew))
+	newest, err := simbrief.NewestRoute(dir, RecordFile(s.appDir), s.clock().Add(clockSkew))
 
 	return dir, newest, err
 }
@@ -1048,7 +1048,7 @@ func (s *Import) autoSave(
 	plan *simbrief.Plan,
 	u simbrief.User,
 ) (string, bool) {
-	if simbrief.Edited(dir, recordFile(s.appDir), plan) {
+	if simbrief.Edited(dir, RecordFile(s.appDir), plan) {
 		// Check SimBrief now tells the text, which says it too; else only
 		// the log, once, see keptNow.
 		s.noteSeen(plan, u)
@@ -1101,11 +1101,11 @@ func (s *Import) autoSave(
 
 // keepChanges keeps the pilot's changes to simbrief.FileName in SkyDemon's
 // routes folder dir, before a newer plan replaces it, see
-// simbrief.KeepChanges, and returns the copy's name, logged, "" for none;
+// simbrief.Writer.KeepChanges, and returns the copy's name, logged, "" for none;
 // the error is why it couldn't, which keeps the file from being replaced.
 // A copy not recorded, logged, is kept all the same.
 func (s *Import) keepChanges(dir string) (string, error) {
-	kept, err := s.keepFile(dir, recordFile(s.appDir))
+	kept, err := s.keepFile(dir, RecordFile(s.appDir))
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):

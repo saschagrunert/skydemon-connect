@@ -456,3 +456,31 @@ func TestAheadSettled(t *testing.T) {
 		}
 	}
 }
+
+// Even when the same file stays newest, setting the clock forward
+// updates the save time the plugins receive.
+func TestAheadServedAfterClockSet(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	now := time.Now()
+	then := now.Add(-time.Hour)
+	name := "Bonn-Hangelar round.flightplan"
+	testutil.CopyFile(t, filepath.Join("..", "flightplan", "testdata", name),
+		filepath.Join(dir, name), now.Add(-10*time.Minute))
+	s := New(&Config{Dir: dir, Log: testutil.Log(t)})
+	s.now = func() time.Time { return then }
+	s.ahead.passed = func(time.Time, time.Time) time.Duration { return time.Minute }
+
+	got, _ := s.newestNamed()
+	if got.SavedAt != 0 {
+		t.Fatal(got.SavedAt)
+	}
+
+	s.now = func() time.Time { return now }
+
+	got, _ = s.newestNamed()
+	if got.SavedAt != then.UnixMilli() {
+		t.Errorf("got %d want %d", got.SavedAt, then.UnixMilli())
+	}
+}

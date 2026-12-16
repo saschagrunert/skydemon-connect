@@ -51,9 +51,9 @@ type Source interface {
 type Config struct {
 	Source Source
 	Log    *log.Logger
-	// Channel is the channel now, asked before each check, as the
-	// settings may change it.
-	Channel func() Channel
+	// Channel is the channel now, asked before each check and install.
+	// While the settings can't be read, ok is false and both wait.
+	Channel func() (ch Channel, ok bool)
 	// Skip is a version not to install, "" for none, and why, for the
 	// log: one that didn't start before, or that couldn't be swapped in
 	// lately. Check now takes it all the same.
@@ -217,7 +217,11 @@ func (u *Updater) Staged() *Staged {
 	s := u.staged
 	u.mu.Unlock()
 
-	if s == nil || s.Channel != u.cfg.Channel() {
+	if s == nil {
+		return nil
+	}
+
+	if ch, ok := u.cfg.Channel(); !ok || s.Channel != ch {
 		return nil
 	}
 
@@ -267,7 +271,16 @@ func (u *Updater) tellAs(text string, asked bool) {
 // exe's folder can't be written to, which this run won't change, and
 // each check would download all again.
 func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Duration, bool) {
-	channel := u.cfg.Channel()
+	channel, ok := u.cfg.Channel()
+	if !ok {
+		// Keep an earlier download until we know the channel again.
+		if asked {
+			u.tellAs("Updates wait because the settings file couldn't be read.", true)
+		}
+
+		return LaterCheck, false
+	}
+
 	if channel == Off {
 		u.drop()
 
@@ -308,6 +321,11 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 		return 0, true
 	}
 
+	return u.retryAfter(channel, err, asked, failures), false
+}
+
+// retryAfter reports a failed check and schedules its next attempt.
+func (u *Updater) retryAfter(channel Channel, err error, asked bool, failures *int) time.Duration {
 	*failures++
 
 	u.cfg.Log.Printf("update: %s: %v", channel, err)
@@ -323,10 +341,10 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 	if _, limited := errors.AsType[*RateLimitError](err); u.soon && !limited {
 		*failures = 0
 
-		return LaterCheck, false
+		return LaterCheck
 	}
 
-	return backoff(*failures, err), false
+	return backoff(*failures, err)
 }
 
 // refuse logs and tells, once, that channel's update isn't installed, as

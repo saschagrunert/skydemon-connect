@@ -21,6 +21,7 @@ const {
 const {
   NAV_ROUTE,
   cockpitSender,
+  stable,
   summedTanks,
 } = require("./efb-cockpit-helpers.js");
 
@@ -2827,9 +2828,9 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   assert.equal(why(), "");
 });
 
-// NAV_ROUTE's, with the tanks full.
+// A change to the loads alone keeps the ID, see TestRouteLoads.
 const FULL_ROUTE = Object.assign({}, NAV_ROUTE, {
-  id: "n2",
+  savedAt: NAV_ROUTE.savedAt + 60000,
   loads: [
     { name: "Fuel", fuel: true, amount: 40 * 3.785411784 },
     { name: "Pilot & passenger", fuel: false, amount: 160 },
@@ -2845,6 +2846,8 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
   box.route = FULL_ROUTE;
   await poll(s);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 20);
+  assert.equal(values["FUEL TANK RIGHT MAIN QUANTITY"], 20);
+  assert.equal(box.sent.length, 1, "the avionics keep their plan");
   assert.match(
     s.loadStatus.get(),
     /^Fuel and payload loaded again at 01:00Z, changed in SkyDemon: fuel 151\.4 L/,
@@ -2860,8 +2863,7 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
     decodeURIComponent(box.urls[box.urls.length - 1]),
     /\nFuel and payload loaded again at 01:00Z, changed in SkyDemon/,
   );
-  // Once a route: back to the first, as the aircraft holds what was put
-  // in last.
+  // Back to the first, as the aircraft holds what was put in last.
   box.route = NAV_ROUTE;
   await poll(s);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
@@ -2877,6 +2879,65 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
     notes.at(-1),
     /^Fuel and payload of .* only partly loaded again, changed in SkyDemon$/,
   );
+  // The right tank took the change. Restoring the first plan must put
+  // that fuel back too, even though its load was the last full success.
+  assert.equal(values["FUEL TANK RIGHT MAIN QUANTITY"], 20);
+  assert.equal(s.loader.holds(NAV_ROUTE), false);
+  box.refused = [];
+  box.route = NAV_ROUTE;
+  await poll(s);
+  assert.equal(values["FUEL TANK RIGHT MAIN QUANTITY"], 10);
+  assert.equal(box.sent.length, 1);
+});
+
+test("Sender: a set-up waiting for power uses the latest fuel plan", async () => {
+  const box = {
+    route: NAV_ROUTE,
+    caught: {},
+    timers: [15000, 1000, 2000, 500],
+  };
+  const { s, values, clock } = cockpitSender(box, {
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
+  });
+  await poll(s);
+  box.route = FULL_ROUTE;
+  await poll(s);
+  assert.ok(s.setup.waiting);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(s);
+  clock.now += 10000;
+  stable(box);
+  await settle();
+  await poll(s);
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 20);
+  assert.equal(values["FUEL TANK RIGHT MAIN QUANTITY"], 20);
+  assert.equal(s.loader.runs, 0, "the set-up itself used the new fuel");
+});
+
+test("Sender: a payload change with fuel still in assumed litres loads only the payload", async () => {
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, { fuelUnitAssumed: true }),
+  };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  box.route = Object.assign({}, box.route, {
+    savedAt: box.route.savedAt + 60000,
+    loads: [
+      NAV_ROUTE.loads[0],
+      Object.assign({}, NAV_ROUTE.loads[1], { amount: 140 }),
+    ],
+  });
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], undefined);
+  assert.equal(values["PAYLOAD STATION WEIGHT:1"], 70 * LBS);
+  assert.match(s.loadStatus.get(), /only partly loaded again/);
+  assert.match(s.page.get().load, /^Fuel not loaded: its unit unknown/);
+  assert.equal(s.loader.holds(box.route), false);
+  await s.loadNewest();
+  assert.equal(s.loader.holds(box.route), true);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.equal(s.loadNeeded(), null);
 });
 
 test("Sender: Load while the fuel and payload are loaded again says so, and loads nothing more", async () => {

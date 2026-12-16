@@ -230,6 +230,7 @@ func (w *Writer) writeWaypoints() bool {
 
 	w.waypoints, w.waypointsSet, w.foreignWaypoints = data, true, false
 	w.waypointsKept = kept != ""
+	w.waypointsFile = writtenFile(path)
 	w.logWaypoints(path, data, kept)
 
 	return true
@@ -240,7 +241,7 @@ func (w *Writer) writeWaypoints() bool {
 // plan.
 func (w *Writer) unchangedWaypoints(path, data string, whole bool) bool {
 	return w.waypointsSet && data == w.waypoints && (!w.waypointsKept || !whole) &&
-		(data == "" || !gone(path))
+		(data == "" && !w.waypointsKept || stillThere(path, w.waypointsFile))
 }
 
 // logWaypoints logs the file of user waypoints at path: data written, or

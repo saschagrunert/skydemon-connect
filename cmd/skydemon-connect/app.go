@@ -446,7 +446,6 @@ func newSimBriefImport(
 		AppDir:  appDir(),
 		Routes:  func() (string, error) { return routesFolder(c, nil) },
 		Latest:  latest,
-		Save:    simbrief.Save,
 		Docs:    documentsDir,
 		Home:    os.UserHomeDir,
 		Served:  !c.noRoute,

@@ -1972,9 +1972,10 @@
    * "DEL/ATIS"], ["NAV", "INN/LEG"], the NAV radios' actives.
    * @param {SetupStep[]} steps
    * @param {boolean} loaded
+   * @param {ServerRoute} route
    * @returns {[string, string][]}
    */
-  function summaryParts(steps, loaded) {
+  function summaryParts(steps, loaded, route) {
     /** @type {[string, string][]} */
     const out = [];
     const set = steps.filter((s) => s.result === "set");
@@ -2019,7 +2020,7 @@
       }
     }
     if (loaded) {
-      out.push(["FUEL/PAYLOAD", ""]);
+      out.push([skipsFuel(route) ? "PAYLOAD" : "FUEL/PAYLOAD", ""]);
     }
     return out;
   }

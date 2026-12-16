@@ -168,8 +168,15 @@
       // Also before the engines run, e.g. in a glider, whose takeoff is
       // the start's ATD as any: see follow.
       const following = !!route && route.points.length >= 2;
-      if (following) {
-        this.follow(route, zulu, onGround);
+      // Follow and predict from the same fix. Without one keep the leg
+      // and the times passed, but show no estimates from 0°/0°.
+      const ac = {
+        lat: read("PLANE LATITUDE", "degrees"),
+        lon: read("PLANE LONGITUDE", "degrees"),
+      };
+      const located = onGlobe(ac);
+      if (following && located) {
+        this.follow(route, zulu, onGround, ac);
       }
       if (!running && t.takeoff === null && t.landing === null) {
         return { live: null, times: t };
@@ -204,7 +211,9 @@
           read("AIRSPEED TRUE", "knots"),
           from,
         );
-        live.at = this.ahead(route, zulu, gs, fob);
+        if (located) {
+          live.at = this.ahead(route, zulu, gs, fob, ac);
+        }
         // The destination's ATA is the landing on the last leg, which
         // the leg flown never moves past: on this route, not one of the
         // route before, e.g. at the start of a direct route after it.
@@ -239,14 +248,7 @@
      * e.g. 0°/0° as the flight starts, nothing changes.
      * @param {ServerRoute} route
      */
-    follow(route, zulu, onGround) {
-      const ac = {
-        lat: this.read("PLANE LATITUDE", "degrees"),
-        lon: this.read("PLANE LONGITUDE", "degrees"),
-      };
-      if (!onGlobe(ac)) {
-        return;
-      }
+    follow(route, zulu, onGround, ac) {
       const pts = route.points;
       if (this.routeId !== route.id) {
         this.routeId = route.id;
@@ -549,13 +551,9 @@
      * The times and fuel at each point from the leg flown on.
      * @param {ServerRoute} route
      */
-    ahead(route, zulu, gs, fob) {
+    ahead(route, zulu, gs, fob, ac) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
-      const ac = {
-        lat: this.read("PLANE LATITUDE", "degrees"),
-        lon: this.read("PLANE LONGITUDE", "degrees"),
-      };
       let nm = 0;
       for (let i = this.legIndex; i < route.points.length; i++) {
         nm +=

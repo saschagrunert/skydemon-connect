@@ -74,8 +74,8 @@ type Outputs struct {
 	SerialName string
 }
 
-// fix is a position to write as NMEA, and when it was taken, at the
-// feed's gen then.
+// fix holds a position to send, when it was taken and the feed's
+// generation then, so the serial writer can drop outdated fixes.
 type fix struct {
 	at     time.Time
 	sample position.Sample
@@ -93,7 +93,7 @@ type Feed struct {
 	nmea chan fix
 	errs *report.Reporter
 	// flight follows the flight the sim runs, see Flight.
-	flight *flightTracker
+	flight flightTracker
 	out    Outputs
 	// moved is when sample came, or last moved: a new frame at the same
 	// position doesn't make it fresh. same counts the frames since that
@@ -111,19 +111,17 @@ type Feed struct {
 	// only Run's loop calls it, one call at a time.
 	udpBuf []byte
 	// forgotten holds the gen at which each output's key was last
-	// forgotten, gen counting up with each SetLive or SetTargets that
+	// forgotten, gen counting up with each change that
 	// forgets: an outcome of a send begun before, reported once its key
 	// was forgotten, is forgotten again, so that it doesn't bring the key
 	// back as it was. Those of targets no longer sent to go, see
 	// pruneLocked.
 	forgotten map[string]uint64
 	gen       uint64
-	// traffic are the other aircraft, sent at trafficHz, as the sim told
-	// at trafficAt; trafficFunc, when set, makes them instead. told is
-	// where each target, by its ICAO address, was first told to be at
-	// its latest position, made anew by each SetTraffic.
+	// traffic are the other aircraft, sent at trafficHz; trafficFunc,
+	// when set, makes them instead. told tracks when the sim reported
+	// each target's position, by ICAO address, see SetTraffic.
 	traffic     []position.Traffic
-	trafficAt   time.Time
 	told        map[uint32]toldAt
 	trafficFunc TrafficFunc
 	// err is the input's error, from SetError. Whether an output fails
@@ -159,7 +157,6 @@ func New(out Outputs, l *log.Logger) *Feed {
 		out:       out,
 		errs:      report.NewSettled(l, outputSettle),
 		forgotten: map[string]uint64{},
-		flight:    newFlightTracker(),
 		gdl90:     !out.NoGDL90,
 		l:         l,
 	}
@@ -181,6 +178,10 @@ func (f *Feed) Update(s position.Sample) {
 	defer f.mu.Unlock()
 
 	if s.IsNullIsland() {
+		if f.have {
+			f.forgottenLocked([]string{keySerial})
+		}
+
 		f.have = false
 
 		return
@@ -188,7 +189,7 @@ func (f *Feed) Update(s position.Sample) {
 
 	f.frames.count(now)
 
-	if !f.have || !samePlace(&s, &f.sample) {
+	if !f.have || !samePlace(&s, &f.sample) || s.AltM != f.sample.AltM {
 		f.moved, f.same = now, 0
 	} else {
 		f.same++
@@ -237,11 +238,9 @@ func (r *frameRate) at(now time.Time) int {
 // SetLive records whether the sim is connected and in a flight. Either
 // change starts over: a new session doesn't repeat the previous one's last
 // position, and an ended one stops the feed, so that the EFB shows the GPS
-// as lost. The aircraft counts as stopped anew from its next position: an
-// Esc menu on a landing run isn't time stopped. A pause ends too: the sim
-// tells it again as it goes live, see simconnect.Handlers.Paused. Going
-// live counts a flight, see SimFlight, also one MSFS restarted, which
-// goes from live to not and back without a menu.
+// as lost. Going live counts a new flight, see SimFlight, even on a
+// restart without a position at 0°/0° between flights. A pause ends too.
+// The sim tells it again as it goes live, see simconnect.Handlers.Paused.
 func (f *Feed) SetLive(live bool) {
 	f.flight.setLive(live)
 
@@ -367,8 +366,8 @@ func (f *Feed) SetTargets(t, named []netip.AddrPort) {
 
 // Flight is the aircraft in the flight the sim runs, and whether there
 // is one: none before its first position, after the main menu or
-// loading, or once the session ended. The Esc menu, which isn't live,
-// holds the flight: its last position stays, see position.Flight.Live.
+// loading, or once the session ended. A pause, including the Esc menu,
+// leaves the flight in progress, see SimFlight.
 func (f *Feed) Flight() (position.Flight, bool) { return f.flight.flight() }
 
 // SimFlight counts the flights the sim started running in the session

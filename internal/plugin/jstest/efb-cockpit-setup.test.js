@@ -885,7 +885,14 @@ test("Sender: fuel of an unknown unit isn't loaded by the set-up, the payload is
   assert.ok(
     lines.includes("Fuel and payload, SkyDemon's: payload on 2 stations"),
   );
-  assert.match(s.setupStatus.get(), /, fuel and payload$/);
+  assert.match(s.setupStatus.get(), /, payload$/);
+  assert.equal(s.loader.holds(box.route), false);
+  assert.match(s.page.get().load, /^Fuel not loaded: its unit unknown/);
+  // Once SkyDemonConnect knows the unit, the fuel loads too.
+  box.route = NAV_ROUTE;
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  assert.equal(s.page.get().load, null);
 
   // Nor without payload: nothing to load.
   const fuel = {

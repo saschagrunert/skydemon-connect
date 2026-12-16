@@ -493,6 +493,7 @@
      */
     update(route, avionics, first, settling, reason) {
       this.route = route;
+      this.setup.refreshWaiting(route);
       this.reason = route ? "" : reason || "";
       // After a move, with the first answer that tells, see decideMoved.
       if (this.movePending && (route || noneKind(this.reason) !== "wait")) {
@@ -764,7 +765,7 @@
           this.counts(route) &&
           !!route &&
           !!d &&
-          d.route.id === route.id &&
+          resyncKey(d.route) === resyncKey(route) &&
           (d.route.loads || []).length > 0 &&
           onGround(),
       );
@@ -792,7 +793,7 @@
       }
 
       // What was loaded no longer is what is planned.
-      const loads = JSON.stringify(route.loads || []);
+      const loads = loadsKey(route);
       if (loads !== this.shownLoads) {
         this.shownLoads = loads;
         this.sayLoad("");

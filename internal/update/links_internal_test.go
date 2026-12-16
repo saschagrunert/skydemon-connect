@@ -360,7 +360,7 @@ func TestSwapStagedChangedWaits(t *testing.T) {
 
 	l, out := testutil.Logger()
 	u := New(&Config{
-		Source: src, Log: l, Channel: func() Channel { return Releases },
+		Source: src, Log: l, Channel: func() (Channel, bool) { return Releases, true },
 		Skip: func() (string, string) {
 			now, err := ReadJournal(dir)
 			if err != nil {

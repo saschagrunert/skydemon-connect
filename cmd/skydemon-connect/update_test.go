@@ -967,6 +967,13 @@ func updatesWindow(a *appUpdate) *testSettings {
 	}
 }
 
+// channel is the channel the updater would use, Off if unavailable.
+func (a *appUpdate) channel() update.Channel {
+	ch, _ := a.readChannel()
+
+	return ch
+}
+
 // channelField is the Channel field of a's settings window.
 func channelField(t *testing.T, a *appUpdate) win.FormField {
 	t.Helper()
@@ -1085,6 +1092,76 @@ func TestUpdatesChannel(t *testing.T) {
 			t.Errorf("check off %q", cmd.Off)
 		}
 	})
+}
+
+// An unreadable settings file mustn't bring back the channel at start,
+// even with an update already downloaded when the pilot turned it off.
+func TestFinishSettingsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir, _ := oldApp(t)
+		s := &starts{act: confirmAndEnd, dir: dir}
+		a, _ := testUpdate(t, dir, s, "-auto")
+		stagedUpdate(t, a)
+		updatesWindow(a).set(t, map[string]string{labelChannel: "2"})
+
+		if a.u.Staged() != nil {
+			t.Fatal("update still due with updates off")
+		}
+
+		// A folder in the file's place fails a read on every OS.
+		path := filepath.Join(a.settings.dir, settingsfile.Name)
+
+		err := os.Rename(path, path+".backup")
+		if err == nil {
+			err = os.Mkdir(path, 0o700)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if a.finish(func() {}, reopenTo(a)) || len(s.args) != 0 {
+			t.Errorf("installed with unreadable settings: %v", s.args)
+		}
+	})
+}
+
+// Checks resume when the file can be read again. An explicit -updates
+// takes precedence even while the file can't be read.
+func TestChannelSettingsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	a, _ := testUpdate(t, t.TempDir(), &starts{})
+	a.u = a.updater(newAppSource(t))
+	explicit, _ := testUpdate(t, t.TempDir(), &starts{}, "-updates=unstable")
+	explicit.settings.dir = a.settings.dir
+
+	writeFiles(t, a.settings.dir, map[string]string{
+		settingsfile.Name: strings.Repeat("#", maxSettingsFile+1),
+	})
+
+	if a.channel() != update.Off || explicit.channel() != update.Unstable {
+		t.Error("unreadable settings should only disable the implicit channel")
+	}
+
+	f := channelField(t, a)
+	if f.Off != settingsOffText || a.checkUpdates().Off != settingsOffText {
+		t.Errorf("unreadable settings: channel %+v, check %q", f, a.checkUpdates().Off)
+	}
+
+	writeFiles(t, a.settings.dir, map[string]string{settingsfile.Name: "x\x01\x02y\r\n"})
+
+	if _, ok := a.readChannel(); ok {
+		t.Error("used a channel from garbled settings")
+	}
+
+	writeFiles(t, a.settings.dir, map[string]string{settingsfile.Name: "updates=unstable\n"})
+
+	if a.channel() != update.Unstable {
+		t.Error("channel didn't recover")
+	}
 }
 
 // Check for updates now checks at once.

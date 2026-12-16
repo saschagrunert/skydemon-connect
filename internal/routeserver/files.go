@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
 const (
@@ -161,7 +162,7 @@ func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 
 	switch {
 	case src.err == nil:
-		s.logRoutes(filepath.Base(f.path), read.skipped)
+		s.logRoutes(filepath.Base(f.path), read)
 		s.nameLocked()
 	case changed || before == nil || before.Error() != src.err.Error():
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), src.err)
@@ -175,10 +176,13 @@ func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 // logRoutes logs what of the routes read from the file name is to know:
 // their aircraft, see logAircraft, how many there are of a file of
 // several, and why those skipped were left out.
-func (s *Server) logRoutes(name string, skipped []error) {
+func (s *Server) logRoutes(name string, read *readRoutes) {
 	s.logAircraft(name, s.src.routes)
 
-	if count := s.src.routes[0].RouteCount; count > 1 {
+	if read.recordErr != nil {
+		s.log.Printf("route: %s: %v, serving only the first route until the record can be read",
+			name, read.recordErr)
+	} else if count := s.src.routes[0].RouteCount; count > 1 {
 		s.log.Printf("route: %s: %d routes, one for each flight, each served from its "+
 			"start, on the ground", name, count)
 	}
@@ -190,20 +194,22 @@ func (s *Server) logRoutes(name string, skipped []error) {
 		}
 	}
 
-	for _, err := range skipped {
+	for _, err := range read.skipped {
 		s.log.Printf("route: %s: %v; left out, the others are served", name, err)
 	}
 }
 
 // readRoutes are the routes of a file, see load, with their local names,
 // why those left out were, the error that left out all, when they were
-// read, and the state of their aircraft then.
+// read, and the state of their aircraft then. A recordErr leaves the
+// primary route available while the import record is retried.
 type readRoutes struct {
-	routes   []*loaded
-	skipped  []error
-	err      error
-	at       time.Time
-	aircraft aircraftState
+	routes    []*loaded
+	skipped   []error
+	recordErr error
+	err       error
+	at        time.Time
+	aircraft  aircraftState
 }
 
 // sameAircraft reports whether the routes' aircraft, which they share, is
@@ -231,11 +237,11 @@ func (r *readRoutes) aircraftErr() error {
 
 // readRoutes reads the routes of f, with their local names, without mu
 // held: the local namers lock themselves.
-func (s *Server) readRoutes(f file) readRoutes {
+func (s *Server) readRoutes(f file, record string) readRoutes {
 	got := readRoutes{at: time.Now()}
 
 	s.looks.read(f.path + " and its aircraft in " + s.aircraftDir)
-	got.routes, got.skipped, got.err = load(f.path, s.aircraftDir, s.cfg.Withheld, s.cfg.Named)
+	got.err = got.load(f.path, s.aircraftDir, record)
 
 	s.looks.read("the files of the local names of " + f.path)
 
@@ -262,6 +268,7 @@ func (s *Server) readLocked(f file, read *readRoutes) {
 	src := &s.src
 	src.read, src.loadedAt = f, read.at
 	src.routes, src.err = read.routes, read.err
+	src.recordFailed = read.recordErr != nil
 	src.route = nil
 
 	if src.err == nil {
@@ -450,60 +457,53 @@ func cruiseMissing(plan *flightplan.Route) string {
 	return what + ", which has none"
 }
 
-// load reads the routes of the file at path, in its order, with their
-// aircraft from aircraftDir if they only refer to it, and why those left
-// out were, see flightplan.ParseRoutes; those withheld names, nil for
-// none, are never chosen by position, see Config.Withheld. They are
-// named after their file, but as named tells, nil for none, see
-// Config.Named.
-func load(
-	path, aircraftDir string,
-	withheld func(string, []flightplan.Route) []int,
-	named func(string) string,
-) ([]*loaded, []error, error) {
+// load reads the routes at path in order with their aircraft and the
+// name and alternate, if any, from SimBrief's import record.
+func (r *readRoutes) load(path, aircraftDir, record string) error {
 	b, err := fileio.ReadFileAtMost(path, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
-		return nil, nil, errTooBig
+		return errTooBig
 	}
 
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 
 	plans, skipped, err := flightplan.ParseRoutes(bytes.NewReader(b), os.DirFS(aircraftDir))
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse: %w", err)
+		return fmt.Errorf("parse: %w", err)
 	}
 
-	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	if named != nil {
-		name = cmp.Or(named(path), name)
+	name, held, err := simbrief.RouteInfo(record, path, plans)
+	if err != nil {
+		// Any later route might be the alternate. The primary is
+		// always first, even if some routes could not be parsed.
+		r.recordErr = err
+		plans = plans[:1]
 	}
 
+	name = cmp.Or(name, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 	out := make([]*loaded, 0, len(plans))
-
-	var held []int
-	if withheld != nil {
-		held = withheld(path, plans)
-	}
 
 	// The second of identical routes, and so on, is told apart from the
 	// first by its count.
 	same := map[string]int{}
 
 	for i := range plans {
-		r := loadedOf(name, &plans[i])
-		first := r.ID
+		one := loadedOf(name, &plans[i])
+		first := one.ID
 		same[first]++
-		r.ID = routeID(&r.Route, same[first])
-		r.withheld = slices.Contains(held, r.RouteNumber)
+		one.ID = routeID(&one.Route, same[first])
+		one.withheld = slices.Contains(held, one.RouteNumber)
 
-		out = append(out, r)
+		out = append(out, one)
 	}
 
 	withAlternates(out)
 
-	return out, skipped, nil
+	r.routes, r.skipped = out, skipped
+
+	return nil
 }
 
 // withAlternates lets each of a file's routes know the points of those
@@ -517,4 +517,21 @@ func withAlternates(routes []*loaded) {
 			}
 		}
 	}
+}
+
+// importRecord is the state of the import record for path, empty for an
+// unrelated file. Imports, including older versions' and copies of the
+// pilot's changes, have names beginning with SimBrief.
+func (s *Server) importRecord(path string) file {
+	record := s.cfg.SimBriefRecord
+	if record == "" || !strings.HasPrefix(strings.ToLower(filepath.Base(path)), "simbrief") {
+		return file{}
+	}
+
+	info, err := os.Stat(record)
+	if err != nil {
+		return file{path: record}
+	}
+
+	return file{path: record, size: info.Size(), mod: info.ModTime()}
 }

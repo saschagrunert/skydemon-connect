@@ -19,6 +19,9 @@ const (
 
 // Traffic is another aircraft, as an EFB's traffic display needs it.
 type Traffic struct {
+	// Received is when the sim told this target, zero to use the time
+	// the feed gets it. Aircraft and helicopters arrive separately.
+	Received time.Time
 	// Callsign is shown next to the target; no commas.
 	Callsign  string
 	Lat       float64 // degrees, north positive

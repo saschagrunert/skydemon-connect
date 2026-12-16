@@ -259,11 +259,15 @@ taken.
 
 The alternate is in the file for SkyDemon, and the EFB app counts it,
 e.g. `Route 1 of 2`, but the avionics get only the route itself:
-SkyDemonConnect never hands out the alternate's route by itself, not
-after landing at the destination, nor for a flight started there, so
-nothing done at a route's start happens there for it. It tells the
-alternate by its start and end, as `simbrief-written.json` notes its
-points for the file, so it stays so when you save the file in SkyDemon,
+SkyDemonConnect keeps the alternate out of the avionics even after
+landing at the destination or starting a flight there. It recognises
+the alternate by its start and end in `simbrief-written.json`. If
+another program holds that file open, SkyDemonConnect serves only the
+first route under the file's name and keeps trying to read the record.
+A missing or damaged file leaves the alternate an ordinary route until
+the record is restored. SkyDemonConnect checks for that change even
+if you haven't saved the route again. It still recognises the alternate
+when you save the file in SkyDemon,
 e.g. with your aircraft picked, another payload or the route itself
 changed, also as SkyDemon moves the alternate's points to its own
 positions of them, or with a point added between; the log says so:
@@ -449,22 +453,25 @@ one it begins anew. It imports a plan once it is saved, by these rules:
   `SimBrief.flightplan` is, and the log, the balloon or the card say so,
   e.g.
   `Saved SimBrief's new plan EDDK–EDLN as SimBrief.flightplan. Your changed route is kept as SimBrief (your changes).flightplan.`
-  It replaces an older copy of its own; one you saved since in SkyDemon,
-  or another file of that name, stays, and the copy is numbered,
-  `SimBrief (your changes 2).flightplan` and so on, up to 99; with all
-  99 taken, the oldest of them, by the time it was saved, is replaced.
-  The copy has the time you saved your route from the start, and
-  SkyDemonConnect notes it as its own file, as `SimBrief.flightplan`: so
+  It replaces an older copy of its own. If you edited the copy, another
+  file has that name or the copy is only in the cloud, SkyDemonConnect
+  tries `SimBrief (your changes 2).flightplan` and so on, up to 99.
+  With all 99 taken it replaces the oldest local copy. If no copy
+  is available locally, the import stops. The copy keeps the time you
+  saved your route, capped at two seconds before the import so a clock
+  that's ahead can't make it the newest route.
+  SkyDemonConnect notes the copy as its own file, as `SimBrief.flightplan`: so
   it isn't your newest route, neither for the avionics and the EFB app,
   which get SimBrief's new plan, nor for the next plan, which it doesn't
   hold up, until you save it in SkyDemon. A route another program, e.g.
   SkyDemon, holds open for a moment is read again for about a second, as
-  is `simbrief-written.json`. Where that file is damaged, the route is
-  kept too, as it isn't known whether you changed it. A copy that can't be written, or a changed
-  route or a `simbrief-written.json` that still can't be read, saves
-  nothing, also of an import of yours, warned of as a plan that couldn't
-  be saved, above,
-  e.g.
+  is `simbrief-written.json`. If that file is missing, damaged or has no
+  entry for the route, e.g. after syncing routes to another PC, the route
+  is kept too. Until you close it, SkyDemonConnect remembers the
+  checksum of its last import. It skips the copy if the route still
+  matches, even if it couldn't write the record. If SkyDemonConnect
+  can't write the copy or still can't read the route or the record, it
+  stops the import and warns you, e.g.
   `Couldn't keep your changes, so SimBrief's plan isn't saved: …`, or,
   where Controlled folder access may have blocked it,
   `Couldn't keep your changes.` and how to allow SkyDemonConnect.

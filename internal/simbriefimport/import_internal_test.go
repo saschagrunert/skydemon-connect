@@ -93,7 +93,6 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 		AppDir: app,
 		Routes: func() (string, error) { return routes, nil },
 		Latest: func(context.Context, simbrief.User) (*simbrief.Plan, error) { return latest() },
-		Save:   simbrief.Save,
 		Docs:   func() (string, error) { return docs, nil },
 		Home:   os.UserHomeDir,
 		Served: true,
@@ -851,11 +850,13 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for range 2 {
+	for range 4 {
 		text, isErr := s.now(t.Context())
-		if isErr || text != fmt.Sprintf(savedText, "EDDK–EDLN", "SimBrief.flightplan")+
-			testNoAircraftText+servedText ||
-			!slices.Equal(testutil.Files(t, routes), []string{"SimBrief.flightplan"}) {
+		want := fmt.Sprintf(savedText, testSimBriefPlan().Name(), simbrief.FileName) +
+			testNoAircraftText + servedText
+
+		if isErr || text != want ||
+			!slices.Equal(testutil.Files(t, routes), []string{simbrief.FileName}) {
 			t.Errorf("%q, %v, %v", text, isErr, testutil.Files(t, routes))
 		}
 	}
@@ -875,9 +876,56 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 	}
 
 	text, isErr := s.now(t.Context())
-	if want := " The alternate EDDL is its second route, from EDLN." + unrecordedText +
-		servedText; isErr || !strings.HasSuffix(text, want) {
+	want := " The alternate EDDL is its second route, from EDLN." + unrecordedText + servedText
+
+	if isErr || !strings.HasSuffix(text, want) {
 		t.Errorf("alternate: %q, want …%q", text, want)
+	}
+}
+
+// With no record path the last import is still known until the app
+// exits. Only an edit needs a copy, including one made before startup.
+func TestSimBriefImportNoRecordPath(t *testing.T) {
+	t.Parallel()
+
+	s, dir, _ := testImport(t, testSimBriefName, nil)
+	s.appDir = ""
+
+	err := os.MkdirAll(dir, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(dir, simbrief.FileName)
+	testutil.WriteFile(t, path, "before startup")
+
+	save := func(want string) {
+		t.Helper()
+
+		plan := testSimBriefPlan()
+
+		done, failed := s.save(t.Context(), dir, plan)
+		if failed || done.kept != want {
+			t.Fatalf("kept %q, want %q: %s", done.kept, want, done.text)
+		}
+	}
+
+	save(simbrief.KeptName)
+
+	for range 3 {
+		save("")
+	}
+
+	testutil.WriteFile(t, path, "edited")
+
+	const second = "SimBrief (your changes 2).flightplan"
+
+	save(second)
+	save("")
+
+	if testutil.ReadFile(t, dir, simbrief.KeptName) != "before startup" ||
+		testutil.ReadFile(t, dir, second) != "edited" || len(testutil.Files(t, dir)) != 3 {
+		t.Errorf("copies: %v", testutil.Files(t, dir))
 	}
 }
 
@@ -2233,20 +2281,16 @@ func TestSimBriefImportAlternate(t *testing.T) {
 	// points are as written, but another file's route of them.
 	path := filepath.Join(routes, "SimBrief.flightplan")
 
-	withheld := Withheld(s.appDir)
-	if got := withheld(path, plans); !slices.Equal(got, []int{2}) ||
-		Withheld("") != nil {
-		t.Errorf("withheld %v", got)
+	record := RecordFile(s.appDir)
+
+	name, withheld, err := simbrief.RouteInfo(record, path, plans)
+	if err != nil || name != "SimBrief EDDK-EDLN" || !slices.Equal(withheld, []int{2}) {
+		t.Errorf("name %q, withheld %v, %v", name, withheld, err)
 	}
 
-	if got := withheld(path+".old", plans); got != nil {
-		t.Errorf("another file: withheld %v", got)
-	}
-
-	// Its routes are named after the plan's airports, not the file.
-	if got := Named(s.appDir)(path); got != "SimBrief EDDK-EDLN" ||
-		Named("") != nil || Named(s.appDir)(path+".old") != "" {
-		t.Errorf("named %q", got)
+	name, withheld, err = simbrief.RouteInfo(record, path+".old", plans)
+	if err != nil || name != "" || withheld != nil {
+		t.Errorf("another file: name %q, withheld %v, %v", name, withheld, err)
 	}
 }
 
@@ -2277,7 +2321,7 @@ func TestNewIncomplete(t *testing.T) {
 
 	s, err := New(Config{Log: testutil.Log(t), Served: true})
 	if s != nil || !errors.Is(err, ErrConfig) ||
-		!strings.HasSuffix(err.Error(), ": no Docs, Home, Latest, Routes, Save") {
+		!strings.HasSuffix(err.Error(), ": no Docs, Home, Latest, Routes") {
 		t.Errorf("%v, %v", s, err)
 	}
 }

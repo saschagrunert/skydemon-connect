@@ -105,6 +105,7 @@
       this.setup.on = answer.setup;
       this.because(answer.reason);
       const route = answer.route;
+      this.setup.refreshWaiting(route);
       if (route) {
         this.keptNames(route);
         if (this.firstRoute === null) {
