@@ -43,6 +43,7 @@
         () => this.flight,
         () => this.setup.takeLoads(),
       );
+      this.loader.legs = () => this.tracker.blocks.takeoffs.length;
       this.loadStatus = this.loader.status;
       this.mass = this.loader.mass;
       // files opens VATSIM's form or SimBrief's page: canFile, whether
@@ -177,8 +178,14 @@
       // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, or since the set-up started over after a landing,
       // taxiLanding, see CockpitSetup.landing, and taxiStatus says what
-      // differed, see checkTaxi.
+      // differed, see checkTaxi; taxiOf: what was checked last, see
+      // taxiNow, null before.
       this.taxiChecked = false;
+      /** @type {string | null} */
+      this.taxiOf = null;
+      // pluginLoads: what a route plugin's cockpit set-up last said it
+      // loaded, of the fuel and payload, "" for nothing.
+      this.pluginLoads = "";
       this.taxiLanding = 0;
       this.taxiStatus = sdk.Subject.create("");
       // A route saved before the flight, by its savedAt, is often an old
@@ -190,9 +197,11 @@
       // waiting: the newest route, offered, waits for the aircraft's
       // position, or, start, for the aircraft at its start, or, saved
       // before the flight, for its next save, { first, position, start,
-      // savedBefore }, first as offer had it; null when it doesn't: see
-      // recheck. seen: whether the aircraft has flown in this flight, see
+      // savedBefore, moved }, first as offer had it, moved since a move on
+      // the ground, see decideMoved; null when it doesn't: see recheck.
+      // seen: whether the aircraft has flown in this flight, see
       // flightSeen, which ends a wait for its start.
+      /** @type {{ first: boolean, position?: boolean, start?: boolean, savedBefore?: boolean, moved?: boolean } | null} */
       this.waiting = null;
       this.seen = notFlown();
       // elsewhere is the ID of the newest route as it came while it is no
@@ -254,8 +263,11 @@
       /** @type {Subject<OwnLoads | null>} */
       this.aircraft = sdk.Subject.create(/** @type {OwnLoads | null} */ (null));
       // avionics is the name of the avionics whose route plugin loads the
-      // routes, e.g. the G1000, false without.
+      // routes, e.g. the G1000, false without; pluginHad, the ID of the
+      // last route it had in this flight, null without, see decideMoved.
       this.avionics = false;
+      /** @type {string | null} */
+      this.pluginHad = null;
       // failures counts the requests in a row SkyDemonConnect didn't
       // answer, or answered with an error, see pollFailed; failing is
       // what the page says once it is down, null while it answers.
@@ -290,8 +302,12 @@
       // the ID of the route it is about while it is being made.
       this.offered = null;
       this.offering = null;
-      // said is what the page says of the newest route.
+      // said is what the page says of the newest route; sentSaid, what it
+      // said of sentId as it was sent, and noneSaid, of one that is no
+      // route for this flight, "" without: see sayCounts.
       this.said = "";
+      this.sentSaid = "";
+      this.noneSaid = "";
       // away: no flight runs, or it has only just started.
       this.away = true;
       // facs are the sim's facilities at the newest route's points: see
@@ -619,6 +635,10 @@
         this.movedSetUp = false;
         this.startSetUp = null;
       }
+      // Nor is a move before still decided, in the air.
+      if (flew === true) {
+        this.movePending = false;
+      }
       const p = this.decidedPos;
       if (!p || flew !== false || !onGround() || !positionKnown()) {
         return false;
@@ -778,7 +798,7 @@
      * or didn't load them, as its lines say, the app's own or a route
      * plugin's, or hasn't yet, see setupLater. Not while the app's own is
      * about to or runs, see setupPending, nor once one loaded them, nor
-     * once the app loaded the route's since, see Loader.putIn, nor once
+     * once the app loaded the route's since, see Loader.holds, nor once
      * the aircraft has flown.
      */
     loadNeeded() {
@@ -817,6 +837,10 @@
         const not = lines.find((l) =>
           /^Fuel (?:and payload )?(?:not|only partly) loaded/.test(l),
         );
+        // But loaded since, by Load or again by itself, see resync.
+        if (not && this.loader.holds(route)) {
+          return null;
+        }
         if (not) {
           return not;
         }
@@ -830,8 +854,7 @@
         }
       }
       // Loaded since, by Load or again by itself, see resync.
-      const put = this.loader.putIn;
-      if (put && put.key === loadsKey(route)) {
+      if (this.loader.holds(route)) {
         return null;
       }
       return this.notLoadedText(route);

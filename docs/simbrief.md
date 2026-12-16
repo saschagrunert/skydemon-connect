@@ -321,7 +321,11 @@ plan seen last again.
 It notes the plan seen last, by SimBrief's ID of it, when SimBrief made
 it and a hash of your SimBrief user, in
 `%LOCALAPPDATA%\SkyDemonConnect\simbrief-seen.json`, also of
-an import of yours, and imports a plan once it is saved, by these rules:
+an import of yours. While that file is there but can't be read, e.g. as
+another program has it open, it imports none by itself, which a warning
+balloon, `SimBrief plans not imported`, says once, tries again as after a
+failed request, and adds what it notes meanwhile once it can; a damaged
+one it begins anew. It imports a plan once it is saved, by these rules:
 
 - Only a plan SimBrief made after the plan seen last, at most 12 hours
   ago, is imported, or, planned ahead, e.g. the evening before, one made
@@ -408,7 +412,10 @@ an import of yours, and imports a plan once it is saved, by these rules:
   `SimBrief plan not imported`, says why once for the plan,
   `Couldn't save the plan to SkyDemon's Routes folder: …`, until it is
   saved, imported otherwise, e.g. from the tray, or the SimBrief user
-  changes or is removed. Without the Routes folder, e.g. before you
+  changes or is removed. So is one found while `simbrief-written.json`
+  is there but can't be read, e.g. as another program has it open, as
+  SkyDemonConnect can't tell then whether you changed
+  `SimBrief.flightplan`. Without the Routes folder, e.g. before you
   saved a route in SkyDemon, a new plan is tried again at each look,
   without waiting longer and without a balloon: the log says so once,
   and **Check SimBrief now** says how to make the folder.
@@ -451,9 +458,12 @@ an import of yours, and imports a plan once it is saved, by these rules:
   it isn't your newest route, neither for the avionics and the EFB app,
   which get SimBrief's new plan, nor for the next plan, which it doesn't
   hold up, until you save it in SkyDemon. A route another program, e.g.
-  SkyDemon, holds open for a moment is read again for about a second. A
-  copy that can't be written, or a changed route that still can't be
-  read, saves nothing, warned of as a plan that couldn't be saved, above,
+  SkyDemon, holds open for a moment is read again for about a second, as
+  is `simbrief-written.json`. Where that file is damaged, the route is
+  kept too, as it isn't known whether you changed it. A copy that can't be written, or a changed
+  route or a `simbrief-written.json` that still can't be read, saves
+  nothing, also of an import of yours, warned of as a plan that couldn't
+  be saved, above,
   e.g.
   `Couldn't keep your changes, so SimBrief's plan isn't saved: …`, or,
   where Controlled folder access may have blocked it,

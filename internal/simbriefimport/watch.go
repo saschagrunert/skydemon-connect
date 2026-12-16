@@ -106,6 +106,10 @@ const simbriefKey = "simbrief"
 // imported, which autoDone tells.
 const (
 	CheckTitle = "SimBrief checked"
+	// unreadText is of the plan seen last and the routes sent that can't
+	// be read now, see lookNow: also a warning's, see tellUnread.
+	unreadText = "SimBrief's new plans aren't imported by themselves now: " + simbriefSeenFile +
+		", which notes those seen, can't be read. SkyDemonConnect tries again; its log says why."
 	// seenText is of the latest plan, see simbrief.Plan.Name, and its
 	// age, see ageText, looked at before.
 	seenText = "No new SimBrief plan: your latest, %s, made %s, was looked at before."
@@ -220,7 +224,10 @@ func (s *Import) autoImport(
 // lookAt: also without a plan seen before, as at the first start, and
 // after the SimBrief user changed, see lastSeenOf. The plan seen last
 // again is logged not at all. A plan that waits, see importNew, gives way
-// to another latest.
+// to another latest. While the plan seen last and the routes sent can't
+// be read, see seenPlans.load, it looks for none, as it can't tell a plan
+// made of the pilot's route from a new one, see fromRoute: tried again as
+// a look that failed.
 func (s *Import) lookNow(ctx context.Context) looked {
 	u, _, err := User(s.appDir)
 	if err != nil {
@@ -230,6 +237,12 @@ func (s *Import) lookNow(ctx context.Context) looked {
 	}
 
 	s.forgetOthers(u.Key())
+
+	if !s.seen.load(s.appDir, s.log) {
+		s.tellUnread(ctx)
+
+		return looked{outcome: autoFailed, text: unreadText, warn: true}
+	}
 
 	plan, err := s.latest(ctx, u)
 
@@ -327,6 +340,21 @@ func (s *Import) tellRefused(ctx context.Context, u simbrief.User, err error) {
 	s.tell(&Notice{
 		Key: simbriefKey, Title: refusedTitle, Text: text, Warning: true,
 		Stale: func() bool { return !s.refusing(key) },
+	})
+}
+
+// tellUnread tells, in a warning, once until they can be, that the plan
+// seen last and the routes sent can't be read, so that no plan is
+// imported by itself, see lookNow. A look Check SimBrief now asked for,
+// see askedFor, tells it by its reply.
+func (s *Import) tellUnread(ctx context.Context) {
+	if askedFor(ctx) || !s.seen.tell() {
+		return
+	}
+
+	s.tell(&Notice{
+		Key: simbriefKey, Title: refusedTitle, Text: unreadText, Warning: true,
+		Stale: func() bool { return s.seen.isRead() },
 	})
 }
 
@@ -553,7 +581,8 @@ func (s *Import) lookAt(
 // lookAtNew is lookAt of plan, of u, new by its own times, made at made,
 // see madeAt: left in SimBrief, see leaveOwn, or imported, see
 // importNew, unless older than the pilot's newest route, which it
-// reports, see notNew, or SkyDemon's Routes folder isn't there. It
+// reports, see notNew, or SkyDemon's Routes folder isn't there, or the
+// import's record can't be read now, see simbrief.ErrRecord. It
 // returns what Check SimBrief now tells of it, and whether the plan
 // couldn't be saved, see lookAt.
 func (s *Import) lookAtNew(
@@ -571,14 +600,16 @@ func (s *Import) lookAtNew(
 	seen := seenOf(plan, u)
 	dir, newest, err := s.newestRoute()
 
-	s.mu.Lock()
-	logged := s.noRoutes != nil && *s.noRoutes == seen
-	s.noRoutes = nil
+	if errors.Is(err, simbrief.ErrRecord) {
+		// Not known which routes are the pilot's, nor whether they changed
+		// simbrief.FileName: tried again, as a plan that couldn't be saved.
+		done := saved{text: s.keptFailedText(err, dir), err: err}
+		s.saveFailed(ctx, plan, seen, done)
 
-	if err != nil {
-		s.noRoutes = &seen
+		return done.text, true, ""
 	}
-	s.mu.Unlock()
+
+	logged := s.noRoutesNoted(seen, err)
 
 	switch {
 	case err != nil && !logged:
@@ -593,6 +624,23 @@ func (s *Import) lookAtNew(
 	}
 
 	return fmt.Sprintf(noRoutesText, plan.Name(), prose.FullStop(err)), false, ""
+}
+
+// noRoutesNoted notes whether the plan seen as seen isn't imported for
+// want of SkyDemon's Routes folder, err, nil for there, and reports
+// whether it was noted so before, and logged.
+func (s *Import) noRoutesNoted(seen seenPlan, err error) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	logged := s.noRoutes != nil && *s.noRoutes == seen
+	s.noRoutes = nil
+
+	if err != nil {
+		s.noRoutes = &seen
+	}
+
+	return logged
 }
 
 // fromRoute is the route Plan in SimBrief sent, see sentRoute, the
@@ -1083,11 +1131,23 @@ func (s *Import) keepChanges(dir string) (string, error) {
 // alone, which says how to allow the app, within what a balloon holds;
 // the log has the error.
 func (s *Import) keptFailedText(err error, dir string) string {
-	if hint := userfolders.BlockedText(err, dir, s.docs); hint != "" {
+	if hint := s.blockedText(err, dir); hint != "" {
 		return keptFailedText + "." + hint
 	}
 
 	return keptFailedText + notSavedText + prose.FullStop(err)
+}
+
+// blockedText is userfolders.BlockedText of err, of a read or a write in
+// SkyDemon's routes folder dir: none of simbrief.ErrRecord, whose file
+// isn't there, but in the app's folder, which Controlled folder access
+// leaves alone.
+func (s *Import) blockedText(err error, dir string) string {
+	if errors.Is(err, simbrief.ErrRecord) {
+		return ""
+	}
+
+	return userfolders.BlockedText(err, dir, s.docs)
 }
 
 // saveFailed logs, and tells in a warning, that plan, seen as seen,

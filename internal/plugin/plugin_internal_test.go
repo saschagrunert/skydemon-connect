@@ -684,6 +684,25 @@ func TestInstallWithoutMSFS(t *testing.T) {
 	}
 }
 
+// A UserCfg.opt that can't be read now isn't one without a Community
+// folder: the plugin may well be there, and isn't told as missing.
+func TestInstallSettingsHeld(t *testing.T) {
+	t.Parallel()
+
+	held := t.TempDir()
+	cfg := filepath.Join(held, userCfg)
+	testutil.WriteFile(t, cfg, "Version 66\n")
+
+	letGo := testutil.Hold(t, cfg)
+	defer letGo()
+
+	results := Install([]string{held, t.TempDir()}, "v1.0.0", testToken, true, nil)
+	if results[0].Err == nil || results[0].Missing || results[1].Err == nil ||
+		!results[1].Missing || Summarize(results).Missing {
+		t.Errorf("results %+v", results)
+	}
+}
+
 func TestFileTime(t *testing.T) {
 	t.Parallel()
 

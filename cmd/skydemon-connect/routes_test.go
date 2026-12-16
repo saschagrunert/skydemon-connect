@@ -1710,10 +1710,92 @@ func TestRouteProblems(t *testing.T) {
 
 	for _, problem := range []routeProblem{
 		problemToken, problemRefused, problemPort, problemBehindLink, problemServe,
+		problemNotInstalled,
 	} {
 		if problem.text() == "" || len(problem.line()) > tray.MaxMenuLine ||
 			len(problem.text()) >= tray.MaxBalloon {
 			t.Errorf("problem %d: %q, %q", problem, problem.text(), problem.line())
+		}
+	}
+}
+
+// A plugin that couldn't be installed, or that isn't SkyDemonConnect's, is
+// listed in the tray's menu while it lasts; one that failed is also told,
+// once, and no update said to have failed. Installed later, it is over.
+func TestPluginNotInstalledTold(t *testing.T) {
+	t.Parallel()
+
+	noCommunity := func(t *testing.T) (exexml.Installs, string) {
+		t.Helper()
+
+		installs, community := withoutPlugin(t)
+
+		err := os.Remove(community)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return installs, community
+	}
+
+	for _, tc := range []struct {
+		name     string
+		installs func(t *testing.T) (exexml.Installs, string)
+		problem  routeProblem
+		text     string
+		blocks   bool
+	}{
+		{
+			"no MSFS", func(*testing.T) (exexml.Installs, string) { return nil, "" },
+			problemNoMSFS, "", true,
+		},
+		{"no Community folder", noCommunity, problemNotInstalled, pluginNotInstalledText, true},
+		{"another package", func(t *testing.T) (exexml.Installs, string) {
+			t.Helper()
+
+			installs, community := withoutPlugin(t)
+
+			err := os.Mkdir(filepath.Join(community, plugin.Name), 0o700)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			testutil.WriteFile(t, filepath.Join(community, plugin.Name, "manifest.json"),
+				`{"title":"mine"}`)
+
+			return installs, community
+		}, problemForeign, "", false},
+	} {
+		installs, community := tc.installs(t)
+		links := testLinks(t, nil)
+		upkeep := newUpkeep(testEnv(installs, notRunning), links, testutil.Log(t))
+		upkeep.Start()
+
+		if got := links.problems.lines(); !slices.Equal(got, []string{tc.problem.line()}) ||
+			len(tc.problem.line()) > tray.MaxMenuLine || told(links.problems) != tc.text ||
+			links.problems.blocking() != tc.blocks {
+			t.Errorf("%s: lines %q, blocking %v", tc.name, got, links.problems.blocking())
+		}
+
+		upkeep.OnGaveUp()
+
+		if n := takeNotice(links.notices); (n == nil) != (tc.problem == problemNotInstalled) {
+			t.Errorf("%s: given up, told %+v", tc.name, n)
+		}
+
+		if tc.problem != problemNotInstalled {
+			continue
+		}
+
+		err := os.Mkdir(community, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		upkeep.Install(true)
+
+		if got := links.problems.lines(); len(got) > 0 || links.problems.blocking() {
+			t.Errorf("%s, installed later: lines %q", tc.name, got)
 		}
 	}
 }
@@ -2139,7 +2221,8 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 	// get them.
 	links.notices = newNoticeHub(func() bool { return true }, l)
 	notices := noticesOf(&links)
-	env := testEnv(nil, notRunning)
+	installs, _ := withoutPlugin(t)
+	env := testEnv(installs, notRunning)
 	env.documents = func() (string, error) { return "", errNoDocuments }
 	addrs := listenedOn(&env)
 

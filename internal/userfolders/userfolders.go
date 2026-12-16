@@ -151,6 +151,25 @@ func ReadAppFileAtMost(path string, limit int64) (string, error) {
 	return charset.DecodeText(b), nil
 }
 
+// ReadAppFileWhileInUse is ReadAppFileAtMost of a file another program
+// may have open for a moment, e.g. a virus scanner as Windows starts,
+// where a read that fails counts for long: tried again for about a
+// second, see fileio.WhileInUse. A file that isn't there, or that may not
+// be read, is the error at once.
+func ReadAppFileWhileInUse(path string, limit int64) (string, error) {
+	var text string
+
+	err := fileio.WhileInUse(func() error {
+		var err error
+
+		text, err = ReadAppFileAtMost(path, limit)
+
+		return err
+	})
+
+	return text, err
+}
+
 // FirstLine is the first line of text that isn't blank, trimmed, "" for
 // none: a file's, such as the openAIP key's, which a note may follow, and
 // a blank line may start, as written in Notepad.

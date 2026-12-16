@@ -59,6 +59,10 @@ The EFB app in flight, see [The EFB app](docs/efb.md#the-efb-app).
 Which simulators, SkyDemon devices and aircraft work: see
 [Questions](#questions).
 
+These pages are of the newest code, which may do more than the latest
+release: for the pages of that version, follow the links on
+[its page](https://github.com/saschagrunert/skydemon-connect/releases/latest).
+
 - [Install](#install), with more in [docs/install.md](docs/install.md)
 - [Your first route](#your-first-route)
 - [Tablets and phones](#tablets-and-phones)

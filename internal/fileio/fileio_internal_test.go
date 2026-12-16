@@ -567,3 +567,41 @@ func TestIsTemp(t *testing.T) {
 		}
 	}
 }
+
+// WhileInUse returns at once what isn't of a file in use: none, a file
+// not there and one that may not be read, so that they hold up no start.
+func TestIsFile(t *testing.T) {
+	t.Parallel()
+
+	for mode, want := range map[fs.FileMode]bool{
+		0o600:                         true,
+		fs.ModeIrregular | 0o600:      true,
+		fs.ModeSymlink:                false,
+		fs.ModeDir | 0o700:            false,
+		fs.ModeDir | fs.ModeIrregular: false,
+		fs.ModeNamedPipe:              false,
+		fs.ModeSocket:                 false,
+		fs.ModeDevice:                 false,
+	} {
+		if got := IsFile(mode); got != want {
+			t.Errorf("%s: %v", mode, got)
+		}
+	}
+}
+
+func TestWhileInUse(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range []error{nil, fs.ErrNotExist, fs.ErrPermission} {
+		calls := 0
+
+		err := WhileInUse(func() error {
+			calls++
+
+			return want
+		})
+		if !errors.Is(err, want) || calls != 1 {
+			t.Errorf("%v: %v, %d calls", want, err, calls)
+		}
+	}
+}

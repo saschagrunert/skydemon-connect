@@ -97,6 +97,8 @@ function app(values, globals, token) {
       "publishedChannel",
       "routeNameOf",
       "headingFor",
+      "airportFrequencies",
+      "frequencyList",
       "toLeg",
       "noTimes",
       "STYLE",

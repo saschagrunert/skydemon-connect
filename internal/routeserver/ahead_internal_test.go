@@ -271,3 +271,188 @@ func TestAheadPassedStaysOlder(t *testing.T) {
 		}
 	}
 }
+
+// A route saved before a start that found the PC's clock behind, dated
+// ahead by it, counts as saved at that start once the clock is set right:
+// newer than the routes of before, also after the next start, but older
+// than one saved since, also while the clock was behind. One dated ahead
+// also by the clock set right, of another PC, stays older than any, also
+// once its date passed.
+func TestAheadClockSetForward(t *testing.T) {
+	t.Parallel()
+
+	dir, kept := t.TempDir(), filepath.Join(t.TempDir(), "ahead.json")
+	right := time.Now().Truncate(time.Second)
+	behind := right.Add(-time.Hour)
+
+	dated := func(name string, mod time.Time) {
+		testutil.WriteFileAt(t, filepath.Join(dir, name+".flightplan"), "x", mod)
+	}
+
+	dated("before", right.Add(-48*time.Hour))
+	dated("mine", right.Add(-10*time.Minute))
+	dated("other PC's", right.Add(3*time.Hour))
+
+	l, out := testutil.Logger()
+	s := New(&Config{Log: l, AheadFile: kept})
+
+	var elapsed time.Duration
+
+	look := func(s *Server, now time.Time, want string) {
+		t.Helper()
+
+		s.ahead.passed = func(time.Time, time.Time) time.Duration { return elapsed }
+		was := s.ahead
+
+		f, err := newest(dir, &s.ahead, now)
+		s.logAhead(f, was)
+		s.keepAhead(was)
+
+		if err != nil || filepath.Base(f.path) != want+".flightplan" {
+			t.Errorf("at %s: %+v, %v, want %s", now.Sub(right), f, err, want)
+		}
+	}
+
+	// Found as it starts: not known when it came.
+	look(s, behind, "before")
+
+	elapsed = 5 * time.Minute
+
+	look(s, behind.Add(elapsed), "before")
+
+	// Set right.
+	look(s, right.Add(elapsed), "mine")
+
+	if !strings.Contains(out.String(), "mine.flightplan isn't dated ahead any more") {
+		t.Errorf("log:\n%s", out)
+	}
+
+	elapsed = 4 * time.Hour
+
+	look(s, right.Add(elapsed), "mine")
+	look(New(&Config{Log: l, AheadFile: kept}), right.Add(24*time.Hour), "mine")
+
+	dated("since", behind.Add(time.Minute))
+	look(s, right.Add(elapsed), "since")
+}
+
+// A PC whose clock begins at the same wrong date at each start: a route
+// found ahead at the first one, no longer once the clock was set right,
+// isn't the newest at the next, over one saved since, by its time then.
+func TestAheadClockWrongEachStart(t *testing.T) {
+	t.Parallel()
+
+	dir, kept := t.TempDir(), filepath.Join(t.TempDir(), "ahead.json")
+	right := time.Now().Truncate(time.Second)
+	wrong := right.AddDate(-5, 0, 0)
+
+	var elapsed time.Duration
+
+	start := func(now time.Time) func(now time.Time) string {
+		s := New(&Config{Log: testutil.Log(t), AheadFile: kept})
+		s.ahead.passed = func(time.Time, time.Time) time.Duration { return elapsed }
+
+		look := func(now time.Time) string {
+			was := s.ahead
+
+			f, err := newest(dir, &s.ahead, now)
+			if err != nil {
+				t.Error(err)
+			}
+
+			s.keepAhead(was)
+
+			return filepath.Base(f.path)
+		}
+
+		elapsed = 0
+
+		look(now)
+
+		elapsed = time.Minute
+
+		return look
+	}
+
+	testutil.WriteFileAt(t, filepath.Join(dir, "old.flightplan"), "x", right.Add(-2*time.Hour))
+
+	if got := start(wrong.Add(10 * time.Minute))(right); got != "old.flightplan" {
+		t.Errorf("first start: %s", got)
+	}
+
+	testutil.WriteFileAt(t, filepath.Join(dir, "new.flightplan"), "x", right.Add(-time.Hour))
+
+	if got := start(wrong.Add(5 * time.Minute))(right); got != "new.flightplan" {
+		t.Errorf("second start: %s", got)
+	}
+
+	if got := start(right)(right); got != "new.flightplan" {
+		t.Errorf("third start: %s", got)
+	}
+}
+
+// Started again while the clock is still behind, a route found ahead by
+// the start before settles all the same once the clock is set right; one
+// dated ahead also by then doesn't, also once its date passed.
+func TestAheadRestartedBehind(t *testing.T) {
+	t.Parallel()
+
+	dir, kept := t.TempDir(), filepath.Join(t.TempDir(), "ahead.json")
+	right := time.Now().Truncate(time.Second)
+	behind := right.Add(-time.Hour)
+
+	for name, mod := range map[string]time.Time{
+		"before": right.Add(-48 * time.Hour), "mine": right.Add(-10 * time.Minute),
+		"other PC's": right.Add(3 * time.Hour),
+	} {
+		testutil.WriteFileAt(t, filepath.Join(dir, name+".flightplan"), "x", mod)
+	}
+
+	var elapsed time.Duration
+
+	start := func() *Server {
+		s := New(&Config{Log: testutil.Log(t), AheadFile: kept})
+		s.ahead.passed = func(time.Time, time.Time) time.Duration { return elapsed }
+
+		return s
+	}
+
+	look := func(s *Server, now time.Time, want string) {
+		t.Helper()
+
+		was := s.ahead
+
+		f, err := newest(dir, &s.ahead, now)
+		if err != nil || filepath.Base(f.path) != want+".flightplan" {
+			t.Errorf("at %s: %+v, %v, want %s", now.Sub(right), f, err, want)
+		}
+
+		s.keepAhead(was)
+	}
+
+	look(start(), behind, "before")
+
+	again := start()
+	look(again, behind.Add(time.Minute), "before")
+
+	elapsed = time.Minute
+
+	look(again, right.Add(elapsed), "mine")
+	look(start(), right.Add(24*time.Hour), "mine")
+}
+
+// Without the clock set, a file dated ahead that a start's first look
+// found isn't known for long, by the monotonic clock of time.Now.
+func TestAheadSettled(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	a := &ahead{passed: passed}
+	was := seenAhead{mod: now.Add(time.Hour), found: now, size: 1}
+
+	for _, d := range []time.Duration{time.Minute, 2 * time.Hour} {
+		if got := a.settled(was, now.Add(d)); !got.seen.IsZero() {
+			t.Errorf("after %s: %+v", d, got)
+		}
+	}
+}

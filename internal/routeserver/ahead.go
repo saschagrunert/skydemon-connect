@@ -30,18 +30,61 @@ const (
 // until the clock got there, also over the routes saved after it. One
 // found by the first look of a start without a record counts as older
 // than any other route, as when it came isn't known: it may have come
-// days ago, while SkyDemonConnect didn't run. looked is set once a look
-// ended. Only the look running uses it, see lookNow.
+// days ago, while SkyDemonConnect didn't run: unless the PC's clock was
+// behind then, and is set right while it runs, see settled. looked is set
+// once a look ended. Only the look running uses it, see lookNow.
 type ahead struct {
 	files  map[string]seenAhead
 	looked bool
+	// passed is how long after then now is, by the clock that setting the
+	// PC's doesn't change, see passed: a test's.
+	passed func(then, now time.Time) time.Duration
 }
 
 // seenAhead is a file of ahead: its size and modification time, and when
-// it was first seen, the zero time for not known.
+// it was first seen, the zero time for not known. found is when this
+// start's first look found one not known ahead, also one a start before
+// found, the zero time for others: it isn't kept in Config's AheadFile, as
+// without this start's monotonic clock it tells nothing, see settled.
+// settled is whether it isn't ahead any more, see there: nor is it kept.
 type seenAhead struct {
-	mod, seen time.Time
-	size      int64
+	mod, seen, found time.Time
+	size             int64
+	settled          bool
+}
+
+// passed is how long after then now is, both of time.Now: by its
+// monotonic clock, which setting the PC's clock doesn't change. On
+// Windows it goes on while the PC sleeps.
+func passed(then, now time.Time) time.Duration { return now.Sub(then) }
+
+// settled is was, a file of a at now, whose first sight wasn't known,
+// known after all where the PC's clock was behind at it and was set
+// forward since, e.g. by Windows' time sync minutes after a start that
+// found the hardware clock hours behind, as Linux beside Windows leaves
+// it: found, by the clock as it is now, the file wasn't dated ahead, so
+// it isn't one of a PC whose clock is, but was saved before the start.
+// It counts as saved when found, by the clock as it was then: newer than
+// the routes of before, and older than those saved since, also than one
+// saved while the clock was still behind. Only until SkyDemonConnect
+// ends: at the next start its date tells, as any file's, rather than a
+// time of the clock that was behind, which says nothing beside another
+// start's, e.g. of a PC whose clock begins at the same date each time.
+// One dated ahead also by the clock set right stays not known.
+// One a start before found, still ahead at this start's first look, e.g. as
+// the clock is still behind, counts as found at it.
+func (a *ahead) settled(was seenAhead, now time.Time) seenAhead {
+	if !a.looked && was.seen.IsZero() && was.mod.After(now) {
+		was.found = now
+	}
+
+	if was.found.IsZero() || a.passed == nil || was.mod.After(now.Add(-a.passed(was.found, now))) {
+		return was
+	}
+
+	was.seen, was.found, was.settled = was.found, time.Time{}, true
+
+	return was
 }
 
 // aheadTolerance is how far ahead of the PC's clock a file counts as
@@ -53,7 +96,8 @@ const aheadTolerance = 2 * time.Minute
 // of the look before, tells: its modification time, unless after now.
 // One seen ahead before with the same size and time counts as saved when
 // it was first seen, or, not known when, as the zero time, also once its
-// date passed, which would make it the newest over a route saved since.
+// date passed, which would make it the newest over a route saved since,
+// but see settled.
 // One newly ahead counts as saved now, at a start's first look only if
 // within aheadTolerance, else as the zero time; once seen, a later look
 // takes that, not its own now, which would keep it the newest over a
@@ -67,6 +111,7 @@ func (a *ahead) savedAt(f file, now time.Time, seen map[string]seenAhead) time.T
 	case !f.mod.After(now) && !ok:
 		return f.mod
 	case ok:
+		was = a.settled(was, now)
 		seen[f.path] = was
 
 		return was.seen
@@ -76,20 +121,21 @@ func (a *ahead) savedAt(f file, now time.Time, seen map[string]seenAhead) time.T
 		return now
 	}
 
-	first := now
+	first := seenAhead{mod: f.mod, seen: now, size: f.size}
 	if !a.looked {
-		first = time.Time{}
+		first.seen, first.found = time.Time{}, now
 	}
 
-	seen[f.path] = seenAhead{mod: f.mod, seen: first, size: f.size}
+	seen[f.path] = first
 
-	return first
+	return first.seen
 }
 
 // sameAhead reports whether a and b are the same file, seen at the same
 // time.
 func sameAhead(a, b seenAhead) bool {
-	return a.mod.Equal(b.mod) && a.seen.Equal(b.seen) && a.size == b.size
+	return a.mod.Equal(b.mod) && a.seen.Equal(b.seen) && a.size == b.size &&
+		a.settled == b.settled
 }
 
 // keep takes seen as the files ahead now, from a look that ended, with
@@ -125,13 +171,18 @@ func savedAtMilli(saved time.Time) int64 {
 
 // logAhead logs, once, that f, the newest file, is dated ahead of the
 // PC's clock, as the files ahead of the look before, was, didn't hold it
-// so.
+// so; or that it isn't any more, see settled.
 func (s *Server) logAhead(f file, was ahead) {
 	if f.saved.Equal(f.mod) {
 		return
 	}
 
 	if before, ok := was.files[f.path]; ok && before.mod.Equal(f.mod) && before.size == f.size {
+		if before.seen.IsZero() && !f.saved.IsZero() {
+			s.log.Printf("route: %s isn't dated ahead any more, as this PC's clock was set "+
+				"forward: it counts as saved as SkyDemonConnect started", f.path)
+		}
+
 		return
 	}
 
@@ -213,21 +264,24 @@ func keptFirst(a, b time.Time) int {
 // keepAhead writes the files ahead to Config's AheadFile, at most
 // maxAhead of them, if they changed since was; a failed write is logged.
 // Those first seen at a time not known are kept first, see keptFirst:
-// one left out would count as saved on its date again.
+// one left out would count as saved on its date again, as those settled
+// are to.
 func (s *Server) keepAhead(was ahead) {
 	if s.cfg.AheadFile == "" || maps.EqualFunc(was.files, s.ahead.files, sameAhead) {
 		return
 	}
 
-	paths := slices.SortedFunc(maps.Keys(s.ahead.files), func(a, b string) int {
-		return cmp.Or(keptFirst(s.ahead.files[a].seen, s.ahead.files[b].seen),
-			strings.Compare(a, b))
+	files := maps.Clone(s.ahead.files)
+	maps.DeleteFunc(files, func(_ string, f seenAhead) bool { return f.settled })
+
+	paths := slices.SortedFunc(maps.Keys(files), func(a, b string) int {
+		return cmp.Or(keptFirst(files[a].seen, files[b].seen), strings.Compare(a, b))
 	})
 
 	records := make([]aheadRecord, 0, min(len(paths), maxAhead))
 
 	for _, path := range paths[:min(len(paths), maxAhead)] {
-		f := s.ahead.files[path]
+		f := files[path]
 
 		seen := int64(0)
 		if !f.seen.IsZero() {

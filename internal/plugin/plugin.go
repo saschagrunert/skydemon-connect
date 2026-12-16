@@ -115,6 +115,12 @@ type Result struct {
 	// again doesn't change it; a copy run without administrator rights
 	// installs it.
 	Refused error
+	// Missing is whether there is none of the plugin there after Err:
+	// MSFS's settings name no Community folder, or a first install in it
+	// failed, so that MSFS runs no plugin, not even an older one. Not of
+	// one refused, nor where the settings can't be read: the plugin may
+	// well be there.
+	Missing bool
 }
 
 // Owners tells of a path whether it is a link, e.g. a junction, and who
@@ -162,6 +168,8 @@ func Install(userDirs []string, version, token string, replace bool, owners *Own
 
 	for _, dir := range userDirs {
 		community, err := communityFolder(dir)
+		missing := noCommunity(err)
+
 		if err == nil {
 			err = filesErr
 		}
@@ -169,6 +177,7 @@ func Install(userDirs []string, version, token string, replace bool, owners *Own
 		if err != nil {
 			out = append(out, Result{
 				Community: "", Err: err, Changed: false, Outdated: false, Foreign: false,
+				Refused: nil, Missing: missing,
 			})
 
 			continue
@@ -176,10 +185,19 @@ func Install(userDirs []string, version, token string, replace bool, owners *Own
 
 		r := installInto(community, content, version, token, replace, owners)
 		r.Community = community
+		r.Missing = r.Err != nil && r.Refused == nil && noneIn(community)
 		out = append(out, r)
 	}
 
 	return out
+}
+
+// noneIn reports whether community, or it, isn't there, so that it holds no
+// package of the plugin's name.
+func noneIn(community string) bool {
+	_, err := os.Lstat(filepath.Join(community, Name))
+
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // ID identifies the package's files: the plugin sends the ID of the one MSFS
@@ -193,10 +211,44 @@ func ID() string {
 	return id
 }
 
+// noCommunity reports whether err, of communityFolder, is of settings
+// that name no Community folder, rather than of ones that can't be read.
+func noCommunity(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoPackagesPath) ||
+		errors.Is(err, errNotAbsolute)
+}
+
+// cfgAgain is how long after a UserCfg.opt without its path it is read
+// again, see communityFolder.
+const cfgAgain = 300 * time.Millisecond
+
 // communityFolder is the Community folder below the packages folder that
-// the UserCfg.opt in dir names.
+// the UserCfg.opt in dir names. One another program has open is tried
+// again for about a second, see fileio.WhileInUse, and one that names
+// none once more: MSFS, which may have started SkyDemonConnect just now,
+// may be writing it.
 func communityFolder(dir string) (string, error) {
-	f, err := os.Open(filepath.Join(dir, userCfg))
+	community, err := readCommunity(dir)
+	if errors.Is(err, errNoPackagesPath) {
+		time.Sleep(cfgAgain)
+
+		community, err = readCommunity(dir)
+	}
+
+	return community, err
+}
+
+// readCommunity is communityFolder, without reading it once more.
+func readCommunity(dir string) (string, error) {
+	var f *os.File
+
+	err := fileio.WhileInUse(func() error {
+		var err error
+
+		f, err = os.Open(filepath.Join(dir, userCfg))
+
+		return err
+	})
 	if err != nil {
 		return "", fmt.Errorf("MSFS's settings: %w", err)
 	}

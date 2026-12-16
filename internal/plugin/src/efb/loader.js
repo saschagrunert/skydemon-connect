@@ -34,14 +34,39 @@
       // loading is the load running, until its read back ended, null
       // without. putIn is what the app last put into the aircraft in
       // this flight, all of it, by Load, a load again or the cockpit
-      // set-up, { key }, the route's fuel and payload, see loadsKey: null
-      // for nothing, see Sender.resync and loadNeeded.
+      // set-up, { key, leg }, the route's fuel and payload, see loadsKey,
+      // and the leg, see legs: null for nothing, see Sender.resync and
+      // holds. runs counts the loads that ended.
       /** @type {Promise<unknown> | null} */
       this.loading = null;
-      /** @type {{ key: string } | null} */
+      /** @type {{ key: string, leg: number } | null} */
       this.putIn = null;
+      /** @type {number} */
+      this.runs = 0;
+      // legs is how many legs the aircraft has flown in this flight.
+      /** @type {() => number} */
+      this.legs = () => 0;
       // again: the load running is a load again, see loadAgain.
       this.again = false;
+    }
+
+    /**
+     * Notes that the aircraft took all of route's fuel and payload, see
+     * putIn.
+     * @param {ServerRoute} route
+     */
+    tookAll(route) {
+      this.putIn = { key: loadsKey(route), leg: this.legs() };
+    }
+
+    /**
+     * Whether the app put route's fuel and payload in last, see putIn,
+     * since the aircraft last took off: not for a leg before.
+     * @param {ServerRoute} route
+     */
+    holds(route) {
+      const put = this.putIn;
+      return !!put && put.key === loadsKey(route) && put.leg === this.legs();
     }
 
     /**
@@ -103,7 +128,7 @@
         const name = this.nameOf(route);
         this.say(loaded.text, true);
         if (loaded.ok) {
-          this.putIn = { key: loadsKey(route) };
+          this.tookAll(route);
         }
         this.notify(
           loaded.ok
@@ -124,6 +149,7 @@
         this.notify("Fuel and payload not loaded (" + why + ")", "error");
       } finally {
         if (sent && this.flight() === flight) {
+          this.runs++;
           this.took();
         }
       }
@@ -161,7 +187,7 @@
           loaded.parts.join("; ");
         this.say(text, true);
         if (loaded.ok) {
-          this.putIn = { key: loadsKey(route) };
+          this.tookAll(route);
         }
         console[loaded.ok ? "log" : "error"]("[SkyDemonConnect] " + text);
         this.notify(
@@ -191,6 +217,7 @@
       });
       const done = () => {
         if (sent && this.flight() === flight) {
+          this.runs++;
           this.took();
         }
         this.loading = null;

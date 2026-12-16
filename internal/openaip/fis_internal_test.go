@@ -705,6 +705,8 @@ func TestListTooBig(t *testing.T) {
 		return true
 	}}
 	c, _ := testClient(t, big)
+	// 16 MiB take a busy PC longer than testClient's second.
+	c.http.Timeout = time.Minute
 
 	_, err := c.List(t.Context(), Airspaces, testCountry)
 	if !errors.Is(err, errPageTooBig) || heldBackAfter(err) != heldBackFor ||

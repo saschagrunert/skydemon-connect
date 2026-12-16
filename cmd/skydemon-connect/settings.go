@@ -160,13 +160,14 @@ func withSettings(c *config, values map[string]string) config {
 
 // readSettings reads the settings file in dir, none if it isn't there,
 // and returns its values and what is wrong with its lines, for the log, or
-// why it couldn't be read.
+// why it couldn't be read: one another program has open is tried again for
+// about a second, as a start would go without any setting until the next.
 func readSettings(dir string) (map[string]string, []string, error) {
 	if dir == "" {
 		return nil, nil, nil
 	}
 
-	text, err := userfolders.ReadAppFileAtMost(
+	text, err := userfolders.ReadAppFileWhileInUse(
 		filepath.Join(dir, settingsfile.Name),
 		maxSettingsFile,
 	)

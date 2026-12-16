@@ -595,6 +595,30 @@ test("headingFor: into the wind, none too slow or too windy", () => {
   assert.equal(headingFor(90, { dir: 180, kt: 120 }, 100, p), null);
 });
 
+test("the live log's times and the headings from 30 kt on, not below", () => {
+  const { headingFor } = app();
+  const p = { lat: 0, lon: 0 };
+  assert.equal(headingFor(90, { dir: 90, kt: 5 }, 29.9, p), null);
+  assert.equal(headingFor(90, { dir: 90, kt: 5 }, 30, p).deg, 90);
+
+  const { t } = tracker({ zulu: 0, gs: 30, running: true, lat: 50 });
+  const route = {
+    points: [
+      { lat: 50, lon: 7 },
+      { lat: 50, lon: 9 },
+    ],
+  };
+  t.legIndex = 1;
+  t.flow = 8;
+  assert.deepEqual(plain(t.ahead(route, 0, 29.9, 40)[1]), {
+    ete: null,
+    eta: null,
+    fuel: null,
+  });
+  const at = t.ahead(route, 0, 30, 40)[1];
+  assert.ok(at.ete > 0 && at.eta > 0 && at.fuel < 40, JSON.stringify(at));
+});
+
 // A round trip, A to B to C and back to A, the usual local flight.
 const ROUND_TRIP = {
   id: "round",

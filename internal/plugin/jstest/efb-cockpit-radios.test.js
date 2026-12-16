@@ -47,6 +47,25 @@ test("Sender: the set-up's NAV and ADF lines name the stations in full, the stat
   assert.match(s.setupStatus.get(), /, NAV INN\/LEG, ADF DR,/);
 });
 
+test("COM frequencies of the sim's airport data: those the radios tune, from 118 up to, not at, 137 MHz", () => {
+  const { airportFrequencies, frequencyList } = app();
+  const airport = Object.assign(simFac("A", "EDAA", 50, 7), {
+    frequencies: [117.975, 118, 136.99, 137, 137.5].map((freqMHz) => ({
+      type: 6,
+      freqMHz,
+      name: "",
+    })),
+  });
+  assert.deepEqual(
+    plain(airportFrequencies(airport).map((f) => f.mhz)),
+    [118, 136.99],
+  );
+  assert.equal(
+    frequencyList(airport),
+    "EDAA's frequencies in the sim: Tower 118.000, Tower 136.990",
+  );
+});
+
 test("Sender: the status line names the NAV radios' actives, and NAV2's course of its own", async () => {
   // INN, then SPR north of DR, LEG and WLD: NAV1 INN, its standby and
   // NAV2 SPR, NAV2's standby LEG; NAV2's course the leg's to SPR.

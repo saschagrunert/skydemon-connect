@@ -34,6 +34,12 @@ const (
 var (
 	// ErrNotRecorded is a file saved, but not recorded as written here.
 	ErrNotRecorded = errors.New("saved, but not recorded as SkyDemonConnect's")
+	// ErrRecord is a record that is there but can't be read now, e.g. as
+	// another program holds it: it isn't known then whether the pilot
+	// changed FileName, which is not to be replaced, see KeepChanges and
+	// Save. Not one that is none for good, corrupt, too large or a
+	// folder, which the next Save begins anew.
+	ErrRecord = errors.New("the note of the routes saved can't be read now")
 	// errTooLarge is a record whose newest file alone is more than
 	// maxRecordFile.
 	errTooLarge = fmt.Errorf("a file's entry of more than %d bytes", maxRecordFile)
@@ -72,19 +78,31 @@ func readRecord(path string) record {
 }
 
 // loadRecord is readRecord, with why the record at path couldn't be read:
-// nil for path "" or no file there, as before the first import.
+// nil for path "" or no file there, as before the first import. One
+// another program has open is tried again for about a second, see
+// fileio.WhileInUse; one that still can't be read is ErrRecord.
 func loadRecord(path string) (record, error) {
 	if path == "" {
 		return record{}, nil
 	}
 
-	b, err := fileio.ReadFileAtMost(path, maxRecordFile)
+	var b []byte
+
+	err := fileio.WhileInUse(func() error {
+		var err error
+
+		b, err = fileio.ReadFileAtMost(path, maxRecordFile)
+
+		return err
+	})
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return record{}, nil
-	case err != nil:
+	case err != nil && (errors.Is(err, fileio.ErrTooBig) || fileio.IsFolder(path) == nil):
 		return record{}, err
+	case err != nil:
+		return record{}, fmt.Errorf("%w: %w", ErrRecord, err)
 	}
 
 	var r record
@@ -170,21 +188,19 @@ func Edited(dir, recordPath string, p *Plan) bool {
 		return false
 	}
 
-	entry, _, changed, err := changedEntry(filepath.Join(dir, FileName), readRecord(recordPath))
+	path, rec := filepath.Join(dir, FileName), readRecord(recordPath)
+	if len(rec.entriesOf(path)) != 1 {
+		return false
+	}
+
+	entry, _, changed, err := changedEntry(path, rec)
 
 	return err == nil && changed && entry.Plan == key
 }
 
-// changedEntry is r's one entry of the file at path, which the import
-// wrote, and the file's data, ok if the file changed since, see Edited:
-// not without one entry, nor for a file gone. The file is read as a
-// regular one only, never through a link, and tried again for about a
-// second while another program has it open, e.g. SkyDemon saving it, see
-// fileio.ReadRegularWhileBusy. A file of an entry that still can't be
-// read, e.g. one another program holds for longer, too large, in the
-// cloud, offline, or a link, is the error: it may well hold the pilot's
-// changes.
-func changedEntry(path string, r record) (recorded, []byte, bool, error) {
+// entriesOf are r's entries of the file at path, oldest first: one, but
+// two or more after a save cut short, see save.
+func (r record) entriesOf(path string) []recorded {
 	var entries []recorded
 
 	for _, entry := range r.Files {
@@ -193,7 +209,23 @@ func changedEntry(path string, r record) (recorded, []byte, bool, error) {
 		}
 	}
 
-	if len(entries) != 1 {
+	return entries
+}
+
+// changedEntry is r's newest entry of the file at path, which the import
+// wrote, and the file's data, ok if the file changed since: not without
+// an entry, nor for a file gone. Of several entries, as a save cut short
+// leaves them, see save, it is changed if it is as none of them has it:
+// which of them it was isn't known, as a rule the newest. The file is
+// read as a regular one only, never through a link, and tried again for
+// about a second while another program has it open, e.g. SkyDemon saving
+// it, see fileio.ReadRegularWhileBusy. A file of an entry that still
+// can't be read, e.g. one another program holds for longer, too large, in
+// the cloud, offline, or a link, is the error: it may well hold the
+// pilot's changes.
+func changedEntry(path string, r record) (recorded, []byte, bool, error) {
+	entries := r.entriesOf(path)
+	if len(entries) == 0 {
 		return recorded{}, nil, false, nil
 	}
 
@@ -204,11 +236,16 @@ func changedEntry(path string, r record) (recorded, []byte, bool, error) {
 		return recorded{}, nil, false, nil
 	case err != nil:
 		return recorded{}, nil, false, fmt.Errorf("read %s: %w", FileName, err)
-	case entries[0].SHA256 == sum(b):
+	}
+
+	now := sum(b)
+	same := func(e recorded) bool { return e.SHA256 == now }
+
+	if slices.ContainsFunc(entries, same) {
 		return recorded{}, nil, false, nil
 	}
 
-	return entries[0], b, true, nil
+	return entries[len(entries)-1], b, true, nil
 }
 
 // keptSuffix ends the name of the routes of a copy KeepChanges keeps,
@@ -271,7 +308,8 @@ func isKept(path string) bool {
 // then is ErrNotRecorded: the copy is there. FileName of the record that
 // can't be read, e.g. held by another program for more than a moment, is
 // an error, as is any copy not written: FileName is then not to be
-// replaced.
+// replaced. With a record that is none for good, e.g. corrupt, FileName
+// is copied too, without a name: whether the pilot changed it isn't known.
 func KeepChanges(dir, recordPath string) (string, error) {
 	return keepChanges(dir, recordPath, fileio.InCloud, record.write)
 }
@@ -286,20 +324,14 @@ func keepChanges(
 	path := filepath.Join(dir, FileName)
 
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !fileio.IsFile(info.Mode()) {
 		// None to keep, e.g. gone, or not the import's: a link.
 		return "", nil //nolint:nilerr // nothing to keep
 	}
 
-	rec := readRecord(recordPath)
-
-	entry, data, changed, err := changedEntry(path, rec)
-
-	switch {
-	case err != nil:
+	rec, entry, data, err := toKeep(path, recordPath)
+	if err != nil || data == nil {
 		return "", err
-	case !changed:
-		return "", nil
 	}
 
 	kept, err := rec.keptPath(dir, inCloud)
@@ -323,6 +355,45 @@ func keepChanges(
 
 	return filepath.Base(kept), nil
 }
+
+// toKeep is what keepChanges keeps of the file at path: the record at
+// recordPath, its entry of the file and the file's data, nil for nothing
+// to keep, as changedEntry tells. But with a record that is none for
+// good, e.g. corrupt, and begins anew, the file is kept without its
+// entry, as it may hold the pilot's changes. Not without any record, nor
+// with a folder in its place, where none can be written: each import
+// would keep a copy of the one before.
+func toKeep(path, recordPath string) (record, recorded, []byte, error) {
+	rec, err := loadRecord(recordPath)
+
+	switch {
+	case errors.Is(err, ErrRecord):
+		return record{}, recorded{}, nil, err
+	case err == nil || fileio.IsFolder(recordPath) == nil:
+		entry, data, changed, readErr := changedEntry(path, rec)
+		if readErr != nil || !changed {
+			return record{}, recorded{}, nil, readErr
+		}
+
+		return rec, entry, nonNil(data), nil
+	}
+
+	data, err := fileio.ReadRegularWhileBusy(path, maxOwnFile)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return record{}, recorded{}, nil, nil
+	case err != nil:
+		return record{}, recorded{}, nil, fmt.Errorf("read %s: %w", FileName, err)
+	}
+
+	// With the file as it is now, so that it is told once changed again,
+	// should the plan not be written after.
+	return rec.add(path, data, nil), recorded{}, nonNil(data), nil
+}
+
+// nonNil is data, not nil also where it is empty.
+func nonNil(data []byte) []byte { return append([]byte{}, data...) }
 
 // errNoKeptName is every name keptName gives in use by something other
 // than a regular file, e.g. a folder or a link.
@@ -350,7 +421,7 @@ func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, er
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			return path, nil
-		case err != nil || !info.Mode().IsRegular():
+		case err != nil || !fileio.IsFile(info.Mode()):
 			continue
 		case r.own(path, info, inCloud):
 			return path, nil
@@ -443,7 +514,9 @@ func near(pt flightplan.Point, recorded string) bool {
 // folder dir, or the folders below it, was saved, by its file's
 // modification time, see pilotsRoutes: so that FileName as the import
 // wrote it doesn't count, but as saved over since, e.g. in SkyDemon, does.
-// The zero time without one; dir that can't be listed is an error.
+// The zero time without one; dir that can't be listed is an error, as is
+// a record that can't be read now, ErrRecord, without which the import's
+// files would count.
 func NewestRoute(dir, recordPath string, until time.Time) (time.Time, error) {
 	return newestRoute(dir, recordPath, until, fileio.InCloud)
 }
@@ -457,9 +530,12 @@ func newestRoute(
 ) (time.Time, error) {
 	var newest time.Time
 
-	rec := readRecord(recordPath)
+	rec, err := loadRecord(recordPath)
+	if errors.Is(err, ErrRecord) {
+		return time.Time{}, err
+	}
 
-	err := rec.pilotsRoutes(dir, until, inCloud, func(_ string, info fs.FileInfo) {
+	err = rec.pilotsRoutes(dir, until, inCloud, func(_ string, info fs.FileInfo) {
 		if saved := info.ModTime(); saved.After(newest) {
 			newest = saved
 		}

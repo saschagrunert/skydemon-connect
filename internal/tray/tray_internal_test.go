@@ -178,6 +178,7 @@ func TestCommandVATSIM(t *testing.T) {
 	var (
 		filed, planned           int
 		imported, saved, checked int
+		helped                   int
 		shown                    []string
 		opened                   []string
 	)
@@ -197,6 +198,7 @@ func TestCommandVATSIM(t *testing.T) {
 			},
 			MSFSPlan:      func(func(string, bool), func(string, string)) { saved++ },
 			CheckSimBrief: func() { checked++ },
+			Help:          func(func(string, bool)) { helped++ },
 		},
 		notes: make(chan note, 1),
 		ui: &fakeUI{
@@ -217,6 +219,10 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idMSFSPlan)
 	clicked.command(idLook)
 	clicked.command(idLog)
+	clicked.command(idHelp)
+
+	clicked.opts.Help = nil
+	clicked.command(idHelp)
 
 	clicked.opts.VATSIM, clicked.opts.SimBrief, clicked.opts.Import = nil, nil, nil
 	clicked.opts.MSFSPlan, clicked.opts.CheckSimBrief = nil, nil
@@ -227,7 +233,7 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idLook)
 
 	if filed != 1 || planned != 2 || imported != 1 || saved != 1 || checked != 1 ||
-		!slices.Equal(opened, []string{`C:\x.log`}) ||
+		helped != 1 || !slices.Equal(opened, []string{`C:\x.log`}) ||
 		!slices.Equal(shown, []string{`Couldn't open the log C:\x.log.`}) {
 		t.Errorf("filed %d, planned %d, imported %d, saved %d, checked %d, opened %q, shown %q",
 			filed, planned, imported, saved, checked, opened, shown)

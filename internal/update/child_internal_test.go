@@ -203,3 +203,52 @@ func TestRestoreRetrying(t *testing.T) {
 		}
 	}
 }
+
+// awaitPolls waits for confirmPolls looks, not for confirmWait by the
+// clock, which goes on while the PC sleeps: the new version that
+// confirms as the PC woke is taken, not ended. One that never confirms is
+// ended after confirmPolls looks.
+func TestAwaitPollsAsleep(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		confirms bool
+		want     error
+	}{
+		{"confirms", true, nil},
+		{"hangs", false, errNotRun},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			c := &watchedChild{done: make(chan struct{})}
+			polls := make(chan time.Time)
+
+			go func() {
+				polls <- time.Now()
+
+				// Asleep, for far longer than confirmWait.
+				time.Sleep(10 * confirmWait)
+
+				polls <- time.Now()
+
+				if tc.confirms {
+					_ = WriteJournal(dir, &Journal{From: "v1.0.0", To: "v1.1.0", State: Confirmed})
+				}
+
+				for range confirmPolls - 2 {
+					select {
+					case polls <- time.Now():
+					case <-t.Context().Done():
+						return
+					}
+				}
+			}()
+
+			err := awaitPolls(dir, c, "v1.1.0", polls)
+			if !errors.Is(err, tc.want) || c.killed == tc.confirms {
+				t.Errorf("%s: %v, killed %v", tc.name, err, c.killed)
+			}
+		})
+	}
+}

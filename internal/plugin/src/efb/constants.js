@@ -91,6 +91,8 @@
   // What the page says while the newest route is being sent, from its
   // lookup, which may take a minute or more, until the avionics took it.
   const SENDING_TEXT = "Sending to the avionics…";
+  // What the page says of a route not sent, where nothing else is said.
+  const NOT_SENT_TEXT = "Not sent to the avionics yet";
   // Why the cockpit set-up sets up a route sent with a tap on Send, for
   // the log and its state, see Sender.send.
   const TAPPED_WHY = "sent with a tap on Send";

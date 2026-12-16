@@ -66,6 +66,9 @@ type Upkeep struct {
 	// Summary.Current: MSFS's next start loads the plugin with that
 	// token.
 	OnInstalled func()
+	// OnInstall, unless nil, is called with what each install told, see
+	// Install: at the start and at each try later.
+	OnInstall func(st Summary)
 	// Pace paces Later.
 	Pace Pace
 	Log  *log.Logger
@@ -91,6 +94,10 @@ func (u *Upkeep) Install(update bool) Summary {
 	st := Summarize(results)
 	if st.Current {
 		keepCopy(u.Copied, u.Token)
+	}
+
+	if u.OnInstall != nil {
+		u.OnInstall(st)
 	}
 
 	return st

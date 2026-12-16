@@ -181,11 +181,6 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (string, e
 		return "", importError(text)
 	}
 
-	kept, err := s.keepChanges(dir)
-	if err != nil {
-		return "", importError(s.keptFailedText(err, dir))
-	}
-
 	done, isErr := s.save(ctx, dir, asked.plan)
 	if isErr {
 		return "", importError(done.text)
@@ -194,10 +189,6 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (string, e
 	s.seenNow(asked.plan, u)
 	s.log.Printf("simbrief: plan %s %s replaced %s, as the pilot answered", orDash(asked.plan.ID),
 		asked.plan.Name(), simbrief.FileName)
-
-	if kept != "" {
-		done.text += fmt.Sprintf(keptCopyText, kept)
-	}
 
 	return done.text, nil
 }

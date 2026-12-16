@@ -504,18 +504,23 @@ with a tap after the move. A taxi rarely comes near 5 NM.
 
 Where a set-up ran at the place left, the new place sets up once, as at
 a start: the route that counts there, at its start, sent or loaded by
-itself, else the airport alone. Where none ran, a route's set-up that
-waits goes on waiting. Never in the air. While SkyDemonConnect doesn't
-answer, or tells nothing yet, the move is decided once it answers with a
-route, or that it has none.
+itself, else the airport alone. So it does where none ran, e.g. with the
+avionics off, but a route's set-up that waits goes on waiting. So it is
+once the aircraft turned around after a landing too: the new place is a
+start as any, also for a route from where the leg flown began, or for
+one saved in flight and not sent yet. A route sent before the move is
+set up there without being sent again. Never in the air. While
+SkyDemonConnect doesn't answer, or tells nothing yet, the move is
+decided once it answers with a route, or that it has none.
 
 ## Fuel and payload
 
 On the ground, **Load fuel and payload** puts the route's weight and
-balance into the aircraft, also one with a G1000, with the engines off
-and the parking brake set. The
+balance into the aircraft, also one with a G1000, whatever the engines
+and the parking brake do. The
 [cockpit set-up](cockpit-setup.md#fuel-and-payload) does the same by
-itself at the route's start.
+itself at the route's start, but only with the engines off and the
+parking brake set.
 
 The button is below the line of the fuel and payload, with why, until
 the aircraft has flown, and again once it slowed after a landing:
@@ -725,7 +730,8 @@ As the aircraft taxies out from the route's start, faster than 5 kt and
 before it has flown, the EFB app checks whether the fuel and payload it
 holds are SkyDemon's, as the page shows them, also with the cockpit
 set-up off. It checks once a flight, and once more after each
-[turnaround](cockpit-setup.md#a-turnaround), not as it taxies in.
+[turnaround](cockpit-setup.md#a-turnaround), not as it taxies in, and
+after MSFS moved the aircraft to another airport on the ground.
 
 Where they differ by more than 2 %, as
 [the aircraft check](#where-the-aircraft-differ) counts it, the fuel
@@ -735,6 +741,11 @@ instead, in amber, with **Load fuel and payload** below it, e.g.
 `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`.
 Fuel in assumed litres isn't compared, nor a route that is
 [no route for this flight](#a-flight-without-a-route).
+
+Once the fuel and payload are loaded after that, or the route is saved
+again in SkyDemon with others, the line goes, or says what differs then,
+without another notification. It doesn't follow what you change in
+MSFS's own fuel and payload settings. It goes with the takeoff.
 
 <img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt, and below it the nearest METAR, of Koln/Bonn (EDDK), 5.9 NM away; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 

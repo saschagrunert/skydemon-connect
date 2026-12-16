@@ -253,6 +253,23 @@ func greetingWarning(title, text string) *notice {
 	return n
 }
 
+// helpOpener opens the docs' page of problems, as of this build, with open,
+// openBrowser or a test's, in the background, for the tray's Help…: one
+// that doesn't open is told with its address.
+func helpOpener(open func(string) error, l *log.Logger) func(func(string, bool)) {
+	page := docsURL("docs/troubleshooting.md", "common-problems")
+
+	return func(report func(string, bool)) {
+		go func() {
+			err := open(page)
+			if err != nil {
+				l.Printf("tray: open %s: %v", page, err)
+				report("Couldn't open the browser. The help is at "+page, true)
+			}
+		}()
+	}
+}
+
 // trayLog is the log of a tray's copy, see openTrayLog.
 type trayLog struct {
 	logfile.Opened
@@ -431,6 +448,7 @@ func trayOptions(
 		SessionEnd:    sessionEnder(r, updates, l),
 		Version:       version,
 		LogPath:       logPath,
+		Help:          helpOpener(openBrowser, l),
 		Log:           l,
 		Auto:          c.auto || c.logon,
 

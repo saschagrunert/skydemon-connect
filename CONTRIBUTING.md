@@ -53,6 +53,8 @@ machine or CI can do for the Windows-only code.
 ## Pull requests
 
 - Keep a change to one topic, with tests for what it changes.
+- Give one a pilot notices the label `for pilots`, and a title they
+  understand: the release notes list those first.
 - Match the code around it: short comments that say why, doc comments on
   identifiers, table tests.
 - The route plugin and the EFB app are plain browser JavaScript, without

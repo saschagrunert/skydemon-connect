@@ -202,6 +202,11 @@
       if (flew !== false) {
         this.decidedPos = null;
       }
+      // Nor is a move before still decided, in the air.
+      if (flew === true) {
+        this.movePending = false;
+        this.moveRestarted = false;
+      }
       const p = this.decidedPos;
       if (!p || flew !== false || !onGround() || !positionKnown()) {
         return false;

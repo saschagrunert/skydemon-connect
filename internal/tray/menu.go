@@ -60,26 +60,23 @@ func (t *tray) showMenu() {
 	t.showHeld()
 }
 
+// command runs the menu's command cmd, none for another, e.g. 0 of a menu
+// closed.
 func (t *tray) command(cmd int) {
-	switch cmd {
-	case idSettings:
-		t.openSettings()
-	case idCheck:
-		t.checkUpdates()
-	case idLog:
-		t.openLog()
-	case idVATSIM:
-		t.fileOnVATSIM()
-	case idSimBrief:
-		t.planInSimBrief()
-	case idImport:
-		t.importFromSimBrief()
-	case idLook:
-		t.checkSimBrief()
-	case idMSFSPlan:
-		t.saveForMSFS()
-	case idQuit:
-		t.quit()
+	run := map[int]func(){
+		idSettings: t.openSettings,
+		idCheck:    t.checkUpdates,
+		idLog:      t.openLog,
+		idHelp:     t.openHelp,
+		idVATSIM:   t.fileOnVATSIM,
+		idSimBrief: t.planInSimBrief,
+		idImport:   t.importFromSimBrief,
+		idLook:     t.checkSimBrief,
+		idMSFSPlan: t.saveForMSFS,
+		idQuit:     t.quit,
+	}[cmd]
+	if run != nil {
+		run()
 	}
 }
 
@@ -151,6 +148,13 @@ func (t *tray) openLog() {
 	if err != nil {
 		t.opts.Log.Printf("tray: open log %s: %v", t.opts.LogPath, err)
 		t.owned("Couldn't open the log "+t.opts.LogPath+".", true)
+	}
+}
+
+// openHelp opens the docs in the default browser, in the background.
+func (t *tray) openHelp() {
+	if t.opts.Help != nil {
+		t.opts.Help(t.report)
 	}
 }
 

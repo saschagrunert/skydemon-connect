@@ -15,6 +15,7 @@ flight with the problem. See also
 - [By feature](#by-feature)
 - [Rarer problems](#rarer-problems): [`SimConnect.dll`](#simconnectdll),
   [the icon is red for UDP or a COM port](#the-icon-is-red-for-udp-or-a-com-port),
+  [the MSFS plugin isn't installed](#the-msfs-plugin-isnt-installed),
   [the routes' port is in use](#the-routes-port-is-in-use) and
   [MSFS starts it, but it doesn't run](#msfs-starts-it-but-it-doesnt-run)
 - [What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say)
@@ -28,7 +29,8 @@ flight with the problem. See also
   there onto the taskbar.
 - **Windows warns of the exe, or it disappeared:** it isn't signed, so
   SmartScreen asks first, and an antivirus may quarantine it, see
-  [Windows warnings](install.md#windows-warnings).
+  [Windows warnings](install.md#windows-warnings). Where to put it is in
+  [Where to put it](install.md#where-to-put-it).
 - **The icon is green, but SkyDemon shows no position:** in SkyDemon,
   choose **Go Flying → Connect to X-Plane**, on each device. Close any
   other simulator bridge, so that SkyDemon gets one feed only. A firewall
@@ -173,6 +175,29 @@ other end?), see the log`:** with `-com`, the COM port can't be written
   com0com's pair is set up, and that the app reading the other end of the
   pair is running, see [Options](reference.md#options).
 
+### The MSFS plugin isn't installed
+
+Without SkyDemonConnect's plugin in MSFS, the G1000, G3000, G3X Touch and
+the EFB app get no routes; positions and the GTNXi's files work all the
+same. A line of the tray menu says why, as long as it lasts:
+
+- `MSFS plugin not installed: see Open log`, also a balloon: MSFS 2024 was
+  found, but not its Community folder, or the plugin couldn't be written
+  there. The log's `route: MSFS plugin:` line names the folder. Start
+  MSFS once if you never did, or make sure that the drive of its packages
+  is there and that you may write to the folder; Controlled folder access
+  may block it, see [Windows warnings](install.md#windows-warnings). Then
+  start SkyDemonConnect again.
+- `MSFS plugin not installed: no MSFS 2024 found`: start MSFS 2024 once as
+  this Windows user, then SkyDemonConnect again. With MSFS 2020 there is
+  nothing to do, see
+  [Does it work with MSFS 2020?](../README.md#does-it-work-with-msfs-2020).
+- `MSFS plugin not installed: another is in its place`: a package named
+  `skydemon-connect-plugin` that isn't this SkyDemonConnect's, e.g. a link
+  or a newer version's, is in the Community folder, and is left alone. To
+  have it replaced, delete it while MSFS is closed, then start
+  SkyDemonConnect again.
+
 ### The routes' port is in use
 
 A balloon says `SkyDemon routes not served`, and the tray menu `Routes
@@ -284,7 +309,7 @@ the EFB app shows its own on its page.
 | `… Your changed route is kept as SimBrief (your changes).flightplan.` (EFB, the balloon or the tray's box)                                                                                                                                                                                                                              | nothing: a newer plan replaced the route you changed in SkyDemon, kept in that file, numbered where one of yours has the name; open it in SkyDemon to fly yours, see [New plans by themselves](simbrief.md#new-plans-by-themselves)                                                                                                                                                                                                                                                                                                                                                         |
 | `Couldn't keep your changes…`, e.g. in the balloon `SimBrief plan not imported`                                                                                                                                                                                                                                                         | SkyDemonConnect couldn't copy the route you changed before replacing it, so it saved nothing: allow it where Controlled folder access blocks it, see [Windows warnings](install.md#windows-warnings); it tries again, see [New plans by themselves](simbrief.md#new-plans-by-themselves)                                                                                                                                                                                                                                                                                                    |
 | The balloon `SimBrief plan not imported`, `Couldn't save the plan to SkyDemon's Routes folder: …`                                                                                                                                                                                                                                       | SkyDemonConnect found a new plan but couldn't write it, e.g. as Controlled folder access blocks it: allow it, see [Windows warnings](install.md#windows-warnings); it tries again, waiting longer each time, see [New plans by themselves](simbrief.md#new-plans-by-themselves)                                                                                                                                                                                                                                                                                                             |
-| The balloon `SimBrief plans not imported`                                                                                                                                                                                                                                                                                               | SimBrief doesn't know your SimBrief user, or refused it, as the text says: check the username or pilot ID in **Settings…**; no plan is imported by itself until a request gets through                                                                                                                                                                                                                                                                                                                                                                                                      |
+| The balloon `SimBrief plans not imported`                                                                                                                                                                                                                                                                                               | SimBrief doesn't know your SimBrief user, or refused it, as the text says: check the username or pilot ID in **Settings…**; no plan is imported by itself until a request gets through; or `simbrief-seen.json` can't be read, e.g. as another program has it open: it tries again by itself, and the log says why                                                                                                                                                                                                                                                                          |
 | `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`, `… payload 160 kg, SkyDemon plans 240 kg` (EFB)                                                                                                                                                                                                            | check the fuel and payload before takeoff: tap **Load fuel and payload**, or change the route's in SkyDemon; see [Before takeoff](efb.md#before-takeoff)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Cockpit set-up is off`, `Not loaded by the cockpit set-up`, `Fuel and payload not loaded: …`, `Fuel and payload only partly loaded: …`, `Fuel not loaded: its unit unknown, …`, `The cockpit set-up loads them at the route's start (5.6 NM away)`, `The G1000 loads them at the route's start` (EFB, above **Load fuel and payload**) | tap **Load fuel and payload** for SkyDemon's fuel and payload, or keep the aircraft's, or let the cockpit set-up load them at the route's start; see [Fuel and payload](efb.md#fuel-and-payload)                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Not changed (…)` (EFB, the cockpit set-up's switch)                                                                                                                                                                                                                                                                                    | the reason in brackets says why, e.g. that `%LOCALAPPDATA%\SkyDemonConnect` can't be written; the switch stays as it was                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |

@@ -21,6 +21,7 @@ const (
 	idMSFSPlan = 105
 	idCheck    = 106
 	idLook     = 107
+	idHelp     = 108
 	idQuit     = 999
 )
 
@@ -219,6 +220,8 @@ const (
 	// after the click, as importText.
 	msfsPlanText    = "Save route for MSFS"
 	noMSFSPlanStart = "Save route for MSFS ("
+	// helpText opens the docs' page of problems in the browser.
+	helpText = "Help…"
 	// routesOffText is why none of these but importText can, with
 	// -no-route.
 	routesOffText = "SkyDemon routes are off"
@@ -304,6 +307,7 @@ func menu(s *menuState) []menuItem {
 
 	return append(append(items, settingsItems(s)...),
 		openLog,
+		menuItem{text: helpText, id: idHelp},
 		menuItem{separator: true},
 		menuItem{text: "Quit", id: idQuit},
 	)

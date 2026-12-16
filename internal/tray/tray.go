@@ -130,6 +130,10 @@ type Options struct {
 	Version string
 	// LogPath is opened by "Open log".
 	LogPath string
+	// Help, called by "Help…", opens the docs in the browser in the
+	// background, and hands what to tell, should that fail, to report as
+	// VATSIM does.
+	Help func(report func(text string, isErr bool))
 	// MSFSStarts, if set, reports whether MSFS starts this copy, Start
 	// with MSFS ticked, for the welcome.
 	MSFSStarts func() bool

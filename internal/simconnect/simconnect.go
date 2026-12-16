@@ -82,13 +82,13 @@ var (
 		"install the Microsoft Visual C++ runtime (vc_redist.x64.exe)")
 	errNot64Bit = errors.New("SimConnect.dll is not the 64-bit one from the MSFS 2024 SDK")
 	errBlocked  = errors.New("SimConnect.dll blocked, e.g. by Smart App Control: " +
-		"see docs\\install.md (section Windows warnings)")
+		"see Help in the tray menu (Windows warnings)")
 	errCantLoad = errors.New("SimConnect.dll can't be loaded, see the log")
 	errOldDLL   = errors.New("SimConnect.dll lacks functions: use the one from the MSFS 2024 SDK")
 	// errUnsafeDLL is a DLL that another user of the PC may change, see
 	// dllCheck.
 	errUnsafeDLL = errors.New("SimConnect.dll's folder isn't yours alone: " +
-		"move the app, see docs\\install.md (section Where to put it)")
+		"move the app, see Help in the tray menu (Where to put it)")
 	// errWhereNot is a check that couldn't tell where the DLL held is,
 	// e.g. a link out of its folder: not loaded, as errCantLoad tells, as
 	// moving SkyDemonConnect may not help.
