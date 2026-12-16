@@ -251,6 +251,33 @@ func (n *Namer) Kept(points []route.Point) []route.Name {
 	return n.names(points, lists)
 }
 
+var _ route.Peeker = (*Namer)(nil)
+
+// Peek is Kept for a route that isn't about to be served, e.g. another
+// of its file for a form: of the lists held, without logging the names,
+// so that the route served is logged as it was. The lists kept on disk
+// are read once, as for Kept, if no route asked for them before.
+func (n *Namer) Peek(points []route.Point) []route.Name {
+	names := make([]route.Name, len(points))
+	if !lookedUp(points) {
+		return names
+	}
+
+	lists, _, _ := n.store.Lists()
+	if empty(lists) {
+		return names
+	}
+
+	matched, _ := match(points, lists)
+	for i, f := range matched {
+		if f != nil {
+			names[i] = nameOf(&f.fix)
+		}
+	}
+
+	return names
+}
+
 // Names is a name for each of points, empty for one that is no fix of
 // the sim's, and how long to wait before naming them again: 0 once this
 // MSFS session's lists are whole, see Store, else throttle.MinRetry, for

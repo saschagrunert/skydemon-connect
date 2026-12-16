@@ -1300,6 +1300,53 @@
     );
   }
 
+  // The attribute of a button of fileRoutesHtml that tells its route.
+  const ROUTE_ATTR = "data-route";
+
+  /**
+   * The row of the routes of a file of several VATSIM's form and
+   * SimBrief's page can be filled in with, routes, as HTML: a button for
+   * each, e.g. "1 EDMK-EDNV", or "Route 2" without a name, its number in
+   * ROUTE_ATTR, the one picked, of that number, marked; "" for none.
+   * @param {ServerFormRoute[]} routes
+   * @param {number} picked
+   */
+  function fileRoutesHtml(routes, picked) {
+    return routes
+      .map(
+        (r) =>
+          '<div class="sdc-button sdc-route' +
+          (r.number === picked ? " sdc-picked" : "") +
+          '" ' +
+          ROUTE_ATTR +
+          '="' +
+          r.number +
+          '">' +
+          escapeHtml(r.name ? r.number + " " + r.name : "Route " + r.number) +
+          "</div>",
+      )
+      .join("");
+  }
+
+  /**
+   * The number of the route of the button of fileRoutesHtml el is, or is
+   * in, e.g. its text, null for none, e.g. the row between the buttons.
+   * @param {any} el
+   * @returns {number | null}
+   */
+  function tappedRoute(el) {
+    for (let at = el; at; at = at.parentNode) {
+      const n =
+        typeof at.getAttribute === "function"
+          ? Number(at.getAttribute(ROUTE_ATTR))
+          : 0;
+      if (Number.isInteger(n) && n >= 1) {
+        return n;
+      }
+    }
+    return null;
+  }
+
   /**
    * What SkyDemonConnect made of the sim's aircraft, r, aircraft.Result's
    * JSON, as HTML: where the file is, how it gets into SkyDemon, and what
@@ -1489,6 +1536,13 @@
     " box-sizing: border-box; }" +
     ".skydemon-connect .sdc-button { padding: 10px 28px; border-radius: 8px;" +
     " background: #0078c0; color: white; }" +
+    // The routes of a file of several for the forms, see fileRoutesHtml:
+    // smaller, outlined, the one picked filled lighter than a button, and
+    // bold, so that it isn't taken for one that opens something.
+    ".skydemon-connect .sdc-buttons .sdc-route { padding: 6px 14px;" +
+    " background: none; border: 2px solid #0078c0; }" +
+    ".skydemon-connect .sdc-buttons .sdc-route.sdc-picked {" +
+    " background: rgba(0, 120, 192, 0.35); font-weight: bold; }" +
     ".skydemon-connect table { border-collapse: collapse; }" +
     ".skydemon-connect td { padding: 4px 24px 4px 0; }" +
     ".skydemon-connect .sdc-legs td:not(:first-child) { text-align: right; }" +

@@ -12,6 +12,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
+	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // errFormsNoRoutes: the route server never ran, e.g. without SkyDemon's
@@ -28,14 +29,16 @@ type trayForm struct {
 	// name is the form's, e.g. "VATSIM's flight plan form", and noPlan
 	// starts what is told when the route makes none.
 	name, noPlan string
-	open         func(srv *routeserver.Server, client string) error
+	// open opens the form of the route of the newest file numbered
+	// route, 0 for the route handed out.
+	open func(srv *routeserver.Server, client string, route int, revision string) error
 }
 
 // vatsimTray is VATSIM's flight plan form, for File on VATSIM.
 func vatsimTray() trayForm {
 	return trayForm{
 		name: "VATSIM's flight plan form", noPlan: "No flight plan for VATSIM: ",
-		open: (*routeserver.Server).OpenVATSIM,
+		open: (*routeserver.Server).OpenVATSIMRoute,
 	}
 }
 
@@ -43,7 +46,7 @@ func vatsimTray() trayForm {
 func simbriefTray() trayForm {
 	return trayForm{
 		name: "SimBrief's dispatch page", noPlan: "No plan for SimBrief: ",
-		open: (*routeserver.Server).OpenSimBrief,
+		open: (*routeserver.Server).OpenSimBriefRoute,
 	}
 }
 
@@ -221,15 +224,35 @@ func (link *serverLink) offStatus() string {
 	return link.offLine
 }
 
-// forTray is file of form for the tray, nil when off, with -no-route.
-func (link *serverLink) forTray(form trayForm, off bool) func(func(string, bool)) {
+// forTray is file of form for the tray, of the route of the newest file
+// it names, 0 for the route handed out, nil when off, with -no-route.
+func (link *serverLink) forTray(form trayForm, off bool) func(int, string, func(string, bool)) {
 	if off {
 		return nil
 	}
 
-	return func(report func(string, bool)) {
-		link.work.Run(func() (string, bool) { return link.fileNow(&form) }, report)
+	return func(route int, revision string, report func(string, bool)) {
+		link.work.Run(func() (string, bool) { return link.fileNow(&form, route, revision) }, report)
 	}
+}
+
+// formRoutes are the routes of the newest file the tray's forms can be
+// filled in with, see routeserver.Server.FormRoutes, none before the
+// route server runs.
+func (link *serverLink) formRoutes() ([]tray.FormRoute, string) {
+	srv := link.current()
+	if srv == nil {
+		return nil, ""
+	}
+
+	routes, served, revision := srv.FormRoutes()
+	out := make([]tray.FormRoute, 0, len(routes))
+
+	for _, r := range routes {
+		out = append(out, tray.FormRoute{Number: r.Number, Name: r.Name, Now: r.Number == served})
+	}
+
+	return out, revision
 }
 
 // close lets no more forms be opened, nor plans saved, nor the airports
@@ -259,15 +282,16 @@ func (link *serverLink) ready(noPlan string) (*routeserver.Server, string, bool)
 	return srv, "", false
 }
 
-// fileNow opens form, and returns what to tell when it didn't open, and
-// whether that is an error, rather than its being opened already.
-func (link *serverLink) fileNow(form *trayForm) (string, bool) {
+// fileNow opens form, of the route of the newest file numbered route, 0
+// for the route handed out, and returns what to tell when it didn't open,
+// and whether that is an error, rather than its being opened already.
+func (link *serverLink) fileNow(form *trayForm, route int, revision string) (string, bool) {
 	srv, text, isErr := link.ready(form.noPlan)
 	if srv == nil {
 		return text, isErr
 	}
 
-	err := form.open(srv, "the tray")
+	err := form.open(srv, "the tray", route, revision)
 
 	switch {
 	case err == nil:

@@ -33,6 +33,7 @@
   // The lines a part shows while it has nothing else to say.
   const IMPORT_HINT = "Your SimBrief user is set in the tray's Settings";
   const FILE_HINT = "Opens in the PC's browser";
+  const FILE_ROUTES_HINT = "Opens the route picked in the PC's browser";
   const SETUP_HINT =
     "At the route's start: fuel and payload, radios, heading, course and" +
     " altitude; without a route, the airport's QNH and radios";
@@ -90,6 +91,7 @@
         "buttons",
         "file",
         "plan",
+        "fileRoutes",
         "fileLine",
         "statusCard",
         "sendButtons",
@@ -249,6 +251,7 @@
             button("file", "File on VATSIM"),
             button("plan", "Plan in SimBrief"),
           ),
+          div("fileRoutes", "sdc-buttons"),
           div("fileLine", "sdc-dim"),
         ),
         div(
@@ -308,6 +311,12 @@
       tap("load", () => sender.loadNewest());
       tap("file", () => sender.fileOnVatsim());
       tap("plan", () => sender.planInSimBrief());
+      r.fileRoutes.instance.addEventListener("click", (e) => {
+        const number = tappedRoute(e && e.target);
+        if (number !== null) {
+          sender.pickFileRoute(number);
+        }
+      });
       tap("create", () => sender.createAircraft());
       tap("import", () => sender.importSimBrief());
       tap("replace", () => sender.answerSimBrief(true));
@@ -357,6 +366,8 @@
         sender.times.sub(times),
         sender.canFile.sub(plan),
         sender.fileStatus.sub(plan),
+        sender.fileRoutes.sub(plan),
+        sender.filePicked.sub(plan),
         sender.importStatus.sub(plan),
         sender.importQuestion.sub(plan),
         sender.setupSwitch.on.sub(tool),
@@ -709,9 +720,10 @@
      * The planning card: Import latest SimBrief plan with what it said,
      * else a hint, and the buttons that answer its question while it
      * asks one, in place of File on VATSIM's; File on VATSIM and Plan in
-     * SimBrief only when a route can open them, with what they said, else
-     * a hint, the line also once the route went, without a row left for
-     * the buttons.
+     * SimBrief only when a route can open them, of a file of several
+     * with a row of its routes below, to pick the one they open with,
+     * with what they said, else a hint, the line also once the route
+     * went, without a row left for the buttons.
      */
     showPlan() {
       const s = this.props.sender;
@@ -725,10 +737,18 @@
       this.shown("askButtons", asking);
       const can = s.canFile.get();
       const filed = s.fileStatus.get();
-      this.html("fileLine", filed ? escapeHtml(filed) : hint(FILE_HINT));
+      const routes = s.fileRoutes.get();
+      this.html(
+        "fileLine",
+        filed
+          ? escapeHtml(filed)
+          : hint(routes.length > 0 ? FILE_ROUTES_HINT : FILE_HINT),
+      );
       this.shown("fileLine", can || filed !== "");
+      this.html("fileRoutes", fileRoutesHtml(routes, s.filePicked.get()));
       // While the import asks, its buttons are the card's only row.
       this.shown("buttons", can && !asking);
+      this.shown("fileRoutes", can && !asking && routes.length > 0);
     }
 
     /**

@@ -19,19 +19,23 @@ VATSIM takes flight plans on its website only.
    in the EFB app: its flight plan form opens in the PC's default
    browser, filled in with the route last saved. The EFB app only asks
    SkyDemonConnect to open the form, on the PC, and says so at once: in
-   VR, take the headset off for it.
+   VR, take the headset off for it. Of a plan with several landings,
+   the form has the route handed out, or another you pick: in the tray,
+   **File on VATSIM** is then a submenu of the file's routes, and the
+   EFB app has a row of them below its buttons, as for
+   [SimBrief's page](simbrief.md#planning-in-simbrief).
 2. Log in there if asked, check the plan, change what you like and press
    File.
 3. Your pilot client, e.g. vPilot, finds the plan when you connect.
 
-A second tap within 5
-seconds doesn't open the same form again, nor one while it is still being
-opened; one being opened for over 2 minutes, e.g. as Windows never came
-back from starting the browser, no longer holds up the next. Any MSFS
-package can ask as the EFB app does, so the EFB app opens each form 20
-times an hour at most; the tray's aren't counted. A web page
-in a browser can't make SkyDemonConnect open anything, and it only ever
-opens VATSIM's form and [SimBrief's dispatch page](simbrief.md#planning-in-simbrief).
+A second tap within 5 seconds doesn't open the same form again, nor
+does one while it is still being opened. Within the 5 seconds, a tap
+for another route of the file opens it. One being opened for over 2
+minutes, e.g. as Windows never came back from starting the browser, no
+longer holds up the next. Any MSFS package can ask as the EFB app does,
+so the EFB app opens each form 20 times an hour at most; the tray's
+aren't counted. A web page in a browser can't make SkyDemonConnect open
+anything, and it only ever opens VATSIM's form and [SimBrief's dispatch page](simbrief.md#planning-in-simbrief).
 
 The plan comes from the route and its aircraft, as set up in SkyDemon:
 

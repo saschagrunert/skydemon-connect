@@ -315,6 +315,12 @@ func appendMenu(handle uintptr, item menuItem) {
 		return
 	}
 
+	if item.sub != nil {
+		appendSubmenu(handle, item)
+
+		return
+	}
+
 	flags := uintptr(mfString)
 	if item.id == 0 {
 		flags |= mfGrayed
@@ -322,4 +328,27 @@ func appendMenu(handle uintptr, item menuItem) {
 
 	p := win.UTF16Ptr(menuText(item.text))
 	_, _, _ = procAppendMenuW.Call(handle, flags, uintptr(item.id), uintptr(unsafe.Pointer(p)))
+}
+
+// appendSubmenu appends item, of a submenu, to the menu handle: the
+// submenu is the menu's from then on, which destroys it with itself. One
+// that can't be made is greyed out.
+func appendSubmenu(handle uintptr, item menuItem) {
+	p := win.UTF16Ptr(menuText(item.text))
+
+	sub, _, _ := procCreatePopupMenu.Call()
+	if sub == 0 {
+		_, _, _ = procAppendMenuW.Call(handle, mfString|mfGrayed, 0, uintptr(unsafe.Pointer(p)))
+
+		return
+	}
+
+	for _, child := range item.sub.items {
+		appendMenu(sub, child)
+	}
+
+	r, _, _ := procAppendMenuW.Call(handle, mfString|mfPopup, sub, uintptr(unsafe.Pointer(p)))
+	if r == 0 {
+		_, _, _ = procDestroyMenu.Call(sub)
+	}
 }

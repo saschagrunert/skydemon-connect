@@ -224,8 +224,8 @@ func TestLiveOpenAIP(t *testing.T) {
 	}, &changes)
 
 	names, wait := n.Names(t.Context(), t.Context(), points)
-	if names != nil || wait != keyRecheck || n.Kept(points) != nil || n.Near(points) != nil ||
-		made != 1 {
+	if names != nil || wait != keyRecheck || n.Kept(points) != nil || n.Peek(points) != nil ||
+		n.Near(points) != nil || made != 1 {
 		t.Errorf("without a key: %v, %v, made %d", names, wait, made)
 	}
 
@@ -246,7 +246,7 @@ func TestLiveOpenAIP(t *testing.T) {
 
 	changes.Add(1)
 
-	if kept := n.Kept(points); len(kept) != 1 || made != 2 {
+	if kept := n.Kept(points); len(kept) != 1 || len(n.Peek(points)) != 1 || made != 2 {
 		t.Errorf("with a key: kept %v, made %d", kept, made)
 	}
 

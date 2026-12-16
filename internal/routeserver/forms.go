@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,6 +21,23 @@ import (
 // browser ask first, with a preflight, which only the sim's coui:// pages
 // are answered.
 const FileHeader = "Skydemonconnect-File"
+
+// RouteParam names, in a POST to VATSIMPath or SimBriefPath, the route of
+// the newest file the form is filled in with, by its number in the file,
+// from 1, as the texts say "route 2 of 3": e.g. to plan the second
+// flight in SimBrief before the first. Without it, the route handed out.
+// The form alone gets that route: what the avionics, the EFB app and the
+// GTN get stays as it is.
+const RouteParam = "route"
+
+// RevisionParam binds a route number to the save that offered it. Requests
+// without a revision continue to use the newest file.
+const RevisionParam = "revision"
+
+// MaxRoute is the highest route number RouteParam takes: more than any
+// file of SkyDemon's holds routes. The EFB app has it as text of its own:
+// a test checks that they match.
+const MaxRoute = 999
 
 const (
 	// openEvery is how often a form is opened at most: one tap more
@@ -159,6 +178,17 @@ var (
 	ErrNotOpened    = errors.New("no browser opened")
 	// ErrStopping: the app is stopping, see Serve.
 	ErrStopping = errors.New("SkyDemonConnect is stopping")
+	// ErrRouteChanged means the pick came from an earlier save.
+	ErrRouteChanged = errors.New("the route file changed, pick the route again")
+	// ErrBadRoute: RouteParam isn't a route number; ErrNoSuchRoute: the
+	// newest file has no route of it; ErrRouteSkipped: it has one, which
+	// can't be read, see readRoutes; ErrAlternate: it is SimBrief's
+	// alternate, as imported, which is never served by itself, so no
+	// form is filled in with it alone either: see source.choose.
+	ErrBadRoute     = errors.New("not a route number")
+	ErrNoSuchRoute  = errors.New("not in the file saved last")
+	ErrRouteSkipped = errors.New("can't be read: see the log")
+	ErrAlternate    = errors.New("SimBrief's alternate, as imported: never planned by itself")
 )
 
 // airportsNow is Config's Airports now, nil without.
@@ -206,14 +236,36 @@ func (f form) key(route *loaded, airports []position.Airport, extra simbriefFill
 // for client, as the log says, unless the same form opened within
 // openEvery: one corrected in SkyDemon meanwhile, e.g. its registration,
 // opens. It may block while the browser starts.
-func (s *Server) OpenVATSIM(client string) error { return s.openForm(formVATSIM, client) }
+func (s *Server) OpenVATSIM(client string) error {
+	return s.openForm(formVATSIM, client, 0, "")
+}
 
 // OpenSimBrief opens SimBrief's dispatch page for the newest route as
 // OpenVATSIM opens VATSIM's form, with openEvery of its own.
-func (s *Server) OpenSimBrief(client string) error { return s.openForm(formSimBrief, client) }
+func (s *Server) OpenSimBrief(client string) error {
+	return s.openForm(formSimBrief, client, 0, "")
+}
 
-// openForm opens f for the newest route: see OpenVATSIM.
-func (s *Server) openForm(f form, client string) error {
+// OpenVATSIMRoute is OpenVATSIM of the route of the newest file numbered
+// number, from 1, see RouteParam, 0 for the route handed out: why not,
+// ErrNoSuchRoute, ErrRouteSkipped or ErrAlternate. Another route than the
+// one that opened last opens at once. A nonempty revision must match
+// the latest save, see RevisionParam.
+func (s *Server) OpenVATSIMRoute(client string, number int, revision string) error {
+	return s.openForm(formVATSIM, client, number, revision)
+}
+
+// OpenSimBriefRoute is OpenSimBrief of the route numbered number, as
+// OpenVATSIMRoute has it.
+func (s *Server) OpenSimBriefRoute(client string, number int, revision string) error {
+	return s.openForm(formSimBrief, client, number, revision)
+}
+
+// openForm opens f for the newest route, or that of the newest file
+// numbered number, see formRoute: see OpenVATSIM. The limits, see
+// formLimiter, are f's whichever route: only the key tells the routes
+// apart.
+func (s *Server) openForm(f form, client string, number int, revision string) error {
 	if s.cfg.Open == nil {
 		return ErrNotOpened
 	}
@@ -222,7 +274,7 @@ func (s *Server) openForm(f form, client string) error {
 		return ErrStopping
 	}
 
-	route, err := s.newestOrWhy()
+	route, err := s.formRoute(number, revision)
 	if err != nil {
 		return err
 	}
@@ -261,18 +313,25 @@ func (s *Server) openForm(f form, client string) error {
 
 	done = true
 
-	s.opened(f, client, plan, leftOut)
+	s.opened(f, client, route, plan, leftOut)
 
 	return nil
 }
 
-// opened logs that f opened for client, how SimBrief's was given the
+// opened logs that f opened for client, with which of its file's routes
+// route is, where it holds several, how SimBrief's was given the
 // aircraft, see forms.Plan.SimBriefAircraft, and that it left the
 // weights out where leftOut, see forms.Plan.SimBriefLink, and tells
 // Config's SimBriefOpened of SimBrief's, with plan's departure and
-// destination.
-func (s *Server) opened(f form, client string, plan *forms.Plan, leftOut bool) {
-	s.log.Printf("route: %s opened for %s", f, client)
+// destination: those of route, so that a plan made of it is left in
+// SimBrief, also of a route other than the one handed out.
+func (s *Server) opened(f form, client string, route *loaded, plan *forms.Plan, leftOut bool) {
+	if route.RouteCount > 1 {
+		s.log.Printf("route: %s opened for %s, route %d of %d (%s)", f, client,
+			route.RouteNumber, route.RouteCount, routeName(route, s.knownAirports()))
+	} else {
+		s.log.Printf("route: %s opened for %s", f, client)
+	}
 
 	if f == formSimBrief {
 		s.log.Printf("route: %s: %s", f, plan.SimBriefAircraft())
@@ -312,17 +371,83 @@ func (s *Server) simbriefFillOf(f form, route *loaded) simbriefFill {
 // codes at once; or why there is none: ErrNoRoute, a route that can't be
 // read, or SkyDemon's folder that can't, errRoutesFolder.
 func (s *Server) newestOrWhy() (*loaded, error) {
-	route, err := s.readNewest()
+	return s.formRoute(0, "")
+}
+
+// formRoute is the route a form is filled in with: newestOrWhy's for
+// number 0, else that of the newest file numbered number, see RouteParam,
+// with the names the namers have kept for it, see withKeptOf, or why not,
+// as newestOrWhy's, or that of numbered, see numbered.
+func (s *Server) formRoute(number int, revision string) (*loaded, error) {
+	route, err := s.readNewest(number, revision)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.withKept(route), nil
+	if number == 0 {
+		return s.withKept(route), nil
+	}
+
+	return s.withKeptOf(route), nil
 }
 
-// readNewest is newestOrWhy's route, or why there is none, without the
-// names kept, which withKept reads without mu held.
-func (s *Server) readNewest() (*loaded, error) {
+// numbered is the route of routes, a file's, numbered number, served if
+// it is the route served, or why there is none: ErrNoSuchRoute beyond the
+// file's routes, ErrRouteSkipped for one that couldn't be read, and
+// ErrAlternate for one withheld.
+func numbered(routes []*loaded, served *loaded, number int) (*loaded, error) {
+	if number == served.RouteNumber {
+		return served, nil
+	}
+
+	for _, r := range routes {
+		switch {
+		case r.RouteNumber != number:
+		case r.withheld:
+			return nil, fmt.Errorf("route %d: %w", number, ErrAlternate)
+		default:
+			return r, nil
+		}
+	}
+
+	if number <= served.RouteCount {
+		return nil, fmt.Errorf("route %d of %d: %w", number, served.RouteCount, ErrRouteSkipped)
+	}
+
+	of := "routes"
+	if served.RouteCount == 1 {
+		of = "route"
+	}
+
+	return nil, fmt.Errorf("route %d: %w, of %d %s", number, ErrNoSuchRoute, served.RouteCount, of)
+}
+
+// routeNumberOf is the route number of query, see RouteParam, 0 without
+// one, or ErrBadRoute: given twice, or not a number of 1 to MaxRoute in
+// decimal digits alone, the first not 0, e.g. "+2", "02", "2.0" or " 2".
+func routeNumberOf(query url.Values) (int, error) {
+	values, ok := query[RouteParam]
+	if !ok {
+		return 0, nil
+	}
+
+	if len(values) != 1 {
+		return 0, ErrBadRoute
+	}
+
+	// Written as Itoa writes it: no sign, space or leading 0.
+	n, err := strconv.Atoi(values[0])
+	if err != nil || n < 1 || n > MaxRoute || strconv.Itoa(n) != values[0] {
+		return 0, ErrBadRoute
+	}
+
+	return n, nil
+}
+
+// readNewest is newestOrWhy's route, or that of the newest file numbered
+// number, 0 for the route handed out, see formRoute, or why there is
+// none, without the names kept, which withKept reads without mu held.
+func (s *Server) readNewest(number int, revision string) (*loaded, error) {
 	s.look()
 
 	s.mu.Lock()
@@ -331,6 +456,10 @@ func (s *Server) readNewest() (*loaded, error) {
 	route := s.src.route
 
 	switch {
+	case revision != "" && revision != s.src.revision:
+		return nil, ErrRouteChanged
+	case route != nil && number != 0:
+		return numbered(s.src.routes, route, number)
 	case route != nil:
 		return route, nil
 	case s.src.read.path != "":
@@ -346,8 +475,8 @@ func (s *Server) readNewest() (*loaded, error) {
 
 // serveForm opens VATSIM's form, for /vatsim, or SimBrief's page, for
 // /simbrief, in the PC's browser for a POST of the sim's, with FileHeader,
-// and answers the preflight before it. Only ever the form of the newest
-// route opens, and each at most once per openEvery. /aircraft makes an
+// and answers the preflight before it. The form uses the newest file, see
+// RouteParam and RevisionParam. /aircraft makes an
 // aircraft profile alike, see makeAircraft, /simbrief-import imports
 // the pilot's latest SimBrief plan, see importPlan, /simbrief-answer
 // answers its question, see answerPlan, /cockpit-setup turns the cockpit
@@ -446,7 +575,7 @@ func (s *Server) answerFor(path string) (func(http.ResponseWriter, *http.Request
 		return nil, form
 	}
 
-	return func(w http.ResponseWriter, _ *http.Request) { s.fileForm(w, f) }, true
+	return func(w http.ResponseWriter, r *http.Request) { s.fileRoute(w, r, f) }, true
 }
 
 // ownPost is what answers a POST to AircraftPath, ImportPath, AnswerPath
@@ -491,15 +620,37 @@ func (s *Server) refuseOff(w http.ResponseWriter, _ *http.Request) {
 	http.Error(w, s.offReason, http.StatusServiceUnavailable)
 }
 
-// fileForm opens f for a POST with FileHeader, and says why not in the
-// answer's text: SkyDemon's folder, or the newest route, that can't be
-// read is this PC's trouble, 503, a route the form can't be filled in
-// with the route's, 422.
-func (s *Server) fileForm(w http.ResponseWriter, f form) {
+// fileRoute opens f for r, a POST with FileHeader, of the route its
+// RouteParam names, if any, see fileForm: a route number that isn't one
+// is 400.
+func (s *Server) fileRoute(w http.ResponseWriter, r *http.Request, f form) {
+	// URL.Query silently drops malformed pairs, which would turn a bad
+	// selection into a request for the route handed out.
+	query, parseErr := url.ParseQuery(r.URL.RawQuery)
+	number, err := routeNumberOf(query)
+	revisions := query[RevisionParam]
+
+	if parseErr != nil || err != nil || len(revisions) > 1 ||
+		(len(revisions) == 1 && (number == 0 || revisions[0] == "")) {
+		http.Error(w, ErrBadRoute.Error(), http.StatusBadRequest)
+
+		return
+	}
+
+	s.fileForm(w, f, number, query.Get(RevisionParam))
+}
+
+// fileForm opens f of the route of the newest file numbered number, 0
+// for the route handed out, and says why not in the answer's text: no
+// route saved, or a route the newest file hasn't, or can't read, 404,
+// SkyDemon's folder, or the newest route, that can't be read is this
+// PC's trouble, 503, a route the form can't be filled in with, also
+// SimBrief's alternate, the route's, 422. A stale selection gets 409.
+func (s *Server) fileForm(w http.ResponseWriter, f form, number int, revision string) {
 	// The browser may take a while to start.
 	noWriteTimeout(w)
 
-	err := s.openForm(f, clientEFB)
+	err := s.openForm(f, clientEFB, number, revision)
 
 	switch {
 	case err == nil:
@@ -507,7 +658,10 @@ func (s *Server) fileForm(w http.ResponseWriter, f form) {
 	case errors.Is(err, ErrJustOpened), errors.Is(err, ErrBeingOpened),
 		errors.Is(err, ErrTooManyForms):
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
-	case errors.Is(err, ErrNoRoute):
+	case errors.Is(err, ErrRouteChanged):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case errors.Is(err, ErrNoRoute), errors.Is(err, ErrNoSuchRoute),
+		errors.Is(err, ErrRouteSkipped):
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, ErrNotOpened):
 		http.Error(w, ErrNotOpened.Error(), http.StatusInternalServerError)

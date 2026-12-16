@@ -590,6 +590,230 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
   assert.equal(s.fileStatus.get(), "");
 });
 
+test("Sender: of a file of several, VATSIM's form and SimBrief's page open with the route picked, else with the one handed out", async () => {
+  const net = {};
+  const { s } = talking(net);
+  const asked = [];
+  net.fetch = (url) => {
+    asked.push(url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N"));
+    return Promise.resolve({ ...response(200, ""), status: 204 });
+  };
+  const of = (number, formRoutes) =>
+    Object.assign({}, ROUTE, {
+      id: "r" + number,
+      routeNumber: number,
+      routeCount: 3,
+      formRoutes,
+    });
+  const three = [
+    { number: 1, name: "EDMK-EDNV" },
+    { number: 2, name: "EDNV-EDMK" },
+    { number: 3, name: "EDMK-EDMK" },
+  ];
+
+  // The one handed out, picked by none: without the route's number.
+  s.files.takeIn(of(1, three));
+  assert.deepEqual(plain(s.fileRoutes.get()), three);
+  assert.equal(s.filePicked.get(), 1);
+  await s.planInSimBrief();
+  assert.equal(asked.at(-1), "http://127.0.0.1:49080/simbrief?nonce=N");
+  // Named also so, as the file has several.
+  assert.match(s.fileStatus.get(), /^SimBrief, route 1: opened/);
+
+  // The second picked: with its number, said so, also on VATSIM's.
+  s.pickFileRoute(2);
+  assert.equal(s.filePicked.get(), 2);
+  await s.planInSimBrief();
+  assert.equal(asked.at(-1), "http://127.0.0.1:49080/simbrief?route=2&nonce=N");
+  assert.match(
+    s.fileStatus.get(),
+    /^SimBrief, route 2: opened in the PC's browser/,
+  );
+  await s.fileOnVatsim();
+  assert.equal(asked.at(-1), "http://127.0.0.1:49080/vatsim?route=2&nonce=N");
+  assert.match(s.fileStatus.get(), /^VATSIM, route 2: opened/);
+
+  // One the file hasn't: nothing picked.
+  s.pickFileRoute(4);
+  assert.equal(s.filePicked.get(), 2);
+
+  // Picked, it stays as another is handed out, e.g. after a landing.
+  s.files.takeIn(of(2, three));
+  s.files.takeIn(of(3, three));
+  assert.equal(s.filePicked.get(), 2);
+
+  // The file saved anew: none picked, the route handed out again.
+  s.files.takeIn(Object.assign(of(3, three), { savedAt: ROUTE.savedAt + 1 }));
+  assert.equal(s.filePicked.get(), 3);
+  await s.planInSimBrief();
+  assert.equal(asked.at(-1), "http://127.0.0.1:49080/simbrief?nonce=N");
+
+  // The route handed out tapped picks none: they follow it, also once
+  // another is handed out.
+  s.pickFileRoute(3);
+  assert.equal(s.filePicked.get(), 3);
+  await s.fileOnVatsim();
+  assert.equal(asked.at(-1), "http://127.0.0.1:49080/vatsim?nonce=N");
+  s.files.takeIn(Object.assign(of(1, three), { savedAt: ROUTE.savedAt + 1 }));
+  assert.equal(s.filePicked.get(), 1);
+  s.pickFileRoute(2);
+
+  // Gone from the file, the one handed out again.
+  s.files.takeIn(
+    Object.assign(of(3, [three[0], three[2]]), { savedAt: ROUTE.savedAt + 1 }),
+  );
+  assert.equal(s.filePicked.get(), 3);
+  await s.planInSimBrief();
+  assert.equal(asked.at(-1), "http://127.0.0.1:49080/simbrief?nonce=N");
+
+  // Of a file of one, an older SkyDemonConnect's without, or a list that
+  // isn't one, of numbers that aren't routes', each once: no routes to
+  // pick.
+  for (const formRoutes of [
+    undefined,
+    null,
+    "1,2",
+    [{ number: 1, name: "A" }],
+    [
+      { number: 1, name: "A" },
+      { number: 1, name: "B" },
+    ],
+    [{ number: 0 }, { number: 1.5 }, { number: 1000 }, null, { number: "2" }],
+    [
+      { number: 1, name: "A" },
+      { number: 1000, name: "B" },
+    ],
+  ]) {
+    s.files.takeIn(of(1, formRoutes));
+    assert.deepEqual(plain(s.fileRoutes.get()), [], JSON.stringify(formRoutes));
+    assert.equal(s.filePicked.get(), 0);
+  }
+  s.pickFileRoute(1);
+  await s.planInSimBrief();
+  assert.equal(asked.at(-1), "http://127.0.0.1:49080/simbrief?nonce=N");
+  // Without naming a route.
+  assert.match(s.fileStatus.get(), /^SimBrief: opened/);
+
+  // Up to MAX_ROUTE.
+  s.files.takeIn(
+    of(1, [
+      { number: 999, name: "A" },
+      { number: 1, name: "B" },
+    ]),
+  );
+  assert.deepEqual(
+    plain(s.fileRoutes.get()).map((r) => r.number),
+    [999, 1],
+  );
+
+  // A name that isn't text is none.
+  s.files.takeIn(
+    of(1, [
+      { number: 1, name: 5 },
+      { number: 2, name: "B" },
+    ]),
+  );
+  assert.deepEqual(plain(s.fileRoutes.get()), [
+    { number: 1, name: "" },
+    { number: 2, name: "B" },
+  ]);
+
+  // Without a route, none.
+  s.files.takeIn(null);
+  assert.deepEqual(plain(s.fileRoutes.get()), []);
+  assert.equal(s.filePicked.get(), 0);
+});
+
+test("Sender: a new save of route 2 clears its status and takes a new request while the old one waits", async () => {
+  const net = {};
+  const { s } = talking(net);
+  const asked = [];
+  const answers = [];
+  net.fetch = (url) => {
+    asked.push(url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N"));
+    return new Promise((resolve) => answers.push(resolve));
+  };
+  const take = (formRevision, name) =>
+    s.files.takeIn({
+      ...ROUTE,
+      routeNumber: 1,
+      routeCount: 2,
+      formRevision,
+      formRoutes: [
+        { number: 1, name: "EDAA-EDBB" },
+        { number: 2, name },
+      ],
+    });
+
+  take("first", "EDBB-EDCC");
+  const current = s.fileOnVatsim();
+  answers[0]({ ...response(200, ""), status: 204 });
+  await current;
+  s.pickFileRoute(2);
+  const old = s.planInSimBrief();
+  assert.match(s.fileStatus.get(), /^SimBrief, route 2: opening/);
+
+  // The served ID and even the save time can be identical.
+  take("next", "EDBB-EDDD");
+  assert.equal(s.fileStatus.get(), "");
+  assert.equal(s.filePicked.get(), 1);
+  s.pickFileRoute(2);
+  const fresh = s.planInSimBrief();
+  assert.notEqual(fresh, old);
+  assert.equal(s.planInSimBrief(), fresh);
+  assert.deepEqual(asked, [
+    "http://127.0.0.1:49080/vatsim?route=1&revision=first&nonce=N",
+    "http://127.0.0.1:49080/simbrief?route=2&revision=first&nonce=N",
+    "http://127.0.0.1:49080/simbrief?route=2&revision=next&nonce=N",
+  ]);
+  answers[2]({ ...response(200, ""), status: 204 });
+  await fresh;
+  const status = s.fileStatus.get();
+  assert.match(status, /^SimBrief, route 2: opened/);
+  answers[1](response(409, "the route file changed, pick the route again"));
+  await old;
+  assert.equal(s.fileStatus.get(), status);
+  take("third", "EDBB-EDDD");
+  assert.equal(s.fileStatus.get(), "");
+});
+
+test("Sender: a tap for another form, or another route, asks while one asks; the same one doesn't", async () => {
+  const net = {};
+  const { s } = talking(net);
+  const asked = [];
+  const answers = [];
+  net.fetch = (url) => {
+    asked.push(url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N"));
+    return new Promise((resolve) => answers.push(resolve));
+  };
+  s.files.takeIn(
+    Object.assign({}, ROUTE, {
+      routeNumber: 1,
+      routeCount: 2,
+      formRoutes: [
+        { number: 1, name: "A" },
+        { number: 2, name: "B" },
+      ],
+    }),
+  );
+  const planning = s.planInSimBrief();
+  assert.equal(s.planInSimBrief(), planning);
+  const filing = s.fileOnVatsim();
+  s.pickFileRoute(2);
+  const second = s.planInSimBrief();
+  assert.notEqual(second, planning);
+  assert.equal(s.planInSimBrief(), second);
+  assert.deepEqual(asked, [
+    "http://127.0.0.1:49080/simbrief?nonce=N",
+    "http://127.0.0.1:49080/vatsim?nonce=N",
+    "http://127.0.0.1:49080/simbrief?route=2&nonce=N",
+  ]);
+  for (const answer of answers) {
+    answer({ ...response(200, ""), status: 204 });
+  }
+  await Promise.all([planning, filing, second]);
+});
+
 test("Sender: what sending says, by the route's name and in plain words", async () => {
   const net = {};
   const { s, notes } = talking(net);

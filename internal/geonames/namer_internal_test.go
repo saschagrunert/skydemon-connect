@@ -312,9 +312,41 @@ func TestKept(t *testing.T) {
 		t.Errorf("local before %+v", got)
 	}
 
+	// Peek, for a route not about to be served, reads none: of the
+	// bundled places, until Kept read them.
+	if got := n.Peek([]route.Point{talheim()}); got[0].Name != "Großgemeinde" {
+		t.Errorf("peeked before %+v", got)
+	}
+
 	if got := n.kept([]route.Point{talheim()}); got[0].Name != "Talheim im Tale" ||
 		len(f.requests()) != 0 {
 		t.Errorf("kept %+v, asked %v", got, f.requests())
+	}
+
+	if got := n.Peek([]route.Point{talheim()}); got[0].Name != "Talheim im Tale" {
+		t.Errorf("peeked %+v", got)
+	}
+}
+
+// Peek logs nothing, and leaves the names logged last as they were: the
+// route served's are logged again only once they change.
+func TestPeekQuiet(t *testing.T) {
+	t.Parallel()
+
+	n, _, _ := testNamer(t, []places.Place{seat()})
+
+	l, out := testutil.Logger()
+	n.log = l
+
+	n.Kept([]route.Point{talheim()})
+
+	logged := out.String()
+
+	n.Peek([]route.Point{talheim(), talheim()})
+	n.Kept([]route.Point{talheim()})
+
+	if logged == "" || out.String() != logged {
+		t.Errorf("logged %q, then %q", logged, out.String())
 	}
 }
 

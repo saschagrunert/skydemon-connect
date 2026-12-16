@@ -1035,7 +1035,7 @@ func TestRunRoutesPortTaken(t *testing.T) {
 
 	// Stopped without ever serving: no form opens from the tray.
 	form := vatsimTray()
-	if text, _ := links.server.fileNow(&form); !strings.HasSuffix(text,
+	if text, _ := links.server.fileNow(&form, 0, ""); !strings.HasSuffix(text,
 		"SkyDemonConnect is stopping.") {
 		t.Errorf("after the end: %q", text)
 	}

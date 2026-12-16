@@ -442,6 +442,7 @@ func trayOptions(
 		RouteStatus:   r.routeStatus,
 		VATSIM:        r.vatsim,
 		SimBrief:      r.simbrief,
+		FormRoutes:    r.formRoutes,
 		MSFSPlan:      r.msfsPlan,
 		Import:        r.importSimBrief,
 		CheckSimBrief: r.checkSimBrief,

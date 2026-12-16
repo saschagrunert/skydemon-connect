@@ -130,8 +130,10 @@ function recording(value, reads) {
 
 /**
  * A script's fetch, which answers as SkyDemonConnect with route, and its
- * JSON, whose parse of the answer's text is route behind a Proxy that
- * adds the path of each key read to reads, see recording.
+ * JSON, whose parse of the answer's text is a copy of route behind a
+ * Proxy that adds the path of each key read to reads, see recording: a
+ * new one each time, as JSON.parse's, so that what a script does to a
+ * copy of it, e.g. routeKey's, leaves the answer as it was.
  */
 function answering(route, reads) {
   const text = JSON.stringify(route);
@@ -145,7 +147,9 @@ function answering(route, reads) {
       }),
     JSON: {
       parse: (s, reviver) =>
-        s === text ? recording(route, reads) : JSON.parse(s, reviver),
+        s === text
+          ? recording(JSON.parse(text), reads)
+          : JSON.parse(s, reviver),
       stringify: JSON.stringify,
     },
   };

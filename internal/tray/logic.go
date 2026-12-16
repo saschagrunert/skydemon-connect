@@ -2,6 +2,7 @@ package tray
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
@@ -23,7 +24,26 @@ const (
 	idLook     = 107
 	idHelp     = 108
 	idQuit     = 999
+	// idVATSIMRoute and idSimBriefRoute are File on VATSIM's and Plan in
+	// SimBrief's items of the route of each number, see Options.FormRoutes,
+	// as their IDs plus the number, which maxMenuRoute keeps below the
+	// next's.
+	idVATSIMRoute   = 1000
+	idSimBriefRoute = 2000
+	maxMenuRoute    = 999
 )
+
+// routeCommand is the form and the route number of the command cmd of a
+// route's item, see idVATSIMRoute, ok false for another command.
+func routeCommand(cmd int) (int, int, bool) {
+	for _, base := range []int{idVATSIMRoute, idSimBriefRoute} {
+		if n := cmd - base; n >= 1 && n <= maxMenuRoute {
+			return base, n, true
+		}
+	}
+
+	return 0, 0, false
+}
 
 // colour returns the icon colour of a state.
 func colour(kind feed.Kind) icon.RGB {
@@ -185,11 +205,19 @@ func (h *heldNote) take() *note {
 	return n
 }
 
-// menuItem is one line of the tray menu; id 0 is a disabled line.
+// menuItem is one line of the tray menu; id 0 is a disabled line, but
+// for one with sub, a submenu of its items, which it opens. A pointer, so
+// that items stay comparable.
 type menuItem struct {
 	text      string
 	id        int
 	separator bool
+	sub       *submenu
+}
+
+// submenu is the items of a menu item's submenu.
+type submenu struct {
+	items []menuItem
 }
 
 // Menu texts for items that can't be used: greyed out, so that they don't
@@ -220,6 +248,13 @@ const (
 	// after the click, as importText.
 	msfsPlanText    = "Save route for MSFS"
 	noMSFSPlanStart = "Save route for MSFS ("
+	// vatsimRoutesText and simbriefRoutesText are File on VATSIM and Plan
+	// in SimBrief as submenus, of the newest file's routes, each item
+	// e.g. "Route 2: EDNV-EDMK", the route handed out marked with
+	// nowSuffix: see routeItems.
+	vatsimRoutesText   = "File on VATSIM"
+	simbriefRoutesText = "Plan in SimBrief"
+	nowSuffix          = " (handed out)"
 	// helpText opens the docs' page of problems in the browser.
 	helpText = "Help…"
 	// routesOffText is why none of these but importText can, with
@@ -238,6 +273,9 @@ type menuState struct {
 	// noVATSIM is why File on VATSIM can't work, "" when it can, and
 	// noSimBrief why Plan in SimBrief can't.
 	noVATSIM, noSimBrief string
+	// routes are the newest file's routes for the forms, see
+	// Options.FormRoutes: with two or more, each form's item is a submenu.
+	routes []FormRoute
 	// noImport: Import latest SimBrief plan can't work, without the
 	// app's import; noLook: Check SimBrief now can't either.
 	noImport, noLook bool
@@ -270,15 +308,10 @@ func menu(s *menuState) []menuItem {
 		openLog = menuItem{text: noLogMenuText}
 	}
 
-	file := menuItem{text: vatsimText, id: idVATSIM}
-	if s.noVATSIM != "" {
-		file = menuItem{text: noVATSIMStart + s.noVATSIM + ")"}
-	}
-
-	plan := menuItem{text: simbriefText, id: idSimBrief}
-	if s.noSimBrief != "" {
-		plan = menuItem{text: noSimBriefStart + s.noSimBrief + ")"}
-	}
+	file := formItem(menuItem{text: vatsimText, id: idVATSIM}, noVATSIMStart, s.noVATSIM,
+		vatsimRoutesText, idVATSIMRoute, s.routes)
+	plan := formItem(menuItem{text: simbriefText, id: idSimBrief}, noSimBriefStart,
+		s.noSimBrief, simbriefRoutesText, idSimBriefRoute, s.routes)
 
 	importPlan := menuItem{text: importText, id: idImport}
 	if s.noImport {
@@ -311,4 +344,48 @@ func menu(s *menuState) []menuItem {
 		menuItem{separator: true},
 		menuItem{text: "Quit", id: idQuit},
 	)
+}
+
+// formItem is a form's item, File on VATSIM's or Plan in SimBrief's:
+// plain, greyed out with why it can't, after noStart, or, of a file of
+// several routes, the submenu of routes, see routeItems, of routesText,
+// their IDs from base.
+func formItem(
+	plain menuItem, noStart, why, routesText string, base int, routes []FormRoute,
+) menuItem {
+	switch {
+	case why != "":
+		return menuItem{text: noStart + why + ")"}
+	case len(routes) > 1:
+		return menuItem{text: routesText, sub: routeItems(base, routes)}
+	}
+
+	return plain
+}
+
+// routeItems is the submenu of a form of routes, each item's ID base
+// plus its number, see idVATSIMRoute, e.g. "Route 1: EDMK-EDNV (handed
+// out)" and "Route 2: EDNV-EDMK", "Route 2" alone without a name. A
+// route of a number beyond maxMenuRoute is left out.
+func routeItems(base int, routes []FormRoute) *submenu {
+	sub := &submenu{}
+
+	for _, r := range routes {
+		if r.Number < 1 || r.Number > maxMenuRoute {
+			continue
+		}
+
+		text := "Route " + strconv.Itoa(r.Number)
+		if r.Name != "" {
+			text += ": " + r.Name
+		}
+
+		if r.Now {
+			text += nowSuffix
+		}
+
+		sub.items = append(sub.items, menuItem{text: text, id: base + r.Number})
+	}
+
+	return sub
 }

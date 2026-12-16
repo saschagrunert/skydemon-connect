@@ -47,10 +47,14 @@
       this.loadStatus = this.loader.status;
       this.mass = this.loader.mass;
       // files opens VATSIM's form or SimBrief's page: canFile, whether
-      // there is a route to open them with, and fileStatus, what happened.
+      // there is a route to open them with, and fileStatus, what happened;
+      // of a file of several, fileRoutes are its routes they can be filled
+      // in with, and filePicked the number of the one they open with.
       this.files = new FileOpener();
       this.canFile = this.files.canFile;
       this.fileStatus = this.files.status;
+      this.fileRoutes = this.files.routes;
+      this.filePicked = this.files.picked;
       // creator makes a SkyDemon aircraft of the sim's on the PC: what
       // happened in createStatus, what it made in created.
       this.creator = new AircraftCreator();

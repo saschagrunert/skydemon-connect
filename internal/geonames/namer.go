@@ -121,6 +121,16 @@ func (n *Namer) Local(points []route.Point) []route.Name { return n.logged(n.loc
 // Kept are the names of points, see kept: for a route about to be served.
 func (n *Namer) Kept(points []route.Point) []route.Name { return n.logged(n.kept(points)) }
 
+var _ route.Peeker = (*Namer)(nil)
+
+// Peek are the names of points of the countries' places already read
+// and the bundled ones only, see local, without reading the places kept
+// on disk, as Kept does, nor logging: for a route that isn't about to be
+// served, e.g. another of its file for a form, which takes only the
+// points' codes, of which a town has none, so that the route served is
+// named and logged as it was.
+func (n *Namer) Peek(points []route.Point) []route.Name { return namesOf(n.local(points)) }
+
 // Names are the names of points, see towns, and how long to wait before
 // naming them again.
 func (n *Namer) Names(app, ctx context.Context, points []route.Point) (

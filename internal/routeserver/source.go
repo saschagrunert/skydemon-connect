@@ -45,6 +45,8 @@ type source struct {
 	// meanwhile, see first.
 	good       file
 	goodRoutes []*loaded
+	// revision identifies good to the tray and EFB without exposing its path.
+	revision string
 
 	// reason is why there is no route, for the plugins, "" with one or
 	// none saved yet: see reasonFor.
@@ -95,7 +97,10 @@ func (src *source) shown() shown {
 		return *src.held
 	}
 
-	return shown{route: src.route, reason: src.reason, follows: src.follows}
+	return shown{
+		route: src.route, routes: src.routes, revision: src.revision,
+		reason: src.reason, follows: src.follows,
+	}
 }
 
 // clear forgets the file read, as the folder failed with err, for the

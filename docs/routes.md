@@ -196,7 +196,9 @@ file: one for each flight, from one landing to the next, each with its
 own altitude, rules, cruise profile, fuel and payload. SkyDemonConnect
 hands out one of them at a time, the one you fly: to the avionics, the
 EFB app, the GTN, VATSIM's form, SimBrief's page and **Save route for
-MSFS** alike. In short:
+MSFS** alike. VATSIM's form and SimBrief's page can be of another route
+of the file too, picked in the tray menu or the EFB app, see
+[Planning in SimBrief](simbrief.md#planning-in-simbrief). In short:
 
 1. At first it hands out the first route.
 2. Land at the next route's start and taxi off the runway: after 20

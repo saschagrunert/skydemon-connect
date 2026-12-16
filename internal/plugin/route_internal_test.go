@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
@@ -98,6 +99,12 @@ func fullRoute() route.Route {
 		SimFlight:    2,
 		GDL90Weather: 3,
 		Alternates:   []string{"EDLN", "EDDL"},
+		FormRoutes: []route.FormRoute{
+			{Number: 1, Name: "EDDK-EDLN"},
+			{Number: 2, Name: "EDLN-EDDL"},
+			{Number: 3, Name: "EDDL-EDDK"},
+		},
+		FormRevision: "ABC123",
 		Version:      "v0.9.1-31-gbcaddc6",
 	}
 }
@@ -182,22 +189,50 @@ func nonZero(t *testing.T, v reflect.Value, path string) {
 // A route far longer than any planned, of 500 points named in 40
 // characters beyond ASCII, each at an airport of a 9 character code,
 // sends well within what the plugins read of an answer,
-// routeserver.MaxProven, so that the cap never cuts off a route.
+// routeserver.MaxProven, so that the cap never cuts off a route; so does
+// one of a file of as many routes as the forms are offered,
+// routeserver.MaxRoute, each named by two codes of position.MaxIdent,
+// and still within it, if less well, one of both.
 func TestRouteFitsProof(t *testing.T) {
 	t.Parallel()
 
-	r := fullRoute()
-	p := r.Points[0]
-	p.Name, p.Ident = strings.Repeat("Ä", 40), "ABCDE"
-	r.Points = slices.Repeat([]route.Point{p}, 500)
-	r.Airports = slices.Repeat([]string{"ABCDEFGHI"}, 500)
+	long := func(r *route.Route) {
+		p := r.Points[0]
+		p.Name, p.Ident = strings.Repeat("Ä", 40), "ABCDE"
+		r.Points = slices.Repeat([]route.Point{p}, 500)
+		r.Airports = slices.Repeat([]string{"ABCDEFGHI"}, 500)
+	}
+	many := func(r *route.Route) {
+		code := strings.Repeat("A", position.MaxIdent)
+		r.FormRoutes = make([]route.FormRoute, 0, routeserver.MaxRoute)
 
-	got, err := json.Marshal(r)
-	if err != nil {
-		t.Fatal(err)
+		for i := range routeserver.MaxRoute {
+			r.FormRoutes = append(r.FormRoutes,
+				route.FormRoute{Number: i + 1, Name: code + "-" + code})
+		}
 	}
 
-	if len(got) > routeserver.MaxProven/2 {
-		t.Errorf("%d bytes, of %d", len(got), routeserver.MaxProven)
+	for _, tc := range []struct {
+		name string
+		make []func(*route.Route)
+		most int
+	}{
+		{"points", []func(*route.Route){long}, routeserver.MaxProven / 2},
+		{"form routes", []func(*route.Route){many}, routeserver.MaxProven / 2},
+		{"both", []func(*route.Route){long, many}, routeserver.MaxProven * 3 / 4},
+	} {
+		r := fullRoute()
+		for _, change := range tc.make {
+			change(&r)
+		}
+
+		got, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(got) > tc.most {
+			t.Errorf("%s: %d bytes, of %d", tc.name, len(got), routeserver.MaxProven)
+		}
 	}
 }

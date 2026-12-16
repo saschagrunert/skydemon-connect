@@ -11,6 +11,8 @@
     "simFlight",
     "gdl90Weather",
     "alternates",
+    "formRoutes",
+    "formRevision",
     "version",
   ];
 

@@ -93,6 +93,9 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.VATSIMPath + `"`,
 			base + routeserver.SimBriefPath + `"`,
 			header("FILE_HEADER", routeserver.FileHeader),
+			header("ROUTE_PARAM", routeserver.RouteParam),
+			header("REVISION_PARAM", routeserver.RevisionParam),
+			"const MAX_ROUTE = " + strconv.Itoa(routeserver.MaxRoute) + ";",
 			// The 429's texts that tell a page being opened from one
 			// opened a moment ago, and both from any other 429.
 			header("BEING_OPENED", routeserver.ErrBeingOpened.Error()),
@@ -733,6 +736,7 @@ func TestServerTypes(t *testing.T) {
 		"ServerProfile":     reflect.TypeFor[route.Profile](),
 		"ServerImported":    reflect.TypeFor[route.Imported](),
 		"ServerNotice":      reflect.TypeFor[route.Notice](),
+		"ServerFormRoute":   reflect.TypeFor[route.FormRoute](),
 		"SimAircraft":       reflect.TypeFor[aircraft.Sim](),
 		"SimTank":           reflect.TypeFor[aircraft.SimTank](),
 		"SimStation":        reflect.TypeFor[aircraft.SimStation](),

@@ -147,6 +147,84 @@ func TestCheckUpdates(t *testing.T) {
 	}
 }
 
+// A route's item of File on VATSIM or Plan in SimBrief hands its number
+// on, the plain items 0, for the route handed out; the menu asks for the
+// routes each time it opens.
+func TestCommandRoutes(t *testing.T) {
+	t.Parallel()
+
+	var (
+		filed, planned []int
+		asked          int
+		shownMenu      []menuItem
+	)
+
+	pick := idSimBriefRoute + 2
+	clicked := &tray{
+		opts: Options{
+			Log:  testutil.Log(t),
+			Feed: feed.New(feed.Outputs{}, testutil.Log(t)),
+			VATSIM: func(route int, revision string, _ func(string, bool)) {
+				if (route == 0 && revision != "") || (route != 0 && revision != "save") {
+					t.Errorf("route %d, revision %q", route, revision)
+				}
+
+				filed = append(filed, route)
+			},
+			SimBrief: func(route int, revision string, _ func(string, bool)) {
+				if (route == 0 && revision != "") || (route != 0 && revision != "save") {
+					t.Errorf("route %d, revision %q", route, revision)
+				}
+
+				planned = append(planned, route)
+			},
+			FormRoutes: func() ([]FormRoute, string) {
+				asked++
+
+				return []FormRoute{{Number: 1, Now: true}, {Number: 2}}, "save"
+			},
+		},
+		ui: &fakeUI{onMenu: func(items []menuItem) int {
+			shownMenu = items
+
+			return pick
+		}},
+	}
+
+	clicked.showMenu()
+
+	if asked != 1 || !slices.Equal(planned, []int{2}) || len(filed) != 0 ||
+		!slices.ContainsFunc(shownMenu, func(m menuItem) bool {
+			return m.text == simbriefRoutesText && m.sub != nil && len(m.sub.items) == 2
+		}) {
+		t.Errorf("asked %d, planned %v, filed %v, menu %+v", asked, planned, filed, shownMenu)
+	}
+
+	pick = idVATSIMRoute + 1
+
+	clicked.showMenu()
+	clicked.command(idVATSIM)
+	clicked.command(idSimBrief)
+
+	if !slices.Equal(filed, []int{1, 0}) || !slices.Equal(planned, []int{2, 0}) {
+		t.Errorf("filed %v, planned %v", filed, planned)
+	}
+
+	// Without the forms, nothing.
+	clicked.opts.VATSIM, clicked.opts.SimBrief = nil, nil
+	pick = idVATSIMRoute + 1
+
+	clicked.showMenu()
+
+	pick = idSimBriefRoute + 1
+
+	clicked.showMenu()
+
+	if len(filed) != 2 || len(planned) != 2 {
+		t.Errorf("off: filed %v, planned %v", filed, planned)
+	}
+}
+
 // Open log without a log, which the menu greys out, still only tells why.
 func TestCommandOpenLogWithoutLog(t *testing.T) {
 	t.Parallel()
@@ -185,8 +263,8 @@ func TestCommandVATSIM(t *testing.T) {
 
 	clicked := &tray{
 		opts: Options{
-			Log: testutil.Log(t), VATSIM: func(func(string, bool)) { filed++ },
-			SimBrief: func(func(string, bool)) { planned++ }, LogPath: `C:\x.log`,
+			Log: testutil.Log(t), VATSIM: func(int, string, func(string, bool)) { filed++ },
+			SimBrief: func(int, string, func(string, bool)) { planned++ }, LogPath: `C:\x.log`,
 			Import: func(report func(string, bool), ask func(string, func(bool, bool))) {
 				imported++
 
@@ -277,6 +355,8 @@ type fakeUI struct {
 	onTrack   func() int
 	onDraw    func(img *image.NRGBA) (uintptr, error)
 	onOpen    func(path string) error
+	// onMenu, if set, is onTrack of the menu's items.
+	onMenu func(items []menuItem) int
 }
 
 var _ ui = (*fakeUI)(nil)
@@ -316,8 +396,11 @@ func (f *fakeUI) drawIcon(img *image.NRGBA) (uintptr, error) {
 
 func (*fakeUI) destroyIcon(uintptr) {}
 
-func (f *fakeUI) menu([]menuItem) int {
-	if f.onTrack != nil {
+func (f *fakeUI) menu(items []menuItem) int {
+	switch {
+	case f.onMenu != nil:
+		return f.onMenu(items)
+	case f.onTrack != nil:
 		return f.onTrack()
 	}
 

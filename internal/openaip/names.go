@@ -230,6 +230,29 @@ func (n *Namer) Kept(points []route.Point) []route.Name {
 	return n.match(points, items)
 }
 
+var _ route.Peeker = (*Namer)(nil)
+
+// Peek is Kept for a route that isn't about to be served, e.g. another
+// of its file for a form: of the countries' items read, or their files,
+// without keeping any read nor letting any go, see Cache.Peek, nor
+// logging, so that the route served is named as it was.
+func (n *Namer) Peek(points []route.Point) []route.Name {
+	w, _, _, err := n.wantedOf(points)
+	if err != nil {
+		return make([]route.Name, len(points))
+	}
+
+	items := map[Endpoint][]Item{}
+
+	for _, want := range w.needs {
+		items[want.ep] = append(items[want.ep], n.cache.Peek(want.ep, want.country)...)
+	}
+
+	names, _ := matched(points, items)
+
+	return names
+}
+
 // Names is a name for each of points, empty for those openAIP has nothing
 // at, and how long to wait before asking again, 0 for all named that
 // openAIP has. Requests run until app is done, countries are asked for
@@ -389,9 +412,20 @@ func (n *Namer) heldBackFor(needs []need) time.Duration {
 // nothing for points looked up in nothing, e.g. towns and user waypoints
 // alone.
 func (n *Namer) needsOf(points []route.Point) (wanted, error) {
+	w, none, left, err := n.wantedOf(points)
+	if err == nil && w.each != nil {
+		n.logCountries(points, none, left)
+	}
+
+	return w, err
+}
+
+// wantedOf is needsOf without its log: how many points have no country,
+// and the countries left out, see route.Busiest, besides.
+func (n *Namer) wantedOf(points []route.Point) (wanted, int, []string, error) {
 	lookedUp := func(p route.Point) bool { return len(kindOf(p.Type).endpoints()) > 0 }
 	if !slices.ContainsFunc(points, lookedUp) {
-		return wanted{}, nil
+		return wanted{}, 0, nil, nil
 	}
 
 	var airports []position.Airport
@@ -400,7 +434,7 @@ func (n *Namer) needsOf(points []route.Point) (wanted, error) {
 	}
 
 	if len(airports) == 0 {
-		return wanted{}, errNoAirports
+		return wanted{}, 0, nil, errNoAirports
 	}
 
 	each, none := lookedUpCountries(airports, points)
@@ -419,11 +453,9 @@ func (n *Namer) needsOf(points []route.Point) (wanted, error) {
 		}
 	}
 
-	n.logCountries(points, none, left)
-
 	return wanted{
 		needs: needs, each: each, kept: kept, short: !position.IsWholeWorld(airports),
-	}, nil
+	}, none, left, nil
 }
 
 // lookedUpCountries are the countries of each of points by airports, see
@@ -596,6 +628,23 @@ func (n *Namer) checkFields(want need, items []Item) {
 // radius, and logs how many were named, and how far each was, unless the
 // names are those logged last.
 func (n *Namer) match(points []route.Point, items map[Endpoint][]Item) []route.Name {
+	names, dists := matched(points, items)
+
+	n.mu.Lock()
+	same := slices.Equal(names, n.lastNames)
+	n.lastNames = names
+	n.mu.Unlock()
+
+	if !same {
+		n.logNames(points, names, dists)
+	}
+
+	return names
+}
+
+// matched is match's names of points among items, and how far each is
+// from its item, without the log.
+func matched(points []route.Point, items map[Endpoint][]Item) ([]route.Name, []float64) {
 	icao := map[string]string{}
 
 	for _, a := range items[Airports] {
@@ -614,16 +663,7 @@ func (n *Namer) match(points []route.Point, items map[Endpoint][]Item) []route.N
 		}
 	}
 
-	n.mu.Lock()
-	same := slices.Equal(names, n.lastNames)
-	n.lastNames = names
-	n.mu.Unlock()
-
-	if !same {
-		n.logNames(points, names, dists)
-	}
-
-	return names
+	return names, dists
 }
 
 // logNames logs the points named, how far openAIP's item was, and how

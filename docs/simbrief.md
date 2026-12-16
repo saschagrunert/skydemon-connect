@@ -542,6 +542,23 @@ with the line.
 2. Sign in to your own SimBrief (Navigraph) account there if asked, check
    the plan and press Generate.
 
+Of a file of several routes, one for each flight of a plan with
+[several landings](routes.md#routes-with-several-landings), the page is
+filled in with the route handed out, unless you pick another: so you can
+plan the second flight, e.g. for BeyondATC, before you fly the first,
+wherever the aircraft stands. In the tray menu, **Plan in SimBrief** is
+then a submenu of the file's routes, e.g.
+`Route 1: EDMK-EDNV (handed out)` and `Route 2: EDNV-EDMK`; in the EFB
+app, a row of them below its buttons, e.g. **1 EDMK-EDNV** and
+**2 EDNV-EDMK**, picks the route **Plan in SimBrief** and **File on
+VATSIM** open with, the route handed out at first, see
+[The EFB app](efb.md#what-the-page-shows). The page then has that
+route's points, altitude, rules, passengers, fuel, baggage and departure
+time; the avionics, the EFB app's route and the GTN keep the route
+handed out. SimBrief's alternate as imported isn't offered, as it is
+never planned by itself; the log says which route opened, e.g.
+`route: SimBrief's dispatch page opened for the tray, route 2 of 3 (EDNV-EDMK)`.
+
 The plan is in the page's link, so the browser sends it to
 SimBrief, Navigraph's service, as it opens the page, as it sends VATSIM's
 to VATSIM; nothing is planned until you press Generate. Navigraph Charts
@@ -551,7 +568,8 @@ The plan generated then stays in SimBrief only, e.g. for BeyondATC or
 Navigraph Charts, which read SimBrief's plan: SkyDemonConnect doesn't
 import it by itself, so that your SkyDemon route stays the one the
 avionics and the EFB app get, but tells you once that it didn't. That
-is a plan of the route's departure and destination, of your SimBrief
+is a plan of the departure and destination of the route the page was
+filled in with, also one you picked, of your SimBrief
 user, generated within 12 hours of the page opening, or of the last
 such plan, of a route with an ICAO code at both ends, see
 [New plans by themselves](#new-plans-by-themselves). To fly

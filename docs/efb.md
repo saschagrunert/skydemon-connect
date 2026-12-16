@@ -38,8 +38,19 @@ every aircraft. Its page puts first what you need now:
 
 - **Before the flight:** the card **Plan** first, with **Import latest
   SimBrief plan**, **File on VATSIM** and **Plan in SimBrief**. Each has
-  one line of what it did, or a hint. Then come the status line and the
-  route. This lasts until the page moves on, below.
+  one line of what it did, or a hint. Of a plan with
+  [several landings](routes.md#routes-with-several-landings), a row of
+  its routes below the last two, e.g. **1 EDMK-EDNV** and
+  **2 EDNV-EDMK**, picks the one they open with: the one picked is
+  filled in; at first, the route handed out. Another one picked stays
+  picked, also as the next route is handed out after a landing, until
+  the file is saved anew or another file is the newest. A new save clears
+  the previous status too. Tap the route handed out to follow it again.
+  The status line names the route each opened,
+  e.g. `SimBrief, route 2: opened in the PC's browser at 14:05Z; …`. See
+  [Planning in SimBrief](simbrief.md#planning-in-simbrief). Then come
+  the status line and the route. This lasts until the page moves on,
+  below.
 - **From the route's start on:** the status line first, then what the
   aircraft does now, the block times and the route. The card **Plan**
   comes further down, to file again. This starts once one of these
@@ -54,7 +65,7 @@ every aircraft. Its page puts first what you need now:
   shows once SkyDemonConnect answered, until it stops answering.
 
 <p>
-<img src="images/efb/before-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief; the status line Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload, which the cockpit set-up loads at the route's start, 5.6 NM away, with Load fuel and payload; and Tools">
+<img src="images/efb/before-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief, and below them the two routes of a round trip to pick, 1 EDKB-EDFE picked and 2 EDFE-EDKB; the status line Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload, which the cockpit set-up loads at the route's start, 5.6 NM away, with Load fuel and payload; and Tools">
 <img src="images/efb/flight-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, in flight: the status line with green dots, Handed to the avionics at 14:32Z and below it Cockpit set 14:32Z; the ground speed, fuel, wind and heading, and below them the nearest METAR, of Frankfurt/Main (EDDF), 14 NM away; the block times; the pilot log with the legs flown in grey, their times passed, and the ETAs and fuel left ahead; the fuel and payload; the card Plan; and Tools">
 </p>
 
@@ -451,7 +462,7 @@ another airport, is no route for this flight, however old or new it is:
   QNH and COM radios alone, see
   [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
 
-<img src="images/efb/no-route-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, at EDDK before the flight: the card Plan; the status line No route for this flight: your newest, EDKB-EDFE, starts 5.6 NM away, with Send to avionics, and below it Cockpit set 14:32Z: QNH 1018, COM DEL/ATIS; the pilot log named EDDK (no route); and the fuel and payload, The aircraft's own: fuel 10.0 gal and its mass">
+<img src="images/efb/no-route-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, at EDDK before the flight: the card Plan, with the two routes of the newest file to pick; the status line No route for this flight: your newest, EDKB-EDFE, starts 5.6 NM away, with Send to avionics, and below it Cockpit set 14:32Z: QNH 1018, COM DEL/ATIS; the pilot log named EDDK (no route); and the fuel and payload, The aircraft's own: fuel 10.0 gal and its mass">
 
 At EDDK, 5.6 NM from the newest route's start: the cockpit set up for
 EDDK. The card **Plan** stays first, as before a flight with a route.
@@ -535,7 +546,7 @@ the aircraft has flown, and again once it slowed after a landing:
 
 Else tap the line to show it.
 
-<img src="images/efb/before-expanded-936.png" width="420" alt="The EFB app before the flight, with a route saved during the flight away from its start, and three lines tapped: below the route's line the aircraft, the rules and the cruise profile; below the fuel and payload each load with the station it goes onto, the endurance, and Load fuel and payload, as the cockpit set-up is off; and the Tools, with the switch Cockpit set-up: off, Create SkyDemon aircraft and SkyDemonConnect's version">
+<img src="images/efb/before-expanded-936.png" width="420" alt="The EFB app before the flight, with a route saved during the flight away from its start, and three lines tapped: below the route's line which of its file's routes it is, Route 1 of 2, the aircraft, the rules and the cruise profile; below the fuel and payload each load with the station it goes onto, the endurance, and Load fuel and payload, as the cockpit set-up is off; and the Tools, with the switch Cockpit set-up: off, Create SkyDemon aircraft and SkyDemonConnect's version">
 
 The route's line, the fuel and payload, and **Tools** tapped, with the
 cockpit set-up off.

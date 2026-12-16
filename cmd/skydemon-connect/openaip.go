@@ -277,6 +277,17 @@ func (n *liveOpenAIP) Kept(points []route.Point) []route.Name {
 	return nil
 }
 
+var _ route.Peeker = (*liveOpenAIP)(nil)
+
+// Peek is the openAIP namer's, none without a key.
+func (n *liveOpenAIP) Peek(points []route.Point) []route.Name {
+	if namer := n.current(); namer != nil {
+		return namer.Peek(points)
+	}
+
+	return nil
+}
+
 // errNoOpenAIPKey is why there is no FIS of openAIP's without a key.
 var errNoOpenAIPKey = errors.New("no openAIP API key, see Settings… in the tray menu")
 

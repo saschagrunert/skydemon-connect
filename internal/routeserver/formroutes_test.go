@@ -1,0 +1,665 @@
+package routeserver_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+)
+
+// severalAirports are the sim's airports at severalRoutes' starts.
+func severalAirports() []position.Airport {
+	return []position.Airport{
+		{Ident: "EDXK", Lat: kamenzLat, Lon: kamenzLon},
+		{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon},
+		{Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon},
+	}
+}
+
+// fileTime is t as SkyDemon's Time of a route: 100 ns since 1601.
+func fileTime(t time.Time) string {
+	const since1601 = 11644473600
+
+	return strconv.FormatInt((t.Unix()+since1601)*10_000_000, 10)
+}
+
+// planned records what SimBriefOpened is told.
+type planned struct {
+	mu   sync.Mutex
+	told []string
+}
+
+func (p *planned) opened(departure, destination string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.told = append(p.told, departure+"-"+destination)
+}
+
+func (p *planned) got() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return slices.Clone(p.told)
+}
+
+// peekNamer names the routes of severalRoutes: Names the first's town
+// TWN, Peek the second's reporting point XYZ; each Kept, for a route
+// about to be served, is recorded by its first point.
+type peekNamer struct {
+	mu   sync.Mutex
+	kept []route.Point
+}
+
+func (*peekNamer) Names(_, _ context.Context, points []route.Point) (
+	[]route.Name, time.Duration,
+) {
+	return coded(points, route.TypeTown, "TWN"), 0
+}
+
+func (n *peekNamer) Kept(points []route.Point) []route.Name {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.kept = append(n.kept, points[0])
+
+	return make([]route.Name, len(points))
+}
+
+func (*peekNamer) Peek(points []route.Point) []route.Name {
+	return coded(points, route.TypeReporting, "XYZ")
+}
+
+// keptStarts are the first points of the routes Kept named.
+func (n *peekNamer) keptStarts() []route.Point {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	return slices.Clone(n.kept)
+}
+
+// coded names points of SkyDemon's type typ code, the others not.
+func coded(points []route.Point, typ, code string) []route.Name {
+	names := make([]route.Name, len(points))
+
+	for i, p := range points {
+		if p.Is(typ) {
+			names[i] = route.Name{Name: code, Ident: code, Code: code}
+		}
+	}
+
+	return names
+}
+
+// formsOfSeveral serves severalRoutes, written with change, opening the
+// forms with browser, the aircraft at the first route's start, its
+// points named by a peekNamer, which it returns, and SimBrief's page
+// told to told.
+func formsOfSeveral(
+	t *testing.T,
+	change func(string) string,
+	browser *opener,
+	told *planned,
+) (*routeserver.Server, *testutil.Buffer, *peekNamer) {
+	t.Helper()
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata", severalRoutes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+
+	err = os.WriteFile(filepath.Join(dir, severalRoutes), []byte(change(string(b))), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		out    testutil.Buffer
+		flight fakeFlight
+	)
+
+	flight.moved(kamenzLat, kamenzLon)
+
+	namer := &peekNamer{}
+
+	return routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+		Airports: severalAirports, Open: browser.open, SimBriefOpened: told.opened,
+		Namers: []route.Namer{namer},
+	}), &out, namer
+}
+
+// formQuery is the query of the form URL u opened, nil for none.
+func formQuery(t *testing.T, u string) url.Values {
+	t.Helper()
+
+	parsed, err := url.Parse(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return parsed.Query()
+}
+
+// hasQuery reports whether the form URL u has want of its query.
+func hasQuery(t *testing.T, u string, want map[string]string) bool {
+	t.Helper()
+
+	got := formQuery(t, u)
+	for k, v := range want {
+		if got.Get(k) != v {
+			return false
+		}
+	}
+
+	return true
+}
+
+// postForm is the status of the EFB's POST to path of s.
+func postForm(t *testing.T, s *routeserver.Server, path string) int {
+	t.Helper()
+
+	return requestTo(t, s, path, http.MethodPost, coui, file()).Code
+}
+
+// The EFB's POST for a form names the route of a file of several by its
+// number: the form then has that route's airports, rules, passengers,
+// baggage, level, departure time and kept codes, and the log says which;
+// SimBrief is told that route's airports, so that a plan made of it
+// stays in SimBrief. Without a number, the route handed out, as before.
+func TestFormOfRoute(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		browser := &opener{}
+		told := &planned{}
+
+		// The second route's departure 3 hours from now, to the minute.
+		departs := time.Now().UTC().Add(3 * time.Hour).Truncate(time.Minute)
+		s, out, _ := formsOfSeveral(t, func(text string) string {
+			return strings.Replace(text, `Level="FL55" CruiseProfile="65 %" Rules="Ifr"`,
+				`Level="FL55" CruiseProfile="65 %" Time="`+fileTime(departs)+`" Rules="Ifr"`, 1)
+		}, browser, told)
+
+		if code := postForm(t, s, "/simbrief"); code != http.StatusNoContent ||
+			browser.count() != 1 {
+			t.Fatalf("the route handed out: %d, opened %d", code, browser.count())
+		}
+
+		if !hasQuery(t, browser.opened[0], map[string]string{
+			"orig": "EDXK", "dest": "EDXB", "flightrules": "v", "cargo": "0.010", "pax": "2",
+		}) {
+			t.Errorf("the first route's %s", browser.opened[0])
+		}
+
+		if code := postForm(t, s, "/simbrief?route=2"); code != http.StatusNoContent ||
+			browser.count() != 2 {
+			t.Fatalf("route 2: %d, opened %d", code, browser.count())
+		}
+
+		if !hasQuery(t, browser.opened[1], map[string]string{
+			"orig": "EDXB", "dest": "EDXR", "flightrules": "i", "cargo": "0.025", "pax": "1",
+			"fl": "5500", "deph": departs.Format("15"), "depm": departs.Format("04"),
+			"route": "XYZ",
+		}) {
+			t.Errorf("route 2's %s", browser.opened[1])
+		}
+
+		if got := told.got(); !slices.Equal(got, []string{"EDXK-EDXB", "EDXB-EDXR"}) {
+			t.Errorf("SimBrief told %q", got)
+		}
+
+		for _, want := range []string{
+			"route: SimBrief's dispatch page opened for the EFB, route 1 of 3 (EDXK-EDXB)\n",
+			"route: SimBrief's dispatch page opened for the EFB, route 2 of 3 (EDXB-EDXR)\n",
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("no %q in the log %s", want, out.String())
+			}
+		}
+	})
+}
+
+// Each route of a file of several opens at once after another; the same
+// again is just opened. The route handed out, and its names, stay as
+// they were, whichever opened.
+func TestFormOfRouteAgain(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		browser := &opener{}
+		s, out, namer := formsOfSeveral(t, func(text string) string { return text }, browser,
+			&planned{})
+		startNamer(t, s)
+
+		for i, tc := range []struct {
+			path string
+			code int
+		}{
+			{"/simbrief?route=2", http.StatusNoContent},
+			{"/simbrief?route=2", http.StatusTooManyRequests},
+			{"/simbrief?route=3", http.StatusNoContent},
+			{"/simbrief?route=1", http.StatusNoContent},
+			{"/simbrief", http.StatusTooManyRequests},
+			{"/vatsim?route=2", http.StatusNoContent},
+		} {
+			if code := postForm(t, s, tc.path); code != tc.code {
+				t.Errorf("%d: %s: %d, want %d", i, tc.path, code, tc.code)
+			}
+		}
+
+		// VATSIM's form of route 2 has its kept code too.
+		if browser.count() != 4 || !strings.Contains(formRoute(t, browser.opened[3]), "XYZ") {
+			t.Errorf("opened %v", browser.opened)
+		}
+
+		got := served(t, s)
+		if got.RouteNumber != 1 ||
+			slices.ContainsFunc(got.Points, func(p route.Point) bool { return p.Name == "XYZ" }) {
+			t.Errorf("served %+v", got)
+		}
+
+		// Only the route served was named as one about to be: Peek named
+		// the others.
+		for _, p := range namer.keptStarts() {
+			if p.Lat != kamenzLat || p.Lon != kamenzLon {
+				t.Errorf("kept for a route not served, from %v", p)
+			}
+		}
+
+		if strings.Contains(out.String(), "as the aircraft is on the ground at its start") {
+			t.Errorf("another route chosen: %s", out.String())
+		}
+	})
+}
+
+// The route handed out by its number is the route served, with the names
+// the namers kept, or gave it, as without a number.
+func TestFormOfRouteServed(t *testing.T) {
+	t.Parallel()
+
+	// Before any answer: named as about to be served, by Kept.
+	browser := &opener{}
+	s, _, namer := formsOfSeveral(t, func(text string) string { return text }, browser,
+		&planned{})
+
+	if code := postForm(t, s, "/simbrief?route=1"); code != http.StatusNoContent ||
+		len(namer.keptStarts()) != 1 {
+		t.Errorf("route 1 at first: %d, kept %v", code, namer.keptStarts())
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		browser := &opener{}
+		s, _, _ := formsOfSeveral(t, func(text string) string { return text }, browser,
+			&planned{})
+		startNamer(t, s)
+
+		served(t, s)
+		synctest.Wait()
+
+		if code := postForm(t, s, "/simbrief?route=1"); code != http.StatusNoContent ||
+			!hasQuery(t, browser.opened[0], map[string]string{"orig": "EDXK", "route": "TWN"}) {
+			t.Errorf("route 1: %d, opened %v", code, browser.opened)
+		}
+	})
+}
+
+// A route number that isn't one is 400, one the file hasn't 404, and none
+// of them opens a form.
+func TestFormOfRouteRefused(t *testing.T) {
+	t.Parallel()
+
+	browser := &opener{}
+	s, _, _ := formsOfSeveral(t, func(text string) string { return text }, browser, &planned{})
+
+	for _, tc := range []struct {
+		query string
+		code  int
+		said  string
+	}{
+		{"route=4", http.StatusNotFound, "route 4: not in the file saved last, of 3 routes"},
+		{"route=999", http.StatusNotFound, "route 999: not in the file saved last, of 3 routes"},
+		{"route=", http.StatusBadRequest, "not a route number"},
+		{"route=0", http.StatusBadRequest, "not a route number"},
+		{"route=02", http.StatusBadRequest, "not a route number"},
+		{"route=%2B2", http.StatusBadRequest, "not a route number"},
+		{"route=-1", http.StatusBadRequest, "not a route number"},
+		{"route=2.0", http.StatusBadRequest, "not a route number"},
+		{"route=%202", http.StatusBadRequest, "not a route number"},
+		{"route=1000", http.StatusBadRequest, "not a route number"},
+		{"route=99999999999999999999", http.StatusBadRequest, "not a route number"},
+		{"route=two", http.StatusBadRequest, "not a route number"},
+		{"route=%zz", http.StatusBadRequest, "not a route number"},
+		{"route=2;", http.StatusBadRequest, "not a route number"},
+		{"route=2&route=%zz", http.StatusBadRequest, "not a route number"},
+		{"route=2&revision=", http.StatusBadRequest, "not a route number"},
+		{"route=2&revision=a&revision=b", http.StatusBadRequest, "not a route number"},
+		{"revision=a", http.StatusBadRequest, "not a route number"},
+		{"route=2&route=3", http.StatusBadRequest, "not a route number"},
+	} {
+		for _, path := range []string{"/simbrief", "/vatsim"} {
+			rec := requestTo(t, s, path+"?"+tc.query, http.MethodPost, coui, file())
+			if rec.Code != tc.code || strings.TrimSpace(rec.Body.String()) != tc.said {
+				t.Errorf("%s?%s: %d %q", path, tc.query, rec.Code, rec.Body.String())
+			}
+		}
+	}
+
+	if browser.count() != 0 {
+		t.Errorf("opened %v", browser.opened)
+	}
+}
+
+// A pick refers to the save that supplied the list. Another file can have
+// the same save time, route numbers and first flight, but a different second
+// flight. Neither the tray nor the EFB may open that one by mistake.
+func TestFormRouteRevision(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	saved := time.Now().Add(-time.Hour)
+	path := copyRoute(t, dir, severalRoutes, saved)
+	browser := &opener{}
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t),
+		Airports: severalAirports, Open: browser.open,
+	})
+	before := served(t, s)
+	_, _, revision := s.FormRoutes()
+
+	if revision == "" || revision != before.FormRevision {
+		t.Fatalf("tray revision %q, EFB %q", revision, before.FormRevision)
+	}
+
+	// At equal timestamps the alphabetically first file wins.
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := filepath.Join(dir, "Another.flightplan")
+	changed := strings.Replace(string(b), "N512148.00 E0145700.00", "N511748.00 E0140742.00", 1)
+
+	err = os.WriteFile(other, []byte(changed), 0o600)
+	if err == nil {
+		err = os.Chtimes(other, saved, saved)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.OpenSimBriefRoute("the tray", 2, revision)
+	if !errors.Is(err, routeserver.ErrRouteChanged) {
+		t.Errorf("stale menu: %v", err)
+	}
+
+	for _, form := range []string{"/simbrief", "/vatsim"} {
+		if code := postForm(t, s, form+"?route=2&revision="+revision); code != http.StatusConflict {
+			t.Errorf("%s: stale pick returned %d", form, code)
+		}
+	}
+
+	after := served(t, s)
+	if after.ID != before.ID || after.SavedAt != before.SavedAt ||
+		after.FormRevision == revision || after.FormRevision == "" || browser.count() != 0 {
+		t.Fatalf("replacement: %+v, opened %d", after, browser.count())
+	}
+
+	if code := postForm(t, s, "/simbrief?route=2&revision="+after.FormRevision); code !=
+		http.StatusNoContent || browser.count() != 1 ||
+		!hasQuery(t, browser.opened[0], map[string]string{"orig": "EDXB", "dest": "EDXK"}) {
+		t.Errorf("fresh pick: %d, opened %v", code, browser.opened)
+	}
+}
+
+// A landing changes the route handed out. Only a new save invalidates the pick.
+func TestFormRevisionAfterLanding(t *testing.T) {
+	t.Parallel()
+
+	var flight fakeFlight
+
+	dir := t.TempDir()
+	path := copyRoute(t, dir, severalRoutes, time.Now().Add(-time.Hour))
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get,
+		Airports: severalAirports, Open: (&opener{}).open,
+	})
+	first := served(t, s)
+
+	flight.landed(bautzenLat, bautzenLon)
+
+	second := served(t, s)
+	if second.RouteNumber != 2 || second.FormRevision != first.FormRevision {
+		t.Fatalf("after landing: %+v", second)
+	}
+
+	err := os.Chtimes(path, time.Now(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.OpenVATSIMRoute("the tray", 1, first.FormRevision)
+	if !errors.Is(err, routeserver.ErrRouteChanged) {
+		t.Errorf("after saving again: %v", err)
+	}
+}
+
+// A route of the file that couldn't be read is 404, and not offered; the
+// others are, by their numbers.
+func TestFormOfRouteSkipped(t *testing.T) {
+	t.Parallel()
+
+	browser := &opener{}
+	s, _, _ := formsOfSeveral(t, func(text string) string {
+		return strings.Replace(text, "</DivelementsFlightPlanner>",
+			`<Route Start="N511748.00 E0140742.00" StartType="Aerodrome" />`+
+				"</DivelementsFlightPlanner>", 1)
+	}, browser, &planned{})
+
+	rec := requestTo(t, s, "/simbrief?route=4", http.MethodPost, coui, file())
+	if rec.Code != http.StatusNotFound ||
+		strings.TrimSpace(rec.Body.String()) != "route 4 of 4: can't be read: see the log" ||
+		browser.count() != 0 {
+		t.Errorf("%d %q, opened %d", rec.Code, rec.Body.String(), browser.count())
+	}
+
+	if routes, served, _ := s.FormRoutes(); len(routes) != 3 || served != 1 {
+		t.Errorf("routes %+v, served %d", routes, served)
+	}
+
+	// The tray's, alike.
+	err := s.OpenSimBriefRoute("the tray", 4, "")
+	if err == nil || err.Error() != "route 4 of 4: can't be read: see the log" {
+		t.Errorf("the tray's: %v", err)
+	}
+}
+
+// The routes of the file the forms can be filled in with, for the tray
+// and in each answer, for the EFB app, are named by the sim's airports,
+// the route handed out told apart; none for a file of one.
+func TestFormRoutes(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := formsOfSeveral(t, func(text string) string { return text }, &opener{}, &planned{})
+
+	want := []route.FormRoute{
+		{Number: 1, Name: "EDXK-EDXB"},
+		{Number: 2, Name: "EDXB-EDXR"},
+		{Number: 3, Name: "EDXR-EDXK"},
+	}
+
+	// Before any look: none yet.
+	if routes, served, _ := s.FormRoutes(); routes != nil || served != 0 {
+		t.Errorf("before a look: %+v, %d", routes, served)
+	}
+
+	if got := served(t, s); !slices.Equal(got.FormRoutes, want) {
+		t.Errorf("answered %+v", got.FormRoutes)
+	}
+
+	if routes, served, _ := s.FormRoutes(); !slices.Equal(routes, want) || served != 1 {
+		t.Errorf("for the tray %+v, served %d", routes, served)
+	}
+
+	// Without the sim's airports, by number alone.
+	dir := t.TempDir()
+	copyRoute(t, dir, severalRoutes, time.Now())
+
+	bare := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0),
+	})
+	if got := served(t, bare); len(got.FormRoutes) != 3 || got.FormRoutes[1] !=
+		(route.FormRoute{Number: 2}) {
+		t.Errorf("without airports %+v", got.FormRoutes)
+	}
+
+	// A file of one has none.
+	one := t.TempDir()
+	copyRoute(t, one, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+	alone := routeserver.New(&routeserver.Config{
+		Dir: one, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0),
+	})
+	if got := served(t, alone); got.FormRoutes != nil {
+		t.Errorf("a file of one %+v", got.FormRoutes)
+	}
+
+	if routes, _, _ := alone.FormRoutes(); routes != nil {
+		t.Errorf("a file of one for the tray %+v", routes)
+	}
+
+	// Off, none.
+	off := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0), Off: true,
+	})
+	if routes, served, _ := off.FormRoutes(); routes != nil || served != 0 {
+		t.Errorf("off %+v, %d", routes, served)
+	}
+}
+
+// Of a file of more routes than RouteParam names, those beyond MaxRoute
+// aren't offered: the answer stays within what the plugins read.
+func TestFormRoutesCapped(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata", severalRoutes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := string(b)
+	last := regexp.MustCompile(`(?s)<Route [^>]*Start="N512148[^>]*>.*?</Route>`).FindString(text)
+	text = strings.Replace(text, last, strings.Repeat(last+"\n", routeserver.MaxRoute+2), 1)
+
+	dir := t.TempDir()
+
+	err = os.WriteFile(filepath.Join(dir, severalRoutes), []byte(text), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0),
+		Airports: severalAirports,
+	})
+
+	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+	if rec.Code != http.StatusOK || rec.Body.Len() > routeserver.MaxProven/2 {
+		t.Fatalf("%d, %d bytes", rec.Code, rec.Body.Len())
+	}
+
+	var got route.Route
+
+	err = json.Unmarshal(rec.Body.Bytes(), &got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.RouteCount != routeserver.MaxRoute+4 || len(got.FormRoutes) != routeserver.MaxRoute ||
+		got.FormRoutes[routeserver.MaxRoute-1] !=
+			(route.FormRoute{Number: routeserver.MaxRoute, Name: "EDXR-EDXK"}) {
+		t.Errorf("%d routes, offered %d", got.RouteCount, len(got.FormRoutes))
+	}
+
+	if routes, _, _ := s.FormRoutes(); len(routes) != routeserver.MaxRoute {
+		t.Errorf("for the tray %d", len(routes))
+	}
+}
+
+// SimBrief's alternate, as imported, is never planned by itself: 422, and
+// a file of the plan and it offers no routes to pick.
+func TestFormOfAlternate(t *testing.T) {
+	t.Parallel()
+
+	var writer simbrief.Writer
+
+	dir, app := t.TempDir(), t.TempDir()
+	record := filepath.Join(app, "simbrief-written.json")
+	plan := &simbrief.Plan{
+		Origin: "EDXK", Destination: "EDXB", LevelFt: 2500, VFR: true,
+		Points: []simbrief.Point{
+			{Ident: "EDXK", Lat: kamenzLat, Lon: kamenzLon, Type: route.TypeAerodrome},
+			{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
+		},
+		Alternate: &simbrief.Alternate{
+			Ident: "EDXR", LevelFt: 3000,
+			Points: []simbrief.Point{
+				{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
+				{Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon, Type: route.TypeAerodrome},
+			},
+		},
+	}
+
+	err := writer.Save(dir, plan, nil, record, testutil.Log(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	browser := &opener{}
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t), SimBriefRecord: record,
+		Airports: severalAirports, Open: browser.open,
+	})
+
+	rec := requestTo(t, s, "/simbrief?route=2", http.MethodPost, coui, file())
+	if rec.Code != http.StatusUnprocessableEntity || strings.TrimSpace(rec.Body.String()) !=
+		"route 2: SimBrief's alternate, as imported: never planned by itself" ||
+		browser.count() != 0 {
+		t.Errorf("%d %q, opened %d", rec.Code, rec.Body.String(), browser.count())
+	}
+
+	if got := served(t, s); got.FormRoutes != nil || got.RouteCount != 2 {
+		t.Errorf("answered %+v of %d", got.FormRoutes, got.RouteCount)
+	}
+
+	if routes, _, _ := s.FormRoutes(); routes != nil {
+		t.Errorf("for the tray %+v", routes)
+	}
+
+	// The plan's own, by its number, opens.
+	if rec := requestTo(t, s, "/simbrief?route=1", http.MethodPost, coui, file()); rec.Code !=
+		http.StatusNoContent || browser.count() != 1 {
+		t.Errorf("route 1: %d, opened %d", rec.Code, browser.count())
+	}
+}
