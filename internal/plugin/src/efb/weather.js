@@ -62,6 +62,13 @@
       this.kept = [];
       this.keptAt = 0;
       this.searchFailed = false;
+      // noneAt is when the notes of a hand-over without METARs last went,
+      // see tellNone, 0 for never, and noneOf the set and the sim's
+      // flight they went for; nearNoted the notes of gatherNear logged
+      // last.
+      this.noneAt = 0;
+      this.noneOf = "";
+      this.nearNoted = "";
     }
 
     /**
@@ -133,7 +140,9 @@
      * Looks up the METARs of route and nearby, keeps them for the app's
      * flight, see keep, and posts them, of simFlight: where that fails, also where it found none, e.g. as the
      * sim's weather isn't loaded yet, or the answer isn't
-     * SkyDemonConnect's, they go again after retryAt.
+     * SkyDemonConnect's, they go again after retryAt. How the lookups
+     * went, see roundNotes, goes with them, for SkyDemonConnect's log,
+     * which tells it as it changes, also without METARs, see tellNone.
      * @param {ServerRoute | null} route
      * @param {number} flight
      * @param {number} simFlight
@@ -144,28 +153,16 @@
     async handOver(route, flight, simFlight, set) {
       let tooMany = false;
       try {
-        const metars = await this.collect(route);
+        const { metars, notes } = await this.collect(route);
         this.keep(metars, flight);
         if (metars.length === 0) {
           this.key = null;
           this.retryAt = Date.now() + WEATHER_RETRY_MS;
           console.log("[SkyDemonConnect] weather: no METAR of the sim's");
+          await this.tellNone(set, simFlight, notes);
           return;
         }
-        const asked = await fetchProven(
-          WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set,
-          {
-            method: "POST",
-            headers: { [FILE_HEADER]: "1" },
-            body: JSON.stringify({ metars, simFlight }),
-          },
-          FETCH_MS,
-        );
-        if (!asked.proven) {
-          throw new Error(
-            "HTTP " + asked.resp.status + " without SkyDemonConnect's proof",
-          );
-        }
+        const asked = await postMETARs(set, simFlight, metars, notes);
         // The sim reconnected during the lookup. The next poll has
         // the new weather set, so it can start a fresh lookup at once.
         if (asked.resp.status === 409) {
@@ -192,12 +189,45 @@
     }
 
     /**
+     * Posts notes, how the lookups of a hand-over that found no METAR
+     * went, see roundNotes, without METARs, of simFlight and set, for
+     * SkyDemonConnect's log, as that tells why: once every WEATHER_MS at
+     * most, see noneAt, as the hand-over goes again every
+     * WEATHER_RETRY_MS, and SkyDemonConnect takes a few an hour, but at
+     * once for another set or flight of the sim's, whose first it logs
+     * anew. Where that fails, it is logged, but a 409 of a set that
+     * changed meanwhile, and the hand-over's retry stays as it is.
+     * @param {number} set
+     * @param {number} simFlight
+     * @param {string} notes
+     */
+    async tellNone(set, simFlight, notes) {
+      const of = set + " " + simFlight;
+      if (of === this.noneOf && Date.now() - this.noneAt < WEATHER_MS) {
+        return;
+      }
+      this.noneAt = Date.now();
+      this.noneOf = of;
+      try {
+        const asked = await postMETARs(set, simFlight, [], notes);
+        if (!asked.resp.ok && asked.resp.status !== 409) {
+          throw new Error(
+            "HTTP " + asked.resp.status + " " + asked.body.trim(),
+          );
+        }
+      } catch (e) {
+        console.error("[SkyDemonConnect] weather: notes: " + errorText(e));
+      }
+    }
+
+    /**
      * The METARs of route's aerodromes, then of its alternate's, see
      * ServerRoute.alternates, then of the airports nearby, see lookUp,
      * looked up for WEATHER_ROUND_MS at most, then placed, see place:
-     * those that failed are logged, in one line.
+     * those that failed are logged, in one line. With them, how the
+     * lookups went, see roundNotes.
      * @param {ServerRoute | null} route
-     * @returns {Promise<SimMETAR[]>}
+     * @returns {Promise<{ metars: SimMETAR[], notes: string }>}
      */
     async collect(route) {
       const loader = this.loader();
@@ -214,8 +244,7 @@
           idents.push(code);
         }
       }
-      /** @type {METARRound} */
-      const round = { end: Date.now() + WEATHER_ROUND_MS, failed: [], why: "" };
+      const round = newRound(WEATHER_ROUND_MS);
       /** @type {SimMETAR[]} */
       const out = [];
       await this.lookUp(loader, idents, out, round);
@@ -228,7 +257,7 @@
             round.why,
         );
       }
-      return out;
+      return { metars: out, notes: roundNotes(round) };
     }
 
     /**
@@ -284,7 +313,8 @@
      * of the WEATHER_NEAR nearest of those whose METAR is of a station not
      * yet among them, of the WEATHER_LOOKUPS nearest looked up at most, as
      * most small airfields have none; none looked up, nor searched for,
-     * once round is over.
+     * once round is over. round notes how each went, see roundNotes: of
+     * the airports of idents, those without a METAR of their own.
      * @param {FacilityLoader} loader
      * @param {string[]} idents
      * @param {SimMETAR[]} out
@@ -292,32 +322,28 @@
      */
     async lookUp(loader, idents, out, round) {
       for (const code of idents) {
-        if (out.length >= MAX_METARS || Date.now() >= round.end) {
+        round.stop = stopText(out, round);
+        if (round.stop) {
           return;
         }
-        await addMETAR(out, loader, code, round);
+        const got = await addMETAR(out, loader, code, round);
+        if (got.what !== OWN_METAR) {
+          round.route.push(code + " " + got.what);
+        }
       }
-      if (out.length >= MAX_METARS || Date.now() >= round.end) {
+      round.stop = stopText(out, round);
+      if (round.stop) {
         return;
       }
-      let near = 0;
-      let lookups = 0;
-      for (const code of await this.nearby(loader, round)) {
-        if (
-          near >= WEATHER_NEAR ||
-          lookups >= WEATHER_LOOKUPS ||
-          out.length >= MAX_METARS ||
-          Date.now() >= round.end
-        ) {
-          return;
-        }
-        if (!idents.includes(code)) {
-          lookups++;
-          if (await addMETAR(out, loader, code, round)) {
-            near++;
-          }
-        }
-      }
+      await lookUpNear(
+        loader,
+        await this.nearby(loader, round),
+        idents,
+        out,
+        round,
+        WEATHER_NEAR,
+        WEATHER_LOOKUPS,
+      );
     }
 
     /**
@@ -415,36 +441,33 @@
      * have none, for NEAREST_ROUND_MS at most, placed, see place, and
      * kept for flight: those that failed, or weren't placed, left out,
      * unlogged, as this runs every NEAREST_METAR_MS, as is a search that
-     * failed as the last did.
+     * failed as the last did. How the lookups went, see roundNotes, is
+     * logged as it changes, see nearNoted, to the console only: it goes
+     * to SkyDemonConnect with no request, which a hand-over's notes, of
+     * the same airports and more, do while it wants the METARs.
      * @param {number} flight
      */
     async gatherNear(flight) {
       const loader = this.loader();
-      /** @type {METARRound} */
-      const round = {
-        end: Date.now() + NEAREST_ROUND_MS,
-        failed: [],
-        why: "",
-      };
+      const round = newRound(NEAREST_ROUND_MS);
       /** @type {SimMETAR[]} */
       const out = [];
-      let near = 0;
-      let lookups = 0;
-      for (const code of await this.nearby(loader, round, true)) {
-        if (
-          near >= NEAREST_NEAR ||
-          lookups >= NEAREST_LOOKUPS ||
-          Date.now() >= round.end
-        ) {
-          break;
-        }
-        lookups++;
-        if (await addMETAR(out, loader, code, round)) {
-          near++;
-        }
-      }
+      await lookUpNear(
+        loader,
+        await this.nearby(loader, round, true),
+        [],
+        out,
+        round,
+        NEAREST_NEAR,
+        NEAREST_LOOKUPS,
+      );
       await this.place(loader, out, round, true);
       this.keep(out, flight);
+      const notes = roundNotes(round);
+      if (notes !== this.nearNoted) {
+        this.nearNoted = notes;
+        console.log("[SkyDemonConnect] nearest METAR: lookups: " + notes);
+      }
     }
 
     /**
@@ -480,7 +503,8 @@
      * than WEATHER_NEARBY_MIN_MS left, before the search's start or after
      * it, which keeps it for the next round. None where the search fails,
      * which is logged, but where quiet as it failed the last time too,
-     * see searchFailed.
+     * see searchFailed. round notes how many it found, those not located,
+     * and why it searched none, see roundNotes.
      * @param {FacilityLoader} loader
      * @param {METARRound} round
      * @param {boolean} [quiet]
@@ -489,11 +513,13 @@
     async nearby(loader, round, quiet) {
       const p = planePosition();
       if (!onGlobe(p)) {
+        round.stop = "no search nearby: no position of the aircraft";
         return [];
       }
       const left = () =>
         Math.max(0, Math.min(SEARCH_MS, round.end - Date.now()));
       if (left() < WEATHER_NEARBY_MIN_MS) {
+        round.stop = "no search nearby: time up";
         return [];
       }
       try {
@@ -518,6 +544,7 @@
         }
         // Kept for the next round: too little time left for its search.
         if (left() < WEATHER_NEARBY_MIN_MS) {
+          round.stop = "no search nearby: time up";
           return [];
         }
         const diff = await within(
@@ -543,6 +570,7 @@
           );
         }
         this.searchFailed = true;
+        round.stop = "no search nearby: failed (" + whyText(e) + ")";
         return [];
       }
       const found = Array.from(this.found.values());
@@ -557,14 +585,20 @@
           this.places.set(icaoIdent(a.icao), a.at);
         }
       }
-      return found
+      const near = found
         .map((a) => ({
           code: icaoIdent(a.icao),
           m: a.at ? distanceM(p.lat, p.lon, a.at.lat, a.at.lon) : Infinity,
         }))
         .filter((a) => AIRPORT_IDENT.test(a.code))
-        .sort((a, b) => a.m - b.m)
-        .map((a) => a.code);
+        .sort((a, b) => a.m - b.m);
+      round.found = near.length;
+      for (const a of near) {
+        if (a.m === Infinity) {
+          round.unlocated.add(a.code);
+        }
+      }
+      return near.map((a) => a.code);
     }
   }
 
@@ -722,44 +756,234 @@
   }
 
   /**
-   * A hand-over's lookups of METARs: until end, by Date.now, with the
-   * codes of those that failed, and why the first did.
-   * @typedef {{ end: number, failed: string[], why: string }} METARRound
+   * Posts metars, the sim's, of simFlight, to SkyDemonConnect, as looked
+   * up for set, see SimWeather.handOver, with notes, how the lookups went,
+   * see roundNotes, as WEATHER_NOTES_PARAM, for its log: its answer, of
+   * fetchProven, which fails without SkyDemonConnect's proof.
+   * @param {number} set
+   * @param {number} simFlight
+   * @param {SimMETAR[]} metars
+   * @param {string} notes
    */
+  async function postMETARs(set, simFlight, metars, notes) {
+    const tell = notes
+      ? "&" + WEATHER_NOTES_PARAM + "=" + queryValue(notes)
+      : "";
+    const asked = await fetchProven(
+      WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set + tell,
+      {
+        method: "POST",
+        headers: { [FILE_HEADER]: "1" },
+        body: JSON.stringify({ metars, simFlight }),
+      },
+      FETCH_MS,
+    );
+    if (!asked.proven) {
+      throw new Error(
+        "HTTP " + asked.resp.status + " without SkyDemonConnect's proof",
+      );
+    }
+    return asked;
+  }
+
+  /**
+   * A round of lookups of METARs: until end, by Date.now, with the codes
+   * of those that failed, and why the first did; and for roundNotes, how
+   * each went, see addMETAR, of the route's airports without a METAR of
+   * their own, route, and of those nearby, near, nearest first, as code
+   * and outcome, e.g. "EDDP EDAC's METAR"; how many airports the search
+   * nearby found, null before it, those it found not located, see
+   * SimWeather.nearby, those of them not looked up, left, and where the
+   * lookups stopped, "" while they go on.
+   * @typedef {{ end: number, failed: string[], why: string, route: string[], near: string[], found: number | null, unlocated: Set<string>, left: string[], stop: string }} METARRound
+   */
+
+  /**
+   * A new round of lookups, for ms from now, see METARRound.
+   * @param {number} ms
+   * @returns {METARRound}
+   */
+  function newRound(ms) {
+    return {
+      end: Date.now() + ms,
+      failed: [],
+      why: "",
+      route: [],
+      near: [],
+      found: null,
+      unlocated: new Set(),
+      left: [],
+      stop: "",
+    };
+  }
+
+  /**
+   * Looks up the METARs of codes, the airports nearby, nearest first,
+   * see SimWeather.nearby, but those of skip, into out, as addMETAR adds
+   * them: until near were added, lookups looked up, out holds
+   * MAX_METARS or round is over, which round notes, as it does how each
+   * went, see roundNotes.
+   * @param {FacilityLoader} loader
+   * @param {string[]} codes
+   * @param {string[]} skip
+   * @param {SimMETAR[]} out
+   * @param {METARRound} round
+   * @param {number} near
+   * @param {number} lookups
+   */
+  async function lookUpNear(loader, codes, skip, out, round, near, lookups) {
+    let added = 0;
+    let looked = 0;
+    for (const [i, code] of codes.entries()) {
+      round.stop =
+        added >= near
+          ? "stopped at " + near + " METARs nearby"
+          : looked >= lookups
+            ? "stopped after " + lookups + " lookups"
+            : stopText(out, round);
+      if (round.stop) {
+        round.left = codes
+          .slice(i)
+          .filter((c) => round.unlocated.has(c) && !skip.includes(c));
+        return;
+      }
+      if (skip.includes(code)) {
+        continue;
+      }
+      looked++;
+      const got = await addMETAR(out, loader, code, round);
+      if (got.added) {
+        added++;
+      }
+      round.near.push(
+        code +
+          " " +
+          got.what +
+          (round.unlocated.has(code) ? " (not located)" : ""),
+      );
+    }
+    round.stop = round.stop || "all looked up";
+  }
+
+  /**
+   * Why lookups of round stop as out is: it holds MAX_METARS, or round
+   * is over; "" while they go on.
+   * @param {SimMETAR[]} out
+   * @param {METARRound} round
+   */
+  function stopText(out, round) {
+    if (out.length >= MAX_METARS) {
+      return "stopped at " + MAX_METARS + " METARs";
+    }
+    return Date.now() >= round.end ? "stopped: time up" : "";
+  }
+
+  /**
+   * How the lookups of round went, for SkyDemonConnect's log, see
+   * SimWeather.handOver, of codes and the outcomes of addMETAR only,
+   * never a METAR's text, WEATHER_NOTES_MAX characters at most, those
+   * nearby farthest left out first, counted, e.g. "nearby, nearest
+   * first: EDDP EDAC's METAR, EDAQ none; stopped after 30 lookups, of
+   * 42 found within 50 NM; not located in time: EDYY".
+   * @param {METARRound} round
+   */
+  function roundNotes(round) {
+    const head =
+      round.route.length > 0 ? "route: " + round.route.join(", ") + "; " : "";
+    const radius = " found within " + Math.round(WEATHER_NEAR_M / 1852) + " NM";
+    const tail =
+      "; " +
+      (round.found === null
+        ? round.stop
+        : round.found === 0
+          ? "none" + radius
+          : round.stop + ", of " + round.found + radius) +
+      (round.left.length > 0
+        ? "; not located in time: " + round.left.join(", ")
+        : "");
+    const near = round.near.slice();
+    let more = 0;
+    for (;;) {
+      const text =
+        head +
+        "nearby, nearest first: " +
+        (near.length > 0 ? near.join(", ") : "none looked up") +
+        (more > 0 ? ", and " + more + " more" : "") +
+        tail;
+      if (text.length <= WEATHER_NOTES_MAX || near.length === 0) {
+        return text.slice(0, WEATHER_NOTES_MAX);
+      }
+      near.pop();
+      more++;
+    }
+  }
+
+  // addMETAR's outcome of an airport's own METAR, see roundNotes.
+  const OWN_METAR = "own METAR";
+
+  /**
+   * Why a lookup failed, for roundNotes: one without an answer in time
+   * as such, else its error's text, 40 characters at most, so that
+   * neither changes with the time it took.
+   * @param {unknown} e
+   */
+  function whyText(e) {
+    return e && /** @type {any} */ (e).timedOut
+      ? "no answer in time"
+      : errorText(e).slice(0, 40) || "no reason given";
+  }
 
   /**
    * Adds to out the sim's METAR of the airport of code, see metarText, as
    * { ident, text }, of a STATION, of printable ASCII, MAX_METAR_TEXT
    * characters at most, unless out has one of its station: returns
-   * whether it did. Where its airport lies goes with it later, see
+   * whether it did, and how the lookup went, for roundNotes: OWN_METAR,
+   * the airport's own, also one out had; "EDAC's METAR", another
+   * station's, as MSFS gives where it has none of the airport's own, e.g.
+   * with a weather injector that injects some stations only, also one
+   * out had; "none"; "unusable METAR", e.g. of no STATION; or "failed
+   * (why)", see whyText. Where its airport lies goes with it later, see
    * SimWeather.place.
    * @param {SimMETAR[]} out
    * @param {FacilityLoader} loader
    * @param {string} code
    * @param {METARRound} round
+   * @returns {Promise<{ added: boolean, what: string }>}
    */
   async function addMETAR(out, loader, code, round) {
-    const text = await metarText(loader, code, round);
+    const { text, why } = await metarText(loader, code, round);
+    if (why) {
+      return { added: false, what: "failed (" + why + ")" };
+    }
+    if (text === "") {
+      return { added: false, what: "none" };
+    }
     const station = text.replace(/^(METAR|SPECI) +/, "").split(" ")[0];
     if (
-      STATION.test(station) &&
-      text.length <= MAX_METAR_TEXT &&
-      /^[\x20-\x7E]+$/.test(text) &&
-      !out.some((m) => m.ident === station)
+      !STATION.test(station) ||
+      text.length > MAX_METAR_TEXT ||
+      !/^[\x20-\x7E]+$/.test(text)
     ) {
-      out.push({ ident: station, text });
-      return true;
+      return { added: false, what: "unusable METAR" };
     }
-    return false;
+    const added = !out.some((m) => m.ident === station);
+    if (added) {
+      out.push({ ident: station, text });
+    }
+    return {
+      added,
+      what: station === code ? OWN_METAR : station + "'s METAR",
+    };
   }
 
   /**
    * The sim's METAR of the airport of code, by loader's getMetar, as its
    * text, on one line, within SEARCH_MS and before round ends: "" where it
-   * has none, or fails, which round notes.
+   * has none, or fails, which round notes, with why, see whyText.
    * @param {FacilityLoader} loader
    * @param {string} code
    * @param {METARRound} round
+   * @returns {Promise<{ text: string, why: string }>}
    */
   async function metarText(loader, code, round) {
     try {
@@ -767,12 +991,14 @@
         Promise.resolve().then(() => loader.getMetar(code)),
         Math.min(SEARCH_MS, round.end - Date.now()),
       );
-      return metar && typeof metar.metarString === "string"
-        ? metar.metarString.replace(/\s+/g, " ").trim()
-        : "";
+      const text =
+        metar && typeof metar.metarString === "string"
+          ? metar.metarString.replace(/\s+/g, " ").trim()
+          : "";
+      return { text, why: "" };
     } catch (e) {
       round.failed.push(code);
       round.why = round.why || errorText(e);
-      return "";
+      return { text: "", why: whyText(e) };
     }
   }

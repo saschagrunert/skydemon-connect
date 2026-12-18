@@ -97,3 +97,33 @@ func FuzzParseWeather(f *testing.F) {
 		}
 	})
 }
+
+// The notes go to the log on one line, of printable ASCII, MaxNotes
+// bytes at most.
+func TestCleanNotes(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("EDDP none, ", 100)
+
+	for _, tc := range []struct{ name, notes, want string }{
+		{"none", "", ""},
+		{"as sent", "nearby, nearest first: EDDP EDAC's METAR", "nearby, nearest first: EDDP EDAC's METAR"},
+		{"lines", "EDDP none\nEDAQ none\r\n\tEDAC failed (x)", "EDDP none EDAQ none EDAC failed (x)"},
+		{"control", "EDDP\x00\x1b[31m none\x7f", "EDDP[31m none"},
+		{"not ASCII", "EDDP Über\u2028none\u00a0é", "EDDP ber none"},
+		{"invalid UTF-8", "EDDP \xff\xfenone", "EDDP none"},
+		{"spaces", "  EDDP   none  ", "EDDP none"},
+		{"long", long, strings.TrimSpace(long[:MaxNotes])},
+		{"cut at a space", strings.Repeat("x", MaxNotes-1) + " EDDP", strings.Repeat("x", MaxNotes-1)},
+	} {
+		got := cleanNotes(tc.notes)
+		if got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+
+		printable := !strings.ContainsFunc(got, func(r rune) bool { return r < ' ' || r > '~' })
+		if len(got) > MaxNotes || !printable {
+			t.Errorf("%s: %q not of printable ASCII, or too long", tc.name, got)
+		}
+	}
+}

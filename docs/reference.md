@@ -681,7 +681,10 @@ go from where as they change, e.g. `gdl90: weather: 3 METARs of the
 sim's, as FIS-B uplinks from their airports: EDAC, EDDP; from the
 flight's ground station: EDAQ`, and `gdl90: weather: no METARs of the
 sim's left to send` once none are left, e.g. in the next flight before
-the EFB app sent its own.
+the EFB app sent its own. After it, `gdl90: weather: lookups: …` says
+how the EFB app's lookups went, as that changes, also where they found
+none, e.g. why an airport nearby sent none: see
+[No METAR of an airport nearby](troubleshooting.md#no-metar-of-an-airport-nearby).
 
 ## Updates
 

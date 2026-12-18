@@ -36,9 +36,14 @@
   // wants them, see SimWeather: MAX_METARS at most, each of MAX_METAR_TEXT
   // characters at most, as routeserver.MaxMETARs and fisb.MaxText take
   // them, as contract_internal_test.go checks. WEATHER_SET_PARAM names
-  // the weather set they were looked up for, see SimWeather.handOver.
+  // the weather set they were looked up for, see SimWeather.handOver, and
+  // WEATHER_NOTES_PARAM how the lookups went, for SkyDemonConnect's log,
+  // WEATHER_NOTES_MAX characters at most, see roundNotes, as
+  // weatherpost.MaxNotes takes them.
   const WEATHER_URL = "http://127.0.0.1:49080/weather";
   const WEATHER_SET_PARAM = "set";
+  const WEATHER_NOTES_PARAM = "notes";
+  const WEATHER_NOTES_MAX = 1000;
   const MAX_METARS = 30;
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the

@@ -500,7 +500,7 @@ func TestLogLinesInOrder(t *testing.T) {
 }
 
 // Each call that says a line for the log says it as of its kind: one of
-// the other kind would drop a newer line of that kind, or let a stale one
+// another kind would drop a newer line of that kind, or let a stale one
 // of its own through.
 func TestLogLineKinds(t *testing.T) {
 	t.Parallel()
@@ -529,13 +529,20 @@ func TestLogLineKinds(t *testing.T) {
 		}{
 			{"SetGDL90", gdl90Kind, func() { f.SetGDL90(true) }},
 			{"SetTargets", gdl90Kind, func() { f.SetTargets([]netip.AddrPort{gdlTarget(1)}, nil) }},
-			{"SetMETARs", weatherKind, func() { f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP")) }},
+			{"SetMETARs", weatherKind, func() { f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "") }},
+			{"SetMETARs's notes", lookupsKind, func() {
+				f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "nearby, nearest first: EDDP own METAR")
+			}},
 			{"weatherDue", weatherKind, func() {
 				time.Sleep(3 * time.Hour)
 				f.weatherDue(51, 12, time.Now())
 			}},
 		} {
-			other := logged(lineKinds - 1 - tc.kind)
+			var others [lineKinds]uint64
+			for kind := range lineKinds {
+				others[kind] = logged(kind)
+			}
+
 			before := logs.String()
 
 			tc.do()
@@ -544,8 +551,14 @@ func TestLogLineKinds(t *testing.T) {
 				t.Fatalf("%s logged nothing", tc.name)
 			}
 
-			if logged(tc.kind) != said() || logged(lineKinds-1-tc.kind) != other {
+			if logged(tc.kind) != said() {
 				t.Errorf("%s: its line not logged as of its kind", tc.name)
+			}
+
+			for kind := range lineKinds {
+				if kind != tc.kind && logged(kind) != others[kind] {
+					t.Errorf("%s: logged as of kind %d too", tc.name, kind)
+				}
 			}
 		}
 	})
