@@ -334,7 +334,7 @@ func (r *Resolver) resolveAll(ctx context.Context, lookup bool) List {
 		wg.Go(func() {
 			a, err := r.resolve(ctx, h)
 			if ctx.Err() == nil {
-				r.errs.Report("targets: "+h.String(), err)
+				r.errs.Report("udp: lookup of "+h.String(), err)
 				found[i] = r.remember(h, a, err)
 			}
 		})
@@ -436,8 +436,8 @@ func (r *Resolver) auto() (List, []netip.Prefix) {
 	out := List{netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), s.port)}
 
 	nets, skipped, err := r.networks()
-	r.errs.Report("targets: network interfaces", err)
-	r.errs.Report("targets: network adapters left out", skipped)
+	r.errs.Report("udp: network interfaces", err)
+	r.errs.Report("udp: network adapters left out", skipped)
 
 	nets = r.keepNetworks(nets, err)
 

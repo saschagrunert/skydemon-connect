@@ -560,6 +560,22 @@ func TestNear(t *testing.T) {
 	}
 }
 
+// Of a VOR and its twin among the waypoints, at one spot, which naming
+// leaves out, Near tells the VOR.
+func TestNearTwin(t *testing.T) {
+	t.Parallel()
+
+	n, _ := namerOf(t,
+		fix(t, simfixes.VOR, "TWN", north(50, 300), 11),
+		fix(t, simfixes.Waypoint, "TWN", north(50, 300), 11),
+	)
+
+	got := n.Near([]route.Point{{Lat: 50, Lon: 11, Type: "ReportingPoint"}})
+	if want := []string{`nearest sim VOR "TWN" 300 m away`}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
 // fixMatches is the table of points and fixes that the route plugin's
 // facilitiesOf is checked against too, by openaip-names.test.js.
 const fixMatches = "../plugin/jstest/testdata/fix-matches.json"

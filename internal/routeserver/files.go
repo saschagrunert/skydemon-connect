@@ -58,9 +58,11 @@ func (f file) same(o file) bool {
 
 // Watch calls changed with the newest route whenever it, or its points'
 // names, change, looking every interval while active says so, until ctx
-// is done, and with named whether every namer answered for it, see
+// is done, with named whether every namer answered for it, see
 // namedLocked: the names may come after the route, see NameRoutes, and
-// the GTN waits a while for them. With none left, what was handed on
+// the GTN waits a while for them; and with file, the routes of its file
+// the avionics may get, see fileLocked, for the GTN's user waypoints,
+// which it reads only as it starts. With none left, what was handed on
 // stays; with the newest deleted, the one saved before it is the newest,
 // and handed on. A route saved again unchanged is handed on again too, as
 // the GTN's files may be gone.
@@ -68,7 +70,7 @@ func (s *Server) Watch(
 	ctx context.Context,
 	every time.Duration,
 	active func() bool,
-	changed func(r *route.Route, named bool),
+	changed func(r *route.Route, named bool, file []*route.Route),
 ) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -78,11 +80,11 @@ func (s *Server) Watch(
 	for {
 		// Inactive, e.g. with MSFS closed, the folder is left alone.
 		if active() {
-			if r, named := s.newestNamed(); r != nil {
-				if key := watched(&r.Route, named); key != last {
+			if r, named, file := s.newestFile(); r != nil {
+				if key := watched(&r.Route, named, file); key != last {
 					last = key
 
-					changed(&r.Route, named)
+					changed(&r.Route, named, file)
 				}
 			}
 		}
@@ -97,12 +99,19 @@ func (s *Server) Watch(
 
 // watched is what Watch hands on a route anew for: its ID, when it was
 // saved, its points' names and the sim's fixes they are, which the GTN's
-// plan names them by, and whether they are all in, named.
-func watched(r *route.Route, named bool) string {
+// plan names them by, whether they are all in, named, and the IDs of the
+// routes of its file, file.
+func watched(r *route.Route, named bool, file []*route.Route) string {
 	var b strings.Builder
 
 	b.WriteString(r.ID + "\x00" + strconv.FormatInt(r.SavedAt, 10) + "\x00" +
 		strconv.FormatBool(named))
+
+	for _, f := range file {
+		b.WriteString("\x00" + f.ID)
+	}
+
+	b.WriteString("\x00")
 
 	for i := range r.Points {
 		p := &r.Points[i]
@@ -118,40 +127,55 @@ func watched(r *route.Route, named bool) string {
 	return b.String()
 }
 
-// newestNamed is the newest route, nil without one, read again only when
+// newestFile is the newest route, nil without one, read again only when
 // its file, its aircraft or what the local namers name by changed: of a
 // file of several routes, the one the aircraft flies, see choose. A read
 // that hangs leaves the route read before, see look. named is whether
 // every namer answered for it, see namedLocked, as the route has the
-// names: both are taken at once, so that names that come meanwhile
+// names, and file the routes of its file the avionics may get, see
+// fileLocked: all are taken at once, so that names that come meanwhile
 // aren't told before the route has them.
-func (s *Server) newestNamed() (*loaded, bool) {
+func (s *Server) newestFile() (*loaded, bool, []*route.Route) {
 	s.look()
 
-	return s.namedNow()
-}
-
-// namedNow is newestNamed of the route looked up last, without a look.
-func (s *Server) namedNow() (*loaded, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	r := s.src.route
 	if r == nil {
-		return nil, false
+		return nil, false, nil
 	}
 
-	return r, s.namedLocked(r.ID)
+	return r, s.namedLocked(r.ID), s.fileLocked(r)
+}
+
+// fileLocked are the routes of the file of r, the route served, one of
+// the routes read, that the avionics may get, in the file's order: r,
+// with its names, and the others, with their local names, but those
+// withheld, which are never served by themselves. With mu held.
+func (s *Server) fileLocked(r *loaded) []*route.Route {
+	var file []*route.Route
+
+	for _, l := range s.src.routes {
+		switch {
+		case l.ID == r.ID:
+			file = append(file, &r.Route)
+		case !l.withheld:
+			file = append(file, &l.Route)
+		}
+	}
+
+	return file
 }
 
 // loadLocked sets the routes read of f, with mu held. An error is logged
 // when f, its aircraft or what the local namers name by changed, else,
 // retried, only if it is another. A changed f that fails leaves the
 // plugins what they got before for heldFor, also through its retries
-// meanwhile: see held.
+// meanwhile, but no route only until its first retry: see held.
 func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 	src := &s.src
-	before := src.err
+	before, failed := src.err, src.recordFailed
 
 	got, held := src.shown(), src.held
 
@@ -163,30 +187,26 @@ func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 
 	switch {
 	case src.err == nil:
-		s.logRoutes(filepath.Base(f.path), read)
+		s.logRoutes(filepath.Base(f.path), read, failed)
 		s.nameLocked()
 	case changed || before == nil || before.Error() != src.err.Error():
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), src.err)
 	}
 
-	if src.err != nil && (changed || held != nil) {
+	// A route is held through the retries; no route only until the first
+	// retry, as SkyDemon may still be writing the first route saved: then
+	// the plugins and the tray tell why.
+	if src.err != nil && (changed || held != nil && got.route != nil) {
 		src.hold(got, held)
 	}
 }
 
 // logRoutes logs what of the routes read from the file name is to know:
-// their aircraft, see logAircraft, how many there are of a file of
-// several, and why those skipped were left out.
-func (s *Server) logRoutes(name string, read *readRoutes) {
+// their aircraft, see logAircraft, which are served, see logServed, and
+// why those skipped were left out.
+func (s *Server) logRoutes(name string, read *readRoutes, recordFailed bool) {
 	s.logAircraft(name, s.src.routes)
-
-	if read.recordErr != nil {
-		s.log.Printf("route: %s: %v, serving only the first route until the record can be read",
-			name, read.recordErr)
-	} else if count := s.src.routes[0].RouteCount; count > 1 {
-		s.log.Printf("route: %s: %d routes, one for each flight, each served from its "+
-			"start, on the ground", name, count)
-	}
+	s.logServed(name, read, recordFailed)
 
 	for _, r := range s.src.routes {
 		if r.withheld {
@@ -200,10 +220,42 @@ func (s *Server) logRoutes(name string, read *readRoutes) {
 	}
 }
 
+// logServed logs which of the routes read from the file name are served:
+// how many there are of a file of several. While the import record fails,
+// the routes are its first alone, or those the record had before, the
+// route served kept, see recordFailedOnly, which is logged once: not if
+// the record failed before, as recordFailed says.
+func (s *Server) logServed(name string, read *readRoutes, recordFailed bool) {
+	// SimBrief's alternate is no flight of its own.
+	flights := s.src.routes[0].RouteCount
+
+	for _, r := range s.src.routes {
+		if r.withheld {
+			flights--
+		}
+	}
+
+	switch {
+	case read.recordErr != nil && read.info == nil:
+		s.log.Printf("route: %s: %v, serving only the first route until the record can be read",
+			name, read.recordErr)
+	case read.recordErr != nil:
+		if !recordFailed {
+			s.log.Printf("route: %s: %v, the route served is kept until the record can be read",
+				name, read.recordErr)
+		}
+	case flights > 1:
+		s.log.Printf("route: %s: %d routes, one for each flight, each served from its "+
+			"start, on the ground", name, flights)
+	}
+}
+
 // readRoutes are the routes of a file, see load, with their local names,
 // why those left out were, the error that left out all, when they were
 // read, and the state of their aircraft then. A recordErr leaves the
-// primary route available while the import record is retried.
+// primary route available while the import record is retried, or the
+// routes as the record had them before, see load; info is what the
+// record has of them, nil without.
 type readRoutes struct {
 	routes    []*loaded
 	skipped   []error
@@ -211,6 +263,15 @@ type readRoutes struct {
 	err       error
 	at        time.Time
 	aircraft  aircraftState
+	info      *recordInfo
+}
+
+// recordInfo is what the import record has of a file's routes, see
+// simbrief.RouteInfo: their name, "" for the file's own, and the numbers
+// of those withheld.
+type recordInfo struct {
+	name string
+	held []int
 }
 
 // sameAircraft reports whether the routes' aircraft, which they share, is
@@ -237,12 +298,14 @@ func (r *readRoutes) aircraftErr() error {
 }
 
 // readRoutes reads the routes of f, with their local names, without mu
-// held: the local namers lock themselves.
-func (s *Server) readRoutes(f file, record string) readRoutes {
+// held: the local namers lock themselves. kept, unless nil, is what the
+// import record had of them before, for a record that fails now, see
+// load.
+func (s *Server) readRoutes(f file, record string, kept *recordInfo) readRoutes {
 	got := readRoutes{at: time.Now()}
 
 	s.looks.read(f.path + " and its aircraft in " + s.aircraftDir)
-	got.err = got.load(f.path, s.aircraftDir, record)
+	got.err = got.load(f.path, s.aircraftDir, record, kept)
 
 	s.looks.read("the files of the local names of " + f.path)
 
@@ -269,7 +332,7 @@ func (s *Server) readLocked(f file, read *readRoutes) {
 	src := &s.src
 	src.read, src.loadedAt = f, read.at
 	src.routes, src.err = read.routes, read.err
-	src.recordFailed = read.recordErr != nil
+	src.recordFailed, src.info = read.recordErr != nil, read.info
 	src.route = nil
 
 	if src.err == nil {
@@ -465,8 +528,10 @@ func cruiseMissing(plan *flightplan.Route) string {
 }
 
 // load reads the routes at path in order with their aircraft and the
-// name and alternate, if any, from SimBrief's import record.
-func (r *readRoutes) load(path, aircraftDir, record string) error {
+// name and alternate, if any, from SimBrief's import record. A record
+// that fails leaves the first route alone, else, with kept, what it had
+// before, see recordFailedOnly.
+func (r *readRoutes) load(path, aircraftDir, record string, kept *recordInfo) error {
 	b, err := fileio.ReadFileAtMost(path, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
 		return errTooBig
@@ -482,7 +547,13 @@ func (r *readRoutes) load(path, aircraftDir, record string) error {
 	}
 
 	name, held, err := simbrief.RouteInfo(record, path, plans)
-	if err != nil {
+
+	switch {
+	case err == nil:
+		r.info = &recordInfo{name: name, held: held}
+	case kept != nil:
+		r.recordErr, r.info, name, held = err, kept, kept.name, kept.held
+	default:
 		// Any later route might be the alternate. The primary is
 		// always first, even if some routes could not be parsed.
 		r.recordErr = err

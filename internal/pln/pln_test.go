@@ -93,6 +93,42 @@ func testRoute() *route.Route {
 	}
 }
 
+// IDs used already, e.g. by another route's user waypoints, are taken:
+// a name's ident gets a digit, a kind the next free number; the others
+// are named as by Waypoints, also the airports by their codes.
+func TestWaypointsBesides(t *testing.T) {
+	t.Parallel()
+
+	r := testRoute()
+
+	alone, err := pln.Waypoints(r, world())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	besides, err := pln.WaypointsBesides(r, world(), []string{"E", "TWN01", "EDGS"})
+	if err != nil || len(besides) != len(alone) {
+		t.Fatalf("%+v, %v", besides, err)
+	}
+
+	for i, want := range alone {
+		switch got := besides[i].ID; want.ID {
+		case "E":
+			if got != "E2" {
+				t.Errorf("point %d: %q, want E2", i, got)
+			}
+		case "TWN01":
+			if got != "TWN02" {
+				t.Errorf("point %d: %q, want TWN02", i, got)
+			}
+		default:
+			if got != want.ID {
+				t.Errorf("point %d: %q, want %q", i, got, want.ID)
+			}
+		}
+	}
+}
+
 // The plan of a route with each kind of point is as golden: airports by
 // their codes, every other point a user waypoint named by its name's
 // ident, else by its kind, at the leg's altitude, the names escaped, in

@@ -98,15 +98,21 @@ func (s *liveSettings) startedOptions() bool {
 
 // optionsSaved reports whether the settings hold the options this copy
 // was started with, as Start with MSFS saves them; without a folder for
-// them, or without any, they count as saved, the settings not read.
+// them, or without any, they count as saved, the settings not read; and
+// while the settings can't be read, as whether they hold them isn't
+// known: the window says the file can't be read, see unreadableNote, and
+// ticking saves nothing until it can be.
 func (s *liveSettings) optionsSaved() bool {
 	if s.dir == "" || !s.startedOptions() {
 		return true
 	}
 
 	values, _, err := readSettings(s.dir)
+	if err != nil {
+		return true
+	}
 
-	return err == nil && s.savedIn(values)
+	return s.savedIn(values)
 }
 
 // savedIn is optionsSaved of values, the settings read, nil for none or

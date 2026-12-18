@@ -611,16 +611,24 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
     "METAR Memmingen Allgaeu (EDJA), 0.3 NM",
   );
   // On one line, without "METAR" or "SPECI" before it, which the line
-  // starts with, nor the "=" at its end, nor the station, which the
-  // head names; one of another station, or after "COR", kept whole, as
-  // the sim gives it.
+  // starts with, a special report's with "SPECI", nor the "=" at its end,
+  // nor the station, which the head names; one of another station, or
+  // after "COR", kept whole, as the sim gives it.
   assert.equal(
     text({ text: " METAR  EDJA 151150Z\n04003KT 9999 FEW040 05/M01 Q1028= " }),
     "METAR Memmingen Allgaeu (EDJA), 14 NM: " + report,
   );
   assert.equal(
     text({ text: "SPECI EDJA " + report + "=" }),
-    "METAR Memmingen Allgaeu (EDJA), 14 NM: " + report,
+    "SPECI Memmingen Allgaeu (EDJA), 14 NM: " + report,
+  );
+  assert.equal(
+    text({ text: " SPECI\nEDJA " + report }),
+    "SPECI Memmingen Allgaeu (EDJA), 14 NM: " + report,
+  );
+  assert.equal(
+    text({ text: "SPECIAL EDJA " + report }),
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: SPECIAL EDJA " + report,
   );
   assert.equal(
     text({ text: "EDMA " + report }),
@@ -1506,7 +1514,10 @@ test("view: what the aircraft weighs now below what loading said, in red above i
   assert.equal(card.style.display, "");
 
   sender.mass.set({ kg: 1121, maxKg: 1200 });
-  assert.equal(mass.innerHTML, "The aircraft now weighs 1121 of 1200\u00a0kg");
+  assert.equal(
+    mass.innerHTML,
+    "The aircraft now weighs 1,121 of 1,200\u00a0kg",
+  );
   assert.equal(mass.style.display, "");
   sender.mass.set({ kg: 1210, maxKg: 1200 });
   assert.match(mass.innerHTML, /^<span class="sdc-low">/);

@@ -408,7 +408,8 @@ func New(cfg *Config) *Server {
 		s.weather = weatherpost.New(cfg.Weather, cfg.Log)
 	}
 
-	s.ahead = ahead{files: s.readAhead(cfg.AheadFile), passed: passed}
+	files, unread := s.readAhead(cfg.AheadFile)
+	s.ahead = ahead{files: files, unread: unread, passed: passed}
 
 	for _, namer := range cfg.Namers {
 		if namer != nil {
@@ -937,7 +938,7 @@ func (s *Server) logFreqs(client, text string) {
 		s.log.Printf("route: %s's cockpit set-up: %s", client, text)
 	}
 
-	s.logCapped("the departure's frequencies "+client+" read", until)
+	s.logCapped("the departure's frequencies "+client+" read", maxSetupStates, until)
 }
 
 // logNotes logs each line of text, what client's cockpit set-up logged
@@ -979,7 +980,10 @@ func (s *Server) logAnswer(client string, got shown) {
 		none = cmp.Or(got.reason, s.noRouteYet())
 	}
 
-	if !s.once.answerChanged(client, none, time.Now(), maxAnswerChanges) {
+	logIt, until := s.once.answerChanged(client, none, time.Now(), maxAnswerChanges)
+	s.logCapped("the plugins' answers", maxAnswerChanges, until)
+
+	if !logIt {
 		return
 	}
 
@@ -1144,7 +1148,7 @@ func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now 
 		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
 	}
 
-	s.logCapped("the route "+client+" failed to load", until)
+	s.logCapped("the route "+client+" failed to load", maxSetupStates, until)
 
 	before := s.once.lastOf(&s.once.pluginDone)
 
@@ -1153,14 +1157,14 @@ func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now 
 		s.logPluginDone(client, set.done, before)
 	}
 
-	s.logCapped("what "+client+" set up", until)
+	s.logCapped("what "+client+" set up", maxSetupStates, until)
 
 	logIt, until = s.once.changed(&s.once.pluginSetup, set.state, now)
 	if logIt {
 		s.log.Printf("route: %s's cockpit set-up: %s", client, oneLine(set.state))
 	}
 
-	s.logCapped(client+"'s cockpit set-up", until)
+	s.logCapped(client+"'s cockpit set-up", maxSetupStates, until)
 
 	s.avionicsAt = now
 	s.avionics = name

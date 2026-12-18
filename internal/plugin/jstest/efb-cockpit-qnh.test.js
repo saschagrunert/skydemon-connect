@@ -606,6 +606,96 @@ test("cockpit set-up: the QNH set also where the sim doesn't answer BAROMETRIC i
   );
 });
 
+test("cockpit set-up: the QNH of a route that starts at no airport, in hPa, also in the US", async () => {
+  for (const [lat, lon] of [
+    [50, 7],
+    [40, -100],
+  ]) {
+    // From a reporting point, the sim's airports none of it: by
+    // NAV_ROUTE's legs, moved there.
+    const box = {
+      route: Object.assign({}, NAV_ROUTE, {
+        points: NAV_ROUTE.points.map((p, i) =>
+          Object.assign(
+            {},
+            p,
+            { lat: p.lat - 50 + lat, lon: p.lon - 7 + lon },
+            i === 0 ? { aerodrome: false, type: "ReportingPoint" } : {},
+          ),
+        ),
+      }),
+      facilities: NAV_FACILITIES.filter((f) => f.icao[0] !== "A"),
+    };
+    const t = cockpitSender(box, {
+      "SEA LEVEL PRESSURE": 1028.6,
+      "PLANE LATITUDE": lat,
+      "PLANE LONGITUDE": lon,
+    });
+    await poll(t.s);
+    const where = lat + ", " + lon;
+    assert.ok(
+      t.s.setupLines
+        .get()
+        .includes(
+          "Altimeter set to QNH 1028 hPa: the sim's sea-level pressure",
+        ),
+      where + ": " + t.s.setupLines.get().join("\n"),
+    );
+    assert.deepEqual(
+      plain(t.all).filter(([event]) => event === "K:KOHLSMAN_SET"),
+      [["K:KOHLSMAN_SET", 1028 * 16]],
+      where,
+    );
+  }
+});
+
+test("cockpit set-up: a BAROMETRIC answered late, after the set-up ended, sets no QNH of its own after it", async () => {
+  // Every key event's wait for the sim's answer, AP_SET_MS, kept.
+  /** @type {(() => void)[]} */
+  const waits = [];
+  const caught = {};
+  Object.defineProperty(caught, "10000", {
+    set: (fn) => {
+      waits.push(fn);
+    },
+  });
+  const box = Object.assign(qnhBox("EDMK"), {
+    late: ["K:BAROMETRIC"],
+    timers: [15000, 1000, 2000, 500],
+    caught,
+  });
+  const t = cockpitSender(box, {
+    "SEA LEVEL PRESSURE": 1028.6,
+    "KOHLSMAN SETTING MB:2": 1013.25,
+  });
+  const preselects = [];
+  Object.defineProperty(t.values, "L:XMLVAR_Baro1_SavedPressure", {
+    set: (v) => {
+      preselects.push(v);
+    },
+  });
+  await poll(t.s);
+  // Waiting for the sim's answer to BAROMETRIC, which set the altimeter.
+  assert.ok(t.all.some(([event]) => event === "K:BAROMETRIC"));
+  assert.equal(t.values["KOHLSMAN SETTING MB:1"], 1028.6);
+  // Started over, e.g. by a tap on Send of another route, then no answer
+  // in time.
+  t.s.setup.startOver();
+  for (const wait of waits.splice(0)) {
+    wait();
+  }
+  await settle();
+  assert.ok(
+    t.logged.error.includes(
+      "[SkyDemonConnect] K:BAROMETRIC: no answer in 10 s",
+    ),
+  );
+  assert.ok(!t.all.some(([event]) => /KOHLSMAN/.test(event)));
+  assert.deepEqual(preselects, []);
+  assert.equal(t.values["KOHLSMAN SETTING MB:1"], 1028.6);
+  assert.equal(t.values["KOHLSMAN SETTING MB:2"], 1013.25);
+});
+
 test("cockpit set-up: the QNH on the other altimeters too, where KOHLSMAN_SET sets the first only", async () => {
   // What altimeter o.index, 2 without, got by its index, and what it held
   // after BAROMETRIC, which sets it with both true, o.slow ms later, in an

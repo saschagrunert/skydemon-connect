@@ -1,6 +1,7 @@
 package routeserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -49,9 +50,9 @@ func TestAheadKept(t *testing.T) {
 		t.Fatalf("%d kept, %v", len(records), err)
 	}
 
-	back := s.readAhead(path)
-	if len(back) != maxAhead {
-		t.Errorf("%d read back", len(back))
+	back, unread := s.readAhead(path)
+	if len(back) != maxAhead || unread {
+		t.Errorf("%d read back, unread %t", len(back), unread)
 	}
 
 	for i := maxAhead - 6; i < maxAhead; i++ {
@@ -89,8 +90,8 @@ func TestAheadKept(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := s.readAhead(path); len(got) != 0 {
-		t.Errorf("too large: %d read", len(got))
+	if got, unread := s.readAhead(path); len(got) != 0 || unread {
+		t.Errorf("too large: %d read, unread %t", len(got), unread)
 	}
 
 	err = os.WriteFile(path, padded[:maxAheadFile], 0o600)
@@ -98,8 +99,56 @@ func TestAheadKept(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := s.readAhead(path); len(got) != 1 {
+	if got, _ := s.readAhead(path); len(got) != 1 {
 		t.Errorf("as large as can be: %d read", len(got))
+	}
+}
+
+// A record that is there but can't be read at the start, here a link where
+// a file is wanted, is logged, and isn't written over by a look that finds
+// a file ahead: it lasts for the next start.
+func TestAheadUnreadKept(t *testing.T) {
+	t.Parallel()
+
+	dir, app := t.TempDir(), t.TempDir()
+	record := filepath.Join(app, "record.json")
+	path := filepath.Join(app, "ahead.json")
+	kept := []byte(`[{"path":"r","size":9,"mod":1,"seen":2}]`)
+
+	err := os.WriteFile(record, kept, 0o600)
+	if err == nil {
+		err = os.Symlink(record, path)
+	}
+
+	if err != nil {
+		t.Skip("links can't be made:", err)
+	}
+
+	name := "Bonn-Hangelar round.flightplan"
+	testutil.CopyFile(t, filepath.Join("..", "flightplan", "testdata", name),
+		filepath.Join(dir, name), time.Now().Add(24*time.Hour))
+
+	l, out := testutil.Logger()
+	s := New(&Config{Dir: dir, Log: l, AheadFile: path})
+
+	if !s.ahead.unread || !strings.Contains(out.String(), "not written in this run") {
+		t.Fatalf("unread %t, log:\n%s", s.ahead.unread, out.String())
+	}
+
+	s.newestNamed()
+
+	if len(s.ahead.files) != 1 {
+		t.Fatalf("files ahead: %+v", s.ahead.files)
+	}
+
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("written over: %v, %v", info, err)
+	}
+
+	b, err := os.ReadFile(record)
+	if err != nil || !bytes.Equal(b, kept) {
+		t.Errorf("record %q, %v", b, err)
 	}
 }
 

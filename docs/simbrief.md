@@ -47,15 +47,15 @@ blank. There is no option for it, as for the openAIP key. Nothing else is
 needed: SimBrief's fetcher is public and takes no key.
 
 Each click or tap asks SimBrief, at `www.simbrief.com`, for your latest
-plan: the username or pilot ID goes to SimBrief, the plan comes back.
-Nothing else is sent, here, on the EFB app's
-[Create SkyDemon aircraft](efb.md#create-skydemon-aircraft), which takes
-the plan's equipment, and as SkyDemonConnect looks for
+plan: the username or pilot ID goes to SimBrief, with SkyDemonConnect's
+version as the user agent, the plan comes back. Nothing else is sent,
+here, on the EFB app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft),
+which takes the plan's equipment, and as SkyDemonConnect looks for
 [new plans by itself](#new-plans-by-themselves). The log says that it
 asked for your SimBrief user's plan, not the username. The EFB app is
-told no folder by a path that holds your Windows user name: Documents is `Documents`, and
-SkyDemonConnect's own folder and your profile are named as
-`%LOCALAPPDATA%\SkyDemonConnect` and `%USERPROFILE%`.
+told no folder by a path that holds your Windows user name: Documents is
+`Documents`, and SkyDemonConnect's own folder and your profile are named
+as `%LOCALAPPDATA%\SkyDemonConnect` and `%USERPROFILE%`.
 
 The plan goes into SkyDemon's Routes folder, `SkyDemon\Routes` in your
 Documents folder or the one `-routes` names, also with `-no-route`, as
@@ -265,8 +265,9 @@ e.g. `Route 1 of 2`, but the avionics get only the route itself:
 SkyDemonConnect keeps the alternate out of the avionics even after
 landing at the destination or starting a flight there. It recognises
 the alternate by its start and end in `simbrief-written.json`. If
-another program holds that file open, SkyDemonConnect serves only the
-first route under the file's name and keeps trying to read the record.
+another program holds that file open, SkyDemonConnect keeps the route
+it served from the file, or else serves only the first route under the
+file's name, and keeps trying to read the record.
 A missing or damaged file leaves the alternate an ordinary route until
 the record is restored. SkyDemonConnect checks for that change even
 if you haven't saved the route again. It still recognises the alternate
@@ -387,6 +388,10 @@ one it begins anew. It imports a plan once it is saved, by these rules:
   A newer plan made from it, e.g. generated again with more fuel, is told
   anew. **Import latest SimBrief plan** imports it, as any plan, and so
   does **Check SimBrief now** with **Import new SimBrief plans** off.
+  Once you import such a plan yourself, it is your newest route: later
+  plans of that route are imported as any new plan, until you use
+  **Plan in SimBrief** again; the log says so
+  (`simbrief: plan … imported, so later plans of the route sent at 10:05Z are imported as any new plan`).
 - The same rules apply without a plan seen before, as at the first
   start, after the SimBrief user changed, also while SkyDemonConnect
   didn't run (the plan seen last is then another user's), and once
@@ -506,7 +511,7 @@ warning, e.g.
   2 hours ago, e.g. planned the evening before; or
 - the aircraft stands on the ground in MSFS more than 5 NM from its
   departure, as SkyDemonConnect has it from MSFS, e.g.
-  `the aircraft is on the ground 42.3 NM from EDDK, its departure`: not in
+  `the aircraft is on the ground 42 NM from EDDK, its departure`: not in
   flight, nor without MSFS or a flight.
 
 The log has the warning too. A plan made ahead of the PC's clock counts

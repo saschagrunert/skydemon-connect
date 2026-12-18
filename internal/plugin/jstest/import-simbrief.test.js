@@ -453,7 +453,7 @@ test("view: Import latest SimBrief plan first in the planning card, saying what 
   assert.equal(card.children[2], line);
   assert.equal(
     line.innerHTML,
-    '<span class="sdc-hint">Your SimBrief user is set in the tray&#39;s' +
+    '<span class="sdc-hint">Uses the SimBrief user set in the tray&#39;s' +
       " Settings</span>",
   );
   sender.importStatus.set("Saved <EDDK-EDLN>");

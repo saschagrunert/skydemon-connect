@@ -1263,9 +1263,10 @@ func TestNewGTNChecked(t *testing.T) {
 		t.Errorf("not logged %q; log:\n%s", started, out.String())
 	}
 
-	w.SetNamedRoute(
+	w.SetFileRoute(
 		&route.Route{Name: "Safe", Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}}},
 		true,
+		nil,
 	)
 
 	_, err = os.Stat(plan)
@@ -1278,9 +1279,10 @@ func TestNewGTNChecked(t *testing.T) {
 	_ = os.Remove(plan)
 	safe = false
 
-	w.SetNamedRoute(
+	w.SetFileRoute(
 		&route.Route{Name: "Unsafe", Points: []route.Point{{Lat: 50, Lon: 12}, {Lat: 52, Lon: 13}}},
 		true,
+		nil,
 	)
 
 	_, err = os.Stat(plan)

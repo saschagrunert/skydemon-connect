@@ -24,6 +24,7 @@ package pln
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -93,6 +94,17 @@ type Waypoint struct {
 // aid, TWN for a town, USR for one of the pilot's own user waypoints and
 // WPT for any other, numbered along the route, e.g. VRP01.
 func Waypoints(r *route.Route, airports []position.Airport) ([]Waypoint, error) {
+	return WaypointsBesides(r, airports, nil)
+}
+
+// WaypointsBesides are Waypoints with the IDs in used taken already, e.g.
+// by the user waypoints of the other routes of r's file: a user waypoint
+// gets another, as for a code of the plan's airports.
+func WaypointsBesides(
+	r *route.Route,
+	airports []position.Airport,
+	used []string,
+) ([]Waypoint, error) {
 	if len(r.Points) < minPoints {
 		return nil, errTooShort
 	}
@@ -100,8 +112,7 @@ func Waypoints(r *route.Route, airports []position.Airport) ([]Waypoint, error) 
 	out := make([]Waypoint, len(r.Points))
 	prefixes := make([]string, len(r.Points))
 	names := make([]string, len(r.Points))
-
-	var taken []string
+	taken := slices.Clone(used)
 
 	for i, p := range r.Points {
 		out[i] = Waypoint{

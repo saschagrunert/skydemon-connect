@@ -49,12 +49,15 @@
    * CockpitSetup.flown, for the log and its state, see armedLine, e.g.
    * "after the landing at EDDP, on blocks with the engine stopped": at
    * the route's start, by the sim's code of its airport, else its
-   * ident, if any; how is how the aircraft stands, see turnaroundText.
+   * ident, if any, but not for the airport alone, whose name says it;
+   * how is how the aircraft stands, see turnaroundText.
    * @param {ServerRoute} route
    * @param {string} how
    */
   function turnaroundWhy(route, how) {
-    const at = (route.airports || [])[0] || route.points[0].ident || "";
+    const at = airportOnly(route)
+      ? ""
+      : (route.airports || [])[0] || route.points[0].ident || "";
     return "after the landing" + (at ? " at " + at : "") + ", " + how;
   }
 

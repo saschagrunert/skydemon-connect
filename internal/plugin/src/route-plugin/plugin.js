@@ -83,10 +83,11 @@
       // lastId is the route last loaded or asked about, pending the one a
       // dialog asks about. asked counts the dialogs opened, so that only
       // the latest one's answer loads pending. deferred is the route not
-      // asked about yet as the G1000 asks a question of its own, askNext
-      // that route where its load would have asked, see askOrDefer, and
-      // dialog and dialogInput the G1000's dialog and the input of our
-      // last question in it: see dialogBusy and askAgain.
+      // asked about yet as the avionics ask a question of their own, the
+      // G1000's, the G3000's or the G3X Touch's, askNext that route where
+      // its load would have asked, see askOrDefer, and dialog and
+      // dialogInput the G1000's dialog and the input of our last question
+      // in it: see dialogBusy and askAgain.
       this.lastId = null;
       this.pending = null;
       /** @type {number} */
@@ -135,14 +136,22 @@
       this.decidedPos = null;
       // movePending: a move on the ground is decided with the first
       // answer that tells, see pollOnce; moveRestarted: a set-up done
-      // before it started over, see CockpitSetup.moved.
+      // before it started over, see CockpitSetup.moved; liftPending: so
+      // is a takeoff after a long stand on blocks with the engines
+      // running, which blocks tells of, see decideLifted.
       this.movePending = false;
       this.moveRestarted = false;
+      this.liftPending = false;
       /** @type {string | null} */
       this.firstRoute = null;
       /** @type {Blocks} */
-      this.blocks = new Blocks((name, unit) =>
-        SimVar.GetSimVarValue(name, unit),
+      this.blocks = new Blocks(
+        (name, unit) => SimVar.GetSimVarValue(name, unit),
+        (held) => {
+          if (held) {
+            this.liftPending = true;
+          }
+        },
       );
       // failures counts the requests in a row SkyDemonConnect didn't
       // answer, toldDown is what the MFD said of it, "" for nothing.
@@ -329,10 +338,11 @@
      * in a flight: held while a set-up of the route plugin runs, see
      * setupRuns, which loads the fuel and sets the totalizer itself, and
      * which a plugin that loads no routes has none of. Its line is in the
-     * unit the route set up last shows fuel in, and takes the place of
-     * the set-up's own of the totalizer in what the EFB app's page shows,
-     * see fuelLine. A look that fails is logged once for each error in a
-     * row, see fuelError.
+     * unit the route set up last shows fuel in, in gallons after the
+     * airport alone, which has none, as before a set-up, and takes the
+     * place of the set-up's own of the totalizer in what the EFB app's
+     * page shows, see fuelLine. A look that fails is logged once for each
+     * error in a row, see fuelError.
      */
     lookFuel() {
       try {
@@ -341,7 +351,7 @@
           const told = setup && setup.latest;
           const line = this.fuel.look(
             this.setupRuns > 0,
-            told ? shownUnit(told.route) : "",
+            told && !airportOnly(told.route) ? shownUnit(told.route) : "",
           );
           if (line && setup) {
             this.fuelLine = line;
@@ -581,6 +591,7 @@
       this.decidedPos = null;
       this.movePending = false;
       this.moveRestarted = false;
+      this.liftPending = false;
       this.blocks.reset();
       this.retried = null;
       this.failedSave = null;

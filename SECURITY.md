@@ -86,7 +86,8 @@ release, so please check with the latest one.
 - It names the route's towns from `places.bin.gz` next to the exe, and,
   only for a route with towns, from the lists of the towns' countries,
   which it downloads from GeoNames (`download.geonames.org`), sending
-  only each country's code, e.g. `AT.zip`, no key, position or route,
+  only each country's code, e.g. `AT.zip`, and SkyDemonConnect's
+  version as the user agent, no key, position or route,
   and keeps in `%LOCALAPPDATA%\SkyDemonConnect\geonames`, see
   [Town names from GeoNames](docs/names.md#town-names-from-geonames).
 - With the TDS GTNXi installed, it writes the route to
@@ -247,26 +248,36 @@ at most, and is refused with the routes off; its answers name no folder
 by a full path. The route plugin's request for the route carries what
 its cockpit set-up did, as text, which the server cleans of control and
 format characters, e.g. one that turns the text around, takes up to
-4.5 KiB of, and hands on only to the EFB app, for its page, which shows it
-as text, never as markup: any MSFS package could send such a text in
-the plugin's place. The route plugin's or the EFB app's request for the
-route may also carry, as `notes`, lines of how its set-up set the cockpit, which the
-server cleans the same way, takes up to 3 KiB of, and only logs, each
-line on its own, up to 100 lines an hour of each client, then once that
-it stops, and so the route a route plugin failed to load, 100 times an
-hour at most: any MSFS package could write such lines into the log.
+4.5 KiB of, logs as it changes, and hands on to the EFB app, for its
+page, which shows it as text, never as markup: any MSFS package could
+send such a text in the plugin's place. The EFB app's request carries
+what its own set-up did, which the server cleans and takes alike, and
+only logs, as it changes, 100 times an hour at most. The route plugin's
+or the EFB app's request for the route may also carry, as `notes`,
+lines of how its set-up set the cockpit, which the server cleans the
+same way, takes up to 3 KiB of, and only logs, each line on its own, up
+to 100 lines an hour of each client, then once that it stops, and so
+the route a route plugin failed to load, 100 times an hour at most: any
+MSFS package could write such lines into the log. Either request's
+`freqs`, the departure's frequencies as the set-up read them, up to
+3 KiB, and the EFB app's pilot-log leg, up to 1 KiB, and the GPS's last
+and next waypoints are also only logged, as they change, at most 100
+times an hour each: any MSFS package could write them into the log too.
 
 The EFB app's POST to `/weather` hands over the sim's METARs, at most 30,
 while GDL90 is on, which SkyDemonConnect sends out over the network with
 it: each must look like a METAR, in printable ASCII of a bounded length,
 of a flight the sim runs. Any MSFS package could hand over METARs of its
 own in the EFB app's place, which SkyDemon would then show, once every 2
-seconds and 60 times an hour at most. A GET of `/fis` tells the flight
-information service at a position from openAIP's data, with your openAIP
-key, which the answer never holds, for 60 positions an hour at most,
-and 300 times an hour again for one without a FIS found, as each other
-position could add a line to the log; a FIS found is answered again
-within the hour without asking.
+seconds and 60 times an hour at most. Its `notes`, how the EFB app's
+lookups of the METARs went, up to 1000 bytes of printable ASCII, are
+only logged, as they change, within the same limits: any MSFS package
+could write such a line. A GET of `/fis` tells the flight information
+service at a position from openAIP's data, with your openAIP key, which
+the answer never holds, for 60 new positions an hour at most, and 300
+times an hour in all again for positions already asked for, as each
+could add a line to the log; a FIS found is answered again for 10
+minutes without asking.
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its
@@ -318,11 +329,14 @@ headers the plugins read and its body. See
     reading past it where the sim's browser engine streams the body, so
     that another program's long answer can't hold up the sim; where it
     doesn't, they rely on the length told.
-  - While SkyDemonConnect runs, Windows keeps other programs from
-    listening there too. One that listens there first, or a port Windows
-    keeps, keeps SkyDemonConnect from serving the routes, which its log
-    and a balloon at the tray icon say after 45 seconds of trying again,
-    and its tray menu while it lasts; it takes the port once free.
+  - While SkyDemonConnect runs, Windows keeps other users' programs from
+    listening there too; a program running as you can still share the
+    port, by asking for it with `SO_REUSEADDR`, and take some of the
+    requests, as it could read the token anyway. One that listens there
+    first, or a port Windows keeps, keeps SkyDemonConnect from serving
+    the routes, which its log and a balloon at the tray icon say after 45
+    seconds of trying again, and its tray menu while it lasts; it takes
+    the port once free.
 - **Another Windows user**, or their copy of SkyDemonConnect, listening
   on `127.0.0.1:49080` is another program as above. They can read the
   token too where MSFS keeps its packages outside your user folder, e.g.

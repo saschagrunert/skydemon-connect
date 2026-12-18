@@ -193,7 +193,7 @@ func TestSendUDP(t *testing.T) {
 			t.Errorf("failing target: %v", got)
 		}
 
-		if n := strings.Count(logs.String(), "feed: udp 192.0.2.2:49002: boom"); n != 1 {
+		if n := strings.Count(logs.String(), "udp: 192.0.2.2:49002: boom"); n != 1 {
 			t.Errorf("failure logged %d times, want 1: %q", n, logs)
 		}
 	})
@@ -379,11 +379,11 @@ func testUDPOutagesLoggedEachTime(t *testing.T) {
 	}
 
 	out := logs.String()
-	if n := strings.Count(out, "feed: udp: no target resolves"); n != 2 {
+	if n := strings.Count(out, "udp: no target resolves"); n != 2 {
 		t.Errorf("%d no-target messages, want 2:\n%s", n, out)
 	}
 
-	if n := strings.Count(out, "feed: udp "+target(1).String()+": boom"); n != 2 {
+	if n := strings.Count(out, "udp: "+target(1).String()+": boom"); n != 2 {
 		t.Errorf("%d failures of the returning target, want 2:\n%s", n, out)
 	}
 }
@@ -412,7 +412,7 @@ func TestUDPRecovers(t *testing.T) {
 			t.Errorf("after recovering: %+v", st)
 		}
 
-		if !strings.Contains(logs.String(), "feed: udp 192.0.2.1:49002: working again") {
+		if !strings.Contains(logs.String(), "udp: 192.0.2.1:49002: working again") {
 			t.Errorf("log %q", logs)
 		}
 	})
@@ -487,7 +487,7 @@ func TestSerialFailure(t *testing.T) {
 			t.Errorf("after recovering: %+v", st)
 		}
 
-		if got, want := logs.String(), "feed: serial: boom\nfeed: serial: working again\n"; got != want {
+		if got, want := logs.String(), "nmea: boom\nnmea: working again\n"; got != want {
 			t.Errorf("log %q, want %q", got, want)
 		}
 	})

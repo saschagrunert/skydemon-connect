@@ -377,7 +377,7 @@ func runRoutesWith(
 	links.server.setServer(srv)
 
 	if w != nil {
-		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetNamedRoute) })
+		wg.Go(func() { srv.Watch(ctx, routeCheck, links.connected, w.SetFileRoute) })
 	}
 
 	serveRoutes(ctx, srv, &env, links.problems, l)

@@ -21,6 +21,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 )
 
@@ -273,7 +274,9 @@ func TestEFBWaitsForOpening(t *testing.T) {
 }
 
 // The EFB waits for an answer to make a SkyDemon aircraft longer than the
-// route server takes, and sends no more tanks and stations than it takes.
+// route server takes, sends no more tanks and stations than it takes, and
+// takes a tap as done for as long as the route server makes the same
+// aircraft once, formopen.OpenEvery.
 func TestEFBWaitsForAircraft(t *testing.T) {
 	t.Parallel()
 
@@ -289,6 +292,12 @@ func TestEFBWaitsForAircraft(t *testing.T) {
 
 	if n := number(t, efbScript, "MAX_FUELSYSTEM_TANKS"); n > aircraft.MaxTanks {
 		t.Errorf("the EFB sends %d tanks, the route server takes %d", n, aircraft.MaxTanks)
+	}
+
+	if n, want := number(t, efbScript, "CREATE_AGAIN_MS"),
+		int(formopen.OpenEvery.Milliseconds()); n != want {
+		t.Errorf("the EFB takes a tap within %d ms as done, the route server makes an "+
+			"aircraft again after %d ms", n, want)
 	}
 }
 
@@ -716,7 +725,8 @@ func TestCruiseAsVATSIM(t *testing.T) {
 	}
 
 	if !reflect.DeepEqual(gotJSON, wantJSON) {
-		t.Errorf("VATSIM's cruise changed, see go test ./internal/plugin -update:\n%s", got)
+		t.Errorf("VATSIM's cruise changed, see go test ./internal/plugin -update, then "+
+			"make format:\n%s", got)
 	}
 }
 

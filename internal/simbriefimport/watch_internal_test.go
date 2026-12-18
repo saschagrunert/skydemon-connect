@@ -1108,6 +1108,40 @@ func TestSimBriefWatchKeepChangesFails(t *testing.T) {
 	})
 }
 
+// Check SimBrief now without the Routes folder says what to do, whole
+// within a balloon, also of a plan of the longest name: the folder's
+// error, of a path maybe long, is the log's only.
+func TestSimBriefCheckNoRoutes(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		long := strings.Repeat("W", 40)
+		plan := planMade("1", time.Now())
+		plan.Origin, plan.Destination = long, long
+		fake := &fakeSimBrief{plan: plan}
+
+		env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+			func(_ *Import, routes string) {
+				err := os.Rename(routes, routes+".gone")
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+
+		synctest.Wait()
+		env.w.CheckNow()
+		synctest.Wait()
+
+		b := takeBalloon(t, env.s)
+		if b.Title != CheckTitle || len(b.Text) >= balloon.MaxText ||
+			!strings.HasSuffix(b.Text, ". Save a route in SkyDemon once, or set the Routes "+
+				"folder in Settings… in the tray menu.") ||
+			!strings.Contains(b.Text, plan.Name()) || len(plan.Name()) != 25 {
+			t.Errorf("%d bytes: %+v\n%s", len(b.Text), b, env.out)
+		}
+	})
+}
+
 // A plan whose save failed, e.g. without the Routes folder, isn't taken
 // as seen: the next look imports it. That the folder is missing is
 // logged once for the plan, not at each look. An old plan is noted as

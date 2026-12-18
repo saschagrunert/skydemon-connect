@@ -943,11 +943,14 @@ func TestSettingsFolderUnchecked(t *testing.T) {
 }
 
 // The SimBrief user and the openAIP key go to their own files, which are
-// removed when emptied; a key is hidden, and never told in full.
+// removed when emptied; a key is hidden, and never told in full. A user
+// saved is told to the import of new plans.
 func TestSettingsFiles(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
+	userChanged := 0
+	s.simbriefChanged = func() { userChanged++ }
 
 	err := s.field(t, labelSimBrief).Check("not a user")
 	if err == nil {
@@ -959,8 +962,8 @@ func TestSettingsFiles(t *testing.T) {
 		t.Errorf("user: %q", msg)
 	}
 
-	if got := s.file(t, simbriefimport.UserFile); got != "pilot_1\r\n" {
-		t.Errorf("user file %q", got)
+	if got := s.file(t, simbriefimport.UserFile); got != "pilot_1\r\n" || userChanged != 1 {
+		t.Errorf("user file %q, told the import %d times", got, userChanged)
 	}
 
 	_, _, err = simbriefimport.User(s.dir)
@@ -1030,8 +1033,9 @@ func TestSettingsFiles(t *testing.T) {
 		t.Errorf("removed: %d changes, told %q", changes, msg)
 	}
 
-	if s.file(t, openAIPKeyFile) != "" || s.file(t, simbriefimport.UserFile) != "" {
-		t.Error("files not removed")
+	if s.file(t, openAIPKeyFile) != "" || s.file(t, simbriefimport.UserFile) != "" ||
+		userChanged != 2 {
+		t.Errorf("files not removed, or told the import %d times", userChanged)
 	}
 
 	if strings.Contains(s.file(t, settingsfile.Name), key) {
@@ -1047,6 +1051,29 @@ func TestSettingsFiles(t *testing.T) {
 	if err != nil || !slices.Equal(s.opened, []string{filepath.Join(s.dir, settingsfile.Name)}) ||
 		s.file(t, settingsfile.Name) != settingsfile.Header {
 		t.Errorf("opened %q, %v: %q", s.opened, err, s.file(t, settingsfile.Name))
+	}
+}
+
+// A SimBrief user that can't be saved is told in a box, and not to the
+// import of new plans.
+func TestSettingsUserNotSaved(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+	userChanged := 0
+	s.simbriefChanged = func() { userChanged++ }
+
+	// A folder in the user file's place, which can't be written over.
+	err := os.MkdirAll(filepath.Join(s.dir, simbriefimport.UserFile, "x"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	told, err := s.ok(t, func(f *win.Form) { f.Field(labelSimBrief).Text = "pilot_2" })
+	if err != nil || told.Title != "" ||
+		!strings.HasPrefix(told.Text, "Couldn't save "+simbriefimport.UserFile) ||
+		userChanged != 0 {
+		t.Errorf("told %+v, %v, told the import %d times", told, err, userChanged)
 	}
 }
 
@@ -1226,7 +1253,10 @@ func TestSettingsOff(t *testing.T) {
 	}
 }
 
-var errTestLogon = errors.New("access denied")
+var (
+	errTestLogon      = errors.New("access denied")
+	errTestParagraphs = errors.New("first\n\nsecond")
+)
 
 // Ticking Start with Windows saves the options first: should the Run key
 // then refuse, the error says they are saved all the same, as they apply
@@ -1638,6 +1668,62 @@ func TestSettingsFailedChange(t *testing.T) {
 	}
 }
 
+// What failed is logged as well as told: each failure on a line of its
+// own, also one told in paragraphs.
+func TestSettingsFailuresLogged(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+
+	var logs *testutil.Buffer
+
+	s.l, logs = testutil.Logger()
+	key := &fakeLogon{err: errTestLogon}
+	s.window.logon = key.start(t, `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`)
+	s.window.logon.save = func([]string) (savedOptions, error) {
+		return savedOptions{Saved: []string{"udp=192.168.1.23"}}, nil
+	}
+
+	// A folder in the settings file's place: it can't be read, nor saved.
+	path := filepath.Join(s.dir, settingsfile.Name)
+
+	err := os.Mkdir(path, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	told, err := s.ok(t, func(f *win.Form) {
+		f.Field(labelTraffic).Checked = false
+		f.Field(labelWindows).Checked = true
+	})
+	if err != nil || told.Title != "" || !strings.Contains(told.Text, "\n\n"+addedSaved) {
+		t.Fatalf("told %+v, %v", told, err)
+	}
+
+	var failed []string
+
+	for line := range strings.Lines(logs.String()) {
+		if strings.Contains(line, "settings: couldn't") {
+			failed = append(failed, line)
+		}
+	}
+
+	if len(failed) != 2 || !strings.Contains(failed[0], "settings: couldn't save the settings: ") ||
+		!strings.Contains(failed[1], "settings: "+errLogon.Error()+": "+
+			errTestLogon.Error()+" "+addedSaved+"udp=192.168.1.23.") {
+		t.Errorf("logged %q", logs)
+	}
+
+	// One of lines, e.g. joined, is on one line too.
+	l, out := testutil.Logger()
+	a := applied{log: l}
+	a.fail(errors.Join(errTestLogon, errTestParagraphs))
+
+	if want := "settings: access denied first second\n"; out.String() != want {
+		t.Errorf("logged %q, want %q", out, want)
+	}
+}
+
 // Start with MSFS saves this copy's options, and the old entries' but for
 // those the settings have with another value, which it names; until then
 // they aren't saved.
@@ -1771,7 +1857,8 @@ func TestSaveOptionsAtDefault(t *testing.T) {
 
 // Settings that can't be read now, e.g. held by a virus scanner, don't
 // stop Start with MSFS where there are no options to save: the options
-// count as saved, and none is saved; with options, they fail as before.
+// count as saved, as whether they are isn't known, and none is saved;
+// with options to save, saving fails as before.
 func TestSaveOptionsSettingsUnreadable(t *testing.T) {
 	t.Parallel()
 
@@ -1784,7 +1871,7 @@ func TestSaveOptionsSettingsUnreadable(t *testing.T) {
 		{nil, []string{"-auto"}, true, false},
 		{nil, []string{"-auto -udp=192.168.1.9"}, true, true},
 		{nil, []string{"-auto -nope"}, true, true},
-		{[]string{"-name", "My Sim"}, []string{"-auto"}, false, true},
+		{[]string{"-name", "My Sim"}, []string{"-auto"}, true, true},
 	} {
 		s := newTestSettings(t, tc.args...)
 
@@ -1808,6 +1895,48 @@ func TestSaveOptionsSettingsUnreadable(t *testing.T) {
 		if (err != nil) != tc.fails || got.Saved != nil {
 			t.Errorf("%q %q: %+v, %v", tc.args, tc.entries, got, err)
 		}
+	}
+}
+
+// While the settings can't be read, the starts of this copy, started with
+// options, show as ticked, the window noting the file alone, rather than
+// ask to tick them again, which would fail for the same reason; unticked,
+// they are removed.
+func TestSettingsStartsSettingsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	const exe = `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+
+	s := newTestSettings(t, "-name", "My Sim")
+	installs := testMSFS(t, s, exe)
+	key := &fakeLogon{command: `"` + exe + `" -logon`}
+	s.window.logon = key.start(t, exe)
+	s.window.logon.saved, s.window.logon.save = s.optionsSaved, s.saveOptions
+
+	_, err := installs.Set(true, exe, nil)
+	if err == nil {
+		err = os.Mkdir(filepath.Join(s.dir, settingsfile.Name), 0o700)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := s.window.window().Form
+	if !strings.Contains(w.Note, unreadableNote) || strings.Contains(w.Note, logonDiffersNote) ||
+		strings.Contains(w.Note, msfsOtherNote) {
+		t.Errorf("note %q", w.Note)
+	}
+
+	if !w.Field(labelMSFS).Checked || !w.Field(labelWindows).Checked {
+		t.Errorf("not ticked: %+v", w.Groups[0].Fields)
+	}
+
+	told, err := s.ok(t, func(f *win.Form) { f.Field(labelMSFS).Checked = false })
+	if err != nil || told.Title != removedTitle || installs.State(exe, nil) != exexml.Absent ||
+		key.command == "" {
+		t.Errorf("unticked: %+v, %v, %v, command %q", told, err, installs.State(exe, nil),
+			key.command)
 	}
 }
 

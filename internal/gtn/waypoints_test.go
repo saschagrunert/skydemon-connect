@@ -1,6 +1,7 @@
 package gtn_test
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -283,6 +284,164 @@ func FuzzUserWaypoints(f *testing.F) {
 
 // waypointsOf is the path of the user waypoints of the Writer into dir.
 func waypointsOf(dir string) string { return filepath.Join(filepath.Dir(dir), gtn.WaypointsName) }
+
+// nextRoute is the route of named's file after it: from its destination
+// over its first ECHO, another ECHO and a reporting point without a name
+// back to its departure.
+func nextRoute() *route.Route {
+	return &route.Route{ID: "next", Name: "Next", Points: []route.Point{
+		{Lat: 51.7678, Lon: 13.1675, Aerodrome: true, Type: "Aerodrome"},
+		{Lat: 51.50001, Lon: 12.20001, Type: "ReportingPoint", Name: "ECHO (EDXY)", Ident: "E"},
+		{Lat: 51.3, Lon: 12.0, Type: "ReportingPoint", Name: "ECHO (EDYY)", Ident: "E"},
+		{Lat: 51.2, Lon: 12.1, Type: "ReportingPoint"},
+		{Lat: 51.4239, Lon: 12.2364, Aerodrome: true, Type: "Aerodrome"},
+	}}
+}
+
+// nextWaypoints are nextRoute's user waypoints after named's: the first
+// ECHO's line is named's, and the names of named's lines are taken, as
+// is E3 by the ECHO without a line of its own.
+const nextWaypoints = "E4,SDC ECHO EDYY,51.3000000,12.0000000\r\n" +
+	"VRP02,SDC VRP02,51.2000000,12.1000000\r\n"
+
+// The user waypoints of a file's routes are those of each, in the file's
+// order: the first's as alone, a point at its positions sharing its
+// line, a later one's names unique.
+func TestFileWaypoints(t *testing.T) {
+	t.Parallel()
+
+	got := gtn.FileWaypoints([]*route.Route{named(), nextRoute()}, wholeList())
+	if want := namedWaypoints + nextWaypoints; got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+
+	if got := gtn.FileWaypoints([]*route.Route{named()}, wholeList()); got != namedWaypoints {
+		t.Errorf("alone:\n%s", got)
+	}
+}
+
+// A point of a route not handed out yet, without the sim's names, at a
+// point another route names by the sim's fix, e.g. on the way there and
+// back by the same reporting point, has no user waypoint: the GTN's own
+// waypoint is there. A fix of the sim's that no route handed out names
+// yet has one, by its kind.
+func TestFileWaypointsSimFixes(t *testing.T) {
+	t.Parallel()
+
+	start := route.Point{Lat: 51.4239, Lon: 12.2364, Aerodrome: true, Type: "Aerodrome"}
+	end := route.Point{Lat: 51.7678, Lon: 13.1675, Aerodrome: true, Type: "Aerodrome"}
+	there := &route.Route{ID: "there", Name: "There", Points: []route.Point{
+		start, simPoint(51.5, "ReportingPoint", "VP047", 51.5), end,
+	}}
+	back := &route.Route{ID: "back", Name: "Back", Points: []route.Point{
+		end,
+		{Lat: 51.6, Lon: 12.2, Type: "RadioAid"},
+		{Lat: 51.5, Lon: 12.2, Type: "ReportingPoint"},
+		start,
+	}}
+
+	want := "NAV01,SDC NAV01,51.6000000,12.2000000\r\n"
+
+	for _, routes := range [][]*route.Route{{there, back}, {back, there}} {
+		if got := gtn.FileWaypoints(routes, wholeList()); got != want {
+			t.Errorf("%s first: %q, want %q", routes[0].Name, got, want)
+		}
+	}
+}
+
+// The user waypoints are of every route of the file, as the GTN reads them
+// only as it starts: handing over the next route leaves them as they are,
+// each route with the names it had as last handed over; one never handed
+// over is as given last, e.g. with the local names it has now. A file
+// without the route handed over is of that route alone.
+func TestWriterFileWaypoints(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+	path := waypointsOf(dir)
+	l, out := testutil.Logger()
+
+	w := gtn.New(dir, l)
+	defer w.Close()
+
+	w.SetAirports(wholeList())
+
+	first, next := named(), nextRoute()
+	w.SetFileRoute(first, true, []*route.Route{first, next})
+
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != namedWaypoints+nextWaypoints {
+		t.Fatalf("both routes: %q, %v", b, err)
+	}
+
+	if got := w.Ready(); got != "GTN: SKYDEMON + 10 user waypoints ready" ||
+		!strings.Contains(out.String(), `GTN user waypoints: 10 for "Named" and the other `+
+			"route of its file as "+path) {
+		t.Errorf("ready %q, log:\n%s", got, out)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The next route, as the route server hands it over, with the first
+	// without the names only the route handed over gets.
+	unnamed := named()
+	for i := range unnamed.Points {
+		unnamed.Points[i].Name, unnamed.Points[i].Ident = "", ""
+	}
+
+	w.SetFileRoute(next, true, []*route.Route{unnamed, next})
+
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, b) ||
+		!strings.Contains(w.Ready(), "+ 10 user waypoints ready") ||
+		strings.Count(out.String(), "GTN user waypoints: ") != 1 {
+		t.Errorf("next route: %q, ready %q, log:\n%s", got, w.Ready(), out)
+	}
+
+	now, err := os.Stat(path)
+	if err != nil || !os.SameFile(info, now) || !now.ModTime().Equal(info.ModTime()) {
+		t.Errorf("written again: %v", err)
+	}
+
+	// A route of another file alone: its own.
+	w.SetNamedRoute(named(), true)
+
+	if got, _ := os.ReadFile(path); string(got) != namedWaypoints {
+		t.Errorf("alone: %q", got)
+	}
+
+	// The next route, never handed over, without its names, then with.
+	bare := nextRoute()
+	for i := range bare.Points {
+		bare.Points[i].Name, bare.Points[i].Ident = "", ""
+	}
+
+	w.SetFileRoute(named(), true, []*route.Route{named(), bare})
+	w.SetFileRoute(named(), true, []*route.Route{named(), nextRoute()})
+
+	if got, _ := os.ReadFile(path); string(got) != namedWaypoints+nextWaypoints {
+		t.Errorf("next route named: %q", got)
+	}
+
+	// A file without the route handed over.
+	w.SetFileRoute(named(), true, []*route.Route{nextRoute()})
+
+	if got, _ := os.ReadFile(path); string(got) != namedWaypoints {
+		t.Errorf("of another file: %q", got)
+	}
+
+	// A file of three routes: the log counts the others.
+	third := nextRoute()
+	third.ID = "third"
+	first = named()
+	w.SetFileRoute(first, true, []*route.Route{first, nextRoute(), third})
+
+	if !strings.Contains(out.String(), `for "Named" and the 2 other routes of its file as `+path) {
+		t.Errorf("three routes, log:\n%s", out)
+	}
+}
 
 // The user waypoints go beside the FPL folder with the plan, again as
 // their names come, without the plan, which stays the same; a route

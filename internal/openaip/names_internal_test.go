@@ -101,8 +101,8 @@ func testNamer(lister lister, cache *Cache, l *log.Logger) *Namer {
 	return &Namer{
 		client: lister, cache: cache, log: l, airports: testAirports,
 		now:      func() time.Time { return cache.now() },
-		heldBack: map[need]time.Time{}, fetching: map[need]*fetched{},
-		memos: map[need]memo{},
+		heldBack: map[need]time.Time{}, failures: map[need]failure{},
+		fetching: map[need]*fetched{}, memos: map[need]memo{},
 	}
 }
 
@@ -478,7 +478,7 @@ func TestNamesFailing(t *testing.T) {
 	got, retry := n.Names(t.Context(), t.Context(), testPoints())
 	// Each country is tried: one failing may be the only one.
 	if len(got) != 8 || got[0] != (route.Name{}) || lister.calls != 3 ||
-		retry != throttle.RetryLater ||
+		retry <= throttle.RetryLater-time.Second || retry > throttle.RetryLater ||
 		!strings.Contains(out.String(),
 			"names from openAIP: offline; using those kept only, trying again in 5m0s") {
 		t.Errorf("%d requests, names %+v:\n%s", lister.calls, got, out)
@@ -498,6 +498,128 @@ func TestNamesFailing(t *testing.T) {
 	if out.String() != "" {
 		t.Errorf("logged while stopping:\n%s", out)
 	}
+}
+
+// A request that failed otherwise, e.g. as openAIP's server is down, holds
+// its country back for throttle.RetryLater: with fewer than a whole
+// world's airports, named again every minute, it isn't asked for each
+// time, and its error is told once, not again with each try. A request
+// that failed as the app quits holds back nothing.
+func TestNamesFailingHeldBack(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: errOffline}
+	cache := NewCache(t.TempDir())
+	clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+	cache.now = clock.Now
+	n := testNamer(lister, cache, l)
+	n.airports = func() []position.Airport { return testAirports()[:4] }
+
+	_, retry := n.Names(t.Context(), t.Context(), testPoints())
+
+	asked := lister.calls
+	if asked == 0 || retry != throttle.MinRetry {
+		t.Fatalf("%d requests, trying again in %s", asked, retry)
+	}
+
+	for _, tc := range []struct {
+		after time.Duration
+		calls int
+	}{
+		{throttle.MinRetry, asked},
+		{throttle.RetryLater - throttle.MinRetry, 2 * asked},
+	} {
+		clock.Add(tc.after)
+		n.Names(t.Context(), t.Context(), testPoints())
+
+		if lister.calls != tc.calls {
+			t.Errorf("after %s more: %d requests, want %d", tc.after, lister.calls, tc.calls)
+		}
+	}
+
+	// Half an hour more, a naming a minute: asked for every
+	// throttle.RetryLater, told once.
+	for range 30 {
+		clock.Add(throttle.MinRetry)
+		n.Names(t.Context(), t.Context(), testPoints())
+	}
+
+	const want = 8
+
+	if told := strings.Count(out.String(), "offline; using those kept only"); told != 1 ||
+		lister.calls != want*asked {
+		t.Errorf("%d requests, want %d, told %d times:\n%s", lister.calls, want*asked, told, out)
+	}
+
+	// Failed as the app quits: asked for again at once.
+	quit := &fakeLister{mu: sync.Mutex{}, items: testItems(t)}
+	n = testNamer(quit, NewCache(t.TempDir()), testutil.Log(t))
+	app, cancel := context.WithCancel(t.Context())
+	quit.onList = cancel
+
+	n.Names(app, t.Context(), testPoints())
+
+	quit.onList = nil
+
+	n.Names(t.Context(), t.Context(), testPoints())
+
+	if len(quit.asked) < 2 || quit.asked[1] != quit.asked[0] {
+		t.Errorf("after quitting, asked for %v", quit.asked)
+	}
+}
+
+// A country held back after its request failed, see holdBackFailed, is
+// asked for again once that wait is over; got then, it is named from the
+// cache while fresh, without the failure before taken for the naming's.
+func TestNamesFailedThenGot(t *testing.T) {
+	t.Parallel()
+
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: errOffline}
+	cache := NewCache(t.TempDir())
+	clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+	cache.now = clock.Now
+	n := testNamer(lister, cache, testutil.Log(t))
+
+	if _, retry := n.Names(t.Context(), t.Context(), testPoints()); retry == 0 {
+		t.Fatal("failed, not tried again")
+	}
+
+	lister.mu.Lock()
+	lister.err = nil
+	lister.mu.Unlock()
+
+	for i, after := range []time.Duration{throttle.RetryLater, throttle.MinRetry} {
+		clock.Add(after)
+
+		asked := lister.calls
+		if retry := check(t)(n.Names(t.Context(), t.Context(), testPoints())); retry != 0 ||
+			(lister.calls == asked) != (i > 0) {
+			t.Errorf("naming %d: trying again in %s, %d requests", i+1, retry,
+				lister.calls-asked)
+		}
+	}
+}
+
+// Without an API key nothing is held back: the key may be set at any
+// time, and is used at the next naming.
+func TestNamesNoKeyNotHeldBack(t *testing.T) {
+	t.Parallel()
+
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: ErrNoKey}
+	cache := NewCache(t.TempDir())
+	clock := testutil.NewClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+	cache.now = clock.Now
+	n := testNamer(lister, cache, testutil.Log(t))
+
+	n.Names(t.Context(), t.Context(), testPoints())
+
+	lister.mu.Lock()
+	lister.err = nil
+	lister.mu.Unlock()
+
+	clock.Add(throttle.MinRetry)
+	check(t)(n.Names(t.Context(), t.Context(), testPoints()))
 }
 
 // From openAIP's API, as the stub serves it, to the names.
@@ -639,12 +761,36 @@ func TestCache(t *testing.T) {
 		t.Error("pruned without a folder")
 	}
 
-	if none.Put(Airports, south, nil) != nil {
+	if _, _, ok := none.Get(Airports, south); ok {
+		t.Error("kept without a folder, before a put")
+	}
+}
+
+// Without a folder, the items put are kept in memory, fresh, as long as
+// retain keeps them: not fetched again for each route.
+func TestCacheWithoutFolder(t *testing.T) {
+	t.Parallel()
+
+	none := NewCache("")
+	one := []Item{{ID: "1", Name: "A", Lat: 50.1, Lon: 8.6}}
+
+	if none.Put(Airports, testCountry, nil) != nil || none.Put(Navaids, testCountry, one) != nil {
 		t.Error("put without a folder")
 	}
 
-	if _, _, ok := none.Get(Airports, south); ok {
-		t.Error("kept without a folder")
+	if got, fresh, ok := none.Get(Airports, testCountry); !ok || !fresh || got == nil ||
+		len(got) != 0 {
+		t.Errorf("airports: %v, fresh %t, kept %t", got, fresh, ok)
+	}
+
+	if got, fresh, ok := none.Get(Navaids, testCountry); !ok || !fresh || len(got) != 1 {
+		t.Errorf("navaids: %d, fresh %t, kept %t", len(got), fresh, ok)
+	}
+
+	none.retain([]need{{ep: Navaids, country: testCountry}})
+
+	if _, _, ok := none.Get(Airports, testCountry); ok {
+		t.Error("kept once retain let go")
 	}
 }
 
@@ -1053,7 +1199,8 @@ func TestNamesRetry(t *testing.T) {
 
 	_, _ = n.Names(t.Context(), t.Context(), testPoints())
 
-	lister.err = errOffline
+	// None kept, so that they are asked for again.
+	lister.err, n.cache = errOffline, NewCache("")
 
 	_, _ = n.Names(t.Context(), t.Context(), testPoints())
 

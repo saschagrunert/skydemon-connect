@@ -204,7 +204,7 @@ func (r *routeProblems) notice() *notice.Notice {
 }
 
 // blocksEFB reports whether p keeps the EFB app from getting a proven
-// answer, so that it can't tell p, see notice.noEFB: the port another
+// answer, so that it can't tell p, see notice.Notice.NoEFB: the port another
 // program holds, or that couldn't be served on, a token that couldn't
 // be read, the Community folder not looked at, whose plugin's token
 // isn't known, or no plugin, and so no EFB app. Not a refused update: the

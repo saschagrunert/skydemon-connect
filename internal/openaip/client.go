@@ -175,13 +175,13 @@ func New(key, userAgent string) *Client {
 // List is endpoint's items in a country, by its ISO 3166-1 alpha-2 code,
 // of up to maxPages pages, an error with more, or with more than a cache
 // file holds, see maxCached, or of Airspaces more than maxSectors FIS
-// sectors. An answer that isn't all
-// of the list, as the pages had more or fewer items than it counts, or
-// counted them otherwise, or one that has items but none with a name and
-// a position, is an error too: kept, it would stand for the whole country
-// for an AIRAC cycle. A request failing, the pages got before it are kept
-// for resumeFor, and the next List of the country goes on from the page
-// that failed. After ErrAuth or ErrBlocked it asks nothing for an hour,
+// sectors. An answer that isn't all of the list, as the pages had more or
+// fewer items than it counts, or counted them otherwise, or one that has
+// items but none with a name and a position, is an error too: kept, it
+// would stand for the whole country for an AIRAC cycle. A request
+// failing, the pages got before it are kept for resumeFor, and the next
+// List of the country goes on from the page that failed, unless it can't,
+// see resumable. After ErrAuth or ErrBlocked it asks nothing for an hour,
 // and after openAIP's rate limit for the throttle.WaitError's Wait,
 // returning that error meanwhile.
 func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([]Item, error) {
@@ -205,7 +205,9 @@ func (c *Client) List(ctx context.Context, endpoint Endpoint, country string) ([
 	for got.requests < maxPages {
 		p, err := c.page(ctx, endpoint, country, got.next)
 		if err != nil {
-			c.keep(key, got)
+			if resumable(err) {
+				c.keep(key, got)
+			}
 
 			return nil, c.holdBack(fmt.Errorf("openAIP %s of %s: %w", endpoint, country, err))
 		}
@@ -328,6 +330,14 @@ func (c *Client) keep(key need, got pages) {
 			delete(c.partial, key)
 		}
 	})
+}
+
+// resumable reports whether the next List of a country may go on from
+// the pages got before a page failed with err: not after errPageTooBig,
+// held back past resumeFor, nor after errIncomplete, after which it
+// starts anew, see heldBackAfter.
+func resumable(err error) bool {
+	return !errors.Is(err, errPageTooBig) && !errors.Is(err, errIncomplete)
 }
 
 // holdBack notes when to ask again after err, and returns err.

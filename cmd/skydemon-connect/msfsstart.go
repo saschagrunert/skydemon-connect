@@ -8,6 +8,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
@@ -160,7 +161,7 @@ func (m *msfsStart) toggle() tray.Told {
 
 		saved, err = m.save(installs.Options())
 		if err != nil {
-			m.log.Printf("tray: start with MSFS: %v", err)
+			m.log.Printf("settings: start with MSFS: %v", err)
 
 			return tray.Told{Text: "Couldn't save the options as settings, so MSFS's " +
 				"list of programs is left as it is:\n\n" + err.Error()}
@@ -171,7 +172,7 @@ func (m *msfsStart) toggle() tray.Told {
 
 	switch {
 	case err != nil && len(done) == 0:
-		m.log.Printf("tray: exe.xml: %v", err)
+		m.log.Printf("settings: start with MSFS: exe.xml: %v", err)
 
 		text := "Couldn't change the list of programs MSFS starts (its exe.xml):\n\n" +
 			err.Error()
@@ -188,7 +189,7 @@ func (m *msfsStart) toggle() tray.Told {
 		return m.partly(enable, installs, done, saved, err)
 	}
 
-	m.log.Printf("tray: start with MSFS: %v (%s -auto)", enable, m.exe)
+	m.log.Printf("settings: start with MSFS: %s (%s -auto)", prose.OnOff(enable), m.exe)
 	m.optionsMoved(enable)
 
 	if enable {
@@ -205,7 +206,7 @@ func (m *msfsStart) toggle() tray.Told {
 func (m *msfsStart) added(saved savedOptions) tray.Told {
 	warning := startWarning(startWarnings{
 		exposed: m.exposed, tidied: m.tidied, exposedText: exposedStartText,
-		tidiedText: tidiedText, what: "tray: start with MSFS",
+		tidiedText: tidiedText, what: "settings: start with MSFS",
 	}, m.log)
 	if warning != "" {
 		return warnedBox(warning, saved)
@@ -287,8 +288,8 @@ func (m *msfsStart) partly(
 		return slices.Contains(done, p)
 	})
 
-	m.log.Printf("tray: start with MSFS: %v for %s (%s -auto); not for %s: %v",
-		enable, strings.Join(done, ", "), m.exe, strings.Join(failed, ", "), err)
+	m.log.Printf("settings: start with MSFS: %s for %s (%s -auto); not for %s: %v",
+		prose.OnOff(enable), strings.Join(done, ", "), m.exe, strings.Join(failed, ", "), err)
 
 	m.optionsMoved(enable && m.stateOf(installs) == exexml.Ours)
 

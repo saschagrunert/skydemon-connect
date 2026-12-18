@@ -46,8 +46,8 @@ const outputSettle = 2 * time.Second
 
 // The Reporter keys of the outputs; each UDP target has its own, udpKey.
 const (
-	keyUDP    = "feed: udp"
-	keySerial = "feed: serial"
+	keyUDP    = "udp"
+	keySerial = "nmea"
 )
 
 // UDPWriter sends a datagram; *net.UDPConn is one.

@@ -290,7 +290,9 @@ the ones it saved, left out or dropped:
   then, the window says that Start with MSFS is set up differently, or
   that Start with Windows "runs this copy without the options it was
   started with: untick it and save, then tick it again": that box stays
-  ticked meanwhile, as Windows still starts this copy.
+  ticked meanwhile, as Windows still starts this copy. While the settings
+  file can't be read, the window says that alone: ticking saves nothing
+  until it can be read again.
 - So are the options of an entry an older version wrote, e.g.
   `-auto -udp=…`. Where the settings have another value for one, that
   option is left out, and the balloon names it.

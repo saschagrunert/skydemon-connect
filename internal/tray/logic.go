@@ -124,7 +124,7 @@ const (
 	RoutesProblemTitle = "SkyDemon routes not served"
 	WarningTitle       = "SkyDemonConnect warning"
 	// noLogText is shown for Open log when no folder took the log.
-	noLogText = "Can't save a log file, neither in the exe's folder nor in %LOCALAPPDATA%\\SkyDemonConnect."
+	noLogText = "Can't save a log file in the exe's folder or in %LOCALAPPDATA%\\SkyDemonConnect."
 )
 
 // welcomeRestartText is the welcome while the plugin, just installed,

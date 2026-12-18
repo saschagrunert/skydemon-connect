@@ -672,6 +672,52 @@ func TestRouteBeingWritten(t *testing.T) {
 	})
 }
 
+// A route that can't be read, saved while none is served, tells why, the
+// plugins and the tray, once its first retry failed too, as SkyDemon may
+// still be writing it: not for the 30 s a route before is held.
+func TestRouteUnreadableWithoutRoute(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
+		routeserver.SetNow(s, pastFiles)
+
+		ask := func() *httptest.ResponseRecorder {
+			return get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+		}
+
+		if rec := ask(); rec.Code != http.StatusNotFound || reason(t, rec) != "" {
+			t.Fatalf("empty: status %d: %s", rec.Code, rec.Body)
+		}
+
+		path := filepath.Join(dir, "Padova - TrevisoS.Angelo.flightplan")
+
+		err := os.WriteFile(path, []byte("<broken"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		touch(t, path, time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC))
+
+		if rec := ask(); rec.Code != http.StatusNotFound || reason(t, rec) != "" {
+			t.Errorf("saved: status %d: %s", rec.Code, rec.Body)
+		}
+
+		const why = "the route saved last can't be read: see the log"
+
+		for range 2 {
+			time.Sleep(3 * time.Second)
+
+			rec := ask()
+			if rec.Code != http.StatusNotFound || reason(t, rec) != why ||
+				s.Status() != "No route: "+why {
+				t.Errorf("retried: status %d: %s, tray %q", rec.Code, rec.Body, s.Status())
+			}
+		}
+	})
+}
+
 // The Routes folder failing, e.g. as another program holds it, leaves
 // the plugins the route before for 30 s, then why not; each change from
 // a route to none and back is logged, with why, once.
@@ -2157,7 +2203,7 @@ func TestWatch(t *testing.T) {
 
 		go func() {
 			s.Watch(ctx, time.Second, active.Load,
-				func(r *route.Route, _ bool) { got = append(got, r.Name) })
+				func(r *route.Route, _ bool, _ []*route.Route) { got = append(got, r.Name) })
 			close(done)
 		}()
 
@@ -2256,7 +2302,7 @@ func TestWatchNames(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 
-		watch := func(r *route.Route, named bool) {
+		watch := func(r *route.Route, named bool, _ []*route.Route) {
 			p := r.Points[1]
 			got = append(got, fmt.Sprintf("%s/%s/%v", p.Ident, p.Name, named))
 			ids = append(ids, r.ID)

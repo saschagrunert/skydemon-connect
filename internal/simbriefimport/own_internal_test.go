@@ -406,6 +406,103 @@ func TestSimBriefWatchOwnImportedByHand(t *testing.T) {
 	})
 }
 
+// Once the pilot imported a plan made from the route sent, by hand, it is
+// the pilot's newest route: a later plan of that route is imported by
+// itself, as any, as the log says. One of other airports imported by
+// hand keeps the route sent: a later plan made from it is still left.
+func TestSimBriefWatchOwnEndedByImport(t *testing.T) {
+	t.Parallel()
+
+	for _, other := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			fake := &fakeSimBrief{plan: planMade("1", time.Now().Add(-time.Hour))}
+			env := testWatch(t, fake, fake.plan)
+			s := env.s
+
+			synctest.Wait()
+			env.w.planned("EDDK", "EDLN")
+
+			byHand := planMade("2", time.Now())
+			if other {
+				byHand.Origin, byHand.Destination = "EDDF", "EDDM"
+			}
+
+			fake.set(byHand, nil)
+
+			text, isErr := s.now(context.Background())
+			if isErr || !strings.HasPrefix(text, "Saved SimBrief's plan ") {
+				t.Fatalf("other %t: by hand %q\n%s", other, text, env.out)
+			}
+
+			after(time.Hour)
+			fake.set(planMade("3", time.Now()), nil)
+			after(autoIdleEvery)
+
+			ended := strings.Contains(env.out.String(), "simbrief: plan 2 "+byHand.Name()+
+				" imported, so later plans of the route sent at ")
+			if imported := env.imports() == 1; imported == other || ended == other ||
+				env.ownLeft() != map[bool]int{false: 0, true: 1}[other] {
+				t.Errorf("other %t: imported %t, ended %t, left %d\n%s", other, imported, ended,
+					env.ownLeft(), env.out)
+			}
+		})
+	}
+}
+
+// So does one whose import's file the pilot changed since, replaced as
+// the pilot answered the tray's question.
+func TestSimBriefWatchOwnEndedByAnswer(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{plan: planMade("1", time.Now().Add(-time.Hour))}
+		env := testWatch(t, fake, fake.plan)
+		s := env.s
+
+		synctest.Wait()
+		env.w.planned("EDDK", "EDLN")
+
+		// The plan made from the route sent, written as by an import, and
+		// changed by the pilot since.
+		byHand := planMade("2", time.Now())
+		fake.set(byHand, nil)
+
+		if done, isErr := s.save(context.Background(), env.routes, byHand); isErr {
+			t.Fatalf("saved: %q\n%s", done.text, env.out)
+		}
+
+		err := os.WriteFile(filepath.Join(env.routes, simbrief.FileName),
+			[]byte(testutil.ReadFile(t, env.routes, simbrief.FileName)+"<!-- changed -->"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var answer func(bool, bool)
+
+		s.ForTray(func(string, bool) {}, func(_ string, a func(bool, bool)) { answer = a })
+		synctest.Wait()
+
+		if answer == nil {
+			t.Fatalf("not asked\n%s", env.out)
+		}
+
+		answer(true, true)
+		synctest.Wait()
+
+		// Replaced, then what that ends.
+		log := env.out.String()
+		replaced := strings.Index(log, "simbrief: plan 2 "+byHand.Name()+
+			" replaced "+simbrief.FileName+", as the pilot answered")
+		ended := strings.Index(log, "simbrief: plan 2 "+byHand.Name()+
+			" imported, so later plans of the route sent at ")
+
+		if replaced < 0 || ended < replaced ||
+			!strings.Contains(log[ended:], " are imported as any new plan\n") {
+			t.Errorf("not ended\n%s", log)
+		}
+	})
+}
+
 // The seen file of an earlier version, of the plan alone, reads so, and
 // keeps it as the route sent is noted; one of the route sent alone holds
 // no plan seen. An earlier version reads this one's plan.
@@ -521,7 +618,7 @@ func TestLeaveOwnEnded(t *testing.T) {
 }
 
 // The log tells a route sent without both ICAO codes, whose plans are
-// imported as any, from one whose aren't, by their names.
+// imported as any new plan, from one whose aren't, by their names.
 func TestNoteSentLog(t *testing.T) {
 	t.Parallel()
 

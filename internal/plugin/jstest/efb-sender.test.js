@@ -745,6 +745,62 @@ test("Sender: of a file of several, VATSIM's form and SimBrief's page open with 
   assert.equal(s.filePicked.get(), 0);
 });
 
+test("Sender: a route picked that SkyDemonConnect refuses is named once, not again in its reason", async () => {
+  const net = {};
+  const { s } = talking(net);
+  const three = [
+    { number: 1, name: "EDMK-EDNV" },
+    { number: 2, name: "EDNV-EDMK" },
+    { number: 3, name: "EDMK-EDMK" },
+  ];
+  s.files.takeIn(
+    Object.assign({}, ROUTE, {
+      routeNumber: 1,
+      routeCount: 3,
+      formRoutes: three,
+      formRevision: "first",
+    }),
+  );
+  s.pickFileRoute(2);
+  net.fetch = () =>
+    Promise.resolve(
+      response(
+        422,
+        "route 2: SimBrief's alternate, as imported: never planned by itself",
+      ),
+    );
+  await s.planInSimBrief();
+  assert.equal(
+    s.fileStatus.get(),
+    "SimBrief, route 2: not opened (SimBrief's alternate, as imported: never planned by itself)",
+  );
+  s.pickFileRoute(3);
+  net.fetch = () =>
+    Promise.resolve(
+      response(404, "route 3: not in the file saved last, of 2 routes"),
+    );
+  await s.fileOnVatsim();
+  assert.equal(
+    s.fileStatus.get(),
+    "VATSIM, route 3: not opened (not in the file saved last, of 2 routes)",
+  );
+  net.fetch = () =>
+    Promise.resolve(response(404, "route 3 of 3: can't be read: see the log"));
+  await s.fileOnVatsim();
+  assert.equal(
+    s.fileStatus.get(),
+    "VATSIM, route 3: not opened (can't be read: see the log)",
+  );
+  // Another route's, or a text that only starts alike, as it is.
+  net.fetch = () =>
+    Promise.resolve(response(404, "route 33: not in the file saved last"));
+  await s.fileOnVatsim();
+  assert.equal(
+    s.fileStatus.get(),
+    "VATSIM, route 3: not opened (route 33: not in the file saved last)",
+  );
+});
+
 test("Sender: a new save of route 2 clears its status and takes a new request while the old one waits", async () => {
   const net = {};
   const { s } = talking(net);
@@ -1179,6 +1235,43 @@ test("Sender: in an aircraft whose G1000 loads the routes, nothing is sent", asy
   assert.equal(s.details.get().route.id, "r");
 });
 
+test("Sender: where the G1000 loads the routes, an answer without a route says why there is none", async () => {
+  const box = { route: null, g1000: true };
+  const { s } = routeSender(box);
+  await poll(s);
+  assert.equal(s.avionics, "G1000");
+  assert.equal(
+    s.status.get(),
+    "No SkyDemon route on this PC yet: save one in SkyDemon on the PC",
+  );
+  box.fetch = () =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: {
+        get: (h) => (h === "Skydemonconnect-G1000" ? "1" : null),
+      },
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({ reason: "the route saved last can't be read" }),
+        ),
+    });
+  await poll(s);
+  assert.equal(
+    s.status.get(),
+    "SkyDemonConnect: the route saved last can't be read",
+  );
+  assert.equal(s.canSend.get(), false);
+  // A route again: the G1000 loads it.
+  delete box.fetch;
+  box.route = ROUTE;
+  await poll(s);
+  assert.equal(
+    s.status.get(),
+    "The G1000 loads SkyDemon's routes in this aircraft",
+  );
+});
+
 test("Sender: a route the G1000 failed to load for good is the app's to send, with Send", async () => {
   // At its start, where the app would send it by itself.
   const box = { route: ROUTE, g1000: true };
@@ -1266,6 +1359,55 @@ test("Sender: a route away from its start is offered by its name, sent with Send
   assert.equal(old.s.status.get(), "Not sent: it starts 39 NM away");
 });
 
+test("Sender: the notification to tap Send to avionics goes with the button, and comes back with it, once", async () => {
+  const box = { route: ROUTE };
+  const { s, notes, live, values, clock } = routeSender(box);
+  values["SIM ON GROUND"] = 0;
+  await poll(s);
+  assert.equal(live.length, 1);
+  // The file deleted, or another answer without a route.
+  box.route = null;
+  await poll(s);
+  assert.equal(s.canSend.get(), false);
+  assert.deepEqual(live, []);
+  // Back: offered again, once.
+  box.route = ROUTE;
+  await poll(s);
+  await poll(s);
+  assert.equal(s.status.get(), OFFERED);
+  assert.equal(live.length, 1);
+  assert.equal(notes.length, 2);
+
+  // SkyDemonConnect down: gone too, and back once it answers, after it
+  // settles.
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(s);
+  }
+  assert.equal(s.canSend.get(), false);
+  assert.deepEqual(live, []);
+  box.offline = false;
+  await poll(s);
+  assert.deepEqual(live, []);
+  clock.now += 45000;
+  await poll(s);
+  assert.equal(s.status.get(), OFFERED);
+  assert.equal(live.length, 1);
+  assert.equal(notes.length, 3);
+
+  // Sent with a tap: not offered again after an answer without it.
+  s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(live, []);
+  box.route = null;
+  await poll(s);
+  box.route = ROUTE;
+  await poll(s);
+  assert.deepEqual(live, []);
+  assert.equal(notes.filter((n) => n.startsWith("New SkyDemon")).length, 3);
+});
+
 test("Sender: a new route's notification that fails is logged, not left unhandled", async () => {
   const box = { route: ROUTE };
   const { s, values, logged } = routeSender(box);
@@ -1280,6 +1422,81 @@ test("Sender: a new route's notification that fails is logged, not left unhandle
     s.status.get(),
     "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
   );
+});
+
+test("Sender: a new route's notification is made once while its name is looked up, and not again once it was sent", async () => {
+  let release = () => {};
+  const box = {
+    route: ROUTE,
+    held: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const { s, values, notes } = routeSender(box);
+  values["SIM ON GROUND"] = 0;
+  const named = s.named.bind(s);
+  let asked = 0;
+  s.named = (route) => {
+    asked++;
+    return named(route);
+  };
+  for (let i = 0; i < 3; i++) {
+    await poll(s);
+  }
+  assert.equal(asked, 1);
+  release();
+  await settle();
+  assert.equal(asked, 1);
+  assert.equal(notes.filter((n) => n.startsWith("New SkyDemon")).length, 1);
+  // Sent, should it still wait to be notified: not again.
+  s.withdraw();
+  s.waiting = { first: true, start: true, notify: true };
+  s.sentId = ROUTE.id;
+  await poll(s);
+  assert.equal(asked, 1);
+});
+
+test("Sender: a new route's notification the EFB can't show is told once, not with each answer", async () => {
+  for (const how of ["none", "throws"]) {
+    const box = { route: ROUTE };
+    const { s, values, logged } = routeSender(box);
+    values["SIM ON GROUND"] = 0;
+    if (how === "none") {
+      s.notifications = null;
+    } else {
+      s.notifications.addNotification = () => {
+        throw new Error("boom");
+      };
+    }
+    for (let i = 0; i < 4; i++) {
+      await poll(s);
+    }
+    // Nor again as it comes back after an answer without it, or after
+    // SkyDemonConnect didn't answer: none was shown to withdraw.
+    box.route = null;
+    await poll(s);
+    box.route = ROUTE;
+    await poll(s);
+    box.offline = true;
+    for (let i = 0; i < 3; i++) {
+      await poll(s);
+    }
+    box.offline = false;
+    await poll(s);
+    assert.equal(
+      logged.log.filter((l) =>
+        l.startsWith("[SkyDemonConnect] New SkyDemon route EDAA-EDBB"),
+      ).length,
+      1,
+      how,
+    );
+    assert.equal(
+      logged.error.filter((l) => l.includes("notification: boom")).length,
+      how === "throws" ? 1 : 0,
+      how,
+    );
+    assert.equal(s.status.get(), OFFERED, how);
+  }
 });
 
 // What the page says of no route for the flight, of any.
@@ -2628,7 +2845,12 @@ test("Sender: a route waiting for its start doesn't wait past the flight", async
   const { s, values } = routeSender(box);
   values["SIM ON GROUND"] = 0;
   await poll(s);
-  assert.deepEqual(plain(s.waiting), { first: true, start: true });
+  // Notified: not again unless that notification is withdrawn.
+  assert.deepEqual(plain(s.waiting), {
+    first: true,
+    start: true,
+    notify: false,
+  });
   s.leaveFlight();
   assert.equal(s.waiting, null);
 });

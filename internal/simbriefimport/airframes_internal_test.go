@@ -435,6 +435,30 @@ func TestAirframesNotReadNow(t *testing.T) {
 	}
 }
 
+// Those noted while the file couldn't be read are written by Flush once
+// it can be, as the app ends, with no Note or Of after it was let go.
+func TestAirframesFlush(t *testing.T) {
+	t.Parallel()
+
+	dir, l := t.TempDir(), testutil.Log(t)
+	pilot := sbUser(t, "pilot")
+
+	NewAirframes(dir, l).Note(airframePlan("D-EAAA", "1_1", "C172"), pilot)
+
+	letGo := testutil.Hold(t, filepath.Join(dir, AirframesFile))
+	a := NewAirframes(dir, l)
+	a.Note(airframePlan("D-EBBB", "1_2", "C182"), pilot)
+	letGo()
+	a.Flush()
+
+	b := NewAirframes(dir, l)
+	for reg, want := range map[string]string{"D-EAAA": "1_1", "D-EBBB": "1_2"} {
+		if got := newest(b, reg, pilot); got.ID != want {
+			t.Errorf("%s flushed: %+v, want %s", reg, got, want)
+		}
+	}
+}
+
 // One that couldn't be written is logged, kept all the same, and written
 // at the next Note, the same as the newest too.
 func TestAirframesNotWritten(t *testing.T) {

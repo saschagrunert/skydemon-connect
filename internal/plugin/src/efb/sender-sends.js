@@ -41,16 +41,30 @@
       }
 
       this.decided(route, "offered");
-      this.waiting = { first, start: true };
+      this.waiting = { first, start: true, notify: true };
       this.say(
         "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
       );
-      // By its name once its airports are known, unless withdrawn by then.
+      return this.notifyOffer(route);
+    }
+
+    /**
+     * Notifies the pilot of route, offered, see offer, to tap Send to
+     * avionics: by its name once its airports are known, unless withdrawn
+     * by then. Permanent, until withdrawn, see withdraw. Once, also where
+     * the EFB shows no notification: notified again only once withdrawn,
+     * see offerAgain.
+     * @param {ServerRoute} route
+     */
+    notifyOffer(route) {
       this.offering = route.id;
       return this.named(route)
         .then((name) => {
           if (this.offering === route.id) {
             this.offering = null;
+            if (this.waiting) {
+              this.waiting.notify = false;
+            }
             this.offered = this.notify(
               "New SkyDemon route " +
                 name +
@@ -113,6 +127,27 @@
         this.say("Not sent: you have flown since");
       } else if (w.savedBefore) {
         this.sayNotSent(route);
+      }
+    }
+
+    /**
+     * Notifies the pilot again of route, offered, see offer, while it
+     * still waits for a tap on Send to avionics: its notification was
+     * withdrawn as the button went, see update and down, or withdrawn
+     * before it was shown. Not while it is being notified, or was sent,
+     * nor where none was shown to withdraw, see notifyOffer.
+     * @param {ServerRoute} route
+     */
+    offerAgain(route) {
+      const w = this.waiting;
+      if (
+        w &&
+        w.notify &&
+        this.sentId !== route.id &&
+        !this.offered &&
+        this.offering === null
+      ) {
+        this.notifyOffer(route);
       }
     }
 
@@ -223,8 +258,8 @@
       // stands sets up anew now; the route's own set-up comes at its
       // start, see sendNow.
       if (!this.counts(this.route)) {
-        this.counted("sent with a tap on Send");
-        this.setUpAirport("set up anew with a tap on Send", true);
+        this.counted("sent with a tap");
+        this.setUpAirport("set up anew with a tap", true);
         this.send(this.route, false, TAPPED_WHY, true);
         return;
       }
@@ -254,7 +289,7 @@
     send(route, auto, why, airport) {
       const flight = this.flight;
       if (this.route && this.route.id === route.id) {
-        this.counted(auto ? "sent by itself" : "sent with a tap on Send");
+        this.counted(auto ? "sent by itself" : "sent with a tap");
         // Its own send sets it up, see sendNow: not again after a move,
         // nor is it sent again at its start, see recheck, or as a lookup
         // that failed is done, see resend.
@@ -382,6 +417,8 @@
         }
         this.sentId = route.id;
         this.resendId = pending.auto && failed ? route.id : null;
+        // E.g. circuits sent in flight: the route flown to the next landing.
+        this.setup.flies(route);
         // Positions for the navaids and waypoints not found: Send again
         // looks them up again.
         // Handed over: whether the avionics load it is theirs to say.
@@ -1182,9 +1219,16 @@
       return n;
     }
 
-    /** Takes back the notification of a route no longer to be sent. */
+    /**
+     * Takes back the notification of a route no longer to be sent, or not
+     * yet: one still waiting is notified again, see offerAgain, where it
+     * was shown.
+     */
     withdraw() {
       const n = this.offered;
+      if (n && this.waiting) {
+        this.waiting.notify = true;
+      }
       this.offered = null;
       this.offering = null;
       if (n && this.notifications) {

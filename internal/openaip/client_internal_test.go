@@ -751,8 +751,10 @@ func TestDecodePage(t *testing.T) {
 // An answer that isn't all of the list is an error, so that the country
 // kept stays: one without items, one whose pages had fewer items than it
 // counts, also by an empty page, and one of items that are all left out,
-// e.g. without their geometry. Only a page that failed keeps the pages
-// before it, to go on from; the others start anew.
+// e.g. without their geometry. Only a page that failed, e.g. with a
+// message, keeps the pages before it, to go on from; the others start
+// anew, so does one after an empty page, which is held back as long as
+// they would be kept, see resumable.
 func TestListIncomplete(t *testing.T) {
 	t.Parallel()
 
@@ -765,10 +767,14 @@ func TestListIncomplete(t *testing.T) {
 		kept  int
 	}{
 		{"a message", []string{`{"message":"Server busy"}`}, errNoItems, 0},
+		{"a message on a later page", []string{
+			`{"totalCount":3,"totalPages":3,"page":1,"items":[` + item + `]}`,
+			`{"message":"Server busy"}`,
+		}, errNoItems, 1},
 		{"an empty page", []string{
 			`{"totalCount":3,"totalPages":3,"page":1,"items":[` + item + `]}`,
 			`{"totalCount":3,"totalPages":3,"page":2,"items":[]}`,
-		}, errIncomplete, 1},
+		}, errIncomplete, 0},
 		{"fewer than counted", []string{
 			`{"totalCount":3,"totalPages":2,"page":1,"items":[` + item + `]}`,
 			`{"totalCount":3,"totalPages":2,"page":2,"items":[` + item + `]}`,
@@ -806,14 +812,37 @@ func TestListIncomplete(t *testing.T) {
 		}
 	}
 
+	// A page too big after one got: none kept, as it is held back past
+	// resumeFor, see heldBackAfter.
+	big := &stub{t: t, answer: func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+
+		if r.URL.Query().Get("page") == "1" {
+			_, _ = w.Write([]byte(`{"totalCount":3,"totalPages":2,"page":1,"items":[` + item +
+				`]}`))
+		} else {
+			_, _ = w.Write([]byte(`{"items":[` + strings.Repeat(" ", maxBody) + `]}`))
+		}
+
+		return true
+	}}
+	c, _ := testClient(t, big)
+	// 16 MiB take a busy PC longer than testClient's second.
+	c.http.Timeout = time.Minute
+
+	items, err := c.List(t.Context(), Airports, testCountry)
+	if !errors.Is(err, errPageTooBig) || items != nil || len(c.partial) != 0 {
+		t.Errorf("a page too big: %d items, error %v, kept %+v", len(items), err, c.partial)
+	}
+
 	// Some left out, the others are the list.
 	s := &stub{t: t}
 	s.answer = answer(http.StatusOK, "application/json", "",
 		`{"totalCount":2,"totalPages":1,"page":1,"items":[{"name":"A"},`+item+`]}`)
 
-	c, _ := testClient(t, s)
+	c, _ = testClient(t, s)
 
-	items, err := c.List(t.Context(), Airports, testCountry)
+	items, err = c.List(t.Context(), Airports, testCountry)
 	if err != nil || len(items) != 1 {
 		t.Errorf("some left out: %d items, %v", len(items), err)
 	}

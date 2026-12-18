@@ -275,3 +275,15 @@
       " NM away"
     );
   }
+
+  /**
+   * What the page says as SkyDemonConnect answers without a route: why,
+   * reason, where it says, else that none was saved yet. Also where a
+   * route plugin loads the routes, as it has none to load either.
+   * @param {string} reason
+   */
+  function noRouteYetText(reason) {
+    return reason
+      ? "SkyDemonConnect: " + reason
+      : "No SkyDemon route on this PC yet: save one in SkyDemon on the PC";
+  }

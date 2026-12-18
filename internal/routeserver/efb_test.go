@@ -566,6 +566,31 @@ func TestEFBQuietLogged(t *testing.T) {
 	})
 }
 
+// That the EFB app asks again after pauses no look saw is capped as the
+// lines that it hasn't asked are, and the line past the cap says so.
+func TestEFBAsksAgainCapped(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, nil, false)
+		ask := func() { get(t, s, routeserver.Addr, efbAsks(""), coui) }
+
+		ask()
+
+		for range routeserver.MaxEFBPauses + 1 {
+			time.Sleep(routeserver.EFBQuietFor)
+			ask()
+		}
+
+		log := out.String()
+		if strings.Count(log, "asks again") != routeserver.MaxEFBPauses ||
+			strings.Count(log, "route: the EFB's pauses changed "+
+				strconv.Itoa(routeserver.MaxEFBPauses)+" times within an hour: ") != 1 {
+			t.Errorf("logged:\n%s", log)
+		}
+	})
+}
+
 // Serve looks every few seconds whether the EFB app stopped asking, until
 // it stops.
 func TestServeChecksEFB(t *testing.T) {

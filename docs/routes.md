@@ -208,7 +208,12 @@ of the file too, picked in the tray menu or the EFB app, see
    stopped, the cockpit is set up for it, as at the flight's start, see
    [a turnaround](cockpit-setup.md#a-turnaround).
 3. To start over, save the file again in SkyDemon on the ground away
-   from the route handed out, or start a new flight in MSFS.
+   from the route handed out, or start a new flight in MSFS at the first
+   route's start.
+
+The GTN's user waypoints hold the points of every route of the file, as
+it reads them only when it starts: at a stop, only import the plan, see
+[the TDS GTNXi](avionics.md#the-tds-gtnxi).
 
 The alternate of a [SimBrief plan](simbrief.md#importing-from-simbrief), its second
 route as imported, is never handed out this way, also once the file is
@@ -287,8 +292,9 @@ flight plan you already entered for the next flight, makes them ask, as
 for a first route. A plan for MSFS is named so, e.g.
 `Plan (route 2 of 3).pln`. To start over, save the file again in
 SkyDemon on the ground away from the route handed out, its start and,
-once flown, its end, or start a new flight in MSFS: that hands out the
-first route, or, at another route's start, that one, as above.
+once flown, its end, or start a new flight in MSFS at the first route's
+start: that hands out the first route, or, at another route's start,
+that one, as above; a new flight elsewhere keeps the route handed out.
 
 A route SkyDemon saved that can't be read, e.g. one without points yet,
 is left out, and the log says so; the others are still handed out, by

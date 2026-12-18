@@ -333,6 +333,7 @@
       this.decidedPos = null;
       this.noneHere = false;
       this.keptFlown = null;
+      this.liftPending = false;
       this.movedSetUp = false;
       this.movePending = false;
       this.startSetUp = null;
@@ -395,8 +396,10 @@
       this.decidedPos = null;
       this.noneHere = false;
       this.keptFlown = null;
+      this.liftPending = false;
       this.movedSetUp = false;
       this.movePending = false;
+      this.heldSeen = this.tracker.heldRestarts;
       this.startSetUp = null;
       this.countedRoutes.clear();
       this.nameSeq++;
@@ -469,6 +472,9 @@
       if (this.failing !== text) {
         this.failing = text;
         this.route = null;
+        // Send to avionics goes, and with it the notification that says
+        // to tap it, offered again once it answers, see offerAgain.
+        this.withdraw();
         // The route shown stays, e.g. its pilot log in flight, but for
         // the flight before's, see startFlight: none was shown since.
         if (this.shown === null) {
@@ -495,6 +501,12 @@
       this.route = route;
       this.setup.refreshWaiting(route);
       this.reason = route ? "" : reason || "";
+      // After a takeoff from a long stand on blocks with the engines
+      // running, with the first answer that tells, see heldTurnaround.
+      if (this.liftPending && (route || noneKind(this.reason) !== "wait")) {
+        this.liftPending = false;
+        this.decideLifted(route);
+      }
       // After a move, with the first answer that tells, see decideMoved.
       if (this.movePending && (route || noneKind(this.reason) !== "wait")) {
         this.movePending = false;
@@ -559,11 +571,13 @@
         this.canSend.set(false);
         this.sent.set(false);
         // No route for this flight, see countRoute: said, as the MFD
-        // says it.
+        // says it; none at all, why, as without a route plugin.
         this.status.set(
-          route && !this.counts(route)
-            ? noRouteText(route, this.nameOf(route))
-            : "The " + avionics + " loads SkyDemon's routes in this aircraft",
+          !route
+            ? noRouteYetText(reason)
+            : !this.counts(route)
+              ? noRouteText(route, this.nameOf(route))
+              : "The " + avionics + " loads SkyDemon's routes in this aircraft",
         );
         return;
       }
@@ -579,13 +593,13 @@
       this.avionics = false;
 
       if (!route) {
+        // Send to avionics is gone: so is the notification that says to
+        // tap it, offered again should the route come back, see
+        // offerAgain.
+        this.withdraw();
         this.canSend.set(false);
         this.sent.set(false);
-        this.status.set(
-          reason
-            ? "SkyDemonConnect: " + reason
-            : "No SkyDemon route on this PC yet: save one in SkyDemon on the PC",
-        );
+        this.status.set(noRouteYetText(reason));
         return;
       }
 
@@ -595,10 +609,22 @@
         // Again, e.g. after SkyDemonConnect was back, or the G1000 gone.
         this.status.set(this.said || NOT_SENT_TEXT);
         // A resend its lookup was done for meanwhile goes now, and one
-        // waiting, see offer, is taken again: see recheck.
+        // waiting, see offer, is taken again: see recheck; offered, its
+        // notification comes again, should it have gone with the button.
         if (!settling) {
           this.resend(route);
           this.recheck(route);
+          this.offerAgain(route);
+        }
+        // No route for this flight: how far away it starts, anew, as the
+        // aircraft moves, e.g. after a move on the ground or in a
+        // turnaround, where nothing waits to say it again.
+        if (
+          !this.counts(route) &&
+          this.noneSaid !== "" &&
+          this.said === this.noneSaid
+        ) {
+          this.sayNotSent(route);
         }
         this.sayCounts(route);
         return;
@@ -648,6 +674,65 @@
           moved: true,
         };
       }
+    }
+
+    /**
+     * Takes a takeoff after a long stand on blocks with the engines
+     * running, which starts the block times and the pilot log anew for
+     * the next flight, see Blocks.nextOffBlocks, as a turnaround, see
+     * decideLifted: at once, or, while SkyDemonConnect doesn't answer or
+     * tells nothing yet, with the first answer that tells, see update.
+     */
+    heldTurnaround() {
+      if (this.away) {
+        return;
+      }
+      this.liftPending = true;
+      if (
+        this.failing === null &&
+        !this.unreadable &&
+        (this.route || noneKind(this.reason) !== "wait")
+      ) {
+        this.liftPending = false;
+        this.decideLifted(this.route);
+      }
+    }
+
+    /**
+     * Decides anew which route counts, see decide, for the next flight,
+     * which took off after a long stand on blocks with the engines
+     * running, see heldTurnaround: as in a turnaround, the newest route,
+     * route, null for none, only where it starts where the aircraft
+     * lifted off, else none, said so; the route flown no longer shown.
+     * Never a set-up, as it is in the air. A flight without a route is
+     * named by the stand, the airport of the landing before, where the
+     * flight before was one without a route too, else by the airport
+     * where the aircraft lifted off, see decide.
+     * @param {ServerRoute | null} route
+     */
+    decideLifted(route) {
+      const stand = this.flightName() !== "" ? this.toAirport : null;
+      this.countedRoutes.clear();
+      this.keptFlown = null;
+      this.decide(route, "lifted");
+      const engines = simCount("NUMBER OF ENGINES", MAX_ENGINES) > 1;
+      console.log(
+        "[SkyDemonConnect] taken off after a stand on blocks with the" +
+          (engines ? " engines" : " engine") +
+          " running, a new flight: " +
+          (route && this.counts(route)
+            ? this.nameOf(route) + " counts for it"
+            : "no route for it"),
+      );
+      if (route && !this.counts(route)) {
+        this.sayNotSent(route);
+      }
+      // Named by the stand at once, not by the search decide started.
+      if (!this.counts(route) && stand !== null) {
+        this.nameSeq++;
+        this.fromAirport = stand;
+      }
+      this.refreshPage();
     }
 
     /**

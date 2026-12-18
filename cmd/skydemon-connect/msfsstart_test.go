@@ -19,13 +19,14 @@ import (
 var errSettingsUnsaved = errors.New("the settings can't be written")
 
 // Start with MSFS ticks and unticks: each click flips the entry, which
-// has -auto alone. Adding it saves this copy's options, and those of the
-// entry it replaces, as settings first.
+// has -auto alone, and logs it. Adding it saves this copy's options, and
+// those of the entry it replaces, as settings first.
 func TestToggleMSFS(t *testing.T) {
 	t.Parallel()
 
 	installs := exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
 	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
+	l, logs := testutil.Logger()
 
 	var (
 		saved   bool
@@ -46,7 +47,7 @@ func TestToggleMSFS(t *testing.T) {
 				Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
 			}, nil
 		},
-		log: testutil.Log(t),
+		log: l,
 	}
 
 	// click is a click on Start with MSFS, which tells in a balloon.
@@ -73,6 +74,13 @@ func TestToggleMSFS(t *testing.T) {
 
 	if len(entries) != 2 || entries[0] != nil || entries[1] != nil {
 		t.Errorf("options saved with the entries %q", entries)
+	}
+
+	line := func(on string) string {
+		return "settings: start with MSFS: " + on + " (" + exe + " -auto)\n"
+	}
+	if want := line("on") + line("off") + line("on"); logs.String() != want {
+		t.Errorf("log %q, want %q", logs, want)
 	}
 
 	if want := (tray.Told{Title: addedTitle, Text: addedMessage(savedOptions{
@@ -257,7 +265,7 @@ func TestToggleMSFSPartly(t *testing.T) {
 			t.Errorf("%s: moved %v, want %v", tc.name, moved, tc.moved)
 		}
 
-		if got := logs.String(); !strings.Contains(got, "tray: start with MSFS: true for "+
+		if got := logs.String(); !strings.Contains(got, "settings: start with MSFS: on for "+
 			steam+" ("+exe+" -auto); not for "+store+": ") {
 			t.Errorf("%s: log %q", tc.name, got)
 		}

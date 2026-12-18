@@ -245,7 +245,15 @@ func (as *listState[T, K]) add(buf []byte, now time.Time) []T {
 
 	as.done = true
 
-	all := []T{}
+	// Of the size of all, as it is kept for the session: grown by
+	// appends, it would copy the list over and over, and keep a part
+	// unused.
+	total := 0
+	for i := range as.outOf {
+		total += len(as.packets[i])
+	}
+
+	all := make([]T, 0, total)
 
 	for i := range as.outOf {
 		all = append(all, as.packets[i]...)

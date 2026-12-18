@@ -539,6 +539,21 @@ func TestFormRoutes(t *testing.T) {
 		t.Errorf("without airports %+v", got.FormRoutes)
 	}
 
+	// A file of two, e.g. there and back, offers both: the fewest that
+	// are offered.
+	two, _, _ := formsOfSeveral(t, func(text string) string {
+		return regexp.MustCompile(`(?s)(</Route>).*</Route>`).ReplaceAllString(text, "$1")
+	}, &opener{}, &planned{})
+
+	if got := served(t, two); !slices.Equal(got.FormRoutes, want[:2]) || got.FormRevision == "" {
+		t.Errorf("a file of two: %+v, revision %q", got.FormRoutes, got.FormRevision)
+	}
+
+	if routes, served, revision := two.FormRoutes(); !slices.Equal(routes, want[:2]) ||
+		served != 1 || revision == "" {
+		t.Errorf("a file of two for the tray %+v, served %d, revision %q", routes, served, revision)
+	}
+
 	// A file of one has none.
 	one := t.TempDir()
 	copyRoute(t, one, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())

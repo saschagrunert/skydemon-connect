@@ -148,7 +148,8 @@ func TestRouteGolden(t *testing.T) {
 	}
 
 	if !reflect.DeepEqual(gotJSON, wantJSON) {
-		t.Errorf("the route's JSON changed, see go test ./internal/plugin -update:\n%s", got)
+		t.Errorf("the route's JSON changed, see go test ./internal/plugin -update, then "+
+			"make format:\n%s", got)
 	}
 }
 

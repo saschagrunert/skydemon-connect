@@ -96,8 +96,7 @@ test("Sender: a tap on Send after a set-up sets up anew, everything again, the f
   assert.equal(values["COM RECEIVE EX1:1"], 1);
   assert.match(s.setupStatus.get(), /^Cockpit set 01:00Z: .*fuel and payload$/);
   assert.equal(
-    saying(logged.log, "cockpit set-up for Aa - Bb: sent with a tap on Send")
-      .length,
+    saying(logged.log, "cockpit set-up for Aa - Bb: sent with a tap").length,
     1,
   );
 
@@ -162,7 +161,7 @@ test("Sender: a tap on Send while taxiing before any set-up waits as the set-up 
   assert.deepEqual(keys, []);
   assert.equal(
     s.setupState.get(),
-    "Cockpit not set up: taxiing\nFor Aa - Bb: sent with a tap on Send",
+    "Cockpit not set up: taxiing\nFor Aa - Bb: sent with a tap",
   );
   assert.ok(!notes.some((n) => n.startsWith("Cockpit not set up anew")));
   values["GROUND VELOCITY"] = 0;
@@ -233,7 +232,7 @@ test("Sender: a tap on Send whose set-up sets while the flight's first still loo
   // Tapped, its departure known: it sets at once.
   const facs = [0, 2, 3, 4, 1].map((i) => NAV_FACILITIES[i]);
   assert.equal(t.s.setUpAnew(NAV_ROUTE), true);
-  t.s.setupWhy = "sent with a tap on Send";
+  t.s.setupWhy = "sent with a tap";
   t.s.setUp(NAV_ROUTE, facs, t.s.flight);
   await settle();
   assert.deepEqual(comEvents(t.all), COM_EVENTS);
@@ -1291,8 +1290,7 @@ test("Sender: a tap on Send while the send by itself is queued sets up for the t
   assert.equal(box.sent.length, 1);
   assert.deepEqual(keys, [3500]);
   assert.equal(
-    saying(logged.log, "cockpit set-up for Aa - Bb: sent with a tap on Send")
-      .length,
+    saying(logged.log, "cockpit set-up for Aa - Bb: sent with a tap").length,
     1,
   );
 });

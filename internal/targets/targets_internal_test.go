@@ -121,7 +121,7 @@ func TestAutoNetworksFail(t *testing.T) {
 		}
 	}
 
-	if strings.Count(logs.String(), "targets: network interfaces: no interfaces") != 1 {
+	if strings.Count(logs.String(), "udp: network interfaces: no interfaces") != 1 {
 		t.Errorf("log %q", logs.String())
 	}
 }
@@ -223,7 +223,7 @@ func TestHostNameFollowed(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(logs.String(), "targets: tablet.local:5000: working again") {
+	if !strings.Contains(logs.String(), "udp: lookup of tablet.local:5000: working again") {
 		t.Errorf("log %q", logs.String())
 	}
 }
@@ -600,7 +600,7 @@ func TestAutoNetworksKept(t *testing.T) {
 		}
 	}
 
-	if n := strings.Count(logs.String(), "targets: network interfaces: no interfaces"); n != 2 {
+	if n := strings.Count(logs.String(), "udp: network interfaces: no interfaces"); n != 2 {
 		t.Errorf("failure logged %d times, want 2: %q", n, logs)
 	}
 }
@@ -654,7 +654,7 @@ func TestNetworksSkipAdapter(t *testing.T) {
 		}
 	}
 
-	want := "targets: network adapters left out: Ethernet, Ethernet 2: access denied\n"
+	want := "udp: network adapters left out: Ethernet, Ethernet 2: access denied\n"
 	if got := logs.String(); strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, want) {
 		t.Errorf("log %q, want one line %q", got, want)
 	}

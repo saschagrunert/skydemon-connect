@@ -74,9 +74,10 @@ func TestAirportList(t *testing.T) {
 		}
 	}
 
+	// Of its size: kept for the session, with nothing unused.
 	got := state.add(msgAirports(airportsRequestID, 0, 2, 12, eddp, edad), time.Now())
-	if len(got) != 3 || got[0] != eddp || got[1] != edad || got[2] != liph {
-		t.Errorf("airports %+v", got)
+	if len(got) != 3 || cap(got) != 3 || got[0] != eddp || got[1] != edad || got[2] != liph {
+		t.Errorf("airports %+v, capacity %d", got, cap(got))
 	}
 
 	// Once complete, a late duplicate changes nothing.

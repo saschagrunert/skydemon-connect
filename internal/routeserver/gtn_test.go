@@ -103,7 +103,7 @@ func TestGTNSimFixesUnderOpenAIPNames(t *testing.T) {
 
 		go func() {
 			s.Watch(ctx, time.Second, func() bool { return true },
-				func(r *route.Route, n bool) { last, named = r, n })
+				func(r *route.Route, n bool, _ []*route.Route) { last, named = r, n })
 			close(done)
 		}()
 
@@ -131,7 +131,7 @@ func TestGTNSimFixesUnderOpenAIPNames(t *testing.T) {
 
 		want := "O,SDC OSCAR TEST,50.8666667,12.4166667\r\n" +
 			"TWN01,SDC TWN01,50.9000000,12.4166667\r\n"
-		if got := gtn.UserWaypoints(last, nil); got != want {
+		if got := gtn.FileWaypoints([]*route.Route{last}, nil); got != want {
 			t.Errorf("user waypoints %q, want %q", got, want)
 		}
 	})

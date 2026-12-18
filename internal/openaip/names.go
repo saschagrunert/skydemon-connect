@@ -166,8 +166,10 @@ type Namer struct {
 	// lastLeft those with the countries left out then.
 	lastPoints, lastLeft string
 	// heldBack is until when a country's items of an endpoint aren't
-	// asked for, see fetch.
+	// asked for, see fetch, and failures those held back by
+	// holdBackFailed, see heldFailure.
 	heldBack map[need]time.Time
+	failures map[need]failure
 	// fetching are the countries' FIS sectors being fetched, see
 	// sectors, memos those fetched that the cache may not keep, see memo,
 	// and lastFIS is what FIS logged last.
@@ -181,9 +183,16 @@ type Namer struct {
 func NewNamer(c *Client, cache *Cache, airports func() []position.Airport, l *log.Logger) *Namer {
 	return &Namer{
 		client: c, cache: cache, log: l, airports: airports, now: time.Now,
-		heldBack: map[need]time.Time{}, fetching: map[need]*fetched{},
-		memos: map[need]memo{},
+		heldBack: map[need]time.Time{}, failures: map[need]failure{},
+		fetching: map[need]*fetched{}, memos: map[need]memo{},
 	}
+}
+
+// failure is a request's error that holds its need back, see
+// holdBackFailed, and until when.
+type failure struct {
+	err   error
+	until time.Time
 }
 
 // errNoAirports: the sim never gave its airports, by which the points'
@@ -373,6 +382,10 @@ func (n *Namer) fetchAll(app, ctx context.Context, needs []need) (map[Endpoint][
 			got, asked, err := n.fetch(ctx, want, offline)
 			items[want.ep] = append(items[want.ep], got...)
 
+			if !asked && err == nil {
+				err = n.heldFailure(want)
+			}
+
 			return asked, err
 		},
 		// A request's own timeout is a context.DeadlineExceeded too: only
@@ -537,7 +550,8 @@ func heldBackAfter(err error) time.Duration {
 // left out, or whose answer wasn't all of the list, see Client.List,
 // isn't one, but is logged, and is held back, see heldBackAfter: asked
 // for again and again, it may be the same, and cost as many requests,
-// up to maxPages, each time.
+// up to maxPages, each time. One that failed otherwise is held back for
+// a while too, see holdBackFailed.
 func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, bool, error) {
 	kept, fresh, ok := n.cache.Get(want.ep, want.country)
 
@@ -566,6 +580,8 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, boo
 	}
 
 	if err != nil {
+		n.holdBackFailed(ctx, want, err)
+
 		return kept, true, err
 	}
 
@@ -577,6 +593,38 @@ func (n *Namer) fetch(ctx context.Context, want need, offline bool) ([]Item, boo
 	}
 
 	return got, true, nil
+}
+
+// holdBackFailed holds want back for throttle.RetryLater after err, a
+// request's that failed otherwise than heldBackAfter's, e.g. openAIP's
+// server down or a timeout, so that a naming tried again sooner, e.g.
+// every throttle.MinRetry for the sim's airports, doesn't ask for it each
+// time. Not without a key, nor while the client backs off by itself, nor
+// with ctx done, as when quitting: that failure isn't openAIP's.
+func (n *Namer) holdBackFailed(ctx context.Context, want need, err error) {
+	if ctx.Err() != nil || errors.Is(err, ErrNoKey) || n.client.Backoff() > 0 {
+		return
+	}
+
+	n.mu.Lock()
+	n.heldBack[want] = n.now().Add(throttle.RetryLater)
+	n.failures[want] = failure{err: err, until: n.heldBack[want]}
+	n.mu.Unlock()
+}
+
+// heldFailure is the error that holds want back, see holdBackFailed,
+// while it does, else nil: a naming in between fails as the one before,
+// so that its error isn't told again as a new one, see throttle.Retries.
+func (n *Namer) heldFailure(want need) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	f, ok := n.failures[want]
+	if !ok || !n.now().Before(f.until) {
+		return nil
+	}
+
+	return f.err
 }
 
 // topic is what the log calls what ep's items are asked for: the FIS of

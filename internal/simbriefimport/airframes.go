@@ -224,3 +224,7 @@ func (a *Airframes) Of(registration string, u simbrief.User) []forms.SimBriefAir
 
 	return out
 }
+
+// Flush writes the airframes noted while AirframesFile couldn't be read,
+// if it can be now: as the app ends, once no import notes any more.
+func (a *Airframes) Flush() { a.file.flush(a.dir, a.log) }

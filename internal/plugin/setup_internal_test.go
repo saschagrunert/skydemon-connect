@@ -80,6 +80,7 @@ func TestSetupGolden(t *testing.T) {
 	}
 
 	if !reflect.DeepEqual(gotJSON, wantJSON) {
-		t.Errorf("the switch's answer changed, see go test ./internal/plugin -update:\n%s", got)
+		t.Errorf("the switch's answer changed, see go test ./internal/plugin -update, then "+
+			"make format:\n%s", got)
 	}
 }

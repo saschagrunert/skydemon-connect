@@ -1103,11 +1103,12 @@ func TestSimNamerAnswersWithoutLists(t *testing.T) {
 
 		var named, called bool
 
-		s.Watch(ctx, time.Second, func() bool { return true }, func(_ *route.Route, all bool) {
-			named, called = all, true
+		s.Watch(ctx, time.Second, func() bool { return true },
+			func(_ *route.Route, all bool, _ []*route.Route) {
+				named, called = all, true
 
-			cancel()
-		})
+				cancel()
+			})
 
 		if !called || !named {
 			t.Errorf("called %v, named %v", called, named)

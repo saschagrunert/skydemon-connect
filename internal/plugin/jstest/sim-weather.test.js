@@ -1084,6 +1084,26 @@ test("roundNotes: of the codes and outcomes only, WEATHER_NOTES_MAX characters a
   assert.equal(notes.length, 1000);
   assert.ok(notes.startsWith("route: ED00 failed (no answer in time), "));
   assert.ok(!notes.includes("EX00"), notes);
+
+  // Exactly WEATHER_NOTES_MAX characters: all nearby kept; one more, and
+  // the farthest go, two, as their count takes a character more than
+  // one.
+  const full = newRound(1000);
+  full.stop = "stopped after 30 lookups";
+  full.found = 50;
+  for (let i = 0; i < 10; i++) {
+    full.near.push("EY" + String(i).padStart(2, "0") + " none");
+  }
+  const short = roundNotes(full).length;
+  assert.ok(short < 1000, String(short));
+  full.near[0] = "EY00 failed (" + "x".repeat(1000 - short - 5) + ")";
+  notes = roundNotes(full);
+  assert.equal(notes.length, 1000);
+  assert.ok(notes.includes(", EY09 none; stopped"), notes);
+  assert.ok(!notes.includes("more"), notes);
+  full.near[0] = full.near[0].replace("(", "(x");
+  notes = roundNotes(full);
+  assert.ok(notes.includes(", EY07 none, and 2 more; stopped"), notes);
 });
 
 test("SimWeather: a 409 after reconnect retries at the next poll even for the same flight number", async () => {
@@ -1586,6 +1606,19 @@ test("SimWeather: the nearest METAR, of the 3 nearest airports that have one, of
   assert.equal(asked.length, 24);
   assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }).ident, "EDAX");
 
+  // Nor logged as only the count found changed, as the aircraft flies;
+  // once another change comes, with it.
+  o.near.push("EDAV");
+  at.EDAV = north(40);
+  w.keptAt -= 60000;
+  await w.gather(2);
+  assert.deepEqual(logged.log, [lookups]);
+  delete metars.EDAY;
+  w.keptAt -= 60000;
+  await w.gather(2);
+  assert.equal(logged.log.length, 2);
+  assert.match(logged.log[1], /EDAY none, .*, of 10 found within 50 NM$/);
+
   // Of 20 without one, the 15 nearest looked up: none.
   const none = {};
   for (let i = 1; i <= 20; i++) {
@@ -1653,12 +1686,15 @@ test("SimWeather: the nearest METAR of the hand-overs and the minute's lookups, 
   assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }).text, metars.EDA2);
   assert.deepEqual(keptIdents(w), ["EDDP", "EDAX", "EDA2"]);
 
-  // Those not looked up again for 30 minutes go.
+  // Those not looked up again for 30 minutes go: not shown, even before
+  // a lookup drops them, e.g. after a turnaround with the engines off.
   for (const k of w.kept) {
     if (k.ident !== "EDA2") {
       k.seen -= 1800000;
     }
   }
+  assert.equal(w.nearest({ lat: north(-11)[0], lon: 12.2 }).ident, "EDA2");
+  assert.equal(w.nearest({ lat: north(30)[0], lon: 12.2 }), null);
   w.keptAt -= 60000;
   await w.gather(1);
   assert.deepEqual(keptIdents(w), ["EDA2"]);

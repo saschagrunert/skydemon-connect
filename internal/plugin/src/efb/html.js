@@ -515,8 +515,8 @@
     }
     const text =
       "The aircraft now weighs " +
-      mass.kg +
-      (mass.maxKg > 0 ? " of " + mass.maxKg : "") +
+      thousands(mass.kg) +
+      (mass.maxKg > 0 ? " of " + thousands(mass.maxKg) : "") +
       " kg";
     return mass.maxKg > 0 && mass.kg > mass.maxKg
       ? '<span class="sdc-low">' + text + "</span>"
@@ -958,10 +958,10 @@
    * SimWeather.nearest, as HTML: its station, named by its airport, see
    * airportName, its distance, see nmText, and its text, see metarBody,
    * e.g. "METAR Memmingen (EDJA), 14 NM: 151150Z 04003KT 9999 FEW040
-   * 05/M01 Q1028", "METAR EDJA, 14 NM: …" without a name; ""
-   * without metar. Its text as the sim gives it, unlike the
-   * live line's parts, each of which keeps to its line, see keepTogether:
-   * it wraps where a line ends.
+   * 05/M01 Q1028", "METAR EDJA, 14 NM: …" without a name, "SPECI …"
+   * for a special report; "" without metar. Its text as the sim gives
+   * it, unlike the live line's parts, each of which keeps to its line,
+   * see keepTogether: it wraps where a line ends.
    * @param {NearestMETAR | null | undefined} metar
    */
   function metarHtml(metar) {
@@ -969,8 +969,12 @@
       return "";
     }
     const name = airportName(metar.name, metar.ident);
+    const kind = /^\s*SPECI\s/.test(String(metar.text || ""))
+      ? "SPECI"
+      : "METAR";
     const head =
-      "METAR " +
+      kind +
+      " " +
       (name ? name + " (" + metar.ident + ")" : metar.ident) +
       ", " +
       nmText(metar.m) +
@@ -988,9 +992,10 @@
    * text, a METAR of the sim's, as the live card's line shows it, see
    * metarHtml: on one line, after its station, ident, which the line's
    * head names, without "METAR" or "SPECI" before it, which the line
-   * starts with, nor the "=" at its end; NEAREST_METAR_TEXT characters
-   * at most, one longer cut after a word, with " …" after it, within
-   * them. A text of another station keeps its own.
+   * starts with instead, see metarHtml, nor the "=" at its end;
+   * NEAREST_METAR_TEXT characters at most, one longer cut after a word,
+   * with " …" after it, within them. A text of another station keeps
+   * its own.
    * @param {string} text
    * @param {string} ident
    */

@@ -701,6 +701,34 @@ func TestKeepChangesAllTaken(t *testing.T) {
 	}
 }
 
+// The last of the copies' names, free while the others are the pilot's
+// files, takes the copy: the oldest of those isn't written over.
+func TestKeptPathLastName(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	base := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+
+	for n := 1; n < maxKept; n++ {
+		path := filepath.Join(dir, keptName(n))
+		modified := base.Add(time.Duration(n) * time.Hour)
+
+		err := os.WriteFile(path, []byte(`<DivelementsFlightPlanner Mine="1" />`), 0o600)
+		if err == nil {
+			err = os.Chtimes(path, modified, modified)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := record{}.keptPath(dir, func(fs.FileInfo) bool { return false })
+	if want := filepath.Join(dir, keptName(maxKept)); got != want || err != nil {
+		t.Errorf("kept in %q, %v; want %q", got, err, want)
+	}
+}
+
 // A copy whose record can't be written is kept all the same:
 // ErrNotRecorded, its name told.
 func TestKeepChangesNotRecorded(t *testing.T) {

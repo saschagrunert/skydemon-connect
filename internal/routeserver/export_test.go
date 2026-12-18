@@ -107,3 +107,23 @@ const FISPerHour = fisPerHour
 
 // ShutdownFor is shutdownFor, for a test of Serve's end.
 const ShutdownFor = shutdownFor
+
+// newestNamed is newestFile without the routes of its file.
+func (s *Server) newestNamed() (*loaded, bool) {
+	r, named, _ := s.newestFile()
+
+	return r, named
+}
+
+// namedNow is newestNamed of the route looked up last, without a look.
+func (s *Server) namedNow() (*loaded, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r := s.src.route
+	if r == nil {
+		return nil, false
+	}
+
+	return r, s.namedLocked(r.ID)
+}

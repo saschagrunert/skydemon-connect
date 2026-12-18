@@ -205,11 +205,14 @@
       // waiting: the newest route, offered, waits for the aircraft's
       // position, or, start, for the aircraft at its start, or, saved
       // before the flight, for its next save, { first, position, start,
-      // savedBefore, moved }, first as offer had it, moved since a move on
-      // the ground, see decideMoved; null when it doesn't: see recheck.
+      // savedBefore, moved, notify }, first as offer had it, moved since a
+      // move on the ground, see decideMoved, notify while the pilot is
+      // yet to be told to tap Send to avionics, again once that
+      // notification was withdrawn, see offerAgain; null when it doesn't:
+      // see recheck.
       // seen: whether the aircraft has flown in this flight, see
       // flightSeen, which ends a wait for its start.
-      /** @type {{ first: boolean, position?: boolean, start?: boolean, savedBefore?: boolean, moved?: boolean } | null} */
+      /** @type {{ first: boolean, position?: boolean, start?: boolean, savedBefore?: boolean, moved?: boolean, notify?: boolean } | null} */
       this.waiting = null;
       this.seen = notFlown();
       // elsewhere is the ID of the newest route as it came while it is no
@@ -257,9 +260,13 @@
       // comes at its start, see sendNow, null without. countedRoutes:
       // the savedAt of each route that came to count in this flight, by
       // ID, e.g. with a tap, which a newer route coming and going doesn't
-      // undo, see decide; a move or a turnaround forgets them.
+      // undo, see decide; a move or a turnaround forgets them. heldSeen:
+      // the tracker's heldRestarts taken, see heldTurnaround;
+      // liftPending: one is decided with the next answer that tells.
       this.movedSetUp = false;
       this.movePending = false;
+      this.heldSeen = 0;
+      this.liftPending = false;
       /** @type {string | null} */
       this.startSetUp = null;
       /** @type {Map<string, number>} */
@@ -396,6 +403,12 @@
               ? [d.legs.from].concat(d.legs.legs.map((l) => l.to))
               : null,
           );
+          // Taken off after a long stand on blocks with the engines
+          // running: the next flight, whose route is decided anew.
+          if (this.tracker.heldRestarts !== this.heldSeen) {
+            this.heldSeen = this.tracker.heldRestarts;
+            this.heldTurnaround();
+          }
           // The nearest METAR below the live line, of those kept, looked
           // up again every minute meanwhile: none before the engines run,
           // as the live line.
@@ -589,11 +602,16 @@
      * elsewhere, see startsElsewhere; "here", in a turnaround, see
      * CockpitSetup.turnaroundNew, or after a move on the ground, see
      * decideMoved, none unless it starts here, see nearStart, whatever
-     * its age; "later", a route after the flight's first, which counts.
+     * its age; "lifted", after a takeoff from a long stand on blocks with
+     * the engines running, see heldTurnaround, none unless it starts
+     * within NEAR_START_M of where the aircraft lifted off; "later", a
+     * route after the flight's first, which counts.
      * One counted since, see countedRoutes, counts. Notes where,
      * decidedPos, which a move on the ground is told by, see
      * movedOnGround, and, where none counts, names the flight by the
-     * airport there, see nameFrom.
+     * airport there, see nameFrom: "lifted", by the airport where the
+     * aircraft lifted off, as it may be decided only later, far from
+     * there, see heldTurnaround.
      * @param {ServerRoute | null} route
      * @param {string} kind
      */
@@ -601,9 +619,18 @@
       this.decidedFor = route ? route.id : null;
       this.decidedPos = positionKnown() ? planePosition() : null;
       this.noneHere = !route;
+      const takeoffs = this.tracker.blocks.takeoffs;
+      const liftOff =
+        kind === "lifted" ? takeoffs[takeoffs.length - 1] : undefined;
       let none = false;
       if (route && kind === "here") {
         none = !nearStart(route);
+      } else if (route && kind === "lifted") {
+        const start = route.points[0];
+        none =
+          !liftOff ||
+          distanceM(liftOff.lat, liftOff.lon, start.lat, start.lon) >
+            NEAR_START_M;
       } else if (route && kind === "start") {
         none = startsElsewhere(
           route,
@@ -631,7 +658,7 @@
         );
       }
       if (!route || none) {
-        this.nameFrom();
+        this.nameFrom(liftOff);
       }
     }
 
@@ -665,21 +692,27 @@
 
     /**
      * Names the flight without a route by the airport where the aircraft
-     * stands, see airportHere, fromAirport, its code, "" for none, null
-     * while it is looked up; its landing's airport, toAirport, starts
-     * over. See flightName.
+     * stands, see airportHere, or nearest to at, where given, e.g. where
+     * it lifted off, fromAirport, its code, "" for none, null while it is
+     * looked up; its landing's airport, toAirport, starts over. See
+     * flightName.
+     * @param {{ lat: number, lon: number }} [at]
      */
-    nameFrom() {
+    nameFrom(at) {
       const seq = ++this.nameSeq;
       this.fromAirport = null;
       this.toAirport = null;
       this.landedFor = this.tracker.blocks.landings;
-      this.lookAirport((code) => {
-        if (this.nameSeq === seq) {
-          this.fromAirport = code;
-          this.refreshPage();
-        }
-      }, NEAR_START_M);
+      this.lookAirport(
+        (code) => {
+          if (this.nameSeq === seq) {
+            this.fromAirport = code;
+            this.refreshPage();
+          }
+        },
+        NEAR_START_M,
+        at,
+      );
     }
 
     /**
@@ -706,13 +739,15 @@
 
     /**
      * Looks up the sim's airport nearest the aircraft within m, see
-     * airportHere, in the search kept, and hands its code to took, ""
-     * for none, also where the search fails, which is logged.
+     * airportHere, or nearest to at, where given, in the search kept, and
+     * hands its code to took, "" for none, also where the search fails,
+     * which is logged.
      * @param {(code: string) => void} took
      * @param {number} m
+     * @param {{ lat: number, lon: number }} [at]
      */
-    lookAirport(took, m) {
-      airportHere(this.facLoader, SEARCH_MS, m, true)
+    lookAirport(took, m, at) {
+      airportHere(this.facLoader, SEARCH_MS, m, true, at)
         .then(
           (fac) => took(fac ? ident(fac) : ""),
           (e) => {

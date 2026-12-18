@@ -251,7 +251,7 @@ func TestNamesWithFixes(t *testing.T) {
 		t.Errorf("kept %+v, named %v", got.Points, named)
 	}
 
-	before := watched(&got.Route, named)
+	before := watched(&got.Route, named, nil)
 
 	session := make([]route.Name, len(r.Points))
 	session[1] = fix("TESTC", 51.501)
@@ -264,7 +264,7 @@ func TestNamesWithFixes(t *testing.T) {
 		t.Errorf("this session's %+v", got.Points)
 	}
 
-	if watched(&got.Route, named) == before {
+	if watched(&got.Route, named, nil) == before {
 		t.Error("another fix not handed on")
 	}
 
@@ -272,7 +272,7 @@ func TestNamesWithFixes(t *testing.T) {
 	moved.Points = slices.Clone(got.Points)
 	moved.Points[1].Fix = &route.Fix{Ident: "TESTC", Lat: 51.502, Lon: 12.2}
 
-	if watched(&moved.Route, named) == watched(&got.Route, named) {
+	if watched(&moved.Route, named, nil) == watched(&got.Route, named, nil) {
 		t.Error("the fix moved not handed on")
 	}
 

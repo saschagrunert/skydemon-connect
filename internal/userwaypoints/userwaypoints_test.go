@@ -224,6 +224,14 @@ func TestNamer(t *testing.T) {
 		}
 	}
 
+	// Local logs nothing of the points: LogNames does, for the route
+	// served.
+	if out.String() != logged {
+		t.Errorf("Local logged:\n%s", out.String()[len(logged):])
+	}
+
+	n.LogNames(points)
+
 	logged = out.String()
 	for _, line := range []string{
 		`route: point 2 (UserWaypoint) is your user waypoint "Test & 1" (TEST1), 24 m away, ` +
@@ -246,6 +254,7 @@ func TestNamer(t *testing.T) {
 	// The same names again aren't logged again, nor the files read again.
 	state := n.State()
 	_ = n.Local(points)
+	n.LogNames(points)
 
 	if out.String() != logged || n.State() != state {
 		t.Errorf("logged again:\n%s", out.String()[len(logged):])
@@ -418,10 +427,13 @@ func TestNamerEdge(t *testing.T) {
 
 	// 0.00022483009093113445 degrees north of the equator is 25 m to the
 	// bit.
-	got := namesOf(n,
-		route.Point{Lat: 0.00022483009093113445, Lon: 12, Type: "UserWaypoint"},
-		route.Point{Lat: 10, Lon: 12, Type: "UserWaypoint"},
-	)
+	points := []route.Point{
+		{Lat: 0.00022483009093113445, Lon: 12, Type: "UserWaypoint"},
+		{Lat: 10, Lon: 12, Type: "UserWaypoint"},
+	}
+	got := namesOf(n, points...)
+	n.LogNames(points)
+
 	if got[0] != "Am Rand/AMRAN" || got[1] != "Тест/" ||
 		!strings.Contains(out.String(), `"Am Rand" (AMRAN), 25 m away`) ||
 		!strings.Contains(out.String(), `user waypoint "Тест", 0 m away`) {
@@ -440,7 +452,10 @@ func TestNamerNoUserWaypoints(t *testing.T) {
 	n := userwaypoints.NewNamer(dir, l)
 	logged := out.String()
 
-	got := namesOf(n, route.Point{Lat: 50, Lon: 12, Type: "Town"})
+	point := route.Point{Lat: 50, Lon: 12, Type: "Town"}
+	got := namesOf(n, point)
+	n.LogNames([]route.Point{point})
+
 	if got[0] != "/" || out.String() != logged {
 		t.Errorf("names %v, log:\n%s", got, out.String()[len(logged):])
 	}

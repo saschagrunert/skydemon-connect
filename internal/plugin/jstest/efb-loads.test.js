@@ -2186,26 +2186,26 @@ test("totalMass: the aircraft's mass of now and its maximum, in whole kg", () =>
   assert.deepEqual(plain(totalMass()), { kg: 1121, maxKg: 1200 });
   assert.equal(
     massHtml(totalMass()),
-    "The aircraft now weighs 1121 of 1200 kg",
+    "The aircraft now weighs 1,121 of 1,200 kg",
   );
 
   // Above the maximum in red; at it, as shown, not.
   values["TOTAL WEIGHT"] = 1200.4 * LBS;
   assert.equal(
     massHtml(totalMass()),
-    "The aircraft now weighs 1200 of 1200 kg",
+    "The aircraft now weighs 1,200 of 1,200 kg",
   );
   values["TOTAL WEIGHT"] = 1250 * LBS;
   assert.equal(
     massHtml(totalMass()),
-    '<span class="sdc-low">The aircraft now weighs 1250 of 1200 kg</span>',
+    '<span class="sdc-low">The aircraft now weighs 1,250 of 1,200 kg</span>',
   );
 
   // No maximum: the mass alone, never red.
   for (const none of [0, -5, NaN, Infinity, null, "x"]) {
     values["MAX GROSS WEIGHT"] = none;
     assert.deepEqual(plain(totalMass()), { kg: 1250, maxKg: 0 }, String(none));
-    assert.equal(massHtml(totalMass()), "The aircraft now weighs 1250 kg");
+    assert.equal(massHtml(totalMass()), "The aircraft now weighs 1,250 kg");
   }
 
   // No mass: nothing.
@@ -2395,6 +2395,8 @@ test("Sender: a load whose flight was left while read back says nothing", async 
   const { s, notes } = routeSender(box);
   await poll(s);
   notes.length = 0;
+  let took = 0;
+  s.loader.took = () => took++;
   const loading = s.loadNewest();
   assert.equal(s.loadStatus.get(), "Loading…");
   s.leaveFlight();
@@ -2402,6 +2404,71 @@ test("Sender: a load whose flight was left while read back says nothing", async 
   assert.equal(s.loadStatus.get(), "");
   assert.equal(s.mass.get(), null);
   assert.deepEqual(notes, []);
+  // Nor is what the aircraft holds the next flight's record.
+  assert.equal(s.loader.runs, 0);
+  assert.equal(took, 0);
+
+  // So too a load again.
+  const again = routeSender({ route: ROUTE });
+  await poll(again.s);
+  let tookAgain = 0;
+  again.s.loader.took = () => tookAgain++;
+  const plan = again.s.details.get().plan;
+  const run = again.s.loader.loadAgain(ROUTE, plan, again.s.flight);
+  again.s.leaveFlight();
+  assert.equal(await run, "");
+  await settle();
+  assert.equal(again.s.loader.runs, 0);
+  assert.equal(tookAgain, 0);
+  // In its flight, it is.
+  await poll(again.s);
+  const next = again.s.loader.loadAgain(ROUTE, plan, again.s.flight);
+  assert.match(await next, /^Fuel and payload loaded again at /);
+  await settle();
+  assert.equal(again.s.loader.runs, 1);
+  assert.equal(tookAgain, 1);
+});
+
+test("Sender: Load that sends nothing leaves the record of the fuel and payload alone: no tanks or seats, or the aircraft can't be read", async () => {
+  const box = { route: ROUTE };
+  const { s, notes, values } = routeSender(box);
+  await poll(s);
+  notes.length = 0;
+  let took = 0;
+  const take = s.loader.took;
+  s.loader.took = () => {
+    took++;
+    take();
+  };
+  // The record of the fuel and payload, as the set-up takes it.
+  const record = s.setup.takeLoads();
+  // ROUTE plans no fuel; without seats there is nothing to load.
+  values["PAYLOAD STATION COUNT"] = 0;
+  await s.loadNewest();
+  assert.equal(
+    s.loadStatus.get(),
+    "This aircraft has no tanks or seats to load SkyDemon's into",
+  );
+  assert.equal(s.loader.runs, 0);
+  assert.equal(took, 0);
+  assert.equal(s.setup.loads, record);
+  assert.deepEqual(notes, []);
+
+  // Its plan can't be read.
+  Object.defineProperty(values, "PAYLOAD STATION COUNT", {
+    get: () => {
+      throw new Error("no stations");
+    },
+    configurable: true,
+  });
+  await s.loadNewest();
+  assert.equal(s.loadStatus.get(), "Not loaded (the aircraft can't be read)");
+  assert.equal(s.loader.runs, 0);
+  assert.equal(took, 0);
+  assert.equal(s.setup.loads, record);
+  assert.deepEqual(notes, [
+    "Fuel and payload not loaded (the aircraft can't be read)",
+  ]);
 });
 
 test("Sender: Load isn't offered for a route whose lookup ends while the answer can't be read", async () => {

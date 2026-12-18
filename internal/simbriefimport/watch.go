@@ -120,9 +120,12 @@ const (
 	notNewText = "SimBrief's latest plan %s isn't imported: %s."
 	// waitsText is of the plan and what it waits for, see flightState.
 	waitsText = "SimBrief's new plan %s waits %s, then it is imported."
-	// noRoutesText is of the plan and the error of the Routes folder.
+	// noRoutesText is of the plan, without the error of the Routes
+	// folder, which the log has: its path may be long, and the balloon
+	// would cut what to do.
 	noRoutesText = "SimBrief's new plan %s isn't imported yet: SkyDemon's Routes folder " +
-		"isn't there: %s Save a route in SkyDemon once, or set the folder in Settings."
+		"isn't there. Save a route in SkyDemon once, or set the Routes folder in Settings… " +
+		"in the tray menu."
 )
 
 // autoShownFor is how long the EFB app is told of a plan imported by
@@ -626,7 +629,7 @@ func (s *Import) lookAtNew(
 		return text, failed, ""
 	}
 
-	return fmt.Sprintf(noRoutesText, plan.Name(), prose.FullStop(err)), false, ""
+	return fmt.Sprintf(noRoutesText, plan.Name()), false, ""
 }
 
 // noRoutesNoted notes whether the plan seen as seen isn't imported for
@@ -1275,6 +1278,26 @@ func (s *Import) seenNow(plan *simbrief.Plan, u simbrief.User) {
 	s.mu.Unlock()
 }
 
+// savedNow is seenNow of plan, of u, which an import of the tray's or the
+// EFB app's saved into SkyDemon's Routes folder: the pilot's newest route
+// now, it ends each route sent it was made from, see madeFrom, so that
+// later plans of that route are imported as any new plan, not left in
+// SimBrief as made from the pilot's route, see leaveOwn, which this
+// plan replaced. Plan in SimBrief notes the route anew.
+func (s *Import) savedNow(plan *simbrief.Plan, u simbrief.User) {
+	s.seenNow(plan, u)
+
+	made := s.madeAt(plan)
+	gone := s.seen.forgetSent(func(sent sentRoute) bool { return madeFrom(plan, u, made, sent) },
+		s.appDir, s.log)
+
+	for _, sent := range gone {
+		s.log.Printf("simbrief: plan %s %s imported, so later plans of the route sent at %s "+
+			"are imported as any new plan", orDash(plan.ID), plan.Name(),
+			time.Unix(sent.Opened, 0).UTC().Format("15:04Z"))
+	}
+}
+
 // Watch looks for the SimBrief user's new plans while the app
 // runs, see run.
 type Watch struct {
@@ -1292,7 +1315,7 @@ type Watch struct {
 	mu sync.Mutex
 	// fastUntil is until when the watch looks every autoFastEvery, and
 	// reset whether a back-off ends, see update; check whether Check
-	// SimBrief now asked for a look, see checkNow.
+	// SimBrief now asked for a look, see CheckNow.
 	fastUntil time.Time
 	reset     bool
 	check     bool

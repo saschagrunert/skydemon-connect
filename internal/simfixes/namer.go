@@ -342,7 +342,14 @@ func (n *Namer) Near(points []route.Point) []string {
 		for _, kind := range look.kinds {
 			names = append(names, kind.String())
 
-			f, m, near := lists[kind].Nearest(points[i].Lat, points[i].Lon, route.NearM)
+			// A VOR's or NDB's twin among the waypoints is left out, as
+			// naming leaves it out, see twinOf: the log tells the VOR.
+			var keep func(*Fix) bool
+			if kind == Waypoint {
+				keep = func(w *Fix) bool { return !twinOf(w, lists) }
+			}
+
+			f, m, near := lists[kind].NearestOf(points[i].Lat, points[i].Lon, route.NearM, keep)
 			if near && (best == nil || m < best.m) {
 				best = &found{fix: f, m: m}
 			}

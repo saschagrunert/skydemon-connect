@@ -81,7 +81,7 @@ type cached struct {
 }
 
 // NewCache returns a cache in dir, which it creates when needed; "" keeps
-// nothing.
+// no files, only those of the last route in memory, see Put.
 func NewCache(dir string) *Cache {
 	return &Cache{
 		files: diskcache.New(dir, cacheExt, keepFor), now: time.Now, load: load,
@@ -91,13 +91,26 @@ func NewCache(dir string) *Cache {
 
 // Get is ep's items in a country as kept, whether they are fresh, and
 // whether any are kept. Items fetched at a time ahead, by a clock that
-// was wrong then, aren't fresh.
+// was wrong then, aren't fresh. A cache that keeps no files has those
+// put in memory, see Put.
 func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
-	if !c.files.Keeps() || !places.IsCountry(country) {
+	if !places.IsCountry(country) {
 		return nil, false, false
 	}
 
 	key := need{ep: ep, country: country}
+
+	if !c.files.Keeps() {
+		c.mu.Lock()
+		f, ok := c.read[key]
+		c.mu.Unlock()
+
+		if !ok {
+			return nil, false, false
+		}
+
+		return f.items, diskcache.Fresh(f.fetched, c.now(), freshFor), true
+	}
 
 	f, ok := c.loaded(key)
 	if !ok {
@@ -143,17 +156,26 @@ func (c *Cache) Peek(endpoint Endpoint, country string) []Item {
 // can't write, e.g. to a full disk, it keeps in memory while the file
 // stays as it was, or none, see retain: they aren't fetched again for
 // each route. It waits for a read of the file to end, see loaded, which
-// would put what it read over the items.
+// would put what it read over the items. A cache that keeps no files,
+// e.g. without the app's folder, keeps them in memory alone, as long as
+// retain does.
 func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
-	if !c.files.Keeps() || !places.IsCountry(country) {
+	if !places.IsCountry(country) {
 		return nil
 	}
-
-	defer c.loads.Lock(need{ep: endpoint, country: country})()
 
 	if items == nil {
 		items = []Item{}
 	}
+
+	if !c.files.Keeps() {
+		c.remember(need{ep: endpoint, country: country},
+			readFile{items: items, fetched: c.now().UTC(), size: noFile})
+
+		return nil
+	}
+
+	defer c.loads.Lock(need{ep: endpoint, country: country})()
 
 	fetched := c.now().UTC()
 	path := c.path(endpoint, country)

@@ -472,7 +472,8 @@ func TestSeveralRoutesIDs(t *testing.T) {
 }
 
 // The route plugin and the GTN get the route flown: Watch hands on a route
-// as another of the file's is served.
+// as another of the file's is served, with the file's routes, in its
+// order, the one served among them as handed on.
 func TestSeveralRoutesWatch(t *testing.T) {
 	t.Parallel()
 
@@ -488,17 +489,27 @@ func TestSeveralRoutesWatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	got := make(chan int, 10)
+	got := make(chan []int, 10)
 
-	go s.Watch(ctx, time.Millisecond, func() bool { return true }, func(r *route.Route, _ bool) {
-		got <- r.RouteNumber
-	})
+	go s.Watch(ctx, time.Millisecond, func() bool { return true },
+		func(r *route.Route, _ bool, file []*route.Route) {
+			numbers := []int{r.RouteNumber}
+			for _, f := range file {
+				if f.ID == r.ID && f != r {
+					numbers = append(numbers, 0)
+				} else {
+					numbers = append(numbers, f.RouteNumber)
+				}
+			}
+
+			got <- numbers
+		})
 
 	for _, want := range []int{1, 2} {
 		select {
 		case n := <-got:
-			if n != want {
-				t.Fatalf("route %d, want %d", n, want)
+			if !slices.Equal(n, []int{want, 1, 2, 3}) {
+				t.Fatalf("route and file %v, want route %d of 1, 2 and 3", n, want)
 			}
 		case <-time.After(10 * time.Second):
 			t.Fatalf("no route %d", want)
@@ -1457,8 +1468,10 @@ func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
 		t.Errorf("at the destination: route %d", got.RouteNumber)
 	}
 
+	// The alternate is no flight of its own.
 	if !strings.Contains(out.String(), "route: "+name+": route 2 is SimBrief's alternate, as "+
-		"imported: never served by itself") {
+		"imported: never served by itself") ||
+		strings.Contains(out.String(), "one for each flight") {
 		t.Errorf("log %s", out.String())
 	}
 

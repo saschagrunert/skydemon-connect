@@ -662,6 +662,41 @@ func TestNoticeHubKeptBound(t *testing.T) {
 	}
 }
 
+// A kept file that can't be read, here a folder at its path, is logged
+// and left for the next start; one too large, or damaged, is removed.
+func TestNoticeHubKeptUnread(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, KeptFile)
+
+	err := os.Mkdir(path, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, out := testutil.Logger()
+	h := New(&Config{Running: func() bool { return true }, Log: l})
+	h.RestoreFrom(dir)
+
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() || h.waiting() ||
+		!strings.Contains(out.String(), "kept for the next start") {
+		t.Fatalf("folder %v, %v\n%s", info, err, out)
+	}
+
+	for _, text := range []string{strings.Repeat(" ", userfolders.MaxAppFile+1), "{"} {
+		dir := t.TempDir()
+		testutil.WriteFile(t, filepath.Join(dir, KeptFile), text)
+		h.RestoreFrom(dir)
+
+		_, err := os.Stat(filepath.Join(dir, KeptFile))
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%d bytes: left, %v", len(text), err)
+		}
+	}
+}
+
 // A held notice gone stale, not pruned yet, doesn't keep its successor
 // of the same title and text out: e.g. the same route generated anew
 // while its plan before waited.

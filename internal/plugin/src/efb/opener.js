@@ -108,6 +108,7 @@
       return {
         url,
         name: number > 0 ? name + ", route " + number : name,
+        number,
       };
     }
 
@@ -146,7 +147,7 @@
      * e.g. that the page is being opened.
      */
     openOnPc(form, what, then) {
-      const { url, name } = this.forPicked(form, what);
+      const { url, name, number } = this.forPicked(form, what);
       const key = url + " " + this.id;
       const running = this.opening.get(key);
       if (running) {
@@ -155,13 +156,18 @@
       const done = () => {
         this.opening.delete(key);
       };
-      const opening = this.askToOpen(url, name, then).then(done, done);
+      const opening = this.askToOpen(url, name, then, number).then(done, done);
       this.opening.set(key, opening);
       return opening;
     }
 
-    /** openOnPc's request, also when it gets no answer: see fetchWithin. */
-    async askToOpen(url, name, then) {
+    /**
+     * openOnPc's request, also when it gets no answer: see fetchWithin.
+     * number is the route picked, see forPicked, 0 for none: name says
+     * it already, so SkyDemonConnect's reason, e.g. "route 2: not in the
+     * file saved last, of 1 route", goes without it.
+     */
+    async askToOpen(url, name, then, number) {
       // A result for a route since replaced isn't this one's.
       const id = this.id;
       const say = (text) => {
@@ -187,7 +193,14 @@
         if (!answer.ok) {
           // SkyDemonConnect says why, e.g. "no route saved yet", or that
           // it was opened too often in the last hour.
-          throw refusedError(answer, name);
+          const said =
+            number > 0
+              ? String(answer.said || "").replace(
+                  new RegExp("^route " + number + "(?: of \\d+)?: "),
+                  "",
+                )
+              : answer.said;
+          throw refusedError(Object.assign({}, answer, { said }), name);
         }
         say("opened in the PC's browser at " + zuluNow() + "; " + then);
       } catch (e) {
