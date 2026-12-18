@@ -605,3 +605,28 @@ func TestWhileInUse(t *testing.T) {
 		}
 	}
 }
+
+// A file whose write and close both fail has the write's error alone, on
+// one line, as the log takes it.
+func TestWriteTempFirstError(t *testing.T) {
+	t.Parallel()
+
+	f, err := os.Create(filepath.Join(t.TempDir(), "file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = f.Close() // so that the write and the close fail
+
+	chmods := 0
+
+	err = writeTemp(f, []byte("data"), func() error {
+		chmods++
+
+		return nil
+	})
+	if !errors.Is(err, os.ErrClosed) || strings.Contains(err.Error(), "\n") ||
+		!strings.HasPrefix(err.Error(), "write ") || chmods != 0 {
+		t.Errorf("%q, %d chmods", err, chmods)
+	}
+}

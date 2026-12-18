@@ -15,6 +15,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -335,23 +336,5 @@ func levelText(ft int, flightLevel bool) string {
 		return "FL" + strconv.Itoa(int(math.Round(float64(ft)/feetPerLevel)))
 	}
 
-	return thousands(ft) + " ft"
-}
-
-// thousandsGroup is how many digits thousands groups.
-const thousandsGroup = 3
-
-// thousands is n with its thousands set apart, e.g. "6,000" or
-// "-1,500".
-func thousands(n int) string {
-	s, sign := strconv.Itoa(n), ""
-	if n < 0 {
-		s, sign = s[1:], "-"
-	}
-
-	for i := len(s) - thousandsGroup; i > 0; i -= thousandsGroup {
-		s = s[:i] + "," + s[i:]
-	}
-
-	return sign + s
+	return prose.Thousands(ft) + " ft"
 }

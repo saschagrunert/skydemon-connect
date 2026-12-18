@@ -1025,6 +1025,27 @@ test("loadPlan: kg of a heavier fuel than the sim's, its tanks holding all of it
     "Loaded at 01:00Z: fuel 264.4 kg (87.0 gal), full: SkyDemon's 292.5 kg (92.0 gal) less its 15.9 kg (5.0 gal) unusable",
   );
 
+  // Of 1,000 gal or more, the thousands apart: all of it as a volume,
+  // less its unusable fuel, or more than they hold by no more than it.
+  const big = { fuelCapacity: 1200 * KG, fuelUnusable: 65 * KG };
+  for (const [mains, text] of [
+    [
+      1200,
+      "fuel 3,646.9 kg (1,200.0 gal), full: SkyDemon's 3,815.7 kg is 1,200.0 gal by its 0.84 kg/L",
+    ],
+    [
+      1135,
+      "fuel 3,449.3 kg (1,135.0 gal), full: SkyDemon's 3,815.7 kg (1,200.0 gal) less its 206.7 kg (65.0 gal) unusable",
+    ],
+    [
+      1150,
+      "fuel 3,494.9 kg (1,150.0 gal), full: SkyDemon's 3,815.7 kg (1,200.0 gal), more than they hold by no more than its 206.7 kg (65.0 gal) unusable",
+    ],
+  ]) {
+    l = loaded([["Fuel", 1200]], big, mains);
+    assert.equal(l.loaded.text, "Loaded at 01:00Z: " + text, String(mains));
+  }
+
   // More than SkyDemon's capacity, or the sim's tanks less than its
   // usable fuel: in part.
   for (const [gal, p, mains] of [
@@ -1171,6 +1192,55 @@ test("fuel units: L and kg to and from gallons", () => {
   assert.ok(Math.abs(gallonsOf(6.7 / 2.20462262, "kg", 0) - 1) < 1e-9);
   assert.equal(fuelText(10, "L", 6, true), "37.9 L (10.0 gal)");
   assert.equal(fuelText(10, "kg", 6, false), "27.2 kg");
+  // With the thousands apart, as the masses beside them.
+  assert.equal(
+    fuelText(gallonsOf(1250, "kg", 6.7), "kg", 6.7, false),
+    "1,250.0 kg",
+  );
+  assert.equal(
+    fuelText(gallonsOf(1573.2, "L", 0), "L", 0, true),
+    "1,573.2 L (415.6 gal)",
+  );
+});
+
+test("tenthText: to a tenth, with the thousands apart", () => {
+  const { tenthText } = app();
+  for (const [v, want] of [
+    [0, "0.0"],
+    [999.94, "999.9"],
+    [999.96, "1,000.0"],
+    [1250, "1,250.0"],
+    [1234567.89, "1,234,567.9"],
+    [-1573.24, "-1,573.2"],
+    ["12.34", "12.3"],
+    ["<b>", "NaN"],
+  ]) {
+    assert.equal(tenthText(v), want, String(v));
+  }
+});
+
+test("loadsChange: the payload in kg, to a tenth where the whole kg agree", () => {
+  const { loadsChange } = app();
+  const route = { fuelUnit: "L", points: [], loads: [] };
+  const lbs = (kg) => kg * 2.20462262;
+  for (const [now, before, want] of [
+    [68.04, 45.36, "payload 68 kg, was 45 kg"],
+    [1148.96, 1061.85, "payload 1,149 kg, was 1,062 kg"],
+    // More than 1 lb apart, the same whole kg.
+    [101.1, 100.6, "payload 101.1 kg, was 100.6 kg"],
+    [1101.1, 1100.6, "payload 1,101.1 kg, was 1,100.6 kg"],
+    // Within 1 lb: no change.
+    [101.1, 100.8, ""],
+  ]) {
+    assert.equal(
+      loadsChange(
+        { gallons: 20, lbs: lbs(now) },
+        { gallons: 20, lbs: lbs(before) },
+        route,
+      ),
+      want,
+    );
+  }
 });
 
 // The fuel of SkyDemon's aircraft as SkyDemon shows it, by fuelShown: the
@@ -1396,6 +1466,104 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     // On the page, "imp gal" and "US gal" stay on one line.
     assert.doesNotMatch(keepTogether(want.live), / gal|\d (?:imp|US)/);
   }
+});
+
+test("fuel and payload of 1,000 or more shown with the thousands apart, as each amount is", () => {
+  // An airliner's route in kg: 12,500 kg, 2,400 kg/h, 1,250 kg of cargo
+  // and 1,000.5 kg of passengers; the sim's tanks of 3,000 gal.
+  const route = {
+    id: "r",
+    name: "Test",
+    fuelUnit: "kg",
+    fuelShown: "kg",
+    levelFt: 3000,
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1, levelFt: 3000 },
+    ],
+    performance: {
+      trueAirspeed: true,
+      taxiFuel: 200,
+      climbFpm: 700,
+      climbBurn: 2400,
+      entries: [{ levelFt: 0, kt: 120, burn: 2400 }],
+    },
+    profile: { fuelCapacity: 20000, fuelKgPerL: 0.8 },
+    loads: [
+      { name: "Fuel", fuel: true, amount: 12500 },
+      { name: "Cargo", amount: 1250 },
+      { name: "Rear passengers", amount: 1000.5 },
+    ],
+  };
+  const values = Object.assign({}, C172, {
+    "E:ZULU TIME": 3600,
+    "FUEL TANK LEFT MAIN CAPACITY": 1500,
+    "FUEL TANK RIGHT MAIN CAPACITY": 1500,
+  });
+  const {
+    shownUnit,
+    loadPlan,
+    loadsHtml,
+    routeSummaryHtml,
+    fuelSummaryHtml,
+    profileHtml,
+    routeHtml,
+    legsOf,
+    liveParts,
+    aircraftCheck,
+    ownLoadsHtml,
+  } = app(values);
+  const plan = loadPlan(route);
+  const d = { route, legs: legsOf(route, [null, null]), plan };
+  assert.ok(routeSummaryHtml(d).includes("fuel 12,500.0 kg</span>"));
+  assert.ok(
+    fuelSummaryHtml(d, "").includes(
+      "Fuel 12,500.0 kg</span>" +
+        '<span class="sdc-part"><span class="sdc-sep"> · </span>Payload 2,251 kg',
+    ),
+  );
+  const loads = loadsHtml(d);
+  for (const text of [
+    "<td>Fuel</td><td>12,500.0 kg</td>",
+    "at 2,400.0 kg/h, after 200.0 kg taxi fuel",
+    "<td>Cargo</td><td>1,250 kg</td>",
+    "<td>Rear passengers</td><td>1,000.5 kg</td>",
+  ]) {
+    assert.ok(loads.includes(text), text + " in " + loads);
+  }
+  assert.ok(profileHtml(route).includes("Climb 700 fpm, 2,400.0 kg/h"));
+  // In flight on the leg, 1,000 gal left at its end.
+  const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
+  const log = routeHtml(d, {
+    routeId: "r",
+    legIndex: 1,
+    lbsPerGallon: 6,
+    at: [null, { ete: 600, eta: 3600, fuel: 1000 }],
+    passed: [null, null],
+  });
+  for (const text of [
+    "12,300.0 rem",
+    "<td>1,200.8" + sub("11,099.2 rem"),
+    sub("2,721.6 left"),
+    "<td>1,200.8</td></tr></table>",
+  ]) {
+    assert.ok(log.includes(text), text + " in " + log);
+  }
+  assert.equal(
+    liveParts(
+      { gs: 100, fob: 2000, flow: 800, lbsPerGallon: 6, wind: null },
+      shownUnit(route),
+    ).join(" · "),
+    "GS 100 kt · fuel 5,443.1 kg (2,000.0 gal) on board · 2,177.2 kg/h (800.0 gal/h)",
+  );
+  assert.deepEqual(plain(aircraftCheck(route)), [
+    "SkyDemon's fuel capacity 20,000.0 kg, the sim's 9,085.0 kg (3,000.0 gal)",
+  ]);
+  assert.ok(
+    ownLoadsHtml({ gallons: 1250, mass: null }).includes(
+      "The aircraft's own: fuel 1,250.0 gal</span>",
+    ),
+  );
 });
 
 // Each tank's fuel, what its tanks don't hold, the check before takeoff

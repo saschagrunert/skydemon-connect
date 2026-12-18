@@ -95,7 +95,7 @@
     if (again) {
       return setupText(parts, failed, at + againCause(sim)).replace(
         /^Cockpit set(?:-up)?/,
-        "Cockpit set again",
+        SET_AGAIN_HEAD,
       );
     }
     const load = (name) => {
@@ -154,7 +154,7 @@
         .replace(/\bPAYLOAD\b/g, "payload");
     const set = "Cockpit set: ";
     const notTaken = "Cockpit set-up not taken: ";
-    const again = "Cockpit set again";
+    const again = SET_AGAIN_HEAD;
     if (summary.startsWith(again)) {
       // As simOnly has it, of the summary's names.
       const items = summary
@@ -164,7 +164,10 @@
         .filter((x) => x);
       return pluginSetupText(
         summary
-          .replace(/^Cockpit set again; (?=not taken: )/, "Cockpit set-up ")
+          .replace(
+            new RegExp("^" + again + "; (?=not taken: )"),
+            "Cockpit set-up ",
+          )
           .replace(again, "Cockpit set"),
         at +
           againCause(
@@ -484,7 +487,7 @@
     }
     const parts = [];
     if (Number.isFinite(own.gallons)) {
-      parts.push("fuel " + own.gallons.toFixed(1) + " gal");
+      parts.push("fuel " + tenthText(own.gallons) + " gal");
     }
     const m = own.mass;
     if (m) {
@@ -524,13 +527,13 @@
   }
 
   /**
-   * A payload's mass as SkyDemon shows it: whole, else to a tenth; NaN
-   * for anything but a number. Fuel is to a tenth always, see
-   * shownAmountText.
+   * A payload's mass as SkyDemon shows it: whole, else to a tenth, with
+   * the thousands apart, 1,250 or 82.5; NaN for anything but a number.
+   * Fuel is to a tenth always, see shownAmountText.
    */
   function amountText(v) {
     const n = Number(v);
-    return Number.isInteger(n) ? String(n) : n.toFixed(1);
+    return Number.isInteger(n) ? thousands(n) : tenthText(n);
   }
 
   /** A duration in seconds as 1:05, hours and minutes. */
@@ -557,7 +560,7 @@
    * @param {ServerRoute} route
    */
   function shownAmountText(amount, route) {
-    return shownAmount(amount, route).toFixed(1);
+    return tenthText(shownAmount(amount, route));
   }
 
   /**
@@ -588,7 +591,7 @@
         ? []
         : gallonsNote(gallonsOf(burn, "L", 0), unit, "/h");
     return (
-      shownAmount(burn, route).toFixed(1) +
+      tenthText(shownAmount(burn, route)) +
       " " +
       fuelUnitText(unit) +
       "/h" +
@@ -761,13 +764,13 @@
     const empty = "<td></td>";
     const unit = shownUnit(r);
     // Fuel of the route's, in its fuel unit, as shown.
-    const tenths = (v) => (v !== null ? shownAmount(v, r).toFixed(1) : "");
+    const tenths = (v) => (v !== null ? tenthText(shownAmount(v, r)) : "");
     // The fuel planned to be left at each point, null without, as shown.
     const planned = plannedFuel(r);
     let left = planned !== null ? shownAmount(planned - taxiFuel(r), r) : null;
     const leftHtml = () =>
       left !== null && Number.isFinite(left)
-        ? below(fuelHtml(left.toFixed(1) + " rem", left))
+        ? below(fuelHtml(tenthText(left) + " rem", left))
         : "";
     const takeoff = flying ? live.passed[0] : null;
     const off = takeoff !== null && takeoff !== undefined;
@@ -837,7 +840,7 @@
         cell(
           tenths(leg.fuel),
           leftHtml(),
-          fob !== null ? below(fuelHtml(fob.toFixed(1) + " left", fob)) : "",
+          fob !== null ? below(fuelHtml(tenthText(fob) + " left", fob)) : "",
         ) +
         "</tr>";
     });
@@ -922,7 +925,7 @@
     if (live.flow > 0) {
       const notes = gallonsNote(live.flow, unit, "/h");
       parts.push(
-        fuelIn(live.flow, unit, live.lbsPerGallon).toFixed(1) +
+        tenthText(fuelIn(live.flow, unit, live.lbsPerGallon)) +
           " " +
           fuelUnitText(unit) +
           "/h" +

@@ -110,7 +110,7 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 
 	logStart(l, c, tlog.Busy, logPath, env.elevated)
 
-	crashNote := tlog.crashNote()
+	crashed := tlog.crashWarning()
 
 	// Before anything loads SimConnect.dll, which an update may put back;
 	// a new version that put the old one back starts that in its place,
@@ -138,7 +138,7 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	}
 	defer r.stop()
 
-	updates := env.startUpdates(c, exe, r, logPath, note, crashNote, l)
+	updates := env.startUpdates(c, exe, r, logPath, note, crashed, l)
 
 	env.watchSessionEnd(r, updates, l)
 
@@ -166,13 +166,14 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 }
 
 // startUpdates starts the updates of the copy c, of exe, with r running,
-// logging to logPath, telling note, unless "", and crashNote, see
+// logging to logPath, telling note, unless "", and crashed, see
 // startNotices.
 func (env *trayEnv) startUpdates(
 	c *config,
 	exe string,
 	r *running,
-	logPath, note, crashNote string,
+	logPath, note string,
+	crashed *notice.Notice,
 	l *log.Logger,
 ) *appupdate.Updates {
 	cfg := updateConfig(c, exe, r.settings,
@@ -189,7 +190,7 @@ func (env *trayEnv) startUpdates(
 	updates := newUpdates(cfg)
 	updates.Tell(note)
 	env.turnOff(updates, r.notices)
-	env.startNotices(r.notices, updates, crashNote)
+	env.startNotices(r.notices, updates, crashed)
 	updates.Run()
 
 	return updates
@@ -218,16 +219,16 @@ func (env *trayEnv) endedCleanly(exe string, l *log.Logger) {
 	}
 }
 
-// startNotices has notices warn of crashNote, unless "", see
-// trayLog.crashNote, ask updates for theirs, and keep those not told in
-// env.noticesDir, holding again those kept there before, see
+// startNotices has notices warn of crashed, unless nil, see
+// trayLog.crashWarning, ask updates for theirs, and keep those not told
+// in env.noticesDir, holding again those kept there before, see
 // notice.Hub.KeepIn.
 func (env *trayEnv) startNotices(
 	notices *notice.Hub,
 	updates *appupdate.Updates,
-	crashNote string,
+	crashed *notice.Notice,
 ) {
-	notices.Add(greetingWarning(crashedTitle, crashNote))
+	notices.Add(crashed)
 	notices.AddSource(updates.Next)
 	notices.Dir = env.noticesDir
 	notices.RestoreFrom(notices.Dir)
@@ -247,7 +248,7 @@ func (env *trayEnv) turnOff(updates *appupdate.Updates, notices *notice.Hub) {
 }
 
 // The titles of the warnings at the start: that the run before stopped
-// unexpectedly, see trayLog.crashNote, and that others may change the
+// unexpectedly, see trayLog.crashWarning, and that others may change the
 // exe's folder, see exposedNote.
 const (
 	crashedTitle = "SkyDemonConnect stopped unexpectedly"
@@ -341,20 +342,34 @@ func (tlog *trayLog) handBack(exe string, args []string, env *trayEnv) bool {
 	return false
 }
 
-// crashNote is what to tell of the run before, if it stopped
-// unexpectedly, see logfile.KeepCrash; "" else.
-func (tlog *trayLog) crashNote() string {
+// crashWarning is the warning of the run before, if it stopped
+// unexpectedly, see logfile.KeepCrash; nil else. It is kept for the next
+// start if not told, see notice.Hub.KeepIn, unless it names the log
+// before, which that start renames: as the log couldn't be kept.
+func (tlog *trayLog) crashWarning() *notice.Notice {
 	if !tlog.Rotated {
-		return ""
+		return nil
 	}
 
-	note := logfile.KeepCrash(filepath.Dir(tlog.path))
-	if note != "" {
+	note, err := logfile.KeepCrash(filepath.Dir(tlog.path))
+
+	switch {
+	case note == "":
+		return nil
+	case err != nil:
+		tlog.l.Printf("startup: the run before stopped unexpectedly; its log couldn't be "+
+			"kept as %s: %v", logfile.Crash, err)
+	default:
 		tlog.l.Printf("startup: the run before stopped unexpectedly; its log is kept as %s",
 			logfile.Crash)
 	}
 
-	return note
+	n := greetingWarning(crashedTitle, note)
+	if err != nil {
+		n.Stale = notice.ThisRun
+	}
+
+	return n
 }
 
 // logStart logs the start of c, to the log at logPath, which is in the

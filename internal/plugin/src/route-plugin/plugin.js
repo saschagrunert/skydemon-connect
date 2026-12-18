@@ -146,11 +146,17 @@
       // a route saved since counts for that flight, see decideLifted.
       /** @type {number} */
       this.liftedAt = 0;
-      // liftRetry: the save of the route decideLifted failed to ask
-      // about, see saveOf, asked again by offer, not taken as one saved
-      // before the flight; null without.
+      // liftRetry: the save of the route decideLifted asked about, see
+      // saveOf, until answered: should the ask fail, asked again by offer,
+      // not taken as one saved before the flight; null without. dealt:
+      // the save of the route last loaded or answered, LOAD or KEEP, and
+      // the landing, as blocks counts them, it was then, { key, landing },
+      // null before: not asked about again after a takeoff from that
+      // stand, see dealtAtStand.
       /** @type {string | null} */
       this.liftRetry = null;
+      /** @type {{ key: string, landing: number } | null} */
+      this.dealt = null;
       /** @type {string | null} */
       this.firstRoute = null;
       /** @type {Blocks} */
@@ -160,6 +166,7 @@
           if (held) {
             this.liftPending = true;
             this.liftedAt = Date.now();
+            this.setup.nextFlight();
           }
         },
       );
@@ -604,6 +611,7 @@
       this.liftPending = false;
       this.liftedAt = 0;
       this.liftRetry = null;
+      this.dealt = null;
       this.blocks.reset();
       this.retried = null;
       this.failedSave = null;

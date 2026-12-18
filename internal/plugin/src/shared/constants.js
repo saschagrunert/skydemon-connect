@@ -273,6 +273,13 @@
   // The MFD shows the cockpit set-up's summary in a line of 75 characters
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;
+  // How the route plugin's cockpit set-up starts what it did once it set
+  // again what the route, saved again, changed, and the line of its
+  // arrival presets: SkyDemonConnect's log tells them by these, its
+  // routeserver.SetAgainHead and ArrivalHead, as contract_internal_test.go
+  // checks.
+  const SET_AGAIN_HEAD = "Cockpit set again";
+  const ARRIVAL_HEAD = "Arrival ";
   // The fuel and payload go into the aircraft as loadPlan has them, for
   // the EFB app's Load and the cockpit set-up. A tank's name, as
   // SkyDemonConnect tells fuel by without the aircraft's tanks, of

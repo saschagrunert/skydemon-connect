@@ -64,12 +64,12 @@ const maxNoteLines = 100
 const SetupStateParam = "setupState"
 
 // maxSetupStates is how often what a cockpit set-up does is logged at
-// most within setupLogWindow, the route plugin's and the EFB app's
-// each, as it changes, and so the EFB app's flight, its pilot log's leg,
-// the GPS's waypoints it reads and the route the route plugin failed to
-// load: any MSFS package could send other texts with each request. A
-// flight logs a few, so that a copy that runs for many flights logs them
-// all.
+// most within setupLogWindow, the route plugin's and the EFB app's each,
+// as it changes, and so the EFB app's flight, its pilot log's leg, the
+// GPS's waypoints it reads, the route the route plugin failed to load,
+// with why, and the one of too many points for it: any MSFS package could
+// send other texts with each request. A flight logs a few, so that a copy
+// that runs for many flights logs them all.
 const (
 	maxSetupStates = 100
 	setupLogWindow = time.Hour

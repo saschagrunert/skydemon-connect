@@ -936,6 +936,59 @@ func TestSeenForgetSentWhileUnread(t *testing.T) {
 	}
 }
 
+// A route sent after an import by hand, both while the seen file can't
+// be read, is kept once it can be, as with a file read: the import drops
+// the routes sent before it only, those of the file too, so that a plan
+// made of the newer one is left in SimBrief. The log says when the file
+// can be read again.
+func TestSeenForgetSentThenSent(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, simbriefSeenFile)
+	l, out := testutil.Logger()
+
+	err := os.Symlink(path, path)
+	if err != nil {
+		t.Skip("links can't be made:", err)
+	}
+
+	u := testUser(t)
+	made := time.Unix(1_800_000_000, 0)
+	plan := &simbrief.Plan{ID: "1", Origin: "EDDK", Destination: "EDLN"}
+
+	var p seenPlans
+
+	p.forgetSent(func(sent sentRoute) bool { return madeFrom(plan, u, made, sent) },
+		func(sent sentRoute) { l.Printf("dropped opened %d", sent.Opened) }, dir, l)
+
+	// Plan in SimBrief again, 3 minutes after the plan was made.
+	later := made.Add(3 * time.Minute)
+	sent := sentRoute{Departure: "EDDK", Destination: "EDLN", Opened: later.Unix(), User: u.Key()}
+	p.noteSent(sent, later, dir, l)
+
+	err = os.Remove(path)
+	if err == nil {
+		err = os.WriteFile(path, []byte(`{"id":"0","generated":1,"sent":[`+
+			`{"departure":"EDDK","destination":"EDLN","opened":`+
+			strconv.FormatInt(made.Add(-time.Minute).Unix(), 10)+`}]}`), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.flush(dir, l)
+
+	kept := p.sentRoutes(dir, l)
+	if len(kept) != 1 || kept[0] != sent ||
+		strings.Count(out.String(), "dropped opened") != 1 ||
+		strings.Contains(out.String(), strconv.FormatInt(sent.Opened, 10)) ||
+		strings.Count(out.String(), "can be read again") != 1 {
+		t.Errorf("sent %+v\n%s", kept, out)
+	}
+}
+
 // While the seen file can't be read, the routes sent that imports drop
 // are dropped from it once it can be, of the newest maxAgain imports.
 func TestSeenForgetSentKept(t *testing.T) {

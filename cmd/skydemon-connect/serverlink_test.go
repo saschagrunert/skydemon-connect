@@ -342,7 +342,12 @@ func TestAirportsKeptRetry(t *testing.T) {
 			time.Sleep(cacheRetry)
 		}
 
-		if n := strings.Count(again.String(), "airports for the forms:"); n != cacheTries {
+		// The last says it was.
+		last := "; not read again after 3 tries: the forms get MSFS's airports once it " +
+			"sends them\n"
+		if n := strings.Count(again.String(), "airports for the forms:"); n != cacheTries ||
+			strings.Count(again.String(), "not read again") != 1 ||
+			!strings.HasSuffix(again.String(), last) {
 			t.Errorf("read %d times, log:\n%s", n, again.String())
 		}
 	})

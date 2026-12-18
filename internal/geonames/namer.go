@@ -3,6 +3,7 @@ package geonames
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log"
 	"maps"
 	"math"
@@ -96,10 +97,12 @@ type Namer struct {
 }
 
 // failure is a fetch's error, and until when its country is held back
-// after it.
+// after it, and the back-off of a download held on this PC, see
+// holdBackFailed, none for another error.
 type failure struct {
 	err   error
 	until time.Time
+	held  throttle.Backoff
 }
 
 // list is a country's places, and when they were fetched.
@@ -359,7 +362,11 @@ func (n *Namer) update(ctx context.Context, country string, offline bool) (bool,
 // holdBackFailed holds a country back for throttle.RetryLater after err,
 // its fetch's, as openAIP's Namer does, e.g. after GeoNames' server
 // failed or offline, so that each newer route, e.g. each save in
-// SkyDemon, doesn't fetch it again at once. Not after a back-off, as the
+// SkyDemon, doesn't fetch it again at once. A download that came but was
+// held on this PC, a *fs.PathError, e.g. as a virus scanner checks each
+// for longer than ReadZip waits, is held back twice as long each time
+// again, up to maxSlowBackoff, as one that broke off is: it isn't
+// downloaded again and again for nothing. Not after a back-off, as the
 // client holds back by itself then, nor with ctx done, as when quitting:
 // that failure isn't GeoNames'. Without err, it is held back no more.
 func (n *Namer) holdBackFailed(ctx context.Context, country string, err error) {
@@ -376,7 +383,16 @@ func (n *Namer) holdBackFailed(ctx context.Context, country string, err error) {
 		return
 	}
 
-	n.failures[country] = failure{err: err, until: n.now().Add(throttle.RetryLater)}
+	wait := throttle.RetryLater
+
+	var held throttle.Backoff
+	if _, ok := errors.AsType[*fs.PathError](err); ok {
+		held = n.failures[country].held
+		held.Min, held.Max = throttle.RetryLater, maxSlowBackoff
+		wait = held.Next()
+	}
+
+	n.failures[country] = failure{err: err, until: n.now().Add(wait), held: held}
 }
 
 // fetch fetches a country's places, and keeps them: an error is the

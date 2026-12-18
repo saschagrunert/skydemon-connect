@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
@@ -73,6 +74,11 @@ func TestScriptsMatchServer(t *testing.T) {
 		`"?` + routeserver.LatParam + `=" +`,
 		`"&` + routeserver.LonParam + `=" +`,
 		`"&` + routeserver.ICAOParam + `=" +`,
+
+		// The texts of what the cockpit set-up did that the log tells
+		// apart: a set again, and the arrival presets.
+		header("SET_AGAIN_HEAD", routeserver.SetAgainHead),
+		header("ARRIVAL_HEAD", routeserver.ArrivalHead),
 	}
 
 	for path, want := range map[string][]string{
@@ -132,6 +138,9 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.SeenParam + `=" + queryValue(`,
 			// The route it decided of, for a restart in flight.
 			`"&` + routeserver.HoldsParam + `=" + queryValue(`,
+			// The count of airports found in its notes, which the log
+			// leaves out of the comparison.
+			"const FOUND_COUNT = /" + feed.FoundCount.String() + "/;",
 		}, both...),
 	} {
 		text := script(t, path)

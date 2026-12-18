@@ -77,7 +77,7 @@
   // NEAREST_ROUND_MS at most, while the live card shows. Each is kept
   // for NEAREST_KEEP_MS, NEAREST_KEPT at most; its text on the page
   // NEAREST_METAR_TEXT characters at most.
-  const NEAREST_METAR_M = 55560;
+  const NEAREST_METAR_M = 30 * METERS_PER_NM;
   const NEAREST_METAR_MS = 60000;
   const NEAREST_NEAR = 3;
   const NEAREST_LOOKUPS = 15;
@@ -107,6 +107,9 @@
   const SENDING_TEXT = "Sending to the avionics…";
   // What the page says of a route not sent, where nothing else is said.
   const NOT_SENT_TEXT = "Not sent to the avionics yet";
+  // What the page says of a route saved during the flight, offered.
+  const OFFERED_TEXT =
+    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
   // Why the cockpit set-up sets up a route sent with a tap on Send, for
   // the log and its state, see Sender.send.
   const TAPPED_WHY = "sent with a tap";

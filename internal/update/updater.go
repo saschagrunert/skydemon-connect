@@ -308,7 +308,7 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 
 		return Every, false
 	case errors.Is(err, ErrNotWritable):
-		u.cfg.Log.Printf("update: off until the next start: %v", err)
+		u.cfg.Log.Printf("update: off until the next start: %s", prose.OneLineErr(err))
 		// The error, with its folder twice, is logged: told, it would
 		// push the advice out of the balloon.
 		u.tell("Updates can't be installed: SkyDemonConnect can't write to its folder. Move it " +
@@ -328,7 +328,7 @@ func (u *Updater) check(ctx context.Context, asked bool, failures *int) (time.Du
 func (u *Updater) retryAfter(channel Channel, err error, asked bool, failures *int) time.Duration {
 	*failures++
 
-	u.cfg.Log.Printf("update: %s: %v", channel, err)
+	u.cfg.Log.Printf("update: %s: %s", channel, prose.OneLineErr(err))
 
 	if asked {
 		u.tellAs("Couldn't check for updates: "+sentence(err), true)

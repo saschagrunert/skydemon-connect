@@ -595,10 +595,15 @@
       if (!this.elsewhereSaved) {
         this.elsewhereSaved = saved;
       }
-      if (
-        (saved && saved !== this.elsewhereSaved) ||
-        (this.setupFlew() === false && atStart(route))
-      ) {
+      if (saved && saved !== this.elsewhereSaved) {
+        // Saved again, not sent: offered as new by update, as one saved
+        // during the flight, see offer, rather than taken as the route
+        // last offered, which nothing waits for any more.
+        if (this.sentId !== route.id && !this.avionics) {
+          this.lastId = null;
+        }
+        this.counted("saved again or at its start");
+      } else if (this.setupFlew() === false && atStart(route)) {
         this.counted("saved again or at its start");
       }
     }
@@ -612,15 +617,15 @@
      * decideMoved, none unless it starts here, see nearStart, whatever
      * its age; "lifted", after a takeoff from a long stand on blocks with
      * the engines running, see heldTurnaround, none unless it starts
-     * within NEAR_START_M of where the aircraft lifted off, or was saved
-     * since the takeoff, see liftedAt, as decided only later, as "later"
-     * counts it; "later", a route after the flight's first, which counts.
-     * One counted since, see countedRoutes, counts. Notes where,
-     * decidedPos, which a move on the ground is told by, see
-     * movedOnGround, and, where none counts, names the flight by the
-     * airport there, see nameFrom: "lifted", by the airport where the
-     * aircraft lifted off, as it may be decided only later, far from
-     * there, see heldTurnaround.
+     * within NEAR_START_M of where the aircraft took off from the stand,
+     * see Blocks.flightTakeoff, or was saved since the takeoff, see
+     * liftedAt, as decided only later, as "later" counts it; "later", a
+     * route after the flight's first, which counts. One counted since,
+     * see countedRoutes, counts. Notes where, decidedPos, which a move on
+     * the ground is told by, see movedOnGround, and, where none counts,
+     * names the flight by the airport there, see nameFrom: "lifted", by
+     * the airport where the aircraft took off from the stand, as it may
+     * be decided only later, far from there, see heldTurnaround.
      * @param {ServerRoute | null} route
      * @param {string} kind
      */
@@ -628,9 +633,11 @@
       this.decidedFor = route ? route.id : null;
       this.decidedPos = positionKnown() ? planePosition() : null;
       this.noneHere = !route;
-      const takeoffs = this.tracker.blocks.takeoffs;
+      // The takeoff from the stand, not a lift-off since, e.g. of a touch
+      // and go before an answer came: see Blocks.flightTakeoff.
+      const blocks = this.tracker.blocks;
       const liftOff =
-        kind === "lifted" ? takeoffs[takeoffs.length - 1] : undefined;
+        kind === "lifted" ? blocks.takeoffs[blocks.flightTakeoff] : undefined;
       let none = false;
       if (route && kind === "here") {
         none = !nearStart(route);
@@ -675,18 +682,12 @@
 
     /**
      * Whether route was saved since the takeoff after a long stand on
-     * blocks with the engines running, see liftedAt: in the flight that
-     * took off then. Not one without savedAt, of an older
-     * SkyDemonConnect, nor one dated ahead of the PC's clock, either of
-     * which may be the route just flown.
+     * blocks with the engines running, see liftedAt and savedSince: in
+     * the flight that took off then.
      * @param {ServerRoute} route
      */
     savedSinceLift(route) {
-      return (
-        typeof route.savedAt === "number" &&
-        route.savedAt > this.liftedAt &&
-        route.savedAt <= Date.now()
-      );
+      return savedSince(route, this.liftedAt);
     }
 
     /**

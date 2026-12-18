@@ -170,10 +170,14 @@ imports it by the same rules; a balloon says what it found, e.g.
 or that it waits for the end of the flight, or that
 `SimBrief.flightplan` keeps your changes, and a plan imported has its
 usual balloon: each an answer to the click, also while MSFS runs. Of
-its own looks, SkyDemonConnect tells only a plan imported and a plan it
-couldn't import. With
-**Import new SimBrief plans** off in **Settings…**, it imports your
-latest plan as **Import latest SimBrief plan** does, told in a balloon.
+its own looks, SkyDemonConnect tells only a plan imported, one it
+couldn't import, one made from your SkyDemon route that it left in
+SimBrief, and why it imports none, e.g. SimBrief refusing your SimBrief
+user, see [New plans by themselves](simbrief.md#new-plans-by-themselves).
+With **Import new SimBrief plans** off in **Settings…**, it imports your
+latest plan as **Import latest SimBrief plan** does, told the same way,
+in a balloon or a box, but it doesn't ask: a `SimBrief.flightplan` you
+changed is kept.
 
 ### Balloons and notices
 
@@ -638,7 +642,8 @@ How they go out:
 </details>
 
 The EFB app looks them up by the SDK's own METAR lookup, while
-SkyDemonConnect says it wants them, with GDL90 on and a flight running:
+SkyDemonConnect says it wants them, with GDL90 on, to an address other
+than one you gave port 4000, and a flight running:
 
 - those of the route's aerodromes;
 - those of the alternate of a SimBrief plan imported with one;

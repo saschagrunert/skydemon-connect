@@ -48,6 +48,7 @@ func TestOpenAIPKey(t *testing.T) {
 		{"no folder", "", "", true, "", "", false},
 		{"environment", " " + testOpenAIPKey + "\n", "other", false, testOpenAIPKey, openAIPKeyEnv, false},
 		{"file", "", "\ufeff" + testOpenAIPKey + "\r\n", false, testOpenAIPKey, openAIPKeyFile, false},
+		{"spaces in environment", " \t", testOpenAIPKey, false, testOpenAIPKey, openAIPKeyFile, false},
 		{"empty file", "", "\r\n", false, "", "", false},
 		{"lines below", "", testOpenAIPKey + "\r\nfrom openaip.net\r\n", false, testOpenAIPKey, openAIPKeyFile, false},
 		{"empty first line", "", " \r\n\t\r\n" + testOpenAIPKey, false, testOpenAIPKey, openAIPKeyFile, false},
@@ -448,8 +449,8 @@ func TestOpenAIPBadKey(t *testing.T) {
 
 	if n := notices.Take(); n == nil || len(n.Text) >= balloon.MaxText ||
 		!strings.Contains(n.Text, openAIPKeyEnv+" isn't an API key") ||
-		!strings.HasSuffix(n.Text, "Fix or remove the variable, which goes before the key in "+
-			"Settings….") {
+		!strings.HasSuffix(n.Text, "Fix or remove the variable: it goes before the key in "+
+			"Settings… in the tray menu.") {
 		t.Errorf("the variable's: %+v", n)
 	}
 

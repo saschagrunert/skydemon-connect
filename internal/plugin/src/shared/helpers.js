@@ -196,6 +196,43 @@
   }
 
   /**
+   * How far away route starts, e.g. "starts 120 NM away", or, with from,
+   * where the aircraft took off, how far from there, as that decided it,
+   * not from where the aircraft is, which may be near the route's start
+   * by then, e.g. "40 NM from takeoff", as the MFD and the EFB app's
+   * page say it.
+   * @param {ServerRoute} route
+   * @param {{ lat: number, lon: number } | null} [from]
+   */
+  function startText(route, from) {
+    if (!from) {
+      return "starts " + nmText(distanceFromStart(route)) + " NM away";
+    }
+    const start = route.points[0];
+    return (
+      nmText(distanceM(from.lat, from.lon, start.lat, start.lon)) +
+      " NM from takeoff"
+    );
+  }
+
+  /**
+   * Whether route was saved since liftedAt, by Date.now, the takeoff after
+   * a long stand on blocks with the engines running: in the flight that
+   * took off then, as both the route plugin and the EFB app decide it.
+   * Not one without savedAt, of an older SkyDemonConnect, nor one dated
+   * ahead of the PC's clock, either of which may be the route just flown.
+   * @param {ServerRoute} route
+   * @param {number} liftedAt
+   */
+  function savedSince(route, liftedAt) {
+    return (
+      typeof route.savedAt === "number" &&
+      route.savedAt > liftedAt &&
+      route.savedAt <= Date.now()
+    );
+  }
+
+  /**
    * Whether route, the newest as it comes, is no route for the flight:
    * saved before the flight, see savedBefore, at startedAt, first as
    * there, while the aircraft stands on the ground at the flight's start,

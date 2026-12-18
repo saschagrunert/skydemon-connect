@@ -26,6 +26,25 @@ function trackerClass() {
   ).Tracker;
 }
 
+/** The EFB app's Blocks, and its TURNAROUND_S. */
+function blocksClass() {
+  return load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject: { create: () => ({}) },
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["Blocks", "TURNAROUND_S"],
+  );
+}
+
 const DEG = Math.PI / 180;
 
 /** p moved nm on a true track, flat, as near enough over a few NM. */
@@ -229,6 +248,51 @@ function oneByOne(legs) {
 function timed(passed) {
   return P.filter((p, i) => passed[i] !== null).map((p) => p.ident);
 }
+
+test("pilot log: a stand on blocks of TURNAROUND_S with the engine running, not a second less, makes the next takeoff the next flight's", () => {
+  const { Blocks, TURNAROUND_S } = blocksClass();
+  for (const held of [TURNAROUND_S, TURNAROUND_S - 1]) {
+    const at = { lat: 50, lon: 7 };
+    const restarts = [];
+    const blocks = new Blocks(
+      (name) =>
+        name === "PLANE LATITUDE"
+          ? at.lat
+          : name === "PLANE LONGITUDE"
+            ? at.lon
+            : 0,
+      (h) => restarts.push(h),
+    );
+    let zulu = 36000;
+    const look = (gs, agl, lon) => {
+      at.lon = lon;
+      blocks.look(zulu++, gs, agl, agl === 0, true);
+    };
+    // Off blocks at EDAA, a flight to EDBB, rolled out there.
+    look(0, 0, 7);
+    look(10, 0, 7);
+    look(60, 0, 7);
+    look(90, 500, 7.01);
+    look(90, 1000, 7.5);
+    look(40, 0, 8);
+    look(10, 0, 8);
+    // Stopped, the engine running, a look a second, and moved off.
+    const stopped = zulu;
+    while (zulu < stopped + held) {
+      look(0, 0, 8);
+    }
+    look(10, 0, 8);
+    look(60, 0, 8);
+    look(90, 500, 8.01);
+    look(90, 1000, 8.1);
+    if (held >= TURNAROUND_S) {
+      assert.deepEqual(restarts, [true]);
+      assert.equal(blocks.times.offBlocks, stopped + held);
+    } else {
+      assert.deepEqual(restarts, [], String(held));
+    }
+  }
+});
 
 test("pilot log: the flight starting at 0°/0° in the air, the route shown from before, holds the first leg", () => {
   // As the flight starts, the sim has the aircraft at 0°/0°, not on the

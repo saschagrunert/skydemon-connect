@@ -198,9 +198,9 @@ test("Import latest SimBrief plan: says SkyDemonConnect's why as a sentence, e.g
     [
       response(
         503,
-        "SkyDemon routes are off: tick them in its tray's Settings\n",
+        "SkyDemon routes are off: tick them in Settings and restart\n",
       ),
-      "SkyDemon routes are off: tick them in its tray's Settings.",
+      "SkyDemon routes are off: tick them in Settings and restart.",
     ],
     [
       response(429, "your latest SimBrief plan is being imported\n"),

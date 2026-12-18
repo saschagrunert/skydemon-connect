@@ -14,6 +14,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // idUplink is GDL90's Uplink Data message's ID.
@@ -92,6 +93,15 @@ func uplinkCounts(t *testing.T, u *fakeUDP) int {
 	}
 
 	return counted
+}
+
+// weatherFeed is a feed that wants the sim's METARs once a flight runs:
+// over UDP, with GDL90 to a target.
+func weatherFeed() (*Feed, *testutil.Buffer) {
+	f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+	f.SetTargets([]netip.AddrPort{target(1)}, nil)
+
+	return f, logs
 }
 
 // The METARs go in a flight, from a ground station at the own aircraft,
@@ -248,6 +258,21 @@ func TestWeatherNotSent(t *testing.T) {
 			t.Errorf("GDL90 on again: %d uplinks", n)
 		}
 
+		// Its only target at GDL90's port, which gets the ForeFlight
+		// messages there: GDL90 goes nowhere, so none is wanted; the
+		// same set again once it goes somewhere.
+		f.SetTargets([]netip.AddrPort{gdlTarget(1)}, nil)
+
+		if got := f.WeatherSet(); got != 0 {
+			t.Errorf("no GDL90 target: set %d", got)
+		}
+
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
+
+		if got := f.WeatherSet(); got != set {
+			t.Errorf("a GDL90 target again: set %d, want %d", got, set)
+		}
+
 		// The flight ended: none.
 		f.SetLive(false)
 		time.Sleep(2 * time.Minute)
@@ -309,7 +334,7 @@ func TestWeatherKept(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, logs := weatherFeed()
 		f.SetLive(true)
 
 		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "")
@@ -386,7 +411,7 @@ func TestWeatherSession(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, logs := weatherFeed()
 		f.SetConnected(true)
 		f.SetLive(true)
 		set := f.WeatherSet()
@@ -628,7 +653,7 @@ func TestWeatherAirportsFixed(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, logs := weatherFeed()
 		f.SetLive(true)
 
 		due := func() []string {
@@ -700,7 +725,7 @@ func TestWeatherAirportsCapped(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, _ := weatherFeed()
 		f.SetLive(true)
 
 		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)}, "")
@@ -746,7 +771,7 @@ func TestWeatherAirportsCappedByAge(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, _ := weatherFeed()
 		f.SetLive(true)
 
 		eddp, edma := placed(t, "EDDP", 51.4239, 12.2364), placed(t, "EDMA", 48.4254, 10.9317)
@@ -842,7 +867,7 @@ func TestWeatherAirportsCapOrder(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+				f, _ := weatherFeed()
 				f.SetLive(true)
 
 				if tc.own {
@@ -886,7 +911,7 @@ func TestWeatherAirportsExpiryOrder(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, _ := weatherFeed()
 		f.SetLive(true)
 
 		all := make([]fisb.METAR, 0, fisb.MaxMETARs)
@@ -925,7 +950,7 @@ func TestWeatherAirportsSlotReuse(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, _ := weatherFeed()
 		f.SetLive(true)
 
 		all := make([]fisb.METAR, 0, fisb.MaxMETARs)
@@ -972,7 +997,7 @@ func TestWeatherFlightStationPlaced(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, _ := weatherFeed()
 		f.SetLive(true)
 
 		due := func(lat, lon float64) []string {
@@ -1045,7 +1070,7 @@ func TestWeatherFromText(t *testing.T) {
 func TestWeatherLinesOfTheirKind(t *testing.T) {
 	t.Parallel()
 
-	f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+	f, logs := weatherFeed()
 	f.SetLive(true)
 
 	said := func(text string) logLine {
@@ -1088,7 +1113,7 @@ func TestWeatherLinesOfTheirKind(t *testing.T) {
 func TestWeatherNotes(t *testing.T) {
 	t.Parallel()
 
-	f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+	f, logs := weatherFeed()
 	f.SetLive(true)
 
 	const (
@@ -1142,7 +1167,7 @@ func TestWeatherNotesWithoutMETARs(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f, logs := weatherFeed()
 		f.SetLive(true)
 
 		f.SetMETARs(f.WeatherSet(), 1,

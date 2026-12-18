@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -231,6 +232,165 @@ func TestHoldsInFlight(t *testing.T) {
 	if got := holding(s, first.ID); got.ID != second.ID {
 		t.Errorf("chosen by the position: route %d", got.RouteNumber)
 	}
+}
+
+// Restarted on the ground, the server didn't start in flight also where
+// only a look saw the aircraft there, e.g. the tray's, and no plugin
+// asked before it took off: the route a plugin holds then isn't adopted.
+func TestHoldsGroundedByLook(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		copyRoute(t, dir, severalRoutes, time.Now().Add(-time.Hour))
+
+		var atStart fakeFlight
+
+		atStart.moved(bautzenLat, bautzenLon)
+
+		second := served(t, routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: atStart.get,
+		}))
+		if second.RouteNumber != 2 {
+			t.Fatalf("route %d at its start", second.RouteNumber)
+		}
+
+		var (
+			flight fakeFlight
+			out    testutil.Buffer
+		)
+
+		flight.moved(bautzenLat+0.1, bautzenLon)
+
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+		})
+		s.Status()
+		synctest.Wait()
+
+		flight.inAir(bautzenLat+0.1, bautzenLon)
+
+		got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+			routeserver.HoldsParam+"="+url.QueryEscape(second.ID), coui))
+		if got.RouteNumber != 1 || strings.Contains(out.String(), "started in flight") {
+			t.Errorf("route %d\n%s", got.RouteNumber, &out)
+		}
+	})
+}
+
+// The route adopted after a restart in flight, see TestHoldsInFlight, gets
+// its names, as the route served at its start does: of a file of three
+// routes and of one of two.
+func TestHoldsInFlightNamed(t *testing.T) {
+	t.Parallel()
+
+	for _, routes := range []int{3, 2} {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			path := copyRoute(t, dir, severalRoutes, time.Now().Add(-time.Hour))
+
+			if routes == 2 {
+				// Without the last route, Rothenburg to Kamenz.
+				before, last, _ := strings.CutLast(testutil.ReadFile(t, path), "<Route ")
+				_, after, _ := strings.Cut(last, "</Route>")
+				testutil.WriteFileAt(t, path, before+after, time.Now().Add(-time.Hour))
+			}
+
+			var atStart fakeFlight
+
+			atStart.moved(bautzenLat, bautzenLon)
+
+			second := served(t, routeserver.New(&routeserver.Config{
+				Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: atStart.get,
+			}))
+
+			var flight fakeFlight
+
+			flight.inAir(bautzenLat+0.2, bautzenLon+0.1)
+
+			s := routeserver.New(&routeserver.Config{
+				Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get,
+				Namers: []route.Namer{&funcNamer{names: pondFirst}},
+			})
+			startNamer(t, s)
+
+			holding := func() route.Route {
+				return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+					routeserver.HoldsParam+"="+url.QueryEscape(second.ID), coui))
+			}
+
+			holding()
+			synctest.Wait()
+
+			if got := holding(); second.RouteNumber != 2 || second.RouteCount != routes ||
+				got.ID != second.ID || got.Points[0].Name != "Pond" {
+				t.Errorf("%d routes: route %d, %q", routes, got.RouteNumber, got.Points[0].Name)
+			}
+		})
+	}
+}
+
+// Restarted on the ground at the start of the route the G1000 holds,
+// where the route before it starts too, after circuits, the server adopts
+// it, also after a request that holds none, e.g. the EFB app's, and names
+// it, as in TestHoldsInFlightNamed.
+func TestHoldsOnGroundNamed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir, _ := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, townXML, kamenzXML)+
+			routeXML("Route", kamenzXML, bautzenXML))
+
+		// The second route, served after the circuits.
+		var flown fakeFlight
+
+		flown.moved(kamenzLat, kamenzLon)
+
+		before := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flown.get,
+		})
+		served(t, before)
+		flown.landed(kamenzLat, kamenzLon)
+
+		second := served(t, before)
+		if second.RouteNumber != 2 {
+			t.Fatalf("route %d after the circuits", second.RouteNumber)
+		}
+
+		var (
+			flight fakeFlight
+			out    testutil.Buffer
+		)
+
+		flight.moved(kamenzLat, kamenzLon)
+
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+			Namers: []route.Namer{&funcNamer{names: pondFirst}},
+		})
+		startNamer(t, s)
+
+		if got := served(t, s); got.RouteNumber != 1 {
+			t.Errorf("holding none: route %d", got.RouteNumber)
+		}
+
+		holding := func() route.Route {
+			return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+				routeserver.HoldsParam+"="+url.QueryEscape(second.ID), coui))
+		}
+
+		holding()
+		synctest.Wait()
+
+		if got := holding(); got.ID != second.ID || got.Points[0].Name != "Pond" {
+			t.Errorf("route %d, %q", got.RouteNumber, got.Points[0].Name)
+		}
+
+		if want := "route: route 2 of 2 of " + severalRoutes + ", as the G1000 holds it, " +
+			"at its start\n"; strings.Count(out.String(), want) != 1 {
+			t.Errorf("log:\n%s", &out)
+		}
+	})
 }
 
 // served is the route served to the G1000.

@@ -274,19 +274,27 @@ func TestToggleMSFSPartly(t *testing.T) {
 
 // With no exe.xml changed at all, the box says so, and that the options
 // are saved as settings all the same, which apply from the next start.
+// The log tells why for each install on one line, which gives each line
+// its time and prefix.
 func TestToggleMSFSNoneChanged(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "exe.xml")
+	installs := make(exexml.Installs, 0, 2)
 
-	err := os.WriteFile(path, []byte("<SimBase.Document>\r\n"), 0o600)
-	if err != nil {
-		t.Fatal(err)
+	for range 2 {
+		path := filepath.Join(t.TempDir(), "exe.xml")
+
+		err := os.WriteFile(path, []byte("<SimBase.Document>\r\n"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		installs = append(installs, path)
 	}
 
-	installs := exexml.Installs{path}
+	l, logs := testutil.Logger()
 	start := &msfsStart{
-		exe: `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`, log: testutil.Log(t),
+		exe: `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`, log: l,
 		installs: func() exexml.Installs { return installs },
 		save: func([]string) (savedOptions, error) {
 			return savedOptions{Saved: []string{"udp=192.168.1.5"}}, nil
@@ -299,6 +307,11 @@ func TestToggleMSFSNoneChanged(t *testing.T) {
 		!strings.HasPrefix(told.Text, "Couldn't change the list of programs MSFS starts") ||
 		!strings.HasSuffix(told.Text, "\n\nSaved as settings: udp=192.168.1.5.") {
 		t.Errorf("told %+v", told)
+	}
+
+	if got := logs.String(); strings.Count(got, "\n") != 1 ||
+		!strings.Contains(got, installs[0]) || !strings.Contains(got, installs[1]) {
+		t.Errorf("log %q", got)
 	}
 }
 

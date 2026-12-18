@@ -423,6 +423,11 @@ func TestAirframesNotReadNow(t *testing.T) {
 	letGo()
 	a.Note(airframePlan("D-ECCC", "1_4", "DA40"), pilot)
 
+	// Logged once it can be read again.
+	if n := strings.Count(buf.String(), "can be read again"); n != 1 {
+		t.Errorf("read again logged %d times: %q", n, buf.String())
+	}
+
 	c := NewAirframes(dir, l)
 	for reg, want := range map[string]string{"D-EAAA": "1_1", "D-EBBB": "1_3", "D-ECCC": "1_4"} {
 		if got := newest(c, reg, pilot); got.ID != want {

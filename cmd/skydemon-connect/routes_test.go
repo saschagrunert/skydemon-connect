@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -2242,6 +2243,7 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 	links := testLinks(t, nil)
 	links.server.simFlight = func() int { return 2 }
 	weather := feed.New(feed.Outputs{UDP: discardUDP{}, Name: "T"}, l)
+	weather.SetTargets([]netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:49002")}, nil)
 	weather.SetLive(true)
 	links.server.weather = weather
 	// MSFS runs: the notices are held for the EFB app, unless it can't

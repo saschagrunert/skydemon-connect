@@ -86,8 +86,8 @@ When something goes wrong, the MFD says so once:
 
 - SkyDemon routes are off in SkyDemonConnect's Settings
 
-  The MFD says so (SkyDemon routes are off: tick them in its tray's
-  Settings).
+  The MFD says so (SkyDemon routes are off: tick them in Settings and
+  restart).
 
 - SkyDemonConnect was started with `-no-route`
 

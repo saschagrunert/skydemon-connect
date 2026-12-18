@@ -154,7 +154,7 @@
       ) +
       ", the sim's " +
       withFuelUnit(
-        shownAmount(litres / toLitres, route).toFixed(1),
+        tenthText(shownAmount(litres / toLitres, route)),
         shown,
         sims,
       )

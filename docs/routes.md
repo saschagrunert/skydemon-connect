@@ -237,7 +237,13 @@ It tells which by where the aircraft is in MSFS:
 - At first, it is the first route, unless the aircraft is on the ground
   at another's start, as below. Restarted in flight, e.g. after it
   crashed, it hands out the route the avionics or the EFB app hold
-  (`route: route 2 of 3 of Plan.flightplan, as the G1000 holds it, started in flight`).
+  (`route: route 2 of 3 of Plan.flightplan, as the G1000 holds it, started in flight`),
+  also where you save the file again right after. Restarted on the ground
+  where the route they hold starts, it hands out that one, also where an
+  earlier route starts there too, e.g. a flight from A after circuits at
+  A (`route: route 2 of 2 of Plan.flightplan, as the G1000 holds it, at its start`),
+  even where the EFB app or other avionics ask first, holding no route
+  or the first one.
 - When you save the file again in SkyDemon, the route handed out before
   stays, as without the save, while the aircraft is:
   - in flight, also with MSFS paused in its menu;
@@ -387,7 +393,7 @@ SkyDemonConnect stops handing out the route, so the avionics, the GTN,
 the EFB app, VATSIM, Plan in SimBrief and Save route for MSFS get none,
 and it no longer installs or updates the plugin. A plugin already
 installed stays: the MFD and the EFB app then say "SkyDemon routes are
-off: tick them in its tray's Settings", or, with `-no-route` given,
+off: tick them in Settings and restart", or, with `-no-route` given,
 "SkyDemon routes are off: it was started with -no-route", rather than
 that SkyDemonConnect isn't answering, and the EFB app's Create SkyDemon
 aircraft, File on VATSIM, Plan in SimBrief and Import latest SimBrief

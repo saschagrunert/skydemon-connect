@@ -102,6 +102,8 @@ func (seenRecord) about() recordAbout {
 		name: simbriefSeenFile,
 		unread: "simbrief: the plan seen last and the routes sent can't be read now, so no " +
 			"plan is imported by itself until they can: %v",
+		again: "simbrief: the plan seen last and the routes sent can be read again, " +
+			"with what was noted meanwhile",
 		anew:   "simbrief: %s can't be read, so the plan seen last is noted anew: %v",
 		failed: "simbrief: couldn't note the plan seen last: %v",
 	}

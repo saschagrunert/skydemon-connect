@@ -1042,6 +1042,25 @@ func TestSettingsFolderUnchecked(t *testing.T) {
 	}
 }
 
+// An openAIP key in the environment of only spaces, e.g. "cleared" by
+// setx, is none: the key saved is used, and neither the window nor saving
+// says that the variable goes first.
+func TestSettingsOpenAIPEnvSpaces(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+	s.getenv = func(string) string { return " \t" }
+
+	if note := s.window.window().Form.Note; strings.Contains(note, openAIPEnvNote) {
+		t.Errorf("note %q", note)
+	}
+
+	if msg := s.set(t, map[string]string{labelOpenAIP: "0123456789abcdef4f2a"}); msg !=
+		later("openAIP key ending in 4f2a") {
+		t.Errorf("told %q", msg)
+	}
+}
+
 // The SimBrief user and the openAIP key go to their own files, which are
 // removed when emptied; a key is hidden, and never told in full. A user
 // saved is told to the import of new plans.
@@ -2117,8 +2136,9 @@ func TestSaveOptionsUnreadable(t *testing.T) {
 		t.Errorf("saved %q, want %q; dropped %q", got.Saved, want, got.Dropped)
 	}
 
+	// Why each can't be read, on the one line.
 	if !strings.Contains(logs.String(), `the old entry "-auto -nope -no-route -udp": `+
-		"dropped what can't be read: -nope -udp (") {
+		"dropped what can't be read: -nope -udp (unknown option -nope; -udp needs a value)\n") {
 		t.Errorf("log %q", logs)
 	}
 }

@@ -297,7 +297,15 @@ func testStart(t *testing.T, others int, ran *[]string) startEnv {
 func TestRunWith(t *testing.T) {
 	t.Parallel()
 
-	const running = "show: SkyDemonConnect is already running. " + tray.IconHint
+	const (
+		running        = "show: SkyDemonConnect is already running. " + tray.IconHint
+		runningOptions = "show: SkyDemonConnect is already running; quit it to start it " +
+			"with these options. " + tray.IconHint
+		noIcon = "show: SkyDemonConnect is already running, but without a tray icon, " +
+			"e.g. in a console window, or it is still starting or ending: close it, or wait " +
+			"a moment,"
+		noIconOptions = noIcon + " to start it with these options."
+	)
 
 	for _, tc := range []struct {
 		name   string
@@ -310,11 +318,13 @@ func TestRunWith(t *testing.T) {
 		{"none", nil, 0, false, "tray", false},
 		{"ends", nil, 2, false, "tray", true},
 		{"console", []string{"-console"}, 0, false, "console", false},
-		{"runs", nil, 1000, false, running, true},
+		// Without the other copy's tray window, e.g. in a console window
+		// or as it ends, the box doesn't send the user to its icon.
+		{"runs", nil, 1000, false, noIcon + " first.", true},
 		{"runs, shown", nil, 1000, true, running, false},
 		{"shown, mutex free", nil, 0, true, "tray", false},
-		{"runs, options", []string{"-name", "x"}, 1000, false, "show: SkyDemonConnect is " +
-			"already running; quit it to start it with these options. " + tray.IconHint, true},
+		{"runs, options", []string{"-name", "x"}, 1000, false, noIconOptions, true},
+		{"runs, options, shown", []string{"-name", "x"}, 1000, true, runningOptions, false},
 		{"finish", []string{"-finish-update"}, 1000, true, "finish", false},
 		// Started by Windows at logon, or by MSFS: no box, the other log
 		// says why.

@@ -843,8 +843,9 @@ func TestKeepCrashLog(t *testing.T) {
 	dir := t.TempDir()
 	testutil.WriteFile(t, filepath.Join(dir, Previous), "2026/12/02 10:00:00 start\npanic: boom\n")
 
-	if note := KeepCrash(dir); !strings.Contains(note, Crash) {
-		t.Errorf("note %q", note)
+	note, err := KeepCrash(dir)
+	if !strings.Contains(note, Crash) || err != nil {
+		t.Errorf("note %q, %v", note, err)
 	}
 
 	if got := testutil.ReadFile(t, dir, Crash); got != "2026/12/02 10:00:00 start\npanic: boom\n" {
@@ -854,12 +855,34 @@ func TestKeepCrashLog(t *testing.T) {
 	prev := filepath.Join(dir, Previous)
 	testutil.WriteFile(t, prev, "2026/12/02 10:00:00 start\n2026/12/02 10:00:01 bye\n")
 
-	if note := KeepCrash(dir); note != "" || testutil.ReadFile(t, dir, Crash) == "" {
-		t.Errorf("note %q", note)
+	note, err = KeepCrash(dir)
+	if note != "" || err != nil || testutil.ReadFile(t, dir, Crash) == "" {
+		t.Errorf("note %q, %v", note, err)
 	}
 
-	if note := KeepCrash(t.TempDir()); note != "" {
-		t.Errorf("no log: %q", note)
+	note, err = KeepCrash(t.TempDir())
+	if note != "" || err != nil {
+		t.Errorf("no log: %q, %v", note, err)
+	}
+}
+
+// A crash whose log can't be kept as Crash, e.g. as a folder is in the
+// way, is told with Previous, and why.
+func TestKeepCrashNotWritten(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(dir, Previous), "2026/12/02 10:00:00 start\npanic: boom\n")
+
+	err := os.MkdirAll(filepath.Join(dir, Crash, "x"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	note, err := KeepCrash(dir)
+	if err == nil || !strings.Contains(note, Previous) || strings.Contains(note, Crash) ||
+		strings.Contains(note, "last time") {
+		t.Errorf("note %q, %v", note, err)
 	}
 }
 
@@ -905,7 +928,7 @@ func TestKeepCrashLink(t *testing.T) {
 		t.Skip("no links here:", err)
 	}
 
-	if note := KeepCrash(dir); note != "" || testutil.ReadFile(t, dir, Crash) != "" {
+	if note, _ := KeepCrash(dir); note != "" || testutil.ReadFile(t, dir, Crash) != "" {
 		t.Errorf("note %q, crash log %q", note, testutil.ReadFile(t, dir, Crash))
 	}
 }
@@ -948,7 +971,7 @@ func TestKeepCrashLong(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		note := KeepCrash(dir)
+		note, _ := KeepCrash(dir)
 		if (note != "") != tc.kept {
 			t.Errorf("%s: note %q", tc.name, note)
 		}

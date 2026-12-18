@@ -857,13 +857,387 @@ test("Sender: decided late, a new route saved in the stand before a takeoff from
       assert.equal(t.s.waiting, null, String(offline));
       await t.step(8.4, true);
     }
-    // Saved again: it counts, sent with Send.
+    // Saved again: it counts, offered as one saved during the flight,
+    // sent with Send.
     t.clock.now += 60000;
     box.route = Object.assign({}, zz, { savedAt: t.clock.now });
     await t.step(8.5, true);
+    await settle();
     assert.equal(t.s.counts(t.s.route), true, String(offline));
     assert.equal(t.s.canSend.get(), true, String(offline));
+    assert.equal(
+      t.s.status.get(),
+      "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
+      String(offline),
+    );
+    assert.equal(t.live.length, 1, String(offline));
   }
+});
+
+// Saved in the flight, at EDCC: 37 NM from EDBB.
+const EDCC_ROUTE = Object.assign({}, ROUTE, {
+  id: "zz",
+  points: [
+    { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+    { lat: 50, lon: 10, aerodrome: true, type: "Aerodrome" },
+  ],
+});
+
+// What the page says of a route saved during the flight, offered.
+const OFFERED =
+  "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
+
+test("Sender: a route offered in the stand before a takeoff from a stand on blocks with the engine running, no route for the flight from there, is offered no longer, until saved again", async () => {
+  const box = { route: ROUTE };
+  const t = hotStand(box, 7);
+  await poll(t.s);
+  await t.step(7, false, 40);
+  for (const lon of [7.2, 7.5, 7.8]) {
+    await t.step(lon, true);
+  }
+  await t.step(8, false, 40);
+  await t.stand();
+  // Saved in the stand: offered, with its notification.
+  t.clock.now += 60000;
+  box.route = Object.assign({}, EDCC_ROUTE, { savedAt: t.clock.now });
+  await poll(t.s);
+  await settle();
+  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.live.length, 1);
+  // Taken off, decided at once: no route for the flight, nor offered.
+  await t.step(8, false, 10);
+  await t.step(8.01, false, 40);
+  await t.step(8.05, true);
+  assert.equal(t.s.liftPending, false);
+  const notes = t.notes.length;
+  for (let i = 0; i < 2; i++) {
+    await t.step(8.2 + i / 10, true);
+    await settle();
+    assert.equal(
+      t.s.status.get(),
+      "No route for this flight: your newest, Aa - Bb, 37 NM from takeoff",
+    );
+    assert.deepEqual(t.live, []);
+    assert.deepEqual(t.notes.slice(notes), []);
+    assert.equal(t.s.waiting, null);
+  }
+  // Saved again in the air: offered, as any saved during the flight.
+  t.clock.now += 60000;
+  box.route = Object.assign({}, EDCC_ROUTE, { savedAt: t.clock.now });
+  await t.step(8.5, true);
+  await settle();
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.live.length, 1);
+});
+
+test("Sender: a route sent at the stand before a takeoff from a stand on blocks with the engine running, no route for the flight from there, saved again in the air counts again, not offered as new", async () => {
+  const box = { route: ROUTE };
+  const t = hotStand(box, 7);
+  await poll(t.s);
+  await t.step(7, false, 40);
+  for (const lon of [7.2, 7.5, 7.8]) {
+    await t.step(lon, true);
+  }
+  await t.step(8, false, 40);
+  await t.stand();
+  // Saved in the stand and sent there with a tap.
+  t.clock.now += 60000;
+  box.route = Object.assign({}, EDCC_ROUTE, { savedAt: t.clock.now });
+  await poll(t.s);
+  await settle();
+  t.s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 2);
+  await t.step(8, false, 10);
+  await t.step(8.01, false, 40);
+  await t.step(8.05, true);
+  assert.equal(t.s.counts(t.s.route), false);
+  // Saved again in the air, unchanged: it counts, as it was sent.
+  const notes = t.notes.length;
+  t.clock.now += 60000;
+  box.route = Object.assign({}, EDCC_ROUTE, { savedAt: t.clock.now });
+  for (const lon of [8.5, 8.6]) {
+    await t.step(lon, true);
+    await settle();
+  }
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.match(t.s.status.get(), /^Handed to the avionics at /);
+  assert.deepEqual(t.notes.slice(notes), []);
+  assert.deepEqual(t.live, []);
+});
+
+test("Sender: cockpit set-up in a turnaround: a route offered in flight that doesn't start at the stand is offered no longer", async () => {
+  const box = {
+    route: ROUTE,
+    timers: [15000],
+    facilities: AIRPORTS.concat([simFac("A", "EDCC", 50, 9)]),
+  };
+  const t = routeSender(box);
+  t.clock.now = ROUTE.savedAt + 60000;
+  const step = async (at, air, gs) => {
+    t.values["E:ZULU TIME"] += 1;
+    Object.assign(
+      t.values,
+      air
+        ? {
+            "SIM ON GROUND": 0,
+            "GROUND VELOCITY": 90,
+            "PLANE ALT ABOVE GROUND": 1000,
+          }
+        : {
+            "SIM ON GROUND": 1,
+            "GROUND VELOCITY": gs,
+            "PLANE ALT ABOVE GROUND": 0,
+          },
+      { "PLANE LONGITUDE": at },
+    );
+    t.s.tick();
+    await poll(t.s);
+  };
+  await poll(t.s);
+  await step(7, false, 0);
+  await step(7, false, 40);
+  await step(7.2, true);
+  t.clock.now += 60000;
+  box.route = Object.assign({}, EDCC_ROUTE, { savedAt: t.clock.now });
+  await step(7.5, true);
+  await step(7.8, true);
+  await settle();
+  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.live.length, 1);
+  // Landed at EDBB and turned around there.
+  await step(8, false, 40);
+  for (let i = 0; i < 10; i++) {
+    await step(8, false, 0);
+  }
+  t.values["ENG COMBUSTION:1"] = 0;
+  for (let i = 0; i < 5; i++) {
+    await step(8, false, 0);
+  }
+  await settle();
+  assert.equal(t.s.counts(t.s.route), false);
+  assert.equal(
+    t.s.status.get(),
+    "No route for this flight: your newest, Aa - Bb, starts 39 NM away",
+  );
+  assert.deepEqual(t.live, []);
+  assert.equal(t.s.waiting, null);
+});
+
+// From EDBB to EDCC, saved before the flight, which starts at EDAA
+// without a route.
+const BB_ROUTE = Object.assign({}, ROUTE, {
+  id: "bb",
+  points: [
+    { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+    { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+  ],
+});
+
+// What the page says of a route that counts from where the aircraft
+// took off after a stand on blocks, offered.
+const COUNTS_HERE =
+  "Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan";
+
+/**
+ * hotStand's t, box serving its route, saved before the flight, which
+ * flew from EDAA to EDBB without a route, on blocks there for 200 s, the
+ * engine running, SkyDemonConnect answering all along.
+ */
+async function waitedAtEdbb(box) {
+  const t = hotStand(box, 7);
+  t.clock.now = box.route.savedAt + 3600000;
+  await poll(t.s);
+  await t.step(7, false, 0);
+  await t.step(7, false, 0);
+  assert.equal(t.s.counts(box.route), false);
+  await t.step(7, false, 40);
+  for (const lon of [7.2, 7.5, 7.8]) {
+    await t.step(lon, true);
+  }
+  await t.step(8, false, 40);
+  await t.stand();
+  return t;
+}
+
+/** Has t's aircraft move off its stand at EDBB and take off. */
+async function offFromEdbb(t) {
+  await t.step(8, false, 10);
+  await t.step(8.01, false, 40);
+  await t.step(8.05, true);
+  await settle();
+}
+
+test("Sender: a route that waited for its start since the flight's, after a takeoff from a stand on blocks with the engine running there, counts and is offered, once, notified again once SkyDemonConnect is back after a while down", async () => {
+  const box = { route: BB_ROUTE };
+  const t = await waitedAtEdbb(box);
+  assert.deepEqual(t.live, []);
+  await offFromEdbb(t);
+  assert.equal(t.s.counts(BB_ROUTE), true);
+  assert.deepEqual(box.sent, []);
+  assert.equal(t.s.status.get(), COUNTS_HERE);
+  assert.deepEqual(
+    t.live.map((n) => n.description),
+    [
+      "New SkyDemon route EDBB-EDCC: open SkyDemonConnect and tap Send to avionics to load it",
+    ],
+  );
+  const notes = t.notes.length;
+  for (const lon of [8.2, 8.4]) {
+    await t.step(lon, true);
+    await settle();
+  }
+  assert.equal(t.s.status.get(), COUNTS_HERE);
+  assert.equal(t.live.length, 1);
+  assert.deepEqual(t.notes.slice(notes), []);
+  // Still offered once SkyDemonConnect is back after a while down,
+  // which took the notification with the button: notified again, once.
+  box.offline = true;
+  for (let i = 0; i < 6; i++) {
+    await t.step(8.5 + i / 100, true);
+  }
+  await settle();
+  assert.deepEqual(t.live, []);
+  box.offline = false;
+  await t.step(8.6, true);
+  await settle();
+  t.clock.now += 45000;
+  await t.step(8.65, true);
+  await settle();
+  assert.equal(t.live.length, 1);
+  assert.equal(t.notes.length, notes + 1);
+  assert.equal(t.s.status.get(), COUNTS_HERE);
+});
+
+test("Sender: landed at the start of a route saved before the flight, which waited for it, the page says it has flown since, also where a route plugin loads the routes; away from its start, how far, as the MFD says it", async () => {
+  for (const g1000 of [false, true]) {
+    const t = await waitedAtEdbb({ route: BB_ROUTE, g1000 });
+    assert.equal(t.s.counts(BB_ROUTE), false, String(g1000));
+    assert.equal(
+      t.s.status.get(),
+      g1000
+        ? "No route for this flight: your newest, EDBB-EDCC, starts here, but you have flown since"
+        : "Not sent: you have flown since",
+    );
+  }
+  // The route plugin's to load, away from its start: how far away it
+  // starts; after a takeoff from a stand on blocks, how far from where
+  // the aircraft took off, as the MFD says it, also landed at its start.
+  const cc = Object.assign({}, EDCC_ROUTE, { id: "cc" });
+  const t = await waitedAtEdbb({ route: cc, g1000: true });
+  assert.equal(
+    t.s.status.get(),
+    "No route for this flight: your newest, Aa - Bb, starts 39 NM away",
+  );
+  await offFromEdbb(t);
+  const fromTakeoff =
+    "No route for this flight: your newest, Aa - Bb, 37 NM from takeoff";
+  assert.equal(t.s.status.get(), fromTakeoff);
+  for (const lon of [8.5, 8.8]) {
+    await t.step(lon, true);
+  }
+  await t.step(9, false, 40);
+  await t.step(9, false, 10);
+  assert.equal(t.s.status.get(), fromTakeoff);
+});
+
+test("Sender: a route that counts from where the aircraft took off after a stand on blocks is offered anew at the next such takeoff, its notification replaced; not one sent or being sent, nor where a route plugin loads the routes", async () => {
+  // Offered at the takeoff, back to EDBB for another stand, and off
+  // again: offered once more, one notification.
+  const box = { route: BB_ROUTE };
+  const t = await waitedAtEdbb(box);
+  await offFromEdbb(t);
+  assert.equal(t.live.length, 1);
+  for (const lon of [8.3, 8.1]) {
+    await t.step(lon, true);
+  }
+  await t.step(8, false, 40);
+  await t.stand();
+  const notes = t.notes.length;
+  await offFromEdbb(t);
+  assert.equal(t.s.status.get(), COUNTS_HERE);
+  assert.deepEqual(t.notes.slice(notes), [
+    "New SkyDemon route EDBB-EDCC: open SkyDemonConnect and tap Send to avionics to load it",
+  ]);
+  assert.equal(t.live.length, 1);
+
+  // Sent at the stand with a tap, or still being sent at the takeoff:
+  // not offered.
+  for (const hangs of [false, true]) {
+    const sent = { route: BB_ROUTE };
+    const u = await waitedAtEdbb(sent);
+    sent.sendHangs = hangs;
+    u.s.sendNewest();
+    await settle();
+    const said = u.s.status.get();
+    const before = u.notes.length;
+    await offFromEdbb(u);
+    for (const lon of [8.2, 8.4]) {
+      await u.step(lon, true);
+    }
+    assert.equal(u.s.counts(BB_ROUTE), true, String(hangs));
+    assert.equal(u.s.status.get(), said, String(hangs));
+    assert.deepEqual(u.notes.slice(before), [], String(hangs));
+    assert.deepEqual(u.live, [], String(hangs));
+    assert.equal(sent.sent.length, hangs ? 0 : 1, String(hangs));
+  }
+
+  // The route plugin's to load: nothing offered.
+  const plugin = { route: BB_ROUTE, g1000: true };
+  const w = await waitedAtEdbb(plugin);
+  await offFromEdbb(w);
+  assert.equal(w.s.counts(BB_ROUTE), true);
+  assert.equal(
+    w.s.status.get(),
+    "The G1000 loads SkyDemon's routes in this aircraft",
+  );
+  assert.deepEqual(w.notes, []);
+});
+
+test("Sender: decided late, a route saved before the flight that starts elsewhere, saved again unchanged after a takeoff from a stand on blocks, is offered as one saved during the flight", async () => {
+  const cc = Object.assign({}, EDCC_ROUTE, { id: "cc" });
+  const box = { route: cc };
+  const t = await waitedAtEdbb(box);
+  await t.step(8, false, 10);
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  await t.step(8.01, false, 40);
+  await t.step(8.05, true);
+  await t.step(8.2, true);
+  assert.equal(t.s.liftPending, true);
+  t.clock.now += 60000;
+  box.route = Object.assign({}, cc, { savedAt: t.clock.now });
+  box.offline = false;
+  await t.step(8.3, true);
+  await settle();
+  assert.equal(t.s.liftPending, false);
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.live.length, 1);
+});
+
+test("Sender: after a takeoff from a stand on blocks with the engine running, a route saved before the flight that doesn't count from there still waits as such: landed at its start, the page says it has flown since", async () => {
+  const cc = Object.assign({}, EDCC_ROUTE, { id: "cc" });
+  const box = { route: cc };
+  const t = await waitedAtEdbb(box);
+  await offFromEdbb(t);
+  assert.equal(t.s.counts(cc), false);
+  assert.equal(
+    t.s.status.get(),
+    "No route for this flight: your newest, Aa - Bb, 37 NM from takeoff",
+  );
+  // Landed at EDCC, its start.
+  for (const lon of [8.5, 8.8]) {
+    await t.step(lon, true);
+  }
+  await t.step(9, false, 40);
+  await t.step(9, false, 10);
+  assert.equal(t.s.status.get(), "Not sent: you have flown since");
+  assert.deepEqual(box.sent, []);
+  assert.deepEqual(t.live, []);
 });
 
 test("Sender: decided late, near where the aircraft took off after a stand on blocks, a route that doesn't count, saved again in the air, is followed from the leg the aircraft is on, not held at its first", async () => {
@@ -1078,6 +1452,199 @@ test("Sender: decided late, past its first point, a route that starts where the 
     await t.step(lon, true);
   }
   assert.equal(t.s.live.get().legIndex, 3);
+});
+
+test("Sender: decided late after a touch and go, a takeoff after a stand on blocks with the engine running is decided by the takeoff from the stand, not by the touch and go's", async () => {
+  const box = { route: ROUTE };
+  const t = await standingAtEdbb(box);
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  await t.step(8.05, true);
+  for (const lon of [7.8, 7.5, 7.2]) {
+    await t.step(lon, true);
+  }
+  // A touch and go at EDAA, where ROUTE starts.
+  await t.step(7, false, 50);
+  await t.step(7.01, true);
+  await t.step(7.2, true);
+  assert.equal(t.s.liftPending, true);
+  assert.equal(t.s.tracker.blocks.takeoffs.length, 3);
+  box.offline = false;
+  await t.step(7.3, true);
+  assert.equal(t.s.liftPending, false);
+  assert.equal(t.s.counts(t.s.route), false);
+  assert.ok(
+    t.logged.log.includes(
+      "[SkyDemonConnect] taken off after a stand on blocks with the engine running, a new flight: no route for it",
+    ),
+  );
+  assert.equal(
+    t.s.status.get(),
+    "No route for this flight: your newest, EDAA-EDBB, 41 NM from takeoff",
+  );
+});
+
+test("Sender: decided late after a touch and go near where the aircraft is, a route that starts where it took off after a stand on blocks is followed from the leg the aircraft is on", async () => {
+  // EDBB to EDCC by two reporting points, saved before the flight.
+  const box = {
+    route: Object.assign({}, ROUTE, {
+      id: "bt",
+      points: [
+        { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+        { lat: 50, lon: 8.2, type: "ReportingPoint" },
+        { lat: 50, lon: 8.6, type: "ReportingPoint" },
+        { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+      ],
+    }),
+  };
+  const t = await waitedAtEdbb(box);
+  await t.step(8, false, 10);
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  await t.step(8.01, false, 40);
+  for (const lon of [8.05, 8.15, 8.25]) {
+    await t.step(lon, true);
+  }
+  // A touch and go 12 NM from the stand, on the route's second leg.
+  await t.step(8.3, false, 50);
+  await t.step(8.31, true);
+  assert.equal(t.s.liftPending, true);
+  assert.equal(t.s.tracker.blocks.takeoffs.length, 3);
+  // Decided near the touch and go's lift-off: far from the stand, so
+  // not held at its first leg.
+  box.offline = false;
+  await t.step(8.33, true);
+  assert.equal(t.s.liftPending, false);
+  await settle();
+  for (const lon of [8.35, 8.37]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.live.get().routeId, "bt");
+  assert.equal(t.s.live.get().legIndex, 2);
+});
+
+test("Sender: a takeoff after a stand on blocks with the engine running starts the arrival presets anew, as the next flight's", async () => {
+  const box = { route: ROUTE };
+  const t = await standingAtEdbb(box);
+  t.s.setup.arrivals.add("EDBB");
+  t.s.setup.arrivalFails.set("EDBB", 3);
+  t.s.setup.arrivalFor = "x";
+  await t.step(8.05, true);
+  assert.equal(t.s.tracker.heldRestarts, 1);
+  assert.equal(t.s.setup.arrivals.size, 0);
+  assert.equal(t.s.setup.arrivalFails.size, 0);
+  assert.equal(t.s.setup.arrivalFor, "");
+});
+
+test("Sender: cockpit set-up in a turnaround: after a takeoff from a stand on blocks with the engine running and a later turnaround, the flight flown begins at that turnaround's takeoff", async () => {
+  const box = { route: ROUTE };
+  const t = await standingAtEdbb(box);
+  for (const lon of [8.05, 8.3, 8.6, 8.8]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.tracker.blocks.flightTakeoff, 1);
+  /** Lands at lon and turns around there, on blocks, the engine off. */
+  const turnAround = async (lon) => {
+    await t.step(lon, false, 40);
+    await t.stand();
+    t.values["ENG COMBUSTION:1"] = 0;
+    for (let i = 0; i < 3; i++) {
+      await t.step(lon, false, 0);
+    }
+    assert.equal(t.s.setupFlew(), false);
+  };
+  await turnAround(9);
+  // A circuit from 9° E, flown, back there.
+  const circuit = Object.assign({}, ROUTE, {
+    id: "c9",
+    points: [
+      { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+      { lat: 50, lon: 9.2, type: "ReportingPoint" },
+      { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+    ],
+  });
+  box.route = circuit;
+  t.values["ENG COMBUSTION:1"] = 1;
+  await t.step(9, false, 10);
+  await t.step(9, false, 40);
+  for (const lon of [9.01, 9.2, 9.4, 9.2]) {
+    await t.step(lon, true);
+  }
+  await turnAround(9);
+  assert.equal(t.s.tracker.blocks.takeoffs.length, 3);
+  // Begun at 9° E, not at EDBB's takeoff from the stand before.
+  const takeoffs = t.s.tracker.blocks.takeoffs;
+  assert.deepEqual(plain(t.s.setup.legFrom), [plain(takeoffs[2])]);
+  assert.equal(t.s.setup.flewFrom(circuit), true);
+  assert.equal(
+    t.s.setup.flewFrom(
+      Object.assign({}, ROUTE, {
+        points: [{ lat: 50, lon: 8, aerodrome: true }, circuit.points[0]],
+      }),
+    ),
+    false,
+  );
+});
+
+test("Sender: a route saved in the air after a takeoff from a stand on blocks, whose route was followed from its first leg, is followed from the leg the aircraft is on", async () => {
+  // EDBB to EDAA without a route: the newest, saved before the flight,
+  // starts at EDAA, where the aircraft takes off after a stand on blocks
+  // with the engine running.
+  const box = {
+    route: Object.assign({}, ROUTE, {
+      id: "bc",
+      savedAt: 1,
+      points: [
+        { lat: 50, lon: 7, aerodrome: true, type: "Aerodrome" },
+        { lat: 50, lon: 7.2, type: "ReportingPoint" },
+        { lat: 50, lon: 7.6, type: "ReportingPoint" },
+        { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+      ],
+    }),
+  };
+  const t = hotStand(box, 8);
+  await poll(t.s);
+  await t.step(8, false, 40);
+  for (const lon of [7.8, 7.5, 7.2]) {
+    await t.step(lon, true);
+  }
+  await t.step(7, false, 40);
+  await t.stand();
+  await t.step(7, false, 10);
+  await t.step(7.01, false, 40);
+  await t.step(7.05, true);
+  await settle();
+  for (const lon of [7.08, 7.1]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.equal(t.s.live.get().routeId, "bc");
+  assert.equal(t.s.live.get().legIndex, 1);
+  assert.equal(t.s.tracker.heldStart, false);
+  // Saved in flight, its second leg the one the aircraft is on.
+  t.clock.now += 60000;
+  box.route = Object.assign({}, ROUTE, {
+    id: "n",
+    savedAt: t.clock.now,
+    points: [
+      { lat: 50, lon: 6.5, aerodrome: true, type: "Aerodrome" },
+      { lat: 50, lon: 7, type: "ReportingPoint" },
+      { lat: 50, lon: 7.5, type: "ReportingPoint" },
+      { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+    ],
+  });
+  await t.step(7.3, true);
+  await settle();
+  for (const lon of [7.32, 7.34]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.live.get().routeId, "n");
+  assert.equal(t.s.live.get().legIndex, 2);
+  assert.doesNotMatch(t.s.tracker.note, /took off/);
 });
 
 test("Sender: a flight without a route after a stand on blocks with the engine running is named by the stand, from its takeoff on", async () => {

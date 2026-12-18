@@ -160,27 +160,45 @@ func (s *airportStore) readCache() {
 	}
 
 	a, err := readAirports(s.cache)
+	gaveUp := s.cacheRead(a, err)
 
-	s.mu.Lock()
-	if !s.read {
-		switch {
-		case err == nil || errors.Is(err, os.ErrNotExist):
-			s.read = true
-
-			if err == nil && len(a) > len(s.airports) {
-				s.airports = a
-			}
-		default:
-			s.failed++
-			s.read = s.failed >= cacheTries
-			s.retryAt = time.Now().Add(cacheRetry)
-		}
-	}
-	s.mu.Unlock()
-
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	switch {
+	case err == nil || errors.Is(err, os.ErrNotExist):
+	case gaveUp:
+		s.log.Printf("route: airports for the forms: %v; not read again after %d tries: "+
+			"the forms get MSFS's airports once it sends them", err, cacheTries)
+	default:
 		s.log.Printf("route: airports for the forms: %v", err)
 	}
+}
+
+// cacheRead takes the airports kept, a, read with err, see readCache,
+// unless the sim's list came first. It reports whether this failure was
+// the last read, which the log says, as the earlier ones' lines are the
+// same.
+func (s *airportStore) cacheRead(a []position.Airport, err error) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.read {
+		return false
+	}
+
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		s.read = true
+
+		if err == nil && len(a) > len(s.airports) {
+			s.airports = a
+		}
+
+		return false
+	}
+
+	s.failed++
+	s.read = s.failed >= cacheTries
+	s.retryAt = time.Now().Add(cacheRetry)
+
+	return s.read
 }
 
 // writeAirports writes a to path whole, see fileio.WriteMkdir, making
@@ -200,18 +218,28 @@ func writeAirports(path string, a []position.Airport) error {
 	return nil
 }
 
+// readAirports reads the airports kept at path. A file another program
+// has open, e.g. a virus scanner as Windows starts, is read again for
+// about a second, see fileio.WhileInUse, as settings.txt is: whether it
+// keeps the file from being opened or its bytes from being read.
 func readAirports(path string) ([]position.Airport, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("airports: %w", err)
-	}
+	var a []position.Airport
 
-	defer func() { _ = f.Close() }()
+	err := fileio.WhileInUse(func() error {
+		f, err := os.Open(path)
+		if err != nil {
+			return fmt.Errorf("airports: %w", err)
+		}
 
-	a, err := position.ReadAirports(f)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
+		defer func() { _ = f.Close() }()
 
-	return a, nil
+		a, err = position.ReadAirports(f)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+
+		return nil
+	})
+
+	return a, err
 }

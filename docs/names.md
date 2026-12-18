@@ -572,11 +572,13 @@ connection or no answer within 30 seconds, or a download not done within
 Wi-Fi's sign-in page, it tries again after an hour, twice as long each
 time again, up to a day; a connection refused at once, as offline, is an
 error as above. After a download that can't be written, e.g. to a full
-disk, it tries again after an hour. A country GeoNames has no list of,
-or one that can't be used, e.g. larger than 128 MiB or a zip without the
-country's places, is asked for again a day later, also for the same
-route; that is noted while SkyDemonConnect runs only, so after a restart
-it is asked for again.
+disk, it tries again after an hour. After one that another program, e.g.
+a virus scanner, held for more than a second as it was read, it tries
+again after 5 minutes, twice as long each time again, up to a day. A
+country GeoNames has no list of, or one that can't be used, e.g. larger
+than 128 MiB or a zip without the country's places, is asked for again a
+day later, also for the same route; that is noted while SkyDemonConnect
+runs only, so after a restart it is asked for again.
 
 The lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\geonames`, one file
 for each country, e.g. `AT.bin.gz`, and fetched again after 28 days; until

@@ -6,6 +6,8 @@ import (
 	"log"
 	"sync/atomic"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // Pace is how an update of the plugin that waits for MSFS to close looks
@@ -252,15 +254,15 @@ func ReadToken(
 
 	switch {
 	case err != nil && from != "":
-		l.Printf("route: %v; the token kept in %s is used", err, from)
+		l.Printf("route: %s; the token kept in %s is used", prose.OneLineErr(err), from)
 
 		return token, nil
 	case errors.Is(err, ErrExposedLink):
 		// The install's refusal tells of it, see logResult.
-		l.Printf("route: %v; a new token is used", err)
+		l.Printf("route: %s; a new token is used", prose.OneLineErr(err))
 	case err != nil:
-		l.Printf("route: %v; a new token is used, which the plugin MSFS runs now, if any, "+
-			"refuses until MSFS restarts with the plugin updated", err)
+		l.Printf("route: %s; a new token is used, which the plugin MSFS runs now, if any, "+
+			"refuses until MSFS restarts with the plugin updated", prose.OneLineErr(err))
 	case from != "":
 		l.Printf("route: MSFS plugin's token kept from %s", from)
 	case len(dirs) > 0:

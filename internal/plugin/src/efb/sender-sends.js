@@ -42,9 +42,7 @@
 
       this.decided(route, "offered");
       this.waiting = { first, start: true, notify: true };
-      this.say(
-        "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
-      );
+      this.say(OFFERED_TEXT);
       return this.notifyOffer(route);
     }
 
@@ -864,7 +862,7 @@
      * @param {string} avionics
      */
     notifyArrival(text, avionics) {
-      const line = text.split("\n").find((l) => l.startsWith("Arrival "));
+      const line = text.split("\n").find((l) => l.startsWith(ARRIVAL_HEAD));
       if (!line || line === this.arrivalSaid) {
         return;
       }

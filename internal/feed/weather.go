@@ -74,18 +74,18 @@ type weather struct {
 }
 
 // WeatherSet is the set of the sim's METARs kept, while they are sent, see
-// SetMETARs, and so wanted: while GDL90 is, over UDP, and the sim runs a
-// flight; 0 while not. It is 1 and more, one more with each session with
-// the sim that ends or begins, see SetConnected, which drops those kept,
-// so that the EFB app, whose answers tell it, hands them over anew, also
-// where the session's flight has the number of the one before. A new
-// flight in a session drops them too, which the EFB app tells by the
-// sim's flight, see SimFlight.
+// SetMETARs, and so wanted: while GDL90 is, over UDP, to a target, see
+// GDL90Targets, and the sim runs a flight; 0 while not. It is 1 and more,
+// one more with each session with the sim that ends or begins, see
+// SetConnected, which drops those kept, so that the EFB app, whose
+// answers tell it, hands them over anew, also where the session's flight
+// has the number of the one before. A new flight in a session drops them
+// too, which the EFB app tells by the sim's flight, see SimFlight.
 func (f *Feed) WeatherSet() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if f.out.UDP == nil || !f.gdl90 || f.SimFlight() == 0 {
+	if f.out.UDP == nil || !f.gdl90 || len(GDL90Targets(f.targets)) == 0 || f.SimFlight() == 0 {
 		return 0
 	}
 
@@ -313,16 +313,17 @@ func (w *weather) stationsLine(metars []heldMETAR) string {
 	return line
 }
 
-// foundCount is, in the notes of the EFB app's lookups, how many airports
+// FoundCount is, in the notes of the EFB app's lookups, how many airports
 // its search found, which notesLine leaves out of the comparison, e.g.
-// ", of 42 found within 50 NM".
-var foundCount = regexp.MustCompile(`, of \d+ found within \d+ NM`)
+// ", of 42 found within 50 NM": the EFB app's FOUND_COUNT, as
+// contract_internal_test.go checks.
+var FoundCount = regexp.MustCompile(`, of \d+ found within \d+ NM`)
 
 // notesLine is the log's line of notes, how the EFB app's lookups of the
 // METARs went, see weatherpost.NotesParam, e.g. "gdl90: weather:
 // lookups: nearby, nearest first: EDDP EDAC's METAR, EDAQ none; stopped
 // after 30 lookups, of 42 found within 50 NM": "" for none, or while it
-// is the one told last but for the count found, see foundCount, which
+// is the one told last but for the count found, see FoundCount, which
 // changes as the aircraft flies, nearly with each hand-over, and is told
 // only with another change.
 func (w *weather) notesLine(notes string) string {
@@ -330,7 +331,7 @@ func (w *weather) notesLine(notes string) string {
 		return ""
 	}
 
-	noted := foundCount.ReplaceAllString(notes, "")
+	noted := FoundCount.ReplaceAllString(notes, "")
 	if noted == w.noted {
 		return ""
 	}

@@ -35,12 +35,19 @@ const (
 
 var errBadKey = errors.New("not an API key: one line of letters, digits and punctuation")
 
+// openAIPEnvKey is the openAIP API key in the environment variable,
+// trimmed: "" for none, also for one of only spaces, e.g. one "cleared"
+// by setx, so that the key file is used then.
+func openAIPEnvKey(getenv func(string) string) string {
+	return strings.TrimSpace(getenv(openAIPKeyEnv))
+}
+
 // openAIPKey is the openAIP API key, from the environment variable, else
 // from the first line of the file in dir that isn't blank, and where it
 // came from; "" for none. A file
 // that can't be read, or doesn't hold a key, is an error.
 func openAIPKey(dir string, getenv func(string) string) (string, string, error) {
-	if key := strings.TrimSpace(getenv(openAIPKeyEnv)); key != "" {
+	if key := openAIPEnvKey(getenv); key != "" {
 		if !validKey(key) {
 			return "", openAIPKeyEnv, errBadKey
 		}
@@ -201,7 +208,8 @@ func openAIPRefused(key string) *notice.Notice {
 func openAIPBadKey(from string) *notice.Notice {
 	fix := "Check the key in Settings… in the tray menu."
 	if from == openAIPKeyEnv {
-		fix = "Fix or remove the variable, which goes before the key in Settings…."
+		fix = "Fix or remove the variable: it goes before the key in Settings… in the " +
+			"tray menu."
 	}
 
 	return notice.RunWarning(openAIPNotice, "The openAIP key in "+from+" isn't an API key: the "+

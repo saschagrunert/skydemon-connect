@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -122,4 +123,43 @@ func TestAppRecordHeldForAMoment(t *testing.T) {
 	if last, ok := p.last(dir, logger); !ok || last != seen || buf.String() != "" {
 		t.Errorf("seen: %+v, log %q", last, buf.String())
 	}
+}
+
+// A file that can't be read is logged by its record's texts while
+// another goroutine notes a change, without a race: the log doesn't read
+// what is noted.
+func TestAppRecordUnreadLogged(t *testing.T) {
+	t.Parallel()
+
+	// A file where the folder should be: the record can't be read.
+	dir := filepath.Join(t.TempDir(), "file")
+
+	err := os.WriteFile(dir, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, _ := testutil.Logger()
+
+	var (
+		r  appRecord[seenRecord]
+		wg sync.WaitGroup
+	)
+
+	wg.Go(func() {
+		for i := range 200 {
+			r.change(dir, l, func(v *seenRecord) bool {
+				v.Sent = append(v.Sent, sentRoute{Opened: int64(i)})
+
+				return true
+			})
+		}
+	})
+	wg.Go(func() {
+		for range 200 {
+			r.unread.Changed("")
+			r.readIn(dir, l)
+		}
+	})
+	wg.Wait()
 }

@@ -110,6 +110,7 @@ func (airframesRecord) about() recordAbout {
 		name: AirframesFile,
 		unread: "simbrief: the SimBrief airframes can't be read now, those noted are kept " +
 			"until they can: %v",
+		again:  "simbrief: the SimBrief airframes can be read again, with those noted meanwhile",
 		anew:   "simbrief: %s can't be read, so the SimBrief airframes are noted anew: %v",
 		failed: "simbrief: couldn't note the SimBrief airframe: %v",
 	}

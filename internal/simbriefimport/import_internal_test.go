@@ -1426,7 +1426,8 @@ func TestSimBriefImportForTrayBoxed(t *testing.T) {
 }
 
 // A write denied in SkyDemon's Routes folder in Documents, as
-// Controlled folder access does, says how to allow the app.
+// Controlled folder access does, says how to allow the app, without the
+// error, which would cut that off in a balloon.
 func TestSimBriefImportBlocked(t *testing.T) {
 	t.Parallel()
 
@@ -1442,8 +1443,7 @@ func TestSimBriefImportBlocked(t *testing.T) {
 	testutil.ReadOnly(t, routes)
 
 	text, isErr := s.now(t.Context())
-	if !isErr || !strings.HasPrefix(text, "Couldn't save the plan to SkyDemon's Routes folder: ") ||
-		!strings.HasSuffix(text, "."+userfolders.BlockedHint) {
+	if !isErr || text != saveFailedText+"."+userfolders.BlockedHint {
 		t.Errorf("%q", text)
 	}
 }

@@ -239,7 +239,7 @@
         this.countedRoutes.clear();
         this.decide(route, "here");
         if (route && !this.counts(route)) {
-          this.sayNotSent(route);
+          this.notOffered(route);
           if (flown) {
             this.keptFlown = {
               id: route.id,
@@ -540,12 +540,14 @@
       // CockpitSetup.airport: by the route plugin where it loads the
       // routes. Without an answer's route only before any came in this
       // flight: one for a moment, e.g. as SkyDemonConnect reads the
-      // route anew, isn't the flight's.
+      // route anew, isn't the flight's. So does it in a turnaround where
+      // the flight flown began, e.g. after a circuit: the route counts,
+      // but no turnaround sets it up again, see CockpitSetup.flewFrom.
       if (
         !avionics &&
         !settling &&
         (route
-          ? !this.counts(route)
+          ? !this.counts(route) || this.setup.flewFrom(route)
           : this.noneHere && noneKind(this.reason) === "none")
       ) {
         this.setUpAirport(this.noRouteWhy(route));
@@ -574,12 +576,19 @@
         this.canSend.set(false);
         this.sent.set(false);
         // No route for this flight, see countRoute: said, as the MFD
-        // says it; none at all, why, as without a route plugin.
+        // says it; at its start, that the aircraft has flown since, e.g.
+        // landed there, as without a route plugin, not that it starts
+        // 0.0 NM away: before the aircraft has flown, it counts there.
+        // None at all: why, as without a route plugin.
         this.status.set(
           !route
             ? noRouteYetText(reason)
             : !this.counts(route)
-              ? noRouteText(route, this.nameOf(route), this.elsewhereFrom)
+              ? !this.elsewhereFrom && nearStart(route)
+                ? "No route for this flight: your newest, " +
+                  this.nameOf(route) +
+                  ", starts here, but you have flown since"
+                : noRouteText(route, this.nameOf(route), this.elsewhereFrom)
               : "The " + avionics + " loads SkyDemon's routes in this aircraft",
         );
         return;
@@ -703,6 +712,7 @@
       }
       this.liftPending = true;
       this.liftedAt = Date.now();
+      this.setup.nextFlight();
       if (
         this.failing === null &&
         !this.unreadable &&
@@ -717,13 +727,17 @@
      * Decides anew which route counts, see decide, for the next flight,
      * which took off after a long stand on blocks with the engines
      * running, see heldTurnaround: as in a turnaround, the newest route,
-     * route, null for none, only where it starts where the aircraft
-     * lifted off, or was saved since, else none, said so; the route
-     * flown no longer shown.
+     * route, null for none, only where it starts where the aircraft took
+     * off from the stand, see Blocks.flightTakeoff, not where it lifted
+     * off since, or was saved since, else none, said so and its offer
+     * taken back, see notOffered; the route flown no longer shown. One
+     * that counts there but was never sent, e.g. one that waited for its
+     * start, is offered with a notification, as one saved during the
+     * flight, where no route plugin loads the routes.
      * Never a set-up, as it is in the air. A flight without a route is
      * named by the stand, the airport of the landing before, where the
      * flight before was one without a route too, else by the airport
-     * where the aircraft lifted off, see decide.
+     * where the aircraft took off from the stand, see decide.
      * @param {ServerRoute | null} route
      */
     decideLifted(route) {
@@ -737,8 +751,8 @@
       // saved since and decided only now, or one decided only once the
       // aircraft flew on, past its first point, is picked as any new in
       // the air, see Tracker.follow.
-      const takeoffs = this.tracker.blocks.takeoffs;
-      const liftOff = takeoffs[takeoffs.length - 1];
+      const blocks = this.tracker.blocks;
+      const liftOff = blocks.takeoffs[blocks.flightTakeoff];
       const here = positionKnown() ? planePosition() : null;
       const away =
         !liftOff ||
@@ -757,7 +771,28 @@
             : "no route for it"),
       );
       if (route && !this.counts(route)) {
-        this.sayNotSent(route);
+        this.notOffered(route);
+      } else if (
+        route &&
+        !this.avionics &&
+        route.id === this.lastId &&
+        this.sentId !== route.id &&
+        !(this.pending && this.pending.id === route.id)
+      ) {
+        // Counts from where the aircraft took off, but never sent, e.g.
+        // one that waited for its start: offered as one saved during the
+        // flight, with one notification, not taken as new by update. One
+        // that isn't the last taken in yet is offered there. One saved
+        // again since the takeoff, unchanged, counts as one saved during
+        // the flight, see decide, and is said to be one.
+        this.withdraw();
+        this.waiting = { first: false, start: false, notify: true };
+        this.say(
+          this.savedSinceLift(route)
+            ? OFFERED_TEXT
+            : "Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan",
+        );
+        this.notifyOffer(route);
       }
       // Named by the stand at once, not by the search decide started.
       if (!this.counts(route) && stand !== null) {
@@ -768,12 +803,34 @@
     }
 
     /**
+     * Says that route, the newest, is no route for this flight, see
+     * sayNotSent, as decided in a turnaround or after a takeoff from a
+     * long stand on blocks, see decideLifted and pollOnce, and takes back
+     * its offer: its notification to tap Send to avionics, and its wait,
+     * see offer, as update does for a route decided so later. Not a wait
+     * of one saved before the flight, which is offered once saved again,
+     * see recheck.
+     * @param {ServerRoute} route
+     */
+    notOffered(route) {
+      this.withdraw();
+      if (this.waiting && !this.waiting.savedBefore) {
+        this.waiting = null;
+      }
+      this.sayNotSent(route);
+    }
+
+    /**
      * Why the cockpit set-up sets up the airport where the aircraft
-     * stands, as no route counts, route the newest, null for none: for
-     * its lines, see CockpitSetup.airport.
+     * stands, as no route counts, route the newest, null for none, or as
+     * the one that counts starts where the flight flown began, see
+     * CockpitSetup.flewFrom: for its lines, see CockpitSetup.airport.
      * @param {ServerRoute | null} route
      */
     noRouteWhy(route) {
+      if (route && this.counts(route) && this.setup.flewFrom(route)) {
+        return "your newest route starts where the aircraft took off";
+      }
       if (route) {
         return (
           "your newest route starts " +
@@ -812,7 +869,7 @@
         const head = answer.setupDone.split("\n")[0];
         if (
           !this.setupDone ||
-          (head.startsWith("Cockpit set again") &&
+          (head.startsWith(SET_AGAIN_HEAD) &&
             head !== this.setupDone.split("\n")[0])
         ) {
           this.setupDoneAt = zuluNow();

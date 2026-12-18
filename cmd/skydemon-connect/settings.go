@@ -340,7 +340,9 @@ func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 
 	path := filepath.Join(s.dir, settingsfile.Name)
 
-	text, err := userfolders.ReadAppFileAtMost(path, maxSettingsFile)
+	// Read as readSettings does: the file may be held for a moment right
+	// after a write, e.g. by a virus scanner, even by this OK's own write.
+	text, err := userfolders.ReadAppFileWhileInUse(path, maxSettingsFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

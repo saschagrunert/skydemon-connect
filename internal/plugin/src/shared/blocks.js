@@ -333,8 +333,9 @@
           }
         } else if (gs > MOVING_KT || t.onBlocks === null) {
           // Only a stop for taxiing, unless the next takeoff tells that a
-          // long one was a turnaround: off blocks is then the last time
-          // the aircraft moved off.
+          // long one was a turnaround: off blocks is then when the
+          // aircraft moved off after the last such stand, see turnaround,
+          // not after a shorter stop since, e.g. a run-up.
           if (this.turnaround(zulu, running)) {
             this.nextOffBlocks = zulu;
           }

@@ -112,9 +112,10 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
   folders, keeps it current over a run, an update waiting for MSFS to
   close, and holds its sources.
 - `internal/position`: the aircraft state from the sim to the outputs.
-- `internal/prose`: cuts text to a size, at a character, and makes an
-  error a sentence, for the names, boxes, balloons and fixed fields of
-  the outputs.
+- `internal/prose`: cuts text to a size, at a character, makes an error
+  a sentence or a log entry's one line, and sets a number's thousands
+  apart, for the names, boxes, balloons, logs and fixed fields of the
+  outputs.
 - `internal/report`: logs errors that repeat once.
 - `internal/route`: the route as the plugins take it, SkyDemon's types
   of its points, and the cap on the countries the namers fetch for one.
@@ -478,11 +479,11 @@ run can upload or replace the run's artifacts. Each job of the release
 gives the SHA-256 of what it made as an output, which no other job can
 set, and the jobs after it check the artifacts against it, up to the
 files published. The `run-exe` job extracts the zip on Windows and starts
-its exe with `-console -demo -quiet -udp 127.0.0.1:<port>`, then in the
-tray with `-demo -udp 127.0.0.1:<port>`, which must each send `XGPS` to
-that port, the tray's without a panic in its log nor a crash log kept
-(`TestRealExe`), as `ci`'s `make-windows` job does with the exe it
-builds; `make verify-version` checks that the exe's
+its exe with `-console -demo -quiet -no-simbrief-auto -udp 127.0.0.1:<port>`,
+then in the tray with `-demo -no-simbrief-auto -udp 127.0.0.1:<port>`,
+which must each send `XGPS` to that port, the tray's without a panic in
+its log nor a crash log kept (`TestRealExe`), as `ci`'s `make-windows`
+job does with the exe it builds; `make verify-version` checks that the exe's
 `LDFLAGS` set the version, and the zip's exe must hold it.
 
 The dry run builds the commit, named as `ci`'s bundle names it, and runs

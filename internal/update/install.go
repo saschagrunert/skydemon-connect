@@ -5,6 +5,8 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // HandOff is the log of a copy that installs an update: closed, by Shut,
@@ -146,7 +148,7 @@ func (in *Installer) swapIn(s *Staged, j *Journal, restart bool, h *HandOff) {
 func (in *Installer) watchFailed(s *Staged, j *Journal, err error, restart bool, h *HandOff) {
 	if errors.Is(err, ErrConfirmedLate) {
 		// It stays, but doesn't run: started anew, as it was.
-		h.Again().Printf("update: %s %v", s.Version, err)
+		h.Again().Printf("update: %s %s", s.Version, prose.OneLineErr(err))
 
 		if restart {
 			in.StartAgain(h)
@@ -163,8 +165,8 @@ func (in *Installer) watchFailed(s *Staged, j *Journal, err error, restart bool,
 	// the files either: a copy may run that does.
 	held := in.Retake()
 	if held != nil {
-		h.Again().Printf("update: %s %v; not undone here, as %v: the copy running settles it, "+
-			"or the next start", s.Version, err, held)
+		h.Again().Printf("update: %s %s; not undone here, as %v: the copy running settles it, "+
+			"or the next start", s.Version, prose.OneLineErr(err), held)
 
 		return
 	}
@@ -175,12 +177,12 @@ func (in *Installer) watchFailed(s *Staged, j *Journal, err error, restart bool,
 	switch {
 	case errors.Is(restoreErr, ErrConfirmed):
 		// Confirmed after all, as the watch gave up: nothing put back.
-		h.Again().Printf("update: %s stays, as %v", s.Version, restoreErr)
+		h.Again().Printf("update: %s stays, as %s", s.Version, prose.OneLineErr(restoreErr))
 	case j.State == Restoring:
-		h.Again().Printf("update: %s not all back yet, as %s %v; the next start puts back the "+
-			"rest", in.Self, s.Version, err)
+		h.Again().Printf("update: %s not all back yet, as %s %s; the next start puts back the "+
+			"rest", in.Self, s.Version, prose.OneLineErr(err))
 	default:
-		h.Again().Printf("update: %s back, as %s %v", in.Self, s.Version, err)
+		h.Again().Printf("update: %s back, as %s %s", in.Self, s.Version, prose.OneLineErr(err))
 	}
 
 	if restart {
@@ -198,11 +200,11 @@ func (in *Installer) swapFailed(s *Staged, j *Journal, err error) {
 	switch {
 	case j.State == Restoring:
 		in.Log.Printf("update: couldn't swap in %s, and the files of %s aren't all back yet; "+
-			"the next start puts back the rest: %v", s.Version, in.Self, err)
+			"the next start puts back the rest: %s", s.Version, in.Self, prose.OneLineErr(err))
 
 		return
 	case j.State != Failed:
-		in.Log.Printf("update: %s waits: %v", s.Version, err)
+		in.Log.Printf("update: %s waits: %s", s.Version, prose.OneLineErr(err))
 
 		return
 	}
@@ -217,7 +219,8 @@ func (in *Installer) swapFailed(s *Staged, j *Journal, err error) {
 		what = s.Version.String() + " not installed, as its files changed since they were checked"
 	}
 
-	in.Log.Printf("update: %s, so %s stays, and %s %s: %v", what, in.Self, s.Version, why, err)
+	in.Log.Printf("update: %s, so %s stays, and %s %s: %s", what, in.Self, s.Version, why,
+		prose.OneLineErr(err))
 }
 
 // watch starts the new version with args and waits until it confirmed
