@@ -204,6 +204,13 @@ test("Sender: the departure's frequencies its set-up looked up go to SkyDemonCon
   assert.doesNotMatch(s.routeUrl(), /&freqs=/);
 });
 
+test("Sender: the route decided on in a flight goes to SkyDemonConnect, as the one it holds", () => {
+  const { s } = sender();
+  assert.doesNotMatch(s.routeUrl(), /&holds=/);
+  s.decidedFor = "a/1";
+  assert.equal(new URL(s.routeUrl()).searchParams.get("holds"), "a/1");
+});
+
 test("Sender: the tracker knows the route's points as the page and the avionics name them", () => {
   const { s, old } = sender();
   const route = Object.assign({}, old, {
@@ -1406,6 +1413,30 @@ test("Sender: the notification to tap Send to avionics goes with the button, and
   await poll(s);
   assert.deepEqual(live, []);
   assert.equal(notes.filter((n) => n.startsWith("New SkyDemon")).length, 3);
+});
+
+test("Sender: the notification to tap Send to avionics goes with an answer that can't be read, and comes back with one that can", async () => {
+  const box = { route: ROUTE };
+  const { s, notes, live, values } = routeSender(box);
+  values["SIM ON GROUND"] = 0;
+  await poll(s);
+  assert.equal(live.length, 1);
+  // 200 without JSON.
+  box.fetch = () => Promise.resolve(response(200));
+  await poll(s);
+  assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
+  assert.equal(s.canSend.get(), false);
+  assert.deepEqual(live, []);
+  await poll(s);
+  assert.deepEqual(live, []);
+  // Readable again, the same route: offered again, once.
+  delete box.fetch;
+  await poll(s);
+  await poll(s);
+  assert.equal(s.status.get(), OFFERED);
+  assert.equal(s.canSend.get(), true);
+  assert.equal(live.length, 1);
+  assert.equal(notes.filter((n) => n.startsWith("New SkyDemon")).length, 2);
 });
 
 test("Sender: a new route's notification that fails is logged, not left unhandled", async () => {

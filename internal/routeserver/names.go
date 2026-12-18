@@ -333,7 +333,10 @@ func (s *Server) namesLocked(id string) []route.Name {
 }
 
 // firstNames are the names of a route's points of lists, the namers',
-// each point's of the first list that names it, see namesLocked.
+// each point's of the first list that names it, see namesLocked, with
+// the sim's fix and the first code of any list: e.g. a reporting point
+// openAIP names without a code that is the sim's waypoint VPBRT goes by
+// VPBRT on the forms.
 func firstNames(lists [][]route.Name) []route.Name {
 	var names []route.Name
 
@@ -356,6 +359,11 @@ func firstNames(lists [][]route.Name) []route.Name {
 			}
 
 			names[i].Fix = fix.Fix
+
+			// Besides openAIP's, only the sim's names have a code.
+			if names[i].Code == "" {
+				names[i].Code = name.Code
+			}
 		}
 	}
 

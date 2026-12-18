@@ -116,3 +116,15 @@ func Resolved[L ~[]netip.AddrPort](
 
 	return got
 }
+
+// maxReasonLine is how many characters one line of the MFD shows.
+const maxReasonLine = 75
+
+// ReasonLine is the length of the line the route plugins show of reason,
+// why there is no route, after "SkyDemonConnect: ", and whether it fits
+// one line of the MFD.
+func ReasonLine(reason string) (int, bool) {
+	n := len("SkyDemonConnect: " + reason)
+
+	return n, n <= maxReasonLine
+}

@@ -107,6 +107,8 @@ func (h *Held) writeOnce(name string, data []byte, still func() error) error {
 		return err
 	}
 
+	h.sweep(name)
+
 	tmp, err := h.temp(name, data)
 
 	moved := still()
@@ -132,6 +134,8 @@ func (h *Held) writeNew(name string, data []byte, still func() error) error {
 	if err != nil {
 		return err
 	}
+
+	h.sweep(name)
 
 	tmp, err := h.temp(name, data)
 	if tmp != "" {
@@ -184,6 +188,18 @@ func (h *Held) temp(name string, data []byte) (string, error) {
 	}
 
 	return "", fmt.Errorf("new file for %s: %w", name, fs.ErrExist)
+}
+
+// sweep removes the new files of the folder's writes left over of name,
+// e.g. by a crash between a write and its rename, see sweeper: listed,
+// looked at and removed through the folder held, never by path.
+func (h *Held) sweep(name string) {
+	dir, _ := filepath.Split(filepath.Join(h.path, name))
+	open := func() (*os.File, error) { return h.root.Open(".") }
+
+	for _, tmp := range leftovers.take(dir, name, open, h.root.Lstat) {
+		_ = h.root.Remove(tmp)
+	}
 }
 
 // remove removes the file of name in the folder; once released, by path,

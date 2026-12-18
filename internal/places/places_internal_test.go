@@ -41,14 +41,12 @@ func testOrigin() Origin {
 func written(tb testing.TB, list []Place) []byte {
 	tb.Helper()
 
-	var b bytes.Buffer
-
-	err := Write(&b, testOrigin(), list)
+	gz, _, err := Encode(testOrigin(), list)
 	if err != nil {
 		tb.Fatal(err)
 	}
 
-	return b.Bytes()
+	return gz
 }
 
 // loaded is the places of list, written and read back.
@@ -94,8 +92,8 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
-// Places that couldn't be read back aren't written.
-func TestWriteRefuses(t *testing.T) {
+// Places that couldn't be read back aren't encoded.
+func TestEncodeRefuses(t *testing.T) {
 	t.Parallel()
 
 	long := string(bytes.Repeat([]byte("a"), maxText+1))
@@ -111,7 +109,7 @@ func TestWriteRefuses(t *testing.T) {
 		{{Name: "Dreiland", Lat: 50, Lon: 8, Country: "ATX", Kind: KindPlace}},
 		{{Name: "Andersort", Lat: 50, Lon: 8, Country: "AT", Kind: kinds}},
 	} {
-		err := Write(&bytes.Buffer{}, testOrigin(), list)
+		_, _, err := Encode(testOrigin(), list)
 		if !errors.Is(err, errBad) {
 			t.Errorf("%+v: %v", list, err)
 		}
@@ -122,7 +120,7 @@ func TestWriteRefuses(t *testing.T) {
 		{Source: "s", Date: "\xff", SHA256: "s"},
 		{Source: "s", Date: "d", SHA256: long},
 	} {
-		err := Write(&bytes.Buffer{}, origin, nil)
+		_, _, err := Encode(origin, nil)
 		if !errors.Is(err, errBad) {
 			t.Errorf("origin %q: %v", origin, err)
 		}
@@ -385,7 +383,7 @@ func TestWithinNearestAll(t *testing.T) {
 	}
 }
 
-// Of gives the places as Load of their file would, or the error Write
+// Of gives the places as Load of their file would, or the error Encode
 // would.
 func TestOf(t *testing.T) {
 	t.Parallel()
@@ -408,8 +406,8 @@ func TestOf(t *testing.T) {
 	}
 }
 
-// Encode gives the file Write writes, byte for byte, and the places Of
-// gives, or the error both would.
+// Encode gives the same file each time, byte for byte, and the places Of
+// gives, which the file reads back as, or the error both would.
 func TestEncode(t *testing.T) {
 	t.Parallel()
 
@@ -418,18 +416,23 @@ func TestEncode(t *testing.T) {
 		place("Ohneland", -12.5, 130.25),
 	}
 
-	gz, p, err := Encode(testOrigin(), list)
+	zipped, p, err := Encode(testOrigin(), list)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !bytes.Equal(gz, written(t, list)) {
-		t.Error("not the file Write writes")
+	if !bytes.Equal(zipped, written(t, list)) {
+		t.Error("not the same file again")
 	}
 
 	want, err := Of(testOrigin(), list)
 	if err != nil || !reflect.DeepEqual(p, want) {
 		t.Errorf("%+v, want %+v, %v", p, want, err)
+	}
+
+	read, err := decode(zipped)
+	if err != nil || !reflect.DeepEqual(read, want) {
+		t.Errorf("read back %+v, want %+v, %v", read, want, err)
 	}
 
 	_, _, err = Encode(testOrigin(), []Place{place("", 50, 8)})

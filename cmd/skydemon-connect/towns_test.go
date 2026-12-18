@@ -40,9 +40,7 @@ func metresEast(lat, m float64) float64 {
 func writePlaces(t *testing.T, list []places.Place) string {
 	t.Helper()
 
-	var b bytes.Buffer
-
-	err := places.Write(&b, places.Origin{
+	zipped, _, err := places.Encode(places.Origin{
 		Source: "GeoNames test", Date: "2026-11-29", SHA256: "0123456789abcdef",
 	}, list)
 	if err != nil {
@@ -51,7 +49,7 @@ func writePlaces(t *testing.T, list []places.Place) string {
 
 	path := filepath.Join(t.TempDir(), placesFile)
 
-	err = os.WriteFile(path, b.Bytes(), 0o600)
+	err = os.WriteFile(path, zipped, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}

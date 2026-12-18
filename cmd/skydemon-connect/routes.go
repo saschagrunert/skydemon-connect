@@ -392,19 +392,19 @@ func runRoutesWith(
 // can't be found, as Windows doesn't say where the Documents folder is,
 // which holds it, so that no route is served; noDocumentsLine is the
 // tray menu's line of it, and noDocumentsReason what the route plugin
-// and the EFB app say of it, after "SkyDemonConnect: ".
+// and the EFB app say of it, after "SkyDemonConnect: ", in one line of
+// the MFD as routeserver's reasons.
 const (
 	noDocumentsLine = "SkyDemon routes aren't served: no Documents folder"
 
 	noRoutesFolderText = "SkyDemon routes aren't served: Windows doesn't tell " +
 		"SkyDemonConnect where your Documents folder is, which holds SkyDemon's Routes " +
-		"folder. Set the Routes folder in Settings… in the tray menu."
-	noDocumentsReason = "no Documents folder, which holds SkyDemon's Routes folder: set the " +
-		"Routes folder in its tray's Settings"
+		"folder. Set the Routes folder in Settings… in the tray menu, then restart " +
+		"SkyDemonConnect."
+	noDocumentsReason = "no Documents folder: set the Routes folder, then restart"
 	// noRouteGivenReason is why the plugins get no route with -no-route
 	// on the command line, which the Settings can't turn on.
-	noRouteGivenReason = "SkyDemon routes are off: it was started with -no-route, which " +
-		"turns them off whatever its Settings say"
+	noRouteGivenReason = "SkyDemon routes are off: it was started with -no-route"
 )
 
 // tokenFailedText is what the tray tells once the plugin's token couldn't

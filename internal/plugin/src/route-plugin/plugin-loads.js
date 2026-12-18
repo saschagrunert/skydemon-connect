@@ -39,12 +39,13 @@
      * again, loading it then without asking if confirmed, chosen with
      * LOAD; after that, saving it in SkyDemon again, even unchanged,
      * tries anew. A route replaced meanwhile by a newer one is only said
-     * to have failed.
+     * to have failed. why is why, for SkyDemonConnect's log, see pollUrl.
      * @param {ServerRoute} route
      * @param {string} text
      * @param {boolean} [confirmed]
+     * @param {string} [why]
      */
-    failed(route, text, confirmed) {
+    failed(route, text, confirmed, why) {
       // Loaded again, it sets up the cockpit only as loaded by itself at
       // its start once more, also where it waits for the avionics'
       // power.
@@ -62,7 +63,10 @@
         return;
       }
       // The EFB app may send it meanwhile: see pollUrl.
-      this.failedSave = Object.assign(saveOf(route), { loadFailed: true });
+      this.failedSave = Object.assign(saveOf(route), {
+        loadFailed: true,
+        why: why || "",
+      });
       message(text + ": save it again", true);
     }
 
@@ -95,10 +99,12 @@
         }
         if (ok !== true && typeof ok !== "number") {
           this.leftBy(route, load.left);
+          const why = this.avionics.name + " refused it";
           this.failed(
             route,
-            load.name + " not loaded (" + this.avionics.name + " refused it)",
+            load.name + " not loaded (" + why + ")",
             !unasked,
+            why,
           );
           return;
         }
@@ -112,20 +118,23 @@
         }
         // Saving it again doesn't help.
         if (e && e.tooMany) {
-          this.failedSave = saveOf(route);
+          this.failedSave = Object.assign(saveOf(route), { tooMany: true });
           message(
             load.name + " has too many points for the " + this.avionics.name,
             true,
           );
           return;
         }
+        const why = pilotText(
+          e,
+          this.avionics.name + " error",
+          "MSFS didn't answer",
+        );
         this.failed(
           route,
-          load.name +
-            " not loaded (" +
-            pilotText(e, this.avionics.name + " error", "MSFS didn't answer") +
-            ")",
+          load.name + " not loaded (" + why + ")",
           !unasked,
+          why,
         );
         if (e && e.stack) {
           console.error(e.stack);
@@ -178,6 +187,7 @@
           route,
           load.name + " not loaded (no flight plan)",
           !load.unasked,
+          "no flight plan",
         );
         return null;
       }

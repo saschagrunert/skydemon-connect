@@ -443,6 +443,66 @@ func TestWriterFileWaypoints(t *testing.T) {
 	}
 }
 
+// A file of several routes written with a whole list of airports, which
+// holds the later routes' aerodromes as points too, is kept for a short
+// list, as the first route's alone is: at a restart before the airports
+// come, the later routes' aerodromes stay.
+func TestWriterFileWaypointsKeptForShortList(t *testing.T) {
+	t.Parallel()
+
+	dir := fplDir(t)
+	path := waypointsOf(dir)
+
+	// Routes whose landings aren't in the list of airports, as a glider
+	// site isn't: points of the file with the whole list.
+	file := func() []*route.Route {
+		next := nextRoute()
+		next.Points = append(next.Points, route.Point{
+			Lat: 52.35, Lon: 12.05, Aerodrome: true, Type: "Aerodrome",
+			Name: "Kranich Glider Site", Ident: "KRANI",
+		})
+
+		third := &route.Route{ID: "third", Name: "Third", Points: []route.Point{
+			{Lat: 51.4239, Lon: 12.2364, Aerodrome: true, Type: "Aerodrome"},
+			{Lat: 52.45, Lon: 12.15, Type: "ReportingPoint", Name: "WHISKEY (EDOQ)", Ident: "W"},
+			{
+				Lat: 52.55, Lon: 12.25, Aerodrome: true, Type: "Aerodrome",
+				Name: "Storch Glider Site", Ident: "STORC",
+			},
+		}}
+
+		return []*route.Route{named(), next, third}
+	}
+
+	w := gtn.New(dir, testutil.Log(t))
+	w.SetAirports(wholeList())
+
+	routes := file()
+	w.SetFileRoute(routes[0], true, routes)
+	w.Close()
+
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(b), "SDC KRANICH GLIDER SITE") ||
+		!strings.Contains(string(b), "SDC STORCH GLIDER SITE") {
+		t.Fatalf("whole list: %q, %v", b, err)
+	}
+
+	l, out := testutil.Logger()
+
+	again := gtn.New(dir, l)
+	defer again.Close()
+
+	again.SetAirports(simAirports())
+
+	routes = file()
+	again.SetFileRoute(routes[0], true, routes)
+
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, b) ||
+		!strings.Contains(out.String(), "and the 2 other routes of its file kept as "+path) {
+		t.Errorf("short list: %q, log:\n%s", got, out)
+	}
+}
+
 // The user waypoints go beside the FPL folder with the plan, again as
 // their names come, without the plan, which stays the same; a route
 // without removes them.

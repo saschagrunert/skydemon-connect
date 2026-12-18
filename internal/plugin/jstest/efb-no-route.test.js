@@ -5,8 +5,17 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { plain, sdcFlat, cockpitKeys, settle } = require("./load.js");
 const {
+  load,
+  plain,
+  quietConsole,
+  simVar,
+  sdcFlat,
+  cockpitKeys,
+  settle,
+} = require("./load.js");
+const {
+  Subject,
   app,
   simFac,
   AIRPORTS,
@@ -449,12 +458,36 @@ test("Sender: the set-up without a route asks again where the sim didn't answer 
   for (let i = 0; i < 5; i++) {
     await poll(u.s);
   }
+  // The third says so, as an error, and so does the state.
+  assert.equal(
+    saying(u.logged.log, "the sim didn't answer the search for an airport")
+      .length,
+    2,
+  );
+  assert.deepEqual(
+    saying(u.logged.error, "the sim didn't answer the search for an airport"),
+    [
+      "[SkyDemonConnect] Cockpit not set up: the sim didn't answer the search for an airport, not asked again after 3 tries, no answer to a search within 5 NM: no answer in 60 s",
+    ],
+  );
+  assert.equal(
+    u.s.setupState.get(),
+    "Cockpit not set up: the sim didn't answer the search for an airport, not asked again after 3 tries\nWithout a route: no answer to a search within 5 NM: no answer in 60 s",
+  );
+  assert.deepEqual(u.all, []);
+  // A tap still asks: unanswered, it says so as any, not as the third.
+  u.s.sendNewest();
+  await settle();
   assert.equal(
     saying(u.logged.log, "the sim didn't answer the search for an airport")
       .length,
     3,
   );
-  assert.deepEqual(u.all, []);
+  assert.equal(
+    saying(u.logged.error, "the sim didn't answer the search for an airport")
+      .length,
+    1,
+  );
 });
 
 test("Sender: a route saved at the stand after the set-up without a route sets up as at its start, what the pilot changed since staying", async () => {
@@ -642,6 +675,109 @@ test("Sender: in a turnaround where the newest route doesn't start, the airport 
   assert.deepEqual(u.keys, [3500, 5500]);
   assert.equal(u.s.counts(u.s.route), true);
   assert.equal(u.s.setup.setupRoute.id, "r2");
+});
+
+/**
+ * Has t's aircraft, of cockpitSender, its engine running, fly circuits
+ * from EDAA, land back there and stand on blocks with the engine
+ * stopped, as the pilot log's ticks and the polls see it.
+ */
+async function circuitsBack(t) {
+  t.values["ENG COMBUSTION:1"] = 1;
+  t.look = () => {
+    t.values["E:ZULU TIME"] += 1;
+    t.s.tracker.tick(null);
+  };
+  t.look();
+  Object.assign(t.values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+    "PLANE LONGITUDE": 7.005,
+  });
+  t.look();
+  for (const lon of [7.2, 7.4, 7.2, 7.05]) {
+    t.values["PLANE LONGITUDE"] = lon;
+    t.look();
+    await poll(t.s);
+  }
+  assert.equal(t.s.seen.flew, true);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 40,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": 7.002,
+  });
+  t.look();
+  await poll(t.s);
+  t.all.length = 0;
+  await efbTurnAround(t);
+}
+
+test("Sender: a flight without a route, back at its departure, sets up the airport there once in the turnaround, as anywhere", async () => {
+  // The newest route starting elsewhere, or none saved since it was
+  // deleted in flight.
+  for (const deleted of [false, true]) {
+    const box = { route: FAR_OLD_ROUTE };
+    const t = cockpitSender(box);
+    await poll(t.s);
+    assert.deepEqual(plain(t.all), EDAA_ALONE);
+    if (deleted) {
+      box.route = null;
+      noRouteWith(box);
+    }
+    await circuitsBack(t);
+    // Once.
+    await poll(t.s);
+    await poll(t.s);
+    assert.deepEqual(comActives(t.all), [
+      ["K:COM2_RADIO_SET_HZ", 123130000],
+      ["K:COM_RADIO_SET_HZ", 121855000],
+    ]);
+    assert.equal(
+      t.s.setupLines.get()[0],
+      "For EDAA, without a route: after the landing, on blocks with the engine stopped",
+    );
+    assert.doesNotMatch(t.s.setupState.get(), /took off/);
+  }
+});
+
+test("Sender: a turnaround is decided with the first answer that tells, not one while SkyDemonConnect tells nothing yet", async () => {
+  const box = {
+    route: LEVEL_ROUTE,
+    facilities: [NAV_FACILITIES[0], EDBB_TOWER],
+  };
+  const t = autopilotSender(box);
+  Object.assign(t.values, { "COM AVAILABLE:1": 1, "COM AVAILABLE:2": 1 });
+  await poll(t.s);
+  await efbLandedAtEnd(t);
+  t.all.length = 0;
+  box.fetch = () =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({ reason: "SkyDemon's routes are still being read" }),
+        ),
+    });
+  await efbTurnAround(t);
+  await poll(t.s);
+  // Nothing decided nor set up yet.
+  assert.deepEqual(comActives(t.all), []);
+  assert.doesNotMatch(t.s.status.get(), /No route for this flight/);
+  // The route flown comes: no route for the next flight, which starts
+  // at EDBB, set up for it.
+  delete box.fetch;
+  await poll(t.s);
+  assert.equal(t.s.counts(t.s.route), false);
+  assert.equal(t.s.status.get(), noRoute(39));
+  assert.deepEqual(comActives(t.all), EDBB_ACTIVES);
+  assert.equal(
+    t.s.setupLines.get()[0],
+    "For EDBB, without a route: after the landing, on blocks with the engine stopped",
+  );
 });
 
 test("Sender: moved on the ground within the flight, farther than any taxi, which route counts and the airport are decided anew, never in the air", async () => {
@@ -1473,4 +1609,46 @@ test("Sender: the route flown, kept shown after a turnaround, goes as another ro
     m.t.logged.log.filter((l) => l.includes("moved on the ground")).length,
     1,
   );
+});
+
+test("nmText: to a tenth below 10 NM, else whole, just beyond NEAR_START_M rounded up, never to its 5.0, in both scripts", () => {
+  for (const file of [
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    "SkyDemonConnect/route-plugin.js",
+  ]) {
+    const { nmText, METERS_PER_NM, NEAR_START_M } = load(
+      file,
+      {
+        console: quietConsole().console,
+        SimVar: simVar({}),
+        msfssdk: {
+          DisplayComponent: class {},
+          Subject,
+          FacilityLoader: class {},
+          FacilityRepository: { getRepository: () => ({}) },
+          registerPlugin: () => {},
+          AvionicsPlugin: class {},
+        },
+        EFB_API: { use: () => {} },
+      },
+      ["nmText", "METERS_PER_NM", "NEAR_START_M"],
+    );
+    assert.equal(NEAR_START_M, 5 * METERS_PER_NM, file);
+    for (const [nm, want] of [
+      [5.01, "5.1"],
+      [5.02, "5.1"],
+      [5.04, "5.1"],
+      // Within NEAR_START_M, as it counts.
+      [5, "5.0"],
+      [4.96, "5.0"],
+      [5.34, "5.3"],
+      [5.36, "5.4"],
+      [9.94, "9.9"],
+      [9.96, "10"],
+      [15.04, "15"],
+      [120.4, "120"],
+    ]) {
+      assert.equal(nmText(nm * METERS_PER_NM), want, file + ": " + nm);
+    }
+  }
 });

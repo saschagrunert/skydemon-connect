@@ -54,7 +54,9 @@ esac
 # a path of other than ASCII matches.
 files=$(git -c core.quotepath=off diff --no-renames --name-only "$from" HEAD) ||
   all "no diff to $from, e.g. after a forced push"
-makefile=$(git diff "$from" HEAD -- Makefile) ||
+# Without context lines, each hunk's header names the define or target its
+# change is in, not one before the context's first line.
+makefile=$(git diff -U0 "$from" HEAD -- Makefile) ||
   all "no diff to $from, e.g. after a forced push"
 
 # The inputs of the screenshots: the EFB app's script, what renders it,
@@ -97,7 +99,10 @@ inputs=$(
 )
 echo "Inputs of the bundle:"
 sort -u <<<"$inputs"
-pins='^[-+].*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES)'
+# The lines changed, and the hunks' headers, which name the define or the
+# target a change in its body is under, e.g. check_sha256's keep mode,
+# which only the bundle uses.
+pins='^([-+]|@@.*@@).*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES|check_sha256)'
 # No pipes into grep -q: under pipefail, a writer cut off by SIGPIPE would
 # fail the test.
 if changed "$inputs" "$files" || grep -qE "$pins" <<<"$makefile"; then

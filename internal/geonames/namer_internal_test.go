@@ -290,7 +290,19 @@ func TestNames(t *testing.T) {
 		t.Errorf("stale %+v, %s, asked %v", towns, wait, f.requests())
 	}
 
+	// Held back after the failure, also for a newer route, e.g. another
+	// save in SkyDemon, until the wait is over.
+	clk.Add(time.Minute)
+
+	towns, wait = n.towns(t.Context(), t.Context(), points)
+	if towns[1].Name != "Talheim im Tale" || wait != throttle.RetryLater-time.Minute ||
+		len(f.requests()) != 2 {
+		t.Errorf("held back %+v, %s, asked %v", towns, wait, f.requests())
+	}
+
 	f.err = nil
+
+	clk.Add(throttle.RetryLater - time.Minute)
 
 	if _, wait := n.towns(t.Context(), t.Context(), points); wait != 0 || len(f.requests()) != 3 {
 		t.Errorf("again %s, asked %v", wait, f.requests())
@@ -567,13 +579,25 @@ func TestNamesLog(t *testing.T) {
 		_, _ = n.towns(t.Context(), t.Context(), points)
 	}
 
+	// The second naming, held back, asks nothing and tells nothing new.
 	want := "route: town names from GeoNames: offline; using the places bundled " +
 		"where none are kept, trying again in 5m0s\n"
-	if out.String() != want || !slices.Equal(f.requests(), []string{"AT", "DE", "AT", "DE"}) {
+	if out.String() != want || !slices.Equal(f.requests(), []string{"AT", "DE"}) {
 		t.Errorf("asked %v; log:\n%s", f.requests(), out)
 	}
 
+	// Asked again after the wait, failing as before, it tells nothing new
+	// either: the naming held back failed as it did.
+	clk.Add(throttle.RetryLater)
+
+	_, _ = n.towns(t.Context(), t.Context(), points)
+
+	if out.String() != want || len(f.requests()) != 4 {
+		t.Errorf("asked again %v; log:\n%s", f.requests(), out)
+	}
+
 	// Both countries' places come; stale, they are kept.
+	clk.Add(throttle.RetryLater)
 	f.mu.Lock()
 	f.err, f.dumps["DE"] = nil, Dump{
 		Source: "GeoNames DE", Date: "2026-11-29", SHA256: "cd", Places: nil, Skipped: 0,
@@ -688,5 +712,49 @@ func TestNamesFails(t *testing.T) {
 
 	if _, wait := n.towns(t.Context(), done, points); wait != 0 || len(f.requests()) != 0 {
 		t.Errorf("done: %s, asked %v", wait, f.requests())
+	}
+}
+
+// A failed fetch holds its country back, but not one of a back-off, the
+// client's or GeoNames', which holds back by itself, nor one ended as ctx
+// is done, e.g. on quitting: those failures aren't GeoNames'. A fetch
+// that succeeds holds it back no more.
+func TestHoldBackFailed(t *testing.T) {
+	t.Parallel()
+
+	failed := fmt.Errorf("GeoNames AT: %w", errOffline)
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context //nolint:containedctx // each case's
+		err     error
+		backoff time.Duration
+		held    bool
+	}{
+		{name: "failed", ctx: t.Context(), err: failed, held: true},
+		{name: "ctx done", ctx: done, err: failed},
+		{name: "GeoNames asks to wait", ctx: t.Context(), err: fmt.Errorf("AT: %w", errBackOff)},
+		{name: "the client waits", ctx: t.Context(), err: failed, backoff: time.Minute},
+	} {
+		n, _, f := testNamer(t, nil)
+		f.backoff = tc.backoff
+
+		n.holdBackFailed(tc.ctx, "AT", tc.err)
+
+		if _, held := n.failures["AT"]; held != tc.held {
+			t.Errorf("%s: held %v", tc.name, held)
+		}
+
+		if !tc.held {
+			continue
+		}
+
+		n.holdBackFailed(t.Context(), "AT", nil)
+
+		if _, held := n.failures["AT"]; held {
+			t.Errorf("%s: held after a fetch", tc.name)
+		}
 	}
 }

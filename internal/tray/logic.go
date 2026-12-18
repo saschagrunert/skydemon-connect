@@ -127,9 +127,10 @@ const (
 	noLogText = "Can't save a log file in the exe's folder or in %LOCALAPPDATA%\\SkyDemonConnect."
 )
 
-// welcomeRestartText is the welcome while the plugin, just installed,
-// waits for MSFS's restart: one balloon after the other would replace it.
-const welcomeRestartText = welcomeText + " " + restartText
+// withRestart is text, a welcome, with restartText after it, while the
+// plugin, just installed, waits for MSFS's restart: one balloon after the
+// other would replace it.
+func withRestart(text string) string { return text + " " + restartText }
 
 // note is what File on VATSIM, Plan in SimBrief, Import latest SimBrief
 // plan or Save route for MSFS tells, from the goroutine it works on.

@@ -188,7 +188,7 @@ In detail:
   last row, Total. The units are in the headings.
 - **Alt** is the altitude of the leg to the point, not the altitude the
   G1000 crosses the point at, see [Altitudes](routes.md#altitudes), so
-  the two may differ, e.g. 2000 ft and 2300 ft.
+  the two may differ, e.g. 2,000 ft and 2,300 ft.
 - **The point** is the airport, navaid or waypoint found as for the
   G1000, else the user waypoint named as there, e.g. `VRP01`, with its
   position below. It is still `VRP01` where a Direct-To made it `VRP03`
@@ -252,9 +252,9 @@ weather injector sets the stations' winds and blends between them.
 <summary>How the app looks up the METARs</summary>
 
 While the line shows, from the engine start on, the EFB app looks up
-every minute, also with GDL90 off, the METARs of the 3 airports nearest
-the aircraft that have one, of the 15 nearest at most; after a search
-for them that failed, it waits 5 minutes. It takes those of each
+every minute, also with GDL90 off, the METARs of up to 3 stations, at
+the airports nearest the aircraft, of the 15 nearest at most; after a
+search for them that failed, it waits 5 minutes. It takes those of each
 [hand-over](reference.md#weather) too, keeps each station's latest for
 30 minutes, and shows the nearest of them as the aircraft moves on.
 Those it looks up for the line go nowhere else.
@@ -363,10 +363,12 @@ set-up sets up the newest route at its start, see
 - **The next flight:** an engine start after an engine stop or on blocks
   starts the times anew, as does a takeoff after two minutes or more on
   blocks with the engine running, off blocks then when the aircraft last
-  moved off or lifted off. Until that takeoff, e.g. after a long hold
-  while taxiing in, the times stay those of the flight before. As both
-  need an engine, two flights of a glider in one session share one set
-  of times, from the first takeoff to the last landing.
+  moved off, or lifted off, after a stand of two minutes or more, not
+  after a shorter stop such as a run-up. Until that takeoff, e.g. after a
+  long hold while taxiing in, the times stay those of the flight
+  before. As both need an engine, two flights of a glider in one
+  session share one set of times, from the first takeoff to the last
+  landing.
 
 </details>
 
@@ -404,7 +406,7 @@ With SkyDemon routes off in SkyDemonConnect's settings.
 In a flight, the page also shows what SkyDemonConnect tells by itself
 while MSFS runs, in place of the tray's balloons, e.g. that an update
 was downloaded or that openAIP refused the key: each once, as an EFB
-notification titled SkyDemonConnect, news for a while and a warning
+notification: news for a while, and a warning, titled SkyDemonConnect,
 until you dismiss it, also should the app load anew. What it didn't show
 by the time MSFS closes, the tray tells then, and what it can't get, as
 the routes aren't served, the tray tells at once; see
@@ -447,8 +449,10 @@ replaces your changed route without asking, kept as
 A plan SkyDemonConnect
 [imported by itself](simbrief.md#new-plans-by-themselves) the card says
 for 30 minutes, after `New in SimBrief:`: which plan it saved, and as
-which file, without its age or a warning, and where it kept your changed
-route.
+which file, without its age, and where it kept your changed route;
+first, as for **Import latest SimBrief plan**, the warning
+`Check it is the plan you want: …` where it applies, e.g. where the
+aircraft stands on the ground more than 5 NM from the plan's departure.
 
 A plan made from your route by **Plan in SimBrief**, which
 SkyDemonConnect leaves in SimBrief, it says alike, without
@@ -536,7 +540,16 @@ A takeoff after two minutes or more on blocks with the engine running,
 which starts the block times anew, decides it again too, by where the
 aircraft lifted off, but without a set-up, as it is in the air: the
 route just flown no longer counts unless it starts there, and a flight
-without a route is named by the stand's airport.
+without a route is named by the stand's airport. Decided only later, as
+SkyDemonConnect didn't answer at the takeoff, a route saved since the
+takeoff counts, as one saved during the flight does. Where the newest
+route doesn't count, the status line says how far from the takeoff it
+starts, as the MFD does, not how far away it is as the aircraft flies
+on, e.g.
+`No route for this flight: your newest, EDDS-EDDP, 40 NM from takeoff`.
+After such a takeoff, the G1000, the G3000 and the G3X Touch ask about
+a route that counts and that they don't hold yet, e.g. one that waited
+for its start, or one saved since.
 
 The route just flown, its pilot log with its ATAs and its fuel and
 payload, stays shown until the next takeoff, or until another route is
@@ -558,7 +571,8 @@ itself, else the airport alone. So it does where none ran, e.g. with the
 avionics off, but a route's set-up that waits goes on waiting. So it is
 once the aircraft turned around after a landing too: the new place is a
 start as any, also for a route that starts where the aircraft first
-took off since the flight began or its last turnaround, or for one
+took off since the flight began, its last turnaround, or its last
+takeoff after a long stand on blocks with the engine running, or for one
 saved in flight and not sent yet. A route sent before the move is
 set up there without being sent again. Never in the air. While
 SkyDemonConnect doesn't answer, or tells nothing yet, the move is
@@ -666,8 +680,11 @@ unit SkyDemon shows the aircraft's in, to a tenth:
 - in litres, or kg by mass, without the aircraft, where it doesn't say
   how it measures its fuel or for a unit it doesn't know.
 
-By volume, the sim's US gallons follow in parentheses, except where the
-fuel is shown in them.
+By volume, the fuel on board in flight, each load, the burns and the
+set-up's lines have the sim's US gallons in parentheses, except where
+the fuel is shown in them; the one-line summaries, of the route and of
+the fuel and payload, the before-takeoff warning, what a load's tanks
+didn't hold, and what you changed since, in a set-up's line, don't.
 
 ### Which station each payload goes onto
 
@@ -763,7 +780,7 @@ AIRCRAFT** puts its own plan into the aircraft, in place of SkyDemon's.
 
 Below the fuel and payload, tapped, the page lists where the SkyDemon
 aircraft the route is planned with and the aircraft in the sim differ, so that a
-profile made for another variant, e.g. a DA40 NG's envelope up to 1280 kg
+profile made for another variant, e.g. a DA40 NG's envelope up to 1,280 kg
 for a DA40 XLT, stands out; nothing where they agree:
 
 - its empty weight, its maximum mass and the highest mass of its weight
@@ -887,7 +904,7 @@ file has defaults, which the page lists: 2 gallons of taxi fuel and 1 of
 landing fuel, 45 minutes holding and 5 % contingency, a climb at 500 fpm,
 100 fpm at the ceiling, burning 1.25 times the cruise burn, a descent at
 500 fpm at the cruise speed and burn, the design cruise altitude as the
-ceiling, at least 10,000 ft, and 2000 ft as the default level.
+ceiling, at least 10,000 ft, and 2,000 ft as the default level.
 
 MSFS doesn't know the rest, and the file shows it rather than guess:
 every lever arm is 0 and the envelope empty, so that SkyDemon's weight

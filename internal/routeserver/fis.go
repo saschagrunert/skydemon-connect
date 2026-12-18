@@ -179,12 +179,17 @@ type fisPlaces struct {
 
 // lookup is the FIS found at place within fisFoundFor before now, nil
 // for none, and whether place was asked for within the hour, dropping
-// those asked for before.
+// those asked for before, but for one whose FIS found is still fresh:
+// asked an hour ago, but found again minutes ago, it is answered again
+// without asking. Once that is stale too, the place counts as new.
 func (f *fisPlaces) lookup(place fisKey, now time.Time) (*FISAnswer, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	maps.DeleteFunc(f.at, func(_ fisKey, ask fisAsk) bool { return now.Sub(ask.at) >= time.Hour })
+	maps.DeleteFunc(f.at, func(_ fisKey, ask fisAsk) bool {
+		return now.Sub(ask.at) >= time.Hour &&
+			(ask.found == nil || now.Sub(ask.foundAt) >= fisFoundFor)
+	})
 
 	ask, ok := f.at[place]
 	if now.Sub(ask.foundAt) >= fisFoundFor {

@@ -48,11 +48,11 @@
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the
   // flight changes, WEATHER_RETRY_MS after a hand-over that failed: of the
-  // route's aerodromes, of its alternate's, and of the WEATHER_NEAR
-  // airports nearest the aircraft within WEATHER_NEAR_M, 50 NM, that have
-  // one, of the WEATHER_SEARCH nearest the sim's search finds, the
-  // WEATHER_LOOKUPS nearest of those looked up at most; the METARs of a
-  // hand-over are looked up for WEATHER_ROUND_MS at most.
+  // route's aerodromes, of its alternate's, and of up to WEATHER_NEAR
+  // stations, looked up at the airports nearest the aircraft within
+  // WEATHER_NEAR_M, 50 NM, of the WEATHER_SEARCH nearest the sim's search
+  // finds, the WEATHER_LOOKUPS nearest of those looked up at most; the
+  // METARs of a hand-over are looked up for WEATHER_ROUND_MS at most.
   const WEATHER_MS = 300000;
   const WEATHER_RETRY_MS = 60000;
   // What the 429 of METARs handed over too often in the last hour says,
@@ -61,7 +61,7 @@
   const TOO_MANY_METARS =
     "too many METARs handed over in the last hour: try again later";
   const WEATHER_NEAR = 10;
-  const WEATHER_NEAR_M = 92600;
+  const WEATHER_NEAR_M = 50 * METERS_PER_NM;
   const WEATHER_SEARCH = 50;
   const WEATHER_LOOKUPS = 30;
   const WEATHER_ROUND_MS = 60000;
@@ -71,8 +71,8 @@
   const WEATHER_NEARBY_MIN_MS = 1000;
   // The page's line of the nearest METAR, see SimWeather.nearest: of a
   // station within NEAREST_METAR_M, 30 NM, of those the hand-overs and
-  // its own lookups found, which look up those of the NEAREST_NEAR
-  // airports nearest the aircraft that have one, of the NEAREST_LOOKUPS
+  // its own lookups found, which look up the METARs of up to NEAREST_NEAR
+  // stations at the airports nearest the aircraft, of the NEAREST_LOOKUPS
   // nearest looked up at most, every NEAREST_METAR_MS, for
   // NEAREST_ROUND_MS at most, while the live card shows. Each is kept
   // for NEAREST_KEEP_MS, NEAREST_KEPT at most; its text on the page

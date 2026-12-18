@@ -54,10 +54,11 @@ type Point struct {
 	// NameFrom is whose the name is, FromOpenAIP, FromGeoNames,
 	// FromSkyDemon or FromSim, for the EFB app to credit the first two.
 	NameFrom string `json:"nameFrom,omitempty"`
-	// Code is the Ident where it is the point's official code, an
-	// airport's ICAO code, a navaid's identifier or an IFR waypoint's
-	// five letters, for VATSIM's form and SimBrief's page only: "" for an
-	// Ident made up from the name.
+	// Code is the point's official code, an airport's ICAO code, a
+	// navaid's identifier or an IFR waypoint's five letters, for VATSIM's
+	// form and SimBrief's page only: the Ident where that is one, else
+	// the sim's code of a point it knows, whoever names it, e.g. VPBRT for
+	// a reporting point openAIP names without one; "" for none.
 	Code string `json:"-"`
 	// Fix is the sim's waypoint, VOR or NDB the point is, by the route
 	// plugin's rules, whoever's its name, e.g. VP047 for a reporting point
@@ -91,7 +92,7 @@ type Fix struct {
 // Name is a point's name, ident, code and whose it is, see Point, and
 // the sim's fix it is, Fix.Ident "" for none; all "" and 0 for a point
 // without. A point's name is the first namer's that names it, its fix
-// the first namer's that has one, apart from its name.
+// and its code the first namer's that has one, apart from its name.
 type Name struct {
 	Name, Ident, Code, From string
 	Fix                     Fix

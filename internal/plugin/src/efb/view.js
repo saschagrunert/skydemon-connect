@@ -35,8 +35,8 @@
   const FILE_HINT = "Opens in the PC's browser";
   const FILE_ROUTES_HINT = "Opens the route picked in the PC's browser";
   const SETUP_HINT =
-    "At the route's start: fuel and payload, radios, heading, course and" +
-    " altitude; without a route, the airport's QNH and radios";
+    "At the route's start: fuel and payload, radios, QNH, heading, course" +
+    " and altitude; without a route, the airport's QNH and radios";
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
 
   /**

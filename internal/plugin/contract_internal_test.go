@@ -82,7 +82,10 @@ func TestScriptsMatchServer(t *testing.T) {
 			// target proven is the one asked for: see queryValue.
 			base + routeserver.RoutePath + "?" + routeserver.PluginParam + `=" + queryValue(PLUGIN_ID)`,
 			`"&` + routeserver.ClientParam + `=" + queryValue(`,
-			`"&` + routeserver.FailedParam + `=" + queryValue(`,
+			`"&` + routeserver.FailedParam + `=" +`,
+			`"&` + routeserver.FailedWhyParam + `=" + queryValue(`,
+			`"&` + routeserver.TooManyParam + `=" + queryValue(`,
+			`"&` + routeserver.HoldsParam + `=" + queryValue(`,
 			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
 			`"&` + routeserver.SetupStateParam + `=" + queryValue(`,
 			`client: "` + routeserver.ClientG3000 + `",`,
@@ -127,6 +130,8 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.FlightParam + `="`,
 			// The highest ID of the notices it showed.
 			`"&` + routeserver.SeenParam + `=" + queryValue(`,
+			// The route it decided of, for a restart in flight.
+			`"&` + routeserver.HoldsParam + `=" + queryValue(`,
 		}, both...),
 	} {
 		text := script(t, path)

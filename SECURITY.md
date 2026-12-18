@@ -32,8 +32,9 @@ release, so please check with the latest one.
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
   flight plan form or SimBrief's dispatch page when asked, see
   [The route server](#the-route-server).
-- When you click **Import latest SimBrief plan**, or tap it in the
-  EFB app, and, with a SimBrief user set up, by itself, when
+- When you click **Import latest SimBrief plan** or **Check SimBrief
+  now**, or tap Import latest SimBrief plan in the EFB app, and, with a
+  SimBrief user set up, by itself, when
   [New plans by themselves](docs/simbrief.md#new-plans-by-themselves)
   says, with MSFS running or not, to import a new plan unless
   **Import new SimBrief plans** is off, it

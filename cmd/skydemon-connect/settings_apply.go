@@ -41,8 +41,7 @@ func (a *applied) add(what string, live bool) {
 // line: an error may hold paragraphs, e.g. partlySaved's.
 func (a *applied) fail(err error) {
 	if a.log != nil {
-		msg := strings.ReplaceAll(err.Error(), "\n\n", " ")
-		a.log.Printf("settings: %s", strings.ReplaceAll(msg, "\n", " "))
+		a.log.Printf("settings: %s", prose.OneLineAll(err.Error()))
 	}
 
 	a.boxes = append(a.boxes, prose.Sentence(err))

@@ -457,9 +457,14 @@ func TestUplinks(t *testing.T) {
 		t.Fatalf("%d payloads, want 1", len(got))
 	}
 
-	// A time group of an hour or a minute out of range is none: now's.
-	for _, report := range []string{"EDDP 122450Z", "EDDP 121860Z", "EDDP 12185AZ"} {
-		met, err := NewMETAR("EDDP", report)
+	// A second word that is no time group, also a short one, one of six or
+	// eight characters, or one out of range, is none: now's.
+	for _, report := range []string{
+		"EDDP 122450Z", "EDDP 121860Z", "EDDP 12185AZ", "EDDP 121850", "EDDP 21850Z",
+		"EDDP 1218500Z", "EDDP 121850Z0", "EDAQ NIL",
+		"EDAQ AUTO 24008KT CAVOK 07/01 Q1019", "EDAQ",
+	} {
+		met, err := NewMETAR(strings.Fields(report)[0], report)
 		if err != nil {
 			t.Fatal(err)
 		}

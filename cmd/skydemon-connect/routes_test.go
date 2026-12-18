@@ -658,6 +658,18 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 	}
 }
 
+// The reasons told here fit one line of the MFD, after "SkyDemonConnect: ",
+// as routeserver's do.
+func TestReasonsShort(t *testing.T) {
+	t.Parallel()
+
+	for _, reason := range []string{noDocumentsReason, noRouteGivenReason} {
+		if n, ok := testutil.ReasonLine(reason); !ok {
+			t.Errorf("%d characters: %s", n, reason)
+		}
+	}
+}
+
 // With SkyDemon routes off, the plugin, left as it is, is told so, with
 // the proof of the token it was installed with, rather than that
 // SkyDemonConnect doesn't run: to tick them in the Settings where they

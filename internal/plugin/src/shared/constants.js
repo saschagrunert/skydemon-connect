@@ -71,10 +71,10 @@
   // On the ground this close to its start, a route is loaded, or sent,
   // without asking.
   const NEAR_START_M = 5 * METERS_PER_NM;
-  // A route starting this close to where the leg flown took off, about
-  // an airfield's size, starts there, as the leg flown: no turnaround
-  // sets it up, see CockpitSetup.flewFrom. Not one from an airfield a
-  // few NM away.
+  // A route starting this close to where the flight flown took off,
+  // about an airfield's size, starts there, as the route flown: no
+  // turnaround sets it up, see CockpitSetup.flewFrom. Not one from an
+  // airfield a few NM away.
   const TOOK_OFF_M = METERS_PER_NM;
   // The sim reports an aircraft without a position, e.g. one still being
   // placed as a flight starts, at 0°/0°: closer than this to it in both is

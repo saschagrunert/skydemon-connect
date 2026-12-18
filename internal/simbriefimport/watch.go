@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"slices"
 	"strings"
@@ -125,7 +126,11 @@ const (
 	// would cut what to do.
 	noRoutesText = "SimBrief's new plan %s isn't imported yet: SkyDemon's Routes folder " +
 		"isn't there. Save a route in SkyDemon once, or set the Routes folder in Settings… " +
-		"in the tray menu."
+		"in the tray menu and restart SkyDemonConnect."
+	// cantReadRoutesText is noRoutesText of a Routes folder that is
+	// there, but can't be read, e.g. denied: saving a route wouldn't help.
+	cantReadRoutesText = "SimBrief's new plan %s isn't imported yet: SkyDemon's Routes " +
+		"folder can't be read: see the log."
 )
 
 // autoShownFor is how long the EFB app is told of a plan imported by
@@ -629,7 +634,20 @@ func (s *Import) lookAtNew(
 		return text, failed, ""
 	}
 
-	return fmt.Sprintf(noRoutesText, plan.Name()), false, ""
+	text := noRoutesText
+	if routesUnreadable(dir, err) {
+		text = cantReadRoutesText
+	}
+
+	return fmt.Sprintf(text, plan.Name()), false, ""
+}
+
+// routesUnreadable reports whether err, of SkyDemon's Routes folder dir,
+// "" while it isn't known, e.g. without a Documents folder, is of one
+// that is there, but can't be read, e.g. denied, or is a file: not one
+// that isn't there, which saving a route in SkyDemon makes.
+func routesUnreadable(dir string, err error) bool {
+	return dir != "" && err != nil && !errors.Is(err, fs.ErrNotExist)
 }
 
 // noRoutesNoted notes whether the plan seen as seen isn't imported for
@@ -841,17 +859,19 @@ func (s *Import) endLook() {
 	}
 }
 
-// newestRoute is SkyDemon's Routes folder, and when the pilot last saved
-// a route there, see simbrief.NewestRoute: a route dated ahead of the
-// PC's clock by more than SimBrief's may be is left out.
+// newestRoute is SkyDemon's Routes folder, "" while it isn't known, and
+// when the pilot last saved a route there, see simbrief.NewestRoute: a
+// route dated ahead of the PC's clock by more than SimBrief's may be is
+// left out.
 func (s *Import) newestRoute() (string, time.Time, error) {
 	dir, err := s.routes()
-	if err == nil {
-		err = fileio.IsFolder(dir)
-	}
-
 	if err != nil {
 		return "", time.Time{}, err
+	}
+
+	err = fileio.IsFolder(dir)
+	if err != nil {
+		return dir, time.Time{}, err
 	}
 
 	newest, err := simbrief.NewestRoute(dir, RecordFile(s.appDir), s.clock().Add(clockSkew))
@@ -1267,8 +1287,10 @@ func (s *Import) imported() *route.Imported {
 }
 
 // seenNow notes plan, of u, which an import of the tray's or the EFB app's
-// saved, as seen, so that the watch doesn't import it again, and forgets
-// the plan imported by itself, which the EFB app no longer shows.
+// took up, saved, see savedNow, or left as the pilot's changed
+// SimBrief.flightplan, as seen, so that the watch doesn't import it
+// again, and forgets the plan imported by itself, which the EFB app no
+// longer shows.
 func (s *Import) seenNow(plan *simbrief.Plan, u simbrief.User) {
 	s.noteSeen(plan, u)
 	s.dropWaiting(seenPlan{})
@@ -1288,14 +1310,12 @@ func (s *Import) savedNow(plan *simbrief.Plan, u simbrief.User) {
 	s.seenNow(plan, u)
 
 	made := s.madeAt(plan)
-	gone := s.seen.forgetSent(func(sent sentRoute) bool { return madeFrom(plan, u, made, sent) },
-		s.appDir, s.log)
-
-	for _, sent := range gone {
-		s.log.Printf("simbrief: plan %s %s imported, so later plans of the route sent at %s "+
-			"are imported as any new plan", orDash(plan.ID), plan.Name(),
-			time.Unix(sent.Opened, 0).UTC().Format("15:04Z"))
-	}
+	s.seen.forgetSent(func(sent sentRoute) bool { return madeFrom(plan, u, made, sent) },
+		func(sent sentRoute) {
+			s.log.Printf("simbrief: plan %s %s imported, so later plans of the route sent "+
+				"at %s are imported as any new plan", orDash(plan.ID), plan.Name(),
+				time.Unix(sent.Opened, 0).UTC().Format("15:04Z"))
+		}, s.appDir, s.log)
 }
 
 // Watch looks for the SimBrief user's new plans while the app
@@ -1419,11 +1439,12 @@ func (w *Watch) SetOn(enable bool) {
 // CheckNow is Check SimBrief now of the tray: while the setting is on, a
 // look at once, also while failing, the back-off ended, which tells what
 // it found in a balloon, see tell; while off, an import of the latest
-// plan, as Import latest SimBrief plan, told in a balloon too. It doesn't
-// block.
-func (w *Watch) CheckNow() {
+// plan, as Import latest SimBrief plan, told as that tells it, see
+// Import.trayTell: in a balloon what fits one whole, else in a box,
+// through report. It doesn't block.
+func (w *Watch) CheckNow(report func(text string, isErr bool)) {
 	if !w.on.Load() {
-		w.imports.start(func(text string, isErr bool) { w.tellText(text, isErr) })
+		w.imports.start(w.imports.trayTell(CheckTitle, report))
 
 		return
 	}

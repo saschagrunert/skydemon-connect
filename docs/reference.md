@@ -106,7 +106,8 @@ SkyDemonConnect's, see
 for another reason, which **Open log** says;
 `SkyDemon routes aren't served: no Documents folder` while Windows
 doesn't say where the Documents folder is, which holds SkyDemon's
-Routes folder: set the Routes folder in **Settings…**; or
+Routes folder: set the Routes folder in **Settings…**, then restart
+SkyDemonConnect; or
 `MSFS plugin not updated: others may change Community` while a copy run
 as administrator refuses to update the plugin, see
 [Run as administrator](#run-as-administrator). The MFD and the EFB app
@@ -641,11 +642,13 @@ SkyDemonConnect says it wants them, with GDL90 on and a flight running:
 
 - those of the route's aerodromes;
 - those of the alternate of a SimBrief plan imported with one;
-- those of the 10 airports nearest your aircraft within 50 NM that have
-  a METAR of their own. MSFS's nearest-airport search finds the 50
-  nearest with a runway of a hard surface, such as asphalt or concrete,
-  not grass, gravel or water. Of those, the 30 nearest are looked up at
-  most, as most small airfields have none.
+- the METARs of up to 10 stations, looked up at the airports nearest
+  your aircraft within 50 NM: each airport's own METAR or, where MSFS
+  has none of its own, a nearby station's that MSFS gives instead.
+  MSFS's nearest-airport search finds the 50 nearest with a runway of a
+  hard surface, such as asphalt or concrete, not grass, gravel or water.
+  Of those, the 30 nearest are looked up at most, as most small
+  airfields have none.
 
 In a [flight without a route](efb.md#a-flight-without-a-route), e.g.
 where the newest route starts at another airport, only the airports
@@ -930,6 +933,9 @@ window says. Until it can read the file, SkyDemonConnect also skips
 update checks and leaves downloaded updates uninstalled, unless you
 gave `-updates` at the start. If a change would put the file over 64 KB,
 the window leaves the file as it was and asks you to shorten it.
+If `simbrief-user.txt` or `openaip-key.txt` can't be read, e.g. one
+over 4 KB, its field is empty and says "can't read simbrief-user.txt:
+see the log"; what you type there replaces the file.
 
 A field is greyed out when this copy was started with its option, and
 says so below it, e.g. "-udp given at start": an option given goes

@@ -44,7 +44,7 @@ const Name = "skydemon-connect-plugin"
 // under the same name is left alone.
 const creator = "SkyDemonConnect"
 
-//go:embed all:package
+//go:embed package
 var embedded embed.FS
 
 const (

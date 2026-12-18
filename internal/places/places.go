@@ -20,7 +20,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"slices"
 	"unicode/utf8"
@@ -142,9 +141,20 @@ type Places struct {
 func (p *Places) Len() int { return len(p.lat) }
 
 // Load reads the places at path and builds their grid: a file that isn't
-// one, too large or broken, is an error.
+// one, too large or broken, is an error. It is tried again for about a
+// second while another program has it open, see fileio.WhileInUse, e.g.
+// a virus scanner checking it after an update: read once at start, it
+// would leave the town names off for the whole run.
 func Load(path string) (*Places, error) {
-	b, err := fileio.ReadFileAtMost(path, maxGzip)
+	var b []byte
+
+	err := fileio.WhileInUse(func() error {
+		var err error
+
+		b, err = fileio.ReadFileAtMost(path, maxGzip)
+
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -613,7 +623,7 @@ func cellRow(lat float64) int {
 	return min(max(int(math.Floor((lat+maxLat)*cellsPerDeg)), 0), latCells-1)
 }
 
-// Of is places of list, made of origin, as Write writes them and Load
+// Of is places of list, made of origin, as Encode writes them and Load
 // reads them back, without a file: e.g. those just fetched.
 func Of(origin Origin, list []Place) (*Places, error) {
 	err := check(origin, list)
@@ -624,9 +634,12 @@ func Of(origin Origin, list []Place) (*Places, error) {
 	return of(encode(origin, list))
 }
 
-// Encode is the file of places Write writes, gz, and the places Of
-// makes, p, of one check and encoding of list: e.g. a country's places
-// just fetched, to keep and to use, of a dump that may be large.
+// Encode is the file of places of list, made of origin, gz, and the
+// places Of makes, p, of one check and encoding of list: e.g. a
+// country's places just fetched, to keep and to use, of a dump that may
+// be large. In the file each name is 1 to 255 bytes of UTF-8, as are the
+// origin's texts, at most, each position within range, rounded to 1e-5
+// degrees, each country "" or a code, each kind a Kind.
 func Encode(origin Origin, list []Place) ([]byte, *Places, error) {
 	err := check(origin, list)
 	if err != nil {
@@ -637,9 +650,17 @@ func Encode(origin Origin, list []Place) ([]byte, *Places, error) {
 
 	var zipped bytes.Buffer
 
-	err = compress(&zipped, data)
+	gzipper, err := gzip.NewWriterLevel(&zipped, gzip.BestCompression)
+	if err == nil {
+		_, err = gzipper.Write(data)
+	}
+
+	if err == nil {
+		err = gzipper.Close()
+	}
+
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("gzip: %w", err)
 	}
 
 	p, err := of(data)
@@ -648,19 +669,6 @@ func Encode(origin Origin, list []Place) ([]byte, *Places, error) {
 	}
 
 	return zipped.Bytes(), p, nil
-}
-
-// Write writes places as a file of them, made of origin: each name 1 to
-// 255 bytes of UTF-8, as are the origin's texts, at most, each position
-// within range, rounded to 1e-5 degrees, each country "" or a code, each
-// kind a Kind.
-func Write(w io.Writer, origin Origin, list []Place) error {
-	err := check(origin, list)
-	if err != nil {
-		return err
-	}
-
-	return compress(w, encode(origin, list))
 }
 
 // of is Of of data, the file encode made, before gzip.
@@ -675,26 +683,7 @@ func of(data []byte) (*Places, error) {
 	return p, nil
 }
 
-// compress writes data, the file encode made, to w as gzip.
-func compress(w io.Writer, data []byte) error {
-	zipped, err := gzip.NewWriterLevel(w, gzip.BestCompression)
-	if err != nil {
-		return fmt.Errorf("gzip: %w", err)
-	}
-
-	_, err = zipped.Write(data)
-	if err == nil {
-		err = zipped.Close()
-	}
-
-	if err != nil {
-		return fmt.Errorf("gzip: %w", err)
-	}
-
-	return nil
-}
-
-// check is an error unless Write can write origin and list.
+// check is an error unless Encode can write origin and list.
 func check(origin Origin, list []Place) error {
 	if len(list) > MaxPlaces {
 		return fmt.Errorf("%w: %d places, more than %d", errBad, len(list), MaxPlaces)
@@ -714,7 +703,7 @@ func check(origin Origin, list []Place) error {
 	return nil
 }
 
-// checkPlace is an error unless Write can write p.
+// checkPlace is an error unless Encode can write p.
 func checkPlace(p Place) error {
 	if !(math.Abs(p.Lat) <= maxLat && math.Abs(p.Lon) <= maxLon) {
 		return fmt.Errorf("%w: %q at %f, %f", errBad, p.Name, p.Lat, p.Lon)

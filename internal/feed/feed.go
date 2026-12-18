@@ -45,8 +45,12 @@ const maxAhead = 100 * time.Millisecond
 const outputSettle = 2 * time.Second
 
 // The Reporter keys of the outputs; each UDP target has its own, udpKey.
+// keyUDP is the UDP output's own, when no target resolves: a subject of
+// its own after udpPrefix, as the resolver logs "udp: no target
+// resolves" too, and "udp: working again" wouldn't say what works.
 const (
-	keyUDP    = "udp"
+	udpPrefix = "udp"
+	keyUDP    = udpPrefix + ": positions"
 	keySerial = "nmea"
 )
 

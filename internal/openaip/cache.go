@@ -2,7 +2,9 @@ package openaip
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -39,7 +41,7 @@ type Cache struct {
 	// now is time.Now, a test's clock.
 	now func() time.Time
 	// load is the package's load, a test's.
-	load func(path string) ([]Item, time.Time, bool)
+	load func(path string) ([]Item, time.Time, error)
 	// loads lets one goroutine at a time read a file, see loaded.
 	loads diskcache.Loads[need]
 
@@ -52,12 +54,15 @@ type Cache struct {
 // readFile is a cache file's items, when they were fetched, and the
 // file's modification time and size, by which it is read again once
 // changed: noFile for items that couldn't be written while there is no
-// file.
+// file. unusable is a file that can't be used, see errUnusable: it isn't
+// read again while it doesn't change, e.g. for each /route request while
+// a route is first named.
 type readFile struct {
-	items   []Item
-	fetched time.Time
-	mod     time.Time
-	size    int64
+	items    []Item
+	fetched  time.Time
+	mod      time.Time
+	size     int64
+	unusable bool
 }
 
 // noFile is a readFile's size without a file.
@@ -122,13 +127,26 @@ func (c *Cache) Get(ep Endpoint, country string) ([]Item, bool, bool) {
 
 // Peek is endpoint's items in a country as kept, as Get, but read from its
 // file without keeping them read, and without forgetting those read: for
-// a route that isn't about to be served, see Namer.Peek.
+// a route that isn't about to be served, see Namer.Peek. A cache that
+// keeps no files has those put in memory, as Get.
 func (c *Cache) Peek(endpoint Endpoint, country string) []Item {
-	if !c.files.Keeps() || !places.IsCountry(country) {
+	if !places.IsCountry(country) {
 		return nil
 	}
 
 	key := need{ep: endpoint, country: country}
+
+	if !c.files.Keeps() {
+		c.mu.Lock()
+		f, ok := c.read[key]
+		c.mu.Unlock()
+
+		if !ok {
+			return nil
+		}
+
+		return f.items
+	}
 
 	defer c.loads.Lock(key)()
 
@@ -221,7 +239,10 @@ func (c *Cache) write(key string, items []Item, fetched time.Time) error {
 }
 
 // loaded is key's file as read or written before, unless it changed
-// since, else as read now; false for none, or one that can't be read.
+// since, else as read now; false for none, or one that can't be read or
+// used. One that can't be used is noted, so that it isn't read again
+// until it changes; one that couldn't be read, e.g. as another program
+// had it open for a moment, is read again next time.
 // One goroutine at a time reads it: another, e.g. a newer route's Kept
 // while the names of the one before are looked up, waits for it and
 // takes what it read, rather than reading the same file at once.
@@ -237,7 +258,7 @@ func (c *Cache) loaded(key need) (readFile, bool) {
 	c.mu.Unlock()
 
 	if ok && f.of(info, err) {
-		return f, true
+		return f, !f.unusable
 	}
 
 	if err != nil {
@@ -246,8 +267,13 @@ func (c *Cache) loaded(key need) (readFile, bool) {
 		return readFile{}, false
 	}
 
-	items, fetched, ok := c.load(path)
-	if !ok {
+	items, fetched, err := c.load(path)
+	switch {
+	case errors.Is(err, errUnusable):
+		c.remember(key, readFile{mod: info.ModTime(), size: info.Size(), unusable: true})
+
+		return readFile{}, false
+	case err != nil:
 		c.forget(key)
 
 		return readFile{}, false
@@ -259,22 +285,33 @@ func (c *Cache) loaded(key need) (readFile, bool) {
 	return f, true
 }
 
-// load is the items of a cache file, and when they were fetched; false
-// for one that can't be read, or is of another version.
-func load(path string) ([]Item, time.Time, bool) {
+// errUnusable is a cache file that can't be used as it is: damaged, too
+// big or of another version. Unlike one that couldn't be opened or read,
+// e.g. as another program had it open for a moment, it isn't read again
+// until it changes, see loaded.
+var errUnusable = errors.New("openAIP cache: file can't be used")
+
+// load is the items of a cache file, and when they were fetched; an error
+// for one that can't be read, errUnusable for one that can but can't be
+// used, see errUnusable.
+func load(path string) ([]Item, time.Time, error) {
 	raw, err := diskcache.ReadGzip(path, maxCached)
-	if err != nil {
-		return nil, time.Time{}, false
+
+	if _, ok := errors.AsType[*fs.PathError](err); ok {
+		return nil, time.Time{}, fmt.Errorf("openAIP cache: %w", err)
 	}
 
 	var f cached
 
-	err = json.Unmarshal(raw, &f)
-	if err != nil || f.Version != cacheVersion {
-		return nil, time.Time{}, false
+	if err == nil {
+		err = json.Unmarshal(raw, &f)
 	}
 
-	return f.Items, f.Fetched, true
+	if err != nil || f.Version != cacheVersion {
+		return nil, time.Time{}, errUnusable
+	}
+
+	return f.Items, f.Fetched, nil
 }
 
 // remember keeps f as key's file read.

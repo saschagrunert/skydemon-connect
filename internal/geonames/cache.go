@@ -1,9 +1,12 @@
 package geonames
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
@@ -29,16 +32,39 @@ type Cache struct {
 	now func() time.Time
 	// load is places.Load, a test's.
 	load func(path string) (*places.Places, error)
+
+	mu sync.Mutex
+	// bad are the files that couldn't be used, by country, as they were
+	// then: one isn't read again while it doesn't change, e.g. for each
+	// /route request while its country is fetched.
+	bad map[string]stamp
+}
+
+// stamp is a file's modification time and size, by which it is told
+// changed.
+type stamp struct {
+	mod  time.Time
+	size int64
+}
+
+// of reports whether s is the stamp of a file by its info.
+func (s stamp) of(info os.FileInfo) bool {
+	return s.size == info.Size() && s.mod.Equal(info.ModTime())
 }
 
 // NewCache returns a cache in dir, which it creates when needed; "" keeps
 // nothing.
 func NewCache(dir string) *Cache {
-	return &Cache{files: diskcache.New(dir, cacheExt, keepFor), now: time.Now, load: places.Load}
+	return &Cache{
+		files: diskcache.New(dir, cacheExt, keepFor), now: time.Now, load: places.Load,
+		bad: map[string]stamp{},
+	}
 }
 
 // Get is a country's places as kept, and when they were fetched; false
-// for none, also for a file that is broken or of an older format.
+// for none, also for a file that is broken or of an older format, which
+// isn't read again until it changes, and one that couldn't be read,
+// which is.
 func (c *Cache) Get(country string) (*places.Places, time.Time, bool) {
 	if !c.files.Keeps() || !places.IsCountry(country) {
 		return nil, time.Time{}, false
@@ -51,8 +77,28 @@ func (c *Cache) Get(country string) (*places.Places, time.Time, bool) {
 		return nil, time.Time{}, false
 	}
 
+	c.mu.Lock()
+	bad, ok := c.bad[country]
+	c.mu.Unlock()
+
+	if ok && bad.of(info) {
+		return nil, time.Time{}, false
+	}
+
 	p, err := c.load(path)
+
+	// A file that couldn't be opened or read, e.g. held by another
+	// program past the retries, is read again by the next Get; only one
+	// read but unusable isn't, while it doesn't change.
+	if _, ok := errors.AsType[*fs.PathError](err); ok {
+		return nil, time.Time{}, false
+	}
+
 	if err != nil || p.Source != sourcePrefix+country {
+		c.mu.Lock()
+		c.bad[country] = stamp{mod: info.ModTime(), size: info.Size()}
+		c.mu.Unlock()
+
 		return nil, time.Time{}, false
 	}
 

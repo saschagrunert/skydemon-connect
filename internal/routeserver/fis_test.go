@@ -257,6 +257,87 @@ func TestFISAskedAtMost(t *testing.T) {
 	})
 }
 
+// A place asked for again within the hour is asked FISAgainPerHour times
+// at most in all, then gets 429, until the hour is over; a FIS found is
+// answered again for FISFoundFor without asking, also once the place was
+// first asked an hour ago, and asked again after.
+func TestFISAskedAgainAtMost(t *testing.T) {
+	t.Parallel()
+
+	const (
+		edmk      = routeserver.FISPath + "?lat=47.7987&lon=10.3397"
+		elsewhere = routeserver.FISPath + "?lat=47.8&lon=10.3"
+	)
+
+	asks := func(f *fisAsked) int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		return len(f.asked)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fisAsked{fis: routeserver.FISAnswer{MHz: 126.95}}
+		s, _ := aircraftServerOf(t, &routeserver.Config{FIS: f.find})
+
+		// Without a FIS found, each ask again asks.
+		for i := range 1 + routeserver.FISAgainPerHour {
+			if code, _, rec := fisAnswer(t, s, http.MethodGet, elsewhere, coui); code !=
+				http.StatusOK {
+				t.Fatalf("%d: %d %s", i, code, rec.Body)
+			}
+		}
+
+		if code, _, _ := fisAnswer(t, s, http.MethodGet, elsewhere, coui); code !=
+			http.StatusTooManyRequests {
+			t.Errorf("past the asks again: %d", code)
+		}
+
+		if got := asks(f); got != 1+routeserver.FISAgainPerHour {
+			t.Errorf("asked %d times", got)
+		}
+
+		time.Sleep(time.Hour)
+
+		if code, _, rec := fisAnswer(t, s, http.MethodGet, elsewhere, coui); code !=
+			http.StatusOK {
+			t.Errorf("an hour later: %d %s", code, rec.Body)
+		}
+	})
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fisAsked{fis: routeserver.FISAnswer{MHz: 126.95}}
+		s, _ := aircraftServerOf(t, &routeserver.Config{FIS: f.find})
+
+		ask := func(when string, want int) {
+			t.Helper()
+
+			if _, got, _ := fisAnswer(t, s, http.MethodGet, edmk, coui); got != f.fis ||
+				asks(f) != want {
+				t.Errorf("%s: %+v, asked %d times", when, got, asks(f))
+			}
+		}
+
+		ask("first", 1)
+
+		time.Sleep(routeserver.FISFoundFor - time.Second)
+		ask("found", 1)
+
+		time.Sleep(time.Second)
+		ask("found long ago", 2)
+
+		// Found again at 55 minutes, it is fresh after the hour.
+		time.Sleep(55*time.Minute - routeserver.FISFoundFor)
+		ask("at 55 minutes", 3)
+
+		time.Sleep(6 * time.Minute)
+		ask("at 61 minutes", 3)
+
+		time.Sleep(routeserver.FISFoundFor)
+		ask("stale after the hour", 4)
+	})
+}
+
 // What a GET of FISPath asks runs with the context Serve serves with:
 // not done as the answer went, done once Serve is told to stop.
 func TestFISApp(t *testing.T) {

@@ -839,6 +839,87 @@ func TestWriterRetries(t *testing.T) {
 	})
 }
 
+// A file of user waypoints not SkyDemonConnect's, left alone, ends a
+// failure all the same, once the plan is written again: nothing is told
+// as failing, and nothing is tried again.
+func TestWriterForeignWaypointsSettle(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := fplDir(t)
+		path := filepath.Join(dir, gtn.Name+".gfp")
+		own := "MYWPT,MY OWN POINT,51.5000000,12.2000000\r\n"
+
+		err := os.WriteFile(filepath.Join(filepath.Dir(dir), gtn.WaypointsName),
+			[]byte(own), 0o600)
+		if err == nil {
+			// A folder in its place: renaming the plan over it fails.
+			err = os.Mkdir(path, 0o700)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		l, out := testutil.Logger()
+
+		w := gtn.New(dir, l)
+		defer w.Close()
+
+		w.SetRoute(leipzigHolzdorf(t))
+
+		// Failing at the first retry too, after 5 s.
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+
+		if _, failing := w.NextWarning(); !failing || !w.Failing() {
+			t.Fatalf("not failing, log:\n%s", out)
+		}
+
+		err = os.Remove(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The retry after 15 s.
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		b, err := os.ReadFile(path)
+		if err != nil || !strings.HasPrefix(string(b), "FPN/RI:") {
+			t.Fatalf("not written again: %q, %v", b, err)
+		}
+
+		got, failing := w.NextWarning()
+		if !strings.Contains(got, gtn.WaypointsName+" isn't one SkyDemonConnect wrote") ||
+			failing || w.Failing() || w.Warning() != "" || w.Ready() == "" {
+			t.Errorf("warning %q, failing %v %v, ready %q", got, failing, w.Failing(), w.Ready())
+		}
+
+		// A failure later is logged anew, as a failure of its own.
+		err = os.Remove(path)
+		if err == nil {
+			err = os.Mkdir(path, 0o700)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r := leipzigHolzdorf(t)
+		r.Name = "Again"
+		w.SetRoute(r)
+
+		if n := strings.Count(out.String(), "trying again"); n != 2 {
+			t.Errorf("failures logged %d times:\n%s", n, out)
+		}
+
+		if got := w.Warning(); got != "" {
+			t.Errorf("told at the new failure's start: %q", got)
+		}
+	})
+}
+
 // A write that keeps failing, e.g. of a read-only plan, is tried less
 // often, twice as late each time, up to every five minutes, as the log
 // says: after 5 s, 15, 35, 75, 155, 315, 615 and 915.
@@ -1182,23 +1263,47 @@ func TestWriterCheckedHoldsFolder(t *testing.T) {
 }
 
 // A plan with codes another user of the PC made isn't kept: it is
-// written anew, as the user's own.
+// written anew, as the user's own, also when the owner can't be told.
+// The user's own is kept, as Windows always checks the owner.
 func TestWriterKeepsOwnCodesOnly(t *testing.T) {
 	t.Parallel()
 
-	dir := fplDir(t)
-	path := filepath.Join(dir, gtn.Name+".gfp")
+	for _, tc := range []struct {
+		name  string
+		owner func(string) (bool, error)
+		kept  bool
+	}{
+		{"another user's", func(string) (bool, error) { return false, nil }, false},
+		{"owner unknown", func(string) (bool, error) { return false, errDenied }, false},
+		{"own", func(string) (bool, error) { return true, nil }, true},
+	} {
+		dir := fplDir(t)
+		path := filepath.Join(dir, gtn.Name+".gfp")
 
-	err := os.WriteFile(path, []byte(exported), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+		err := os.WriteFile(path, []byte(exported), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	w := gtn.New(dir, testutil.Log(t))
-	w.SetOwnerCheck(func(p string) (bool, error) { return p != path, nil })
-	w.SetRoute(leipzigHolzdorf(t))
+		l, out := testutil.Logger()
 
-	if b, _ := os.ReadFile(path); strings.Contains(string(b), "EDDP") {
-		t.Errorf("another user's codes kept: %s", b)
+		w := gtn.New(dir, l)
+		w.SetOwnerCheck(func(p string) (bool, error) {
+			if p != path {
+				t.Errorf("%s: owner of %s", tc.name, p)
+			}
+
+			return tc.owner(p)
+		})
+		w.SetRoute(leipzigHolzdorf(t))
+
+		b, _ := os.ReadFile(path)
+		if kept := string(b) == exported; kept != tc.kept ||
+			strings.Contains(string(b), "EDDP") != tc.kept ||
+			strings.Contains(out.String(), "kept as") != tc.kept {
+			t.Errorf("%s: plan %s, log:\n%s", tc.name, b, out)
+		}
+
+		w.Close()
 	}
 }

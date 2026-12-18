@@ -98,7 +98,9 @@ See also
   first at first; the tray menu says which, e.g.
   `Route: EDDP-EDAC (route 2 of 3)`. To start over, save the file again
   in SkyDemon on the ground away from the route handed out, or start a
-  new flight in MSFS. See
+  new flight in MSFS at the first route's start; a new flight elsewhere,
+  or where the route handed out starts too, e.g. at A after circuits at
+  A, keeps the route handed out. See
   [Routes with several landings](routes.md#routes-with-several-landings).
 - **VATSIM's form or SimBrief's page has the wrong route of a plan with
   several landings:** they have the route handed out unless you pick
@@ -371,7 +373,9 @@ what to do.
   No route counts for the flight, and MSFS didn't answer the search for
   the airport where the aircraft stands, as it may while it still loads
   the flight: it is asked again a few seconds later, up to three times
-  in all.
+  in all. After the third, the line ends with
+  `not asked again after 3 tries`, and it isn't asked again by itself at
+  this stand.
 
 - `Cockpit set: QNH 1018, COM DEL/ATIS` (EFB: `Cockpit set 14:32Z: …`,
   and, tapped, `For EDDS, without a route: …` first in its list, as in the
@@ -418,6 +422,16 @@ what to do.
   sets up the airport where the aircraft stands; save the route again in
   SkyDemon, even unchanged, to load it, see
   [A flight without a route](efb.md#a-flight-without-a-route).
+
+- `No route for this flight: EDDP-EDAC, 42 NM from takeoff` (EFB:
+  `No route for this flight: your newest, EDDP-EDAC, 42 NM from takeoff`)
+
+  The aircraft took off after two minutes or more on blocks with the
+  engine running, a new flight, and the newest route starts that far
+  from where it lifted off, e.g. the route just flown. Nothing is set up
+  then, as it is in the air, and that route's destination isn't preset.
+  Save the route again in SkyDemon, even unchanged, to load it, see
+  [In a turnaround](efb.md#in-a-turnaround).
 
 - `EDDP-EDAC saved before flight, 42 NM away: save again`
 
@@ -481,20 +495,22 @@ what to do.
   Tick **SkyDemon routes** in the tray's **Settings…**, then restart
   SkyDemonConnect.
 
-- `SkyDemon routes are off: it was started with -no-route, which turns them off whatever its Settings say`
+- `SkyDemon routes are off: it was started with -no-route`
 
   Start SkyDemonConnect without `-no-route` (see the shortcut or the
   command that starts it).
 
-- `no Documents folder, which holds SkyDemon's Routes folder: set the Routes folder in its tray's Settings`
+- `no Documents folder: set the Routes folder, then restart`
 
   Windows doesn't tell SkyDemonConnect where your Documents folder is: set
-  **Routes folder** in the tray's **Settings…** (or `-routes`).
+  **Routes folder** in the tray's **Settings…** (or `-routes`), then
+  restart SkyDemonConnect.
 
 - `SkyDemon's Routes folder not found`
 
   The folder set in **Routes folder** in **Settings…** (or `-routes`)
-  isn't there: correct it, or leave it empty for SkyDemon's own.
+  isn't there: correct it, or leave it empty for SkyDemon's own, then
+  restart SkyDemonConnect.
 
 - `SkyDemon's Routes folder can't be read: see the log`
 
@@ -779,7 +795,7 @@ what it means.
 - `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: …`
 
   It waits for the route sent by itself at its start, or with a tap on
-  Send, for the reason after `For …:`, e.g.
+  **Send to avionics** or **Send again**, for the reason after `For …:`, e.g.
   `armed again after another route came`; `Power: …` says what MSFS's
   power signals say, logged again as one changes.
 
@@ -906,7 +922,9 @@ what it means.
   No route counts for the flight, and MSFS has no airport within 5 NM of
   the aircraft: nothing is set up. Where MSFS didn't answer the search,
   the line says `the sim didn't answer the search for an airport`
-  instead, and the search is asked again.
+  instead, and the search is asked again by itself, up to three times
+  in all; after the third, it says
+  `the sim didn't answer the search for an airport, not asked again after 3 tries`.
 
 - `route: the EFB's cockpit set-up: Cockpit set-up forgot EDSB-EDDS: …`
 
@@ -922,8 +940,9 @@ what it means.
 
   Far more changes than a flight makes, e.g. as another MSFS package sends
   its own texts: logged again from then on; the same for the EFB's flight,
-  for what a route plugin's set-up does or did, and for the route it
-  failed to load.
+  for what a route plugin's set-up does or did, for the departure's
+  frequencies the EFB or a route plugin read, and for the route it
+  failed to load, or can't load as it has too many points.
 
 - `route: the EFB hasn't asked for the route for 30s`,
   `route: the EFB asks again, after 1m36s without`
@@ -944,9 +963,11 @@ what it means.
 
   The EFB app's, or a route plugin's, answer had no route, and why, e.g.
   `the route saved last can't be read: see the log`, `none saved yet` or
-  `SkyDemon's routes are still being read`; and when it had one again. A
-  route that can't be read, or a Routes folder that can't, leaves the
-  route before for 30 seconds first.
+  `SkyDemon's routes are still being read`; and when it got back a route
+  it had before, as `"X" for the EFB again`; a route new to it is logged
+  as `route: "X", N points, for the EFB`. A route that can't be read, or
+  a Routes folder that can't, leaves the route before for 30 seconds
+  first.
 
 - `route: the plugins' answers changed 40 times within an hour: not logged again until 14:32:05`
 

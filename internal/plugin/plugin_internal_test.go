@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -59,6 +60,28 @@ func installWith(t *testing.T, user, version string, replace bool) Result {
 	}
 
 	return r[0]
+}
+
+// The package is its four tracked files alone: a stray file left in the
+// working tree, e.g. an editor's backup, would be installed and change
+// the ID, so that the exe no longer matches the release's.
+func TestPackageFiles(t *testing.T) {
+	t.Parallel()
+
+	content, _, err := files()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"html_ui/Plugins/skydemon-connect.xml",
+		"html_ui/SkyDemonConnect/route-plugin.js",
+		"html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+		"html_ui/efb_ui/efb_apps/SkyDemonConnect/icon.svg",
+	}
+	if got := slices.Sorted(maps.Keys(content)); !slices.Equal(got, want) {
+		t.Errorf("package files %q, want %q: remove any other file in %s", got, want, root)
+	}
 }
 
 func TestInstall(t *testing.T) {

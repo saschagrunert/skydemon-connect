@@ -7,13 +7,13 @@
   /**
    * Hands SkyDemonConnect the sim's METARs while it wants them, as its
    * answers tell, see tick, which it sends on with GDL90 as FIS-B: of the
-   * route's aerodromes, of its alternate's, and of the WEATHER_NEAR
-   * airports nearest the aircraft within WEATHER_NEAR_M that have one,
-   * see collect, each by the station its METAR names, with where its
-   * airport lies, see place, MAX_METARS at most, with the sim's flight
-   * they are of; every WEATHER_MS, and as the route or the flight
-   * changes, WEATHER_RETRY_MS later again where they didn't go, also as
-   * they came too soon after the last, WEATHER_MS later where
+   * route's aerodromes, of its alternate's, and of up to WEATHER_NEAR
+   * stations, looked up at the airports nearest the aircraft within
+   * WEATHER_NEAR_M, see lookUpNear, each by the station its METAR names,
+   * with where its airport lies, see place, MAX_METARS at most, with the
+   * sim's flight they are of; every WEATHER_MS, and as the route or the
+   * flight changes, WEATHER_RETRY_MS later again where they didn't go, also
+   * as they came too soon after the last, WEATHER_MS later where
    * SkyDemonConnect took too many in the last hour, TOO_MANY_METARS.
    * Keeps those it placed for the page's line of the nearest METAR, see
    * nearest, and looks up those of the airports nearest the aircraft
@@ -435,18 +435,18 @@
     }
 
     /**
-     * The METARs of the NEAREST_NEAR nearest airports nearby that have
-     * one, see nearby, each station once, see addMETAR, of the
-     * NEAREST_LOOKUPS nearest looked up at most, as most small airfields
-     * have none, for NEAREST_ROUND_MS at most, placed, see place, and
-     * kept for flight: those that failed, or weren't placed, left out,
+     * The METARs of up to NEAREST_NEAR stations, looked up at the airports
+     * nearest the aircraft, see nearby, each station once, see addMETAR, of
+     * the NEAREST_LOOKUPS nearest looked up at most, as most small
+     * airfields have none, for NEAREST_ROUND_MS at most, placed, see place,
+     * and kept for flight: those that failed, or weren't placed, left out,
      * unlogged, as this runs every NEAREST_METAR_MS, as is a search that
      * failed as the last did. How the lookups went, see roundNotes, is
-     * logged as it changes but for the count found, see FOUND_COUNT,
-     * which changes as the aircraft flies, nearly each round, and is
-     * logged only with another change; to the console only: it goes
-     * to SkyDemonConnect with no request, which a hand-over's notes, of
-     * the same airports and more, do while it wants the METARs.
+     * logged as it changes but for the count found, see FOUND_COUNT, which
+     * changes as the aircraft flies, nearly each round, and is logged only
+     * with another change; to the console only: it goes to SkyDemonConnect
+     * with no request, which a hand-over's notes, of the same airports and
+     * more, do while it wants the METARs.
      * @param {number} flight
      */
     async gatherNear(flight) {
@@ -900,7 +900,8 @@
   function roundNotes(round) {
     const head =
       round.route.length > 0 ? "route: " + round.route.join(", ") + "; " : "";
-    const radius = " found within " + Math.round(WEATHER_NEAR_M / 1852) + " NM";
+    const radius =
+      " found within " + Math.round(WEATHER_NEAR_M / METERS_PER_NM) + " NM";
     const tail =
       "; " +
       (round.found === null

@@ -105,6 +105,12 @@ func HangLook(s *Server) {
 // FISPerHour is fisPerHour, for its test.
 const FISPerHour = fisPerHour
 
+// FISAgainPerHour is fisAgainPerHour, for its test.
+const FISAgainPerHour = fisAgainPerHour
+
+// FISFoundFor is fisFoundFor, for its test.
+const FISFoundFor = fisFoundFor
+
 // ShutdownFor is shutdownFor, for a test of Serve's end.
 const ShutdownFor = shutdownFor
 

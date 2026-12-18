@@ -137,6 +137,24 @@ func atEnd(r *loaded, s position.Sample) bool {
 // within NearStartNM.
 func nearStart(m float64) bool { return m <= NearStartNM*position.MetersPerNM }
 
+// adoptLocked serves the route of the file read that client holds, of ID
+// holds, where the server started in flight, see source.adopt, with mu
+// held, and logs a change.
+func (s *Server) adoptLocked(client, holds string) {
+	if len(s.src.routes) < 2 || s.src.route == nil || s.cfg.Flight == nil {
+		return
+	}
+
+	f, ok := s.cfg.Flight()
+	if !s.src.adopt(holds, f, ok) {
+		return
+	}
+
+	s.log.Printf("route: %s, as %s holds it, started in flight",
+		inFile(filepath.Base(s.src.read.path), &s.src.route.Route), client)
+	s.nameLocked()
+}
+
 // chooseLocked serves the route of the file read the aircraft flies, see
 // source.choose, with mu held, and logs a change.
 func (s *Server) chooseLocked() {
@@ -169,7 +187,45 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 		src.follows = src.route.ID
 	}
 
-	src.chosen, src.chosenAt, src.edited = i, time.Now(), false
+	src.chosen, src.chosenAt, src.edited, src.fresh = i, time.Now(), false, false
+	src.route = src.routes[i]
+
+	return true
+}
+
+// adopt serves the route of ID holds, which a plugin holds, see
+// HoldsParam, and reports whether that is another: while fresh, the
+// aircraft not known to be on the ground, as when the server started in
+// flight, e.g. after a crash. It would serve the file's first route else,
+// which choose keeps in the air, and which would replace the route flown
+// in the avionics and the EFB app. So also before the sim sent a position,
+// or placed the aircraft, see position.Flight.Placed, which a pause in the
+// air keeps from it: served the first route then, a plugin would hold that
+// one next. Only a route of the file, not one withheld, is adopted, once:
+// the first plugin to hold one of them decides. On the ground, the
+// aircraft's position does, see choose: fresh no longer.
+func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
+	if !src.fresh {
+		return false
+	}
+
+	if ok && f.Live && f.Sample.OnGround {
+		src.fresh = false
+
+		return false
+	}
+
+	i := slices.IndexFunc(src.routes, func(r *loaded) bool { return r.ID == holds && !r.withheld })
+	if holds == "" || i < 0 {
+		return false
+	}
+
+	src.fresh = false
+	if i == src.chosen {
+		return false
+	}
+
+	src.chosen, src.chosenAt, src.follows, src.edited = i, time.Now(), "", false
 	src.route = src.routes[i]
 
 	return true
@@ -192,6 +248,9 @@ func (src *source) first(flight func() (position.Flight, bool)) {
 
 	was, since, followed := src.chosen, src.chosenAt, src.follows
 	src.chosen, src.chosenAt, src.follows, src.edited = 0, time.Now(), "", false
+	// The first file read since the server started: the plugins may hold
+	// another of its routes, flown, see adopt.
+	src.fresh = src.good.path == ""
 
 	if src.good.path == src.read.path && was < len(src.goodRoutes) && flight != nil {
 		if f, ok := flight(); ok {

@@ -107,6 +107,9 @@
       } catch (e) {
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
         this.unreadable = true;
+        // Send to avionics goes, and with it the notification that says
+        // to tap it, offered again once one can be read, see offerAgain.
+        this.withdraw();
         this.canSend.set(false);
         this.canLoad.set(false);
         this.canFile.set(false);
@@ -576,7 +579,7 @@
           !route
             ? noRouteYetText(reason)
             : !this.counts(route)
-              ? noRouteText(route, this.nameOf(route))
+              ? noRouteText(route, this.nameOf(route), this.elsewhereFrom)
               : "The " + avionics + " loads SkyDemon's routes in this aircraft",
         );
         return;
@@ -627,6 +630,17 @@
           this.sayNotSent(route);
         }
         this.sayCounts(route);
+        return;
+      }
+      // No route for this flight after a takeoff from a stand on blocks,
+      // see decideLifted, as the page says: not offered, as it doesn't
+      // count, nor waited for; saved again, it does, see countRoute. Not
+      // one that is none at the flight's start: offer has it wait for its
+      // start, see recheck.
+      if (this.elsewhere === route.id && this.elsewhereFrom) {
+        this.lastId = route.id;
+        this.withdraw();
+        this.waiting = null;
         return;
       }
       if (settling) {
@@ -688,6 +702,7 @@
         return;
       }
       this.liftPending = true;
+      this.liftedAt = Date.now();
       if (
         this.failing === null &&
         !this.unreadable &&
@@ -703,7 +718,8 @@
      * which took off after a long stand on blocks with the engines
      * running, see heldTurnaround: as in a turnaround, the newest route,
      * route, null for none, only where it starts where the aircraft
-     * lifted off, else none, said so; the route flown no longer shown.
+     * lifted off, or was saved since, else none, said so; the route
+     * flown no longer shown.
      * Never a set-up, as it is in the air. A flight without a route is
      * named by the stand, the airport of the landing before, where the
      * flight before was one without a route too, else by the airport
@@ -715,6 +731,22 @@
       this.countedRoutes.clear();
       this.keptFlown = null;
       this.decide(route, "lifted");
+      // The tracker starts at the first leg only the route held as the
+      // aircraft took off, that counts for the flight, while the aircraft
+      // is still near where it lifted off: one that comes later, also one
+      // saved since and decided only now, or one decided only once the
+      // aircraft flew on, past its first point, is picked as any new in
+      // the air, see Tracker.follow.
+      const takeoffs = this.tracker.blocks.takeoffs;
+      const liftOff = takeoffs[takeoffs.length - 1];
+      const here = positionKnown() ? planePosition() : null;
+      const away =
+        !liftOff ||
+        !here ||
+        distanceM(liftOff.lat, liftOff.lon, here.lat, here.lon) > NEAR_START_M;
+      if (!route || !this.counts(route) || this.savedSinceLift(route) || away) {
+        this.tracker.heldStart = false;
+      }
       const engines = simCount("NUMBER OF ENGINES", MAX_ENGINES) > 1;
       console.log(
         "[SkyDemonConnect] taken off after a stand on blocks with the" +

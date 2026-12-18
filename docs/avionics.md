@@ -91,14 +91,15 @@ When something goes wrong, the MFD says so once:
 
 - SkyDemonConnect was started with `-no-route`
 
-  The MFD says so (SkyDemon routes are off: it was started with -no-route,
-  which turns them off whatever its Settings say).
+  The MFD says so (SkyDemon routes are off: it was started with
+  -no-route): its Settings can't turn them on then.
 
 - SkyDemon's Routes folder isn't found or can't be read, or the route
   saved last can't be read
 
   The MFD says why; the log names the folder or file. File on VATSIM and
-  Plan in SimBrief say meanwhile that the route can't be read.
+  Plan in SimBrief in the tray menu say why too; the EFB app's are gone
+  meanwhile.
 
 - An answer the plugin can't read, which takes a fault of
   SkyDemonConnect's
@@ -153,14 +154,7 @@ plugin to use.
 ## The G3X Touch
 
 In aircraft with Working Title's G3X Touch of MSFS 2024, the route goes to
-it as to the [G1000](#the-g1000), but without altitudes, unless the G3X
-Touch can fly the flight plan of another navigator, e.g. a GNS 430 or a
-GTN, or its configuration doesn't say: the plugin then only sets the
-G3X Touch's
-[fuel totalizer](cockpit-setup.md#the-fuel-totalizer), once as it
-starts at none and as the fuel on board changes on the ground, and the
-[EFB app](#other-avionics) sends the route to the aircraft's avionics,
-as without the plugin. What differs:
+it as to the [G1000](#the-g1000), but without altitudes. What differs:
 
 - The plugin runs in the first display, the only one or usually the
   PFD. That display shows what the G1000's MFD says, and it asks in the
@@ -176,6 +170,14 @@ as without the plugin. What differs:
   [How points are matched and named](names.md#how-points-are-matched-and-named),
   e.g. `VRP01`, rather than the G3X Touch's `FPL000` of the EFB's
   routes, and are its own kind, so that its maps show them.
+
+Where the G3X Touch can fly the flight plan of another navigator, e.g. a
+GNS 430 or a GTN, or its configuration doesn't say, the plugin loads no
+route: it only sets the G3X Touch's
+[fuel totalizer](cockpit-setup.md#the-fuel-totalizer), once as it
+starts at none and as the fuel on board changes on the ground, and the
+[EFB app](#other-avionics) sends the route to the aircraft's avionics,
+as without the plugin.
 
 As for the G3000, the plugin is set up for the G3X Touch of MSFS 2024
 only.

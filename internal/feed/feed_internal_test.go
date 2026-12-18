@@ -379,7 +379,7 @@ func testUDPOutagesLoggedEachTime(t *testing.T) {
 	}
 
 	out := logs.String()
-	if n := strings.Count(out, "udp: no target resolves"); n != 2 {
+	if n := strings.Count(out, "udp: positions: no target resolves"); n != 2 {
 		t.Errorf("%d no-target messages, want 2:\n%s", n, out)
 	}
 

@@ -1,6 +1,8 @@
 package geonames
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -104,6 +106,103 @@ func TestCache(t *testing.T) {
 
 	if c.Downloads() != dir {
 		t.Errorf("downloads in %q", c.Downloads())
+	}
+}
+
+// A file that can't be used, here broken, is read once while it doesn't
+// change, not for each Get, and again once it does.
+func TestCacheBadReadOnce(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	c := NewCache(dir)
+	path := c.path("AT")
+
+	reads := 0
+	c.load = func(path string) (*places.Places, error) {
+		reads++
+
+		return places.Load(path)
+	}
+
+	err := os.WriteFile(path, []byte("broken"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	age(t, path, time.Hour)
+
+	for range 2 {
+		if _, _, ok := c.Get("AT"); ok {
+			t.Error("broken file kept")
+		}
+	}
+
+	if reads != 1 {
+		t.Errorf("read %d times", reads)
+	}
+
+	_, err = c.Put("AT", austria())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _, ok := c.Get("AT"); !ok || got.Len() != 1 || reads != 2 {
+		t.Errorf("replaced: %+v, %t, read %d times", got, ok, reads)
+	}
+
+	// Another country's places, under Italy's name, can't be used either.
+	other := austria()
+	other.Source = "GeoNames DE"
+
+	_, err = c.Put("IT", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		if _, _, ok := c.Get("IT"); ok {
+			t.Error("another country's places taken")
+		}
+	}
+
+	if reads != 3 {
+		t.Errorf("another country's places read %d times", reads)
+	}
+}
+
+// errTestInUse is a file's error as another program has it open.
+var errTestInUse = errors.New("used by another process")
+
+// A file that couldn't be read, e.g. held by another program past the
+// retries, is read again by the next Get though it doesn't change: it may
+// be fine, and else the country would be fetched again.
+func TestCacheUnreadReadAgain(t *testing.T) {
+	t.Parallel()
+
+	c := NewCache(t.TempDir())
+
+	_, err := c.Put("AT", austria())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reads := 0
+	c.load = func(path string) (*places.Places, error) {
+		reads++
+		if reads == 1 {
+			return nil, &fs.PathError{Op: "open", Path: path, Err: errTestInUse}
+		}
+
+		return places.Load(path)
+	}
+
+	if _, _, ok := c.Get("AT"); ok {
+		t.Error("kept though unread")
+	}
+
+	if got, _, ok := c.Get("AT"); !ok || got.Len() != 1 || reads != 2 {
+		t.Errorf("read again: %+v, %t, read %d times", got, ok, reads)
 	}
 }
 

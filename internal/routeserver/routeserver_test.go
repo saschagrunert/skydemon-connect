@@ -795,12 +795,15 @@ func TestRouteHeldThroughFolderError(t *testing.T) {
 }
 
 // Without a route saved yet, the plugins' answer says no reason; the log
-// says why once.
+// says why once. The route saved then is logged as served, not as got
+// again.
 func TestNoRouteYetLogged(t *testing.T) {
 	t.Parallel()
 
+	dir := t.TempDir()
 	l, out := testutil.Logger()
-	s := routeserver.New(&routeserver.Config{Dir: t.TempDir(), Plugin: plugin, Log: l})
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
+	routeserver.SetCacheFor(s, 0)
 
 	for range 2 {
 		rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
@@ -811,6 +814,19 @@ func TestNoRouteYetLogged(t *testing.T) {
 
 	if n := strings.Count(out.String(), "route: no route for the EFB: none saved yet\n"); n != 1 {
 		t.Errorf("logged %d times:\n%s", n, out)
+	}
+
+	copyRoute(t, dir, "LeipzigHalle - Holzdorf.flightplan", time.Now().Add(-time.Minute))
+
+	if rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui); rec.Code !=
+		http.StatusOK {
+		t.Fatalf("saved: status %d: %s", rec.Code, rec.Body)
+	}
+
+	if log := out.String(); !strings.Contains(log,
+		"route: \"LeipzigHalle - Holzdorf\", 5 points, for the EFB\n") ||
+		strings.Contains(log, "again") {
+		t.Errorf("saved:\n%s", log)
 	}
 }
 
@@ -1264,7 +1280,8 @@ func TestAvionicsForEFB(t *testing.T) {
 // A route the route plugin says it failed to load for good, by its query
 // parameter failed, is the EFB app's to send: its answers then carry no
 // header, but for another route, and again once the plugin no longer says
-// so, e.g. for a route saved anew.
+// so, e.g. for a route saved anew. The log names the route, and why, as
+// the plugin says, again as that changes.
 func TestFailedForEFB(t *testing.T) {
 	t.Parallel()
 
@@ -1298,16 +1315,18 @@ func TestFailedForEFB(t *testing.T) {
 
 			// Logged as it changes, not with each request.
 			for _, step := range []struct {
-				failed, header string
+				failed, why, header string
 			}{
-				{id, ""},
-				{id, ""},
-				{"other", tc.header},
-				{"", tc.header},
+				{id, "no+flight+plan%0A", ""},
+				{id, "no+flight+plan%0A", ""},
+				{id, "G1000+error", ""},
+				{"other", "no+flight+plan%0A", tc.header},
+				{"", "", tc.header},
 			} {
 				query := ""
 				if step.failed != "" {
-					query = "&" + routeserver.FailedParam + "=" + step.failed
+					query = "&" + routeserver.FailedParam + "=" + step.failed + "&" +
+						routeserver.FailedWhyParam + "=" + step.why
 				}
 
 				rec := get(t, s, routeserver.Addr, avionics+query, coui)
@@ -1320,11 +1339,46 @@ func TestFailedForEFB(t *testing.T) {
 				}
 			}
 
-			logged := "failed to load the route; the EFB app may send it"
-			if n := strings.Count(out.String(), logged); n != 2 {
-				t.Errorf("logged %d failed loads:\n%s", n, out.String())
+			for _, logged := range []string{
+				`failed to load "Padova - TrevisoS.Angelo": no flight plan; the EFB app may send it`,
+				`failed to load "Padova - TrevisoS.Angelo": G1000 error; the EFB app may send it`,
+				"failed to load the route: no flight plan; the EFB app may send it",
+			} {
+				if n := strings.Count(out.String(), logged); n != 1 {
+					t.Errorf("%q logged %d times:\n%s", logged, n, out.String())
+				}
 			}
 		})
+	}
+}
+
+// A route of too many points for the avionics, by the route plugin's query
+// parameter tooMany, is logged by name as it changes; it stays the
+// avionics', not the EFB app's to send.
+func TestTooManyLogged(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+
+	s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: l})
+	avionics := "/route?plugin=" + plugin
+	id := decode(t, get(t, s, routeserver.Addr, avionics, coui)).ID
+
+	for range 2 {
+		get(t, s, routeserver.Addr, avionics+"&"+routeserver.TooManyParam+"="+id, coui)
+	}
+
+	rec := get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
+	if h := rec.Header().Get(routeserver.G1000Header); h != "1" {
+		t.Errorf("EFB: header %q", h)
+	}
+
+	logged := `route: the G1000 can't load "Padova - TrevisoS.Angelo": too many points` + "\n"
+	if n := strings.Count(out.String(), logged); n != 1 {
+		t.Errorf("logged %d times:\n%s", n, out.String())
 	}
 }
 
@@ -1656,8 +1710,8 @@ func TestReasonsShort(t *testing.T) {
 	t.Parallel()
 
 	for _, reason := range routeserver.Reasons() {
-		if len("SkyDemonConnect: "+reason) > 75 {
-			t.Errorf("%d characters: %s", len("SkyDemonConnect: "+reason), reason)
+		if n, ok := testutil.ReasonLine(reason); !ok {
+			t.Errorf("%d characters: %s", n, reason)
 		}
 	}
 }

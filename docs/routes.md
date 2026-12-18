@@ -186,7 +186,9 @@ SkyDemon, even unchanged, and it is offered as one saved during the
 flight. Should the aircraft get to its start on the ground before it has
 flown in this flight, as when MSFS had it elsewhere at first, it loads
 by itself then; once it has flown (in the air at 30 kt or more), landing
-there doesn't load it.
+there doesn't load it, but a
+[turnaround](cockpit-setup.md#a-turnaround) there, on blocks with every
+engine stopped, does, and sets up the cockpit for it.
 
 ## Routes with several landings
 
@@ -209,7 +211,9 @@ of the file too, picked in the tray menu or the EFB app, see
    [a turnaround](cockpit-setup.md#a-turnaround).
 3. To start over, save the file again in SkyDemon on the ground away
    from the route handed out, or start a new flight in MSFS at the first
-   route's start.
+   route's start, unless the route handed out starts there too, e.g. at
+   A after circuits at A: it stays until flown, so save the file again
+   away from A then.
 
 The GTN's user waypoints hold the points of every route of the file, as
 it reads them only when it starts: at a stop, only import the plan, see
@@ -231,7 +235,9 @@ ground at its start`).
 It tells which by where the aircraft is in MSFS:
 
 - At first, it is the first route, unless the aircraft is on the ground
-  at another's start, as below.
+  at another's start, as below. Restarted in flight, e.g. after it
+  crashed, it hands out the route the avionics or the EFB app hold
+  (`route: route 2 of 3 of Plan.flightplan, as the G1000 holds it, started in flight`).
 - When you save the file again in SkyDemon, the route handed out before
   stays, as without the save, while the aircraft is:
   - in flight, also with MSFS paused in its menu;
@@ -293,8 +299,9 @@ for a first route. A plan for MSFS is named so, e.g.
 `Plan (route 2 of 3).pln`. To start over, save the file again in
 SkyDemon on the ground away from the route handed out, its start and,
 once flown, its end, or start a new flight in MSFS at the first route's
-start: that hands out the first route, or, at another route's start,
-that one, as above; a new flight elsewhere keeps the route handed out.
+start: that hands out the first route, unless the route handed out
+starts there too, which stays, or, at another route's start, that one,
+as above; a new flight elsewhere keeps the route handed out.
 
 A route SkyDemon saved that can't be read, e.g. one without points yet,
 is left out, and the log says so; the others are still handed out, by
@@ -381,9 +388,8 @@ the EFB app, VATSIM, Plan in SimBrief and Save route for MSFS get none,
 and it no longer installs or updates the plugin. A plugin already
 installed stays: the MFD and the EFB app then say "SkyDemon routes are
 off: tick them in its tray's Settings", or, with `-no-route` given,
-"SkyDemon routes are off: it was started with -no-route, which turns
-them off whatever its Settings say", rather than that SkyDemonConnect
-isn't answering, and the EFB app's Create SkyDemon
+"SkyDemon routes are off: it was started with -no-route", rather than
+that SkyDemonConnect isn't answering, and the EFB app's Create SkyDemon
 aircraft, File on VATSIM, Plan in SimBrief and Import latest SimBrief
 plan say that the routes are off. The tray's
 [import from SimBrief](simbrief.md#importing-from-simbrief) still works, into

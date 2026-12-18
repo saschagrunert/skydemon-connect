@@ -377,16 +377,17 @@
       // landing: the landing, as Blocks counts them, the set-up started
       // over after, see flown, 0 before one; turnedAt: the landing whose
       // turnaround it took, see flown, and rearmedAt the one whose newest
-      // route was looked at, see rearms, 0 before; legFrom: where the leg
-      // flown to that landing began, the first takeoff of Blocks.takeoffs
-      // from legStart on, none for a flight started in the air, see
+      // route was looked at, see rearms, 0 before; legFrom: where the
+      // flight flown to that landing began, the first takeoff of
+      // Blocks.takeoffs from legStart on, or from Blocks.flightTakeoff,
+      // whichever is later, none for a flight started in the air, see
       // flewFrom, and legRoute the ID of the route flown to that landing,
       // see afterLanding, "" for none; flying: the ID of the route the
       // avionics took last, see flies, "" for none; legStart, the next
-      // leg's first; turnText: how the aircraft stands in the turnaround,
-      // see turnaroundText, as of the last look after a landing, ""
-      // before; movedFor: the landing after which the aircraft moved on
-      // the ground since, see moved, 0 before.
+      // flight's first; turnText: how the aircraft stands in the
+      // turnaround, see turnaroundText, as of the last look after a
+      // landing, "" before; movedFor: the landing after which the
+      // aircraft moved on the ground since, see moved, 0 before.
       this.landing = 0;
       this.movedFor = 0;
       /** @type {string} */
@@ -510,7 +511,7 @@
      * else a route's set-up waiting waits on as usual, but one of the
      * airport alone, of the place left, is forgotten. Either way the
      * airport where the aircraft stands now may set up without a route,
-     * see airport. After a landing, the leg flown to it ends for the
+     * see airport. After a landing, the flight flown to it ends for the
      * set-up: where it began is a start as any, see flewFrom, and what
      * sets up is no longer said to be after the landing, see
      * noteTurnaround. Returns whether the caller is to have it set up the
@@ -598,7 +599,8 @@
      * reads again as a route's set-up does, see set; why tells why, for
      * the log and state, see armedLine. Without an airport there, state
      * says so, and where the sim didn't answer the search, that, as it
-     * is asked again then, see airportRetry. Returns what to tell, see
+     * is asked again then, see airportRetry, up to ARRIVAL_TRIES times
+     * in all, the last saying so. Returns what to tell, see
      * attempt.
      * @param {() => boolean} current
      * @param {SetupFlew} flew
@@ -638,10 +640,18 @@
       }
       this.airportFails = answered ? 0 : this.airportFails + 1;
       if (!fac) {
+        // The last try says so, as it isn't asked again by itself, see
+        // airportRetry; not one tapped after it, see airportDue.
+        const last = this.airportFails === ARRIVAL_TRIES;
         const not = answered
           ? "Cockpit not set up: no airport where the aircraft stands"
-          : "Cockpit not set up: the sim didn't answer the search for an airport";
-        console.log("[SkyDemonConnect] " + not + ", " + how);
+          : "Cockpit not set up: the sim didn't answer the search for an airport" +
+            (last ? ", not asked again after " + ARRIVAL_TRIES + " tries" : "");
+        if (last) {
+          console.error("[SkyDemonConnect] " + not + ", " + how);
+        } else {
+          console.log("[SkyDemonConnect] " + not + ", " + how);
+        }
         if (!this.done && !this.waiting) {
           this.state = not + "\nWithout a route: " + how;
         }
@@ -723,9 +733,12 @@
         this.afterLanding();
       }
       this.turnText = turnaroundText(blocks);
-      // The leg ends at the turnaround: a takeoff after it is the next's.
+      // The flight flown ends at the turnaround: a takeoff after it is the
+      // next's, as is one after a long stand on blocks with the engines
+      // running, see Blocks.flightTakeoff.
       if (this.turnedAt !== g.landing) {
-        this.legFrom = blocks.takeoffs.slice(this.legStart, this.legStart + 1);
+        const from = Math.max(this.legStart, blocks.flightTakeoff);
+        this.legFrom = blocks.takeoffs.slice(from, from + 1);
       }
       if (!g.turned) {
         return "after the landing, until " + this.turnText;
@@ -751,16 +764,17 @@
     }
 
     /**
-     * Whether route starts where the leg flown to the landing began, its
+     * Whether route starts where the flight flown to the landing began, its
      * first takeoff, see legFrom, within TOOK_OFF_M, e.g. a circuit's,
      * or the route back to the departure after a touch and go at the
-     * destination: the leg flown, which no turnaround sets up again,
+     * destination: the route flown, which no turnaround sets up again,
      * whether or not it was set up at its start. Not the next route from
      * an airfield near the departure, e.g. after a hop of a few NM, nor
      * once the aircraft moved on the ground since, see moved, nor the
      * next route of a plan with several landings that SkyDemonConnect
      * hands out after the one flown to the landing, see legRoute, also
-     * from the same airfield, e.g. after circuits.
+     * from the same airfield, e.g. after circuits. The airport alone,
+     * see airportRoute, sets up all the same, see heldUp.
      * @param {ServerRoute} route
      */
     flewFrom(route) {
@@ -790,9 +804,9 @@
     /**
      * Whether route, the newest, is to be set up now in the turnaround,
      * see flown, by blocks, though it came before it, e.g. saved in
-     * SkyDemon in flight for the next leg, or given up as the aircraft
+     * SkyDemon in the air for the next flight, or given up as the aircraft
      * flew once more after a landing: at its start, not one from where
-     * the leg flown began, see flewFrom, where nothing was set up since
+     * the flight flown began, see flewFrom, where nothing was set up since
      * and none waits, nor busy, the caller about to set it up itself. Looked at
      * once a turnaround, see turnedAt, the first time a route is there to
      * look at.
@@ -829,14 +843,14 @@
      * boot anew in the turnaround; a set-up of the flight before, or its
      * read again, gives up, see generation. The record of the fuel and
      * payload, see loads, is taken anew of what the aircraft holds, see
-     * takeLoads, as for a new leg, so that a change of the pilot's in the
-     * leg before, e.g. of the payload before its takeoff, doesn't hold
-     * the next leg's load back, but one after the landing, e.g. a refuel
-     * at the stand, does; not while a load is in flight, whose end takes
-     * it. The avionics' power as watched and the arrival presets stay the
-     * flight's. Nothing waits for the route just flown, whose ID is kept,
-     * see legRoute: that of the route the avionics took last, see flies,
-     * as each route is sent or loaded before it sets up.
+     * takeLoads, as for a new flight, so that a change of the pilot's in
+     * the flight before, e.g. of the payload before its takeoff, doesn't
+     * hold the next flight's load back, but one after the landing, e.g. a
+     * refuel at the stand, does; not while a load is in flight, whose end
+     * takes it. The avionics' power as watched and the arrival presets
+     * stay the flight's. Nothing waits for the route just flown, whose ID
+     * is kept, see legRoute: that of the route the avionics took last,
+     * see flies, as each route is sent or loaded before it sets up.
      */
     afterLanding() {
       if (this.loads && !this.inFlight()) {
@@ -1562,11 +1576,16 @@
      */
     heldUp(w, flew, keep) {
       // After a landing, why it waits for the turnaround, see flown, once
-      // nothing else holds it up; never for a route from where the leg
-      // flown began, see flewFrom, but with a tap.
+      // nothing else holds it up; never for a route from where the flight
+      // flown began, see flewFrom, but with a tap, or the airport alone,
+      // which sets up in each turnaround, also back at the departure.
       const untilTurnaround = typeof flew === "string" ? flew : "";
       const flownFrom =
-        this.landing > 0 && !w.tapped && !w.renew && this.flewFrom(w.route)
+        this.landing > 0 &&
+        !w.tapped &&
+        !w.renew &&
+        !airportOnly(w.route) &&
+        this.flewFrom(w.route)
           ? "it starts where the aircraft took off"
           : "";
       if (keep) {

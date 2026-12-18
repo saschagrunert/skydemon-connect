@@ -150,7 +150,14 @@
       // decided with this answer or the first after it that tells.
       if (this.liftPending && (!!route || noneKind(answer.reason) !== "wait")) {
         this.liftPending = false;
-        this.decideLifted(route, flight);
+        try {
+          this.decideLifted(route, flight);
+        } catch (e) {
+          this.pending = null;
+          if (route) {
+            this.notOffered(route, e);
+          }
+        }
       }
       if (route) {
         try {
@@ -191,6 +198,8 @@
         }
         if (!route || !nearStart(route)) {
           this.noRoute(route, flight, answer.reason);
+        } else {
+          this.elsewhere = null;
         }
       }
       // A search for the airport where the aircraft stands that the sim
@@ -268,8 +277,11 @@
      * the engines running, see Blocks.nextOffBlocks, as the EFB app does:
      * only where it starts within NEAR_START_M of where the aircraft
      * lifted off, else it is no route for it, see noRoute, e.g. the route
-     * just flown, whose destination is then no longer preset. Never a
-     * set-up, as it is in the air.
+     * just flown, whose destination is then no longer preset. One saved
+     * since the takeoff, see liftedAt, as decided only later, counts, as
+     * any route saved in flight: offered as new. Never a set-up, as it is
+     * in the air: one that starts where the aircraft lifted off is asked
+     * about, unless the FMS still holds it as loaded.
      * @param {ServerRoute | null} route
      * @param {number} flight
      */
@@ -277,10 +289,19 @@
       const takeoffs = this.blocks.takeoffs;
       const at = takeoffs[takeoffs.length - 1];
       const start = route ? route.points[0] : null;
-      const counts =
+      const near =
         !!start &&
         !!at &&
         distanceM(at.lat, at.lon, start.lat, start.lon) <= NEAR_START_M;
+      // Not one without savedAt, of an older SkyDemonConnect, nor one
+      // dated ahead of the PC's clock, either of which may be the route
+      // just flown.
+      const savedSince =
+        !!route &&
+        typeof route.savedAt === "number" &&
+        route.savedAt > this.liftedAt &&
+        route.savedAt <= Date.now();
+      const counts = near || savedSince;
       const engines = simCount("NUMBER OF ENGINES", MAX_ENGINES) > 1;
       console.log(
         "[SkyDemonConnect] taken off after a stand on blocks with the" +
@@ -293,12 +314,36 @@
       if (!route) {
         return;
       }
-      if (counts) {
-        this.elsewhere = null;
+      if (!counts) {
+        this.waiting = null;
+        // Not offered as new, see isNew: saved again, it is.
+        this.lastId = route.id;
+        this.noRoute(route, flight, "", at);
         return;
       }
+      this.elsewhere = null;
+      if (
+        !near ||
+        (this.loaded && this.loaded.route.id === route.id && this.holdsLoaded())
+      ) {
+        return;
+      }
+      // Else never loaded, e.g. one saved before the flight that waited
+      // for its start, as flown since.
       this.waiting = null;
-      this.noRoute(route, flight);
+      this.lastId = route.id;
+      this.failedSave = null;
+      try {
+        this.askOrDefer(
+          route,
+          "asked about, it starts where the aircraft took off after a stand on blocks",
+          true,
+        );
+      } catch (e) {
+        // Asked again by offer, as failed tells, see again.
+        this.liftRetry = saveOf(route).key;
+        throw e;
+      }
     }
 
     /**
@@ -306,12 +351,16 @@
      * see elsewhere, the MFD saying so, and the airport where the
      * aircraft stands set up instead, see setUpAirport; without a route,
      * only where reason, SkyDemonConnect's for none, is of none saved,
-     * see noneKind, which the set-up's lines tell.
+     * see noneKind, which the set-up's lines tell. With from, where the
+     * aircraft took off, the MFD tells how far from there the route
+     * starts, as that decided it, see decideLifted, not from where the
+     * aircraft is, which may be near the route's start by then.
      * @param {ServerRoute | null} route
      * @param {number} flight
      * @param {string} [reason]
+     * @param {{ lat: number, lon: number }} [from]
      */
-    noRoute(route, flight, reason = "") {
+    noRoute(route, flight, reason = "", from) {
       if (!route) {
         // Not with SkyDemon routes off, whose switch can't be turned.
         if (noneKind(reason) === "none") {
@@ -322,13 +371,18 @@
       this.elsewhere = route.id;
       // Saved again, even unchanged, it is offered anew, see isNew.
       this.failedSave = saveOf(route);
-      const nm = nmText(distanceFromStart(route));
+      const start = route.points[0];
+      const nm = nmText(
+        from
+          ? distanceM(from.lat, from.lon, start.lat, start.lon)
+          : distanceFromStart(route),
+      );
       message(
         "No route for this flight: " +
           this.nameOf(route) +
-          " starts " +
-          nm +
-          " NM away",
+          (from
+            ? ", " + nm + " NM from takeoff"
+            : " starts " + nm + " NM away"),
       );
       this.setUpAirport(flight, "your newest route starts " + nm + " NM away");
     }
@@ -478,22 +532,29 @@
      * @param {ServerRoute} route
      */
     notOffered(route, e) {
+      const why = pilotText(
+        e,
+        this.avionics.name + " error",
+        "MSFS didn't answer",
+      );
       this.failed(
         route,
-        this.nameOf(route) +
-          " not offered (" +
-          pilotText(e, this.avionics.name + " error", "MSFS didn't answer") +
-          ")",
+        this.nameOf(route) + " not offered (" + why + ")",
+        false,
+        why,
       );
     }
 
     /**
      * What pollOnce asks: this.url, with the route whose load failed for
-     * good, see failed, until it is saved anew or a newer one comes, so
-     * that SkyDemonConnect lets the EFB app send that one meanwhile. Not
-     * one only not offered, e.g. saved before the flight, nor one with
-     * too many points. With what the cockpit set-up did in this flight,
-     * else what it does, e.g. that it waits for the avionics' power, or
+     * good, see failed, and why, until it is saved anew or a newer one
+     * comes, so that SkyDemonConnect lets the EFB app send that one
+     * meanwhile. Not one only not offered, e.g. saved before the flight,
+     * nor one with too many points, which goes as such, for the log
+     * alone. With the route held, lastId, so that SkyDemonConnect
+     * started in flight hands it out, not the first of its file. With
+     * what the cockpit set-up did in this flight, else what it does,
+     * e.g. that it waits for the avionics' power, or
      * why it didn't set up, which SkyDemonConnect logs and hands on to
      * the EFB app's page while the plugin asks, and the departure's
      * frequencies in the sim, see CockpitSetup.freqs, and notes, what it
@@ -505,8 +566,12 @@
       return (
         this.url +
         (failed && failed.loadFailed
-          ? "&failed=" + queryValue(failed.id)
+          ? "&failed=" +
+            queryValue(failed.id) +
+            (failed.why ? "&failedWhy=" + queryValue(failed.why) : "")
           : "") +
+        (failed && failed.tooMany ? "&tooMany=" + queryValue(failed.id) : "") +
+        (this.lastId ? "&holds=" + queryValue(this.lastId) : "") +
         (this.setupDone
           ? "&setup=" + queryValue(this.setupDone)
           : this.setup.state
@@ -615,6 +680,18 @@
       }
       this.askNext = null;
       this.dropSetup();
+      // Its ask after a takeoff from a stand on blocks failed, see
+      // decideLifted: asked again, not taken as saved before the flight.
+      const liftRetry = this.liftRetry === saveOf(route).key;
+      this.liftRetry = null;
+      if (liftRetry) {
+        this.askOrDefer(
+          route,
+          "asked about again, it starts where the aircraft took off after a stand on blocks",
+          true,
+        );
+        return;
+      }
 
       if (!positionKnown()) {
         // E.g. as the flight is still being placed.

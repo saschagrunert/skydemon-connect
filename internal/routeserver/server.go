@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -83,23 +85,29 @@ const G1000Header = "Skydemonconnect-G1000"
 // the route plugin's in the G3000 and the G3X Touch with ClientG3000 and
 // ClientG3X, and the EFB app's POST to VATSIMPath and SimBriefPath. The
 // route plugin's carry FailedParam, the ID of a route it failed to load
-// for good, which the EFB app may then send, SetupDoneParam and
-// SetupStateParam: see fromPlugin. Both carry FreqsParam and NotesParam,
-// for the log: see logFreqs and logNotes. The EFB app's carry
+// for good, which the EFB app may then send, with why, FailedWhyParam,
+// TooManyParam, the ID of a route of too many points for the avionics,
+// which the EFB app doesn't send, SetupDoneParam and SetupStateParam:
+// see fromPlugin. Both carry FreqsParam and NotesParam, for the log: see
+// logFreqs and logNotes, and HoldsParam, the ID of the route they hold,
+// see source.adopt. The EFB app's carry
 // SetupDoneParam too, FlightParam, LegParam, GPSPrevParam and
 // GPSNextParam, for the log: see logEFB; and SeenParam, see
 // Config.Notices. The scripts have them as text: a test checks that they
 // match.
 const (
-	RoutePath    = "/route"
-	VATSIMPath   = "/vatsim"
-	SimBriefPath = "/simbrief"
-	PluginParam  = "plugin"
-	ClientParam  = "client"
-	FailedParam  = "failed"
-	ClientEFB    = "efb"
-	ClientG3000  = "g3000"
-	ClientG3X    = "g3x"
+	RoutePath      = "/route"
+	VATSIMPath     = "/vatsim"
+	SimBriefPath   = "/simbrief"
+	PluginParam    = "plugin"
+	ClientParam    = "client"
+	FailedParam    = "failed"
+	FailedWhyParam = "failedWhy"
+	TooManyParam   = "tooMany"
+	HoldsParam     = "holds"
+	ClientEFB      = "efb"
+	ClientG3000    = "g3000"
+	ClientG3X      = "g3x"
 )
 
 // The clients asking, by the query parameter client, for the log: the
@@ -374,6 +382,9 @@ type shown struct {
 	follows    string
 	setupDone  string
 	setupState string
+	// served is whether current logged the route as served to client, as
+	// new to it, see logOnce.servedFirst.
+	served bool
 }
 
 // New returns a Server of cfg.
@@ -573,7 +584,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // notFound answers that there is no route, with why as JSON, e.g.
-// {"reason":"can't read the route saved last, …"}: "" for none saved yet.
+// {"reason":"the route saved last can't be read: see the log"}, see
+// unreadableReason: "" for none saved yet.
 // The plugins say it once, after "SkyDemonConnect: ". It tells whether
 // the cockpit set-up is on, setup, as each answer does, and, for the
 // EFB, what the route plugin's set-up did, done, or does, state, the
@@ -895,11 +907,13 @@ func (s *Server) pluginHeader(id string) string {
 func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin string) shown {
 	client := clientOf(query.Get(ClientParam))
 
-	avionics, failed, set := s.fromPlugin(client, query.Get(PluginParam),
-		query.Get(FailedParam), told{
-			done:  query.Get(SetupDoneParam),
-			state: query.Get(SetupStateParam),
-		}, origin)
+	avionics, failed, set := s.fromPlugin(client, query.Get(PluginParam), loadFailure{
+		id: query.Get(FailedParam), why: lineOf(query.Get(FailedWhyParam), maxFailedWhy),
+		tooMany: query.Get(TooManyParam),
+	}, told{
+		done:  query.Get(SetupDoneParam),
+		state: query.Get(SetupStateParam),
+	}, origin)
 
 	if client == clientEFB {
 		s.logEFB(query)
@@ -908,7 +922,7 @@ func (s *Server) forPlugin(w http.ResponseWriter, query url.Values, origin strin
 	s.logFreqs(client, query.Get(FreqsParam))
 	s.logNotes(client, query.Get(NotesParam))
 
-	got := s.current(client)
+	got := s.current(client, query.Get(HoldsParam))
 	s.logAnswer(client, got)
 
 	if avionics != "" && (got.route == nil || got.route.ID != failed) {
@@ -973,14 +987,16 @@ const maxAnswerChanges = 40
 // logAnswer logs that client gets got, a route or none, as that changes
 // from the one to the other, with why there is none, see
 // logOnce.answerChanged: a route waiting at its start, e.g. for the
-// cockpit set-up, goes as there is none.
+// cockpit set-up, goes as there is none. A route got back is logged as
+// again, one new to client was logged as served, see current.
 func (s *Server) logAnswer(client string, got shown) {
 	none := ""
 	if got.route == nil {
 		none = cmp.Or(got.reason, s.noRouteYet())
 	}
 
-	logIt, until := s.once.answerChanged(client, none, time.Now(), maxAnswerChanges)
+	logIt, until := s.once.answerChanged(client, none, got.served, time.Now(),
+		maxAnswerChanges)
 	s.logCapped("the plugins' answers", maxAnswerChanges, until)
 
 	if !logIt {
@@ -1024,15 +1040,27 @@ type told struct {
 	done, state string
 }
 
+// loadFailure is what a route plugin tells of a route it couldn't load:
+// the ID of one it failed to load for good, id, "" for none, and why,
+// see FailedParam and FailedWhyParam, and the ID of one of too many
+// points for the avionics, tooMany, see TooManyParam.
+type loadFailure struct {
+	id, why, tooMany string
+}
+
+// maxFailedWhy bounds FailedWhyParam's text, as logged.
+const maxFailedWhy = 200
+
 // fromPlugin logs a client's first request, with its origin, which tells
 // what the sim sends, and, once, that MSFS runs another plugin than the
 // one installed. It notes when the route plugin asks, in which avionics,
-// the route it failed to load for good, failed, logged as it changes,
+// the route it failed to load for good, of failed, logged as it changes,
 // and what its cockpit set-up did or does, set. For the EFB, it returns
 // G1000Header's value for the avionics that ask for routes, "" for none,
 // the route they failed to load and what their set-up did or does.
 func (s *Server) fromPlugin(
-	client, id, failed string,
+	client, id string,
+	failed loadFailure,
 	set told,
 	origin string,
 ) (string, string, told) {
@@ -1134,21 +1162,42 @@ func (s *Server) logOtherPlugin(id string) {
 }
 
 // avionicsAskedLocked notes that the route plugin of client asked at now,
-// in the avionics G1000Header names name, saying that it failed to load
-// the route of ID failed for good, "" for none, and what its cockpit
+// in the avionics G1000Header names name, saying what it couldn't load,
+// failed, the route it failed to load for good logged with why, by its
+// title where it is of the file read, see failedRouteLocked, as is the
+// one of too many points, and what its cockpit
 // set-up did, set.done, "" for nothing yet, or does, set.state, e.g.
 // that it waits for the avionics' power, each logged as it changes, see
 // logOnce.changed: what it did changed without a request without it
 // between, as its set-up read its values again, as checked again, as set
 // again, see setAgain, or as the arrival presets, see arrived. Call it
 // with s.mu held.
-func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now time.Time) {
-	logIt, until := s.once.changed(&s.once.pluginFailed, failed, now)
+func (s *Server) avionicsAskedLocked(
+	client, name string,
+	failed loadFailure,
+	set told,
+	now time.Time,
+) {
+	why := ""
+	if failed.id != "" {
+		why = failed.id + "\n" + failed.why
+	}
+
+	logIt, until := s.once.changed(&s.once.pluginFailed, why, now)
 	if logIt {
-		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
+		s.log.Printf("route: %s failed to load %s; the EFB app may send it", client,
+			s.failedRouteLocked(failed.id, failed.why))
 	}
 
 	s.logCapped("the route "+client+" failed to load", maxSetupStates, until)
+
+	logIt, until = s.once.changed(&s.once.pluginTooMany, failed.tooMany, now)
+	if logIt {
+		s.log.Printf("route: %s can't load %s", client,
+			s.failedRouteLocked(failed.tooMany, "too many points"))
+	}
+
+	s.logCapped("the route "+client+" can't load", maxSetupStates, until)
 
 	before := s.once.lastOf(&s.once.pluginDone)
 
@@ -1168,9 +1217,26 @@ func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now 
 
 	s.avionicsAt = now
 	s.avionics = name
-	s.failed = failed
+	s.failed = failed.id
 	s.done = set.done
 	s.state = set.state
+}
+
+// failedRouteLocked is the route of ID id that a route plugin couldn't
+// load, by its title, e.g. "EDDP-EDAC (route 2 of 3)", "the route" for
+// one not of the file read, e.g. saved anew since, and why, "" for
+// unknown, as an older plugin doesn't say. Call it with s.mu held.
+func (s *Server) failedRouteLocked(id, why string) string {
+	text := "the route"
+	if i := slices.IndexFunc(s.src.routes, func(r *loaded) bool { return r.ID == id }); i >= 0 {
+		text = strconv.Quote(s.src.routes[i].Title())
+	}
+
+	if why != "" {
+		text += ": " + why
+	}
+
+	return text
 }
 
 // logPluginDone logs done, what the route plugin of client's cockpit
@@ -1194,15 +1260,19 @@ func (s *Server) logPluginDone(client, done, before string) {
 }
 
 // current is the newest route for a client, nil without one, and why
-// not, see reasonFor, and logs what changed.
-func (s *Server) current(client string) shown {
+// not, see reasonFor, and logs what changed: a route new to client as
+// served. holds is the ID of the route client holds, see adoptLocked.
+func (s *Server) current(client, holds string) shown {
 	s.look()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.adoptLocked(client, holds)
+
 	got := s.src.shown()
 	if got.route != nil && s.once.servedFirst(client, got.route.ID) {
+		got.served = true
 		s.log.Printf("route: %q, %d points, for %s",
 			got.route.Title(), len(got.route.Points), client)
 	}

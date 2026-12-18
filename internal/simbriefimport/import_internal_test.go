@@ -128,6 +128,7 @@ func testSimBriefPlan() *simbrief.Plan {
 var (
 	errTestOffline  = errors.New("dial tcp: no route to host")
 	errTestPosition = errors.New("no valid position")
+	errTestNoDocs   = errors.New("no Documents folder")
 )
 
 // testDefaultsText tells of the loads of testSimBriefPlan, for SkyDemon's
@@ -200,6 +201,36 @@ func TestSimBriefImportFails(t *testing.T) {
 		if strings.Contains(text+out.String(), testSimBriefName) {
 			t.Errorf("%s: names the user: %q, log %q", tc.name, text, out.String())
 		}
+	}
+
+	// A Routes folder that is there, but can't be read, here a file, isn't
+	// made by saving a route: it says so.
+	file, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		return testSimBriefPlan(), nil
+	})
+
+	err := os.MkdirAll(filepath.Dir(routes), 0o700)
+	if err == nil {
+		err = os.WriteFile(routes, nil, 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if text, isErr := file.now(t.Context()); !isErr ||
+		!strings.HasPrefix(text, "SkyDemon's Routes folder can't be read: ") ||
+		strings.Contains(text, "Save a route") {
+		t.Errorf("a file: %q, %v", text, isErr)
+	}
+
+	// Without a Documents folder, there is no Routes folder to read: it
+	// isn't there.
+	file.routes = func() (string, error) { return "", errTestNoDocs }
+
+	if text, isErr := file.now(t.Context()); !isErr ||
+		!strings.HasPrefix(text, "SkyDemon's Routes folder isn't there: no Documents folder. ") {
+		t.Errorf("no Documents folder: %q, %v", text, isErr)
 	}
 
 	// Without a folder for the settings, the menu item to set the user up

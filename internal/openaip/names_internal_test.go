@@ -3,8 +3,10 @@ package openaip
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -787,10 +789,138 @@ func TestCacheWithoutFolder(t *testing.T) {
 		t.Errorf("navaids: %d, fresh %t, kept %t", len(got), fresh, ok)
 	}
 
+	// Another route's form peeks at them too.
+	if got := none.Peek(Navaids, testCountry); len(got) != 1 {
+		t.Errorf("navaids peeked: %d", len(got))
+	}
+
 	none.retain([]need{{ep: Navaids, country: testCountry}})
 
 	if _, _, ok := none.Get(Airports, testCountry); ok {
 		t.Error("kept once retain let go")
+	}
+
+	if got := none.Peek(Airports, testCountry); len(got) != 0 {
+		t.Errorf("peeked once retain let go: %v", got)
+	}
+}
+
+// A file that can't be used, here of another version, is read once while
+// it doesn't change, not for each Get, and again once it does.
+func TestCacheUnusableReadOnce(t *testing.T) {
+	t.Parallel()
+
+	c := NewCache(t.TempDir())
+	path := c.path(Airports, testCountry)
+
+	write := func(version int, mod time.Time) {
+		t.Helper()
+
+		raw, err := json.Marshal(cached{Version: version, Items: []Item{{ID: "1"}}})
+		if err == nil {
+			raw, err = diskcache.Gzip(raw)
+		}
+
+		if err == nil {
+			err = os.WriteFile(path, raw, 0o600)
+		}
+
+		if err == nil {
+			err = os.Chtimes(path, mod, mod)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var reads atomic.Int32
+
+	c.load = func(path string) ([]Item, time.Time, error) {
+		reads.Add(1)
+
+		return load(path)
+	}
+
+	mod := time.Now().Add(-time.Hour)
+	write(cacheVersion+1, mod)
+
+	for range 2 {
+		if _, _, ok := c.Get(Airports, testCountry); ok {
+			t.Error("another version kept")
+		}
+
+		if got := c.Peek(Airports, testCountry); got != nil {
+			t.Errorf("another version peeked: %v", got)
+		}
+	}
+
+	if got := reads.Load(); got != 1 {
+		t.Errorf("read %d times", got)
+	}
+
+	write(cacheVersion, mod.Add(time.Second))
+
+	if items, _, ok := c.Get(Airports, testCountry); !ok || len(items) != 1 {
+		t.Errorf("replaced: %+v, %t", items, ok)
+	}
+
+	if got := reads.Load(); got != 2 {
+		t.Errorf("read %d times once replaced", got)
+	}
+}
+
+// A file that couldn't be read, e.g. as another program had it open for a
+// moment, is read again at the next Get, unlike one that can't be used.
+func TestCacheReadFailedAgain(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	items := []Item{{ID: "1", Name: "A", Lat: 50.1, Lon: 8.6}}
+
+	err := NewCache(dir).Put(Airports, testCountry, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewCache(dir)
+
+	var reads atomic.Int32
+
+	c.load = func(path string) ([]Item, time.Time, error) {
+		if reads.Add(1) == 1 {
+			return nil, time.Time{}, &fs.PathError{Op: "read", Path: path, Err: errOffline}
+		}
+
+		return load(path)
+	}
+
+	if _, _, ok := c.Get(Airports, testCountry); ok {
+		t.Error("kept, read failed")
+	}
+
+	if items, _, ok := c.Get(Airports, testCountry); !ok || len(items) != 1 {
+		t.Errorf("read again: %+v, %t", items, ok)
+	}
+
+	// load tells which: a folder can be opened but not read; a file that
+	// isn't gzip can be read but not used.
+	_, _, err = load(dir)
+	if err == nil || errors.Is(err, errUnusable) {
+		t.Errorf("a folder: %v", err)
+	}
+
+	damaged := filepath.Join(dir, "damaged.json.gz")
+
+	err = os.WriteFile(damaged, []byte("not gzip"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err = load(damaged)
+	if !errors.Is(err, errUnusable) {
+		t.Errorf("damaged: %v", err)
 	}
 }
 
@@ -899,7 +1029,7 @@ func TestCacheReadAtOnce(t *testing.T) {
 
 		var reads atomic.Int32
 
-		c.load = func(path string) ([]Item, time.Time, bool) {
+		c.load = func(path string) ([]Item, time.Time, error) {
 			reads.Add(1)
 			time.Sleep(time.Second)
 
@@ -954,7 +1084,7 @@ func TestCachePutWhileRead(t *testing.T) {
 		c := NewCache(dir)
 		release := make(chan struct{})
 
-		c.load = func(path string) ([]Item, time.Time, bool) {
+		c.load = func(path string) ([]Item, time.Time, error) {
 			<-release
 
 			return load(path)

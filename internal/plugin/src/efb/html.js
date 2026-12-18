@@ -1221,9 +1221,9 @@
         "<tr><td>" +
         escapeHtml(s.name) +
         "</td><td>" +
-        Math.round(s.kg) +
+        thousands(s.kg) +
         ' kg</td><td class="sdc-dim">the aircraft\'s own, not in the plan:' +
-        " kept by Load</td></tr>";
+        " kept by Load fuel and payload</td></tr>";
     }
 
     return (

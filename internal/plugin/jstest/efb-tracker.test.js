@@ -903,6 +903,40 @@ test("blockTimes: taxiing out again after on blocks, the engine running", () => 
   });
 });
 
+test("blockTimes: after a stand on blocks with the engine running, a run-up at the holding point leaves off blocks at leaving the stand", () => {
+  const state = { zulu: 1000, gs: 0, ground: true, running: false };
+  const { t, tick } = tracker(state);
+  tick({});
+  tick({ running: true, gs: 0 });
+  tick({ gs: 10 });
+  tick({ gs: 60, ground: false, agl: 10 });
+  tick({ gs: 100, agl: 1000 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  tick({ gs: 10 });
+  assert.equal(t.blocks.flightTakeoff, 0);
+  // Three minutes on blocks, the engine running; off the stand at 1188.
+  stand(tick, 180);
+  assert.equal(tick({ gs: 10 }).times.onBlocks, null);
+  assert.equal(state.zulu, 1188);
+  for (let i = 0; i < 60; i++) {
+    tick({ gs: 10 });
+  }
+  // A run-up of 90 s at the holding point, then the takeoff.
+  stand(tick, 90);
+  tick({ gs: 10 });
+  tick({ gs: 60 });
+  tick({ ground: false, agl: 10 });
+  const { times } = tick({ agl: 1000, gs: 100 });
+  assert.equal(t.heldRestarts, 1);
+  assert.equal(times.offBlocks, 1188);
+  assert.equal(times.takeoff, 1341);
+  // The flight began at its own takeoff, the second.
+  assert.equal(t.blocks.takeoffs.length, 2);
+  assert.equal(t.blocks.flightTakeoff, 1);
+  t.blocks.forgetLegs();
+  assert.equal(t.blocks.flightTakeoff, 0);
+});
+
 test("blockTimes: a long hold while taxiing in keeps the flight's times", () => {
   const state = { zulu: 1000, gs: 0, ground: true, running: false };
   const { tick } = tracker(state);
