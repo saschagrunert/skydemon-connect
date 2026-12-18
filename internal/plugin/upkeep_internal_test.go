@@ -488,6 +488,30 @@ func TestUpkeepDenied(t *testing.T) {
 	}
 }
 
+// Tokens of two installs that can't be read are told on one line of
+// the log, which gives each line its time and prefix.
+func TestReadTokenOneLine(t *testing.T) {
+	t.Parallel()
+
+	users := make([]string, 0, 2)
+
+	for range 2 {
+		user, community := msfs(t)
+		installOnce(t, user, "v1.0.0")
+		testutil.WriteFile(t, filepath.Join(community, Name, stampName), `{"version":`)
+
+		users = append(users, user)
+	}
+
+	l, out := testutil.Logger()
+
+	_, err := ReadToken(users, "", 0, nil, l)
+	if got := out.String(); err == nil || strings.Count(got, "\n") != 1 ||
+		strings.Count(got, stampName) != 2 || !strings.Contains(got, "; a new token is used") {
+		t.Errorf("%v; log:\n%s", err, got)
+	}
+}
+
 // A token that can't be read is told as failed, with a new one, not
 // copied: the next time, again a new one. Once installed, it is copied,
 // and used while the package can't be read, as the log says.

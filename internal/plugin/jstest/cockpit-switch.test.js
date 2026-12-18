@@ -138,10 +138,10 @@ test("cockpit set-up's switch: what failed is said, and it stays as it was", asy
       Promise.resolve(
         response(
           503,
-          "SkyDemon routes are off: tick them in its tray's Settings\n",
+          "SkyDemon routes are off: tick them in Settings and restart\n",
         ),
       ),
-      "Not changed (SkyDemon routes are off: tick them in its tray's Settings)",
+      "Not changed (SkyDemon routes are off: tick them in Settings and restart)",
     ],
     [
       Promise.resolve(response(404, "")),

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"strings"
@@ -150,11 +151,21 @@ func (c *Client) Country(ctx context.Context, country, dir string) (Dump, error)
 // Backoff is how long the client asks nothing more, 0 when it asks.
 func (c *Client) Backoff() time.Duration { return c.gate.Remaining() }
 
-// zipErr is err of ReadZip, as Country returns it: one that isn't a
-// whole zip, e.g. a captive portal's page or an answer cut short, is as a
-// download that broke off, see downloaded; any other, e.g. a list too
-// large, a zip without it or one that can't be read here, can't be used.
+// zipErr is err of ReadZip, as Country returns it: one of the file, that
+// couldn't be opened or read on this PC, e.g. as a virus scanner held it
+// for more than a moment, is as it is, so that the country is asked for
+// again soon, and then less often, see Namer.holdBackFailed; one that
+// isn't a whole zip, e.g. a captive portal's page or an answer cut short,
+// is as a download that broke off, see downloaded; any other, e.g. a list
+// too large, a zip without it or one whose method this can't read, can't
+// be used.
 func (c *Client) zipErr(err error) error {
+	if _, ok := errors.AsType[*fs.PathError](err); ok {
+		c.slow.Reset()
+
+		return err
+	}
+
 	if !errors.Is(err, zip.ErrFormat) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		c.slow.Reset()
 

@@ -78,9 +78,9 @@ func (f Form) String() string {
 
 // Route is a route a form is filled in with, see Config.Route.
 type Route struct {
-	// Plan is the route as read, Codes the official codes of its points
-	// openAIP gave, by index, for the form's route, and Title its name
-	// for errors, see route.Route.Title.
+	// Plan is the route as read, Codes the official codes of its points,
+	// openAIP's or the sim's, see route.Point.Code, by index, for the
+	// form's route, and Title its name for errors, see route.Route.Title.
 	Plan  *flightplan.Route
 	Codes []string
 	Title string

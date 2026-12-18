@@ -37,9 +37,12 @@ type source struct {
 	// follows none, see onGroundAgain.
 	edited bool
 	// fresh is whether route is the first of the first file read since
-	// the server started, chosen neither by the aircraft's position nor
-	// by a plugin since: see adopt.
+	// the server started, also saved anew, chosen neither by the
+	// aircraft's position nor by a plugin since: see adopt. grounded is
+	// whether the aircraft was seen on the ground meanwhile, as a plugin
+	// asked or the route was looked for, which keeps fresh there only.
 	fresh    bool
+	grounded bool
 	err      error
 	lookedAt time.Time
 	loadedAt time.Time

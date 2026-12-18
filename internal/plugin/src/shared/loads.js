@@ -501,6 +501,17 @@
   }
 
   /**
+   * v to a tenth, with the thousands apart, see thousands, as every
+   * amount of fuel shown: 1,250.0. Anything but a number is NaN, never
+   * HTML.
+   */
+  function tenthText(v) {
+    return Number(v)
+      .toFixed(1)
+      .replace(/^(-?)(\d+)/, (m, sign, whole) => sign + thousands(whole));
+  }
+
+  /**
    * An amount of fuel, as text, in unit, see fuelUnitText, with the notes
    * given in parentheses after it: 120.5 L (31.8 gal).
    */
@@ -522,7 +533,7 @@
     if (unit === "USG") {
       return [];
     }
-    return [gallons.toFixed(1) + (unit === "IG" ? " US gal" : " gal") + per];
+    return [tenthText(gallons) + (unit === "IG" ? " US gal" : " gal") + per];
   }
 
   /**
@@ -532,7 +543,7 @@
    */
   function fuelText(gallons, unit, lbsPerGallon, withGallons) {
     return withFuelUnit(
-      fuelIn(gallons, unit, lbsPerGallon).toFixed(1),
+      tenthText(fuelIn(gallons, unit, lbsPerGallon)),
       unit,
       withGallons ? gallonsNote(gallons, unit, "") : [],
     );
@@ -1093,7 +1104,7 @@
         const shown = plan.fuel.shown;
         const skyDemons = (amount, gallons) =>
           withFuelUnit(
-            amount.toFixed(1),
+            tenthText(amount),
             shown,
             plan.fuel.unit === "kg" ? gallonsNote(gallons, shown, "") : [],
           );
@@ -1111,9 +1122,9 @@
         if (fitsTanks(plan.fuel)) {
           why =
             "SkyDemon's " +
-            withFuelUnit(planned.toFixed(1), shown, []) +
+            withFuelUnit(tenthText(planned), shown, []) +
             " is " +
-            plan.fuel.volume.toFixed(1) +
+            tenthText(plan.fuel.volume) +
             " gal by its " +
             plan.fuel.kgPerL.toFixed(2) +
             " kg/L";

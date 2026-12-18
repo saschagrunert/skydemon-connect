@@ -475,19 +475,39 @@ test("Sender: the set-up without a route asks again where the sim didn't answer 
     "Cockpit not set up: the sim didn't answer the search for an airport, not asked again after 3 tries\nWithout a route: no answer to a search within 5 NM: no answer in 60 s",
   );
   assert.deepEqual(u.all, []);
-  // A tap still asks: unanswered, it says so as any, not as the third.
+  // A tap still asks: unanswered, it says it isn't asked again either,
+  // with its count, and it isn't.
   u.s.sendNewest();
   await settle();
   assert.equal(
     saying(u.logged.log, "the sim didn't answer the search for an airport")
       .length,
-    3,
+    2,
+  );
+  assert.deepEqual(
+    saying(
+      u.logged.error,
+      "the sim didn't answer the search for an airport",
+    ).slice(1),
+    [
+      "[SkyDemonConnect] Cockpit not set up: the sim didn't answer the search for an airport, not asked again after 4 tries, no answer to a search within 5 NM: no answer in 60 s",
+    ],
   );
   assert.equal(
-    saying(u.logged.error, "the sim didn't answer the search for an airport")
-      .length,
-    1,
+    u.s.setupState.get(),
+    "Cockpit not set up: the sim didn't answer the search for an airport, not asked again after 4 tries\nWithout a route: no answer to a search within 5 NM: no answer in 60 s",
   );
+  for (let i = 0; i < 3; i++) {
+    await poll(u.s);
+  }
+  assert.equal(
+    saying(u.logged.log, "the sim didn't answer the search for an airport")
+      .length +
+      saying(u.logged.error, "the sim didn't answer the search for an airport")
+        .length,
+    4,
+  );
+  assert.deepEqual(u.all, []);
 });
 
 test("Sender: a route saved at the stand after the set-up without a route sets up as at its start, what the pilot changed since staying", async () => {
@@ -742,6 +762,85 @@ test("Sender: a flight without a route, back at its departure, sets up the airpo
   }
 });
 
+test("Sender: back at the departure of the route just flown, a circuit that still counts, the airport there sets up alone in the turnaround, once; a tap sets up the route", async () => {
+  // A circuit from EDAA back to EDAA, by INN.
+  const circuit = Object.assign({}, NAV_ROUTE, {
+    id: "circ",
+    points: [NAV_ROUTE.points[0], NAV_ROUTE.points[1], NAV_ROUTE.points[0]],
+  });
+  const box = { route: circuit };
+  const t = cockpitSender(box);
+  await poll(t.s);
+  assert.equal(box.sent.length, 1);
+  assert.equal(t.s.setup.setupRoute.id, "circ");
+  await circuitsBack(t);
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(t.s.setupFlew(), false);
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.equal(t.s.setup.setupRoute.id, "airport:EDAA");
+  assert.deepEqual(comActives(t.all), [
+    ["K:COM2_RADIO_SET_HZ", 123130000],
+    ["K:COM_RADIO_SET_HZ", 121855000],
+  ]);
+  assert.equal(
+    t.s.setupLines.get()[0],
+    "For EDAA, without a route: after the landing, on blocks with the engine stopped",
+  );
+  assert.ok(
+    t.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up for EDAA, without a route: your newest route starts where the aircraft took off",
+    ),
+  );
+  // A tap: the circuit itself, after the airport.
+  t.s.sendNewest();
+  await settle();
+  assert.equal(t.s.setup.setupRoute.id, "circ");
+});
+
+test("Sender: the set-up's state after a landing is the turnaround's, not hidden by what the flight before set up", async () => {
+  const box = { route: NAV_ROUTE };
+  const t = cockpitSender(box);
+  await poll(t.s);
+  assert.equal(t.s.setup.setupRoute.id, NAV_ROUTE.id);
+  assert.equal(t.s.setup.done, true);
+  t.values["ENG COMBUSTION:1"] = 1;
+  t.look = () => {
+    t.values["E:ZULU TIME"] += 1;
+    t.s.tracker.tick(null);
+  };
+  t.look();
+  Object.assign(t.values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+    "PLANE LONGITUDE": 7.005,
+  });
+  t.look();
+  // On to a strip 20 NM east of EDBB, which the sim has no airport for.
+  for (const lon of [7.5, 8, 8.4]) {
+    t.values["PLANE LONGITUDE"] = lon;
+    t.look();
+    await poll(t.s);
+  }
+  Object.assign(t.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 40,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": 8.5,
+  });
+  t.look();
+  await poll(t.s);
+  await efbTurnAround(t);
+  await poll(t.s);
+  assert.equal(t.s.setupFlew(), false);
+  assert.equal(t.s.setup.done, false);
+  assert.match(
+    t.s.setup.state,
+    /^Cockpit not set up: no airport where the aircraft stands\nWithout a route: /,
+  );
+});
+
 test("Sender: a turnaround is decided with the first answer that tells, not one while SkyDemonConnect tells nothing yet", async () => {
   const box = {
     route: LEVEL_ROUTE,
@@ -983,7 +1082,7 @@ test("Sender: an answer without a route sets up the airport only for none saved:
   const off = {};
   const o = cockpitSender(off);
   noRouteWith(off, {
-    reason: "SkyDemon routes are off: tick them in its tray's Settings",
+    reason: "SkyDemon routes are off: tick them in Settings and restart",
   });
   await poll(o.s);
   await poll(o.s);
@@ -992,7 +1091,7 @@ test("Sender: an answer without a route sets up the airport only for none saved:
   assert.equal(o.s.noRoute.get(), "EDAA (no route)");
   assert.equal(
     o.s.status.get(),
-    "SkyDemonConnect: SkyDemon routes are off: tick them in its tray's Settings",
+    "SkyDemonConnect: SkyDemon routes are off: tick them in Settings and restart",
   );
 });
 
@@ -1413,7 +1512,7 @@ test("Sender: SkyDemon routes turned off while the set-up without a route waits:
   await poll(t.s);
   assert.equal(t.s.setup.waiting.route.id, "airport:EDAA");
   noRouteWith(box, {
-    reason: "SkyDemon routes are off: tick them in its tray's Settings",
+    reason: "SkyDemon routes are off: tick them in Settings and restart",
   });
   await poll(t.s);
   await poll(t.s);

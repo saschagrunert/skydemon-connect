@@ -62,12 +62,14 @@ makefile=$(git diff -U0 "$from" HEAD -- Makefile) ||
 # The inputs of the screenshots: the EFB app's script, what renders it,
 # with its states, stand-ins and font, the images committed, Playwright's
 # image and its version in tools/js, the workflow and this script, and
-# the Makefile's lines of them, and of the container they run in.
+# the Makefile's lines of them, and of the container they run in: the
+# lines changed, and the hunks' headers, which name the define or the
+# target a change in its body is under, e.g. JS_TOOL's npm ci line.
 shots=$(printf '%s\n' internal/plugin/package/html_ui/efb_ui/ \
   internal/plugin/screenshots/ docs/images/efb/ tools/playwright/ \
   tools/js/package.json tools/js/package-lock.json .github/workflows/ci.yml \
   tools/ci/changes.sh)
-shot_pins='^[-+].*(SCREENSHOT|screenshot|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'
+shot_pins='^([-+]|@@.*@@).*(SCREENSHOT|screenshot|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'
 if changed "$shots" "$files" || grep -qE "$shot_pins" <<<"$makefile"; then
   check_screenshots "an input of the screenshots changed"
 else

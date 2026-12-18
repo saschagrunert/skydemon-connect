@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"math"
 	"os"
@@ -706,6 +707,17 @@ func TestNamesFails(t *testing.T) {
 		t.Errorf("unusable: asked %v", f.requests())
 	}
 
+	// A zip that couldn't be read on this PC, e.g. as a virus scanner
+	// held it, is asked for again soon, not a day later.
+	n, _, f = testNamer(t, bundled[:1])
+	f.err = fmt.Errorf("GeoNames AT: %w",
+		&fs.PathError{Op: "open", Path: "AT-1.zip.part", Err: fs.ErrPermission})
+
+	if _, wait := n.towns(t.Context(), t.Context(), points); wait != throttle.RetryLater ||
+		len(n.noList) != 0 {
+		t.Errorf("unread: %s, no list %v", wait, n.noList)
+	}
+
 	n, _, f = testNamer(t, bundled)
 	done, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -756,5 +768,46 @@ func TestHoldBackFailed(t *testing.T) {
 		if _, held := n.failures["AT"]; held {
 			t.Errorf("%s: held after a fetch", tc.name)
 		}
+	}
+}
+
+// A download held on this PC each time it is read, e.g. by a virus
+// scanner, is held back twice as long each time again, up to a day: it
+// isn't downloaded again every 5 minutes. Another failure in between, or
+// a fetch that succeeds, starts again at 5 minutes.
+func TestHoldBackHeld(t *testing.T) {
+	t.Parallel()
+
+	n, clk, _ := testNamer(t, nil)
+	held := fmt.Errorf("GeoNames AT: %w",
+		&fs.PathError{Op: "read", Path: "AT-1.zip.part", Err: errOffline})
+	failed := fmt.Errorf("GeoNames AT: %w", errOffline)
+
+	for i, tc := range []struct {
+		err  error
+		wait time.Duration
+	}{
+		{held, throttle.RetryLater},
+		{held, 2 * throttle.RetryLater},
+		{held, 4 * throttle.RetryLater},
+		{failed, throttle.RetryLater},
+		{held, throttle.RetryLater},
+		{held, 2 * throttle.RetryLater},
+		{nil, 0},
+		{held, throttle.RetryLater},
+	} {
+		n.holdBackFailed(t.Context(), "AT", tc.err)
+
+		if got := n.failures["AT"].until.Sub(clk.Now()); tc.err != nil && got != tc.wait {
+			t.Errorf("%d: held back %s, want %s", i, got, tc.wait)
+		}
+	}
+
+	for range 20 {
+		n.holdBackFailed(t.Context(), "AT", held)
+	}
+
+	if got := n.failures["AT"].until.Sub(clk.Now()); got != maxSlowBackoff {
+		t.Errorf("held back %s at last", got)
 	}
 }

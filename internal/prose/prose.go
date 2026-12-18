@@ -1,9 +1,11 @@
-// Package prose cuts text to a size, at a character, and makes an error a
-// sentence: what names, boxes, balloons and fixed fields of the outputs
-// share.
+// Package prose cuts text to a size, at a character, makes an error a
+// sentence or a log entry's one line, and sets a number's thousands
+// apart: what names, boxes, balloons, logs and fixed fields of the
+// outputs share.
 package prose
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -96,4 +98,29 @@ func OnOff(on bool) string {
 	}
 
 	return "off"
+}
+
+// OneLineErr is err's text on one line, for a log entry. The log writes
+// an entry in one piece, so the later lines of a multi-line error would
+// have no time or prefix: the lines of errors.Join's errors are "; "
+// apart, which keeps them apart, unlike OneLineAll; err must not be nil,
+// see appupdate's why. A box shows err.Error() as it is.
+func OneLineErr(err error) string { return strings.ReplaceAll(err.Error(), "\n", "; ") }
+
+// thousandsGroup is how many digits Thousands groups.
+const thousandsGroup = 3
+
+// Thousands is n with its thousands set apart, e.g. "6,000" or "-1,500",
+// as the EFB app's thousands shows masses and altitudes.
+func Thousands(n int) string {
+	s, sign := strconv.Itoa(n), ""
+	if n < 0 {
+		s, sign = s[1:], "-"
+	}
+
+	for i := len(s) - thousandsGroup; i > 0; i -= thousandsGroup {
+		s = s[:i] + "," + s[i:]
+	}
+
+	return sign + s
 }

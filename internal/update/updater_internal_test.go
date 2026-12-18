@@ -607,8 +607,10 @@ func TestUpdaterNotWritable(t *testing.T) {
 		src.publish(t, Releases, "v1.1.0", appFiles()...)
 
 		u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
+		// One error per file, see emptyBut.
 		u.makeStaging = func(dir string, _ bool) (string, error) {
-			return "", fmt.Errorf("%w %s: %w", ErrNotWritable, dir, os.ErrPermission)
+			return "", fmt.Errorf("%w %s: %w", ErrNotWritable, dir,
+				errors.Join(os.ErrPermission, os.ErrExist))
 		}
 
 		fetched := 0
@@ -635,10 +637,23 @@ func TestUpdaterNotWritable(t *testing.T) {
 		if fetched != 2 || !errors.Is(u.Off(), ErrNotWritable) || asked ||
 			!strings.HasPrefix(n, "Updates can't be installed: ") ||
 			strings.Contains(n, u.cfg.Dir) ||
-			!strings.Contains(out.String(), "update: off until the next start") {
+			!strings.Contains(out.String(), "update: off until the next start") ||
+			!eachLineLogged(out.String()) {
 			t.Errorf("fetched %d, off %v\n%s", fetched, u.Off(), out)
 		}
 	})
+}
+
+// eachLineLogged reports whether each line of out is an entry of the
+// log's, with its prefix: none the later line of a joined error.
+func eachLineLogged(out string) bool {
+	for l := range strings.Lines(out) {
+		if !strings.HasPrefix(l, "update: ") {
+			return false
+		}
+	}
+
+	return true
 }
 
 // A staging folder that can't be made anew, in a folder that can be
@@ -652,7 +667,8 @@ func TestUpdaterStagingHeld(t *testing.T) {
 
 	u, out := newTest(t, "v1.0.0", src, &channelOf{ch: Releases})
 	u.makeStaging = func(dir string, _ bool) (string, error) {
-		return "", fmt.Errorf("staging folder %s: %w", dir, os.ErrPermission)
+		return "", fmt.Errorf("staging folder %s: %w", dir,
+			errors.Join(os.ErrPermission, os.ErrExist))
 	}
 
 	failures := 0
@@ -660,7 +676,8 @@ func TestUpdaterStagingHeld(t *testing.T) {
 	wait, stop := u.check(t.Context(), true, &failures)
 	if wait != minBackoff || stop || u.Off() != nil ||
 		!strings.HasPrefix(u.noticeText(), "Couldn't check for updates: ") ||
-		strings.Contains(out.String(), "off until the next start") {
+		strings.Contains(out.String(), "off until the next start") ||
+		!eachLineLogged(out.String()) {
 		t.Errorf("wait %v, stop %v, off %v\n%s", wait, stop, u.Off(), out)
 	}
 

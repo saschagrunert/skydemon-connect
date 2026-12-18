@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 )
 
@@ -228,8 +229,8 @@ func (s *liveSettings) entrySaves(
 ) ([]settingsfile.Setting, []string, []string) {
 	opts, dropped, err := entryOptions(line)
 	if err != nil {
-		s.l.Printf("settings: the old entry %q: dropped what can't be read: %s (%v)", line,
-			strings.Join(dropped, " "), err)
+		s.l.Printf("settings: the old entry %q: dropped what can't be read: %s (%s)", line,
+			strings.Join(dropped, " "), prose.OneLineErr(err))
 	}
 
 	var skipped []string

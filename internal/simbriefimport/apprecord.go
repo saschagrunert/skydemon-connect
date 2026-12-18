@@ -67,11 +67,11 @@ type recordData[T any] interface {
 }
 
 // recordAbout is an appRecord's file's name, and the log's texts of it:
-// why it can't be read now, of the error; that it can't be read and is
-// noted anew, of its path and why; and why it couldn't be written, of
-// the error.
+// why it can't be read now, of the error; that it can be read again
+// after that; that it can't be read and is noted anew, of its path and
+// why; and why it couldn't be written, of the error.
 type recordAbout struct {
-	name, unread, anew, failed string
+	name, unread, again, anew, failed string
 }
 
 // get is what is noted: what the file holds, see load, and what was
@@ -138,10 +138,11 @@ func (r *appRecord[T]) change(dir string, l *log.Logger, noting func(*T) bool) {
 }
 
 // changeAgain is change, but while the file can't be read, again, unless
-// nil, is called too once it is, see readIn, with what it holds: for a
-// change that drops what the file may hold, e.g. a route sent, which
-// noting, of what was noted meanwhile only, can't drop then. Of more than
-// maxAgain such, the oldest is dropped.
+// nil, is called too once it is, see readIn, with what the file holds
+// only, not what was noted meanwhile: for a change that drops what the
+// file may hold, e.g. a route sent, which noting, of what was noted
+// meanwhile only, can't drop then, while what was noted after it stays.
+// Of more than maxAgain such, the oldest is dropped.
 func (r *appRecord[T]) changeAgain(dir string, l *log.Logger, noting, again func(*T) bool) {
 	r.readIn(dir, l)
 
@@ -171,44 +172,50 @@ func (r *appRecord[T]) changeAgain(dir string, l *log.Logger, noting, again func
 	}
 }
 
-// readIn reads the file once, merging it with what was noted, and making
-// the changes of changeAgain again, and reports whether it was: nothing
-// without the file, as at the first start, nor without dir, or for one
-// that is none, corrupt, too big or a folder, which l logs, noted anew.
-// Where the file is there but can't be read now, also when tried again
-// for about a second, as another program may hold it for a moment, l
-// logs that, once while it is the same, and it is read again next time.
+// readIn reads the file once, making the changes of changeAgain again on
+// what it holds, and merging that with what was noted, and reports
+// whether it was: nothing without the file, as at the first start, nor
+// without dir, or for one that is none, corrupt, too big or a folder,
+// which l logs, noted anew. Where the file is there but can't be read
+// now, also when tried again for about a second, as another program may
+// hold it for a moment, l logs that, once while it is the same, and it
+// is read again next time; once it is read after that, l logs that too.
 func (r *appRecord[T]) readIn(dir string, l *log.Logger) bool {
 	if r.isRead() {
 		return true
 	}
 
+	// The texts are of T, not of r.v, which change writes under mu.
+	var zero T
+
 	file, err := readRecordFile[T](dir, l)
 	if err != nil {
 		if r.unread.Changed(err.Error()) {
-			l.Printf(r.v.about().unread, err)
+			l.Printf(zero.about().unread, err)
 		}
 
 		return false
 	}
 
-	r.unread.Changed("")
+	if r.unread.Changed("") {
+		l.Print(zero.about().again)
+	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	// Another read it meanwhile.
 	if !r.read {
-		r.v, r.read = file.merged(r.v), true
-
+		// Of the file's only: what was noted meanwhile, e.g. a route sent
+		// after an import by hand, is newer than the change.
 		for _, again := range r.again {
-			if again(&r.v) {
+			if again(&file) {
 				r.dirty = true
 				r.changes++
 			}
 		}
 
-		r.again = nil
+		r.v, r.read, r.again = file.merged(r.v), true, nil
 	}
 
 	return true

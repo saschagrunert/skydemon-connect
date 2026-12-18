@@ -494,24 +494,33 @@ func closeFile(f *os.File) {
 // error's stack, or doesn't end with ByeLine. Of a log larger than
 // maxCrash, e.g. of an earlier version's run that logged the same error
 // for days, as this one's stops at maxLog, its end is told so, and kept.
-// It returns what to tell then, "" else.
-func KeepCrash(dir string) string {
-	prev := filepath.Join(dir, Previous)
-
-	b, err := readCrash(prev)
-
-	if err != nil || !Crashed(b) {
-		return ""
+// It returns what to tell then, "" else, and why the copy couldn't be
+// written, if so: the note then names Previous, which the next start
+// renames. The note doesn't say "last time": a start that doesn't tell
+// it may keep it for the next, see notice.Hub.KeepIn.
+func KeepCrash(dir string) (string, error) {
+	b, crashed := crashedLog(filepath.Join(dir, Previous))
+	if !crashed {
+		return "", nil
 	}
 
-	err = fileio.Write(filepath.Join(dir, Crash), b)
+	const stopped = "SkyDemonConnect stopped unexpectedly in an earlier run: please report it with "
+
+	err := fileio.Write(filepath.Join(dir, Crash), b)
 	if err != nil {
-		return "SkyDemonConnect stopped unexpectedly last time: please report it with " +
-			Previous + ", next to " + Name + "; the next start renames it " + Older + "."
+		return stopped + Previous + ", next to " + Name + "; the next start renames it " +
+			Older + ".", err
 	}
 
-	return "SkyDemonConnect stopped unexpectedly last time: please report it with " + Crash +
-		", next to " + Name + "."
+	return stopped + Crash + ", next to " + Name + ".", nil
+}
+
+// crashedLog is the log at path, see readCrash, and whether its run
+// stopped unexpectedly, see Crashed: not for one that can't be read.
+func crashedLog(path string) ([]byte, bool) {
+	b, err := readCrash(path)
+
+	return b, err == nil && Crashed(b)
 }
 
 // readCrash reads the log at path, of a run before, whole, or of one

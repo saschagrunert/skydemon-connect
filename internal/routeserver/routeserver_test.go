@@ -319,6 +319,56 @@ func TestRouteAircraftFile(t *testing.T) {
 	}
 }
 
+// The aircraft files that couldn't be read, each an error of its own,
+// are logged on the one line of the route whose aircraft isn't found.
+func TestRouteAircraftErrorsOneLine(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	routes := filepath.Join(root, "Routes")
+	aircraft := filepath.Join(root, "Aircraft")
+
+	for _, d := range []string{routes, aircraft} {
+		err := os.MkdirAll(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mod := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	copyRoute(t, routes, "Bonn-Hangelar round.flightplan", mod)
+
+	damaged := []string{"Diamond DA40D (D-EXXX).aircraft", "Other.aircraft"}
+	for _, name := range damaged {
+		err := os.WriteFile(filepath.Join(aircraft, name), []byte("<Aircraft"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	l, out := testutil.Logger()
+	s := routeserver.New(&routeserver.Config{Dir: routes, Plugin: plugin, Log: l})
+
+	r := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+	if r.Performance != nil {
+		t.Error("performance of damaged aircraft files")
+	}
+
+	var line string
+
+	for l := range strings.Lines(out.String()) {
+		if strings.Contains(l, "not found in") {
+			line = l
+		}
+	}
+
+	for _, name := range damaged {
+		if !strings.Contains(line, name) {
+			t.Errorf("%s not on the line %q:\n%s", name, line, out.String())
+		}
+	}
+}
+
 // A route whose aircraft's file couldn't be read, e.g. read while SkyDemon
 // wrote it, is served without it, and read again later, less often each
 // time, although neither the file's nor the folder's time changed: found

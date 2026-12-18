@@ -480,8 +480,8 @@ func (s *Server) logAircraft(name string, routes []*loaded) {
 		s.log.Printf("route: %s: aircraft %s from %s", name, registration,
 			filepath.Join(s.aircraftDir, plan.AircraftFile))
 	case plan.AircraftErr != nil:
-		s.log.Printf("route: %s: aircraft %q (%s) not found in %s: %v", name, plan.Aircraft.Name,
-			registration, s.aircraftDir, plan.AircraftErr)
+		s.log.Printf("route: %s: aircraft %q (%s) not found in %s: %s", name, plan.Aircraft.Name,
+			registration, s.aircraftDir, prose.OneLineErr(plan.AircraftErr))
 	default:
 		s.log.Printf("route: %s: aircraft %q (%s) not found in %s", name, plan.Aircraft.Name,
 			registration, s.aircraftDir)

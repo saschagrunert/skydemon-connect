@@ -143,16 +143,33 @@ func runWith(c *config, env startEnv) int {
 // tellRunning tells that another copy still runs, see othersGone for
 // waited and asked: in a box, or in the other log for a start by MSFS
 // or by Windows at logon, which is silent. That log says why nothing
-// happened.
+// happened. The box sends the user to the tray icon only while that
+// copy's tray window is there: one in a console window has none, nor
+// has a tray copy still starting, e.g. as it puts back an update's old
+// files, and a tray copy closes its window first as it ends.
 func tellRunning(c *config, env startEnv, waited time.Duration, asked bool) {
-	switch {
-	case c.auto || c.logon:
+	if c.auto || c.logon {
 		logAlreadyRunning(waited, asked, logDirs(env.exe)...)
-	case len(c.args) > 0:
+
+		return
+	}
+
+	const noIcon = "SkyDemonConnect is already running, but without a tray icon, " +
+		"e.g. in a console window, or it is still starting or ending: close it, or wait " +
+		"a moment,"
+
+	options := len(c.args) > 0
+
+	switch shown := env.trayShown(); {
+	case shown && options:
 		env.show("SkyDemonConnect is already running; quit it to start it with " +
 			"these options. " + tray.IconHint)
-	default:
+	case shown:
 		env.show("SkyDemonConnect is already running. " + tray.IconHint)
+	case options:
+		env.show(noIcon + " to start it with these options.")
+	default:
+		env.show(noIcon + " first.")
 	}
 }
 

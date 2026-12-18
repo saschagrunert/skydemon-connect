@@ -792,6 +792,45 @@ function nmRoute(id, points) {
   };
 }
 
+test("follow: a leg picked in the air without a track is picked again once there is one, unless a point was passed since", () => {
+  // Out east and back west, the legs 1 NM apart.
+  const route = nmRoute("back", [
+    [0, 0],
+    [20, 0],
+    [0, 1],
+  ]);
+  const k = Math.cos((50 * Math.PI) / 180);
+  const at = (x, y) => ({ lat: 50 + y / 60, lon: x / (60 * k) });
+  for (const passed of [false, true]) {
+    const state = {
+      zulu: 1000,
+      gs: 100,
+      ground: false,
+      running: true,
+      agl: 2000,
+    };
+    const { t, tick } = tracker(state);
+    // Flying west between the legs, nearer the first, before the route
+    // comes: picked by where it is alone, as the first sample has no
+    // track.
+    tick(at(10.3, 0.4));
+    tick(at(10.2, 0.4));
+    let { live } = tick(at(10.1, 0.4), route);
+    assert.equal(live.legIndex, 1, String(passed));
+    assert.equal(t.untracked, true, String(passed));
+    if (passed) {
+      t.passed[0] = state.zulu;
+    }
+    // The track now known, west: the second leg, unless a point was
+    // passed since.
+    ({ live } = tick(at(10, 0.4), route));
+    assert.equal(live.legIndex, passed ? 1 : 2, String(passed));
+    if (!passed) {
+      assert.equal(t.untracked, false);
+    }
+  }
+});
+
 test("follow: out and back, turned back short of the far point", () => {
   for (const short of [0.6, 1]) {
     const state = { zulu: 1000, gs: 0, ground: true, running: true };

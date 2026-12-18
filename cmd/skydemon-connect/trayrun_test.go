@@ -551,6 +551,47 @@ func TestRunTraySessionEnd(t *testing.T) {
 	}
 }
 
+// The crash of the run before whose log couldn't be kept, e.g. as a
+// folder is in the way, isn't kept for the next start: its warning names
+// the log before, which that start renames.
+func TestRunTrayCrashNotKept(t *testing.T) {
+	t.Parallel()
+
+	dir, kept := t.TempDir(), t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	testutil.WriteFiles(
+		t,
+		dir,
+		map[string]string{
+			logfile.Name:             "2026/12/02 10:00:00 start\npanic: boom\n",
+			logfile.Crash + "/x.txt": "in the way",
+		},
+	)
+
+	conn := testutil.ListenUDP(t)
+	c := flags(t, "-udp", conn.LocalAddr().String())
+
+	env := testTray(t, dir, func(o *tray.Options) error {
+		o.SessionEnd()
+
+		return nil
+	})
+	env.noticesDir = kept
+
+	if code := runTrayWith(c, exe, env); code != 0 {
+		t.Fatalf("code %d", code)
+	}
+
+	logged := testutil.ReadFile(t, dir, logfile.Name)
+	if !strings.Contains(logged, "its log couldn't be kept as "+logfile.Crash) {
+		t.Errorf("log:\n%s", logged)
+	}
+
+	if got := testutil.ReadFile(t, kept, notice.KeptFile); strings.Contains(got, crashedTitle) {
+		t.Errorf("kept %s", got)
+	}
+}
+
 // Windows ending the session, told by the tray's window and then by the
 // session's own, as both get it, or by the session's own only, once the
 // tray quit and the app stops, cuts the end short to sessionEndWait,

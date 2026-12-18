@@ -161,7 +161,7 @@ func (m *msfsStart) toggle() tray.Told {
 
 		saved, err = m.save(installs.Options())
 		if err != nil {
-			m.log.Printf("settings: start with MSFS: %v", err)
+			m.log.Printf("settings: start with MSFS: %s", prose.OneLineErr(err))
 
 			return tray.Told{Text: "Couldn't save the options as settings, so MSFS's " +
 				"list of programs is left as it is:\n\n" + err.Error()}
@@ -172,7 +172,7 @@ func (m *msfsStart) toggle() tray.Told {
 
 	switch {
 	case err != nil && len(done) == 0:
-		m.log.Printf("settings: start with MSFS: exe.xml: %v", err)
+		m.log.Printf("settings: start with MSFS: exe.xml: %s", prose.OneLineErr(err))
 
 		text := "Couldn't change the list of programs MSFS starts (its exe.xml):\n\n" +
 			err.Error()
@@ -288,8 +288,9 @@ func (m *msfsStart) partly(
 		return slices.Contains(done, p)
 	})
 
-	m.log.Printf("settings: start with MSFS: %s for %s (%s -auto); not for %s: %v",
-		prose.OnOff(enable), strings.Join(done, ", "), m.exe, strings.Join(failed, ", "), err)
+	m.log.Printf("settings: start with MSFS: %s for %s (%s -auto); not for %s: %s",
+		prose.OnOff(enable), strings.Join(done, ", "), m.exe, strings.Join(failed, ", "),
+		prose.OneLineErr(err))
 
 	m.optionsMoved(enable && m.stateOf(installs) == exexml.Ours)
 

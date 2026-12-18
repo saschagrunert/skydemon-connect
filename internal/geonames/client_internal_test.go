@@ -218,33 +218,56 @@ func rawZipOf(t *testing.T, name string, method uint16) []byte {
 }
 
 // Only a zip that isn't whole, as of a download cut short or a web page,
-// makes the client wait, as after one that broke off; any other error of
-// reading it, e.g. a file locked by a virus scanner, makes the country's
-// list unusable, which waits for that country alone.
+// makes the client wait, as after one that broke off, twice as long as
+// before; a file that couldn't be opened or read here, e.g. one a virus
+// scanner held, is as it is, so that the country is asked for again soon;
+// any other error of reading it makes the country's list unusable, which
+// waits for that country alone. Those two end the doubling.
 func TestZipErr(t *testing.T) {
 	t.Parallel()
 
+	held := &fs.PathError{Op: "open", Path: "AT-1.zip.part", Err: fs.ErrPermission}
+
 	for _, tc := range []struct {
-		err  error
-		wait bool
+		err            error
+		wait, unusable bool
 	}{
-		{zip.ErrFormat, true},
-		{fmt.Errorf("AT.txt: read: %w", io.ErrUnexpectedEOF), true},
-		{zip.ErrAlgorithm, false},
-		{zip.ErrChecksum, false},
-		{fmt.Errorf("AT.txt: %w", fileio.ErrTooBig), false},
-		{fmt.Errorf("%w: more than 5", ErrTooMany), false},
-		{fmt.Errorf("AT.txt: read: %w", bufio.ErrTooLong), false},
-		{ErrNoText, false},
-		{fs.ErrPermission, false},
+		{zip.ErrFormat, true, false},
+		{fmt.Errorf("AT.txt: read: %w", io.ErrUnexpectedEOF), true, false},
+		{zip.ErrAlgorithm, false, true},
+		{zip.ErrChecksum, false, true},
+		{fmt.Errorf("AT.txt: %w", fileio.ErrTooBig), false, true},
+		{fmt.Errorf("%w: more than 5", ErrTooMany), false, true},
+		{fmt.Errorf("AT.txt: read: %w", bufio.ErrTooLong), false, true},
+		{ErrNoText, false, true},
+		{held, false, false},
+		{fmt.Errorf("AT-1.zip.part: %w", held), false, false},
 	} {
 		c, _ := testClient(serve(t, http.NotFound))
+		// After two downloads that broke off.
+		c.slow.Next()
+		c.slow.Next()
 
 		err := c.zipErr(tc.err)
-		if errors.Is(err, errBackOff) != tc.wait || errors.Is(err, ErrUnusable) == tc.wait ||
+		if errors.Is(err, errBackOff) != tc.wait || errors.Is(err, ErrUnusable) != tc.unusable ||
 			!strings.Contains(err.Error(), tc.err.Error()) {
 			t.Errorf("%v: %v", tc.err, err)
 		}
+
+		// A download that came, but one not whole, ends the doubling.
+		if next := c.slow.Next(); (next == slowBackoff) == tc.wait {
+			t.Errorf("%v: next wait %s", tc.err, next)
+		}
+	}
+
+	// A zip that isn't there, as one removed meanwhile, is such a file.
+	c, _ := testClient(serve(t, http.NotFound))
+
+	_, err := ReadZip(filepath.Join(t.TempDir(), "AT-1.zip.part"), "AT")
+
+	err = c.zipErr(err)
+	if errors.Is(err, ErrUnusable) || errors.Is(err, errBackOff) {
+		t.Errorf("no zip: %v", err)
 	}
 }
 

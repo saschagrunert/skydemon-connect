@@ -942,11 +942,14 @@ not flown again until it flies again, also once an engine starts for the
 next flight. The newest route at its start sets up as at the flight's
 start, once, by the same rules, and says so, e.g.
 `For Leipzig - Altenburg: after the landing at EDDP, on blocks with the engine stopped`.
-The arrival presets stay as they are.
+What the arrival presets set stays as it is; the next flight's
+destination is preset anew, also one reached before.
 
 Where the newest route doesn't start at the stand, none counts for the
 next flight from there, and the airport there sets up alone, see
-[Without a route](#without-a-route).
+[Without a route](#without-a-route). The airport also sets up alone where
+the newest route is the route just flown, back at its departure, see
+below.
 
 ### Which route it sets up
 
@@ -1048,7 +1051,9 @@ airport within 5 NM it sets nothing, and says
 not answer the search for it, as it may while it still loads the flight,
 it says `Cockpit not set up: the sim didn't answer the search for an airport`
 and asks again a few seconds later: it asks by itself up to three times
-in all, the third time ending with `not asked again after 3 tries`.
+in all, the third time ending with `not asked again after 3 tries`. A
+search you tap after that, which MSFS doesn't answer either, ends the
+same way, with the tries so far, e.g. `not asked again after 4 tries`.
 
 ### When it sets up without a route
 
@@ -1113,10 +1118,13 @@ as at the start, e.g. at EDAQ `COM1 standby Tower 135.155`.
 
 They come once a destination in a flight, while the
 [switch](#the-switch) is on, where the destination, the route's last
-point, is an aerodrome MSFS knows. The aircraft must be nearer it than
-the route's departure, so they don't come right after takeoff, e.g. only
-past half way on a route of 20 NM. They never come for a circuit, a
-route that ends within 1 NM of its start.
+point, is an aerodrome MSFS knows. After a [turnaround](#a-turnaround),
+or a takeoff after two minutes or more on blocks with the engine
+running, the next flight's destination is preset anew, also one reached
+before. The aircraft must be nearer it than the route's departure, so
+they don't come right after takeoff, e.g. only past half way on a route
+of 20 NM. They never come for a circuit, a route that ends within 1 NM
+of its start.
 
 The one of the route plugin and the EFB app that sets up the cockpit
 presets them. They follow the route SkyDemonConnect serves, the one you

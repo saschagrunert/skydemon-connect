@@ -338,7 +338,7 @@
         .concat(held.length > 0 ? ["TUNED " + held.join(", ")] : [])
         .concat(qnh ? ["QNH " + qnh] : []);
       return (
-        "Arrival " +
+        ARRIVAL_HEAD +
         name +
         (all.length > 0 ? ": " + all.join(", ") : "") +
         (failed.length > 0 ? "; not taken: " + failed.join(", ") : "")
@@ -369,7 +369,7 @@
    * @param {number} [max]
    */
   function withArrival(lines, line, max) {
-    const out = lines.filter((l) => l !== "" && !l.startsWith("Arrival "));
+    const out = lines.filter((l) => l !== "" && !l.startsWith(ARRIVAL_HEAD));
     const size = () => out.join("\n").length + 1 + line.length;
     while (max && out.length > 1 && size() > max) {
       out.pop();

@@ -483,7 +483,7 @@
           false,
           true,
           false,
-          "SkyDemon routes are off: tick them in its tray's Settings",
+          "SkyDemon routes are off: tick them in Settings and restart",
         );
         sender.refreshPage();
         sender.aircraft.set(get("ownLoads")());

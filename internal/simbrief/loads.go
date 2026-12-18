@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
@@ -779,8 +780,8 @@ func amountText(v float64) string {
 	}
 
 	if fraction != "" {
-		return thousands(n) + "." + fraction
+		return prose.Thousands(n) + "." + fraction
 	}
 
-	return thousands(n)
+	return prose.Thousands(n)
 }

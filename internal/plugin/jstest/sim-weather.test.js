@@ -284,7 +284,7 @@ function answering(net, status, text) {
         Promise.resolve(
           text ||
             (status === 503
-              ? "SkyDemonConnect wants no METARs now: GDL90 is off, or no flight runs"
+              ? "SkyDemonConnect wants no METARs now: GDL90 is off or has no target, or no flight runs"
               : ""),
         ),
     });
@@ -1221,7 +1221,7 @@ test("SimWeather: a hand-over without a METAR, or answered but not by SkyDemonCo
   await w.tick(1, null, 1, 1);
   assert.equal(net.bodies.length, 2);
   assert.deepEqual(logged.error, [
-    "[SkyDemonConnect] weather: notes: HTTP 503 SkyDemonConnect wants no METARs now: GDL90 is off, or no flight runs",
+    "[SkyDemonConnect] weather: notes: HTTP 503 SkyDemonConnect wants no METARs now: GDL90 is off or has no target, or no flight runs",
   ]);
   assert.ok(w.retryAt - Date.now() > 59000 && w.retryAt - Date.now() <= 60000);
   // The sim's next flight, or another set, at once; a 409, of a set that

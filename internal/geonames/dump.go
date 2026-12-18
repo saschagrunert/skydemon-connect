@@ -65,19 +65,47 @@ type Dump struct {
 
 // ReadZip is the dump of <name>.txt in the zip at path, e.g. AT.txt in
 // AT.zip, read line by line, never whole; its date is the text's time in
-// the zip, its SHA-256 the zip's, which tells the download.
+// the zip, its SHA-256 the zip's, which tells the download. A zip that
+// another program has open for a moment, e.g. a virus scanner checking
+// the download, is read again for about a second, see
+// fileio.WhileInUse, also when that holds it up as it is read. An error
+// opening or reading it is a *fs.PathError.
 func ReadZip(path, name string) (Dump, error) {
-	sum, err := sha256Of(path)
+	var dump Dump
+
+	err := fileio.WhileInUse(func() error {
+		var err error
+
+		dump, err = readZip(path, name)
+
+		return err
+	})
+
+	return dump, err
+}
+
+// readZip is ReadZip, read once.
+func readZip(path, name string) (Dump, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return Dump{}, err
 	}
 
-	r, err := zip.OpenReader(path)
+	defer func() { _ = f.Close() }()
+
+	h := sha256.New()
+
+	size, err := io.Copy(h, f)
 	if err != nil {
 		return Dump{}, fmt.Errorf("%s: %w", path, err)
 	}
 
-	defer func() { _ = r.Close() }()
+	r, err := zip.NewReader(f, size)
+	if err != nil {
+		return Dump{}, fmt.Errorf("%s: %w", path, err)
+	}
+
+	sum := hex.EncodeToString(h.Sum(nil))
 
 	for _, f := range r.File {
 		if f.Name != name+".txt" {
@@ -107,25 +135,6 @@ func ReadZip(path, name string) (Dump, error) {
 	}
 
 	return Dump{}, fmt.Errorf("%s: %w: %s.txt", path, ErrNoText, name)
-}
-
-// sha256Of is the SHA-256 of the file at path, in hex.
-func sha256Of(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-
-	defer func() { _ = f.Close() }()
-
-	h := sha256.New()
-
-	_, err = io.Copy(h, f)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", path, err)
-	}
-
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // parse is the populated places of GeoNames' lines in r, and how many

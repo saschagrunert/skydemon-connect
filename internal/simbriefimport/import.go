@@ -628,7 +628,7 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 	matched, found, err := simbrief.Match(os.DirFS(aircraftDir), plan.Registration,
 		plan.AircraftType)
 	if err != nil {
-		s.log.Printf("simbrief: aircraft: %v", err)
+		s.log.Printf("simbrief: aircraft: %s", prose.OneLineErr(err))
 	}
 
 	var ref *flightplan.Aircraft
@@ -781,8 +781,7 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) (saved, bool
 	case err != nil:
 		// Logged by the caller: the watch's import logs it once for each
 		// plan, see autoSave.
-		return saved{text: "Couldn't save the plan to SkyDemon's Routes folder: " +
-			prose.FullStop(err) + s.blockedText(err, dir), err: err}, true
+		return saved{text: s.saveFailedText(err, dir), err: err}, true
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s",
@@ -790,6 +789,19 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) (saved, bool
 		filepath.Join(dir, name), notes)
 
 	return saved{text: s.savedText(plan, name, notes), name: name, notes: notes}, false
+}
+
+// saveFailedText is what to tell of err, why plan couldn't be written
+// into SkyDemon's routes folder dir, see write: where Controlled folder
+// access may have blocked it, the hint alone, which says how to allow the
+// app, within what a balloon holds, see keptFailedText; the log has the
+// error, with the temporary file's whole path.
+func (s *Import) saveFailedText(err error, dir string) string {
+	if hint := s.blockedText(err, dir); hint != "" {
+		return saveFailedText + "." + hint
+	}
+
+	return saveFailedText + " to SkyDemon's Routes folder: " + prose.FullStop(err)
 }
 
 // newestCruise is the cruise profile of the pilot's newest route in

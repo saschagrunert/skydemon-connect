@@ -179,8 +179,8 @@ func TestSetGDL90(t *testing.T) {
 		time.Sleep(time.Second + time.Millisecond)
 		synctest.Wait()
 
-		if got := u.gdlCounts(gdlTarget(1)); len(got) != 0 || f.GDL90() {
-			t.Errorf("NoGDL90: sent %v, GDL90() %v", got, f.GDL90())
+		if got := u.gdlCounts(gdlTarget(1)); len(got) != 0 {
+			t.Errorf("NoGDL90: sent %v", got)
 		}
 
 		if n := len(u.kinds(target(1))); n == 0 {
@@ -192,10 +192,9 @@ func TestSetGDL90(t *testing.T) {
 		synctest.Wait()
 
 		m := u.gdlMessages(gdlTarget(1))
-		if len(m) == 0 || m[0][0] != idHeartbeat || !f.GDL90() ||
+		if len(m) == 0 || m[0][0] != idHeartbeat ||
 			!strings.HasSuffix(logs.String(), "gdl90: GDL90 on port 4000 to 192.0.2.1\n") {
-			t.Fatalf("turned on: %d messages, GDL90() %v, log %q", len(m), f.GDL90(),
-				logs.String())
+			t.Fatalf("turned on: %d messages, log %q", len(m), logs.String())
 		}
 
 		f.SetGDL90(false)
@@ -317,6 +316,14 @@ func TestGDL90Log(t *testing.T) {
 			"gdl90: GDL90 on port 4000 to 192.0.2.1, not to 192.0.2.2:4000, which gets the " +
 				"ForeFlight messages there\n",
 		},
+		// Each at GDL90's port: GDL90 goes nowhere until a target at
+		// another port is set.
+		{
+			[]netip.AddrPort{gdlTarget(2)},
+			"gdl90: GDL90 on port 4000 to no target: 192.0.2.2:4000 gets the ForeFlight " +
+				"messages there\n",
+		},
+		{nil, "gdl90: GDL90 on port 4000 to no target yet\n"},
 	} {
 		before := len(logs.String())
 
@@ -528,7 +535,7 @@ func TestLogLineKinds(t *testing.T) {
 			do   func()
 		}{
 			{"SetGDL90", gdl90Kind, func() { f.SetGDL90(true) }},
-			{"SetTargets", gdl90Kind, func() { f.SetTargets([]netip.AddrPort{gdlTarget(1)}, nil) }},
+			{"SetTargets", gdl90Kind, func() { f.SetTargets([]netip.AddrPort{target(1)}, nil) }},
 			{"SetMETARs", weatherKind, func() { f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "") }},
 			{"SetMETARs's notes", lookupsKind, func() {
 				f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "nearby, nearest first: EDDP own METAR")

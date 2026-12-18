@@ -206,6 +206,21 @@ func TestHeartbeat(t *testing.T) {
 			0,
 			false,
 		},
+		// 65535 s, 18:12:15, fits in 16 bits; a second later doesn't.
+		{
+			time.Date(2026, 12, 7, 18, 12, 15, 0, time.UTC),
+			"last second without bit 16",
+			[]byte{0x00, 0x01, 0x01, 0xFF, 0xFF, 0, 0},
+			0,
+			false,
+		},
+		{
+			time.Date(2026, 12, 7, 18, 12, 16, 0, time.UTC),
+			"first second with bit 16",
+			[]byte{0x00, 0x01, 0x81, 0, 0, 0, 0},
+			0,
+			false,
+		},
 		{
 			time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC),
 			"midnight",

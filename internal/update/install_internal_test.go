@@ -1,6 +1,7 @@
 package update
 
 import (
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -202,6 +203,47 @@ func TestInstallerStartFails(t *testing.T) {
 		!strings.Contains(out.String(), "update: v1.0.0 back, as v1.2.0 "+errOffline.Error()) {
 		t.Errorf("order %q, want %q\n%s", order, want, out)
 	}
+}
+
+// A swap that failed with several errors, e.g. its own and the restore's,
+// is logged on one line, which gives each line its time and prefix.
+func TestSwapFailedOneLine(t *testing.T) {
+	t.Parallel()
+
+	var order []string
+
+	installer, out := testInstaller(t, t.TempDir(), &order, nil, nil)
+	installer.swapFailed(&Staged{Version: mustParse(t, "v1.1.0"), Channel: Releases},
+		&Journal{State: Pending}, errors.Join(errOffline, os.ErrPermission))
+
+	if got := out.String(); strings.Count(got, "\n") != 1 ||
+		!strings.Contains(got, "update: v1.1.0 waits: offline; permission denied") {
+		t.Errorf("log %q", got)
+	}
+}
+
+// A new version that didn't confirm the update, whose old files can't
+// all be put back either, is logged on one line with both errors.
+func TestWatchFailedOneLine(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var order []string
+
+		installer, out := testInstaller(t, filepath.Join(t.TempDir(), "gone"), &order, nil, nil)
+		installer.Retake = func() error { return nil }
+
+		h := testHandOff(&order, installer.Log)
+		installer.watchFailed(&Staged{Version: mustParse(t, "v1.1.0"), Channel: Releases},
+			&Journal{From: "v1.0.0", To: "v1.1.0", State: Pending}, errOffline, false, h)
+		h.Close()
+
+		if got := out.String(); strings.Count(got, "\n") != 1 ||
+			!strings.Contains(got, "update: v1.0.0 ") ||
+			!strings.Contains(got, " as v1.1.0 offline; ") {
+			t.Errorf("log %q", got)
+		}
+	})
 }
 
 // Without its own start, which the journal needs for a copy started

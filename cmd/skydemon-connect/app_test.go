@@ -118,14 +118,14 @@ func TestLiveOutputsGDL90(t *testing.T) {
 
 	s.useGDL90(false)
 
-	if f.GDL90() || !strings.HasSuffix(out.String(), "gdl90: GDL90 off\n") {
-		t.Errorf("off: GDL90() %v, log %q", f.GDL90(), out.String())
+	if !strings.HasSuffix(out.String(), "gdl90: GDL90 off\n") {
+		t.Errorf("off: log %q", out.String())
 	}
 
 	s.useGDL90(true)
 
-	if !f.GDL90() || !strings.HasSuffix(out.String(), "gdl90: GDL90 on port 4000 to 192.0.2.7\n") {
-		t.Errorf("on: GDL90() %v, log %q", f.GDL90(), out.String())
+	if !strings.HasSuffix(out.String(), "gdl90: GDL90 on port 4000 to 192.0.2.7\n") {
+		t.Errorf("on: log %q", out.String())
 	}
 }
 
@@ -1206,11 +1206,12 @@ func TestLinksOfSimFlight(t *testing.T) {
 }
 
 // The route server hands the feed the sim's METARs, by the server link,
-// which it wants while GDL90 goes over UDP, in a flight.
+// which it wants while GDL90 goes over UDP, to a target, in a flight.
 func TestLinksOfWeather(t *testing.T) {
 	t.Parallel()
 
 	f := feed.New(feed.Outputs{UDP: discardUDP{}, Name: "T"}, testutil.Log(t))
+	f.SetTargets([]netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:49002")}, nil)
 	links, _ := linksOf(f, flags(t), input{}, func() {}, testutil.Log(t))
 
 	if links.server.weather == nil || links.server.weather.WeatherSet() != 0 {

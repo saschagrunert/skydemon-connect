@@ -73,8 +73,9 @@ func sharedGDL90Port(to []netip.AddrPort) []netip.AddrPort {
 }
 
 // tellGDL90Locked returns the line for the log on GDL90, that it is off,
-// or where it goes and which targets it leaves out; "" without UDP, or
-// when the log said so last.
+// or where it goes and which targets it leaves out, or that it goes to
+// none, as each is at its port; "" without UDP, or when the log said so
+// last.
 func (f *Feed) tellGDL90Locked() string {
 	if f.out.UDP == nil {
 		return ""
@@ -84,15 +85,23 @@ func (f *Feed) tellGDL90Locked() string {
 
 	if f.gdl90 {
 		dests := targets.List(GDL90Targets(f.targets)).Format(gdl90.Port)
-		if dests == "" {
-			dests = "no target yet"
-		}
+		shared := sharedGDL90Port(f.targets)
 
-		line = fmt.Sprintf("gdl90: GDL90 on port %d to %s", gdl90.Port, dests)
+		switch {
+		case dests == "" && len(shared) > 0:
+			// GDL90 goes nowhere until a target at another port is set,
+			// which SetTargets logs.
+			line = fmt.Sprintf("gdl90: GDL90 on port %d to no target: %s gets the "+
+				"ForeFlight messages there", gdl90.Port, targets.List(shared))
+		case dests == "":
+			line = fmt.Sprintf("gdl90: GDL90 on port %d to no target yet", gdl90.Port)
+		default:
+			line = fmt.Sprintf("gdl90: GDL90 on port %d to %s", gdl90.Port, dests)
 
-		if shared := sharedGDL90Port(f.targets); len(shared) > 0 {
-			line += fmt.Sprintf(", not to %s, which gets the ForeFlight messages there",
-				targets.List(shared))
+			if len(shared) > 0 {
+				line += fmt.Sprintf(", not to %s, which gets the ForeFlight messages there",
+					targets.List(shared))
+			}
 		}
 	}
 
@@ -167,14 +176,6 @@ func (f *Feed) SetGDL90(on bool) {
 	f.mu.Unlock()
 
 	f.logGDL90(line)
-}
-
-// GDL90 reports whether GDL90 is on.
-func (f *Feed) GDL90() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return f.gdl90
 }
 
 // runGDL90 sends GDL90 while it is on, until ctx is done: the heartbeat

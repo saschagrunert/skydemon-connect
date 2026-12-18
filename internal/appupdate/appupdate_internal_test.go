@@ -1699,7 +1699,8 @@ func TestRecoverHandsOver(t *testing.T) {
 
 	note, next := recoverJournal(dir, "v1.1.0", nil, l)
 	if note != "" || next != HandBack ||
-		testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "old exe" {
+		testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "old exe" ||
+		!strings.Contains(out.String(), "as the update didn't work\n") {
 		t.Fatalf("%q %v\n%s", note, next, out)
 	}
 
@@ -1892,7 +1893,8 @@ func TestUndoHoldsMutex(t *testing.T) {
 }
 
 // A new version that can't put the old one's exe back, as it is held,
-// doesn't hand over: it tells, and the next start tries again.
+// doesn't hand over: it tells, and the next start tries again. Why each
+// held file stays is logged on the one line.
 func TestRecoverExeHeld(t *testing.T) {
 	t.Parallel()
 
@@ -1911,10 +1913,19 @@ func TestRecoverExeHeld(t *testing.T) {
 	}
 
 	heldFile(t, dir, "SkyDemonConnect.exe")
+	heldFile(t, dir, "SimConnect.dll")
 
-	note, next := recoverJournal(dir, "v1.1.0", nil, testutil.Log(t))
+	l, out := testutil.Logger()
+
+	note, next := recoverJournal(dir, "v1.1.0", nil, l)
 	if next != GoOn || note != fmt.Sprintf(heldText, "v1.1.0") || !update.Unfinished(dir) {
 		t.Errorf("%q %v", note, next)
+	}
+
+	if logged := out.String(); strings.Count(logged, "\n") != 1 ||
+		!strings.Contains(logged, "SkyDemonConnect.exe") ||
+		!strings.Contains(logged, "SimConnect.dll") {
+		t.Errorf("log %q", logged)
 	}
 }
 

@@ -465,7 +465,7 @@ func (w *settingsWindow) accountsGroup(
 ) win.FormGroup {
 	s := w.s
 
-	if s.getenv(openAIPKeyEnv) != "" {
+	if openAIPEnvKey(s.getenv) != "" {
 		*notes = append(*notes, openAIPEnvNote)
 	}
 

@@ -375,7 +375,9 @@ what to do.
   the flight: it is asked again a few seconds later, up to three times
   in all. After the third, the line ends with
   `not asked again after 3 tries`, and it isn't asked again by itself at
-  this stand.
+  this stand. A search you tap after that, which MSFS doesn't answer
+  either, ends the same way, with the tries so far, e.g.
+  `not asked again after 4 tries`.
 
 - `Cockpit set: QNH 1018, COM DEL/ATIS` (EFB: `Cockpit set 14:32Z: …`,
   and, tapped, `For EDDS, without a route: …` first in its list, as in the
@@ -428,9 +430,11 @@ what to do.
 
   The aircraft took off after two minutes or more on blocks with the
   engine running, a new flight, and the newest route starts that far
-  from where it lifted off, e.g. the route just flown. Nothing is set up
-  then, as it is in the air, and that route's destination isn't preset.
-  Save the route again in SkyDemon, even unchanged, to load it, see
+  from where it took off from the stand, e.g. the route just flown, also
+  when decided only later, after a touch and go since. Nothing is set up
+  then, as it is in the air, and that route's destination isn't preset;
+  the EFB app's notification to tap **Send to avionics** for it is taken
+  back. Save the route again in SkyDemon, even unchanged, to load it, see
   [In a turnaround](efb.md#in-a-turnaround).
 
 - `EDDP-EDAC saved before flight, 42 NM away: save again`
@@ -490,7 +494,7 @@ what to do.
   meanwhile, nor while SkyDemonConnect can't read the routes, e.g. as the
   Routes folder isn't found.
 
-- `SkyDemon routes are off: tick them in its tray's Settings`
+- `SkyDemon routes are off: tick them in Settings and restart`
 
   Tick **SkyDemon routes** in the tray's **Settings…**, then restart
   SkyDemonConnect.
@@ -558,6 +562,15 @@ what to do.
 
   Tap **Send to avionics**, or keep the flight plan.
 
+- `Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan`
+  (EFB)
+
+  The aircraft took off after two minutes or more on blocks with the
+  engine running, a new flight, where the newest route starts, but no
+  route plugin loads the routes and that route was never sent, e.g. one
+  that waited for its start: tap **Send to avionics**, or keep the
+  flight plan, see [In a turnaround](efb.md#in-a-turnaround).
+
 - `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`
   (EFB)
 
@@ -566,6 +579,15 @@ what to do.
   weather go without it, and the cockpit set-up sets up the airport where
   the aircraft stands; tap **Send to avionics**, or save the route again
   in SkyDemon, to fly it, see
+  [A flight without a route](efb.md#a-flight-without-a-route).
+
+- `No route for this flight: your newest, EDDP-EDAC, starts here, but you have flown since`
+  (EFB)
+
+  A route plugin loads the routes, and the newest route, saved before
+  the flight, started elsewhere as the flight started: it isn't loaded,
+  also once the aircraft has flown to its start since; save the route
+  again in SkyDemon, even unchanged, to load it, see
   [A flight without a route](efb.md#a-flight-without-a-route).
 
 - `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg` (EFB)
@@ -730,7 +752,8 @@ what to do.
   [New plans by themselves](simbrief.md#new-plans-by-themselves).
 
 - The balloon `SimBrief plan not imported`,
-  `Couldn't save the plan to SkyDemon's Routes folder: …`
+  `Couldn't save the plan to SkyDemon's Routes folder: …` or
+  `Couldn't save the plan.`
 
   SkyDemonConnect found a new plan but couldn't write it, e.g. as
   Controlled folder access blocks it: allow it, see
@@ -924,7 +947,9 @@ what it means.
   the line says `the sim didn't answer the search for an airport`
   instead, and the search is asked again by itself, up to three times
   in all; after the third, it says
-  `the sim didn't answer the search for an airport, not asked again after 3 tries`.
+  `the sim didn't answer the search for an airport, not asked again after 3 tries`,
+  as does a search tapped after it that MSFS doesn't answer, with its
+  count.
 
 - `route: the EFB's cockpit set-up: Cockpit set-up forgot EDSB-EDDS: …`
 

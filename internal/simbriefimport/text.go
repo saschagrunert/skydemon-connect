@@ -51,6 +51,9 @@ const (
 		"import again once it is done."
 	// servedText follows savedText while SkyDemon routes are on.
 	servedText = " It is now the route the avionics and the EFB app get."
+	// saveFailedText starts why the plan couldn't be saved, see
+	// Import.saveFailedText.
+	saveFailedText = "Couldn't save the plan"
 )
 
 // efbText is text, of now, for the EFB app: the Documents folder as

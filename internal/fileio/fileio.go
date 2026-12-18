@@ -142,14 +142,19 @@ func temp(path string, data []byte) (string, error) {
 }
 
 // writeTemp writes data to f, a new file, syncs and closes it, and then
-// gives it its mode with chmod, see Mode.
+// gives it its mode with chmod, see Mode. Its error is the first, on one
+// line, as the log takes it: closing matters only once the rest worked.
 func writeTemp(f *os.File, data []byte, chmod func() error) error {
 	_, err := f.Write(data)
 	if err == nil && !noSync.Load() {
 		err = f.Sync()
 	}
 
-	err = errors.Join(err, f.Close())
+	closeErr := f.Close()
+	if err == nil {
+		err = closeErr
+	}
+
 	if err == nil {
 		err = chmod()
 	}

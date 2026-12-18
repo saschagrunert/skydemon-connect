@@ -202,6 +202,17 @@
           this.elsewhere = null;
         }
       }
+      // Back where the flight flown began, e.g. after a circuit: the
+      // route counts, but no turnaround sets it up again, see
+      // CockpitSetup.flewFrom, so the airport where the aircraft stands
+      // sets up alone, once a turnaround, see CockpitSetup.airportDue,
+      // also once a route waiting gives way to it there, see heldUp.
+      if (route && this.elsewhere !== route.id && this.setup.flewFrom(route)) {
+        this.setUpAirport(
+          flight,
+          "your newest route starts where the aircraft took off",
+        );
+      }
       // A search for the airport where the aircraft stands that the sim
       // didn't answer is asked again, while still no route counts for the
       // flight, see CockpitSetup.airportRetry.
@@ -276,32 +287,28 @@
      * the next flight, which took off after a long stand on blocks with
      * the engines running, see Blocks.nextOffBlocks, as the EFB app does:
      * only where it starts within NEAR_START_M of where the aircraft
-     * lifted off, else it is no route for it, see noRoute, e.g. the route
-     * just flown, whose destination is then no longer preset. One saved
-     * since the takeoff, see liftedAt, as decided only later, counts, as
-     * any route saved in flight: offered as new. Never a set-up, as it is
-     * in the air: one that starts where the aircraft lifted off is asked
-     * about, unless the FMS still holds it as loaded.
+     * took off from the stand, see Blocks.flightTakeoff, else it is no
+     * route for it, see noRoute, e.g. the route just flown, whose
+     * destination is then no longer preset. One saved since the takeoff,
+     * see liftedAt and savedSince, as decided only later, counts, as any
+     * route saved in flight: offered as new. Never a set-up, as it is in
+     * the air: one that starts where the aircraft took off is asked
+     * about, unless the FMS still holds it as loaded, or it was dealt
+     * with at the stand, see dealtAtStand.
      * @param {ServerRoute | null} route
      * @param {number} flight
      */
     decideLifted(route, flight) {
-      const takeoffs = this.blocks.takeoffs;
-      const at = takeoffs[takeoffs.length - 1];
+      // The takeoff from the stand, not a lift-off since, e.g. of a touch
+      // and go before an answer came: see Blocks.flightTakeoff.
+      const at = this.blocks.takeoffs[this.blocks.flightTakeoff];
       const start = route ? route.points[0] : null;
       const near =
         !!start &&
         !!at &&
         distanceM(at.lat, at.lon, start.lat, start.lon) <= NEAR_START_M;
-      // Not one without savedAt, of an older SkyDemonConnect, nor one
-      // dated ahead of the PC's clock, either of which may be the route
-      // just flown.
-      const savedSince =
-        !!route &&
-        typeof route.savedAt === "number" &&
-        route.savedAt > this.liftedAt &&
-        route.savedAt <= Date.now();
-      const counts = near || savedSince;
+      const saved = !!route && savedSince(route, this.liftedAt);
+      const counts = near || saved;
       const engines = simCount("NUMBER OF ENGINES", MAX_ENGINES) > 1;
       console.log(
         "[SkyDemonConnect] taken off after a stand on blocks with the" +
@@ -324,7 +331,10 @@
       this.elsewhere = null;
       if (
         !near ||
-        (this.loaded && this.loaded.route.id === route.id && this.holdsLoaded())
+        (this.loaded &&
+          this.loaded.route.id === route.id &&
+          this.holdsLoaded()) ||
+        this.dealtAtStand(route)
       ) {
         return;
       }
@@ -333,17 +343,30 @@
       this.waiting = null;
       this.lastId = route.id;
       this.failedSave = null;
-      try {
-        this.askOrDefer(
-          route,
-          "asked about, it starts where the aircraft took off after a stand on blocks",
-          true,
-        );
-      } catch (e) {
-        // Asked again by offer, as failed tells, see again.
-        this.liftRetry = saveOf(route).key;
-        throw e;
-      }
+      // Asked again by offer should the ask fail, at once or later, also
+      // one put off for the avionics' own question, as failed tells, see
+      // again; until it is answered.
+      this.liftRetry = saveOf(route).key;
+      this.askOrDefer(
+        route,
+        "asked about, it starts where the aircraft took off after a stand on blocks",
+        true,
+      );
+    }
+
+    /**
+     * Whether route, as saved, see saveOf, was dealt with at the stand the
+     * aircraft took off from, see decideLifted: loaded there, also should
+     * the pilot have changed its plan since, or answered there, LOAD or
+     * KEEP, see dealt, since the last landing. Saved again since, it is
+     * asked about anew.
+     * @param {ServerRoute} route
+     */
+    dealtAtStand(route) {
+      const d = this.dealt;
+      return (
+        !!d && d.key === saveOf(route).key && d.landing === this.blocks.landings
+      );
     }
 
     /**
@@ -380,9 +403,8 @@
       message(
         "No route for this flight: " +
           this.nameOf(route) +
-          (from
-            ? ", " + nm + " NM from takeoff"
-            : " starts " + nm + " NM away"),
+          (from ? ", " : " ") +
+          startText(route, from),
       );
       this.setUpAirport(flight, "your newest route starts " + nm + " NM away");
     }
@@ -682,7 +704,10 @@
       this.dropSetup();
       // Its ask after a takeoff from a stand on blocks failed, see
       // decideLifted: asked again, not taken as saved before the flight.
-      const liftRetry = this.liftRetry === saveOf(route).key;
+      // Only as failed asks again, see again, not as offered anew after
+      // a question closed without an answer, e.g. in a turnaround.
+      const key = saveOf(route).key;
+      const liftRetry = this.liftRetry === key && this.retried === key;
       this.liftRetry = null;
       if (liftRetry) {
         this.askOrDefer(
@@ -1113,12 +1138,16 @@
     /**
      * Takes the pilot's answer to the question about route, the latest
      * asked: LOAD, accept, loads it; KEEP notes it as declined, see
-     * declined, so that a turnaround doesn't load it by itself.
+     * declined, so that a turnaround doesn't load it by itself. Either
+     * notes it as dealt with, see dealt, and ends a retry of the ask
+     * after a takeoff from a stand on blocks, see liftRetry.
      * @param {ServerRoute} route
      * @param {boolean} accept
      */
     answered(route, accept) {
       const key = saveOf(route).key;
+      this.liftRetry = null;
+      this.dealt = { key, landing: this.blocks.landings };
       if (accept) {
         if (this.declined === key) {
           this.declined = null;

@@ -35,7 +35,7 @@ with SkyDemon.
 
 The EFB app's import is the tray's: one runs at a time, either asked
 for meanwhile says that your latest plan is being imported, and the card
-says the same texts as the box. It needs SkyDemon routes on: with them
+says the same texts as the tray. It needs SkyDemon routes on: with them
 off, the card says so, and the tray's still works. Any MSFS package can
 ask as the EFB app does, so SkyDemonConnect takes one request every 5
 seconds and 20 an hour at most.
@@ -83,11 +83,12 @@ checksum of each and the points of its alternate, in
 unchanged since is its own, not a route you saved, which counts for
 [new plans by themselves](#new-plans-by-themselves) and for the cruise
 profile. Once you save `SimBrief.flightplan` in SkyDemon, it is your
-route, until the next import. A box, or the EFB app's card, says that it
-saved the file, or why it didn't: no SimBrief user set up in
-**Settings…**, SimBrief not knowing the user (check it there) or having
-no plan for it, no connection to SimBrief, or no Routes folder (save a
-route in SkyDemon once).
+route, until the next import. A balloon, or a box where the text doesn't
+fit one whole or starts with a warning, or the EFB app's card, says that
+it saved the file, or why it didn't, which the tray says in a box: no
+SimBrief user set up in **Settings…**, SimBrief not knowing the user
+(check it there) or having no plan for it, no connection to SimBrief, or
+no Routes folder (save a route in SkyDemon once).
 
 The route holds:
 
@@ -423,10 +424,12 @@ one it begins anew. It imports a plan once it is saved, by these rules:
   folder access blocks the write, is tried again as a failed request
   is, waiting longer each time, and a warning balloon,
   `SimBrief plan not imported`, says why once for the plan,
-  `Couldn't save the plan to SkyDemon's Routes folder: …`, until it is
-  saved, imported otherwise, e.g. from the tray, or the SimBrief user
-  changes or is removed. So is one found while `simbrief-written.json`
-  is there but can't be read, e.g. as another program has it open, as
+  `Couldn't save the plan to SkyDemon's Routes folder: …`, or, where
+  Controlled folder access may have blocked it, `Couldn't save the plan.`
+  and how to allow SkyDemonConnect, until it is saved, imported
+  otherwise, e.g. from the tray, or the SimBrief user changes or is
+  removed. So is one found while `simbrief-written.json` is there but
+  can't be read, e.g. as another program has it open, as
   SkyDemonConnect can't tell then whether you changed
   `SimBrief.flightplan`. Without the Routes folder, e.g. before you
   saved a route in SkyDemon, a new plan is tried again at each look,

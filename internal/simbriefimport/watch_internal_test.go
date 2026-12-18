@@ -1289,6 +1289,39 @@ func TestSimBriefWatchSaveFails(t *testing.T) {
 	})
 }
 
+// A new plan whose write Controlled folder access may have blocked is
+// told with the hint alone, whole in the warning, not with the error,
+// whose temporary file's path would cut the hint off; the log has it.
+func TestSimBriefWatchSaveBlocked(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := &fakeSimBrief{plan: planMade("1", time.Now())}
+
+		var tmp string
+
+		env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+			func(s *Import, routes string) {
+				tmp = filepath.Join(routes, simbrief.FileName+".1234567890.tmp")
+				s.saveFile = func(string, *simbrief.Plan, *flightplan.Aircraft, string,
+					*log.Logger,
+				) error {
+					return fmt.Errorf("write: %w",
+						&fs.PathError{Op: "open", Path: tmp, Err: fs.ErrPermission})
+				}
+			})
+
+		synctest.Wait()
+
+		b := takeBalloon(t, env.s)
+		if b.Title != failedTitle || !b.Warning ||
+			b.Text != saveFailedText+"."+userfolders.BlockedHint ||
+			len(b.Text) >= balloon.MaxText || !strings.Contains(env.out.String(), tmp) {
+			t.Errorf("balloon %+v\n%s", b, env.out)
+		}
+	})
+}
+
 // The warning that a new plan couldn't be saved goes stale, not told,
 // once the plan is seen otherwise, e.g. imported from the tray.
 func TestSimBriefWatchSaveFailsSeen(t *testing.T) {

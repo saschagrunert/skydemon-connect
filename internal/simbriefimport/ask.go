@@ -21,7 +21,7 @@ type askMode int
 
 const (
 	// keepEdited asks nothing, and keeps the pilot's changes, telling so:
-	// Check SimBrief now while the watch is off, whose balloon can't ask.
+	// Check SimBrief now while the watch is off, see Watch.CheckNow.
 	keepEdited askMode = iota
 	// askTray asks in the tray's box, answered at any time: a box closed
 	// otherwise, e.g. as the app quits, answers keep.

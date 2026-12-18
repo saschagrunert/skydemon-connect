@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
@@ -114,13 +115,13 @@ func recoverJournal(
 		return "", GiveWay
 	case update.HandOver:
 		// The new version, which runs here against the old one's files.
-		l.Printf("update: %s put back the files of %s, as the update didn't work: %v", self,
-			j.From, err)
+		l.Printf("update: %s put back the files of %s, as the update didn't work%s", self,
+			j.From, why(err))
 
 		return "", HandBack
 	case update.Held, update.StillHeld:
 		l.Printf("update: the files of %s not all back yet, as the update to %s didn't work; "+
-			"tried again at the next start: %v", j.From, j.To, err)
+			"tried again at the next start%s", j.From, j.To, why(err))
 
 		if did == update.Held {
 			return fmt.Sprintf(heldText, j.To), GoOn
@@ -161,11 +162,20 @@ func logRecovered(
 	logErr(err, l)
 }
 
-// logErr logs err, unless nil.
+// logErr logs err, unless nil, on one line.
 func logErr(err error, l *log.Logger) {
 	if err != nil {
-		l.Printf("update: %v", err)
+		l.Printf("update: %s", prose.OneLineErr(err))
 	}
+}
+
+// why is ": " and err, on one line, to end a log entry, "" without err.
+func why(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return ": " + prose.OneLineErr(err)
 }
 
 // Started confirms the update to this version, once the tray runs, and
@@ -274,7 +284,7 @@ func cleanupOld(ctx context.Context, dir string, j *update.Journal, l *log.Logge
 		l.Printf("update: the old files of %s deleted", j.From)
 	case ctx.Err() != nil:
 	default:
-		l.Printf("update: the old files of %s are left, deleted at the next start: %v", j.From,
-			err)
+		l.Printf("update: the old files of %s are left, deleted at the next start: %s", j.From,
+			prose.OneLineErr(err))
 	}
 }

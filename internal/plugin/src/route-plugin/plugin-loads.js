@@ -116,9 +116,12 @@
         if (load.left) {
           this.leftBy(route, load.left);
         }
-        // Saving it again doesn't help.
+        // Saving it again doesn't help. A route replaced meanwhile by a
+        // newer one is only said to have failed, as in failed.
         if (e && e.tooMany) {
-          this.failedSave = Object.assign(saveOf(route), { tooMany: true });
+          if (this.lastId === null || this.lastId === route.id) {
+            this.failedSave = Object.assign(saveOf(route), { tooMany: true });
+          }
           message(
             load.name + " has too many points for the " + this.avionics.name,
             true,
@@ -314,6 +317,7 @@
         route: routeSignature(fms),
       };
       this.loaded = { route, plan };
+      this.dealt = { key: saveOf(route).key, landing: this.blocks.landings };
       // E.g. circuits loaded in flight: the route flown to the next
       // landing.
       this.setup.flies(route);

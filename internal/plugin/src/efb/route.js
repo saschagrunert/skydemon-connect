@@ -280,25 +280,6 @@
   }
 
   /**
-   * How far away route starts, e.g. "starts 120 NM away", or, with from,
-   * where the aircraft took off, how far from there, as that decided it,
-   * not from where the aircraft is, which may be near the route's start
-   * by then, e.g. "40 NM from takeoff".
-   * @param {ServerRoute} route
-   * @param {{ lat: number, lon: number } | null} [from]
-   */
-  function startText(route, from) {
-    if (!from) {
-      return "starts " + nmText(distanceFromStart(route)) + " NM away";
-    }
-    const start = route.points[0];
-    return (
-      nmText(distanceM(from.lat, from.lon, start.lat, start.lon)) +
-      " NM from takeoff"
-    );
-  }
-
-  /**
    * What the page says as SkyDemonConnect answers without a route: why,
    * reason, where it says, else that none was saved yet. Also where a
    * route plugin loads the routes, as it has none to load either.

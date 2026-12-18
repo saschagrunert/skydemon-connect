@@ -453,9 +453,10 @@
       this.done = false;
       this.why = "";
       // arrivals: the destinations whose arrival presets were taken on in
-      // this flight, by arrivalKey, arrivalFails how often each failed,
-      // and arrivalFor the ID of the route they were last asked for, the
-      // newest, "" before: see arrive.
+      // this flight, until its turnaround, see nextFlight, by arrivalKey,
+      // arrivalFails how often each failed, and arrivalFor the ID of the
+      // route they were last asked for, the newest, "" before: see
+      // arrive.
       /** @type {Set<string>} */
       this.arrivals = new Set();
       /** @type {Map<string, number>} */
@@ -600,8 +601,8 @@
      * the log and state, see armedLine. Without an airport there, state
      * says so, and where the sim didn't answer the search, that, as it
      * is asked again then, see airportRetry, up to ARRIVAL_TRIES times
-     * in all, the last saying so. Returns what to tell, see
-     * attempt.
+     * in all, the last saying so, as does one tapped after it. Returns
+     * what to tell, see attempt.
      * @param {() => boolean} current
      * @param {SetupFlew} flew
      * @param {string} why
@@ -641,12 +642,15 @@
       this.airportFails = answered ? 0 : this.airportFails + 1;
       if (!fac) {
         // The last try says so, as it isn't asked again by itself, see
-        // airportRetry; not one tapped after it, see airportDue.
-        const last = this.airportFails === ARRIVAL_TRIES;
+        // airportRetry, and so does one tapped after it, see airportDue,
+        // with its count.
+        const last = !answered && this.airportFails >= ARRIVAL_TRIES;
         const not = answered
           ? "Cockpit not set up: no airport where the aircraft stands"
           : "Cockpit not set up: the sim didn't answer the search for an airport" +
-            (last ? ", not asked again after " + ARRIVAL_TRIES + " tries" : "");
+            (last
+              ? ", not asked again after " + this.airportFails + " tries"
+              : "");
         if (last) {
           console.error("[SkyDemonConnect] " + not + ", " + how);
         } else {
@@ -746,8 +750,23 @@
       if (this.turnedAt !== g.landing) {
         this.turnedAt = g.landing;
         this.legStart = blocks.takeoffs.length;
+        this.nextFlight();
       }
       return false;
+    }
+
+    /**
+     * Starts the next flight for the arrival presets, see arrive, at a
+     * turnaround, see flown, or a takeoff after a long stand on blocks
+     * with the engines running, see Blocks.flightTakeoff: its
+     * destination is preset anew, also one reached before in this
+     * flight of the sim's. Not at a landing alone, e.g. a touch and go,
+     * after which the flight goes on.
+     */
+    nextFlight() {
+      this.arrivals = new Set();
+      this.arrivalFails = new Map();
+      this.arrivalFor = "";
     }
 
     /**
@@ -847,10 +866,11 @@
      * the flight before, e.g. of the payload before its takeoff, doesn't
      * hold the next flight's load back, but one after the landing, e.g. a
      * refuel at the stand, does; not while a load is in flight, whose end
-     * takes it. The avionics' power as watched and the arrival presets
-     * stay the flight's. Nothing waits for the route just flown, whose ID
-     * is kept, see legRoute: that of the route the avionics took last,
-     * see flies, as each route is sent or loaded before it sets up.
+     * takes it. The avionics' power as watched stays the flight's, and
+     * the arrival presets until its turnaround, see nextFlight. Nothing
+     * waits for the route just flown, whose ID is kept, see legRoute:
+     * that of the route the avionics took last, see flies, as each route
+     * is sent or loaded before it sets up.
      */
     afterLanding() {
       if (this.loads && !this.inFlight()) {
@@ -2520,32 +2540,32 @@
      * Presets the COM radios' standby for the arrival at route's
      * destination, its last point, an aerodrome, a few minutes before it:
      * COM1's to the first frequency called inbound, COM2's to the ATIS,
-     * see arrivalSteps, never an active frequency, nor one the COM
-     * radios hold already, an active or a standby, which it tells; tells
-     * the destination's QNH of the sim's METAR there, if the framework
-     * gives one, never set. In flight, as the aircraft comes within
-     * ARRIVAL_PRESET_NM of it and nearer it than the route's departure,
-     * so not right after takeoff, never for a circuit, a destination
-     * within AERODROME_MATCH_M of the departure; while the set-up is on,
-     * once a destination in a flight, see arrivals: a route saved again
-     * in flight with another destination presets it in turn. The
-     * destination is looked up as the departure is, by its code, then by
-     * a search, see airportAgain; none found, nothing is preset. Where
-     * its data in the sim has nothing to call, nor a FIS, openAIP's FIS
-     * is asked for, see openaipFis. One that
+     * see arrivalSteps, never an active frequency, nor one the COM radios
+     * hold already, an active or a standby, which it tells; tells the
+     * destination's QNH of the sim's METAR there, if the framework gives
+     * one, never set. In flight, as the aircraft comes within
+     * ARRIVAL_PRESET_NM of it and nearer it than the route's departure, so
+     * not right after takeoff, never for a circuit, a destination within
+     * AERODROME_MATCH_M of the departure; while the set-up is on, once a
+     * destination in a flight, up to its turnaround or a takeoff after a
+     * long stand on blocks with the engines running, see arrivals and
+     * nextFlight: a route saved again in flight with another destination
+     * presets it in turn. The destination is looked up as the departure
+     * is, by its code, then by a search, see airportAgain; none found,
+     * nothing is preset. Where its data in the sim has nothing to call,
+     * nor a FIS, openAIP's FIS is asked for, see openaipFis. One that
      * didn't get to set, as the switch was turned off, the aircraft
      * landed, the flight was left or a newer route came meanwhile, see
      * arrivalFor, tries again with a later poll, and so does one whose
-     * lookup failed, ARRIVAL_TRIES times at most. Once it set, never
-     * again. What it set is read back AP_VERIFY_MS later, taken or not,
-     * but not set again; said only in the flight it was for. Its line,
-     * e.g. "Arrival EDDP: COM1 standby Approach 120.855,
-     * COM2 standby ATIS 126.405, QNH 1012", is logged and goes into
-     * state, see withArrival. With each poll, of the route
-     * SkyDemonConnect serves, the newest, by the one of the EFB app and
-     * the route plugin that sets up the cockpit; current tells whether
-     * the flight it was for still runs. Returns what to tell, null for
-     * nothing. Never fails.
+     * lookup failed, ARRIVAL_TRIES times at most. Once it set, never again
+     * in that flight. What it set is read back AP_VERIFY_MS later, taken
+     * or not, but not set again; said only in the flight it was for. Its
+     * line, e.g. "Arrival EDDP: COM1 standby Approach 120.855, COM2
+     * standby ATIS 126.405, QNH 1012", is logged and goes into state, see
+     * withArrival. With each poll, of the route SkyDemonConnect serves,
+     * the newest, by the one of the EFB app and the route plugin that sets
+     * up the cockpit; current tells whether the flight it was for still
+     * runs. Returns what to tell, null for nothing. Never fails.
      * @param {ServerRoute} route
      * @param {() => boolean} current
      * @returns {Promise<ArrivalTold | null>}
@@ -2578,7 +2598,7 @@
       const code = (route.airports || [])[last] || undefined;
       const key = arrivalKey(dest);
       const loader = this.facLoader();
-      // The flight's, as a new flight has its own: see reset.
+      // The flight's, as the next has its own: see reset and nextFlight.
       const arrivals = this.arrivals;
       const fails = this.arrivalFails;
       if (arrivals.has(key) || !loader) {
@@ -2677,7 +2697,7 @@
         }
         // As the set-up counts them: one changed meanwhile isn't "not".
         const ok = !steps.some((s) => s.result === "not");
-        const line = "Arrival " + name + ": " + parts.join(", ");
+        const line = ARRIVAL_HEAD + name + ": " + parts.join(", ");
         console[ok ? "log" : "error"](
           "[SkyDemonConnect] cockpit set-up: " + line,
         );

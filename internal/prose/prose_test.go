@@ -1,6 +1,7 @@
 package prose_test
 
 import (
+	"errors"
 	"testing"
 	"unicode/utf8"
 
@@ -58,5 +59,29 @@ func TestSentence(t *testing.T) {
 	if got := prose.FullStop(textError("The system cannot find the file specified.")); got !=
 		"The system cannot find the file specified." {
 		t.Errorf("full stop: %q", got)
+	}
+}
+
+// The errors errors.Join joins are one line in a log entry, kept apart.
+func TestOneLineErr(t *testing.T) {
+	t.Parallel()
+
+	err := errors.Join(textError(`C:\a\exe.xml: denied`), textError(`D:\b\exe.xml: denied`))
+	if got := prose.OneLineErr(err); got != `C:\a\exe.xml: denied; D:\b\exe.xml: denied` {
+		t.Errorf("%q", got)
+	}
+}
+
+// Thousands are set apart, also of a negative number, and nothing below.
+func TestThousands(t *testing.T) {
+	t.Parallel()
+
+	for n, want := range map[int]string{
+		0: "0", 999: "999", 1000: "1,000", 6000: "6,000", -1500: "-1,500", -999: "-999",
+		1234567: "1,234,567",
+	} {
+		if got := prose.Thousands(n); got != want {
+			t.Errorf("%d: %q, want %q", n, got, want)
+		}
 	}
 }

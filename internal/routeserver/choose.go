@@ -138,8 +138,8 @@ func atEnd(r *loaded, s position.Sample) bool {
 func nearStart(m float64) bool { return m <= NearStartNM*position.MetersPerNM }
 
 // adoptLocked serves the route of the file read that client holds, of ID
-// holds, where the server started in flight, see source.adopt, with mu
-// held, and logs a change.
+// holds, where the server started in flight, or on the ground at that
+// route's start, see source.adopt, with mu held, and logs a change.
 func (s *Server) adoptLocked(client, holds string) {
 	if len(s.src.routes) < 2 || s.src.route == nil || s.cfg.Flight == nil {
 		return
@@ -150,8 +150,13 @@ func (s *Server) adoptLocked(client, holds string) {
 		return
 	}
 
-	s.log.Printf("route: %s, as %s holds it, started in flight",
-		inFile(filepath.Base(s.src.read.path), &s.src.route.Route), client)
+	where := "started in flight"
+	if onGround(f, ok) {
+		where = "at its start"
+	}
+
+	s.log.Printf("route: %s, as %s holds it, %s",
+		inFile(filepath.Base(s.src.read.path), &s.src.route.Route), client, where)
 	s.nameLocked()
 }
 
@@ -163,6 +168,11 @@ func (s *Server) chooseLocked() {
 	}
 
 	f, ok := s.cfg.Flight()
+
+	// Seen on the ground, the server didn't start in flight, also where no
+	// plugin asked there: see deciding.
+	s.src.grounded = s.src.grounded || s.src.fresh && onGround(f, ok)
+
 	if !s.src.choose(f, ok) {
 		return
 	}
@@ -203,33 +213,83 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 // air keeps from it: served the first route then, a plugin would hold that
 // one next. Only a route of the file, not one withheld, is adopted, once:
 // the first plugin to hold one of them decides. On the ground, the
-// aircraft's position does, see choose: fresh no longer.
+// aircraft's position decides, see choose: but where the route held
+// starts there too, taxiing, it is adopted, as where several routes start
+// at the same airport, e.g. circuits at A and then a flight from A, only
+// the plugin tells the one loaded for the next flight from the first. It
+// follows the one before where the aircraft is at its end, as choose
+// would have had it after that landing. There a plugin that holds
+// nothing or the route served decides nothing, e.g. the EFB app asking
+// before the G1000, which holds the next flight's: fresh stays until
+// choose serves another route, or a plugin asks in the air, see deciding.
 func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
-	if !src.fresh {
-		return false
-	}
-
-	if ok && f.Live && f.Sample.OnGround {
-		src.fresh = false
-
-		return false
-	}
-
-	i := slices.IndexFunc(src.routes, func(r *loaded) bool { return r.ID == holds && !r.withheld })
-	if holds == "" || i < 0 {
+	i, decides := src.deciding(holds, f, ok)
+	if !decides {
 		return false
 	}
 
 	src.fresh = false
-	if i == src.chosen {
+
+	follows, take := "", true
+	if onGround(f, ok) {
+		follows, take = src.heldAtStart(i, f.Sample)
+	}
+
+	if i == src.chosen || !take {
 		return false
 	}
 
-	src.chosen, src.chosenAt, src.follows, src.edited = i, time.Now(), "", false
+	src.chosen, src.chosenAt, src.follows, src.edited = i, time.Now(), follows, false
 	src.route = src.routes[i]
 
 	return true
 }
+
+// deciding is the index of the route of ID holds, of the file, not one
+// withheld, and whether that request decides adopt's route, in flight f,
+// ok if there is one: while fresh, but not on the ground for none or the
+// route served. Once a plugin asked on the ground, or a look saw the
+// aircraft there, see chooseLocked, the server didn't start in flight:
+// fresh no longer once in the air, and none decides until then, e.g. in
+// the sim's Esc menu.
+func (src *source) deciding(holds string, f position.Flight, ok bool) (int, bool) {
+	if !src.fresh {
+		return 0, false
+	}
+
+	ground := onGround(f, ok)
+	if src.grounded && !ground {
+		src.fresh = !ok || !f.Live
+
+		return 0, false
+	}
+
+	src.grounded = src.grounded || ground
+
+	i := slices.IndexFunc(src.routes, func(r *loaded) bool { return r.ID == holds && !r.withheld })
+
+	return i, holds != "" && i >= 0 && (!ground || i != src.chosen)
+}
+
+// heldAtStart reports whether adopt takes route i, held, with the
+// aircraft of s on the ground: taxiing at its start; and the ID of the
+// route it follows then, the one before where s is at its end, "" for
+// none.
+func (src *source) heldAtStart(i int, s position.Sample) (string, bool) {
+	if s.GSKnots >= position.TaxiKnots || !atStart(src.routes[i], s) {
+		return "", false
+	}
+
+	if i > 0 && !src.routes[i-1].withheld && atEnd(src.routes[i-1], s) {
+		return src.routes[i-1].ID, true
+	}
+
+	return "", true
+}
+
+// onGround reports whether the aircraft of flight f, ok if there is one,
+// is known to be on the ground: its position live, see choose.
+func onGround(f position.Flight, ok bool) bool { return ok && f.Live && f.Sample.OnGround }
 
 // first sets the route to serve first of those just read, and since
 // when, the aircraft where flight, nil for none, says it is. The file
@@ -248,9 +308,11 @@ func (src *source) first(flight func() (position.Flight, bool)) {
 
 	was, since, followed := src.chosen, src.chosenAt, src.follows
 	src.chosen, src.chosenAt, src.follows, src.edited = 0, time.Now(), "", false
-	// The first file read since the server started: the plugins may hold
-	// another of its routes, flown, see adopt.
-	src.fresh = src.good.path == ""
+	// The first file read since the server started, or saved anew before
+	// anything chose a route of it: the plugins may hold another of its
+	// routes, flown, see adopt. A new file is told by the aircraft's
+	// position.
+	src.fresh = src.good.path == "" || src.fresh && src.good.path == src.read.path
 
 	if src.good.path == src.read.path && was < len(src.goodRoutes) && flight != nil {
 		if f, ok := flight(); ok {

@@ -5,8 +5,9 @@ this PC as a pilot log in every aircraft, loads its fuel and payload,
 and makes a SkyDemon aircraft of the one in MSFS. It sends the route to
 [other avionics](avionics.md#other-avionics), sets up the cockpit for it
 there, and [imports from SimBrief](simbrief.md#importing-from-simbrief).
-With GDL90 on, it also hands MSFS's METARs to SkyDemonConnect, which
-sends them to SkyDemon, see [Weather](reference.md#weather).
+With GDL90 on and a target to send to, it also hands MSFS's METARs to
+SkyDemonConnect, which sends them to SkyDemon, see
+[Weather](reference.md#weather).
 
 What the cockpit set-up sets at the route's start, and why it didn't, is
 in [The cockpit set-up](cockpit-setup.md), how the route gets to the
@@ -394,8 +395,8 @@ place, whose routes it doesn't take, as the MFD does:
 
 <img src="images/efb/routes-off-936.png" width="420"
 alt="The EFB app with SkyDemon routes off: the status line
-SkyDemonConnect: SkyDemon routes are off: tick them in its tray's
-Settings, the pilot log named EDKB (no route), where the aircraft
+SkyDemonConnect: SkyDemon routes are off: tick them in Settings and
+restart, the pilot log named EDKB (no route), where the aircraft
 stands, and the fuel and payload, The aircraft's own: fuel 10.0 gal and
 its mass">
 
@@ -507,13 +508,17 @@ The same happens where a route plugin loads the routes: the G1000, the
 G3000 or the G3X Touch doesn't load such a route, as before, and its
 MFD says
 `SkyDemonConnect: No route for this flight: EDDS-EDDP starts 120 NM away`.
+Once the aircraft has flown to its start, the EFB app says
+`No route for this flight: your newest, EDDS-EDDP, starts here, but you have flown since`.
 
 ### When a route counts again
 
 The route counts from then on, as any route does, once:
 
 - it is saved again in SkyDemon, even unchanged, or another route is
-  saved or imported, e.g. from SimBrief, during the flight;
+  saved or imported, e.g. from SimBrief, during the flight: away from its
+  start, it is offered then as any route saved during the flight, unless
+  it was sent before, as the avionics hold it then;
 - **Send to avionics** sends it: it stays counted, also as another route
   comes and goes;
 - the aircraft gets to its start on the ground before it has flown,
@@ -533,23 +538,34 @@ On blocks with every engine stopped, this is decided again, once: the
 newest route counts for the next flight from the stand only if it starts
 there, however old or new it is, e.g. not a route that ends here, such
 as the one just flown, unless it starts here too, as a circuit does.
-Where none does, all of the above holds from then on, and the airport
-there is set up.
+Where none does, all of the above holds from then on, the airport there
+is set up, and a notification to tap **Send to avionics** for a route
+that doesn't count is taken back. Where the newest route starts where
+the flight flown began, e.g. a circuit, the airport there is set up
+alone too, as the route isn't set up again by itself; a tap on
+**Send to avionics** sets it up.
 
 A takeoff after two minutes or more on blocks with the engine running,
 which starts the block times anew, decides it again too, by where the
-aircraft lifted off, but without a set-up, as it is in the air: the
-route just flown no longer counts unless it starts there, and a flight
-without a route is named by the stand's airport. Decided only later, as
-SkyDemonConnect didn't answer at the takeoff, a route saved since the
-takeoff counts, as one saved during the flight does. Where the newest
-route doesn't count, the status line says how far from the takeoff it
-starts, as the MFD does, not how far away it is as the aircraft flies
-on, e.g.
-`No route for this flight: your newest, EDDS-EDDP, 40 NM from takeoff`.
-After such a takeoff, the G1000, the G3000 and the G3X Touch ask about
-a route that counts and that they don't hold yet, e.g. one that waited
-for its start, or one saved since.
+aircraft lifted off after the stand, but without a set-up, as it is in
+the air: the route just flown no longer counts unless it starts there,
+and a flight without a route is named by the stand's airport. Decided
+only later, as SkyDemonConnect didn't answer at the takeoff, a route
+saved since the takeoff counts, as one saved during the flight does,
+and a touch and go since changes nothing. Where the newest route doesn't
+count, the status line says how far from the takeoff it starts, as the
+MFD does, not how far away it is as the aircraft flies on, e.g.
+`No route for this flight: your newest, EDDS-EDDP, 40 NM from takeoff`,
+and its notification to tap **Send to avionics** is taken back, as it is
+in a turnaround. After such a takeoff, the G1000, the G3000 and the G3X
+Touch ask about a route that counts and that they don't hold yet, e.g.
+one that waited for its start, or one saved since, but not one loaded or
+answered at the stand, unless saved again since. Where no route plugin
+loads the routes, the EFB app offers such a route with a notification,
+as one saved during the flight, unless it was sent:
+`Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan`,
+or, for one that counts as saved again since the takeoff,
+`Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan`.
 
 The route just flown, its pilot log with its ATAs and its fuel and
 payload, stays shown until the next takeoff, or until another route is
@@ -747,7 +763,7 @@ the latest fuel and payload when the power comes on.
 After the set-up, if you save the route again with other fuel or
 payload, e.g. full tanks, the EFB app loads them again at the route's
 start. It says what it loaded, e.g.
-`Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L; payload on 3 stations`,
+`Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L (37.0 gal); payload on 3 stations`,
 which the log says too. This happens only:
 
 - before the aircraft has flown, or in a
@@ -882,9 +898,9 @@ From the sim, as the EFB app's fuel and payload read it:
   them by their capacity, each named after its place, e.g. "Left main
   tank", or its number, e.g. "Tank 3", so that Load puts each tank's fuel
   back into it;
-- the fuel: AvGas 100LL for a piston engine, Jet A for a turbine, and
-  for a piston engine whose fuel weighs 6.4 lb per gallon or more, a
-  diesel; for another engine type by the fuel's weight. A fuel weight
+- the fuel: AvGas 100LL for a piston engine, Jet A for a turbine and
+  for a diesel, a piston engine whose fuel weighs 6.4 lb per gallon or
+  more; for another engine type, by the fuel's weight. A fuel weight
   outside 5 to 8 lb per gallon is taken as unknown. For an electric
   aircraft, or one whose engine type and fuel weight are both unknown,
   AvGas 100LL is a placeholder, listed to fill in from the handbook;

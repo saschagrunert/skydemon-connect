@@ -1789,7 +1789,7 @@ test("Sender: fuel or payload the pilot changed while the engines run after a se
         "Fuel and payload not loaded: you changed them since (" +
           {
             fuel: "fuel 94.6 L, was 75.7 L",
-            payload: "payload 150 lb, was 100 lb",
+            payload: "payload 68 kg, was 45 kg",
             moved: "payload moved between stations",
           }[by] +
           ")",

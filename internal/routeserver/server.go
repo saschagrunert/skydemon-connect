@@ -286,7 +286,7 @@ type Config struct {
 
 // RoutesOffReason is why the plugins get no route while SkyDemon routes
 // are off, see Config.Off: they say it after "SkyDemonConnect: ".
-const RoutesOffReason = "SkyDemon routes are off: tick them in its tray's Settings"
+const RoutesOffReason = "SkyDemon routes are off: tick them in Settings and restart"
 
 // Server serves the newest route of a folder.
 type Server struct {
@@ -1093,38 +1093,38 @@ func (s *Server) fromPlugin(
 	return avionics, failedID, setTold
 }
 
-// setAgainHead starts the first line of what a route plugin's cockpit
+// SetAgainHead starts the first line of what a route plugin's cockpit
 // set-up did once it set again what the route, saved again in SkyDemon,
-// changed: see the plugin's CockpitSetup.again.
-const setAgainHead = "Cockpit set again"
+// changed: see the plugin's CockpitSetup.again, of its SET_AGAIN_HEAD.
+const SetAgainHead = "Cockpit set again"
 
 // setAgain reports whether done, what a route plugin's cockpit set-up
 // did, is a set again, not before, what it did before, read again: its
-// first line, the MFD's, starts with setAgainHead and differs.
+// first line, the MFD's, starts with SetAgainHead and differs.
 func setAgain(done, before string) bool {
 	head, _, _ := strings.Cut(done, "\n")
 	was, _, _ := strings.Cut(before, "\n")
 
-	return strings.HasPrefix(head, setAgainHead) && head != was
+	return strings.HasPrefix(head, SetAgainHead) && head != was
 }
 
-// arrivalHead starts the line a route plugin's cockpit set-up adds last
+// ArrivalHead starts the line a route plugin's cockpit set-up adds last
 // to what it did as it presets the COM radios' standby for the arrival:
-// see the plugin's CockpitSetup.arrive.
-const arrivalHead = "Arrival "
+// see the plugin's CockpitSetup.arrive, of its ARRIVAL_HEAD.
+const ArrivalHead = "Arrival "
 
 // arrived is the line done, what a route plugin's cockpit set-up did,
-// has of its arrival presets, see arrivalHead, where that alone changed
+// has of its arrival presets, see ArrivalHead, where that alone changed
 // of before, what it did before, also in place of one before it: "" for
 // none.
 func arrived(done, before string) string {
 	rest, line := lastLine(done)
-	if before == "" || !strings.HasPrefix(line, arrivalHead) {
+	if before == "" || !strings.HasPrefix(line, ArrivalHead) {
 		return ""
 	}
 
 	was, wasLine := lastLine(before)
-	if !strings.HasPrefix(wasLine, arrivalHead) {
+	if !strings.HasPrefix(wasLine, ArrivalHead) {
 		was = before
 	}
 
@@ -1223,9 +1223,9 @@ func (s *Server) avionicsAskedLocked(
 }
 
 // failedRouteLocked is the route of ID id that a route plugin couldn't
-// load, by its title, e.g. "EDDP-EDAC (route 2 of 3)", "the route" for
-// one not of the file read, e.g. saved anew since, and why, "" for
-// unknown, as an older plugin doesn't say. Call it with s.mu held.
+// load, by its title, e.g. "Padova - Venezia (route 2 of 3)", "the
+// route" for one not of the file read, e.g. saved anew since, and why,
+// "" for unknown, as an older plugin doesn't say. Call it with s.mu held.
 func (s *Server) failedRouteLocked(id, why string) string {
 	text := "the route"
 	if i := slices.IndexFunc(s.src.routes, func(r *loaded) bool { return r.ID == id }); i >= 0 {

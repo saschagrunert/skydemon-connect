@@ -1932,7 +1932,7 @@
    * What changed of the fuel and payload, before and now, as loadsHeld
    * has them, beyond what the aircraft may differ by, the fuel in the unit
    * route shows it in, see shownUnit, e.g. "fuel 75.0 gal, was 60.0 gal;
-   * payload 192 lb, was 181 lb"; "" for nothing.
+   * payload 87 kg, was 82 kg"; "" for nothing.
    * @param {{ gallons: number, lbs: number }} now
    * @param {{ gallons: number, lbs: number }} before
    * @param {ServerRoute} route
@@ -1953,13 +1953,14 @@
       );
     }
     if (Math.abs(now.lbs - before.lbs) > PAYLOAD_TOLERANCE_LBS) {
-      out.push(
-        "payload " +
-          Math.round(now.lbs) +
-          " lb, was " +
-          Math.round(before.lbs) +
-          " lb",
-      );
+      // In kg, as every other payload shown, whole, but to a tenth where
+      // the whole kg are the same: the payload may change by less than
+      // one.
+      const a = now.lbs / POUNDS_PER_KG;
+      const b = before.lbs / POUNDS_PER_KG;
+      const kg = (v) =>
+        Math.round(a) !== Math.round(b) ? thousands(v) : tenthText(v);
+      out.push("payload " + kg(a) + " kg, was " + kg(b) + " kg");
     }
     return out.join("; ");
   }
@@ -2070,10 +2071,10 @@
     const parts = others.length > 0 ? others : all;
     if (parts.length === 0 && failed.length === 0) {
       // A set again that kept only the pilot's values: its lines say so.
-      return again ? "Cockpit set again: nothing set" : "";
+      return again ? SET_AGAIN_HEAD + ": nothing set" : "";
     }
     const notTaken = failed.length > 0 ? "not taken: " + failed.join(", ") : "";
-    const head = again ? "Cockpit set again" : "Cockpit set";
+    const head = again ? SET_AGAIN_HEAD : "Cockpit set";
     /**
      * @param {Set<number>} short the parts shown without their value
      * @param {number} n how many of them are shown, "…" for the others

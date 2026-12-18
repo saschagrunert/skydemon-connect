@@ -2,6 +2,7 @@ package routeserver
 
 import (
 	"cmp"
+	"slices"
 	"testing"
 	"time"
 
@@ -209,7 +210,9 @@ func TestLike(t *testing.T) {
 // a position, placed the aircraft, as MSFS loads the flight or pauses it
 // in the air, or with its Esc menu up. Not one withheld nor of another
 // file; not on the ground, where the position tells, nor after a route was
-// chosen by it; and not of a file read after the first.
+// chosen by it, nor in the air once a plugin asked on the ground; and not
+// of a file read after the first, nor of one saved anew after a route was
+// chosen.
 func TestAdopt(t *testing.T) {
 	t.Parallel()
 
@@ -225,6 +228,8 @@ func TestAdopt(t *testing.T) {
 	onGround := position.Flight{
 		Sample: position.Sample{Lat: 51.2, Lon: 12, OnGround: true}, Live: true, Placed: true,
 	}
+	escOnGround := onGround
+	escOnGround.Live = false
 
 	fresh := func() *source {
 		routes := routesVia(airportA, airportB, airportC, airportA, airportB)
@@ -261,6 +266,16 @@ func TestAdopt(t *testing.T) {
 		{name: "withheld", holds: []held{{"3", inAir, true}}, want: 0, fresh: true},
 		{name: "withheld, then another", holds: []held{{"3", paused, true}, {"4", inAir, true}}, want: 3},
 		{name: "on the ground", holds: []held{{"2", onGround, true}, {"2", inAir, true}}, want: 0},
+		// Seen on the ground, the server didn't start in flight.
+		{name: "none held on the ground", holds: []held{{"", onGround, true}, {"2", inAir, true}}, want: 0},
+		{
+			name:  "the route served held on the ground",
+			holds: []held{{"1", onGround, true}, {"2", inAir, true}}, want: 0,
+		},
+		{
+			name:  "none held on the ground, then in the Esc menu",
+			holds: []held{{"", onGround, true}, {"2", escOnGround, true}}, want: 0, fresh: true,
+		},
 	} {
 		src := fresh()
 		for _, h := range tc.holds {
@@ -305,5 +320,135 @@ func TestAdopt(t *testing.T) {
 
 	if src.fresh || src.adopt("2", inAir, true) {
 		t.Errorf("a file read after the first: fresh %v, route %d", src.fresh, src.chosen+1)
+	}
+
+	// Saved anew after the position chose a route: not fresh.
+	src = fresh()
+	src.read.path = "first"
+	src.first(nil)
+	src.good, src.goodRoutes = src.read, src.routes
+
+	if !src.choose(position.Flight{Sample: position.Sample{
+		Lat: airportB.Lat, Lon: airportB.Lon, OnGround: true,
+	}, Live: true, Placed: true}, true) {
+		t.Fatal("not chosen at the second route's start")
+	}
+
+	src.read.mod = time.Unix(1, 0)
+	src.first(nil)
+
+	if src.fresh || src.adopt("2", inAir, true) || src.chosen != 0 {
+		t.Errorf("saved anew after a route was chosen: fresh %v, route %d", src.fresh,
+			src.chosen+1)
+	}
+
+	// The first file saved anew in the air, e.g. right after a restart in
+	// flight, before a plugin held a route: still fresh.
+	src = fresh()
+	src.read.path = "first"
+	src.first(nil)
+	src.good, src.goodRoutes = src.read, src.routes
+	src.read.mod = time.Unix(1, 0)
+	src.first(func() (position.Flight, bool) { return inAir, true })
+
+	if !src.fresh || !src.adopt("2", inAir, true) || src.chosen != 1 {
+		t.Errorf("the first file saved anew: fresh %v, route %d", src.fresh, src.chosen+1)
+	}
+}
+
+// Restarted on the ground where the route a plugin holds starts, the
+// server adopts it, where an earlier route starts there too: circuits at
+// A then a flight from A, or a round trip and then on. It follows the
+// route before where the aircraft is at that one's end, but for one
+// withheld. A plugin asking first that holds none, the route served, or
+// one of another file decides nothing. Elsewhere, or faster than taxiing,
+// the position decides, see choose.
+func TestAdoptOnGround(t *testing.T) {
+	t.Parallel()
+
+	airportA, airportB := route.Point{Lat: 51, Lon: 12}, route.Point{Lat: 51.5, Lon: 12}
+	airportC := route.Point{Lat: 52, Lon: 12}
+	onGroundAt := func(p route.Point, gs float64) position.Flight {
+		return position.Flight{
+			Sample: position.Sample{Lat: p.Lat, Lon: p.Lon, GSKnots: gs, OnGround: true},
+			Live:   true, Placed: true,
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		via  []route.Point
+		// before are the IDs held by the plugins that ask first.
+		before  []string
+		holds   string
+		f       position.Flight
+		want    int
+		follows string
+		// withheld: the second route.
+		withheld bool
+	}{
+		{
+			name: "circuits, then on", via: []route.Point{airportA, airportA, airportB},
+			holds: "2", f: onGroundAt(airportA, 0), want: 1, follows: "1",
+		},
+		// The EFB app, holding none, or the route served, asks first.
+		{
+			name: "circuits, then on, asked first", via: []route.Point{airportA, airportA, airportB},
+			before: []string{"", "1", "other"}, holds: "2", f: onGroundAt(airportA, 0), want: 1,
+			follows: "1",
+		},
+		// No route follows one withheld, SimBrief's alternate.
+		{
+			name: "after a withheld", via: []route.Point{airportA, airportB, airportA, airportC},
+			holds: "3", f: onGroundAt(airportA, 0), want: 2, withheld: true,
+		},
+		{
+			name: "round trip, then on", via: []route.Point{airportA, airportB, airportA, airportC},
+			holds: "3", f: onGroundAt(airportA, 0), want: 2, follows: "2",
+		},
+		{
+			name: "not at its start", via: []route.Point{airportA, airportB, airportC},
+			holds: "2", f: onGroundAt(airportA, 0),
+		},
+		{
+			name: "too fast", via: []route.Point{airportA, airportA, airportB},
+			holds: "2", f: onGroundAt(airportA, position.TaxiKnots),
+		},
+		// Two routes from A, the first not back at A.
+		{name: "not after the one before", holds: "2", f: onGroundAt(airportA, 0), want: 1},
+	} {
+		routes := slices.Concat(routesVia(airportA, airportB), routesVia(airportA, airportC))
+		if tc.via != nil {
+			routes = routesVia(tc.via...)
+		}
+
+		for i, r := range routes {
+			r.ID = string(rune('1' + i))
+		}
+
+		routes[1].withheld = tc.withheld
+
+		src := &source{routes: routes, route: routes[0], fresh: true}
+
+		// The position first, see Server.current: route 1 stays.
+		src.choose(tc.f, true)
+
+		for _, id := range tc.before {
+			if src.adopt(id, tc.f, true) || !src.fresh {
+				t.Errorf("%s: %q adopted, fresh %v", tc.name, id, src.fresh)
+			}
+		}
+
+		adopted := src.adopt(tc.holds, tc.f, true)
+		if adopted != (tc.want != 0) || src.chosen != tc.want || src.route != routes[tc.want] ||
+			src.follows != tc.follows || src.fresh {
+			t.Errorf("%s: route %d, follows %q, fresh %v", tc.name, src.chosen+1, src.follows,
+				src.fresh)
+		}
+
+		// Kept by the position, as chosen now.
+		if src.choose(tc.f, true) {
+			t.Errorf("%s: route %d chosen anew", tc.name, src.chosen+1)
+		}
 	}
 }

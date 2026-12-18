@@ -130,9 +130,20 @@ type Journal struct {
 }
 
 // ReadJournal reads the journal in dir: an error that is fs.ErrNotExist
-// without one. A journal naming a file outside dir is an error.
+// without one. A journal naming a file outside dir is an error. One that
+// another program has open for a moment, e.g. a virus scanner checking
+// the new files as -finish-update starts, is tried again for about a
+// second, see fileio.WhileInUse.
 func ReadJournal(dir string) (*Journal, error) {
-	b, err := fileio.ReadFileAtMost(filepath.Join(dir, JournalName), maxJournal)
+	var b []byte
+
+	err := fileio.WhileInUse(func() error {
+		var err error
+
+		b, err = fileio.ReadFileAtMost(filepath.Join(dir, JournalName), maxJournal)
+
+		return err
+	})
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

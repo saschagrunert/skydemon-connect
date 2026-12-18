@@ -331,7 +331,7 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 	// The key in the environment goes first, also now, which the window
 	// noted at its top, see openAIPEnvNote: the one saved is used
 	// without it.
-	if s.getenv(openAIPKeyEnv) != "" {
+	if openAIPEnvKey(s.getenv) != "" {
 		what += " (" + openAIPKeyEnv + " goes first)"
 	}
 
