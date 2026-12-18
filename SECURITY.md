@@ -1,7 +1,8 @@
 # Security
 
 - [Reporting a vulnerability](#reporting-a-vulnerability)
-- [What SkyDemonConnect exposes](#what-skydemonconnect-exposes)
+- [What SkyDemonConnect exposes](#what-skydemonconnect-exposes):
+  [file checks](#file-checks)
 - [The route server](#the-route-server)
 - [Updates](#updates)
 
@@ -91,79 +92,112 @@ release, so please check with the latest one.
 - With the TDS GTNXi installed, it writes the route to
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, and its points' names and positions as
   `user.wpt` to `%PROGRAMDATA%\TDS\GTNXi`, folders other users of the PC
-  can read. It writes there only if, checked before each write, no
-  folder on the way is a link, such as a junction, which another user
-  could make in `%PROGRAMDATA%` to lead the files into a folder only you
-  may write to, and holds the folder open while it writes, see below.
-  When it runs as administrator, e.g. started by MSFS run as
-  administrator, or can't tell whether it does, it also checks that no
-  other user may replace or delete the folders below
-  `%PROGRAMDATA%`, or what is in them, by their owner or their
-  permissions, e.g. one an administrator made that lets Users modify it,
-  so that another user can't swap one for a link that leads the file
-  elsewhere. Adding files and folders, which every user may in the
-  folders made in `%PROGRAMDATA%`, isn't counted, but it is enough to
-  make an empty folder a link: so it also holds the folder open while it
-  writes there, which refuses one that is a link and keeps it from being
-  swapped meanwhile, and once its new file is in the folder, which then
-  can't become a link, checks that it is still none. Another user may
-  also put a `SKYDEMON.gfp` of their own there first, which a copy not
-  run as administrator can't replace, and which it doesn't delete, so
-  that the GTN loads their route: the tray then warns of it. A
-  `SKYDEMON.gfp` of the same route with more airport codes, which it
-  otherwise keeps until it has the sim's airports, it keeps only if you,
-  an administrator or Windows made it. A `user.wpt` that isn't its own,
-  by its content, or that another user made, it doesn't replace or
-  delete, nor does it delete such a `SKYDEMONP.gfp`, a plan earlier
-  versions wrote, and it reads only a regular file of up to 64 KiB
-  there, not a link. A file swapped for another between that read and
-  the write or delete could still be replaced or deleted.
+  can read. How it keeps other users from leading those files elsewhere,
+  and which files of theirs there it leaves alone, is in
+  [The GTN's folders](#the-gtns-folders).
 - Run as administrator, or when it can't tell whether it does, it
-  changes nothing in a Community folder, not even what an install before
-  left there, unless the Community folder is no link, such as a
-  junction, no other user may replace or delete it, or what is in it, by
-  its owner or its permissions, and no folder above it is a link or one
-  others may move, or move what is in it, as `D:\Games` inheriting
-  "Authenticated Users: Modify" lets them. A folder it can't check, e.g.
-  on a drive without permissions such as FAT32, counts as one others
-  may change. It holds the Community folder open meanwhile, and asks the
-  folders above it from the drive's root down, on the path as written:
-  it follows a link you made, whose writes through it are still checked
-  and refused, and asks who may move where it leads, or what is in it.
-  Below a folder others may move, or where such a link leads, it doesn't
-  look through a link at all, which could be theirs, also not to read
-  its token. It installs or replaces its package only if, checked
-  before each change, no folder below the Community folder on the way is
-  a link, and no other user may replace or delete any of them, or what
-  is in them. Other users of the PC may modify a Community folder they
-  share, e.g. one directly under `D:\`, which the folders made in it
-  inherit, and could otherwise lead the install elsewhere: a copy run as
-  administrator then leaves the package as it is, and says so in a
-  balloon and in its tray menu: a copy you start yourself updates it,
-  also in a Community folder that is a link, e.g. to another drive. Each
-  file is written as a new one, never through a file or link already
-  there, in a folder held open and checked again once the file is in it,
-  as is each folder it makes, and the Community folder, once something
-  is in it, which then can't become a link; it removes a package's
-  manifest with its folder held, and removes and reads files through the
-  Community folder only, never through a link out of it, e.g. to a named
-  pipe or a share, and reads at most 64 KiB of a package's manifest or
-  stamp. A user who may only add files or folders to one of them could
-  still put a link there of a name it is about to make, between that
-  check and the change.
-- Run as administrator, or when it can't tell whether it does, it loads
-  `SimConnect.dll` only if no other user of the PC may change it or its
-  folder, e.g. by an access inherited from `C:\`. Should other users be
-  able to change the exe or its folder, or move a folder above it, or
-  should one on the way be a link, e.g. to put an exe of their own there
-  for MSFS run as administrator to start, a copy run as administrator,
-  or one that can't tell, also turns its updates off for that run,
-  writes its log only to `%LOCALAPPDATA%\SkyDemonConnect`, not through
-  a link they could put next to the exe, leaves the update journal there
-  alone, also one that would end it for an install said to run, and says
-  so; **Start with MSFS** warns when ticked in such a folder.
+  changes nothing in a Community folder that is a link, or that other
+  users may change or move, see
+  [The Community folder](#the-community-folder),
+  and loads `SimConnect.dll` only if no other user of the PC may change
+  it or its folder, see [The exe's folder](#the-exes-folder).
 - Unless **Channel** in **Settings…** is **Off**, it downloads and
   installs its own updates from GitHub, see [Updates](#updates).
+
+### File checks
+
+How SkyDemonConnect keeps other users of the PC from leading its files
+elsewhere, e.g. by a link, such as a junction, or from having a copy run
+as administrator, e.g. started by MSFS run as administrator, run their
+code. What to do about a folder others may change is in
+[Run as administrator](docs/reference.md#run-as-administrator).
+
+#### The GTN's folders
+
+SkyDemonConnect writes to `%PROGRAMDATA%\TDS\GTNXi\FPL` and
+`%PROGRAMDATA%\TDS\GTNXi` only if, checked before each write, no folder
+on the way is a link, such as a junction, which another user could make
+in `%PROGRAMDATA%` to lead the files into a folder only you may write
+to, and holds the folder open while it writes, see below.
+
+When it runs as administrator, e.g. started by MSFS run as
+administrator, or can't tell whether it does, it also checks that no
+other user may replace or delete the folders below `%PROGRAMDATA%`, or
+what is in them, by their owner or their permissions, e.g. one an
+administrator made that lets Users modify it, so that another user
+can't swap one for a link that leads the file elsewhere. Adding files
+and folders, which every user may in the folders made in
+`%PROGRAMDATA%`, isn't counted, but it is enough to make an empty folder
+a link: so it also holds the folder open while it writes there, which
+refuses one that is a link and keeps it from being swapped meanwhile,
+and once its new file is in the folder, which then can't become a link,
+checks that it is still none.
+
+Another user may also put a `SKYDEMON.gfp` of their own there first,
+which a copy not run as administrator can't replace, and which it
+doesn't delete, so that the GTN loads their route: the tray then warns
+of it. A `SKYDEMON.gfp` of the same route with more airport codes, which
+it otherwise keeps until it has the sim's airports, it keeps only if
+you, an administrator or Windows made it. A `user.wpt` that isn't its
+own, by its content, or that another user made, it doesn't replace or
+delete, nor does it delete such a `SKYDEMONP.gfp`, a plan earlier
+versions wrote, and it reads only a regular file of up to 64 KiB there,
+not a link. A file swapped for another between that read and the write
+or delete could still be replaced or deleted.
+
+#### The Community folder
+
+Run as administrator, or when it can't tell whether it does,
+SkyDemonConnect changes nothing in a Community folder, not even what an
+install before left there, unless the Community folder is no link, such
+as a junction, no other user may replace or delete it, or what is in it,
+by its owner or its permissions, and no folder above it is a link or one
+others may move, or move what is in it, as `D:\Games` inheriting
+"Authenticated Users: Modify" lets them. A folder it can't check, e.g.
+on a drive without permissions such as FAT32, counts as one others may
+change.
+
+It holds the Community folder open meanwhile, and asks the folders above
+it from the drive's root down, on the path as written: it follows a
+link you made, whose writes through it are still checked and refused,
+and asks who may move where it leads, or what is in it. Below a folder
+others may move, or where such a link leads, it doesn't look through a
+link at all, which could be theirs, also not to read its token.
+
+It installs or replaces its package only if, checked before each
+change, no folder below the Community folder on the way is a link, and
+no other user may replace or delete any of them, or what is in them.
+Other users of the PC may modify a Community folder they share, e.g. one
+directly under `D:\`, which the folders made in it inherit, and could
+otherwise lead the install elsewhere: a copy run as administrator then
+leaves the package as it is, and says so in a balloon and in its tray
+menu: a copy you start yourself updates it, also in a Community folder
+that is a link, e.g. to another drive.
+
+Each file is written as a new one, never through a file or link already
+there, in a folder held open and checked again once the file is in it,
+as is each folder it makes, and the Community folder, once something is
+in it, which then can't become a link; it removes a package's manifest
+with its folder held, and removes and reads files through the Community
+folder only, never through a link out of it, e.g. to a named pipe or a
+share, and reads at most 64 KiB of a package's manifest or stamp. A user
+who may only add files or folders to one of them could still put a link
+there of a name it is about to make, between that check and the change.
+
+#### The exe's folder
+
+Run as administrator, or when it can't tell whether it does,
+SkyDemonConnect loads `SimConnect.dll` only if no other user of the PC
+may change it or its folder, e.g. by an access inherited from `C:\`.
+Should other users be able to change the exe or its folder, or move a
+folder above it, or should one on the way be a link, e.g. to put an exe
+of their own there for MSFS run as administrator to start, a copy run as
+administrator, or one that can't tell, also turns its updates off for
+that run, writes its log only to `%LOCALAPPDATA%\SkyDemonConnect`, not
+through a link they could put next to the exe, leaves the update
+journal there alone, also one that would end it for an install said to
+run, and says so; **Start with MSFS** warns when ticked in such a
+folder.
 
 ## The route server
 
@@ -215,11 +249,12 @@ its cockpit set-up did, as text, which the server cleans of control and
 format characters, e.g. one that turns the text around, takes up to
 4.5 KiB of, and hands on only to the EFB app, for its page, which shows it
 as text, never as markup: any MSFS package could send such a text in
-the plugin's place. The route plugin's or the EFB app's request for the route may also
-carry, as `notes`, lines of how its set-up set the cockpit, which the
+the plugin's place. The route plugin's or the EFB app's request for the
+route may also carry, as `notes`, lines of how its set-up set the cockpit, which the
 server cleans the same way, takes up to 3 KiB of, and only logs, each
 line on its own, up to 100 lines an hour of each client, then once that
-it stops: any MSFS package could write such lines into the log.
+it stops, and so the route a route plugin failed to load, 100 times an
+hour at most: any MSFS package could write such lines into the log.
 
 The EFB app's POST to `/weather` hands over the sim's METARs, at most 30,
 while GDL90 is on, which SkyDemonConnect sends out over the network with
@@ -228,7 +263,10 @@ of a flight the sim runs. Any MSFS package could hand over METARs of its
 own in the EFB app's place, which SkyDemon would then show, once every 2
 seconds and 60 times an hour at most. A GET of `/fis` tells the flight
 information service at a position from openAIP's data, with your openAIP
-key, which the answer never holds.
+key, which the answer never holds, for 60 positions an hour at most,
+and 300 times an hour again for one without a FIS found, as each other
+position could add a line to the log; a FIS found is answered again
+within the hour without asking.
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its

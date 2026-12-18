@@ -104,10 +104,3 @@ func elevatedExposure(exe string, elevated bool, a access) string {
 
 	return exposure(exe, a)
 }
-
-// exposedOff turns the updates of a off for this run, as others may
-// change the exe's folder, see exposure: the updater would write, run
-// and delete there as administrator.
-func (a *appUpdate) exposedOff() {
-	a.u, a.unusable = nil, exposedOffText
-}

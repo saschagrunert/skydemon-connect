@@ -10,6 +10,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -296,11 +297,11 @@ func (link *serverLink) fileNow(form *trayForm, route int, revision string) (str
 	switch {
 	case err == nil:
 		return "", false
-	case errors.Is(err, routeserver.ErrJustOpened):
+	case errors.Is(err, formopen.ErrJustOpened):
 		return form.justText(), false
-	case errors.Is(err, routeserver.ErrBeingOpened):
+	case errors.Is(err, formopen.ErrBeingOpened):
 		return form.beingText(), false
-	case errors.Is(err, routeserver.ErrNotOpened):
+	case errors.Is(err, formopen.ErrNotOpened):
 		// The route server logged why.
 		return form.failedText(), true
 	default:

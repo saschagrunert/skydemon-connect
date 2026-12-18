@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -366,8 +367,8 @@ func TestOpenAIPRefused(t *testing.T) {
 	t.Parallel()
 
 	n := openAIPRefused("0123456789abcdef0123456789ab4f2a")
-	if n == nil || !n.warning || n.title != tray.WarningTitle || len(n.text) >= tray.MaxBalloon ||
-		!strings.Contains(n.text, "ending in 4f2a") || strings.Contains(n.text, "0123") {
+	if n == nil || !n.Warning || n.Title != tray.WarningTitle || len(n.Text) >= balloon.MaxText ||
+		!strings.Contains(n.Text, "ending in 4f2a") || strings.Contains(n.Text, "0123") {
 		t.Errorf("notice %+v", n)
 	}
 }
@@ -400,7 +401,7 @@ func TestRefusedOnce(t *testing.T) {
 
 	refusedOnce(testOpenAIPKey, notices, func() bool { return false })()
 
-	if n := takeNotice(notices); n != nil {
+	if n := notices.Take(); n != nil {
 		t.Errorf("of a key changed: %+v", n)
 	}
 
@@ -409,11 +410,11 @@ func TestRefusedOnce(t *testing.T) {
 	refused()
 	refused()
 
-	if n := takeNotice(notices); n == nil || !strings.Contains(n.text, "openAIP refused") {
+	if n := notices.Take(); n == nil || !strings.Contains(n.Text, "openAIP refused") {
 		t.Errorf("first: %+v", n)
 	}
 
-	if n := takeNotice(notices); n != nil {
+	if n := notices.Take(); n != nil {
 		t.Errorf("told twice: %+v", n)
 	}
 }
@@ -425,7 +426,7 @@ func TestOpenAIPBadKey(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{openAIPKeyFile: "not a key\r\n"})
+	testutil.WriteFiles(t, dir, map[string]string{openAIPKeyFile: "not a key\r\n"})
 
 	l := testutil.Log(t)
 	notices := newNoticeHub(func() bool { return false }, l)
@@ -433,10 +434,10 @@ func TestOpenAIPBadKey(t *testing.T) {
 
 	namer, retry := openAIPNamer(dir, none, nil, notices, nil, l)
 
-	n := takeNotice(notices)
-	if namer != nil || retry || n == nil || !n.warning || len(n.text) >= tray.MaxBalloon ||
-		!strings.Contains(n.text, filepath.Join(dir, openAIPKeyFile)+" isn't an API key") ||
-		takeNotice(notices) != nil {
+	n := notices.Take()
+	if namer != nil || retry || n == nil || !n.Warning || len(n.Text) >= balloon.MaxText ||
+		!strings.Contains(n.Text, filepath.Join(dir, openAIPKeyFile)+" isn't an API key") ||
+		notices.Take() != nil {
 		t.Errorf("namer %v, retry %v, notice %+v", namer, retry, n)
 	}
 
@@ -445,27 +446,27 @@ func TestOpenAIPBadKey(t *testing.T) {
 		t.Error("a namer of the variable's")
 	}
 
-	if n := takeNotice(notices); n == nil || len(n.text) >= tray.MaxBalloon ||
-		!strings.Contains(n.text, openAIPKeyEnv+" isn't an API key") ||
-		!strings.HasSuffix(n.text, "Fix or remove the variable, which goes before the key in "+
+	if n := notices.Take(); n == nil || len(n.Text) >= balloon.MaxText ||
+		!strings.Contains(n.Text, openAIPKeyEnv+" isn't an API key") ||
+		!strings.HasSuffix(n.Text, "Fix or remove the variable, which goes before the key in "+
 			"Settings….") {
 		t.Errorf("the variable's: %+v", n)
 	}
 
-	writeFiles(t, dir, map[string]string{openAIPKeyFile: testOpenAIPKey})
+	testutil.WriteFiles(t, dir, map[string]string{openAIPKeyFile: testOpenAIPKey})
 
 	if namer, _ := openAIPNamer(dir, none, nil, notices, nil, l); namer == nil ||
-		takeNotice(notices) != nil {
+		notices.Take() != nil {
 		t.Error("a key told")
 	}
 
 	// A key fixed before the warning showed drops it: it no longer holds.
-	writeFiles(t, dir, map[string]string{openAIPKeyFile: "not a key\r\n"})
+	testutil.WriteFiles(t, dir, map[string]string{openAIPKeyFile: "not a key\r\n"})
 	_, _ = openAIPNamer(dir, none, nil, notices, nil, l)
-	writeFiles(t, dir, map[string]string{openAIPKeyFile: testOpenAIPKey})
+	testutil.WriteFiles(t, dir, map[string]string{openAIPKeyFile: testOpenAIPKey})
 
 	namer, _ = openAIPNamer(dir, none, nil, notices, nil, l)
-	if namer == nil || notices.waiting() {
+	if namer == nil || notices.Take() != nil {
 		t.Error("the old key's warning held")
 	}
 }

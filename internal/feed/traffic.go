@@ -126,14 +126,14 @@ func (f *Feed) runTraffic(ctx context.Context) {
 			}
 
 			if fn != nil {
-				f.sendTraffic(nearest(own, fn(own, now)), dests, gdl)
+				f.sendTraffic(nearest(own, fn(own, now)), &own, dests, gdl)
 
 				continue
 			}
 
 			f.sendTraffic(movedOn(nearest(own, traffic), trafficMove{
 				now: now, simDuration: own.SimDuration, paused: paused, told: told,
-			}), dests, gdl)
+			}), &own, dests, gdl)
 		}
 	}
 }
@@ -214,9 +214,11 @@ func movedOn(traffic []position.Traffic, move trafficMove) []position.Traffic {
 }
 
 // sendTraffic sends every target in traffic to dests, and with gdl as
-// GDL90 to their addresses too, see GDL90Targets. Failures show in the
-// position sends, which go to the same destinations.
-func (f *Feed) sendTraffic(traffic []position.Traffic, dests []netip.AddrPort, gdl bool) {
+// GDL90 to their addresses too, see GDL90Targets, around own. Failures
+// show in the position sends, which go to the same destinations.
+func (f *Feed) sendTraffic(traffic []position.Traffic, own *position.Sample,
+	dests []netip.AddrPort, gdl bool,
+) {
 	msgs := make([][]byte, len(traffic))
 	for i, tr := range traffic {
 		msgs[i] = []byte(foreflight.XTRAFFIC(f.out.Name, tr))
@@ -225,6 +227,6 @@ func (f *Feed) sendTraffic(traffic []position.Traffic, dests []netip.AddrPort, g
 	f.sendAll(msgs, dests)
 
 	if gdl {
-		f.sendGDL90Traffic(traffic, GDL90Targets(dests))
+		f.sendGDL90Traffic(traffic, own, GDL90Targets(dests))
 	}
 }

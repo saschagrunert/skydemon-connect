@@ -21,6 +21,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -266,6 +267,10 @@ func TestFormOfRouteAgain(t *testing.T) {
 			if code := postForm(t, s, tc.path); code != tc.code {
 				t.Errorf("%d: %s: %d, want %d", i, tc.path, code, tc.code)
 			}
+
+			// The names the first request started come before the next:
+			// those of a route fill its form in, which tells it apart.
+			synctest.Wait()
 		}
 
 		// VATSIM's form of route 2 has its kept code too.
@@ -410,7 +415,7 @@ func TestFormRouteRevision(t *testing.T) {
 	}
 
 	err = s.OpenSimBriefRoute("the tray", 2, revision)
-	if !errors.Is(err, routeserver.ErrRouteChanged) {
+	if !errors.Is(err, formopen.ErrRouteChanged) {
 		t.Errorf("stale menu: %v", err)
 	}
 
@@ -460,7 +465,7 @@ func TestFormRevisionAfterLanding(t *testing.T) {
 	}
 
 	err = s.OpenVATSIMRoute("the tray", 1, first.FormRevision)
-	if !errors.Is(err, routeserver.ErrRouteChanged) {
+	if !errors.Is(err, formopen.ErrRouteChanged) {
 		t.Errorf("after saving again: %v", err)
 	}
 }

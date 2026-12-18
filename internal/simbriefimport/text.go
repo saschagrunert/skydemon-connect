@@ -30,7 +30,7 @@ const (
 		"SkyDemon."
 	// unrecordedText follows the alternate's text where the record of
 	// the file couldn't be written, so that the route server doesn't
-	// know the alternate's route, see simbrief.Withheld.
+	// know the alternate's route, see simbrief.RouteInfo.
 	unrecordedText = " SkyDemonConnect couldn't note the file as its own, so the " +
 		"alternate's route is handed out as any route of several, after landing at the " +
 		"destination."
@@ -118,7 +118,7 @@ func orDash(s string) string {
 
 // planText is plan as savedText names it: its departure and
 // destination, and how long ago SimBrief made it, if it says, e.g.
-// "EDDK–EDLN, made 3 days ago,".
+// "EDDK-EDLN, made 3 days ago,".
 func (s *Import) planText(plan *simbrief.Plan) string {
 	if plan.Generated.IsZero() {
 		return plan.Name()

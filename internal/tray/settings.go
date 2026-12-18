@@ -41,9 +41,6 @@ const (
 	// the updates tell.
 	checkText    = "Check for updates now"
 	UpdatesTitle = "SkyDemonConnect updates"
-	// MaxBalloon is the size of NOTIFYICONDATAW's szInfo, with its NUL: a
-	// balloon's text is shorter, counted in bytes to be safe.
-	MaxBalloon = 256
 )
 
 // settingsItems are Settings…, with settings, and Check for updates now,

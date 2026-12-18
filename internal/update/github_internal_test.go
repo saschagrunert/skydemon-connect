@@ -108,9 +108,9 @@ func unstable(version string) releaseJSON {
 	}
 }
 
-// The builds of main are the pre-releases of unstable- tags with their
-// zip and SHA256SUMS, newest first; while the newest is published, it
-// may lack them, and the older is taken.
+// The builds of main are the pre-releases of unstable- tags of a build's
+// version with their zip and SHA256SUMS, newest first; while the newest
+// is published, it may lack them, and the older is taken.
 func TestParseUnstable(t *testing.T) {
 	t.Parallel()
 
@@ -130,6 +130,9 @@ func TestParseUnstable(t *testing.T) {
 		unstable("v0.6.0-12-g95cce61"), partial, release, unstable("v0.6.0-13-gabcdef0"),
 		{TagName: "unstable-dev", Prerelease: true},
 		notPre, draft,
+		// Complete and newer, but of a release's or a pre-release's
+		// version, not a build's: none would ever be newer.
+		unstable("v99.0.0"), unstable("v99.0.0-rc.1"),
 	}
 
 	b, err := json.Marshal(list)
@@ -149,6 +152,7 @@ func TestParseUnstable(t *testing.T) {
 	}{
 		"only one being published": {[]releaseJSON{partial}, ErrBusy},
 		"none":                     {[]releaseJSON{release}, ErrNoRelease},
+		"no build's version":       {[]releaseJSON{unstable("v99.0.0")}, ErrNoRelease},
 		"empty":                    {nil, ErrNoRelease},
 	} {
 		b, err := json.Marshal(tc.list)
@@ -430,6 +434,30 @@ func TestClientAnswerTooLarge(t *testing.T) {
 	_, err := testClient(srv, time.Now()).Latest(context.Background(), Releases)
 	if !errors.Is(err, fileio.ErrTooBig) {
 		t.Errorf("%v, want %v", err, fileio.ErrTooBig)
+	}
+}
+
+// A server that doesn't answer fails a request after headerTimeout; the
+// files as small as the API's answers, SHA256SUMS and its signature, are
+// downloaded within apiTimeout, only the zip gets downloadTimeout.
+func TestTimeouts(t *testing.T) {
+	t.Parallel()
+
+	transport, ok := NewClient("SkyDemonConnect/v1.0.0").http.Transport.(*http.Transport)
+	if !ok {
+		t.Fatal("no transport of its own")
+	}
+
+	if transport.ResponseHeaderTimeout != headerTimeout {
+		t.Errorf("header timeout %v, want %v", transport.ResponseHeaderTimeout, headerTimeout)
+	}
+
+	for limit, want := range map[int64]time.Duration{
+		maxSig: apiTimeout, maxSums: apiTimeout, maxAPI: apiTimeout, maxZip: downloadTimeout,
+	} {
+		if got := fetchTimeout(limit); got != want {
+			t.Errorf("%d bytes: %v, want %v", limit, got, want)
+		}
 	}
 }
 

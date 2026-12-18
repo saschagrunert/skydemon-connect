@@ -6,6 +6,7 @@ import (
 	"testing"
 	"unicode/utf16"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/icon"
 )
@@ -467,7 +468,7 @@ func TestFitUTF16(t *testing.T) {
 	noIcon.balloonWith(balloonText{title: long, text: long}, nil)
 
 	n := len(utf16.Encode([]rune(noIcon.nid.info)))
-	if n != MaxBalloon-1 || !strings.HasSuffix(noIcon.nid.info, "…") {
+	if n != balloon.MaxText-1 || !strings.HasSuffix(noIcon.nid.info, "…") {
 		t.Errorf("text of %d units: %q", n, noIcon.nid.info)
 	}
 

@@ -252,16 +252,16 @@ func TestStartRoutesFixes(t *testing.T) {
 
 	var work sync.WaitGroup
 
-	src := &input{routes: func(context.Context, *config, routeLinks, *log.Logger) {}}
+	src := input{routes: func(context.Context, *config, routeLinks, *log.Logger) {}}
 	links := &routeLinks{
 		server: testLink(l), fixes: simfixes.NewStore("", l),
 	}
 
-	startRoutes(ctx, &work, flags(t), src, links, l)
+	sinks := startRoutes(ctx, &work, flags(t), src, links, l)
 
-	if src.airports == nil || src.fixes == nil || src.fixesEnded == nil {
-		t.Errorf("airports %v, fixes %v, ended %v", src.airports != nil, src.fixes != nil,
-			src.fixesEnded != nil)
+	if sinks.airports == nil || sinks.fixes == nil || sinks.fixesEnded == nil {
+		t.Errorf("airports %v, fixes %v, ended %v", sinks.airports != nil, sinks.fixes != nil,
+			sinks.fixesEnded != nil)
 	}
 
 	cancel()

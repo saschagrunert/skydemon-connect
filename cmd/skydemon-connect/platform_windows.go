@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
@@ -86,6 +87,12 @@ func runWith(c *config, env startEnv) int {
 		return env.finishUpdate(c, exe)
 	}
 
+	// A start by MSFS opens MSFS before it waits for another copy, so that
+	// MSFS closing meanwhile still ends it.
+	if c.auto {
+		c.msfs = env.openMSFS()
+	}
+
 	// One instance only: a double-click and exe.xml would otherwise both
 	// send. Checked before the log is opened, so as not to touch the
 	// running instance's log.
@@ -107,17 +114,7 @@ func runWith(c *config, env startEnv) int {
 		return running
 	}, quit, wait)
 	if !ok {
-		switch {
-		case c.auto || c.logon:
-			// Started by MSFS, or by Windows at logon, so silently: the
-			// other log says why nothing happened.
-			logAlreadyRunning(waited, asked, logDirs(exe)...)
-		case len(c.args) > 0:
-			env.show("SkyDemonConnect is already running; quit it to start it with " +
-				"these options. " + tray.IconHint)
-		default:
-			env.show("SkyDemonConnect is already running. " + tray.IconHint)
-		}
+		tellRunning(c, env, waited, asked)
 
 		return 0
 	}
@@ -143,17 +140,30 @@ func runWith(c *config, env startEnv) int {
 	return env.tray(c, exe)
 }
 
+// tellRunning tells that another copy still runs, see othersGone for
+// waited and asked: in a box, or in the other log for a start by MSFS
+// or by Windows at logon, which is silent. That log says why nothing
+// happened.
+func tellRunning(c *config, env startEnv, waited time.Duration, asked bool) {
+	switch {
+	case c.auto || c.logon:
+		logAlreadyRunning(waited, asked, logDirs(env.exe)...)
+	case len(c.args) > 0:
+		env.show("SkyDemonConnect is already running; quit it to start it with " +
+			"these options. " + tray.IconHint)
+	default:
+		env.show("SkyDemonConnect is already running. " + tray.IconHint)
+	}
+}
+
 // othersWait is how long the start of c in env waits for another copy to
 // end: a copy quit or closed with MSFS just now may still be ending. One
 // whose tray window is there isn't, e.g. one whose icon Windows 11 hides,
 // double-clicked again: the box then shows at once. A start by MSFS
-// waits longer, see instanceWait, and opens MSFS first, so that MSFS
-// closing meanwhile still ends it.
+// waits longer, see instanceWait.
 func othersWait(c *config, env startEnv) time.Duration {
 	switch {
 	case c.auto:
-		c.msfs = env.openMSFS()
-
 		return instanceWait
 	case env.trayShown():
 		return 0
@@ -366,7 +376,7 @@ func runTray(c *config, exe string) int { return runTrayWith(c, exe, systemTray(
 // update another copy installs right now, see update.GivesWay, and
 // returns its journal.
 func givesWay(exe string) (*update.Journal, bool) {
-	dir, ok := exeDir(exe)
+	dir, ok := appupdate.ExeDir(exe)
 	if !ok {
 		return nil, false
 	}

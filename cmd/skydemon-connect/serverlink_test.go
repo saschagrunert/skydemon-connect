@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -475,9 +476,9 @@ func TestFileNowTexts(t *testing.T) {
 		isErr bool
 	}{
 		{nil, "", false},
-		{routeserver.ErrBeingOpened, "VATSIM's flight plan form is being opened in the browser.", false},
-		{routeserver.ErrJustOpened, f.justText(), false},
-		{routeserver.ErrNotOpened, f.failedText(), true},
+		{formopen.ErrBeingOpened, "VATSIM's flight plan form is being opened in the browser.", false},
+		{formopen.ErrJustOpened, f.justText(), false},
+		{formopen.ErrNotOpened, f.failedText(), true},
 		{errTestNoAerodrome, "No flight plan for VATSIM: the route starts at no aerodrome.", true},
 	} {
 		f.open = func(*routeserver.Server, string, int, string) error { return tc.err }
@@ -694,7 +695,7 @@ func TestGTNWarning(t *testing.T) {
 		synctest.Wait()
 
 		n := gtnWarning(w)()
-		if n == nil || !n.warning || n.stale == nil || n.stale() {
+		if n == nil || !n.Warning || n.Stale == nil || n.Stale() {
 			t.Fatalf("failing: %+v", n)
 		}
 
@@ -706,7 +707,7 @@ func TestGTNWarning(t *testing.T) {
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
 
-		if !n.stale() || gtnWarning(w)() != nil {
+		if !n.Stale() || gtnWarning(w)() != nil {
 			t.Error("not stale once written")
 		}
 	})

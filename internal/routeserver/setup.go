@@ -3,9 +3,7 @@ package routeserver
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
@@ -67,10 +65,11 @@ const SetupStateParam = "setupState"
 
 // maxSetupStates is how often what a cockpit set-up does is logged at
 // most within setupLogWindow, the route plugin's and the EFB app's
-// each, as it changes, and so the EFB app's flight, its pilot log's leg
-// and the GPS's waypoints it reads: any MSFS package could send other
-// texts with each request. A flight logs a few, so that a copy that runs
-// for many flights logs them all.
+// each, as it changes, and so the EFB app's flight, its pilot log's leg,
+// the GPS's waypoints it reads and the route the route plugin failed to
+// load: any MSFS package could send other texts with each request. A
+// flight logs a few, so that a copy that runs for many flights logs them
+// all.
 const (
 	maxSetupStates = 100
 	setupLogWindow = time.Hour
@@ -86,7 +85,7 @@ const (
 
 // ErrTooManySetups is why the switch wasn't turned once it was
 // setupsPerHour times in the last hour; within setupEvery of the last,
-// ErrTooSoon is.
+// pace.ErrTooSoon is.
 var ErrTooManySetups = errors.New(
 	"the cockpit set-up was switched too often in the last hour: try again later")
 
@@ -129,7 +128,7 @@ func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := s.setups.start(setupEvery, setupsPerHour, ErrTooManySetups)
+	_, err := s.setups.Start(setupEvery, setupsPerHour, ErrTooManySetups)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 
@@ -158,57 +157,6 @@ func onOff(on bool) string {
 	}
 
 	return "off"
-}
-
-// limiter lets something be asked for once per every and perHour times
-// an hour at most: an import, a turn of the cockpit set-up's switch, or
-// an aircraft.
-type limiter struct {
-	mu sync.Mutex
-	// asked is when the last perHour were asked for.
-	asked hourly
-}
-
-// start notes that it is asked for, at the time it returns: ErrTooSoon
-// within every of the last, tooMany after perHour in the last hour.
-func (l *limiter) start(every time.Duration, perHour int, tooMany error) (time.Time, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	now := time.Now()
-	l.asked.trim(now)
-
-	switch {
-	case len(l.asked) > 0 && now.Sub(l.asked[len(l.asked)-1]) < every:
-		return time.Time{}, ErrTooSoon
-	case len(l.asked) >= perHour:
-		return time.Time{}, tooMany
-	}
-
-	l.asked = append(l.asked, now)
-
-	return now, nil
-}
-
-// undo takes back start's at, of one refused after all: it counts for
-// neither every nor perHour.
-func (l *limiter) undo(at time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	l.asked = slices.DeleteFunc(l.asked, at.Equal)
-}
-
-// hourly is when something was done in the last hour, oldest first, to
-// count it by the hour: see limiter, and the forms opened for the EFB,
-// see formsPerHour.
-type hourly []time.Time
-
-// trim drops those an hour or more before now.
-func (h *hourly) trim(now time.Time) {
-	for len(*h) > 0 && now.Sub((*h)[0]) >= time.Hour {
-		*h = (*h)[1:]
-	}
 }
 
 // oneLine is text, of setupDone, on one line for the log: its lines one

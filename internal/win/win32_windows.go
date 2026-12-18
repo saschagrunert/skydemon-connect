@@ -10,7 +10,7 @@ import (
 // Minimal Win32 bindings for the helpers.
 
 var (
-	user32   = syscall.NewLazyDLL("user32.dll")
+	user32   = SystemDLL("user32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
 	procMessageBoxW  = user32.NewProc("MessageBoxW")

@@ -19,7 +19,9 @@ their points in [Names of the route's points](names.md), how it works and
 how to build it in
 [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md).
 
-- [Tray icon](#tray-icon)
+- [Tray icon](#tray-icon): [tray menu](#tray-menu),
+  [balloons and notices](#balloons-and-notices) and
+  [MSFS menus and pause](#msfs-menus-and-pause)
 - [Log](#log)
 - [Start with MSFS](#start-with-msfs):
   [run as administrator](#run-as-administrator) and
@@ -41,6 +43,8 @@ how to build it in
 | grey, with a ring | waiting for MSFS: not running, loading or in its menu                     |
 | red, with a cross | a problem, e.g. `SimConnect.dll` missing; hover for details               |
 
+### Tray menu
+
 Clicking the icon opens the menu, e.g.:
 
 ```text
@@ -50,8 +54,8 @@ UDP: 127.0.0.1, 192.168.1.255
 Route: EDDP-EDAC (route 2 of 3)
 GTN: SKYDEMON + 3 user waypoints ready
 ─────────────────────────────
-File on VATSIM…
-Plan in SimBrief…
+File on VATSIM                ▸
+Plan in SimBrief              ▸
 Import latest SimBrief plan
 Check SimBrief now
 Save route for MSFS
@@ -135,8 +139,9 @@ checks at once. An item is greyed out when it can't work, and says why:
 
 With a file of several routes, of a plan with
 [several landings](routes.md#routes-with-several-landings), **File on
-VATSIM** and **Plan in SimBrief** are submenus of its routes, e.g.
-`Route 1: EDDP-EDAC (handed out)` and `Route 2: EDAC-EDDP`, to fill the
+VATSIM** and **Plan in SimBrief** are submenus of its routes, without
+the `…` and with an arrow, as in the menu above, e.g.
+`Route 2: EDDP-EDAC (handed out)` and `Route 3: EDAC-EDDP`, to fill the
 form in with another than the route handed out; SimBrief's alternate as
 imported isn't one of them.
 
@@ -160,7 +165,7 @@ follows.
 SkyDemonConnect does by itself, see
 [New plans by themselves](simbrief.md#new-plans-by-themselves), and
 imports it by the same rules; a balloon says what it found, e.g.
-`No new SimBrief plan: your latest, EDDK–EDLN, made 3 hours ago, was looked at before.`,
+`No new SimBrief plan: your latest, EDDK-EDLN, made 3 hours ago, was looked at before.`,
 or that it waits for the end of the flight, or that
 `SimBrief.flightplan` keeps your changes, and a plan imported has its
 usual balloon: each an answer to the click, also while MSFS runs. Of
@@ -169,28 +174,38 @@ couldn't import. With
 **Import new SimBrief plans** off in **Settings…**, it imports your
 latest plan as **Import latest SimBrief plan** does, told in a balloon.
 
-While MSFS runs, also in its menus, no balloon pops up but those
-answering a click in the tray menu, the welcome when you start
-SkyDemonConnect yourself, the one saying to restart MSFS, and those the
-EFB app can't get, as the routes aren't served or their answers can't be
-proven, e.g. `SkyDemon routes not served`, then also the feed's problem:
-the [EFB app](efb.md#news-and-warnings) shows what SkyDemonConnect tells by itself
-instead, in a flight, as notifications, each once, a warning until you
-dismiss it. What it didn't show by the time MSFS closes, e.g. as no
-flight started, is a balloon then, the latest of each kind, but for what
-no longer holds, e.g. a problem that is over. What isn't told by the
-time SkyDemonConnect quits, e.g. with MSFS, or Windows ends the session,
-the log says; what doesn't depend on the moment, e.g. a plan imported or
-an update installed, is kept, the newest as many as fit 4 KB, in
+### Balloons and notices
+
+While MSFS runs, also in its menus, no balloon pops up but these:
+
+- those answering a click in the tray menu;
+- the welcome when you start SkyDemonConnect yourself;
+- the one saying to restart MSFS;
+- those the EFB app can't get, as the routes aren't served or their
+  answers can't be proven, e.g. `SkyDemon routes not served`, then also
+  the feed's problem.
+
+The [EFB app](efb.md#news-and-warnings) shows what SkyDemonConnect tells
+by itself instead, in a flight, as notifications, each once, a warning
+until you dismiss it. What it didn't show by the time MSFS closes, e.g.
+as no flight started, is a balloon then, the latest of each kind, but
+for what no longer holds, e.g. a problem that is over.
+
+What isn't told by the time SkyDemonConnect quits, e.g. with MSFS, or
+Windows ends the session, the log says. What doesn't depend on the
+moment, e.g. a plan imported or an update installed, is kept, the newest
+as many as fit 4 KB, in
 `%LOCALAPPDATA%\SkyDemonConnect\notices-kept.json` and told at the next
 start, if it is less than 24 hours old and not told anew already, the
 file then removed.
+
 Windows holds balloons back while a game runs full screen or Do not
 disturb is on: they are in the notification centre then (Windows key +
 N), and **Open log** has what they told.
 
-<a id="msfs-menus-and-pause"></a>In MSFS's menus no position is sent
-and SkyDemon shows the GPS as lost.
+### MSFS menus and pause
+
+In MSFS's menus no position is sent and SkyDemon shows the GPS as lost.
 During an active pause (the Pause key) the last position keeps being
 sent, standing still once MSFS's frames stop changing. MSFS 2024's Esc
 menu is no menu to it: the log says `simconnect: pause flags 8`, not
@@ -211,7 +226,7 @@ before it as `SkyDemonConnect.previous-2.log`; `-console` writes none.
 administrator. If the run before stopped unexpectedly, e.g. it crashed or
 was ended in Task Manager, its log is also kept as
 `SkyDemonConnect.crash.log`, which the next start doesn't replace, and a
-balloon says so: attach that file to a bug report. A log stops at
+balloon says so. A log stops at
 32 MiB, e.g. of a run that logs the same error for days: a line says so,
 and after it only the updater's lines, a crash's stack and how the run
 ended are logged. Of a log larger than 64 MiB, of an older version,
@@ -250,6 +265,15 @@ usually long enough for one just quit, but says at once that it is
 already running while that copy's icon is there. When a copy started by
 MSFS fails, its log says why instead of a box, unless it can write no
 log at all; a copy you start yourself shows a box.
+
+The log shows where positions go and what happened with MSFS. When you
+[report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
+attach the log **Open log** opens, usually `SkyDemonConnect.log`, and
+`SkyDemonConnect.crash.log` if a balloon named it. After a restart,
+attach the one of the flight with the problem:
+`SkyDemonConnect.previous.log` or `SkyDemonConnect.previous-2.log`. If
+MSFS starts it but it doesn't run, also attach
+`SkyDemonConnect.other.log`, next to the log.
 
 ## Start with MSFS
 
@@ -523,15 +547,23 @@ no GDL90, as the ForeFlight messages go there already. It sends:
   that the EFB keeps the device, the heartbeat then saying there is no
   valid position, and counting the uplinks of the [weather](#weather)
   sent in the last second;
-- while there is a position to send, the own aircraft, its Ownship Report and Geometric Altitude, five
-  times a second, with its vertical speed, and the altitude MSL for
-  both, as MSFS's pressure altitude isn't read;
+- while there is a position to send, the own aircraft, its Ownship
+  Report and Geometric Altitude, five times a second, with its vertical
+  speed: the Ownship Report with
+  MSFS's pressure altitude, the altimeter's reading at 29.92 inHg
+  (1013 hPa), as GDL90 has it, so that an EFB places flight-level
+  airspace right, and the Geometric Altitude with the altitude MSL;
+  where MSFS gives no pressure altitude, the altitude MSL goes in both;
 - the [traffic](#traffic) once a second, the same aircraft as with the
-  X-Plane connection, each with its kind, and its label as ADS-B sends
-  it: upper case, letters and digits only, at most 8, e.g. `D-EABC` as
-  `DEABC`. One says it is extrapolated where MSFS told its position
-  more than one and a half seconds before, or keeps telling the same
-  one of an aircraft it says is moving. While MSFS is paused, and for
+  X-Plane connection, each with its kind, its pressure altitude, as for
+  your own aircraft, and its label as ADS-B sends it: upper case,
+  letters and digits only, at most 8, e.g. `D-EABC` as `DEABC`. Where
+  MSFS gives no pressure altitude for an aircraft, its altitude MSL
+  goes, moved by the difference of yours, so that the heights relative
+  to yours stay right; without one of yours, every altitude is MSL. One
+  says it is extrapolated where MSFS told its position more than one
+  and a half seconds before, or keeps telling the same one of an
+  aircraft it says is moving. While MSFS is paused, and for
   such a held aircraft, the speeds sent are 0;
 - while there is a position to send, MSFS's own METARs, see
   [Weather](#weather), once a second, as a ground station broadcasts.
@@ -736,22 +768,78 @@ in a balloon, which names the log with the details (its `update:`
 lines), usually `SkyDemonConnect.previous.log`. **Check for updates now** tries a
 version held back after a failure again at once.
 
-| What you see                                                                                         | What happened                                                                                                                                               | What to do                                                                                                                                                                                         |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Check for updates now** says "Couldn't check for updates", e.g. offline                            | the check failed; checks on their own don't say so                                                                                                          | nothing: it checks again after 15 minutes, then 30, doubling up to six hours; at GitHub's rate limit, once it lifts                                                                                |
-| **Check for updates now** says the release "has no SHA256SUMS.sig yet"                               | the release isn't complete yet                                                                                                                              | nothing: it is installed once it has its signature                                                                                                                                                 |
-| "SkyDemonConnect doesn't install the update, as its signature is wrong"                              | the release's `SHA256SUMS.sig` doesn't match SkyDemonConnect's key; it may not be SkyDemonConnect's                                                         | nothing: that release is never installed; please report it, see [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md)                                             |
-| "The update to … couldn't be put in place"                                                           | a file couldn't be replaced, also when tried again for a second, or one extracted changed or went missing before, e.g. as a virus scanner held or took it   | nothing: it is tried again at the first check at least an hour later, after a second failure two hours later, after a third four; after a fourth, that version isn't tried again, only a newer one |
-| "Installing … was cut short"                                                                         | the install stopped halfway, e.g. as Windows shut down                                                                                                      | as above                                                                                                                                                                                           |
-| "The update to … didn't work"                                                                        | the new version didn't start within a minute, e.g. as Windows blocked it, or, started by MSFS, it crashed three starts in a row before its tray icon showed | see the log the balloon names. That version isn't tried again, a newer one is                                                                                                                      |
-| "… some of its files are in use, e.g. by a virus scanner"                                            | a file of the new version couldn't even be moved aside                                                                                                      | nothing: the next start puts the old file back, before SkyDemonConnect loads its files; no update is installed until then. If it stays, restart Windows                                            |
-| "Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read"                | the file that keeps track of updates is damaged                                                                                                             | if no update is running, delete it                                                                                                                                                                 |
-| "Updates can't be installed"                                                                         | the exe's folder can't be written to, e.g. below `C:\Program Files`; it stops checking until it starts again                                                | move it to a folder of your own, see [Where to put it](install.md#where-to-put-it)                                                                                                                 |
-| the **Channel** and **Check for updates now** say "development build"                                | a copy built by hand, of a version that isn't a release's or a build of main's                                                                              | none: it never updates. Use a release                                                                                                                                                              |
-| the **Channel** and **Check for updates now** say "its program file isn't named SkyDemonConnect.exe" | the exe was renamed; an update installs `SkyDemonConnect.exe`                                                                                               | rename it back to `SkyDemonConnect.exe`; tick **Start with MSFS** if the settings then say it is set up differently                                                                                |
-| the **Channel** and **Check for updates now** say "other users of this PC may change its folder"     | a copy run as administrator, e.g. started by MSFS run as administrator, in a folder others may change                                                       | move it to a folder of your own, or make that yours alone, see [Run as administrator](#run-as-administrator)                                                                                       |
-| a copy you start, e.g. by a double-click, ends at once                                               | another copy is installing an update just then                                                                                                              | nothing: the new version starts                                                                                                                                                                    |
-| `SkyDemonConnect.exe` is missing from its folder after an update                                     | a virus scanner held its files through every try as the old version was put back                                                                            | rename `SkyDemonConnect.exe.old`, or else the newest `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to `SkyDemonConnect.exe`                                                              |
+What you may see, what happened and what to do:
+
+- **Check for updates now** says "Couldn't check for updates", e.g.
+  offline
+  - What happened: the check failed; checks on their own don't say so.
+  - What to do: nothing: it checks again after 15 minutes, then 30,
+    doubling up to six hours; at GitHub's rate limit, once it lifts.
+- **Check for updates now** says the release "has no SHA256SUMS.sig yet"
+  - What happened: the release isn't complete yet.
+  - What to do: nothing: it is installed once it has its signature.
+- "SkyDemonConnect doesn't install the update, as its signature is wrong"
+  - What happened: the release's `SHA256SUMS.sig` doesn't match
+    SkyDemonConnect's key; it may not be SkyDemonConnect's.
+  - What to do: nothing: that release is never installed; please report
+    it, see
+    [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md).
+- "The update to … couldn't be put in place"
+  - What happened: a file couldn't be replaced, also when tried again for
+    a second, or one extracted changed or went missing before, e.g. as a
+    virus scanner held or took it.
+  - What to do: nothing: it is tried again at the first check at least an
+    hour later, after a second failure two hours later, after a third
+    four; after a fourth, that version isn't tried again, only a newer
+    one.
+- "Installing … was cut short"
+  - What happened: the install stopped halfway, e.g. as Windows shut down.
+  - What to do: as above.
+- "The update to … didn't work"
+  - What happened: the new version didn't start within a minute, e.g. as
+    Windows blocked it, or, started by MSFS, it crashed three starts in a
+    row before its tray icon showed.
+  - What to do: see the log the balloon names. That version isn't tried
+    again, a newer one is.
+- "… some of its files are in use, e.g. by a virus scanner"
+  - What happened: a file of the new version couldn't even be moved aside.
+  - What to do: nothing: the next start puts the old file back, before
+    SkyDemonConnect loads its files; no update is installed until then. If
+    it stays, restart Windows.
+- "Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe
+  can't be read"
+  - What happened: the file that keeps track of updates is damaged.
+  - What to do: if no update is running, delete it.
+- "Updates can't be installed"
+  - What happened: the exe's folder can't be written to, e.g. below
+    `C:\Program Files`; it stops checking until it starts again.
+  - What to do: move it to a folder of your own, see
+    [Where to put it](install.md#where-to-put-it).
+- The **Channel** and **Check for updates now** say "development build"
+  - What happened: a copy built by hand, of a version that isn't a
+    release's or a build of main's.
+  - What to do: none: it never updates. Use a release.
+- The **Channel** and **Check for updates now** say "its program file
+  isn't named SkyDemonConnect.exe"
+  - What happened: the exe was renamed; an update installs
+    `SkyDemonConnect.exe`.
+  - What to do: rename it back to `SkyDemonConnect.exe`; tick **Start with
+    MSFS** if the settings then say it is set up differently.
+- The **Channel** and **Check for updates now** say "other users of this
+  PC may change its folder"
+  - What happened: a copy run as administrator, e.g. started by MSFS run
+    as administrator, in a folder others may change.
+  - What to do: move it to a folder of your own, or make that yours alone,
+    see [Run as administrator](#run-as-administrator).
+- A copy you start, e.g. by a double-click, ends at once
+  - What happened: another copy is installing an update just then.
+  - What to do: nothing: the new version starts.
+- `SkyDemonConnect.exe` is missing from its folder after an update
+  - What happened: a virus scanner held its files through every try as the
+    old version was put back.
+  - What to do: rename `SkyDemonConnect.exe.old`, or else the newest
+    `SkyDemonConnect.exe.discard` (or `.1.discard` and on), to
+    `SkyDemonConnect.exe`.
 
 ## Settings
 

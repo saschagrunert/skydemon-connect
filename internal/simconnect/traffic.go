@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/bits"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,7 @@ const (
 	trafficTimeout = 5 * time.Second
 
 	datatypeFloat64  = 4 // SIMCONNECT_DATATYPE_FLOAT64
+	float64Len       = 8 // its size in a data block
 	datatypeString32 = 6 // SIMCONNECT_DATATYPE_STRING32
 	string32Len      = 32
 
@@ -87,25 +89,27 @@ const (
 	numTrafficStrings
 )
 
-// The floats that tell the kind of aircraft, after the strings, in this
-// order: asked for last, so that a block without them, as the sim gives
-// it once it rejected them, is still read, see trafficLen.
+// The optional floats, after the strings, in this order: those that tell
+// the kind of aircraft, and the pressure altitude. Asked for last, so that
+// a block without some of them, as the sim gives it once it rejected
+// them, is still read, see trafficLen.
 const (
-	cEngineType = iota
-	cMaxWeight
+	oEngineType = iota
+	oMaxWeight
+	oPressureAlt
 
-	numCategoryFloats
+	numOptionalFloats
 )
 
 // numTrafficVars counts trafficVars: the floats, the strings and the
-// floats of the kind of aircraft.
-const numTrafficVars = numTrafficFloats + numTrafficStrings + numCategoryFloats
+// optional floats.
+const numTrafficVars = numTrafficFloats + numTrafficStrings + numOptionalFloats
 
 // trafficVars returns the traffic definition: the floats indexed by the t*
 // constants, then the strings indexed by the s* constants: the ATC ID (the
 // registration or callsign), the airline and the flight number; then the
-// floats indexed by the c* constants: the engine type and the maximum
-// gross weight.
+// optional floats indexed by the o* constants: the engine type, the
+// maximum gross weight and the pressure altitude.
 func trafficVars() []simVar {
 	f := float64Var
 
@@ -125,16 +129,17 @@ func trafficVars() []simVar {
 		{"ATC FLIGHT NUMBER", "", datatypeString32},
 		f("ENGINE TYPE", "enum"),
 		f("MAX GROSS WEIGHT", "pounds"),
+		f(pressureAltName, unitFeet),
 	}
 }
 
 // trafficStringsAt is where the strings start in one object's data block,
-// trafficCategoryAt where the floats of the kind of aircraft do, which is
-// also the size of the shortest block read, and trafficDataLen its size.
+// trafficOptionalAt where the optional floats do, which is also the size
+// of the shortest block read, and trafficDataLen its size.
 const (
 	trafficStringsAt  = numTrafficFloats * 8
-	trafficCategoryAt = trafficStringsAt + numTrafficStrings*string32Len
-	trafficDataLen    = trafficCategoryAt + numCategoryFloats*8
+	trafficOptionalAt = trafficStringsAt + numTrafficStrings*string32Len
+	trafficDataLen    = trafficOptionalAt + numOptionalFloats*8
 )
 
 // ENGINE TYPE's values that tell the kind of aircraft.
@@ -179,22 +184,50 @@ func category(engine, weightLb float64) position.Category {
 	return c
 }
 
-// blockCategory is the kind of aircraft of an object's data block, see
-// category: light for one without the floats of the kind of aircraft, or
-// with values that aren't numbers.
-func blockCategory(data []byte) position.Category {
-	var v [numCategoryFloats]float64
+// optionalFloats are the optional floats of an object's data block, of
+// trafficLen(off) bytes at least: those the sim rejected, a bit each in
+// off, are NaN, the others follow each other in their order. A block of
+// the definition's full size keeps each in its place, as only one the sim
+// shortened can have them closer.
+func optionalFloats(data []byte, off uint8) [numOptionalFloats]float64 {
+	var v [numOptionalFloats]float64
 
-	if len(data) < trafficDataLen {
+	next := data[trafficOptionalAt:]
+	full := len(data) >= trafficDataLen
+
+	for i := range v {
+		if off&(1<<i) != 0 {
+			v[i] = math.NaN()
+
+			if full {
+				next = next[float64Len:]
+			}
+
+			continue
+		}
+
+		v[i] = math.Float64frombits(binary.LittleEndian.Uint64(next))
+		next = next[float64Len:]
+	}
+
+	return v
+}
+
+// trafficLen is how long a traffic block must be to be read: the
+// definition's size, less the optional floats the sim rejected, a bit
+// each in off. A block shorter for any other reason, e.g. an earlier
+// float rejected, would be read shifted, and is dropped.
+func trafficLen(off uint8) int { return trafficDataLen - bits.OnesCount8(off)*float64Len }
+
+// blockCategory is the kind of aircraft of an object's optional floats,
+// see category: light without both of those that tell it, or with values
+// that aren't numbers.
+func blockCategory(v *[numOptionalFloats]float64) position.Category {
+	if !position.Finite(v[oEngineType]) || !position.Finite(v[oMaxWeight]) {
 		return position.CategoryLight
 	}
 
-	_, err := binary.Decode(data[trafficCategoryAt:], binary.LittleEndian, &v)
-	if err != nil || !allFinite(v[:]) {
-		return position.CategoryLight
-	}
-
-	return category(v[cEngineType], v[cMaxWeight])
+	return category(v[oEngineType], v[oMaxWeight])
 }
 
 // trafficField is string i, one of the s* constants, of an object's data
@@ -292,13 +325,14 @@ func trafficLabel(atcID, airline, flight string) string {
 // number could be any.
 const genericCallsign = "AS-GEN"
 
-// toTraffic converts one object's data block, without its ICAO address,
-// as an aircraft: a helicopter's category is add's to set; ok is false
-// for a block shorter than minLen, see trafficLen, for the user's own
+// toTraffic converts one object's data block, without the optional
+// floats the sim rejected, a bit each in off, and without its ICAO
+// address, as an aircraft: a helicopter's category is add's to set; ok is
+// false for a block shorter than trafficLen(off), for the user's own
 // aircraft, for objects without a position or with one off the globe,
 // and for MSFS's generic AI aircraft.
-func toTraffic(data []byte, minLen int) (position.Traffic, bool) {
-	if len(data) < max(minLen, trafficCategoryAt) {
+func toTraffic(data []byte, off uint8) (position.Traffic, bool) {
+	if len(data) < trafficLen(off) {
 		return position.Traffic{}, false
 	}
 
@@ -316,22 +350,22 @@ func toTraffic(data []byte, minLen int) (position.Traffic, bool) {
 	}
 
 	label := trafficLabel(atcID, trafficString(data, sAirline), trafficString(data, sFlight))
-
-	heading := position.Norm360(v[tHeading])
-	speed := math.Abs(v[tGS])
+	speed, _, track := motion(v[tVelEast], v[tVelNorth], v[tGS], v[tHeading])
+	optional := optionalFloats(data, off)
 
 	return position.Traffic{
-		Callsign:       label,
-		Lat:            v[tLat],
-		Lon:            v[tLon],
-		AltM:           v[tAlt],
-		VSFpm:          v[tVS],
-		TrackTrue:      trackFromVelocity(v[tVelEast], v[tVelNorth], speed, heading),
-		GSKnots:        speed,
-		TrackIsHeading: speed < position.MinTrackKnots,
-		ICAO:           0,
-		Category:       blockCategory(data),
-		Airborne:       v[tOnGround] == 0,
+		Callsign:         label,
+		Lat:              v[tLat],
+		Lon:              v[tLon],
+		AltM:             v[tAlt],
+		VSFpm:            v[tVS],
+		TrackTrue:        track,
+		GSKnots:          speed,
+		TrackIsHeading:   speed < position.MinTrackKnots,
+		ICAO:             0,
+		Category:         blockCategory(&optional),
+		Airborne:         v[tOnGround] == 0,
+		PressureOffsetFt: pressureOffset(optional[oPressureAlt], v[tAlt]),
 	}, true
 }
 
@@ -573,36 +607,29 @@ func (d *dispatcher) logLabel(data []byte, objectID uint32, label string) {
 		logSafe(trafficString(data, sFlight)), label)
 }
 
-// rejectedCategory notes that the sim rejected call, as an exception
-// names it, if call added one of the floats of the kind of aircraft:
-// only then is a block that much shorter read, see trafficLen.
-func (d *dispatcher) rejectedCategory(call string) {
-	for _, v := range trafficVars()[numTrafficFloats+numTrafficStrings:] {
-		if call != "add "+v.name+trafficCallSuffix {
-			continue
-		}
+// rejected notes that the sim rejected call, as an exception names it,
+// if call added PRESSURE ALTITUDE to the user's aircraft's definition, or
+// one of the optional floats to the traffic's: only then is a block that
+// much shorter read, see dispatcher.data and trafficLen.
+func (d *dispatcher) rejected(call string) {
+	if call == "add "+pressureAltName {
+		d.pressureOff = true
 
-		if d.categoryOff == nil {
-			d.categoryOff = map[string]bool{}
-		}
-
-		d.categoryOff[v.name] = true
+		return
 	}
-}
 
-// trafficLen is how long a traffic block must be to be read: the
-// definition's size, less the floats of the kind of aircraft the sim
-// rejected, see rejectedCategory. A block shorter for any other reason,
-// e.g. an earlier float rejected, would be read shifted, and is dropped.
-func (d *dispatcher) trafficLen() int {
-	return trafficDataLen - len(d.categoryOff)*8
+	for i, v := range trafficVars()[numTrafficFloats+numTrafficStrings:] {
+		if call == "add "+v.name+trafficCallSuffix {
+			d.optionalOff |= 1 << i
+		}
+	}
 }
 
 // checkTrafficLen logs, once, that buf, a traffic answer with an object,
 // is shorter than the definition: a variable the sim rejected, which it
 // reports only as an exception, shortens every block, and each target
-// would be dropped silently, or, without the floats of the kind of
-// aircraft, count as light.
+// would be dropped silently, or, without the optional floats, count as
+// light, or go without its pressure altitude.
 func (d *dispatcher) checkTrafficLen(buf []byte) {
 	n := len(buf) - dataOffset
 	if n >= trafficDataLen || d.badTraffic {
@@ -612,13 +639,77 @@ func (d *dispatcher) checkTrafficLen(buf []byte) {
 	d.badTraffic = true
 
 	what := "not used"
-	if n >= d.trafficLen() {
-		what = "the kinds of aircraft not known"
+	if n >= trafficLen(d.optionalOff) {
+		what = "read without " + d.optionalOffNames()
 	}
 
 	d.log.Printf("simconnect: traffic data block of %d bytes (%d variables), want %d bytes "+
 		"(%d variables), %s", n, binary.LittleEndian.Uint32(buf[defineCountOffset:]),
 		trafficDataLen, numTrafficVars, what)
+}
+
+// optionalOffNames names the optional floats the sim rejected, for the
+// log.
+func (d *dispatcher) optionalOffNames() string {
+	var names []string
+
+	for i, v := range trafficVars()[numTrafficFloats+numTrafficStrings:] {
+		if d.optionalOff&(1<<i) != 0 {
+			names = append(names, v.name)
+		}
+	}
+
+	return strings.Join(names, ", ")
+}
+
+// ownAltitudes are the user's aircraft's latest PRESSURE ALTITUDE in
+// feet, NaN for none, altitude MSL in metres and vertical speed in feet
+// per minute.
+type ownAltitudes struct {
+	pressureFt, altM, vsFpm float64
+}
+
+// The limits of ownAltitudes.shares: a pressure altitude within
+// samePressureFt of the user's aircraft's, and as far as it climbs or
+// descends in frameMinutes, a frame of 15 a second, as its data may be
+// one frame older than the traffic's, of one more than apartFt above or
+// below it MSL.
+const (
+	samePressureFt = 2
+	frameMinutes   = 1.0 / 15 / 60
+	apartFt        = 100
+)
+
+// shares reports whether t's pressure altitude is the user's aircraft's
+// although it flies more than apartFt above or below it, as it would if
+// the sim told AI aircraft the user's PRESSURE ALTITUDE, UNCONFIRMED:
+// all of them within maxPressureOffsetFt would then be sent at the
+// user's height.
+func (o *ownAltitudes) shares(t *position.Traffic) bool {
+	if t.PressureOffsetFt == 0 {
+		return false
+	}
+
+	pressureFt := t.AltM/position.FeetToMeters + float64(t.PressureOffsetFt)
+
+	return math.Abs(pressureFt-o.pressureFt) < samePressureFt+math.Abs(o.vsFpm)*frameMinutes &&
+		math.Abs(t.AltM-o.altM)/position.FeetToMeters > apartFt
+}
+
+// ownPressureOnly drops t's pressure altitude where it is the user's
+// aircraft's, see ownAltitudes.shares, logged once.
+func (d *dispatcher) ownPressureOnly(t *position.Traffic) {
+	if !d.own.shares(t) {
+		return
+	}
+
+	t.PressureOffsetFt = 0
+
+	if !d.sharedLogged {
+		d.sharedLogged = true
+		d.log.Printf("simconnect: the PRESSURE ALTITUDE of traffic, e.g. %q, is the user's "+
+			"aircraft's: its altitude MSL is used instead", t.Callsign)
+	}
 }
 
 // trafficData handles a SIMCONNECT_RECV_SIMOBJECT_DATA_BYTYPE.
@@ -629,7 +720,11 @@ func (d *dispatcher) trafficData(buf []byte) {
 	}
 
 	outOf := binary.LittleEndian.Uint32(buf[outOfOffset:])
-	t, ok := toTraffic(buf[dataOffset:], d.trafficLen())
+	t, ok := toTraffic(buf[dataOffset:], d.optionalOff)
+
+	if ok {
+		d.ownPressureOnly(&t)
+	}
 
 	if outOf > 0 {
 		d.checkTrafficLen(buf)

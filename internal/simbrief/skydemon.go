@@ -1,7 +1,6 @@
 package simbrief
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -116,7 +115,7 @@ type Writer struct {
 // there, also one the pilot changed since, e.g. saved in SkyDemon: a plan
 // is kept by saving it as another route in SkyDemon. The file written
 // goes into the record at recordPath, "" for none, with its alternate's
-// route, see Withheld, and its route's name, see RouteName, so that
+// route and its route's name, see RouteInfo, so that
 // NewestRoute and NewestCruise tell it from the pilot's routes; that
 // failing is ErrNotRecorded: the file is saved. A record there that is
 // none, e.g. corrupt, is logged to l, and one that can't be read now is
@@ -142,16 +141,13 @@ func (w *Writer) Save(
 // namePrefix starts a route's name, see routeName.
 const namePrefix = "SimBrief "
 
-// routeName is the name of p's route, its file's, see RouteName, e.g.
-// "SimBrief EDDK-EDLN", as earlier versions named the files: a code that
-// is empty once cleaned is ZZZZ.
-func routeName(p *Plan) string {
-	return namePrefix + cmp.Or(ident.Code(p.Origin, maxCode), noCode) + "-" +
-		cmp.Or(ident.Code(p.Destination, maxCode), noCode)
-}
+// routeName is the name of p's route, its file's, see RouteInfo, e.g.
+// "SimBrief EDDK-EDLN", as earlier versions named the files: of p's
+// name, see Plan.Name.
+func routeName(p *Plan) string { return namePrefix + p.Name() }
 
 // alternatePositions are the positions of a's points, as FlightPlan
-// writes them, for the record, see Withheld.
+// writes them, for the record, see RouteInfo.
 func alternatePositions(a *Alternate) []string {
 	out := make([]string, 0, len(a.Points))
 	for _, pt := range a.Points {
@@ -167,7 +163,7 @@ func alternatePositions(a *Alternate) []string {
 // write writing the record: a test's, to fail it.
 //
 // The record has the file before it is at its path: the route server,
-// which may read it at once, then finds its alternate, see Withheld. The
+// which may read it at once, then finds its alternate, see RouteInfo. The
 // entry of the file there before stays until the file is replaced, see
 // record.also: should the write fail, e.g. on a file held busy, that file
 // is still the import's, and its alternate withheld; the record before is

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 )
@@ -115,10 +117,14 @@ func TestFIS(t *testing.T) {
 		}
 		f.mu.Unlock()
 
-		// Without a code, or one that isn't, by the position alone; none
-		// elsewhere, why told.
+		// Without a code, or one that isn't, by the position alone, the
+		// FIS found there answered again without asking; none elsewhere,
+		// why told.
 		fisAnswer(t, s, http.MethodGet, routeserver.FISPath+"?lat=47.7987&lon=10.3397", coui)
-		fisAnswer(t, s, http.MethodGet, edmk+"%0A", coui)
+
+		if _, got, _ := fisAnswer(t, s, http.MethodGet, edmk+"%0A", coui); got != f.fis {
+			t.Errorf("off %v, again: %+v", off, got)
+		}
 
 		_, got, _ = fisAnswer(t, s, http.MethodGet, routeserver.FISPath+"?lat=47.8&lon=10.3", coui)
 		if got != (routeserver.FISAnswer{Reason: "elsewhere"}) {
@@ -126,7 +132,7 @@ func TestFIS(t *testing.T) {
 		}
 
 		f.mu.Lock()
-		if strings.Join(f.asked, ",") != "EDMK,,," {
+		if strings.Join(f.asked, ",") != "EDMK,," {
 			t.Errorf("off %v: asked %q", off, f.asked)
 		}
 		f.mu.Unlock()
@@ -177,6 +183,78 @@ func TestFIS(t *testing.T) {
 	if !strings.HasPrefix(got.Reason, "why x") || len(got.Reason) != 200 || got.MHz != 0 {
 		t.Errorf("reason %q", got.Reason)
 	}
+}
+
+// Config's FIS is asked for FISPerHour places an hour at most, as any
+// package could ask for other places, each of which the app's FIS may
+// log: those past them get 429, one asked for before within the hour
+// isn't counted again, and those of an hour later are asked again. Without
+// Config's FIS, nothing is asked, and none is limited.
+func TestFISAskedAtMost(t *testing.T) {
+	t.Parallel()
+
+	place := func(i int) string {
+		return fmt.Sprintf("%s?lat=47.%04d&lon=10.3397", routeserver.FISPath, i)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fisAsked{fis: routeserver.FISAnswer{MHz: 126.95}}
+		s, _ := aircraftServerOf(t, &routeserver.Config{FIS: f.find})
+		none, _ := aircraftServerOf(t, &routeserver.Config{})
+
+		for i := range routeserver.FISPerHour + 2 {
+			want := http.StatusOK
+			if i >= routeserver.FISPerHour {
+				want = http.StatusTooManyRequests
+			}
+
+			if code, _, rec := fisAnswer(t, s, http.MethodGet, place(i), coui); code != want {
+				t.Fatalf("%d: %d %s", i, code, rec.Body)
+			}
+
+			if code, _, _ := fisAnswer(
+				t,
+				none,
+				http.MethodGet,
+				place(i),
+				coui,
+			); code != http.StatusOK {
+				t.Fatalf("%d without a FIS: %d", i, code)
+			}
+		}
+
+		// A place asked for within the hour counts once, e.g. as each
+		// save in SkyDemon sets the cockpit up again.
+		for range 3 {
+			if code, _, rec := fisAnswer(
+				t,
+				s,
+				http.MethodGet,
+				place(0),
+				coui,
+			); code != http.StatusOK {
+				t.Errorf("a place again: %d %s", code, rec.Body)
+			}
+		}
+
+		f.mu.Lock()
+		if len(f.asked) != routeserver.FISPerHour+3 {
+			t.Errorf("asked %d times", len(f.asked))
+		}
+		f.mu.Unlock()
+
+		time.Sleep(time.Hour)
+
+		if code, _, rec := fisAnswer(
+			t,
+			s,
+			http.MethodGet,
+			place(routeserver.FISPerHour),
+			coui,
+		); code != http.StatusOK {
+			t.Errorf("an hour later: %d %s", code, rec.Body)
+		}
+	})
 }
 
 // What a GET of FISPath asks runs with the context Serve serves with:

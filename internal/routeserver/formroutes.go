@@ -1,9 +1,207 @@
 package routeserver
 
 import (
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 )
+
+// RouteParam, RevisionParam and MaxRoute are formopen's: the route of the
+// newest file a POST to VATSIMPath or SimBriefPath names, the save that
+// offered it, and the highest number it takes. OpeningFor is how long a
+// form being opened holds up the next request for it.
+const (
+	RouteParam    = formopen.RouteParam
+	RevisionParam = formopen.RevisionParam
+	MaxRoute      = formopen.MaxRoute
+	OpeningFor    = formopen.OpeningFor
+)
+
+// Why a form didn't open: ErrNoRoute and ErrUnreadable, of the route
+// served, which MSFSPlan gives too; ErrStopping, which is also why no
+// import runs and no aircraft is made once the app stops, see Serve; and
+// those of formopen that the plugins' texts name. formopen has the
+// others.
+var (
+	ErrNoRoute     = errors.New("no route saved yet")
+	ErrUnreadable  = errors.New("the newest route can't be read")
+	ErrStopping    = errors.New("SkyDemonConnect is stopping")
+	ErrJustOpened  = formopen.ErrJustOpened
+	ErrBeingOpened = formopen.ErrBeingOpened
+)
+
+// OpenVATSIMRoute opens VATSIM's form in the PC's browser, for client, as
+// the log says, filled in with the route of the newest file numbered
+// number, from 1, see RouteParam, 0 for the route handed out: why not,
+// formopen.ErrNoSuchRoute, formopen.ErrRouteSkipped or formopen.ErrAlternate. It doesn't open where
+// the same form opened within formopen.OpenEvery: one corrected in
+// SkyDemon meanwhile, e.g. its registration, opens, and so does another
+// route than the one that opened last. A nonempty revision must match
+// the latest save, see RevisionParam. It may block while the browser
+// starts.
+func (s *Server) OpenVATSIMRoute(client string, number int, revision string) error {
+	return s.forms.Open(formopen.VATSIM, client, number, revision)
+}
+
+// OpenSimBriefRoute opens SimBrief's dispatch page as OpenVATSIMRoute
+// opens VATSIM's form, with formopen.OpenEvery of its own.
+func (s *Server) OpenSimBriefRoute(client string, number int, revision string) error {
+	return s.forms.Open(formopen.SimBrief, client, number, revision)
+}
+
+// formStatus is the status and the text a form's POST is answered with
+// for err, why there is no route for it, or why no form opens now, see
+// formopen.Config.Status: no route saved, 404; the app stopping, 503;
+// SkyDemon's folder, or the newest route, that can't be read is this
+// PC's trouble, 503; 0 for others.
+func formStatus(err error) (int, string) {
+	switch {
+	case errors.Is(err, ErrNoRoute):
+		return http.StatusNotFound, err.Error()
+	case errors.Is(err, ErrStopping):
+		return http.StatusServiceUnavailable, err.Error()
+	case errors.Is(err, errRoutesFolder):
+		// Short, for the EFB app: the log has the folder.
+		return http.StatusServiceUnavailable, reasonFor("", err)
+	case errors.Is(err, ErrUnreadable):
+		// Short too: the error may name the file by its full path, which
+		// holds the Windows user name, and the answer goes to the plugins
+		// of any package. The log has it.
+		return http.StatusServiceUnavailable, unreadableReason
+	}
+
+	return 0, ""
+}
+
+// airportsNow is Config's Airports now, nil without.
+func (s *Server) airportsNow() []position.Airport {
+	if s.cfg.Airports == nil {
+		return nil
+	}
+
+	return s.cfg.Airports()
+}
+
+// codes are the official codes of r's points openAIP gave, by index,
+// for the form's route.
+func codes(r *loaded) []string {
+	out := make([]string, 0, len(r.Points))
+	for _, p := range r.Points {
+		out = append(out, p.Code)
+	}
+
+	return out
+}
+
+// formRouteOf is formRoute's route as the forms take it, named for the
+// log by the sim's airports known as its form opened.
+func (s *Server) formRouteOf(number int, revision string) (*formopen.Route, error) {
+	r, err := s.formRoute(number, revision)
+	if err != nil {
+		return nil, err
+	}
+
+	return &formopen.Route{
+		Plan:   &r.plan,
+		Codes:  codes(r),
+		Title:  r.Title(),
+		Number: r.RouteNumber,
+		Count:  r.RouteCount,
+		Name:   func() string { return routeName(r, s.knownAirports()) },
+	}, nil
+}
+
+// formRoute is the route a form is filled in with: for number 0 the
+// newest route, with the names the namer has kept for it, as the route's
+// first answer has them, so that the form has their codes at once, see
+// withKept; else that of the newest file numbered number, see
+// RouteParam, with the names the namers have kept for it, see
+// withKeptOf. Or why there is none: ErrNoRoute, a route that can't be
+// read, SkyDemon's folder that can't, errRoutesFolder, formopen.ErrRouteChanged
+// for a revision of an earlier save, or why numbered has none.
+func (s *Server) formRoute(number int, revision string) (*loaded, error) {
+	newest, err := s.readNewest(number, revision)
+	if err != nil {
+		return nil, err
+	}
+
+	if number == 0 {
+		return s.withKept(newest), nil
+	}
+
+	return s.withKeptOf(newest), nil
+}
+
+// numbered is the route of routes, a file's, numbered number, served if
+// it is the route served, or why there is none: formopen.ErrNoSuchRoute beyond the
+// file's routes, formopen.ErrRouteSkipped for one that couldn't be read, see
+// readRoutes, and formopen.ErrAlternate for one withheld, see source.choose.
+func numbered(routes []*loaded, served *loaded, number int) (*loaded, error) {
+	if number == served.RouteNumber {
+		return served, nil
+	}
+
+	for _, r := range routes {
+		switch {
+		case r.RouteNumber != number:
+		case r.withheld:
+			return nil, fmt.Errorf("route %d: %w", number, formopen.ErrAlternate)
+		default:
+			return r, nil
+		}
+	}
+
+	if number <= served.RouteCount {
+		return nil, fmt.Errorf(
+			"route %d of %d: %w",
+			number,
+			served.RouteCount,
+			formopen.ErrRouteSkipped,
+		)
+	}
+
+	noun := "routes"
+	if served.RouteCount == 1 {
+		noun = "route"
+	}
+
+	return nil, fmt.Errorf("route %d: %w, of %d %s", number, formopen.ErrNoSuchRoute,
+		served.RouteCount, noun)
+}
+
+// readNewest is the newest route, or that of the newest file numbered
+// number, 0 for the route handed out, see formRoute, or why there is
+// none, without the names kept, which withKept reads without mu held.
+func (s *Server) readNewest(number int, revision string) (*loaded, error) {
+	s.look()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	served := s.src.route
+
+	switch {
+	case revision != "" && revision != s.src.revision:
+		return nil, formopen.ErrRouteChanged
+	case served != nil && number != 0:
+		return numbered(s.src.routes, served, number)
+	case served != nil:
+		return served, nil
+	case s.src.read.path != "":
+		// A look keeps the file it couldn't load.
+		return nil, fmt.Errorf("%w: %s: %w", ErrUnreadable, filepath.Base(s.src.read.path),
+			s.src.err)
+	case s.src.err != nil && !errors.Is(s.src.err, errNoRoutes):
+		return nil, s.src.err
+	default:
+		return nil, ErrNoRoute
+	}
+}
 
 // minFormRoutes is how many routes of a file the forms can be filled in
 // with it takes for them to be offered, see FormRoutes: of one, it is the
@@ -60,4 +258,14 @@ func formRoutesOf(routes []*loaded, airports []position.Airport) []route.FormRou
 	}
 
 	return out
+}
+
+// formsStopping is why no form opens now, see formopen.Config.Stopping:
+// ErrStopping once the server is told to stop, else nil.
+func (s *Server) formsStopping() error {
+	if s.stopping.Load() {
+		return ErrStopping
+	}
+
+	return nil
 }

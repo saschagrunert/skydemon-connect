@@ -43,6 +43,25 @@ func WriteFile(tb testing.TB, path, text string) {
 	}
 }
 
+// WriteFiles writes files, name to content, into dir, making the
+// folders their names have.
+func WriteFiles(tb testing.TB, dir string, files map[string]string) {
+	tb.Helper()
+
+	for name, body := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(p), dirMode)
+		if err == nil {
+			err = os.WriteFile(p, []byte(body), fileMode)
+		}
+
+		if err != nil {
+			tb.Fatal(err)
+		}
+	}
+}
+
 // WriteFileAt writes text to path, modified at mod.
 func WriteFileAt(tb testing.TB, path, text string, mod time.Time) {
 	tb.Helper()

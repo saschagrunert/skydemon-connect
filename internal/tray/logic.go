@@ -120,7 +120,7 @@ const (
 	restartText  = "Restart MSFS once: it loads SkyDemonConnect's route plugin and EFB " +
 		"app only when it starts."
 	// RoutesProblemTitle heads why the routes don't reach the avionics,
-	// and WarningTitle a warning, see Balloon.
+	// and WarningTitle a warning, see balloon.Balloon.
 	RoutesProblemTitle = "SkyDemon routes not served"
 	WarningTitle       = "SkyDemonConnect warning"
 	// noLogText is shown for Open log when no folder took the log.
@@ -240,8 +240,9 @@ const (
 	// tells what happened only after the click: the menu doesn't fetch.
 	importText = "Import latest SimBrief plan"
 	// lookText looks for a new SimBrief plan at once, as SkyDemonConnect
-	// does by itself every minute, or imports the latest while that is
-	// off; a balloon tells what it found.
+	// does by itself every minute while MSFS runs and every 5 minutes
+	// without it, or imports the latest while that is off; a balloon
+	// tells what it found.
 	lookText = "Check SimBrief now"
 	// msfsPlanText saves the newest route as a flight plan for MSFS's
 	// World Map; greyed out as vatsimText, and it tells what happened only

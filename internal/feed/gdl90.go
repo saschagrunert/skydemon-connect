@@ -225,7 +225,7 @@ func (f *Feed) runGDL90(ctx context.Context) {
 				r := ownReport(own, f.out.Name)
 				msgs = append(msgs, gdl90.OwnshipReport(&r))
 
-				if geo := gdl90.OwnshipGeoAltitude(r.AltFt); geo != nil {
+				if geo := gdl90.OwnshipGeoAltitude(own.AltM / position.FeetToMeters); geo != nil {
 					msgs = append(msgs, geo)
 				}
 
@@ -243,12 +243,14 @@ func (f *Feed) runGDL90(ctx context.Context) {
 	}
 }
 
-// sendGDL90Traffic sends the Traffic Report of every target in traffic to
-// dests.
-func (f *Feed) sendGDL90Traffic(traffic []position.Traffic, dests []netip.AddrPort) {
+// sendGDL90Traffic sends the Traffic Report of every target in traffic,
+// around own, to dests.
+func (f *Feed) sendGDL90Traffic(traffic []position.Traffic, own *position.Sample,
+	dests []netip.AddrPort,
+) {
 	msgs := make([][]byte, len(traffic))
 	for i := range traffic {
-		r := trafficReport(&traffic[i])
+		r := trafficReport(&traffic[i], own)
 		msgs[i] = gdl90.TrafficReport(&r)
 	}
 
@@ -265,11 +267,16 @@ func (f *Feed) sendAll(msgs [][]byte, dests []netip.AddrPort) {
 	}
 }
 
-// ownReport is the Ownship Report of s, called name. The sample has no
-// pressure altitude, so the altitude MSL stands in, as for the traffic,
-// whose altitudes are MSL too. Below position.MinTrackKnots the track is
-// the heading, and says so: also of a sample whose ground speed the feed
-// zeroed, see stateLocked, whose heading is sent then.
+// ownReport is the Ownship Report of s, called name, with its pressure
+// altitude, as the ICD has it, or its altitude MSL where the sim told
+// none, see position.Sample.PressureAltitudeFt: the Ownship Geometric
+// Altitude, sent with it, has the altitude MSL. UNCONFIRMED: that
+// SkyDemon takes a traffic's height relative to the Ownship Report's
+// pressure altitude, as the ICD has it, not to the Geometric Altitude,
+// which would put each target off by the difference. Below
+// position.MinTrackKnots the track is the heading, and says so: also of
+// a sample whose ground speed the feed zeroed, see stateLocked, whose
+// heading is sent then.
 func ownReport(s position.Sample, name string) gdl90.Report {
 	vsFpm := s.VSFpm
 	if !position.Finite(vsFpm) {
@@ -285,7 +292,7 @@ func ownReport(s position.Sample, name string) gdl90.Report {
 		Callsign:  name,
 		Lat:       s.Lat,
 		Lon:       s.Lon,
-		AltFt:     s.AltM / position.FeetToMeters,
+		AltFt:     s.PressureAltitudeFt(),
 		GSKnots:   s.GSKnots,
 		TrackTrue: track,
 		IsHeading: isHeading,
@@ -298,18 +305,19 @@ func ownReport(s position.Sample, name string) gdl90.Report {
 	}
 }
 
-// trafficReport is the Traffic Report of t, its altitude MSL as the own
-// aircraft's, see ownReport, its kind sent as GDL90 numbers it, see
-// position.Category, extrapolated as movedOn tells, see
+// trafficReport is the Traffic Report of t, around own, its altitude a
+// pressure altitude where own's is one, see
+// position.Traffic.PressureAltitudeFt, its kind sent as GDL90 numbers
+// it, see position.Category, extrapolated as movedOn tells, see
 // position.Traffic.Extrapolated, and its track a heading as the sim told
 // it, see position.Traffic.TrackIsHeading: not as movedOn zeroed its
 // ground speed, which keeps the track it moved along.
-func trafficReport(t *position.Traffic) gdl90.Report {
+func trafficReport(t *position.Traffic, own *position.Sample) gdl90.Report {
 	return gdl90.Report{
 		Callsign:     t.Callsign,
 		Lat:          t.Lat,
 		Lon:          t.Lon,
-		AltFt:        t.AltM / position.FeetToMeters,
+		AltFt:        t.PressureAltitudeFt(own),
 		GSKnots:      t.GSKnots,
 		TrackTrue:    t.TrackTrue,
 		IsHeading:    t.TrackIsHeading,

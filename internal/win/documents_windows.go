@@ -13,7 +13,7 @@ var errNoKnownFolder = errors.New("known folder not found")
 
 var (
 	shell32 = syscall.NewLazyDLL("shell32.dll")
-	ole32   = syscall.NewLazyDLL("ole32.dll")
+	ole32   = SystemDLL("ole32.dll")
 
 	procSHGetKnownFolderPath = shell32.NewProc("SHGetKnownFolderPath")
 	procCoTaskMemFree        = ole32.NewProc("CoTaskMemFree")

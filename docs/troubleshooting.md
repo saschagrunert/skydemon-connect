@@ -1,13 +1,9 @@
 # Troubleshooting
 
 **Open log** in the tray menu shows where positions go and what happened
-with MSFS. When you
-[report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
-attach the log it opens, usually `SkyDemonConnect.log`, and
-`SkyDemonConnect.crash.log` if a balloon named it. Each start keeps the
-log before as `SkyDemonConnect.previous.log`, and the one before that as
-`SkyDemonConnect.previous-2.log`: after a restart, attach the one of the
-flight with the problem. See also
+with MSFS; [Log](reference.md#log) says which files to attach when you
+[report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose).
+See also
 [SkyDemon routes](routes.md), and what goes wrong in
 [the G1000](avionics.md#the-g1000) and [TDS GTNXi](avionics.md#the-tds-gtnxi).
 
@@ -63,7 +59,8 @@ flight with the problem. See also
 - **I missed a balloon:** while MSFS runs, the EFB app shows what they
   would tell instead, in a flight, and what it didn't show is a balloon
   once MSFS closes, or, as SkyDemonConnect quits with MSFS, at its next
-  start within 24 hours, see [Tray icon](reference.md#tray-icon).
+  start within 24 hours, see
+  [Balloons and notices](reference.md#balloons-and-notices).
   Windows holds balloons back while a game runs full screen or Do not
   disturb is on. They are in the notification centre then (Windows key +
   N), and **Open log** has what they told. Most reasons why the routes
@@ -247,83 +244,506 @@ copy's icon is in the tray, or it runs in a console window.
 
 The MFD (on the G3000 the GTC, on the G3X Touch its display) shows most
 texts after `SkyDemonConnect: `, with the route's name, e.g. `EDDP-EDAC`;
-the EFB app shows its own on its page.
+the EFB app shows its own on its page. Each text below is followed by
+what to do.
 
-| Text                                                                                                                                                                                                                                                                                                                                    | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EDDP-EDAC loaded`                                                                                                                                                                                                                                                                                                                      | nothing: the flight plan is the route                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `EDDP-EDAC loaded; 2 points not found yet, retrying`                                                                                                                                                                                                                                                                                    | nothing: MSFS still loads its data; at the route's start it loads the route once more when they are found                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `EDDP-EDAC loaded without 3 altitudes`                                                                                                                                                                                                                                                                                                  | check the flight plan: those points or altitudes are missing, e.g. a descent before the last climb, which VNAV doesn't fly, see [Altitudes](routes.md#altitudes)                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, NAV` (EFB: `Cockpit set 14:32Z: …`, with all it set, the fuel and payload as `fuel and payload`)                                                                                                                                                                                    | nothing: change what you want, see [The cockpit set-up](cockpit-setup.md); the EFB app's status line, tapped, lists all it set and what not, and why. The QNH is MSFS's sea-level pressure rounded down, in whole hPa, or in 0.01 inHg at a field that gives it so, e.g. `QNH 29.92`                                                                                                                                                                                                                                                                                                        |
-| `Cockpit set: ALT 5500, HDG 075; not taken: COM1, ADF`, `Cockpit set-up not taken: …` (EFB: `Cockpit set 14:32Z: …`, `Cockpit set-up 14:32Z: not taken: …`)                                                                                                                                                                             | set those yourself, after those seconds: they were unchanged 2 seconds later, as this aircraft doesn't take MSFS's standard event for them, or changed, or it put back its own over them, and each was set again, once, 10 or 60 seconds later, still not taken, e.g. a TDS GTN starting, which the EFB app's status line, tapped, says, e.g. `COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own`; `LOAD` is the fuel and payload, which an aircraft with its own tablet for them may keep                                                |
-| `Cockpit set: …; not taken: ALT` (EFB: `Autopilot altitude 5,000 ft not taken by this aircraft`)                                                                                                                                                                                                                                        | set the autopilot's altitude yourself: an autopilot that takes MSFS's event as a step stopped short of it, e.g. after 2 steps in a row that didn't move it, or the avionics' altitude select stayed uninitialised, so that the PFD shows no altitude selected; the log says which, see [The autopilot's altitude](cockpit-setup.md#when-the-altitude-isnt-set)                                                                                                                                                                                                                              |
-| `Cockpit set: …; not taken: QNH` (EFB: `Altimeter QNH 1018 hPa not taken by this aircraft (the altimeter is on STD)`)                                                                                                                                                                                                                   | push the BARO knob to leave STD: the altimeter stayed on STD, e.g. a G3000's, which keeps the QNH told as its preselected setting, see [An altimeter on STD](cockpit-setup.md#an-altimeter-on-std)                                                                                                                                                                                                                                                                                                                                                                                          |
-| `Cockpit set again: ALT FL110` (EFB: `Cockpit set again 14:40Z (changed in SkyDemon): …`)                                                                                                                                                                                                                                               | nothing: the route, saved again in SkyDemon at its start before the flight, changed what the set-up had set, which it set again; a value you changed since stays, its line says so, see [Saved again in SkyDemon](cockpit-setup.md#saved-again-in-skydemon)                                                                                                                                                                                                                                                                                                                                 |
-| `Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012` (EFB: `Arrival EDDP: COM1 standby Approach 120.855, …`, also as a notification)                                                                                                                                                                                                | nothing: in flight, 30 NM before the destination, its frequencies went on the COM radios' standby, its QNH told, not set: flip-flop when it is time; `TUNED APP 120.855` (EFB: `Approach 120.855 on COM1 already`) is one you tuned already, left as it is; with `; not taken: COM2 STBY` (EFB: `… not taken by this aircraft`, amber, but in grey for a route plugin's whose set-up did nothing at the start), set that one yourself; see [Arrival presets](cockpit-setup.md#arrival-presets)                                                                                              |
-| `Cockpit set-up waits for the avionics' power` (EFB, in grey), with `Power: …` below it                                                                                                                                                                                                                                                 | the avionics have no power yet as MSFS tells it: turn on the battery and the avionics; `Power: …` says what MSFS's power signals say, also in the log, and after 30 seconds `Power after 30 s: …` as MSFS has them: an aircraft whose own electrical system tells none of them, e.g. without `ELECTRICAL AVIONICS BUS VOLTAGE`, isn't set up, so set it yourself, and please report it with the log                                                                                                                                                                                         |
-| `Cockpit set-up waits for the avionics' power to last` (EFB, in grey)                                                                                                                                                                                                                                                                   | they have power: it sets up once that lasted 5 seconds, as the radios may restore frequencies of their own as they boot                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `Cockpit set-up started: the avionics' power lasted, setting up` (EFB, in grey)                                                                                                                                                                                                                                                         | it sets the values and reads them back 2 seconds later, then says what it set; where the route's lookup found no airport at its start, it first looks for it again, for up to 20 seconds                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `Cockpit not set up: …` (EFB, in grey), `Not loaded by the cockpit set-up: …`                                                                                                                                                                                                                                                           | why, e.g. `it is off`, `not at the route's start`, `taxiing`, `after the landing, until on blocks with the engine stopped`, `it starts where the aircraft took off` or `the aircraft has flown`: it sets up once that ends, but not once flown, until a [turnaround](cockpit-setup.md#a-turnaround), nor for a route from where the leg flown began but with a tap, and only a route sent by itself at its start or with a tap on **Send to avionics** or **Send again**; see [When it sets up](cockpit-setup.md#when-it-sets-up), and the log's `route: the EFB's cockpit set-up: …` lines |
-| `Cockpit not set up: no airport where the aircraft stands` (EFB, in grey)                                                                                                                                                                                                                                                               | no route counts for the flight, and MSFS has no airport within 5 NM of the aircraft: nothing is set up, see [the cockpit set-up without a route](cockpit-setup.md#without-a-route)                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `Cockpit set: QNH 1018, COM DEL/ATIS` (EFB: `Cockpit set 14:32Z: …`, and, tapped, `For EDDS, without a route: …` first in its list, as in the log)                                                                                                                                                                                      | no route counts for the flight: the cockpit set-up set up the airport where the aircraft stands alone, see [the cockpit set-up without a route](cockpit-setup.md#without-a-route)                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `Cockpit not set up anew: …` (EFB, a notification)                                                                                                                                                                                                                                                                                      | a tap on **Send to avionics** or **Send again** sent the route, but didn't set up anew, for the reason given, e.g. `taxiing` as tapped, or `the aircraft has flown` while it waited for the avionics' power: what was set up stays; before the aircraft has flown, tap again stopped at the route's start to set up anew, after it only the next flight or turnaround sets up. A tap in flight, or away from the route's start after a set-up, only sends the route, and, as with the set-up turned off, only the log says why, unless it gives up a tap's set-up still waiting             |
-| `Cockpit set-up forgot EDSB-EDDS: …` (EFB, in grey), `Not loaded by the cockpit set-up: it forgot …`                                                                                                                                                                                                                                    | why the route waiting no longer does: with `another route came`, `SkyDemonConnect answered without a route` or `SkyDemonConnect isn't answering`, it waits again once it is the newest route again, in that flight, before the aircraft has flown; with `the flight was left`, the next flight sends the route again at its start, which sets up then; with `the G1000 loads the routes`, the G1000's own set-up does it                                                                                                                                                                    |
-| `Cockpit set-up aborted: the flight was left before it read back` (EFB, in grey)                                                                                                                                                                                                                                                        | MSFS left the flight, or said so for a moment, as it set up: what it set stays, unread; with `it set nothing, so it tries again`, it sets up again in that flight                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `No route for this flight: EDDP-EDAC starts 42 NM away`                                                                                                                                                                                                                                                                                 | the newest route, saved before the flight, starts elsewhere as the flight starts on the ground: it isn't loaded, and the cockpit set-up sets up the airport where the aircraft stands; save the route again in SkyDemon, even unchanged, to load it, see [A flight without a route](efb.md#a-flight-without-a-route)                                                                                                                                                                                                                                                                        |
-| `EDDP-EDAC saved before flight, 42 NM away: save again`                                                                                                                                                                                                                                                                                 | save the route again in SkyDemon, even unchanged: it is then offered, see [Saved before the flight](routes.md#saved-before-the-flight)                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `EDDP-EDAC: you left its start, save it again`                                                                                                                                                                                                                                                                                          | save the route again in SkyDemon                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `EDDP-EDAC not loaded (G1000 refused it), trying again`                                                                                                                                                                                                                                                                                 | nothing: it tries once more by itself                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `EDDP-EDAC not loaded (…): save it again`                                                                                                                                                                                                                                                                                               | save the route again in SkyDemon, or tap **Send to avionics** in the EFB app                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `EDDP-EDAC not offered (…)`                                                                                                                                                                                                                                                                                                             | nothing: the avionics or MSFS failed; it is offered again a few seconds later                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `SkyDemonConnect is back: SkyDemon routes load again`                                                                                                                                                                                                                                                                                   | nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `EDDP-EDAC has too many points for the G1000`                                                                                                                                                                                                                                                                                           | make the route shorter in SkyDemon, e.g. split it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`                                                                                                                                                                                                                                                                   | start SkyDemonConnect, and tick **Start with MSFS** in its tray's **Settings…**, so that MSFS starts it from then on                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `SkyDemonConnect answers with an error: see SkyDemonConnect.log`                                                                                                                                                                                                                                                                        | see **Open log**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `Another program or an older SkyDemonConnect answers: routes not taken`                                                                                                                                                                                                                                                                 | update or quit that copy, e.g. another Windows user's, or restart MSFS after an update, see [Plugin updates](routes.md#plugin-updates-and-turning-routes-off); shown while the cockpit set-up waits, update SkyDemonConnect: older plugins failed their check of its answers once the set-up's text had an apostrophe                                                                                                                                                                                                                                                                       |
-| `SkyDemon's routes are still being read`                                                                                                                                                                                                                                                                                                | SkyDemonConnect still reads SkyDemon's routes, e.g. a file OneDrive still downloads: wait. Nothing of [a flight without a route](efb.md#a-flight-without-a-route) is decided meanwhile, nor while SkyDemonConnect can't read the routes, e.g. as the Routes folder isn't found                                                                                                                                                                                                                                                                                                              |
-| `SkyDemon routes are off: tick them in its tray's Settings`                                                                                                                                                                                                                                                                             | tick **SkyDemon routes** in the tray's **Settings…**, then restart SkyDemonConnect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `SkyDemon routes are off: it was started with -no-route, which turns them off whatever its Settings say`                                                                                                                                                                                                                                | start SkyDemonConnect without `-no-route` (see the shortcut or the command that starts it)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `no Documents folder, which holds SkyDemon's Routes folder: set the Routes folder in its tray's Settings`                                                                                                                                                                                                                               | Windows doesn't tell SkyDemonConnect where your Documents folder is: set **Routes folder** in the tray's **Settings…** (or `-routes`)                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `SkyDemon's Routes folder not found`                                                                                                                                                                                                                                                                                                    | the folder set in **Routes folder** in **Settings…** (or `-routes`) isn't there: correct it, or leave it empty for SkyDemon's own                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `SkyDemon's Routes folder can't be read: see the log`                                                                                                                                                                                                                                                                                   | see **Open log**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `the route saved last can't be read: see the log`                                                                                                                                                                                                                                                                                       | see **Open log**, and save the route again in SkyDemon                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `SkyDemonConnect's route can't be read`                                                                                                                                                                                                                                                                                                 | see **Open log**, and please report it with the log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `SkyDemonConnect was updated: restart MSFS to update its plugin` (EFB: `… its EFB app as well`)                                                                                                                                                                                                                                         | restart MSFS                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `SkyDemonConnect was updated: quit MSFS to update its plugin` (EFB: `… its EFB app as well`)                                                                                                                                                                                                                                            | quit MSFS: the plugin is updated as it closes, and runs from its next start on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `SkyDemonConnect was updated: see its tray menu to update its plugin` (EFB: `… its EFB app as well`)                                                                                                                                                                                                                                    | the tray menu says `MSFS plugin not updated: others may change Community`, or `MSFS plugin not checked: others may move a folder above it`, and its balloon what to do: start SkyDemonConnect once yourself, not as administrator, with MSFS closed, or remove other users' Modify and Full control on the Community folder, or the folder the log names                                                                                                                                                                                                                                    |
-| `No SkyDemon route on this PC yet: save one in SkyDemon on the PC` (EFB)                                                                                                                                                                                                                                                                | save a route in SkyDemon on this PC                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `Flight started: asking SkyDemonConnect for the route` (EFB)                                                                                                                                                                                                                                                                            | nothing: it answers within about 15 seconds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan` (EFB)                                                                                                                                                                                                                                 | tap **Send to avionics**, or keep the flight plan                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away` (EFB)                                                                                                                                                                                                                                                             | the newest route, saved before the flight, starts elsewhere as the flight starts on the ground: the pilot log, the fuel and payload and the weather go without it, and the cockpit set-up sets up the airport where the aircraft stands; tap **Send to avionics**, or save the route again in SkyDemon, to fly it, see [A flight without a route](efb.md#a-flight-without-a-route)                                                                                                                                                                                                          |
-| `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg` (EFB)                                                                                                                                                                                                                                                                              | no route counts for the flight: the fuel and payload line shows what the aircraft holds, without SkyDemon's plan, see [A flight without a route](efb.md#a-flight-without-a-route)                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `EDDS (no route)`, `EDDS → EDMA (no route)`, `EDDS → no airport (no route)` (EFB, the pilot log)                                                                                                                                                                                                                                        | no route counts for the flight: the flight is named by the airport where the aircraft stood and the one it landed at, `no airport` for none within 5 NM. After a move on the ground, and in a turnaround after a flight without a route, it is named anew at once; in a turnaround after a route flown, from the next takeoff on, as the route flown stays shown until then. See [A flight without a route](efb.md#a-flight-without-a-route)                                                                                                                                                |
-| `Not sent: it starts 42 NM away` (EFB)                                                                                                                                                                                                                                                                                                  | tap **Send to avionics**, or save the route again in SkyDemon                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `Not sent: you left its start`, `Not sent: you have flown since` (EFB)                                                                                                                                                                                                                                                                  | tap **Send to avionics**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `Sending to the avionics…` (EFB)                                                                                                                                                                                                                                                                                                        | nothing: the route is being looked up in the sim and sent, which may take a minute; **Send to avionics** doesn't send it a second time                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `Handed to the avionics at 14:05Z` (EFB)                                                                                                                                                                                                                                                                                                | check the flight plan: MSFS took the route for the avionics, which load it if they take routes from the EFB                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `Not sent (…)` (EFB)                                                                                                                                                                                                                                                                                                                    | the reason in brackets says why; tap **Send to avionics** once it is fixed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `Not created (…)`, `Not loaded (…)` (EFB)                                                                                                                                                                                                                                                                                               | the reason in brackets says why, e.g. `the aircraft can't be read`; SkyDemonConnect's side is in **Open log**                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `Importing your latest SimBrief plan on the PC…` (EFB)                                                                                                                                                                                                                                                                                  | nothing: SimBrief is asked and the route saved, within a minute; the card then says what the tray's box would, see [Importing from SimBrief](simbrief.md#importing-from-simbrief)                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `Check it is the plan you want: …`, before `Saved SimBrief's plan …` (EFB and the tray's box)                                                                                                                                                                                                                                           | the plan is saved, but check it is the one you mean to fly: it is over 12 hours old and not planned ahead, or departs elsewhere than where the aircraft stands, see [Checking it is the right plan](simbrief.md#checking-it-is-the-right-plan)                                                                                                                                                                                                                                                                                                                                              |
-| `… The route has SkyDemon's …: pick yours in SkyDemon if it isn't.` (EFB and the tray's box)                                                                                                                                                                                                                                            | check the route's aircraft: several of SkyDemon's aircraft with SimBrief's registration are of the plan's type, so it took the first, or none is, so it took the one of its model or the first, or, of none with it, the only one of the plan's type; pick yours in SkyDemon and save the route there, see [Importing from SimBrief](simbrief.md#importing-from-simbrief)                                                                                                                                                                                                                   |
-| `New in SimBrief: Saved SimBrief's plan …` (EFB), or the balloon `SimBrief plan imported`                                                                                                                                                                                                                                               | nothing: SkyDemonConnect imported a plan you generated in SimBrief by itself, see [New plans by themselves](simbrief.md#new-plans-by-themselves); **Import new SimBrief plans** in **Settings…** turns it off                                                                                                                                                                                                                                                                                                                                                                               |
-| `SimBrief's plan …, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.` (EFB, the balloon `SimBrief plan left in SimBrief`, or **Check SimBrief now**)                                                                                                                         | nothing: the plan you generated from SimBrief's page that **Plan in SimBrief** opened stays in SimBrief, e.g. for BeyondATC, and your route stays the one the avionics and the EFB app get, see [New plans by themselves](simbrief.md#new-plans-by-themselves); to fly SimBrief's plan instead, use **Import latest SimBrief plan**                                                                                                                                                                                                                                                         |
-| `Not imported (…)` (EFB)                                                                                                                                                                                                                                                                                                                | the reason in brackets says why, e.g. `SkyDemonConnect didn't answer`; SkyDemonConnect's own reasons, e.g. that no SimBrief user is set up, are the tray's, without brackets                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `SimBrief, route 2: not opened (route 2: SimBrief's alternate, as imported: never planned by itself)` (EFB), `No plan for SimBrief: route 2: …` (the tray's box)                                                                                                                                                                        | nothing: SimBrief's alternate as imported is never planned, nor handed out, by itself, see [Importing from SimBrief](simbrief.md#importing-from-simbrief); the app and the tray don't offer it, so the file changed since                                                                                                                                                                                                                                                                                                                                                                   |
-| `VATSIM, route 3: not opened (route 3: not in the file saved last, of 2 routes)`, `… (route 2 of 3: can't be read: see the log)` (EFB), `No flight plan for VATSIM: route 3: …` (the tray's box)                                                                                                                                        | the file was saved anew with fewer routes since, or with one that can't be read, e.g. without points, see [Routes with several landings](routes.md#routes-with-several-landings): pick one it has, or save it again in SkyDemon                                                                                                                                                                                                                                                                                                                                                             |
-| `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?` (EFB and the tray's box)                                                                                                                                                  | answer: **Replace with SimBrief's plan** (**Yes**) saves SimBrief's plan anew, its fuel and payload too; **Keep mine** (**No**) keeps your route; see [New plans by themselves](simbrief.md#new-plans-by-themselves)                                                                                                                                                                                                                                                                                                                                                                        |
-| `Replacing it with SimBrief's plan on the PC…` or `Keeping yours…` (EFB)                                                                                                                                                                                                                                                                | nothing: SkyDemonConnect takes your answer; the card then says what it did                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `Not answered in time: yours is kept.` (EFB)                                                                                                                                                                                                                                                                                            | the question went after about 2 minutes without an answer, and your route stays: tap **Import latest SimBrief plan** to be asked again                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `The question is no longer open, so nothing is replaced: import again.` (EFB and the tray's box)                                                                                                                                                                                                                                        | the question was answered already, asked anew, or a newer plan was imported meanwhile: tap or click **Import latest SimBrief plan** again                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `Your latest SimBrief plan is being imported, so nothing is replaced: import again once it is done.` (the tray's box)                                                                                                                                                                                                                   | you clicked **Yes** while another import ran, e.g. the EFB app's: yours is kept; click **Import latest SimBrief plan** again once it is done                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `Not answered (…)` (EFB)                                                                                                                                                                                                                                                                                                                | the reason in brackets says why the answer didn't reach SkyDemonConnect, e.g. `SkyDemonConnect didn't answer`; tap **Import latest SimBrief plan** to be asked again                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `… Your changed route is kept as SimBrief (your changes).flightplan.` (EFB, the balloon or the tray's box)                                                                                                                                                                                                                              | nothing: a newer plan replaced the route you changed in SkyDemon, kept in that file, numbered where one of yours has the name; open it in SkyDemon to fly yours, see [New plans by themselves](simbrief.md#new-plans-by-themselves)                                                                                                                                                                                                                                                                                                                                                         |
-| `Couldn't keep your changes…`, e.g. in the balloon `SimBrief plan not imported`                                                                                                                                                                                                                                                         | SkyDemonConnect couldn't copy the route you changed before replacing it, so it saved nothing: allow it where Controlled folder access blocks it, see [Windows warnings](install.md#windows-warnings); it tries again, see [New plans by themselves](simbrief.md#new-plans-by-themselves)                                                                                                                                                                                                                                                                                                    |
-| The balloon `SimBrief plan not imported`, `Couldn't save the plan to SkyDemon's Routes folder: …`                                                                                                                                                                                                                                       | SkyDemonConnect found a new plan but couldn't write it, e.g. as Controlled folder access blocks it: allow it, see [Windows warnings](install.md#windows-warnings); it tries again, waiting longer each time, see [New plans by themselves](simbrief.md#new-plans-by-themselves)                                                                                                                                                                                                                                                                                                             |
-| The balloon `SimBrief plans not imported`                                                                                                                                                                                                                                                                                               | SimBrief doesn't know your SimBrief user, or refused it, as the text says: check the username or pilot ID in **Settings…**; no plan is imported by itself until a request gets through; or `simbrief-seen.json` can't be read, e.g. as another program has it open: it tries again by itself, and the log says why                                                                                                                                                                                                                                                                          |
-| `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`, `… payload 160 kg, SkyDemon plans 240 kg` (EFB)                                                                                                                                                                                                            | check the fuel and payload before takeoff: tap **Load fuel and payload**, or change the route's in SkyDemon; see [Before takeoff](efb.md#before-takeoff)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `Cockpit set-up is off`, `Not loaded by the cockpit set-up`, `Fuel and payload not loaded: …`, `Fuel and payload only partly loaded: …`, `Fuel not loaded: its unit unknown, …`, `The cockpit set-up loads them at the route's start (5.6 NM away)`, `The G1000 loads them at the route's start` (EFB, above **Load fuel and payload**) | tap **Load fuel and payload** for SkyDemon's fuel and payload, or keep the aircraft's, or let the cockpit set-up load them at the route's start; see [Fuel and payload](efb.md#fuel-and-payload)                                                                                                                                                                                                                                                                                                                                                                                            |
-| `Not changed (…)` (EFB, the cockpit set-up's switch)                                                                                                                                                                                                                                                                                    | the reason in brackets says why, e.g. that `%LOCALAPPDATA%\SkyDemonConnect` can't be written; the switch stays as it was                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+- `EDDP-EDAC loaded`
+
+  Nothing: the flight plan is the route.
+
+- `EDDP-EDAC loaded; 2 points not found yet, retrying`
+
+  Nothing: MSFS still loads its data; at the route's start it loads the
+  route once more when they are found.
+
+- `EDDP-EDAC loaded without 3 altitudes`
+
+  Check the flight plan: those points or altitudes are missing, e.g. a
+  descent before the last climb, which VNAV doesn't fly, see
+  [Altitudes](routes.md#altitudes).
+
+- `Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, NAV` (EFB:
+  `Cockpit set 14:32Z: …`, with all it set, the fuel and payload as
+  `fuel and payload`)
+
+  Nothing: change what you want, see
+  [The cockpit set-up](cockpit-setup.md); the EFB app's status line,
+  tapped, lists all it set and what not, and why. The QNH is MSFS's
+  sea-level pressure rounded down, in whole hPa, or in 0.01 inHg at a
+  field that gives it so, e.g. `QNH 29.92`.
+
+- `Cockpit set: ALT 5500, HDG 075; not taken: COM1, ADF`,
+  `Cockpit set-up not taken: …` (EFB: `Cockpit set 14:32Z: …`,
+  `Cockpit set-up 14:32Z: not taken: …`)
+
+  Set those yourself, after those seconds: they were unchanged 2 seconds
+  later, as this aircraft doesn't take MSFS's standard event for them, or
+  changed, or it put back its own over them, and each was set again, once,
+  10 or 60 seconds later, still not taken, e.g. a TDS GTN starting, which
+  the EFB app's status line, tapped, says, e.g.
+  `COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own`;
+  `LOAD` is the fuel and payload, which an aircraft with its own tablet
+  for them may keep.
+
+- `Cockpit set: …; not taken: ALT` (EFB:
+  `Autopilot altitude 5,000 ft not taken by this aircraft`)
+
+  Set the autopilot's altitude yourself: an autopilot that takes MSFS's
+  event as a step stopped short of it, e.g. after 2 steps in a row that
+  didn't move it, or the avionics' altitude select stayed uninitialised,
+  so that the PFD shows no altitude selected; the log says which, see
+  [The autopilot's altitude](cockpit-setup.md#when-the-altitude-isnt-set).
+
+- `Cockpit set: …; not taken: QNH` (EFB:
+  `Altimeter QNH 1018 hPa not taken by this aircraft (the altimeter is on STD)`)
+
+  Push the BARO knob to leave STD: the altimeter stayed on STD, e.g. a
+  G3000's, which keeps the QNH told as its preselected setting, see
+  [An altimeter on STD](cockpit-setup.md#an-altimeter-on-std).
+
+- `Cockpit set again: ALT FL110` (EFB:
+  `Cockpit set again 14:40Z (changed in SkyDemon): …`)
+
+  Nothing: the route, saved again in SkyDemon at its start before the
+  flight, changed what the set-up had set, which it set again; a value you
+  changed since stays, its line says so, see
+  [Saved again in SkyDemon](cockpit-setup.md#saved-again-in-skydemon).
+
+- `Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012` (EFB:
+  `Arrival EDDP: COM1 standby Approach 120.855, …`, also as a
+  notification)
+
+  Nothing: in flight, 30 NM before the destination, its frequencies went
+  on the COM radios' standby, its QNH told, not set: flip-flop when it is
+  time; `TUNED APP 120.855` (EFB: `Approach 120.855 on COM1 already`) is
+  one you tuned already, left as it is; with `; not taken: COM2 STBY`
+  (EFB: `… not taken by this aircraft`, amber, but in grey for a route
+  plugin's whose set-up did nothing at the start), set that one yourself;
+  see [Arrival presets](cockpit-setup.md#arrival-presets).
+
+- `Cockpit set-up waits for the avionics' power` (EFB, in grey), with
+  `Power: …` below it
+
+  The avionics have no power yet as MSFS tells it: turn on the battery and
+  the avionics; `Power: …` says what MSFS's power signals say, also in the
+  log, and after 30 seconds `Power after 30 s: …` as MSFS has them: an
+  aircraft whose own electrical system tells none of them, e.g. without
+  `ELECTRICAL AVIONICS BUS VOLTAGE`, isn't set up, so set it yourself, and
+  please report it with the log.
+
+- `Cockpit set-up waits for the avionics' power to last` (EFB, in grey)
+
+  They have power: it sets up once that lasted 5 seconds, as the radios
+  may restore frequencies of their own as they boot.
+
+- `Cockpit set-up started: the avionics' power lasted, setting up` (EFB,
+  in grey)
+
+  It sets the values and reads them back 2 seconds later, then says what
+  it set; where the route's lookup found no airport at its start, it first
+  looks for it again, for up to 20 seconds.
+
+- `Cockpit not set up: …` (EFB, in grey),
+  `Not loaded by the cockpit set-up: …`
+
+  Why, e.g. `it is off`, `not at the route's start`, `taxiing`,
+  `after the landing, until on blocks with the engine stopped`,
+  `it starts where the aircraft took off` or `the aircraft has flown`: it
+  sets up once that ends, but not once flown, until a
+  [turnaround](cockpit-setup.md#a-turnaround), nor for a route from where
+  the leg flown began but with a tap, and only a route sent by itself at
+  its start or with a tap on **Send to avionics** or **Send again**; see
+  [When it sets up](cockpit-setup.md#when-it-sets-up), and the log's
+  `route: the EFB's cockpit set-up: …` lines.
+
+- `Cockpit not set up: no airport where the aircraft stands` (EFB, in
+  grey)
+
+  No route counts for the flight, and MSFS has no airport within 5 NM of
+  the aircraft: nothing is set up, see
+  [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
+
+- `Cockpit set: QNH 1018, COM DEL/ATIS` (EFB: `Cockpit set 14:32Z: …`,
+  and, tapped, `For EDDS, without a route: …` first in its list, as in the
+  log)
+
+  No route counts for the flight: the cockpit set-up set up the airport
+  where the aircraft stands alone, see
+  [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
+
+- `Cockpit not set up anew: …` (EFB, a notification)
+
+  A tap on **Send to avionics** or **Send again** sent the route, but
+  didn't set up anew, for the reason given, e.g. `taxiing` as tapped, or
+  `the aircraft has flown` while it waited for the avionics' power: what
+  was set up stays; before the aircraft has flown, tap again stopped at
+  the route's start to set up anew, after it only the next flight or
+  turnaround sets up. A tap in flight, or away from the route's start
+  after a set-up, only sends the route, and, as with the set-up turned
+  off, only the log says why, unless it gives up a tap's set-up still
+  waiting.
+
+- `Cockpit set-up forgot EDSB-EDDS: …` (EFB, in grey),
+  `Not loaded by the cockpit set-up: it forgot …`
+
+  Why the route waiting no longer does: with `another route came`,
+  `SkyDemonConnect answered without a route` or
+  `SkyDemonConnect isn't answering`, it waits again once it is the newest
+  route again, in that flight, before the aircraft has flown; with
+  `the flight was left`, the next flight sends the route again at its
+  start, which sets up then; with `the G1000 loads the routes`, the
+  G1000's own set-up does it.
+
+- `Cockpit set-up aborted: the flight was left before it read back` (EFB,
+  in grey)
+
+  MSFS left the flight, or said so for a moment, as it set up: what it set
+  stays, unread; with `it set nothing, so it tries again`, it sets up
+  again in that flight.
+
+- `No route for this flight: EDDP-EDAC starts 42 NM away`
+
+  The newest route, saved before the flight, starts elsewhere as the
+  flight starts on the ground: it isn't loaded, and the cockpit set-up
+  sets up the airport where the aircraft stands; save the route again in
+  SkyDemon, even unchanged, to load it, see
+  [A flight without a route](efb.md#a-flight-without-a-route).
+
+- `EDDP-EDAC saved before flight, 42 NM away: save again`
+
+  Save the route again in SkyDemon, even unchanged: it is then offered,
+  see [Saved before the flight](routes.md#saved-before-the-flight).
+
+- `EDDP-EDAC: you left its start, save it again`
+
+  Save the route again in SkyDemon.
+
+- `EDDP-EDAC not loaded (G1000 refused it), trying again`
+
+  Nothing: it tries once more by itself.
+
+- `EDDP-EDAC not loaded (…): save it again`
+
+  Save the route again in SkyDemon, or tap **Send to avionics** in the EFB
+  app.
+
+- `EDDP-EDAC not offered (…)`
+
+  Nothing: the avionics or MSFS failed; it is offered again a few seconds
+  later.
+
+- `SkyDemonConnect is back: SkyDemon routes load again`
+
+  Nothing.
+
+- `EDDP-EDAC has too many points for the G1000`
+
+  Make the route shorter in SkyDemon, e.g. split it.
+
+- `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`
+
+  Start SkyDemonConnect, and tick **Start with MSFS** in its tray's
+  **Settings…**, so that MSFS starts it from then on.
+
+- `SkyDemonConnect answers with an error: see SkyDemonConnect.log`
+
+  See **Open log**.
+
+- `Another program or an older SkyDemonConnect answers: routes not taken`
+
+  Update or quit that copy, e.g. another Windows user's, or restart MSFS
+  after an update, see
+  [Plugin updates](routes.md#plugin-updates-and-turning-routes-off); shown
+  while the cockpit set-up waits, update SkyDemonConnect: older plugins
+  failed their check of its answers once the set-up's text had an
+  apostrophe.
+
+- `SkyDemon's routes are still being read`
+
+  SkyDemonConnect still reads SkyDemon's routes, e.g. a file OneDrive
+  still downloads: wait. Nothing of
+  [a flight without a route](efb.md#a-flight-without-a-route) is decided
+  meanwhile, nor while SkyDemonConnect can't read the routes, e.g. as the
+  Routes folder isn't found.
+
+- `SkyDemon routes are off: tick them in its tray's Settings`
+
+  Tick **SkyDemon routes** in the tray's **Settings…**, then restart
+  SkyDemonConnect.
+
+- `SkyDemon routes are off: it was started with -no-route, which turns them off whatever its Settings say`
+
+  Start SkyDemonConnect without `-no-route` (see the shortcut or the
+  command that starts it).
+
+- `no Documents folder, which holds SkyDemon's Routes folder: set the Routes folder in its tray's Settings`
+
+  Windows doesn't tell SkyDemonConnect where your Documents folder is: set
+  **Routes folder** in the tray's **Settings…** (or `-routes`).
+
+- `SkyDemon's Routes folder not found`
+
+  The folder set in **Routes folder** in **Settings…** (or `-routes`)
+  isn't there: correct it, or leave it empty for SkyDemon's own.
+
+- `SkyDemon's Routes folder can't be read: see the log`
+
+  See **Open log**.
+
+- `the route saved last can't be read: see the log`
+
+  See **Open log**, and save the route again in SkyDemon.
+
+- `SkyDemonConnect's route can't be read`
+
+  See **Open log**, and please report it with the log.
+
+- `SkyDemonConnect was updated: restart MSFS to update its plugin` (EFB:
+  `… its EFB app as well`)
+
+  Restart MSFS.
+
+- `SkyDemonConnect was updated: quit MSFS to update its plugin` (EFB:
+  `… its EFB app as well`)
+
+  Quit MSFS: the plugin is updated as it closes, and runs from its next
+  start on.
+
+- `SkyDemonConnect was updated: see its tray menu to update its plugin`
+  (EFB: `… its EFB app as well`)
+
+  The tray menu says
+  `MSFS plugin not updated: others may change Community`, or
+  `MSFS plugin not checked: others may move a folder above it`, and its
+  balloon what to do: start SkyDemonConnect once yourself, not as
+  administrator, with MSFS closed, or remove other users' Modify and Full
+  control on the Community folder, or the folder the log names.
+
+- `No SkyDemon route on this PC yet: save one in SkyDemon on the PC` (EFB)
+
+  Save a route in SkyDemon on this PC.
+
+- `Flight started: asking SkyDemonConnect for the route` (EFB)
+
+  Nothing: it answers within about 15 seconds.
+
+- `Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan`
+  (EFB)
+
+  Tap **Send to avionics**, or keep the flight plan.
+
+- `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`
+  (EFB)
+
+  The newest route, saved before the flight, starts elsewhere as the
+  flight starts on the ground: the pilot log, the fuel and payload and the
+  weather go without it, and the cockpit set-up sets up the airport where
+  the aircraft stands; tap **Send to avionics**, or save the route again
+  in SkyDemon, to fly it, see
+  [A flight without a route](efb.md#a-flight-without-a-route).
+
+- `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg` (EFB)
+
+  No route counts for the flight: the fuel and payload line shows what the
+  aircraft holds, without SkyDemon's plan, see
+  [A flight without a route](efb.md#a-flight-without-a-route).
+
+- `EDDS (no route)`, `EDDS → EDMA (no route)`,
+  `EDDS → no airport (no route)` (EFB, the pilot log)
+
+  No route counts for the flight: the flight is named by the airport where
+  the aircraft stood and the one it landed at, `no airport` for none
+  within 5 NM. After a move on the ground, and in a turnaround after a
+  flight without a route, it is named anew at once; in a turnaround after
+  a route flown, from the next takeoff on, as the route flown stays shown
+  until then. See
+  [A flight without a route](efb.md#a-flight-without-a-route).
+
+- `Not sent: it starts 42 NM away` (EFB)
+
+  Tap **Send to avionics**, or save the route again in SkyDemon.
+
+- `Not sent: you left its start`, `Not sent: you have flown since` (EFB)
+
+  Tap **Send to avionics**.
+
+- `Sending to the avionics…` (EFB)
+
+  Nothing: the route is being looked up in the sim and sent, which may
+  take a minute; **Send to avionics** doesn't send it a second time.
+
+- `Handed to the avionics at 14:05Z` (EFB)
+
+  Check the flight plan: MSFS took the route for the avionics, which load
+  it if they take routes from the EFB.
+
+- `Not sent (…)` (EFB)
+
+  The reason in brackets says why; tap **Send to avionics** once it is
+  fixed.
+
+- `Not created (…)`, `Not loaded (…)` (EFB)
+
+  The reason in brackets says why, e.g. `the aircraft can't be read`;
+  SkyDemonConnect's side is in **Open log**.
+
+- `Importing your latest SimBrief plan on the PC…` (EFB)
+
+  Nothing: SimBrief is asked and the route saved, within a minute; the
+  card then says what the tray's box would, see
+  [Importing from SimBrief](simbrief.md#importing-from-simbrief).
+
+- `Check it is the plan you want: …`, before `Saved SimBrief's plan …`
+  (EFB and the tray's box)
+
+  The plan is saved, but check it is the one you mean to fly: it is over
+  12 hours old and not planned ahead, or departs elsewhere than where the
+  aircraft stands, see
+  [Checking it is the right plan](simbrief.md#checking-it-is-the-right-plan).
+
+- `… The route has SkyDemon's …: pick yours in SkyDemon if it isn't.` (EFB
+  and the tray's box)
+
+  Check the route's aircraft: several of SkyDemon's aircraft with
+  SimBrief's registration are of the plan's type, so it took the first, or
+  none is, so it took the one of its model or the first, or, of none with
+  it, the only one of the plan's type; pick yours in SkyDemon and save the
+  route there, see
+  [Importing from SimBrief](simbrief.md#importing-from-simbrief).
+
+- `New in SimBrief: Saved SimBrief's plan …` (EFB), or the balloon
+  `SimBrief plan imported`
+
+  Nothing: SkyDemonConnect imported a plan you generated in SimBrief by
+  itself, see
+  [New plans by themselves](simbrief.md#new-plans-by-themselves); **Import
+  new SimBrief plans** in **Settings…** turns it off.
+
+- `SimBrief's plan …, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.`
+  (EFB, the balloon `SimBrief plan left in SimBrief`, or **Check SimBrief
+  now**)
+
+  Nothing: the plan you generated from SimBrief's page that **Plan in
+  SimBrief** opened stays in SimBrief, e.g. for BeyondATC, and your route
+  stays the one the avionics and the EFB app get, see
+  [New plans by themselves](simbrief.md#new-plans-by-themselves); to fly
+  SimBrief's plan instead, use **Import latest SimBrief plan**.
+
+- `Not imported (…)` (EFB)
+
+  The reason in brackets says why, e.g. `SkyDemonConnect didn't answer`;
+  SkyDemonConnect's own reasons, e.g. that no SimBrief user is set up, are
+  the tray's, without brackets.
+
+- `SimBrief, route 2: not opened (route 2: SimBrief's alternate, as imported: never planned by itself)`
+  (EFB), `No plan for SimBrief: route 2: …` (the tray's box)
+
+  Nothing: SimBrief's alternate as imported is never planned, nor handed
+  out, by itself, see
+  [Importing from SimBrief](simbrief.md#importing-from-simbrief); the app
+  and the tray don't offer it, so the file changed since.
+
+- `VATSIM, route 3: not opened (route 3: not in the file saved last, of 2 routes)`,
+  `… (route 2 of 3: can't be read: see the log)` (EFB),
+  `No flight plan for VATSIM: route 3: …` (the tray's box)
+
+  The file was saved anew with fewer routes since, or with one that can't
+  be read, e.g. without points, see
+  [Routes with several landings](routes.md#routes-with-several-landings):
+  pick one it has, or save it again in SkyDemon.
+
+- `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`
+  (EFB and the tray's box)
+
+  Answer: **Replace with SimBrief's plan** (**Yes**) saves SimBrief's plan
+  anew, its fuel and payload too; **Keep mine** (**No**) keeps your route;
+  see [New plans by themselves](simbrief.md#new-plans-by-themselves).
+
+- `Replacing it with SimBrief's plan on the PC…` or `Keeping yours…` (EFB)
+
+  Nothing: SkyDemonConnect takes your answer; the card then says what it
+  did.
+
+- `Not answered in time: yours is kept.` (EFB)
+
+  The question went after about 2 minutes without an answer, and your
+  route stays: tap **Import latest SimBrief plan** to be asked again.
+
+- `The question is no longer open, so nothing is replaced: import again.`
+  (EFB and the tray's box)
+
+  The question was answered already, asked anew, or a newer plan was
+  imported meanwhile: tap or click **Import latest SimBrief plan** again.
+
+- `Your latest SimBrief plan is being imported, so nothing is replaced: import again once it is done.`
+  (the tray's box)
+
+  You clicked **Yes** while another import ran, e.g. the EFB app's: yours
+  is kept; click **Import latest SimBrief plan** again once it is done.
+
+- `Not answered (…)` (EFB)
+
+  The reason in brackets says why the answer didn't reach SkyDemonConnect,
+  e.g. `SkyDemonConnect didn't answer`; tap **Import latest SimBrief
+  plan** to be asked again.
+
+- `… Your changed route is kept as SimBrief (your changes).flightplan.`
+  (EFB, the balloon or the tray's box)
+
+  Nothing: a newer plan replaced the route you changed in SkyDemon, kept
+  in that file, numbered where one of yours has the name; open it in
+  SkyDemon to fly yours, see
+  [New plans by themselves](simbrief.md#new-plans-by-themselves).
+
+- `Couldn't keep your changes…`, e.g. in the balloon
+  `SimBrief plan not imported`
+
+  SkyDemonConnect couldn't copy the route you changed before replacing it,
+  so it saved nothing: allow it where Controlled folder access blocks it,
+  see [Windows warnings](install.md#windows-warnings); it tries again, see
+  [New plans by themselves](simbrief.md#new-plans-by-themselves).
+
+- The balloon `SimBrief plan not imported`,
+  `Couldn't save the plan to SkyDemon's Routes folder: …`
+
+  SkyDemonConnect found a new plan but couldn't write it, e.g. as
+  Controlled folder access blocks it: allow it, see
+  [Windows warnings](install.md#windows-warnings); it tries again, waiting
+  longer each time, see
+  [New plans by themselves](simbrief.md#new-plans-by-themselves).
+
+- The balloon `SimBrief plans not imported`
+
+  SimBrief doesn't know your SimBrief user, or refused it, as the text
+  says: check the username or pilot ID in **Settings…**; no plan is
+  imported by itself until a request gets through; or `simbrief-seen.json`
+  can't be read, e.g. as another program has it open: it tries again by
+  itself, and the log says why.
+
+- `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`,
+  `… payload 160 kg, SkyDemon plans 240 kg` (EFB)
+
+  Check the fuel and payload before takeoff: tap **Load fuel and
+  payload**, or change the route's in SkyDemon; see
+  [Before takeoff](efb.md#before-takeoff).
+
+- `Cockpit set-up is off`, `Not loaded by the cockpit set-up`,
+  `Fuel and payload not loaded: …`,
+  `Fuel and payload only partly loaded: …`,
+  `Fuel not loaded: its unit unknown, …`,
+  `The cockpit set-up loads them at the route's start (5.6 NM away)`,
+  `The G1000 loads them at the route's start` (EFB, above **Load fuel and
+  payload**)
+
+  Tap **Load fuel and payload** for SkyDemon's fuel and payload, or keep
+  the aircraft's, or let the cockpit set-up load them at the route's
+  start; see [Fuel and payload](efb.md#fuel-and-payload).
+
+- `Not changed (…)` (EFB, the cockpit set-up's switch)
+
+  The reason in brackets says why, e.g. that
+  `%LOCALAPPDATA%\SkyDemonConnect` can't be written; the switch stays as
+  it was.
 
 ## The cockpit set-up in the log
 
@@ -335,37 +755,182 @@ logged of how it set the cockpit, e.g. how it stepped the autopilot's
 altitude, what the aircraft holds of an altitude not taken, or a set of
 the fuel totalizer as the fuel changed on the ground, goes on lines of
 its own instead, each once, with the next request SkyDemonConnect
-answers, up to 100 lines an hour of each.
+answers, up to 100 lines an hour of each. Each line below is followed by
+what it means.
 
-| Line                                                                                                                                                                       | What it means                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `route: the EFB is in its flight 2, counted since the EFB app started`                                                                                                     | the flight the EFB app is in: a new number, it took the flight before for left, e.g. as MSFS reloaded it, or restarted it with **Restart flight**; the set-up's lines that follow are of that flight, also where they are the same as before. After 2 minutes without a request, e.g. as MSFS restarted, it is logged again, even the same                                                 |
-| `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power \| For EDSB-EDDS: sent by itself at its start \| Power: …`                                  | it waits for the route sent by itself at its start, or with a tap on Send, for the reason after `For …:`, e.g. `armed again after another route came`; `Power: …` says what MSFS's power signals say, logged again as one changes                                                                                                                                                          |
-| `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power to last \| …`                                                                               | the avionics have power: it sets up once that lasted 5 seconds                                                                                                                                                                                                                                                                                                                             |
-| `route: the EFB's cockpit set-up: … \| Power after 30 s: …`                                                                                                                | still waiting after 30 seconds: MSFS's power signals as it has them, and what counts as power                                                                                                                                                                                                                                                                                              |
-| `route: the EFB's cockpit set-up: Cockpit set-up started: the avionics' power lasted, setting up \| …`                                                                     | it sets the values, read back 2 seconds later, first looking for the airport at the route's start again for up to 20 seconds where the route's lookup found none: the next line says what it set                                                                                                                                                                                           |
-| `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground APRON 121.705, …`                                                      | the departure's frequencies in MSFS's data that the COM radios tune, by kind and MSFS's name, which COM1 and COM2 are picked from, see [COM radios](cockpit-setup.md#com-radios), e.g. `FSS KEMPTEN 124.005` at EDMK, its Radio, named after it, on COM1; `the G1000's` for the route plugin's set-up                                                                                      |
-| `route: the EFB's cockpit set-up: Cockpit set: …`, `Cockpit set-up \| …`                                                                                                   | what it set, or, without `set:`, that it set nothing, and why not each value it didn't                                                                                                                                                                                                                                                                                                     |
-| `route: the EFB's cockpit set-up: Cockpit set: …; not taken: COM1 \| … \| COM1 went back to 124.850 after it was set, also when set again: …`                              | what changed as it read them anew 10 and 60 seconds later, and once more 10 seconds after it set again one the aircraft put back or didn't take at first, e.g. `(set again after the aircraft put back 124.850)` or `(set again after the aircraft didn't take it at first)` after a line, or one not set again, e.g. `COM1 went back to 124.850 after it was set, not set again: taxiing` |
-| `route: the G1000 set up the cockpit; the EFB app shows what it did: Cockpit set: … \| …`                                                                                  | what the route plugin's set-up did, as the EFB app shows it; see above for its lines                                                                                                                                                                                                                                                                                                       |
-| `route: the G1000's cockpit set-up, checked again: Cockpit set: … \| …`                                                                                                    | the same set-up, its values read again 10 and 60 seconds later, see above: not a second set-up                                                                                                                                                                                                                                                                                             |
-| `route: the G1000 set the cockpit again, as the route changed in SkyDemon: Cockpit set again: … \| …`                                                                      | the route plugin set again what the route, saved again in SkyDemon at its start, changed, see [Saved again in SkyDemon](cockpit-setup.md#saved-again-in-skydemon)                                                                                                                                                                                                                          |
-| `route: the EFB's cockpit set-up: … \| Arrival EDDP: COM1 standby Approach 120.855, …`, `route: the G1000 preset the COM radios' standby for the arrival: Arrival EDDP: …` | the [arrival presets](cockpit-setup.md#arrival-presets) in flight, of the EFB app or of the route plugin; `route: the G1000's cockpit set-up: Arrival EDDP: …` where its set-up did nothing at the start                                                                                                                                                                                   |
-| `route: FIS of EDMK (47.8190, 10.3510) from openAIP (www.openaip.net): MUENCHEN INFORMATION 126.950, …`                                                                    | the FIS of openAIP's that a cockpit set-up asked for, of an airport whose data in MSFS has none, with its sector and limits: see [The FIS of an airport](names.md#the-fis-of-an-airport)                                                                                                                                                                                                   |
-| `route: FIS of EDMK (…) from openAIP: none, …`                                                                                                                             | why there is none, e.g. `openAIP's FIS sectors of DE aren't fetched yet`, which come for the next time, `… couldn't be fetched; asking again in 5m0s`, `… aren't asked for now, see the log`, or `no FIS sector of openAIP's covers it …`: the set-up goes on without. Without a key nothing is logged of the FIS, and with the routes off openAIP isn't asked                             |
-| `route: FIS from openAIP: …; using those kept of it, asking again in 5m0s`                                                                                                 | a country's FIS sectors couldn't be fetched, e.g. offline: the set-up uses those kept, if any, and asks again after 5 minutes, or as long as openAIP holds it back                                                                                                                                                                                                                         |
-| `route: the G1000's cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 12 x, ALT now 4500`, `…: ALT 4500 not initialised …`, `…: KAS 297B: …`                      | how the set-up of the EFB app or of a route plugin set the [autopilot's altitude](cockpit-setup.md#the-autopilots-altitude), by steps or by the KAS 297B's knob; with `: stopped, …` it stopped short: not taken                                                                                                                                                                           |
-| `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, …`                                    | the autopilot's altitude wasn't taken, or changed meanwhile: what the aircraft holds of it, to tell why                                                                                                                                                                                                                                                                                    |
-| `route: the G1000's cockpit set-up: G1000 fuel totalizer set to 40.0 gal: the fuel on board changed on the ground`                                                         | the route plugin set the fuel totalizer by itself, see [The totalizer after refuelling](cockpit-setup.md#the-totalizer-after-refuelling): the EFB app's page shows it in place of the set-up's line of it                                                                                                                                                                                  |
-| `route: the G1000's cockpit set-up logged 100 lines within an hour: not logged again until 14:32:05`                                                                       | far more such lines than a flight makes, e.g. as another MSFS package sends its own: logged again from then on                                                                                                                                                                                                                                                                             |
-| `route: the EFB's cockpit set-up: Cockpit not set up: … \| For …`                                                                                                          | why it doesn't set up now, e.g. `taxiing`: it does once that ends, not once flown, until a [turnaround](cockpit-setup.md#a-turnaround)                                                                                                                                                                                                                                                     |
-| `route: the EFB's cockpit set-up: Cockpit set: QNH 1018, COM DEL/ATIS \| For EDDS, without a route: …`                                                                     | it set up the airport where the aircraft stands alone, its QNH and COM radios, as no route counts for the flight, see [the cockpit set-up without a route](cockpit-setup.md#without-a-route)                                                                                                                                                                                               |
-| `route: the EFB's cockpit set-up: Cockpit not set up: no airport where the aircraft stands \| Without a route: none within 5 NM of the aircraft`                           | no route counts for the flight, and MSFS has no airport within 5 NM of the aircraft, or didn't answer the search, which it says: nothing is set up                                                                                                                                                                                                                                         |
-| `route: the EFB's cockpit set-up: Cockpit set-up forgot EDSB-EDDS: …`                                                                                                      | why the route no longer waits, see above: once it is the newest route again in that flight, a line with `armed again after …` follows; not for `the flight was left` or `the … loads the routes`                                                                                                                                                                                           |
-| `route: the EFB's cockpit set-up: Cockpit set-up aborted: …`                                                                                                               | the flight was left as it set up, see above                                                                                                                                                                                                                                                                                                                                                |
-| `route: the EFB's cockpit set-up changed 100 times within an hour: not logged again until 14:32:05`                                                                        | far more changes than a flight makes, e.g. as another MSFS package sends its own texts: logged again from then on; the same for the EFB's flight and for what a route plugin's set-up does or did                                                                                                                                                                                          |
-| `route: the EFB hasn't asked for the route for 30s`, `route: the EFB asks again, after 1m36s without`                                                                      | the EFB app's requests paused: between flights, or as it took the flight for left; in a flight it asks every 3 seconds, also while its page isn't shown. `asks again, after 30s without` again and again: the EFB app counts SkyDemonConnect as down, as it took 3 answers in a row for failures, and asks only every 30 seconds; its page says `SkyDemonConnect isn't answering`          |
-| `route: no route for the EFB: …`, `route: "EDSB-EDDS" for the EFB again`                                                                                                   | the EFB app's, or a route plugin's, answer had no route, and why, e.g. `the route saved last can't be read: see the log`, `none saved yet` or `SkyDemon's routes are still being read`; and when it had one again. A route that can't be read, or a Routes folder that can't, leaves the route before for 30 seconds first                                                                 |
+- `route: the EFB is in its flight 2, counted since the EFB app started`
+
+  The flight the EFB app is in: a new number, it took the flight before
+  for left, e.g. as MSFS reloaded it, or restarted it with **Restart
+  flight**; the set-up's lines that follow are of that flight, also where
+  they are the same as before. After 2 minutes without a request, e.g. as
+  MSFS restarted, it is logged again, even the same.
+
+- `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: …`
+
+  It waits for the route sent by itself at its start, or with a tap on
+  Send, for the reason after `For …:`, e.g.
+  `armed again after another route came`; `Power: …` says what MSFS's
+  power signals say, logged again as one changes.
+
+- `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power to last | …`
+
+  The avionics have power: it sets up once that lasted 5 seconds.
+
+- `route: the EFB's cockpit set-up: … | Power after 30 s: …`
+
+  Still waiting after 30 seconds: MSFS's power signals as it has them, and
+  what counts as power.
+
+- `route: the EFB's cockpit set-up: Cockpit set-up started: the avionics' power lasted, setting up | …`
+
+  It sets the values, read back 2 seconds later, first looking for the
+  airport at the route's start again for up to 20 seconds where the
+  route's lookup found none: the next line says what it set.
+
+- `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground APRON 121.705, …`
+
+  The departure's frequencies in MSFS's data that the COM radios tune, by
+  kind and MSFS's name, which COM1 and COM2 are picked from, see
+  [COM radios](cockpit-setup.md#com-radios), e.g. `FSS KEMPTEN 124.005` at
+  EDMK, its Radio, named after it, on COM1; `the G1000's` for the route
+  plugin's set-up.
+
+- `route: the EFB's cockpit set-up: Cockpit set: …`, `Cockpit set-up | …`
+
+  What it set, or, without `set:`, that it set nothing, and why not each
+  value it didn't.
+
+- `route: the EFB's cockpit set-up: Cockpit set: …; not taken: COM1 | … | COM1 went back to 124.850 after it was set, also when set again: …`
+
+  What changed as it read them anew 10 and 60 seconds later, and once more
+  10 seconds after it set again one the aircraft put back or didn't take
+  at first, e.g. `(set again after the aircraft put back 124.850)` or
+  `(set again after the aircraft didn't take it at first)` after a line,
+  or one not set again, e.g.
+  `COM1 went back to 124.850 after it was set, not set again: taxiing`.
+
+- `route: the G1000 set up the cockpit; the EFB app shows what it did: Cockpit set: … | …`
+
+  What the route plugin's set-up did, as the EFB app shows it; see above
+  for its lines.
+
+- `route: the G1000's cockpit set-up, checked again: Cockpit set: … | …`
+
+  The same set-up, its values read again 10 and 60 seconds later, see
+  above: not a second set-up.
+
+- `route: the G1000 set the cockpit again, as the route changed in SkyDemon: Cockpit set again: … | …`
+
+  The route plugin set again what the route, saved again in SkyDemon at
+  its start, changed, see
+  [Saved again in SkyDemon](cockpit-setup.md#saved-again-in-skydemon).
+
+- `route: the EFB's cockpit set-up: … | Arrival EDDP: COM1 standby Approach 120.855, …`,
+  `route: the G1000 preset the COM radios' standby for the arrival: Arrival EDDP: …`
+
+  The [arrival presets](cockpit-setup.md#arrival-presets) in flight, of
+  the EFB app or of the route plugin;
+  `route: the G1000's cockpit set-up: Arrival EDDP: …` where its set-up
+  did nothing at the start.
+
+- `route: FIS of EDMK (47.8190, 10.3510) from openAIP (www.openaip.net): MUENCHEN INFORMATION 126.950, …`
+
+  The FIS of openAIP's that a cockpit set-up asked for, of an airport
+  whose data in MSFS has none, with its sector and limits: see
+  [The FIS of an airport](names.md#the-fis-of-an-airport).
+
+- `route: FIS of EDMK (…) from openAIP: none, …`
+
+  Why there is none, e.g.
+  `openAIP's FIS sectors of DE aren't fetched yet`, which come for the
+  next time, `… couldn't be fetched; asking again in 5m0s`,
+  `… aren't asked for now, see the log`, or
+  `no FIS sector of openAIP's covers it …`: the set-up goes on without.
+  Without a key nothing is logged of the FIS, and with the routes off
+  openAIP isn't asked.
+
+- `route: FIS from openAIP: …; using those kept of it, asking again in 5m0s`
+
+  A country's FIS sectors couldn't be fetched, e.g. offline: the set-up
+  uses those kept, if any, and asks again after 5 minutes, or as long as
+  openAIP holds it back.
+
+- `route: the G1000's cockpit set-up: ALT 0 stepped by K:AP_ALT_VAR_SET_ENGLISH: 12 x, ALT now 4500`,
+  `…: ALT 4500 not initialised …`, `…: KAS 297B: …`
+
+  How the set-up of the EFB app or of a route plugin set the
+  [autopilot's altitude](cockpit-setup.md#the-autopilots-altitude), by
+  steps or by the KAS 297B's knob; with `: stopped, …` it stopped short:
+  not taken.
+
+- `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, …`
+
+  The autopilot's altitude wasn't taken, or changed meanwhile: what the
+  aircraft holds of it, to tell why.
+
+- `route: the G1000's cockpit set-up: G1000 fuel totalizer set to 40.0 gal: the fuel on board changed on the ground`
+
+  The route plugin set the fuel totalizer by itself, see
+  [The totalizer after refuelling](cockpit-setup.md#the-totalizer-after-refuelling):
+  the EFB app's page shows it in place of the set-up's line of it.
+
+- `route: the G1000's cockpit set-up logged 100 lines within an hour: not logged again until 14:32:05`
+
+  Far more such lines than a flight makes, e.g. as another MSFS package
+  sends its own: logged again from then on.
+
+- `route: the EFB's cockpit set-up: Cockpit not set up: … | For …`
+
+  Why it doesn't set up now, e.g. `taxiing`: it does once that ends, not
+  once flown, until a [turnaround](cockpit-setup.md#a-turnaround).
+
+- `route: the EFB's cockpit set-up: Cockpit set: QNH 1018, COM DEL/ATIS | For EDDS, without a route: …`
+
+  It set up the airport where the aircraft stands alone, its QNH and COM
+  radios, as no route counts for the flight, see
+  [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
+
+- `route: the EFB's cockpit set-up: Cockpit not set up: no airport where the aircraft stands | Without a route: none within 5 NM of the aircraft`
+
+  No route counts for the flight, and MSFS has no airport within 5 NM of
+  the aircraft, or didn't answer the search, which it says: nothing is set
+  up.
+
+- `route: the EFB's cockpit set-up: Cockpit set-up forgot EDSB-EDDS: …`
+
+  Why the route no longer waits, see above: once it is the newest route
+  again in that flight, a line with `armed again after …` follows; not for
+  `the flight was left` or `the … loads the routes`.
+
+- `route: the EFB's cockpit set-up: Cockpit set-up aborted: …`
+
+  The flight was left as it set up, see above.
+
+- `route: the EFB's cockpit set-up changed 100 times within an hour: not logged again until 14:32:05`
+
+  Far more changes than a flight makes, e.g. as another MSFS package sends
+  its own texts: logged again from then on; the same for the EFB's flight,
+  for what a route plugin's set-up does or did, and for the route it
+  failed to load.
+
+- `route: the EFB hasn't asked for the route for 30s`,
+  `route: the EFB asks again, after 1m36s without`
+
+  The EFB app's requests paused: between flights, or as it took the flight
+  for left; in a flight it asks every 3 seconds, also while its page isn't
+  shown. `asks again, after 30s without` again and again: the EFB app
+  counts SkyDemonConnect as down, as it took 3 answers in a row for
+  failures, and asks only every 30 seconds; its page says
+  `SkyDemonConnect isn't answering`.
+
+- `route: no route for the EFB: …`, `route: "EDSB-EDDS" for the EFB again`
+
+  The EFB app's, or a route plugin's, answer had no route, and why, e.g.
+  `the route saved last can't be read: see the log`, `none saved yet` or
+  `SkyDemon's routes are still being read`; and when it had one again. A
+  route that can't be read, or a Routes folder that can't, leaves the
+  route before for 30 seconds first.
 
 ## Pilot log lines
 
@@ -374,16 +939,56 @@ flies goes to SkyDemonConnect's log with its next request for the route,
 with why, and so do MSFS's GPS's last and next waypoints, as the EFB app
 reads them, as they change: whether the avionics give them, which the
 pilot log then follows. The EFB app asks every 3 seconds, so of changes
-within one request's time only the last is logged.
+within one request's time only the last is logged. Each line below is
+followed by what it means.
 
-| Line                                                                                                                          | What it means                                                                                                                                                                                                                                                                                                                           |
-| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `route: the EFB's pilot log: on the first leg, to LOMED, until the takeoff`                                                   | the route is new to it on the ground, or before the aircraft was seen flying, e.g. as MSFS still places it as the flight starts                                                                                                                                                                                                         |
-| `route: the EFB's pilot log: on the leg to LOMED (took off; LIPE at 07:55Z)`                                                  | the takeoff, the ATD at the start, `untimed` for one elsewhere                                                                                                                                                                                                                                                                          |
-| `route: the EFB's pilot log: on the leg to OSMOX (passed LOMED at 08:02Z)`                                                    | the point passed, at the time it came nearest, `untimed` where never within 2 NM of it                                                                                                                                                                                                                                                  |
-| `route: the EFB's pilot log: on the leg to GINAR (joined it; LOMED untimed, OSMOX untimed)`                                   | more than 2 NM off the leg, the aircraft tracked along a later one, e.g. after a SID or a Direct-To: the points left out                                                                                                                                                                                                                |
-| `route: the EFB's pilot log: on the leg to MAREL (by the GPS's next waypoint; OSMOX at 08:05Z, GINAR untimed, AKUTO untimed)` | the GPS's next waypoint changed to that point of the route, e.g. after a Direct-To                                                                                                                                                                                                                                                      |
-| `route: the EFB's pilot log: on the leg to OSMOX (picked anew in the air, 0.4 NM off it, track 199° true)`                    | a route new to it in the air, e.g. saved again in flight, or the flight started in the air or the EFB app again, at its nearest leg; `picked anew in the air, 12.3 NM off the route, the first leg until it reaches it, …` off every leg, e.g. on a SID; `picked anew in the air by the GPS's next waypoint` by that                    |
-| `route: the EFB's pilot log: on the leg to LIRJ (landed near it; ELB untimed)`                                                | landed within 5 NM of the destination off the last leg, e.g. after a STAR and an approach: the landing is the ATA                                                                                                                                                                                                                       |
-| `route: the EFB reads the GPS's waypoints: from LOMED to OSMOX`                                                               | MSFS's GPS's last and next waypoints, `GPS WP PREV ID` and `GPS WP NEXT ID`, as the EFB app reads them, `none` for none, also for the `0`, `PPOS` or `GARMIN` given without a GPS plan: `from none to none` throughout a flight, the avionics don't give them, e.g. the TDS GTNXi may not, and the pilot log follows the geometry alone |
-| `route: the EFB's pilot log changed 100 times within an hour: not logged again until 14:32:05`                                | far more changes than a flight makes: logged again from then on; the same for the GPS's waypoints                                                                                                                                                                                                                                       |
+- `route: the EFB's pilot log: on the first leg, to LOMED, until the takeoff`
+
+  The route is new to it on the ground, or before the aircraft was seen
+  flying, e.g. as MSFS still places it as the flight starts.
+
+- `route: the EFB's pilot log: on the leg to LOMED (took off; LIPE at 07:55Z)`
+
+  The takeoff, the ATD at the start, `untimed` for one elsewhere.
+
+- `route: the EFB's pilot log: on the leg to OSMOX (passed LOMED at 08:02Z)`
+
+  The point passed, at the time it came nearest, `untimed` where never
+  within 2 NM of it.
+
+- `route: the EFB's pilot log: on the leg to GINAR (joined it; LOMED untimed, OSMOX untimed)`
+
+  More than 2 NM off the leg, the aircraft tracked along a later one, e.g.
+  after a SID or a Direct-To: the points left out.
+
+- `route: the EFB's pilot log: on the leg to MAREL (by the GPS's next waypoint; OSMOX at 08:05Z, GINAR untimed, AKUTO untimed)`
+
+  The GPS's next waypoint changed to that point of the route, e.g. after a
+  Direct-To.
+
+- `route: the EFB's pilot log: on the leg to OSMOX (picked anew in the air, 0.4 NM off it, track 199° true)`
+
+  A route new to it in the air, e.g. saved again in flight, or the flight
+  started in the air or the EFB app again, at its nearest leg;
+  `picked anew in the air, 12.3 NM off the route, the first leg until it reaches it, …`
+  off every leg, e.g. on a SID;
+  `picked anew in the air by the GPS's next waypoint` by that.
+
+- `route: the EFB's pilot log: on the leg to LIRJ (landed near it; ELB untimed)`
+
+  Landed within 5 NM of the destination off the last leg, e.g. after a
+  STAR and an approach: the landing is the ATA.
+
+- `route: the EFB reads the GPS's waypoints: from LOMED to OSMOX`
+
+  MSFS's GPS's last and next waypoints, `GPS WP PREV ID` and
+  `GPS WP NEXT ID`, as the EFB app reads them, `none` for none, also for
+  the `0`, `PPOS` or `GARMIN` given without a GPS plan:
+  `from none to none` throughout a flight, the avionics don't give them,
+  e.g. the TDS GTNXi may not, and the pilot log follows the geometry
+  alone.
+
+- `route: the EFB's pilot log changed 100 times within an hour: not logged again until 14:32:05`
+
+  Far more changes than a flight makes: logged again from then on; the
+  same for the GPS's waypoints.

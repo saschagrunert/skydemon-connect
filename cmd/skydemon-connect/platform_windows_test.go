@@ -82,7 +82,7 @@ func TestLogDirs(t *testing.T) {
 		t.Errorf("no exe, as administrator %v: %q", elevated, got)
 	}
 
-	writeFiles(t, filepath.Dir(exe), map[string]string{"SkyDemonConnect.exe": "MZ"})
+	testutil.WriteFiles(t, filepath.Dir(exe), map[string]string{"SkyDemonConnect.exe": "MZ"})
 
 	if got := logDirs(exe); !slices.Equal(got, want) {
 		t.Errorf("the exe in the user's own folder: %q, want %q", got, want)
@@ -95,7 +95,7 @@ func TestNotStartedLogged(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "MZ"})
+	testutil.WriteFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "MZ"})
 
 	notStarted(tempDirText, true, filepath.Join(dir, "SkyDemonConnect.exe"))
 
@@ -270,7 +270,7 @@ func testStart(t *testing.T, others int, ran *[]string) startEnv {
 	// There, as an exe that isn't counts as one others may change, see
 	// exposure, whose logs would go to %LOCALAPPDATA% instead.
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "MZ"})
+	testutil.WriteFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "MZ"})
 
 	return startEnv{
 		exe: filepath.Join(dir, "SkyDemonConnect.exe"),

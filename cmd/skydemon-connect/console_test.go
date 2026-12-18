@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
@@ -97,8 +98,8 @@ func TestRunConsoleNotices(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Kept in the bubble, whose clock is the one runConsole reads.
 		before := newNoticeHub(func() bool { return false }, testutil.Log(t))
-		before.add(&notice{title: "Before", text: "kept from before"})
-		before.keepIn(dir)
+		before.Add(&notice.Notice{Title: "Before", Text: "kept from before"})
+		before.KeepIn(dir)
 
 		var out testutil.Buffer
 
@@ -108,9 +109,9 @@ func TestRunConsoleNotices(t *testing.T) {
 		c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-demo")
 
 		routes := func(ctx context.Context, _ *config, links routeLinks, _ *log.Logger) {
-			links.notices.add(&notice{title: "Now", text: "told now"})
+			links.notices.Add(&notice.Notice{Title: "Now", Text: "told now"})
 			<-ctx.Done()
-			links.notices.add(&notice{title: "Later", text: "told later"})
+			links.notices.Add(&notice.Notice{Title: "Later", Text: "told later"})
 		}
 
 		go func() {
@@ -133,9 +134,9 @@ func TestRunConsoleNotices(t *testing.T) {
 		}
 
 		after := newNoticeHub(func() bool { return false }, testutil.Log(t))
-		after.restoreFrom(dir)
+		after.RestoreFrom(dir)
 
-		if b := after.next(); b == nil || b.Text != "told later" || after.next() != nil {
+		if b := after.Next(); b == nil || b.Text != "told later" || after.Next() != nil {
 			t.Errorf("kept %+v", b)
 		}
 	})

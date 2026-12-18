@@ -1,4 +1,4 @@
-package main
+package notice
 
 import (
 	"errors"
@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -30,7 +30,7 @@ func TestBalloonQueue(t *testing.T) {
 
 	var none *balloonQueue
 
-	none.add(&tray.Balloon{Title: "x"})
+	none.add(&balloon.Balloon{Title: "x"})
 
 	if none.take() != nil {
 		t.Error("nil queue took a balloon")
@@ -38,10 +38,10 @@ func TestBalloonQueue(t *testing.T) {
 
 	queue := new(balloonQueue)
 	queue.add(nil)
-	queue.add(&tray.Balloon{Title: tray.UpdatesTitle, Text: "1"})
-	queue.add(&tray.Balloon{Title: simbriefimport.CheckTitle, Text: "plan 1"})
-	queue.add(&tray.Balloon{Title: tray.UpdatesTitle, Text: "2"})
-	queue.add(&tray.Balloon{Title: simbriefimport.CheckTitle, Text: "plan 2"})
+	queue.add(&balloon.Balloon{Title: tray.UpdatesTitle, Text: "1"})
+	queue.add(&balloon.Balloon{Title: simbriefimport.CheckTitle, Text: "plan 1"})
+	queue.add(&balloon.Balloon{Title: tray.UpdatesTitle, Text: "2"})
+	queue.add(&balloon.Balloon{Title: simbriefimport.CheckTitle, Text: "plan 2"})
 
 	for _, want := range []string{"2", "plan 2"} {
 		if b := queue.take(); b == nil || b.Text != want {
@@ -56,35 +56,16 @@ func TestBalloonQueue(t *testing.T) {
 
 // testHub is a hub whose MSFS runs as running says, asked anew at each
 // call, as its clock moves on by runningFor each time.
-func testHub(t *testing.T, running *atomic.Bool) *noticeHub {
+func testHub(t *testing.T, running *atomic.Bool) *Hub {
 	t.Helper()
 
-	h := newNoticeHub(running.Load, testutil.Log(t))
-	h.private = nil
+	h := New(&Config{Running: running.Load, Log: testutil.Log(t)})
 
 	var now atomic.Int64
 
 	h.clock = func() time.Time { return time.Unix(0, now.Add(int64(runningFor))) }
 
 	return h
-}
-
-// takeNotice is the oldest notice h holds, nil for none, taken out, as
-// the tray or the EFB app would, whatever MSFS does.
-func takeNotice(h *noticeHub) *notice {
-	h.pump()
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if len(h.held) == 0 {
-		return nil
-	}
-
-	n := h.held[0]
-	h.held = h.held[1:]
-
-	return n
 }
 
 // texts are the texts of notices.
@@ -108,29 +89,29 @@ func TestNoticeHubRouting(t *testing.T) {
 
 	h := testHub(t, &running)
 
-	h.add(nil)
-	h.add(warningNotice("", ""))
-	h.add(warningNotice("", "careful"))
+	h.Add(nil)
+	h.Add(Warning("", ""))
+	h.Add(Warning("", "careful"))
 
-	b := h.next()
+	b := h.Next()
 	if b == nil || b.Text != "careful" || !b.Warning || b.Title != tray.WarningTitle {
 		t.Errorf("closed: %+v", b)
 	}
 
-	if b := h.next(); b != nil || h.forEFB(0) != nil {
+	if b := h.Next(); b != nil || h.ForEFB(0) != nil {
 		t.Errorf("told twice: %+v", b)
 	}
 
 	running.Store(true)
-	h.add(&notice{key: "k", title: "T", text: "old"})
-	h.add(&notice{key: "k", title: "T", text: "new"})
-	h.add(&notice{title: "T", text: "other", warning: true})
+	h.Add(&Notice{Key: "k", Title: "T", Text: "old"})
+	h.Add(&Notice{Key: "k", Title: "T", Text: "new"})
+	h.Add(&Notice{Title: "T", Text: "other", Warning: true})
 
-	if b := h.next(); b != nil {
+	if b := h.Next(); b != nil {
 		t.Errorf("running: balloon %+v", b)
 	}
 
-	got := h.forEFB(0)
+	got := h.ForEFB(0)
 	if len(got) != 2 || got[0].Text != "new" || got[1].Text != "other" || got[0].Warning ||
 		!got[1].Warning || got[0].ID <= h.since || got[1].ID <= got[0].ID {
 		t.Fatalf("for the EFB app: %+v", got)
@@ -138,37 +119,37 @@ func TestNoticeHubRouting(t *testing.T) {
 
 	// Shown, the first: the second, again, also to an EFB app loaded
 	// anew, which saw none.
-	if again := h.forEFB(got[0].ID); len(again) != 1 || again[0] != got[1] {
+	if again := h.ForEFB(got[0].ID); len(again) != 1 || again[0] != got[1] {
 		t.Errorf("after the first shown: %+v", again)
 	}
 
-	if again := h.forEFB(0); len(again) != 1 || again[0] != got[1] {
+	if again := h.ForEFB(0); len(again) != 1 || again[0] != got[1] {
 		t.Errorf("anew: %+v", again)
 	}
 
 	// Beyond the IDs given out, as no EFB app saw, e.g. another
 	// program's: ignored, not all dropped.
-	if again := h.forEFB(got[1].ID + 1); len(again) != 1 || again[0] != got[1] {
+	if again := h.ForEFB(got[1].ID + 1); len(again) != 1 || again[0] != got[1] {
 		t.Errorf("beyond: %+v", again)
 	}
 
-	if again := h.forEFB(got[1].ID); again != nil {
+	if again := h.ForEFB(got[1].ID); again != nil {
 		t.Errorf("all shown: %+v", again)
 	}
 
 	// Not shown by the time MSFS closes, e.g. without a flight: balloons
 	// then, in their order.
-	h.add(&notice{title: "T", text: "1"})
-	h.add(&notice{title: "T", text: "2"})
+	h.Add(&Notice{Title: "T", Text: "1"})
+	h.Add(&Notice{Title: "T", Text: "2"})
 	running.Store(false)
 
 	for _, want := range []string{"1", "2"} {
-		if b := h.next(); b == nil || b.Text != want {
+		if b := h.Next(); b == nil || b.Text != want {
 			t.Errorf("at close: %+v, want %q", b, want)
 		}
 	}
 
-	if b := h.next(); b != nil {
+	if b := h.Next(); b != nil {
 		t.Errorf("at close, once: %+v", b)
 	}
 }
@@ -188,50 +169,50 @@ func TestNoticeHubKinds(t *testing.T) {
 	stale := over.Load
 
 	running.Store(true)
-	h.add(&notice{title: "T", text: "stale", stale: stale})
-	h.add(&notice{title: "T", text: "tray", trayOnly: true})
-	h.add(&notice{title: "T", text: "efb", efbOnly: true})
-	h.add(&notice{title: "T", text: "asked", reply: true})
+	h.Add(&Notice{Title: "T", Text: "stale", Stale: stale})
+	h.Add(&Notice{Title: "T", Text: "tray", TrayOnly: true})
+	h.Add(&Notice{Title: "T", Text: "efb", EFBOnly: true})
+	h.Add(&Notice{Title: "T", Text: "asked", Reply: true})
 
-	if got := texts(h.forEFB(0), noticeText); strings.Join(got, ",") != "stale,efb" {
+	if got := texts(h.ForEFB(0), noticeText); strings.Join(got, ",") != "stale,efb" {
 		t.Errorf("for the EFB app: %q", got)
 	}
 
-	if b := h.next(); b == nil || b.Text != "asked" {
+	if b := h.Next(); b == nil || b.Text != "asked" {
 		t.Errorf("reply: %+v", b)
 	}
 
 	// The tray's is dropped while MSFS runs.
-	if b := h.next(); b != nil {
+	if b := h.Next(); b != nil {
 		t.Errorf("running: %+v", b)
 	}
 
 	over.Store(true)
 
-	if got := h.forEFB(0); len(got) != 1 || got[0].Text != "efb" {
+	if got := h.ForEFB(0); len(got) != 1 || got[0].Text != "efb" {
 		t.Errorf("stale: %+v", got)
 	}
 
 	running.Store(false)
 
-	if b := h.next(); b != nil {
+	if b := h.Next(); b != nil {
 		t.Errorf("closed: %+v, want none", b)
 	}
 
-	h.add(&notice{title: "T", text: "tray", trayOnly: true})
+	h.Add(&Notice{Title: "T", Text: "tray", TrayOnly: true})
 
-	if b := h.next(); b == nil || b.Text != "tray" {
+	if b := h.Next(); b == nil || b.Text != "tray" {
 		t.Errorf("closed, the tray's: %+v", b)
 	}
 
-	var nilHub *noticeHub
+	var nilHub *Hub
 
-	nilHub.add(&notice{text: "x"})
-	nilHub.reply(&tray.Balloon{})
-	nilHub.addSource(func() *notice { return nil })
+	nilHub.Add(&Notice{Text: "x"})
+	nilHub.Reply(&balloon.Balloon{})
+	nilHub.AddSource(func() *Notice { return nil })
 
-	if nilHub.next() != nil || nilHub.greeting() != nil || nilHub.forEFB(0) != nil ||
-		nilHub.quietProblem(nil)("x") {
+	if nilHub.Next() != nil || nilHub.Greeting() != nil || nilHub.ForEFB(0) != nil ||
+		nilHub.QuietProblem(nil)("x") {
 		t.Error("nil hub told")
 	}
 }
@@ -252,8 +233,8 @@ func TestNoticeHubGreetingAndSources(t *testing.T) {
 
 	var asked []string
 
-	source := func(name string, notices ...*notice) func() *notice {
-		return func() *notice {
+	source := func(name string, notices ...*Notice) func() *Notice {
+		return func() *Notice {
 			asked = append(asked, name)
 
 			if len(notices) == 0 {
@@ -267,13 +248,13 @@ func TestNoticeHubGreetingAndSources(t *testing.T) {
 		}
 	}
 
-	h.addSource(source("a", &notice{title: "T", text: "warning"}))
-	h.addSource(source("b", &notice{title: "T", text: "updated", greets: true},
-		&notice{title: tray.UpdatesTitle, text: "up to date", reply: true}))
+	h.AddSource(source("a", &Notice{Title: "T", Text: "warning"}))
+	h.AddSource(source("b", &Notice{Title: "T", Text: "updated", Greets: true},
+		&Notice{Title: tray.UpdatesTitle, Text: "up to date", Reply: true}))
 
 	running.Store(true)
 
-	if b := h.greeting(); b != nil {
+	if b := h.Greeting(); b != nil {
 		t.Errorf("running: greeting %+v", b)
 	}
 
@@ -283,24 +264,24 @@ func TestNoticeHubGreetingAndSources(t *testing.T) {
 
 	running.Store(false)
 
-	if b := h.greeting(); b == nil || b.Text != "updated" {
+	if b := h.Greeting(); b == nil || b.Text != "updated" {
 		t.Errorf("greeting %+v", b)
 	}
 
-	if b := h.greeting(); b != nil {
+	if b := h.Greeting(); b != nil {
 		t.Errorf("greeting again %+v", b)
 	}
 
 	for _, want := range []string{"up to date", "warning"} {
-		if b := h.next(); b == nil || b.Text != want {
+		if b := h.Next(); b == nil || b.Text != want {
 			t.Errorf("next %+v, want %q", b, want)
 		}
 	}
 
 	h.private = func(text string) string { return strings.ReplaceAll(text, "secret", "X") }
-	h.add(&notice{text: "a secret " + strings.Repeat("x", tray.MaxBalloon)})
+	h.Add(&Notice{Text: "a secret " + strings.Repeat("x", balloon.MaxText)})
 
-	got := h.forEFB(0)
+	got := h.ForEFB(0)
 	if len(got) != 1 || !strings.HasPrefix(got[0].Text, "a X x") ||
 		len(got[0].Text) > maxNoticeText {
 		t.Errorf("for the EFB app: %+v", got)
@@ -312,13 +293,13 @@ func TestNoticeHubGreetingAndSources(t *testing.T) {
 func TestNoticeHubBounds(t *testing.T) {
 	t.Parallel()
 
-	h := newNoticeHub(func() bool { return true }, testutil.Log(t))
+	h := New(&Config{Running: func() bool { return true }, Log: testutil.Log(t)})
 
 	for i := range maxHeld + 2 {
-		h.add(&notice{text: strconv.Itoa(i)})
+		h.Add(&Notice{Text: strconv.Itoa(i)})
 	}
 
-	if got := h.forEFB(0); len(got) != maxHeld || got[0].Text != "2" {
+	if got := h.ForEFB(0); len(got) != maxHeld || got[0].Text != "2" {
 		t.Errorf("held %d, the first %+v", len(got), got[0])
 	}
 
@@ -351,14 +332,15 @@ func TestNoticeHubQuietProblem(t *testing.T) {
 
 	var (
 		running atomic.Bool
-		status  atomic.Pointer[feed.Status]
+		failing atomic.Pointer[string]
 	)
 
 	h := testHub(t, &running)
 
-	status.Store(&feed.Status{Kind: feed.Failed, Err: "SimConnect.dll not found"})
+	problem := "SimConnect.dll not found"
+	failing.Store(&problem)
 
-	quiet := h.quietProblem(func() feed.Status { return *status.Load() })
+	quiet := h.QuietProblem(func(p string) bool { return *failing.Load() == p })
 
 	if quiet("SimConnect.dll not found") || h.waiting() {
 		t.Error("quiet while MSFS isn't running")
@@ -371,7 +353,7 @@ func TestNoticeHubQuietProblem(t *testing.T) {
 
 	unreachable.Store(true)
 
-	h.unreachable = unreachable.Load
+	h.Unreachable = unreachable.Load
 
 	if quiet("SimConnect.dll not found") || h.waiting() {
 		t.Error("quiet while the EFB app can't get it")
@@ -383,14 +365,15 @@ func TestNoticeHubQuietProblem(t *testing.T) {
 		t.Error("not quiet while MSFS runs")
 	}
 
-	got := h.forEFB(0)
+	got := h.ForEFB(0)
 	if len(got) != 1 || got[0].Text != "SimConnect.dll not found" || !got[0].Warning {
 		t.Errorf("for the EFB app: %+v", got)
 	}
 
-	status.Store(&feed.Status{Kind: feed.Sending})
+	over := ""
+	failing.Store(&over)
 
-	if got := h.forEFB(0); got != nil {
+	if got := h.ForEFB(0); got != nil {
 		t.Errorf("over: %+v", got)
 	}
 }
@@ -405,20 +388,20 @@ func TestNoticeHubNoEFB(t *testing.T) {
 	h := testHub(t, &running)
 
 	running.Store(true)
-	h.add(&notice{title: "T", text: "for the EFB app"})
-	h.add(&notice{title: "T", text: "port taken", noEFB: true})
+	h.Add(&Notice{Title: "T", Text: "for the EFB app"})
+	h.Add(&Notice{Title: "T", Text: "port taken", NoEFB: true})
 
-	if b := h.next(); b == nil || b.Text != "port taken" {
+	if b := h.Next(); b == nil || b.Text != "port taken" {
 		t.Errorf("running: %+v", b)
 	}
 
-	if b := h.next(); b != nil {
+	if b := h.Next(); b != nil {
 		t.Errorf("running, again: %+v", b)
 	}
 
-	h.add(&notice{title: "T", text: "unreachable", noEFB: true})
+	h.Add(&Notice{Title: "T", Text: "unreachable", NoEFB: true})
 
-	if got := texts(h.forEFB(0), noticeText); strings.Join(got, ",") != "for the EFB app" {
+	if got := texts(h.ForEFB(0), noticeText); strings.Join(got, ",") != "for the EFB app" {
 		t.Errorf("for the EFB app: %q", got)
 	}
 }
@@ -432,23 +415,23 @@ func TestNoticeHubUnreachable(t *testing.T) {
 	var running, unreachable atomic.Bool
 
 	h := testHub(t, &running)
-	h.unreachable = unreachable.Load
+	h.Unreachable = unreachable.Load
 
 	running.Store(true)
-	h.add(&notice{title: "T", text: "for the EFB app"})
-	h.add(&notice{title: "T", text: "for the EFB app only", efbOnly: true})
+	h.Add(&Notice{Title: "T", Text: "for the EFB app"})
+	h.Add(&Notice{Title: "T", Text: "for the EFB app only", EFBOnly: true})
 
-	if b := h.next(); b != nil {
+	if b := h.Next(); b != nil {
 		t.Errorf("reachable: %+v", b)
 	}
 
 	// Those only for the tray are still dropped while MSFS runs; those
 	// only for the EFB app are balloons too, as it can't tell them.
-	h.add(&notice{title: "T", text: "for the tray only", trayOnly: true})
+	h.Add(&Notice{Title: "T", Text: "for the tray only", TrayOnly: true})
 	unreachable.Store(true)
 
 	for _, want := range []string{"for the EFB app", "for the EFB app only"} {
-		if b := h.next(); b == nil || b.Text != want {
+		if b := h.Next(); b == nil || b.Text != want {
 			t.Errorf("unreachable: %+v, want %q", b, want)
 		}
 	}
@@ -469,21 +452,21 @@ func TestNoticeHubKept(t *testing.T) {
 	l, out := testutil.Logger()
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 
-	h := newNoticeHub(func() bool { return true }, l)
+	h := New(&Config{Running: func() bool { return true }, Log: l})
 	h.clock = func() time.Time { return now }
 
-	h.add(&notice{
-		title: "T", text: "imported", file: filepath.Join(dir, "SimBrief.flightplan"), show: nil,
+	h.Add(&Notice{
+		Title: "T", Text: "imported", File: filepath.Join(dir, "SimBrief.flightplan"), Show: nil,
 	})
-	h.add(&notice{
-		title: tray.UpdatesTitle, text: "Updated", page: update.ReleasePage("v1.2.3", ""),
-		greets: true,
+	h.Add(&Notice{
+		Title: tray.UpdatesTitle, Text: "Updated", Page: update.ReleasePage("v1.2.3", ""),
+		Greets: true,
 	})
-	h.add(&notice{title: "T", text: "waits", stale: func() bool { return false }})
-	h.add(&notice{made: now.Add(-keptFor), title: "T", text: "old"})
-	h.reply(&tray.Balloon{Title: simbriefimport.CheckTitle, Text: "asked"})
+	h.Add(&Notice{Title: "T", Text: "waits", Stale: func() bool { return false }})
+	h.Add(&Notice{made: now.Add(-keptFor), Title: "T", Text: "old"})
+	h.Reply(&balloon.Balloon{Title: simbriefimport.CheckTitle, Text: "asked"})
 
-	h.keepIn(dir)
+	h.KeepIn(dir)
 
 	log := out.String()
 	for _, want := range []string{
@@ -497,14 +480,14 @@ func TestNoticeHubKept(t *testing.T) {
 		}
 	}
 
-	if h.waiting() || h.next() != nil {
+	if h.waiting() || h.Next() != nil {
 		t.Error("held after the quit")
 	}
 
 	// The next start.
 	var shown, opened []string
 
-	next := newNoticeHub(func() bool { return false }, l)
+	next := New(&Config{Running: func() bool { return false }, Log: l})
 	next.clock = func() time.Time { return now.Add(time.Hour) }
 	next.showFile = func(path string) error {
 		shown = append(shown, path)
@@ -517,93 +500,33 @@ func TestNoticeHubKept(t *testing.T) {
 		return nil
 	}
 
-	next.restoreFrom(dir)
+	next.RestoreFrom(dir)
 
-	if b := next.greeting(); b == nil || b.Text != "Updated" || b.Show == nil || b.Show() != nil {
+	if b := next.Greeting(); b == nil || b.Text != "Updated" || b.Show == nil || b.Show() != nil {
 		t.Errorf("greeting %+v", b)
 	}
 
-	b := next.next()
+	b := next.Next()
 	if b == nil || b.Text != "imported" || b.Show == nil || b.Show() != nil ||
-		next.next() != nil || len(shown) != 1 || len(opened) != 1 ||
+		next.Next() != nil || len(shown) != 1 || len(opened) != 1 ||
 		!strings.Contains(out.String(), "too old to tell: old") {
 		t.Errorf("restored %+v, shown %q, opened %q\n%s", b, shown, opened, out)
 	}
 
-	_, err := os.Stat(filepath.Join(dir, noticesKeptFile))
+	_, err := os.Stat(filepath.Join(dir, KeptFile))
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("file left: %v", err)
 	}
 
 	// Nothing to keep, or no folder: no file.
-	next.add(&notice{text: "x", stale: func() bool { return false }})
-	next.keepIn(dir)
-	next.add(&notice{text: "y"})
-	next.keepIn("")
-	next.restoreFrom(dir)
+	next.Add(&Notice{Text: "x", Stale: func() bool { return false }})
+	next.KeepIn(dir)
+	next.Add(&Notice{Text: "y"})
+	next.KeepIn("")
+	next.RestoreFrom(dir)
 
 	if next.waiting() {
 		t.Error("kept without a notice to keep, or a folder")
-	}
-}
-
-// The EFB app can't get the notices while no route server runs, or one
-// that can't prove its answers: the routes' port taken, the token
-// unread.
-func TestNoticesUnreachable(t *testing.T) {
-	t.Parallel()
-
-	links := testLinks(t, nil)
-	links.saved = new(savedFile)
-	h := noticesOf(&links)
-
-	if h.unreachable() {
-		t.Error("unreachable at first")
-	}
-
-	links.problems.set(problemRefused)
-
-	if h.unreachable() {
-		t.Error("unreachable with the plugin's update refused")
-	}
-
-	links.problems.set(problemPort)
-
-	if !h.unreachable() {
-		t.Error("reachable with the port taken")
-	}
-
-	links.problems.portFree()
-	links.problems.set(problemToken)
-
-	if !h.unreachable() {
-		t.Error("reachable with the token unread")
-	}
-
-	// The plugin installed anew with the new token, see newUpkeep.
-	links.problems.end(problemToken)
-
-	if h.unreachable() {
-		t.Error("unreachable once the plugin has the token")
-	}
-
-	links.problems.set(problemServe)
-
-	if !h.unreachable() {
-		t.Error("reachable with the port not listened on")
-	}
-
-	links.problems = new(routeProblems)
-	links.server.servesOff(noDocumentsLine)
-
-	if h.unreachable() {
-		t.Error("unreachable with a server that tells why in the route server's place")
-	}
-
-	links.server.servesOff("")
-
-	if !h.unreachable() {
-		t.Error("reachable without a route server")
 	}
 }
 
@@ -617,19 +540,21 @@ func TestNoticeHubKeptLinks(t *testing.T) {
 	file := filepath.Join(dir, "plan.flightplan")
 	page := update.ReleasePage("v1.2.3", "")
 	now := time.Now().UTC().Format(time.RFC3339)
-	writeFiles(t, dir, map[string]string{noticesKeptFile: `[` +
+	kept := `[` +
 		`{"made":"` + now + `","title":"T","text":"file","file":` + strconv.Quote(file) + `},` +
 		`{"made":"` + now + `","title":"T","text":"page","page":"` + page + `"},` +
 		`{"made":"` + now + `","title":"T","text":"relative","file":"plan.flightplan"},` +
 		`{"made":"` + now + `","title":"T","text":"share","file":"\\\\host\\share\\x"},` +
 		`{"made":"` + now + `","title":"T","text":"slashes","file":"//host/share/x"},` +
 		`{"made":"` + now + `","title":"T","text":"nt","file":"/??/UNC/host/share/x"},` +
-		`{"made":"` + now + `","title":"T","text":"elsewhere","page":"https://example.com/"}]`})
+		`{"made":"` + now + `","title":"T","text":"elsewhere","page":"https://example.com/"}]`
+
+	testutil.WriteFile(t, filepath.Join(dir, KeptFile), kept)
 
 	var shown, opened []string
 
 	l, out := testutil.Logger()
-	h := newNoticeHub(func() bool { return false }, l)
+	h := New(&Config{Running: func() bool { return false }, Log: l})
 	h.showFile = func(f string) error {
 		shown = append(shown, f)
 
@@ -640,9 +565,9 @@ func TestNoticeHubKeptLinks(t *testing.T) {
 
 		return nil
 	}
-	h.restoreFrom(dir)
+	h.RestoreFrom(dir)
 
-	for b := h.next(); b != nil; b = h.next() {
+	for b := h.Next(); b != nil; b = h.Next() {
 		if (b.Show != nil) != (b.Text == "file" || b.Text == "page") {
 			t.Errorf("%s: click %v", b.Text, b.Show != nil)
 		}
@@ -666,14 +591,16 @@ func TestNoticeHubThisRun(t *testing.T) {
 
 	dir := t.TempDir()
 	l, out := testutil.Logger()
-	h := newNoticeHub(func() bool { return true }, l)
+	h := New(&Config{Running: func() bool { return true }, Log: l})
 
-	h.add(runWarning("", noRoutesFolderText))
-	h.keepIn(dir)
+	const text = "SkyDemon routes aren't served."
 
-	_, err := os.Stat(filepath.Join(dir, noticesKeptFile))
+	h.Add(RunWarning("", text))
+	h.KeepIn(dir)
+
+	_, err := os.Stat(filepath.Join(dir, KeptFile))
 	if !errors.Is(err, fs.ErrNotExist) ||
-		!strings.Contains(out.String(), "not told, as the app quits: "+noRoutesFolderText) {
+		!strings.Contains(out.String(), "not told, as the app quits: "+text) {
 		t.Errorf("kept: %v\n%s", err, out.String())
 	}
 }
@@ -683,51 +610,53 @@ func TestNoticeHubThisRun(t *testing.T) {
 func TestNoticeHubSame(t *testing.T) {
 	t.Parallel()
 
+	const text = "Other users of this PC may change SkyDemonConnect's folder."
+
 	dir := t.TempDir()
-	h := newNoticeHub(func() bool { return true }, testutil.Log(t))
+	h := New(&Config{Running: func() bool { return true }, Log: testutil.Log(t)})
 
-	h.add(warningNotice("", exposedNote))
-	h.keepIn(dir)
+	h.Add(Warning("", text))
+	h.KeepIn(dir)
 
-	next := newNoticeHub(func() bool { return true }, testutil.Log(t))
-	next.add(warningNotice("", exposedNote))
-	next.restoreFrom(dir)
-	next.add(warningNotice("", exposedNote))
-	next.add(&notice{title: tray.UpdatesTitle, text: exposedNote})
+	next := New(&Config{Running: func() bool { return true }, Log: testutil.Log(t)})
+	next.Add(Warning("", text))
+	next.RestoreFrom(dir)
+	next.Add(Warning("", text))
+	next.Add(&Notice{Title: tray.UpdatesTitle, Text: text})
 
-	if got := next.forEFB(0); len(got) != 2 {
+	if got := next.ForEFB(0); len(got) != 2 {
 		t.Errorf("held %+v", got)
 	}
 }
 
-// What is kept is always as much as restoreFrom reads: the newest, the
+// What is kept is always as much as RestoreFrom reads: the newest, the
 // others logged.
 func TestNoticeHubKeptBound(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	l, out := testutil.Logger()
-	h := newNoticeHub(func() bool { return true }, l)
+	h := New(&Config{Running: func() bool { return true }, Log: l})
 
 	for i := range maxHeld {
-		h.add(&notice{
-			title: "T", text: strconv.Itoa(i) + strings.Repeat("x", tray.MaxBalloon),
-			file: `C:\` + strings.Repeat("f", 200),
+		h.Add(&Notice{
+			Title: "T", Text: strconv.Itoa(i) + strings.Repeat("x", balloon.MaxText),
+			File: `C:\` + strings.Repeat("f", 200),
 		})
 	}
 
-	h.keepIn(dir)
+	h.KeepIn(dir)
 
-	info, err := os.Stat(filepath.Join(dir, noticesKeptFile))
+	info, err := os.Stat(filepath.Join(dir, KeptFile))
 	if err != nil || info.Size() > userfolders.MaxAppFile ||
 		!strings.Contains(out.String(), "too many to keep, not kept: 0x") {
 		t.Fatalf("kept %v, %v\n%s", info, err, out)
 	}
 
-	next := newNoticeHub(func() bool { return true }, l)
-	next.restoreFrom(dir)
+	next := New(&Config{Running: func() bool { return true }, Log: l})
+	next.RestoreFrom(dir)
 
-	got := next.forEFB(0)
+	got := next.ForEFB(0)
 	if len(got) == 0 || !strings.HasPrefix(got[len(got)-1].Text, strconv.Itoa(maxHeld-1)) {
 		t.Errorf("restored %d", len(got))
 	}
@@ -741,15 +670,15 @@ func TestNoticeHubStaleSame(t *testing.T) {
 
 	var over atomic.Bool
 
-	h := newNoticeHub(func() bool { return true }, testutil.Log(t))
-	h.add(&notice{key: "k", title: "T", text: "waits", stale: over.Load})
-	h.add(&notice{title: "T", text: "same", stale: over.Load})
+	h := New(&Config{Running: func() bool { return true }, Log: testutil.Log(t)})
+	h.Add(&Notice{Key: "k", Title: "T", Text: "waits", Stale: over.Load})
+	h.Add(&Notice{Title: "T", Text: "same", Stale: over.Load})
 
 	over.Store(true)
-	h.add(&notice{key: "k", title: "T", text: "waits"})
-	h.add(&notice{title: "T", text: "same"})
+	h.Add(&Notice{Key: "k", Title: "T", Text: "waits"})
+	h.Add(&Notice{Title: "T", Text: "same"})
 
-	if got := texts(h.forEFB(0), noticeText); strings.Join(got, ",") != "waits,same" {
+	if got := texts(h.ForEFB(0), noticeText); strings.Join(got, ",") != "waits,same" {
 		t.Errorf("for the EFB app: %q", got)
 	}
 }
@@ -760,17 +689,17 @@ func TestNoticeHubStaleSame(t *testing.T) {
 func TestNoticeHubKeepOnce(t *testing.T) {
 	t.Parallel()
 
-	h := newNoticeHub(func() bool { return true }, testutil.Log(t))
-	h.dir = t.TempDir()
-	h.add(&notice{title: "T", text: "first"})
+	h := New(&Config{Running: func() bool { return true }, Log: testutil.Log(t)})
+	h.Dir = t.TempDir()
+	h.Add(&Notice{Title: "T", Text: "first"})
 
 	var wg sync.WaitGroup
 
 	for range 2 {
 		wg.Go(func() {
-			h.keep()
+			h.Keep()
 
-			_, err := os.Stat(filepath.Join(h.dir, noticesKeptFile))
+			_, err := os.Stat(filepath.Join(h.Dir, KeptFile))
 			if err != nil {
 				t.Errorf("returned before the file was written: %v", err)
 			}
@@ -779,15 +708,15 @@ func TestNoticeHubKeepOnce(t *testing.T) {
 
 	wg.Wait()
 
-	h.add(&notice{title: "T", text: "later"})
-	h.keep()
+	h.Add(&Notice{Title: "T", Text: "later"})
+	h.Keep()
 
-	text := testutil.ReadFile(t, h.dir, noticesKeptFile)
+	text := testutil.ReadFile(t, h.Dir, KeptFile)
 	if !strings.Contains(text, `"first"`) || strings.Contains(text, "later") {
 		t.Errorf("kept %s", text)
 	}
 
-	var none *noticeHub
+	var none *Hub
 
-	none.keep()
+	none.Keep()
 }

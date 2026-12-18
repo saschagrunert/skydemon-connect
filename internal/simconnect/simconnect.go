@@ -275,8 +275,20 @@ func simVars() [numVars]simVar {
 		varOnGround: float64Var("SIM ON GROUND", "bool"),
 		varSimRate:  float64Var("SIMULATION RATE", "number"),
 		varVS:       float64Var("VERTICAL SPEED", "feet per minute"),
+		// Last, so that a block without it, as the sim gives it once it
+		// rejected it, is still read, see dispatcher.data.
+		varPressureAlt: float64Var(pressureAltName, unitFeet),
 	}
 }
+
+// pressureAltName is the variable of the pressure altitude, which GDL90
+// sends; unitFeet its unit. UNCONFIRMED: that MSFS 2024 gives it, for the
+// user's aircraft and for the traffic alike, as an altimeter set to
+// 29.92 inHg reads it.
+const (
+	pressureAltName = "PRESSURE ALTITUDE"
+	unitFeet        = "feet"
+)
 
 const (
 	varLat = iota
@@ -291,30 +303,65 @@ const (
 	varOnGround
 	varSimRate
 	varVS
+	varPressureAlt
 
 	numVars
 )
 
 // toSample converts the raw sim variables to a Sample in output
-// conventions (pitch up and roll right positive). GROUND VELOCITY can come
-// out a hair below zero when standing; a speed is never negative.
+// conventions (pitch up and roll right positive); a pressure altitude
+// that isn't one, see pressureOffset, e.g. NaN for one the sim rejected,
+// is none.
 func toSample(v *[numVars]float64) position.Sample {
-	heading := position.Norm360(v[varHeading])
-	speed := math.Abs(v[varGS])
+	speed, heading, track := motion(v[varVelEast], v[varVelNorth], v[varGS], v[varHeading])
 
 	return position.Sample{
-		Lat:         v[varLat],
-		Lon:         v[varLon],
-		AltM:        v[varAlt],
-		GSKnots:     speed,
-		TrackTrue:   trackFromVelocity(v[varVelEast], v[varVelNorth], speed, heading),
-		HeadingTrue: heading,
-		Pitch:       -v[varPitch],
-		Roll:        -v[varBank],
-		OnGround:    v[varOnGround] != 0,
-		SimRate:     v[varSimRate],
-		VSFpm:       v[varVS],
+		Lat:              v[varLat],
+		Lon:              v[varLon],
+		AltM:             v[varAlt],
+		GSKnots:          speed,
+		TrackTrue:        track,
+		HeadingTrue:      heading,
+		Pitch:            -v[varPitch],
+		Roll:             -v[varBank],
+		OnGround:         v[varOnGround] != 0,
+		PressureOffsetFt: pressureOffset(v[varPressureAlt], v[varAlt]),
+		SimRate:          v[varSimRate],
+		VSFpm:            v[varVS],
 	}
+}
+
+// motion is the ground speed, the true heading and the true track of an
+// aircraft from its world east and north velocities, its GROUND VELOCITY
+// gs and its PLANE HEADING DEGREES TRUE hdg: the speed never negative,
+// as GROUND VELOCITY can come out a hair below zero when standing, the
+// heading normalised, and the track as trackFromVelocity has it.
+func motion(east, north, gs, hdg float64) (float64, float64, float64) {
+	speed, heading := math.Abs(gs), position.Norm360(hdg)
+
+	return speed, heading, trackFromVelocity(east, north, speed, heading)
+}
+
+// maxPressureOffsetFt is the most a pressure altitude is taken to differ
+// from the altitude MSL: about 4,000 ft at the lowest sea-level pressure
+// ever measured, 870 hPa, and some 10% of the altitude in air much warmer
+// or colder than the standard atmosphere.
+const maxPressureOffsetFt = 6000
+
+// pressureOffset is how far pressureFt, the PRESSURE ALTITUDE told of an
+// aircraft altM metres MSL, is above that, see
+// position.Sample.PressureOffsetFt: 0, none, where it isn't a number, as
+// for a variable the sim rejected, where it is 0 exactly, which
+// SimConnect gives for a variable it doesn't compute for an object,
+// UNCONFIRMED for this one and AI aircraft, and where it is further off
+// than maxPressureOffsetFt.
+func pressureOffset(pressureFt, altM float64) float32 {
+	offset := pressureFt - altM/position.FeetToMeters
+	if !position.Finite(offset) || pressureFt == 0 || math.Abs(offset) > maxPressureOffsetFt {
+		return 0
+	}
+
+	return float32(offset)
 }
 
 // trackFromVelocity returns the true ground track in degrees from the world

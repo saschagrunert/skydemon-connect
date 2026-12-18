@@ -2,9 +2,12 @@ package routeserver
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -18,7 +21,8 @@ import (
 // FISAnswer's JSON. Only a request of the sim's origin is answered, as
 // the plugins' are, else 403: a web page could have openAIP asked with
 // the pilot's key, also by one without an origin, e.g. an image's; one
-// without a position is 400.
+// without a position is 400, and one past fisPerHour or fisAgainPerHour
+// 429, see askFIS.
 const (
 	FISPath   = "/fis"
 	LatParam  = "lat"
@@ -46,13 +50,30 @@ const (
 	maxReason = 200
 )
 
+// fisPerHour is how many places Config's FIS is asked for in an hour at
+// most, and fisAgainPerHour how often again for one already asked for
+// within the hour without a FIS found, see askFIS: any MSFS package can
+// send the GET, and the app's FIS logs what it finds as that changes, so
+// each other place could fill the log. A cockpit set-up asks a few times
+// a flight, for its departure and its arrival, and again as each save in
+// SkyDemon sets it up again; the plugins take a 429 for no FIS.
+const (
+	fisPerHour      = 60
+	fisAgainPerHour = 300
+)
+
+// errTooManyFIS is why Config's FIS wasn't asked once fisPerHour new
+// places, or fisAgainPerHour asks again, were asked in the last hour.
+var errTooManyFIS = errors.New("the FIS was asked for too often in the last hour: " +
+	"try again later")
+
 // noFIS is the Reason without Config's FIS.
 const noFIS = "SkyDemonConnect has no FIS of openAIP's"
 
 // serveFIS answers a request of FISPath, see there, from the sim's
-// origin: Config's FIS, within fisWait, with what it is asked for run on
-// to its end with the context Serve serves with, also once the answer
-// went, see Server.app.
+// origin: Config's FIS, as askFIS limits it, within fisWait, with what
+// it is asked for run on to its end with the context Serve serves with,
+// also once the answer went, see Server.app.
 func (s *Server) serveFIS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -63,18 +84,11 @@ func (s *Server) serveFIS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	origin := r.Header.Get("Origin")
-	if !allowSim(w, origin) {
-		if origin != "" {
-			s.logRefused(origin)
-		}
-
+	if !s.allowOrigin(w, r.Header.Get("Origin"), simOnly, proofExposed) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 
 		return
 	}
-
-	w.Header().Set("Access-Control-Expose-Headers", ProofHeader+", Content-Length")
 
 	lat, lon, icao, ok := fisPlace(r.URL.Query())
 	if !ok {
@@ -86,19 +100,119 @@ func (s *Server) serveFIS(w http.ResponseWriter, r *http.Request) {
 	answer := FISAnswer{Reason: noFIS}
 
 	if s.cfg.FIS != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), fisWait)
+		var ok bool
 
-		got, err := s.cfg.FIS(s.appContext(r), ctx, lat, lon, icao)
-
-		cancel()
-
-		answer = got
-		if err != nil {
-			answer = FISAnswer{Reason: prose.OneLine(err.Error(), maxReason)}
+		answer, ok = s.askFIS(w, r, fisKey{lat, lon, icao})
+		if !ok {
+			return
 		}
 	}
 
 	s.sendJSON(w, http.StatusOK, &answer, "FIS: send")
+}
+
+// askFIS is Config's FIS at place, within fisWait, and whether it was
+// asked, else 429 went: a FIS found for place within fisFoundFor is
+// answered again without asking, a place new within the hour counts
+// against fisPerHour, and one asked again, e.g. as each save in SkyDemon
+// sets the cockpit up again, against fisAgainPerHour.
+func (s *Server) askFIS(w http.ResponseWriter, r *http.Request, place fisKey) (FISAnswer, bool) {
+	found, again := s.fisAsked.lookup(place, time.Now())
+	if found != nil {
+		return *found, true
+	}
+
+	limit, perHour := &s.fisAsks, fisPerHour
+	if again {
+		limit, perHour = &s.fisAgain, fisAgainPerHour
+	}
+
+	asked, err := limit.Start(0, perHour, errTooManyFIS)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
+
+		return FISAnswer{}, false
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), fisWait)
+	got, err := s.cfg.FIS(s.appContext(r), ctx, place.lat, place.lon, place.icao)
+
+	cancel()
+
+	if err != nil {
+		got = FISAnswer{Reason: prose.OneLine(err.Error(), maxReason)}
+	}
+
+	s.fisAsked.note(place, asked, got, err == nil)
+
+	return got, true
+}
+
+// fisKey is a place Config's FIS is asked for: its position and ICAO
+// code, as a GET of FISPath gives them.
+type fisKey struct {
+	lat, lon float64
+	icao     string
+}
+
+// fisFoundFor is how long a FIS found is answered again without asking:
+// long enough for the saves in SkyDemon of a flight's preparation, short
+// enough that one of sectors openAIP still loaded, or of an openAIP key
+// since removed, goes soon.
+const fisFoundFor = 10 * time.Minute
+
+// fisAsk is when a place was first asked for within the hour, and the
+// FIS found there since, nil for none, and when.
+type fisAsk struct {
+	at      time.Time
+	found   *FISAnswer
+	foundAt time.Time
+}
+
+// fisPlaces are the places Config's FIS was asked for in the last hour:
+// fisPerHour at most, as each new one counts.
+type fisPlaces struct {
+	mu sync.Mutex
+	at map[fisKey]fisAsk
+}
+
+// lookup is the FIS found at place within fisFoundFor before now, nil
+// for none, and whether place was asked for within the hour, dropping
+// those asked for before.
+func (f *fisPlaces) lookup(place fisKey, now time.Time) (*FISAnswer, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	maps.DeleteFunc(f.at, func(_ fisKey, ask fisAsk) bool { return now.Sub(ask.at) >= time.Hour })
+
+	ask, ok := f.at[place]
+	if now.Sub(ask.foundAt) >= fisFoundFor {
+		return nil, ok
+	}
+
+	return ask.found, ok
+}
+
+// note notes that place was asked for at asked, keeping when it first
+// was, with answer if found.
+func (f *fisPlaces) note(place fisKey, asked time.Time, answer FISAnswer, found bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.at == nil {
+		f.at = map[fisKey]fisAsk{}
+	}
+
+	ask, ok := f.at[place]
+	if !ok {
+		ask.at = asked
+	}
+
+	if found {
+		ask.found, ask.foundAt = &answer, asked
+	}
+
+	f.at[place] = ask
 }
 
 // appContext is the context Serve serves with, see Server.app, else, as

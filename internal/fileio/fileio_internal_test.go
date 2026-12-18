@@ -209,16 +209,16 @@ func TestWriteNewThenWrite(t *testing.T) {
 	}
 }
 
-// A Temp is written in full before it is put at its path, where it
-// replaces no file, also one made in between; Remove leaves nothing
+// A staged file is written in full before it is put at its path, where it
+// replaces no file, also one made in between; remove leaves nothing
 // beside the file.
-func TestTemp(t *testing.T) {
+func TestStaged(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "route.flightplan")
 
-	f, err := NewTemp(path, []byte("new"))
+	f, err := newStaged(path, []byte("new"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = f.PlaceAt(f.path)
+	err = f.placeAt(f.path)
 	if !errors.Is(err, fs.ErrExist) {
 		t.Errorf("over another: %v", err)
 	}
@@ -248,12 +248,12 @@ func TestTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = f.PlaceAt(f.path)
+	err = f.placeAt(f.path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	f.Remove()
+	f.remove()
 
 	b, err = os.ReadFile(path)
 	if err != nil || string(b) != "new" {
@@ -265,16 +265,16 @@ func TestTemp(t *testing.T) {
 		t.Errorf("files %v, %v", entries, err)
 	}
 
-	_, err = NewTemp(filepath.Join(dir, "gone", "x"), []byte("x"))
+	_, err = newStaged(filepath.Join(dir, "gone", "x"), []byte("x"))
 	if err == nil {
 		t.Error("no folder: no error")
 	}
 }
 
-// A Temp written once is put at the first of the names tried that is
+// A staged file written once is put at the first of the names tried that is
 // free, beside the taken ones, which keep what they hold, and is there
 // only, once removed.
-func TestTempPlaceAt(t *testing.T) {
+func TestStagedPlaceAt(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -286,7 +286,7 @@ func TestTempPlaceAt(t *testing.T) {
 		}
 	}
 
-	f, err := NewTemp(filepath.Join(dir, "route.pln"), []byte("new"))
+	f, err := newStaged(filepath.Join(dir, "route.pln"), []byte("new"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestTempPlaceAt(t *testing.T) {
 	placed := ""
 
 	for name := range Copies("route", ".pln") {
-		err = f.PlaceAt(filepath.Join(dir, name))
+		err = f.placeAt(filepath.Join(dir, name))
 		if !errors.Is(err, fs.ErrExist) {
 			placed = name
 
@@ -302,7 +302,7 @@ func TestTempPlaceAt(t *testing.T) {
 		}
 	}
 
-	f.Remove()
+	f.remove()
 
 	if err != nil || placed != "route (3).pln" {
 		t.Fatalf("placed at %q, %v", placed, err)

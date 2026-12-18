@@ -32,6 +32,12 @@ func (v Version) String() string { return v.text }
 // a build's: what the Releases channel installs.
 func (v Version) Release() bool { return v.parts.Release() }
 
+// Build reports whether v is a build's, as git describe names it, e.g.
+// v1.2.3-12-g95cce61: what the Unstable channel installs, and the only
+// kind of version it does, so that a build of main never claims to be a
+// release, which no build would then be newer than.
+func (v Version) Build() bool { return v.parts.Build }
+
 // Compare orders v and w, see semver.Version.Compare: neither of the
 // same version, e.g. v1.2.3 and its own commit's build, v1.2.3-0-g95cce61,
 // updates to the other.

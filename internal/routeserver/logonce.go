@@ -28,16 +28,18 @@ type logOnce struct {
 	// efbFlight that flight, efbLeg and efbGPS the leg its pilot log
 	// flies and the GPS's waypoints it reads, each with its flight,
 	// pluginSetup what the route plugin's cockpit set-up does and
-	// pluginDone what it did, efbFreqs and pluginFreqs the departure's
-	// frequencies each set-up looked up, as last logged: see changed.
-	efbSetup    toldLog
-	efbFlight   toldLog
-	efbLeg      toldLog
-	efbGPS      toldLog
-	pluginSetup toldLog
-	pluginDone  toldLog
-	efbFreqs    toldLog
-	pluginFreqs toldLog
+	// pluginDone what it did, pluginFailed the route it failed to load,
+	// efbFreqs and pluginFreqs the departure's frequencies each set-up
+	// looked up, as last logged: see changed.
+	efbSetup     toldLog
+	efbFlight    toldLog
+	efbLeg       toldLog
+	efbGPS       toldLog
+	pluginSetup  toldLog
+	pluginDone   toldLog
+	pluginFailed toldLog
+	efbFreqs     toldLog
+	pluginFreqs  toldLog
 	// notes counts the lines of each client's notes logged, see
 	// noteTaken.
 	notes map[string]*toldLog

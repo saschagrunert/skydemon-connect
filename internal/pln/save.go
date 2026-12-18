@@ -50,8 +50,8 @@ func Save(dir, base string, data []byte) (string, error) {
 	return save(dir, base, data, func(string) {})
 }
 
-// save is Save, calling before as a file is about to be written at path:
-// a test's, to make one there meanwhile.
+// save is Save, calling before as a file is about to be put at path: a
+// test's, to make one there meanwhile.
 func save(dir, base string, data []byte, before func(path string)) (string, error) {
 	names := slices.Collect(fileio.Copies(base, Ext))
 
@@ -61,19 +61,18 @@ func save(dir, base string, data []byte, before func(path string)) (string, erro
 		}
 	}
 
-	// Written once, for each name tried.
-	f, err := fileio.NewTemp(filepath.Join(dir, names[0]), data)
-	if err != nil {
-		return "", fmt.Errorf("save %s: %w", names[0], err)
+	tried := func(yield func(string) bool) {
+		for _, name := range names {
+			before(filepath.Join(dir, name))
+
+			if !yield(name) {
+				return
+			}
+		}
 	}
 
-	defer f.Remove()
-
-	name, err := fileio.FirstFree(dir, slices.Values(names), func(path string) (bool, error) {
-		before(path)
-
-		return f.TryAt(path, func(path string) bool { return holds(path, data) })
-	})
+	name, err := fileio.SaveFirstFree(dir, tried, data,
+		func(path string) bool { return holds(path, data) }, nil)
 
 	switch {
 	case errors.Is(err, fileio.ErrNoFreeName):

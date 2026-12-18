@@ -15,8 +15,15 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
-const sums = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  " +
-	"SkyDemonConnect-v1.2.0.zip\n"
+const (
+	sums = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  " +
+		"SkyDemonConnect-v1.2.0.zip\n"
+	// build is the version of a build of main, after v1.2.0.
+	build = "v1.2.0-3-gabc1234"
+)
+
+// sumsOf is sums, of the zip of version instead.
+func sumsOf(version string) string { return strings.Replace(sums, "v1.2.0", version, 1) }
 
 // The seeds of the tests' keys, never the app's: stable, unstable, and
 // the next of each.
@@ -57,30 +64,32 @@ func env(seeds ...[]byte) func(string) string {
 }
 
 // A key of the channel, its own or its next, signs SHA256SUMS of the
-// version's zip, and the signature checks out with its public half; the
+// version's zip, of a release or a pre-release on releases and of a build
+// on unstable, and the signature checks out with its public half; the
 // key isn't printed, its public half is.
 func TestRun(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		channel string
-		seed    []byte
+		channel, version string
+		seed             []byte
 	}{
-		{"releases", stableSeed()},
-		{"releases", nextSeed()},
-		{"unstable", unstableSeed()},
-		{"unstable", unstableNextSeed()},
+		{"releases", "v1.2.0", stableSeed()},
+		{"releases", "v1.3.0-rc.1", nextSeed()},
+		{"unstable", build, unstableSeed()},
+		{"unstable", "v1.3.0-rc.1-2-gabcd", unstableNextSeed()},
 	} {
 		path := filepath.Join(t.TempDir(), "SHA256SUMS")
+		text := sumsOf(tc.version)
 
-		err := os.WriteFile(path, []byte(sums), 0o600)
+		err := os.WriteFile(path, []byte(text), 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		var out bytes.Buffer
 
-		err = run([]string{tc.channel, "v1.2.0", path}, env(tc.seed), keys(), &out)
+		err = run([]string{tc.channel, tc.version, path}, env(tc.seed), keys(), &out)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.channel, err)
 		}
@@ -91,7 +100,7 @@ func TestRun(t *testing.T) {
 		}
 
 		b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
-		if err != nil || !ed25519.Verify(pub(tc.seed), []byte(sums), b) ||
+		if err != nil || !ed25519.Verify(pub(tc.seed), []byte(text), b) ||
 			string(sig) != base64.StdEncoding.EncodeToString(b)+"\n" {
 			t.Errorf("%s: signature %q %v", tc.channel, sig, err)
 		}
@@ -104,8 +113,8 @@ func TestRun(t *testing.T) {
 }
 
 // No key, one that isn't, two, the other channel's, another file or
-// version, or a channel that isn't one, is an error, and nothing is
-// signed.
+// version, a version not of the channel's kind, or a channel that isn't
+// one, is an error, and nothing is signed.
 func TestRunRefuses(t *testing.T) {
 	t.Parallel()
 
@@ -119,8 +128,11 @@ func TestRunRefuses(t *testing.T) {
 		{"two keys", "releases", "v1.2.0", sums, [][]byte{stableSeed(), nextSeed()}, errKey},
 		{"unstable key", "releases", "v1.2.0", sums, [][]byte{unstableSeed()}, errWrong},
 		{"next of unstable", "releases", "v1.2.0", sums, [][]byte{unstableNextSeed()}, errWrong},
-		{"stable key", "unstable", "v1.2.0", sums, [][]byte{stableSeed()}, errWrong},
-		{"next of stable", "unstable", "v1.2.0", sums, [][]byte{nextSeed()}, errWrong},
+		{"stable key", "unstable", build, sumsOf(build), [][]byte{stableSeed()}, errWrong},
+		{"next of stable", "unstable", build, sumsOf(build), [][]byte{nextSeed()}, errWrong},
+		{"build on releases", "releases", build, sumsOf(build), [][]byte{stableSeed()}, errKind},
+		{"release on unstable", "unstable", "v1.2.0", sums, [][]byte{unstableSeed()}, errKind},
+		{"pre-release on unstable", "unstable", "v1.2.0-rc.1", sumsOf("v1.2.0-rc.1"), [][]byte{unstableSeed()}, errKind},
 		{"channel", "off", "v1.2.0", sums, [][]byte{stableSeed()}, errChannel},
 		{"other version", "releases", "v1.2.1", sums, [][]byte{stableSeed()}, errSums},
 		{"two lines", "releases", "v1.2.0", sums + sums, [][]byte{stableSeed()}, errSums},

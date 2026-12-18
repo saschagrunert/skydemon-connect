@@ -104,8 +104,6 @@
           REVISION_PARAM +
           "=" +
           queryValue(this.revision);
-      } else if (this.chosen !== null) {
-        url += "?" + ROUTE_PARAM + "=" + this.chosen;
       }
       return {
         url,
@@ -210,8 +208,9 @@
 
   /**
    * What tells the file of route, of routes, as formRoutesOf has them,
-   * from another, also from itself saved anew. Older servers have only
-   * the save time. Keep the pick as airport names arrive, but reset it
+   * from another, also from itself saved anew: its formRevision, which
+   * comes with the routes; a file of one route has neither, and its save
+   * time tells it. Keep the pick as airport names arrive, but reset it
    * when the set of available routes changes.
    * @param {ServerRoute} route
    * @param {ServerFormRoute[]} routes

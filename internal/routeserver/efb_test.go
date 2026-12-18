@@ -306,21 +306,25 @@ func TestEFBLoggedAtMost(t *testing.T) {
 			t.Errorf("logged %d times that they stop\n%s", n, log)
 		}
 
-		// The route plugin's, what it does and what it did, each so too.
+		// The route plugin's, what it does, what it did and the route it
+		// failed to load, each so too.
 		avionics := "/route?plugin=" + plugin + "&client=" + routeserver.ClientG3000
 
 		for i := range routeserver.MaxSetupStates + 5 {
 			n := strconv.Itoa(i)
 			get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupStateParam+"=waits+"+n, coui)
 			get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"=set+"+n, coui)
+			get(t, s, routeserver.Addr, avionics+"&"+routeserver.FailedParam+"=r"+n, coui)
 		}
 
 		log = out.String()
 		for text, n := range map[string]int{
-			"the G3000's cockpit set-up: waits":     routeserver.MaxSetupStates,
-			"the G3000 set up the cockpit; the EFB": routeserver.MaxSetupStates,
-			"the G3000's cockpit set-up changed ":   1,
-			"what the G3000 set up changed ":        1,
+			"the G3000's cockpit set-up: waits":                        routeserver.MaxSetupStates,
+			"the G3000 set up the cockpit; the EFB":                    routeserver.MaxSetupStates,
+			"the G3000 failed to load the route; the EFB app may send": routeserver.MaxSetupStates,
+			"the G3000's cockpit set-up changed ":                      1,
+			"what the G3000 set up changed ":                           1,
+			"the route the G3000 failed to load changed ":              1,
 		} {
 			if got := strings.Count(log, text); got != n {
 				t.Errorf("%q logged %d times, not %d", text, got, n)

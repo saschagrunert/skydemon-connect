@@ -10,10 +10,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/background"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/geonames"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -52,11 +54,11 @@ type routeLinks struct {
 	// for none to tell.
 	installed *atomic.Bool
 	// problems are why the routes don't reach the avionics, for the tray
-	// to tell, and notices what else is told, see noticeHub, e.g. that
+	// to tell, and notices what else is told, see notice.Hub, e.g. that
 	// openAIP refused the key; nil for none to tell. The route server
 	// hands the notices to the EFB app.
 	problems *routeProblems
-	notices  *noticeHub
+	notices  *notice.Hub
 	// fixes holds the sim's waypoints, VORs and NDBs, which name the
 	// routes' points, nil for none; msfs reports whether a session with
 	// MSFS itself is up, not the demo's, nil for never.
@@ -156,6 +158,28 @@ type tokenRead struct {
 	copied string
 }
 
+// systemRouteEnv is what runRoutes and runRoutesOff share of the system:
+// MSFS's installations, and where and how the route server listens and
+// the plugin's token is read.
+func systemRouteEnv() routeEnv {
+	return routeEnv{
+		installs:  exexml.Find(),
+		addr:      routeserver.Addr,
+		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
+		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
+	}
+}
+
+// read is how env reads the plugin's token, see tokenRead. Without
+// env.tokenRead, it is read at once and without a copy.
+func (env *routeEnv) read() tokenRead {
+	if env.tokenRead == nil {
+		return tokenRead{wait: 0, copied: ""}
+	}
+
+	return *env.tokenRead
+}
+
 // runRoutes brings the plugin up to date in each MSFS 2024 installation,
 // serves the route last saved in SkyDemon to it and writes it for the GTN;
 // with -no-route, it tells the plugin that they are off, see
@@ -167,25 +191,21 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 		return
 	}
 
-	runRoutesWith(ctx, c, links, l, routeEnv{
-		installs: exexml.Find(),
-		running:  msfsRunning,
-		addr:     routeserver.Addr,
-		pace:     plugin.DefaultPace(),
-		exitWait: msfsExitWait,
+	env := systemRouteEnv()
+	env.running = msfsRunning
+	env.pace = plugin.DefaultPace()
+	env.exitWait = msfsExitWait
+	env.namer = func(l *log.Logger) route.Namer {
+		return newLiveOpenAIP(func() (*openaip.Namer, bool) {
+			return openAIPNamer(appDir(), os.Getenv, airportsOf(links.server.airports),
+				links.notices, sameKey(links.keyChanges), l)
+		}, links.keyChanges)
+	}
+	env.towns = func(l *log.Logger) *townNames {
+		return townNamer(placesPath(), appDir(), geonames.BaseURL, l)
+	}
 
-		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
-		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
-		namer: func(l *log.Logger) route.Namer {
-			return newLiveOpenAIP(func() (*openaip.Namer, bool) {
-				return openAIPNamer(appDir(), os.Getenv, airportsOf(links.server.airports),
-					links.notices, sameKey(links.keyChanges), l)
-			}, links.keyChanges)
-		},
-		towns: func(l *log.Logger) *townNames {
-			return townNamer(placesPath(), appDir(), geonames.BaseURL, l)
-		},
-	})
+	runRoutesWith(ctx, c, links, l, env)
 }
 
 // runRoutesOff tells the plugin, while SkyDemon routes are off, that they
@@ -193,13 +213,7 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 // runRoutesOffWith: with -no-route given on the command line, that it
 // was started so, as the Settings can't turn them on then.
 func runRoutesOff(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
-	runRoutesOffWith(ctx, l, routeEnv{
-		installs: exexml.Find(),
-		addr:     routeserver.Addr,
-
-		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
-		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
-	}, links, offReason(c))
+	runRoutesOffWith(ctx, l, systemRouteEnv(), links, offReason(c))
 }
 
 // offReason is why the plugins get no route with the routes off in c:
@@ -223,15 +237,17 @@ func cockpitSetupOf(setup routeserver.Setup, l *log.Logger) routeserver.Setup {
 	return newCockpitSetup(appDir(), l)
 }
 
-// runRoutesOffWith serves, on env.addr, why the route plugin and the EFB
-// app get no routes, reason, see offConfig, proven with the plugin's
-// token, until ctx is done: they would say else that SkyDemonConnect
-// doesn't run. The plugin is left as it is. A port another program
-// uses, or that can't be served on, and a token that can't be read, or
-// of a Community folder behind a link, are noted in links' problems, nil
-// for none, muted, see routeProblems.mute: only logged, but the EFB app
-// can't get the notices then, so that the tray tells them, see
-// noticeHub.next.
+// runRoutesOffWith serves, on env.addr until ctx is done, why the route
+// plugin and the EFB app get no routes, reason, see offConfig: they would
+// say else that SkyDemonConnect doesn't run. The answers are proven with
+// the plugin's token, read as links' owners say, see plugin.ReadToken.
+// The plugin is left as it is.
+//
+// A port another program uses, or that can't be served on, and a token
+// that can't be read, or of a Community folder behind a link, are noted
+// in links' problems, nil for none. They are muted, see
+// routeProblems.mute: only logged. The EFB app can't get the notices
+// then, so the tray tells them, see notice.Hub.Next.
 func runRoutesOffWith(
 	ctx context.Context,
 	l *log.Logger,
@@ -240,11 +256,7 @@ func runRoutesOffWith(
 	reason string,
 ) {
 	problems := links.problems
-
-	read := env.tokenRead
-	if read == nil {
-		read = &tokenRead{wait: 0, copied: ""}
-	}
+	read := env.read()
 
 	problems.mute()
 
@@ -252,7 +264,7 @@ func runRoutesOffWith(
 	// can't be read, or isn't looked at behind a link, keeps the one it
 	// has, which the answers can't prove.
 	token, err := plugin.ReadToken(userDirs(env.installs), read.copied, read.wait,
-		pluginOwners(), l)
+		links.owners, l)
 
 	switch {
 	case errors.Is(err, plugin.ErrExposedLink):
@@ -292,7 +304,7 @@ func serveNoFolder(
 	token string,
 ) {
 	links.server.servesOff(noDocumentsLine)
-	links.notices.add(runWarning("", noRoutesFolderText))
+	links.notices.Add(notice.RunWarning("", noRoutesFolderText))
 
 	serveOff(ctx, l, env, offConfig(links, token, noDocumentsReason, l), links.problems)
 }
@@ -494,12 +506,12 @@ const pluginNotInstalledText = "SkyDemonConnect couldn't install its MSFS plugin
 
 // efbNotices is the route server's Config.Notices of notices, nil for
 // none.
-func efbNotices(notices *noticeHub) func(seen int64) []route.Notice {
+func efbNotices(notices *notice.Hub) func(seen int64) []route.Notice {
 	if notices == nil {
 		return nil
 	}
 
-	return notices.forEFB
+	return notices.ForEFB
 }
 
 // newUpkeep keeps the plugin current in env's installations, as a copy
@@ -508,11 +520,7 @@ func efbNotices(notices *noticeHub) func(seen int64) []route.Notice {
 // be read, or once a copy run as administrator refuses the plugin, see
 // pluginRefusedText.
 func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
-	read := env.tokenRead
-	if read == nil {
-		read = &tokenRead{wait: 0, copied: ""}
-	}
-
+	read := env.read()
 	dirs := userDirs(env.installs)
 
 	// A Community folder behind a link is told by the install's refusal,
@@ -533,7 +541,7 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 		// Without any plugin, the problem told already says what to do.
 		OnGaveUp: func() {
 			if !links.problems.lasts(problemNotInstalled) {
-				links.notices.add(runWarning("", pluginNotUpdatedText))
+				links.notices.Add(notice.RunWarning("", pluginNotUpdatedText))
 			}
 		},
 		OnInstall: func(st plugin.Summary) { links.problems.installed(len(dirs) > 0, st) },
@@ -705,7 +713,7 @@ func updateAtEnd(
 	}
 
 	// Windows may end the session while MSFS is waited for.
-	msfsGone := gone(env.running, wait, msfsExitPoll, endingOf(ctx))
+	msfsGone := background.Gone(env.running, wait, msfsExitPoll, endingOf(ctx))
 	if msfsGone && links.msfsGone != nil {
 		links.msfsGone.Store(true)
 	}
@@ -723,28 +731,6 @@ func updateAtEnd(
 	}
 
 	l.Printf("route: %s", later)
-}
-
-// gone reports whether running, asked every so often, turned false,
-// waiting at most wait for it, and not once stop is closed: MSFS to
-// close, or, at a start by MSFS, another copy to end, as
-// win.AlreadyRunning tells. A wait of 0 asks once.
-func gone(running func() bool, wait, every time.Duration, stop <-chan struct{}) bool {
-	deadline := time.Now().Add(wait)
-
-	for running() {
-		if !time.Now().Before(deadline) {
-			return false
-		}
-
-		select {
-		case <-stop:
-			return false
-		case <-time.After(every):
-		}
-	}
-
-	return true
 }
 
 // userDirs are the folders of installs' exe.xml files, MSFS's user

@@ -27,7 +27,7 @@ with SkyDemon.
    the EFB app's card **Plan**. A balloon, or a box where the text doesn't
    fit one whole or starts with a warning, or the card, says which plan
    it saved and how long ago SimBrief made it, e.g.
-   `Saved SimBrief's plan EDDK–EDLN, made 3 hours ago, as SimBrief.flightplan`,
+   `Saved SimBrief's plan EDDK-EDLN, made 3 hours ago, as SimBrief.flightplan`,
    the SID and STAR it left out, its alternate, and, with SkyDemon routes
    on, that it is now the route the avionics and the EFB app get; the EFB
    app shows it at once.
@@ -106,9 +106,12 @@ The route holds:
   planned and the point the STAR starts at, as far as the plan tells
   them, also of a SID straight into a STAR, which starts at the SID's
   last point. A VFR plan keeps every point;
-- SimBrief's cruise altitude for every leg, as the route's level: a
+- SimBrief's cruise altitude for every leg, as the route's level: in
+  feet where the plan's ICAO route says so, e.g. `N0100A045`; else a
   flight level above the departure's transition altitude, as SimBrief
-  gives it, and from 18,000 ft (FL180) on, else in feet;
+  gives it, and from 18,000 ft (FL180) on; without the transition
+  altitude, a flight level where the ICAO route says so, e.g.
+  `N0110F100` for FL100, and from FL180 on, else in feet;
 - the rules: an IFR plan as SkyDemon's IFR+VFR, so that SkyDemon keeps
   its VFR charts, and VFR as VFR. SkyDemonConnect itself takes IFR+VFR as
   IFR, for VATSIM's form, SimBrief's page and MSFS's flight plan, as
@@ -302,13 +305,14 @@ SimBrief, see below. **Import new SimBrief plans** in
 has `no-simbrief-auto=true`.
 
 It asks SimBrief for your latest plan at once as it starts, and as MSFS
-connects, then every minute,
-with MSFS or without, e.g. while you plan with SkyDemon open; and every
-30 seconds for 30 minutes after **Plan in SimBrief** opened SimBrief's
-page, from the tray or the EFB app, and for 2 minutes after the EFB app
-first asks in a flight. **Check SimBrief now** in the tray menu asks at
-once, and a balloon says what it found, e.g.
-`No new SimBrief plan: your latest, EDDK–EDLN, made 3 hours ago, was looked at before.`,
+connects, then every minute while MSFS is connected, and every 5 minutes
+without it, e.g. while you plan with SkyDemon open, as each request
+fetches the whole plan; and every 30 seconds for 30 minutes after
+**Plan in SimBrief** opened SimBrief's page, from the tray or the EFB
+app, and for 2 minutes after the EFB app first asks in a flight.
+**Check SimBrief now** in the tray menu asks at once, and a balloon
+says what it found, e.g.
+`No new SimBrief plan: your latest, EDDK-EDLN, made 3 hours ago, was looked at before.`,
 also that a plan waits, isn't new, or that `SimBrief.flightplan` keeps
 your changes; with **Import new SimBrief plans** off, it imports your
 latest plan as **Import latest SimBrief plan** does. It asks once at a
@@ -368,13 +372,13 @@ one it begins anew. It imports a plan once it is saved, by these rules:
   departure and destination, when the page opened and a hash of your
   SimBrief user, in `simbrief-seen.json` too, so that this holds after a
   restart,
-  also for a route sent before another, e.g. EDDK–EDLN generated again
+  also for a route sent before another, e.g. EDDK-EDLN generated again
   after **Plan in SimBrief** for the way back: it keeps those of the last
   48 hours, from the page or the last plan left, 20 at most. Such a plan
   is then seen, and told once: in an information balloon, not a warning,
   or, while MSFS runs, the EFB app's notification, and on its card
   **Plan**, e.g.
-  `SimBrief's plan EDDK–EDLN, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.`,
+  `SimBrief's plan EDDK-EDLN, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.`,
   which **Check SimBrief now** says again while the plan is at most 12
   hours old, or planned ahead; the log says so too
   (`simbrief: plan … not imported by itself: made from the route sent to SimBrief's page at 10:05Z, …`).
@@ -430,10 +434,10 @@ one it begins anew. It imports a plan once it is saved, by these rules:
   SkyDemonConnect runs
   (`simbrief: SimBrief.flightplan keeps the changes to plan …`), and
   **Check SimBrief now** says, e.g.
-  `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI–LIPB is imported again only when you generate a new one in SimBrief.`
+  `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB is imported again only when you generate a new one in SimBrief.`
   **Import latest SimBrief plan** asks instead, in a box with **Yes** and
   **No** in the tray, on the card **Plan** in the EFB app, e.g.
-  `SimBrief's plan LOWI–LIPB is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`
+  `SimBrief's plan LOWI-LIPB is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`
   Replacing it saves SimBrief's plan as an import does, its fuel and
   payload too, your changed route kept first as a copy, as below, and
   the log says it was your answer
@@ -452,7 +456,7 @@ one it begins anew. It imports a plan once it is saved, by these rules:
   `SimBrief (your changes).flightplan` in the same folder, written as
   `SimBrief.flightplan` is, and the log, the balloon or the card say so,
   e.g.
-  `Saved SimBrief's new plan EDDK–EDLN as SimBrief.flightplan. Your changed route is kept as SimBrief (your changes).flightplan.`
+  `Saved SimBrief's new plan EDDK-EDLN as SimBrief.flightplan. Your changed route is kept as SimBrief (your changes).flightplan.`
   It replaces an older copy of its own. If you edited the copy, another
   file has that name or the copy is only in the cloud, SkyDemonConnect
   tries `SimBrief (your changes 2).flightplan` and so on, up to 99.
@@ -478,7 +482,7 @@ one it begins anew. It imports a plan once it is saved, by these rules:
 
 It saves as **Import latest SimBrief plan** does, into
 `SimBrief.flightplan`. A balloon says so, e.g.
-`Saved SimBrief's new plan EDDK–EDLN as SimBrief.flightplan.`; while MSFS
+`Saved SimBrief's new plan EDDK-EDLN as SimBrief.flightplan.`; while MSFS
 runs, a notification of the EFB app does instead. That, a plan made from
 your route left in SimBrief, see above, and the warnings of a plan it
 couldn't import, are all its own looks tell: that a plan waits, isn't
@@ -517,7 +521,7 @@ against every plan. So that you can compare them with SimBrief's own
 plan, each import writes one line to the log (**Open log**), e.g.:
 
 ```text
-simbrief: plan 100002 as read: initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF; units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights oew 2400, pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)
+simbrief: plan 100002 as read: initial_altitude 33000 ft, atc level -, trans_alt 18000 ft, cruise_tas 448 kt; time_generated 1795000000 (2026-11-18 11:06Z); sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF; units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights oew 2400, pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)
 ```
 
 It names SimBrief's fields as SimBrief's plan has them: the cruise
@@ -528,8 +532,10 @@ UTC, the SID with its runway, the STAR with the point it is joined at,
 the alternate, and then the units of the fuel and the weights, the
 block fuel and the fuel on landing, the aircraft's empty weight, the
 passengers, each one's weight, the bags and freight and the payload,
-`-` for what the plan doesn't give. It never names your SimBrief user.
-If a value differs from SimBrief's plan, please
+`-` for what the plan doesn't give. `atc level` is SkyDemonConnect's
+name for the level the plan's ICAO route starts with, e.g. `F100` or
+`A045`. It never names your SimBrief user. If a value differs from
+SimBrief's plan, please
 [report it](https://github.com/saschagrunert/skydemon-connect/issues/new/choose)
 with the line.
 

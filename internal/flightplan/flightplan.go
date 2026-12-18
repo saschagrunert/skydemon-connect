@@ -253,6 +253,18 @@ func (a *aircraftDoc) tanks() []loadingPointDoc {
 	return out
 }
 
+// fuelUnusable is the fuel a's tanks hold that can't be used, in the
+// fuel's unit: each tank's, no more than it holds.
+func (a *aircraftDoc) fuelUnusable() float64 {
+	var out float64
+
+	for _, t := range a.tanks() {
+		out += min(number(t.Unusable), number(t.Capacity))
+	}
+
+	return out
+}
+
 // cruiseDoc is one of an aircraft's cruise profiles.
 type cruiseDoc struct {
 	Name         string `xml:"Name,attr"`

@@ -46,7 +46,9 @@ func at(lat, lon float64, t time.Duration) position.Sample {
 		Roll:        bank,
 		VSFpm:       0,
 		OnGround:    false,
-		SimRate:     1,
+		// No pressure altitude: the altitude MSL stands in.
+		PressureOffsetFt: 0,
+		SimRate:          1,
 	}
 }
 

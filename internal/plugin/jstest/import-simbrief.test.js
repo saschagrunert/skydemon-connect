@@ -298,7 +298,7 @@ test("a plan imported by itself: routeOf takes it of an answer, with a route or 
   const { routeOf } = app(net);
   const auto = {
     id: 2,
-    text: "New in SimBrief: Saved SimBrief's plan EDDK–EDLN",
+    text: "New in SimBrief: Saved SimBrief's plan EDDK-EDLN",
   };
   const route = {
     points: [
@@ -367,7 +367,7 @@ test("a plan left in SimBrief: the card says what SkyDemonConnect tells of it, o
   const left = {
     id: 4,
     text:
-      "SimBrief's plan EDDK–EDLN, made from your SkyDemon route, wasn't" +
+      "SimBrief's plan EDDK-EDLN, made from your SkyDemon route, wasn't" +
       " imported: your route stays. Import latest SimBrief plan brings it in.",
   };
   s.importer.takeIn(left);
@@ -466,7 +466,7 @@ test("view: Import latest SimBrief plan first in the planning card, saying what 
 // What the route server answers for an import that asks, as
 // routeserver.Imported has it, see TestServerTypes.
 const QUESTION =
-  "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan," +
+  "SimBrief's plan EDDK-EDLN is already imported as SimBrief.flightplan," +
   " and you changed it in SkyDemon since (e.g. fuel or payload). Replace it" +
   " with SimBrief's plan?";
 const ASKED = JSON.stringify({ text: QUESTION, ask: "Q2Z7" });

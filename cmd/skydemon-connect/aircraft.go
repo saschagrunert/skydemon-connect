@@ -11,12 +11,13 @@ import (
 	"sync/atomic"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
@@ -81,10 +82,10 @@ func (f *savedFile) set(path string) {
 }
 
 // notice is the notice of the file saved, nil for none, once, see
-// noticeHub, whose click shows the file in Explorer: for the tray only,
+// notice.Hub, whose click shows the file in Explorer: for the tray only,
 // as the EFB app, which made the profile, says so already, so it isn't
 // told while MSFS runs.
-func (f *savedFile) notice() *notice {
+func (f *savedFile) notice() *notice.Notice {
 	if f == nil {
 		return nil
 	}
@@ -99,11 +100,11 @@ func (f *savedFile) notice() *notice {
 		show = showFile
 	}
 
-	return &notice{
-		title: aircraftSavedTitle,
-		text: "Saved " + prose.CutEllipsis(*path, tray.MaxBalloon-1-len("Saved ")-
+	return &notice.Notice{
+		Title: aircraftSavedTitle,
+		Text: "Saved " + prose.CutEllipsis(*path, balloon.MaxText-1-len("Saved ")-
 			len(aircraftSavedText)) + aircraftSavedText,
-		show: showingFile(show, *path), file: *path, trayOnly: true,
+		Show: notice.ShowingFile(show, *path), File: *path, TrayOnly: true,
 	}
 }
 

@@ -9,10 +9,12 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 var (
-	kernel32            = syscall.NewLazyDLL("kernel32.dll")
+	kernel32            = win.Kernel32()
 	procGetCommState    = kernel32.NewProc("GetCommState")
 	procSetCommState    = kernel32.NewProc("SetCommState")
 	procSetCommTimeouts = kernel32.NewProc("SetCommTimeouts")

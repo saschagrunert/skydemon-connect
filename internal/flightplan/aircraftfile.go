@@ -226,6 +226,7 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 		FuelKgPerL:   fuelDensity(a.FuelType),
 		FuelShown:    a.fuelShown(),
 		EmptyKg:      number(a.EmptyWeight),
+		FuelUnusable: a.fuelUnusable(),
 	}
 
 	for i := range a.Cruise {
@@ -242,10 +243,6 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 			Name: p.Name, Fuel: fuel, Amount: max(number(p.DefaultValue), 0),
 		})
 		out.Capacities = append(out.Capacities, number(p.Capacity))
-
-		if fuel {
-			out.FuelUnusable += min(number(p.Unusable), number(p.Capacity))
-		}
 	}
 
 	return out

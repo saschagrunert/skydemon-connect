@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -84,12 +86,15 @@ func withoutFolder(text, dir, name string) string {
 	return replaceFold(text, dir, name)
 }
 
-// replaceFold is text with each old, whatever its case, as repl.
+// replaceFold is text with each old, whatever its case, as repl, where
+// old ends at a folder's end, see endsFolder: C:\Users\Al isn't in
+// C:\Users\Alice, nor is a Documents folder in Documents2.
 func replaceFold(text, old, repl string) string {
 	var b strings.Builder
 
 	for i := 0; i < len(text); {
-		if end := i + len(old); end <= len(text) && strings.EqualFold(text[i:end], old) {
+		if end := i + len(old); end <= len(text) && strings.EqualFold(text[i:end], old) &&
+			endsFolder(old, text[end:]) {
 			b.WriteString(repl)
 
 			i = end
@@ -102,6 +107,35 @@ func replaceFold(text, old, repl string) string {
 	}
 
 	return b.String()
+}
+
+// nameEnd are the characters that may end a name in a text, e.g. a
+// sentence's dot or a closing quote, which a name may also hold, e.g.
+// Al.CONTOSO, a profile's of a domain: see endsFolder.
+const nameEnd = `.,;!)]}'`
+
+// endsFolder reports whether dir, a folder's path, ends a folder in a
+// text where rest follows it: rest is "", or starts with a separator, a
+// character no file name holds, e.g. a quote or a colon, or a space, or
+// with characters of nameEnd followed by one of those, or by "". A space
+// ends it, though a name may hold one, e.g. Al Smith: an error's text
+// names a folder followed by a space, e.g. C:\Users\Al is not a folder,
+// whose user's name Hide hides, at the cost of another user's
+// C:\Users\Al Smith shown as %USERPROFILE% Smith. A dir that ends in a
+// separator, e.g. C:\, ends a folder anywhere.
+func endsFolder(dir, rest string) bool {
+	if strings.HasSuffix(dir, `\`) || strings.HasSuffix(dir, "/") {
+		return true
+	}
+
+	after := strings.TrimLeft(rest, nameEnd)
+	if after == "" {
+		return true
+	}
+
+	r, _ := utf8.DecodeRuneInString(after)
+
+	return r < ' ' || unicode.IsSpace(r) || strings.ContainsRune(`\/<>:"|?*`, r)
 }
 
 // BlockedHint follows a write into the Documents folder that was denied:

@@ -136,8 +136,11 @@ These can go too, if you don't want them any more:
   [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) made.
 - `SimBrief.flightplan`, the route
   [Import latest SimBrief plan](simbrief.md#importing-from-simbrief) saves
-  in SkyDemon's Routes folder, and the `SimBrief … .flightplan` routes
-  earlier versions saved there.
+  in SkyDemon's Routes folder; `SimBrief (your changes).flightplan`,
+  `SimBrief (your changes 2).flightplan` and so on, the copies of your
+  changed route it keeps there as a newer plan replaces it, see
+  [New plans by themselves](simbrief.md#new-plans-by-themselves); and the
+  `SimBrief … .flightplan` routes earlier versions saved there.
 - With the [TDS GTNXi](avionics.md#the-tds-gtnxi): `SKYDEMON.gfp`, and
   `SKYDEMONP.gfp` earlier versions wrote, in
   `%PROGRAMDATA%\TDS\GTNXi\FPL`, and

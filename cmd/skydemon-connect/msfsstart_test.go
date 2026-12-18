@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -358,7 +359,7 @@ func TestAddedMessage(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 
-		if len(got) >= tray.MaxBalloon {
+		if len(got) >= balloon.MaxText {
 			t.Errorf("%s: too long for a balloon: %q", tc.name, got)
 		}
 	}
@@ -424,7 +425,7 @@ func TestStartBalloonTexts(t *testing.T) {
 	t.Parallel()
 
 	for _, b := range [][2]string{{addedTitle, addedText}, {removedTitle, removedText}} {
-		if len(b[0]) >= 64 || len(b[1]) >= tray.MaxBalloon {
+		if len(b[0]) >= 64 || len(b[1]) >= balloon.MaxText {
 			t.Errorf("too long: %q", b)
 		}
 

@@ -1,0 +1,370 @@
+package formopen
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+)
+
+// testRoute is the route of Bonn-Hangelar round.flightplan.
+func testRoute(t *testing.T) *Route {
+	t.Helper()
+
+	f, err := os.Open(filepath.Join("..", "..", "flightplan", "testdata",
+		"Bonn-Hangelar round.flightplan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = f.Close() }()
+
+	plans, _, err := flightplan.ParseRoutes(f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &Route{Plan: &plans[0], Title: "Bonn-Hangelar round", Number: 1, Count: 1}
+}
+
+// The form's key changes with the points' codes, which come later, but
+// not with names and idents without codes, which the form leaves out:
+// the codes of those are "".
+func TestFormKeyCodes(t *testing.T) {
+	t.Parallel()
+
+	r := testRoute(t)
+	codes := make([]string, len(r.Plan.Points))
+	coded := func(codes []string) *Route {
+		c := *r
+		c.Codes = codes
+
+		return &c
+	}
+
+	key := VATSIM.key(r, nil, simbriefFill{})
+	if key == "" || VATSIM.key(coded(codes), nil, simbriefFill{}) != key {
+		t.Errorf("key %q, with no codes %q", key, VATSIM.key(coded(codes), nil, simbriefFill{}))
+	}
+
+	codes[6] = "NVO"
+	if got := VATSIM.key(coded(codes), nil, simbriefFill{}); got == key ||
+		!strings.Contains(got, "+DCT+NVO") {
+		t.Errorf("key with a code %q, without %q", got, key)
+	}
+
+	// The departure time, by its minute, which may fill the off-block
+	// time and the date.
+	plan := *r.Plan
+	timed := *r
+	timed.Plan = &plan
+	plan.Departure = time.Date(2026, 11, 28, 17, 15, 10, 0, time.UTC)
+
+	dated := VATSIM.key(&timed, nil, simbriefFill{})
+	if dated == key {
+		t.Errorf("key with a departure time %q, without", dated)
+	}
+
+	plan.Departure = plan.Departure.Add(40 * time.Second)
+
+	if again := VATSIM.key(&timed, nil, simbriefFill{}); again != dated {
+		t.Errorf("key in the same minute %q, want %q", again, dated)
+	}
+}
+
+// errStopping and errFolder are a test's errors of Config's Stopping and
+// Route, which its Status answers with 503; errBrowser is the browser's
+// that didn't open, and errUnfit a route no form can be filled in with.
+var (
+	errStopping = errors.New("stopping")
+	errFolder   = errors.New("the routes folder can't be read")
+	errBrowser  = errors.New("no browser")
+	errUnfit    = errors.New("no registration")
+)
+
+// testOpener is an Opener of a test's Config, which fills the forms in
+// with testRoute as route 0, and as route 5, whose read the app stops
+// in, and has no other; and the URLs it opened.
+type testOpener struct {
+	*Opener
+
+	mu     sync.Mutex
+	opened []string
+	// block, unless nil, holds up each open until it is closed; fail
+	// fails it; stopping is Config's Stopping.
+	block    chan struct{}
+	fail     atomic.Bool
+	stopping atomic.Bool
+}
+
+func newTestOpener(t *testing.T) *testOpener {
+	t.Helper()
+
+	route := testRoute(t)
+	opener := &testOpener{}
+	opener.Opener = New(&Config{
+		Log: testutil.Log(t),
+		Open: func(u string) error {
+			if opener.block != nil {
+				<-opener.block
+			}
+
+			if opener.fail.Load() {
+				return errBrowser
+			}
+
+			opener.mu.Lock()
+			defer opener.mu.Unlock()
+
+			opener.opened = append(opener.opened, u)
+
+			return nil
+		},
+		Route: func(number int, revision string) (*Route, error) {
+			switch {
+			case revision == "old":
+				return nil, ErrRouteChanged
+			case number == 0:
+				return route, nil
+			case number == 5:
+				opener.stopping.Store(true)
+
+				return route, nil
+			case number == 2:
+				return nil, ErrRouteSkipped
+			case number == 3:
+				return nil, errFolder
+			}
+
+			return nil, ErrNoSuchRoute
+		},
+		Airports: func() []position.Airport { return nil },
+		Stopping: func() error {
+			if opener.stopping.Load() {
+				return errStopping
+			}
+
+			return nil
+		},
+		Status: func(err error) (int, string) {
+			if errors.Is(err, errStopping) || errors.Is(err, errFolder) {
+				return http.StatusServiceUnavailable, "this PC's trouble"
+			}
+
+			return 0, ""
+		},
+		EFB: "the EFB app",
+	})
+
+	return opener
+}
+
+// count is how many forms opened.
+func (o *testOpener) count() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return len(o.opened)
+}
+
+// Each form opens once per OpenEvery at most, and formsPerHour times an
+// hour for the EFB app, whose limit leaves the tray's alone; an open that
+// failed, or one refused, counts for neither.
+func TestOpenLimits(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		opener := newTestOpener(t)
+
+		err := opener.Open(VATSIM, "the tray", 0, "")
+		if err != nil || opener.count() != 1 {
+			t.Fatalf("first: %v, opened %d", err, opener.count())
+		}
+
+		err = opener.Open(VATSIM, "the tray", 0, "")
+		if !errors.Is(err, ErrJustOpened) {
+			t.Errorf("again at once: %v", err)
+		}
+
+		// Each form has limits of its own.
+		err = opener.Open(SimBrief, "the tray", 0, "")
+		if err != nil || opener.count() != 2 {
+			t.Errorf("SimBrief's: %v, opened %d", err, opener.count())
+		}
+
+		time.Sleep(OpenEvery)
+
+		// A browser that fails leaves no OpenEvery.
+		opener.fail.Store(true)
+
+		err = opener.Open(VATSIM, "the tray", 0, "")
+		if !errors.Is(err, ErrNotOpened) || !errors.Is(err, errBrowser) {
+			t.Errorf("browser failed: %v", err)
+		}
+
+		opener.fail.Store(false)
+
+		for i := range formsPerHour {
+			err = opener.Open(VATSIM, "the EFB app", 0, "")
+			if err != nil {
+				t.Fatalf("for the EFB app, %d: %v", i, err)
+			}
+
+			time.Sleep(OpenEvery)
+		}
+
+		err = opener.Open(VATSIM, "the EFB app", 0, "")
+		if !errors.Is(err, ErrTooManyForms) {
+			t.Errorf("too many for the EFB app: %v", err)
+		}
+
+		// The pilot's own clicks in the tray aren't counted.
+		err = opener.Open(VATSIM, "the tray", 0, "")
+		if err != nil {
+			t.Errorf("the tray's after the EFB app's: %v", err)
+		}
+
+		time.Sleep(time.Hour)
+
+		err = opener.Open(VATSIM, "the EFB app", 0, "")
+		if err != nil {
+			t.Errorf("for the EFB app an hour later: %v", err)
+		}
+	})
+}
+
+// A form being opened holds up the next request for it, for OpeningFor
+// at most, as the browser may never return; the app stopping opens none.
+func TestOpenBeingOpened(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		opener := newTestOpener(t)
+		opener.block = make(chan struct{})
+
+		done := make(chan error)
+
+		go func() { done <- opener.Open(VATSIM, "the tray", 0, "") }()
+
+		synctest.Wait()
+
+		err := opener.Open(VATSIM, "the tray", 0, "")
+		if !errors.Is(err, ErrBeingOpened) {
+			t.Errorf("being opened: %v", err)
+		}
+
+		time.Sleep(OpeningFor)
+
+		// Taken over: this one opens once the browser returns.
+		taken := make(chan error)
+
+		go func() { taken <- opener.Open(VATSIM, "the tray", 0, "") }()
+
+		synctest.Wait()
+		close(opener.block)
+
+		err, again := <-done, <-taken
+		if err != nil || again != nil || opener.count() != 2 {
+			t.Errorf("opened %d: %v, taken over: %v", opener.count(), err, again)
+		}
+
+		// Also where the app stops as the route is read.
+		for _, number := range []int{5, 0} {
+			err = opener.Open(SimBrief, "the tray", number, "")
+			if !errors.Is(err, errStopping) || opener.count() != 2 {
+				t.Errorf("stopping, route %d: %v, opened %d", number, err, opener.count())
+			}
+		}
+	})
+}
+
+// Serve answers the EFB app's POST: the form opened, 204; a request that
+// isn't one, 400; why it didn't open by statusOf.
+func TestServe(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		opener := newTestOpener(t)
+
+		for _, tc := range []struct {
+			query  string
+			status int
+		}{
+			{"", http.StatusNoContent},
+			{"", http.StatusTooManyRequests},
+			{"route=x", http.StatusBadRequest},
+			{"route=02", http.StatusBadRequest},
+			{"route=1&route=1", http.StatusBadRequest},
+			{"revision=r1", http.StatusBadRequest},
+			{"route=1&revision=", http.StatusBadRequest},
+			{"route=1&revision=a&revision=b", http.StatusBadRequest},
+			{"route=%zz", http.StatusBadRequest},
+			{"route=1&revision=old", http.StatusConflict},
+			{"route=2", http.StatusNotFound},
+			{"route=4", http.StatusNotFound},
+			{"route=3", http.StatusServiceUnavailable},
+		} {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+				"/vatsim?"+tc.query, nil)
+			w := httptest.NewRecorder()
+			opener.Serve(w, r, VATSIM)
+
+			if w.Code != tc.status {
+				t.Errorf("%q: %d %q, want %d", tc.query, w.Code, w.Body.String(), tc.status)
+			}
+		}
+
+		if opener.count() != 1 {
+			t.Errorf("opened %d", opener.count())
+		}
+	})
+}
+
+// statusOf answers this package's errors itself, others as Config's Status
+// does, and the rest, e.g. a route no form can be filled in with, 422.
+func TestStatusOf(t *testing.T) {
+	t.Parallel()
+
+	opener := newTestOpener(t)
+
+	for _, tc := range []struct {
+		err    error
+		status int
+		text   string
+	}{
+		{ErrJustOpened, http.StatusTooManyRequests, ErrJustOpened.Error()},
+		{ErrBeingOpened, http.StatusTooManyRequests, ErrBeingOpened.Error()},
+		{ErrTooManyForms, http.StatusTooManyRequests, ErrTooManyForms.Error()},
+		{ErrRouteChanged, http.StatusConflict, ErrRouteChanged.Error()},
+		{ErrNoSuchRoute, http.StatusNotFound, ErrNoSuchRoute.Error()},
+		{ErrRouteSkipped, http.StatusNotFound, ErrRouteSkipped.Error()},
+		// Without the browser's own error, which the log has.
+		{
+			fmt.Errorf("%w: %w", ErrNotOpened, errBrowser), http.StatusInternalServerError,
+			ErrNotOpened.Error(),
+		},
+		{errStopping, http.StatusServiceUnavailable, "this PC's trouble"},
+		{
+			fmt.Errorf("route 1: %w", errFolder), http.StatusServiceUnavailable,
+			"this PC's trouble",
+		},
+		{ErrAlternate, http.StatusUnprocessableEntity, ErrAlternate.Error()},
+		{errUnfit, http.StatusUnprocessableEntity, errUnfit.Error()},
+	} {
+		if status, text := opener.statusOf(tc.err); status != tc.status || text != tc.text {
+			t.Errorf("%v: %d %q, want %d %q", tc.err, status, text, tc.status, tc.text)
+		}
+	}
+}

@@ -139,7 +139,7 @@
      * @param {number} simFlight
      * @param {number} set The weather set at the start of the lookup,
      * so a late answer cannot enter another session's flight of the same
-     * number. Older servers ignore the query parameter.
+     * number.
      */
     async handOver(route, flight, simFlight, set) {
       let tooMany = false;
@@ -153,7 +153,7 @@
           return;
         }
         const asked = await fetchProven(
-          WEATHER_URL + "?set=" + set,
+          WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set,
           {
             method: "POST",
             headers: { [FILE_HEADER]: "1" },

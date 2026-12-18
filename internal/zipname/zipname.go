@@ -46,10 +46,14 @@ func windowsName(name string) bool {
 	return true
 }
 
-// Taken holds the names in a zip, and their folders', in lower case:
+// Taken holds the names in a zip, and their folders', in upper case:
 // Windows' file names ignore case, so that README.md and readme.md would
 // be extracted into one file, and a file docs can't be beside a folder
-// docs.
+// docs. NTFS compares names upper-cased, by a table of one character for
+// each, as strings.ToUpper does: in lower case, ς.txt and σ.txt would
+// differ, where both are Σ.TXT to NTFS. A name strings.ToUpper folds and
+// NTFS doesn't, e.g. one outside the BMP, is refused rather than let
+// through.
 type Taken struct{ files, folders map[string]bool }
 
 // NewTaken returns a Taken that holds no name yet.
@@ -58,7 +62,7 @@ func NewTaken() *Taken { return &Taken{files: map[string]bool{}, folders: map[st
 // Add takes name, a file's, and reports whether it and its folders were
 // free.
 func (t *Taken) Add(name string) bool {
-	key := strings.ToLower(name)
+	key := strings.ToUpper(name)
 	if t.files[key] || t.folders[key] {
 		return false
 	}

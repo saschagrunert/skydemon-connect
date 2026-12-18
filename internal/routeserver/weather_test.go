@@ -12,6 +12,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/weatherpost"
 )
 
 // simWeather is a Weather that keeps the METARs it takes, while wanted,
@@ -133,7 +134,8 @@ func TestWeatherSetChanged(t *testing.T) {
 		{"1", http.StatusConflict},
 		{"2", http.StatusNoContent},
 	} {
-		addr := "http://" + routeserver.Addr + routeserver.WeatherPath + "?set=" + tc.set
+		addr := "http://" + routeserver.Addr + routeserver.WeatherPath + "?" +
+			routeserver.WeatherSetParam + "=" + tc.set
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, addr,
 			strings.NewReader(weatherBody(t, [2]string{"EDDP", eddpMETAR})))
 		req.Header.Set("Origin", coui)
@@ -202,7 +204,7 @@ func testWeatherPosted(t *testing.T, off bool) {
 	time.Sleep(2 * time.Second)
 
 	if rec := postWeather(t, s, body, file()); rec.Code != http.StatusServiceUnavailable ||
-		!strings.Contains(rec.Body.String(), routeserver.ErrNoWeather.Error()) {
+		!strings.Contains(rec.Body.String(), weatherpost.ErrNoWeather.Error()) {
 		t.Errorf("off %v, not wanted: %d %s", off, rec.Code, rec.Body)
 	}
 
@@ -260,7 +262,7 @@ func TestWeatherInvalid(t *testing.T) {
 		{"no flight", `{"metars":[]}`, "no flight of the sim's"},
 		{"flight 0", `{"metars":[],"simFlight":0}`, "no flight of the sim's"},
 		{
-			"huge", `{"metars":[` + strings.Repeat(" ", routeserver.MaxWeatherRequest) + "]}",
+			"huge", `{"metars":[` + strings.Repeat(" ", weatherpost.MaxRequest) + "]}",
 			"can't be read",
 		},
 	} {
@@ -432,7 +434,7 @@ func TestWeatherToldWithRoute(t *testing.T) {
 
 // METARs are taken weatherPerHour, 60, times in an hour at most, then
 // refused until the hour is up; a request refused as invalid counts for
-// neither that nor weatherEvery.
+// neither that nor weatherpost's weatherEvery.
 func TestWeatherPerHour(t *testing.T) {
 	t.Parallel()
 

@@ -19,6 +19,13 @@ var (
 	procPostMessageW             = user32.NewProc("PostMessageW")
 	procSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
 	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
+	procPostQuitMessage          = user32.NewProc("PostQuitMessage")
+	procDestroyWindow            = user32.NewProc("DestroyWindow")
+	procFindWindowW              = user32.NewProc("FindWindowW")
+	procSetTimer                 = user32.NewProc("SetTimer")
+	procKillTimer                = user32.NewProc("KillTimer")
+	procRegisterWindowMessageW   = user32.NewProc("RegisterWindowMessageW")
+	procChangeWindowMsgFilter    = user32.NewProc("ChangeWindowMessageFilterEx")
 )
 
 // WndClassEx is WNDCLASSEXW.
@@ -137,4 +144,51 @@ func WindowProcess(hwnd uintptr) uint32 {
 	_, _, _ = procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 
 	return pid
+}
+
+// PostQuit ends the calling thread's MessageLoop, once it has served the
+// messages before.
+func PostQuit() { _, _, _ = procPostQuitMessage.Call(0) }
+
+// DestroyWindow destroys the window hwnd, which belongs to the calling
+// thread.
+func DestroyWindow(hwnd uintptr) { _, _, _ = procDestroyWindow.Call(hwnd) }
+
+// FindWindow is the top-level window of the class class, of any process,
+// 0 for none.
+func FindWindow(class string) uintptr {
+	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(UTF16Ptr(class))), 0)
+
+	return hwnd
+}
+
+// SetTimer sets the timer id of the window hwnd, which sends it WM_TIMER
+// every ms milliseconds until KillTimer.
+func SetTimer(hwnd, id uintptr, ms uint32) error {
+	r, _, err := procSetTimer.Call(hwnd, id, uintptr(ms), 0)
+	if r == 0 {
+		return fmt.Errorf("SetTimer: %w", err)
+	}
+
+	return nil
+}
+
+// KillTimer stops the timer id of the window hwnd, see SetTimer.
+func KillTimer(hwnd, id uintptr) { _, _, _ = procKillTimer.Call(hwnd, id) }
+
+// RegisterWindowMessage is the message of the name name, the same in each
+// process that registers it, 0 if it can't be registered.
+func RegisterWindowMessage(name string) uintptr {
+	message, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(UTF16Ptr(name))))
+
+	return message
+}
+
+// AllowMessage lets message through to the window hwnd from processes of
+// a lower integrity level, e.g. from an unelevated Explorer to a window
+// of an elevated process, which UIPI would drop it from otherwise.
+func AllowMessage(hwnd, message uintptr) {
+	const msgfltAllow = 1 // MSGFLT_ALLOW
+
+	_, _, _ = procChangeWindowMsgFilter.Call(hwnd, message, msgfltAllow, 0)
 }

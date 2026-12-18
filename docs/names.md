@@ -136,14 +136,36 @@ e.g. the VFR reporting point `VP047` near Innsbruck, which openAIP names
 `MIKE 3`, and any other point, e.g. openAIP's `ECHO (EDXY)`, go to each
 output so:
 
-| Output                                                                                                 | A point the sim has                                                                                                                                                  | Any other point                                                                                      |
-| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [G1000, G3000, G3X Touch](avionics.md#the-g1000)                                                       | the sim's, by its ident: `VP047`                                                                                                                                     | a user waypoint named by the ident of its name: `E`, else by its kind: `VRP01`                       |
-| [EFB app's pilot log](efb.md#the-pilot-log)                                                            | top line the sim's ident, `VP047`; below the name: `MIKE 3`                                                                                                          | top line the user waypoint's ident, as in the G1000: `E`; below the name and position: `ECHO (EDXY)` |
-| [EFB app's Send to avionics](avionics.md#other-avionics)                                               | the sim's, by its ident: `VP047`                                                                                                                                     | its position, named as the G1000's user waypoint: `E`                                                |
-| [TDS GTNXi](avionics.md#the-tds-gtnxi)                                                                 | by its ident: `VP047`, which the GTN's map labels `MIKE 3 (VP047)`; an airport by its code                                                                           | its position, with a user waypoint named as in MSFS's flight plans: `E`                              |
-| [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs)                                           | an airport by its code; a navaid or waypoint as a user waypoint named by the ident of its name: `M3`                                                                 | a user waypoint named by the ident of its name: `E`, else by its kind: `VRP01`                       |
-| [VATSIM's form](flight-plans.md#filing-on-vatsim), [SimBrief's page](simbrief.md#planning-in-simbrief) | openAIP's code where it has one item 15 takes, e.g. `EDKB` or `NVO`, else the sim's ident of a five-letter waypoint or a VOR or NDB, e.g. `UMVEG`, else its position | openAIP's code where it has one item 15 takes, else its position                                     |
+- [G1000, G3000, G3X Touch](avionics.md#the-g1000)
+  - A point the sim has: the sim's, by its ident: `VP047`.
+  - Any other point: a user waypoint named by the ident of its name: `E`,
+    else by its kind: `VRP01`.
+- [EFB app's pilot log](efb.md#the-pilot-log)
+  - A point the sim has: top line the sim's ident, `VP047`; below the
+    name: `MIKE 3`.
+  - Any other point: top line the user waypoint's ident, as in the G1000:
+    `E`; below the name and position: `ECHO (EDXY)`.
+- [EFB app's Send to avionics](avionics.md#other-avionics)
+  - A point the sim has: the sim's, by its ident: `VP047`.
+  - Any other point: its position, named as the G1000's user waypoint:
+    `E`.
+- [TDS GTNXi](avionics.md#the-tds-gtnxi)
+  - A point the sim has: by its ident: `VP047`, which the GTN's map labels
+    `MIKE 3 (VP047)`; an airport by its code.
+  - Any other point: its position, with a user waypoint named as in MSFS's
+    flight plans: `E`.
+- [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs)
+  - A point the sim has: an airport by its code; a navaid or waypoint as a
+    user waypoint named by the ident of its name: `M3`.
+  - Any other point: a user waypoint named by the ident of its name: `E`,
+    else by its kind: `VRP01`.
+- [VATSIM's form](flight-plans.md#filing-on-vatsim),
+  [SimBrief's page](simbrief.md#planning-in-simbrief)
+  - A point the sim has: openAIP's code where it has one item 15 takes,
+    e.g. `EDKB` or `NVO`, else the sim's ident of a five-letter waypoint
+    or a VOR or NDB, e.g. `UMVEG`, else its position.
+  - Any other point: openAIP's code where it has one item 15 takes, else
+    its position.
 
 The name is the first source's above: openAIP's `MIKE 3` goes before the
 sim's `VP047`, so MSFS's flight plans name the point `M3`, after
@@ -314,9 +336,12 @@ e.g. "COM1 standby FIS 126.950: MUENCHEN INFORMATION, of openAIP
 to call, e.g. "COM1 standby FIS 126.950 of openAIP (www.openaip.net, CC
 BY-NC 4.0)". It asks by the airport's position and code, on this PC
 only, and waits for the answer for up to 8 seconds; SkyDemonConnect
-answers the sim's pages only, not a web page in a browser. The FIS of
-MSFS's data always goes first, but one on COM1's active frequency, e.g.
-a UK field's own AFIS named `INFORMATION`, which doesn't count.
+answers the sim's pages only, not a web page in a browser, and looks up
+the FIS of 60 places an hour at most, and of a place again 300 times,
+far more than flights ask for, and answers a FIS it found again within
+the hour without asking. The FIS
+of MSFS's data always goes first, but one on COM1's active frequency,
+e.g. a UK field's own AFIS named `INFORMATION`, which doesn't count.
 
 SkyDemonConnect tells the airport's countries by its ICAO code and by
 the sim's airports near it, as for the names, and asks openAIP for all

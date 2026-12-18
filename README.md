@@ -20,16 +20,16 @@ brings:
 - **Your route in the avionics:** the route you save in SkyDemon loads into
   the G1000, the G3000, the G3X Touch, the TDS GTNXi, or other avionics
   through the EFB, e.g. the GNS 430, see
-  [which aircraft get the route](#which-aircraft-get-the-route). At the
-  route's start it also
-  [sets up the cockpit](docs/cockpit-setup.md)
-  once a flight, with one switch in the EFB app: the fuel and payload,
-  the radios, the heading bug and course, the altimeter and the
-  autopilot's altitude. A tap on Send in the EFB app sets it up anew
-  where it can, see
+  [which aircraft get the route](#which-aircraft-get-the-route).
+- [**Cockpit set-up:**](docs/cockpit-setup.md) at the route's start it
+  sets up the cockpit once a flight, with one switch in the EFB app: the
+  fuel and payload, the radios, the heading bug and course, the altimeter
+  and the autopilot's altitude. A tap on Send in the EFB app sets it up
+  anew where it can, see
   [Anew with a tap](docs/cockpit-setup.md#anew-with-a-tap). In flight,
   30 NM before the destination, it also puts its frequencies on the COM
-  radios' standby, see [arrival presets](docs/cockpit-setup.md#arrival-presets).
+  radios' standby, see
+  [arrival presets](docs/cockpit-setup.md#arrival-presets).
 - [**A pilot log in the EFB:**](docs/efb.md#the-pilot-log) the route
   with live times and block times in flight, what was sent and set up,
   and planning before the flight. It also loads the route's
@@ -43,15 +43,19 @@ brings:
   [filled in with the route](docs/simbrief.md#planning-in-simbrief), for
   your own SimBrief account, and
   [imports your latest SimBrief plan](docs/simbrief.md#importing-from-simbrief)
-  as a SkyDemon route, with its alternate, also by itself as you
-  generate a new one, but for one made from the route it sent.
+  as a SkyDemon route, with its alternate, also by itself whenever you
+  generate a new one (not plans made from a route it sent).
 - **MSFS's World Map:** it saves the route
   [as a flight plan for MSFS](docs/flight-plans.md#flight-plans-for-msfs), to
   load in the World Map, for aircraft whose avionics take the sim's
   flight plan but none of the above.
 
 <p align="center">
-<img src="docs/images/efb/flight-936.png" width="420" alt="SkyDemonConnect's EFB app in flight: the status line of what was sent and set up, what the aircraft does now, the block times, the route's pilot log with live times, the fuel and payload, the card Plan and Tools">
+<img src="docs/images/efb/flight-936.png" width="420"
+alt="SkyDemonConnect's EFB app in flight: the status line of what was
+sent and set up, what the aircraft does now, the block times, the
+route's pilot log with live times, the fuel and payload, the card Plan
+and Tools">
 </p>
 
 The EFB app in flight, see [The EFB app](docs/efb.md#the-efb-app).
@@ -148,13 +152,9 @@ and what to avoid: see
 ## Troubleshooting
 
 **Open log** in the tray menu shows where positions go and what happened
-with MSFS. When you
-[report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose),
-attach the log it opens, usually `SkyDemonConnect.log`, and
-`SkyDemonConnect.crash.log` if a balloon named it. Each start keeps the
-log before as `SkyDemonConnect.previous.log`, and the one before that as
-`SkyDemonConnect.previous-2.log`: after a restart, attach the one of the
-flight with the problem.
+with MSFS; [Log](docs/reference.md#log) says which files to attach when
+you
+[report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose).
 
 The common problems, e.g. a tray icon Windows 11 hides, a Windows
 warning, no position in SkyDemon, a tablet that gets nothing, or
@@ -288,7 +288,7 @@ accounts. It sends only this, for the features you use:
   see [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
 - With an openAIP API key of your own, the route's countries, and an
   airport's for its FIS, to [openAIP](https://www.openaip.net), see
-  [Names from openAIP](docs/names.md#names-from-openaip)
+  [Names from openAIP](docs/names.md#names-from-openaip).
 - For a route with towns, the towns' country codes, to
   [GeoNames](https://www.geonames.org), to download its lists of those
   countries.

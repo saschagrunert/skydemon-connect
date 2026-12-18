@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -96,7 +97,7 @@ func (p routeProblem) line() string {
 }
 
 // routeProblems are why the routes don't reach the avionics, for the
-// tray: each is told as it starts, see noticeHub, one after the other in
+// tray: each is told as it starts, see notice.Hub, one after the other in
 // the order they came, and listed in the menu while it lasts: the MFD and
 // the EFB app point to the refused plugin's line.
 type routeProblems struct {
@@ -179,9 +180,9 @@ func (r *routeProblems) installed(msfs bool, st plugin.Summary) {
 }
 
 // notice is the warning of the oldest problem not told yet, nil for
-// none, once, see noticeHub: one that ends, e.g. the port's, goes stale
+// none, once, see notice.Hub: one that ends, e.g. the port's, goes stale
 // then.
-func (r *routeProblems) notice() *notice {
+func (r *routeProblems) notice() *notice.Notice {
 	if r == nil {
 		return nil
 	}
@@ -196,9 +197,9 @@ func (r *routeProblems) notice() *notice {
 	p := r.untold[0]
 	r.untold = r.untold[1:]
 
-	return &notice{
-		title: tray.RoutesProblemTitle, text: p.text(), warning: true, noEFB: p.blocksEFB(),
-		stale: func() bool { return !r.lasts(p) },
+	return &notice.Notice{
+		Title: tray.RoutesProblemTitle, Text: p.text(), Warning: true, NoEFB: p.blocksEFB(),
+		Stale: func() bool { return !r.lasts(p) },
 	}
 }
 

@@ -82,6 +82,50 @@ func TestInDocuments(t *testing.T) {
 	}
 }
 
+// Hide replaces a folder only where it ends, whatever follows it in the
+// text, not where it is the start of another folder's name, e.g. Alice's
+// profile for Al's, or Documents2 for Documents.
+func TestHide(t *testing.T) {
+	t.Parallel()
+
+	const (
+		home = `C:\Users\Al`
+		docs = `C:\Users\Al\Documents`
+		app  = `C:\Users\Al\AppData\Local\SkyDemonConnect`
+	)
+
+	for _, tc := range []struct{ text, want string }{
+		{home, ProfileName},
+		{`c:\users\al\x.txt`, ProfileName + `\x.txt`},
+		{`C:\Users\Alice\Documents\Routes`, `C:\Users\Alice\Documents\Routes`},
+		{`C:\Users\Al\Documents2\Routes`, ProfileName + `\Documents2\Routes`},
+		{`C:\Users\Al\Documents\Routes`, `Documents\Routes`},
+		{`C:\Users\Al.CONTOSO\x`, `C:\Users\Al.CONTOSO\x`},
+		{`C:\Users\Al's\x`, `C:\Users\Al's\x`},
+		{`open C:\Users\Al: denied`, `open ` + ProfileName + `: denied`},
+		{`C:\Users\Al is not a folder`, ProfileName + ` is not a folder`},
+		{"in C:\\Users\\Al\r\n", "in " + ProfileName + "\r\n"},
+		{`open "C:\Users\Al"`, `open "` + ProfileName + `"`},
+		{`('C:\Users\Al').`, `('` + ProfileName + `').`},
+		{`in C:\Users\Al.`, `in ` + ProfileName + `.`},
+		{`C:\Users\Al/x`, ProfileName + `/x`},
+		{`C:\Users\Al|C:\Users\Al`, ProfileName + `|` + ProfileName},
+		{`\\?\C:\Users\Al\Documents\x`, `Documents\x`},
+		{`\\?\C:\Users\Alice\x`, `\\?\C:\Users\Alice\x`},
+		{app + `\settings.txt`, LocalAppName + `\settings.txt`},
+		{app + `2\settings.txt`, ProfileName + `\AppData\Local\SkyDemonConnect2\settings.txt`},
+	} {
+		if got := Hide(tc.text, docs, app, home); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.text, got, tc.want)
+		}
+	}
+
+	// A folder that ends in a separator ends anywhere.
+	if got := Hide(`D:\Routes`, "", "", `D:\`); got != ProfileName+"Routes" {
+		t.Errorf("a drive: %q", got)
+	}
+}
+
 // The first line that isn't blank, trimmed, also after blank ones.
 func TestFirstLine(t *testing.T) {
 	t.Parallel()

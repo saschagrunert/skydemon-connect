@@ -356,7 +356,6 @@ const (
 	lonBits    = 24
 	latMask    = 1<<latBits - 1
 	lonMask    = 1<<lonBits - 1
-	fullCircle = 360.0
 	posValid   = 0x01
 	utcCoupled = 0x80
 	appValid   = 0x20
@@ -372,7 +371,7 @@ const (
 // Header is the UAT-specific header of s's uplinks.
 func Header(s GroundStation) [headerLen]byte {
 	units := func(deg float64, mask uint64) uint64 {
-		v := int64(math.Round(deg / fullCircle * (1 << lonBits)))
+		v := int64(math.Round(deg / position.FullCircle * (1 << lonBits)))
 
 		return uint64(v) & mask //nolint:gosec // two's complement on purpose
 	}

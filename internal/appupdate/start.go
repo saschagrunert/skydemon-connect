@@ -1,4 +1,4 @@
-package main
+package appupdate
 
 import (
 	"context"
@@ -15,41 +15,41 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
-// atStart is what a start does once recoverAtStart looked at the
-// journal.
-type atStart int
+// AtStart is what a start does once Recover looked at the journal.
+type AtStart int
 
 const (
-	// goOn starts as usual.
-	goOn atStart = iota
-	// handBack starts the old version, whose files this copy, of the new
-	// one, put back, in its place, see handOver.
-	handBack
-	// giveWay ends this copy at once: another copy installs an update
+	// GoOn starts as usual.
+	GoOn AtStart = iota
+	// HandBack starts the old version, whose files this copy, of the new
+	// one, put back, in its place, see HandOver.
+	HandBack
+	// GiveWay ends this copy at once: another copy installs an update
 	// right now, whose new version is to start.
-	giveWay
+	GiveWay
 )
 
-// recoverAtStart finishes the update before of the copy of exe, as
-// update.Recover does, before the app loads any of its files, e.g.
+// Recover finishes the update before of the copy of exe, of version
+// self, as update.Recover does, with alive telling whether an update's
+// installer still runs, before the app loads any of its files, e.g.
 // SimConnect.dll, and returns what to tell, "" for nothing: that its
 // files can't be put back yet, or that the journal can't be read, which
-// keep updates from installing; see tell. It also says whether to go on,
-// hand back to the old version, or give way to a new one.
-func recoverAtStart(exe string, l *log.Logger) (string, atStart) {
-	dir, ok := exeDir(exe)
+// keep updates from installing; see Updates.Tell. It also says whether
+// to go on, hand back to the old version, or give way to a new one.
+func Recover(exe, self string, alive func(update.Owner) bool, l *log.Logger) (string, AtStart) {
+	dir, ok := ExeDir(exe)
 	if !ok {
-		return "", goOn
+		return "", GoOn
 	}
 
-	return recoverJournal(dir, version, processAlive, l)
+	return recoverJournal(dir, self, alive, l)
 }
 
-// handOver starts exe, the old version this copy put back, with args,
+// HandOver starts exe, the old version this copy put back, with args,
 // the options this copy was started with, once it let go of the
 // single-instance mutex, and of its log, with release, and returns why
 // it couldn't: the caller logs that, as the log may be closed.
-func handOver(
+func HandOver(
 	exe string,
 	args []string,
 	start func(string, []string) (update.Child, error),
@@ -64,28 +64,28 @@ func handOver(
 	return err
 }
 
-// endedCleanly notes, for the copy of exe, that its start ended on its
-// own before its tray, e.g. on an error of its settings, see
-// update.EndedCleanly: that doesn't count toward putting the old version
-// back, as a crash does.
-func endedCleanly(exe string, l *log.Logger) {
-	dir, ok := exeDir(exe)
+// EndedCleanly notes, for the copy of exe, of version self, that its
+// start ended on its own before its tray, e.g. on an error of its
+// settings, see update.EndedCleanly: that doesn't count toward putting
+// the old version back, as a crash does.
+func EndedCleanly(exe, self string, l *log.Logger) {
+	dir, ok := ExeDir(exe)
 	if !ok {
 		return
 	}
 
-	took, err := update.EndedCleanly(dir, version)
+	took, err := update.EndedCleanly(dir, self)
 	logErr(err, l)
 
 	if took {
 		l.Printf("update: this start of %s ended on an error of its own; it doesn't count "+
-			"toward putting the old version back", version)
+			"toward putting the old version back", self)
 	}
 }
 
-// exeDir is the folder of exe, the app's, which the update replaces the
+// ExeDir is the folder of exe, the app's, which the update replaces the
 // files of, and whether it is known: exe is a full path.
-func exeDir(exe string) (string, bool) {
+func ExeDir(exe string) (string, bool) {
 	if !filepath.IsAbs(exe) {
 		return "", false
 	}
@@ -93,43 +93,43 @@ func exeDir(exe string) (string, bool) {
 	return filepath.Dir(exe), true
 }
 
-// recoverJournal is recoverAtStart in dir, for this copy, of version
+// recoverJournal is Recover in dir, for this copy, of version
 // self, with alive telling whether an update's installer still runs.
 func recoverJournal(
 	dir, self string,
 	alive func(update.Owner) bool,
 	l *log.Logger,
-) (string, atStart) {
+) (string, AtStart) {
 	j, did, err := update.Recover(dir, self, alive)
 
 	switch did {
 	case update.Unreadable:
 		l.Printf("update: %v; no update is installed until it is deleted", err)
 
-		return fmt.Sprintf(journalText, update.JournalName), goOn
+		return fmt.Sprintf(journalText, update.JournalName), GoOn
 	case update.Installing:
 		l.Printf("update: process %d installs %s right now; this copy ends for it",
 			j.Installer.PID, j.To)
 
-		return "", giveWay
+		return "", GiveWay
 	case update.HandOver:
 		// The new version, which runs here against the old one's files.
 		l.Printf("update: %s put back the files of %s, as the update didn't work: %v", self,
 			j.From, err)
 
-		return "", handBack
+		return "", HandBack
 	case update.Held, update.StillHeld:
 		l.Printf("update: the files of %s not all back yet, as the update to %s didn't work; "+
 			"tried again at the next start: %v", j.From, j.To, err)
 
 		if did == update.Held {
-			return fmt.Sprintf(heldText, j.To), goOn
+			return fmt.Sprintf(heldText, j.To), GoOn
 		}
 	case update.Nothing, update.Forgotten, update.Restored:
 		logRecovered(j, did, self, err, l)
 	}
 
-	return "", goOn
+	return "", GoOn
 }
 
 // logRecovered logs the outcome of update.Recover, did, and its error,
@@ -168,9 +168,9 @@ func logErr(err error, l *log.Logger) {
 	}
 }
 
-// started confirms the update to this version, once the tray runs, and
+// Started confirms the update to this version, once the tray runs, and
 // deletes the old files in the background, and keeps what to tell.
-func (a *appUpdate) started() {
+func (a *Updates) Started() {
 	if a.u == nil {
 		return
 	}

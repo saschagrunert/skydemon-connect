@@ -65,8 +65,23 @@ every aircraft. Its page puts first what you need now:
   shows once SkyDemonConnect answered, until it stops answering.
 
 <p>
-<img src="images/efb/before-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, before the flight: the card Plan with Import latest SimBrief plan, File on VATSIM and Plan in SimBrief, and below them the two routes of a round trip to pick, 1 EDKB-EDFE picked and 2 EDFE-EDKB; the status line Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan, with Send to avionics; the route EDKB-EDFE with its pilot log; the fuel and payload, which the cockpit set-up loads at the route's start, 5.6 NM away, with Load fuel and payload; and Tools">
-<img src="images/efb/flight-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, in flight: the status line with green dots, Handed to the avionics at 14:32Z and below it Cockpit set 14:32Z; the ground speed, fuel, wind and heading, and below them the nearest METAR, of Frankfurt/Main (EDDF), 14 NM away; the block times; the pilot log with the legs flown in grey, their times passed, and the ETAs and fuel left ahead; the fuel and payload; the card Plan; and Tools">
+<img src="images/efb/before-936.png" width="420"
+alt="The EFB app on the tablet, 936 px wide, before the flight: the card
+Plan with Import latest SimBrief plan, File on VATSIM and Plan in
+SimBrief, and below them the two routes of a round trip to pick, 1
+EDKB-EDFE picked and 2 EDFE-EDKB; the status line Not sent: a new route,
+saved during the flight. Tap Send to avionics to replace the flight
+plan, with Send to avionics; the route EDKB-EDFE with its pilot log; the
+fuel and payload, which the cockpit set-up loads at the route's start,
+5.6 NM away, with Load fuel and payload; and Tools">
+<img src="images/efb/flight-936.png" width="420"
+alt="The EFB app on the tablet, 936 px wide, in flight: the status line
+with green dots, Handed to the avionics at 14:32Z and below it Cockpit
+set 14:32Z; the ground speed, fuel, wind and heading, and below them the
+nearest METAR, of Frankfurt/Main (EDDF), 14 NM away; the block times;
+the pilot log with the legs flown in grey, their times passed, and the
+ETAs and fuel left ahead; the fuel and payload; the card Plan; and
+Tools">
 </p>
 
 Before the flight, a route saved during it, 5.6 NM from its start, then
@@ -93,7 +108,11 @@ A line with a triangle at its end shows more below it when tapped, and
 hides it when tapped again. Each stays so until the flight ends.
 
 <p>
-<img src="images/efb/flight-1280.png" width="480" alt="The EFB app in flight in a window 1280 px wide: on the left the status line, the fuel and payload, the card Plan and Tools; on the right what the aircraft does now with the nearest METAR, the block times and the pilot log">
+<img src="images/efb/flight-1280.png" width="480"
+alt="The EFB app in flight in a window 1280 px wide: on the left the
+status line, the fuel and payload, the card Plan and Tools; on the right
+what the aircraft does now with the nearest METAR, the block times and
+the pilot log">
 </p>
 
 In flight in a window 1280 px wide: two columns.
@@ -370,7 +389,12 @@ place, whose routes it doesn't take, as the MFD does:
   answer about 15 seconds later, it says "Flight started: asking
   SkyDemonConnect for the route".
 
-<img src="images/efb/routes-off-936.png" width="420" alt="The EFB app with SkyDemon routes off: the status line SkyDemonConnect: SkyDemon routes are off: tick them in its tray's Settings, the pilot log named EDKB (no route), where the aircraft stands, and the fuel and payload, The aircraft's own: fuel 10.0 gal and its mass">
+<img src="images/efb/routes-off-936.png" width="420"
+alt="The EFB app with SkyDemon routes off: the status line
+SkyDemonConnect: SkyDemon routes are off: tick them in its tray's
+Settings, the pilot log named EDKB (no route), where the aircraft
+stands, and the fuel and payload, The aircraft's own: fuel 10.0 gal and
+its mass">
 
 With SkyDemon routes off in SkyDemonConnect's settings.
 
@@ -383,7 +407,7 @@ notification titled SkyDemonConnect, news for a while and a warning
 until you dismiss it, also should the app load anew. What it didn't show
 by the time MSFS closes, the tray tells then, and what it can't get, as
 the routes aren't served, the tray tells at once; see
-[Tray icon](reference.md#tray-icon).
+[Balloons and notices](reference.md#balloons-and-notices).
 
 ## Import latest SimBrief plan
 
@@ -427,7 +451,7 @@ route.
 A plan made from your route by **Plan in SimBrief**, which
 SkyDemonConnect leaves in SimBrief, it says alike, without
 `New in SimBrief:`, e.g.
-`SimBrief's plan EDDK–EDLN, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.`:
+`SimBrief's plan EDDK-EDLN, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.`:
 nothing waits to replace your route.
 
 ## A flight without a route
@@ -462,7 +486,13 @@ another airport, is no route for this flight, however old or new it is:
   QNH and COM radios alone, see
   [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
 
-<img src="images/efb/no-route-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, at EDDK before the flight: the card Plan, with the two routes of the newest file to pick; the status line No route for this flight: your newest, EDKB-EDFE, starts 5.6 NM away, with Send to avionics, and below it Cockpit set 14:32Z: QNH 1018, COM DEL/ATIS; the pilot log named EDDK (no route); and the fuel and payload, The aircraft's own: fuel 10.0 gal and its mass">
+<img src="images/efb/no-route-936.png" width="420"
+alt="The EFB app on the tablet, 936 px wide, at EDDK before the flight:
+the card Plan, with the two routes of the newest file to pick; the
+status line No route for this flight: your newest, EDKB-EDFE, starts 5.6
+NM away, with Send to avionics, and below it Cockpit set 14:32Z: QNH
+1018, COM DEL/ATIS; the pilot log named EDDK (no route); and the fuel
+and payload, The aircraft's own: fuel 10.0 gal and its mass">
 
 At EDDK, 5.6 NM from the newest route's start: the cockpit set up for
 EDDK. The card **Plan** stays first, as before a flight with a route.
@@ -546,7 +576,14 @@ the aircraft has flown, and again once it slowed after a landing:
 
 Else tap the line to show it.
 
-<img src="images/efb/before-expanded-936.png" width="420" alt="The EFB app before the flight, with a route saved during the flight away from its start, and three lines tapped: below the route's line which of its file's routes it is, Route 1 of 2, the aircraft, the rules and the cruise profile; below the fuel and payload each load with the station it goes onto, the endurance, and Load fuel and payload, as the cockpit set-up is off; and the Tools, with the switch Cockpit set-up: off, Create SkyDemon aircraft and SkyDemonConnect's version">
+<img src="images/efb/before-expanded-936.png" width="420"
+alt="The EFB app before the flight, with a route saved during the flight
+away from its start, and three lines tapped: below the route's line
+which of its file's routes it is, Route 1 of 2, the aircraft, the rules
+and the cruise profile; below the fuel and payload each load with the
+station it goes onto, the endurance, and Load fuel and payload, as the
+cockpit set-up is off; and the Tools, with the switch Cockpit set-up:
+off, Create SkyDemon aircraft and SkyDemonConnect's version">
 
 The route's line, the fuel and payload, and **Tools** tapped, with the
 cockpit set-up off.
@@ -764,7 +801,15 @@ again in SkyDemon with others, the line goes, or says what differs then,
 without another notification. It doesn't follow what you change in
 MSFS's own fuel and payload settings. It goes with the takeoff.
 
-<img src="images/efb/taxi-936.png" width="420" alt="The EFB app on the tablet, 936 px wide, taxiing out: the status line with a green dot, Handed to the avionics at 14:32Z, and below it with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018, COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt, and below it the nearest METAR, of Koln/Bonn (EDDK), 5.9 NM away; the block times with the engine start at 14:35Z and off blocks at 14:37Z; and the line of the fuel and payload in amber, Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
+<img src="images/efb/taxi-936.png" width="420"
+alt="The EFB app on the tablet, 936 px wide, taxiing out: the status
+line with a green dot, Handed to the avionics at 14:32Z, and below it
+with an amber dot, Cockpit set 14:32Z: ALT 2500, HDG/CRS 125, QNH 1018,
+COM CTAF/GUARD; not taken: NAV1; the ground speed of 8 kt, and below it
+the nearest METAR, of Koln/Bonn (EDDK), 5.9 NM away; the block times
+with the engine start at 14:35Z and off blocks at 14:37Z; and the line
+of the fuel and payload in amber, Before takeoff: the aircraft holds
+80.0 L of fuel, SkyDemon plans 140.0 L, with Load fuel and payload">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.

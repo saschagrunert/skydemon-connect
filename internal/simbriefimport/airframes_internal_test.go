@@ -402,15 +402,7 @@ func TestAirframesNotReadNow(t *testing.T) {
 	b.Note(airframePlan("D-EBBB", "1_2", "C182"), pilot)
 
 	path := filepath.Join(dir, AirframesFile)
-	kept := testutil.ReadFile(t, path)
-
-	// A folder where the file should be can't be read.
-	removeAll(t, path)
-
-	err := os.Mkdir(path, 0o700)
-	if err != nil {
-		t.Fatal(err)
-	}
+	letGo := testutil.Hold(t, path)
 
 	logger, buf := testutil.Logger()
 	a := NewAirframes(dir, logger)
@@ -428,9 +420,7 @@ func TestAirframesNotReadNow(t *testing.T) {
 		t.Errorf("logged %d times: %q", n, buf.String())
 	}
 
-	removeAll(t, path)
-	testutil.WriteFile(t, path, kept)
-
+	letGo()
 	a.Note(airframePlan("D-ECCC", "1_4", "DA40"), pilot)
 
 	c := NewAirframes(dir, l)

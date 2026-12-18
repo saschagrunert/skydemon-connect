@@ -9,6 +9,7 @@ package simbrief
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,9 +70,8 @@ type apiStatus struct {
 	} `json:"fetch"`
 }
 
-// refusal is what SimBrief says in body instead of an OFP, without its
-// "Error:", e.g. "Unknown UserID"; "" for an OFP, or for an answer that
-// isn't SimBrief's JSON. ok is whether body says anything at all.
+// refusal is what SimBrief says in body instead of an OFP, see
+// apiStatus.refusal; "" for an answer that isn't SimBrief's JSON.
 func refusal(body []byte) (string, bool) {
 	var s apiStatus
 
@@ -79,6 +79,13 @@ func refusal(body []byte) (string, bool) {
 		return "", false
 	}
 
+	return s.refusal()
+}
+
+// refusal is what SimBrief says instead of an OFP, without its "Error:",
+// e.g. "Unknown UserID"; "" for an OFP. ok is whether it says anything
+// at all.
+func (s *apiStatus) refusal() (string, bool) {
 	status := strings.TrimSpace(string(s.Fetch.Status))
 
 	switch {
@@ -94,6 +101,11 @@ func refusal(body []byte) (string, bool) {
 	}
 
 	return oneLine(message, maxMessage), true
+}
+
+// success reports whether the answer is an OFP.
+func (s *apiStatus) success() bool {
+	return strings.EqualFold(strings.TrimSpace(string(s.Fetch.Status)), successStatus)
 }
 
 // Messages of SimBrief's refusals, after "Error:". CONFIRMED: SimBrief
@@ -124,8 +136,8 @@ func refusedError(message string) error {
 // apiOFP is the part of an OFP that is used, of the many sections, e.g.
 // also weather and NOTAMs, which are left alone. CONFIRMED: SimBrief
 // makes its JSON from its XML, so numbers come as strings, and an empty
-// value as {}: see number and text. Unused, e.g.: general.route and
-// atc.route, aircraft's name, and the fixes' stage. A SID's or STAR's
+// value as {}: see number and text. Unused, e.g.: general.route,
+// aircraft's name, and the fixes' stage. A SID's or STAR's
 // fixes, CONFIRMED wpts, flagged with is_sid_star "1" or reached via its
 // name, are left out of an IFR route but the SID's last, see procedures,
 // which tells them.
@@ -181,6 +193,9 @@ type apiOFP struct {
 		// FlightRules is ICAO's item 8: I or V, CONFIRMED, Y or Z
 		// UNCONFIRMED.
 		FlightRules text `json:"flight_rules"`
+		// Route is ICAO's item 15, which starts with the cruise speed and
+		// level, CONFIRMED, e.g. N0120A035 for 3,500 ft: see icaoLevel.
+		Route text `json:"route"`
 	} `json:"atc"`
 	Aircraft struct {
 		// Registration is SimBrief's airframe's, CONFIRMED, also its
@@ -490,18 +505,19 @@ const maxFixes = 1000
 // as SimBrief words it, for an answer that isn't an OFP, and for one
 // with a position that is missing or out of range.
 func decodeOFP(body []byte) (*Plan, error) {
-	if message, ok := refusal(body); ok && message != "" {
+	var ofp apiOFP
+
+	// Read once, its status too: an OFP is some 300 KB.
+	err := json.Unmarshal(body, &ofp)
+	if message, ok := ofp.refusal(); ok && message != "" {
 		return nil, refusedError(message)
 	}
 
-	var ofp apiOFP
-
-	err := json.Unmarshal(body, &ofp)
 	if !decodes(err) {
 		return nil, fmt.Errorf("%w: %w", errAnswer, err)
 	}
 
-	if !strings.EqualFold(strings.TrimSpace(string(ofp.Fetch.Status)), successStatus) {
+	if !ofp.success() {
 		return nil, errAnswer
 	}
 
@@ -564,7 +580,7 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 		return nil, err
 	}
 
-	p.FlightLevel = flightLevel(p.LevelFt, ofp.Origin.TransAlt)
+	p.FlightLevel = flightLevel(p.LevelFt, icaoLevel(string(ofp.ATC.Route)), ofp.Origin.TransAlt)
 	p.CruiseKt = cruiseKt(ofp.General.CruiseTAS)
 	p.Generated = generated(ofp.Params.TimeGenerated)
 	p.Departure = departure(ofp)
@@ -581,7 +597,7 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 func aircraftOf(p *Plan, ofp *apiOFP) {
 	a := &ofp.Aircraft
 	p.Registration = strings.TrimSpace(string(a.Registration))
-	p.AircraftType = first(
+	p.AircraftType = cmp.Or(
 		ident.Code(string(a.ICAO), maxCode),
 		ident.Code(string(a.ICAOCode), maxCode),
 	)
@@ -590,7 +606,7 @@ func aircraftOf(p *Plan, ofp *apiOFP) {
 		string(a.IsCustom),
 		string(ofp.Params.UserID),
 	)
-	p.AirframeType = first(ident.Code(string(a.BaseType), maxCode), p.AircraftType)
+	p.AirframeType = cmp.Or(ident.Code(string(a.BaseType), maxCode), p.AircraftType)
 }
 
 // maxCruiseKt is far above any aircraft's cruise: a speed above it is no
@@ -698,7 +714,9 @@ func alternateRoute(ofp *apiOFP, destination Point, vfr bool) (*Alternate, error
 		return nil, &AlternateError{Ident: id, Err: err}
 	}
 
-	a.FlightLevel = flightLevel(a.LevelFt, ofp.Destination.TransAlt)
+	// Item 15 is the destination's route: the alternate's level is told
+	// by the destination's transition altitude alone.
+	a.FlightLevel = flightLevel(a.LevelFt, "", ofp.Destination.TransAlt)
 
 	return a, nil
 }
@@ -717,7 +735,8 @@ func asRead(ofp *apiOFP, p *Plan) string {
 	w := ofp.Weights
 
 	parts := []string{
-		"initial_altitude " + numText(ofp.General.InitialAltitude) + " ft, trans_alt " +
+		"initial_altitude " + numText(ofp.General.InitialAltitude) + " ft, atc level " +
+			orNone(icaoLevel(string(ofp.ATC.Route))) + ", trans_alt " +
 			numText(ofp.Origin.TransAlt) + " ft, cruise_tas " +
 			numText(ofp.General.CruiseTAS) + " kt",
 		"time_generated " + numText(ofp.Params.TimeGenerated) + generatedText(p.Generated),
@@ -1026,18 +1045,83 @@ func vfr(rules string) bool {
 // wherever the plan starts, as FL180 is the lowest there.
 const highestTransitionFt = 18000
 
-// flightLevel reports whether a cruise of levelFt is a flight level: one
-// above the transition altitude, the origin's, transAlt, in feet, else
-// highestTransitionFt, or at or above highestTransitionFt. A cruise at
-// the transition altitude itself is an altitude, as ICAO has it, but at
-// 18,000 ft, which is FL180.
-func flightLevel(levelFt int, transAlt number) bool {
-	transition := float64(highestTransitionFt)
-	if transAlt.ok && transAlt.v >= 1 && transAlt.v <= flightplan.MaxLevelFt {
-		transition = transAlt.v
+// flightLevel reports whether a cruise of levelFt is a flight level: not
+// if ICAO's level of the plan, icao, see icaoLevel, is an altitude, A or
+// M; else one above the transition altitude, the origin's, transAlt, in
+// feet, or at or above highestTransitionFt; without transAlt, as icao
+// says, F or S, else at or above highestTransitionFt. A cruise at the
+// transition altitude itself is an altitude, as ICAO has it, but at
+// 18,000 ft, which is FL180. icao's F or S decides only without transAlt,
+// e.g. FL100 in Europe, which would be taken as an altitude, as SimBrief
+// writing F is UNCONFIRMED, see icaoLevel.
+func flightLevel(levelFt int, icao string, transAlt number) bool {
+	if icao != "" && (icao[0] == 'A' || icao[0] == 'M') {
+		return false
 	}
 
-	return float64(levelFt) > transition || levelFt >= highestTransitionFt
+	if transAlt.ok && transAlt.v >= 1 && transAlt.v <= flightplan.MaxLevelFt {
+		return float64(levelFt) > transAlt.v || levelFt >= highestTransitionFt
+	}
+
+	if icao != "" {
+		return true
+	}
+
+	return levelFt >= highestTransitionFt
+}
+
+// icaoLevel is the cruise level of ICAO's item 15, item15: of its first
+// word, the cruise speed, N or K and four digits or M and three, then
+// the level, F and three digits for a flight level, A and three for an
+// altitude in hundreds of feet, S and four for a metric flight level or M
+// and four for an altitude in tens of metres, e.g. "A035" of
+// "N0120A035 DCT NVO". CONFIRMED: A, as SimBrief's VFR OFP has it.
+// UNCONFIRMED: F, as ICAO has it, and that SimBrief writes S or M. ""
+// for anything else, e.g. a VFR plan's "N0100VFR", or none.
+func icaoLevel(item15 string) string {
+	words := strings.Fields(strings.ToUpper(item15))
+	if len(words) == 0 {
+		return ""
+	}
+
+	level, ok := icaoGroup(words[0], "NK", speedDigits)
+	if !ok {
+		level, ok = icaoGroup(words[0], "M", machDigits)
+	}
+
+	if !ok {
+		return ""
+	}
+
+	if rest, ok := icaoGroup(level, "FA", feetDigits); ok && rest == "" {
+		return level
+	}
+
+	if rest, ok := icaoGroup(level, "SM", metresDigits); ok && rest == "" {
+		return level
+	}
+
+	return ""
+}
+
+// The digits of item 15's groups: a speed in knots or km/h, N or K, a
+// Mach number, M; a level in hundreds of feet, F or A, and in tens of
+// metres, S or M.
+const (
+	speedDigits  = 4
+	machDigits   = 3
+	feetDigits   = 3
+	metresDigits = 4
+)
+
+// icaoGroup is s after its first group, one of letters and n digits; ok
+// is false for none.
+func icaoGroup(s, letters string, n int) (string, bool) {
+	if len(s) <= n || strings.IndexByte(letters, s[0]) < 0 || !digits(s[1:n+1], n) {
+		return "", false
+	}
+
+	return s[n+1:], true
 }
 
 // cruise is the cruise altitude in feet: general.initial_altitude, else

@@ -1951,7 +1951,7 @@ func TestServe(t *testing.T) {
 	}
 
 	// Stopped, no form opens, also for the tray.
-	err = s.OpenSimBrief("the tray")
+	err = s.OpenSimBriefRoute("the tray", 0, "")
 	if !errors.Is(err, routeserver.ErrStopping) || browser.count() != 1 {
 		t.Errorf("after the end: %v, opened %d", err, browser.count())
 	}
@@ -1965,7 +1965,7 @@ func TestStop(t *testing.T) {
 	s, out := vatsimServer(t, true, browser)
 	s.Stop()
 
-	err := s.OpenVATSIM("the tray")
+	err := s.OpenVATSIMRoute("the tray", 0, "")
 	if !errors.Is(err, routeserver.ErrStopping) || browser.count() != 0 ||
 		strings.Contains(out.String(), "Karlovy Vary") {
 		t.Errorf("%v, opened %d; log:\n%s", err, browser.count(), out.String())
@@ -2125,7 +2125,7 @@ func TestServeFails(t *testing.T) {
 			t.Error("no error")
 		}
 
-		err = s.OpenVATSIM("the tray")
+		err = s.OpenVATSIMRoute("the tray", 0, "")
 		if errors.Is(err, routeserver.ErrStopping) {
 			t.Errorf("after the failure: %v", err)
 		}

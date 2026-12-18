@@ -1,20 +1,13 @@
 package simbriefimport
 
 import (
-	"encoding/json"
-	"errors"
-	"io/fs"
 	"log"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"sync"
 
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
-	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // AirframesFile is the file in appDir that keeps the pilot's SimBrief
@@ -22,13 +15,8 @@ import (
 // had them, for Plan in SimBrief, see Airframes.
 const AirframesFile = "simbrief-airframes.json"
 
-// How many airframes are kept, those seen last, and the longest
-// registration kept, of letters and digits: ATC IDs have 7, SimBrief's
-// registrations up to 10.
-const (
-	maxAirframes    = 20
-	maxRegistration = 10
-)
+// maxAirframes is how many airframes are kept, those seen last.
+const maxAirframes = 20
 
 // simbriefType matches SimBrief's type of an airframe kept: an ICAO type
 // designator.
@@ -116,27 +104,43 @@ type airframesRecord struct {
 	Airframes []knownAirframe `json:"airframes"`
 }
 
+// about is AirframesFile's name and the log's texts of it.
+func (airframesRecord) about() recordAbout {
+	return recordAbout{
+		name: AirframesFile,
+		unread: "simbrief: the SimBrief airframes can't be read now, those noted are kept " +
+			"until they can: %v",
+		anew:   "simbrief: %s can't be read, so the SimBrief airframes are noted anew: %v",
+		failed: "simbrief: couldn't note the SimBrief airframe: %v",
+	}
+}
+
+// merged is file, AirframesFile's record, read, with those noted
+// before, noted, as the newest: of the file's, those valid, see
+// knownAirframe.valid, maxAirframes at most.
+func (file airframesRecord) merged(noted airframesRecord) airframesRecord {
+	kept := slices.DeleteFunc(slices.Clone(file.Airframes),
+		func(k knownAirframe) bool { return !k.valid() })
+	kept = kept[max(0, len(kept)-maxAirframes):]
+
+	for _, k := range noted.Airframes {
+		kept = added(kept, k)
+	}
+
+	return airframesRecord{Airframes: kept}
+}
+
 // Airframes keeps the pilot's SimBrief airframes by registration and
 // model, those of the SimBrief plans fetched, see Note, for SimBrief's
 // dispatch page to name the pilot's own airframe, see Of: in
 // AirframesFile in its folder, so that they hold after a restart,
-// maxAirframes at most. Until the file is read, those noted are kept in
-// memory only, and the file isn't written, so that one that couldn't be
-// read for a moment isn't replaced by them.
+// maxAirframes at most, see appRecord. Until the file is read, those
+// noted are kept in memory only, and the file isn't written, so that one
+// that couldn't be read for a moment isn't replaced by them.
 type Airframes struct {
-	dir string
-	log *log.Logger
-
-	// writing is held while AirframesFile is written, so that the last
-	// written holds what was noted last.
-	writing sync.Mutex
-
-	mu  sync.Mutex
-	all []knownAirframe
-	// read: AirframesFile was read, or is none; saved: it holds all;
-	// unread: why it couldn't be read last, logged once.
-	read, saved bool
-	unread      string
+	dir  string
+	log  *log.Logger
+	file appRecord[airframesRecord]
 }
 
 // NewAirframes keeps the airframes in AirframesFile in dir, "" for none,
@@ -147,10 +151,10 @@ func NewAirframes(dir string, l *log.Logger) *Airframes {
 }
 
 // plainRegistration is r of letters and digits in capitals, "" for one
-// of more than maxRegistration.
+// of more than simbrief.MaxRegistration.
 func plainRegistration(r string) string {
 	out := ident.PlainRegistration(r)
-	if len(out) > maxRegistration {
+	if len(out) > simbrief.MaxRegistration {
 		return ""
 	}
 
@@ -188,22 +192,15 @@ func (a *Airframes) Note(plan *simbrief.Plan, u simbrief.User) {
 		return
 	}
 
-	read := a.load()
+	a.file.change(a.dir, a.log, func(r *airframesRecord) bool {
+		if n := len(r.Airframes); n > 0 && r.Airframes[n-1] == known {
+			return false
+		}
 
-	a.mu.Lock()
+		r.Airframes = added(r.Airframes, known)
 
-	if n := len(a.all); n > 0 && a.all[n-1] == known && a.saved {
-		a.mu.Unlock()
-
-		return
-	}
-
-	a.all, a.saved = added(a.all, known), false
-	a.mu.Unlock()
-
-	if read {
-		a.save()
-	}
+		return true
+	})
 }
 
 // Of are the airframes of u, the SimBrief user set up, kept for
@@ -215,119 +212,15 @@ func (a *Airframes) Of(registration string, u simbrief.User) []forms.SimBriefAir
 		return nil
 	}
 
-	a.load()
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
 	key := u.Key()
 
 	var out []forms.SimBriefAirframe
 
-	for _, k := range slices.Backward(a.all) {
+	for _, k := range slices.Backward(a.file.get(a.dir, a.log).Airframes) {
 		if k.Registration == reg && k.User == key {
 			out = append(out, forms.SimBriefAirframe{ID: k.ID, Type: k.Type, ICAO: k.ICAO})
 		}
 	}
 
 	return out
-}
-
-// load reads AirframesFile once, and reports whether it was: none
-// without the file, as at the first start, or for one that can't be
-// read as the airframes, corrupt or too big, which is logged and noted
-// anew, and those of it that aren't valid left out, see
-// knownAirframe.valid. Where the file is there but can't be read now,
-// e.g. while another program has it open, that is logged and it is read
-// again next time, those noted meanwhile then added as the newest. Note
-// and Of load first.
-func (a *Airframes) load() bool {
-	a.mu.Lock()
-	read := a.read
-	a.mu.Unlock()
-
-	if read {
-		return true
-	}
-
-	var record airframesRecord
-
-	path := filepath.Join(a.dir, AirframesFile)
-	text, err := userfolders.ReadAppFile(path)
-
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case errors.Is(err, fileio.ErrTooBig):
-		a.log.Printf("simbrief: %s is too big, so the SimBrief airframes are noted anew", path)
-	case err != nil:
-		a.unreadNow(err)
-
-		return false
-	case json.Unmarshal([]byte(text), &record) != nil:
-		record = airframesRecord{}
-
-		a.log.Printf("simbrief: %s can't be read, so the SimBrief airframes are noted anew", path)
-	}
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	// Another load read it meanwhile.
-	if a.read {
-		return true
-	}
-
-	kept := slices.DeleteFunc(record.Airframes, func(k knownAirframe) bool { return !k.valid() })
-	kept = kept[max(0, len(kept)-maxAirframes):]
-
-	// Those noted before, newer than the file's.
-	for _, k := range a.all {
-		kept = added(kept, k)
-	}
-
-	a.read, a.saved, a.all = true, len(a.all) == 0, kept
-
-	return true
-}
-
-// unreadNow logs err, why AirframesFile can't be read now, once while it
-// is the same, so that a file that stays unreadable isn't logged at
-// each fetch and each SimBrief page opened.
-func (a *Airframes) unreadNow(err error) {
-	a.mu.Lock()
-	logged := a.unread == err.Error()
-	a.unread = err.Error()
-	a.mu.Unlock()
-
-	if !logged {
-		a.log.Printf("simbrief: the SimBrief airframes can't be read now, those noted are kept "+
-			"until they can: %v", err)
-	}
-}
-
-// save writes the airframes kept into AirframesFile, logging why it
-// can't, so that they are written at the next Note.
-func (a *Airframes) save() {
-	a.writing.Lock()
-	defer a.writing.Unlock()
-
-	a.mu.Lock()
-	record := airframesRecord{Airframes: slices.Clone(a.all)}
-	a.mu.Unlock()
-
-	b, err := json.Marshal(record)
-	if err == nil {
-		err = userfolders.WriteAppFile(a.dir, AirframesFile, string(b)+"\r\n")
-	}
-
-	a.mu.Lock()
-	// Those noted meanwhile are written by their own save.
-	if slices.Equal(record.Airframes, a.all) {
-		a.saved = err == nil
-	}
-	a.mu.Unlock()
-
-	if err != nil {
-		a.log.Printf("simbrief: couldn't note the SimBrief airframe: %v", err)
-	}
 }

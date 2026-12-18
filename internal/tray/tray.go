@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/icon"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
@@ -218,14 +219,14 @@ type Options struct {
 	// Greeting, if set, is asked once at the start for a balloon to show
 	// in place of the welcome, nil for none, e.g. of the update just
 	// installed.
-	Greeting func() *Balloon
+	Greeting func() *balloon.Balloon
 	// Balloons, if set, are asked once a second, after the welcome, in
 	// their order, for a balloon to show, nil for none, while none waits
 	// for the icon: the first that has one shows it, and the ones after
 	// it aren't asked until a later tick, so that nothing told once is
 	// lost. A nil one is left out. E.g. a warning, a file saved, what
 	// the updates tell, or why the routes don't reach the avionics.
-	Balloons []func() *Balloon
+	Balloons []func() *balloon.Balloon
 	// UpdateDue, if set, is asked once a second while no box or menu is
 	// open: true quits the tray, as Quit does, to install an update.
 	UpdateDue func() bool

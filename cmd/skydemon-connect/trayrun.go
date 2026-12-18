@@ -6,8 +6,12 @@ import (
 	"log"
 	"path/filepath"
 
+	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
+	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
@@ -58,10 +62,10 @@ type trayEnv struct {
 	// elevated tells whether this copy runs as administrator.
 	elevated func() (bool, error)
 	// givesWay is givesWay, recover recoverAtStart; start and release
-	// are handOver's, and retake takes the single-instance mutex again
-	// when that failed, nil if it could, see retakeInstance.
+	// are appupdate.HandOver's, and retake takes the single-instance
+	// mutex again when that failed, nil if it could, see retakeInstance.
 	givesWay func(exe string) (*update.Journal, bool)
-	recover  func(exe string, l *log.Logger) (string, atStart)
+	recover  func(exe string, l *log.Logger) (string, appupdate.AtStart)
 	start    func(exe string, args []string) (update.Child, error)
 	release  func()
 	retake   func() error
@@ -73,10 +77,11 @@ type trayEnv struct {
 	// also once the tray's window is gone, as the app stops or installs
 	// an update.
 	sessionEnd func(end, closed func()) error
-	// updates, unless nil, sees the updates before they run.
-	updates func(*appUpdate)
+	// updates, unless nil, makes the updates of their config in place of
+	// appupdate.New, e.g. to see them before they run.
+	updates func(*appupdate.Config) *appupdate.Updates
 	// noticesDir keeps the notices not told as the app quits for the next
-	// start, see noticeHub.keepIn: appDir, "" for none, as in tests.
+	// start, see notice.Hub.KeepIn: appDir, "" for none, as in tests.
 	noticesDir string
 }
 
@@ -111,13 +116,14 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	// a new version that put the old one back starts that in its place,
 	// and a copy started as another installs an update gives way.
 	note, next := env.recoverAt(exe, l)
-	if next == giveWay || (next == handBack && tlog.handBack(exe, c.args, env)) {
+	if next == appupdate.GiveWay ||
+		(next == appupdate.HandBack && tlog.handBack(exe, c.args, env)) {
 		return 0
 	}
 
-	// Cancelled as this returns, deferred first, so run last: what
-	// watches the feed, e.g. MSFS's end, ends with it. Not before the
-	// update's finish, whose msfsClosed (see msfsExited) tells MSFS
+	// Cancelled as this returns, after r.stop, which is deferred later:
+	// what watches the feed, e.g. MSFS's end, ends with it. Not before
+	// the update's finish, whose msfsClosed (see msfsExited) tells MSFS
 	// closed only while this parent isn't done.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -142,7 +148,7 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 		r.stop() // nothing is sent while the error shows
 		// The notices not told are logged, and kept for the next start,
 		// as on a quit.
-		r.notices.keep()
+		r.notices.Keep()
 		showUnlessLogged(trayFailedText(err, logPath), logged)
 
 		return exitError
@@ -151,10 +157,10 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	r.stop() // before logfile.ByeLine: the log then ends with the shutdown
 
 	// Once the route server stopped: the EFB app tells nothing more.
-	r.notices.keep()
+	r.notices.Keep()
 
 	// The update's own lines end the log instead, and close it.
-	updates.finish(tlog.file.Close, tlog.again)
+	updates.Finish(tlog.file.Close, tlog.again)
 
 	return 0
 }
@@ -168,21 +174,23 @@ func (env *trayEnv) startUpdates(
 	r *running,
 	logPath, note, crashNote string,
 	l *log.Logger,
-) *appUpdate {
-	updates := newAppUpdate(c, exe, r.settings,
+) *appupdate.Updates {
+	cfg := updateConfig(c, exe, r.settings,
 		func() bool { return c.demo || r.feed.Status().Connected }, l)
-	updates.msfsClosed = r.msfsClosed
-	updates.msfsGone = r.msfsGone
-	updates.logPath = logPath
-	updates.tell(note)
-	env.turnOff(updates, r.notices)
-	env.startNotices(r.notices, updates, crashNote)
+	cfg.MSFSClosed = r.msfsEnd.closed
+	cfg.MSFSGone = r.msfsEnd.gone
+	cfg.LogPath = logPath
 
+	newUpdates := appupdate.New
 	if env.updates != nil {
-		env.updates(updates)
+		newUpdates = env.updates
 	}
 
-	updates.run()
+	updates := newUpdates(cfg)
+	updates.Tell(note)
+	env.turnOff(updates, r.notices)
+	env.startNotices(r.notices, updates, crashNote)
+	updates.Run()
 
 	return updates
 }
@@ -191,7 +199,7 @@ func (env *trayEnv) startUpdates(
 // where others may change the exe's folder, see trayEnv.exposed: the
 // updates are off then, also what the journal there tells to do, as the
 // log says.
-func (env *trayEnv) recoverAt(exe string, l *log.Logger) (string, atStart) {
+func (env *trayEnv) recoverAt(exe string, l *log.Logger) (string, appupdate.AtStart) {
 	if env.exposed == "" {
 		return env.recover(exe, l)
 	}
@@ -199,7 +207,7 @@ func (env *trayEnv) recoverAt(exe string, l *log.Logger) (string, atStart) {
 	l.Printf("startup: run as administrator, and others may change %s; the updates are off "+
 		"for this run, and the log is kept out of it", env.exposed)
 
-	return "", goOn
+	return "", appupdate.GoOn
 }
 
 // endedCleanly is endedCleanly of the copy of exe, but where others may
@@ -213,24 +221,28 @@ func (env *trayEnv) endedCleanly(exe string, l *log.Logger) {
 // startNotices has notices warn of crashNote, unless "", see
 // trayLog.crashNote, ask updates for theirs, and keep those not told in
 // env.noticesDir, holding again those kept there before, see
-// noticeHub.keepIn.
-func (env *trayEnv) startNotices(notices *noticeHub, updates *appUpdate, crashNote string) {
-	notices.add(greetingWarning(crashedTitle, crashNote))
-	notices.addSource(updates.next)
-	notices.dir = env.noticesDir
-	notices.restoreFrom(notices.dir)
+// notice.Hub.KeepIn.
+func (env *trayEnv) startNotices(
+	notices *notice.Hub,
+	updates *appupdate.Updates,
+	crashNote string,
+) {
+	notices.Add(greetingWarning(crashedTitle, crashNote))
+	notices.AddSource(updates.Next)
+	notices.Dir = env.noticesDir
+	notices.RestoreFrom(notices.Dir)
 }
 
 // turnOff turns updates off where others may change the exe's folder,
 // see trayEnv.exposed, and tells so once, by notices, as a warning of
 // this run's state only: the next start finds out anew.
-func (env *trayEnv) turnOff(updates *appUpdate, notices *noticeHub) {
+func (env *trayEnv) turnOff(updates *appupdate.Updates, notices *notice.Hub) {
 	if env.exposed != "" {
-		updates.exposedOff()
+		updates.TurnOff(exposedOffText)
 
 		n := greetingWarning(exposedTitle, exposedNote)
-		n.stale = thisRun
-		notices.add(n)
+		n.Stale = notice.ThisRun
+		notices.Add(n)
 	}
 }
 
@@ -244,10 +256,10 @@ const (
 
 // greetingWarning is the warning of text, titled title, which the tray
 // may show in place of its welcome, see notice.greets; nil for "".
-func greetingWarning(title, text string) *notice {
-	n := warningNotice("", text)
+func greetingWarning(title, text string) *notice.Notice {
+	n := notice.Warning("", text)
 	if n != nil {
-		n.title, n.greets = title, true
+		n.Title, n.Greets = title, true
 	}
 
 	return n
@@ -299,15 +311,15 @@ func (tlog *trayLog) again() (*log.Logger, func()) {
 }
 
 // handBack starts the old version of exe, whose files this copy put
-// back, with args, in its place, see handOver, with the log closed, so
-// that the old version moves it aside as usual; and reports whether this
-// copy is to end. If the old version didn't start, this copy takes the
-// single-instance mutex again, and goes on, its log opened again saying
+// back, with args, in its place, see appupdate.HandOver, with the log
+// closed, so that the old version moves it aside as usual; and reports
+// whether this copy is to end. If the old version didn't start, this copy
+// takes the single-instance mutex again, and goes on, its log opened again saying
 // why; unless another copy started meanwhile, which then runs instead,
 // or it can't tell, as a copy may run: logfile.Other says so, as the log
 // may be that copy's now.
 func (tlog *trayLog) handBack(exe string, args []string, env *trayEnv) bool {
-	err := handOver(exe, args, env.start, func() {
+	err := appupdate.HandOver(exe, args, env.start, func() {
 		tlog.file.Close()
 		env.release()
 	}, tlog.l)
@@ -346,8 +358,8 @@ func (tlog *trayLog) crashNote() string {
 }
 
 // logStart logs the start of c, to the log at logPath, which is in the
-// folder aside, see logfile.OpenAside, as busy, unless nil, tells: it says why, and the start
-// line where it is, as the main log tells nothing of this start. It
+// folder aside, see logfile.OpenAside, as busy, unless nil, tells: it
+// says why, and the start line where it is, as the main log tells nothing of this start. It
 // also logs whether this copy runs as administrator, as elevated tells.
 func logStart(
 	l *log.Logger,
@@ -378,7 +390,7 @@ func logStart(
 // is gone, see trayEnv.sessionEnd: the tray's window, which a close goes
 // to as well, tells it while the tray runs; this, on a thread of its
 // own, also after, while the app stops or installs an update.
-func (env *trayEnv) watchSessionEnd(r *running, updates *appUpdate, l *log.Logger) {
+func (env *trayEnv) watchSessionEnd(r *running, updates *appupdate.Updates, l *log.Logger) {
 	err := env.sessionEnd(sessionEnder(r, updates, l), func() {})
 	if err != nil {
 		l.Printf("tray: logoff and shutdown during the end go unnoticed: %v", err)
@@ -390,16 +402,16 @@ func (env *trayEnv) watchSessionEnd(r *running, updates *appUpdate, l *log.Logge
 // of which may end the process once it returned: it logs that once,
 // before logfile.ByeLine, which may not come; installs no update; and
 // returns once the work stopped, also when called again, and the notices
-// not told were kept, as a quit keeps them, see noticeHub.keepIn: a file
+// not told were kept, as a quit keeps them, see notice.Hub.KeepIn: a file
 // written at once, well within Windows' time.
-func sessionEnder(r *running, updates *appUpdate, l *log.Logger) func() {
+func sessionEnder(r *running, updates *appupdate.Updates, l *log.Logger) func() {
 	return func() {
-		if updates.endSession() {
+		if updates.EndSession() {
 			l.Print(logfile.SessionEndLine)
 		}
 
 		r.endSession()
-		r.notices.keep()
+		r.notices.Keep()
 	}
 }
 
@@ -407,7 +419,7 @@ func sessionEnder(r *running, updates *appUpdate, l *log.Logger) func() {
 func trayOptions(
 	c *config,
 	r *running,
-	updates *appUpdate,
+	updates *appupdate.Updates,
 	exe, logPath string,
 	l *log.Logger,
 ) *tray.Options {
@@ -438,14 +450,14 @@ func trayOptions(
 		Quit:          r.quit,
 		MSFSStarts:    msfsStarts,
 		Settings:      window.window,
-		Destinations:  r.destinations,
-		RouteStatus:   r.routeStatus,
-		VATSIM:        r.vatsim,
-		SimBrief:      r.simbrief,
-		FormRoutes:    r.formRoutes,
-		MSFSPlan:      r.msfsPlan,
-		Import:        r.importSimBrief,
-		CheckSimBrief: r.checkSimBrief,
+		Destinations:  r.status.destinations,
+		RouteStatus:   r.status.routeStatus,
+		VATSIM:        r.forms.vatsim,
+		SimBrief:      r.forms.simbrief,
+		FormRoutes:    r.forms.formRoutes,
+		MSFSPlan:      r.forms.msfsPlan,
+		Import:        r.simbriefImport.importPlan,
+		CheckSimBrief: r.simbriefImport.check,
 		SessionEnd:    sessionEnder(r, updates, l),
 		Version:       version,
 		LogPath:       logPath,
@@ -453,15 +465,25 @@ func trayOptions(
 		Log:           l,
 		Auto:          c.auto || c.logon,
 
-		PluginInstalled: r.pluginInstalled,
-		CheckUpdates:    updates.checkUpdates,
-		// The notices, see noticeHub, the updates' among them, see
+		PluginInstalled: r.status.pluginInstalled,
+		CheckUpdates:    updates.CheckUpdates,
+		// The notices, see notice.Hub, the updates' among them, see
 		// runTrayWith: while MSFS runs, the EFB app tells them, the feed's
 		// problem too, instead of balloons.
-		Greeting:  r.notices.greeting,
-		Balloons:  []func() *tray.Balloon{r.notices.next},
-		Quiet:     r.notices.quietProblem(r.feed.Status),
-		UpdateDue: updates.due,
-		Started:   updates.started,
+		Greeting:  r.notices.Greeting,
+		Balloons:  []func() *balloon.Balloon{r.notices.Next},
+		Quiet:     r.notices.QuietProblem(feedFails(r.feed)),
+		UpdateDue: updates.Due,
+		Started:   updates.Started,
+	}
+}
+
+// feedFails reports whether f still fails with problem, the text of its
+// status, see notice.Hub.QuietProblem.
+func feedFails(f *feed.Feed) func(problem string) bool {
+	return func(problem string) bool {
+		st := f.Status()
+
+		return st.Kind == feed.Failed && st.Err == problem
 	}
 }

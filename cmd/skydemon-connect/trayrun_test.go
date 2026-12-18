@@ -12,8 +12,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -29,15 +31,17 @@ func TestTrayOptions(t *testing.T) {
 	l := testutil.Log(t)
 	quit := make(chan struct{})
 	r := &running{
-		feed:            feed.New(feed.Outputs{}, l),
-		quit:            quit,
-		destinations:    func() []string { return nil },
-		pluginInstalled: func() bool { return false },
-		settings:        newLiveSettings(c, t.TempDir(), l),
+		feed: feed.New(feed.Outputs{}, l),
+		quit: quit,
+		status: runningStatus{
+			destinations:    func() []string { return nil },
+			pluginInstalled: func() bool { return false },
+		},
+		settings: newLiveSettings(c, t.TempDir(), l),
 	}
 
 	exe := filepath.Join(t.TempDir(), "SkyDemonConnect.exe")
-	updates := newAppUpdate(c, exe, r.settings, func() bool { return false }, l)
+	updates := appupdate.New(updateConfig(c, exe, r.settings, func() bool { return false }, l))
 	opts := trayOptions(c, r, updates, exe, "x.log", l)
 
 	if opts.Feed != r.feed || opts.Quit != r.quit || opts.Log != l || !opts.Auto ||
@@ -58,7 +62,8 @@ func TestTrayOptions(t *testing.T) {
 	// Without the exe's own path, Start with MSFS and Start with Windows
 	// have nothing to write.
 	opts = trayOptions(c, r, updates, "", "x.log", l)
-	if f := opts.Settings().Form; opts.MSFSStarts != nil || f.Field(labelMSFS).Off != noExeText ||
+	if f := opts.Settings().Form; opts.MSFSStarts != nil ||
+		f.Field(labelMSFS).Off != noExeText ||
 		f.Field(labelWindows).Off != noExeText {
 		t.Errorf("without the exe's path: %+v", opts)
 	}
@@ -142,7 +147,7 @@ func testTray(t *testing.T, dir string, run func(*tray.Options) error) *trayEnv 
 		logDirs:  []string{dir},
 		elevated: func() (bool, error) { return true, nil },
 		givesWay: func(string) (*update.Journal, bool) { return nil, false },
-		recover:  func(string, *log.Logger) (string, atStart) { return "", goOn },
+		recover:  func(string, *log.Logger) (string, appupdate.AtStart) { return "", appupdate.GoOn },
 		start: func(string, []string) (update.Child, error) {
 			t.Error("started a copy")
 
@@ -166,27 +171,31 @@ func TestRunTrayWith(t *testing.T) {
 
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-	writeFiles(t, dir, map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"})
+	testutil.WriteFiles(
+		t,
+		dir,
+		map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"},
+	)
 
-	var notice string
+	var greeting string
 
 	conn := testutil.ListenUDP(t)
 	c := flags(t, "-udp", conn.LocalAddr().String())
 
 	code := runTrayWith(c, exe, testTray(t, dir, func(o *tray.Options) error {
 		if b := o.Greeting(); b != nil {
-			notice = b.Text
+			greeting = b.Text
 		}
 
 		return nil
 	}))
 
 	got := testutil.ReadFile(t, dir, logfile.Name)
-	if code != 0 || !strings.Contains(notice, logfile.Crash) ||
+	if code != 0 || !strings.Contains(greeting, logfile.Crash) ||
 		!strings.Contains(testutil.ReadFile(t, dir, logfile.Crash), "panic: boom") ||
 		!strings.Contains(got, "startup: this copy runs as administrator") ||
 		!strings.HasSuffix(got, " "+logfile.ByeLine+"\n") {
-		t.Errorf("code %d, notice %q, log:\n%s", code, notice, got)
+		t.Errorf("code %d, greeting %q, log:\n%s", code, greeting, got)
 	}
 
 	// Closed: the next start moves it aside.
@@ -203,7 +212,11 @@ func TestRunTrayKeepsNotices(t *testing.T) {
 
 	dir, kept := t.TempDir(), t.TempDir()
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-	writeFiles(t, dir, map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"})
+	testutil.WriteFiles(
+		t,
+		dir,
+		map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"},
+	)
 
 	conn := testutil.ListenUDP(t)
 	c := flags(t, "-udp", conn.LocalAddr().String())
@@ -233,7 +246,7 @@ func TestRunTrayKeepsNotices(t *testing.T) {
 		t.Errorf("next: code %d, told %q", code, told)
 	}
 
-	_, err := os.Stat(filepath.Join(kept, noticesKeptFile))
+	_, err := os.Stat(filepath.Join(kept, notice.KeptFile))
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("left: %v", err)
 	}
@@ -247,7 +260,11 @@ func TestRunTrayFailedKeepsNotices(t *testing.T) {
 
 	dir, kept := t.TempDir(), t.TempDir()
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-	writeFiles(t, dir, map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"})
+	testutil.WriteFiles(
+		t,
+		dir,
+		map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"},
+	)
 
 	conn := testutil.ListenUDP(t)
 	c := flags(t, "-auto", "-udp", conn.LocalAddr().String())
@@ -258,7 +275,7 @@ func TestRunTrayFailedKeepsNotices(t *testing.T) {
 		t.Fatalf("code %d", code)
 	}
 
-	if !strings.Contains(testutil.ReadFile(t, kept, noticesKeptFile), logfile.Crash) {
+	if !strings.Contains(testutil.ReadFile(t, kept, notice.KeptFile), logfile.Crash) {
 		t.Errorf("not kept:\n%s", testutil.ReadFile(t, dir, logfile.Name))
 	}
 }
@@ -269,7 +286,7 @@ func TestRunTrayFailedKeepsNotices(t *testing.T) {
 func TestRunTrayHandsOver(t *testing.T) {
 	t.Parallel()
 
-	for _, next := range []atStart{handBack, giveWay} {
+	for _, next := range []appupdate.AtStart{appupdate.HandBack, appupdate.GiveWay} {
 		dir := t.TempDir()
 		exe := filepath.Join(dir, "SkyDemonConnect.exe")
 		env := testTray(t, dir, func(*tray.Options) error {
@@ -281,7 +298,7 @@ func TestRunTrayHandsOver(t *testing.T) {
 			t.Error("the sim ran")
 		}
 
-		env.recover = func(string, *log.Logger) (string, atStart) { return "", next }
+		env.recover = func(string, *log.Logger) (string, appupdate.AtStart) { return "", next }
 
 		var started [][]string
 
@@ -300,13 +317,13 @@ func TestRunTrayHandsOver(t *testing.T) {
 				t.Error(err)
 			}
 
-			return &fakeChild{done: make(chan struct{})}, nil
+			return &startedChild{done: make(chan struct{})}, nil
 		}
 
 		code := runTrayWith(flags(t, "-auto", "-no-route"), exe, env)
 
-		want := map[atStart]int{handBack: 1, giveWay: 0}[next]
-		logFile := map[atStart]string{handBack: logfile.Previous, giveWay: logfile.Name}[next]
+		want := map[appupdate.AtStart]int{appupdate.HandBack: 1, appupdate.GiveWay: 0}[next]
+		logFile := map[appupdate.AtStart]string{appupdate.HandBack: logfile.Previous, appupdate.GiveWay: logfile.Name}[next]
 
 		if code != 0 || len(started) != want || released != (want == 1) ||
 			(want == 1 && !slices.Equal(started[0], []string{"-auto", "-no-route"})) ||
@@ -337,7 +354,7 @@ func TestRunTrayHandBackFails(t *testing.T) {
 
 			return nil
 		})
-		env.recover = func(string, *log.Logger) (string, atStart) { return "", handBack }
+		env.recover = func(string, *log.Logger) (string, appupdate.AtStart) { return "", appupdate.HandBack }
 		env.release = func() { order = append(order, "release") }
 		env.start = func(string, []string) (update.Child, error) {
 			order = append(order, "start")
@@ -395,7 +412,7 @@ func TestRunTrayGivesWay(t *testing.T) {
 
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-	writeFiles(t, dir, map[string]string{logfile.Name: "the installer's\n"})
+	testutil.WriteFiles(t, dir, map[string]string{logfile.Name: "the installer's\n"})
 
 	env := testTray(t, dir, func(*tray.Options) error {
 		t.Error("the tray ran")
@@ -430,18 +447,21 @@ func TestRunTrayClosesLog(t *testing.T) {
 	var moved error
 
 	env := testTray(t, dir, func(*tray.Options) error { return nil })
-	env.updates = func(a *appUpdate) {
-		// Quit for an update that is gone by then: started again.
-		a.installing.Store(true)
-		a.release = func() {}
-		a.start = func(string, []string) (update.Child, error) {
+	env.updates = func(cfg *appupdate.Config) *appupdate.Updates {
+		cfg.Release = func() {}
+		cfg.Start = func(string, []string) (update.Child, error) {
 			moved = os.Rename(
 				filepath.Join(dir, logfile.Name),
 				filepath.Join(dir, logfile.Previous),
 			)
 
-			return &fakeChild{done: make(chan struct{})}, nil
+			return &startedChild{done: make(chan struct{})}, nil
 		}
+		// Quit for an update that is gone by then: started again.
+		a := appupdate.New(cfg)
+		a.QuitForUpdate()
+
+		return a
 	}
 
 	code := runTrayWith(c, exe, env)
@@ -463,10 +483,13 @@ func TestRunTrayStartAgainFails(t *testing.T) {
 	c := flags(t, "-udp", conn.LocalAddr().String())
 
 	env := testTray(t, dir, func(*tray.Options) error { return nil })
-	env.updates = func(a *appUpdate) {
-		a.installing.Store(true)
-		a.release = func() {}
-		a.start = func(string, []string) (update.Child, error) { return nil, errSim }
+	env.updates = func(cfg *appupdate.Config) *appupdate.Updates {
+		cfg.Release = func() {}
+		cfg.Start = func(string, []string) (update.Child, error) { return nil, errSim }
+		a := appupdate.New(cfg)
+		a.QuitForUpdate()
+
+		return a
 	}
 
 	code := runTrayWith(c, exe, env)
@@ -491,7 +514,11 @@ func TestRunTraySessionEnd(t *testing.T) {
 
 	dir, kept := t.TempDir(), t.TempDir()
 	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-	writeFiles(t, dir, map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"})
+	testutil.WriteFiles(
+		t,
+		dir,
+		map[string]string{logfile.Name: "2026/12/02 10:00:00 start\npanic: boom\n"},
+	)
 
 	conn := testutil.ListenUDP(t)
 	c := flags(t, "-udp", conn.LocalAddr().String())
@@ -504,7 +531,7 @@ func TestRunTraySessionEnd(t *testing.T) {
 		logged := testutil.ReadFile(t, dir, logfile.Name)
 		noted = strings.Contains(logged, " "+logfile.SessionEndLine+"\n")
 
-		_, err := os.Stat(filepath.Join(kept, noticesKeptFile))
+		_, err := os.Stat(filepath.Join(kept, notice.KeptFile))
 		keptThen = err == nil
 
 		return nil
@@ -518,7 +545,7 @@ func TestRunTraySessionEnd(t *testing.T) {
 	}
 
 	// The crash of the run before, a warning of its own, is among them.
-	if got := testutil.ReadFile(t, kept, noticesKeptFile); !strings.Contains(got,
+	if got := testutil.ReadFile(t, kept, notice.KeptFile); !strings.Contains(got,
 		`"title":"`+crashedTitle+`"`) || !strings.Contains(got, `"warning":true`) {
 		t.Errorf("kept %s", got)
 	}
@@ -544,7 +571,7 @@ func TestRunTraySessionEndTwice(t *testing.T) {
 			c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String())
 			ends := make(chan func(), 1)
 
-			var updates *appUpdate
+			var updates *appupdate.Updates
 
 			env := testTray(t, dir, func(o *tray.Options) error {
 				if from == "tray and session" {
@@ -562,7 +589,11 @@ func TestRunTraySessionEndTwice(t *testing.T) {
 
 				return nil
 			}
-			env.updates = func(a *appUpdate) { updates = a }
+			env.updates = func(cfg *appupdate.Config) *appupdate.Updates {
+				updates = appupdate.New(cfg)
+
+				return updates
+			}
 
 			start := time.Now()
 			code := make(chan int)
@@ -582,7 +613,7 @@ func TestRunTraySessionEndTwice(t *testing.T) {
 			}
 
 			got := testutil.ReadFile(t, dir, logfile.Name)
-			if <-code != 0 || ended != want || !updates.ended.Load() ||
+			if <-code != 0 || ended != want || updates.EndSession() ||
 				strings.Count(got, logfile.SessionEndLine) != 1 {
 				t.Errorf("%s: ended after %v, want %v; log:\n%s", from, ended, want, got)
 			}
@@ -603,10 +634,10 @@ func TestRunTrayExposed(t *testing.T) {
 	env.exposed = "S-1-5-11 (NT AUTHORITY\\Authenticated Users)"
 
 	recovered := false
-	env.recover = func(string, *log.Logger) (string, atStart) {
+	env.recover = func(string, *log.Logger) (string, appupdate.AtStart) {
 		recovered = true
 
-		return "", goOn
+		return "", appupdate.GoOn
 	}
 
 	// A journal that names an installer running right now, which others
@@ -615,9 +646,13 @@ func TestRunTrayExposed(t *testing.T) {
 		return &update.Journal{To: "v1.1.0", Installer: update.Owner{PID: 42, Started: 1}}, true
 	}
 
-	var updates *appUpdate
+	var updates *appupdate.Updates
 
-	env.updates = func(a *appUpdate) { updates = a }
+	env.updates = func(cfg *appupdate.Config) *appupdate.Updates {
+		updates = appupdate.New(cfg)
+
+		return updates
+	}
 
 	var notices []string
 
@@ -634,9 +669,11 @@ func TestRunTrayExposed(t *testing.T) {
 
 	conn := testutil.ListenUDP(t)
 
+	// CheckOff tells exposedOffText only once the updater is gone: a
+	// development build's would tell that instead.
 	code := runTrayWith(flags(t, "-udp", conn.LocalAddr().String()), exe, env)
-	if code != 0 || recovered || updates == nil || updates.u != nil ||
-		updates.unusable != exposedOffText || !slices.Contains(notices, exposedNote) {
+	if code != 0 || recovered || updates == nil || updates.CheckOff() != exposedOffText ||
+		!slices.Contains(notices, exposedNote) {
 		t.Errorf("code %d, recovered %v, notices %q", code, recovered, notices)
 	}
 
@@ -663,7 +700,16 @@ func TestRunTrayExposed(t *testing.T) {
 		t.Errorf("not exposed: journal %+v, %v", got, err)
 	}
 
-	if _, next := env.recoverAt(exe, testutil.Log(t)); next != goOn || !recovered {
+	if _, next := env.recoverAt(exe, testutil.Log(t)); next != appupdate.GoOn || !recovered {
 		t.Errorf("not exposed: recovered %v", recovered)
 	}
 }
+
+// startedChild is a copy started, which runs on.
+type startedChild struct{ done chan struct{} }
+
+// Done is update.Child.Done.
+func (c *startedChild) Done() <-chan struct{} { return c.done }
+
+// Kill is update.Child.Kill.
+func (*startedChild) Kill() error { return nil }

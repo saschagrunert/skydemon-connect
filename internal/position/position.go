@@ -21,10 +21,12 @@ const (
 	MinTrackKnots = 2.0
 	// DegPerRad converts radians to degrees.
 	DegPerRad = 180 / math.Pi
+	// FullCircle is a full circle in degrees.
+	FullCircle = 360.0
+	// HalfCircle is a half circle in degrees.
+	HalfCircle = 180.0
 
-	fullCircle = 360.0
-	halfCircle = 180.0
-	maxLat     = 90.0
+	maxLat = 90.0
 
 	// earthRadius is the mean radius of the earth in metres; over the few
 	// metres Ahead moves, or the distances DistanceM tells apart, the
@@ -53,10 +55,22 @@ type Sample struct {
 	// OnGround is whether the aircraft is on the ground, as the sim's SIM
 	// ON GROUND says: which route of several to serve, see routeserver.
 	OnGround bool
+	// PressureOffsetFt is how far the pressure altitude, as an altimeter
+	// set to 29.92 inHg (1013.25 hPa) reads it, is above AltM, in feet:
+	// 0 where the sim told none, so that the altitude MSL stands in, see
+	// PressureAltitudeFt. A float32, in OnGround's padding: a Sample, and
+	// Flight and feed.Status with it, stay small enough to pass by value.
+	PressureOffsetFt float32
 	// SimRate is how fast the sim runs, as its SIMULATION RATE says: 1 in
 	// real time, 0.5 at half the speed. 0 where it doesn't say, as for
 	// real time: see SimDuration.
 	SimRate float64
+}
+
+// PressureAltitudeFt is s's pressure altitude in feet, see
+// PressureOffsetFt: its altitude MSL where the sim told none.
+func (s *Sample) PressureAltitudeFt() float64 {
+	return s.AltM/FeetToMeters + float64(s.PressureOffsetFt)
 }
 
 // maxSimRate is the fastest the sim runs, 128 times real time: a rate
@@ -118,7 +132,7 @@ func NullIsland(lat, lon float64) bool {
 func ValidLatLon(lat, lon float64) bool {
 	// NaN fails every comparison, so it is caught by asking for what is
 	// valid.
-	return math.Abs(lat) <= maxLat && math.Abs(lon) <= halfCircle
+	return math.Abs(lat) <= maxLat && math.Abs(lon) <= HalfCircle
 }
 
 // Finite reports whether v is a number, neither NaN nor infinite.
@@ -167,7 +181,7 @@ func ahead(lat, lon, gsKnots, track float64, d time.Duration) (float64, float64)
 
 	// Across the antimeridian; close to a pole, the step can be more
 	// than a full circle.
-	if math.Abs(toLon) > halfCircle {
+	if math.Abs(toLon) > HalfCircle {
 		toLon = Norm180(toLon)
 	}
 
@@ -182,12 +196,12 @@ func ahead(lat, lon, gsKnots, track float64, d time.Duration) (float64, float64)
 // Norm360 normalises an angle in degrees to [0, 360), without negative
 // zero.
 func Norm360(deg float64) float64 {
-	deg = math.Mod(deg, fullCircle)
+	deg = math.Mod(deg, FullCircle)
 	if deg < 0 {
-		deg += fullCircle // a tiny negative angle can round to 360 here
+		deg += FullCircle // a tiny negative angle can round to 360 here
 	}
 
-	if deg >= fullCircle || deg == 0 {
+	if deg >= FullCircle || deg == 0 {
 		return 0
 	}
 
@@ -196,7 +210,7 @@ func Norm360(deg float64) float64 {
 
 // Norm180 normalises an angle in degrees to [-180, 180), e.g. the
 // difference of two longitudes, also across the antimeridian.
-func Norm180(deg float64) float64 { return Norm360(deg+halfCircle) - halfCircle }
+func Norm180(deg float64) float64 { return Norm360(deg+HalfCircle) - HalfCircle }
 
 // Round rounds v to decimals places, without negative zero, so that
 // printing it with as many decimals shows neither "-0.0" nor a value

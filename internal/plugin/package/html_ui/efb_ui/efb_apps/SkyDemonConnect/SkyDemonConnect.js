@@ -466,8 +466,10 @@
   // to SkyDemonConnect, which sends them on with GDL90 while it says it
   // wants them, see SimWeather: MAX_METARS at most, each of MAX_METAR_TEXT
   // characters at most, as routeserver.MaxMETARs and fisb.MaxText take
-  // them, as contract_internal_test.go checks.
+  // them, as contract_internal_test.go checks. WEATHER_SET_PARAM names
+  // the weather set they were looked up for, see SimWeather.handOver.
   const WEATHER_URL = "http://127.0.0.1:49080/weather";
+  const WEATHER_SET_PARAM = "set";
   const MAX_METARS = 30;
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the
@@ -13047,8 +13049,6 @@
           REVISION_PARAM +
           "=" +
           queryValue(this.revision);
-      } else if (this.chosen !== null) {
-        url += "?" + ROUTE_PARAM + "=" + this.chosen;
       }
       return {
         url,
@@ -13153,8 +13153,9 @@
 
   /**
    * What tells the file of route, of routes, as formRoutesOf has them,
-   * from another, also from itself saved anew. Older servers have only
-   * the save time. Keep the pick as airport names arrive, but reset it
+   * from another, also from itself saved anew: its formRevision, which
+   * comes with the routes; a file of one route has neither, and its save
+   * time tells it. Keep the pick as airport names arrive, but reset it
    * when the set of available routes changes.
    * @param {ServerRoute} route
    * @param {ServerFormRoute[]} routes
@@ -13911,7 +13912,7 @@
      * @param {number} simFlight
      * @param {number} set The weather set at the start of the lookup,
      * so a late answer cannot enter another session's flight of the same
-     * number. Older servers ignore the query parameter.
+     * number.
      */
     async handOver(route, flight, simFlight, set) {
       let tooMany = false;
@@ -13925,7 +13926,7 @@
           return;
         }
         const asked = await fetchProven(
-          WEATHER_URL + "?set=" + set,
+          WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set,
           {
             method: "POST",
             headers: { [FILE_HEADER]: "1" },

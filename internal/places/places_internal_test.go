@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -402,6 +403,36 @@ func TestOf(t *testing.T) {
 	}
 
 	_, err = Of(testOrigin(), []Place{place("", 50, 8)})
+	if !errors.Is(err, errBad) {
+		t.Errorf("no name: %v", err)
+	}
+}
+
+// Encode gives the file Write writes, byte for byte, and the places Of
+// gives, or the error both would.
+func TestEncode(t *testing.T) {
+	t.Parallel()
+
+	list := []Place{
+		{Name: "Moosbichl", Lat: 47.23456, Lon: 13.34567, Country: "AT", Kind: KindSection},
+		place("Ohneland", -12.5, 130.25),
+	}
+
+	gz, p, err := Encode(testOrigin(), list)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(gz, written(t, list)) {
+		t.Error("not the file Write writes")
+	}
+
+	want, err := Of(testOrigin(), list)
+	if err != nil || !reflect.DeepEqual(p, want) {
+		t.Errorf("%+v, want %+v, %v", p, want, err)
+	}
+
+	_, _, err = Encode(testOrigin(), []Place{place("", 50, 8)})
 	if !errors.Is(err, errBad) {
 		t.Errorf("no name: %v", err)
 	}

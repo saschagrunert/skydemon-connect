@@ -5,8 +5,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // noticeHub is the app's notices as far as the import's tests need them,
@@ -21,7 +21,7 @@ type noticeHub struct {
 
 	mu      sync.Mutex
 	held    []*Notice
-	replies []*tray.Balloon
+	replies []*balloon.Balloon
 }
 
 // newNoticeHub is a hub of MSFS running as running tells, logging to l.
@@ -54,11 +54,11 @@ func (h *noticeHub) Add(n *Notice) {
 }
 
 // Reply is Notices.Reply: in place of one of its title not shown yet.
-func (h *noticeHub) Reply(b *tray.Balloon) {
+func (h *noticeHub) Reply(b *balloon.Balloon) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	same := func(r *tray.Balloon) bool { return r.Title == b.Title }
+	same := func(r *balloon.Balloon) bool { return r.Title == b.Title }
 	if i := slices.IndexFunc(h.replies, same); i >= 0 {
 		h.replies[i] = b
 
@@ -78,7 +78,7 @@ func (h *noticeHub) waiting() bool {
 
 // next is the tray's next balloon, nil for none: a reply first, then,
 // while MSFS isn't running, the oldest notice held that isn't stale.
-func (h *noticeHub) next() *tray.Balloon {
+func (h *noticeHub) next() *balloon.Balloon {
 	h.mu.Lock()
 
 	if len(h.replies) > 0 {
@@ -116,9 +116,9 @@ func (h *noticeHub) next() *tray.Balloon {
 }
 
 // balloonOf is n's balloon.
-func balloonOf(n *Notice) *tray.Balloon {
-	return &tray.Balloon{
-		Title: n.Title, Text: prose.CutEllipsis(n.Text, tray.MaxBalloon-1), Warning: n.Warning,
+func balloonOf(n *Notice) *balloon.Balloon {
+	return &balloon.Balloon{
+		Title: n.Title, Text: prose.CutEllipsis(n.Text, balloon.MaxText-1), Warning: n.Warning,
 		Show: nil,
 	}
 }

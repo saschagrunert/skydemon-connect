@@ -2,10 +2,12 @@ package simconnect
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"slices"
 	"strings"
 	"syscall"
@@ -64,6 +66,69 @@ func TestToSample(t *testing.T) {
 	if s := toSample(&v); s.SimRate != 0.5 {
 		t.Errorf("sim rate %v, want 0.5", s.SimRate)
 	}
+
+	// 762 m is 2500 ft.
+	v[varPressureAlt] = 2900
+	if s := toSample(&v); math.Abs(s.PressureAltitudeFt()-2900) > 1e-3 {
+		t.Errorf("pressure altitude %v, want 2900", s.PressureAltitudeFt())
+	}
+
+	v[varPressureAlt] = math.NaN()
+	if s := toSample(&v); s.PressureOffsetFt != 0 {
+		t.Errorf("rejected: pressure offset %v, want none", s.PressureOffsetFt)
+	}
+}
+
+// A pressure altitude is one where it is a number other than 0, within
+// maxPressureOffsetFt of the altitude MSL; the offset is 0 for none.
+func TestPressureOffset(t *testing.T) {
+	t.Parallel()
+
+	const feet = position.FeetToMeters
+
+	for _, tc := range []struct {
+		name             string
+		pressureFt, altM float64
+		want             float32
+	}{
+		{"QNH 990 hPa", 3620, 3000 * feet, 620},
+		{"QNH 1030 hPa", 2540, 3000 * feet, -460},
+		{"below sea level", -400, 100 * feet, -500},
+		{"cold air, high up", 41000, 37500 * feet, 3500},
+		{"just in range", 9000, 3000 * feet, 6000},
+		{"just out of range", 9001, 3000 * feet, 0},
+		{"0, not computed", 0, 3000 * feet, 0},
+		{"0 near sea level", 0, 0, 0},
+		{"NaN, rejected", math.NaN(), 3000 * feet, 0},
+		{"infinite", math.Inf(1), 3000 * feet, 0},
+	} {
+		if got := pressureOffset(tc.pressureFt, tc.altM); math.Abs(float64(got-tc.want)) > 1e-3 {
+			t.Errorf("%s: pressureOffset(%v, %v) = %v, want %v", tc.name, tc.pressureFt,
+				tc.altM, got, tc.want)
+		}
+	}
+}
+
+// Both the user's aircraft and the traffic take their speed, heading and
+// track from motion.
+func TestMotion(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name                      string
+		east, north, gs, hdg      float64
+		speed, heading, wantTrack float64
+	}{
+		{"flying east", 100, 0, 60, 80, 60, 80, 90},
+		{"heading normalised", 0, -100, 60, -10, 60, 350, 180},
+		{"standing, a hair below 0", 0, 0, -0.01, 370, 0.01, 10, 10},
+	} {
+		speed, heading, track := motion(tc.east, tc.north, tc.gs, tc.hdg)
+		if speed != tc.speed || heading != tc.heading || track != tc.wantTrack {
+			t.Errorf("%s: motion = %v, %v, %v; want %v, %v, %v", tc.name, speed, heading, track,
+				tc.speed, tc.heading, tc.wantTrack)
+		}
+	}
 }
 
 func TestToSampleSpeedNotNegative(t *testing.T) {
@@ -101,12 +166,13 @@ func TestTrackFromVelocity(t *testing.T) {
 // goldenData is a SIMCONNECT_RECV_SIMOBJECT_DATA message written out by
 // hand from SimConnect.h, rather than from the offsets under test: lat
 // 51.5, lon 12.25, ground speed 100 kt, on the ground, in real time,
-// climbing at 500 fpm, every other variable 0.
+// climbing at 500 fpm, at a pressure altitude of 250 ft, every other
+// variable 0.
 func goldenData(tb testing.TB) []byte {
 	tb.Helper()
 
 	const fields = "" +
-		"88000000" + // dwSize, 136 bytes
+		"90000000" + // dwSize, 144 bytes
 		"04000000" + // dwVersion
 		"08000000" + // dwID: SIMCONNECT_RECV_ID_SIMOBJECT_DATA
 		"01000000" + // dwRequestID
@@ -115,7 +181,7 @@ func goldenData(tb testing.TB) []byte {
 		"00000000" + // dwFlags
 		"01000000" + // dwentrynumber
 		"01000000" + // dwoutof
-		"0c000000" + // dwDefineCount
+		"0d000000" + // dwDefineCount
 		"0000000000c04940" + // PLANE LATITUDE 51.5
 		"0000000000802840" + // PLANE LONGITUDE 12.25
 		"0000000000000000" + // PLANE ALTITUDE
@@ -127,7 +193,8 @@ func goldenData(tb testing.TB) []byte {
 		"0000000000000000" + // PLANE BANK DEGREES
 		"000000000000f03f" + // SIM ON GROUND 1
 		"000000000000f03f" + // SIMULATION RATE 1
-		"0000000000407f40" // VERTICAL SPEED 500
+		"0000000000407f40" + // VERTICAL SPEED 500
+		"0000000000406f40" // PRESSURE ALTITUDE 250
 
 	b, err := hex.DecodeString(fields)
 	if err != nil {
@@ -164,7 +231,7 @@ func TestBadDataLoggedOnce(t *testing.T) {
 	}
 
 	if updates != 0 || strings.Count(out.String(), "simconnect: data block") != 1 ||
-		!strings.Contains(out.String(), "of 128 bytes (12 variables), want 136") {
+		!strings.Contains(out.String(), "of 136 bytes (13 variables), want 144") {
 		t.Errorf("%d updates, log %q", updates, out.String())
 	}
 
@@ -186,8 +253,54 @@ func TestBadDataLoggedOnce(t *testing.T) {
 
 	// Each variable at its offset, the last too.
 	if last.Lat != 51.5 || last.Lon != 12.25 || last.GSKnots != 100 || !last.OnGround ||
-		last.SimRate != 1 || last.VSFpm != 500 {
+		last.SimRate != 1 || last.VSFpm != 500 || last.PressureOffsetFt != 250 {
 		t.Errorf("sample %+v", last)
+	}
+}
+
+// Once an exception names PRESSURE ALTITUDE as rejected, a block without
+// it is read, the sample without a pressure altitude; the traffic's being
+// rejected leaves the user's aircraft's alone.
+func TestDataWithoutPressureAlt(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		call    string
+		updates int
+	}{
+		{"rejected", "add PRESSURE ALTITUDE", 1},
+		{"the traffic's rejected", "add PRESSURE ALTITUDE (traffic)", 0},
+		{"another rejected", "add VERTICAL SPEED", 0},
+	} {
+		var (
+			updates int
+			last    position.Sample
+		)
+
+		l, out := testutil.Logger()
+		d := &dispatcher{log: l, h: Handlers{
+			Update: func(s position.Sample) { updates, last = updates+1, s },
+			Live:   func(bool) {},
+			Ended:  func() {},
+			Failed: func(error) {},
+		}}
+		d.sends.names = map[uint32]string{50: tc.call}
+		d.handle(exceptionFor(50, 1))
+
+		data := goldenData(t)
+		short := slices.Clone(data[:len(data)-8])
+		binary.LittleEndian.PutUint32(short, uint32(len(short)))
+		d.handle(short)
+
+		if updates != tc.updates ||
+			updates > 0 && (last.PressureOffsetFt != 0 || last.VSFpm != 500) {
+			t.Errorf("%s: %d updates, last %+v, log %q", tc.name, updates, last, out.String())
+		}
+
+		if tc.updates == 0 && !strings.Contains(out.String(), "want 144 bytes (13 variables)") {
+			t.Errorf("%s: log %q", tc.name, out.String())
+		}
 	}
 }
 

@@ -64,7 +64,7 @@ With the [G1000](avionics.md#the-g1000) (the
 
 The tray menu names the route handed out, e.g.
 `Route: EDDP-EDAC (route 2 of 3)`, see
-[Tray icon](reference.md#tray-icon).
+[Tray menu](reference.md#tray-menu).
 
 The [TDS GTNXi](avionics.md#the-tds-gtnxi) gets the route as a flight plan file, and
 its points' names as user waypoints, which you import on the GTN. The

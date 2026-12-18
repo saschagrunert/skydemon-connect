@@ -1,6 +1,7 @@
 package doclinks_test
 
 import (
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,6 +15,16 @@ import (
 
 // root is the checkout's, from this package's folder.
 const root = "../.."
+
+// blob is the address of main's files on GitHub: a link that starts with
+// it is to a file of the checkout too.
+const blob = "https://github.com/saschagrunert/skydemon-connect/blob/main/"
+
+// blobRE is a link to main's file on GitHub, its path, and its anchor, if
+// any, also after a string concatenated, e.g. ".../reference.md" +
+// `#add-it-by-hand`, in a .go or .yml file.
+var blobRE = regexp.MustCompile(regexp.QuoteMeta(blob) +
+	`([^#\s"')\\` + "`" + `]+)(?:["` + "`" + `]\s*\+\s*["` + "`" + `])?(?:#([\w-]+))?`)
 
 // pages are the Markdown pages whose links are checked, by their paths
 // in the checkout, with a slash: the top folder's and every one in docs.
@@ -91,16 +102,27 @@ func check(t *testing.T, where, page, anchor string, anchors map[string]map[stri
 	}
 }
 
-// Each relative link of the pages is to a file of the checkout, and to an
-// anchor it has.
+// Each relative link of the pages, and each to main's files on GitHub, is
+// to a file of the checkout, and to an anchor it has.
 func TestPagesLinks(t *testing.T) {
 	t.Parallel()
 
 	anchors := anchorsOf(t)
-	checked := 0
+	relative, absolute := 0, 0
 
 	for _, p := range pages(t) {
 		for _, l := range doclinks.Links(read(t, p)) {
+			where := p + ":" + strconv.Itoa(l.Line) + " " + l.Target
+
+			if rest, ok := strings.CutPrefix(l.Target, blob); ok {
+				file, anchor, _ := strings.Cut(rest, "#")
+				check(t, where, file, anchor, anchors)
+
+				absolute++
+
+				continue
+			}
+
 			if !l.Relative() {
 				continue
 			}
@@ -112,41 +134,115 @@ func TestPagesLinks(t *testing.T) {
 				target = path.Join(path.Dir(p), file)
 			}
 
-			check(t, p+":"+strconv.Itoa(l.Line)+" "+l.Target, target, anchor, anchors)
+			check(t, where, target, anchor, anchors)
 
-			checked++
+			relative++
 		}
 	}
 
-	if checked == 0 {
-		t.Error("no relative links read")
+	if relative == 0 || absolute == 0 {
+		t.Errorf("%d relative links and %d to main's files read", relative, absolute)
 	}
 }
 
-// The anchors the workflows and the code point at are of the pages: the
-// release notes', the settings file's and the options' help.
+// goFiles are the checkout's .go files but tests, by their paths with a
+// slash, leaving out folders of a dot, e.g. .git and the worktrees in
+// .claude, and build.
+func goFiles(t *testing.T) []string {
+	t.Helper()
+
+	var files []string
+
+	err := fs.WalkDir(os.DirFS(root), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		name := d.Name()
+		if d.IsDir() {
+			skip := strings.HasPrefix(name, ".") || name == "build" || name == "testdata"
+			if p != "." && skip {
+				return fs.SkipDir
+			}
+
+			return nil
+		}
+
+		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+			files = append(files, p)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return files
+}
+
+// githubFiles are the workflows' and the issue forms' YAML files, which
+// may point at a page too.
+func githubFiles(t *testing.T) []string {
+	t.Helper()
+
+	var files []string
+
+	err := fs.WalkDir(os.DirFS(root), ".github", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if !d.IsDir() && (strings.HasSuffix(p, ".yml") || strings.HasSuffix(p, ".yaml")) {
+			files = append(files, p)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return files
+}
+
+// The pages and anchors the workflows, the issue forms and the code point
+// at are of the checkout: the release notes', the settings file's, the
+// options' help and Help's, in every YAML file of .github and every
+// .go file but tests.
 func TestCodeAnchors(t *testing.T) {
 	t.Parallel()
 
 	anchors := anchorsOf(t)
+	docsRE := regexp.MustCompile(`\$\{docs\}/([^)#\s"]+)(?:#([^)\s"]+))?`)
+	docsURLRE := regexp.MustCompile(`docsURL\("([^"]+)", "([^"]+)"\)`)
 
-	for _, tc := range []struct {
-		file string
-		re   *regexp.Regexp
-	}{
-		{".github/workflows/release.yml", regexp.MustCompile(`\$\{docs\}/([^)#\s"]+)(?:#([^)\s"]+))?`)},
-		{"internal/settingsfile/settingsfile.go", regexp.MustCompile(`/blob/main/([^#\s"\\]+)(?:#([\w-]+))?`)},
-		{"cmd/skydemon-connect/flags.go", regexp.MustCompile(`docsURL\("([^"]+)", "([^"]+)"\)`)},
-		// A string concatenated: its page, then its anchor.
-		{"internal/exexml/exexml.go", regexp.MustCompile(`/blob/main/([^#\s"]+)" \+\s+` + "`#([\\w-]+)")},
-	} {
-		found := tc.re.FindAllStringSubmatch(read(t, tc.file), -1)
-		if len(found) == 0 {
-			t.Errorf("%s points at no page: %s", tc.file, tc.re)
+	files := append(githubFiles(t), goFiles(t)...)
+	pointing := map[string]bool{}
+
+	for _, file := range files {
+		text := read(t, file)
+
+		for _, re := range []*regexp.Regexp{blobRE, docsRE, docsURLRE} {
+			for _, m := range re.FindAllStringSubmatch(text, -1) {
+				check(t, file+": "+m[0], m[1], m[2], anchors)
+
+				pointing[file] = true
+			}
 		}
+	}
 
-		for _, m := range found {
-			check(t, tc.file+": "+m[0], m[1], m[2], anchors)
+	// Those known to point at a page, lest a pattern stop matching.
+	for _, file := range []string{
+		".github/workflows/release.yml",
+		".github/ISSUE_TEMPLATE/config.yml",
+		"internal/settingsfile/settingsfile.go",
+		"cmd/skydemon-connect/flags.go",
+		"cmd/skydemon-connect/trayrun.go",
+		"internal/exexml/exexml.go",
+	} {
+		if !pointing[file] {
+			t.Errorf("%s points at no page", file)
 		}
 	}
 }

@@ -110,7 +110,7 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	asked, err := s.imports.start(importEvery, importsPerHour, ErrTooManyImports)
+	asked, err := s.imports.Start(importEvery, importsPerHour, ErrTooManyImports)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 
@@ -126,7 +126,7 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 	// counted, as an aircraft asked for while another is made isn't: it
 	// asked SimBrief nothing, nor wrote a file.
 	if errors.Is(err, ErrImporting) || errors.Is(err, ErrStopping) {
-		s.imports.undo(asked)
+		s.imports.Undo(asked)
 	}
 
 	if err != nil {
@@ -178,7 +178,7 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	asked, err := s.answers.start(answerEvery, answersPerHour, ErrTooManyAnswers)
+	asked, err := s.answers.Start(answerEvery, answersPerHour, ErrTooManyAnswers)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 
@@ -193,7 +193,7 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
 	// One refused as an import runs, or the app stops, isn't counted, as
 	// an import isn't: the pilot taps again.
 	if errors.Is(err, ErrImporting) || errors.Is(err, ErrStopping) {
-		s.answers.undo(asked)
+		s.answers.Undo(asked)
 	}
 
 	if err != nil {

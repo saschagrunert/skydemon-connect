@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/background"
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -19,7 +20,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
@@ -284,8 +284,8 @@ func (s *Import) trayTell(report func(text string, isErr bool)) func(string, boo
 		switch {
 		case isErr:
 			report(text, true)
-		case len(text) < tray.MaxBalloon && !strings.HasPrefix(text, checkText):
-			s.reply(&tray.Balloon{Title: importTitle, Text: text, Warning: false, Show: nil})
+		case len(text) < balloon.MaxText && !strings.HasPrefix(text, checkText):
+			s.reply(&balloon.Balloon{Title: importTitle, Text: text, Warning: false, Show: nil})
 		default:
 			report(text, false)
 		}
@@ -472,14 +472,6 @@ type outcome struct {
 	text  string
 	isErr bool
 	ask   string
-}
-
-// now imports, keeping the pilot's changes, see keepEdited, and returns
-// what to tell, with whether it is an error.
-func (s *Import) now(ctx context.Context) (string, bool) {
-	out := s.nowFile(ctx, keepEdited)
-
-	return out.text, out.isErr
 }
 
 // nowFile imports, and returns what to tell: where simbrief.FileName
