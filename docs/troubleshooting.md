@@ -16,6 +16,7 @@ See also
   [MSFS starts it, but it doesn't run](#msfs-starts-it-but-it-doesnt-run)
 - [What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say)
 - [The cockpit set-up in the log](#the-cockpit-set-up-in-the-log)
+- [No METAR of an airport nearby](#no-metar-of-an-airport-nearby)
 - [Pilot log lines](#pilot-log-lines)
 
 ## Common problems
@@ -931,6 +932,47 @@ what it means.
   `SkyDemon's routes are still being read`; and when it had one again. A
   route that can't be read, or a Routes folder that can't, leaves the
   route before for 30 seconds first.
+
+## No METAR of an airport nearby
+
+SkyDemon shows the METARs of MSFS's weather with GDL90, an antenna at
+each airport that sent one, see [Weather](reference.md#weather). Where
+an airport nearby has none, the log's `gdl90: weather: lookups:` line
+says why. It is logged when the lookups went differently from last
+time, and again in a new flight or session, also where they found no
+METAR at all, e.g. without the aircraft's position, or before MSFS's
+weather loaded, at most every 5 minutes then. For example:
+
+```text
+gdl90: weather: lookups: route: EDAQ none; nearby, nearest first: EDDP EDAC's METAR, EDBM none, EDBC own METAR, ETSH own METAR; stopped: time up, of 42 found within 50 NM
+```
+
+For each airport, nearest first, what MSFS gave as its METAR:
+
+- `own METAR`: the airport's own, which goes from its antenna.
+- `EDAC's METAR`: another station's, here EDAC's, which goes as EDAC's,
+  once. MSFS has no METAR of the airport's own, e.g. with a weather
+  injector that injects some stations only: MSFS then answers with a
+  station nearby.
+- `none`: no METAR.
+- `unusable METAR`: one that SkyDemonConnect can't send, e.g. of a
+  station without a code of 4 letters and digits.
+- `failed (…)`: the lookup failed, e.g. `no answer in time`.
+- `(not located)` after it: MSFS didn't tell in time where the airport
+  lies, so it was looked up last.
+
+`route:` names the route's and its alternate's aerodromes that sent
+none of their own. `none looked up` says that no airport nearby was;
+`and 5 more` at the end of the list, that the farthest 5 were left out,
+to keep the line short. Then where the lookups stopped:
+`stopped at 10 METARs nearby`, `stopped after 30 lookups`,
+`stopped at 30 METARs`, `stopped: time up`, after a minute, or
+`all looked up`, and of how many airports the search found within
+50 NM, which counts the 50 nearest at most, or
+`none found within 50 NM`; `no search nearby: …` says why none were
+searched. A changed count alone isn't logged again, as it changes as
+you fly. `not located in time:` names airports the round didn't get to,
+which sort last because MSFS didn't tell in time where they lie.
 
 ## Pilot log lines
 

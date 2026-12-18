@@ -4,6 +4,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { URL } = require("node:url");
 const { load, simVar, plain, quietConsole, TOKEN } = require("./load.js");
 
 /** A Subject of the avionics framework, enough for the app. */
@@ -131,6 +132,27 @@ const ROUTE = {
   airports: ["EDDP", "", "EDFAIL", "EDDP"],
 };
 
+/**
+ * The notes of a hand-over's URL, see roundNotes, null for none, and the
+ * URL without them.
+ */
+function notesOf(url) {
+  const u = new URL(url);
+  const notes = u.searchParams.get("notes");
+  u.searchParams.delete("notes");
+  return { notes, url: u.href };
+}
+
+// The notes of the first test's hand-over: the route's EDFAIL fails,
+// its EDDP has its own; the airports nearby, which aren't located, as
+// its loader has no facilities, each as its METAR is.
+const FIRST_NOTES =
+  "route: EDFAIL failed (no weather); nearby, nearest first: " +
+  "EDAQ own METAR (not located), EDCS EDDP's METAR (not located), " +
+  "EDCK unusable METAR (not located), EDAB none (not located), " +
+  "1234 unusable METAR (not located); all looked up, of 5 found within " +
+  "50 NM";
+
 test("SimWeather: the route's aerodromes, then the nearest airports, each station once, as printable ASCII, posted with the header", async () => {
   const net = { posts: [] };
   net.fetch = (url, init) => {
@@ -173,7 +195,10 @@ test("SimWeather: the route's aerodromes, then the nearest airports, each statio
   ]);
   assert.equal(net.posts.length, 1);
   const [url, init] = net.posts[0];
-  assert.equal(url, "http://127.0.0.1:49080/weather?set=1");
+  assert.deepEqual(notesOf(url), {
+    notes: FIRST_NOTES,
+    url: "http://127.0.0.1:49080/weather?set=1",
+  });
   assert.equal(init.method, "POST");
   assert.deepEqual(plain(init.headers), { "Skydemonconnect-File": "1" });
   assert.deepEqual(JSON.parse(init.body), {
@@ -194,25 +219,33 @@ test("SimWeather: the route's aerodromes, then the nearest airports, each statio
   await w.tick(1, Object.assign({}, ROUTE, { id: "r2" }), 1, 7);
   assert.equal(net.posts.length, 2);
   assert.equal(asked[2], "51.4 12.2 92600 50");
+  // The notes with each, also the same.
+  assert.equal(notesOf(net.posts[1][0]).notes, FIRST_NOTES);
   asked.length = 0;
   w.at -= 300000;
   await w.tick(1, Object.assign({}, ROUTE, { id: "r2" }), 1, 7);
   assert.equal(net.posts.length, 3);
   assert.equal(asked[2], "51.4 12.2 92600 50");
+  assert.equal(notesOf(net.posts[2][0]).notes, FIRST_NOTES);
   // The sim's next flight goes at once.
   await w.tick(1, Object.assign({}, ROUTE, { id: "r2" }), 1, 8);
   assert.equal(net.posts.length, 4);
   assert.equal(JSON.parse(net.posts[3][1].body).simFlight, 8);
+  assert.equal(notesOf(net.posts[3][0]).notes, FIRST_NOTES);
   // SkyDemonConnect dropped them all, e.g. as its session with MSFS
   // ended, of the same flight number: at once.
   await w.tick(2, Object.assign({}, ROUTE, { id: "r2" }), 1, 8);
   assert.equal(net.posts.length, 5);
-  assert.equal(net.posts[4][0], "http://127.0.0.1:49080/weather?set=2");
+  assert.deepEqual(notesOf(net.posts[4][0]), {
+    notes: FIRST_NOTES,
+    url: "http://127.0.0.1:49080/weather?set=2",
+  });
   assert.equal(w.tick(2, Object.assign({}, ROUTE, { id: "r2" }), 1, 8), null);
   // Once not wanted, at once again as wanted.
   assert.equal(w.tick(0, ROUTE, 1, 8), null);
   await w.tick(2, Object.assign({}, ROUTE, { id: "r2" }), 1, 8);
   assert.equal(net.posts.length, 6);
+  assert.equal(notesOf(net.posts[5][0]).notes, FIRST_NOTES);
   // A new flight of the app's searches on, by the same session, which
   // keeps what it found: the SDK has no way to end one.
   asked.length = 0;
@@ -226,16 +259,23 @@ test("SimWeather: the route's aerodromes, then the nearest airports, each statio
     "1234",
   ]);
   assert.equal(net.posts.length, 7);
+  // Without a route, without the route's.
+  assert.equal(
+    notesOf(net.posts[6][0]).notes,
+    FIRST_NOTES.replace("route: EDFAIL failed (no weather); ", ""),
+  );
 });
 
 /**
  * fetch answering status, with text, if given, noting each request's
- * body in net.bodies.
+ * body in net.bodies, and its notes in net.notes, see notesOf.
  */
 function answering(net, status, text) {
   net.bodies = net.bodies || [];
+  net.notes = net.notes || [];
   net.fetch = (url, init) => {
     net.bodies.push(JSON.parse(init.body));
+    net.notes.push(notesOf(url).notes);
     return Promise.resolve({
       ok: status >= 200 && status < 300,
       status,
@@ -415,6 +455,21 @@ test("SimWeather: of the airports nearby, the nearest WEATHER_NEAR with a METAR 
     "EA18",
     "EA20",
   ]);
+  // EA01 gives its neighbour's, dropped as sent; none but the route's
+  // departure's own METAR of the route's.
+  const nearby = [];
+  for (let i = 1; i <= 20; i++) {
+    const code = "EA" + String(i).padStart(2, "0");
+    nearby.push(
+      code + (i === 1 ? " EA00's METAR" : i % 2 === 0 ? " own METAR" : " none"),
+    );
+  }
+  assert.equal(
+    net.notes[0],
+    "nearby, nearest first: " +
+      nearby.join(", ") +
+      "; stopped at 10 METARs nearby, of 50 found within 50 NM",
+  );
 
   // Next time, the same airports, one of them found anew: none looked up
   // again.
@@ -427,6 +482,7 @@ test("SimWeather: of the airports nearby, the nearest WEATHER_NEAR with a METAR 
     net.bodies[1].metars.map((m) => m.ident),
     idents,
   );
+  assert.equal(net.notes[1], net.notes[0]);
 
   // Few with a METAR: 30 looked up at most, the nearest first.
   for (const code of Object.keys(metars)) {
@@ -443,6 +499,10 @@ test("SimWeather: of the airports nearby, the nearest WEATHER_NEAR with a METAR 
   assert.deepEqual(
     net.bodies[2].metars.map((m) => m.ident),
     ["EA00", "EA29"],
+  );
+  assert.match(
+    net.notes[2],
+    /^nearby, nearest first: EA01 none, .*, EA29 own METAR, EA30 none; stopped after 30 lookups, of 50 found within 50 NM$/,
   );
 });
 
@@ -474,6 +534,11 @@ test("SimWeather: an airport nearby not looked up goes last, in the order found,
   );
   await w.tick(1, null, 1, 1);
   assert.deepEqual(asked, ["EB02", "EB03", "EB01"]);
+  assert.equal(
+    net.notes[0],
+    "nearby, nearest first: EB02 own METAR, EB03 own METAR, " +
+      "EB01 own METAR (not located); all looked up, of 3 found within 50 NM",
+  );
   failing.length = 0;
   looked.length = 0;
   asked.length = 0;
@@ -801,6 +866,10 @@ test("SimWeather: MAX_METARS at most, looked up no further", async () => {
   assert.ok(!asked.includes("search 1"));
   assert.equal(net.bodies[0].metars.length, 30);
   assert.equal(net.bodies[0].metars[29].ident, "E029");
+  assert.equal(
+    net.notes[0],
+    "nearby, nearest first: none looked up; stopped at 30 METARs",
+  );
 });
 
 test("SimWeather: the METARs of a hand-over looked up for WEATHER_ROUND_MS at most, those that failed logged in one line", async () => {
@@ -838,6 +907,183 @@ test("SimWeather: the METARs of a hand-over looked up for WEATHER_ROUND_MS at mo
     logged.log.filter((l) => l.includes("no METAR")),
     ["[SkyDemonConnect] weather: no METAR of EC00, EC01, EC02: no weather"],
   );
+  assert.equal(
+    net.notes[0],
+    "route: EC00 failed (no weather), EC01 failed (no weather), " +
+      "EC02 failed (no weather); nearby, nearest first: none looked up; " +
+      "stopped: time up",
+  );
+});
+
+test("SimWeather: the notes tell a lookup without an answer in time, those nearby not located in time and why none were searched for", async () => {
+  const net = {};
+  answering(net, 204);
+  const clock = { t: 1e12 };
+  const timers = [];
+  const { SimWeather } = app(net, ["SimWeather"], {
+    Date: class extends Date {
+      static now() {
+        return clock.t;
+      }
+    },
+    setTimeout: (f) => {
+      timers.push(f);
+      return timers.length;
+    },
+    clearTimeout: () => {},
+  });
+  // ED01 has its own METAR, ED02's lookup has no answer, and stops the
+  // round: ED03, not located, isn't looked up; nor is ED04, the route's
+  // departure, looked up before, as it is the route's.
+  const at = { ED01: [51.41, 12.2], ED02: [51.42, 12.2] };
+  const near = ["ED01", "ED02", "ED03", "ED04"];
+  const o = {
+    near,
+    at,
+    metars: { ED01: "ED01 121850Z 24010KT CAVOK 08/02 Q1018" },
+    asked: [],
+    looked: [],
+    filters: [],
+  };
+  const loader = valueLoader(o);
+  const getMetar = loader.getMetar;
+  loader.getMetar = (code) => {
+    if (code !== "ED02") {
+      return getMetar(code);
+    }
+    o.asked.push(code);
+    clock.t += 60000;
+    timers.splice(0).forEach((f) => f());
+    return new Promise(() => {});
+  };
+  const w = new SimWeather(() => loader);
+  const departure = {
+    id: "d",
+    points: [{ aerodrome: true, ident: "ED04" }],
+  };
+  await w.tick(1, departure, 1, 1);
+  assert.deepEqual(o.asked, ["ED04", "ED01", "ED02"]);
+  assert.equal(
+    net.notes[0],
+    "route: ED04 none; nearby, nearest first: ED01 own METAR, ED02 " +
+      "failed (no answer in time); stopped: time up, of 4 found within " +
+      "50 NM; not located in time: ED03",
+  );
+
+  // A search that fails: the route's METARs go with why.
+  const route = { id: "r", points: [{ aerodrome: true, ident: "ED01" }] };
+  const failing = new SimWeather(() => ({
+    getMetar: getMetar,
+    startNearestSearchSession: () => Promise.reject(new Error("no search")),
+  }));
+  await failing.tick(1, route, 1, 1);
+  assert.equal(
+    net.notes[1],
+    "nearby, nearest first: none looked up; no search nearby: failed (no " +
+      "search)",
+  );
+
+  // Too little of the round left for the search, before its session
+  // starts, or after.
+  const searched = [];
+  const slow = (before, after) =>
+    new SimWeather(() => ({
+      getMetar: (code) => {
+        clock.t += before;
+        return getMetar(code);
+      },
+      startNearestSearchSession: () => {
+        searched.push("session");
+        clock.t += after;
+        return Promise.resolve({
+          searchNearest: () => {
+            searched.push("search");
+            return Promise.resolve({ added: [], removed: [] });
+          },
+        });
+      },
+    }));
+  await slow(59500, 0).tick(1, route, 1, 1);
+  await slow(0, 59500).tick(1, route, 1, 1);
+  assert.deepEqual(searched, ["session"]);
+  const timeUp =
+    "nearby, nearest first: none looked up; no search nearby: time up";
+  assert.deepEqual(net.notes.slice(2), [timeUp, timeUp]);
+
+  // Without the aircraft's position.
+  const lost = {};
+  answering(lost, 204);
+  const nowhere = app(lost, ["SimWeather"], {
+    SimVar: simVar({ "PLANE LATITUDE": 0, "PLANE LONGITUDE": 0 }),
+  });
+  await new nowhere.SimWeather(() => ({
+    getMetar,
+    startNearestSearchSession: () => {
+      throw new Error("searched");
+    },
+  })).tick(1, route, 1, 1);
+  assert.deepEqual(lost.notes, [
+    "nearby, nearest first: none looked up; no search nearby: no position " +
+      "of the aircraft",
+  ]);
+});
+
+test("roundNotes: of the codes and outcomes only, WEATHER_NOTES_MAX characters at most, the farthest nearby left out first, counted", () => {
+  const { roundNotes, newRound } = app({}, ["roundNotes", "newRound"]);
+  const round = newRound(1000);
+  round.route.push("EDAQ none");
+  round.stop = "stopped after 30 lookups";
+  round.found = 50;
+  round.left.push("EDYY");
+  assert.equal(
+    roundNotes(round),
+    "route: EDAQ none; nearby, nearest first: none looked up; stopped " +
+      "after 30 lookups, of 50 found within 50 NM; not located in time: EDYY",
+  );
+  for (let i = 0; i < 60; i++) {
+    round.near.push(
+      "E" + String(i).padStart(3, "0") + " failed (" + "x".repeat(20) + ")",
+    );
+  }
+  const text = roundNotes(round);
+  assert.ok(text.length <= 1000, String(text.length));
+  assert.match(
+    text,
+    /^route: EDAQ none; nearby, nearest first: E000 failed \(x{20}\), .*, E0(\d\d) failed \(x{20}\), and (\d+) more; stopped after 30 lookups, of 50 found within 50 NM; not located in time: EDYY$/,
+  );
+  const [, last, more] = /E0(\d\d) failed \(x+\), and (\d+) more/.exec(text);
+  assert.equal(Number(last) + 1 + Number(more), 60);
+  // Each nearby one more would make it too long.
+  const kept = Number(last) + 1;
+  round.near.length = kept + 1;
+  assert.ok(roundNotes(round).includes(", and 1 more;"), roundNotes(round));
+
+  // A route's aerodromes whose lookups all failed: those nearby left out
+  // for them, counted; beyond, the whole cut at WEATHER_NOTES_MAX.
+  const slow = newRound(1000);
+  slow.stop = "stopped: time up";
+  for (let i = 0; i < 27; i++) {
+    slow.route.push(
+      "ED" + String(i).padStart(2, "0") + " failed (no answer in time)",
+    );
+  }
+  for (let i = 0; i < 10; i++) {
+    slow.near.push("EX" + String(i).padStart(2, "0") + " none");
+  }
+  const head = "route: " + slow.route.join(", ") + "; nearby, nearest first: ";
+  let notes = roundNotes(slow);
+  assert.ok(notes.length <= 1000, String(notes.length));
+  assert.ok(notes.startsWith(head + "EX00 none"), notes);
+  assert.match(notes, /, and \d+ more; stopped: time up$/);
+  for (let i = 27; i < 32; i++) {
+    slow.route.push(
+      "ED" + String(i).padStart(2, "0") + " failed (no answer in time)",
+    );
+  }
+  notes = roundNotes(slow);
+  assert.equal(notes.length, 1000);
+  assert.ok(notes.startsWith("route: ED00 failed (no answer in time), "));
+  assert.ok(!notes.includes("EX00"), notes);
 });
 
 test("SimWeather: a 409 after reconnect retries at the next poll even for the same flight number", async () => {
@@ -897,6 +1143,14 @@ test("SimWeather: METARs SkyDemonConnect didn't take go again a minute later, al
   await w.tick(1, ROUTE, 1, 1);
   assert.equal(net.bodies.length, 4);
   assert.equal(w.retryAt, 0);
+  // The notes with each.
+  assert.deepEqual(
+    new Set(net.notes),
+    new Set([
+      "route: EDFAIL failed (no weather); nearby, nearest first: none " +
+        "looked up; none found within 50 NM",
+    ]),
+  );
   // Taken: not again until WEATHER_MS.
   assert.equal(w.tick(1, ROUTE, 1, 1), null);
   // A failure, then an answer that wants none: at once as it wants them.
@@ -909,16 +1163,20 @@ test("SimWeather: METARs SkyDemonConnect didn't take go again a minute later, al
   assert.equal(net.bodies.length, 6);
 });
 
-test("SimWeather: a hand-over without a METAR, or answered but not by SkyDemonConnect, goes again a minute later", async () => {
+test("SimWeather: a hand-over without a METAR, or answered but not by SkyDemonConnect, goes again a minute later, the notes of one without every five minutes", async () => {
   const net = {};
   answering(net, 204);
   const { logged, console } = quietConsole();
   const { SimWeather } = app(net, ["SimWeather"], { console });
   const asked = [];
-  // None at all, e.g. as the sim's weather isn't loaded yet.
+  // None at all, e.g. as the sim's weather isn't loaded yet: the notes
+  // go, without METARs.
   const w = new SimWeather(() => loader([], asked));
   await w.tick(1, null, 1, 1);
-  assert.equal(net.bodies.length, 0);
+  assert.deepEqual(net.bodies, [{ metars: [], simFlight: 1 }]);
+  assert.deepEqual(net.notes, [
+    "nearby, nearest first: none looked up; none found within 50 NM",
+  ]);
   assert.ok(
     logged.log.includes("[SkyDemonConnect] weather: no METAR of the sim's"),
   );
@@ -928,6 +1186,35 @@ test("SimWeather: a hand-over without a METAR, or answered but not by SkyDemonCo
   asked.length = 0;
   await w.tick(1, null, 1, 1);
   assert.deepEqual(asked, ["51.4 12.2 92600 50"]);
+  // The notes not again within five minutes.
+  assert.equal(net.bodies.length, 1);
+  // Five minutes on, they go again; where that fails, it is logged, and
+  // the hand-over goes again a minute later all the same.
+  answering(net, 503);
+  w.noneAt -= 300000;
+  w.retryAt -= 60000;
+  await w.tick(1, null, 1, 1);
+  assert.equal(net.bodies.length, 2);
+  assert.deepEqual(logged.error, [
+    "[SkyDemonConnect] weather: notes: HTTP 503 GDL90 is off",
+  ]);
+  assert.ok(w.retryAt - Date.now() > 59000 && w.retryAt - Date.now() <= 60000);
+  // The sim's next flight, or another set, at once; a 409, of a set that
+  // changed meanwhile, isn't logged.
+  answering(net, 409, "the weather set changed");
+  w.retryAt -= 60000;
+  await w.tick(1, null, 1, 2);
+  assert.equal(net.bodies.length, 3);
+  assert.equal(net.bodies[2].simFlight, 2);
+  answering(net, 204);
+  w.retryAt -= 60000;
+  await w.tick(2, null, 1, 2);
+  assert.equal(net.bodies.length, 4);
+  assert.equal(logged.error.length, 1);
+  // The same set and flight again: not within five minutes.
+  w.retryAt -= 60000;
+  await w.tick(2, null, 1, 2);
+  assert.equal(net.bodies.length, 4);
 
   // Installed with a token, an answer without SkyDemonConnect's proof
   // isn't one: logged, not counted as handed over.
@@ -1252,9 +1539,15 @@ test("SimWeather: the nearest METAR, of the 3 nearest airports that have one, of
     "EDAZ",
   ]);
   assert.equal(net.posts, 0);
-  // The station not placed is left out, unlogged.
+  // The station not placed is left out, unlogged; how the lookups went
+  // is, once.
   assert.deepEqual(keptIdents(w), ["EDAX", "EDAY"]);
-  assert.deepEqual(logged.log, []);
+  const lookups =
+    "[SkyDemonConnect] nearest METAR: lookups: nearby, nearest first: " +
+    "EDA1 none, EDA2 none, EDA3 none, EDA4 none, EDA5 none, " +
+    "EDAX own METAR, EDAY own METAR, EDAZ EDZZ's METAR; " +
+    "stopped at 3 METARs nearby, of 9 found within 50 NM";
+  assert.deepEqual(logged.log, [lookups]);
   assert.deepEqual(logged.error, []);
 
   const nearest = w.nearest({ lat: 51.4, lon: 12.2 });
@@ -1283,6 +1576,8 @@ test("SimWeather: the nearest METAR, of the 3 nearest airports that have one, of
   await w.gather(1);
   assert.equal(asked.length, 16);
   assert.equal(net.posts, 0);
+  // The same lookups not logged again.
+  assert.deepEqual(logged.log, [lookups]);
 
   // The app's next flight drops them, and looks them up at once.
   const next = w.gather(2);

@@ -116,7 +116,7 @@ func TestWeatherSent(t *testing.T) {
 		}
 
 		f.Update(flying())
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP", "EDAQ"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP", "EDAQ"), "")
 		runFeed(t, f)
 
 		time.Sleep(time.Second)
@@ -148,7 +148,7 @@ func TestWeatherSent(t *testing.T) {
 		// The latest of a station goes from the next second on, with the
 		// others.
 		newer := metars(t, "EDDP 121920Z 25012KT CAVOK 07/01 Q1017", "EDDP")
-		f.SetMETARs(f.WeatherSet(), 1, newer)
+		f.SetMETARs(f.WeatherSet(), 1, newer, "")
 		time.Sleep(500 * time.Millisecond)
 		synctest.Wait()
 
@@ -197,7 +197,7 @@ func TestWeatherNotSent(t *testing.T) {
 			t.Error("wanted without a flight")
 		}
 
-		f.SetMETARs(f.WeatherSet(), 0, metars(t, "", "EDDP"))
+		f.SetMETARs(f.WeatherSet(), 0, metars(t, "", "EDDP"), "")
 		f.SetLive(true)
 		f.Update(flying())
 		time.Sleep(2 * time.Second)
@@ -209,7 +209,7 @@ func TestWeatherNotSent(t *testing.T) {
 		}
 
 		// Of a flight before this one: none is kept.
-		f.SetMETARs(f.WeatherSet(), 0, metars(t, "", "EDDP"))
+		f.SetMETARs(f.WeatherSet(), 0, metars(t, "", "EDDP"), "")
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
 
@@ -220,7 +220,7 @@ func TestWeatherNotSent(t *testing.T) {
 		f.SetLive(false)
 		f.SetLive(true)
 		f.Update(flying())
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "")
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
 
@@ -231,7 +231,7 @@ func TestWeatherNotSent(t *testing.T) {
 		// GDL90 off: nothing, nor wanted.
 		set := f.WeatherSet()
 		f.SetGDL90(false)
-		f.SetMETARs(set, 2, metars(t, "", "EDDP"))
+		f.SetMETARs(set, 2, metars(t, "", "EDDP"), "")
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
 
@@ -277,7 +277,7 @@ func TestWeatherCountGDL90Off(t *testing.T) {
 		f.SetTargets([]netip.AddrPort{target(1)}, nil)
 		f.SetLive(true)
 		f.Update(flying())
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "")
 		runFeed(t, f)
 
 		// The METARs go with the first tick's heartbeat, at 0.2 s.
@@ -312,9 +312,9 @@ func TestWeatherKept(t *testing.T) {
 		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
 		f.SetLive(true)
 
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "")
 		time.Sleep(time.Hour)
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDAQ"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDAQ"), "")
 
 		if n := len(f.weatherDue(51, 12, time.Now())); n != 1 {
 			t.Fatalf("%d uplinks", n)
@@ -342,7 +342,7 @@ func TestWeatherKept(t *testing.T) {
 			t.Errorf("%d uplinks in a new flight", n)
 		}
 
-		f.SetMETARs(f.WeatherSet(), 2, nil)
+		f.SetMETARs(f.WeatherSet(), 2, nil, "")
 
 		if f.WeatherSet() != set {
 			t.Errorf("set %d after the drop, was %d", f.WeatherSet(), set)
@@ -363,7 +363,7 @@ func TestWeatherKept(t *testing.T) {
 
 		for i := range fisb.MaxMETARs + 5 {
 			many = append(many, metars(t, "", fmt.Sprintf("E%03d", i))...)
-			f.SetMETARs(f.WeatherSet(), 2, many[i:])
+			f.SetMETARs(f.WeatherSet(), 2, many[i:], "")
 			time.Sleep(time.Second)
 		}
 
@@ -390,7 +390,7 @@ func TestWeatherSession(t *testing.T) {
 		f.SetConnected(true)
 		f.SetLive(true)
 		set := f.WeatherSet()
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "")
 
 		if n := len(f.weatherDue(51, 12, time.Now())); n != 1 || set == 0 ||
 			f.WeatherSet() != set {
@@ -411,7 +411,7 @@ func TestWeatherSession(t *testing.T) {
 		}
 
 		// A lookup that began before the reconnect finishes now.
-		f.SetMETARs(set, 1, metars(t, "", "EDDP"))
+		f.SetMETARs(set, 1, metars(t, "", "EDDP"), "")
 
 		if n := len(f.weatherDue(45, 9, time.Now())); n != 0 {
 			t.Errorf("%d uplinks of the session before's METARs", n)
@@ -461,7 +461,7 @@ func TestWeatherStationFixed(t *testing.T) {
 		// No METAR yet: no uplink, nor a station placed.
 		time.Sleep(2 * time.Second)
 		f.Update(position.Sample{Lat: 51.2, Lon: 12.1, GSKnots: 100})
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "")
 		time.Sleep(time.Second)
 		synctest.Wait()
 
@@ -494,7 +494,7 @@ func TestWeatherStationFixed(t *testing.T) {
 		f.SetLive(false)
 		f.SetLive(true)
 		f.Update(position.Sample{Lat: 48.35, Lon: 11.79})
-		f.SetMETARs(f.WeatherSet(), 2, metars(t, "", "EDDM"))
+		f.SetMETARs(f.WeatherSet(), 2, metars(t, "", "EDDM"), "")
 		time.Sleep(time.Second)
 		synctest.Wait()
 		near([2]float64{48.35, 11.79}, "next flight")
@@ -505,7 +505,7 @@ func TestWeatherStationFixed(t *testing.T) {
 		f.SetConnected(true)
 		f.SetLive(true)
 		f.Update(position.Sample{Lat: 50.03, Lon: 8.57})
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDF"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDF"), "")
 		time.Sleep(time.Second)
 		synctest.Wait()
 		near([2]float64{50.03, 8.57}, "new session")
@@ -562,6 +562,7 @@ func TestWeatherAirports(t *testing.T) {
 			f.WeatherSet(),
 			1,
 			append([]fisb.METAR{edma, eddm}, metars(t, "", "EDAQ", "EDDP")...),
+			"",
 		)
 		runFeed(t, f)
 
@@ -647,7 +648,7 @@ func TestWeatherAirportsFixed(t *testing.T) {
 			}
 		}
 
-		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)})
+		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)}, "")
 		check("first", "48.4254 10.9317 #2")
 
 		// Placed elsewhere, then not at all: where it was.
@@ -655,17 +656,18 @@ func TestWeatherAirportsFixed(t *testing.T) {
 			f.WeatherSet(),
 			1,
 			[]fisb.METAR{placed(t, "EDMA", 48.5, 11), placed(t, "EDDM", 48.3538, 11.7861)},
+			"",
 		)
 		check("elsewhere", "48.3538 11.7861 #3", "48.4254 10.9317 #2")
 
 		time.Sleep(time.Hour)
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDMA", "EDDN"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDMA", "EDDN"), "")
 		check("unplaced", "51.0000 12.0000 #1", "48.3538 11.7861 #3", "48.4254 10.9317 #2")
 
 		// EDDM goes after metarKeep, its station with it; the next
 		// airport's gets a slot never used, not EDDM's.
 		time.Sleep(time.Hour)
-		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDDF", 50.0333, 8.5706)})
+		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDDF", 50.0333, 8.5706)}, "")
 		check("EDDM kept no longer",
 			"51.0000 12.0000 #1", "50.0333 8.5706 #4", "48.4254 10.9317 #2")
 
@@ -685,7 +687,7 @@ func TestWeatherAirportsFixed(t *testing.T) {
 		// in a slot not used yet.
 		f.SetLive(false)
 		f.SetLive(true)
-		f.SetMETARs(f.WeatherSet(), 2, []fisb.METAR{placed(t, "EDMA", 48.5, 11)})
+		f.SetMETARs(f.WeatherSet(), 2, []fisb.METAR{placed(t, "EDMA", 48.5, 11)}, "")
 		check("next flight", "48.5000 11.0000 #5")
 	})
 }
@@ -701,7 +703,7 @@ func TestWeatherAirportsCapped(t *testing.T) {
 		f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
 		f.SetLive(true)
 
-		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)})
+		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)}, "")
 		time.Sleep(time.Minute)
 
 		// As many as the EFB app sends at most, all placed.
@@ -710,7 +712,7 @@ func TestWeatherAirportsCapped(t *testing.T) {
 			many = append(many, placed(t, fmt.Sprintf("E%03d", i), 50+float64(i)/100, 10))
 		}
 
-		f.SetMETARs(f.WeatherSet(), 1, many)
+		f.SetMETARs(f.WeatherSet(), 1, many, "")
 
 		msgs := f.weatherDue(51, 12, time.Now())
 		slots := map[int]bool{}
@@ -764,7 +766,7 @@ func TestWeatherAirportsCappedByAge(t *testing.T) {
 					placed(t, fmt.Sprintf("R%dN%d", round, i), lat+float64(i)/100, 12.1))
 			}
 
-			f.SetMETARs(f.WeatherSet(), 1, handOver)
+			f.SetMETARs(f.WeatherSet(), 1, handOver, "")
 			time.Sleep(5 * time.Minute)
 		}
 
@@ -848,7 +850,7 @@ func TestWeatherAirportsCapOrder(t *testing.T) {
 				}
 
 				older := tc.handOver(t)
-				f.SetMETARs(f.WeatherSet(), 1, older)
+				f.SetMETARs(f.WeatherSet(), 1, older, "")
 
 				if tc.flightAt != nil {
 					f.weatherDue(tc.flightAt[0], tc.flightAt[1], time.Now())
@@ -863,7 +865,7 @@ func TestWeatherAirportsCapOrder(t *testing.T) {
 					latest = append(latest, placed(t, station, 51+float64(i)/100, 13))
 				}
 
-				f.SetMETARs(f.WeatherSet(), 1, latest)
+				f.SetMETARs(f.WeatherSet(), 1, latest, "")
 
 				f.mu.Lock()
 				_, dropped := f.weather.metars[tc.wantDrop]
@@ -892,10 +894,10 @@ func TestWeatherAirportsExpiryOrder(t *testing.T) {
 			all = append(all, placed(t, fmt.Sprintf("E%03d", i), 50+float64(i)/100, 10))
 		}
 
-		f.SetMETARs(f.WeatherSet(), 1, all)
+		f.SetMETARs(f.WeatherSet(), 1, all, "")
 		time.Sleep(time.Hour)
 		// E000 to E009 aren't handed over again: they expire together.
-		f.SetMETARs(f.WeatherSet(), 1, all[10:])
+		f.SetMETARs(f.WeatherSet(), 1, all[10:], "")
 		time.Sleep(time.Hour)
 
 		next := make([]fisb.METAR, 0, 10)
@@ -903,7 +905,7 @@ func TestWeatherAirportsExpiryOrder(t *testing.T) {
 			next = append(next, placed(t, fmt.Sprintf("N%03d", i), 49+float64(i)/100, 9))
 		}
 
-		f.SetMETARs(f.WeatherSet(), 1, next)
+		f.SetMETARs(f.WeatherSet(), 1, next, "")
 
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -946,17 +948,17 @@ func TestWeatherAirportsSlotReuse(t *testing.T) {
 
 		// E000 in slot 2, E003 in slot 5: E003 goes first, at 2 h, E000
 		// at 3 h.
-		f.SetMETARs(f.WeatherSet(), 1, all)
+		f.SetMETARs(f.WeatherSet(), 1, all, "")
 		time.Sleep(time.Hour)
-		f.SetMETARs(f.WeatherSet(), 1, without("E003"))
+		f.SetMETARs(f.WeatherSet(), 1, without("E003"), "")
 		time.Sleep(30 * time.Minute)
-		f.SetMETARs(f.WeatherSet(), 1, without("E000", "E003"))
+		f.SetMETARs(f.WeatherSet(), 1, without("E000", "E003"), "")
 		time.Sleep(30 * time.Minute)
-		f.SetMETARs(f.WeatherSet(), 1, nil)
+		f.SetMETARs(f.WeatherSet(), 1, nil, "")
 		time.Sleep(time.Hour)
-		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "NEW1", 49, 9)})
+		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "NEW1", 49, 9)}, "")
 		time.Sleep(time.Minute)
-		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "NEW2", 49, 8)})
+		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "NEW2", 49, 8)}, "")
 
 		if a, b := slotOfStation("NEW1"), slotOfStation("NEW2"); a != 5 || b != 2 {
 			t.Errorf("slots %d and %d, want 5 and 2", a, b)
@@ -982,10 +984,10 @@ func TestWeatherFlightStationPlaced(t *testing.T) {
 			return stationsOf(msgs)
 		}
 
-		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)})
+		f.SetMETARs(f.WeatherSet(), 1, []fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317)}, "")
 		due(51, 12)
 
-		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDAQ"))
+		f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDAQ"), "")
 
 		want := "50.0000 10.0000 #1|48.4254 10.9317 #2"
 		if got := strings.Join(due(50, 10), "|"); got != want {
@@ -1057,7 +1059,7 @@ func TestWeatherLinesOfTheirKind(t *testing.T) {
 	// the GDL90 line logged.
 	before := said("gdl90: before the METARs")
 
-	f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"))
+	f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "")
 	f.logGDL90(before)
 
 	before = said("gdl90: before the session")
@@ -1078,4 +1080,112 @@ func TestWeatherLinesOfTheirKind(t *testing.T) {
 			t.Errorf("%q not logged: %q", line, logs.String())
 		}
 	}
+}
+
+// How the EFB app's lookups went is logged after the stations, of the
+// METARs taken only, also of a hand-over without any, as it changes but
+// for the count found, and again, the same, in a new flight or session.
+func TestWeatherNotes(t *testing.T) {
+	t.Parallel()
+
+	f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+	f.SetLive(true)
+
+	const (
+		eddp = "nearby, nearest first: EDDP EDAC's METAR; all looked up, of 1 found within 50 NM"
+		edaq = "nearby, nearest first: EDAQ none; all looked up, of 1 found within 50 NM"
+	)
+
+	// Again only as they change, but for the count found alone.
+	set := f.WeatherSet()
+	for _, notes := range []string{
+		eddp, eddp, "", strings.Replace(eddp, "of 1 found", "of 7 found", 1), edaq, eddp,
+	} {
+		f.SetMETARs(set, 1, metars(t, "", "EDAC"), notes)
+	}
+
+	// Not taken: of another set, or another flight.
+	f.SetMETARs(set+1, 1, metars(t, "", "EDAC"), edaq)
+	f.SetMETARs(set, 2, metars(t, "", "EDAC"), edaq)
+
+	// A new flight: the same as last again.
+	f.SetLive(false)
+	f.SetLive(true)
+	f.SetMETARs(set, 2, metars(t, "", "EDAC"), eddp)
+
+	// Without METARs: the notes only.
+	f.SetMETARs(set, 2, nil, edaq)
+
+	// A new session: the same as last again.
+	f.SetConnected(true)
+	f.SetMETARs(f.WeatherSet(), 2, metars(t, "", "EDAC"), edaq)
+
+	want := []string{
+		"1 METAR of the sim's, as FIS-B uplinks from the flight's ground station: EDAC",
+		"lookups: " + eddp,
+		"lookups: " + edaq,
+		"lookups: " + eddp,
+		"lookups: " + eddp,
+		"lookups: " + edaq,
+		"no METARs of the sim's left to send",
+		"1 METAR of the sim's, as FIS-B uplinks from the flight's ground station: EDAC",
+		"lookups: " + edaq,
+	}
+	if got := weatherLines(logs); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("logged\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A hand-over without METARs, of its notes only, changes none kept: no
+// station, slot, nor the flight's ground station's place.
+func TestWeatherNotesWithoutMETARs(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+		f.SetLive(true)
+
+		f.SetMETARs(f.WeatherSet(), 1,
+			[]fisb.METAR{placed(t, "EDMA", 48.4254, 10.9317), metars(t, "", "EDDP")[0]}, "")
+		f.weatherDue(51, 12, time.Now())
+
+		f.mu.Lock()
+		before := maps.Clone(f.weather.metars)
+		lat, lon, wasPlaced := f.weather.lat, f.weather.lon, f.weather.placed
+		f.mu.Unlock()
+
+		logged := len(weatherLines(logs))
+
+		time.Sleep(time.Minute)
+		f.SetMETARs(
+			f.WeatherSet(),
+			1,
+			nil,
+			"nearby, nearest first: none looked up; none found within 50 NM",
+		)
+		f.SetMETARs(
+			f.WeatherSet(),
+			1,
+			[]fisb.METAR{},
+			"nearby, nearest first: EDDP none; all looked up",
+		)
+		f.weatherDue(45, 9, time.Now())
+
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		if !maps.Equal(before, f.weather.metars) || f.weather.lat != lat || f.weather.lon != lon ||
+			f.weather.placed != wasPlaced {
+			t.Errorf("kept %+v at %v, %v, %v; was %+v at %v, %v, %v", f.weather.metars,
+				f.weather.lat, f.weather.lon, f.weather.placed, before, lat, lon, wasPlaced)
+		}
+
+		want := []string{
+			"lookups: nearby, nearest first: none looked up; none found within 50 NM",
+			"lookups: nearby, nearest first: EDDP none; all looked up",
+		}
+		if got := weatherLines(logs)[logged:]; strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("logged %q, want %q", got, want)
+		}
+	})
 }

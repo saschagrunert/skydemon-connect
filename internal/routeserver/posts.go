@@ -26,6 +26,14 @@ const WeatherPath = "/weather"
 // METARs the EFB app looked them up for, see weatherpost.SetParam.
 const WeatherSetParam = weatherpost.SetParam
 
+// WeatherNotesParam is, in a POST to WeatherPath, how the EFB app's
+// lookups of the METARs went, for the log, MaxWeatherNotes bytes at most,
+// see weatherpost.NotesParam.
+const (
+	WeatherNotesParam = weatherpost.NotesParam
+	MaxWeatherNotes   = weatherpost.MaxNotes
+)
+
 // MaxMETARs is how many METARs a POST to WeatherPath takes at most, see
 // weatherpost.MaxMETARs.
 const MaxMETARs = weatherpost.MaxMETARs

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -16,12 +17,13 @@ import (
 )
 
 // simWeather is a Weather that keeps the METARs it takes, while wanted,
-// and the flights they were of.
+// and the flights and the notes they were of.
 type simWeather struct {
 	mu      sync.Mutex
 	wanted  bool
 	got     [][]fisb.METAR
 	flights []int
+	notes   []string
 }
 
 func (w *simWeather) WeatherSet() int {
@@ -35,7 +37,7 @@ func (w *simWeather) WeatherSet() int {
 	return 2
 }
 
-func (w *simWeather) SetMETARs(set, flight int, metars []fisb.METAR) {
+func (w *simWeather) SetMETARs(set, flight int, metars []fisb.METAR, notes string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -45,6 +47,7 @@ func (w *simWeather) SetMETARs(set, flight int, metars []fisb.METAR) {
 
 	w.got = append(w.got, metars)
 	w.flights = append(w.flights, flight)
+	w.notes = append(w.notes, notes)
 }
 
 func (w *simWeather) taken() [][]fisb.METAR {
@@ -152,6 +155,62 @@ func TestWeatherSetChanged(t *testing.T) {
 	if n := len(sim.taken()); n != 1 {
 		t.Errorf("took %d hand-overs, want only the new one", n)
 	}
+}
+
+// How the EFB app's lookups went goes to Weather with the METARs taken,
+// also none, cleaned, MaxWeatherNotes bytes at most; "" without, as from
+// older EFB apps.
+func TestWeatherNotes(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		sim := &simWeather{wanted: true}
+		s, _ := aircraftServerOf(t, &routeserver.Config{Weather: sim})
+		long := strings.Repeat("EDDP none, ", 200)
+
+		for i, notes := range []string{
+			"nearby, nearest first: EDDP EDAC's METAR\n\u0000EDAQ none",
+			"", long, "nearby, nearest first: none looked up; none found within 50 NM",
+		} {
+			addr := "http://" + routeserver.Addr + routeserver.WeatherPath + "?" +
+				routeserver.WeatherSetParam + "=2"
+			if notes != "" {
+				addr += "&" + routeserver.WeatherNotesParam + "=" + url.QueryEscape(notes)
+			}
+
+			// The last without METARs.
+			body := weatherBody(t, [2]string{"EDDP", eddpMETAR})
+			if i == 3 {
+				body = weatherBody(t)
+			}
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, addr,
+				strings.NewReader(body))
+			req.Header.Set("Origin", coui)
+			req.Header.Set(routeserver.FileHeader, "1")
+
+			rec := httptest.NewRecorder()
+			s.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("%.20q: %d %s", notes, rec.Code, rec.Body)
+			}
+
+			time.Sleep(2 * time.Second)
+		}
+
+		sim.mu.Lock()
+		defer sim.mu.Unlock()
+
+		want := []string{
+			"nearby, nearest first: EDDP EDAC's METAR EDAQ none", "",
+			strings.TrimSpace(long[:routeserver.MaxWeatherNotes]),
+			"nearby, nearest first: none looked up; none found within 50 NM",
+		}
+		if strings.Join(sim.notes, "|") != strings.Join(want, "|") || len(sim.got[3]) != 0 {
+			t.Errorf("notes %q, want %q; took %v", sim.notes, want, sim.got)
+		}
+	})
 }
 
 // testWeatherPosted is TestWeatherPosted's, with SkyDemon routes off or

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -53,13 +54,16 @@ type heldMETAR struct {
 type weather struct {
 	// metars are those kept, by station, of the sim's flight flight, see
 	// Feed.SimFlight; said is the log's last line of them, see
-	// stationsLine. The ground station is at lat and lon while placed,
-	// see weatherDue. sessions counts the sessions with the sim that
-	// ended or began, see WeatherSet; seq the METARs kept, see heldMETAR.
-	// freed is when each slot was last freed, by frees, which counts the
-	// slots freed, 0 for never, see slotLocked.
+	// stationsLine, and noted the last notes of how the EFB app's lookups
+	// went, of the flight and session, but the count found, see
+	// notesLine. The ground station is at lat
+	// and lon while placed, see weatherDue. sessions counts the sessions
+	// with the sim that ended or began, see WeatherSet; seq the METARs
+	// kept, see heldMETAR. freed is when each slot was last freed, by
+	// frees, which counts the slots freed, 0 for never, see slotLocked.
 	metars   map[string]heldMETAR
 	said     string
+	noted    string
 	flight   int
 	sessions int
 	seq      int
@@ -92,8 +96,11 @@ func (f *Feed) WeatherSet() int {
 // WeatherSet and SimFlight. A hand-over from a previous session can
 // have the same flight number, but its set differs. A report goes with
 // its ground station when the flight ends, after metarKeep or beyond
-// fisb.MaxMETARs, see capLocked. The log names the stations as they change.
-func (f *Feed) SetMETARs(set, flight int, metars []fisb.METAR) {
+// fisb.MaxMETARs, see capLocked. The log names the stations as they
+// change, and tells notes, how the EFB app's lookups went, see
+// weatherpost.NotesParam, of those taken, after them, as they change:
+// also of a hand-over without METARs, which changes none kept.
+func (f *Feed) SetMETARs(set, flight int, metars []fisb.METAR, notes string) {
 	f.mu.Lock()
 
 	// Under f.mu, as weatherDue's: one read before it could prune the
@@ -101,6 +108,8 @@ func (f *Feed) SetMETARs(set, flight int, metars []fisb.METAR) {
 	running, now := f.SimFlight(), time.Now()
 	w := &f.weather
 	w.pruneLocked(running, now)
+
+	notesText := ""
 
 	if running != 0 && flight == running && set == w.sessions+1 {
 		if w.metars == nil {
@@ -113,12 +122,22 @@ func (f *Feed) SetMETARs(set, flight int, metars []fisb.METAR) {
 
 		w.capLocked(f.sample, f.have)
 		w.slotLocked()
+
+		notesText = w.notesLine(notes)
 	}
 
 	line := f.lineLocked(weatherKind, w.stationsLine(w.sortedLocked()))
+
+	// Said after the stations' line, as logged.
+	var noted logLine
+	if notesText != "" {
+		noted = f.lineLocked(lookupsKind, notesText)
+	}
+
 	f.mu.Unlock()
 
 	f.logGDL90(line)
+	f.logGDL90(noted)
 }
 
 // pruneLocked drops the METARs of a flight before flight, the sim's now,
@@ -139,13 +158,15 @@ func (w *weather) pruneLocked(flight int, now time.Time) {
 }
 
 // clearLocked drops all the METARs, and the ground station's place: of a
-// flight, or a session, before.
+// flight, or a session, before; and the notes told of them, so that the
+// next flight's are told, also the same.
 func (w *weather) clearLocked() {
 	for _, station := range slices.Sorted(maps.Keys(w.metars)) {
 		w.dropLocked(station)
 	}
 
 	w.placed = false
+	w.noted = ""
 }
 
 // dropLocked drops the METAR of station, and frees its slot, if any.
@@ -290,6 +311,33 @@ func (w *weather) stationsLine(metars []heldMETAR) string {
 	w.said = line
 
 	return line
+}
+
+// foundCount is, in the notes of the EFB app's lookups, how many airports
+// its search found, which notesLine leaves out of the comparison, e.g.
+// ", of 42 found within 50 NM".
+var foundCount = regexp.MustCompile(`, of \d+ found within \d+ NM`)
+
+// notesLine is the log's line of notes, how the EFB app's lookups of the
+// METARs went, see weatherpost.NotesParam, e.g. "gdl90: weather:
+// lookups: nearby, nearest first: EDDP EDAC's METAR, EDAQ none; stopped
+// after 30 lookups, of 42 found within 50 NM": "" for none, or while it
+// is the one told last but for the count found, see foundCount, which
+// changes as the aircraft flies, nearly with each hand-over, and is told
+// only with another change.
+func (w *weather) notesLine(notes string) string {
+	if notes == "" {
+		return ""
+	}
+
+	noted := foundCount.ReplaceAllString(notes, "")
+	if noted == w.noted {
+		return ""
+	}
+
+	w.noted = noted
+
+	return "gdl90: weather: lookups: " + notes
 }
 
 // fromText is the log's text of where metars, by station, go from, e.g.

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
@@ -24,6 +25,18 @@ import (
 // set, e.g. of a session before the sim reconnected, is refused. Without
 // it, as from an older EFB app, they go to the set of now.
 const SetParam = "set"
+
+// NotesParam is, in a POST's query, as SetParam, how the EFB app's
+// lookups of the METARs went, for the log only, see Weather.SetMETARs:
+// of each airport nearby looked up, nearest first, whether the sim gave
+// its own METAR, another station's, e.g. "EDDP EDAC's METAR", none, or
+// failed, and where the lookups stopped. The EFB app sends it with each
+// hand-over, also one without METARs, older ones never: at most MaxNotes
+// bytes are taken, of printable ASCII, see cleanNotes.
+const (
+	NotesParam = "notes"
+	MaxNotes   = 1000
+)
 
 // Bounds of what a POST takes: as many METARs as GDL90 sends, each from
 // a ground station of its own, see fisb.MaxMETARs, each of fisb.MaxText
@@ -56,10 +69,11 @@ type PostedMETAR struct {
 // doesn't want them, else the set of those it keeps, see
 // route.Route.GDL90Weather, asked with every answer to the EFB app, so it
 // mustn't wait; SetMETARs takes them for that set and flight only, see
-// route.Route.SimFlight.
+// route.Route.SimFlight, with notes, how the EFB app's lookups went, for
+// the log, "" for none, see NotesParam.
 type Weather interface {
 	WeatherSet() int
-	SetMETARs(set, flight int, metars []fisb.METAR)
+	SetMETARs(set, flight int, metars []fisb.METAR, notes string)
 }
 
 // ErrNoWeather is why METARs weren't taken while Weather doesn't want
@@ -158,6 +172,29 @@ func place(metar *fisb.METAR, p PostedMETAR) error {
 	return metar.Place(*p.Lat, *p.Lon)
 }
 
+// cleanNotes is notes, see NotesParam, as the log takes them: on one
+// line, of printable ASCII, any other character dropped, but whitespace,
+// each run of which is one space, MaxNotes bytes at most.
+func cleanNotes(notes string) string {
+	notes = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case r < ' ' || r > '~':
+			return -1
+		}
+
+		return r
+	}, notes)
+
+	notes = strings.Join(strings.Fields(notes), " ")
+	if len(notes) > MaxNotes {
+		notes = strings.TrimSpace(notes[:MaxNotes])
+	}
+
+	return notes
+}
+
 // refusedText is the log's text of why parsed left METARs out, and took
 // some without their positions: "" where it did neither.
 func (p *parsedWeather) refusedText() string {
@@ -200,7 +237,8 @@ func New(weather Weather, l *log.Logger) *Handler {
 // for weatherEvery and weatherPerHour; within weatherEvery of the last
 // taken, or beyond weatherPerHour, 429. That 422, the METARs parseWeather
 // leaves out and the positions it refuses are logged at most once a
-// minute, see logWeather.
+// minute, see logWeather. The METARs taken go with NotesParam, see
+// cleanNotes, "" without.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The route server set a deadline for it: it has no read timeout.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxRequest))
@@ -220,8 +258,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// A hand-over can outlast the session. Older EFB apps omit the set,
 	// and older servers ignore it in the query, unlike a new JSON field.
-	q := r.URL.Query()
-	if q.Has(SetParam) && q.Get(SetParam) != strconv.Itoa(set) {
+	query := r.URL.Query()
+	if query.Has(SetParam) && query.Get(SetParam) != strconv.Itoa(set) {
 		http.Error(w, "the weather set changed", http.StatusConflict)
 
 		return
@@ -246,7 +284,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.logWeather(why)
 	}
 
-	h.weather.SetMETARs(set, got.flight, got.metars)
+	h.weather.SetMETARs(set, got.flight, got.metars, cleanNotes(query.Get(NotesParam)))
 	w.WriteHeader(http.StatusNoContent)
 }
 

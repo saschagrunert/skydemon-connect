@@ -114,6 +114,9 @@ const (
 	gdl90Kind lineKind = iota
 	// weatherKind tells the sim's METARs sent, see weather.stationsLine.
 	weatherKind
+	// lookupsKind tells how the EFB app's lookups of them went, see
+	// weather.notesLine.
+	lookupsKind
 	// lineKinds is how many kinds there are.
 	lineKinds
 )
