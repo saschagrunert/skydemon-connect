@@ -580,7 +580,7 @@ test("timesHtml: the block times, and the flight and block time", () => {
   assert.match(timesHtml(t), /<td>0:17<\/td><\/tr><\/table>$/);
 });
 
-test("metarHtml: the nearest METAR's line, its station by its airport's name, how far, and its text from the station on", () => {
+test("metarHtml: the nearest METAR's line, its station by its airport's name, how far, and its text after the station", () => {
   const { metarHtml } = app();
   const text = (o) =>
     metarHtml(
@@ -597,13 +597,10 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
       .replace(/<[^>]*>/g, "")
       .replace(/\u00a0/g, " ");
   const report = "151150Z 04003KT 9999 FEW040 05/M01 Q1028";
-  assert.equal(
-    text({}),
-    "METAR Memmingen Allgaeu (EDJA), 14 NM: EDJA " + report,
-  );
+  assert.equal(text({}), "METAR Memmingen Allgaeu (EDJA), 14 NM: " + report);
   // Without a name, or one that is its code again.
-  assert.equal(text({ name: "" }), "METAR EDJA, 14 NM: EDJA " + report);
-  assert.equal(text({ name: "edja" }), "METAR EDJA, 14 NM: EDJA " + report);
+  assert.equal(text({ name: "" }), "METAR EDJA, 14 NM: " + report);
+  assert.equal(text({ name: "edja" }), "METAR EDJA, 14 NM: " + report);
   // A tenth below 10 NM, as the other texts.
   assert.equal(
     text({ m: 5.44 * 1852 }).split(":")[0],
@@ -614,15 +611,28 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
     "METAR Memmingen Allgaeu (EDJA), 0.3 NM",
   );
   // On one line, without "METAR" or "SPECI" before it, which the line
-  // starts with, nor the "=" at its end; a station other than the one
-  // named kept, as the sim gives it.
+  // starts with, nor the "=" at its end, nor the station, which the
+  // head names; one of another station, or after "COR", kept whole, as
+  // the sim gives it.
   assert.equal(
     text({ text: " METAR  EDJA 151150Z\n04003KT 9999 FEW040 05/M01 Q1028= " }),
-    "METAR Memmingen Allgaeu (EDJA), 14 NM: EDJA " + report,
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: " + report,
   );
   assert.equal(
     text({ text: "SPECI EDJA " + report + "=" }),
-    "METAR Memmingen Allgaeu (EDJA), 14 NM: EDJA " + report,
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: " + report,
+  );
+  assert.equal(
+    text({ text: "EDMA " + report }),
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: EDMA " + report,
+  );
+  assert.equal(
+    text({ text: "EDJA" }),
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: ",
+  );
+  assert.equal(
+    text({ text: "EDJAX " + report }),
+    "METAR Memmingen Allgaeu (EDJA), 14 NM: EDJAX " + report,
   );
   assert.equal(
     text({ text: "COR EDJA " + report }),
@@ -634,14 +644,17 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
   const cut = text({ text: long }).split("NM: ")[1];
   assert.ok(cut.length <= 200 && cut.length > 190, cut);
   assert.ok(cut.endsWith(" SLP123 …") || cut.endsWith(" AO2 …"), cut);
-  assert.ok(long.startsWith(cut.slice(0, -2) + " "), cut);
+  assert.ok(long.startsWith("EDJA " + cut.slice(0, -2) + " "), cut);
   assert.equal(
     text({ text: "X".repeat(199) + " YY" }).split("NM: ")[1],
     "X".repeat(198) + " …",
   );
-  const whole = "EDJA " + "X".repeat(195);
-  assert.equal(text({ text: whole }).split("NM: ")[1], whole);
-  assert.equal(text({ text: whole + "Y" }).split("NM: ")[1], "EDJA …");
+  const whole = "X".repeat(195) + " Y";
+  assert.equal(text({ text: "EDJA " + whole }).split("NM: ")[1], whole);
+  assert.equal(
+    text({ text: "EDJA " + whole + "YYYY" }).split("NM: ")[1],
+    "X".repeat(195) + " …",
+  );
   // Escaped, and its head kept together where a number and its unit are.
   const html = metarHtml({
     ident: "EDJA",
@@ -651,7 +664,7 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
   });
   assert.equal(
     html,
-    '<div class="sdc-metar"><span class="sdc-dim">METAR A &lt;b&gt; &amp; B (EDJA), 14\u00a0NM:</span> EDJA &lt;x&gt;</div>',
+    '<div class="sdc-metar"><span class="sdc-dim">METAR A &lt;b&gt; &amp; B (EDJA), 14\u00a0NM:</span> &lt;x&gt;</div>',
   );
   // None without a METAR.
   assert.equal(metarHtml(null), "");
@@ -1334,7 +1347,7 @@ test("view: the nearest METAR below the live line, while it shows, written only 
   );
   assert.match(
     el.innerHTML,
-    /<\/div><\/div><div class="sdc-metar"><span class="sdc-dim">METAR Memmingen \(EDJA\), 14\u00a0NM:<\/span> EDJA 151150Z/,
+    /<\/div><\/div><div class="sdc-metar"><span class="sdc-dim">METAR Memmingen \(EDJA\), 14\u00a0NM:<\/span> 151150Z/,
   );
   // Gone with the live line, e.g. as the engines stopped.
   sender.live.set(null);

@@ -957,8 +957,8 @@
    * The live card's line of metar, the nearest METAR, see
    * SimWeather.nearest, as HTML: its station, named by its airport, see
    * airportName, its distance, see nmText, and its text, see metarBody,
-   * e.g. "METAR Memmingen (EDJA), 14 NM: EDJA 151150Z 04003KT 9999
-   * FEW040 05/M01 Q1028", "METAR EDJA, 14 NM: …" without a name; ""
+   * e.g. "METAR Memmingen (EDJA), 14 NM: 151150Z 04003KT 9999 FEW040
+   * 05/M01 Q1028", "METAR EDJA, 14 NM: …" without a name; ""
    * without metar. Its text as the sim gives it, unlike the
    * live line's parts, each of which keeps to its line, see keepTogether:
    * it wraps where a line ends.
@@ -979,25 +979,30 @@
       '<div class="sdc-metar"><span class="sdc-dim">' +
       keepTogether(escapeHtml(head)) +
       "</span> " +
-      escapeHtml(metarBody(metar.text)) +
+      escapeHtml(metarBody(metar.text, metar.ident)) +
       "</div>"
     );
   }
 
   /**
    * text, a METAR of the sim's, as the live card's line shows it, see
-   * metarHtml: on one line, from its station on, without "METAR" or
-   * "SPECI" before it, which the line starts with, nor the "=" at its
-   * end; NEAREST_METAR_TEXT characters at most, one longer cut after a
-   * word, with " …" after it, within them.
+   * metarHtml: on one line, after its station, ident, which the line's
+   * head names, without "METAR" or "SPECI" before it, which the line
+   * starts with, nor the "=" at its end; NEAREST_METAR_TEXT characters
+   * at most, one longer cut after a word, with " …" after it, within
+   * them. A text of another station keeps its own.
    * @param {string} text
+   * @param {string} ident
    */
-  function metarBody(text) {
+  function metarBody(text, ident) {
     let body = String(text || "")
       .replace(/\s+/g, " ")
       .trim()
       .replace(/^(METAR|SPECI) /, "")
       .replace(/ ?=$/, "");
+    if (ident && (body === ident || body.startsWith(ident + " "))) {
+      body = body.substring(ident.length + 1);
+    }
     if (body.length > NEAREST_METAR_TEXT) {
       const cut = body.substring(0, NEAREST_METAR_TEXT - 2);
       const word = cut.lastIndexOf(" ");

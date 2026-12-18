@@ -239,8 +239,8 @@ Below the line of the ground speed, fuel and wind is the nearest METAR
 MSFS has, of a station within 30 NM of the aircraft, on the ground and
 in flight. It shows from the engine start on, as that line does: the
 station, named by its airport where MSFS has a name, how far it is, and
-the METAR as MSFS gives it, e.g.
-`METAR Memmingen (EDJA), 14 NM: EDJA 151150Z 04003KT 9999 FEW040 05/M01 Q1028`,
+the METAR as MSFS gives it, without the station the line names already,
+e.g. `METAR Memmingen (EDJA), 14 NM: 151150Z 04003KT 9999 FEW040 05/M01 Q1028`,
 or `METAR EDJA, 14 NM: …` without a name. Without a METAR within 30 NM
 the line is left out.
 
@@ -259,9 +259,9 @@ for them that failed, it waits 5 minutes. It takes those of each
 30 minutes, and shows the nearest of them as the aircraft moves on.
 Those it looks up for the line go nowhere else.
 
-Of the METAR's text, a `METAR` or `SPECI` before it and a closing `=`
-are left out, its line breaks are joined, and it is cut at 200
-characters.
+Of the METAR's text, a `METAR` or `SPECI` before it, the station the
+line names already and a closing `=` are left out, its line breaks are
+joined, and it is cut at 200 characters.
 
 </details>
 
