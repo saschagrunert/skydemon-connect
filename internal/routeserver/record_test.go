@@ -579,6 +579,38 @@ func TestSimBriefAlternateNotWatched(t *testing.T) {
 	}
 }
 
+// A new file saved while the record of the SimBrief file served can't be
+// read keeps its own name and routes: it doesn't take the record's of
+// the file served before, the name of its plan and the alternate
+// withheld.
+func TestSimBriefRecordFailsNewFile(t *testing.T) {
+	t.Parallel()
+
+	dir, app := t.TempDir(), t.TempDir()
+	record := filepath.Join(app, "simbrief-written.json")
+	saveWithAlternate(t, dir, record)
+
+	var flight fakeFlight
+	flight.moved(kamenzLat, kamenzLon)
+
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get,
+		SimBriefRecord: record,
+	})
+
+	if got := served(t, s); got.Name != "SimBrief EDXK-EDXB" {
+		t.Fatalf("before: %q", got.Name)
+	}
+
+	failRecord(t, record)
+	testutil.CopyFile(t, filepath.Join("..", "flightplan", "testdata", severalRoutes),
+		filepath.Join(dir, "SimBrief Y.flightplan"), time.Now().Add(time.Second))
+
+	if got := served(t, s); got.Name != "SimBrief Y" || got.RouteNumber != 1 {
+		t.Errorf("new file: %q, route %d of %d", got.Name, got.RouteNumber, got.RouteCount)
+	}
+}
+
 // A synced route dated ahead of the clock must not make the backup
 // count as saved after the import that replaced it.
 func TestSimBriefCopyDatedAhead(t *testing.T) {

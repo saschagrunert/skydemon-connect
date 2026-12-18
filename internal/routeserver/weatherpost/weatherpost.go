@@ -77,8 +77,10 @@ type Weather interface {
 }
 
 // ErrNoWeather is why METARs weren't taken while Weather doesn't want
-// them: GDL90 is off.
-var ErrNoWeather = errors.New("GDL90 is off in SkyDemonConnect")
+// them: GDL90 is off, or the sim runs no flight, e.g. once a hand-over
+// round started in flight posts after it ended.
+var ErrNoWeather = errors.New(
+	"SkyDemonConnect wants no METARs now: GDL90 is off, or no flight runs")
 
 // ErrTooMany is why METARs weren't taken once weatherPerHour POSTs came
 // in the last hour; within weatherEvery of the last, pace.ErrTooSoon is.

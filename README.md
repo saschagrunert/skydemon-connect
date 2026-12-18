@@ -298,8 +298,9 @@ accounts. It sends only this, for the features you use:
   [SimBrief](https://www.simbrief.com); with a SimBrief user set up, also
   by itself, when
   [New plans by themselves](docs/simbrief.md#new-plans-by-themselves)
-  says, and with **Check SimBrief now** in the tray menu, to import new
-  plans, unless **Import new SimBrief plans** is off.
+  says, unless **Import new SimBrief plans** is off, and with **Check
+  SimBrief now** in the tray menu, which imports new plans, or your
+  latest plan while that setting is off.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked;
   SimBrief's also with the aircraft's registration or your SimBrief

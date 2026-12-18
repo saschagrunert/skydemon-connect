@@ -840,12 +840,12 @@ func TestReport(t *testing.T) {
 		want  string
 	}{
 		{r.FromSim, `name "Test Trainer 172", registration D-EXXX`},
-		{r.FromSim, "empty weight 762 kg, maximum mass 1157 kg"},
+		{r.FromSim, "empty weight 762 kg, maximum mass 1,157 kg"},
 		{r.FromSim, "fuel AvGas 100LL (piston engine)"},
 		{r.FromSim, "ICAO type C172"},
 		{r.FromSim, "2 tanks holding 212.0 L (56.0 gal), 11.4 L of it unusable"},
 		{r.FromSim, "4 seats or holds at their weights now: Pilot, Copilot, Rear passengers, Baggage"},
-		{r.FromSim, "design cruise altitude 6000 ft"},
+		{r.FromSim, "design cruise altitude 6,000 ft"},
 		{r.FromSim, `cruise speed 120 kt true, as the profile "MSFS estimate"`},
 		{r.FromSim, "cruise burn 32.2 L/h (8.5 gal/h)"},
 		{r.FromSim, "climb speed 74 kt"},
@@ -854,7 +854,7 @@ func TestReport(t *testing.T) {
 		{r.FromSimBrief, "Mode S address 3C0001"},
 		{r.Defaults, "taxi fuel 2 gal, landing fuel 1 gal"},
 		{r.Defaults, "reserve: 45 minutes holding, 5 % contingency"},
-		{r.Defaults, "service ceiling 10000 ft, default level 2000 ft"},
+		{r.Defaults, "service ceiling 10,000 ft, default level 2,000 ft"},
 		{r.Handbook, "every lever arm, all 0, and the envelope, empty"},
 	} {
 		if !strings.Contains(strings.Join(tc.lines, "\n"), tc.want) {
@@ -888,7 +888,7 @@ func TestReport(t *testing.T) {
 	if r.SimBrief != "no SimBrief user set up" || len(r.FromSimBrief) != 0 ||
 		!strings.Contains(strings.Join(r.FromSim, "\n"), "no fuel tanks") ||
 		!strings.Contains(strings.Join(r.FromSim, "\n"), "no payload stations") ||
-		!strings.Contains(strings.Join(r.Defaults, "\n"), "the cruise profile at 2000 ft") {
+		!strings.Contains(strings.Join(r.Defaults, "\n"), "the cruise profile at 2,000 ft") {
 		t.Errorf("without: %+v", r)
 	}
 

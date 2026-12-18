@@ -35,7 +35,11 @@ type source struct {
 	// edited is whether the route served, flown, was saved anew changed
 	// where it ends, before the next one was chosen: that one then
 	// follows none, see onGroundAgain.
-	edited   bool
+	edited bool
+	// fresh is whether route is the first of the first file read since
+	// the server started, chosen neither by the aircraft's position nor
+	// by a plugin since: see adopt.
+	fresh    bool
 	err      error
 	lookedAt time.Time
 	loadedAt time.Time

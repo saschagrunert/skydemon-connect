@@ -90,6 +90,16 @@ type Namer struct {
 	// noList is until when a country GeoNames has no list of isn't asked
 	// for.
 	noList map[string]time.Time
+	// failures are the countries whose fetch failed otherwise, held back
+	// by holdBackFailed, and until when.
+	failures map[string]failure
+}
+
+// failure is a fetch's error, and until when its country is held back
+// after it.
+type failure struct {
+	err   error
+	until time.Time
 }
 
 // list is a country's places, and when they were fetched.
@@ -103,7 +113,7 @@ type list struct {
 func NewNamer(bundled *places.Places, c *Client, cache *Cache, l *log.Logger) *Namer {
 	n := &Namer{
 		bundled: bundled, cache: cache, log: l, now: time.Now,
-		lists: map[string]list{}, noList: map[string]time.Time{},
+		lists: map[string]list{}, noList: map[string]time.Time{}, failures: map[string]failure{},
 	}
 
 	// Without a client nothing is fetched: a nil *Client isn't a nil
@@ -126,13 +136,11 @@ func (n *Namer) Kept(points []route.Point) []route.Name { return n.logged(n.kept
 
 var _ route.Peeker = (*Namer)(nil)
 
-// Peek are the names of points of the countries' places already read
-// and the bundled ones only, see local, without reading the places kept
-// on disk, as Kept does, nor logging: for a route that isn't about to be
-// served, e.g. another of its file for a form, which takes only the
-// points' codes, of which a town has none, so that the route served is
-// named and logged as it was.
-func (n *Namer) Peek(points []route.Point) []route.Name { return namesOf(n.local(points)) }
+// Peek is Local, for a route that isn't about to be served, e.g. another
+// of its file for a form: it neither reads the places kept on disk, as
+// Kept does, nor logs, so that the route served is named and logged as it
+// was.
+func (n *Namer) Peek(points []route.Point) []route.Name { return n.Local(points) }
 
 // Names are the names of points, see towns, and how long to wait before
 // naming them again.
@@ -268,7 +276,8 @@ func (n *Namer) retain(countries []string) {
 }
 
 // noListWait is how long until the first of countries GeoNames had no
-// list of, see fetch, is fetched again, 0 for none.
+// list of, see fetch, or held back after a failure, see holdBackFailed,
+// is fetched again, 0 for none.
 func (n *Namer) noListWait(countries []string) time.Duration {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -277,6 +286,7 @@ func (n *Namer) noListWait(countries []string) time.Duration {
 
 	for _, country := range countries {
 		wait = throttle.Sooner(wait, n.noList[country].Sub(n.now()))
+		wait = throttle.Sooner(wait, n.failures[country].until.Sub(n.now()))
 	}
 
 	return wait
@@ -318,13 +328,17 @@ func stops(err error) bool {
 // update makes a country's places read fresh, kept or else fetched
 // unless offline, and whether they were fetched: an error is the
 // fetch's, and the places kept, if any, stay. Places fetched at a time
-// ahead, by a clock that was wrong then, aren't fresh.
+// ahead, by a clock that was wrong then, aren't fresh. A country held
+// back after a failure, see holdBackFailed, isn't fetched, but fails as
+// it did, so that its error isn't told again as a new one, see
+// throttle.Retries.
 func (n *Namer) update(ctx context.Context, country string, offline bool) (bool, error) {
 	n.read(country)
 
 	n.mu.Lock()
 	kept, ok := n.lists[country]
 	until := n.noList[country]
+	held := n.failures[country]
 	n.mu.Unlock()
 
 	if ok && diskcache.Fresh(kept.fetched, n.now(), freshFor) || offline || n.now().Before(until) ||
@@ -332,7 +346,37 @@ func (n *Namer) update(ctx context.Context, country string, offline bool) (bool,
 		return false, nil
 	}
 
-	return true, n.fetch(ctx, country)
+	if n.now().Before(held.until) {
+		return false, held.err
+	}
+
+	err := n.fetch(ctx, country)
+	n.holdBackFailed(ctx, country, err)
+
+	return true, err
+}
+
+// holdBackFailed holds a country back for throttle.RetryLater after err,
+// its fetch's, as openAIP's Namer does, e.g. after GeoNames' server
+// failed or offline, so that each newer route, e.g. each save in
+// SkyDemon, doesn't fetch it again at once. Not after a back-off, as the
+// client holds back by itself then, nor with ctx done, as when quitting:
+// that failure isn't GeoNames'. Without err, it is held back no more.
+func (n *Namer) holdBackFailed(ctx context.Context, country string, err error) {
+	if err != nil && (ctx.Err() != nil || errors.Is(err, errBackOff) || n.client.Backoff() > 0) {
+		return
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if err == nil {
+		delete(n.failures, country)
+
+		return
+	}
+
+	n.failures[country] = failure{err: err, until: n.now().Add(throttle.RetryLater)}
 }
 
 // fetch fetches a country's places, and keeps them: an error is the

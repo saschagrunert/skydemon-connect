@@ -3,6 +3,7 @@ package routeserver_test
 import (
 	"context"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -124,6 +125,112 @@ func (f *fakeFlight) fly() {
 
 	f.flight.Sample.OnGround, f.flight.Sample.GSKnots = false, 110
 	f.flight.AirborneAt, f.flight.Stopped = flew, 0
+}
+
+// inAir puts the aircraft, placed, in the air at lat, lon, as the server
+// finds it when started in flight.
+func (f *fakeFlight) inAir(lat, lon float64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.flight = position.Flight{
+		Sample: position.Sample{Lat: lat, Lon: lon, GSKnots: 110}, Live: true, Placed: true,
+	}
+	f.ok = true
+}
+
+// Started in flight, e.g. after a crash, the server serves the route of a
+// file of several that a plugin holds, by HoldsParam, rather than the
+// first, which would replace the route flown: once, and not on the ground,
+// where the position tells, nor after a route was chosen by it, nor one
+// not of the file.
+func TestHoldsInFlight(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	copyRoute(t, dir, severalRoutes, time.Now().Add(-time.Hour))
+
+	start := func(flight *fakeFlight) (*routeserver.Server, *testutil.Buffer) {
+		var out testutil.Buffer
+
+		return routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+		}), &out
+	}
+
+	holding := func(s *routeserver.Server, id string) route.Route {
+		t.Helper()
+
+		return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+			routeserver.HoldsParam+"="+url.QueryEscape(id), coui))
+	}
+
+	// The IDs of the routes, as served at their starts.
+	var atStart fakeFlight
+
+	atStart.moved(bautzenLat, bautzenLon)
+
+	ids, _ := start(&atStart)
+	second := served(t, ids)
+
+	atStart.moved(kamenzLat, kamenzLon)
+
+	ids, _ = start(&atStart)
+	first := served(t, ids)
+
+	if first.RouteNumber != 1 || second.RouteNumber != 2 {
+		t.Fatalf("routes %d and %d", first.RouteNumber, second.RouteNumber)
+	}
+
+	var flight fakeFlight
+
+	flight.inAir(bautzenLat+0.1, bautzenLon)
+
+	s, out := start(&flight)
+
+	if got := holding(s, "other"); got.ID != first.ID {
+		t.Errorf("another ID: route %d", got.RouteNumber)
+	}
+
+	if got := holding(s, second.ID); got.ID != second.ID {
+		t.Errorf("held: route %d", got.RouteNumber)
+	}
+
+	if got := holding(s, first.ID); got.ID != second.ID {
+		t.Errorf("held again: route %d", got.RouteNumber)
+	}
+
+	if want := "route: route 2 of 3 of " + severalRoutes + ", as the G1000 holds it, " +
+		"started in flight\n"; strings.Count(out.String(), want) != 1 {
+		t.Errorf("log:\n%s", out)
+	}
+
+	// On the ground the position tells, also once in the air again.
+	flight.moved(bautzenLat+0.1, bautzenLon)
+
+	s, _ = start(&flight)
+
+	for _, air := range []bool{false, true} {
+		if air {
+			flight.inAir(bautzenLat+0.1, bautzenLon)
+		}
+
+		if got := holding(s, second.ID); got.ID != first.ID {
+			t.Errorf("on the ground, in the air %v: route %d", air, got.RouteNumber)
+		}
+	}
+
+	// Chosen by the position, at the start of the second route, it stays
+	// in the air.
+	flight.moved(bautzenLat, bautzenLon)
+
+	s, _ = start(&flight)
+	served(t, s)
+	flight.inAir(bautzenLat+0.1, bautzenLon)
+
+	if got := holding(s, first.ID); got.ID != second.ID {
+		t.Errorf("chosen by the position: route %d", got.RouteNumber)
+	}
 }
 
 // served is the route served to the G1000.

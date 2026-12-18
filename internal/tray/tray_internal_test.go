@@ -249,8 +249,8 @@ var errNoBrowser = errors.New("no browser")
 
 // File on VATSIM, Plan in SimBrief, Import latest SimBrief plan, Save
 // route for MSFS and Check SimBrief now hand the click on, each its own,
-// the first four with the tray's report; without, nothing happens. A log
-// that doesn't open is told.
+// with the tray's report, whose notes wait for the tray's thread;
+// without, nothing happens. A log that doesn't open is told.
 func TestCommandVATSIM(t *testing.T) {
 	t.Parallel()
 
@@ -264,8 +264,18 @@ func TestCommandVATSIM(t *testing.T) {
 
 	clicked := &tray{
 		opts: Options{
-			Log: testutil.Log(t), VATSIM: func(int, string, func(string, bool)) { filed++ },
-			SimBrief: func(int, string, func(string, bool)) { planned++ }, LogPath: `C:\x.log`,
+			Log: testutil.Log(t),
+			VATSIM: func(_ int, _ string, report func(string, bool)) {
+				filed++
+
+				report("filed", true)
+			},
+			SimBrief: func(_ int, _ string, report func(string, bool)) {
+				planned++
+
+				report("planned", false)
+			},
+			LogPath: `C:\x.log`,
 			Import: func(report func(string, bool), ask func(string, func(bool, bool))) {
 				imported++
 
@@ -275,11 +285,21 @@ func TestCommandVATSIM(t *testing.T) {
 
 				report("saved", false)
 			},
-			MSFSPlan:      func(func(string, bool), func(string, string)) { saved++ },
-			CheckSimBrief: func() { checked++ },
-			Help:          func(func(string, bool)) { helped++ },
+			MSFSPlan: func(_ func(string, bool), reportSaved func(string, string)) {
+				saved++
+
+				reportSaved("saved for MSFS", `C:\Plans`)
+			},
+			CheckSimBrief: func(report func(string, bool)) {
+				checked++
+
+				// Called in the background, e.g. with imports off, it tells
+				// what doesn't fit a balloon in a box.
+				report("checked", true)
+			},
+			Help: func(func(string, bool)) { helped++ },
 		},
-		notes: make(chan note, 1),
+		notes: make(chan note, 8),
 		ui: &fakeUI{
 			onBox: func(text string, _ bool) { shown = append(shown, text) },
 			onOpen: func(u string) error {
@@ -318,9 +338,23 @@ func TestCommandVATSIM(t *testing.T) {
 			filed, planned, imported, saved, checked, opened, shown)
 	}
 
-	// The import's report waits for the tray's thread.
-	if n := <-clicked.notes; n.text != "saved" || n.isErr || n.folder != "" || n.answer != nil {
-		t.Errorf("note %+v", n)
+	for _, want := range []note{
+		{text: "filed", isErr: true},
+		{text: "planned"},
+		{text: "planned"},
+		{text: "saved"},
+		{text: "saved for MSFS", folder: `C:\Plans`},
+		{text: "checked", isErr: true},
+	} {
+		select {
+		case n := <-clicked.notes:
+			if n.text != want.text || n.isErr != want.isErr || n.folder != want.folder ||
+				n.answer != nil {
+				t.Errorf("note %+v, want %+v", n, want)
+			}
+		default:
+			t.Errorf("no note, want %+v", want)
+		}
 	}
 }
 
@@ -1805,7 +1839,7 @@ func TestWelcomeWithRestart(t *testing.T) {
 	first := trayIcon.welcome()
 	second := trayIcon.welcome()
 
-	if first != welcomeRestartText || second != welcomeText {
+	if first != withRestart(welcomeText) || second != welcomeText {
 		t.Errorf("welcome %q, then %q", first, second)
 	}
 }

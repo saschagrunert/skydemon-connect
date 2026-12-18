@@ -29,17 +29,19 @@ type logOnce struct {
 	// flies and the GPS's waypoints it reads, each with its flight,
 	// pluginSetup what the route plugin's cockpit set-up does and
 	// pluginDone what it did, pluginFailed the route it failed to load,
-	// efbFreqs and pluginFreqs the departure's frequencies each set-up
-	// looked up, as last logged: see changed.
-	efbSetup     toldLog
-	efbFlight    toldLog
-	efbLeg       toldLog
-	efbGPS       toldLog
-	pluginSetup  toldLog
-	pluginDone   toldLog
-	pluginFailed toldLog
-	efbFreqs     toldLog
-	pluginFreqs  toldLog
+	// pluginTooMany the one of too many points for it, efbFreqs and
+	// pluginFreqs the departure's frequencies each set-up looked up, as
+	// last logged: see changed.
+	efbSetup      toldLog
+	efbFlight     toldLog
+	efbLeg        toldLog
+	efbGPS        toldLog
+	pluginSetup   toldLog
+	pluginDone    toldLog
+	pluginFailed  toldLog
+	pluginTooMany toldLog
+	efbFreqs      toldLog
+	pluginFreqs   toldLog
 	// notes counts the lines of each client's notes logged, see
 	// noteTaken.
 	notes map[string]*toldLog
@@ -117,11 +119,14 @@ func (o *logOnce) askedFirst(client string) bool {
 // answerChanged reports whether client gets a route, with none "", or
 // none, with why not, since it last got the other, or none for the first
 // time, at now, of the first maxLogged of those within setupLogWindow,
-// and notes it. Its first route is logged as served, see servedFirst.
-// The first change past those returns until, when they are logged again,
-// else zero, see toldLog.take.
+// and notes it once logged, so that the answer at the end of a spell
+// past those is logged then. A route just logged as served, see
+// servedFirst, e.g. its first, is noted, but not logged again. The first
+// change past those returns until, when they are logged again, else
+// zero, see toldLog.take.
 func (o *logOnce) answerChanged(
 	client, none string,
+	served bool,
 	now time.Time,
 	maxLogged int,
 ) (bool, time.Time) {
@@ -129,13 +134,18 @@ func (o *logOnce) answerChanged(
 	defer o.mu.Unlock()
 
 	last, asked := o.answered[client]
-	o.answered[client] = none
+	if served || none == last || !asked && none == "" {
+		o.answered[client] = none
 
-	if none == last || !asked && none == "" {
 		return false, time.Time{}
 	}
 
-	return o.answerLogs.take(now, maxLogged)
+	logIt, until := o.answerLogs.take(now, maxLogged)
+	if logIt {
+		o.answered[client] = none
+	}
+
+	return logIt, until
 }
 
 // otherPluginFirst reports whether another plugin is told of for the

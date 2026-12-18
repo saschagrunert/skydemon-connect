@@ -99,6 +99,12 @@ func TestChoose(t *testing.T) {
 			want: 0,
 		},
 		{
+			// The route handed out stays for a flight started again at
+			// its start, also where the first route starts too.
+			name:   "a new flight at a start shared with the first route",
+			routes: routesVia(airportA, airportA, airportB), current: 1, at: airportA, want: 1,
+		},
+		{
 			name: "one left out", routes: routesVia(airportA, airportB, airportC, airportD), at: airportC,
 			flown: true, want: 2,
 		},
@@ -195,5 +201,109 @@ func TestLike(t *testing.T) {
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("%s: %d, %v, want %d, %v", tc.name, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+// Started in flight, the server serves the route of the file a plugin
+// holds, once, the first that holds one deciding: also before the sim sent
+// a position, placed the aircraft, as MSFS loads the flight or pauses it
+// in the air, or with its Esc menu up. Not one withheld nor of another
+// file; not on the ground, where the position tells, nor after a route was
+// chosen by it; and not of a file read after the first.
+func TestAdopt(t *testing.T) {
+	t.Parallel()
+
+	airportA, airportB := route.Point{Lat: 51, Lon: 12}, route.Point{Lat: 51.5, Lon: 12}
+	airportC := route.Point{Lat: 52, Lon: 12}
+	inAir := position.Flight{
+		Sample: position.Sample{Lat: 51.2, Lon: 12, GSKnots: 110}, Live: true, Placed: true,
+	}
+	paused := inAir
+	paused.Placed = false
+	esc := inAir
+	esc.Live = false
+	onGround := position.Flight{
+		Sample: position.Sample{Lat: 51.2, Lon: 12, OnGround: true}, Live: true, Placed: true,
+	}
+
+	fresh := func() *source {
+		routes := routesVia(airportA, airportB, airportC, airportA, airportB)
+		for i, r := range routes {
+			r.ID = string(rune('1' + i))
+		}
+
+		routes[2].withheld = true
+
+		return &source{routes: routes, route: routes[0], fresh: true}
+	}
+
+	type held struct {
+		id string
+		f  position.Flight
+		ok bool
+	}
+
+	for _, tc := range []struct {
+		name  string
+		holds []held
+		want  int
+		fresh bool
+	}{
+		{name: "in flight", holds: []held{{"2", inAir, true}}, want: 1},
+		{name: "not placed", holds: []held{{"2", paused, true}}, want: 1},
+		{name: "not placed, then placed", holds: []held{{"2", paused, true}, {"2", inAir, true}}, want: 1},
+		{name: "no position yet", holds: []held{{"2", position.Flight{}, false}}, want: 1},
+		{name: "Esc menu", holds: []held{{"2", esc, true}}, want: 1},
+		{name: "the first held decides", holds: []held{{"2", paused, true}, {"4", inAir, true}}, want: 1},
+		{name: "the first route held", holds: []held{{"1", paused, true}, {"2", inAir, true}}, want: 0},
+		{name: "none held", holds: []held{{"", inAir, true}}, want: 0, fresh: true},
+		{name: "another file's", holds: []held{{"other", inAir, true}}, want: 0, fresh: true},
+		{name: "withheld", holds: []held{{"3", inAir, true}}, want: 0, fresh: true},
+		{name: "withheld, then another", holds: []held{{"3", paused, true}, {"4", inAir, true}}, want: 3},
+		{name: "on the ground", holds: []held{{"2", onGround, true}, {"2", inAir, true}}, want: 0},
+	} {
+		src := fresh()
+		for _, h := range tc.holds {
+			src.adopt(h.id, h.f, h.ok)
+		}
+
+		if src.chosen != tc.want || src.route != src.routes[tc.want] || src.fresh != tc.fresh {
+			t.Errorf("%s: route %d, fresh %v, want %d, %v",
+				tc.name, src.chosen+1, src.fresh, tc.want+1, tc.fresh)
+		}
+	}
+
+	// The route served, held by a plugin, is no other to adopt.
+	src := fresh()
+	if src.adopt("1", inAir, true) || src.fresh {
+		t.Errorf("the route served adopted as another: fresh %v", src.fresh)
+	}
+
+	// A route chosen by the position stays in the air.
+	src = fresh()
+	if !src.choose(position.Flight{Sample: position.Sample{
+		Lat: airportB.Lat, Lon: airportB.Lon, OnGround: true,
+	}, Live: true, Placed: true}, true) {
+		t.Fatal("not chosen at the second route's start")
+	}
+
+	if src.adopt("1", inAir, true) || src.chosen != 1 {
+		t.Errorf("chosen by the position: route %d", src.chosen+1)
+	}
+
+	// A file read after the first, e.g. saved anew, is not fresh.
+	src = fresh()
+	src.read.path = "first"
+	src.first(nil)
+
+	if !src.fresh {
+		t.Error("the first file read not fresh")
+	}
+
+	src.good, src.read.path = src.read, "second"
+	src.first(nil)
+
+	if src.fresh || src.adopt("2", inAir, true) {
+		t.Errorf("a file read after the first: fresh %v, route %d", src.fresh, src.chosen+1)
 	}
 }

@@ -634,7 +634,7 @@ func TestNamerFISUnwritable(t *testing.T) {
 	}
 
 	stale := cache.now().Add(-freshFor - time.Hour)
-	cache.load = func(string) ([]Item, time.Time, bool) { return nil, stale, true }
+	cache.load = func(string) ([]Item, time.Time, error) { return nil, stale, nil }
 
 	for range 3 {
 		fis, err := n.FIS(t.Context(), t.Context(), 50.1, 8.6, "")

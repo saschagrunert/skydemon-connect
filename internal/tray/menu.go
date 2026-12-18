@@ -204,10 +204,11 @@ func (t *tray) importFromSimBrief() {
 }
 
 // checkSimBrief looks for a new SimBrief plan at once, in the
-// background, which tells what it found in a balloon.
+// background, which tells what it found in a balloon, or, as an import,
+// in a box where it doesn't fit one.
 func (t *tray) checkSimBrief() {
 	if t.opts.CheckSimBrief != nil {
-		t.opts.CheckSimBrief()
+		t.opts.CheckSimBrief(t.report)
 	}
 }
 

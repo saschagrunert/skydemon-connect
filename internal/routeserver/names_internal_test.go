@@ -291,6 +291,42 @@ func TestNamesWithFixes(t *testing.T) {
 	}
 }
 
+// A point openAIP names without a code, e.g. a reporting point, takes
+// the sim's code of the waypoint it is, for the forms; openAIP's code,
+// where it has one, goes first.
+func TestFirstNamesCode(t *testing.T) {
+	t.Parallel()
+
+	vpbrt := route.Name{
+		Name: "VPBRT", Ident: "VPBRT", Code: "VPBRT", From: route.FromSim,
+		Fix: route.Fix{Ident: "VPBRT", Lat: 51.5, Lon: 12.2},
+	}
+
+	for _, tc := range []struct {
+		openAIP, want route.Name
+	}{
+		{
+			openAIP: route.Name{Name: "BRAVO", Ident: "BRAVO", From: route.FromOpenAIP},
+			want: route.Name{
+				Name: "BRAVO", Ident: "BRAVO", Code: "VPBRT", From: route.FromOpenAIP,
+				Fix: vpbrt.Fix,
+			},
+		},
+		{
+			openAIP: route.Name{Name: "KAMENZ", Ident: "EDCM", Code: "EDCM", From: route.FromOpenAIP},
+			want: route.Name{
+				Name: "KAMENZ", Ident: "EDCM", Code: "EDCM", From: route.FromOpenAIP,
+				Fix: vpbrt.Fix,
+			},
+		},
+	} {
+		got := firstNames([][]route.Name{{tc.openAIP}, {vpbrt}})
+		if len(got) != 1 || got[0] != tc.want {
+			t.Errorf("%+v: %+v", tc.openAIP, got)
+		}
+	}
+}
+
 // fixOf is p's fix, of Ident "" for none.
 func fixOf(p *route.Point) route.Fix {
 	if p.Fix == nil {

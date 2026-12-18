@@ -734,7 +734,7 @@ func TestSimBriefWatchStartsBeforeSim(t *testing.T) {
 		fake, _, s, w, out := start(t)
 
 		synctest.Wait()
-		w.CheckNow()
+		w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, s); b.Title != CheckTitle || b.Text != "SimBrief's new plan "+
@@ -1110,36 +1110,48 @@ func TestSimBriefWatchKeepChangesFails(t *testing.T) {
 
 // Check SimBrief now without the Routes folder says what to do, whole
 // within a balloon, also of a plan of the longest name: the folder's
-// error, of a path maybe long, is the log's only.
+// error, of a path maybe long, is the log's only. A Routes folder that
+// can't be read, here a file, isn't made by saving a route: it says so.
 func TestSimBriefCheckNoRoutes(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		long := strings.Repeat("W", 40)
-		plan := planMade("1", time.Now())
-		plan.Origin, plan.Destination = long, long
-		fake := &fakeSimBrief{plan: plan}
+	for _, file := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			long := strings.Repeat("W", 40)
+			plan := planMade("1", time.Now())
+			plan.Origin, plan.Destination = long, long
+			fake := &fakeSimBrief{plan: plan}
 
-		env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
-			func(_ *Import, routes string) {
-				err := os.Rename(routes, routes+".gone")
-				if err != nil {
-					t.Fatal(err)
-				}
-			})
+			env := testWatchAfter(t, fake, planMade("0", time.Now().Add(-time.Hour)),
+				func(_ *Import, routes string) {
+					err := os.Rename(routes, routes+".gone")
+					if err == nil && file {
+						err = os.WriteFile(routes, nil, 0o600)
+					}
 
-		synctest.Wait()
-		env.w.CheckNow()
-		synctest.Wait()
+					if err != nil {
+						t.Fatal(err)
+					}
+				})
 
-		b := takeBalloon(t, env.s)
-		if b.Title != CheckTitle || len(b.Text) >= balloon.MaxText ||
-			!strings.HasSuffix(b.Text, ". Save a route in SkyDemon once, or set the Routes "+
-				"folder in Settings… in the tray menu.") ||
-			!strings.Contains(b.Text, plan.Name()) || len(plan.Name()) != 25 {
-			t.Errorf("%d bytes: %+v\n%s", len(b.Text), b, env.out)
-		}
-	})
+			synctest.Wait()
+			env.w.CheckNow(noBox(t))
+			synctest.Wait()
+
+			want := ". Save a route in SkyDemon once, or set the Routes folder in Settings… " +
+				"in the tray menu and restart SkyDemonConnect."
+			if file {
+				want = ": SkyDemon's Routes folder can't be read: see the log."
+			}
+
+			b := takeBalloon(t, env.s)
+			if b.Title != CheckTitle || len(b.Text) >= balloon.MaxText ||
+				!strings.HasSuffix(b.Text, want) ||
+				!strings.Contains(b.Text, plan.Name()) || len(plan.Name()) != 25 {
+				t.Errorf("file %v: %d bytes: %+v\n%s", file, len(b.Text), b, env.out)
+			}
+		})
+	}
 }
 
 // A plan whose save failed, e.g. without the Routes folder, isn't taken
@@ -1571,7 +1583,7 @@ func TestSimBriefWatchCheckNowTellsOnce(t *testing.T) {
 					fake.set(nil, simbrief.ErrRefused)
 				}
 
-				env.w.CheckNow()
+				env.w.CheckNow(noBox(t))
 				synctest.Wait()
 
 				if b := takeBalloon(t, env.s); !b.Warning || b.Title == tc.title {
@@ -2008,7 +2020,7 @@ func TestSimBriefWatchManualImport(t *testing.T) {
 		}
 
 		// Check SimBrief now meanwhile says it is being imported.
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, s); fake.count() != n+1 || b.Title != CheckTitle ||
@@ -2212,6 +2224,91 @@ func testNotices(s *Import) *noticeHub {
 	return newNoticeHub(func() bool { return false }, s.log)
 }
 
+// noBox is the report of Check SimBrief now of a test whose texts all
+// go in balloons: one in a box fails it.
+func noBox(t *testing.T) func(string, bool) {
+	t.Helper()
+
+	return func(text string, isErr bool) { t.Errorf("in a box: %q, error %t", text, isErr) }
+}
+
+// boxes is a report of Check SimBrief now that keeps what goes in a box,
+// with whether it is an error, see fmt.Sprint, and their chan.
+func boxes() (func(string, bool), chan string) {
+	c := make(chan string, 10)
+
+	return func(text string, isErr bool) { c <- fmt.Sprint(text, isErr) }, c
+}
+
+// Check SimBrief now with Import new SimBrief plans off tells the import
+// as Import latest SimBrief plan does: what doesn't fit a balloon whole,
+// or warns that the plan may not be the one wanted, goes in a box, whole;
+// the rest in a balloon of its own title.
+func TestSimBriefCheckNowOffBoxed(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// old: made 13 hours ago, else now; served: the route served, so
+		// the text tells it is now the one the avionics get.
+		old, served bool
+		// want begins the text told, in a box, else in a balloon.
+		want  string
+		boxed bool
+	}{
+		{name: "too long", served: true, want: "Saved SimBrief's plan EDDK-EDLN, made just now", boxed: true},
+		{name: "old", old: true, want: checkText + "it is more than 12 hours old.", boxed: true},
+		{name: "short", want: "Saved SimBrief's plan EDDK-EDLN, made just now"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			fake := &fakeSimBrief{plan: planMade("1", time.Now().Add(-time.Hour))}
+			env := testWatch(t, fake, fake.plan)
+
+			synctest.Wait()
+			env.w.SetOn(false)
+
+			plan := planMade("9", time.Now())
+			if tc.old {
+				plan = planMade("8", time.Now().Add(-13*time.Hour))
+			}
+
+			if !tc.served {
+				plan.Procedures = simbrief.Procedures{}
+			}
+
+			env.s.mu.Lock()
+			env.s.served = tc.served
+			env.s.mu.Unlock()
+
+			fake.set(plan, nil)
+
+			report, boxed := boxes()
+			env.w.CheckNow(report)
+			synctest.Wait()
+
+			b := hubOf(env.s).next()
+			if !tc.boxed {
+				if b == nil || b.Title != CheckTitle || b.Warning || len(boxed) != 0 ||
+					!strings.HasPrefix(b.Text, tc.want) {
+					t.Errorf("%s: %+v, boxed %d", tc.name, b, len(boxed))
+				}
+
+				return
+			}
+
+			if b != nil || len(boxed) != 1 {
+				t.Fatalf("%s: %+v, boxed %d", tc.name, b, len(boxed))
+			}
+
+			text := <-boxed
+			if !strings.HasPrefix(text, tc.want) || !strings.HasSuffix(text, "false") ||
+				strings.Contains(text, "…") || tc.served && len(text) <= balloon.MaxText {
+				t.Errorf("%s: boxed %q", tc.name, text)
+			}
+		})
+	}
+}
+
 // takeBalloon is the next balloon s holds for the tray, a reply first,
 // failing without one.
 func takeBalloon(t *testing.T, s *Import) balloon.Balloon {
@@ -2228,8 +2325,8 @@ func takeBalloon(t *testing.T, s *Import) balloon.Balloon {
 // Check SimBrief now looks at once, also while failing, and tells what
 // it found in a balloon: no new plan, SimBrief not reached, a plan that
 // waits for the flight; a plan imported the usual balloon tells. Off, it
-// imports the latest plan, as Import latest SimBrief plan does, told in a
-// balloon too.
+// imports the latest plan, as Import latest SimBrief plan does, told as
+// that tells it.
 func TestSimBriefWatchCheckNow(t *testing.T) {
 	t.Parallel()
 
@@ -2238,7 +2335,7 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 		env := testWatch(t, fake, fake.plan)
 
 		synctest.Wait()
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, env.s); fake.count() != 2 || b.Title != CheckTitle || b.Warning ||
@@ -2248,9 +2345,9 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 		}
 
 		fake.set(nil, simbrief.ErrUnreachable)
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, env.s); fake.count() != 4 || !b.Warning ||
@@ -2260,7 +2357,7 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 
 		env.sim.set(true, false, 100)
 		fake.set(planMade("2", time.Now()), nil)
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		// The reply tells it, counted as told: no notice, nor one at the
@@ -2288,7 +2385,7 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 		hubOf(env.s).running = func() bool { return true }
 
 		fake.set(planMade("4", time.Now()), nil)
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, env.s); env.imports() != 2 || b.Title != autoTitle ||
@@ -2298,14 +2395,22 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 
 		hubOf(env.s).running = func() bool { return false }
 
+		// Off, too long for a balloon, in a box, whole.
 		env.w.SetOn(false)
 		fake.set(planMade("3", time.Now()), nil)
-		env.w.CheckNow()
+
+		report, boxed := boxes()
+		env.w.CheckNow(report)
 		synctest.Wait()
 
-		if b := takeBalloon(t, env.s); b.Title != CheckTitle || b.Warning ||
-			!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK-EDLN, made just now, as ") {
-			t.Errorf("off: %+v", b)
+		if b := hubOf(env.s).next(); b != nil || len(boxed) != 1 {
+			t.Fatalf("off: %+v, boxed %d", b, len(boxed))
+		}
+
+		if text := <-boxed; !strings.HasPrefix(text,
+			"Saved SimBrief's plan EDDK-EDLN, made just now, as ") ||
+			!strings.HasSuffix(text, "It is now the route the avionics and the EFB app get.false") {
+			t.Errorf("off: %q", text)
 		}
 
 		err := os.Remove(filepath.Join(env.s.appDir, UserFile))
@@ -2315,7 +2420,7 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 
 		env.w.SetOn(true)
 		synctest.Wait()
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, env.s); b.Title != CheckTitle || !b.Warning ||
@@ -2433,7 +2538,7 @@ func TestSimBriefWatchTellsKept(t *testing.T) {
 			"imported again only when you generate a new one in SimBrief."
 
 		for range 2 {
-			env.w.CheckNow()
+			env.w.CheckNow(noBox(t))
 			synctest.Wait()
 
 			if b := takeBalloon(t, env.s); b.Title != CheckTitle || b.Text != want ||

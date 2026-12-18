@@ -87,8 +87,8 @@ func (s *Server) airportsNow() []position.Airport {
 	return s.cfg.Airports()
 }
 
-// codes are the official codes of r's points openAIP gave, by index,
-// for the form's route.
+// codes are the official codes of r's points, by index, for the form's
+// route: openAIP's, or the sim's, see route.Point.Code.
 func codes(r *loaded) []string {
 	out := make([]string, 0, len(r.Points))
 	for _, p := range r.Points {

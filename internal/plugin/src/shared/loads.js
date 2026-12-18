@@ -1018,9 +1018,7 @@
 
   /** The stations of a plan's others, as text: Copilot 77 kg, … */
   function othersText(others) {
-    return others
-      .map((s) => s.name + " " + Math.round(s.kg) + " kg")
-      .join(", ");
+    return others.map((s) => s.name + " " + thousands(s.kg) + " kg").join(", ");
   }
 
   /**

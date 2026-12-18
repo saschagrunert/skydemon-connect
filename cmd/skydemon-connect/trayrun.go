@@ -255,7 +255,7 @@ const (
 )
 
 // greetingWarning is the warning of text, titled title, which the tray
-// may show in place of its welcome, see notice.greets; nil for "".
+// may show in place of its welcome, see notice.Notice.Greets; nil for "".
 func greetingWarning(title, text string) *notice.Notice {
 	n := notice.Warning("", text)
 	if n != nil {

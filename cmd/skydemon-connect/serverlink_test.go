@@ -789,13 +789,23 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 	}
 }
 
-// SimBrief's page gets its weights in the units of the plan the import
-// fetched last, a plan whose units can't be read in kg; kg before one,
-// and after a fetch that failed, the last plan's.
+// SimBriefPounds is the units of the plan the import fetched last, a plan
+// whose units can't be read in kg; kg before one, and after a fetch that
+// failed, the last plan's; kg too once the SimBrief user set up is
+// another than the plan's, or none.
 func TestSimBriefUnitsConfigured(t *testing.T) {
 	t.Parallel()
 
-	link := testLink(testutil.Log(t))
+	dir, l := t.TempDir(), testutil.Log(t)
+	link := newServerLink(newAirportStore("", l), dir, l)
+	link.setup = offSetup{}
+	user := filepath.Join(dir, simbriefimport.UserFile)
+	testutil.WriteFile(t, user, "123456\r\n")
+
+	pilot, err := simbrief.ParseUser("123456")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var cfg routeserver.Config
 
@@ -816,11 +826,32 @@ func TestSimBriefUnitsConfigured(t *testing.T) {
 	}
 
 	for i, want := range []bool{true, true, false} {
-		_, _ = latest(t.Context(), simbrief.User{})
+		_, _ = latest(t.Context(), pilot)
 
 		if got := cfg.SimBriefPounds(); got != want {
 			t.Errorf("fetch %d: pounds %v, want %v", i, got, want)
 		}
+	}
+
+	link.fetched(&simbrief.Plan{Pounds: true}, pilot)
+
+	if !cfg.SimBriefPounds() {
+		t.Error("pounds again")
+	}
+
+	testutil.WriteFile(t, user, "someone\r\n")
+
+	if cfg.SimBriefPounds() {
+		t.Error("another user: pounds")
+	}
+
+	err = os.Remove(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.SimBriefPounds() {
+		t.Error("no user: pounds")
 	}
 }
 

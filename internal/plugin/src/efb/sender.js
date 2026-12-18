@@ -217,11 +217,16 @@
       this.seen = notFlown();
       // elsewhere is the ID of the newest route as it came while it is no
       // route for this flight, see decide and countRoute, null while it
-      // is one, or none; decidedFor, the route that was decided of, null
+      // is one, or none; decidedFor, the route that was decided on, null
       // for none. aircraft: what the aircraft holds while no route
       // counts, its fuel and mass, see ownLoads, null else.
       /** @type {string | null} */
       this.elsewhere = null;
+      // elsewhereFrom: where the aircraft took off, where elsewhere was
+      // decided so after a stand on blocks, see decide, null else: the
+      // page tells how far from there it starts, see noRouteText.
+      /** @type {{ lat: number, lon: number } | null} */
+      this.elsewhereFrom = null;
       /** @type {string | null} */
       this.decidedFor = null;
       // firstFor: the flight's first route, by its ID, and whether it
@@ -262,11 +267,14 @@
       // ID, e.g. with a tap, which a newer route coming and going doesn't
       // undo, see decide; a move or a turnaround forgets them. heldSeen:
       // the tracker's heldRestarts taken, see heldTurnaround;
-      // liftPending: one is decided with the next answer that tells.
+      // liftPending: one is decided with the next answer that tells;
+      // liftedAt: when it took off, by Date.now, 0 before, see decide.
       this.movedSetUp = false;
       this.movePending = false;
       this.heldSeen = 0;
       this.liftPending = false;
+      /** @type {number} */
+      this.liftedAt = 0;
       /** @type {string | null} */
       this.startSetUp = null;
       /** @type {Map<string, number>} */
@@ -604,8 +612,9 @@
      * decideMoved, none unless it starts here, see nearStart, whatever
      * its age; "lifted", after a takeoff from a long stand on blocks with
      * the engines running, see heldTurnaround, none unless it starts
-     * within NEAR_START_M of where the aircraft lifted off; "later", a
-     * route after the flight's first, which counts.
+     * within NEAR_START_M of where the aircraft lifted off, or was saved
+     * since the takeoff, see liftedAt, as decided only later, as "later"
+     * counts it; "later", a route after the flight's first, which counts.
      * One counted since, see countedRoutes, counts. Notes where,
      * decidedPos, which a move on the ground is told by, see
      * movedOnGround, and, where none counts, names the flight by the
@@ -628,9 +637,10 @@
       } else if (route && kind === "lifted") {
         const start = route.points[0];
         none =
-          !liftOff ||
-          distanceM(liftOff.lat, liftOff.lon, start.lat, start.lon) >
-            NEAR_START_M;
+          !this.savedSinceLift(route) &&
+          (!liftOff ||
+            distanceM(liftOff.lat, liftOff.lon, start.lat, start.lon) >
+              NEAR_START_M);
       } else if (route && kind === "start") {
         none = startsElsewhere(
           route,
@@ -647,19 +657,36 @@
         none = false;
       }
       this.elsewhere = none && route ? route.id : null;
+      this.elsewhereFrom = none && route && liftOff ? liftOff : null;
       this.elsewhereSaved = route ? route.savedAt || 0 : 0;
       if (route && none) {
         console.log(
           "[SkyDemonConnect] " +
             this.nameOf(route) +
-            ": no route for this flight, it starts " +
-            nmText(distanceFromStart(route)) +
-            " NM away",
+            ": no route for this flight, " +
+            (this.elsewhereFrom ? "" : "it ") +
+            startText(route, this.elsewhereFrom),
         );
       }
       if (!route || none) {
         this.nameFrom(liftOff);
       }
+    }
+
+    /**
+     * Whether route was saved since the takeoff after a long stand on
+     * blocks with the engines running, see liftedAt: in the flight that
+     * took off then. Not one without savedAt, of an older
+     * SkyDemonConnect, nor one dated ahead of the PC's clock, either of
+     * which may be the route just flown.
+     * @param {ServerRoute} route
+     */
+    savedSinceLift(route) {
+      return (
+        typeof route.savedAt === "number" &&
+        route.savedAt > this.liftedAt &&
+        route.savedAt <= Date.now()
+      );
     }
 
     /**
@@ -972,7 +999,9 @@
      * Tracker.gps, which SkyDemonConnect logs as they change, see
      * routeserver.logEFB; notes, what the set-up logged of how it set the
      * cockpit, see setupNote, which it logs a line each; and the notices
-     * shown, see PcNotices.query.
+     * shown, see PcNotices.query. First, the route decided on in this
+     * flight, so that SkyDemonConnect started in flight hands it out, not
+     * the first of its file.
      * @param {string[]} [notes]
      */
     routeUrl(notes) {
@@ -996,6 +1025,7 @@
       }
       return (
         ROUTE_URL +
+        (this.decidedFor ? "&holds=" + queryValue(this.decidedFor) : "") +
         (report ? "&setup=" + queryValue(report) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         (this.flights > 0 ? "&flight=" + this.flights : "") +

@@ -1804,7 +1804,7 @@ test("view: the tools last, closed, their line telling the cockpit set-up's swit
   assert.equal(tools[at].props.class, "sdc-buttons");
   assert.match(
     tools[at - 1].children[0],
-    /^At the route's start: fuel and payload, .*; without a route, the airport's QNH and radios$/,
+    /^At the route's start: fuel and payload, radios, QNH, .*; without a route, the airport's QNH and radios$/,
   );
   assert.equal(button.textContent, "Cockpit set-up: on");
   sender.setupSwitch.on.set(false);

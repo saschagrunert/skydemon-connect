@@ -3,6 +3,7 @@ package aircraft
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -195,9 +196,28 @@ func count(n int, thing string) string {
 }
 
 // kg, kt and ft are a mass, a speed and an altitude, whole, with their
-// units.
-func kg(v float64) string { return fmt.Sprintf("%.0f kg", math.Round(v)) }
+// units, the mass and the altitude with their thousands set apart, as the
+// EFB app shows them, e.g. "1,157 kg" and "14,000 ft".
+func kg(v float64) string { return thousands(int(math.Round(v))) + " kg" }
 
 func kt(v float64) string { return fmt.Sprintf("%.0f kt", math.Round(v)) }
 
-func ft(v int) string { return fmt.Sprintf("%d ft", v) }
+func ft(v int) string { return thousands(v) + " ft" }
+
+// thousandsGroup is how many digits thousands groups.
+const thousandsGroup = 3
+
+// thousands is n with its thousands set apart, e.g. "6,000" or "-1,500",
+// as simbrief's.
+func thousands(n int) string {
+	s, sign := strconv.Itoa(n), ""
+	if n < 0 {
+		s, sign = s[1:], "-"
+	}
+
+	for i := len(s) - thousandsGroup; i > 0; i -= thousandsGroup {
+		s = s[:i] + "," + s[i:]
+	}
+
+	return sign + s
+}

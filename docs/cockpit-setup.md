@@ -967,16 +967,19 @@ next flight:
 
 **Not the route just flown:** it never sets up by itself for a route
 that starts within 1 NM of where the aircraft first took off since the
-flight began or its last turnaround, e.g. a circuit, also one loaded or
-sent in flight, or a return to the departure, whether or not it was set
-up there:
+flight began, its last turnaround, or its last takeoff after two minutes
+or more on blocks with the engine running, e.g. a circuit, also one
+loaded or sent in flight, or a return to the departure, whether or not
+it was set up there:
 `Cockpit not set up: it starts where the aircraft took off`. Only a tap
 on **Send to avionics** sets it up. The next route from an airfield a
 few NM away sets up as any other, and so does the next route of a plan
 with several landings, handed out after the one flown, also from the
 same airfield, e.g. after circuits, where the avionics took the one
 flown, sent or loaded: not otherwise, e.g. after circuits answered with
-**KEEP** on the G1000's question and flown anyway.
+**KEEP** on the G1000's question and flown anyway. The airport alone
+still sets up in each turnaround, also back at the departure, see
+[without a route](#without-a-route).
 
 ### When it waits
 
@@ -1044,7 +1047,8 @@ airport within 5 NM it sets nothing, and says
 `Cockpit not set up: no airport where the aircraft stands`. Should MSFS
 not answer the search for it, as it may while it still loads the flight,
 it says `Cockpit not set up: the sim didn't answer the search for an airport`
-and asks again a few seconds later: it asks up to three times in all.
+and asks again a few seconds later: it asks by itself up to three times
+in all, the third time ending with `not asked again after 3 tries`.
 
 ### When it sets up without a route
 

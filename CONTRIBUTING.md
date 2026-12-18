@@ -29,7 +29,7 @@ JavaScript also needs `make lint-js typecheck-js` (or `make verify-js`
 for those and `verify-format` at once), and one to go.mod or
 tools/go.mod `make verify-tidy`.
 [Build, test and release](docs/development.md#build-test-and-release)
-lists the targets and what each needs; `make help` lists all of them.
+lists the targets and what each needs; `make help` lists the main ones.
 The plugin's two scripts are made of the fragments in
 `internal/plugin/src`: edit those and run `go generate ./internal/plugin`,
 see [the layout](docs/development.md#build-test-and-release). After

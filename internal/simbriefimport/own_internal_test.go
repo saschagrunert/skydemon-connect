@@ -206,7 +206,7 @@ func TestSimBriefWatchLeavesOwn(t *testing.T) {
 		}
 
 		// Check SimBrief now tells it again.
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, s); b.Title != CheckTitle || b.Warning || b.Text != testOwnText ||
@@ -264,7 +264,7 @@ func TestSimBriefWatchLeavesOwnEveryLook(t *testing.T) {
 		hubOf(s).running = func() bool { return true }
 
 		fake.set(planMade("5", time.Now()), nil)
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if got := replies(s); env.ownLeft() != 2 || len(got) != 1 || got[0].Title != ownTitle ||
@@ -396,12 +396,18 @@ func TestSimBriefWatchOwnImportedByHand(t *testing.T) {
 
 		env.w.SetOn(false)
 		fake.set(planMade("3", time.Now()), nil)
-		env.w.CheckNow()
+
+		report, boxed := boxes()
+		env.w.CheckNow(report)
 		synctest.Wait()
 
-		if b := takeBalloon(t, s); b.Title != CheckTitle || b.Warning || env.ownLeft() != 1 ||
-			!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK-EDLN, made just now, as ") {
-			t.Errorf("checked, off: %+v", b)
+		if b := hubOf(s).next(); b != nil || len(boxed) != 1 || env.ownLeft() != 1 {
+			t.Fatalf("checked, off: %+v, boxed %d", b, len(boxed))
+		}
+
+		if text := <-boxed; !strings.HasPrefix(text,
+			"Saved SimBrief's plan EDDK-EDLN, made just now, as ") {
+			t.Errorf("checked, off: %q", text)
 		}
 	})
 }
@@ -575,7 +581,7 @@ func TestSimBriefWatchOwnCheckedAfterRestart(t *testing.T) {
 		s := env.s
 
 		synctest.Wait()
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, s); b.Title != CheckTitle || b.Text != testOwnText ||
@@ -584,7 +590,7 @@ func TestSimBriefWatchOwnCheckedAfterRestart(t *testing.T) {
 		}
 
 		after(staleAfter)
-		env.w.CheckNow()
+		env.w.CheckNow(noBox(t))
 		synctest.Wait()
 
 		if b := takeBalloon(t, s); !strings.HasPrefix(b.Text, "No new SimBrief plan: your "+
@@ -886,6 +892,92 @@ func TestSeenFlushed(t *testing.T) {
 	err := json.Unmarshal([]byte(testutil.ReadFile(t, path)), &record)
 	if err != nil || len(record.Sent) != 2 {
 		t.Errorf("record %+v, %v", record, err)
+	}
+}
+
+// A route sent that an import by hand drops while the seen file can't be
+// read, here a link to itself, doesn't come back with the file once it
+// can be: it is dropped then, as the log says, and not written again.
+func TestSeenForgetSentWhileUnread(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, simbriefSeenFile)
+	l, out := testutil.Logger()
+
+	err := os.Symlink(path, path)
+	if err != nil {
+		t.Skip("links can't be made:", err)
+	}
+
+	var p seenPlans
+
+	p.forgetSent(func(sentRoute) bool { return true },
+		func(sent sentRoute) { l.Printf("dropped %s", sent.Destination) }, dir, l)
+
+	err = os.Remove(path)
+	if err == nil {
+		err = os.WriteFile(path,
+			[]byte(`{"sent":[{"departure":"EDDK","destination":"EDLN","opened":1}]}`), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.flush(dir, l)
+
+	var record seenRecord
+
+	err = json.Unmarshal([]byte(testutil.ReadFile(t, path)), &record)
+	if err != nil || len(record.Sent) != 0 || len(p.sentRoutes(dir, l)) != 0 ||
+		strings.Count(out.String(), "dropped EDLN") != 1 {
+		t.Errorf("record %+v, %v\n%s", record, err, out)
+	}
+}
+
+// While the seen file can't be read, the routes sent that imports drop
+// are dropped from it once it can be, of the newest maxAgain imports.
+func TestSeenForgetSentKept(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, simbriefSeenFile)
+	l, _ := testutil.Logger()
+
+	err := os.Symlink(path, path)
+	if err != nil {
+		t.Skip("links can't be made:", err)
+	}
+
+	var p seenPlans
+
+	dest := func(i int) string { return fmt.Sprintf("ED%03d", i) }
+
+	for i := range maxAgain + 1 {
+		p.forgetSent(func(sent sentRoute) bool { return sent.Destination == dest(i) },
+			func(sentRoute) {}, dir, l)
+	}
+
+	if len(p.file.again) != maxAgain {
+		t.Errorf("%d changes kept", len(p.file.again))
+	}
+
+	err = os.Remove(path)
+	if err == nil {
+		err = os.WriteFile(path, []byte(`{"sent":[`+
+			`{"departure":"EDDK","destination":"`+dest(0)+`","opened":1},`+
+			`{"departure":"EDDK","destination":"`+dest(maxAgain)+`","opened":1}]}`), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.flush(dir, l)
+
+	if sent := p.sentRoutes(dir, l); len(sent) != 1 || sent[0].Destination != dest(0) {
+		t.Errorf("sent %+v", sent)
 	}
 }
 

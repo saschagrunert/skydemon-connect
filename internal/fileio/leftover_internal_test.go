@@ -85,6 +85,32 @@ func TestSweep(t *testing.T) {
 	s.sweep(filepath.Join(dir, "gone", "x"))
 }
 
+// A path without a folder is of the folder the app runs in, which is
+// listed and swept as any other. Not in parallel: t.Chdir changes the
+// process's folder.
+func TestSweepRelative(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-2 * time.Hour)
+
+	path := filepath.Join(dir, "ahead.json.123.tmp")
+
+	err := os.WriteFile(path, nil, 0o600)
+	if err == nil {
+		err = os.Chtimes(path, old, old)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(dir)
+	newSweeper(time.Hour, time.Now).sweep("ahead.json")
+
+	if got := names(t, dir); len(got) != 0 {
+		t.Errorf("left %q", got)
+	}
+}
+
 // Write removes a new file of its own left over beside the file, e.g. by
 // a crash, also one of WriteNew's.
 func TestWriteSweeps(t *testing.T) {
@@ -117,6 +143,51 @@ func TestWriteSweeps(t *testing.T) {
 
 	if got := names(t, dir); !slices.Equal(got, []string{"exe.xml", "route.pln"}) {
 		t.Errorf("files %q", got)
+	}
+}
+
+// A Held folder's writes remove their own new files left over too, e.g.
+// the GTN's, as Write's do; a recent one, or one of another name, stays.
+func TestHeldSweeps(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	old := time.Now().Add(-2 * leftoverAge)
+
+	for _, name := range []string{
+		"SKYDEMON.gfp.1.tmp", "user.wpt.2.tmp", "user.wpt.3.tmp", "other.gfp.4.tmp",
+	} {
+		path := filepath.Join(dir, name)
+
+		err := os.WriteFile(path, nil, 0o600)
+		if err == nil && name != "user.wpt.3.tmp" {
+			err = os.Chtimes(path, old, old)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h, err := Hold(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = h.WriteOnce("SKYDEMON.gfp", []byte("x"))
+	if err == nil {
+		err = h.WriteNew("user.wpt", []byte("x"))
+	}
+
+	h.Release()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"SKYDEMON.gfp", "other.gfp.4.tmp", "user.wpt", "user.wpt.3.tmp"}
+	if got := names(t, dir); !slices.Equal(got, want) {
+		t.Errorf("files %q, want %q", got, want)
 	}
 }
 

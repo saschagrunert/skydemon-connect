@@ -744,6 +744,88 @@ func TestSettingsByHand(t *testing.T) {
 	}
 }
 
+// A SimBrief user's or openAIP key's file that is there but can't be
+// read leaves its field empty, which says so, rather than look not set
+// up, as one that isn't there does, with its own cue; the log says why,
+// once, not each time the window opens, without the file's text. Left
+// empty, the file stays; typed, it is replaced.
+func TestSettingsAccountFileUnreadable(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+
+	l, out := testutil.Logger()
+	s.l = l
+
+	// No file yet is no error: the field is empty, with its cue.
+	for label, cue := range map[string]string{
+		labelSimBrief: "username or pilot ID",
+		labelOpenAIP:  "API key, from your profile on openaip.net",
+	} {
+		if f := s.field(t, label); f.Text != "" || f.Cue != cue {
+			t.Errorf("%s without a file: text %q, cue %q", label, f.Text, f.Cue)
+		}
+	}
+
+	if out.String() != "" {
+		t.Errorf("without files logged %q", out)
+	}
+
+	tooBig := "pilot42\r\n" + strings.Repeat("#", userfolders.MaxAppFile)
+
+	err := os.WriteFile(filepath.Join(s.dir, simbriefimport.UserFile), []byte(tooBig), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Mkdir(filepath.Join(s.dir, openAIPKeyFile), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for label, name := range map[string]string{
+		labelSimBrief: simbriefimport.UserFile,
+		labelOpenAIP:  openAIPKeyFile,
+	} {
+		f := s.field(t, label)
+		if want := "can't read " + name + ": see the log"; f.Text != "" || f.Cue != want {
+			t.Errorf("%s: text %q, cue %q, want %q", label, f.Text, f.Cue, want)
+		}
+
+		if !strings.Contains(out.String(), name) {
+			t.Errorf("%s not logged: %q", name, out)
+		}
+	}
+
+	if logged := out.String(); !strings.Contains(logged, fileio.ErrTooBig.Error()) ||
+		strings.Contains(logged, "pilot42") {
+		t.Errorf("logged %q", logged)
+	}
+
+	s.field(t, labelSimBrief)
+
+	for _, name := range []string{simbriefimport.UserFile, openAIPKeyFile} {
+		if n := strings.Count(out.String(), name); n != 1 {
+			t.Errorf("%s logged %d times: %q", name, n, out)
+		}
+	}
+
+	if msg := s.set(t, map[string]string{labelTraffic: "false"}); msg == "" ||
+		s.file(t, simbriefimport.UserFile) != tooBig {
+		t.Errorf("left empty: %q, file %q", msg, s.file(t, simbriefimport.UserFile))
+	}
+
+	s.set(t, map[string]string{labelSimBrief: "pilot43"})
+
+	if got := s.file(t, simbriefimport.UserFile); got != "pilot43\r\n" {
+		t.Errorf("typed: file %q", got)
+	}
+
+	if f := s.field(t, labelSimBrief); f.Text != "pilot43" || f.Cue != "username or pilot ID" {
+		t.Errorf("read again: %+v", f)
+	}
+}
+
 // With UDP off in the settings, the tablet's field says so, and empty
 // keeps it off.
 func TestSettingsUDPOff(t *testing.T) {
@@ -772,6 +854,24 @@ func TestSettingsUDPOff(t *testing.T) {
 
 	if values, _, _ := readSettings(s.dir); values["udp"] != "127.0.0.1,192.168.1.23" {
 		t.Errorf("values %v", values)
+	}
+
+	// A udp= without com= is left out, so UDP runs on auto, as the cue
+	// says then.
+	left := newTestSettings(t)
+
+	err = userfolders.WriteAppFile(left.dir, settingsfile.Name, "udp=\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f := left.field(t, labelTablet)
+	if f.Cue != "empty: this PC and every local network" {
+		t.Errorf("udp= left out: tablet %+v", f)
+	}
+
+	if f := left.field(t, labelTraffic); f.Off != "" {
+		t.Errorf("udp= left out: traffic off %q", f.Off)
 	}
 }
 
@@ -1236,6 +1336,22 @@ func TestSettingsOff(t *testing.T) {
 		t.Errorf("moved, then gone: %q, want %q", got, fromEntryText)
 	}
 
+	// With the settings unreadable, whether the option moved can't be
+	// told, and a tick couldn't save it: the field says only that it was
+	// given, moved or not.
+	err = os.Mkdir(filepath.Join(moved.dir, settingsfile.Name), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, was := range []bool{true, false} {
+		moved.optionsMoved(was)
+
+		if got := moved.field(t, labelTablet).Off; got != "-udp given at start" {
+			t.Errorf("moved %v, unreadable: %q", was, got)
+		}
+	}
+
 	none := &settingsWindow{s: newLiveSettings(flags(t), "", testutil.Log(t))}
 	none.s.getenv = func(string) string { return "" }
 
@@ -1256,6 +1372,7 @@ func TestSettingsOff(t *testing.T) {
 var (
 	errTestLogon      = errors.New("access denied")
 	errTestParagraphs = errors.New("first\n\nsecond")
+	errTestCRLF       = errors.New("third\r\n\tfourth")
 )
 
 // Ticking Start with Windows saves the options first: should the Run key
@@ -1714,12 +1831,13 @@ func TestSettingsFailuresLogged(t *testing.T) {
 		t.Errorf("logged %q", logs)
 	}
 
-	// One of lines, e.g. joined, is on one line too.
+	// One of lines, e.g. joined, is on one line too, also with CRLF and
+	// tabs.
 	l, out := testutil.Logger()
 	a := applied{log: l}
-	a.fail(errors.Join(errTestLogon, errTestParagraphs))
+	a.fail(errors.Join(errTestLogon, errTestParagraphs, errTestCRLF))
 
-	if want := "settings: access denied first second\n"; out.String() != want {
+	if want := "settings: access denied first second third fourth\n"; out.String() != want {
 		t.Errorf("logged %q, want %q", out, want)
 	}
 }

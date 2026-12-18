@@ -62,8 +62,8 @@ func newAircraftMaker(routes string, saved *savedFile, l *log.Logger) *aircraftM
 // Texts of the balloon of an aircraft profile saved.
 const (
 	aircraftSavedTitle = "SkyDemon aircraft created"
-	aircraftSavedText  = ". Click to show it in Explorer, then copy it into SkyDemon's " +
-		"Aircraft folder."
+	aircraftSavedText  = ". Click to show it in Explorer; close SkyDemon, then copy it into " +
+		"its Aircraft folder."
 )
 
 // savedFile is the file Create SkyDemon aircraft saved last, until the

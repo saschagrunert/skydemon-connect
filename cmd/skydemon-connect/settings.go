@@ -267,11 +267,12 @@ type liveSettings struct {
 	// hasn't removed it since.
 	moved atomic.Bool
 
-	// mu keeps one change of the file at a time, and guards readErr.
+	// mu keeps one change of the file at a time, and guards readErrs.
 	mu sync.Mutex
-	// readErr is the error reading the file last logged, see logReadErr:
-	// "" for none.
-	readErr string
+	// readErrs are the errors reading the settings file and the files of
+	// dir the window shows last logged, by name, see logFileErr: none for
+	// none.
+	readErrs map[string]string
 }
 
 // newLiveSettings are the settings in dir of the app started with c.

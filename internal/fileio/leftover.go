@@ -1,6 +1,7 @@
 package fileio
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,15 +27,15 @@ var leftovers = newSweeper(leftoverAge, time.Now) //nolint:gochecknoglobals // s
 // sweeper removes the new files of Write's left over in a folder, e.g. by
 // a crash between a write and its rename, which nothing else removes in
 // the folders of other programs: MSFS's exe.xml's, SkyDemon's routes', the
-// GTN's written without a held folder. Writes in a Held folder, see
-// Held.temp, aren't swept: they go through the held folder's root, which
-// the sweep doesn't list. Each folder is listed once, as the first file is written in it,
-// so that writing a file again and again, e.g. ahead.json, lists none
-// again; a file left over of a name is removed as that name is first
-// written, and only then: a file of another program that happens to be
-// named alike, or another file's left over, is left alone. A new file of
-// this app's is made after its folder was listed, and so is never taken
-// for one left over, also one WriteDated dates back.
+// GTN's, also those of a Held folder's writes, see Held.sweep, which list
+// and remove through the folder held. Each folder is listed once, as the
+// first file is written in it, so that writing a file again and again,
+// e.g. ahead.json, lists none again; a file left over of a name is
+// removed as that name is first written, and only then: a file of
+// another program that happens to be named alike, or another file's left
+// over, is left alone. A new file of this app's is made after its folder
+// was listed, and so is never taken for one left over, also one
+// WriteDated dates back.
 type sweeper struct {
 	// age is leftoverAge, now time.Now, a test's.
 	age time.Duration
@@ -64,6 +65,30 @@ func newSweeper(age time.Duration, now func() time.Time) *sweeper {
 func (s *sweeper) sweep(path string) {
 	dir, name := filepath.Split(path)
 
+	from := dir
+	if from == "" {
+		from = "."
+	}
+
+	open := func() (*os.File, error) { return os.Open(from) }
+	lstat := func(tmp string) (fs.FileInfo, error) {
+		return os.Lstat(filepath.Join(from, tmp))
+	}
+
+	for _, tmp := range s.take(dir, name, open, lstat) {
+		_ = os.Remove(filepath.Join(dir, tmp))
+	}
+}
+
+// take is the names of the new files of Write's left over of name in
+// dir, the folder's path, which the caller removes, listing the folder
+// first if it is the first written in it: opened by open, its files
+// looked at by lstat, by their names.
+func (s *sweeper) take(
+	dir, name string,
+	open func() (*os.File, error),
+	lstat func(string) (fs.FileInfo, error),
+) []string {
 	s.mu.Lock()
 
 	d := s.dirs[dir]
@@ -74,44 +99,47 @@ func (s *sweeper) sweep(path string) {
 
 	s.mu.Unlock()
 
-	d.once.Do(func() { d.left = s.list(dir) })
+	d.once.Do(func() { d.left = s.list(open, lstat) })
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	left := d.left[name]
 	delete(d.left, name)
 
-	s.mu.Unlock()
-
-	for _, tmp := range left {
-		_ = os.Remove(filepath.Join(dir, tmp))
-	}
+	return left
 }
 
-// list is the new files of Write's in dir older than s.age, by the name
-// of the file each was written for; none for a folder that can't be
-// read, e.g. one not made yet.
-func (s *sweeper) list(dir string) map[string][]string {
-	if dir == "" {
-		dir = "."
+// list is the new files of Write's in the folder open opens older than
+// s.age, by the name of the file each was written for; none for a folder
+// that can't be read, e.g. one not made yet.
+func (s *sweeper) list(
+	open func() (*os.File, error),
+	lstat func(string) (fs.FileInfo, error),
+) map[string][]string {
+	f, err := open()
+	if err != nil {
+		return nil
 	}
 
-	entries, err := os.ReadDir(dir)
+	names, err := f.Readdirnames(-1)
+	_ = f.Close()
+
 	if err != nil {
 		return nil
 	}
 
 	left := map[string][]string{}
 
-	for _, entry := range entries {
-		name, ok := tempOf(entry.Name())
+	for _, tmp := range names {
+		name, ok := tempOf(tmp)
 		if !ok {
 			continue
 		}
 
-		info, err := entry.Info()
+		info, err := lstat(tmp)
 		if err == nil && IsFile(info.Mode()) && s.now().Sub(info.ModTime()) > s.age {
-			left[name] = append(left[name], entry.Name())
+			left[name] = append(left[name], tmp)
 		}
 	}
 

@@ -191,7 +191,7 @@ type runningSimBrief struct {
 		ask func(text string, answer func(replace, answered bool)),
 	)
 	// check is Check SimBrief now, see simbriefimport.Watch.CheckNow.
-	check func()
+	check func(report func(text string, isErr bool))
 }
 
 // msfsEnd tells how MSFS ended: closed reports whether the app stops

@@ -177,7 +177,9 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 The exe is cross-compiled with Go from any OS. The Makefile uses the Go
 of go.mod's `toolchain` line (downloading it if needed), so that a build
 gives the same exe everywhere; CI installs that one, which
-`make verify-tidy` checks. `make help` lists all targets; the main ones:
+`make verify-tidy` checks. `make help` lists the main targets, which
+include those that follow; the Makefile describes the helpers CI uses,
+such as `make version`, `make last-release` and `make bundle-docs`.
 
 | Command                  | What it does                                                                                       | Needs                                                                            |
 | ------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |

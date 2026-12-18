@@ -9,10 +9,10 @@ const { plain, settle } = require("./load.js");
 const {
   AIRPORTS,
   ROUTE,
-  noRoute,
   poll,
   routeSender,
   simFac,
+  UNREADABLE,
 } = require("./efb-helpers.js");
 const {
   LEVEL_ROUTE,
@@ -501,7 +501,10 @@ test("Sender: cockpit set-up in a turnaround: nothing, nor logged, while a route
  * with step, which moves the aircraft to lon, in the air or on the
  * ground at gs, a second later, ticks and polls, and stand, which stands
  * it still for 200 s, its engine running: { ...routeSender's, step,
- * stand }.
+ * stand }. The PC's clock is a minute past ROUTE's save, as of a route
+ * saved before the flight: not one dated ahead of the clock, which
+ * wouldn't count as saved since a takeoff anyway, see
+ * Sender.savedSinceLift.
  */
 function hotStand(box, lon) {
   Object.assign(box, {
@@ -509,6 +512,7 @@ function hotStand(box, lon) {
     facilities: AIRPORTS.concat([simFac("A", "EDCC", 50, 9)]),
   });
   const t = routeSender(box);
+  t.clock.now = ROUTE.savedAt + 60000;
   t.values["PLANE LONGITUDE"] = lon;
   const step = async (at, air, gs) => {
     t.values["E:ZULU TIME"] += 1;
@@ -570,9 +574,13 @@ test("Sender: a takeoff after a stand on blocks with the engine running decides 
   assert.equal(t.s.counts(t.s.route), false);
   await poll(t.s);
   // The route flown doesn't start there: no route for this flight, the
-  // pilot log named by the stand, not following EDAA-EDBB again.
+  // pilot log named by the stand, not following EDAA-EDBB again. How far
+  // from the takeoff it starts, as the MFD says it, as that decided it,
+  // also as the aircraft flies on.
+  const fromTakeoff =
+    "No route for this flight: your newest, EDAA-EDBB, 41 NM from takeoff";
   assert.equal(t.s.counts(t.s.route), false);
-  assert.equal(t.s.status.get(), noRoute(41));
+  assert.equal(t.s.status.get(), fromTakeoff);
   assert.ok(
     t.logged.log.some((l) =>
       l.includes(
@@ -580,9 +588,24 @@ test("Sender: a takeoff after a stand on blocks with the engine running decides 
       ),
     ),
   );
+  assert.ok(
+    t.logged.log.includes(
+      "[SkyDemonConnect] EDAA-EDBB: no route for this flight, 41 NM from takeoff",
+    ),
+  );
   await t.step(8.5, true);
   assert.equal(t.s.live.get().routeId, null);
-  assert.equal(t.s.status.get(), noRoute(58));
+  assert.equal(t.s.status.get(), fromTakeoff);
+  await t.step(8.7, true);
+  assert.equal(t.s.status.get(), fromTakeoff);
+  // So with the G1000 loading the routes.
+  const w = await standingAtEdbb({ route: ROUTE, g1000: true });
+  for (const lon of [8.05, 8.5, 8.7]) {
+    await w.step(lon, true);
+  }
+  assert.equal(w.s.avionics, "G1000");
+  assert.equal(w.s.counts(w.s.route), false);
+  assert.equal(w.s.status.get(), fromTakeoff);
   await settle();
   assert.equal(t.s.noRoute.get(), "EDBB (no route)");
   // No set-up in the air.
@@ -631,6 +654,7 @@ test("Sender: a takeoff after a stand on blocks with the engine running decides 
   await v.step(8.5, true);
   assert.equal(v.s.liftPending, false);
   assert.equal(v.s.counts(v.s.route), false);
+  assert.equal(v.s.status.get(), fromTakeoff);
   assert.ok(
     v.logged.log.includes(
       "[SkyDemonConnect] taken off after a stand on blocks with the engines running, a new flight: no route for it",
@@ -661,6 +685,399 @@ test("Sender: a takeoff after a stand on blocks with the engine running decides 
   assert.equal(u.s.noRoute.get(), "");
   assert.equal(u.s.live.get().routeId, "c");
   assert.equal(u.s.live.get().legIndex, 1);
+});
+
+/**
+ * hotStand's t, flown from EDAA to EDBB serving ROUTE, on blocks there
+ * for 200 s, the engine running, and moved off.
+ */
+async function standingAtEdbb(box) {
+  const t = hotStand(box, 7);
+  await poll(t.s);
+  await t.step(7, false, 40);
+  for (const lon of [7.2, 7.5, 7.8]) {
+    await t.step(lon, true);
+  }
+  await t.step(8, false, 40);
+  await t.stand();
+  await t.step(8, false, 10);
+  await t.step(8.01, false, 40);
+  return t;
+}
+
+/** Has t's aircraft lift off at lon, a tick, no poll. */
+function liftOff(t, lon) {
+  Object.assign(t.values, {
+    "E:ZULU TIME": t.values["E:ZULU TIME"] + 1,
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+    "PLANE LONGITUDE": lon,
+  });
+  t.s.tick();
+}
+
+test("Sender: a takeoff after a stand on blocks with the engine running waits for an answer that tells, also where the last told nothing yet or couldn't be read", async () => {
+  const wait = () =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({ reason: "SkyDemon's routes are still being read" }),
+        ),
+    });
+  for (const fetch of [wait, UNREADABLE]) {
+    const box = { route: ROUTE };
+    const t = await standingAtEdbb(box);
+    // The answer before the takeoff tells nothing.
+    box.fetch = fetch;
+    await poll(t.s);
+    liftOff(t, 8.05);
+    assert.equal(t.s.liftPending, true);
+    assert.ok(!t.logged.log.some((l) => l.includes("taken off after a stand")));
+    // The route just flown comes: no route for the flight from EDBB.
+    delete box.fetch;
+    await t.step(8.2, true);
+    assert.equal(t.s.liftPending, false);
+    assert.equal(t.s.counts(t.s.route), false);
+    assert.ok(
+      t.logged.log.includes(
+        "[SkyDemonConnect] taken off after a stand on blocks with the engine running, a new flight: no route for it",
+      ),
+    );
+  }
+});
+
+test("Sender: decided late, a takeoff after a stand on blocks with the engine running counts a route saved since, as one saved in flight, not one dated ahead of the PC's clock", async () => {
+  const box = { route: ROUTE };
+  const t = await standingAtEdbb(box);
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  await t.step(8.05, true);
+  await t.step(8.2, true);
+  assert.equal(t.s.liftPending, true);
+  // Saved ten minutes after the takeoff, from where the aircraft is,
+  // 12 NM from where it lifted off.
+  t.clock.now += 600000;
+  box.route = Object.assign({}, ROUTE, {
+    id: "d",
+    savedAt: t.clock.now,
+    points: [
+      { lat: 50, lon: 8.3, type: "ReportingPoint" },
+      { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+    ],
+  });
+  box.offline = false;
+  await t.step(8.3, true);
+  assert.equal(t.s.liftPending, false);
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.ok(
+    t.logged.log.some((l) => l.endsWith("a new flight: Aa - Bb counts for it")),
+  );
+  await settle();
+  assert.equal(t.s.noRoute.get(), "");
+
+  // Dated ahead of the PC's clock, as may be the route just flown: not
+  // saved since, no route for the flight.
+  const ahead = { route: ROUTE };
+  const u = await standingAtEdbb(ahead);
+  ahead.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(u.s);
+  }
+  await u.step(8.05, true);
+  await u.step(8.2, true);
+  ahead.route = Object.assign({}, box.route, {
+    savedAt: u.clock.now + 3600000,
+  });
+  ahead.offline = false;
+  await u.step(8.3, true);
+  assert.equal(u.s.liftPending, false);
+  assert.equal(u.s.counts(u.s.route), false);
+  assert.ok(
+    u.logged.log.some((l) => l.endsWith("a new flight: no route for it")),
+  );
+});
+
+test("Sender: decided late, a new route saved in the stand before a takeoff from a stand on blocks with the engine running, that starts elsewhere, is no route for the flight, not offered, until saved again", async () => {
+  const wait = () =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({ reason: "SkyDemon's routes are still being read" }),
+        ),
+    });
+  // SkyDemonConnect telling nothing yet, or not answering, after which a
+  // route plugin may still load the route.
+  for (const offline of [false, true]) {
+    const box = { route: ROUTE };
+    const t = await standingAtEdbb(box);
+    if (offline) {
+      box.offline = true;
+    } else {
+      box.fetch = wait;
+    }
+    for (let i = 0; i < 3; i++) {
+      await poll(t.s);
+    }
+    // Saved in the stand, after the flight's start and before the
+    // takeoff, at EDCC, 37 NM from where the aircraft lifts off.
+    const zz = Object.assign({}, ROUTE, {
+      id: "zz",
+      savedAt: t.clock.now + 60000,
+      points: [
+        { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+        { lat: 50, lon: 10, aerodrome: true, type: "Aerodrome" },
+      ],
+    });
+    t.clock.now += 120000;
+    await t.step(8.05, true);
+    await t.step(8.2, true);
+    assert.equal(t.s.liftPending, true);
+    const notes = t.notes.length;
+    box.route = zz;
+    box.offline = false;
+    delete box.fetch;
+    await t.step(8.3, true);
+    assert.equal(t.s.liftPending, false);
+    const none =
+      "No route for this flight: your newest, Aa - Bb, 37 NM from takeoff";
+    for (let i = 0; i < 2; i++) {
+      await settle();
+      assert.equal(t.s.status.get(), none, String(offline));
+      assert.equal(t.s.elsewhere, "zz", String(offline));
+      assert.deepEqual(t.notes.slice(notes), [], String(offline));
+      assert.equal(t.s.waiting, null, String(offline));
+      await t.step(8.4, true);
+    }
+    // Saved again: it counts, sent with Send.
+    t.clock.now += 60000;
+    box.route = Object.assign({}, zz, { savedAt: t.clock.now });
+    await t.step(8.5, true);
+    assert.equal(t.s.counts(t.s.route), true, String(offline));
+    assert.equal(t.s.canSend.get(), true, String(offline));
+  }
+});
+
+test("Sender: decided late, near where the aircraft took off after a stand on blocks, a route that doesn't count, saved again in the air, is followed from the leg the aircraft is on, not held at its first", async () => {
+  // EDBB to EDAA without a route, on blocks there with the engine
+  // running, and off while SkyDemonConnect doesn't answer: no route
+  // shown at the takeoff.
+  const box = { route: null };
+  const t = hotStand(box, 8);
+  await poll(t.s);
+  await t.step(8, false, 40);
+  for (const lon of [7.8, 7.5, 7.2]) {
+    await t.step(lon, true);
+  }
+  await t.step(7, false, 40);
+  await t.stand();
+  await t.step(7, false, 10);
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  await t.step(7.01, false, 40);
+  await t.step(7.05, true);
+  assert.equal(t.s.liftPending, true);
+  // Saved before the takeoff, starting 58 NM from there: no route for
+  // the flight, decided still near where the aircraft lifted off.
+  const far = Object.assign({}, ROUTE, {
+    id: "far",
+    savedAt: t.clock.now - 1000,
+    points: [
+      { lat: 50, lon: 5.5, aerodrome: true, type: "Aerodrome" },
+      { lat: 50, lon: 6, type: "ReportingPoint" },
+      { lat: 50, lon: 6.5, type: "ReportingPoint" },
+      { lat: 50, lon: 7.5, type: "ReportingPoint" },
+      { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+    ],
+  });
+  box.route = far;
+  box.offline = false;
+  await t.step(7.06, true);
+  assert.equal(t.s.liftPending, false);
+  assert.equal(t.s.counts(t.s.route), false);
+  // Saved again in the air: it counts, followed from its third leg.
+  t.clock.now += 60000;
+  box.route = Object.assign({}, far, { savedAt: t.clock.now });
+  await t.step(7.1, true);
+  assert.equal(t.s.counts(t.s.route), true);
+  await settle();
+  await t.step(7.12, true);
+  assert.equal(t.s.live.get().routeId, "far");
+  assert.equal(t.s.live.get().legIndex, 3);
+});
+
+test("Sender: decided late, without the aircraft's position, a takeoff after a stand on blocks with the engine running is decided by where the aircraft lifted off", async () => {
+  const box = { route: ROUTE };
+  const t = await standingAtEdbb(box);
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  await t.step(8.05, true);
+  await t.step(8.2, true);
+  assert.equal(t.s.liftPending, true);
+  // Back as the sim has no position, e.g. 0°/0° for a moment.
+  box.offline = false;
+  t.values["PLANE LATITUDE"] = 0;
+  await t.step(0, true);
+  assert.equal(t.s.liftPending, false);
+  assert.equal(t.s.counts(t.s.route), false);
+  assert.equal(
+    t.s.status.get(),
+    "No route for this flight: your newest, EDAA-EDBB, 41 NM from takeoff",
+  );
+});
+
+test("Sender: a route that comes in the air after a takeoff from a stand on blocks without one is followed from the leg the aircraft is on", async () => {
+  // EDBB to EDAA without a route, on blocks there with the engine
+  // running, and off.
+  const box = { route: null };
+  const t = hotStand(box, 8);
+  await poll(t.s);
+  await t.step(8, false, 40);
+  for (const lon of [7.8, 7.5, 7.2]) {
+    await t.step(lon, true);
+  }
+  await t.step(7, false, 40);
+  await t.stand();
+  await t.step(7, false, 10);
+  await t.step(7.01, false, 40);
+  for (const lon of [7.05, 7.15, 7.25]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.tracker.heldRestarts, 1);
+  // Saved in flight, its second leg the one the aircraft is on.
+  box.route = Object.assign({}, ROUTE, {
+    id: "n",
+    savedAt: t.clock.now,
+    points: [
+      { lat: 50, lon: 6.5, aerodrome: true, type: "Aerodrome" },
+      { lat: 50, lon: 7, type: "ReportingPoint" },
+      { lat: 50, lon: 7.5, type: "ReportingPoint" },
+      { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+    ],
+  });
+  await t.step(7.3, true);
+  await settle();
+  for (const lon of [7.32, 7.34]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.equal(t.s.live.get().routeId, "n");
+  assert.equal(t.s.live.get().legIndex, 2);
+  for (const lon of [7.4, 7.45, 7.5, 7.55, 7.6]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.live.get().legIndex, 3);
+});
+
+test("Sender: decided late, still near where the aircraft took off after a stand on blocks, a route saved since is followed from the leg the aircraft is on", async () => {
+  // EDBB to EDAA without a route, on blocks there with the engine
+  // running, and off while SkyDemonConnect doesn't answer.
+  const box = { route: null };
+  const t = hotStand(box, 8);
+  await poll(t.s);
+  await t.step(8, false, 40);
+  for (const lon of [7.8, 7.5, 7.2]) {
+    await t.step(lon, true);
+  }
+  await t.step(7, false, 40);
+  await t.stand();
+  await t.step(7, false, 10);
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  await t.step(7.01, false, 40);
+  await t.step(7.05, true);
+  assert.equal(t.s.liftPending, true);
+  // Saved a minute after the takeoff, its third leg the one the
+  // aircraft is on, 2 NM from where it lifted off.
+  t.clock.now += 60000;
+  box.route = Object.assign({}, ROUTE, {
+    id: "s",
+    savedAt: t.clock.now,
+    points: [
+      { lat: 50, lon: 5, aerodrome: true, type: "Aerodrome" },
+      { lat: 50, lon: 6, type: "ReportingPoint" },
+      { lat: 50, lon: 7, aerodrome: true, type: "Aerodrome" },
+      { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+    ],
+  });
+  box.offline = false;
+  await t.step(7.1, true);
+  assert.equal(t.s.liftPending, false);
+  assert.equal(t.s.counts(t.s.route), true);
+  await settle();
+  for (const lon of [7.12, 7.14]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.live.get().routeId, "s");
+  assert.equal(t.s.live.get().legIndex, 3);
+});
+
+test("Sender: decided late, past its first point, a route that starts where the aircraft took off after a stand on blocks is followed from the leg the aircraft is on", async () => {
+  // EDBB to EDAA without a route: the newest, saved before the flight,
+  // starts at EDAA. On blocks there with the engine running, and off
+  // while SkyDemonConnect doesn't answer.
+  const box = {
+    route: Object.assign({}, ROUTE, {
+      id: "bc",
+      savedAt: 1,
+      points: [
+        { lat: 50, lon: 7, aerodrome: true, type: "Aerodrome" },
+        { lat: 50, lon: 7.2, type: "ReportingPoint" },
+        { lat: 50, lon: 7.6, type: "ReportingPoint" },
+        { lat: 50, lon: 8, aerodrome: true, type: "Aerodrome" },
+      ],
+    }),
+  };
+  const t = hotStand(box, 8);
+  await poll(t.s);
+  assert.equal(t.s.counts(t.s.route), false);
+  await t.step(8, false, 40);
+  for (const lon of [7.8, 7.5, 7.2]) {
+    await t.step(lon, true);
+  }
+  await t.step(7, false, 40);
+  await t.stand();
+  await t.step(7, false, 10);
+  box.offline = true;
+  for (let i = 0; i < 3; i++) {
+    await poll(t.s);
+  }
+  await t.step(7.01, false, 40);
+  for (const lon of [7.05, 7.15, 7.25, 7.3]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.liftPending, true);
+  // Back past the route's first point, 10 NM from where the aircraft
+  // lifted off: it counts, as it starts there, followed from its second
+  // leg, not held on its first.
+  box.offline = false;
+  await t.step(7.32, true);
+  assert.equal(t.s.liftPending, false);
+  assert.equal(t.s.counts(t.s.route), true);
+  await settle();
+  for (const lon of [7.34, 7.36]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.live.get().routeId, "bc");
+  assert.equal(t.s.live.get().legIndex, 2);
+  for (const lon of [7.45, 7.55, 7.65, 7.7]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.live.get().legIndex, 3);
 });
 
 test("Sender: a flight without a route after a stand on blocks with the engine running is named by the stand, from its takeoff on", async () => {

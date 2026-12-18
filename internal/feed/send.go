@@ -119,7 +119,7 @@ func (f *Feed) send(x fix) {
 }
 
 // udpKey is the Reporter key of the sends to t.
-func udpKey(t netip.AddrPort) string { return keyUDP + ": " + t.String() }
+func udpKey(t netip.AddrPort) string { return udpPrefix + ": " + t.String() }
 
 // sendUDP sends s to every target. When UDP counts as failing, see
 // outputFailureLocked.

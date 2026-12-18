@@ -105,6 +105,12 @@
       this.ran = false;
       /** @type {number | null} */
       this.stillSince = null;
+      // flightTakeoff: the index in takeoffs of the takeoff that started
+      // the flight flown now after a long stand on blocks with the engines
+      // running, see TURNAROUND_S, 0 before one: the flight flown now
+      // begins there, not at an earlier takeoff, see CockpitSetup.flown.
+      /** @type {number} */
+      this.flightTakeoff = 0;
     }
 
     /** For a new flight, also one after another in the same session. */
@@ -285,6 +291,7 @@
           this.airborneSince = since;
           this.lifted = true;
           this.flown = true;
+          this.flightTakeoff = this.takeoffs.length - 1;
           this.restarted(true);
           t = this.times;
           t.offBlocks = off;
@@ -424,15 +431,15 @@
     /**
      * Whether the aircraft moving off at zulu may be off blocks for the
      * next flight: on blocks after a stand of TURNAROUND_S, the engines
-     * running, or moving off again after such a stand.
+     * running. Not a shorter stop after such a stand, e.g. a run-up at
+     * the holding point, which leaves off blocks where it was.
      */
     turnaround(zulu, running) {
       return (
         this.times.onBlocks !== null &&
-        (this.nextOffBlocks !== null ||
-          (running &&
-            this.stopSince !== null &&
-            secondsBetween(this.stopSince, zulu) >= TURNAROUND_S))
+        running &&
+        this.stopSince !== null &&
+        secondsBetween(this.stopSince, zulu) >= TURNAROUND_S
       );
     }
   }

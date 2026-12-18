@@ -198,12 +198,19 @@ func (p *seenPlans) renew(sent sentRoute, left time.Time, dir string, l *log.Log
 }
 
 // forgetSent drops the routes sent that drop reports, and writes it, as
-// note does, and returns those dropped: none for none.
-func (p *seenPlans) forgetSent(drop func(sentRoute) bool, dir string, l *log.Logger) []sentRoute {
-	var gone []sentRoute
+// note does, calling dropped with each. Where simbriefSeenFile can't be
+// read now, those of the file are dropped once it can be, see
+// appRecord.changeAgain, and dropped called then: else they would come
+// back with it.
+func (p *seenPlans) forgetSent(
+	drop func(sentRoute) bool,
+	dropped func(sentRoute),
+	dir string,
+	l *log.Logger,
+) {
+	forget := func(r *seenRecord) bool {
+		var gone []sentRoute
 
-	p.file.change(dir, l, func(r *seenRecord) bool {
-		gone = nil
 		kept := slices.DeleteFunc(slices.Clone(r.Sent), func(sent sentRoute) bool {
 			if drop(sent) {
 				gone = append(gone, sent)
@@ -220,10 +227,14 @@ func (p *seenPlans) forgetSent(drop func(sentRoute) bool, dir string, l *log.Log
 
 		r.Sent = kept
 
-		return true
-	})
+		for _, sent := range gone {
+			dropped(sent)
+		}
 
-	return gone
+		return true
+	}
+
+	p.file.changeAgain(dir, l, forget, forget)
 }
 
 // noteSent notes sent as the newest route sent, see sentRoute, at now,

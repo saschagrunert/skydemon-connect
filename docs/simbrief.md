@@ -431,7 +431,8 @@ one it begins anew. It imports a plan once it is saved, by these rules:
   `SimBrief.flightplan`. Without the Routes folder, e.g. before you
   saved a route in SkyDemon, a new plan is tried again at each look,
   without waiting longer and without a balloon: the log says so once,
-  and **Check SimBrief now** says how to make the folder.
+  and **Check SimBrief now** says how to make the folder, or that it
+  can't be read, e.g. denied.
 - SkyDemonConnect doesn't save the plan `SimBrief.flightplan` holds
   already again, by SimBrief's ID of it and when SimBrief made it, once
   you changed that file since, e.g. saved it in SkyDemon with another
@@ -723,7 +724,8 @@ a SimBrief user, or with **Import new SimBrief plans** off and neither
 imports your latest plan too, used since. With a SimBrief
 user and **Import new SimBrief plans** on, it fetches your latest plan
 as it starts, see [New plans by themselves](#new-plans-by-themselves).
-A plan whose units can't be read goes as kg as well. SimBrief takes
+A plan whose units can't be read goes as kg as well, as does one of
+another SimBrief user than the one set up now. SimBrief takes
 them in thousands of the units, to 3 decimals, so to the whole kg or lb,
 e.g. `units=KGS&minfob=0.197&minfob_units=wgt&cargo=0.012` for 197 kg of
 fuel and 12 kg of baggage. One that rounds to nothing is left out, and

@@ -43,17 +43,25 @@ const (
 	keyHidden = 8
 )
 
-// logReadErr logs err, of reading the settings, unless it was the last
-// logged: once again only after another, or after none.
-func (s *liveSettings) logReadErr(err error) {
+// logReadErr logs err, of reading the settings, see logFileErr.
+func (s *liveSettings) logReadErr(err error) { s.logFileErr(settingsfile.Name, err) }
+
+// logFileErr logs err, of reading the file name, unless it was the last
+// logged of it: once again only after another, or after none. So a file
+// that can't be read isn't logged each time the window opens.
+func (s *liveSettings) logFileErr(name string, err error) {
 	msg := ""
 	if err != nil {
 		msg = err.Error()
 	}
 
 	s.mu.Lock()
-	changed := msg != s.readErr
-	s.readErr = msg
+	if s.readErrs == nil {
+		s.readErrs = map[string]string{}
+	}
+
+	changed := msg != s.readErrs[name]
+	s.readErrs[name] = msg
 	s.mu.Unlock()
 
 	if changed && err != nil {
@@ -61,17 +69,30 @@ func (s *liveSettings) logReadErr(err error) {
 	}
 }
 
+// unreadable reports whether the settings file couldn't be read when the
+// window last opened, see logReadErr.
+func (s *liveSettings) unreadable() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.readErrs[settingsfile.Name] != ""
+}
+
 // off is why the item of the option name is greyed out, "" for none: the
 // option was given at the start, e.g. by MSFS's entry of an older
 // version, which a click on Start with MSFS moves into the settings,
 // after which it says so, as values, the settings the window read, see
-// current, tell, or there is no folder for settings.
+// current, tell, or there is no folder for settings. With the settings
+// unreadable, it says only that the option was given: whether it moved
+// can't be told, and a tick of Start with MSFS can't save it.
 func (s *liveSettings) off(name string, values map[string]string) string {
 	switch {
 	case s.dir == "":
 		return noFolderText
 	case name == "" || !s.started.given[name]:
 		return ""
+	case values == nil && s.unreadable():
+		return "-" + name + " given at start"
 	case s.started.auto && s.moved.Load() && s.savedIn(values):
 		return movedText
 	case s.started.auto:
@@ -111,14 +132,42 @@ func maskKey(key string) string {
 }
 
 // fileLine is the first line of the file name in dir, see
-// userfolders.FirstLine, "" for none.
-func (s *liveSettings) fileLine(name string) string {
-	text, err := userfolders.ReadAppFile(filepath.Join(s.dir, name))
-	if err != nil {
-		return ""
+// userfolders.FirstLine, "" for none, also of no file. It is tried again
+// for about a second while another program has it open, as settings.txt
+// is, see userfolders.ReadAppFileWhileInUse: else the field would say it
+// can't be read for a moment's hold.
+func (s *liveSettings) fileLine(name string) (string, error) {
+	text, err := userfolders.ReadAppFileWhileInUse(
+		filepath.Join(s.dir, name), userfolders.MaxAppFile)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", err
 	}
 
-	return userfolders.FirstLine(text)
+	return userfolders.FirstLine(text), nil
+}
+
+// unreadableFileCue is the cue of the SimBrief user's or the openAIP
+// key's field, of its file, which can't be read.
+const unreadableFileCue = "can't read %s: see the log"
+
+// fileField is the text of a field of the file name in dir, its first
+// line, and its cue: cue, or, of a file that is there but can't be read,
+// e.g. one too large, that it can't, as the field is empty then, which
+// would read as not set up. Why is logged, once, see logFileErr, never
+// the file's text; what is typed in the field replaces the file.
+func (s *liveSettings) fileField(name, cue string) (string, string) {
+	text, err := s.fileLine(name)
+	s.logFileErr(name, err)
+
+	if err != nil {
+		return "", fmt.Sprintf(unreadableFileCue, name)
+	}
+
+	return text, cue
 }
 
 // saveFile writes text alone to the file name in dir, or removes the
@@ -217,7 +266,8 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 	s.logReadErr(readErr)
 
 	saved, has := values[optUDP]
-	seen := &opened{udpOff: has && strings.TrimSpace(saved) == ""}
+	// Only a udp= that is used: one left out, as without com=, isn't.
+	seen := &opened{udpOff: has && strings.TrimSpace(saved) == "" && now.spec.Empty()}
 
 	var notes []string
 
@@ -419,10 +469,13 @@ func (w *settingsWindow) accountsGroup(
 		*notes = append(*notes, openAIPEnvNote)
 	}
 
+	user, userCue := s.fileField(simbriefimport.UserFile, "username or pilot ID")
+	key, keyCue := s.fileField(openAIPKeyFile, "API key, from your profile on openaip.net")
+
 	return win.FormGroup{Title: "Accounts", Fields: []win.FormField{
 		{
 			Kind: win.FieldText, Label: labelSimBrief, Off: s.off("", values),
-			Text: s.fileLine(simbriefimport.UserFile), Cue: "username or pilot ID",
+			Text: user, Cue: userCue,
 			Check: func(text string) error {
 				if text == "" {
 					return nil
@@ -439,7 +492,7 @@ func (w *settingsWindow) accountsGroup(
 		},
 		{
 			Kind: win.FieldText, Label: labelOpenAIP, Off: s.off("", values),
-			Text: s.fileLine(openAIPKeyFile), Cue: "API key, from your profile on openaip.net",
+			Text: key, Cue: keyCue,
 			Secret: true,
 			Check: func(text string) error {
 				if text != "" && !validKey(text) {

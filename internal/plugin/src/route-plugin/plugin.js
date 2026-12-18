@@ -142,6 +142,15 @@
       this.movePending = false;
       this.moveRestarted = false;
       this.liftPending = false;
+      // liftedAt: when the aircraft took off so, by Date.now, 0 before:
+      // a route saved since counts for that flight, see decideLifted.
+      /** @type {number} */
+      this.liftedAt = 0;
+      // liftRetry: the save of the route decideLifted failed to ask
+      // about, see saveOf, asked again by offer, not taken as one saved
+      // before the flight; null without.
+      /** @type {string | null} */
+      this.liftRetry = null;
       /** @type {string | null} */
       this.firstRoute = null;
       /** @type {Blocks} */
@@ -150,6 +159,7 @@
         (held) => {
           if (held) {
             this.liftPending = true;
+            this.liftedAt = Date.now();
           }
         },
       );
@@ -592,6 +602,8 @@
       this.movePending = false;
       this.moveRestarted = false;
       this.liftPending = false;
+      this.liftedAt = 0;
+      this.liftRetry = null;
       this.blocks.reset();
       this.retried = null;
       this.failedSave = null;

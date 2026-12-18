@@ -104,23 +104,21 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The file is the one places.Write writes, byte for byte, as the
+	// The file is the one places.Encode makes, byte for byte, as the
 	// release's is the same of the same download each time.
 	dump, err := geonames.ReadZip(input, "cities500")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var file bytes.Buffer
-
-	err = places.Write(&file, dump.Origin, dump.Places)
+	file, _, err := places.Encode(dump.Origin, dump.Places)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	b, err := os.ReadFile(out)
-	if err != nil || !bytes.Equal(b, file.Bytes()) {
-		t.Errorf("not the file places.Write writes: %v", err)
+	if err != nil || !bytes.Equal(b, file) {
+		t.Errorf("not the file places.Encode makes: %v", err)
 	}
 
 	if got.origin != want || p.Origin != want || p.Len() != 5 {

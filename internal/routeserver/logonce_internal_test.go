@@ -24,7 +24,7 @@ func TestAnswerChangedHourly(t *testing.T) {
 				none = "no route saved yet"
 			}
 
-			if logIt, _ := once.answerChanged("g1000", none, when, 3); logIt {
+			if logIt, _ := once.answerChanged("g1000", none, false, when, 3); logIt {
 				count++
 			}
 		}
@@ -74,7 +74,8 @@ func TestAnswerChangesCapped(t *testing.T) {
 		for i := range 5 {
 			changes++
 
-			logIt, until := once.answerChanged("g1000", []string{"a", "b"}[changes%2], hour, 3)
+			logIt, until := once.answerChanged("g1000", []string{"a", "b"}[changes%2], false, hour,
+				3)
 			if logIt != (i < 3) || until.IsZero() != (i != 3) ||
 				!until.IsZero() && !until.Equal(hour.Add(setupLogWindow)) {
 				t.Errorf("%s, change %d: %t until %s", hour.Format(time.TimeOnly), i, logIt, until)
@@ -88,6 +89,31 @@ func TestAnswerChangesCapped(t *testing.T) {
 
 	if capsTold != 2 {
 		t.Errorf("the cap told %d times", capsTold)
+	}
+}
+
+// A change past the cap isn't noted as logged: the answer at the end of
+// the spell, if another than the one logged last, is logged then.
+func TestAnswerAfterCap(t *testing.T) {
+	t.Parallel()
+
+	once := &logOnce{answered: map[string]string{}}
+	start := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+
+	for i, none := range []string{"a", "", "a", ""} {
+		if logIt, _ := once.answerChanged("g1000", none, false, start, 3); logIt != (i < 3) {
+			t.Errorf("change %d: %t", i, logIt)
+		}
+	}
+
+	// The route the G1000 got last, not logged within the hour, is once
+	// it is over.
+	if logIt, _ := once.answerChanged("g1000", "", false, start.Add(time.Minute), 3); logIt {
+		t.Error("logged within the hour")
+	}
+
+	if logIt, _ := once.answerChanged("g1000", "", false, start.Add(setupLogWindow), 3); !logIt {
+		t.Error("not logged after the hour")
 	}
 }
 

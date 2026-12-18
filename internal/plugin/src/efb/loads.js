@@ -42,9 +42,9 @@
     return Math.abs(a - b) > CHECK_TOLERANCE * Math.max(a, b);
   }
 
-  /** A mass in kg as text, whole: 795 kg. */
+  /** A mass in kg as text, whole, its thousands grouped: 1,157 kg. */
   function kgText(kg) {
-    return Math.round(kg) + " kg";
+    return thousands(kg) + " kg";
   }
 
   /**

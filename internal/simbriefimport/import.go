@@ -192,7 +192,7 @@ func (s *Import) ForTray(
 	report func(text string, isErr bool),
 	ask func(text string, answer func(replace, answered bool)),
 ) {
-	tell := s.trayTell(report)
+	tell := s.trayTell(importTitle, report)
 
 	s.startWith(askTray, func(out outcome) {
 		if out.ask == "" {
@@ -278,14 +278,15 @@ func (s *Import) Close() {
 	s.seen.flush(s.appDir, s.log)
 }
 
-// trayTell is what tells the tray what an import did, see ForTray.
-func (s *Import) trayTell(report func(text string, isErr bool)) func(string, bool) {
+// trayTell is what tells the tray what an import did, see ForTray, in a
+// balloon of title, else through report.
+func (s *Import) trayTell(title string, report func(text string, isErr bool)) func(string, bool) {
 	return func(text string, isErr bool) {
 		switch {
 		case isErr:
 			report(text, true)
 		case len(text) < balloon.MaxText && !strings.HasPrefix(text, checkText):
-			s.reply(&balloon.Balloon{Title: importTitle, Text: text, Warning: false, Show: nil})
+			s.reply(&balloon.Balloon{Title: title, Text: text, Warning: false, Show: nil})
 		default:
 			report(text, false)
 		}
@@ -543,9 +544,13 @@ func (s *Import) routesDir() (string, string) {
 	if err != nil {
 		s.log.Printf("simbrief: SkyDemon's Routes folder: %v", err)
 
+		if routesUnreadable(dir, err) {
+			return "", "SkyDemon's Routes folder can't be read: " + prose.FullStop(err)
+		}
+
 		return "", "SkyDemon's Routes folder isn't there: " + prose.FullStop(err) +
 			" Save a route in SkyDemon once, or set the Routes folder in Settings… " +
-			"in the tray menu."
+			"in the tray menu and restart SkyDemonConnect."
 	}
 
 	return dir, ""
