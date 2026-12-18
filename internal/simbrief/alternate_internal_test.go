@@ -167,6 +167,18 @@ func TestDecodeOFPAlternateShapes(t *testing.T) {
 		p.Alternate.Procedures.String() != "SID SID1 (runway 13)" {
 		t.Errorf("SID: %+v, %v", p.Alternate, err)
 	}
+
+	// The plan's ICAO level is the destination's route's: the alternate's
+	// level is told by the destination's transition altitude alone.
+	for _, route := range []string{"N0110F100 DCT", "N0110A030 DCT"} {
+		b := bytes.Replace(body, []byte(`"flight_rules":"I"`),
+			[]byte(`"flight_rules":"I","route":"`+route+`"`), 1)
+
+		p, err = decodeOFP(b)
+		if err != nil || p.Alternate == nil || !p.Alternate.FlightLevel {
+			t.Errorf("%s: %+v, %v", route, p.Alternate, err)
+		}
+	}
 }
 
 // time_generated is Unix time in seconds: none, 0, negative, one in
@@ -241,7 +253,7 @@ func TestAsRead(t *testing.T) {
 	for _, want := range []string{
 		"; units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights oew 2400, " +
 			"pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)",
-		"initial_altitude 33000 ft, trans_alt 18000 ft, cruise_tas 448 kt; ",
+		"initial_altitude 33000 ft, atc level -, trans_alt 18000 ft, cruise_tas 448 kt; ",
 		"time_generated 1795000000 (2026-11-18 11:06Z); ",
 		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); ",
 		"SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; ",
@@ -268,7 +280,7 @@ func TestAsRead(t *testing.T) {
 			"plan_landing - (in units); weights oew -, pax_count -, pax_weight -, cargo -, " +
 			"payload - (in units)",
 		"sched_out -, sched_off -; ",
-		"cruise_tas - kt",
+		"initial_altitude 3500 ft, atc level A035, trans_alt - ft, cruise_tas - kt",
 		"SID - runway -, STAR - via -",
 		"alternate EDDL, cruise_altitude - ft, 0 fixes, left out: alternate EDDL: no valid position",
 	} {
@@ -452,15 +464,15 @@ func parsed(t *testing.T, data []byte) []flightplan.Route {
 	return routes
 }
 
-// The record has the points of the alternate of a file written, which
-// Withheld tells of a route of the file after the first that starts and
+// The record has the points of the alternate of a file written, by which
+// RouteInfo withholds a route of the file after the first that starts and
 // ends within a nautical mile of the alternate's, whatever else changed:
 // saved in SkyDemon with other attributes, an aircraft picked, another
 // weight and balance, the plan's route changed, the alternate's points
 // between moved to SkyDemon's positions of them, one added or removed.
 // Not of an alternate whose start or end moved further, of another file,
 // of a plan without an alternate, or without a record.
-func TestWithheld(t *testing.T) {
+func TestRouteInfoWithheld(t *testing.T) {
 	t.Parallel()
 
 	var writer Writer
@@ -550,7 +562,7 @@ func TestWithheld(t *testing.T) {
 	} {
 		routes := parsed(t, []byte(tc.data))
 
-		got := Withheld(tc.record, tc.path, routes)
+		got := heldIn(t, tc.record, tc.path, routes)
 		if len(routes) != 2 || !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
@@ -569,7 +581,7 @@ func TestWithheld(t *testing.T) {
 	first := parsed(t, []byte(data))[1:]
 	first[0].Number = 1
 
-	if got := Withheld(recordPath, path, first); got != nil {
+	if got := heldIn(t, recordPath, path, first); got != nil {
 		t.Errorf("first: %v", got)
 	}
 
@@ -581,7 +593,7 @@ func TestWithheld(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := Withheld(recordPath, path, parsed(t, []byte(data))); got != nil {
+	if got := heldIn(t, recordPath, path, parsed(t, []byte(data))); got != nil {
 		t.Errorf("without: %v", got)
 	}
 }
@@ -687,7 +699,7 @@ func TestSaveRecordFails(t *testing.T) {
 			t.Errorf("%s: %v, %d writes", tc.name, err, calls)
 		}
 
-		got := Withheld(recordPath, filepath.Join(dir, FileName), parsed(t, data))
+		got := heldIn(t, recordPath, filepath.Join(dir, FileName), parsed(t, data))
 		if !slices.Equal(got, tc.withheld) {
 			t.Errorf("%s: withheld %v, want %v", tc.name, got, tc.withheld)
 		}

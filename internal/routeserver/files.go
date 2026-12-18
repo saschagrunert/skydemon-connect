@@ -288,7 +288,7 @@ func (s *Server) readLocked(f file, read *readRoutes) {
 var errNoRoutes = errors.New("no saved SkyDemon route yet")
 
 // unreadableReason is reasonFor a route that can't be read, also for the
-// EFB app's forms, see fileForm.
+// EFB app's forms, see formStatus.
 const unreadableReason = "the route saved last can't be read: see the log"
 
 // reasonFor is why there is no route, short for the MFD, by the error of

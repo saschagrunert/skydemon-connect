@@ -58,6 +58,10 @@ func TestTaken(t *testing.T) {
 		{[]string{"docs", "docs/x"}, false},
 		{[]string{"docs/x", "DOCS"}, false},
 		{[]string{"a/b", "a/bc"}, true},
+		// NTFS upper-cases both sigmas to Σ, which lower case keeps apart.
+		{[]string{"ς.txt", "σ.txt"}, false},
+		{[]string{"docs/ς", "docs/Σ/x"}, false},
+		{[]string{"straße.txt", "STRASSE.txt"}, true},
 	} {
 		taken, free := zipname.NewTaken(), true
 		for _, name := range tc.names {

@@ -1,4 +1,4 @@
-package routeserver
+package weatherpost
 
 import (
 	"encoding/json"
@@ -71,7 +71,7 @@ func FuzzParseWeather(f *testing.F) {
 				len(parsed.leftOut), len(parsed.unplaced), flight)
 		}
 
-		post := WeatherPost{METARs: []PostedMETAR{}, SimFlight: flight}
+		post := Post{METARs: []PostedMETAR{}, SimFlight: flight}
 
 		for _, metar := range metars {
 			post.METARs = append(post.METARs, postedAgain(t, b, metar))

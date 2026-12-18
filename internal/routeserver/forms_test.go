@@ -24,6 +24,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -136,6 +137,27 @@ func requestTo(
 func file() map[string]string { return map[string]string{routeserver.FileHeader: "1"} }
 
 var errNoBrowser = errors.New("no browser")
+
+// A path of none is not found, whatever the origin, before the origin is
+// checked: a web page probing for the server is neither logged as
+// refused nor answered with the sim's headers.
+func TestUnknownPathNotFound(t *testing.T) {
+	t.Parallel()
+
+	s, out := vatsimServer(t, true, &opener{})
+
+	for _, origin := range []string{"https://example.com", coui} {
+		rec := requestTo(t, s, "/nothing", http.MethodPost, origin, nil)
+		if rec.Code != http.StatusNotFound ||
+			rec.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s: %d %v", origin, rec.Code, rec.Header())
+		}
+	}
+
+	if strings.Contains(out.String(), "refused a request") {
+		t.Errorf("log:\n%s", out.String())
+	}
+}
 
 // The sim's pages may ask first, and are answered; a web page's preflight,
 // and so its POST, is refused, as is a POST without the header.
@@ -281,7 +303,7 @@ func TestVATSIMOpens(t *testing.T) {
 	})
 }
 
-// The EFB's POST opens each form formsPerHour times an hour at most, as
+// The EFB's POST opens each form formopen's formsPerHour times an hour at most, as
 // any MSFS package can send it: 429 then, until the first of them is an
 // hour old; the tray's, the pilot's own, still open.
 func TestFormsPerHour(t *testing.T) {
@@ -306,7 +328,7 @@ func TestFormsPerHour(t *testing.T) {
 			t.Errorf("21st: %d %q, opened %d", rec.Code, rec.Body.String(), browser.count())
 		}
 
-		err := s.OpenVATSIM("the tray")
+		err := s.OpenVATSIMRoute("the tray", 0, "")
 		if err != nil || browser.count() != 21 {
 			t.Errorf("the tray's: %v, opened %d", err, browser.count())
 		}
@@ -410,9 +432,9 @@ func TestVATSIMFails(t *testing.T) {
 		t.Errorf("opened %d, log:\n%s", browser.count(), out.String())
 	}
 
-	err = s.OpenVATSIM("the tray")
-	if !errors.Is(err, routeserver.ErrNotOpened) {
-		t.Errorf("OpenVATSIM: %v", err)
+	err = s.OpenVATSIMRoute("the tray", 0, "")
+	if !errors.Is(err, formopen.ErrNotOpened) {
+		t.Errorf("OpenVATSIMRoute: %v", err)
 	}
 }
 
@@ -551,11 +573,11 @@ func TestVATSIMBeingOpened(t *testing.T) {
 
 	done := make(chan error)
 
-	go func() { done <- s.OpenVATSIM("the tray") }()
+	go func() { done <- s.OpenVATSIMRoute("the tray", 0, "") }()
 
 	<-started
 
-	err := s.OpenVATSIM("the EFB")
+	err := s.OpenVATSIMRoute("the EFB", 0, "")
 	if !errors.Is(err, routeserver.ErrBeingOpened) {
 		t.Errorf("while opening: %v", err)
 	}
@@ -563,11 +585,11 @@ func TestVATSIMBeingOpened(t *testing.T) {
 	close(release)
 
 	err = <-done
-	if !errors.Is(err, routeserver.ErrNotOpened) {
+	if !errors.Is(err, formopen.ErrNotOpened) {
 		t.Errorf("first: %v", err)
 	}
 
-	err = s.OpenVATSIM("the EFB")
+	err = s.OpenVATSIMRoute("the EFB", 0, "")
 	if err != nil || browser.count() != 1 {
 		t.Errorf("after the failure: %v, opened %d", err, browser.count())
 	}
@@ -592,19 +614,19 @@ func TestVATSIMAnotherRoute(t *testing.T) {
 		},
 	)
 
-	err := s.OpenVATSIM("the tray")
+	err := s.OpenVATSIMRoute("the tray", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = s.OpenVATSIM("the tray")
+	err = s.OpenVATSIMRoute("the tray", 0, "")
 	if !errors.Is(err, routeserver.ErrJustOpened) {
 		t.Errorf("same route: %v", err)
 	}
 
 	copyRoute(t, dir, "Padova - TrevisoS.Angelo.flightplan", now)
 
-	err = s.OpenVATSIM("the tray")
+	err = s.OpenVATSIMRoute("the tray", 0, "")
 	if err != nil || browser.count() != 2 {
 		t.Errorf("another route: %v, opened %d", err, browser.count())
 	}
@@ -630,7 +652,7 @@ func TestVATSIMAnotherAircraft(t *testing.T) {
 		},
 	)
 
-	err := s.OpenVATSIM("the EFB")
+	err := s.OpenVATSIMRoute("the EFB", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -654,12 +676,12 @@ func TestVATSIMAnotherAircraft(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = s.OpenVATSIM("the EFB")
+	err = s.OpenVATSIMRoute("the EFB", 0, "")
 	if err != nil || browser.count() != 2 || !strings.Contains(browser.opened[1], "FPL-DEYYY") {
 		t.Errorf("another registration: %v, opened %v", err, browser.opened)
 	}
 
-	err = s.OpenVATSIM("the EFB")
+	err = s.OpenVATSIMRoute("the EFB", 0, "")
 	if !errors.Is(err, routeserver.ErrJustOpened) {
 		t.Errorf("same form: %v", err)
 	}
@@ -743,7 +765,7 @@ func TestVATSIMCodes(t *testing.T) {
 		},
 	)
 
-	err := plain.OpenVATSIM("the tray")
+	err := plain.OpenVATSIMRoute("the tray", 0, "")
 	if err != nil || browser.count() != 1 || formRoute(t, browser.opened[0]) != coords {
 		t.Fatalf("without names: %v, opened %v", err, browser.opened)
 	}
@@ -779,7 +801,7 @@ func TestVATSIMCodes(t *testing.T) {
 			},
 		)
 
-		err := s.OpenVATSIM("the tray")
+		err := s.OpenVATSIMRoute("the tray", 0, "")
 		if err != nil || browser.count() != 1 || formRoute(t, browser.opened[0]) != coords {
 			t.Fatalf("before the names: %v, opened %v", err, browser.opened)
 		}
@@ -787,7 +809,7 @@ func TestVATSIMCodes(t *testing.T) {
 		close(release)
 		synctest.Wait()
 
-		err = s.OpenVATSIM("the tray")
+		err = s.OpenVATSIMRoute("the tray", 0, "")
 		if err != nil || browser.count() != 2 || formRoute(t, browser.opened[1]) != codes {
 			t.Fatalf("with the names: %v, opened %v", err, browser.opened)
 		}
@@ -797,7 +819,7 @@ func TestVATSIMCodes(t *testing.T) {
 			t.Errorf("VATSIM: %v, %s", err, form)
 		}
 
-		err = s.OpenVATSIM("the tray")
+		err = s.OpenVATSIMRoute("the tray", 0, "")
 		if !errors.Is(err, routeserver.ErrJustOpened) || browser.count() != 2 {
 			t.Errorf("same form: %v, opened %d", err, browser.count())
 		}
@@ -806,7 +828,7 @@ func TestVATSIMCodes(t *testing.T) {
 
 // Names the namer has kept, e.g. on disk, are in the form from the first
 // tap on, right after the route was saved, before any naming: each of
-// VATSIM and OpenVATSIM as the first call to a server.
+// VATSIM and OpenVATSIMRoute as the first call to a server.
 func TestVATSIMKeptCodes(t *testing.T) {
 	t.Parallel()
 
@@ -820,8 +842,8 @@ func TestVATSIMKeptCodes(t *testing.T) {
 		{"VATSIM", func(s *routeserver.Server, _ *opener) (string, error) {
 			return s.VATSIM(time.Now())
 		}},
-		{"OpenVATSIM", func(s *routeserver.Server, browser *opener) (string, error) {
-			err := s.OpenVATSIM("the EFB")
+		{"OpenVATSIMRoute", func(s *routeserver.Server, browser *opener) (string, error) {
+			err := s.OpenVATSIMRoute("the EFB", 0, "")
 			if err != nil || browser.count() != 1 {
 				return "", fmt.Errorf("opened %d: %w", browser.count(), err)
 			}
@@ -941,18 +963,18 @@ func TestBeingOpenedStale(t *testing.T) {
 
 		first, second := make(chan error), make(chan error)
 
-		go func() { first <- s.OpenVATSIM("the tray") }()
+		go func() { first <- s.OpenVATSIMRoute("the tray", 0, "") }()
 
 		synctest.Wait()
 
-		err := s.OpenVATSIM("the EFB")
+		err := s.OpenVATSIMRoute("the EFB", 0, "")
 		if !errors.Is(err, routeserver.ErrBeingOpened) {
 			t.Errorf("while it opens: %v", err)
 		}
 
 		time.Sleep(2 * time.Minute)
 
-		go func() { second <- s.OpenVATSIM("the EFB") }()
+		go func() { second <- s.OpenVATSIMRoute("the EFB", 0, "") }()
 
 		synctest.Wait()
 
@@ -968,7 +990,7 @@ func TestBeingOpenedStale(t *testing.T) {
 			t.Error(err)
 		}
 
-		err = s.OpenVATSIM("the EFB")
+		err = s.OpenVATSIMRoute("the EFB", 0, "")
 		if !errors.Is(err, routeserver.ErrBeingOpened) {
 			t.Errorf("while the second opens: %v", err)
 		}
@@ -980,7 +1002,7 @@ func TestBeingOpenedStale(t *testing.T) {
 			t.Error(err)
 		}
 
-		err = s.OpenVATSIM("the EFB")
+		err = s.OpenVATSIMRoute("the EFB", 0, "")
 		if !errors.Is(err, routeserver.ErrJustOpened) {
 			t.Errorf("just opened: %v", err)
 		}

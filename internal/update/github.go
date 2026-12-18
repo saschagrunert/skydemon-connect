@@ -39,10 +39,14 @@ const (
 	zipPrefix = "SkyDemonConnect-"
 	zipExt    = ".zip"
 	sumsName  = "SHA256SUMS"
-	// apiTimeout bounds asking the API, downloadTimeout a download, of
-	// a zip of some 20 MB on a slow line too.
+	// apiTimeout bounds asking the API, or downloading a file as small as
+	// its answers, e.g. SHA256SUMS; downloadTimeout a download of a zip
+	// of some 20 MB on a slow line too; headerTimeout the wait for any
+	// answer, so that a server that stalls fails a zip's download long
+	// before downloadTimeout.
 	apiTimeout      = 30 * time.Second
 	downloadTimeout = 15 * time.Minute
+	headerTimeout   = 30 * time.Second
 	// maxAPI bounds the API's answer, a release with its notes, maxList
 	// one of listed releases; maxSums
 	// SHA256SUMS, maxSig its signature; maxZip the zip.
@@ -159,10 +163,12 @@ func parseLatest(b []byte) (*Release, error) {
 
 // parseUnstable are the builds of main in GitHub's answer b of the
 // releases, newest first: the pre-releases of the tags unstablePrefix and
-// a version, each with SHA256SUMS and a zip. CI makes a new one for each
-// build, and deletes the older ones once it is complete, so that while
-// it publishes, there may be two, the newer not complete yet: none at
-// all complete is ErrBusy, none at all ErrNoRelease.
+// a build's version, each with SHA256SUMS and a zip. One of a release's
+// version, e.g. unstable-v99.0.0, is skipped: no build after it would be
+// newer, so the channel would stay at it for good. CI makes a new one for
+// each build, and deletes the older ones once it is complete, so that
+// while it publishes, there may be two, the newer not complete yet: none
+// at all complete is ErrBusy, none at all ErrNoRelease.
 func parseUnstable(b []byte) ([]*Release, error) {
 	var list []releaseJSON
 
@@ -179,13 +185,8 @@ func parseUnstable(b []byte) ([]*Release, error) {
 	for i := range list {
 		r := &list[i]
 
-		text, ok := strings.CutPrefix(r.TagName, unstablePrefix)
-		if !ok || r.Draft || !r.Prerelease {
-			continue
-		}
-
-		v, err := ParseVersion(text)
-		if err != nil {
+		v, ok := unstableVersion(r)
+		if !ok {
 			continue
 		}
 
@@ -209,6 +210,20 @@ func parseUnstable(b []byte) ([]*Release, error) {
 	}
 
 	return nil, fmt.Errorf("%w: no build of main", ErrNoRelease)
+}
+
+// unstableVersion is the version of r, if it is a build of main's: a
+// pre-release, not a draft, of the tag unstablePrefix and a build's
+// version.
+func unstableVersion(r *releaseJSON) (Version, bool) {
+	text, ok := strings.CutPrefix(r.TagName, unstablePrefix)
+	if !ok || r.Draft || !r.Prerelease {
+		return Version{}, false
+	}
+
+	v, err := ParseVersion(text)
+
+	return v, err == nil && v.Build()
 }
 
 // ReleasePage is the page on GitHub of the release of version v, of the
@@ -344,7 +359,7 @@ func newClient(api, userAgent string, allowed func(*url.URL) bool, now func() ti
 		api:       api,
 		userAgent: userAgent,
 		now:       now,
-		http:      fetch.NewClient(0, 0, fetch.Follow(allowed)),
+		http:      fetch.NewClient(0, headerTimeout, fetch.Follow(allowed)),
 	}
 }
 
@@ -393,13 +408,14 @@ func (c *Client) Latest(ctx context.Context, channel Channel) ([]*Release, error
 	return nil, fmt.Errorf("%w: updates are off", ErrNoRelease)
 }
 
-// Fetch downloads a, of size bytes at most limit.
+// Fetch downloads a, of size bytes at most limit, within fetchTimeout's
+// time for limit.
 func (c *Client) Fetch(ctx context.Context, a Asset, limit int64) ([]byte, error) {
 	if a.Size > limit {
 		return nil, fmt.Errorf("%s: %w", a.Name, fileio.ErrTooBig)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout(limit))
 	defer cancel()
 
 	b, err := c.get(ctx, a.URL, limit, "application/octet-stream")
@@ -412,6 +428,18 @@ func (c *Client) Fetch(ctx context.Context, a Asset, limit int64) ([]byte, error
 	}
 
 	return b, nil
+}
+
+// fetchTimeout bounds downloading limit bytes at most: apiTimeout for a
+// file no larger than the API's answer, e.g. SHA256SUMS or its signature,
+// so that a stalled one doesn't leave Check now unanswered for
+// downloadTimeout, which a zip gets.
+func fetchTimeout(limit int64) time.Duration {
+	if limit <= maxAPI {
+		return apiTimeout
+	}
+
+	return downloadTimeout
 }
 
 // get is the body of u, of limit bytes at most, asked for as accept.

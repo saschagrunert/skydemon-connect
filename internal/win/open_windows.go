@@ -198,20 +198,7 @@ func explorerArgs(target string) string { return `explorer.exe "` + target + `"`
 
 // windowsDir is the Windows folder, where explorer.exe is.
 func windowsDir() (string, error) {
-	dir, err := utf16Call(func(buf []uint16) (uint32, error) {
-		n, _, err := procGetSystemWindowsDirectoryW.Call(uintptr(unsafe.Pointer(&buf[0])),
-			uintptr(len(buf)))
-		if n == 0 {
-			return 0, err //nolint:wrapcheck // wrapped below
-		}
-
-		return uint32(n), nil //nolint:gosec // a path's length
-	})
-	if err != nil {
-		return "", fmt.Errorf("GetSystemWindowsDirectory: %w", err)
-	}
-
-	return dir, nil
+	return folderCall(procGetSystemWindowsDirectoryW, "GetSystemWindowsDirectory")
 }
 
 // InitShellCOM sets up COM on the calling thread, which must stay

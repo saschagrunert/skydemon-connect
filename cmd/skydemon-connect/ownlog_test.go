@@ -23,7 +23,7 @@ func TestLogUsage(t *testing.T) {
 		logfile.Previous: "a crashed run\n",
 		logfile.Older:    "the run before\n",
 	}
-	writeFiles(t, dir, logs)
+	testutil.WriteFiles(t, dir, logs)
 
 	running, err := os.OpenFile(filepath.Join(dir, logfile.Name), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {

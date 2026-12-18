@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
@@ -22,7 +23,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
@@ -102,6 +102,14 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 	}
 
 	return s, routes, out
+}
+
+// now imports, keeping the pilot's changes, see keepEdited, and returns
+// what to tell, with whether it is an error: nowFile as the tests ask.
+func (s *Import) now(ctx context.Context) (string, bool) {
+	out := s.nowFile(ctx, keepEdited)
+
+	return out.text, out.isErr
 }
 
 // testSimBriefPlan is a plan from EDDK to EDLN by the Noervenich VOR.
@@ -243,7 +251,7 @@ func TestSimBriefImport(t *testing.T) {
 
 	// Its SID named, and the cruise profile closest to SimBrief's
 	// airspeed.
-	want := "Saved SimBrief's plan EDDK–EDLN as SimBrief.flightplan in SkyDemon's " +
+	want := "Saved SimBrief's plan EDDK-EDLN as SimBrief.flightplan in SkyDemon's " +
 		"Routes folder: open it in SkyDemon. SID NVO1A (runway 14L). " +
 		"Cruise profile: 65 %, 115 kt at 3,500 ft, closest to SimBrief's 115 kt." +
 		testDefaultsText + servedText
@@ -1007,7 +1015,7 @@ func TestSimBriefImportStart(t *testing.T) {
 
 		want := fmt.Sprintf(
 			savedText,
-			"EDDK–EDLN",
+			"EDDK-EDLN",
 			"SimBrief.flightplan",
 		) + testNoAircraftText
 		if served {
@@ -1102,8 +1110,8 @@ func TestSimBriefImportForTray(t *testing.T) {
 	imp.run()
 
 	b := hubOf(imp.s).next()
-	if b == nil || b.Title != importTitle || b.Warning || len(b.Text) >= tray.MaxBalloon ||
-		!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK–EDLN") ||
+	if b == nil || b.Title != importTitle || b.Warning || len(b.Text) >= balloon.MaxText ||
+		!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK-EDLN") ||
 		strings.HasSuffix(b.Text, "…") || b.Show != nil || imp.boxed != nil ||
 		imp.asked != nil {
 		t.Fatalf("saved: %+v, boxed %q, asked %q", b, imp.boxed, imp.asked)
@@ -1132,7 +1140,7 @@ func TestSimBriefImportForTrayAsks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan, and you " +
+	want := "SimBrief's plan EDDK-EDLN is already imported as SimBrief.flightplan, and you " +
 		"changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?"
 
 	imp.run()
@@ -1141,7 +1149,7 @@ func TestSimBriefImportForTrayAsks(t *testing.T) {
 	if seen, _ := imp.s.lastSeen(); len(imp.asked) != 1 || imp.asked[0] != want ||
 		imp.boxed != nil || hubOf(imp.s).next() != nil || err != nil ||
 		!bytes.Equal(b, edited) || seen.ID != "7" || !strings.Contains(out.String(),
-		"simbrief: plan 7 EDDK–EDLN not replaced, as the pilot answered: SimBrief.flightplan "+
+		"simbrief: plan 7 EDDK-EDLN not replaced, as the pilot answered: SimBrief.flightplan "+
 			"keeps their changes") {
 		t.Fatalf("kept: asked %q, boxed %q, %q, %v, seen %+v\n%s", imp.asked, imp.boxed, b, err,
 			seen, out)
@@ -1150,7 +1158,7 @@ func TestSimBriefImportForTrayAsks(t *testing.T) {
 	imp.answered = false
 	imp.run()
 
-	if !strings.Contains(out.String(), "simbrief: plan 7 EDDK–EDLN not replaced: the question "+
+	if !strings.Contains(out.String(), "simbrief: plan 7 EDDK-EDLN not replaced: the question "+
 		"wasn't shown, or the app quits, so SimBrief.flightplan keeps the pilot's changes") ||
 		strings.Contains(out.String(), "no longer open") || imp.boxed != nil {
 		t.Fatalf("not shown: boxed %q\n%s", imp.boxed, out)
@@ -1161,12 +1169,12 @@ func TestSimBriefImportForTrayAsks(t *testing.T) {
 
 	b, err = os.ReadFile(imp.file)
 	if len(imp.asked) != 3 || len(imp.boxed) != 1 || !strings.HasPrefix(imp.boxed[0],
-		"Saved SimBrief's plan EDDK–EDLN") || !strings.HasSuffix(imp.boxed[0],
+		"Saved SimBrief's plan EDDK-EDLN") || !strings.HasSuffix(imp.boxed[0],
 		" Your changed route is kept as SimBrief (your changes).flightplan.false") ||
 		err != nil || bytes.Equal(b, edited) ||
 		testutil.ReadFile(t, imp.routes, simbrief.KeptName) != string(edited) ||
 		!strings.Contains(out.String(),
-			"simbrief: plan 7 EDDK–EDLN replaced SimBrief.flightplan, as the pilot answered") {
+			"simbrief: plan 7 EDDK-EDLN replaced SimBrief.flightplan, as the pilot answered") {
 		t.Fatalf("replaced: asked %q, boxed %q, %q, %v\n%s", imp.asked, imp.boxed, b, err, out)
 	}
 }
@@ -1313,7 +1321,7 @@ func TestSimBriefImportAnswerWhileImporting(t *testing.T) {
 	b, err := os.ReadFile(imp.file)
 	if len(imp.boxed) != 1 || imp.boxed[0] != answerBusyText+"true" || open != nil ||
 		err != nil || !bytes.Equal(b, edited) || !strings.Contains(out.String(),
-		"simbrief: plan 7 EDDK–EDLN not replaced: another import ran as the pilot answered, "+
+		"simbrief: plan 7 EDDK-EDLN not replaced: another import ran as the pilot answered, "+
 			"so SimBrief.flightplan keeps the pilot's changes") {
 		t.Fatalf("while importing: boxed %q, open %+v, %q, %v\n%s", imp.boxed, open, b, err, out)
 	}
@@ -1364,7 +1372,7 @@ func TestSimBriefImportForTrayBoxed(t *testing.T) {
 		imp.run()
 
 		if b := hubOf(imp.s).next(); b != nil || len(imp.boxed) != 1 ||
-			!strings.HasPrefix(imp.boxed[0], "Saved SimBrief's plan EDDK–EDLN") &&
+			!strings.HasPrefix(imp.boxed[0], "Saved SimBrief's plan EDDK-EDLN") &&
 				!strings.HasPrefix(imp.boxed[0], checkText) ||
 			!strings.HasSuffix(imp.boxed[0], "false") ||
 			strings.Contains(imp.boxed[0], "…") {
@@ -1434,7 +1442,7 @@ func TestSimBriefImportForEFB(t *testing.T) {
 	}
 
 	done, err = s.ForEFB(t.Context())
-	if err != nil || done.Ask != "" || done.Text != fmt.Sprintf(savedText, "EDDK–EDLN",
+	if err != nil || done.Ask != "" || done.Text != fmt.Sprintf(savedText, "EDDK-EDLN",
 		"SimBrief.flightplan")+testNoAircraftText+servedText {
 		t.Errorf("saved: %+v, %v", done, err)
 	}
@@ -1509,7 +1517,7 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 		}
 	}
 
-	question := "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan, and you " +
+	question := "SimBrief's plan EDDK-EDLN is already imported as SimBrief.flightplan, and you " +
 		"changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?"
 
 	ask := func() string {
@@ -1529,7 +1537,7 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 	id := ask()
 
 	text, err := s.AnswerEFB(t.Context(), id, false)
-	if err != nil || text != "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK–EDLN "+
+	if err != nil || text != "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK-EDLN "+
 		"is imported again only when you generate a new one in SimBrief." {
 		t.Errorf("keep: %q, %v", text, err)
 	}
@@ -1555,7 +1563,7 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 
 	_, err = s.AnswerEFB(t.Context(), id, true)
 	if !errors.Is(err, routeserver.ErrNoQuestion) || !strings.Contains(out.String(),
-		"simbrief: plan 196259292 EDDK–EDLN not replaced: the question wasn't answered in time") {
+		"simbrief: plan 196259292 EDDK-EDLN not replaced: the question wasn't answered in time") {
 		t.Errorf("late: %v\n%s", err, out)
 	}
 
@@ -1567,11 +1575,11 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 	id = ask()
 
 	text, err = s.AnswerEFB(t.Context(), id, true)
-	if err != nil || text != fmt.Sprintf(savedText, "EDDK–EDLN, made 1 hour ago,",
+	if err != nil || text != fmt.Sprintf(savedText, "EDDK-EDLN, made 1 hour ago,",
 		"SimBrief.flightplan")+testNoAircraftText+servedText+
 		" Your changed route is kept as SimBrief (your changes).flightplan." ||
 		testutil.ReadFile(t, routes, simbrief.KeptName) != string(edited) ||
-		!strings.Contains(out.String(), "simbrief: plan 196259292 EDDK–EDLN replaced "+
+		!strings.Contains(out.String(), "simbrief: plan 196259292 EDDK-EDLN replaced "+
 			"SimBrief.flightplan, as the pilot answered") {
 		t.Errorf("replace: %q, %v\n%s", text, err, out)
 	}
@@ -1585,7 +1593,7 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 	edit()
 
 	text, isErr := s.now(t.Context())
-	if isErr || text != "SimBrief's plan EDDK–EDLN is already imported as SimBrief.flightplan, "+
+	if isErr || text != "SimBrief's plan EDDK-EDLN is already imported as SimBrief.flightplan, "+
 		"and you changed it in SkyDemon since: yours is kept. A newer plan from SimBrief "+
 		"replaces it." || s.question != nil {
 		t.Errorf("kept by Check SimBrief now: %q, %v", text, isErr)
@@ -1593,9 +1601,9 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 
 	kept("Check SimBrief now")
 
-	if strings.Count(out.String(), "simbrief: plan 196259292 EDDK–EDLN not saved again yet: "+
+	if strings.Count(out.String(), "simbrief: plan 196259292 EDDK-EDLN not saved again yet: "+
 		"SimBrief.flightplan holds it, changed since it was written") != 3 ||
-		strings.Count(out.String(), "simbrief: plan 196259292 EDDK–EDLN not saved again: "+
+		strings.Count(out.String(), "simbrief: plan 196259292 EDDK-EDLN not saved again: "+
 			"SimBrief.flightplan holds it, changed since it was written") != 1 {
 		t.Errorf("log %s", out)
 	}
@@ -1645,7 +1653,7 @@ func TestSimBriefImportQuestionExpires(t *testing.T) {
 		time.Sleep(time.Second)
 		synctest.Wait()
 
-		if !strings.Contains(out.String(), "simbrief: plan 5 EDDK–EDLN not replaced: the "+
+		if !strings.Contains(out.String(), "simbrief: plan 5 EDDK-EDLN not replaced: the "+
 			"question wasn't answered in time, so SimBrief.flightplan keeps the pilot's changes") {
 			t.Errorf("expired\n%s", out)
 		}
@@ -1703,7 +1711,7 @@ func TestSimBriefImportKeepsCopy(t *testing.T) {
 
 	done, err := s.ForEFB(t.Context())
 	if err != nil || done.Ask != "" || !strings.HasPrefix(done.Text,
-		"Saved SimBrief's plan EDDK–EDLN") || !strings.HasSuffix(done.Text,
+		"Saved SimBrief's plan EDDK-EDLN") || !strings.HasSuffix(done.Text,
 		" Your changed route is kept as SimBrief (your changes).flightplan.") {
 		t.Errorf("newer: %+v, %v", done, err)
 	}
@@ -1750,7 +1758,10 @@ func TestSimBriefImportEFBText(t *testing.T) {
 			filepath.Join(userfolders.LocalAppName, UserFile)},
 		{`\\?\` + s.appDir, userfolders.LocalAppName},
 		// Typed in another case, as Windows takes it.
-		{"open " + strings.ToUpper(docs) + "x", "open " + userfolders.DocumentsName + "x"},
+		{"open " + filepath.Join(strings.ToUpper(docs), "x"), "open " +
+			filepath.Join(userfolders.DocumentsName, "x")},
+		// Not a folder in it, but another beside it.
+		{"open " + docs + "2", "open " + filepath.Join(userfolders.ProfileName, filepath.Base(docs)+"2")},
 		{"stat " + filepath.Join(home, "Desktop"), "stat " + filepath.Join(userfolders.ProfileName, "Desktop")},
 		{`\\?\` + home, userfolders.ProfileName},
 		{"no path", "no path"},
@@ -1969,7 +1980,7 @@ func TestSimBriefImportCheck(t *testing.T) {
 	t.Parallel()
 
 	const (
-		saved = "SimBrief's plan EDDK–EDLN, made %s, as SimBrief.flightplan"
+		saved = "SimBrief's plan EDDK-EDLN, made %s, as SimBrief.flightplan"
 		old   = "Check it is the plan you want: it is more than 12 hours old"
 		away  = "the aircraft is on the ground 15.1 NM from EDDK, its departure"
 	)

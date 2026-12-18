@@ -234,8 +234,6 @@ const (
 	reportLen      = 28
 	maxAddress     = 1<<24 - 1
 	semicircleBits = 1 << 23
-	halfCircle     = 180.0
-	fullCircle     = 360.0
 	// Altitude: 25 ft steps from -1000 ft, 0xFFF for none, 0xFFE the
 	// highest.
 	altOffsetFt = 1000
@@ -335,14 +333,14 @@ func semicircles(deg float64) uint32 {
 		return 0
 	}
 
-	v := int32(math.Round(deg / halfCircle * semicircleBits))
+	v := int32(math.Round(deg / position.HalfCircle * semicircleBits))
 
 	return uint32(v) & maxAddress //nolint:gosec // two's complement on purpose
 }
 
 // track is deg, a true track, finite, in steps of 360/256 degrees.
 func track(deg float64) byte {
-	steps := uint(math.Round(position.Norm360(deg)/fullCircle*trackSteps)) % trackSteps
+	steps := uint(math.Round(position.Norm360(deg)/position.FullCircle*trackSteps)) % trackSteps
 
 	return byte(steps)
 }

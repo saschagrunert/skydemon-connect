@@ -1,6 +1,7 @@
 package simbrief
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -41,26 +42,24 @@ const (
 	maxEquipment = 40
 	// maxPBN is item 18's PBN/: at most 8 codes of 2 characters.
 	maxPBN = 16
-	// maxRegistration is the longest registration: ATC IDs have 10 at
-	// most.
-	maxRegistration = 10
 )
+
+// MaxRegistration is the longest registration taken of SimBrief, of
+// letters and digits, and here also dashes: ATC IDs have 7, SimBrief's
+// registrations up to 10.
+const MaxRegistration = 10
 
 // decodeAirframe is the airframe of an OFP's JSON, body: an error for a
 // refusal, as SimBrief words it, and for an answer that isn't an OFP.
 func decodeAirframe(body []byte) (*Airframe, error) {
-	if message, ok := refusal(body); ok && message != "" {
-		return nil, refusedError(message)
-	}
-
 	var ofp apiAirframe
 
 	err := json.Unmarshal(body, &ofp)
-	if !decodes(err) {
-		return nil, errAnswer
+	if message, ok := ofp.refusal(); ok && message != "" {
+		return nil, refusedError(message)
 	}
 
-	if !strings.EqualFold(strings.TrimSpace(string(ofp.Fetch.Status)), successStatus) {
+	if !decodes(err) || !ofp.success() {
 		return nil, errAnswer
 	}
 
@@ -76,9 +75,9 @@ func decodeAirframe(body []byte) (*Airframe, error) {
 	}
 
 	return &Airframe{
-		ICAO: first(ident.Code(string(plane.ICAO), maxCode),
+		ICAO: cmp.Or(ident.Code(string(plane.ICAO), maxCode),
 			ident.Code(string(data.ICAO), maxCode)),
-		Registration: first(registration(string(plane.Registration)),
+		Registration: cmp.Or(registration(string(plane.Registration)),
 			registration(string(data.Registration))),
 		COMNAV:       comnav,
 		Surveillance: surveillance,
@@ -100,20 +99,11 @@ func splitEquip(equip string) (string, string) {
 	return ident.Code(comnav, maxEquipment), ident.Code(surveillance, maxEquipment)
 }
 
-// first is a, else b.
-func first(a, b string) string {
-	if a != "" {
-		return a
-	}
-
-	return b
-}
-
 // registration is r as ident.Registration has it, "" for one longer than
-// maxRegistration.
+// MaxRegistration.
 func registration(r string) string {
 	out := ident.Registration(r)
-	if len(out) > maxRegistration {
+	if len(out) > MaxRegistration {
 		return ""
 	}
 

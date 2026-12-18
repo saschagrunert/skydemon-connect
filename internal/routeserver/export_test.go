@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 )
 
 // ErrTooBig is a file too large for a route.
@@ -61,14 +62,12 @@ func Reasons() []string {
 // VATSIM is VATSIM's flight plan form filled in with the newest route,
 // to go off blocks shortly after now, or why there is none.
 func (s *Server) VATSIM(now time.Time) (string, error) {
-	route, err := s.newestOrWhy()
+	route, err := s.formRouteOf(0, "")
 	if err != nil {
 		return "", err
 	}
 
-	u, _, err := formVATSIM.of(route, s.airportsNow(), now, simbriefFill{})
-
-	return u, err
+	return formopen.VATSIM.URL(route, s.airportsNow(), now)
 }
 
 // RunOn serves on addr until ctx is done, see Listen and Serve.
@@ -102,6 +101,9 @@ func HangLook(s *Server) {
 
 	s.looks.running = make(chan struct{})
 }
+
+// FISPerHour is fisPerHour, for its test.
+const FISPerHour = fisPerHour
 
 // ShutdownFor is shutdownFor, for a test of Serve's end.
 const ShutdownFor = shutdownFor

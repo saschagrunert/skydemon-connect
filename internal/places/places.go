@@ -621,14 +621,33 @@ func Of(origin Origin, list []Place) (*Places, error) {
 		return nil, err
 	}
 
-	p, err := parse(encode(origin, list))
+	return of(encode(origin, list))
+}
+
+// Encode is the file of places Write writes, gz, and the places Of
+// makes, p, of one check and encoding of list: e.g. a country's places
+// just fetched, to keep and to use, of a dump that may be large.
+func Encode(origin Origin, list []Place) ([]byte, *Places, error) {
+	err := check(origin, list)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	p.index()
+	data := encode(origin, list)
 
-	return p, nil
+	var zipped bytes.Buffer
+
+	err = compress(&zipped, data)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	p, err := of(data)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return zipped.Bytes(), p, nil
 }
 
 // Write writes places as a file of them, made of origin: each name 1 to
@@ -641,12 +660,29 @@ func Write(w io.Writer, origin Origin, list []Place) error {
 		return err
 	}
 
+	return compress(w, encode(origin, list))
+}
+
+// of is Of of data, the file encode made, before gzip.
+func of(data []byte) (*Places, error) {
+	p, err := parse(data)
+	if err != nil {
+		return nil, err
+	}
+
+	p.index()
+
+	return p, nil
+}
+
+// compress writes data, the file encode made, to w as gzip.
+func compress(w io.Writer, data []byte) error {
 	zipped, err := gzip.NewWriterLevel(w, gzip.BestCompression)
 	if err != nil {
 		return fmt.Errorf("gzip: %w", err)
 	}
 
-	_, err = zipped.Write(encode(origin, list))
+	_, err = zipped.Write(data)
 	if err == nil {
 		err = zipped.Close()
 	}

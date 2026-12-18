@@ -337,7 +337,8 @@ func TestGDL90Log(t *testing.T) {
 }
 
 // The ownship report carries the sample's fields: the altitude MSL in
-// feet, the vertical speed, and below 2 kt the heading as its track.
+// feet, as it has no pressure altitude, the vertical speed, and below
+// 2 kt the heading as its track.
 func TestGDL90OwnReport(t *testing.T) {
 	t.Parallel()
 
@@ -382,15 +383,17 @@ func TestCategoriesAreEmitters(t *testing.T) {
 		position.CategoryRotorcraft: gdl90.EmitterRotorcraft,
 		position.CategoryGlider:     gdl90.EmitterGlider,
 	} {
-		if got := trafficReport(&position.Traffic{Category: category}).Emitter; got != emitter {
+		if got := trafficReport(&position.Traffic{Category: category},
+			&position.Sample{}).Emitter; got != emitter {
 			t.Errorf("category %d: emitter %d, want %d", category, got, emitter)
 		}
 	}
 }
 
 // A traffic report carries the target's fields: the altitude MSL in
-// feet, the vertical speed, extrapolated where the target says so, and
-// its category as its emitter category.
+// feet, as the own aircraft has no pressure altitude, the vertical
+// speed, extrapolated where the target says so, and its category as its
+// emitter category.
 func TestGDL90TrafficReport(t *testing.T) {
 	t.Parallel()
 
@@ -400,7 +403,7 @@ func TestGDL90TrafficReport(t *testing.T) {
 		Airborne: true, Extrapolated: true,
 	}
 
-	r := trafficReport(&traffic)
+	r := trafficReport(&traffic, &position.Sample{})
 	if r.Callsign != "DLH123" || r.Lat != 51 || r.Lon != 12 || math.Abs(r.AltFt-3000) > 1e-9 ||
 		r.VSFpm != -700 || r.TrackTrue != 270 || r.GSKnots != 250 || r.ICAO != 0x123456 ||
 		r.Emitter != gdl90.EmitterLarge || !r.Airborne || r.NIC != gdl90NIC ||
@@ -411,14 +414,63 @@ func TestGDL90TrafficReport(t *testing.T) {
 	// Paused or held, sent at 0 kt, it still moved along its track, which
 	// is no heading; one the sim told too slow for a track has its heading.
 	still := movedOn([]position.Traffic{traffic}, trafficMove{paused: true})
-	if r = trafficReport(&still[0]); r.GSKnots != 0 || r.TrackTrue != 270 || r.IsHeading {
+
+	r = trafficReport(&still[0], &position.Sample{})
+	if r.GSKnots != 0 || r.TrackTrue != 270 || r.IsHeading {
 		t.Errorf("paused: trafficReport = %+v", r)
 	}
 
 	traffic.GSKnots, traffic.TrackIsHeading = 1, true
-	if r = trafficReport(&traffic); !r.IsHeading {
+	if r = trafficReport(&traffic, &position.Sample{}); !r.IsHeading {
 		t.Errorf("slow: trafficReport = %+v", r)
 	}
+}
+
+// The reports carry pressure altitudes, as
+// position.Traffic.PressureAltitudeFt compares them; the geometric
+// altitude stays MSL.
+func TestGDL90PressureAltitude(t *testing.T) {
+	t.Parallel()
+
+	pressure := position.Sample{
+		Lat: 51.5, Lon: 12.25, AltM: 3000 * position.FeetToMeters, PressureOffsetFt: 400,
+	}
+	traffic := position.Traffic{AltM: 5000 * position.FeetToMeters}
+
+	own, r := ownReport(pressure, "T"), trafficReport(&traffic, &pressure)
+	if own.AltFt != 3400 || math.Abs(r.AltFt-5400) > 1e-6 {
+		t.Errorf("own %v ft, target %v ft; want 3400 and 5400", own.AltFt, r.AltFt)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		u := &fakeUDP{}
+		f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
+		f.SetLive(true)
+		f.Update(pressure)
+		runFeed(t, f)
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		var ownAlt, geoAlt []byte
+
+		for _, m := range u.gdlMessages(gdlTarget(1)) {
+			switch m[0] {
+			case idOwnship:
+				ownAlt = m[11:13]
+			case idGeoAlt:
+				geoAlt = m[1:3]
+			}
+		}
+
+		// 3400 ft in 25 ft steps from -1000 ft, 176 or 0xB0, in the
+		// 12 bits before the misc bits; 3000 ft in 5 ft steps, 600.
+		if len(ownAlt) != 2 || ownAlt[0] != 0x0B || ownAlt[1]>>4 != 0 ||
+			len(geoAlt) != 2 || geoAlt[0] != 0x02 || geoAlt[1] != 0x58 {
+			t.Errorf("ownship altitude % X, geometric % X", ownAlt, geoAlt)
+		}
+	})
 }
 
 // Lines said under the feed's lock and logged after it come in the order

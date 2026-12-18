@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -243,7 +244,7 @@ func session(ctx context.Context, l *log.Logger, open opener, h Handlers) (bool,
 	}
 	defer c.close()
 
-	d := &dispatcher{log: l, h: h}
+	d := &dispatcher{log: l, h: h, own: ownAltitudes{pressureFt: math.NaN()}}
 
 	for _, v := range simVars() {
 		err = c.addVar(defineID, v)

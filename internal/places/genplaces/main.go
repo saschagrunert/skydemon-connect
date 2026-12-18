@@ -18,7 +18,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -82,14 +81,12 @@ func run(in, out string) (made, error) {
 		return made{}, errNoPlaces
 	}
 
-	var b bytes.Buffer
-
-	err = places.Write(&b, dump.Origin, dump.Places)
+	gz, _, err := places.Encode(dump.Origin, dump.Places)
 	if err != nil {
 		return made{}, err
 	}
 
-	err = fileio.Write(out, b.Bytes())
+	err = fileio.Write(out, gz)
 	if err != nil {
 		return made{}, err
 	}

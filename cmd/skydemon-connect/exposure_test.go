@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"log"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
@@ -107,34 +110,45 @@ func TestExposure(t *testing.T) {
 		}
 	}
 
-	if len(exposedNote) >= tray.MaxBalloon {
+	if len(exposedNote) >= balloon.MaxText {
 		t.Errorf("the note is %d bytes, too long for a balloon", len(exposedNote))
 	}
 }
 
 // Updates turned off for others who may change the folder grey out the
-// channel and Check for updates now, saying so, and check nothing.
+// channel and Check for updates now, saying so, and drop the updater of
+// a copy that could update: nothing is installed, even after the tray
+// quit for an update, and no journal is written.
 func TestExposedOff(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	a, _ := testUpdate(t, dir, &starts{dir: dir})
-	a.u = a.updater(newAppSource(t))
-	a.exposedOff()
+	l := testutil.Log(t)
+	c := flags(t)
+	s := newLiveSettings(c, t.TempDir(), l)
+	cfg := updateConfig(c, filepath.Join(dir, "SkyDemonConnect.exe"), s,
+		func() bool { return false }, l)
+	cfg.Version, cfg.Source = "v1.0.0", refusingSource{}
+	a := appupdate.New(cfg)
+	window := &testSettings{liveSettings: s, window: &settingsWindow{s: s, updates: a}}
 
-	if off := channelField(t, a).Off; off != exposedOffText ||
-		a.checkUpdates().Off != exposedOffText {
-		t.Errorf("channel off %q, check off %q", off, a.checkUpdates().Off)
+	if off := a.CheckOff(); off != "" {
+		t.Fatalf("off before: %q", off)
 	}
 
-	if a.u != nil || a.checkOff() != exposedOffText {
-		t.Errorf("updater %v, check off %q", a.u, a.checkOff())
+	a.TurnOff(exposedOffText)
+
+	if off := window.field(t, labelChannel).Off; off != exposedOffText ||
+		a.CheckUpdates().Off != exposedOffText || a.CheckOff() != exposedOffText {
+		t.Errorf("channel off %q, check off %q", off, a.CheckUpdates().Off)
 	}
 
-	a.run()
-	a.started()
+	a.Run()
+	a.Started()
+	a.QuitForUpdate()
 
-	if a.finish(func() {}, nil) {
+	reopen := func() (*log.Logger, func()) { return testutil.Log(t), func() {} }
+	if a.Due() || a.Finish(func() {}, reopen) {
 		t.Error("finished an update")
 	}
 
@@ -142,6 +156,20 @@ func TestExposedOff(t *testing.T) {
 	if err == nil {
 		t.Error("a journal written")
 	}
+}
+
+// refusingSource is an update.Source that never answers: no test asks
+// GitHub, also where updates that should be off check after all.
+type refusingSource struct{}
+
+// Latest is update.Source.Latest.
+func (refusingSource) Latest(context.Context, update.Channel) ([]*update.Release, error) {
+	return nil, errSim
+}
+
+// Fetch is update.Source.Fetch.
+func (refusingSource) Fetch(context.Context, update.Asset, int64) ([]byte, error) {
+	return nil, errSim
 }
 
 // Start with MSFS added for an exe others may change says so in a box,

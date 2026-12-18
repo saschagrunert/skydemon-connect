@@ -139,14 +139,12 @@ func profile(d *doc) *route.Profile {
 		MaxKg:         number(a.MaximumWeight),
 		EnvelopeMaxKg: envelopeMax(a.EnvelopeType, a.Envelope),
 		FuelCapacity:  0,
-		FuelUnusable:  0,
+		FuelUnusable:  a.fuelUnusable(),
 		FuelKgPerL:    fuelDensity(a.FuelType),
 	}
 
 	for _, t := range a.tanks() {
-		capacity := number(t.Capacity)
-		out.FuelCapacity += capacity
-		out.FuelUnusable += min(number(t.Unusable), capacity)
+		out.FuelCapacity += number(t.Capacity)
 	}
 
 	return out

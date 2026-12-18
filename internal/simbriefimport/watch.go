@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
@@ -19,7 +20,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
@@ -27,22 +27,25 @@ import (
 // plan, see Watch, and imports one newer than the plan seen last,
 // as Import latest SimBrief plan does: so the pilot needn't.
 
-// How often the watch looks for a new plan: every autoEvery, with MSFS
-// or without, as a plan is made in SimBrief's page while SkyDemon is open
-// as often; and every autoFastEvery for plannedFastFor after SimBrief's
-// dispatch page opened, as a plan is about to be made, and for
-// flightFastFor after the EFB app asked first in a flight. A look that
-// fails waits at least autoRetry, doubled up to autoRetryMax as it keeps
-// failing. autoCheckEvery is how often the watch looks whether the sim
-// connected, and whether a plan that waits for the flight may be
-// imported now, which asks SimBrief nothing. simConnectWait is how long
-// a new plan its first looks find waits for the sim to connect, as
-// SkyDemonConnect starts, e.g. again in flight: SimConnect may take that
-// long to answer, and a flight not known yet only counts as one once it
-// did, see flightState. The first look asks SimBrief at once all the
-// same.
+// How often the watch looks for a new plan: every autoEvery while the sim
+// is connected; every autoIdleEvery without it, as a plan is made in
+// SimBrief's page while SkyDemon is open as often, but each look fetches
+// the whole OFP, some 300 KB, from SimBrief's fetcher without a key, all
+// day long if the app runs so; and every autoFastEvery for plannedFastFor
+// after SimBrief's dispatch page opened, as a plan is about to be made,
+// and for flightFastFor after the EFB app asked first in a flight. A
+// look that fails waits at least autoRetry, doubled up to autoRetryMax
+// as it keeps failing. autoCheckEvery is how often the watch looks
+// whether the sim connected, and whether a plan that waits for the
+// flight may be imported now, which asks SimBrief nothing.
+// simConnectWait is how long a new plan its first looks find waits for
+// the sim to connect, as SkyDemonConnect starts, e.g. again in flight:
+// SimConnect may take that long to answer, and a flight not known yet
+// only counts as one once it did, see flightState. The first look asks
+// SimBrief at once all the same.
 const (
 	autoEvery      = time.Minute
+	autoIdleEvery  = 5 * time.Minute
 	autoFastEvery  = 30 * time.Second
 	plannedFastFor = 30 * time.Minute
 	flightFastFor  = 2 * time.Minute
@@ -764,7 +767,7 @@ func (s *Import) noteSent(departure, destination string) {
 		Departure: departure, Destination: destination, Opened: now.Unix(), User: key,
 	}, now, s.appDir, s.log)
 
-	name := cmp.Or(departure, unknownICAO) + "–" + cmp.Or(destination, unknownICAO)
+	name := cmp.Or(departure, unknownICAO) + "-" + cmp.Or(destination, unknownICAO)
 	if departure == "" || destination == "" {
 		s.log.Printf("simbrief: SimBrief's page opened with %s: without both ICAO codes, a "+
 			"plan SimBrief makes of it is imported by itself as any other new plan", name)
@@ -1342,7 +1345,7 @@ func (w *Watch) Run(ctx context.Context) {
 		out := w.imports.autoImport(ctx, w.on.Load, w.lookFor(check))
 
 		now = w.clock()
-		p.looked(now, w.every(now), out.outcome)
+		p.looked(now, w.every(now, p.connected), out.outcome)
 
 		if check {
 			w.tell(out)
@@ -1531,16 +1534,20 @@ func (p *pace) looked(now time.Time, every time.Duration, outcome autoOutcome) {
 }
 
 // every is how long the watch waits at now after a look: autoFastEvery
-// while looking fast, see fast, else autoEvery.
-func (w *Watch) every(now time.Time) time.Duration {
+// while looking fast, see fast, else autoEvery with the sim connected,
+// else autoIdleEvery.
+func (w *Watch) every(now time.Time, connected bool) time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	if now.Before(w.fastUntil) {
+	switch {
+	case now.Before(w.fastUntil):
 		return autoFastEvery
+	case connected:
+		return autoEvery
 	}
 
-	return autoEvery
+	return autoIdleEvery
 }
 
 // fast has the watch look every autoFastEvery for d from now, the next
@@ -1573,9 +1580,9 @@ func (w *Watch) tellText(text string, isErr bool) {
 		return
 	}
 
-	w.imports.reply(&tray.Balloon{
+	w.imports.reply(&balloon.Balloon{
 		Title: CheckTitle, Warning: isErr, Show: nil,
-		Text: prose.CutEllipsis(text, tray.MaxBalloon-1),
+		Text: prose.CutEllipsis(text, balloon.MaxText-1),
 	})
 }
 

@@ -7,7 +7,8 @@ import (
 	"log"
 	"sync"
 	"sync/atomic"
-	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/background"
 )
 
 // errSessionEnd is the cause of an end as Windows ends the session
@@ -71,48 +72,8 @@ func (o *outputs) shutdown(work *sync.WaitGroup, ending <-chan struct{}, l *log.
 	// in the driver, e.g. of a Bluetooth port whose device is off, is
 	// still waited out.
 	closeQuietly(o.Serial)
-	waitFor(work, shutdownWait, ending, "background work", l)
+	background.WaitFor(work, shutdownWait, sessionEndWait, ending, "background work", l)
 	closeQuietly(o.UDP)
-}
-
-// waitFor waits until work is done, at most for wait, or sessionEndWait
-// once ending is closed, whichever ends first, and reports whether work
-// is done.
-func waitFor(
-	work *sync.WaitGroup,
-	wait time.Duration,
-	ending <-chan struct{},
-	what string,
-	l *log.Logger,
-) bool {
-	done := make(chan struct{})
-
-	go func() {
-		work.Wait()
-		close(done)
-	}()
-
-	deadline := time.Now().Add(wait)
-
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-
-	for {
-		select {
-		case <-done:
-			return true
-		case <-ending:
-			ending = nil
-
-			if time.Now().Add(sessionEndWait).Before(deadline) {
-				timer.Reset(sessionEndWait)
-			}
-		case <-timer.C:
-			l.Printf("shutdown: gave up waiting for the %s", what)
-
-			return false
-		}
-	}
 }
 
 // closeQuietly closes w if it is open; at shutdown there is nobody to tell
@@ -124,13 +85,17 @@ func closeQuietly(w any) {
 }
 
 // endOf returns how startFeed's work ends: stop, and endSession as
-// Windows ends the session. The end may come twice: deferred, and at
-// logoff from the tray. The routes, and closes, e.g. a form being opened
-// or a plan being saved from the tray, or an import from SimBrief, are
-// waited for alongside the rest, so that the end takes routesWait at
-// most, not shutdownWait more, or sessionEndWait once Windows ends the
-// session, also when that comes as an end for another reason already
-// waits, which a second call then waits for.
+// Windows ends the session.
+//
+// The end may come twice: deferred, and at logoff from the tray. A
+// second call waits for the first. endSession also limits an end that
+// already waits, for another reason, to sessionEndWait.
+//
+// The routes and closes are waited for alongside the rest, so that the
+// end takes routesWait at most, not shutdownWait more, and only
+// sessionEndWait once Windows ends the session. closes are e.g. a form
+// being opened or a plan being saved from the tray, or an import from
+// SimBrief.
 func endOf(
 	cancel context.CancelCauseFunc,
 	requestQuit func(),
@@ -162,7 +127,9 @@ func endOf(
 
 		var waits sync.WaitGroup
 
-		waits.Go(func() { waitFor(routes, routesWait, ending.done, "routes", l) })
+		waits.Go(
+			func() { background.WaitFor(routes, routesWait, sessionEndWait, ending.done, "routes", l) },
+		)
 		outs.shutdown(work, ending.done, l)
 		waits.Wait()
 	}

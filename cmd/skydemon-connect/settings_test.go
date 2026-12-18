@@ -1116,7 +1116,7 @@ func TestSettingsSaveLimit(t *testing.T) {
 		"updates=off\n" + strings.Repeat("#aaa\n", 12000),
 		"#" + strings.Repeat("x", maxSettingsFile-len(line)-2) + "\r\n",
 	} {
-		writeFiles(t, s.dir, map[string]string{settingsfile.Name: text})
+		testutil.WriteFiles(t, s.dir, map[string]string{settingsfile.Name: text})
 
 		told, err := s.ok(t, func(f *win.Form) { f.Field(labelTraffic).Checked = false })
 		if err != nil || told.Title != "" || !strings.Contains(told.Text, "over 64 KB") ||
@@ -1126,7 +1126,7 @@ func TestSettingsSaveLimit(t *testing.T) {
 	}
 
 	text := "#" + strings.Repeat("x", maxSettingsFile-len(line)-3) + "\r\n"
-	writeFiles(t, s.dir, map[string]string{settingsfile.Name: text})
+	testutil.WriteFiles(t, s.dir, map[string]string{settingsfile.Name: text})
 	s.set(t, map[string]string{labelTraffic: "false"})
 
 	values, _, err := readSettings(s.dir)

@@ -7,7 +7,6 @@ import (
 	"image"
 	"os"
 	"runtime"
-	"unsafe"
 
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
@@ -56,7 +55,7 @@ func Shown() bool {
 // otherWindow is the tray window of another copy, and its process, 0 for
 // none.
 func otherWindow() (uintptr, uint32) {
-	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(win.UTF16Ptr(className))), 0)
+	hwnd := win.FindWindow(className)
 	if hwnd == 0 {
 		return 0, 0
 	}
@@ -111,7 +110,7 @@ func Run(opts *Options) error {
 // winUI is the tray's ui of Win32 calls, for its window hwnd.
 type winUI struct {
 	hwnd uintptr
-	nid  notifyIconData
+	nid  win.NotifyIconData
 	// timer: the refresh timer is set, to be killed.
 	timer bool
 	// dialogs shows the settings window, made at the first.
@@ -138,16 +137,14 @@ func (w *winUI) create(t *tray) error {
 	}
 
 	// The timer first: without it, an icon added now would stay forever.
-	if r, _, err := procSetTimer.Call(hwnd, timerID, tickMS, 0); r == 0 {
-		return fmt.Errorf("SetTimer: %w", err)
+	err = win.SetTimer(hwnd, timerID, tickMS)
+	if err != nil {
+		return err
 	}
 
 	w.timer = true
 
-	w.nid.Size = uint32(unsafe.Sizeof(w.nid))
-	w.nid.Wnd = hwnd
-	w.nid.ID = iconID
-	w.nid.CallbackMessage = wmTray
+	w.nid.SetOwner(hwnd, iconID, wmTray)
 
 	t.refresh()
 
@@ -159,12 +156,11 @@ func (w *winUI) create(t *tray) error {
 // elevated (started by an elevated MSFS), UIPI drops them, as Explorer
 // runs unelevated.
 func (w *winUI) allowShellMessages() uintptr {
-	name := win.UTF16Ptr("TaskbarCreated")
-	taskbarCreated, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(name)))
+	taskbarCreated := win.RegisterWindowMessage("TaskbarCreated")
 
 	for _, m := range []uintptr{taskbarCreated, wmTray} {
 		if m != 0 {
-			_, _, _ = procChangeWindowMsgFilter.Call(w.hwnd, m, msgfltAllow, 0)
+			win.AllowMessage(w.hwnd, m)
 		}
 	}
 
@@ -184,16 +180,16 @@ func (t *tray) wndProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uin
 
 func (*winUI) post(hwnd uintptr, message uint32) bool { return win.PostMessage(hwnd, message) }
 
-func (*winUI) postQuit() { _, _, _ = procPostQuitMessage.Call(0) }
+func (*winUI) postQuit() { win.PostQuit() }
 
 func (w *winUI) closeWindow() {
 	if w.timer {
-		_, _, _ = procKillTimer.Call(w.hwnd, timerID)
+		win.KillTimer(w.hwnd, timerID)
 		w.timer = false
 	}
 
 	if w.hwnd != 0 {
-		_, _, _ = procDestroyWindow.Call(w.hwnd)
+		win.DestroyWindow(w.hwnd)
 		w.hwnd = 0
 	}
 }
@@ -201,14 +197,12 @@ func (w *winUI) closeWindow() {
 func (w *winUI) notify(operation uint32, icon *notifyIcon) bool {
 	w.nid.Flags = icon.flags
 	w.nid.Icon = icon.icon
-	copyUTF16(w.nid.Tip[:], icon.tip)
+	win.CopyUTF16(w.nid.Tip[:], icon.tip)
 	w.nid.InfoFlags = icon.infoFlags
-	copyUTF16(w.nid.InfoTitle[:], icon.infoTitle)
-	copyUTF16(w.nid.Info[:], icon.info)
+	win.CopyUTF16(w.nid.InfoTitle[:], icon.infoTitle)
+	win.CopyUTF16(w.nid.Info[:], icon.info)
 
-	r, _, _ := procShellNotifyIconW.Call(uintptr(operation), uintptr(unsafe.Pointer(&w.nid)))
-
-	return r != 0
+	return win.ShellNotifyIcon(operation, &w.nid)
 }
 
 // iconSize is the small icon's size at the scaling of the hidden window's
@@ -216,68 +210,30 @@ func (w *winUI) notify(operation uint32, icon *notifyIcon) bool {
 // notification area is there too. On a taskbar on another monitor of
 // another scaling, Windows scales the icon to fit.
 func (w *winUI) iconSize() int {
-	if procGetDpiForWindow.Find() == nil && procGetSystemMetricsForDpi.Find() == nil {
-		dpi, _, _ := procGetDpiForWindow.Call(w.hwnd)
-		if dpi != 0 {
-			size, _, _ := procGetSystemMetricsForDpi.Call(smCxSmIcon, dpi)
-			if size != 0 {
-				return int(size)
-			}
-		}
-	}
-
-	size, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
+	size := win.SmallIconSize(w.hwnd)
 	if size == 0 {
 		return defaultIconSize
 	}
 
-	return int(size)
+	return size
 }
 
-func (*winUI) drawIcon(img *image.NRGBA) (uintptr, error) { return makeIcon(img) }
+func (*winUI) drawIcon(img *image.NRGBA) (uintptr, error) { return win.MakeIcon(img) }
 
-func (*winUI) destroyIcon(h uintptr) { _, _, _ = procDestroyIcon.Call(h) }
+func (*winUI) destroyIcon(h uintptr) { win.DestroyIcon(h) }
 
 func (w *winUI) menu(items []menuItem) int {
-	handle, _, _ := procCreatePopupMenu.Call()
-	defer func() { _, _, _ = procDestroyMenu.Call(handle) }()
+	handle := win.NewMenu()
+	defer handle.Destroy()
 
 	for _, item := range items {
 		appendMenu(handle, item)
 	}
 
-	cmd := w.trackMenu(handle)
-
-	_ = win.PostMessage(w.hwnd, wmNull)
-
-	return cmd
+	return handle.Track(w.hwnd)
 }
 
-// trackMenu shows the menu handle at the cursor until it closes, and
-// returns the command picked, 0 for none.
-func (w *winUI) trackMenu(handle uintptr) int {
-	var pt point
-
-	_, _, _ = procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
-	// Without this the menu doesn't close when clicking elsewhere.
-	win.SetForeground(w.hwnd)
-
-	x, y := uintptr(pt.X), uintptr(pt.Y) //nolint:gosec // screen coordinates, an int in C
-
-	cmd, _, _ := procTrackPopupMenu.Call(
-		handle,
-		tpmReturnCmd|tpmNoNotify|tpmRightButton,
-		x,
-		y,
-		0,
-		w.hwnd,
-		0,
-	)
-
-	return int(cmd)
-}
-
-func (*winUI) endMenu() { _, _, _ = procEndMenu.Call() }
+func (*winUI) endMenu() { win.EndMenu() }
 
 func (w *winUI) box(text string, isErr bool) {
 	if isErr {
@@ -308,9 +264,9 @@ func (*winUI) open(path string) error { return win.Open(path) }
 
 // appendMenu appends item to the menu handle, greyed out without its
 // command.
-func appendMenu(handle uintptr, item menuItem) {
+func appendMenu(handle win.Menu, item menuItem) {
 	if item.separator {
-		_, _, _ = procAppendMenuW.Call(handle, mfSeparator, 0, 0)
+		handle.AppendSeparator()
 
 		return
 	}
@@ -321,24 +277,18 @@ func appendMenu(handle uintptr, item menuItem) {
 		return
 	}
 
-	flags := uintptr(mfString)
-	if item.id == 0 {
-		flags |= mfGrayed
-	}
-
-	p := win.UTF16Ptr(menuText(item.text))
-	_, _, _ = procAppendMenuW.Call(handle, flags, uintptr(item.id), uintptr(unsafe.Pointer(p)))
+	handle.Append(menuText(item.text), item.id, item.id == 0)
 }
 
 // appendSubmenu appends item, of a submenu, to the menu handle: the
 // submenu is the menu's from then on, which destroys it with itself. One
 // that can't be made is greyed out.
-func appendSubmenu(handle uintptr, item menuItem) {
-	p := win.UTF16Ptr(menuText(item.text))
+func appendSubmenu(handle win.Menu, item menuItem) {
+	text := menuText(item.text)
 
-	sub, _, _ := procCreatePopupMenu.Call()
+	sub := win.NewMenu()
 	if sub == 0 {
-		_, _, _ = procAppendMenuW.Call(handle, mfString|mfGrayed, 0, uintptr(unsafe.Pointer(p)))
+		handle.Append(text, 0, true)
 
 		return
 	}
@@ -347,8 +297,7 @@ func appendSubmenu(handle uintptr, item menuItem) {
 		appendMenu(sub, child)
 	}
 
-	r, _, _ := procAppendMenuW.Call(handle, mfString|mfPopup, sub, uintptr(unsafe.Pointer(p)))
-	if r == 0 {
-		_, _, _ = procDestroyMenu.Call(sub)
+	if !handle.AppendSubmenu(text, sub) {
+		sub.Destroy()
 	}
 }

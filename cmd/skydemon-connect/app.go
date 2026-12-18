@@ -14,10 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/demo"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/serial"
@@ -27,6 +29,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 const (
@@ -124,74 +127,91 @@ func openOutputs(c *config, l *log.Logger) (*outputs, error) {
 // running is a started feed.
 type running struct {
 	feed *feed.Feed
-	// quit is closed when the app should exit: once parent is done, or
-	// once a SimConnect session ended, with quitOnSessionEnd.
+	// quit is closed when the app should exit: once parent is done, or,
+	// with quitOnSessionEnd, once a SimConnect session ended.
 	quit <-chan struct{}
-	// stop ends the background work and closes the outputs: the COM port
-	// at once, the UDP socket once the work ended, so that the SimConnect
-	// session closes cleanly, or after shutdownWait. endSession does so
-	// as Windows ends the session, see ending, also cutting short a stop
-	// already waiting.
+	// stop ends the background work and closes the outputs. The COM port
+	// closes at once. The UDP socket closes once the work ended, or after
+	// shutdownWait, so that the SimConnect session closes cleanly.
+	// endSession does the same as Windows ends the session, see ending,
+	// and also cuts short a stop already waiting.
 	stop, endSession func()
-	// destinations lists where positions go, for the tray's menu.
+	// status is what the tray's menu lists, forms the routes' forms the
+	// tray opens, and simbriefImport its SimBrief import.
+	status         runningStatus
+	forms          runningForms
+	simbriefImport runningSimBrief
+	// notices are what the app tells unprompted, see notice.Hub: in the
+	// tray's balloons or by the EFB app. They also carry the replies to
+	// the tray's clicks. E.g. the GTN's warnings, why the routes don't
+	// reach the avionics, the aircraft profile the EFB app had made, or
+	// that openAIP refused the key.
+	notices *notice.Hub
+	// settings are the settings while the feed runs, for the tray.
+	settings *liveSettings
+	// msfsEnd tells how MSFS ended, for the updates.
+	msfsEnd msfsEnd
+}
+
+// runningStatus is what the tray's menu lists of a running feed.
+type runningStatus struct {
+	// destinations lists where positions go.
 	destinations func() []string
-	// vatsim opens VATSIM's flight plan form for the newest route, for the
-	// tray, which gets what to tell instead, and simbrief SimBrief's
-	// dispatch page, of the route of the newest file the tray names, 0
-	// for the route handed out; nil with -no-route. formRoutes are the
-	// routes the tray names, see serverLink.formRoutes.
-	vatsim, simbrief func(route int, revision string, report func(text string, isErr bool))
-	formRoutes       func() ([]tray.FormRoute, string)
-	// msfsPlan saves the newest route as a flight plan for MSFS's World
-	// Map, for the tray, which gets what to tell, and the folder once
-	// saved; nil with -no-route.
-	msfsPlan func(report func(text string, isErr bool), saved func(text, folder string))
 	// routeStatus lists the route handed out, the GTN's files and why the
-	// routes don't reach the avionics, for the tray's menu.
+	// routes don't reach the avionics.
 	routeStatus func() []string
-	// importSimBrief imports the pilot's latest SimBrief plan into
-	// SkyDemon's routes, for the tray, also with -no-route: it only needs
-	// the routes folder. It asks the tray's ask before it replaces the
-	// pilot's changes, see simbriefimport.Import.ForTray.
-	importSimBrief func(
-		report func(text string, isErr bool),
-		ask func(text string, answer func(replace, answered bool)),
-	)
-	// checkSimBrief is Check SimBrief now, see simbriefimport.Watch.CheckNow.
-	checkSimBrief func()
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
 	pluginInstalled func() bool
-	// notices are what the app tells unprompted, in the tray's balloons
-	// or by the EFB app, see noticeHub, and the replies to the tray's
-	// clicks: e.g. the GTN's warnings, why the routes don't reach the
-	// avionics, the aircraft profile the EFB app had made, or that
-	// openAIP refused the key.
-	notices *noticeHub
-	// settings are the settings while the feed runs, for the tray.
-	settings *liveSettings
-	// msfsClosed reports whether the app stops because MSFS closed, and
-	// msfsGone whether the routes' end saw MSFS gone.
-	msfsClosed, msfsGone func() bool
+}
+
+// runningForms are the forms the tray fills in with the newest route.
+type runningForms struct {
+	// vatsim opens VATSIM's flight plan form for the newest route, for the
+	// tray, which gets what to tell instead. simbrief opens SimBrief's
+	// dispatch page of the route of the newest file the tray names, 0 for
+	// the route handed out. Both are nil with -no-route. formRoutes are
+	// the routes the tray names, see serverLink.formRoutes.
+	vatsim, simbrief func(route int, revision string, report func(text string, isErr bool))
+	formRoutes       func() ([]tray.FormRoute, string)
+	// msfsPlan saves the newest route as a flight plan for MSFS's World
+	// Map, for the tray. The tray gets what to tell, and the folder once
+	// saved. nil with -no-route.
+	msfsPlan func(report func(text string, isErr bool), saved func(text, folder string))
+}
+
+// runningSimBrief is the tray's SimBrief import.
+type runningSimBrief struct {
+	// importPlan imports the pilot's latest SimBrief plan into SkyDemon's
+	// routes. It works with -no-route too, as it only needs the routes
+	// folder. It asks the tray's ask before it replaces the pilot's
+	// changes, see simbriefimport.Import.ForTray.
+	importPlan func(
+		report func(text string, isErr bool),
+		ask func(text string, answer func(replace, answered bool)),
+	)
+	// check is Check SimBrief now, see simbriefimport.Watch.CheckNow.
+	check func()
+}
+
+// msfsEnd tells how MSFS ended: closed reports whether the app stops
+// because MSFS closed, and gone whether the routes' end saw MSFS gone.
+type msfsEnd struct {
+	closed, gone func() bool
 }
 
 // simFunc runs the simulator connection: simconnect.Run, or a fake in
 // tests.
 type simFunc func(ctx context.Context, l *log.Logger, h simconnect.Handlers)
 
-// input is where positions come from.
+// input is where positions come from, and how the feed runs with them:
+// the caller's configuration, which startFeed only reads.
 type input struct {
 	sim simFunc
 	// routes hands SkyDemon's routes to the avionics until its context is
 	// done, or, with -no-route, tells the plugin that they are off; nil
 	// leaves them alone.
 	routes routesFunc
-	// airports, set by startRoutes, receives the sim's airports, and
-	// fixes its waypoints, VORs and NDBs, which fixesEnded tells that
-	// their session ended; nil with -no-route.
-	airports   func([]position.Airport)
-	fixes      func(simfixes.Kind, []simfixes.Fix)
-	fixesEnded func()
 	// msfsExited reports whether the MSFS process that started the app
 	// exited; nil when it isn't watched.
 	msfsExited func() bool
@@ -210,13 +230,24 @@ type input struct {
 	// settingsDir holds the settings file, which the tray's Settings
 	// change while the feed runs; "" for none.
 	settingsDir string
-	// trafficOn, if set, turns the sim's traffic on and off while the
-	// feed runs, as the settings change; nil leaves it as -no-traffic
-	// says.
-	trafficOn *atomic.Bool
 	// unreachable reports whether MSFS runs where this copy can't reach
 	// it, see simconnect.Handlers.Unreachable; nil never.
 	unreachable func() bool
+}
+
+// simSinks are where runInput hands what the sim sends besides the
+// aircraft. startFeed makes them, with startRoutes; each is nil for
+// none.
+type simSinks struct {
+	// airports gets the sim's airports, and fixes its waypoints, VORs and
+	// NDBs. fixesEnded tells that their session ended. All are nil with
+	// -no-route.
+	airports   func([]position.Airport)
+	fixes      func(simfixes.Kind, []simfixes.Fix)
+	fixesEnded func()
+	// trafficOn turns the sim's traffic on and off as the settings
+	// change, see trafficSwitch; nil leaves it as -no-traffic says.
+	trafficOn *atomic.Bool
 }
 
 // msfsExited reports, if watched, whether MSFS exited: ctx, UntilExits' of
@@ -327,14 +358,12 @@ func startWatched(
 	return startFeed(ctx, c, input{
 		sim:              sim,
 		routes:           routes,
-		airports:         nil,
 		msfsExited:       msfsExited(parent, ctx, watched),
 		programData:      programData,
 		gtnCheck:         gtnCheck(programData),
 		gtnOwner:         gtnOwnerCheck(),
 		quitOnSessionEnd: sessionEndQuits(c.auto, watched, gaveUp),
 		settingsDir:      c.settingsDir,
-		trafficOn:        nil,
 		unreachable:      msfsUnreachable,
 	}, l)
 }
@@ -362,7 +391,6 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	var wg, routes sync.WaitGroup
 
 	settings := newLiveSettings(c, src.settingsDir, l)
-	src.trafficOn = trafficSwitch(c, src.settingsDir)
 
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
 	settings.keyChanged = keyChangedOf(links.keyChanges, links.server,
@@ -370,38 +398,37 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 	imports, watch := simbriefOf(c, &links, settings, simbrief.New(userAgent()).Latest, l)
 
-	startRoutes(ctx, &routes, c, &src, &links, l)
+	sinks := startRoutes(ctx, &routes, c, src, &links, l)
+	sinks.trafficOn = trafficSwitch(c, src.settingsDir)
 
 	wg.Go(func() { f.Run(ctx) })
-	wg.Go(func() { runInput(ctx, f, c, src, quitWithMSFS, l) })
+	wg.Go(func() { runInput(ctx, f, c, src, sinks, quitWithMSFS, l) })
 	wg.Go(func() { watch.Run(ctx) })
 
 	udp := newUDPTargets(ctx, &wg, f, l)
 	udp.use(c.spec, outs.resolver, outs.targets)
-	liveOutputs(settings, outs, udp, src.trafficOn, f)
+	liveOutputs(settings, outs, udp, sinks.trafficOn, f)
 
 	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
 		links.server.close, imports.Close)
 
 	return &running{
-		feed:         f,
-		quit:         quit.Done(),
-		stop:         stop,
-		endSession:   endSession,
-		destinations: destinationsOf(outs, f, c),
-		vatsim:       links.server.forTray(vatsimTray(), c.noRoute),
-		simbrief:     links.server.forTray(simbriefTray(), c.noRoute),
-		formRoutes:   links.server.formRoutes,
-		msfsPlan:     links.server.planForTray(msfsPlansDir, c.noRoute),
-		routeStatus:  routeStatus(links.server, links.gtn, links.problems),
-
-		importSimBrief:  imports.ForTray,
-		checkSimBrief:   watch.CheckNow,
-		pluginInstalled: func() bool { return links.installed.Swap(false) },
-		notices:         noticesOf(&links),
-		settings:        settings,
-		msfsClosed:      links.msfsClosed,
-		msfsGone:        links.msfsGone.Load,
+		feed: f, quit: quit.Done(), stop: stop, endSession: endSession,
+		status: runningStatus{
+			destinations:    destinationsOf(outs, f, c),
+			routeStatus:     routeStatus(links.server, links.gtn, links.problems),
+			pluginInstalled: func() bool { return links.installed.Swap(false) },
+		},
+		forms: runningForms{
+			vatsim:     links.server.forTray(vatsimTray(), c.noRoute),
+			simbrief:   links.server.forTray(simbriefTray(), c.noRoute),
+			formRoutes: links.server.formRoutes,
+			msfsPlan:   links.server.planForTray(msfsPlansDir, c.noRoute),
+		},
+		simbriefImport: runningSimBrief{importPlan: imports.ForTray, check: watch.CheckNow},
+		notices:        noticesOf(&links),
+		settings:       settings,
+		msfsEnd:        msfsEnd{closed: links.msfsClosed, gone: links.msfsGone.Load},
 	}, nil
 }
 
@@ -436,7 +463,7 @@ func simbriefOf(
 func newSimBriefImport(
 	c *config,
 	flight func() (position.Flight, bool),
-	notices *noticeHub,
+	notices *notice.Hub,
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
 	l *log.Logger,
 ) *simbriefimport.Import {
@@ -480,18 +507,18 @@ func latestHandedTo(
 }
 
 // simbriefNotices tells the hub what the SimBrief import tells.
-type simbriefNotices struct{ hub *noticeHub }
+type simbriefNotices struct{ hub *notice.Hub }
 
 // Add is simbriefimport.Notices.Add.
 func (n simbriefNotices) Add(s *simbriefimport.Notice) {
-	n.hub.add(&notice{
-		key: s.Key, title: s.Title, text: s.Text, warning: s.Warning, stale: s.Stale,
-		reply: s.Reply,
+	n.hub.Add(&notice.Notice{
+		Key: s.Key, Title: s.Title, Text: s.Text, Warning: s.Warning, Stale: s.Stale,
+		Reply: s.Reply,
 	})
 }
 
 // Reply is simbriefimport.Notices.Reply.
-func (n simbriefNotices) Reply(b *tray.Balloon) { n.hub.reply(b) }
+func (n simbriefNotices) Reply(b *balloon.Balloon) { n.hub.Reply(b) }
 
 // keyChangedOf is what tells the routes, served as served says, that the
 // Settings changed the openAIP key, counting changes, and reports whether
@@ -636,55 +663,79 @@ func udpText(targeted, failing []netip.AddrPort, size int) string {
 	return prose.CutEllipsis(all, size)
 }
 
+// newNoticeHub is the hub of the notices of an app started now, of MSFS
+// running as running tells, logging to l: for the EFB app without the
+// user's folders, and a notice kept from a start before shown in
+// Explorer or the browser.
+func newNoticeHub(running func() bool, l *log.Logger) *notice.Hub {
+	return notice.New(&notice.Config{
+		Running: running, Log: l, Private: hideUserFolders, ShowFile: showFile, Open: openBrowser,
+	})
+}
+
+// hideUserFolders is text without the user's folders, see
+// userfolders.Hide, for the EFB app: any MSFS package may ask as it
+// does, and read the answer.
+func hideUserFolders(text string) string {
+	docs, _ := documentsDir()
+	home, _ := os.UserHomeDir()
+
+	return userfolders.Hide(text, docs, appDir(), home)
+}
+
 // noticesOf is links' notices, which are asked, in this order, for the
 // GTN's warnings, the aircraft profile the EFB app had made, and why
 // the routes don't reach the avionics, which tells, as no server answers
 // the EFB app, see serverLink.unanswered, whether it can't get them.
-func noticesOf(links *routeLinks) *noticeHub {
+func noticesOf(links *routeLinks) *notice.Hub {
 	h := links.notices
-	h.unreachable = func() bool { return links.server.unanswered() || links.problems.blocking() }
-	h.addSource(gtnWarning(links.gtn))
-	h.addSource(links.saved.notice)
-	h.addSource(links.problems.notice)
+	h.Unreachable = func() bool { return links.server.unanswered() || links.problems.blocking() }
+	h.AddSource(gtnWarning(links.gtn))
+	h.AddSource(links.saved.notice)
+	h.AddSource(links.problems.notice)
 
 	return h
 }
 
 // gtnWarning is what the GTN's writer w warns of, once, see
 // gtn.Writer.Warning; nil for nothing, also without w. Each is of this
-// run only, see thisRun: the next start's writes find out anew. That a
-// write keeps failing goes stale once a write works.
-func gtnWarning(w *gtn.Writer) func() *notice {
-	return func() *notice {
+// run only, see notice.ThisRun: the next start's writes find out anew.
+// That a write keeps failing goes stale once a write works.
+func gtnWarning(w *gtn.Writer) func() *notice.Notice {
+	return func() *notice.Notice {
 		if w == nil {
 			return nil
 		}
 
 		text, failing := w.NextWarning()
 
-		n := runWarning("", text)
+		n := notice.RunWarning("", text)
 		if n != nil && failing {
-			n.stale = func() bool { return !w.Failing() }
+			n.Stale = func() bool { return !w.Failing() }
 		}
 
 		return n
 	}
 }
 
-// startRoutes hands SkyDemon's routes to the avionics, unless -no-route,
-// which it tells the plugin of instead, and the sim's airports, which the
-// GTN and the forms need, to the GTN's writer, which it sets in links,
-// and the forms.
+// startRoutes runs src.routes, which hand SkyDemon's routes to the
+// avionics, or tell the plugin that they are off with -no-route. It sets
+// the GTN's writer in links. It returns where the sim's airports and
+// fixes go: the airports to the GTN's writer and the forms, which need
+// them, the fixes to links' store. Without routes, or with -no-route,
+// they go nowhere.
 func startRoutes(
 	ctx context.Context,
 	work *sync.WaitGroup,
 	c *config,
-	src *input,
+	src input,
 	links *routeLinks,
 	l *log.Logger,
-) {
+) simSinks {
+	var sinks simSinks
+
 	if src.routes == nil {
-		return
+		return sinks
 	}
 
 	// Without the GTN, the airports and the fixes: routes tells the
@@ -692,7 +743,7 @@ func startRoutes(
 	if c.noRoute {
 		work.Go(func() { src.routes(ctx, c, *links, l) })
 
-		return
+		return sinks
 	}
 
 	links.gtn = newGTN(src.programData, src.gtnCheck, l)
@@ -705,16 +756,18 @@ func startRoutes(
 	// SimConnect's handlers must not block, and a short list of airports
 	// must not land after a whole one. The forms need them also without
 	// the GTN, and keep them for the desk.
-	src.airports = newest(ctx, work, func(a []position.Airport) {
+	sinks.airports = newest(ctx, work, func(a []position.Airport) {
 		if w != nil {
 			w.SetAirports(a)
 		}
 
 		links.server.airports.set(a)
 	})
-	src.fixes, src.fixesEnded = sendFixes(ctx, work, links.fixes)
+	sinks.fixes, sinks.fixesEnded = sendFixes(ctx, work, links.fixes)
 
 	work.Go(func() { src.routes(ctx, c, *links, l) })
+
+	return sinks
 }
 
 // newest returns a send that hands values to fn in order, on a goroutine
@@ -764,11 +817,15 @@ func handPending[T any](pending <-chan T, fn func(T)) {
 	}
 }
 
+// runInput runs the feed's input until ctx is done: the demo with
+// -demo, else src's sim, whose airports, fixes and traffic go to sinks.
+// quit is called as the sim's session ends, if src says to quit then.
 func runInput(
 	ctx context.Context,
 	f *feed.Feed,
 	c *config,
 	src input,
+	sinks simSinks,
 	quit func(),
 	l *log.Logger,
 ) {
@@ -784,7 +841,7 @@ func runInput(
 		Update:    f.Update,
 		Live:      f.SetLive,
 		Paused:    f.SetPaused,
-		Connected: connectedTo(f.SetConnected, src.fixesEnded),
+		Connected: connectedTo(f.SetConnected, sinks.fixesEnded),
 		Ended: func() {
 			if src.quitOnSessionEnd != nil && src.quitOnSessionEnd() {
 				l.Printf("auto: MSFS closed, exiting")
@@ -793,13 +850,13 @@ func runInput(
 		},
 		Failed:        f.SetError,
 		Traffic:       nil,
-		TrafficWanted: trafficWanted(src.trafficOn),
-		Airports:      src.airports,
-		Fixes:         src.fixes,
+		TrafficWanted: trafficWanted(sinks.trafficOn),
+		Airports:      sinks.airports,
+		Fixes:         sinks.fixes,
 		Unreachable:   src.unreachable,
 	}
 
-	h.Traffic = trafficOf(c, src.trafficOn, f)
+	h.Traffic = trafficOf(c, sinks.trafficOn, f)
 
 	src.sim(ctx, l, h)
 }

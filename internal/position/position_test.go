@@ -331,6 +331,38 @@ func TestTrafficAhead(t *testing.T) {
 	}
 }
 
+// The pressure altitudes compare like with like: a target's own, or its
+// altitude MSL with the own aircraft's difference, where the own aircraft
+// has one; the altitudes MSL where it hasn't.
+func TestPressureAltitudeFt(t *testing.T) {
+	t.Parallel()
+
+	const ft = position.FeetToMeters
+
+	pressure := position.Sample{AltM: 3000 * ft, PressureOffsetFt: 400}
+	msl := position.Sample{AltM: 3000 * ft}
+	told := position.Traffic{AltM: 5000 * ft, PressureOffsetFt: 450}
+	untold := position.Traffic{AltM: 5000 * ft}
+
+	for _, tc := range []struct {
+		name            string
+		own             position.Sample
+		target          position.Traffic
+		ownFt, targetFt float64
+	}{
+		{"both told", pressure, told, 3400, 5450},
+		{"target not told", pressure, untold, 3400, 5400},
+		{"own not told", msl, told, 3000, 5000},
+		{"neither told", msl, untold, 3000, 5000},
+	} {
+		own, target := tc.own.PressureAltitudeFt(), tc.target.PressureAltitudeFt(&tc.own)
+		if math.Abs(own-tc.ownFt) > 1e-6 || math.Abs(target-tc.targetFt) > 1e-6 {
+			t.Errorf("%s: own %v ft, target %v ft; want %v and %v", tc.name, own, target,
+				tc.ownFt, tc.targetFt)
+		}
+	}
+}
+
 // The nearest airport within a nautical mile whose code takes is
 // SkyDemon's aerodrome there, also with one nearer whose code doesn't on
 // its airfield, but not with one more than HelipadM from it, as a

@@ -49,8 +49,14 @@ wiring of the packages below into the tray's run and the console's.
 
 - `internal/aircraft`: makes a starter SkyDemon aircraft of the sim's
   aircraft, for the EFB app.
+- `internal/appupdate`: the tray's updates, wired by the app to its
+  options and settings: when an update is due, its install as the copy
+  ends, and what the updates tell.
 - `internal/background`: the app's work in the background, which it
-  waits for as it stops.
+  waits for as it stops, and the waits for work, or MSFS, to end.
+- `internal/balloon`: a balloon of the tray icon and the size of its
+  text, apart from the tray, for what tells the pilot something in one,
+  e.g. `internal/simbriefimport`.
 - `internal/charset`: reads Windows-1252, ISO-8859-1, the ANSI code page
   and text a user wrote in Notepad, whichever its encoding.
 - `internal/demo`: a fake flight, a circle, to test SkyDemon without
@@ -59,11 +65,15 @@ wiring of the packages below into the tray's run and the console's.
   GeoNames' places, a file per key.
 - `internal/doclinks`: reads the Markdown pages' links and heading
   anchors as GitHub renders them, for the tests that check every
-  relative link, and the anchors the workflows and the code point at.
+  relative link, every one to main's files on GitHub, and the pages and
+  anchors the workflows, the issue forms and the code point at.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
 - `internal/feed`: sends the newest position to the outputs, keeps the
   sim's METARs the EFB app hands over and sends them as FIS-B, and tells
-  its status.
+  its status. Not yet confirmed in the sim: that MSFS gives `PRESSURE
+ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
+  which the GDL90 reports carry, and that SkyDemon then shows traffic at
+  the right height relative to yours at a QNH far from 1013 hPa.
 - `internal/fetch`: the HTTP client and GET the web clients share,
   GitHub's too.
 - `internal/fileio`: writes files whole or not at all, under the first
@@ -90,6 +100,9 @@ wiring of the packages below into the tray's run and the console's.
   of a copy that ends at once, or of a crash, closed and opened again
   around an update, and where a panic's stack goes.
 - `internal/nmea`: NMEA 0183 sentences, for `-com`.
+- `internal/notice`: what the app tells unprompted, once: in the tray's
+  balloons, or by the EFB app while MSFS runs, and kept for the next
+  start where not told.
 - `internal/openaip`: names the route's points from openAIP, and tells an
   airport's FIS from its FIS sectors.
 - `internal/places`: the places near a position, from the file built
@@ -106,7 +119,10 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/route`: the route as the plugins take it, SkyDemon's types
   of its points, and the cap on the countries the namers fetch for one.
 - `internal/routeserver`: serves the newest route to the plugins and
-  the EFB app, on this PC only.
+  the EFB app, on this PC only. Below it, `formopen` opens VATSIM's
+  form and SimBrief's page filled in with a route the server hands it,
+  `weatherpost` takes the sim's METARs the EFB app posts, and `pace`
+  spaces what the requests ask for.
 - `internal/semver`: the one order of versions that `internal/update`
   and `internal/plugin` share; the plugin's parse of the versions it
   installed is lenient around it.
@@ -131,8 +147,9 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/targets`: turns `-udp` into UDP destinations.
 - `internal/testutil`: helpers the tests share.
 - `internal/throttle`: spaces the requests to openAIP and GeoNames.
-- `internal/tray`: the tray icon and menu; its logic is portable, its
-  Win32 calls behind an interface.
+- `internal/tray`: the tray icon and menu; its logic is portable, and
+  the Win32 calls it makes, all through `internal/win`, are behind an
+  interface.
 - `internal/update`: checks, downloads and stages updates, swaps them
   in over the copy that runs, starts the new version and waits for it to
   confirm that it runs, putting the old files back otherwise, after a
@@ -145,8 +162,9 @@ wiring of the packages below into the tray's run and the console's.
   of SimBrief's plans seen, is read again later, and not written before.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
-- `internal/win`: the Windows helpers: boxes, the hidden windows, the
-  single instance, the console, MSFS's process, opening files and URLs,
+- `internal/win`: the Windows helpers: boxes, the hidden windows, their
+  timers, the notification area icon, its menu and icons, the single
+  instance, the console, MSFS's process, opening files and URLs,
   the process list, the session of a connection or a process
   (`ConnSession`, `ProcessIDSession`), and a path's short, long and final
   forms (`ShortPath`, `LongPath`, `FinalPath`).
@@ -476,8 +494,9 @@ tag runs:
 
 - the `update-signing-stable` environment and its key, in `sign-sums`;
 - the `release` job: its checks of the files against the other jobs'
-  outputs, the build provenance and the SBOM's attestation, and the
-  release notes;
+  outputs, and of the zip's exe and `SimConnect.dll` against `build`'s
+  and the Makefile's `SIMCONNECT_SHA256`, the build provenance and the
+  SBOM's attestation, and the release notes;
 - publishing: a new release, or the assets of a draft or of a release
   published by hand, with the checks for an immutable one or one with
   assets already, see below.
@@ -531,11 +550,14 @@ What it publishes, which the app's updates may rely on:
 
 - **The unstable build** is, of the releases
   `GET /repos/saschagrunert/skydemon-connect/releases` lists whose tag
-  starts with `unstable-` and that are pre-releases, the complete one
-  (see below) of the highest version, as the app's updates
-  (`internal/update`) order versions: by the `v*` tag's numbers and
-  pre-release, as semantic versioning does, then by the commits since
-  it; not by the list's order or dates. There may be none, before the
+  is `unstable-` followed by a build's version, as **Its tag** says, and
+  that are
+  pre-releases, the complete one (see below) of the highest version, as
+  the app's updates (`internal/update`) order versions: by the `v*`
+  tag's numbers and pre-release, as semantic versioning does, then by
+  the commits since it; not by the list's order or dates. One of a
+  release's version, e.g. `unstable-v9.0.0`, is skipped, as no build
+  after it would be newer. There may be none, before the
   first publish or once deleted by hand: then there is nothing to update
   to. Without signing in, GitHub allows 60 requests an hour from an IP
   address, shared by all that use it: check rarely, with one request a
@@ -643,10 +665,12 @@ Each environment has the secret `UPDATE_SIGNING_KEY`: the base64 of the
 32-byte Ed25519 seed. The job gets `SHA256SUMS` alone, as an artifact,
 and runs `go run ./internal/update/signsums <releases|unstable>
 <version> SHA256SUMS`, which signs only a `SHA256SUMS` of that version's
-zip, checks that the key is one of the channel's, the key or its next,
-whose public halves `internal/update/sign.go` has, and never prints the
-key. Without the secret the job fails and nothing is published: a
-release without the signature would not be installed by any copy.
+zip, of the channel's kind (a build's for `unstable`, a release's or a
+pre-release's for `releases`), checks that the key is one of the
+channel's, the key or its next, whose public halves
+`internal/update/sign.go` has, and never prints the key. Without the
+secret the job fails and nothing is published: a release without the
+signature would not be installed by any copy.
 
 To set up an environment, under Settings → Environments create it,
 limit its deployments to the tags `v*` (stable) or the branch `main`

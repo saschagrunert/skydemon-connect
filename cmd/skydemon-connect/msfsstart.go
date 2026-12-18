@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
@@ -350,7 +351,7 @@ func addedMessage(saved savedOptions) string {
 	for _, text := range []string{
 		lists.String() + addedText, lists.String(), counts.String() + addedText,
 	} {
-		if len(text) < tray.MaxBalloon {
+		if len(text) < balloon.MaxText {
 			return text
 		}
 	}

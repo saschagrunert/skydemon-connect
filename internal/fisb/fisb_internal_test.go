@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // icdTAF is the first information frame of the ICD's sample uplink of
@@ -170,14 +172,15 @@ func TestInfoFrame(t *testing.T) {
 func readHeader(b []byte) (float64, float64, [2]byte, bool) {
 	la := uint32(b[0])<<15 | uint32(b[1])<<7 | uint32(b[2])>>1
 	lo := uint32(b[2]&1)<<23 | uint32(b[3])<<15 | uint32(b[4])<<7 | uint32(b[5])>>1
-	lat, lon := float64(la)*fullCircle/(1<<lonBits), float64(lo)*fullCircle/(1<<lonBits)
+	unit := position.FullCircle / (1 << lonBits)
+	lat, lon := float64(la)*unit, float64(lo)*unit
 
 	if lat > 90 {
 		lat -= 180
 	}
 
 	if lon > 180 {
-		lon -= fullCircle
+		lon -= position.FullCircle
 	}
 
 	return lat, lon, [2]byte{b[6], b[7]}, b[5]&1 == 1
@@ -188,7 +191,7 @@ func TestHeader(t *testing.T) {
 
 	// To the nearest unit, of 360/2^24 degrees: 1000.6 is 1001, -1000.4
 	// -1000, in two's complement.
-	unit := fullCircle / (1 << lonBits)
+	unit := position.FullCircle / (1 << lonBits)
 	h := Header(GroundStation{Lat: 1000.6 * unit, Lon: -1000.4 * unit, Slot: 1})
 	la := uint32(h[0])<<15 | uint32(h[1])<<7 | uint32(h[2])>>1
 	lo := uint32(h[2]&1)<<23 | uint32(h[3])<<15 | uint32(h[4])<<7 | uint32(h[5])>>1

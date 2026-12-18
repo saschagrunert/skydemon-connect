@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
@@ -172,7 +173,7 @@ func untilInterrupt(
 
 // runConsole runs the feed from sim and routes with status, redrawn every
 // statusEvery, instead of the tray, until ctx is done or the feed asks to
-// quit. It returns why it could not start. The notices, see noticeHub,
+// quit. It returns why it could not start. The notices, see notice.Hub,
 // which the tray would show as balloons, are logged, those kept in
 // noticesDir, unless "", from a start before among them, and those not
 // told as it ends kept there again, as the tray does.
@@ -194,13 +195,13 @@ func runConsole(
 		return err
 	}
 
-	r.notices.dir = noticesDir
-	r.notices.restoreFrom(noticesDir)
+	r.notices.Dir = noticesDir
+	r.notices.RestoreFrom(noticesDir)
 
 	// Once the route server stopped: the EFB app tells nothing more.
 	defer func() {
 		r.stop()
-		r.notices.keep()
+		r.notices.Keep()
 	}()
 
 	tick := time.NewTicker(statusEvery)
@@ -223,9 +224,9 @@ func runConsole(
 }
 
 // logNotices logs the balloons notices has for the tray now, see
-// noticeHub.next.
-func logNotices(notices *noticeHub, l *log.Logger) {
-	for b := notices.next(); b != nil; b = notices.next() {
+// notice.Hub.Next.
+func logNotices(notices *notice.Hub, l *log.Logger) {
+	for b := notices.Next(); b != nil; b = notices.Next() {
 		l.Printf("%s: %s", b.Title, b.Text)
 	}
 }

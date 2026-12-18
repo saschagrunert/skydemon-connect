@@ -44,6 +44,28 @@ type Traffic struct {
 	// that the sim keeps telling the same position of a target it says
 	// is moving, see feed's movedOn.
 	Extrapolated bool
+	// PressureOffsetFt is how far the target's pressure altitude is
+	// above AltM, as Sample's: see PressureAltitudeFt.
+	PressureOffsetFt float32
+}
+
+// PressureAltitudeFt is t's pressure altitude in feet next to own's, see
+// Sample.PressureAltitudeFt, so that an EFB, which takes the difference,
+// compares like with like: the one the sim told, or, where it told none,
+// t's altitude MSL with own's offset, as the air pressure changes little
+// within the traffic's range; t's altitude MSL where own has none, as
+// own's is MSL then too.
+func (t *Traffic) PressureAltitudeFt(own *Sample) float64 {
+	offset := t.PressureOffsetFt
+
+	switch {
+	case own.PressureOffsetFt == 0:
+		offset = 0
+	case offset == 0:
+		offset = own.PressureOffsetFt
+	}
+
+	return t.AltM/FeetToMeters + float64(offset)
 }
 
 // Ahead returns t moved for d along its track at its ground speed, as

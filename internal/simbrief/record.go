@@ -49,7 +49,7 @@ var (
 // beside its log, not in the routes: a route as written, by its SHA-256,
 // is the import's, not the pilot's, see NewestRoute, until saved in
 // SkyDemon or changed otherwise; and its alternate's route is withheld,
-// see Withheld. Oldest first.
+// see RouteInfo. Oldest first.
 type record struct {
 	Files []recorded `json:"files"`
 }
@@ -61,7 +61,7 @@ type recorded struct {
 	Path      string   `json:"path"`
 	SHA256    string   `json:"sha256"`
 	Alternate []string `json:"alternate,omitempty"`
-	// Name is the route's name, of its plan's airports, see RouteName,
+	// Name is the route's name, of its plan's airports, see RouteInfo,
 	// "" for none, as of a file earlier versions wrote; Plan is the plan
 	// written, see planKey, "" for none, as of a file earlier versions
 	// wrote.
@@ -150,7 +150,7 @@ func (r record) also(path string, data []byte, alternate []string) record {
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
 }
 
-// named is r with its newest file of the route's name, see RouteName,
+// named is r with its newest file of the route's name, see RouteInfo,
 // and of the plan, see planKey.
 func (r record) named(name, plan string) record {
 	files := slices.Clone(r.Files)
@@ -301,11 +301,11 @@ func isKept(path string) bool {
 // keeps FileName's modification time unless too close to the next
 // save or in the future, so that the import is the newest route, which
 // the route server hands out; and it goes into the record as written
-// here, its alternate withheld as FileName's was, see Withheld, and
-// named after its routes, e.g. "SimBrief EDDK-EDLN (your changes)", see
-// RouteName, so that it isn't the pilot's newest route either, see
-// NewestRoute, until saved in SkyDemon. A record that can't be written
-// then is ErrNotRecorded: the copy is there. FileName of the record that
+// here, its alternate withheld as FileName's was, and named after its
+// routes, e.g. "SimBrief EDDK-EDLN (your changes)", see RouteInfo, so
+// that it isn't the pilot's newest route either, see NewestRoute, until
+// saved in SkyDemon. A record that can't be written then is
+// ErrNotRecorded: the copy is there. FileName of the record that
 // can't be read, e.g. held by another program for more than a moment, is
 // an error, as is any copy not written: FileName is then not to be
 // replaced. Without an entry for FileName, e.g. after a move to a new
@@ -467,9 +467,12 @@ func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, er
 	return oldest, nil
 }
 
-// RouteInfo reads the name and alternate of a route from the same
-// record. A temporarily unreadable record is retried by the route
-// server. A missing or damaged one has no entries, as in readRecord.
+// RouteInfo is the name of the routes of the file at path, routes, and
+// the numbers of those withheld as its plan's alternate, as the record at
+// recordPath has them, see nameOf and withheld. A record that can't be
+// read now is ErrRecord, which the route server tries again; one that is
+// none, damaged or too large has no entries, as in readRecord: no name,
+// none withheld.
 func RouteInfo(recordPath, path string, routes []flightplan.Route) (string, []int, error) {
 	rec, err := loadRecord(recordPath)
 	if errors.Is(err, ErrRecord) {
@@ -479,16 +482,10 @@ func RouteInfo(recordPath, path string, routes []flightplan.Route) (string, []in
 	return rec.nameOf(path), rec.withheld(path, routes), nil
 }
 
-// RouteName is the name of the routes of the file at path, as the record
-// at recordPath has it, of the plan the import wrote there last, e.g.
-// "SimBrief EDDK-EDLN" for FileName, also once saved in SkyDemon since:
-// "" for a file the record doesn't name, also without a record or for one
-// that can't be read, which keeps its file's name.
-func RouteName(recordPath, path string) string {
-	return readRecord(recordPath).nameOf(path)
-}
-
-// nameOf is RouteName in r.
+// nameOf is the name of the routes of the file at path, of the plan the
+// import wrote there last, e.g. "SimBrief EDDK-EDLN" for FileName, also
+// once saved in SkyDemon since: "" for a file r doesn't name, which keeps
+// its file's name.
 func (r record) nameOf(path string) string {
 	for _, e := range slices.Backward(r.Files) {
 		if fileio.SamePath(e.Path, path) {
@@ -506,22 +503,15 @@ func (r record) nameOf(path string) string {
 // file.
 const alternateEndsM = position.AerodromeMatchM
 
-// Withheld are the numbers of routes, those of the file at path, that are
-// its plan's alternate, as the record at recordPath has it, see Save: a
-// route after the first that still starts and ends where the alternate's
-// did as written, within alternateEndsM, whatever else of the file
-// changed, e.g. saved in SkyDemon with its aircraft picked or the route
-// itself changed, the alternate's points moved to SkyDemon's positions
-// of them, or one added, moved or removed between its ends. None whose
-// start or end moved further, of another file, or without a record, also
-// one that can't be read: not logged here, at each read of a routes file,
-// but by the next Save, which writes it anew. The route server never
-// hands it out by itself.
-func Withheld(recordPath, path string, routes []flightplan.Route) []int {
-	return readRecord(recordPath).withheld(path, routes)
-}
-
-// withheld is Withheld in r.
+// withheld are the numbers of routes, those of the file at path, that are
+// its plan's alternate, as r has it, see Save: a route after the first
+// that still starts and ends where the alternate's did as written, within
+// alternateEndsM, whatever else of the file changed, e.g. saved in
+// SkyDemon with its aircraft picked or the route itself changed, the
+// alternate's points moved to SkyDemon's positions of them, or one added,
+// moved or removed between its ends. None whose start or end moved
+// further, or of another file. The route server never hands it out by
+// itself.
 func (r record) withheld(path string, routes []flightplan.Route) []int {
 	var out []int
 

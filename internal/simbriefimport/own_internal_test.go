@@ -15,13 +15,13 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // testOwnText is what is told of testSimBriefPlan left in SimBrief.
-const testOwnText = "SimBrief's plan EDDK–EDLN, made from your SkyDemon route, wasn't " +
+const testOwnText = "SimBrief's plan EDDK-EDLN, made from your SkyDemon route, wasn't " +
 	"imported: your route stays. Import latest SimBrief plan brings it in."
 
 // testUser is the user of testSimBriefName.
@@ -37,7 +37,7 @@ func testUser(t *testing.T) simbrief.User {
 }
 
 // replies are the replies s's hub holds, not shown yet.
-func replies(s *Import) []*tray.Balloon {
+func replies(s *Import) []*balloon.Balloon {
 	h := hubOf(s)
 
 	h.mu.Lock()
@@ -98,8 +98,8 @@ func TestMadeFrom(t *testing.T) {
 }
 
 // Of the routes sent, a plan is made from any whose window it is in, the
-// newest first, also once another was sent after it, e.g. EDDK–EDLN
-// generated again after EDLN–EDDK was sent; those sent more than 48
+// newest first, also once another was sent after it, e.g. EDDK-EDLN
+// generated again after EDLN-EDDK was sent; those sent more than 48
 // hours 5 minutes before the newest go, and of more than 20 the oldest.
 func TestFromRoutes(t *testing.T) {
 	t.Parallel()
@@ -182,7 +182,7 @@ func TestSimBriefWatchLeavesOwn(t *testing.T) {
 		if env.imports() != 0 || env.ownLeft() != 1 || seen.ID != "2" ||
 			!s.seen.leftLast(seen, s.appDir, s.log) ||
 			len(testutil.Files(t, env.routes)) != 0 ||
-			!strings.Contains(env.out.String(), "simbrief: plan 2 EDDK–EDLN not imported by "+
+			!strings.Contains(env.out.String(), "simbrief: plan 2 EDDK-EDLN not imported by "+
 				"itself: made from the route sent to SimBrief's page at 00:00Z, so it stays in "+
 				"SimBrief; Import latest SimBrief plan imports it\n") {
 			t.Fatalf("planned: %d, seen %+v\n%s", env.imports(), seen, env.out)
@@ -242,7 +242,7 @@ func TestSimBriefWatchLeavesOwnEveryLook(t *testing.T) {
 
 		synctest.Wait()
 		s.noteSent("EDDK", "EDLN")
-		// The way back, sent after it: EDDK–EDLN is still made from its
+		// The way back, sent after it: EDDK-EDLN is still made from its
 		// own, e.g. generated again in its tab.
 		s.noteSent("EDLN", "EDDK")
 
@@ -285,7 +285,7 @@ func TestSimBriefWatchLeavesOwnEveryLook(t *testing.T) {
 		after(autoEvery)
 
 		if env.imports() != 1 || env.ownLeft() != 2 ||
-			!strings.Contains(env.out.String(), "imported plan 6 EDDK–EDDP by itself") {
+			!strings.Contains(env.out.String(), "imported plan 6 EDDK-EDDP by itself") {
 			t.Errorf("another: %d\n%s", env.imports(), env.out)
 		}
 	})
@@ -382,7 +382,7 @@ func TestSimBriefWatchOwnImportedByHand(t *testing.T) {
 		text, isErr := s.now(context.Background())
 
 		seen, _ := s.lastSeen()
-		if isErr || !strings.HasPrefix(text, "Saved SimBrief's plan EDDK–EDLN, made ") ||
+		if isErr || !strings.HasPrefix(text, "Saved SimBrief's plan EDDK-EDLN, made ") ||
 			!n.Stale() || s.imported() != nil || seen.ID != "2" ||
 			s.seen.leftLast(seen, s.appDir, s.log) {
 			t.Fatalf("by hand: %q, %v\n%s", text, isErr, env.out)
@@ -400,7 +400,7 @@ func TestSimBriefWatchOwnImportedByHand(t *testing.T) {
 		synctest.Wait()
 
 		if b := takeBalloon(t, s); b.Title != CheckTitle || b.Warning || env.ownLeft() != 1 ||
-			!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK–EDLN, made just now, as ") {
+			!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK-EDLN, made just now, as ") {
 			t.Errorf("checked, off: %+v", b)
 		}
 	})
@@ -491,7 +491,7 @@ func TestSimBriefWatchOwnCheckedAfterRestart(t *testing.T) {
 		synctest.Wait()
 
 		if b := takeBalloon(t, s); !strings.HasPrefix(b.Text, "No new SimBrief plan: your "+
-			"latest, EDDK–EDLN, made 12 hours ago, was looked at before.") {
+			"latest, EDDK-EDLN, made 12 hours ago, was looked at before.") {
 			t.Errorf("12 hours on: %+v", b)
 		}
 	})
@@ -529,9 +529,9 @@ func TestNoteSentLog(t *testing.T) {
 	s.noteSent("EDDK", "EDLN")
 	s.noteSent("EDDP", "")
 
-	if !strings.Contains(out.String(), "simbrief: SimBrief's page opened with EDDK–EDLN: a "+
+	if !strings.Contains(out.String(), "simbrief: SimBrief's page opened with EDDK-EDLN: a "+
 		"plan SimBrief makes of it isn't imported by itself\n") ||
-		!strings.Contains(out.String(), "simbrief: SimBrief's page opened with EDDP–ZZZZ: "+
+		!strings.Contains(out.String(), "simbrief: SimBrief's page opened with EDDP-ZZZZ: "+
 			"without both ICAO codes, a plan SimBrief makes of it is imported by itself as "+
 			"any other new plan\n") {
 		t.Errorf("log\n%s", out)
@@ -566,7 +566,8 @@ func TestSeenNotedAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := s.seen.record(); len(record.Sent) != 8 || !reflect.DeepEqual(record, got) {
+	got := s.seen.file.get(s.appDir, s.log)
+	if len(record.Sent) != 8 || !reflect.DeepEqual(record, got) {
 		t.Errorf("file %+v, noted %+v", record, got)
 	}
 }
@@ -647,7 +648,7 @@ func TestFromRouteAheadOfClock(t *testing.T) {
 
 	s.lookAt(context.Background(), plan, testUser(t), seenPlan{})
 
-	if !strings.Contains(out.String(), "plan 2 EDDK–EDLN not imported by itself: made from") {
+	if !strings.Contains(out.String(), "plan 2 EDDK-EDLN not imported by itself: made from") {
 		t.Errorf("log\n%s", out)
 	}
 }
@@ -735,7 +736,7 @@ func TestSimBriefWatchSeenHeld(t *testing.T) {
 
 		n := takeNotice(env.s.notices)
 		if fake.count() != 0 || n == nil || n.Title != refusedTitle || n.Text != unreadText ||
-			!n.Warning || n.Stale() || len(n.Text) >= tray.MaxBalloon {
+			!n.Warning || n.Stale() || len(n.Text) >= balloon.MaxText {
 			t.Fatalf("held: %+v\n%s", n, env.out)
 		}
 
@@ -792,32 +793,33 @@ func TestSeenFlushed(t *testing.T) {
 }
 
 // What was noted while the seen file couldn't be read goes first once it
-// can be: its plan, and its routes sent as the newest, at most maxSent,
-// written at once. Read, or with nothing noted, nothing is.
-func TestSeenMerge(t *testing.T) {
+// can be: its plan, and its routes sent as the newest, at most maxSent.
+// With nothing noted, the file's is kept, its routes sent at most
+// maxSent too.
+func TestSeenMerged(t *testing.T) {
 	t.Parallel()
 
 	sent := func(dest string) sentRoute { return sentRoute{Departure: "EDDK", Destination: dest} }
 	file := seenRecord{ID: "1", Own: true}
 
-	for i := range maxSent {
+	for i := range maxSent + 1 {
 		file.Sent = append(file.Sent, sent(fmt.Sprintf("ED%02d", i)))
 	}
 
-	var none seenPlans
-
-	if none.merge(&file) || none.seen.ID != "1" || !none.own || len(none.sent) != maxSent {
-		t.Errorf("nothing noted: %+v", none.record())
+	none := file.merged(seenRecord{})
+	if none.ID != "1" || !none.Own || len(none.Sent) != maxSent ||
+		none.Sent[0].Destination != "ED01" {
+		t.Errorf("nothing noted: %+v", none)
 	}
 
-	p := seenPlans{seen: &seenPlan{ID: "2"}, sent: []sentRoute{sent("EDLN")}, unsaved: true}
-
-	if !p.merge(&file) || p.seen.ID != "2" || p.own || len(p.sent) != maxSent ||
-		p.sent[0].Destination != "ED01" || p.sent[maxSent-1].Destination != "EDLN" {
-		t.Errorf("noted meanwhile: %+v", p.record())
+	p := file.merged(seenRecord{ID: "2", Sent: []sentRoute{sent("EDLN")}})
+	if p.ID != "2" || p.Own || len(p.Sent) != maxSent || p.Sent[0].Destination != "ED02" ||
+		p.Sent[maxSent-1].Destination != "EDLN" {
+		t.Errorf("noted meanwhile: %+v", p)
 	}
 
-	if p.merge(&file) || len(p.sent) != maxSent {
-		t.Error("read twice")
+	// Routes sent alone, noted meanwhile, keep the file's plan.
+	if r := file.merged(seenRecord{Sent: []sentRoute{sent("EDLN")}}); r.ID != "1" || !r.Own {
+		t.Errorf("routes sent alone: %+v", r)
 	}
 }

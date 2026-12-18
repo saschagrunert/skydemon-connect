@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 )
 
 // AircraftPath is where the EFB app's POST, with FileHeader, makes a
@@ -35,14 +37,15 @@ type AircraftMaker func(ctx context.Context, s *aircraft.Sim) (*aircraft.Result,
 // Why a profile wasn't made.
 var (
 	// ErrJustCreated: the same aircraft's profile was made less than
-	// openEvery ago; ErrBeingCreated: another request makes one now.
+	// formopen.OpenEvery ago; ErrBeingCreated: another request makes one
+	// now.
 	ErrJustCreated  = errors.New("just created")
 	ErrBeingCreated = errors.New("being created")
-	// ErrTooSoon: one was asked for less than makeEvery ago, an import
-	// less than importEvery, or a turn of the cockpit set-up's switch
-	// less than setupEvery; ErrTooMany: makesPerHour were asked for in
+	// ErrTooSoon, pace's: one was asked for less than makeEvery ago, an
+	// import less than importEvery, or a turn of the cockpit set-up's
+	// switch less than setupEvery; ErrTooMany: makesPerHour were asked for in
 	// the last hour.
-	ErrTooSoon = errors.New("asked a moment ago: try again in a few seconds")
+	ErrTooSoon = pace.ErrTooSoon
 	ErrTooMany = errors.New("too many aircraft asked for in the last hour: try again later")
 )
 
@@ -55,7 +58,7 @@ const (
 	makesPerHour = 30
 	// logInvalidEvery is how often a request refused as invalid is
 	// logged at most, so that many don't fill the log.
-	logInvalidEvery = time.Minute
+	logInvalidEvery = pace.LogEvery
 )
 
 // postsBody reports whether r posts to AircraftPath or WeatherPath: the
@@ -69,7 +72,7 @@ func postsBody(r *http.Request) bool {
 // aircraft its body tells, and answers what it did as JSON, or why not
 // as text: a body that isn't the EFB app's, or that aircraft.Parse
 // refuses, 422, logged at most once a minute; the same aircraft again
-// within openEvery, while one is made, or more than makeLimiter lets
+// within formopen.OpenEvery, while one is made, or more than makeLimiter lets
 // through, 429; while the app stops, 503; the maker's error, 500.
 func (s *Server) makeAircraft(w http.ResponseWriter, r *http.Request) {
 	// ServeHTTP set a deadline for it: the server has no read timeout.
@@ -148,24 +151,24 @@ func (s *Server) refuseInvalid(w http.ResponseWriter, err error) {
 }
 
 // makeLimiter lets one profile be made at a time, one asked for per
-// makeEvery and makesPerHour per hour at most, see limiter, and the same
-// aircraft's once per openEvery, as the forms open: a second tap does
+// makeEvery and makesPerHour per hour at most, see pace.Limiter, and the same
+// aircraft's once per formopen.OpenEvery, as the forms open: a second tap does
 // nothing.
 type makeLimiter struct {
 	mu sync.Mutex
 	// making: one is being made, which the maker should end within
 	// AircraftWait, as its context does; made when each request key was
-	// made within openEvery, a few at most, as makeEvery spaces them;
+	// made within formopen.OpenEvery, a few at most, as makeEvery spaces them;
 	// asked paces those asked for; loggedAt when an invalid one was
 	// logged last.
 	making   bool
 	made     map[[sha256.Size]byte]time.Time
-	asked    limiter
+	asked    pace.Limiter
 	loggedAt time.Time
 }
 
 // start notes that a profile of the request key is being made:
-// ErrBeingCreated while another is, ErrJustCreated within openEvery of
+// ErrBeingCreated while another is, ErrJustCreated within formopen.OpenEvery of
 // one of the same key, ErrTooSoon within makeEvery of any asked for,
 // ErrTooMany after makesPerHour in the last hour.
 func (l *makeLimiter) start(key [sha256.Size]byte) error {
@@ -175,7 +178,7 @@ func (l *makeLimiter) start(key [sha256.Size]byte) error {
 	now := time.Now()
 
 	for k, at := range l.made {
-		if now.Sub(at) >= openEvery {
+		if now.Sub(at) >= formopen.OpenEvery {
 			delete(l.made, k)
 		}
 	}
@@ -189,7 +192,7 @@ func (l *makeLimiter) start(key [sha256.Size]byte) error {
 		return ErrJustCreated
 	}
 
-	_, err := l.asked.start(makeEvery, makesPerHour, ErrTooMany)
+	_, err := l.asked.Start(makeEvery, makesPerHour, ErrTooMany)
 	if err != nil {
 		return err
 	}
@@ -199,7 +202,7 @@ func (l *makeLimiter) start(key [sha256.Size]byte) error {
 	return nil
 }
 
-// done ends start's, and starts openEvery for key if made.
+// done ends start's, and starts formopen.OpenEvery for key if made.
 func (l *makeLimiter) done(made bool, key [sha256.Size]byte) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // The temporary folder counts by the name %TEMP% gives it, and by its
@@ -55,7 +58,9 @@ func TestUpdaterOffShortName(t *testing.T) {
 	short := syscall.UTF16ToString(buf[:n])
 
 	long := longExe(short)
-	if filepath.Base(long) != "SkyDemonConnect.exe" || updaterOff(long, "v1.0.0") != "" {
+	a := appupdate.New(&appupdate.Config{Log: testutil.Log(t), Version: "v1.0.0", Exe: long})
+
+	if filepath.Base(long) != "SkyDemonConnect.exe" || a.CheckOff() != "" {
 		t.Errorf("long name of %s: %q", short, long)
 	}
 }

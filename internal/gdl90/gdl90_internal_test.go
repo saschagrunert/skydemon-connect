@@ -6,6 +6,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // icdHeartbeatFrame is the ICD's message example (section 2.2.4), a
@@ -33,8 +35,8 @@ func icdTraffic() []byte {
 func icdReport() Report {
 	return Report{
 		Callsign:  "N825V",
-		Lat:       0x1FEF15 * halfCircle / semicircleBits,
-		Lon:       (0xA88978 - 1<<24) * halfCircle / semicircleBits,
+		Lat:       0x1FEF15 * position.HalfCircle / semicircleBits,
+		Lon:       (0xA88978 - 1<<24) * position.HalfCircle / semicircleBits,
 		AltFt:     5000,
 		GSKnots:   123,
 		TrackTrue: 45,

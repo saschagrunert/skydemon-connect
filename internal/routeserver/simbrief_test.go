@@ -19,6 +19,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -118,14 +119,14 @@ func TestSimBriefOpens(t *testing.T) {
 			t.Errorf("VATSIM's: %d, opened %v", rec.Code, browser.opened)
 		}
 
-		err := s.OpenSimBrief("the tray")
+		err := s.OpenSimBriefRoute("the tray", 0, "")
 		if !errors.Is(err, routeserver.ErrJustOpened) {
 			t.Errorf("tray: %v", err)
 		}
 
 		time.Sleep(5 * time.Second)
 
-		err = s.OpenSimBrief("the tray")
+		err = s.OpenSimBriefRoute("the tray", 0, "")
 		if err != nil || browser.count() != 3 {
 			t.Errorf("later: %v, opened %d", err, browser.count())
 		}
@@ -159,19 +160,19 @@ func TestSimBriefUnits(t *testing.T) {
 	inKg := "&pax=1&units=KGS&minfob=0.119&minfob_units=wgt&cargo=0.013&fl="
 	inLb := "&pax=1&units=LBS&minfob=0.263&minfob_units=wgt&cargo=0.028&fl="
 
-	err := s.OpenSimBrief("the tray")
+	err := s.OpenSimBriefRoute("the tray", 0, "")
 	if err != nil || browser.count() != 1 || !strings.Contains(browser.opened[0], inKg) {
 		t.Fatalf("kg: %v, opened %v", err, browser.opened)
 	}
 
 	pounds.Store(true)
 
-	err = s.OpenSimBrief("the tray")
+	err = s.OpenSimBriefRoute("the tray", 0, "")
 	if err != nil || browser.count() != 2 || !strings.Contains(browser.opened[1], inLb) {
 		t.Fatalf("lb: %v, opened %v", err, browser.opened)
 	}
 
-	err = s.OpenSimBrief("the tray")
+	err = s.OpenSimBriefRoute("the tray", 0, "")
 	if !errors.Is(err, routeserver.ErrJustOpened) {
 		t.Errorf("again: %v", err)
 	}
@@ -211,7 +212,7 @@ func TestSimBriefAirframeNamed(t *testing.T) {
 		Airports: airports, Open: browser.open, SimBriefAirframes: airframes,
 	})
 
-	err := s.OpenSimBrief("the tray")
+	err := s.OpenSimBriefRoute("the tray", 0, "")
 	if err != nil || browser.count() != 1 || !strings.Contains(browser.opened[0], "&reg=D-EXXX&") ||
 		!strings.Contains(out.String(), "route: SimBrief's dispatch page: D-EXXX's type ") {
 		t.Fatalf("none known: %v, opened %v, log:\n%s", err, browser.opened, out.String())
@@ -224,7 +225,7 @@ func TestSimBriefAirframeNamed(t *testing.T) {
 	}
 	guard.Unlock()
 
-	err = s.OpenSimBrief("the tray")
+	err = s.OpenSimBriefRoute("the tray", 0, "")
 	if err != nil || browser.count() != 2 {
 		t.Fatalf("known: %v, opened %v", err, browser.opened)
 	}
@@ -245,12 +246,12 @@ func TestSimBriefAirframeNamed(t *testing.T) {
 		t.Errorf("log:\n%s", out.String())
 	}
 
-	err = s.OpenSimBrief("the tray")
+	err = s.OpenSimBriefRoute("the tray", 0, "")
 	if !errors.Is(err, routeserver.ErrJustOpened) {
 		t.Errorf("again: %v", err)
 	}
 
-	err = s.OpenVATSIM("the tray")
+	err = s.OpenVATSIMRoute("the tray", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +319,7 @@ func TestSimBriefWeightsLeftOut(t *testing.T) {
 		Open: browser.open,
 	})
 
-	err = s.OpenSimBrief("the tray")
+	err = s.OpenSimBriefRoute("the tray", 0, "")
 	if n == 0 || err != nil || browser.count() != 1 ||
 		strings.Contains(browser.opened[0], "cargo=") ||
 		!strings.Contains(out.String(), "route: SimBrief's dispatch page: the fuel and the "+
@@ -384,9 +385,9 @@ func TestSimBriefFails(t *testing.T) {
 		t.Errorf("without forms: %d", rec.Code)
 	}
 
-	err := s.OpenSimBrief("the tray")
-	if !errors.Is(err, routeserver.ErrNotOpened) {
-		t.Errorf("OpenSimBrief without forms: %v", err)
+	err := s.OpenSimBriefRoute("the tray", 0, "")
+	if !errors.Is(err, formopen.ErrNotOpened) {
+		t.Errorf("OpenSimBriefRoute without forms: %v", err)
 	}
 
 	browser := &opener{}
@@ -425,8 +426,12 @@ func TestSimBriefFails(t *testing.T) {
 func TestSimBriefBeingOpened(t *testing.T) {
 	t.Parallel()
 
-	simbrief := (*routeserver.Server).OpenSimBrief
-	vatsimOpen := (*routeserver.Server).OpenVATSIM
+	simbrief := func(s *routeserver.Server, client string) error {
+		return s.OpenSimBriefRoute(client, 0, "")
+	}
+	vatsimOpen := func(s *routeserver.Server, client string) error {
+		return s.OpenVATSIMRoute(client, 0, "")
+	}
 
 	for _, tc := range []struct {
 		name        string
@@ -517,7 +522,7 @@ func TestSimBriefOpenedTold(t *testing.T) {
 		browser.err = errNoBrowser
 		browser.mu.Unlock()
 
-		err := s.OpenSimBrief("the tray")
+		err := s.OpenSimBriefRoute("the tray", 0, "")
 		if err == nil || told.Load() != 1 {
 			t.Errorf("not opened: %v, told %d", err, told.Load())
 		}
@@ -526,7 +531,7 @@ func TestSimBriefOpenedTold(t *testing.T) {
 		browser.err = nil
 		browser.mu.Unlock()
 
-		err = s.OpenSimBrief("the tray")
+		err = s.OpenSimBriefRoute("the tray", 0, "")
 		if err != nil || told.Load() != 2 {
 			t.Errorf("tray: %v, told %d", err, told.Load())
 		}

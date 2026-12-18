@@ -5,6 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
@@ -278,10 +279,10 @@ func (w *settingsWindow) channelChange(field *win.FormField, _ *opened) fileChan
 		},
 		then: func() (string, bool) {
 			if channel == update.Off {
-				return "updates off, staying at " + w.updates.self, true
+				return "updates off, staying at " + w.updates.Version(), true
 			}
 
-			w.updates.u.CheckNow()
+			w.updates.CheckNow()
 
 			return "updates: " + channel.Title() + ", checking now", true
 		},
@@ -377,7 +378,7 @@ func (a *applied) told() tray.Told {
 	case len(a.boxes) > 0:
 		return tray.Told{Title: "", Text: strings.TrimSpace(text + "\n\n" +
 			strings.Join(a.boxes, "\n\n")), Info: false}
-	case len(text) >= tray.MaxBalloon:
+	case len(text) >= balloon.MaxText:
 		return tray.Told{Title: "", Text: text, Info: true}
 	}
 

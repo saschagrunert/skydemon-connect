@@ -383,12 +383,9 @@ func backoff(failures int, err error) time.Duration {
 		failures = max(failures-busyTries+1, 1)
 	}
 
-	d := minBackoff
-	for range min(failures-1, 8) { //nolint:mnd // 15 min doubled 8 times is beyond Every
-		d *= 2
-	}
-
-	return min(d, Every)
+	// Doubled with each failure after the first, up to Every: 8 times at
+	// most, beyond Every already, so that the shift never overflows.
+	return min(minBackoff<<min(failures-1, 8), Every) //nolint:mnd // see above
 }
 
 // update checks channel for a newer version than this copy's, and

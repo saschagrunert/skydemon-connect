@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -101,6 +102,25 @@ func TestRun(t *testing.T) {
 	p, err := places.Load(out)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	// The file is the one places.Write writes, byte for byte, as the
+	// release's is the same of the same download each time.
+	dump, err := geonames.ReadZip(input, "cities500")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var file bytes.Buffer
+
+	err = places.Write(&file, dump.Origin, dump.Places)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := os.ReadFile(out)
+	if err != nil || !bytes.Equal(b, file.Bytes()) {
+		t.Errorf("not the file places.Write writes: %v", err)
 	}
 
 	if got.origin != want || p.Origin != want || p.Len() != 5 {

@@ -35,6 +35,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       previous: ${{ steps.previous.outputs.tag }}
+      simconnect-sha256: ${{ steps.simconnect.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +72,16 @@ jobs:
           tag=$(make -s last-release AT="$GITHUB_SHA^")
           echo "Notes start at: ${tag:-the first commit}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # The Makefile's pin of the zip's SimConnect.dll, for release, which
+      # has no checkout, read here before any job runs a build tool.
+      - id: simconnect
+        run: |
+          sha=$(sed -nE 's/^SIMCONNECT_SHA256 = ([0-9a-f]{64})$/\1/p' Makefile)
+          if [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::no SIMCONNECT_SHA256 in the Makefile"
+            exit 1
+          fi
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
 
   # Everything ci runs for a pull request, with read-only permissions, but
   # the third-party tools that fetch code as they run, see ci.yml's
@@ -263,10 +274,14 @@ jobs:
           name: signed-sums
           path: signed
       # Each file is the one its job made, as that job's output tells, and
-      # the signature is of this SHA256SUMS, which lists this zip.
+      # the signature is of this SHA256SUMS, which lists this zip. The
+      # zip's exe is build's too, and its SimConnect.dll the one the
+      # Makefile pins: bundle ran msitools and genplaces, which nothing
+      # else ties the zip's contents to.
       - env:
           TAG: ${{ github.ref_name }}
           EXE_SHA256: ${{ needs.build.outputs.exe-sha256 }}
+          SIMCONNECT_SHA256: ${{ needs.check.outputs.simconnect-sha256 }}
           ZIP_SHA256: ${{ needs.bundle.outputs.zip-sha256 }}
           SUMS_SHA256: ${{ needs.bundle.outputs.sums-sha256 }}
           SBOM_SHA256: ${{ needs.bundle.outputs.sbom-sha256 }}
@@ -279,6 +294,12 @@ jobs:
             "$SUMS_SHA256" signed/SHA256SUMS \
             "$SBOM_SHA256" build/sbom.spdx.json \
             "$SIG_SHA256" signed/SHA256SUMS.sig |
+            sha256sum --check --strict
+          zip="$RUNNER_TEMP/zip"
+          unzip -q -d "$zip" "build/SkyDemonConnect-$TAG.zip" SkyDemonConnect.exe SimConnect.dll
+          printf '%s  %s\n' \
+            "$EXE_SHA256" "$zip/SkyDemonConnect.exe" \
+            "$SIMCONNECT_SHA256" "$zip/SimConnect.dll" |
             sha256sum --check --strict
           cp signed/SHA256SUMS.sig build/
           (cd build && sha256sum --check --strict SHA256SUMS)

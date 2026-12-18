@@ -1,4 +1,7 @@
-package routeserver
+// Package weatherpost takes the sim's METARs the EFB app hands over, for
+// GDL90: the POSTs to routeserver.WeatherPath, which the route server
+// lets through.
+package weatherpost
 
 import (
 	"bytes"
@@ -6,34 +9,33 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 )
 
-// WeatherPath is where the EFB app's POST, with FileHeader, hands over
-// the sim's METARs, which the body tells as WeatherPost's JSON, for
-// GDL90, see Weather: while it wants them, as each answer to the EFB
-// app tells, see route.Route.GDL90Weather. The answer is empty, or why
-// not as text.
-const WeatherPath = "/weather"
+// SetParam is, in a POST, the set of the sim's METARs the EFB app looked
+// them up for, see Weather and route.Route.GDL90Weather: one of another
+// set, e.g. of a session before the sim reconnected, is refused. Without
+// it, as from an older EFB app, they go to the set of now.
+const SetParam = "set"
 
-// Bounds of what a POST to WeatherPath takes: as many METARs as GDL90
-// sends, each from a ground station of its own, see fisb.MaxMETARs, each
-// of fisb.MaxText characters at most.
+// Bounds of what a POST takes: as many METARs as GDL90 sends, each from
+// a ground station of its own, see fisb.MaxMETARs, each of fisb.MaxText
+// characters at most.
 const (
-	MaxMETARs         = fisb.MaxMETARs
-	MaxWeatherRequest = 32 << 10
+	MaxMETARs  = fisb.MaxMETARs
+	MaxRequest = 32 << 10
 )
 
-// WeatherPost is the body of a POST to WeatherPath: the sim's METARs, of
-// the flight it runs, SimFlight, as each answer tells it, see
-// route.Route.SimFlight.
-type WeatherPost struct {
+// Post is the body of a POST: the sim's METARs, of the flight it runs,
+// SimFlight, as each answer tells it, see route.Route.SimFlight.
+type Post struct {
 	METARs    []PostedMETAR `json:"metars"`
 	SimFlight int           `json:"simFlight"`
 }
@@ -64,10 +66,9 @@ type Weather interface {
 // them: GDL90 is off.
 var ErrNoWeather = errors.New("GDL90 is off in SkyDemonConnect")
 
-// ErrTooManyWeather is why METARs weren't taken once weatherPerHour
-// POSTs came in the last hour; within weatherEvery of the last,
-// ErrTooSoon is.
-var ErrTooManyWeather = errors.New("too many METARs handed over in the last hour: try again later")
+// ErrTooMany is why METARs weren't taken once weatherPerHour POSTs came
+// in the last hour; within weatherEvery of the last, pace.ErrTooSoon is.
+var ErrTooMany = errors.New("too many METARs handed over in the last hour: try again later")
 
 const (
 	// weatherEvery is how often METARs are taken at most, and
@@ -78,8 +79,7 @@ const (
 	weatherPerHour = 60
 )
 
-// errWeatherRequest is a body of a POST to WeatherPath that
-// parseWeather refuses.
+// errWeatherRequest is a body of a POST that parseWeather refuses.
 var errWeatherRequest = errors.New("the request isn't the EFB app's")
 
 // errHalfPosition is a PostedMETAR's position of a latitude or a
@@ -95,17 +95,17 @@ type parsedWeather struct {
 	flight            int
 }
 
-// parseWeather reads the METARs of body, WeatherPost's JSON with no
-// other fields, which postWeather reads MaxWeatherRequest bytes of at
-// most, of a flight above 0, MaxMETARs at most, each checked by
-// fisb.NewMETAR, and placed where it tells, see place: those it refuses
-// are left out, and those of a position it refuses taken without one,
-// with why in leftOut and unplaced.
+// parseWeather reads the METARs of body, Post's JSON with no other
+// fields, which ServeHTTP reads MaxRequest bytes of at most, of a flight
+// above 0, MaxMETARs at most, each checked by fisb.NewMETAR, and placed
+// where it tells, see place: those it refuses are left out, and those of
+// a position it refuses taken without one, with why in leftOut and
+// unplaced.
 func parseWeather(body []byte) (parsedWeather, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 
-	var post WeatherPost
+	var post Post
 
 	err := dec.Decode(&post)
 	if err != nil {
@@ -175,17 +175,35 @@ func (p *parsedWeather) refusedText() string {
 	return strings.Join(parts, "; ")
 }
 
-// postWeather takes the sim's METARs for a POST with FileHeader, as its
-// body tells them, see parseWeather, and answers 204, or why not as
-// text: a body that can't be read, 400; while Weather doesn't want them,
-// 503; a previous session's set, 409; a body parseWeather refuses, 422, which doesn't count for
-// weatherEvery and weatherPerHour; within weatherEvery of the last taken,
-// or beyond weatherPerHour, 429. That 422, the METARs parseWeather leaves
-// out and the positions it refuses are logged at most once a minute, see
-// logWeather.
-func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
-	// ServeHTTP set a deadline for it: the server has no read timeout.
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxWeatherRequest))
+// Handler takes the sim's METARs for a Weather, as often as its limits
+// let it, see weatherEvery and weatherPerHour, logging those refused at
+// most once a minute.
+type Handler struct {
+	weather Weather
+	log     *log.Logger
+	// posts limits how often weather takes METARs, and invalid how often
+	// those refused are logged.
+	posts   pace.Limiter
+	invalid pace.Log
+}
+
+// New returns a Handler of weather, which logs to l.
+func New(weather Weather, l *log.Logger) *Handler {
+	return &Handler{weather: weather, log: l}
+}
+
+// ServeHTTP takes the sim's METARs for a POST the route server let
+// through, with its FileHeader, as its body tells them, see parseWeather,
+// and answers 204, or why not as text: a body that can't be read, 400;
+// while Weather doesn't want them, 503; a previous session's set, see
+// SetParam, 409; a body parseWeather refuses, 422, which doesn't count
+// for weatherEvery and weatherPerHour; within weatherEvery of the last
+// taken, or beyond weatherPerHour, 429. That 422, the METARs parseWeather
+// leaves out and the positions it refuses are logged at most once a
+// minute, see logWeather.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The route server set a deadline for it: it has no read timeout.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxRequest))
 	if err != nil {
 		w.Header().Set("Connection", "close")
 		http.Error(w, "the request can't be read", http.StatusBadRequest)
@@ -193,16 +211,17 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	set := s.cfg.Weather.WeatherSet()
+	set := h.weather.WeatherSet()
 	if set == 0 {
 		http.Error(w, ErrNoWeather.Error(), http.StatusServiceUnavailable)
 
 		return
 	}
 
-	// A hand-over can outlast the session. Older EFB apps omit set,
+	// A hand-over can outlast the session. Older EFB apps omit the set,
 	// and older servers ignore it in the query, unlike a new JSON field.
-	if q := r.URL.Query(); q.Has("set") && q.Get("set") != strconv.Itoa(set) {
+	q := r.URL.Query()
+	if q.Has(SetParam) && q.Get(SetParam) != strconv.Itoa(set) {
 		http.Error(w, "the weather set changed", http.StatusConflict)
 
 		return
@@ -210,13 +229,13 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 
 	got, err := parseWeather(body)
 	if err != nil {
-		s.logWeather(err.Error())
+		h.logWeather(err.Error())
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 
 		return
 	}
 
-	_, err = s.weatherPosts.start(weatherEvery, weatherPerHour, ErrTooManyWeather)
+	_, err = h.posts.Start(weatherEvery, weatherPerHour, ErrTooMany)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 
@@ -224,49 +243,18 @@ func (s *Server) postWeather(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if why := got.refusedText(); why != "" {
-		s.logWeather(why)
+		h.logWeather(why)
 	}
 
-	s.cfg.Weather.SetMETARs(set, got.flight, got.metars)
+	h.weather.SetMETARs(set, got.flight, got.metars)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // logWeather logs why, of METARs refused, at most once per
-// logInvalidEvery, see pacedLog.
-func (s *Server) logWeather(why string) {
-	if s.weatherInvalid.take(time.Now()) {
-		s.log.Printf("route: weather: %s; the next ones for a minute aren't logged",
+// pace.LogEvery, see pace.Log.
+func (h *Handler) logWeather(why string) {
+	if h.invalid.Take(time.Now()) {
+		h.log.Printf("route: weather: %s; the next ones for a minute aren't logged",
 			strings.ReplaceAll(why, "\n", "; "))
 	}
-}
-
-// weatherSet is Config's Weather's set of the sim's METARs, see Weather:
-// 0, not wanted, without.
-func (s *Server) weatherSet() int {
-	if s.cfg.Weather == nil {
-		return 0
-	}
-
-	return s.cfg.Weather.WeatherSet()
-}
-
-// pacedLog lets a line of a kind be logged once per logInvalidEvery at
-// most, under a lock of its own.
-type pacedLog struct {
-	mu sync.Mutex
-	at time.Time
-}
-
-// take reports whether to log a line at now, and notes it if so.
-func (p *pacedLog) take(now time.Time) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if !p.at.IsZero() && now.Sub(p.at) < logInvalidEvery {
-		return false
-	}
-
-	p.at = now
-
-	return true
 }

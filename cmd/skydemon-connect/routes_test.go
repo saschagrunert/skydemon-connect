@@ -23,6 +23,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
@@ -948,12 +949,12 @@ func TestInstallPluginRefused(t *testing.T) {
 	}
 
 	for _, text := range []string{gtn.RefusedText, gtn.LinkedText, gtn.UncheckedText} {
-		if len(text) >= tray.MaxBalloon {
+		if len(text) >= balloon.MaxText {
 			t.Errorf("the GTN's too long for a balloon: %d", len(text))
 		}
 	}
 
-	if len(pluginRefusedText) >= tray.MaxBalloon {
+	if len(pluginRefusedText) >= balloon.MaxText {
 		t.Errorf("too long for a balloon: %d", len(pluginRefusedText))
 	}
 }
@@ -965,9 +966,26 @@ func TestInstallPluginBehindLink(t *testing.T) {
 	t.Parallel()
 
 	installs, script := oldPlugin(t)
-	packages := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(script)))))
 	links := testLinks(t, nil)
-	links.owners = &plugin.Owners{
+	links.owners = behindLink(script)
+	l, out := testutil.Logger()
+
+	// Nor is the token read there: without a copy of it, a new one, which
+	// the refusal covers.
+	st, _ := newUpkeep(testEnv(installs, notRunning), links, l).Start()
+	if !errors.Is(st.Refused, plugin.ErrExposedLink) ||
+		told(links.problems) != pluginBehindLinkText || told(links.problems) != "" {
+		t.Errorf("%+v; log:\n%s", st, out.String())
+	}
+}
+
+// behindLink are the owners of a copy run as administrator, for which the
+// Packages folder above the plugin's script is a link, and others may
+// move the folder above it.
+func behindLink(script string) *plugin.Owners {
+	packages := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(script)))))
+
+	return &plugin.Owners{
 		Linked: func(p string) (bool, error) { return p == packages, nil },
 		Others: func(string) ([]string, error) { return nil, nil },
 		Above: func(p string) ([]string, error) {
@@ -978,14 +996,29 @@ func TestInstallPluginBehindLink(t *testing.T) {
 			return []string{"S-1-5-11 (NT AUTHORITY\\Authenticated Users)"}, nil
 		},
 	}
-	l, out := testutil.Logger()
+}
 
-	// Nor is the token read there: without a copy of it, a new one, which
-	// the refusal covers.
-	st, _ := newUpkeep(testEnv(installs, notRunning), links, l).Start()
-	if !errors.Is(st.Refused, plugin.ErrExposedLink) ||
-		told(links.problems) != pluginBehindLinkText || told(links.problems) != "" {
-		t.Errorf("%+v; log:\n%s", st, out.String())
+// With the routes off, the token is read as links' owners say: a
+// Community folder behind a link is noted, not looked in.
+func TestRunRoutesOffOwners(t *testing.T) {
+	t.Parallel()
+
+	installs, script := oldPlugin(t)
+	l, out := testutil.Logger()
+	problems := new(routeProblems)
+	link := testLink(l)
+	link.setup = offSetup{}
+
+	// Done at once: only the token is read, and nothing served.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	runRoutesOffWith(ctx, l, testEnv(installs, notRunning),
+		routeLinks{server: link, problems: problems, owners: behindLink(script)}, "")
+
+	if !problems.lasts(problemBehindLink) || problems.lasts(problemToken) {
+		t.Errorf("behind a link %v, token %v; log:\n%s", problems.lasts(problemBehindLink),
+			problems.lasts(problemToken), out.String())
 	}
 }
 
@@ -1179,26 +1212,6 @@ func TestServeRoutesRetries(t *testing.T) {
 				<-done
 			})
 		})
-	}
-}
-
-// gone waits for MSFS to close, but not forever.
-func TestGone(t *testing.T) {
-	t.Parallel()
-
-	calls := 0
-	closing := func() bool {
-		calls++
-
-		return calls < 3
-	}
-
-	if !gone(closing, time.Second, time.Millisecond, nil) || calls != 3 {
-		t.Errorf("closing: %d calls", calls)
-	}
-
-	if gone(func() bool { return true }, 5*time.Millisecond, time.Millisecond, nil) {
-		t.Error("still running, yet gone")
 	}
 }
 
@@ -1642,7 +1655,7 @@ func TestAheadFile(t *testing.T) {
 // for none, see routeProblems.notice.
 func told(p *routeProblems) string {
 	if n := p.notice(); n != nil {
-		return n.text
+		return n.Text
 	}
 
 	return ""
@@ -1674,8 +1687,8 @@ func TestRouteProblems(t *testing.T) {
 	}
 
 	n := p.notice()
-	if n == nil || n.title != tray.RoutesProblemTitle || !n.warning || n.noEFB ||
-		n.text != pluginRefusedText || n.stale() {
+	if n == nil || n.Title != tray.RoutesProblemTitle || !n.Warning || n.NoEFB ||
+		n.Text != pluginRefusedText || n.Stale() {
 		t.Fatalf("first %+v", n)
 	}
 
@@ -1691,13 +1704,13 @@ func TestRouteProblems(t *testing.T) {
 
 	// The EFB app can't get it: a balloon also while MSFS runs.
 	port := p.notice()
-	if port == nil || port.stale() || !port.noEFB {
+	if port == nil || port.Stale() || !port.NoEFB {
 		t.Fatalf("port %+v", port)
 	}
 
 	p.portFree()
 
-	if !port.stale() || n.stale() {
+	if !port.Stale() || n.Stale() {
 		t.Error("the port's notice not stale once over, or the refusal's")
 	}
 
@@ -1713,7 +1726,7 @@ func TestRouteProblems(t *testing.T) {
 		problemNotInstalled,
 	} {
 		if problem.text() == "" || len(problem.line()) > tray.MaxMenuLine ||
-			len(problem.text()) >= tray.MaxBalloon {
+			len(problem.text()) >= balloon.MaxText {
 			t.Errorf("problem %d: %q, %q", problem, problem.text(), problem.line())
 		}
 	}
@@ -1779,7 +1792,7 @@ func TestPluginNotInstalledTold(t *testing.T) {
 
 		upkeep.OnGaveUp()
 
-		if n := takeNotice(links.notices); (n == nil) != (tc.problem == problemNotInstalled) {
+		if n := links.notices.Take(); (n == nil) != (tc.problem == problemNotInstalled) {
 			t.Errorf("%s: given up, told %+v", tc.name, n)
 		}
 
@@ -1821,7 +1834,7 @@ func TestTokenUnreadableTold(t *testing.T) {
 		t.Errorf("told %q", got)
 	}
 
-	if len(tokenFailedText) >= tray.MaxBalloon {
+	if len(tokenFailedText) >= balloon.MaxText {
 		t.Errorf("too long for a balloon: %d", len(tokenFailedText))
 	}
 }
@@ -1835,12 +1848,12 @@ func TestPluginGaveUpTold(t *testing.T) {
 	upkeep := newUpkeep(testEnv(nil, notRunning), links, testutil.Log(t))
 	upkeep.OnGaveUp()
 
-	if n := takeNotice(links.notices); n == nil || !n.warning || n.text != pluginNotUpdatedText ||
-		len(n.text) >= tray.MaxBalloon || takeNotice(links.notices) != nil {
+	if n := links.notices.Take(); n == nil || !n.Warning || n.Text != pluginNotUpdatedText ||
+		len(n.Text) >= balloon.MaxText || links.notices.Take() != nil {
 		t.Errorf("told %+v", n)
 	}
 
-	if len(noRoutesFolderText) >= tray.MaxBalloon {
+	if len(noRoutesFolderText) >= balloon.MaxText {
 		t.Errorf("too long for a balloon: %d", len(noRoutesFolderText))
 	}
 }
@@ -2170,7 +2183,7 @@ func TestServeRoutesFailed(t *testing.T) {
 		synctest.Wait()
 
 		if !problems.lasts(problemServe) || !strings.Contains(out.String(), "no sockets") ||
-			errors.Is(srv.OpenVATSIM("the tray"), routeserver.ErrStopping) {
+			errors.Is(srv.OpenVATSIMRoute("the tray", 0, ""), routeserver.ErrStopping) {
 			t.Errorf("lines %q, log:\n%s", problems.lines(), out.String())
 		}
 
@@ -2264,11 +2277,11 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 
 	status := routeStatus(links.server, nil, links.problems)()
 
-	if !failed || srv != nil || notices.efbUnreachable() ||
+	if !failed || srv != nil || notices.Unreachable() ||
 		!slices.Equal(status, []string{noDocumentsLine}) ||
 		!strings.Contains(out.String(), "set -routes to SkyDemon's Routes folder") {
 		t.Errorf("failed %v, server %v, unreachable %v, status %q, log:\n%s", failed, srv,
-			notices.efbUnreachable(), status, out.String())
+			notices.Unreachable(), status, out.String())
 	}
 }
 

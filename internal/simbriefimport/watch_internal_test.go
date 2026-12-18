@@ -18,13 +18,13 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
@@ -246,7 +246,7 @@ func TestSimBriefWatchImportsNew(t *testing.T) {
 		files := testutil.Files(t, env.routes)
 		if fake.count() != 1 || strings.Join(files, ",") != "SimBrief.flightplan" ||
 			s.imported() == nil || s.imported().ID != s.since.UnixMilli()+1 ||
-			!strings.Contains(env.out.String(), "simbrief: imported plan 1 EDDK–EDLN by itself "+
+			!strings.Contains(env.out.String(), "simbrief: imported plan 1 EDDK-EDLN by itself "+
 				"as SimBrief.flightplan\n") {
 			t.Fatalf("at the start: asked %d, %v\n%s", fake.count(), files, env.out)
 		}
@@ -263,16 +263,16 @@ func TestSimBriefWatchImportsNew(t *testing.T) {
 		got := s.imported()
 		if want := (route.Imported{
 			ID: s.since.UnixMilli() + 2,
-			Text: autoText + "Saved SimBrief's plan EDDK–EDLN as SimBrief.flightplan " +
+			Text: autoText + "Saved SimBrief's plan EDDK-EDLN as SimBrief.flightplan " +
 				"in SkyDemon's Routes folder: open it in SkyDemon." + testNoAircraftText,
 		}); fake.count() != 3 || got == nil || *got != want || env.imports() != 2 ||
-			!strings.Contains(env.out.String(), "simbrief: imported plan 2 EDDK–EDLN by itself "+
+			!strings.Contains(env.out.String(), "simbrief: imported plan 2 EDDK-EDLN by itself "+
 				"as SimBrief.flightplan\n") {
 			t.Fatalf("new: asked %d, %+v\n%s", fake.count(), got, env.out)
 		}
 
 		if n := takeNotice(s.notices); n == nil || n.Title != autoTitle || n.Text !=
-			"Saved SimBrief's new plan EDDK–EDLN as SimBrief.flightplan." {
+			"Saved SimBrief's new plan EDDK-EDLN as SimBrief.flightplan." {
 			t.Errorf("notice %+v", n)
 		}
 
@@ -299,7 +299,7 @@ func TestSimBriefWatchImportsNew(t *testing.T) {
 		runWatch(t, again, env.sim)
 		synctest.Wait()
 
-		if !strings.Contains(againOut.String(), "simbrief: imported plan 3 EDDK–EDLN by itself") ||
+		if !strings.Contains(againOut.String(), "simbrief: imported plan 3 EDDK-EDLN by itself") ||
 			again.imported() == nil || again.imported().ID <= got.ID {
 			t.Errorf("restarted: %+v\n%s", again.imported(), againOut)
 		}
@@ -331,7 +331,7 @@ func TestSimBriefWatchFirstStartRouteNewer(t *testing.T) {
 
 		if seen, known := env.s.lastSeen(); env.imports() != 0 || !known || seen.ID != "1" ||
 			strings.Join(testutil.Files(t, env.routes), ",") != "Mine.flightplan" ||
-			!strings.Contains(env.out.String(), "plan 1 EDDK–EDLN not imported: a route saved "+
+			!strings.Contains(env.out.String(), "plan 1 EDDK-EDLN not imported: a route saved "+
 				"since is newer\n") {
 			t.Errorf("seen %+v\n%s", seen, env.out)
 		}
@@ -380,10 +380,10 @@ func TestSimBriefWatchSkips(t *testing.T) {
 
 		logged := env.out.String()
 		for _, want := range []string{
-			"plan 2 EDDK–EDLN not imported: SimBrief doesn't say when it made it\n",
-			"plan 3 EDDK–EDLN not imported: it isn't newer than the plan seen last\n",
-			"plan 4 EDDK–EDLN not imported: it is more than 12 hours old\n",
-			"plan 5 EDDK–EDLN not imported: a route saved since is newer\n",
+			"plan 2 EDDK-EDLN not imported: SimBrief doesn't say when it made it\n",
+			"plan 3 EDDK-EDLN not imported: it isn't newer than the plan seen last\n",
+			"plan 4 EDDK-EDLN not imported: it is more than 12 hours old\n",
+			"plan 5 EDDK-EDLN not imported: a route saved since is newer\n",
 		} {
 			if !strings.Contains(logged, want) {
 				t.Errorf("no %q in\n%s", want, logged)
@@ -405,7 +405,7 @@ func TestSimBriefWatchSkips(t *testing.T) {
 		after(autoEvery)
 
 		if env.imports() != 2 ||
-			!strings.Contains(env.out.String(), "plan 7 EDDK–EDLN made 59m0s ahead of the "+
+			!strings.Contains(env.out.String(), "plan 7 EDDK-EDLN made 59m0s ahead of the "+
 				"PC's clock, so taken as made now\n") {
 			t.Errorf("imports %d\n%s", env.imports(), env.out)
 		}
@@ -434,7 +434,7 @@ func TestSimBriefWatchSkips(t *testing.T) {
 		after(autoEvery)
 
 		if env.imports() != 2 || !strings.Contains(env.out.String(),
-			"plan 8 EDDK–EDLN not imported: a route saved since is newer\n") {
+			"plan 8 EDDK-EDLN not imported: a route saved since is newer\n") {
 			t.Errorf("saved over: %d\n%s", env.imports(), env.out)
 		}
 
@@ -477,7 +477,7 @@ func TestSimBriefWatchPlannedAhead(t *testing.T) {
 
 		ahead := time.Now().Add(10*time.Hour - autoEvery).UTC().Format("15:04Z")
 		if env.imports() != 1 || !strings.Contains(env.out.String(), "simbrief: a new plan 2 "+
-			"EDDK–EDLN, made 13 hours ago, its off-block time "+ahead+" still ahead: importing "+
+			"EDDK-EDLN, made 13 hours ago, its off-block time "+ahead+" still ahead: importing "+
 			"it by itself\n") {
 			t.Fatalf("ahead: %d\n%s", env.imports(), env.out)
 		}
@@ -486,7 +486,7 @@ func TestSimBriefWatchPlannedAhead(t *testing.T) {
 		after(autoEvery)
 
 		if env.imports() != 1 || !strings.Contains(env.out.String(),
-			"plan 3 EDDK–EDLN not imported: it is more than 12 hours old\n") {
+			"plan 3 EDDK-EDLN not imported: it is more than 12 hours old\n") {
 			t.Fatalf("passed long ago: %d\n%s", env.imports(), env.out)
 		}
 
@@ -494,7 +494,7 @@ func TestSimBriefWatchPlannedAhead(t *testing.T) {
 		after(autoEvery)
 
 		if env.imports() != 2 || !strings.Contains(env.out.String(),
-			"plan 4 EDDK–EDLN, made 12 hours ago, its off-block time ") ||
+			"plan 4 EDDK-EDLN, made 12 hours ago, its off-block time ") ||
 			!strings.Contains(env.out.String(), " passed 1 hour ago: importing it by itself\n") {
 			t.Fatalf("passed just now: %d\n%s", env.imports(), env.out)
 		}
@@ -507,7 +507,7 @@ func TestSimBriefWatchPlannedAhead(t *testing.T) {
 		synctest.Wait()
 
 		if env.imports() != 0 || !strings.Contains(env.out.String(),
-			"plan 1 EDDK–EDLN not imported: it is more than 12 hours old\n") {
+			"plan 1 EDDK-EDLN not imported: it is more than 12 hours old\n") {
 			t.Errorf("made 37 hours ago: %d\n%s", env.imports(), env.out)
 		}
 	})
@@ -539,7 +539,7 @@ func TestSimBriefWatchWaitsForFlight(t *testing.T) {
 
 		if env.imports() != 0 ||
 			strings.Count(env.out.String(), "waits for the end of the flight") != 2 ||
-			!strings.Contains(env.out.String(), "plan 3 EDDK–EDLN waits for the end of the "+
+			!strings.Contains(env.out.String(), "plan 3 EDDK-EDLN waits for the end of the "+
 				"flight\n") {
 			t.Fatalf("flying: %d\n%s", env.imports(), env.out)
 		}
@@ -549,7 +549,7 @@ func TestSimBriefWatchWaitsForFlight(t *testing.T) {
 		after(autoEvery)
 
 		if env.imports() != 1 || !strings.Contains(env.out.String(),
-			"imported plan 3 EDDK–EDLN by itself") || strings.Contains(env.out.String(),
+			"imported plan 3 EDDK-EDLN by itself") || strings.Contains(env.out.String(),
 			"imported plan 2") {
 			t.Fatalf("stopped: %d\n%s", env.imports(), env.out)
 		}
@@ -568,8 +568,8 @@ func TestSimBriefWatchWaitsForFlight(t *testing.T) {
 		after(autoFastEvery)
 
 		if env.imports() != 3 || !strings.Contains(env.out.String(),
-			"imported plan 4 EDDK–EDLN by itself") || !strings.Contains(env.out.String(),
-			"imported plan 5 EDDK–EDLN by itself") {
+			"imported plan 4 EDDK-EDLN by itself") || !strings.Contains(env.out.String(),
+			"imported plan 5 EDDK-EDLN by itself") {
 			t.Errorf("left, no sim: %d\n%s", env.imports(), env.out)
 		}
 	})
@@ -595,7 +595,7 @@ func TestSimBriefWatchFlightUnknown(t *testing.T) {
 		after(autoCheckEvery)
 
 		if env.imports() != 0 || !strings.Contains(env.out.String(),
-			"plan 2 EDDK–EDLN waits until the aircraft is placed\n") {
+			"plan 2 EDDK-EDLN waits until the aircraft is placed\n") {
 			t.Fatalf("connected: %d\n%s", env.imports(), env.out)
 		}
 
@@ -666,7 +666,7 @@ func TestSimBriefWatchUserChangedMeanwhile(t *testing.T) {
 			synctest.Wait()
 
 			older := strings.Contains(env.out.String(),
-				"plan 1 EDDK–EDLN not imported: it isn't newer than the plan seen last\n")
+				"plan 1 EDDK-EDLN not imported: it isn't newer than the plan seen last\n")
 			if env.imports() != want.imports || older != (want.imports == 0) {
 				t.Errorf("%s: %d\n%s", want.user, env.imports(), env.out)
 			}
@@ -708,7 +708,7 @@ func TestSimBriefWatchStartsBeforeSim(t *testing.T) {
 		return fake, sim, s, runWatch(t, s, sim), out
 	}
 
-	waitsStartLog := "plan 1 EDDK–EDLN waits up to 30 seconds for MSFS to connect\n"
+	waitsStartLog := "plan 1 EDDK-EDLN waits up to 30 seconds for MSFS to connect\n"
 
 	synctest.Test(t, func(t *testing.T) {
 		fake, sim, _, _, out := start(t)
@@ -738,7 +738,7 @@ func TestSimBriefWatchStartsBeforeSim(t *testing.T) {
 		synctest.Wait()
 
 		if b := takeBalloon(t, s); b.Title != CheckTitle || b.Text != "SimBrief's new plan "+
-			"EDDK–EDLN waits up to 30 seconds for MSFS to connect, then it is imported." {
+			"EDDK-EDLN waits up to 30 seconds for MSFS to connect, then it is imported." {
 			t.Fatalf("checked: %+v", b)
 		}
 
@@ -859,7 +859,7 @@ func TestSimBriefWatchOffWhileLooking(t *testing.T) {
 		seen, _ := env.s.lastSeen()
 		if env.imports() != 1 || seen.ID != "1" || takeNotice(env.s.notices) == nil ||
 			takeNotice(env.s.notices) != nil ||
-			!strings.Contains(env.out.String(), "plan 2 EDDK–EDLN not imported by itself: "+
+			!strings.Contains(env.out.String(), "plan 2 EDDK-EDLN not imported by itself: "+
 				"the look was ended\n") {
 			t.Errorf("imports %d, seen %+v\n%s", env.imports(), seen, env.out)
 		}
@@ -977,7 +977,7 @@ func TestSimBriefWatchReplacesEdited(t *testing.T) {
 		}
 
 		if n := takeNotice(env.s.notices); n == nil || n.Text != "Saved SimBrief's new plan "+
-			"EDDK–EDLN as SimBrief.flightplan. Your changed route is kept as SimBrief (your "+
+			"EDDK-EDLN as SimBrief.flightplan. Your changed route is kept as SimBrief (your "+
 			"changes).flightplan." {
 			t.Errorf("notice %+v", n)
 		}
@@ -991,9 +991,11 @@ func TestSimBriefWatchReplacesEdited(t *testing.T) {
 		record := RecordFile(env.s.appDir)
 
 		newest, err := simbrief.NewestRoute(env.routes, record, time.Now())
-		if err != nil || !newest.IsZero() ||
-			simbrief.RouteName(record, kept) != "SimBrief EDDK-EDLN (your changes)" {
-			t.Errorf("newest %v, %v, named %q", newest, err, simbrief.RouteName(record, kept))
+		name, _, nameErr := simbrief.RouteInfo(record, kept, nil)
+
+		if err != nil || !newest.IsZero() || nameErr != nil ||
+			name != "SimBrief EDDK-EDLN (your changes)" {
+			t.Errorf("newest %v, %v, named %q, %v", newest, err, name, nameErr)
 		}
 
 		// Unchanged, the copy stays as it is; changed again, it is
@@ -1070,7 +1072,7 @@ func TestSimBriefWatchKeepChangesFails(t *testing.T) {
 			n := takeNotice(env.s.notices)
 			if n == nil || n.Title != failedTitle || !n.Warning ||
 				!strings.HasPrefix(n.Text, tc.want) ||
-				tc.blocked && (n.Text != tc.want || len(n.Text) >= tray.MaxBalloon) ||
+				tc.blocked && (n.Text != tc.want || len(n.Text) >= balloon.MaxText) ||
 				testutil.ReadFile(t, env.routes, simbrief.FileName) != edited ||
 				env.imports() != 1 || !strings.Contains(
 				env.out.String(),
@@ -1133,7 +1135,7 @@ func TestSimBriefWatchRetriesSave(t *testing.T) {
 		synctest.Wait()
 
 		if seen, _ := env.s.lastSeen(); seen.ID != "0" || env.imports() != 0 ||
-			!strings.Contains(env.out.String(), "plan 1 EDDK–EDLN not imported yet: SkyDemon's "+
+			!strings.Contains(env.out.String(), "plan 1 EDDK-EDLN not imported yet: SkyDemon's "+
 				"Routes folder: ") {
 			t.Fatalf("seen %+v\n%s", seen, env.out)
 		}
@@ -1148,7 +1150,7 @@ func TestSimBriefWatchRetriesSave(t *testing.T) {
 		after(autoEvery)
 
 		if seen, _ := env.s.lastSeen(); seen.ID != "2" || !strings.Contains(env.out.String(),
-			"plan 2 EDDK–EDLN not imported: it isn't newer than the plan seen last") {
+			"plan 2 EDDK-EDLN not imported: it isn't newer than the plan seen last") {
 			t.Fatalf("old plan: seen %+v\n%s", seen, env.out)
 		}
 
@@ -1729,8 +1731,8 @@ func TestSimBriefWatchTimesOut(t *testing.T) {
 	})
 }
 
-// The watch looks every minute, with MSFS or without: at the start, also
-// without it, and as it connects; and fast, every 30 s for 30
+// The watch looks every minute with MSFS, every 5 without: at the start,
+// also without it, and as it connects; and fast, every 30 s for 30
 // minutes after Plan in SimBrief, and 2 after the EFB app asked first in
 // a flight.
 func TestSimBriefWatchPace(t *testing.T) {
@@ -1743,8 +1745,8 @@ func TestSimBriefWatchPace(t *testing.T) {
 		synctest.Wait()
 		after(time.Hour)
 
-		// At once, then every minute.
-		if fake.count() != 61 {
+		// At once, then every 5 minutes without the sim.
+		if fake.count() != 13 {
 			t.Fatalf("not connected: asked %d", fake.count())
 		}
 
@@ -1753,40 +1755,41 @@ func TestSimBriefWatchPace(t *testing.T) {
 		after(plannedFastFor)
 
 		// 30 s after the last, then 60 times within the 30 minutes; then
-		// every minute.
-		if fake.count() != 121 {
+		// every 5 minutes again.
+		if fake.count() != 73 {
 			t.Errorf("planned: asked %d", fake.count())
 		}
 
 		after(10 * time.Minute)
 
-		if fake.count() != 131 {
+		if fake.count() != 75 {
 			t.Errorf("after: asked %d", fake.count())
 		}
 
 		env.sim.connected.Store(true)
 		after(autoCheckEvery)
 
-		if fake.count() != 132 {
+		// At once, then every minute.
+		if fake.count() != 76 {
 			t.Errorf("connected: asked %d", fake.count())
 		}
 
 		after(2 * autoEvery)
 
-		if fake.count() != 134 {
+		if fake.count() != 78 {
 			t.Errorf("connected, later: asked %d", fake.count())
 		}
 
 		env.w.flightStarted()
 		after(flightFastFor)
 
-		if fake.count() != 138 {
+		if fake.count() != 82 {
 			t.Errorf("flight: asked %d", fake.count())
 		}
 
 		after(autoEvery)
 
-		if fake.count() != 139 {
+		if fake.count() != 83 {
 			t.Errorf("after the flight's: asked %d", fake.count())
 		}
 	})
@@ -1865,7 +1868,7 @@ func TestSimBriefWatchOffAndOn(t *testing.T) {
 		after(autoFastEvery)
 
 		if env.imports() != 2 || !strings.Contains(env.out.String(),
-			"plan 4 EDDK–EDLN not imported: it is more than 12 hours old\n") {
+			"plan 4 EDDK-EDLN not imported: it is more than 12 hours old\n") {
 			t.Errorf("old: %d\n%s", env.imports(), env.out)
 		}
 	})
@@ -1907,7 +1910,7 @@ func TestSimBriefWatchManualImport(t *testing.T) {
 		synctest.Wait()
 
 		text := <-told
-		if !strings.HasPrefix(text, "Saved SimBrief's plan EDDK–EDLN, made 1 minute ago, as "+
+		if !strings.HasPrefix(text, "Saved SimBrief's plan EDDK-EDLN, made 1 minute ago, as "+
 			"SimBrief.flightplan") || strings.Contains(env.out.String(), "looking for") {
 			t.Fatalf("tray: %q\n%s", text, env.out)
 		}
@@ -1949,7 +1952,8 @@ func TestSimBriefWatchManualImport(t *testing.T) {
 
 		after(autoEvery)
 
-		if env.imports() != 0 || strings.Count(env.out.String(), "plan 3 EDDK–EDLN") != 0 {
+		// Only the EFB app's import tells of plan 3, not the watch.
+		if env.imports() != 0 || strings.Count(env.out.String(), "plan 3 EDDK-EDLN") != 1 {
 			t.Errorf("EFB: %d\n%s", env.imports(), env.out)
 		}
 
@@ -2060,9 +2064,15 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 	cfg.SimBriefOpened("EDDK", "EDLN")
 	cfg.EFBFlight()
 
-	if !w.fastUntil.Equal(now.Add(plannedFastFor)) || !w.reset ||
-		w.every(now) != autoFastEvery || w.every(now.Add(plannedFastFor)) != autoEvery {
+	if !w.fastUntil.Equal(now.Add(plannedFastFor)) || !w.reset || w.every(now, false) !=
+		autoFastEvery || w.every(now.Add(plannedFastFor), true) != autoEvery {
 		t.Errorf("planned: until %v", w.fastUntil.Sub(now))
+	}
+
+	// Without the sim, once the fast looks ended, it looks seldom: each
+	// look fetches the whole OFP.
+	if got := w.every(now.Add(plannedFastFor), false); got != autoIdleEvery {
+		t.Errorf("idle: every %v", got)
 	}
 
 	// The route sent, of the user set up, "" for none.
@@ -2080,7 +2090,7 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 		saved{name: "SimBrief.flightplan", notes: " Notes."}, false)
 
 	if got := cfg.Imported(); got == nil || *got != (route.Imported{
-		ID: s.since.UnixMilli() + 1, Text: autoText + "Saved SimBrief's plan EDDK–EDLN as " +
+		ID: s.since.UnixMilli() + 1, Text: autoText + "Saved SimBrief's plan EDDK-EDLN as " +
 			"SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon. Notes.",
 	}) {
 		t.Errorf("imported %+v", got)
@@ -2109,7 +2119,7 @@ func TestSimBriefWatchRetriesWaiting(t *testing.T) {
 
 		logged := env.out.String()
 		if env.imports() != 0 || strings.Contains(logged, "end of the flight") ||
-			strings.Count(logged, "plan 2 EDDK–EDLN waits until the aircraft is placed\n") != 1 ||
+			strings.Count(logged, "plan 2 EDDK-EDLN waits until the aircraft is placed\n") != 1 ||
 			hubOf(env.s).waiting() {
 			t.Fatalf("loading: %d\n%s", env.imports(), logged)
 		}
@@ -2137,7 +2147,7 @@ func TestSimBriefWatchRetriesWaiting(t *testing.T) {
 		after(10 * autoEvery)
 
 		if env.imports() != 1 || len(env.out.String()) != quiet || strings.Count(env.out.String(),
-			"plan 3 EDDK–EDLN waits for the end of the flight\n") != 1 {
+			"plan 3 EDDK-EDLN waits for the end of the flight\n") != 1 {
 			t.Fatalf("flying: %d\n%s", env.imports(), env.out)
 		}
 
@@ -2152,7 +2162,7 @@ func TestSimBriefWatchRetriesWaiting(t *testing.T) {
 		after(autoCheckEvery)
 
 		if env.imports() != 2 || fake.count() != n || !strings.Contains(env.out.String(),
-			"imported plan 3 EDDK–EDLN by itself") {
+			"imported plan 3 EDDK-EDLN by itself") {
 			t.Errorf("landed: %d, asked %d, not %d\n%s", env.imports(), fake.count(), n,
 				env.out)
 		}
@@ -2170,7 +2180,7 @@ func testNotices(s *Import) *noticeHub {
 
 // takeBalloon is the next balloon s holds for the tray, a reply first,
 // failing without one.
-func takeBalloon(t *testing.T, s *Import) tray.Balloon {
+func takeBalloon(t *testing.T, s *Import) balloon.Balloon {
 	t.Helper()
 
 	b := hubOf(s).next()
@@ -2198,7 +2208,7 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 		synctest.Wait()
 
 		if b := takeBalloon(t, env.s); fake.count() != 2 || b.Title != CheckTitle || b.Warning ||
-			b.Text != "No new SimBrief plan: your latest, EDDK–EDLN, made 1 hour ago, was "+
+			b.Text != "No new SimBrief plan: your latest, EDDK-EDLN, made 1 hour ago, was "+
 				"looked at before." {
 			t.Fatalf("no new plan: asked %d, %+v", fake.count(), b)
 		}
@@ -2221,7 +2231,7 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 
 		// The reply tells it, counted as told: no notice, nor one at the
 		// looks after.
-		if b := takeBalloon(t, env.s); b.Text != "SimBrief's new plan EDDK–EDLN waits for "+
+		if b := takeBalloon(t, env.s); b.Text != "SimBrief's new plan EDDK-EDLN waits for "+
 			"the end of the flight, then it is imported." || hubOf(env.s).waiting() {
 			t.Fatalf("in flight: %+v", b)
 		}
@@ -2260,7 +2270,7 @@ func TestSimBriefWatchCheckNow(t *testing.T) {
 		synctest.Wait()
 
 		if b := takeBalloon(t, env.s); b.Title != CheckTitle || b.Warning ||
-			!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK–EDLN, made just now, as ") {
+			!strings.HasPrefix(b.Text, "Saved SimBrief's plan EDDK-EDLN, made just now, as ") {
 			t.Errorf("off: %+v", b)
 		}
 
@@ -2325,7 +2335,7 @@ func TestSimBriefWatchKeepsEdited(t *testing.T) {
 		after(autoEvery)
 
 		if n := takeNotice(env.s.notices); n != nil || strings.Count(env.out.String(),
-			"simbrief: SimBrief.flightplan keeps the changes to plan 2 EDDK–EDLN\n") != 1 {
+			"simbrief: SimBrief.flightplan keeps the changes to plan 2 EDDK-EDLN\n") != 1 {
 			t.Errorf("told %+v\n%s", n, env.out)
 		}
 	})
@@ -2361,7 +2371,7 @@ func TestSimBriefWatchTellsKept(t *testing.T) {
 		after(autoEvery)
 		after(autoEvery)
 
-		logged := "simbrief: SimBrief.flightplan keeps the changes to plan 1 EDDK–EDLN\n"
+		logged := "simbrief: SimBrief.flightplan keeps the changes to plan 1 EDDK-EDLN\n"
 		if hubOf(env.s).waiting() || fake.count() != 3 ||
 			strings.Count(env.out.String(), logged) != 1 {
 			t.Fatalf("edited: asked %d\n%s", fake.count(), env.out)
@@ -2385,7 +2395,7 @@ func TestSimBriefWatchTellsKept(t *testing.T) {
 			t.Fatalf("logged: read %d times, asked %d\n%s", looked.Load(), fake.count(), env.out)
 		}
 
-		want := "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK–EDLN is " +
+		want := "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK-EDLN is " +
 			"imported again only when you generate a new one in SimBrief."
 
 		for range 2 {

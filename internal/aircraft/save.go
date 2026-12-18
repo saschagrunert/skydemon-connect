@@ -45,22 +45,10 @@ func Save(root, rel, base string, data []byte) (string, error) {
 
 	defer release()
 
-	// Written once, for each name tried.
-	f, err := fileio.NewTemp(filepath.Join(dir.Path(), base+Ext), data)
-	if err != nil {
-		return "", fmt.Errorf("save %s: %w", base+Ext, err)
-	}
-
-	defer f.Remove()
-
-	// With the new file in it, the folder can't be made a link any more.
-	err = dir.Still()
-	if err != nil {
-		return "", fmt.Errorf("save %s: %w", base+Ext, err)
-	}
-
-	name, err := fileio.FirstFree(dir.Path(), fileio.Numbered(base, Ext),
-		func(path string) (bool, error) { return f.TryAt(path, nil) })
+	// The folder is checked again once the new file is in it, after which
+	// it can't be made a link any more.
+	name, err := fileio.SaveFirstFree(dir.Path(), fileio.Numbered(base, Ext), data, nil,
+		dir.Still)
 
 	switch {
 	case errors.Is(err, fileio.ErrNoFreeName):

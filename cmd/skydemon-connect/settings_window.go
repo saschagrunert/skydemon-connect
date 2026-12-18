@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
@@ -159,11 +160,12 @@ const (
 	labelOpenAIP  = "openAIP key"
 	labelChannel  = "Channel"
 	openFileText  = "Open settings file"
-	// noExeText, of the updates, greys out the starts without the exe's
-	// own path too, and msfsNotFoundText Start with MSFS without an MSFS
-	// 2024: neither the Microsoft Store's nor Steam's folder is there,
-	// which MSFS makes as it first starts. MSFS 2020 doesn't count: its
-	// exe.xml isn't written.
+	// noExeText greys out the starts without the exe's own path, as the
+	// updates say then too, and msfsNotFoundText Start with MSFS without
+	// an MSFS 2024: neither the Microsoft Store's nor Steam's folder is
+	// there, which MSFS makes as it first starts. MSFS 2020 doesn't
+	// count: its exe.xml isn't written.
+	noExeText        = "can't find its own program file"
 	msfsNotFoundText = "MSFS 2024 not found: start it once first"
 	// The notes at the top of the window.
 	tooBigNote     = "The settings file isn't used: it is over %d KB."
@@ -190,7 +192,7 @@ type settingsWindow struct {
 	// exe's own path; updates the updates, nil for none.
 	msfs    *msfsStart
 	logon   *logonStart
-	updates *appUpdate
+	updates *appupdate.Updates
 }
 
 // opened is what the settings window opened with, besides its form.
@@ -454,14 +456,13 @@ func (w *settingsWindow) accountsGroup(
 func (w *settingsWindow) updatesGroup(
 	values map[string]string, channel update.Channel, readErr error,
 ) (win.FormGroup, bool) {
-	a := w.updates
-	if a == nil {
+	if w.updates == nil {
 		return win.FormGroup{}, false
 	}
 
-	off := a.off(values)
+	off := w.channelOff(values)
 	if readErr != nil && off == "" {
-		off, channel = settingsOffText, update.Off
+		off, channel = appupdate.SettingsOffText, update.Off
 	}
 
 	channels := update.Channels()
@@ -475,6 +476,17 @@ func (w *settingsWindow) updatesGroup(
 	}
 
 	return win.FormGroup{Title: "Updates", Fields: []win.FormField{choice}}, true
+}
+
+// channelOff is why the Channel choice is greyed out, "" for none: why
+// Check for updates now can't check, or the setting can't be changed, as
+// values, the settings the window read, tell, see liveSettings.off.
+func (w *settingsWindow) channelOff(values map[string]string) string {
+	if off := w.updates.CheckOff(); off != "" {
+		return off
+	}
+
+	return w.s.off(optUpdates, values)
 }
 
 // openFile opens the settings file, made first if it isn't there, e.g. for

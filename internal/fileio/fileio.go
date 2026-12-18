@@ -66,7 +66,8 @@ func SkipSyncs() { noSync.Store(testing.Testing()) }
 // Write writes data to path through a new file in the same folder, synced
 // and then renamed over path, so that no program ever reads half of it. On
 // an error the new file is removed and path is left as it was. A path
-// another program has open is tried again for about a second.
+// another program has open is tried again for about a second. A new file
+// of path's that an earlier write left, e.g. on a crash, is removed.
 func Write(path string, data []byte) error { return write(path, data, replaceTries) }
 
 // WriteMkdir is Write, making path's folder, and those above it, first
@@ -125,8 +126,11 @@ func writeDated(path string, data []byte, tries int, modified time.Time) error {
 
 // temp writes data to a new file in path's folder, synced, and returns
 // its name; "" when none was made. On an error the new file is still
-// there, for the caller to remove.
+// there, for the caller to remove. New files of path's left over by
+// earlier writes, e.g. a crash's, are removed first, see sweeper.
 func temp(path string, data []byte) (string, error) {
+	leftovers.sweep(path)
+
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*"+tempExt)
 	if err != nil {
 		return "", err
@@ -172,12 +176,12 @@ func WriteNew(path string, data []byte) error { return writeNew(path, data, plac
 // writeNew is WriteNew, with place putting the new file at path, or a
 // test's.
 func writeNew(path string, data []byte, place func(tmp, path string) error) error {
-	f, err := NewTemp(path, data)
+	f, err := newStaged(path, data)
 	if err != nil {
 		return err
 	}
 
-	defer f.Remove()
+	defer f.remove()
 
 	err = place(f.tmp, f.path)
 	if err != nil {
@@ -187,22 +191,22 @@ func writeNew(path string, data []byte, place func(tmp, path string) error) erro
 	return nil
 }
 
-// Temp is a new file of WriteNew's, written and synced beside the file it
-// is for, to be put there later: see NewTemp.
-type Temp struct {
+// staged is a new file of WriteNew's, written and synced beside the file
+// it is for, to be put there later: see newStaged.
+type staged struct {
 	tmp, path string
 }
 
-// NewTemp writes data to a new file in path's folder, synced, as WriteNew
-// does, for PlaceAt to put at path, or a name beside it, later: path then
-// changes only by the rename, not for as long as the write takes. Call
-// Remove once done.
-func NewTemp(path string, data []byte) (*Temp, error) {
+// newStaged writes data to a new file in path's folder, synced, as
+// WriteNew does, for placeAt to put at path, or a name beside it, later:
+// path then changes only by the rename, not for as long as the write
+// takes. Call remove once done.
+func newStaged(path string, data []byte) (*staged, error) {
 	tmp, err := temp(path, data)
-	f := &Temp{tmp: tmp, path: path}
+	f := &staged{tmp: tmp, path: path}
 
 	if err != nil {
-		f.Remove()
+		f.remove()
 
 		return nil, fmt.Errorf("write: %w", err)
 	}
@@ -210,13 +214,13 @@ func NewTemp(path string, data []byte) (*Temp, error) {
 	return f, nil
 }
 
-// PlaceAt puts the new file at path, the one it was written for or
+// placeAt puts the new file at path, the one it was written for or
 // another name in its folder, as WriteNew does: only if there is no file
 // at path, also one made meanwhile by another program, else it returns
 // an error that is fs.ErrExist. A file is written once for the names a
-// caller tries in turn, e.g. Copies', until one is free, see FirstFree.
-// Once placed, the file is at path only.
-func (f *Temp) PlaceAt(path string) error {
+// caller tries in turn, e.g. Copies', until one is free, see
+// SaveFirstFree. Once placed, the file is at path only.
+func (f *staged) placeAt(path string) error {
 	err := placeNew(f.tmp, path)
 	if err != nil {
 		return fmt.Errorf("write: %w", err)
@@ -225,10 +229,10 @@ func (f *Temp) PlaceAt(path string) error {
 	return nil
 }
 
-// Remove removes the new file if it is still there, e.g. not put at its
+// remove removes the new file if it is still there, e.g. not put at its
 // path, or linked there, see placeNew: a virus scanner's hold on it is
 // waited for, as Write does.
-func (f *Temp) Remove() {
+func (f *staged) remove() {
 	if f.tmp != "" {
 		removeTemp(f.tmp, replaceTries, os.Remove, busy, time.Sleep)
 	}
@@ -468,6 +472,15 @@ func readOpened(f *os.File, path string, n int64) ([]byte, error) {
 // do: ignoring case, and of their clean forms, e.g. without a trailing
 // separator.
 func SamePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
+
+// OnShare reports whether path starts with two separators, either kind,
+// as a share's, \\host\share, or a device's, \\?\ or \\.\, does, or
+// with an NT path's \??\, which may lead to a share too.
+func OnShare(path string) bool {
+	sep := func(c byte) bool { return c == '\\' || c == '/' }
+
+	return len(path) >= 2 && sep(path[0]) && (sep(path[1]) || path[1] == '?')
+}
 
 // IsFolder is an error unless dir is a folder: ErrNotDir for one that
 // isn't, e.g. a file.

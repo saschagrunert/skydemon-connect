@@ -6,7 +6,9 @@
 // The key is the base64 of the 32-byte Ed25519 seed, and must be one of
 // the channel's, whose public halves the app has: the stable key or its
 // next for a release, the unstable key or its next for a build of main.
-// It signs only a SHA256SUMS of the zip of version,
+// The version must be of the channel's kind: a release's or a
+// pre-release's for releases, a build's, as git describe names it, for
+// unstable. It signs only a SHA256SUMS of the zip of version,
 // SkyDemonConnect-<version>.zip, and writes the signature,
 // update.SigName, beside it. The key is never printed, nor is anything
 // of it but its public half.
@@ -62,6 +64,8 @@ var (
 	errWrong   = errors.New(keyEnv + " isn't one of the channel's keys")
 	errSums    = errors.New("SHA256SUMS isn't of the version's zip alone")
 	errChannel = errors.New("the channel is releases or unstable")
+	errKind    = errors.New("the version isn't the channel's: a build's for unstable, " +
+		"a release's or a pre-release's for releases")
 )
 
 func main() {
@@ -103,7 +107,7 @@ func run(args []string, getenv func(string) string, keys update.Keys, out io.Wri
 		return err
 	}
 
-	sums, err := readSums(path, version)
+	sums, err := readSums(path, version, channel)
 	if err != nil {
 		return err
 	}
@@ -211,11 +215,18 @@ func generate(path string, random io.Reader, out io.Writer) error {
 }
 
 // readSums reads the SHA256SUMS at path, which must list the zip of
-// version and nothing else, as sha256sum writes it.
-func readSums(path, version string) ([]byte, error) {
-	_, err := update.ParseVersion(version)
+// version, of channel's kind, and nothing else, as sha256sum writes it.
+// Only CI's tag patterns would hold the kind otherwise: a release's
+// version signed for unstable would keep that channel at it for good, as
+// no build after it would be newer.
+func readSums(path, version string, channel update.Channel) ([]byte, error) {
+	v, err := update.ParseVersion(version)
 	if err != nil {
 		return nil, err
+	}
+
+	if v.Build() != (channel == update.Unstable) {
+		return nil, fmt.Errorf("%s %s: %w", channel, version, errKind)
 	}
 
 	f, err := os.Open(path)

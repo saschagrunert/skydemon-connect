@@ -11,11 +11,8 @@ It asks for what helps most:
 
 - the SkyDemonConnect version, shown at the top of the tray menu;
 - `SkyDemonConnect.log`, from **Open log** in the tray menu, right after
-  the problem. Each start writes a new one and keeps the one before as
-  `SkyDemonConnect.previous.log`, and the one before that as
-  `SkyDemonConnect.previous-2.log`. If SkyDemonConnect stopped
-  unexpectedly, also `SkyDemonConnect.crash.log` from the same folder,
-  which a balloon names;
+  the problem, and after a restart or a crash the files
+  [Log](docs/reference.md#log) names;
 - the MSFS version, and whether it is from the Microsoft Store or Steam;
 - the aircraft, and its avionics if the problem is with a route;
 - the SkyDemon device: the PC, or a tablet or phone, and its system;
@@ -37,9 +34,9 @@ The plugin's two scripts are made of the fragments in
 `internal/plugin/src`: edit those and run `go generate ./internal/plugin`,
 see [the layout](docs/development.md#build-test-and-release). A change to
 the EFB app's page, its HTML, styles or texts, also needs
-`make screenshots` (podman), which renders the images in
-`docs/images/efb` anew: commit those it changes, as CI fails on any
-difference.
+`make screenshots` (with podman, or `CONTAINER_RUNTIME=docker`), which
+renders the images in `docs/images/efb` anew: commit those it changes,
+as CI fails on any difference.
 
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
 no dependencies; please keep it that way. CI also checks spelling with
@@ -53,8 +50,8 @@ machine or CI can do for the Windows-only code.
 ## Pull requests
 
 - Keep a change to one topic, with tests for what it changes.
-- Give one a pilot notices the label `for pilots`, and a title they
-  understand: the release notes list those first.
+- Label a change pilots will notice `for pilots`, and give it a title
+  they understand: the release notes list those first.
 - Match the code around it: short comments that say why, doc comments on
   identifiers, table tests.
 - The route plugin and the EFB app are plain browser JavaScript, without

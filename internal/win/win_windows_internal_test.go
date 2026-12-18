@@ -294,7 +294,12 @@ func TestProcsExist(t *testing.T) {
 		procSetConsoleMode, procSHGetKnownFolderPath, procCoTaskMemFree,
 		procGetNamedSecurityInfoW, procGetSystemWindowsDirectoryW, procGetShellWindow,
 		procGetWindowThreadProcessID, procTranslateMessage, procPostMessageW,
-		procSetForegroundWindow,
+		procSetForegroundWindow, procPostQuitMessage, procDestroyWindow, procFindWindowW,
+		procSetTimer, procKillTimer, procRegisterWindowMessageW, procChangeWindowMsgFilter,
+		procCreatePopupMenu, procAppendMenuW, procTrackPopupMenu, procEndMenu,
+		procDestroyMenu, procGetCursorPos, procCreateIconIndirect, procDestroyIcon,
+		procGetSystemMetrics, procGetDpiForWindow, procGetSystemMetricsForDpi,
+		procCreateDIBSection, procCreateBitmap, procDeleteObject, procShellNotifyIconW,
 	} {
 		err := p.Find()
 		if err != nil {
@@ -416,6 +421,29 @@ func TestSessionProc(t *testing.T) {
 			ended != step.ended || closed != step.closed {
 			t.Errorf("message %#x, wparam %d: returned %d, ended %d, closed %d times",
 				step.message, step.wparam, r, ended, closed)
+		}
+	}
+}
+
+// A system DLL is loaded by its full path in System32, the folder
+// explorer.exe's Windows folder holds.
+func TestSystemDLL(t *testing.T) {
+	t.Parallel()
+
+	windows, err := windowsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dll := SystemDLL("user32.dll")
+	if !strings.EqualFold(dll.Name, filepath.Join(windows, "System32", "user32.dll")) {
+		t.Errorf("user32.dll at %q", dll.Name)
+	}
+
+	for _, d := range []*syscall.LazyDLL{dll, SystemDLL("gdi32.dll"), ole32, Kernel32()} {
+		err := d.Load()
+		if err != nil {
+			t.Errorf("%s: %v", d.Name, err)
 		}
 	}
 }

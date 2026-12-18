@@ -4,19 +4,10 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
-
-// Balloon is a balloon to show, see Options.Balloons: Title and Text,
-// with a warning's icon with Warning, which is logged too. A click on it
-// calls Show, if set, e.g. to show a file saved in Explorer, whose error
-// a box tells.
-type Balloon struct {
-	Title, Text string
-	Warning     bool
-	Show        func() error
-}
 
 // balloons are the tray's balloons: the one pending, shown last and
 // the restart one due.
@@ -34,7 +25,7 @@ type balloons struct {
 	// the last was another's; it is taken back once the problem is over.
 	problemShown string
 	// clicked is what a click on the balloon shown last does, nil for
-	// nothing: see Balloon.
+	// nothing: see balloon.Balloon.
 	clicked func() error
 	// shownAt is when the last balloon was shown. restartDue: the plugin
 	// was installed while MSFS ran, and the balloon saying to restart
@@ -123,7 +114,7 @@ func (t *tray) balloonWith(b balloonText, click func() error) {
 	// compared with it, see dropStaleProblem.
 	t.nid.infoFlags = b.flags
 	t.nid.infoTitle = fitUTF16(b.title, maxBalloonTitle)
-	t.nid.info = fitUTF16(b.text, MaxBalloon)
+	t.nid.info = fitUTF16(b.text, balloon.MaxText)
 	t.clicked = nil
 
 	if t.added && t.shell(nimModify, nifInfo) {
@@ -153,7 +144,7 @@ func (t *tray) shown(b balloonText, click func() error) {
 }
 
 // balloonClicked does what a click on the balloon shown last does, if
-// anything, see Balloon, once; a failure is told in a box.
+// anything, see balloon.Balloon, once; a failure is told in a box.
 func (t *tray) balloonClicked() {
 	clicked := t.clicked
 	if clicked == nil {
@@ -191,8 +182,8 @@ func (t *tray) sayNext() bool {
 	return false
 }
 
-// say shows b, see Balloon.
-func (t *tray) say(b *Balloon) {
+// say shows b, see balloon.Balloon.
+func (t *tray) say(b *balloon.Balloon) {
 	flags := uint32(niifInfo)
 	if b.Warning {
 		flags = niifWarning

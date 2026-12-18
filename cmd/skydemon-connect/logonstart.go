@@ -6,6 +6,8 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
 
 // logonName is the name Start with Windows has Windows run this copy by,
@@ -119,13 +121,13 @@ func commandExe(command string) string {
 // sameExe reports whether a and b are the same exe, as Windows compares
 // paths: in any case, and, only should they differ so, by their long
 // names, see longExe, which aren't asked for of a share's path, see
-// onShare: one that doesn't answer would keep the Settings waiting.
+// fileio.OnShare: one that doesn't answer would keep the Settings waiting.
 func sameExe(a, b string) bool {
 	if strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) {
 		return true
 	}
 
-	if onShare(a) || onShare(b) {
+	if fileio.OnShare(a) || fileio.OnShare(b) {
 		return false
 	}
 

@@ -430,33 +430,79 @@ func TestDecodeOFPCases(t *testing.T) {
 	}
 }
 
-// A cruise above the origin's transition altitude is a flight level, at
-// it an altitude; from 18,000 ft on, FL180, it is one also at it, and
-// without a transition altitude.
+// A cruise is a flight level as the ICAO route's level says, F or S,
+// else above the origin's transition altitude, at it an altitude; from
+// 18,000 ft on, FL180, it is one also at it, and without a transition
+// altitude.
 func TestDecodeOFPFlightLevel(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		transAlt, cruise string
-		want             bool
+		transAlt, cruise, route string
+		want                    bool
 	}{
-		{`"5000"`, "5500", true},
-		{`"5000"`, "5000", false},
-		{`5000`, "4500", false},
-		{`{}`, "17000", false},
-		{`{}`, "18000", true},
-		{`"18000"`, "17000", false},
-		{`"18000"`, "18000", true},
-		{`"0"`, "35000", true},
+		{`"5000"`, "5500", "", true},
+		{`"5000"`, "5000", "", false},
+		{`5000`, "4500", "", false},
+		{`{}`, "17000", "", false},
+		{`{}`, "18000", "", true},
+		{`"18000"`, "17000", "", false},
+		{`"18000"`, "18000", "", true},
+		{`"0"`, "35000", "", true},
+		// FL100 in Europe, without trans_alt: the route says so.
+		{`{}`, "10000", "N0110F100 DCT NVO DCT", true},
+		{`{}`, "4500", "N0100A045 DCT NVO DCT", false},
+		{`"5000"`, "5500", "N0100A055 DCT", false},
+		{`{}`, "8000", "K0200S0240 DCT", true},
+		// With trans_alt, it tells of F or S, as SimBrief writing F is
+		// UNCONFIRMED.
+		{`"18000"`, "8000", "N0120F080 DCT", false},
+		{`"5000"`, "10000", "N0110F100 DCT", true},
+		{`{}`, "8000", "M082M0240 DCT", false},
+		// No level of the route's: the transition altitude tells.
+		{`{}`, "4500", "N0100VFR DCT NVO", false},
+		{`"5000"`, "5500", "DCT NVO", true},
+		{`{}`, "10000", "N110F100", false},
 	} {
+		atc := `{"flight_rules":"I","route":"` + tc.route + `"}`
 		body := strings.Replace(
-			string(ofpWith(`[]`, testDestination, `{"initial_altitude":"`+tc.cruise+`"}`, testATC)),
+			string(ofpWith(`[]`, testDestination, `{"initial_altitude":"`+tc.cruise+`"}`, atc)),
 			`"pos_long":7.1427}`, `"pos_long":7.1427,"trans_alt":`+tc.transAlt+`}`, 1)
 
 		p, err := decodeOFP([]byte(body))
 		if err != nil || p.FlightLevel != tc.want {
-			t.Errorf("%s ft, transition altitude %s: flight level %v, %v", tc.cruise, tc.transAlt,
-				p != nil && p.FlightLevel, err)
+			t.Errorf("%s ft, transition altitude %s, route %q: flight level %v, %v", tc.cruise,
+				tc.transAlt, tc.route, p != nil && p.FlightLevel, err)
+		}
+	}
+}
+
+// ICAO's level is that of item 15's first word, after the speed: N or
+// K and four digits, or M and three, then F or A and three, or S or M and
+// four; anything else is none.
+func TestICAOLevel(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ route, want string }{
+		{"N0120A035 DCT 503338N0071029E DCT NVO DCT", "A035"},
+		{"  n0110f100\tDCT", "F100"},
+		{"N0450F350", "F350"},
+		{"K0220S0150 DCT", "S0150"},
+		{"M082F370 DCT", "F370"},
+		{"M082M0240", "M0240"},
+		{"N0100VFR DCT", ""},
+		{"N0100", ""},
+		{"N010F100", ""},
+		{"N0100F10", ""},
+		{"N0100F1000", ""},
+		{"N0100S010", ""},
+		{"N01X0F100", ""},
+		{"X0100F100", ""},
+		{"DCT NVO", ""},
+		{"", ""},
+	} {
+		if got := icaoLevel(tc.route); got != tc.want {
+			t.Errorf("icaoLevel(%q) = %q, want %q", tc.route, got, tc.want)
 		}
 	}
 }

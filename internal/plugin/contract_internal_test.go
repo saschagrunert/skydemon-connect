@@ -112,6 +112,8 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
 			base + routeserver.WeatherPath + `"`,
+			header("WEATHER_SET_PARAM", routeserver.WeatherSetParam),
+			`WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set`,
 			"const MAX_METARS = " + strconv.Itoa(routeserver.MaxMETARs) + ";",
 			"const MAX_METAR_TEXT = " + strconv.Itoa(fisb.MaxText) + ";",
 			// The 429's text of the hourly limit, which waits longer.

@@ -21,18 +21,18 @@ func TestParseVersion(t *testing.T) {
 		}
 	}
 
-	for s, release := range map[string]bool{
-		"v1.2.3":              true,
-		"v0.0.1":              true,
-		"v1.3.0-rc.1":         false,
-		"v1.3.0-beta":         false,
-		"v0.6.0-12-g95cce61":  false,
-		"v0.7.0-0-gabc1234":   false,
-		"v1.3.0-rc.1-5-gabcd": false,
+	for s, want := range map[string]struct{ release, build bool }{
+		"v1.2.3":              {release: true},
+		"v0.0.1":              {release: true},
+		"v1.3.0-rc.1":         {},
+		"v1.3.0-beta":         {},
+		"v0.6.0-12-g95cce61":  {build: true},
+		"v0.7.0-0-gabc1234":   {build: true},
+		"v1.3.0-rc.1-5-gabcd": {build: true},
 	} {
 		v, err := ParseVersion(s)
-		if err != nil || v.Release() != release || v.String() != s {
-			t.Errorf("%q: %v, release %v, %q", s, err, v.Release(), v.String())
+		if err != nil || v.Release() != want.release || v.Build() != want.build || v.String() != s {
+			t.Errorf("%q: %v, release %v, build %v, %q", s, err, v.Release(), v.Build(), v.String())
 		}
 	}
 }

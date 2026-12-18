@@ -92,7 +92,7 @@ func TestRecordFits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if held := Withheld(recordPath, path, parsed(t, data)); !slices.Equal(held, []int{2}) {
+	if held := heldIn(t, recordPath, path, parsed(t, data)); !slices.Equal(held, []int{2}) {
 		t.Errorf("withheld %v", held)
 	}
 }
@@ -484,13 +484,13 @@ func TestKeepChanges(t *testing.T) {
 
 	r := readRecord(recordPath)
 	if !r.own(kept, info, func(fs.FileInfo) bool { return false }) ||
-		RouteName(recordPath, kept) != routeName(p)+" (your changes)" {
+		nameIn(t, recordPath, kept) != routeName(p)+" (your changes)" {
 		t.Errorf("record %+v", r)
 	}
 
 	// Its alternate withheld, as FileName's was.
 	routes := parsed(t, FlightPlan(p, nil))
-	if got := Withheld(recordPath, kept, routes); !slices.Equal(got, []int{2}) {
+	if got := heldIn(t, recordPath, kept, routes); !slices.Equal(got, []int{2}) {
 		t.Errorf("withheld %v", got)
 	}
 
@@ -921,7 +921,7 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 		t.Errorf("kept %q", got)
 	}
 
-	if got := RouteName(recordPath, filepath.Join(dir, KeptName)); got !=
+	if got := nameIn(t, recordPath, filepath.Join(dir, KeptName)); got !=
 		"SimBrief EDDK-EDDP (your changes)" {
 		t.Errorf("named %q", got)
 	}
@@ -1066,4 +1066,31 @@ func TestKeepChangesUnknown(t *testing.T) {
 			t.Errorf("copy %q", got)
 		}
 	}
+}
+
+// nameIn is the name RouteInfo tells of the routes of the file at path,
+// as the record at recordPath has them.
+func nameIn(t *testing.T, recordPath, path string) string {
+	t.Helper()
+
+	name, _, err := RouteInfo(recordPath, path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return name
+}
+
+// heldIn are the numbers of the routes, those of the file at path, that
+// RouteInfo withholds as its plan's alternate, as the record at
+// recordPath has it.
+func heldIn(t *testing.T, recordPath, path string, routes []flightplan.Route) []int {
+	t.Helper()
+
+	_, held, err := RouteInfo(recordPath, path, routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return held
 }

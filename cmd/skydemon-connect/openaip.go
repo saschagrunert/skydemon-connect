@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/openaip"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -100,7 +101,7 @@ func openAIPNamer(
 	dir string,
 	getenv func(string) string,
 	airports func() []position.Airport,
-	notices *noticeHub,
+	notices *notice.Hub,
 	same func() bool,
 	l *log.Logger,
 ) (*openaip.Namer, bool) {
@@ -116,12 +117,12 @@ func openAIPNamer(
 
 	key, from, err := openAIPKey(dir, getenv)
 
-	notices.forget(openAIPNotice)
+	notices.Forget(openAIPNotice)
 
 	switch {
 	case errors.Is(err, errBadKey):
 		l.Printf("route: names from openAIP off: %s: %v", from, err)
-		notices.add(openAIPBadKey(from))
+		notices.Add(openAIPBadKey(from))
 
 		return nil, false
 	case err != nil:
@@ -171,39 +172,39 @@ func sameKey(changes *atomic.Uint64) func() bool {
 // again, tells it again. Nothing is told once still reports the key
 // changed since, e.g. of a naming that started before: the warning would
 // be of the old key, in place of what is told of the new one.
-func refusedOnce(key string, notices *noticeHub, still func() bool) func() {
+func refusedOnce(key string, notices *notice.Hub, still func() bool) func() {
 	var once sync.Once
 
 	return func() {
 		once.Do(func() {
 			if still() {
-				notices.add(openAIPRefused(key))
+				notices.Add(openAIPRefused(key))
 			}
 		})
 	}
 }
 
 // openAIPNotice is the key of the notices of the openAIP key, see
-// notice.key: each is of this run's key only, see thisRun.
+// notice.Notice.Key: each is of this run's key only, see notice.ThisRun.
 const openAIPNotice = "openaip"
 
 // openAIPRefused is the notice that tells that openAIP refused key:
 // otherwise only the log would, and the points would keep their names.
-func openAIPRefused(key string) *notice {
-	return runWarning(openAIPNotice, "openAIP refused the API key, "+maskKey(key)+": the "+
+func openAIPRefused(key string) *notice.Notice {
+	return notice.RunWarning(openAIPNotice, "openAIP refused the API key, "+maskKey(key)+": the "+
 		"routes' points don't get openAIP's names. Check the key in Settings… in the tray menu.")
 }
 
 // openAIPBadKey is the notice that tells that from, the key file or
 // openAIPKeyEnv, holds no API key, see errBadKey, with where to fix it:
 // the variable goes before the key of the Settings.
-func openAIPBadKey(from string) *notice {
+func openAIPBadKey(from string) *notice.Notice {
 	fix := "Check the key in Settings… in the tray menu."
 	if from == openAIPKeyEnv {
 		fix = "Fix or remove the variable, which goes before the key in Settings…."
 	}
 
-	return runWarning(openAIPNotice, "The openAIP key in "+from+" isn't an API key: the "+
+	return notice.RunWarning(openAIPNotice, "The openAIP key in "+from+" isn't an API key: the "+
 		"routes' points don't get openAIP's names. "+fix)
 }
 

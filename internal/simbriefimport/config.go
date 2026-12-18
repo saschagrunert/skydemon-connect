@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
 
 // Config is what an Import needs of the app.
@@ -95,7 +95,7 @@ type Notices interface {
 	// reply, see Notice.Reply.
 	Add(n *Notice)
 	// Reply holds b, a reply to the pilot's click, for the tray.
-	Reply(b *tray.Balloon)
+	Reply(b *balloon.Balloon)
 }
 
 // Notice is what an Import tells the pilot, see Notices.
@@ -121,7 +121,7 @@ func (s *Import) tell(n *Notice) {
 }
 
 // reply adds b to the notices' replies, if any.
-func (s *Import) reply(b *tray.Balloon) {
+func (s *Import) reply(b *balloon.Balloon) {
 	if s.notices != nil {
 		s.notices.Reply(b)
 	}

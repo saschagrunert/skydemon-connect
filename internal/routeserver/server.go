@@ -23,6 +23,9 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/weatherpost"
 )
 
 // Addr is where the plugin asks: the loopback only, never the network.
@@ -200,9 +203,10 @@ type Config struct {
 	// they are called one at a time. Where two name a point, the first's
 	// name goes, and the Namers' before theirs. A nil one is left out.
 	Locals []LocalNamer
-	// Open opens a URL in the PC's browser, for OpenVATSIM and
-	// OpenSimBrief to open their forms through, of the newest route with
-	// its aerodromes among Airports, the sim's: without Open, none opens.
+	// Open opens a URL in the PC's browser, for OpenVATSIMRoute and
+	// OpenSimBriefRoute to open their forms through, of the newest route
+	// with its aerodromes among Airports, the sim's: without Open, none
+	// opens.
 	Airports func() []position.Airport
 	Open     func(string) error
 	// KnownAirports are Airports as far as known now, without waiting,
@@ -291,10 +295,15 @@ type Server struct {
 	app  context.Context //nolint:containedctx // Serve's, for what outlives an answer
 	// offReason is Config.OffReason, RoutesOffReason for "".
 	offReason string
-	// weatherPosts limits how often Config's Weather takes METARs, and
-	// weatherInvalid how often those refused are logged.
-	weatherPosts   limiter
-	weatherInvalid pacedLog
+	// weather takes the METARs for Config's Weather, nil without, and
+	// fisAsks limits how many places Config's FIS is asked for.
+	weather *weatherpost.Handler
+	fisAsks pace.Limiter
+	// fisAgain limits how often Config's FIS is asked again for a place,
+	// and fisAsked are the places it was asked for in the last hour, see
+	// askFIS.
+	fisAgain pace.Limiter
+	fisAsked fisPlaces
 	// writeTimeout is Serve's, see the constant, and readBody how long
 	// the aircraft's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
@@ -303,9 +312,9 @@ type Server struct {
 	// imports its Importer runs, answers the answers its Answer takes, and
 	// setups how often the switch of the cockpit set-up is turned.
 	makes   makeLimiter
-	imports limiter
-	answers limiter
-	setups  limiter
+	imports pace.Limiter
+	answers pace.Limiter
+	setups  pace.Limiter
 	// stopping is set once Serve is told to stop: no form opens after it.
 	// serving is set while Serve serves, see Status.
 	stopping, serving atomic.Bool
@@ -313,10 +322,10 @@ type Server struct {
 	// look Status started runs.
 	cache      time.Duration
 	statusLook atomic.Bool
-	// once logs what is logged once, and forms limits how often the forms
-	// open; each has a lock of its own.
+	// once logs what is logged once, and forms opens the forms, of the
+	// routes of formRouteOf; each has a lock of its own.
 	once  logOnce
-	forms formLimiter
+	forms *formopen.Opener
 	// efbSeen is the EFB app's flight it asked in last, see efbStarted.
 	efbSeen efbSeen
 	// looks runs the looks for the newest route, see look, and ahead are
@@ -379,8 +388,24 @@ func New(cfg *Config) *Server {
 		readBody:     readBodyFor,
 		cache:        cacheFor,
 		once:         newLogOnce(),
-		forms:        formLimiter{opened: map[form]openState{}},
 		now:          time.Now,
+	}
+
+	s.forms = formopen.New(&formopen.Config{
+		Log:               s.log,
+		Open:              cfg.Open,
+		Route:             s.formRouteOf,
+		Airports:          s.airportsNow,
+		Stopping:          s.formsStopping,
+		Status:            formStatus,
+		EFB:               clientEFB,
+		SimBriefOpened:    cfg.SimBriefOpened,
+		SimBriefPounds:    cfg.SimBriefPounds,
+		SimBriefAirframes: cfg.SimBriefAirframes,
+	})
+
+	if cfg.Weather != nil {
+		s.weather = weatherpost.New(cfg.Weather, cfg.Log)
 	}
 
 	s.ahead = ahead{files: s.readAhead(cfg.AheadFile), passed: passed}
@@ -484,9 +509,9 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	return nil
 }
 
-// Stop lets no more forms open, see OpenVATSIM, as Serve does once ctx is
-// done: also for a server that never served, e.g. as the port was taken,
-// which the tray still asks.
+// Stop lets no more forms open, see OpenVATSIMRoute, as Serve does once
+// ctx is done: also for a server that never served, e.g. as the port was
+// taken, which the tray still asks.
 func (s *Server) Stop() { s.stopping.Store(true) }
 
 // shutdownFor is how long Serve waits for the answers being given as it
@@ -761,7 +786,7 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 
 	// A web page can't read the answer, but its request alone would
 	// count as the G1000's, and could fill the log.
-	if !s.allowOrigin(w, r.Header.Get("Origin")) {
+	if !s.allowOrigin(w, r.Header.Get("Origin"), withoutOrigin, routeExposed) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 
 		return false
@@ -770,20 +795,46 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// allowOrigin lets the plugin, on a coui:// page of the sim, read the
-// answer, and reports whether to answer: not to a web page in a browser,
-// whose requests carry another origin, which is logged, see
-// logRefused.
-func (s *Server) allowOrigin(w http.ResponseWriter, origin string) bool {
+// originRule is whether a path answers a request without an origin, see
+// allowOrigin.
+type originRule bool
+
+const (
+	// withoutOrigin answers one, e.g. curl's: a web page can't read the
+	// route, nor send the POSTs' FileHeader, see fileOnly.
+	withoutOrigin originRule = true
+	// simOnly doesn't: a web page's request without one, e.g. an
+	// image's, would have openAIP asked with the pilot's key, see
+	// FISPath.
+	simOnly originRule = false
+)
+
+// The headers the plugins read of an answer, besides its body: each
+// answer's proof, see ProofHeader, and its length, and those of the
+// route's too.
+const (
+	proofExposed = ProofHeader + ", Content-Length"
+	routeExposed = PluginHeader + ", " + G1000Header + ", " + proofExposed
+)
+
+// allowOrigin lets the plugins, on a coui:// page of the sim, read the
+// answer and its headers exposed, and reports whether to answer: not to
+// a web page in a browser, whose requests carry another origin, which
+// is logged, see logRefused, and to one without an origin as rule says.
+func (s *Server) allowOrigin(
+	w http.ResponseWriter,
+	origin string,
+	rule originRule,
+	exposed string,
+) bool {
 	if allowSim(w, origin) {
-		w.Header().Set("Access-Control-Expose-Headers",
-			PluginHeader+", "+G1000Header+", "+ProofHeader+", Content-Length")
+		w.Header().Set("Access-Control-Expose-Headers", exposed)
 
 		return true
 	}
 
 	if origin == "" {
-		return true
+		return bool(rule)
 	}
 
 	s.logRefused(origin)
@@ -959,18 +1010,9 @@ func (s *Server) firstLookReason() string {
 const firstLookText = "SkyDemon's routes are still being read"
 
 // noRouteYet is why there is no route without a reason for the plugins:
-// the first look for one hasn't ended yet, see firstLookFor, or none was
-// saved yet.
-func (s *Server) noRouteYet() string {
-	s.looks.mu.Lock()
-	defer s.looks.mu.Unlock()
-
-	if !s.looks.looked {
-		return firstLookText
-	}
-
-	return "none saved yet"
-}
+// the first look for one hasn't ended yet, see firstLookReason, or none
+// was saved yet.
+func (s *Server) noRouteYet() string { return cmp.Or(s.firstLookReason(), "none saved yet") }
 
 // told is what a route plugin's cockpit set-up did, done, or does, state,
 // see SetupDoneParam and SetupStateParam.
@@ -1089,21 +1131,24 @@ func (s *Server) logOtherPlugin(id string) {
 
 // avionicsAskedLocked notes that the route plugin of client asked at now,
 // in the avionics G1000Header names name, saying that it failed to load
-// the route of ID failed for good, "" for none, logged as it changes, and
-// what its cockpit set-up did, set.done, "" for nothing yet, or does,
-// set.state, e.g. that it waits for the avionics' power, each logged as
-// it changes, see logOnce.changed: what it did changed without a request
-// without it between, as its set-up read its values again, as checked
-// again, as set again, see setAgain, or as the arrival presets, see
-// arrived. Call it with s.mu held.
+// the route of ID failed for good, "" for none, and what its cockpit
+// set-up did, set.done, "" for nothing yet, or does, set.state, e.g.
+// that it waits for the avionics' power, each logged as it changes, see
+// logOnce.changed: what it did changed without a request without it
+// between, as its set-up read its values again, as checked again, as set
+// again, see setAgain, or as the arrival presets, see arrived. Call it
+// with s.mu held.
 func (s *Server) avionicsAskedLocked(client, name, failed string, set told, now time.Time) {
-	if failed != "" && failed != s.failed {
+	logIt, until := s.once.changed(&s.once.pluginFailed, failed, now)
+	if logIt {
 		s.log.Printf("route: %s failed to load the route; the EFB app may send it", client)
 	}
 
+	s.logCapped("the route "+client+" failed to load", until)
+
 	before := s.once.lastOf(&s.once.pluginDone)
 
-	logIt, until := s.once.changed(&s.once.pluginDone, set.done, now)
+	logIt, until = s.once.changed(&s.once.pluginDone, set.done, now)
 	if logIt {
 		s.logPluginDone(client, set.done, before)
 	}

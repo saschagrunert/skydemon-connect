@@ -1,4 +1,4 @@
-package main
+package appupdate
 
 import (
 	"archive/zip"
@@ -22,11 +22,9 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
-	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
-	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // settle is a start's handling of the journal in dir, for version self:
@@ -43,36 +41,18 @@ func settle(dir, self string, l *log.Logger) (*update.Journal, string) {
 	return j, note
 }
 
-// writeFiles writes files, name to content, into dir.
-func writeFiles(t *testing.T, dir string, files map[string]string) {
-	t.Helper()
-
-	for name, body := range files {
-		p := filepath.Join(dir, filepath.FromSlash(name))
-
-		err := os.MkdirAll(filepath.Dir(p), 0o700)
-		if err == nil {
-			err = os.WriteFile(p, []byte(body), 0o600)
-		}
-
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 // oldApp is an app's folder of version v1.0.0, with the new version's
 // files staged, and the staged update.
 func oldApp(t *testing.T) (string, *update.Staged) {
 	t.Helper()
 
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
+	testutil.WriteFiles(t, dir, map[string]string{
 		"SkyDemonConnect.exe": "old exe", "SimConnect.dll": "old dll", "notes.txt": "mine",
 	})
 
 	staging := filepath.Join(dir, update.StagingName)
-	writeFiles(t, staging, map[string]string{
+	testutil.WriteFiles(t, staging, map[string]string{
 		"SkyDemonConnect.exe": "new exe", "SimConnect.dll": "new dll", "docs/new.md": "new",
 	})
 
@@ -153,7 +133,7 @@ func confirmAndEnd(dir string, args []string, c *fakeChild) {
 
 // logs is the log of a, as finish hands it to install: closing it notes
 // closed, unless nil, and it is opened again as a's logger.
-func logs(a *appUpdate, closed *bool) *update.HandOff {
+func logs(a *Updates, closed *bool) *update.HandOff {
 	return &update.HandOff{
 		Shut: func() {
 			if closed != nil {
@@ -165,39 +145,84 @@ func logs(a *appUpdate, closed *bool) *update.HandOff {
 }
 
 // reopenTo opens the log again as a's logger.
-func reopenTo(a *appUpdate) func() (*log.Logger, func()) {
+func reopenTo(a *Updates) func() (*log.Logger, func()) {
 	return func() (*log.Logger, func()) { return a.l, func() {} }
 }
 
 // skipped is the version a skips, "" for none.
-func skipped(a *appUpdate) string {
+func skipped(a *Updates) string {
 	v, _ := a.skip()
 
 	return v
 }
 
 // testUpdate is the updates of a copy of version v1.0.0 started with
-// args, in dir, starting copies with s, logging to the buffer.
+// args, in dir, starting copies with s, logging to the buffer: with
+// -auto, MSFS started it, and -no-route is passed on to -finish-update.
+// Its channel is Releases. Its updater is a development build's, which
+// never checks, until a test makes its own, see updater.
 func testUpdate(
 	t *testing.T,
 	dir string,
 	s *starts,
 	args ...string,
-) (*appUpdate, *testutil.Buffer) {
+) (*Updates, *testutil.Buffer) {
 	t.Helper()
 
 	l, out := testutil.Logger()
-	c := flags(t, args...)
-	a := newAppUpdate(c, filepath.Join(dir, "SkyDemonConnect.exe"),
-		newLiveSettings(c, t.TempDir(), l), func() bool { return false }, l)
+	finishArgs := []string{"-finish-update"}
+
+	if slices.Contains(args, "-no-route") {
+		finishArgs = append(finishArgs, "-no-route")
+	}
+
+	a := New(&Config{
+		Log: l, Version: "dev", Exe: filepath.Join(dir, "SkyDemonConnect.exe"),
+		Auto: slices.Contains(args, "-auto"), Args: args, FinishArgs: finishArgs,
+		Channel:   func() (update.Channel, bool) { return update.Releases, true },
+		Running:   func() bool { return false },
+		Connected: func() bool { return false },
+		Start:     s.start, Release: func() {}, Retake: func() error { return nil },
+		Owner: func() (update.Owner, error) { return update.Owner{PID: 1, Started: 1}, nil },
+		Swap:  update.SwapStaged,
+		Waits: Waits{
+			Checks: 4 * time.Second, SessionEnd: 3 * time.Second, MSFSExit: msfsExitWait,
+			MSFSPoll: 250 * time.Millisecond,
+		},
+	})
 	a.self = "v1.0.0"
-	a.start, a.release, a.retake = s.start, func() {}, func() error { return nil }
-	a.running = func() bool { return false }
 	pub, _ := testKey().Public().(ed25519.PublicKey)
 	a.keys = &update.Keys{Stable: pub}
 
 	return a, out
 }
+
+// msfsExitWait is the app's Waits.MSFSExit.
+const msfsExitWait = 8 * time.Second
+
+// testChannel is the channel of the updates, as a test sets it, and
+// whether it can be told, see Config.Channel.
+type testChannel struct {
+	ch     atomic.Int64
+	unread atomic.Bool
+}
+
+// useChannel has a read its channel of the test's, Releases at first,
+// before its updater is made.
+func useChannel(a *Updates) *testChannel {
+	c := new(testChannel)
+	a.readChannel = c.read
+
+	return c
+}
+
+// read is the channel set, see Config.Channel.
+func (c *testChannel) read() (update.Channel, bool) {
+	return update.Channel(c.ch.Load()), !c.unread.Load()
+}
+
+// set sets the channel.
+func (c *testChannel) set(ch update.Channel) { c.ch.Store(int64(ch)) }
 
 // A copy started by hand swaps in the update, starts it as it was started
 // and is done once it confirmed: the old files wait as .old.
@@ -248,17 +273,17 @@ func TestInstallRestart(t *testing.T) {
 
 			return nil
 		}
-		started.started()
+		started.Started()
 
 		synctest.Wait()
 
 		// A click on it opens the release's page.
-		n := started.next()
-		if n == nil || n.text != "Updated to v1.1.0 (Releases)." || n.show == nil {
+		n := started.Next()
+		if n == nil || n.Text != "Updated to v1.1.0 (Releases)." || n.Show == nil {
 			t.Fatalf("note %+v", n)
 		}
 
-		err = n.show()
+		err = n.Show()
 		if err != nil || len(opened) != 1 || opened[0] !=
 			"https://github.com/saschagrunert/skydemon-connect/releases/tag/v1.1.0" {
 			t.Errorf("opened %q, %v", opened, err)
@@ -342,18 +367,6 @@ func TestInstallFinish(t *testing.T) {
 		testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "new exe" {
 		t.Errorf("started %q", s.args)
 	}
-
-	if got := finishArgs(flags(t)); !slices.Equal(got, []string{"-finish-update"}) {
-		t.Errorf("finish args %q", got)
-	}
-
-	// -no-route of the settings isn't passed on: -finish-update reads
-	// them anew, which the Settings may have turned the routes on in
-	// since.
-	c := withSettings(flags(t, "-auto"), map[string]string{optNoRoute: "true"})
-	if got := finishArgs(&c); !c.noRoute || !slices.Equal(got, []string{"-finish-update"}) {
-		t.Errorf("settings' -no-route: finish args %q", got)
-	}
 }
 
 // A swap that can't be done, e.g. as a virus scanner took the new exe,
@@ -395,13 +408,13 @@ func TestInstallSwapFails(t *testing.T) {
 		// staging folder was left.
 		again, logs := testUpdate(t, dir, s)
 		again.u = again.updater(newAppSource(t))
-		again.started()
-		again.run()
+		again.Started()
+		again.Run()
 
 		time.Sleep(update.LaterCheck)
 		synctest.Wait()
 
-		if again.u.Staged() != nil || again.due() ||
+		if again.u.Staged() != nil || again.Due() ||
 			!strings.Contains(logs.String(), "v1.1.0 couldn't be swapped in; tried again from") ||
 			!strings.HasPrefix(again.notice(), "The update to v1.1.0 couldn't be put in place") {
 			t.Errorf("staged again\n%s", logs)
@@ -420,7 +433,7 @@ func TestInstallStagedChanged(t *testing.T) {
 	t.Parallel()
 
 	dir, staged := oldApp(t)
-	writeFiles(t, staged.Dir, map[string]string{"SimConnect.dll": "another dll"})
+	testutil.WriteFiles(t, staged.Dir, map[string]string{"SimConnect.dll": "another dll"})
 
 	s := &starts{dir: dir}
 	a, out := testUpdate(t, dir, s)
@@ -459,7 +472,7 @@ func heldFile(t *testing.T, dir, name string) {
 		files[name+"."+strconv.Itoa(n)+update.DiscardExt+"/held"] = "x"
 	}
 
-	writeFiles(t, dir, files)
+	testutil.WriteFiles(t, dir, files)
 }
 
 // held is a new version, started by install, that fails, holding
@@ -537,42 +550,43 @@ func TestInstallUndoHeld(t *testing.T) {
 	})
 }
 
-// recoverAtStart works in the folder of the exe, if it is known, and the
+// Recover works in the folder of the exe, if it is known, and the
 // tray tells what it found first.
 func TestRecoverAtStart(t *testing.T) {
 	t.Parallel()
 
 	l := testutil.Log(t)
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{update.JournalName: "{"})
+	testutil.WriteFiles(t, dir, map[string]string{update.JournalName: "{"})
 
-	if note, next := recoverAtStart("SkyDemonConnect.exe", l); note != "" || next != goOn {
+	if note, next := Recover("SkyDemonConnect.exe", "v1.0.0", nil, l); note != "" ||
+		next != GoOn {
 		t.Errorf("without a path: %q %v", note, next)
 	}
 
 	for exe, want := range map[string]bool{
 		"": false, "SkyDemonConnect.exe": false, filepath.Join(dir, "SkyDemonConnect.exe"): true,
 	} {
-		if got, ok := exeDir(exe); ok != want || (ok && got != dir) {
+		if got, ok := ExeDir(exe); ok != want || (ok && got != dir) {
 			t.Errorf("%q: %q %v", exe, got, ok)
 		}
 	}
 
-	note, next := recoverAtStart(filepath.Join(dir, "SkyDemonConnect.exe"), l)
-	if note != fmt.Sprintf(journalText, update.JournalName) || next != goOn {
+	note, next := Recover(filepath.Join(dir, "SkyDemonConnect.exe"), "v1.0.0", nil, l)
+	if note != fmt.Sprintf(journalText, update.JournalName) || next != GoOn {
 		t.Errorf("note %q", note)
 	}
 
 	a, _ := testUpdate(t, dir, &starts{})
-	a.tell(note)
-	a.started()
+	a.Tell(note)
+	a.Started()
 
-	if got := a.next(); got == nil || got.text != note || got.title != tray.UpdatesTitle ||
-		!got.greets || got.reply || got.show != nil {
+	if got := a.Next(); got == nil || got.Text != note || got.Title != tray.UpdatesTitle ||
+		!got.Greets || got.Reply || got.Show != nil {
 		t.Errorf("told %+v", got)
 	}
 
-	if got := a.next(); got != nil {
+	if got := a.Next(); got != nil {
 		t.Errorf("told twice: %+v", got)
 	}
 }
@@ -671,7 +685,7 @@ func TestNotDueUnfinished(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if got := a.due(); got != due {
+			if got := a.Due(); got != due {
 				t.Errorf("%s: due %v", state, got)
 			}
 		}
@@ -718,12 +732,12 @@ func TestSettleJournal(t *testing.T) {
 		t.Errorf("confirmed: %+v %q", j, note)
 	}
 
-	writeFiles(t, dir, map[string]string{update.JournalName: "{"})
+	testutil.WriteFiles(t, dir, map[string]string{update.JournalName: "{"})
 
 	j, note = settle(dir, "v1.1.0", l)
 	if j != nil || note != fmt.Sprintf(journalText, update.JournalName) ||
 		!update.Unfinished(dir) ||
-		skipped(&appUpdate{dir: dir}) != "" {
+		skipped(&Updates{dir: dir}) != "" {
 		t.Errorf("broken: %+v %q", j, note)
 	}
 }
@@ -749,7 +763,7 @@ func TestSettleJournalUndoes(t *testing.T) {
 
 	j, note := settle(dir, "v1.0.0", testutil.Log(t))
 	if j == nil || j.State != update.Failed || !j.Retry ||
-		note != fmt.Sprintf(cutText, "v1.1.0", "v1.0.0") || skipped(&appUpdate{dir: dir}) == "" ||
+		note != fmt.Sprintf(cutText, "v1.1.0", "v1.0.0") || skipped(&Updates{dir: dir}) == "" ||
 		testutil.ReadFile(t, dir, "SimConnect.dll") != "old dll" ||
 		testutil.ReadFile(t, dir, "docs/new.md") != "" {
 		t.Errorf("%+v %q", j, note)
@@ -767,7 +781,7 @@ func TestCleanupOld(t *testing.T) {
 
 		// A folder with a file in it can't be removed, as a running exe
 		// can't be on Windows.
-		writeFiles(t, dir, map[string]string{"a.exe.old/held": "x"})
+		testutil.WriteFiles(t, dir, map[string]string{"a.exe.old/held": "x"})
 
 		err := update.WriteJournal(dir, j)
 		if err != nil {
@@ -802,93 +816,13 @@ func TestCleanupOld(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		writeFiles(t, dir, map[string]string{"a.exe.old/held": "x"})
+		testutil.WriteFiles(t, dir, map[string]string{"a.exe.old/held": "x"})
 		cleanupOld(t.Context(), dir, j, l)
 
 		if !strings.Contains(out.String(), "are left, deleted at the next start") {
 			t.Errorf("log\n%s", out)
 		}
 	})
-}
-
-// -finish-update updates the plugin, unless -no-route, confirms the
-// update for now and adds to the old copy's log; without an update to
-// finish it fails.
-func TestFinishUpdate(t *testing.T) {
-	t.Parallel()
-
-	for _, noRoute := range []bool{false, true} {
-		dir := t.TempDir()
-		logs := t.TempDir()
-		writeFiles(t, logs, map[string]string{logfile.Name: "the old copy's log\n"})
-
-		err := update.WriteJournal(dir, &update.Journal{
-			From: "v1.0.0", To: version, State: update.Pending,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		args := []string{"-finish-update"}
-		if noRoute {
-			args = append(args, "-no-route")
-		}
-
-		plugins := 0
-		exe := filepath.Join(dir, "SkyDemonConnect.exe")
-
-		// The plugin is updated once the update is confirmed, so that a
-		// slow one can't make the old copy give up.
-		plugin := func(*log.Logger) {
-			plugins++
-
-			j, err := update.ReadJournal(dir)
-			if err != nil || j.State != update.Provisional {
-				t.Errorf("plugin before the confirmation: %+v %v", j, err)
-			}
-		}
-
-		code := finishUpdate(flags(t, args...), exe, plugin, logs)
-
-		j, err := update.ReadJournal(dir)
-		if code != 0 || err != nil || j.State != update.Provisional || j.Told ||
-			plugins != map[bool]int{false: 1, true: 0}[noRoute] {
-			t.Errorf("no-route %v: code %d, journal %+v %v, plugins %d", noRoute, code, j, err,
-				plugins)
-		}
-
-		text := testutil.ReadFile(t, logs, logfile.Name)
-		if !strings.HasPrefix(text, "the old copy's log\n") ||
-			!strings.Contains(text, "MSFS starts it next time") {
-			t.Errorf("log %q", text)
-		}
-
-		code = finishUpdate(flags(t, args...), exe, func(*log.Logger) { plugins++ }, logs)
-		if code != exitError {
-			t.Errorf("finished twice: %d", code)
-		}
-	}
-
-	// An update to another version isn't this one's to finish.
-	dir := t.TempDir()
-
-	err := update.WriteJournal(
-		dir,
-		&update.Journal{From: "v1.0.0", To: "v9.9.9", State: update.Pending},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	plugins := 0
-	exe := filepath.Join(dir, "SkyDemonConnect.exe")
-
-	code := finishUpdate(flags(t, "-finish-update"), exe, func(*log.Logger) { plugins++ }, dir)
-
-	j, err := update.ReadJournal(dir)
-	if code != exitError || plugins != 0 || err != nil || j.State != update.Pending {
-		t.Errorf("another's: code %d, plugins %d, journal %+v %v", code, plugins, j, err)
-	}
 }
 
 // testKey signs appSource's SHA256SUMS: never the app's key.
@@ -960,31 +894,10 @@ func (s *appSource) Fetch(_ context.Context, a update.Asset, _ int64) ([]byte, e
 	return s.sums, nil
 }
 
-// updatesWindow is the settings window of a's settings and a.
-func updatesWindow(a *appUpdate) *testSettings {
-	return &testSettings{
-		liveSettings: a.settings, window: &settingsWindow{s: a.settings, updates: a},
-	}
-}
-
-// channel is the channel the updater would use, Off if unavailable.
-func (a *appUpdate) channel() update.Channel {
-	ch, _ := a.readChannel()
-
-	return ch
-}
-
-// channelField is the Channel field of a's settings window.
-func channelField(t *testing.T, a *appUpdate) win.FormField {
-	t.Helper()
-
-	return updatesWindow(a).field(t, labelChannel)
-}
-
 // notDueWithoutOwner checks that the update a, due, isn't while this
 // copy can't tell when it started, which is logged once, out: the tray
 // would quit and start again each minute.
-func notDueWithoutOwner(t *testing.T, a *appUpdate, out *testutil.Buffer) {
+func notDueWithoutOwner(t *testing.T, a *Updates, out *testutil.Buffer) {
 	t.Helper()
 
 	owner := a.owner
@@ -994,7 +907,7 @@ func notDueWithoutOwner(t *testing.T, a *appUpdate, out *testutil.Buffer) {
 	defer func() { a.owner = owner }()
 
 	for range 2 {
-		if a.due() || a.installing.Load() {
+		if a.Due() || a.installing.Load() {
 			t.Error("due without the owner")
 		}
 	}
@@ -1004,13 +917,18 @@ func notDueWithoutOwner(t *testing.T, a *appUpdate, out *testutil.Buffer) {
 	}
 }
 
-// errNoStart is a process start that can't be told.
-var errNoStart = errors.New("when this process started: access denied")
+// errNoStart is a process start that can't be told; errOtherCopy the
+// single-instance mutex, which another copy took meanwhile, and
+// errNoMutex one that can't be taken.
+var (
+	errNoStart   = errors.New("when this process started: access denied")
+	errOtherCopy = errors.New("another copy started meanwhile")
+	errNoMutex   = errors.New("no mutex")
+)
 
-// The settings window chooses the channel, saved in the settings, and
-// checks at once; with an update ready, it is due once MSFS isn't
-// running, no flight is live, MSFS didn't start this copy, and it can
-// tell when it started.
+// With an update ready, of the channel now, which the checks take as it
+// changes, it is due once MSFS isn't running, no flight is live, MSFS
+// didn't start this copy, and it can tell when it started.
 func TestUpdatesChannel(t *testing.T) {
 	t.Parallel()
 
@@ -1022,48 +940,30 @@ func TestUpdatesChannel(t *testing.T) {
 
 		a.running = func() bool { return running }
 		a.connected = func() bool { return connected }
+		channel := useChannel(a)
 		a.u = a.updater(newAppSource(t))
 
-		f := channelField(t, a)
-		if f.Off != "" || f.Chosen != 0 ||
-			!slices.Equal(f.Choices, []string{"Releases", "Unstable", "Off"}) {
-			t.Fatalf("channel %+v", f)
-		}
-
-		if cmd := a.checkUpdates(); cmd.Off != "" {
+		if cmd := a.CheckUpdates(); cmd.Off != "" {
 			t.Errorf("check off: %q", cmd.Off)
 		}
 
-		a.run()
+		a.Run()
 		defer a.stopChecks()
 
-		w := updatesWindow(a)
-
-		if msg := w.set(t, map[string]string{labelChannel: "1"}); msg !=
-			"Saved: updates: Unstable, checking now." || a.channel() != update.Unstable {
-			t.Errorf("unstable: %q", msg)
-		}
-
+		channel.set(update.Unstable)
+		a.CheckNow()
 		synctest.Wait()
 
-		if a.due() {
+		if a.Due() {
 			t.Error("due without an update")
 		}
 
-		msg := w.set(t, map[string]string{labelChannel: "0"})
-
+		channel.set(update.Releases)
+		a.CheckNow()
 		synctest.Wait()
 
-		if a.channel() != update.Releases || msg != "Saved: updates: Releases, checking now." ||
-			!strings.Contains(a.notice(), "v1.1.0 is downloaded") {
-			t.Errorf("releases: %q\n%s", msg, out)
-		}
-
-		// Releases is the default, so choosing it takes the line out of
-		// the settings.
-		values, _, err := readSettings(a.settings.dir)
-		if _, ok := values["updates"]; ok || err != nil {
-			t.Errorf("settings %v %v", values, err)
+		if !strings.Contains(a.notice(), "v1.1.0 is downloaded") {
+			t.Errorf("releases\n%s", out)
 		}
 
 		for _, tc := range []struct {
@@ -1074,21 +974,18 @@ func TestUpdatesChannel(t *testing.T) {
 			{false, false, true, false},
 			{false, false, false, true},
 		} {
-			running, connected, a.c.auto = tc.running, tc.connected, tc.auto
+			running, connected, a.auto = tc.running, tc.connected, tc.auto
 
-			if got := a.due(); got != tc.want || a.installing.Load() != tc.want {
+			if got := a.Due(); got != tc.want || a.installing.Load() != tc.want {
 				t.Errorf("%+v: due %v", tc, got)
 			}
 		}
 
 		notDueWithoutOwner(t, a, out)
 
-		if msg := w.set(t, map[string]string{labelChannel: "2"}); msg !=
-			"Saved: updates off, staying at v1.0.0." || a.channel() != update.Off {
-			t.Errorf("off: %q", msg)
-		}
+		channel.set(update.Off)
 
-		if cmd := a.checkUpdates(); cmd.Off != updatesOffOff || channelField(t, a).Chosen != 2 {
+		if cmd := a.CheckUpdates(); cmd.Off != updatesOffOff || a.Due() {
 			t.Errorf("check off %q", cmd.Off)
 		}
 	})
@@ -1103,65 +1000,24 @@ func TestFinishSettingsUnreadable(t *testing.T) {
 		dir, _ := oldApp(t)
 		s := &starts{act: confirmAndEnd, dir: dir}
 		a, _ := testUpdate(t, dir, s, "-auto")
+		channel := useChannel(a)
 		stagedUpdate(t, a)
-		updatesWindow(a).set(t, map[string]string{labelChannel: "2"})
+		channel.set(update.Off)
 
 		if a.u.Staged() != nil {
 			t.Fatal("update still due with updates off")
 		}
 
-		// A folder in the file's place fails a read on every OS.
-		path := filepath.Join(a.settings.dir, settingsfile.Name)
+		channel.unread.Store(true)
 
-		err := os.Rename(path, path+".backup")
-		if err == nil {
-			err = os.Mkdir(path, 0o700)
-		}
-
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if a.finish(func() {}, reopenTo(a)) || len(s.args) != 0 {
+		if a.Finish(func() {}, reopenTo(a)) || len(s.args) != 0 {
 			t.Errorf("installed with unreadable settings: %v", s.args)
 		}
+
+		if cmd := a.CheckUpdates(); cmd.Off != SettingsOffText {
+			t.Errorf("check off %q", cmd.Off)
+		}
 	})
-}
-
-// Checks resume when the file can be read again. An explicit -updates
-// takes precedence even while the file can't be read.
-func TestChannelSettingsUnreadable(t *testing.T) {
-	t.Parallel()
-
-	a, _ := testUpdate(t, t.TempDir(), &starts{})
-	a.u = a.updater(newAppSource(t))
-	explicit, _ := testUpdate(t, t.TempDir(), &starts{}, "-updates=unstable")
-	explicit.settings.dir = a.settings.dir
-
-	writeFiles(t, a.settings.dir, map[string]string{
-		settingsfile.Name: strings.Repeat("#", maxSettingsFile+1),
-	})
-
-	if a.channel() != update.Off || explicit.channel() != update.Unstable {
-		t.Error("unreadable settings should only disable the implicit channel")
-	}
-
-	f := channelField(t, a)
-	if f.Off != settingsOffText || a.checkUpdates().Off != settingsOffText {
-		t.Errorf("unreadable settings: channel %+v, check %q", f, a.checkUpdates().Off)
-	}
-
-	writeFiles(t, a.settings.dir, map[string]string{settingsfile.Name: "x\x01\x02y\r\n"})
-
-	if _, ok := a.readChannel(); ok {
-		t.Error("used a channel from garbled settings")
-	}
-
-	writeFiles(t, a.settings.dir, map[string]string{settingsfile.Name: "updates=unstable\n"})
-
-	if a.channel() != update.Unstable {
-		t.Error("channel didn't recover")
-	}
 }
 
 // Check for updates now checks at once.
@@ -1172,10 +1028,10 @@ func TestCheckUpdates(t *testing.T) {
 		a, _ := testUpdate(t, t.TempDir(), &starts{})
 		a.u = a.updater(newAppSource(t))
 
-		a.run()
+		a.Run()
 		defer a.stopChecks()
 
-		cmd := a.checkUpdates()
+		cmd := a.CheckUpdates()
 		if cmd.Off != "" || cmd.Run() != checkingText {
 			t.Errorf("check %+v", cmd)
 		}
@@ -1201,80 +1057,59 @@ func TestDownloadedNotice(t *testing.T) {
 			a.running = func() bool { return running }
 			a.u = a.updater(newAppSource(t))
 
-			a.run()
+			a.Run()
 			defer a.stopChecks()
 
 			synctest.Wait()
 
-			n := a.next()
+			n := a.Next()
 
 			switch {
 			case !running && n != nil:
 				t.Errorf("not running: %+v", n)
-			case running && (n == nil || !n.efbOnly || n.reply || n.stale == nil || n.stale() ||
-				n.text != "SkyDemonConnect v1.1.0 is downloaded: it installs once MSFS is closed."):
+			case running && (n == nil || !n.EFBOnly || n.Reply || n.Stale == nil || n.Stale() ||
+				n.Text != "SkyDemonConnect v1.1.0 is downloaded: it installs once MSFS is closed."):
 				t.Errorf("running: %+v", n)
 			}
 
-			if n := a.next(); n != nil {
+			if n := a.Next(); n != nil {
 				t.Errorf("running %v, told twice: %+v", running, n)
 			}
 
-			a.checkUpdates().Run()
+			a.CheckUpdates().Run()
 			synctest.Wait()
 
-			if n := a.next(); n == nil || !n.reply || !strings.Contains(n.text, "is downloaded") ||
-				a.next() != nil {
+			if n := a.Next(); n == nil || !n.Reply || !strings.Contains(n.Text, "is downloaded") ||
+				a.Next() != nil {
 				t.Errorf("running %v, asked: %+v", running, n)
 			}
 		})
 	}
 }
 
-// The channel and Check for updates now say why they can't be used: a
-// development build, no exe path, a renamed exe, -updates given.
+// Check for updates now says why it can't be used: a development build,
+// no exe path, a renamed exe.
 func TestUpdatesOff(t *testing.T) {
 	t.Parallel()
 
 	a, _ := testUpdate(t, t.TempDir(), &starts{})
-	if off := channelField(t, a).Off; off != devBuildText || a.checkUpdates().Off != devBuildText {
+	if off := a.CheckOff(); off != devBuildText || a.CheckUpdates().Off != devBuildText {
 		t.Errorf("dev build: %q", off)
 	}
 
-	a, _ = testUpdate(t, t.TempDir(), &starts{}, "-updates=unstable")
-	a.u = a.updater(newAppSource(t))
-
-	if f := channelField(t, a); f.Off != "-updates given at start" || f.Chosen != 1 ||
-		a.checkUpdates().Off != "" || a.channel() != update.Unstable {
-		t.Errorf("given: %+v", f)
-	}
-
-	// Without a folder for the settings, checking works all the same.
 	l := testutil.Log(t)
-	c := flags(t)
-	a = newAppUpdate(c, filepath.Join(t.TempDir(), "SkyDemonConnect.exe"),
-		newLiveSettings(c, "", l), nil, l)
-	a.self = "v1.0.0"
-	a.u = a.updater(newAppSource(t))
+	a = New(&Config{Log: l, Version: "dev", Exe: "SkyDemonConnect.exe"})
 
-	if off := channelField(t, a).Off; off != noFolderText || a.checkUpdates().Off != "" {
-		t.Errorf("no folder: %q", off)
-	}
-
-	a = newAppUpdate(c, "SkyDemonConnect.exe", newLiveSettings(c, "", l), nil, l)
-
-	if off := a.off(nil); off != noExeText || a.due() || a.finish(nil, nil) {
+	if off := a.CheckOff(); off != noExeText || a.Due() || a.Finish(nil, nil) {
 		t.Errorf("no exe: %q", off)
 	}
 
 	// A renamed exe would start itself again after the swap: the zip
 	// installs SkyDemonConnect.exe. In any case, the name is the same.
 	renamed := filepath.Join(t.TempDir(), "SDC.exe")
-	a = newAppUpdate(c, renamed, newLiveSettings(c, "", l), nil, l)
-	a.unusable = updaterOff(renamed, "v1.0.0")
-	a.u = nil
+	a = New(&Config{Log: l, Version: "v1.0.0", Exe: renamed})
 
-	if off := a.checkUpdates().Off; off != renamedText || a.due() || a.finish(nil, nil) {
+	if off := a.CheckUpdates().Off; off != renamedText || a.Due() || a.Finish(nil, nil) {
 		t.Errorf("renamed: %q", off)
 	}
 
@@ -1283,19 +1118,68 @@ func TestUpdatesOff(t *testing.T) {
 	}
 
 	// A development build says so, renamed or not.
-	a = newAppUpdate(c, renamed, newLiveSettings(c, "", l), nil, l)
-	if off := a.checkUpdates().Off; off != devBuildText {
+	a = New(&Config{Log: l, Version: "dev", Exe: renamed})
+	if off := a.CheckUpdates().Off; off != devBuildText {
 		t.Errorf("renamed development build: %q", off)
 	}
 }
 
+// Updates turned off for this run, e.g. as others may change the exe's
+// folder, drop a working updater before Run: nothing is checked or
+// installed, not even after the tray quit for an update, and no journal
+// is written.
+func TestTurnOff(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		testutil.WriteFiles(t, dir, map[string]string{"SkyDemonConnect.exe": "old exe"})
+
+		s := &starts{act: confirmAndEnd, dir: dir}
+		a, out := testUpdate(t, dir, s)
+		a.u = a.updater(newAppSource(t))
+
+		if off := a.CheckOff(); off != "" {
+			t.Fatalf("off before: %q", off)
+		}
+
+		const why = "others may change its folder"
+
+		a.TurnOff(why)
+		a.Run()
+		a.CheckNow()
+		a.CheckUpdates().Run()
+
+		synctest.Wait()
+
+		a.Started()
+		a.QuitForUpdate()
+
+		if a.u != nil || a.CheckOff() != why || a.CheckUpdates().Off != why || a.Due() ||
+			a.Next() != nil {
+			t.Errorf("updater kept %v, off %q, check off %q", a.u != nil, a.CheckOff(),
+				a.CheckUpdates().Off)
+		}
+
+		if a.Finish(func() {}, reopenTo(a)) {
+			t.Error("finished an update")
+		}
+
+		_, err := update.ReadJournal(dir)
+		if err == nil || len(s.args) != 0 ||
+			testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "old exe" {
+			t.Errorf("journal: %v, started %q\n%s", err, s.args, out)
+		}
+	})
+}
+
 // stagedUpdate is a with v1.1.0 of newAppSource ready to install, its
 // checks stopped.
-func stagedUpdate(t *testing.T, a *appUpdate) {
+func stagedUpdate(t *testing.T, a *Updates) {
 	t.Helper()
 
 	a.u = a.updater(newAppSource(t))
-	a.run()
+	a.Run()
 	a.u.CheckNow()
 
 	synctest.Wait()
@@ -1333,7 +1217,7 @@ func TestFinish(t *testing.T) {
 			a.ended.Store(tc.ended)
 
 			closed := false
-			got := a.finish(func() { closed = true }, reopenTo(a))
+			got := a.Finish(func() { closed = true }, reopenTo(a))
 
 			if got != tc.want || closed != tc.want || (len(s.args) == 1) != tc.want ||
 				(testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new") != tc.want {
@@ -1343,7 +1227,7 @@ func TestFinish(t *testing.T) {
 	}
 }
 
-// Checks that don't end within checksWait keep the update from being
+// Checks that don't end within Waits.Checks keep the update from being
 // installed: a copy MSFS started leaves it for later, one started by hand
 // starts again.
 func TestFinishChecksStuck(t *testing.T) {
@@ -1370,13 +1254,72 @@ func TestFinishChecksStuck(t *testing.T) {
 			a.work.Go(func() { <-stuck })
 
 			start := time.Now()
-			got := a.finish(func() {}, reopenTo(a))
+			got := a.Finish(func() {}, reopenTo(a))
 
-			if got == auto || time.Since(start) != checksWait ||
+			// The log tells why nothing was installed.
+			why := "update: the update's checks didn't stop; starting again"
+			if auto {
+				why = "update: the update's checks didn't stop, so v1.1.0 is installed later"
+			}
+
+			if got == auto || time.Since(start) != a.waits.Checks ||
 				testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new" ||
-				!strings.Contains(out.String(), "gave up waiting for the update's checks") {
+				!strings.Contains(out.String(), "gave up waiting for the update's checks") ||
+				!strings.Contains(out.String(), why) {
 				t.Errorf("auto %v: finished %v after %v, started %q\n%s", auto, got,
 					time.Since(start), s.args, out)
+			}
+		})
+	}
+}
+
+// An end that installs nothing only tells the checks to stop, without
+// waiting for them: a copy started by hand whose tray didn't quit for an
+// update, one MSFS started without an update ready, and any as Windows
+// ends the session, where the wait would take Windows' time.
+func TestFinishNoWait(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name              string
+		args              []string
+		staged            bool
+		installing, ended bool
+	}{
+		{"by hand", nil, true, false, false},
+		{"by MSFS, none ready", []string{"-auto"}, false, false, false},
+		{"session ends, by hand", nil, true, true, true},
+		{"session ends, by MSFS", []string{"-auto"}, true, false, true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			dir, _ := oldApp(t)
+			s := &starts{act: confirmAndEnd, dir: dir}
+			a, out := testUpdate(t, dir, s, tc.args...)
+
+			if tc.staged {
+				stagedUpdate(t, a)
+			} else {
+				a.u = a.updater(newAppSource(t))
+			}
+
+			a.installing.Store(tc.installing)
+
+			if tc.ended {
+				a.EndSession()
+			}
+
+			stuck := make(chan struct{})
+			defer close(stuck)
+
+			a.work.Go(func() { <-stuck })
+
+			start := time.Now()
+			got := a.Finish(func() {}, reopenTo(a))
+
+			if got || time.Since(start) != 0 || len(s.args) != 0 || a.context().Err() == nil ||
+				strings.Contains(out.String(), "gave up waiting") {
+				t.Errorf("%s: finished %v after %v, checks told %v, started %q\n%s", tc.name, got,
+					time.Since(start), a.context().Err() != nil, s.args, out)
 			}
 		})
 	}
@@ -1408,7 +1351,7 @@ func TestFinishWaitsForMSFS(t *testing.T) {
 			a.running = func() bool { return !tc.closes || time.Since(start) < msfsExitWait/2 }
 			a.msfsClosed = func() bool { return tc.closed }
 
-			got := a.finish(func() {}, reopenTo(a))
+			got := a.Finish(func() {}, reopenTo(a))
 
 			if got != tc.closes || (len(s.args) == 1) != tc.closes || time.Since(start) != tc.wait {
 				t.Errorf("%+v: finished %v after %v, started %q\n%s", tc, got, time.Since(start),
@@ -1420,23 +1363,6 @@ func TestFinishWaitsForMSFS(t *testing.T) {
 				t.Errorf("%+v: log\n%s", tc, out)
 			}
 		})
-	}
-}
-
-// The end of a copy MSFS started fits in what a copy MSFS starts again
-// waits for it: the routes' wait for MSFS and the plugin's install, or,
-// where MSFS didn't close in time, which installs nothing, that wait and
-// the update's own, each with the update's checks and a moment to close.
-func TestEndWithinInstanceWait(t *testing.T) {
-	t.Parallel()
-
-	for _, end := range []time.Duration{
-		routesWait + checksWait + time.Second,
-		msfsExitWait + checksWait + msfsExitWait + time.Second,
-	} {
-		if end > instanceWait {
-			t.Errorf("an end of %v, but instanceWait is %v", end, instanceWait)
-		}
 	}
 }
 
@@ -1456,14 +1382,14 @@ func TestFinishSessionEndsInWait(t *testing.T) {
 		start := time.Now()
 		a.running = func() bool {
 			if time.Since(start) >= time.Second {
-				a.endSession()
+				a.EndSession()
 			}
 
 			return time.Since(start) < 2*time.Second
 		}
 		a.msfsClosed = func() bool { return true }
 
-		got := a.finish(func() {}, reopenTo(a))
+		got := a.Finish(func() {}, reopenTo(a))
 
 		if got || len(s.args) != 0 || time.Since(start) >= 2*time.Second ||
 			testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new" {
@@ -1483,7 +1409,7 @@ func TestFinishSessionEndsInWait(t *testing.T) {
 		a.msfsClosed = func() bool { return true }
 		a.msfsGone = func() bool { return true }
 
-		if got := a.finish(func() {}, reopenTo(a)); got || time.Since(start) != 0 {
+		if got := a.Finish(func() {}, reopenTo(a)); got || time.Since(start) != 0 {
 			t.Errorf("waited again: finished %v after %v\n%s", got, time.Since(start), out)
 		}
 	})
@@ -1498,13 +1424,13 @@ func TestFinishSessionEndsInWait(t *testing.T) {
 		stagedUpdate(t, a)
 
 		a.running = func() bool {
-			a.endSession()
+			a.EndSession()
 
 			return false
 		}
 		a.msfsClosed = func() bool { return true }
 
-		got := a.finish(func() {}, reopenTo(a))
+		got := a.Finish(func() {}, reopenTo(a))
 		if got || len(s.args) != 0 || testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new" {
 			t.Errorf("gone as it ended: finished %v, started %q\n%s", got, s.args, out)
 		}
@@ -1520,49 +1446,21 @@ func TestUpdatesNotWritable(t *testing.T) {
 		// A file, which can't hold the update's folder, as a folder that
 		// is read-only.
 		dir := filepath.Join(t.TempDir(), "file")
-		writeFiles(t, filepath.Dir(dir), map[string]string{"file": "x"})
+		testutil.WriteFiles(t, filepath.Dir(dir), map[string]string{"file": "x"})
 
 		a, out := testUpdate(t, dir, &starts{})
 		a.u = a.updater(newAppSource(t))
-		a.run()
+		a.Run()
 
 		synctest.Wait()
 
-		if off := a.off(nil); off != notWritableText || a.checkUpdates().Off != notWritableText ||
+		if off := a.CheckOff(); off != notWritableText || a.CheckUpdates().Off != notWritableText ||
 			!strings.HasPrefix(a.notice(), "Updates can't be installed") {
 			t.Errorf("off %q\n%s", off, out)
 		}
 
 		a.stopChecks()
 	})
-}
-
-// -updates given goes before the settings', which the window can't
-// change then.
-func TestUpdatesGiven(t *testing.T) {
-	t.Parallel()
-
-	a, _ := testUpdate(t, t.TempDir(), &starts{}, "-updates=unstable")
-
-	err := a.settings.save(settingsfile.Setting{Name: "updates", Value: "off"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if a.channel() != update.Unstable {
-		t.Errorf("channel %v", a.channel())
-	}
-
-	plain, _ := testUpdate(t, t.TempDir(), &starts{})
-
-	err = plain.settings.save(settingsfile.Setting{Name: "updates", Value: "off"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if plain.channel() != update.Off {
-		t.Errorf("settings' channel %v", plain.channel())
-	}
 }
 
 // The cleanup of the update before stops once an update is installed:
@@ -1576,7 +1474,7 @@ func TestCleanupStops(t *testing.T) {
 			From: "v0.9.0", To: "v1.0.0", State: update.Confirmed, Replaced: []string{"a.exe"},
 		}
 
-		writeFiles(t, dir, map[string]string{"a.exe.old/held": "x"})
+		testutil.WriteFiles(t, dir, map[string]string{"a.exe.old/held": "x"})
 
 		err := update.WriteJournal(dir, j)
 		if err != nil {
@@ -1584,7 +1482,7 @@ func TestCleanupStops(t *testing.T) {
 		}
 
 		a, out := testUpdate(t, dir, &starts{})
-		a.started()
+		a.Started()
 
 		time.Sleep(update.CleanupEvery)
 
@@ -1664,7 +1562,7 @@ func TestFinishNoneAfterAll(t *testing.T) {
 			a.installing.Store(true)
 
 			closed := false
-			got := a.finish(func() { closed = true }, reopenTo(a))
+			got := a.Finish(func() { closed = true }, reopenTo(a))
 
 			if !got || !closed || len(s.args) != 1 ||
 				!slices.Equal(s.args[0], []string{"-name", "again"}) ||
@@ -1728,7 +1626,7 @@ func TestStopChecksWaits(t *testing.T) {
 			Told: true,
 		}
 
-		writeFiles(t, dir, map[string]string{"a.exe.old/held": "x"})
+		testutil.WriteFiles(t, dir, map[string]string{"a.exe.old/held": "x"})
 
 		err := update.WriteJournal(dir, j)
 		if err != nil {
@@ -1738,8 +1636,8 @@ func TestStopChecksWaits(t *testing.T) {
 		src := &slowSource{Source: newAppSource(t)}
 		a, out := testUpdate(t, dir, &starts{})
 		a.u = a.updater(src)
-		a.started()
-		a.run()
+		a.Started()
+		a.Run()
 		a.u.CheckNow()
 
 		synctest.Wait()
@@ -1766,11 +1664,12 @@ func TestStopChecksWaits(t *testing.T) {
 // process's folder.
 func TestRecoverAtStartNoPath(t *testing.T) {
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{update.JournalName: "{"})
+	testutil.WriteFiles(t, dir, map[string]string{update.JournalName: "{"})
 	t.Chdir(dir)
 
 	for _, exe := range []string{"", "SkyDemonConnect.exe"} {
-		if note, next := recoverAtStart(exe, testutil.Log(t)); note != "" || next != goOn {
+		if note, next := Recover(exe, "v1.0.0", nil, testutil.Log(t)); note != "" ||
+			next != GoOn {
 			t.Errorf("%q: %q %v", exe, note, next)
 		}
 	}
@@ -1799,7 +1698,7 @@ func TestRecoverHandsOver(t *testing.T) {
 	l, out := testutil.Logger()
 
 	note, next := recoverJournal(dir, "v1.1.0", nil, l)
-	if note != "" || next != handBack ||
+	if note != "" || next != HandBack ||
 		testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "old exe" {
 		t.Fatalf("%q %v\n%s", note, next, out)
 	}
@@ -1813,7 +1712,7 @@ func TestRecoverHandsOver(t *testing.T) {
 
 	release := func() { order = append(order, "release") }
 
-	if handOver(exe, []string{"-auto"}, s.start, release, l) != nil ||
+	if HandOver(exe, []string{"-auto"}, s.start, release, l) != nil ||
 		!slices.Equal(order, []string{"release", "start"}) ||
 		!slices.Equal(s.args[0], []string{"-auto"}) {
 		t.Errorf("order %q, args %q", order, s.args)
@@ -1835,12 +1734,12 @@ func TestRecoverHandsOver(t *testing.T) {
 	}
 
 	_, next = recoverJournal(dir, "v1.0.0", nil, l)
-	if next != goOn {
+	if next != GoOn {
 		t.Error("the old version hands over to itself")
 	}
 
-	failing := func(string, []string) (update.Child, error) { return nil, errSim }
-	if handOver(exe, nil, failing, func() {}, l) == nil {
+	failing := func(string, []string) (update.Child, error) { return nil, errNoStart }
+	if HandOver(exe, nil, failing, func() {}, l) == nil {
 		t.Error("handed over without a start")
 	}
 }
@@ -1855,7 +1754,7 @@ func TestStartedCleansConfirmedOnly(t *testing.T) {
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{"SkyDemonConnect.exe.old": "old"})
+			testutil.WriteFiles(t, dir, map[string]string{"SkyDemonConnect.exe.old": "old"})
 
 			err := update.WriteJournal(dir, &update.Journal{
 				From: "v0.9.0", To: "v1.0.0", State: state, Told: true,
@@ -1866,7 +1765,7 @@ func TestStartedCleansConfirmedOnly(t *testing.T) {
 			}
 
 			a, _ := testUpdate(t, dir, &starts{})
-			a.started()
+			a.Started()
 
 			synctest.Wait()
 
@@ -1939,7 +1838,7 @@ func (c *confirmingKill) Kill() error {
 func TestInstallNoRetake(t *testing.T) {
 	t.Parallel()
 
-	for _, held := range []error{errOtherCopy, errSim} {
+	for _, held := range []error{errOtherCopy, errNoMutex} {
 		synctest.Test(t, func(t *testing.T) {
 			dir, staged := oldApp(t)
 			s := &starts{dir: dir, act: func(_ string, _ []string, c *fakeChild) { close(c.done) }}
@@ -2014,7 +1913,7 @@ func TestRecoverExeHeld(t *testing.T) {
 	heldFile(t, dir, "SkyDemonConnect.exe")
 
 	note, next := recoverJournal(dir, "v1.1.0", nil, testutil.Log(t))
-	if next != goOn || note != fmt.Sprintf(heldText, "v1.1.0") || !update.Unfinished(dir) {
+	if next != GoOn || note != fmt.Sprintf(heldText, "v1.1.0") || !update.Unfinished(dir) {
 		t.Errorf("%q %v", note, next)
 	}
 }
@@ -2031,7 +1930,7 @@ func TestInstallGiveWay(t *testing.T) {
 	alive := func(o update.Owner) bool { return o == installer }
 
 	var (
-		next atStart
+		next AtStart
 		out  *testutil.Buffer
 	)
 
@@ -2049,54 +1948,10 @@ func TestInstallGiveWay(t *testing.T) {
 	a.install(staged, true, logs(a, nil))
 
 	j, err := update.ReadJournal(dir)
-	if next != giveWay || err != nil || j.State != update.Confirmed ||
+	if next != GiveWay || err != nil || j.State != update.Confirmed ||
 		testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "new exe" ||
 		!strings.Contains(out.String(), "process 4242 installs v1.1.0 right now") {
 		t.Errorf("next %v, journal %+v %v\n%s\n%s", next, j, err, installed, out)
-	}
-}
-
-// -finish-update adds to the log the journal names, the installer's own
-// as the main log was busy, if it is one of the logs; else to the main
-// log.
-func TestFinishUpdateLog(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name, log, want string
-	}{
-		{"own", "SkyDemonConnect.123.log", "SkyDemonConnect.123.log"},
-		{"main", logfile.Name, logfile.Name},
-		{"not a log", "notes.txt", logfile.Name},
-		{"none", "", logfile.Name},
-	} {
-		dir, logs := t.TempDir(), t.TempDir()
-		writeFiles(t, logs, map[string]string{
-			"SkyDemonConnect.123.log": "own\n", logfile.Name: "main\n", "notes.txt": "mine\n",
-		})
-
-		path := ""
-		if tc.log != "" {
-			path = filepath.Join(logs, tc.log)
-		}
-
-		err := update.WriteJournal(dir, &update.Journal{
-			From: "v1.0.0", To: version, State: update.Pending, Log: path,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		code := finishUpdate(flags(t, "-finish-update", "-no-route"),
-			filepath.Join(dir, "SkyDemonConnect.exe"), func(*log.Logger) {}, logs)
-
-		got := testutil.ReadFile(t, logs, tc.want)
-		notes := testutil.ReadFile(t, logs, "notes.txt")
-
-		if code != 0 || !strings.Contains(got, "MSFS starts it next time") ||
-			!strings.HasSuffix(got, " bye\n") || notes != "mine\n" {
-			t.Errorf("%s: code %d, %s: %q", tc.name, code, tc.want, got)
-		}
 	}
 }
 
@@ -2187,16 +2042,16 @@ func TestEndedCleanly(t *testing.T) {
 	dir := t.TempDir()
 
 	err := update.WriteJournal(dir, &update.Journal{
-		From: "v1.0.0", To: version, State: update.Provisional, Starts: 2,
+		From: "v1.0.0", To: "v1.1.0", State: update.Provisional, Starts: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	l, out := testutil.Logger()
-	endedCleanly(filepath.Join(dir, "SkyDemonConnect.exe"), l)
-	endedCleanly("SkyDemonConnect.exe", l)
-	endedCleanly(filepath.Join(t.TempDir(), "SkyDemonConnect.exe"), l)
+	EndedCleanly(filepath.Join(dir, "SkyDemonConnect.exe"), "v1.1.0", l)
+	EndedCleanly("SkyDemonConnect.exe", "v1.1.0", l)
+	EndedCleanly(filepath.Join(t.TempDir(), "SkyDemonConnect.exe"), "v1.1.0", l)
 
 	j, err := update.ReadJournal(dir)
 	if err != nil || j.Starts != 1 || strings.Count(out.String(), "doesn't count") != 1 {
@@ -2212,7 +2067,7 @@ func TestLogOfCrashed(t *testing.T) {
 
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, logfile.Name)
-	writeFiles(t, dir, map[string]string{logfile.Crash: "panic: boom\n"})
+	testutil.WriteFiles(t, dir, map[string]string{logfile.Crash: "panic: boom\n"})
 
 	j := &update.Journal{Starts: 4, At: time.Now()}
 	if got := logOf(j, logPath); got != logfile.Crash {
@@ -2262,9 +2117,9 @@ func TestRecoverJournalTellsStarts(t *testing.T) {
 }
 
 // notice is the text of next, "" for nothing.
-func (a *appUpdate) notice() string {
-	if n := a.next(); n != nil {
-		return n.text
+func (a *Updates) notice() string {
+	if n := a.Next(); n != nil {
+		return n.Text
 	}
 
 	return ""

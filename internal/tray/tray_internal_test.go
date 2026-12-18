@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
@@ -781,17 +782,19 @@ func TestSavedBalloon(t *testing.T) {
 
 	var (
 		shown int
-		saved atomic.Pointer[Balloon]
+		saved atomic.Pointer[balloon.Balloon]
 	)
 
-	trayIcon.opts.Balloons = []func() *Balloon{func() *Balloon { return saved.Swap(nil) }}
+	trayIcon.opts.Balloons = []func() *balloon.Balloon{
+		func() *balloon.Balloon { return saved.Swap(nil) },
+	}
 
 	trayIcon.refresh()
 	shell.take()
 
 	// savedWith is the file saved, whose click calls show.
-	savedWith := func(show func() error) *Balloon {
-		return &Balloon{
+	savedWith := func(show func() error) *balloon.Balloon {
+		return &balloon.Balloon{
 			Title: "SkyDemon aircraft created",
 			Text:  "Saved D-EXXX.aircraft.",
 			Show:  show,
@@ -1609,14 +1612,16 @@ func TestBalloonsWait(t *testing.T) {
 	shell := &fakeShell{}
 	trayIcon, logs := shellTray(t, shell)
 
-	var problem atomic.Pointer[Balloon]
+	var problem atomic.Pointer[balloon.Balloon]
 
-	problem.Store(&Balloon{
+	problem.Store(&balloon.Balloon{
 		Title: RoutesProblemTitle, Text: "Another program uses port 49080.",
 		Warning: true, Show: nil,
 	})
 
-	trayIcon.opts.Balloons = []func() *Balloon{func() *Balloon { return problem.Swap(nil) }}
+	trayIcon.opts.Balloons = []func() *balloon.Balloon{
+		func() *balloon.Balloon { return problem.Swap(nil) },
+	}
 
 	trayIcon.refresh()
 	shell.take()
@@ -1661,19 +1666,24 @@ func TestTickOneBalloon(t *testing.T) {
 
 	// once returns a balloon of title the first time it is asked, nil
 	// after.
-	once := func(title string) func() *Balloon {
+	once := func(title string) func() *balloon.Balloon {
 		var told atomic.Bool
 
-		return func() *Balloon {
+		return func() *balloon.Balloon {
 			if told.Swap(true) {
 				return nil
 			}
 
-			return &Balloon{Title: title, Text: "Something to tell.", Warning: true, Show: nil}
+			return &balloon.Balloon{
+				Title:   title,
+				Text:    "Something to tell.",
+				Warning: true,
+				Show:    nil,
+			}
 		}
 	}
 
-	trayIcon.opts.Balloons = []func() *Balloon{once(WarningTitle), once(RoutesProblemTitle)}
+	trayIcon.opts.Balloons = []func() *balloon.Balloon{once(WarningTitle), once(RoutesProblemTitle)}
 
 	trayIcon.refresh()
 	shell.take()
@@ -1716,12 +1726,12 @@ func TestGreet(t *testing.T) {
 	} {
 		greeted, _ := shellTray(t, &fakeShell{})
 		greeted.opts.Auto = tc.auto
-		greeted.opts.Greeting = func() *Balloon {
+		greeted.opts.Greeting = func() *balloon.Balloon {
 			if tc.notice == "" {
 				return nil
 			}
 
-			return &Balloon{Title: UpdatesTitle, Text: tc.notice, Warning: false, Show: nil}
+			return &balloon.Balloon{Title: UpdatesTitle, Text: tc.notice, Warning: false, Show: nil}
 		}
 
 		greeted.refresh()
@@ -1867,7 +1877,7 @@ func TestUpdatesNotice(t *testing.T) {
 	trayIcon, _ := shellTray(t, shell)
 
 	notices := []string{"Updated to v1.1.0 (Releases).", ""}
-	trayIcon.opts.Balloons = []func() *Balloon{func() *Balloon {
+	trayIcon.opts.Balloons = []func() *balloon.Balloon{func() *balloon.Balloon {
 		n := notices[0]
 		notices = notices[1:]
 
@@ -1875,7 +1885,7 @@ func TestUpdatesNotice(t *testing.T) {
 			return nil
 		}
 
-		return &Balloon{Title: UpdatesTitle, Text: n, Warning: false, Show: nil}
+		return &balloon.Balloon{Title: UpdatesTitle, Text: n, Warning: false, Show: nil}
 	}}
 
 	trayIcon.refresh()

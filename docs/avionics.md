@@ -63,16 +63,54 @@ G1000 loads as it starts doesn't count as changed.
 
 When something goes wrong, the MFD says so once:
 
-| When                                                                                                                        | The MFD                                                                                                                                                                                     |
-| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the G1000 fails to load the route, e.g. as its flight plan isn't ready yet, or doesn't load it within a minute              | says so, and tries once more by itself once the G1000 is done with it: at once where the G1000 lets the load still running be cancelled, else after 3 minutes at most                       |
-| that fails too                                                                                                              | says to save the route in SkyDemon again, which tries anew, even unchanged; until then the EFB app offers [Send to avionics](#other-avionics) for it, which sends it as MSFS's own EFB does |
-| SkyDemonConnect doesn't answer, e.g. as it isn't running or can't listen, or answers with an error, three requests in a row | says so after a few seconds, or about 40 when they time out (it isn't answering: start it, and tick **Start with MSFS**), and again when it is back                                         |
-| SkyDemon routes are off in SkyDemonConnect's Settings                                                                       | says so (SkyDemon routes are off: tick them in its tray's Settings)                                                                                                                         |
-| SkyDemonConnect was started with `-no-route`                                                                                | says so (SkyDemon routes are off: it was started with -no-route, which turns them off whatever its Settings say)                                                                            |
-| SkyDemon's Routes folder isn't found or can't be read, or the route saved last can't be read                                | says why; the log names the folder or file. File on VATSIM and Plan in SimBrief say meanwhile that the route can't be read                                                                  |
-| an answer the plugin can't read, which takes a fault of SkyDemonConnect's                                                   | says "SkyDemonConnect's route can't be read", until one can be                                                                                                                              |
-| SkyDemon's own Routes folder isn't on this PC, e.g. when you plan on a tablet only                                          | says nothing; the EFB app says that there is no SkyDemon route on this PC yet, and the log names the folder. A folder given with `-routes` that is missing is said as above                 |
+- The G1000 fails to load the route, e.g. as its flight plan isn't ready
+  yet, or doesn't load it within a minute
+
+  The MFD says so, and tries once more by itself once the G1000 is done
+  with it: at once where the G1000 lets the load still running be
+  cancelled, else after 3 minutes at most.
+
+- That fails too
+
+  The MFD says to save the route in SkyDemon again, which tries anew, even
+  unchanged; until then the EFB app offers
+  [Send to avionics](#other-avionics) for it, which sends it as MSFS's own
+  EFB does.
+
+- SkyDemonConnect doesn't answer, e.g. as it isn't running or can't
+  listen, or answers with an error, three requests in a row
+
+  The MFD says so after a few seconds, or about 40 when they time out (it
+  isn't answering: start it, and tick **Start with MSFS**), and again when
+  it is back.
+
+- SkyDemon routes are off in SkyDemonConnect's Settings
+
+  The MFD says so (SkyDemon routes are off: tick them in its tray's
+  Settings).
+
+- SkyDemonConnect was started with `-no-route`
+
+  The MFD says so (SkyDemon routes are off: it was started with -no-route,
+  which turns them off whatever its Settings say).
+
+- SkyDemon's Routes folder isn't found or can't be read, or the route
+  saved last can't be read
+
+  The MFD says why; the log names the folder or file. File on VATSIM and
+  Plan in SimBrief say meanwhile that the route can't be read.
+
+- An answer the plugin can't read, which takes a fault of
+  SkyDemonConnect's
+
+  The MFD says "SkyDemonConnect's route can't be read", until one can be.
+
+- SkyDemon's own Routes folder isn't on this PC, e.g. when you plan on a
+  tablet only
+
+  The MFD says nothing; the EFB app says that there is no SkyDemon route
+  on this PC yet, and the log names the folder. A folder given with
+  `-routes` that is missing is said as above.
 
 ## The G3000
 
@@ -167,17 +205,54 @@ In this order:
    SKYDEMON**.
 6. Check the plan's points on the GTN's map.
 
-| What happens                                                                                  | What to do                                                                                                                                                                          |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the tray's `GTN: SKYDEMON … ready` line is gone                                               | if the files changed or were deleted, save the route again in SkyDemon, even unchanged                                                                                              |
-| SKYDEMON isn't listed                                                                         | restart the GTN: some versions read the folder only when they start                                                                                                                 |
-| importing SKYDEMON fails                                                                      | the GTN's own data may lack one of the sim's idents, see below: the log says which points went by ident; please report it with the log                                              |
-| a point by the GTN's own data is far from where SkyDemon has it                               | the GTN took another point of its ident: please report it with the log                                                                                                              |
-| points show as `USRnnn`                                                                       | delete the GTN's `USRnnn` and the old `SDC` user waypoints, then import the waypoints again before the plan; a changed `user.wpt` imports only after a restart of MSFS              |
-| `User waypoint import failed`                                                                 | the GTN didn't take a line, and may have lost the lines after it: SkyDemonConnect writes only lines the GTN was seen to take, so please report it with `user.wpt` and the log       |
-| the tray warns that `user.wpt` isn't SkyDemonConnect's                                        | it may hold your own user waypoints, so it is left alone, and the points show as `USRnnn`: move that file elsewhere and restart MSFS                                                |
-| a route saved during the flight shows `USRnnn`                                                | the GTN still has the names it read when it started: restart MSFS, as restarting only the GTN's window didn't always read the file again                                            |
-| the tray says that SkyDemonConnect, run as administrator, doesn't write the GTN's flight plan | other users may modify its folder: start SkyDemonConnect once yourself, not as administrator, or remove other users' Modify and Full control on that folder (Properties → Security) |
+When something goes wrong, each case below is followed by what to do.
+
+- The tray's `GTN: SKYDEMON … ready` line is gone
+
+  If the files changed or were deleted, save the route again in SkyDemon,
+  even unchanged.
+
+- SKYDEMON isn't listed
+
+  Restart the GTN: some versions read the folder only when they start.
+
+- Importing SKYDEMON fails
+
+  The GTN's own data may lack one of the sim's idents, see below: the log
+  says which points went by ident; please report it with the log.
+
+- A point by the GTN's own data is far from where SkyDemon has it
+
+  The GTN took another point of its ident: please report it with the log.
+
+- Points show as `USRnnn`
+
+  Delete the GTN's `USRnnn` and the old `SDC` user waypoints, then import
+  the waypoints again before the plan; a changed `user.wpt` imports only
+  after a restart of MSFS.
+
+- `User waypoint import failed`
+
+  The GTN didn't take a line, and may have lost the lines after it:
+  SkyDemonConnect writes only lines the GTN was seen to take, so please
+  report it with `user.wpt` and the log.
+
+- The tray warns that `user.wpt` isn't SkyDemonConnect's
+
+  It may hold your own user waypoints, so it is left alone, and the points
+  show as `USRnnn`: move that file elsewhere and restart MSFS.
+
+- A route saved during the flight shows `USRnnn`
+
+  The GTN still has the names it read when it started: restart MSFS, as
+  restarting only the GTN's window didn't always read the file again.
+
+- The tray says that SkyDemonConnect, run as administrator, doesn't write
+  the GTN's flight plan
+
+  Other users may modify its folder: start SkyDemonConnect once yourself,
+  not as administrator, or remove other users' Modify and Full control on
+  that folder (Properties → Security).
 
 <details>
 <summary>How the plan names its points</summary>
@@ -188,7 +263,7 @@ SkyDemonConnect doesn't write where a folder on the way to the GTN's
 is a link, which another user could have made, nor, run as
 administrator or where it can't tell whether it is, into a folder other
 users may replace, see
-[SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-skydemonconnect-exposes),
+[SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-gtns-folders),
 and the log says so (`route: GTN flight plan: not written: the folder
 isn't safe: …`), and a balloon, once until a write works. A write that
 fails otherwise, e.g. while the GTN holds the file, is tried again, less

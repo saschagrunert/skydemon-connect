@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
-	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
@@ -124,10 +124,10 @@ func TestAircraftMakerWithSimBrief(t *testing.T) {
 		return errNoBrowserTest
 	}
 
-	saved := maker.saved.take()
+	saved := maker.saved.notice()
 	if saved == nil || saved.Title != aircraftSavedTitle ||
 		saved.Text != "Saved "+filepath.Join(folder, r.File)+aircraftSavedText ||
-		maker.saved.take() != nil {
+		maker.saved.notice() != nil {
 		t.Fatalf("saved %+v", saved)
 	}
 
@@ -155,14 +155,14 @@ func TestSavedFileCut(t *testing.T) {
 	var none *savedFile
 	none.set("x")
 
-	if none.take() != nil || new(savedFile).take() != nil {
+	if none.notice() != nil || new(savedFile).notice() != nil {
 		t.Error("told of none")
 	}
 
 	long := new(savedFile)
 	long.set(`C:\` + strings.Repeat("a", 300) + ".aircraft")
 
-	if got := long.take(); got == nil || len(got.Text) >= tray.MaxBalloon ||
+	if got := long.notice(); got == nil || len(got.Text) >= balloon.MaxText ||
 		!strings.HasSuffix(got.Text, "…"+aircraftSavedText) {
 		t.Errorf("long %+v", got)
 	}
@@ -171,7 +171,7 @@ func TestSavedFileCut(t *testing.T) {
 	// isn't told while MSFS runs.
 	long.set(`C:\x.aircraft`)
 
-	if n := long.notice(); n == nil || !n.trayOnly || n.show == nil || n.title !=
+	if n := long.notice(); n == nil || !n.TrayOnly || n.Show == nil || n.Title !=
 		aircraftSavedTitle || long.notice() != nil || none.notice() != nil {
 		t.Errorf("notice %+v", n)
 	}
@@ -328,13 +328,4 @@ func TestAircraftMakerCanceled(t *testing.T) {
 	if err != nil || r.File == "" || r.SimBrief == "" || len(r.FromSimBrief) != 0 {
 		t.Errorf("past the deadline: %+v, %v", r, err)
 	}
-}
-
-// take is the balloon of f's notice, nil for none.
-func (f *savedFile) take() *tray.Balloon {
-	if n := f.notice(); n != nil {
-		return n.balloon()
-	}
-
-	return nil
 }

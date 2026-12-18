@@ -631,7 +631,7 @@ func TestRouteName(t *testing.T) {
 		{filepath.Join(dir, "none.json"), path, ""},
 		{"", path, ""},
 	} {
-		if got := RouteName(tc.record, tc.path); got != tc.want {
+		if got := nameIn(t, tc.record, tc.path); got != tc.want {
 			t.Errorf("%s of %s: %q, want %q", tc.path, tc.record, got, tc.want)
 		}
 	}

@@ -1,9 +1,10 @@
 // Package doclinks reads the links and the heading anchors of the
 // project's Markdown pages as GitHub renders them, for the tests that
-// check that each relative link of the pages, and each anchor the
-// workflows and the code point at, leads somewhere. It reads them as
-// the project writes them: headings on one line, emphasis with * or _,
-// fences of ``` or ~~~; not setext headings, nor HTML blocks.
+// check that each relative link of the pages, each to main's files on
+// GitHub, and each anchor the workflows and the code point at, leads
+// somewhere. It reads them as the project writes them: headings on one
+// line, emphasis with * or _, fences of ``` or ~~~; not setext headings,
+// nor HTML blocks.
 package doclinks
 
 import (

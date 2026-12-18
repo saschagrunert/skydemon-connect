@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"log"
+	"math"
 	"strconv"
 	"time"
 )
@@ -156,15 +157,24 @@ type dispatcher struct {
 	// traffic collects the answers to traffic requests, labels tells
 	// which of their labels to log.
 	traffic trafficState
-	labels  labelLog
+	// own is the user's aircraft's latest PRESSURE ALTITUDE, NaN for
+	// none, also before its first data, altitude MSL and vertical speed,
+	// see ownAltitudes.shares.
+	own ownAltitudes
+	// sharedLogged is set once a target's PRESSURE ALTITUDE was found to
+	// be the user's aircraft's.
+	sharedLogged bool
+	labels       labelLog
 	// badData is set once a data block that doesn't match the definition
 	// was logged: it repeats every frame.
 	badData bool
 	// badTraffic is badData for the traffic definition.
 	badTraffic bool
-	// categoryOff holds the floats of the kind of aircraft the sim
-	// rejected, by name, see rejectedCategory.
-	categoryOff map[string]bool
+	// pressureOff is set once the sim rejected PRESSURE ALTITUDE in the
+	// user's aircraft's definition, optionalOff holds the optional floats
+	// of the traffic's it rejected, a bit for each, see rejected.
+	pressureOff bool
+	optionalOff uint8
 	// trafficOff is set once a traffic request failed, until the session
 	// is no longer live: the next flight asks again.
 	trafficOff bool
@@ -259,11 +269,17 @@ func (d *dispatcher) fixesAnswer(id uint32, buf []byte) {
 // update, would otherwise be dropped silently every frame, leaving the icon
 // grey: it is logged, once per session, with the variable count SimConnect
 // reports. That count is only logged, not checked: how MSFS 2024 fills it
-// is not verified.
+// is not verified. Once the sim rejected PRESSURE ALTITUDE, as an
+// exception names it, see rejected, the block without it is read.
 func (d *dispatcher) data(buf []byte) {
-	var v [numVars]float64
+	v := [numVars]float64{varPressureAlt: math.NaN()}
 
-	const want = dataOffset + numVars*8
+	n := numVars
+	if d.pressureOff {
+		n = varPressureAlt
+	}
+
+	want := dataOffset + n*float64Len
 
 	// Data for another request or definition isn't this one's layout.
 	if len(buf) >= dataOffset &&
@@ -273,8 +289,9 @@ func (d *dispatcher) data(buf []byte) {
 	}
 
 	if len(buf) >= want {
-		_, err := binary.Decode(buf[dataOffset:], binary.LittleEndian, &v)
+		_, err := binary.Decode(buf[dataOffset:], binary.LittleEndian, v[:n])
 		if err == nil {
+			d.own = ownAltitudes{pressureFt: v[varPressureAlt], altM: v[varAlt], vsFpm: v[varVS]}
 			d.h.Update(toSample(&v))
 
 			return
@@ -290,7 +307,7 @@ func (d *dispatcher) data(buf []byte) {
 		}
 
 		d.log.Printf("simconnect: data block of %d bytes (%s variables), want %d bytes "+
-			"(%d variables), not used", len(buf), count, want, numVars)
+			"(%d variables), not used", len(buf), count, want, n)
 	}
 }
 
@@ -389,7 +406,7 @@ func (d *dispatcher) exception(buf []byte) {
 	if full {
 		sendID = binary.LittleEndian.Uint32(buf[sendIDOffset:])
 		key.call = d.sends.name(sendID)
-		d.rejectedCategory(key.call)
+		d.rejected(key.call)
 
 		if key.call == "" {
 			key.index = binary.LittleEndian.Uint32(buf[indexOffset:])

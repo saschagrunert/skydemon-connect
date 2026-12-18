@@ -42,23 +42,58 @@ loading fuel and payload by hand in [The EFB app](efb.md). See also the
 
 ## What it sets
 
-| What                                                                            | Set to                                                                                              | Not set                                                                                                                                                                          |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Fuel and payload](#fuel-and-payload)                                           | the route's                                                                                         | with an engine running or the parking brake off, or where you changed them [since the app loaded them](#fuel-and-payload-you-changed); the fuel alone where its unit isn't known |
-| [Fuel totalizer](#the-fuel-totalizer) of the G1000, the G3000 and the G3X Touch | the fuel on board                                                                                   | where the fuel wasn't loaded or taken                                                                                                                                            |
-| [COM1](#com1-whom-you-call-first), active                                       | the first you call at the departure: its Delivery, else Apron, Ground, Tower, CTAF, Unicom or Radio | without any of these in MSFS's data                                                                                                                                              |
-| [COM1, standby](#com1s-standby-whom-you-call-next)                              | the next you call, e.g. its Ground, its Tower or its FIS                                            | without a next one                                                                                                                                                               |
-| [COM2](#com2-the-atis-or-guard), active                                         | the departure ATIS, else another ATIS, else guard, 121.500                                          | only without a COM2                                                                                                                                                              |
-| [COM2, standby](#com2-the-atis-or-guard)                                        | another ATIS, else guard                                                                            | without any ATIS                                                                                                                                                                 |
-| [Receive](#the-receive-of-both-radios) of COM1 and COM2                         | on                                                                                                  | never turned off                                                                                                                                                                 |
-| [NAV1](#nav-and-adf)                                                            | active the route's first VOR, standby its second                                                    | without that VOR                                                                                                                                                                 |
-| [NAV2](#nav-and-adf)                                                            | active the route's second VOR, standby its third                                                    | without that VOR                                                                                                                                                                 |
-| [ADF](#nav-and-adf), standby                                                    | the route's first NDB                                                                               | without an NDB                                                                                                                                                                   |
-| [Heading bug](#heading-and-course)                                              | the first leg's magnetic course                                                                     | without an autopilot                                                                                                                                                             |
-| [Course](#heading-and-course) of NAV1 and NAV2                                  | the course to the VOR on its active, else the first leg's                                           | without a NAV radio                                                                                                                                                              |
-| [Altimeter](#altimeter)                                                         | the QNH, rounded down                                                                               | with a pressure below 900 or above 1100 hPa                                                                                                                                      |
-| [Autopilot's altitude](#the-autopilots-altitude)                                | VFR: the first leg's altitude; IFR: the route's filed level                                         | while an altitude hold is engaged, without an autopilot, or for a route without an altitude                                                                                      |
-| [COM standby for the arrival](#arrival-presets), in flight                      | COM1 the destination's Approach, else Tower, CTAF, Unicom, Radio or FIS; COM2 its ATIS              | what is tuned already, and all of it on a circuit                                                                                                                                |
+- [Fuel and payload](#fuel-and-payload)
+  - Set to: the route's.
+  - Not set: with an engine running or the parking brake off, or where you
+    changed them
+    [since the app loaded them](#fuel-and-payload-you-changed); the fuel
+    alone where its unit isn't known.
+- [Fuel totalizer](#the-fuel-totalizer) of the G1000, the G3000 and the
+  G3X Touch
+  - Set to: the fuel on board.
+  - Not set: where the fuel wasn't loaded or taken.
+- [COM1](#com1-whom-you-call-first), active
+  - Set to: the first you call at the departure: its Delivery, else Apron,
+    Ground, Tower, CTAF, Unicom or Radio.
+  - Not set: without any of these in MSFS's data.
+- [COM1, standby](#com1s-standby-whom-you-call-next)
+  - Set to: the next you call, e.g. its Ground, its Tower or its FIS.
+  - Not set: without a next one.
+- [COM2](#com2-the-atis-or-guard), active
+  - Set to: the departure ATIS, else another ATIS, else guard, 121.500.
+  - Not set: only without a COM2.
+- [COM2, standby](#com2-the-atis-or-guard)
+  - Set to: another ATIS, else guard.
+  - Not set: without any ATIS.
+- [Receive](#the-receive-of-both-radios) of COM1 and COM2
+  - Set to: on.
+  - Not set: never turned off.
+- [NAV1](#nav-and-adf)
+  - Set to: active the route's first VOR, standby its second.
+  - Not set: without that VOR.
+- [NAV2](#nav-and-adf)
+  - Set to: active the route's second VOR, standby its third.
+  - Not set: without that VOR.
+- [ADF](#nav-and-adf), standby
+  - Set to: the route's first NDB.
+  - Not set: without an NDB.
+- [Heading bug](#heading-and-course)
+  - Set to: the first leg's magnetic course.
+  - Not set: without an autopilot.
+- [Course](#heading-and-course) of NAV1 and NAV2
+  - Set to: the course to the VOR on its active, else the first leg's.
+  - Not set: without a NAV radio.
+- [Altimeter](#altimeter)
+  - Set to: the QNH, rounded down.
+  - Not set: with a pressure below 900 or above 1100 hPa.
+- [Autopilot's altitude](#the-autopilots-altitude)
+  - Set to: VFR: the first leg's altitude; IFR: the route's filed level.
+  - Not set: while an altitude hold is engaged, without an autopilot, or
+    for a route without an altitude.
+- [COM standby for the arrival](#arrival-presets), in flight
+  - Set to: COM1 the destination's Approach, else Tower, CTAF, Unicom,
+    Radio or FIS; COM2 its ATIS.
+  - Not set: what is tuned already, and all of it on a circuit.
 
 What isn't set stays as it is. A radio the aircraft lacks is left out,
 and so is a frequency MSFS's airport data doesn't have. Where no route
@@ -684,7 +719,11 @@ then `ALT 4500, initialised by the avionics now`.
   from, e.g. `COM1 Delivery 121.855: EDDP's, of the sim's airport data`,
   and what wasn't set and why, e.g. `ADF not set: no NDB on the route`.
 
-<img src="images/efb/flight-status-936.png" width="420" alt="The EFB app's status line tapped: below it, each value the cockpit set-up set and where it came from, e.g. Autopilot altitude 2,500 ft: the route's first leg, and what it didn't set and why, e.g. ADF not set: no NDB on the route, then Send again">
+<img src="images/efb/flight-status-936.png" width="420"
+alt="The EFB app's status line tapped: below it, each value the cockpit
+set-up set and where it came from, e.g. Autopilot altitude 2,500 ft: the
+route's first leg, and what it didn't set and why, e.g. ADF not set: no
+NDB on the route, then Send again">
 
 The status line tapped, in flight.
 

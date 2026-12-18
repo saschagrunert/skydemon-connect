@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -81,55 +80,6 @@ func TestRouteIDWithoutNames(t *testing.T) {
 	// first ones only.
 	if short := withNames(r, []route.Name{{Name: "A", Ident: "A"}}); short.Points[1].Name != "" {
 		t.Errorf("points %+v", short.Points)
-	}
-}
-
-// The form's key changes with the points' codes, which come later, but
-// not with names and idents without codes, which the form leaves out.
-func TestFormKeyCodes(t *testing.T) {
-	t.Parallel()
-
-	path := filepath.Join("..", "flightplan", "testdata", "Bonn-Hangelar round.flightplan")
-
-	var got readRoutes
-
-	err := got.load(path, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	r := got.routes[0]
-	names := make([]route.Name, len(r.Points))
-	names[3] = route.Name{Name: "ECHO (EDKB)", Ident: "E", Code: ""}
-
-	key := formVATSIM.key(r, nil, simbriefFill{})
-	if key == "" || formVATSIM.key(withNames(r, names), nil, simbriefFill{}) != key {
-		t.Errorf(
-			"key %q, with a made-up ident %q",
-			key,
-			formVATSIM.key(withNames(r, names), nil, simbriefFill{}),
-		)
-	}
-
-	names[6] = route.Name{Name: "NOERVENICH", Ident: "NVO", Code: "NVO"}
-	if coded := formVATSIM.key(withNames(r, names), nil, simbriefFill{}); coded == key ||
-		!strings.Contains(coded, "+DCT+NVO") {
-		t.Errorf("key with a code %q, without %q", coded, key)
-	}
-
-	// The departure time, by its minute, which may fill the off-block
-	// time and the date.
-	timed := *r
-	timed.plan.Departure = time.Date(2026, 11, 28, 17, 15, 10, 0, time.UTC)
-
-	dated := formVATSIM.key(&timed, nil, simbriefFill{})
-	if dated == key {
-		t.Errorf("key with a departure time %q, without", dated)
-	}
-
-	timed.plan.Departure = timed.plan.Departure.Add(40 * time.Second)
-	if again := formVATSIM.key(&timed, nil, simbriefFill{}); again != dated {
-		t.Errorf("key in the same minute %q, want %q", again, dated)
 	}
 }
 

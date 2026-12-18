@@ -18,10 +18,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/background"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
+	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -293,7 +295,7 @@ func TestLogAlreadyRunning(t *testing.T) {
 
 	for _, asked := range []bool{false, true} {
 		dir := t.TempDir()
-		writeFiles(t, dir, map[string]string{logfile.Name: "the copy running\n"})
+		testutil.WriteFiles(t, dir, map[string]string{logfile.Name: "the copy running\n"})
 
 		logAlreadyRunning(23*time.Second+400*time.Millisecond, asked, dir)
 
@@ -433,7 +435,8 @@ func TestStartDemoEndToEnd(t *testing.T) {
 		t.Errorf("first packet %q, %v", buf[:n], err)
 	}
 
-	if got := r.destinations(); len(got) != 1 || got[0] != "UDP: "+conn.LocalAddr().String() {
+	if got := r.status.destinations(); len(got) != 1 ||
+		got[0] != "UDP: "+conn.LocalAddr().String() {
 		t.Errorf("destinations %q", got)
 	}
 
@@ -510,7 +513,7 @@ func TestRunInputSimError(t *testing.T) {
 	t.Parallel()
 
 	f := feed.New(feed.Outputs{}, testutil.Log(t))
-	runInput(t.Context(), f, flags(t), input{sim: failingSim},
+	runInput(t.Context(), f, flags(t), input{sim: failingSim}, simSinks{},
 		func() { t.Error("quit") }, testutil.Log(t))
 
 	if st := f.Status(); st.Kind != feed.Failed || st.Err != errSim.Error() {
@@ -539,7 +542,8 @@ func TestRunInputTraffic(t *testing.T) {
 		}
 
 		f := feed.New(feed.Outputs{}, testutil.Log(t))
-		runInput(t.Context(), f, flags(t, tc.args...), input{sim: sim}, func() {}, testutil.Log(t))
+		runInput(t.Context(), f, flags(t, tc.args...), input{sim: sim}, simSinks{}, func() {},
+			testutil.Log(t))
 
 		if got != tc.want {
 			t.Errorf("%q: traffic %v, want %v", tc.args, got, tc.want)
@@ -563,13 +567,12 @@ func TestRunInputFixes(t *testing.T) {
 		h.Fixes(simfixes.VOR, make([]simfixes.Fix, 2))
 		h.Connected(false)
 	}
-	src := input{
-		sim:        sim,
+	sinks := simSinks{
 		fixes:      func(_ simfixes.Kind, fixes []simfixes.Fix) { got = fixes },
 		fixesEnded: func() { ended = !f.Status().Connected },
 	}
 
-	runInput(t.Context(), f, flags(t), src, func() {}, testutil.Log(t))
+	runInput(t.Context(), f, flags(t), input{sim: sim}, sinks, func() {}, testutil.Log(t))
 
 	if len(got) != 2 || !ended {
 		t.Errorf("%d fixes, ended %v", len(got), ended)
@@ -621,18 +624,19 @@ func TestRunInputTrafficWanted(t *testing.T) {
 	sim := func(_ context.Context, _ *log.Logger, got simconnect.Handlers) { h = got }
 	f := feed.New(feed.Outputs{}, testutil.Log(t))
 
-	runInput(t.Context(), f, flags(t), input{sim: sim}, func() {}, testutil.Log(t))
+	runInput(t.Context(), f, flags(t), input{sim: sim}, simSinks{}, func() {}, testutil.Log(t))
 
 	if h.TrafficWanted != nil {
 		t.Error("without a switch: TrafficWanted set")
 	}
 
-	var on atomic.Bool
+	var sending atomic.Bool
 
-	runInput(t.Context(), f, flags(t), input{sim: sim, trafficOn: &on}, func() {}, testutil.Log(t))
+	runInput(t.Context(), f, flags(t), input{sim: sim}, simSinks{trafficOn: &sending}, func() {},
+		testutil.Log(t))
 
 	for _, want := range []bool{false, true, false} {
-		on.Store(want)
+		sending.Store(want)
 
 		if h.TrafficWanted == nil || h.TrafficWanted() != want {
 			t.Errorf("switch %v: not told", want)
@@ -799,10 +803,10 @@ func TestStartFeedRoutes(t *testing.T) {
 
 			// The tray's File on VATSIM, Plan in SimBrief and Save route
 			// for MSFS, off with -no-route.
-			if (r.vatsim == nil) != noRoute || (r.simbrief == nil) != noRoute ||
-				(r.msfsPlan == nil) != noRoute {
-				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, MSFS %v", noRoute, r.vatsim != nil,
-					r.simbrief != nil, r.msfsPlan != nil)
+			if (r.forms.vatsim == nil) != noRoute || (r.forms.simbrief == nil) != noRoute ||
+				(r.forms.msfsPlan == nil) != noRoute {
+				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, MSFS %v", noRoute,
+					r.forms.vatsim != nil, r.forms.simbrief != nil, r.forms.msfsPlan != nil)
 			}
 
 			select {
@@ -952,7 +956,7 @@ func TestStopLeavesInstallTime(t *testing.T) {
 			closing := time.Now().Add(msfsExitWait - msfsExitPoll)
 			running := func() bool { return time.Now().Before(closing) }
 
-			if gone(running, msfsExitWait, msfsExitPoll, endingOf(ctx)) {
+			if background.Gone(running, msfsExitWait, msfsExitPoll, endingOf(ctx)) {
 				// A slow install, e.g. retrying while a virus scanner holds
 				// a file.
 				time.Sleep(pluginInstallWait - time.Second)
@@ -1049,42 +1053,6 @@ func TestEndSessionWaitsLess(t *testing.T) {
 			if took := time.Since(start); took != sessionEndWait || !told.Load() {
 				t.Errorf("%s: the end took %v, want %v; routes told %v",
 					from, took, sessionEndWait, told.Load())
-			}
-		})
-	}
-}
-
-// waitFor waits sessionEndWait at most once ending is closed, but not
-// longer than it was to wait anyway.
-func TestWaitForEnding(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		wait, endAfter, want time.Duration
-	}{
-		{wait: 10 * time.Second, endAfter: time.Second, want: time.Second + sessionEndWait},
-		{wait: 10 * time.Second, endAfter: 8 * time.Second, want: 10 * time.Second},
-		{wait: shutdownWait, endAfter: 0, want: shutdownWait},
-	} {
-		synctest.Test(t, func(t *testing.T) {
-			var work sync.WaitGroup
-
-			stuck := make(chan struct{})
-			defer close(stuck)
-
-			work.Go(func() { <-stuck })
-
-			ending := make(chan struct{})
-
-			time.AfterFunc(tc.endAfter, func() { close(ending) })
-
-			start := time.Now()
-
-			waitFor(&work, tc.wait, ending, "work", testutil.Log(t))
-
-			if took := time.Since(start); took != tc.want {
-				t.Errorf("wait %v, ending after %v: took %v, want %v",
-					tc.wait, tc.endAfter, took, tc.want)
 			}
 		})
 	}
@@ -1516,7 +1484,7 @@ func TestSimBriefUnitsWired(t *testing.T) {
 	links.server = newServerLink(links.server.airports, dir, l)
 	links.server.setup = offSetup{}
 	// No Documents folder for the notices either.
-	links.notices.private = nil
+	links.notices = notice.New(&notice.Config{Running: notRunning, Log: l})
 	c := &config{routes: t.TempDir(), noSimBriefAuto: true}
 
 	var fetches atomic.Int32
@@ -1578,8 +1546,7 @@ func TestSimBriefImportWired(t *testing.T) {
 	t.Parallel()
 
 	l := testutil.Log(t)
-	h := newNoticeHub(func() bool { return true }, l)
-	h.private = nil
+	h := notice.New(&notice.Config{Running: func() bool { return true }, Log: l})
 
 	if newSimBriefImport(&config{}, nil, h, simbrief.New("test").Latest, l) == nil {
 		t.Fatal("no import")
@@ -1597,24 +1564,89 @@ func TestSimBriefImportWired(t *testing.T) {
 	told.Add(&simbriefimport.Notice{Title: "C", Text: "same"})
 	told.Add(&simbriefimport.Notice{Title: "R", Text: "checked", Reply: true})
 
-	if b := h.next(); b == nil || b.Title != "R" || b.Text != "checked" {
+	if b := h.Next(); b == nil || b.Title != "R" || b.Text != "checked" {
 		t.Fatalf("reply: %+v", b)
 	}
 
 	stale.Store(true)
 	told.Add(&simbriefimport.Notice{Title: "C", Text: "same"})
 
-	h.mu.Lock()
-	held := slices.Clone(h.held)
-	h.mu.Unlock()
+	var (
+		held []*notice.Notice
+		got  []string
+	)
 
-	got := texts(held, func(n *notice) string { return n.title + ": " + n.text })
+	for n := h.Take(); n != nil; n = h.Take() {
+		held = append(held, n)
+		got = append(got, n.Title+": "+n.Text)
+	}
+
 	if !slices.Equal(got, []string{"B: saved", "C: same", "C: same"}) {
 		t.Fatalf("held %q", got)
 	}
 
-	if held[0].key != "simbrief" || held[0].file != "" || !held[0].warning ||
-		held[0].show != nil || held[0].reply || held[1].warning || held[1].show != nil {
+	if held[0].Key != "simbrief" || held[0].File != "" || !held[0].Warning ||
+		held[0].Show != nil || held[0].Reply || held[1].Warning || held[1].Show != nil {
 		t.Errorf("replaced: %+v", held[0])
+	}
+}
+
+// The EFB app can't get the notices while no route server runs, or one
+// that can't prove its answers: the routes' port taken, the token
+// unread.
+func TestNoticesUnreachable(t *testing.T) {
+	t.Parallel()
+
+	links := testLinks(t, nil)
+	links.saved = new(savedFile)
+	h := noticesOf(&links)
+
+	if h.Unreachable() {
+		t.Error("unreachable at first")
+	}
+
+	links.problems.set(problemRefused)
+
+	if h.Unreachable() {
+		t.Error("unreachable with the plugin's update refused")
+	}
+
+	links.problems.set(problemPort)
+
+	if !h.Unreachable() {
+		t.Error("reachable with the port taken")
+	}
+
+	links.problems.portFree()
+	links.problems.set(problemToken)
+
+	if !h.Unreachable() {
+		t.Error("reachable with the token unread")
+	}
+
+	// The plugin installed anew with the new token, see newUpkeep.
+	links.problems.end(problemToken)
+
+	if h.Unreachable() {
+		t.Error("unreachable once the plugin has the token")
+	}
+
+	links.problems.set(problemServe)
+
+	if !h.Unreachable() {
+		t.Error("reachable with the port not listened on")
+	}
+
+	links.problems = new(routeProblems)
+	links.server.servesOff(noDocumentsLine)
+
+	if h.Unreachable() {
+		t.Error("unreachable with a server that tells why in the route server's place")
+	}
+
+	links.server.servesOff("")
+
+	if !h.Unreachable() {
+		t.Error("reachable without a route server")
 	}
 }

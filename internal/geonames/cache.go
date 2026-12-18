@@ -1,7 +1,6 @@
 package geonames
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"strings"
@@ -61,25 +60,24 @@ func (c *Cache) Get(country string) (*places.Places, time.Time, bool) {
 }
 
 // Put keeps the places of a country's dump, as fetched now, and returns
-// them as Get would.
+// them as Get would. The dump, e.g. the US's of millions, is checked and
+// encoded once, for both.
 func (c *Cache) Put(country string, dump Dump) (*places.Places, error) {
-	p, err := places.Of(dump.Origin, dump.Places)
+	if !c.files.Keeps() || !places.IsCountry(country) {
+		p, err := places.Of(dump.Origin, dump.Places)
+		if err != nil {
+			return nil, fmt.Errorf("GeoNames cache: %w", err)
+		}
+
+		return p, nil
+	}
+
+	gz, p, err := places.Encode(dump.Origin, dump.Places)
 	if err != nil {
 		return nil, fmt.Errorf("GeoNames cache: %w", err)
 	}
 
-	if !c.files.Keeps() || !places.IsCountry(country) {
-		return p, nil
-	}
-
-	var b bytes.Buffer
-
-	err = places.Write(&b, dump.Origin, dump.Places)
-	if err != nil {
-		return p, fmt.Errorf("GeoNames cache: %w", err)
-	}
-
-	err = c.files.Put(country, b.Bytes())
+	err = c.files.Put(country, gz)
 	if err != nil {
 		return p, fmt.Errorf("GeoNames cache: %w", err)
 	}

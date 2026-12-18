@@ -3,100 +3,31 @@
 package tray
 
 import (
-	"image"
 	"log"
 	"os"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
-	"unicode/utf16"
-	"unsafe"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
-	"github.com/saschagrunert/skydemon-connect/internal/icon"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
-func TestCopyUTF16(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name string
-		in   string
-		size int
-		want []uint16
-	}{
-		{"fits", "ab", 4, []uint16{'a', 'b', 0, 0}},
-		{"exact", "abc", 4, []uint16{'a', 'b', 'c', 0}},
-		{"truncated", "abcdef", 4, []uint16{'a', 'b', 'c', 0}},
-		{"empty", "", 2, []uint16{0, 0}},
-		{"NUL inside", "a\x00b", 3, []uint16{0, 0, 0}},
-		// U+1F6E9 (small airplane) is the pair D83D DEE9.
-		{"pair fits", "a\U0001F6E9", 4, []uint16{'a', 0xD83D, 0xDEE9, 0}},
-		{"pair cut", "ab\U0001F6E9", 4, []uint16{'a', 'b', 0, 0}},
-		{"pair before cut", "a\U0001F6E9b", 4, []uint16{'a', 0xD83D, 0xDEE9, 0}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			dst := make([]uint16, tc.size)
-			for i := range dst {
-				dst[i] = 'x' // stale content must be cleared
-			}
-
-			copyUTF16(dst, tc.in)
-
-			if !slices.Equal(dst, tc.want) {
-				t.Errorf("got %x, want %x (%q)", dst, tc.want, string(utf16.Decode(dst)))
-			}
-		})
-	}
-}
-
-// Every Win32 procedure exists: NewProc only looks a name up on the first
-// call, which a typo would turn into a panic on a user's PC.
-func TestProcsExist(t *testing.T) {
-	t.Parallel()
-
-	for _, p := range []*syscall.LazyProc{
-		procPostQuitMessage, procCreatePopupMenu, procAppendMenuW, procTrackPopupMenu,
-		procDestroyMenu, procEndMenu, procGetCursorPos, procSetTimer, procKillTimer,
-		procDestroyWindow, procCreateIconIndirect, procGetSystemMetrics,
-		procRegisterWindowMessageW, procGetDpiForWindow, procGetSystemMetricsForDpi,
-		procDestroyIcon, procShellNotifyIconW, procCreateDIBSection,
-		procCreateBitmap, procDeleteObject, procChangeWindowMsgFilter, procFindWindowW,
-	} {
-		err := p.Find()
-		if err != nil {
-			t.Error(err)
-		}
-	}
-}
-
-func TestMakeIcon(t *testing.T) {
-	t.Parallel()
-
-	h, err := makeIcon(icon.Render(16, icon.Green, icon.Arrow))
-	if err != nil || h == 0 {
-		t.Fatalf("icon %x: %v", h, err)
-	}
-
-	_, err = makeIcon(image.NewNRGBA(image.Rect(0, 0, 16, 8)))
-	if err == nil {
-		t.Error("a non-square image was accepted")
-	}
-}
-
-// The tooltip's room is NOTIFYICONDATAW's Tip, less its NUL.
+// The tooltip's room is NOTIFYICONDATAW's Tip, less its NUL, and a
+// balloon's text's its Info, with it.
 func TestTooltipRoom(t *testing.T) {
 	t.Parallel()
 
-	if room := len(notifyIconData{}.Tip) - 1; room != feed.TooltipRoom {
+	if room := len(win.NotifyIconData{}.Tip) - 1; room != feed.TooltipRoom {
 		t.Errorf("Tip holds %d characters, feed.TooltipRoom is %d", room, feed.TooltipRoom)
+	}
+
+	if size := len(win.NotifyIconData{}.Info); size != balloon.MaxText {
+		t.Errorf("Info holds %d units, balloon.MaxText is %d", size, balloon.MaxText)
 	}
 }
 
@@ -139,13 +70,12 @@ func TestRun(t *testing.T) {
 		t.Skip("Run runs once per process, and ran in this one")
 	}
 
-	findWindow, sendMessage := user32.NewProc("FindWindowW"), user32.NewProc("SendMessageW")
-	class := win.UTF16Ptr(className)
+	sendMessage := win.SystemDLL("user32.dll").NewProc("SendMessageW")
 	ours := func(hwnd uintptr) bool { return int(win.WindowProcess(hwnd)) == os.Getpid() }
 
 	// A running copy of the app mustn't get the messages; checked before
 	// Run, so that no Run goroutine outlives the skipped test.
-	if hwnd, _, _ := findWindow.Call(uintptr(unsafe.Pointer(class)), 0); hwnd != 0 {
+	if win.FindWindow(className) != 0 {
 		t.Skip("SkyDemonConnect is running on this PC")
 	}
 
@@ -181,7 +111,7 @@ func TestRun(t *testing.T) {
 		default:
 		}
 
-		hwnd, _, _ = findWindow.Call(uintptr(unsafe.Pointer(class)), 0)
+		hwnd = win.FindWindow(className)
 		if hwnd != 0 && !ours(hwnd) {
 			t.Fatal("another tray window appeared")
 		}

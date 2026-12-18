@@ -57,8 +57,9 @@ type Plan struct {
 	// flown.
 	Points []Point
 	// LevelFt is the cruise altitude, in feet, a flight level with
-	// FlightLevel, e.g. 7500 for FL75: above the origin's transition
-	// altitude, or at or above 18,000 ft.
+	// FlightLevel, e.g. 7500 for FL75: as the plan's ICAO route says,
+	// else above the origin's transition altitude, or at or above
+	// 18,000 ft.
 	LevelFt     int
 	FlightLevel bool
 	// CruiseKt is the cruise's true airspeed planned, in knots, 0
@@ -128,9 +129,10 @@ type Alternate struct {
 }
 
 // Name is the plan's name as the tray tells it, its departure and
-// destination, e.g. "EDDK–EDLN", a code that is empty ZZZZ.
+// destination, e.g. "EDDK-EDLN", as a route's name has them, see
+// routeName: a code that is empty once cleaned is ZZZZ.
 func (p *Plan) Name() string {
-	return cmp.Or(ident.Code(p.Origin, maxCode), noCode) + "–" +
+	return cmp.Or(ident.Code(p.Origin, maxCode), noCode) + "-" +
 		cmp.Or(ident.Code(p.Destination, maxCode), noCode)
 }
 

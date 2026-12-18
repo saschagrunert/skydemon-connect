@@ -24,9 +24,9 @@ type MSFSPlan struct {
 // MSFSPlan is the newest route as a flight plan for MSFS's World Map, at
 // its level, else its highest leg's, with its aerodromes among Config's
 // Airports and the names the namers have kept for it, as the forms get
-// them; or why there is none, as for OpenVATSIM.
+// them; or why there is none, as for OpenVATSIMRoute.
 func (s *Server) MSFSPlan() (*MSFSPlan, error) {
-	route, err := s.newestOrWhy()
+	route, err := s.formRoute(0, "")
 	if err != nil {
 		return nil, err
 	}
