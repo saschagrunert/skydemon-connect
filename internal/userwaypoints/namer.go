@@ -94,14 +94,39 @@ func stateOf(files []file, err error) string {
 // Local is a name for each of points, see nameOf: for one SkyDemon has
 // as a user waypoint, see isUserWaypoint, the nearest of the files' user
 // waypoints within matchM; empty for any other. The files are read again
-// first if they changed. The points named, and the user waypoints not,
-// are logged, unless the same were logged last.
+// first if they changed. It logs nothing of the points, see LogNames: it
+// names every route of a file, not only the one served.
 func (n *Namer) Local(points []route.Point) []route.Name {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
 	n.readIfChanged()
 
+	names, _ := n.namesLocked(points)
+
+	return names
+}
+
+// LogNames logs the points named, and the user waypoints not, of points,
+// those of the route served, by the files as last read, without reading
+// them: unless the same were logged last.
+func (n *Namer) LogNames(points []route.Point) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	_, lines := n.namesLocked(points)
+
+	if !slices.Equal(lines, n.logged) {
+		n.logged = lines
+		for _, line := range lines {
+			n.log.Printf("route: %s", line)
+		}
+	}
+}
+
+// namesLocked are Local's names of points, by the files as last read,
+// and what to log of them, see LogNames; with mu held.
+func (n *Namer) namesLocked(points []route.Point) ([]route.Name, []string) {
 	names := make([]route.Name, len(points))
 	lines := []string{}
 	named, users := 0, 0
@@ -130,14 +155,7 @@ func (n *Namer) Local(points []route.Point) []route.Name {
 			"Waypoints folder", named, users))
 	}
 
-	if !slices.Equal(lines, n.logged) {
-		n.logged = lines
-		for _, line := range lines {
-			n.log.Printf("route: %s", line)
-		}
-	}
-
-	return names
+	return names, lines
 }
 
 // stateLocked is State of the files listed, or the error of their

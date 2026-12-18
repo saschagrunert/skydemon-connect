@@ -31,7 +31,7 @@
   const SIDE_PARTS = ["live", "times", "routeBox"];
 
   // The lines a part shows while it has nothing else to say.
-  const IMPORT_HINT = "Your SimBrief user is set in the tray's Settings";
+  const IMPORT_HINT = "Uses the SimBrief user set in the tray's Settings";
   const FILE_HINT = "Opens in the PC's browser";
   const FILE_ROUTES_HINT = "Opens the route picked in the PC's browser";
   const SETUP_HINT =

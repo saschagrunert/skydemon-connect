@@ -524,7 +524,7 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 		return failed(done.text)
 	}
 
-	s.seenNow(plan, u)
+	s.savedNow(plan, u)
 
 	return outcome{text: done.text, isErr: false, ask: ""}
 }
@@ -544,7 +544,8 @@ func (s *Import) routesDir() (string, string) {
 		s.log.Printf("simbrief: SkyDemon's Routes folder: %v", err)
 
 		return "", "SkyDemon's Routes folder isn't there: " + prose.FullStop(err) +
-			" Save a route in SkyDemon once, or set the folder in Settings."
+			" Save a route in SkyDemon once, or set the Routes folder in Settings… " +
+			"in the tray menu."
 	}
 
 	return dir, ""

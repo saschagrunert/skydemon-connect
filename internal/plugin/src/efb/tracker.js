@@ -34,10 +34,18 @@
     constructor(read) {
       this.read = read;
       // blocks tells the block times, and starts the route followed anew
-      // with them, for the next flight: see restartRoute.
+      // with them, for the next flight: see restartRoute. heldRestarts
+      // counts the next flights that took off after a long stand on
+      // blocks with the engines running, see Blocks.nextOffBlocks, of
+      // which the Sender decides anew which route counts: see
+      // Sender.heldTurnaround.
+      this.heldRestarts = 0;
       this.blocks = new Blocks(read, (held) => {
         this.restartRoute();
         this.heldStart = held;
+        if (held) {
+          this.heldRestarts++;
+        }
       });
       this.reset();
     }
@@ -418,7 +426,8 @@
       const where =
         off > OFF_ROUTE_NM
           ? off.toFixed(1) +
-            " NM off the route, the first leg until it reaches it"
+            " NM off the route, so the first leg" +
+            " until the aircraft reaches the route"
           : toLeg(ac, pts[i - 1], pts[i]).nm.toFixed(1) + " NM off it";
       const onTrack = Number.isFinite(track)
         ? "track " + Math.round(track) + "° true"

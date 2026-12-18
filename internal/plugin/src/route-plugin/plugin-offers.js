@@ -146,6 +146,12 @@
         this.movePending = false;
         this.moveRestarted = false;
       }
+      // Taken off after a long stand on blocks with the engines running,
+      // decided with this answer or the first after it that tells.
+      if (this.liftPending && (!!route || noneKind(answer.reason) !== "wait")) {
+        this.liftPending = false;
+        this.decideLifted(route, flight);
+      }
       if (route) {
         try {
           if (decideMove) {
@@ -186,6 +192,18 @@
         if (!route || !nearStart(route)) {
           this.noRoute(route, flight, answer.reason);
         }
+      }
+      // A search for the airport where the aircraft stands that the sim
+      // didn't answer is asked again, while still no route counts for the
+      // flight, see CockpitSetup.airportRetry.
+      const retry = this.setup.airportRetry();
+      if (
+        retry &&
+        (route
+          ? this.elsewhere === route.id
+          : noneKind(answer.reason) === "none")
+      ) {
+        this.setUpAirport(flight, retry);
       }
       return POLL_MS;
     }
@@ -242,6 +260,45 @@
         this.decided(route, "loaded by itself, at its start after the move");
         this.loadAtStart(route);
       }
+    }
+
+    /**
+     * Decides anew whether route, the newest, null for none, counts for
+     * the next flight, which took off after a long stand on blocks with
+     * the engines running, see Blocks.nextOffBlocks, as the EFB app does:
+     * only where it starts within NEAR_START_M of where the aircraft
+     * lifted off, else it is no route for it, see noRoute, e.g. the route
+     * just flown, whose destination is then no longer preset. Never a
+     * set-up, as it is in the air.
+     * @param {ServerRoute | null} route
+     * @param {number} flight
+     */
+    decideLifted(route, flight) {
+      const takeoffs = this.blocks.takeoffs;
+      const at = takeoffs[takeoffs.length - 1];
+      const start = route ? route.points[0] : null;
+      const counts =
+        !!start &&
+        !!at &&
+        distanceM(at.lat, at.lon, start.lat, start.lon) <= NEAR_START_M;
+      const engines = simCount("NUMBER OF ENGINES", MAX_ENGINES) > 1;
+      console.log(
+        "[SkyDemonConnect] taken off after a stand on blocks with the" +
+          (engines ? " engines" : " engine") +
+          " running, a new flight: " +
+          (route && counts
+            ? this.nameOf(route) + " counts for it"
+            : "no route for it"),
+      );
+      if (!route) {
+        return;
+      }
+      if (counts) {
+        this.elsewhere = null;
+        return;
+      }
+      this.waiting = null;
+      this.noRoute(route, flight);
     }
 
     /**
@@ -540,7 +597,7 @@
         this.load(route);
         return;
       }
-      // Its load put off asking for the G1000's question, see
+      // Its load put off asking for the avionics' own question, see
       // prepareLoad: asked, as the load would have, wherever the
       // aircraft is now, not decided again; away from its start, LOAD
       // doesn't set up the cockpit, as there.
@@ -551,7 +608,7 @@
         }
         this.askOrDefer(
           route,
-          "asked about, the G1000's question closed",
+          "asked about, the " + this.avionics.name + "'s question closed",
           true,
         );
         return;
@@ -611,29 +668,59 @@
 
     /**
      * Asks about route, see ask, why logged first, if any, unless the
-     * G1000's own question is open, see dialogBusy: then offered again
-     * with the next answer, as a route not asked about yet, see isNew,
-     * or, forLoad, as its load would have asked, asked then, see offer.
+     * avionics' own question is open, the G1000's, see dialogBusy, or
+     * that of the G3000 or the G3X Touch in the dialog ours opens in,
+     * which throws busy, see dialogAsker: then offered again with the
+     * next answer, as a route not asked about yet, see isNew, or,
+     * forLoad, as its load would have asked, asked then, see offer. No
+     * retry is used up, see failed, as nothing failed.
      * @param {ServerRoute} route
      * @param {string} [why]
      * @param {boolean} [forLoad]
      */
     askOrDefer(route, why, forLoad) {
       if (this.dialogBusy()) {
-        if (this.deferred !== route.id) {
-          this.deferred = route.id;
-          this.decided(route, "not asked yet, the G1000 asks a question");
-        }
-        this.askNext = forLoad ? route.id : null;
-        this.lastId = null;
+        this.defer(route, forLoad);
         return;
+      }
+      // Logged once asked, or failed: not where it is put off.
+      /** @type {unknown} */
+      let failed = null;
+      try {
+        this.ask(route);
+      } catch (e) {
+        if (e && /** @type {any} */ (e).busy) {
+          this.defer(route, forLoad);
+          return;
+        }
+        failed = e;
       }
       this.deferred = null;
       this.askNext = null;
       if (why) {
         this.decided(route, why);
       }
-      this.ask(route);
+      if (failed) {
+        throw failed;
+      }
+    }
+
+    /**
+     * Puts off asking about route while the avionics ask a question of
+     * their own, see askOrDefer, logged once.
+     * @param {ServerRoute} route
+     * @param {boolean} [forLoad]
+     */
+    defer(route, forLoad) {
+      if (this.deferred !== route.id) {
+        this.deferred = route.id;
+        this.decided(
+          route,
+          "not asked yet, the " + this.avionics.name + " asks a question",
+        );
+      }
+      this.askNext = forLoad ? route.id : null;
+      this.lastId = null;
     }
 
     /**

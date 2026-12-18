@@ -5,8 +5,9 @@
    * had, its steps as before this set again, not of a side kept here; now,
    * what the aircraft holds, by key; all, the steps of the route saved
    * again; rules, its rules changed, VFR or not; steps, those to set
-   * again; kept, the lines of what stays.
-   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[] }} SetAgain
+   * again; kept, the lines of what stays; said, what stays of the
+   * route's changes, by step key, see sayStays.
+   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
    */
 
   /**
@@ -38,12 +39,34 @@
       rules,
       steps: [],
       kept: [],
+      said: new Map(),
     };
     const fresh = changedAgain(a);
     goneAgain(a);
     freshAgain(a, fresh);
     coursesAgain(a);
+    // A later save says what stays only where that changed; a stay that
+    // ended and comes back is said again.
+    applied.told = a.said;
     return a;
+  }
+
+  /**
+   * Notes that what step key sets stays for fact, e.g. "on SPR", as the
+   * route saved again changed, and says so with line, in a's kept, but
+   * not where the set again before said it of the same: a save that
+   * changes nothing the set-up uses then sets nothing, see
+   * CockpitSetup.again.
+   * @param {SetAgain} a
+   * @param {string} key
+   * @param {string} fact
+   * @param {string} line
+   */
+  function sayStays(a, key, fact, line) {
+    a.said.set(key, fact);
+    if (a.applied.told.get(key) !== fact) {
+      a.kept.push(line);
+    }
   }
 
   /**
@@ -185,7 +208,10 @@
         sameSetupVar(radio.key, now[radio.key], radio.want) &&
         !heldAlready(a, st)
       ) {
-        a.kept.push(
+        sayStays(
+          a,
+          st.key,
+          "on " + was.follows.vor,
           st.label +
             " " +
             stepText(st, now[st.key]) +
@@ -206,7 +232,7 @@
 
   /**
    * The NAV radios' sides of VORs the route no longer has stay as they
-   * are, said once, in a's kept.
+   * are, said once, in a's kept: not again by later saves, see sayStays.
    * @param {SetAgain} a
    */
   function goneAgain(a) {
@@ -214,6 +240,11 @@
       .filter(
         (st) => st.group === "NAV" && !a.all.some((s) => s.key === st.key),
       )
+      .filter((st) => {
+        const told = a.applied.told.get(st.key) === "gone";
+        a.said.set(st.key, "gone");
+        return !told;
+      })
       .map((st) => st.label);
     if (gone.length > 0) {
       a.kept.push(
@@ -285,7 +316,10 @@
     for (const st of steps.slice()) {
       if (st.follows && !on(st.follows.key) && !heldAlready(a, st)) {
         steps.splice(steps.indexOf(st), 1);
-        a.kept.push(
+        sayStays(
+          a,
+          st.key,
+          "off " + st.follows.vor + " " + st.want,
           staysLine(
             st,
             now[st.key],

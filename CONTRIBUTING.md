@@ -32,7 +32,9 @@ tools/go.mod `make verify-tidy`.
 lists the targets and what each needs; `make help` lists all of them.
 The plugin's two scripts are made of the fragments in
 `internal/plugin/src`: edit those and run `go generate ./internal/plugin`,
-see [the layout](docs/development.md#build-test-and-release). A change to
+see [the layout](docs/development.md#build-test-and-release). After
+`go test ./internal/plugin -update`, run `make format`: the golden files
+it writes are checked by `make verify-format`. A change to
 the EFB app's page, its HTML, styles or texts, also needs
 `make screenshots` (with podman, or `CONTAINER_RUNTIME=docker`), which
 renders the images in `docs/images/efb` anew: commit those it changes,

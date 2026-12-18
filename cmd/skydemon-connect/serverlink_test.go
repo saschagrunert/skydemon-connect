@@ -557,9 +557,9 @@ func TestRouteStatus(t *testing.T) {
 		t.Errorf("saved: %q", got)
 	}
 
-	w.SetNamedRoute(&route.Route{
+	w.SetFileRoute(&route.Route{
 		Name: "Test", Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
-	}, true)
+	}, true, nil)
 
 	if got := status(); len(got) != 2 || got[1] != "GTN: SKYDEMON + 2 user waypoints ready" {
 		t.Errorf("GTN: %q", got)
@@ -687,9 +687,9 @@ func TestGTNWarning(t *testing.T) {
 		w := gtn.NewChecked(fpl, nil, testutil.Log(t))
 		defer w.Close()
 
-		w.SetNamedRoute(&route.Route{
+		w.SetFileRoute(&route.Route{
 			Name: "Test", Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
-		}, true)
+		}, true, nil)
 
 		time.Sleep(6 * time.Second)
 		synctest.Wait()

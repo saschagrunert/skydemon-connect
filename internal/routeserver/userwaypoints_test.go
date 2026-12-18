@@ -3,6 +3,7 @@ package routeserver_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -153,5 +154,78 @@ func TestLocalNamers(t *testing.T) {
 	got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
 	if got.Points[1].Ident != "ONE" || got.Points[2].Ident != "THREE" || got.Points[0].Name != "" {
 		t.Errorf("points %+v", got.Points)
+	}
+}
+
+// Of a file of two routes, only the served route's user waypoints are
+// logged, not the other's, which is named all the same, e.g. for a form;
+// reading the file again logs nothing new.
+func TestUserWaypointsOfServedRouteLogged(t *testing.T) {
+	t.Parallel()
+
+	skyDemon := t.TempDir()
+	dir, wpts := filepath.Join(skyDemon, "Routes"), filepath.Join(skyDemon, "Waypoints")
+
+	for _, d := range []string{dir, wpts} {
+		err := os.Mkdir(d, 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	b, err := os.ReadFile(filepath.Join("..", "flightplan", "testdata", severalRoutes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The first route's town, and the second's reporting point, become
+	// user waypoints; the third route is left out.
+	text := strings.Replace(string(b), `ToType="Town"`, `ToType="UserWaypoint"`, 1)
+	text = strings.Replace(text, `ToType="ReportingPoint"`, `ToType="UserWaypoint"`, 1)
+	text = regexp.MustCompile(`(?s)(</Route>).*</Route>`).ReplaceAllString(text, "$1")
+	path := filepath.Join(dir, severalRoutes)
+	now := time.Now()
+
+	write := func(at time.Time) {
+		err := os.WriteFile(path, []byte(text), 0o600)
+		if err == nil {
+			err = os.Chtimes(path, at, at)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(now.Add(-time.Minute))
+	writeWaypoints(t, wpts, now.Add(-time.Hour),
+		`<wpt lat="51.25000000" lon="14.31666667"><name>Served</name></wpt>`,
+		`<wpt lat="51.27500000" lon="14.73333333"><name>Other</name></wpt>`)
+
+	l, out := testutil.Logger()
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: l,
+		Locals: []routeserver.LocalNamer{
+			userwaypoints.NewNamer(flightplan.WaypointsFolder(dir), l),
+		},
+	})
+
+	got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if got.Points[1].Name != "Served" {
+		t.Fatalf("points %+v", got.Points)
+	}
+
+	logged := out.String()
+	if !strings.Contains(logged, `is your user waypoint "Served"`) ||
+		strings.Contains(logged, `"Other"`) ||
+		strings.Count(logged, "1 of 1 user waypoints named") != 1 {
+		t.Fatalf("log:\n%s", logged)
+	}
+
+	write(now)
+
+	again := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui))
+	if again.ID != got.ID || strings.Contains(out.String()[len(logged):], "user waypoint") {
+		t.Errorf("read again: %s, log:\n%s", again.ID, out.String()[len(logged):])
 	}
 }

@@ -1982,7 +1982,7 @@ func TestSimBriefImportCheck(t *testing.T) {
 	const (
 		saved = "SimBrief's plan EDDK-EDLN, made %s, as SimBrief.flightplan"
 		old   = "Check it is the plan you want: it is more than 12 hours old"
-		away  = "the aircraft is on the ground 15.1 NM from EDDK, its departure"
+		away  = "the aircraft is on the ground 15 NM from EDDK, its departure"
 	)
 
 	// Bonn-Hangelar, 6 NM from Cologne, the departure: 0.08° north of it
@@ -2305,8 +2305,9 @@ func TestSimBriefImportAlternate(t *testing.T) {
 	}
 }
 
-// A distance is rounded up to a tenth, so that one more than 5 NM never
-// reads 5 NM.
+// A distance is given as the MFD and the EFB app give it: to a tenth
+// below 10 NM, rounded up just beyond 5 NM, so that one more than 5 NM
+// never reads 5 NM; whole from 10 NM.
 func TestNMText(t *testing.T) {
 	t.Parallel()
 
@@ -2314,10 +2315,19 @@ func TestNMText(t *testing.T) {
 		nm   float64
 		want string
 	}{
+		// 5 NM itself, as a distance just beyond it might be rounded to:
+		// never told as the 5 NM it is more than.
+		{routeserver.NearStartNM, "5.1 NM"},
 		{5.01, "5.1 NM"},
+		{5.04, "5.1 NM"},
 		{5.3, "5.3 NM"},
-		{5.34, "5.4 NM"},
-		{42, "42.0 NM"},
+		{5.34, "5.3 NM"},
+		{5.36, "5.4 NM"},
+		{9.94, "9.9 NM"},
+		{9.96, "10 NM"},
+		{15.04, "15 NM"},
+		{42, "42 NM"},
+		{42.26, "42 NM"},
 	} {
 		if got := nmText(tc.nm); got != tc.want {
 			t.Errorf("%v: %q, want %q", tc.nm, got, tc.want)

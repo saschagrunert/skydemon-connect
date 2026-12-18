@@ -6,7 +6,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { plain } = require("./load.js");
+const { load, plain, quietConsole, simVar } = require("./load.js");
 const { Subject, app, talking } = require("./efb-helpers.js");
 
 test("cruiseAt: between the profile's levels", () => {
@@ -1017,6 +1017,36 @@ test("blockTimes: a helicopter lifting off after two minutes on blocks starts th
     onBlocks: null,
     engineStop: null,
   });
+});
+
+test("blockTimes: low off the ground, a takeoff from TAXI_KT, as the flight flies from", () => {
+  const { TAXI_KT, TAKEOFF_KT } = load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject,
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["TAXI_KT", "TAKEOFF_KT"],
+  );
+  assert.equal(TAKEOFF_KT, TAXI_KT);
+  const state = { zulu: 1000, gs: 0, ground: true, running: true };
+  const { tick } = tracker(state);
+  tick({});
+  tick({ gs: 10 }); // off blocks
+  // Off the ground below TAKEOFF_AGL_FT, slower than TAXI_KT: no takeoff.
+  tick({ ground: false, agl: 5, gs: TAXI_KT - 1 }); // at 1003
+  let { times } = tick({});
+  assert.equal(times.takeoff, null);
+  // At TAXI_KT it flies, taken off as it lifted off, at 1003.
+  ({ times } = tick({ gs: TAXI_KT }));
+  assert.equal(times.takeoff, 1003);
 });
 
 test("blockTimes: started in the air, a bounce or a touch and go is no takeoff", () => {

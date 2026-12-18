@@ -220,6 +220,19 @@ func TestTownNamer(t *testing.T) {
 		t.Errorf("names %+v", got)
 	}
 
+	// Local logs nothing of the points, as it names every route of a
+	// file: Kept does, for the route served.
+	if strings.Contains(out.String(), "point 2 (Town)") {
+		t.Errorf("Local logged:\n%s", out)
+	}
+
+	keeper, ok := towns.namer.(route.Keeper)
+	if !ok {
+		t.Fatal("no keeper")
+	}
+
+	_ = keeper.Kept(points)
+
 	logged := out.String()
 	if !strings.Contains(
 		logged,
@@ -231,6 +244,7 @@ func TestTownNamer(t *testing.T) {
 
 	// The same names again aren't logged again.
 	_ = towns.local.Local(points)
+	_ = keeper.Kept(points)
 
 	if out.String() != logged {
 		t.Errorf("logged again:\n%s", out)

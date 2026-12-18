@@ -65,7 +65,7 @@
       // noneAt is when the notes of a hand-over without METARs last went,
       // see tellNone, 0 for never, and noneOf the set and the sim's
       // flight they went for; nearNoted the notes of gatherNear logged
-      // last.
+      // last, but for the count found, see FOUND_COUNT.
       this.noneAt = 0;
       this.noneOf = "";
       this.nearNoted = "";
@@ -442,7 +442,9 @@
      * kept for flight: those that failed, or weren't placed, left out,
      * unlogged, as this runs every NEAREST_METAR_MS, as is a search that
      * failed as the last did. How the lookups went, see roundNotes, is
-     * logged as it changes, see nearNoted, to the console only: it goes
+     * logged as it changes but for the count found, see FOUND_COUNT,
+     * which changes as the aircraft flies, nearly each round, and is
+     * logged only with another change; to the console only: it goes
      * to SkyDemonConnect with no request, which a hand-over's notes, of
      * the same airports and more, do while it wants the METARs.
      * @param {number} flight
@@ -464,8 +466,9 @@
       await this.place(loader, out, round, true);
       this.keep(out, flight);
       const notes = roundNotes(round);
-      if (notes !== this.nearNoted) {
-        this.nearNoted = notes;
+      const noted = notes.replace(FOUND_COUNT, "");
+      if (noted !== this.nearNoted) {
+        this.nearNoted = noted;
         console.log("[SkyDemonConnect] nearest METAR: lookups: " + notes);
       }
     }
@@ -473,7 +476,8 @@
     /**
      * The METAR kept, see keep, of the station nearest p, the aircraft's
      * position, within NEAREST_METAR_M, with how far it is, in metres:
-     * null without one, or without p, see onGlobe.
+     * null without one, kept for NEAREST_KEEP_MS at most, or without p,
+     * see onGlobe.
      * @param {{ lat: number, lon: number }} p
      * @returns {NearestMETAR | null}
      */
@@ -481,9 +485,15 @@
       if (!onGlobe(p)) {
         return null;
       }
+      // Not one kept longer than NEAREST_KEEP_MS, as keep drops them:
+      // with the engines off no lookup runs, which would.
+      const now = Date.now();
       /** @type {NearestMETAR | null} */
       let best = null;
       for (const k of this.kept) {
+        if (now - k.seen >= NEAREST_KEEP_MS) {
+          continue;
+        }
         const m = distanceM(p.lat, p.lon, k.lat, k.lon);
         if (m <= NEAREST_METAR_M && (!best || m < best.m)) {
           best = { ident: k.ident, name: k.name, text: k.text, m };
@@ -917,6 +927,11 @@
       more++;
     }
   }
+
+  // How many airports the search found, in roundNotes, e.g. ", of 42
+  // found within 50 NM", which gatherNear leaves out of the comparison,
+  // as SkyDemonConnect's foundCount does of a hand-over's notes.
+  const FOUND_COUNT = /, of \d+ found within \d+ NM/;
 
   // addMETAR's outcome of an airport's own METAR, see roundNotes.
   const OWN_METAR = "own METAR";

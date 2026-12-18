@@ -32,10 +32,14 @@ const (
 // than any other route, as when it came isn't known: it may have come
 // days ago, while SkyDemonConnect didn't run: unless the PC's clock was
 // behind then, and is set right while it runs, see settled. looked is set
-// once a look ended. Only the look running uses it, see lookNow.
+// once a look ended. unread is whether Config's AheadFile is there but
+// couldn't be read at the start, e.g. held by a virus scanner: it isn't
+// written then, so that the record lasts for the next start. Only the
+// look running uses it, see lookNow.
 type ahead struct {
 	files  map[string]seenAhead
 	looked bool
+	unread bool
 	// passed is how long after then now is, by the clock that setting the
 	// PC's doesn't change, see passed: a test's.
 	passed func(then, now time.Time) time.Duration
@@ -208,14 +212,18 @@ type aheadRecord struct {
 }
 
 // readAhead is the files ahead kept in path, none for "" or a file that
-// can't be read, which is logged unless it isn't there.
-func (s *Server) readAhead(path string) map[string]seenAhead {
+// can't be read, which is logged unless it isn't there. It is read again
+// for a moment while another program has it open. unread is whether it is
+// there but still couldn't be read: not one too large or damaged, which
+// may be replaced.
+func (s *Server) readAhead(path string) (map[string]seenAhead, bool) {
 	files := map[string]seenAhead{}
 	if path == "" {
-		return files
+		return files, false
 	}
 
-	b, err := fileio.ReadRegularFileAtMost(path, maxAheadFile)
+	b, err := fileio.ReadRegularWhileBusy(path, maxAheadFile)
+	unread := err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fileio.ErrTooBig)
 
 	var records []aheadRecord
 
@@ -225,12 +233,24 @@ func (s *Server) readAhead(path string) map[string]seenAhead {
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return files
+		return files, false
+	case unread:
+		s.log.Printf("route: the routes dated ahead of this PC's clock: %v: "+
+			"not written in this run", err)
+
+		return files, true
 	case err != nil:
 		s.log.Printf("route: the routes dated ahead of this PC's clock: %v", err)
 
-		return files
+		return files, false
 	}
+
+	return aheadOf(records), false
+}
+
+// aheadOf is the files ahead records keep, maxAhead of them at most.
+func aheadOf(records []aheadRecord) map[string]seenAhead {
+	files := map[string]seenAhead{}
 
 	for _, r := range records {
 		if len(files) == maxAhead {
@@ -265,9 +285,11 @@ func keptFirst(a, b time.Time) int {
 // maxAhead of them, if they changed since was; a failed write is logged.
 // Those first seen at a time not known are kept first, see keptFirst:
 // one left out would count as saved on its date again, as those settled
-// are to.
+// are to. One that couldn't be read at the start isn't written, see
+// ahead's unread.
 func (s *Server) keepAhead(was ahead) {
-	if s.cfg.AheadFile == "" || maps.EqualFunc(was.files, s.ahead.files, sameAhead) {
+	if s.cfg.AheadFile == "" || s.ahead.unread ||
+		maps.EqualFunc(was.files, s.ahead.files, sameAhead) {
 		return
 	}
 

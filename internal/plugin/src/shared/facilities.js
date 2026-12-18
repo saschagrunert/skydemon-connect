@@ -432,17 +432,25 @@
    * code of AIRPORT_IDENT, as nearestAirport finds the airport at a
    * route's start, in a new search session unless kept, which the EFB
    * app's names of a flight without a route search in, see
-   * Sender.nameFrom; null without. Fails after limitMs without an
+   * Sender.nameFrom; null without. Nearest to at instead, where given,
+   * e.g. where the aircraft lifted off. Fails after limitMs without an
    * answer.
    * @param {FacilityLoader} loader
    * @param {number} limitMs
    * @param {number} [m]
    * @param {boolean} [kept]
+   * @param {{ lat: number, lon: number }} [at]
    */
-  async function airportHere(loader, limitMs, m = NEAR_START_M, kept = false) {
+  async function airportHere(
+    loader,
+    limitMs,
+    m = NEAR_START_M,
+    kept = false,
+    at = planePosition(),
+  ) {
     const near = await nearestFacility(
       loader,
-      planePosition(),
+      at,
       sdk.FacilitySearchType.Airport,
       sdk.FacilityType.Airport,
       m,

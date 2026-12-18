@@ -93,10 +93,12 @@ const (
 func (s *Server) logEFB(query url.Values) {
 	now := time.Now()
 
-	gap, again := s.once.efbAsked(now, efbQuietFor, maxEFBPauses)
+	gap, again, capped := s.once.efbAsked(now, efbQuietFor, maxEFBPauses)
 	if again {
 		s.log.Printf("route: the EFB asks again, after %s without", gap.Round(time.Second))
 	}
+
+	s.logCapped("the EFB's pauses", maxEFBPauses, capped)
 
 	if gap >= efbAnewAfter {
 		s.once.changed(&s.once.efbFlight, "", now)
@@ -115,7 +117,7 @@ func (s *Server) logEFB(query url.Values) {
 			flight)
 	}
 
-	s.logCapped("the EFB's flight", until)
+	s.logCapped("the EFB's flight", maxSetupStates, until)
 
 	setup := setupDone(query.Get(SetupDoneParam))
 
@@ -124,7 +126,7 @@ func (s *Server) logEFB(query url.Values) {
 		s.log.Printf("route: the EFB's cockpit set-up: %s", oneLine(setup))
 	}
 
-	s.logCapped("the EFB's cockpit set-up", until)
+	s.logCapped("the EFB's cockpit set-up", maxSetupStates, until)
 
 	leg := lineOf(query.Get(LegParam), MaxLeg)
 
@@ -133,7 +135,7 @@ func (s *Server) logEFB(query url.Values) {
 		s.log.Printf("route: the EFB's pilot log: %s", leg)
 	}
 
-	s.logCapped("the EFB's pilot log", until)
+	s.logCapped("the EFB's pilot log", maxSetupStates, until)
 
 	gps := efbGPS(query)
 
@@ -142,7 +144,7 @@ func (s *Server) logEFB(query url.Values) {
 		s.log.Printf("route: the EFB reads the GPS's waypoints: %s", gps)
 	}
 
-	s.logCapped("the GPS's waypoints the EFB reads", until)
+	s.logCapped("the GPS's waypoints the EFB reads", maxSetupStates, until)
 }
 
 // efbSeen is the EFB app's flight it asked in last, see efbStarted,
@@ -212,12 +214,12 @@ func efbGPS(query url.Values) string {
 	return "from " + ident(GPSPrevParam) + " to " + ident(GPSNextParam)
 }
 
-// logCapped logs that what changed, see logOnce.changed, isn't logged
-// again until until, if it isn't zero.
-func (s *Server) logCapped(what string, until time.Time) {
+// logCapped logs that what changed, see logOnce.changed, n times, isn't
+// logged again until until, if it isn't zero.
+func (s *Server) logCapped(what string, n int, until time.Time) {
 	if !until.IsZero() {
 		s.log.Printf("route: %s changed %d times within an hour: not logged again until %s",
-			what, maxSetupStates, until.Format("15:04:05"))
+			what, n, until.Format("15:04:05"))
 	}
 }
 
@@ -226,10 +228,13 @@ func (s *Server) logCapped(what string, until time.Time) {
 // polls pause, as it takes the flight for left, or SkyDemonConnect for
 // down, see efbQuietFor.
 func (s *Server) checkEFB(now time.Time) {
-	if gap, quiet := s.once.efbQuiet(now, efbQuietFor, maxEFBPauses); quiet {
+	gap, quiet, until := s.once.efbQuiet(now, efbQuietFor, maxEFBPauses)
+	if quiet {
 		s.log.Printf("route: the EFB hasn't asked for the route for %s",
 			gap.Round(time.Second))
 	}
+
+	s.logCapped("the EFB's pauses", maxEFBPauses, until)
 }
 
 // efbFlight is the EFB app's FlightParam as the log says it: "" for

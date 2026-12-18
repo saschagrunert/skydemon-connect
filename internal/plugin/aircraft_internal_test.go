@@ -201,7 +201,7 @@ func TestAircraftGolden(t *testing.T) {
 
 	if !reflect.DeepEqual(gotJSON, wantJSON) {
 		t.Errorf("the aircraft's names or result changed, see go test ./internal/plugin "+
-			"-update:\n%s", got)
+			"-update, then make format:\n%s", got)
 	}
 }
 

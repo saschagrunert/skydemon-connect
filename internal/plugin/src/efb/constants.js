@@ -109,7 +109,7 @@
   const NOT_SENT_TEXT = "Not sent to the avionics yet";
   // Why the cockpit set-up sets up a route sent with a tap on Send, for
   // the log and its state, see Sender.send.
-  const TAPPED_WHY = "sent with a tap on Send";
+  const TAPPED_WHY = "sent with a tap";
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
@@ -119,7 +119,8 @@
   // SimBrief, within routeserver.AircraftWait, which this is longer than,
   // as contract_internal_test.go checks. A tap within CREATE_AGAIN_MS of
   // one that made it does nothing, as SkyDemonConnect makes the same
-  // aircraft once in as long.
+  // aircraft once per formopen.OpenEvery, as contract_internal_test.go
+  // checks.
   const AIRCRAFT_MS = 60000;
   const CREATE_AGAIN_MS = 5000;
   // What the page says of a tap on Load while the fuel and payload are

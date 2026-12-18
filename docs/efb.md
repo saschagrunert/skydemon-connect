@@ -241,8 +241,8 @@ in flight. It shows from the engine start on, as that line does: the
 station, named by its airport where MSFS has a name, how far it is, and
 the METAR as MSFS gives it, without the station the line names already,
 e.g. `METAR Memmingen (EDJA), 14 NM: 151150Z 04003KT 9999 FEW040 05/M01 Q1028`,
-or `METAR EDJA, 14 NM: …` without a name. Without a METAR within 30 NM
-the line is left out.
+or `METAR EDJA, 14 NM: …` without a name, and `SPECI …` for a special
+report. Without a METAR within 30 NM the line is left out.
 
 Its wind is the station's, as an ATIS or a controller tells it; the line
 above has MSFS's wind at the aircraft, which can differ, e.g. where a
@@ -259,9 +259,10 @@ for them that failed, it waits 5 minutes. It takes those of each
 30 minutes, and shows the nearest of them as the aircraft moves on.
 Those it looks up for the line go nowhere else.
 
-Of the METAR's text, a `METAR` or `SPECI` before it, the station the
-line names already and a closing `=` are left out, its line breaks are
-joined, and it is cut at 200 characters.
+Of the METAR's text, a `METAR` or `SPECI` before it, which the line
+starts with instead, the station the line names already and a closing
+`=` are left out, its line breaks are joined, and it is cut at 200
+characters.
 
 </details>
 
@@ -417,8 +418,9 @@ SimBrief plan as the tray menu's item does, see
 shows the route saved right away. It says the tray's text, of its
 balloon or box: which plan it was and how old, its alternate, and first
 a warning, `Check it is the plan you want: …`, for a plan over 12 hours
-old, but not one planned ahead, whose off-block time is near, or one
-that departs elsewhere than where the aircraft stands.
+old, unless it is planned ahead and its off-block time is near, and for
+one that departs more than 5 NM from where the aircraft stands on the
+ground.
 
 What each text means, and what to do, is in
 [What the MFD and the EFB app say](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
@@ -530,6 +532,12 @@ as the one just flown, unless it starts here too, as a circuit does.
 Where none does, all of the above holds from then on, and the airport
 there is set up.
 
+A takeoff after two minutes or more on blocks with the engine running,
+which starts the block times anew, decides it again too, by where the
+aircraft lifted off, but without a set-up, as it is in the air: the
+route just flown no longer counts unless it starts there, and a flight
+without a route is named by the stand's airport.
+
 The route just flown, its pilot log with its ATAs and its fuel and
 payload, stays shown until the next takeoff, or until another route is
 the newest; then the pilot log names the flight by the stand's airport,
@@ -549,8 +557,9 @@ a start: the route that counts there, at its start, sent or loaded by
 itself, else the airport alone. So it does where none ran, e.g. with the
 avionics off, but a route's set-up that waits goes on waiting. So it is
 once the aircraft turned around after a landing too: the new place is a
-start as any, also for a route from where the leg flown began, or for
-one saved in flight and not sent yet. A route sent before the move is
+start as any, also for a route that starts where the aircraft first
+took off since the flight began or its last turnaround, or for one
+saved in flight and not sent yet. A route sent before the move is
 set up there without being sent again. Never in the air. While
 SkyDemonConnect doesn't answer, or tells nothing yet, the move is
 decided once it answers with a route, or that it has none.
@@ -709,8 +718,8 @@ e.g. with their own tablet for fuel and payload, keep theirs and take none.
 Fuel planned for an aircraft without tanks the app can find isn't loaded,
 which it says too. Below, while that message shows in the flight, until
 the next Load, other loads planned or the flight's end, it shows what the
-aircraft weighs now and its maximum, e.g. "The aircraft now weighs 1121 of
-1200 kg", in red above the maximum.
+aircraft weighs now and its maximum, e.g. "The aircraft now weighs 1,121 of
+1,200 kg", in red above the maximum.
 
 ### Loaded again as changed in SkyDemon
 

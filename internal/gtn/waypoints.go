@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,7 +50,7 @@ const (
 	// waypointsNewline ends each line, as the GTN's files are Windows'.
 	waypointsNewline = "\r\n"
 	// maxNamesWait is how long the user waypoints wait for their points'
-	// names, see SetNamedRoute, before they are written without those
+	// names, see SetFileRoute, before they are written without those
 	// that didn't come, e.g. VRP01: the GTN imports the file it read as
 	// it started, and keeps a name it imported at a position. Fetching a
 	// country's names from openAIP or GeoNames takes some seconds.
@@ -59,7 +60,7 @@ const (
 // errNotOurs is a file of user waypoints not SkyDemonConnect's.
 var errNotOurs = errors.New("not SkyDemonConnect's")
 
-// ourLine is a line of a file of user waypoints that UserWaypoints
+// ourLine is a line of a file of user waypoints that FileWaypoints
 // writes, as the GTN was seen to import them: a name of 1 to 6 of A-Z and
 // 0-9, a comment of marker and words of A-Z, 0-9 and /, and the position
 // in degrees on the globe, see degreesOf; the comment's length is checked
@@ -69,7 +70,7 @@ var ourLine = regexp.MustCompile(`^[A-Z0-9]{1,6},(` + marker + `(?: [A-Z0-9/]+)*
 	`-?(?:[1-8]?[0-9]\.[0-9]{7}|90\.0000000),` +
 	`-?(?:(?:1[0-7][0-9]|[1-9]?[0-9])\.[0-9]{7}|180\.0000000)$`)
 
-// safeLine reports whether line is one of UserWaypoints', ourLine with a
+// safeLine reports whether line is one of FileWaypoints', ourLine with a
 // comment of at most maxComment characters: one the GTN imports. It
 // fails the import of another, and may drop the lines after it.
 func safeLine(line string) bool {
@@ -78,11 +79,21 @@ func safeLine(line string) bool {
 	return len(m) == 2 && len(m[1]) <= maxComment
 }
 
-// UserWaypoints is the GTN's file of user waypoints of r's points that GFP
-// writes as positions, of airports, so that the GTN shows each by its
-// name rather than one of its own, e.g. USR000: "" for a route without.
+// FileWaypoints is the GTN's file of user waypoints of the points of
+// every route of routes that GFP writes as positions, of airports, so
+// that the GTN shows each by its name rather than one of its own, e.g.
+// USR000: "" for routes without. routes are those of a file the GTN may
+// get one after the other, in the file's order: the GTN reads the file
+// only as it starts, so that it holds the points of the routes after a
+// landing too.
+//
 // A point GFP names by the sim's fix it is, see simIdent, whoever's its
-// name, is the GTN's own waypoint, and has none.
+// name, is the GTN's own waypoint, and has none; nor has a point of
+// another route at its position, as GFP writes it: a route not handed
+// out yet lacks the sim's fixes, see Writer.SetFileRoute, and would put a
+// user waypoint on the GTN's own. A point of the same route there without
+// the fix, one the sim's names didn't take, e.g. of another kind, is
+// written as a position, and has one.
 // An aerodrome is one only once airports is a whole world's list: before,
 // it may be an airport of the sim's that the list lacks, which the GTN
 // would keep a user waypoint on, and which the plan gets the code of once
@@ -97,41 +108,85 @@ func safeLine(line string) bool {
 // capitals A-Z, digits, spaces and /, cut to maxComment. The position is
 // GFP's, rounded to a tenth of a minute: the GTN names a plan's point by
 // the user waypoint at it, or by one it holds already within some half
-// a nautical mile. Points at the same position as GFP writes it
-// share the first one's line. A route pln.Waypoints can't name, e.g. of
-// one point, has none. Each line is checked to be safeLine, and left out
-// if it isn't, e.g. of a position off the globe.
-func UserWaypoints(r *route.Route, airports []position.Airport) string {
-	wps, err := pln.Waypoints(r, airports)
-	if err != nil {
-		return ""
-	}
-
+// a nautical mile. Points at the same position as GFP writes it share
+// the first one's line, also across routes, and the names of the lines
+// are unique: the first route's are as pln.Waypoints gives them, and a
+// later route's name of a line before gets another, see
+// pln.WaypointsBesides, as the GTN tells a plan's points by their
+// positions. A route pln.Waypoints can't name, e.g. of one point, has
+// none. Each line is checked to be safeLine, and left out if it isn't,
+// e.g. of a position off the globe. At most maxWaypoints of them.
+func FileWaypoints(routes []*route.Route, airports []position.Airport) string {
 	whole := position.IsWholeWorld(airports)
 
-	var b strings.Builder
+	var (
+		b     strings.Builder
+		taken []string
+	)
 
-	seen := map[string]bool{}
+	seen, fixes := map[string]bool{}, fixesOf(routes)
 
-	for i, point := range wps {
-		pos := gfpPosition(point.Lat, point.Lon)
-		if point.Airport || point.Aerodrome && !whole || simIdent(&r.Points[i]) != "" ||
-			seen[pos] || len(seen) == maxWaypoints {
+	for n, r := range routes {
+		wps, err := pln.WaypointsBesides(r, airports, taken)
+		if err != nil {
 			continue
 		}
 
-		line := point.ID + "," + commentOf(point) + "," + degreesOf(point.Lat) + "," +
-			degreesOf(point.Lon)
-		if !safeLine(line) {
-			continue
+		for i, point := range wps {
+			pos := gfpPosition(point.Lat, point.Lon)
+			if seen[pos] || len(seen) == maxWaypoints ||
+				slices.ContainsFunc(fixes[pos], func(of int) bool { return of != n }) {
+				continue
+			}
+
+			line := lineOf(point, &r.Points[i], whole)
+			if line == "" {
+				continue
+			}
+
+			seen[pos], taken = true, append(taken, point.ID)
+
+			b.WriteString(line + waypointsNewline)
 		}
-
-		seen[pos] = true
-
-		b.WriteString(line + waypointsNewline)
 	}
 
 	return b.String()
+}
+
+// fixesOf are the routes, by their index in routes, of a point that GFP
+// names by the sim's fix it is, see simIdent, by its position as GFP
+// writes it.
+func fixesOf(routes []*route.Route) map[string][]int {
+	fixes := map[string][]int{}
+
+	for n, r := range routes {
+		for i := range r.Points {
+			if p := &r.Points[i]; simIdent(p) != "" {
+				pos := gfpPosition(p.Lat, p.Lon)
+				fixes[pos] = append(fixes[pos], n)
+			}
+		}
+	}
+
+	return fixes
+}
+
+// lineOf is the line of point, p's, in the file of user waypoints, with
+// whole whether the sim's airports are a whole world's list, see
+// FileWaypoints; "" for none: an airport, an aerodrome before a whole
+// list, the sim's fix, or a line that isn't safeLine.
+func lineOf(point pln.Waypoint, p *route.Point, whole bool) string {
+	if point.Airport || point.Aerodrome && !whole || simIdent(p) != "" {
+		return ""
+	}
+
+	line := point.ID + "," + commentOf(point) + "," + degreesOf(point.Lat) + "," +
+		degreesOf(point.Lon)
+	if !safeLine(line) {
+		return ""
+	}
+
+	return line
 }
 
 // commentOf is the comment of wp's user waypoint: marker and its name in
@@ -160,7 +215,7 @@ func degreesOf(v float64) string {
 	return strconv.FormatFloat(deg, 'f', degreeDecimals, 64)
 }
 
-// ours reports whether b is a file of user waypoints that UserWaypoints
+// ours reports whether b is a file of user waypoints that FileWaypoints
 // wrote: lines of its, see safeLine, each ending in CRLF, at least one;
 // or one that holds nothing, blank, e.g. made empty by the pilot or
 // another program, which has no waypoints to lose.
@@ -188,21 +243,21 @@ func (w *Writer) waypointsPath() string {
 	return filepath.Join(filepath.Dir(w.dir), WaypointsName)
 }
 
-// writeWaypoints writes the route's user waypoints, see UserWaypoints,
-// into the folder above the plan's, if they changed or the file is gone,
-// see unchangedWaypoints, or removes the file for a route without, and
-// reports whether the file is as it should be, or one not
-// SkyDemonConnect's was left alone. Without a whole list of
-// airports, a file of ours that holds them, and more at the route's
-// aerodromes only, is kept, see keeps, until a whole list came, also one
-// that gives the same. Each is logged. A failure is logged and tried
-// again, as the plan's.
+// writeWaypoints writes the user waypoints of the route's file, see
+// FileWaypoints, into the folder above the plan's, if they changed or the
+// file is gone, see unchangedWaypoints, or removes the file for routes
+// without, and reports whether the file is as it should be, or one not
+// SkyDemonConnect's was left alone. Without a whole list of airports, a
+// file of ours that holds them, and more at the routes' aerodromes only,
+// is kept, see keeps, until a whole list came, also one that gives the
+// same. Each is logged. A failure is logged and tried again, as the
+// plan's.
 func (w *Writer) writeWaypoints() bool {
 	whole := position.IsWholeWorld(w.airports)
 
 	path := w.waypointsPath()
 
-	data := UserWaypoints(w.route, w.airports)
+	data := FileWaypoints(w.file, w.airports)
 	if w.unchangedWaypoints(path, data, whole) {
 		return true
 	}
@@ -249,18 +304,31 @@ func (w *Writer) unchangedWaypoints(path, data string, whole bool) bool {
 func (w *Writer) logWaypoints(path, data, kept string) {
 	switch {
 	case kept != "":
-		w.log.Printf("route: GTN user waypoints: %d for %q kept as %s, with aerodromes "+
+		w.log.Printf("route: GTN user waypoints: %d for %s kept as %s, with aerodromes "+
 			"the airports known yet can't tell", strings.Count(kept, waypointsNewline),
-			w.route.Title(), path)
+			w.routes(), path)
 	case data == "":
-		w.log.Printf("route: GTN user waypoints: none for %q", w.route.Title())
+		w.log.Printf("route: GTN user waypoints: none for %s", w.routes())
 	case w.named:
-		w.log.Printf("route: GTN user waypoints: %d for %q as %s",
-			strings.Count(data, waypointsNewline), w.route.Title(), path)
+		w.log.Printf("route: GTN user waypoints: %d for %s as %s",
+			strings.Count(data, waypointsNewline), w.routes(), path)
 	default:
-		w.log.Printf("route: GTN user waypoints: %d for %q as %s, without the names that "+
-			"didn't come within %v", strings.Count(data, waypointsNewline), w.route.Title(),
+		w.log.Printf("route: GTN user waypoints: %d for %s as %s, without the names that "+
+			"didn't come within %v", strings.Count(data, waypointsNewline), w.routes(),
 			path, maxNamesWait)
+	}
+}
+
+// routes names the routes the user waypoints are of, for the log: the
+// route's title, in quotes, and how many others of its file there are.
+func (w *Writer) routes() string {
+	switch n := len(w.file) - 1; n {
+	case 0:
+		return strconv.Quote(w.route.Title())
+	case 1:
+		return strconv.Quote(w.route.Title()) + " and the other route of its file"
+	default:
+		return fmt.Sprintf("%q and the %d other routes of its file", w.route.Title(), n)
 	}
 }
 
@@ -324,7 +392,7 @@ func (w *Writer) placeWaypoints(path, data string, whole bool) (string, error) {
 	}
 
 	// Without a file, data "" keeps none, and there is none to remove.
-	if !whole && keeps(string(b), data, w.route) {
+	if !whole && keeps(string(b), data, w.file) {
 		return string(b), nil
 	}
 
@@ -342,18 +410,20 @@ func (w *Writer) placeWaypoints(path, data string, whole bool) (string, error) {
 }
 
 // keeps reports whether file, a file of user waypoints of ours, holds
-// data's points, r's, and more at r's aerodromes only: as a whole list of
+// data's points, routes', and more at their aerodromes only: as a whole list of
 // airports wrote it, while a short one leaves the aerodromes out, see
-// UserWaypoints. The points are told by their comments and positions,
+// FileWaypoints. The points are told by their comments and positions,
 // not by their names: the whole list's are kept, which the plan's codes
 // gave, while a short one may name an aerodrome as a point, which takes
 // the name of a later point, e.g. KRANI, which is then KRAN2.
-func keeps(file, data string, r *route.Route) bool {
+func keeps(file, data string, routes []*route.Route) bool {
 	aerodromes := map[string]bool{}
 
-	for _, p := range r.Points {
-		if p.Aerodrome {
-			aerodromes[gfpPosition(p.Lat, p.Lon)] = true
+	for _, r := range routes {
+		for _, p := range r.Points {
+			if p.Aerodrome {
+				aerodromes[gfpPosition(p.Lat, p.Lon)] = true
+			}
 		}
 	}
 

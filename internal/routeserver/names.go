@@ -56,6 +56,24 @@ type stater interface {
 	State() string
 }
 
+// localLogger is a LocalNamer that logs its names of the route served
+// apart from naming, see nameLocked: Local names every route of a file,
+// and logs none, so that the other routes' names aren't logged as the
+// served one's.
+type localLogger interface {
+	LogNames(points []route.Point)
+}
+
+// logLocalNamesLocked has the local namers log their names of the route
+// read, see localLogger; with mu held.
+func (s *Server) logLocalNamesLocked() {
+	for _, local := range s.locals {
+		if l, ok := local.(localLogger); ok {
+			l.LogNames(s.src.route.Points)
+		}
+	}
+}
+
 // localNames are the local namers' names of points, each point's of the
 // first that names it; without mu held, see readRoutes.
 func (s *Server) localNames(points []route.Point) []route.Name {
@@ -346,10 +364,13 @@ func firstNames(lists [][]route.Name) []route.Name {
 
 // nameLocked gives the route read the names of its ID that came, and
 // hands it to each namer's naming, in place of one waiting, unless it
-// got all of that namer's or is being named by it; with mu held.
+// got all of that namer's or is being named by it; with mu held. The
+// local namers log their names of it, see localLogger.
 func (s *Server) nameLocked() {
 	id := s.src.route.ID
 	s.src.route = withNames(s.src.route, s.namesLocked(id))
+
+	s.logLocalNamesLocked()
 
 	for _, n := range s.namings {
 		if (n.named.id == id && n.named.done) || n.naming == id {

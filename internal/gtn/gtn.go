@@ -17,6 +17,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -184,6 +185,12 @@ type Writer struct {
 	mu       sync.Mutex
 	route    *route.Route
 	airports []position.Airport
+	// file are the routes of route's file the user waypoints are of, in
+	// its order, route among them, see SetFileRoute; handed are the
+	// routes of it handed over as the route, by ID, with the names they
+	// had as last handed over.
+	file   []*route.Route
+	handed map[string]*route.Route
 	// written is the plan last written, "" before the first; kept is set
 	// while it is the plan the file was kept instead of, which a whole
 	// list of airports writes all the same.
@@ -197,7 +204,7 @@ type Writer struct {
 	oldFallbackDone   bool
 	oldFallbackFailed bool
 	// waypoints is the file of user waypoints last written, see
-	// UserWaypoints, "" for none, and waypointsSet whether the file is as
+	// FileWaypoints, "" for none, and waypointsSet whether the file is as
 	// it says, written or removed: not before the first write, nor while
 	// one not SkyDemonConnect's is there.
 	waypoints    string
@@ -205,7 +212,7 @@ type Writer struct {
 	// waypointsKept is set while the file is one kept instead, see
 	// writeWaypoints, which a whole list of airports writes all the same.
 	waypointsKept bool
-	// named is whether the route's names are all in, see SetNamedRoute;
+	// named is whether the route's names are all in, see SetFileRoute;
 	// namesWait, unless nil, writes the user waypoints without them once
 	// maxNamesWait is over, and waitedOut is set once it was, until another
 	// route or the names come. waits counts the waits set, so that one
@@ -266,7 +273,7 @@ func NewChecked(dir string, check func(dir string) error, l *log.Logger) *Writer
 // that user's route. The folder is shared with the PC's other users,
 // who may put a file there before SkyDemonConnect does, which a copy not
 // run as administrator then can't replace. A file of user waypoints such
-// a user made is never SkyDemonConnect's, see UserWaypoints.
+// a user made is never SkyDemonConnect's, see FileWaypoints.
 func (w *Writer) SetOwnerCheck(trusted func(path string) (bool, error)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -359,10 +366,16 @@ func stillThere(path string, was fs.FileInfo) bool {
 		now.ModTime().Equal(was.ModTime()) && os.SameFile(was, now)
 }
 
-// SetNamedRoute hands over the newest route, with named whether its names
+// SetFileRoute hands over the newest route, with named whether its names
 // are all in that come soon: until they are, the user waypoints wait for
-// them, at most maxNamesWait, see writeWaypoints.
-func (w *Writer) SetNamedRoute(r *route.Route, named bool) {
+// them, at most maxNamesWait, see writeWaypoints. file are the routes of
+// its file the GTN may get, one after the other, in the file's order, r
+// among them, nil for r alone: the user waypoints are of them all, see
+// FileWaypoints, each route with the names it had as last handed over,
+// so that handing over the next one changes the file only by the names
+// that came for it; one never handed over as it is in file, e.g. with
+// the local names it has now.
+func (w *Writer) SetFileRoute(r *route.Route, named bool, file []*route.Route) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -371,6 +384,7 @@ func (w *Writer) SetNamedRoute(r *route.Route, named bool) {
 	}
 
 	w.route, w.named = r, named
+	w.setFile(r, file)
 	w.write()
 }
 
@@ -397,6 +411,36 @@ func (w *Writer) Close() {
 
 	w.stopWait()
 	w.snapshot()
+}
+
+// setFile sets file, of r, see SetFileRoute, with mu held: r as it is,
+// each other route as last handed over, else as file has it, and handed
+// of its routes alone.
+func (w *Writer) setFile(r *route.Route, file []*route.Route) {
+	if !slices.ContainsFunc(file, func(f *route.Route) bool { return f.ID == r.ID }) {
+		file = []*route.Route{r}
+	}
+
+	handed := map[string]*route.Route{}
+	w.file = make([]*route.Route, len(file))
+
+	for i, f := range file {
+		was, ok := w.handed[f.ID]
+
+		switch {
+		case f.ID == r.ID:
+			f, ok = r, true
+		case ok:
+			f = was
+		}
+
+		w.file[i] = f
+		if ok {
+			handed[f.ID] = f
+		}
+	}
+
+	w.handed = handed
 }
 
 // planPath is where the plan is.

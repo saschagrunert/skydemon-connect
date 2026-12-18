@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,8 +19,10 @@ import (
 
 // applied is what applying the settings window did so far: what changed
 // at once, what changes from the next start, what Start with MSFS told,
-// and what to tell in a box, errors and warnings.
+// and what to tell in a box, errors and warnings; and the log, which the
+// errors go to as well.
 type applied struct {
+	log               *log.Logger
 	now, later, boxes []string
 	msfs              tray.Told
 }
@@ -34,8 +37,16 @@ func (a *applied) add(what string, live bool) {
 	}
 }
 
-// fail notes err, of a change not made, for the box.
-func (a *applied) fail(err error) { a.boxes = append(a.boxes, prose.Sentence(err)) }
+// fail notes err, of a change not made, for the box, and logs it, on one
+// line: an error may hold paragraphs, e.g. partlySaved's.
+func (a *applied) fail(err error) {
+	if a.log != nil {
+		msg := strings.ReplaceAll(err.Error(), "\n\n", " ")
+		a.log.Printf("settings: %s", strings.ReplaceAll(msg, "\n", " "))
+	}
+
+	a.boxes = append(a.boxes, prose.Sentence(err))
+}
 
 // fileChange is a change of the settings file: the setting, and what is
 // done once it is saved, which returns what changed and whether at once.
@@ -52,7 +63,7 @@ type fileChange struct {
 // keeps none of the others from being made. It returns what to tell:
 // what changed in a balloon, or in a box with what went wrong.
 func (w *settingsWindow) apply(f *win.Form, seen *opened) tray.Told {
-	var done applied
+	done := applied{log: w.s.l}
 
 	if w.changed(f, seen, labelMSFS) {
 		w.applyMSFS(f.Field(labelMSFS).Checked, &done)

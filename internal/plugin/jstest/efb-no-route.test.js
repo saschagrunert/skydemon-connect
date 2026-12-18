@@ -423,6 +423,40 @@ test("Sender: the set-up without a route says why where no airport is where the 
   );
 });
 
+test("Sender: the set-up without a route asks again where the sim didn't answer its search for the airport, three times at most", async () => {
+  const box = { route: FAR_OLD_ROUTE, down: true };
+  const t = cockpitSender(box);
+  await poll(t.s);
+  assert.deepEqual(t.all, []);
+  assert.equal(
+    t.s.setupState.get(),
+    "Cockpit not set up: the sim didn't answer the search for an airport\nWithout a route: no answer to a search within 5 NM: no answer in 60 s",
+  );
+  // Answered at the next poll: set up.
+  box.down = false;
+  await poll(t.s);
+  assert.deepEqual(plain(t.all), EDAA_ALONE);
+  assert.equal(
+    t.s.setupLines.get()[0],
+    "For EDAA, without a route: your newest route starts 60 NM away",
+  );
+  await poll(t.s);
+  assert.equal(t.all.length, EDAA_ALONE.length);
+
+  // Never answered: asked three times, then not again.
+  const never = { route: FAR_OLD_ROUTE, down: true };
+  const u = cockpitSender(never);
+  for (let i = 0; i < 5; i++) {
+    await poll(u.s);
+  }
+  assert.equal(
+    saying(u.logged.log, "the sim didn't answer the search for an airport")
+      .length,
+    3,
+  );
+  assert.deepEqual(u.all, []);
+});
+
 test("Sender: a route saved at the stand after the set-up without a route sets up as at its start, what the pilot changed since staying", async () => {
   const box = { route: FAR_OLD_ROUTE };
   const t = cockpitSender(box);
@@ -483,7 +517,7 @@ test("Sender: Send with no route for the flight sends it, and sets up the airpor
   assert.equal(t.values["COM ACTIVE FREQUENCY:2"], 123.13);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDAA, without a route: set up anew with a tap on Send",
+    "For EDAA, without a route: set up anew with a tap",
   );
   // The route's own set-up, away from its start: none.
   await poll(t.s);
@@ -578,7 +612,7 @@ test("Sender: in a turnaround where the newest route doesn't start, the airport 
   assert.deepEqual(comActives(t.all), EDBB_ACTIVES);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDBB, without a route: after the landing at EDBB, on blocks with the engine stopped",
+    "For EDBB, without a route: after the landing, on blocks with the engine stopped",
   );
   assert.equal(t.s.status.get(), noRoute(39));
   // The route flown, its pilot log and fuel and payload, still shown
@@ -593,6 +627,8 @@ test("Sender: in a turnaround where the newest route doesn't start, the airport 
   await efbFlyAlong(t, [8.2, 8.5]);
   assert.equal(t.s.shows(t.s.route), false);
   assert.equal(t.s.noRoute.get(), "EDBB (no route)");
+  // How far away the newest starts, as the aircraft flies away.
+  assert.equal(t.s.status.get(), noRoute(58));
 
   // The newest route starting at the stand: set up, as before, not the
   // airport alone.
@@ -778,7 +814,7 @@ test("Sender: a tap on Send while the set-up without a route waits sets the airp
   assert.deepEqual(plain(t.all), EDAA_ALONE);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDAA, without a route: set up anew with a tap on Send",
+    "For EDAA, without a route: set up anew with a tap",
   );
 });
 
@@ -928,6 +964,10 @@ test("Sender: after a move on the ground, a route counts only where it starts wh
   await poll(t.s);
   assert.equal(t.s.counts(t.s.route), false);
   assert.equal(t.s.status.get(), noRoute(39));
+  // How far away it starts, anew as the aircraft flies away.
+  Object.assign(t.values, { "SIM ON GROUND": 0, "PLANE LONGITUDE": 5.5 });
+  await poll(t.s);
+  assert.equal(t.s.status.get(), noRoute(58));
 
   // So too after an older route that was none came first.
   const two = {

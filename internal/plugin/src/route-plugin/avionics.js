@@ -13,6 +13,10 @@
    * those still open, as their flight is left, by close, of an entry,
    * which returns whether it closed it: the avionics close theirs only
    * at a power-on, not with the flight. It returns how many it closed.
+   * Where the avionics' own question holds the dialog in the stack, e.g.
+   * the GTC's of a VNAV constraint, open throws that it is already open:
+   * it then throws an error marked busy, which asks once that dialog is
+   * closed, see askOrDefer.
    * @param {() => any} open
    * @param {() => unknown} [stack]
    * @param {(entry: any) => boolean} [close]
@@ -28,7 +32,19 @@
       const key = String(stack());
       let held = shown.get(key);
       if (!held) {
-        held = { entry: open(), seq };
+        let entry;
+        try {
+          entry = open();
+        } catch (e) {
+          if (!errorText(e).includes("already open")) {
+            throw e;
+          }
+          throw Object.assign(
+            new Error("the dialog asks a question of its own"),
+            { busy: true },
+          );
+        }
+        held = { entry, seq };
         shown.set(key, held);
       }
       held.seq = seq;

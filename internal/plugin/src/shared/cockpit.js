@@ -21,8 +21,9 @@
    * What the cockpit set-up, or a set again, last put in the aircraft:
    * its steps, by key, as read back, the airport at its start; before,
    * the values of SETUP_VARS right before the set-up, by key; alone, it
-   * set up the airport alone, see airportRoute.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, before: Record<string, number>, alone: boolean }} SetupApplied
+   * set up the airport alone, see airportRoute; told, what a set again
+   * last said stays, by step key, see sayStays.
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string> }} SetupApplied
    */
 
   /**
@@ -379,10 +380,13 @@
       // route was looked at, see rearms, 0 before; legFrom: where the leg
       // flown to that landing began, the first takeoff of Blocks.takeoffs
       // from legStart on, none for a flight started in the air, see
-      // flewFrom; legStart, the next leg's first; turnText: how the
-      // aircraft stands in the turnaround, see turnaroundText, as of the
-      // last look after a landing, "" before; movedFor: the landing after
-      // which the aircraft moved on the ground since, see moved, 0 before.
+      // flewFrom, and legRoute the ID of the route flown to that landing,
+      // see afterLanding, "" for none; flying: the ID of the route the
+      // avionics took last, see flies, "" for none; legStart, the next
+      // leg's first; turnText: how the aircraft stands in the turnaround,
+      // see turnaroundText, as of the last look after a landing, ""
+      // before; movedFor: the landing after which the aircraft moved on
+      // the ground since, see moved, 0 before.
       this.landing = 0;
       this.movedFor = 0;
       /** @type {string} */
@@ -391,6 +395,8 @@
       this.rearmedAt = 0;
       /** @type {{ lat: number, lon: number }[]} */
       this.legFrom = [];
+      this.legRoute = "";
+      this.flying = "";
       /** @type {number} */
       this.legStart = 0;
       this.powered = null;
@@ -457,9 +463,17 @@
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
       // stands was looked for in, to set up without a route, see airport,
-      // -1 for none yet; turnLooked: the landing whose turnaround was
-      // looked at, see turnaroundNew, 0 before.
+      // -1 for none yet; airportFails: its searches in a row there that
+      // the sim didn't answer, airportWhy why the last was asked, and
+      // airportSearch the search running, null without, see airport;
+      // turnLooked: the landing whose turnaround was looked at, see
+      // turnaroundNew, 0 before.
       this.airportAt = -1;
+      /** @type {number} */
+      this.airportFails = 0;
+      this.airportWhy = "";
+      /** @type {object | null} */
+      this.airportSearch = null;
       this.turnLooked = 0;
     }
 
@@ -537,7 +551,8 @@
     /**
      * Whether airport would look for the airport where the aircraft
      * stands now, by flew and tapped as there: so that a caller asks
-     * only then.
+     * only then. Also again where the sim didn't answer its search there,
+     * see airportRetry.
      * @param {SetupFlew} flew
      * @param {boolean} [tapped]
      */
@@ -548,8 +563,25 @@
         onGround() &&
         positionKnown() &&
         (!!tapped ||
-          (!this.over && !this.waiting && this.airportAt !== this.landing))
+          (!this.over &&
+            !this.waiting &&
+            (this.airportAt !== this.landing || !!this.airportRetry())))
       );
+    }
+
+    /**
+     * Why the airport where the aircraft stands is to be looked for
+     * again, see airport, as the sim didn't answer its search there, as
+     * it may while it still loads the flight: ARRIVAL_TRIES times at
+     * most, not while one runs. "" where it isn't.
+     */
+    airportRetry() {
+      return this.airportAt === this.landing &&
+        this.airportFails > 0 &&
+        this.airportFails < ARRIVAL_TRIES &&
+        !this.airportSearch
+        ? this.airportWhy
+        : "";
     }
 
     /**
@@ -565,7 +597,9 @@
      * Send, anew, see anew, also after one. It waits, sets, reads back and
      * reads again as a route's set-up does, see set; why tells why, for
      * the log and state, see armedLine. Without an airport there, state
-     * says so. Returns what to tell, see attempt.
+     * says so, and where the sim didn't answer the search, that, as it
+     * is asked again then, see airportRetry. Returns what to tell, see
+     * attempt.
      * @param {() => boolean} current
      * @param {SetupFlew} flew
      * @param {string} why
@@ -577,21 +611,36 @@
       if (!this.airportDue(flew, tapped) || !loader) {
         return null;
       }
+      if (this.airportAt !== this.landing) {
+        this.airportFails = 0;
+      }
       this.airportAt = this.landing;
+      this.airportWhy = why;
+      const search = {};
+      this.airportSearch = search;
       const generation = this.generation;
       const radius = NEAR_START_M / METERS_PER_NM + " NM";
       let fac = null;
       let how = "none within " + radius + " of the aircraft";
+      let answered = true;
       try {
         fac = await airportHere(loader, SETUP_LOOKUP_MS);
       } catch (e) {
+        answered = false;
         how = "no answer to a search within " + radius + ": " + errorText(e);
+      } finally {
+        if (this.airportSearch === search) {
+          this.airportSearch = null;
+        }
       }
       if (generation !== this.generation || !current()) {
         return null;
       }
+      this.airportFails = answered ? 0 : this.airportFails + 1;
       if (!fac) {
-        const not = "Cockpit not set up: no airport where the aircraft stands";
+        const not = answered
+          ? "Cockpit not set up: no airport where the aircraft stands"
+          : "Cockpit not set up: the sim didn't answer the search for an airport";
         console.log("[SkyDemonConnect] " + not + ", " + how);
         if (!this.done && !this.waiting) {
           this.state = not + "\nWithout a route: " + how;
@@ -689,16 +738,35 @@
     }
 
     /**
+     * Notes route as the one the avionics took last in the flight, sent
+     * with a tap on the EFB app's Send or by itself, or loaded: the route
+     * flown to the next landing, see afterLanding, e.g. circuits sent in
+     * flight, not the one set up at its start, so that the next route of
+     * a plan handed out after it sets up, see flewFrom. It stays the
+     * avionics' route after the landing, until another.
+     * @param {ServerRoute} route
+     */
+    flies(route) {
+      this.flying = route.id;
+    }
+
+    /**
      * Whether route starts where the leg flown to the landing began, its
      * first takeoff, see legFrom, within TOOK_OFF_M, e.g. a circuit's,
      * or the route back to the departure after a touch and go at the
      * destination: the leg flown, which no turnaround sets up again,
      * whether or not it was set up at its start. Not the next route from
      * an airfield near the departure, e.g. after a hop of a few NM, nor
-     * once the aircraft moved on the ground since, see moved.
+     * once the aircraft moved on the ground since, see moved, nor the
+     * next route of a plan with several landings that SkyDemonConnect
+     * hands out after the one flown to the landing, see legRoute, also
+     * from the same airfield, e.g. after circuits.
      * @param {ServerRoute} route
      */
     flewFrom(route) {
+      if (route.follows && route.follows === this.legRoute) {
+        return false;
+      }
       const start = route.points[0];
       return this.legFrom.some(
         (p) => distanceM(p.lat, p.lon, start.lat, start.lon) <= TOOK_OFF_M,
@@ -766,12 +834,15 @@
      * the next leg's load back, but one after the landing, e.g. a refuel
      * at the stand, does; not while a load is in flight, whose end takes
      * it. The avionics' power as watched and the arrival presets stay the
-     * flight's. Nothing waits for the route just flown.
+     * flight's. Nothing waits for the route just flown, whose ID is kept,
+     * see legRoute: that of the route the avionics took last, see flies,
+     * as each route is sent or loaded before it sets up.
      */
     afterLanding() {
       if (this.loads && !this.inFlight()) {
         this.takeLoads();
       }
+      this.legRoute = this.flying;
       this.generation++;
       this.over = false;
       this.looking = false;
@@ -1788,6 +1859,7 @@
         vfr: !!route.vfr,
         before: d.now,
         alone: d.alone,
+        told: new Map(),
       };
       return told;
     }

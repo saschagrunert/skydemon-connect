@@ -234,7 +234,8 @@ gives the release zip itself.
 The route's JSON, which the plugin's scripts read, is kept with every key
 in `internal/plugin/jstest/testdata/route.golden.json`: a field of the
 route added, renamed or dropped fails a Go test until
-`go test ./internal/plugin -update` writes the file anew, and a
+`go test ./internal/plugin -update` writes the file anew; `make format`
+then lays it out as Prettier wants, as `make verify-format` checks. A
 JavaScript test checks that the scripts read each of its keys, but those
 it lists as sent for neither. Next to it, `cruise.golden.json` keeps the
 true airspeed and the endurance VATSIM's form gets of a few routes, which

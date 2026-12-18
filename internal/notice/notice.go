@@ -691,17 +691,25 @@ func (h *Hub) fitted(kept []keptNotice) []byte {
 }
 
 // readKept is the notices the file at path keeps, see KeepIn, and
-// whether it is there: one that can't be read, logged, keeps none.
+// whether it was read, to be removed: one too large, or damaged, logged,
+// keeps none. It is read again for a moment while another program has it
+// open, e.g. a virus scanner as Windows starts; one that still can't be
+// read, logged, isn't removed: it is read again at the next start, unless
+// notices held as the app quits take its place, see KeepIn.
 func (h *Hub) readKept(path string) ([]keptNotice, bool) {
-	text, err := userfolders.ReadAppFile(path)
+	text, err := userfolders.ReadAppFileWhileInUse(path, userfolders.MaxAppFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, false
-	case err != nil:
+	case errors.Is(err, fileio.ErrTooBig):
 		h.log.Printf("notices: %v", err)
 
 		return nil, true
+	case err != nil:
+		h.log.Printf("notices: %v: kept for the next start", err)
+
+		return nil, false
 	}
 
 	var kept []keptNotice

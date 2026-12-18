@@ -50,9 +50,10 @@ const (
 	maxReason = 200
 )
 
-// fisPerHour is how many places Config's FIS is asked for in an hour at
-// most, and fisAgainPerHour how often again for one already asked for
-// within the hour without a FIS found, see askFIS: any MSFS package can
+// fisPerHour is how many new places Config's FIS is asked for in an hour
+// at most, and fisAgainPerHour how often in all it is asked again for
+// places already asked for within the hour, see askFIS: a FIS found is
+// answered again for fisFoundFor without asking. Any MSFS package can
 // send the GET, and the app's FIS logs what it finds as that changes, so
 // each other place could fill the log. A cockpit set-up asks a few times
 // a flight, for its departure and its arrival, and again as each save in

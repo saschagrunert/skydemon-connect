@@ -116,7 +116,10 @@ func NewNamer(bundled *places.Places, c *Client, cache *Cache, l *log.Logger) *N
 }
 
 // Local are the names of points, see local: quick, as a route is read.
-func (n *Namer) Local(points []route.Point) []route.Name { return n.logged(n.local(points)) }
+// It logs nothing of them, nor changes the names logged last: it names
+// every route of a file, not only the one served, which Kept and Names
+// log.
+func (n *Namer) Local(points []route.Point) []route.Name { return namesOf(n.local(points)) }
 
 // Kept are the names of points, see kept: for a route about to be served.
 func (n *Namer) Kept(points []route.Point) []route.Name { return n.logged(n.kept(points)) }

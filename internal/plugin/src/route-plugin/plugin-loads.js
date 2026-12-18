@@ -304,6 +304,9 @@
         route: routeSignature(fms),
       };
       this.loaded = { route, plan };
+      // E.g. circuits loaded in flight: the route flown to the next
+      // landing.
+      this.setup.flies(route);
       const retry = this.sayLoaded(
         route,
         load.name,

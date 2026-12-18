@@ -66,7 +66,7 @@ func TestDegreesAsGFP(t *testing.T) {
 	}
 }
 
-// Only a file of lines UserWaypoints writes, each ending in CRLF, or a
+// Only a file of lines FileWaypoints writes, each ending in CRLF, or a
 // blank one, which holds nothing to lose, is ours,
 // also of the comments of at most 16 characters without / of before.
 func TestOurs(t *testing.T) {
@@ -135,11 +135,11 @@ func TestKeepsBlank(t *testing.T) {
 			t.Errorf("points of %q: %v", file, got)
 		}
 
-		if !keeps(file, "", &route.Route{}) {
+		if !keeps(file, "", []*route.Route{{}}) {
 			t.Errorf("%q doesn't keep none", file)
 		}
 
-		if keeps(file, "E,SDC ECHO,51.5000000,12.2000000\r\n", &route.Route{}) {
+		if keeps(file, "E,SDC ECHO,51.5000000,12.2000000\r\n", []*route.Route{{}}) {
 			t.Errorf("%q keeps a point", file)
 		}
 	}
@@ -151,7 +151,7 @@ func TestKeepsBlank(t *testing.T) {
 	// A short list of airports wrote none: the aerodrome a whole one
 	// wrote, and a blank line, are kept.
 	r := &route.Route{Points: []route.Point{{Lat: 50.8659, Lon: 7.1427, Aerodrome: true}}}
-	if !keeps("A,EDDK,50.8659000,7.1427000\r\n\r\n", "", r) {
+	if !keeps("A,EDDK,50.8659000,7.1427000\r\n\r\n", "", []*route.Route{{}, r}) {
 		t.Error("the aerodrome of a whole list not kept")
 	}
 }

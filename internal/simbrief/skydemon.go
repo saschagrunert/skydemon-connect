@@ -459,9 +459,9 @@ const (
 // nameRuns are the runs of digits of name that may be a type's model, as
 // digitRuns: of at most maxNameDigits, and not of avionics, which many
 // types have: of minAvionicsDigits or more right after a G, e.g. G1000,
-// or after one of avionicsWords, e.g. GTN 650; nor of an engine's power,
-// e.g. 180 hp. E.g. 172 of Cessna 172 G1000, 36 of Beechcraft Bonanza
-// G36, 40 of DA40 GTN 650, 172 of Cessna 172 (180 hp).
+// or after one of the avionics names ofAvionics knows, e.g. GTN 650; nor
+// of an engine's power, e.g. 180 hp. E.g. 172 of Cessna 172 G1000, 36 of
+// Beechcraft Bonanza G36, 40 of DA40 GTN 650, 172 of Cessna 172 (180 hp).
 func nameRuns(name string) []string {
 	var out []string
 

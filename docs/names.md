@@ -337,10 +337,10 @@ to call, e.g. "COM1 standby FIS 126.950 of openAIP (www.openaip.net, CC
 BY-NC 4.0)". It asks by the airport's position and code, on this PC
 only, and waits for the answer for up to 8 seconds; SkyDemonConnect
 answers the sim's pages only, not a web page in a browser, and looks up
-the FIS of 60 places an hour at most, and of a place again 300 times,
-far more than flights ask for, and answers a FIS it found again within
-the hour without asking. The FIS
-of MSFS's data always goes first, but one on COM1's active frequency,
+the FIS of 60 new places an hour at most, and asks again for places
+already asked for 300 times an hour in all, far more than flights ask
+for; a FIS it found is answered again for 10 minutes without asking. The
+FIS of MSFS's data always goes first, but one on COM1's active frequency,
 e.g. a UK field's own AFIS named `INFORMATION`, which doesn't count.
 
 SkyDemonConnect tells the airport's countries by its ICAO code and by

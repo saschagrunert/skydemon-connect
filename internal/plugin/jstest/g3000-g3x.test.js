@@ -136,7 +136,8 @@ function routeLoader(fmsOf, refuse) {
  * A message dialog of the GTC's or the G3X Touch's kind: requests holds
  * the inputs, answer(payload) answers the open request, and a request
  * ends the one before as cancelled, as theirs do. Opening it while open
- * throws, as the avionics do.
+ * throws, as the avionics do, and so does opening it with broken set,
+ * that error.
  */
 function messageDialog() {
   const d = { requests: [], opened: [], isOpen: false, resolve: null };
@@ -153,6 +154,9 @@ function messageDialog() {
     },
   };
   d.open = (...args) => {
+    if (d.broken) {
+      throw d.broken;
+    }
     if (d.isOpen) {
       throw new Error("already open");
     }
@@ -1035,12 +1039,23 @@ test("ask: the G3X Touch asks in its MFD's overlay", async () => {
   assert.deepEqual(loaded, ["a"]);
 });
 
-test("dialogAsker: a dialog that doesn't open throws, and opens anew next time", async () => {
+test("dialogAsker: a dialog that doesn't open throws, busy where the avionics' own question holds it, and opens anew next time", async () => {
   const { dialogAsker } = scope();
   const dialog = messageDialog();
   dialog.isOpen = true;
   const ask = dialogAsker(dialog.open);
-  assert.throws(() => ask("?"), /already open/);
+  assert.throws(
+    () => ask("?"),
+    (e) => e.busy === true && /a question of its own/.test(e.message),
+  );
+  // Another error as it is.
+  const broken = dialogAsker(() => {
+    throw new TypeError("x is undefined");
+  });
+  assert.throws(
+    () => broken("?"),
+    (e) => e instanceof TypeError && e.busy === undefined,
+  );
   dialog.isOpen = false;
   const answer = ask("?");
   assert.equal(dialog.opened.length, 1);
@@ -1063,6 +1078,143 @@ test("dialogAsker: a dialog that doesn't open throws, and opens anew next time",
   assert.throws(() => dead("?"), /dead/);
   assert.equal(opens, 2);
 });
+
+// In the air, away from any route's start.
+const IN_AIR = {
+  "SIM ON GROUND": 0,
+  "PLANE LATITUDE": 51,
+  "PLANE LONGITUDE": 9,
+};
+
+/**
+ * Has p, of g3000 or g3x whose fetch is net's, poll SkyDemonConnect,
+ * which answers with route: the request's URL.
+ */
+async function pollWith(p, route, net) {
+  net.fetch = (url) => {
+    net.urls.push(url);
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      text: () => Promise.resolve(JSON.stringify(route)),
+    });
+  };
+  await p.pollOnce();
+  await new Promise((resolve) => setImmediate(resolve));
+  return net.urls[net.urls.length - 1];
+}
+
+for (const [name, make] of [
+  ["G3000", (values, fetch) => g3000(values, {}, false, { fetch })],
+  ["G3X Touch", (values, fetch) => g3x(values, { globals: { fetch } })],
+]) {
+  test(
+    "ask: the " +
+      name +
+      "'s own question open in the dialog, ours waits until it is closed, failing nothing",
+    async () => {
+      const net = { urls: [] };
+      const { s, p, dialog } = await make(IN_AIR, (url) => net.fetch(url));
+      p.askFrom = 0;
+      // Saved during the flight.
+      const route = Object.assign({}, ROUTE, { savedAt: p.startedAt + 1 });
+      dialog.isOpen = true;
+      for (let i = 0; i < 3; i++) {
+        const url = await pollWith(p, route, net);
+        assert.doesNotMatch(url, /&failed=/);
+      }
+      assert.equal(p.failedSave, null);
+      assert.deepEqual(dialog.opened, []);
+      assert.doesNotMatch(s.screen.textContent, /not offered/);
+      const deferred = s.logged.log.filter((l) =>
+        l.includes(": not asked yet, the " + name + " asks a question"),
+      );
+      assert.equal(deferred.length, 1, s.logged.log.join("\n"));
+      assert.ok(!s.logged.log.some((l) => l.includes(": asked about")));
+      assert.deepEqual(s.logged.error, []);
+      // Closed: asked with the next answer.
+      dialog.isOpen = false;
+      await pollWith(p, route, net);
+      assert.equal(dialog.opened.length, 1);
+      assert.match(
+        dialog.requests[0].message,
+        /^Load the SkyDemon route EDAA-EDBB\?/,
+      );
+      assert.ok(s.logged.log.some((l) => l.includes("EDAA-EDBB: asked about")));
+    },
+  );
+
+  test(
+    "ask: the " +
+      name +
+      "'s dialog failing otherwise as a poll asks fails the route, tried again once",
+    async () => {
+      const net = { urls: [] };
+      const { s, p, dialog } = await make(IN_AIR, (url) => net.fetch(url));
+      p.askFrom = 0;
+      // Saved during the flight.
+      const route = Object.assign({}, ROUTE, { savedAt: p.startedAt + 1 });
+      dialog.broken = new TypeError("x is undefined");
+      const not =
+        "[SkyDemonConnect] EDAA-EDBB not offered (" + name + " error)";
+      await pollWith(p, route, net);
+      assert.deepEqual(s.logged.error, [
+        "[SkyDemonConnect] x is undefined",
+        not + ", trying again",
+      ]);
+      assert.equal(p.failedSave, null);
+      await pollWith(p, route, net);
+      assert.deepEqual(s.logged.error.slice(2), [
+        "[SkyDemonConnect] x is undefined",
+        not + ": save it again",
+      ]);
+      assert.equal(p.failedSave.id, route.id);
+      assert.equal(p.deferred, null);
+    },
+  );
+
+  test(
+    "loadNow: at the start over another plan, the " +
+      name +
+      "'s own question open, the load asks once it is closed, failing nothing",
+    async () => {
+      const { s, p, fms, dialog } = await make(AT_START);
+      // A flight plan typed in.
+      fms.legs.push({ leg: { type: 1, fixIcao: "WED    XYZ  " } });
+      p.ownPlan = "";
+      dialog.isOpen = true;
+      p.lastId = "r";
+      await p.loadNow(ROUTE, true);
+      assert.deepEqual(dialog.opened, []);
+      assert.equal(p.failedSave, null);
+      assert.doesNotMatch(s.screen.textContent, /not loaded/);
+      assert.equal(p.deferred, "r");
+      assert.equal(p.askNext, "r");
+      assert.equal(p.lastId, null);
+      assert.ok(
+        s.logged.log.some((l) =>
+          l.includes(
+            "EDAA-EDBB: not asked yet, the " + name + " asks a question",
+          ),
+        ),
+      );
+      // Closed: the next answer's offer asks, as the load would have.
+      dialog.isOpen = false;
+      assert.equal(p.isNew(ROUTE), true);
+      p.lastId = "r";
+      await p.offer(ROUTE, false);
+      assert.equal(dialog.opened.length, 1);
+      assert.ok(
+        s.logged.log.some((l) =>
+          l.includes(
+            "EDAA-EDBB: asked about, the " + name + "'s question closed",
+          ),
+        ),
+      );
+    },
+  );
+}
 
 test("syncedBatches: another instrument's open batch of the primary plan", () => {
   const { syncedBatches } = scope();

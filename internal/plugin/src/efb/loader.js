@@ -184,9 +184,9 @@
       if (this.loading) {
         return Promise.resolve("");
       }
-      let sent = false;
+      // It sends at once: what the aircraft holds once it ended is the
+      // record, see took, in its flight.
       const run = (async () => {
-        sent = true;
         // A partial write also changes what the aircraft holds.
         this.putIn = null;
         await putLoads(plan);
@@ -234,7 +234,7 @@
         return "";
       });
       const done = () => {
-        if (sent && this.flight() === flight) {
+        if (this.flight() === flight) {
           this.runs++;
           this.took();
         }

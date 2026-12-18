@@ -331,7 +331,7 @@
   // A SkyDemon aircraft's loading point's name as SkyDemonConnect makes
   // it, see loadingPointName: at most this many characters, without those of
   // these spans of codes, aircraft.Invisible's, as
-  // contract_internal_test.go checks.
+  // aircraft_internal_test.go checks.
   const MAX_POINT_NAME = 40;
   const INVISIBLE_SPANS = [
     [0x0000, 0x001f],
@@ -357,6 +357,8 @@
   const ARRIVAL_PRESET_NM = 30;
   // The arrival presets try a destination this often at most where its
   // lookup fails, e.g. as the sim doesn't answer: see CockpitSetup.arrive.
+  // So does the set-up without a route its search for the airport where
+  // the aircraft stands, see CockpitSetup.airportRetry.
   const ARRIVAL_TRIES = 3;
   // The hPa of one inHg, for a METAR's altimeter setting in inHg alone,
   // see metarQnh.
@@ -376,9 +378,10 @@
   // holding point.
   const PARKED_S = 30;
   const STILL_S = 300;
-  // A takeoff counts once this fast or this high, not when the aircraft
-  // only settles as a flight starts: helicopters climb before speeding up.
-  const TAKEOFF_KT = 30;
+  // A takeoff counts once off the ground at TAXI_KT, or TAKEOFF_AGL_FT
+  // high, not when the aircraft only settles as a flight starts:
+  // helicopters climb before speeding up.
+  const TAKEOFF_KT = TAXI_KT;
   const TAKEOFF_AGL_FT = 50;
   const SECONDS_PER_DAY = 86400;
   // ---- end shared: constants ----

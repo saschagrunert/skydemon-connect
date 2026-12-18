@@ -606,6 +606,7 @@ func TestNamerFISWithoutCache(t *testing.T) {
 
 	// Kept no longer than the cache would keep them fresh.
 	n.now = func() time.Time { return time.Now().Add(freshFor + time.Hour) }
+	cache.now = n.now
 
 	_, err := n.FIS(t.Context(), t.Context(), 50.1, 8.6, "")
 	if err != nil || lister.calls != 2 {

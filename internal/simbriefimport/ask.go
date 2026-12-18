@@ -186,9 +186,9 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (string, e
 		return "", importError(done.text)
 	}
 
-	s.seenNow(asked.plan, u)
 	s.log.Printf("simbrief: plan %s %s replaced %s, as the pilot answered", orDash(asked.plan.ID),
 		asked.plan.Name(), simbrief.FileName)
+	s.savedNow(asked.plan, u)
 
 	return done.text, nil
 }

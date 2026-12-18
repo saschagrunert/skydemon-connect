@@ -345,7 +345,8 @@ function simLoader(box) {
  * given; box.globals, if given, the sim's globals besides; box.fetch, if
  * given, answers every request in place of all that, and box.urls, if
  * given, gets each request's URL:
- * { s, notes, values, logged, clock }.
+ * { s, notes, live, values, logged, clock }, live the permanent
+ * notifications not deleted since.
  */
 function routeSender(box) {
   const defaults = {
@@ -484,14 +485,26 @@ function routeSender(box) {
     ["Sender"],
   );
   const notes = [];
+  /** @type {object[]} */
+  const live = [];
   const s = new scope.Sender(
     {},
     {
-      addNotification: (n) => notes.push(n.description),
-      deletePermanentNotification: () => {},
+      addNotification: (n) => {
+        notes.push(n.description);
+        if (n.type === "permanent") {
+          live.push(n);
+        }
+      },
+      deletePermanentNotification: (n) => {
+        const i = live.indexOf(n);
+        if (i >= 0) {
+          live.splice(i, 1);
+        }
+      },
     },
   );
-  return { s, notes, values, logged: quiet.logged, clock };
+  return { s, notes, live, values, logged: quiet.logged, clock };
 }
 
 /** Asks for the route once, and lets what follows run. */

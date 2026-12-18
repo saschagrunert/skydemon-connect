@@ -351,9 +351,10 @@ what to do.
   `after the landing, until on blocks with the engine stopped`,
   `it starts where the aircraft took off` or `the aircraft has flown`: it
   sets up once that ends, but not once flown, until a
-  [turnaround](cockpit-setup.md#a-turnaround), nor for a route from where
-  the leg flown began but with a tap, and only a route sent by itself at
-  its start or with a tap on **Send to avionics** or **Send again**; see
+  [turnaround](cockpit-setup.md#a-turnaround), nor for a route that
+  starts where the aircraft first took off before the landing but with a
+  tap, and only a route sent by itself at its start or with a tap on
+  **Send to avionics** or **Send again**; see
   [When it sets up](cockpit-setup.md#when-it-sets-up), and the log's
   `route: the EFB's cockpit set-up: …` lines.
 
@@ -363,6 +364,14 @@ what to do.
   No route counts for the flight, and MSFS has no airport within 5 NM of
   the aircraft: nothing is set up, see
   [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
+
+- `Cockpit not set up: the sim didn't answer the search for an airport`
+  (EFB, in grey)
+
+  No route counts for the flight, and MSFS didn't answer the search for
+  the airport where the aircraft stands, as it may while it still loads
+  the flight: it is asked again a few seconds later, up to three times
+  in all.
 
 - `Cockpit set: QNH 1018, COM DEL/ATIS` (EFB: `Cockpit set 14:32Z: …`,
   and, tapped, `For EDDS, without a route: …` first in its list, as in the
@@ -636,7 +645,7 @@ what to do.
   SkyDemonConnect's own reasons, e.g. that no SimBrief user is set up, are
   the tray's, without brackets.
 
-- `SimBrief, route 2: not opened (route 2: SimBrief's alternate, as imported: never planned by itself)`
+- `SimBrief, route 2: not opened (SimBrief's alternate, as imported: never planned by itself)`
   (EFB), `No plan for SimBrief: route 2: …` (the tray's box)
 
   Nothing: SimBrief's alternate as imported is never planned, nor handed
@@ -644,8 +653,8 @@ what to do.
   [Importing from SimBrief](simbrief.md#importing-from-simbrief); the app
   and the tray don't offer it, so the file changed since.
 
-- `VATSIM, route 3: not opened (route 3: not in the file saved last, of 2 routes)`,
-  `… (route 2 of 3: can't be read: see the log)` (EFB),
+- `VATSIM, route 3: not opened (not in the file saved last, of 2 routes)`,
+  `… (can't be read: see the log)` (EFB),
   `No flight plan for VATSIM: route 3: …` (the tray's box)
 
   The file was saved anew with fewer routes since, or with one that can't
@@ -895,8 +904,9 @@ what it means.
 - `route: the EFB's cockpit set-up: Cockpit not set up: no airport where the aircraft stands | Without a route: none within 5 NM of the aircraft`
 
   No route counts for the flight, and MSFS has no airport within 5 NM of
-  the aircraft, or didn't answer the search, which it says: nothing is set
-  up.
+  the aircraft: nothing is set up. Where MSFS didn't answer the search,
+  the line says `the sim didn't answer the search for an airport`
+  instead, and the search is asked again.
 
 - `route: the EFB's cockpit set-up: Cockpit set-up forgot EDSB-EDDS: …`
 
@@ -925,6 +935,11 @@ what it means.
   failures, and asks only every 30 seconds; its page says
   `SkyDemonConnect isn't answering`.
 
+- `route: the EFB's pauses changed 40 times within an hour: not logged again until 14:32:05`
+
+  The EFB app's requests paused, and went on, far more often than flights
+  make them: logged again from then on.
+
 - `route: no route for the EFB: …`, `route: "EDSB-EDDS" for the EFB again`
 
   The EFB app's, or a route plugin's, answer had no route, and why, e.g.
@@ -932,6 +947,12 @@ what it means.
   `SkyDemon's routes are still being read`; and when it had one again. A
   route that can't be read, or a Routes folder that can't, leaves the
   route before for 30 seconds first.
+
+- `route: the plugins' answers changed 40 times within an hour: not logged again until 14:32:05`
+
+  The answers of the EFB app and the route plugins changed between a
+  route and none far more often than flights make them, e.g. as a route
+  is saved again and again: logged again from then on.
 
 ## No METAR of an airport nearby
 
@@ -1012,7 +1033,7 @@ followed by what it means.
 
   A route new to it in the air, e.g. saved again in flight, or the flight
   started in the air or the EFB app again, at its nearest leg;
-  `picked anew in the air, 12.3 NM off the route, the first leg until it reaches it, …`
+  `picked anew in the air, 12.3 NM off the route, so the first leg until the aircraft reaches the route, …`
   off every leg, e.g. on a SID;
   `picked anew in the air by the GPS's next waypoint` by that.
 

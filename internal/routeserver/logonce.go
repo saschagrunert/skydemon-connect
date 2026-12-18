@@ -21,7 +21,7 @@ type logOnce struct {
 	// answered is whether each client got a route last, "", or why not,
 	// and answerLogs counts the changes logged: see answerChanged.
 	answered   map[string]string
-	answerLogs logBudget
+	answerLogs toldLog
 	// otherPlugin is whether another plugin was logged.
 	otherPlugin bool
 	// efbSetup is what the EFB's cockpit set-up does, with its flight,
@@ -48,36 +48,14 @@ type logOnce struct {
 	// those lines and those that it asks again: see efbAsked and efbQuiet.
 	efbAt     time.Time
 	efbSilent bool
-	efbPauses logBudget
-}
-
-// logBudget counts the lines of a kind logged within setupLogWindow, see
-// take: a copy that runs for days logs them again after a while, not
-// never again.
-type logBudget struct {
-	since time.Time
-	count int
-}
-
-// take reports whether a line may be logged at now, of the first
-// maxLogged within setupLogWindow, and counts it.
-func (b *logBudget) take(now time.Time, maxLogged int) bool {
-	if b.since.IsZero() || now.Sub(b.since) >= setupLogWindow {
-		b.since, b.count = now, 0
-	}
-
-	if b.count >= maxLogged {
-		return false
-	}
-
-	b.count++
-
-	return true
+	efbPauses toldLog
 }
 
 // toldLog is what a plugin told of itself as last logged, "" after a
 // request without, how often it was logged since since, and whether it
-// was said since that it no longer is: see changed.
+// was said since that it no longer is: see changed. It also counts other
+// lines against their cap alone, without last, e.g. answerLogs and
+// efbPauses: see take.
 type toldLog struct {
 	last   string
 	count  int
@@ -140,14 +118,24 @@ func (o *logOnce) askedFirst(client string) bool {
 // none, with why not, since it last got the other, or none for the first
 // time, at now, of the first maxLogged of those within setupLogWindow,
 // and notes it. Its first route is logged as served, see servedFirst.
-func (o *logOnce) answerChanged(client, none string, now time.Time, maxLogged int) bool {
+// The first change past those returns until, when they are logged again,
+// else zero, see toldLog.take.
+func (o *logOnce) answerChanged(
+	client, none string,
+	now time.Time,
+	maxLogged int,
+) (bool, time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	last, asked := o.answered[client]
 	o.answered[client] = none
 
-	return none != last && (asked || none != "") && o.answerLogs.take(now, maxLogged)
+	if none == last || !asked && none == "" {
+		return false, time.Time{}
+	}
+
+	return o.answerLogs.take(now, maxLogged)
 }
 
 // otherPluginFirst reports whether another plugin is told of for the
@@ -246,12 +234,13 @@ func (o *logOnce) noteTaken(client string, now time.Time, maxLogged int) (bool, 
 // didn't before, 0 at first, and whether to log that it asks again: after
 // quietFor or longer, always once efbQuiet logged that it stopped, else
 // of the first maxLogged of those and of efbQuiet's within
-// setupLogWindow.
+// setupLogWindow. The first past those returns until, when they are
+// logged again, else zero, see toldLog.take.
 func (o *logOnce) efbAsked(
 	now time.Time,
 	quietFor time.Duration,
 	maxLogged int,
-) (time.Duration, bool) {
+) (time.Duration, bool, time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
@@ -260,37 +249,46 @@ func (o *logOnce) efbAsked(
 	o.efbSilent = false
 
 	if last.IsZero() {
-		return 0, false
+		return 0, false, time.Time{}
 	}
 
 	gap := now.Sub(last)
 
 	switch {
 	case silent:
-		return gap, true
-	default:
-		return gap, gap >= quietFor && o.efbPauses.take(now, maxLogged)
+		return gap, true, time.Time{}
+	case gap < quietFor:
+		return gap, false, time.Time{}
 	}
+
+	logIt, until := o.efbPauses.take(now, maxLogged)
+
+	return gap, logIt, until
 }
 
 // efbQuiet reports whether the EFB app, which asked, hasn't for quietFor
 // or longer at now, for the first time since it asked, of the first
 // maxLogged of those and of efbAsked's within setupLogWindow, with how
-// long since.
+// long since. The first past those returns until, as efbAsked does.
 func (o *logOnce) efbQuiet(
 	now time.Time,
 	quietFor time.Duration,
 	maxLogged int,
-) (time.Duration, bool) {
+) (time.Duration, bool, time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	gap := now.Sub(o.efbAt)
-	if o.efbAt.IsZero() || o.efbSilent || gap < quietFor || !o.efbPauses.take(now, maxLogged) {
-		return 0, false
+	if o.efbAt.IsZero() || o.efbSilent || gap < quietFor {
+		return 0, false, time.Time{}
+	}
+
+	logIt, until := o.efbPauses.take(now, maxLogged)
+	if !logIt {
+		return 0, false, until
 	}
 
 	o.efbSilent = true
 
-	return gap, true
+	return gap, true, time.Time{}
 }

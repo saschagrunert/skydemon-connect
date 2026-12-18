@@ -18,7 +18,10 @@ type source struct {
 	read         file
 	record       file // SimBrief import record at the last read, see importRecord.
 	recordFailed bool
-	aircraft     aircraftState
+	// info is what the import record had of the routes read, nil while it
+	// failed as they were read first, see recordFailedOnly.
+	info     *recordInfo
+	aircraft aircraftState
 	// routes are those of the file read, in its order, nil without; route
 	// is the one of them served, routes[chosen], with the names that came,
 	// chosen since chosenAt: see choose.

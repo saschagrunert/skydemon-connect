@@ -190,13 +190,30 @@ func (s *Import) check(plan *simbrief.Plan) string {
 	return checkText + strings.Join(why, ", and ") + "."
 }
 
-// tenthsNM are what nmText rounds up to.
-const tenthsNM = 10
+// tenthsNM are what nmText rounds to, below wholeNM, whole NM from it;
+// beyondNM puts a distance just beyond a tenth, e.g. 5.0 NM and a little
+// more, in the next tenth up.
+const (
+	tenthsNM = 10
+	wholeNM  = 10
+	beyondNM = 1e-9
+)
 
-// nmText is a distance of nm, more than routeserver.NearStartNM, rounded
-// up to a tenth, e.g. "5.1 NM": never the 5 NM it is more than.
-func nmText(nm float64) string {
-	return strconv.FormatFloat(math.Ceil(nm*tenthsNM)/tenthsNM, 'f', 1, 64) + " NM"
+// nmText is distance, in NM, more than routeserver.NearStartNM, as the
+// MFD and the EFB app give it, see nmText in shared/helpers.js: to a
+// tenth below 10 NM, e.g. "5.4 NM", just beyond 5 NM rounded up, e.g.
+// "5.1 NM", never the 5 NM it is more than; else whole, e.g. "42 NM".
+func nmText(distance float64) string {
+	tenths := math.Round(distance*tenthsNM) / tenthsNM
+	if tenths <= routeserver.NearStartNM {
+		tenths = math.Ceil(distance*tenthsNM+beyondNM) / tenthsNM
+	}
+
+	if tenths < wholeNM {
+		return strconv.FormatFloat(tenths, 'f', 1, 64) + " NM"
+	}
+
+	return strconv.FormatFloat(math.Round(distance), 'f', 0, 64) + " NM"
 }
 
 // awayNM is how far, in NM, the sim's aircraft on the ground is from

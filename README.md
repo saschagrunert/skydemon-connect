@@ -24,8 +24,8 @@ brings:
 - [**Cockpit set-up:**](docs/cockpit-setup.md) at the route's start it
   sets up the cockpit once a flight, with one switch in the EFB app: the
   fuel and payload, the radios, the heading bug and course, the altimeter
-  and the autopilot's altitude. A tap on Send in the EFB app sets it up
-  anew where it can, see
+  and the autopilot's altitude. A tap on Send to avionics (or Send again)
+  in the EFB app sets it up anew where it can, see
   [Anew with a tap](docs/cockpit-setup.md#anew-with-a-tap). In flight,
   30 NM before the destination, it also puts its frequencies on the COM
   radios' standby, see
@@ -305,11 +305,13 @@ accounts. It sends only this, for the features you use:
   SimBrief's also with the aircraft's registration or your SimBrief
   airframe's ID, passenger count, fuel and baggage.
 - Unless **Channel** in **Settings…** is **Off**, as it starts and
-  every six hours, its own version, as the user agent, to
-  [GitHub](https://github.com), to ask for a newer one, which it
-  downloads from there, see [Updates](docs/reference.md#updates).
+  every six hours, to [GitHub](https://github.com), to ask for a newer
+  version, which it downloads from there, see
+  [Updates](docs/reference.md#updates).
 
-Those services' own privacy policies apply to what they get.
+Each request to openAIP, GeoNames, SimBrief and GitHub names
+SkyDemonConnect and its version, e.g. `SkyDemonConnect/v1.2.0`, as the
+user agent. Those services' own privacy policies apply to what they get.
 
 ## License
 

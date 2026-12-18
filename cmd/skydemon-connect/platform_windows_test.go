@@ -222,10 +222,10 @@ func TestStartWatchedChecksGTN(t *testing.T) {
 			return
 		}
 
-		links.gtn.SetNamedRoute(&route.Route{
+		links.gtn.SetFileRoute(&route.Route{
 			Name:   "Test",
 			Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
-		}, true)
+		}, true, nil)
 		links.gtn.Close()
 	}
 

@@ -416,7 +416,7 @@ test("pilot log: the note of the leg picked anew says how far off and on what tr
   f.tick({ lat: f.state.lat - 0.001 });
   assert.match(
     f.t.note,
-    /^on the leg to LOMED \(picked anew in the air, 1\d\.\d NM off the route, the first leg until it reaches it, track 199° true\)$/,
+    /^on the leg to LOMED \(picked anew in the air, 1\d\.\d NM off the route, so the first leg until the aircraft reaches the route, track 199° true\)$/,
   );
 });
 

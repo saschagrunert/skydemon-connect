@@ -823,10 +823,10 @@ func TestStartFeedRoutes(t *testing.T) {
 
 				// The GTN's writer asks the input's check before writing,
 				// the plan and the user waypoints each.
-				links.gtn.SetNamedRoute(&route.Route{
+				links.gtn.SetFileRoute(&route.Route{
 					Name:   "Test",
 					Points: []route.Point{{Lat: 51, Lon: 12}, {Lat: 52, Lon: 13}},
-				}, true)
+				}, true, nil)
 
 				if n := checks.Load(); n != 2 {
 					t.Errorf("GTN folder checked %d times, want twice", n)
@@ -866,13 +866,13 @@ func TestStartFeedRoutesGTN(t *testing.T) {
 			<-ctx.Done()
 		}
 		routes := func(ctx context.Context, _ *config, links routeLinks, _ *log.Logger) {
-			links.gtn.SetNamedRoute(&route.Route{
+			links.gtn.SetFileRoute(&route.Route{
 				ID: "1", Name: "Treviso", LevelFt: 0, VFR: true,
 				Points: []route.Point{
 					{Lat: 45.6484, Lon: 12.1944, Aerodrome: true},
 					{Lat: 45.4, Lon: 11.85, Aerodrome: false},
 				},
-			}, true)
+			}, true, nil)
 			<-ctx.Done()
 			links.gtn.Close()
 		}
@@ -1446,6 +1446,57 @@ func TestKeyChangedOf(t *testing.T) {
 	}
 }
 
+// errNotFetched is a plan's fetch that never happens.
+var errNotFetched = errors.New("not fetched")
+
+// The airframes noted while their file couldn't be read are written as
+// the imports close, see closeImports.
+func TestCloseImportsFlushesAirframes(t *testing.T) {
+	t.Parallel()
+
+	dir, l := t.TempDir(), testutil.Log(t)
+	path := filepath.Join(dir, simbriefimport.AirframesFile)
+
+	// A link to itself, which can't be read.
+	err := os.Symlink(path, path)
+	if err != nil {
+		t.Skip("links can't be made:", err)
+	}
+
+	u, err := simbrief.ParseUser("pilot")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	link := newServerLink(nil, dir, l)
+	link.fetched(&simbrief.Plan{
+		Registration: "DEXXX", AircraftType: "C182",
+		AirframeID: "123456_1582090020", AirframeType: "C182",
+	}, u)
+
+	imports, err := simbriefimport.New(simbriefimport.Config{
+		Log: l, AppDir: dir, Routes: func() (string, error) { return t.TempDir(), nil },
+		Latest: func(context.Context, simbrief.User) (*simbrief.Plan, error) {
+			return nil, errNotFetched
+		},
+		Docs: func() (string, error) { return t.TempDir(), nil },
+		Home: func() (string, error) { return t.TempDir(), nil },
+	})
+	if err == nil {
+		err = os.Remove(path)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	closeImports(imports, link)()
+
+	if got := simbriefimport.NewAirframes(dir, l).Of("D-EXXX", u); len(got) != 1 {
+		t.Errorf("airframes kept %+v", got)
+	}
+}
+
 // Plan in SimBrief's units are those of the plan simbriefOf's import
 // fetched last: kg before one, pounds once an import of the tray's fetched
 // one in pounds; its airframe is the one of that plan's registration,
@@ -1489,7 +1540,9 @@ func TestSimBriefUnitsWired(t *testing.T) {
 
 	var fetches atomic.Int32
 
-	imports, _ := simbriefOf(c, &links, newLiveSettings(c, "", l),
+	settings := newLiveSettings(c, "", l)
+
+	imports, _ := simbriefOf(c, &links, settings,
 		func(context.Context, simbrief.User) (*simbrief.Plan, error) {
 			fetches.Add(1)
 
@@ -1499,6 +1552,12 @@ func TestSimBriefUnitsWired(t *testing.T) {
 			}, nil
 		}, l)
 	defer imports.Close()
+
+	// The settings window tells the import of a new user, and turns it
+	// on and off.
+	if settings.simbriefChanged == nil || settings.useAutoImport == nil {
+		t.Error("the settings don't reach the import")
+	}
 
 	var cfg routeserver.Config
 

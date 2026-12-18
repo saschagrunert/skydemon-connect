@@ -410,7 +410,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	liveOutputs(settings, outs, udp, sinks.trafficOn, f)
 
 	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
-		links.server.close, imports.Close)
+		links.server.close, closeImports(imports, links.server))
 
 	return &running{
 		feed: f, quit: quit.Done(), stop: stop, endSession: endSession,
@@ -452,6 +452,16 @@ func simbriefOf(
 	settings.useAutoImport, settings.simbriefChanged = watch.SetOn, watch.UserChanged
 
 	return imports, watch
+}
+
+// closeImports is what ends imports, then writes the airframes they
+// noted, see simbriefimport.Airframes.Flush: endOf runs its closes at
+// once, not one after the other.
+func closeImports(imports *simbriefimport.Import, link *serverLink) func() {
+	return func() {
+		imports.Close()
+		link.airframes.Flush()
+	}
 }
 
 // newSimBriefImport imports into c's routes folder, with the user's file

@@ -129,8 +129,8 @@ same [altitudes](routes.md#altitudes). What differs:
   dialog: after you change it, e.g. from MFD to PFD, a route saved then
   asks in the mode shown, and the question left in the other mode no
   longer loads anything. Should the dialog be open for a question of the
-  G3000's own, the GTC says that the route wasn't offered, and offers it
-  once more a few seconds later. The other GTCs do nothing.
+  G3000's own, the GTC asks about the route once that dialog is closed.
+  The other GTCs do nothing.
 - The G3000 loads the flight plan of the EFB in its MFD, as the G1000
   does: the plugin waits for that, and for any other change of the
   flight plan as a whole there, before it loads the route.
@@ -168,9 +168,8 @@ as without the plugin. What differs:
   showing the PFD alone splits for. A route saved while it asks takes
   the question over; closing the dialog otherwise counts as **KEEP**.
   Should the dialog be open for a question of the G3X Touch's own, e.g.
-  of its flight plan page, the display says that the route wasn't
-  offered, and offers it once more a few seconds later. The other
-  displays do nothing.
+  of its flight plan page, the display asks about the route once that
+  dialog is closed. The other displays do nothing.
 - No altitudes: the G3X Touch's own flight plan has no VNAV. The EFB
   app's pilot log still shows the route's.
 - The user waypoints are named as in
@@ -187,7 +186,10 @@ With the [TDS GTNXi](https://www.tdssim.com) installed, the saved route also
 goes to its flight plan folder, `%PROGRAMDATA%\TDS\GTNXi\FPL`, as
 `SKYDEMON.gfp`, and the names of its points to the GTN's file of user
 waypoints, `%PROGRAMDATA%\TDS\GTNXi\user.wpt`. The plan has no
-altitudes: the GTN's format has none.
+altitudes: the GTN's format has none. Of a plan with
+[several landings](routes.md#routes-with-several-landings), `user.wpt`
+holds the points of every route of the file: at a stop, only import
+SKYDEMON (step 5); steps 3 and 4 are needed only at the start.
 
 In this order:
 
@@ -246,6 +248,8 @@ When something goes wrong, each case below is followed by what to do.
 
   The GTN still has the names it read when it started: restart MSFS, as
   restarting only the GTN's window didn't always read the file again.
+  The next routes of a plan with several landings don't need this: their
+  points are in the file from the start.
 
 - The tray says that SkyDemonConnect, run as administrator, doesn't write
   the GTN's flight plan
@@ -331,6 +335,19 @@ comments of up to 25 capitals, digits, spaces and `/`, as Garmin's
 guideline has them and the GTN was seen to take them. Its list of user
 waypoints shows about 20 of the comment's characters.
 
+Of a plan with [several landings](routes.md#routes-with-several-landings),
+`user.wpt` holds the points of every route of the file, in its order,
+as the GTN reads it only when it starts; not SimBrief's alternate. A
+point of a later route at an earlier one's position shares its line,
+and a later route's name used already gets another, e.g. `E2` or
+`VRP02`. The routes not handed out yet have the names that come as the
+file is read, e.g. towns from GeoNames, else names by their kind, e.g.
+`VRP01`: the others, e.g. from openAIP, come only for the route handed
+out. They change the file then, but the GTN keeps the names it read.
+So a VOR, NDB or waypoint of the sim's that only routes not handed out
+yet fly by gets a user waypoint too, by its kind, e.g. `NAV01`; one that
+a route handed out goes by gets none.
+
 SkyDemonConnect writes `user.wpt` once the points' names from openAIP,
 the sim's waypoints, VORs and NDBs and GeoNames came, or after a minute
 without those that didn't; the tray menu says it is ready then, and the
@@ -339,7 +356,7 @@ the sim has no airport for get user waypoints only once MSFS's whole
 list of airports came: before, they may be airports the list lacks,
 which the GTN would keep a user waypoint on. Until then, e.g. in MSFS's
 main menu or after a restart, a `user.wpt` of SkyDemonConnect's that
-holds the route's user waypoints, with those of the aerodromes a whole
+holds the routes' user waypoints, with those of the aerodromes a whole
 list gave, is kept, as the log says too (`route: GTN user waypoints: …
 for … kept`).
 
@@ -383,15 +400,19 @@ from the EFB:
   it, and [sets up the cockpit](cockpit-setup.md)
   for it. Should SkyDemonConnect start only during the flight,
   or not answer for a few seconds (two requests in a row or more), the
-  app waits about half a minute once it answers, until a route plugin
+  app waits about 45 seconds once it answers, until a route plugin
   would have asked as well. Should the sim not find the route's airports
   yet, e.g. as it still loads, the app sends it once they are found,
   looking again after 30 seconds, then twice as long each time, up to 5
   minutes. A route found only once the aircraft has left its start, or a
   new flight has started, isn't sent by itself.
 - **Elsewhere and in flight**, a route saved during the flight brings a
-  notification; open the app and tap **Send to avionics**. It also sends a
-  route [saved before the flight](routes.md#saved-before-the-flight), which is
+  notification; open the app and tap **Send to avionics**. The
+  notification goes while the button does, e.g. while SkyDemonConnect
+  doesn't answer, and comes back with it, or, where SkyDemonConnect
+  didn't answer, about 45 seconds later, once a route plugin would have
+  taken the route. It also sends a route
+  [saved before the flight](routes.md#saved-before-the-flight), which is
   only sent by itself at its start: the page says how far away that is,
   as the aircraft moves, and that it isn't sent by itself once the
   aircraft has flown.
@@ -426,11 +447,10 @@ from the EFB:
   `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`.
   In flight, 30 NM before the route's destination, nearer it than the
   departure and never on a circuit, it also puts the destination's
-  Approach, Tower or Radio, else its FIS, on COM1's standby and its
-  ATIS on COM2's, read back
-  once, not set again, but not one you tuned already, nor over a
-  standby that holds the other: see
-  [Arrival presets](cockpit-setup.md#arrival-presets).
+  Approach, else its Tower, CTAF, Unicom or Radio, else its FIS, on
+  COM1's standby and its ATIS on COM2's, read back once, not set again,
+  but not one you tuned already, nor over a standby that holds the
+  other: see [Arrival presets](cockpit-setup.md#arrival-presets).
 - **Black Square's Bonanza:** its KAS 297B altitude selector doesn't
   take MSFS's event for the autopilot's altitude. In that aircraft, told
   by its title holding "Black Square" and "Bonanza", where that event

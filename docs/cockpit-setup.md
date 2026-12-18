@@ -323,7 +323,7 @@ totalizer the same way by itself:
   `G1000 fuel totalizer set to 40.0 gal: the fuel on board changed on the ground`,
   in the unit the EFB app shows fuel in, see
   [Fuel and payload](efb.md#fuel-and-payload), and in gallons before a
-  route was set up.
+  route was set up, or after a set-up of the airport alone.
 - **Once where the totalizer starts at none,** also in the air or with
   an engine running, e.g. at a start on the runway, as no burn counted
   is left to keep: the G3000's and the G3X Touch's as they start,
@@ -873,6 +873,9 @@ there, or, of one it didn't take, what it held then:
   `CRS2 093 stays, not set to 015: NAV2 isn't on DKB`. A course to a VOR
   the route no longer has stays while its radio is on it, e.g.
   `CRS2 015 stays: NAV2 still on DKB, no second VOR on the route now`.
+- **What stays as the route lost its VORs** is said once, with the save
+  that lost them: a later save that changes nothing the set-up uses sets
+  nothing and says nothing.
 
 </details>
 
@@ -921,7 +924,7 @@ the plugin's set-up stays as it is.
 - **Nothing set up yet:** where nothing was set up in this flight yet,
   it sets up as at the start, and waits as that does, the status line
   saying why, e.g. `Cockpit not set up: taxiing`, and, tapped,
-  `For EDSB-EDDS: sent with a tap on Send`.
+  `For EDSB-EDDS: sent with a tap`.
 - **Read again:** it reads back, again 10 seconds later, and its
   frequencies once more 60 seconds after the set-up, as
   [at the start](#read-again-10-and-60-seconds-later); the set-up it
@@ -938,7 +941,7 @@ Landed, and on blocks with every engine stopped, as the
 not flown again until it flies again, also once an engine starts for the
 next flight. The newest route at its start sets up as at the flight's
 start, once, by the same rules, and says so, e.g.
-`For SimBrief EDDP-EDAC: after the landing at EDDP, on blocks with the engine stopped`.
+`For Leipzig - Altenburg: after the landing at EDDP, on blocks with the engine stopped`.
 The arrival presets stay as they are.
 
 Where the newest route doesn't start at the stand, none counts for the
@@ -952,7 +955,7 @@ It may be the next of a plan with
 plan imported after the landing, or a route saved in SkyDemon at the
 stand, also with the engine running again, while none set up since. It
 may also have come before the turnaround, e.g. saved in flight for the
-next leg:
+next flight:
 
 - **The G1000, the G3000 or the G3X Touch** set it up by its load where
   their flight plan is still that load, else load it by themselves then,
@@ -963,12 +966,17 @@ next leg:
 - **The EFB app** sets up one it sent, else sends it.
 
 **Not the route just flown:** it never sets up by itself for a route
-from where the leg flown began, its first takeoff, within 1 NM, e.g. a
-circuit, also one loaded or sent in flight, or a return to the
-departure, whether or not it was set up there:
+that starts within 1 NM of where the aircraft first took off since the
+flight began or its last turnaround, e.g. a circuit, also one loaded or
+sent in flight, or a return to the departure, whether or not it was set
+up there:
 `Cockpit not set up: it starts where the aircraft took off`. Only a tap
 on **Send to avionics** sets it up. The next route from an airfield a
-few NM away sets up as any other.
+few NM away sets up as any other, and so does the next route of a plan
+with several landings, handed out after the one flown, also from the
+same airfield, e.g. after circuits, where the avionics took the one
+flown, sent or loaded: not otherwise, e.g. after circuits answered with
+**KEEP** on the G1000's question and flown anyway.
 
 ### When it waits
 
@@ -996,10 +1004,11 @@ e.g. at a holding point:
   but the turnaround still comes on blocks with it stopped.
 - The fuel and payload load as at the start, by the
   [record of them](#fuel-and-payload-you-changed), which follows the
-  burn and starts anew as the set-up starts over. What you changed in
-  the leg before, e.g. the payload before its takeoff, no longer counts
-  as yours. What you change from then on does and stays, e.g. a refuel
-  at the stand, also with the engine running, or from a fuel truck.
+  burn and starts anew as the set-up starts over. What you changed
+  before the landing, e.g. the payload before the takeoff, no longer
+  counts as yours. What you change from then on does and stays, e.g. a
+  refuel at the stand, also with the engine running, or from a fuel
+  truck.
 
 </details>
 
@@ -1026,13 +1035,16 @@ Its lines start with the airport and why, e.g.:
 - `For EDDS, without a route: your newest route starts 120 NM away`;
 - `For EDDS, without a route: no SkyDemon route on this PC`;
 - in a turnaround,
-  `For EDMA, without a route: after the landing at EDMA, on blocks with the engine stopped`.
+  `For EDMA, without a route: after the landing, on blocks with the engine stopped`.
 
 The status line says e.g. `Cockpit set 14:32Z: QNH 1018, COM DEL/ATIS`
 at EDDS, with its Delivery and ATIS, and the MFD
 `SkyDemonConnect: Cockpit set: QNH 1018, COM DEL/ATIS`. Without an
 airport within 5 NM it sets nothing, and says
-`Cockpit not set up: no airport where the aircraft stands`.
+`Cockpit not set up: no airport where the aircraft stands`. Should MSFS
+not answer the search for it, as it may while it still loads the flight,
+it says `Cockpit not set up: the sim didn't answer the search for an airport`
+and asks again a few seconds later: it asks up to three times in all.
 
 ### When it sets up without a route
 
@@ -1050,7 +1062,7 @@ else the EFB app.
 - **Send to avionics** with no route for the flight sends the route and
   sets up the airport anew, all of it, as a tap does, e.g. to have QNH
   and the frequencies anew:
-  `For EDDS, without a route: set up anew with a tap on Send`. Tapped
+  `For EDDS, without a route: set up anew with a tap`. Tapped
   while the set-up still waits, e.g. as the aircraft taxies, it sets up
   once that ends. The route's own set-up comes once the aircraft gets to
   its start on the ground, before it has flown, keeping what you changed
