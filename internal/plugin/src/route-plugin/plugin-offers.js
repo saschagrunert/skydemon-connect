@@ -29,8 +29,9 @@
       const flight = this.flight;
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't loaded once it answers again after a landing there.
+      // The block times are looked at by a timer of their own, see
+      // watchBlocks.
       this.seen = flightSeen(this.seen);
-      this.blocks.lookNow();
       // The record of the fuel and payload follows the aircraft, see
       // CockpitSetup.lookLoads, as the EFB app's does, so that the burn
       // isn't taken for the pilot's change by a set-up in a turnaround.
@@ -207,7 +208,16 @@
       // CockpitSetup.flewFrom, so the airport where the aircraft stands
       // sets up alone, once a turnaround, see CockpitSetup.airportDue,
       // also once a route waiting gives way to it there, see heldUp.
-      if (route && this.elsewhere !== route.id && this.setup.flewFrom(route)) {
+      // Only with the aircraft at that route's start, as in the EFB
+      // app. At its destination, a turnaround told during this poll's
+      // waits, see watchBlocks, is decided with the next poll, which
+      // sets up the airport as the route starts elsewhere.
+      if (
+        route &&
+        this.elsewhere !== route.id &&
+        nearStart(route) &&
+        this.setup.flewFrom(route)
+      ) {
         this.setUpAirport(
           flight,
           "your newest route starts where the aircraft took off",
@@ -438,7 +448,11 @@
      * sayArrival, in flight, of its number, while it runs: not for a route
      * whose load failed for good, which SkyDemonConnect lets the EFB app
      * send, see pollUrl, so that the EFB app's set-up presets it then, not
-     * both. Not waited for.
+     * both. Nor while a takeoff after a long stand on blocks is yet to
+     * be decided, see liftPending. Told during this poll's waits, see
+     * watchBlocks, it started the presets anew, see
+     * CockpitSetup.nextFlight, and route may be none for that flight.
+     * Not waited for.
      * @param {ServerRoute} route
      * @param {number} flight
      */
@@ -446,6 +460,7 @@
       const failed = this.failedSave;
       if (
         this.flight !== flight ||
+        this.liftPending ||
         this.elsewhere === route.id ||
         (failed && failed.loadFailed && failed.id === route.id)
       ) {

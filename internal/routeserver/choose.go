@@ -139,7 +139,7 @@ func nearStart(m float64) bool { return m <= NearStartNM*position.MetersPerNM }
 
 // adoptLocked serves the route of the file read that client holds, of ID
 // holds, where the server started in flight, or on the ground at that
-// route's start, see source.adopt, with mu held, and logs a change.
+// route's start or end, see source.adopt, with mu held, and logs a change.
 func (s *Server) adoptLocked(client, holds string) {
 	if len(s.src.routes) < 2 || s.src.route == nil || s.cfg.Flight == nil {
 		return
@@ -150,14 +150,24 @@ func (s *Server) adoptLocked(client, holds string) {
 		return
 	}
 
-	where := "started in flight"
-	if onGround(f, ok) {
-		where = "at its start"
-	}
-
 	s.log.Printf("route: %s, as %s holds it, %s",
-		inFile(filepath.Base(s.src.read.path), &s.src.route.Route), client, where)
+		inFile(filepath.Base(s.src.read.path), &s.src.route.Route), client,
+		adoptedWhere(s.src.route, f, ok))
 	s.nameLocked()
+}
+
+// adoptedWhere says where the aircraft of flight f, ok if there is one,
+// was as source.adopt took r, for the log: in flight, or on the ground at
+// r's start, else at its end.
+func adoptedWhere(r *loaded, f position.Flight, ok bool) string {
+	switch {
+	case !onGround(f, ok):
+		return "started in flight"
+	case atStart(r, f.Sample):
+		return "at its start"
+	default:
+		return "at its end"
+	}
 }
 
 // chooseLocked serves the route of the file read the aircraft flies, see
@@ -218,10 +228,19 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 // at the same airport, e.g. circuits at A and then a flight from A, only
 // the plugin tells the one loaded for the next flight from the first. It
 // follows the one before where the aircraft is at its end, as choose
-// would have had it after that landing. There a plugin that holds
-// nothing or the route served decides nothing, e.g. the EFB app asking
-// before the G1000, which holds the next flight's: fresh stays until
-// choose serves another route, or a plugin asks in the air, see deciding.
+// would have had it after that landing. The route held that ends there,
+// taxiing, is adopted too, as the one flown, see heldAtEnd: the next
+// look's choose goes on from it to the next route after it that starts
+// there. That one follows none, as the one adopted wasn't flown since it
+// was chosen: the avionics ask before they load it over a flight plan
+// changed with procedures, see route.Route.Follows. Where no later route
+// starts there, e.g. back at A after a round trip of two routes, choose
+// goes back to the first that does, as without the adoption.
+// There a plugin that holds nothing or the route served decides nothing,
+// e.g. the EFB app asking before the G1000, which holds the next
+// flight's: fresh stays until choose serves another route, a plugin asks
+// in the air, see deciding, or a save of the file ends it, see
+// onGroundAgain.
 func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
 	i, decides := src.deciding(holds, f, ok)
 	if !decides {
@@ -233,6 +252,7 @@ func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
 	follows, take := "", true
 	if onGround(f, ok) {
 		follows, take = src.heldAtStart(i, f.Sample)
+		take = take || src.heldAtEnd(i, f.Sample)
 	}
 
 	if i == src.chosen || !take {
@@ -285,6 +305,18 @@ func (src *source) heldAtStart(i int, s position.Sample) (string, bool) {
 	}
 
 	return "", true
+}
+
+// heldAtEnd reports whether adopt takes route i, held, with the aircraft
+// of s on the ground, though it doesn't start there, see heldAtStart:
+// taxiing at its end, as the route flown. Restarted there before choose
+// went on, the server would serve an earlier route that starts there
+// else, e.g. back at A the first of a plan from A to B, back to A and on
+// to C, which the avionics would load over the one flown, and never the
+// third. Adopted, it still doesn't count as flown: see adopt for the
+// route served after it.
+func (src *source) heldAtEnd(i int, s position.Sample) bool {
+	return s.GSKnots < position.TaxiKnots && atEnd(src.routes[i], s)
 }
 
 // onGround reports whether the aircraft of flight f, ok if there is one,
@@ -351,7 +383,10 @@ func (src *source) savedAgain(
 
 // onGroundAgain is savedAgain on the ground, in f, i the route like
 // flown, the one served before since since, if alike, which followed the
-// route of the ID followed, "" for none.
+// route of the ID followed, "" for none. The file is fresh no longer, see
+// adopt, where the aircraft flew that route to its end since, or where
+// the file starts over by its position, see startOver: only at that
+// route's start does it stay as it was.
 func (src *source) onGroundAgain(
 	f position.Flight, flown *loaded, i int, alike bool, since time.Time, followed string,
 ) {
@@ -362,6 +397,11 @@ func (src *source) onGroundAgain(
 		// the aircraft stopped, then or later. It follows the route flown
 		// only unchanged: the avionics have that one.
 		var next bool
+
+		// The server saw that flight, so it didn't start after it, and no
+		// route a plugin holds is adopted, see adopt: a file of one route
+		// until now is still fresh, as nothing chose a route of it.
+		src.fresh = false
 
 		edited := src.routes[i].ID != flown.ID
 		if src.chosen, next = choose(src.routes, i, since, f, true); src.chosen == i {
@@ -376,8 +416,20 @@ func (src *source) onGroundAgain(
 		// route from A.
 		src.chosen, src.follows = i, src.before(i, followed)
 	default:
-		src.chosen, _ = choose(src.routes, 0, src.chosenAt, f, true)
+		src.startOver(f)
 	}
+}
+
+// startOver serves the route of the file saved anew that the aircraft of
+// f is at, as at first, see choose: the first, where the position chooses
+// no other. Either way the position decided: the file is fresh no longer,
+// so that no route a plugin held before the save is adopted over that
+// one, see adopt. A route held that ends there would be else, see
+// heldAtEnd, also where the first route starts there, which would then
+// never be served.
+func (src *source) startOver(f position.Flight) {
+	src.chosen, _ = choose(src.routes, 0, src.chosenAt, f, true)
+	src.fresh = false
 }
 
 // before is id if it is the ID of the route before the one at index i,

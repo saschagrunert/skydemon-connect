@@ -356,13 +356,49 @@ func TestAdopt(t *testing.T) {
 	}
 }
 
+// The log tells where the aircraft was as a route held was adopted: in
+// flight, or on the ground at the route's start, else at its end. A
+// circuit, which ends where it starts, is adopted at its start.
+func TestAdoptedWhere(t *testing.T) {
+	t.Parallel()
+
+	airportA, airportB := route.Point{Lat: 51, Lon: 12}, route.Point{Lat: 51.5, Lon: 12}
+	flight, circuit := routesVia(airportA, airportB)[0], routesVia(airportA, airportA)[0]
+	flightAt := func(p route.Point, onGround bool) position.Flight {
+		return position.Flight{
+			Sample: position.Sample{Lat: p.Lat, Lon: p.Lon, OnGround: onGround}, Live: true,
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		r    *loaded
+		f    position.Flight
+		ok   bool
+		want string
+	}{
+		{"in flight", flight, flightAt(airportA, false), true, "started in flight"},
+		{"no position yet", flight, position.Flight{}, false, "started in flight"},
+		{"at its start", flight, flightAt(airportA, true), true, "at its start"},
+		{"at its end", flight, flightAt(airportB, true), true, "at its end"},
+		{"a circuit", circuit, flightAt(airportA, true), true, "at its start"},
+	} {
+		if got := adoptedWhere(tc.r, tc.f, tc.ok); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // Restarted on the ground where the route a plugin holds starts, the
 // server adopts it, where an earlier route starts there too: circuits at
 // A then a flight from A, or a round trip and then on. It follows the
 // route before where the aircraft is at that one's end, but for one
-// withheld. A plugin asking first that holds none, the route served, or
-// one of another file decides nothing. Elsewhere, or faster than taxiing,
-// the position decides, see choose.
+// withheld. Where the route held ends there, it adopts it as the one
+// flown, from which the position goes on to the next route that starts
+// there, not back to an earlier one. A plugin asking first that holds
+// none, the route served, one of another file or one withheld decides
+// nothing. Elsewhere, or faster than taxiing, the position decides, see
+// choose.
 func TestAdoptOnGround(t *testing.T) {
 	t.Parallel()
 
@@ -384,6 +420,9 @@ func TestAdoptOnGround(t *testing.T) {
 		f       position.Flight
 		want    int
 		follows string
+		// onto is the route the position chooses at the next look, 0 for
+		// none: the one adopted stays.
+		onto int
 		// withheld: the second route.
 		withheld bool
 	}{
@@ -397,21 +436,42 @@ func TestAdoptOnGround(t *testing.T) {
 			before: []string{"", "1", "other"}, holds: "2", f: onGroundAt(airportA, 0), want: 1,
 			follows: "1",
 		},
-		// No route follows one withheld, SimBrief's alternate.
+		// No route follows one withheld, SimBrief's alternate, nor is that
+		// one adopted at its end.
 		{
 			name: "after a withheld", via: []route.Point{airportA, airportB, airportA, airportC},
-			holds: "3", f: onGroundAt(airportA, 0), want: 2, withheld: true,
+			before: []string{"2"}, holds: "3", f: onGroundAt(airportA, 0), want: 2, withheld: true,
 		},
 		{
 			name: "round trip, then on", via: []route.Point{airportA, airportB, airportA, airportC},
 			holds: "3", f: onGroundAt(airportA, 0), want: 2, follows: "2",
 		},
+		// Back at A on the second route, before the server went on: the
+		// one flown, then the third, not the first, which starts there too.
 		{
-			name: "not at its start", via: []route.Point{airportA, airportB, airportC},
+			name: "at its end, then on", via: []route.Point{airportA, airportB, airportA, airportC},
+			holds: "2", f: onGroundAt(airportA, 0), want: 1, onto: 2,
+		},
+		{
+			name: "at its end, asked first", via: []route.Point{airportA, airportB, airportA, airportC},
+			before: []string{"", "1", "other"}, holds: "2", f: onGroundAt(airportA, 0), want: 1,
+			onto: 2,
+		},
+		// At the end of the last route, where none starts: it stays.
+		{
+			name: "at its end", via: []route.Point{airportA, airportB, airportC},
+			holds: "2", f: onGroundAt(airportC, 0), want: 1,
+		},
+		{
+			name: "neither at its start nor at its end", via: []route.Point{airportA, airportB, airportC},
 			holds: "2", f: onGroundAt(airportA, 0),
 		},
 		{
 			name: "too fast", via: []route.Point{airportA, airportA, airportB},
+			holds: "2", f: onGroundAt(airportA, position.TaxiKnots),
+		},
+		{
+			name: "too fast at its end", via: []route.Point{airportA, airportB, airportA, airportC},
 			holds: "2", f: onGroundAt(airportA, position.TaxiKnots),
 		},
 		// Two routes from A, the first not back at A.
@@ -446,9 +506,10 @@ func TestAdoptOnGround(t *testing.T) {
 				src.fresh)
 		}
 
-		// Kept by the position, as chosen now.
-		if src.choose(tc.f, true) {
-			t.Errorf("%s: route %d chosen anew", tc.name, src.chosen+1)
+		// Kept by the position, as chosen now, but for the one flown where
+		// a later route starts.
+		if src.choose(tc.f, true) != (tc.onto != 0) || src.chosen != cmp.Or(tc.onto, tc.want) {
+			t.Errorf("%s: route %d chosen next", tc.name, src.chosen+1)
 		}
 	}
 }

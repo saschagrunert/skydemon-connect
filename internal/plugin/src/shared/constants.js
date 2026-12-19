@@ -74,7 +74,9 @@
   // A route starting this close to where the flight flown took off,
   // about an airfield's size, starts there, as the route flown: no
   // turnaround sets it up, see CockpitSetup.flewFrom. Not one from an
-  // airfield a few NM away.
+  // airfield a few NM away. The route the avionics took last is the
+  // route flown within NEAR_START_M instead. A large airport's runway
+  // may lie farther than this from the aerodrome's position.
   const TOOK_OFF_M = METERS_PER_NM;
   // The sim reports an aircraft without a position, e.g. one still being
   // placed as a flight starts, at 0°/0°: closer than this to it in both is

@@ -974,9 +974,14 @@ flight began, its last turnaround, or its last takeoff after two minutes
 or more on blocks with the engine running, e.g. a circuit, also one
 loaded or sent in flight, or a return to the departure, whether or not
 it was set up there:
-`Cockpit not set up: it starts where the aircraft took off`. Only a tap
-on **Send to avionics** sets it up. The next route from an airfield a
-few NM away sets up as any other, and so does the next route of a plan
+`Cockpit not set up: it starts where the aircraft took off`. Nor for
+the route the avionics took last, sent or loaded, that starts within
+5 NM of there, as a large airport's runway may lie farther than 1 NM
+from where SkyDemon has the aerodrome. Only a tap on **Send again** or
+**Send to avionics** in the EFB app sets it up, so nothing does where a
+route plugin loads the routes, see [Anew with a tap](#anew-with-a-tap).
+The next route from an airfield a few NM away, sent or loaded after the
+landing, sets up as any other, and so does the next route of a plan
 with several landings, handed out after the one flown, also from the
 same airfield, e.g. after circuits, where the avionics took the one
 flown, sent or loaded: not otherwise, e.g. after circuits answered with

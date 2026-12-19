@@ -307,10 +307,11 @@ headers the plugins read and its body. See
   import your latest SimBrief plan into SkyDemon's Routes folder, or to
   turn the cockpit set-up on or off; right after SkyDemonConnect starts,
   before a flight runs, in flight, or on the ground at that route's
-  start, it can also pick, by the route's ID, which route of a file of
-  several is handed out, as the route plugin does after a restart; it can
-  ask for an import and answer its question, so that SimBrief's plan
-  replaces your changed route, which is kept as a copy first, see
+  start or end, it can also pick, by the route's ID, which route of a
+  file of several is handed out, as the route plugin does after a
+  restart; it can ask for an import and answer its question, so that
+  SimBrief's plan replaces your changed route, which is kept as a copy
+  first, see
   [New plans by themselves](docs/simbrief.md#new-plans-by-themselves).
   It can also read SkyDemonConnect's notices for the EFB app, whose
   texts name no folder of yours by a full path, and tell it that the EFB

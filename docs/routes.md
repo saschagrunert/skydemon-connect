@@ -243,7 +243,25 @@ It tells which by where the aircraft is in MSFS:
   earlier route starts there too, e.g. a flight from A after circuits at
   A (`route: route 2 of 2 of Plan.flightplan, as the G1000 holds it, at its start`),
   even where the EFB app or other avionics ask first, holding no route
-  or the first one.
+  or the first one. Restarted on the ground where the route they hold
+  ends, e.g. back at A on the second route of a plan from A to B, back
+  to A and on to C, it hands out that one first
+  (`route: route 2 of 3 of Plan.flightplan, as the G1000 holds it, at its end`),
+  and then the next route after it that starts there, as below, not the
+  first again. After a restart no route counts as flown, though. So the
+  avionics ask before they load that next route over a flight plan you
+  changed in flight, also with a procedure alone. Where no route after
+  the one they hold starts there, it hands out the first route that
+  starts there: back at A after a round trip of two routes, the first
+  again, which the avionics load over the one flown. Where none starts
+  there, the route they hold stays. And where the route they hold starts
+  there too, e.g. a circuit or a hop of less than 5 NM, it stays until
+  flown again: the next one doesn't come by itself, so save the plan
+  again in SkyDemon without it. On the ground, what they hold counts
+  only where the plan's first route starts there, or no route does.
+  Where a later route starts there and the first doesn't, it hands out
+  the first of those at once, as below: back at B on the third route of
+  a plan from A to B, on to C, back to B and on to D, the second again.
 - When you save the file again in SkyDemon, the route handed out before
   stays, as without the save, while the aircraft is:
   - in flight, also with MSFS paused in its menu;

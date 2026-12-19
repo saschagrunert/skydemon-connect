@@ -42,6 +42,7 @@ const {
   cockpitSender,
   noRouteWith,
   FAR_OLD_ROUTE,
+  summedTanks,
 } = require("./efb-cockpit-helpers.js");
 
 // ROUTE saved before the flight, which the aircraft stands 39 NM from at
@@ -697,12 +698,45 @@ test("Sender: in a turnaround where the newest route doesn't start, the airport 
   assert.equal(u.s.setup.setupRoute.id, "r2");
 });
 
+test("Sender: at the destination of the route just flown, the airport sets up as that route starts elsewhere, not as it starts where the aircraft took off", async () => {
+  const box = {
+    route: LEVEL_ROUTE,
+    facilities: [NAV_FACILITIES[0], EDBB_TOWER],
+  };
+  const t = autopilotSender(box);
+  Object.assign(t.values, { "COM AVAILABLE:1": 1, "COM AVAILABLE:2": 1 });
+  await poll(t.s);
+  // Lifted off at EDAA, where the route starts, as the pilot log's ticks
+  // see it, and flown to EDBB, where it ends.
+  t.s.tracker.tick(null);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+    "PLANE LONGITUDE": 7.005,
+  });
+  await efbLandedAtEnd(t);
+  await efbTurnAround(t);
+  await poll(t.s);
+  assert.deepEqual(plain(t.s.setup.legFrom), [{ lat: 50, lon: 7.005 }]);
+  assert.equal(t.s.counts(t.s.route), false);
+  assert.equal(t.s.setup.setupRoute.id, "airport:EDBB");
+  // Why, in the log: how far away the route flown starts, as the route
+  // plugin says it. That it starts where the aircraft took off is why
+  // back at its departure, where it still counts.
+  assert.deepEqual(saying(t.logged.log, ", without a route: your newest"), [
+    "[SkyDemonConnect] cockpit set-up for EDBB, without a route: your newest route starts 39 NM away",
+  ]);
+});
+
 /**
  * Has t's aircraft, of cockpitSender, its engine running, fly circuits
  * from EDAA, land back there and stand on blocks with the engine
- * stopped, as the pilot log's ticks and the polls see it.
+ * stopped, as the pilot log's ticks and the polls see it. It lifts off
+ * at liftOff ° E, 0.2 NM from EDAA unless given; aloft, if given, runs
+ * once it flies.
  */
-async function circuitsBack(t) {
+async function circuitsBack(t, liftOff = 7.005, aloft = () => {}) {
   t.values["ENG COMBUSTION:1"] = 1;
   t.look = () => {
     t.values["E:ZULU TIME"] += 1;
@@ -713,7 +747,7 @@ async function circuitsBack(t) {
     "SIM ON GROUND": 0,
     "GROUND VELOCITY": 90,
     "PLANE ALT ABOVE GROUND": 1000,
-    "PLANE LONGITUDE": 7.005,
+    "PLANE LONGITUDE": liftOff,
   });
   t.look();
   for (const lon of [7.2, 7.4, 7.2, 7.05]) {
@@ -722,6 +756,7 @@ async function circuitsBack(t) {
     await poll(t.s);
   }
   assert.equal(t.s.seen.flew, true);
+  aloft();
   Object.assign(t.values, {
     "SIM ON GROUND": 1,
     "GROUND VELOCITY": 40,
@@ -796,6 +831,47 @@ test("Sender: back at the departure of the route just flown, a circuit that stil
   t.s.sendNewest();
   await settle();
   assert.equal(t.s.setup.setupRoute.id, "circ");
+});
+
+test("Sender: back at the departure of the route just flown, lifted off 1.7 NM from its start, as at a large airport, the airport sets up alone, the route's fuel and payload not loaded again", async () => {
+  const circuit = Object.assign({}, NAV_ROUTE, {
+    id: "circ",
+    points: [NAV_ROUTE.points[0], NAV_ROUTE.points[1], NAV_ROUTE.points[0]],
+  });
+  const box = { route: circuit };
+  const t = cockpitSender(box);
+  summedTanks(t.values, 15);
+  await poll(t.s);
+  assert.equal(t.s.setup.setupRoute.id, "circ");
+  assert.equal(t.values["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  // The runway lies east of the aerodrome's position, where the route
+  // starts: lifted off 0.044° from it, 1.7 NM. 6 gal burnt on the way.
+  await circuitsBack(t, 7.044, () => {
+    t.values["FUEL TANK LEFT MAIN QUANTITY"] = 7;
+    t.values["FUEL TANK RIGHT MAIN QUANTITY"] = 7;
+  });
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(t.s.setupFlew(), false);
+  assert.deepEqual(plain(t.s.setup.legFrom), [{ lat: 50, lon: 7.044 }]);
+  assert.equal(t.s.counts(t.s.route), true);
+  assert.deepEqual(saying(t.logged.log, "set up in the turnaround"), []);
+  assert.equal(t.s.setup.setupRoute.id, "airport:EDAA");
+  assert.equal(
+    t.s.setupLines.get()[0],
+    "For EDAA, without a route: after the landing, on blocks with the engine stopped",
+  );
+  assert.equal(box.sent.length, 1);
+  assert.equal(t.values["FUEL TANK LEFT MAIN QUANTITY"], 7);
+  assert.equal(t.values["FUEL TANK RIGHT MAIN QUANTITY"], 7);
+  // The route the avionics took last, sent at its start: the route
+  // flown, though it starts farther than 1 NM from the lift-off.
+  // Another route from there, which they didn't take, is told within
+  // 1 NM of the lift-off, as before: not this far from it.
+  assert.equal(t.s.setup.legRoute, "circ");
+  assert.equal(t.s.setup.flewFrom(circuit), true);
+  const other = Object.assign({}, circuit, { id: "other" });
+  assert.equal(t.s.setup.flewFrom(other), false);
 });
 
 test("Sender: the set-up's state after a landing is the turnaround's, not hidden by what the flight before set up", async () => {

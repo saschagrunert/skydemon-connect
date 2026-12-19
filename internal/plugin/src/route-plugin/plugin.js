@@ -116,8 +116,9 @@
       // first as offer had it; null when it doesn't: see recheck. seen:
       // whether the aircraft has flown in this flight, see flightSeen,
       // which ends such a wait for its start. blocks: its block times, as
-      // the EFB app's pilot log tells them, looked at with each poll, by
-      // which a turnaround after a landing sets up anew, see setupFlew.
+      // the EFB app's pilot log tells them, looked at every BLOCKS_MS, see
+      // watchBlocks, by which a turnaround after a landing sets up anew,
+      // see setupFlew.
       this.waiting = null;
       /** @type {FlightSeen} */
       this.seen = notFlown();
@@ -138,7 +139,8 @@
       // answer that tells, see pollOnce; moveRestarted: a set-up done
       // before it started over, see CockpitSetup.moved; liftPending: so
       // is a takeoff after a long stand on blocks with the engines
-      // running, which blocks tells of, see decideLifted.
+      // running, which blocks tells of between two polls, see
+      // watchBlocks and decideLifted.
       this.movePending = false;
       this.moveRestarted = false;
       this.liftPending = false;
@@ -272,6 +274,7 @@
       this.startLate = false;
       this.loadedPlan = null;
       this.loaded = null;
+      this.watchBlocks();
       this.watchFlights();
       flightStarted()
         .then(() => {
@@ -386,6 +389,37 @@
           this.fuelError = why;
           console.error("[SkyDemonConnect] fuel on board not followed: " + why);
         }
+      }
+    }
+
+    /**
+     * Looks at the aircraft for its block times, see lookBlocks, every
+     * BLOCKS_MS, by a timer of its own, whether SkyDemonConnect answers
+     * or not, as often as the EFB app's pilot log does. A look with each
+     * poll missed a short roll between two polls, which ends a stand on
+     * blocks, where the EFB app saw it. A roll shorter than BLOCKS_MS
+     * may still be seen by one of them only. One timer, started as the
+     * plugin is installed, which a look that fails doesn't stop.
+     */
+    watchBlocks() {
+      setTimeout(() => {
+        try {
+          this.lookBlocks();
+        } finally {
+          this.watchBlocks();
+        }
+      }, BLOCKS_MS);
+    }
+
+    /**
+     * Looks at the aircraft for its block times, see Blocks.lookNow, in
+     * a flight. A takeoff after a long stand on blocks with the engines
+     * running is so told between two polls, and decided with the next
+     * answer that tells, see liftPending.
+     */
+    lookBlocks() {
+      if (inFlight()) {
+        this.blocks.lookNow();
       }
     }
 

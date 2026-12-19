@@ -46,8 +46,9 @@
    * whether it has stood on blocks with every engine stopped since, a
    * turnaround, see ground, and where it took off, see takeoffs: not
    * started anew with the times, see forgetLegs. The EFB
-   * app's pilot log looks every second, see Tracker, a route plugin with
-   * each poll. read is SimVar.GetSimVarValue, or one for tests.
+   * app's pilot log looks every second, see Tracker. A route plugin looks
+   * as often, by a timer of its own, see its watchBlocks. read is
+   * SimVar.GetSimVarValue, or one for tests.
    */
   class Blocks {
     /**
