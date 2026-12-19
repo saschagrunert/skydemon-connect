@@ -47,9 +47,11 @@ const TOKEN_PLACEHOLDER = "@SKYDEMON_CONNECT_TOKEN@";
  * its scope asked for. Timers never fire unless globals bring their own.
  * With token, the script is as installed with it, which must be as long as
  * the placeholder, so that the ranges stay those of every other load.
+ * With htmlUi, the script is that folder's, the html_ui of another
+ * package, e.g. another checkout's: see simtest's PACKAGE.
  */
-function load(file, globals, names, token) {
-  let src = fs.readFileSync(path.join(HTML_UI, file), "utf8");
+function load(file, globals, names, token, htmlUi = HTML_UI) {
+  let src = fs.readFileSync(path.join(htmlUi, file), "utf8");
   if (token !== undefined) {
     if (token.length !== TOKEN_PLACEHOLDER.length) {
       throw new Error("a token of " + TOKEN_PLACEHOLDER.length + " characters");
@@ -73,7 +75,7 @@ function load(file, globals, names, token) {
     ),
   );
   context.window = context;
-  vm.runInContext(code, context, { filename: path.join(HTML_UI, file) });
+  vm.runInContext(code, context, { filename: path.join(htmlUi, file) });
   const get = context.__get;
   return get && Object.fromEntries(names.map((name) => [name, get(name)]));
 }
@@ -256,6 +258,35 @@ function firstSet(values, event, first, times) {
   });
 }
 
+// The parts of the avionics framework that the route plugin builds a
+// flight plan with, as its unit tests and simtest's avionics have them:
+// the kinds of the plan's segments and legs, an empty route and leg of
+// the EFB's routes, and a user waypoint at a position.
+const PLAN_FRAMEWORK = {
+  FlightPlanSegmentType: {
+    Departure: 1,
+    Enroute: 2,
+    Destination: 3,
+    Arrival: 4,
+    Approach: 5,
+  },
+  // The framework's values, those of the legs the tests tell apart.
+  LegType: {
+    HA: 12,
+    HF: 13,
+    HM: 14,
+    Discontinuity: 99,
+    ThruDiscontinuity: 100,
+  },
+  FlightPlanRouteUtils: {
+    emptyRoute: () => ({ enroute: [] }),
+    emptyEnrouteLeg: () => ({ fixIcao: null }),
+  },
+  UserFacilityUtils: {
+    createFromLatLon: (icao, lat, lon) => ({ icao, icaoStruct: {}, lat, lon }),
+  },
+};
+
 // A token as SkyDemonConnect installs it, as long as the placeholder.
 const TOKEN = "0123456789abcdef01234567";
 
@@ -403,6 +434,7 @@ module.exports = {
   altSteps,
   kasKnob,
   altHeld,
+  PLAN_FRAMEWORK,
   settle,
   response,
   escapeRe,

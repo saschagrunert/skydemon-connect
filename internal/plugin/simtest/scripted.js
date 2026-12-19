@@ -1,0 +1,213 @@
+/**
+ * A scripted stand-in for SkyDemonConnect, for the scenarios that need
+ * only what its answers say: the route saved last in SkyDemon, none, no
+ * answer at all, or one that can't be read.
+ *
+ * It answers as internal/routeserver does, as far as the scripts read
+ * it, also in what lets a page of the sim's read an answer, see
+ * allowing. It serves the newest route whole, so it knows no plan of
+ * several routes: those scenarios run against the real route server, see
+ * served.js.
+ *
+ * What it has of the real one is copied by hand: how long the route
+ * plugin counts as asking, what it says of an airport's FIS, and the
+ * headers that let a page read an answer. The second tier keeps the
+ * copies in step: each of its flights compares them with what the real
+ * one answers, see Remote.inStep.
+ */
+"use strict";
+
+const { createHash } = require("node:crypto");
+const { URL } = require("node:url");
+
+// How long after its last request the route plugin counts as asking, as
+// routeserver.G1000Fresh.
+const PLUGIN_FRESH_MS = 20000;
+
+// What the real one answers a cockpit set-up that asks for an airport's
+// FIS without openAIP, see routeserver.FISPath.
+const NO_FIS = "SkyDemonConnect has no FIS of openAIP's";
+
+// The headers of an answer that the real one lets the scripts read: of
+// every answer, and of one with the route besides.
+const EXPOSED = "Skydemonconnect-Proof, Content-Length";
+const ROUTE_EXPOSED =
+  "Skydemonconnect-Plugin, Skydemonconnect-G1000, " + EXPOSED;
+
+/**
+ * The headers by which the real one lets a page of the sim's, at origin,
+ * read an answer and those of its headers exposed names, see
+ * routeserver's allowOrigin: none for another origin, whose browser
+ * engine then keeps the answer from it.
+ */
+function allowing(origin, exposed) {
+  return String(origin).startsWith("coui://")
+    ? {
+        Vary: "Origin",
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Expose-Headers": exposed,
+      }
+    : {};
+}
+
+/**
+ * route, as planned in SkyDemon, see places.js, as SkyDemonConnect serves
+ * it once saved at savedAt, in milliseconds since 1970: with the ID it
+ * keeps while its points and levels stay.
+ */
+function served(route, savedAt) {
+  const points = route.points.map((p) => ({
+    lat: p.lat,
+    lon: p.lon,
+    levelFt: route.levelFt,
+    aerodrome: p.type === "Aerodrome",
+    type: p.type,
+  }));
+  const id = createHash("sha256")
+    .update(JSON.stringify([points, route.levelFt, route.vfr]))
+    .digest("hex")
+    .slice(0, 16);
+  return {
+    id,
+    name: route.name,
+    routeNumber: 1,
+    routeCount: 1,
+    points,
+    savedAt,
+    levelFt: route.levelFt,
+    vfr: route.vfr,
+    loads: route.loads,
+    fuelUnit: "L",
+    fuelShown: "L",
+  };
+}
+
+class Scripted {
+  /** @param {{ now: number }} clock the session's */
+  constructor(clock) {
+    this.clock = clock;
+    // up: it runs. route: the route it serves, null for none saved yet.
+    // unreadable: its answers with the route can't be read, see garble.
+    // simFlight: the flight the sim runs, as it counts them.
+    this.up = true;
+    this.route = null;
+    this.unreadable = false;
+    this.simFlight = 1;
+    // What the route plugin told with its last request, which the EFB
+    // app's answers hand on while it asks: when, the route it failed to
+    // load for good, and what its cockpit set-up did or does.
+    this.plugin = { at: -Infinity, failed: "", done: "", state: "" };
+    // What each client was last answered: the ID of the route, "" for
+    // none, by "EFB" or the avionics' name, see monitor.js, and how
+    // often each asked for the route, see World.asked.
+    this.answered = new Map();
+    this.asks = new Map();
+  }
+
+  /** Saves routes, a plan of one route, in SkyDemon, ago seconds ago. */
+  save(routes, ago) {
+    if (routes.length !== 1) {
+      throw new Error(
+        "the stand-in for SkyDemonConnect serves one route, not a plan of " +
+          routes.length +
+          ": see served.js",
+      );
+    }
+    this.route = served(routes[0], this.clock.now - Math.round(ago * 1000));
+  }
+
+  /** SkyDemonConnect quits, or starts again: the stand-in keeps nothing. */
+  stop() {
+    this.up = false;
+  }
+
+  start() {
+    this.up = true;
+    this.plugin = { at: -Infinity, failed: "", done: "", state: "" };
+  }
+
+  /**
+   * Makes its answers with the route such that they can't be read, as
+   * those of a version the scripts don't know, or, not on, as they
+   * should be again.
+   */
+  garble(on) {
+    this.unreadable = on;
+  }
+
+  /** MSFS restarted the flight: the next one, as SkyDemonConnect counts. */
+  flightRestarted() {
+    this.simFlight++;
+  }
+
+  /** Nothing to tell the stand-in of the aircraft. */
+  aircraft() {}
+
+  /**
+   * Answers the request of who, "EFB" or the avionics' name, from a page
+   * at origin, for target, a path with its query: { status, headers,
+   * body }, null while it doesn't run.
+   */
+  answer(who, method, target, origin) {
+    if (!this.up) {
+      return null;
+    }
+    const url = new URL(target, "http://127.0.0.1:49080");
+    const query = url.searchParams;
+    if (url.pathname === "/fis") {
+      return json(200, allowing(origin, EXPOSED), { reason: NO_FIS });
+    }
+    if (url.pathname !== "/route" || method !== "GET") {
+      return { status: 404, headers: {}, body: "" };
+    }
+    const headers = allowing(origin, ROUTE_EXPOSED);
+    const more = {
+      cockpitSetup: true,
+      simFlight: this.simFlight,
+      version: "v0.0.0-sim",
+    };
+    const route = this.route;
+    if (query.get("client") !== "efb") {
+      this.plugin = {
+        at: this.clock.now,
+        failed: query.get("failed") || "",
+        done: query.get("setup") || "",
+        state: query.get("setupState") || "",
+      };
+    } else if (
+      this.clock.now - this.plugin.at < PLUGIN_FRESH_MS &&
+      !(route && route.id === this.plugin.failed)
+    ) {
+      headers["Skydemonconnect-G1000"] = "1";
+      if (this.plugin.done) {
+        more.cockpitSetupDone = this.plugin.done;
+      }
+      if (this.plugin.state) {
+        more.cockpitSetupState = this.plugin.state;
+      }
+    }
+    this.answered.set(who, route && !this.unreadable ? route.id : "");
+    this.asks.set(who, (this.asks.get(who) || 0) + 1);
+    if (this.unreadable) {
+      return { status: 200, headers, body: "not a route" };
+    }
+    return route
+      ? json(200, headers, Object.assign({}, route, more))
+      : json(404, headers, Object.assign({ reason: "" }, more));
+  }
+
+  /** The lines logged since they were last taken: the stand-in logs none. */
+  takeLog() {
+    return [];
+  }
+
+  /** Nothing to end. */
+  close() {}
+}
+
+/** An answer of status with headers and value as its JSON. */
+function json(status, headers, value) {
+  return { status, headers, body: JSON.stringify(value) + "\n" };
+}
+
+module.exports = { Scripted, PLUGIN_FRESH_MS };

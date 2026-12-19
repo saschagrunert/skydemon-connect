@@ -1,0 +1,107 @@
+// A turnaround with the engine stopped at the destination, the next
+// route saved in SkyDemon during the flight: it goes to the avionics by
+// itself there, and the cockpit is set up for it.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { session } = require("./world.js");
+const { EDAA, EDBB, EDCC, route } = require("./places.js");
+const { along } = require("./sim.js");
+
+// What the MFD tells of a cockpit set up for the route on to EDCC: its
+// first leg's course is 306° true, 303° magnetic.
+const SET_FOR_EDCC = /^SkyDemonConnect: Cockpit set: ALT 3000, HDG\/CRS 303\b/;
+
+// The notification by which the EFB app offers the route saved in flight.
+const OFFER =
+  "New SkyDemon route EDBB-EDCC: open SkyDemonConnect and tap Send to avionics to load it";
+
+/**
+ * Flies from EDAA towards EDBB. Halfway, the pilot saves the route on
+ * from EDBB to EDCC in SkyDemon, and flies on for a minute: the aircraft
+ * is still in the air.
+ */
+async function flySavingTheNext({ pilot, skyDemon }) {
+  skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+  await pilot.prepare();
+  await pilot.depart(EDBB);
+  await pilot.flyTo(along(EDAA, 90, 6));
+  skyDemon.save(route(EDBB, EDCC));
+  await pilot.flyTo(along(EDAA, 90, 8));
+}
+
+test("with a G1000, the route saved in flight is asked about, then loads by itself in the turnaround at its start", () =>
+  session({ avionics: "G1000" }, async (world) => {
+    const { pilot, avionics: g1000, efb } = world;
+    await flySavingTheNext(world);
+
+    // In the air the G1000 asks, and the pilot closes the question
+    // without an answer. Nothing is loaded, also not after the landing,
+    // while the engine runs.
+    g1000.log.told("EDBB-EDCC: asked about");
+    assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDCC\?/);
+    pilot.answer("CLR");
+    await pilot.arrive(EDBB);
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+    assert.equal(g1000.loads, 1);
+
+    await pilot.shutDown();
+
+    // On blocks at EDBB with the engine stopped, it starts here.
+    g1000.log.told("EDBB-EDCC: loaded by itself, at its start");
+    g1000.mfd.told("EDBB-EDCC loaded");
+    g1000.mfd.told(SET_FOR_EDCC);
+    assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+    assert.equal(g1000.loads, 2);
+    assert.deepEqual(efb.sent, []);
+  }));
+
+test("with a G1000, a route answered with KEEP in flight is asked about again in the turnaround", () =>
+  session({ avionics: "G1000" }, async (world) => {
+    const { pilot, avionics: g1000 } = world;
+    await flySavingTheNext(world);
+    assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDCC\?/);
+    pilot.answer("KEEP");
+    await pilot.arrive(EDBB);
+    // Not asked again while the engine runs.
+    assert.equal(g1000.question(), "");
+    await pilot.shutDown();
+
+    g1000.log.told(
+      "EDBB-EDCC: asked about again in the turnaround, answered with KEEP before",
+    );
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+
+    // LOAD loads it, and sets up the cockpit.
+    pilot.answer("LOAD");
+    await pilot.stand(30);
+    g1000.mfd.told("EDBB-EDCC loaded");
+    g1000.mfd.told(SET_FOR_EDCC);
+    assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+  }));
+
+test("without a route plugin, the route saved in flight is offered, then sent by itself in the turnaround at its start", () =>
+  session({ avionics: null }, async (world) => {
+    const { pilot, efb } = world;
+    await flySavingTheNext(world);
+
+    // In the air the EFB app offers it. Nothing is sent without a tap,
+    // also not after the landing, while the engine runs.
+    efb.status.told(
+      "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
+    );
+    efb.notifications.told(OFFER);
+    await pilot.arrive(EDBB);
+    assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB"]);
+    efb.withdrawn.never(OFFER);
+
+    await pilot.shutDown();
+
+    // Sent, it is offered no longer: the app takes its notification back.
+    efb.log.told("EDBB-EDCC: sent by itself, at its start in the turnaround");
+    efb.withdrawn.told(OFFER);
+    efb.notifications.told("EDBB-EDCC handed to the avionics");
+    efb.setup.told(/^Cockpit set \d\d:\d\dZ: ALT 3000, HDG\/CRS 303/);
+    assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB", "EDBB VRP01 EDCC"]);
+  }));

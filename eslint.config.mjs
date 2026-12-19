@@ -1,8 +1,8 @@
-// ESLint's configuration for the plugin's JavaScript and its tests, see
-// make lint-js. ESLint, of tools/js, is installed outside the checkout,
-// where this can't import its packages, so it imports nothing: the rules
-// are those of eslint:recommended, by name, and a few more the code
-// follows.
+// ESLint's configuration for the plugin's JavaScript, its tests and its
+// simulated flights, see make lint-js. ESLint, of tools/js, is installed
+// outside the checkout, where this can't import its packages, so it
+// imports nothing: the rules are those of eslint:recommended, by name,
+// and a few more the code follows.
 const rules = {
   // eslint:recommended
   "constructor-super": "error",
@@ -215,16 +215,21 @@ export default [
     },
   },
   {
-    // Their tests, which node runs.
-    files: ["internal/plugin/jstest/**/*.js"],
+    // Their tests, and the simulated flights, which node runs.
+    files: [
+      "internal/plugin/jstest/**/*.js",
+      "internal/plugin/simtest/**/*.js",
+    ],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "commonjs",
       globals: readonly(
+        "Buffer",
         "__dirname",
         "clearImmediate",
         "clearTimeout",
         "console",
+        "process",
         "setImmediate",
         "setTimeout",
       ),

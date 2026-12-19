@@ -1,0 +1,129 @@
+/**
+ * The one place of the simulation that reads the scripts' own objects:
+ * the EFB app's model and the route plugin. The scripts are loaded as
+ * generated and run as the sim runs them, see efb.js and g1000.js, which
+ * call only what the EFB and the avionics call. All else goes by here,
+ * in two groups:
+ *
+ *  1. What the EFB app's page shows and what a tap on it does, see
+ *     efbPage. The page isn't rendered, so the simulation takes the
+ *     texts where the app's view takes them, and taps as its button does.
+ *  2. What neither the page nor the log shows, for the monitor's checks,
+ *     see monitor.js: efbCounts, pluginCounts and pluginTimes.
+ *
+ * A field that is gone fails the session, see fieldsOf, rather than read
+ * as nothing: should the scripts keep these otherwise one day, only this
+ * file follows.
+ */
+"use strict";
+
+/**
+ * The values of script's fields of names, by name, which the simulation
+ * reads. It fails for one that isn't there, e.g. renamed, with whose it
+ * is, e.g. "the EFB app's model": the monitor would take what is
+ * undefined for not decided yet, and see nothing from then on.
+ */
+function fieldsOf(script, whose, names) {
+  const values = {};
+  for (const name of names) {
+    values[name] = script[name];
+    if (values[name] === undefined) {
+      throw new Error(
+        whose +
+          " has no " +
+          name +
+          " any more, which the simulation reads: has it another name in " +
+          "the fragments of internal/plugin/src? Bring " +
+          "internal/plugin/simtest/adapter.js in step",
+      );
+    }
+  }
+  return values;
+}
+
+/** The EFB app's model, which its view shows: of app, the app installed. */
+function modelOf(app) {
+  return fieldsOf(app, "the EFB app", ["sender"]).sender;
+}
+
+/**
+ * The page of app, the EFB app installed, as far as a scenario asks it:
+ * { status, setup, setupState, flight, setupLines, times, canSend },
+ * the values its view subscribes to, each with get() and sub(handler,
+ * now), in turn the status line, the cockpit set-up's summary, what a
+ * set-up does meanwhile, the name of a flight without a route, the
+ * set-up's lines, the block times, and whether the page has Send to
+ * avionics; and tapSend(), what a tap on that does.
+ */
+function efbPage(app) {
+  const model = modelOf(app);
+  const m = fieldsOf(model, "the EFB app's model", [
+    "status",
+    "setupStatus",
+    "setupState",
+    "noRoute",
+    "setupLines",
+    "times",
+    "canSend",
+    "sendNewest",
+  ]);
+  return {
+    status: m.status,
+    setup: m.setupStatus,
+    setupState: m.setupState,
+    flight: m.noRoute,
+    setupLines: m.setupLines,
+    times: m.times,
+    canSend: m.canSend,
+    tapSend: () => m.sendNewest.call(model),
+  };
+}
+
+/**
+ * Whether the EFB app, app, counts the route of ID id for the flight it
+ * is in: null while it hasn't decided of that route, as between flights,
+ * before its first answer with it, or while a move on the ground or a
+ * takeoff after a long stand is yet to be decided.
+ */
+function efbCounts(app, id) {
+  const m = fieldsOf(modelOf(app), "the EFB app's model", [
+    "away",
+    "decidedFor",
+    "liftPending",
+    "movePending",
+    "elsewhere",
+  ]);
+  if (m.away || m.decidedFor !== id || m.liftPending || m.movePending) {
+    return null;
+  }
+  return m.elsewhere !== id;
+}
+
+/**
+ * Whether the route plugin counts the route of ID id for the flight it
+ * is in: null while it hasn't decided of that route, as efbCounts has it.
+ */
+function pluginCounts(plugin, id) {
+  const p = fieldsOf(plugin, "the route plugin", [
+    "kept",
+    "liftPending",
+    "movePending",
+    "elsewhere",
+  ]);
+  if (!p.kept.has(id) || p.liftPending || p.movePending) {
+    return null;
+  }
+  return p.elsewhere !== id;
+}
+
+/**
+ * The route plugin's block times, which no pilot sees: the EFB app's are
+ * on its page.
+ */
+function pluginTimes(plugin) {
+  const { blocks } = fieldsOf(plugin, "the route plugin", ["blocks"]);
+  const whose = "what the route plugin keeps of the block times";
+  return Object.assign({}, fieldsOf(blocks, whose, ["times"]).times);
+}
+
+module.exports = { efbPage, efbCounts, pluginCounts, pluginTimes };
