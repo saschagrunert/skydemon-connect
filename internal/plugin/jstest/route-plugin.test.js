@@ -16,6 +16,7 @@ const {
   cockpitKeys,
   firstSet,
   kasKnob,
+  PLAN_FRAMEWORK,
   escapeRe,
 } = require("./load.js");
 
@@ -1410,28 +1411,7 @@ function facLoader(facilities, hang) {
 const FRAMEWORK = {
   FacilitySearchType: S,
   FacilityType: T,
-  FlightPlanSegmentType: {
-    Departure: 1,
-    Enroute: 2,
-    Destination: 3,
-    Arrival: 4,
-    Approach: 5,
-  },
-  // The framework's values, those of the legs these tests tell apart.
-  LegType: {
-    HA: 12,
-    HF: 13,
-    HM: 14,
-    Discontinuity: 99,
-    ThruDiscontinuity: 100,
-  },
-  FlightPlanRouteUtils: {
-    emptyRoute: () => ({ enroute: [] }),
-    emptyEnrouteLeg: () => ({ fixIcao: null }),
-  },
-  UserFacilityUtils: {
-    createFromLatLon: (icao, lat, lon) => ({ icao, icaoStruct: {}, lat, lon }),
-  },
+  ...PLAN_FRAMEWORK,
 };
 
 /**

@@ -958,7 +958,7 @@ const (
 )
 
 // The package holds no tests of its scripts, which internal/plugin/jstest
-// keeps out of it.
+// and the simulated flights' internal/plugin/simtest keep out of it.
 func TestNoScriptTests(t *testing.T) {
 	t.Parallel()
 
@@ -968,7 +968,8 @@ func TestNoScriptTests(t *testing.T) {
 	}
 
 	for name := range content {
-		if strings.HasSuffix(name, ".test.js") || strings.Contains(name, "jstest") {
+		if strings.HasSuffix(name, ".test.js") || strings.Contains(name, "jstest") ||
+			strings.Contains(name, "simtest") {
 			t.Errorf("test in the package: %s", name)
 		}
 	}

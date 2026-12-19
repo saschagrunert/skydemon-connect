@@ -13,6 +13,7 @@ also the [README](../README.md), [Install](install.md), the
 - [How it works](#how-it-works)
 - [Packages](#packages)
 - [Build, test and release](#build-test-and-release):
+  [simulated flights](#simulated-flights),
   [trying an update](#trying-an-update) and [releasing](#releasing)
 - [Unstable builds](#unstable-builds)
 - [Update signing](#update-signing): [making a key](#making-a-key) and
@@ -110,7 +111,8 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/pln`: writes the route as an MSFS `.pln` flight plan.
 - `internal/plugin`: installs the MSFS plugin into the Community
   folders, keeps it current over a run, an update waiting for MSFS to
-  close, and holds its sources.
+  close, and holds its sources. Below it, `simtest` flies whole sessions
+  of its scripts as a test, see [Simulated flights](#simulated-flights).
 - `internal/position`: the aircraft state from the sim to the outputs.
 - `internal/prose`: cuts text to a size, at a character, makes an error
   a sentence or a log entry's one line, and sets a number's thousands
@@ -187,11 +189,12 @@ such as `make version`, `make last-release` and `make bundle-docs`.
 | `make build`             | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
 | `make test`              | runs `make test-js`, then `make test-go`                                                           | what those need                                                                  |
 | `make test-go`           | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
-| `make test-js`           | checks the plugin's scripts are up to date (with Go), checks them with node and runs their tests   | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
+| `make test-js`           | checks the plugin's scripts are up to date (with Go), runs their tests and the simulated flights   | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
+| `make test-sim`          | flies the simulated flights against the real route server, and fails unless they flew              | node 16.9 or newer and what `make test-go` needs; not on Windows                 |
 | `make lint`              | runs the pinned golangci-lint, for the host and Windows                                            | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make format-go`         | formats the Go code with the pinned golangci-lint                                                  | Go, curl and tar (Windows' own tar on Windows)                                   |
-| `make lint-js`           | checks the plugin's JavaScript, its tests and the screenshots' scripts with ESLint                 | podman                                                                           |
+| `make lint-js`           | checks the plugin's JavaScript, its tests, simulated flights and screenshots' scripts with ESLint  | podman                                                                           |
 | `make typecheck-js`      | checks the plugin's scripts against the MSFS SDK's typings, tsc                                    | podman                                                                           |
 | `make actionlint`        | checks the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make verify-format`     | checks the Markdown, YAML, JSON and JavaScript with Prettier                                       | podman                                                                           |
@@ -396,6 +399,252 @@ format some files anew: run `make format` and push that to Dependabot's
 pull request. GitHub turns off scheduled workflows after 60 days without
 activity in the repository; re-enable the weekly `ci` and `pins` runs in
 the Actions tab if they were.
+
+### Simulated flights
+
+The unit tests in `internal/plugin/jstest` step one script by hand,
+against stand-ins. The simulated flights in `internal/plugin/simtest` fly
+whole sessions instead: the EFB app's script and the route plugin's, as
+generated, run together in one simulated sim on one virtual clock, each
+on its own timers, and ask SkyDemonConnect as they do in MSFS. A scenario
+is a short script of what the pilot and the world do, and of what the
+pilot is then shown. No real time passes, so a flight of half an hour
+takes a fraction of a second, and the same run gives the same result
+every time: what is random in it comes of a seed.
+
+They fly in two tiers:
+
+- The first, the `*.test.js` files, flies in node alone, against a
+  scripted stand-in for SkyDemonConnect (`scripted.js`): it serves the
+  route saved last, none, no answer at all, or one that can't be read.
+  `make test-js` flies it with the unit tests, also on Windows.
+- The second, the scenarios of `served.js`, flies against the real route
+  server (`internal/routeserver`) and the real flight tracker
+  (`internal/feed`), for what only they decide or tell: which route of a
+  plan of several is handed out when, also once SkyDemonConnect started
+  again, which file's route is the newest and when it was saved, which
+  flight the sim is in, and what the route plugin's set-up did, for the
+  EFB app's page. The Go test `TestFlights`
+  (`sim_test.go`) starts node with `runner.js` for each scenario and
+  answers what it asks over its standard output and input, a line of JSON
+  each way, strictly in turn: where the aircraft is, a request of a
+  script's, a file SkyDemon saves, a restart. Each request has the
+  session's time. The Go side runs in a `testing/synctest` bubble, whose
+  clock starts at 2000-01-01 00:00 UTC, as the session's does: it sleeps
+  until that time before it answers, so every timer of the Go code fires
+  in the same virtual time, and it answers a script's request by the
+  server's `ServeHTTP`, without a network. `make test-go` flies it with
+  the Go tests. It needs Node.js 16.9 or newer. Without node on the PATH
+  that test is skipped, and with an older one, e.g. a distribution's,
+  which it names: the Go tests pass without node. On Windows it isn't
+  run yet. So `make test-sim`, which CI's `test` job runs on Linux, flies
+  it alone and fails unless it passed, below the test's line that says
+  why it was skipped. Each of its flights also keeps the stand-in of the
+  first tier in step with the real server, in what `scripted.js` copies
+  of it by hand: the headers that let a page of the sim's read an
+  answer, what it says of an airport's FIS, and how long the route
+  plugin counts as asking. A copy that differs from what the real one
+  answers fails the flight.
+
+The second tier is the real `routeserver.Server` and `feed.Feed`, not
+all of SkyDemonConnect. It leaves out:
+
+- The server's `Serve` and its listener: no network, none of net/http's
+  server and its timeouts, and not the look `Serve` takes every five
+  seconds for an EFB app that stopped asking. So SkyDemonConnect's log
+  never says `the EFB hasn't asked for the route for …`; it does say
+  `the EFB asks again`, which the next request logs.
+- The server's `NameRoutes` and `Watch`: no point of a route is named,
+  e.g. by openAIP, and no route is handed on to the TDS GTNXi.
+- The feed's `Run`: no position goes out, e.g. to SkyDemon. The feed
+  only tracks the flight, of the positions it is told.
+- Most of the server's settings, e.g. openAIP for an airport's FIS, the
+  forms of VATSIM and SimBrief, and the sim's METARs.
+- The sim's pace: SkyDemonConnect is told where the aircraft is once a
+  second, where the sim tells it each frame.
+- A restart's downtime: `skyDemonConnect.restart()` quits and starts in
+  the same instant, connected to the sim and in the flight at once. A
+  scenario that wants SkyDemonConnect down for a while says `quit`,
+  stands, and `start`.
+
+A scenario asserts only what a pilot or the log shows: the MFD's
+messages, the status and the cockpit set-up's lines of the EFB app's
+page, the EFB's notifications, the flight plan loaded or the route sent
+to the avionics, the key events, the fuel on board, the block times, and
+in the second tier SkyDemonConnect's own log. Besides, the monitor
+(`monitor.js`) checks each second of every session what holds in every
+flight:
+
+1. Neither script threw, left a promise's failure unhandled, or logged
+   an error. A line a script logs with `console.error` fails the session
+   unless its scenario said before that it expects it, with
+   `expectError` of that script's `log`, e.g. that SkyDemonConnect isn't
+   answering in a scenario that quits it; and an error it says it
+   expects must come. An error of the engine's in a line logged as any
+   other, e.g. `is not a function`, fails it too.
+2. The block times of each are in the order of a flight.
+3. Once both decided whether the newest route counts for the flight,
+   they agree, but for the ten seconds one poll may take.
+4. At one stand, a route goes to the avionics once and the cockpit is
+   set up once, unless the pilot gave occasion for more, e.g. saved a
+   route. A stand ends where the aircraft leaves the ground, or where
+   MSFS moves it on the ground, e.g. by its airport selection.
+5. In the air, nothing goes to the avionics without the pilot's LOAD or
+   tap on **Send to avionics**.
+
+Only `adapter.js` reads the scripts' own objects, in two groups: what
+the EFB app's page shows and what a tap on it does, which it takes where
+the page's view does, as the page isn't rendered; and what neither the
+page nor the log shows, for the monitor: whether each script counts the
+newest route, for the third check, and the route plugin's block times.
+Should the scripts keep these otherwise one day, it alone follows, and a
+field that is gone fails the session with its name, rather than read as
+nothing. The monitor also fails a session in which it didn't see what it
+watches, where there was something to see: a takeoff in each script's
+block times of an aircraft that flew, each script's decision on a route
+both had, and the log's line of a set-up's start of a script that showed
+the pilot a set-up done. So a line or a field that gets another name
+can't make a check pass for nothing.
+
+**What they can and can't show:** the sim is a stand-in (`sim.js`,
+`g1000.js`, `efb.js`): an aircraft that moves as the pilot's steps say,
+its SimVars and key events, three made-up airports, where the magnetic
+variation is 3° east, a G1000 NXi's flight plan, question, fuel totalizer
+and the messages on its MFD, and the EFB's notifications and its Send to
+Avionics. A message counts once the MFD shows it, not one the plugin
+writes while its line is hidden. It knows nothing of MSFS that the unit
+tests' stand-ins don't assume too. So the flights find what goes wrong
+between the two scripts and SkyDemonConnect, and in their timing, e.g.
+one script taking a takeoff for a new flight and the other not. They
+can't find a wrong belief about MSFS or the avionics, which only a
+flight in the sim shows. The route plugin flies as the G1000 NXi's alone
+so far: another avionics is a module like `g1000.js`, with the binder of
+its own, named in `world.js`'s `AVIONICS`. A session carries the
+scripts' GET requests without headers of their own alone, for the route
+and an airport's FIS: another, e.g. the POST of a tap that imports a
+SimBrief plan, fails it until `world.js`'s `fetch` carries its headers
+and body too, and asks SkyDemonConnect first whether it may send them,
+as a browser engine does. That `fetch` gives a script of an answer what
+a browser engine gives a page of another origin, in both tiers: nothing
+of an answer that doesn't allow the origin of the sim's pages, which
+fails the request, and of the others' headers those the answer exposes,
+besides the few any page may read. The random walks of `walks.test.js`,
+stands, creeps and taxiing in an order drawn of a seed, which the
+monitor alone checks, leave out what the two scripts may still see
+differently, as each looks at the aircraft once a second by its own
+timer: a creep shorter than a second and a half, and a stand within a
+few seconds of the two minutes that make the takeoff after it a new
+flight. Every run flies six of them, chosen for that rule, see
+`walks.test.js`.
+
+**To fly them:**
+
+```sh
+make test-js    # the first tier, with the unit tests
+make test-sim   # the second tier
+node --test internal/plugin/simtest/stand.test.js
+go test -count=1 -run 'TestFlights/restarted' -v ./internal/plugin/simtest
+```
+
+`go test` keeps a pass of the second tier in its cache while the Go
+code, the files of this checkout that node reads, the simulation's, the
+unit tests' helpers and the package's scripts, and the `SIMTEST_`
+variables stay the same: `TestFlights` reads them for that. `-count=1`
+flies it all the same, as the Makefile's targets do. It is needed where
+`SIMTEST_PACKAGE` names a folder outside this checkout, and once node
+itself changed at its path, e.g. a newer one installed where the test
+was skipped for an old one: the cache sees neither.
+
+`SIMTEST_TIMELINE=1` prints each session's whole timeline, also of one
+that passed, to node's standard error, which `go test -v` shows for the
+second tier. `SIMTEST_WALKS=300` flies that many random walks, not the
+six of every run, from the seed `SIMTEST_SEED`, 1 unless given, and
+`SIMTEST_SEED` alone the walk of that seed. Fly a few hundred after a
+change to the flights' logic, with their file alone, which takes about a
+minute for three hundred:
+
+```sh
+SIMTEST_WALKS=300 node --test internal/plugin/simtest/walks.test.js
+```
+
+`make test-js` ends a test file that still runs after a minute, so with
+it that many need a longer limit, in milliseconds:
+`SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=300000`.
+`SIMTEST_PACKAGE` names another package folder whose scripts the
+sessions run, e.g. another checkout's `internal/plugin/package`, to see
+what a scenario says of them; a relative path is taken from this
+repository's root, in both tiers, and the second tier's Go code is this
+checkout's all the same.
+
+**To add a scenario,** add a test to one of the `*.test.js` files, or a
+file of its own, or, where the real server's choice of a route matters, a
+function to `served.js`, by its name:
+
+```js
+test("with a G1000, the route loads by itself at its start", () =>
+  session({ avionics: "G1000" }, async (world) => {
+    const { pilot, skyDemon, avionics: g1000 } = world;
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    g1000.mfd.told("EDAA-EDBB loaded");
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+  }));
+```
+
+`avionics: null` is an aircraft without a route plugin; a scenario of
+`served.js` flies one with a G1000 unless `withoutRoutePlugin` wraps it.
+The pilot's steps are in `pilot.js`, e.g. `prepare`, `depart`, `flyTo`,
+`arrive`, `stand`, `creep`, `shutDown`, `answer("LOAD")` and `tapSend`;
+each that takes time is awaited. `world.js` has the rest of a session:
+`skyDemon.save`, `skyDemonConnect.quit`, `start`, `restart` and, in the
+first tier, `unreadable`, `msfs.restartFlight` and `msfs.move`, and what
+the pilot is shown, by the `avionics` (`g1000.js`), the `efb` (`efb.js`)
+and the `cockpit`. What tells something over time is a channel
+(`timeline.js`), e.g. `g1000.mfd`, `efb.status`, `efb.notifications`,
+`efb.withdrawn` for those of them the app took back, each script's `log`
+and `skyDemonConnect.log`: `told(text)` asks for a text after the one
+found before it, so a scenario reads in the order of the flight, and
+`toldNoMore`, `never`, `count` and `last` ask the rest. Ask for a whole
+text where the text is what the scenario is about, e.g. a message the
+pilot acts on, and else for the part that tells, by a pattern, e.g.
+`/^The G1000 loads /`, so that a line worded anew fails only the
+scenarios about it. Where the scenario makes a script log an error, e.g.
+as SkyDemonConnect doesn't answer, say so before that step, with the
+script's `log.expectError(text)`. The airports and `route` are of
+`places.js`. Assert what the pilot sees, not a script's fields, and
+leave to the monitor what holds in every flight.
+
+**To read a failure:** a session that fails, by an assertion of its
+scenario's or by the monitor, says why, and then who said what in its
+last four minutes, a line each, so that it can be read without a
+debugger. Where it says when the pilot was told what shouldn't have been
+told, as `never` and `toldNoMore` do, it is the three minutes before
+that time and the one after it instead: a scenario mostly asks once the
+flight is over. E.g., of a route plugin that looked at the aircraft only
+with each of its requests, and so missed a creep that split a long
+stand:
+
+```text
+the EFB app and the route plugin disagree for more than 10 s on whether the newest route counts for the flight: the EFB app says it counts, the route plugin says it doesn't
+
+The session's last minutes, at 1115 s (minutes:seconds, who, what):
+15:31.8  pilot              creeps forward for 1.5 s
+15:33.3  pilot              stands for 98.5 s, the engine running
+17:11.8  pilot              taxies for 60 s
+18:11.8  pilot              takes off
+18:23.3  G1000 log          taken off after a stand on blocks with the engine running, a new flight: no route for it
+18:23.3  G1000 log          No route for this flight: EDAA-EDBB, 13 NM from takeoff
+18:23.3  G1000 MFD          SkyDemonConnect: No route for this flight: EDAA-EDBB, 13 NM from takeoff
+```
+
+The lines are the pilot's steps, each script's log, with what it logged
+as an error told as its `error`, the MFD's messages, the page's texts,
+SkyDemon's saves, what the scripts set in the sim and, in the second
+tier, SkyDemonConnect's log, in the order they came. The stack below
+them names the scenario's step that ran, in both tiers, and a random
+walk's name tells its seed and its steps. Should a scenario show a bug
+that isn't fixed yet, keep it out of the committed ones until it is:
+they all pass.
 
 ### Trying an update
 

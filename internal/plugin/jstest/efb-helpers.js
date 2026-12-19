@@ -607,6 +607,7 @@ module.exports = {
   SEARCH,
   FAC_TYPE,
   simFac,
+  simLoader,
   AIRPORTS,
   ROUTE,
   routeSender,

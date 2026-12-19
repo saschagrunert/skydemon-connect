@@ -388,6 +388,10 @@ last-release:
 
 # The race detector needs cgo and a C compiler; RACE= turns it off.
 RACE ?= -race
+# What test-go builds the tests with: the race detector, and the coverage
+# of every package, see below. test-sim builds with the same, so that
+# after test-go, as in ci.yml's test job, it compiles nothing anew.
+GO_TEST_BUILD = $(RACE) -coverpkg=./... -covermode=atomic
 
 .PHONY: test
 test: test-js test-go ## Run test-js, then test-go
@@ -404,24 +408,27 @@ test: test-js test-go ## Run test-js, then test-go
 # go tool cover -func=build/coverage.out tells it, what all reach.
 test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
-	$(GO) test $(RACE) -count=1 -shuffle=on -timeout 5m -coverpkg=./... \
-		-coverprofile=$(BUILD_DIR)/coverage.out -covermode=atomic ./...
+	$(GO) test $(GO_TEST_BUILD) -count=1 -shuffle=on -timeout 5m \
+		-coverprofile=$(BUILD_DIR)/coverage.out ./...
 
 # The plugin's JavaScript runs in the sim only. node checks the syntax of
 # every script of the package and runs the unit tests in
 # internal/plugin/jstest, which load the scripts unchanged, with stand-ins
-# for the sim's globals, and stay out of the package. NODE is the node on
-# the PATH; NODE='$(NODE_IN_IMAGE)' runs the one of the pinned node image
-# instead, without a network, as CI's js job does. JS_COVERAGE=1 also
-# writes the coverage of the package's scripts to build/js-lcov.info, for
-# Codecov, put onto their fragments in internal/plugin/src by go, see
-# genscripts: else a shared fragment's lines would read as covered in one
-# script and not in the other.
+# for the sim's globals, and stay out of the package, and the simulated
+# flights in internal/plugin/simtest, which run both scripts together
+# through whole flights, see test-sim. NODE is the node on the PATH;
+# NODE='$(NODE_IN_IMAGE)' runs the one of the pinned node image instead,
+# without a network, as CI's js job does. JS_COVERAGE=1 also writes the
+# coverage of the package's scripts to build/js-lcov.info, for Codecov,
+# put onto their fragments in internal/plugin/src by go, see genscripts:
+# else a shared fragment's lines would read as covered in one script and
+# not in the other.
 NODE ?= node
 NODE_IN_IMAGE = $(CONTAINER_RUNTIME) run --rm --network none -v "$(CURDIR)":/w:z -w /w \
 	$(CONTAINER_USER) --entrypoint node $(NODE_IMAGE_CHECKED)
 JS_FILES = $(shell find internal/plugin/package -name '*.js' | sort)
-JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js))
+JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js)) \
+	$(sort $(wildcard internal/plugin/simtest/*.test.js))
 JS_COVERAGE ?=
 # JS_TEST_TIMEOUT, in ms, names a test that hangs, e.g. waiting for a timer
 # it doesn't run, rather than leave it to the CI job's limit: all of them
@@ -448,11 +455,12 @@ NO_GO_COVERAGE = $(firstword $(GO)) not found: JS_COVERAGE puts the coverage ont
 # needs go, to put the coverage onto the fragments: without, it says so
 # before the tests run.
 .PHONY: test-js
-test-js: ## Check the plugin's JavaScript and run its unit tests (needs node)
+test-js: ## Check the plugin's JavaScript, run its unit tests and fly its simulated flights (needs node)
 	@command -v $(firstword $(NODE)) >/dev/null || { echo "ERROR: $(NO_NODE)" >&2; exit 1; }
 	@$(if $(JS_COVERAGE),command -v $(firstword $(GO)) >/dev/null || { echo "ERROR: $(NO_GO_COVERAGE)" >&2; exit 1; })
 	$(if $(JS_FILES),,$(error no plugin JavaScript found, e.g. with Windows' find first on the PATH))
-	$(if $(JS_TESTS),,$(error no JavaScript tests found in internal/plugin/jstest))
+	$(if $(filter internal/plugin/jstest/%,$(JS_TESTS)),,$(error no JavaScript tests found in internal/plugin/jstest))
+	$(if $(filter internal/plugin/simtest/%,$(JS_TESTS)),,$(error no simulated flights found in internal/plugin/simtest))
 	@if command -v $(firstword $(GO)) >/dev/null; then \
 		out=$$($(HOST_GO) test -count=1 -run '^TestScriptsUpToDate$$' -v ./internal/plugin/genscripts); \
 		status=$$?; printf '%s\n' "$$out"; [ "$$status" -eq 0 ] || exit "$$status"; \
@@ -463,6 +471,24 @@ test-js: ## Check the plugin's JavaScript and run its unit tests (needs node)
 	@$(if $(JS_COVERAGE),mkdir -p $(BUILD_DIR))
 	$(NODE) --test --test-timeout=$(JS_TEST_TIMEOUT) $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
 	$(if $(JS_COVERAGE),$(HOST_GO) run ./internal/plugin/genscripts -lcov $(BUILD_DIR)/js-lcov.info)
+
+# The simulated flights of internal/plugin/simtest, see
+# docs/development.md, fly in two tiers. test-js flies the first, in node
+# alone, against a scripted stand-in for SkyDemonConnect. test-go flies
+# the second with the Go tests, against the real route server and flight
+# tracker, by a node it starts: without node on the PATH that test is
+# skipped, or with one too old for it, see sim_test.go's nodeMajor, and
+# it is on Windows, where it isn't run yet. This flies the second alone,
+# and fails unless it passed: skipped, it would pass for nothing, so
+# ci.yml's test job runs this too. The test's own line above the error
+# says why it was skipped. It writes no coverage: test-go's is of all
+# the tests. As test-go, it ends a run that hangs after five minutes.
+.PHONY: test-sim
+test-sim: ## Fly the simulated flights against the real route server (needs node and what test-go needs, not on Windows)
+	@out=$$($(GO) test $(GO_TEST_BUILD) -count=1 -timeout 5m -run '^TestFlights$$' -v ./internal/plugin/simtest); \
+		status=$$?; printf '%s\n' "$$out"; [ "$$status" -eq 0 ] || exit "$$status"; \
+		printf '%s\n' "$$out" | grep -q -- '^--- PASS: TestFlights' || \
+			{ echo "ERROR: TestFlights didn't fly, for the reason it gives above: it needs a node on the PATH that is new enough, and isn't run on Windows" >&2; exit 1; }
 
 .PHONY: demo
 demo: ## Fly the demo circle in a console (sends to this PC and the local networks, ports 49002 and 4000, GDL90)
@@ -540,7 +566,7 @@ prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
 	xargs -0 $(call JS_TOOL,prettier,$(1)) $(PRETTIER_FLAGS)
 PRETTIER_FLAGS = --ignore-unknown --no-error-on-unmatched-pattern
 ESLINT_ARGS = --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest \
-	internal/plugin/screenshots
+	internal/plugin/simtest internal/plugin/screenshots
 TSC_ARGS = -p internal/plugin/typecheck/tsconfig.json
 
 .PHONY: verify-format
@@ -553,7 +579,7 @@ format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs p
 
 # ESLint follows eslint.config.mjs, which imports nothing.
 .PHONY: lint-js
-lint-js: ## Check the plugin's JavaScript, its tests and the screenshots' scripts with ESLint (needs podman or CONTAINER_RUNTIME=docker)
+lint-js: ## Check the plugin's JavaScript, its tests, its simulated flights and the screenshots' scripts with ESLint (needs podman or CONTAINER_RUNTIME=docker)
 	$(call JS_TOOL,eslint) $(ESLINT_ARGS)
 
 # tsc checks the plugin's scripts against the typings of the MSFS SDK's
