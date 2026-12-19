@@ -393,6 +393,302 @@ func TestHoldsOnGroundNamed(t *testing.T) {
 	})
 }
 
+// Restarted on the ground at the end of the route the G1000 holds, back
+// at Kamenz on the second route of a plan from there to Bautzen, back and
+// on to Rothenburg, before the server went on, it adopts that route, the
+// one flown, and names it, as in TestHoldsOnGroundNamed. The next look
+// goes on from it to the third, named too: not to the first, which starts
+// there as well, and which the G1000 would load over the one flown. The
+// third follows none: the server saw no flight of the second.
+func TestHoldsAtEndNamed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		dir, _ := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, bautzenXML)+
+			routeXML("Route", bautzenXML, kamenzXML)+routeXML("Route", kamenzXML, rothenburgXML))
+
+		// The second route, as served at its start.
+		var flown fakeFlight
+
+		flown.moved(bautzenLat, bautzenLon)
+
+		second := served(t, routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flown.get,
+		}))
+		if second.RouteNumber != 2 {
+			t.Fatalf("route %d at its start", second.RouteNumber)
+		}
+
+		var (
+			flight fakeFlight
+			out    testutil.Buffer
+		)
+
+		flight.moved(kamenzLat, kamenzLon)
+
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+			Namers: []route.Namer{&funcNamer{names: pondFirst}},
+		})
+		startNamer(t, s)
+
+		holding := func() route.Route {
+			return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+				routeserver.HoldsParam+"="+url.QueryEscape(second.ID), coui))
+		}
+
+		if got := holding(); got.ID != second.ID {
+			t.Errorf("held at its end: route %d", got.RouteNumber)
+		}
+
+		synctest.Wait()
+
+		// Its names, in the sim's Esc menu, where no look goes on.
+		flight.esc()
+
+		if got := holding(); got.ID != second.ID || got.Points[0].Name != "Pond" {
+			t.Errorf("held at its end, named: route %d, %q", got.RouteNumber, got.Points[0].Name)
+		}
+
+		flight.moved(kamenzLat, kamenzLon)
+		holding()
+		synctest.Wait()
+
+		if got := holding(); got.RouteNumber != 3 || got.Points[0].Name != "Pond" ||
+			got.Follows != "" {
+			t.Errorf("then: route %d, %q, following %q", got.RouteNumber, got.Points[0].Name,
+				got.Follows)
+		}
+
+		for _, want := range []string{
+			"route: route 2 of 3 of " + severalRoutes + ", as the G1000 holds it, at its end\n",
+			"route: route 3 of 3 of " + severalRoutes + ", as the aircraft is on the ground at " +
+				"its start\n",
+		} {
+			if strings.Count(out.String(), want) != 1 {
+				t.Errorf("no %q, once, in the log:\n%s", want, &out)
+			}
+		}
+	})
+}
+
+// Restarted back at Kamenz after a round trip of two routes, to Bautzen
+// and back, the server adopts the second, which the G1000 holds, at its
+// end, as in TestHoldsAtEndNamed, for one answer only: no later route
+// starts there, and the server saw no flight of the second, so the next
+// look goes back to the first, which starts there, as without the
+// adoption.
+func TestHoldsAtEndThenFirst(t *testing.T) {
+	t.Parallel()
+
+	dir, _ := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, bautzenXML)+
+		routeXML("Route", bautzenXML, kamenzXML))
+
+	// The second route, as served at its start.
+	var flown fakeFlight
+
+	flown.moved(bautzenLat, bautzenLon)
+
+	second := served(t, routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flown.get,
+	}))
+	if second.RouteNumber != 2 {
+		t.Fatalf("route %d at its start", second.RouteNumber)
+	}
+
+	var (
+		flight fakeFlight
+		out    testutil.Buffer
+	)
+
+	flight.moved(kamenzLat, kamenzLon)
+
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+	})
+
+	holding := func() route.Route {
+		return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+			routeserver.HoldsParam+"="+url.QueryEscape(second.ID), coui))
+	}
+
+	if got := holding(); got.ID != second.ID {
+		t.Errorf("held at its end: route %d", got.RouteNumber)
+	}
+
+	for range 2 {
+		if got := holding(); got.RouteNumber != 1 || got.Follows != "" {
+			t.Errorf("then: route %d following %q", got.RouteNumber, got.Follows)
+		}
+	}
+
+	for _, want := range []string{
+		"route: route 2 of 2 of " + severalRoutes + ", as the G1000 holds it, at its end\n",
+		"route: route 1 of 2 of " + severalRoutes + ", as the aircraft is on the ground at " +
+			"its start\n",
+	} {
+		if strings.Count(out.String(), want) != 1 {
+			t.Errorf("no %q, once, in the log:\n%s", want, &out)
+		}
+	}
+}
+
+// A plan of one route saved anew where that route ends, with the next
+// flight added, serves the next route at once, also to the G1000, which
+// still holds the first: no route held is adopted over it. Flown while
+// the server ran, the first is the route flown, which the next follows:
+// the server saw the flight, so it didn't start after it. That goes for a
+// flight, whose route held ends there, see TestHoldsAtEndNamed, and for a
+// circuit, whose route held starts there too, see TestHoldsOnGroundNamed.
+// Once a new flight began there in the sim, the one flown is forgotten:
+// the position chooses the next route, which follows none.
+func TestHoldsOneRouteExtended(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		flown    string
+		next     string
+		lat, lon float64
+		// anew: a new flight began in the sim after the landing.
+		anew bool
+	}{
+		{
+			"a flight", routeXML("PrimaryRoute", kamenzXML, bautzenXML),
+			routeXML("Route", bautzenXML, rothenburgXML), bautzenLat, bautzenLon, false,
+		},
+		{
+			"a circuit", routeXML("PrimaryRoute", kamenzXML, townXML, kamenzXML),
+			routeXML("Route", kamenzXML, bautzenXML), kamenzLat, kamenzLon, false,
+		},
+		{
+			"a new flight at its end", routeXML("PrimaryRoute", kamenzXML, bautzenXML),
+			routeXML("Route", bautzenXML, rothenburgXML), bautzenLat, bautzenLon, true,
+		},
+	} {
+		dir, path := writeRoutes(t, tc.flown)
+
+		var (
+			flight fakeFlight
+			out    testutil.Buffer
+		)
+
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+		})
+
+		flight.moved(kamenzLat, kamenzLon)
+
+		first := served(t, s)
+		if first.RouteCount != 1 {
+			t.Fatalf("%s: %d routes", tc.name, first.RouteCount)
+		}
+
+		holding := func() route.Route {
+			return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+				routeserver.HoldsParam+"="+url.QueryEscape(first.ID), coui))
+		}
+
+		flight.fly()
+		holding()
+		flight.landed(tc.lat, tc.lon)
+		holding()
+
+		follows := first.ID
+
+		if tc.anew {
+			flight.moved(tc.lat, tc.lon)
+			holding()
+
+			follows = ""
+		}
+
+		saveRoutes(t, path, tc.flown+tc.next)
+
+		for range 2 {
+			if got := holding(); got.RouteNumber != 2 || got.RouteCount != 2 ||
+				got.Follows != follows {
+				t.Errorf("%s: route %d of %d following %q, want 2 of 2 following %q",
+					tc.name, got.RouteNumber, got.RouteCount, got.Follows, follows)
+			}
+		}
+
+		if strings.Contains(out.String(), "holds it") {
+			t.Errorf("%s: log:\n%s", tc.name, &out)
+		}
+	}
+}
+
+// A plan of one route saved anew as part of a longer plan, on the ground
+// where that route ends, not flown while the server ran, starts over by
+// the aircraft's position, as any file saved anew there: the server
+// serves the first route, where that one starts there and where no route
+// does. The route the G1000 held before the save, which ends there, isn't
+// adopted over it, as it is after a restart, see TestHoldsAtEndNamed: it
+// would lead on to the route after it, or stay, and the first would never
+// come.
+func TestHoldsNotOnceStartedOver(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		saved  string
+		routes int
+	}{
+		// Back to Kamenz first, then the route held, and on to Rothenburg.
+		{
+			"the first route starts there",
+			routeXML("PrimaryRoute", bautzenXML, kamenzXML) +
+				routeXML("Route", kamenzXML, bautzenXML) +
+				routeXML("Route", bautzenXML, rothenburgXML), 3,
+		},
+		// Circuits at Kamenz first, then the route held.
+		{
+			"no route starts there",
+			routeXML("PrimaryRoute", kamenzXML, townXML, kamenzXML) +
+				routeXML("Route", kamenzXML, bautzenXML), 2,
+		},
+	} {
+		dir, path := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, bautzenXML))
+
+		var (
+			flight fakeFlight
+			out    testutil.Buffer
+		)
+
+		// At Bautzen, where the route ends, as the server starts.
+		flight.moved(bautzenLat, bautzenLon)
+
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+		})
+
+		held := served(t, s)
+		if held.RouteCount != 1 {
+			t.Fatalf("%s: %d routes", tc.name, held.RouteCount)
+		}
+
+		holding := func() route.Route {
+			return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+				routeserver.HoldsParam+"="+url.QueryEscape(held.ID), coui))
+		}
+
+		holding()
+		saveRoutes(t, path, tc.saved)
+
+		for range 2 {
+			if got := holding(); got.RouteNumber != 1 || got.RouteCount != tc.routes {
+				t.Errorf("%s: route %d of %d, want 1 of %d", tc.name, got.RouteNumber,
+					got.RouteCount, tc.routes)
+			}
+		}
+
+		if strings.Contains(out.String(), "holds it") {
+			t.Errorf("%s: log:\n%s", tc.name, &out)
+		}
+	}
+}
+
 // served is the route served to the G1000.
 func served(t *testing.T, s *routeserver.Server) route.Route {
 	t.Helper()
@@ -1307,13 +1603,13 @@ const (
 )
 
 // saveRoutes saves the file at path anew with routes in place of its
-// own, a minute later than now.
+// own, one or more, a minute later than now.
 func saveRoutes(t *testing.T, path, routes string) {
 	t.Helper()
 
 	b, err := os.ReadFile(path)
 	if err == nil {
-		text := regexp.MustCompile(`(?s)<PrimaryRoute .*</Route>`).
+		text := regexp.MustCompile(`(?s)<PrimaryRoute .*</(?:Primary)?Route>`).
 			ReplaceAllString(string(b), routes)
 		err = os.WriteFile(path, []byte(text), 0o600)
 	}

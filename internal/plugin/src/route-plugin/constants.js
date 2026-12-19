@@ -3,6 +3,10 @@
   // The first request comes this long after the flight has started. The EFB
   // app waits longer for it, to tell that a G1000 loads the routes.
   const AFTER_START_MS = 8000;
+  // How often the route plugin looks at the aircraft for its block times,
+  // see watchBlocks: as often as the EFB app's pilot log does, its
+  // TICK_MS, which a test checks.
+  const BLOCKS_MS = 1000;
   // The G1000 loads the EFB's route by itself, which would replace ours: v2
   // does 2 s after the flight has started and the sim's route manager is
   // there, whichever comes last, and holds the flight plan from then until

@@ -775,7 +775,8 @@
      * flown to the next landing, see afterLanding, e.g. circuits sent in
      * flight, not the one set up at its start, so that the next route of
      * a plan handed out after it sets up, see flewFrom. It stays the
-     * avionics' route after the landing, until another.
+     * avionics' route after the landing, until another. flewFrom tells
+     * the route flown by its ID too.
      * @param {ServerRoute} route
      */
     flies(route) {
@@ -787,8 +788,12 @@
      * first takeoff, see legFrom, within TOOK_OFF_M, e.g. a circuit's,
      * or the route back to the departure after a touch and go at the
      * destination: the route flown, which no turnaround sets up again,
-     * whether or not it was set up at its start. Not the next route from
-     * an airfield near the departure, e.g. after a hop of a few NM, nor
+     * whether or not it was set up at its start. The route the avionics
+     * took last, see legRoute, is told by its ID within NEAR_START_M of
+     * that takeoff. A large airport's runway may lie farther than
+     * TOOK_OFF_M from the aerodrome's position, where the route starts.
+     * Not the next route from an airfield near the departure, e.g. after
+     * a hop of a few NM, which the avionics take after the landing, nor
      * once the aircraft moved on the ground since, see moved, nor the
      * next route of a plan with several landings that SkyDemonConnect
      * hands out after the one flown to the landing, see legRoute, also
@@ -800,9 +805,10 @@
       if (route.follows && route.follows === this.legRoute) {
         return false;
       }
+      const within = route.id === this.legRoute ? NEAR_START_M : TOOK_OFF_M;
       const start = route.points[0];
       return this.legFrom.some(
-        (p) => distanceM(p.lat, p.lon, start.lat, start.lon) <= TOOK_OFF_M,
+        (p) => distanceM(p.lat, p.lon, start.lat, start.lon) <= within,
       );
     }
 

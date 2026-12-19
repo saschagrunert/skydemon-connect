@@ -543,11 +543,17 @@
       // route anew, isn't the flight's. So does it in a turnaround where
       // the flight flown began, e.g. after a circuit: the route counts,
       // but no turnaround sets it up again, see CockpitSetup.flewFrom.
+      // Only with the aircraft at that route's start. At its
+      // destination, the route flown starts where the flight flown
+      // began too, and still counts as this runs. The turnaround
+      // decides right after that it doesn't, see pollOnce, and sets up
+      // the airport as the route starts elsewhere.
       if (
         !avionics &&
         !settling &&
         (route
-          ? !this.counts(route) || this.setup.flewFrom(route)
+          ? !this.counts(route) ||
+            (nearStart(route) && this.setup.flewFrom(route))
           : this.noneHere && noneKind(this.reason) === "none")
       ) {
         this.setUpAirport(this.noRouteWhy(route));

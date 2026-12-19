@@ -839,10 +839,16 @@ test("fuel watch: a start with an engine running or in the air sets the G3000's 
 
 test("fuel watch: a G3X Touch with an external navigator follows the fuel on board by itself, as its first display only", async () => {
   const timers = [];
+  // blockTimers: the timers of BLOCKS_MS, by which a plugin that loads
+  // the routes looks at the aircraft for its block times.
+  const blockTimers = [];
   const clock = {
     setTimeout: (fn, ms) => {
       if (ms === 3000) {
         timers.push(fn);
+      }
+      if (ms === 1000) {
+        blockTimers.push(fn);
       }
       return 0;
     },
@@ -879,6 +885,12 @@ test("fuel watch: a G3X Touch with an external navigator follows the fuel on boa
   });
   await g3000(fuelCockpit(15), { displayPaneControlIndex: 2 }, false, clock);
   assert.equal(timers.length, 0);
+  // None of the three loads the routes, so none looks at the aircraft
+  // for its block times: only an instrument that does, e.g. the G3000's
+  // left GTC of the MFD.
+  assert.equal(blockTimers.length, 0);
+  await g3000(fuelCockpit(15), undefined, false, clock);
+  assert.equal(blockTimers.length, 1);
 });
 
 test("the G3000's plugin runs in the left GTC of the MFD only, asking as the G3000", async () => {

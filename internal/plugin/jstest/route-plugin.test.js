@@ -136,6 +136,7 @@ function plugin(values, net, sdk, clock, globals, token) {
     "AP_VERIFY_MS",
     "SkyDemonConnectRoutePlugin",
     "MESSAGE_HOLD_MS",
+    "BLOCKS_MS",
   ];
   const out = load(
     "SkyDemonConnect/route-plugin.js",
@@ -4494,9 +4495,13 @@ async function withAutopilot(values, opts) {
 // The altitude preselector's key event.
 const ALT_KEY = "K:AP_ALT_VAR_SET_ENGLISH";
 
-/** Has p ask for route, and lets its load and what follows run. */
+/**
+ * Has p ask for route, and lets its load and what follows run: its block
+ * times looked at before, as their timer has by a poll, see lookBlocks.
+ */
 async function pollFor(g, route) {
   g.net.fetch = () => Promise.resolve(answer(route));
+  g.p.lookBlocks();
   await g.p.pollOnce();
   await g.p.loads;
   await settle();
@@ -5314,6 +5319,249 @@ test("a takeoff after a stand on blocks with the engine running decides anew whi
     c.scope.logged.log.some((l) => /a new flight: .+ counts for it$/.test(l)),
   );
   assert.equal(c.p.elsewhere, null);
+});
+
+/**
+ * Timers as withAutopilot's, which fire the read backs on their own, but
+ * keep the block times' timers, of BLOCKS_MS, in looks, until fired: see
+ * secondsOn.
+ */
+function blocksClock() {
+  const k = {
+    /** @type {(() => void)[]} */
+    looks: [],
+    setTimeout: (fn, ms) => {
+      if (ms === 1000) {
+        k.looks.push(fn);
+        return null;
+      }
+      return ms === 2000 || ms === 500 ? setImmediate(fn) : null;
+    },
+    clearTimeout: (t) => t && clearImmediate(t),
+  };
+  return k;
+}
+
+/**
+ * Has n seconds of the sim's UTC pass for g's plugin between two polls:
+ * each second its block times' timer, kept in k of blocksClock, fires,
+ * as the sim's would, and looks, see lookBlocks.
+ */
+function secondsOn(g, k, n) {
+  for (let i = 0; i < n; i++) {
+    g.later(1);
+    for (const look of k.looks.splice(0)) {
+      look();
+    }
+  }
+}
+
+test("block times: a timer of its own looks at the aircraft every second, as the EFB app's pilot log, in a flight only, also after a look that fails", async () => {
+  const k = blocksClock();
+  let state = 3;
+  const sdk = {
+    GameState: { ingame: 3, mainmenu: 1 },
+    GameStateProvider: {
+      get: () => ({
+        get: () => state,
+        sub: () => ({ destroy: () => {} }),
+      }),
+    },
+  };
+  const g = await g1000(AT_START, { clock: k, sdk });
+  const blocks = g.p.blocks;
+  const fire = () => {
+    assert.equal(k.looks.length, 1);
+    /** @type {() => void} */ (k.looks.shift())();
+  };
+  // One timer, from the install on, set anew by each look.
+  assert.equal(blocks.prev, null);
+  fire();
+  assert.equal(blocks.prev.onGround, true);
+  // Not between flights: the look before's stays.
+  state = 1;
+  g.sim["SIM ON GROUND"] = 0;
+  fire();
+  assert.equal(blocks.prev.onGround, true);
+  state = 3;
+  fire();
+  assert.equal(blocks.prev.onGround, false);
+  // A look that throws still has the timer go on.
+  blocks.lookNow = () => {
+    throw new Error("broken");
+  };
+  assert.throws(() => fire(), /broken/);
+  assert.equal(k.looks.length, 1);
+
+  // As often as the EFB app's pilot log looks.
+  const efb = load(
+    "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
+    {
+      console: quietConsole().console,
+      SimVar: simVar({}),
+      msfssdk: {
+        DisplayComponent: class {},
+        Subject: { create: () => ({}) },
+        FacilityLoader: class {},
+        FacilityRepository: { getRepository: () => ({}) },
+      },
+      EFB_API: { use: () => {} },
+    },
+    ["TICK_MS"],
+  );
+  assert.equal(g.scope.BLOCKS_MS, 1000);
+  assert.equal(g.scope.BLOCKS_MS, efb.TICK_MS);
+});
+
+test("block times: a poll itself doesn't look at the aircraft, only the timer does, so that the route plugin and the EFB app look at the same instants", async () => {
+  const k = blocksClock();
+  const net = {};
+  const g = await g1000(AT_START, { clock: k, net });
+  const blocks = g.p.blocks;
+  const fire = () => /** @type {() => void} */ (k.looks.shift())();
+  // The timer's look: the engine off.
+  fire();
+  assert.equal(blocks.prev.running, false);
+  // Started since: a poll, which gets its route, leaves the block times
+  // as that look had them. The timer's next look takes it.
+  g.sim["ENG COMBUSTION:1"] = 1;
+  net.fetch = () => Promise.resolve(answer(LOAD_ROUTE));
+  await g.p.pollOnce();
+  assert.equal(g.p.lastId, LOAD_ROUTE.id);
+  assert.equal(blocks.prev.running, false);
+  fire();
+  assert.equal(blocks.prev.running, true);
+});
+
+test("a short roll between two polls splits a stand on blocks with the engine running, as for the EFB app: the takeoff after it starts no new flight, and the route still counts", async () => {
+  const k = blocksClock();
+  const g = await landedAtEnd({ clock: k });
+  await standOnBlocks(g, VFR_ROUTE);
+  // 100 s there, the engine running.
+  g.later(100);
+  await pollFor(g, VFR_ROUTE);
+  // A roll forward at 6 kt for two seconds, as in a queue at the holding
+  // point, then still again, all between two polls: the looks of each
+  // second see it, one with each poll wouldn't.
+  g.sim["GROUND VELOCITY"] = 6;
+  secondsOn(g, k, 2);
+  g.sim["GROUND VELOCITY"] = 0;
+  secondsOn(g, k, 1);
+  await pollFor(g, VFR_ROUTE);
+  // Another 100 s, then off: two stands of less than two minutes each.
+  g.later(100);
+  await pollFor(g, VFR_ROUTE);
+  g.sim["GROUND VELOCITY"] = 10;
+  g.later(3);
+  await pollFor(g, VFR_ROUTE);
+  await flyAlong(g, VFR_ROUTE, [8.2]);
+  assert.equal(g.p.blocks.flightTakeoff, 0);
+  assert.equal(g.p.liftPending, false);
+  assert.equal(g.p.elsewhere, null);
+  assert.ok(
+    !g.scope.logged.log.some(
+      (l) =>
+        l.includes("taken off after a stand") ||
+        l.includes("No route for this flight"),
+    ),
+  );
+});
+
+test("a stand of two minutes on blocks with the engine running, looked at every second, still makes the takeoff a new flight: told between two polls, decided with the next answer", async () => {
+  const k = blocksClock();
+  const g = await landedAtEnd({ clock: k });
+  await standOnBlocks(g, VFR_ROUTE);
+  // Two minutes and more there, the engine running, no roll between.
+  secondsOn(g, k, 130);
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.p.elsewhere, null);
+  // Taxiing out and off, between two polls.
+  g.sim["GROUND VELOCITY"] = 10;
+  secondsOn(g, k, 3);
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+  });
+  g.sim["PLANE LONGITUDE"] += 0.01;
+  const before = Date.now();
+  secondsOn(g, k, 1);
+  // Told by the look of that second; decided with the next answer.
+  assert.equal(g.p.blocks.flightTakeoff, 1);
+  assert.equal(g.p.liftPending, true);
+  assert.ok(g.p.liftedAt >= before);
+  assert.equal(g.p.elsewhere, null);
+  assert.ok(
+    !g.scope.logged.log.some((l) => l.includes("taken off after a stand")),
+  );
+  g.later(1);
+  await pollFor(g, VFR_ROUTE);
+  assert.equal(g.p.liftPending, false);
+  assert.equal(g.p.elsewhere, VFR_ROUTE.id);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] taken off after a stand on blocks with the engine running, a new flight: no route for it",
+    ),
+  );
+});
+
+test("cockpit set-up in a turnaround: a route loaded with LOAD on the roll-out, the landing told between two polls, isn't taken for the route flown, and sets up", async () => {
+  const k = blocksClock();
+  const g = await withAutopilot(
+    { "NUMBER OF ENGINES": 1, "ENG COMBUSTION:1": 1 },
+    { clock: k },
+  );
+  await pollFor(g, CIRCUIT);
+  g.later = (s) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + s;
+  };
+  g.before = g.keys.length;
+  // Saved during the flight, as the next flight's route is.
+  g.p.startedAt = 0;
+  // Taxied to a runway east of the aerodrome's position, where both
+  // routes start: lifted off 0.044° from it, 1.7 NM.
+  g.sim["PLANE LONGITUDE"] = 7.034;
+  await flyAlong(g, CIRCUIT, [7.2, 7.4]);
+  // The next flight's route, from EDAA too, saved in flight: asked
+  // about, and not answered before the landing.
+  const next = Object.assign({}, VFR_ROUTE, { id: "n" });
+  g.sim["PLANE LONGITUDE"] = 7.2;
+  g.later(60);
+  await pollFor(g, next);
+  assert.equal(g.dialog.accepts.length, 1);
+  // Landed at EDAA and slowed to taxiing, between two polls: the looks
+  // of each second tell the landing, which the set-up hasn't taken yet.
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 40,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": 7,
+  });
+  secondsOn(g, k, 1);
+  g.sim["GROUND VELOCITY"] = 20;
+  secondsOn(g, k, 1);
+  assert.equal(g.p.blocks.ground.stayed, true);
+  assert.equal(g.p.setup.landing, 0);
+  // LOAD, before the next poll: the load takes the landing first, so
+  // that the circuit is the route flown to it, not the route it loads.
+  g.dialog.accepts[0](null, true);
+  await g.p.loads;
+  await settle();
+  assert.equal(g.p.loadedPlan.id, "n");
+  assert.equal(g.p.setup.landing, 1);
+  assert.equal(g.p.setup.legRoute, CIRCUIT.id);
+  // The route loaded starts farther than 1 NM from the lift-off, and
+  // wasn't flown: the turnaround sets it up, not the airport alone.
+  await standOnBlocks(g, next);
+  await engineOff(g, next);
+  for (let i = 0; i < 2; i++) {
+    g.later(3);
+    await pollFor(g, next);
+  }
+  assert.equal(g.p.setupFlew(), false);
+  assert.ok(g.scope.logged.log.some((l) => l.includes(AS_LOADED)));
+  assert.equal(g.p.setup.setupRoute.id, "n");
+  assert.deepEqual(g.keys.slice(g.before), [3000]);
 });
 
 test("a takeoff after a stand on blocks with the engine running is decided with the first answer that tells, not one while SkyDemonConnect tells nothing yet", async () => {
@@ -14877,6 +15125,83 @@ test("arrival presets: the next flight, after a turnaround or a takeoff after a 
   assert.equal(standbys(g).length, 2);
 });
 
+test("arrival presets: not while a takeoff after a long stand on blocks, told during a poll's wait, is yet to be decided: the route may be none for that flight", async () => {
+  const k = blocksClock();
+  const g = await arriving(
+    7.7,
+    undefined,
+    { "ENG COMBUSTION:1": 1 },
+    { clock: k },
+  );
+  g.later = (sec) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + sec;
+  };
+  // Arrived at EDBB, its frequencies preset, and landed there.
+  g.later(60);
+  await pollArriving(g, NAV_ROUTE);
+  g.sim["PLANE LONGITUDE"] = 7.8;
+  g.later(60);
+  await pollArriving(g, NAV_ROUTE);
+  assert.equal(standbys(g).length, 2);
+  await landAt(g, NAV_ROUTE, 8);
+  await standOnBlocks(g, NAV_ROUTE);
+  // Two minutes and more on blocks there, the engine running, the
+  // standbys tuned to others since. Then taxiing out.
+  g.sim["COM STANDBY FREQUENCY:1"] = 118;
+  g.sim["COM STANDBY FREQUENCY:2"] = 118;
+  g.later(130);
+  await pollFor(g, NAV_ROUTE);
+  g.sim["GROUND VELOCITY"] = 10;
+  g.later(3);
+  await pollFor(g, NAV_ROUTE);
+  // A new route to EDBB from 9° E comes, and its poll waits for the
+  // airports of its name, as the aircraft takes off.
+  const back = Object.assign({}, NAV_ROUTE, {
+    id: "back",
+    name: "Cc - Bb",
+    savedAt: 2,
+    points: [
+      { lat: 50, lon: 9, aerodrome: true, type: "Aerodrome" },
+      NAV_ROUTE.points[4],
+    ],
+  });
+  let found = () => {};
+  g.p.lookUpName = () =>
+    new Promise((resolve) => {
+      found = () => resolve(null);
+    });
+  g.net.fetch = () => Promise.resolve(answer(back));
+  g.later(3);
+  const polling = g.p.pollOnce();
+  await settle();
+  Object.assign(g.sim, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+  });
+  g.sim["PLANE LONGITUDE"] += 0.01;
+  secondsOn(g, k, 1);
+  // Told by the look of that second: the next flight's presets start
+  // anew, and whether the route counts for it is yet to be decided.
+  assert.equal(g.p.liftPending, true);
+  assert.equal(g.p.setup.arrivals.size, 0);
+  found();
+  await polling;
+  for (let i = 0; i < 6; i++) {
+    await settle();
+  }
+  assert.equal(g.p.liftPending, true);
+  assert.equal(standbys(g).length, 2);
+  // Decided with the next answer: no route for the flight from EDBB,
+  // whose frequencies aren't preset again right after its takeoff.
+  g.later(3);
+  await pollArriving(g, back);
+  assert.equal(g.p.liftPending, false);
+  assert.equal(g.p.elsewhere, "back");
+  assert.equal(standbys(g).length, 2);
+  assert.equal(g.sim["COM STANDBY FREQUENCY:1"], 118);
+});
+
 test("arrival presets: not by the route plugin for a route whose load failed for good, which the EFB app may send", async () => {
   const g = await arriving(7.7);
   g.p.lastId = NAV_ROUTE.id;
@@ -15467,7 +15792,10 @@ test("the plugin loads and sets up a route at the start the aircraft was moved t
   assert.equal(g.p.moveRestarted, false);
 });
 
-/** Has g's SkyDemonConnect answer without a route, why reason. */
+/**
+ * Has g's SkyDemonConnect answer without a route, why reason: the block
+ * times looked at before, as for pollFor.
+ */
 async function pollWithout(g, reason) {
   g.net.fetch = () =>
     Promise.resolve({
@@ -15477,6 +15805,7 @@ async function pollWithout(g, reason) {
       text: () =>
         Promise.resolve(JSON.stringify({ reason, cockpitSetup: true })),
     });
+  g.p.lookBlocks();
   await g.p.pollOnce();
   await g.p.loads;
   await settle();
@@ -15637,6 +15966,51 @@ test("no route for the flight: back at the departure of the route just flown, a 
   assert.equal(g.all.length, 4);
 });
 
+test("no route for the flight: back at the departure of the route just flown, lifted off 1.7 NM from its start, as at a large airport, the airport sets up alone, the route's fuel and payload not loaded again", async () => {
+  const g = await withTotalizer(15, {}, { timers: [2000, 10000, 50000] });
+  await pollFor(g, NAV_CIRCUIT);
+  assert.equal(g.p.setup.setupRoute.id, NAV_CIRCUIT.id);
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
+  g.later = (sec) => {
+    g.sim["E:ZULU TIME"] = (g.sim["E:ZULU TIME"] || 36000) + sec;
+  };
+  // Taxied to a runway east of the aerodrome's position, where the
+  // route starts: lifted off 0.044° from it, 1.7 NM.
+  g.sim["PLANE LONGITUDE"] = 7.034;
+  await flyAlong(g, NAV_CIRCUIT, [7.2, 7.4, 7.2]);
+  // 6 gal burnt on the way.
+  fuelTo(g, 7);
+  await landAt(g, NAV_CIRCUIT, 7);
+  await standOnBlocks(g, NAV_CIRCUIT);
+  g.all.length = 0;
+  await engineOff(g, NAV_CIRCUIT);
+  for (let i = 0; i < 4; i++) {
+    g.later(3);
+    await pollFor(g, NAV_CIRCUIT);
+  }
+  assert.equal(g.p.setupFlew(), false);
+  const from = g.p.setup.legFrom;
+  assert.equal(from.length, 1);
+  assert.ok(Math.abs(from[0].lon - 7.044) < 1e-9, String(from[0].lon));
+  assert.equal(g.p.elsewhere, null);
+  assert.ok(!g.scope.logged.log.some((l) => l.includes(AS_LOADED)));
+  assert.equal(g.p.setup.setupRoute.id, "airport:EDAA");
+  assert.deepEqual(g.all, EDAA_ALONE.slice(0, 4));
+  assert.deepEqual(setupLines(g).slice(0, 1), [
+    "For EDAA, without a route: after the landing, on blocks with the engine stopped",
+  ]);
+  assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 7);
+  assert.equal(g.sim["FUEL TANK RIGHT MAIN QUANTITY"], 7);
+  // The route the avionics took last, loaded at its start: the route
+  // flown, though it starts farther than 1 NM from the lift-off.
+  // Another route from there, which they didn't take, is told within
+  // 1 NM of the lift-off, as before: not this far from it.
+  assert.equal(g.p.setup.legRoute, NAV_CIRCUIT.id);
+  assert.equal(g.p.setup.flewFrom(NAV_CIRCUIT), true);
+  const other = Object.assign({}, NAV_CIRCUIT, { id: "other" });
+  assert.equal(g.p.setup.flewFrom(other), false);
+});
+
 test("no route for the flight: in the turnaround, the route just flown, which starts where the aircraft took off, is said to start elsewhere, also as the search for the airport there is asked again", async () => {
   const g = await landedAtEnd();
   await standOnBlocks(g, VFR_ROUTE);
@@ -15651,6 +16025,53 @@ test("no route for the flight: in the turnaround, the route just flown, which st
   assert.equal(g.p.elsewhere, VFR_ROUTE.id);
   assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
   // The search asked again is for the same why as the first.
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] cockpit set-up for EDBB, without a route: your newest route starts 39 NM away",
+    ),
+  );
+  assert.doesNotMatch(
+    g.scope.logged.log.join("\n"),
+    /starts where the aircraft took off/,
+  );
+});
+
+test("no route for the flight: a turnaround told while a poll waits, at the destination, with a newer route from where the aircraft took off, sets up the airport with the next poll, as that route starts elsewhere", async () => {
+  const k = blocksClock();
+  const g = await landedAtEnd({ clock: k });
+  await standOnBlocks(g, VFR_ROUTE);
+  // Another route from EDAA, where the flight flown began, saved in
+  // flight: asked about, its poll waits for the airports of its name.
+  const again = Object.assign({}, VFR_ROUTE, { id: "again", savedAt: 9e15 });
+  let found = () => {};
+  g.p.lookUpName = () =>
+    new Promise((resolve) => {
+      found = () => resolve(null);
+    });
+  g.net.fetch = () => Promise.resolve(answer(again));
+  g.later(3);
+  const polling = g.p.pollOnce();
+  await settle();
+  // The engine stops during that wait: the timer's look of the next
+  // second tells the turnaround, of which this poll decides nothing.
+  g.sim["ENG COMBUSTION:1"] = 0;
+  secondsOn(g, k, 1);
+  assert.equal(g.p.blocks.ground.turned, true);
+  found();
+  await polling;
+  for (let i = 0; i < 6; i++) {
+    await settle();
+  }
+  assert.equal(g.p.elsewhere, null);
+  assert.equal(g.p.setup.setupRoute, null);
+  // The next poll decides it: no route for the flight from EDBB, whose
+  // airport sets up, as the route starts elsewhere.
+  for (let i = 0; i < 2; i++) {
+    g.later(3);
+    await pollFor(g, again);
+  }
+  assert.equal(g.p.elsewhere, "again");
+  assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
   assert.ok(
     g.scope.logged.log.includes(
       "[SkyDemonConnect] cockpit set-up for EDBB, without a route: your newest route starts 39 NM away",

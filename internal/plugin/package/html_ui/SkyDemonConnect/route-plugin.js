@@ -102,7 +102,9 @@
   // A route starting this close to where the flight flown took off,
   // about an airfield's size, starts there, as the route flown: no
   // turnaround sets it up, see CockpitSetup.flewFrom. Not one from an
-  // airfield a few NM away.
+  // airfield a few NM away. The route the avionics took last is the
+  // route flown within NEAR_START_M instead. A large airport's runway
+  // may lie farther than this from the aerodrome's position.
   const TOOK_OFF_M = METERS_PER_NM;
   // The sim reports an aircraft without a position, e.g. one still being
   // placed as a flight starts, at 0°/0°: closer than this to it in both is
@@ -426,6 +428,10 @@
   // The first request comes this long after the flight has started. The EFB
   // app waits longer for it, to tell that a G1000 loads the routes.
   const AFTER_START_MS = 8000;
+  // How often the route plugin looks at the aircraft for its block times,
+  // see watchBlocks: as often as the EFB app's pilot log does, its
+  // TICK_MS, which a test checks.
+  const BLOCKS_MS = 1000;
   // The G1000 loads the EFB's route by itself, which would replace ours: v2
   // does 2 s after the flight has started and the sim's route manager is
   // there, whichever comes last, and holds the flight plan from then until
@@ -6878,7 +6884,8 @@
      * flown to the next landing, see afterLanding, e.g. circuits sent in
      * flight, not the one set up at its start, so that the next route of
      * a plan handed out after it sets up, see flewFrom. It stays the
-     * avionics' route after the landing, until another.
+     * avionics' route after the landing, until another. flewFrom tells
+     * the route flown by its ID too.
      * @param {ServerRoute} route
      */
     flies(route) {
@@ -6890,8 +6897,12 @@
      * first takeoff, see legFrom, within TOOK_OFF_M, e.g. a circuit's,
      * or the route back to the departure after a touch and go at the
      * destination: the route flown, which no turnaround sets up again,
-     * whether or not it was set up at its start. Not the next route from
-     * an airfield near the departure, e.g. after a hop of a few NM, nor
+     * whether or not it was set up at its start. The route the avionics
+     * took last, see legRoute, is told by its ID within NEAR_START_M of
+     * that takeoff. A large airport's runway may lie farther than
+     * TOOK_OFF_M from the aerodrome's position, where the route starts.
+     * Not the next route from an airfield near the departure, e.g. after
+     * a hop of a few NM, which the avionics take after the landing, nor
      * once the aircraft moved on the ground since, see moved, nor the
      * next route of a plan with several landings that SkyDemonConnect
      * hands out after the one flown to the landing, see legRoute, also
@@ -6903,9 +6914,10 @@
       if (route.follows && route.follows === this.legRoute) {
         return false;
       }
+      const within = route.id === this.legRoute ? NEAR_START_M : TOOK_OFF_M;
       const start = route.points[0];
       return this.legFrom.some(
-        (p) => distanceM(p.lat, p.lon, start.lat, start.lon) <= TOOK_OFF_M,
+        (p) => distanceM(p.lat, p.lon, start.lat, start.lon) <= within,
       );
     }
 
@@ -12192,8 +12204,9 @@
    * whether it has stood on blocks with every engine stopped since, a
    * turnaround, see ground, and where it took off, see takeoffs: not
    * started anew with the times, see forgetLegs. The EFB
-   * app's pilot log looks every second, see Tracker, a route plugin with
-   * each poll. read is SimVar.GetSimVarValue, or one for tests.
+   * app's pilot log looks every second, see Tracker. A route plugin looks
+   * as often, by a timer of its own, see its watchBlocks. read is
+   * SimVar.GetSimVarValue, or one for tests.
    */
   class Blocks {
     /**
@@ -12956,8 +12969,9 @@
       // first as offer had it; null when it doesn't: see recheck. seen:
       // whether the aircraft has flown in this flight, see flightSeen,
       // which ends such a wait for its start. blocks: its block times, as
-      // the EFB app's pilot log tells them, looked at with each poll, by
-      // which a turnaround after a landing sets up anew, see setupFlew.
+      // the EFB app's pilot log tells them, looked at every BLOCKS_MS, see
+      // watchBlocks, by which a turnaround after a landing sets up anew,
+      // see setupFlew.
       this.waiting = null;
       /** @type {FlightSeen} */
       this.seen = notFlown();
@@ -12978,7 +12992,8 @@
       // answer that tells, see pollOnce; moveRestarted: a set-up done
       // before it started over, see CockpitSetup.moved; liftPending: so
       // is a takeoff after a long stand on blocks with the engines
-      // running, which blocks tells of, see decideLifted.
+      // running, which blocks tells of between two polls, see
+      // watchBlocks and decideLifted.
       this.movePending = false;
       this.moveRestarted = false;
       this.liftPending = false;
@@ -13112,6 +13127,7 @@
       this.startLate = false;
       this.loadedPlan = null;
       this.loaded = null;
+      this.watchBlocks();
       this.watchFlights();
       flightStarted()
         .then(() => {
@@ -13226,6 +13242,37 @@
           this.fuelError = why;
           console.error("[SkyDemonConnect] fuel on board not followed: " + why);
         }
+      }
+    }
+
+    /**
+     * Looks at the aircraft for its block times, see lookBlocks, every
+     * BLOCKS_MS, by a timer of its own, whether SkyDemonConnect answers
+     * or not, as often as the EFB app's pilot log does. A look with each
+     * poll missed a short roll between two polls, which ends a stand on
+     * blocks, where the EFB app saw it. A roll shorter than BLOCKS_MS
+     * may still be seen by one of them only. One timer, started as the
+     * plugin is installed, which a look that fails doesn't stop.
+     */
+    watchBlocks() {
+      setTimeout(() => {
+        try {
+          this.lookBlocks();
+        } finally {
+          this.watchBlocks();
+        }
+      }, BLOCKS_MS);
+    }
+
+    /**
+     * Looks at the aircraft for its block times, see Blocks.lookNow, in
+     * a flight. A takeoff after a long stand on blocks with the engines
+     * running is so told between two polls, and decided with the next
+     * answer that tells, see liftPending.
+     */
+    lookBlocks() {
+      if (inFlight()) {
+        this.blocks.lookNow();
       }
     }
 
@@ -13652,8 +13699,9 @@
       const flight = this.flight;
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't loaded once it answers again after a landing there.
+      // The block times are looked at by a timer of their own, see
+      // watchBlocks.
       this.seen = flightSeen(this.seen);
-      this.blocks.lookNow();
       // The record of the fuel and payload follows the aircraft, see
       // CockpitSetup.lookLoads, as the EFB app's does, so that the burn
       // isn't taken for the pilot's change by a set-up in a turnaround.
@@ -13830,7 +13878,16 @@
       // CockpitSetup.flewFrom, so the airport where the aircraft stands
       // sets up alone, once a turnaround, see CockpitSetup.airportDue,
       // also once a route waiting gives way to it there, see heldUp.
-      if (route && this.elsewhere !== route.id && this.setup.flewFrom(route)) {
+      // Only with the aircraft at that route's start, as in the EFB
+      // app. At its destination, a turnaround told during this poll's
+      // waits, see watchBlocks, is decided with the next poll, which
+      // sets up the airport as the route starts elsewhere.
+      if (
+        route &&
+        this.elsewhere !== route.id &&
+        nearStart(route) &&
+        this.setup.flewFrom(route)
+      ) {
         this.setUpAirport(
           flight,
           "your newest route starts where the aircraft took off",
@@ -14061,7 +14118,11 @@
      * sayArrival, in flight, of its number, while it runs: not for a route
      * whose load failed for good, which SkyDemonConnect lets the EFB app
      * send, see pollUrl, so that the EFB app's set-up presets it then, not
-     * both. Not waited for.
+     * both. Nor while a takeoff after a long stand on blocks is yet to
+     * be decided, see liftPending. Told during this poll's waits, see
+     * watchBlocks, it started the presets anew, see
+     * CockpitSetup.nextFlight, and route may be none for that flight.
+     * Not waited for.
      * @param {ServerRoute} route
      * @param {number} flight
      */
@@ -14069,6 +14130,7 @@
       const failed = this.failedSave;
       if (
         this.flight !== flight ||
+        this.liftPending ||
         this.elsewhere === route.id ||
         (failed && failed.loadFailed && failed.id === route.id)
       ) {
@@ -15101,6 +15163,10 @@
       };
       this.loaded = { route, plan };
       this.dealt = { key: saveOf(route).key, landing: this.blocks.landings };
+      // A landing the block times told since the last poll, see
+      // watchBlocks, is taken first, see CockpitSetup.flown: the route
+      // flown to it is the one the avionics took before this one.
+      this.setupFlew();
       // E.g. circuits loaded in flight: the route flown to the next
       // landing.
       this.setup.flies(route);
