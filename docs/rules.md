@@ -142,8 +142,8 @@ requests.js; route-plugin/plugin-offers.js -->
 The route that counts for a flight is the one loaded, sent, set up and
 shown as its pilot log; when it is loaded or sent by itself is in
 [Loading and sending](#loading-and-sending). The EFB app and the route
-plugins (G1000, G3000, G3X Touch) decide alike but for rules 4.1, 4.3
-and 4.4.
+plugins (G1000, G3000, G3X Touch) decide alike but for rules 4.1 and
+4.2.
 
 1. As MSFS starts a flight on the ground, its first route doesn't count if
    it was saved before the flight and the aircraft, not flown yet, is
@@ -160,11 +160,9 @@ and 4.4.
       it loaded it before, by the EFB app not where it sent it before;
    2. **Send to avionics** is tapped for it, which the EFB app has only
       where no route plugin loads the routes;
-   3. in the EFB app, the aircraft is at its start before it has flown,
-      also after a turnaround or a move;
-   4. in a route plugin, the aircraft is at its start before it has
-      flown since MSFS started the flight and before any move;
-   5. rule 5, 6 or 7 decides again, and it counts there.
+   3. the aircraft is at its start before it has flown, also after a
+      turnaround or a move;
+   4. rule 5, 6 or 7 decides again, and it counts there.
 5. In a turnaround it is decided again, once, for the next flight: the
    newest route counts only if the aircraft is within 5 NM of its first
    point, whatever its age. So the route just flown doesn't count unless
@@ -342,9 +340,11 @@ aircraft:
     they load as a flight starts, once settled, or one another tool
     loaded before it; over another's they ask.
 14. A route saved during the flight, elsewhere or in flight, the route
-    plugins ask about, **LOAD** or **KEEP**, and don't load by themselves
-    later; the EFB app notifies once, and sends it should the aircraft
-    get to its start on the ground before it has flown.
+    plugins ask about, **LOAD** or **KEEP**, and load by themselves only
+    at its start in a turnaround or after a move, by rules 8, 18 and 19
+    of [When the cockpit is set up](#when-the-cockpit-is-set-up); the
+    EFB app notifies once, and sends it should the aircraft get to its
+    start on the ground before it has flown.
 15. A route saved before the flight goes only once the aircraft gets to
     its start on the ground before it has flown, not by landing there.
 16. At a hot turnaround, a route that counts and that the avionics don't

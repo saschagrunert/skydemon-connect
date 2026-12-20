@@ -10,6 +10,7 @@ const {
   AIRPORTS,
   ROUTE,
   poll,
+  pollGone,
   routeSender,
   simFac,
   UNREADABLE,
@@ -1049,7 +1050,10 @@ test("Sender: cockpit set-up in a turnaround: a route offered in flight that doe
     "No route for this flight: your newest, Aa - Bb, starts 39 NM away",
   );
   assert.deepEqual(t.live, []);
-  assert.equal(t.s.waiting, null);
+  // Not offered: it only waits for its start, sent by itself there
+  // before the aircraft has flown, as after a move.
+  assert.equal(t.s.waiting.notify, undefined);
+  assert.equal(t.s.waiting.start, true);
 });
 
 // From EDBB to EDCC, saved before the flight, which starts at EDAA
@@ -1780,4 +1784,466 @@ test("Sender: a new flight decides nothing of a takeoff after a stand with the e
   t.s.tick();
   assert.equal(t.s.liftPending, false);
   assert.ok(!t.logged.log.some((l) => l.includes("taken off after a stand")));
+});
+
+// TURN_ROUTE, saved before the flight.
+const TURN_BEFORE = Object.assign({}, TURN_ROUTE, { savedAt: 1 });
+
+/**
+ * autopilotSender's t of box, set up at LEVEL_ROUTE's start, flown to and
+ * turned around at 50° N 7.85° E, 5.8 NM short of TURN_BEFORE's start,
+ * as TURN_BEFORE came as the aircraft rolled out there: no route for the
+ * next flight. t.look() ticks the pilot log, see efbLandedAtEnd.
+ */
+async function efbTurnedShort(box) {
+  box.route = LEVEL_ROUTE;
+  const t = await efbSetUp(box);
+  t.look = () => {
+    t.values["E:ZULU TIME"] += 1;
+    t.s.tracker.tick(null);
+  };
+  t.look();
+  await efbFlyAlong(t, [7.2, 7.5, 7.8]);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 40,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": 7.85,
+  });
+  t.look();
+  box.route = TURN_BEFORE;
+  await poll(t.s);
+  await efbTurnAround(t);
+  await poll(t.s);
+  assert.equal(t.s.setupFlew(), false);
+  assert.equal(t.s.elsewhere, TURN_BEFORE.id);
+  assert.equal(
+    t.s.status.get(),
+    "No route for this flight: your newest, Bb - Cc, starts 5.8 NM away",
+  );
+  assert.equal(box.sent.length, 1);
+  return t;
+}
+
+test("Sender: no route for the flight after a turnaround where it didn't count, the newest route counts once the aircraft got to its start before it has flown, sent by itself and set up there", async () => {
+  const box = {};
+  const t = await efbTurnedShort(box);
+  const logged = t.logged.log.length;
+  // Taxied 1.2 NM east, within 5 NM of its start: no move.
+  t.values["PLANE LONGITUDE"] = 7.88;
+  t.look();
+  await poll(t.s);
+  await poll(t.s);
+  const log = t.logged.log.slice(logged);
+  assert.ok(!log.some((l) => l.includes("moved on the ground")));
+  assert.equal(t.s.elsewhere, null);
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(t.keys, [3500, 5500]);
+  assert.match(t.s.setupStatus.get(), /^Cockpit set 01:0\dZ: ALT 5500/);
+  assert.equal(t.s.status.get(), "Handed to the avionics at 01:00Z");
+  assert.ok(
+    log.includes(
+      "[SkyDemonConnect] the newest route counts for this flight: saved again or at its start",
+    ),
+  );
+  assert.ok(
+    log.some((l) =>
+      l.startsWith(
+        "[SkyDemonConnect] Bb - Cc: sent by itself, at its start now, the aircraft at 50.0000, 7.8800 on the ground",
+      ),
+    ),
+  );
+  // Once: saved again unchanged, not sent again, nor set up.
+  box.route = Object.assign({}, TURN_BEFORE, { savedAt: 2 });
+  t.look();
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(t.keys, [3500, 5500]);
+});
+
+test("Sender: no route for the flight after a turnaround where it didn't count, a route sent with a tap in flight sets up once the aircraft got to its start before it has flown, not sent again", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const t = await efbSetUp(box);
+  t.look = () => {
+    t.values["E:ZULU TIME"] += 1;
+    t.s.tracker.tick(null);
+  };
+  t.look();
+  await efbFlyAlong(t, [7.2, 7.5]);
+  box.route = TURN_BEFORE;
+  await poll(t.s);
+  t.s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 2);
+  await efbFlyAlong(t, [7.8]);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 40,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": 7.85,
+  });
+  t.look();
+  await poll(t.s);
+  await efbTurnAround(t);
+  await poll(t.s);
+  assert.equal(t.s.elsewhere, TURN_BEFORE.id);
+  assert.deepEqual(t.keys, [3500]);
+  t.values["PLANE LONGITUDE"] = 7.88;
+  t.look();
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(t.s.elsewhere, null);
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(t.keys, [3500, 5500]);
+  assert.ok(
+    t.logged.log.some((l) =>
+      l.startsWith(
+        "[SkyDemonConnect] Bb - Cc: set up after the turnaround, as sent before, ",
+      ),
+    ),
+  );
+});
+
+test("Sender: no route for the flight after a move where it didn't count, the newest route counts once the aircraft got to its start before it has flown, sent by itself and set up there", async () => {
+  // Saved before the flight, from EDBB: no route for it at EDAA, then
+  // moved 5.8 NM short of EDBB, still none, as decided there.
+  const box = { route: TURN_BEFORE };
+  const t = autopilotSender(box);
+  await poll(t.s);
+  assert.equal(t.s.elsewhere, TURN_BEFORE.id);
+  t.values["PLANE LONGITUDE"] = 7.85;
+  await poll(t.s);
+  assert.ok(t.logged.log.some((l) => l.includes("moved on the ground")));
+  assert.equal(t.s.elsewhere, TURN_BEFORE.id);
+  assert.deepEqual(box.sent, []);
+  // Taxied 1.2 NM east, within 5 NM of its start: sent there.
+  t.values["PLANE LONGITUDE"] = 7.88;
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(t.s.elsewhere, null);
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(t.keys, [5500]);
+});
+
+test("Sender: no route for the flight after a turnaround where it didn't count, the newest route isn't sent by itself once flown again, as the aircraft lands at its start, but in the turnaround there", async () => {
+  const box = {};
+  const t = await efbTurnedShort(box);
+  // Off again, landed at its start, taxiing in slowly: still none.
+  await efbFlyAlong(t, [7.95]);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 20,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": 8,
+  });
+  t.look();
+  await poll(t.s);
+  t.values["GROUND VELOCITY"] = 10;
+  t.look();
+  await poll(t.s);
+  assert.notEqual(t.s.setupFlew(), false);
+  assert.equal(t.s.elsewhere, TURN_BEFORE.id);
+  assert.equal(box.sent.length, 1);
+  assert.equal(t.s.status.get(), "Not sent: you have flown since");
+  // The turnaround there decides: it counts, sent and set up there.
+  await efbTurnAround(t);
+  await poll(t.s);
+  assert.equal(t.s.elsewhere, null);
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(t.keys, [3500, 5500]);
+  assert.ok(
+    t.logged.log.some((l) =>
+      l.startsWith(
+        "[SkyDemonConnect] Bb - Cc: sent by itself, at its start in the turnaround, ",
+      ),
+    ),
+  );
+});
+
+test("Sender: no route for the flight after a turnaround where it didn't count, a route from where the flight flown began counts at its start, but isn't sent nor set up by itself, only with a tap", async () => {
+  // The route flown, sent at its start, and another from there, saved
+  // before the flight, that came as the aircraft rolled out.
+  const other = Object.assign({}, LEVEL_ROUTE, { id: "o", savedAt: 1 });
+  for (const route of [LEVEL_ROUTE, other]) {
+    // Flown from EDAA, LEVEL_ROUTE's start, landed 5.8 NM east of it.
+    const box = { route: LEVEL_ROUTE };
+    const t = await efbSetUp(box);
+    t.look = () => {
+      t.values["E:ZULU TIME"] += 1;
+      t.s.tracker.tick(null);
+    };
+    t.look();
+    await efbFlyAlong(t, [7.05, 7.1]);
+    Object.assign(t.values, {
+      "SIM ON GROUND": 1,
+      "GROUND VELOCITY": 40,
+      "PLANE ALT ABOVE GROUND": 0,
+      "PLANE LONGITUDE": 7.15,
+    });
+    t.look();
+    box.route = route;
+    await poll(t.s);
+    await efbTurnAround(t);
+    await poll(t.s);
+    assert.equal(t.s.elsewhere, route.id);
+    // Taxied back within 5 NM of EDAA: it counts, nothing more.
+    t.values["PLANE LONGITUDE"] = 7.12;
+    t.look();
+    await poll(t.s);
+    await poll(t.s);
+    assert.equal(t.s.elsewhere, null, route.id);
+    assert.equal(box.sent.length, 1, route.id);
+    assert.deepEqual(t.keys, [3500], route.id);
+    assert.equal(t.s.canSend.get(), true, route.id);
+    // Not as flown since, which it hasn't since the turnaround.
+    assert.notEqual(
+      t.s.status.get(),
+      "Not sent: you have flown since",
+      route.id,
+    );
+  }
+});
+
+test("Sender: no route for the flight after a takeoff from a stand on blocks with the engine running where it didn't count, the newest route doesn't count by itself as the aircraft lands at its start, but in the turnaround there", async () => {
+  // EDAA-EDBB flown, off again after a stand with the engine running at
+  // EDBB: no route for that flight, as it starts at EDAA.
+  const box = { route: ROUTE };
+  const t = hotStand(box, 7);
+  await poll(t.s);
+  await t.step(7, false, 40);
+  for (const lon of [7.2, 7.5, 7.8]) {
+    await t.step(lon, true);
+  }
+  await t.step(8, false, 40);
+  await t.stand();
+  await t.step(8, false, 10);
+  await t.step(8.01, false, 40);
+  for (const lon of [8.05, 7.8, 7.5, 7.2]) {
+    await t.step(lon, true);
+  }
+  assert.equal(t.s.elsewhere, ROUTE.id);
+  const sent = box.sent.length;
+  // Landed back at EDAA, taxiing in slowly: still none, until the
+  // turnaround there.
+  await t.step(7, false, 20);
+  await t.step(7, false, 10);
+  assert.equal(t.s.elsewhere, ROUTE.id);
+  assert.equal(box.sent.length, sent);
+  t.values["ENG COMBUSTION:1"] = 0;
+  await t.stand();
+  await poll(t.s);
+  assert.equal(t.s.elsewhere, null);
+});
+
+/**
+ * Has t's aircraft, of autopilotSender, flown along lons, land and roll
+ * out at 50° N 7.85° E, 5.8 NM short of TURN_ROUTE's start, as box.route
+ * becomes route there, if given, and turn around there. t.look() ticks
+ * the pilot log, see efbLandedAtEnd.
+ */
+async function efbTurnShort(t, box, lons, route) {
+  await efbFlyAlong(t, lons);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 1,
+    "GROUND VELOCITY": 40,
+    "PLANE ALT ABOVE GROUND": 0,
+    "PLANE LONGITUDE": 7.85,
+  });
+  t.look();
+  if (route) {
+    box.route = route;
+  }
+  await poll(t.s);
+  await efbTurnAround(t);
+  await poll(t.s);
+  assert.equal(t.s.setupFlew(), false);
+}
+
+/** Has t's aircraft taxi to TURN_ROUTE's start, 1.2 NM east: no move. */
+async function efbTaxiToStart(t) {
+  t.values["PLANE LONGITUDE"] = 7.88;
+  t.look();
+  await poll(t.s);
+  await poll(t.s);
+  assert.ok(!t.logged.log.some((l) => l.includes("moved on the ground")));
+}
+
+/** autopilotSender's t of box, set up at LEVEL_ROUTE's start. */
+async function efbLooking(box) {
+  box.route = LEVEL_ROUTE;
+  const t = await efbSetUp(box);
+  t.look = () => {
+    t.values["E:ZULU TIME"] += 1;
+    t.s.tracker.tick(null);
+  };
+  t.look();
+  return t;
+}
+
+test("Sender: a route offered in flight, no route for the flight after a turnaround where it didn't count, is sent by itself once the aircraft got to its start before it has flown, and set up there", async () => {
+  const box = {};
+  const t = await efbLooking(box);
+  await efbFlyAlong(t, [7.2, 7.5]);
+  box.route = TURN_ROUTE;
+  await poll(t.s);
+  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.live.length, 1);
+  await efbTurnShort(t, box, [7.8]);
+  assert.equal(t.s.elsewhere, TURN_ROUTE.id);
+  assert.deepEqual(t.live, []);
+  assert.equal(box.sent.length, 1);
+  await efbTaxiToStart(t);
+  assert.equal(t.s.elsewhere, null);
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(t.keys, [3500, 5500]);
+  assert.match(t.s.setupStatus.get(), /^Cockpit set 01:0\dZ: ALT 5500/);
+  assert.ok(
+    t.logged.log.some((l) =>
+      l.startsWith(
+        "[SkyDemonConnect] Bb - Cc: sent by itself, at its start now, the aircraft at 50.0000, 7.8800 on the ground",
+      ),
+    ),
+  );
+});
+
+test("Sender: a route saved at the stand after a turnaround, away from its start, is sent by itself once the aircraft got to its start before it has flown since the turnaround", async () => {
+  const box = {};
+  const t = await efbLooking(box);
+  await efbTurnShort(t, box, [7.2, 7.5, 7.8]);
+  const route = Object.assign({}, TURN_ROUTE, { savedAt: 3000000 });
+  box.route = route;
+  await poll(t.s);
+  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(box.sent.length, 1);
+  await efbTaxiToStart(t);
+  assert.equal(box.sent.length, 2);
+  assert.deepEqual(t.keys, [3500, 5500]);
+  assert.ok(!t.logged.log.some((l) => l.includes("as flown since")));
+  assert.ok(
+    t.logged.log.some((l) =>
+      l.startsWith(
+        "[SkyDemonConnect] Bb - Cc: sent by itself, at its start now, ",
+      ),
+    ),
+  );
+});
+
+test("Sender: a route without a save time, no route for the flight at its start nor after a turnaround where it didn't count, waits for its start as saved before the flight, not offered, and is sent by itself there", async () => {
+  // The flight's first route, saved before the flight by being first.
+  const route = Object.assign({}, TURN_ROUTE, { savedAt: 0 });
+  const box = { route };
+  const t = autopilotSender(box);
+  await poll(t.s);
+  assert.equal(t.s.elsewhere, route.id);
+  t.look = () => {
+    t.values["E:ZULU TIME"] += 1;
+    t.s.tracker.tick(null);
+  };
+  t.look();
+  await efbTurnShort(t, box, [7.2, 7.5, 7.8]);
+  assert.equal(t.s.elsewhere, route.id);
+  await poll(t.s);
+  assert.deepEqual(t.live, []);
+  assert.ok(!t.notes.some((n) => n.startsWith("New SkyDemon route")));
+  assert.ok(!t.logged.log.some((l) => l.includes("Bb - Cc: offered")));
+  assert.equal(
+    t.s.status.get(),
+    "No route for this flight: your newest, Bb - Cc, starts 5.8 NM away",
+  );
+  await efbTaxiToStart(t);
+  assert.equal(t.s.elsewhere, null);
+  assert.equal(box.sent.length, 1);
+  assert.ok(
+    t.logged.log.some((l) =>
+      l.startsWith(
+        "[SkyDemonConnect] Bb - Cc: sent by itself, at its start now, ",
+      ),
+    ),
+  );
+});
+
+test("Sender: no route for the flight after a turnaround where it didn't count, a route a route plugin had is left to it at its start, which may load it anew, not sent by itself", async () => {
+  // The G1000 loaded the routes as the route came, then gave up.
+  const box = { g1000: true };
+  const t = await (async () => {
+    box.route = LEVEL_ROUTE;
+    const a = autopilotSender(box);
+    await poll(a.s);
+    a.look = () => {
+      a.values["E:ZULU TIME"] += 1;
+      a.s.tracker.tick(null);
+    };
+    a.look();
+    return a;
+  })();
+  await efbFlyAlong(t, [7.2, 7.5]);
+  box.route = TURN_BEFORE;
+  await poll(t.s);
+  assert.equal(t.s.pluginHad, TURN_BEFORE.id);
+  box.g1000 = false;
+  await pollGone(t.s, t.clock);
+  await efbTurnShort(t, box, [7.8]);
+  assert.equal(t.s.elsewhere, TURN_BEFORE.id);
+  await efbTaxiToStart(t);
+  assert.equal(t.s.elsewhere, null);
+  assert.deepEqual(box.sent, []);
+  assert.equal(t.s.canSend.get(), true);
+});
+
+test("Sender: a route offered in flight that starts where the flight flown began isn't sent by itself as the aircraft lands there, also while SkyDemonConnect doesn't answer until after the turnaround", async () => {
+  for (const offline of [false, true]) {
+    // Flown from EDAA, a circuit back to it offered in flight.
+    const box = { route: LEVEL_ROUTE };
+    const t = autopilotSender(box);
+    await poll(t.s);
+    t.look = () => {
+      t.values["E:ZULU TIME"] += 1;
+      t.s.tracker.tick(null);
+    };
+    t.look();
+    assert.deepEqual(t.keys, [3500]);
+    await efbFlyAlong(t, [7.05, 7.1]);
+    const circuit = Object.assign({}, LEVEL_ROUTE, {
+      id: "c",
+      savedAt: t.clock.now,
+    });
+    box.route = circuit;
+    await poll(t.s);
+    assert.equal(t.s.waiting.start, true);
+    // SkyDemonConnect not answering from then on, landed back at EDAA
+    // and turned around there.
+    box.offline = offline;
+    await efbFlyAlong(t, [7.05, 7.01]);
+    Object.assign(t.values, {
+      "SIM ON GROUND": 1,
+      "GROUND VELOCITY": 40,
+      "PLANE ALT ABOVE GROUND": 0,
+      "PLANE LONGITUDE": 7,
+    });
+    t.look();
+    await poll(t.s);
+    t.values["GROUND VELOCITY"] = 10;
+    t.look();
+    await poll(t.s);
+    await efbTurnAround(t);
+    assert.equal(t.s.setupFlew(), false);
+    assert.equal(t.s.setup.flewFrom(circuit), true);
+    box.offline = false;
+    // Its answers taken again once settled, see settleUntil.
+    for (let i = 0; i < 6; i++) {
+      await poll(t.s);
+      t.clock.now += 20000;
+    }
+    assert.equal(box.sent.length, 1, String(offline));
+    assert.deepEqual(t.keys, [3500], String(offline));
+    assert.ok(
+      t.logged.log.some((l) =>
+        l.startsWith(
+          "[SkyDemonConnect] EDAA-EDBB: not sent by itself at its start, as flown since, ",
+        ),
+      ),
+      String(offline),
+    );
+  }
 });
