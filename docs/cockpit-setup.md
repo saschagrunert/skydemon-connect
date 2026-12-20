@@ -142,8 +142,13 @@ again, or another route comes. The exceptions:
   it [anew](#anew-with-a-tap);
 - [a turnaround](#a-turnaround) after a landing, which sets up the next
   route;
-- a [move on the ground](efb.md#moved-on-the-ground), e.g. with MSFS's
-  airport selection, which sets up the new place;
+- a [move on the ground](rules.md#words-used-on-this-page), e.g. with
+  MSFS's airport selection, which sets up the new place once, as at a
+  start: the [route that counts](rules.md#which-route-counts) there, at
+  its start, else the airport alone. So it does where none ran at the
+  place left, e.g. with the avionics off, but a route's set-up that
+  waits goes on waiting, and a route sent before the move sets up there
+  without being sent again;
 - the [arrival presets](#arrival-presets) in flight, the COM radios'
   standby only.
 

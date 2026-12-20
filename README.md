@@ -255,6 +255,9 @@ cockpit set-up the FIS of an airport whose data in MSFS has none, see
 - [docs/simbrief.md](docs/simbrief.md): SimBrief;
   [docs/flight-plans.md](docs/flight-plans.md): VATSIM and MSFS's World
   Map; [docs/names.md](docs/names.md): how the route's points get names.
+- [docs/rules.md](docs/rules.md): the exact rules, for the curious and
+  for support, e.g. which route counts for a flight and which of a plan
+  with several landings is handed out, with the thresholds they go by.
 - To build it yourself:
   [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md)
   and
