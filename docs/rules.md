@@ -23,6 +23,7 @@ and each section names the code that holds it in a comment. See also the
 - [Fuel and payload](#fuel-and-payload)
 - [Before takeoff](#before-takeoff)
 - [Create SkyDemon aircraft](#create-skydemon-aircraft)
+- [When the cockpit is set up](#when-the-cockpit-is-set-up)
 
 ## Thresholds
 
@@ -150,7 +151,8 @@ Where no route counts, as the newest doesn't or none is saved:
 
 9. Nothing is loaded, sent or set up for the newest route. The cockpit
    set-up sets up the airport where the aircraft stands instead, on the
-   ground, see [Without a route](cockpit-setup.md#without-a-route).
+   ground, see rule 25 of
+   [When the cockpit is set up](#when-the-cockpit-is-set-up).
 10. The pilot log names the flight by the nearest airports MSFS has
     within 5 NM of where the aircraft stood as this was decided (at a hot turnaround, the
     stand's) and, once landed, of the touchdown, `no airport` for none.
@@ -800,3 +802,162 @@ lists what came from where, and the defaults where the sim says nothing.
    e.g. DEXXX for D-EXXX, its equipment goes in: items 10a, e.g.
    `BDFGLORVY` of SimBrief's `SBDFGRY`, and 10b, the PBN codes and the
    Mode S address.
+
+## When the cockpit is set up
+
+<!-- shared/cockpit.js CockpitSetup: set, setUp, heldUp, whyNot,
+watchPower, forget, rearm, moved, flown, afterLanding, flewFrom,
+rearms, anew, giveUp, tryAgain, again, recheck, airport; shared/power.js;
+shared/set-again.js; shared/setup-routes.js savedAgain, airportRoute;
+efb/sender-sends.js setUpAirport, sendNewest, turnaroundRearm;
+efb/sender-routes.js keepSetup; route-plugin/plugin-offers.js dropSetup -->
+
+What you see is in [When it sets up](cockpit-setup.md#when-it-sets-up),
+what it sets in [What it sets](cockpit-setup.md#what-it-sets).
+
+Who sets up, and when:
+
+1. The one that loads or sends the route sets up the cockpit for it, and
+   only that one: a route plugin as it loads it at its start, by itself
+   or with **LOAD** over another flight plan there; else the EFB app as
+   it sends it, also a route the plugin failed to load for good.
+2. It sets up once a flight, at the route's start before the aircraft
+   has flown, not taxiing (faster than 5 kt), with the switch on; never
+   in the air or away from the start, also with **LOAD** or **Send to
+   avionics** there. Until then it waits, e.g. as MSFS still places the
+   aircraft, and sets up as that ends, but not once the aircraft has
+   flown, until a turnaround.
+3. It waits for the avionics' power to last 5 seconds, as the radios may
+   restore frequencies of their own as they boot, but not where it was
+   on as the flight started. They have power once their bus has 10 V,
+   or the avionics circuit is on, or, where neither had power yet in
+   the flight, the main bus has 10 V with the avionics master switch on.
+4. The EFB app forgets a route waiting while it isn't the newest, or
+   SkyDemonConnect answers without one or doesn't answer, and waits
+   again once it is the newest again, in that flight; once a route
+   plugin loads the routes, for good. A route plugin keeps it waiting,
+   and sets up, while SkyDemonConnect doesn't answer or answers without
+   one; it forgets it as it offers another route, and sets it up by
+   loading it anew once it is offered again. Both forget it as the
+   flight is left.
+5. A route loaded or sent before MSFS found all its points is loaded or
+   sent again once it has, which sets up with its VORs and NDBs; never
+   found, it sets up without them.
+
+What stays yours:
+
+6. Each value is set over what the aircraft held, also over what you
+   or the booting avionics set before the set-up, which can't be told
+   apart; but see
+   [Fuel and payload you changed](cockpit-setup.md#fuel-and-payload-you-changed).
+7. After it nothing is set again in the flight, also when the route is
+   loaded or sent again or another comes, but by rules 8 to 26 and the
+   [arrival presets](cockpit-setup.md#arrival-presets).
+8. After a move, where a set-up ran, the new place sets up once, as at
+   a start (rule 7.2 of [Which route counts](#which-route-counts)), but
+   not where it ran within 5 NM; a route sent before the move sets up
+   there without being sent again. Where none ran, a route's set-up
+   still waiting waits on, and one of the airport alone is forgotten.
+
+Read back and read again:
+
+9. Each value is read back 2 seconds after it was set: the autopilot's
+   altitude after its last [step](cockpit-setup.md#by-steps), the fuel
+   and payload after they went in.
+10. Unchanged then, it is not taken. Rounded to the aircraft's steps,
+    e.g. 121.855 to 121.850 on a radio of 25 kHz channels, it is taken
+    as it has it, `(taken as 121.850)`. At another value, it was changed
+    meanwhile, e.g. `COM1 Delivery 121.730: changed to 121.900 meanwhile`.
+11. 10 seconds after the last read back, each value is read again. One
+    no longer as set, not taken or changed meanwhile is set again, once,
+    where rule 2 still lets it, and read again 10 seconds later, see
+    [the log](troubleshooting.md#the-cockpit-set-up-in-the-log). Changed
+    or not taken again, it is not taken.
+12. About 60 seconds after the read back, each radio's frequency is read
+    once more, as a GTN 650 may finish booting only then. One back at
+    the aircraft's own, held before the set-up or put back since, is set
+    again as in rule 11; one you tuned or flipped stays yours. Until
+    then, about a minute after the set-up, a frequency you set back to
+    what the radio held before may be set again.
+
+Saved again in SkyDemon:
+
+13. The same route, by its name and number in the file, saved again
+    from the same start before the aircraft has flown, sets again what it
+    changed: also the NAV radios a route of fewer VORs left alone, COM1's
+    standby where the route changed between VFR and IFR, and the COM
+    frequencies where MSFS's airport data changed since, e.g.
+    `COM2 standby guard 121.500, changed in the sim`; not the QNH; the
+    fuel and payload by rule 9 of [Fuel and payload](#fuel-and-payload).
+14. Each goes in only where the aircraft still holds what the set-up put
+    there, or, of a side it didn't set, what it held at the last read
+    back; else it stays, and its line says why, e.g.
+    `ALT 9000 stays, not set to 11000: you changed it after the set-up`.
+    The NAV sides of VORs no longer on the route stay as they are; a
+    course to such a VOR stays while its radio is on it, else it goes to
+    the new leg, and one to a new VOR goes in only with its radio on it.
+15. It waits as the set-up does, also for the set-up to have run, is
+    given up once the aircraft has flown, and reads back and once more
+    10 seconds later, not after 60.
+
+Anew with a tap, in the EFB app:
+
+16. **Send to avionics** or **Send again** sends the route and, once the
+    avionics have it, sets up all of it anew, with the switch on, at the
+    route's start, not taxiing, before the aircraft has flown or in a
+    turnaround, waiting for the avionics' power at most; the fuel and
+    payload only with the engines off and the parking brake set. Where
+    nothing was set up yet in the flight, it sets up as at the start,
+    e.g. `For EDSB-EDDS: sent with a tap`. Where a route plugin loads the
+    routes, the app has neither.
+17. Until it sets, what was set up stays; should the aircraft taxi,
+    leave the start or fly first, the switch go off, SkyDemonConnect
+    lose the route or another route come, it stays for good. A tap in
+    flight, or away from the start after a set-up, only sends the route.
+18. It reads back and again by rules 9 to 12.
+
+A turnaround:
+
+19. Each landing starts the set-up over once the aircraft slowed below
+    30 kt, so a touch and go or a bounce changes nothing. In the
+    [turnaround](#words-used-on-this-page) the newest route at its start
+    sets up as at a flight's start, once, also one saved in flight, its
+    lines saying e.g.
+    `For Leipzig - Altenburg: after the landing at EDDP, on blocks with the engine stopped`.
+20. The G1000, the G3000 and the G3X Touch set it up by their load where
+    their flight plan is still that load, else load it or ask as at a
+    flight's start; one answered with **KEEP**, or no, they ask about
+    again. The EFB app sets up one it sent, else sends it.
+21. A route that comes as the aircraft taxies in, or stands with an
+    engine running, waits for the turnaround, or, should the aircraft fly
+    first, e.g. a stop and go, the next one at its start.
+22. A route never sets up by itself where it starts within 1 NM of
+    where the aircraft first took off since the flight began, its last
+    turnaround or a hot turnaround's takeoff, e.g. a circuit or a return
+    to the departure, also one loaded or sent in flight; nor the route
+    the avionics took last within 5 NM, as a large airport's runway may
+    lie that far from its point. In the EFB app only a tap sets it up;
+    where a route plugin loads the routes, nothing does.
+23. Rule 22 spares the next route of a plan with several landings, also
+    from the same airfield, where the avionics took the one flown.
+24. The record of the fuel and payload you changed starts anew at the
+    landing: a change before it, e.g. of the payload before the takeoff,
+    is no longer yours, one after it is, e.g. a refuel at the stand,
+    also with the engine running.
+
+Without a route:
+
+25. Where no route counts, by rule 9 of
+    [Which route counts](#which-route-counts), the airport where the
+    aircraft stands, the nearest MSFS has within 5 NM, sets up as a VFR
+    route's departure: the altimeter and the COM radios; nothing of a
+    route's. The route plugin sets it up where it loads the routes, else
+    the EFB app, by rules 2, 3 and 6 to 12, at a flight's start, in each
+    turnaround, also back at the departure, and after a move; the EFB
+    app's waits on with or without an answer from SkyDemonConnect; never
+    with SkyDemon routes off.
+26. **Send to avionics** sends the route and sets up the airport anew;
+    the route counts from then on and sets up at its own start, before
+    the aircraft has flown, all of a route's. A route saved or imported
+    at the stand sets up there. Of what the airport's set-up set, what
+    you changed since stays, as by rule 14.

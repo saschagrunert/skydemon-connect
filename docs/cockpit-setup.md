@@ -14,13 +14,11 @@ loading fuel and payload by hand in [The EFB app](efb.md). See also the
 [README](../README.md) and the [reference](reference.md).
 
 - [What it sets](#what-it-sets): all of it in a table
-- [When it sets up](#when-it-sets-up):
-  [the plugin or the EFB app](#the-plugin-or-the-efb-app),
-  [once a flight](#once-a-flight-at-the-routes-start),
-  [the switch](#the-switch),
-  [waiting for the avionics' power](#waiting-for-the-avionics-power),
-  [while a route waits](#while-a-route-waits),
-  [a restarted flight](#a-restarted-flight)
+- [When it sets up](#when-it-sets-up): [the switch](#the-switch),
+  [read back and set again](#read-back-and-set-again),
+  [saved again in SkyDemon](#saved-again-in-skydemon),
+  [anew with a tap](#anew-with-a-tap), [a turnaround](#a-turnaround),
+  [without a route](#without-a-route)
 - [Fuel and payload](#fuel-and-payload), with
   [the fuel totalizer](#the-fuel-totalizer)
 - [COM radios](#com-radios): [COM1](#com1-whom-you-call-first),
@@ -32,12 +30,6 @@ loading fuel and payload by hand in [The EFB app](efb.md). See also the
 - [Altimeter](#altimeter)
 - [The autopilot's altitude](#the-autopilots-altitude)
 - [What the MFD and the EFB app say](#what-the-mfd-and-the-efb-app-say)
-- [Read back and set again](#read-back-and-set-again): what the aircraft
-  doesn't take or puts back
-- [Saved again in SkyDemon](#saved-again-in-skydemon)
-- [Anew with a tap](#anew-with-a-tap)
-- [A turnaround](#a-turnaround)
-- [Without a route](#without-a-route)
 - [Arrival presets](#arrival-presets)
 
 ## What it sets
@@ -104,139 +96,84 @@ a value, see [Read back and set again](#read-back-and-set-again).
 
 ## When it sets up
 
-### The plugin or the EFB app
+The cockpit is set up once a flight, on the ground at the
+[route's start](routes.md#at-the-routes-start) before the aircraft has
+flown, slower than 5 kt, once the avionics have had power for 5
+seconds: cold and dark, turn on the battery and the avionics. The route
+plugin of the G1000, the G3000 or the G3X Touch sets up as it loads the
+route, else the EFB app as it sends it to
+[other avionics](avionics.md#other-avionics); until then the app's
+status line says what it waits for, see
+[Before it has set up](#before-it-has-set-up) and the
+[message list](troubleshooting.md#what-the-mfd-and-the-efb-app-say). It never sets up in the air or away
+from the start, so not for a route saved in flight elsewhere.
 
-[At its start](routes.md#at-the-routes-start), the one that loads or
-sends the route sets up the cockpit for it, and only that one:
+Each value goes in over what the aircraft held, also what you set
+before. After it, what you set stays for the flight, also when the route
+is loaded or sent again, but for the cases below, a new place after a
+[move on the ground](rules.md#words-used-on-this-page), e.g. with
+MSFS's airport selection, and the [arrival presets](#arrival-presets).
+**Restart flight** starts a new flight, which sets up again.
 
-- **The route plugin** of the G1000, the G3000 or the G3X Touch, as it
-  loads the route, by itself or with **LOAD** over another flight plan
-  there. The EFB app sets up nothing then.
-- **The EFB app**, as it sends the route by itself to
-  [other avionics](avionics.md#other-avionics). It also sets up a route
-  the plugin failed to load for good, which you send with **Send to
-  avionics**.
-
-A route loaded or sent while MSFS hasn't found all its points yet, e.g.
-as it still loads its data, is loaded or sent again once it has: that
-sets up the cockpit, by the VORs and NDB among them. Still not found
-then, it sets up without them.
-
-### Once a flight, at the route's start
-
-The cockpit is set up once a flight, on the ground at the route's start,
-before the aircraft has flown and while it doesn't taxi. It is never set
-up in the air or elsewhere, so not for a route saved during the flight
-away from its start, also when loaded with **LOAD** or **Send to
-avionics**.
-
-After it, nothing is set again until the next flight, so that what you
-set since stays, e.g. a clearance, also when the route is loaded or sent
-again, or another route comes. The exceptions:
-
-- [a value the aircraft didn't keep](#read-back-and-set-again), within
-  about 70 seconds after the set-up;
-- the same route [saved again in SkyDemon](#saved-again-in-skydemon)
-  before the flight: what it changed;
-- a tap on **Send to avionics** or **Send again**, which sets up all of
-  it [anew](#anew-with-a-tap);
-- [a turnaround](#a-turnaround) after a landing, which sets up the next
-  route;
-- a [move on the ground](rules.md#words-used-on-this-page), e.g. with
-  MSFS's airport selection, which sets up the new place once, as at a
-  start: the [route that counts](rules.md#which-route-counts) there, at
-  its start, else the airport alone. So it does where none ran at the
-  place left, e.g. with the avionics off, but a route's set-up that
-  waits goes on waiting, and a route sent before the move sets up there
-  without being sent again;
-- the [arrival presets](#arrival-presets) in flight, the COM radios'
-  standby only.
-
-**It sets over what the aircraft held:** each value is set, and the fuel
-and payload loaded, whatever the aircraft held before. This goes also
-for a value you set before the set-up, e.g. while it waited for the
-switch, the start or the end of a taxi, or in a flight started with the
-avionics on. In the seconds after the avionics' power came, the aircraft
-changes values itself as it boots, e.g. a GTN restoring its frequencies,
-the altimeter its setting, or the fuel and payload restored as the
-flight starts, which can't be told from yours. Only what you set after
-the set-up stays. The one exception is fuel and payload you changed
-after you used **Load** before the set-up, see
-[Fuel and payload you changed](#fuel-and-payload-you-changed).
+The exact rules:
+[When the cockpit is set up](rules.md#when-the-cockpit-is-set-up).
 
 ### The switch
 
 The button **Cockpit set-up: on** in the EFB app's **Tools**, at the
-page's end, turns all of it off, and on again. The line of the Tools
-tells it also while they are closed, e.g. `Tools · Cockpit set-up: on`.
-It is on by default.
+page's end, turns all of it off, and on again; the line of the Tools
+says it while they are closed, e.g. `Tools · Cockpit set-up: on`. It is
+on by default, kept across SkyDemonConnect's starts, and goes for the
+route plugin too.
 
-SkyDemonConnect keeps it, also across its starts, in
-`%LOCALAPPDATA%\SkyDemonConnect\cockpit-setup.txt`, and tells it to the
-route plugin and the EFB app alike.
+### Read back and set again
 
-### Waiting for the avionics' power
+What the aircraft didn't take, 2 seconds after it was set, the MFD names
+after `not taken:` and the EFB app's status line shows in amber: set it
+yourself. Radios that boot slowly, e.g. a TDS GTN's, may put back their
+own frequencies, so each value is read again 10 seconds later, each
+radio once more after a minute, and what the aircraft didn't keep is set
+again, once. Tune your own after that: one set back to what the radio
+held before may be set again for about a minute.
 
-Cold and dark, or with the avionics turned on just as the flight
-started, the set-up waits for the avionics' power. Once they had power
-for 5 seconds, as the radios may restore frequencies of their own as
-they boot, it sets up the cockpit, if the aircraft is still on the
-ground at the start, and stopped or slower than 5 kt.
+### Saved again in SkyDemon
 
-<details>
-<summary>What counts as power, and how to see it</summary>
+Saved again at its start before the flight, e.g. with another level, the
+route sets again what it changed: the autopilot's altitude, the heading
+bug and courses, the NAV radios, the ADF, and the COM radios where
+MSFS's airport data changed. What you changed since stays, and so does
+the QNH.
 
-The avionics have power once one of these is so:
+### Anew with a tap
 
-- their bus has 10 V or more;
-- the avionics circuit is on;
-- the main bus has 10 V with the avionics master switch on, for an
-  aircraft whose own electrical system fills neither of the two above,
-  as neither had power in this flight yet.
+**Send to avionics** or **Send again** in the EFB app sets up all of it
+anew, e.g. after a GTN restarted, but only with the switch on, at the
+route's start, not taxiing, before the aircraft has flown or in a
+turnaround; in flight it only sends the route. The fuel and payload load
+only with the engines off and the parking brake set. Where a route
+plugin loads the routes, the app has neither button.
 
-While it waits, it tells what MSFS's power signals say, also those it
-doesn't count, e.g.
-`Power: avionics bus 0 V, avionics circuit off, main bus 24 V, avionics master off, general panel on`:
-the general panel has power with the battery alone. A voltage is told
-anew only as it reaches 1 V or 10 V, or falls below. Still waiting after
-30 seconds, it adds them as MSFS has them, e.g.
-`Power after 30 s: ELECTRICAL AVIONICS BUS VOLTAGE 0 V, …`.
+### A turnaround
 
-</details>
+Landed and [on blocks](efb.md#the-block-times) with every engine
+stopped, the newest route at the stand sets up as at a flight's start:
+the next of a plan with
+[several landings](routes.md#routes-with-several-landings), a SimBrief
+plan imported or a route saved there. One that comes as you taxi in
+waits until then. An aircraft whose engines MSFS never showed running,
+e.g. a glider, needs 30 seconds on blocks with the parking brake set, or 5 minutes. The route just flown,
+back at its departure, e.g. after circuits, is left as it is: tap
+**Send again** to set it up; where a route plugin loads the routes,
+nothing does.
 
-### While a route waits
+### Without a route
 
-The route waits while the [switch](#the-switch) is off, while the
-aircraft taxies, and while it isn't at the start yet, e.g. as MSFS still
-places it there as the flight starts. It is set up as that ends, e.g. at
-once as you turn the switch on, but never once the aircraft has flown,
-until a turnaround.
-
-<details>
-<summary>When a waiting route is forgotten</summary>
-
-- A route waiting is forgotten while it isn't the newest, e.g. as
-  another is saved, or while SkyDemonConnect answers without a route or
-  doesn't answer. It waits again once it is the newest again, in the
-  same flight.
-- Once a route plugin loads the routes, the EFB app forgets it for good.
-- As the flight is left, e.g. as MSFS reloads it, it is forgotten too:
-  the next flight sends the newest route again at its start, which sets
-  up then.
-- A set-up whose flight is left before it read back what it set says so;
-  one that set nothing tries again in that flight.
-
-</details>
-
-### A restarted flight
-
-A flight restarted with MSFS's **Restart flight**, which passes no menu,
-counts as a new one, as SkyDemonConnect counts the flights MSFS starts.
-The set-up, the pilot log and the arrival presets start over, and the
-route is sent and set up again, waiting for the avionics' power, as the
-aircraft is reset too. It sets up once a flight, and never by itself
-over what you set after it: only a tap sets up anew, see
-[Anew with a tap](#anew-with-a-tap).
+Where [no route counts for the flight](efb.md#a-flight-without-a-route),
+and also back at the departure after circuits, the airport where the
+aircraft stands sets up alone, the nearest within 5 NM: the altimeter
+and the COM radios, as at a VFR departure. Tap **Send to avionics** to
+set it up anew, e.g. for a fresh QNH. A route that comes to count at the
+stand later sets up at its start, and what you changed since stays.
 
 ## Fuel and payload
 
@@ -746,356 +683,7 @@ Until it has set up, the status line says what it does, in grey, e.g.
 `Cockpit not set up: taxiing`. Tapped, it shows below it the route it is
 for and why, e.g. `For EDSB-EDDS: sent by itself at its start`, and,
 while it waits for the avionics' power, the
-[power signals](#waiting-for-the-avionics-power).
-
-### In the log
-
-What it does and did also goes to SkyDemonConnect's log, as it changes,
-its lines on one, between bars, e.g.
-`route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: avionics bus 0 V, …`,
-and so does what a route plugin's does, e.g.
-`route: the G1000's cockpit set-up: …`. See
-[the set-up in the log](troubleshooting.md#the-cockpit-set-up-in-the-log).
-
-## Read back and set again
-
-Each value is set with MSFS's standard event for it, e.g.
-`AP_ALT_VAR_SET_ENGLISH`, `HEADING_BUG_SET`, `VOR1_SET`,
-`COM_RADIO_SET_HZ`, `NAV1_STBY_SET_HZ` or `ADF_STBY_SET`. It is read
-back 2 seconds after it was set: the autopilot's altitude 2 seconds
-after its last [step](#by-steps), and the fuel and payload 2 seconds
-after they were put in.
-
-- **Not taken:** unchanged then, as in an aircraft that doesn't take
-  that event, e.g. `COM2 ATIS 123.130 not taken by this aircraft`.
-- **Rounded:** one the aircraft rounds to its own steps, e.g. a radio of
-  25 kHz channels 121.855 to 121.850, is taken as it has it, e.g.
-  `COM1 Delivery 121.855: EDDP's, of the sim's airport data (taken as 121.850)`.
-- **Changed meanwhile** to another value, its line says so, e.g.
-  `COM1 Delivery 121.730: changed to 121.900 meanwhile`.
-
-### Read again 10 and 60 seconds later
-
-An aircraft whose radios boot slower than the avionics' power lasts,
-e.g. with a TDS GTN, may put back its own frequency over the one set:
-the one it held before, or another it stored. Or it may not take it at
-all while it boots. So each value is read once more 10 seconds later,
-and each radio's frequency once more 60 seconds after the set-up. What
-the aircraft didn't keep is set again, once.
-
-Until that first read the aircraft's own change can't be told from
-yours: set yours after it. A frequency you set back to what the radio
-held before may be set again for about 70 seconds after the set-up.
-
-<details>
-<summary>What is set again, and what stays yours</summary>
-
-**After 10 seconds,** counted from the last of the read backs, so after
-a long climb of the autopilot's altitude by steps that much later:
-
-- Any value no longer as set, not taken or changed meanwhile is set
-  again, once, while the switch is on and the aircraft at the start, not
-  taxiing. It is read again 10 seconds later, e.g.
-  `COM1 Ground 121.830: EDSB's, of the sim's airport data (set again after the aircraft put back 124.850)`,
-  or `… (set again after the aircraft didn't take it at first)`.
-- Changed again, it is not taken, e.g.
-  `COM2 went back to 124.325 after it was set, also when set again: the aircraft's radio keeps its own`.
-  So is one not set again, e.g. `…, not set again: taxiing`.
-- One not taken at first stays not taken where the set again isn't taken
-  either.
-
-**After 60 seconds,** each radio's frequency taken by then, as a GTN 650
-may finish booting, and put back its own, only after the first read:
-
-- One back at the aircraft's own, what it held before the set-up or put
-  back since, is set again, once, and read again 10 seconds later, its
-  line saying so as above.
-- One you tuned to another frequency, or a radio you flipped, stays
-  yours, only logged. So does one not set again, e.g. while taxiing, not
-  said as not taken.
-- None is read after that.
-
-The status line and its list say so anew, at the time of the set-up, and
-the MFD where its line changed.
-
-</details>
-
-## Saved again in SkyDemon
-
-The same route saved again in SkyDemon before the flight, the same
-file's from the same start, e.g. with another level, sets again what it
-changed of the set-up. What you changed since the set-up stays, and so
-does the QNH. It sets again:
-
-- **the autopilot's altitude** to the new level;
-- **the heading bug and courses** to a new first leg;
-- **the NAV radios** to new VORs, also those a route of fewer VORs left
-  alone, and a NAV radio's course to a new VOR or leg to it;
-- **the ADF's standby** to a new first NDB;
-- **the COM frequencies** where MSFS's data of the airport changed
-  since, e.g. `COM2 standby guard 121.500, changed in the sim` as an
-  ATIS came, and COM1's standby where the route's rules changed, VFR or
-  not, which order it, e.g.
-  `COM1 standby Approach 120.400: …, changed in SkyDemon`.
-
-The fuel and payload load again as the rules'
-[Fuel and payload](rules.md#fuel-and-payload) say.
-
-Its lines say so, e.g.
-`Autopilot altitude FL110: the route's filed level, changed in SkyDemon`,
-and so does the status line, e.g.
-`Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110`, or, of the
-COM frequencies alone,
-`Cockpit set again 14:40Z (changed in the sim): COM GUARD`, and the MFD,
-`SkyDemonConnect: Cockpit set again: ALT FL110`. Where you changed all
-it would set again, or it set only a standby, which the summary doesn't
-name, they say `Cockpit set again: nothing set`.
-
-<details>
-<summary>What stays as it is</summary>
-
-Each goes in only where the aircraft still holds what the set-up put
-there, or, of one it didn't take, what it held then:
-
-- **One you changed since** stays, e.g.
-  `ALT 9000 stays, not set to 11000: you changed it after the set-up`.
-  So does one it didn't take, or a side it didn't set, that changed
-  since, which the aircraft may have done itself:
-  `…: changed after the set-up`.
-- **A value that already holds what it would set,** also as the aircraft
-  rounds it, e.g. a radio you flipped or an altitude you set, counts as
-  set.
-- **A COM radio's standby** the set-up didn't set goes in only with its
-  other side set again, and where it holds what it held at the last read
-  back.
-- **A NAV radio's side** the set-up didn't set, e.g. NAV2's standby
-  without a third VOR then, goes in where it holds what it held at its
-  other side's last read back, else right before the set-up.
-- **The NAV sides of VORs the route no longer has** stay as they are,
-  said in one line, e.g.
-  `NAV1 STBY, NAV2 and NAV2 STBY stay as they are: their VORs no longer on the route`.
-- **A course** goes to a new VOR only with the radio on that VOR, e.g.
-  `CRS2 093 stays, not set to 015: NAV2 isn't on DKB`. A course to a VOR
-  the route no longer has stays while its radio is on it, e.g.
-  `CRS2 015 stays: NAV2 still on DKB, no second VOR on the route now`.
-- **What stays as the route lost its VORs** is said once, with the save
-  that lost them: a later save that changes nothing the set-up uses sets
-  nothing and says nothing.
-
-</details>
-
-<details>
-<summary>When it sets again</summary>
-
-It waits as the set-up does, for the set-up to have run, the switch on,
-and the aircraft on the ground at the start, not taxiing, and is given
-up once the aircraft has flown. One saved again meanwhile goes after it.
-It reads back, and once more 10 seconds later.
-
-</details>
-
-## Anew with a tap
-
-**Send to avionics** or **Send again** in the EFB app sends the route,
-and once it is handed to the avionics sets up the cockpit for it anew:
-all of it, also what the set-up set before in this flight, e.g. after a
-GTN restarted and put back its own frequencies.
-
-**Only where it can:** with the switch on, on the ground at the route's
-start, not taxiing, before the aircraft has flown or in a turnaround,
-waiting for the avionics' power at most. A tap in flight, or away from
-the start after a set-up, e.g. on a route saved during the flight, only
-sends the route: the log says why it set up nothing, and a notification
-too where it gives up a tap's set-up still waiting.
-
-**The fuel and payload** load only with the engines off and the parking
-brake set, and only where you changed none of them since, see
-[Fuel and payload you changed](#fuel-and-payload-you-changed).
-
-**Where a route plugin loads the routes,** the app sends nothing, and
-the plugin's set-up stays as it is.
-
-<details>
-<summary>Until it sets, and the read again</summary>
-
-- **Until it sets,** what was set up stays, also on the status line.
-  Should the aircraft taxi, leave the start or fly first, the switch be
-  turned off, SkyDemonConnect lose the route or another route come
-  meanwhile, it stays for good, and a notification says why, once, as
-  for a tap while taxiing, e.g. `Cockpit not set up anew: taxiing`. Tap
-  again stopped at the start, before the aircraft has flown; once it
-  has, only the next flight or turnaround sets up. With the switch
-  turned off on purpose, only the log says so.
-- **Nothing set up yet:** where nothing was set up in this flight yet,
-  it sets up as at the start, and waits as that does, the status line
-  saying why, e.g. `Cockpit not set up: taxiing`, and, tapped,
-  `For EDSB-EDDS: sent with a tap`.
-- **Read again:** it reads back, again 10 seconds later, and its
-  frequencies once more 60 seconds after the set-up, as
-  [at the start](#read-again-10-and-60-seconds-later); the set-up it
-  replaces reads nothing more. To that last read, a frequency the
-  aircraft held before the first set-up, or put back after it, is still
-  its own, e.g. one a GTN puts back as it finishes booting.
-
-</details>
-
-## A turnaround
-
-Landed, and on blocks with every engine stopped, as the
-[block times](efb.md#the-block-times) have them, the aircraft counts as
-not flown again until it flies again, also once an engine starts for the
-next flight. The newest route at its start sets up as at the flight's
-start, once, by the same rules, and says so, e.g.
-`For Leipzig - Altenburg: after the landing at EDDP, on blocks with the engine stopped`.
-What the arrival presets set stays as it is; the next flight's
-destination is preset anew, also one reached before.
-
-Where the newest route doesn't start at the stand, none counts for the
-next flight from there, and the airport there sets up alone, see
-[Without a route](#without-a-route). The airport also sets up alone where
-the newest route is the route just flown, back at its departure, see
-below.
-
-### Which route it sets up
-
-It may be the next of a plan with
-[several landings](routes.md#routes-with-several-landings), a SimBrief
-plan imported after the landing, or a route saved in SkyDemon at the
-stand, also with the engine running again, while none set up since. It
-may also have come before the turnaround, e.g. saved in flight for the
-next flight:
-
-- **The G1000, the G3000 or the G3X Touch** set it up by its load where
-  their flight plan is still that load, else load it by themselves then,
-  or ask over a plan changed since, as at the flight's start. One you
-  answered with **KEEP** on the G1000's question, or its no on the G3000
-  or the G3X Touch, isn't loaded by itself then: they ask about it
-  again, and **LOAD** sets it up.
-- **The EFB app** sets up one it sent, else sends it.
-
-**Not the route just flown:** it never sets up by itself for a route
-that starts within 1 NM of where the aircraft first took off since the
-flight began, its last turnaround, or its last takeoff after two minutes
-or more on blocks with the engine running, e.g. a circuit, also one
-loaded or sent in flight, or a return to the departure, whether or not
-it was set up there, e.g.
-`Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit`,
-without the sentence about the tap where a route plugin loads the
-routes. Nor for the route the avionics took last, sent or loaded, that
-starts within 5 NM of there, as a large airport's runway may lie
-farther than 1 NM from where SkyDemon has the aerodrome. Only a tap on
-**Send again** or **Send to avionics** in the EFB app sets it up, so
-nothing does where a route plugin loads the routes, see
-[Anew with a tap](#anew-with-a-tap).
-The next route from an airfield a few NM away, sent or loaded after the
-landing, sets up as any other, and so does the next route of a plan
-with several landings, handed out after the one flown, also from the
-same airfield, e.g. after circuits, where the avionics took the one
-flown, sent or loaded: not otherwise, e.g. after circuits answered with
-**KEEP** on the G1000's question and flown anyway. The airport alone
-still sets up in each turnaround, also back at the departure, see
-[without a route](#without-a-route).
-
-### When it waits
-
-A route that comes as the aircraft taxies in, or stands with an engine
-running, waits until then, e.g.
-`Cockpit not set up: waiting until the aircraft is on blocks with the engine stopped`.
-It is given up should the aircraft fly first, e.g. a stop and go with
-the engine running, to set up at the next turnaround at its start.
-
-An aircraft whose engines MSFS never showed running in the flight, e.g.
-an electric one or a glider, stands on blocks for a turnaround only once
-it stood still for 30 seconds with its parking brake set, or for 5
-minutes without, as a Velis parked without it, not at a stop on the way,
-e.g. at a holding point:
-`Cockpit not set up: waiting until the aircraft is on blocks for 30 s with the parking brake set, or for 5 min`.
-
-<details>
-<summary>A touch and go, an engine restart, and the fuel and payload</summary>
-
-- The set-up starts over once the aircraft slowed after the landing to
-  below 30 kt: a touch and go or a bounce changes nothing of what was
-  set up.
-- An engine stopped and started again as the aircraft taxies in, e.g.
-  after a stall, starts the [block times](efb.md#the-block-times) anew,
-  but the turnaround still comes on blocks with it stopped.
-- The fuel and payload load as at the start, by the
-  [record of them](#fuel-and-payload-you-changed), which follows the
-  burn and starts anew as the set-up starts over. What you changed
-  before the landing, e.g. the payload before the takeoff, no longer
-  counts as yours. What you change from then on does and stays, e.g. a
-  refuel at the stand, also with the engine running, or from a fuel
-  truck.
-
-</details>
-
-## Without a route
-
-Where [no route counts for the flight](efb.md#a-flight-without-a-route)
-as it starts, in a turnaround or after a move on the ground, because the
-newest starts elsewhere or none was saved, the set-up sets up the
-airport where the aircraft stands, the nearest MSFS has within 5 NM of
-it. It goes by the rules of a VFR route, as a flight without a route is
-most likely VFR:
-
-- **It sets** the [altimeter](#altimeter) to QNH, and the
-  [COM radios](#com-radios) and their receive, as at a route's
-  departure. E.g. COM1's active goes to the airport's Delivery and its
-  standby to its Ground, COM2 to its ATIS, else to guard. At EPZG the
-  FIS is on COM1's standby,
-  `COM1 standby FIS 126.300: EPZG's POZNAN INFORMATION, of the sim's airport data`.
-- **It sets nothing of a route's:** no autopilot altitude, heading bug,
-  course, NAV or ADF, nor the fuel and payload or the fuel totalizer.
-
-Its lines start with the airport and why, e.g.:
-
-- `For EDDS, without a route: your newest route starts 120 NM away`;
-- `For EDDS, without a route: no SkyDemon route on this PC`;
-- in a turnaround,
-  `For EDMA, without a route: after the landing, on blocks with the engine stopped`.
-
-The status line says e.g. `Cockpit set 14:32Z: QNH 1018, COM DEL/ATIS`
-at EDDS, with its Delivery and ATIS, and the MFD
-`SkyDemonConnect: Cockpit set: QNH 1018, COM DEL/ATIS`. Without an
-airport within 5 NM it sets nothing, and says
-`Cockpit not set up: no airport where the aircraft stands`. Should MSFS
-not answer the search for it, as it may while it still loads the flight,
-it says `Cockpit not set up: the sim didn't answer the search for an airport`
-and asks again a few seconds later: it asks by itself up to three times
-in all, the third time ending with `not asked again after 3 tries`. A
-search you tap after that, which MSFS doesn't answer either, ends the
-same way, with the tries so far, e.g. `not asked again after 4 tries`.
-
-### When it sets up without a route
-
-It sets them as for a route, by the same rules: with the
-[switch](#the-switch) on, once at the flight's start, once in each
-turnaround and once after each move, on the ground, not after the
-aircraft has flown, not taxiing, waiting for the avionics' power, read
-back and read again 10 and 60 seconds later; never in the air. Not with
-SkyDemon routes off in SkyDemonConnect's settings, as the switch can't
-be turned then. The route plugin sets it up where it loads the routes,
-else the EFB app.
-
-### A tap or a route after it
-
-- **Send to avionics** with no route for the flight sends the route and
-  sets up the airport anew, all of it, as a tap does, e.g. to have QNH
-  and the frequencies anew:
-  `For EDDS, without a route: set up anew with a tap`. Tapped
-  while the set-up still waits, e.g. as the aircraft taxies, it sets up
-  once that ends. The route's own set-up comes once the aircraft gets to
-  its start on the ground, before it has flown, keeping what you changed
-  since, as below. Tapped in flight, nothing is set up anew, as for any
-  route.
-- **A route that comes to count at the stand,** saved or imported there,
-  sets up as at its start, all of a route's. Of what the set-up of the
-  airport set, what you changed since stays yours, as for a route saved
-  again, e.g.
-  `COM1 122.500 stays, not set to 121.855: you changed it after the set-up`.
-  A tap on **Send again** at the route's start sets up all of it anew,
-  as any tap.
+[power signals](rules.md#when-the-cockpit-is-set-up).
 
 ## Arrival presets
 
