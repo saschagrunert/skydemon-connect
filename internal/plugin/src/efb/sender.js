@@ -205,14 +205,15 @@
       // waiting: the newest route, offered, waits for the aircraft's
       // position, or, start, for the aircraft at its start, or, saved
       // before the flight, for its next save, { first, position, start,
-      // savedBefore, moved, notify }, first as offer had it, moved since a
-      // move on the ground, see decideMoved, notify while the pilot is
-      // yet to be told to tap Send to avionics, again once that
-      // notification was withdrawn, see offerAgain; null when it doesn't:
-      // see recheck.
+      // savedBefore, notify, flown }, first as offer had it, notify while
+      // the pilot is yet to be told to tap Send to avionics, again once
+      // that notification was withdrawn, see offerAgain, flown once it
+      // flew while waiting for its start, see pollOnce; null when it
+      // doesn't: see recheck.
       // seen: whether the aircraft has flown in this flight, see
-      // flightSeen, which ends a wait for its start.
-      /** @type {{ first: boolean, position?: boolean, start?: boolean, savedBefore?: boolean, moved?: boolean, notify?: boolean } | null} */
+      // flightSeen, which ends a wait for its start, as the set-up takes
+      // it, see setupFlew.
+      /** @type {{ first: boolean, position?: boolean, start?: boolean, savedBefore?: boolean, notify?: boolean, flown?: boolean } | null} */
       this.waiting = null;
       this.seen = notFlown();
       // elsewhere is the ID of the newest route as it came while it is no
@@ -259,8 +260,11 @@
       // movedSetUp: a set-up done before a move on the ground started
       // over, see CockpitSetup.moved, and the route sent before is to
       // set up at its start where the aircraft is now, see pollOnce;
-      // movePending: the move is decided with the next answer that tells,
-      // see decideMoved. startSetUp: the ID of a route sent with a tap
+      // turnSetUp: so is the route sent before, no route for the flight
+      // as decided in a turnaround, see turnedElsewhere, once it counts
+      // at its start before the aircraft has flown; movePending: the
+      // move is decided with the next answer that tells, see
+      // decideMoved. startSetUp: the ID of a route sent with a tap
       // away from its start, as no route for the flight, whose set-up
       // comes at its start, see sendNow, null without. countedRoutes:
       // the savedAt of each route that came to count in this flight, by
@@ -270,6 +274,7 @@
       // liftPending: one is decided with the next answer that tells;
       // liftedAt: when it took off, by Date.now, 0 before, see decide.
       this.movedSetUp = false;
+      this.turnSetUp = false;
       this.movePending = false;
       this.heldSeen = 0;
       this.liftPending = false;
@@ -714,6 +719,7 @@
       if (flew !== false) {
         this.decidedPos = null;
         this.movedSetUp = false;
+        this.turnSetUp = false;
         this.startSetUp = null;
       }
       // Nor is a move before still decided, in the air.

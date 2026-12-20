@@ -199,7 +199,7 @@
       // load failed: tried again without asking again. declined is the
       // save of the route last asked about that the pilot answered with
       // KEEP, null without: a turnaround asks about it again rather than
-      // loading it by itself, see turnaroundRearm.
+      // loading it by itself, see armAtStart and offer.
       this.confirmed = null;
       /** @type {string | null} */
       this.declined = null;

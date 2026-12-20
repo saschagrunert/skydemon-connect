@@ -46,11 +46,15 @@
         }
       }
       const flight = this.flight;
-      // Also while SkyDemonConnect doesn't answer: a route waiting for its
-      // start isn't sent once it answers again after a landing there.
       this.seen = flightSeen(this.seen);
       // As the set-up takes it: after a landing, it starts over first.
       const flew = this.setupFlew();
+      // Also while SkyDemonConnect doesn't answer: a route waiting for its
+      // start isn't sent once it answers again after a landing there, as
+      // a turnaround since makes flew false again, see recheck.
+      if (flew !== false && this.waiting && this.waiting.start) {
+        this.waiting.flown = true;
+      }
       // The record of the fuel and payload follows the aircraft, see
       // CockpitSetup.lookLoads, before the set-up's tick, which may
       // start a load.
@@ -175,6 +179,7 @@
         // there, also once no longer settling, see movedSetUp, or after
         // another move, from a place where none ran.
         this.movedSetUp = this.setup.moved() || this.movedSetUp;
+        this.turnSetUp = false;
         this.decidedPos = planePosition();
         this.movePending = true;
         this.countedRoutes.clear();
@@ -205,26 +210,10 @@
       if (route && !avionics && !settling && !first) {
         this.turnaroundRearm(route, flight);
       }
-      // A route sent before the move, or with a tap away from its start,
-      // see startSetUp, that counts at its start where the aircraft is
-      // now: set up there, as at a start, once.
-      const atItsStart =
-        !!route &&
-        !avionics &&
-        !settling &&
-        this.counts(route) &&
-        this.sentId === route.id &&
-        atStart(route);
-      if (atItsStart && (this.movedSetUp || this.startSetUp === route.id)) {
-        const moved = this.movedSetUp;
-        this.movedSetUp = false;
-        this.startSetUp = null;
-        this.armAtStart(
-          /** @type {ServerRoute} */ (route),
-          flight,
-          moved ? "after the move" : "at its start",
-          moved ? "sent before the aircraft moved" : TAPPED_WHY,
-        );
+      // A route sent before that counts at its start where the aircraft
+      // is now: set up there, as at a start, once, see armSentAtStart.
+      if (route && !avionics && !settling) {
+        this.armSentAtStart(route, flight);
       }
       // In a turnaround, once: whether a route counts at the stand, see
       // decide, the airport where the aircraft stands set up where none
@@ -250,6 +239,7 @@
               takeoffs: this.tracker.blocks.takeoffs.length,
             };
           }
+          this.turnedElsewhere(route, first);
         }
         if (
           !avionics &&
@@ -342,6 +332,7 @@
       this.keptFlown = null;
       this.liftPending = false;
       this.movedSetUp = false;
+      this.turnSetUp = false;
       this.movePending = false;
       this.startSetUp = null;
       this.countedRoutes.clear();
@@ -405,6 +396,7 @@
       this.keptFlown = null;
       this.liftPending = false;
       this.movedSetUp = false;
+      this.turnSetUp = false;
       this.movePending = false;
       this.heldSeen = this.tracker.heldRestarts;
       this.startSetUp = null;
@@ -730,13 +722,86 @@
       const sending = !!this.pending && this.pending.id === route.id;
       const had = this.pluginHad === route.id;
       if (this.sentId !== route.id && !sending && !had) {
+        const w = this.waiting;
         this.waiting = {
-          first,
+          first: w ? w.first : first,
           start: true,
-          savedBefore: !!this.waiting && !!this.waiting.savedBefore,
-          moved: true,
+          savedBefore: !!w && !!w.savedBefore,
         };
       }
+    }
+
+    /**
+     * Sets up route, the newest, sent before the move, see movedSetUp,
+     * or before a turnaround where it didn't count, see turnSetUp, or
+     * with a tap away from its start, see startSetUp, once it counts at
+     * its start where the aircraft is now: as at a start, once, see
+     * armAtStart.
+     * @param {ServerRoute} route
+     * @param {number} flight
+     */
+    armSentAtStart(route, flight) {
+      const kind = this.movedSetUp
+        ? "move"
+        : this.turnSetUp
+          ? "turnaround"
+          : this.startSetUp === route.id
+            ? "tap"
+            : "";
+      if (
+        !kind ||
+        !this.counts(route) ||
+        this.sentId !== route.id ||
+        !atStart(route)
+      ) {
+        return;
+      }
+      this.movedSetUp = false;
+      this.turnSetUp = false;
+      this.startSetUp = null;
+      this.armAtStart(
+        route,
+        flight,
+        kind === "tap" ? "at its start" : "after the " + kind,
+        kind === "move"
+          ? "sent before the aircraft moved"
+          : kind === "turnaround"
+            ? "sent before the turnaround"
+            : TAPPED_WHY,
+      );
+    }
+
+    /**
+     * Has route, the newest, no route for this flight as a turnaround
+     * decided, see decide, go by itself once it counts at its start
+     * before the aircraft has flown since, see countRoute, as after a
+     * move, see decideMoved: one not sent waits for its start, see
+     * recheck, which sends it; one sent before sets up there, see
+     * turnSetUp. Not one that starts where the flight flown began, see
+     * CockpitSetup.flewFrom, e.g. a circuit, which only a tap sets up,
+     * nor one being sent, nor one a route plugin had, which loads it.
+     * @param {ServerRoute} route
+     * @param {boolean} first
+     */
+    turnedElsewhere(route, first) {
+      const sending = !!this.pending && this.pending.id === route.id;
+      if (
+        sending ||
+        this.pluginHad === route.id ||
+        this.setup.flewFrom(route)
+      ) {
+        return;
+      }
+      if (this.sentId === route.id) {
+        this.turnSetUp = true;
+        return;
+      }
+      const w = this.waiting;
+      this.waiting = {
+        first: w ? w.first : first,
+        start: true,
+        savedBefore: !!w && !!w.savedBefore,
+      };
     }
 
     /**

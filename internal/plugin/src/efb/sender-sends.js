@@ -86,9 +86,10 @@
      * offer: offered once the sim has the aircraft's position, or anew
      * once saved again during the flight; sent by itself once the
      * aircraft is on the ground at its start, unless it has flown since,
-     * which ends that wait, since the move for one waiting since a move
-     * on the ground, see decideMoved. Meanwhile the page says how far
-     * away one saved before the flight starts.
+     * as the set-up takes it, see setupFlew, which ends that wait: since
+     * the last turnaround, or, for a wait from before it, while it
+     * waited, see pollOnce. Meanwhile the page says how far away one
+     * saved before the flight starts.
      */
     recheck(route) {
       const w = this.waiting;
@@ -104,8 +105,7 @@
       }
       // Not once the aircraft has flown: it would go as the aircraft
       // lands at its start.
-      const flown = w.moved ? this.setupFlew() !== false : this.seen.flew;
-      if (w.start && flown) {
+      if (w.start && (w.flown || this.setupFlew() !== false)) {
         this.decided(route, "not sent by itself at its start, as flown since");
         // One saved before the flight is still offered once saved again.
         w.start = false;
@@ -122,7 +122,13 @@
         return;
       }
       if (w.savedBefore && !w.start && nearStart(route)) {
-        this.say("Not sent: you have flown since");
+        // Not where it hasn't flown since a turnaround, as the set-up
+        // takes it: a wait from before it stays where the route starts
+        // where the flight flown began, which only a tap sends, see
+        // turnedElsewhere.
+        if (this.setupFlew() !== false) {
+          this.say("Not sent: you have flown since");
+        }
       } else if (w.savedBefore) {
         this.sayNotSent(route);
       }
@@ -292,6 +298,7 @@
         // nor is it sent again at its start, see recheck, or as a lookup
         // that failed is done, see resend.
         this.movedSetUp = false;
+        this.turnSetUp = false;
         this.waiting = null;
         if (this.resendId === route.id) {
           this.resendId = null;

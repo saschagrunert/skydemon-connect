@@ -195,10 +195,11 @@ holds.
 
 To use the route anyway, save it again in SkyDemon, even unchanged, or
 tap **Send to avionics**, which isn't there where the G1000, the G3000
-or the G3X Touch loads the routes. Before the first takeoff, getting to
-its start on the ground does it too, but not with those after MSFS moved
-the aircraft. After you land and shut down, it is decided again for the
-next flight: the newest route counts if it starts at your stand.
+or the G3X Touch loads the routes. Getting to its start on the ground
+before you take off does it too, also after MSFS moved the aircraft or
+after a [turnaround](cockpit-setup.md#a-turnaround). After you land and
+shut down, it is decided again for the next flight: the newest route
+counts if it starts at your stand.
 
 <img src="images/efb/no-route-936.png" width="420"
 alt="The EFB app on the tablet, 936 px wide, at EDDK before the flight:
