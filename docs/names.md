@@ -254,7 +254,7 @@ for a second `TOWER 12`: such a second one is named by its kind
 instead, e.g. `VRP01`.
 [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs) have the same
 idents, but take the codes of the plan's airports as used too, e.g.
-`EDKB2`, and so do [the GTN's user waypoints](avionics.md#the-tds-gtnxi).
+`EDKB2`, and so do [the GTN's user waypoints](rules.md#the-tds-gtnxis-files).
 The EFB app's pilot log shows the name in full below each point, with
 `Names: © openAIP (www.openaip.net), CC BY-NC 4.0` below the legs.
 
@@ -405,7 +405,7 @@ the sim's ident is in [Which name goes where](#which-name-goes-where).
 The point's name and ident are the sim's ident, e.g. `UMVEG`, which the
 G1000 and the EFB app take as they take openAIP's, see above, as do
 [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs), as a user
-waypoint of that name. [The GTN's plan](avionics.md#the-tds-gtnxi) has the
+waypoint of that name. [The GTN's plan](rules.md#the-tds-gtnxis-files) has the
 point by that ident, as the GTN's own waypoint, VOR or NDB, and no user
 waypoint of it. A waypoint's ident of five letters, an ICAO
 name-code, and a VOR's or NDB's of two or three go in

@@ -15,6 +15,8 @@ and each section names the code that holds it in a comment. See also the
 - [Routes with several landings](#routes-with-several-landings)
 - [Loading and sending](#loading-and-sending)
 - [Altitudes](#altitudes)
+- [The avionics](#the-avionics)
+- [The TDS GTNXi's files](#the-tds-gtnxis-files)
 
 ## Thresholds
 
@@ -46,6 +48,9 @@ files in `internal`.
 | 10 tries               | an update of the plugin that failed this often waits for the next start                                                                                            | `defaultTries` (`plugin/upkeep.go`)                                                                                             |
 | 1000 ft, 100 ft        | the destination's circuit altitude: above its elevation, rounded up to                                                                                             | `CIRCUIT_FT`, `ROUND_FT` (`route-plugin/constants.js`)                                                                          |
 | 5°                     | the steepest descent to the next lower altitude in the G1000's and the G3000's flight plan                                                                         | `MAX_DESCENT_DEG` (`route-plugin/constants.js`)                                                                                 |
+| 1 min                  | a load the G1000, the G3000 or the G3X Touch hasn't finished fails                                                                                                 | `LOAD_MS` (`route-plugin/constants.js`)                                                                                         |
+| 1 min                  | the GTN's user waypoints wait this long at most for their names                                                                                                    | `maxNamesWait` (`gtn/waypoints.go`)                                                                                             |
+| 15 s                   | after the flight's start, the EFB app's first request for the route                                                                                                | `AFTER_START_MS` (`efb/constants.js`)                                                                                           |
 
 ## Words used on this page
 
@@ -292,7 +297,8 @@ routeserver/look.go look, replaced; routeserver/source.go heldFor;
 routeserver/ahead.go; routeserver/server.go Addr; shared/requests.js
 updatedText; shared/constants.js POLL_MS, RETRY_MS; plugin/plugin.go
 Install; plugin/upkeep.go; route-plugin/plugin-offers.js offer, recheck,
-decideLifted, dealtAtStand; route-plugin/plugin.js foreignPlan;
+decideLifted, dealtAtStand; route-plugin/plugin.js foreignPlan,
+ownSettled;
 efb/sender-routes.js pollOnce, decideLifted; efb/sender-sends.js offer,
 recheck -->
 
@@ -387,13 +393,18 @@ With SkyDemon routes off, in **Settings…** from the next start, or with
 20. It no longer installs or updates the plugin. One already installed
     stays: the MFD and the EFB app say that the routes are off, rather
     than that SkyDemonConnect isn't answering.
-    In the avionics, for a route that counts, once MSFS has placed the
-    aircraft (rule 8.4 of [Which route counts](#which-route-counts)):
+
+In the avionics, for a route that counts, once MSFS has placed the
+aircraft (rule 8.4 of [Which route counts](#which-route-counts)):
 
 21. [At its start](#words-used-on-this-page), the G1000, the G3000 and
-    the G3X Touch load it by themselves, unless the flight plan is
-    another's, e.g. typed in, changed since, or loaded by another tool:
-    then they ask.
+    the G3X Touch:
+    1. load it by themselves over their own flight plan;
+    2. take as their own the EFB's flight plan they load as a flight
+       starts, also a restarted one: the one they hold once that load
+       has settled, also one another tool loaded before it;
+    3. ask over another's, e.g. one typed in, changed since, or loaded
+       by another tool after the flight started.
 22. At its start, where no route plugin loads the routes, the EFB app
     sends it by itself to the avionics that take routes from it.
 23. Elsewhere and in flight, the route plugins ask about a route saved
@@ -456,3 +467,115 @@ The others are in [Altitudes](routes.md#altitudes):
 
 8. A [flight plan for MSFS](flight-plans.md#flight-plans-for-msfs) has
    the altitudes of the route's legs.
+
+## The avionics
+
+<!-- route-plugin/avionics.js avionicsOf, dialogAsker;
+route-plugin/plugin.js;
+route-plugin/plugin-offers.js answered, ask, because, nameOf;
+route-plugin/plugin-loads.js (retry, tooMany); route-plugin/constants.js
+LOAD_MS; efb/sender-routes.js resend; shared/setup-steps.js kasKnob;
+shared/constants.js KAS_TITLE -->
+
+What you see is in [The route in the avionics](avionics.md). When they
+load, ask or send is in [Loading and sending](#loading-and-sending).
+
+The G1000, the G3000 and the G3X Touch:
+
+1. Where the plugin can't tell which avionics it runs in, e.g. after an
+   update of MSFS changed them, it loads no route, and the EFB app sends
+   the routes as to other avionics.
+2. While the avionics' dialog holds a question of their own, they ask
+   once it is closed. A route saved while they ask takes the question
+   over: only the answer about the newest counts. Closing the dialog of
+   the G3000 or the G3X Touch counts as **KEEP**; closing the G1000's
+   with CLR loads nothing and isn't taken as **KEEP**, so that a
+   turnaround at the route's start then loads it by itself instead of
+   asking.
+3. A load that fails, or isn't done within a minute, is tried once more.
+   Failing again, it waits until the route is saved again, and the EFB
+   app sends it with **Send to avionics**, not by itself. A route with
+   too many points for the avionics isn't tried again.
+4. The MFD names a route by its departure and destination where the sim
+   has both airports, else by its file's name, as the EFB app does.
+5. Where no route is saved on this PC, also as SkyDemon's own Routes
+   folder isn't there, the MFD doesn't say so.
+
+The EFB app, for other avionics:
+
+6. Where the sim doesn't find the route's airports yet, e.g. as it still
+   loads, it sends the route once they are found, if the aircraft is
+   still at its start.
+
+In Black Square's Bonanza, told by its title, not yet confirmed in the
+sim:
+
+7. The KAS 297B altitude selector doesn't take MSFS's event for the
+   autopilot's altitude. Where the event left it unchanged, the cockpit
+   set-up turns its knobs instead. It is read back as any value, its line
+   ending in `(KAS 297B, by its knob)`.
+
+## The TDS GTNXi's files
+
+<!-- gtn/gtn.go Writer, SetFileRoute, writePlan, checkDir; gtn/waypoints.go
+FileWaypoints, ours, keeps; gtn/fallback.go -->
+
+What you do is in [The TDS GTNXi](avionics.md#the-tds-gtnxi), which
+name each point gets in
+[Which name goes where](names.md#which-name-goes-where).
+
+The flight plan, `%PROGRAMDATA%\TDS\GTNXi\FPL\SKYDEMON.gfp`:
+
+1. It is the newest route, written while SkyDemonConnect is connected to
+   MSFS, and again as a route is saved or its points' names come.
+2. An airport the sim has goes by its code, from MSFS's list of every
+   airport; until MSFS has sent it, the plan has no codes, and is written
+   again with them.
+3. A point that is the sim's waypoint, VOR or NDB goes by its ident at
+   the sim's position, so the GTN shows its own, e.g. `MIKE 3 (VP047)`.
+   A name from openAIP, GeoNames or your user waypoints, one of a kind
+   numbered, e.g. `VRP01`, and an ident of more than 5 capitals and
+   digits never do: one the GTN's data lacks fails the whole import.
+   That the GTN's data, maybe of another date than MSFS's, has the sim's
+   idents is assumed, not checked: lacking one, the import may fail, or
+   the GTN may take its own point of that ident far away. The log says
+   which went by ident, e.g.
+   `route: "…" for the GTN as SKYDEMON, with the airports LOWI, LOWZ; 2 points by ident (UMVEG, VP047); 3 by position`.
+
+The user waypoints, `%PROGRAMDATA%\TDS\GTNXi\user.wpt`:
+
+4. Every other point goes by its position, which the GTN names after a
+   user waypoint there, else one of its own, `USRnnn`. So the file has
+   one at each such point, named as in
+   [MSFS's flight plans](flight-plans.md#flight-plans-for-msfs), with
+   the comment `SDC` and the point's name in capitals, cut to 25
+   characters, e.g. `SDC ECHO EDXY`, else its name on the GTN, e.g.
+   `SDC VRP01`. The log says how many it wrote, or that it kept the file
+   (`route: GTN user waypoints: …`).
+5. Of a plan with several landings it holds every route's points but
+   SimBrief's alternate; a name used already gets another, e.g. `E2`.
+   The routes not handed out yet have only the names that come as the
+   file is read, e.g. towns, not openAIP's.
+6. It is written once the names from openAIP, the sim and GeoNames came,
+   or after a minute without those that didn't: then the tray says it is
+   ready. An aerodrome the sim has no airport for gets one only once
+   MSFS's whole list of airports came.
+7. The GTN keeps what it imported, which SkyDemonConnect can neither
+   read nor delete. It renames a name it holds already, and names a
+   plan's point after a user waypoint it holds within about half a
+   nautical mile; a plan imported before the user waypoints gets
+   `USRnnn`, which a later import reuses.
+8. SkyDemonConnect never replaces or deletes a `user.wpt` that isn't
+   its own, all lines as it writes them, each comment starting with
+   `SDC`: it then writes no names, and the tray warns once. For a route
+   of airports only, it deletes its own.
+
+Both files:
+
+9. SkyDemonConnect writes neither where a folder on the way is a link,
+   nor, run as administrator or where it can't tell whether it is, into
+   a folder other users may change, see
+   [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-gtns-folders).
+   The log and a balloon say so. A write that fails otherwise, e.g.
+   while the GTN holds the file, is tried again; failing again, a
+   balloon says so. Each is told once until a write works.

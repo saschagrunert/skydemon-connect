@@ -659,7 +659,7 @@ start, so set that yourself after it.
   `ALT 5000, the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, :2 0 ft, :3 0 ft, slot 1, autopilot off, altitude hold off`.
 - **Black Square's Bonanza:** its KAS 297B altitude selector doesn't
   take MSFS's event, and is set
-  [by its knob](avionics.md#other-avionics).
+  [by its knob](rules.md#the-avionics).
 
 ### By steps
 
