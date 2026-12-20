@@ -777,15 +777,15 @@ func TestSimBriefWatchConfigured(t *testing.T) {
 
 	link.configure(&cfg)
 
-	if cfg.SimBriefOpened != nil || cfg.EFBFlight != nil || cfg.Imported != nil {
+	if cfg.SimBriefOpened != nil || cfg.Imported != nil {
 		t.Fatal("hooks without a watch")
 	}
 
-	imports := newSimBriefImport(&config{}, nil, nil, simbrief.New("test").Latest, l)
-	link.simbrief = simbriefimport.NewWatch(imports, true, func() bool { return true }, l)
+	imports := newSimBriefImport(&config{}, nil, nil, simbrief.New("test", "test").Latest, l)
+	link.simbrief = simbriefimport.NewWatch(imports, func() bool { return true }, l)
 	link.configure(&cfg)
 
-	if cfg.SimBriefOpened == nil || cfg.EFBFlight == nil || cfg.Imported == nil {
+	if cfg.SimBriefOpened == nil || cfg.Imported == nil {
 		t.Fatal("no hooks with a watch")
 	}
 
@@ -857,6 +857,42 @@ func TestSimBriefUnitsConfigured(t *testing.T) {
 
 	if cfg.SimBriefPounds() {
 		t.Error("no user: pounds")
+	}
+}
+
+// The units of the plan fetched last hold after a restart, before a plan
+// is fetched, so that Plan in SimBrief doesn't switch a pilot who plans
+// in pounds to kg; not for another SimBrief user.
+func TestSimBriefUnitsAfterRestart(t *testing.T) {
+	t.Parallel()
+
+	dir, l := t.TempDir(), testutil.Log(t)
+	user := filepath.Join(dir, simbriefimport.UserFile)
+	testutil.WriteFile(t, user, "123456\r\n")
+
+	pilot, err := simbrief.ParseUser("123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := newServerLink(newAirportStore("", l), dir, l)
+	before.fetched(&simbrief.Plan{Pounds: true}, pilot)
+
+	link := newServerLink(newAirportStore("", l), dir, l)
+	link.setup = offSetup{}
+
+	var cfg routeserver.Config
+
+	link.configure(&cfg)
+
+	if !cfg.SimBriefPounds() {
+		t.Error("restarted: kg")
+	}
+
+	testutil.WriteFile(t, user, "someone\r\n")
+
+	if cfg.SimBriefPounds() {
+		t.Error("another user: pounds")
 	}
 }
 

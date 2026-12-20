@@ -686,10 +686,9 @@ what to do.
 - `New in SimBrief: Saved SimBrief's plan …` (EFB), or the balloon
   `SimBrief plan imported`
 
-  Nothing: SkyDemonConnect imported a plan you generated in SimBrief by
-  itself, see
-  [New plans by themselves](simbrief.md#new-plans-by-themselves); **Import
-  new SimBrief plans** in **Settings…** turns it off.
+  Nothing: **Check SimBrief now** imported a plan you generated in
+  SimBrief, at once or once the flight ended, see
+  [New plans](simbrief.md#new-plans).
 
 - `SimBrief's plan …, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.`
   (EFB, the balloon `SimBrief plan left in SimBrief`, or **Check SimBrief
@@ -698,7 +697,7 @@ what to do.
   Nothing: the plan you generated from SimBrief's page that **Plan in
   SimBrief** opened stays in SimBrief, e.g. for BeyondATC, and your route
   stays the one the avionics and the EFB app get, see
-  [New plans by themselves](simbrief.md#new-plans-by-themselves); to fly
+  [New plans](simbrief.md#new-plans); to fly
   SimBrief's plan instead, use **Import latest SimBrief plan**.
 
 - `Not imported (…)` (EFB)
@@ -729,7 +728,7 @@ what to do.
 
   Answer: **Replace with SimBrief's plan** (**Yes**) saves SimBrief's plan
   anew, its fuel and payload too; **Keep mine** (**No**) keeps your route;
-  see [New plans by themselves](simbrief.md#new-plans-by-themselves).
+  see [New plans](simbrief.md#new-plans).
 
 - `Replacing it with SimBrief's plan on the PC…` or `Keeping yours…` (EFB)
 
@@ -765,33 +764,31 @@ what to do.
   Nothing: a newer plan replaced the route you changed in SkyDemon, kept
   in that file, numbered where one of yours has the name; open it in
   SkyDemon to fly yours, see
-  [New plans by themselves](simbrief.md#new-plans-by-themselves).
+  [New plans](simbrief.md#new-plans).
 
 - `Couldn't keep your changes…`, e.g. in the balloon
   `SimBrief plan not imported`
 
   SkyDemonConnect couldn't copy the route you changed before replacing it,
   so it saved nothing: allow it where Controlled folder access blocks it,
-  see [Windows warnings](install.md#windows-warnings); it tries again, see
-  [New plans by themselves](simbrief.md#new-plans-by-themselves).
+  see [Windows warnings](install.md#windows-warnings), then import
+  again, see [New plans](simbrief.md#new-plans).
 
-- The balloon `SimBrief plan not imported`,
-  `Couldn't save the plan to SkyDemon's Routes folder: …` or
-  `Couldn't save the plan.`
+- `Couldn't save the plan to SkyDemon's Routes folder: …` or
+  `Couldn't save the plan.`, e.g. in the balloon
+  `SimBrief plan not imported`
 
   SkyDemonConnect found a new plan but couldn't write it, e.g. as
   Controlled folder access blocks it: allow it, see
-  [Windows warnings](install.md#windows-warnings); it tries again, waiting
-  longer each time, see
-  [New plans by themselves](simbrief.md#new-plans-by-themselves).
+  [Windows warnings](install.md#windows-warnings), then click **Check
+  SimBrief now** again, see [New plans](simbrief.md#new-plans).
 
-- The balloon `SimBrief plans not imported`
+- `Can't check SimBrief for a new plan now: simbrief-seen.json, …`
+  (the balloon of **Check SimBrief now**)
 
-  SimBrief doesn't know your SimBrief user, or refused it, as the text
-  says: check the username or pilot ID in **Settings…**; no plan is
-  imported by itself until a request gets through; or `simbrief-seen.json`
-  can't be read, e.g. as another program has it open: it tries again by
-  itself, and the log says why.
+  `simbrief-seen.json` can't be read, e.g. as another program has it
+  open: click **Check SimBrief now** again later; the log says why.
+  **Import latest SimBrief plan** still imports your latest plan.
 
 - `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`,
   `… payload 160 kg, SkyDemon plans 240 kg` (EFB)

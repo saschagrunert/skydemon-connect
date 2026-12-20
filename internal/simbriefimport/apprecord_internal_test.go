@@ -74,7 +74,7 @@ func TestAppRecordFolder(t *testing.T) {
 
 		p.note(seen, false, dir, l)
 
-		if last, ok := p.last(dir, l); !ok || last != seen || !p.isRead() ||
+		if last, ok := p.last(dir, l); !ok || last != seen || !p.file.isRead() ||
 			!logged(buf.String(), "couldn't note the plan seen last") {
 			t.Errorf("folder: %+v, log %q", last, buf.String())
 		}

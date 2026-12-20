@@ -1363,8 +1363,8 @@
    * plugin's set-up did, also with a 404, "" for nothing, see
    * CockpitSetup, and setupState what it does meanwhile, e.g. that it
    * waits for the avionics' power, "" for nothing; imported, for the EFB
-   * app, the SimBrief plan SkyDemonConnect last imported by itself, or
-   * left in SimBrief as made from the route, see importedOf, null for
+   * app, the SimBrief plan the tray's Check SimBrief now last imported,
+   * or left in SimBrief as made from the route, see importedOf, null for
    * none; notices, for the EFB app, what
    * SkyDemonConnect tells the pilot, see noticesOf, none for none;
    * simFlight, the flight the sim runs, see simFlightOf, null for none,
@@ -1490,7 +1490,7 @@
   }
 
   /**
-   * v, an answer's SimBrief plan imported by itself, or left in
+   * v, an answer's SimBrief plan Check SimBrief now imported, or left in
    * SimBrief, as { id, text }, if it is one, of a whole id and a text,
    * else null.
    * @param {unknown} v

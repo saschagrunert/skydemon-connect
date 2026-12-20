@@ -22,9 +22,9 @@
    * is called then, to ask for it at once. Where the pilot changed the
    * plan SimBrief.flightplan holds already, SkyDemonConnect asks whether
    * to replace it instead: question holds its ID while the card asks, for
-   * ANSWER_MS, see answer. A plan SkyDemonConnect imported by itself, or
-   * left in SimBrief as made from the route, as its answers for the route
-   * tell, is said alike, once, see takeIn.
+   * ANSWER_MS, see answer. A plan the tray's Check SimBrief now imported,
+   * or left in SimBrief as made from the route, as SkyDemonConnect's
+   * answers for the route tell, is said alike, once, see takeIn.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */
@@ -34,12 +34,12 @@
       this.question = sdk.Subject.create("");
       this.imported = imported;
       // running is the request running, null without, shownId the ID of
-      // the plan imported by itself last taken in, null for none, and
-      // meanwhile the text of one taken in while a request ran, null for
-      // none, see alone; askTimer ends the question after ANSWER_MS, null
-      // without, also once it ran out while an answer asked, see send;
-      // and busy is whether the last answer was refused as too soon or
-      // while another import runs, see send.
+      // the plan Check SimBrief now imported last taken in, null for
+      // none, and meanwhile the text of one taken in while a request ran,
+      // null for none, see alone; askTimer ends the question after
+      // ANSWER_MS, null without, also once it ran out while an answer
+      // asked, see send; and busy is whether the last answer was refused
+      // as too soon or while another import runs, see send.
       this.running = null;
       /** @type {number | null} */
       this.shownId = null;
@@ -51,7 +51,7 @@
     }
 
     /**
-     * Says what SkyDemonConnect imported by itself, imported, of an
+     * Says what the tray's Check SimBrief now imported, imported, of an
      * answer for the route, see routeOf, as status, once for each, unless
      * a tap's request is asking: it then says its own, but a question it
      * asks goes, as one asked before does, see alone: the plan it asks of

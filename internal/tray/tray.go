@@ -191,10 +191,8 @@ type Options struct {
 	)
 	// CheckSimBrief, called by "Check SimBrief now", looks for a new
 	// SimBrief plan in the background, and tells what it found in a
-	// balloon, see Balloons, or imports the latest while new plans aren't
-	// imported by themselves, told as Import tells it, also through
-	// report: it must not block. Nil greys the item out.
-	CheckSimBrief func(report func(text string, isErr bool))
+	// balloon, see Balloons: it must not block. Nil greys the item out.
+	CheckSimBrief func()
 	// MSFSPlan, called by "Save route for MSFS", saves the newest route as
 	// a flight plan for MSFS's World Map in the background, and hands what
 	// to tell to report as VATSIM does, or, once saved, to saved, with the

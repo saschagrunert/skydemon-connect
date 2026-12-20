@@ -3,7 +3,6 @@ package simbriefimport
 import (
 	"log"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -90,10 +89,6 @@ const (
 // file isn't written. Its zero value is ready.
 type seenPlans struct {
 	file appRecord[seenRecord]
-
-	mu sync.Mutex
-	// told: the pilot was told that the file can't be read, see tell.
-	told bool
 }
 
 // about is simbriefSeenFile's name and the log's texts of it.
@@ -101,7 +96,7 @@ func (seenRecord) about() recordAbout {
 	return recordAbout{
 		name: simbriefSeenFile,
 		unread: "simbrief: the plan seen last and the routes sent can't be read now, so no " +
-			"plan is imported by itself until they can: %v",
+			"new plan is imported until they can: %v",
 		again: "simbrief: the plan seen last and the routes sent can be read again, " +
 			"with what was noted meanwhile",
 		anew:   "simbrief: %s can't be read, so the plan seen last is noted anew: %v",
@@ -129,21 +124,6 @@ func (file seenRecord) merged(noted seenRecord) seenRecord {
 // flush writes what was noted while simbriefSeenFile in dir couldn't be
 // read, with what it holds, if it can be now, see load: as the app ends.
 func (p *seenPlans) flush(dir string, l *log.Logger) { p.file.flush(dir, l) }
-
-// isRead reports whether simbriefSeenFile was read, see load.
-func (p *seenPlans) isRead() bool { return p.file.isRead() }
-
-// tell reports whether the pilot is to be told that simbriefSeenFile
-// can't be read, see Import.tellUnread: once.
-func (p *seenPlans) tell() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	told := p.told
-	p.told = true
-
-	return !told
-}
 
 // last is the plan seen last, and whether there is one: noted since the
 // app started, else of simbriefSeenFile in dir, see load.

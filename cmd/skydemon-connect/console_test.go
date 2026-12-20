@@ -106,7 +106,7 @@ func TestRunConsoleNotices(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error)
 		// Without -quiet, which needs -console on Windows.
-		c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-demo")
+		c := flags(t, "-udp", conn.LocalAddr().String(), "-demo")
 
 		routes := func(ctx context.Context, _ *config, links routeLinks, _ *log.Logger) {
 			links.notices.Add(&notice.Notice{Title: "Now", Text: "told now"})

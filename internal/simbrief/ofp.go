@@ -39,13 +39,15 @@ const (
 	errorPrefix = "Error:"
 )
 
-// fetchURL is the URL of the latest OFP of u, as JSON: userid= for a
-// pilot ID, username= for a name. CONFIRMED: json=1 for JSON rather than
-// XML, and userid=. UNCONFIRMED: username=, which SimBrief's
-// documentation names.
-func fetchURL(base string, u User) string {
+// fetchURL is the URL of the latest OFP of u, as JSON, of app, see New:
+// userid= for a pilot ID, username= for a name. CONFIRMED: json=1 for
+// JSON rather than XML, and userid=. UNCONFIRMED: username=, which
+// SimBrief's documentation names. client= names the app, as SimBrief's
+// documentation asks of each request.
+func fetchURL(base string, u User, app string) string {
 	query := url.Values{}
 	query.Set("json", "1")
+	query.Set("client", app)
 
 	if u.id {
 		query.Set("userid", u.value)

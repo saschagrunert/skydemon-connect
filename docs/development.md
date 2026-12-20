@@ -142,8 +142,8 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/simbrief`: imports the latest SimBrief plan as a SkyDemon
   route.
 - `internal/simbriefimport`: the app's SimBrief import, for the tray and
-  the EFB app, and the watch that imports a new plan by itself; the app
-  hands it its folders and notices.
+  the EFB app, and the watch that runs Check SimBrief now, importing a
+  new plan only; the app hands it its folders and notices.
 - `internal/simconnect`: reads the aircraft and traffic from
   `SimConnect.dll`, without cgo, and the sim's airports, waypoints, VORs
   and NDBs.
@@ -736,8 +736,8 @@ run can upload or replace the run's artifacts. Each job of the release
 gives the SHA-256 of what it made as an output, which no other job can
 set, and the jobs after it check the artifacts against it, up to the
 files published. The `run-exe` job extracts the zip on Windows and starts
-its exe with `-console -demo -quiet -no-simbrief-auto -udp 127.0.0.1:<port>`,
-then in the tray with `-demo -no-simbrief-auto -udp 127.0.0.1:<port>`,
+its exe with `-console -demo -quiet -udp 127.0.0.1:<port>`,
+then in the tray with `-demo -udp 127.0.0.1:<port>`,
 which must each send `XGPS` to that port, the tray's without a panic in
 its log nor a crash log kept (`TestRealExe`), as `ci`'s `make-windows`
 job does with the exe it builds; `make verify-version` checks that the exe's

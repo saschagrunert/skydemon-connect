@@ -609,7 +609,7 @@ func TestRunTraySessionEndTwice(t *testing.T) {
 
 			dir := t.TempDir()
 			exe := filepath.Join(dir, "SkyDemonConnect.exe")
-			c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String())
+			c := flags(t, "-udp", conn.LocalAddr().String())
 			ends := make(chan func(), 1)
 
 			var updates *appupdate.Updates

@@ -120,7 +120,7 @@ your version.
 [**File on VATSIM…**](flight-plans.md#filing-on-vatsim),
 [**Plan in SimBrief…**](simbrief.md#planning-in-simbrief),
 [**Import latest SimBrief plan**](simbrief.md#importing-from-simbrief),
-[**Check SimBrief now**](simbrief.md#new-plans-by-themselves) and
+[**Check SimBrief now**](simbrief.md#new-plans) and
 [**Save route for MSFS**](flight-plans.md#flight-plans-for-msfs) are about
 routes; [**Settings…**](#settings) opens the settings window, which also
 holds [**Start with MSFS**](#start-with-msfs),
@@ -158,26 +158,20 @@ SimBrief user set up in **Settings…**, is a box too. Where your latest
 plan is the one it imported before, which you changed in SkyDemon since,
 a box asks whether to replace it, **No** the default; a newer plan
 replaces your changed route, kept as a copy, see
-[New plans by themselves](simbrief.md#new-plans-by-themselves). When the
+[New plans](simbrief.md#new-plans). When the
 EFB app's [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft)
 saved an aircraft, its page says so; as MSFS runs then, no balloon
 follows.
-**Check SimBrief now** looks for a new plan of yours at once, as
-SkyDemonConnect does by itself, see
-[New plans by themselves](simbrief.md#new-plans-by-themselves), and
-imports it by the same rules; a balloon says what it found, e.g.
+**Check SimBrief now** looks for a new plan of yours at once, and
+imports it only if new, see [New plans](simbrief.md#new-plans):
+SkyDemonConnect asks SimBrief only when you click or tap, never by
+itself, as SimBrief asks of apps. A balloon says what it found, e.g.
 `No new SimBrief plan: your latest, EDDK-EDLN, made 3 hours ago, was looked at before.`,
 or that it waits for the end of the flight, or that
 `SimBrief.flightplan` keeps your changes, and a plan imported has its
-usual balloon: each an answer to the click, also while MSFS runs. Of
-its own looks, SkyDemonConnect tells only a plan imported, one it
-couldn't import, one made from your SkyDemon route that it left in
-SimBrief, and why it imports none, e.g. SimBrief refusing your SimBrief
-user, see [New plans by themselves](simbrief.md#new-plans-by-themselves).
-With **Import new SimBrief plans** off in **Settings…**, it imports your
-latest plan as **Import latest SimBrief plan** does, told the same way,
-in a balloon or a box, but it doesn't ask: a `SimBrief.flightplan` you
-changed is kept.
+usual balloon: each an answer to the click, also while MSFS runs. A
+plan that waited for the end of the flight has its balloon, or, while
+MSFS runs, the EFB app's notification, once imported.
 
 ### Balloons and notices
 
@@ -881,11 +875,6 @@ once, for every start, also MSFS's, in groups:
   fetches the plan of, and the EFB app's
   [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft) the
   aircraft's equipment of, and applies at once.
-- **Import new SimBrief plans** has SkyDemonConnect import a plan you
-  generate in SimBrief by itself, see
-  [New plans by themselves](simbrief.md#new-plans-by-themselves), and
-  turns it off and on at once; on by default, it does so only with a
-  SimBrief user set.
 - **openAIP key** sets the API key for
   [names from openAIP](names.md#names-from-openaip), which asks openAIP
   for the airports, navaids and reporting points of the route's
@@ -916,7 +905,7 @@ The settings are in `%LOCALAPPDATA%\SkyDemonConnect\settings.txt`, of
 64 KB at most, one option a line as on the command line but without the
 dash, e.g. `udp=127.0.0.1,192.168.1.23` or `no-traffic=true`, for any
 option that **Start with MSFS** saves: `-udp`, `-com`, `-baud`,
-`-no-xatt`, `-no-traffic`, `-no-gdl90`, `-no-route`, `-no-simbrief-auto`,
+`-no-xatt`, `-no-traffic`, `-no-gdl90`, `-no-route`,
 `-routes`, `-name` and `-updates`, in any case, e.g. `UDP=auto`. Lines
 starting with `#` are comments. A line that is wrong, e.g. `baud=9600`
 without `com`, is left out, and the log says why (`settings:`). A file none of whose lines reads, and
@@ -981,7 +970,7 @@ ticking moves them into the settings.
 | `-no-traffic`       | off      | don't send the aircraft around yours                                                                                             |
 | `-no-gdl90`         | off      | don't send [GDL90](#gdl90) to port 4000                                                                                          |
 | `-no-route`         | off      | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
-| `-no-simbrief-auto` | off      | don't [import new SimBrief plans](simbrief.md#new-plans-by-themselves) by themselves                                             |
+| `-no-simbrief-auto` | off      | no longer used: accepted for the start entries of earlier versions, and does nothing                                             |
 | `-routes`           |          | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
 | `-name`             | MSFS     | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |
 | `-updates`          | releases | what SkyDemonConnect [updates itself](#updates) to: `releases`, `unstable` or `off`                                              |

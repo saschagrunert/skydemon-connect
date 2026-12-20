@@ -161,7 +161,6 @@ func (w *settingsWindow) fileChanges(f *win.Form, seen *opened) []fileChange {
 		{labelGDL90, w.gdl90Change},
 		{labelRoutes, w.routesChange},
 		{labelFolder, w.folderChange},
-		{labelAuto, w.autoChange},
 		{labelChannel, w.channelChange},
 	} {
 		if !w.changed(f, seen, c.label) {
@@ -272,13 +271,6 @@ func (w *settingsWindow) folderChange(field *win.FormField, seen *opened) fileCh
 	}
 }
 
-// autoChange turns the import of new SimBrief plans on or off, at once
-// while the app looks for them.
-func (w *settingsWindow) autoChange(field *win.FormField, _ *opened) fileChange {
-	return switchChange(field, optNoSimBriefAuto, "importing new SimBrief plans",
-		w.s.useAutoImport)
-}
-
 // channelChange sets the updates' channel, and checks it at once.
 func (w *settingsWindow) channelChange(field *win.FormField, _ *opened) fileChange {
 	channel := update.Channels()[field.Chosen]
@@ -338,8 +330,8 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 	done.add(what, live)
 }
 
-// applySimBrief saves the SimBrief user, into done, and tells the import
-// of new plans, which looks for the new user's latest soon.
+// applySimBrief saves the SimBrief user, into done, and tells the
+// import, whose next Check SimBrief now looks for the new user's latest.
 func (s *liveSettings) applySimBrief(user string, done *applied) {
 	err := s.saveFile(simbriefimport.UserFile, user)
 

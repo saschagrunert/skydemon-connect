@@ -43,8 +43,9 @@ brings:
   [filled in with the route](docs/simbrief.md#planning-in-simbrief), for
   your own SimBrief account, and
   [imports your latest SimBrief plan](docs/simbrief.md#importing-from-simbrief)
-  as a SkyDemon route, with its alternate, also by itself whenever you
-  generate a new one (not plans made from a route it sent).
+  as a SkyDemon route, with its alternate, with **Import latest SimBrief
+  plan**, or a [new one](docs/simbrief.md#new-plans) with **Check
+  SimBrief now** (not plans made from a route it sent).
 - **MSFS's World Map:** it saves the route
   [as a flight plan for MSFS](docs/flight-plans.md#flight-plans-for-msfs), to
   load in the World Map, for aircraft whose avionics take the sim's
@@ -293,14 +294,12 @@ accounts. It sends only this, for the features you use:
   [GeoNames](https://www.geonames.org), to download its lists of those
   countries.
 - With **Import latest SimBrief plan**, in the tray menu or the EFB app,
-  and with the EFB app's **Create SkyDemon aircraft** once a SimBrief
-  user is set up, your SimBrief username or pilot ID, to
-  [SimBrief](https://www.simbrief.com); with a SimBrief user set up, also
-  by itself, when
-  [New plans by themselves](docs/simbrief.md#new-plans-by-themselves)
-  says, unless **Import new SimBrief plans** is off, and with **Check
-  SimBrief now** in the tray menu, which imports new plans, or your
-  latest plan while that setting is off.
+  with **Check SimBrief now** in the tray menu, which imports a new
+  plan, see [New plans](docs/simbrief.md#new-plans), and with the EFB
+  app's **Create SkyDemon aircraft** once a SimBrief user is set up,
+  your SimBrief username or pilot ID, to
+  [SimBrief](https://www.simbrief.com), with SkyDemonConnect's name and
+  version; never by itself.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked;
   SimBrief's also with the aircraft's registration or your SimBrief

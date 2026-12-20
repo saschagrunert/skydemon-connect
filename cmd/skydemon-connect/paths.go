@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 )
@@ -38,3 +39,12 @@ func pluginTokenCopy() string {
 // userAgent is what the app tells the servers it asks, e.g.
 // "SkyDemonConnect/v1.2.0".
 func userAgent() string { return "SkyDemonConnect/" + version }
+
+// simbriefApp is how the app names itself to SimBrief, in each request's
+// client=, as SimBrief asks, see simbriefAppOf.
+func simbriefApp() string { return simbriefAppOf(version) }
+
+// simbriefAppOf is the app's name and v, its version, without the v of a
+// release's tag, as SimBrief's example has it, e.g.
+// "SkyDemonConnect-1.2.0" of "v1.2.0".
+func simbriefAppOf(v string) string { return appName + "-" + strings.TrimPrefix(v, "v") }

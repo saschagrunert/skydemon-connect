@@ -35,9 +35,10 @@ const (
 		"alternate's route is handed out as any route of several, after landing at the " +
 		"destination."
 	// keptText is of the plan, see simbrief.Plan.Name, and the file's
-	// name, which the pilot changed since, see Import.keep.
+	// name, which the pilot changed since: Check SimBrief now keeps it, see
+	// Import.autoSave.
 	keptText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
-		"SkyDemon since: yours is kept. A newer plan from SimBrief replaces it."
+		"SkyDemon since: yours is kept. A newer plan you import replaces it."
 	// askText asks whether to replace the file, of the plan and the
 	// file's name, which the pilot changed since, see Import.keepOrAsk.
 	askText = "SimBrief's plan %s is already imported as %s, and you changed it in " +

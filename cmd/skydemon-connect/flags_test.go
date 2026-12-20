@@ -376,6 +376,25 @@ func TestPassOn(t *testing.T) {
 	}
 }
 
+// -no-simbrief-auto of earlier versions, e.g. from their exe.xml entry,
+// still starts, but does nothing: it is neither passed on nor saved as a
+// setting.
+func TestNoSimBriefAutoTaken(t *testing.T) {
+	t.Parallel()
+
+	if c := flags(t, "-no-simbrief-auto", "-udp", "127.0.0.1"); c.passOn == nil ||
+		slices.ContainsFunc(c.passOn, func(o string) bool {
+			return strings.Contains(o, "simbrief")
+		}) {
+		t.Errorf("passOn %q", c.passOn)
+	}
+
+	got, dropped, err := entryOptions("-auto -no-simbrief-auto")
+	if len(got) != 0 || dropped != nil || err != nil {
+		t.Errorf("entry: %+v, dropped %q, %v", got, dropped, err)
+	}
+}
+
 // A value too large for an option names its limits; one without limits
 // of its own, as an option added later may be, says so in general.
 func TestOutOfRange(t *testing.T) {

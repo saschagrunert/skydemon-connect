@@ -33,21 +33,20 @@ release, so please check with the latest one.
   flight plan form or SimBrief's dispatch page when asked, see
   [The route server](#the-route-server).
 - When you click **Import latest SimBrief plan** or **Check SimBrief
-  now**, or tap Import latest SimBrief plan in the EFB app, and, with a
-  SimBrief user set up, by itself, when
-  [New plans by themselves](docs/simbrief.md#new-plans-by-themselves)
-  says, with MSFS running or not, to import a new plan unless
-  **Import new SimBrief plans** is off, it
+  now**, or tap Import latest SimBrief plan in the EFB app, and only
+  then, see [New plans](docs/simbrief.md#new-plans), it
   sends your SimBrief username or pilot ID, from
-  `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), gets your latest
-  plan back and saves it in SkyDemon's Routes folder as
+  `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), with
+  SkyDemonConnect's version as the user agent and its name and version
+  as `client=`, e.g. `SkyDemonConnect-1.2.0`, as SimBrief asks, gets
+  your latest plan back and saves it in SkyDemon's Routes folder as
   `SimBrief.flightplan`, replacing that file, and notes the files it
   wrote in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and
-  the plan's airframe, its registration, Internal ID and types, with a
-  hash of your SimBrief user, in `simbrief-airframes.json` there, for
-  Plan in SimBrief. The hash only tells users apart: an Internal ID
-  starts with your SimBrief pilot ID, which the file so holds in
-  clear. Any MSFS
+  the plan's airframe, its registration, Internal ID and types, and
+  whether it is in pounds or kg, with a hash of your SimBrief user, in
+  `simbrief-airframes.json` there, for Plan in SimBrief. The hash only
+  tells users apart: an Internal ID starts with your SimBrief pilot ID,
+  which the file so holds in clear. Any MSFS
   package can ask as the EFB app does: one import runs at a time, the
   tray's or the EFB app's, one is asked for every 5 seconds and 20 an
   hour at most, and its answer, the tray's text, names no folder by a
@@ -312,7 +311,7 @@ headers the plugins read and its body. See
   restart; it can ask for an import and answer its question, so that
   SimBrief's plan replaces your changed route, which is kept as a copy
   first, see
-  [New plans by themselves](docs/simbrief.md#new-plans-by-themselves).
+  [New plans](docs/simbrief.md#new-plans).
   It can also read SkyDemonConnect's notices for the EFB app, whose
   texts name no folder of yours by a full path, and tell it that the EFB
   app showed them, by their IDs, so that the EFB app doesn't: a number

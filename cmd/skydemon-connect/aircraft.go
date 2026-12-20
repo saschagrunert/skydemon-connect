@@ -53,7 +53,7 @@ func newAircraftMaker(routes string, saved *savedFile, l *log.Logger) *aircraftM
 		log:      l,
 		appDir:   appDir(),
 		skydemon: flightplan.AircraftFolder(routes),
-		latest:   simbrief.New(userAgent()).LatestAirframe,
+		latest:   simbrief.New(userAgent(), simbriefApp()).LatestAirframe,
 		docs:     documentsDir,
 		saved:    saved,
 	}

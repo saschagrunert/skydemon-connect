@@ -676,48 +676,30 @@ func TestSettingsGDL90NextStart(t *testing.T) {
 	}
 }
 
-// Import new SimBrief plans is on at first, and turns the watch off and on
-// at once, saved as no-simbrief-auto; without the watch, from the next
-// start; greyed out with -no-simbrief-auto given.
-func TestSettingsAutoImport(t *testing.T) {
+// no-simbrief-auto, the setting of new SimBrief plans imported by
+// themselves, which SkyDemonConnect no longer does, is left out of a
+// settings file that still has it, without an error: the others apply.
+func TestSettingsNoSimBriefAutoIgnored(t *testing.T) {
 	t.Parallel()
 
-	s := newTestSettings(t)
+	dir := t.TempDir()
 
-	var turned []bool
-
-	s.useAutoImport = func(on bool) { turned = append(turned, on) }
-
-	if !s.field(t, labelAuto).Checked {
-		t.Error("off at first")
+	err := os.WriteFile(filepath.Join(dir, settingsfile.Name),
+		[]byte("no-simbrief-auto=true\nudp=192.168.1.23\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if msg := s.set(t, map[string]string{labelAuto: "false"}); msg !=
-		"Saved: importing new SimBrief plans off." {
-		t.Errorf("off: %q", msg)
+	values, _, err := readSettings(dir)
+	if _, kept := values["no-simbrief-auto"]; err != nil || kept {
+		t.Errorf("read %v, %v", values, err)
 	}
 
-	if s.field(t, labelAuto).Checked ||
-		!strings.Contains(s.file(t, settingsfile.Name), "no-simbrief-auto=true") {
-		t.Errorf("still on, file %q", s.file(t, settingsfile.Name))
-	}
-
-	s.set(t, map[string]string{labelAuto: "true"})
-
-	if !slices.Equal(turned, []bool{false, true}) ||
-		strings.Contains(s.file(t, settingsfile.Name), "no-simbrief-auto") {
-		t.Errorf("turned %v, file %q", turned, s.file(t, settingsfile.Name))
-	}
-
-	s.useAutoImport = nil
-	if msg := s.set(t, map[string]string{labelAuto: "false"}); msg !=
-		later("importing new SimBrief plans off") {
-		t.Errorf("without the watch: %q", msg)
-	}
-
-	if got := newTestSettings(t, "-no-simbrief-auto").field(t, labelAuto); got.Checked ||
-		got.Off != "-no-simbrief-auto given at start" {
-		t.Errorf("given: %+v", got)
+	c := configure(flags(t), dir)
+	if want := []string{
+		"settings.txt line 1: no setting, left out", "using udp=192.168.1.23",
+	}; c.udp != "192.168.1.23" || !slices.Equal(c.notes, want) {
+		t.Errorf("udp %q, notes %q, want %q", c.udp, c.notes, want)
 	}
 }
 
@@ -2156,7 +2138,7 @@ func TestStartFeedSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c := configure(flags(t, "-demo", "-no-simbrief-auto"), dir)
+	c := configure(flags(t, "-demo"), dir)
 	// No GDL90 to port 4000, which the settings' parse turned on again.
 	c.noGDL90 = true
 

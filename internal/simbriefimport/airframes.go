@@ -12,7 +12,8 @@ import (
 
 // AirframesFile is the file in appDir that keeps the pilot's SimBrief
 // airframes by registration and model, as their latest SimBrief plans
-// had them, for Plan in SimBrief, see Airframes.
+// had them, and the units of the latest plan, for Plan in SimBrief, see
+// Airframes.
 const AirframesFile = "simbrief-airframes.json"
 
 // maxAirframes is how many airframes are kept, those seen last.
@@ -99,9 +100,27 @@ func sameModels(these, those []string) bool {
 const maxUserKey = 32
 
 // airframesRecord is what AirframesFile holds: the airframes, oldest
-// first.
+// first, and the units of the latest plan fetched, nil for none known.
 type airframesRecord struct {
 	Airframes []knownAirframe `json:"airframes"`
+	Units     *knownUnits     `json:"units,omitempty"`
+}
+
+// knownUnits are whether the latest SimBrief plan fetched gives its
+// weights in pounds, and the key of the SimBrief user whose plan it was,
+// see simbrief.User.Key: so that Plan in SimBrief sends the pilot's
+// units also after a restart, before a plan was fetched, see
+// Airframes.Pounds. Without it, SimBrief's dispatch page would get kg,
+// which sets the units of the plan made there, and so of every one
+// after it.
+type knownUnits struct {
+	User   string `json:"user"`
+	Pounds bool   `json:"pounds"`
+}
+
+// valid reports whether u is of a user, see knownAirframe.valid.
+func (u *knownUnits) valid() bool {
+	return u != nil && u.User != "" && len(u.User) <= maxUserKey
 }
 
 // about is AirframesFile's name and the log's texts of it.
@@ -118,7 +137,8 @@ func (airframesRecord) about() recordAbout {
 
 // merged is file, AirframesFile's record, read, with those noted
 // before, noted, as the newest: of the file's, those valid, see
-// knownAirframe.valid, maxAirframes at most.
+// knownAirframe.valid, maxAirframes at most; the units noted, else the
+// file's, if valid.
 func (file airframesRecord) merged(noted airframesRecord) airframesRecord {
 	kept := slices.DeleteFunc(slices.Clone(file.Airframes),
 		func(k knownAirframe) bool { return !k.valid() })
@@ -128,7 +148,12 @@ func (file airframesRecord) merged(noted airframesRecord) airframesRecord {
 		kept = added(kept, k)
 	}
 
-	return airframesRecord{Airframes: kept}
+	units := noted.Units
+	if units == nil && file.Units.valid() {
+		units = file.Units
+	}
+
+	return airframesRecord{Airframes: kept, Units: units}
 }
 
 // Airframes keeps the pilot's SimBrief airframes by registration and
@@ -165,14 +190,16 @@ func plainRegistration(r string) string {
 // Note keeps the airframe of plan, of u, the pilot's latest SimBrief
 // plan as fetched, as the newest: its Internal ID, SimBrief's type of
 // it, see simbrief.Plan.AirframeType, and the plan's ICAO type, which
-// replace those kept of its registration and model, see replaces. A
-// plan without a registration, or with neither an ID nor SimBrief's
-// type, is left alone; one the same as kept, and the newest, isn't
-// written again, once written.
+// replace those kept of its registration and model, see replaces; and
+// its units, see Pounds. A plan without a registration, or with neither
+// an ID nor SimBrief's type, keeps its units only; what is the same as
+// kept, and the newest, isn't written again, once written.
 func (a *Airframes) Note(plan *simbrief.Plan, u simbrief.User) {
 	if plan == nil || a.dir == "" {
 		return
 	}
+
+	units := &knownUnits{User: u.Key(), Pounds: plan.Pounds}
 
 	known := knownAirframe{
 		Registration: plainRegistration(plan.Registration),
@@ -189,19 +216,43 @@ func (a *Airframes) Note(plan *simbrief.Plan, u simbrief.User) {
 		known.ICAO = ""
 	}
 
-	if !known.valid() {
-		return
-	}
-
 	a.file.change(a.dir, a.log, func(r *airframesRecord) bool {
-		if n := len(r.Airframes); n > 0 && r.Airframes[n-1] == known {
-			return false
+		changed := keepUnits(r, units)
+
+		if n := len(r.Airframes); !known.valid() || n > 0 && r.Airframes[n-1] == known {
+			return changed
 		}
 
 		r.Airframes = added(r.Airframes, known)
 
 		return true
 	})
+}
+
+// keepUnits keeps units, if valid, in r as the latest plan's, and
+// reports whether they changed.
+func keepUnits(r *airframesRecord, units *knownUnits) bool {
+	if !units.valid() || r.Units != nil && *r.Units == *units {
+		return false
+	}
+
+	r.Units = units
+
+	return true
+}
+
+// Pounds reports whether the latest SimBrief plan noted, see Note, gives
+// its weights in pounds, also of an earlier start: only of u, the
+// SimBrief user set up, not of another user's plan; false without one
+// known.
+func (a *Airframes) Pounds(u simbrief.User) bool {
+	if a.dir == "" {
+		return false
+	}
+
+	units := a.file.get(a.dir, a.log).Units
+
+	return units != nil && units.User == u.Key() && units.Pounds
 }
 
 // Of are the airframes of u, the SimBrief user set up, kept for
