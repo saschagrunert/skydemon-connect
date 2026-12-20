@@ -255,7 +255,8 @@ copy's icon is in the tray, or it runs in a console window.
 The MFD (on the G3000 the GTC, on the G3X Touch its display) shows most
 texts after `SkyDemonConnect: `, with the route's name, e.g. `EDDP-EDAC`;
 the EFB app shows its own on its page. Each text below is followed by
-what to do.
+what to do. A distance below 10 NM has a tenth, e.g. `starts 5.4 NM away`,
+and one just over 5 NM never reads `5.0`.
 
 - `EDDP-EDAC loaded`
 
@@ -438,25 +439,16 @@ what to do.
   stays, unread; with `it set nothing, so it tries again`, it sets up
   again in that flight.
 
-- `No route for this flight: EDDP-EDAC starts 42 NM away`
+- `No route for this flight: EDDP-EDAC starts 42 NM away` (EFB:
+  `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`);
+  after a takeoff from two minutes or more on blocks with the engine
+  running, `No route for this flight: EDDP-EDAC, 42 NM from takeoff`
+  (EFB: `No route for this flight: your newest, EDDP-EDAC, 42 NM from takeoff`)
 
-  The newest route, saved before the flight, starts elsewhere as the
-  flight starts on the ground: it isn't loaded, and the cockpit set-up
-  sets up the airport where the aircraft stands; save the route again in
-  SkyDemon, even unchanged, to load it, see
+  Save the route again in SkyDemon, even unchanged, or tap **Send to
+  avionics** where there is one, see
   [A flight without a route](efb.md#a-flight-without-a-route).
-
-- `No route for this flight: EDDP-EDAC, 42 NM from takeoff` (EFB:
-  `No route for this flight: your newest, EDDP-EDAC, 42 NM from takeoff`)
-
-  The aircraft took off after two minutes or more on blocks with the
-  engine running, a new flight, and the newest route starts that far
-  from where it took off from the stand, e.g. the route just flown, also
-  when decided only later, after a touch and go since. Nothing is set up
-  then, as it is in the air, and that route's destination isn't preset;
-  the EFB app's notification to tap **Send to avionics** for it is taken
-  back. Save the route again in SkyDemon, even unchanged, to load it, see
-  [In a turnaround](efb.md#in-a-turnaround).
+  [Why](rules.md#which-route-counts)
 
 - `EDDP-EDAC not loaded: saved before flight, 42 NM away`, then
   `Save EDDP-EDAC again in SkyDemon to load it`
@@ -511,10 +503,8 @@ what to do.
 - `SkyDemon's routes are still being read`
 
   SkyDemonConnect still reads SkyDemon's routes, e.g. a file OneDrive
-  still downloads: wait. Nothing of
-  [a flight without a route](efb.md#a-flight-without-a-route) is decided
-  meanwhile, nor while SkyDemonConnect can't read the routes, e.g. as the
-  Routes folder isn't found.
+  still downloads: wait. Which route counts for the flight is decided
+  after it. [Why](rules.md#which-route-counts)
 
 - `SkyDemon routes are off: tick them in Settings and restart`
 
@@ -588,48 +578,32 @@ what to do.
   (EFB)
 
   The aircraft took off after two minutes or more on blocks with the
-  engine running, a new flight, where the newest route starts, but no
-  route plugin loads the routes and that route was never sent, e.g. one
-  that waited for its start: tap **Send to avionics**, or keep the
-  flight plan, see [In a turnaround](efb.md#in-a-turnaround).
-
-- `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`
-  (EFB)
-
-  The newest route, saved before the flight, starts elsewhere as the
-  flight starts on the ground: the pilot log, the fuel and payload and the
-  weather go without it, and the cockpit set-up sets up the airport where
-  the aircraft stands; tap **Send to avionics**, or save the route again
-  in SkyDemon, to fly it, see
-  [A flight without a route](efb.md#a-flight-without-a-route).
+  engine running, where the newest route starts, which was never sent:
+  tap **Send to avionics**, or keep the flight plan.
+  [Why](rules.md#which-route-counts)
 
 - `No route for this flight: your newest, EDDP-EDAC, starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it`
   (EFB)
 
-  A route plugin loads the routes, and the newest route, saved before
-  the flight, started elsewhere as the flight started: it isn't loaded,
-  also once the aircraft has flown to its start since. A
-  [turnaround](cockpit-setup.md#a-turnaround) there, on blocks with every
-  engine stopped, loads it as at a flight's start, and so does a save of
-  the route in SkyDemon, even unchanged, see
-  [A flight without a route](efb.md#a-flight-without-a-route).
+  A route plugin loads the routes, the newest route, saved before the
+  flight, started elsewhere as the flight started, and the aircraft has
+  flown to its start since: shut down there, on blocks with every
+  engine stopped, or save the route again in SkyDemon, even unchanged,
+  and it loads.
+  [Why](rules.md#which-route-counts)
 
 - `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg` (EFB)
 
-  No route counts for the flight: the fuel and payload line shows what the
-  aircraft holds, without SkyDemon's plan, see
-  [A flight without a route](efb.md#a-flight-without-a-route).
+  Nothing: no route counts for the flight, so the line shows what the
+  aircraft holds, without SkyDemon's plan.
+  [Why](rules.md#which-route-counts)
 
 - `EDDS (no route)`, `EDDS → EDMA (no route)`,
   `EDDS → no airport (no route)` (EFB, the pilot log)
 
-  No route counts for the flight: the flight is named by the airport where
-  the aircraft stood and the one it landed at, `no airport` for none
-  within 5 NM. After a move on the ground, and in a turnaround after a
-  flight without a route, it is named anew at once; in a turnaround after
-  a route flown, from the next takeoff on, as the route flown stays shown
-  until then. See
-  [A flight without a route](efb.md#a-flight-without-a-route).
+  Nothing: no route counts for the flight, so it is named by its
+  airports, `no airport` for none within 5 NM.
+  [Why](rules.md#which-route-counts)
 
 - `Not sent: it starts 42 NM away` (EFB)
 

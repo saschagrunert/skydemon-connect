@@ -222,7 +222,8 @@ it reads them only when it starts: at a stop, only import the plan, see
 
 The alternate of a [SimBrief plan](simbrief.md#importing-from-simbrief), its second
 route as imported, is never handed out this way, also once the file is
-saved in SkyDemon, until its start or end is moved more than 1 NM.
+saved in SkyDemon, see
+[the exact rules](rules.md#routes-with-several-landings).
 
 The tray menu says which it hands out, e.g.
 `Route: EDDP-EDAC (route 2 of 3)`, the EFB app below the route's name,
@@ -230,109 +231,7 @@ e.g. `Route 2 of 3`, and the log
 (`route: route 2 of 3 of Plan.flightplan, as the aircraft is on the
 ground at its start`).
 
-<details>
-<summary>Which route it hands out, in detail</summary>
-
-It tells which by where the aircraft is in MSFS:
-
-- At first, it is the first route, unless the aircraft is on the ground
-  at another's start, as below. Restarted in flight, e.g. after it
-  crashed, it hands out the route the avionics or the EFB app hold
-  (`route: route 2 of 3 of Plan.flightplan, as the G1000 holds it, started in flight`),
-  also where you save the file again right after. Restarted on the ground
-  where the route they hold starts, it hands out that one, also where an
-  earlier route starts there too, e.g. a flight from A after circuits at
-  A (`route: route 2 of 2 of Plan.flightplan, as the G1000 holds it, at its start`),
-  even where the EFB app or other avionics ask first, holding no route
-  or the first one. Restarted on the ground where the route they hold
-  ends, e.g. back at A on the second route of a plan from A to B, back
-  to A and on to C, it hands out that one first
-  (`route: route 2 of 3 of Plan.flightplan, as the G1000 holds it, at its end`),
-  and then the next route after it that starts there, as below, not the
-  first again. After a restart no route counts as flown, though. So the
-  avionics ask before they load that next route over a flight plan you
-  changed in flight, also with a procedure alone. Where no route after
-  the one they hold starts there, it hands out the first route that
-  starts there: back at A after a round trip of two routes, the first
-  again, which the avionics load over the one flown. Where none starts
-  there, the route they hold stays. And where the route they hold starts
-  there too, e.g. a circuit or a hop of less than 5 NM, it stays until
-  flown again: the next one doesn't come by itself, so save the plan
-  again in SkyDemon without it. On the ground, what they hold counts
-  only where the plan's first route starts there, or no route does.
-  Where a later route starts there and the first doesn't, it hands out
-  the first of those at once, as below: back at B on the third route of
-  a plan from A to B, on to C, back to B and on to D, the second again.
-- When you save the file again in SkyDemon, the route handed out before
-  stays, as without the save, while the aircraft is:
-  - in flight, also with MSFS paused in its menu;
-  - on the ground at that route's start, e.g. a flight from A after
-    circuits at A, changed there;
-  - at that route's end once flown, e.g. back at A after a round trip.
-
-  SkyDemonConnect finds that route in the new file by its start and
-  points, else by its start and destination, else by its start alone,
-  also when routes before it were added or removed. In any other case
-  the file starts over as at first, by the aircraft's last position,
-  also while paused. A failed read of the file, e.g. while SkyDemon
-  saves it, changes nothing.
-
-- [At a route's start](#at-the-routes-start):
-  - the route handed out stays at its own start until it has been flown:
-    while you taxi out, or in a flight started again there;
-  - otherwise it is the next route after it that starts there: landed at
-    B, the route from B. So a round trip goes on to its second route at
-    B, and circuits from A back to A go on to a route from A after them.
-
-    Once the route handed out has been flown, this happens only after the
-    aircraft has stayed on the ground there below 30 kt for 20 seconds
-    without a break, as it does taxiing off the runway. After a touch and
-    go, a bounced landing or a go-around after touching down, the route
-    flown stays, everywhere. The same goes for a stop and go below
-    30 kt shorter than 20 seconds; most take longer, and count as a
-    stop.
-
-    The 20 seconds are the sim's: they run slower at a slower simulation
-    rate. They don't run while MSFS says it is paused, also in the active
-    pause, as long as the aircraft doesn't move, for up to 10 minutes of
-    a pause. MSFS 2024's Esc menu ends no flight, see
-    [MSFS's menus and pause](reference.md#msfs-menus-and-pause);
-
-  - otherwise, once flown, the route stays: landed back at A at the end of
-    a round trip, the first route isn't handed out again while you taxi
-    in;
-  - otherwise it is the first route that starts there, e.g. for a new
-    flight started at an earlier route's start.
-- In flight, elsewhere, and without a flight, e.g. in MSFS's menus, the
-  route stays. A flight started anew in MSFS, after its main menu or
-  loading, counts as not flown yet; one resumed from the pause menu
-  doesn't.
-
-To the G1000, the G3000 and the G3X Touch the next route is a new one: on
-the ground at its start they load it by themselves, as any route, also
-over the route just flown, with what you did to it in flight: a
-departure, arrival or approach added or changed, also its runway or
-vectors to final, a leg activated, a Direct-To (on the G3X Touch only
-to a point of the flight plan: one elsewhere replaces its flight plan),
-a hold at one of its points, and the legs the G1000 changes with them,
-e.g. the destination it adds before an approach loaded in flight, or
-the route's first or last point a procedure starts or ends at: that
-flight is over. Any other change to that flight plan, e.g. a waypoint or
-an airway added or removed, another destination, the plan inverted, or a
-flight plan you already entered for the next flight, makes them ask, as
-for a first route. A plan for MSFS is named so, e.g.
-`Plan (route 2 of 3).pln`. To start over, save the file again in
-SkyDemon on the ground away from the route handed out, its start and,
-once flown, its end, or start a new flight in MSFS at the first route's
-start: that hands out the first route, unless the route handed out
-starts there too, which stays, or, at another route's start, that one,
-as above; a new flight elsewhere keeps the route handed out.
-
-A route SkyDemon saved that can't be read, e.g. one without points yet,
-is left out, and the log says so; the others are still handed out, by
-their numbers in the file.
-
-</details>
+The exact rules: [Routes with several landings](rules.md#routes-with-several-landings).
 
 ## Altitudes
 

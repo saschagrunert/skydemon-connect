@@ -57,7 +57,8 @@ every aircraft. Its page puts first what you need now:
   comes further down, to file again. This starts once one of these
   happened in this flight, and lasts until the flight ends:
   - the app sent a route, by itself or with a tap;
-  - the cockpit was set up, by the app or the route plugin;
+  - the cockpit was set up for a route, by the app or the route plugin,
+    not for the airport alone without a route;
   - the aircraft moved off blocks or has flown.
 - **Tools**, at the page's end, closed: the
   [cockpit set-up's](cockpit-setup.md#the-switch) switch,
@@ -463,35 +464,25 @@ nothing waits to replace your route.
 
 ## A flight without a route
 
-As a flight starts on the ground, the newest route counts for it only
-if it starts where the aircraft stands, within 5 NM of its first point,
-as [at the route's start](routes.md#at-the-routes-start). A route saved
-before the flight that starts elsewhere, e.g. the last flight's from
-another airport, is no route for this flight, however old or new it is:
+A route you saved before the flight counts for it only if the flight
+starts at the route's start, on the ground within 5 NM of its first
+point, or if the flight starts in the air. One saved during the flight
+counts. So a route saved before the flight that starts elsewhere, e.g.
+yesterday's from another airport, is no route for this flight, and the status line
+says so, e.g.
+`No route for this flight: your newest, EDDS-EDDP, starts 120 NM away`.
 
-- The status line says so, e.g.
-  `No route for this flight: your newest, EDDS-EDDP, starts 120 NM away`,
-  with **Send to avionics** below it, which sends it all the same.
-  Below 10 NM the distance has a tenth, e.g. `starts 5.4 NM away`.
-- The pilot log doesn't show that route. It names the flight by its
-  airports instead: where the aircraft stood, the nearest airport MSFS
-  has within 5 NM, e.g. `EDDS (no route)`, and, once landed, the
-  nearest airport within 5 NM of the touchdown, e.g.
-  `EDDS → EDMA (no route)`. Where there is none, it says `no airport`,
-  e.g. `EDDS → no airport (no route)`. It notes the
-  [block times](#the-block-times) only. A flight without any route
-  saved is named the same way.
-- The fuel and payload show what the aircraft holds, in US gallons,
-  without SkyDemon's plan, e.g.
-  `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg`, the mass in red
-  above the maximum. There is no **Load fuel and payload**, and no
-  check [before takeoff](#before-takeoff).
-- METARs are handed over only for the airports near the aircraft, see
-  [Weather](reference.md#weather), and the
-  [arrival presets](cockpit-setup.md#arrival-presets) preset nothing.
-- The cockpit set-up sets up the airport where the aircraft stands, its
-  QNH and COM radios alone, see
-  [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
+Then nothing is loaded, sent or set up for that route. The cockpit
+set-up sets up the airport you stand at instead, the pilot log is named
+after the airports, e.g. `EDDS → EDMA (no route)`, and the fuel and
+payload show what the aircraft holds.
+
+To use the route anyway, save it again in SkyDemon, even unchanged, or
+tap **Send to avionics**, which isn't there where the G1000, the G3000
+or the G3X Touch loads the routes. Before the first takeoff, getting to
+its start on the ground does it too, but not with those after MSFS moved
+the aircraft. After you land and shut down, it is decided again for the
+next flight: the newest route counts if it starts at your stand.
 
 <img src="images/efb/no-route-936.png" width="420"
 alt="The EFB app on the tablet, 936 px wide, at EDDK before the flight:
@@ -502,97 +493,9 @@ NM away, with Send to avionics, and below it Cockpit set 14:32Z: QNH
 and payload, The aircraft's own: fuel 10.0 gal and its mass">
 
 At EDDK, 5.6 NM from the newest route's start: the cockpit set up for
-EDDK. The card **Plan** stays first, as before a flight with a route.
+EDDK.
 
-The same happens where a route plugin loads the routes: the G1000, the
-G3000 or the G3X Touch doesn't load such a route, as before, and its
-MFD says
-`SkyDemonConnect: No route for this flight: EDDS-EDDP starts 120 NM away`.
-Once the aircraft has flown to its start, the EFB app says
-`No route for this flight: your newest, EDDS-EDDP, starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it`.
-
-### When a route counts again
-
-The route counts from then on, as any route does, once:
-
-- it is saved again in SkyDemon, even unchanged, or another route is
-  saved or imported, e.g. from SimBrief, during the flight: away from its
-  start, it is offered then as any route saved during the flight, unless
-  it was sent before, as the avionics hold it then;
-- **Send to avionics** sends it: it stays counted, also as another route
-  comes and goes;
-- the aircraft gets to its start on the ground before it has flown,
-  where it is sent or loaded by itself;
-- a [turnaround](cockpit-setup.md#a-turnaround) at its start sets it up:
-  the stand is the start then, by the same test.
-
-As the flight starts, only the first route it gets can be no route for
-it: a route that comes later counts, as one saved during the flight
-does. Started in the air, the newest route counts, as before, e.g.
-`Not sent: it starts 120 NM away`. While SkyDemonConnect is still
-reading SkyDemon's routes, or can't read them, nothing is decided yet.
-
-### In a turnaround
-
-On blocks with every engine stopped, this is decided again, once: the
-newest route counts for the next flight from the stand only if it starts
-there, however old or new it is, e.g. not a route that ends here, such
-as the one just flown, unless it starts here too, as a circuit does.
-Where none does, all of the above holds from then on, the airport there
-is set up, and a notification to tap **Send to avionics** for a route
-that doesn't count is taken back. Where the newest route starts where
-the flight flown began, e.g. a circuit, the airport there is set up
-alone too, as the route isn't set up again by itself; a tap on
-**Send to avionics** sets it up.
-
-A takeoff after two minutes or more on blocks with the engine running,
-which starts the block times anew, decides it again too, by where the
-aircraft lifted off after the stand, but without a set-up, as it is in
-the air: the route just flown no longer counts unless it starts there,
-and a flight without a route is named by the stand's airport. Decided
-only later, as SkyDemonConnect didn't answer at the takeoff, a route
-saved since the takeoff counts, as one saved during the flight does,
-and a touch and go since changes nothing. Where the newest route doesn't
-count, the status line says how far from the takeoff it starts, as the
-MFD does, not how far away it is as the aircraft flies on, e.g.
-`No route for this flight: your newest, EDDS-EDDP, 40 NM from takeoff`,
-and its notification to tap **Send to avionics** is taken back, as it is
-in a turnaround. After such a takeoff, the G1000, the G3000 and the G3X
-Touch ask about a route that counts and that they don't hold yet, e.g.
-one that waited for its start, or one saved since, but not one loaded or
-answered at the stand, unless saved again since. Where no route plugin
-loads the routes, the EFB app offers such a route with a notification,
-as one saved during the flight, unless it was sent:
-`Not sent yet: EDDS-EDDP starts near where the aircraft took off. Tap Send to avionics to load it`,
-or, for one that counts as saved again since the takeoff,
-`Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan`.
-
-The route just flown, its pilot log with its ATAs and its fuel and
-payload, stays shown until the next takeoff, or until another route is
-the newest; then the pilot log names the flight by the stand's airport,
-e.g. `EDMA (no route)`. So it is also for a route made in flight, e.g. a
-diversion.
-
-### Moved on the ground
-
-Moved within the flight more than 5 NM from where this was decided,
-without having flown since, e.g. with MSFS's airport selection or slew,
-it is decided again there: any route counts only if it starts within 5
-NM of where the aircraft stands now, or once it is saved again or sent
-with a tap after the move. A taxi rarely comes near 5 NM.
-
-Where a set-up ran at the place left, the new place sets up once, as at
-a start: the route that counts there, at its start, sent or loaded by
-itself, else the airport alone. So it does where none ran, e.g. with the
-avionics off, but a route's set-up that waits goes on waiting. So it is
-once the aircraft turned around after a landing too: the new place is a
-start as any, also for a route that starts where the aircraft first
-took off since the flight began, its last turnaround, or its last
-takeoff after a long stand on blocks with the engine running, or for one
-saved in flight and not sent yet. A route sent before the move is
-set up there without being sent again. Never in the air. While
-SkyDemonConnect doesn't answer, or tells nothing yet, the move is
-decided once it answers with a route, or that it has none.
+The exact rules: [Which route counts](rules.md#which-route-counts).
 
 ## Fuel and payload
 
