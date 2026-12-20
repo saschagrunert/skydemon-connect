@@ -240,10 +240,9 @@ const (
 	// routes, also with -no-route: it only needs the routes folder. It
 	// tells what happened only after the click: the menu doesn't fetch.
 	importText = "Import latest SimBrief plan"
-	// lookText looks for a new SimBrief plan at once, as SkyDemonConnect
-	// does by itself every minute while MSFS runs and every 5 minutes
-	// without it, or imports the latest while that is off; a balloon
-	// tells what it found.
+	// lookText looks for a new SimBrief plan at once, and imports it if
+	// new: SkyDemonConnect asks SimBrief only on a click or a tap, never
+	// by itself. A balloon tells what it found.
 	lookText = "Check SimBrief now"
 	// msfsPlanText saves the newest route as a flight plan for MSFS's
 	// World Map; greyed out as vatsimText, and it tells what happened only

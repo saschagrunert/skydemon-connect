@@ -142,11 +142,11 @@ type Import struct {
 	flight func() (position.Flight, bool)
 	clock  func() time.Time
 	// since is when the import was made, as the app started, from which
-	// the plans imported by themselves are counted, see autoDone.
+	// the plans Check SimBrief now imported are counted, see autoDone.
 	since time.Time
 	// notices tells of a plan imported by itself, see autoDone, and of
-	// one that couldn't be, see saveFailed and tellRefused; and replies
-	// to the tray's imports.
+	// one that couldn't be, see saveFailed; and replies to the tray's
+	// imports.
 	notices Notices
 	// seen keeps the plan seen last, see lastSeen.
 	seen seenPlans
@@ -180,20 +180,18 @@ type Import struct {
 	connectedAt time.Time
 	// startedAt is when the watch started, see flightState.
 	startedAt time.Time
-	// keptLogged is the plan last logged as kept, see tellKept.
+	// keptLogged is the plan last logged as kept, see keptNow.
 	keptLogged seenPlan
 	// failed is the plan last not imported by itself as it couldn't be
 	// saved, the zero seenPlan for none, logged and told once, see
-	// autoSave; refusedTold is the SimBrief user and SimBrief's refusal
-	// last told, see tellRefused.
-	failed      seenPlan
-	refusedTold string
+	// autoSave.
+	failed seenPlan
 	// question is the one an import of the pilot's asked last, not
 	// answered yet, nil for none, see keepOrAsk.
 	question *question
 }
 
-// ForTray is Import latest SimBrief plan of the tray, see start: what
+// ForTray is Import latest SimBrief plan of the tray, see startWith: what
 // fits a balloon whole, without a warning that the plan may not be the
 // one wanted, see check, is told in one, as a reply to the click, see
 // Notices.Reply; anything else in a box, through report, so that nothing
@@ -328,16 +326,6 @@ func (s *Import) runForEFB(ctx context.Context, run func(context.Context)) error
 	}
 
 	return nil
-}
-
-// start imports in the background, unless an import of the tray's or
-// the EFB app's runs already or the app is stopping, and tells report
-// what happened, with whether it is an error, unless the app stops
-// meanwhile. A look of the watch's running is ended first, see take.
-// It asks nothing: it keeps the pilot's changes to simbrief.FileName,
-// see keepEdited.
-func (s *Import) start(report func(text string, isErr bool)) {
-	s.startWith(keepEdited, func(out outcome) { report(out.text, out.isErr) })
 }
 
 // importTitle is the title of the balloon of Import latest SimBrief plan
@@ -568,19 +556,6 @@ func (s *Import) routesDir() (string, string) {
 	}
 
 	return dir, ""
-}
-
-// keep logs that plan is kept from being saved into SkyDemon's routes
-// folder, as simbrief.FileName there holds it, but changed since it was
-// written, e.g. saved in SkyDemon with another level, see
-// simbrief.Edited, and returns what to tell: saving it again would undo
-// the pilot's changes. A newer plan replaces the file, as ever.
-func (s *Import) keep(plan *simbrief.Plan) string {
-	s.log.Printf("simbrief: plan %s %s not saved again: %s holds it, changed since it was "+
-		"written, e.g. saved in SkyDemon, so it is kept", orDash(plan.ID), plan.Name(),
-		simbrief.FileName)
-
-	return fmt.Sprintf(keptText, plan.Name(), simbrief.FileName)
 }
 
 // saved is what save tells of a plan: text, as savedText makes it, the

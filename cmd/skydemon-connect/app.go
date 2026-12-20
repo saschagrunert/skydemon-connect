@@ -191,7 +191,7 @@ type runningSimBrief struct {
 		ask func(text string, answer func(replace, answered bool)),
 	)
 	// check is Check SimBrief now, see simbriefimport.Watch.CheckNow.
-	check func(report func(text string, isErr bool))
+	check func()
 }
 
 // msfsEnd tells how MSFS ended: closed reports whether the app stops
@@ -396,7 +396,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	settings.keyChanged = keyChangedOf(links.keyChanges, links.server,
 		src.routes != nil && !c.noRoute)
 
-	imports, watch := simbriefOf(c, &links, settings, simbrief.New(userAgent()).Latest, l)
+	latest := simbrief.New(userAgent(), simbriefApp()).Latest
+	imports, watch := simbriefOf(c, &links, settings, latest, l)
 
 	sinks := startRoutes(ctx, &routes, c, src, &links, l)
 	sinks.trafficOn = trafficSwitch(c, src.settingsDir)
@@ -435,8 +436,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 // simbriefOf is the import of SimBrief plans, for the tray and, through
 // links' route server, the EFB app, which fetches the plans with latest,
 // handing each to the server link for Plan in SimBrief's units and
-// airframe, see serverLink.fetched, and its watch of new plans, which
-// settings turn on and off.
+// airframe, see serverLink.fetched, and its watch, Check SimBrief now,
+// which settings tell of a new SimBrief user.
 func simbriefOf(
 	c *config,
 	links *routeLinks,
@@ -446,10 +447,10 @@ func simbriefOf(
 ) (*simbriefimport.Import, *simbriefimport.Watch) {
 	imports := newSimBriefImport(c, links.flight, links.notices,
 		latestHandedTo(latest, links.server.fetched), l)
-	watch := simbriefimport.NewWatch(imports, !c.noSimBriefAuto, links.msfs, l)
+	watch := simbriefimport.NewWatch(imports, links.msfs, l)
 	links.server.importer, links.server.answer = imports.ForEFB, imports.AnswerEFB
 	links.server.simbrief = watch
-	settings.useAutoImport, settings.simbriefChanged = watch.SetOn, watch.UserChanged
+	settings.simbriefChanged = watch.UserChanged
 
 	return imports, watch
 }
@@ -466,10 +467,10 @@ func closeImports(imports *simbriefimport.Import, link *serverLink) func() {
 
 // newSimBriefImport imports into c's routes folder, with the user's file
 // in appDir, the sim's aircraft where flight, nil for none, says, tells
-// notices, nil for none, of a plan imported by itself, and fetches the
-// plans with latest. Its Config is whole, as TestSimBriefImportWired
-// checks: an error is a bug, which panics at the start rather than
-// failing once used.
+// notices, nil for none, of a plan Check SimBrief now imported, and
+// fetches the plans with latest. Its Config is whole, as
+// TestSimBriefImportWired checks: an error is a bug, which panics at the
+// start rather than failing once used.
 func newSimBriefImport(
 	c *config,
 	flight func() (position.Flight, bool),

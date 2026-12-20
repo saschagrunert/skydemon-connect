@@ -4,7 +4,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -109,7 +108,6 @@ func (s *Server) logEFB(query url.Values) {
 	}
 
 	flight := efbFlight(query.Get(FlightParam))
-	s.efbStarted(flight, gap)
 
 	logIt, until := s.once.changed(&s.once.efbFlight, flight, now)
 	if logIt {
@@ -145,35 +143,6 @@ func (s *Server) logEFB(query url.Values) {
 	}
 
 	s.logCapped("the GPS's waypoints the EFB reads", maxSetupStates, until)
-}
-
-// efbSeen is the EFB app's flight it asked in last, see efbStarted,
-// under a lock of its own.
-type efbSeen struct {
-	mu     sync.Mutex
-	asked  bool
-	flight string
-}
-
-// efbStarted calls Config's EFBFlight, if any, as the EFB app asks in
-// flight, see efbFlight, first: its first request, one in another
-// flight, or one after gap, efbAnewAfter or more, without, as MSFS may
-// have restarted meanwhile.
-func (s *Server) efbStarted(flight string, gap time.Duration) {
-	if s.cfg.EFBFlight == nil {
-		return
-	}
-
-	seen := &s.efbSeen
-
-	seen.mu.Lock()
-	first := !seen.asked || flight != seen.flight || gap >= efbAnewAfter
-	seen.asked, seen.flight = true, flight
-	seen.mu.Unlock()
-
-	if first {
-		s.cfg.EFBFlight()
-	}
 }
 
 // flightKey is the key text is logged by in the EFB's flight, see

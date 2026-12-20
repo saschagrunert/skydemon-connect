@@ -1,8 +1,9 @@
 // Package simbriefimport imports the pilot's latest SimBrief plan into
 // SkyDemon's routes: for the tray's Import latest SimBrief plan, for the
-// EFB app, through the route server, and by itself, as the watch finds a
-// new plan, see Watch. The app hands it what it needs, see Config, and
-// gets told of what it did through Notices.
+// EFB app, through the route server, and for the tray's Check SimBrief
+// now, a new plan only, see Watch. It asks SimBrief only on the pilot's
+// action. The app hands it what it needs, see Config, and gets told of
+// what it did through Notices.
 package simbriefimport
 
 import (

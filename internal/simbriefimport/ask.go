@@ -20,12 +20,9 @@ import (
 type askMode int
 
 const (
-	// keepEdited asks nothing, and keeps the pilot's changes, telling so:
-	// Check SimBrief now while the watch is off, see Watch.CheckNow.
-	keepEdited askMode = iota
 	// askTray asks in the tray's box, answered at any time: a box closed
 	// otherwise, e.g. as the app quits, answers keep.
-	askTray
+	askTray askMode = iota
 	// askEFB asks on the EFB app's card, answered within
 	// routeserver.AnswerWait: else the pilot's is kept.
 	askEFB
@@ -44,14 +41,10 @@ type question struct {
 }
 
 // keepOrAsk is what an import of plan, of u, which simbrief.FileName
-// holds, changed by the pilot since, tells, as how says: that it is kept,
-// see keep, or the question whether to replace it, which takeQuestion
-// takes once answered. A question asked before gives way.
+// holds, changed by the pilot since, tells: the question whether to
+// replace it, asked as how says, which takeQuestion takes once answered.
+// A question asked before gives way.
 func (s *Import) keepOrAsk(plan *simbrief.Plan, u simbrief.User, how askMode) outcome {
-	if how == keepEdited {
-		return outcome{text: s.keep(plan), isErr: false, ask: ""}
-	}
-
 	asked := &question{id: rand.Text(), plan: plan, user: u, until: time.Time{}}
 	if how == askEFB {
 		asked.until = s.clock().Add(routeserver.AnswerWait)

@@ -230,15 +230,12 @@ type Config struct {
 	SimBriefRecord string
 	// SimBriefOpened is called as SimBrief's dispatch page opened, for
 	// the tray or the EFB app, with the departure and the destination it
-	// was given, ICAO codes, "" for none, and EFBFlight as the EFB app
-	// asks first in a flight, see efbStarted: the SimBrief import then
-	// looks for a new plan more often, and leaves one made of that route
-	// in SimBrief. Imported is the SimBrief plan it last imported by
-	// itself, or left in SimBrief, nil for none, which each answer
-	// carries for the EFB app, see route.Route.SimBriefImported. Each nil
-	// for none.
+	// was given, ICAO codes, "" for none: the SimBrief import then leaves
+	// a plan made of that route in SimBrief. Imported is the SimBrief
+	// plan it last imported by itself, or left in SimBrief, nil for none,
+	// which each answer carries for the EFB app, see
+	// route.Route.SimBriefImported. Each nil for none.
 	SimBriefOpened func(departure, destination string)
-	EFBFlight      func()
 	Imported       func() *route.Imported
 	// SimBriefPounds is whether the pilot's latest SimBrief plan, the
 	// one fetched last, gives its weights in pounds: SimBrief's dispatch
@@ -335,8 +332,6 @@ type Server struct {
 	// routes of formRouteOf; each has a lock of its own.
 	once  logOnce
 	forms *formopen.Opener
-	// efbSeen is the EFB app's flight it asked in last, see efbStarted.
-	efbSeen efbSeen
 	// looks runs the looks for the newest route, see look, and ahead are
 	// the files they found dated ahead of the PC's clock, kept in
 	// Config's AheadFile, by now, time.Now or a test's, which only the

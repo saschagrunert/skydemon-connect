@@ -31,8 +31,8 @@ Updates by themselves are in [Updates](reference.md#updates).
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its route plugin and EFB app on this PC.
 - **Controlled folder access** may block **Save route for MSFS**,
-  **Import latest SimBrief plan**, new SimBrief plans imported by
-  themselves and the EFB app's **Create SkyDemon aircraft**, which write
+  **Import latest SimBrief plan**, **Check SimBrief now** and the EFB
+  app's **Create SkyDemon aircraft**, which write
   into Documents: in Windows Security, open Virus & threat protection →
   Manage ransomware protection → Allow an app through Controlled folder
   access, and add `SkyDemonConnect.exe`.
@@ -139,7 +139,7 @@ These can go too, if you don't want them any more:
   in SkyDemon's Routes folder; `SimBrief (your changes).flightplan`,
   `SimBrief (your changes 2).flightplan` and so on, the copies of your
   changed route it keeps there as a newer plan replaces it, see
-  [New plans by themselves](simbrief.md#new-plans-by-themselves); and the
+  [New plans](simbrief.md#new-plans); and the
   `SimBrief … .flightplan` routes earlier versions saved there.
 - With the [TDS GTNXi](avionics.md#the-tds-gtnxi): `SKYDEMON.gfp`, and
   `SKYDEMONP.gfp` earlier versions wrote, in

@@ -144,7 +144,7 @@ func TestStartWatchedLogsPrepared(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		l, out := testutil.Logger()
-		c := flags(t, "-no-simbrief-auto", "-udp", "127.0.0.1")
+		c := flags(t, "-udp", "127.0.0.1")
 		c.prepared = errSim
 		c.waited = 3250 * time.Millisecond
 		c.askedOther = true
@@ -173,7 +173,7 @@ func TestStartWatchedOpenedMSFS(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		c := flags(t, "-no-simbrief-auto", "-udp", "127.0.0.1", "-auto")
+		c := flags(t, "-udp", "127.0.0.1", "-auto")
 		c.msfs = fakeMSFS{exited: true}
 
 		r, err := startWatched(t.Context(), c, idleSim, nil, testutil.Log(t))
@@ -221,7 +221,7 @@ func TestStartWatchedGaveUp(t *testing.T) {
 
 	for _, gaveUp := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
-			c := flags(t, "-no-simbrief-auto", "-udp", "127.0.0.1", "-auto")
+			c := flags(t, "-udp", "127.0.0.1", "-auto")
 			c.msfs = fakeMSFS{exited: false, gaveUp: gaveUp}
 
 			r, err := startWatched(t.Context(), c, ended, nil, testutil.Log(t))
@@ -414,7 +414,7 @@ func TestStartDemoEndToEnd(t *testing.T) {
 	t.Parallel()
 
 	conn := testutil.ListenUDP(t)
-	c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-name", "T", "-demo",
+	c := flags(t, "-udp", conn.LocalAddr().String(), "-name", "T", "-demo",
 		"-demo-lat", "51", "-demo-lon", "12")
 
 	r, err := startFeed(t.Context(), c, input{sim: simconnect.Run},
@@ -465,7 +465,7 @@ func TestStartFeedResolvesAndTestTraffic(t *testing.T) {
 	conn := testutil.ListenUDP(t)
 	port := strconv.Itoa(int(netip.MustParseAddrPort(conn.LocalAddr().String()).Port()))
 	l, out := testutil.Logger()
-	c := flags(t, "-no-simbrief-auto", "-udp", "localhost:"+port, "-demo", "-test-traffic")
+	c := flags(t, "-udp", "localhost:"+port, "-demo", "-test-traffic")
 
 	r, err := startFeed(t.Context(), c, input{sim: simconnect.Run}, l)
 	if err != nil {
@@ -690,7 +690,7 @@ func TestStartFeedPaused(t *testing.T) {
 
 		r, err := startFeed(
 			t.Context(),
-			flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String()),
+			flags(t, "-udp", conn.LocalAddr().String()),
 			input{sim: sim},
 			testutil.Log(t),
 		)
@@ -719,7 +719,7 @@ func TestStartFeedQuit(t *testing.T) {
 
 	for _, quits := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
-			c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String())
+			c := flags(t, "-udp", conn.LocalAddr().String())
 
 			r, err := startFeed(
 				t.Context(),
@@ -764,10 +764,10 @@ func TestStartFeedRoutes(t *testing.T) {
 	for _, noRoute := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
 			args := []string{
-				"-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-routes", t.TempDir(),
+				"-udp", conn.LocalAddr().String(), "-routes", t.TempDir(),
 			}
 			if noRoute {
-				args = []string{"-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-no-route"}
+				args = []string{"-udp", conn.LocalAddr().String(), "-no-route"}
 			}
 
 			c := flags(t, args...)
@@ -855,7 +855,6 @@ func TestStartFeedRoutesGTN(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := flags(
 			t,
-			"-no-simbrief-auto",
 			"-udp",
 			conn.LocalAddr().String(),
 			"-routes",
@@ -910,7 +909,6 @@ func TestStopWaitsOnce(t *testing.T) {
 
 		c := flags(
 			t,
-			"-no-simbrief-auto",
 			"-udp",
 			conn.LocalAddr().String(),
 			"-routes",
@@ -964,7 +962,7 @@ func TestStopLeavesInstallTime(t *testing.T) {
 			}
 		}
 
-		c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-routes",
+		c := flags(t, "-udp", conn.LocalAddr().String(), "-routes",
 			t.TempDir())
 
 		r, err := startFeed(t.Context(), c, input{sim: idleSim, routes: routes},
@@ -1006,7 +1004,6 @@ func TestEndSessionWaitsLess(t *testing.T) {
 
 			c := flags(
 				t,
-				"-no-simbrief-auto",
 				"-udp",
 				conn.LocalAddr().String(),
 				"-routes",
@@ -1404,7 +1401,7 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 
 	r, err := startFeed(
 		t.Context(),
-		flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-routes",
+		flags(t, "-udp", conn.LocalAddr().String(), "-routes",
 			t.TempDir()),
 		input{sim: idleSim, routes: routes},
 		testutil.Log(t),
@@ -1537,7 +1534,7 @@ func TestSimBriefUnitsWired(t *testing.T) {
 	links.server.setup = offSetup{}
 	// No Documents folder for the notices either.
 	links.notices = notice.New(&notice.Config{Running: notRunning, Log: l})
-	c := &config{routes: t.TempDir(), noSimBriefAuto: true}
+	c := &config{routes: t.TempDir()}
 
 	var fetches atomic.Int32
 
@@ -1554,9 +1551,8 @@ func TestSimBriefUnitsWired(t *testing.T) {
 		}, l)
 	defer imports.Close()
 
-	// The settings window tells the import of a new user, and turns it
-	// on and off.
-	if settings.simbriefChanged == nil || settings.useAutoImport == nil {
+	// The settings window tells the import of a new user.
+	if settings.simbriefChanged == nil {
 		t.Error("the settings don't reach the import")
 	}
 
@@ -1580,10 +1576,14 @@ func TestSimBriefUnitsWired(t *testing.T) {
 		t.Errorf("airframes %+v", got)
 	}
 
-	// Kept for the next start, but not for another SimBrief user.
-	_, err = os.Stat(filepath.Join(dir, simbriefimport.AirframesFile))
-	if err != nil {
-		t.Error(err)
+	// Kept for the next start, but not for another SimBrief user: written
+	// once noted, which the units, kept there too, may tell first.
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		_, err := os.Stat(filepath.Join(dir, simbriefimport.AirframesFile))
+
+		return err == nil
+	}) {
+		t.Error("airframes not kept")
 	}
 
 	err = os.WriteFile(filepath.Join(dir, simbriefimport.UserFile), []byte("other\n"), 0o600)
@@ -1608,7 +1608,7 @@ func TestSimBriefImportWired(t *testing.T) {
 	l := testutil.Log(t)
 	h := notice.New(&notice.Config{Running: func() bool { return true }, Log: l})
 
-	if newSimBriefImport(&config{}, nil, h, simbrief.New("test").Latest, l) == nil {
+	if newSimBriefImport(&config{}, nil, h, simbrief.New("test", "test").Latest, l) == nil {
 		t.Fatal("no import")
 	}
 

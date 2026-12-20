@@ -679,51 +679,6 @@ func (*idleListener) Addr() net.Addr {
 	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 49080}
 }
 
-// The EFB app asking first in a flight is told: its first request, one
-// in another flight, or one after two minutes without, as MSFS may have
-// restarted; not each request, nor the route plugin's.
-func TestEFBFlightTold(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		var told atomic.Int32
-
-		cfg := routeserver.Config{EFBFlight: func() { told.Add(1) }}
-		s, _ := aircraftServerOf(t, &cfg)
-		ask := func(flight string) {
-			get(t, s, routeserver.Addr, efbAsks("&"+routeserver.FlightParam+"="+flight), coui)
-		}
-
-		for i, step := range []struct {
-			flight string
-			wait   time.Duration
-			want   int32
-		}{
-			{"1", 0, 1},
-			{"1", 10 * time.Second, 1},
-			{"2", 10 * time.Second, 2},
-			{"2", time.Minute, 2},
-			{"2", 2 * time.Minute, 3},
-			{"", 10 * time.Second, 4},
-			{"", 10 * time.Second, 4},
-		} {
-			time.Sleep(step.wait)
-			ask(step.flight)
-
-			if got := told.Load(); got != step.want {
-				t.Errorf("step %d, flight %q: told %d, want %d", i, step.flight, got, step.want)
-			}
-		}
-
-		get(t, s, routeserver.Addr, "/route?"+routeserver.ClientParam+"="+
-			routeserver.ClientG3000+"&"+routeserver.PluginParam+"="+plugin, coui)
-
-		if told.Load() != 4 {
-			t.Errorf("route plugin: told %d", told.Load())
-		}
-	})
-}
-
 // Each answer, with a route or without, carries the SimBrief plan
 // imported by itself, as Imported has it now; none without.
 func TestImportedAnswered(t *testing.T) {

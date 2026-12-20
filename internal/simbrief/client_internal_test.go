@@ -54,7 +54,7 @@ func serve(t *testing.T, limit int64, answer func(http.ResponseWriter, *http.Req
 
 	host := strings.TrimPrefix(srv.URL, "http://")
 	c := newClient(srv.URL+"/api/xml.fetcher.php", "SkyDemonConnect/test",
-		func(u *url.URL) bool { return u.Host == host }, limit)
+		"SkyDemonConnect-test", func(u *url.URL) bool { return u.Host == host }, limit)
 
 	return f, c
 }
@@ -69,7 +69,8 @@ func withBody(status int, body []byte) func(http.ResponseWriter, *http.Request) 
 }
 
 // The latest OFP is asked for by the username, or by a pilot ID, as
-// JSON, with the User-Agent.
+// JSON, with the User-Agent, and the app named in client=, as SimBrief
+// asks.
 func TestLatest(t *testing.T) {
 	t.Parallel()
 
@@ -90,8 +91,8 @@ func TestLatest(t *testing.T) {
 	}
 
 	for i, want := range []url.Values{
-		{"json": {"1"}, "username": {testUser}},
-		{"json": {"1"}, "userid": {testID}},
+		{"json": {"1"}, "username": {testUser}, "client": {"SkyDemonConnect-test"}},
+		{"json": {"1"}, "userid": {testID}, "client": {"SkyDemonConnect-test"}},
 	} {
 		if got := f.queries[i]; got.Encode() != want.Encode() ||
 			f.agents[i] != "SkyDemonConnect/test" {
@@ -199,7 +200,8 @@ func TestLatestOffline(t *testing.T) {
 	base := srv.URL
 	srv.Close()
 
-	c := newClient(base, "SkyDemonConnect/test", fetch.Within(allowedDomain), maxBody)
+	c := newClient(base, "SkyDemonConnect/test", "SkyDemonConnect-test",
+		fetch.Within(allowedDomain), maxBody)
 	u, _ := ParseUser(testUser)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -226,15 +228,15 @@ func TestLatestOffline(t *testing.T) {
 
 var errBody = errors.New("body")
 
-// The default client asks SimBrief's fetcher.
+// The default client asks SimBrief's fetcher, naming the app.
 func TestNew(t *testing.T) {
 	t.Parallel()
 
-	c := New("SkyDemonConnect/test")
+	c := New("SkyDemonConnect/test", "SkyDemonConnect-test")
 
 	u, err := url.Parse(c.base)
 	if err != nil || !fetch.Within(allowedDomain)(u) || c.http.Timeout != timeout ||
-		c.maxBody != maxBody {
+		c.maxBody != maxBody || c.app != "SkyDemonConnect-test" {
 		t.Errorf("client %+v", c)
 	}
 }

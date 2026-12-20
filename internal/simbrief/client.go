@@ -186,22 +186,29 @@ type Point struct {
 type Client struct {
 	base      string
 	userAgent string
+	app       string
 	http      *http.Client
 	maxBody   int64
 }
 
 // New returns a client that sends userAgent, e.g.
-// "SkyDemonConnect/v1.2.0".
-func New(userAgent string) *Client {
-	return newClient(defaultBaseURL, userAgent, fetch.Within(allowedDomain), maxBody)
+// "SkyDemonConnect/v1.2.0", and names app, the app and its version, e.g.
+// "SkyDemonConnect-1.2.0", in each request's client=, as SimBrief asks.
+func New(userAgent, app string) *Client {
+	return newClient(defaultBaseURL, userAgent, app, fetch.Within(allowedDomain), maxBody)
 }
 
 // newClient is New with SimBrief's fetcher at base, redirects followed
 // only to URLs that allowed takes, and an OFP of at most limit bytes.
-func newClient(base, userAgent string, allowed func(*url.URL) bool, limit int64) *Client {
+func newClient(
+	base, userAgent, app string,
+	allowed func(*url.URL) bool,
+	limit int64,
+) *Client {
 	return &Client{
 		base:      base,
 		userAgent: userAgent,
+		app:       app,
 		http:      fetch.NewClient(timeout, 0, fetch.Follow(allowed)),
 		maxBody:   limit,
 	}
@@ -222,7 +229,7 @@ func (c *Client) Latest(ctx context.Context, u User) (*Plan, error) {
 // fetches it: SimBrief's refusal with another status than 200 is an
 // error, one with 200 is left to the decoding.
 func (c *Client) latestBody(ctx context.Context, u User) ([]byte, error) {
-	resp, err := fetch.Get(ctx, c.http, fetchURL(c.base, u), c.userAgent,
+	resp, err := fetch.Get(ctx, c.http, fetchURL(c.base, u, c.app), c.userAgent,
 		map[string]string{"Accept": "application/json"})
 	if err != nil {
 		return nil, reached(unnamed(err))

@@ -104,12 +104,18 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 	return s, routes, out
 }
 
-// now imports, keeping the pilot's changes, see keepEdited, and returns
-// what to tell, with whether it is an error: nowFile as the tests ask.
+// now imports, asking as the tray does, and returns what to tell, with
+// whether it is an error: nowFile as the tests ask.
 func (s *Import) now(ctx context.Context) (string, bool) {
-	out := s.nowFile(ctx, keepEdited)
+	out := s.nowFile(ctx, askTray)
 
 	return out.text, out.isErr
+}
+
+// start is the tray's import, in the background, without its texts, see
+// trayTell: it tells report what happened, with whether it is an error.
+func (s *Import) start(report func(text string, isErr bool)) {
+	s.startWith(askTray, func(out outcome) { report(out.text, out.isErr) })
 }
 
 // testSimBriefPlan is a plan from EDDK to EDLN by the Noervenich VOR.
@@ -1502,8 +1508,7 @@ func TestSimBriefImportForEFB(t *testing.T) {
 // level, asks whether to replace it, by the question's ID: keep keeps the
 // pilot's file, and says so, replace saves SimBrief's plan, as an import
 // does, each once; not answered within routeserver.AnswerWait, the
-// pilot's is kept. An import that can't ask, Check SimBrief now's, keeps
-// it and says so. A newer plan replaces it, as ever, without asking.
+// pilot's is kept.
 func TestSimBriefImportKeepsEdited(t *testing.T) {
 	t.Parallel()
 
@@ -1569,7 +1574,8 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 
 	text, err := s.AnswerEFB(t.Context(), id, false)
 	if err != nil || text != "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK-EDLN "+
-		"is imported again only when you generate a new one in SimBrief." {
+		"isn't imported again. A new one you generate there comes in with Check SimBrief now or "+
+		"Import latest SimBrief plan." {
 		t.Errorf("keep: %q, %v", text, err)
 	}
 
@@ -1620,22 +1626,8 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 		t.Errorf("replace, kept: %q, %v", b, err)
 	}
 
-	// Check SimBrief now's import keeps it, and says so.
-	edit()
-
-	text, isErr := s.now(t.Context())
-	if isErr || text != "SimBrief's plan EDDK-EDLN is already imported as SimBrief.flightplan, "+
-		"and you changed it in SkyDemon since: yours is kept. A newer plan from SimBrief "+
-		"replaces it." || s.question != nil {
-		t.Errorf("kept by Check SimBrief now: %q, %v", text, isErr)
-	}
-
-	kept("Check SimBrief now")
-
 	if strings.Count(out.String(), "simbrief: plan 196259292 EDDK-EDLN not saved again yet: "+
-		"SimBrief.flightplan holds it, changed since it was written") != 3 ||
-		strings.Count(out.String(), "simbrief: plan 196259292 EDDK-EDLN not saved again: "+
-			"SimBrief.flightplan holds it, changed since it was written") != 1 {
+		"SimBrief.flightplan holds it, changed since it was written") != 3 {
 		t.Errorf("log %s", out)
 	}
 }

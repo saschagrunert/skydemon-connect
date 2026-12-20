@@ -43,17 +43,16 @@ const appName = "SkyDemonConnect"
 // The names of the options the settings file can hold, as define has
 // them, and the settings and the settings window use.
 const (
-	optUDP            = "udp"
-	optCom            = "com"
-	optBaud           = "baud"
-	optName           = "name"
-	optNoXATT         = "no-xatt"
-	optNoTraffic      = "no-traffic"
-	optNoGDL90        = "no-gdl90"
-	optNoRoute        = "no-route"
-	optNoSimBriefAuto = "no-simbrief-auto"
-	optRoutes         = "routes"
-	optUpdates        = "updates"
+	optUDP       = "udp"
+	optCom       = "com"
+	optBaud      = "baud"
+	optName      = "name"
+	optNoXATT    = "no-xatt"
+	optNoTraffic = "no-traffic"
+	optNoGDL90   = "no-gdl90"
+	optNoRoute   = "no-route"
+	optRoutes    = "routes"
+	optUpdates   = "updates"
 )
 
 var (
@@ -105,9 +104,6 @@ type config struct {
 	noRoute          bool
 	quiet, console   bool
 	auto             bool
-	// noSimBriefAuto is -no-simbrief-auto: no new SimBrief plan is
-	// imported by itself, see simbriefimport.Watch.
-	noSimBriefAuto bool
 	// logon is -logon: Windows started this copy at logon, see
 	// logonStart.
 	logon   bool
@@ -266,9 +262,6 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.noRoute, optNoRoute, false,
 		"turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, "+
 			"Save route for MSFS; the plugin isn't installed or updated")
-	fs.BoolVar(&c.noSimBriefAuto, optNoSimBriefAuto, false,
-		"don't import a new plan of the SimBrief user by itself; Import latest SimBrief plan "+
-			"still does")
 	fs.StringVar(
 		&c.routes,
 		optRoutes,
@@ -304,6 +297,12 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
 	fs.BoolVar(&c.finishUpdate, localFlag("finish-update"), false,
 		"used by the update itself; don't add it yourself")
+	// -no-simbrief-auto turned off the import of new SimBrief plans by
+	// themselves, which earlier versions did: still taken, e.g. from
+	// their exe.xml entry or a shortcut, so that such a start doesn't
+	// fail, but it does nothing; nor is it a setting any more.
+	fs.Bool(localFlag("no-simbrief-auto"), false,
+		"no longer used: SkyDemonConnect asks SimBrief only when you ask")
 
 	return local
 }

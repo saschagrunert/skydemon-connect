@@ -185,8 +185,8 @@ func TestAirframesByModel(t *testing.T) {
 	}
 }
 
-// A plan without a registration, or with neither an ID nor a type, is
-// left alone, as are what aren't valid: an ID of more, or a type that
+// Of a plan without a registration, or with neither an ID nor a type, no
+// airframe is kept, nor what isn't valid: an ID of more, or a type that
 // isn't an ICAO type designator.
 func TestAirframesLeftAlone(t *testing.T) {
 	t.Parallel()
@@ -202,9 +202,8 @@ func TestAirframesLeftAlone(t *testing.T) {
 	a.Note(airframePlan("ABCDEFGHIJK", "123456_1582090020", "C182"), pilot)
 	a.Note(&simbrief.Plan{Registration: "D-EXXX", AircraftType: "C182"}, pilot)
 
-	_, err := os.Stat(filepath.Join(dir, AirframesFile))
-	if !os.IsNotExist(err) {
-		t.Errorf("written: %v", err)
+	if got := a.file.get(dir, l).Airframes; len(got) != 0 {
+		t.Errorf("kept %+v", got)
 	}
 
 	// One of a valid type alone, the ID not valid.
@@ -227,6 +226,42 @@ func TestAirframesLeftAlone(t *testing.T) {
 
 	if got := a.Of("", pilot); got != nil {
 		t.Errorf("no registration: %+v", got)
+	}
+}
+
+// The units of the plan noted last, also one of no airframe, are kept
+// in the file for the next start, of its user only; kg before a plan,
+// and without the app's folder.
+func TestAirframesUnits(t *testing.T) {
+	t.Parallel()
+
+	dir, l := t.TempDir(), testutil.Log(t)
+	pilot, other := sbUser(t, "pilot"), sbUser(t, "other")
+
+	a := NewAirframes(dir, l)
+	if a.Pounds(pilot) {
+		t.Error("at first: pounds")
+	}
+
+	a.Note(&simbrief.Plan{Pounds: true}, pilot)
+
+	again := NewAirframes(dir, l)
+	if !again.Pounds(pilot) {
+		t.Error("restarted: kg")
+	}
+
+	if again.Pounds(other) {
+		t.Error("another user: pounds")
+	}
+
+	again.Note(airframePlan("D-EXXX", "123456_1582090020", "C182"), pilot)
+
+	if NewAirframes(dir, l).Pounds(pilot) {
+		t.Error("kg since: pounds")
+	}
+
+	if NewAirframes("", l).Pounds(pilot) {
+		t.Error("no folder: pounds")
 	}
 }
 

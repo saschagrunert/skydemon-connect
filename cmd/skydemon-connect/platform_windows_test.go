@@ -209,7 +209,7 @@ func TestStartWatchedChecksGTN(t *testing.T) {
 	t.Setenv("PROGRAMDATA", linkedProgramData(t, programData))
 
 	conn := testutil.ListenUDP(t)
-	c := flags(t, "-no-simbrief-auto", "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
+	c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
 	l, logs := testutil.Logger()
 	written := make(chan struct{})
 

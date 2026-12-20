@@ -290,14 +290,8 @@ func TestCommandVATSIM(t *testing.T) {
 
 				reportSaved("saved for MSFS", `C:\Plans`)
 			},
-			CheckSimBrief: func(report func(string, bool)) {
-				checked++
-
-				// Called in the background, e.g. with imports off, it tells
-				// what doesn't fit a balloon in a box.
-				report("checked", true)
-			},
-			Help: func(func(string, bool)) { helped++ },
+			CheckSimBrief: func() { checked++ },
+			Help:          func(func(string, bool)) { helped++ },
 		},
 		notes: make(chan note, 8),
 		ui: &fakeUI{
@@ -344,7 +338,6 @@ func TestCommandVATSIM(t *testing.T) {
 		{text: "planned"},
 		{text: "saved"},
 		{text: "saved for MSFS", folder: `C:\Plans`},
-		{text: "checked", isErr: true},
 	} {
 		select {
 		case n := <-clicked.notes:

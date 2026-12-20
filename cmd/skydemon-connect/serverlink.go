@@ -82,9 +82,9 @@ type serverLink struct {
 	// server is made.
 	importer routeserver.Importer
 	answer   routeserver.Answerer
-	// simbrief looks for new SimBrief plans more often as one is about to
-	// be made, and has the EFB app told of one imported by itself; nil
-	// for none. Set before the route server is made.
+	// simbrief notes the route Plan in SimBrief sent, and has the EFB app
+	// told of a plan Check SimBrief now imported; nil for none. Set before
+	// the route server is made.
 	simbrief *simbriefimport.Watch
 	// setup keeps the cockpit set-up's switch, nil for the one in appDir,
 	// see cockpitSetupOf, or a test's.
@@ -167,17 +167,22 @@ type planUnits struct {
 
 // simbriefPounds is whether the SimBrief plan fetched last gives its
 // weights in pounds, as the airframes, see simbriefAirframes, only that
-// of the SimBrief user set up now: kg without one, or after the user
-// changed, as before a plan was fetched.
+// of the SimBrief user set up now: before a plan was fetched since the
+// start, as the airframes kept it, see simbriefimport.Airframes.Pounds,
+// so that a pilot who plans in pounds stays with them; kg without a
+// user, after the user changed, or without a plan known.
 func (link *serverLink) simbriefPounds() bool {
-	units := link.simbriefUnits.Load()
-	if units == nil || !units.pounds {
+	u, _, err := simbriefimport.User(link.appDir)
+	if err != nil {
 		return false
 	}
 
-	u, _, err := simbriefimport.User(link.appDir)
+	units := link.simbriefUnits.Load()
+	if units == nil {
+		return link.airframes.Pounds(u)
+	}
 
-	return err == nil && u == units.user
+	return units.pounds && u == units.user
 }
 
 // simbriefAirframes are the pilot's SimBrief airframes kept for

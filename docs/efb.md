@@ -445,10 +445,10 @@ the buttons, to tap again, until the 2 minutes are up. A newer plan
 replaces your changed route without asking, kept as
 `SimBrief (your changes).flightplan`.
 
-### Plans imported by themselves
+### Plans Check SimBrief now imported
 
-A plan SkyDemonConnect
-[imported by itself](simbrief.md#new-plans-by-themselves) the card says
+A plan the tray's **Check SimBrief now**
+[imported](simbrief.md#new-plans) the card says
 for 30 minutes, after `New in SimBrief:`: which plan it saved, and as
 which file, without its age, and where it kept your changed route;
 first, as for **Import latest SimBrief plan**, the warning
