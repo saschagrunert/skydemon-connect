@@ -307,12 +307,16 @@ and one just over 5 NM never reads `5.0`.
   [An altimeter on STD](cockpit-setup.md#an-altimeter-on-std).
 
 - `Cockpit set again: ALT FL110` (EFB:
-  `Cockpit set again 14:40Z (changed in SkyDemon): …`)
+  `Cockpit set again 14:40Z (changed in SkyDemon): …`, or
+  `Cockpit set again 14:40Z (changed in the sim): COM GUARD` for the COM
+  radios alone), `Cockpit set again: nothing set`
 
   Nothing: the route, saved again in SkyDemon at its start before the
   flight, changed what the set-up had set, which it set again; a value you
   changed since stays, its line says so, see
   [Saved again in SkyDemon](cockpit-setup.md#saved-again-in-skydemon).
+  `nothing set`: you changed all it would set again, or it set only a
+  standby, which the summary doesn't name. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012` (EFB:
   `Arrival EDDP: COM1 standby Approach 120.855, …`, also as a
@@ -331,10 +335,12 @@ and one just over 5 NM never reads `5.0`.
 
   The avionics have no power yet as MSFS tells it: turn on the battery and
   the avionics; `Power: …` says what MSFS's power signals say, also in the
-  log, and after 30 seconds `Power after 30 s: …` as MSFS has them: an
+  log, e.g.
+  `Power: avionics bus 0 V, avionics circuit off, main bus 24 V, avionics master off, general panel on`
+  (the general panel has power with the battery alone), and after 30 seconds `Power after 30 s: …` as MSFS has them: an
   aircraft whose own electrical system tells none of them, e.g. without
   `ELECTRICAL AVIONICS BUS VOLTAGE`, isn't set up, so set it yourself, and
-  please report it with the log.
+  please report it with the log. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set-up waits for the avionics' power to last` (EFB, in grey)
 
@@ -353,14 +359,16 @@ and one just over 5 NM never reads `5.0`.
 
   Why, e.g. `it is off`, `not at the route's start`,
   `the aircraft is rolling`, `taxiing`,
-  `waiting until the aircraft is on blocks with the engine stopped` or
+  `waiting until the aircraft is on blocks with the engine stopped`,
+  `waiting until the aircraft is on blocks for 30 s with the parking brake set, or for 5 min`
+  (an aircraft whose engines MSFS never showed running, e.g. a glider) or
   `the aircraft has flown`, or, for the route left alone, see below: it
   sets up once that ends, but not once
   flown, until a [turnaround](cockpit-setup.md#a-turnaround), and only a
   route sent by itself at its start or with a tap on **Send to avionics**
   or **Send again**; see
   [When it sets up](cockpit-setup.md#when-it-sets-up), and the log's
-  `route: the EFB's cockpit set-up: …` lines.
+  `route: the EFB's cockpit set-up: …` lines. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Not loaded by the cockpit set-up: Leipzig - Leipzig starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit`
   (EFB, on the fuel and payload line),
@@ -373,15 +381,14 @@ and one just over 5 NM never reads `5.0`.
   with fuel and payload. Tap **Send to avionics** or **Send again** to
   set up the cockpit for it. Where a route plugin loads the routes,
   nothing sets it up then, and the fuel and payload line doesn't say
-  this; see
-  [Which route it sets up](cockpit-setup.md#which-route-it-sets-up).
+  this; see [A turnaround](cockpit-setup.md#a-turnaround). [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up: no airport where the aircraft stands` (EFB, in
   grey)
 
   No route counts for the flight, and MSFS has no airport within 5 NM of
   the aircraft: nothing is set up, see
-  [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
+  [the cockpit set-up without a route](cockpit-setup.md#without-a-route). [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up: the sim didn't answer the search for an airport`
   (EFB, in grey)
@@ -393,15 +400,18 @@ and one just over 5 NM never reads `5.0`.
   `not asked again after 3 tries`, and it isn't asked again by itself at
   this stand. A search you tap after that, which MSFS doesn't answer
   either, ends the same way, with the tries so far, e.g.
-  `not asked again after 4 tries`.
+  `not asked again after 4 tries`. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set: QNH 1018, COM DEL/ATIS` (EFB: `Cockpit set 14:32Z: …`,
   and, tapped, `For EDDS, without a route: …` first in its list, as in the
-  log)
+  log, e.g.
+  `For EDDS, without a route: your newest route starts 120 NM away`,
+  `For EDDS, without a route: no SkyDemon route on this PC` or
+  `For EDDS, without a route: set up anew with a tap`)
 
   No route counts for the flight: the cockpit set-up set up the airport
   where the aircraft stands alone, see
-  [the cockpit set-up without a route](cockpit-setup.md#without-a-route).
+  [the cockpit set-up without a route](cockpit-setup.md#without-a-route). [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up anew: …` (EFB, a notification)
 
@@ -413,7 +423,7 @@ and one just over 5 NM never reads `5.0`.
   turnaround sets up. A tap in flight, or away from the route's start
   after a set-up, only sends the route, and, as with the set-up turned
   off, only the log says why, unless it gives up a tap's set-up still
-  waiting.
+  waiting. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set-up forgot EDSB-EDDS: …` (EFB, in grey),
   `Not loaded by the cockpit set-up: it forgot …`
@@ -424,14 +434,14 @@ and one just over 5 NM never reads `5.0`.
   route again, in that flight, before the aircraft has flown; with
   `the flight was left`, the next flight sends the route again at its
   start, which sets up then; with `the G1000 loads the routes`, the
-  G1000's own set-up does it.
+  G1000's own set-up does it. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set-up aborted: the flight was left before it read back` (EFB,
   in grey)
 
   MSFS left the flight, or said so for a moment, as it set up: what it set
   stays, unread; with `it set nothing, so it tries again`, it sets up
-  again in that flight.
+  again in that flight. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `No route for this flight: EDDP-EDAC starts 42 NM away` (EFB:
   `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`);
