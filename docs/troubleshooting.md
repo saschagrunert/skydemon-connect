@@ -4,8 +4,8 @@
 with MSFS; [Log](reference.md#log) says which files to attach when you
 [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose).
 See also
-[SkyDemon routes](routes.md), and what goes wrong in
-[the G1000](avionics.md#the-g1000) and [TDS GTNXi](avionics.md#the-tds-gtnxi).
+[SkyDemon routes](routes.md) and, for what goes wrong with the GTN,
+[the TDS GTNXi](avionics.md#the-tds-gtnxi).
 
 - [Common problems](#common-problems)
 - [By feature](#by-feature)
@@ -111,14 +111,8 @@ See also
   If you see `the route file changed, pick the route again`, reopen the
   tray menu or wait for the EFB app to refresh, then pick the route again.
   See [Planning in SimBrief](simbrief.md#planning-in-simbrief).
-- **The GTN doesn't list SKYDEMON, or importing it fails:** restart the
-  GTN, as some versions read the folder only when they start. If the
-  import still fails, or a point shows far off, the GTN's own data may
-  lack one of the sim's idents: **Open log** says which points went by
-  ident; please report it with the log. Points shown as `USRnnn`: delete
-  the GTN's `USRnnn` and the old `SDC` user waypoints, then import the
-  waypoints before the plan. See
-  [TDS GTNXi](avionics.md#the-tds-gtnxi).
+- **The GTN doesn't list SKYDEMON, importing it fails, or points show
+  as `USRnnn`:** see [the TDS GTNXi](avionics.md#the-tds-gtnxi).
 - **Load fuel and payload did nothing, or loaded "by total":** some
   aircraft, e.g. with their own tablet for fuel and payload, keep theirs
   and take none: load it there. Aircraft with MSFS 2024's modular fuel
@@ -463,12 +457,12 @@ and one just over 5 NM never reads `5.0`.
 
 - `EDDP-EDAC not loaded (G1000 refused it), trying again`
 
-  Nothing: it tries once more by itself.
+  Nothing: it tries once more by itself. [Why](rules.md#the-avionics)
 
 - `EDDP-EDAC not loaded (…): save it again`
 
   Save the route again in SkyDemon, or tap **Send to avionics** in the EFB
-  app.
+  app. [Why](rules.md#the-avionics)
 
 - `EDDP-EDAC not offered (…)`
 

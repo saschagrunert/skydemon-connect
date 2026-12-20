@@ -90,8 +90,7 @@ of the file too, picked in the tray menu or the EFB app, see
    A after circuits at A: it stays until flown, so save the file again
    away from A then.
 
-The GTN's user waypoints hold the points of every route of the file, as
-it reads them only when it starts: at a stop, only import the plan, see
+What the GTN needs at a stop is in
 [the TDS GTNXi](avionics.md#the-tds-gtnxi).
 
 The alternate of a [SimBrief plan](simbrief.md#importing-from-simbrief), its second
