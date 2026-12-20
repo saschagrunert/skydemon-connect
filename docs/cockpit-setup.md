@@ -838,9 +838,8 @@ does the QNH. It sets again:
   not, which order it, e.g.
   `COM1 standby Approach 120.400: …, changed in SkyDemon`.
 
-The fuel and payload load again as
-[Fuel and payload](efb.md#loaded-again-as-changed-in-skydemon) of the
-EFB app says.
+The fuel and payload load again as the rules'
+[Fuel and payload](rules.md#fuel-and-payload) say.
 
 Its lines say so, e.g.
 `Autopilot altitude FL110: the route's filed level, changed in SkyDemon`,
