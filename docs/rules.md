@@ -17,6 +17,12 @@ and each section names the code that holds it in a comment. See also the
 - [Altitudes](#altitudes)
 - [The avionics](#the-avionics)
 - [The TDS GTNXi's files](#the-tds-gtnxis-files)
+- [The EFB app's page](#the-efb-apps-page)
+- [The pilot log](#the-pilot-log)
+- [The block times](#the-block-times)
+- [Fuel and payload](#fuel-and-payload)
+- [Before takeoff](#before-takeoff)
+- [Create SkyDemon aircraft](#create-skydemon-aircraft)
 
 ## Thresholds
 
@@ -26,7 +32,7 @@ files in `internal`.
 
 | Value                  | Decides                                                                                                                                                            | In the code                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| 5 NM                   | at the route's start; which route counts; moved; the airport named and set up without a route                                                                      | `NEAR_START_M` (`shared/constants.js`), `NearStartNM` (`routeserver/choose.go`)                                                 |
+| 5 NM                   | at the route's start; which route counts; moved; the airport named and set up without a route; the pilot log's landing near the destination                        | `NEAR_START_M` (`shared/constants.js`), `NearStartNM` (`routeserver/choose.go`)                                                 |
 | 1 NM                   | a route starts where the flight flown began, so a turnaround doesn't set it up (5 NM for the route the avionics took last); SimBrief's alternate is still withheld | `TOOK_OFF_M`, `NEAR_START_M` (`shared/constants.js`), `alternateEndsM` (`simbrief/record.go`)                                   |
 | 30 kt                  | taxiing or standing below it on the ground; flown from it off the ground; a takeoff from it                                                                        | `TAXI_KT`, `TAKEOFF_KT` (`shared/constants.js`), `TaxiKnots` (`position/position.go`)                                           |
 | 50 ft above the ground | the aircraft flies from it, also slower (helicopters), for the block times and the turnarounds: their takeoffs, also a hot turnaround's, and the landings          | `TAKEOFF_AGL_FT` (`shared/constants.js`)                                                                                        |
@@ -51,6 +57,14 @@ files in `internal`.
 | 1 min                  | a load the G1000, the G3000 or the G3X Touch hasn't finished fails                                                                                                 | `LOAD_MS` (`route-plugin/constants.js`)                                                                                         |
 | 1 min                  | the GTN's user waypoints wait this long at most for their names                                                                                                    | `maxNamesWait` (`gtn/waypoints.go`)                                                                                             |
 | 15 s                   | after the flight's start, the EFB app's first request for the route                                                                                                | `AFTER_START_MS` (`efb/constants.js`)                                                                                           |
+| 0.5 NM, 2 NM, 3 NM     | the pilot log passes a point within it; after a turn within it; once on along the next leg                                                                         | `PASS_NM`, `NEAR_NM`, `AWAY_NM` (`efb/constants.js`)                                                                            |
+| 1 NM for 3 NM          | more than 2 NM off the leg flown, the pilot log joins a later leg tracked along so                                                                                 | `SAME_LEG_NM`, `AWAY_NM` (`efb/constants.js`)                                                                                   |
+| 5 NM                   | the pilot log: off every leg; until the route is reached, past a point within it                                                                                   | `OFF_ROUTE_NM` (`efb/constants.js`)                                                                                             |
+| 90°, 60°               | the GPS's next waypoint ahead within it; a route picked up in the air starts on, and joins a later, leg tracked within it                                          | `AHEAD_DEG`, `LEG_TRACK_DEG` (`efb/constants.js`)                                                                               |
+| 1 min, 30 min          | the nearest METAR looked up; kept                                                                                                                                  | `NEAREST_METAR_MS`, `NEAREST_KEEP_MS` (`efb/constants.js`)                                                                      |
+| 2 % per 1000 ft        | an indicated airspeed made true                                                                                                                                    | `TAS_PER_FOOT` (`efb/constants.js`)                                                                                             |
+| 2 %                    | SkyDemon's aircraft and the sim's differ; the fuel and payload differ before takeoff                                                                               | `CHECK_TOLERANCE` (`shared/constants.js`)                                                                                       |
+| 5 s                    | a second tap on Create SkyDemon aircraft makes no file                                                                                                             | `CREATE_AGAIN_MS` (`efb/constants.js`), `OpenEvery` (`routeserver/formopen`)                                                    |
 
 ## Words used on this page
 
@@ -140,11 +154,11 @@ Where no route counts, as the newest doesn't or none is saved:
 10. The pilot log names the flight by the nearest airports MSFS has
     within 5 NM of where the aircraft stood as this was decided (at a hot turnaround, the
     stand's) and, once landed, of the touchdown, `no airport` for none.
-    It notes the [block times](efb.md#the-block-times) only.
+    It notes the [block times](#the-block-times) only.
 11. The fuel and payload are the aircraft's own, in US gallons, without
     SkyDemon's plan, the mass in red above the maximum. There is no
     **Load fuel and payload** and no check
-    [before takeoff](efb.md#before-takeoff).
+    [before takeoff](#before-takeoff).
 12. METARs go to SkyDemon only for the airports near the aircraft, see
     [Weather](reference.md#weather). The
     [arrival presets](cockpit-setup.md#arrival-presets) preset nothing.
@@ -579,3 +593,210 @@ Both files:
    The log and a balloon say so. A write that fails otherwise, e.g.
    while the GTN holds the file, is tried again; failing again, a
    balloon says so. Each is told once until a write works.
+
+## The EFB app's page
+
+<!-- efb/sender.js phaseNow; efb/view.js arrange; efb/sender-routes.js
+(failed requests); efb/opener.js; efb/notices.js -->
+
+What you see is in [The EFB app](efb.md).
+
+1. The page shows "before the flight" until, in this flight, a route was
+   sent, the cockpit was set up for a route, also by a route plugin, not
+   for the airport alone, or the aircraft moved off blocks or has flown;
+   then "from the route's start on" until the flight ends.
+2. Each of SkyDemonConnect's notices is shown once, also should the app
+   load anew; a warning stays until dismissed. What can't reach the app,
+   as the routes aren't served, the tray tells at once.
+
+## The pilot log
+
+<!-- efb/html.js namesEnds, routeSummaryHtml; efb/route.js trueAirspeed,
+towerText; efb/tracker.js; efb/weather.js (the nearest METAR);
+efb/constants.js -->
+
+What you see is in [The pilot log](efb.md#the-pilot-log).
+
+1. The route's line leaves out the first and last point where the name,
+   after a leading `SimBrief `, is no more than their idents, e.g.
+   `EDDK-EDLN · FL55 · fuel 120.0 L`, or a round trip's one, e.g.
+   `EDDK`. Any other keeps them, e.g. `EDLN-EDDK` flown from EDDK, or
+   `EDDK local`.
+2. A leg's true airspeed is the cruise profile's at its altitude, an
+   indicated one made true by 2 % per 1000 ft; its time and fuel are in
+   still air. The track is magnetic, `°T` in the heading where not every
+   track is.
+3. A point keeps the name it has as loaded in the G1000, e.g. `VRP01`,
+   also after a Direct-To renamed it there.
+4. Below an airport are its tower's frequency, e.g. `TWR 118.750`, else
+   its [Radio](cockpit-setup.md#what-counts-as-the-fields-radio) where it
+   has no CTAF or Unicom of its own, else its CTAF, Unicom or Multicom,
+   as `AFIS` or `RADIO` where its name says so, e.g. `RADIO 124.005`;
+   then its ATIS and elevation. A frequency listed twice shows by its
+   [8.33 kHz channel](cockpit-setup.md#one-frequency-listed-twice-at-25-and-833-khz),
+   e.g. EDAQ's `TWR 135.155`.
+5. The fuel planned to remain is after the taxi fuel, in red below 0,
+   with the unusable fuel in it, as in the fuel on board in flight.
+
+How it follows the flight:
+
+6. On the ground it stays on the first leg until the takeoff, the
+   start's ATD only within 5 NM of it. A point is passed once the
+   aircraft is within 0.5 NM of it, or beyond it along the leg, or, after
+   a turn within 2 NM of it, 3 NM on along the next leg; its time is when
+   the aircraft came nearest, and one never come within 2 NM of, e.g.
+   after a Direct-To, has none.
+7. More than 2 NM off the leg, it goes on to a later leg once the
+   aircraft tracked along it within 1 NM for 3 NM, which an orbit never
+   does. Until the aircraft first reached the route, e.g. on a SID, it
+   passes a point beyond it only within 5 NM of it, or once tracking
+   towards the next for 3 NM. A route new to the page in the air starts
+   at the leg to the GPS's next waypoint as rule 8 takes it, else at its
+   nearest leg, at the first more than 5 NM off every leg.
+8. The GPS's next waypoint, changed to a later point of the route by its
+   ident or name, moves it to the leg to that point once that is ahead,
+   within 90° of the track or 2 NM, only where the GPS's last waypoint
+   is the point before it; where that is none of the route's, or none,
+   e.g. after a Direct-To, only one point on, or to a leg within
+   5 NM. A waypoint the route hasn't, e.g. of an approach, leaves it to
+   rules 6 and 7.
+9. It never goes back. Landed within 5 NM of the destination, once it
+   was farther in that flight, it is on the last leg, and the landing is
+   the ATA there; a landing elsewhere off the last leg gets none.
+10. The log on the PC says each change of the leg flown and why, see
+    [Pilot log lines](troubleshooting.md#pilot-log-lines).
+11. The nearest METAR is looked up every minute from the engine start
+    on, also with GDL90 off, and taken from each
+    [hand-over](reference.md#weather) too; each station's latest is kept
+    30 minutes, and goes nowhere else. The line names the station by its
+    airport where MSFS has its name, and reads `SPECI` for a special
+    report.
+
+## The block times
+
+<!-- shared/blocks.js Blocks -->
+
+What you see is in [The block times](efb.md#the-block-times); when they
+start anew is in [a flight](#words-used-on-this-page).
+
+1. A flight started in the air has no takeoff or times before it.
+   Started on the runway with the engine running, it has no engine start
+   or off blocks; at parking with it running, off blocks counts.
+2. An aircraft without an engine, e.g. a glider, has no engine start or
+   stop and no off blocks, so its flights in one session share one set
+   of times.
+
+## Fuel and payload
+
+<!-- shared/loads.js loadPlan; efb/loader.js; efb/loads.js
+aircraftCheck; efb/html.js (the fuel and payload line);
+efb/sender-sends.js; shared/constants.js LEGACY_TANKS, TANK_KINDS,
+CHECK_TOLERANCE -->
+
+What you see is in [Fuel and payload](efb.md#fuel-and-payload), when the
+cockpit set-up loads them in
+[its Fuel and payload](cockpit-setup.md#fuel-and-payload).
+
+1. The fuel planned, all tanks together, goes into the main and centre
+   tanks first, then the auxiliary, the tip and the external ones, each
+   group by the tanks' capacity, up to what they hold. With MSFS 2024's
+   modular fuel system, which doesn't say which tank is which, it is
+   spread over all.
+2. A plan of more than the tanks hold by no more than the SkyDemon
+   aircraft's unusable fuel fills them, e.g.
+   `fuel 87.0 gal, full: SkyDemon's 92.0 gal less its 5.0 gal unusable`,
+   as does fuel by mass they hold by SkyDemon's density where the sim's
+   fuel is lighter.
+3. A SkyDemon aircraft with several tanks puts each tank's fuel into the
+   sim's tanks of its name, main, centre, aux, tip or external, left or
+   right, and what they don't hold into the others; what no tank has
+   room for isn't loaded. A name of no kind,
+   e.g. "Ferry Tank", a kind the sim lacks, or tanks the sim doesn't name
+   make all go "by total", as rule 1, except for an aircraft made with
+   [Create SkyDemon aircraft](#create-skydemon-aircraft).
+4. A route whose aircraft isn't in it nor in SkyDemon's `Aircraft` folder
+   doesn't say whether its fuel is litres or kg: it is assumed litres.
+   Else fuel shows in the aircraft's unit in SkyDemon, by volume with the
+   sim's US gallons after each load, the fuel on board and the burns,
+   e.g. `30.0 gal`, `25.0 imp gal (30.0 US gal)`, `120.5 L (31.8 gal)`,
+   `86.0 kg` or `190.0 lb`; the one-line summaries and the before-takeoff
+   warning have none.
+5. Each payload goes onto the station of its kind, by whole words of
+   their names: pilot, front seat, rear seats left and right, baggage. A
+   row planned as one, e.g. "Front seats", "Crew" or "Row 2", is split
+   evenly over its two stations. Payloads all named as the aircraft's
+   stations, as Create SkyDemon aircraft names them, go onto those.
+6. A station the plan puts nothing on keeps the aircraft's own payload,
+   e.g. a default copilot of 170 lb, listed with its weight; a seat
+   beside a row planned as one is emptied.
+7. After a load the app reads back what the aircraft took: some, e.g.
+   with their own tablet for fuel and payload, keep theirs, which the
+   page says.
+8. The takeoff mass is SkyDemon's aircraft's empty weight, the payload
+   and the fuel less the taxi fuel, e.g.
+   `Fuel 301.0 L · Payload 418 kg · TOW 1,720 / 1,828 kg`, in red above
+   the maximum, left out for fuel of no known mass, e.g. assumed litres.
+   The endurance is at the cruise burn, after the taxi fuel, without the
+   unusable fuel.
+9. Changing only the fuel or payload in SkyDemon leaves the flight plan
+   in the avionics alone, and a set-up still waiting for power takes the
+   latest. Saved again with other fuel or payload after the set-up,
+   they are loaded again at the route's start, only before the aircraft
+   has flown or in a [turnaround](cockpit-setup.md#a-turnaround) after
+   the set-up there, with the set-up on, the engines off and the parking
+   brake set, where the EFB app set up the cockpit, not a route plugin,
+   and where you changed none of them since, see
+   [Fuel and payload you changed](cockpit-setup.md#fuel-and-payload-you-changed).
+
+Where the aircraft differ, which the line says as `the aircraft differs`:
+
+10. Compared are SkyDemon's aircraft's empty weight, maximum mass and
+    the highest mass of its envelope, against the sim's empty weight and
+    maximum gross weight, and its tanks' capacity against the sim's,
+    which agrees anywhere from its usable fuel to all it holds.
+11. Within 2 % counts as the same. Fuel by mass is compared by the usual
+    density of the aircraft's fuel, e.g. 0.84 kg/L for diesel. Lever arms
+    and the centre of gravity aren't compared: they are from different
+    datums.
+
+## Before takeoff
+
+<!-- efb/sender-sends.js checkTaxi, recheckTaxi, taxiText; efb/loads.js
+taxiCheck -->
+
+What you see is in [Before takeoff](efb.md#before-takeoff).
+
+1. The app checks as the aircraft taxies out from the route's start,
+   faster than 5 kt, before it has flown: once a flight, and once more
+   after each turnaround and after a move, not as it taxies in.
+2. They differ by more than 2 %, the fuel less up to the taxi fuel
+   planned, which may be burnt by then, the payload on the stations the
+   plan loads, together. Fuel in assumed litres isn't compared, nor
+   where no route counts.
+3. Loaded after that, or the route saved again with others, the line
+   goes, or says what differs then, without another notification. What
+   you change in MSFS's own fuel and payload settings isn't followed. It
+   goes with the takeoff.
+
+## Create SkyDemon aircraft
+
+<!-- efb/creator.js; internal/aircraft; routeserver/formopen OpenEvery;
+routeserver/aircraft.go makeEvery, makesPerHour -->
+
+What you do is in
+[Create SkyDemon aircraft](efb.md#create-skydemon-aircraft); the page
+lists what came from where, and the defaults where the sim says nothing.
+
+1. It names the file as SkyDemon does,
+   `<name> (<registration>).aircraft`, e.g.
+   `Test Trainer 172 (D-EXXX).aircraft`, never over a file but as
+   `… (D-EXXX) 2.aircraft` and so on, and writes into no folder that is a
+   link.
+2. A second tap within 5 seconds makes no second file; another aircraft
+   is made only 2 seconds after the last, 30 an hour at most.
+3. With a SimBrief user set up, each tap asks SimBrief for your latest
+   plan, as the import does. Only where the plan's aircraft is the
+   sim's, of the same ICAO type and registration whatever its dashes,
+   e.g. DEXXX for D-EXXX, its equipment goes in: items 10a, e.g.
+   `BDFGLORVY` of SimBrief's `SBDFGRY`, and 10b, the PBN codes and the
+   Mode S address.

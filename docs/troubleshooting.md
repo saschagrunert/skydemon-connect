@@ -626,6 +626,19 @@ and one just over 5 NM never reads `5.0`.
   The reason in brackets says why; tap **Send to avionics** once it is
   fixed.
 
+- `Created on the PC at 14:02Z: see the file there` (EFB)
+
+  Nothing: a second tap made no second file; copy the one made into
+  SkyDemon, see
+  [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft).
+  [Why](rules.md#create-skydemon-aircraft)
+
+- `Being created on the PC`, `Created a moment ago: see the file on the PC`
+  (EFB)
+
+  Nothing: wait, or see the file the tap before made.
+  [Why](rules.md#create-skydemon-aircraft)
+
 - `Not created (…)`, `Not loaded (…)` (EFB)
 
   The reason in brackets says why, e.g. `the aircraft can't be read`;
@@ -677,6 +690,13 @@ and one just over 5 NM never reads `5.0`.
   The reason in brackets says why, e.g. `SkyDemonConnect didn't answer`;
   SkyDemonConnect's own reasons, e.g. that no SimBrief user is set up, are
   the tray's, without brackets.
+
+- `VATSIM: opened in the PC's browser at 14:05Z; log in there, check the plan and file it`,
+  `SimBrief, route 2: opened in the PC's browser at 14:05Z; …` (EFB)
+
+  Do so in the PC's browser, see
+  [Filing on VATSIM](flight-plans.md#filing-on-vatsim) and
+  [Planning in SimBrief](simbrief.md#planning-in-simbrief).
 
 - `SimBrief, route 2: not opened (SimBrief's alternate, as imported: never planned by itself)`
   (EFB), `No plan for SimBrief: route 2: …` (the tray's box)
@@ -768,6 +788,7 @@ and one just over 5 NM never reads `5.0`.
   Check the fuel and payload before takeoff: tap **Load fuel and
   payload**, or change the route's in SkyDemon; see
   [Before takeoff](efb.md#before-takeoff).
+  [Why](rules.md#before-takeoff)
 
 - `Cockpit set-up is off`, `Not loaded by the cockpit set-up`,
   `Fuel and payload not loaded: …`,
@@ -780,6 +801,37 @@ and one just over 5 NM never reads `5.0`.
   Tap **Load fuel and payload** for SkyDemon's fuel and payload, or keep
   the aircraft's, or let the cockpit set-up load them at the route's
   start; see [Fuel and payload](efb.md#fuel-and-payload).
+  [Why](rules.md#fuel-and-payload)
+
+- `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L (37.0 gal); payload on 3 stations`
+  (EFB, also as a notification)
+
+  Nothing: the route, saved again with other fuel or payload before the
+  flight, loaded them again. [Why](rules.md#fuel-and-payload)
+
+- `Fuel and payload only partly loaded again at …`,
+  `Fuel and payload not loaded again (…)` (EFB, the latter only after a
+  tap said `Being loaded again, as changed in SkyDemon`, else in the log)
+
+  Check the line's list, or the reason in brackets, then tap **Load fuel
+  and payload**. [Why](rules.md#fuel-and-payload)
+
+- `SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 20.0 gal)`
+  (EFB)
+
+  Tap **Load fuel and payload** for SkyDemon's, or keep yours.
+  [Why](rules.md#fuel-and-payload)
+
+- `Being loaded again, as changed in SkyDemon` (EFB, as you tap **Load
+  fuel and payload**)
+
+  Nothing: they are being loaded already. [Why](rules.md#fuel-and-payload)
+
+- `The aircraft now weighs 1,121 of 1,200 kg` (EFB, after a load)
+
+  Nothing; in red, it is above its maximum mass: take some fuel or
+  payload out, in SkyDemon or in the aircraft.
+  [Why](rules.md#fuel-and-payload)
 
 - `Not changed (…)` (EFB, the cockpit set-up's switch)
 
