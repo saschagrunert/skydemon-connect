@@ -150,10 +150,10 @@
       this.loadReport = "";
       // setupDone is what the route plugin's set-up did, as last seen in
       // an answer, "" once an answer said nothing of it, and setupDoneAt
-      // when that set-up was first seen, also once it read its values
-      // again, see takeSetup.
+      // when that set-up was first seen, in seconds of the sim's UTC,
+      // also once it read its values again, see takeSetup.
       this.setupDone = "";
-      this.setupDoneAt = "";
+      this.setupDoneAt = 0;
       // arrivalSaid is the line of the arrival presets last notified in
       // this flight, the app's own or a route plugin's, "" for none: see
       // sayArrival and notifyArrival.
@@ -297,7 +297,8 @@
       this.failures = 0;
       this.failing = null;
       // unreadable: SkyDemonConnect's last answer couldn't be read, which
-      // offers nothing to do with the route until one can, see pollOnce.
+      // offers nothing to do with the route until one can, and is logged
+      // once until then, see pollOnce.
       this.unreadable = false;
       // pollTimer is the next poll's timer, null without; polling while a
       // poll asks, and pollAgain when pollNow asked meanwhile.
@@ -316,6 +317,15 @@
       // when they began with the flight's first request, failedFirst: the
       // plugin asks from its own AFTER_START_MS on, before the app, and
       // may have failed DOWN_POLLS times before the app's first request.
+      // And after any while the route plugin loaded the routes, also while
+      // the route is held for it: SkyDemonConnect may have quit again soon
+      // after it started, the app answered once in between, which counts
+      // its failures anew, and the plugin not, failed DOWN_POLLS in a row
+      // across the two. And for PLUGIN_HOLD_MS after an answer that no
+      // longer says that the route plugin loads the routes: SkyDemonConnect
+      // may have just started again, without a request failed, and not
+      // been asked by the plugin yet; 0 while the plugin loads them, see
+      // pollOnce.
       // firstAsk: the next request is the flight's first.
       this.settleUntil = 0;
       this.failedFirst = false;

@@ -31,6 +31,8 @@ const {
   ROUTE,
   routeSender,
   poll,
+  pollGone,
+  PLUGIN_HOLD_MS,
   away,
   noRoute,
   OFFERED,
@@ -1160,7 +1162,7 @@ test("Sender: a send queued during another's keeps what the page said before bot
       found = resolve;
     }),
   };
-  const { s } = routeSender(box);
+  const { s, clock } = routeSender(box);
   await poll(s);
   assert.equal(s.status.get(), "Sending to the avionics…");
   // A newer route, at its start, goes by itself after it.
@@ -1175,7 +1177,7 @@ test("Sender: a send queued during another's keeps what the page said before bot
   await settle();
   assert.deepEqual(box.sent, []);
   box.g1000 = false;
-  await poll(s);
+  await pollGone(s, clock);
   assert.equal(s.status.get(), "Not sent to the avionics yet");
 });
 
@@ -1187,7 +1189,7 @@ test("Sender: a send that doesn't go leaves what the page said since", async () 
       found = resolve;
     }),
   };
-  const { s, notes } = routeSender(box);
+  const { s, notes, clock } = routeSender(box);
   await poll(s);
   assert.equal(s.status.get(), "Sending to the avionics…");
   // The G1000 loads the routes before the lookup is done.
@@ -1203,7 +1205,7 @@ test("Sender: a send that doesn't go leaves what the page said since", async () 
   );
   // Gone again: the page says it wasn't sent, not that it is sending.
   box.g1000 = false;
-  await poll(s);
+  await pollGone(s, clock);
   assert.equal(s.status.get(), "Not sent to the avionics yet");
 });
 
@@ -1282,16 +1284,31 @@ test("Sender: where the G1000 loads the routes, an answer without a route says w
 test("Sender: a route the G1000 failed to load for good is the app's to send, with Send", async () => {
   // At its start, where the app would send it by itself.
   const box = { route: ROUTE, g1000: true };
-  const { s, notes, logged } = routeSender(box);
+  const { s, notes, logged, clock } = routeSender(box);
   await poll(s);
   assert.equal(s.canSend.get(), false);
-  // SkyDemonConnect no longer says that the G1000 loads it.
+  // SkyDemonConnect no longer says that the G1000 loads it: still the
+  // G1000's while the app holds it, as SkyDemonConnect may have just
+  // started again, then the app's, said once.
   box.g1000 = false;
+  const gone = () =>
+    logged.log.filter((l) =>
+      l.includes("the G1000 no longer loads the route: Send sends it"),
+    ).length;
+  for (let i = 0; i < 3; i++) {
+    await poll(s);
+    assert.equal(gone(), 0);
+    assert.equal(s.canSend.get(), false);
+    assert.equal(
+      s.status.get(),
+      "The G1000 loads SkyDemon's routes in this aircraft",
+    );
+    clock.now += 3000;
+  }
+  clock.now += PLUGIN_HOLD_MS - 9000;
   await poll(s);
-  assert.match(
-    logged.log.join("\n"),
-    /the G1000 no longer loads the route: Send sends it/,
-  );
+  await poll(s);
+  assert.equal(gone(), 1);
   assert.equal(s.canSend.get(), true);
   assert.equal(s.status.get(), "Not sent to the avionics yet");
   // Not by itself: the G1000 tried it at its start.
@@ -1892,7 +1909,7 @@ test("Sender: a route waiting for its start isn't sent by itself after Send, nor
   await poll(t.s);
   g.g1000 = false;
   t.values["PLANE LONGITUDE"] = 7;
-  await poll(t.s);
+  await pollGone(t.s, t.clock);
   assert.deepEqual(g.sent, []);
   assert.equal(t.s.canSend.get(), true);
 
@@ -2024,6 +2041,55 @@ test("Sender: the flight's first request failed, a route plugin may ask less oft
   box.offline = false;
   await poll(s);
   assert.equal(box.sent.length, 1);
+});
+
+test("Sender: an answer that no longer says the G1000 loads the routes, as of SkyDemonConnect just started again: held for the G1000", async () => {
+  const newer = Object.assign({}, ROUTE, { id: "newer", name: "Newer" });
+  for (const back of [true, false]) {
+    const box = { route: ROUTE, g1000: true };
+    const { s, clock, logged } = routeSender(box);
+    await poll(s);
+    assert.equal(s.avionics, "G1000");
+    const gone = () =>
+      logged.log.filter((l) => l.includes("no longer loads the route")).length;
+    // Without a failed request in between, a route saved meanwhile: the
+    // page still has the route as the G1000's, without Send to avionics,
+    // up to its next request, which may wait for a route's name.
+    box.g1000 = false;
+    box.route = newer;
+    for (let i = 0; i < 4; i++) {
+      // 9 s after the first such answer.
+      if (i === 3) {
+        box.g1000 = back;
+      }
+      await poll(s);
+      assert.deepEqual(box.sent, []);
+      assert.equal(s.canSend.get(), false);
+      assert.equal(
+        s.status.get(),
+        "The G1000 loads SkyDemon's routes in this aircraft",
+      );
+      assert.equal(gone(), 0);
+      clock.now += 3000;
+    }
+    await poll(s);
+    if (back) {
+      // The G1000 asked meanwhile: it loads the route, the app nothing.
+      assert.deepEqual(box.sent, []);
+      assert.equal(
+        s.status.get(),
+        "The G1000 loads SkyDemon's routes in this aircraft",
+      );
+      assert.equal(gone(), 0);
+    } else {
+      // It didn't: gone, the app takes over 12 s after, says so once,
+      // and sends the route.
+      await poll(s);
+      assert.equal(box.sent.length, 1);
+      assert.equal(s.status.get(), "Handed to the avionics at 01:00Z");
+      assert.equal(gone(), 1);
+    }
+  }
 });
 
 test("Sender: a route sent with positions for the points not found goes again once they are", async () => {
@@ -2705,7 +2771,10 @@ test("Sender: an unreadable route leaves the page as it is, a page's fault is lo
   assert.match(quiet.logged.error.join("\n"), /unreadable route: .*JSON/);
 
   // JSON that isn't a route of two points or more: as unreadable, not a
-  // fault of the page at each answer.
+  // fault of the page at each answer, and logged once in a row, again
+  // after one that can be read.
+  const logged = () =>
+    quiet.logged.error.filter((l) => l.includes("unreadable route: ")).length;
   for (const body of [{ id: "r" }, { id: "r", points: [{ lat: 51 }] }, null]) {
     s.status.set("");
     net.fetch = () => Promise.resolve(response(200, body));
@@ -2713,6 +2782,12 @@ test("Sender: an unreadable route leaves the page as it is, a page's fault is lo
     assert.equal(s.status.get(), "SkyDemonConnect's route can't be read");
   }
   assert.doesNotMatch(quiet.logged.error.join("\n"), /route not shown/);
+  assert.equal(logged(), 1);
+  net.fetch = () => Promise.resolve(response(404, { reason: "" }));
+  await s.pollOnce();
+  net.fetch = () => Promise.resolve(response(200));
+  await s.pollOnce();
+  assert.equal(logged(), 2);
 
   net.fetch = () => Promise.resolve(response(404, { reason: "" }));
   s.update = () => {

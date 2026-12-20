@@ -182,8 +182,8 @@
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.pollTimer = null;
       this.warned = false;
-      // unreadable: the MFD said that SkyDemonConnect's answer can't be
-      // read, once until one can.
+      // unreadable: the MFD and the log said that SkyDemonConnect's
+      // answer can't be read, once until one can.
       this.unreadable = false;
       // retried is the save of a route, see saveOf, asked for again after
       // a failed load; failedSave the save of one not loaded, as it failed

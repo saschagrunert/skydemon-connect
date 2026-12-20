@@ -63,10 +63,9 @@ module.exports = {
     await pilot.prepare();
     g1000.mfd.told("EDAA-EDBB loaded");
     // SkyDemonConnect hands what the G1000's set-up did on to the EFB
-    // app, whose page tells it. Its lines of the set-ups after this one
-    // aren't asked: the page dates some of them with the time of the
-    // first, a known fault, which isn't pinned here.
-    efb.setup.told(/^The G1000: Cockpit set \d\d:\d\dZ: ALT 3000, /);
+    // app, whose page tells it, each set-up at its own time: the session
+    // starts at 00:00Z.
+    efb.setup.told(/^The G1000: Cockpit set 00:00Z: ALT 3000, /);
     await pilot.depart(EDBB);
     await pilot.arrive(EDBB);
 
@@ -77,6 +76,7 @@ module.exports = {
     g1000.mfd.toldNoMore(/^SkyDemonConnect: Cockpit set/);
     await pilot.shutDown();
     g1000.mfd.told(SET_UP("259"));
+    efb.setup.told(/^The G1000: Cockpit set 00:10Z: ALT 3000, HDG\/CRS 259\b/);
 
     await pilot.depart(EDAA);
     await pilot.arrive(EDAA);
@@ -85,17 +85,16 @@ module.exports = {
     g1000.mfd.toldNoMore(/^SkyDemonConnect: Cockpit set/);
     await pilot.shutDown();
     g1000.mfd.told(SET_UP("348"));
+    efb.setup.told(/^The G1000: Cockpit set 00:21Z: ALT 3000, HDG\/CRS 348\b/);
     assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDCC"]);
     assert.equal(g1000.loads, 3);
   },
 
-  // The three scenarios that follow restart SkyDemonConnect, each at one
-  // moment, by the times its steps take. Drawn of a seed, as the walks
-  // of walks.test.js, the moments would find more: which of the two
-  // scripts asks first after a restart depends on them. They aren't yet,
-  // as such a sweep fails today for a known reason, a restart on the
-  // ground where the EFB app asks before the route plugin does and takes
-  // it for gone: once that is fixed, the three can become one.
+  // The four scenarios that follow restart SkyDemonConnect, each at one
+  // moment, by the times its steps take: which of the two scripts asks
+  // first after a restart depends on it. Each asks what that moment of
+  // the flight hands out; the first tier flies a restart on the ground
+  // at several moments, see down.test.js.
   //
   // SkyDemonConnect started again would hand out the file's first route.
   // In flight on the second, the avionics hold that one: it hands out
@@ -162,6 +161,49 @@ module.exports = {
     assert.equal(g1000.loads, 3);
   },
 
+  // In the turnaround stand, the G1000 loaded the route on, with 100 L
+  // of fuel, and set up the cockpit; the pilot set the altimeter and
+  // took fuel out since. SkyDemonConnect started again hasn't heard of
+  // the G1000 yet as the EFB app asks first: the app waits for it, and
+  // sends nothing and sets up nothing.
+  "restarted in the turnaround stand": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    const { efb, cockpit } = world;
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    await pilot.flyTo(along(EDAA, 90, 6));
+    skyDemon.save(
+      route(EDBB, EDCC, { loads: [{ name: "Fuel", fuel: true, amount: 100 }] }),
+    );
+    await pilot.flyTo(along(EDAA, 90, 8));
+    pilot.answer("CLR");
+    await pilot.arrive(EDBB);
+    // After the set-up's read again 10 s later, which would take the
+    // pilot's altimeter for one the aircraft put back.
+    await pilot.shutDown(20);
+    g1000.mfd.told(SET_UP("303"));
+    pilot.set({ "KOHLSMAN SETTING MB:1": 1021 });
+    pilot.set({
+      "FUEL TANK LEFT MAIN QUANTITY": 10,
+      "FUEL TANK RIGHT MAIN QUANTITY": 10,
+    });
+    await pilot.stand(10);
+    const keys = cockpit.keys.length;
+    const litres = cockpit.fuelLitres();
+    await pilot.stand(31);
+
+    skyDemonConnect.restart();
+    await pilot.stand(120);
+
+    assert.match(efb.status.last, /^The G1000 loads /);
+    assert.equal(g1000.loads, 2);
+    assert.deepEqual(efb.sent, []);
+    assert.equal(cockpit.keys.length, keys);
+    assert.equal(cockpit.read("KOHLSMAN SETTING MB:1"), 1021);
+    assert.equal(cockpit.fuelLitres(), litres);
+  },
+
   // The plan saved again in SkyDemon in flight, unchanged, is the same
   // file anew: the route flown stays the one handed out.
   "three routes, saved again in flight": async (world) => {
@@ -182,15 +224,23 @@ module.exports = {
 
   // The newest file's route is the one handed out: a route saved at the
   // stand, where it starts, loads by itself, and the cockpit is set up
-  // for it.
+  // for it. Each set-up, the airport's alone before it too, is one in
+  // SkyDemonConnect's log, and on the EFB app's page at its own time.
   "a route saved at the stand": async (world) => {
-    const { pilot, skyDemon, avionics: g1000 } = world;
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
+    const setUp = (summary) =>
+      new RegExp(
+        "^route: the G1000 set up the cockpit; the EFB app shows what it did: " +
+          summary,
+      );
     skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
     await pilot.prepare();
     await pilot.depart(EDBB);
     await pilot.arrive(EDBB);
     await pilot.shutDown();
     g1000.mfd.told("No route for this flight: EDAA-EDBB starts 14 NM away");
+    skyDemonConnect.log.told(setUp("Cockpit set: QNH 1013, COM UNICOM/GUARD"));
+    efb.setup.told("The G1000: Cockpit set 00:10Z: QNH 1013, COM UNICOM/GUARD");
 
     skyDemon.save(route(EDBB, EDCC));
     await pilot.stand(30);
@@ -198,7 +248,38 @@ module.exports = {
     g1000.log.told("Bb - Cc: loaded by itself, at its start");
     g1000.mfd.told("EDBB-EDCC loaded");
     g1000.mfd.told(SET_UP("303"));
+    skyDemonConnect.log.told(setUp("Cockpit set: ALT 3000, HDG/CRS 303"));
+    efb.setup.told(/^The G1000: Cockpit set 00:11Z: ALT 3000, HDG\/CRS 303\b/);
     assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+  },
+
+  // A radio that puts back a frequency of its own right after the cockpit
+  // set-up set it, as a GTN booting does, takes it set again at the read
+  // again: the same set-up, logged as set up once, then checked again,
+  // and on the EFB app's page at its time.
+  "a frequency the radio put back": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.stand(30);
+    pilot.powerOn();
+    for (let i = 0; i < 600; i++) {
+      await pilot.stand(0.1);
+      if (world.sim.vars["COM ACTIVE FREQUENCY:1"] === 121.9) {
+        world.sim.vars["COM ACTIVE FREQUENCY:1"] = 124;
+        break;
+      }
+    }
+    await pilot.stand(90);
+
+    g1000.mfd.told(
+      "Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM GND/ATIS",
+    );
+    skyDemonConnect.log.told(
+      /^route: the G1000's cockpit set-up, checked again: Cockpit set: .*, COM GND\/ATIS \|/,
+    );
+    assert.equal(skyDemonConnect.log.count(/ set up the cockpit; /), 1);
+    efb.setup.told(/^The G1000: Cockpit set 00:00Z: .*, COM GND\/ATIS$/);
+    assert.equal(efb.setup.count(/^The G1000: Cockpit set 00:00Z: /), 2);
   },
 
   // SkyDemonConnect tells when a route was saved, by its file's time. One

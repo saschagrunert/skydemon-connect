@@ -17,6 +17,7 @@ const {
   ROUTE,
   routeSender,
   poll,
+  pollGone,
   viewed,
   routeDetails,
 } = require("./efb-helpers.js");
@@ -2302,7 +2303,7 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
   await poll(u.s);
   assert.equal(u.s.page.get().send, false);
   away.g1000 = false;
-  await poll(u.s);
+  await pollGone(u.s, u.clock);
   assert.equal(u.s.page.get().send, true);
   // Sent with a tap: no longer needed, at once, and in flight.
   u.s.sendNewest();

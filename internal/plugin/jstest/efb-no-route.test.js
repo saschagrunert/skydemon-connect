@@ -22,6 +22,7 @@ const {
   ROUTE,
   routeSender,
   poll,
+  pollGone,
   away,
   noRoute,
   OFFERED,
@@ -1529,7 +1530,7 @@ test("Sender: moved to the start of a route not sent, it is left to a route plug
   const u = cockpitSender(gone);
   await poll(u.s);
   gone.g1000 = false;
-  await poll(u.s);
+  await pollGone(u.s, u.clock);
   u.all.length = 0;
   Object.assign(u.values, { "PLANE LATITUDE": 51, "PLANE LONGITUDE": 7 });
   for (let i = 0; i < 3; i++) {

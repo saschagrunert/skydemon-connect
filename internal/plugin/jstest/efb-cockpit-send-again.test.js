@@ -6,7 +6,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain, recorded, settle } = require("./load.js");
-const { simFac, poll, saying } = require("./efb-helpers.js");
+const { simFac, poll, pollGone, saying } = require("./efb-helpers.js");
 const {
   LEVEL_ROUTE,
   autopilotSender,
@@ -294,13 +294,13 @@ test("Sender: a tap on Send of a route the plugin set up and then failed to load
     g1000: true,
     avionics: "G3000",
   };
-  const { s, all, values } = cockpitSender(box);
+  const { s, all, values, clock } = cockpitSender(box);
   await poll(s);
   assert.deepEqual(plain(all), []);
   // Failed for good: SkyDemonConnect leaves it to the app.
   box.g1000 = false;
   box.route = NAV_ROUTE;
-  await poll(s);
+  await pollGone(s, clock);
   values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
   s.sendNewest();
   await settle();
@@ -325,12 +325,12 @@ test("Sender: after a route plugin's set-up, which left no record of the fuel an
     g1000: true,
     avionics: "G3000",
   };
-  const { s, values, all } = cockpitSender(box);
+  const { s, values, all, clock } = cockpitSender(box);
   await poll(s);
   // Failed for good: SkyDemonConnect leaves it to the app.
   box.g1000 = false;
   box.route = NAV_ROUTE;
-  await poll(s);
+  await pollGone(s, clock);
   values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
   values["FUEL TOTAL QUANTITY"] = 25;
   const none =
@@ -1304,11 +1304,11 @@ test("Sender: a set-up without a record of the fuel and payload is of its flight
     g1000: true,
     avionics: "G3000",
   };
-  const { s, values } = cockpitSender(box);
+  const { s, values, clock } = cockpitSender(box);
   await poll(s);
   box.g1000 = false;
   box.route = Object.assign({}, NAV_ROUTE, { simFlight: 1 });
-  await poll(s);
+  await pollGone(s, clock);
   s.sendNewest();
   await settle();
   // The aircraft's are the pilot's: no record of them.
@@ -1346,11 +1346,11 @@ test("Sender: a tap on Send while taxiing, after a route plugin set up and then 
     g1000: true,
     avionics: "G3000",
   };
-  const { s, all, values, notes } = cockpitSender(box);
+  const { s, all, values, notes, clock } = cockpitSender(box);
   await poll(s);
   box.g1000 = false;
   box.route = NAV_ROUTE;
-  await poll(s);
+  await pollGone(s, clock);
   values["GROUND VELOCITY"] = 10;
   s.sendNewest();
   await settle();
@@ -1372,11 +1372,11 @@ test("Sender: a tap on Send after a route plugin's set-up, waiting for the avion
     caught: {},
     timers: [15000, 1000, 2000],
   };
-  const { s, all, values, notes } = cockpitSender(box);
+  const { s, all, values, notes, clock } = cockpitSender(box);
   await poll(s);
   box.g1000 = false;
   box.route = NAV_ROUTE;
-  await poll(s);
+  await pollGone(s, clock);
   values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
   await poll(s);
   s.sendNewest();
@@ -1881,11 +1881,11 @@ test("Sender: after a route plugin's set-up and a tap that kept the pilot's, Loa
     g1000: true,
     avionics: "G3000",
   };
-  const { s, values } = cockpitSender(box);
+  const { s, values, clock } = cockpitSender(box);
   await poll(s);
   box.g1000 = false;
   box.route = NAV_ROUTE;
-  await poll(s);
+  await pollGone(s, clock);
   values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
   values["FUEL TOTAL QUANTITY"] = 25;
   s.sendNewest();

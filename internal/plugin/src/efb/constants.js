@@ -100,6 +100,16 @@
   // started: the EFB waits longer, as contract_internal_test.go checks, so
   // as not to send a route the avionics are about to load.
   const AFTER_START_MS = 15000;
+  // How long the route stays the route plugin's after an answer that no
+  // longer says that it loads the routes, as SkyDemonConnect may have
+  // just started again: until the plugin's next request, POLL_MS after
+  // its last answer and NAME_MS more where it waited for a route's name,
+  // and the app's own POLL_MS that tells it, as contract_internal_test.go
+  // checks. Not a request of the plugin's that waited FETCH_MS for an
+  // answer, nor an instrument that stalled: the app then takes over, see
+  // Sender.update. Where the plugin stopped, the app takes over this much
+  // after the first such answer, with its poll after.
+  const PLUGIN_HOLD_MS = 11000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
   // What the page says while the newest route is being sent, from its
@@ -113,6 +123,22 @@
   // Why the cockpit set-up sets up a route sent with a tap on Send, for
   // the log and its state, see Sender.send.
   const TAPPED_WHY = "sent with a tap";
+  // What a route plugin's cockpit set-up did changes as it reads its
+  // values again: SETUP_LATE_RECHECK_MS after its read back at the
+  // latest, SETUP_RECHECK_MS more where it set one again, and the
+  // requests that tell it take a few seconds more. Its MFD's line changed
+  // later than this, in seconds of the sim's time, is another set-up's,
+  // see Sender.takeSetup. The reads again wait in real time, as
+  // routeserver.SetupReadAgain counts it, this in the sim's: in a sim run
+  // faster than real time, a late read again may be taken here for
+  // another set-up, at its own time.
+  const READ_AGAIN_S = 120;
+  // What the line of a value read back off says in what a route plugin's
+  // cockpit set-up did, as only a read again changes such a line: one not
+  // taken, one changed meanwhile, one the aircraft put back, set again or
+  // not. As routeserver.ReadBackOff, which contract_internal_test.go
+  // checks.
+  const READ_BACK_OFF = /not taken| meanwhile| put back | went back to /;
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see

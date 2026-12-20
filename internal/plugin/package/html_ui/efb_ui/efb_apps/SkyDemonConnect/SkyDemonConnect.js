@@ -543,6 +543,16 @@
   // started: the EFB waits longer, as contract_internal_test.go checks, so
   // as not to send a route the avionics are about to load.
   const AFTER_START_MS = 15000;
+  // How long the route stays the route plugin's after an answer that no
+  // longer says that it loads the routes, as SkyDemonConnect may have
+  // just started again: until the plugin's next request, POLL_MS after
+  // its last answer and NAME_MS more where it waited for a route's name,
+  // and the app's own POLL_MS that tells it, as contract_internal_test.go
+  // checks. Not a request of the plugin's that waited FETCH_MS for an
+  // answer, nor an instrument that stalled: the app then takes over, see
+  // Sender.update. Where the plugin stopped, the app takes over this much
+  // after the first such answer, with its poll after.
+  const PLUGIN_HOLD_MS = 11000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
   // What the page says while the newest route is being sent, from its
@@ -556,6 +566,22 @@
   // Why the cockpit set-up sets up a route sent with a tap on Send, for
   // the log and its state, see Sender.send.
   const TAPPED_WHY = "sent with a tap";
+  // What a route plugin's cockpit set-up did changes as it reads its
+  // values again: SETUP_LATE_RECHECK_MS after its read back at the
+  // latest, SETUP_RECHECK_MS more where it set one again, and the
+  // requests that tell it take a few seconds more. Its MFD's line changed
+  // later than this, in seconds of the sim's time, is another set-up's,
+  // see Sender.takeSetup. The reads again wait in real time, as
+  // routeserver.SetupReadAgain counts it, this in the sim's: in a sim run
+  // faster than real time, a late read again may be taken here for
+  // another set-up, at its own time.
+  const READ_AGAIN_S = 120;
+  // What the line of a value read back off says in what a route plugin's
+  // cockpit set-up did, as only a read again changes such a line: one not
+  // taken, one changed meanwhile, one the aircraft put back, set again or
+  // not. As routeserver.ReadBackOff, which contract_internal_test.go
+  // checks.
+  const READ_BACK_OFF = /not taken| meanwhile| put back | went back to /;
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
@@ -15522,10 +15548,10 @@
       this.loadReport = "";
       // setupDone is what the route plugin's set-up did, as last seen in
       // an answer, "" once an answer said nothing of it, and setupDoneAt
-      // when that set-up was first seen, also once it read its values
-      // again, see takeSetup.
+      // when that set-up was first seen, in seconds of the sim's UTC,
+      // also once it read its values again, see takeSetup.
       this.setupDone = "";
-      this.setupDoneAt = "";
+      this.setupDoneAt = 0;
       // arrivalSaid is the line of the arrival presets last notified in
       // this flight, the app's own or a route plugin's, "" for none: see
       // sayArrival and notifyArrival.
@@ -15669,7 +15695,8 @@
       this.failures = 0;
       this.failing = null;
       // unreadable: SkyDemonConnect's last answer couldn't be read, which
-      // offers nothing to do with the route until one can, see pollOnce.
+      // offers nothing to do with the route until one can, and is logged
+      // once until then, see pollOnce.
       this.unreadable = false;
       // pollTimer is the next poll's timer, null without; polling while a
       // poll asks, and pollAgain when pollNow asked meanwhile.
@@ -15688,6 +15715,15 @@
       // when they began with the flight's first request, failedFirst: the
       // plugin asks from its own AFTER_START_MS on, before the app, and
       // may have failed DOWN_POLLS times before the app's first request.
+      // And after any while the route plugin loaded the routes, also while
+      // the route is held for it: SkyDemonConnect may have quit again soon
+      // after it started, the app answered once in between, which counts
+      // its failures anew, and the plugin not, failed DOWN_POLLS in a row
+      // across the two. And for PLUGIN_HOLD_MS after an answer that no
+      // longer says that the route plugin loads the routes: SkyDemonConnect
+      // may have just started again, without a request failed, and not
+      // been asked by the plugin yet; 0 while the plugin loads them, see
+      // pollOnce.
       // firstAsk: the next request is the flight's first.
       this.settleUntil = 0;
       this.failedFirst = false;
@@ -16634,7 +16670,10 @@
 
       this.failing = null;
       const failures = this.pollAnswered();
-      if (failures >= DOWN_POLLS - 1 || (failures > 0 && this.failedFirst)) {
+      if (
+        failures >= DOWN_POLLS - 1 ||
+        (failures > 0 && (this.failedFirst || !!this.avionics))
+      ) {
         this.settleUntil = Date.now() + FETCH_MS + RETRY_MS + POLL_MS;
       }
 
@@ -16653,18 +16692,7 @@
       try {
         answer = routeOf(resp, asked.body);
       } catch (e) {
-        console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
-        this.unreadable = true;
-        // Send to avionics goes, and with it the notification that says
-        // to tap it, offered again once one can be read, see offerAgain.
-        this.withdraw();
-        this.canSend.set(false);
-        this.canLoad.set(false);
-        this.canFile.set(false);
-        this.status.set("SkyDemonConnect's route can't be read");
-        this.sent.set(false);
-        this.refreshPage();
-        return POLL_MS;
+        return this.unreadableAnswer(e);
       }
       this.unreadable = false;
       this.importer.takeIn(answer.imported);
@@ -16697,6 +16725,18 @@
       }
       const route = answer.route;
       const avionics = avionicsLoading(resp.headers.get(G1000_HEADER));
+      // The route plugin loaded the routes until this answer, which no
+      // longer says so: it may have stopped, or failed to load the route,
+      // but SkyDemonConnect may also have just started again, not asked by
+      // the plugin yet. So the route stays the plugin's for PLUGIN_HOLD_MS,
+      // see update, and none goes out by itself, see settleUntil: held
+      // once, from the first such answer, as settleUntil is 0 while the
+      // plugin loads the routes.
+      if (avionics) {
+        this.settleUntil = 0;
+      } else if (this.avionics && !this.settleUntil) {
+        this.settleUntil = Date.now() + PLUGIN_HOLD_MS;
+      }
       const settling = !avionics && Date.now() < this.settleUntil;
       const first = this.first;
       if (!settling) {
@@ -17005,6 +17045,28 @@
     }
 
     /**
+     * Notes an answer that can't be read, e why, see pollOnce, logged
+     * once until one can, and returns when to ask again: the page says
+     * so, and offers nothing to do with the route.
+     */
+    unreadableAnswer(e) {
+      if (!this.unreadable) {
+        console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+      }
+      this.unreadable = true;
+      // Send to avionics goes, and with it the notification that says to
+      // tap it, offered again once one can be read, see offerAgain.
+      this.withdraw();
+      this.canSend.set(false);
+      this.canLoad.set(false);
+      this.canFile.set(false);
+      this.status.set("SkyDemonConnect's route can't be read");
+      this.sent.set(false);
+      this.refreshPage();
+      return POLL_MS;
+    }
+
+    /**
      * Notes a request SkyDemonConnect didn't answer, or answered with an
      * error, e, see pollFailed, and returns when to ask again. Once it is
      * down, the route's buttons go, and the page says so as text, once
@@ -17145,6 +17207,12 @@
                 : noRouteText(route, this.nameOf(route), this.elsewhereFrom)
               : "The " + avionics + " loads SkyDemon's routes in this aircraft",
         );
+        return;
+      }
+      // Held for the route plugin, see pollOnce: the page and the log
+      // still have the route as its, with what the page said, until the
+      // hold ends without it.
+      if (this.avionics && settling) {
         return;
       }
       // Gone, or failed to load this route for good: SkyDemonConnect then
@@ -17419,17 +17487,37 @@
         // set-up, its values read again, see CockpitSetup.recheck: at
         // the time it was first seen; but a set again, of a route saved
         // again, see CockpitSetup.again, at its own, as its line, the
-        // MFD's, first comes or changes.
-        const head = answer.setupDone.split("\n")[0];
+        // MFD's, first comes or changes. So is another set-up, e.g. of
+        // the airport alone after the landing, which may start and end
+        // between two requests: its line changed, and so did another of
+        // the lines both have, where neither the new nor the old one
+        // says of a value read back off, see READ_BACK_OFF, as a read
+        // again says a value anew only in place of its line, or after the
+        // others, see RecheckPass.say, which a longer line may push out,
+        // see setupDoneText; or once the reads again are over,
+        // READ_AGAIN_S after the set-up.
+        const lines = answer.setupDone.split("\n");
+        const was = this.setupDone.split("\n");
+        const now = SimVar.GetSimVarValue("E:ZULU TIME", "seconds");
+        const since =
+          (now - this.setupDoneAt + SECONDS_PER_DAY) % SECONDS_PER_DAY;
         if (
           !this.setupDone ||
-          (head.startsWith(SET_AGAIN_HEAD) &&
-            head !== this.setupDone.split("\n")[0])
+          (lines[0] !== was[0] &&
+            (lines[0].startsWith(SET_AGAIN_HEAD) ||
+              since >= READ_AGAIN_S ||
+              lines
+                .slice(1, was.length)
+                .some(
+                  (l, i) =>
+                    l !== was[i + 1] &&
+                    !READ_BACK_OFF.test(l) &&
+                    !READ_BACK_OFF.test(was[i + 1]),
+                )))
         ) {
-          this.setupDoneAt = zuluNow();
+          this.setupDoneAt = now;
         }
         this.setupDone = answer.setupDone;
-        const lines = answer.setupDone.split("\n");
         // A set again loads none, and has no line of them.
         this.pluginLoads =
           lines.find((l) =>
@@ -17441,7 +17529,11 @@
           "The " +
             avionics +
             ": " +
-            pluginSetupText(lines[0], this.setupDoneAt, lines.slice(1)),
+            pluginSetupText(
+              lines[0],
+              zuluText(this.setupDoneAt),
+              lines.slice(1),
+            ),
           lines.slice(1),
           null,
           pluginSetupWarn(lines[0], lines.slice(1)),

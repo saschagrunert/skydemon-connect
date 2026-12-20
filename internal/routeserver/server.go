@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -351,12 +352,15 @@ type Server struct {
 	// which avionics, as G1000Header names them; failed is the route it
 	// said then it failed to load for good, "" for none, and done what
 	// its cockpit set-up did, see setupDone, "" for nothing yet, and
-	// state what it does, see SetupStateParam, "" while done says it.
+	// state what it does, see SetupStateParam, "" while done says it;
+	// doneAt is when the set-up of done was logged as one, see
+	// logPluginDoneLocked.
 	avionicsAt time.Time
 	avionics   string
 	failed     string
 	done       string
 	state      string
+	doneAt     time.Time
 	// namings are NameRoutes', one for each of Config's Namers, in their
 	// order, fixed but for what each holds, and locals Config's Locals,
 	// fixed, with localState the state of what they named the route read
@@ -1170,8 +1174,8 @@ func (s *Server) logOtherPlugin(id string) {
 // that it waits for the avionics' power, each logged as it changes, see
 // logOnce.changed: what it did changed without a request without it
 // between, as its set-up read its values again, as checked again, as set
-// again, see setAgain, or as the arrival presets, see arrived. Call it
-// with s.mu held.
+// again, see setAgain, as the arrival presets, see arrived, or as
+// another set-up, see logPluginDoneLocked. Call it with s.mu held.
 func (s *Server) avionicsAskedLocked(
 	client, name string,
 	failed loadFailure,
@@ -1203,7 +1207,7 @@ func (s *Server) avionicsAskedLocked(
 
 	logIt, until = s.once.changed(&s.once.pluginDone, set.done, now)
 	if logIt {
-		s.logPluginDone(client, set.done, before)
+		s.logPluginDoneLocked(client, set.done, before, now)
 	}
 
 	s.logCapped("what "+client+" set up", maxSetupStates, until)
@@ -1239,25 +1243,78 @@ func (s *Server) failedRouteLocked(id, why string) string {
 	return text
 }
 
-// logPluginDone logs done, what the route plugin of client's cockpit
-// set-up did, changed of before, what it did before, "" for nothing: as
-// the arrival presets, see arrived, as set again, see setAgain, as
-// checked again, its values read again, else as set up.
-func (s *Server) logPluginDone(client, done, before string) {
+// logPluginDoneLocked logs done, what the route plugin of client's
+// cockpit set-up did, changed at now of before, what it did before, ""
+// for nothing: as the arrival presets, see arrived, as set again, see
+// setAgain, as checked again, its values read again, else as set up,
+// also where another set-up, see anotherSetup, e.g. of the airport alone
+// after the landing, started and ended between two requests. Call it
+// with s.mu held.
+func (s *Server) logPluginDoneLocked(client, done, before string, now time.Time) {
 	switch {
 	case arrived(done, before) != "":
 		s.log.Printf("route: %s preset the COM radios' standby for the arrival: %s",
 			client, arrived(done, before))
 	case setAgain(done, before):
+		s.doneAt = now
 		s.log.Printf("route: %s set the cockpit again, as the route changed in SkyDemon: %s",
 			client, oneLine(done))
-	case before != "":
+	case before != "" && !anotherSetup(done, before, now.Sub(s.doneAt)):
 		s.log.Printf("route: %s's cockpit set-up, checked again: %s", client, oneLine(done))
 	default:
+		s.doneAt = now
 		s.log.Printf("route: %s set up the cockpit; the EFB app shows what it did: %s",
 			client, oneLine(done))
 	}
 }
+
+// anotherSetup reports whether done, what a route plugin's cockpit set-up
+// did, is another set-up's than before, what it did before, of a set-up
+// since ago: its first line, the MFD's, changed, and so did another of
+// the lines both have, where neither the new nor the old one says of a
+// value read back off, see ReadBackOff, as reading its values again says
+// one anew only in place of its line, or after the others, which a
+// longer line may push out; or once those reads are over, SetupReadAgain
+// after the set-up. The EFB app's Sender.takeSetup tells them apart so
+// too.
+func anotherSetup(done, before string, since time.Duration) bool {
+	lines := strings.Split(done, "\n")
+	was := strings.Split(before, "\n")
+
+	if lines[0] == was[0] {
+		return false
+	}
+
+	if since >= SetupReadAgain {
+		return true
+	}
+
+	for i := 1; i < min(len(lines), len(was)); i++ {
+		if lines[i] != was[i] && !readBackOff.MatchString(lines[i]) &&
+			!readBackOff.MatchString(was[i]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// ReadBackOff is what the line of a value read back off says in what a
+// route plugin's cockpit set-up did, as only a read again changes such a
+// line: one not taken, one changed meanwhile, one the aircraft put back,
+// set again or not, see the plugins' readStep and RecheckPass. The EFB
+// app has it as READ_BACK_OFF, as a test checks.
+const ReadBackOff = `not taken| meanwhile| put back | went back to `
+
+// readBackOff matches ReadBackOff.
+var readBackOff = regexp.MustCompile(ReadBackOff)
+
+// SetupReadAgain is how long what a route plugin's cockpit set-up did
+// may change as it reads its values again, after its read back: longer
+// than its SETUP_LATE_RECHECK_MS and SETUP_RECHECK_MS, with a request of
+// the plugin's and one of the EFB app's that tell it. The EFB app has it
+// as READ_AGAIN_S, as a test checks.
+const SetupReadAgain = 2 * time.Minute
 
 // current is the newest route for a client, nil without one, and why
 // not, see reasonFor, and logs what changed: a route new to client as
