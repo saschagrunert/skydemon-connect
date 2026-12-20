@@ -964,6 +964,9 @@ test("an unreadable route is said once, until one can be read", async () => {
       headers: { get: () => null },
       text: () => Promise.resolve("<html>"),
     });
+  // Logged as an error once too, not at each poll.
+  const logged = () =>
+    scope.logged.error.filter((l) => l.includes("unreadable route: ")).length;
   net.fetch = unreadable;
   assert.equal(await p.pollOnce(), 3000);
   assert.equal(
@@ -973,6 +976,7 @@ test("an unreadable route is said once, until one can be read", async () => {
   scope.screen.textContent = "";
   await p.pollOnce();
   assert.equal(scope.screen.textContent, "");
+  assert.equal(logged(), 1);
   net.fetch = () => Promise.resolve(answer(null));
   await p.pollOnce();
   net.fetch = unreadable;
@@ -981,6 +985,7 @@ test("an unreadable route is said once, until one can be read", async () => {
     scope.screen.textContent,
     "SkyDemonConnect's route can't be read",
   );
+  assert.equal(logged(), 2);
 
   // JSON that isn't a route of two points or more is one too, said as
   // such, not a fault of the poll's.

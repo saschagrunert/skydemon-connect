@@ -13035,8 +13035,8 @@
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.pollTimer = null;
       this.warned = false;
-      // unreadable: the MFD said that SkyDemonConnect's answer can't be
-      // read, once until one can.
+      // unreadable: the MFD and the log said that SkyDemonConnect's
+      // answer can't be read, once until one can.
       this.unreadable = false;
       // retried is the save of a route, see saveOf, asked for again after
       // a failed load; failedSave the save of one not loaded, as it failed
@@ -13739,16 +13739,19 @@
       }
 
       // 404: no route saved yet, or why there is none. One that can't be
-      // read is said once, as the EFB app says it, until one can; not
-      // while SkyDemonConnect says it was updated, which tells why: that
-      // is said once, and this not at all then.
+      // read is said once, as the EFB app says it, until one can, and so
+      // is logged; not on the MFD while SkyDemonConnect says it was
+      // updated, which tells why: that is said once, and this not at all
+      // then.
       let answer;
       try {
         answer = routeOf(resp, asked.body);
       } catch (e) {
-        console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
-        if (!this.unreadable && !updated) {
-          message("SkyDemonConnect's route can't be read", true, true);
+        if (!this.unreadable) {
+          console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+          if (!updated) {
+            message("SkyDemonConnect's route can't be read", true, true);
+          }
         }
         this.unreadable = true;
         return POLL_MS;

@@ -516,6 +516,22 @@ async function poll(s) {
   return next;
 }
 
+// How long the app holds the route for a route plugin after an answer
+// that no longer says that it loads the routes: its PLUGIN_HOLD_MS.
+const PLUGIN_HOLD_MS = 11000;
+
+/**
+ * Asks for the route as poll does, of answers that no longer say that a
+ * route plugin loads the routes, as it stopped or failed to load the
+ * route for good: once, and once more as the app's hold for the plugin
+ * is over, PLUGIN_HOLD_MS later on clock, when it takes over.
+ */
+async function pollGone(s, clock) {
+  await poll(s);
+  clock.now += PLUGIN_HOLD_MS;
+  return poll(s);
+}
+
 /** What the page says of a route saved before the flight, nm away. */
 function away(nm) {
   return "Not sent: it starts " + nm + " NM away";
@@ -612,6 +628,8 @@ module.exports = {
   ROUTE,
   routeSender,
   poll,
+  PLUGIN_HOLD_MS,
+  pollGone,
   away,
   noRoute,
   OFFERED,

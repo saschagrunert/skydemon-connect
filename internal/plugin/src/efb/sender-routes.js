@@ -86,7 +86,10 @@
 
       this.failing = null;
       const failures = this.pollAnswered();
-      if (failures >= DOWN_POLLS - 1 || (failures > 0 && this.failedFirst)) {
+      if (
+        failures >= DOWN_POLLS - 1 ||
+        (failures > 0 && (this.failedFirst || !!this.avionics))
+      ) {
         this.settleUntil = Date.now() + FETCH_MS + RETRY_MS + POLL_MS;
       }
 
@@ -105,18 +108,7 @@
       try {
         answer = routeOf(resp, asked.body);
       } catch (e) {
-        console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
-        this.unreadable = true;
-        // Send to avionics goes, and with it the notification that says
-        // to tap it, offered again once one can be read, see offerAgain.
-        this.withdraw();
-        this.canSend.set(false);
-        this.canLoad.set(false);
-        this.canFile.set(false);
-        this.status.set("SkyDemonConnect's route can't be read");
-        this.sent.set(false);
-        this.refreshPage();
-        return POLL_MS;
+        return this.unreadableAnswer(e);
       }
       this.unreadable = false;
       this.importer.takeIn(answer.imported);
@@ -149,6 +141,18 @@
       }
       const route = answer.route;
       const avionics = avionicsLoading(resp.headers.get(G1000_HEADER));
+      // The route plugin loaded the routes until this answer, which no
+      // longer says so: it may have stopped, or failed to load the route,
+      // but SkyDemonConnect may also have just started again, not asked by
+      // the plugin yet. So the route stays the plugin's for PLUGIN_HOLD_MS,
+      // see update, and none goes out by itself, see settleUntil: held
+      // once, from the first such answer, as settleUntil is 0 while the
+      // plugin loads the routes.
+      if (avionics) {
+        this.settleUntil = 0;
+      } else if (this.avionics && !this.settleUntil) {
+        this.settleUntil = Date.now() + PLUGIN_HOLD_MS;
+      }
       const settling = !avionics && Date.now() < this.settleUntil;
       const first = this.first;
       if (!settling) {
@@ -457,6 +461,28 @@
     }
 
     /**
+     * Notes an answer that can't be read, e why, see pollOnce, logged
+     * once until one can, and returns when to ask again: the page says
+     * so, and offers nothing to do with the route.
+     */
+    unreadableAnswer(e) {
+      if (!this.unreadable) {
+        console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
+      }
+      this.unreadable = true;
+      // Send to avionics goes, and with it the notification that says to
+      // tap it, offered again once one can be read, see offerAgain.
+      this.withdraw();
+      this.canSend.set(false);
+      this.canLoad.set(false);
+      this.canFile.set(false);
+      this.status.set("SkyDemonConnect's route can't be read");
+      this.sent.set(false);
+      this.refreshPage();
+      return POLL_MS;
+    }
+
+    /**
      * Notes a request SkyDemonConnect didn't answer, or answered with an
      * error, e, see pollFailed, and returns when to ask again. Once it is
      * down, the route's buttons go, and the page says so as text, once
@@ -597,6 +623,12 @@
                 : noRouteText(route, this.nameOf(route), this.elsewhereFrom)
               : "The " + avionics + " loads SkyDemon's routes in this aircraft",
         );
+        return;
+      }
+      // Held for the route plugin, see pollOnce: the page and the log
+      // still have the route as its, with what the page said, until the
+      // hold ends without it.
+      if (this.avionics && settling) {
         return;
       }
       // Gone, or failed to load this route for good: SkyDemonConnect then
@@ -871,17 +903,37 @@
         // set-up, its values read again, see CockpitSetup.recheck: at
         // the time it was first seen; but a set again, of a route saved
         // again, see CockpitSetup.again, at its own, as its line, the
-        // MFD's, first comes or changes.
-        const head = answer.setupDone.split("\n")[0];
+        // MFD's, first comes or changes. So is another set-up, e.g. of
+        // the airport alone after the landing, which may start and end
+        // between two requests: its line changed, and so did another of
+        // the lines both have, where neither the new nor the old one
+        // says of a value read back off, see READ_BACK_OFF, as a read
+        // again says a value anew only in place of its line, or after the
+        // others, see RecheckPass.say, which a longer line may push out,
+        // see setupDoneText; or once the reads again are over,
+        // READ_AGAIN_S after the set-up.
+        const lines = answer.setupDone.split("\n");
+        const was = this.setupDone.split("\n");
+        const now = SimVar.GetSimVarValue("E:ZULU TIME", "seconds");
+        const since =
+          (now - this.setupDoneAt + SECONDS_PER_DAY) % SECONDS_PER_DAY;
         if (
           !this.setupDone ||
-          (head.startsWith(SET_AGAIN_HEAD) &&
-            head !== this.setupDone.split("\n")[0])
+          (lines[0] !== was[0] &&
+            (lines[0].startsWith(SET_AGAIN_HEAD) ||
+              since >= READ_AGAIN_S ||
+              lines
+                .slice(1, was.length)
+                .some(
+                  (l, i) =>
+                    l !== was[i + 1] &&
+                    !READ_BACK_OFF.test(l) &&
+                    !READ_BACK_OFF.test(was[i + 1]),
+                )))
         ) {
-          this.setupDoneAt = zuluNow();
+          this.setupDoneAt = now;
         }
         this.setupDone = answer.setupDone;
-        const lines = answer.setupDone.split("\n");
         // A set again loads none, and has no line of them.
         this.pluginLoads =
           lines.find((l) =>
@@ -893,7 +945,11 @@
           "The " +
             avionics +
             ": " +
-            pluginSetupText(lines[0], this.setupDoneAt, lines.slice(1)),
+            pluginSetupText(
+              lines[0],
+              zuluText(this.setupDoneAt),
+              lines.slice(1),
+            ),
           lines.slice(1),
           null,
           pluginSetupWarn(lines[0], lines.slice(1)),

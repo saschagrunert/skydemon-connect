@@ -428,6 +428,109 @@ func TestSetupDoneForEFB(t *testing.T) {
 	}
 }
 
+// What the route plugin's set-up did, its first line changed as it reads
+// its values again, is logged as checked again: then it says or said that
+// the aircraft didn't take a value, and only within SetupReadAgain of the
+// set-up. Else it is another set-up, e.g. of the airport alone after the
+// landing, which may start and end between two requests. Another line
+// changed later, e.g. the fuel totalizer's, is the same set-up's.
+func TestSetupDoneLaterLogged(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, &setupSwitch{on: true}, false)
+		told := func(done string) {
+			get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
+				"="+url.QueryEscape(done), coui)
+		}
+		set := "Cockpit set: ALT 3000, COM GND\nCOM1 Ground 121.900: EDAA's"
+
+		told("Cockpit set: ALT 3000; not taken: COM\nCOM1 Ground 121.900 not taken")
+		time.Sleep(20 * time.Second)
+		told(set + " (set again after the aircraft didn't take it at first)")
+		time.Sleep(routeserver.SetupReadAgain)
+		told(set + "\nG1000 fuel totalizer set to 75.7 L (20.0 gal): the fuel on board changed")
+		// After the landing, the airport alone, its read again, and a route
+		// saved soon after.
+		told("Cockpit set: QNH 1013; not taken: COM\nCOM1 Unicom 122.500 not taken")
+		time.Sleep(30 * time.Second)
+		told("Cockpit set: QNH 1013, COM UNICOM\nCOM1 Unicom 122.500: EDBB's (set again)")
+		time.Sleep(10 * time.Second)
+		told("Cockpit set: ALT 3000, HDG/CRS 303, QNH 1013\nHeading bug 303°")
+
+		log := out.String()
+		if strings.Count(log, "set up the cockpit") != 3 ||
+			strings.Count(log, "checked again") != 3 ||
+			!strings.Contains(log, "route: the G1000 set up the cockpit; the EFB app shows what "+
+				"it did: Cockpit set: QNH 1013; not taken: COM | ") ||
+			!strings.Contains(log, "route: the G1000 set up the cockpit; the EFB app shows what "+
+				"it did: Cockpit set: ALT 3000, HDG/CRS 303, QNH 1013 | ") {
+			t.Errorf("logged:\n%s", log)
+		}
+	})
+}
+
+// What the route plugin's set-up did, its first line changed as a read
+// again set a value again that the aircraft changed meanwhile or put
+// back, and the aircraft took then, is logged as checked again.
+func TestSetupDoneReadAgainLogged(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, &setupSwitch{on: true}, false)
+		told := func(done string) {
+			get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
+				"="+url.QueryEscape(done), coui)
+			time.Sleep(10 * time.Second)
+		}
+
+		told("Cockpit set: QNH 1013, COM ATIS\n" +
+			"COM1 Ground 121.900: changed to 124.000 meanwhile")
+		told("Cockpit set: QNH 1013, COM GND/ATIS\n" +
+			"COM1 Ground 121.900 (set again after the aircraft didn't take it at first)")
+		told("Cockpit set: QNH 1012; not taken: COM\n" +
+			"COM1 Ground went back to 124.000 after it was set, not set again: the set-up is off")
+		told("Cockpit set: QNH 1012, COM GND/ATIS\n" +
+			"Altimeter 1012 hPa (set again after the aircraft put back 1009 hPa)")
+
+		log := out.String()
+		if strings.Count(log, "set up the cockpit") != 1 ||
+			strings.Count(log, "checked again") != 3 {
+			t.Errorf("logged:\n%s", log)
+		}
+	})
+}
+
+// In an aircraft that never takes a value, each set-up of the route
+// plugin's says so: one after the other, e.g. of the airport alone after
+// the landing and of a route saved soon after, is logged as set up all
+// the same, as its other lines changed.
+func TestSetupDoneNotTakenLogged(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, &setupSwitch{on: true}, false)
+		told := func(done string) {
+			get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
+				"="+url.QueryEscape(done), coui)
+			time.Sleep(10 * time.Second)
+		}
+
+		told("Cockpit set: QNH 1013, COM UNICOM; not taken: COM2\n" +
+			"For EDBB, without a route: after the landing\n" +
+			"COM2 guard 121.500 not taken by this aircraft")
+		told("Cockpit set: ALT 3000, HDG/CRS, QNH, COM; not taken: COM2\n" +
+			"Heading bug 303°\n" +
+			"COM2 guard 121.500 not taken by this aircraft")
+
+		log := out.String()
+		if strings.Count(log, "set up the cockpit") != 2 ||
+			strings.Count(log, "checked again") != 0 {
+			t.Errorf("logged:\n%s", log)
+		}
+	})
+}
+
 // While the route plugin says it failed to load the route for good, which
 // the EFB app may then send, the EFB app gets neither the plugin's header
 // nor what its set-up did, as it may set up itself.

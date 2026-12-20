@@ -262,6 +262,51 @@ func TestEFBWaitsForG1000(t *testing.T) {
 	}
 }
 
+// The EFB app and the route server take a route plugin's cockpit set-up
+// whose summary changed, saying or having said that the aircraft didn't
+// take a value, for another set-up only once its reads again are over:
+// the late one after the read back, one more after it set a value again,
+// and a request of each script that tells it.
+func TestSetupReadAgainAsServer(t *testing.T) {
+	t.Parallel()
+
+	efb := number(t, efbScript, "READ_AGAIN_S")
+	if want := int(routeserver.SetupReadAgain.Seconds()); efb != want {
+		t.Errorf("the EFB takes reads again for %d s, the route server for %d s", efb, want)
+	}
+
+	reads := number(t, routeScript, "SETUP_LATE_RECHECK_MS") +
+		number(t, routeScript, "SETUP_RECHECK_MS") +
+		number(t, routeScript, "POLL_MS") + number(t, efbScript, "POLL_MS")
+	if reads >= efb*1000 {
+		t.Errorf("the reads again take up to %d ms, longer than READ_AGAIN_S, %d s", reads, efb)
+	}
+}
+
+// The EFB app and the route server tell a read again of a route plugin's
+// cockpit set-up by the same texts of a value read back off.
+func TestReadBackOffAsServer(t *testing.T) {
+	t.Parallel()
+
+	if got := jsRegexp(t, efbScript, "READ_BACK_OFF"); got != routeserver.ReadBackOff {
+		t.Errorf("READ_BACK_OFF %q, routeserver.ReadBackOff %q", got, routeserver.ReadBackOff)
+	}
+}
+
+// After an answer that no longer says that the route plugin loads the
+// routes, the EFB app holds the route for the plugin until its next
+// request, also of one that waited for a route's name, and the app's own
+// after it.
+func TestEFBHoldsForG1000(t *testing.T) {
+	t.Parallel()
+
+	next := number(t, routeScript, "POLL_MS") + number(t, routeScript, "NAME_MS") +
+		number(t, efbScript, "POLL_MS")
+	if hold := number(t, efbScript, "PLUGIN_HOLD_MS"); hold < next {
+		t.Errorf("the EFB app holds the route for %d ms, the G1000 may ask %d ms later", hold, next)
+	}
+}
+
 // Both scripts take an airport for a heliport on its airfield as
 // position.NearestAirport does, for the GTN's plan and the .pln.
 func TestHelipadAsGo(t *testing.T) {

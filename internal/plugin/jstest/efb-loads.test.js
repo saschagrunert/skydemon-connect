@@ -16,6 +16,7 @@ const {
   ROUTE,
   routeSender,
   poll,
+  pollGone,
   UNREADABLE,
 } = require("./efb-helpers.js");
 const {
@@ -3468,7 +3469,7 @@ test("Sender: a route plugin's set-up that loaded its route's fuel doesn't hide 
     g1000: true,
     avionics: "G3000",
   };
-  const { s } = cockpitSender(box);
+  const { s, clock } = cockpitSender(box);
   await poll(s);
   assert.match(s.setupStatus.get(), /^The G3000: Cockpit set /);
   // The G3000 fails a newer one, saved away from the start, for good:
@@ -3482,7 +3483,7 @@ test("Sender: a route plugin's set-up that loaded its route's fuel doesn't hide 
       { name: "Pilot & passenger", fuel: false, amount: 160 },
     ],
   });
-  await poll(s);
+  await pollGone(s, clock);
   await poll(s);
   assert.match(s.setupStatus.get(), /^The G3000: Cockpit set /);
   assert.equal(s.canLoad.get(), true);

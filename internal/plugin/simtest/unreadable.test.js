@@ -8,8 +8,8 @@ const { test } = require("node:test");
 const { session } = require("./world.js");
 const { EDAA, EDBB, route } = require("./places.js");
 
-// What both tell the pilot of it, and what each logs of every such
-// answer, as an error.
+// What both tell the pilot of it, and what each logs of it, as an
+// error, once until an answer can be read again.
 const CANT_READ = "SkyDemonConnect's route can't be read";
 const UNREADABLE = /^unreadable route: /;
 
@@ -25,9 +25,11 @@ test("with a G1000, an answer that can't be read is told, and the route loads on
     efb.log.expectError(UNREADABLE);
     await pilot.prepare();
 
-    // The MFD says so once, and the page says so. Nothing is loaded, and
-    // the cockpit isn't set up.
+    // The MFD says so once, and the page says so; each logs it once.
+    // Nothing is loaded, and the cockpit isn't set up.
     assert.equal(g1000.mfd.count(CANT_READ), 1);
+    assert.equal(g1000.log.count(UNREADABLE), 1);
+    assert.equal(efb.log.count(UNREADABLE), 1);
     assert.equal(efb.status.last, CANT_READ);
     assert.deepEqual(g1000.flightPlan(), []);
     assert.equal(g1000.loads, 0);
@@ -51,9 +53,10 @@ test("without a route plugin, an answer that can't be read is told, and the rout
     efb.log.expectError(UNREADABLE);
     await pilot.prepare();
 
-    // The page says so, and has no Send to avionics. Nothing is sent, and
-    // the cockpit isn't set up.
+    // The page says so, and has no Send to avionics; the app logs it
+    // once. Nothing is sent, and the cockpit isn't set up.
     assert.equal(efb.status.last, CANT_READ);
+    assert.equal(efb.log.count(UNREADABLE), 1);
     assert.equal(efb.canSend(), false);
     assert.deepEqual(efb.sent, []);
     assert.equal(cockpit.keys.length, 0);

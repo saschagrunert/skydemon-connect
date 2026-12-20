@@ -731,7 +731,8 @@ What the EFB app set up itself stays there until another route comes or
 the flight ends. What the route plugin set up comes after the avionics'
 name, e.g. `The G1000: Cockpit set 14:32Z: …`, as SkyDemonConnect hands
 it on, at the time the app first had it, also once it read its values
-again, and stays until the flight ends.
+again, and stays until the flight ends or the plugin sets up again,
+e.g. the airport alone after the landing, at its own time.
 
 ### Before it has set up
 

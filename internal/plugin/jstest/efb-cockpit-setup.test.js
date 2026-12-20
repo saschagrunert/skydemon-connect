@@ -24,6 +24,7 @@ const {
   ROUTE,
   routeSender,
   poll,
+  pollGone,
   saying,
   UNREADABLE,
 } = require("./efb-helpers.js");
@@ -235,10 +236,10 @@ test("Sender: cockpit set-up, a flight left before the read back says nothing", 
 
 test("Sender: a route the plugin failed to load for good sets nothing by itself, but sent with Send at its start, which the app then sets up", async () => {
   const box = { route: LEVEL_ROUTE, g1000: true };
-  const { s, keys } = autopilotSender(box);
+  const { s, keys, clock } = autopilotSender(box);
   await poll(s);
   box.g1000 = false;
-  await poll(s);
+  await pollGone(s, clock);
   assert.deepEqual(keys, []);
   s.sendNewest();
   await settle();
@@ -398,6 +399,136 @@ test("Sender: the route plugin's cockpit set-up, as SkyDemonConnect hands it on,
     t.s.setupStatus.get(),
     /^Cockpit set 01:00Z: ALT 4500, HDG\/CRS 093/,
   );
+});
+
+test("Sender: a route plugin's set-up read again is on the page at its time, a later one at its own", async () => {
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, {
+      cockpitSetupDone: "Cockpit set: ALT 4500; not taken: HDG\nHDG not taken",
+    }),
+    g1000: true,
+    avionics: "G3000",
+  };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  const done = "Cockpit set: ALT 4500, HDG 093\nHDG 093 (set again)";
+  // Read again a minute later, its summary changed: the same set-up.
+  values["E:ZULU TIME"] = 3660;
+  box.route = Object.assign({}, NAV_ROUTE, { cockpitSetupDone: done });
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "The G3000: Cockpit set 01:00Z: ALT 4500, HDG 093",
+  );
+  // Its fuel totalizer's line, later: the same too.
+  values["E:ZULU TIME"] = 4200;
+  box.route = Object.assign({}, NAV_ROUTE, {
+    cockpitSetupDone: done + "\nG3000 fuel totalizer set to 100.0 L",
+  });
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "The G3000: Cockpit set 01:00Z: ALT 4500, HDG 093",
+  );
+  // Another set-up, e.g. of the airport alone after the landing, between
+  // two of the plugin's requests: at its own time, also where it says
+  // "not taken", once the reads again of the one before are over.
+  box.route = Object.assign({}, NAV_ROUTE, {
+    cockpitSetupDone:
+      "Cockpit set: QNH 1013; not taken: COM\nCOM1 Unicom 122.500 not taken",
+  });
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "The G3000: Cockpit set 01:10Z: QNH 1013; not taken: COM",
+  );
+  // Its read again, which says the value not taken anew, and one soon
+  // after, of a route saved, whose lines say of other values.
+  values["E:ZULU TIME"] = 4230;
+  box.route = Object.assign({}, NAV_ROUTE, {
+    cockpitSetupDone:
+      "Cockpit set: QNH 1013, COM UNICOM\nCOM1 Unicom 122.500 (set again after the aircraft didn't take it at first)",
+  });
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "The G3000: Cockpit set 01:10Z: QNH 1013, COM UNICOM",
+  );
+  values["E:ZULU TIME"] = 4260;
+  box.route = Object.assign({}, NAV_ROUTE, {
+    cockpitSetupDone:
+      "Cockpit set: ALT 4500, HDG 093, QNH 1013\nAutopilot altitude 4,500 ft",
+  });
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "The G3000: Cockpit set 01:11Z: ALT 4500, HDG 093, QNH 1013",
+  );
+});
+
+test("Sender: a route plugin's later set-up, in an aircraft that never takes a value, is on the page at its own time", async () => {
+  // Each set-up says that COM2 isn't taken: the airport alone after the
+  // landing, and a route saved a minute later.
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, {
+      cockpitSetupDone:
+        "Cockpit set: QNH 1013, COM UNICOM; not taken: COM2\nFor EDBB, without a route: after the landing\nAltimeter set to QNH 1013 hPa\nCOM2 guard 121.500 not taken by this aircraft",
+    }),
+    g1000: true,
+    avionics: "G1000",
+  };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "The G1000: Cockpit set 01:00Z: QNH 1013, COM UNICOM; not taken: COM2",
+  );
+  values["E:ZULU TIME"] += 60;
+  box.route = Object.assign({}, NAV_ROUTE, {
+    cockpitSetupDone:
+      "Cockpit set: ALT 3000, HDG/CRS, QNH, COM; not taken: COM2\nAutopilot altitude 3,000 ft\nHeading bug 303°\nAltimeter set to QNH 1013 hPa\nCOM2 guard 121.500 not taken by this aircraft",
+  });
+  await poll(s);
+  assert.equal(
+    s.setupStatus.get(),
+    "The G1000: Cockpit set 01:01Z: ALT 3000, HDG/CRS, QNH, COM; not taken: COM2",
+  );
+});
+
+test("Sender: a route plugin's set-up read again, a value changed meanwhile or put back by the aircraft, is on the page at its time", async () => {
+  // A radio that put back a frequency of its own after the set-up set
+  // it, e.g. a GTN booting: changed meanwhile at the read back, set
+  // again and taken 10 s later, which changes the MFD's line.
+  const meanwhile =
+    "Cockpit set: QNH 1013, COM ATIS\nCOM1 Ground 121.900: changed to 124.000 meanwhile\nCOM1 standby ATIS 123.125";
+  const taken =
+    "Cockpit set: QNH 1013, COM GND/ATIS\nCOM1 Ground 121.900 (set again after the aircraft didn't take it at first)\nCOM1 standby ATIS 123.125";
+  // The radio put it back again, and the set-up was turned off since.
+  const went =
+    "Cockpit set: QNH 1013; not taken: COM\nCOM1 Ground went back to 124.000 after it was set, not set again: the set-up is off\nCOM1 standby ATIS 123.125";
+  // An altimeter the aircraft put back after the read back, set again
+  // and taken as rounded.
+  const put =
+    "Cockpit set: QNH 1012, COM GND/ATIS\nAltimeter 1012 hPa (set again after the aircraft put back 1009 hPa)";
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, { cockpitSetupDone: meanwhile }),
+    g1000: true,
+    avionics: "G1000",
+  };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  const at = "The G1000: Cockpit set 01:00Z: QNH 1013, COM ";
+  assert.equal(s.setupStatus.get(), at + "ATIS");
+  for (const [done, line] of [
+    [taken, at + "GND/ATIS"],
+    [went, "The G1000: Cockpit set 01:00Z: QNH 1013; not taken: COM"],
+    [put, "The G1000: Cockpit set 01:00Z: QNH 1012, COM GND/ATIS"],
+  ]) {
+    values["E:ZULU TIME"] += 30;
+    box.route = Object.assign({}, NAV_ROUTE, { cockpitSetupDone: done });
+    await poll(s);
+    assert.equal(s.setupStatus.get(), line);
+  }
 });
 
 test("Sender: off by SkyDemonConnect's switch, as its answers tell, the app sets up nothing", async () => {
@@ -1260,7 +1391,7 @@ test("Sender: the cockpit set-up of a flight left goes with it, said; the next s
 
 test("Sender: a route plugin loading the routes forgets the app's set-up for good, said", async () => {
   const box = { route: LEVEL_ROUTE, urls: [] };
-  const { s, keys, values } = coldSender(box);
+  const { s, keys, values, clock } = coldSender(box);
   await poll(s);
   box.g1000 = true;
   box.avionics = "G1000";
@@ -1271,7 +1402,7 @@ test("Sender: a route plugin loading the routes forgets the app's set-up for goo
   // Also once it failed to load the route, which the app may send then.
   box.g1000 = false;
   values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
-  await poll(s);
+  await pollGone(s, clock);
   stable(box);
   await poll(s);
   assert.equal(s.setup.waiting, null);
@@ -1294,7 +1425,7 @@ test("Sender: a route plugin loading the routes forgets the app's set-up for goo
   assert.equal(t.s.setup.parked, null);
   parked.g1000 = false;
   t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
-  await poll(t.s);
+  await pollGone(t.s, t.clock);
   await poll(t.s);
   stable(parked);
   await poll(t.s);
@@ -1353,7 +1484,7 @@ test("Sender: what goes to SkyDemonConnect of the set-up is whole lines within S
 
 test("Sender: a route plugin giving up a newer route leaves nothing said of the route before", async () => {
   const box = { route: ROUTE };
-  const { s } = routeSender(box);
+  const { s, clock } = routeSender(box);
   await poll(s);
   assert.equal(box.sent.length, 1);
   const said = s.status.get();
@@ -1363,7 +1494,7 @@ test("Sender: a route plugin giving up a newer route leaves nothing said of the 
   box.route = Object.assign({}, ROUTE, { id: "r2" });
   await poll(s);
   box.g1000 = false;
-  await poll(s);
+  await pollGone(s, clock);
   assert.notEqual(s.status.get(), said);
   assert.equal(s.status.get(), "Not sent to the avionics yet");
   assert.equal(s.page.get().send, true);
