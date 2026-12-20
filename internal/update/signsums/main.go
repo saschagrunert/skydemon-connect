@@ -188,6 +188,7 @@ func generate(path string, random io.Reader, out io.Writer) error {
 		return fmt.Errorf("generate: %w", err)
 	}
 
+	//nolint:forbidigo // a new file, written only
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, seedMode)
 	if err != nil {
 		return err
@@ -229,7 +230,7 @@ func readSums(path, version string, channel update.Channel) ([]byte, error) {
 		return nil, fmt.Errorf("%s %s: %w", channel, version, errKind)
 	}
 
-	f, err := os.Open(path)
+	f, err := fileio.Open(path)
 	if err != nil {
 		return nil, err
 	}

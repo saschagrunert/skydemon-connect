@@ -482,9 +482,12 @@ func positionOf(point string) string {
 // SkyDemonConnect's, as match tells by what it holds, or why it isn't one
 // to replace or remove: errNotOurs for a link, another kind of file, one
 // too large, one match doesn't take, or one another user of the PC made;
-// an error fs.ErrNotExist matches for none.
+// an error fs.ErrNotExist matches for none. It is read once, without
+// waiting for a file another program has open, as the file is written,
+// see replaceFile: with the Writer locked, and a read that fails is
+// tried again later, as a write is.
 func (w *Writer) own(path string, maxSize int64, match func([]byte) bool) ([]byte, error) {
-	b, err := fileio.ReadRegularFileAtMost(path, maxSize)
+	b, err := fileio.ReadRegularFileAtMostOnce(path, maxSize)
 
 	switch {
 	case errors.Is(err, fileio.ErrNotRegular) || errors.Is(err, fileio.ErrTooBig):

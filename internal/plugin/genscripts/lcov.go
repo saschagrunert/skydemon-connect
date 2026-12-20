@@ -525,6 +525,7 @@ func sortedHits(byLine map[int][]hit) []lineHit {
 // mapFile maps the LCOV report at path onto the fragments of the
 // checkout at root, see mapLCOV, in place.
 func mapFile(path, root string) error {
+	//nolint:forbidigo // the report a test run just wrote, open in no other program
 	report, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("lcov: %w", err)

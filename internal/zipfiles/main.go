@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/zipname"
 )
 
@@ -150,7 +151,7 @@ func entry(arg string) (string, string, error) {
 }
 
 func add(archive *zip.Writer, src, name string, modified time.Time) error {
-	file, err := os.Open(src)
+	file, err := fileio.Open(src)
 	if err != nil {
 		return err
 	}

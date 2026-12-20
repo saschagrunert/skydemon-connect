@@ -133,17 +133,9 @@ type Journal struct {
 // without one. A journal naming a file outside dir is an error. One that
 // another program has open for a moment, e.g. a virus scanner checking
 // the new files as -finish-update starts, is tried again for about a
-// second, see fileio.WhileInUse.
+// second, see fileio.ReadFileAtMost.
 func ReadJournal(dir string) (*Journal, error) {
-	var b []byte
-
-	err := fileio.WhileInUse(func() error {
-		var err error
-
-		b, err = fileio.ReadFileAtMost(filepath.Join(dir, JournalName), maxJournal)
-
-		return err
-	})
+	b, err := fileio.ReadFileAtMost(filepath.Join(dir, JournalName), maxJournal)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

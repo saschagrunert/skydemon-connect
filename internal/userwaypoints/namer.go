@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
@@ -350,9 +351,13 @@ func (n *Namer) files() ([]file, int, error) {
 	return out, skipped, nil
 }
 
-// readFile reads the user waypoints of the file at path.
+// readFile reads the user waypoints of the file at path, once, without
+// waiting for a file another program has open, e.g. SkyDemon saving it:
+// the files are read with mu held, which LogNames holds with the route
+// server's lock, so that a wait would hold up every answer, once for
+// each file; one that fails is read again later, see retryLater.
 func readFile(path string) ([]Waypoint, error) {
-	f, err := os.Open(path)
+	f, err := fileio.OpenOnce(path)
 	if err != nil {
 		return nil, err
 	}

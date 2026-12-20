@@ -17,7 +17,7 @@ const fileMode = 0o600
 func openPort(name string, _ uint32) (io.WriteCloser, error) {
 	const flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
 
-	f, err := os.OpenFile(name, flags, fileMode)
+	f, err := os.OpenFile(name, flags, fileMode) //nolint:forbidigo // a port, written only
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", name, err)
 	}

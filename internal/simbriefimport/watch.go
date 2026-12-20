@@ -332,7 +332,7 @@ func (s *Import) tellRefused(ctx context.Context, u simbrief.User, err error) {
 	// under mu, as in saveFailed.
 	s.mu.Lock()
 
-	now, _, userErr := User(s.appDir)
+	now, _, userErr := userNow(s.appDir)
 	if userErr != nil || now.Key() != u.Key() {
 		s.mu.Unlock()
 
@@ -1194,7 +1194,7 @@ func (s *Import) saveFailed(
 	// it is being saved, leaves it the plan's.
 	s.mu.Lock()
 
-	now, _, err := User(s.appDir)
+	now, _, err := userNow(s.appDir)
 	if errors.Is(err, ErrNoUserFile) || (err == nil && now.Key() != seen.User) {
 		s.mu.Unlock()
 		s.log.Printf("simbrief: plan %s of a user no longer set up not imported: %v",

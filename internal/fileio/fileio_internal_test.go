@@ -325,7 +325,7 @@ func TestStagedPlaceAt(t *testing.T) {
 
 // ReadFileAtMost reads a file of up to n bytes; its errors name the file,
 // one too large ErrTooBig. ReadRegularFileAtMost reads none through a
-// link, nor a folder.
+// link, nor a folder. Their Once variants read as they do.
 func TestReadFileAtMost(t *testing.T) {
 	t.Parallel()
 
@@ -362,18 +362,110 @@ func TestReadFileAtMost(t *testing.T) {
 			continue
 		}
 
-		read := ReadFileAtMost
+		reads := map[string]func(string, int64) ([]byte, error){
+			"": ReadFileAtMost, ", once": ReadFileAtMostOnce,
+		}
 		if tc.regular {
-			read = ReadRegularFileAtMost
+			reads = map[string]func(string, int64) ([]byte, error){
+				"": ReadRegularFileAtMost, ", once": ReadRegularFileAtMostOnce,
+			}
 		}
 
-		b, err := read(tc.path, 4)
-		if !errors.Is(err, tc.err) || string(b) != tc.want {
-			t.Errorf("%s: %q, %v, want %q, %v", tc.name, b, err, tc.want, tc.err)
+		for variant, read := range reads {
+			b, err := read(tc.path, 4)
+			if !errors.Is(err, tc.err) || string(b) != tc.want {
+				t.Errorf("%s%s: %q, %v, want %q, %v", tc.name, variant, b, err, tc.want, tc.err)
+			}
+
+			if err != nil && !strings.Contains(err.Error(), tc.path) {
+				t.Errorf("%s%s: %v doesn't name the file", tc.name, variant, err)
+			}
+		}
+	}
+}
+
+// The reads and opens that wait try again while a file is in use, here
+// missing as in use, until it no longer is, and for about a second at
+// most; any other error ends them at once.
+func TestWhileInUseReads(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "user-simbrief.txt")
+	missing := func(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+	read := func() ([]byte, error) { return ReadFileAtMostOnce(path, 16) }
+
+	slept := 0
+
+	b, err := whileInUse(read, missing, func(time.Duration) {
+		slept++
+		if slept == 2 {
+			err := os.WriteFile(path, []byte("pilot"), 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if err != nil || string(b) != "pilot" || slept != 2 {
+		t.Errorf("in use for a moment: %q, %v, slept %d", b, err, slept)
+	}
+
+	var waited time.Duration
+
+	b, err = whileInUse(func() ([]byte, error) { return ReadFileAtMostOnce(path+"x", 16) },
+		missing, func(d time.Duration) { waited += d })
+	if !errors.Is(err, fs.ErrNotExist) || len(b) != 0 || waited > time.Second {
+		t.Errorf("in use for too long: %q, %v, waited %v", b, err, waited)
+	}
+
+	slept = 0
+
+	b, err = whileInUse(func() ([]byte, error) { return ReadFileAtMostOnce(path, 2) },
+		missing, func(time.Duration) { slept++ })
+	if !errors.Is(err, ErrTooBig) || len(b) != 0 || slept != 0 {
+		t.Errorf("another error: %q, %v, slept %d", b, err, slept)
+	}
+}
+
+// Open, OpenIn and OpenFS open a file for reading, and return another
+// error than one of a file in use at once, naming the file.
+func TestOpen(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(dir, "route.flightplan"), []byte("route"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = root.Close() }()
+
+	for name, open := range map[string]func(string) (fs.File, error){
+		"Open":     func(n string) (fs.File, error) { return Open(filepath.Join(dir, n)) },
+		"OpenOnce": func(n string) (fs.File, error) { return OpenOnce(filepath.Join(dir, n)) },
+		"OpenIn":   func(n string) (fs.File, error) { return OpenIn(root, n) },
+		"OpenFS":   func(n string) (fs.File, error) { return OpenFS(os.DirFS(dir), n) },
+	} {
+		f, err := open("route.flightplan")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
 
-		if err != nil && !strings.Contains(err.Error(), tc.path) {
-			t.Errorf("%s: %v doesn't name the file", tc.name, err)
+		b, err := ReadAtMost(f, 16)
+		_ = f.Close()
+
+		if err != nil || string(b) != "route" {
+			t.Errorf("%s: %q, %v", name, b, err)
+		}
+
+		_, err = open("gone.flightplan")
+		if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "gone.flightplan") {
+			t.Errorf("%s of none: %v", name, err)
 		}
 	}
 }

@@ -144,35 +144,39 @@ func TestFirstLine(t *testing.T) {
 }
 
 // ReadAppFile leaves out a byte order mark, and its errors name the file,
-// also one too large.
+// also one too large. ReadAppFileOnce reads as it does.
 func TestReadAppFile(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	path := filepath.Join(dir, "key.txt")
+	for name, read := range map[string]func(string) (string, error){
+		"ReadAppFile": ReadAppFile, "ReadAppFileOnce": ReadAppFileOnce,
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "key.txt")
 
-	err := os.WriteFile(path, []byte("\uFEFFkey\r\n"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+		err := os.WriteFile(path, []byte("\uFEFFkey\r\n"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	text, err := ReadAppFile(path)
-	if err != nil || text != "key\r\n" {
-		t.Errorf("%q, %v", text, err)
-	}
+		text, err := read(path)
+		if err != nil || text != "key\r\n" {
+			t.Errorf("%s: %q, %v", name, text, err)
+		}
 
-	err = os.WriteFile(path, make([]byte, MaxAppFile+1), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+		err = os.WriteFile(path, make([]byte, MaxAppFile+1), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	_, err = ReadAppFile(path)
-	if !errors.Is(err, fileio.ErrTooBig) || !strings.HasPrefix(err.Error(), path+": ") {
-		t.Errorf("too large: %v", err)
-	}
+		_, err = read(path)
+		if !errors.Is(err, fileio.ErrTooBig) || !strings.HasPrefix(err.Error(), path+": ") {
+			t.Errorf("%s, too large: %v", name, err)
+		}
 
-	_, err = ReadAppFile(filepath.Join(dir, "missing.txt"))
-	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "missing.txt") {
-		t.Errorf("missing: %v", err)
+		_, err = read(filepath.Join(dir, "missing.txt"))
+		if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "missing.txt") {
+			t.Errorf("%s, missing: %v", name, err)
+		}
 	}
 }

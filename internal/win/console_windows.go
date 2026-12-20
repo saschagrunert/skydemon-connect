@@ -26,7 +26,7 @@ func Console() (*os.File, error) {
 
 	noQuickEdit()
 
-	f, err := os.OpenFile("CONOUT$", os.O_RDWR, 0)
+	f, err := os.OpenFile("CONOUT$", os.O_RDWR, 0) //nolint:forbidigo // the console, no file
 	if err != nil {
 		return nil, fmt.Errorf("console: %w", err)
 	}
@@ -38,7 +38,7 @@ func Console() (*os.File, error) {
 // text is selected in it, Windows blocks every write to the console, and
 // with it the logging and the positions.
 func noQuickEdit() {
-	input, err := os.OpenFile("CONIN$", os.O_RDWR, 0)
+	input, err := os.OpenFile("CONIN$", os.O_RDWR, 0) //nolint:forbidigo // the console, no file
 	if err != nil {
 		return
 	}

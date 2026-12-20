@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
-	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/places"
 )
 
@@ -296,18 +295,9 @@ var errUnusable = errors.New("openAIP cache: file can't be used")
 // for one that can't be read, errUnusable for one that can but can't be
 // used, see errUnusable. One that another program has open for a moment,
 // e.g. a virus scanner, is tried again for about a second, see
-// fileio.WhileInUse.
+// diskcache.ReadGzip.
 func load(path string) ([]Item, time.Time, error) {
-	var raw []byte
-
-	err := fileio.WhileInUse(func() error {
-		var err error
-
-		raw, err = diskcache.ReadGzip(path, maxCached)
-
-		return err
-	})
-
+	raw, err := diskcache.ReadGzip(path, maxCached)
 	if _, ok := errors.AsType[*fs.PathError](err); ok {
 		return nil, time.Time{}, fmt.Errorf("openAIP cache: %w", err)
 	}

@@ -260,9 +260,11 @@ func (a *aircraftDoc) is(name, registration string) bool {
 	return a.Name == name && a.Registration == registration
 }
 
-// readAircraft reads the .aircraft file of the name in dir.
+// readAircraft reads the .aircraft file of the name in dir. One another
+// program has open, e.g. SkyDemon saving it, is opened again for about a
+// second, see fileio.OpenFS.
 func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
-	f, err := dir.Open(name)
+	f, err := fileio.OpenFS(dir, name)
 	if err != nil {
 		return nil, fmt.Errorf("open aircraft: %w", err)
 	}

@@ -26,6 +26,10 @@ type cockpitSetup struct {
 	dir string
 	// write writes a file of dir, userfolders.WriteAppFile but in tests.
 	write func(dir, name, text string) error
+	// readNow and readWaiting read the file, without waiting for a file
+	// another program has open and with, see readOn and SetOn:
+	// userfolders.ReadAppFileOnce and ReadAppFile but in tests.
+	readNow, readWaiting func(path string) (string, error)
 
 	// saving keeps one write at a time, outside mu, so that On doesn't
 	// wait for a write, which may retry for a while.
@@ -41,7 +45,10 @@ type cockpitSetup struct {
 
 // newCockpitSetup keeps the cockpit set-up in dir's cockpitSetupFile.
 func newCockpitSetup(dir string, l *log.Logger) *cockpitSetup {
-	return &cockpitSetup{log: l, dir: dir, write: userfolders.WriteAppFile}
+	return &cockpitSetup{
+		log: l, dir: dir, write: userfolders.WriteAppFile,
+		readNow: userfolders.ReadAppFileOnce, readWaiting: userfolders.ReadAppFile,
+	}
 }
 
 // On reports whether the cockpit set-up is on: the file's, read until it
@@ -75,7 +82,29 @@ func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
 	c.saving.Lock()
 	defer c.saving.Unlock()
 
-	if c.On() == turnOn {
+	c.mu.Lock()
+	known, isOn := c.read, c.on
+	c.mu.Unlock()
+
+	// Not read yet, as On's read doesn't wait: a file held for a moment
+	// would count as on, and turning it on would leave it off. A turn is
+	// the pilot's, which may wait, outside mu, so that On doesn't. One
+	// that still can't be read is saved as asked. One read is kept, as
+	// On's read would keep it, unless On read it meanwhile.
+	if !known {
+		var err error
+
+		isOn, err = c.fileOn(c.readWaiting)
+		known = err == nil
+
+		c.mu.Lock()
+		if known && !c.read {
+			c.on, c.read = isOn, true
+		}
+		c.mu.Unlock()
+	}
+
+	if known && isOn == turnOn {
 		return false, nil
 	}
 
@@ -98,18 +127,16 @@ func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
 
 // readOn is whether the file says the set-up is on, and whether that is
 // the file's: not after a read that failed, which is logged once, and
-// tried again with the next call.
+// tried again with the next call. It is read once, without waiting for a
+// file another program has open: On is asked with every answer to the
+// plugins, which mustn't wait, and the next answer reads it again.
 func (c *cockpitSetup) readOn() (bool, bool) {
 	if c.dir == "" {
 		return true, true
 	}
 
-	text, err := userfolders.ReadAppFile(filepath.Join(c.dir, cockpitSetupFile))
-
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return true, true
-	case err != nil:
+	isOn, err := c.fileOn(c.readNow)
+	if err != nil {
 		if !c.failed {
 			c.failed = true
 			c.log.Printf("settings: %s: %v; the cockpit set-up is on until it can be read",
@@ -119,5 +146,20 @@ func (c *cockpitSetup) readOn() (bool, bool) {
 		return true, false
 	}
 
-	return userfolders.FirstLine(text) != "off", true
+	return isOn, true
+}
+
+// fileOn is whether the file, read with read, says the set-up is on, as
+// it does without the file, or why it couldn't be read.
+func (c *cockpitSetup) fileOn(read func(string) (string, error)) (bool, error) {
+	text, err := read(filepath.Join(c.dir, cockpitSetupFile))
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return true, nil
+	case err != nil:
+		return true, err
+	}
+
+	return userfolders.FirstLine(text) != "off", nil
 }

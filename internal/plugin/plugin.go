@@ -224,7 +224,7 @@ const cfgAgain = 300 * time.Millisecond
 
 // communityFolder is the Community folder below the packages folder that
 // the UserCfg.opt in dir names. One another program has open is tried
-// again for about a second, see fileio.WhileInUse, and one that names
+// again for about a second, see fileio.Open, and one that names
 // none once more: MSFS, which may have started SkyDemonConnect just now,
 // may be writing it.
 func communityFolder(dir string) (string, error) {
@@ -240,15 +240,7 @@ func communityFolder(dir string) (string, error) {
 
 // readCommunity is communityFolder, without reading it once more.
 func readCommunity(dir string) (string, error) {
-	var f *os.File
-
-	err := fileio.WhileInUse(func() error {
-		var err error
-
-		f, err = os.Open(filepath.Join(dir, userCfg))
-
-		return err
-	})
+	f, err := fileio.Open(filepath.Join(dir, userCfg))
 	if err != nil {
 		return "", fmt.Errorf("MSFS's settings: %w", err)
 	}
@@ -679,7 +671,7 @@ func inParent[T any](dir string, use func(root *os.Root, base string) (T, error)
 // user's sign-in. Each error names the file: os's *fs.PathError, or
 // fileio.ErrTooBig.
 func readFrom(root *os.Root, dir, name string, n int64) ([]byte, error) {
-	f, err := root.Open(filepath.Join(filepath.Base(dir), name))
+	f, err := fileio.OpenIn(root, filepath.Join(filepath.Base(dir), name))
 	if err != nil {
 		return nil, err
 	}

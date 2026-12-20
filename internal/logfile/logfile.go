@@ -178,6 +178,7 @@ func createWith(dir string, rename func(from, to string) error) (Opened, error) 
 		return Opened{File: nil, Busy: nil, Rotated: false}, err
 	}
 
+	//nolint:forbidigo // a write, no read
 	f, err2 := os.OpenFile(filepath.Join(dir, Name), create, logMode)
 	if err2 != nil {
 		return Opened{File: nil, Busy: nil, Rotated: false}, err2
@@ -297,6 +298,7 @@ func isOwn(name string) bool {
 // Without any, its logger discards.
 func appendFirst(dirs ...string) (*log.Logger, func()) {
 	for _, d := range dirs {
+		//nolint:forbidigo // an append, no read
 		f, err := os.OpenFile(filepath.Join(d, Name), os.O_APPEND|os.O_CREATE|os.O_WRONLY,
 			logMode)
 		if err == nil {
@@ -315,6 +317,7 @@ func AppendIn(path string, dirs ...string) (*log.Logger, func()) {
 	name := filepath.Base(path)
 	if path != "" && slices.Contains(dirs, filepath.Dir(path)) &&
 		(strings.EqualFold(name, Name) || isOwn(name)) {
+		//nolint:forbidigo // an append, no read
 		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, logMode)
 		if err == nil {
 			return appended(f)
@@ -457,6 +460,7 @@ func (lf *File) Reopen() {
 		return
 	}
 
+	//nolint:forbidigo // an append, no read
 	f, err := os.OpenFile(lf.path, os.O_APPEND|os.O_WRONLY, logMode)
 	if err != nil {
 		return
@@ -553,7 +557,7 @@ func readCrash(path string) ([]byte, error) {
 // of the first whole line in them, after a line telling that the start
 // of the log is left out.
 func readTail(path string, n int64) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := fileio.Open(path)
 	if err != nil {
 		return nil, err
 	}

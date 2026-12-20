@@ -234,7 +234,7 @@ func readRecordFile[T recordData[T]](dir string, l *log.Logger) (T, error) {
 	}
 
 	path := filepath.Join(dir, file.about().name)
-	text, err := userfolders.ReadAppFileWhileInUse(path, userfolders.MaxAppFile)
+	text, err := userfolders.ReadAppFile(path)
 
 	switch {
 	case err == nil:

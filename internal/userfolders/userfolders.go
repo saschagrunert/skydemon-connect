@@ -171,37 +171,30 @@ const MaxAppFile = 4096
 
 // ReadAppFile reads the small text file at path, one the pilot wrote,
 // e.g. in Notepad, of MaxAppFile bytes at most, see charset.DecodeText.
-// A missing file is an error that is fs.ErrNotExist.
+// A missing file is an error that is fs.ErrNotExist. One another program
+// has open for a moment, e.g. a virus scanner as Windows starts, is read
+// again for about a second, see fileio.ReadFileAtMost.
 func ReadAppFile(path string) (string, error) { return ReadAppFileAtMost(path, MaxAppFile) }
 
 // ReadAppFileAtMost is ReadAppFile of a file of up to limit bytes.
 func ReadAppFileAtMost(path string, limit int64) (string, error) {
-	// The caller tells of the error, which names the file.
-	b, err := fileio.ReadFileAtMost(path, limit)
+	return decoded(fileio.ReadFileAtMost(path, limit))
+}
+
+// ReadAppFileOnce is ReadAppFile read once, without waiting for a file
+// another program has open, see fileio.ReadFileAtMostOnce.
+func ReadAppFileOnce(path string) (string, error) {
+	return decoded(fileio.ReadFileAtMostOnce(path, MaxAppFile))
+}
+
+// decoded is the text of b, a file's bytes, see charset.DecodeText, or
+// err, the read's.
+func decoded(b []byte, err error) (string, error) {
 	if err != nil {
-		return "", err
+		return "", err // the caller tells of it, and it names the file
 	}
 
 	return charset.DecodeText(b), nil
-}
-
-// ReadAppFileWhileInUse is ReadAppFileAtMost of a file another program
-// may have open for a moment, e.g. a virus scanner as Windows starts,
-// where a read that fails counts for long: tried again for about a
-// second, see fileio.WhileInUse. A file that isn't there, or that may not
-// be read, is the error at once.
-func ReadAppFileWhileInUse(path string, limit int64) (string, error) {
-	var text string
-
-	err := fileio.WhileInUse(func() error {
-		var err error
-
-		text, err = ReadAppFileAtMost(path, limit)
-
-		return err
-	})
-
-	return text, err
 }
 
 // FirstLine is the first line of text that isn't blank, trimmed, "" for

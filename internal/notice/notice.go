@@ -697,7 +697,7 @@ func (h *Hub) fitted(kept []keptNotice) []byte {
 // read, logged, isn't removed: it is read again at the next start, unless
 // notices held as the app quits take its place, see KeepIn.
 func (h *Hub) readKept(path string) ([]keptNotice, bool) {
-	text, err := userfolders.ReadAppFileWhileInUse(path, userfolders.MaxAppFile)
+	text, err := userfolders.ReadAppFile(path)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

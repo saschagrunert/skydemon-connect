@@ -140,6 +140,19 @@ linters:
       enable-default-rules: true
       rules:
         - name: unused-receiver
+    # The default, printing, and reading a file other than through
+    # internal/fileio, whose reads wait for a file another program has
+    # open for a moment, also through an os.Root or under another name of
+    # os; os.OpenFile also for a write, which says why it isn't one. Not
+    # caught: fs.ReadFile, or an Open, of an os.DirFS, see fileio.OpenFS.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+        - pattern: ^os\.(Open|OpenFile|OpenInRoot|ReadFile)$
+          msg: read files with internal/fileio, which waits for a file another program has open
+        - pattern: ^os\.Root\.(Open|OpenFile|ReadFile)$
+          msg: read files with internal/fileio, which waits for a file another program has open
     depguard:
       rules:
         main:
@@ -218,6 +231,12 @@ linters:
           - gosec
         text: G115
         path: _test\.go
+      # Tests and their helpers read their own files, which no other
+      # program has open, and internal/fileio is what reads for the rest.
+      - linters:
+          - forbidigo
+        text: internal/fileio
+        path: (_test\.go|internal/(fileio|testutil)/)
       # Tests reuse err and got for each step.
       - linters:
           - govet
