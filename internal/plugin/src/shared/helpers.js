@@ -368,4 +368,42 @@
       ? "FL" + Math.round(feet / 100)
       : thousands(Math.round(feet)) + " ft";
   }
+
+  /**
+   * Which of hooks the scripts found, said once as an instrument or the
+   * EFB app starts: those found, then each not found, with what is done
+   * without it, e.g. "dialog open (openPopup): found; pane wanted
+   * (desiredDisplayPane): not found, with no pane selected, one dialog
+   * for both panes".
+   * @param {Hook[]} hooks
+   */
+  function hooksText(hooks) {
+    const found = hooks.filter((h) => h.found).map((h) => h.name);
+    const parts = found.length > 0 ? [found.join(", ") + ": found"] : [];
+    for (const h of hooks) {
+      if (!h.found) {
+        parts.push(h.name + ": not found, " + h.without);
+      }
+    }
+    return parts.join("; ");
+  }
+
+  /**
+   * The console's line of hooksText, of what, e.g. the G3000.
+   * @param {string} what
+   * @param {Hook[]} hooks
+   */
+  function hooksLine(what, hooks) {
+    return "[SkyDemonConnect] " + what + " hooks: " + hooksText(hooks);
+  }
+
+  /**
+   * Keeps hooksText for SkyDemonConnect's log, as a note of its own, see
+   * HOOKS_NOTE, which goes with the next request answered: see
+   * keepNotes.
+   * @param {Hook[]} hooks
+   */
+  function keepHooks(hooks) {
+    keepNotes([HOOKS_NOTE + hooksText(hooks)], false);
+  }
   // ---- end shared: helpers ----

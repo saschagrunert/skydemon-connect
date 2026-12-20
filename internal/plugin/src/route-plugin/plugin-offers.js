@@ -790,10 +790,11 @@
      * Asks about route, see ask, why logged first, if any, unless the
      * avionics' own question is open, the G1000's, see dialogBusy, or
      * that of the G3000 or the G3X Touch in the dialog ours opens in,
-     * which throws busy, see dialogAsker: then offered again with the
-     * next answer, as a route not asked about yet, see isNew, or,
-     * forLoad, as its load would have asked, asked then, see offer. No
-     * retry is used up, see failed, as nothing failed.
+     * which throws busy, also for a while where it fails to open
+     * otherwise, see dialogAsker: then offered again with the next
+     * answer, as a route not asked about yet, see isNew, or, forLoad, as
+     * its load would have asked, asked then, see offer. No retry is used
+     * up, see failed, as nothing failed.
      * @param {ServerRoute} route
      * @param {string} [why]
      * @param {boolean} [forLoad]
@@ -810,7 +811,7 @@
         this.ask(route);
       } catch (e) {
         if (e && /** @type {any} */ (e).busy) {
-          this.defer(route, forLoad);
+          this.defer(route, forLoad, /** @type {any} */ (e).why);
           return;
         }
         failed = e;
@@ -827,16 +828,24 @@
 
     /**
      * Puts off asking about route while the avionics ask a question of
-     * their own, see askOrDefer, logged once.
+     * their own, see askOrDefer, logged once, with why, the error of a
+     * dialog that failed to open otherwise, if any.
      * @param {ServerRoute} route
      * @param {boolean} [forLoad]
+     * @param {string} [why]
      */
-    defer(route, forLoad) {
+    defer(route, forLoad, why) {
       if (this.deferred !== route.id) {
         this.deferred = route.id;
         this.decided(
           route,
-          "not asked yet, the " + this.avionics.name + " asks a question",
+          why
+            ? "not asked yet, the " +
+                this.avionics.name +
+                "'s dialog didn't open (" +
+                why +
+                "), tried again"
+            : "not asked yet, the " + this.avionics.name + " asks a question",
         );
       }
       this.askNext = forLoad ? route.id : null;
@@ -1112,15 +1121,19 @@
      */
     askIn(route, seq) {
       // Asked only of avionics that ask so: see offer.
-      const ask = /** @type {(text: string) => Promise<boolean>} */ (
-        this.avionics.ask
-      );
+      const ask =
+        /** @type {(text: string, what: string) => Promise<boolean>} */ (
+          this.avionics.ask
+        );
       let answer;
       try {
+        // Of the route as saved: saved again, its dialog is tried anew,
+        // see dialogAsker.
         answer = ask(
           "Load the SkyDemon route " +
             this.nameOf(route) +
             "?\nIt replaces the active flight plan.",
+          saveOf(route).key,
         );
       } catch (e) {
         // Not asked: nothing pending, as no answer comes.

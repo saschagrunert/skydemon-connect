@@ -5,6 +5,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { URL } = require("node:url");
 const { load, simVar, plain, quietConsole } = require("./load.js");
 
 /** The display's message element, as the plugin makes it. */
@@ -136,8 +137,8 @@ function routeLoader(fmsOf, refuse) {
  * A message dialog of the GTC's or the G3X Touch's kind: requests holds
  * the inputs, answer(payload) answers the open request, and a request
  * ends the one before as cancelled, as theirs do. Opening it while open
- * throws, as the avionics do, and so does opening it with broken set,
- * that error.
+ * throws, as the avionics do, that error with held set, and so does
+ * opening it with broken set, that error.
  */
 function messageDialog() {
   const d = { requests: [], opened: [], isOpen: false, resolve: null };
@@ -158,7 +159,7 @@ function messageDialog() {
       throw d.broken;
     }
     if (d.isOpen) {
-      throw new Error("already open");
+      throw d.held || new Error("already open");
     }
     d.isOpen = true;
     d.opened.push(args);
@@ -220,6 +221,9 @@ function scope(values, globals) {
       "dialogAsker",
       "syncedBatches",
       "idle",
+      "hooksLine",
+      "takeNotes",
+      "DIALOG_TRIES",
     ],
   );
   out.screen = screen.el;
@@ -329,6 +333,82 @@ test("avionicsOf: the G3000 by its GTC, the G3X Touch by its UI, the G1000 by it
     ["G3X Touch", "g3x", "G3X", false, false],
   );
   assert.deepEqual([first.here, display(false).here], [true, false]);
+});
+
+/** The lines the plugin of scope s logged of its hooks. */
+function hooks(s) {
+  return s.logged.log.filter((l) => l.includes(" hooks: "));
+}
+
+// The G3000 GTC's parts the plugin uses beyond its typings, see
+// avionicsOf.
+const GTC_HOOKS = {
+  activeControlMode: { get: () => "MFD" },
+  selectedDisplayPane: { get: () => 1 },
+  desiredDisplayPane: { get: () => 1 },
+  activeView: { get: () => null },
+  goBack: () => {},
+};
+
+test("onInstalled: each of the G3000's GTCs says once which of its hooks it found, not again with each poll", async () => {
+  const net = { urls: [] };
+  const fetch = (url) => net.fetch(url);
+  const { s, p } = await g3000(IN_AIR, GTC_HOOKS, false, { fetch });
+  const text =
+    "dialog open (openPopup), dialog close (goBack), control mode" +
+    " (activeControlMode), pane selected (selectedDisplayPane), pane" +
+    " wanted (desiredDisplayPane): found";
+  // For SkyDemonConnect's log, with the first request only.
+  const notes = (url) => new URL(url).searchParams.getAll("notes");
+  assert.deepEqual(notes(await pollWith(p, ROUTE, net)), ["hooks: " + text]);
+  assert.deepEqual(notes(await pollWith(p, ROUTE, net)), []);
+  assert.deepEqual(hooks(s), ["[SkyDemonConnect] G3000 hooks: " + text]);
+  // The right GTC too, which loads no routes: in its console alone.
+  const right = await g3000({}, { displayPaneControlIndex: 2 });
+  assert.deepEqual(hooks(right.s), [
+    "[SkyDemonConnect] G3000 hooks: dialog open (openPopup): found; dialog" +
+      " close (goBack): not found, a question of the flight before stays" +
+      " open; control mode (activeControlMode): not found, one dialog for" +
+      " all control modes; pane selected (selectedDisplayPane): not found," +
+      " asks in the dialog of the pane wanted; pane wanted" +
+      " (desiredDisplayPane): not found, with no pane selected, one dialog" +
+      " for both panes",
+  ]);
+  assert.deepEqual(plain(right.s.takeNotes()), []);
+  assert.deepEqual(right.s.logged.error, []);
+});
+
+test("onInstalled: the G3X Touch's displays say once which of their hooks they found", async () => {
+  const first = await g3x({});
+  const text =
+    "dialog open (openMfdPopup): found; dialog close (closeMfdPopup): not" +
+    " found, a question of the flight before stays open";
+  assert.deepEqual(hooks(first.s), [
+    "[SkyDemonConnect] G3X Touch hooks: " + text,
+  ]);
+  assert.deepEqual(plain(first.s.takeNotes()), ["hooks: " + text]);
+  // The second display, in its console alone.
+  const second = await g3x({}, { secondary: true });
+  assert.deepEqual(hooks(second.s), hooks(first.s));
+  assert.deepEqual(plain(second.s.takeNotes()), []);
+  const { avionicsOf, hooksLine } = scope();
+  const touch = avionicsOf({
+    fms: { internalFms: { isPrimary: false } },
+    uiService: { openMfdPopup: () => null, closeMfdPopup: () => true },
+  });
+  assert.equal(
+    hooksLine(touch.name, touch.hooks),
+    "[SkyDemonConnect] G3X Touch hooks: dialog open (openMfdPopup), dialog" +
+      " close (closeMfdPopup): found",
+  );
+  const none = avionicsOf({ fms: { internalFms: {} }, uiService: {} });
+  assert.equal(
+    hooksLine(none.name, none.hooks),
+    "[SkyDemonConnect] G3X Touch hooks: dialog open (openMfdPopup): not" +
+      " found, no questions, the EFB app sends those routes with a tap;" +
+      " dialog close (closeMfdPopup): not found, a question of the flight" +
+      " before stays open",
+  );
 });
 
 test("avionicsOf: each sets its fuel totalizer by its own topic, synced, not cached", () => {
@@ -1060,14 +1140,6 @@ test("dialogAsker: a dialog that doesn't open throws, busy where the avionics' o
     () => ask("?"),
     (e) => e.busy === true && /a question of its own/.test(e.message),
   );
-  // Another error as it is.
-  const broken = dialogAsker(() => {
-    throw new TypeError("x is undefined");
-  });
-  assert.throws(
-    () => broken("?"),
-    (e) => e instanceof TypeError && e.busy === undefined,
-  );
   dialog.isOpen = false;
   const answer = ask("?");
   assert.equal(dialog.opened.length, 1);
@@ -1089,6 +1161,84 @@ test("dialogAsker: a dialog that doesn't open throws, busy where the avionics' o
   assert.throws(() => dead("?"), /dead/);
   assert.throws(() => dead("?"), /dead/);
   assert.equal(opens, 2);
+});
+
+test("dialogAsker: another error of its open is taken as busy DIALOG_TRIES times in a row, then thrown as it is", async () => {
+  const { dialogAsker, DIALOG_TRIES } = scope();
+  assert.equal(DIALOG_TRIES, 5);
+  const dialog = messageDialog();
+  const ask = dialogAsker(dialog.open);
+  // Worded otherwise, e.g. after an update of the avionics.
+  dialog.isOpen = true;
+  dialog.held = new Error("the popup is in use");
+  const busy = (e) =>
+    e.busy === true &&
+    e.why === "the popup is in use" &&
+    /a question of its own/.test(e.message);
+  for (let i = 0; i < DIALOG_TRIES; i++) {
+    assert.throws(() => ask("?"), busy);
+  }
+  assert.throws(
+    () => ask("?"),
+    (e) => e === dialog.held && e.busy === undefined,
+  );
+  // Said already open, it is still busy, also past the bound.
+  dialog.held = null;
+  assert.throws(
+    () => ask("?"),
+    (e) => e.busy === true && e.why === "",
+  );
+  // An open that works starts the count anew.
+  dialog.isOpen = false;
+  const answer = ask("?");
+  dialog.answer(true);
+  assert.equal(await answer, true);
+  dialog.isOpen = true;
+  dialog.held = new Error("the popup is in use");
+  assert.throws(() => ask("?"), busy);
+});
+
+test("dialogAsker: the count of another error starts anew for each route as saved, and with a close", () => {
+  const { dialogAsker, DIALOG_TRIES } = scope();
+  const dialog = messageDialog();
+  const ask = dialogAsker(dialog.open);
+  dialog.isOpen = true;
+  dialog.held = new Error("the popup is in use");
+  const busy = (e) => e.busy === true;
+  const given = (e) => e === dialog.held;
+  for (let i = 0; i < DIALOG_TRIES; i++) {
+    assert.throws(() => ask("?", "a@1"), busy);
+  }
+  assert.throws(() => ask("?", "a@1"), given);
+  // Tried again as failed: at once.
+  assert.throws(() => ask("?", "a@1"), given);
+  // Saved again, or a newer route: tried as often again.
+  for (let i = 0; i < DIALOG_TRIES; i++) {
+    assert.throws(() => ask("?", "a@2"), busy);
+  }
+  assert.throws(() => ask("?", "a@2"), given);
+  // A new flight closes what is open: tried as often again too.
+  ask.close();
+  for (let i = 0; i < DIALOG_TRIES; i++) {
+    assert.throws(() => ask("?", "a@2"), busy);
+  }
+  assert.throws(() => ask("?", "a@2"), given);
+});
+
+test("dialogAsker: without the avionics' open, each question fails at once", () => {
+  const { dialogAsker, avionicsOf } = scope();
+  const ask = dialogAsker(null);
+  assert.throws(
+    () => ask("?", "a@1"),
+    (e) => e.busy === undefined && /no dialog to ask in/.test(e.message),
+  );
+  const gtc = avionicsOf({
+    fms: {},
+    gtcService: { hasMfdMode: true, displayPaneControlIndex: 1 },
+  });
+  assert.throws(() => gtc.ask("?", "a@1"), /no dialog to ask in/);
+  const touch = avionicsOf({ fms: { internalFms: {} }, uiService: {} });
+  assert.throws(() => touch.ask("?", "a@1"), /no dialog to ask in/);
 });
 
 // In the air, away from any route's start.
@@ -1160,7 +1310,47 @@ for (const [name, make] of [
   test(
     "ask: the " +
       name +
-      "'s dialog failing otherwise as a poll asks fails the route, tried again once",
+      "'s own question open in a dialog that says so otherwise, ours is tried again, and asked once it is closed",
+    async () => {
+      const net = { urls: [] };
+      const { s, p, dialog } = await make(IN_AIR, (url) => net.fetch(url));
+      p.askFrom = 0;
+      // Saved during the flight.
+      const route = Object.assign({}, ROUTE, { savedAt: p.startedAt + 1 });
+      dialog.isOpen = true;
+      dialog.held = new Error("the view is in use");
+      for (let i = 0; i < s.DIALOG_TRIES; i++) {
+        const url = await pollWith(p, route, net);
+        assert.doesNotMatch(url, /&failed=/);
+      }
+      assert.equal(p.failedSave, null);
+      assert.deepEqual(s.logged.error, []);
+      assert.doesNotMatch(s.screen.textContent, /not offered/);
+      const deferred = s.logged.log.filter((l) =>
+        l.includes(": not asked yet"),
+      );
+      assert.equal(deferred.length, 1, deferred.join("\n"));
+      assert.ok(
+        deferred[0].startsWith(
+          "[SkyDemonConnect] EDAA-EDBB: not asked yet, the " +
+            name +
+            "'s dialog didn't open (the view is in use), tried again, ",
+        ),
+        deferred[0],
+      );
+      // Closed: asked with the next answer.
+      dialog.isOpen = false;
+      await pollWith(p, route, net);
+      assert.equal(dialog.opened.length, 1);
+      assert.ok(s.logged.log.some((l) => l.includes("EDAA-EDBB: asked about")));
+      assert.deepEqual(s.logged.error, []);
+    },
+  );
+
+  test(
+    "ask: the " +
+      name +
+      "'s dialog failing otherwise as a poll asks is tried again DIALOG_TRIES times, then fails the route, tried again once",
     async () => {
       const net = { urls: [] };
       const { s, p, dialog } = await make(IN_AIR, (url) => net.fetch(url));
@@ -1170,6 +1360,11 @@ for (const [name, make] of [
       dialog.broken = new TypeError("x is undefined");
       const not =
         "[SkyDemonConnect] EDAA-EDBB not offered (" + name + " error)";
+      for (let i = 0; i < s.DIALOG_TRIES; i++) {
+        await pollWith(p, route, net);
+      }
+      assert.deepEqual(s.logged.error, []);
+      assert.equal(p.failedSave, null);
       await pollWith(p, route, net);
       assert.deepEqual(s.logged.error, [
         "[SkyDemonConnect] x is undefined",
@@ -1511,6 +1706,38 @@ test("a new flight ends the batches the G3000's MFD left open", async () => {
   assert.equal(p.busy(), true);
   p.newFlight();
   assert.equal(p.busy(), false);
+});
+
+test("ask: without the GTC's desiredDisplayPane, e.g. after an update, the questions while no pane is selected share one dialog, without an error at each poll", async () => {
+  const net = { urls: [] };
+  const dialog = messageDialog();
+  const opened = [];
+  const gtc = Object.assign({}, GTC_HOOKS, {
+    selectedDisplayPane: { get: () => -1 },
+    desiredDisplayPane: undefined,
+    openPopup: (key) => {
+      opened.push(key);
+      return dialog.open(key);
+    },
+  });
+  const { s, p } = await g3000(IN_AIR, gtc, false, {
+    fetch: (url) => net.fetch(url),
+  });
+  p.askFrom = 0;
+  // Three routes saved during the flight, one after the other.
+  for (const id of ["a", "b", "c"]) {
+    const route = Object.assign({}, ROUTE, { id, savedAt: p.startedAt + 1 });
+    await pollWith(p, route, net);
+  }
+  assert.deepEqual(opened, ["MessageDialog1"]);
+  assert.equal(dialog.requests.length, 3);
+  assert.deepEqual(s.logged.error, []);
+  assert.deepEqual(hooks(s), [
+    "[SkyDemonConnect] G3000 hooks: dialog open (openPopup), dialog close" +
+      " (goBack), control mode (activeControlMode), pane selected" +
+      " (selectedDisplayPane): found; pane wanted (desiredDisplayPane): not" +
+      " found, with no pane selected, one dialog for both panes",
+  ]);
 });
 
 test("ask: the GTC's MFD mode has a dialog for each pane, the one wanted while none is selected", async () => {

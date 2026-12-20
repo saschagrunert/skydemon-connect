@@ -228,15 +228,15 @@ func TestNotesLogged(t *testing.T) {
 		}
 
 		log = out.String()
-		capped := "route: the G3X Touch's cockpit set-up logged " +
+		capped := "route: the G3X Touch sent " +
 			strconv.Itoa(routeserver.MaxNoteLines) +
-			" lines within an hour: not logged again until "
+			" lines of its cockpit set-up and hooks within an hour: not logged again until "
 
 		for text, n := range map[string]int{
 			"route: the G3X Touch's cockpit set-up: a\n": routeserver.MaxNoteLines / 2,
 			"route: the G3X Touch's cockpit set-up: b ":  routeserver.MaxNoteLines / 2,
-			"route: the G1000's cockpit set-up logged ":  0,
-			capped: 1,
+			"route: the G1000 sent ":                     0,
+			capped:                                       1,
 		} {
 			if got := strings.Count(log, text); got != n {
 				t.Errorf("%q logged %d times, not %d", text, got, n)
@@ -260,6 +260,37 @@ func TestNotesLogged(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A note of the hooks a script found, see HooksNote, is logged as its
+// hooks, not as what its cockpit set-up did, among the lines of the
+// set-up's notes, each client's as its own.
+func TestHooksNoteLogged(t *testing.T) {
+	t.Parallel()
+
+	s, out := setupServer(t, nil, false)
+	notes := func(text string) string {
+		return "&" + routeserver.NotesParam + "=" + url.QueryEscape(text)
+	}
+	hooks := "dialog open (openPopup): found; pane wanted (desiredDisplayPane): " +
+		"not found, with no pane selected, one dialog for both panes"
+	g3000 := "/route?" + routeserver.PluginParam + "=" + plugin + "&" +
+		routeserver.ClientParam + "=" + routeserver.ClientG3000
+
+	get(t, s, routeserver.Addr, g3000+notes(routeserver.HooksNote+hooks+"\nALT 700 stepped"), coui)
+	get(t, s, routeserver.Addr, efbAsks(notes(routeserver.HooksNote+"notifications: found")), coui)
+
+	log := out.String()
+	for text, n := range map[string]int{
+		"route: the G3000's hooks: " + hooks + "\n":            1,
+		"route: the G3000's cockpit set-up: ALT 700 stepped\n": 1,
+		"route: the EFB's hooks: notifications: found\n":       1,
+		"cockpit set-up: " + routeserver.HooksNote:             0,
+	} {
+		if got := strings.Count(log, text); got != n {
+			t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
+		}
+	}
 }
 
 // The width of its page that an older EFB app sends is ignored: answered

@@ -41,6 +41,7 @@ function app(values, globals, token) {
       globals,
     ),
     [
+      "takeNotes",
       "kindOf",
       "rowOf",
       "tankKinds",

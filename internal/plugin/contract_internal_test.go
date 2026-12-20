@@ -79,6 +79,8 @@ func TestScriptsMatchServer(t *testing.T) {
 		// apart: a set again, and the arrival presets.
 		header("SET_AGAIN_HEAD", routeserver.SetAgainHead),
 		header("ARRIVAL_HEAD", routeserver.ArrivalHead),
+		// The notes of the hooks found, which the log tells apart.
+		header("HOOKS_NOTE", routeserver.HooksNote),
 	}
 
 	for path, want := range map[string][]string{

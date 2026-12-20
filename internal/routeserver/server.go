@@ -963,7 +963,9 @@ func (s *Server) logFreqs(client, text string) {
 // of how it set the cockpit, see NotesParam, on its own, of the first
 // maxNoteLines within setupLogWindow, e.g. "route: the G1000's cockpit
 // set-up: ALT 700 stepped by K:AP_ALT_VAR_SET_ENGLISH: 11 x, ALT now
-// 4500", and once that those past them aren't.
+// 4500", and once that those past them aren't. A line of HooksNote is
+// logged as client's hooks, e.g. "route: the G3000's hooks: dialog open
+// (openPopup), …: found".
 func (s *Server) logNotes(client, text string) {
 	for line := range strings.SplitSeq(cleanText(text, MaxNotes), "\n") {
 		line = strings.TrimSpace(line)
@@ -973,12 +975,16 @@ func (s *Server) logNotes(client, text string) {
 
 		logIt, until := s.once.noteTaken(client, time.Now(), maxNoteLines)
 		if logIt {
-			s.log.Printf("route: %s's cockpit set-up: %s", client, line)
+			if hooks, ok := strings.CutPrefix(line, HooksNote); ok {
+				s.log.Printf("route: %s's hooks: %s", client, hooks)
+			} else {
+				s.log.Printf("route: %s's cockpit set-up: %s", client, line)
+			}
 		}
 
 		if !until.IsZero() {
-			s.log.Printf("route: %s's cockpit set-up logged %d lines within an hour: "+
-				"not logged again until %s", client, maxNoteLines, until.Format("15:04:05"))
+			s.log.Printf("route: %s sent %d lines of its cockpit set-up and hooks within "+
+				"an hour: not logged again until %s", client, maxNoteLines, until.Format("15:04:05"))
 		}
 	}
 }

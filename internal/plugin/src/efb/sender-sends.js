@@ -1229,7 +1229,13 @@
       }
       this.offered = null;
       this.offering = null;
-      if (n && this.notifications) {
+      // Without the withdrawal, e.g. after an update of the EFB, it
+      // stays, as said once as the app starts.
+      if (
+        n &&
+        this.notifications &&
+        typeof this.notifications.deletePermanentNotification === "function"
+      ) {
         try {
           this.notifications.deletePermanentNotification(n);
         } catch (e) {

@@ -1730,6 +1730,45 @@ test("ask: only the latest dialog's answer loads, by the route's name", async ()
   assert.deepEqual(loaded, ["b"]);
 });
 
+test("onInstalled: the G1000 says once which of its hooks it found, not again with each poll", async () => {
+  const hooks = (scope) =>
+    scope.logged.log.filter((l) => l.includes(" hooks: "));
+  const views = {
+    open: () => null,
+    activeViewKey: { get: () => "" },
+    activeView: { get: () => null },
+    closeActiveView: () => {},
+  };
+  const scope = plugin({}, { fetch: () => Promise.reject(new Error("down")) });
+  const p = new scope.SkyDemonConnectRoutePlugin({ viewService: views });
+  p.onInstalled();
+  await p.pollOnce();
+  await p.pollOnce();
+  assert.deepEqual(hooks(scope), [
+    "[SkyDemonConnect] G1000 hooks: view shown (activeViewKey, activeView)," +
+      " dialog close (closeActiveView): found",
+  ]);
+
+  // An update without the view shown: neither its question nor ours of
+  // the flight before is told, and the dialog can't be closed.
+  const other = plugin();
+  new other.SkyDemonConnectRoutePlugin({
+    viewService: { open: () => null },
+  }).onInstalled();
+  assert.deepEqual(hooks(other), [
+    "[SkyDemonConnect] G1000 hooks: view shown (activeViewKey, activeView):" +
+      " not found, may ask while the G1000 asks a question, replacing it;" +
+      " dialog close (closeActiveView): not found, a question of the" +
+      " flight before stays open",
+  ]);
+  // For SkyDemonConnect's log, once.
+  assert.deepEqual(plain(other.takeNotes()), [
+    "hooks: " + hooks(other)[0].replace("[SkyDemonConnect] G1000 hooks: ", ""),
+  ]);
+  assert.deepEqual(plain(other.takeNotes()), []);
+  assert.deepEqual(other.logged.error, []);
+});
+
 test("ask: a dialog that can't open leaves nothing pending", async () => {
   const views = {
     open: () => {
