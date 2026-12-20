@@ -5,7 +5,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { plain, sdcList, sdcFlat, settle } = require("./load.js");
+const { plain, sdcList, sdcFlat, settle, quietConsole } = require("./load.js");
 const {
   app,
   C172,
@@ -928,6 +928,115 @@ function withText(el, text) {
   return own.concat(...el.children.map((c) => withText(c, text)));
 }
 
+/**
+ * The app's class, as the EFB takes it, in a scope with globals: { App,
+ * scope, logged }.
+ */
+function efbApp(globals) {
+  let App = null;
+  const quiet = quietConsole();
+  const scope = app(
+    {},
+    Object.assign(
+      {
+        console: quiet.console,
+        msfssdk: {
+          DisplayComponent: class {
+            constructor(props) {
+              this.props = props;
+            }
+            onAfterRender() {}
+          },
+          Subject: LiveSubject,
+          FSComponent,
+          FacilityLoader: class {},
+          FacilityRepository: { getRepository: () => ({}) },
+        },
+        EFB_API: {
+          use: (cls) => {
+            App = cls;
+          },
+        },
+      },
+      globals,
+    ),
+  );
+  scope.Sender.prototype.start = function () {};
+  return { App, scope, logged: quiet.logged };
+}
+
+test("App: says once as it is installed that it found the EFB's hooks, also for SkyDemonConnect's log", async () => {
+  const { App, scope, logged } = efbApp({ Coherent: { trigger: () => {} } });
+  const notifications = {
+    addNotification: () => {},
+    deletePermanentNotification: () => {},
+  };
+  const a = new App();
+  await a._install({ bus: {}, notificationManager: notifications });
+  assert.equal(a.sender.notifications, notifications);
+  const text =
+    "notifications (addNotification), notification withdrawal" +
+    " (deletePermanentNotification), app installed (Coherent.trigger): found";
+  const lines = logged.log.filter((l) => l.includes(" hooks: "));
+  assert.deepEqual(lines, ["[SkyDemonConnect] EFB hooks: " + text]);
+  // Once, with the next request.
+  assert.deepEqual(plain(scope.takeNotes()), ["hooks: " + text]);
+  assert.deepEqual(plain(scope.takeNotes()), []);
+  assert.deepEqual(logged.error, []);
+});
+
+test("App: without the EFB's withdrawal of notifications, it says so once, and an offer's notification stays, without an error", async () => {
+  const { App, scope, logged } = efbApp({ Coherent: { trigger: () => {} } });
+  const added = [];
+  const notifications = { addNotification: (n) => added.push(n) };
+  const a = new App();
+  await a._install({ bus: {}, notificationManager: notifications });
+  assert.equal(a.sender.notifications, notifications);
+  const text =
+    "notifications (addNotification), app installed (Coherent.trigger):" +
+    " found; notification withdrawal (deletePermanentNotification): not" +
+    " found, an offer's notification stays";
+  const lines = logged.log.filter((l) => l.includes(" hooks: "));
+  assert.deepEqual(lines, ["[SkyDemonConnect] EFB hooks: " + text]);
+  assert.deepEqual(plain(scope.takeNotes()), ["hooks: " + text]);
+  // Offered, then taken back: it stays.
+  a.sender.offered = a.sender.notify("Saved", "info", "Route");
+  assert.equal(added.length, 1);
+  a.sender.withdraw();
+  assert.equal(a.sender.offered, null);
+  assert.deepEqual(logged.error, []);
+});
+
+for (const [what, coherent] of [
+  ["no Coherent, as outside the sim", undefined],
+  ["a Coherent without its trigger", {}],
+]) {
+  test(
+    "App: without the EFB's hooks, with " +
+      what +
+      ", it says so once, and goes without notifications",
+    async () => {
+      // Notifications of another kind, e.g. after an update of the EFB.
+      const { App, scope, logged } = efbApp({ Coherent: coherent });
+      const a = new App();
+      await a._install({ bus: {}, notificationManager: { add: () => {} } });
+      assert.equal(a.isReady, true);
+      assert.equal(a.sender.notifications, null);
+      assert.equal(a.sender.notify("Saved", "info"), null);
+      const text =
+        "notifications (addNotification): not found, none, the page alone" +
+        " says what they would; notification withdrawal" +
+        " (deletePermanentNotification): not found, an offer's notification" +
+        " stays; app installed (Coherent.trigger): not found, the EFB isn't" +
+        " told that the app is installed";
+      const lines = logged.log.filter((l) => l.includes(" hooks: "));
+      assert.deepEqual(lines, ["[SkyDemonConnect] EFB hooks: " + text]);
+      assert.deepEqual(plain(scope.takeNotes()), ["hooks: " + text]);
+      assert.deepEqual(logged.error, []);
+    },
+  );
+}
+
 test("App: installed once, it starts its Sender and renders the view of it", async () => {
   let App = null;
   const triggered = [];
@@ -961,7 +1070,10 @@ test("App: installed once, it starts its Sender and renders the view of it", asy
   const a = new App();
   assert.equal(a.isReady, false);
   assert.equal(a.favoriteIndex, -1);
-  const notifications = {};
+  const notifications = {
+    addNotification: () => {},
+    deletePermanentNotification: () => {},
+  };
   await a._install({
     bus: {},
     notificationManager: notifications,

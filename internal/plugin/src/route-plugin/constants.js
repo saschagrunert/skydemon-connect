@@ -96,6 +96,11 @@
   // the G3X Touch, UiViewKeys's, and the G3X Touch's layer of popups,
   // UiViewStackLayer.Overlay.
   const DIALOG_KEY = "MessageDialog1";
+  // How often in a row their dialog may fail to open with an error that
+  // doesn't say it is already open, each taken as a question of their
+  // own, asked again with the next answer, before that error fails the
+  // route: see dialogAsker.
+  const DIALOG_TRIES = 5;
   const OVERLAY_LAYER = (
     (g3x && g3x.UiViewStackLayer) ||
     /** @type {typeof g3x.UiViewStackLayer} */ ({

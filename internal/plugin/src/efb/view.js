@@ -933,11 +933,44 @@
         props.favoriteIndex !== undefined ? props.favoriteIndex : -1;
       this.options = props.options || {};
 
-      this.sender = new Sender(props.bus, props.notificationManager);
+      // What the app takes of the EFB in place of the EFB API's App,
+      // said once, in the console and SkyDemonConnect's log: notifications
+      // that can't be added are none, so that the page alone says what
+      // they would.
+      const notifications = props.notificationManager;
+      const notifies =
+        !!notifications && typeof notifications.addNotification === "function";
+      const installed =
+        typeof Coherent !== "undefined" &&
+        typeof Coherent.trigger === "function";
+      /** @type {Hook[]} */
+      const hooks = [
+        {
+          name: "notifications (addNotification)",
+          found: notifies,
+          without: "none, the page alone says what they would",
+        },
+        {
+          name: "notification withdrawal (deletePermanentNotification)",
+          found:
+            notifies &&
+            typeof notifications.deletePermanentNotification === "function",
+          without: "an offer's notification stays",
+        },
+        {
+          name: "app installed (Coherent.trigger)",
+          found: installed,
+          without: "the EFB isn't told that the app is installed",
+        },
+      ];
+      console.log(hooksLine("EFB", hooks));
+      keepHooks(hooks);
+
+      this.sender = new Sender(props.bus, notifies ? notifications : null);
       this.sender.start();
 
       this._isReady = true;
-      if (typeof Coherent !== "undefined") {
+      if (installed) {
         Coherent.trigger(
           "EFB_APP_INSTALLED",
           this.name,

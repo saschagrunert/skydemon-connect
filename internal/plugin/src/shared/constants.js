@@ -282,6 +282,11 @@
   // checks.
   const SET_AGAIN_HEAD = "Cockpit set again";
   const ARRIVAL_HEAD = "Arrival ";
+  // How a note for SkyDemonConnect's log starts that says which hooks
+  // into the avionics or the EFB a script found, see keepHooks, rather
+  // than what the cockpit set-up did: its routeserver.HooksNote, as
+  // contract_internal_test.go checks.
+  const HOOKS_NOTE = "hooks: ";
   // The fuel and payload go into the aircraft as loadPlan has them, for
   // the EFB app's Load and the cockpit set-up. A tank's name, as
   // SkyDemonConnect tells fuel by without the aircraft's tanks, of

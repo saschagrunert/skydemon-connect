@@ -328,6 +328,11 @@
   // checks.
   const SET_AGAIN_HEAD = "Cockpit set again";
   const ARRIVAL_HEAD = "Arrival ";
+  // How a note for SkyDemonConnect's log starts that says which hooks
+  // into the avionics or the EFB a script found, see keepHooks, rather
+  // than what the cockpit set-up did: its routeserver.HooksNote, as
+  // contract_internal_test.go checks.
+  const HOOKS_NOTE = "hooks: ";
   // The fuel and payload go into the aircraft as loadPlan has them, for
   // the EFB app's Load and the cockpit set-up. A tank's name, as
   // SkyDemonConnect tells fuel by without the aircraft's tanks, of
@@ -1924,6 +1929,44 @@
     return flightLevel
       ? "FL" + Math.round(feet / 100)
       : thousands(Math.round(feet)) + " ft";
+  }
+
+  /**
+   * Which of hooks the scripts found, said once as an instrument or the
+   * EFB app starts: those found, then each not found, with what is done
+   * without it, e.g. "dialog open (openPopup): found; pane wanted
+   * (desiredDisplayPane): not found, with no pane selected, one dialog
+   * for both panes".
+   * @param {Hook[]} hooks
+   */
+  function hooksText(hooks) {
+    const found = hooks.filter((h) => h.found).map((h) => h.name);
+    const parts = found.length > 0 ? [found.join(", ") + ": found"] : [];
+    for (const h of hooks) {
+      if (!h.found) {
+        parts.push(h.name + ": not found, " + h.without);
+      }
+    }
+    return parts.join("; ");
+  }
+
+  /**
+   * The console's line of hooksText, of what, e.g. the G3000.
+   * @param {string} what
+   * @param {Hook[]} hooks
+   */
+  function hooksLine(what, hooks) {
+    return "[SkyDemonConnect] " + what + " hooks: " + hooksText(hooks);
+  }
+
+  /**
+   * Keeps hooksText for SkyDemonConnect's log, as a note of its own, see
+   * HOOKS_NOTE, which goes with the next request answered: see
+   * keepNotes.
+   * @param {Hook[]} hooks
+   */
+  function keepHooks(hooks) {
+    keepNotes([HOOKS_NOTE + hooksText(hooks)], false);
   }
   // ---- end shared: helpers ----
 
@@ -19070,7 +19113,13 @@
       }
       this.offered = null;
       this.offering = null;
-      if (n && this.notifications) {
+      // Without the withdrawal, e.g. after an update of the EFB, it
+      // stays, as said once as the app starts.
+      if (
+        n &&
+        this.notifications &&
+        typeof this.notifications.deletePermanentNotification === "function"
+      ) {
         try {
           this.notifications.deletePermanentNotification(n);
         } catch (e) {
@@ -21640,11 +21689,44 @@
         props.favoriteIndex !== undefined ? props.favoriteIndex : -1;
       this.options = props.options || {};
 
-      this.sender = new Sender(props.bus, props.notificationManager);
+      // What the app takes of the EFB in place of the EFB API's App,
+      // said once, in the console and SkyDemonConnect's log: notifications
+      // that can't be added are none, so that the page alone says what
+      // they would.
+      const notifications = props.notificationManager;
+      const notifies =
+        !!notifications && typeof notifications.addNotification === "function";
+      const installed =
+        typeof Coherent !== "undefined" &&
+        typeof Coherent.trigger === "function";
+      /** @type {Hook[]} */
+      const hooks = [
+        {
+          name: "notifications (addNotification)",
+          found: notifies,
+          without: "none, the page alone says what they would",
+        },
+        {
+          name: "notification withdrawal (deletePermanentNotification)",
+          found:
+            notifies &&
+            typeof notifications.deletePermanentNotification === "function",
+          without: "an offer's notification stays",
+        },
+        {
+          name: "app installed (Coherent.trigger)",
+          found: installed,
+          without: "the EFB isn't told that the app is installed",
+        },
+      ];
+      console.log(hooksLine("EFB", hooks));
+      keepHooks(hooks);
+
+      this.sender = new Sender(props.bus, notifies ? notifications : null);
       this.sender.start();
 
       this._isReady = true;
-      if (typeof Coherent !== "undefined") {
+      if (installed) {
         Coherent.trigger(
           "EFB_APP_INSTALLED",
           this.name,

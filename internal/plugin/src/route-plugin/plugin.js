@@ -33,6 +33,9 @@
         return;
       }
       const avionics = this.avionics.name;
+      // Once, in each of their instruments, before anything else may use
+      // them.
+      console.log(hooksLine(avionics, this.avionics.hooks));
       // fuel follows the fuel on board for the avionics' fuel totalizer,
       // by their binder's event bus, read as it looks: see FuelWatch.
       // fuelError: the error the look before failed with, "" without;
@@ -54,6 +57,8 @@
         );
         return;
       }
+      // Of the one instrument that asks SkyDemonConnect, for its log too.
+      keepHooks(this.avionics.hooks);
       if (!this.avionics.loads) {
         console.error(
           "[SkyDemonConnect] no route loader in the " +

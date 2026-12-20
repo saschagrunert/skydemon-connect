@@ -310,6 +310,11 @@
   // checks.
   const SET_AGAIN_HEAD = "Cockpit set again";
   const ARRIVAL_HEAD = "Arrival ";
+  // How a note for SkyDemonConnect's log starts that says which hooks
+  // into the avionics or the EFB a script found, see keepHooks, rather
+  // than what the cockpit set-up did: its routeserver.HooksNote, as
+  // contract_internal_test.go checks.
+  const HOOKS_NOTE = "hooks: ";
   // The fuel and payload go into the aircraft as loadPlan has them, for
   // the EFB app's Load and the cockpit set-up. A tank's name, as
   // SkyDemonConnect tells fuel by without the aircraft's tanks, of
@@ -521,6 +526,11 @@
   // the G3X Touch, UiViewKeys's, and the G3X Touch's layer of popups,
   // UiViewStackLayer.Overlay.
   const DIALOG_KEY = "MessageDialog1";
+  // How often in a row their dialog may fail to open with an error that
+  // doesn't say it is already open, each taken as a question of their
+  // own, asked again with the next answer, before that error fails the
+  // route: see dialogAsker.
+  const DIALOG_TRIES = 5;
   const OVERLAY_LAYER = (
     (g3x && g3x.UiViewStackLayer) ||
     /** @type {typeof g3x.UiViewStackLayer} */ ({
@@ -539,8 +549,9 @@
    * Asks with the message dialog of the G3000's GTC or the G3X Touch, which
    * open opens in the view stack shown, as a view entry whose ref takes a
    * request, see GtcMessageDialog and UiMessageDialog: a function of the
-   * question's text, which returns whether LOAD was chosen, false for KEEP
-   * and for a question closed or replaced. stack names the view stack
+   * question's text and of what it asks about, for, e.g. a route as
+   * saved, which returns whether LOAD was chosen, false for KEEP and for
+   * a question closed or replaced. stack names the view stack
    * shown, e.g. the GTC's of its control mode: a question while one of
    * ours is still open there asks in its dialog, as the avionics throw on
    * a popup opened twice in a stack, and a request ends the one before,
@@ -553,8 +564,13 @@
    * Where the avionics' own question holds the dialog in the stack, e.g.
    * the GTC's of a VNAV constraint, open throws that it is already open:
    * it then throws an error marked busy, which asks once that dialog is
-   * closed, see askOrDefer.
-   * @param {() => any} open
+   * closed, see askOrDefer. Any other error of open may be the same,
+   * worded otherwise after an update of the avionics: it is taken as
+   * busy too, with its text as why, but only DIALOG_TRIES times in a row
+   * for the same for, without an open that worked or a close between,
+   * and thrown as it is after that. Without open, the avionics have no
+   * dialog the plugin knows: each question throws at once.
+   * @param {(() => any) | null} open
    * @param {() => unknown} [stack]
    * @param {(entry: any) => boolean} [close]
    */
@@ -563,24 +579,41 @@
     // question last asked in it.
     const shown = new Map();
     let asked = 0;
-    /** @param {string} text */
-    const ask = (text) => {
+    // How often in a row open failed otherwise than as already open,
+    // for failedFor.
+    let failed = 0;
+    let failedFor = "";
+    /**
+     * @param {string} text
+     * @param {string} [what]
+     */
+    const ask = (text, what = "") => {
+      if (!open) {
+        throw new Error("no dialog to ask in");
+      }
       const seq = ++asked;
       const key = String(stack());
       let held = shown.get(key);
       if (!held) {
+        if (what !== failedFor) {
+          failed = 0;
+          failedFor = what;
+        }
         let entry;
         try {
           entry = open();
         } catch (e) {
-          if (!errorText(e).includes("already open")) {
+          const why = errorText(e);
+          const known = why.includes("already open");
+          if (!known && ++failed > DIALOG_TRIES) {
             throw e;
           }
           throw Object.assign(
             new Error("the dialog asks a question of its own"),
-            { busy: true },
+            { busy: true, why: known ? "" : why },
           );
         }
+        failed = 0;
         held = { entry, seq };
         shown.set(key, held);
       }
@@ -617,6 +650,7 @@
     // dropped here too, so that the next opens one anew.
     return Object.assign(ask, {
       close: () => {
+        failed = 0;
         let n = 0;
         for (const [key, held] of [...shown]) {
           if (close(held.entry)) {
@@ -634,12 +668,13 @@
    * popups there: one for each of its control modes, the MFD's for each
    * display pane. The GTC keys them by the pane it wants to control,
    * its private desiredDisplayPane, see getCurrentMainViewStackKey, which
-   * selectedDisplayPane is too, but while no pane is selected, -1.
+   * selectedDisplayPane is too, but while no pane is selected, -1. A
+   * part the GTC doesn't have, e.g. after an update, counts as "", so
+   * that the stacks it would tell apart share a key: see g3000Hooks.
    * @param {G3000GtcPluginBinder["gtcService"]} gtc
    */
   function gtcStack(gtc) {
-    const get = (sub) =>
-      sub && typeof sub.get === "function" ? sub.get() : "";
+    const get = (sub) => (gettable(sub) ? sub.get() : "");
     const mode = get(gtc.activeControlMode);
     if (mode !== "MFD") {
       return mode;
@@ -651,6 +686,74 @@
           get(gtc["desiredDisplayPane"])
         : selected;
     return mode + pane;
+  }
+
+  /** Whether sub can be read, as a subscribable: it has get. */
+  function gettable(sub) {
+    return !!sub && typeof sub.get === "function";
+  }
+
+  /**
+   * The G3000 GTC's hooks, see Avionics.hooks: those of its dialog, see
+   * dialogAsker, and those of the view stack shown, see gtcStack.
+   * @param {G3000GtcPluginBinder["gtcService"]} gtc
+   * @returns {Hook[]}
+   */
+  function g3000Hooks(gtc) {
+    return [
+      dialogOpenHook("openPopup", typeof gtc.openPopup === "function"),
+      dialogCloseHook(
+        "goBack",
+        gettable(gtc.activeView) && typeof gtc.goBack === "function",
+      ),
+      {
+        name: "control mode (activeControlMode)",
+        found: gettable(gtc.activeControlMode),
+        without: "one dialog for all control modes",
+      },
+      {
+        name: "pane selected (selectedDisplayPane)",
+        found: gettable(gtc.selectedDisplayPane),
+        without: "asks in the dialog of the pane wanted",
+      },
+      {
+        name: "pane wanted (desiredDisplayPane)",
+        // Private to the GTC: by its name, which the typings allow.
+        found: gettable(gtc["desiredDisplayPane"]),
+        without: "with no pane selected, one dialog for both panes",
+      },
+    ];
+  }
+
+  /**
+   * The hook of the dialog's open, by the avionics' member call, see
+   * dialogAsker: without, no question is asked, and a route it would
+   * ask about fails, which the EFB app then sends with a tap.
+   * @param {string} call
+   * @param {boolean} found
+   * @returns {Hook}
+   */
+  function dialogOpenHook(call, found) {
+    return {
+      name: "dialog open (" + call + ")",
+      found,
+      without: "no questions, the EFB app sends those routes with a tap",
+    };
+  }
+
+  /**
+   * The hook of the dialog's close, by the avionics' member call, see
+   * dialogAsker and closeDialog.
+   * @param {string} call
+   * @param {boolean} found
+   * @returns {Hook}
+   */
+  function dialogCloseHook(call, found) {
+    return {
+      name: "dialog close (" + call + ")",
+      found,
+      without: "a question of the flight before stays open",
+    };
   }
 
   /**
@@ -685,7 +788,12 @@
    *   where it loads no routes, e.g. a G3X Touch with an external
    *   navigator; none, whether it starts at none; power, the topic of
    *   their power, each power-on of which sets it back to none, "" for
-   *   none.
+   *   none;
+   * - hooks, what the plugin uses of the avionics that an update of
+   *   theirs may change without a word, as the typings are those of the
+   *   SDK pinned, not of the sim, and one is private, whether each is found
+   *   and what the plugin does without it, logged as it starts: see
+   *   hooksLine.
    * @returns {Avionics | null}
    */
   function avionicsOf(binder) {
@@ -718,7 +826,9 @@
         // The GTC closes a popup only as the active view of the stack
         // shown, by going back: one elsewhere stays.
         ask: dialogAsker(
-          () => gtc.openPopup(DIALOG_KEY),
+          typeof gtc.openPopup === "function"
+            ? () => gtc.openPopup(DIALOG_KEY)
+            : null,
           () => gtcStack(gtc),
           (entry) => {
             const active = gtc.activeView;
@@ -745,6 +855,7 @@
           none: true,
           power: "avionics_global_power",
         },
+        hooks: g3000Hooks(gtc),
       };
     }
     if (b.uiService && b.fms && b.fms.internalFms) {
@@ -783,7 +894,9 @@
           new g3x.G3XInternalPrimaryFlightPlanRouteLoader(touch.fms),
         altitudes: false,
         ask: dialogAsker(
-          () => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY),
+          typeof ui.openMfdPopup === "function"
+            ? () => ui.openMfdPopup(OVERLAY_LAYER, DIALOG_KEY)
+            : null,
           undefined,
           (entry) =>
             typeof ui.closeMfdPopup === "function" &&
@@ -800,6 +913,13 @@
           none: true,
           power: "",
         },
+        hooks: [
+          dialogOpenHook("openMfdPopup", typeof ui.openMfdPopup === "function"),
+          dialogCloseHook(
+            "closeMfdPopup",
+            typeof ui.closeMfdPopup === "function",
+          ),
+        ],
       };
     }
     // The G1000's MFD binds its view service, which its dialog opens in,
@@ -807,16 +927,22 @@
     // UI service.
     const views = b.viewService;
     if (views && typeof views.open === "function" && !b.uiService) {
-      return g1000Avionics();
+      return g1000Avionics(views);
     }
     return null;
   }
 
   /**
-   * The G1000's part: see avionicsOf.
+   * The G1000's part, of its view service views, see avionicsOf. Its
+   * binder has no typings: its hooks are what the plugin reads of its
+   * views but their open, which avionicsOf requires, see dialogBusy and
+   * closeDialog.
+   * @param {any} [views]
    * @returns {Avionics}
    */
-  function g1000Avionics() {
+  function g1000Avionics(views) {
+    const v = views || {};
+    const active = gettable(v.activeViewKey) && gettable(v.activeView);
     return {
       name: "G1000",
       client: "",
@@ -838,6 +964,17 @@
         none: false,
         power: "",
       },
+      hooks: [
+        {
+          name: "view shown (activeViewKey, activeView)",
+          found: active,
+          without: "may ask while the G1000 asks a question, replacing it",
+        },
+        dialogCloseHook(
+          "closeActiveView",
+          active && typeof v.closeActiveView === "function",
+        ),
+      ],
     };
   }
 
@@ -2257,6 +2394,44 @@
     return flightLevel
       ? "FL" + Math.round(feet / 100)
       : thousands(Math.round(feet)) + " ft";
+  }
+
+  /**
+   * Which of hooks the scripts found, said once as an instrument or the
+   * EFB app starts: those found, then each not found, with what is done
+   * without it, e.g. "dialog open (openPopup): found; pane wanted
+   * (desiredDisplayPane): not found, with no pane selected, one dialog
+   * for both panes".
+   * @param {Hook[]} hooks
+   */
+  function hooksText(hooks) {
+    const found = hooks.filter((h) => h.found).map((h) => h.name);
+    const parts = found.length > 0 ? [found.join(", ") + ": found"] : [];
+    for (const h of hooks) {
+      if (!h.found) {
+        parts.push(h.name + ": not found, " + h.without);
+      }
+    }
+    return parts.join("; ");
+  }
+
+  /**
+   * The console's line of hooksText, of what, e.g. the G3000.
+   * @param {string} what
+   * @param {Hook[]} hooks
+   */
+  function hooksLine(what, hooks) {
+    return "[SkyDemonConnect] " + what + " hooks: " + hooksText(hooks);
+  }
+
+  /**
+   * Keeps hooksText for SkyDemonConnect's log, as a note of its own, see
+   * HOOKS_NOTE, which goes with the next request answered: see
+   * keepNotes.
+   * @param {Hook[]} hooks
+   */
+  function keepHooks(hooks) {
+    keepNotes([HOOKS_NOTE + hooksText(hooks)], false);
   }
   // ---- end shared: helpers ----
 
@@ -12927,6 +13102,9 @@
         return;
       }
       const avionics = this.avionics.name;
+      // Once, in each of their instruments, before anything else may use
+      // them.
+      console.log(hooksLine(avionics, this.avionics.hooks));
       // fuel follows the fuel on board for the avionics' fuel totalizer,
       // by their binder's event bus, read as it looks: see FuelWatch.
       // fuelError: the error the look before failed with, "" without;
@@ -12948,6 +13126,8 @@
         );
         return;
       }
+      // Of the one instrument that asks SkyDemonConnect, for its log too.
+      keepHooks(this.avionics.hooks);
       if (!this.avionics.loads) {
         console.error(
           "[SkyDemonConnect] no route loader in the " +
@@ -14506,10 +14686,11 @@
      * Asks about route, see ask, why logged first, if any, unless the
      * avionics' own question is open, the G1000's, see dialogBusy, or
      * that of the G3000 or the G3X Touch in the dialog ours opens in,
-     * which throws busy, see dialogAsker: then offered again with the
-     * next answer, as a route not asked about yet, see isNew, or,
-     * forLoad, as its load would have asked, asked then, see offer. No
-     * retry is used up, see failed, as nothing failed.
+     * which throws busy, also for a while where it fails to open
+     * otherwise, see dialogAsker: then offered again with the next
+     * answer, as a route not asked about yet, see isNew, or, forLoad, as
+     * its load would have asked, asked then, see offer. No retry is used
+     * up, see failed, as nothing failed.
      * @param {ServerRoute} route
      * @param {string} [why]
      * @param {boolean} [forLoad]
@@ -14526,7 +14707,7 @@
         this.ask(route);
       } catch (e) {
         if (e && /** @type {any} */ (e).busy) {
-          this.defer(route, forLoad);
+          this.defer(route, forLoad, /** @type {any} */ (e).why);
           return;
         }
         failed = e;
@@ -14543,16 +14724,24 @@
 
     /**
      * Puts off asking about route while the avionics ask a question of
-     * their own, see askOrDefer, logged once.
+     * their own, see askOrDefer, logged once, with why, the error of a
+     * dialog that failed to open otherwise, if any.
      * @param {ServerRoute} route
      * @param {boolean} [forLoad]
+     * @param {string} [why]
      */
-    defer(route, forLoad) {
+    defer(route, forLoad, why) {
       if (this.deferred !== route.id) {
         this.deferred = route.id;
         this.decided(
           route,
-          "not asked yet, the " + this.avionics.name + " asks a question",
+          why
+            ? "not asked yet, the " +
+                this.avionics.name +
+                "'s dialog didn't open (" +
+                why +
+                "), tried again"
+            : "not asked yet, the " + this.avionics.name + " asks a question",
         );
       }
       this.askNext = forLoad ? route.id : null;
@@ -14828,15 +15017,19 @@
      */
     askIn(route, seq) {
       // Asked only of avionics that ask so: see offer.
-      const ask = /** @type {(text: string) => Promise<boolean>} */ (
-        this.avionics.ask
-      );
+      const ask =
+        /** @type {(text: string, what: string) => Promise<boolean>} */ (
+          this.avionics.ask
+        );
       let answer;
       try {
+        // Of the route as saved: saved again, its dialog is tried anew,
+        // see dialogAsker.
         answer = ask(
           "Load the SkyDemon route " +
             this.nameOf(route) +
             "?\nIt replaces the active flight plan.",
+          saveOf(route).key,
         );
       } catch (e) {
         // Not asked: nothing pending, as no answer comes.

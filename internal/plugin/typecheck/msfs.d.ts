@@ -7,7 +7,8 @@
 // of its plugins' binder, the G3000's common part (wtg3000common), and
 // the EFB's app registry (EFB_API, which its package declares itself).
 // The G1000 NXi has no such package: what the plugin reads of its binder
-// isn't checked.
+// isn't checked here; only its view service's members are, as the
+// plugin starts, see Avionics.hooks.
 import type * as MsfsSdk from "@microsoft/msfs-sdk";
 import type * as GarminSdk from "@microsoft/msfs-garminsdk";
 import type * as G3XTouch from "@microsoft/msfs-wtg3x";
@@ -59,6 +60,14 @@ declare global {
   type G3000GtcPluginBinder = G3000Gtc.G3000GtcPluginBinder;
   type G3XTouchPluginBinder = G3XTouch.G3XTouchPluginBinder;
 
+  // What a script uses of the avionics or the EFB that an update may
+  // change, as these typings are those of the SDK pinned: see hooksLine.
+  interface Hook {
+    name: string;
+    found: boolean;
+    without: string;
+  }
+
   // The avionics a route plugin runs in, see avionicsOf.
   interface Avionics {
     name: string;
@@ -70,7 +79,11 @@ declare global {
     scope: string;
     loader(fms: Fms): FlightPlanRouteLoader;
     altitudes: boolean;
-    ask: (((text: string) => Promise<boolean>) & { close(): number }) | null;
+    ask:
+      | (((text: string, what?: string) => Promise<boolean>) & {
+          close(): number;
+        })
+      | null;
     elsewhere: boolean;
     totalizer: {
       set(bus: EventBus, gallons: number): string;
@@ -80,6 +93,7 @@ declare global {
       none: boolean;
       power: string;
     };
+    hooks: Hook[];
   }
 }
 

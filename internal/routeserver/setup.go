@@ -45,10 +45,12 @@ const (
 // sets of the fuel totalizer, which the instrument's console, MSFS's
 // developer mode's, has else only. A plugin sends each once, with the
 // next request that SkyDemonConnect answers: at most MaxNotes bytes are
-// taken.
+// taken. A line that starts with HooksNote says instead which hooks into
+// the avionics or the EFB the script found as it started, see logNotes.
 const (
 	NotesParam = "notes"
 	MaxNotes   = 3072
+	HooksNote  = "hooks: "
 )
 
 // maxNoteLines is how many lines of NotesParam are logged at most within

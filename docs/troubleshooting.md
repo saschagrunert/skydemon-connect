@@ -133,6 +133,13 @@ See also
 - **The map still jumps:** another simulator bridge is still running, or the
   tablet gets the positions twice, see
   [Sending to a tablet](reference.md#sending-to-a-tablet).
+- **A `hooks:` line says `not found`:** as the G1000, G3000 or G3X
+  Touch and the EFB app start, **Open log** says once whether the
+  plugin and the app found the parts of the avionics and the EFB that
+  an update of MSFS may change, e.g.
+  `route: the G3000's hooks: dialog open (openPopup), …: found`. One not
+  found is followed by what is done without it: please report it, with
+  the log.
 
 ## Rarer problems
 
@@ -941,7 +948,7 @@ what it means.
   [The totalizer after refuelling](cockpit-setup.md#the-totalizer-after-refuelling):
   the EFB app's page shows it in place of the set-up's line of it.
 
-- `route: the G1000's cockpit set-up logged 100 lines within an hour: not logged again until 14:32:05`
+- `route: the G1000 sent 100 lines of its cockpit set-up and hooks within an hour: not logged again until 14:32:05`
 
   Far more such lines than a flight makes, e.g. as another MSFS package
   sends its own: logged again from then on.
