@@ -1,14 +1,8 @@
 # Development
 
-How SkyDemonConnect works, and how to build, test and release it. See
-also the [README](../README.md), [Install](install.md), the
-[reference](reference.md), [SkyDemon routes](routes.md),
-[the avionics](avionics.md), [the EFB app](efb.md),
-[the cockpit set-up](cockpit-setup.md),
-[SimBrief](simbrief.md),
-[Flight plans for VATSIM and MSFS](flight-plans.md),
-[Troubleshooting](troubleshooting.md) and
-[Names of the route's points](names.md).
+How SkyDemonConnect works, and how to build, test and release it: for
+contributors. What a pilot sees is in the [README](../README.md) and the
+pages its [More](../README.md#more) lists.
 
 - [How it works](#how-it-works)
 - [Packages](#packages)
@@ -28,17 +22,15 @@ newest position as
 [ForeFlight simulator messages](https://foreflight.com/support/network-gps)
 (`XGPS` and `XATT` on UDP port 49002) and, with `-com`, as NMEA
 sentences. The track is the ground track, including wind drift; all
-directions are true. Once a second it asks MSFS for the aircraft and
-helicopters within 30 NM and sends up to 50 of them as `XTRAFFIC`,
-ranked as in the [reference](reference.md#traffic), leaving out your own
-and those with the ATC ID `AS-GEN`. Alongside, it sends GDL90 to port
-4000 of the same addresses: the heartbeat once a second, and in a
-flight the own aircraft five times a second, the traffic, with each
-aircraft's kind, once a second, and MSFS's METARs, which the EFB app
-hands over, as FIS-B once a second, see
-[GDL90](reference.md#gdl90). The route plugin is one plain
-JavaScript file, `html_ui/SkyDemonConnect/route-plugin.js`, using the
-avionics' own flight planning code; `html_ui/Plugins/skydemon-connect.xml`
+directions are true. Once a second it asks MSFS for the
+[traffic](reference.md#traffic) and sends it as `XTRAFFIC`. Alongside,
+it sends GDL90 to port 4000 of the same addresses: the heartbeat once a
+second, and in a flight the own aircraft five times a second, the
+traffic with the `XTRAFFIC`, and MSFS's METARs, which the EFB app hands
+over, as FIS-B once a second, see
+[Traffic and GDL90](rules.md#traffic-and-gdl90). The route plugin is
+one plain JavaScript file, `html_ui/SkyDemonConnect/route-plugin.js`,
+using the avionics' own flight planning code; `html_ui/Plugins/skydemon-connect.xml`
 registers it for each avionics it supports. `go generate` makes it and
 the EFB app of the fragments in `internal/plugin/src`, into
 `internal/plugin/package`, which is built into the exe.
@@ -802,83 +794,68 @@ The release notes:
 ## Unstable builds
 
 Once `ci` passed for a push to `main`, the `unstable` workflow publishes
-the zip of `main`'s newest commit as a pre-release, which anyone, and the
-app's updates on the Unstable channel, can download without signing in
-to GitHub, as a run's artifacts need. Nobody tried these builds in the
-sim: they are untested.
+the zip of `main`'s newest commit as a pre-release, which anyone, and
+the app's updates on the Unstable channel, can download without signing
+in to GitHub, as a run's artifacts need. What pilots are told of it is
+in [Unstable builds](install.md#unstable-builds).
 
 What it publishes, which the app's updates may rely on:
 
-- **The unstable build** is, of the releases
+- **The unstable build** is, of the pre-releases
   `GET /repos/saschagrunert/skydemon-connect/releases` lists whose tag
-  is `unstable-` followed by a build's version, as **Its tag** says, and
-  that are
-  pre-releases, the complete one (see below) of the highest version, as
-  the app's updates (`internal/update`) order versions: by the `v*`
-  tag's numbers and pre-release, as semantic versioning does, then by
-  the commits since it; not by the list's order or dates. One of a
-  release's version, e.g. `unstable-v9.0.0`, is skipped, as no build
-  after it would be newer. There may be none, before the
-  first publish or once deleted by hand: then there is nothing to update
-  to. Without signing in, GitHub allows 60 requests an hour from an IP
+  is `unstable-` followed by a build's version, the complete one (see
+  below) of the highest version, as `internal/update` orders versions:
+  by the `v*` tag's numbers and pre-release, as semantic versioning
+  does, then by the commits since it; not by the list's order or dates.
+  One of a release's version, e.g. `unstable-v9.0.0`, is skipped, as no
+  build after it would be newer. There may be none, before the first
+  publish or once deleted by hand: then there is nothing to update to.
+  Without signing in, GitHub allows 60 requests an hour from an IP
   address, shared by all that use it: check rarely, with one request a
-  check. Being a pre-release, it is never GitHub's latest release
-  (`releases/latest`), which stays the newest `v*` release.
+  check. Being a pre-release, it is never `releases/latest`.
 - **Its tag** is `unstable-<version>`, made at the commit the zip was
-  built of and never moved. The version is `git describe --long` of the
-  commit by the highest `v*` tag in its history, as the Makefile's
-  `VERSION` tells, e.g. `v0.6.1-3-g1a2b3c4`, also on a tagged commit
-  (`v0.7.0-0-g…`). The exe in the zip has that version, which `-version`
-  prints. **Its title** is the version alone: the pre-release mark and
-  the warning atop its notes say it is unstable.
+  built of and never moved, with the version
+  [`ci`'s artifacts](#build-test-and-release) are named by, also on a
+  tagged commit (`v0.7.0-0-g…`), which the exe's `-version` prints.
+  **Its title** is the version alone.
 - **Its assets** are `SkyDemonConnect-<version>.zip`, the zip `ci`'s
-  `bundle` job built, as a release's but for the version;
-  `SHA256SUMS`, with the zip's SHA-256 and name on its one line, which is
-  what tells the zip's name and so the version; and `SHA256SUMS.sig`,
-  its signature with the unstable key, see
-  [Update signing](#update-signing).
-- **Its notes** give a warning that this is an untested build of `main`,
-  the commit's SHA and subject and the URL of the `ci` run, then what
-  GitHub generates from the pull requests merged since the newest `v*`
-  tag without a pre-release in the commit's history, except
-  Dependabot's, as for a release.
+  `bundle` job built; `SHA256SUMS`, whose one line, the zip's SHA-256 and
+  name, tells the version; and `SHA256SUMS.sig`, signed with the unstable
+  key, see [Update signing](#update-signing).
+- **Its notes** say it is an untested build of `main` and give the
+  commit's SHA and subject and the URL of the `ci` run, then GitHub's
+  notes as for a [release](#releasing), since the newest `v*` tag without
+  a pre-release in the commit's history.
 - **Replacing it**: each publish makes a new tag and release, with all
   assets uploaded before it is published, and only then deletes the
   unstable releases before and their tags. For those seconds, or after a
   run that failed in between, two may be out. A complete one has all
   three assets and the zip that `SHA256SUMS` names; check the signature,
-  then the zip against it. As each green push to `main` publishes one,
-  anyone who watches the repository's releases is told of each; that is
-  meant so.
+  then the zip against it. Anyone who watches the repository's releases
+  is told of each; that is meant so.
 - **Build provenance**, which
   `gh attestation verify SkyDemonConnect-<version>.zip -R saschagrunert/skydemon-connect --signer-workflow saschagrunert/skydemon-connect/.github/workflows/unstable.yml --source-ref refs/heads/main --source-digest <commit>`
   checks, also once the release is gone, with the commit's full SHA from
-  the notes, which starts with the hex after the `g` of the version. It
-  names the `unstable` workflow, which publishes the zip, not `ci`'s
-  run, which built it. The command for releases in
-  [Checking the download](install.md#checking-the-download), with
-  `release.yml` and the version's tag, takes no unstable zip.
+  the notes, which starts with the hex after the `g` of the version,
+  names the `unstable` workflow, which publishes the zip, not
+  `ci`'s run, which built it.
 
 The workflow publishes only for a `ci` run of a push to this
 repository's `main` in which every job passed or was skipped, and only
-while `main` is still at that commit, so that each run publishes
-`main`'s newest commit. Before it signs, it checks the zip and
-`SHA256SUMS` that `ci`'s `bundle` job uploaded, as any job of that run
-could have replaced them: it makes the zip anew of the commit, with
+while `main` is still at that commit. Before it signs, it checks the zip
+and `SHA256SUMS` that `ci`'s `bundle` job uploaded, as any job of that
+run could have replaced them: it makes the zip anew of the commit, with
 `places.bin.gz` of GeoNames' data downloaded anew, which must give the
-zip itself byte for byte, and starts its exe on Windows, as the release
-workflow does. How, and why, is in the comments of
-`.github/workflows/unstable.yml`.
+zip itself byte for byte, and starts its exe on Windows. How, and why,
+is in the comments of `.github/workflows/unstable.yml`.
 
-When `main`'s newest commit fails `ci`, nothing is published for it, and
-the unstable build stays the last one published; a commit that passed
-after `main` moved on is never published. A run that fails publishes
-nothing new and shows red. To publish once more, e.g. after a flaky
-failure, re-run `ci`'s failed jobs, or the failed `unstable` run, of
-`main`'s newest commit. When GeoNames made its data anew between `ci`'s
-`bundle` job and the `unstable` run, re-run `ci`'s `bundle` job; while
-GeoNames can't be reached, nothing is published, as the `unstable` run
-downloads its data too.
+A commit that fails `ci`, or passed after `main` moved on, is never
+published, and the unstable build stays the last one published. To
+publish once more, e.g. after a flaky failure, re-run `ci`'s failed
+jobs, or the failed `unstable` run, of `main`'s newest commit. When
+GeoNames made its data anew between `ci`'s `bundle` job and the
+`unstable` run, re-run `ci`'s `bundle` job; while GeoNames can't be
+reached, nothing is published.
 
 The "release tags" ruleset covers `v*` tags only, so the workflow's
 token may make and delete the `unstable-*` tags. It is unverified on
@@ -889,8 +866,7 @@ published before, e.g. as `main` was moved back to it, can't be
 published again, and the next commit is. Clones keep the `unstable-*`
 tags they fetched: `git fetch --prune --prune-tags` drops the ones
 deleted. The Makefile and `ci` name builds by `v*` tags only, so that no
-`unstable-*` tag ever names one, and the release workflow's notes start
-at a `v*` tag.
+`unstable-*` tag ever names one.
 
 ## Update signing
 
@@ -995,11 +971,9 @@ are kept offline too.
 
 ## Code signing
 
-Releases are not Authenticode-signed. The SignPath Foundation declined
-the application in December 2026, for lack of public visibility of the
-project; releases stay unsigned until a reapplication succeeds. The
-release workflow's `sign` job, which signed the exe through SignPath,
-was removed, and so were the steps to set SignPath up: should a
-reapplication succeed, bring both back from commit `b8c2f24`, the job of
-its `.github/workflows/release.yml`, between the `build` and `bundle`
-jobs, and the steps of its `docs/development.md`, in this section.
+Releases are not Authenticode-signed, see the
+[Code signing policy](../README.md#code-signing-policy): the SignPath
+Foundation declined the application in December 2026. Should a new one
+succeed, bring back the release workflow's `sign` job, which signed the
+exe through SignPath, between the `build` and `bundle` jobs, and the
+steps to set SignPath up, in this section, both from commit `b8c2f24`.

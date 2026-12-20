@@ -63,7 +63,7 @@ machine or CI can do for the Windows-only code.
   change makes them wrong. A rule goes in [docs/rules.md](docs/rules.md),
   once, and the guide pages link it; a text the app shows is quoted in
   full only in the message list,
-  [What the MFD and the EFB app say](docs/troubleshooting.md#what-the-mfd-and-the-efb-app-say).
+  [The message list](docs/troubleshooting.md#the-message-list).
 - Commits follow the existing style, see `git log`: a short subject in the
   imperative, without a prefix or a trailing period, then a blank line and
   a body wrapped at 72 columns, often a list of `- area: what and why`.

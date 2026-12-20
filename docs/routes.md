@@ -35,7 +35,7 @@ With the [G1000](avionics.md#the-g1000) (the
 Another folder is set with **Routes folder** in the tray's
 **Settings…**. If nothing arrives, or the MFD says why not, see
 [Common problems](troubleshooting.md#common-problems) and
-[the message list](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
+[the message list](troubleshooting.md#on-the-mfd).
 
 The [EFB app](efb.md) shows the route as a pilot log, and sends it to
 [other avionics](avionics.md#other-avionics) by itself at the route's

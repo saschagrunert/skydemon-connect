@@ -87,9 +87,9 @@ func TestParseFlags(t *testing.T) {
 	}
 }
 
-// The help, docs/reference.md and docs/troubleshooting.md tell how long
-// -auto waits for another copy as it does, also after asking it to quit,
-// and docs/reference.md how long any other start does.
+// The help and docs/rules.md tell how long -auto waits for another copy
+// as it does, also after asking it to quit, and docs/rules.md how long
+// any other start does.
 func TestInstanceWaitTold(t *testing.T) {
 	t.Parallel()
 
@@ -108,14 +108,10 @@ func TestInstanceWaitTold(t *testing.T) {
 	}
 
 	for page, wants := range map[string][]string{
-		"docs/reference.md": {
+		"docs/rules.md": {
 			"waits up to " + secs + " seconds for one still ending",
 			"Any other start waits up to " + other + " seconds",
 			"then waits up to " + takeOver + " seconds for it",
-		},
-		"docs/troubleshooting.md": {
-			"still running after " + secs + " seconds, or " + takeOver +
-				" seconds if it was asked to quit",
 		},
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(page)))

@@ -12,44 +12,24 @@ SkyDemonConnect is a single `.exe` in the system tray, which can start and
 stop with MSFS, and [updates itself](docs/reference.md#updates). It also
 brings:
 
-- [**Traffic:**](docs/reference.md#traffic) the aircraft around you show up
-  in SkyDemon, with [GDL90](docs/reference.md#gdl90) each with the symbol
-  of its kind, e.g. a helicopter or a glider.
-- [**Weather:**](docs/reference.md#weather) with GDL90, MSFS's own
-  METARs show up in SkyDemon, handed over by the EFB app.
-- **Your route in the avionics:** the route you save in SkyDemon loads into
-  the G1000, the G3000, the G3X Touch, the TDS GTNXi, or other avionics
-  through the EFB, e.g. the GNS 430, see
-  [which aircraft get the route](#which-aircraft-get-the-route).
-- [**Cockpit set-up:**](docs/cockpit-setup.md) at the route's start it
-  sets up the cockpit once a flight, with one switch in the EFB app: the
-  fuel and payload, the radios, the heading bug and course, the altimeter
-  and the autopilot's altitude. A tap on Send to avionics (or Send again)
-  in the EFB app sets it up anew where it can, see
-  [Anew with a tap](docs/cockpit-setup.md#anew-with-a-tap). In flight,
-  30 NM before the destination, it also puts its frequencies on the COM
-  radios' standby, see
-  [arrival presets](docs/cockpit-setup.md#arrival-presets).
-- [**A pilot log in the EFB:**](docs/efb.md#the-pilot-log) the route
-  with live times and block times in flight, what was sent and set up,
-  and planning before the flight. It also loads the route's
-  [fuel and payload](docs/efb.md#fuel-and-payload) where the set-up
-  didn't, and
-  [makes a SkyDemon aircraft](docs/efb.md#create-skydemon-aircraft)
-  of the aircraft in MSFS, to complete from its handbook.
-- **VATSIM:** it opens VATSIM's flight plan form
-  [filled in with the route](docs/flight-plans.md#filing-on-vatsim).
-- **SimBrief:** it opens SimBrief's dispatch page
-  [filled in with the route](docs/simbrief.md#planning-in-simbrief), for
-  your own SimBrief account, and
-  [imports your latest SimBrief plan](docs/simbrief.md#importing-from-simbrief)
-  as a SkyDemon route, with its alternate, with **Import latest SimBrief
-  plan**, or a [new one](docs/simbrief.md#new-plans) with **Check
-  SimBrief now** (not plans made from a route it sent).
-- **MSFS's World Map:** it saves the route
-  [as a flight plan for MSFS](docs/flight-plans.md#flight-plans-for-msfs), to
-  load in the World Map, for aircraft whose avionics take the sim's
-  flight plan but none of the above.
+- [**Traffic:**](docs/reference.md#traffic) the aircraft around you, in
+  SkyDemon.
+- [**Weather:**](docs/reference.md#weather) MSFS's METARs, in SkyDemon
+  with GDL90.
+- [**Your route in the avionics:**](docs/avionics.md) the route you save
+  in SkyDemon, in the G1000, G3000, G3X Touch, TDS GTNXi and, through the
+  EFB, others.
+- [**Cockpit set-up:**](docs/cockpit-setup.md) fuel and payload, radios,
+  heading bug and course, altimeter and autopilot altitude, set at the
+  route's start; the destination's frequencies on standby 30 NM out.
+- [**A pilot log in the EFB:**](docs/efb.md) the route with live and
+  block times; the EFB app also loads its fuel and payload, and makes a
+  SkyDemon aircraft of yours.
+- [**VATSIM**](docs/flight-plans.md#filing-on-vatsim) **and
+  [SimBrief](docs/simbrief.md):** their forms filled in with the route,
+  and your latest SimBrief plan as a SkyDemon route, when you ask.
+- [**MSFS's World Map:**](docs/flight-plans.md#flight-plans-for-msfs) the
+  route as a flight plan for MSFS.
 
 <p align="center">
 <img src="docs/images/efb/flight-936.png" width="420"
@@ -59,27 +39,16 @@ route's pilot log with live times, the fuel and payload, the card Plan
 and Tools">
 </p>
 
-The EFB app in flight, see [The EFB app](docs/efb.md#the-efb-app).
-
-Which simulators, SkyDemon devices and aircraft work: see
-[Questions](#questions).
-
 These pages are of the newest code, which may do more than the latest
 release: for the pages of that version, follow the links on
 [its page](https://github.com/saschagrunert/skydemon-connect/releases/latest).
 
-- [Install](#install), with more in [docs/install.md](docs/install.md)
-- [Your first route](#your-first-route)
-- [Tablets and phones](#tablets-and-phones)
-- [Troubleshooting](#troubleshooting)
-- [Questions](#questions):
-  [Connect to X-Plane](#why-does-skydemon-say-connect-to-x-plane),
-  [MSFS 2020](#does-it-work-with-msfs-2020),
-  [Microsoft Store or Steam](#microsoft-store-or-steam),
-  [SkyDemon devices](#which-skydemon-devices-work),
-  [aircraft](#which-aircraft-get-the-route) and
-  [names of the route's points](#can-the-routes-points-have-names)
-- [More](#more)
+- [Install](#install), [your first route](#your-first-route),
+  [tablets and phones](#tablets-and-phones) and
+  [troubleshooting](#troubleshooting)
+- [Questions](#questions): X-Plane, MSFS 2020, Store or Steam, SkyDemon
+  devices, aircraft and names
+- [More](#more): the map of the pages
 - [Code signing policy](#code-signing-policy),
   [privacy policy](#privacy-policy) and [license](#license)
 
@@ -94,7 +63,8 @@ release: for the pages of that version, follow the links on
    before you extract it.
 3. <a id="where-to-put-it"></a>Extract it (right-click → Extract All)
    to a folder of its own in your profile, e.g.
-   `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into Downloads. See [Where to put it](docs/install.md#where-to-put-it).
+   `%LOCALAPPDATA%\Programs\SkyDemonConnect\`, not into Downloads. See
+   [Where to put it](docs/install.md#where-to-put-it).
 4. <a id="windows-warnings"></a>Start `SkyDemonConnect.exe`. It isn't
    signed, so SmartScreen asks first: choose More info → Run anyway. An
    antivirus may quarantine it, and Windows 11's Smart App Control, if
@@ -152,17 +122,12 @@ and what to avoid: see
 
 ## Troubleshooting
 
-**Open log** in the tray menu shows where positions go and what happened
-with MSFS; [Log](docs/reference.md#log) says which files to attach when
-you
+Start with [Common problems](docs/troubleshooting.md#common-problems),
+e.g. a tray icon Windows 11 hides, a Windows warning, no position in
+SkyDemon, a tablet that gets nothing, or avionics that don't get the
+route. [Troubleshooting](docs/troubleshooting.md) has the rest, what each
+text the app shows means, and which files to attach when you
 [report a problem](https://github.com/saschagrunert/skydemon-connect/issues/new/choose).
-
-The common problems, e.g. a tray icon Windows 11 hides, a Windows
-warning, no position in SkyDemon, a tablet that gets nothing, or
-avionics that don't get the route, are in
-[Common problems](docs/troubleshooting.md#common-problems); the rarer
-ones, those by feature, and what the MFD and the EFB app say are on the
-same page.
 
 ## Questions
 
@@ -186,17 +151,15 @@ on the PC, see [Start with MSFS](docs/reference.md#start-with-msfs).
 
 ### Which SkyDemon devices work?
 
-SkyDemon on the same PC, and on tablets and phones (iPad, iPhone, Android)
-on the same network, see [Tablets and phones](#tablets-and-phones). They
-all get the position and the traffic, and with
-[GDL90](docs/reference.md#gdl90) the weather.
+SkyDemon on this PC, and on tablets and phones (iPad, iPhone, Android)
+on the same network, see [Tablets and phones](#tablets-and-phones): each
+gets the position, the traffic and, with
+[GDL90](docs/reference.md#gdl90), the weather.
 
-Routes are different: the avionics, VATSIM, SimBrief and MSFS's World Map
-get the route last saved in SkyDemon **on this PC**. SkyDemonConnect reads
-it from `SkyDemon\Routes` in your Documents folder, also when OneDrive
-keeps that folder; **Routes folder** in the tray's **Settings…** names
-another one. A route planned on a tablet works once you open
-and save it in SkyDemon on the PC.
+Routes come from SkyDemon **on this PC** only: the one last saved in
+`SkyDemon\Routes` in Documents, also on OneDrive, or in the **Routes
+folder** of **Settings…**. A route planned on a tablet works once you
+open and save it in SkyDemon on the PC.
 
 ### Which aircraft get the route?
 
@@ -209,55 +172,40 @@ and save it in SkyDemon on the PC.
 | [Other avionics](docs/avionics.md#other-avionics)                | the EFB app sends it                                                    | cruise only  |
 | [MSFS's flight plan](docs/flight-plans.md#flight-plans-for-msfs) | **Save route for MSFS**, load in the World Map                          | each point's |
 
-The G1000 NXi includes the MSFS 2020 one carried over, e.g. in the
-DA40, and the G3000 the G5000. Other avionics get it from the EFB app by
-itself near the start, else with **Send to avionics**. Which G1000,
-G3000 and G3X Touch exactly, a route saved away from its start or
-before the flight, the G3X Touch with a GNS or GTN as its navigator,
-and plans with several landings: see
-[The route in the avionics](docs/avionics.md) and
-[SkyDemon routes](docs/routes.md).
-
-The [EFB app's pilot log](docs/efb.md#the-pilot-log) works in every
+Which G1000, G3000 and G3X Touch exactly, and what each can't do: see
+[The route in the avionics](docs/avionics.md). The
+[EFB app's pilot log](docs/efb.md#the-pilot-log) works in every
 aircraft.
 
 ### Can the route's points have names?
 
 Yes. SkyDemon saves the points as positions only. SkyDemonConnect names
-them from your own user waypoints in SkyDemon, from MSFS's waypoints,
-VORs and NDBs, as the G1000 shows them, and from
-[GeoNames](https://www.geonames.org) for towns, without any setup: from
-a file in the zip, and lists of the towns' countries it downloads by
-their codes. Airports, navaids and reporting points get their names from
-[openAIP](https://www.openaip.net) with an API key of your own, in
-**Settings…**, which asks openAIP for the route's countries only, not
-its area or points; it is off without a key. See
-[Names of the route's points](docs/names.md). The same key gives the
-cockpit set-up the FIS of an airport whose data in MSFS has none, see
-[The FIS of an airport](docs/names.md#the-fis-of-an-airport).
+them from your own user waypoints in SkyDemon; from
+[openAIP](https://www.openaip.net), the airports, navaids and reporting
+points, with an API key of your own; from MSFS's waypoints, VORs and
+NDBs; and from [GeoNames](https://www.geonames.org), the towns. See
+[Names of the route's points](docs/names.md).
 
 ## More
 
-- [docs/install.md](docs/install.md): Windows warnings, checking the
-  download, where to put it, unstable builds, updating by hand and
+- [Install](docs/install.md): where to put it, Windows warnings,
+  checking the download, unstable builds, updating by hand and
   uninstalling.
-- [docs/reference.md](docs/reference.md): the tray menu, the log,
-  starting with MSFS (and adding it to MSFS's `exe.xml` by hand) or
-  Windows, the demo, traffic, GDL90, updates, the settings, all options
-  and sending to a tablet.
-- [docs/troubleshooting.md](docs/troubleshooting.md): the problems, and
-  what the MFD and the EFB app say.
-- [docs/routes.md](docs/routes.md): how SkyDemon routes reach the
-  avionics; [docs/avionics.md](docs/avionics.md): each kind of avionics;
-  [docs/efb.md](docs/efb.md): the EFB app;
-  [docs/cockpit-setup.md](docs/cockpit-setup.md): what the cockpit
-  set-up sets at the route's start, and why it may not.
-- [docs/simbrief.md](docs/simbrief.md): SimBrief;
-  [docs/flight-plans.md](docs/flight-plans.md): VATSIM and MSFS's World
-  Map; [docs/names.md](docs/names.md): how the route's points get names.
-- [docs/rules.md](docs/rules.md): the exact rules, for the curious and
-  for support, e.g. which route counts for a flight and which of a plan
-  with several landings is handed out, with the thresholds they go by.
+- [SkyDemon routes](docs/routes.md) and
+  [The route in the avionics](docs/avionics.md): how the route gets
+  there, and what each kind of avionics does with it.
+- [The EFB app](docs/efb.md) and
+  [The cockpit set-up](docs/cockpit-setup.md).
+- [SimBrief](docs/simbrief.md),
+  [Flight plans for VATSIM and MSFS](docs/flight-plans.md) and
+  [Names of the route's points](docs/names.md).
+- [Settings, tray and options](docs/reference.md): the tray, the log,
+  starting with MSFS or Windows, the demo, traffic, GDL90, updates, the
+  settings and the options.
+- [Troubleshooting](docs/troubleshooting.md): the problems, and what
+  each text the app shows means.
+- [The exact rules](docs/rules.md), for the curious and for support,
+  with the thresholds: you don't need them to fly.
 - To build it yourself:
   [Development](https://github.com/saschagrunert/skydemon-connect/blob/main/docs/development.md)
   and

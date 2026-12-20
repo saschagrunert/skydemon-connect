@@ -9,7 +9,7 @@ aircraft of the one in MSFS. It sends the route to
 [imports from SimBrief](simbrief.md#importing-from-simbrief). With GDL90
 on and a target to send to, it also hands MSFS's METARs to SkyDemon, see
 [Weather](reference.md#weather). What each text means is in
-[the message list](troubleshooting.md#what-the-mfd-and-the-efb-app-say),
+[the message list](troubleshooting.md#on-the-efb-apps-page),
 the exact rules in [The EFB app's page](rules.md#the-efb-apps-page) and
 the sections after it.
 
@@ -184,14 +184,14 @@ A route you saved before the flight counts for it only if the flight
 starts at the route's start, on the ground within 5 NM of its first
 point, or if the flight starts in the air. One saved during the flight
 counts. So a route saved before the flight that starts elsewhere, e.g.
-yesterday's from another airport, is no route for this flight, and the status line
-says so, e.g.
-`No route for this flight: your newest, EDDS-EDDP, starts 120 NM away`.
+yesterday's from another airport, is no route for this flight, and the
+status line says `No route for this flight: …`, see
+[the message list](troubleshooting.md#on-the-mfd).
 
 Then nothing is loaded, sent or set up for that route. The cockpit
 set-up sets up the airport you stand at instead, the pilot log is named
-after the airports, e.g. `EDDS → EDMA (no route)`, and the fuel and
-payload show what the aircraft holds.
+after the airports, and the fuel and payload show what the aircraft
+holds.
 
 To use the route anyway, save it again in SkyDemon, even unchanged, or
 tap **Send to avionics**, which isn't there where the G1000, the G3000
@@ -217,15 +217,14 @@ The exact rules: [Which route counts](rules.md#which-route-counts).
 
 On the ground, **Load fuel and payload** puts the route's weight and
 balance into the aircraft, whatever the engines and the parking brake
-do. The [cockpit set-up](cockpit-setup.md#fuel-and-payload) does the
+do. The [cockpit set-up](cockpit-setup.md#what-it-sets) does the
 same by itself at the route's start, with the engines off and the
 parking brake set, and, where the app set up the cockpit, again as you
 save the route with other fuel or payload before the flight.
 
 The button is below the line of the fuel and payload, with why, where
-the set-up didn't load them or hasn't yet, e.g.
-`Fuel and payload not loaded: the parking brake is off`, and where they
-differ [before takeoff](#before-takeoff). Else tap the line to show it.
+the set-up didn't load them or hasn't yet, and where they differ
+[before takeoff](#before-takeoff). Else tap the line to show it.
 
 Tapped, the line lists each load and the tank or seat it went into, the
 endurance, and where SkyDemon's aircraft and the sim's differ, e.g. a

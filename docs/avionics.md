@@ -5,7 +5,7 @@ of avionics. When it goes there, by itself or after asking, is in
 [How the route gets there](routes.md#how-the-route-gets-there), its
 altitudes in [Altitudes](routes.md#altitudes), its points' names in
 [Names of the route's points](names.md), and what the MFD and the EFB
-app say in [the message list](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
+app say in [the message list](troubleshooting.md#the-message-list).
 The exact rules are in [The avionics](rules.md#the-avionics).
 
 - [The G1000](#the-g1000), [the G3000](#the-g3000) and
@@ -43,7 +43,7 @@ Should a load fail, the MFD says so and tries once more. Failing again,
 it says to save the route again in SkyDemon; until then **Send to
 avionics** in the [EFB app](#other-avionics) sends it. What each text
 of the MFD means, and what to do, is in
-[the message list](troubleshooting.md#what-the-mfd-and-the-efb-app-say).
+[the message list](troubleshooting.md#on-the-mfd).
 
 ## The G3000
 
@@ -58,7 +58,7 @@ the same altitudes. What differs:
 - Where an aircraft has the G3000's advanced VNAV, its flight plan may
   show the climbs' altitudes too.
 - The cockpit set-up also sets the G3000's
-  [fuel totalizer](cockpit-setup.md#the-fuel-totalizer) and its fuel on
+  [fuel totalizer](rules.md#the-fuel-totalizer) and its fuel on
   board.
 
 The G3000 carried over from MSFS 2020 gets no route from the plugin:
@@ -79,7 +79,7 @@ has no VNAV. The EFB app's pilot log still shows them. What differs:
 Where the G3X Touch can fly the flight plan of another navigator, e.g. a
 GNS 430 or a GTN, the plugin loads no route: the
 [EFB app](#other-avionics) sends it to the aircraft's avionics, and the
-plugin only sets the [fuel totalizer](cockpit-setup.md#the-fuel-totalizer).
+plugin only sets the [fuel totalizer](rules.md#the-fuel-totalizer).
 
 ## The TDS GTNXi
 
