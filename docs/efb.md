@@ -189,7 +189,7 @@ In detail:
   fuel it takes in still air at that airspeed, with their totals in a
   last row, Total. The units are in the headings.
 - **Alt** is the altitude of the leg to the point, not the altitude the
-  G1000 crosses the point at, see [Altitudes](routes.md#altitudes), so
+  G1000 crosses the point at, see [Altitudes](rules.md#altitudes), so
   the two may differ, e.g. 2,000 ft and 2,300 ft.
 - **The point** is the airport, navaid or waypoint found as for the
   G1000, else the user waypoint named as there, e.g. `VRP01`, with its

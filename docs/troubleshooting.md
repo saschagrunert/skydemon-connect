@@ -270,8 +270,8 @@ and one just over 5 NM never reads `5.0`.
 - `EDDP-EDAC loaded without 3 altitudes`
 
   Check the flight plan: those points or altitudes are missing, e.g. a
-  descent before the last climb, which VNAV doesn't fly, see
-  [Altitudes](routes.md#altitudes).
+  descent before the last climb, which VNAV doesn't fly.
+  [Why](rules.md#altitudes)
 
 - `Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, NAV` (EFB:
   `Cockpit set 14:32Z: …`, with all it set, the fuel and payload as
@@ -455,6 +455,7 @@ and one just over 5 NM never reads `5.0`.
 
   Save the route again in SkyDemon, even unchanged: it is then offered,
   see [Saved before the flight](routes.md#saved-before-the-flight).
+  [Why](rules.md#loading-and-sending)
 
 - `EDDP-EDAC: you left its start, save it again`
 
@@ -494,11 +495,11 @@ and one just over 5 NM never reads `5.0`.
 - `Another program or an older SkyDemonConnect answers: routes not taken`
 
   Update or quit that copy, e.g. another Windows user's, or restart MSFS
-  after an update, see
-  [Plugin updates](routes.md#plugin-updates-and-turning-routes-off); shown
-  while the cockpit set-up waits, update SkyDemonConnect: older plugins
-  failed their check of its answers once the set-up's text had an
-  apostrophe.
+  after an update; to go back to an older version, delete the plugin's
+  folder while MSFS and SkyDemonConnect are closed. Shown while the
+  cockpit set-up waits, update SkyDemonConnect: older plugins failed
+  their check of its answers once the set-up's text had an apostrophe.
+  [Why](rules.md#loading-and-sending)
 
 - `SkyDemon's routes are still being read`
 
@@ -509,12 +510,12 @@ and one just over 5 NM never reads `5.0`.
 - `SkyDemon routes are off: tick them in Settings and restart`
 
   Tick **SkyDemon routes** in the tray's **Settings…**, then restart
-  SkyDemonConnect.
+  SkyDemonConnect. [Why](rules.md#loading-and-sending)
 
 - `SkyDemon routes are off: it was started with -no-route`
 
   Start SkyDemonConnect without `-no-route` (see the shortcut or the
-  command that starts it).
+  command that starts it). [Why](rules.md#loading-and-sending)
 
 - `no Documents folder: set the Routes folder, then restart`
 
@@ -543,13 +544,13 @@ and one just over 5 NM never reads `5.0`.
 - `SkyDemonConnect was updated: restart MSFS to update its plugin` (EFB:
   `… its EFB app as well`)
 
-  Restart MSFS.
+  Restart MSFS. [Why](rules.md#loading-and-sending)
 
 - `SkyDemonConnect was updated: quit MSFS to update its plugin` (EFB:
   `… its EFB app as well`)
 
   Quit MSFS: the plugin is updated as it closes, and runs from its next
-  start on.
+  start on. [Why](rules.md#loading-and-sending)
 
 - `SkyDemonConnect was updated: see its tray menu to update its plugin`
   (EFB: `… its EFB app as well`)
@@ -560,6 +561,7 @@ and one just over 5 NM never reads `5.0`.
   balloon what to do: start SkyDemonConnect once yourself, not as
   administrator, with MSFS closed, or remove other users' Modify and Full
   control on the Community folder, or the folder the log names.
+  [Why](rules.md#loading-and-sending)
 
 - `No SkyDemon route on this PC yet: save one in SkyDemon on the PC` (EFB)
 
@@ -573,6 +575,7 @@ and one just over 5 NM never reads `5.0`.
   (EFB)
 
   Tap **Send to avionics**, or keep the flight plan.
+  [Why](rules.md#loading-and-sending)
 
 - `Not sent yet: EDDP-EDAC starts near where the aircraft took off. Tap Send to avionics to load it`
   (EFB)
@@ -580,7 +583,7 @@ and one just over 5 NM never reads `5.0`.
   The aircraft took off after two minutes or more on blocks with the
   engine running, where the newest route starts, which was never sent:
   tap **Send to avionics**, or keep the flight plan.
-  [Why](rules.md#which-route-counts)
+  [Why](rules.md#loading-and-sending)
 
 - `No route for this flight: your newest, EDDP-EDAC, starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it`
   (EFB)
@@ -608,10 +611,11 @@ and one just over 5 NM never reads `5.0`.
 - `Not sent: it starts 42 NM away` (EFB)
 
   Tap **Send to avionics**, or save the route again in SkyDemon.
+  [Why](rules.md#loading-and-sending)
 
 - `Not sent: you left its start`, `Not sent: you have flown since` (EFB)
 
-  Tap **Send to avionics**.
+  Tap **Send to avionics**. [Why](rules.md#loading-and-sending)
 
 - `Sending to the avionics…` (EFB)
 
