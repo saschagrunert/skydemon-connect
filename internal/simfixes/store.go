@@ -288,17 +288,9 @@ func writeFixes(path string, fixes []Fix) error {
 
 // readFixes reads the fixes of kind kept at path, limit at most. A file
 // another program has open is tried again for about a second, see
-// fileio.WhileInUse.
+// fileio.Open.
 func readFixes(path string, kind Kind, limit int) ([]Fix, error) {
-	var f *os.File
-
-	err := fileio.WhileInUse(func() error {
-		var err error
-
-		f, err = os.Open(path)
-
-		return err
-	})
+	f, err := fileio.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("fixes: %w", err)
 	}

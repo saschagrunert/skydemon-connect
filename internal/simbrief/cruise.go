@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -205,9 +204,10 @@ func cruiseRoutes(
 }
 
 // readPlanned is what the route at path is planned with, see
-// flightplan.ReadPlanned.
+// flightplan.ReadPlanned. One another program has open, e.g. SkyDemon
+// saving it, is tried again for about a second, see fileio.Open.
 func readPlanned(path string) (flightplan.Planned, error) {
-	f, err := os.Open(path)
+	f, err := fileio.Open(path)
 	if err != nil {
 		return flightplan.Planned{}, err
 	}

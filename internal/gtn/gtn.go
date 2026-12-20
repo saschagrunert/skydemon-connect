@@ -708,9 +708,12 @@ func (w *Writer) unchanged(plan string, whole bool) bool {
 // airport codes: GFP's without airports, with a code of letters and
 // digits before the position of some of r's aerodromes. Only a file of a
 // plan's size is read, not a link: the folder is shared with the PC's
-// other users.
+// other users. Read once, without waiting for a file another program has
+// open, as the plan is written, see replaceFile: with the Writer locked.
+// A plan not read is written anew, which, held still, is tried again
+// later, see failedWrite.
 func moreCodes(path string, r *route.Route, n int) bool {
-	b, err := fileio.ReadRegularFileAtMost(path, maxPlan)
+	b, err := fileio.ReadRegularFileAtMostOnce(path, maxPlan)
 	if err != nil {
 		return false
 	}

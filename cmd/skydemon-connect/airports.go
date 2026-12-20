@@ -226,7 +226,7 @@ func readAirports(path string) ([]position.Airport, error) {
 	var a []position.Airport
 
 	err := fileio.WhileInUse(func() error {
-		f, err := os.Open(path)
+		f, err := fileio.OpenOnce(path)
 		if err != nil {
 			return fmt.Errorf("airports: %w", err)
 		}

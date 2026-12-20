@@ -58,13 +58,27 @@ var ErrNoUserFile = errors.New("no SimBrief user set up")
 // that isn't blank, and the file's path, which is there also with an
 // error: userfolders.ErrNoAppDir without dir.
 func User(dir string) (simbrief.User, string, error) {
+	return user(dir, userfolders.ReadAppFile)
+}
+
+// userNow is User read once, without waiting for a file another program
+// has open, see userfolders.ReadAppFileOnce: for a check with Import's
+// mu held, which imported waits for, and with it every answer to the
+// plugins and the EFB app. A user that can't be read is the error, as
+// for User.
+func userNow(dir string) (simbrief.User, string, error) {
+	return user(dir, userfolders.ReadAppFileOnce)
+}
+
+// user is User, with read reading the file.
+func user(dir string, read func(string) (string, error)) (simbrief.User, string, error) {
 	if dir == "" {
 		return simbrief.User{}, `%LOCALAPPDATA%\SkyDemonConnect\` + UserFile, userfolders.ErrNoAppDir
 	}
 
 	path := filepath.Join(dir, UserFile)
 
-	text, err := userfolders.ReadAppFile(path)
+	text, err := read(path)
 
 	switch {
 	case errors.Is(err, os.ErrNotExist):

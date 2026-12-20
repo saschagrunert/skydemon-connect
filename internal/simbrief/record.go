@@ -80,21 +80,13 @@ func readRecord(path string) record {
 // loadRecord is readRecord, with why the record at path couldn't be read:
 // nil for path "" or no file there, as before the first import. One
 // another program has open is tried again for about a second, see
-// fileio.WhileInUse; one that still can't be read is ErrRecord.
+// fileio.ReadFileAtMost; one that still can't be read is ErrRecord.
 func loadRecord(path string) (record, error) {
 	if path == "" {
 		return record{}, nil
 	}
 
-	var b []byte
-
-	err := fileio.WhileInUse(func() error {
-		var err error
-
-		b, err = fileio.ReadFileAtMost(path, maxRecordFile)
-
-		return err
-	})
+	b, err := fileio.ReadFileAtMost(path, maxRecordFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

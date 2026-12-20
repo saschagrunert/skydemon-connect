@@ -134,11 +134,10 @@ func maskKey(key string) string {
 // fileLine is the first line of the file name in dir, see
 // userfolders.FirstLine, "" for none, also of no file. It is tried again
 // for about a second while another program has it open, as settings.txt
-// is, see userfolders.ReadAppFileWhileInUse: else the field would say it
-// can't be read for a moment's hold.
+// is, see userfolders.ReadAppFile: else the field would say it can't be
+// read for a moment's hold.
 func (s *liveSettings) fileLine(name string) (string, error) {
-	text, err := userfolders.ReadAppFileWhileInUse(
-		filepath.Join(s.dir, name), userfolders.MaxAppFile)
+	text, err := userfolders.ReadAppFile(filepath.Join(s.dir, name))
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

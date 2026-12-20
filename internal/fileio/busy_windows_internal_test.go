@@ -3,10 +3,12 @@
 package fileio
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -117,11 +119,92 @@ func TestWhileInUseWaits(t *testing.T) {
 			letGo()
 		}
 
-		_, err := ReadFileAtMost(path, 16)
+		_, err := ReadFileAtMostOnce(path, 16)
 
 		return err
 	})
 	if err != nil || calls != 3 {
 		t.Errorf("%v after %d calls", err, calls)
+	}
+}
+
+// The reads wait for a file another program has open for a moment, here
+// with its bytes locked, until it lets go; their Once variants fail at
+// once, as the file is in use. The other program lets go during the
+// first wait, as in TestReplaceWaitsForBusyFile.
+func TestReadsWaitWhileInUse(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "user-simbrief.txt")
+
+	err := os.WriteFile(path, []byte("pilot"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, once := range map[string]func(string, int64) ([]byte, error){
+		"ReadFileAtMost": ReadFileAtMostOnce, "ReadRegularFileAtMost": ReadRegularFileAtMostOnce,
+	} {
+		letGo := testutil.Hold(t, path)
+
+		b, err := once(path, 16)
+		if !InUse(err) || len(b) != 0 {
+			t.Errorf("%sOnce: %q, %v", name, b, err)
+		}
+
+		waits := 0
+
+		b, err = readWaiting(once, path, 16, func(time.Duration) {
+			if waits == 0 {
+				letGo()
+			}
+
+			waits++
+		})
+		if err != nil || string(b) != "pilot" || waits == 0 {
+			t.Errorf("%s: %q, %v after %d waits", name, b, err, waits)
+		}
+	}
+}
+
+// inUseFS is a folder whose files are in use for the first opens of
+// each, busy of them.
+type inUseFS struct {
+	fstest.MapFS
+
+	busy  int
+	opens int
+}
+
+func (f *inUseFS) Open(name string) (fs.File, error) {
+	f.opens++
+	if f.opens <= f.busy {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: syscall.Errno(32)}
+	}
+
+	return f.MapFS.Open(name) //nolint:wrapcheck // the folder's own, as os.DirFS's
+}
+
+// OpenFS opens a file in use for a moment once it no longer is, and one
+// in use for too long not, after about a second.
+func TestOpenFSWaitsWhileInUse(t *testing.T) {
+	t.Parallel()
+
+	files := fstest.MapFS{"C172.aircraft": {Data: []byte("<Aircraft/>")}}
+
+	fsys := &inUseFS{MapFS: files, busy: 2}
+
+	f, err := OpenFS(fsys, "C172.aircraft")
+	if err != nil || fsys.opens != 3 {
+		t.Fatalf("in use for a moment: %v after %d opens", err, fsys.opens)
+	}
+
+	_ = f.Close()
+
+	fsys = &inUseFS{MapFS: files, busy: replaceTries}
+
+	_, err = OpenFS(fsys, "C172.aircraft")
+	if !InUse(err) || fsys.opens != replaceTries {
+		t.Errorf("in use for too long: %v after %d opens", err, fsys.opens)
 	}
 }

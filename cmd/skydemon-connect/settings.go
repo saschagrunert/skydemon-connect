@@ -167,7 +167,7 @@ func readSettings(dir string) (map[string]string, []string, error) {
 		return nil, nil, nil
 	}
 
-	text, err := userfolders.ReadAppFileWhileInUse(
+	text, err := userfolders.ReadAppFileAtMost(
 		filepath.Join(dir, settingsfile.Name),
 		maxSettingsFile,
 	)
@@ -342,7 +342,7 @@ func (s *liveSettings) save(settings ...settingsfile.Setting) error {
 
 	// Read as readSettings does: the file may be held for a moment right
 	// after a write, e.g. by a virus scanner, even by this OK's own write.
-	text, err := userfolders.ReadAppFileWhileInUse(path, maxSettingsFile)
+	text, err := userfolders.ReadAppFileAtMost(path, maxSettingsFile)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

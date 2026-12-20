@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -86,7 +85,7 @@ func ReadZip(path, name string) (Dump, error) {
 
 // readZip is ReadZip, read once.
 func readZip(path, name string) (Dump, error) {
-	f, err := os.Open(path)
+	f, err := fileio.OpenOnce(path)
 	if err != nil {
 		return Dump{}, err
 	}

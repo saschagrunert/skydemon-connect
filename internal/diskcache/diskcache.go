@@ -142,9 +142,26 @@ func Gzip(data []byte) ([]byte, error) {
 
 // ReadGzip is the file at path uncompressed, at most maxSize bytes of
 // it: more is fileio.ErrTooBig. The file is read as it is uncompressed,
-// never more of it than that needs.
+// never more of it than that needs. One another program has open for a
+// moment, e.g. a virus scanner, is read again for about a second, see
+// fileio.WhileInUse, also when that holds it up as it is read.
 func ReadGzip(path string, maxSize int64) ([]byte, error) {
-	f, err := os.Open(path)
+	var data []byte
+
+	err := fileio.WhileInUse(func() error {
+		var err error
+
+		data, err = readGzip(path, maxSize)
+
+		return err
+	})
+
+	return data, err
+}
+
+// readGzip is ReadGzip, read once.
+func readGzip(path string, maxSize int64) ([]byte, error) {
+	f, err := fileio.OpenOnce(path)
 	if err != nil {
 		return nil, err
 	}

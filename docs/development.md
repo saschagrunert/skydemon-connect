@@ -78,10 +78,18 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/fetch`: the HTTP client and GET the web clients share,
   GitHub's too.
 - `internal/fileio`: writes files whole or not at all, under the first
-  free name and one Windows can hold, and reads them up to a size; in a
-  folder held, through an `os.Root` of it, so that no name or link leads
-  out of it, except where WriteNew puts its new file in place on Windows,
-  by path, once the folder was found still to be the one held.
+  free name and one Windows can hold, and opens and reads them up to a
+  size, again for about a second while another program has them open,
+  but for the `Once` reads of a caller that mustn't wait; in a folder
+  held, through an `os.Root` of it, so that no name or link leads out of
+  it, except where WriteNew puts its new file in place on Windows, by
+  path, once the folder was found still to be the one held. Product
+  code reads files through it only: `make lint` refuses `os.Open`,
+  `os.OpenFile`, `os.OpenInRoot` and `os.ReadFile`, also an `os.Root`'s,
+  outside it, `internal/testutil` and the tests. The dev tools under
+  `internal/plugin/genscripts` are the exception: they read the
+  fragments with `fs.ReadFile` of an `os.DirFS`, and a test run's
+  report with `os.ReadFile`.
 - `internal/fisb`: the sim's METARs as FIS-B, the weather of ADS-B
   receivers, for GDL90's Uplink Data messages.
 - `internal/flightplan`: reads and writes SkyDemon's `.flightplan`

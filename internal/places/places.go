@@ -142,19 +142,11 @@ func (p *Places) Len() int { return len(p.lat) }
 
 // Load reads the places at path and builds their grid: a file that isn't
 // one, too large or broken, is an error. It is tried again for about a
-// second while another program has it open, see fileio.WhileInUse, e.g.
-// a virus scanner checking it after an update: read once at start, it
-// would leave the town names off for the whole run.
+// second while another program has it open, see fileio.ReadFileAtMost,
+// e.g. a virus scanner checking it after an update: read once at start,
+// it would leave the town names off for the whole run.
 func Load(path string) (*Places, error) {
-	var b []byte
-
-	err := fileio.WhileInUse(func() error {
-		var err error
-
-		b, err = fileio.ReadFileAtMost(path, maxGzip)
-
-		return err
-	})
+	b, err := fileio.ReadFileAtMost(path, maxGzip)
 	if err != nil {
 		return nil, err
 	}

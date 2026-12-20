@@ -1,6 +1,10 @@
-// Package fileio writes files whole or not at all, and reads them up to a
-// size, for the files of other programs that SkyDemonConnect changes or
-// reads: MSFS's exe.xml, the GTN's flight plan and SkyDemon's routes.
+// Package fileio writes files whole or not at all, and opens and reads
+// them, up to a size, again for about a second while another program has
+// them open: SkyDemonConnect's own files and those of other programs it
+// changes or reads, e.g. MSFS's exe.xml, the GTN's flight plan and
+// SkyDemon's routes. The app's other packages read files through it
+// only, which the linter checks; the dev tools under
+// internal/plugin/genscripts are the exception.
 package fileio
 
 import (
@@ -353,10 +357,19 @@ func readLimited(r io.Reader, n int64) ([]byte, bool, error) {
 	return b, int64(len(b)) > n, err //nolint:wrapcheck // its callers wrap it as they need
 }
 
-// ReadFileAtMost reads the file at path, at most n bytes of it. Each
-// error names path: os's *fs.PathError, or, with more than n bytes,
-// ErrTooBig, which is none, as the file could be read.
+// ReadFileAtMost reads the file at path, at most n bytes of it. A file
+// another program has open for a moment, e.g. SkyDemon saving it or a
+// virus scanner checking it, is read again for about a second, see
+// WhileInUse. Each error names path: os's *fs.PathError, or, with more
+// than n bytes, ErrTooBig, which is none, as the file could be read.
 func ReadFileAtMost(path string, n int64) ([]byte, error) {
+	return readWaiting(ReadFileAtMostOnce, path, n, time.Sleep)
+}
+
+// ReadFileAtMostOnce is ReadFileAtMost read once, without waiting for a
+// file another program has open: for a caller that mustn't wait, or that
+// tries again by itself soon, each of which says why.
+func ReadFileAtMostOnce(path string, n int64) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -371,26 +384,97 @@ func ReadFileAtMost(path string, n int64) ([]byte, error) {
 // one through a link, for a folder another program, or user, may put a
 // link in: a link or another kind of file, also one swapped for a link
 // as it is opened, is ErrNotRegular, naming path too. A file of a folder
-// OneDrive syncs isn't one, see IsFile.
+// OneDrive syncs isn't one, see IsFile. It is read again as
+// ReadFileAtMost is.
 func ReadRegularFileAtMost(path string, n int64) ([]byte, error) {
+	return readWaiting(ReadRegularFileAtMostOnce, path, n, time.Sleep)
+}
+
+// ReadRegularFileAtMostOnce is ReadRegularFileAtMost read once, as
+// ReadFileAtMostOnce is.
+func ReadRegularFileAtMostOnce(path string, n int64) ([]byte, error) {
 	return readRegular(path, n, func() {})
 }
 
-// ReadRegularWhileBusy is ReadRegularFileAtMost of a file another
-// program may have open for a moment, e.g. SkyDemon saving it or a virus
-// scanner checking it: tried again for about a second, as Write is. Any
-// other error is returned at once, one still busy after the retries too.
+// ReadRegularWhileBusy is ReadRegularFileAtMost read again also while
+// access to the file is refused, as Windows refuses it for a file being
+// replaced, e.g. as SkyDemon saves it: as Write tries again, see busy. A
+// real refusal shows after about a second. Any other error is returned
+// at once, one still busy after the retries too.
 func ReadRegularWhileBusy(path string, n int64) ([]byte, error) {
 	return readRegularWhileBusy(path, n, busy, time.Sleep)
+}
+
+// Open opens the file at path for reading. One another program has open
+// for a moment is opened again for about a second, see WhileInUse. Only
+// the open is: a caller whose reads of it may be held up too, e.g. by
+// another program's lock on its bytes, calls OpenOnce and reads the file
+// in WhileInUse.
+func Open(path string) (*os.File, error) {
+	return whileInUse(func() (*os.File, error) { return os.Open(path) }, InUse, time.Sleep)
+}
+
+// OpenOnce is Open opened once, without waiting for a file another
+// program has open: for a caller that mustn't wait, which says why, or in
+// WhileInUse, which tries the whole read again.
+func OpenOnce(path string) (*os.File, error) { return os.Open(path) }
+
+// OpenIn is Open of the file of name in root, e.g. through no link out
+// of a folder another user of the PC shares.
+func OpenIn(root *os.Root, name string) (*os.File, error) {
+	return whileInUse(func() (*os.File, error) { return root.Open(name) }, InUse, time.Sleep)
+}
+
+// OpenFS is Open of the file of name in fsys, e.g. os.DirFS's of a
+// folder, or a test's.
+func OpenFS(fsys fs.FS, name string) (fs.File, error) {
+	return whileInUse(func() (fs.File, error) { return fsys.Open(name) }, InUse, time.Sleep)
 }
 
 // WhileInUse calls read, which reads a file, and again for about a second
 // while it fails as another program has the file open, see InUse, and
 // returns its last error. Any other error is returned at once, also a
 // refused access, unlike ReadRegularWhileBusy: a file that isn't there,
-// or that may not be read, holds up no start.
+// or that may not be read, holds up no start. The reads of this package,
+// and Open, do so by themselves; read calls OpenOnce, or another Once,
+// so that it doesn't wait twice.
 func WhileInUse(read func() error) error {
 	return whileBusy(replaceTries, read, InUse, time.Sleep)
+}
+
+// whileInUse is what attempt returns, which opens or reads a file, called
+// again as WhileInUse calls read, with inUse telling the errors tried
+// again and sleep waiting between: InUse and time.Sleep, or a test's.
+//
+//nolint:ireturn // T is the caller's own, not an interface of this package's
+func whileInUse[T any](
+	attempt func() (T, error),
+	inUse func(error) bool,
+	sleep func(time.Duration),
+) (T, error) {
+	var v T
+
+	err := whileBusy(replaceTries, func() error {
+		var err error
+
+		v, err = attempt()
+
+		return err
+	}, inUse, sleep)
+
+	return v, err
+}
+
+// readWaiting is read, a Once read, of path, at most n bytes, read again
+// as WhileInUse calls its read, with sleep waiting between: time.Sleep,
+// or a test's.
+func readWaiting(
+	read func(string, int64) ([]byte, error),
+	path string,
+	n int64,
+	sleep func(time.Duration),
+) ([]byte, error) {
+	return whileInUse(func() ([]byte, error) { return read(path, n) }, InUse, sleep)
 }
 
 // readRegularWhileBusy is ReadRegularWhileBusy, with busy telling the
@@ -401,17 +485,8 @@ func readRegularWhileBusy(
 	busy func(error) bool,
 	sleep func(time.Duration),
 ) ([]byte, error) {
-	var b []byte
-
-	err := whileBusy(replaceTries, func() error {
-		var err error
-
-		b, err = ReadRegularFileAtMost(path, n)
-
-		return err
-	}, busy, sleep)
-
-	return b, err
+	return whileInUse(func() ([]byte, error) { return ReadRegularFileAtMostOnce(path, n) },
+		busy, sleep)
 }
 
 // IsFile reports whether mode, as os.Lstat has it, is a file's: not a

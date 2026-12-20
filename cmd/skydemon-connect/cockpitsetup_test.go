@@ -240,3 +240,69 @@ func TestCockpitSetupNotSaved(t *testing.T) {
 		t.Errorf("logged %q", out.String())
 	}
 }
+
+// errHeld is a read of a file another program has open.
+var errHeld = errors.New("held by another program")
+
+// Turned on while the file, which says off, couldn't be read yet, as
+// another program had it open as On asked, it is read again, waiting, and
+// saved on; one that still can't be read is saved as asked.
+func TestCockpitSetupTurnedWhileHeld(t *testing.T) {
+	t.Parallel()
+
+	held := func(string) (string, error) { return "", errHeld }
+
+	for _, tc := range []struct {
+		name    string
+		waiting func(string) (string, error)
+	}{
+		{"read once it lets go", userfolders.ReadAppFile},
+		{"held for longer", held},
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, cockpitSetupFile)
+
+		err := os.WriteFile(path, []byte("off\n"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		l, _ := testutil.Logger()
+		c := newCockpitSetup(dir, l)
+		c.readNow, c.readWaiting = held, tc.waiting
+
+		if !c.On() {
+			t.Fatalf("%s: off though the file couldn't be read", tc.name)
+		}
+
+		changed, err := c.SetOn(true)
+
+		b, readErr := os.ReadFile(path)
+		if err != nil || readErr != nil || !changed || string(b) != "on\n" || !c.On() {
+			t.Errorf("%s: changed %v, %v, file %q, %v", tc.name, changed, err, b, readErr)
+		}
+	}
+}
+
+// Turned off while the file, which says off already, couldn't be read
+// yet, nothing is saved, and what the turn read stays: On, asked as the
+// file is held again, answers off.
+func TestCockpitSetupTurnKeepsRead(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(dir, cockpitSetupFile), []byte("off\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, _ := testutil.Logger()
+	c := newCockpitSetup(dir, l)
+	c.readNow = func(string) (string, error) { return "", errHeld }
+
+	changed, err := c.SetOn(false)
+	if err != nil || changed || c.On() {
+		t.Errorf("changed %v, %v, on %v", changed, err, c.On())
+	}
+}
