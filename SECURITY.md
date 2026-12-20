@@ -290,7 +290,7 @@ package with a random token, kept in the package's
 carries an HMAC-SHA256, made with the token, of the request, with a
 random number it carries, and of the answer itself: its status, the
 headers the plugins read and its body. See
-[How the route gets there](docs/routes.md#how-the-route-gets-there).
+[Loading and sending](docs/rules.md#loading-and-sending).
 
 - **A web page** in a browser can't read the route, open the forms,
   import a plan or turn the cockpit set-up on or off: a page can make the

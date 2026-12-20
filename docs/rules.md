@@ -13,6 +13,8 @@ and each section names the code that holds it in a comment. See also the
 - [Words used on this page](#words-used-on-this-page)
 - [Which route counts](#which-route-counts)
 - [Routes with several landings](#routes-with-several-landings)
+- [Loading and sending](#loading-and-sending)
+- [Altitudes](#altitudes)
 
 ## Thresholds
 
@@ -28,7 +30,7 @@ files in `internal`.
 | 50 ft above the ground | the aircraft flies from it, also slower (helicopters), for the block times and the turnarounds: their takeoffs, also a hot turnaround's, and the landings          | `TAKEOFF_AGL_FT` (`shared/constants.js`)                                                                                        |
 | 5 kt                   | taxiing out from it: the cockpit set-up sets nothing, the EFB app checks the fuel and payload                                                                      | `TAXI_OUT_KT` (`shared/constants.js`)                                                                                           |
 | 3 kt; 1 kt for 5 s     | moving off above it; on blocks below it                                                                                                                            | `MOVING_KT`, `STANDING_KT`, `STAND_S` (`shared/constants.js`)                                                                   |
-| 2 min                  | a hot turnaround                                                                                                                                                   | `TURNAROUND_S` (`shared/constants.js`)                                                                                          |
+| 2 min                  | a hot turnaround; how far ahead of the PC's clock a route counts as saved now, also as SkyDemonConnect starts                                                      | `TURNAROUND_S` (`shared/constants.js`), `aheadTolerance` (`routeserver/ahead.go`)                                               |
 | 30 s, 5 min            | a turnaround without engines seen running: with the parking brake set, without                                                                                     | `PARKED_S`, `STILL_S` (`shared/constants.js`)                                                                                   |
 | 20 s                   | on the ground below 30 kt at the next route's start before a file of several routes goes on to it                                                                  | `stopFor` (`routeserver/choose.go`)                                                                                             |
 | 10 min                 | the longest pause that stops those 20 s                                                                                                                            | `maxPause` (`feed/flight.go`)                                                                                                   |
@@ -38,6 +40,12 @@ files in `internal`.
 | 12 s, 6 s              | how long the MFD shows a text; how long at least before the next                                                                                                   | `MESSAGE_MS`, `MESSAGE_HOLD_MS` (`route-plugin/constants.js`)                                                                   |
 | 3 requests             | failed in a row before the MFD and the EFB app say SkyDemonConnect isn't answering                                                                                 | `DOWN_POLLS` (`shared/constants.js`)                                                                                            |
 | 12 h                   | a SimBrief plan older than this, unless planned ahead, gets a warning                                                                                              | `staleAfter` (`simbriefimport/text.go`)                                                                                         |
+| 3 s, 30 s              | the route plugin and the EFB app ask for the route; from 3 failed requests in a row on                                                                             | `POLL_MS`, `RETRY_MS` (`shared/constants.js`)                                                                                   |
+| 30 s                   | the route handed out before stays while the newest can't be read                                                                                                   | `heldFor` (`routeserver/source.go`)                                                                                             |
+| 10 s                   | a read of the routes still running is logged                                                                                                                       | `slowLook` (`routeserver/look.go`)                                                                                              |
+| 10 tries               | an update of the plugin that failed this often waits for the next start                                                                                            | `defaultTries` (`plugin/upkeep.go`)                                                                                             |
+| 1000 ft, 100 ft        | the destination's circuit altitude: above its elevation, rounded up to                                                                                             | `CIRCUIT_FT`, `ROUND_FT` (`route-plugin/constants.js`)                                                                          |
+| 5°                     | the steepest descent to the next lower altitude in the G1000's and the G3000's flight plan                                                                         | `MAX_DESCENT_DEG` (`route-plugin/constants.js`)                                                                                 |
 
 ## Words used on this page
 
@@ -69,7 +77,7 @@ plugins) -->
 
 The route that counts for a flight is the one loaded, sent, set up and
 shown as its pilot log; when it is loaded or sent by itself is in
-[How the route gets there](routes.md#how-the-route-gets-there). The EFB
+[Loading and sending](#loading-and-sending). The EFB
 app and the route plugins (G1000, G3000, G3X Touch) decide by these
 rules, but they differ in rules 4.1, 4.3 and 4.4.
 
@@ -79,7 +87,7 @@ rules, but they differ in rules 4.1, 4.3 and 4.4.
    its age.
 2. As MSFS starts a flight in the air, the newest route counts. One saved
    before the flight still isn't loaded or sent by itself, see
-   [Saved before the flight](routes.md#saved-before-the-flight).
+   [Loading and sending](#loading-and-sending).
 3. Any route but the flight's first counts as it becomes the newest,
    e.g. one saved or imported during the flight.
 4. A route that doesn't count counts from then on, also as another
@@ -119,30 +127,25 @@ rules, but they differ in rules 4.1, 4.3 and 4.4.
 
    The first answer that tells decides, also for rules 6 and 7.
 
-9. At a hot turnaround, a route that counts and that the avionics don't
-   hold yet is asked about by the G1000, the G3000 and the G3X Touch,
-   unless loaded or answered at the stand and not saved again since;
-   the EFB app offers it with a notification, unless it sent it.
-
 Where no route counts, as the newest doesn't or none is saved:
 
-10. Nothing is loaded, sent or set up for the newest route. The cockpit
-    set-up sets up the airport where the aircraft stands instead, on the
-    ground, see [Without a route](cockpit-setup.md#without-a-route).
-11. The pilot log names the flight by the nearest airports MSFS has
+9. Nothing is loaded, sent or set up for the newest route. The cockpit
+   set-up sets up the airport where the aircraft stands instead, on the
+   ground, see [Without a route](cockpit-setup.md#without-a-route).
+10. The pilot log names the flight by the nearest airports MSFS has
     within 5 NM of where the aircraft stood as this was decided (at a hot turnaround, the
     stand's) and, once landed, of the touchdown, `no airport` for none.
     It notes the [block times](efb.md#the-block-times) only.
-12. The fuel and payload are the aircraft's own, in US gallons, without
+11. The fuel and payload are the aircraft's own, in US gallons, without
     SkyDemon's plan, the mass in red above the maximum. There is no
     **Load fuel and payload** and no check
     [before takeoff](efb.md#before-takeoff).
-13. METARs go to SkyDemon only for the airports near the aircraft, see
+12. METARs go to SkyDemon only for the airports near the aircraft, see
     [Weather](reference.md#weather). The
     [arrival presets](cockpit-setup.md#arrival-presets) preset nothing.
-14. In a turnaround or at a hot turnaround, a notification to tap
+13. In a turnaround or at a hot turnaround, a notification to tap
     **Send to avionics** for the newest route is taken back.
-15. After a turnaround, the route just flown stays shown, with its pilot
+14. After a turnaround, the route just flown stays shown, with its pilot
     log and its fuel and payload, until the next takeoff or until
     another route is the newest; then the pilot log names the flight by
     the stand's airport. So it is also for a route made in flight, e.g.
@@ -280,3 +283,176 @@ The rest:
     in the file.
 21. A plan for MSFS has the route's number in its name, e.g.
     `Plan (route 2 of 3).pln`.
+
+## Loading and sending
+
+<!-- routeserver/files.go newest, loadLocked; flightplan/folders.go
+WalkRoutes, besideRoutes; flightplan/aircraftfile.go findAircraft;
+routeserver/look.go look, replaced; routeserver/source.go heldFor;
+routeserver/ahead.go; routeserver/server.go Addr; shared/requests.js
+updatedText; shared/constants.js POLL_MS, RETRY_MS; plugin/plugin.go
+Install; plugin/upkeep.go; route-plugin/plugin-offers.js offer, recheck,
+decideLifted, dealtAtStand; route-plugin/plugin.js foreignPlan;
+efb/sender-routes.js pollOnce, decideLifted; efb/sender-sends.js offer,
+recheck -->
+
+What you see is in
+[How the route gets there](routes.md#how-the-route-gets-there). Whether
+a route is loaded, sent and set up at all is decided by
+[Which route counts](#which-route-counts); these rules say when and how.
+
+The route SkyDemonConnect hands out:
+
+1. It is of the `.flightplan` file saved last, by its modification time,
+   in `SkyDemon\Routes` in your Documents folder, or in the folder
+   **Routes folder** in **Settings…** or `-routes` names, also in the
+   folders in it up to two levels down.
+2. Of a file of several routes, it is the one
+   [Routes with several landings](#routes-with-several-landings) picks.
+3. A route that only names its aircraft, as most do, gets it from
+   SkyDemon's `Aircraft` folder, beside the nearest folder named `Routes`
+   that the routes folder is in, else beside it: the aircraft of that
+   name and registration, in any file there. It is read again when the aircraft
+   is changed or added.
+4. A route that can't be read, e.g. as SkyDemon is still writing it or
+   another program holds it, is read again a few seconds later; the
+   route handed out before stays for 30 seconds meanwhile, also while
+   the Routes folder can't be read for a moment.
+5. A route whose aircraft can't be read is handed out without it, the
+   log saying that the aircraft wasn't found, and the aircraft is read
+   again a few seconds later.
+6. Deleting the route saved last makes the one saved before it the
+   newest.
+7. A read that hangs, e.g. of a file OneDrive is still downloading,
+   holds up no answer for long: the route read before is handed out
+   until it ends, and after 10 seconds the log says what is
+   still being read.
+8. A route dated ahead of this PC's clock, e.g. saved on a PC whose clock
+   is ahead and synced by OneDrive, counts as saved when SkyDemonConnect
+   first saw it, kept in
+   `%LOCALAPPDATA%\SkyDemonConnect\routes-dated-ahead.json`; the log says
+   so. Up to 2 minutes ahead it counts so also as SkyDemonConnect
+   starts; further ahead, found as it starts and not in that file, it
+   counts as older than any other route.
+9. If a route counts as older than it should, save it again in SkyDemon
+   on this PC.
+
+How the plugins get it:
+
+10. SkyDemonConnect hands out the route on `http://127.0.0.1:49080/route`,
+    to this PC only, so the firewall doesn't ask. If another program, or
+    Windows, e.g. for Hyper-V, holds the port, the log and a balloon say
+    so, see
+    [The routes' port is in use](troubleshooting.md#the-routes-port-is-in-use).
+11. The route plugin asks for it every 3 seconds, the EFB app every
+    3 seconds while in a flight, both every 30 seconds from 3 failed
+    requests in a row on.
+12. They take no route from another program answering in its place, nor
+    from an older SkyDemonConnect that can't prove its answer is its
+    own, and say so, see
+    [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-route-server).
+
+The plugin, the route plugin with the EFB app:
+
+13. SkyDemonConnect installs it as the package `skydemon-connect-plugin`
+    in the Community folder of each MSFS 2024 installation, found
+    through MSFS's `UserCfg.opt`, but leaves another package of that
+    name, or a link to one, alone. The log's `route: MSFS plugin …`
+    lines say what it did.
+14. MSFS loads it at its next start. Installed while MSFS runs, a balloon
+    at the tray icon says to restart MSFS once, as neither is loaded yet.
+15. After an update of SkyDemonConnect, the plugin is updated where its
+    files or its version changed, but only while MSFS is closed: as
+    SkyDemonConnect starts, or as MSFS closes, which it looks for every
+    second, also for a restart of MSFS right away.
+16. Until then, where its files changed, the MFD and the EFB app say to
+    quit MSFS; where a copy run as administrator refused the update, to
+    see the tray menu, which says why; where MSFS still runs an older
+    plugin once the new one is installed, to restart MSFS.
+17. If you quit SkyDemonConnect while MSFS runs, or the update fails 10
+    times, which the log and a balloon say, the update waits until
+    SkyDemonConnect next runs and MSFS is closed or closes.
+18. A plugin of a newer SkyDemonConnect, e.g. of another copy sharing the
+    packages folder, is left alone. The log says so and what to do, and
+    the MFD and the EFB app don't ask to restart MSFS.
+
+With SkyDemon routes off, in **Settings…** from the next start, or with
+`-no-route` for one start:
+
+19. SkyDemonConnect hands out no route: the avionics, the GTN, the EFB
+    app, VATSIM's form, Plan in SimBrief and Save route for MSFS get
+    none, and the EFB app's Create SkyDemon aircraft, File on VATSIM,
+    Plan in SimBrief and Import latest SimBrief plan say that the routes
+    are off. The tray's import from SimBrief still works.
+20. It no longer installs or updates the plugin. One already installed
+    stays: the MFD and the EFB app say that the routes are off, rather
+    than that SkyDemonConnect isn't answering.
+    In the avionics, for a route that counts, once MSFS has placed the
+    aircraft (rule 8.4 of [Which route counts](#which-route-counts)):
+
+21. [At its start](#words-used-on-this-page), the G1000, the G3000 and
+    the G3X Touch load it by themselves, unless the flight plan is
+    another's, e.g. typed in, changed since, or loaded by another tool:
+    then they ask.
+22. At its start, where no route plugin loads the routes, the EFB app
+    sends it by itself to the avionics that take routes from it.
+23. Elsewhere and in flight, the route plugins ask about a route saved
+    during the flight, **LOAD** or **KEEP**, and don't load it by
+    themselves later. The EFB app says it isn't sent and notifies once,
+    and sends it by itself should the aircraft get to its start on the
+    ground before it has flown.
+24. Away from its start, on the ground or in the air, a route saved
+    before the flight is neither loaded, sent nor offered, except as
+    rule 26 says: the route plugins say so on the MFD once, the EFB app
+    on its page, with the distance as it changes.
+25. It is loaded or sent by itself once the aircraft gets to its start on
+    the ground before it has flown, but landing there doesn't.
+26. At a hot turnaround, a route that counts and that the avionics don't
+    hold yet, e.g. one saved before the flight that waited for its start,
+    is asked about by the G1000, the G3000 and the G3X Touch, unless
+    loaded or answered at the stand and not saved again since; where no
+    route plugin loads the routes, the EFB app offers it with a
+    notification, unless it sent it.
+
+## Altitudes
+
+<!-- route-plugin/levels.js crossings, levelConstraints, setLevels;
+route-plugin/plugin-loads.js finishLoad; route-plugin/avionics.js
+altitudes; route-plugin/constants.js CIRCUIT_FT, ROUND_FT,
+MAX_DESCENT_DEG; shared/helpers.js highest -->
+
+What you see is in [Altitudes](routes.md#altitudes). In the G1000 and
+the G3000:
+
+1. Each point is crossed at the altitude of the leg that starts there,
+   climbing or descending to it before; a leg without an altitude keeps
+   the one before.
+2. Where SkyDemon plans the change only after the point, e.g. with a
+   climb that airspace only allows after it, it is crossed at the
+   altitude of the leg that ends there instead. An altitude between two
+   points, such as of a leg flown higher than both its ends, is on no
+   point.
+3. The destination, if it is one of the sim's airports, is crossed at its
+   circuit altitude when that is below the last leg's altitude: its
+   elevation plus 1000 ft, rounded up to 100 ft, an altitude, never a
+   flight level. An airport whose circuit altitude isn't below gets
+   none. Any other altitude is set as a
+   flight level where a leg of that altitude is one.
+4. VNAV plans one descent, from the top: the last point reached
+   climbing. The top gets its altitude, and so does each point after it
+   that is crossed lower than the one before, where that altitude is
+   reached.
+5. The points before the top get their altitudes as climbs, which the
+   avionics keep but neither show nor fly.
+6. A point before the top crossed lower than one before it, of a
+   descent before the last climb, gets none; the MFD's "without N
+   altitudes" counts them, with those the flight plan has no point for.
+7. A point of the descent too close to the next lower altitude for a
+   descent of at most 5° from it gets none, so that the descent can start
+   before it, e.g. the top with the destination's circuit altitude right
+   behind it. The point before it is then checked the same way.
+
+The others are in [Altitudes](routes.md#altitudes):
+
+8. A [flight plan for MSFS](flight-plans.md#flight-plans-for-msfs) has
+   the altitudes of the route's legs.
