@@ -51,11 +51,11 @@ test("Sender: cockpit set-up in a turnaround: the next route sent at its start s
   assert.deepEqual(keys, [3500]);
   assert.equal(
     s.setupState.get(),
-    "Cockpit not set up: after the landing, until on blocks with the engine stopped\nFor Bb - Cc: sent by itself at its start",
+    "Cockpit not set up: waiting until the aircraft is on blocks with the engine stopped\nFor Bb - Cc: sent by itself at its start",
   );
   assert.equal(
     s.loadNeeded(),
-    "Not loaded by the cockpit set-up: after the landing, until on blocks with the engine stopped",
+    "Not loaded by the cockpit set-up: waiting until the aircraft is on blocks with the engine stopped",
   );
   // The engine stopped: set up, as at the flight's start, and said so.
   values["ENG COMBUSTION:1"] = 0;
@@ -294,9 +294,39 @@ test("Sender: cockpit set-up in a turnaround: a circuit sent with a tap in fligh
   assert.equal(t.s.setupFlew(), false);
   assert.deepEqual(t.keys, [3500]);
   assert.equal(box.sent.length, 2);
+  // Another circuit from there: said as left alone on purpose, with the
+  // tap that sets it up.
+  box.route = Object.assign({}, EFB_CIRCUIT, { id: "c2", name: "Aa - Aa 2" });
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(
+    t.s.setup.state,
+    "Cockpit left as it is: Aa - Aa 2 starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit\nFor Aa - Aa 2: sent by itself at its start",
+  );
   t.s.sendNewest();
   await settle();
   assert.deepEqual(t.keys, [3500, 2000]);
+});
+
+test("Sender: cockpit set-up in a turnaround: with the set-up off, a circuit back where the leg began is said not set up as it is off, as a tap sets nothing up then", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const t = await efbInFlight(box, EFB_CIRCUIT, true, 7);
+  t.values["ENG COMBUSTION:1"] = 0;
+  t.look();
+  await poll(t.s);
+  await poll(t.s);
+  box.route = Object.assign({}, EFB_CIRCUIT, {
+    id: "c2",
+    name: "Aa - Aa 2",
+    cockpitSetup: false,
+  });
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(t.s.setup.on, false);
+  assert.match(t.s.setup.state, /^Cockpit not set up: it is off(\n|$)/);
+  t.s.sendNewest();
+  await settle();
+  assert.deepEqual(t.keys, [3500]);
 });
 
 test("Sender: cockpit set-up in a turnaround: the next route of a plan handed out after circuits sent with a tap in flight sets up from the same airfield", async () => {
@@ -312,10 +342,7 @@ test("Sender: cockpit set-up in a turnaround: the next route of a plan handed ou
   await poll(t.s);
   assert.equal(t.s.setupFlew(), false);
   assert.deepEqual(t.keys, [3500, 3500]);
-  assert.notEqual(
-    t.s.setup.state,
-    "Cockpit not set up: it starts where the aircraft took off",
-  );
+  assert.doesNotMatch(t.s.setup.state, /^Cockpit left as it is: /);
 });
 
 /**
@@ -477,7 +504,7 @@ test("cockpit set-up: a tap's set-up anew after a landing gives up until the tur
   const box = { route: LEVEL_ROUTE };
   const { s, notes } = await efbSetUp(box);
   s.setup.anew(LEVEL_ROUTE, false, true);
-  const why = "after the landing, until on blocks with the engine stopped";
+  const why = "waiting until the aircraft is on blocks with the engine stopped";
   assert.equal(await s.setup.set(LEVEL_ROUTE, null, [], () => true, why), null);
   assert.equal(s.setup.waiting, null);
   assert.deepEqual(notes.slice(-1), ["Cockpit not set up anew: " + why]);
@@ -1038,7 +1065,7 @@ const BB_ROUTE = Object.assign({}, ROUTE, {
 // What the page says of a route that counts from where the aircraft
 // took off after a stand on blocks, offered.
 const COUNTS_HERE =
-  "Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan";
+  "Not sent yet: EDBB-EDCC starts near where the aircraft took off. Tap Send to avionics to load it";
 
 /**
  * hotStand's t, box serving its route, saved before the flight, which
@@ -1117,10 +1144,27 @@ test("Sender: landed at the start of a route saved before the flight, which wait
     assert.equal(
       t.s.status.get(),
       g1000
-        ? "No route for this flight: your newest, EDBB-EDCC, starts here, but you have flown since"
+        ? "No route for this flight: your newest, EDBB-EDCC, starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it"
         : "Not sent: you have flown since",
     );
   }
+  // What the page says to do there has it count, where a route plugin
+  // loads the routes: a turnaround there, or a save in SkyDemon.
+  const off = await waitedAtEdbb({ route: BB_ROUTE, g1000: true });
+  off.values["ENG COMBUSTION:1"] = 0;
+  for (let i = 0; i < 3; i++) {
+    off.values["E:ZULU TIME"] += 1;
+    off.s.tick();
+    await poll(off.s);
+  }
+  assert.equal(off.s.counts(BB_ROUTE), true);
+  const box = { route: BB_ROUTE, g1000: true };
+  const saved = await waitedAtEdbb(box);
+  box.route = Object.assign({}, BB_ROUTE, {
+    savedAt: saved.clock.now - 1000,
+  });
+  await poll(saved.s);
+  assert.equal(saved.s.counts(box.route), true);
   // The route plugin's to load, away from its start: how far away it
   // starts; after a takeoff from a stand on blocks, how far from where
   // the aircraft took off, as the MFD says it, also landed at its start.

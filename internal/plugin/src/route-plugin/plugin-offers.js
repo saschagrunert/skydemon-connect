@@ -693,6 +693,9 @@
       const flight = this.flight;
       this.waiting = null;
       this.elsewhere = null;
+      // Offered, e.g. saved again within the hold of the text before it:
+      // what to do, should it still wait, is stale.
+      dropMessage(saveAgainText(this.nameOf(route)));
 
       // LOAD was chosen for it before its load failed.
       const confirmed = this.confirmed === saveOf(route).key;
@@ -779,7 +782,9 @@
           this.noRoute(route, flight);
           return;
         }
-        message(name + " saved before flight, " + nm + " NM away: save again");
+        // Two texts, as one with what to do doesn't fit the MFD's line.
+        message(name + " not loaded: saved before flight, " + nm + " NM away");
+        message(saveAgainText(name));
         return;
       }
 

@@ -356,10 +356,44 @@ test("a route saved during the flight is asked about, though SkyDemonConnect was
     Promise.resolve(answer({ id: "b", name: "B", savedAt: 4000, points }));
   await old.p.pollOnce();
   assert.deepEqual(asked, ["A"]);
+  // What to do comes after why, as one text with both wouldn't fit the
+  // MFD's line.
   assert.equal(
     old.scope.screen.textContent,
-    "SkyDemonConnect: B saved before flight, 200 NM away: save again",
+    "SkyDemonConnect: Save B again in SkyDemon to load it",
   );
+  assert.deepEqual(
+    old.scope.logged.log.filter((l) => l.includes(" B ")),
+    [
+      "[SkyDemonConnect] B not loaded: saved before flight, 200 NM away",
+      "[SkyDemonConnect] Save B again in SkyDemon to load it",
+    ],
+  );
+});
+
+test("a route saved before the flight, not loaded: both texts fit the MFD's line, with four-letter idents and its start half the world away", async () => {
+  const net = {};
+  const { scope, p } = await installed(AIRBORNE, 5000, net);
+  p.ask = () => {};
+  const route = {
+    id: "far",
+    name: "EDDP-EDDF",
+    savedAt: 4000,
+    points: [
+      { lat: -50, lon: -173 },
+      { lat: -51, lon: -172 },
+    ],
+  };
+  net.fetch = () => Promise.resolve(answer(route));
+  await p.pollOnce();
+  const texts = scope.logged.log
+    .filter((l) => /EDDP-EDDF not loaded|Save EDDP-EDDF/.test(l))
+    .map((l) => l.replace("[SkyDemonConnect] ", "SkyDemonConnect: "));
+  assert.equal(texts.length, 2, texts.join("\n"));
+  assert.match(texts[0], / \d{5} NM away$/);
+  for (const t of texts) {
+    assert.ok(t.length <= 75, t.length + ": " + t);
+  }
 });
 
 test("a route saved before the flight is offered once saved again, unchanged", async () => {
@@ -379,8 +413,12 @@ test("a route saved before the flight is offered once saved again, unchanged", a
   net.fetch = () => Promise.resolve(answer(route));
   await p.pollOnce();
   assert.match(
+    scope.logged.log.join("\n"),
+    /^\[SkyDemonConnect\] A not loaded: saved before flight, [\d.]+ NM away$/m,
+  );
+  assert.equal(
     scope.screen.textContent,
-    /^SkyDemonConnect: A saved before flight, [\d.]+ NM away: save again$/,
+    "SkyDemonConnect: Save A again in SkyDemon to load it",
   );
   // Again, the same save: said once.
   scope.screen.textContent = "";
@@ -1197,6 +1235,48 @@ test("message: a text again waits as it came last; a flight left drops those wai
   p.leaveFlight();
   later.tick(6000);
   assert.equal(scope.screen.textContent, "SkyDemonConnect: E");
+});
+
+test("message: what to do with a route saved before the flight is dropped while it waits, as the route is saved again and asked about", async () => {
+  const clock = timers();
+  const net = {};
+  const scope = plugin(
+    AIRBORNE,
+    net,
+    {},
+    null,
+    Object.assign({ holdMessages: true }, clock),
+  );
+  const p = new scope.SkyDemonConnectRoutePlugin();
+  p.onInstalled();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.startedAt = 5000;
+  const asked = [];
+  p.ask = (route) => asked.push(route.savedAt);
+  const route = {
+    id: "a",
+    name: "A",
+    savedAt: 4000,
+    points: [
+      { lat: 51, lon: 12 },
+      { lat: 52, lon: 13 },
+    ],
+  };
+  net.fetch = () => Promise.resolve(answer(route));
+  await p.pollOnce();
+  assert.match(scope.screen.textContent, /^SkyDemonConnect: A not loaded: /);
+  // Saved again within the hold of the first text: asked about, and the
+  // text to save it again never comes.
+  net.fetch = () => Promise.resolve(answer({ ...route, savedAt: 9000 }));
+  await p.pollOnce();
+  assert.deepEqual(asked, [9000]);
+  clock.tick(6000);
+  assert.match(scope.screen.textContent, /^SkyDemonConnect: A not loaded: /);
+  assert.ok(
+    scope.logged.log.includes(
+      "[SkyDemonConnect] Save A again in SkyDemon to load it",
+    ),
+  );
 });
 
 test("SkyDemonConnect back isn't replaced by the update's warning in the same answer", async () => {
@@ -2923,7 +3003,15 @@ test("the next route away from its start isn't loaded by itself", async () => {
   await g.p.loads;
   assert.equal(g.inserted.length, 1);
   assert.deepEqual(g.dialog.accepts, []);
-  assert.match(g.scope.screen.textContent, /before flight, 6\.0 NM away/);
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] EDBB-EDCC not loaded: saved before flight, 6.0 NM away",
+    ),
+  );
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Save EDBB-EDCC again in SkyDemon to load it",
+  );
 });
 
 test("a route saved before the flight loads by itself once the aircraft is at its start", async () => {
@@ -3066,7 +3154,14 @@ test("a state from before the flight, in the air, frozen, isn't taken for flown 
   Object.assign(g.sim, { "PLANE LATITUDE": 34, "PLANE LONGITUDE": -118 });
   await g.p.pollOnce();
   await g.p.pollOnce();
-  assert.match(g.scope.screen.textContent, /before flight, \d+ NM away/);
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /EDAA-EDBB not loaded: saved before flight, \d+ NM away$/m,
+  );
+  assert.equal(
+    g.scope.screen.textContent,
+    "SkyDemonConnect: Save EDAA-EDBB again in SkyDemon to load it",
+  );
   Object.assign(g.sim, {
     "SIM ON GROUND": 1,
     "GROUND VELOCITY": 0,
@@ -4675,7 +4770,7 @@ test("cockpit set-up, autopilot altitude: not once the aircraft has flown, also 
   assert.deepEqual(g.keys, []);
   assert.equal(
     g.p.setup.state,
-    "Cockpit not set up: after the landing, until on blocks with the engine stopped",
+    "Cockpit not set up: waiting until the aircraft is on blocks with the engine stopped",
   );
   // Flown again, without one: given up, and SkyDemonConnect hears why.
   Object.assign(g.sim, { "SIM ON GROUND": 0, "GROUND VELOCITY": 90 });
@@ -4831,7 +4926,7 @@ test("cockpit set-up in a turnaround: the next route at its start sets up once o
   assert.equal(g.keys.length, g.before);
   assert.equal(
     g.p.setup.state,
-    "Cockpit not set up: after the landing, until on blocks with the engine stopped",
+    "Cockpit not set up: waiting until the aircraft is on blocks with the engine stopped",
   );
   assert.equal(g.p.blocks.ground.turned, false);
   assert.equal(loggedTimes(g, TURN_LOG), 0);
@@ -4965,12 +5060,12 @@ test("cockpit set-up in a turnaround: says the engines of an aircraft of more, a
   g.sim["NUMBER OF ENGINES"] = 2;
   assert.equal(
     g.p.setupFlew(),
-    "after the landing, until on blocks with the engines stopped",
+    "waiting until the aircraft is on blocks with the engines stopped",
   );
   g.p.blocks.ran = false;
   assert.equal(
     g.p.setupFlew(),
-    "after the landing, until on blocks for 30 s with the parking brake set, or for 5 min",
+    "waiting until the aircraft is on blocks for 30 s with the parking brake set, or for 5 min",
   );
 });
 
@@ -5007,9 +5102,11 @@ test("cockpit set-up in a turnaround: the route just flown, starting where it la
   g.later(3);
   await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r9" }));
   assert.deepEqual(g.keys, [2000]);
+  // Said as left alone, without a tap to have it set up, as the route
+  // plugin's EFB app has no Send button.
   assert.equal(
     g.p.setup.state,
-    "Cockpit not set up: it starts where the aircraft took off",
+    "Cockpit left as it is: Aa - Bb starts near where the aircraft took off",
   );
   assert.equal(g.p.setup.waiting, null);
 });
@@ -5249,10 +5346,7 @@ test("cockpit set-up in a turnaround: the next route of a plan handed out after 
   }
   assert.equal(g.p.setupFlew(), false);
   assert.equal(g.keys.length, g.before + 1);
-  assert.notEqual(
-    g.p.setup.state,
-    "Cockpit not set up: it starts where the aircraft took off",
-  );
+  assert.doesNotMatch(g.p.setup.state, /^Cockpit left as it is: /);
 });
 
 test("a takeoff after a stand on blocks with the engine running decides anew which route counts, by where the aircraft lifted off, as the EFB app does", async () => {
@@ -6307,7 +6401,10 @@ test("cockpit set-up in a turnaround: after a takeoff from a stand on blocks wit
   const h = await backAfterHotStand(saved);
   assert.equal(h.p.loadedPlan.id, "r9");
   assert.deepEqual(h.keys.slice(h.before), [4500]);
-  assert.doesNotMatch(h.p.setup.state, /it starts where the aircraft took off/);
+  assert.doesNotMatch(
+    h.p.setup.state,
+    /^Cockpit left as it is: |starts near where the aircraft took off/,
+  );
 });
 
 test("cockpit set-up in a turnaround: after a takeoff from a stand on blocks with the engine running and a later turnaround, the flight flown begins at that turnaround's takeoff", async () => {
@@ -6458,7 +6555,7 @@ test("cockpit set-up in a turnaround: the next leg begins where it took off afte
   assert.deepEqual(g.keys.slice(g.before), [5500]);
   assert.equal(
     g.p.setup.state,
-    "Cockpit not set up: it starts where the aircraft took off",
+    "Cockpit left as it is: Bb - Dd starts near where the aircraft took off",
   );
 });
 
@@ -6552,7 +6649,7 @@ test("cockpit set-up in a turnaround: of an electric aircraft, whose engines MSF
     assert.equal(g.keys.length, g.before);
     assert.equal(
       g.p.setup.state,
-      "Cockpit not set up: after the landing, until on blocks for 30 s with the parking brake set, or for 5 min",
+      "Cockpit not set up: waiting until the aircraft is on blocks for 30 s with the parking brake set, or for 5 min",
     );
     // A minute still, e.g. at a holding point: not yet without the brake.
     if (brake) {
@@ -15730,7 +15827,12 @@ test("no route for the flight: in the air at the flight's start, the newest save
   assert.equal(g.p.elsewhere, null);
   assert.ok(
     shown.has(
-      "SkyDemonConnect: Aa - Bb saved before flight, 60 NM away: save again",
+      "SkyDemonConnect: Aa - Bb not loaded: saved before flight, 60 NM away",
+    ),
+  );
+  assert.ok(
+    g.scope.logged.log.includes(
+      "[SkyDemonConnect] Save Aa - Bb again in SkyDemon to load it",
     ),
   );
   assert.deepEqual(g.all, []);
@@ -16155,6 +16257,6 @@ test("no route for the flight: after a landing, a move on the ground is a start 
   assert.match(g.p.setupDone, /^Cockpit set: /);
   assert.doesNotMatch(
     g.scope.logged.log.slice(logged).join("\n"),
-    /after the landing|it starts where the aircraft took off/,
+    /waiting until the aircraft is on blocks|starts near where the aircraft took off/,
   );
 });

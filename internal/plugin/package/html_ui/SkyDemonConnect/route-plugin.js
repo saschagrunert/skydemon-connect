@@ -466,6 +466,11 @@
   const MESSAGE_MS = 12000;
   const MESSAGE_HOLD_MS = 6000;
   const MAX_WAITING_MESSAGES = 3;
+  // Where a route plugin loads the routes, nothing sets up a route the
+  // cockpit set-up leaves alone as it starts where the flight just flown
+  // began, see CockpitSetup.heldUp: the EFB app shows no Send button
+  // then, so the set-up's state says only why.
+  const SET_UP_FLOWN_TEXT = "";
   // The key of the G1000's message dialog in its view service, both
   // versions'. Should it have no onClose (both have one), it is taken as
   // closed after DIALOG_MS.
@@ -1076,6 +1081,30 @@
    */
   function dropMessages() {
     waitingMessages.length = 0;
+  }
+
+  /**
+   * Drops text, as given to message, should it still wait to be shown:
+   * e.g. what to do, once done, see saveAgainText.
+   * @param {string} text
+   */
+  function dropMessage(text) {
+    const at = waitingMessages.findIndex(
+      (w) => w.text === "SkyDemonConnect: " + text,
+    );
+    if (at >= 0) {
+      waitingMessages.splice(at, 1);
+    }
+  }
+
+  /**
+   * What the MFD says to do with a route named name, saved before the
+   * flight and not loaded, see SkyDemonConnectRoutePlugin.offer: save
+   * it again.
+   * @param {string} name
+   */
+  function saveAgainText(name) {
+    return "Save " + name + " again in SkyDemon to load it";
   }
 
   // ---- shared: requests ----
@@ -6854,7 +6883,7 @@
         this.legFrom = blocks.takeoffs.slice(from, from + 1);
       }
       if (!g.turned) {
-        return "after the landing, until " + this.turnText;
+        return "waiting until the aircraft is " + this.turnText;
       }
       if (this.turnedAt !== g.landing) {
         this.turnedAt = g.landing;
@@ -7715,13 +7744,16 @@
       // flown began, see flewFrom, but with a tap, or the airport alone,
       // which sets up in each turnaround, also back at the departure.
       const untilTurnaround = typeof flew === "string" ? flew : "";
+      // Not with the set-up off, which whyNot says, as a tap sets
+      // nothing up then.
       const flownFrom =
+        this.on &&
         this.landing > 0 &&
         !w.tapped &&
         !w.renew &&
         !airportOnly(w.route) &&
         this.flewFrom(w.route)
-          ? "it starts where the aircraft took off"
+          ? w.route.name + " starts near where the aircraft took off"
           : "";
       if (keep) {
         const not =
@@ -7744,7 +7776,13 @@
       if (!why) {
         return false;
       }
-      this.state = "Cockpit not set up: " + why + this.armedLine(w);
+      // A route from where the flight flown began is left alone on
+      // purpose: said so, and, in the EFB app, that a tap sets it up all
+      // the same, see SET_UP_FLOWN_TEXT.
+      this.state =
+        (why === flownFrom
+          ? "Cockpit left as it is: " + why + SET_UP_FLOWN_TEXT
+          : "Cockpit not set up: " + why) + this.armedLine(w);
       this.done = false;
       // Tried again with each poll, see tick, should the reason go,
       // e.g. the switch turned on, the aircraft settled at the start
@@ -8314,7 +8352,8 @@
     /**
      * Why the cockpit isn't set up for route now, as attempt and recheck
      * tell it, "" where it is: not while the set-up is off, which off
-     * says, nor away from the route's start, nor while the aircraft
+     * says, nor away from the route's start, nor at it on the ground at
+     * TAXI_KT or more, e.g. on the takeoff run, nor while the aircraft
      * taxies, faster than TAXI_OUT_KT.
      * @param {ServerRoute} route
      * @param {string} off
@@ -8324,7 +8363,9 @@
         return off;
       }
       if (!atStart(route)) {
-        return "not at the route's start";
+        return nearStart(route) && onGround()
+          ? "the aircraft is rolling"
+          : "not at the route's start";
       }
       return groundSpeedKt() > TAXI_OUT_KT ? "taxiing" : "";
     }
@@ -14363,6 +14404,9 @@
       const flight = this.flight;
       this.waiting = null;
       this.elsewhere = null;
+      // Offered, e.g. saved again within the hold of the text before it:
+      // what to do, should it still wait, is stale.
+      dropMessage(saveAgainText(this.nameOf(route)));
 
       // LOAD was chosen for it before its load failed.
       const confirmed = this.confirmed === saveOf(route).key;
@@ -14449,7 +14493,9 @@
           this.noRoute(route, flight);
           return;
         }
-        message(name + " saved before flight, " + nm + " NM away: save again");
+        // Two texts, as one with what to do doesn't fit the MFD's line.
+        message(name + " not loaded: saved before flight, " + nm + " NM away");
+        message(saveAgainText(name));
         return;
       }
 

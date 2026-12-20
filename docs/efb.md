@@ -509,7 +509,7 @@ G3000 or the G3X Touch doesn't load such a route, as before, and its
 MFD says
 `SkyDemonConnect: No route for this flight: EDDS-EDDP starts 120 NM away`.
 Once the aircraft has flown to its start, the EFB app says
-`No route for this flight: your newest, EDDS-EDDP, starts here, but you have flown since`.
+`No route for this flight: your newest, EDDS-EDDP, starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it`.
 
 ### When a route counts again
 
@@ -563,7 +563,7 @@ one that waited for its start, or one saved since, but not one loaded or
 answered at the stand, unless saved again since. Where no route plugin
 loads the routes, the EFB app offers such a route with a notification,
 as one saved during the flight, unless it was sent:
-`Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan`,
+`Not sent yet: EDDS-EDDP starts near where the aircraft took off. Tap Send to avionics to load it`,
 or, for one that counts as saved again since the takeoff,
 `Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan`.
 

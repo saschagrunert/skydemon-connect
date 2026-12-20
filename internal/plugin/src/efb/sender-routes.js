@@ -608,9 +608,11 @@
         this.canSend.set(false);
         this.sent.set(false);
         // No route for this flight, see countRoute: said, as the MFD
-        // says it; at its start, that the aircraft has flown since, e.g.
-        // landed there, as without a route plugin, not that it starts
-        // 0.0 NM away: before the aircraft has flown, it counts there.
+        // says it; at its start, that the flight began elsewhere, as the
+        // aircraft flew there since, not that it starts 0.0 NM away:
+        // before the aircraft has flown, it counts there. With a route
+        // plugin there is no Send to avionics: a turnaround there, see
+        // decide, or a save in SkyDemon, see countRoute, has it count.
         // None at all: why, as without a route plugin.
         this.status.set(
           !route
@@ -619,7 +621,7 @@
               ? !this.elsewhereFrom && nearStart(route)
                 ? "No route for this flight: your newest, " +
                   this.nameOf(route) +
-                  ", starts here, but you have flown since"
+                  ", starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it"
                 : noRouteText(route, this.nameOf(route), this.elsewhereFrom)
               : "The " + avionics + " loads SkyDemon's routes in this aircraft",
         );
@@ -828,7 +830,9 @@
         this.say(
           this.savedSinceLift(route)
             ? OFFERED_TEXT
-            : "Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan",
+            : "Not sent yet: " +
+                this.nameOf(route) +
+                " starts near where the aircraft took off. Tap Send to avionics to load it",
         );
         this.notifyOffer(route);
       }

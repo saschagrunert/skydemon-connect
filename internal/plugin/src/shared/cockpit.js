@@ -745,7 +745,7 @@
         this.legFrom = blocks.takeoffs.slice(from, from + 1);
       }
       if (!g.turned) {
-        return "after the landing, until " + this.turnText;
+        return "waiting until the aircraft is " + this.turnText;
       }
       if (this.turnedAt !== g.landing) {
         this.turnedAt = g.landing;
@@ -1606,13 +1606,16 @@
       // flown began, see flewFrom, but with a tap, or the airport alone,
       // which sets up in each turnaround, also back at the departure.
       const untilTurnaround = typeof flew === "string" ? flew : "";
+      // Not with the set-up off, which whyNot says, as a tap sets
+      // nothing up then.
       const flownFrom =
+        this.on &&
         this.landing > 0 &&
         !w.tapped &&
         !w.renew &&
         !airportOnly(w.route) &&
         this.flewFrom(w.route)
-          ? "it starts where the aircraft took off"
+          ? w.route.name + " starts near where the aircraft took off"
           : "";
       if (keep) {
         const not =
@@ -1635,7 +1638,13 @@
       if (!why) {
         return false;
       }
-      this.state = "Cockpit not set up: " + why + this.armedLine(w);
+      // A route from where the flight flown began is left alone on
+      // purpose: said so, and, in the EFB app, that a tap sets it up all
+      // the same, see SET_UP_FLOWN_TEXT.
+      this.state =
+        (why === flownFrom
+          ? "Cockpit left as it is: " + why + SET_UP_FLOWN_TEXT
+          : "Cockpit not set up: " + why) + this.armedLine(w);
       this.done = false;
       // Tried again with each poll, see tick, should the reason go,
       // e.g. the switch turned on, the aircraft settled at the start
@@ -2205,7 +2214,8 @@
     /**
      * Why the cockpit isn't set up for route now, as attempt and recheck
      * tell it, "" where it is: not while the set-up is off, which off
-     * says, nor away from the route's start, nor while the aircraft
+     * says, nor away from the route's start, nor at it on the ground at
+     * TAXI_KT or more, e.g. on the takeoff run, nor while the aircraft
      * taxies, faster than TAXI_OUT_KT.
      * @param {ServerRoute} route
      * @param {string} off
@@ -2215,7 +2225,9 @@
         return off;
       }
       if (!atStart(route)) {
-        return "not at the route's start";
+        return nearStart(route) && onGround()
+          ? "the aircraft is rolling"
+          : "not at the route's start";
       }
       return groundSpeedKt() > TAXI_OUT_KT ? "taxiing" : "";
     }

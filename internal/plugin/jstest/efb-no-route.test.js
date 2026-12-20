@@ -1448,7 +1448,7 @@ test("Sender: after a landing, a move on the ground is a start: the route from w
   assert.match(t.s.setupStatus.get(), /^Cockpit set 01:00Z: ALT 3500/);
   assert.doesNotMatch(
     t.logged.log.slice(logged).join("\n"),
-    /after the landing|it starts where the aircraft took off/,
+    /waiting until the aircraft is on blocks|starts near where the aircraft took off/,
   );
   // Sent before, once: the page says so again.
   assert.equal(box.sent.length, 1);
