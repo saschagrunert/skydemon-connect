@@ -349,16 +349,30 @@ what to do.
 - `Cockpit not set up: …` (EFB, in grey),
   `Not loaded by the cockpit set-up: …`
 
-  Why, e.g. `it is off`, `not at the route's start`, `taxiing`,
-  `after the landing, until on blocks with the engine stopped`,
-  `it starts where the aircraft took off` or `the aircraft has flown`: it
-  sets up once that ends, but not once flown, until a
-  [turnaround](cockpit-setup.md#a-turnaround), nor for a route that
-  starts where the aircraft first took off before the landing but with a
-  tap, and only a route sent by itself at its start or with a tap on
-  **Send to avionics** or **Send again**; see
+  Why, e.g. `it is off`, `not at the route's start`,
+  `the aircraft is rolling`, `taxiing`,
+  `waiting until the aircraft is on blocks with the engine stopped` or
+  `the aircraft has flown`, or, for the route left alone, see below: it
+  sets up once that ends, but not once
+  flown, until a [turnaround](cockpit-setup.md#a-turnaround), and only a
+  route sent by itself at its start or with a tap on **Send to avionics**
+  or **Send again**; see
   [When it sets up](cockpit-setup.md#when-it-sets-up), and the log's
   `route: the EFB's cockpit set-up: …` lines.
+
+- `Not loaded by the cockpit set-up: Leipzig - Leipzig starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit`
+  (EFB, on the fuel and payload line),
+  `Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit`
+  (EFB, in grey), `The G1000: Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off`
+
+  Back where the aircraft took off, e.g. after circuits, the route isn't
+  set up again by itself. The grey line mostly shows the airport's
+  set-up instead, and the fuel and payload line says why, for a route
+  with fuel and payload. Tap **Send to avionics** or **Send again** to
+  set up the cockpit for it. Where a route plugin loads the routes,
+  nothing sets it up then, and the fuel and payload line doesn't say
+  this; see
+  [Which route it sets up](cockpit-setup.md#which-route-it-sets-up).
 
 - `Cockpit not set up: no airport where the aircraft stands` (EFB, in
   grey)
@@ -437,7 +451,8 @@ what to do.
   back. Save the route again in SkyDemon, even unchanged, to load it, see
   [In a turnaround](efb.md#in-a-turnaround).
 
-- `EDDP-EDAC saved before flight, 42 NM away: save again`
+- `EDDP-EDAC not loaded: saved before flight, 42 NM away`, then
+  `Save EDDP-EDAC again in SkyDemon to load it`
 
   Save the route again in SkyDemon, even unchanged: it is then offered,
   see [Saved before the flight](routes.md#saved-before-the-flight).
@@ -562,7 +577,7 @@ what to do.
 
   Tap **Send to avionics**, or keep the flight plan.
 
-- `Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan`
+- `Not sent yet: EDDP-EDAC starts near where the aircraft took off. Tap Send to avionics to load it`
   (EFB)
 
   The aircraft took off after two minutes or more on blocks with the
@@ -581,13 +596,15 @@ what to do.
   in SkyDemon, to fly it, see
   [A flight without a route](efb.md#a-flight-without-a-route).
 
-- `No route for this flight: your newest, EDDP-EDAC, starts here, but you have flown since`
+- `No route for this flight: your newest, EDDP-EDAC, starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it`
   (EFB)
 
   A route plugin loads the routes, and the newest route, saved before
   the flight, started elsewhere as the flight started: it isn't loaded,
-  also once the aircraft has flown to its start since; save the route
-  again in SkyDemon, even unchanged, to load it, see
+  also once the aircraft has flown to its start since. A
+  [turnaround](cockpit-setup.md#a-turnaround) there, on blocks with every
+  engine stopped, loads it as at a flight's start, and so does a save of
+  the route in SkyDemon, even unchanged, see
   [A flight without a route](efb.md#a-flight-without-a-route).
 
 - `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg` (EFB)

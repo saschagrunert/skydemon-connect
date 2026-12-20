@@ -91,3 +91,27 @@
   function dropMessages() {
     waitingMessages.length = 0;
   }
+
+  /**
+   * Drops text, as given to message, should it still wait to be shown:
+   * e.g. what to do, once done, see saveAgainText.
+   * @param {string} text
+   */
+  function dropMessage(text) {
+    const at = waitingMessages.findIndex(
+      (w) => w.text === "SkyDemonConnect: " + text,
+    );
+    if (at >= 0) {
+      waitingMessages.splice(at, 1);
+    }
+  }
+
+  /**
+   * What the MFD says to do with a route named name, saved before the
+   * flight and not loaded, see SkyDemonConnectRoutePlugin.offer: save
+   * it again.
+   * @param {string} name
+   */
+  function saveAgainText(name) {
+    return "Save " + name + " again in SkyDemon to load it";
+  }

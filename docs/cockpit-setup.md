@@ -974,13 +974,15 @@ that starts within 1 NM of where the aircraft first took off since the
 flight began, its last turnaround, or its last takeoff after two minutes
 or more on blocks with the engine running, e.g. a circuit, also one
 loaded or sent in flight, or a return to the departure, whether or not
-it was set up there:
-`Cockpit not set up: it starts where the aircraft took off`. Nor for
-the route the avionics took last, sent or loaded, that starts within
-5 NM of there, as a large airport's runway may lie farther than 1 NM
-from where SkyDemon has the aerodrome. Only a tap on **Send again** or
-**Send to avionics** in the EFB app sets it up, so nothing does where a
-route plugin loads the routes, see [Anew with a tap](#anew-with-a-tap).
+it was set up there, e.g.
+`Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit`,
+without the sentence about the tap where a route plugin loads the
+routes. Nor for the route the avionics took last, sent or loaded, that
+starts within 5 NM of there, as a large airport's runway may lie
+farther than 1 NM from where SkyDemon has the aerodrome. Only a tap on
+**Send again** or **Send to avionics** in the EFB app sets it up, so
+nothing does where a route plugin loads the routes, see
+[Anew with a tap](#anew-with-a-tap).
 The next route from an airfield a few NM away, sent or loaded after the
 landing, sets up as any other, and so does the next route of a plan
 with several landings, handed out after the one flown, also from the
@@ -994,7 +996,7 @@ still sets up in each turnaround, also back at the departure, see
 
 A route that comes as the aircraft taxies in, or stands with an engine
 running, waits until then, e.g.
-`Cockpit not set up: after the landing, until on blocks with the engine stopped`.
+`Cockpit not set up: waiting until the aircraft is on blocks with the engine stopped`.
 It is given up should the aircraft fly first, e.g. a stop and go with
 the engine running, to set up at the next turnaround at its start.
 
@@ -1003,7 +1005,7 @@ an electric one or a glider, stands on blocks for a turnaround only once
 it stood still for 30 seconds with its parking brake set, or for 5
 minutes without, as a Velis parked without it, not at a stop on the way,
 e.g. at a holding point:
-`Cockpit not set up: after the landing, until on blocks for 30 s with the parking brake set, or for 5 min`.
+`Cockpit not set up: waiting until the aircraft is on blocks for 30 s with the parking brake set, or for 5 min`.
 
 <details>
 <summary>A touch and go, an engine restart, and the fuel and payload</summary>

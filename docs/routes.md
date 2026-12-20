@@ -179,8 +179,9 @@ says so once, e.g.
 `SkyDemonConnect: No route for this flight: EDDP-EDAC starts 42 NM away`,
 and the EFB app how far, as the aircraft moves. Started in the air, the
 MFD says once that it was saved before the flight and how far away its
-start is, e.g.
-`SkyDemonConnect: EDDP-EDAC saved before flight, 42 NM away: save again`,
+start is, then what to do, e.g.
+`SkyDemonConnect: EDDP-EDAC not loaded: saved before flight, 42 NM away`
+and `SkyDemonConnect: Save EDDP-EDAC again in SkyDemon to load it`,
 and the EFB app `Not sent: it starts 42 NM away`. Either way, save it again in
 SkyDemon, even unchanged, and it is offered as one saved during the
 flight. Should the aircraft get to its start on the ground before it has

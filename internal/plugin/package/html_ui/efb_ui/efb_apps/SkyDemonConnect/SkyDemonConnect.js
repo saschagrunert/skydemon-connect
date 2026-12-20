@@ -560,6 +560,11 @@
   const SENDING_TEXT = "Sending to the avionics…";
   // What the page says of a route not sent, where nothing else is said.
   const NOT_SENT_TEXT = "Not sent to the avionics yet";
+  // How the pilot has the cockpit set up for a route the set-up leaves
+  // alone, as it starts where the flight just flown began, see
+  // CockpitSetup.heldUp: a tap on Send, which the state says after why.
+  const SET_UP_FLOWN_TEXT =
+    ". Tap Send to avionics or Send again to set up the cockpit";
   // What the page says of a route saved during the flight, offered.
   const OFFERED_TEXT =
     "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
@@ -4977,7 +4982,7 @@
         this.legFrom = blocks.takeoffs.slice(from, from + 1);
       }
       if (!g.turned) {
-        return "after the landing, until " + this.turnText;
+        return "waiting until the aircraft is " + this.turnText;
       }
       if (this.turnedAt !== g.landing) {
         this.turnedAt = g.landing;
@@ -5838,13 +5843,16 @@
       // flown began, see flewFrom, but with a tap, or the airport alone,
       // which sets up in each turnaround, also back at the departure.
       const untilTurnaround = typeof flew === "string" ? flew : "";
+      // Not with the set-up off, which whyNot says, as a tap sets
+      // nothing up then.
       const flownFrom =
+        this.on &&
         this.landing > 0 &&
         !w.tapped &&
         !w.renew &&
         !airportOnly(w.route) &&
         this.flewFrom(w.route)
-          ? "it starts where the aircraft took off"
+          ? w.route.name + " starts near where the aircraft took off"
           : "";
       if (keep) {
         const not =
@@ -5867,7 +5875,13 @@
       if (!why) {
         return false;
       }
-      this.state = "Cockpit not set up: " + why + this.armedLine(w);
+      // A route from where the flight flown began is left alone on
+      // purpose: said so, and, in the EFB app, that a tap sets it up all
+      // the same, see SET_UP_FLOWN_TEXT.
+      this.state =
+        (why === flownFrom
+          ? "Cockpit left as it is: " + why + SET_UP_FLOWN_TEXT
+          : "Cockpit not set up: " + why) + this.armedLine(w);
       this.done = false;
       // Tried again with each poll, see tick, should the reason go,
       // e.g. the switch turned on, the aircraft settled at the start
@@ -6437,7 +6451,8 @@
     /**
      * Why the cockpit isn't set up for route now, as attempt and recheck
      * tell it, "" where it is: not while the set-up is off, which off
-     * says, nor away from the route's start, nor while the aircraft
+     * says, nor away from the route's start, nor at it on the ground at
+     * TAXI_KT or more, e.g. on the takeoff run, nor while the aircraft
      * taxies, faster than TAXI_OUT_KT.
      * @param {ServerRoute} route
      * @param {string} off
@@ -6447,7 +6462,9 @@
         return off;
       }
       if (!atStart(route)) {
-        return "not at the route's start";
+        return nearStart(route) && onGround()
+          ? "the aircraft is rolling"
+          : "not at the route's start";
       }
       return groundSpeedKt() > TAXI_OUT_KT ? "taxiing" : "";
     }
@@ -16368,7 +16385,7 @@
           ": " +
           s.state
             .split("\n")[0]
-            .replace(/^Cockpit not set up: /, "")
+            .replace(/^Cockpit not set up: |^Cockpit left as it is: /, "")
             .replace(/^Cockpit set-up /, "it ")
         );
       }
@@ -17192,9 +17209,11 @@
         this.canSend.set(false);
         this.sent.set(false);
         // No route for this flight, see countRoute: said, as the MFD
-        // says it; at its start, that the aircraft has flown since, e.g.
-        // landed there, as without a route plugin, not that it starts
-        // 0.0 NM away: before the aircraft has flown, it counts there.
+        // says it; at its start, that the flight began elsewhere, as the
+        // aircraft flew there since, not that it starts 0.0 NM away:
+        // before the aircraft has flown, it counts there. With a route
+        // plugin there is no Send to avionics: a turnaround there, see
+        // decide, or a save in SkyDemon, see countRoute, has it count.
         // None at all: why, as without a route plugin.
         this.status.set(
           !route
@@ -17203,7 +17222,7 @@
               ? !this.elsewhereFrom && nearStart(route)
                 ? "No route for this flight: your newest, " +
                   this.nameOf(route) +
-                  ", starts here, but you have flown since"
+                  ", starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it"
                 : noRouteText(route, this.nameOf(route), this.elsewhereFrom)
               : "The " + avionics + " loads SkyDemon's routes in this aircraft",
         );
@@ -17412,7 +17431,9 @@
         this.say(
           this.savedSinceLift(route)
             ? OFFERED_TEXT
-            : "Not sent: it counts for this flight, from where you took off. Tap Send to avionics to replace the flight plan",
+            : "Not sent yet: " +
+                this.nameOf(route) +
+                " starts near where the aircraft took off. Tap Send to avionics to load it",
         );
         this.notifyOffer(route);
       }

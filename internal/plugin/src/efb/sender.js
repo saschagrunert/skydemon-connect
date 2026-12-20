@@ -970,7 +970,7 @@
           ": " +
           s.state
             .split("\n")[0]
-            .replace(/^Cockpit not set up: /, "")
+            .replace(/^Cockpit not set up: |^Cockpit left as it is: /, "")
             .replace(/^Cockpit set-up /, "it ")
         );
       }

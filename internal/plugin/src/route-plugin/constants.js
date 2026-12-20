@@ -41,6 +41,11 @@
   const MESSAGE_MS = 12000;
   const MESSAGE_HOLD_MS = 6000;
   const MAX_WAITING_MESSAGES = 3;
+  // Where a route plugin loads the routes, nothing sets up a route the
+  // cockpit set-up leaves alone as it starts where the flight just flown
+  // began, see CockpitSetup.heldUp: the EFB app shows no Send button
+  // then, so the set-up's state says only why.
+  const SET_UP_FLOWN_TEXT = "";
   // The key of the G1000's message dialog in its view service, both
   // versions'. Should it have no onClose (both have one), it is taken as
   // closed after DIALOG_MS.

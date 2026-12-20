@@ -117,6 +117,11 @@
   const SENDING_TEXT = "Sending to the avionics…";
   // What the page says of a route not sent, where nothing else is said.
   const NOT_SENT_TEXT = "Not sent to the avionics yet";
+  // How the pilot has the cockpit set up for a route the set-up leaves
+  // alone, as it starts where the flight just flown began, see
+  // CockpitSetup.heldUp: a tap on Send, which the state says after why.
+  const SET_UP_FLOWN_TEXT =
+    ". Tap Send to avionics or Send again to set up the cockpit";
   // What the page says of a route saved during the flight, offered.
   const OFFERED_TEXT =
     "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";

@@ -1127,7 +1127,7 @@ test("Sender: the cockpit set-up's state on the page and to SkyDemonConnect, its
   assert.match(url, /&flight=1&nonce=/);
 });
 
-test("Sender: the cockpit set-up waits while off, away from the start or taxiing, not once flown", async () => {
+test("Sender: the cockpit set-up waits while off, away from the start, rolling or taxiing, not once flown", async () => {
   // Off as the route comes: set up as the switch is turned on with a
   // tap, at once, or as SkyDemonConnect tells it, with the next poll.
   const off = {
@@ -1187,6 +1187,25 @@ test("Sender: the cockpit set-up waits while off, away from the start or taxiing
   await poll(w.s);
   assert.deepEqual(w.keys, [3500]);
 
+  // At the start on the ground at 30 kt or more, e.g. on the takeoff
+  // run: said so, not that it is away from the start.
+  const run = { route: LEVEL_ROUTE };
+  const r = coldSender(run);
+  await poll(r.s);
+  r.values["GROUND VELOCITY"] = 50;
+  r.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(r.s);
+  assert.equal(r.s.setup.why, "the aircraft is rolling");
+  assert.equal(
+    r.s.setupState.get(),
+    "Cockpit not set up: the aircraft is rolling" + ARMED,
+  );
+  assert.ok(
+    r.logged.log.includes(
+      "[SkyDemonConnect] cockpit not set up: the aircraft is rolling",
+    ),
+  );
+
   const gone = { route: LEVEL_ROUTE };
   const flown = coldSender(gone);
   await poll(flown.s);
@@ -1217,6 +1236,13 @@ test("Sender: why the cockpit set-up didn't load the fuel and payload, on their 
   assert.equal(
     why(),
     "Not loaded by the cockpit set-up: it waits for the avionics' power",
+  );
+  // Left alone, back where the flight flown began: why, and the tap.
+  s.setup.state =
+    "Cockpit left as it is: Aa - Bb starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit";
+  assert.equal(
+    why(),
+    "Not loaded by the cockpit set-up: Aa - Bb starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit",
   );
   s.setup.state = "";
   // Sent with a tap, which sets up too: nothing more to say.
