@@ -7978,8 +7978,13 @@ test("cockpit set-up: what it does while it waits goes to SkyDemonConnect, for i
     g.p.pollUrl(),
     new RegExp("&setupState=" + escapeRe(queryEncoded(g.p.setup.state)) + "$"),
   );
+  // Beside what one before did, e.g. the airport's alone.
+  g.p.setupDone = "Cockpit set: QNH 1013";
+  assert.ok(
+    g.p.pollUrl().endsWith("&setupState=" + queryEncoded(g.p.setup.state)),
+  );
   // Once done, what it did instead.
-  g.p.setupDone = "Cockpit set: HDG 090";
+  g.p.setup.done = true;
   assert.doesNotMatch(g.p.pollUrl(), /setupState/);
 });
 
@@ -9284,6 +9289,40 @@ test("cockpit set-up: the MFD's line fits, shortened from the last part", () => 
   assert.equal(
     setupSummary(radios.concat([["FUEL/PAYLOAD", ""]]), []),
     "Cockpit set: ALT 5500, HDG/CRS 075, COM, NAV, LOAD",
+  );
+  // The transponder is named only where all the others fit in full.
+  const coded = (parts, code) => parts.concat([["XPDR", code]]);
+  assert.equal(
+    setupSummary(coded(radios.slice(0, 2), "7000"), []),
+    "Cockpit set: ALT 5500, HDG/CRS 075, XPDR 7000",
+  );
+  assert.equal(
+    setupSummary(coded(radios.slice(0, 3), "7000"), []),
+    "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, XPDR",
+  );
+  const full = [["ALT", "5500"]].concat([
+    ["HDG/CRS", "075"],
+    ["COM", "GND/ATIS"],
+    ["NAV", "INN"],
+  ]);
+  for (const [parts, failed] of [
+    [coded(full, "7000"), []],
+    [full, ["XPDR"]],
+    [coded(full, "7000").concat([["FUEL/PAYLOAD", ""]]), []],
+  ]) {
+    const line = setupSummary(parts, failed);
+    assert.ok(line.length <= 58);
+    assert.equal(
+      line,
+      setupSummary(
+        parts.filter(([name]) => name !== "XPDR"),
+        [],
+      ),
+    );
+  }
+  assert.equal(
+    setupSummary([["COM", "GND/ATIS"]], ["XPDR"]),
+    "Cockpit set: COM GND/ATIS; not taken: XPDR",
   );
   // What wasn't taken, also alone.
   assert.equal(
@@ -16402,7 +16441,7 @@ test("no route for the flight: the newest, saved before it and starting elsewher
     "COM1 standby Ground 121.900: EDAA's, of the sim's airport data",
     "COM1 receive on",
     "COM2 receive on",
-    "Autopilot altitude, heading bug, courses, NAV and ADF not set, fuel and payload not loaded: no route",
+    "Autopilot altitude, heading bug, courses, NAV, ADF and transponder not set, fuel and payload not loaded: no route",
     "QNH not set: no altimeter in the sim",
   ]);
   assert.ok(shown.has("SkyDemonConnect: Cockpit set: COM DEL/ATIS"));

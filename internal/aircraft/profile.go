@@ -34,6 +34,10 @@ type Profile struct {
 	CruiseLevelFt, CeilingFt int
 	// cruiseAltKnown: the level is the sim's design cruise altitude.
 	cruiseAltKnown bool
+	// measured are the levels of the cruise profile measured in flights,
+	// from the lowest up, see SetMeasured: none for the sim's design
+	// cruise.
+	measured []Level
 	// Equipment is SimBrief's, nil without.
 	Equipment *Equipment
 }
@@ -110,8 +114,10 @@ const (
 	// minCeilingFt is the lowest service ceiling written: the design
 	// cruise altitude is often below the ceiling.
 	minCeilingFt = 10000
-	// cruiseName names the one cruise profile.
-	cruiseName = "MSFS estimate"
+	// cruiseName names the one cruise profile, measuredName one of levels
+	// measured, see SetMeasured.
+	cruiseName   = "MSFS estimate"
+	measuredName = "MSFS measured"
 	// levelStepFt is what the cruise profile's level is rounded to.
 	levelStepFt = 100
 	// minCruiseFt: a design cruise altitude below is taken as none.
@@ -316,6 +322,14 @@ func (p *Profile) attrs() [][2]string {
 func (p *Profile) writeProfiles(b *bytes.Buffer) {
 	climbBurn := six(p.CruiseBurnL * climbBurnFactor)
 
+	name, levels := measuredName, p.measured
+	if len(levels) == 0 {
+		name = cruiseName
+		levels = []Level{{
+			AltFt: float64(p.CruiseLevelFt), Kt: p.CruiseKt, GPH: p.CruiseBurnL / litresPerGal,
+		}}
+	}
+
 	b.WriteString("  <ClimbProfile")
 	attr(b, "FpmSL", six(climbFpm))
 	attr(b, "FpmSC", six(climbFpmCeiling))
@@ -327,16 +341,22 @@ func (p *Profile) writeProfiles(b *bytes.Buffer) {
 	attr(b, "IndicatedAirspeed", six(p.CruiseKt))
 	attr(b, "FuelBurn", six(p.CruiseBurnL))
 	b.WriteString(" />" + crlf + "  <CruiseProfiles>" + crlf + "    <CruiseProfile")
-	attr(b, "Name", cruiseName)
+	attr(b, "Name", name)
 	attr(b, "AirspeedType", "True")
 	attr(b, "FuelBurn", six(p.CruiseBurnL))
 	attr(b, "IndicatedAirspeed", six(p.CruiseKt))
 	attr(b, "Airspeed", six(p.CruiseKt))
-	b.WriteString(">" + crlf + "      <Entry")
-	attr(b, "Level", strconv.Itoa(p.CruiseLevelFt))
-	attr(b, "Airspeed", six(p.CruiseKt))
-	attr(b, "FuelBurn", six(p.CruiseBurnL))
-	b.WriteString(" />" + crlf + "    </CruiseProfile>" + crlf + "  </CruiseProfiles>" + crlf)
+	b.WriteString(">" + crlf)
+
+	for _, l := range levels {
+		b.WriteString("      <Entry")
+		attr(b, "Level", strconv.Itoa(int(l.AltFt)))
+		attr(b, "Airspeed", six(l.Kt))
+		attr(b, "FuelBurn", six(l.GPH*litresPerGal))
+		b.WriteString(" />" + crlf)
+	}
+
+	b.WriteString("    </CruiseProfile>" + crlf + "  </CruiseProfiles>" + crlf)
 }
 
 // writeLoadingPoints writes the tanks, full of usable fuel, and the

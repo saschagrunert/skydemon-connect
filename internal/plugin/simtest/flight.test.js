@@ -5,6 +5,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { plain } = require("../jstest/load.js");
 const { session } = require("./world.js");
 const { EDAA, EDBB, EDCC, route } = require("./places.js");
 
@@ -37,9 +38,18 @@ test("with a G1000, the route loads by itself at its start, and the airport sets
     efb.setup.told(/^The G1000: Cockpit set 00:00Z: ALT 3000, HDG\/CRS 078/);
     assert.equal(efb.canSend(), false);
 
+    const full = world.sim.fuel();
     await pilot.depart(EDBB);
+    assert.equal(efb.flown(), null);
     await pilot.arrive(EDBB);
     await pilot.shutDown();
+
+    // The flight is summed up, as one of the route: with nothing planned,
+    // as the route has no aircraft.
+    const flown = efb.flown();
+    assert.deepEqual(plain(flown.planned), { sec: null, fuel: null });
+    const used = full - world.sim.fuel();
+    assert.ok(Math.abs(flown.fuelGal - used) < 0.02, flown.fuelGal);
 
     // At EDBB the route just flown is no route for the next flight. Both
     // say so, and the airport sets up alone, as the route starts

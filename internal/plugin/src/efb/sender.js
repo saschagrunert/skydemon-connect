@@ -111,6 +111,8 @@
       // its answers say it wants them, see pollOnce, and keeps the
       // nearest for the Flight page, see tick.
       this.weather = new SimWeather(() => this.facLoader);
+      // flightFis is the FIS where the aircraft flies, for the page Flight.
+      this.flightFis = new FlightFis();
       // connectVersion is SkyDemonConnect's version, as its answer read
       // last tells it, for the page, "" for none, also once it is down.
       this.connectVersion = sdk.Subject.create("");
@@ -126,6 +128,10 @@
       /** @type {Subject<Live | null>} */
       this.live = sdk.Subject.create(null);
       this.times = sdk.Subject.create(this.tracker.times);
+      // measured sums up the flight after its landing, and flown is that,
+      // null before.
+      this.measured = new Measured(this.tracker.read);
+      this.flown = this.measured.flown;
       this.tracking = false;
       this.timesShown = "";
       // route is the newest route, lastId the one last sent or offered.
@@ -156,6 +162,10 @@
       // didn't take some of it, see showSetup. setupSwitch is the page's
       // switch, which SkyDemonConnect keeps, see CockpitSwitch.
       this.setup = new CockpitSetup(() => this.facLoader);
+      // tuner tunes a frequency tapped on the page, and says how it went
+      // in tuned.
+      this.tuner = new Tuner(this.setup);
+      this.tuned = this.tuner.tuned;
       // Why a tap on Send didn't set up anew, once its set-up waited.
       this.setup.onNotAnew = (why) => this.sayNotAnew(why);
       // Load, or a load again, running: a set-up waits for it.
@@ -518,10 +528,16 @@
           }
           // The nearest METAR for the Flight page, of those kept, looked
           // up again every minute meanwhile: none before the engines run,
-          // as the live log.
+          // as the live log. And the FIS where the aircraft flies.
           if (t.live) {
             this.weather.gather(this.flight);
             t.live.metar = this.weather.nearest(planePosition());
+            t.live.fis = this.flightFis.here(
+              planePosition(),
+              SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
+              !onGround(),
+              this.flight,
+            );
           }
           this.live.set(t.live);
           // A copy when they changed, so that a change is one.
@@ -533,6 +549,7 @@
           this.checkTaxi();
           this.dropLoadSaid();
           this.nameLanding();
+          this.measured.tick(this.tracker, d);
         }
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));
@@ -1549,16 +1566,18 @@
     /**
      * Shows the steps a cockpit set-up waits for, see SetupSteps, from the
      * flight's start until it set up, and again while it waits for power
-     * to do so anew, or to load the fuel and payload left out, see
-     * CockpitSetup.pending: none with its switch off, once the
-     * aircraft has flown, before the turnaround after a landing, or while
-     * SkyDemonConnect doesn't answer, nor, at its start, for a route that
-     * waits for a tap on Send to avionics, or for the avionics, which ask
-     * the pilot first or can't take it, see pilotAsked: nothing is set up
-     * for it before. Nor while a route plugin that set up for a route
-     * before has yet to tell that it loaded the newest, see setupOther.
+     * to do so anew, or for a route after the airport alone, or to load
+     * the fuel and payload left out, see CockpitSetup.pending: none with its
+     * switch off, once the aircraft has flown, before the turnaround after a
+     * landing, or while SkyDemonConnect doesn't answer, nor, at its start,
+     * for a route that waits for a tap on Send to avionics, or for the
+     * avionics, which ask the pilot first or can't take it, see pilotAsked:
+     * nothing is set up for it before. Nor while a route plugin that set up
+     * for a route before has yet to tell that it loaded the newest, see
+     * setupOther.
      */
     showSteps() {
+      const was = this.steps.get();
       /** @type {StepsShown | null} */
       let steps = null;
       if (this.away) {
@@ -1599,12 +1618,37 @@
             atStart: at,
             moving: groundSpeedKt() > TAXI_OUT_KT,
             noLoads: route ? this.noLoads(route) : "",
+            code: setupVar("xpdr"),
+            // Not by the set-up that sets it just now.
+            coded:
+              was && state.includes(SETUP_RUNS_TEXT)
+                ? was.coded
+                : this.transponderDone(),
           });
         }
       }
-      if (JSON.stringify(steps) !== JSON.stringify(this.steps.get())) {
+      if (JSON.stringify(steps) !== JSON.stringify(was)) {
         this.steps.set(steps);
       }
+    }
+
+    /**
+     * Whether a set-up of this flight no longer sets the transponder, see
+     * CockpitSetup.transponderDone, which a route plugin's tells by the
+     * lines of what it did.
+     */
+    transponderDone() {
+      return (
+        this.setup.transponderDone() ||
+        (this.setupByPlugin &&
+          this.setUpSaid() !== "" &&
+          this.setupLines
+            .get()
+            .concat(this.setupEarlier)
+            .some((l) =>
+              /^Transponder (?:\d{4}(?! stays)|.* only once)/.test(l),
+            ))
+      );
     }
 
     /**

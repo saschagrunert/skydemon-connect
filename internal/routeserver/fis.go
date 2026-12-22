@@ -17,7 +17,9 @@ import (
 // FISPath is where the plugins' cockpit set-up asks, with a GET, for the
 // FIS of an airport whose own data in the sim has none, see Config.FIS:
 // by its position, LatParam and LonParam, in degrees, north and east
-// positive, and its code, ICAOParam, if any, e.g. EDMK. The answer is
+// positive, and its code, ICAOParam, if any, e.g. EDMK; and where the EFB
+// app asks for that of the aircraft in flight, see Config.FISAloft, by
+// its position and altitude, AltParam, feet above the sea. The answer is
 // FISAnswer's JSON. Only a request of the sim's origin is answered, as
 // the plugins' are, else 403: a web page could have openAIP asked with
 // the pilot's key, also by one without an origin, e.g. an image's; one
@@ -28,17 +30,23 @@ const (
 	LatParam  = "lat"
 	LonParam  = "lon"
 	ICAOParam = "icao"
+	AltParam  = "alt"
 )
 
 // FISAnswer is the answer to a GET of FISPath: the FIS's frequency, MHz,
 // e.g. 126.95, its name, e.g. "MUENCHEN INFORMATION", "" for none, and
 // the name of the airspace it is of, Sector, e.g. "FIS MUENCHEN",
-// openAIP's; or without one, MHz 0, and why not, Reason, for the log.
+// openAIP's; of an aircraft in flight, EdgeNM and LimitFt, how far the
+// nearest edge of a sector is, and up or down the nearest limit of one,
+// where another FIS may begin; or without one, MHz 0, and why not,
+// Reason, for the log.
 type FISAnswer struct {
-	MHz    float64 `json:"mhz,omitempty"`
-	Name   string  `json:"name,omitempty"`
-	Sector string  `json:"sector,omitempty"`
-	Reason string  `json:"reason,omitempty"`
+	MHz     float64 `json:"mhz,omitempty"`
+	Name    string  `json:"name,omitempty"`
+	Sector  string  `json:"sector,omitempty"`
+	EdgeNM  float64 `json:"edgeNm,omitempty"`
+	LimitFt float64 `json:"limitFt,omitempty"`
+	Reason  string  `json:"reason,omitempty"`
 }
 
 const (
@@ -57,7 +65,8 @@ const (
 // send the GET, and the app's FIS logs what it finds as that changes, so
 // each other place could fill the log. A cockpit set-up asks a few times
 // a flight, for its departure and its arrival, and again as each save in
-// SkyDemon sets it up again; the plugins take a 429 for no FIS.
+// SkyDemon sets it up again, and the EFB app in flight 30 times an hour
+// at most; the plugins take a 429 for no FIS.
 const (
 	fisPerHour      = 60
 	fisAgainPerHour = 300
@@ -91,7 +100,7 @@ func (s *Server) serveFIS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lat, lon, icao, ok := fisPlace(r.URL.Query())
+	place, ok := fisPlace(r.URL.Query())
 	if !ok {
 		http.Error(w, "no position", http.StatusBadRequest)
 
@@ -100,10 +109,8 @@ func (s *Server) serveFIS(w http.ResponseWriter, r *http.Request) {
 
 	answer := FISAnswer{Reason: noFIS}
 
-	if s.cfg.FIS != nil {
-		var ok bool
-
-		answer, ok = s.askFIS(w, r, fisKey{lat, lon, icao})
+	if s.cfg.FIS != nil && (!place.aloft || s.cfg.FISAloft != nil) {
+		answer, ok = s.askFIS(w, r, place)
 		if !ok {
 			return
 		}
@@ -136,9 +143,14 @@ func (s *Server) askFIS(w http.ResponseWriter, r *http.Request, place fisKey) (F
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), fisWait)
-	got, err := s.cfg.FIS(s.appContext(r), ctx, place.lat, place.lon, place.icao)
+	defer cancel()
 
-	cancel()
+	var got FISAnswer
+	if place.aloft {
+		got, err = s.cfg.FISAloft(s.appContext(r), ctx, place.lat, place.lon, place.altFt)
+	} else {
+		got, err = s.cfg.FIS(s.appContext(r), ctx, place.lat, place.lon, place.icao)
+	}
 
 	if err != nil {
 		got = FISAnswer{Reason: prose.OneLine(err.Error(), maxReason)}
@@ -150,10 +162,12 @@ func (s *Server) askFIS(w http.ResponseWriter, r *http.Request, place fisKey) (F
 }
 
 // fisKey is a place Config's FIS is asked for: its position and ICAO
-// code, as a GET of FISPath gives them.
+// code, or, aloft, the altitude there, as a GET of FISPath gives them.
 type fisKey struct {
 	lat, lon float64
 	icao     string
+	aloft    bool
+	altFt    float64
 }
 
 // fisFoundFor is how long a FIS found is answered again without asking:
@@ -231,22 +245,34 @@ func (s *Server) appContext(r *http.Request) context.Context {
 	return context.WithoutCancel(r.Context())
 }
 
-// fisPlace is the position and the ICAO code of query, a GET's of
-// FISPath, "" for none or one that isn't, and whether it has a position:
-// not NaN, nor 0°/0°, as the sim gives none.
-func fisPlace(query url.Values) (float64, float64, string, bool) {
+// fisPlace is the place of query, a GET's of FISPath, see fisKey, without
+// a code that isn't one, and whether it is one: its position not NaN, nor
+// 0°/0°, as the sim gives none, and its altitude, if given, a number.
+func fisPlace(query url.Values) (fisKey, bool) {
 	lat, latErr := strconv.ParseFloat(query.Get(LatParam), 64)
 	lon, lonErr := strconv.ParseFloat(query.Get(LonParam), 64)
 
 	if latErr != nil || lonErr != nil || !position.ValidLatLon(lat, lon) ||
 		position.NullIsland(lat, lon) {
-		return 0, 0, "", false
+		return fisKey{}, false
 	}
 
-	icao := query.Get(ICAOParam)
-	if !position.IsIdent(icao) {
-		icao = ""
+	place := fisKey{lat: lat, lon: lon}
+
+	if query.Has(AltParam) {
+		alt, err := strconv.ParseFloat(query.Get(AltParam), 64)
+		if err != nil || !position.Finite(alt) {
+			return fisKey{}, false
+		}
+
+		place.aloft, place.altFt = true, alt
+
+		return place, true
 	}
 
-	return lat, lon, icao, true
+	if icao := query.Get(ICAOParam); position.IsIdent(icao) {
+		place.icao = icao
+	}
+
+	return place, true
 }

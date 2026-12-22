@@ -16,6 +16,7 @@ and each section names the code that holds it in a comment.
   [the TDS GTNXi's files](#the-tds-gtnxis-files)
 - EFB page: [the page](#the-efb-apps-page),
   [the pilot log](#the-pilot-log), [block times](#the-block-times),
+  [flight summed up](#the-flight-summed-up),
   [fuel and payload](#fuel-and-payload), [before takeoff](#before-takeoff),
   [Create SkyDemon aircraft](#create-skydemon-aircraft)
 - Cockpit set-up: [when](#when-the-cockpit-is-set-up),
@@ -23,6 +24,7 @@ and each section names the code that holds it in a comment.
   [fuel totalizer](#the-fuel-totalizer), [COM](#com-radios),
   [NAV, ADF, heading](#nav-adf-heading-and-course),
   [altimeter](#the-altimeter), [autopilot](#the-autopilots-altitude),
+  [transponder](#the-transponder),
   [arrival presets](#arrival-presets)
 - SimBrief and plans: [import](#simbriefs-import),
   [files](#simbriefs-files), [Plan in SimBrief](#plan-in-simbrief),
@@ -41,83 +43,67 @@ and each section names the code that holds it in a comment.
 
 ## Thresholds
 
-The values the rules go by, one row each, with what it decides and the
-constant that holds it. The JavaScript files are in `internal/plugin/src`,
-the Go files in `internal` but for those of `cmd/skydemon-connect`.
+The values most rules go by, with what each decides; the others are in
+the rules.
 
-| Value                            | Decides                                                                                                                                                                 | In the code                                                                                                                                                                                                                                                      |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1 NM                           | any other point is the sim's                                                                                                                                            | `FIX_MATCH_M` (`shared/constants.js`), `FixMatchM` (`simfixes/namer.go`)                                                                                                                                                                                         |
-| 0.25 NM                          | a radio aid is the sim's or openAIP's                                                                                                                                   | `NAVAID_MATCH_M` (`shared/constants.js`), `NavaidMatchM` (`simfixes/namer.go`), `radioAidM` (`openaip/names.go`)                                                                                                                                                 |
-| 0.5 NM                           | the pilot log passes a point                                                                                                                                            | `PASS_NM` (`efb/constants.js`)                                                                                                                                                                                                                                   |
-| 1 NM                             | an aerodrome is the sim's or openAIP's; a route from where the flight began; a circuit; SimBrief's alternate; the departure looked for again; the pilot log's later leg | `AERODROME_MATCH_M`, `TOOK_OFF_M` (`shared/constants.js`), `SAME_LEG_NM` (`efb/constants.js`), `AerodromeMatchM` (`position/airport.go`), `aerodromeM` (`openaip/names.go`), `alternateEndsM` (`simbrief/record.go`)                                             |
-| 2 NM                             | the pilot log: off the leg, near a point, the GPS's waypoint ahead                                                                                                      | `NEAR_NM` (`efb/constants.js`)                                                                                                                                                                                                                                   |
-| 3 NM                             | the pilot log: on along a leg                                                                                                                                           | `AWAY_NM` (`efb/constants.js`)                                                                                                                                                                                                                                   |
-| 5 NM                             | at the route's start; which route counts; moved; the airport without a route; the route the avionics took last; the pilot log; a SimBrief plan's departure              | `NEAR_START_M` (`shared/constants.js`), `OFF_ROUTE_NM` (`efb/constants.js`), `NearStartNM` (`routeserver/choose.go`)                                                                                                                                             |
-| 30 NM                            | the arrival presets; the nearest METAR; traffic                                                                                                                         | `ARRIVAL_PRESET_NM` (`shared/constants.js`), `NEAREST_METAR_M` (`efb/constants.js`), `trafficRadiusM` (`simconnect/traffic.go`)                                                                                                                                  |
-| 50 NM                            | the METARs near the aircraft                                                                                                                                            | `WEATHER_NEAR_M` (`efb/constants.js`)                                                                                                                                                                                                                            |
-| 10 m                             | a VOR before an NDB, a waypoint before both                                                                                                                             | `FIX_TIE_M` (`shared/constants.js`), `FixTieM` (`simfixes/namer.go`)                                                                                                                                                                                             |
-| 25 m                             | a point is your user waypoint                                                                                                                                           | `matchM` (`userwaypoints/userwaypoints.go`)                                                                                                                                                                                                                      |
-| 50 m, 150 m                      | a town's seat beside the nearest place; farther                                                                                                                         | `coincideM`, `seatSlackM` (`places/places.go`)                                                                                                                                                                                                                   |
-| 100 m, 300 m                     | openAIP's reporting point: of no known type; of one                                                                                                                     | `unknownM`, `reportingM` (`openaip/names.go`)                                                                                                                                                                                                                    |
-| 500 m                            | an aerodrome beside an airport of another code                                                                                                                          | `HELIPAD_M` (`shared/constants.js`), `HelipadM` (`position/airport.go`)                                                                                                                                                                                          |
-| 1 km, 3 km                       | a town is GeoNames' place; of both countries                                                                                                                            | `townM`, `borderM` (`geonames/namer.go`)                                                                                                                                                                                                                         |
-| 5 km                             | the log's nearest points of a point without a name                                                                                                                      | `NearM` (`route/route.go`)                                                                                                                                                                                                                                       |
-| 30 km, 300 km                    | a point's countries for openAIP                                                                                                                                         | `nearM`, `farM` (`openaip/countries.go`)                                                                                                                                                                                                                         |
-| 50 km                            | a town's country                                                                                                                                                        | `maxSearchM` (`places/places.go`)                                                                                                                                                                                                                                |
-| 50 ft above the ground           | takeoffs and landings, also slower                                                                                                                                      | `TAKEOFF_AGL_FT` (`shared/constants.js`)                                                                                                                                                                                                                         |
-| 100 ft, 1000 ft                  | the circuit and the autopilot's altitude; a FIS sector's lower limit above the airport                                                                                  | `ROUND_FT`, `CIRCUIT_FT` (`route-plugin/constants.js`), `AP_STEP_FT` (`shared/constants.js`), `maxLowerAGLFt` (`openaip/fis.go`)                                                                                                                                 |
-| 3000 ft                          | a FIS sector's lower limit above the sea                                                                                                                                | `maxLowerMSLFt` (`openaip/fis.go`)                                                                                                                                                                                                                               |
-| 5°                               | the steepest descent                                                                                                                                                    | `MAX_DESCENT_DEG` (`route-plugin/constants.js`)                                                                                                                                                                                                                  |
-| 60°, 90°                         | the pilot log: a leg tracked along; the GPS's waypoint ahead                                                                                                            | `LEG_TRACK_DEG`, `AHEAD_DEG` (`efb/constants.js`)                                                                                                                                                                                                                |
-| 1 kt for 5 s                     | on blocks                                                                                                                                                               | `STANDING_KT`, `STAND_S` (`shared/constants.js`)                                                                                                                                                                                                                 |
-| 3 kt                             | moving off                                                                                                                                                              | `MOVING_KT` (`shared/constants.js`)                                                                                                                                                                                                                              |
-| 5 kt                             | taxiing out                                                                                                                                                             | `TAXI_OUT_KT` (`shared/constants.js`)                                                                                                                                                                                                                            |
-| 30 kt                            | taxiing; flown; a takeoff                                                                                                                                               | `TAXI_KT`, `TAKEOFF_KT` (`shared/constants.js`), `TaxiKnots` (`position/position.go`)                                                                                                                                                                            |
-| 2 % per 1000 ft                  | an indicated airspeed made true                                                                                                                                         | `TAS_PER_FOOT` (`efb/constants.js`)                                                                                                                                                                                                                              |
-| 2 s                              | the cockpit set-up reads back                                                                                                                                           | `AP_VERIFY_MS` (`shared/constants.js`)                                                                                                                                                                                                                           |
-| 3 s                              | a start waits for a copy ending                                                                                                                                         | `startWait` (`cmd/skydemon-connect/app.go`)                                                                                                                                                                                                                      |
-| 5 s                              | a second tap; a country's FIS sectors                                                                                                                                   | `CREATE_AGAIN_MS` (`efb/constants.js`), `OpenEvery` (`routeserver/formopen`), `fisWait` (`routeserver/fis.go`)                                                                                                                                                   |
-| 6 s, 12 s                        | an MFD text shows at least; at most                                                                                                                                     | `MESSAGE_HOLD_MS`, `MESSAGE_MS` (`route-plugin/constants.js`)                                                                                                                                                                                                    |
-| 8 s                              | the set-up waits for openAIP's FIS                                                                                                                                      | `FIS_MS` (`shared/constants.js`)                                                                                                                                                                                                                                 |
-| 10 s                             | the set-up reads again; the sim's search for a point                                                                                                                    | `SETUP_RECHECK_MS`, `SEARCH_MS` (`shared/constants.js`)                                                                                                                                                                                                          |
-| 20 s                             | the next route of several                                                                                                                                               | `stopFor` (`routeserver/choose.go`)                                                                                                                                                                                                                              |
-| 23 s                             | a copy MSFS starts waits for one ending                                                                                                                                 | `instanceWait` (`cmd/skydemon-connect/app.go`)                                                                                                                                                                                                                   |
-| 30 s                             | a turnaround without engines, brake set; a start waits for a copy asked to quit; a route kept while the newest can't be read                                            | `PARKED_S` (`shared/constants.js`), `takeOverWait` (`cmd/skydemon-connect/app.go`), `heldFor` (`routeserver/source.go`)                                                                                                                                          |
-| 1 min                            | the radios read again; a load fails; names wait for MSFS; the nearest METAR, and METARs where none went, looked up; a copy MSFS started checks for updates              | `SETUP_LATE_RECHECK_MS` (`shared/constants.js`), `LOAD_MS` (`route-plugin/constants.js`), `maxNamesWait` (`gtn/waypoints.go`), `listWait` (`simfixes/namer.go`), `NEAREST_METAR_MS`, `WEATHER_RETRY_MS` (`efb/constants.js`), `LaterCheck` (`update/updater.go`) |
-| every minute                     | a question that can't be shown, asked again                                                                                                                             | `ASK_RETRY_MS` (`route-plugin/constants.js`)                                                                                                                                                                                                                     |
-| 2 min                            | a hot turnaround; a route dated ahead; the EFB app's SimBrief question, a form opening                                                                                  | `TURNAROUND_S` (`shared/constants.js`), `aheadTolerance` (`routeserver/ahead.go`), `AnswerWait` (`routeserver/import.go`), `OpeningFor` (`routeserver/formopen`)                                                                                                 |
-| 5 min                            | a turnaround without engines or brake; METARs looked up; VATSIM's off-block time rounded                                                                                | `STILL_S` (`shared/constants.js`), `WEATHER_MS` (`efb/constants.js`), `roundTo` (`forms/vatsim.go`)                                                                                                                                                              |
-| 15 min                           | VATSIM's off-block time ahead at least                                                                                                                                  | `leadTime` (`forms/vatsim.go`)                                                                                                                                                                                                                                   |
-| 30 min                           | the nearest METAR kept                                                                                                                                                  | `NEAREST_KEEP_MS` (`efb/constants.js`)                                                                                                                                                                                                                           |
-| 1 hour                           | openAIP after it refused the key                                                                                                                                        | `authBackoff` (`openaip/api.go`)                                                                                                                                                                                                                                 |
-| 2 h                              | a station's METAR kept; a SimBrief plan past its off-block time                                                                                                         | `metarKeep` (`feed/weather.go`), `departedFor` (`simbriefimport/text.go`)                                                                                                                                                                                        |
-| 6 h                              | the update checks                                                                                                                                                       | `Every` (`update/updater.go`)                                                                                                                                                                                                                                    |
-| 12 h, 36 h                       | a SimBrief plan's age; planned ahead                                                                                                                                    | `staleAfter`, `maxPlannedAhead` (`simbriefimport/text.go`)                                                                                                                                                                                                       |
-| 24 h                             | the notices kept; VATSIM's off-block time ahead at most                                                                                                                 | `keptFor` (`notice/notice.go`), `plannedWithin` (`forms/vatsim.go`)                                                                                                                                                                                              |
-| 28 days, 90 days                 | openAIP's and GeoNames' files fetched again; deleted                                                                                                                    | `freshFor`, `keepFor` (`openaip/cache.go`, `geonames/cache.go`)                                                                                                                                                                                                  |
-| 10 V for 5 s                     | the avionics have power                                                                                                                                                 | `AP_POWER_V`, `SETUP_POWER_MS` (`shared/constants.js`)                                                                                                                                                                                                           |
-| 900 to 1100 hPa                  | the QNH set                                                                                                                                                             | `QNH_MIN_HPA`, `QNH_MAX_HPA` (`shared/constants.js`)                                                                                                                                                                                                             |
-| 0.2 gal                          | a change that sets the fuel totalizer                                                                                                                                   | `FUEL_TOLERANCE_GAL` (`shared/constants.js`)                                                                                                                                                                                                                     |
-| 3 gal a minute                   | fuel burnt with the engines off                                                                                                                                         | `LOADS_BURN_GAL_MIN` (`shared/constants.js`)                                                                                                                                                                                                                     |
-| 6.7 lb a gallon                  | the G3000's fuel on board                                                                                                                                               | `G3000_LBS_PER_GALLON` (`route-plugin/constants.js`)                                                                                                                                                                                                             |
-| 2 %                              | the aircraft differ; before takeoff                                                                                                                                     | `CHECK_TOLERANCE` (`shared/constants.js`)                                                                                                                                                                                                                        |
-| 50 kg                            | SimBrief's empty weight holds the crew                                                                                                                                  | `crewSlackKg` (`simbrief/loads.go`)                                                                                                                                                                                                                              |
-| 7,000 kg, 136,000 kg             | VATSIM's wake category                                                                                                                                                  | `lightMaxKg`, `heavyMinKg` (`forms/vatsim.go`)                                                                                                                                                                                                                   |
-| 15,500 lb, 75,000 lb, 300,000 lb | a target's kind over GDL90                                                                                                                                              | `smallFromLb`, `largeFromLb`, `heavyAboveLb` (`simconnect/traffic.go`)                                                                                                                                                                                           |
-| 2 points                         | the sim's searches failed                                                                                                                                               | `MAX_TIMEOUTS` (`shared/constants.js`)                                                                                                                                                                                                                           |
-| 3 starts                         | a new version crashing                                                                                                                                                  | `maxStarts` (`update/journal.go`)                                                                                                                                                                                                                                |
-| 10 countries                     | a route's names                                                                                                                                                         | `MaxCountries` (`route/countries.go`)                                                                                                                                                                                                                            |
-| 10, 50, 30                       | METARs: stations near; airports searched; looked up                                                                                                                     | `WEATHER_NEAR`, `WEATHER_SEARCH`, `WEATHER_LOOKUPS` (`efb/constants.js`)                                                                                                                                                                                         |
-| 20                               | SimBrief's files and airframes kept                                                                                                                                     | `maxRecorded` (`simbrief/record.go`), `maxAirframes` (`simbriefimport/airframes.go`)                                                                                                                                                                             |
-| 30 METARs                        | kept                                                                                                                                                                    | `fisb.MaxMETARs`                                                                                                                                                                                                                                                 |
-| 50                               | the traffic sent; routes read for the cruise profile                                                                                                                    | `maxTraffic` (`feed/traffic.go`), `maxCruiseRoutes` (`simbrief/cruise.go`)                                                                                                                                                                                       |
-| 99                               | copies of a SimBrief route; MSFS flight plans                                                                                                                           | `maxKept` (`simbrief/record.go`), `maxCopies` (`fileio/copies.go`)                                                                                                                                                                                               |
-| 5, 7, 8, 20, 40 characters       | an ident; a VATSIM callsign; a traffic label; a station's name; a name                                                                                                  | `maxIdent`, `MaxName` (`ident/ident.go`), `maxCallsign` (`forms/vatsim.go`, `simconnect/traffic.go`), `STATION_NAME_MAX` (`shared/names.js`)                                                                                                                     |
-| 4 KB                             | the notices kept; the SimBrief user's, key's and switch's files                                                                                                         | `MaxAppFile` (`userfolders/userfolders.go`)                                                                                                                                                                                                                      |
-| 64 KB                            | the settings file                                                                                                                                                       | `maxSettingsFile` (`cmd/skydemon-connect/paths.go`)                                                                                                                                                                                                              |
-| 32 MiB                           | the log                                                                                                                                                                 | `maxLog` (`logfile/logfile.go`)                                                                                                                                                                                                                                  |
-| 16 files of 8 MiB                | the user waypoint files                                                                                                                                                 | `maxFiles` (`userwaypoints/namer.go`), `maxFile` (`userwaypoints/userwaypoints.go`)                                                                                                                                                                              |
+| Value                            | Decides                                                                                                                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1 NM                           | any other point is the sim's                                                                                                                                            |
+| 0.25 NM                          | a radio aid is the sim's or openAIP's                                                                                                                                   |
+| 0.5 NM                           | the pilot log passes a point                                                                                                                                            |
+| 1 NM                             | an aerodrome is the sim's or openAIP's; a route from where the flight began; a circuit; SimBrief's alternate; the departure looked for again; the pilot log's later leg |
+| 2 NM                             | the pilot log: off the leg, near a point, the GPS's waypoint ahead                                                                                                      |
+| 3 NM                             | the pilot log: on along a leg                                                                                                                                           |
+| 5 NM                             | at the route's start; which route counts; moved; the airport without a route; the route the avionics took last; the pilot log; a SimBrief plan's departure              |
+| 30 NM                            | the arrival presets; the nearest METAR; traffic                                                                                                                         |
+| 50 NM                            | the METARs near the aircraft                                                                                                                                            |
+| 25 m                             | a point is your user waypoint                                                                                                                                           |
+| 5 km                             | the log's nearest points of a point without a name                                                                                                                      |
+| 50 ft above the ground           | takeoffs and landings, also slower                                                                                                                                      |
+| 100 ft, 250 ft, 1000 ft          | the circuit and the autopilot's altitude; a FIS sector's lower limit above the airport; the FIS in flight; a cruise measured, level (100 ft), apart (250 ft)            |
+| 3000 ft                          | a FIS sector's lower limit above the sea                                                                                                                                |
+| 5°                               | the steepest descent                                                                                                                                                    |
+| 60°, 90°                         | the pilot log: a leg tracked along; the GPS's waypoint ahead                                                                                                            |
+| 1 kt for 5 s                     | on blocks                                                                                                                                                               |
+| 3 kt                             | moving off                                                                                                                                                              |
+| 5 kt                             | taxiing out                                                                                                                                                             |
+| 30 kt                            | taxiing; flown; a takeoff                                                                                                                                               |
+| 2 % per 1000 ft                  | an indicated airspeed made true                                                                                                                                         |
+| 2 s                              | the cockpit set-up reads back; a tapped frequency too                                                                                                                   |
+| 5 s                              | a second tap; a country's FIS sectors                                                                                                                                   |
+| 6 s, 12 s                        | an MFD text shows at least; at most                                                                                                                                     |
+| 8 s                              | the set-up waits for openAIP's FIS                                                                                                                                      |
+| 10 s                             | the set-up reads again; the sim's search for a point; a tapped frequency's result shows                                                                                 |
+| 20 s                             | the next route of several                                                                                                                                               |
+| 30 s                             | a turnaround without engines, brake set; a start waits for a copy asked to quit; a route kept while the newest can't be read                                            |
+| 1 min                            | the radios read again; a load fails; names wait for MSFS; the nearest METAR, and METARs where none went, looked up; a copy MSFS started checks for updates              |
+| every minute                     | a question that can't be shown, asked again                                                                                                                             |
+| 2 min                            | a hot turnaround; a route dated ahead; the EFB app's SimBrief question, a form opening; the FIS in flight                                                               |
+| 5 min                            | a turnaround without engines or brake; METARs looked up; VATSIM's off-block time rounded; a cruise measured                                                             |
+| 15 min                           | VATSIM's off-block time ahead at least                                                                                                                                  |
+| 30 min                           | the nearest METAR kept                                                                                                                                                  |
+| 1 hour                           | openAIP after it refused the key                                                                                                                                        |
+| 2 h                              | a station's METAR kept; a SimBrief plan past its off-block time                                                                                                         |
+| 6 h                              | the update checks                                                                                                                                                       |
+| 12 h, 36 h                       | a SimBrief plan's age; planned ahead                                                                                                                                    |
+| 24 h                             | the notices kept; VATSIM's off-block time ahead at most                                                                                                                 |
+| 28 days, 90 days                 | openAIP's and GeoNames' files fetched again; deleted                                                                                                                    |
+| 10 V for 5 s                     | the avionics have power                                                                                                                                                 |
+| 900 to 1100 hPa                  | the QNH set                                                                                                                                                             |
+| 0.2 gal, 1 gal                   | a change that sets the fuel totalizer, fuel added; fuel taken out                                                                                                       |
+| 3 gal a minute                   | fuel burnt with the engines off                                                                                                                                         |
+| 6.7 lb a gallon                  | the G3000's fuel on board                                                                                                                                               |
+| 2 %                              | the aircraft differ; before takeoff                                                                                                                                     |
+| 3 %, 10 %                        | a steady cruise: true airspeed; fuel flow                                                                                                                               |
+| 50 kg                            | SimBrief's empty weight holds the crew                                                                                                                                  |
+| 7,000 kg, 136,000 kg             | VATSIM's wake category                                                                                                                                                  |
+| 15,500 lb, 75,000 lb, 300,000 lb | a target's kind over GDL90                                                                                                                                              |
+| 2 points                         | the sim's searches failed                                                                                                                                               |
+| 10 countries                     | a route's names                                                                                                                                                         |
+| 50                               | the traffic sent; routes read for the cruise profile; the aircraft whose cruise is kept                                                                                 |
+| 99                               | copies of a SimBrief route; MSFS flight plans                                                                                                                           |
+| 5, 7, 8, 20, 40 characters       | an ident; a VATSIM callsign; a traffic label; a station's name; a name                                                                                                  |
+| 4 KB                             | the notices kept; the SimBrief user's, key's and switch's files                                                                                                         |
 
 ## Words used on this page
 
@@ -498,9 +484,9 @@ Guide: [The EFB app](efb.md).
    alone where it waits to set up an airport. For a route at its start
    not while the avionics ask whether to load it; for one from elsewhere
    the airport's stay, the question on the Route card alone. They show
-   again while a set-up tapped after another, or the fuel and payload
-   left for the turnaround, wait for power. The battery is on from 10 V
-   on its main bus, the avionics as in
+   again while a set-up after another, e.g. with a tap, or the fuel and
+   payload left for the turnaround, wait for power. The battery is on
+   from 10 V on its main bus, the avionics as in
    [When the cockpit is set up](#when-the-cockpit-is-set-up). After 30
    seconds at either, the page says that the aircraft may tell no power.
 3. Each of SkyDemonConnect's notices is shown once, also should the app
@@ -508,7 +494,8 @@ Guide: [The EFB app](efb.md).
 
 ## The pilot log
 
-<!-- efb/html.js, route.js, tracker.js, weather.js, constants.js -->
+<!-- efb/html.js, route.js, tuning.js, tracker.js, weather.js,
+constants.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
 
@@ -521,7 +508,11 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    [Radio](#com-radios) where it has no CTAF or Unicom of its own, else
    its CTAF, Unicom or Multicom, as `AFIS` or `RADIO` where its name says
    so; then its ATIS and elevation. A frequency listed twice shows by its
-   [8.33 kHz channel](#com-radios).
+   [8.33 kHz channel](#com-radios). Tapped, one of a COM radio goes on
+   COM1's standby, a VOR's on NAV1's, read back after 2 seconds. Also
+   flip-flopped, only a set-up anew or the
+   [arrival presets](#arrival-presets) set over it: not its reads again,
+   another route, nor a route's after the airport's alone.
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
    with the unusable fuel in it, as in the fuel on board in flight.
 
@@ -559,7 +550,32 @@ Guide: [The block times](efb.md#the-block-times).
    of times.
 3. When you set the sim's clock, the block times and the times you
    passed the points move with it, so the flight and block time stay
-   right.
+   right, as do the fuel used and the cruise measured.
+
+## The flight summed up
+
+<!-- efb/measured.js; aircraft/measured.go -->
+
+Guide: [The flight summed up](efb.md#the-flight-summed-up).
+
+1. It comes 5 s after the last touchdown, once below 30 kt, not at a
+   touch and go, and goes as the [block times](#the-block-times) start
+   anew.
+2. The plan is the pilot log's total, with the taxi fuel where off
+   blocks was seen, of the route taken off with, also once another came
+   in the air; only if flown from start to destination, not with another
+   takeoff in the same flight, before it or after it, also of a touch
+   and go.
+3. The fuel used is from the engine start, after a hot turnaround from
+   moving off, to the engine stop; none where fuel was added or taken out
+   between.
+4. The cruise's fuel is what the tanks lost, or none is measured where
+   that is over twice or under half the engines' fuel flow. An
+   altitude's longest stretch counts.
+5. After the landing it is kept by the aircraft's name in the sim, 8
+   altitudes at most, newer, then longer ones first, in
+   `%LOCALAPPDATA%\SkyDemonConnect\measured.json`: delete it to forget
+   them.
 
 ## Fuel and payload
 
@@ -661,6 +677,8 @@ Guide: [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft).
    Only where the plan's aircraft is the sim's, of the same ICAO type and
    registration whatever its dashes, its equipment goes in: items 10a and
    10b, the PBN codes and the Mode S address.
+3. Its cruise profile is the [cruise measured](#the-flight-summed-up),
+   `MSFS measured`, else the sim's design cruise, `MSFS estimate`.
 
 ## When the cockpit is set up
 
@@ -702,7 +720,8 @@ What stays yours:
 
 6. Each value is set over what the aircraft held, also over what you
    or the booting avionics set before the set-up, which can't be told
-   apart; but see rule 12 of [Fuel and payload](#fuel-and-payload).
+   apart; but see [The transponder](#the-transponder) and rule 12 of
+   [Fuel and payload](#fuel-and-payload).
 7. After it nothing is set again in the flight, also when the route is
    loaded or sent again or one from elsewhere comes, but by rules 8 to
    24 and the [arrival presets](#arrival-presets).
@@ -721,8 +740,10 @@ Read back and read again:
     as it has it; at another value, it was changed meanwhile.
 11. 10 seconds after the last read back, each value is read again; one
     no longer as set, not taken or changed meanwhile is set again, once,
-    where rule 2 still lets it, and read again 10 seconds later, see
-    [the log](#the-log-line-by-line).
+    where rule 2 still lets it, but not over a code
+    [The transponder](#the-transponder) leaves, nor over a frequency
+    tapped, see [The pilot log](#the-pilot-log), and read again 10
+    seconds later, see [the log](#the-log-line-by-line).
 12. About 60 seconds after the read back, each radio's frequency is read
     once more, as a GTN 650 may finish booting only then: one back at
     the aircraft's own, also where you put it back, is set again as in
@@ -795,9 +816,10 @@ route-plugin/message.js -->
 
 Guide: [What it sets](cockpit-setup.md#what-it-sets).
 
-1. The MFD's line shortens its parts to fit, then leaves the last out
-   as `…`, so that what wasn't taken is named; the EFB app shows each
-   value of its own set-up, a route plugin's as the MFD, with the
+1. The MFD's line names the transponder, also one not taken, only where
+   all else fits in full, shortens its parts to fit, then leaves the
+   last out as `…`, but names what else wasn't taken; the EFB app shows
+   each value of its own set-up, a route plugin's as the MFD, with the
    time, and below a tap, e.g.
    `COM1 Delivery 121.855: EDDP's, of the sim's airport data`.
 2. What the EFB app set up stays shown until another route comes or the
@@ -974,6 +996,23 @@ CockpitSetup.altInitialized; shared/constants.js AP_ALT_EVENT -->
    no capture. Where it holds the altitude already, e.g. of a flight
    before, the route plugin sends 100 ft above first. Still not
    initialised, it is not taken, `(no altitude selected on the avionics)`.
+
+## The transponder
+
+<!-- shared/setup-steps.js transponderSteps; shared/constants.js
+VFR_CODES, FREE_CODES -->
+
+1. Of a VFR route, the code goes to the VFR one by the departure's ICAO
+   code, else MSFS's region: 1200 for K and C, 7000 for E and L;
+   elsewhere `Transponder not set: no VFR code known for FACT`. Its mode
+   stays.
+2. Only over 1200, 7000, 2000, 2200 or 0000: any other
+   `stays, not set to 7000: ATC may have assigned it`, also one dialled
+   in within the next 10 seconds.
+3. Once a flight, before its first landing, not as the route changes,
+   and anew after a [move](#words-used-on-this-page). In a turnaround or
+   with a later tap:
+   `Transponder not set: it is set only once, before the first takeoff`.
 
 ## Arrival presets
 
@@ -1254,7 +1293,7 @@ Guide: [Names from openAIP](names.md#names-from-openaip).
 
 ## openAIP's FIS of an airport
 
-<!-- openaip/fis.go, sector.go; routeserver/fis.go;
+<!-- openaip/fis.go, sector.go; routeserver/fis.go; efb/fis.js;
 shared/constants.js FIS_MS -->
 
 Guide: [The FIS of an airport](names.md#the-fis-of-an-airport),
@@ -1276,6 +1315,9 @@ its log lines in [the log, line by line](#the-log-line-by-line).
    time.
 5. Without a key, with SkyDemon routes off, without an answer or with no
    sector over the airport, there is none.
+6. In flight the EFB app asks for that of the sectors at the aircraft's
+   altitude, in the same order: again 10 NM on, 1000 ft up or down, or as
+   far as the nearest edge or limit of one was, every 2 minutes at most.
 
 ## The sim's names
 
@@ -1475,13 +1517,11 @@ Weather:
     loaded yet.
 11. SkyDemonConnect keeps each station's latest 2 hours, of that flight
     and SimConnect session, 30 at most, the oldest going first.
-12. Each goes as a FIS-B text report.
-13. Each goes from a ground station at its airport, where the EFB app
-    found it in MSFS, else from one station for the flight, where the
-    aircraft was as the first such went; one whose METARs are dropped,
-    all as a new flight begins, SkyDemon shows as out of reach.
-14. The log says which go from where as that changes, and how the
-    lookups went, see [the log, line by line](#the-log-line-by-line).
+12. Each goes as a FIS-B text report, from a ground station at its
+    airport, where the EFB app found it in MSFS, else from one station
+    for the flight, where the aircraft was as the first such went; one
+    whose METARs are dropped, all as a new flight begins, SkyDemon shows
+    as out of reach. The log says which go from where as that changes.
 
 ## The settings file
 
@@ -1583,7 +1623,7 @@ The cockpit set-up:
 7. `route: FIS of EDMK (47.8190, 10.3510) from openAIP (www.openaip.net): MUENCHEN INFORMATION 126.950, of its FIS sector "FIS MUENCHEN", GND to FL 100`,
    or `route: FIS of EDMK (…) from openAIP: none, …` and why, e.g.
    `openAIP's FIS sectors of DE aren't fetched yet`, which come for the
-   next time.
+   next time; in flight `FIS of the aircraft in flight`.
 
 The EFB app's requests:
 
@@ -1629,8 +1669,7 @@ SimBrief:
 14. As SkyDemonConnect starts, each source says whether it is on, or why
     not, e.g. `route: town names from GeoNames off` without
     `places.bin.gz`.
-15. Each point named is logged with how far it was from SkyDemon's point,
-    e.g.
+15. Each point named, with how far it was from SkyDemon's, e.g.
     `route: point 8 (ReportingPoint) is the sim's waypoint "UMVEG" (LO), 12 m away`;
     one that sends only a DME's signal as `the sim's DME "RDG"`, which the
     cockpit set-up likely doesn't tune.

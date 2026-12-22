@@ -141,6 +141,8 @@
       unit: "millibars",
       tolerance: QNH_TOLERANCE_HPA,
     },
+    // Its four digits as a number, e.g. 7000.
+    xpdr: { name: "TRANSPONDER CODE:1", unit: "number", tolerance: 0.5 },
   };
 
   // The other side of a radio of SETUP_VARS' key, its standby of an
@@ -156,6 +158,24 @@
     nav2: "nav2s",
     nav2s: "nav2",
     adfs: "ADF ACTIVE FREQUENCY:1",
+  };
+
+  // What the pilot tapped on the EFB app's page into a standby, by key, in
+  // MHz, each 0 without one since the last set-up began to set: last, and
+  // before it, active, on the radio's active as the last was tapped, as
+  // the pilot had flipped it there. The radio holds no other tapped since,
+  // however it is flipped. L:vars, which the avionics' route plugin reads
+  // too, whose set-up reads its radios again, see CockpitSetup.takeOwn.
+  /** @type {Record<string, { last: string, active: string }>} */
+  const TAPPED_VARS = {
+    com1s: {
+      last: "L:SKYDEMONCONNECT_TAPPED_COM1",
+      active: "L:SKYDEMONCONNECT_TAPPED_COM1_ACTIVE",
+    },
+    nav1s: {
+      last: "L:SKYDEMONCONNECT_TAPPED_NAV1",
+      active: "L:SKYDEMONCONNECT_TAPPED_NAV1_ACTIVE",
+    },
   };
 
   /**
@@ -275,6 +295,22 @@
   }
 
   /**
+   * Whether got, of the radio of SETUP_VARS' key, is one of taps, what the
+   * pilot tapped, also as the aircraft rounded it.
+   * @param {string} key
+   * @param {number | undefined} got
+   * @param {number[]} taps
+   */
+  function isTapped(key, got, taps) {
+    return (
+      got !== undefined &&
+      taps.some(
+        (v) => sameSetupVar(key, got, v) || roundedSetupVar(key, got, v),
+      )
+    );
+  }
+
+  /**
    * A value of SETUP_VARS' key as the page says it, e.g. "121.850", a
    * NAV radio's "115.00".
    */
@@ -292,6 +328,9 @@
     }
     if (unit === "bool") {
       return value ? "on" : "off";
+    }
+    if (key === "xpdr") {
+      return codeText(value);
     }
     return String(Math.round(value));
   }

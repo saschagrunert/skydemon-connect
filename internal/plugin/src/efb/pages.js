@@ -416,10 +416,22 @@
       (m) => ({ label: m[1], value: m[2], note: m[3] }),
     ],
     [
+      /^Transponder (\d{4})\b/,
+      (m) => ({ label: "Transponder", value: m[1], note: "VFR" }),
+    ],
+    [
       /^Fuel and payload, SkyDemon's: .*?\bfuel ([\d.,]+ [^;(]+?)(?: \(([^)]*)\))?(?:[;:,]|$)/,
       (m) => ({ label: "Fuel", value: m[1], note: m[2] }),
     ],
   ];
+
+  // The transponder's line where a code ATC may have assigned stays, see
+  // transponderSteps: its code, and why.
+  const CODE_STAYS = /^Transponder (\d{4}) stays, not set to \d+: (.*)$/;
+
+  // The transponder's line where the code was dialled in as the set-up set
+  // its own, see meanwhileLine: what became of it.
+  const CODE_CHANGED = /^Transponder \d{4}: (changed to \d{4} meanwhile)/;
 
   /**
    * The value l, a line of a cockpit set-up, tells, see SETUP_VALUES, null
@@ -515,6 +527,18 @@
         );
         continue;
       }
+      const code = CODE_STAYS.exec(l);
+      if (code) {
+        not.push(
+          "transponder, which stays at " + code[1] + " (" + code[2] + ")",
+        );
+        drop(l);
+        continue;
+      }
+      const changed = CODE_CHANGED.exec(l);
+      if (changed) {
+        not.push("transponder (" + changed[1] + ")");
+      }
       // One the pilot's or the aircraft's own since isn't as set: one set
       // again after it changed is, see RecheckPass.readSetAgain.
       if (
@@ -584,12 +608,15 @@
    * as the set-up works it out, see CockpitSetup.decide, by the sim's
    * facilities in w, its route airportRoute's for the airport alone:
    * figures, the altitude, heading and QNH of now, the frequencies the
-   * radios get, but on standby, and, with loads, the fuel and payload.
+   * radios get, but on standby, the transponder's code, unless coded, that
+   * it won't be set, see CockpitSetup.transponderDone, and, with loads, the
+   * fuel and payload; not, why the transponder won't be, in words.
    * @param {SetupFor} w
    * @param {boolean} loads
-   * @returns {Figure[]}
+   * @param {boolean} [coded]
+   * @returns {{ figures: Figure[], not: string[] }}
    */
-  function comingCells(w, loads) {
+  function comingCells(w, loads, coded = false) {
     const r = w.route;
     /** @type {SetupStep[]} */
     const steps = [];
@@ -603,8 +630,11 @@
     if (w.departure) {
       frequencySteps(w, steps, []);
     }
+    /** @type {string[]} */
+    const skipped = [];
     if (!alone) {
       navaidSteps(w, steps, []);
+      transponderSteps(w, steps, skipped, coded);
     }
     // The standbys, of which COM1's takes a lookup, and the courses, which
     // are the headings' or the ways to the VORs, once they are set.
@@ -622,7 +652,15 @@
     if (payload.length > 0) {
       figures.push({ label: "Payload", value: payloadText(payload) });
     }
-    return figures;
+    // Its region may be known only once the airport is looked up.
+    const not = skipped
+      .filter((l) => w.departure || !l.includes(" no VFR code known "))
+      .map((l) =>
+        l
+          .replace(CODE_STAYS, "Not the transponder, which stays at $1: $2")
+          .replace(/^Transponder not set: /, "Not the transponder: "),
+      );
+    return { figures, not };
   }
 
   /**
@@ -770,31 +808,55 @@
   }
 
   /**
-   * The destination of a route the aircraft landed at: its name, that in
-   * full, and the seconds the route takes in still air, null without.
-   * @typedef {{ name: string, full: string, sec: number | null }} LandedAt
+   * The destination of a route the aircraft landed at: its name, and that
+   * in full.
+   * @typedef {{ name: string, full: string }} LandedAt
    */
 
   /**
-   * What the page says once the aircraft landed, as HTML, "" before: where,
-   * at, null for elsewhere, and when, and how long it flew, with the time
-   * planned.
+   * Where and when the aircraft landed, at, null elsewhere than at the
+   * route's destination, and the flight summed up, see Measured, as the
+   * HTML of the page Flight's first card: how long it flew, by the block
+   * times t, the fuel used and the touchdown, beside what the route
+   * planned, each where known, and the cruise measured; "" until it is
+   * summed up, flown null, so that the page stays as it is at a touch and
+   * go.
    * @param {BlockTimes} t
    * @param {LandedAt | null} at
+   * @param {Flown | null} flown
    */
-  function landedHtml(t, at) {
-    if (t.landing === null) {
+  function landedHtml(t, at, flown) {
+    if (t.landing === null || !flown) {
       return "";
     }
     const place =
       at && at.full && !sameName(at.full, at.name) ? nameHtml(at.full) : "";
+    const planned = flown.planned || { sec: null, fuel: null };
     /** @type {Figure[]} */
     const figures = [];
     if (t.takeoff !== null) {
       figures.push({
         label: "Flight time",
         value: duration(secondsBetween(t.takeoff, t.landing)),
-        note: at && at.sec !== null ? "planned " + duration(at.sec) : "",
+        note: planned.sec !== null ? "planned " + duration(planned.sec) : "",
+      });
+    }
+    if (flown.fuelGal !== null) {
+      const route = flown.route || NO_ROUTE;
+      const unit = shownUnit(route);
+      figures.push({
+        label: "Fuel used",
+        value: fuelText(flown.fuelGal, unit, flown.lbsPerGallon, false),
+        note:
+          planned.fuel !== null
+            ? "planned " + plannedText(planned.fuel, route)
+            : gallonsNote(flown.fuelGal, unit, "").join(""),
+      });
+    }
+    if (flown.touchdownFpm !== null) {
+      figures.push({
+        label: "Touchdown",
+        value: thousands(Math.round(flown.touchdownFpm / 10) * 10) + " ft/min",
       });
     }
     return (
@@ -802,6 +864,68 @@
       '<div class="sdc-label">' +
       listHtml([zuluText(t.landing)].concat(place ? [place] : [])) +
       "</div>" +
-      figuresHtml(figures)
+      figuresHtml(figures) +
+      cruiseHtml(flown)
+    );
+  }
+
+  // The units fuel is shown in without a route.
+  const NO_ROUTE = /** @type {ServerRoute} */ ({ fuelUnit: "L" });
+
+  /**
+   * The cruise measured in the flight f, a value for each altitude, with
+   * SkyDemon's own figures there below, in the units its cruise profile
+   * has, as HTML: "" without any.
+   * @param {Flown} f
+   */
+  function cruiseHtml(f) {
+    if (f.levels.length === 0) {
+      return "";
+    }
+    const route = f.route || NO_ROUTE;
+    const perf = route.performance;
+    // SkyDemon's cruise profile has its speeds as indicated or as true.
+    const indicated = !!perf && !perf.trueAirspeed;
+    const speed = (kt) => Math.round(kt) + (indicated ? " KIAS" : " kt TAS");
+    const burn = (gph) =>
+      burnText(fuelIn(gph, route.fuelUnit, f.lbsPerGallon), route);
+    return (
+      '<div class="sdc-head">Cruise measured</div>' +
+      figuresHtml(
+        f.levels.map((l) => {
+          const cruise = cruiseAt(perf, l.altFt);
+          const said = [];
+          if (cruise && cruise.kt > 0) {
+            said.push(speed(cruise.kt));
+          }
+          if (cruise && cruise.burn > 0) {
+            said.push(burnText(cruise.burn, route));
+          }
+          const notes = [];
+          if (perf && said.length > 0) {
+            notes.push(
+              "SkyDemon's " +
+                (perf.cruise || "cruise") +
+                ": " +
+                said.join(", "),
+            );
+          }
+          if (
+            l.flowGph > 0 &&
+            Math.abs(l.gph - l.flowGph) > FLOW_OFF * l.flowGph
+          ) {
+            notes.push("by the tanks; the fuel flow says " + burn(l.flowGph));
+          }
+          return {
+            label:
+              "At " + thousands(l.altFt) + " ft, over " + l.minutes + " min",
+            value: speed(indicated ? l.kias : l.kt) + ", " + burn(l.gph),
+            note: listHtml(notes.map(escapeHtml)),
+          };
+        }),
+      ) +
+      '<div class="sdc-hint">For the weight, power and temperature flown. To' +
+      " plan with it, type it into the cruise profile of your SkyDemon" +
+      " aircraft.</div>"
     );
   }

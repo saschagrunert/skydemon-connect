@@ -228,6 +228,23 @@
   // the departure has no second ATIS, its active where it has none or
   // without a known departure airport, see frequencySteps.
   const GUARD_MHZ = 121.5;
+  // The code a VFR flight squawks without one from ATC, by the start of
+  // its departure's ICAO code, see transponderSteps: the USA's, Canada's
+  // and Europe's. The codes elsewhere aren't checked, so none is set.
+  /** @type {[string, number][]} */
+  const VFR_CODES = [
+    ["K", 1200],
+    ["C", 1200],
+    ["E", 7000],
+    ["L", 7000],
+  ];
+  // The codes that no ATC assigned, which the set-up sets its own over,
+  // never over another: the VFR ones, 2000, an IFR flight's without one,
+  // and 2200 and 0000, as an aircraft may start with.
+  const FREE_CODES = [1200, 7000, 2000, 2200, 0];
+  // The transponder's name on the MFD's line and in what wasn't taken, see
+  // setupSummary.
+  const XPDR_GROUP = "XPDR";
   // An altimeter read back this close to the QNH set, in hPa, took it:
   // half of 0.01 inHg, so that the avionics, in either unit, show it as
   // told, see qnhSteps.
@@ -6071,6 +6088,8 @@
       unit: "millibars",
       tolerance: QNH_TOLERANCE_HPA,
     },
+    // Its four digits as a number, e.g. 7000.
+    xpdr: { name: "TRANSPONDER CODE:1", unit: "number", tolerance: 0.5 },
   };
 
   // The other side of a radio of SETUP_VARS' key, its standby of an
@@ -6086,6 +6105,24 @@
     nav2: "nav2s",
     nav2s: "nav2",
     adfs: "ADF ACTIVE FREQUENCY:1",
+  };
+
+  // What the pilot tapped on the EFB app's page into a standby, by key, in
+  // MHz, each 0 without one since the last set-up began to set: last, and
+  // before it, active, on the radio's active as the last was tapped, as
+  // the pilot had flipped it there. The radio holds no other tapped since,
+  // however it is flipped. L:vars, which the avionics' route plugin reads
+  // too, whose set-up reads its radios again, see CockpitSetup.takeOwn.
+  /** @type {Record<string, { last: string, active: string }>} */
+  const TAPPED_VARS = {
+    com1s: {
+      last: "L:SKYDEMONCONNECT_TAPPED_COM1",
+      active: "L:SKYDEMONCONNECT_TAPPED_COM1_ACTIVE",
+    },
+    nav1s: {
+      last: "L:SKYDEMONCONNECT_TAPPED_NAV1",
+      active: "L:SKYDEMONCONNECT_TAPPED_NAV1_ACTIVE",
+    },
   };
 
   /**
@@ -6205,6 +6242,22 @@
   }
 
   /**
+   * Whether got, of the radio of SETUP_VARS' key, is one of taps, what the
+   * pilot tapped, also as the aircraft rounded it.
+   * @param {string} key
+   * @param {number | undefined} got
+   * @param {number[]} taps
+   */
+  function isTapped(key, got, taps) {
+    return (
+      got !== undefined &&
+      taps.some(
+        (v) => sameSetupVar(key, got, v) || roundedSetupVar(key, got, v),
+      )
+    );
+  }
+
+  /**
    * A value of SETUP_VARS' key as the page says it, e.g. "121.850", a
    * NAV radio's "115.00".
    */
@@ -6222,6 +6275,9 @@
     }
     if (unit === "bool") {
       return value ? "on" : "off";
+    }
+    if (key === "xpdr") {
+      return codeText(value);
     }
     return String(Math.round(value));
   }
@@ -6497,8 +6553,9 @@
    * CockpitSetup.again, side, what the other side of its radio held at
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
-   * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string } }} SetupStep
+   * again a fresh side's change by. over: whether it is set over a value,
+   * any without, e.g. not over a code ATC assigned, see transponderSteps.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string }, over?: (v: number) => boolean }} SetupStep
    */
 
   /**
@@ -6880,11 +6937,14 @@
       // set-up started over, see startOver; ownBack: the values it put back,
       // or held as one not taken at first, after it was set, by key, all
       // the flight's: the late read again tells the aircraft's own by
-      // them, see recheckPass.
+      // them, see recheckPass. tapped: the frequencies the pilot tapped
+      // since the last set-up began to set, by key, see takeOwn.
       /** @type {Map<string, number>} */
       this.ownHeld = new Map();
       /** @type {Map<string, number[]>} */
       this.ownBack = new Map();
+      /** @type {Map<string, number[]>} */
+      this.tapped = new Map();
       this.polls = 0;
       this.unpowered();
       /** @type {SetupFor | null} */
@@ -7625,11 +7685,13 @@
     }
 
     /**
-     * What it is yet to do though state tells what it set up, see done,
-     * "" for nothing: with a tap, that it waits for the avionics' power
-     * to start over, see waitAnew, or does; and that it loads the fuel
-     * and payload left out before the turnaround, see loadLate, there
-     * once the avionics have power. For the EFB app's page.
+     * What it is yet to do beside what a set-up did, "" for nothing: with
+     * a tap, that it waits for the avionics' power to start over, see
+     * waitAnew, or does; that one after it waits for their power, e.g. a
+     * route's after the airport's alone, see set, or runs; and that it
+     * loads the fuel and payload left out before the turnaround, see
+     * loadLate, there once the avionics have power. For the EFB app's
+     * page.
      */
     pending() {
       const waits = () =>
@@ -7639,7 +7701,10 @@
         return waits() + "to start over" + this.armedLine(w);
       }
       if (!this.done) {
-        return this.state.startsWith(SETUP_RUNS_TEXT) ? this.state : "";
+        return this.state.startsWith(SETUP_RUNS_TEXT) ||
+          this.state.startsWith(SETUP_WAITS_TEXT)
+          ? this.state
+          : "";
       }
       const l = this.lateLoads;
       if (
@@ -8221,6 +8286,10 @@
       // What the aircraft held right before: a value read back as it was
       // is not taken, see recheck too.
       const now = this.values();
+      // After the airport's alone, a tap since stays, see keepOwn.
+      if (!w.afterAirport) {
+        this.forgetTaps();
+      }
       const d = this.decide(w, found, now);
       const { steps, plan } = d;
 
@@ -8434,7 +8503,7 @@
       const alone = airportOnly(w.route);
       if (alone) {
         skipped.push(
-          "Autopilot altitude, heading bug, courses, NAV and ADF not set, fuel and payload not loaded: no route",
+          "Autopilot altitude, heading bug, courses, NAV, ADF and transponder not set, fuel and payload not loaded: no route",
         );
       } else {
         altitudeSteps(found, steps, skipped, () => this.altInitialized());
@@ -8446,6 +8515,7 @@
       comSteps(found, steps, skipped);
       if (!alone) {
         navaidSteps(found, steps, skipped);
+        transponderSteps(found, steps, skipped, this.transponderDone());
       }
       // What the pilot changed since the set-up of the airport alone.
       const own = w.afterAirport
@@ -8467,6 +8537,17 @@
         s.held = this.ownHeld.get(s.key);
       }
       return { w: found, now, alone, steps, skipped, own, plan };
+    }
+
+    /**
+     * Whether a set-up no longer sets the transponder: once in the flight,
+     * not in a turnaround, see transponderSteps.
+     */
+    transponderDone() {
+      return (
+        this.ownHeld.has("xpdr") ||
+        (this.landing > 0 && this.movedFor !== this.landing)
+      );
     }
 
     /**
@@ -8637,9 +8718,10 @@
      * a route saved again keeps it, see again, and so does one it didn't
      * take, which the aircraft may have changed itself. Not one that holds
      * what the route's sets already, nor one the airport's didn't set,
-     * which is the route's own. Returns their lines, e.g. "COM1 121.900
-     * stays, not set to 121.855: you changed it after the set-up", and
-     * their steps, as kept, see again, for applied.
+     * which is the route's own, but what the pilot tapped since, see
+     * holdsTap. Returns their lines, e.g. "COM1 121.900 stays, not set to
+     * 121.855: you changed it after the set-up", and their steps, as kept,
+     * see again, for applied.
      * @param {SetupStep[]} steps
      * @param {Record<string, number>} now
      * @returns {{ lines: string[], steps: SetupStep[] }}
@@ -8653,19 +8735,131 @@
       }
       for (const st of steps.slice()) {
         const was = a.steps.get(st.key);
+        const held = now[st.key];
+        const tapped = this.holdsTap(st.key, held);
         if (
-          !was ||
-          sameSetupVar(st.key, now[st.key], st.want) ||
-          (was.result !== "kept" &&
-            (stillSet(was, now[st.key]) || takenLine(was, now[st.key])))
+          sameSetupVar(st.key, held, st.want) ||
+          (!tapped &&
+            (!was ||
+              (was.result !== "kept" &&
+                (stillSet(was, held) || takenLine(was, held)))))
         ) {
           continue;
         }
         steps.splice(steps.indexOf(st), 1);
-        out.lines.push(staysLine(st, now[st.key], changedSince(was)));
-        out.steps.push(Object.assign({}, was, { result: "kept" }));
+        out.lines.push(
+          staysLine(st, held, changedSince(tapped ? undefined : was)),
+        );
+        out.steps.push(Object.assign({}, was || st, { result: "kept" }));
       }
       return out;
+    }
+
+    /**
+     * Takes want, tuned now into the radio of SETUP_VARS' key by a tap of
+     * the pilot's on the EFB app's page, see its Tuner, for the pilot's
+     * own, as a set again keeps it, see again: this set-up's, by a set
+     * again or a read again, leaves it for the flight. Not where the
+     * set-up set the same, or nothing there. A read again also leaves the
+     * radio flipped to it, see holdsTap, and so does a route plugin's,
+     * told by TAPPED_VARS, whose set-up clears them: what was tapped
+     * before it is no more the pilot's here either. Returns what takes all
+     * that back, for one the aircraft didn't take.
+     * @param {string} key
+     * @param {number} want
+     * @returns {() => void}
+     */
+    takeOwn(key, want) {
+      const { last } = TAPPED_VARS[key];
+      const told = Number(SimVar.GetSimVarValue(last, "number")) > 0;
+      const taps = (told && this.tapsOf(key)) || [];
+      taps.push(want);
+      this.tapped.set(key, taps);
+      this.tellTaps(key, taps);
+      const a = this.applied;
+      const was = a && a.steps.get(key);
+      let back = () => {};
+      if (
+        a &&
+        was &&
+        was.result !== "kept" &&
+        !sameSetupVar(key, want, was.want)
+      ) {
+        const kept = Object.assign({}, was, { result: "kept" });
+        a.steps.set(key, kept);
+        back = () => {
+          if (a.steps.get(key) === kept) {
+            a.steps.set(key, was);
+          }
+        };
+      }
+      return () => {
+        taps.splice(taps.indexOf(want), 1);
+        this.tellTaps(key, taps);
+        back();
+      };
+    }
+
+    /**
+     * Tells a route plugin which of taps, the ones of SETUP_VARS' key, the
+     * radio may hold now, see TAPPED_VARS.
+     * @param {string} key
+     * @param {number[]} taps
+     */
+    tellTaps(key, taps) {
+      const { last, active } = TAPPED_VARS[key];
+      const there = radioSide(key);
+      sendKey(last, "number", taps[taps.length - 1] || 0);
+      sendKey(active, "number", isTapped(key, there, taps) ? there : 0);
+    }
+
+    /** Forgets what the pilot tapped before a set-up, see takeOwn. */
+    forgetTaps() {
+      this.tapped = new Map();
+      for (const { last, active } of Object.values(TAPPED_VARS)) {
+        for (const name of [last, active]) {
+          if (Number(SimVar.GetSimVarValue(name, "number")) > 0) {
+            sendKey(name, "number", 0);
+          }
+        }
+      }
+    }
+
+    /**
+     * What the pilot tapped into the radio of SETUP_VARS' key since the
+     * last set-up began to set, see takeOwn: undefined for none. In the
+     * route plugin, those of TAPPED_VARS alone.
+     * @param {string} key
+     * @returns {number[] | undefined}
+     */
+    tapsOf(key) {
+      const own = this.tapped.get(key);
+      const vars = TAPPED_VARS[key];
+      if (own || !vars) {
+        return own;
+      }
+      const told = [vars.last, vars.active]
+        .map((name) => Number(SimVar.GetSimVarValue(name, "number")))
+        .filter((v) => v > 0);
+      return told.length > 0 ? told : undefined;
+    }
+
+    /**
+     * Whether the radio of SETUP_VARS' key, at got, holds what the pilot
+     * tapped into its standby, see takeOwn, also as the aircraft rounded
+     * it: there, or flipped to its active, whose both sides are the
+     * pilot's then.
+     * @param {string} key
+     * @param {number} got
+     */
+    holdsTap(key, got) {
+      const side = /** @type {Record<string, string>} */ (RADIO_SIDES)[key];
+      const own = this.tapsOf(key);
+      const taps = own || this.tapsOf(side) || [];
+      return (
+        isTapped(key, got, taps) ||
+        (!!own && isTapped(key, radioSide(key), taps))
+      );
     }
 
     /**
@@ -8779,8 +8973,12 @@
         this.ranRoute = w.route;
         const applied = this.applied;
         const now = this.values();
-        const { steps, kept } = decideAgain(found, applied, now, () =>
-          this.altInitialized(),
+        const { steps, kept } = decideAgain(
+          found,
+          applied,
+          now,
+          () => this.altInitialized(),
+          (key) => this.holdsTap(key, now[key]),
         );
         if (steps.length === 0 && kept.length === 0) {
           console.log(what + "nothing it set up changed");
@@ -9484,25 +9682,27 @@
    * What a set again, see CockpitSetup.again, decides from and decided:
    * applied, what the set-up, or a set again, last put in the aircraft;
    * had, its steps as before this set again, not of a side kept here; now,
-   * what the aircraft holds, by key; all, the steps of the route as it
-   * is now; rules, its rules changed, VFR or not; steps, those to set
-   * again; kept, the lines of what stays; said, what stays of the
+   * what the aircraft holds, by key; tapped, whether that is what the
+   * pilot tapped there, see CockpitSetup.holdsTap; all, the steps of the
+   * route as it is now; rules, its rules changed, VFR or not; steps, those
+   * to set again; kept, the lines of what stays; said, what stays of the
    * route's changes, by step key, see sayStays.
-   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
+   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
    */
 
   /**
    * Decides what a set again sets, and what stays, see SetAgain, for
    * found, the route as it is now with its departure, by applied, whose
    * rules are the route's from now on, and which keeps what stays as the
-   * pilot's, and now. See altitudeSet for initialized.
+   * pilot's, now and tapped. See altitudeSet for initialized.
    * @param {SetupFor} found
    * @param {SetupApplied} applied
    * @param {Record<string, number>} now
    * @param {() => boolean | null} initialized
+   * @param {(key: string) => boolean} tapped
    * @returns {SetAgain}
    */
-  function decideAgain(found, applied, now, initialized) {
+  function decideAgain(found, applied, now, initialized, tapped) {
     const all = stepsAgain(found, applied, initialized);
     // The COM frequencies changed in the sim's airport data, as the route
     // starts where the one set up did, see sameStart, at the same airport;
@@ -9516,6 +9716,7 @@
       applied,
       had: new Map(applied.steps),
       now,
+      tapped,
       all,
       rules,
       steps: [],
@@ -9643,11 +9844,12 @@
   /**
    * Why a value changed since was, the step that set it, stays, for
    * staysLine. One the aircraft never took may have been changed by it,
-   * e.g. a GTN still booting, not by the pilot: said neutrally.
-   * @param {SetupStep} was
+   * e.g. a GTN still booting, not by the pilot: said neutrally. Without
+   * was, one the pilot tapped, see CockpitSetup.holdsTap.
+   * @param {SetupStep} [was]
    */
   function changedSince(was) {
-    return was.result === "set"
+    return !was || was.result === "set"
       ? "you changed it after the set-up"
       : "changed after the set-up";
   }
@@ -9674,8 +9876,11 @@
       if (was.result === "kept" || sameSetupVar(st.key, st.want, was.want)) {
         continue;
       }
-      if (!stillSet(was, now[st.key]) && !heldAlready(a, st)) {
-        a.kept.push(staysLine(st, now[st.key], changedSince(was)));
+      const tapped = a.tapped(st.key);
+      if ((tapped || !stillSet(was, now[st.key])) && !heldAlready(a, st)) {
+        a.kept.push(
+          staysLine(st, now[st.key], changedSince(tapped ? undefined : was)),
+        );
         // The pilot's for the flight: neither a set again after this one
         // nor the set-up's read again sets it, see recheck.
         applied.steps.set(st.key, Object.assign({}, was, { result: "kept" }));
@@ -9805,7 +10010,9 @@
         continue;
       }
       if (
-        (held === undefined || !sameSetupVar(st.key, now[st.key], held)) &&
+        (a.tapped(st.key) ||
+          held === undefined ||
+          !sameSetupVar(st.key, now[st.key], held)) &&
         !heldAlready(a, st)
       ) {
         a.kept.push(staysLine(st, now[st.key], "changed after the set-up"));
@@ -9928,6 +10135,26 @@
     }
 
     /**
+     * Whether got, of s, stays: as s isn't set over it, see SetupStep's
+     * over, or as the pilot tapped it, see CockpitSetup.holdsTap: logged.
+     * @param {SetupStep} s
+     * @param {number} got
+     */
+    keeps(s, got) {
+      if ((!s.over || s.over(got)) && !this.setup.holdsTap(s.key, got)) {
+        return false;
+      }
+      console.log(
+        "[SkyDemonConnect] cockpit set-up: " +
+          s.label +
+          " changed to " +
+          stepText(s, got) +
+          " after it was set: left as it is",
+      );
+      return true;
+    }
+
+    /**
      * Whether s's radio holds what was set, but flipped: the other side
      * holds what s set, also as the aircraft rounded it, see stillSet, and
      * s what was there: where the set-up, or a set again since, set that
@@ -9995,7 +10222,7 @@
      */
     readSet(s, not) {
       const got = setupVar(s.key);
-      if (this.replaced(s) || stillSet(s, got)) {
+      if (this.replaced(s) || stillSet(s, got) || this.keeps(s, got)) {
         return false;
       }
       if (this.late && this.leftLate(s, got, not)) {
@@ -10087,6 +10314,9 @@
         this.say(s, taken, false);
         return false;
       }
+      if (this.keeps(s, got)) {
+        return false;
+      }
       console.log(
         "[SkyDemonConnect] cockpit set-up: " +
           s.label +
@@ -10118,6 +10348,9 @@
         s.got = got;
         const why = " (set again after it changed to " + back + ")";
         this.say(s, knobLine(s, now || s.line, why), false);
+        return;
+      }
+      if (this.keeps(s, got)) {
         return;
       }
       const between = leftBetween(s, got);
@@ -10162,6 +10395,9 @@
         s.got = got;
         const why = " (set again after the aircraft didn't take it at first)";
         this.say(s, knobLine(s, taken, why), false);
+        return;
+      }
+      if (this.keeps(s, got)) {
         return;
       }
       const between = leftBetween(s, got);
@@ -10316,9 +10552,7 @@
    * @param {{ lat: number, lon: number }} place
    */
   function inHgAt(code, fac, place) {
-    const of = /^[A-Z]{4}$/.test(code)
-      ? code
-      : String((fac && fac.region) || "").trim();
+    const of = icaoOrRegion(code, fac);
     if (of) {
       return INHG_PREFIXES.some((p) => of.startsWith(p));
     }
@@ -10327,6 +10561,19 @@
       ([south, north, west, east]) =>
         lat >= south && lat <= north && lon >= west && lon <= east,
     );
+  }
+
+  /**
+   * code, an airport's, where it is an ICAO one, else the region of fac,
+   * the sim's airport, null for none, e.g. "K5" of the US field "1G4": ""
+   * without either.
+   * @param {string} code
+   * @param {any} fac
+   */
+  function icaoOrRegion(code, fac) {
+    return /^[A-Z]{4}$/.test(code)
+      ? code
+      : String((fac && fac.region) || "").trim();
   }
 
   /**
@@ -11297,7 +11544,7 @@
 
   /**
    * The FIS of openAIP's at airport, the sim's facility, as
-   * SkyDemonConnect tells it, see FIS_URL, by the airport's position and
+   * SkyDemonConnect tells it, see askFis, by the airport's position and
    * code: { mhz, what, part, name, from }, what "FIS", part "", name the
    * FIS's, e.g. "MUENCHEN INFORMATION", else its sector's, from OPENAIP;
    * null without one, as with openAIP off or without a key in
@@ -11309,21 +11556,39 @@
    */
   async function openaipFis(airport) {
     const code = ident(airport);
-    const what = "[SkyDemonConnect] FIS of " + code + " of openAIP: ";
-    const lat = Number(airport.lat);
-    const lon = Number(airport.lon);
+    const fis = await askFis(code, airport, "&icao=" + queryValue(code));
+    return (
+      fis && {
+        mhz: fis.mhz,
+        what: "FIS",
+        part: "",
+        name: fis.name,
+        from: OPENAIP,
+      }
+    );
+  }
+
+  /**
+   * The FIS of openAIP's that SkyDemonConnect answers at p, see FIS_URL,
+   * asked with more, the query's rest: { mhz, name, edgeNm, limitFt },
+   * name the FIS's, else its sector's, edgeNm how far, and limitFt how
+   * far up or down, its answer says another may begin, 0 without; null
+   * as openaipFis, logged as that of of.
+   * @param {string} of
+   * @param {{ lat: number, lon: number }} p
+   * @param {string} more
+   * @returns {Promise<{ mhz: number, name: string, edgeNm: number, limitFt: number } | null>}
+   */
+  async function askFis(of, p, more) {
+    const what = "[SkyDemonConnect] FIS of " + of + " of openAIP: ";
+    const lat = Number(p.lat);
+    const lon = Number(p.lon);
     if (!isFinite(lat) || !isFinite(lon)) {
       return null;
     }
     try {
       const asked = await fetchProven(
-        FIS_URL +
-          "?lat=" +
-          lat.toFixed(5) +
-          "&lon=" +
-          lon.toFixed(5) +
-          "&icao=" +
-          queryValue(code),
+        FIS_URL + "?lat=" + lat.toFixed(5) + "&lon=" + lon.toFixed(5) + more,
         undefined,
         FIS_MS,
       );
@@ -11344,7 +11609,12 @@
       }
       const name = (textOf(v.name) || textOf(v.sector)).trim();
       console.log(what + comText(mhz) + (name ? " " + name : ""));
-      return { mhz, what: "FIS", part: "", name, from: OPENAIP };
+      return {
+        mhz,
+        name,
+        edgeNm: Number(v.edgeNm) || 0,
+        limitFt: Number(v.limitFt) || 0,
+      };
     } catch (e) {
       console.log(what + "none, " + errorText(e));
       return null;
@@ -11881,6 +12151,87 @@
     });
   }
 
+  /** A transponder's code as it shows it, e.g. "0021". */
+  function codeText(code) {
+    return String(Math.round(code)).padStart(4, "0");
+  }
+
+  /**
+   * The transponder of a VFR route to the VFR code where it starts, see
+   * VFR_CODES, by the ICAO code of its departure, else the departure's
+   * region in the sim: elsewhere it stays. Never over a code ATC may have
+   * assigned, see FREE_CODES, nor with again, once a set-up of this flight
+   * set it or the aircraft has landed. Its mode stays as it is, as the
+   * avionics and ATC programs switch it. Nothing is said of an IFR route,
+   * whose code ATC assigns, nor without a transponder. See
+   * CockpitSetup.attempt for steps and skipped.
+   * @param {SetupFor} w
+   * @param {SetupStep[]} steps
+   * @param {string[]} skipped
+   * @param {boolean} again
+   */
+  function transponderSteps(w, steps, skipped, again) {
+    if (
+      !w.route.vfr ||
+      !SimVar.GetSimVarValue("TRANSPONDER AVAILABLE", "bool")
+    ) {
+      return;
+    }
+    if (again) {
+      skipped.push(
+        "Transponder not set: it is set only once, before the first takeoff",
+      );
+      return;
+    }
+    const fac = w.departure;
+    const of = icaoOrRegion(
+      fac ? ident(fac) : (w.route.airports || [])[0] || "",
+      fac,
+    );
+    const known = VFR_CODES.find(([start]) => of.startsWith(start));
+    if (!known) {
+      skipped.push(
+        "Transponder not set: no VFR code known for " +
+          (fac ? ident(fac) : "the route's start"),
+      );
+      return;
+    }
+    const code = known[1];
+    const text = codeText(code);
+    const held = setupVar("xpdr");
+    if (!freeCode(held)) {
+      skipped.push(
+        "Transponder " +
+          codeText(held) +
+          " stays, not set to " +
+          text +
+          ": ATC may have assigned it",
+      );
+      return;
+    }
+    const what = "Transponder " + text;
+    steps.push({
+      key: "xpdr",
+      want: code,
+      // As the framework sets it: BCD16, its digits as hex digits.
+      set: keySetter("K:1:XPNDR_SET", "Frequency BCD16", bcd32(code)),
+      group: XPDR_GROUP,
+      part: text,
+      label: XPDR_GROUP,
+      keeper: "transponder",
+      what,
+      text: codeText,
+      line: what + ": the VFR code" + (fac ? " at " + ident(fac) : ""),
+      notTaken: what + " not taken by this aircraft",
+      over: freeCode,
+    });
+  }
+
+  /** Whether code, a transponder's, is one no ATC assigned: FREE_CODES. */
+  function freeCode(code) {
+    return FREE_CODES.includes(Math.round(code));
+  }
+
   /**
    * Why the fuel and payload of a record the pilot changed, see
    * LoadsRecord, stay: where a route plugin's set-up left none, so; else
@@ -12242,7 +12593,7 @@
     // set first, see frequencySteps: by radio, else in step order.
     /** @param {SetupStep} s */
     const radio = (s) => (s.group === "COM" ? Number(s.key.charAt(3)) : 0);
-    for (const group of ["COM", "NAV", "ADF"]) {
+    for (const group of ["COM", "NAV", "ADF", XPDR_GROUP]) {
       const parts = set
         .filter((s) => s.group === group && s.part)
         .map((s, i) => ({ s, i }))
@@ -12288,8 +12639,10 @@
    * last, "…" in their place, so that what wasn't taken is named; where
    * that is too long even without them, the line of all the parts
    * shortened is cut, as a last resort;
-   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". ""
-   * for nothing. With again, of a set again, see CockpitSetup.again,
+   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". The
+   * transponder is named only where everything else fits in full, as the
+   * radios' parts matter more: the EFB app shows it anyway. "" for
+   * nothing. With again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
    * taken: ALT", or "Cockpit set again: nothing set" for nothing. A NAV
    * radio's own course, e.g. CRS2, which the EFB app's status line has,
@@ -12326,6 +12679,22 @@
       }
       return head + ": " + shown.join(", ") + (notTaken ? "; " + notTaken : "");
     };
+    // The transponder last of all: with its code, without, else not named.
+    const xpdr = parts.findIndex(([name]) => name === XPDR_GROUP);
+    for (const line of [new Set(), new Set([xpdr])].map((s) =>
+      text(s, parts.length),
+    )) {
+      if (line.length <= SETUP_SUMMARY_MAX) {
+        return line;
+      }
+    }
+    if (xpdr >= 0 || failed.includes(XPDR_GROUP)) {
+      return setupSummary(
+        parts.filter(([name]) => name !== XPDR_GROUP),
+        failed.filter((label) => label !== XPDR_GROUP),
+        again,
+      );
+    }
     // From the last part: the autopilot's and the heading's come first,
     // and what they set matters most.
     const order = parts.map((p, i) => parts.length - 1 - i);

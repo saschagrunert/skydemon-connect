@@ -18,10 +18,17 @@
    */
 
   /**
+   * The FIS of openAIP's sector around the aircraft: its frequency, MHz,
+   * and its name, e.g. "MUENCHEN INFORMATION", "" without.
+   * @typedef {{ mhz: number, name: string }} AreaFis
+   */
+
+  /**
    * What the page shows of the flight as it goes, see Tracker.tick.
    * metar is the nearest METAR, which Sender.tick adds, see
-   * SimWeather.nearest, null or none for none.
-   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null }} Live
+   * SimWeather.nearest, null or none for none, and so fis, the FIS where
+   * the aircraft flies, see FlightFis.
+   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, fis?: AreaFis | null }} Live
    */
 
   /**
@@ -41,6 +48,9 @@
       // which the Sender decides anew which route counts: see
       // Sender.heldTurnaround.
       this.heldRestarts = 0;
+      // flowNow is the engines' fuel flow as of the last tick, in gallons
+      // an hour, and flow that smoothed.
+      this.flowNow = 0;
       this.blocks = new Blocks(read, (held) => {
         this.restartRoute();
         this.heldStart = held;
@@ -158,6 +168,7 @@
       const gs = read("GROUND VELOCITY", "knots");
       const onGround = read("SIM ON GROUND", "bool") !== 0;
       const { running, flow } = this.blocks.engines();
+      this.flowNow = flow;
       this.flow =
         this.flow === null || !running
           ? flow

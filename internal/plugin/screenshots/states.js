@@ -26,10 +26,10 @@
   const START = { lat: 50.7684, lon: 7.1631 };
 
   // A Cessna 172 of the legacy fuel system, as SkyDemon's aircraft of the
-  // route has it, with an autopilot, two COM and two NAV radios and no
-  // ADF, its altimeter at standard, powered, its engine off and its
-  // parking brake set, at the start at 14:32Z, with a little fuel and its
-  // default pilot, a QNH of 1018 hPa.
+  // route has it, with an autopilot, two COM and two NAV radios, a
+  // transponder and no ADF, its altimeter at standard, powered, its engine
+  // off and its parking brake set, at the start at 14:32Z, with a little
+  // fuel and its default pilot, a QNH of 1018 hPa.
   const AIRCRAFT = {
     "FUEL TANK LEFT MAIN CAPACITY": 26,
     "FUEL TANK RIGHT MAIN CAPACITY": 26,
@@ -52,6 +52,8 @@
     "COM AVAILABLE:2": 1,
     "NAV AVAILABLE:1": 1,
     "NAV AVAILABLE:2": 1,
+    "TRANSPONDER AVAILABLE": 1,
+    "TRANSPONDER CODE:1": 2200,
     "COM ACTIVE FREQUENCY:1": 121.5,
     "NAV ACTIVE FREQUENCY:1": 110.5,
     "KOHLSMAN SETTING MB:1": 1013.25,
@@ -259,10 +261,15 @@
     },
   ];
 
+  // The FIS of openAIP's sector on the third leg, made up, as
+  // SkyDemonConnect answers it, see FlightFis.
+  const FIS = { mhz: 123.525, name: "LANGEN INFORMATION" };
+
   /**
    * Takes the SimVars of each step, a tick of a second or more apart, and
    * ticks the app's tracker with them, then shows its live log, with the
-   * nearest of METARS, and block times, as the Sender's tick does.
+   * nearest of METARS, FIS in flight, and block times, as the Sender's
+   * tick does.
    */
   function track(app, steps) {
     const { sender, values } = app;
@@ -270,6 +277,7 @@
     for (const step of steps) {
       Object.assign(values, step);
       t = sender.tracker.tick(ROUTE);
+      sender.measured.tick(sender.tracker, sender.details.get());
     }
     sender.tracking = true;
     sender.weather.kept = METARS;
@@ -277,6 +285,7 @@
       lat: values["PLANE LATITUDE"],
       lon: values["PLANE LONGITUDE"],
     });
+    t.live.fis = values["SIM ON GROUND"] ? null : FIS;
     sender.live.set(t.live);
     sender.times.set(Object.assign({}, t.times));
   }
@@ -382,6 +391,69 @@
   }
 
   /**
+   * The whole flight's ticks, each a second after the other, from the
+   * takeoff at the start at 14:45Z on, at 108 kt over the ground and 115
+   * kt true, in the climb and the descent as in cruise at 4500 ft: the
+   * fuel burnt at 8.4 gal/h, the landing at the destination, the taxi in
+   * for a minute, and the engine stopped there.
+   */
+  function wholeFlightSteps(get) {
+    const pts = ROUTE.points;
+    const kt = 108;
+    const steps = [];
+    let zuluNow = zulu(14, 45);
+    let fuel = 140 / LITRES_PER_GALLON - 0.5;
+    /** One second on, burning gph. */
+    const second = (gph, values) => {
+      fuel -= gph / 3600;
+      steps.push(
+        Object.assign(
+          {
+            "E:ZULU TIME": zuluNow++,
+            "ENG FUEL FLOW GPH:1": gph,
+            "FUEL TOTAL QUANTITY": fuel,
+          },
+          values,
+        ),
+      );
+    };
+    for (let i = 1; i < pts.length; i++) {
+      const { nm, track } = get("rhumbLine")(pts[i - 1], pts[i]);
+      const sec = Math.floor((nm / kt) * 3600);
+      for (let s = 0; s < sec; s++) {
+        const left = i === pts.length - 1 ? sec - s : Infinity;
+        const flown = i === 1 ? s : Infinity;
+        second(8.4, {
+          "PLANE LATITUDE":
+            pts[i - 1].lat + ((pts[i].lat - pts[i - 1].lat) * s) / sec,
+          "PLANE LONGITUDE":
+            pts[i - 1].lon + ((pts[i].lon - pts[i - 1].lon) * s) / sec,
+          "GPS GROUND TRUE TRACK": track,
+          "SIM ON GROUND": 0,
+          "GROUND VELOCITY": kt,
+          "AIRSPEED TRUE": 115,
+          "AIRSPEED INDICATED": 106,
+          "PLANE ALT ABOVE GROUND": 3000,
+          "INDICATED ALTITUDE": Math.min(4500, 200 + flown * 12, left * 9),
+        });
+      }
+    }
+    for (let s = 0; s < 70; s++) {
+      second(2.5, {
+        "SIM ON GROUND": 1,
+        "GROUND VELOCITY": s < 10 ? 50 : 8,
+        "AIRSPEED TRUE": 0,
+        "PLANE ALT ABOVE GROUND": 0,
+        "PLANE TOUCHDOWN NORMAL VELOCITY": 2.7,
+      });
+    }
+    for (let s = 0; s < 30; s++) {
+      second(0, { "GROUND VELOCITY": 0, "ENG COMBUSTION:1": 0 });
+    }
+    return steps;
+  }
+
+  /**
    * In the air on the third leg, the route sent and the cockpit set up at
    * its start, the fuel and payload loaded.
    */
@@ -472,48 +544,39 @@
       },
     },
     // In the air on the third leg, after the route was sent and the
-    // cockpit set up at its start, also in a wide window.
-    flight: { widths: [936, 1280], simVars: AIRCRAFT, setup: flying },
-    // Landed at the destination, stopped, its engine off.
-    landed: {
-      widths: TABLET,
+    // cockpit set up at its start, the destination tapped in the pilot
+    // log and its ATIS, also in a wide window.
+    flight: {
+      widths: [936, 1280],
       simVars: AIRCRAFT,
       async setup(app) {
         await flying(app);
-        const end = ROUTE.points[ROUTE.points.length - 1];
-        const near = {
-          "PLANE LATITUDE": end.lat + 0.02,
-          "PLANE LONGITUDE": end.lon - 0.02,
-        };
-        const on = {
-          "PLANE LATITUDE": end.lat,
-          "PLANE LONGITUDE": end.lon,
-          "PLANE ALT ABOVE GROUND": 0,
-          "SIM ON GROUND": 1,
-        };
-        track(app, [
-          {
-            "E:ZULU TIME": zulu(15, 21),
-            "PLANE LATITUDE": ROUTE.points[3].lat,
-            "PLANE LONGITUDE": ROUTE.points[3].lon,
-          },
-          Object.assign({ "E:ZULU TIME": zulu(15, 24) }, near),
-          Object.assign({ "E:ZULU TIME": zulu(15, 26) }, on, {
-            "GROUND VELOCITY": 50,
-          }),
-          { "E:ZULU TIME": zulu(15, 27), "GROUND VELOCITY": 8 },
-          {
-            "E:ZULU TIME": zulu(15, 29),
-            "GROUND VELOCITY": 0,
-            "BRAKE PARKING POSITION": 1,
-          },
-          {
-            "E:ZULU TIME": zulu(15, 30),
-            "ENG COMBUSTION:1": 0,
-            "ENG FUEL FLOW GPH:1": 0,
-          },
-        ]);
-        app.sender.refreshPage();
+        app.view.openPoint = ROUTE.points.length - 1;
+        // As Tuner says it.
+        app.sender.tuned.set({
+          of: "com 126.105",
+          text: "COM1 standby 126.105",
+          warn: false,
+        });
+      },
+    },
+    // Parked at the destination, the engine stopped: the flight summed up
+    // above the pilot log, and its cruise measured.
+    landed: {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, {
+        "FUEL TOTAL QUANTITY": 140 / LITRES_PER_GALLON,
+      }),
+      async setup(app) {
+        const { sender, get, values } = app;
+        await sentAtStart(app);
+        values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
+        // Nothing is handed over: no SkyDemonConnect runs here.
+        sender.measured.keeper.keep = () => {};
+        track(app, TAXI_OUT.concat(wholeFlightSteps(get)));
+        sender.seen = { flew: true, at: null };
+        sender.showCanLoad();
+        sender.refreshPage();
       },
     },
     // Taxiing out at the start with 80 L of fuel, as the set-up loaded

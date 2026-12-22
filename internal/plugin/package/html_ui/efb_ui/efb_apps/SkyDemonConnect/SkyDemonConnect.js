@@ -249,6 +249,23 @@
   // the departure has no second ATIS, its active where it has none or
   // without a known departure airport, see frequencySteps.
   const GUARD_MHZ = 121.5;
+  // The code a VFR flight squawks without one from ATC, by the start of
+  // its departure's ICAO code, see transponderSteps: the USA's, Canada's
+  // and Europe's. The codes elsewhere aren't checked, so none is set.
+  /** @type {[string, number][]} */
+  const VFR_CODES = [
+    ["K", 1200],
+    ["C", 1200],
+    ["E", 7000],
+    ["L", 7000],
+  ];
+  // The codes that no ATC assigned, which the set-up sets its own over,
+  // never over another: the VFR ones, 2000, an IFR flight's without one,
+  // and 2200 and 0000, as an aircraft may start with.
+  const FREE_CODES = [1200, 7000, 2000, 2200, 0];
+  // The transponder's name on the MFD's line and in what wasn't taken, see
+  // setupSummary.
+  const XPDR_GROUP = "XPDR";
   // An altimeter read back this close to the QNH set, in hPa, took it:
   // half of 0.01 inHg, so that the avionics, in either unit, show it as
   // told, see qnhSteps.
@@ -511,6 +528,14 @@
   // A POST there, with the header and the sim's aircraft as JSON, makes a
   // SkyDemon aircraft of it on the PC.
   const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
+  // A POST there, with the header and the cruise measured as JSON, has
+  // SkyDemonConnect keep it for the aircraft it makes, see LevelKeeper,
+  // which waits KEEP_MS for an answer, and asks again every KEEP_RETRY_MS
+  // without one, KEEP_TRIES times at most.
+  const MEASURED_URL = "http://127.0.0.1:49080/measured";
+  const KEEP_MS = 10000;
+  const KEEP_RETRY_MS = 60000;
+  const KEEP_TRIES = 10;
   // A POST there, with the header and without a body, imports the
   // pilot's latest SimBrief plan into SkyDemon's routes on the PC, as the
   // tray's Import latest SimBrief plan does.
@@ -688,6 +713,14 @@
   // SkyDemonConnectView.arrange. Long, as a finger may rest or drag the
   // page for seconds.
   const PRESS_MS = 10000;
+  // The FIS where the aircraft flies, see FlightFis: asked for again
+  // FIS_MOVED_M, 10 NM, or FIS_CLIMBED_FT on, every FIS_ASK_MS at most, 30
+  // times an hour, of the 60 places routeserver's fisPerHour takes.
+  const FIS_MOVED_M = 10 * METERS_PER_NM;
+  const FIS_CLIMBED_FT = 1000;
+  const FIS_ASK_MS = 120000;
+  // How long the page says what a tap on a frequency did, see Tuner.
+  const TUNED_SHOWN_MS = 10000;
   // The page's text is FONT_PX in a window of about 530 px, as narrow as
   // the EFB's may be, and larger in a wider one, a px for every
   // PX_PER_FONT_PX of its width, up to FONT_MAX_PX: as large as the EFB's
@@ -755,6 +788,34 @@
   // the usual 2 % per 1000 ft, as for VATSIM's form, which
   // contract.test.js checks.
   const TAS_PER_FOOT = 0.02 / 1000;
+  // What the EFB app measures of a flight, see Measured. Fuel on board that
+  // falls at once by more than FUEL_DROP_GAL and FUEL_DROP_FLOW times what
+  // the engines burn meanwhile was taken out, not burnt.
+  const FUEL_DROP_GAL = 1;
+  const FUEL_DROP_FLOW = 10;
+  // Cruise is gathered by minutes of CRUISE_MINUTE_S of the sim's time,
+  // none across a gap longer than CRUISE_GAP_S between two looks: level
+  // within STEADY_FT, the next one's true airspeed and fuel flow within
+  // these shares of those before. It is measured from CRUISE_MIN_S on.
+  const CRUISE_MINUTE_S = 60;
+  const CRUISE_GAP_S = 30;
+  const CRUISE_MIN_S = 300;
+  const STEADY_FT = 100;
+  const STEADY_TAS = 0.03;
+  const STEADY_FLOW = 0.1;
+  // Fuel the tanks lost that is off by more than this factor from what the
+  // engines' fuel flow says isn't the burn, and from FLOW_OFF of it on the
+  // page says what the flow says.
+  const FLOW_FACTOR = 2;
+  const FLOW_OFF = 0.1;
+  // Altitudes this close count as one, the longest measured, and a flight
+  // has this many at most, as many as SkyDemonConnect takes, see
+  // aircraft.MaxLevels: contract_internal_test.go checks both.
+  const LEVEL_APART_FT = 250;
+  const MAX_LEVELS = 8;
+  // The flight is summed up this long after it landed at the earliest, so
+  // that the last touchdown of a bounce counts.
+  const LANDED_S = 5;
   // How much of the strings an aircraft made of the sim's sends, in
   // characters: SkyDemonConnect cuts them shorter.
   const MAX_SENT_TEXT = 200;
@@ -4138,6 +4199,8 @@
       unit: "millibars",
       tolerance: QNH_TOLERANCE_HPA,
     },
+    // Its four digits as a number, e.g. 7000.
+    xpdr: { name: "TRANSPONDER CODE:1", unit: "number", tolerance: 0.5 },
   };
 
   // The other side of a radio of SETUP_VARS' key, its standby of an
@@ -4153,6 +4216,24 @@
     nav2: "nav2s",
     nav2s: "nav2",
     adfs: "ADF ACTIVE FREQUENCY:1",
+  };
+
+  // What the pilot tapped on the EFB app's page into a standby, by key, in
+  // MHz, each 0 without one since the last set-up began to set: last, and
+  // before it, active, on the radio's active as the last was tapped, as
+  // the pilot had flipped it there. The radio holds no other tapped since,
+  // however it is flipped. L:vars, which the avionics' route plugin reads
+  // too, whose set-up reads its radios again, see CockpitSetup.takeOwn.
+  /** @type {Record<string, { last: string, active: string }>} */
+  const TAPPED_VARS = {
+    com1s: {
+      last: "L:SKYDEMONCONNECT_TAPPED_COM1",
+      active: "L:SKYDEMONCONNECT_TAPPED_COM1_ACTIVE",
+    },
+    nav1s: {
+      last: "L:SKYDEMONCONNECT_TAPPED_NAV1",
+      active: "L:SKYDEMONCONNECT_TAPPED_NAV1_ACTIVE",
+    },
   };
 
   /**
@@ -4272,6 +4353,22 @@
   }
 
   /**
+   * Whether got, of the radio of SETUP_VARS' key, is one of taps, what the
+   * pilot tapped, also as the aircraft rounded it.
+   * @param {string} key
+   * @param {number | undefined} got
+   * @param {number[]} taps
+   */
+  function isTapped(key, got, taps) {
+    return (
+      got !== undefined &&
+      taps.some(
+        (v) => sameSetupVar(key, got, v) || roundedSetupVar(key, got, v),
+      )
+    );
+  }
+
+  /**
    * A value of SETUP_VARS' key as the page says it, e.g. "121.850", a
    * NAV radio's "115.00".
    */
@@ -4289,6 +4386,9 @@
     }
     if (unit === "bool") {
       return value ? "on" : "off";
+    }
+    if (key === "xpdr") {
+      return codeText(value);
     }
     return String(Math.round(value));
   }
@@ -4564,8 +4664,9 @@
    * CockpitSetup.again, side, what the other side of its radio held at
    * the read back, see radioSide, which the late read again tells the
    * aircraft's own and the pilot's flip by, see recheckPass, and a set
-   * again a fresh side's change by.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string } }} SetupStep
+   * again a fresh side's change by. over: whether it is set over a value,
+   * any without, e.g. not over a code ATC assigned, see transponderSteps.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string }, over?: (v: number) => boolean }} SetupStep
    */
 
   /**
@@ -4947,11 +5048,14 @@
       // set-up started over, see startOver; ownBack: the values it put back,
       // or held as one not taken at first, after it was set, by key, all
       // the flight's: the late read again tells the aircraft's own by
-      // them, see recheckPass.
+      // them, see recheckPass. tapped: the frequencies the pilot tapped
+      // since the last set-up began to set, by key, see takeOwn.
       /** @type {Map<string, number>} */
       this.ownHeld = new Map();
       /** @type {Map<string, number[]>} */
       this.ownBack = new Map();
+      /** @type {Map<string, number[]>} */
+      this.tapped = new Map();
       this.polls = 0;
       this.unpowered();
       /** @type {SetupFor | null} */
@@ -5692,11 +5796,13 @@
     }
 
     /**
-     * What it is yet to do though state tells what it set up, see done,
-     * "" for nothing: with a tap, that it waits for the avionics' power
-     * to start over, see waitAnew, or does; and that it loads the fuel
-     * and payload left out before the turnaround, see loadLate, there
-     * once the avionics have power. For the EFB app's page.
+     * What it is yet to do beside what a set-up did, "" for nothing: with
+     * a tap, that it waits for the avionics' power to start over, see
+     * waitAnew, or does; that one after it waits for their power, e.g. a
+     * route's after the airport's alone, see set, or runs; and that it
+     * loads the fuel and payload left out before the turnaround, see
+     * loadLate, there once the avionics have power. For the EFB app's
+     * page.
      */
     pending() {
       const waits = () =>
@@ -5706,7 +5812,10 @@
         return waits() + "to start over" + this.armedLine(w);
       }
       if (!this.done) {
-        return this.state.startsWith(SETUP_RUNS_TEXT) ? this.state : "";
+        return this.state.startsWith(SETUP_RUNS_TEXT) ||
+          this.state.startsWith(SETUP_WAITS_TEXT)
+          ? this.state
+          : "";
       }
       const l = this.lateLoads;
       if (
@@ -6288,6 +6397,10 @@
       // What the aircraft held right before: a value read back as it was
       // is not taken, see recheck too.
       const now = this.values();
+      // After the airport's alone, a tap since stays, see keepOwn.
+      if (!w.afterAirport) {
+        this.forgetTaps();
+      }
       const d = this.decide(w, found, now);
       const { steps, plan } = d;
 
@@ -6501,7 +6614,7 @@
       const alone = airportOnly(w.route);
       if (alone) {
         skipped.push(
-          "Autopilot altitude, heading bug, courses, NAV and ADF not set, fuel and payload not loaded: no route",
+          "Autopilot altitude, heading bug, courses, NAV, ADF and transponder not set, fuel and payload not loaded: no route",
         );
       } else {
         altitudeSteps(found, steps, skipped, () => this.altInitialized());
@@ -6513,6 +6626,7 @@
       comSteps(found, steps, skipped);
       if (!alone) {
         navaidSteps(found, steps, skipped);
+        transponderSteps(found, steps, skipped, this.transponderDone());
       }
       // What the pilot changed since the set-up of the airport alone.
       const own = w.afterAirport
@@ -6534,6 +6648,17 @@
         s.held = this.ownHeld.get(s.key);
       }
       return { w: found, now, alone, steps, skipped, own, plan };
+    }
+
+    /**
+     * Whether a set-up no longer sets the transponder: once in the flight,
+     * not in a turnaround, see transponderSteps.
+     */
+    transponderDone() {
+      return (
+        this.ownHeld.has("xpdr") ||
+        (this.landing > 0 && this.movedFor !== this.landing)
+      );
     }
 
     /**
@@ -6704,9 +6829,10 @@
      * a route saved again keeps it, see again, and so does one it didn't
      * take, which the aircraft may have changed itself. Not one that holds
      * what the route's sets already, nor one the airport's didn't set,
-     * which is the route's own. Returns their lines, e.g. "COM1 121.900
-     * stays, not set to 121.855: you changed it after the set-up", and
-     * their steps, as kept, see again, for applied.
+     * which is the route's own, but what the pilot tapped since, see
+     * holdsTap. Returns their lines, e.g. "COM1 121.900 stays, not set to
+     * 121.855: you changed it after the set-up", and their steps, as kept,
+     * see again, for applied.
      * @param {SetupStep[]} steps
      * @param {Record<string, number>} now
      * @returns {{ lines: string[], steps: SetupStep[] }}
@@ -6720,19 +6846,131 @@
       }
       for (const st of steps.slice()) {
         const was = a.steps.get(st.key);
+        const held = now[st.key];
+        const tapped = this.holdsTap(st.key, held);
         if (
-          !was ||
-          sameSetupVar(st.key, now[st.key], st.want) ||
-          (was.result !== "kept" &&
-            (stillSet(was, now[st.key]) || takenLine(was, now[st.key])))
+          sameSetupVar(st.key, held, st.want) ||
+          (!tapped &&
+            (!was ||
+              (was.result !== "kept" &&
+                (stillSet(was, held) || takenLine(was, held)))))
         ) {
           continue;
         }
         steps.splice(steps.indexOf(st), 1);
-        out.lines.push(staysLine(st, now[st.key], changedSince(was)));
-        out.steps.push(Object.assign({}, was, { result: "kept" }));
+        out.lines.push(
+          staysLine(st, held, changedSince(tapped ? undefined : was)),
+        );
+        out.steps.push(Object.assign({}, was || st, { result: "kept" }));
       }
       return out;
+    }
+
+    /**
+     * Takes want, tuned now into the radio of SETUP_VARS' key by a tap of
+     * the pilot's on the EFB app's page, see its Tuner, for the pilot's
+     * own, as a set again keeps it, see again: this set-up's, by a set
+     * again or a read again, leaves it for the flight. Not where the
+     * set-up set the same, or nothing there. A read again also leaves the
+     * radio flipped to it, see holdsTap, and so does a route plugin's,
+     * told by TAPPED_VARS, whose set-up clears them: what was tapped
+     * before it is no more the pilot's here either. Returns what takes all
+     * that back, for one the aircraft didn't take.
+     * @param {string} key
+     * @param {number} want
+     * @returns {() => void}
+     */
+    takeOwn(key, want) {
+      const { last } = TAPPED_VARS[key];
+      const told = Number(SimVar.GetSimVarValue(last, "number")) > 0;
+      const taps = (told && this.tapsOf(key)) || [];
+      taps.push(want);
+      this.tapped.set(key, taps);
+      this.tellTaps(key, taps);
+      const a = this.applied;
+      const was = a && a.steps.get(key);
+      let back = () => {};
+      if (
+        a &&
+        was &&
+        was.result !== "kept" &&
+        !sameSetupVar(key, want, was.want)
+      ) {
+        const kept = Object.assign({}, was, { result: "kept" });
+        a.steps.set(key, kept);
+        back = () => {
+          if (a.steps.get(key) === kept) {
+            a.steps.set(key, was);
+          }
+        };
+      }
+      return () => {
+        taps.splice(taps.indexOf(want), 1);
+        this.tellTaps(key, taps);
+        back();
+      };
+    }
+
+    /**
+     * Tells a route plugin which of taps, the ones of SETUP_VARS' key, the
+     * radio may hold now, see TAPPED_VARS.
+     * @param {string} key
+     * @param {number[]} taps
+     */
+    tellTaps(key, taps) {
+      const { last, active } = TAPPED_VARS[key];
+      const there = radioSide(key);
+      sendKey(last, "number", taps[taps.length - 1] || 0);
+      sendKey(active, "number", isTapped(key, there, taps) ? there : 0);
+    }
+
+    /** Forgets what the pilot tapped before a set-up, see takeOwn. */
+    forgetTaps() {
+      this.tapped = new Map();
+      for (const { last, active } of Object.values(TAPPED_VARS)) {
+        for (const name of [last, active]) {
+          if (Number(SimVar.GetSimVarValue(name, "number")) > 0) {
+            sendKey(name, "number", 0);
+          }
+        }
+      }
+    }
+
+    /**
+     * What the pilot tapped into the radio of SETUP_VARS' key since the
+     * last set-up began to set, see takeOwn: undefined for none. In the
+     * route plugin, those of TAPPED_VARS alone.
+     * @param {string} key
+     * @returns {number[] | undefined}
+     */
+    tapsOf(key) {
+      const own = this.tapped.get(key);
+      const vars = TAPPED_VARS[key];
+      if (own || !vars) {
+        return own;
+      }
+      const told = [vars.last, vars.active]
+        .map((name) => Number(SimVar.GetSimVarValue(name, "number")))
+        .filter((v) => v > 0);
+      return told.length > 0 ? told : undefined;
+    }
+
+    /**
+     * Whether the radio of SETUP_VARS' key, at got, holds what the pilot
+     * tapped into its standby, see takeOwn, also as the aircraft rounded
+     * it: there, or flipped to its active, whose both sides are the
+     * pilot's then.
+     * @param {string} key
+     * @param {number} got
+     */
+    holdsTap(key, got) {
+      const side = /** @type {Record<string, string>} */ (RADIO_SIDES)[key];
+      const own = this.tapsOf(key);
+      const taps = own || this.tapsOf(side) || [];
+      return (
+        isTapped(key, got, taps) ||
+        (!!own && isTapped(key, radioSide(key), taps))
+      );
     }
 
     /**
@@ -6846,8 +7084,12 @@
         this.ranRoute = w.route;
         const applied = this.applied;
         const now = this.values();
-        const { steps, kept } = decideAgain(found, applied, now, () =>
-          this.altInitialized(),
+        const { steps, kept } = decideAgain(
+          found,
+          applied,
+          now,
+          () => this.altInitialized(),
+          (key) => this.holdsTap(key, now[key]),
         );
         if (steps.length === 0 && kept.length === 0) {
           console.log(what + "nothing it set up changed");
@@ -7551,25 +7793,27 @@
    * What a set again, see CockpitSetup.again, decides from and decided:
    * applied, what the set-up, or a set again, last put in the aircraft;
    * had, its steps as before this set again, not of a side kept here; now,
-   * what the aircraft holds, by key; all, the steps of the route as it
-   * is now; rules, its rules changed, VFR or not; steps, those to set
-   * again; kept, the lines of what stays; said, what stays of the
+   * what the aircraft holds, by key; tapped, whether that is what the
+   * pilot tapped there, see CockpitSetup.holdsTap; all, the steps of the
+   * route as it is now; rules, its rules changed, VFR or not; steps, those
+   * to set again; kept, the lines of what stays; said, what stays of the
    * route's changes, by step key, see sayStays.
-   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
+   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
    */
 
   /**
    * Decides what a set again sets, and what stays, see SetAgain, for
    * found, the route as it is now with its departure, by applied, whose
    * rules are the route's from now on, and which keeps what stays as the
-   * pilot's, and now. See altitudeSet for initialized.
+   * pilot's, now and tapped. See altitudeSet for initialized.
    * @param {SetupFor} found
    * @param {SetupApplied} applied
    * @param {Record<string, number>} now
    * @param {() => boolean | null} initialized
+   * @param {(key: string) => boolean} tapped
    * @returns {SetAgain}
    */
-  function decideAgain(found, applied, now, initialized) {
+  function decideAgain(found, applied, now, initialized, tapped) {
     const all = stepsAgain(found, applied, initialized);
     // The COM frequencies changed in the sim's airport data, as the route
     // starts where the one set up did, see sameStart, at the same airport;
@@ -7583,6 +7827,7 @@
       applied,
       had: new Map(applied.steps),
       now,
+      tapped,
       all,
       rules,
       steps: [],
@@ -7710,11 +7955,12 @@
   /**
    * Why a value changed since was, the step that set it, stays, for
    * staysLine. One the aircraft never took may have been changed by it,
-   * e.g. a GTN still booting, not by the pilot: said neutrally.
-   * @param {SetupStep} was
+   * e.g. a GTN still booting, not by the pilot: said neutrally. Without
+   * was, one the pilot tapped, see CockpitSetup.holdsTap.
+   * @param {SetupStep} [was]
    */
   function changedSince(was) {
-    return was.result === "set"
+    return !was || was.result === "set"
       ? "you changed it after the set-up"
       : "changed after the set-up";
   }
@@ -7741,8 +7987,11 @@
       if (was.result === "kept" || sameSetupVar(st.key, st.want, was.want)) {
         continue;
       }
-      if (!stillSet(was, now[st.key]) && !heldAlready(a, st)) {
-        a.kept.push(staysLine(st, now[st.key], changedSince(was)));
+      const tapped = a.tapped(st.key);
+      if ((tapped || !stillSet(was, now[st.key])) && !heldAlready(a, st)) {
+        a.kept.push(
+          staysLine(st, now[st.key], changedSince(tapped ? undefined : was)),
+        );
         // The pilot's for the flight: neither a set again after this one
         // nor the set-up's read again sets it, see recheck.
         applied.steps.set(st.key, Object.assign({}, was, { result: "kept" }));
@@ -7872,7 +8121,9 @@
         continue;
       }
       if (
-        (held === undefined || !sameSetupVar(st.key, now[st.key], held)) &&
+        (a.tapped(st.key) ||
+          held === undefined ||
+          !sameSetupVar(st.key, now[st.key], held)) &&
         !heldAlready(a, st)
       ) {
         a.kept.push(staysLine(st, now[st.key], "changed after the set-up"));
@@ -7995,6 +8246,26 @@
     }
 
     /**
+     * Whether got, of s, stays: as s isn't set over it, see SetupStep's
+     * over, or as the pilot tapped it, see CockpitSetup.holdsTap: logged.
+     * @param {SetupStep} s
+     * @param {number} got
+     */
+    keeps(s, got) {
+      if ((!s.over || s.over(got)) && !this.setup.holdsTap(s.key, got)) {
+        return false;
+      }
+      console.log(
+        "[SkyDemonConnect] cockpit set-up: " +
+          s.label +
+          " changed to " +
+          stepText(s, got) +
+          " after it was set: left as it is",
+      );
+      return true;
+    }
+
+    /**
      * Whether s's radio holds what was set, but flipped: the other side
      * holds what s set, also as the aircraft rounded it, see stillSet, and
      * s what was there: where the set-up, or a set again since, set that
@@ -8062,7 +8333,7 @@
      */
     readSet(s, not) {
       const got = setupVar(s.key);
-      if (this.replaced(s) || stillSet(s, got)) {
+      if (this.replaced(s) || stillSet(s, got) || this.keeps(s, got)) {
         return false;
       }
       if (this.late && this.leftLate(s, got, not)) {
@@ -8154,6 +8425,9 @@
         this.say(s, taken, false);
         return false;
       }
+      if (this.keeps(s, got)) {
+        return false;
+      }
       console.log(
         "[SkyDemonConnect] cockpit set-up: " +
           s.label +
@@ -8185,6 +8459,9 @@
         s.got = got;
         const why = " (set again after it changed to " + back + ")";
         this.say(s, knobLine(s, now || s.line, why), false);
+        return;
+      }
+      if (this.keeps(s, got)) {
         return;
       }
       const between = leftBetween(s, got);
@@ -8229,6 +8506,9 @@
         s.got = got;
         const why = " (set again after the aircraft didn't take it at first)";
         this.say(s, knobLine(s, taken, why), false);
+        return;
+      }
+      if (this.keeps(s, got)) {
         return;
       }
       const between = leftBetween(s, got);
@@ -8383,9 +8663,7 @@
    * @param {{ lat: number, lon: number }} place
    */
   function inHgAt(code, fac, place) {
-    const of = /^[A-Z]{4}$/.test(code)
-      ? code
-      : String((fac && fac.region) || "").trim();
+    const of = icaoOrRegion(code, fac);
     if (of) {
       return INHG_PREFIXES.some((p) => of.startsWith(p));
     }
@@ -8394,6 +8672,19 @@
       ([south, north, west, east]) =>
         lat >= south && lat <= north && lon >= west && lon <= east,
     );
+  }
+
+  /**
+   * code, an airport's, where it is an ICAO one, else the region of fac,
+   * the sim's airport, null for none, e.g. "K5" of the US field "1G4": ""
+   * without either.
+   * @param {string} code
+   * @param {any} fac
+   */
+  function icaoOrRegion(code, fac) {
+    return /^[A-Z]{4}$/.test(code)
+      ? code
+      : String((fac && fac.region) || "").trim();
   }
 
   /**
@@ -9364,7 +9655,7 @@
 
   /**
    * The FIS of openAIP's at airport, the sim's facility, as
-   * SkyDemonConnect tells it, see FIS_URL, by the airport's position and
+   * SkyDemonConnect tells it, see askFis, by the airport's position and
    * code: { mhz, what, part, name, from }, what "FIS", part "", name the
    * FIS's, e.g. "MUENCHEN INFORMATION", else its sector's, from OPENAIP;
    * null without one, as with openAIP off or without a key in
@@ -9376,21 +9667,39 @@
    */
   async function openaipFis(airport) {
     const code = ident(airport);
-    const what = "[SkyDemonConnect] FIS of " + code + " of openAIP: ";
-    const lat = Number(airport.lat);
-    const lon = Number(airport.lon);
+    const fis = await askFis(code, airport, "&icao=" + queryValue(code));
+    return (
+      fis && {
+        mhz: fis.mhz,
+        what: "FIS",
+        part: "",
+        name: fis.name,
+        from: OPENAIP,
+      }
+    );
+  }
+
+  /**
+   * The FIS of openAIP's that SkyDemonConnect answers at p, see FIS_URL,
+   * asked with more, the query's rest: { mhz, name, edgeNm, limitFt },
+   * name the FIS's, else its sector's, edgeNm how far, and limitFt how
+   * far up or down, its answer says another may begin, 0 without; null
+   * as openaipFis, logged as that of of.
+   * @param {string} of
+   * @param {{ lat: number, lon: number }} p
+   * @param {string} more
+   * @returns {Promise<{ mhz: number, name: string, edgeNm: number, limitFt: number } | null>}
+   */
+  async function askFis(of, p, more) {
+    const what = "[SkyDemonConnect] FIS of " + of + " of openAIP: ";
+    const lat = Number(p.lat);
+    const lon = Number(p.lon);
     if (!isFinite(lat) || !isFinite(lon)) {
       return null;
     }
     try {
       const asked = await fetchProven(
-        FIS_URL +
-          "?lat=" +
-          lat.toFixed(5) +
-          "&lon=" +
-          lon.toFixed(5) +
-          "&icao=" +
-          queryValue(code),
+        FIS_URL + "?lat=" + lat.toFixed(5) + "&lon=" + lon.toFixed(5) + more,
         undefined,
         FIS_MS,
       );
@@ -9411,7 +9720,12 @@
       }
       const name = (textOf(v.name) || textOf(v.sector)).trim();
       console.log(what + comText(mhz) + (name ? " " + name : ""));
-      return { mhz, what: "FIS", part: "", name, from: OPENAIP };
+      return {
+        mhz,
+        name,
+        edgeNm: Number(v.edgeNm) || 0,
+        limitFt: Number(v.limitFt) || 0,
+      };
     } catch (e) {
       console.log(what + "none, " + errorText(e));
       return null;
@@ -9948,6 +10262,87 @@
     });
   }
 
+  /** A transponder's code as it shows it, e.g. "0021". */
+  function codeText(code) {
+    return String(Math.round(code)).padStart(4, "0");
+  }
+
+  /**
+   * The transponder of a VFR route to the VFR code where it starts, see
+   * VFR_CODES, by the ICAO code of its departure, else the departure's
+   * region in the sim: elsewhere it stays. Never over a code ATC may have
+   * assigned, see FREE_CODES, nor with again, once a set-up of this flight
+   * set it or the aircraft has landed. Its mode stays as it is, as the
+   * avionics and ATC programs switch it. Nothing is said of an IFR route,
+   * whose code ATC assigns, nor without a transponder. See
+   * CockpitSetup.attempt for steps and skipped.
+   * @param {SetupFor} w
+   * @param {SetupStep[]} steps
+   * @param {string[]} skipped
+   * @param {boolean} again
+   */
+  function transponderSteps(w, steps, skipped, again) {
+    if (
+      !w.route.vfr ||
+      !SimVar.GetSimVarValue("TRANSPONDER AVAILABLE", "bool")
+    ) {
+      return;
+    }
+    if (again) {
+      skipped.push(
+        "Transponder not set: it is set only once, before the first takeoff",
+      );
+      return;
+    }
+    const fac = w.departure;
+    const of = icaoOrRegion(
+      fac ? ident(fac) : (w.route.airports || [])[0] || "",
+      fac,
+    );
+    const known = VFR_CODES.find(([start]) => of.startsWith(start));
+    if (!known) {
+      skipped.push(
+        "Transponder not set: no VFR code known for " +
+          (fac ? ident(fac) : "the route's start"),
+      );
+      return;
+    }
+    const code = known[1];
+    const text = codeText(code);
+    const held = setupVar("xpdr");
+    if (!freeCode(held)) {
+      skipped.push(
+        "Transponder " +
+          codeText(held) +
+          " stays, not set to " +
+          text +
+          ": ATC may have assigned it",
+      );
+      return;
+    }
+    const what = "Transponder " + text;
+    steps.push({
+      key: "xpdr",
+      want: code,
+      // As the framework sets it: BCD16, its digits as hex digits.
+      set: keySetter("K:1:XPNDR_SET", "Frequency BCD16", bcd32(code)),
+      group: XPDR_GROUP,
+      part: text,
+      label: XPDR_GROUP,
+      keeper: "transponder",
+      what,
+      text: codeText,
+      line: what + ": the VFR code" + (fac ? " at " + ident(fac) : ""),
+      notTaken: what + " not taken by this aircraft",
+      over: freeCode,
+    });
+  }
+
+  /** Whether code, a transponder's, is one no ATC assigned: FREE_CODES. */
+  function freeCode(code) {
+    return FREE_CODES.includes(Math.round(code));
+  }
+
   /**
    * Why the fuel and payload of a record the pilot changed, see
    * LoadsRecord, stay: where a route plugin's set-up left none, so; else
@@ -10309,7 +10704,7 @@
     // set first, see frequencySteps: by radio, else in step order.
     /** @param {SetupStep} s */
     const radio = (s) => (s.group === "COM" ? Number(s.key.charAt(3)) : 0);
-    for (const group of ["COM", "NAV", "ADF"]) {
+    for (const group of ["COM", "NAV", "ADF", XPDR_GROUP]) {
       const parts = set
         .filter((s) => s.group === group && s.part)
         .map((s, i) => ({ s, i }))
@@ -10355,8 +10750,10 @@
    * last, "…" in their place, so that what wasn't taken is named; where
    * that is too long even without them, the line of all the parts
    * shortened is cut, as a last resort;
-   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". ""
-   * for nothing. With again, of a set again, see CockpitSetup.again,
+   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". The
+   * transponder is named only where everything else fits in full, as the
+   * radios' parts matter more: the EFB app shows it anyway. "" for
+   * nothing. With again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
    * taken: ALT", or "Cockpit set again: nothing set" for nothing. A NAV
    * radio's own course, e.g. CRS2, which the EFB app's status line has,
@@ -10393,6 +10790,22 @@
       }
       return head + ": " + shown.join(", ") + (notTaken ? "; " + notTaken : "");
     };
+    // The transponder last of all: with its code, without, else not named.
+    const xpdr = parts.findIndex(([name]) => name === XPDR_GROUP);
+    for (const line of [new Set(), new Set([xpdr])].map((s) =>
+      text(s, parts.length),
+    )) {
+      if (line.length <= SETUP_SUMMARY_MAX) {
+        return line;
+      }
+    }
+    if (xpdr >= 0 || failed.includes(XPDR_GROUP)) {
+      return setupSummary(
+        parts.filter(([name]) => name !== XPDR_GROUP),
+        failed.filter((label) => label !== XPDR_GROUP),
+        again,
+      );
+    }
     // From the last part: the autopilot's and the heading's come first,
     // and what they set matters most.
     const order = parts.map((p, i) => parts.length - 1 - i);
@@ -13005,10 +13418,17 @@
    */
 
   /**
+   * The FIS of openAIP's sector around the aircraft: its frequency, MHz,
+   * and its name, e.g. "MUENCHEN INFORMATION", "" without.
+   * @typedef {{ mhz: number, name: string }} AreaFis
+   */
+
+  /**
    * What the page shows of the flight as it goes, see Tracker.tick.
    * metar is the nearest METAR, which Sender.tick adds, see
-   * SimWeather.nearest, null or none for none.
-   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null }} Live
+   * SimWeather.nearest, null or none for none, and so fis, the FIS where
+   * the aircraft flies, see FlightFis.
+   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, fis?: AreaFis | null }} Live
    */
 
   /**
@@ -13028,6 +13448,9 @@
       // which the Sender decides anew which route counts: see
       // Sender.heldTurnaround.
       this.heldRestarts = 0;
+      // flowNow is the engines' fuel flow as of the last tick, in gallons
+      // an hour, and flow that smoothed.
+      this.flowNow = 0;
       this.blocks = new Blocks(read, (held) => {
         this.restartRoute();
         this.heldStart = held;
@@ -13145,6 +13568,7 @@
       const gs = read("GROUND VELOCITY", "knots");
       const onGround = read("SIM ON GROUND", "bool") !== 0;
       const { running, flow } = this.blocks.engines();
+      this.flowNow = flow;
       this.flow =
         this.flow === null || !running
           ? flow
@@ -14456,6 +14880,11 @@
     return isFinite(v) && v > 0 ? v : 0;
   }
 
+  /** A SimVar's text as sent to SkyDemonConnect, MAX_SENT_TEXT of it. */
+  function sentText(name) {
+    return Array.from(simString(name)).slice(0, MAX_SENT_TEXT).join("");
+  }
+
   /**
    * The aircraft loaded in the sim, as SkyDemonConnect makes a SkyDemon
    * aircraft of it, aircraft.Sim's JSON: its title, registration (ATC
@@ -14504,16 +14933,14 @@
     stations.forEach((s, i) => {
       s.name = names.stations[i];
     });
-    const text = (name) =>
-      Array.from(simString(name)).slice(0, MAX_SENT_TEXT).join("");
     // 0 piston, 1 jet, 2 none, 3 helicopter turbine, 4 unsupported, 5
     // turboprop, 6 electric in MSFS 2024: any other is taken as
     // unsupported.
     const type = Number(SimVar.GetSimVarValue("ENGINE TYPE", "enum"));
     return {
-      title: text("TITLE"),
-      atcId: text("ATC ID"),
-      atcModel: text("ATC MODEL"),
+      title: sentText("TITLE"),
+      atcId: sentText("ATC ID"),
+      atcModel: sentText("ATC MODEL"),
       emptyLbs: simNumber("EMPTY WEIGHT", "pounds"),
       maxGrossLbs: simNumber("MAX GROSS WEIGHT", "pounds"),
       engineType: Number.isInteger(type) && type >= 0 && type <= 6 ? type : 4,
@@ -14611,6 +15038,557 @@
             ) +
             ")",
         );
+      }
+    }
+  }
+
+  // ---- Measured in flight ------------------------------------------------
+
+  /**
+   * What a stretch of steady cruise measured, see Measured.gather: altFt
+   * the altitude indicated, to 100 ft, kt the true airspeed, kias the
+   * indicated one, gph the fuel burnt in gallons an hour, by what the
+   * tanks lost, flowGph the engines' fuel flow meanwhile, 0 without, and
+   * minutes how long it took.
+   * @typedef {{ altFt: number, kt: number, kias: number, gph: number, flowGph: number, minutes: number }} CruiseLevel
+   */
+
+  /**
+   * What was planned for the flight flown: its time in seconds and its
+   * fuel in the route's unit, each null where not known.
+   * @typedef {{ sec: number | null, fuel: number | null }} FlightPlanned
+   */
+
+  /**
+   * The flight after its landing, as the page sums it up, see landedHtml:
+   * planned what the route planned, null unless it was flown, see
+   * Measured.arrived; fuelGal the fuel used, null until the engines
+   * stop, and where it isn't known; touchdownFpm the rate of descent at
+   * the last touchdown, null without; levels the cruise measured; route
+   * the one planned is of, else the route followed last, null without one,
+   * for its units and its cruise profile; lbsPerGallon the fuel's weight.
+   * @typedef {{ planned: FlightPlanned | null, fuelGal: number | null, touchdownFpm: number | null, levels: CruiseLevel[], route: ServerRoute | null, lbsPerGallon: number }} Flown
+   */
+
+  /**
+   * The fuel on board watched from fob on, in gallons: used is what the
+   * engines burnt since, unless changed: fuel was added, or taken out at
+   * once.
+   */
+  class FuelWatch {
+    /** @param {number} fob */
+    constructor(fob) {
+      this.start = fob;
+      this.last = fob;
+      this.low = fob;
+      this.changed = false;
+    }
+
+    /**
+     * Looks at the fuel on board, fob, sec seconds after the look before,
+     * with the engines' flow together in gallons an hour.
+     * @param {number} fob
+     * @param {number} flow
+     * @param {number} sec
+     */
+    look(fob, flow, sec) {
+      const burnt = (flow * sec) / 3600;
+      if (
+        !Number.isFinite(fob) ||
+        fob > this.low + FUEL_TOLERANCE_GAL ||
+        this.last - fob > FUEL_DROP_GAL + FUEL_DROP_FLOW * burnt
+      ) {
+        this.changed = true;
+      }
+      this.last = fob;
+      this.low = Math.min(this.low, fob);
+    }
+
+    get used() {
+      return this.start - this.last;
+    }
+  }
+
+  /**
+   * A minute of a flight, gathered as the seconds pass: the sums of each
+   * figure by the seconds it held, and its lowest and highest altitude.
+   */
+  class CruiseMinute {
+    /** @param {number} fob the fuel on board as it starts */
+    constructor(fob) {
+      this.fuel = new FuelWatch(fob);
+      this.sec = 0;
+      this.sums = { alt: 0, tas: 0, ias: 0, flow: 0 };
+      this.lowest = Infinity;
+      this.highest = -Infinity;
+    }
+
+    /** Whether the aircraft held its altitude and nobody changed its fuel. */
+    get level() {
+      return (
+        !this.fuel.changed &&
+        this.highest - this.lowest <= 2 * STEADY_FT &&
+        this.sums.tas / this.sec >= MIN_LIVE_KT
+      );
+    }
+  }
+
+  /**
+   * What the EFB app measures of a flight, in one place, for the flight's
+   * summary and the cruise measured: looked at each second after the
+   * Tracker, by whose block times a flight starts, lands and ends. It only
+   * reads the sim. read is SimVar.GetSimVarValue, or one for tests.
+   *
+   * The cruise comes from stretches of level flight: minutes of the sim's
+   * time, each at one altitude within STEADY_FT, one after the other,
+   * whose altitude, true airspeed and fuel flow stay those of the stretch
+   * so far. The first of another starts the next stretch. One of
+   * CRUISE_MIN_S or more is measured. The climb isn't: its rate hangs on
+   * the weight, the power, the speed flown and the air's own rise and
+   * fall, none of which a flight holds for long. The levels measured go to
+   * SkyDemonConnect once landed, see LevelKeeper.
+   */
+  class Measured {
+    /** @param {(name: string, unit: string) => any} read */
+    constructor(read) {
+      this.read = read;
+      /** @type {Subject<Flown | null>} */
+      this.flown = sdk.Subject.create(null);
+      /** @type {BlockTimes | null} */
+      this.times = null;
+      this.startOver();
+      // nextFuel watches the fuel since the aircraft moved off for what may
+      // be its next flight, at nextFrom, see Blocks.nextOffBlocks.
+      /** @type {FuelWatch | null} */
+      this.nextFuel = null;
+      /** @type {number | null} */
+      this.nextFrom = null;
+      // touchedBefore is what the sim's note of the last touchdown held in the
+      // air, null before that: still of an earlier one, see touchdown.
+      /** @type {number | null} */
+      this.touchedBefore = null;
+      this.keeper = new LevelKeeper();
+    }
+
+    /** For a new flight, as its block times start over. */
+    startOver() {
+      // fuel watches the fuel since the first look with an engine running.
+      /** @type {FuelWatch | null} */
+      this.fuel = null;
+      // last is the look before, null before one; minute the one being
+      // gathered; stretch the minutes before it that go together, and
+      // levels what the stretches measured.
+      /** @type {{ zulu: number, fob: number } | null} */
+      this.last = null;
+      /** @type {CruiseMinute | null} */
+      this.minute = null;
+      /** @type {CruiseStretch | null} */
+      this.stretch = null;
+      /** @type {CruiseStretch[]} */
+      this.stretches = [];
+      // details is the route followed in the air last, as the page has it.
+      /** @type {RouteDetails | null} */
+      this.details = null;
+      // taken is the one the flight took off with, at its start: still it
+      // as another is saved or picked in the air, e.g. the way back.
+      /** @type {RouteDetails | null} */
+      this.taken = null;
+      // landed: it touched down, and more: it climbed away again after
+      // that, e.g. after a touch and go, so that this flight is more than
+      // a single route's.
+      this.landed = false;
+      this.more = false;
+      this.flown.set(null);
+    }
+
+    /**
+     * Looks at the aircraft, right after tracker did, with d, the route
+     * the page shows as this flight's, null without.
+     * @param {Tracker} tracker
+     * @param {RouteDetails | null} d
+     */
+    tick(tracker, d) {
+      const blocks = tracker.blocks;
+      const t = tracker.times;
+      if (!blocks.prev || !blocks.clock) {
+        return;
+      }
+      const { running, onGround } = blocks.prev;
+      const zulu = blocks.clock.zulu;
+      const fob = this.read("FUEL TOTAL QUANTITY", "gallons");
+      // As the pilot sets the sim's clock, the times noted move with it,
+      // as the block times do: only what the flight took counts.
+      const set = blocks.clockSet;
+      if (set) {
+        this.nextFrom = withClock(this.nextFrom, set);
+        if (this.last) {
+          this.last.zulu = timeOfDay(this.last.zulu + set);
+        }
+      }
+      const held = this.nextFuel;
+      if (t !== this.times) {
+        this.times = t;
+        this.startOver();
+        // Taken off again with the engines kept running: from where the
+        // aircraft moved off, as the block times.
+        if (t.takeoff !== null && held) {
+          this.fuel = held;
+        }
+      }
+      const before = this.last;
+      const sec = before ? secondsBetween(before.zulu, zulu) : 0;
+      if (this.fuel && t.engineStop === null) {
+        this.fuel.look(fob, tracker.flowNow, sec);
+      } else if (!this.fuel && running) {
+        this.fuel = new FuelWatch(fob);
+      }
+      if (blocks.nextOffBlocks === null) {
+        this.nextFuel = null;
+      } else if (held && this.nextFrom === blocks.nextOffBlocks) {
+        held.look(fob, tracker.flowNow, sec);
+      } else {
+        this.nextFuel = new FuelWatch(fob);
+      }
+      this.nextFrom = blocks.nextOffBlocks;
+
+      const flying = !onGround && running && blocks.flown;
+      if (flying && d && tracker.routeId === d.route.id) {
+        this.details = d;
+        if (t.takeoff !== null && tracker.passed[0] === t.takeoff) {
+          this.taken = d;
+        }
+      }
+      this.landed = this.landed || t.landing !== null;
+      // Not in a bounce, whose touchdown before it may be the last noted.
+      if (
+        !onGround &&
+        this.read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT
+      ) {
+        this.touchedBefore = this.touchdownFps();
+        this.more = this.landed;
+      }
+      if (!flying || !before || sec > CRUISE_GAP_S) {
+        this.endStretch();
+      } else if (sec > 0) {
+        this.gather(before.fob, fob, tracker.flowNow, sec);
+      }
+      this.last = { zulu, fob };
+      this.sumUp(tracker, zulu);
+      this.keeper.tick();
+    }
+
+    /**
+     * Adds the sec seconds since the look before to the minute, its fuel
+     * on board from to fob.
+     */
+    gather(from, fob, flow, sec) {
+      const read = this.read;
+      const m = this.minute || new CruiseMinute(from);
+      this.minute = m;
+      const alt = read("INDICATED ALTITUDE", "feet");
+      m.fuel.look(fob, flow, sec);
+      m.sec += sec;
+      m.sums.alt += alt * sec;
+      m.sums.tas += read("AIRSPEED TRUE", "knots") * sec;
+      m.sums.ias += read("AIRSPEED INDICATED", "knots") * sec;
+      m.sums.flow += flow * sec;
+      m.lowest = Math.min(m.lowest, alt);
+      m.highest = Math.max(m.highest, alt);
+      if (m.sec < CRUISE_MINUTE_S) {
+        return;
+      }
+      this.minute = null;
+      if (!m.level) {
+        this.stretch = null;
+      } else if (this.stretch && this.stretch.takes(m)) {
+        this.stretch.add(m);
+      } else {
+        this.stretch = new CruiseStretch(m);
+      }
+      const s = this.stretch;
+      if (s && s.sec >= CRUISE_MIN_S && !this.stretches.includes(s)) {
+        this.stretches.push(s);
+      }
+    }
+
+    /** The cruise ends here: what was gathered of a minute doesn't count. */
+    endStretch() {
+      this.minute = null;
+      this.stretch = null;
+    }
+
+    /**
+     * Sums up the flight once it landed for good, see Landed.stayed, not
+     * at a touch and go, and the fuel used once its engines stopped, and
+     * forgets it as the aircraft flies again.
+     * @param {Tracker} tracker
+     * @param {number} zulu
+     */
+    sumUp(tracker, zulu) {
+      const t = tracker.times;
+      const was = this.flown.get();
+      if (t.landing === null) {
+        this.flown.set(null);
+        return;
+      }
+      if (!was) {
+        const ground = tracker.blocks.ground;
+        if (
+          ground &&
+          ground.stayed &&
+          secondsBetween(t.landing, zulu) >= LANDED_S
+        ) {
+          const levels = this.levels();
+          this.keeper.keep(levels);
+          const d = this.arrived(tracker);
+          this.flown.set({
+            planned: d && plannedFor(d, t),
+            fuelGal: null,
+            touchdownFpm: this.touchdown(),
+            levels,
+            route: (d || this.details || { route: null }).route,
+            lbsPerGallon: this.read("FUEL WEIGHT PER GALLON", "pounds"),
+          });
+        }
+        return;
+      }
+      if (was.fuelGal === null && t.engineStop !== null) {
+        const fuel = this.fuel;
+        if (t.takeoff !== null && fuel && !fuel.changed && fuel.used > 0) {
+          this.flown.set(Object.assign({}, was, { fuelGal: fuel.used }));
+        }
+      }
+    }
+
+    /**
+     * The route the flight was flown by, see taken, null unless from its
+     * start to its destination, where the aircraft landed: its start being
+     * the flight's own takeoff, and the aircraft not having climbed away
+     * from another landing, see more, at a touch and go or after a stop too
+     * short for block times of its own, see TURNAROUND_S: the flight is
+     * longer than it then. The leg flown tells that it was flown to its
+     * end; once another came in the air, only where that isn't its start
+     * too.
+     * @param {Tracker} tracker
+     * @returns {RouteDetails | null}
+     */
+    arrived(tracker) {
+      const d = this.taken;
+      if (!d || !d.legs || this.more) {
+        return null;
+      }
+      const pts = d.route.points;
+      const end = pts[pts.length - 1];
+      const off = distanceM(
+        this.read("PLANE LATITUDE", "degrees"),
+        this.read("PLANE LONGITUDE", "degrees"),
+        end.lat,
+        end.lon,
+      );
+      const toEnd =
+        tracker.routeId === d.route.id
+          ? tracker.legIndex === pts.length - 1
+          : distanceM(pts[0].lat, pts[0].lon, end.lat, end.lon) > NEAR_START_M;
+      return toEnd && off <= NEAR_START_M ? d : null;
+    }
+
+    /**
+     * The rate of descent at the last touchdown, in feet a minute, by the
+     * sim's own note of it: null where it has none, or still an earlier
+     * one's, e.g. as MSFS moved the aircraft to the ground. UNCONFIRMED in
+     * the sim: its sign, left out here, and that it is there within
+     * LANDED_S.
+     */
+    touchdown() {
+      const fps = this.touchdownFps();
+      const fpm = Math.abs(fps) * 60;
+      return fps !== this.touchedBefore && fpm >= 1 && fpm < Infinity
+        ? fpm
+        : null;
+    }
+
+    /** The sim's note of the last touchdown, in feet a second. */
+    touchdownFps() {
+      return Number(
+        this.read("PLANE TOUCHDOWN NORMAL VELOCITY", "feet per second"),
+      );
+    }
+
+    /**
+     * The cruise measured, by altitude: at altitudes within LEVEL_APART_FT
+     * of each other the one of the longest stretch, and of more than
+     * MAX_LEVELS those.
+     * @returns {CruiseLevel[]}
+     */
+    levels() {
+      /** @type {CruiseLevel[]} */
+      const out = [];
+      this.stretches
+        .map((s) => s.measured())
+        .filter((l) => l !== null)
+        .sort((a, b) => b.minutes - a.minutes)
+        .forEach((l) => {
+          if (out.every((o) => Math.abs(o.altFt - l.altFt) > LEVEL_APART_FT)) {
+            out.push(l);
+          }
+        });
+      return out.slice(0, MAX_LEVELS).sort((a, b) => a.altFt - b.altFt);
+    }
+  }
+
+  /**
+   * What d's route planned for the flight of block times t: the pilot
+   * log's totals, in still air, the fuel with the taxi fuel where the
+   * aircraft taxied out.
+   * @param {RouteDetails} d
+   * @param {BlockTimes} t
+   * @returns {FlightPlanned}
+   */
+  function plannedFor(d, t) {
+    const fuel = d.legs.fuel;
+    const taxi = t.offBlocks === null ? 0 : taxiFuel(d.route);
+    return { sec: d.legs.sec, fuel: fuel === null ? null : fuel + taxi };
+  }
+
+  /** Minutes of cruise that go together, see Measured, from the first on. */
+  class CruiseStretch {
+    /** @param {CruiseMinute} first */
+    constructor(first) {
+      this.sec = 0;
+      this.used = 0;
+      this.sums = { alt: 0, tas: 0, ias: 0, flow: 0 };
+      this.add(first);
+    }
+
+    /** Whether m goes on as the stretch so far. */
+    takes(m) {
+      const mean = (of, name) => of.sums[name] / of.sec;
+      const near = (name, share) =>
+        Math.abs(mean(m, name) - mean(this, name)) <= share * mean(this, name);
+      return (
+        Math.abs(mean(m, "alt") - mean(this, "alt")) <= STEADY_FT &&
+        near("tas", STEADY_TAS) &&
+        near("flow", STEADY_FLOW)
+      );
+    }
+
+    /** @param {CruiseMinute} m */
+    add(m) {
+      this.sec += m.sec;
+      this.used += m.fuel.used;
+      for (const name of Object.keys(this.sums)) {
+        this.sums[name] += m.sums[name];
+      }
+    }
+
+    /**
+     * What the stretch measured: null below sea level, which SkyDemon has
+     * no level for, and where the tanks lost nothing, e.g.
+     * with unlimited fuel, or not what the engines' fuel flow says, by
+     * more than FLOW_FACTOR.
+     * @returns {CruiseLevel | null}
+     */
+    measured() {
+      const mean = (name) => this.sums[name] / this.sec;
+      const gph = (this.used / this.sec) * 3600;
+      const flowGph = mean("flow");
+      const altFt = Math.round(mean("alt") / 100) * 100;
+      if (
+        !(altFt >= 0) ||
+        !(gph > 0) ||
+        (flowGph > 0 &&
+          (gph > flowGph * FLOW_FACTOR || gph * FLOW_FACTOR < flowGph))
+      ) {
+        return null;
+      }
+      return {
+        altFt,
+        kt: mean("tas"),
+        kias: mean("ias"),
+        gph,
+        flowGph,
+        minutes: Math.floor(this.sec / 60),
+      };
+    }
+  }
+
+  /**
+   * Hands the cruise measured to SkyDemonConnect, which keeps it for
+   * Create SkyDemon aircraft, see MEASURED_URL: once per landing, and again
+   * every KEEP_RETRY_MS while it doesn't answer, KEEP_TRIES times at most.
+   * The page doesn't wait for it.
+   */
+  class LevelKeeper {
+    constructor() {
+      // body is what is yet to be taken, null without; running: it is
+      // being asked; tries how often it was, and at when it may be again,
+      // in milliseconds since 1970.
+      /** @type {string | null} */
+      this.body = null;
+      this.running = false;
+      this.tries = 0;
+      this.at = 0;
+    }
+
+    /**
+     * levels of the aircraft in the sim to be kept, instead of any before.
+     * @param {CruiseLevel[]} levels
+     */
+    keep(levels) {
+      if (levels.length === 0) {
+        return;
+      }
+      /** @type {MeasuredCruise} */
+      const post = {
+        title: sentText("TITLE"),
+        levels: levels.map((l) => ({
+          altFt: l.altFt,
+          kt: l.kt,
+          gph: l.gph,
+          minutes: l.minutes,
+        })),
+      };
+      this.body = JSON.stringify(post);
+      this.tries = 0;
+      this.at = 0;
+    }
+
+    /** Asks SkyDemonConnect, where it is time to. */
+    tick() {
+      if (this.body !== null && !this.running && Date.now() >= this.at) {
+        this.running = true;
+        this.at = Date.now() + KEEP_RETRY_MS;
+        this.tries++;
+        this.ask(this.body).then(() => {
+          this.running = false;
+        });
+      }
+    }
+
+    /** tick's request, which never throws. */
+    async ask(body) {
+      let again = true;
+      try {
+        const answer = await postProven(
+          MEASURED_URL,
+          "measured",
+          KEEP_MS,
+          body,
+        );
+        // Any other refusal stays one, e.g. an older SkyDemonConnect's.
+        again = answer.status === 429 || answer.status === 503;
+        if (!answer.ok) {
+          throw refusedError(answer, "measured");
+        }
+      } catch (e) {
+        console.log(
+          "[SkyDemonConnect] the cruise measured wasn't kept on the PC: " +
+            errorText(e),
+        );
+      }
+      // Not one measured since.
+      if (this.body === body && (!again || this.tries >= KEEP_TRIES)) {
+        this.body = null;
       }
     }
   }
@@ -14990,6 +15968,228 @@
             errorText(e),
         );
       }
+    }
+  }
+
+  // ---- A tap on a frequency ----------------------------------------------
+
+  // The standby radios a tap on a frequency of the page tunes, by the
+  // attribute's word, see freqsHtml: a voice frequency COM1's, a VOR's
+  // NAV1's, never an active one, so that nothing changes under the pilot.
+  // The events and their Hz as the cockpit set-up's, see comSteps.
+  /** @type {Record<string, { key: string, event: string, available: string, radio: string, min: number, max: number, text: (mhz: number) => string }>} */
+  const TAPPED_RADIOS = {
+    com: {
+      key: "com1s",
+      event: "K:COM_STBY_RADIO_SET_HZ",
+      available: "COM AVAILABLE:1",
+      radio: "COM1",
+      min: COM_MIN_MHZ,
+      max: COM_MAX_MHZ,
+      text: comText,
+    },
+    nav: {
+      key: "nav1s",
+      event: "K:NAV1_STBY_SET_HZ",
+      available: "NAV AVAILABLE:1",
+      radio: "NAV1",
+      min: NAV_MIN_MHZ,
+      max: NAV_MAX_MHZ,
+      text: navText,
+    },
+  };
+
+  /**
+   * What the last tap on a frequency did: of, the frequency, as freqsHtml
+   * names it, e.g. "com 118.755"; text, what to say of it; warn, whether
+   * the aircraft didn't take it.
+   * @typedef {{ of: string, text: string, warn: boolean }} Tuned
+   */
+
+  /**
+   * Tunes a frequency tapped on the page, see freqsHtml, into the standby
+   * of COM1 or NAV1, see TAPPED_RADIOS, reads it back, and says so in
+   * tuned for TUNED_SHOWN_MS, null else. The newest tap's is said.
+   */
+  class Tuner {
+    /**
+     * @param {CockpitSetup} setup the app's, whose read again and set
+     * again leave what the pilot tapped, see CockpitSetup.takeOwn.
+     */
+    constructor(setup) {
+      this.setup = setup;
+      /** @type {Subject<Tuned | null>} */
+      this.tuned = sdk.Subject.create(null);
+      // taps counts the taps, and newest is each radio's last, by key.
+      this.taps = 0;
+      /** @type {Map<string, number>} */
+      this.newest = new Map();
+    }
+
+    /**
+     * Tunes of, the frequency tapped, e.g. "com 118.755". Never fails.
+     * @param {string} of
+     */
+    async tune(of) {
+      const [kind, value] = of.split(" ");
+      const r = TAPPED_RADIOS[kind];
+      const mhz = Number(value);
+      if (!r || !(mhz >= r.min && mhz < r.max)) {
+        return;
+      }
+      const tap = ++this.taps;
+      this.newest.set(r.key, tap);
+      /** @type {(text: string, warn: boolean) => void} */
+      const say = (text, warn) => {
+        console[warn ? "error" : "log"]("[SkyDemonConnect] tapped: " + text);
+        if (tap === this.taps) {
+          this.tuned.set({ of, text, warn });
+          setTimeout(() => {
+            if (tap === this.taps) {
+              this.tuned.set(null);
+            }
+          }, TUNED_SHOWN_MS);
+        }
+      };
+      const what = r.radio + " standby " + r.text(mhz);
+      const notTaken = what + " not taken: tune it on the radio";
+      try {
+        if (!SimVar.GetSimVarValue(r.available, "bool")) {
+          say("This aircraft has no " + r.radio, true);
+          return;
+        }
+        this.tuned.set({ of, text: what + "…", warn: false });
+        /** @type {SetupStep} */
+        const s = {
+          key: r.key,
+          want: mhz,
+          // In whole kHz, as the set-up's.
+          set: keySetter(r.event, "Hz", Math.round(mhz * 1000) * 1000),
+          group: "",
+          part: "",
+          label: r.radio + " STBY",
+          keeper: "radio",
+          what,
+          text: r.text,
+          line: what,
+          notTaken,
+        };
+        const before = { [r.key]: setupVar(r.key) };
+        const active = radioSide(r.key);
+        const giveBack = this.setup.takeOwn(r.key, mhz);
+        const [read] = setAndRead([s], () => true, readBacks());
+        const { got, side } = await read;
+        if (
+          !stillSet(s, got) &&
+          side !== undefined &&
+          stillSet(s, side) &&
+          side !== active
+        ) {
+          say(r.radio + " " + r.text(mhz) + ", flipped by you", false);
+          return;
+        }
+        const text = readStep(s, before, got);
+        if (s.result === "not") {
+          giveBack();
+        }
+        if (tap !== this.newest.get(r.key)) {
+          // The radio holds the next one by now, whatever it took.
+          console.log(
+            "[SkyDemonConnect] tapped: " + what + ", replaced by the next tap",
+          );
+          return;
+        }
+        say(text, s.result !== "set");
+      } catch (e) {
+        console.error("[SkyDemonConnect] tapped: " + errorText(e));
+        say(notTaken, true);
+      }
+    }
+  }
+
+  // ---- The FIS where the aircraft flies ----------------------------------
+
+  /**
+   * Whom to call where the aircraft flies, for the page, see
+   * fisHtml: the FIS of openAIP's sector there, as SkyDemonConnect
+   * answers it, see askFis, asked for in flight only, every FIS_ASK_MS at
+   * most: again once the aircraft moved FIS_MOVED_M, or FIS_CLIMBED_FT up
+   * or down, or as far as the nearest edge or limit of a sector was, as it
+   * may be in another sector then; without one, e.g. without an openAIP key,
+   * every FIS_ASK_MS. None until it is answered, on the ground, and where
+   * the last answer had none, or none came. Never fails.
+   */
+  class FlightFis {
+    constructor() {
+      // asked is where the FIS found was asked for, { lat, lon, ft, m,
+      // upFt }, m how far, and upFt how far up or down, until it is asked
+      // for again, null for none found;
+      // askedAt when it last was, null for never in this flight, of the
+      // app's flight; and asking counts the asks.
+      /** @type {{ lat: number, lon: number, ft: number, m: number, upFt: number } | null} */
+      this.asked = null;
+      /** @type {number | null} */
+      this.askedAt = null;
+      this.flight = 0;
+      this.asking = 0;
+      /** @type {AreaFis | null} */
+      this.fis = null;
+    }
+
+    /**
+     * The FIS for the aircraft at p, ft above the sea, in flight or not,
+     * in flight, the app's, asked for again where it is time: null for
+     * none.
+     * @param {{ lat: number, lon: number }} p
+     * @param {number} ft
+     * @param {boolean} aloft
+     * @param {number} flight
+     * @returns {AreaFis | null}
+     */
+    here(p, ft, aloft, flight) {
+      if (flight !== this.flight) {
+        this.flight = flight;
+        this.asking++;
+        this.fis = null;
+        this.asked = null;
+        this.askedAt = null;
+      }
+      if (!aloft || !onGlobe(p) || !Number.isFinite(ft)) {
+        return null;
+      }
+      const now = Date.now();
+      const a = this.asked;
+      if (
+        (this.askedAt === null || now - this.askedAt >= FIS_ASK_MS) &&
+        (!a ||
+          distanceM(p.lat, p.lon, a.lat, a.lon) >= a.m ||
+          Math.abs(ft - a.ft) >= a.upFt)
+      ) {
+        this.askedAt = now;
+        this.ask(p, ft);
+      }
+      return this.fis;
+    }
+
+    /** Asks for the FIS at p, ft above the sea, see here. */
+    async ask(p, ft) {
+      const n = ++this.asking;
+      const found = await askFis(
+        "the aircraft in flight",
+        p,
+        "&alt=" + Math.round(ft),
+      );
+      if (n !== this.asking) {
+        return;
+      }
+      this.fis = found && { mhz: found.mhz, name: found.name };
+      this.asked = found && {
+        lat: p.lat,
+        lon: p.lon,
+        ft,
+        m: Math.min(FIS_MOVED_M, found.edgeNm * METERS_PER_NM),
+        upFt: Math.min(FIS_CLIMBED_FT, found.limitFt),
+      };
     }
   }
 
@@ -16359,9 +17559,11 @@
    * the aircraft isn't at the route's start, airport, the one that is set
    * up alone, "" for a route, and noLoads, why the set-up of a route
    * wouldn't load its fuel and payload now, see loadsHeldUp, "" where it
-   * would, or for none to load; and loads, whether the fuel and payload
-   * are all that is left to do, see CockpitSetup.loadLate.
-   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, loads: boolean }} StepsShown
+   * would, or for none to load; loads, whether the fuel and payload are
+   * all that is left to do, see CockpitSetup.loadLate; code, the
+   * transponder's now, by which it would set that or not, and coded,
+   * whether it won't, whatever that is, see CockpitSetup.transponderDone.
+   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, loads: boolean, code: number, coded: boolean }} StepsShown
    */
 
   /**
@@ -16369,8 +17571,8 @@
    * cockpit set-up does, see Sender.setupState; route, whether a route
    * counts for the flight, from, the name of its start, "" for none,
    * atStart, whether the aircraft is there, moving, whether it taxies
-   * there, and noLoads, see StepsShown.
-   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string }} StepsOf
+   * there, and noLoads, code and coded, see StepsShown.
+   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string, code: number, coded: boolean }} StepsOf
    */
 
   /**
@@ -16479,6 +17681,8 @@
           airport: alone ? alone[1] : "",
           noLoads: route && !away ? w.noLoads : "",
           loads,
+          code: w.code,
+          coded: w.coded,
         },
         whatToDo(label, w.from, away, lasted, runs, loads),
       );
@@ -16665,6 +17869,8 @@
       // its answers say it wants them, see pollOnce, and keeps the
       // nearest for the Flight page, see tick.
       this.weather = new SimWeather(() => this.facLoader);
+      // flightFis is the FIS where the aircraft flies, for the page Flight.
+      this.flightFis = new FlightFis();
       // connectVersion is SkyDemonConnect's version, as its answer read
       // last tells it, for the page, "" for none, also once it is down.
       this.connectVersion = sdk.Subject.create("");
@@ -16680,6 +17886,10 @@
       /** @type {Subject<Live | null>} */
       this.live = sdk.Subject.create(null);
       this.times = sdk.Subject.create(this.tracker.times);
+      // measured sums up the flight after its landing, and flown is that,
+      // null before.
+      this.measured = new Measured(this.tracker.read);
+      this.flown = this.measured.flown;
       this.tracking = false;
       this.timesShown = "";
       // route is the newest route, lastId the one last sent or offered.
@@ -16710,6 +17920,10 @@
       // didn't take some of it, see showSetup. setupSwitch is the page's
       // switch, which SkyDemonConnect keeps, see CockpitSwitch.
       this.setup = new CockpitSetup(() => this.facLoader);
+      // tuner tunes a frequency tapped on the page, and says how it went
+      // in tuned.
+      this.tuner = new Tuner(this.setup);
+      this.tuned = this.tuner.tuned;
       // Why a tap on Send didn't set up anew, once its set-up waited.
       this.setup.onNotAnew = (why) => this.sayNotAnew(why);
       // Load, or a load again, running: a set-up waits for it.
@@ -17072,10 +18286,16 @@
           }
           // The nearest METAR for the Flight page, of those kept, looked
           // up again every minute meanwhile: none before the engines run,
-          // as the live log.
+          // as the live log. And the FIS where the aircraft flies.
           if (t.live) {
             this.weather.gather(this.flight);
             t.live.metar = this.weather.nearest(planePosition());
+            t.live.fis = this.flightFis.here(
+              planePosition(),
+              SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
+              !onGround(),
+              this.flight,
+            );
           }
           this.live.set(t.live);
           // A copy when they changed, so that a change is one.
@@ -17087,6 +18307,7 @@
           this.checkTaxi();
           this.dropLoadSaid();
           this.nameLanding();
+          this.measured.tick(this.tracker, d);
         }
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));
@@ -18103,16 +19324,18 @@
     /**
      * Shows the steps a cockpit set-up waits for, see SetupSteps, from the
      * flight's start until it set up, and again while it waits for power
-     * to do so anew, or to load the fuel and payload left out, see
-     * CockpitSetup.pending: none with its switch off, once the
-     * aircraft has flown, before the turnaround after a landing, or while
-     * SkyDemonConnect doesn't answer, nor, at its start, for a route that
-     * waits for a tap on Send to avionics, or for the avionics, which ask
-     * the pilot first or can't take it, see pilotAsked: nothing is set up
-     * for it before. Nor while a route plugin that set up for a route
-     * before has yet to tell that it loaded the newest, see setupOther.
+     * to do so anew, or for a route after the airport alone, or to load
+     * the fuel and payload left out, see CockpitSetup.pending: none with its
+     * switch off, once the aircraft has flown, before the turnaround after a
+     * landing, or while SkyDemonConnect doesn't answer, nor, at its start,
+     * for a route that waits for a tap on Send to avionics, or for the
+     * avionics, which ask the pilot first or can't take it, see pilotAsked:
+     * nothing is set up for it before. Nor while a route plugin that set up
+     * for a route before has yet to tell that it loaded the newest, see
+     * setupOther.
      */
     showSteps() {
+      const was = this.steps.get();
       /** @type {StepsShown | null} */
       let steps = null;
       if (this.away) {
@@ -18153,12 +19376,37 @@
             atStart: at,
             moving: groundSpeedKt() > TAXI_OUT_KT,
             noLoads: route ? this.noLoads(route) : "",
+            code: setupVar("xpdr"),
+            // Not by the set-up that sets it just now.
+            coded:
+              was && state.includes(SETUP_RUNS_TEXT)
+                ? was.coded
+                : this.transponderDone(),
           });
         }
       }
-      if (JSON.stringify(steps) !== JSON.stringify(this.steps.get())) {
+      if (JSON.stringify(steps) !== JSON.stringify(was)) {
         this.steps.set(steps);
       }
+    }
+
+    /**
+     * Whether a set-up of this flight no longer sets the transponder, see
+     * CockpitSetup.transponderDone, which a route plugin's tells by the
+     * lines of what it did.
+     */
+    transponderDone() {
+      return (
+        this.setup.transponderDone() ||
+        (this.setupByPlugin &&
+          this.setUpSaid() !== "" &&
+          this.setupLines
+            .get()
+            .concat(this.setupEarlier)
+            .some((l) =>
+              /^Transponder (?:\d{4}(?! stays)|.* only once)/.test(l),
+            ))
+      );
     }
 
     /**
@@ -21941,14 +23189,15 @@
    * planned, and of each point behind when it was passed, the takeoff at
    * the start. The row of the point flown to is marked. A tap on a row,
    * see POINT_ATTR, opens below it what else the leg has, see
-   * pointMoreHtml: open is the point it is of, null for none. The fuel in
-   * the unit the route shows it in, see shownUnit; the units are in the
-   * headings.
+   * pointMoreHtml: open is the point it is of, null for none, and tuned
+   * what the last tap on a frequency there did. The fuel in the unit the
+   * route shows it in, see shownUnit; the units are in the headings.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
+   * @param {Tuned | null} [tuned]
    */
-  function routeHtml(d, live, open) {
+  function routeHtml(d, live, open, tuned) {
     const r = d.route;
     const flying = logsLive(live, r);
     const unit = shownUnit(r);
@@ -21992,7 +23241,7 @@
           ? '<tr class="sdc-more' +
             (cls ? " " + cls : "") +
             '"><td colspan="6">' +
-            pointMoreHtml(d, i) +
+            pointMoreHtml(d, i, tuned) +
             "</td></tr>"
           : "")
       );
@@ -22090,7 +23339,7 @@
       '<tr class="sdc-total"><td colspan="6">' +
       listHtml(["Total " + total[0]].concat(total.slice(1))) +
       "</td></tr></table>" +
-      '<div class="sdc-hint">Tap a point for more of its leg</div>' +
+      '<div class="sdc-hint">Tap a point for its leg and frequencies, a frequency to tune it</div>' +
       creditsHtml(r.points)
     );
   }
@@ -22117,15 +23366,83 @@
     );
   }
 
+  // The attribute of a frequency's button on the page, see freqHtml.
+  const TUNE_ATTR = "data-tune";
+
+  /**
+   * The frequency of part, one of facilityInfo's, as Tuner.tune takes it:
+   * "com 118.755" of "TWR 118.755", "nav 115.95" of a VOR's "115.95"; ""
+   * where neither COM1 nor NAV1 tunes it, e.g. an NDB's, an elevation or
+   * an ATIS on a VOR.
+   * @param {string} part
+   */
+  function tunable(part) {
+    const [, voice, vor] =
+      /^(?:[A-Z]+ (\d{3}\.\d{3})|(\d{3}\.\d{2}))$/.exec(part) || [];
+    const [kind, value] = voice ? ["com", voice] : ["nav", vor];
+    const r = TAPPED_RADIOS[kind];
+    const mhz = Number(value);
+    return mhz >= r.min && mhz < r.max ? kind + " " + value : "";
+  }
+
+  /**
+   * Frequencies to tap, as HTML: parts, each its frequency, see tunable,
+   * and its text, escaped, e.g. "TWR 118.755", as buttons, which the
+   * page's one listener takes, see tappedFrequency, and below them what
+   * the last tap did, tuned, if on one of them; "" for none.
+   * @param {{ of: string, text: string }[]} parts
+   * @param {Tuned | null} [tuned]
+   */
+  function freqsHtml(parts, tuned) {
+    if (parts.length === 0) {
+      return "";
+    }
+    return (
+      '<div class="sdc-buttons sdc-freqs">' +
+      parts
+        .map(
+          (p) =>
+            '<div class="sdc-button" ' +
+            TUNE_ATTR +
+            '="' +
+            p.of +
+            '">' +
+            p.text +
+            "</div>",
+        )
+        .join("") +
+      "</div>" +
+      (tuned && parts.some((p) => p.of === tuned.of)
+        ? "<div" +
+          (tuned.warn ? ' class="sdc-warn"' : "") +
+          ">" +
+          escapeHtml(tuned.text) +
+          "</div>"
+        : "")
+    );
+  }
+
+  /**
+   * The frequency of the button of freqsHtml el is, or is in, as
+   * Tuner.tune takes it, "" for none.
+   * @param {any} el
+   */
+  function tappedFrequency(el) {
+    return tappedAttribute(el, TUNE_ATTR);
+  }
+
   /**
    * What else the pilot log knows of point i of d's route and the leg to
    * it, as HTML, below its row: the leg's true airspeed, its time and
    * fuel in still air, the point's position, of one without a facility,
-   * else its frequencies and elevation, see facilityInfo.
+   * else its elevation and its frequencies, see facilityInfo, those to
+   * tap in a row of their own, with what the last tap did, tuned, see
+   * freqsHtml.
    * @param {RouteDetails} d
    * @param {number} i
+   * @param {Tuned | null} [tuned]
    */
-  function pointMoreHtml(d, i) {
+  function pointMoreHtml(d, i, tuned) {
     const leg = i > 0 ? d.legs.legs[i - 1] : null;
     const parts = [];
     if (leg && leg.kt > 0) {
@@ -22139,13 +23456,22 @@
     }
     const pos = leg ? leg.toPos : d.legs.fromPos;
     const info = leg ? leg.toInfo : d.legs.fromInfo;
+    /** @type {{ of: string, text: string }[]} */
+    const freqs = [];
     if (pos) {
       parts.push(escapeHtml(pos));
     } else if (info) {
       // Its parts, e.g. "TWR 118.755 · 189 ft", see facilityInfo.
-      parts.push(...info.split(" · ").map(escapeHtml));
+      for (const part of info.split(" · ")) {
+        const of = tunable(part);
+        if (of) {
+          freqs.push({ of, text: escapeHtml(part) });
+        } else {
+          parts.push(escapeHtml(part));
+        }
+      }
     }
-    return parts.length > 0 ? listHtml(parts) : "Nothing else known";
+    return listHtml(parts) + freqsHtml(freqs, tuned) || "Nothing else known";
   }
 
   // Whose names need no credit: a user waypoint's from SkyDemon, the
@@ -22204,6 +23530,35 @@
       "</div><div>" +
       escapeHtml(metarBody(metar.text, metar.ident)) +
       "</div>"
+    );
+  }
+
+  /**
+   * The FIS where the aircraft flies, fis, see FlightFis, as the HTML of
+   * its card: openAIP's credit, a button to tap, e.g.
+   * "126.950 Muenchen Information", see freqsHtml, and tuned, what the
+   * last tap did; "" without one.
+   * @param {AreaFis | null | undefined} fis
+   * @param {Tuned | null} [tuned]
+   */
+  function fisHtml(fis, tuned) {
+    if (!fis) {
+      return "";
+    }
+    const mhz = comText(fis.mhz);
+    const name = airportName(fis.name, "");
+    return (
+      '<div class="sdc-label">FIS here, &copy; openAIP (www.openaip.net),' +
+      " CC BY-NC 4.0</div>" +
+      freqsHtml(
+        [
+          {
+            of: "com " + mhz,
+            text: mhz + (name ? " " + escapeHtml(name) : ""),
+          },
+        ],
+        tuned,
+      )
     );
   }
 
@@ -22561,15 +23916,26 @@
    * @returns {number | null}
    */
   function tappedNumber(el, attr, least) {
+    const text = tappedAttribute(el, attr);
+    const n = text === "" ? NaN : Number(text);
+    return Number.isInteger(n) && n >= least ? n : null;
+  }
+
+  /**
+   * The attribute name of the nearest of el, an element or a text tapped,
+   * and those it is in, that has it, "" for none.
+   * @param {any} el
+   * @param {string} name
+   */
+  function tappedAttribute(el, name) {
     for (let at = el; at; at = at.parentNode) {
-      const text =
-        typeof at.getAttribute === "function" ? at.getAttribute(attr) : null;
-      const n = text === null || text === "" ? NaN : Number(text);
-      if (Number.isInteger(n) && n >= least) {
-        return n;
+      const value =
+        typeof at.getAttribute === "function" ? at.getAttribute(name) : null;
+      if (value) {
+        return String(value);
       }
     }
-    return null;
+    return "";
   }
 
   /**
@@ -22610,6 +23976,7 @@
       (r.simBrief
         ? line("Nothing from SimBrief: " + r.simBrief + ".", "sdc-dim")
         : list("From SimBrief", r.fromSimBrief)) +
+      list("Cruise measured in your flights", r.measured) +
       list("Defaults", r.defaults) +
       (Array.isArray(r.handbook) && r.handbook.length > 0
         ? line(
@@ -22901,6 +24268,15 @@
     // What a tap opens belongs to the row above it.
     ".skydemon-connect .sdc-legs .sdc-more td { padding-top: 0;" +
     " font-size: 0.8889em; }" +
+    // Frequencies to tap, see freqsHtml: as buttons no wider than their
+    // text, in the pilot log's smaller text 60 px high on the tablet, 50
+    // px in a window of about 530.
+    ".skydemon-connect .sdc-freqs .sdc-button { flex: 0 1 auto;" +
+    " color: white; }" +
+    ".skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px;" +
+    " white-space: normal; }" +
+    ".skydemon-connect .sdc-more .sdc-button { padding: 0.55em 1em;" +
+    " font-size: 1.25em; }" +
     ".skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px;" +
     " border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #99a1b0; }" +
@@ -23336,10 +24712,22 @@
       (m) => ({ label: m[1], value: m[2], note: m[3] }),
     ],
     [
+      /^Transponder (\d{4})\b/,
+      (m) => ({ label: "Transponder", value: m[1], note: "VFR" }),
+    ],
+    [
       /^Fuel and payload, SkyDemon's: .*?\bfuel ([\d.,]+ [^;(]+?)(?: \(([^)]*)\))?(?:[;:,]|$)/,
       (m) => ({ label: "Fuel", value: m[1], note: m[2] }),
     ],
   ];
+
+  // The transponder's line where a code ATC may have assigned stays, see
+  // transponderSteps: its code, and why.
+  const CODE_STAYS = /^Transponder (\d{4}) stays, not set to \d+: (.*)$/;
+
+  // The transponder's line where the code was dialled in as the set-up set
+  // its own, see meanwhileLine: what became of it.
+  const CODE_CHANGED = /^Transponder \d{4}: (changed to \d{4} meanwhile)/;
 
   /**
    * The value l, a line of a cockpit set-up, tells, see SETUP_VALUES, null
@@ -23435,6 +24823,18 @@
         );
         continue;
       }
+      const code = CODE_STAYS.exec(l);
+      if (code) {
+        not.push(
+          "transponder, which stays at " + code[1] + " (" + code[2] + ")",
+        );
+        drop(l);
+        continue;
+      }
+      const changed = CODE_CHANGED.exec(l);
+      if (changed) {
+        not.push("transponder (" + changed[1] + ")");
+      }
       // One the pilot's or the aircraft's own since isn't as set: one set
       // again after it changed is, see RecheckPass.readSetAgain.
       if (
@@ -23504,12 +24904,15 @@
    * as the set-up works it out, see CockpitSetup.decide, by the sim's
    * facilities in w, its route airportRoute's for the airport alone:
    * figures, the altitude, heading and QNH of now, the frequencies the
-   * radios get, but on standby, and, with loads, the fuel and payload.
+   * radios get, but on standby, the transponder's code, unless coded, that
+   * it won't be set, see CockpitSetup.transponderDone, and, with loads, the
+   * fuel and payload; not, why the transponder won't be, in words.
    * @param {SetupFor} w
    * @param {boolean} loads
-   * @returns {Figure[]}
+   * @param {boolean} [coded]
+   * @returns {{ figures: Figure[], not: string[] }}
    */
-  function comingCells(w, loads) {
+  function comingCells(w, loads, coded = false) {
     const r = w.route;
     /** @type {SetupStep[]} */
     const steps = [];
@@ -23523,8 +24926,11 @@
     if (w.departure) {
       frequencySteps(w, steps, []);
     }
+    /** @type {string[]} */
+    const skipped = [];
     if (!alone) {
       navaidSteps(w, steps, []);
+      transponderSteps(w, steps, skipped, coded);
     }
     // The standbys, of which COM1's takes a lookup, and the courses, which
     // are the headings' or the ways to the VORs, once they are set.
@@ -23542,7 +24948,15 @@
     if (payload.length > 0) {
       figures.push({ label: "Payload", value: payloadText(payload) });
     }
-    return figures;
+    // Its region may be known only once the airport is looked up.
+    const not = skipped
+      .filter((l) => w.departure || !l.includes(" no VFR code known "))
+      .map((l) =>
+        l
+          .replace(CODE_STAYS, "Not the transponder, which stays at $1: $2")
+          .replace(/^Transponder not set: /, "Not the transponder: "),
+      );
+    return { figures, not };
   }
 
   /**
@@ -23690,31 +25104,55 @@
   }
 
   /**
-   * The destination of a route the aircraft landed at: its name, that in
-   * full, and the seconds the route takes in still air, null without.
-   * @typedef {{ name: string, full: string, sec: number | null }} LandedAt
+   * The destination of a route the aircraft landed at: its name, and that
+   * in full.
+   * @typedef {{ name: string, full: string }} LandedAt
    */
 
   /**
-   * What the page says once the aircraft landed, as HTML, "" before: where,
-   * at, null for elsewhere, and when, and how long it flew, with the time
-   * planned.
+   * Where and when the aircraft landed, at, null elsewhere than at the
+   * route's destination, and the flight summed up, see Measured, as the
+   * HTML of the page Flight's first card: how long it flew, by the block
+   * times t, the fuel used and the touchdown, beside what the route
+   * planned, each where known, and the cruise measured; "" until it is
+   * summed up, flown null, so that the page stays as it is at a touch and
+   * go.
    * @param {BlockTimes} t
    * @param {LandedAt | null} at
+   * @param {Flown | null} flown
    */
-  function landedHtml(t, at) {
-    if (t.landing === null) {
+  function landedHtml(t, at, flown) {
+    if (t.landing === null || !flown) {
       return "";
     }
     const place =
       at && at.full && !sameName(at.full, at.name) ? nameHtml(at.full) : "";
+    const planned = flown.planned || { sec: null, fuel: null };
     /** @type {Figure[]} */
     const figures = [];
     if (t.takeoff !== null) {
       figures.push({
         label: "Flight time",
         value: duration(secondsBetween(t.takeoff, t.landing)),
-        note: at && at.sec !== null ? "planned " + duration(at.sec) : "",
+        note: planned.sec !== null ? "planned " + duration(planned.sec) : "",
+      });
+    }
+    if (flown.fuelGal !== null) {
+      const route = flown.route || NO_ROUTE;
+      const unit = shownUnit(route);
+      figures.push({
+        label: "Fuel used",
+        value: fuelText(flown.fuelGal, unit, flown.lbsPerGallon, false),
+        note:
+          planned.fuel !== null
+            ? "planned " + plannedText(planned.fuel, route)
+            : gallonsNote(flown.fuelGal, unit, "").join(""),
+      });
+    }
+    if (flown.touchdownFpm !== null) {
+      figures.push({
+        label: "Touchdown",
+        value: thousands(Math.round(flown.touchdownFpm / 10) * 10) + " ft/min",
       });
     }
     return (
@@ -23722,7 +25160,69 @@
       '<div class="sdc-label">' +
       listHtml([zuluText(t.landing)].concat(place ? [place] : [])) +
       "</div>" +
-      figuresHtml(figures)
+      figuresHtml(figures) +
+      cruiseHtml(flown)
+    );
+  }
+
+  // The units fuel is shown in without a route.
+  const NO_ROUTE = /** @type {ServerRoute} */ ({ fuelUnit: "L" });
+
+  /**
+   * The cruise measured in the flight f, a value for each altitude, with
+   * SkyDemon's own figures there below, in the units its cruise profile
+   * has, as HTML: "" without any.
+   * @param {Flown} f
+   */
+  function cruiseHtml(f) {
+    if (f.levels.length === 0) {
+      return "";
+    }
+    const route = f.route || NO_ROUTE;
+    const perf = route.performance;
+    // SkyDemon's cruise profile has its speeds as indicated or as true.
+    const indicated = !!perf && !perf.trueAirspeed;
+    const speed = (kt) => Math.round(kt) + (indicated ? " KIAS" : " kt TAS");
+    const burn = (gph) =>
+      burnText(fuelIn(gph, route.fuelUnit, f.lbsPerGallon), route);
+    return (
+      '<div class="sdc-head">Cruise measured</div>' +
+      figuresHtml(
+        f.levels.map((l) => {
+          const cruise = cruiseAt(perf, l.altFt);
+          const said = [];
+          if (cruise && cruise.kt > 0) {
+            said.push(speed(cruise.kt));
+          }
+          if (cruise && cruise.burn > 0) {
+            said.push(burnText(cruise.burn, route));
+          }
+          const notes = [];
+          if (perf && said.length > 0) {
+            notes.push(
+              "SkyDemon's " +
+                (perf.cruise || "cruise") +
+                ": " +
+                said.join(", "),
+            );
+          }
+          if (
+            l.flowGph > 0 &&
+            Math.abs(l.gph - l.flowGph) > FLOW_OFF * l.flowGph
+          ) {
+            notes.push("by the tanks; the fuel flow says " + burn(l.flowGph));
+          }
+          return {
+            label:
+              "At " + thousands(l.altFt) + " ft, over " + l.minutes + " min",
+            value: speed(indicated ? l.kias : l.kt) + ", " + burn(l.gph),
+            note: listHtml(notes.map(escapeHtml)),
+          };
+        }),
+      ) +
+      '<div class="sdc-hint">For the weight, power and temperature flown. To' +
+      " plan with it, type it into the cruise profile of your SkyDemon" +
+      " aircraft.</div>"
     );
   }
 
@@ -23855,6 +25355,7 @@
         "live",
         "logBox",
         "log",
+        "fisCard",
         "metarCard",
         "times",
       ]) {
@@ -24201,6 +25702,7 @@
             div("landedCard", "sdc-card"),
             div("nextCard", "sdc-card"),
             div("live", "sdc-plain"),
+            div("fisCard", "sdc-card"),
           ],
           [
             div("logBox", "", div("log", "")),
@@ -24262,8 +25764,13 @@
       });
       root.addEventListener("mouseup", () => this.released());
       // Also should the EFB tell a tap's click alone: that of a part of
-      // the page comes here after it.
-      root.addEventListener("click", () => {
+      // the page comes here after it. Of a frequency, wherever on the
+      // page, it tunes that, see freqsHtml.
+      root.addEventListener("click", (e) => {
+        const of = tappedFrequency(e && e.target);
+        if (of) {
+          sender.tuner.tune(of);
+        }
         if (this.pressedAt > 0) {
           this.released();
         }
@@ -24314,8 +25821,8 @@
         ],
         fuel,
       );
-      all([sender.live], () => this.showLive());
-      all([sender.times], times);
+      all([sender.live, sender.tuned], () => this.showLive());
+      all([sender.times, sender.flown], times);
       all(
         [
           sender.canFile,
@@ -24723,8 +26230,12 @@
       let line;
       if (next) {
         const w = this.setupNext(next);
-        figures = w ? this.coming(w, next) : [];
-        hint = this.alsoComing(w, next);
+        const coming = this.coming(w, next);
+        figures = coming.figures;
+        hint = [this.alsoComing(w, next)]
+          .concat(coming.not)
+          .filter(Boolean)
+          .join(". ");
         line = markedHtml(
           "",
           "Will be set" +
@@ -24854,20 +26365,28 @@
     /**
      * The values that the set-up of next sets, see setupNext and
      * comingCells, the fuel and payload where it would load them now:
-     * none where the aircraft can't be read, which is logged.
-     * @param {SetupFor} next
+     * none without next, nor where the aircraft can't be read, which is
+     * logged.
+     * @param {SetupFor | null} next
      * @param {StepsShown} steps
+     * @returns {ReturnType<typeof comingCells>}
      */
     coming(next, steps) {
       const s = this.props.sender;
       try {
-        return comingCells(next, s.loadsSwitch.on.get() && !steps.noLoads);
+        if (next) {
+          return comingCells(
+            next,
+            s.loadsSwitch.on.get() && !steps.noLoads,
+            steps.coded,
+          );
+        }
       } catch (e) {
         console.error(
           "[SkyDemonConnect] what the set-up will set: " + errorText(e),
         );
-        return [];
       }
+      return { figures: [], not: [] };
     }
 
     /**
@@ -25066,7 +26585,8 @@
       // A flight without a route has its name alone, see
       // Sender.flightName.
       const name = this.props.sender.noRoute.get();
-      const of = [d, name, this.openPoint];
+      const tuned = this.props.sender.tuned.get();
+      const of = [d, name, this.openPoint, tuned];
       if (
         !logged &&
         !this.loggedShown &&
@@ -25086,7 +26606,7 @@
       this.html(
         "log",
         d
-          ? routeHtml(d, live, this.openPoint)
+          ? routeHtml(d, live, this.openPoint, tuned)
           : name
             ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
             : '<div class="sdc-plain">No route yet</div>',
@@ -25120,14 +26640,18 @@
       const d = this.routeShown();
       const live = sender.live.get();
       this.showDetails(live);
-      this.part(
-        "nextCard",
-        sender.times.get().landing === null ? nextHtml(d, live) : "",
-      );
+      this.showNext();
       this.part(
         "live",
         pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")),
       );
+      // Not made anew under the finger, as the log, see showDetails.
+      const fis = fisHtml(live && live.fis, sender.tuned.get());
+      if ((this.written.fisCard || "") !== fis && this.pressing()) {
+        this.logHeld = true;
+      } else {
+        this.part("fisCard", fis);
+      }
       // Its text as the sim gives it, see metarHtml.
       const metar = metarHtml(live && live.metar);
       if (this.written.metarCard !== metar) {
@@ -25138,8 +26662,21 @@
     }
 
     /**
-     * The block times, and once the aircraft landed, where and how long
-     * it flew, see landedHtml.
+     * The next point, see nextHtml, until the landing is summed up in its
+     * place, see landedHtml.
+     */
+    showNext() {
+      const s = this.props.sender;
+      const landed = s.times.get().landing !== null && s.flown.get();
+      this.part(
+        "nextCard",
+        landed ? "" : nextHtml(this.routeShown(), s.live.get()),
+      );
+    }
+
+    /**
+     * The block times, and once the flight is summed up after its landing,
+     * where the aircraft landed and that, see landedHtml.
      */
     showTimes() {
       const s = this.props.sender;
@@ -25147,19 +26684,27 @@
       const d = this.routeShown();
       if (times.landing !== this.landing) {
         this.landing = times.landing;
-        this.landedAt = times.landing !== null && d ? this.landed(d) : null;
+        // Another route may have come in the air, see Measured.
+        this.landedAt =
+          times.landing === null
+            ? null
+            : this.landed(d) || this.landed(s.measured.taken);
       }
-      this.part("landedCard", landedHtml(times, this.landedAt));
+      this.part("landedCard", landedHtml(times, this.landedAt, s.flown.get()));
+      this.showNext();
       this.part("times", timesHtml(times));
     }
 
     /**
      * The destination of d's route, where the aircraft is near it, as it
-     * landed, null elsewhere.
-     * @param {RouteDetails} d
+     * landed, null elsewhere, and without d.
+     * @param {RouteDetails | null} d
      * @returns {LandedAt | null}
      */
     landed(d) {
+      if (!d) {
+        return null;
+      }
       const points = d.route.points;
       const end = points[points.length - 1];
       const leg = d.legs.legs[d.legs.legs.length - 1];
@@ -25168,7 +26713,7 @@
         leg &&
         positionKnown() &&
         distanceM(at.lat, at.lon, end.lat, end.lon) <= NEAR_NM * METERS_PER_NM
-        ? { name: leg.to, full: leg.toName, sec: d.legs.sec }
+        ? { name: leg.to, full: leg.toName }
         : null;
     }
 

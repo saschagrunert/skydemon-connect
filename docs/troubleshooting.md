@@ -203,6 +203,22 @@ With the EFB app's words in brackets, where they differ.
   Set the autopilot's altitude yourself.
   [Why](rules.md#the-autopilots-altitude)
 
+- `Cockpit set: …; not taken: XPDR` (EFB:
+  `Transponder 7000 not taken by this aircraft`)
+
+  Some add-ons' transponders take no code from outside: dial it in. The
+  MFD names it only where all else fits.
+  [Why](rules.md#the-transponder)
+
+- `Transponder not set: it is set only once, before the first takeoff`,
+  `… no VFR code known for FACT`,
+  `Transponder 4512 stays, not set to 7000: ATC may have assigned it`,
+  `Transponder 7000: changed to 4512 meanwhile`, on the page **Cockpit**
+  after `Not the transponder` or `Not set:`
+
+  Dial in your code where it isn't the right one.
+  [Why](rules.md#the-transponder)
+
 - `Cockpit set: …; not taken: QNH` (EFB:
   `Altimeter QNH 1018 hPa not taken by this aircraft (the altimeter is on STD)`)
 
@@ -277,7 +293,8 @@ With the EFB app's words in brackets, where they differ.
 Its status line, pages and own notifications; SkyDemonConnect's notices
 it shows too are under [balloons](#in-balloons-and-the-trays-boxes). Left
 out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`,
-`Nothing else known` and `Tap a point for more of its leg`.
+`Nothing else known` and
+`Tap a point for its leg and frequencies, a frequency to tune it`.
 
 - `Flight started: asking SkyDemonConnect for the route`,
   `Not sent yet: waiting for the aircraft's position`,
@@ -497,10 +514,47 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Land first; for the second, load it the aircraft's own way.
   [Why](rules.md#fuel-and-payload)
 
+- `COM1 standby 118.755`, `COM1 standby 121.855 (taken as 121.850)`,
+  `COM1 121.855, flipped by you`,
+  `COM1 standby 118.755: changed to 121.500 meanwhile`,
+  `COM1 standby 118.755 not taken: tune it on the radio`,
+  `This aircraft has no COM1`, below a frequency you tapped; for a VOR
+  `NAV1 standby 115.95`
+
+  Flip-flop when it is time; tune one not taken, or changed, yourself.
+  [Why](rules.md#the-pilot-log)
+
+- `FIS here, © openAIP …` with `126.950 Muenchen Information`
+
+  Whom to call where you fly: tap it for COM1's standby.
+  [Why](rules.md#openaips-fis-of-an-airport)
+
 - `Created on the PC at 14:02Z: see the file there`,
   `Created a moment ago: see the file on the PC`
 
   Copy that file into SkyDemon. [Why](rules.md#create-skydemon-aircraft)
+
+- `Flight time 1:12, planned 1:05`, `Fuel used 42.0 L, planned 38.0 L`,
+  `Touchdown 160 ft/min`
+
+  Your flight, after the landing. No fuel used: fuel was added or taken
+  out between engine start and stop, or the engines still run.
+  [Why](rules.md#the-flight-summed-up)
+
+- `Cruise measured` with
+  `At 4,500 ft, over 33 min 115 kt TAS, 31.8 L/h (8.4 gal/h)`,
+  `SkyDemon's Normal: 115 kt TAS, 30.9 L/h (8.2 gal/h)`,
+  `For the weight, power and temperature flown. To plan with it, type it into the cruise profile of your SkyDemon aircraft.`
+
+  Do so if you fly it that way again. With
+  `by the tanks; the fuel flow says 26.0 L/h (6.9 gal/h)`, MSFS's
+  aircraft burns another amount than its gauge shows: plan with the
+  tanks'. [Why](rules.md#the-flight-summed-up)
+
+- `Cruise measured in your flights: 4,500 ft: 115 kt true, 31.8 L/h (8.4 gal/h), over 33 min`
+
+  The cruise profile of the aircraft created: check it against the
+  handbook. [Why](rules.md#create-skydemon-aircraft)
 
 - `Nothing from SimBrief: it is asked no more than 6 times an hour for aircraft, so create this one again after 14:32Z for its equipment.`
 
@@ -886,3 +940,13 @@ What each line means is in
 - `route: the EFB's cockpit set-up: …`, `gdl90: weather: lookups: …`
 
   What the cockpit set-up did; why an airport nearby has no METAR.
+
+- `aircraft: measured the cruise of "…": 4,500 ft: …`,
+  `aircraft: the cruise measured of "…" isn't kept: …`,
+  `aircraft: without the cruise measured: …`,
+  `aircraft: measured.json is none of SkyDemonConnect's, so it is noted anew: …`
+
+  The cruise of your flight, kept for **Create SkyDemon aircraft**. Where
+  another program holds `measured.json`, the EFB app tries again for 10
+  minutes; a file changed by hand so that it doesn't read starts anew.
+  [Why](rules.md#the-flight-summed-up)

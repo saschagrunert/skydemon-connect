@@ -360,6 +360,70 @@ func TestCovering(t *testing.T) {
 	}
 }
 
+// Of the sectors over an aircraft, those at its altitude count, with how
+// far the nearest edge of any is, also of one it isn't in, and the
+// nearest limit of one over or below it.
+func TestAloft(t *testing.T) {
+	t.Parallel()
+
+	gnd := Limit{Ft: 0, Datum: DatumGND}
+	low := testSector("LOW", 123.455, gnd, 1)
+	upper := testSector("UPPER", 132.605, Limit{Ft: 10000, Datum: DatumSTD}, 1)
+	upper.Sector.Upper.Ft = 24500
+	small := testSector("SMALL", 119.355, Limit{Ft: 5000, Datum: DatumMSL}, 0.2)
+	items := []Item{low, upper, small, {Name: "AIRPORT", Lat: 50.5, Lon: 8.5}}
+
+	for _, tc := range []struct {
+		lat, lon, alt float64
+		want          string
+		edge, limit   float64
+	}{
+		{50.5, 8.5, 3000, "LOW", 19.1, 3000},
+		{50.5, 8.5, 12000, "UPPER", 19.1, 2000},
+		// Just below UPPER, whose lower limit is the nearest.
+		{50.5, 8.5, 9100, "LOW", 19.1, 900},
+		{50.5, 8.5, 25000, "", 0, 0},
+		{51.5, 8.5, 3000, "", 0, 0},
+		// SMALL's edge is the nearest, also below it, but not its limit.
+		{50.25, 8.1, 6000, "LOW", 3, 4000},
+		{50.25, 8.1, 4500, "LOW", 3, 4500},
+	} {
+		got, ok := aloft(items, tc.lat, tc.lon, tc.alt)
+		if got.Sector != tc.want || ok != (tc.want != "") || math.Abs(got.EdgeNM-tc.edge) > 0.1 ||
+			got.LimitFt != tc.limit {
+			t.Errorf("%v: %+v %v", tc, got, ok)
+		}
+	}
+}
+
+// The FIS of an aircraft in flight is logged once as long as it is the
+// same, wherever the aircraft is, and never with its position.
+func TestNamerFISAloft(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	lister := &fakeLister{mu: sync.Mutex{}, items: testItems(t), err: nil, calls: 0, backoff: 0}
+	n := testNamer(lister, NewCache(t.TempDir()), l)
+
+	for _, lat := range []float64{50.1, 50.12} {
+		fis, err := n.FISAloft(t.Context(), t.Context(), lat, 8.6, 3000)
+		if err != nil || fis.Sector != "FIS SECTOR TESTDORF" || fis.EdgeNM <= 0 {
+			t.Errorf("at %v: %+v, %v", lat, fis, err)
+		}
+	}
+
+	want := `route: FIS of the aircraft in flight from openAIP (www.openaip.net): TESTDORF ` +
+		`INFORMATION 119.355, of its FIS sector "FIS SECTOR TESTDORF", GND to FL 65`
+	if strings.Count(out.String(), want) != 1 || strings.Contains(out.String(), "50.1") {
+		t.Errorf("log without %q once, or with where:\n%s", want, out)
+	}
+
+	_, err := n.FISAloft(t.Context(), t.Context(), 50.1, 8.6, 60000)
+	if !errors.Is(err, errNoneAloft) {
+		t.Errorf("above them all: %v", err)
+	}
+}
+
 // The FIS of a place is of its countries' sectors, by its ICAO code or
 // the sim's airports, asked for once, kept, and logged with openAIP's
 // attribution as it changes.

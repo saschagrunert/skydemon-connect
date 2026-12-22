@@ -645,14 +645,15 @@
    * planned, and of each point behind when it was passed, the takeoff at
    * the start. The row of the point flown to is marked. A tap on a row,
    * see POINT_ATTR, opens below it what else the leg has, see
-   * pointMoreHtml: open is the point it is of, null for none. The fuel in
-   * the unit the route shows it in, see shownUnit; the units are in the
-   * headings.
+   * pointMoreHtml: open is the point it is of, null for none, and tuned
+   * what the last tap on a frequency there did. The fuel in the unit the
+   * route shows it in, see shownUnit; the units are in the headings.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
+   * @param {Tuned | null} [tuned]
    */
-  function routeHtml(d, live, open) {
+  function routeHtml(d, live, open, tuned) {
     const r = d.route;
     const flying = logsLive(live, r);
     const unit = shownUnit(r);
@@ -696,7 +697,7 @@
           ? '<tr class="sdc-more' +
             (cls ? " " + cls : "") +
             '"><td colspan="6">' +
-            pointMoreHtml(d, i) +
+            pointMoreHtml(d, i, tuned) +
             "</td></tr>"
           : "")
       );
@@ -794,7 +795,7 @@
       '<tr class="sdc-total"><td colspan="6">' +
       listHtml(["Total " + total[0]].concat(total.slice(1))) +
       "</td></tr></table>" +
-      '<div class="sdc-hint">Tap a point for more of its leg</div>' +
+      '<div class="sdc-hint">Tap a point for its leg and frequencies, a frequency to tune it</div>' +
       creditsHtml(r.points)
     );
   }
@@ -821,15 +822,83 @@
     );
   }
 
+  // The attribute of a frequency's button on the page, see freqHtml.
+  const TUNE_ATTR = "data-tune";
+
+  /**
+   * The frequency of part, one of facilityInfo's, as Tuner.tune takes it:
+   * "com 118.755" of "TWR 118.755", "nav 115.95" of a VOR's "115.95"; ""
+   * where neither COM1 nor NAV1 tunes it, e.g. an NDB's, an elevation or
+   * an ATIS on a VOR.
+   * @param {string} part
+   */
+  function tunable(part) {
+    const [, voice, vor] =
+      /^(?:[A-Z]+ (\d{3}\.\d{3})|(\d{3}\.\d{2}))$/.exec(part) || [];
+    const [kind, value] = voice ? ["com", voice] : ["nav", vor];
+    const r = TAPPED_RADIOS[kind];
+    const mhz = Number(value);
+    return mhz >= r.min && mhz < r.max ? kind + " " + value : "";
+  }
+
+  /**
+   * Frequencies to tap, as HTML: parts, each its frequency, see tunable,
+   * and its text, escaped, e.g. "TWR 118.755", as buttons, which the
+   * page's one listener takes, see tappedFrequency, and below them what
+   * the last tap did, tuned, if on one of them; "" for none.
+   * @param {{ of: string, text: string }[]} parts
+   * @param {Tuned | null} [tuned]
+   */
+  function freqsHtml(parts, tuned) {
+    if (parts.length === 0) {
+      return "";
+    }
+    return (
+      '<div class="sdc-buttons sdc-freqs">' +
+      parts
+        .map(
+          (p) =>
+            '<div class="sdc-button" ' +
+            TUNE_ATTR +
+            '="' +
+            p.of +
+            '">' +
+            p.text +
+            "</div>",
+        )
+        .join("") +
+      "</div>" +
+      (tuned && parts.some((p) => p.of === tuned.of)
+        ? "<div" +
+          (tuned.warn ? ' class="sdc-warn"' : "") +
+          ">" +
+          escapeHtml(tuned.text) +
+          "</div>"
+        : "")
+    );
+  }
+
+  /**
+   * The frequency of the button of freqsHtml el is, or is in, as
+   * Tuner.tune takes it, "" for none.
+   * @param {any} el
+   */
+  function tappedFrequency(el) {
+    return tappedAttribute(el, TUNE_ATTR);
+  }
+
   /**
    * What else the pilot log knows of point i of d's route and the leg to
    * it, as HTML, below its row: the leg's true airspeed, its time and
    * fuel in still air, the point's position, of one without a facility,
-   * else its frequencies and elevation, see facilityInfo.
+   * else its elevation and its frequencies, see facilityInfo, those to
+   * tap in a row of their own, with what the last tap did, tuned, see
+   * freqsHtml.
    * @param {RouteDetails} d
    * @param {number} i
+   * @param {Tuned | null} [tuned]
    */
-  function pointMoreHtml(d, i) {
+  function pointMoreHtml(d, i, tuned) {
     const leg = i > 0 ? d.legs.legs[i - 1] : null;
     const parts = [];
     if (leg && leg.kt > 0) {
@@ -843,13 +912,22 @@
     }
     const pos = leg ? leg.toPos : d.legs.fromPos;
     const info = leg ? leg.toInfo : d.legs.fromInfo;
+    /** @type {{ of: string, text: string }[]} */
+    const freqs = [];
     if (pos) {
       parts.push(escapeHtml(pos));
     } else if (info) {
       // Its parts, e.g. "TWR 118.755 · 189 ft", see facilityInfo.
-      parts.push(...info.split(" · ").map(escapeHtml));
+      for (const part of info.split(" · ")) {
+        const of = tunable(part);
+        if (of) {
+          freqs.push({ of, text: escapeHtml(part) });
+        } else {
+          parts.push(escapeHtml(part));
+        }
+      }
     }
-    return parts.length > 0 ? listHtml(parts) : "Nothing else known";
+    return listHtml(parts) + freqsHtml(freqs, tuned) || "Nothing else known";
   }
 
   // Whose names need no credit: a user waypoint's from SkyDemon, the
@@ -908,6 +986,35 @@
       "</div><div>" +
       escapeHtml(metarBody(metar.text, metar.ident)) +
       "</div>"
+    );
+  }
+
+  /**
+   * The FIS where the aircraft flies, fis, see FlightFis, as the HTML of
+   * its card: openAIP's credit, a button to tap, e.g.
+   * "126.950 Muenchen Information", see freqsHtml, and tuned, what the
+   * last tap did; "" without one.
+   * @param {AreaFis | null | undefined} fis
+   * @param {Tuned | null} [tuned]
+   */
+  function fisHtml(fis, tuned) {
+    if (!fis) {
+      return "";
+    }
+    const mhz = comText(fis.mhz);
+    const name = airportName(fis.name, "");
+    return (
+      '<div class="sdc-label">FIS here, &copy; openAIP (www.openaip.net),' +
+      " CC BY-NC 4.0</div>" +
+      freqsHtml(
+        [
+          {
+            of: "com " + mhz,
+            text: mhz + (name ? " " + escapeHtml(name) : ""),
+          },
+        ],
+        tuned,
+      )
     );
   }
 
@@ -1265,15 +1372,26 @@
    * @returns {number | null}
    */
   function tappedNumber(el, attr, least) {
+    const text = tappedAttribute(el, attr);
+    const n = text === "" ? NaN : Number(text);
+    return Number.isInteger(n) && n >= least ? n : null;
+  }
+
+  /**
+   * The attribute name of the nearest of el, an element or a text tapped,
+   * and those it is in, that has it, "" for none.
+   * @param {any} el
+   * @param {string} name
+   */
+  function tappedAttribute(el, name) {
     for (let at = el; at; at = at.parentNode) {
-      const text =
-        typeof at.getAttribute === "function" ? at.getAttribute(attr) : null;
-      const n = text === null || text === "" ? NaN : Number(text);
-      if (Number.isInteger(n) && n >= least) {
-        return n;
+      const value =
+        typeof at.getAttribute === "function" ? at.getAttribute(name) : null;
+      if (value) {
+        return String(value);
       }
     }
-    return null;
+    return "";
   }
 
   /**
@@ -1314,6 +1432,7 @@
       (r.simBrief
         ? line("Nothing from SimBrief: " + r.simBrief + ".", "sdc-dim")
         : list("From SimBrief", r.fromSimBrief)) +
+      list("Cruise measured in your flights", r.measured) +
       list("Defaults", r.defaults) +
       (Array.isArray(r.handbook) && r.handbook.length > 0
         ? line(
@@ -1605,6 +1724,15 @@
     // What a tap opens belongs to the row above it.
     ".skydemon-connect .sdc-legs .sdc-more td { padding-top: 0;" +
     " font-size: 0.8889em; }" +
+    // Frequencies to tap, see freqsHtml: as buttons no wider than their
+    // text, in the pilot log's smaller text 60 px high on the tablet, 50
+    // px in a window of about 530.
+    ".skydemon-connect .sdc-freqs .sdc-button { flex: 0 1 auto;" +
+    " color: white; }" +
+    ".skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px;" +
+    " white-space: normal; }" +
+    ".skydemon-connect .sdc-more .sdc-button { padding: 0.55em 1em;" +
+    " font-size: 1.25em; }" +
     ".skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px;" +
     " border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #99a1b0; }" +

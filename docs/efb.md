@@ -17,7 +17,9 @@ the sections after it.
   [the status line](#the-status-line), [Plan](#plan),
   [Cockpit](#cockpit) and [Flight](#flight)
 - [The pilot log](#the-pilot-log), with
-  [the block times](#the-block-times)
+  [its frequencies to tap](#tap-a-frequency),
+  [the block times](#the-block-times) and
+  [the flight summed up](#the-flight-summed-up)
 - [When SkyDemonConnect doesn't answer](#when-skydemonconnect-doesnt-answer)
   and [news and warnings](#news-and-warnings)
 - [Import latest SimBrief plan](#import-latest-simbrief-plan)
@@ -48,8 +50,10 @@ alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set; the next point, how far
 and how long it is and the heading to steer, with the destination, its
 time and the fuel left there; the ground speed, wind, fuel and flow; the
-pilot log with the legs flown in grey, their times passed, and the ETAs
-and fuel left ahead; the nearest METAR; and the block times">
+FIS there, 123.525 Langen Information, as a button; the pilot log with
+the legs flown in grey, their times passed, and the ETAs and fuel left
+ahead, and below the destination, tapped, its AFIS and ATIS as buttons
+and COM1 standby 126.105; the nearest METAR; and the block times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -63,8 +67,8 @@ its end shows more below it when tapped.
 <p>
 <img src="images/efb/flight-1280.png" width="480"
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
-next point and what the aircraft does now, on the right the pilot log,
-the nearest METAR and the block times">
+next point, what the aircraft does now and the FIS there, on the right
+the pilot log, the nearest METAR and the block times">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
@@ -142,9 +146,9 @@ EDKB-EDFE, handed to the avionics; and the values that will be set">
 <img src="images/efb/cockpit-936.png" width="420"
 alt="The page Cockpit once it is set: Route EDKB-EDFE, handed to the
 avionics at 14:32Z, with Send again; Cockpit set 14:32Z, with Set up the
-cockpit now, and the altitude, heading, QNH, radios, fuel and payload; the
-switches Cockpit set-up and With fuel and payload; Create SkyDemon
-aircraft; and SkyDemonConnect's version">
+cockpit now, and the altitude, heading, QNH, radios, transponder, fuel
+and payload; the switches Cockpit set-up and With fuel and payload;
+Create SkyDemon aircraft; and SkyDemonConnect's version">
 </p>
 
 The page Cockpit as the avionics start, and once the cockpit is set.
@@ -163,16 +167,20 @@ sets up the cockpit anew, see
 - **Next:** the next point, how far and how long it is and the heading
   to steer, with MSFS's wind; below it the destination, its ETA and the
   fuel left there. After the landing, where and when you landed instead,
-  and how long you flew.
+  with [the flight summed up](#the-flight-summed-up).
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
   aircraft, the fuel on board and its flow, once an engine runs.
+- **FIS here:** [whom to call where you are](#the-fis-where-you-are), with
+  an openAIP key.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
   and [the block times](#the-block-times).
 
 <img src="images/efb/landed-936.png" width="420"
-alt="The page Flight after the landing: Landed at EDFE, the time, the
-flight time and the one planned, the pilot log with every point passed,
-and the block times">
+alt="The page Flight after the landing: Landed at EDFE, 15:26Z; the
+flight time 0:42, planned 0:40, the fuel used 24.1 L, planned 23.6 L, and
+the touchdown 160 ft/min; the cruise measured at 4,500 ft over 33 min,
+115 kt TAS and 31.8 L/h, below it SkyDemon's own; the pilot log with
+every point passed, and the block times">
 
 After the landing.
 
@@ -183,7 +191,8 @@ leg to it, how long after the takeoff you are there in still air, and the
 fuel planned to remain. **ft** is the leg's altitude, not the one the
 G1000 crosses the point at, see [Altitudes](rules.md#altitudes). Tap a
 point for the leg's true airspeed, time and fuel, and the point's
-position, or its frequencies and elevation.
+position, or its elevation and its
+[frequencies to tune](#tap-a-frequency).
 
 In flight, as SkyDemon saves no winds with a route, the page fills in
 from the aircraft: for each point ahead the time to it, its ETA and,
@@ -192,12 +201,32 @@ time each point was passed and the takeoff as ATD. The log goes on leg
 by leg as you pass the points, also as the avionics' GPS sequences, and
 never goes back.
 
+### Tap a frequency
+
+Tap a point of the pilot log, then one of its frequencies, e.g.
+**TWR 118.755**, to put it on COM1's standby, a VOR's on NAV1's. Two
+seconds later the line below says `COM1 standby 118.755`, or `not taken`:
+then tune it yourself. A tap never changes the active frequency:
+flip-flop when it is time. What you tapped stays, as one you tune by
+hand, also as you change the route, until the
+[arrival presets](cockpit-setup.md#arrival-presets) 30 NM out, a
+turnaround's set-up or
+[one anew with a tap](cockpit-setup.md#anew-with-a-tap).
+
 ### The nearest METAR
 
 Below the pilot log, from the engine start on, is the nearest METAR MSFS
 has within 30 NM, with how far its station is. Its wind is the station's,
 as an ATIS tells it; the page's **Wind** is MSFS's at the aircraft, which
 can differ.
+
+### The FIS where you are
+
+With an [openAIP key](names.md#names-from-openaip), the page shows in
+flight whom to call for flight information, e.g. **126.950 Muenchen
+Information**, of openAIP's sectors. Tap it to put it on COM1's standby.
+It changes as you fly into another sector, up to 2 minutes later; where
+there is none, nothing shows.
 
 ### The block times
 
@@ -208,6 +237,34 @@ down, starts them anew.
 
 The exact rules: [The pilot log](rules.md#the-pilot-log) and
 [The block times](rules.md#the-block-times).
+
+### The flight summed up
+
+After the landing the page says at its top, until you start the engine
+again, or take off again with it kept running:
+
+- **Flight time**, and **Fuel used** once the engines stop, with what
+  the route planned. The plan is in still air, as the pilot log is, so
+  wind makes a difference. There is no fuel used where you added fuel
+  between engine start and stop. The fuel planned has the taxi fuel in
+  it, which the pilot log's total hasn't. It is of the route you took
+  off with, also once you saved or picked the next one in flight;
+  nothing planned shows where you also flew something else in the same
+  flight, e.g. circuits with touch and goes or short stops.
+- **Touchdown:** how fast the aircraft came down at the last one, so
+  after a bounce it isn't the hardest.
+- **Cruise measured:** for each altitude you held for 5 minutes or more
+  with a steady speed and power, the speed and the fuel burn, with the
+  minutes they rest on, and SkyDemon's own figures there.
+
+To plan with the cruise measured, type it into the cruise profile of
+your SkyDemon aircraft before you start the engine again:
+SkyDemonConnect never changes one. It keeps the last ones of each
+aircraft for
+[Create SkyDemon aircraft](#create-skydemon-aircraft). A climb isn't
+measured: it changes too much with the weight, speed and air.
+
+The exact rules: [The flight summed up](rules.md#the-flight-summed-up).
 
 ## When SkyDemonConnect doesn't answer
 
@@ -347,6 +404,10 @@ routes on.
 3. Open SkyDemon, and check and complete the aircraft in its aircraft
    setup, from the handbook, before you plan with it: above all the
    lever arms and the envelope, which MSFS doesn't know.
+
+Fly the aircraft first, and its cruise is the one
+[measured in your flights](#the-flight-summed-up), as the page says,
+instead of MSFS's own estimate.
 
 With a SimBrief user set up in **Settings…**, the equipment comes from
 your latest SimBrief plan, where that is of this aircraft. Where no file

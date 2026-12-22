@@ -20,11 +20,12 @@ brings:
   in SkyDemon, in the G1000, G3000, G3X Touch, TDS GTNXi and, through the
   EFB, others.
 - [**Cockpit set-up:**](docs/cockpit-setup.md) fuel and payload, radios,
-  heading bug and course, altimeter and autopilot altitude, set at the
-  route's start; the destination's frequencies on standby 30 NM out.
+  heading bug and course, altimeter, autopilot altitude and VFR
+  transponder code, set at the route's start; the destination's
+  frequencies on standby 30 NM out.
 - [**A pilot log in the EFB:**](docs/efb.md) the route with live and
-  block times; the EFB app also loads its fuel and payload, and makes a
-  SkyDemon aircraft of yours.
+  block times, its frequencies tuned with a tap; the EFB app also loads
+  its fuel and payload, and makes a SkyDemon aircraft of yours.
 - [**VATSIM**](docs/flight-plans.md#filing-on-vatsim) **and
   [SimBrief](docs/simbrief.md):** their forms filled in with the route,
   and your latest SimBrief plan as a SkyDemon route, when you ask.
@@ -239,7 +240,8 @@ accounts. It sends only this, for the features you use:
   every network the PC is in, or to this PC and the one tablet you set,
   see [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
 - With an openAIP API key of your own, the route's countries, and an
-  airport's for its FIS, to [openAIP](https://www.openaip.net), see
+  airport's and those you fly over for their FIS, to
+  [openAIP](https://www.openaip.net), see
   [Names from openAIP](docs/names.md#names-from-openaip).
 - For a route with towns, the towns' country codes, to
   [GeoNames](https://www.geonames.org), to download its lists of those

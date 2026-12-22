@@ -1731,11 +1731,16 @@ func TestSetNamersFIS(t *testing.T) {
 		t.Errorf("FIS: %v", err)
 	}
 
+	_, err = cfg.FISAloft(t.Context(), t.Context(), 47.8, 10.3, 4500)
+	if !errors.Is(err, errNoOpenAIPKey) {
+		t.Errorf("FIS aloft: %v", err)
+	}
+
 	other := routeserver.Config{Dir: t.TempDir(), Log: l}
 	setNamers(&other, routeEnv{namer: func(*log.Logger) route.Namer { return keptNamer("X") }},
 		nil, l)
 
-	if other.FIS != nil {
+	if other.FIS != nil || other.FISAloft != nil {
 		t.Error("a FIS of another namer")
 	}
 }

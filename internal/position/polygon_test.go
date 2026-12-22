@@ -79,6 +79,37 @@ func TestInPolygon(t *testing.T) {
 	}
 }
 
+func TestEdgeM(t *testing.T) {
+	t.Parallel()
+
+	const degM = 111195
+
+	square := position.Ring{{47, 10}, {47, 11}, {48, 11}, {48, 10}}
+	hole := position.Ring{{47.4, 10.4}, {47.4, 10.6}, {47.6, 10.6}, {47.6, 10.4}}
+	pacific := position.Ring{{-1, 179}, {-1, -179}, {1, -179}, {1, 179}}
+	cos := math.Cos(47.5 * math.Pi / 180)
+
+	for _, tc := range []struct {
+		name     string
+		lat, lon float64
+		rings    []position.Ring
+		want     float64
+	}{
+		{"nearest its south", 47.1, 10.5, []position.Ring{square}, 0.1 * degM},
+		{"nearest its west", 47.5, 10.1, []position.Ring{square}, 0.1 * degM * cos},
+		{"nearest a hole", 47.5, 10.35, []position.Ring{square, hole}, 0.05 * degM * cos},
+		{"outside", 47.5, 11.2, []position.Ring{square}, 0.2 * degM * cos},
+		{"past its closing edge", 47.5, 9.8, []position.Ring{square}, 0.2 * degM * cos},
+		{"over the antimeridian", 0, -179.1, []position.Ring{pacific}, 0.1 * degM},
+		{"no ring", 47.5, 10.5, []position.Ring{{{47, 10}, {48, 11}}}, math.Inf(1)},
+	} {
+		got := position.EdgeM(tc.lat, tc.lon, tc.rings)
+		if got != tc.want && math.Abs(got-tc.want) > 0.001*degM {
+			t.Errorf("%s: %.0f m, want %.0f", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestAreaKm2(t *testing.T) {
 	t.Parallel()
 

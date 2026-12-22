@@ -253,7 +253,7 @@ const EDAA_ALONE = [
 
 // What the set-up of the airport alone says of the rest.
 const NOTHING_ELSE =
-  "Autopilot altitude, heading bug, courses, NAV and ADF not set, fuel and payload not loaded: no route";
+  "Autopilot altitude, heading bug, courses, NAV, ADF and transponder not set, fuel and payload not loaded: no route";
 
 test("Sender: without a route for the flight, the cockpit set-up sets up the airport where the aircraft stands: QNH and the COM radios, nothing of a route's, once", async () => {
   const box = { route: FAR_OLD_ROUTE };

@@ -39,7 +39,7 @@ func InPolygon(lat, lon float64, rings []Ring) bool {
 			j := (i + 1) % n
 			bLat, bLon := ring[j][0], lon0+Norm180(ring[j][1]-lon0)
 
-			if onSegment(lat, pointLon, aLat, aLon, bLat, bLon) {
+			if segmentDeg(lat, pointLon, aLat, aLon, bLat, bLon, 1) <= onEdgeDeg {
 				return true
 			}
 
@@ -56,17 +56,46 @@ func InPolygon(lat, lon float64, rings []Ring) bool {
 	return inside
 }
 
-// onSegment reports whether lat, lon is within onEdgeDeg of the edge from
-// a to b.
-func onSegment(lat, lon, aLat, aLon, bLat, bLon float64) bool {
-	dLat, dLon := bLat-aLat, bLon-aLon
+// EdgeM is about how many metres lat, lon is from the nearest edge of
+// the polygon of rings, as InPolygon takes them, whether in it or out of
+// it, on a plane the latitude scales: good to a few percent within some
+// 100 km, enough to tell when an aircraft may leave it. Infinite without
+// a ring.
+func EdgeM(lat, lon float64, rings []Ring) float64 {
+	scale := math.Cos(lat / DegPerRad)
+	nearest := math.Inf(1)
+
+	for _, ring := range rings {
+		n := len(ring)
+		if n < MinRing {
+			continue
+		}
+
+		lon0 := ring[0][1]
+		pointLon := lon0 + Norm180(lon-lon0)
+
+		for i := range n {
+			a, b := ring[i], ring[(i+1)%n]
+			nearest = min(nearest, segmentDeg(lat, pointLon, a[0], lon0+Norm180(a[1]-lon0),
+				b[0], lon0+Norm180(b[1]-lon0), scale))
+		}
+	}
+
+	return nearest / DegPerRad * earthRadius
+}
+
+// segmentDeg is how far lat, lon is from the edge from a to b, in degrees
+// of latitude, a degree of longitude being scale of them.
+func segmentDeg(lat, lon, aLat, aLon, bLat, bLon, scale float64) float64 {
+	dLat, dLon := bLat-aLat, (bLon-aLon)*scale
+	pLat, pLon := lat-aLat, (lon-aLon)*scale
 
 	t := 0.0
 	if l := dLat*dLat + dLon*dLon; l > 0 {
-		t = math.Max(0, math.Min(1, ((lat-aLat)*dLat+(lon-aLon)*dLon)/l))
+		t = math.Max(0, math.Min(1, (pLat*dLat+pLon*dLon)/l))
 	}
 
-	return math.Hypot(lat-(aLat+t*dLat), lon-(aLon+t*dLon)) <= onEdgeDeg
+	return math.Hypot(pLat-t*dLat, pLon-t*dLon)
 }
 
 // AreaKm2 is about how many square kilometres the polygon of rings

@@ -113,7 +113,8 @@ To uninstall:
 
 These can go too, if you don't want them any more:
 
-- `%LOCALAPPDATA%\SkyDemonConnect`: the settings and the caches.
+- `%LOCALAPPDATA%\SkyDemonConnect`: the settings, the caches and the cruise
+  measured in your flights, which doesn't come back.
 - `exe.xml.bak-skydemonconnect` and `exe.xml.prev-skydemonconnect` next
   to MSFS's `exe.xml`.
 - `SkyDemonConnect` in your Documents folder: the plans

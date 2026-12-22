@@ -3,25 +3,27 @@
    * What a set again, see CockpitSetup.again, decides from and decided:
    * applied, what the set-up, or a set again, last put in the aircraft;
    * had, its steps as before this set again, not of a side kept here; now,
-   * what the aircraft holds, by key; all, the steps of the route as it
-   * is now; rules, its rules changed, VFR or not; steps, those to set
-   * again; kept, the lines of what stays; said, what stays of the
+   * what the aircraft holds, by key; tapped, whether that is what the
+   * pilot tapped there, see CockpitSetup.holdsTap; all, the steps of the
+   * route as it is now; rules, its rules changed, VFR or not; steps, those
+   * to set again; kept, the lines of what stays; said, what stays of the
    * route's changes, by step key, see sayStays.
-   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
+   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
    */
 
   /**
    * Decides what a set again sets, and what stays, see SetAgain, for
    * found, the route as it is now with its departure, by applied, whose
    * rules are the route's from now on, and which keeps what stays as the
-   * pilot's, and now. See altitudeSet for initialized.
+   * pilot's, now and tapped. See altitudeSet for initialized.
    * @param {SetupFor} found
    * @param {SetupApplied} applied
    * @param {Record<string, number>} now
    * @param {() => boolean | null} initialized
+   * @param {(key: string) => boolean} tapped
    * @returns {SetAgain}
    */
-  function decideAgain(found, applied, now, initialized) {
+  function decideAgain(found, applied, now, initialized, tapped) {
     const all = stepsAgain(found, applied, initialized);
     // The COM frequencies changed in the sim's airport data, as the route
     // starts where the one set up did, see sameStart, at the same airport;
@@ -35,6 +37,7 @@
       applied,
       had: new Map(applied.steps),
       now,
+      tapped,
       all,
       rules,
       steps: [],
@@ -162,11 +165,12 @@
   /**
    * Why a value changed since was, the step that set it, stays, for
    * staysLine. One the aircraft never took may have been changed by it,
-   * e.g. a GTN still booting, not by the pilot: said neutrally.
-   * @param {SetupStep} was
+   * e.g. a GTN still booting, not by the pilot: said neutrally. Without
+   * was, one the pilot tapped, see CockpitSetup.holdsTap.
+   * @param {SetupStep} [was]
    */
   function changedSince(was) {
-    return was.result === "set"
+    return !was || was.result === "set"
       ? "you changed it after the set-up"
       : "changed after the set-up";
   }
@@ -193,8 +197,11 @@
       if (was.result === "kept" || sameSetupVar(st.key, st.want, was.want)) {
         continue;
       }
-      if (!stillSet(was, now[st.key]) && !heldAlready(a, st)) {
-        a.kept.push(staysLine(st, now[st.key], changedSince(was)));
+      const tapped = a.tapped(st.key);
+      if ((tapped || !stillSet(was, now[st.key])) && !heldAlready(a, st)) {
+        a.kept.push(
+          staysLine(st, now[st.key], changedSince(tapped ? undefined : was)),
+        );
         // The pilot's for the flight: neither a set again after this one
         // nor the set-up's read again sets it, see recheck.
         applied.steps.set(st.key, Object.assign({}, was, { result: "kept" }));
@@ -324,7 +331,9 @@
         continue;
       }
       if (
-        (held === undefined || !sameSetupVar(st.key, now[st.key], held)) &&
+        (a.tapped(st.key) ||
+          held === undefined ||
+          !sameSetupVar(st.key, now[st.key], held)) &&
         !heldAlready(a, st)
       ) {
         a.kept.push(staysLine(st, now[st.key], "changed after the set-up"));

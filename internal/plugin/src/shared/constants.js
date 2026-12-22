@@ -200,6 +200,23 @@
   // the departure has no second ATIS, its active where it has none or
   // without a known departure airport, see frequencySteps.
   const GUARD_MHZ = 121.5;
+  // The code a VFR flight squawks without one from ATC, by the start of
+  // its departure's ICAO code, see transponderSteps: the USA's, Canada's
+  // and Europe's. The codes elsewhere aren't checked, so none is set.
+  /** @type {[string, number][]} */
+  const VFR_CODES = [
+    ["K", 1200],
+    ["C", 1200],
+    ["E", 7000],
+    ["L", 7000],
+  ];
+  // The codes that no ATC assigned, which the set-up sets its own over,
+  // never over another: the VFR ones, 2000, an IFR flight's without one,
+  // and 2200 and 0000, as an aircraft may start with.
+  const FREE_CODES = [1200, 7000, 2000, 2200, 0];
+  // The transponder's name on the MFD's line and in what wasn't taken, see
+  // setupSummary.
+  const XPDR_GROUP = "XPDR";
   // An altimeter read back this close to the QNH set, in hPa, took it:
   // half of 0.01 inHg, so that the avionics, in either unit, show it as
   // told, see qnhSteps.

@@ -89,6 +89,7 @@
     "fromSimBrief": ["PBN B2C2D2O2S1"],
     "defaults": ["taxi fuel 2 gal, landing fuel 1 gal"],
     "handbook": ["every lever arm"],
+    "measured": ["5,500 ft: 118 kt true, 31.0 L/h (8.2 gal/h), over 12 min"],
     "simBrief": "no SimBrief user set up"
   }
 }

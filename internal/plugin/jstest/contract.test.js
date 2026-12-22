@@ -377,6 +377,8 @@ async function efbReads(route) {
   );
   const s = new scope.Sender({}, null);
   s.startedAt = 0;
+  // The FIS's answer isn't the route's.
+  s.flightFis.ask = () => Promise.resolve();
   await s.pollOnce();
   await settle();
   await s.loadNewest();

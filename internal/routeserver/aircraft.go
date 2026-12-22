@@ -61,11 +61,15 @@ const (
 	logInvalidEvery = pace.LogEvery
 )
 
-// postsBody reports whether r posts to AircraftPath or WeatherPath: the
-// only requests with a body.
+// postsBody reports whether r posts to AircraftPath, MeasuredPath or
+// WeatherPath: the only requests with a body.
 func postsBody(r *http.Request) bool {
-	return (r.URL.Path == AircraftPath || r.URL.Path == WeatherPath) &&
-		r.Method == http.MethodPost
+	switch r.URL.Path {
+	case AircraftPath, MeasuredPath, WeatherPath:
+		return r.Method == http.MethodPost
+	}
+
+	return false
 }
 
 // makeAircraft makes a profile for a POST with FileHeader, of the sim's
@@ -140,8 +144,9 @@ func (s *Server) makeProfile(
 	return result, err
 }
 
-// refuseInvalid answers a request aircraft.Parse refused with err, 422,
-// logged at most once per logInvalidEvery.
+// refuseInvalid answers a request aircraft.Parse or
+// aircraft.ParseMeasured refused with err, 422, logged at most once per
+// logInvalidEvery.
 func (s *Server) refuseInvalid(w http.ResponseWriter, err error) {
 	if s.makes.logInvalid() {
 		s.log.Printf("route: aircraft: %v; the next ones for a minute aren't logged", err)

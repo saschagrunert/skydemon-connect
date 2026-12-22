@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ var (
 	// from low enough, see Sector.low.
 	errNoSector = errors.New("no FIS sector of openAIP's covers it from GND, " +
 		"1000 ft AGL or 3000 ft MSL")
+	// errNoneAloft: none covers it at the aircraft's altitude.
+	errNoneAloft = errors.New("no FIS sector of openAIP's covers it at its altitude")
 	// errNotYet: a country's FIS sectors weren't fetched before ctx was
 	// done; they are fetched on, for the next time. errHeldBack: a
 	// country's aren't asked for now, see Namer.fetch and fisRetry, and
@@ -84,13 +87,18 @@ type memo struct {
 // FIS is openAIP's FIS at a place: the frequency of the FIS sector over
 // it, MHz, the name of it, Station, e.g. "LANGEN INFORMATION", "" for
 // none, and the sector, e.g. "ALPINE AREA FIS LANGEN", with its lower
-// and upper limit, as Limit.String says them.
+// and upper limit, as Limit.String says them. EdgeNM is, of an
+// aircraft's, see Namer.FISAloft, how far the nearest edge of a sector
+// is, and LimitFt how far up or down the nearest lower or upper limit of
+// one over or below it, where another FIS may begin; 0 of an airport's.
 type FIS struct {
 	MHz     float64
 	Station string
 	Sector  string
 	Lower   string
 	Upper   string
+	EdgeNM  float64
+	LimitFt float64
 }
 
 // low reports whether s reaches down to an airport, see maxLowerAGLFt.
@@ -106,11 +114,52 @@ func (s *Sector) low() bool {
 	return false
 }
 
-// covering is the FIS of the sector of items that covers lat, lon from
-// low enough, see Sector.low: of several, the one of the lowest lower
-// limit, its feet whatever they are above, then the smallest, see
-// position.AreaKm2, then the first by name; false for none.
+// at reports whether s reaches over altFt, feet above the sea, by the
+// feet of its limits, whatever they are above.
+func (s *Sector) at(altFt float64) bool {
+	return s.Lower.Ft <= altFt && altFt <= s.Upper.Ft
+}
+
+// aloft is covering at altFt, an aircraft's, with the FIS's EdgeNM and
+// LimitFt: of all sectors, also those not at altFt, as the aircraft may
+// climb or descend into one on its way to an edge.
+func aloft(items []Item, lat, lon, altFt float64) (FIS, bool) {
+	fis, ok := coveringOf(items, lat, lon, func(s *Sector) bool { return s.at(altFt) })
+	if !ok {
+		return FIS{}, false
+	}
+
+	edge, limit := math.Inf(1), math.Inf(1)
+
+	for i := range items {
+		s := items[i].Sector
+		if s == nil {
+			continue
+		}
+
+		edge = min(edge, position.EdgeM(lat, lon, s.Rings))
+
+		if position.InPolygon(lat, lon, s.Rings) {
+			limit = min(limit, math.Abs(altFt-s.Lower.Ft), math.Abs(altFt-s.Upper.Ft))
+		}
+	}
+
+	fis.EdgeNM, fis.LimitFt = edge/position.MetersPerNM, limit
+
+	return fis, true
+}
+
+// covering is the FIS of the sector of items that covers lat, lon, an
+// airport's, from low enough, see Sector.low and coveringOf.
 func covering(items []Item, lat, lon float64) (FIS, bool) {
+	return coveringOf(items, lat, lon, (*Sector).low)
+}
+
+// coveringOf is the FIS of the sector of items that covers lat, lon, of
+// those takes takes: of several, the one of the lowest lower limit, its
+// feet whatever they are above, then the smallest, see position.AreaKm2,
+// then the first by name; false for none.
+func coveringOf(items []Item, lat, lon float64, takes func(*Sector) bool) (FIS, bool) {
 	var (
 		best *Item
 		area float64
@@ -120,7 +169,7 @@ func covering(items []Item, lat, lon float64) (FIS, bool) {
 		item := &items[i]
 
 		s := item.Sector
-		if s == nil || !s.low() || !position.InPolygon(lat, lon, s.Rings) {
+		if s == nil || !takes(s) || !position.InPolygon(lat, lon, s.Rings) {
 			continue
 		}
 
@@ -154,14 +203,39 @@ func covering(items []Item, lat, lon float64) (FIS, bool) {
 // again for fisRetry, or while the client backs off. What it found, or
 // why not, is logged as it changes, with openAIP's attribution.
 func (n *Namer) FIS(app, ctx context.Context, lat, lon float64, icao string) (FIS, error) {
-	fis, err := n.fisAt(app, ctx, lat, lon, icao)
-	n.logFIS(lat, lon, icao, fis, err)
+	fis, err := n.fisAt(app, ctx, lat, lon, icao, errNoSector,
+		func(items []Item) (FIS, bool) { return covering(items, lat, lon) })
+
+	where := fmt.Sprintf("%.4f, %.4f", lat, lon)
+	if icao != "" {
+		where = icao + " (" + where + ")"
+	}
+
+	n.logFIS(where, fis, err)
 
 	return fis, err
 }
 
-// fisAt is FIS, without the log.
-func (n *Namer) fisAt(app, ctx context.Context, lat, lon float64, icao string) (FIS, error) {
+// FISAloft is FIS of an aircraft at lat, lon, at altFt, feet above the
+// sea, of the sectors at that altitude, see aloft. Logged without where
+// it is, so that only another FIS is a new line.
+func (n *Namer) FISAloft(app, ctx context.Context, lat, lon, altFt float64) (FIS, error) {
+	fis, err := n.fisAt(app, ctx, lat, lon, "", errNoneAloft,
+		func(items []Item) (FIS, bool) { return aloft(items, lat, lon, altFt) })
+	n.logFIS("the aircraft in flight", fis, err)
+
+	return fis, err
+}
+
+// fisAt is FIS, without the log: the one cover finds of the countries'
+// sectors, else none.
+func (n *Namer) fisAt(
+	app, ctx context.Context,
+	lat, lon float64,
+	icao string,
+	none error,
+	cover func([]Item) (FIS, bool),
+) (FIS, error) {
 	countries, err := n.fisCountries(lat, lon, icao)
 	if err != nil {
 		return FIS{}, err
@@ -190,7 +264,7 @@ func (n *Namer) fisAt(app, ctx context.Context, lat, lon float64, icao string) (
 		items = append(items, got...)
 	}
 
-	if fis, ok := covering(items, lat, lon); ok {
+	if fis, ok := cover(items); ok {
 		return fis, nil
 	}
 
@@ -199,7 +273,7 @@ func (n *Namer) fisAt(app, ctx context.Context, lat, lon float64, icao string) (
 		return FIS{}, err
 	}
 
-	return FIS{}, fmt.Errorf("%w, of those of %s", errNoSector, strings.Join(countries, ", "))
+	return FIS{}, fmt.Errorf("%w, of those of %s", none, strings.Join(countries, ", "))
 }
 
 // sectorsErr is why there is no FIS where the countries failed, notYet
@@ -373,14 +447,9 @@ func (n *Namer) fetchSectors(app context.Context, want need, f *fetched) {
 	close(f.done)
 }
 
-// logFIS logs what FIS found at lat, lon, of icao, or why not, unless it
-// is what was logged last.
-func (n *Namer) logFIS(lat, lon float64, icao string, fis FIS, err error) {
-	where := fmt.Sprintf("%.4f, %.4f", lat, lon)
-	if icao != "" {
-		where = icao + " (" + where + ")"
-	}
-
+// logFIS logs what FIS found at where, or why not, unless it is what was
+// logged last.
+func (n *Namer) logFIS(where string, fis FIS, err error) {
 	text := fmt.Sprintf("route: FIS of %s from openAIP (www.openaip.net): %s %.3f, of its FIS "+
 		"sector %q, %s to %s", where, cmp.Or(fis.Station, "unnamed"), fis.MHz, fis.Sector,
 		fis.Lower, fis.Upper)

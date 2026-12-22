@@ -94,9 +94,7 @@
    * @param {{ lat: number, lon: number }} place
    */
   function inHgAt(code, fac, place) {
-    const of = /^[A-Z]{4}$/.test(code)
-      ? code
-      : String((fac && fac.region) || "").trim();
+    const of = icaoOrRegion(code, fac);
     if (of) {
       return INHG_PREFIXES.some((p) => of.startsWith(p));
     }
@@ -105,6 +103,19 @@
       ([south, north, west, east]) =>
         lat >= south && lat <= north && lon >= west && lon <= east,
     );
+  }
+
+  /**
+   * code, an airport's, where it is an ICAO one, else the region of fac,
+   * the sim's airport, null for none, e.g. "K5" of the US field "1G4": ""
+   * without either.
+   * @param {string} code
+   * @param {any} fac
+   */
+  function icaoOrRegion(code, fac) {
+    return /^[A-Z]{4}$/.test(code)
+      ? code
+      : String((fac && fac.region) || "").trim();
   }
 
   /**
@@ -1075,7 +1086,7 @@
 
   /**
    * The FIS of openAIP's at airport, the sim's facility, as
-   * SkyDemonConnect tells it, see FIS_URL, by the airport's position and
+   * SkyDemonConnect tells it, see askFis, by the airport's position and
    * code: { mhz, what, part, name, from }, what "FIS", part "", name the
    * FIS's, e.g. "MUENCHEN INFORMATION", else its sector's, from OPENAIP;
    * null without one, as with openAIP off or without a key in
@@ -1087,21 +1098,39 @@
    */
   async function openaipFis(airport) {
     const code = ident(airport);
-    const what = "[SkyDemonConnect] FIS of " + code + " of openAIP: ";
-    const lat = Number(airport.lat);
-    const lon = Number(airport.lon);
+    const fis = await askFis(code, airport, "&icao=" + queryValue(code));
+    return (
+      fis && {
+        mhz: fis.mhz,
+        what: "FIS",
+        part: "",
+        name: fis.name,
+        from: OPENAIP,
+      }
+    );
+  }
+
+  /**
+   * The FIS of openAIP's that SkyDemonConnect answers at p, see FIS_URL,
+   * asked with more, the query's rest: { mhz, name, edgeNm, limitFt },
+   * name the FIS's, else its sector's, edgeNm how far, and limitFt how
+   * far up or down, its answer says another may begin, 0 without; null
+   * as openaipFis, logged as that of of.
+   * @param {string} of
+   * @param {{ lat: number, lon: number }} p
+   * @param {string} more
+   * @returns {Promise<{ mhz: number, name: string, edgeNm: number, limitFt: number } | null>}
+   */
+  async function askFis(of, p, more) {
+    const what = "[SkyDemonConnect] FIS of " + of + " of openAIP: ";
+    const lat = Number(p.lat);
+    const lon = Number(p.lon);
     if (!isFinite(lat) || !isFinite(lon)) {
       return null;
     }
     try {
       const asked = await fetchProven(
-        FIS_URL +
-          "?lat=" +
-          lat.toFixed(5) +
-          "&lon=" +
-          lon.toFixed(5) +
-          "&icao=" +
-          queryValue(code),
+        FIS_URL + "?lat=" + lat.toFixed(5) + "&lon=" + lon.toFixed(5) + more,
         undefined,
         FIS_MS,
       );
@@ -1122,7 +1151,12 @@
       }
       const name = (textOf(v.name) || textOf(v.sector)).trim();
       console.log(what + comText(mhz) + (name ? " " + name : ""));
-      return { mhz, what: "FIS", part: "", name, from: OPENAIP };
+      return {
+        mhz,
+        name,
+        edgeNm: Number(v.edgeNm) || 0,
+        limitFt: Number(v.limitFt) || 0,
+      };
     } catch (e) {
       console.log(what + "none, " + errorText(e));
       return null;
@@ -1659,6 +1693,87 @@
     });
   }
 
+  /** A transponder's code as it shows it, e.g. "0021". */
+  function codeText(code) {
+    return String(Math.round(code)).padStart(4, "0");
+  }
+
+  /**
+   * The transponder of a VFR route to the VFR code where it starts, see
+   * VFR_CODES, by the ICAO code of its departure, else the departure's
+   * region in the sim: elsewhere it stays. Never over a code ATC may have
+   * assigned, see FREE_CODES, nor with again, once a set-up of this flight
+   * set it or the aircraft has landed. Its mode stays as it is, as the
+   * avionics and ATC programs switch it. Nothing is said of an IFR route,
+   * whose code ATC assigns, nor without a transponder. See
+   * CockpitSetup.attempt for steps and skipped.
+   * @param {SetupFor} w
+   * @param {SetupStep[]} steps
+   * @param {string[]} skipped
+   * @param {boolean} again
+   */
+  function transponderSteps(w, steps, skipped, again) {
+    if (
+      !w.route.vfr ||
+      !SimVar.GetSimVarValue("TRANSPONDER AVAILABLE", "bool")
+    ) {
+      return;
+    }
+    if (again) {
+      skipped.push(
+        "Transponder not set: it is set only once, before the first takeoff",
+      );
+      return;
+    }
+    const fac = w.departure;
+    const of = icaoOrRegion(
+      fac ? ident(fac) : (w.route.airports || [])[0] || "",
+      fac,
+    );
+    const known = VFR_CODES.find(([start]) => of.startsWith(start));
+    if (!known) {
+      skipped.push(
+        "Transponder not set: no VFR code known for " +
+          (fac ? ident(fac) : "the route's start"),
+      );
+      return;
+    }
+    const code = known[1];
+    const text = codeText(code);
+    const held = setupVar("xpdr");
+    if (!freeCode(held)) {
+      skipped.push(
+        "Transponder " +
+          codeText(held) +
+          " stays, not set to " +
+          text +
+          ": ATC may have assigned it",
+      );
+      return;
+    }
+    const what = "Transponder " + text;
+    steps.push({
+      key: "xpdr",
+      want: code,
+      // As the framework sets it: BCD16, its digits as hex digits.
+      set: keySetter("K:1:XPNDR_SET", "Frequency BCD16", bcd32(code)),
+      group: XPDR_GROUP,
+      part: text,
+      label: XPDR_GROUP,
+      keeper: "transponder",
+      what,
+      text: codeText,
+      line: what + ": the VFR code" + (fac ? " at " + ident(fac) : ""),
+      notTaken: what + " not taken by this aircraft",
+      over: freeCode,
+    });
+  }
+
+  /** Whether code, a transponder's, is one no ATC assigned: FREE_CODES. */
+  function freeCode(code) {
+    return FREE_CODES.includes(Math.round(code));
+  }
+
   /**
    * Why the fuel and payload of a record the pilot changed, see
    * LoadsRecord, stay: where a route plugin's set-up left none, so; else
@@ -2020,7 +2135,7 @@
     // set first, see frequencySteps: by radio, else in step order.
     /** @param {SetupStep} s */
     const radio = (s) => (s.group === "COM" ? Number(s.key.charAt(3)) : 0);
-    for (const group of ["COM", "NAV", "ADF"]) {
+    for (const group of ["COM", "NAV", "ADF", XPDR_GROUP]) {
       const parts = set
         .filter((s) => s.group === group && s.part)
         .map((s, i) => ({ s, i }))
@@ -2066,8 +2181,10 @@
    * last, "…" in their place, so that what wasn't taken is named; where
    * that is too long even without them, the line of all the parts
    * shortened is cut, as a last resort;
-   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". ""
-   * for nothing. With again, of a set again, see CockpitSetup.again,
+   * e.g. "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV INN". The
+   * transponder is named only where everything else fits in full, as the
+   * radios' parts matter more: the EFB app shows it anyway. "" for
+   * nothing. With again, of a set again, see CockpitSetup.again,
    * e.g. "Cockpit set again: ALT FL110", or "Cockpit set again; not
    * taken: ALT", or "Cockpit set again: nothing set" for nothing. A NAV
    * radio's own course, e.g. CRS2, which the EFB app's status line has,
@@ -2104,6 +2221,22 @@
       }
       return head + ": " + shown.join(", ") + (notTaken ? "; " + notTaken : "");
     };
+    // The transponder last of all: with its code, without, else not named.
+    const xpdr = parts.findIndex(([name]) => name === XPDR_GROUP);
+    for (const line of [new Set(), new Set([xpdr])].map((s) =>
+      text(s, parts.length),
+    )) {
+      if (line.length <= SETUP_SUMMARY_MAX) {
+        return line;
+      }
+    }
+    if (xpdr >= 0 || failed.includes(XPDR_GROUP)) {
+      return setupSummary(
+        parts.filter(([name]) => name !== XPDR_GROUP),
+        failed.filter((label) => label !== XPDR_GROUP),
+        again,
+      );
+    }
     // From the last part: the autopilot's and the heading's come first,
     // and what they set matters most.
     const order = parts.map((p, i) => parts.length - 1 - i);

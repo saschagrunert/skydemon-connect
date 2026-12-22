@@ -5,7 +5,14 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { plain, sdcList, sdcFlat, settle, quietConsole } = require("./load.js");
+const {
+  plain,
+  sdcList,
+  sdcFreq,
+  sdcFlat,
+  settle,
+  quietConsole,
+} = require("./load.js");
 const {
   app,
   C172,
@@ -596,7 +603,15 @@ test("routeHtml: a point tapped shows more of its leg below its row", () => {
   // which a point without a name has in its row.
   legs.fromPos = "";
   legs.fromInfo = "TWR 118.755 · 189 ft";
-  assert.deepEqual(more(0), [2, row("TWR 118.755", "189 ft")]);
+  assert.deepEqual(more(0), [
+    2,
+    row("189 ft").replace(
+      "</td>",
+      '<div class="sdc-buttons sdc-freqs">' +
+        sdcFreq("com 118.755", "TWR 118.755") +
+        "</div></td>",
+    ),
+  ]);
   legs.fromInfo = "";
   assert.match(more(0)[1], />Nothing else known</);
 });
@@ -850,26 +865,71 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
   assert.equal(nextHtml(d, Object.assign({}, live, { routeId: "o" })), "");
 });
 
-test("landedHtml: where and when the aircraft landed, and how long it flew", () => {
+test("landedHtml: where and when the aircraft landed, how long it flew, and the flight summed up once it is", () => {
   const { landedHtml, noTimes } = app();
-  const text = (t, at) =>
-    sdcFlat(landedHtml(t, at))
+  const text = (t, at, flown) =>
+    sdcFlat(landedHtml(t, at, flown))
       .replace(/<[^>]*>/g, "|")
       .replace(/\|+( · )\|+/g, "$1")
       .replace(/\|+/g, "|");
   const t = Object.assign(noTimes(), { takeoff: 3600, landing: 6060 });
-  assert.equal(landedHtml(noTimes(), null), "");
+  const flown = {
+    planned: { sec: 2400, fuel: 23.6 },
+    fuelGal: 6.4,
+    touchdownFpm: 163,
+    levels: [
+      { altFt: 4500, kt: 115, kias: 106, gph: 8.4, flowGph: 8.4, minutes: 33 },
+      { altFt: 6500, kt: 117, kias: 104, gph: 8, flowGph: 0, minutes: 5 },
+    ],
+    route: {
+      fuelUnit: "L",
+      performance: {
+        cruise: "<b>",
+        trueAirspeed: true,
+        entries: [{ levelFt: 0, kt: 110, burn: 30 }],
+      },
+    },
+    lbsPerGallon: 6,
+  };
+  assert.equal(landedHtml(noTimes(), null, null), "");
+  // Before the flight started anew is over.
+  assert.equal(landedHtml(noTimes(), null, flown), "");
+  // Nor before it is summed up: it may be a touch and go.
+  assert.equal(landedHtml(t, { name: "AD02", full: "" }, null), "");
+  const bare = Object.assign({}, flown, {
+    planned: null,
+    fuelGal: null,
+    touchdownFpm: null,
+    levels: [],
+    route: null,
+  });
   assert.equal(
-    text(t, { name: "AD02", full: "West <1>", sec: 2400 }),
-    "|Landed at AD02|01:41Z · West &lt;1&gt;|Flight time|0:41|planned 0:40|",
+    text(t, { name: "AD02", full: "West <1>" }, bare),
+    "|Landed at AD02|01:41Z · West &lt;1&gt;|Flight time|0:41|",
   );
   assert.equal(
-    text(t, { name: "AD02", full: "ad02", sec: null }),
-    "|Landed at AD02|01:41Z|Flight time|0:41|",
+    text(t, null, Object.assign({}, bare, { touchdownFpm: 1238 })),
+    "|Landed|01:41Z|Flight time|0:41|Touchdown|1,240 ft/min|",
+  );
+  const own = "SkyDemon's &lt;b&gt;: 110 kt TAS, 30.0 L/h (7.9 gal/h)|";
+  assert.equal(
+    text(t, { name: "AD02", full: "ad02" }, flown).replace(/&#39;/g, "'"),
+    "|Landed at AD02|01:41Z|Flight time|0:41|planned 0:40|" +
+      "Fuel used|24.2 L|planned 23.6 L|Touchdown|160 ft/min|" +
+      "Cruise measured|At 4,500 ft, over 33 min|115 kt TAS, 31.8 L/h (8.4 gal/h)|" +
+      own +
+      "At 6,500 ft, over 5 min|117 kt TAS, 30.3 L/h (8.0 gal/h)|" +
+      own +
+      "For the weight, power and temperature flown. To plan with it, type it" +
+      " into the cruise profile of your SkyDemon aircraft.|",
   );
   // Elsewhere, or without a route.
   t.takeoff = null;
-  assert.equal(text(t, null), "|Landed|01:41Z|");
+  assert.equal(text(t, null, bare), "|Landed|01:41Z|");
+  assert.equal(
+    text(t, null, Object.assign({}, bare, { fuelGal: 6.4 })),
+    "|Landed|01:41Z|Fuel used|24.2 L|6.4 gal|",
+  );
 });
 
 test("profileHtml: the cruise as planned, true or indicated, the climb and descent", () => {
@@ -1044,8 +1104,11 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
   assert.ok(
     html.includes(
       '<tr class="sdc-more"><td colspan="6">' +
-        sdcList("TWR 121.100", "ATIS 126.105", "463 ft") +
-        "</td>",
+        sdcList("463 ft") +
+        '<div class="sdc-buttons sdc-freqs">' +
+        sdcFreq("com 121.100", "TWR 121.100") +
+        sdcFreq("com 126.105", "ATIS 126.105") +
+        "</div></td>",
     ),
     html,
   );
@@ -2593,8 +2656,19 @@ test("view: once landed, where and how long, in place of the next point", () => 
     sender.times.set(Object.assign(scope.noTimes(), { takeoff: 3000 }, o));
   values["PLANE LATITUDE"] = end.lat;
   values["PLANE LONGITUDE"] = end.lon;
+  // Down, as at a touch and go: as before, until it is summed up.
   times({ landing: 3600 });
   sender.live.set(Object.assign({}, live));
+  assert.ok(shown("nextCard") && !shown("landedCard"));
+  const flown = {
+    planned: null,
+    fuelGal: null,
+    touchdownFpm: null,
+    levels: [],
+    route: null,
+    lbsPerGallon: 6,
+  };
+  sender.flown.set(flown);
   assert.ok(!shown("nextCard") && shown("landedCard"));
   assert.match(
     text("landedCard"),
@@ -2606,9 +2680,11 @@ test("view: once landed, where and how long, in place of the next point", () => 
   assert.match(text("landedCard"), /Landed at AD02/);
   // Off again, and landed away from the destination.
   times({});
+  sender.flown.set(null);
   sender.live.set(Object.assign({}, live));
   assert.ok(shown("nextCard") && !shown("landedCard"));
   times({ landing: 4000 });
+  sender.flown.set(flown);
   assert.match(text("landedCard"), /^\|Landed\|01:06Z\|/);
 });
 

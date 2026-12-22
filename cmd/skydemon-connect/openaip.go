@@ -321,6 +321,28 @@ func (n *liveOpenAIP) FIS(
 	return routeserver.FISAnswer{MHz: fis.MHz, Name: fis.Station, Sector: fis.Sector}, nil
 }
 
+// FISAloft is FIS of an aircraft in flight, see openaip.Namer.FISAloft
+// and routeserver.Config.FISAloft.
+func (n *liveOpenAIP) FISAloft(
+	app, ctx context.Context,
+	lat, lon, altFt float64,
+) (routeserver.FISAnswer, error) {
+	namer := n.current()
+	if namer == nil {
+		return routeserver.FISAnswer{}, errNoOpenAIPKey
+	}
+
+	fis, err := namer.FISAloft(app, ctx, lat, lon, altFt)
+	if err != nil {
+		return routeserver.FISAnswer{}, err
+	}
+
+	return routeserver.FISAnswer{
+		MHz: fis.MHz, Name: fis.Station, Sector: fis.Sector,
+		EdgeNM: fis.EdgeNM, LimitFt: fis.LimitFt,
+	}, nil
+}
+
 // Near is the openAIP namer's, nothing without a key.
 func (n *liveOpenAIP) Near(points []route.Point) []string {
 	if namer := n.current(); namer != nil {

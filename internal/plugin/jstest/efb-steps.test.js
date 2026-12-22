@@ -6,7 +6,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain } = require("./load.js");
-const { app, C172, ROUTE, poll, viewed } = require("./efb-helpers.js");
+const { app, C172, ROUTE, poll, viewed, simFac } = require("./efb-helpers.js");
 const {
   LEVEL_ROUTE,
   TURN_ROUTE,
@@ -627,7 +627,7 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
   await poll(far.s);
   assert.equal(far.s.setupOf(), "airport");
   assert.deepEqual(plain(setupCells(far.s.setupLines.get()).not), [
-    "autopilot altitude, heading bug, courses, NAV and ADF, fuel and payload (no route)",
+    "autopilot altitude, heading bug, courses, NAV, ADF and transponder, fuel and payload (no route)",
   ]);
 
   // Before it: as far as known, with the loads where they are switched on.
@@ -649,7 +649,7 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
     fixes: facs.slice(1),
   });
   const coming = (loads, facs) =>
-    scope.comingCells(next(NAV_ROUTE, facs || []), loads).map(text);
+    scope.comingCells(next(NAV_ROUTE, facs || []), loads).figures.map(text);
   assert.ok(coming(true).includes("Altitude 4,500 ft"), coming(true).join());
   assert.ok(coming(true).includes("Fuel 75.7 L"));
   assert.ok(coming(true).includes("Payload 160 kg"));
@@ -665,8 +665,91 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
   );
   // Nothing of a route without a level or loads but its radios'.
   assert.ok(
-    comingCells(next(ROUTE, []), true).every(
+    comingCells(next(ROUTE, []), true).figures.every(
       (f) => f.label !== "Altitude" && f.label !== "Fuel",
     ),
   );
+});
+
+test("setupCells, comingCells: the transponder's code in a cell, or why it isn't set", () => {
+  const values = Object.assign({}, C172, {
+    "TRANSPONDER AVAILABLE": 1,
+    "TRANSPONDER CODE:1": 2200,
+  });
+  const { setupCells, comingCells } = app(values);
+  const text = (f) => [f.label, f.value, f.note].filter(Boolean).join(" ");
+  const cells = (lines, earlier) => {
+    const c = setupCells(lines, null, earlier);
+    return plain([c.figures.map(text), c.bad, c.not]);
+  };
+  const set = "Transponder 7000: the VFR code at EDAA";
+  assert.deepEqual(cells([set]), [["Transponder 7000 VFR"], [], []]);
+  const refused = "Transponder 7000 not taken by this aircraft";
+  assert.deepEqual(cells([refused]), [[], [refused], []]);
+  assert.deepEqual(cells([refused], [set]), [[], [refused], []]);
+  assert.deepEqual(
+    cells(["Transponder 7000: changed to 4512 meanwhile"], [set]),
+    [[], [], ["transponder (changed to 4512 meanwhile)"]],
+  );
+  // A set again leaves it out: it stays as set.
+  assert.deepEqual(cells(["Heading bug 093°: …"], [set]), [
+    ["Transponder 7000 VFR", "Heading 093° changed"],
+    [],
+    [],
+  ]);
+  for (const [line, not] of [
+    [
+      "Transponder 4512 stays, not set to 7000: ATC may have assigned it",
+      "transponder, which stays at 4512 (ATC may have assigned it)",
+    ],
+    [
+      "Transponder not set: it is set only once, before the first takeoff",
+      "transponder (it is set only once, before the first takeoff)",
+    ],
+    [
+      "Transponder not set: no VFR code known for FACT",
+      "transponder (no VFR code known for FACT)",
+    ],
+  ]) {
+    assert.deepEqual(cells([line]), [[], [], [not]]);
+  }
+
+  const coming = (route, departure, coded) => {
+    const c = comingCells({ route, departure, fixes: [] }, false, coded);
+    return plain([
+      c.figures.map(text).filter((f) => f.startsWith("Transponder")),
+      c.not,
+    ]);
+  };
+  const edaa = NAV_FACILITIES[0];
+  const vfr = Object.assign({}, NAV_ROUTE, { vfr: true });
+  assert.deepEqual(coming(vfr, edaa), [["Transponder 7000 VFR"], []]);
+  assert.deepEqual(coming(vfr, edaa, true), [
+    [],
+    ["Not the transponder: it is set only once, before the first takeoff"],
+  ]);
+  values["TRANSPONDER CODE:1"] = 4512;
+  assert.deepEqual(coming(vfr, edaa), [
+    [],
+    ["Not the transponder, which stays at 4512: ATC may have assigned it"],
+  ]);
+  values["TRANSPONDER CODE:1"] = 2200;
+  // Nowhere known, said only once the airport is looked up, whose region
+  // may tell.
+  const field = Object.assign({}, vfr, { airports: ["1G4"] });
+  assert.deepEqual(coming(field, null), [[], []]);
+  const fac = simFac("A", "1G4", 50, 7);
+  assert.deepEqual(coming(field, Object.assign({ region: "K2" }, fac)), [
+    ["Transponder 1200 VFR"],
+    [],
+  ]);
+  assert.deepEqual(coming(field, Object.assign({ region: "FA" }, fac)), [
+    [],
+    ["Not the transponder: no VFR code known for 1G4"],
+  ]);
+  // Nothing of an IFR route's, nor without a transponder.
+  const ifr = Object.assign({}, vfr, { vfr: false });
+  assert.deepEqual(coming(ifr, edaa), [[], []]);
+  values["TRANSPONDER AVAILABLE"] = 0;
+  assert.deepEqual(coming(vfr, edaa), [[], []]);
 });

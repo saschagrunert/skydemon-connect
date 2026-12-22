@@ -140,6 +140,7 @@ class Sim {
       "SIM ON GROUND": 1,
       "GROUND VELOCITY": 0,
       "PLANE ALT ABOVE GROUND": 0,
+      "PLANE ALTITUDE": 500,
       "PLANE LATITUDE": at.lat,
       "PLANE LONGITUDE": at.lon,
       "GPS GROUND TRUE TRACK": 0,
@@ -168,6 +169,8 @@ class Sim {
       "COM STANDBY FREQUENCY:2": 118,
       "COM RECEIVE EX1:1": 1,
       "COM RECEIVE EX1:2": 0,
+      "TRANSPONDER AVAILABLE": 1,
+      "TRANSPONDER CODE:1": 2200,
       "SEA LEVEL PRESSURE": 1013,
       "KOHLSMAN SETTING MB:1": 1013,
       "PAYLOAD STATION WEIGHT:1": 170,
@@ -281,6 +284,9 @@ class Sim {
       const left = this.climb.toFt - agl;
       v["PLANE ALT ABOVE GROUND"] =
         Math.abs(left) <= by ? this.climb.toFt : agl + Math.sign(left) * by;
+      v["PLANE ALTITUDE"] = 500 + v["PLANE ALT ABOVE GROUND"];
+      v["INDICATED ALTITUDE"] = v["PLANE ALTITUDE"];
+      v["AIRSPEED TRUE"] = gs;
     }
     const burnt = (v["ENG FUEL FLOW GPH:1"] * hours) / TANKS.length;
     for (const tank of TANKS) {

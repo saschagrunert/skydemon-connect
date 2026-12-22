@@ -185,6 +185,68 @@ func TestFIS(t *testing.T) {
 	}
 }
 
+// With an altitude, a GET of FISPath answers Config's FISAloft there, not
+// its FIS, a place of its own to the one without; none without it, and
+// one that isn't a number is no place.
+func TestFISAloft(t *testing.T) {
+	t.Parallel()
+
+	const (
+		place = routeserver.FISPath + "?lat=47.7987&lon=10.3397"
+		alt   = "&" + routeserver.AltParam + "="
+	)
+
+	ground := &fisAsked{fis: routeserver.FISAnswer{MHz: 126.95}}
+	fis := routeserver.FISAnswer{
+		MHz: 128.95, Name: "LANGEN INFORMATION", EdgeNM: 12.5, LimitFt: 500,
+	}
+
+	var asked []float64
+
+	s, _ := aircraftServerOf(t, &routeserver.Config{
+		FIS: ground.find,
+		FISAloft: func(
+			_, ctx context.Context, lat, lon, altFt float64,
+		) (routeserver.FISAnswer, error) {
+			if _, ok := ctx.Deadline(); !ok || lat != 47.7987 || lon != 10.3397 {
+				t.Errorf("asked at %v, %v, deadline %v", lat, lon, ok)
+			}
+
+			asked = append(asked, altFt)
+
+			return fis, nil
+		},
+	})
+
+	for _, tc := range []struct {
+		path string
+		code int
+		want routeserver.FISAnswer
+	}{
+		{place, http.StatusOK, ground.fis},
+		{place + alt + "4500", http.StatusOK, fis},
+		{place + alt + "4500", http.StatusOK, fis},
+		{place + alt + "9500", http.StatusOK, fis},
+		{place + alt, http.StatusBadRequest, routeserver.FISAnswer{}},
+		{place + alt + "NaN", http.StatusBadRequest, routeserver.FISAnswer{}},
+	} {
+		if code, got, _ := fisAnswer(t, s, http.MethodGet, tc.path, coui); code != tc.code ||
+			got != tc.want {
+			t.Errorf("%s: %d %+v", tc.path, code, got)
+		}
+	}
+
+	if fmt.Sprint(asked) != "[4500 9500]" {
+		t.Errorf("asked aloft at %v ft", asked)
+	}
+
+	none, _ := aircraftServerOf(t, &routeserver.Config{FIS: ground.find})
+	if code, got, _ := fisAnswer(t, none, http.MethodGet, place+alt+"4500", coui); code !=
+		http.StatusOK || got.MHz != 0 || got.Reason == "" {
+		t.Errorf("without one aloft: %d %+v", code, got)
+	}
+}
+
 // Config's FIS is asked for FISPerHour places an hour at most, as any
 // package could ask for other places, each of which the app's FIS may
 // log: those past them get 429, one asked for before within the hour

@@ -41,6 +41,9 @@ type aircraftMaker struct {
 	// docs is the Documents folder, which the profiles go below, see
 	// aircraftFolder: documentsDir, or a test's.
 	docs func() (string, error)
+	// measured is the cruise measured in flights of the sim's aircraft of
+	// a title: measuredCruise's levels, nil for none.
+	measured func(title string) []aircraft.Level
 	// saved takes the path of each profile saved, for the tray; nil for
 	// none to tell.
 	saved *savedFile
@@ -59,14 +62,21 @@ const simbriefPerHour = 6
 var errAskedOften = errors.New("SimBrief was asked often in the last hour")
 
 // newAircraftMaker makes profiles for SkyDemon's routes in routes, whose
-// Aircraft folder is beside it, and tells saved of each.
-func newAircraftMaker(routes string, saved *savedFile, l *log.Logger) *aircraftMaker {
+// Aircraft folder is beside it, with the cruise measured, and tells saved of
+// each.
+func newAircraftMaker(
+	routes string,
+	measured func(title string) []aircraft.Level,
+	saved *savedFile,
+	l *log.Logger,
+) *aircraftMaker {
 	return &aircraftMaker{
 		log:      l,
 		appDir:   appDir(),
 		skydemon: flightplan.AircraftFolder(routes),
 		latest:   simbrief.New(userAgent(), simbriefApp()).LatestAirframe,
 		docs:     documentsDir,
+		measured: measured,
 		saved:    saved,
 	}
 }
@@ -140,6 +150,7 @@ func (m *aircraftMaker) make(ctx context.Context, s *aircraft.Sim) (*aircraft.Re
 	}
 
 	p := aircraft.New(s, equipment)
+	p.SetMeasured(m.measured(s.Title))
 
 	docs, err := m.docs()
 	folder := filepath.Join(docs, aircraftFolder())

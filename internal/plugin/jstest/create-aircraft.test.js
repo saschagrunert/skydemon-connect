@@ -346,6 +346,7 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
     "close SkyDemon on the PC, copy the file into SkyDemon&#39;s Aircraft folder, Documents\\SkyDemon\\Aircraft, and open SkyDemon",
     "<div>From the sim: registration D-EXXX; ICAO type C172.</div>",
     "<div>From SimBrief: PBN B2C2D2O2S1.</div>",
+    "<div>Cruise measured in your flights: 5,500 ft: 118 kt true, 31.0 L/h (8.2 gal/h), over 12 min.</div>",
     "<div>Defaults: taxi fuel 2 gal, landing fuel 1 gal.</div>",
     '<div class="sdc-warn">Fill in from the handbook before you plan with it: every lever arm.</div>',
   ]) {
@@ -383,6 +384,7 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
     fromSimBrief: null,
     defaults: null,
     handbook: [],
+    measured: null,
     simBrief: "no SimBrief user set up",
   });
   assert.ok(other.includes("Saved as &lt;b&gt;.aircraft in f."), other);
@@ -396,7 +398,7 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
     ),
     other,
   );
-  assert.doesNotMatch(other, /From the sim|Defaults|handbook|<b>/);
+  assert.doesNotMatch(other, /From the sim|Defaults|handbook|measured|<b>/);
 });
 
 test("view: Create SkyDemon aircraft on the Cockpit page, after a hint, showing what was made", () => {

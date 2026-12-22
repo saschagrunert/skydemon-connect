@@ -106,8 +106,20 @@ func postAircraft(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
+	return postBody(t, s, routeserver.AircraftPath, method, origin, body, header)
+}
+
+// postBody is postAircraft to path.
+func postBody(
+	t *testing.T,
+	s http.Handler,
+	path, method, origin, body string,
+	header map[string]string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+
 	req := httptest.NewRequestWithContext(t.Context(), method,
-		"http://"+routeserver.Addr+routeserver.AircraftPath, strings.NewReader(body))
+		"http://"+routeserver.Addr+path, strings.NewReader(body))
 	req.Host = routeserver.Addr
 
 	if origin != "" {
