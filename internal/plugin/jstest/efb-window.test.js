@@ -17,7 +17,6 @@ const {
   provenBy,
 } = require("./load.js");
 const {
-  app,
   Subject,
   C172,
   ROUTE,
@@ -29,10 +28,14 @@ const NAMES = ["Sender", "WindowSender", "windowJson", "windowState"];
 
 /**
  * A Sender installed with token, "" for none, whose requests answer(url,
- * init) answers, kept in asked, and what it logged.
+ * init) answers, kept in asked, and what it logged; rested() lets the rest
+ * after a hand-over pass, see WindowFeed.rest, and sim.state is MSFS's
+ * game state, 0 in its menu.
  */
 function feeding(token, answer) {
   const asked = [];
+  const sim = { state: 3 };
+  let rests = [];
   const { console, logged } = quietConsole();
   const scope = load(
     "efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
@@ -44,8 +47,15 @@ function feeding(token, answer) {
         Subject,
         FacilityLoader: class {},
         FacilityRepository: { getRepository: () => ({}) },
+        GameStateProvider: { get: () => ({ get: () => sim.state }) },
       },
+      GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 },
       EFB_API: { use: () => {} },
+      setTimeout: (fn, ms) => {
+        if (ms === 300) {
+          rests.push(fn);
+        }
+      },
       fetch: (url, init) => {
         asked.push({ url, init });
         return answer(url, init);
@@ -54,7 +64,13 @@ function feeding(token, answer) {
     NAMES,
     token || undefined,
   );
-  return { s: new scope.Sender({}, null), scope, asked, logged };
+  const rested = () => {
+    const due = rests;
+    rests = [];
+    due.forEach((fn) => fn());
+  };
+  const s = new scope.Sender({}, null);
+  return { s, scope, asked, logged, rested, sim };
 }
 
 test("window: without one open, nothing is handed over", async () => {
@@ -67,7 +83,7 @@ test("window: without one open, nothing is handed over", async () => {
 
 test("window: the page goes to SkyDemonConnect, proven, while one is open", async () => {
   let release;
-  const { s, scope, asked } = feeding(TOKEN, async (url, init) => {
+  const { s, scope, asked, rested } = feeding(TOKEN, async (url, init) => {
     await new Promise((resolve) => (release = resolve));
     return provenBy(TOKEN, response(204, ""))(url, init);
   });
@@ -81,6 +97,12 @@ test("window: the page goes to SkyDemonConnect, proven, while one is open", asyn
   assert.equal(asked.length, 1);
   release();
   await first;
+  // Not again at once: SkyDemonConnect would refuse it.
+  await s.window.tick();
+  assert.equal(asked.length, 1);
+  rested();
+  await settle();
+  assert.equal(asked.length, 1);
   const second = s.window.tick();
   await settle();
   release();
@@ -123,13 +145,14 @@ test("window: the page goes to SkyDemonConnect, proven, while one is open", asyn
 });
 
 test("window: one not taken ends it until an answer tells again", async () => {
-  const { s, asked, logged } = feeding(
+  const { s, asked, logged, rested } = feeding(
     TOKEN,
     provenBy(TOKEN, response(410, "no window is open for it")),
   );
   for (let i = 0; i < 2; i++) {
     s.window.told("c1");
     await s.window.tick();
+    rested();
     await s.window.tick();
     assert.equal(asked.length, i + 1);
   }
@@ -157,13 +180,10 @@ test("window: the page there has the app's values, also those JSON has none for"
   assert.equal(there.times.get().most, Infinity);
   assert.equal(there.times.get().off, null);
 
-  // The next state takes its place; a tap that acts does nothing yet.
+  // The next state takes its place.
   s.status.set("b");
   there.show(scope.windowJson(scope.windowState(s)));
   assert.equal(there.status.get(), "b");
-  assert.equal(there.sendNewest(), undefined);
-  assert.equal(there.tuner.tune({}), undefined);
-  await settle();
 });
 
 test("window: what a set-up will set goes as text, and is escaped in the page", () => {
@@ -196,20 +216,304 @@ test("window: what a set-up will set goes as text, and is escaped in the page", 
   }
 });
 
-test("window: the pilot log there tells of no tap that tunes", () => {
-  const { routeHtml, legsOf } = app({});
-  const route = {
-    name: "A - B",
-    fuelUnit: "L",
-    points: [
-      { lat: 50, lon: 7 },
-      { lat: 50, lon: 8 },
+/**
+ * The app's page and its window's, of a flight that offers each tap there
+ * is: { sender, there, sent, did, tap, act }. sent are the taps the window
+ * sent, did what the app's own functions were called with, instead of
+ * doing it; tap(refs, ref, attribute, value) clicks the element ref of a
+ * page, or what it has with that value of an attribute, and act(t) has
+ * the app do a tap of the window's.
+ */
+function tapping() {
+  const { scope, sender, r } = viewed();
+  const route = Object.assign({}, ROUTE, {
+    routeNumber: 1,
+    routeCount: 2,
+    formRevision: "f1",
+    formRoutes: [
+      { number: 1, name: "A-B" },
+      { number: 2, name: "B-A" },
     ],
+  });
+  sender.route = route;
+  sender.files.takeIn(route);
+  const d = routeDetails(scope, route);
+  d.legs.fromInfo = "TWR 118.755 · 189 ft";
+  sender.details.set(d);
+  sender.live.set({ fis: { mhz: 126.95, name: "Info" } });
+  sender.canSend.set(true);
+  sender.canSetUp.set(true);
+  sender.canLoad.set(true);
+  sender.importQuestion.set("q1");
+
+  const did = [];
+  const { view } = scope.SkyDemonConnect.inWindow(
+    scope.windowJson(scope.windowState(sender)),
+  );
+  view.onAfterRender(view.render());
+  const sent = [];
+  const there = view.props.sender;
+  there.send = (t) => sent.push(t);
+  for (const [of, names] of [
+    [sender, Object.keys(TAPS).filter((name) => name !== "tune")],
+    [sender.tuner, ["tune"]],
+  ]) {
+    for (const name of names) {
+      of[name] = (...args) => did.push([name, ...args]);
+    }
+  }
+  return {
+    sender,
+    there,
+    sent,
+    did,
+    show: () => there.show(scope.windowJson(scope.windowState(sender))),
+    pages: [r, view.refs],
+    tap(refs, ref, attribute, value) {
+      const getAttribute = (n) => (n === attribute ? value : null);
+      refs[ref].instance.listeners.click({ target: { getAttribute } });
+    },
+    act: (t) => sender.window.act(t),
   };
-  const d = { route, legs: legsOf(route, [null, null]) };
-  const html = (looking) => routeHtml(d, null, null, null, null, looking);
-  assert.match(html(false), /leg and frequencies, a frequency to tune it</);
-  assert.match(html(true), /leg and frequencies</);
+}
+
+// Each tap by its name, with what of the page to click for it, and what
+// else of it changed than the flight or the route does that it isn't done
+// as it was seen. All that efbwindow's tapNames names.
+const TAPS = {
+  answerSimBrief: {
+    clicks: [["replace"], ["keep"]],
+    changes: [
+      (s) => s.importQuestion.set("q2"),
+      (s) => s.importQuestion.set(""),
+    ],
+  },
+  createAircraft: { clicks: [["create"]], changes: [] },
+  fileOnVatsim: {
+    clicks: [["file"]],
+    changes: [
+      (s) => s.files.pick(2),
+      (s) => s.files.takeIn(Object.assign({}, s.route, { formRevision: "f2" })),
+      (s) => s.files.takeIn(null),
+    ],
+  },
+  importSimBrief: {
+    clicks: [["import"]],
+    changes: [(s) => s.importQuestion.set("q2")],
+  },
+  loadNewest: {
+    clicks: [["load"], ["loadHere"]],
+    changes: [(s) => s.canLoad.set(false)],
+  },
+  pickFileRoute: {
+    clicks: [["fileRoutes", "data-route", "2"]],
+    changes: [
+      (s) => s.files.pick(2),
+      (s) => s.files.takeIn(Object.assign({}, s.route, { formRevision: "f2" })),
+    ],
+  },
+  planInSimBrief: { clicks: [["plan"]], changes: [(s) => s.files.pick(2)] },
+  sendNewest: {
+    clicks: [["send"], ["sendHere"]],
+    changes: [
+      (s) => s.canSend.set(false),
+      (s) => s.sent.set(true),
+      (s) => {
+        s.avionics = "G1000";
+      },
+    ],
+  },
+  setUpNow: {
+    clicks: [["setUp"]],
+    changes: [
+      (s) => s.canSetUp.set(false),
+      (s) => s.loadsSwitch.on.set(false),
+      (s) => {
+        s.avionics = "G1000";
+      },
+    ],
+  },
+  toggleLoads: {
+    clicks: [["loadsSwitch"]],
+    changes: [(s) => s.loadsSwitch.on.set(false)],
+  },
+  toggleSetup: {
+    clicks: [["setupSwitch"]],
+    changes: [(s) => s.setupSwitch.on.set(false)],
+  },
+  tune: {
+    clicks: [
+      ["root", "data-tune", "com 118.755"],
+      ["root", "data-tune", "com 126.950"],
+    ],
+    changes: [
+      // The one left has another frequency, and the route no longer
+      // counts.
+      (s) => {
+        s.live.set({ fis: { mhz: 127.5, name: "Info" } });
+        s.shows = () => false;
+      },
+    ],
+  },
+  useFileRoute: { clicks: [["use"]], changes: [(s) => s.files.pick(2)] },
+};
+
+// Of every tap: the flight, the newest route, also only its loads, and the
+// route the page shows.
+const CHANGES = [
+  (s) => s.flight++,
+  (s) => {
+    s.route = Object.assign({}, s.route, { id: "r2" });
+  },
+  (s) => {
+    s.route = Object.assign({}, s.route, {
+      loads: [{ name: "Pilot", fuel: false, amount: 90 }],
+    });
+  },
+  (s) => s.details.set(null),
+];
+
+test("window: each tap there does what the same on the app's page does", () => {
+  for (const [name, { clicks }] of Object.entries(TAPS)) {
+    for (const click of clicks) {
+      const { pages, tap, sent, did, act } = tapping();
+      const [here, there] = pages;
+      tap(here, ...click);
+      const [want] = did.splice(0);
+      assert.equal(want[0], name);
+      tap(there, ...click);
+      assert.equal(sent.length, 1, name);
+      assert.deepEqual(did, []);
+      assert.equal(act(JSON.parse(JSON.stringify(sent[0]))), true, name);
+      assert.deepEqual(did, [want]);
+    }
+  }
+});
+
+test("window: a tap does nothing once what it was drawn for changed", () => {
+  for (const [name, { clicks, changes }] of Object.entries(TAPS)) {
+    for (const click of clicks) {
+      [...CHANGES, ...changes].forEach((change, i) => {
+        const { sender, pages, tap, sent, did, act, show } = tapping();
+        tap(pages[1], ...click);
+        change(sender);
+        assert.equal(act(sent[0]), false, name + ", change " + i);
+        // Nor once the window has the newer one, which is another tap's.
+        show();
+        assert.equal(act(sent[0]), false, name + ", change " + i);
+        assert.deepEqual(did, [], name + ", change " + i);
+      });
+    }
+  }
+});
+
+test("window: a tap the page doesn't have does nothing", () => {
+  const { there, act, did } = tapping();
+  for (const [name, of] of [
+    ["tune", "com 118.700"],
+    ["tune", ""],
+    ["tune", "K:TOGGLE"],
+    ["pickFileRoute", "3"],
+    ["answerSimBrief", "1"],
+  ]) {
+    assert.equal(act({ do: name, of, seen: there.seen[name] }), false, of);
+  }
+  for (const name of ["leaveFlight", "constructor", ""]) {
+    assert.equal(act({ do: name, of: "", seen: undefined }), false, name);
+  }
+  // Another tablet's app: what it hands over is drawn for it alone.
+  const other = tapping();
+  assert.equal(
+    act({ do: "toggleSetup", of: "", seen: other.there.seen.toggleSetup }),
+    false,
+  );
+  assert.deepEqual(did.concat(other.did), []);
+});
+
+test("window: the app gets the taps in the answer to a hand-over, does each, tells how it went, and hands over quickly for a while", async () => {
+  let taps = [];
+  const { s, asked, rested, logged } = feeding(TOKEN, (url, init) =>
+    provenBy(
+      TOKEN,
+      taps.length > 0
+        ? response(200, JSON.stringify({ taps }))
+        : response(204, ""),
+    )(url, init),
+  );
+  let toggled = 0;
+  s.toggleSetup = () => toggled++;
+  s.toggleLoads = () => {
+    throw new Error("a fault");
+  };
+  s.window.told("c1");
+  const { seen } = JSON.parse(JSON.stringify({ seen: s.window.seen() }));
+  taps = [
+    { id: "t1", do: "toggleSetup", of: "", seen: seen.toggleSetup },
+    { id: "t2", do: "toggleSetup", of: "", seen: "" },
+    { id: "t3", do: "toggleLoads", of: "", seen: seen.toggleLoads },
+  ];
+  await s.window.tick();
+  taps = [];
+  assert.equal(toggled, 1);
+  assert.equal(logged.error.length, 1);
+
+  // Not only a second later.
+  rested();
+  await settle();
+  assert.equal(asked.length, 2);
+  assert.deepEqual(JSON.parse(asked[1].init.body).tapped, [
+    { id: "t1", done: true },
+    { id: "t2", done: false },
+    { id: "t3", done: false },
+  ]);
+
+  // Until a while after the last tap.
+  s.window.quickUntil = 0;
+  rested();
+  await settle();
+  assert.equal(asked.length, 2);
+});
+
+test("window: a tap of an answer that isn't proven, or came late, as the sim stood still, or in MSFS's menu, does nothing", async () => {
+  for (const [why, told] of [
+    ["unproven", 0],
+    ["late", 1],
+    ["menu", 1],
+  ]) {
+    const now = Date.now;
+    let toggled = 0;
+    const { s, sim } = feeding(TOKEN, async (url, init) => {
+      const taps = [
+        {
+          id: "t1",
+          do: "toggleSetup",
+          of: "",
+          seen: s.window.seen().toggleSetup,
+        },
+      ];
+      const text = JSON.stringify({ taps });
+      if (why === "unproven") {
+        // Another program's, on SkyDemonConnect's port.
+        return provenBy("another", response(200, text))(url, init);
+      }
+      const answer = await provenBy(TOKEN, response(200, text))(url, init);
+      if (why === "late") {
+        Date.now = () => now() + 6000;
+      } else {
+        sim.state = 0;
+      }
+      return answer;
+    });
+    s.toggleSetup = () => toggled++;
+    s.window.told("c1");
+    try {
+      await s.window.tick();
+    } finally {
+      Date.now = now;
+    }
+    assert.equal(toggled, 0, why);
+    assert.equal(s.window.tapped.length, told, why);
+  }
 });
 
 test("window: a point opened there alone closes two points on, by what it is handed, and the fuel warning shows as long as the app tells it", () => {

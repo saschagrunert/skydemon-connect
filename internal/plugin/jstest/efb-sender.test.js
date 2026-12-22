@@ -442,7 +442,7 @@ test("Sender: installed, it takes routes only of the copy that installed it", as
   );
   net.fetch = provenBy(TOKEN, opened);
   await s.planInSimBrief();
-  assert.match(s.fileStatus.get(), /^SimBrief: opened in the PC's browser/);
+  assert.match(s.fileStatus.get(), /^SimBrief: opened in your usual browser/);
 });
 
 test("Sender: installed, its set-up's text of ' ( ) ! * and beyond ASCII is proven as the sim's browser engine sends it", async () => {
@@ -550,7 +550,7 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
   ]);
   assert.match(
     s.fileStatus.get(),
-    /^SimBrief: opened in the PC's browser at \d\d:\d\dZ; sign in there, check the plan and press Generate$/,
+    /^SimBrief: opened in your usual browser at \d\d:\d\dZ; sign in there, check the plan and press Generate$/,
   );
 
   // VATSIM's goes to its own URL, and says it is VATSIM's.
@@ -558,7 +558,7 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
   assert.equal(asked[1][0], "http://127.0.0.1:49080/vatsim?nonce=N");
   assert.match(
     s.fileStatus.get(),
-    /^VATSIM: opened in the PC's browser at \d\d:\d\dZ; log in there, check the plan and file it$/,
+    /^VATSIM: opened in your usual browser at \d\d:\d\dZ; log in there, check the plan and file it$/,
   );
 
   answer = response(429, "just opened");
@@ -572,7 +572,7 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
   await s.planInSimBrief();
   assert.equal(
     s.fileStatus.get(),
-    "SimBrief: being opened in the PC's browser",
+    "SimBrief: being opened in your usual browser",
   );
   // Any other 429 says why itself, e.g. opened too often in an hour.
   answer = response(429, "opened too often in the last hour: try again later");
@@ -647,7 +647,7 @@ test("Sender: of a file of several, VATSIM's form and SimBrief's page open with 
   );
   assert.match(
     s.fileStatus.get(),
-    /^SimBrief, route 2: opened in the PC's browser/,
+    /^SimBrief, route 2: opened in your usual browser/,
   );
   await s.fileOnVatsim();
   assert.equal(
@@ -2770,12 +2770,18 @@ test("Sender: File on VATSIM for a newer route asks while one for the route befo
   assert.notEqual(second, first);
   assert.equal(net.asked, 2);
   await second;
-  assert.equal(s.fileStatus.get(), "VATSIM: being opened in the PC's browser");
+  assert.equal(
+    s.fileStatus.get(),
+    "VATSIM: being opened in your usual browser",
+  );
 
   // The first one's late end says nothing over the newer route's.
   clock.fire(120000);
   await first;
-  assert.equal(s.fileStatus.get(), "VATSIM: being opened in the PC's browser");
+  assert.equal(
+    s.fileStatus.get(),
+    "VATSIM: being opened in your usual browser",
+  );
 });
 
 test("Sender: a send by itself waits for an answer, and goes neither after a newer route nor with the G1000", () => {

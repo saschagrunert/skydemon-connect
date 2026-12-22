@@ -85,7 +85,7 @@ Quit
 - [**Save route for MSFS**](flight-plans.md#flight-plans-for-msfs) saves
   the route as a flight plan for MSFS's World Map.
 - [**Open the EFB page in a window**](efb.md#a-window-in-the-pcs-browser)
-  shows the EFB app's page in your browser, at
+  shows the EFB app's page, with its buttons, in your browser, at
   `http://localhost:49081/`, on this PC only.
 - **Settings…** opens the [settings](#settings) window, **Check for
   updates now** checks for an [update](#updates) at once, **Open log**
@@ -319,6 +319,9 @@ once, for every start, also MSFS's, in groups:
 - **Start with MSFS** and **Start with Windows**, see
   [Start with MSFS](#start-with-msfs) and
   [Start with Windows](#start-with-windows).
+- **Open the EFB page when MSFS starts**, off at first, opens the EFB
+  app's page [in the PC's browser](efb.md#a-window-in-the-pcs-browser)
+  each time you start MSFS.
 - **Tablet address** takes the tablet's address, see
   [Sending to a tablet](#sending-to-a-tablet). Empty, it sends to this PC
   and every local network (`auto`).
@@ -374,6 +377,7 @@ there, which saves it as a setting.
 | `-no-route`      | off      | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
 | `-routes`        |          | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
 | `-name`          | MSFS     | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |
+| `-efb-window`    | off      | open the EFB app's page in [the PC's browser](efb.md#a-window-in-the-pcs-browser) as MSFS starts                                 |
 | `-updates`       | releases | what SkyDemonConnect [updates itself](#updates) to: `releases`, `unstable` or `off`                                              |
 | `-demo`          | off      | fly a 100 kt circle without MSFS                                                                                                 |
 | `-demo-lat`      | 51.4239  | centre of the demo circle (Leipzig/Halle), with `-demo`                                                                          |

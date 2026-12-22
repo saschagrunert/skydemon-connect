@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
+	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
@@ -502,22 +503,26 @@ func retakeInstance() error {
 // msfsRunning reports whether MSFS runs on this PC.
 func msfsRunning() bool { return win.MSFSRunning() }
 
+// msfsStarted is when the MSFS 2024 running started, see win.MSFSStarted.
+func msfsStarted() (int64, error) { return win.MSFSStarted() }
+
 // openBrowser opens a URL in the default browser.
 func openBrowser(u string) error { return win.OpenURL(u) }
 
-// openWindow opens a URL in a window of its own of the default browser,
-// with a profile in the folder profile, see browserArgs; as openBrowser
-// where that isn't known of the browser, or fails, and in a copy run as
-// administrator, which would start the browser so too.
-func openWindow(u, profile string) error {
+// openWindow opens page, the EFB app's, in a window of its own of the
+// default browser, with a profile in the folder profile, see browserArgs;
+// efbwindow.URL as openBrowser where that isn't known of the browser, or
+// fails, and in a copy run as administrator, which would start the browser
+// so too.
+func openWindow(page, profile string) error {
 	exe, err := win.BrowserExe()
 	if err != nil || win.ElevatedOrUnknown() {
-		return win.OpenURL(u)
+		return win.OpenURL(efbwindow.URL)
 	}
 
-	args := browserArgs(exe, u, profile)
+	args := browserArgs(exe, page, profile)
 	if args == nil || win.Start(exe, args...) != nil {
-		return win.OpenURL(u)
+		return win.OpenURL(efbwindow.URL)
 	}
 
 	return nil

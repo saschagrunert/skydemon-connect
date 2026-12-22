@@ -261,7 +261,7 @@
         const answer = await postProven(url, name, OPEN_MS);
         // Being opened, or just opened, by a tap before or the tray.
         if (answer.status === 429 && answer.said === BEING_OPENED) {
-          say("being opened in the PC's browser");
+          say("being opened in your usual browser");
           return;
         }
         if (answer.status === 429 && answer.said === JUST_OPENED) {
@@ -279,7 +279,7 @@
             name,
           );
         }
-        say("opened in the PC's browser at " + zuluNow() + "; " + then);
+        say("opened in your usual browser at " + zuluNow() + "; " + then);
       } catch (e) {
         say(
           "not opened (" +

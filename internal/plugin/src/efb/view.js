@@ -9,8 +9,9 @@
   // The lines a part shows while it has nothing else to say.
   const IMPORT_HINT = "Uses the SimBrief user set in the tray's Settings";
   const SAVE_HINT = "Or save a route in SkyDemon: the newest one is used";
-  const FILE_HINT = "Both open in the PC's browser";
-  const FILE_ROUTES_HINT = "Both open the route picked in the PC's browser";
+  const FILE_HINT = "Both open in your usual browser on the PC";
+  const FILE_ROUTES_HINT =
+    "Both open the route picked in your usual browser on the PC";
   const USE_HINT = "Use this route hands the route picked to the avionics";
   // The cockpit set-up's switches, and what each does.
   const SETUP_SWITCH = "Cockpit set-up";
@@ -1334,14 +1335,7 @@
       this.html(
         "log",
         d
-          ? routeHtml(
-              d,
-              live,
-              this.openPoint,
-              tuned,
-              unfolded,
-              this.props.sender.looking,
-            )
+          ? routeHtml(d, live, this.openPoint, tuned, unfolded)
           : name
             ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
             : '<div class="sdc-plain">No route yet</div>',

@@ -1572,7 +1572,7 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
   assert.equal(line.style.display, "");
   assert.equal(
     line.innerHTML,
-    '<span class="sdc-hint">Both open in the PC\'s browser</span>',
+    '<span class="sdc-hint">Both open in your usual browser on the PC</span>',
   );
 
   plan.listeners.click();
@@ -1632,7 +1632,7 @@ test("view: of a file of several, a row of its routes above File on VATSIM and P
   sender.sent.set(false);
   assert.equal(
     line.innerHTML,
-    '<span class="sdc-hint">Both open the route picked in the PC\'s browser</span>',
+    '<span class="sdc-hint">Both open the route picked in your usual browser on the PC</span>',
   );
   const use = view.refs.useButtons.instance;
   const useLine = view.refs.useLine.instance;

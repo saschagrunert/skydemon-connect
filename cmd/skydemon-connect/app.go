@@ -383,12 +383,8 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 	var wg, routes sync.WaitGroup
 
-	settings := newLiveSettings(c, src.settingsDir, l)
-
 	links, quitWithMSFS := linksOf(f, c, src, requestQuit, l)
-	settings.keyChanged = keyChangedOf(links.keyChanges, links.server,
-		src.routes != nil && !c.noRoute)
-
+	settings := settingsOf(c, src, &links, l)
 	imports := simbriefOf(c, &links, simbrief.New(userAgent(), simbriefApp()).Latest, l)
 
 	sinks := startRoutes(ctx, &routes, c, src, &links, l)
@@ -425,6 +421,17 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		settings:       settings,
 		msfsEnd:        msfsEnd{closed: links.msfsClosed, gone: links.msfsGone.Load},
 	}, nil
+}
+
+// settingsOf are the settings to change while it runs, of what links has:
+// the EFB page's window, see pageWindow.configure, and the openAIP key.
+func settingsOf(c *config, src input, links *routeLinks, l *log.Logger) *liveSettings {
+	settings := newLiveSettings(c, src.settingsDir, l)
+	links.server.window.configure(c, settings, links.notices)
+	settings.keyChanged = keyChangedOf(links.keyChanges, links.server,
+		src.routes != nil && !c.noRoute)
+
+	return settings
 }
 
 // simbriefOf is the import of SimBrief plans, for the tray and, through

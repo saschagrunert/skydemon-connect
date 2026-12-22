@@ -123,6 +123,14 @@ class Remote {
   }
 
   /**
+   * SimBrief's latest plan from now on, which the EFB app imports: routes
+   * are its route and its alternate's.
+   */
+  latestPlan(routes) {
+    this.ask("plan", { routes });
+  }
+
+  /**
    * Picks the route numbered number of the newest file to be handed out,
    * as the pilot does in the tray.
    */
@@ -173,6 +181,27 @@ class Remote {
     return refused
       ? null
       : { news: headers["Skydemonconnect-News"], page: body || "" };
+  }
+
+  /**
+   * Sends tap, a tap on the page in that window, as WindowSender has it,
+   * named id, as its page.js does; tapped tells how SkyDemonConnect
+   * answered it, 0 while it hasn't.
+   */
+  tap(id, tap) {
+    this.ask("tap", {
+      id,
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:49081",
+        "Skydemonconnect-Window": "1",
+      },
+      body: JSON.stringify(Object.assign({ id }, tap)),
+    });
+  }
+
+  tapped(id) {
+    return this.ask("tapped", { id }).status || 0;
   }
 
   /**

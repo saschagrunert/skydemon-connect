@@ -14,8 +14,8 @@ which names its points go by is in
 VATSIM takes flight plans on its website only.
 
 1. Click **File on VATSIM…** in the tray menu, or tap **File on VATSIM**
-   in the EFB app: its flight plan form opens in the PC's browser, filled
-   in with the route. In VR, take the headset off for it. Of a file of
+   in the EFB app: its flight plan form opens in your usual browser,
+   filled in with the route. In VR, take the headset off for it. Of a file of
    [several routes](routes.md#routes-with-several-landings), pick the
    route as for [SimBrief's page](simbrief.md#planning-in-simbrief).
 2. Log in there if asked, check the plan, change what you like and press

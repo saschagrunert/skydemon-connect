@@ -67,13 +67,25 @@ func Proof(token, challenge, id, number, plugin, body string) string {
 }
 
 // Handler answers the EFB app's hand-overs, which the route server lets
-// through, see routeserver.WindowPath, proven with token: 204 for one
-// taken, else why not as text. Without a token, none is taken.
+// through, see routeserver.WindowPath, proven with token: for one taken,
+// 204, or the taps that wait as Taps, which the route server proves to be
+// its own as each of its answers; else why not as text. Without a token,
+// none is taken.
 func (w *Window) Handler(token string) http.Handler {
 	return http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
-		err := w.hand(out, r, token)
-		if err == nil {
+		taps, err := w.hand(out, r, token)
+
+		switch {
+		case err == nil && len(taps) == 0:
 			out.WriteHeader(http.StatusNoContent)
+
+			return
+		case err == nil:
+			b, _ := json.Marshal(Taps{Taps: taps}) //nolint:errchkjson // plain values
+
+			out.Header().Set("Content-Type", "application/json")
+			// To an EFB app gone, there is nothing to tell.
+			_, _ = out.Write(b)
 
 			return
 		}
@@ -109,19 +121,20 @@ func statusOf(err error) int {
 }
 
 // hand takes the hand-over r, its body read only once its query is
-// proven and expected, see expect, and taken only if it is the one proven.
-func (w *Window) hand(out http.ResponseWriter, r *http.Request, token string) error {
+// proven and expected, see expect, and taken only if it is the one proven:
+// the taps that wait for the EFB app then.
+func (w *Window) hand(out http.ResponseWriter, r *http.Request, token string) ([]Tap, error) {
 	query := r.URL.Query()
 
 	proof := Proof(token, query.Get(windowParam), query.Get(idParam), query.Get(numberParam),
 		query.Get(pluginParam), query.Get(bodyParam))
 	if token == "" || !hmac.Equal([]byte(proof), []byte(query.Get(proofParam))) {
-		return errNotProven
+		return nil, errNotProven
 	}
 
 	err := w.expect(query, time.Now())
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// The route server set a deadline for it.
@@ -131,11 +144,11 @@ func (w *Window) hand(out http.ResponseWriter, r *http.Request, token string) er
 
 	switch {
 	case errors.As(err, &tooLarge):
-		return errTooLarge
+		return nil, errTooLarge
 	case err == nil && bodySum(body) != query.Get(bodyParam):
-		return errNotProven
+		return nil, errNotProven
 	case err != nil || !bytes.HasPrefix(body, []byte("{")) || !json.Valid(body):
-		return errNoPage
+		return nil, errNoPage
 	}
 
 	return w.keep(query.Get(windowParam), body)
@@ -184,17 +197,18 @@ func (w *Window) oldLocked(id string, number uint64, now time.Time) bool {
 }
 
 // keep keeps page, handed over for the window of challenge, to be shown,
-// unless that was closed meanwhile.
-func (w *Window) keep(challenge string, page []byte) error {
+// unless that was closed meanwhile, and returns the taps that wait.
+func (w *Window) keep(challenge string, page []byte) ([]Tap, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	if challenge != w.challenge {
-		return errClosed
+		return nil, errClosed
 	}
 
-	w.page, w.taken, w.other = page, time.Now(), time.Time{}
+	now := time.Now()
+	w.page, w.taken, w.other = page, now, time.Time{}
 	w.number++
 
-	return nil
+	return w.fetchLocked(now), nil
 }

@@ -286,30 +286,39 @@ The exact rules: [The flight summed up](rules.md#the-flight-summed-up).
 
 **Open the EFB page in a window** in the tray menu shows the page in a
 window of your browser, e.g. on a second monitor: you don't need to pop
-the tablet out of MSFS for it.
+the tablet out of MSFS for it. A click there does what a tap on the
+tablet does.
 
 <img src="images/efb/window-1280.png" width="640"
 alt="The EFB app's page Flight in a window of the browser, 1280 px wide:
-at its top the line This window is for looking: taps are on the tablet in
-MSFS, and the button Dim; below it the page as on the tablet, with the
+at its top the button Dim, below it the page as on the tablet, with the
 next point NOVEM, the ground speed, wind, fuel and flow, and the pilot
-log, the frequencies of EDFE as text">
+log, the frequencies of EDFE as buttons">
 
-- It is for looking: the tabs, the pilot log's points and what else
-  unfolds work in it, on their own, not what the tablet shows. What acts
-  on the aircraft or the PC, e.g. **Send to avionics**, the switches or a
-  tap on a frequency, is on the tablet only.
+- Its tabs, the pilot log's points and what else unfolds are its own: the
+  tablet may show another page meanwhile.
 - The EFB app in MSFS stays the one that works, and hands over what it
   shows once a second. So the window needs MSFS with a flight; it says so
   where nothing comes. The app may start only once you opened the tablet
   in the cockpit: do so once if the window stays empty.
+- So a button takes up to a second and a bit, and the window says **On its
+  way to MSFS…** meanwhile. It also says which click wasn't done, e.g. as
+  the sim is paused or another route came just then: look at the page and
+  click again.
 - **Dim** makes it darker for the night; the browser remembers that.
 - Chrome, Edge, Brave, Vivaldi and Opera, as your default browser, show
   it without tabs and address bar, and open it where you left it; others,
   e.g. Firefox, as any page. Its address, `http://localhost:49081/`, works
-  in any browser on this PC, also as a bookmark.
-- MSFS may pause its frame generation while another window is the active
-  one: click into MSFS again after a click in this one.
+  in any browser on this PC, typed or as a bookmark, but not as a link on
+  a website.
+- To have it open by itself, tick **Open the EFB page when MSFS starts**
+  in the tray's **Settings…**. It comes once each time you start MSFS,
+  while MSFS still loads; closed, it stays closed until the next time.
+  In one of those five browsers it closes with MSFS too; a window you
+  opened yourself stays.
+- A click in this window makes it the active one, and MSFS may pause its
+  frame generation, so that it looks less smooth, until you click into
+  MSFS again. That is up to MSFS and your graphics card.
 
 [The exact rules](rules.md#the-efb-apps-page)
 

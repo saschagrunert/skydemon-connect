@@ -40,7 +40,8 @@ release, so please check with the latest one.
   flight plan form or SimBrief's dispatch page when asked, see
   [The route server](#the-route-server).
 - It serves the EFB app's page to a window of the browser on
-  `http://localhost:49081/`, on this PC only, for looking, see
+  `http://localhost:49081/`, on this PC only, and hands the taps on the
+  page's buttons there to the EFB app, see
   [The EFB page's window](#the-efb-pages-window).
 - When you click **Import latest SimBrief plan**, or tap it in the EFB
   app, and only then, it sends your SimBrief username or pilot ID, from
@@ -81,7 +82,9 @@ release, so please check with the latest one.
   running as you can read; the key is never in the settings file or the
   log. The cockpit set-up's switches are there too, in
   `cockpit-setup.txt` and `cockpit-loads.txt`, and the cruise measured
-  in your flights, by the aircraft's name in the sim, in `measured.json`.
+  in your flights, by the aircraft's name in the sim, in `measured.json`,
+  and when the MSFS started that the EFB page's window last opened for,
+  in `efb-window.txt`.
 - Only with an openAIP API key set up, it asks openAIP for the data of
   the countries the route's points are in, and for the FIS sectors of
   the countries near an airport whose FIS the cockpit set-up asks it
@@ -294,7 +297,8 @@ within 5 seconds.
   `notes`, how the EFB app's lookups went, up to 1000 bytes of printable
   ASCII, are only logged, as they change.
 - `/efb-page` is taken only as
-  [the EFB page's window](#the-efb-pages-window) says.
+  [the EFB page's window](#the-efb-pages-window) says, and answered with
+  the taps in the window, if any.
 - `/fis` answers the flight information service there from openAIP's data,
   never the key. One found is answered again for 10 minutes without
   asking. The limits are there as each other position could add a line to
@@ -436,12 +440,13 @@ SkyDemonConnect didn't install, e.g. a linked one, checks nothing.
 ## The EFB page's window
 
 [A window of the browser](docs/efb.md#a-window-in-the-pcs-browser) shows
-the EFB app's page, for looking. SkyDemonConnect serves it on a port of
-its own, `http://localhost:49081/`, on `127.0.0.1` and `::1` only, from
+the EFB app's page, with its buttons. SkyDemonConnect serves it on a port
+of its own, `http://localhost:49081/`, on `127.0.0.1` and `::1` only, from
 its start on, and only the page's own files, the EFB app's script among
 them, without the token, and what the page shows, e.g. the route, the
-aircraft's fuel and payload and where it flies. Nothing there acts on the
-sim or the PC.
+aircraft's fuel and payload and where it flies. It takes one thing, a tap
+on one of the page's buttons, and does nothing itself with it but hand it
+to the EFB app in MSFS.
 
 - **What it shows** comes from the EFB app in MSFS, as values, not as
   HTML. While a window is open, and only then, the app posts them to
@@ -453,21 +458,52 @@ sim or the PC.
   change a post on its way, nor send one seen before once more. What isn't
   proven is refused before its body is read, and a body that isn't the
   one proven after.
-- **A web page** gets nothing: each request must name the host
-  `localhost:49081`, so that no other name that leads to this PC counts,
-  be a GET without a body, and come from the page itself, as the headers
-  `Origin` and `Sec-Fetch-Site` tell; what the page shows needs a header of
-  its own too, which no other page can send. No answer allows another page
-  to read it (no CORS), nor to show it in a frame. The page may load only
-  its own files and connect only there, by its Content-Security-Policy. It
-  answers 20 requests for what it shows a second at most.
+- **What a tap may do** is a fixed list of 13 names, those of the page's
+  buttons, e.g. to send the route, set up the cockpit, tune a frequency the
+  page shows or import the SimBrief plan: never a value to set, a file, an
+  address or a command. The app does each as a tap on its own page, with
+  the same checks, and what it asks of the route server for it is under
+  that one's limits as ever. A tap names what the page showed: the app,
+  the flight, the route and what else its button depends on. Where any of
+  it is another by then, or the page has no such button, the app does
+  nothing.
+- **How it gets there**: `POST /tap`, JSON of at most 4 KiB with nothing
+  unknown in it, 4 at a time and a second at most, of all windows
+  together, each with a random ID, by which it counts once. It goes with
+  the answer to the next post of the app that showed the page, and to no
+  other, e.g. of a second tablet; that answer is proven by the token, as
+  all the app acts on, so that no other program can send it a tap this
+  way. One the app doesn't fetch within 5 seconds is dropped, never done
+  later. Each is a line of the log.
+- **A web page** gets nothing and can't tap: each request must name the
+  host `localhost:49081`, so that no other name that leads to this PC
+  counts, and come from the page itself, as the headers `Origin` and
+  `Sec-Fetch-Site` tell. All but a tap must be a GET without a body, and a
+  tap must name the page's `Origin` exactly and be `application/json`.
+  That and what the page shows need a header of its own too, which no
+  other page can send. No answer allows another page to read it (no CORS),
+  nor to show it in a frame, nor may another page open it, e.g. in a small
+  window or by a link: only you do, from the tray, by a bookmark or by
+  typing its address. So none can place its buttons under your click. The
+  page may load only its own files and connect only there, by
+  its Content-Security-Policy. It answers 20 requests for what it shows a
+  second at most.
 - **Another program on this PC** can open the page as your browser does,
-  and read what it shows, as it can the route. Another Windows user's is
-  refused by its session, as at the route server.
+  read what it shows, as it can the route, and tap on it. It could do more
+  to the sim without, by SimConnect. Another Windows user's is refused by
+  its session, as at the route server.
 - **The network** can't reach it.
+- **Opened by itself**: with **Open the EFB page when MSFS starts**
+  ticked, off at first, SkyDemonConnect opens the window once in each run
+  of MSFS, at `http://localhost:49081/?with=msfs`, and notes when that
+  MSFS started in `efb-window.txt`. Such a page closes its own window as
+  the answer to its next request, after MSFS closed, says so:
+  SkyDemonConnect ends no browser, and closes no window you opened.
 - **The browser's profile** for the window is in
   `%LOCALAPPDATA%\SkyDemonConnect\EFB window`, apart from your own, with
-  neither its extensions nor its passwords. Run as administrator,
+  neither its extensions nor its passwords. Where the page opens in your
+  usual browser instead, e.g. Firefox or by a bookmark, an extension you
+  allowed on all sites can read it and tap on it, as on any page. Run as administrator,
   SkyDemonConnect has Windows' Explorer open the page in the usual
   browser, without those rights. Where the desktop is another user's than
   SkyDemonConnect's, e.g. as MSFS was run with another account's password,

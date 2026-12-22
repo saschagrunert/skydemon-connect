@@ -166,6 +166,7 @@ func (w *settingsWindow) fileChanges(f *win.Form, seen *opened) []fileChange {
 		label  string
 		change func(field *win.FormField, seen *opened) fileChange
 	}{
+		{labelWindow, w.windowChange},
 		{labelTablet, w.tabletChange},
 		{labelTraffic, w.trafficChange},
 		{labelGDL90, w.gdl90Change},
@@ -181,6 +182,29 @@ func (w *settingsWindow) fileChanges(f *win.Form, seen *opened) []fileChange {
 	}
 
 	return changes
+}
+
+// windowChange has the EFB page's window open as MSFS starts, from its
+// next start on, or no longer.
+func (w *settingsWindow) windowChange(field *win.FormField, _ *opened) fileChange {
+	enable := field.Checked
+
+	return fileChange{
+		setting: settingsfile.Setting{
+			Name: optEFBWindow, Value: settingsfile.TrueValue, Remove: !enable,
+		},
+		then: func() (string, bool) {
+			if w.s.useWindow != nil {
+				w.s.useWindow(enable)
+			}
+
+			if enable {
+				return "the EFB page opens when MSFS starts", true
+			}
+
+			return "the EFB page doesn't open by itself", true
+		},
+	}
 }
 
 // tabletChange sends to the tablet typed, alone with this PC, else auto,

@@ -1,6 +1,5 @@
 /* The page's own style: what stands around the EFB app's page, and what
-   that shows otherwise here, where it is for looking. The rest is the
-   app's own, its STYLE. */
+   that shows otherwise here. The rest is the app's own, its STYLE. */
 
 html {
   height: 100%;
@@ -28,8 +27,7 @@ html.dim body {
 header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-end;
   padding: 8px 24px;
   color: #a0a8b8;
   font-size: 16px;
@@ -64,6 +62,27 @@ button[aria-pressed="true"] {
   display: none;
 }
 
+/* That a tap is on its way, or didn't arrive, a line for each: below the
+   page, which gets lower for it, so that nothing moves under the mouse. Never
+   over it: it would hide a button, and a click on it might tap that. */
+#tap {
+  margin: 8px 24px 16px;
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: #1f4159;
+  font-size: 18px;
+  line-height: 1.4;
+  white-space: pre-line;
+}
+
+#tap.bad {
+  background: #4a3c1c;
+}
+
+#tap:empty {
+  display: none;
+}
+
 #page {
   flex: 1;
   min-height: 0;
@@ -82,39 +101,15 @@ button[aria-pressed="true"] {
   height: 24px;
 }
 
-/* Each button acts on the sim or the PC, which only the tablet does: none
-   shows here, also none added later, nor what tells of them. */
+/* What a click does something on, and one still on its way. */
 #page .sdc-button,
-#page .sdc-buttons,
-#page .sdc-aside,
-#page .sdc-track,
-#efb-useLine,
-#efb-fileLine > .sdc-hint,
-#efb-importLine > .sdc-hint,
-#efb-importCard > .sdc-hint,
-#efb-createCard .sdc-hint {
-  display: none;
+#page .sdc-switch {
+  cursor: pointer;
+  user-select: none;
 }
 
-/* But those that tell something, as text: the routes of a file, and the
-   frequencies. */
-#page #efb-fileRoutes,
-#page .sdc-freqs {
-  display: flex;
-}
-
-#page .sdc-route,
-#page .sdc-freqs .sdc-button {
-  display: block;
-  flex: 0 1 auto;
-  margin-right: 28px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-#page .sdc-route.sdc-picked {
-  background: none;
+#page .sent {
+  opacity: 0.5;
 }
 
 /* What a click opens: the status line the Cockpit page, unless that is
@@ -131,7 +126,8 @@ button[aria-pressed="true"] {
 
 /* A window may be narrower than the EFB ever is: the values, two beside
    each other, stay on their lines, the leg's altitude goes below the next
-   point, and the table of the tanks and seats is smaller. */
+   point, the button beside a card's head wraps its text, and the pilot
+   log and the table of the tanks and seats are smaller. */
 @media (max-width: 460px) {
   #page .sdc-three .sdc-figure {
     width: 50%;
@@ -147,6 +143,14 @@ button[aria-pressed="true"] {
 
   #page .sdc-next .sdc-huge {
     margin-left: 0;
+  }
+
+  #page .sdc-split > .sdc-aside {
+    flex-shrink: 1;
+  }
+
+  #page .sdc-legs {
+    font-size: 0.54em;
   }
 
   #page .sdc-loads {

@@ -491,10 +491,9 @@
       this.steps = sdk.Subject.create(/** @type {StepsShown | null} */ (null));
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(firstPage());
-      // window hands the page over to its window in the PC's browser, whose
-      // WindowSender is looking.
+      // window hands the page over to its window in the PC's browser, and
+      // does the taps there.
       this.window = new WindowFeed(this);
-      this.looking = false;
     }
 
     start() {

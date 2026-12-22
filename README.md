@@ -267,10 +267,12 @@ accounts. It sends only this, for the features you use:
   version, which it downloads from there, see
   [Updates](docs/reference.md#updates).
 
-**Open the EFB page in a window** shows the EFB app's page in your browser
-from this PC itself, `http://localhost:49081/`: what it shows stays on the
-PC. The browser itself may ask its maker's servers as it starts, as it
-does in any window.
+**Open the EFB page in a window**, or as MSFS starts with that ticked in
+**Settings…**, shows the EFB app's page in your browser from this PC
+itself, `http://localhost:49081/`: what it shows, and what you click
+there, stays on the PC, but for what a button sends as above, e.g.
+**Import latest SimBrief plan**. The browser itself may ask its maker's
+servers as it starts, as it does in any window.
 
 Each request to openAIP, GeoNames, SimBrief and GitHub names
 SkyDemonConnect and its version, e.g. `SkyDemonConnect/v1.2.0`, as the

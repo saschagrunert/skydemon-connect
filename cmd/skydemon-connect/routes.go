@@ -186,12 +186,13 @@ func (env *routeEnv) read() tokenRead {
 // runRoutes brings the plugin up to date in each MSFS 2024 installation,
 // serves the route last saved in SkyDemon to it and writes it for the GTN;
 // with -no-route, it tells the plugin that they are off, see
-// runRoutesOff. Either way it serves the EFB app's page to its window.
+// runRoutesOff. Either way it serves the EFB app's page to its window,
+// which it opens as MSFS starts, see pageWindow.follow.
 func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
 	if window := links.server.window; window != nil {
 		var wg sync.WaitGroup
 
-		wg.Go(func() { window.serve(ctx) })
+		wg.Go(func() { window.run(ctx, links.msfs, links.msfsClosed) })
 
 		defer wg.Wait()
 	}

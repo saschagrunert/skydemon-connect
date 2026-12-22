@@ -676,23 +676,14 @@
    * route shows it in, see shownUnit; the units are in the headings. The
    * points passed, see pointsPassed, are one row, which tells the last,
    * see PASSED_ATTR, to which unfolded, by a tap on it, adds them; null
-   * shows them without it, as before the flight and once it is over. A
-   * page for looking, see WindowSender, tells of no tap that tunes.
+   * shows them without it, as before the flight and once it is over.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
    * @param {Tuned | null} [tuned]
    * @param {boolean | null} [unfolded]
-   * @param {boolean} [looking]
    */
-  function routeHtml(
-    d,
-    live,
-    open = null,
-    tuned = null,
-    unfolded = null,
-    looking = false,
-  ) {
+  function routeHtml(d, live, open = null, tuned = null, unfolded = null) {
     const r = d.route;
     const flying = logsLive(live, r);
     const unit = shownUnit(r);
@@ -852,9 +843,8 @@
       '<tr class="sdc-total"><td colspan="6">' +
       listHtml(["Total " + total[0]].concat(total.slice(1))) +
       "</td></tr></table>" +
-      '<div class="sdc-hint">Tap a point for its leg and frequencies' +
-      (looking ? "" : ", a frequency to tune it") +
-      "</div>" +
+      '<div class="sdc-hint">Tap a point for its leg and frequencies,' +
+      " a frequency to tune it</div>" +
       creditsHtml(r.points)
     );
   }
@@ -1014,6 +1004,27 @@
       }
     }
     return listHtml(parts) + freqsHtml(freqs, tuned) || "Nothing else known";
+  }
+
+  /**
+   * Whether the page has the frequency of to tap, see tunable, at a point
+   * of the route of d, see pointMoreHtml, or as fis, see fisHtml, each
+   * null for none.
+   * @param {string} of
+   * @param {RouteDetails | null} d
+   * @param {AreaFis | null | undefined} fis
+   */
+  function offersFrequency(of, d, fis) {
+    const infos = d
+      ? [d.legs.fromInfo].concat(d.legs.legs.map((leg) => leg.toInfo))
+      : [];
+    return (
+      of !== "" &&
+      ((!!fis && of === "com " + comText(fis.mhz)) ||
+        infos.some((info) =>
+          (info || "").split(" · ").some((part) => tunable(part) === of),
+        ))
+    );
   }
 
   // Whose names need no credit: a user waypoint's from SkyDemon, the

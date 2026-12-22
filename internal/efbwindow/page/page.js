@@ -1,12 +1,14 @@
 /**
- * The EFB app's page in a window of the PC's browser, for looking: see
+ * The EFB app's page in a window of the PC's browser: see
  * internal/efbwindow, which serves it.
  *
  * The page is the EFB app's own, drawn by its script, SkyDemonConnect.js,
  * which is loaded after this one, of what the app in the sim hands over,
  * see SkyDemonConnect.inWindow in it. This stands in for what that script
  * takes of the EFB, asks SkyDemonConnect again and again for what to
- * show, and says so where there is nothing. It uses nothing of the web's.
+ * show, and says so where there is nothing. A tap that acts it sends to
+ * SkyDemonConnect, for the app in the sim, and says how that went. It uses
+ * nothing of the web's.
  */
 "use strict";
 
@@ -17,8 +19,25 @@
   const ASK_MS = 500;
   const ANSWER_MS = 2500;
   const ASKS_DOWN = 3;
+  // While a tap is on its way, it is asked this often: what the tap does
+  // then shows soon.
+  const ASK_SOON_MS = 200;
+  // SkyDemonConnect tells within 5 seconds whether the app in the sim got a
+  // tap: one that hasn't after this hangs.
+  const FETCHED_MS = 8000;
+  // The app in the sim tells within a second how a tap it got went: once
+  // this long passed, no longer.
+  const TOLD_MS = 6000;
+  // How long the page says that a tap went wrong, unless another follows.
+  const SAID_MS = 20000;
+  // What is shown changes under no mouse button that is down, for this long
+  // at most, should its end not be told: a click does what was seen.
+  const PRESS_MS = 3000;
   // The browser keeps whether the page is dimmed under this name.
   const DIM_KEY = "dim";
+  // SkyDemonConnect opened this window by itself as MSFS started: it closes
+  // with MSFS, see efbwindow.MSFSURL.
+  const WITH_MSFS = location.search === "?with=msfs" ? "&with=msfs" : "";
 
   // What is told in the page's place, by the news, see efbwindow's news:
   // "page" has none.
@@ -35,6 +54,30 @@
       "SkyDemonConnect isn't answering. Start it: the page then goes on by " +
       "itself.",
     broken: "This page can't be shown. Load it again with F5.",
+  };
+
+  // What is told of the taps, by why they went wrong, of the names of their
+  // buttons: SkyDemonConnect or the app in the sim didn't get one, the app
+  // didn't do it, or nobody told whether it did.
+  const SENT = "On its way to MSFS…";
+  const TAP = {
+    old: (of) =>
+      "Not done: " +
+      of +
+      ". The page is an old one, as its top says. Tap again once it is back.",
+    lost: (of) =>
+      "Not done: " +
+      of +
+      ". The EFB app in MSFS didn't take your tap, e.g. as the sim is " +
+      "paused, loading or closed. Tap again.",
+    changed: (of) =>
+      "Not done: " +
+      of +
+      ". The page changed as you tapped. Look at it again, then tap.",
+    unknown: (of) =>
+      "Nobody told whether it was done: " +
+      of +
+      ". Check it before you tap again.",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -98,6 +141,17 @@
   let number = "";
   let build = "";
   let failed = 0;
+  // The taps on their way, by their IDs: what was tapped, as text, its
+  // element and that one's name, and by when the app in the sim is to tell
+  // how it went, 0 while it hasn't got it. wrong holds the names of those
+  // gone wrong since the last click, by why, see TAP, until wrongUntil.
+  const taps = new Map();
+  const wrong = new Map();
+  let wrongUntil = 0;
+  // When a mouse button went down on the page, long ago while none is, and
+  // the element last clicked there.
+  let pressedAt = -Infinity;
+  let clicked = null;
 
   /** Tells the news of that name, with the page before, if any, as old. */
   function tell(news) {
@@ -111,30 +165,115 @@
     }
   }
 
-  /**
-   * Shows state, what the EFB app handed over: its page, but for the cards
-   * that have nothing but buttons to show.
-   */
+  /** Shows state, what the EFB app handed over. */
   function show(state) {
     if (page) {
       page.show(state);
-    } else {
-      const made = App.inWindow(state);
-      const root = made.view.render();
-      for (const [name, ref] of Object.entries(made.view.refs)) {
-        ref.instance.id = "efb-" + name;
-      }
-      $("page").replaceChildren(root);
-      made.view.onAfterRender(root);
-      made.view.onOpen();
-      page = made;
+      return;
     }
-    const s = page.view.props.sender;
-    $("efb-importCard").hidden = !s.importStatus.get();
-    // With Load alone to offer, "", it has no text: see view.js's showFuel.
-    $("efb-needCard").hidden =
-      !s.page.get().load && !s.loadStatus.get() && !s.taxiStatus.get();
-    $("efb-createCard").hidden = !s.createStatus.get() && !s.created.get();
+    const made = App.inWindow(state);
+    const root = made.view.render();
+    for (const [name, ref] of Object.entries(made.view.refs)) {
+      ref.instance.id = "efb-" + name;
+    }
+    $("page").replaceChildren(root);
+    made.view.onAfterRender(root);
+    made.view.onOpen();
+    made.view.props.sender.send = send;
+    page = made;
+  }
+
+  /** Says how the taps go, those gone wrong and those on their way. */
+  function sayTaps() {
+    if (Date.now() >= wrongUntil) {
+      wrong.clear();
+    }
+    const text = [...wrong]
+      .map(([why, names]) => TAP[why]([...names].join(", ")))
+      .concat(taps.size > 0 ? SENT : [])
+      .join("\n");
+    if ($("tap").textContent !== text) {
+      $("tap").textContent = text;
+    }
+    $("tap").classList.toggle("bad", wrong.size > 0);
+  }
+
+  /** Ends the tap of id, gone wrong as TAP names it, "" for done. */
+  function ended(id, why) {
+    const { el, name } = taps.get(id);
+    taps.delete(id);
+    if (![...taps.values()].some((t) => t.el === el)) {
+      el.classList.toggle("sent", false);
+    }
+    if (why) {
+      wrong.set(why, (wrong.get(why) || new Set()).add(name));
+      wrongUntil = Date.now() + SAID_MS;
+    }
+    sayTaps();
+  }
+
+  /**
+   * Sends tap, one on the page as WindowSender has it, to the app in the
+   * sim: SkyDemonConnect answers once that got it, or that it didn't
+   * within a few seconds. The same one again while it is on its way, as by
+   * a double click, counts once.
+   */
+  async function send(tap) {
+    const of = JSON.stringify(tap);
+    if ([...taps.values()].some((t) => t.of === of)) {
+      return;
+    }
+    const id = crypto.randomUUID();
+    // A switch and a route have a name in their button's text, which may be
+    // another once this is told.
+    const name = (clicked.querySelector(".sdc-name") || clicked).textContent;
+    taps.set(id, { of, el: clicked, name, by: 0 });
+    clicked.classList.toggle("sent", true);
+    wrong.clear();
+    if ($("page").classList.contains("old")) {
+      ended(id, "old");
+      return;
+    }
+    sayTaps();
+    let answer;
+    try {
+      answer = await fetch("tap", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Skydemonconnect-Window": "1",
+        },
+        body: JSON.stringify({ id, ...tap }),
+        signal: AbortSignal.timeout(FETCHED_MS),
+      });
+    } catch {
+      ended(id, "unknown");
+      return;
+    }
+    if (!answer.ok) {
+      ended(id, "lost");
+      return;
+    }
+    // The state that tells how it went may have been first.
+    if (taps.has(id)) {
+      taps.get(id).by = Date.now() + TOLD_MS;
+    }
+  }
+
+  /** Ends the taps the app in the sim told of, or no longer will. */
+  function hearTaps() {
+    const heard = page ? page.view.props.sender.tapped : [];
+    for (const { id, done } of heard) {
+      if (taps.has(id)) {
+        ended(id, done ? "" : "changed");
+      }
+    }
+    for (const [id, { by }] of [...taps]) {
+      if (by > 0 && Date.now() > by) {
+        ended(id, "unknown");
+      }
+    }
+    sayTaps();
   }
 
   /** Asks SkyDemonConnect once what to show, and shows it. */
@@ -142,7 +281,7 @@
     let answer;
     let state;
     try {
-      answer = await fetch("state?after=" + number, {
+      answer = await fetch("state?after=" + number + WITH_MSFS, {
         headers: { "Skydemonconnect-Window": "1" },
         cache: "no-store",
         // Of the whole answer.
@@ -160,6 +299,10 @@
       return;
     }
     failed = 0;
+    if (answer.headers.get("Skydemonconnect-Close")) {
+      // Where the browser doesn't, the news tells that nothing comes.
+      window.close();
+    }
     // SkyDemonConnect was updated: so is the page.
     const now = answer.headers.get("Skydemonconnect-Build");
     if (build !== "" && now !== build) {
@@ -168,6 +311,10 @@
     }
     build = now;
     const news = answer.headers.get("Skydemonconnect-News");
+    if (state !== "" && Date.now() - pressedAt < PRESS_MS) {
+      // The next answer brings it.
+      return;
+    }
     if (state !== "") {
       try {
         show(state);
@@ -184,7 +331,8 @@
   /** Asks again and again. */
   async function go() {
     await ask();
-    setTimeout(go, ASK_MS);
+    hearTaps();
+    setTimeout(go, taps.size > 0 ? ASK_SOON_MS : ASK_MS);
   }
 
   /** Dims the page, or no longer, and keeps that in the browser. */
@@ -197,6 +345,23 @@
       // A browser that keeps nothing: until the page is loaded again.
     }
   }
+
+  $("page").addEventListener("pointerdown", () => {
+    pressedAt = Date.now();
+  });
+  for (const end of ["pointerup", "pointercancel"]) {
+    window.addEventListener(end, () => {
+      pressedAt = -Infinity;
+    });
+  }
+  // Before the EFB app's own listeners, which send the tap.
+  $("page").addEventListener(
+    "click",
+    (e) => {
+      clicked = e.target.closest(".sdc-button, .sdc-switch");
+    },
+    true,
+  );
 
   let dimmed = false;
   try {

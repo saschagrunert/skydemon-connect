@@ -437,10 +437,11 @@ async function openWindow(browser, efb, size, anyStyle) {
 
 /**
  * What is wrong in page, the window of the EFB app's page as openWindow
- * has it, on each of its tabs: a button that shows, a card with nothing
- * but its heading, whose button page.css leaves out, a hand over the
- * status line where a click does nothing, a page wider than the window,
- * and a value broken over two lines, or out of its place.
+ * has it, on each of its tabs: a hand over the status line where a click
+ * does nothing, a page wider than the window, a button's text or a figure
+ * of the pilot log that sticks out of its place, a value broken over two
+ * lines, or out of its place, and what is told of the taps lying over the
+ * page: it would hide a button, and a click on it might tap that.
  */
 async function windowProblems(page) {
   const problems = [];
@@ -448,20 +449,17 @@ async function windowProblems(page) {
     await tab.click();
     const found = await page.evaluate(() => {
       const wrong = [];
+      // The longest text of the button beside the route's head, see
+      // Sender.sendText.
+      document.getElementById("efb-send").textContent =
+        "Load again in the G3X Touch";
       const all = (selector) =>
         Array.from(document.querySelectorAll(selector)).filter((el) =>
           el.checkVisibility(),
         );
-      for (const el of all(".sdc-button")) {
-        if (!el.closest(".sdc-freqs, #efb-fileRoutes")) {
-          wrong.push("a button shows: " + el.textContent);
-        }
-      }
-      for (const el of all(".sdc-card")) {
-        const head = el.querySelector(".sdc-head");
-        const text = el.innerText.trim();
-        if (text === (head ? head.innerText.trim() : "")) {
-          wrong.push("a card with nothing in it: " + text);
+      for (const el of all(".sdc-button, .sdc-legs td:not([colspan])")) {
+        if (el.scrollWidth > el.clientWidth) {
+          wrong.push("sticks out of its place: " + el.textContent);
         }
       }
       const cockpit = document.getElementById("efb-cockpitTab");
@@ -488,6 +486,17 @@ async function windowProblems(page) {
           wrong.push("doesn't fit on its line: " + el.textContent);
         }
       }
+      // As long as it gets, of two taps gone wrong.
+      const tap = document.getElementById("tap");
+      const before = tap.textContent;
+      const high = root.getBoundingClientRect().bottom;
+      tap.textContent = Array(2).fill("Not done: it. ".repeat(12)).join("\n");
+      const at = tap.getBoundingClientRect();
+      const end = root.getBoundingClientRect().bottom;
+      if (end > at.top || end >= high || at.bottom > window.innerHeight) {
+        wrong.push("what is told of the taps lies over the page");
+      }
+      tap.textContent = before;
       return wrong;
     });
     const { width } = page.viewportSize();
@@ -501,9 +510,7 @@ async function windowProblems(page) {
  * Fails unless the window of the EFB app's page in the PC's browser shows
  * each state of states.js as the EFB does, element by element and text by
  * text, from what the app hands over alone: so nothing the page shows can
- * be forgotten there. What page.css leaves out there is in it all the
- * same, but the pilot log's hint, which leaves out the tap that tunes.
- * Also for what windowProblems finds.
+ * be forgotten there. Also for what windowProblems finds.
  */
 async function checkWindow(browser, open, states) {
   // The parts of the page, by their classes, attributes and texts, and
@@ -512,8 +519,7 @@ async function checkWindow(browser, open, states) {
     const lines = [];
     const add = (el, depth) => {
       if (el.nodeType === Node.TEXT_NODE) {
-        const text = el.data.replace(", a frequency to tune it", "");
-        lines.push(" ".repeat(depth) + text);
+        lines.push(" ".repeat(depth) + el.data);
       } else if (el.localName !== "style") {
         const told = Array.from(el.attributes)
           .filter((a) => !["class", "hidden", "id", "style"].includes(a.name))
@@ -550,15 +556,6 @@ async function checkWindow(browser, open, states) {
       );
     }
     await page.context().close();
-    // The same where the page has nothing but Load to offer: "", as told
-    // without why it is needed, see PageState.
-    await efb.evaluate(() => {
-      const { page } = shown.sender;
-      page.set(Object.assign({}, page.get(), { load: "" }));
-    });
-    const load = await openWindow(browser, efb, size, false);
-    problems.push(...(await windowProblems(load)));
-    await load.context().close();
     await efb.context().close();
     if (problems.length > 0) {
       throw new Error(state + " in the window: " + problems.join("; "));

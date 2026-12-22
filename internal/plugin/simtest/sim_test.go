@@ -17,12 +17,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
 	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -85,7 +88,8 @@ type request struct {
 	Token string `json:"token"`
 	// File, Ago and Routes are save's: the file's name without its
 	// extension, how long ago it was saved, in seconds, and its routes;
-	// Routes also import's: SimBrief's plan, and its alternate's.
+	// Routes also import's: SimBrief's plan, and its alternate's, and
+	// plan's, SimBrief's latest, which the EFB app has it import.
 	File   string    `json:"file"`
 	Ago    float64   `json:"ago"`
 	Routes []planned `json:"routes"`
@@ -106,6 +110,9 @@ type request struct {
 	Origin  string            `json:"origin"`
 	Headers map[string]string `json:"headers"`
 	Body    string            `json:"body"`
+	// ID, of tap and tapped, names a tap on the page's window, whose
+	// Body and Headers the first sends.
+	ID string `json:"id"`
 	// Failure, of done, is why the scenario failed, "" if it passed.
 	Failure string `json:"failure"`
 }
@@ -122,6 +129,9 @@ type planned struct {
 	LevelFt int          `json:"levelFt"`
 	VFR     bool         `json:"vfr"`
 	Loads   []route.Load `json:"loads"`
+	// Registration is that of its aircraft, which its file refers to, ""
+	// for none.
+	Registration string `json:"registration"`
 }
 
 // reply answers a request: Error, why it couldn't be done; for http,
@@ -183,6 +193,16 @@ type connect struct {
 	server *routeserver.Server
 	// window is the window of the EFB app's page in the PC's browser.
 	window *efbwindow.Window
+	// tapped are the statuses the window's page is answered for its taps,
+	// by their IDs, once it is.
+	tapMu  sync.Mutex
+	tapped map[string]int
+	// setup and loads are the cockpit set-up's switches, plan is
+	// SimBrief's latest plan, and asked numbers the questions of its
+	// imports: across its restarts.
+	setup, loads toggle
+	plan         []planned
+	asked        int
 	// done is whether the scenario ended, and failure why it failed.
 	done    bool
 	failure string
@@ -231,7 +251,7 @@ func (c *connect) answer(ctx context.Context, r *request) (reply, error) {
 	case "save":
 		return reply{}, c.save(r)
 	case "import":
-		return reply{}, c.importPlan(r)
+		return reply{}, c.importPlan(r.Routes)
 	case "pick":
 		return reply{}, c.pick(r.Number)
 	case "aircraft":
@@ -244,6 +264,17 @@ func (c *connect) answer(ctx context.Context, r *request) (reply, error) {
 		return c.serve(ctx, r), nil
 	case "look":
 		return c.look(ctx), nil
+	case "tap":
+		return reply{}, c.tap(ctx, r)
+	case "tapped":
+		c.tapMu.Lock()
+		defer c.tapMu.Unlock()
+
+		return reply{Status: c.tapped[r.ID]}, nil
+	case "plan":
+		c.plan = r.Routes
+
+		return reply{}, nil
 	case "done":
 		c.done, c.failure = true, r.Failure
 
@@ -286,6 +317,27 @@ func (c *connect) start(token string) error {
 		SimFlight:     c.feed.SimFlight,
 		Version:       "v0.0.0-sim",
 		Window:        c.window,
+		Setup:         &c.setup,
+		SetupLoads:    &c.loads,
+		Importer:      c.importLatest,
+		Answer:        c.answerPlan,
+		Aircraft: func(_ context.Context, s *aircraft.Sim) (*aircraft.Result, error) {
+			return &aircraft.Result{File: s.ATCID + ".aircraft", Folder: "Aircraft"}, nil
+		},
+		// Those of places.js, by which the forms name a route's ends.
+		Airports: func() []position.Airport {
+			return []position.Airport{
+				{Ident: "EDAA", Lat: 50, Lon: 7},
+				{Ident: "EDBB", Lat: 50, Lon: 7.35},
+				{Ident: "EDCC", Lat: 50.2, Lon: 7},
+			}
+		},
+		Open: func(url string) error {
+			page, _, _ := strings.Cut(url, "?")
+			c.log.Print("opened in the browser: ", page)
+
+			return nil
+		},
 
 		SimBriefRecord: c.record,
 	})
@@ -311,7 +363,11 @@ func (c *connect) save(r *request) error {
 	routes := make([]*flightplan.Route, 0, len(r.Routes))
 
 	for _, p := range r.Routes {
-		planned := &flightplan.Route{LevelFt: p.LevelFt, VFR: p.VFR, Loads: p.Loads}
+		planned := &flightplan.Route{
+			LevelFt: p.LevelFt, VFR: p.VFR, Loads: p.Loads,
+			Aircraft:         route.Aircraft{Name: "Trainer", Registration: p.Registration},
+			AircraftReferred: p.Registration != "",
+		}
 		for _, pt := range p.Points {
 			planned.Points = append(planned.Points, route.Point{
 				Lat: pt.Lat, Lon: pt.Lon, Type: pt.Type, LevelFt: p.LevelFt,
@@ -339,10 +395,9 @@ func dated(path string, ago float64) error {
 	return os.Chtimes(path, saved, saved)
 }
 
-// importPlan imports SimBrief's plan of r's first route, with the second
-// as its alternate's, as Import latest SimBrief plan writes and records
-// it.
-func (c *connect) importPlan(r *request) error {
+// simBriefPlan is SimBrief's plan of the first of routes, with the second
+// as its alternate's.
+func simBriefPlan(routes []planned) (*simbrief.Plan, error) {
 	points := func(p planned) []simbrief.Point {
 		out := make([]simbrief.Point, 0, len(p.Points))
 		for _, pt := range p.Points {
@@ -352,25 +407,90 @@ func (c *connect) importPlan(r *request) error {
 		return out
 	}
 
-	if len(r.Routes) != 2 {
-		return fmt.Errorf("%w: %d routes to import, not 2", errUnknownOp, len(r.Routes))
+	if len(routes) != 2 {
+		return nil, fmt.Errorf("%w: %d routes to import, not 2", errUnknownOp, len(routes))
 	}
 
-	plan, alternate := r.Routes[0], r.Routes[1]
+	plan, alternate := routes[0], routes[1]
 	origin, destination, _ := strings.Cut(plan.Name, " - ")
 
-	var writer simbrief.Writer
-
-	err := writer.Save(c.dir, &simbrief.Plan{
+	return &simbrief.Plan{
+		ID: plan.Name, Generated: time.Unix(1, 0),
 		Origin: origin, Destination: destination,
 		LevelFt: plan.LevelFt, VFR: plan.VFR, Points: points(plan),
 		Alternate: &simbrief.Alternate{LevelFt: alternate.LevelFt, Points: points(alternate)},
-	}, nil, c.record, c.log)
+	}, nil
+}
+
+// importPlan imports SimBrief's plan of routes, as Import latest SimBrief
+// plan writes and records it, a file there that the pilot changed kept
+// first.
+func (c *connect) importPlan(routes []planned) error {
+	plan, err := simBriefPlan(routes)
+	if err != nil {
+		return err
+	}
+
+	var writer simbrief.Writer
+
+	_, err = writer.KeepChanges(c.dir, c.record)
+	if err != nil {
+		return err
+	}
+
+	err = writer.Save(c.dir, plan, nil, c.record, c.log)
 	if err != nil {
 		return err
 	}
 
 	return dated(filepath.Join(c.dir, simbrief.FileName), 0)
+}
+
+// importLatest imports SimBrief's latest plan for the EFB app, and asks
+// where the pilot changed the same one imported before, as
+// routeserver.Importer.
+func (c *connect) importLatest(context.Context) (routeserver.Imported, error) {
+	plan, err := simBriefPlan(c.plan)
+	if err != nil {
+		return routeserver.Imported{}, err
+	}
+
+	if simbrief.Edited(c.dir, c.record, plan) {
+		c.asked++
+
+		return routeserver.Imported{
+			Text: "You changed the plan imported before", Ask: strconv.Itoa(c.asked),
+		}, nil
+	}
+
+	err = c.importPlan(c.plan)
+
+	return routeserver.Imported{Text: "Saved " + simbrief.FileName}, err
+}
+
+// answerPlan answers the last question of importLatest, as
+// routeserver.Answerer.
+func (c *connect) answerPlan(_ context.Context, ask string, replace bool) (string, error) {
+	switch {
+	case ask != strconv.Itoa(c.asked):
+		return "", routeserver.ErrNoQuestion
+	case !replace:
+		return "Kept yours", nil
+	}
+
+	return "Replaced it", c.importPlan(c.plan)
+}
+
+// toggle is a switch of the cockpit set-up, on at first, see
+// routeserver.Setup.
+type toggle struct{ off atomic.Bool }
+
+func (t *toggle) On() bool { return !t.off.Load() }
+
+func (t *toggle) SetOn(on bool) (bool, error) {
+	t.off.Store(!on)
+
+	return on, nil
 }
 
 // pick hands out route number of the newest file, as a click in the
@@ -451,6 +571,38 @@ func (c *connect) look(ctx context.Context) reply {
 	req.Header.Set("Skydemonconnect-Window", "1")
 
 	return answered(c.window, req)
+}
+
+// tap sends a tap on the EFB app's page in its window, as the window's page
+// does, whose answer comes later, see efbwindow's tapPath: "tapped" tells
+// it then.
+func (c *connect) tap(ctx context.Context, r *request) error {
+	if c.window == nil {
+		return errNotRunning
+	}
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, efbwindow.URL+"tap",
+		strings.NewReader(r.Body))
+	for name, value := range r.Headers {
+		req.Header.Set(name, value)
+	}
+
+	window := c.window
+
+	go func() {
+		status := answered(window, req).Status
+
+		c.tapMu.Lock()
+		defer c.tapMu.Unlock()
+
+		if c.tapped == nil {
+			c.tapped = make(map[string]int)
+		}
+
+		c.tapped[r.ID] = status
+	}()
+
+	return nil
 }
 
 // answered is h's answer to req.

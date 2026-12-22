@@ -12,7 +12,7 @@
 
 const assert = require("node:assert/strict");
 const { EDAA, EDBB, EDCC, route } = require("./places.js");
-const { along } = require("./sim.js");
+const { along, GAME_STATES } = require("./sim.js");
 
 // A plan of three flights in one file, as SkyDemon saves it: from EDAA
 // to EDBB, back to EDAA, and on to EDCC.
@@ -82,6 +82,28 @@ async function pickedTheWayBack(world) {
   assert.equal(flown.route.points.at(-1).lon, EDBB.lon);
 }
 
+// What shows or hides each button of the page, see view.js.
+const AROUND = {
+  file: "buttons",
+  keep: "askButtons",
+  load: "loadButtons",
+  plan: "buttons",
+  replace: "askButtons",
+  send: "sendButtons",
+  setUp: "setUpButtons",
+  use: "useButtons",
+};
+
+// The taps after which a route may go to the avionics, or the cockpit be
+// set up, once more, see Monitor.occasion.
+const OCCASIONS = [
+  "answerSimBrief",
+  "importSimBrief",
+  "sendNewest",
+  "setUpNow",
+  "useFileRoute",
+];
+
 /**
  * The PC's browser with the EFB app's page in a window, see efbwindow:
  * open() opens it, close() closes it, and it asks SkyDemonConnect twice a
@@ -89,10 +111,17 @@ async function pickedTheWayBack(world) {
  * SkyDemonConnect doesn't run. page is the page it shows, see efb's
  * window, null before the first. shows(page) fails unless it shows, in
  * each element of the page, what the EFB does in page, its own.
+ *
+ * tap(name) taps the button name on its page, one that shows, or, given an
+ * attribute and its value, what in name has it, and sends the tap as
+ * page.js does. went(id) is how the tap of that id, tap's, went: "sent"
+ * while nobody told, "lost" where the EFB app didn't get it, "done", or
+ * "changed" where that didn't do it.
  */
-function browserOf({ clock, server, efb }) {
+function browserOf({ clock, server, efb, monitor }) {
   const timers = clock.timers("the browser");
   let timer = null;
+  let ids = 0;
   const browser = {
     news: "",
     page: null,
@@ -113,20 +142,154 @@ function browserOf({ clock, server, efb }) {
     close() {
       timers.clearInterval(timer);
     },
+    tap(name, ...of) {
+      const { page } = browser;
+      assert.ok(page.shown(name) && page.shown(AROUND[name] || name), name);
+      page.sent.length = 0;
+      if (of.length > 0) {
+        page.tapIn(name, ...of);
+      } else {
+        page.tap(name);
+      }
+      assert.equal(page.sent.length, 1, name);
+      const what = page.sent[0].do;
+      if (OCCASIONS.includes(what)) {
+        monitor.occasion(what === "sendNewest", what === "setUpNow");
+      }
+      const id = "0000-" + String(ids++).padStart(4, "0");
+      server.tap(id, page.sent[0]);
+      return id;
+    },
+    went(id) {
+      const told = browser.page.told().find((t) => t.id === id);
+      if (told) {
+        return told.done ? "done" : "changed";
+      }
+      const status = server.tapped(id);
+      return status === 0 || status === 204 ? "sent" : "lost";
+    },
     shows(page) {
       assert.equal(browser.news, "page");
       for (const name of page.names) {
         assert.equal(browser.page.shown(name), page.shown(name), name);
-        // But for a frequency to tune, which only the tablet does.
-        assert.equal(
-          browser.page.html(name),
-          page.html(name).replace(", a frequency to tune it", ""),
-          name,
-        );
+        assert.equal(browser.page.html(name), page.html(name), name);
       }
     },
   };
   return browser;
+}
+
+/**
+ * A flight from EDAA to EDBB in which the pilot taps only in the browser's
+ * window, each tap the page has, and what the window shows is all along
+ * what the tablet does.
+ */
+async function tappedFlight(world) {
+  const { pilot, skyDemon, skyDemonConnect, server, efb, cockpit } = world;
+  const { avionics: g1000 } = world;
+  const browser = browserOf(world);
+  const page = efb.open();
+  const does = async (...tap) => {
+    const id = browser.tap(...tap);
+    // Up to a second until the app hands over, and then its next, which
+    // tells how it went.
+    await pilot.stand(2);
+    assert.equal(browser.went(id), "done", tap.join(" "));
+    await pilot.stand(3);
+    browser.shows(page);
+  };
+  const log = skyDemonConnect.log;
+
+  // Cold and dark: the switches, off and on again.
+  const registration = "D-EXXX";
+  skyDemon.save(
+    [route(EDAA, EDBB, { registration }), route(EDBB, EDAA, { registration })],
+    { file: "Two", ago: 3600 },
+  );
+  pilot.set({
+    "ATC ID": registration,
+    "EMPTY WEIGHT": 1600,
+    "MAX GROSS WEIGHT": 2550,
+  });
+  await pilot.stand(30);
+  browser.open();
+  await pilot.stand(5);
+  for (const name of ["setupSwitch", "loadsSwitch"]) {
+    await does(name);
+    assert.match(browser.page.said(name), /\| Off/);
+    await does(name);
+    assert.match(browser.page.said(name), /\| On/);
+  }
+
+  // Another route of the file, and back.
+  await does("fileRoutes", "data-route", "2");
+  await does("use");
+  log.told(/route 2 of 2 of Two\.flightplan/);
+  await does("fileRoutes", "data-route", "1");
+  await does("use");
+  log.told(/route 1 of 2 of Two\.flightplan/);
+
+  // The forms, which open in the pilot's browser, and the aircraft.
+  await does("file");
+  log.told(/^opened in the browser: .*vatsim/);
+  await does("plan");
+  log.told(/^opened in the browser: .*simbrief/);
+  await does("create");
+  assert.match(browser.page.said("createLine"), /^Created on the PC at /);
+
+  // SimBrief's plan, which the pilot then changes: kept, then replaced.
+  server.latestPlan([route(EDAA, EDBB), route(EDBB, EDCC)]);
+  await does("import");
+  assert.match(browser.page.said("importLine"), /^Saved SimBrief\.flightplan/);
+  const mine = route(EDAA, EDBB);
+  mine.levelFt += 1000;
+  skyDemon.save(mine, { file: "SimBrief" });
+  await pilot.stand(5);
+  for (const [answer, said] of [
+    ["keep", /^Kept yours/],
+    ["replace", /^Replaced it/],
+  ]) {
+    await does("import");
+    await does(answer);
+    assert.match(browser.page.said("importLine"), said);
+  }
+
+  // Powered up: the route loaded and the cockpit set up by themselves, but
+  // for the fuel, whose switch is off, then each again with a tap.
+  skyDemon.save(
+    route(EDAA, EDBB, {
+      registration,
+      loads: [{ name: "Fuel", fuel: true, amount: 100 }],
+    }),
+  );
+  await does("loadsSwitch");
+  await pilot.prepare();
+  const loads = () => (g1000 ? g1000.loads : efb.sent.length);
+  const loaded = loads();
+  await does("send");
+  assert.equal(loads(), loaded + 1);
+  pilot.set({ "KOHLSMAN SETTING MB:1": 990 });
+  await does("setUp");
+  await pilot.stand(20);
+  assert.equal(cockpit.read("KOHLSMAN SETTING MB:1"), 1013);
+  assert.notEqual(Math.round(cockpit.fuelLitres()), 100);
+  await does("load");
+  await pilot.stand(10);
+  assert.equal(Math.round(cockpit.fuelLitres()), 100);
+
+  // In flight, a frequency of the destination.
+  await pilot.depart(EDBB);
+  await pilot.flyTo(along(EDAA, 90, 5));
+  browser.page.tapIn("log", "data-point", "2");
+  page.tapIn("log", "data-point", "2");
+  const id = browser.tap("log", "data-tune", "com 122.500");
+  await pilot.flyTo(along(EDAA, 90, 6));
+  assert.equal(browser.went(id), "done");
+  assert.equal(cockpit.read("COM STANDBY FREQUENCY:1"), 122.5);
+  browser.shows(page);
+  await pilot.arrive(EDBB);
+  await pilot.shutDown();
+  browser.shows(page);
 }
 
 module.exports = {
@@ -845,5 +1008,70 @@ module.exports = {
     // Not taken at times: as the window was closed, or its SkyDemonConnect
     // quit.
     skyDemonConnect.log.never("isn't taken");
+  },
+
+  // All of a flight tapped in the browser's window alone, never on the
+  // tablet, with a G1000 and without a route plugin.
+  "a flight tapped in the browser": tappedFlight,
+  "a flight tapped in the browser, without a route plugin": withoutRoutePlugin(
+    (world) => tappedFlight(world),
+  ),
+
+  // Taps that must not act: those the EFB app doesn't fetch in time, as
+  // between flights or while SkyDemonConnect is quit, and those on a page
+  // that changed meanwhile.
+  "taps in the browser that come too late": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    const { server, sim, efb } = world;
+    const browser = browserOf(world);
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    browser.open();
+    await pilot.stand(5);
+    const { loads } = g1000;
+
+    // Another route came since the window showed this one: its Send isn't
+    // of that.
+    skyDemon.save(route(EDAA, EDCC));
+    await skyDemonConnect.asked("EFB");
+    let id = browser.tap("send");
+    await pilot.stand(3);
+    assert.equal(browser.went(id), "changed");
+    await pilot.stand(20);
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDCC"]);
+    assert.equal(g1000.loads, loads + 1);
+
+    // In MSFS's menu, the app hands over nothing, and a tap from before is
+    // dropped after 5 s, not done as the pilot flies on.
+    const stillOn = () => {
+      assert.match(browser.page.said("loadsSwitch"), /\| On/);
+      assert.equal(efb.open().said("loadsSwitch").includes("| On"), true);
+    };
+    sim.setState(GAME_STATES.mainmenu);
+    id = browser.tap("loadsSwitch");
+    await pilot.stand(4);
+    assert.equal(browser.went(id), "sent");
+    await pilot.stand(3);
+    assert.equal(browser.went(id), "lost");
+    sim.setState(GAME_STATES.ingame);
+    await pilot.stand(30);
+    stillOn();
+
+    // Nor is one done from right before SkyDemonConnect was started again,
+    // nor one on the page from before it was.
+    id = browser.tap("loadsSwitch");
+    skyDemonConnect.restart();
+    const old = browser.page.sent[0];
+    server.tap("0000-aaaa", old);
+    await pilot.stand(20);
+    assert.equal(browser.went(id), "lost");
+    assert.equal(browser.went("0000-aaaa"), "lost");
+    stillOn();
+
+    // The window still open is served again, and its taps count.
+    id = browser.tap("loadsSwitch");
+    await pilot.stand(3);
+    assert.equal(browser.went(id), "done");
+    assert.match(browser.page.said("loadsSwitch"), /\| Off/);
   },
 };

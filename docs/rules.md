@@ -1,11 +1,10 @@
 # The exact rules
 
-The exact behaviour of SkyDemonConnect, for the curious and for support.
-You don't need it to fly: the guide pages say what to do, e.g.
-[SkyDemon routes](routes.md) and [the EFB app](efb.md), and the
-[message list](troubleshooting.md#the-message-list) what each text means.
-Each rule is one numbered line or table row, in the words of
-[the words table](#words-used-on-this-page); a comment names its code.
+For the curious and support. You don't need it to fly: the guide pages
+say what to do, the [message list](troubleshooting.md#the-message-list)
+what each text means. Each rule is one numbered line or table row, in
+the words of [the words table](#words-used-on-this-page); a comment
+names its code.
 
 - [Thresholds](#thresholds), [words used on this page](#words-used-on-this-page)
 - Flight and routes: [which route counts](#which-route-counts),
@@ -42,8 +41,7 @@ Each rule is one numbered line or table row, in the words of
 
 ## Thresholds
 
-The values most rules go by, with what each decides; the others are in
-the rules.
+The values most rules go by, and what each decides.
 
 | Value                            | Decides                                                                                                                                                                 |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -78,7 +76,7 @@ the rules.
 | 1 min                            | the radios read again; a load fails; names wait for MSFS; the nearest METAR, and METARs where none went, looked up; a copy MSFS started checks for updates              |
 | every minute                     | a question that can't be shown, asked again                                                                                                                             |
 | 2 min                            | a hot turnaround; a route dated ahead; the EFB app's SimBrief question, a form opening; the FIS in flight                                                               |
-| 5 min                            | a turnaround without engines or brake; METARs looked up; VATSIM's off-block time rounded; a cruise measured                                                             |
+| 5 min                            | a turnaround without engines or brake; METARs looked up; VATSIM's off-block time rounded; a cruise measured; the EFB page opened with MSFS                              |
 | 15 min                           | VATSIM's off-block time ahead at least                                                                                                                                  |
 | 30 min                           | the nearest METAR kept; the fuel at the destination                                                                                                                     |
 | 1 hour                           | openAIP after it refused the key                                                                                                                                        |
@@ -211,14 +209,14 @@ Which route it hands out, by where the aircraft is in MSFS:
    first route isn't handed out again.
 6. Else the first route that starts there, e.g. for a new flight from an
    earlier route's start.
-7. So a touch and go, a bounce, a go-around and a stop and go under 20
+7. So touch and goes, bounces, go-arounds and stop and goes under 20
    seconds change nothing.
 
 After SkyDemonConnect started anew, e.g. after it crashed:
 
 8. It hands out the route of the file the avionics or the EFB app hold,
-   the first to tell deciding, in flight, or on the ground at that
-   route's start or end, going on from its end at once by rule 4 or 6.
+   the first to tell deciding, in flight, or on the ground at its
+   start or end, going on from its end at once by rule 4 or 6.
 9. No route then counts as flown: the avionics ask before they load the
    next route over a flight plan you changed in flight, and a held route
    that starts there too, e.g. a circuit, stays until flown again.
@@ -242,11 +240,11 @@ The rest:
 14. A route that can't be read, e.g. one without points yet, is left out,
     as the log says; the others keep their numbers.
 15. The G1000, the G3000 and the G3X Touch load the next route by rule 4
-    by themselves at its start, also over the route just flown with the
-    procedures, activated legs, holds and Direct-Tos you added in flight.
-    Any other change to that flight plan, e.g. a waypoint or another
-    destination, makes them ask, as do the route flown saved again
-    changed and a next route that isn't the one right after it.
+    by themselves at its start, also over the route just flown with
+    procedures, activated legs, holds and Direct-Tos added in flight.
+    Any other change to it, e.g. a waypoint or another destination,
+    makes them ask, as do the route flown saved again changed and a next
+    route that isn't the one right after it.
 
 Picked with **Route for the avionics** (tray) or **Use this route** (EFB
 app):
@@ -273,18 +271,17 @@ The route SkyDemonConnect hands out:
    in `SkyDemon\Routes` in your Documents folder, or the folder
    **Routes folder** in **Settings…** or `-routes` names, also in its
    folders up to two levels down.
-2. A route that only names its aircraft, as most do, gets the aircraft of
-   that name and registration from SkyDemon's `Aircraft` folder, beside
+2. A route that only names its aircraft, as most do, gets that of the
+   name and registration from SkyDemon's `Aircraft` folder, beside
    the nearest folder named `Routes` that the routes folder is in, else
    beside it.
 3. A route or aircraft that can't be read for a moment, e.g. while
    SkyDemon writes it, is read again, the route before staying
    meanwhile, for 30 seconds at most; a route whose aircraft can't be
    read goes without it.
-4. Deleting the route saved last makes the one saved before it the
-   newest.
+4. Deleting the route saved last makes the one before it the newest.
 5. A route dated ahead of this PC's clock, e.g. synced by OneDrive from
-   a PC whose clock is ahead, counts as saved when SkyDemonConnect first
+   another PC, counts as saved when SkyDemonConnect first
    saw it; first seen more than 2 minutes ahead as it starts, as older
    than any other: save it again in SkyDemon on this PC.
 
@@ -292,9 +289,8 @@ How the plugins get it:
 
 6. SkyDemonConnect hands it out on `http://127.0.0.1:49080/route`, to
    this PC only.
-7. They take no route from another program answering in its place, nor
-   from an older SkyDemonConnect that can't prove its answer is its own,
-   see
+7. They take none from another program in its place, nor from an older
+   SkyDemonConnect that can't prove its answer is its own, see
    [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-route-server).
 
 The plugin, the route plugin with the EFB app:
@@ -304,12 +300,12 @@ The plugin, the route plugin with the EFB app:
    another package of that name, or a link to one, alone; the log's
    `route: MSFS plugin …` lines say what it did. MSFS loads it at its
    next start; installed while MSFS runs, the tray menu says so until
-   then or until you quit SkyDemonConnect.
+   then or you quit SkyDemonConnect.
 9. After an update of SkyDemonConnect, it is updated where its files or
    version changed, only while MSFS is closed: as SkyDemonConnect starts
-   or as MSFS closes. Quit while MSFS runs, or failing, which the log and
-   a balloon say, it waits for the next such time. Meanwhile the MFD and
-   the EFB app say what to do.
+   or as MSFS closes. Quit while MSFS runs, or failing, which the log
+   and a balloon say, it waits for the next such time. Meanwhile the MFD
+   and EFB app say what to do.
 10. A newer SkyDemonConnect's plugin, e.g. of another copy sharing the
     packages folder, is left alone; one whose
     [update failed](#updates) is replaced.
@@ -319,8 +315,8 @@ With SkyDemon routes off, in **Settings…** from the next start, or with
 
 11. No route is handed out: the avionics, the GTN, the EFB app, VATSIM's
     form, Plan in SimBrief and Save route for MSFS get none, and the EFB
-    app's buttons that need one say the routes are off. The tray's import
-    from SimBrief still works.
+    app's buttons that need one say so. The tray's import from SimBrief
+    still works.
 12. The plugin isn't installed or updated. One already installed stays,
     and says that the routes are off.
 
@@ -374,8 +370,8 @@ Guide: [Altitudes](routes.md#altitudes). In the G1000 and the G3000:
    the MFD's `without 3 altitudes` counts them, with those the flight
    plan has no point for.
 7. A point of the descent too close to the next lower altitude for a
-   descent of at most 5° gets none, so that the descent can start before
-   it; the point before it is then checked the same way.
+   descent of at most 5° gets none, for the descent to start before it;
+   the point before it is then checked the same way.
 
 ## The avionics
 
@@ -387,9 +383,9 @@ The G1000, the G3000 and the G3X Touch:
 
 1. Where the plugin can't tell its avionics, e.g. after an update of
    MSFS, the EFB app sends the routes as to others.
-2. They ask once a question of the avionics' own is closed. Closing
-   ours is **KEEP** in the G3000 and the G3X Touch; closing the G1000's
-   with CLR loads nothing, but isn't.
+2. They ask once the avionics' own question is closed. Closing ours is
+   **KEEP** in the G3000 and the G3X Touch; closing the G1000's with CLR
+   loads nothing, but isn't.
 3. A load that fails, or takes over a minute, is tried once more; then,
    or where they can't ask at all, the EFB app sends it only with **Send
    to avionics**. One of too many points isn't tried again. A question
@@ -430,24 +426,24 @@ The flight plan, `%PROGRAMDATA%\TDS\GTNXi\FPL\SKYDEMON.gfp`:
 3. A point that is the sim's waypoint, VOR or NDB goes by its ident at
    the sim's position, so the GTN shows its own, e.g. `MIKE 3 (VP047)`;
    no other name does, as one the GTN's data lacks fails the whole
-   import. That the GTN's data has the sim's idents isn't checked:
-   lacking one, the import may fail, or take the GTN's point of that
-   ident far away. The log says which went by ident.
+   import. An ident isn't checked against that data: one it lacks may
+   fail the import too, or be a point far away. The log says which went
+   by ident.
 
 The user waypoints, `%PROGRAMDATA%\TDS\GTNXi\user.wpt`:
 
 4. Every other point goes by its position, which the GTN names after a
-   user waypoint there, else `USRnnn`. So the file has one at each such
-   point, named as for [MSFS's flight plans](#msfss-flight-plans), with
-   the comment `SDC` and the point's name in capitals, cut to 25
-   characters, e.g. `SDC ECHO EDXY`.
-5. Of a plan with several landings it holds every route's points but
-   SimBrief's alternate; a name used already gets another, e.g. `E2`.
+   user waypoint there, else `USRnnn`. So the file has one at each,
+   named as for [MSFS's flight plans](#msfss-flight-plans), with the
+   comment `SDC` and the point's name in capitals, cut to 25 characters,
+   e.g. `SDC ECHO EDXY`.
+5. With several landings it holds every route's points but SimBrief's
+   alternate; a name used already gets another, e.g. `E2`.
 6. It is written once the names from openAIP, the sim and GeoNames came,
    or after a minute without them; then the tray says it is ready.
 7. The GTN keeps what it imported, which SkyDemonConnect can neither
    read nor delete, and names a plan's point after a user waypoint it
-   holds within about half a nautical mile.
+   holds within about 0.5 NM.
 8. SkyDemonConnect never replaces or deletes a `user.wpt` that isn't
    its own, each comment starting with `SDC`: it then writes no names,
    and the tray warns once. For a route of airports only, it deletes its
@@ -465,7 +461,7 @@ Both files:
 
 <!-- efb/sender.js phaseNow; efb/steps.js, pages.js, view.js,
 sender-routes.js, opener.js, notices.js, window.js; efbwindow;
-cmd/skydemon-connect/efbwindow.go -->
+cmd/skydemon-connect/efbwindow*.go -->
 
 Guide: [The EFB app](efb.md).
 
@@ -492,10 +488,21 @@ Guide: [The EFB app](efb.md).
    shows what the EFB app hands over each second, only while one is open,
    its page asking within 5 seconds; after 10 seconds without, it says
    so. Its tabs and folds are its own; of two tablets it shows the first.
-6. Chrome, Edge, Brave, Vivaldi and Opera open it alone, with a profile
+6. A click on a button there is one tap on that tablet, within about a
+   second. It does nothing where what the button was shown for, e.g. the
+   route, is another by then, nor where the app, e.g. paused, doesn't
+   fetch it within 5 seconds.
+7. Chrome, Edge, Brave, Vivaldi and Opera open it alone, with a profile
    in `%LOCALAPPDATA%\SkyDemonConnect\EFB window`; other browsers, and
    run as administrator, as any link. A port in use is tried again every
    30 seconds.
+8. **Open the EFB page when MSFS starts** opens it once in each run of
+   MSFS, seconds after SkyDemonConnect connects, unless one is open
+   already or MSFS started over 5 minutes before: you may be flying
+   then.
+9. Where that window shows it alone, it closes with MSFS, one covered or
+   minimised up to a minute later, but not once SkyDemonConnect quit.
+   One you opened stays.
 
 ## The pilot log
 
@@ -511,11 +518,11 @@ Guide: [The pilot log](efb.md#the-pilot-log).
 2. A point keeps the name it has as loaded in the G1000.
 3. Tapped, an airport shows its tower's frequency, else its
    [Radio](#com-radios) where it has no CTAF or Unicom of its own, else
-   its CTAF, Unicom or Multicom, as `AFIS` or `RADIO` where its name says
-   so; then its ATIS, else AWOS, else ASOS, and elevation. A frequency
-   listed twice shows by its [8.33 kHz channel](#com-radios). Tapped, one
-   of a COM radio goes on COM1's standby, a VOR's on NAV1's, read back
-   after 2 seconds. Also flip-flopped, only a set-up anew or the
+   its CTAF, Unicom or Multicom, as `AFIS` or `RADIO` where its name
+   says so; then its ATIS, else AWOS, else ASOS, and elevation. A
+   frequency listed twice shows by its [8.33 kHz channel](#com-radios).
+   Tapped, a COM one goes on COM1's standby, a VOR's on NAV1's, read
+   back after 2 seconds. Also flip-flopped, only a set-up anew or the
    [arrival presets](#arrival-presets) set over it: not its reads again,
    another route, nor a route's after the airport's alone.
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
@@ -572,8 +579,8 @@ Guide: [The block times](efb.md#the-block-times).
 
 Guide: [The flight summed up](efb.md#the-flight-summed-up).
 
-1. It comes 5 s after the last touchdown, once below 30 kt, and goes as
-   the [block times](#the-block-times) start anew.
+1. It comes 5 s after the last touchdown, once below 30 kt, until the
+   [block times](#the-block-times) start anew.
 2. The plan is the pilot log's total, with the taxi fuel where off
    blocks was seen, of the route taken off with, also once another came
    in the air; only if flown from start to destination, without another
@@ -596,8 +603,8 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
 
 1. The fuel planned, all tanks together, goes into the main and centre
    tanks first, then the auxiliary, the tip and the external ones, each
-   group by the tanks' capacity. With MSFS 2024's modular fuel system,
-   which doesn't say which tank is which, it is spread over all.
+   group by the tanks' capacity. MSFS 2024's modular fuel system doesn't
+   say which tank is which: it is spread over all.
 2. A plan of up to the SkyDemon aircraft's unusable fuel more than the
    tanks hold fills them, as does fuel by mass they hold by SkyDemon's
    density where the sim's fuel is lighter.
@@ -607,8 +614,8 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    "Ferry Tank", a kind the sim lacks, or tanks the sim doesn't name make
    all go by total, as rule 1, but for an aircraft made with
    [Create SkyDemon aircraft](#create-skydemon-aircraft).
-4. A route whose aircraft isn't in it nor in SkyDemon's `Aircraft` folder
-   doesn't say whether its fuel is litres or kg: it is assumed litres.
+4. The fuel of a route whose aircraft is neither in it nor in SkyDemon's
+   `Aircraft` folder, litres or kg, is assumed litres.
    Else fuel shows in the aircraft's unit in SkyDemon, by volume with the
    sim's US gallons, e.g. `25.0 imp gal (30.0 US gal)`.
 5. Each payload goes onto the station of its kind, by whole words of
@@ -631,9 +638,9 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    [turnaround](#words-used-on-this-page) after the set-up there.
 10. `the aircraft differs` where SkyDemon's aircraft's empty weight,
     maximum mass or the highest mass of its envelope differs by more
-    than 2 % from the sim's empty weight and maximum gross weight, or its
-    tanks' capacity from anything between the sim's usable fuel and all
-    its tanks hold. Lever arms aren't compared, being from other datums.
+    than 2 % from the sim's empty weight and maximum gross weight, or
+    its tanks' capacity from anything between the sim's usable fuel and
+    all its tanks hold. Lever arms, of other datums, aren't compared.
 
 Loaded by the cockpit set-up:
 
@@ -684,9 +691,9 @@ Guide: [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft).
    link. A second tap within 5 seconds makes no second file.
 2. With a SimBrief user set up, each tap asks SimBrief for your latest
    plan, 6 times an hour at most: beyond, the file has no equipment.
-   Only where the plan's aircraft is the sim's, of the same ICAO type and
-   registration whatever its dashes, its equipment goes in: items 10a and
-   10b, the PBN codes and the Mode S address.
+   Only where the plan's aircraft is the sim's, of the same ICAO type
+   and registration whatever its dashes, its equipment goes in: items
+   10a and 10b, PBN codes and Mode S address.
 3. Its cruise profile is the [cruise measured](#the-flight-summed-up),
    `MSFS measured`, else the sim's design cruise, `MSFS estimate`.
 
@@ -699,10 +706,10 @@ Guide: [When it sets up](cockpit-setup.md#when-it-sets-up).
 
 Who sets up, and when:
 
-1. The one that loads or sends the route sets up the cockpit for it, and
-   only that one: a route plugin that loads it, by itself or with
-   **LOAD**; else the EFB app as it sends it, also a route the
-   plugin failed to load for good.
+1. Only the one that loads or sends the route sets up the cockpit for
+   it: a route plugin that loads it, by itself or with **LOAD**; else
+   the EFB app as it sends it, also one the plugin failed to load for
+   good.
 2. It sets up once a flight, at the route's start before the aircraft
    has flown, not taxiing (faster than 5 kt), with the switch on; never
    in the air or away from the start, also with **LOAD** or **Send to
@@ -737,7 +744,7 @@ What stays yours:
 8. After a move, where a set-up ran more than 5 NM away, the new place
    sets up once, as at a start, also for a route that starts where the
    flight flown began or one saved in flight and not sent yet.
-   Where none ran, a set-up still waiting waits on.
+   Where none ran, one still waiting waits on.
 
 Read back and read again:
 
@@ -769,9 +776,9 @@ Changed at the start:
     there, or, of a side it didn't set, what it held at the last read
     back; else it stays, and its line says why. What the avionics
     changed as they started since doesn't count as yours.
-15. With something to set, it waits as the set-up does, is given up once
-    the aircraft has flown, and reads back and again 10 seconds later,
-    not after 60.
+15. With something to set, it waits as the set-up does, until the
+    aircraft has flown, and reads back and again 10 seconds later, not
+    after 60.
 
 Anew with a tap, in the EFB app:
 
@@ -1103,13 +1110,13 @@ times an hour at most.
    past; or where the aircraft stands in MSFS more than 5 NM from the
    departure.
 9. Where you changed `SimBrief.flightplan` in SkyDemon, the same plan
-   again, by SimBrief's ID and time, is asked about: the EFB app's card
+   again, by SimBrief's ID and time, makes it ask: the EFB app's card
    keeps yours after about 2 minutes. A newer plan replaces it, once
    your route is kept as `SimBrief (your changes).flightplan`, over an
    older copy of its own, else numbered; where none can be written,
    nothing is saved. The copy is no newest route until you save it in
    SkyDemon.
-10. Each import logs SimBrief's values as it read them,
+10. Each import logs SimBrief's values as read,
     `simbrief: plan … as read: …`, never your SimBrief user.
 
 ## SimBrief's files
@@ -1224,13 +1231,12 @@ Guide: [Names of the route's points](names.md).
    waypoints, openAIP, the sim's waypoints, VORs and NDBs, GeoNames. Your
    user waypoints name only the points SkyDemon has as yours, GeoNames
    only towns, and neither kind is looked up in openAIP or the sim's.
-2. A name is one line of at most 40 characters. Its ident has up to 5
+2. A name is one line, 40 characters at most. Its ident has up to 5
    letters and digits: the ICAO code, the navaid's identifier, or the
    name made short, e.g. `NOVEMBER 1` becomes `N1`, `Mühlwiese` `MUHLW`.
 3. Names never make the route a new one. The route plugins keep the
    idents they first got for a route while it stays the same in the
-   flight, the EFB app while it stays the newest route, so the two may
-   differ.
+   flight, the EFB app while it stays the newest: they may differ.
 
 ## Points matched to the sim's
 
@@ -1261,10 +1267,10 @@ the outputs it writes, e.g. the GTN's plan.
    waypoint as the point before. User waypoints you made in the G1000
    stay.
 6. Where MSFS doesn't answer the search for a point within 10 seconds,
-   e.g. as it still loads its data, the point stays a user waypoint for
-   now, after two such the route's later points too, and the MFD says
-   how many aren't found yet. Once they are, it is loaded or sent again
-   by rule 5 of [When the cockpit is set up](#when-the-cockpit-is-set-up).
+   e.g. still loading its data, the point stays a user waypoint for now,
+   after two such also the later ones, and the MFD says how many aren't
+   found. Once they are, it is loaded or sent again by rule 5 of
+   [When the cockpit is set up](#when-the-cockpit-is-set-up).
 
 ## openAIP's names
 
@@ -1274,8 +1280,8 @@ cache.go, client.go -->
 Guide: [Names from openAIP](names.md#names-from-openaip).
 
 1. The key is `OPENAIP_API_KEY`, if set, else the first line of
-   `openaip-key.txt` that isn't blank. More than one word is no key: a
-   balloon says so.
+   `openaip-key.txt` not blank. More than one word is none: a balloon
+   says so.
 2. A point's countries are those of the sim's airports within 30 km of
    it, and of the nearest within 300 km, by their ICAO codes, e.g. `ED`
    and `ET` Germany. A territory, e.g. Jersey, adds its country.
@@ -1314,12 +1320,12 @@ its log lines in [the log, line by line](#the-log-line-by-line).
    several the smallest; its primary frequency, else its first a COM
    radio tunes; named as the frequency, e.g. `MUENCHEN INFORMATION`,
    else as the sector.
-4. The sectors are kept as the names are, e.g. `airspaces_DE.json.gz`.
-   A country that doesn't answer within 5 seconds is there the next time.
+4. The sectors are kept as the names are, e.g. `airspaces_DE.json.gz`. A
+   country that takes over 5 seconds is there the next time.
 5. Without a key, an answer or a sector over the airport, or with
    SkyDemon routes off, there is none.
-6. In flight the EFB app asks for that at the aircraft's altitude, in
-   the same order: again 10 NM on, 1000 ft up or down, or as far as the
+6. In flight the EFB app asks for that, in that order, at the aircraft's
+   altitude: again 10 NM on, 1000 ft up or down, or as far as the
    nearest edge or limit of one was, every 2 minutes at most. Without an
    answer it asks once more after 30 seconds; the FIS shown stays up to
    20 NM on.
@@ -1339,10 +1345,10 @@ Guide: [Names from the sim's navigation data](names.md#names-from-the-sims-navig
    pilot log shows MSFS's name of the station below its ident, e.g.
    `RODING` below `RDG`, and the cockpit set-up's NAV and ADF lines after
    it, cut at 20 characters; the MFD's line has the ident alone.
-4. The whole lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\fixes`
-   and name a route until MSFS's own of the session came, which replace
-   them. With MSFS connected but no lists kept, the names wait for
-   MSFS's up to a minute; the log tells how many came.
+4. The lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\fixes` and name
+   a route until MSFS's own of the session came, which replace them.
+   With MSFS connected but no lists kept, the names wait for MSFS's up
+   to a minute; the log tells how many came.
 
 ## GeoNames' towns
 
@@ -1374,13 +1380,13 @@ Guide: [Town names from GeoNames](names.md#town-names-from-geonames).
 
 Guide: [Names of your user waypoints](names.md#names-of-your-user-waypoints).
 
-1. SkyDemonConnect reads each file of SkyDemon's `Waypoints` folder whose
-   name ends in `.userwaypoints.gpx`, up to 16 of 8 MiB each, as it
-   starts and as one is saved, added or deleted; one it couldn't read,
-   e.g. an online-only OneDrive file while offline, again later, going by
-   what it read of it last.
-2. With `-routes`, the folder is the `Waypoints` folder beside the
-   nearest folder named `Routes` the given one is in, else beside it.
+1. SkyDemonConnect reads each `*.userwaypoints.gpx` of SkyDemon's
+   `Waypoints` folder, up to 16 of 8 MiB each, as it starts and as one
+   is saved, added or deleted; one it couldn't read, e.g. an online-only
+   OneDrive file while offline, again later, going by what it read of it
+   last.
+2. With `-routes`, that is the one beside the nearest `Routes` folder
+   the given one is in, else beside it.
 3. A point SkyDemon saved as your user waypoint gets the name of the
    nearest within 25 m; other points don't, also right at one.
 4. The ident is the waypoint's identifier in capitals, where that has up
@@ -1415,8 +1421,8 @@ Guide: [Settings, tray and options](reference.md#tray-icon).
 7. While MSFS runs, a balloon also tells what the EFB app can't get, as
    the routes aren't served, their answers can't be proven, or MSFS
    hasn't loaded the plugin just installed.
-8. What isn't told before it quits, the log says; what doesn't depend on
-   the moment, e.g. a plan imported, is kept in
+8. What isn't told before it quits, the log says; what stays true, e.g.
+   a plan imported, is kept in
    `%LOCALAPPDATA%\SkyDemonConnect\notices-kept.json`, up to 4 KB, and
    told at the next start within 24 hours.
 9. In an active pause the position sent stands still. The log has
@@ -1436,16 +1442,16 @@ The log:
 13. The log of a run that crashed or was ended in Task Manager is kept as
     `SkyDemonConnect.crash.log`, and a balloon says so.
 14. Only one copy runs at a time in a Windows session. A copy MSFS
-    starts waits up to 23 seconds for one still ending, e.g. updating the
-    plugin after MSFS closed; with MSFS run as administrator, it first
-    asks one that isn't to quit, as that can't reach MSFS, then waits up
-    to 30 seconds for it. Any other start waits up to 3 seconds, not at
-    all while the other's tray icon shows.
+    starts waits up to 23 seconds for one still ending, e.g. updating
+    the plugin after MSFS closed; with MSFS run as administrator, it
+    first asks one that isn't to quit, as that can't reach MSFS, then
+    waits up to 30 seconds for it. Any other start waits up to 3
+    seconds, not at all while the other's tray icon shows.
 15. A copy MSFS or Windows at logon starts that finds another still
     running, or that MSFS starts and can't start, says why in
-    `SkyDemonConnect.other.log`, next to the log; any other start says
-    that SkyDemonConnect is already running. Both that log and a box
-    tell a wrong option.
+    `SkyDemonConnect.other.log`, next to the log; any other says that
+    SkyDemonConnect already runs. Both that log and a box tell a wrong
+    option.
 
 ## Start with MSFS and Windows
 
@@ -1459,19 +1465,19 @@ Guide: [Start with MSFS](reference.md#start-with-msfs) and
    `-logon` alone. Ticking either saves this copy's options as settings
    where they differ from the defaults. While the settings file can't be
    read, ticking saves nothing.
-2. The other options, e.g. `-demo` or `-console`, are for one start and
-   never saved.
+2. Other options, e.g. `-demo` or `-console`, are for one start, never
+   saved.
 3. Start with MSFS is ticked only for an entry of this copy, of `-auto`
    alone, with its options saved; else the window says it is set up
    differently. Start with Windows stays ticked meanwhile, the window
    saying it runs this copy without them.
 4. Start with MSFS is greyed out where no MSFS 2024 was found, also one
    never started. Where one install's `exe.xml` can't be changed, e.g.
-   as it is read-only, a box says which it changed, which not, and why.
+   read-only, a box says which it changed, which not, and why.
 5. Where `exe.xml` can't hold the exe's path, a box says to move the
    exe.
-6. MSFS's copy exits as MSFS exits, or as MSFS's SimConnect session
-   ends; restarted from the settings window, only as the session ends.
+6. MSFS's copy exits as MSFS or MSFS's SimConnect session ends;
+   restarted from the settings window, only as the session ends.
 7. Start with Windows is the value `SkyDemonConnect` in
    `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`,
    greyed out in a copy run as administrator as another Windows user.
@@ -1498,14 +1504,14 @@ Guide: [Traffic](reference.md#traffic),
    ICAO code and a flight number, at most 8 characters, e.g. `EZY45AB`;
    else the ATC ID, mostly the registration; else `T` and its made-up
    ICAO address. GDL90 sends it upper case, letters and digits only.
-4. While MSFS is paused, and where MSFS tells the same position for
-   2 seconds, an aircraft is sent where it is, at a speed of 0.
+4. While MSFS is paused, or tells the same position for 2 seconds, an
+   aircraft is sent where it is, at a speed of 0.
 5. With traffic off in the settings, MSFS isn't asked for it.
    `-test-traffic`'s replaces MSFS's.
 6. An address you give port 4000 gets no GDL90, as the ForeFlight
    messages go there.
-7. GDL90's altitudes are pressure altitudes, at 29.92 inHg (1013 hPa), so
-   that an EFB places flight-level airspace right; X-Plane's are MSL.
+7. GDL90's altitudes are pressure altitudes, at 29.92 inHg (1013 hPa),
+   for an EFB to place flight-level airspace right; X-Plane's are MSL.
 8. The log says `gdl90: GDL90 on port 4000 to …`, as that changes, or
    `gdl90: GDL90 off`.
 
@@ -1534,26 +1540,27 @@ Guide: [Settings](reference.md#settings).
 
 1. `settings.txt` holds the options Start with MSFS saves, one a line
    without the dash, in any case, e.g. `UDP=auto`: `-udp`, `-no-xatt`,
-   `-no-traffic`, `-no-gdl90`, `-no-route`, `-routes`, `-name` and
-   `-updates`. Lines starting with `#` are comments.
+   `-no-traffic`, `-no-gdl90`, `-no-route`, `-routes`, `-name`,
+   `-efb-window` and `-updates`. Lines starting with `#` are comments.
 2. A wrong line, e.g. an empty `udp=`, is left out, and the log says why
    (`settings:`). A file none of whose lines reads isn't written over.
-3. A file that can't be read, e.g. while another program has it open, or
-   is over 64 KB, isn't used, as the window says; until then, updates
-   aren't checked or installed, unless `-updates` was given.
+3. A file that can't be read, e.g. open in another program, or is over
+   64 KB, isn't used, as the window says; until then, updates aren't
+   checked or installed without `-updates` given.
 4. The SimBrief user, the openAIP key and the EFB app's switches of the
    cockpit set-up are in `simbrief-user.txt`, `openaip-key.txt`,
-   `cockpit-setup.txt` and `cockpit-loads.txt` (`off` while off), in the
-   same folder, each on its first line that isn't blank, in any encoding
-   Notepad saves. One that can't be read leaves its field empty, or its
-   switch off until it can be.
+   `cockpit-setup.txt` and `cockpit-loads.txt` (`off` while off) beside
+   it, each on its first line not blank, in any encoding of Notepad's.
+   One that can't be read leaves its field empty, or its switch off
+   until it can be.
 5. A change by hand applies from the next start, but `updates=` at the
    next check. In the window, the SimBrief user, the channel, traffic,
-   GDL90 and **Tablet address** apply at once, the openAIP key with the
-   routes on; the rest from the next start, which the tray offers at
-   once, with the options of this one, but not for the openAIP key alone.
-6. A Routes folder that doesn't answer at once, e.g. on a server
-   switched off, is taken unchecked, as the balloon says.
+   GDL90, the EFB page's window and **Tablet address** apply at once,
+   the openAIP key with the routes on; the rest from the next start,
+   which the tray offers at once, with the options of this one, but not
+   for the openAIP key alone.
+6. A Routes folder that doesn't answer at once, e.g. on a server off, is
+   taken unchecked, as the balloon says.
 7. Greyed out also: **Send traffic** with `-test-traffic`.
 8. `auto` covers every network adapter with IPv4 and broadcast, also
    e.g. Hyper-V's or WSL's, public Wi-Fi, and VPNs whose adapter looks

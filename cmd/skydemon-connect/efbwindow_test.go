@@ -23,7 +23,7 @@ func TestBrowserArgs(t *testing.T) {
 	t.Parallel()
 
 	const (
-		page    = "http://localhost:49081/"
+		page    = "http://localhost:49081/?with=msfs"
 		profile = `C:\Users\Tom Smith\AppData\Local\SkyDemonConnect\EFB window`
 	)
 
@@ -42,7 +42,10 @@ func TestBrowserArgs(t *testing.T) {
 		{`C:\Vivaldi\vivaldi.exe`, profile, chromium},
 		{`C:\Opera\opera.exe`, profile, chromium},
 		{`C:\chrome.exe`, "", nil},
-		{`C:\Program Files\Mozilla Firefox\firefox.exe`, profile, []string{"-new-window", page}},
+		{
+			`C:\Program Files\Mozilla Firefox\firefox.exe`, profile,
+			[]string{"-new-window", efbwindow.URL},
+		},
 		{`C:\chrome.exe\other.exe`, profile, nil},
 		{"", profile, nil},
 	} {
@@ -80,7 +83,11 @@ func testPageWindow(
 	var last [2]idleListener
 
 	p := newPageWindow(testutil.Log(t))
-	p.browser = func() error {
+	p.browser = func(page string) error {
+		if page != efbwindow.URL {
+			t.Errorf("opens %s", page)
+		}
+
 		opened.Add(1)
 
 		return nil
@@ -218,7 +225,7 @@ func TestPageWindowNoBrowser(t *testing.T) {
 
 	p := newPageWindow(testutil.Log(t))
 	p.problem = ""
-	p.browser = func() error { return errNoBrowserTest }
+	p.browser = func(string) error { return errNoBrowserTest }
 
 	if got := reported(p); got != windowNoBrowser || !strings.Contains(got, efbwindow.URL) {
 		t.Errorf("told %q", got)

@@ -49,6 +49,7 @@ const (
 	optNoRoute   = "no-route"
 	optRoutes    = "routes"
 	optUpdates   = "updates"
+	optEFBWindow = "efb-window"
 )
 
 var (
@@ -93,8 +94,10 @@ type config struct {
 	noGDL90          bool
 	testTraffic      bool
 	noRoute          bool
-	quiet, console   bool
-	auto             bool
+	// efbWindow is -efb-window, see pageWindow.follow.
+	efbWindow      bool
+	quiet, console bool
+	auto           bool
 	// logon is -logon: Windows started this copy at logon, see
 	// logonStart.
 	logon   bool
@@ -273,6 +276,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.StringVar(&opts.updates, optUpdates, update.Releases.String(),
 		"how it updates itself, while MSFS isn't running: releases (the latest release), "+
 			"unstable (the latest build of main) or off")
+	fs.BoolVar(&c.efbWindow, optEFBWindow, false,
+		"open the EFB app's page in a window of the PC's browser when MSFS starts")
 	fs.BoolVar(&c.demo, localFlag("demo"), false,
 		"fly a 100 kt circle without MSFS, to test SkyDemon")
 	fs.Float64Var(&c.demoLat, localFlag("demo-lat"), defaultDemoLat, "demo circle centre latitude")
