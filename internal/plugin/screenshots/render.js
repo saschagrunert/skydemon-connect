@@ -50,6 +50,8 @@ const SIZES = [
 // a narrow window, the tablet's, the narrowest with two columns, see
 // WIDE_PX in the app, and a wide one.
 const VALUE_WIDTHS = [530, 936, 1140, 1280];
+// The states opened at each of them too, for their pages to fit.
+const WIDTH_STATES = ["plan", "landed", "routes-off"];
 // Of the page's own pixels: the docs show the images at half their width
 // or less, so they are sharp on high-density screens too, and every
 // version of an image stays in the repository's history.
@@ -249,11 +251,16 @@ function opener(browser, states) {
  * Fails where a value the Flight page shows of what the aircraft does
  * now breaks, or doesn't fit its place, at any of VALUE_WIDTHS, with the
  * widest of each: a wind of three digits, the fuel and its flow in each
- * unit SkyDemon shows fuel in, and the next point's distance, time and
- * heading.
+ * unit SkyDemon shows fuel in, and the next point's ident, altitude,
+ * distance, time and heading. Fails too where the pages of WIDTH_STATES
+ * are wider than their window, see opener.
  */
 async function checkValues(open) {
   for (const width of VALUE_WIDTHS) {
+    for (const state of WIDTH_STATES) {
+      const page = await open(state, { width, height: 1370 });
+      await page.context().close();
+    }
     const page = await open("flight", { width, height: 1370 });
     const wrong = await page.evaluate(() => {
       const found = [];
@@ -287,6 +294,11 @@ async function checkValues(open) {
         );
         now.querySelectorAll(".sdc-value").forEach(look);
       }
+      const to = document.querySelector(".sdc-next .sdc-to");
+      to.textContent = "WWWWW";
+      const alt = document.querySelector(".sdc-next .sdc-huge");
+      alt.childNodes[1].data = "45,000";
+      [to, alt].forEach(look);
       const row = document.querySelector(".sdc-row");
       const widest = ["108", "1:08", "288°M"];
       row.querySelectorAll(".sdc-huge").forEach((el, i) => {

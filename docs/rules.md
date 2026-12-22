@@ -81,7 +81,7 @@ the rules.
 | 2 min                            | a hot turnaround; a route dated ahead; the EFB app's SimBrief question, a form opening; the FIS in flight                                                               |
 | 5 min                            | a turnaround without engines or brake; METARs looked up; VATSIM's off-block time rounded; a cruise measured                                                             |
 | 15 min                           | VATSIM's off-block time ahead at least                                                                                                                                  |
-| 30 min                           | the nearest METAR kept                                                                                                                                                  |
+| 30 min                           | the nearest METAR kept; the fuel at the destination                                                                                                                     |
 | 1 hour                           | openAIP after it refused the key                                                                                                                                        |
 | 2 h                              | a station's METAR kept; a SimBrief plan past its off-block time                                                                                                         |
 | 6 h                              | the update checks                                                                                                                                                       |
@@ -137,8 +137,7 @@ plugins (G1000, G3000, G3X Touch) decide alike but for rule 4.2.
    its age.
 2. As MSFS starts a flight in the air, the newest route counts, but one
    saved before the flight isn't loaded or sent by itself.
-3. Any other route counts as it becomes the newest, e.g. one saved or
-   imported during the flight.
+3. Any other route counts as it becomes the newest.
 4. A route that doesn't count counts from then on, also as other routes
    come and go, as soon as:
    1. **Send to avionics** is tapped for it in the EFB app, or **Load in
@@ -153,8 +152,7 @@ plugins (G1000, G3000, G3X Touch) decide alike but for rule 4.2.
 5. In a turnaround it is decided again, once, for the next flight: the
    newest route counts only if the aircraft is within 5 NM of its first
    point, whatever its age, or you loaded or sent it as in rule 4.1 since
-   the landing. So the route just flown doesn't count unless it starts
-   there too, as a circuit does.
+   the landing.
 6. At a hot turnaround it is decided again: the newest route counts only
    if its first point is within 5 NM of where the aircraft took off from
    the stand, not of a touch and go since, or it was saved after that
@@ -214,8 +212,8 @@ Which route it hands out, by where the aircraft is in MSFS:
    first route isn't handed out again.
 6. Else the first route that starts there, e.g. for a new flight from an
    earlier route's start.
-7. So a touch and go, a bounced landing, a go-around after touching down
-   and a stop and go under 20 seconds change nothing.
+7. So a touch and go, a bounce, a go-around and a stop and go under 20
+   seconds change nothing.
 
 After SkyDemonConnect started anew, e.g. after it crashed:
 
@@ -315,7 +313,7 @@ The plugin, the route plugin with the EFB app:
    a balloon say, it waits for the next such time. Meanwhile the MFD and
    the EFB app say what to do.
 10. A newer SkyDemonConnect's plugin, e.g. of another copy sharing the
-    packages folder, is left alone, as the log says; one whose
+    packages folder, is left alone; one whose
     [update failed](#updates) is replaced.
 
 With SkyDemon routes off, in **Settings…** from the next start, or with
@@ -444,13 +442,11 @@ The user waypoints, `%PROGRAMDATA%\TDS\GTNXi\user.wpt`:
    user waypoint there, else `USRnnn`. So the file has one at each such
    point, named as for [MSFS's flight plans](#msfss-flight-plans), with
    the comment `SDC` and the point's name in capitals, cut to 25
-   characters, e.g. `SDC ECHO EDXY`. The log says how many it wrote
-   (`route: GTN user waypoints: …`).
+   characters, e.g. `SDC ECHO EDXY`.
 5. Of a plan with several landings it holds every route's points but
    SimBrief's alternate; a name used already gets another, e.g. `E2`.
 6. It is written once the names from openAIP, the sim and GeoNames came,
-   or after a minute without those that didn't, and then the tray says
-   it is ready.
+   or after a minute without them; then the tray says it is ready.
 7. The GTN keeps what it imported, which SkyDemonConnect can neither
    read nor delete, and names a plan's point after a user waypoint it
    holds within about half a nautical mile.
@@ -488,10 +484,11 @@ Guide: [The EFB app](efb.md).
    again while a set-up after another, e.g. with a tap, or the fuel and
    payload left for the turnaround, wait for power. The battery is on
    from 10 V on its main bus, the avionics as in
-   [When the cockpit is set up](#when-the-cockpit-is-set-up). After 30
-   seconds at either, the page says that the aircraft may tell no power.
+   [When the cockpit is set up](#when-the-cockpit-is-set-up).
 3. Each of SkyDemonConnect's notices is shown once, also should the app
    load anew.
+4. The status line is amber where something is wrong, of values not
+   taken only its dot from the takeoff until the turnaround's set-up.
 
 ## The pilot log
 
@@ -515,7 +512,12 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    [arrival presets](#arrival-presets) set over it: not its reads again,
    another route, nor a route's after the airport's alone.
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
-   the unusable fuel included, as in the fuel on board.
+   the unusable fuel included, as in the fuel on board. The fuel left at
+   the destination is in amber below 30 minutes at the cruise burn
+   planned, at the route's level, plus the unusable fuel, in red at or
+   below that; only with a burn planned and in the air, once it was so
+   for a minute, which a climb of 150 ft/min or more counts back, until
+   enough for 2 minutes more.
 
 How it follows the flight:
 
@@ -526,9 +528,8 @@ How it follows the flight:
    turn within 2 NM, 3 NM on along the next leg; its time is when you
    came nearest, none where never within 2 NM.
 6. More than 2 NM off the leg, it goes on to a later one once tracked
-   along within 1 NM for 3 NM, as an orbit never is; before you first
-   reached the route, e.g. on a SID, it passes a point beyond it only
-   within 5 NM.
+   along within 1 NM for 3 NM; before you first reached the route, e.g.
+   on a SID, it passes a point beyond it only within 5 NM.
 7. The GPS's next waypoint, changed to a later point of the route, moves
    it to the leg there once that is ahead, within 90° of the track or
    2 NM; after a Direct-To only one point on.
@@ -539,7 +540,10 @@ How it follows the flight:
 9. The nearest METAR is looked up every minute from the engine start
    on, also with GDL90 off, and taken from each
    [hand-over](#traffic-and-gdl90) too; each station's latest is kept
-   30 minutes, a special report reads `SPECI`.
+   30 minutes.
+10. From two on, the points passed are one row, which a tap opens, until
+    the flight is summed up; none from a point whose details show on,
+    which close as the next is passed.
 
 ## The block times
 
@@ -696,8 +700,7 @@ Who sets up, and when:
 2. It sets up once a flight, at the route's start before the aircraft
    has flown, not taxiing (faster than 5 kt), with the switch on; never
    in the air or away from the start, also with **LOAD** or **Send to
-   avionics** there. Until then it waits, e.g. as MSFS still places the
-   aircraft.
+   avionics** there. Until then it waits.
 3. It waits for the avionics' power to last 5 seconds, as the radios may
    restore frequencies of their own as they boot, unless it was on as
    the flight started. They have power once their bus has 10 V, or the
@@ -778,9 +781,9 @@ Anew with a tap, in the EFB app:
 A turnaround:
 
 18. Each landing starts the set-up over once the aircraft slowed below
-    30 kt, so a touch and go or a bounce changes nothing. In the
-    [turnaround](#words-used-on-this-page) the newest route at its start
-    sets up as at a flight's start, once, also one saved in flight.
+    30 kt. In the [turnaround](#words-used-on-this-page) the newest route at
+    its start sets up as at a flight's start, once, also one saved in
+    flight.
 19. Then, and after a move, the route plugins set it up by their load
     where the flight plan is still that load, else load it or ask as at a
     flight's start, but ask again about one you answered with **KEEP**;
@@ -819,10 +822,10 @@ route-plugin/message.js -->
 Guide: [What it sets](cockpit-setup.md#what-it-sets).
 
 1. The MFD's line names the transponder, also one not taken, only where
-   all else fits in full, shortens its parts to fit, then leaves the
-   last out as `…`, but names what else wasn't taken; the EFB app shows
-   each value of its own set-up, a route plugin's as the MFD, with the
-   time, and below a tap, e.g.
+   all else fits in full, shortens its parts to fit 75 characters, then
+   leaves the last out as `…`, but names what else wasn't taken; the EFB
+   app shows each value of its own set-up, a route plugin's as the MFD,
+   with the time, and below a tap, e.g.
    `COM1 Delivery 121.855: EDDP's, of the sim's airport data`.
 2. What the EFB app set up stays shown until another route comes or the
    flight ends. A route plugin's shows after the avionics' name, at the
@@ -1182,8 +1185,6 @@ what the browser sends in [The route server](https://github.com/saschagrunert/sk
    open the same form again, nor SimBrief's page; one corrected in
    SkyDemon, for another route of the file, or once the points' codes
    came, does.
-5. Of a file of several routes, both forms take any route picked; the
-   avionics keep the route handed out.
 
 ## MSFS's flight plans
 
@@ -1239,11 +1240,10 @@ the outputs it writes, e.g. the GTN's plan.
    only letters and digits; where the sim's nearest airport has another
    code, e.g. a heliport's `DE-0123`, only within 500 m of it.
 2. A radio aid is the sim's nearest VOR or NDB within 0.25 NM (463 m);
-   any other point, e.g. a reporting point, the sim's nearest waypoint,
-   VOR or NDB within 0.1 NM (185 m). The waypoints are IFR, terminal,
-   RNAV and VFR ones; the VORs include DMEs and TACANs, not ILSs or
-   VOTs. Within 10 m, a VOR goes before an NDB, and for other points a
-   waypoint before both.
+   any other point the sim's nearest waypoint, VOR or NDB within 0.1 NM
+   (185 m). The waypoints are IFR, terminal, RNAV and VFR ones; the VORs
+   include DMEs and TACANs, not ILSs or VOTs. Within 10 m, a VOR goes
+   before an NDB, and for other points a waypoint before both.
 3. A town and your user waypoint are never matched. Runways, circuits
    and procedures aren't carried over.
 4. Every other point is a user waypoint at its position, named by its
@@ -1510,8 +1510,7 @@ Weather:
    an address not given port 4000, also with SkyDemon routes off. It
    hands over those of the route's aerodromes, of a SimBrief plan's
    alternate, and of up to 10 stations at the 50 nearest airports with a
-   hard runway within 50 NM, 30 lookups at most; where no route counts,
-   those near alone.
+   hard runway within 50 NM, 30 lookups at most.
 10. It looks them up every 5 minutes, as the route or the flight changes,
     and a minute later where none went, e.g. as MSFS's weather isn't
     loaded yet.
@@ -1609,9 +1608,9 @@ The cockpit set-up:
 2. A route plugin's goes so too, e.g.
    `route: the G1000 set up the cockpit; the EFB app shows what it did: Cockpit set: … | …`;
    `route: the G1000's cockpit set-up, checked again: Cockpit set: … | …`
-   is its values read again, not a second set-up.
+   is its values read again.
 3. `route: the EFB is in its flight 2, counted since the EFB app started`:
-   a new number is a new flight, e.g. MSFS reloaded it.
+   a new number is a new flight.
 4. `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground APRON 121.705, …`:
    COM1 and COM2 are picked from them, see [COM radios](#com-radios).
 5. Read again, a line says what changed, e.g.

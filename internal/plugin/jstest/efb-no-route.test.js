@@ -1316,7 +1316,16 @@ test("Sender: an answer without a route sets up the airport only for none saved:
   assert.equal(o.s.noRoute.get(), "EDAA (no route)");
   assert.equal(
     o.s.status.get(),
-    "SkyDemonConnect: SkyDemon routes are off: tick them in Settings and restart",
+    "SkyDemon routes are off: tick them in SkyDemonConnect's Settings, then restart it",
+  );
+  // By its command line, which the Settings can't turn on.
+  noRouteWith(off, {
+    reason: "SkyDemon routes are off: it was started with -no-route",
+  });
+  await poll(o.s);
+  assert.equal(
+    o.s.status.get(),
+    "SkyDemon routes are off: SkyDemonConnect was started with -no-route",
   );
 });
 

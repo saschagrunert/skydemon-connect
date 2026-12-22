@@ -40,20 +40,21 @@ tab for another one, which then stays until the next part of the flight.
 alt="The EFB app's page Plan on the tablet, 936 px wide: the tabs Plan,
 Cockpit and Flight; the status line Not sent: a new route, saved during
 the flight. Tap Send to avionics to replace the flight plan; the route
-EDKB-EDFE with its distance, time and altitude, Send to avionics, the two
-routes of a round trip to pick, 1 EDKB-EDFE and 2 EDFE-EDKB, File on
-VATSIM and Plan in SimBrief; the fuel, payload and takeoff mass, with
-Load fuel and payload; and Another plan with Import latest SimBrief
-plan">
+EDKB-EDFE with its distance, time and altitude, the two routes of a round
+trip to pick, 1 EDKB-EDFE and 2 EDFE-EDKB, below them Send to avionics in
+blue, File on VATSIM and Plan in SimBrief; the fuel, payload and takeoff
+mass, with Load fuel and payload; and Another plan with Import latest
+SimBrief plan">
 <img src="images/efb/flight-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide: the status
-line with a green dot, Route loaded, cockpit set; the next point, how far
-and how long it is and the heading to steer, with the destination, its
-time and the fuel left there; the ground speed, wind, fuel and flow; the
-FIS there, 123.525 Langen Information, as a button; the pilot log with
-the legs flown in grey, their times passed, and the ETAs and fuel left
-ahead, and below the destination, tapped, its AFIS and ATIS as buttons
-and COM1 standby 126.105; the nearest METAR; and the block times">
+line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
+the altitude planned, how far and how long it is and the heading to
+steer, with the destination, its time and the fuel left there; the ground
+speed, wind, fuel and flow; the FIS there, 123.525 Langen Information, as
+a button; the pilot log with the 3 points passed in one row, the last at
+15:01Z, and the ETAs and fuel left ahead, and below the destination,
+tapped, its AFIS and ATIS as buttons and COM1 standby 126.105; the
+nearest METAR; and the block times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -76,16 +77,18 @@ The page Flight in a window 1280 px wide: two columns.
 ### The status line
 
 The line below the tabs, on every page, says the most urgent thing in a
-few words: what to do, after a blue or an amber dot, e.g. `Turn on the
-battery` with `Step 3 of 5`, or to answer the question on the MFD; else
-what the app did, e.g. `Route loaded, cockpit set` with a green one, only
-for a route of this flight, once the cockpit was set for it. While the
-page **Cockpit** shows the steps, it says the same step, but on the way
-to the route's start what became of the route. With the steps for the
-airport, as the route starts elsewhere, what became of the route, also
-the question on the MFD, is on that page alone. A route loaded without
-all its points or altitudes has an amber dot, and the line says what is
-missing. Tap the line for the page **Cockpit**, which says it in full.
+few words: what to do, after a blue or an amber dot, e.g.
+`Turn on the battery` with `Step 3 of 5`, or to answer the question on
+the MFD; else what the app did, e.g. `Route loaded, cockpit set 14:32Z`
+with a green one, only for a route of this flight, once the cockpit was
+set for it. While the page **Cockpit** shows the steps, it says the same
+step, but on the way to the route's start what became of the route. With
+the steps for the airport, as the route starts elsewhere, what became of
+the route, also the question on the MFD, is on that page alone. A route
+loaded without all its points or altitudes has an amber dot, and the line
+says what is missing. Where something is wrong the whole line is amber;
+for what the aircraft didn't take only until the takeoff, then just its
+dot. Tap the line for the page **Cockpit**, which says it in full.
 
 ### Plan
 
@@ -98,8 +101,9 @@ missing. Tap the line for the page **Cockpit**, which says it in full.
   its routes above them, e.g. **2 EDNV-EDMK**, for them to open with it;
   each says whether it is the one in use. It stays picked, also after a
   landing, until the file is saved anew or another is the newest; tap the
-  one in use to follow it again. **Use this route** hands the one picked
-  to the avionics.
+  one in use to follow it again. The blue button below them is what you
+  need now: **Use this route** hands the one picked to the avionics,
+  **Send to avionics** the one in use, where it wasn't sent.
 - **Fuel and payload:** what SkyDemon plans, with the takeoff mass, see
   [Fuel and payload](#fuel-and-payload).
 - **Another plan:**
@@ -164,10 +168,14 @@ sets up the cockpit anew, see
 
 ### Flight
 
-- **Next:** the next point, how far and how long it is and the heading
-  to steer, with MSFS's wind; below it the destination, its ETA and the
-  fuel left there. After the landing, where and when you landed instead,
-  with [the flight summed up](#the-flight-summed-up).
+- **Next:** the next point, the altitude planned to it, how far and how
+  long it is and the heading to steer (**HDG**), with MSFS's wind, before
+  the takeoff the track (**TRK**); below it the destination, its ETA and
+  the fuel left there, in amber with
+  `Less than 30 min of usable fuel left there`, by the burn SkyDemon
+  plans, in red with `No usable fuel left there`. After the landing,
+  where and when you landed instead, with
+  [the flight summed up](#the-flight-summed-up).
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
   aircraft, the fuel on board and its flow, once an engine runs.
 - **FIS here:** [whom to call where you are](#the-fis-where-you-are), with
@@ -177,10 +185,10 @@ sets up the cockpit anew, see
 
 <img src="images/efb/landed-936.png" width="420"
 alt="The page Flight after the landing: Landed at EDFE, 15:26Z; the
-flight time 0:42, planned 0:40, the fuel used 24.1 L, planned 23.6 L, and
-the touchdown 160 ft/min; the cruise measured at 4,500 ft over 33 min,
-115 kt TAS and 31.8 L/h, below it SkyDemon's own; the pilot log with
-every point passed, and the block times">
+flight time 0:42, planned 0:40, the block time 0:51, the fuel used 24.1
+L, planned 23.6 L, and the touchdown 160 ft/min; the block times; the
+cruise measured at 4,500 ft over 33 min, 115 kt TAS and 31.8 L/h, below
+it SkyDemon's own; the pilot log with every point passed">
 
 After the landing.
 
@@ -196,13 +204,15 @@ position, or its elevation and its
 
 In flight, as SkyDemon saves no winds with a route, the page fills in
 from the aircraft: for each point ahead the time to it, its ETA and,
-above the fuel planned, the fuel left there. The legs behind turn grey, with the
-time each point was passed and the takeoff as ATD. The log goes on leg
-by leg as you pass the points, also as the avionics' GPS sequences, and
-never goes back. Save the route again in flight, e.g. with another
-altitude, and the times of the points passed stay. After the landing the
-log stays too, until the next takeoff or route, or, at the route's own
-start, until you start the engine again.
+above the fuel planned, the fuel left there. The points passed fold into
+one row, e.g. **3 points passed, SGB 15:01Z**: tap it for each, with the
+time it was passed and the takeoff as ATD. A point you have open stays
+as you pass it, with those after it, and closes at the next; after the
+landing all show. The log goes on leg by leg as you pass the points, also
+as the avionics' GPS sequences, and never goes back. Save the route again
+in flight, e.g. with another altitude, and the times of the points passed
+stay. After the landing the log stays too, until the next takeoff or route, or, at the
+route's own start, until you start the engine again.
 
 ### Tap a frequency
 
@@ -234,10 +244,10 @@ again, up to 20 NM on.
 
 ### The block times
 
-At its end the page notes engine start, off blocks, takeoff,
-landing, on blocks and engine stop as they happen, in the sim's UTC,
-with the flight and block time. The next flight, e.g. after you shut
-down, starts them anew.
+At its end the page notes engine start, off blocks, takeoff, landing, on
+blocks and engine stop as they happen, in the sim's UTC; after the
+landing they are in the card that sums up the flight. The next flight,
+e.g. after you shut down, starts them anew.
 
 The exact rules: [The pilot log](rules.md#the-pilot-log) and
 [The block times](rules.md#the-block-times).
@@ -247,14 +257,15 @@ The exact rules: [The pilot log](rules.md#the-pilot-log) and
 After the landing the page says at its top, until you start the engine
 again, or take off again with it kept running:
 
-- **Flight time**, and **Fuel used** once the engines stop, with what
-  the route planned. The plan is in still air, as the pilot log is, so
-  wind makes a difference. There is no fuel used where you added fuel
-  between engine start and stop. The fuel planned has the taxi fuel in
-  it, which the pilot log's total hasn't. It is of the route you took
-  off with, also once you saved or picked the next one in flight;
-  nothing planned shows where you also flew something else in the same
-  flight, e.g. circuits with touch and goes or short stops.
+- **Flight time**, **Block time** once on blocks, and **Fuel used** once
+  the engines stop, with what the route planned. The plan is in still
+  air, as the pilot log is, so wind makes a difference. There is no fuel
+  used where you added fuel between engine start and stop. The fuel
+  planned has the taxi fuel in it, which the pilot log's total hasn't. It
+  is of the route you took off with, also once you saved or picked the
+  next one in flight; nothing planned shows where you also flew something
+  else in the same flight, e.g. circuits with touch and goes or short
+  stops.
 - **Touchdown:** how fast the aircraft came down at the last one, so
   after a bounce it isn't the hardest.
 - **Cruise measured:** for each altitude you held for 5 minutes or more
@@ -280,11 +291,10 @@ It also says when SkyDemonConnect answers with an error or without a
 route, or another program answers in its place.
 
 <img src="images/efb/routes-off-936.png" width="420"
-alt="The EFB app with SkyDemon routes off: the status line
-SkyDemonConnect: SkyDemon routes are off: tick them in Settings and
-restart, the page Plan with EDKB (no route), where the aircraft stands,
-and the fuel and payload, The aircraft's own: fuel 10.0 gal and its
-mass">
+alt="The EFB app with SkyDemon routes off: the status line SkyDemon
+routes are off: tick them in SkyDemonConnect's Settings, then restart it,
+the page Plan with EDKB (no route), where the aircraft stands, and the
+fuel and payload, The aircraft's own: fuel 10.0 gal and its mass">
 
 With SkyDemon routes off in SkyDemonConnect's settings.
 
@@ -337,8 +347,8 @@ if it starts at your stand, or you loaded or sent it since you landed.
 <img src="images/efb/no-route-936.png" width="420"
 alt="The EFB app's page Plan on the tablet, 936 px wide, at EDDK before
 the flight: the status line No route for this flight: your newest,
-EDKB-EDFE, starts 5.6 NM away; EDDK (no route), with Send to avionics and
-the two routes of the newest file to pick, neither in use; and the fuel
+EDKB-EDFE, starts 5.6 NM away; EDDK (no route), with the two routes of
+the newest file to pick, neither in use, and Send to avionics; and the fuel
 and payload, The aircraft's own: fuel 10.0 gal and its mass">
 
 At EDDK, 5.6 NM from the newest route's start.

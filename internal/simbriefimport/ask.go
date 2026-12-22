@@ -139,17 +139,20 @@ func (s *Import) takeQuestion(id string) *question {
 // routeserver.ErrNoQuestion for a question no longer open, see
 // takeQuestion. Replacing, it runs as the import that runs at a time,
 // see take.
-func (s *Import) answer(ctx context.Context, id string, replace bool) (string, error) {
+func (s *Import) answer(ctx context.Context, id string, replace bool) (outcome, error) {
 	asked := s.takeQuestion(id)
 
 	switch {
 	case asked == nil:
-		return "", routeserver.ErrNoQuestion
+		return outcome{}, routeserver.ErrNoQuestion
 	case !replace:
 		s.log.Printf("simbrief: plan %s %s not replaced, as the pilot answered: %s keeps their "+
 			"changes", orDash(asked.plan.ID), asked.plan.Name(), simbrief.FileName)
 
-		return fmt.Sprintf(keptText, simbrief.FileName, asked.plan.Name()), nil
+		return outcome{
+			text: fmt.Sprintf(keptText, simbrief.FileName, asked.plan.Name()),
+			box:  "", warns: false, isErr: false, ask: "",
+		}, nil
 	}
 
 	u, _, err := User(s.appDir)
@@ -160,23 +163,23 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (string, e
 			asked.plan.Name(),
 		)
 
-		return "", routeserver.ErrNoQuestion
+		return outcome{}, routeserver.ErrNoQuestion
 	}
 
 	dir, text := s.routesDir()
 	if text != "" {
-		return "", importError(text)
+		return outcome{}, importError(text)
 	}
 
-	text, isErr := s.save(ctx, dir, asked.plan)
-	if isErr {
-		return "", importError(text)
+	out := s.save(ctx, dir, asked.plan)
+	if out.isErr {
+		return outcome{}, importError(out.text)
 	}
 
 	s.log.Printf("simbrief: plan %s %s replaced %s, as the pilot answered", orDash(asked.plan.ID),
 		asked.plan.Name(), simbrief.FileName)
 
-	return text, nil
+	return out, nil
 }
 
 // answerTray answers the question of id the tray asked, see ForTray:
@@ -188,7 +191,7 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (string, e
 func (s *Import) answerTray(
 	id string,
 	replace, answered bool,
-	tell func(text string, isErr bool),
+	tell func(out outcome),
 ) {
 	switch {
 	case !answered:
@@ -206,7 +209,7 @@ func (s *Import) answerTray(
 	}
 
 	s.runInBackground(func(ctx context.Context) outcome {
-		text, err := s.answer(ctx, id, true)
+		out, err := s.answer(ctx, id, true)
 
 		switch {
 		case errors.Is(err, routeserver.ErrNoQuestion):
@@ -215,7 +218,7 @@ func (s *Import) answerTray(
 			return failed(err.Error())
 		}
 
-		return outcome{text: text, isErr: false, ask: ""}
+		return out
 	}, func() outcome {
 		if asked := s.dropQuestion(id); asked != nil {
 			s.log.Printf("simbrief: plan %s %s not replaced: another import ran as the pilot "+
@@ -224,5 +227,5 @@ func (s *Import) answerTray(
 		}
 
 		return failed(answerBusyText)
-	}, func(out outcome) { tell(out.text, out.isErr) })
+	}, tell)
 }

@@ -405,7 +405,9 @@ func TestCommandVATSIM(t *testing.T) {
 				report("planned", false)
 			},
 			LogPath: `C:\x.log`,
-			Import: func(report func(string, bool), ask func(string, func(bool, bool))) {
+			Import: func(
+				report func(string, bool), warn func(string), ask func(string, func(bool, bool)),
+			) {
 				imported++
 
 				if ask == nil {
@@ -413,6 +415,7 @@ func TestCommandVATSIM(t *testing.T) {
 				}
 
 				report("saved", false)
+				warn("Check it is the plan you want")
 			},
 			MSFSPlan: func(_ func(string, bool), reportSaved func(string, string)) {
 				saved++
@@ -463,11 +466,13 @@ func TestCommandVATSIM(t *testing.T) {
 		{text: "planned"},
 		{text: "planned"},
 		{text: "saved"},
+		{text: "Check it is the plan you want", warns: true},
 		{text: "saved for MSFS", folder: `C:\Plans`},
 	} {
 		select {
 		case n := <-clicked.notes:
-			if n.text != want.text || n.isErr != want.isErr || n.folder != want.folder ||
+			if n.text != want.text || n.isErr != want.isErr || n.warns != want.warns ||
+				n.folder != want.folder ||
 				n.answer != nil {
 				t.Errorf("note %+v, want %+v", n, want)
 			}
@@ -490,6 +495,7 @@ const fakeIconSize = 16
 // fails, as on a PC without a desktop.
 type fakeUI struct {
 	errs, infos []string
+	warnings    []string
 	posted      []uint32
 	quits       int
 	menusEnded  int
@@ -582,6 +588,8 @@ func (f *fakeUI) box(text string, isErr bool) {
 	}
 }
 
+func (f *fakeUI) warning(text string) { f.warnings = append(f.warnings, text) }
+
 func (f *fakeUI) confirm(text string) bool {
 	if f.onConfirm != nil {
 		return f.onConfirm(text)
@@ -652,6 +660,17 @@ func TestReportNote(t *testing.T) {
 	reported.report("info", false)
 	reported.showNote()
 
+	// One that starts with a warning in a box of its own kind; dropped,
+	// it is a line of the log.
+	reported.warn("check\n\nsaved")
+	reported.warn("check\n\nagain")
+	reported.showNote()
+
+	if !slices.Equal(screen.warnings, []string{"check\n\nsaved"}) ||
+		!strings.Contains(out.String(), "another note waits: check again\n") {
+		t.Errorf("warnings %q, log %s", screen.warnings, out)
+	}
+
 	// With a box open, e.g. "being imported", a note waits for it to
 	// close: boxes don't stack, and the result isn't lost. Of two, the
 	// newer is shown.
@@ -718,7 +737,7 @@ func TestReportNote(t *testing.T) {
 	}
 
 	// Each note queued is posted to the window, once.
-	if want := slices.Repeat([]uint32{wmNote}, 9); !slices.Equal(screen.posted, want) {
+	if want := slices.Repeat([]uint32{wmNote}, 10); !slices.Equal(screen.posted, want) {
 		t.Errorf("posted %x, want %x", screen.posted, want)
 	}
 
@@ -1958,8 +1977,21 @@ func TestWelcomeWithRestart(t *testing.T) {
 	first := trayIcon.welcome(false)
 	second := trayIcon.welcome(false)
 
-	if first != withRestart(welcomeText) || second != welcomeText {
+	if first != welcomeRestartText || second != welcomeText {
 		t.Errorf("welcome %q, then %q", first, second)
+	}
+
+	installed = true
+
+	if got := trayIcon.welcome(true); got != welcomeRestartStartsText {
+		t.Errorf("with Start with MSFS ticked %q", got)
+	}
+
+	// The restart first: Windows may cut a long balloon.
+	for _, text := range []string{welcomeRestartText, welcomeRestartStartsText} {
+		if !strings.HasPrefix(text, "Restart MSFS once, ") || len(text) > 200 {
+			t.Errorf("%d bytes: %q", len(text), text)
+		}
 	}
 }
 

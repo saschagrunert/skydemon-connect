@@ -7,14 +7,16 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { session } = require("./world.js");
-const { EDAA, EDBB, EDCC, route } = require("./places.js");
-const { along } = require("./sim.js");
+const { EDAA, EDBB, EDCC, airport, route } = require("./places.js");
+const { along, distanceNm } = require("./sim.js");
 
 // What the aircraft is to be loaded with, on the routes below.
 const loads = [
   { name: "Pilot", fuel: false, amount: 80 },
   { name: "Fuel", fuel: true, amount: 100 },
 ];
+
+const LITRES_PER_GALLON = 3.785411784;
 
 const SET = /^Route loaded, cockpit set/;
 const WITH_SETUP = /^Loaded with the cockpit set-up/;
@@ -1131,9 +1133,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.arrive(EDBB);
         await pilot.shutDown();
         const landed =
-          /^Landed at EDBB \| .* \| planned 0:07 \| Fuel used \| [\d.]+ L \| planned 3\.2 L$/;
+          /^Landed at EDBB \| .* \| planned 0:07 \| Block time \| 0:09 \| Fuel used \| [\d.]+ L \| planned 3\.2 L \| Engine start \| /;
         assert.match(page.said("landedCard"), landed);
-        const times = (text) => text.replace(/^(.*?\| )\d\d(:\d\dZ)/, "$1$2");
+        const times = (text) => text.replace(/\b\d\d(:\d\dZ)/g, "$1");
         const was = page.said("landedCard");
         msfs.setClock(5 * 3600);
         await pilot.stand(3);
@@ -1318,9 +1320,19 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           const LANDED =
             (planned ? "Landed at EDBB" : "Landed") +
             " | \\d\\d:\\d\\dZ( · [^|]*)? | Flight time | \\d:\\d\\d" +
-            (planned ? " | planned 0:07" : "");
+            (planned ? " | planned 0:07" : "") +
+            " | Block time | \\d:\\d\\d";
+          const TIMES = [
+            "Engine start",
+            "Off blocks",
+            "Takeoff",
+            "Landing",
+            "On blocks",
+          ].map((name) => " | " + name + " | \\d\\d:\\d\\dZ");
           const REST =
             " | Touchdown | 160 ft/min" +
+            TIMES.join("") +
+            "( | Engine stop | \\d\\d:\\d\\dZ)?" +
             (planned
               ? ""
               : " | Cruise measured | At 3,500 ft, over \\d+ min" +
@@ -1353,6 +1365,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           // Cold and dark, and set up for the next flight, its fuel
           // loaded: of the flight flown still.
           const was = page.said("landedCard");
+          assert.match(was, /\| On blocks \| .* \| Engine stop \| /);
+          // Its block times aren't told twice.
+          assert.equal(page.said("times"), "");
           pilot.powerOff();
           await pilot.stand(60);
           await pilot.prepare();
@@ -1367,9 +1382,183 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.shutDown();
           assert.match(
             page.said("landedCard"),
-            /^Landed at EDCC .* \| planned 0:1\d \| Fuel used \| [\d.]+ L \| planned [\d.]+ L/,
+            /^Landed at EDCC .* \| planned 0:1\d \| Block time \| 0:1\d \| Fuel used \| [\d.]+ L \| planned [\d.]+ L/,
           );
         }),
     );
   }
+}
+
+for (const [aircraft, avionics] of AIRCRAFT) {
+  test(
+    aircraft +
+      ", little fuel left at the destination is told in the air, not in the climb nor on the ground, by the planned cruise burn alone",
+    async () => {
+      // 34 L in half an hour of the cruise planned, 10 L of the tanks'
+      // unusable: amber below 44 L left, red below 10 L.
+      const performance = {
+        trueAirspeed: true,
+        entries: [{ levelFt: 0, kt: 110, burn: 68 }],
+      };
+      const profile = { fuelUnusable: 10 };
+      const AMBER = "Less than 30 min of usable fuel left there";
+      const RED = "No usable fuel left there";
+      for (const [planned, litres, told] of [
+        [{ performance, profile }, 60, ""],
+        [{ performance, profile }, 40, AMBER],
+        [{ performance, profile }, 12, RED],
+        [{ profile }, 12, ""],
+      ]) {
+        await session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+          const page = efb.open();
+          skyDemon.save(route(EDAA, EDBB, planned), { ago: 3600 });
+          pilot.set({
+            "FUEL TANK LEFT MAIN QUANTITY": litres / LITRES_PER_GALLON / 2,
+            "FUEL TANK RIGHT MAIN QUANTITY": litres / LITRES_PER_GALLON / 2,
+          });
+          await pilot.prepare();
+          // What the card says, "" for nothing of the fuel.
+          const says = () => {
+            const said = page.said("nextCard");
+            const words = [AMBER, RED].filter((w) => said.includes(w));
+            return words.join();
+          };
+          const quiet = async (seconds) => {
+            for (let s = 0; s < seconds; s++) {
+              await pilot.world.run(1);
+              assert.equal(says(), "", String(s));
+            }
+          };
+          // At idle and as it climbs, 700 ft a minute for two minutes.
+          pilot.startEngine();
+          await quiet(20);
+          await pilot.depart(EDBB);
+          await quiet(60);
+          // Level at 1,500 ft, then down.
+          await pilot.flyTo(along(EDAA, 90, 11.5), 120, 1500);
+          assert.match(page.said("nextCard"), /^Next \| EDBB/);
+          assert.equal(says(), told);
+          assert.equal(page.amber("nextCard"), told === AMBER);
+          await pilot.arrive(EDBB);
+          assert.equal(says(), "");
+        });
+      }
+    },
+  );
+
+  test(
+    aircraft +
+      ", enough fuel at a destination far off isn't told as little in a slow climb, and little doesn't come and go with the wind",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, efb, sim } = world;
+        const page = efb.open();
+        const far = along(EDAA, 90, 60);
+        // Amber below 22 L left.
+        skyDemon.save(
+          route(EDAA, airport("EDFF", "Ff", far.lat, far.lon, []), {
+            performance: {
+              trueAirspeed: true,
+              entries: [{ levelFt: 0, kt: 110, burn: 34 }],
+            },
+            profile: { fuelUnusable: 5 },
+          }),
+          { ago: 3600 },
+        );
+        const fill = (litres) =>
+          pilot.set({
+            "FUEL TANK LEFT MAIN QUANTITY": litres / LITRES_PER_GALLON / 2,
+            "FUEL TANK RIGHT MAIN QUANTITY": litres / LITRES_PER_GALLON / 2,
+          });
+        fill(52);
+        const AMBER = "Less than 30 min of usable fuel left there";
+        const warned = () => page.said("nextCard").includes(AMBER);
+        const left = () =>
+          Number(/([\d.]+) L left/.exec(page.said("nextCard"))[1]);
+        await pilot.prepare();
+        await pilot.depart(far);
+        // Up to 2,000 ft at 250 ft a minute and 75 kt.
+        sim.climb = { toFt: 2000, fpm: 250 };
+        pilot.set({ "GROUND VELOCITY": 75 });
+        let least = 52;
+        for (let s = 0; s < 480; s++) {
+          await world.run(1);
+          least = Math.min(least, left());
+          assert.ok(!warned(), s + ": " + page.said("nextCard"));
+        }
+        assert.ok(least < 20, String(least));
+        // Level, with a wind that swings by 2 kt.
+        const FLOW = 9;
+        pilot.set({ "ENG FUEL FLOW GPH:1": FLOW });
+        const cruise = async (seconds) => {
+          const told = [];
+          for (let s = 0; s < seconds; s++) {
+            pilot.set({
+              "GROUND VELOCITY": 112 + 2 * Math.sin((2 * Math.PI * s) / 50),
+            });
+            await world.run(1);
+            if (told[told.length - 1] !== warned()) {
+              told.push(warned());
+            }
+          }
+          return told;
+        };
+        assert.deepEqual(await cruise(150), [false]);
+        assert.ok(left() > 25, String(left()));
+        // By half a litre too little, then as much as the limit.
+        const ahead = () =>
+          (distanceNm(sim.position(), far) / 112) * FLOW * LITRES_PER_GALLON;
+        fill(21.5 + ahead());
+        assert.deepEqual(await cruise(100), [false, true]);
+        fill(22 + ahead());
+        assert.deepEqual(await cruise(200), [true]);
+        fill(24 + ahead());
+        assert.deepEqual((await cruise(100)).at(-1), false);
+      }),
+  );
+
+  test(
+    aircraft +
+      ", what the aircraft didn't take of the set-up: the status line amber up to the takeoff, then its dot alone, as at the next set-up again",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, efb, avionics: plane } = world;
+        // Its COM2 never takes a frequency.
+        const vars = world.sim.vars;
+        const held = vars["COM ACTIVE FREQUENCY:2"];
+        Object.defineProperty(vars, "COM ACTIVE FREQUENCY:2", {
+          enumerable: true,
+          get: () => held,
+          set: () => {},
+        });
+        const { log } = plane || efb;
+        log.expectError(/^cockpit set-up: COM2 .* not taken by this aircraft$/);
+        if (plane) {
+          log.expectError(/; not taken: COM2$/);
+        }
+        const page = efb.open();
+        const NOT = "This aircraft didn't take all of the cockpit set-up";
+        const band = () => {
+          assert.equal(page.said("statusBar"), NOT);
+          assert.ok(page.amber("statusBar"));
+          return page.banded("statusBar");
+        };
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        assert.ok(band());
+        pilot.startEngine();
+        await pilot.taxi(30);
+        assert.ok(band());
+        await pilot.depart(EDBB);
+        assert.ok(!band());
+        // The Cockpit page keeps saying which.
+        assert.match(page.said("setupBad"), /COM2/);
+        await pilot.arrive(EDBB);
+        assert.ok(!band());
+        // The set-up at the turnaround is the next flight's.
+        skyDemon.save(route(EDBB, EDCC));
+        await pilot.shutDown();
+        assert.ok(band());
+      }),
+  );
 }

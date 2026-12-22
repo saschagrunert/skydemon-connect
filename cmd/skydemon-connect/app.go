@@ -174,6 +174,7 @@ type runningSimBrief struct {
 	// changes, see simbriefimport.Import.ForTray.
 	importPlan func(
 		report func(text string, isErr bool),
+		warn func(text string),
 		ask func(text string, answer func(replace, answered bool)),
 	)
 }

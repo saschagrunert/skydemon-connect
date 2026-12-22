@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -148,20 +149,22 @@ type Import struct {
 // fits a balloon whole, without a warning that the plan may not be the
 // one wanted, see check, is told in one, as a reply to the click, see
 // Config.Reply; anything else in a box, through report, so that nothing
-// is cut. Where simbrief.FileName holds the plan, changed in SkyDemon
-// since, ask asks the pilot whether to replace it, in a box with Yes and
-// No, and hands answer the reply, and whether the pilot gave it: not for
-// a box never shown, which keeps the pilot's changes, as No does; Yes
-// replaces it in the background, told alike, see answer.
+// is cut, or through warn with that warning. Where simbrief.FileName
+// holds the plan, changed in SkyDemon since, ask asks the pilot whether
+// to replace it, in a box with Yes and No, and hands answer the reply,
+// and whether the pilot gave it: not for a box never shown, which keeps
+// the pilot's changes, as No does; Yes replaces it in the background,
+// told alike, see answer.
 func (s *Import) ForTray(
 	report func(text string, isErr bool),
+	warn func(text string),
 	ask func(text string, answer func(replace, answered bool)),
 ) {
-	tell := s.trayTell(report)
+	tell := s.trayTell(report, warn)
 
 	s.startWith(askTray, func(out outcome) {
 		if out.ask == "" {
-			tell(out.text, out.isErr)
+			tell(out)
 
 			return
 		}
@@ -206,12 +209,12 @@ func (s *Import) ForEFB(ctx context.Context) (routeserver.Imported, error) {
 // errors.
 func (s *Import) AnswerEFB(ctx context.Context, ask string, replace bool) (string, error) {
 	var (
-		text string
-		err  error
+		out outcome
+		err error
 	)
 
 	runErr := s.runForEFB(ctx, func(ctx context.Context) {
-		text, err = s.answer(ctx, ask, replace)
+		out, err = s.answer(ctx, ask, replace)
 	})
 
 	switch {
@@ -223,7 +226,7 @@ func (s *Import) AnswerEFB(ctx context.Context, ask string, replace bool) (strin
 		return "", importError(s.efbText(err.Error()))
 	}
 
-	return s.efbText(text), nil
+	return s.efbText(out.text), nil
 }
 
 // Close imports nothing more, ends the import running, and returns once
@@ -241,20 +244,25 @@ func (s *Import) Close() {
 }
 
 // trayTell is what tells the tray what an import did, see ForTray, in a
-// balloon, else through report.
-func (s *Import) trayTell(report func(text string, isErr bool)) func(string, bool) {
-	return func(text string, isErr bool) {
+// balloon, else through report or warn.
+func (s *Import) trayTell(
+	report func(text string, isErr bool),
+	warn func(text string),
+) func(out outcome) {
+	return func(out outcome) {
 		switch {
-		case isErr:
-			report(text, true)
-		case len(text) < balloon.MaxText && !strings.HasPrefix(text, checkText):
+		case out.isErr:
+			report(out.text, true)
+		case out.warns:
+			warn(out.box)
+		case len(out.text) < balloon.MaxText:
 			if s.reply != nil {
 				s.reply(&balloon.Balloon{
-					Title: importTitle, Text: text, Warning: false, Show: nil,
+					Title: importTitle, Text: out.text, Warning: false, Show: nil,
 				})
 			}
 		default:
-			report(text, false)
+			report(out.box, false)
 		}
 	}
 }
@@ -294,7 +302,9 @@ func (s *Import) startWith(how askMode, report func(out outcome)) {
 }
 
 // importing is what an import of the tray's tells while another runs.
-func importing() outcome { return outcome{text: importingText, isErr: false, ask: ""} }
+func importing() outcome {
+	return outcome{text: importingText, box: importingText, warns: false, isErr: false, ask: ""}
+}
 
 // runInBackground runs run in the background, within importWait, as the
 // import that runs at a time, see take, unless an import of the tray's
@@ -402,9 +412,13 @@ type importError string
 func (e importError) Error() string { return string(e) }
 
 // outcome is what an import tells: text, an error with isErr; or, with
-// ask, the ID of the question text asks, see ask.
+// ask, the ID of the question text asks, see ask. box is the text of a
+// plan saved for the tray's box, on lines of their own, see saved, and
+// warns whether it starts with check's warning.
 type outcome struct {
 	text  string
+	box   string
+	warns bool
 	isErr bool
 	ask   string
 }
@@ -451,9 +465,9 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 		return s.keepOrAsk(plan, u, how)
 	}
 
-	text, isErr := s.save(ctx, dir, plan)
-	if isErr {
-		return failed(text)
+	out := s.save(ctx, dir, plan)
+	if out.isErr {
+		return out
 	}
 
 	// One asked before is of a plan no longer in the file.
@@ -461,11 +475,13 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 	s.question = nil
 	s.mu.Unlock()
 
-	return outcome{text: text, isErr: false, ask: ""}
+	return out
 }
 
 // failed is the outcome of an import that failed, as text says.
-func failed(text string) outcome { return outcome{text: text, isErr: true, ask: ""} }
+func failed(text string) outcome {
+	return outcome{text: text, box: "", warns: false, isErr: true, ask: ""}
+}
 
 // routesDir is SkyDemon's Routes folder, or, without it, what an import
 // tells: "" for none.
@@ -496,32 +512,35 @@ func (s *Import) routesDir() (string, string) {
 // one closest to SimBrief's, SimBrief's fuel and payload, see
 // simbrief.Loads, and its alternate, and returns what to tell: the plan
 // and the file, the SID and STAR left out, the cruise profile, the fuel
-// and payload, and the alternate; or why it saved nothing, with true. The
+// and payload, and the alternate; or why it saved nothing. The
 // pilot's changes it replaces are kept first, see keepChanges, which it
 // tells too: right before, not before the cruise profile is looked for,
 // as the pilot may save the route meanwhile.
-func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) (string, bool) {
+func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) outcome {
 	p := s.prepare(ctx, dir, plan)
 
 	kept, err := s.keepChanges(dir)
 	if err != nil {
-		return s.keptFailedText(err, dir), true
+		return failed(s.keptFailedText(err, dir))
 	}
 
-	text, isErr := s.write(dir, plan, p)
-	if !isErr && kept != "" {
-		text += fmt.Sprintf(keptCopyText, kept)
+	out := s.write(dir, plan, p)
+	if !out.isErr && kept != "" {
+		text := fmt.Sprintf(keptCopyText, kept)
+		out.text += text
+		out.box += "\n" + strings.TrimSpace(text)
 	}
 
-	return text, isErr
+	return out
 }
 
 // prepared is what save writes a plan with, see prepare: the aircraft in
-// SkyDemon, nil for none, the notes, and the aircraft as the log names
-// it.
+// SkyDemon, nil for none, the notes, each with a space before it or "",
+// and the aircraft as the log names it.
 type prepared struct {
-	ref             *flightplan.Aircraft
-	notes, aircraft string
+	ref      *flightplan.Aircraft
+	notes    []string
+	aircraft string
 }
 
 // prepare is what save writes plan into dir with, the cruise profile
@@ -538,19 +557,19 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 	var ref *flightplan.Aircraft
 
 	unread := err != nil
-	notes := noAircraftText
+	notes := []string{noAircraftText}
 	aircraft := "no aircraft of its registration in " + aircraftDir + noneOfType(plan, unread)
 
 	if found {
 		a := &matched.Aircraft
 
-		ref, notes = a, matchText(plan, &matched, unread)
+		ref, notes = a, []string{matchText(plan, &matched, unread)}
 		if cruise := simbrief.PickCruise(plan, a, s.newestCruise(ctx, dir, a)); cruise != "" {
-			notes += " " + cruise
+			notes = append(notes, " "+cruise)
 		}
 
 		loads, text := simbrief.Loads(plan, a)
-		notes += text
+		notes = append(notes, text)
 
 		if note := simbrief.PlannedFuelNote(loads); note != "" {
 			s.log.Printf("simbrief: the route's weight and balance: %s", note)
@@ -564,10 +583,10 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		aircraft += matchedLog(plan, &matched, unread)
 	}
 
-	notes += alternateText(plan, found) + s.alternateLoads(plan, ref)
+	notes = append(notes, alternateText(plan, found), s.alternateLoads(plan, ref))
 
 	if proc := plan.Procedures.String(); proc != "" {
-		notes = " " + proc + "." + notes
+		notes = slices.Insert(notes, 0, " "+proc+".")
 	}
 
 	return prepared{ref: ref, notes: notes, aircraft: aircraft}
@@ -669,7 +688,7 @@ func noneOfType(plan *simbrief.Plan, unread bool) string {
 }
 
 // write writes plan into dir as p says, see save.
-func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) (string, bool) {
+func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) outcome {
 	name, notes := simbrief.FileName, p.notes
 	err := s.saveFile(dir, plan, p.ref, RecordFile(s.appDir), s.log)
 
@@ -680,19 +699,19 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) (string, boo
 		s.log.Printf("simbrief: %s: %v", name, err)
 
 		if plan.Alternate != nil {
-			notes += unrecordedText
+			notes = append(notes, unrecordedText)
 		}
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 
-		return s.saveFailedText(err, dir), true
+		return failed(s.saveFailedText(err, dir))
 	}
 
 	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s",
 		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, p.aircraft,
-		filepath.Join(dir, name), notes)
+		filepath.Join(dir, name), strings.Join(notes, ""))
 
-	return s.savedText(plan, name, notes), false
+	return s.saved(plan, name, notes)
 }
 
 // saveFailedText is what to tell of err, why plan couldn't be written

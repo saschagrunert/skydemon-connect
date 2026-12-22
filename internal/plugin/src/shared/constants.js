@@ -301,9 +301,10 @@
   const BARO_PRESELECT_VAR = "L:XMLVAR_Baro1_SavedPressure";
   const STD_HPA = 1013.25;
   const BARO_WAIT_MS = 500;
-  // The MFD shows the cockpit set-up's summary in a line of 75 characters
-  // at most, after "SkyDemonConnect: ".
-  const SETUP_SUMMARY_MAX = 58;
+  // The MFD shows the cockpit set-up's summary, and the arrival presets',
+  // in 75 characters at most, after "SkyDemonConnect: ", which fits two
+  // lines of its box.
+  const SETUP_SUMMARY_MAX = 75;
   // How the route plugin's cockpit set-up starts what it did once it set
   // again what the route, saved again or another from the same start,
   // changed, and the line of its arrival presets: SkyDemonConnect's log

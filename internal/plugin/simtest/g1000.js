@@ -335,7 +335,7 @@ function messageElement(world, mfd) {
       }
     },
   });
-  const element = { style };
+  const element = { style, appendChild: () => {} };
   Object.defineProperty(element, "textContent", {
     get: () => state.text,
     set: (value) => {

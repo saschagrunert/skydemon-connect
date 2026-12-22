@@ -100,22 +100,40 @@ func FetchFailedText(err error) string {
 	return "Couldn't get your latest plan from SimBrief: " + prose.FullStop(err)
 }
 
-// savedText is what to tell of plan saved as the file name, with notes:
-// a warning first, see check, which the log has too, then savedText,
-// the notes and, while served, servedText.
-func (s *Import) savedText(plan *simbrief.Plan, name, notes string) string {
-	text := fmt.Sprintf(savedText, s.planText(plan), name) + notes
+// saved is what to tell of plan saved as the file name, with notes: a
+// warning first, see check, which the log has too, then savedText, the
+// notes and, while served, servedText. In the tray's box they are apart:
+// the warning, then what was saved, which servedText is of, then a line
+// for each note.
+func (s *Import) saved(plan *simbrief.Plan, name string, notes []string) outcome {
+	text := fmt.Sprintf(savedText, s.planText(plan), name)
+	box := text
+
+	text += strings.Join(notes, "")
 	if s.served {
 		text += servedText
+		box += servedText
 	}
 
-	if check := s.check(plan); check != "" {
+	lines := []string{box, ""}
+
+	for _, note := range notes {
+		if note != "" {
+			lines = append(lines, strings.TrimSpace(note))
+		}
+	}
+
+	box = strings.Join(lines, "\n")
+
+	check := s.check(plan)
+	if check != "" {
 		s.log.Printf("simbrief: %s", check)
 
 		text = check + " " + text
+		box = check + "\n\n" + box
 	}
 
-	return text
+	return outcome{text: text, box: box, warns: check != "", isErr: false, ask: ""}
 }
 
 // orDash is s, "-" for "".

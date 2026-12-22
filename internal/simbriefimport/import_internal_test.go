@@ -955,10 +955,11 @@ func TestSimBriefImportNoRecordPath(t *testing.T) {
 			kept = fmt.Sprintf(keptCopyText, want)
 		}
 
-		text, failed := s.save(t.Context(), dir, plan)
-		if failed || !strings.HasSuffix(text, kept) ||
-			strings.Contains(text, "is kept as") != (want != "") {
-			t.Fatalf("%q, want kept as %q", text, want)
+		out := s.save(t.Context(), dir, plan)
+		if out.isErr || !strings.HasSuffix(out.text, kept) ||
+			!strings.HasSuffix(out.box, strings.TrimSpace(kept)) ||
+			strings.Contains(out.text, "is kept as") != (want != "") {
+			t.Fatalf("%+v, want kept as %q", out, want)
 		}
 	}
 
@@ -1093,6 +1094,8 @@ type trayImport struct {
 	routes, file string
 	balloons     []*balloon.Balloon
 	boxed, asked []string
+	// warned are the boxes with a warning.
+	warned []string
 	// replace is each answer, and answered whether the pilot gave it.
 	replace, answered bool
 	// later, unless 0, is how much later than the question it is
@@ -1130,6 +1133,7 @@ func newTrayImport(t *testing.T) (*trayImport, *testutil.Buffer) {
 func (imp *trayImport) run() {
 	imp.s.ForTray(
 		func(text string, isErr bool) { imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr)) },
+		func(text string) { imp.warned = append(imp.warned, text) },
 		func(text string, answer func(bool, bool)) {
 			imp.asked = append(imp.asked, text)
 
@@ -1233,7 +1237,7 @@ func TestSimBriefImportForTrayAsks(t *testing.T) {
 	b, err = os.ReadFile(imp.file)
 	if len(imp.asked) != 3 || len(imp.boxed) != 1 || !strings.HasPrefix(imp.boxed[0],
 		"Saved SimBrief's plan EDDK-EDLN") || !strings.HasSuffix(imp.boxed[0],
-		" Your changed route is kept as SimBrief (your changes).flightplan.false") ||
+		"\nYour changed route is kept as SimBrief (your changes).flightplan.false") ||
 		err != nil || bytes.Equal(b, edited) ||
 		testutil.ReadFile(t, imp.routes, simbrief.KeptName) != string(edited) ||
 		!strings.Contains(out.String(),
@@ -1266,7 +1270,7 @@ func TestSimBriefImportAnswerNoLongerOpen(t *testing.T) {
 
 		imp.s.ForTray(func(text string, isErr bool) {
 			imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr))
-		}, func(_ string, a func(bool, bool)) { answer = a })
+		}, nil, func(_ string, a func(bool, bool)) { answer = a })
 		imp.s.work.Wait()
 
 		if answer == nil {
@@ -1356,7 +1360,7 @@ func TestSimBriefImportAnswerWhileImporting(t *testing.T) {
 
 	imp.s.ForTray(func(text string, isErr bool) {
 		imp.boxed = append(imp.boxed, fmt.Sprint(text, isErr))
-	}, func(_ string, a func(bool, bool)) { answer = a })
+	}, nil, func(_ string, a func(bool, bool)) { answer = a })
 	imp.s.work.Wait()
 
 	if answer == nil {
@@ -1417,32 +1421,41 @@ func TestSimBriefImportAnswerWhileImporting(t *testing.T) {
 }
 
 // What doesn't fit a balloon whole, or warns that the plan may not be
-// the one wanted, is a box, without an offer to open the folder; an
-// error is a box too.
+// the one wanted, is a box, without an offer to open the folder: what was
+// saved below the warning, then a line for each note; an error is a box
+// too.
 func TestSimBriefImportForTrayBoxed(t *testing.T) {
 	t.Parallel()
 
 	imp, _ := newTrayImport(t)
 
-	for _, long := range []bool{true, false} {
-		*imp.plan = *planMade("8", time.Now().Add(-13*time.Hour))
-		imp.plan.Procedures = simbrief.Procedures{}
-		imp.s.served = long
+	const (
+		saved = "Saved SimBrief's plan EDDK-EDLN, made %s, as SimBrief.flightplan in " +
+			"SkyDemon's Routes folder: open it in SkyDemon."
+		noAircraft = "No aircraft of its registration in SkyDemon: pick the aircraft in SkyDemon."
+	)
 
-		if long {
-			*imp.plan = *planMade("9", time.Now())
-		}
+	*imp.plan = *planMade("9", time.Now())
+	imp.s.served = true
+	imp.run()
 
-		imp.boxed = nil
-		imp.run()
+	want := fmt.Sprintf(saved, "just now") + " It is now the route the avionics and the EFB " +
+		"app get.\n\nSID NVO1A (runway 14L).\n" + noAircraft
+	if b := imp.balloon(); b != nil || !slices.Equal(imp.boxed, []string{want + "false"}) ||
+		imp.warned != nil {
+		t.Errorf("long: %+v, boxed %q, warned %q", b, imp.boxed, imp.warned)
+	}
 
-		if b := imp.balloon(); b != nil || len(imp.boxed) != 1 ||
-			!strings.HasPrefix(imp.boxed[0], "Saved SimBrief's plan EDDK-EDLN") &&
-				!strings.HasPrefix(imp.boxed[0], checkText) ||
-			!strings.HasSuffix(imp.boxed[0], "false") ||
-			strings.Contains(imp.boxed[0], "…") {
-			t.Errorf("long %v: %+v, boxed %q", long, b, imp.boxed)
-		}
+	*imp.plan = *planMade("8", time.Now().Add(-13*time.Hour))
+	imp.plan.Procedures = simbrief.Procedures{}
+	imp.s.served, imp.boxed = false, nil
+	imp.run()
+
+	want = checkText + "it is more than 12 hours old.\n\n" +
+		fmt.Sprintf(saved, "13 hours ago") + "\n\n" + noAircraft
+	if b := imp.balloon(); b != nil || imp.boxed != nil ||
+		!slices.Equal(imp.warned, []string{want}) {
+		t.Errorf("old: %+v, boxed %q, warned %q", b, imp.boxed, imp.warned)
 	}
 
 	err := os.Remove(filepath.Join(imp.s.appDir, UserFile))

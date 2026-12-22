@@ -123,11 +123,11 @@ function targetIn(html, attribute, value) {
 
 /**
  * The page of app, the EFB app installed, rendered: { said, shown, amber,
- * busy, tap, tapIn }.
+ * banded, busy, tap, tapIn }.
  * said is the text of its element of name, one of the view's refs, its lines
  * with " | " between, "" while it is hidden or has none; shown whether
- * it isn't hidden itself; amber whether it warns, and busy whether its dot
- * is blue; tap taps it, and tapIn what it has with that value of an
+ * it isn't hidden itself; amber whether it warns, banded whether over its
+ * whole width, and busy whether its dot is blue; tap taps it, and tapIn what it has with that value of an
  * attribute, e.g. a button, the click going on to the page around it.
  */
 function efbView(app) {
@@ -153,6 +153,7 @@ function efbView(app) {
         /sdc-(?:warn|mark warn)"/.test(el.innerHTML)
       );
     },
+    banded: (name) => element(name).instance.classes.has("sdc-bad"),
     busy: (name) => /sdc-mark busy"/.test(element(name).instance.innerHTML),
     tap: (name) => element(name).instance.listeners.click(),
     tapIn: (name, attribute, value) => {

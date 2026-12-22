@@ -249,6 +249,16 @@
   const MIN_LIVE_KT = 30;
   // How quickly the fuel flow shown follows the engines': per second.
   const FLOW_SMOOTHING = 0.1;
+  // Too little fuel at the destination: less than for RESERVE_MIN minutes
+  // on top of the unusable fuel, see lowFuel. Told once it was so for
+  // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle
+  // and which a climb of CLIMB_FPM or more counts back, until there is
+  // enough for LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings
+  // with the wind: see Tracker.lookAtFuel.
+  const RESERVE_MIN = 30;
+  const CLIMB_FPM = 150;
+  const LOW_FUEL_S = 60;
+  const LOW_FUEL_CLEAR_MIN = 2;
   // A point counts as passed this close; after an early turn, once the
   // aircraft came within NEAR_NM of it and has since moved AWAY_NM on
   // along the next leg, within TRACK_DEG of its track, from where it came

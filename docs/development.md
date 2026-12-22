@@ -274,7 +274,7 @@ the docs by its relative path, with an `alt` text that says what it shows
 and a `width` of half its pixels or less. The release zip ships no images:
 its pages show the `alt` texts, GitHub the images. Both targets also fail
 where a live value of the page **Flight** no longer fits its line, in any
-unit, from 530 to 1280 px.
+unit, or one of a few pages its window, from 530 to 1280 px.
 `make screenshots-check` renders them and fails, listing them, unless each
 is the committed one, pixel for pixel, a channel's 2 of 255 aside, and
 writes each that differs, optimised, into `build/screenshots`, with

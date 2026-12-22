@@ -141,6 +141,7 @@ class Sim {
       "GROUND VELOCITY": 0,
       "PLANE ALT ABOVE GROUND": 0,
       "PLANE ALTITUDE": 500,
+      "VERTICAL SPEED": 0,
       "PLANE LATITUDE": at.lat,
       "PLANE LONGITUDE": at.lon,
       "GPS GROUND TRUE TRACK": 0,
@@ -284,9 +285,13 @@ class Sim {
       const left = this.climb.toFt - agl;
       v["PLANE ALT ABOVE GROUND"] =
         Math.abs(left) <= by ? this.climb.toFt : agl + Math.sign(left) * by;
+      v["VERTICAL SPEED"] =
+        ((v["PLANE ALT ABOVE GROUND"] - agl) * 60000) / STEP_MS;
       v["PLANE ALTITUDE"] = 500 + v["PLANE ALT ABOVE GROUND"];
       v["INDICATED ALTITUDE"] = v["PLANE ALTITUDE"];
       v["AIRSPEED TRUE"] = gs;
+    } else {
+      v["VERTICAL SPEED"] = 0;
     }
     const burnt = (v["ENG FUEL FLOW GPH:1"] * hours) / TANKS.length;
     for (const tank of TANKS) {

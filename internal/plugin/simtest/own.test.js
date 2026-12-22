@@ -225,7 +225,11 @@ for (const avionics of ["G1000", null]) {
         await pilot.stand(60);
         assert.match(page.said("setupValues"), /COM1 \| 122\.500/);
         assert.equal(cockpit.read(CODE), 1200);
-        assert.ok(page.said("landedCard").startsWith(landed.split(" | T")[0]));
+        assert.ok(
+          page
+            .said("landedCard")
+            .startsWith(landed.split(" | Engine start")[0]),
+        );
         assert.match(page.said("landedCard"), /Fuel used/);
       }),
   );

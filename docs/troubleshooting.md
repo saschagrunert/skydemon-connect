@@ -192,11 +192,11 @@ With the EFB app's words in brackets, where they differ.
 
   Split the route in SkyDemon.
 
-- `Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, NAV`, with
+- `Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM DEL/ATIS, NAV SGB/KBO`, with
   `FUEL/PAYLOAD`, short `LOAD`, for the fuel and payload, `PAYLOAD`
   where it leaves the fuel out (EFB:
-  `Cockpit set 14:32Z`, with its values below;
-  a route plugin's `The G1000: Cockpit set 14:32Z: …`)
+  `Cockpit set 14:32Z`, with its values below, and
+  `Route loaded, cockpit set 14:32Z`; a route plugin's `The G1000: Cockpit set 14:32Z: …`)
 
   Change what you want; the EFB app lists what was set and why not
   the rest. [Why](rules.md#what-the-cockpit-set-up-sets)
@@ -207,7 +207,8 @@ With the EFB app's words in brackets, where they differ.
   `Cockpit set-up 14:32Z`)
 
   The aircraft didn't take those, also when set again: set them
-  yourself. The EFB app's page **Cockpit** says why, e.g.
+  yourself. From the takeoff on only the line's dot is amber. The EFB
+  app's page **Cockpit** says why, e.g.
   `COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own`,
   `…, not set again: the avionics' power is off or just came`.
   [Why](rules.md#when-the-cockpit-is-set-up)
@@ -282,7 +283,10 @@ With the EFB app's words in brackets, where they differ.
   Wait, e.g. for OneDrive. [Why](rules.md#which-route-counts)
 
 - `SkyDemon routes are off: tick them in Settings and restart`,
-  `SkyDemon routes are off: it was started with -no-route`
+  `SkyDemon routes are off: it was started with -no-route` (EFB:
+  `SkyDemon routes are off: tick them in SkyDemonConnect's Settings, then restart it`,
+  `SkyDemon routes are off: SkyDemonConnect was started with -no-route`,
+  `Off while SkyDemon routes are off`)
 
   Tick **SkyDemon routes** in **Settings…**, or start without
   `-no-route`. [Why](rules.md#loading-and-sending)
@@ -350,7 +354,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `The QNH and the COM radios`, `Will be loaded with the cockpit set-up`,
   `Not set yet`
 
-  Nothing to do: the page then says `Route loaded, cockpit set`,
+  Nothing to do: the page then says `Route loaded, cockpit set 14:32Z`,
   `Loaded with the cockpit set-up`.
 
 - `On already? Then this aircraft doesn't tell the app that it has power, so the app can't set the cockpit: set it by hand`
@@ -519,6 +523,12 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 - `The aircraft now weighs 1,121 of 1,200 kg`
 
   In red, take some fuel or payload out. [Why](rules.md#fuel-and-payload)
+
+- `Less than 30 min of usable fuel left there`, `No usable fuel left there`
+
+  At this fuel flow and ground speed you reach the destination with too
+  little: land on the way for fuel, or burn less.
+  [Why](rules.md#the-pilot-log)
 
 - `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`,
   `… payload 160 kg, SkyDemon plans 240 kg`
@@ -751,6 +761,12 @@ The EFB app shows most of them too.
   Restart MSFS if the avionics or the EFB app don't take the routes. If
   it comes back, something holds the plugin's files, e.g. a virus
   scanner: see **Open log**. [Why](rules.md#loading-and-sending)
+
+- `Restart MSFS once, for the route plugin and the EFB app. In SkyDemon: …`
+
+  The welcome while MSFS runs: restart it, then connect SkyDemon so once.
+  `To have MSFS start SkyDemonConnect, click here and tick Start with MSFS.`
+  is up to you. [Why](rules.md#loading-and-sending)
 
 - `In SkyDemon: Go Flying → Connect to X-Plane. …`, with
   `MSFS can start SkyDemonConnect: click here for Settings… (or the tray menu, ^ if hidden) and tick Start with MSFS.`

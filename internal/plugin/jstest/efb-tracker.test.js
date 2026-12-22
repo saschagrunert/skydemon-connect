@@ -97,7 +97,7 @@ test("positionKnown: on the globe, not at 0°/0°, as position.NullIsland", () =
 
 /**
  * A Tracker, read from state, which ticks change: zulu, sim, gs, ground,
- * runway, running, agl, lat and lon, lat moving on its own in the air.
+ * runway, running, agl, fpm, lat and lon, lat moving on its own in the air.
  * scope is the script's, see app, one of its own unless given.
  */
 function tracker(state, scope) {
@@ -121,13 +121,13 @@ function tracker(state, scope) {
       case "ENG COMBUSTION:1":
         return state.running ? 1 : 0;
       case "ENG FUEL FLOW GPH:1":
-        return state.running ? 8 : 0;
+        return state.running ? state.flow || 8 : 0;
       case "PLANE ALT ABOVE GROUND":
         return state.agl || 0;
       case "BRAKE PARKING POSITION":
         return state.brake ? 1 : 0;
       case "FUEL TOTAL QUANTITY":
-        return 40;
+        return state.fuel === undefined ? 40 : state.fuel;
       case "FUEL WEIGHT PER GALLON":
         return 6;
       case "PLANE LATITUDE":
@@ -135,6 +135,8 @@ function tracker(state, scope) {
       case "PLANE LONGITUDE":
         // Somewhere, not at 0°/0°, which the sim has for no position.
         return state.lon === undefined ? 8 : state.lon;
+      case "VERTICAL SPEED":
+        return state.fpm || 0;
       case "GPS GROUND TRUE TRACK":
         return state.track === undefined ? NaN : state.track;
       default:
@@ -1933,4 +1935,143 @@ test("blockTimes: in the air for a moment as the flight starts, standing, is no 
   a.tick({});
   a.tick({});
   assert.equal(a.tick({ ground: true, agl: 0, gs: 50 }).times.landing, 1003);
+});
+
+test("Tracker: too little fuel at the destination is told once it was so for a minute, which a climb counts back, until there is clearly enough", () => {
+  // 1 gal unusable and 8 gal/h planned: amber below 5 gal, red from 1 gal
+  // down, each until 2 minutes, 0.27 gal, above.
+  const L = 3.785411784;
+  const plan = (id, more) =>
+    Object.assign(
+      {
+        id,
+        fuelUnit: "L",
+        fuelShown: "USG",
+        points: [
+          { lat: 0, lon: 8 },
+          { lat: 0, lon: 10 },
+        ],
+        profile: { fuelUnusable: L },
+        performance: { entries: [{ levelFt: 0, kt: 100, burn: 8 * L }] },
+      },
+      more,
+    );
+  const route = plan("r");
+  const WARN = "sdc-warn";
+  const LOW = "sdc-low";
+  const flight = () => {
+    const { tick } = tracker({ zulu: 1000, gs: 5, running: true });
+    let end = 40;
+    let fuel = 40;
+    // Flies s seconds with change, left gallons at the destination, r the
+    // route; returns what was told, each once, with the seconds it was.
+    return (s, change, left, r = route) => {
+      const told = [];
+      for (let i = 0; i < s; i++) {
+        const { live } = tick(Object.assign({ fuel }, change), r);
+        const at = live.at[1];
+        // What it burns on the way, by the tick before.
+        end = at && at.fuel !== null ? at.fuel : fuel;
+        fuel += left - end;
+        const last = told[told.length - 1];
+        if (last && last[0] === live.low) {
+          last[1]++;
+        } else {
+          told.push([live.low, 1]);
+        }
+      }
+      return told;
+    };
+  };
+  const climb = { ground: false, agl: 1000, gs: 80, fpm: 700 };
+  const level = { fpm: 0, gs: 100 };
+
+  let fly = flight();
+  assert.deepEqual(fly(120, { ground: true }, 0.5), [["", 120]]);
+  // Not in the climb, also a slow one, from level flight too.
+  assert.deepEqual(fly(300, climb, 0.5), [["", 300]]);
+  assert.deepEqual(fly(300, { fpm: 200 }, 3), [["", 300]]);
+  // Level it is enough.
+  assert.deepEqual(fly(300, level, 6), [["", 300]]);
+  assert.deepEqual(fly(300, { fpm: 200 }, 3), [["", 300]]);
+  // Level it isn't: a minute after the climb, as smoothed.
+  const [none, warned] = fly(200, level, 3);
+  assert.ok(none[1] > 59 && none[1] < 70, String(none));
+  assert.equal(warned[0], WARN);
+  // Kept in a gust, a descent and another climb, whose estimate is red.
+  assert.deepEqual(fly(10, { fpm: 800 }, 3), [[WARN, 10]]);
+  assert.deepEqual(fly(100, { fpm: -600 }, 3), [[WARN, 100]]);
+  assert.deepEqual(fly(300, { fpm: 700 }, 0.5), [[WARN, 300]]);
+  // Red after a minute, amber once usable fuel is left again.
+  fly(30, level, 3);
+  assert.deepEqual(fly(100, level, 0.9).map(String), [
+    WARN + ",60",
+    LOW + ",40",
+  ]);
+  assert.deepEqual(fly(100, level, 1.2), [[LOW, 100]]);
+  assert.deepEqual(
+    fly(100, level, 1.4).map((t) => t[0]),
+    [LOW, WARN],
+  );
+  // None on the ground, at once.
+  assert.deepEqual(fly(5, { ground: true, agl: 0 }, 0.5), [["", 5]]);
+
+  // Held by hand or in waves, level on average, it is told too, though
+  // the aircraft climbs again and again.
+  for (const [fpm, every] of [
+    [300, 40],
+    [250, 60],
+    [400, 60],
+    [500, 30],
+  ]) {
+    fly = flight();
+    fly(200, climb, 6);
+    fly(60, level, 6);
+    let after = 0;
+    let now = "";
+    for (; now === "" && after < 600; after++) {
+      const wave = fpm * Math.sin((2 * Math.PI * after) / every);
+      [[now]] = fly(1, { fpm: wave }, 0.5);
+    }
+    assert.equal(now, LOW);
+    assert.ok(after > 60 && after < 150, fpm + " ft/min: " + after + " s");
+  }
+  // Not in a climb in steps, level for 25 s each, while the flow and the
+  // speed settle.
+  fly = flight();
+  for (let step = 0; step < 20; step++) {
+    assert.deepEqual(fly(60, climb, 3), [["", 60]]);
+    assert.deepEqual(fly(25, { fpm: 0 }, 3), [["", 25]]);
+  }
+
+  // Around the limit it changes once at most: amber 0.2 gal below it,
+  // for longer than a minute, and gone with more than 5.27 gal alone.
+  fly = flight();
+  fly(200, climb, 6);
+  fly(60, level, 6);
+  const swing = (mid, by, seconds) => {
+    const told = [];
+    for (let s = 0; s < seconds; s++) {
+      const left = mid + by * Math.sin((2 * Math.PI * s) / 50);
+      const [[now]] = fly(1, {}, left);
+      if (told[told.length - 1] !== now) {
+        told.push(now);
+      }
+    }
+    return told;
+  };
+  assert.deepEqual(swing(5.05, 0.2, 600), [""]);
+  assert.deepEqual(swing(4.7, 0.2, 200), ["", WARN]);
+  assert.deepEqual(swing(5, 0.2, 600), [WARN]);
+  assert.deepEqual(swing(5.6, 0.2, 200), [WARN, ""]);
+
+  // Kept with the route saved again in flight, but gone with another
+  // there is enough for, and with one without a burn planned.
+  fly(100, level, 4);
+  assert.deepEqual(fly(10, level, 4, plan("again")), [[WARN, 10]]);
+  assert.equal(fly(10, level, 9, plan("nearer")).at(-1)[0], "");
+  fly(100, level, 4);
+  assert.deepEqual(fly(10, level, 4, plan("bare", { performance: null })), [
+    ["", 10],
+  ]);
 });

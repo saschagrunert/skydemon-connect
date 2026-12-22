@@ -26,7 +26,7 @@ const shown = new Set();
 /** The MFD's message element, as the plugin makes it. */
 function mfd() {
   let text = "";
-  const el = { style: {} };
+  const el = { style: {}, appendChild: () => {} };
   Object.defineProperty(el, "textContent", {
     get: () => text,
     set: (v) => {
@@ -1122,6 +1122,39 @@ test("message: hidden 12 s after the last one", () => {
   assert.equal(screen.style.display, "none");
   assert.equal(screen.textContent, "SkyDemonConnect: B loaded");
   assert.equal(clock.pending.size, 0);
+});
+
+test("message: in the middle of the page, up to two thirds of it wide", () => {
+  const body = { children: [], appendChild: (el) => body.children.push(el) };
+  const { message } = plugin(
+    {},
+    {},
+    {},
+    null,
+    Object.assign(timers(), {
+      document: {
+        getElementById: () => null,
+        createElement: () => {
+          const el = { style: {}, children: [] };
+          el.appendChild = (child) => el.children.push(child);
+          return el;
+        },
+        body,
+      },
+    }),
+  );
+  message("A loaded");
+  // A row over the whole width holds the box: placed at the middle by its
+  // own left edge, the box would get half of it, whatever its max-width.
+  const [row] = body.children;
+  const [box] = row.children;
+  assert.equal(box.id, "skydemon-connect-message");
+  assert.equal(box.textContent, "SkyDemonConnect: A loaded");
+  assert.match(row.style.cssText, /^position:absolute;left:0;right:0;top:7%;/);
+  assert.match(row.style.cssText, /display:flex;justify-content:center/);
+  assert.match(row.style.cssText, /pointer-events:none/);
+  assert.match(box.style.cssText, /max-width:66%/);
+  assert.doesNotMatch(box.style.cssText, /position|left|transform/);
 });
 
 test("message: each text stays 6 s, the texts after it wait their turn", () => {
@@ -7511,7 +7544,7 @@ test("cockpit set-up: held back while a load is retried for points not found yet
   hang.clear();
   await pollFor(g, NAV_ROUTE);
   assert.ok(g.all.some(([event]) => event === "K:NAV1_STBY_SET_HZ"));
-  assert.match(g.scope.screen.textContent, /, NAV, /);
+  assert.match(g.scope.screen.textContent, /, NAV INN\/LEG, /);
 
   // Still not found once retried: set up all the same, without them.
   const none = await withCockpit(
@@ -8907,7 +8940,7 @@ test("cockpit set-up: at the route's start, all at once, with one line on the MF
   );
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM DEL/ATIS, NAV INN/LEG, ADF DR, LOAD",
   );
   assert.deepEqual(setupLines(g), [
     "Autopilot altitude 4,500 ft: the route's first leg",
@@ -9000,7 +9033,7 @@ test("cockpit set-up: the NAV and ADF lines name the stations in full", async ()
   ]);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM DEL/ATIS, NAV INN/LEG, ADF DR, LOAD",
   );
 });
 
@@ -9059,7 +9092,7 @@ test("cockpit set-up: the NAV radios leapfrog the route's VORs, as many as there
         course(2, "093", "the first leg's"),
         "NAV not set: no VOR on the route",
       ],
-      "HDG/CRS 093, COM, ADF, LOAD",
+      "HDG/CRS 093, COM DEL/ATIS, ADF DR, FUEL/PAYLOAD",
     ],
     [
       ["INN", "DR"],
@@ -9074,7 +9107,7 @@ test("cockpit set-up: the NAV radios leapfrog the route's VORs, as many as there
         "NAV1 115.00 INN: the route's first VOR",
         "NAV1 standby and NAV2 not set: no second VOR on the route",
       ],
-      "HDG/CRS 093, COM, NAV, ADF, LOAD",
+      "HDG/CRS 093, COM DEL/ATIS, NAV INN, ADF DR, LOAD",
     ],
     [
       ["INN", "DR", "LEG"],
@@ -9093,7 +9126,7 @@ test("cockpit set-up: the NAV radios leapfrog the route's VORs, as many as there
         "NAV2 112.30 LEG: the route's second VOR",
         "NAV2 standby not set: no third VOR on the route",
       ],
-      "HDG/CRS 093, COM, NAV, ADF, LOAD",
+      "HDG/CRS 093, COM DEL/ATIS, NAV INN/LEG, ADF DR, LOAD",
     ],
     // WLD, the fourth, isn't tuned. SPR lies north of DR: NAV2's course
     // is the course in to it, on the leg to it; not on the MFD, which
@@ -9116,7 +9149,7 @@ test("cockpit set-up: the NAV radios leapfrog the route's VORs, as many as there
         "NAV2 116.60 SPR: the route's second VOR",
         "NAV2 standby 112.30 LEG: the route's third VOR",
       ],
-      "HDG/CRS1 093, COM, NAV, ADF, LOAD",
+      "HDG/CRS1 093, COM DEL/ATIS, NAV INN/SPR, ADF, LOAD",
     ],
     // SPR, the only VOR, after DR: NAV1's course its own, NAV2's the
     // first leg's, as the heading bug's, by its label beside CRS1's.
@@ -9133,7 +9166,7 @@ test("cockpit set-up: the NAV radios leapfrog the route's VORs, as many as there
         "NAV1 116.60 SPR: the route's first VOR",
         "NAV1 standby and NAV2 not set: no second VOR on the route",
       ],
-      "HDG/CRS2 093, COM, NAV, ADF, LOAD",
+      "HDG/CRS2 093, COM DEL/ATIS, NAV SPR, ADF DR, LOAD",
     ],
     // The first VOR not the first point: NAV1's course too the course in
     // to it, the heading bug the first leg's.
@@ -9154,7 +9187,7 @@ test("cockpit set-up: the NAV radios leapfrog the route's VORs, as many as there
         "NAV2 112.30 LEG: the route's second VOR",
         "NAV2 standby not set: no third VOR on the route",
       ],
-      "HDG 093, COM, NAV, ADF, LOAD",
+      "HDG 093, COM DEL/ATIS, NAV SPR/LEG, ADF DR, LOAD",
     ],
   ]) {
     const g = await withCockpit(
@@ -9279,39 +9312,38 @@ test("cockpit set-up: the MFD's line fits, shortened from the last part", () => 
   const radios = [
     ["ALT", "5500"],
     ["HDG/CRS", "075"],
+    ["QNH", "1013"],
     ["COM", "DEL/ATIS"],
     ["NAV", "INN/LEG"],
+    ["ADF", "DR"],
   ];
   assert.equal(
     setupSummary(radios, []),
-    "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, NAV",
+    "Cockpit set: ALT 5500, HDG/CRS 075, QNH 1013, COM DEL/ATIS, NAV, ADF",
   );
   assert.equal(
     setupSummary(radios.concat([["FUEL/PAYLOAD", ""]]), []),
-    "Cockpit set: ALT 5500, HDG/CRS 075, COM, NAV, LOAD",
+    "Cockpit set: ALT 5500, HDG/CRS 075, QNH 1013, COM DEL/ATIS, NAV, ADF, LOAD",
   );
   // The transponder is named only where all the others fit in full.
   const coded = (parts, code) => parts.concat([["XPDR", code]]);
   assert.equal(
-    setupSummary(coded(radios.slice(0, 2), "7000"), []),
-    "Cockpit set: ALT 5500, HDG/CRS 075, XPDR 7000",
+    setupSummary(coded(radios.slice(0, 4), "7000"), []),
+    "Cockpit set: ALT 5500, HDG/CRS 075, QNH 1013, COM DEL/ATIS, XPDR 7000",
   );
+  const vor = radios.slice(0, 4).concat([["NAV", "INN"]]);
   assert.equal(
-    setupSummary(coded(radios.slice(0, 3), "7000"), []),
-    "Cockpit set: ALT 5500, HDG/CRS 075, COM DEL/ATIS, XPDR",
+    setupSummary(coded(vor, "7000"), []),
+    "Cockpit set: ALT 5500, HDG/CRS 075, QNH 1013, COM DEL/ATIS, NAV INN, XPDR",
   );
-  const full = [["ALT", "5500"]].concat([
-    ["HDG/CRS", "075"],
-    ["COM", "GND/ATIS"],
-    ["NAV", "INN"],
-  ]);
+  const full = radios.slice(0, 5);
   for (const [parts, failed] of [
     [coded(full, "7000"), []],
     [full, ["XPDR"]],
     [coded(full, "7000").concat([["FUEL/PAYLOAD", ""]]), []],
   ]) {
     const line = setupSummary(parts, failed);
-    assert.ok(line.length <= 58);
+    assert.ok(line.length <= 75);
     assert.equal(
       line,
       setupSummary(
@@ -9341,33 +9373,36 @@ test("cockpit set-up: the MFD's line fits, shortened from the last part", () => 
     ["COM", "DEL/ATIS"],
   ];
   assert.equal(
-    setupSummary(parts, ["NAV1"]),
-    "Cockpit set: ALT FL125, HDG/CRS 075, COM; not taken: NAV1",
+    setupSummary(parts, ["NAV1", "NAV2", "ADF"]),
+    "Cockpit set: ALT FL125, HDG/CRS 075, COM; not taken: NAV1, NAV2, ADF",
   );
   assert.equal(
-    setupSummary(parts, ["NAV1", "ADF"]),
-    "Cockpit set: ALT FL125, HDG/CRS, COM; not taken: NAV1, ADF",
+    setupSummary(parts, ["COM1 STBY", "COM2 STBY", "NAV2"]),
+    "Cockpit set: ALT FL125, HDG/CRS, COM; not taken: COM1 STBY, COM2 STBY, NAV2",
   );
   const cut = setupSummary(
     [["ALT", "5500"]],
     ["HDG", "CRS1", "CRS2", "COM1", "COM1 STBY", "COM2", "NAV1", "NAV2", "ADF"],
   );
-  assert.equal(cut.length, 58);
+  assert.equal(cut.length, 75);
   assert.match(cut, /^Cockpit set: ALT; not taken: HDG, .*…$/);
   // Too long with a part, not without: all of them left out for "…".
   assert.equal(
-    setupSummary([["ALT", "5500"]], ["COM1 STBY", "COM2 STBY", "NAV1", "ADF"]),
-    "Cockpit set: …; not taken: COM1 STBY, COM2 STBY, NAV1, ADF",
+    setupSummary(
+      [["ALT", "5500"]],
+      ["HDG", "COM1 STBY", "COM2 STBY", "NAV1 STBY", "NAV2", "ADF"],
+    ),
+    "Cockpit set: …; not taken: HDG, COM1 STBY, COM2 STBY, NAV1 STBY, NAV2, ADF",
   );
   // Too long even without the parts: cut, as a last resort, with them
   // as short as they get.
   assert.equal(
     setupSummary(
       [["COM", "DEL/ATIS"]],
-      ["COM1 STBY", "COM2", "COM2 STBY"],
+      ["COM1 STBY", "COM2", "COM2 STBY", "NAV1 STBY", "NAV2 STBY"],
       true,
     ),
-    "Cockpit set again: COM; not taken: COM1 STBY, COM2, COM2 …",
+    "Cockpit set again: COM; not taken: COM1 STBY, COM2, COM2 STBY, NAV1 STBY, …",
   );
   // A full set-up whose ALT wasn't taken names it.
   assert.equal(
@@ -9380,39 +9415,41 @@ test("cockpit set-up: the MFD's line fits, shortened from the last part", () => 
         ["ADF", "DR"],
         ["FUEL/PAYLOAD", ""],
       ],
-      ["ALT"],
+      ["ALT", "COM2 STBY", "NAV2"],
     ),
-    "Cockpit set: HDG/CRS, QNH, COM, NAV, …; not taken: ALT",
+    "Cockpit set: HDG/CRS, QNH, COM, NAV, …; not taken: ALT, COM2 STBY, NAV2",
   );
 
-  // A set again shortens its parts the same, within the MFD's line with
-  // "SkyDemonConnect: " before it, not cut after them.
+  // A set again shortens its parts the same, not cut after them.
   const again = setupSummary(
     [
       ["ALT", "FL110"],
       ["HDG/CRS", "075"],
+      ["COM", "DEL/ATIS"],
       ["NAV", "INN/LEG"],
       ["ADF", "DR"],
     ],
     [],
     true,
   );
-  assert.equal(again, "Cockpit set again: ALT FL110, HDG/CRS 075, NAV, ADF");
-  assert.ok(("SkyDemonConnect: " + again).length <= 75);
+  assert.equal(
+    again,
+    "Cockpit set again: ALT FL110, HDG/CRS 075, COM DEL/ATIS, NAV INN/LEG, ADF",
+  );
   const notTaken = setupSummary(
     [
       ["ALT", "FL110"],
       ["HDG/CRS", "075"],
       ["NAV", "INN/LEG"],
     ],
-    ["COM1", "COM2", "ADF"],
+    ["COM1", "COM1 STBY", "COM2", "COM2 STBY", "ADF"],
     true,
   );
   // The parts left out from the last, "…" in their place, before what
   // wasn't taken is cut.
   assert.equal(
     notTaken,
-    "Cockpit set again: ALT, …; not taken: COM1, COM2, ADF",
+    "Cockpit set again: ALT, …; not taken: COM1, COM1 STBY, COM2, COM2 STBY, ADF",
   );
   assert.equal(
     setupSummary([], ["ALT"], true),
@@ -9439,7 +9476,7 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
     ["K:COM2_RADIO_SET_HZ", 121500000],
     ["K:COM_RADIO_SET_HZ", 121900000],
   ]);
-  assert.match(ground.scope.screen.textContent, /, COM, /);
+  assert.match(ground.scope.screen.textContent, /, COM GND\/GUARD, /);
   assert.ok(
     setupLines(ground).includes(
       "COM1 Ground 121.900: EDAA's, of the sim's airport data",
@@ -12106,7 +12143,7 @@ test("cockpit set-up: each value is set whatever the aircraft held since the fli
   assert.ok(!setupLines(g).some((l) => /yours kept/.test(l)));
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM DEL/ATIS, NAV INN/LEG, ADF DR, LOAD",
   );
 });
 
@@ -12361,7 +12398,7 @@ test("cockpit set-up: the fuel loaded and taken sets the G1000's fuel totalizer 
   // Folded into LOAD on the MFD.
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM DEL/ATIS, NAV INN/LEG, ADF DR, LOAD",
   );
   assert.ok(
     g.scope.logged.log.includes(
@@ -13284,7 +13321,7 @@ test("cockpit set-up: what the aircraft doesn't take is said as a warning, what 
   await settle();
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT, HDG/CRS, NAV, LOAD; not taken: COM1, ADF",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, NAV INN, LOAD; not taken: COM1, ADF",
   );
   assert.ok(
     setupLines(g).includes("COM1 Delivery 121.855 not taken by this aircraft"),
@@ -13410,7 +13447,7 @@ test("cockpit set-up: a radio that took nothing at first, as it booted, takes th
   await pollFor(g, NAV_ROUTE);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, LOAD; not taken: COM2",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG 093, FUEL/PAYLOAD; not taken: COM2",
   );
   assert.ok(
     setupLines(g).includes(
@@ -14025,7 +14062,7 @@ test("cockpit set-up: its fuel and payload off by their own switch, the rest is 
   assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], undefined);
   assert.equal(
     g.scope.screen.textContent,
-    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM DEL/ATIS, NAV, ADF",
+    "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM DEL/ATIS, NAV INN/LEG, ADF DR",
   );
   assert.ok(
     setupLines(g).includes(
@@ -14365,7 +14402,7 @@ function staleAirports(g, codeHangs) {
 
 // What the MFD says of a set-up of NAV_ROUTE that set the COM radios.
 const SET_COM =
-  "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM, NAV, ADF, LOAD";
+  "SkyDemonConnect: Cockpit set: ALT 4500, HDG/CRS 093, COM DEL/ATIS, NAV INN/LEG, ADF DR, LOAD";
 
 /** The COM radios' key events of g's, of their frequencies. */
 function comEvents(g) {
@@ -14970,7 +15007,7 @@ test("arrival presets: a frequency the COM radios hold already, active or standb
   await pollArriving(mfd, NAV_ROUTE);
   assert.equal(
     mfd.scope.screen.textContent,
-    "SkyDemonConnect: Arrival EDBB: STBY ATIS 126.405, TUNED APP, QNH 1012",
+    "SkyDemonConnect: Arrival EDBB: STBY ATIS 126.405, TUNED APP 120.855, QNH 1012",
   );
   // Both held already, with the QNH: said, and once a destination.
   const g = await arriving(7.7, null, {
@@ -16322,7 +16359,7 @@ test("arrival presets: not by the route plugin for a route whose load failed for
   assert.deepEqual(g.all, []);
 });
 
-test("every MFD text fits a line, with four-letter idents", () => {
+test("every MFD text fits its box, with four-letter idents", () => {
   // The routes' names in these tests as DEP-DEST, the counts as two
   // digits.
   const texts = [...shown].map((t) =>
@@ -16335,7 +16372,10 @@ test("every MFD text fits a line, with four-letter idents", () => {
   );
   assert.ok(texts.length >= 20, texts.join("\n"));
   for (const t of texts) {
-    assert.ok(t.length <= 75, t.length + ": " + t);
+    // The set-up's and the arrival presets' may be longer, see
+    // SETUP_SUMMARY_MAX.
+    const most = /: (?:Cockpit set|Arrival )/.test(t) ? 17 + 75 : 75;
+    assert.ok(t.length <= most, t.length + ": " + t);
   }
 });
 
