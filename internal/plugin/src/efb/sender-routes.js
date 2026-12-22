@@ -400,7 +400,13 @@
       this.resendId = null;
       this.setupHeld = null;
       this.setup.reset();
+      this.setupSteps.restart();
       this.setupDone = "";
+      this.pluginFor = null;
+      this.pluginEarlier = [];
+      this.setupLanding = 0;
+      this.setUpLoads = null;
+      this.setupWas = null;
       this.pluginState = "";
       this.arrivalSaid = "";
       this.setupsRunning = 0;
@@ -425,6 +431,7 @@
       this.taxiChecked = false;
       this.taxiOf = null;
       this.taxiLanding = 0;
+      this.loadTurn = 0;
       this.taxiStatus.set("");
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and
@@ -594,7 +601,9 @@
         const told = this.pluginRoute;
         // Its button loads it there, see sendNewest.
         this.canSend.set(!!route && told.state !== "tooMany");
-        const asking = route && this.asker.saying(this.toldByPlugin());
+        // Of a tap on Load: one on Set up the cockpit now says so in the
+        // cockpit's place, see PageState.
+        const asking = route && this.asking(DO_LOAD);
         const did =
           route &&
           pluginRouteText(
@@ -746,6 +755,25 @@
     }
 
     /**
+     * Why route, sent, sets up the cockpit once the aircraft is at its
+     * start, see armSentAtStart: "move", "turnaround" or "tap", "" where
+     * it doesn't.
+     * @param {ServerRoute} route
+     */
+    setsUpThere(route) {
+      if (this.sentId !== route.id) {
+        return "";
+      }
+      return this.movedSetUp
+        ? "move"
+        : this.turnSetUp
+          ? "turnaround"
+          : this.startSetUp === route.id
+            ? "tap"
+            : "";
+    }
+
+    /**
      * Sets up route, the newest, sent before the move, see movedSetUp,
      * or before a turnaround where it didn't count, see turnSetUp, or
      * with a tap away from its start, see startSetUp, once it counts at
@@ -755,19 +783,8 @@
      * @param {number} flight
      */
     armSentAtStart(route, flight) {
-      const kind = this.movedSetUp
-        ? "move"
-        : this.turnSetUp
-          ? "turnaround"
-          : this.startSetUp === route.id
-            ? "tap"
-            : "";
-      if (
-        !kind ||
-        !this.counts(route) ||
-        this.sentId !== route.id ||
-        !atStart(route)
-      ) {
+      const kind = this.setsUpThere(route);
+      if (!kind || !this.counts(route) || !atStart(route)) {
         return;
       }
       this.movedSetUp = false;
@@ -1013,11 +1030,16 @@
         const now = SimVar.GetSimVarValue("E:ZULU TIME", "seconds");
         const since =
           (now - this.setupDoneAt + SECONDS_PER_DAY) % SECONDS_PER_DAY;
+        const again = lines[0].startsWith(SET_AGAIN_HEAD);
+        const loads = (l) => l.startsWith(LOADED_LINE_START);
+        // Whether it loaded the fuel and payload since the last answer,
+        // also late, in the turnaround, see CockpitSetup.loadLate.
+        let loaded = lines.some(loads) && !was.some(loads);
         if (
           !this.setupDone ||
           (tapped && !was.includes(tapped)) ||
           (lines[0] !== was[0] &&
-            (lines[0].startsWith(SET_AGAIN_HEAD) ||
+            (again ||
               since >= READ_AGAIN_S ||
               lines
                 .slice(1, was.length)
@@ -1029,6 +1051,34 @@
                 )))
         ) {
           this.setupDoneAt = now;
+          this.setupLanding = this.setup.landing;
+          this.pluginFor = answer.route ? answer.route.id : null;
+          // One that has all of the lines before it but that of the fuel
+          // and payload, loaded since, see CockpitSetup.loadLate, is the
+          // same set again.
+          const goesOn =
+            was[0].startsWith(SET_AGAIN_HEAD) &&
+            was
+              .slice(1)
+              .every(
+                (l) =>
+                  lines.includes(l) ||
+                  l.startsWith("Fuel and payload not loaded: "),
+              );
+          if (!again) {
+            this.pluginEarlier = [];
+            this.setUpLoads = answer.route;
+            loaded = lines.some(loads);
+          } else if (!goesOn) {
+            this.pluginEarlier = this.pluginEarlier.concat(was.slice(1));
+          }
+        } else if (answer.route && this.countsForNewest(answer.route)) {
+          this.pluginFor = answer.route.id;
+        }
+        // In place of what the app put in.
+        if (loaded) {
+          this.setUpLoads = answer.route;
+          this.loader.putIn = null;
         }
         this.setupDone = answer.setupDone;
         // A set again loads none, and has no line of them.
@@ -1050,12 +1100,14 @@
           lines.slice(1),
           null,
           pluginSetupWarn(lines[0], lines.slice(1)),
+          this.pluginEarlier,
         );
         this.setupByPlugin = true;
       } else if (avionics) {
         // Still loading the routes, but without what it did: it started
         // over, e.g. in a flight of its own, and sets up anew.
         this.setupDone = "";
+        this.pluginEarlier = [];
         if (this.setupByPlugin) {
           this.showSetup("", [], null);
         }
@@ -1066,18 +1118,51 @@
     }
 
     /**
+     * Whether the set-up a route plugin told, of the route of pluginFor,
+     * counts for route, the newest, too, without having told of it: a
+     * route saved again, or another from the same start, loaded there
+     * before the aircraft has flown, changes nothing it set, see
+     * CockpitSetup.again, which tells where it does.
+     * @param {ServerRoute} route
+     */
+    countsForNewest(route) {
+      return (
+        this.pluginFor === null ||
+        (this.pluginRoute.state === "loaded" &&
+          this.setupFlew() === false &&
+          sameStart(route, this.setUpLoads) &&
+          this.setup.whyNot(route) === "")
+      );
+    }
+
+    /**
      * Shows what a cockpit set-up did: its summary and its lines, of the
      * app's own for the route of ID shownFor, null for none; warn: the
-     * aircraft didn't take some of it.
+     * aircraft didn't take some of it; earlier, of a set again, what was
+     * set before it, see setupEarlier; of, the ID of the route set up,
+     * where that is another, see setUpAlready.
      * @param {string} summary
      * @param {string[]} lines
      * @param {string | null} shownFor
      * @param {boolean} [warn]
+     * @param {string[]} [earlier]
+     * @param {string | null} [of]
      */
-    showSetup(summary, lines, shownFor, warn = false) {
+    showSetup(
+      summary,
+      lines,
+      shownFor,
+      warn = false,
+      earlier = [],
+      of = shownFor,
+    ) {
       this.setupShownFor = shownFor;
       this.setupByPlugin = false;
       this.setupWarn = warn;
+      this.setupEarlier = earlier;
+      if (summary !== "" && !summary.startsWith(ARRIVAL_HEAD)) {
+        this.setupWas = { summary, lines, warn, earlier, of };
+      }
       this.setupStatus.set(summary);
       if (JSON.stringify(lines) !== JSON.stringify(this.setupLines.get())) {
         this.setupLines.set(lines);

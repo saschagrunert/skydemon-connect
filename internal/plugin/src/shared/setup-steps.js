@@ -1679,6 +1679,25 @@
   }
 
   /**
+   * Why a cockpit set-up doesn't load route's fuel and payload as the
+   * aircraft stands now, "" where nothing keeps it from it, see loadsPlan.
+   * @param {ServerRoute} route
+   * @param {LoadsRecord | null} record
+   */
+  function loadsHeldUp(route, record) {
+    if ((route.loads || []).length === 0) {
+      return "none in the route";
+    }
+    if (!enginesOff()) {
+      return "the engines run";
+    }
+    if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
+      return "the parking brake is off";
+    }
+    return record && record.own ? ownWhy(record, route) : "";
+  }
+
+  /**
    * The route's fuel and payload as the EFB app's Load puts them, see
    * loadPlan, null where they aren't loaded, which skipped says: only
    * with the engines off and the parking brake set, in an aircraft with
@@ -1690,18 +1709,10 @@
    * @param {string[]} skipped
    */
   function loadsPlan(w, record, skipped) {
-    let why = "";
+    let why = loadsHeldUp(w.route, record);
     /** @type {ReturnType<typeof loadPlan> | null} */
     let plan = null;
-    if ((w.route.loads || []).length === 0) {
-      why = "none in the route";
-    } else if (!enginesOff()) {
-      why = "the engines run";
-    } else if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
-      why = "the parking brake is off";
-    } else if (record && record.own) {
-      why = ownWhy(record, w.route);
-    } else {
+    if (!why) {
       try {
         const all = loadPlan(w.route);
         // Fuel in assumed litres may be kg: the payload goes alone.
@@ -1922,9 +1933,8 @@
   function loadedLine(plan) {
     const read = loadedParts(plan);
     const line =
-      (read.ok
-        ? "Fuel and payload, SkyDemon's: "
-        : "Fuel and payload only partly loaded: ") + read.parts.join("; ");
+      (read.ok ? LOADED_LINE_START : "Fuel and payload only partly loaded: ") +
+      read.parts.join("; ");
     return { line, ok: read.ok, fuel: read.fuel };
   }
 

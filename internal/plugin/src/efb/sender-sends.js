@@ -347,32 +347,48 @@
 
     /**
      * Asks the route plugin of avionics, see PluginAsker.ask, and says so
-     * on the page.
+     * on the page: of a load where it says what happened to the route, of
+     * a set-up where it says what that did, see PageState.
      * @param {string} avionics
      * @param {string} what
      * @param {string} id
      * @param {string} text
      */
     askAvionics(avionics, what, id, text) {
-      const told = this.toldByPlugin();
-      const asked = this.asker.ask(avionics, what, id, text, told);
-      if (this.asker.saying(told)) {
-        this.status.set(this.asker.text);
+      const asked = this.asker.ask(
+        avionics,
+        what,
+        id,
+        text,
+        this.toldByPlugin(),
+      );
+      const loads = this.asking(DO_LOAD);
+      if (loads) {
+        this.status.set(loads);
       }
       this.refreshPage();
       return asked;
     }
 
     /**
+     * What the page says while the route plugin was asked with a tap to do
+     * what, DO_LOAD or DO_SETUP, see PluginAsker.saying, "" else.
+     * @param {string} what
+     */
+    asking(what) {
+      return this.asker.saying(what, this.toldByPlugin());
+    }
+
+    /**
      * What the route plugin tells, as the last answer had it, by which a
      * tap it took shows, see PluginAsker.saying.
+     * @returns {ToldByPlugin}
      */
     toldByPlugin() {
-      return JSON.stringify([
-        this.pluginRoute,
-        this.pluginState,
-        this.setupDone,
-      ]);
+      return {
+        [DO_LOAD]: JSON.stringify(this.pluginRoute),
+        [DO_SETUP]: JSON.stringify([this.pluginState, this.setupDone]),
+      };
     }
 
     /**
@@ -903,14 +919,33 @@
       };
       return trying
         .then((told) => {
-          if (!told || this.flight !== flight) {
+          if (this.flight !== flight) {
             return;
+          }
+          if (!told) {
+            this.setUpAlready();
+            return;
+          }
+          // A set again tells only what changed: what was set before it
+          // stays shown; one that loaded the fuel and payload late, all
+          // it told before.
+          const was = this.setupWas;
+          const earlier = !was
+            ? []
+            : told.late
+              ? was.earlier
+              : told.again
+                ? was.earlier.concat(was.lines)
+                : [];
+          this.setupLanding = this.setup.landing;
+          if (!told.again || told.late) {
+            this.setUpLoads = told.route;
           }
           // Its route's fuel and payload are those to load again from,
           // see resync: not of a set again, which loads none, so that
           // they still load again.
           // Nor of the airport alone, which has none.
-          if (!told.again && !airportOnly(told.route)) {
+          if ((!told.again || told.late) && !airportOnly(told.route)) {
             this.resyncFor = resyncKey(told.route);
             this.resyncWhy = "";
           }
@@ -931,6 +966,7 @@
               told.lines,
               told.route.id,
               told.failed.length > 0,
+              earlier,
             );
           }
           // Each read again that told something, in turn; a fault of the
@@ -938,9 +974,14 @@
           eachLater(
             told,
             (later) => {
+              // Of what is shown, also for a newer route, see setUpAlready.
+              const shown = this.setupWas;
               if (
                 this.flight === flight &&
-                this.setupShownFor === later.route.id
+                !this.setupByPlugin &&
+                this.setupStatus.get().startsWith("Cockpit ") &&
+                shown &&
+                shown.of === later.route.id
               ) {
                 this.showSetup(
                   setupText(
@@ -951,8 +992,10 @@
                     later.sim,
                   ),
                   later.lines,
-                  later.route.id,
+                  this.setupShownFor,
                   later.failed.length > 0,
+                  earlier,
+                  shown.of,
                 );
               }
             },
@@ -968,6 +1011,36 @@
           );
         })
         .then(done);
+    }
+
+    /**
+     * Shows what the app's own cockpit set-up did again, once the newest
+     * route took its place on the page, see update, but changed nothing
+     * the set-up set, see CockpitSetup.again, or is the one set up again:
+     * the cockpit is set for it.
+     */
+    setUpAlready() {
+      const was = this.setupWas;
+      const ran = this.setup.ranRoute;
+      const route = this.route;
+      if (
+        was &&
+        was.of !== null &&
+        ran &&
+        route &&
+        ran.id === route.id &&
+        this.setup.done &&
+        this.setupStatus.get() === ""
+      ) {
+        this.showSetup(
+          was.summary,
+          was.lines,
+          route.id,
+          was.warn,
+          was.earlier,
+          was.of,
+        );
+      }
     }
 
     /**
@@ -990,7 +1063,8 @@
           }
           this.arrivalSaid = told.line;
           this.notify(told.line, told.ok ? "info" : "warning");
-          if (this.setupStatus.get() === "") {
+          if (this.setUpSaid() === "") {
+            this.setupLanding = this.setup.landing;
             this.showSetup(told.line, [], routeId, !told.ok);
             return;
           }
@@ -1001,6 +1075,8 @@
             withArrival(this.setupLines.get(), told.line),
             this.setupShownFor,
             this.setupWarn || !told.ok,
+            this.setupEarlier,
+            this.setupWas ? this.setupWas.of : null,
           );
           this.setupByPlugin = byPlugin;
         })
@@ -1139,6 +1215,21 @@
     /** Turns the fuel and payload in the cockpit set-up on or off alike. */
     toggleLoads() {
       return this.loadsSwitch.toggle();
+    }
+
+    /**
+     * Drops what Load said, once a turnaround, see CockpitSetup.flown,
+     * where that was before the last takeoff: the next flight's fuel and
+     * payload are yet to be loaded.
+     */
+    dropLoadSaid() {
+      const turn = this.setup.turnedAt;
+      if (this.loadTurn !== turn) {
+        this.loadTurn = turn;
+        if (this.loader.saidLeg !== this.loader.legs()) {
+          this.sayLoad("");
+        }
+      }
     }
 
     /**

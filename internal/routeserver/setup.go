@@ -62,7 +62,9 @@ const maxNoteLines = 100
 
 // SetupStateParam is what the route plugin's cockpit set-up does while it
 // hasn't done it, as text, in its requests for the route, e.g. that it
-// waits for the avionics' power or why it didn't set up, see
+// waits for the avionics' power or why it didn't set up, and beside
+// SetupDoneParam what it has yet to do after it, e.g. that it waits to
+// start over with a tap, see CockpitSetup.pending in cockpit.js and
 // route.Route.CockpitSetupState, taken as SetupDoneParam is. The EFB
 // app's own goes as SetupDoneParam, for the log only: see logEFB.
 const SetupStateParam = "setupState"

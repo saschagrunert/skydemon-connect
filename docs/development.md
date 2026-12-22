@@ -250,7 +250,7 @@ The screenshots of the EFB app's page in `docs/images/efb`, which
 `internal/plugin/screenshots/render.js`: it loads the app's script of
 `internal/plugin/package` into Chromium, unchanged, with stand-ins for the
 EFB's globals (`harness.js`), sets up each state of `states.js`, e.g.
-`before` or `taxi`, of a made-up aircraft and route, and saves the page,
+`plan` or `taxi`, of a made-up aircraft and route, and saves the page,
 as high as it is, at each width the state names, 936 px, the tablet's app
 area in portrait, or 1280 px, a wide window, on the EFB's background, as
 `<state>-<width>.png`. A state runs what the app does where it can: the
@@ -270,7 +270,9 @@ whose pixels changed, or are new, optimised losslessly by the oxipng of
 state or width dropped leaves its images, to delete. Show a new image in
 the docs by its relative path, with an `alt` text that says what it shows
 and a `width` of half its pixels or less. The release zip ships no images:
-its pages show the `alt` texts, GitHub the images.
+its pages show the `alt` texts, GitHub the images. Both targets also fail
+where a live value of the page **Flight** no longer fits its line, in any
+unit, from 530 to 1280 px.
 `make screenshots-check` renders them and fails, listing them, unless each
 is the committed one, pixel for pixel, a channel's 2 of 255 aside, and
 writes each that differs, optimised, into `build/screenshots`, with
@@ -493,7 +495,8 @@ flight:
 
 Only `adapter.js` reads the scripts' own objects, in two groups: what
 the EFB app's page shows and what a tap on it does, which it takes where
-the page's view does, as the page isn't rendered; and what neither the
+the page's view does, or, where a scenario opens the app with
+`efb.open()`, from the page the view renders; and what neither the
 page nor the log shows, for the monitor: whether each script counts the
 newest route, for the third check, and the route plugin's block times.
 Should the scripts keep these otherwise one day, it alone follows, and a

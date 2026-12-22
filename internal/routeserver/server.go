@@ -348,10 +348,10 @@ type Server struct {
 	// which avionics, as G1000Header names them; failed is the route it
 	// said then it failed to load for good, "" for none, and done what
 	// its cockpit set-up did, see setupDone, "" for nothing yet, and
-	// state what it does, see SetupStateParam, "" while done says it;
-	// doneAt is when the set-up of done was logged as one, see
-	// logPluginDoneLocked; toldRoute is what it did with its route, see
-	// RouteStateParam.
+	// state what it does or has yet to do, see SetupStateParam, "" while
+	// done says all of it; doneAt is when the set-up of done was logged
+	// as one, see logPluginDoneLocked; toldRoute is what it did with its
+	// route, see RouteStateParam.
 	avionicsAt time.Time
 	avionics   string
 	failed     string

@@ -21,9 +21,13 @@ const {
   viewed,
   routeDetails,
 } = require("./efb-helpers.js");
-const { NAV_ROUTE, cockpitSender } = require("./efb-cockpit-helpers.js");
+const {
+  NAV_ROUTE,
+  NAV_FACILITIES,
+  cockpitSender,
+} = require("./efb-cockpit-helpers.js");
 
-test("routeHtml: the pilot log with planned, live and passed columns", () => {
+test("routeHtml: the pilot log as planned, and in flight with the times and fuel estimated", () => {
   const { routeHtml, legsOf } = app();
   const route = {
     id: "r",
@@ -34,6 +38,7 @@ test("routeHtml: the pilot log with planned, live and passed columns", () => {
       { lat: 0, lon: 1, levelFt: 5500, flightLevel: true },
       { lat: 0, lon: 2, levelFt: 4500 },
     ],
+    loads: [{ name: "Fuel", fuel: true, amount: 60 }],
     performance: {
       trueAirspeed: true,
       entries: [{ levelFt: 0, kt: 120, burn: 30 }],
@@ -47,34 +52,54 @@ test("routeHtml: the pilot log with planned, live and passed columns", () => {
     at: [null, null, { ete: 600, eta: 3600, fuel: 10 }],
     passed: [null, 3000, null],
   };
-  const html = routeHtml(d, live);
   const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
+  const word = (w) => ' <span class="sdc-tag">' + w + "</span>";
+  // Before the flight: after how long over each point, and the fuel left.
+  const before = routeHtml(d, null);
   for (const text of [
-    // The leg's altitude and TAS, its track and distance.
-    "<td>FL55" + sub("120") + "</td><td>090" + sub("60") + "</td>",
-    "<td>4,500" + sub("120") + "</td>",
-    // Passed: the ATA below the ETA's place; ahead: the time to go
-    // below the leg's, the ETA, and the fuel left below the leg's.
-    "<td>0:30</td><td>&nbsp;" + sub("00:50Z") + "</td><td>15.0</td>",
-    "<td>0:30" +
+    "<td></td><td></td><td></td><td></td><td>60.0</td></tr>",
+    "<td>FL55</td><td>090</td><td>60</td><td>+0:30</td><td>45.0</td></tr>",
+    "<td>4,500</td><td>090</td><td>60</td><td>+1:00</td><td>30.0</td></tr>",
+    '<tr class="sdc-total"><td colspan="6">' +
+      sdcList("Total 120 NM", "1:00", "30.0 L") +
+      "</td></tr>",
+  ]) {
+    assert.ok(before.includes(text), text + " in " + before);
+  }
+  assert.doesNotMatch(before, /sdc-passed|sdc-active/);
+  // In flight: the ATA of one passed; ahead the ETA, how long to go, and
+  // the fuel estimated above the planned.
+  const html = routeHtml(d, live);
+  for (const text of [
+    '<tr class="sdc-leg sdc-passed" data-point="1">',
+    "<td>60</td><td>00:50Z</td><td>45.0" + word("plan") + "</td></tr>",
+    '<tr class="sdc-leg sdc-active" data-point="2">',
+    "<td>60</td><td>01:00Z" +
       sub("0:10") +
-      "</td><td>01:00Z</td><td>15.0" +
-      sub("37.9 left") +
-      "</td>",
-    // The totals, named, each under its heading.
-    '<tr class="sdc-total"><td>Total</td><td></td><td>&nbsp;' +
-      sub("120") +
-      "</td><td>1:00</td><td></td><td>30.0</td>",
+      "</td><td>37.9" +
+      word("est") +
+      sub("30.0" + word("plan")) +
+      "</td></tr>",
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
   }
+  // Landed at the destination, which its last leg stays flown to: passed.
+  const landed = routeHtml(
+    d,
+    Object.assign({}, live, { at: [], passed: [0, 3000, 3700] }),
+  );
+  assert.match(landed, /<tr class="sdc-leg sdc-passed" data-point="2">/);
+  assert.match(
+    landed,
+    /<td>01:01Z<\/td><td>30\.0 <span class="sdc-tag">plan<\/span><\/td>/,
+  );
   // A live log of another route isn't shown on this one's legs.
   live.routeId = "other";
-  assert.ok(!routeHtml(d, live).includes("00:50Z"));
+  assert.equal(routeHtml(d, live), before);
 });
 
-test("routeMoreHtml: which route of its file's several, the aircraft and the rules", () => {
-  const { routeMoreHtml, legsOf } = app();
+test("aboutHtml and profileHtml: which route of its file's several, the aircraft and the rules, and the performance", () => {
+  const { aboutHtml, profileHtml, legsOf } = app();
   const route = {
     id: "r",
     name: "Test <A>",
@@ -86,19 +111,16 @@ test("routeMoreHtml: which route of its file's several, the aircraft and the rul
       { lat: 0, lon: 1 },
     ],
   };
-  const about = (r) =>
-    routeMoreHtml({ route: r, legs: legsOf(r, [null, null]) });
-  const line = (...parts) =>
-    '<div class="sdc-dim">' + sdcList(...parts) + "</div>";
+  const about = (r) => aboutHtml({ route: r, legs: legsOf(r, [null, null]) });
   assert.equal(
     about(Object.assign({ routeNumber: 2, routeCount: 3 }, route)),
-    line("Route 2 of 3", "DA40 D-EXXX", "VFR"),
+    sdcList("Route 2 of 3", "DA40 D-EXXX", "VFR"),
   );
   assert.equal(
     about(
       Object.assign({ routeNumber: 2, routeCount: 3, picked: true }, route),
     ),
-    line("Route 2 of 3, picked by you", "DA40 D-EXXX", "VFR"),
+    sdcList("Route 2 of 3, picked by you", "DA40 D-EXXX", "VFR"),
   );
   // One alone, or from an older SkyDemonConnect, says nothing of it.
   for (const r of [
@@ -106,22 +128,20 @@ test("routeMoreHtml: which route of its file's several, the aircraft and the rul
     route,
     Object.assign({ routeNumber: "2", routeCount: 3 }, route),
   ]) {
-    assert.equal(about(r), line("DA40 D-EXXX", "VFR"));
+    assert.equal(about(r), sdcList("DA40 D-EXXX", "VFR"));
   }
-  // The performance below, escaped.
+  // Escaped.
   const perf = Object.assign({}, route, {
     vfr: false,
     aircraft: { name: "<b>" },
     performance: { cruise: "<i>", climbFpm: 700, entries: [] },
   });
-  assert.equal(
-    about(perf),
-    line("&lt;b&gt;", "IFR") + '<div class="sdc-dim">Climb 700 fpm</div>',
-  );
+  assert.equal(about(perf), sdcList("&lt;b&gt;", "IFR"));
+  assert.equal(profileHtml(perf), '<div class="sdc-dim">Climb 700 fpm</div>');
 });
 
-test("routeSummaryHtml: the route in one line, its name, ends, level and fuel", () => {
-  const { routeSummaryHtml, legsOf } = app();
+test("planHtml: the route's name, its ends and their places, its distance, time and level", () => {
+  const { planHtml, legsOf } = app();
   const route = {
     id: "r",
     name: "Test <A>",
@@ -133,35 +153,95 @@ test("routeSummaryHtml: the route in one line, its name, ends, level and fuel", 
       { lat: 0, lon: 0.5 },
       { lat: 0, lon: 1 },
     ],
-    loads: [
-      { name: "Fuel", fuel: true, amount: 100 },
-      { name: "Aux", fuel: true, amount: 20.5 },
-      { name: "Pilot", fuel: false, amount: 80 },
-    ],
+    performance: {
+      trueAirspeed: true,
+      entries: [{ levelFt: 0, kt: 120, burn: 30 }],
+    },
   };
-  const line = (r) =>
-    routeSummaryHtml({
-      route: r,
-      legs: legsOf(r, [null, null, null], ["AD<1>", "VRP01", "AD02"]),
-    });
-  const name = '<span class="sdc-name">Test &lt;A&gt;</span>';
+  const page = (r, names) => {
+    const legs = legsOf(r, [null, null, null], ["AD<1>", "VRP01", "AD02"]);
+    if (names) {
+      legs.fromName = names[0];
+      legs.legs[legs.legs.length - 1].toName = names[1];
+    }
+    return planHtml({ route: r, legs });
+  };
+  const label = (...parts) =>
+    '<div class="sdc-label">' + sdcList(...parts) + "</div>";
+  const figure = (name, value) =>
+    '<div class="sdc-figure"><div class="sdc-label">' +
+    name +
+    '</div><div class="sdc-value">' +
+    value +
+    "</div></div>";
+  const name = '<div class="sdc-big">Test &lt;A&gt;</div>';
   assert.equal(
-    line(route),
-    sdcList(name, "AD&lt;1&gt; → AD02", "FL55", "fuel 120.5 L"),
+    page(route),
+    name +
+      label("AD&lt;1&gt; → AD02") +
+      '<div class="sdc-figures">' +
+      figure("Distance", "60 NM") +
+      figure("Time", "0:30") +
+      figure("Altitude", "FL55") +
+      "</div>",
   );
-  // Of feet, in kg, and without a level or fuel, those left out.
+  // Of feet; without a level or a performance, those left out.
+  assert.ok(
+    page(Object.assign({}, route, { flightLevel: false })).includes(
+      figure("Altitude", "5,500 ft"),
+    ),
+  );
   assert.equal(
-    line(Object.assign({}, route, { flightLevel: false, fuelUnit: "kg" })),
-    sdcList(name, "AD&lt;1&gt; → AD02", "5,500 ft", "fuel 120.5 kg"),
+    page(Object.assign({}, route, { levelFt: 0, performance: null })),
+    name +
+      label("AD&lt;1&gt; → AD02") +
+      '<div class="sdc-figures">' +
+      figure("Distance", "60 NM") +
+      "</div>",
   );
-  assert.equal(
-    line(Object.assign({}, route, { levelFt: 0, loads: null })),
-    sdcList(name, "AD&lt;1&gt; → AD02"),
+  // The places of both ends, escaped, or none.
+  assert.ok(
+    page(route, ["Ost <1>", "West"]).includes(
+      label("AD&lt;1&gt; → AD02", "Ost &lt;1&gt; to West"),
+    ),
   );
+  assert.doesNotMatch(page(route, ["Ost", ""]), /Ost/);
 });
 
-test("routeSummaryHtml: the ends left out where the name is no more", () => {
-  const { routeSummaryHtml, legsOf } = app();
+test("view: the Plan page credits the names of the route's ends alone", () => {
+  const { scope, sender, r } = viewed();
+  const credits = r.planCredits.instance;
+  const show = (...names) =>
+    sender.details.set(
+      routeDetails(
+        scope,
+        Object.assign({}, ROUTE, {
+          points: ROUTE.points.map((p, i) =>
+            Object.assign({}, p, { name: names[i], nameFrom: "geonames" }),
+          ),
+        }),
+      ),
+    );
+  assert.equal(credits.style.display, "none");
+  show("Ost", "", "West");
+  assert.match(
+    credits.innerHTML,
+    /^<div class="sdc-hint">Town names: &copy; GeoNames/,
+  );
+  assert.equal(credits.style.display, "");
+  show("", "Mitte", "");
+  assert.equal(credits.style.display, "none");
+});
+
+test("planHtml: the ends left out where the name is no more", () => {
+  const { planHtml, legsOf } = app();
+  // The page's name and, below it, the ends, without its figures.
+  const ends = (d) => {
+    const html = planHtml(d);
+    const at = html.indexOf('<div class="sdc-figures">');
+    return at < 0 ? html : html.slice(0, at);
+  };
+  const label = (text) => '<div class="sdc-label">' + sdcList(text) + "</div>";
   const line = (name, idents) => {
     const route = {
       id: "r",
@@ -169,7 +249,7 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
       levelFt: 4500,
       points: idents.map((_, i) => ({ lat: 0, lon: i / 2 })),
     };
-    return routeSummaryHtml({
+    return ends({
       route,
       legs: legsOf(
         route,
@@ -179,8 +259,8 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
     });
   };
   const nameHtml = (name) =>
-    '<span class="sdc-name">' + name.replace(">", "&gt;") + "</span>";
-  const named = (name) => sdcList(nameHtml(name), "4,500 ft");
+    '<div class="sdc-big">' + name.replace(">", "&gt;") + "</div>";
+  const named = nameHtml;
   const edkb = ["EDKB", "VRP01", "EDFE"];
   const round = ["EDKB", "VRP01", "EDKB"];
   for (const [name, idents] of [
@@ -233,22 +313,10 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
   ]) {
     assert.equal(
       line(name, idents),
-      sdcList(
-        nameHtml(name),
-        idents[0] + " → " + idents[idents.length - 1],
-        "4,500 ft",
-      ),
+      nameHtml(name) + label(idents[0] + " → " + idents[idents.length - 1]),
       name,
     );
   }
-  // Nothing else: the name alone.
-  assert.equal(
-    routeSummaryHtml({
-      route: { id: "r", name: "EDKB-EDFE", points: [] },
-      legs: { from: "EDKB", legs: [{ to: "EDFE" }] },
-    }),
-    sdcList('<span class="sdc-name">EDKB-EDFE</span>'),
-  );
   // A point by its position, and one not an ident, aren't named.
   const route = {
     id: "r",
@@ -259,26 +327,21 @@ test("routeSummaryHtml: the ends left out where the name is no more", () => {
     ],
   };
   assert.equal(
-    routeSummaryHtml({ route, legs: legsOf(route, [null, null]) }),
-    sdcList(
-      '<span class="sdc-name">N0000.0 E00000.0 - N0000.0 E00100.0</span>',
-      "N0000.0 E00000.0 → N0000.0 E00100.0",
-    ),
+    ends({ route, legs: legsOf(route, [null, null]) }),
+    nameHtml(route.name) + label("N0000.0 E00000.0 → N0000.0 E00100.0"),
   );
   const odd = Object.assign({}, route, { name: "AD<1>" });
   assert.equal(
-    routeSummaryHtml({
+    ends({
       route: odd,
       legs: legsOf(odd, [null, null], ["AD<1>", "AD<1>"]),
     }),
-    sdcList(
-      '<span class="sdc-name">AD&lt;1&gt;</span>',
-      "AD&lt;1&gt; → AD&lt;1&gt;",
-    ),
+    '<div class="sdc-big">AD&lt;1&gt;</div>' +
+      label("AD&lt;1&gt; → AD&lt;1&gt;"),
   );
 });
 
-test("routeHtml: six columns of two lines, with units, as wide as the page", () => {
+test("routeHtml: six columns, with units, as wide as the page", () => {
   const { routeHtml, legsOf } = app();
   const route = {
     id: "r",
@@ -296,30 +359,21 @@ test("routeHtml: six columns of two lines, with units, as wide as the page", () 
   );
   const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
   assert.equal(header.split("<td").length - 1, 6, header);
-  // Each line names the value on its line below, with its unit; the
-  // time's second empty.
+  // Each names the value below, with its unit, the points' the route.
   assert.equal(
     header.slice(header.indexOf("<td")),
-    '<td class="sdc-point"></td>' +
-      '<td class="sdc-alt">Alt (ft)' +
-      sub("TAS (kt)") +
-      "</td>" +
-      '<td class="sdc-trk">Trk (°T)' +
-      sub("Dist (NM)") +
-      "</td>" +
-      '<td class="sdc-time">Time' +
-      sub("&nbsp;") +
-      "</td>" +
-      '<td class="sdc-eta">ETA' +
-      sub("ATA") +
-      "</td>" +
+    '<td class="sdc-point">Test</td>' +
+      '<td class="sdc-alt">ft</td>' +
+      '<td class="sdc-trk">Trk °T</td>' +
+      '<td class="sdc-dist">NM</td>' +
+      '<td class="sdc-over">Over</td>' +
       '<td class="sdc-fuel">Fuel (kg)' +
-      sub("Rem/left") +
+      sub("Plan") +
       "</td>",
   );
   // The columns' widths, in the style, take the whole page.
   const { STYLE } = app();
-  const widths = ["point", "alt", "trk", "time", "eta", "fuel"].map((c) => {
+  const widths = ["point", "alt", "trk", "dist", "over", "fuel"].map((c) => {
     const m = STYLE.match(
       new RegExp("\\.sdc-" + c + " \\{ width: (\\d+)%; \\}"),
     );
@@ -336,110 +390,65 @@ test("routeHtml: six columns of two lines, with units, as wide as the page", () 
 // lies over the next, and makes a block in a cell as wide as its text.
 test("STYLE: the page's parts keep their height, a cell's lines its side", () => {
   const { STYLE } = app();
-  assert.match(STYLE, /\.skydemon-connect > \* \{ flex-shrink: 0; \}/);
+  const has = (rule) =>
+    assert.ok(STYLE.includes(".skydemon-connect " + rule), rule);
+  has("> * { flex-shrink: 0; }");
+  has(".sdc-legs .sdc-pos { width: 100%; }");
+  has(".sdc-legs td:not(:first-child) .sdc-pos { text-align: right; }");
+  // Cells of one line, but the points' names, which wrap.
+  assert.match(STYLE, /\.sdc-legs td \{[^}]* white-space: nowrap;/);
   assert.match(
     STYLE,
-    /\.sdc-legs \.sdc-pos \{ white-space: normal; width: 100%; \}/,
-  );
-  assert.match(
-    STYLE,
-    /\.sdc-legs td:not\(:first-child\) \.sdc-pos \{ text-align: right; \}/,
-  );
-  // A heading's lines don't wrap, the first as no cell's first.
-  assert.match(
-    STYLE,
-    /\.sdc-legs \.sdc-heads \.sdc-pos \{ white-space: nowrap; \}/,
-  );
-  assert.match(
-    STYLE,
-    /\.sdc-legs td \{ padding-right: 6px; white-space: nowrap;/,
+    /\.sdc-legs td:first-child \{[^}]* white-space: normal; word-wrap: break-word;/,
   );
   // Clear of the EFB's bar over the app above, and spaced by margins, not
-  // a flex box's gap, which Coherent GT leaves out.
+  // a flex box's gap, which Coherent GT leaves out, nor in a grid.
   assert.match(
     STYLE,
     /\.skydemon-connect \{ display: flex; flex-direction: column; padding: 52px 24px 0;/,
   );
-  assert.doesNotMatch(STYLE, /gap:/);
-  assert.match(STYLE, /\.skydemon-connect > \* \+ \* \{ margin-top: 20px; \}/);
-  assert.match(STYLE, /\.sdc-fold > \* \+ \* \{ margin-left: 16px; \}/);
-  assert.match(STYLE, /\.sdc-list > \* \+ \* \{ margin-top: 8px; \}/);
-  // Spaced below the route's line and what it leaves out, which may be
-  // hidden, not above the log, whose margin would pass up through the
-  // box, setting it lower than the other column's first part.
-  assert.match(
-    STYLE,
-    /\.sdc-box > \.sdc-fold, \.skydemon-connect \.sdc-box > \.sdc-list \{ margin-bottom: 12px; \}/,
+  assert.doesNotMatch(STYLE, /gap:|grid|animation|transition/);
+  // Any part of a page may be hidden: each is spaced below, not above.
+  has(
+    ".sdc-col > *, .skydemon-connect .sdc-steps-card { margin-bottom: 20px; }",
   );
-  // A line to tap alone is 44 px high, its padding taken back by its
-  // margins.
-  assert.match(
-    STYLE,
-    /\.sdc-fold \{ display: flex; align-items: flex-start; padding: 8px 0; margin-top: -8px; margin-bottom: -8px; \}/,
-  );
-  assert.match(
-    STYLE,
-    /\.sdc-box > \.sdc-fold \{ padding: 16px 0 0; margin-top: -16px; \}/,
-  );
+  has(".sdc-card > * { margin-bottom: 16px; }");
+  has(".sdc-list > * + * { margin-top: 8px; }");
+  // A line to tap alone is 60 px high, its padding taken back by its
+  // margins in a card.
+  has(".sdc-fold { display: flex; align-items: flex-start; padding: 13px 0; }");
+  has(".sdc-card > .sdc-fold { margin: -13px 0 3px; }");
+  // A row of the pilot log too.
+  has(".sdc-legs .sdc-leg td { height: 2em; }");
+  // The word after a fuel amount small, so that a wide one fits.
+  has(".sdc-tag { font-weight: normal; font-size: 0.8em; }");
   // A word wider than its line, e.g. a file's path, wraps within.
   assert.match(STYLE, /\.skydemon-connect \{ [^}]* word-wrap: break-word; \}/);
-  assert.doesNotMatch(STYLE, /\.sdc-box > \* \+ \*/);
-  // The triangle and the dots drawn, not of the EFB's font.
-  assert.match(STYLE, /\.sdc-chevron \{ flex: none; width: 0; height: 0;/);
-  assert.match(STYLE, /\.sdc-fold\.open \.sdc-chevron \{/);
-  assert.match(STYLE, /\.sdc-mark \{ display: inline-block;/);
-  // Each part of the status line wraps below its text, not its dot.
-  assert.match(
-    STYLE,
-    /\.sdc-item \{ position: relative; padding-left: 24px; \}/,
-  );
-  assert.match(
-    STYLE,
-    /\.sdc-item > \.sdc-mark \{ position: absolute; left: 0;/,
-  );
-  assert.match(
-    STYLE,
-    /\.sdc-card\.sdc-stack > \* \+ \* \{ margin-top: 12px; \}/,
-  );
-  // The block times fit the EFB's window of about 530 px, at 18 px of
-  // 24, sized with the page's text, see fontFor, as the rest.
-  assert.match(
-    STYLE,
-    /\.sdc-times \{ font-size: 0\.75em; width: 100%; table-layout: fixed; \}/,
-  );
+  // The triangle, the dots and the ticks drawn, not of the EFB's font.
+  has(".sdc-chevron { flex: none; width: 0; height: 0;");
+  has(".sdc-fold.open .sdc-chevron {");
+  has(".sdc-tick { width: 10px; height: 20px;");
+  // A line after its dot wraps below its text, not its dot.
+  has(".sdc-item { position: relative; padding-left: 28px; }");
+  has(".sdc-mark { position: absolute; left: 0;");
+  // Sized with the page's text, see fontFor.
   assert.doesNotMatch(
     STYLE.replace(/^\.skydemon-connect \{[^}]*\}/, ""),
     /font-size: \d+px/,
   );
+  has(".sdc-buttons { display: flex; flex-wrap: wrap; margin-right: -12px; }");
+  // Outlined, but the one the page needs.
   assert.match(
     STYLE,
-    /\.sdc-buttons \{ display: flex; flex-wrap: wrap; margin-right: -12px; margin-bottom: -12px; \}/,
+    /\.sdc-button \{ flex: 1 1 auto; max-width: 100%;[^}]* border: 2px solid/,
   );
-  // A row of buttons keeps the top margin of the card or list it is in,
-  // and in a list it, a hint and what follows the row are 12 px off, as
-  // in a card: not glued to the hint above, nor 8 px from the next one.
-  assert.doesNotMatch(STYLE, /\.sdc-buttons \{[^}]*margin:/);
-  assert.match(
-    STYLE,
-    /\.sdc-list > \* \+ \.sdc-hint, \.skydemon-connect \.sdc-list > \* \+ \.sdc-buttons, \.skydemon-connect \.sdc-list > \.sdc-buttons \+ \* \{ margin-top: 12px; \}/,
-  );
+  has(".sdc-button.sdc-needed { background: #0078c0;");
   // A hint is a block of its own lines, also inside a line of larger
   // text.
-  assert.match(STYLE, /\.sdc-hint \{ display: block;/);
-  // The status line's parts 8 px apart, as a list's lines.
-  assert.match(STYLE, /\.sdc-item \+ \.sdc-item \{ margin-top: 8px; \}/);
-  // The pilot log's totals' rule 8 px below its last row and 8 px above
-  // them, its credits 12 px below its last line, and the fuel and
-  // payload's cells from the top.
-  assert.match(
-    STYLE,
-    /\.sdc-legs tr:nth-last-child\(2\) td \{ padding-bottom: 8px; \}/,
-  );
-  assert.match(STYLE, /\.sdc-total td \{[^}]* padding-top: 8px; \}/);
-  assert.match(STYLE, /\.sdc-legs \+ \.sdc-hint \{ margin-top: 8px; \}/);
+  has(".sdc-hint { display: block;");
   assert.match(STYLE, /\.sdc-loads td \{[^}]* vertical-align: top; \}/);
   // The end clear of the EFB's buttons below, by an element of its own.
-  assert.match(STYLE, /\.skydemon-connect \.sdc-end \{ height: 92px; \}/);
+  has(".sdc-end { height: 92px; }");
 });
 
 test("routeHtml: every row has a cell for each column, every value its place", () => {
@@ -477,15 +486,14 @@ test("routeHtml: every row has a cell for each column, every value its place", (
     const html = routeHtml(d, live);
     const rows = html.split("<tr").slice(1);
     assert.equal(rows.length, 5);
-    for (const row of rows) {
-      assert.equal(row.split("<td").length - 1, 6, row);
-    }
     // Each row's cells, as they read, each value in its place.
     const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
     const cells = (...c) =>
       c.map((v) => (v.startsWith("<td") ? v : "<td>" + v + "</td>")).join("") +
       "</tr>";
     const point = (v) => '<td class="sdc-to">' + v + "</td>";
+    const word = (w) => ' <span class="sdc-tag">' + w + "</span>";
+    const plan = live ? word("plan") : "";
     const want = [
       // The departure: ATD, the fuel planned.
       cells(
@@ -493,8 +501,8 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         "",
         "",
         "",
-        live ? '<span class="sdc-dim">ATD</span>' + sub("00:30Z") : "",
-        "&nbsp;" + sub("40.0 rem"),
+        live ? "00:30Z" + sub("ATD") : "",
+        "40.0" + plan,
       ),
       // Passed in flight: ATA.
       cells(
@@ -502,33 +510,27 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         // point after its "/", outside the entities.
         point(
           "&lt;b&gt;&amp;" +
-            sub(
-              sdcList(
-                "&lt;/<wbr>td&gt;&lt;td&gt;&lt;x&gt;&amp;",
-                '<span class="sdc-nowrap">N0000.0 E00100.0</span>',
-              ),
-            ),
+            sub(sdcList("&lt;/<wbr>td&gt;&lt;td&gt;&lt;x&gt;&amp;")),
         ),
-        "3,000" + sub("120"),
-        "090" + sub("60"),
-        "0:30",
-        live ? "&nbsp;" + sub("00:50Z") : "",
-        "15.0" + sub("25.0 rem"),
+        "3,000",
+        "090",
+        "60",
+        live ? "00:50Z" : "+0:30",
+        "25.0" + plan,
       ),
       // Ahead in flight: to go, ETA, fuel left.
       cells(
         point("N0000.0 E00200.0"),
-        "3,000" + sub("120"),
-        "090" + sub("60"),
-        "0:30" + (live ? sub("0:10") : ""),
-        live ? "01:00Z" : "",
-        "15.0" + sub("10.0 rem") + (live ? sub("27.2 left") : ""),
+        "3,000",
+        "090",
+        "60",
+        live ? "01:00Z" + sub("0:10") : "+1:00",
+        live ? "27.2" + word("est") + sub("10.0" + word("plan")) : "10.0",
       ),
-      // The totals, named.
-      cells("Total", "", "&nbsp;" + sub("120"), "1:00", "", "30.0"),
     ];
     for (const [n, row] of want.entries()) {
       const got = rows[n + 1].slice(0, rows[n + 1].indexOf("</tr>") + 5);
+      assert.equal(got.split("<td").length - 1, 6, got);
       assert.ok(got.endsWith(row), n + ": " + row + " in " + got);
     }
     // Credited in the hints' smaller size.
@@ -536,55 +538,95 @@ test("routeHtml: every row has a cell for each column, every value its place", (
   }
 });
 
-test("pointHtml: no name below the ident where it is the ident, its details kept", () => {
-  const { pointHtml } = app();
-  const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
-  const pos = '<span class="sdc-nowrap">N5000.0 E00700.0</span>';
+test("pointCell: no name below the ident where it is the ident, a navaid's frequency", () => {
+  const { pointCell } = app();
+  const cell = (ident, ...parts) =>
+    '<td class="sdc-to">' +
+    ident +
+    (parts.length > 0
+      ? '<div class="sdc-pos">' + sdcList(...parts) + "</div>"
+      : "") +
+    "</td>";
   for (const [args, want] of [
     // The sim's waypoint, named as its ident, of any case, trimmed.
-    [["OBOLA", "", "", "OBOLA"], "OBOLA"],
-    [["DENKO", "N5000.0 E00700.0", "", " denko "], "DENKO" + sub(sdcList(pos))],
-    // Each of the details a part of the list.
-    [
-      ["EPZG", "", "TWR 118.755 · 189 ft", "EPZG"],
-      "EPZG" + sub(sdcList("TWR 118.755", "189 ft")),
-    ],
+    [["OBOLA", "OBOLA", ""], cell("OBOLA")],
+    [["DENKO", " denko ", ""], cell("DENKO")],
+    // An airport's frequencies are below its row, see pointMoreHtml.
+    [["EPZG", "EPZG", "TWR 118.755 · 189 ft"], cell("EPZG")],
+    [["SGB", "SIEGBURG", "117.20"], cell("SGB", "SIEGBURG", "117.20")],
     // Another name stays, also one that only starts with the ident.
-    [
-      ["ECHO", "N5000.0 E00700.0", "", "ECHO 1"],
-      "ECHO" + sub(sdcList("ECHO 1", pos)),
-    ],
-    [["E", "", "", "ECHO"], "E" + sub(sdcList("ECHO"))],
+    [["ECHO", "ECHO 1", ""], cell("ECHO", "ECHO 1")],
+    [["E", "ECHO", ""], cell("E", "ECHO")],
   ]) {
-    assert.equal(pointHtml(...args), want, args.join("|"));
+    assert.equal(pointCell(...args), want, args.join("|"));
   }
 });
 
-test("timesHtml: the block times, and the flight and block time", () => {
+test("routeHtml: a point tapped shows more of its leg below its row", () => {
+  const { routeHtml, legsOf } = app();
+  const route = {
+    id: "r",
+    name: "Test",
+    fuelUnit: "L",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1, levelFt: 1000 },
+    ],
+    performance: {
+      trueAirspeed: true,
+      entries: [{ levelFt: 0, kt: 120, burn: 30 }],
+    },
+  };
+  const legs = legsOf(route, [null, null], ["AD01", "VRP01"]);
+  const more = (open) => {
+    const rows = routeHtml({ route, legs }, null, open).split("<tr").slice(1);
+    const at = rows.findIndex((r) => r.startsWith(' class="sdc-more"'));
+    return at < 0 ? null : [at, rows[at]];
+  };
+  assert.equal(more(null), null);
+  const row = (...parts) =>
+    ' class="sdc-more"><td colspan="6">' + sdcList(...parts) + "</td></tr>";
+  // Below its row, of the start its position alone.
+  assert.deepEqual(more(0), [2, row("N0000.0 E00000.0")]);
+  assert.deepEqual(more(1), [
+    3,
+    row("TAS 120 kt", "leg 0:30", "15.0 L", "N0000.0 E00100.0"),
+  ]);
+  // Of an airport its frequencies and elevation, in place of a position,
+  // which a point without a name has in its row.
+  legs.fromPos = "";
+  legs.fromInfo = "TWR 118.755 · 189 ft";
+  assert.deepEqual(more(0), [2, row("TWR 118.755", "189 ft")]);
+  legs.fromInfo = "";
+  assert.match(more(0)[1], />Nothing else known</);
+});
+
+test("timesHtml: the block times there are, and the flight and block time", () => {
   const { timesHtml, noTimes } = app();
   assert.equal(timesHtml(noTimes()), "");
   const t = Object.assign(noTimes(), {
     engineStart: 36000,
     offBlocks: 36300,
     takeoff: 36600,
-    landing: 40200,
   });
-  // In two rows of four, each below its names, as the EFB's window is
-  // narrow.
-  assert.equal(
-    timesHtml(t),
-    '<table class="sdc-times">' +
-      '<tr class="sdc-dim"><td>Engine start</td><td>Off blocks</td>' +
-      "<td>Takeoff</td><td>Landing</td></tr>" +
-      "<tr><td>10:00Z</td><td>10:05Z</td><td>10:10Z</td><td>11:10Z</td></tr>" +
-      '<tr class="sdc-dim sdc-next"><td>On blocks</td><td>Engine stop</td>' +
-      "<td>Flight</td><td>Block</td></tr>" +
-      "<tr><td>-</td><td>-</td><td>1:00</td><td>-</td></tr></table>",
-  );
+  const text = () =>
+    [
+      ...timesHtml(t).matchAll(
+        /<div class="sdc-label">([^<]*)<\/div><div class="sdc-value">([^<]*)</g,
+      ),
+    ].map((m) => m[1] + " " + m[2]);
+  assert.match(timesHtml(t), /^<div class="sdc-figures sdc-times">/);
+  assert.deepEqual(text(), [
+    "Engine start 10:00Z",
+    "Off blocks 10:05Z",
+    "Takeoff 10:10Z",
+  ]);
+  t.landing = 40200;
+  assert.deepEqual(text().slice(3), ["Landing 11:10Z", "Flight time 1:00"]);
   // Over midnight.
   t.onBlocks = 600;
   t.offBlocks = 86000;
-  assert.match(timesHtml(t), /<td>0:17<\/td><\/tr><\/table>$/);
+  assert.equal(text().at(-1), "Block time 0:17");
 });
 
 test("metarHtml: the nearest METAR's line, its station by its airport's name, how far, and its text after the station", () => {
@@ -601,6 +643,7 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
         o,
       ),
     )
+      .replace("</div><div>", ": ")
       .replace(/<[^>]*>/g, "")
       .replace(/\u00a0/g, " ");
   const report = "151150Z 04003KT 9999 FEW040 05/M01 Q1028";
@@ -679,7 +722,7 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
   });
   assert.equal(
     html,
-    '<div class="sdc-metar"><span class="sdc-dim">METAR A &lt;b&gt; &amp; B (EDJA), 14\u00a0NM:</span> &lt;x&gt;</div>',
+    '<div class="sdc-label">METAR A &lt;b&gt; &amp; B (EDJA), 14\u00a0NM</div><div>&lt;x&gt;</div>',
   );
   // None without a METAR.
   assert.equal(metarHtml(null), "");
@@ -717,31 +760,116 @@ test("airportName: an airport's name in capitals alone cased as a name, any othe
   }
 });
 
-test("liveParts: speed, fuel, flow, wind and the heading to steer", () => {
-  const { liveParts } = app();
-  // As the page shows them, with dots between them.
-  const liveText = (live, unit) => liveParts(live, unit).join(" · ");
-  assert.equal(liveText(null, "L"), "");
+test("liveFigures: speed, wind, fuel and flow, each with its unit", () => {
+  const { liveFigures } = app();
+  const text = (live, unit) =>
+    liveFigures(live, unit).map((f) =>
+      [f.label, f.value, f.note].filter(Boolean).join("|"),
+    );
+  assert.deepEqual(plain(text(null, "L")), []);
   const live = {
     gs: 101.4,
     fob: 20,
     flow: 8,
     lbsPerGallon: 6,
     wind: { dir: 270, kt: 15.2 },
+  };
+  assert.deepEqual(plain(text(live, "L")), [
+    "GS|101 kt",
+    "Wind|270°/15|true, kt",
+    "Fuel|75.7 L|20.0 gal",
+    "Flow|30.3 L/h|8.0 gal/h",
+  ]);
+  live.wind = { dir: 0, kt: 0.2 };
+  live.flow = 0;
+  assert.deepEqual(plain(text(live, "kg")), [
+    "GS|101 kt",
+    "Wind|Calm",
+    "Fuel|54.4 kg|20.0 gal",
+  ]);
+  live.wind = null;
+  assert.deepEqual(plain(text(live, "USG")), ["GS|101 kt", "Fuel|20.0 gal"]);
+});
+
+test("nextHtml: the next point, how far, how long and the heading, and the destination", () => {
+  const { nextHtml, legsOf } = app();
+  const route = {
+    id: "r",
+    name: "Test",
+    fuelUnit: "L",
+    points: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 1 },
+      { lat: 0, lon: 2 },
+    ],
+    loads: [{ name: "Fuel", fuel: true, amount: 60 }],
+    performance: {
+      trueAirspeed: true,
+      entries: [{ levelFt: 0, kt: 120, burn: 30 }],
+    },
+  };
+  const legs = legsOf(route, [null, null, null], ["AD01", "VRP<1>", "AD02"]);
+  const d = { route, legs };
+  const live = {
+    routeId: "r",
+    legIndex: 1,
+    lbsPerGallon: 6,
+    at: [
+      null,
+      { nm: 9.94, ete: 420, eta: 3000, fuel: 15 },
+      { nm: 70, ete: 2220, eta: 4800, fuel: 7 },
+    ],
+    passed: [2400, null, null],
     heading: { deg: 93, mag: true },
   };
+  const text = (l) =>
+    sdcFlat(nextHtml(d, l))
+      .replace(/<[^>]*>/g, "|")
+      .replace(/\|+( · )\|+/g, "$1")
+      .replace(/\|+/g, "|");
   assert.equal(
-    liveText(live, "L"),
-    "GS 101 kt · fuel 75.7 L (20.0 gal) on board · 30.3 L/h (8.0 gal/h)" +
-      " · wind 270°T 15 kt · HDG 093°M on this leg",
+    text(live),
+    "|Next| |VRP&lt;1&gt;|9.9| NM|0:07| to go|093°M| HDG|AD02 · 70 NM · 01:20Z · 26.5 L left |(plan 30.0)|",
   );
-  live.wind = { dir: 0, kt: 0.2 };
-  live.heading = null;
-  live.flow = 0;
+  // Below 30 kt: how far alone, as the times and the heading come then.
+  const slow = Object.assign({}, live, {
+    heading: null,
+    at: live.at.map((a) => a && { nm: a.nm, ete: null, eta: null, fuel: null }),
+  });
+  assert.equal(text(slow), "|Next| |VRP&lt;1&gt;|9.9| NM|AD02 · 70 NM|");
+  // On the last leg the destination is the next point: once.
+  const last = Object.assign({}, live, { legIndex: 2 });
   assert.equal(
-    liveText(live, "kg"),
-    "GS 101 kt · fuel 54.4 kg (20.0 gal) on board · wind calm",
+    text(last),
+    "|Next| |AD02|70| NM|0:37| to go|093°M| HDG|01:20Z · 26.5 L left |(plan 30.0)|",
   );
+  // Without a leg flown, or of another route: nothing.
+  assert.equal(nextHtml(d, null), "");
+  assert.equal(nextHtml(null, live), "");
+  assert.equal(nextHtml(d, Object.assign({}, live, { legIndex: null })), "");
+  assert.equal(nextHtml(d, Object.assign({}, live, { routeId: "o" })), "");
+});
+
+test("landedHtml: where and when the aircraft landed, and how long it flew", () => {
+  const { landedHtml, noTimes } = app();
+  const text = (t, at) =>
+    sdcFlat(landedHtml(t, at))
+      .replace(/<[^>]*>/g, "|")
+      .replace(/\|+( · )\|+/g, "$1")
+      .replace(/\|+/g, "|");
+  const t = Object.assign(noTimes(), { takeoff: 3600, landing: 6060 });
+  assert.equal(landedHtml(noTimes(), null), "");
+  assert.equal(
+    text(t, { name: "AD02", full: "West <1>", sec: 2400 }),
+    "|Landed at AD02|01:41Z · West &lt;1&gt;|Flight time|0:41|planned 0:40|",
+  );
+  assert.equal(
+    text(t, { name: "AD02", full: "ad02", sec: null }),
+    "|Landed at AD02|01:41Z|Flight time|0:41|",
+  );
+  // Elsewhere, or without a route.
+  t.takeoff = null;
+  assert.equal(text(t, null), "|Landed|01:41Z|");
 });
 
 test("profileHtml: the cruise as planned, true or indicated, the climb and descent", () => {
@@ -773,7 +901,7 @@ test("profileHtml: the cruise as planned, true or indicated, the climb and desce
   assert.equal(profileHtml({ performance: null }), "");
 });
 
-test("routeHtml: units in the headings, short legs, rem, ATD, fuel below 0", () => {
+test("routeHtml: short legs, the fuel planned to be left, ATD, fuel below 0", () => {
   const { routeHtml, legsOf } = app();
   const route = {
     id: "r",
@@ -800,24 +928,26 @@ test("routeHtml: units in the headings, short legs, rem, ATD, fuel below 0", () 
     passed: [3000, 3060, null],
   };
   const html = routeHtml(d, live);
-  // The name is the line's above, see routeSummaryHtml.
-  assert.ok(html.startsWith('<table class="sdc-legs">'), html);
+  // The name is in the points' heading, escaped.
+  assert.ok(
+    html.includes('<td class="sdc-point">&lt;b&gt;Test&lt;/b&gt;<'),
+    html,
+  );
   for (const text of [
-    // 0.3 NM to a tenth, at the true airspeed of 100 KIAS at 1000 ft.
-    '<td>1,000<div class="sdc-pos">102</div></td><td>090<div class="sdc-pos">0.3</div></td>',
+    // 0.3 NM to a tenth.
+    "<td>1,000</td><td>090</td><td>0.3</td>",
     // 18 L, less 2 L to taxi, less the legs'.
-    '<div class="sdc-pos">16.0 rem</div>',
-    '<div class="sdc-pos">15.9 rem</div>',
-    '<span class="sdc-low">-1.7 rem</span>',
-    '<tr class="sdc-passed"><td class="sdc-to">N0000.0 E00000.0</td>',
-    '<td><span class="sdc-dim">ATD</span><div class="sdc-pos">00:50Z</div></td>',
-    '<span class="sdc-low">-3.8 left</span>',
+    '<td>00:50Z<div class="sdc-pos">ATD</div></td><td>16.0 <span class="sdc-tag">plan</span></td>',
+    '<td>00:51Z</td><td>15.9 <span class="sdc-tag">plan</span></td>',
+    '<span class="sdc-low">-1.7 <span class="sdc-tag">plan</span></span>',
+    '<tr class="sdc-leg sdc-passed" data-point="0"><td class="sdc-to">N0000.0 E00000.0</td>',
+    '<span class="sdc-low">-3.8 <span class="sdc-tag">est</span></span>',
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
   }
 });
 
-test("routeHtml: frequencies and elevations below the idents", () => {
+test("routeHtml: a navaid's frequency below its ident, an airport's frequencies and elevation at a tap", () => {
   const { routeHtml, legsOf, facilityInfo } = app();
   const airport = {
     icao: "A      EDDP ",
@@ -910,12 +1040,12 @@ test("routeHtml: frequencies and elevations below the idents", () => {
     ],
   };
   const legs = legsOf(route, [airport, vor, ndb]);
-  const html = routeHtml({ route, legs }, null);
+  const html = routeHtml({ route, legs }, null, 0);
   assert.ok(
     html.includes(
-      'EDDP<div class="sdc-pos">' +
+      '<tr class="sdc-more"><td colspan="6">' +
         sdcList("TWR 121.100", "ATIS 126.105", "463 ft") +
-        "</div>",
+        "</td>",
     ),
     html,
   );
@@ -1113,63 +1243,38 @@ test("App: installed once, it starts its Sender and renders the view of it", asy
   assert.equal(a.render().props.sender, a.sender);
 });
 
-test("view: File on VATSIM and Plan in SimBrief in one row of the planning card, shown as a route can open them", () => {
-  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
-  const scope = app(values, {
-    msfssdk: {
-      DisplayComponent: class {
-        constructor(props) {
-          this.props = props;
-        }
-        onAfterRender() {}
-      },
-      Subject: LiveSubject,
-      FSComponent,
-      FacilityLoader: class {},
-      FacilityRepository: { getRepository: () => ({}) },
-    },
-  });
-  const sender = new scope.Sender({}, null);
+test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, shown as a route can open them", () => {
+  const { sender, view, tree } = viewed();
   const tapped = [];
   sender.fileOnVatsim = () => tapped.push("VATSIM");
   sender.planInSimBrief = () => tapped.push("SimBrief");
-
-  const view = new scope.SkyDemonConnectView({ sender });
-  const tree = view.render();
-  view.onAfterRender(tree);
-  // The page's style first, its parts a margin below it, and its end a
-  // space clear of the EFB's buttons, after the tools.
+  const r = view.refs;
+  // The page's style first, its parts, and its end, a space clear of the
+  // EFB's buttons.
   assert.equal(tree.children[0].tag, "style");
-  assert.deepEqual(tree.children.slice(1), [
-    view.refs.main.instance,
-    view.refs.end.instance,
-  ]);
+  assert.deepEqual(tree.children.slice(1), [r.main.instance, r.end.instance]);
   assert.equal(tree.children.at(-1).props.class, "sdc-end");
-  assert.equal(
-    view.refs.colA.instance.children.at(-1),
-    view.refs.toolsCard.instance,
-  );
 
   const [file] = withText(tree, "File on VATSIM");
   const [plan] = withText(tree, "Plan in SimBrief");
   assert.ok(file && plan);
-  // In the planning card, in one row of buttons, after the import's and
-  // its question's, a line below them.
-  const card = view.refs.planCard.instance;
-  const buttons = view.refs.buttons.instance;
-  const line = view.refs.fileLine.instance;
-  const routes = view.refs.fileRoutes.instance;
-  const use = view.refs.useButtons.instance;
-  assert.deepEqual(card.children.slice(4), [buttons, routes, use, line]);
+  // Below the routes of a file of several and Use this route, each with a
+  // line below them.
+  const buttons = r.buttons.instance;
+  const line = r.fileLine.instance;
+  const routes = r.fileRoutes.instance;
+  const use = r.useButtons.instance;
+  assert.deepEqual(r.planCard.instance.children.slice(-6), [
+    routes,
+    use,
+    r.useLine.instance,
+    buttons,
+    line,
+    r.planCredits.instance,
+  ]);
   assert.deepEqual(buttons.children, [file, plan]);
   assert.equal(buttons.props.class, "sdc-buttons");
   assert.equal(plan.props.class, "sdc-button");
-  // Narrower in that row, to fit side by side.
-  const { STYLE } = scope;
-  assert.match(
-    STYLE,
-    /\.sdc-buttons \.sdc-button \{ padding: 10px 20px; margin: 0 12px 12px 0; flex: none; max-width: 100%;/,
-  );
 
   // No route: neither the buttons' row, nor their line.
   assert.equal(buttons.style.display, "none");
@@ -1182,7 +1287,7 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the planning card,
   assert.equal(line.style.display, "");
   assert.equal(
     line.innerHTML,
-    '<span class="sdc-hint">Opens in the PC\'s browser</span>',
+    '<span class="sdc-hint">Both open in the PC\'s browser</span>',
   );
 
   plan.listeners.click();
@@ -1201,24 +1306,8 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the planning card,
   assert.equal(buttons.style.display, "none");
 });
 
-test("view: of a file of several, a row of its routes below File on VATSIM and Plan in SimBrief picks the one they open with", () => {
-  const scope = app(Object.assign({}, C172, { "E:ZULU TIME": 3600 }), {
-    msfssdk: {
-      DisplayComponent: class {
-        constructor(props) {
-          this.props = props;
-        }
-        onAfterRender() {}
-      },
-      Subject: LiveSubject,
-      FSComponent,
-      FacilityLoader: class {},
-      FacilityRepository: { getRepository: () => ({}) },
-    },
-  });
-  const sender = new scope.Sender({}, null);
-  const view = new scope.SkyDemonConnectView({ sender });
-  view.onAfterRender(view.render());
+test("view: of a file of several, a row of its routes above File on VATSIM and Plan in SimBrief picks the one they open with", () => {
+  const { scope, sender, view } = viewed();
   const routes = view.refs.fileRoutes.instance;
   const line = view.refs.fileLine.instance;
   assert.equal(routes.props.class, "sdc-buttons");
@@ -1235,17 +1324,35 @@ test("view: of a file of several, a row of its routes below File on VATSIM and P
     }),
   );
   assert.equal(routes.style.display, "");
-  assert.equal(
+  const names = () =>
+    routes.innerHTML
+      .replace(/<div class="sdc-button/g, "\n$&")
+      .replace(/<\/div><div class="sdc-hint">/g, ": ")
+      .replace(/<[^>]*>/g, "")
+      .slice(1);
+  assert.match(
     routes.innerHTML,
-    '<div class="sdc-button sdc-route sdc-picked" data-route="1">1 EDMK-EDNV</div>' +
-      '<div class="sdc-button sdc-route" data-route="3">Route 3</div>',
+    /^<div class="sdc-button sdc-route sdc-picked" data-route="1"><div class="sdc-name">1 EDMK-EDNV</,
   );
+  assert.match(
+    routes.innerHTML,
+    /<div class="sdc-button sdc-route" data-route="3"><div class="sdc-name">Route 3</,
+  );
+  // Which of them the flight has: none while no route counts for it.
+  assert.equal(names(), "1 EDMK-EDNV: Not in use\nRoute 3: Not in use");
+  sender.details.set(routeDetails(scope, ROUTE));
+  assert.equal(names(), "1 EDMK-EDNV: For this flight\nRoute 3: Not in use");
+  sender.sent.set(true);
+  assert.equal(names(), "1 EDMK-EDNV: In the avionics\nRoute 3: Not in use");
+  sender.sent.set(false);
   assert.equal(
     line.innerHTML,
-    '<span class="sdc-hint">Opens the route picked in the PC\'s browser</span>',
+    '<span class="sdc-hint">Both open the route picked in the PC\'s browser</span>',
   );
   const use = view.refs.useButtons.instance;
+  const useLine = view.refs.useLine.instance;
   assert.equal(use.style.display, "none");
+  assert.equal(useLine.style.display, "none");
 
   // A tap on the third's button, or its text, picks it; one between
   // them, nothing.
@@ -1257,12 +1364,14 @@ test("view: of a file of several, a row of its routes below File on VATSIM and P
   routes.listeners.click({ target: { parentNode: button(3) } });
   assert.equal(sender.filePicked.get(), 3);
   assert.match(routes.innerHTML, /sdc-picked" data-route="3"/);
-  // Not the one handed out: a button, and the hint, to have it be.
+  // Not the one handed out: a button, with its hint below, to have it
+  // be; that of the two others stays.
   assert.equal(use.style.display, "");
-  assert.equal(
-    line.innerHTML,
-    '<span class="sdc-hint">Use this route hands the route picked to the avionics</span>',
-  );
+  assert.equal(useLine.style.display, "");
+  assert.deepEqual(plain(useLine.children), [
+    "Use this route hands the route picked to the avionics",
+  ]);
+  assert.match(line.innerHTML, /Both open the route picked/);
   let used = 0;
   sender.useFileRoute = () => used++;
   view.refs.use.instance.listeners.click();
@@ -1271,27 +1380,14 @@ test("view: of a file of several, a row of its routes below File on VATSIM and P
   routes.listeners.click({});
   assert.equal(sender.filePicked.get(), 3);
 
-  // While the import asks, no row.
-  sender.importQuestion.set("Replace?");
-  assert.equal(routes.style.display, "none");
-  assert.equal(use.style.display, "none");
-  sender.importQuestion.set("");
-  assert.equal(routes.style.display, "");
-  assert.equal(use.style.display, "");
-
   // The one handed out picked: nothing to have.
   routes.listeners.click({ target: button(1) });
   assert.equal(use.style.display, "none");
 
-  // The style: smaller, outlined, the one picked filled lighter than a
-  // button, and bold.
+  // The one picked filled, not as a button that does something.
   assert.match(
     scope.STYLE,
-    /\.sdc-buttons \.sdc-route \{ padding: 6px 14px; background: none; border: 2px solid #0078c0; \}/,
-  );
-  assert.match(
-    scope.STYLE,
-    /\.sdc-buttons \.sdc-route\.sdc-picked \{ background: rgba\(0, 120, 192, 0\.35\); font-weight: bold; \}/,
+    /\.sdc-button\.sdc-route\.sdc-picked \{ border-color: #3aa0e0; background: #1f4159; \}/,
   );
 });
 
@@ -1316,14 +1412,14 @@ test("view: the route's part of the page is written only when it changed", () =>
   const tree = view.render();
   let html = "";
   let writes = 0;
-  Object.defineProperty(view.refs.route.instance, "innerHTML", {
+  Object.defineProperty(view.refs.log.instance, "innerHTML", {
     get: () => html,
     set: (v) => {
       html = v;
       writes++;
     },
   });
-  // The live card's and the loads' writes too.
+  // The live values' and the loads' writes too.
   const others = { live: 0, fuelMore: 0 };
   for (const name of Object.keys(others)) {
     const el = view.refs[name].instance;
@@ -1338,7 +1434,7 @@ test("view: the route's part of the page is written only when it changed", () =>
   }
   view.onAfterRender(tree);
   // Shown from the start, not waiting for the EFB to open it.
-  assert.equal(html, "No route yet");
+  assert.equal(html, '<div class="sdc-plain">No route yet</div>');
   const details = () => ({
     route: ROUTE,
     legs: scope.legsOf(ROUTE, [null, null, null], ["AD01", "VRP01", "AD02"]),
@@ -1368,7 +1464,7 @@ test("view: the route's part of the page is written only when it changed", () =>
   assert.equal(writes, 2);
   assert.match(
     view.refs.live.instance.innerHTML,
-    /<span class="sdc-part">GS\u00a00\u00a0kt<\/span>/,
+    />GS<\/div><div class="sdc-value">0\u00a0kt</,
   );
   // Empty at first, then once.
   assert.equal(others.live, 2);
@@ -1386,54 +1482,44 @@ test("view: the route's part of the page is written only when it changed", () =>
   assert.equal(view.refs.live.instance.style.display, "none");
 });
 
-test("view: the route's line, the live line and the pilot log list their parts, a dot only between two on a line", () => {
-  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
-  const scope = app(values, {
-    msfssdk: {
-      DisplayComponent: class {
-        constructor(props) {
-          this.props = props;
-        }
-        onAfterRender() {}
-      },
-      Subject: LiveSubject,
-      FSComponent,
-      FacilityLoader: class {},
-      FacilityRepository: { getRepository: () => ({}) },
-    },
+test("view: the next point, the route's line and the pilot log list their parts, a dot only between two on a line", () => {
+  const { scope, sender, r } = viewed();
+  const route = Object.assign({}, ROUTE, {
+    aircraft: { name: "DA40" },
+    vfr: true,
   });
-  const sender = new scope.Sender({}, null);
-  const view = new scope.SkyDemonConnectView({ sender });
-  view.onAfterRender(view.render());
   const legs = scope.legsOf(
-    ROUTE,
+    route,
     [null, null, null],
     ["EPZG", "VRP01", "AD02"],
   );
-  Object.assign(legs, {
-    fromName: "ZIELONA GORA/BABIMOST",
-    fromPos: "",
-    fromInfo: "TWR 118.755 · 189 ft",
+  legs.legs[0].toName = "BABIMOST/WEST";
+  legs.legs[0].toInfo = "117.20";
+  sender.details.set({ route, legs, plan: scope.loadPlan(route) });
+  sender.live.set({
+    routeId: route.id,
+    legIndex: 1,
+    at: [
+      null,
+      { nm: 5, ete: 60, eta: 3600, fuel: 10 },
+      { nm: 9, ete: 90, eta: 3700, fuel: 9 },
+    ],
+    passed: [],
+    gs: 90,
+    fob: 20,
+    flow: 8,
+    lbsPerGallon: 6,
+    wind: null,
   });
-  sender.details.set({ route: ROUTE, legs, plan: scope.loadPlan(ROUTE) });
-  // Each of the details a part, the name breaking after "/" where it is
-  // wider than its line; each dot of the page in a list's separator,
-  // hidden at a line's start, see listHtml.
-  const log = view.refs.route.instance.innerHTML;
-  assert.ok(
-    log.includes(
-      sdcList("ZIELONA GORA/<wbr>BABIMOST", "TWR\u00a0118.755", "189\u00a0ft"),
-    ),
-    log,
-  );
-  sender.live.set({ gs: 90, fob: 20, flow: 8, lbsPerGallon: 6, wind: null });
-  const line = view.refs.routeLine.instance.innerHTML;
-  const live = view.refs.live.instance.innerHTML;
-  assert.ok(line.startsWith('<div class="sdc-dots">'), line);
-  assert.ok(live.startsWith('<div class="sdc-dots">'), live);
-  for (const html of [log, line, live]) {
+  // The name breaks after "/" where it is wider than its line; each dot
+  // of the page in a list's separator, hidden at a line's start, see
+  // listHtml.
+  const log = r.log.instance.innerHTML;
+  assert.ok(log.includes(sdcList("BABIMOST/<wbr>WEST", "117.20")), log);
+  for (const name of ["log", "aboutLine", "nextCard"]) {
+    const html = r[name].instance.innerHTML;
     const dots = html.split("·").length - 1;
-    assert.ok(dots > 0, html);
+    assert.ok(dots > 0, name + ": " + html);
     assert.equal(
       html.split('<span class="sdc-sep"> · </span>').length - 1,
       dots,
@@ -1442,26 +1528,9 @@ test("view: the route's line, the live line and the pilot log list their parts, 
   }
 });
 
-test("view: the nearest METAR below the live line, while it shows, written only when it changed", () => {
-  const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
-  const scope = app(values, {
-    msfssdk: {
-      DisplayComponent: class {
-        constructor(props) {
-          this.props = props;
-        }
-        onAfterRender() {}
-      },
-      Subject: LiveSubject,
-      FSComponent,
-      FacilityLoader: class {},
-      FacilityRepository: { getRepository: () => ({}) },
-    },
-  });
-  const sender = new scope.Sender({}, null);
-  const view = new scope.SkyDemonConnectView({ sender });
-  view.onAfterRender(view.render());
-  const el = view.refs.live.instance;
+test("view: the nearest METAR in a card of its own, while it shows, written only when it changed", () => {
+  const { scope, sender, r } = viewed();
+  const el = r.metarCard.instance;
   let writes = 0;
   let v = el.innerHTML;
   Object.defineProperty(el, "innerHTML", {
@@ -1478,27 +1547,19 @@ test("view: the nearest METAR below the live line, while it shows, written only 
     text: "EDJA 151150Z 04003KT 9999 FEW040 05/M01 Q1028",
     m: 14 * 1852,
   };
-  // Without a METAR within 30 NM: the live line alone.
+  // Without a METAR within 30 NM: no card.
   sender.live.set(Object.assign({}, live, { metar: null }));
-  assert.doesNotMatch(el.innerHTML, /sdc-metar|METAR/);
-  assert.equal(writes, 1);
-  // With one: below the live line, in the card's column.
+  assert.equal(el.style.display, "none");
+  assert.equal(writes, 0);
   for (let i = 0; i < 3; i++) {
     sender.live.set(Object.assign({}, live, { metar }));
   }
-  assert.equal(writes, 2);
-  assert.equal(
-    el.innerHTML,
-    scope.keepTogether(scope.listHtml(scope.liveParts(live, "L"))) +
-      scope.metarHtml(metar),
-  );
-  assert.match(
-    el.innerHTML,
-    /<\/div><\/div><div class="sdc-metar"><span class="sdc-dim">METAR Memmingen \(EDJA\), 14\u00a0NM:<\/span> 151150Z/,
-  );
-  // Gone with the live line, e.g. as the engines stopped.
+  assert.equal(writes, 1);
+  // Its text as the sim gives it, not kept together.
+  assert.equal(el.innerHTML, scope.metarHtml(metar));
+  assert.equal(el.style.display, "");
+  // Gone with the live values, e.g. as the engines stopped.
   sender.live.set(null);
-  assert.equal(el.innerHTML, "");
   assert.equal(el.style.display, "none");
 });
 
@@ -1525,7 +1586,7 @@ test("view: paused or closed, the live log waits until resumed or opened", () =>
   const tree = view.render();
   let writes = 0;
   let html = "";
-  Object.defineProperty(view.refs.route.instance, "innerHTML", {
+  Object.defineProperty(view.refs.log.instance, "innerHTML", {
     get: () => html,
     set: (v) => {
       html = v;
@@ -1553,7 +1614,7 @@ test("view: paused or closed, the live log waits until resumed or opened", () =>
   assert.equal(writes, 3);
   assert.match(
     view.refs.live.instance.innerHTML,
-    /<span class="sdc-part">GS\u00a090\u00a0kt<\/span>/,
+    />GS<\/div><div class="sdc-value">90\u00a0kt</,
   );
 
   for (const [hide, show] of [
@@ -1568,7 +1629,7 @@ test("view: paused or closed, the live log waits until resumed or opened", () =>
     assert.equal(writes, before, hide);
     assert.match(
       view.refs.live.instance.innerHTML,
-      /<span class="sdc-part">GS\u00a090\u00a0kt<\/span>/,
+      />GS<\/div><div class="sdc-value">90\u00a0kt</,
       hide,
     );
     // Shown again, as it is now, once.
@@ -1577,7 +1638,7 @@ test("view: paused or closed, the live log waits until resumed or opened", () =>
     assert.match(html, /01:01Z/, show);
     assert.match(
       view.refs.live.instance.innerHTML,
-      /<span class="sdc-part">GS\u00a094\u00a0kt<\/span>/,
+      />GS<\/div><div class="sdc-value">94\u00a0kt</,
       show,
     );
     // And each second again.
@@ -1585,7 +1646,7 @@ test("view: paused or closed, the live log waits until resumed or opened", () =>
     assert.equal(writes, before + 2, show);
     assert.match(
       view.refs.live.instance.innerHTML,
-      /<span class="sdc-part">GS\u00a090\u00a0kt<\/span>/,
+      />GS<\/div><div class="sdc-value">90\u00a0kt</,
       show,
     );
   }
@@ -1630,18 +1691,12 @@ test("view: what the aircraft weighs now below what loading said, in red above i
   const tree = view.render();
   view.onAfterRender(tree);
   const mass = view.refs.mass.instance;
-  // In the fuel and payload's card, below what loading said, spaced by
-  // the card's margin, as Coherent GT leaves out a flex box's gap.
+  // In the fuel and payload's card, below what loading said.
   const card = view.refs.fuelCard.instance;
   assert.deepEqual(card.children.slice(-2), [
     view.refs.loadStatus.instance,
     mass,
   ]);
-  assert.match(
-    scope.STYLE,
-    /\.sdc-card\.sdc-stack > \* \+ \* \{ margin-top: 12px; \}/,
-  );
-  assert.doesNotMatch(scope.STYLE, /\.sdc-mass/);
   assert.equal(mass.style.display, "none");
   // What loading said, escaped, and the card with it.
   assert.equal(card.style.display, "none");
@@ -1667,231 +1722,702 @@ test("view: what the aircraft weighs now below what loading said, in red above i
 /** A PageState, of the page's defaults but what changes says. */
 function pageState(changes) {
   return Object.assign(
-    { phase: "before", send: false, setUp: false, load: null, flight: 0 },
+    {
+      phase: "plan",
+      send: false,
+      setUp: false,
+      load: null,
+      later: "",
+      asked: false,
+      asks: "",
+      loading: false,
+      of: "",
+      told: false,
+      missed: false,
+      flight: 0,
+    },
     changes,
   );
 }
 
-test("view: the parts in the order of the phase, changed only once a tap is done", () => {
-  const { sender, view, tree, r, timers, cleared } = viewed();
-  const names = new Map(
-    Object.entries(r).map(([name, ref]) => [ref.instance, name]),
-  );
-  // The parts of each column, by name.
-  const order = () =>
-    [r.colA, r.colB].map((col) =>
-      col.instance.children.map((c) => names.get(c)),
+test("view: the page of the flight's phase, unless the pilot picked one in it, changed only once a tap is done", () => {
+  const { sender, view, r, timers, cleared } = viewed();
+  const pages = ["plan", "cockpit", "flight"];
+  // The page shown, whose tab alone is filled.
+  const shown = () => {
+    const on = pages.filter(
+      (p) => r[p + "Page"].instance.style.display !== "none",
     );
-  const before = [
-    [
-      "planCard",
-      "statusCard",
-      "routeBox",
-      "fuelCard",
-      "live",
-      "times",
-      "toolsCard",
-    ],
-    [],
-  ];
-  const flight = [
-    [
-      "statusCard",
-      "live",
-      "times",
-      "routeBox",
-      "fuelCard",
-      "planCard",
-      "toolsCard",
-    ],
-    [],
-  ];
-  // In the page's one column, between its style and its end.
-  assert.deepEqual(tree.children.slice(1), [r.main.instance, r.end.instance]);
-  assert.deepEqual(order(), before);
+    assert.deepEqual(
+      pages.filter((p) => r[p + "Tab"].instance.classes.has("sdc-on")),
+      on,
+    );
+    return on.join();
+  };
+  const root = r.root.instance;
+  assert.equal(shown(), "plan");
+  // Each page from its top.
+  root.scrollTop = 400;
+  sender.page.set(pageState({ phase: "cockpit", flight: 1 }));
+  assert.equal(shown(), "cockpit");
+  assert.equal(root.scrollTop, 0);
+  // Not scrolled while the page stays.
+  root.scrollTop = 300;
+  sender.page.set(pageState({ phase: "cockpit", flight: 1, send: true }));
+  assert.equal(shown(), "cockpit");
+  assert.equal(root.scrollTop, 300);
+  // One picked stays in the phase, also as the page needs a button.
+  r.planTab.instance.listeners.click();
+  assert.equal(shown(), "plan");
+  sender.page.set(pageState({ phase: "cockpit", flight: 1 }));
+  assert.equal(shown(), "plan");
   sender.page.set(pageState({ phase: "flight", flight: 1 }));
-  assert.deepEqual(order(), flight);
-  // Nothing moves while the phase stays.
-  const moved = r.colA.instance.children.slice();
-  sender.page.set(pageState({ phase: "flight", flight: 1, send: true }));
-  assert.deepEqual(r.colA.instance.children, moved);
-  sender.page.set(pageState({ flight: 2 }));
-  assert.deepEqual(order(), before);
+  assert.equal(shown(), "flight");
+  // The status line opens the cockpit's.
+  r.statusBar.instance.listeners.click();
+  assert.equal(shown(), "cockpit");
+  // Another flight, also in the same phase, picks anew.
+  sender.page.set(pageState({ phase: "flight", flight: 2 }));
+  assert.equal(shown(), "flight");
 
   // During a tap, once it ends.
-  const root = r.root.instance;
   root.listeners.mousedown();
-  sender.page.set(pageState({ phase: "flight", flight: 3 }));
-  assert.deepEqual(order(), before);
+  sender.page.set(pageState({ flight: 3 }));
+  assert.equal(shown(), "flight");
   // Its timer, see below, goes with it.
   assert.equal(timers.length, 1);
   root.listeners.mouseup();
-  assert.deepEqual(order(), flight);
+  assert.equal(shown(), "plan");
   assert.deepEqual(cleared, [1]);
   // Or should the EFB not tell its end, PRESS_MS after it began, by one
   // timer, however often the page changes meanwhile.
   root.listeners.mousedown();
-  sender.page.set(pageState({ flight: 4 }));
-  sender.page.set(pageState({ flight: 4, send: true }));
-  assert.deepEqual(order(), flight);
+  sender.page.set(pageState({ phase: "flight", flight: 4 }));
+  sender.page.set(pageState({ phase: "flight", flight: 4, send: true }));
+  assert.equal(shown(), "plan");
   assert.equal(timers.length, 2);
-  assert.ok(timers[1][1] > 0 && timers[1][1] <= 1000, String(timers[1][1]));
+  assert.ok(timers[1][1] > 5000 && timers[1][1] <= 10000, String(timers[1][1]));
   timers[1][0]();
-  assert.deepEqual(order(), before);
+  assert.equal(shown(), "flight");
   // Done: a tap's end clears none.
   root.listeners.mouseup();
   assert.deepEqual(cleared, [1]);
+  // Not so long where it tells a click alone, though a finger that rests
+  // on the page for seconds holds it.
+  root.listeners.mousedown();
+  view.pressedAt -= 5000;
+  sender.page.set(pageState({ flight: 4 }));
+  assert.equal(shown(), "flight");
+  root.listeners.click();
+  assert.equal(shown(), "plan");
+  assert.deepEqual(cleared, [1, 3]);
+  root.listeners.click();
+  sender.page.set(pageState({ phase: "flight", flight: 4 }));
+  assert.equal(shown(), "flight");
+  // A tap on a tab, whose click comes after its end, opens its page.
+  root.listeners.mousedown();
+  root.listeners.mouseup();
+  r.cockpitTab.instance.listeners.click();
+  assert.equal(shown(), "cockpit");
   // A tap long ago holds nothing back.
   root.listeners.mousedown();
-  view.pressedAt -= 1000;
-  sender.page.set(pageState({ phase: "flight", flight: 5 }));
-  assert.deepEqual(order(), flight);
+  view.pressedAt -= 10000;
+  sender.page.set(pageState({ flight: 5 }));
+  assert.equal(shown(), "plan");
   // A timer still set goes with the view.
   root.listeners.mousedown();
-  sender.page.set(pageState({ flight: 6 }));
-  assert.equal(timers.length, 3);
+  sender.page.set(pageState({ phase: "flight", flight: 6 }));
+  assert.equal(timers.length, 4);
   view.destroy();
-  assert.deepEqual(cleared, [1, 3]);
+  assert.deepEqual(cleared, [1, 3, 4]);
+});
+
+test("view: a tap on a point of the pilot log opens it, also as the log changes during the tap", () => {
+  const { scope, sender, r, timers } = viewed();
+  sender.details.set(routeDetails(scope, ROUTE));
+  const log = r.log.instance;
+  const row = (n) => ({
+    target: {
+      parentNode: {
+        getAttribute: (name) => (name === "data-point" ? String(n) : null),
+      },
+    },
+  });
+  const open = () => {
+    const m = /data-point="(\d)">(?:(?!<tr).)*<tr class="sdc-more/.exec(
+      log.innerHTML,
+    );
+    return m ? Number(m[1]) : null;
+  };
+  assert.equal(open(), null);
+  log.listeners.click(row(1));
+  assert.equal(open(), 1);
+  // Another in its place, the start's too, and again: closed.
+  log.listeners.click(row(0));
+  assert.equal(open(), 0);
+  log.listeners.click(row(0));
+  assert.equal(open(), null);
+  // Next to a row: nothing.
+  log.listeners.click({ target: { getAttribute: () => null } });
+  log.listeners.click({});
+  assert.equal(open(), null);
+
+  // The live log of each second waits for the tap's end and its click, so
+  // that the row under the finger stays.
+  const live = {
+    routeId: ROUTE.id,
+    legIndex: 1,
+    at: [],
+    passed: [3600],
+    gs: 90,
+    fob: 20,
+    lbsPerGallon: 6,
+    flow: 0,
+  };
+  const root = r.root.instance;
+  root.listeners.mousedown();
+  const before = log.innerHTML;
+  sender.live.set(live);
+  assert.equal(log.innerHTML, before);
+  root.listeners.mouseup();
+  assert.equal(log.innerHTML, before);
+  log.listeners.click(row(1));
+  assert.equal(open(), 1);
+  assert.match(log.innerHTML, /01:00Z/);
+  // Without a click, right after.
+  root.listeners.mousedown();
+  sender.live.set(Object.assign({}, live, { passed: [3660] }));
+  root.listeners.mouseup();
+  assert.doesNotMatch(log.innerHTML, /01:01Z/);
+  const [then, ms] = timers.at(-1);
+  assert.equal(ms, 0);
+  then();
+  assert.match(log.innerHTML, /01:01Z/);
+  // Closed as the flight changes.
+  sender.page.set(pageState({ flight: 1 }));
+  sender.live.set(null);
+  assert.equal(open(), null);
 });
 
 test("view: a line with a triangle shows more below it when tapped, until tapped again or the flight changes", () => {
   const { scope, sender, r } = viewed();
   const open = (name) => r[name + "More"].instance.style.display === "";
-  // Nothing to show: no triangle, and a tap does nothing, also once it
-  // has.
-  assert.equal(r.statusChevron.instance.style.display, "none");
-  r.statusFold.instance.listeners.click();
-  assert.ok(!open("status"));
+  // Nothing to show: no line, and a tap does nothing, also once it has.
+  assert.equal(r.setupFold.instance.style.display, "none");
+  r.setupFold.instance.listeners.click();
+  sender.setupStatus.set("Cockpit set 01:00Z: HDG 090");
   sender.setupLines.set(["Heading bug 090°"]);
-  assert.ok(!open("status"));
-  sender.setupLines.set([]);
-  assert.equal(r.routeFold.instance.style.display, "none");
+  assert.equal(r.setupFold.instance.style.display, "");
+  assert.ok(!open("setup"));
+  assert.equal(r.aboutFold.instance.style.display, "none");
 
-  sender.details.set(routeDetails(scope, ROUTE));
-  assert.equal(r.routeFold.instance.style.display, "");
-  assert.equal(r.routeChevron.instance.style.display, "");
-  assert.ok(!open("route"));
-  r.routeFold.instance.listeners.click();
-  assert.ok(open("route"));
-  assert.ok(r.routeFold.instance.classes.has("open"));
-  r.routeFold.instance.listeners.click();
-  assert.ok(!open("route"));
-  assert.ok(!r.routeFold.instance.classes.has("open"));
+  const route = Object.assign({}, ROUTE, {
+    vfr: true,
+    performance: { climbFpm: 700, entries: [] },
+  });
+  sender.details.set(routeDetails(scope, route));
+  assert.equal(r.aboutFold.instance.style.display, "");
+  assert.equal(r.aboutChevron.instance.style.display, "");
+  assert.ok(!open("about"));
+  r.aboutFold.instance.listeners.click();
+  assert.ok(open("about"));
+  assert.match(r.aboutMore.instance.innerHTML, /Climb/);
+  assert.ok(r.aboutFold.instance.classes.has("open"));
+  r.aboutFold.instance.listeners.click();
+  assert.ok(!open("about"));
+  assert.ok(!r.aboutFold.instance.classes.has("open"));
 
   // Kept as the page changes in the flight, closed once it changes.
-  r.routeFold.instance.listeners.click();
-  r.toolsFold.instance.listeners.click();
+  r.aboutFold.instance.listeners.click();
+  r.setupFold.instance.listeners.click();
   sender.page.set(pageState({ phase: "flight" }));
-  assert.ok(open("route") && open("tools"));
+  assert.ok(open("about") && open("setup"));
   sender.page.set(pageState({ phase: "flight", flight: 1 }));
-  assert.ok(!open("route") && !open("tools"));
-  assert.ok(!r.toolsFold.instance.classes.has("open"));
+  assert.ok(!open("about") && !open("setup"));
+  assert.ok(!r.setupFold.instance.classes.has("open"));
 });
 
-test("view: the status line, what happened to the route and what the set-up did, all it did below it", () => {
+test("view: the status line, amber where something is wrong, a triangle where the Cockpit page has more to do", () => {
   const { sender, r } = viewed();
-  const line = r.statusLine.instance;
-  assert.equal(
-    line.innerHTML,
-    '<div class="sdc-item"><span class="sdc-mark"></span>Waiting for the flight to start</div>',
-  );
+  const bar = r.statusBar.instance;
+  const text = () =>
+    bar.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+  const more = () => bar.innerHTML.includes("sdc-chevron");
+  assert.equal(text(), "|Waiting for the flight to start|");
+  assert.ok(!more());
+  sender.route = ROUTE;
+  sender.setupShownFor = ROUTE.id;
   sender.status.set("Handed to the avionics at 01:00Z");
   sender.sent.set(true);
   sender.setupStatus.set("Cockpit set 01:00Z: ALT 4500");
+  assert.equal(text(), "|Route loaded, cockpit set|01:00Z|");
+  assert.ok(!more() && !bar.classes.has("sdc-bad"));
+  sender.taxiStatus.set("Before takeoff: <x>");
+  assert.equal(text(), "|Before takeoff: &lt;x&gt;|");
+  assert.ok(more() && bar.classes.has("sdc-bad"));
+  // On the page it opens, no triangle.
+  bar.listeners.click();
+  assert.ok(!more() && bar.classes.has("sdc-bad"));
+  sender.taxiStatus.set("");
+  assert.ok(!bar.classes.has("sdc-bad"));
+  // The route's own card tells its whole line.
   assert.equal(
-    line.innerHTML,
-    '<div class="sdc-item"><span class="sdc-mark ok"></span>Handed to the avionics at 01:00Z</div>' +
-      '<div class="sdc-item"><span class="sdc-mark ok"></span>Cockpit set 01:00Z: ALT\u00a04500</div>',
+    r.routeLine.instance.innerHTML,
+    '<div class="sdc-item"><span class="sdc-mark ok"></span>Handed to the avionics at 01:00Z</div>',
   );
-  // The lines below it, escaped, as they may come from SkyDemonConnect.
-  sender.setupLines.set(["COM2 ATIS 123.130: EDAA's", "<b>"]);
-  assert.equal(
-    r.statusMore.instance.innerHTML,
-    '<div class="sdc-dim">COM2 ATIS\u00a0123.130: EDAA&#39;s</div>' +
-      '<div class="sdc-dim">&lt;b&gt;</div>',
-  );
-  assert.equal(r.statusMore.instance.style.display, "none");
-  assert.equal(r.statusChevron.instance.style.display, "");
-  r.statusFold.instance.listeners.click();
-  assert.equal(r.statusMore.instance.style.display, "");
+  // A route loaded only in part, amber in both.
+  sender.status.set("The G1000: EDAA-EDBB loaded without 2 points");
+  assert.equal(text(), "|The G1000: EDAA-EDBB loaded without 2 points|");
+  assert.ok(bar.classes.has("sdc-bad"));
+  assert.match(r.routeLine.instance.innerHTML, /sdc-mark warn/);
 });
 
-test("view: Send to avionics below the status line where needed, else once it is opened, Send again once sent", () => {
+test("view: the Route card names the route of the flight, only the newest; the loads the set-up left out amber on the status line until flown", () => {
+  const { scope, sender, r } = viewed();
+  const head = () => r.routeHead.instance.innerHTML;
+  assert.equal(head(), "Route");
+  const named = Object.assign({}, ROUTE, { name: "Aa <- Bb" });
+  sender.route = named;
+  sender.details.set(routeDetails(scope, named));
+  assert.equal(head(), "Route Aa &lt;- Bb");
+  // Not one that is none for the flight, though it is still shown.
+  sender.elsewhere = named.id;
+  sender.status.set("No route for this flight");
+  assert.equal(head(), "Route");
+  // Nor green, though the avionics had it for the flight before.
+  sender.sent.set(true);
+  assert.doesNotMatch(r.routeLine.instance.innerHTML, /sdc-mark ok/);
+  sender.elsewhere = null;
+  sender.route = Object.assign({}, named, { id: "newer" });
+  sender.status.set("Not sent: a new route");
+  assert.equal(head(), "Route");
+
+  const brake = "Fuel and payload not loaded: the parking brake is off";
+  const bar = r.statusBar.instance;
+  sender.page.set(pageState({ load: brake, missed: true }));
+  assert.ok(bar.innerHTML.includes(brake) && bar.classes.has("sdc-bad"));
+  // Not once the aircraft has flown, see Sender.loadsMissed.
+  sender.page.set(pageState({ load: brake }));
+  sender.status.set("Handed to the avionics at 01:00Z");
+  assert.ok(!bar.innerHTML.includes(brake) && !bar.classes.has("sdc-bad"));
+});
+
+test("statusOf: the most urgent of what the app has to say, else what happened to the route and the cockpit", () => {
+  const { statusOf } = app();
+  const of = (o) => {
+    const s = statusOf(
+      Object.assign(
+        {
+          status: "Handed to the avionics at 14:31Z",
+          sent: true,
+          failing: false,
+          taxi: "",
+          page: pageState({}),
+          steps: null,
+          setup: { summary: "", warn: false, waiting: true, arrival: false },
+          of: "route",
+        },
+        o,
+      ),
+    );
+    return [s.mark, s.text, s.note].join("|");
+  };
+  const did = (summary, warn) => ({
+    summary,
+    warn: !!warn,
+    waiting: false,
+    arrival: summary.startsWith("Arrival "),
+  });
+  const step = (at, label, short) => ({
+    steps: ["Route", "At its start", "Battery", "Avionics", "Cockpit set"].map(
+      (l, i) => ({ label: l, done: i < at }),
+    ),
+    at,
+    short,
+    away: label === "At its start",
+  });
+  assert.equal(of({}), "ok|Handed to the avionics at 14:31Z|");
+  assert.equal(of({ sent: false, status: "No route yet" }), "|No route yet|");
+  // Each before those after it.
+  const all = {
+    failing: true,
+    status: "SkyDemonConnect isn't answering",
+    sent: false,
+    taxi: "Before takeoff: x",
+    page: pageState({ send: true, setUp: true }),
+    steps: step(2, "Battery", "Turn on the battery"),
+    setup: { summary: "Set up now: waits", warn: false, waiting: true },
+  };
+  assert.equal(of(all), "warn|SkyDemonConnect isn't answering|");
+  all.failing = false;
+  assert.equal(of(all), "warn|Before takeoff: x|");
+  all.taxi = "";
+  all.status = "Not sent: a new route";
+  assert.equal(of(all), "busy|Turn on the battery|Step 3 of 5");
+  // On the way to its start, what happened to the route.
+  all.steps = step(1, "At its start", "Not at the route's start");
+  assert.equal(of(all), "busy|Not sent: a new route|");
+  all.page.send = false;
+  assert.equal(of(all), "busy|Set up now: waits|");
+  all.page.setUp = false;
+  assert.equal(of(all), "busy|Not sent: a new route|Step 2 of 5");
+  all.status = "";
+  assert.equal(of(all), "busy|Not at the route's start|Step 2 of 5");
+  // What the set-up did, its time beside it, also a route plugin's.
+  assert.equal(
+    of({ setup: did("The G1000: Cockpit set 14:32Z: ALT 4500") }),
+    "ok|Route loaded, cockpit set|14:32Z",
+  );
+  assert.equal(
+    of({
+      setup: did("Cockpit set 14:32Z: HDG 090; not taken: ALT", true),
+    }),
+    "warn|This aircraft didn't take all of the cockpit set-up|14:32Z",
+  );
+  assert.equal(
+    of({ setup: did("Cockpit set-up 14:32Z: nothing set") }),
+    "ok|Handed to the avionics at 14:31Z|",
+  );
+  assert.equal(
+    of({
+      sent: false,
+      status: "No route for this flight",
+      setup: did("Cockpit set 14:32Z: QNH 1018"),
+    }),
+    "|No route for this flight|",
+  );
+  // Of the airport alone, or of the route before: what happened to the
+  // newest route, never that it is loaded, nor what the aircraft didn't
+  // take of the one before.
+  for (const [set, warn] of [
+    ["airport", false],
+    ["flown", false],
+    ["flown", true],
+    ["", false],
+  ]) {
+    assert.equal(
+      of({
+        sent: false,
+        status: "No route for this flight",
+        of: set,
+        setup: did("Cockpit set 14:32Z: QNH 1018", warn),
+      }),
+      "|No route for this flight|",
+      set,
+    );
+  }
+  // The avionics have the route, but the airport alone was set up.
+  assert.equal(
+    of({ of: "airport", setup: did("Cockpit set 14:32Z: QNH 1018") }),
+    "ok|Handed to the avionics at 14:31Z|",
+  );
+  // The arrival presets alone set no cockpit, but may have failed.
+  const arrival = "Arrival EDBB: COM1 standby 122.500";
+  assert.equal(
+    of({ setup: did(arrival) }),
+    "ok|Handed to the avionics at 14:31Z|",
+  );
+  assert.equal(of({ setup: did(arrival, true) }), "warn|" + arrival + "|");
+  // The fuel and payload that the set-up left out, not those left to the
+  // pilot or to a set-up that is off.
+  const loads = (load, missed) =>
+    of({
+      page: pageState({ load, missed }),
+      setup: did("Cockpit set 14:32Z: ALT 4500"),
+    });
+  const brake = "Fuel and payload not loaded: the parking brake is off";
+  assert.equal(loads(brake, true), "warn|" + brake + "|");
+  for (const load of [
+    // Once the aircraft has flown.
+    brake,
+    "Cockpit set-up is off",
+    "Fuel and payload not loaded: left to you, as their switch is off",
+    "Not loaded by the cockpit set-up",
+  ]) {
+    assert.equal(
+      loads(load, false),
+      "ok|Route loaded, cockpit set|14:32Z",
+      load,
+    );
+  }
+  // What a load or a send left out is told in full, in amber, also with
+  // nothing set up, but for a route of this flight alone.
+  for (const status of [
+    "The G1000: EDKB-EDFE loaded without 2 points",
+    "The G1000: EDKB-EDFE loaded without altitudes",
+    "The G1000: EDKB-EDFE loaded; 2 points not found yet",
+    "Handed to the avionics at 14:31Z; 2 points not found yet, as positions",
+  ]) {
+    assert.equal(
+      of({ status, setup: did("Cockpit set 14:32Z: ALT 4500") }),
+      "warn|" + status + "|",
+      status,
+    );
+    assert.equal(of({ status }), "warn|" + status + "|", status);
+    assert.equal(of({ status, sent: false }), "|" + status + "|", status);
+  }
+  // A tap on Set up the cockpit now, handed to the route plugin.
+  const asks = "Asking the G1000 to set up the cockpit…";
+  assert.equal(
+    of({
+      page: pageState({ asks, setUp: true }),
+      setup: did("Cockpit set 14:32Z: ALT 4500"),
+    }),
+    "busy|" + asks + "|",
+  );
+  // The avionics' question, over the way to the route's start, but not
+  // over what the airport's set-up waits for, which the page's steps say.
+  const asked = {
+    status: "The G1000 asks whether to load EDKB-EDFE",
+    sent: false,
+    page: pageState({ asked: true }),
+  };
+  assert.equal(
+    of(Object.assign({ steps: step(1, "At its start", "x") }, asked)),
+    "busy|The G1000 asks whether to load EDKB-EDFE|",
+  );
+  assert.equal(
+    of(Object.assign({ steps: step(2, "Battery", "Turn it on") }, asked)),
+    "busy|Turn it on|Step 3 of 5",
+  );
+});
+
+test("stepsHtml: a ring for each step, ticked where done, what to do, and the avionics' power as a bar", () => {
+  const { stepsHtml } = app();
+  const steps = (at, o) =>
+    Object.assign(
+      {
+        steps: ["Route", "At its start", "Battery", "Avionics", "Set"].map(
+          (label, i) => ({ label, done: i < at }),
+        ),
+        at,
+        short: "",
+        title: "Do <this>",
+        text: "Then & that",
+        lasted: null,
+        stuck: false,
+      },
+      o,
+    );
+  const html = stepsHtml(steps(2));
+  assert.equal(html.split('"sdc-tick"').length - 1, 2);
+  assert.equal(html.split('class="sdc-step sdc-done"').length - 1, 2);
+  assert.match(html, /class="sdc-step sdc-now">(?:(?!sdc-step).)*>Battery</);
+  // The line to the step to do now is green.
+  assert.equal(html.split("sdc-line sdc-done").length - 1, 4);
+  assert.ok(
+    html.includes("Do &lt;this&gt;") && html.includes("Then &amp; that"),
+  );
+  assert.doesNotMatch(html, /sdc-second|sdc-warn/);
+  const bar = stepsHtml(steps(4, { lasted: 3 }));
+  assert.equal(bar.split('class="sdc-second sdc-on"').length - 1, 3);
+  assert.equal(bar.split('class="sdc-second"').length - 1, 2);
+  assert.match(
+    stepsHtml(steps(2, { stuck: true })),
+    /<div class="sdc-warn">On already\? Then this aircraft doesn&#39;t tell the app that it has power, so the app can&#39;t set the cockpit: set it by hand</,
+  );
+});
+
+test("view: the steps on the Cockpit page while the set-up waits, with what it will set, then what it set", () => {
+  const { scope, sender, r } = viewed({
+    "KOHLSMAN SETTING MB:1": 1013,
+    "SEA LEVEL PRESSURE": 1018,
+    "COM AVAILABLE:1": 1,
+    "COM AVAILABLE:2": 1,
+  });
+  const shown = (name) => r[name].instance.style.display !== "none";
+  const text = (name) =>
+    r[name].instance.innerHTML
+      .replace(/<[^>]*>/g, "|")
+      .replace(/\|+/g, "|")
+      .replace(/\u00a0/g, " ");
+  assert.ok(!shown("stepsCard"));
+  assert.equal(text("setupHead"), "|Not set yet|");
+  sender.setupSwitch.on.set(false);
+  assert.equal(text("setupHead"), "|Cockpit set-up is off|");
+  sender.setupSwitch.on.set(true);
+
+  sender.details.set(routeDetails(scope, ROUTE));
+  sender.route = ROUTE;
+  sender.setupState.set(
+    "Cockpit set-up waits for the avionics' power\nPower after 30 s: …",
+  );
+  const steps = new scope.SetupSteps();
+  steps.lookPower();
+  const look = (o) =>
+    steps.look(
+      Object.assign(
+        {
+          state: sender.setupState.get(),
+          route: true,
+          from: "AD01",
+          atStart: true,
+          moving: false,
+          noLoads: "",
+        },
+        o,
+      ),
+    );
+  sender.steps.set(look());
+  assert.ok(shown("stepsCard"));
+  assert.equal(text("setupHead"), "|Will be set|");
+  assert.match(r.setupValues.instance.innerHTML, /sdc-three sdc-coming/);
+  assert.match(text("setupValues"), /Payload\|80 kg\|/);
+  // Until the sim's facilities are known, whose radios.
+  assert.equal(
+    text("setupNot"),
+    "Also the COM radios for its start and the NAV radios for the route",
+  );
+  sender.facs = {
+    id: ROUTE.id,
+    result: { facs: [NAV_FACILITIES[0], null, null] },
+  };
+  sender.steps.set(look());
+  assert.match(
+    text("setupValues"),
+    /\|COM1\|121\.855\|EDAA Delivery\|COM2\|123\.130\|EDAA ATIS\|/,
+  );
+  assert.ok(!shown("setupNot"));
+  // Not the fuel and payload where it wouldn't load them.
+  sender.steps.set(look({ noLoads: "the engines run" }));
+  assert.doesNotMatch(text("setupValues"), /Payload/);
+  assert.equal(text("setupNot"), "Not the fuel and payload: the engines run");
+  sender.steps.set(look());
+  assert.match(text("setupLine"), /What it waits for/);
+  assert.match(
+    text("setupMore"),
+    /waits for the avionics&#39; power\|Power after 30 s: …/,
+  );
+  // Without the fuel and payload switched on, not those.
+  sender.loadsSwitch.on.set(false);
+  assert.doesNotMatch(text("setupValues"), /Payload|Fuel/);
+
+  // Without a route for the flight, those of the airport alone, though
+  // the route flown is still shown: with a route plugin, whose they are.
+  const alone =
+    "Cockpit set-up waits for the avionics' power\nFor EDAA, without a route: after the landing";
+  sender.steps.set(look({ route: false, state: alone }));
+  assert.equal(text("setupHead"), "|Will be set for EDAA|");
+  assert.ok(!shown("setupValues"));
+  assert.equal(text("setupNot"), "The QNH and the COM radios");
+  const edaa = NAV_FACILITIES[0];
+  sender.setup.waiting = {
+    route: scope.airportRoute(edaa),
+    departure: edaa,
+    fixes: [],
+  };
+  sender.steps.set(look({ route: false, state: alone }));
+  assert.match(text("setupValues"), /^\|QNH\|.*\|COM1\|.*\|COM2\|/);
+  assert.doesNotMatch(text("setupValues"), /Payload|Heading|Altitude/);
+  assert.ok(!shown("setupNot"));
+  sender.setup.waiting = null;
+
+  // What it did, once it did, instead, escaped.
+  sender.steps.set(null);
+  sender.setupStatus.set("Cockpit set 01:00Z: HDG 090; not taken: ALT");
+  sender.setupWarn = true;
+  sender.setupLines.set([
+    "Heading bug 090°: <b>",
+    "Autopilot altitude FL80 not taken by this aircraft",
+    "ADF not set: no NDB on the route",
+  ]);
+  assert.ok(!shown("stepsCard"));
+  assert.equal(
+    r.setupHead.instance.innerHTML,
+    '<div class="sdc-item"><span class="sdc-mark warn"></span>Cockpit set 01:00Z</div>',
+  );
+  assert.equal(text("setupValues"), "|Heading|090°|");
+  assert.equal(
+    text("setupBad"),
+    "|Autopilot altitude FL80 not taken by this aircraft|",
+  );
+  assert.equal(text("setupNot"), "Not set: ADF (no NDB on the route)");
+  assert.match(text("setupMore"), /Heading bug 090°: &lt;b&gt;/);
+  // About to set up anew: what it will set, no warning, and what it did
+  // below a tap.
+  sender.steps.set(look());
+  assert.equal(text("setupHead"), "|Will be set again|");
+  assert.match(text("setupValues"), /\|COM1\|/);
+  assert.ok(!shown("setupBad"));
+  assert.match(
+    text("setupMore"),
+    /^\|Cockpit set 01:00Z: .*\|Heading bug 090°.*not taken by/,
+  );
+  sender.steps.set(null);
+  // Of a set again, what was set before it too, listed below a tap.
+  sender.setupEarlier = ["COM1 121.900: EDAA's", "Heading bug 080°"];
+  sender.setupStatus.set("Cockpit set again 01:05Z (the route changed)");
+  assert.equal(text("setupValues"), "|COM1|121.900|EDAA|Heading|090°|changed|");
+  assert.match(
+    text("setupMore"),
+    /Heading bug 090°.*\|Set before:\|COM1 121\.900.*\|Heading bug 080°/,
+  );
+  sender.setupEarlier = [];
+  // What a tap on Set up the cockpit now asked the route plugin for, in
+  // its place, the Route card saying what happened to the route.
+  const route = text("routeLine");
+  const asks = "Asking the G1000 to set up the cockpit…";
+  sender.page.set(pageState({ asks }));
+  assert.equal(text("setupHead"), "|" + asks + "|");
+  assert.ok(r.statusBar.instance.innerHTML.includes(asks));
+  assert.equal(text("routeLine"), route);
+  sender.page.set(pageState());
+  // One that set nothing the page knows: all it says.
+  sender.setupWarn = false;
+  sender.setupStatus.set("Cockpit set 01:00Z: LIGHTS");
+  sender.setupLines.set([]);
+  assert.equal(text("setupHead"), "|Cockpit set 01:00Z: LIGHTS|");
+  assert.ok(!shown("setupValues") && !shown("setupBad") && !shown("setupNot"));
+});
+
+test("view: Send to avionics on the Cockpit page, filled where needed, then on the Plan page too, Send again once sent", () => {
   const { sender, r } = viewed();
   let sent = 0;
   sender.sendNewest = () => sent++;
-  const card = r.statusCard.instance;
-  const row = r.sendButtons.instance;
-  // Below the line and what it shows, a row of its own.
-  assert.deepEqual(card.children, [
-    r.statusFold.instance,
-    r.statusMore.instance,
-    row,
-  ]);
-  assert.equal(card.props.class, "sdc-card sdc-stack");
-  assert.equal(row.children.length, 2);
-  assert.equal(row.children[0], r.send.instance);
-  assert.equal(row.children[1], r.setUp.instance);
-  assert.equal(row.style.display, "none");
-
-  // Can send, not needed: only below the line opened, which shows
-  // nothing else without the set-up's lines.
+  const shown = () =>
+    [r.sendButtons, r.sendRow].map((x) => x.instance.style.display !== "none");
+  const filled = () => r.send.instance.classes.has("sdc-needed");
+  assert.deepEqual(shown(), [false, false]);
+  // Can send, not needed.
   sender.canSend.set(true);
-  assert.equal(row.style.display, "none");
-  assert.equal(r.statusChevron.instance.style.display, "");
-  r.statusFold.instance.listeners.click();
-  assert.equal(row.style.display, "");
-  assert.equal(r.statusMore.instance.style.display, "none");
-  // Gone while opened, e.g. as a route plugin loads the routes.
+  assert.deepEqual(shown(), [true, false]);
+  assert.ok(!filled());
+  // Gone, e.g. as a route plugin loads the routes.
   sender.canSend.set(false);
-  assert.equal(row.style.display, "none");
-  sender.canSend.set(true);
-  r.statusFold.instance.listeners.click();
-  assert.equal(row.style.display, "none");
-
-  // Needed: shown, and the line has nothing more to show.
+  assert.deepEqual(shown(), [false, false]);
+  // Needed.
   sender.page.set(pageState({ send: true }));
-  assert.equal(row.style.display, "");
-  assert.equal(r.statusChevron.instance.style.display, "none");
+  assert.deepEqual(shown(), [true, true]);
+  assert.ok(filled());
   r.send.instance.listeners.click();
-  assert.equal(sent, 1);
+  r.sendHere.instance.listeners.click();
+  assert.equal(sent, 2);
 
   assert.equal(r.send.instance.textContent, "Send to avionics");
+  assert.equal(r.sendHere.instance.textContent, "Send to avionics");
   sender.sent.set(true);
   assert.equal(r.send.instance.textContent, "Send again");
   sender.sent.set(false);
   assert.equal(r.send.instance.textContent, "Send to avionics");
-
-  // Not without a route to send.
-  sender.page.set(pageState());
-  sender.canSend.set(false);
-  r.statusFold.instance.listeners.click();
-  assert.equal(row.style.display, "none");
 });
 
-test("view: Set up the cockpit now beside Send to avionics, where needed, else once the status line is opened", () => {
+test("view: Set up the cockpit now on the Cockpit page wherever it can, filled where needed", () => {
   const { sender, r } = viewed();
   let taps = 0;
   sender.setUpNow = () => taps++;
-  const shown = () =>
-    [r.sendButtons, r.send, r.setUp].map((x) => x.instance.style.display);
-  assert.equal(shown()[0], "none");
+  const row = r.setUpButtons.instance;
+  const filled = () => r.setUp.instance.classes.has("sdc-needed");
+  assert.equal(row.style.display, "none");
   sender.canSetUp.set(true);
-  assert.equal(shown()[0], "none");
-  assert.equal(r.statusChevron.instance.style.display, "");
-  // Opened, without a route to send.
-  r.statusFold.instance.listeners.click();
-  assert.deepEqual(shown(), ["", "none", ""]);
-  sender.canSend.set(true);
-  assert.deepEqual(shown(), ["", "", ""]);
-  r.statusFold.instance.listeners.click();
-  assert.equal(shown()[0], "none");
-  // Needed: alone, the other below the line still to open.
+  assert.equal(row.style.display, "");
+  assert.ok(!filled());
   sender.page.set(pageState({ setUp: true }));
-  assert.deepEqual(shown(), ["", "none", ""]);
-  assert.equal(r.statusChevron.instance.style.display, "");
+  assert.ok(filled());
   r.setUp.instance.listeners.click();
   assert.equal(taps, 1);
+  sender.page.set(pageState());
+  sender.canSetUp.set(false);
+  assert.equal(row.style.display, "none");
 });
 
 test("view: the button that sends loads the route where a route plugin does", () => {
@@ -1903,112 +2429,121 @@ test("view: the button that sends loads the route where a route plugin does", ()
   assert.equal(r.send.instance.textContent, "Load again in the G3000");
 });
 
-test("view: Load fuel and payload below their line, with why, where needed, else once it is opened", () => {
+test("view: the fuel and payload on the Plan page, with Load where it can, filled, with why, where needed, then on the Cockpit page too", () => {
   const { scope, sender, r } = viewed();
   let loaded = 0;
   sender.loadNewest = () => loaded++;
-  const card = r.fuelCard.instance;
-  const row = r.loadButtons.instance;
-  const why = r.loadWhy.instance;
-  assert.deepEqual(card.children, [
-    r.fuelFold.instance,
-    r.fuelMore.instance,
-    why,
-    row,
-    r.loadStatus.instance,
-    r.mass.instance,
-  ]);
-  assert.deepEqual(row.children, [r.load.instance]);
+  const shown = (name) => r[name].instance.style.display !== "none";
+  const text = (name) =>
+    r[name].instance.innerHTML.replace(/<[^>]*>/g, "").replace(/\u00a0/g, " ");
   // Nothing to say: no card.
-  assert.equal(card.style.display, "none");
+  assert.ok(!shown("fuelCard") && !shown("needCard"));
 
   sender.details.set(routeDetails(scope, ROUTE));
-  assert.equal(card.style.display, "");
-  assert.equal(r.fuelLine.instance.innerHTML, sdcList("Payload 80\u00a0kg"));
-  assert.equal(r.fuelChevron.instance.style.display, "");
-  assert.equal(r.fuelMore.instance.style.display, "none");
-  assert.equal(row.style.display, "none");
-  assert.equal(why.style.display, "none");
+  assert.ok(shown("fuelCard") && !shown("needCard"));
+  assert.match(text("fuelHead"), /^Payload80 kg/);
+  assert.ok(!shown("loadButtons") && !shown("loadedLine"));
 
-  // The table below, and Load once it can load.
+  // The table below a tap.
+  assert.equal(text("fuelLine"), "Tanks and seats");
+  assert.ok(!shown("fuelMore"));
   r.fuelFold.instance.listeners.click();
-  assert.equal(r.fuelMore.instance.style.display, "");
+  assert.ok(shown("fuelMore"));
   assert.match(r.fuelMore.instance.innerHTML, /^<table class="sdc-loads">/);
-  assert.equal(row.style.display, "none");
   sender.canLoad.set(true);
-  assert.equal(row.style.display, "");
-  assert.equal(why.style.display, "none");
-  r.fuelFold.instance.listeners.click();
-  assert.equal(row.style.display, "none");
+  assert.ok(shown("loadButtons") && !shown("needCard"));
+  assert.ok(!r.load.instance.classes.has("sdc-needed"));
 
-  // Needed: with why, escaped, also closed.
+  // Needed: with why, escaped, on both pages.
   sender.page.set(pageState({ load: "Fuel and payload not loaded: <why>" }));
-  assert.equal(row.style.display, "");
-  assert.equal(why.style.display, "");
-  assert.equal(why.innerHTML, "Fuel and payload not loaded: &lt;why&gt;");
+  assert.ok(r.load.instance.classes.has("sdc-needed"));
+  assert.ok(shown("needCard") && shown("needButtons"));
+  // Above the others, amber, as what is wrong, not as what the pilot has
+  // left to himself.
+  const amber = () => [
+    /"sdc-warn"/.test(r.needLine.instance.innerHTML),
+    /sdc-mark warn/.test(r.loadedLine.instance.innerHTML),
+  ];
+  sender.page.set(
+    pageState({ load: "Fuel and payload not loaded: <why>", missed: true }),
+  );
+  const [first] = r.cockpitPage.instance.children[1].children;
+  assert.equal(first.children[0], r.needCard.instance);
+  assert.deepEqual(amber(), [true, true]);
+  sender.page.set(pageState({ load: "Cockpit set-up is off" }));
+  assert.deepEqual(amber(), [false, false]);
+  assert.equal(text("needLine"), "Cockpit set-up is off");
+  // To come by itself: said on the Plan page alone, the button not filled.
+  sender.page.set(
+    pageState({ later: "Will be loaded with the cockpit set-up" }),
+  );
+  assert.equal(text("loadedLine"), "Will be loaded with the cockpit set-up");
+  assert.ok(!shown("needCard"));
+  assert.ok(!r.load.instance.classes.has("sdc-needed"));
+  sender.page.set(pageState({ load: "Fuel and payload not loaded: <why>" }));
+  assert.equal(text("loadedLine"), "Fuel and payload not loaded: &lt;why&gt;");
+  assert.equal(text("needLine"), "Fuel and payload not loaded: &lt;why&gt;");
   r.load.instance.listeners.click();
-  assert.equal(loaded, 1);
+  r.loadHere.instance.listeners.click();
+  assert.equal(loaded, 2);
 
-  // The warning before takeoff in the line's place, Load below it,
-  // without a why of its own.
+  // The warning before takeoff, Load without a why of its own.
   sender.taxiStatus.set("Before takeoff: <payload>");
+  sender.page.set(pageState({ load: "" }));
+  assert.equal(text("taxiLine"), "Before takeoff: &lt;payload&gt;");
+  assert.equal(text("needLine"), "Before takeoff: &lt;payload&gt;");
+  assert.ok(shown("loadButtons") && !shown("loadedLine"));
+
+  // What loading said, on both, until the flight ends.
+  sender.taxiStatus.set("");
+  sender.page.set(pageState());
+  sender.loadStatus.set("Loaded at 01:00Z: <x>");
+  assert.equal(text("loadStatus"), "Loaded at 01:00Z: &lt;x&gt;");
+  assert.equal(text("needStatus"), "Loaded at 01:00Z: &lt;x&gt;");
+  assert.ok(shown("needCard") && !shown("needButtons"));
+
+  // Loaded with the set-up.
+  sender.loadStatus.set("");
+  sender.setupStatus.set("Cockpit set 01:00Z: fuel and payload");
+  sender.setupLines.set(["Fuel and payload, SkyDemon's: payload on 1 station"]);
+  assert.equal(text("loadedLine"), "Loaded with the cockpit set-up");
+  assert.ok(!shown("needCard"));
+
+  // Where the aircraft differ, said on the line to tap.
+  const d = routeDetails(scope, ROUTE);
+  d.plan.differences = ["Maximum takeoff mass 1,000 kg, not 1,100 kg"];
+  sender.details.set(d);
   assert.equal(
     r.fuelLine.instance.innerHTML,
-    '<span class="sdc-warn">Before takeoff: &lt;payload&gt;</span>',
+    '<span class="sdc-warn">The aircraft differs from SkyDemon\'s</span>',
   );
-  sender.page.set(pageState({ load: "" }));
-  assert.equal(row.style.display, "");
-  assert.equal(why.style.display, "none");
 });
 
-test("view: the tools last, closed, their line telling the cockpit set-up's switch", () => {
+test("view: the cockpit set-up's switches, each with what it does and whether it is on", () => {
   const { sender, r } = viewed();
-  let toggled = 0;
-  sender.toggleSetup = () => toggled++;
-  assert.equal(r.colA.instance.children.at(-1), r.toolsCard.instance);
-  assert.equal(
-    r.toolsLine.instance.innerHTML,
-    sdcList("Tools", "Cockpit set-up: on"),
-  );
-  assert.equal(r.toolsMore.instance.style.display, "none");
-  assert.equal(r.toolsChevron.instance.style.display, "");
-  // The switch below, after its hint, saying how it is.
-  const tools = r.toolsMore.instance.children;
-  const button = r.setupSwitch.instance;
-  const at = tools.findIndex((c) => c.children.includes(button));
-  assert.equal(tools[at].props.class, "sdc-buttons");
+  const toggled = [];
+  sender.toggleSetup = () => toggled.push("setup");
+  sender.toggleLoads = () => toggled.push("loads");
+  const text = (name) =>
+    r[name].instance.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
   assert.match(
-    tools[at - 1].children[0],
-    /^At the route's start: fuel and payload, radios, QNH, .*; without a route, the airport's QNH and radios$/,
+    text("setupSwitch"),
+    /^\|Cockpit set-up\|At the route&#39;s start; without a route, the airport&#39;s QNH and radios\|On\|$/,
   );
-  assert.equal(button.textContent, "Cockpit set-up: on");
+  assert.equal(
+    text("loadsSwitch"),
+    "|With fuel and payload|Off: you load them yourself|On|",
+  );
+  assert.match(r.setupSwitch.instance.innerHTML, /sdc-track sdc-on/);
   sender.setupSwitch.on.set(false);
-  assert.equal(button.textContent, "Cockpit set-up: off");
-  assert.equal(
-    r.toolsLine.instance.innerHTML,
-    sdcList("Tools", "Cockpit set-up: off"),
-  );
-  button.listeners.click();
-  assert.equal(toggled, 1);
-  // That of its fuel and payload beside it, told in the line while off.
-  const loads = r.loadsSwitch.instance;
-  assert.deepEqual(plain(tools[at].children.length), 2);
-  assert.equal(tools[at].children[1], loads);
-  assert.equal(loads.textContent, "With fuel and payload: on");
+  assert.match(text("setupSwitch"), /\|Off\|$/);
+  assert.doesNotMatch(r.setupSwitch.instance.innerHTML, /sdc-on/);
+  assert.match(text("loadsSwitch"), /\|On\|$/);
   sender.loadsSwitch.on.set(false);
-  assert.equal(loads.textContent, "With fuel and payload: off");
-  assert.equal(
-    r.toolsLine.instance.innerHTML,
-    sdcList("Tools", "Cockpit set-up: off"),
-  );
-  sender.setupSwitch.on.set(true);
-  assert.equal(
-    r.toolsLine.instance.innerHTML,
-    sdcList("Tools", "Cockpit set-up: on, without fuel and payload"),
-  );
-  sender.toggleLoads = () => (toggled = "loads");
-  loads.listeners.click();
-  assert.equal(toggled, "loads");
+  assert.match(text("loadsSwitch"), /\|Off\|$/);
+  r.setupSwitch.instance.listeners.click();
+  r.loadsSwitch.instance.listeners.click();
+  assert.deepEqual(toggled, ["setup", "loads"]);
   // What failed, only then.
   assert.equal(r.switchLine.instance.style.display, "none");
   sender.setupSwitch.status.set("Not changed (<no answer>)");
@@ -2017,80 +2552,64 @@ test("view: the tools last, closed, their line telling the cockpit set-up's swit
     "Not changed (&lt;no answer&gt;)",
   );
   assert.equal(r.switchLine.instance.style.display, "");
-  r.toolsFold.instance.listeners.click();
-  assert.equal(r.toolsMore.instance.style.display, "");
 });
 
-test("view: SkyDemonConnect's version at the tools' end, small, once an answer told it, escaped", () => {
+test("view: SkyDemonConnect's version at the Cockpit page's end, small, once an answer told it, escaped", () => {
   const { sender, r } = viewed();
   const line = r.versionLine.instance;
-  assert.equal(r.toolsMore.instance.children.at(-1), line);
-  assert.equal(line.props.class, "sdc-hint");
+  const [, columns] = r.cockpitPage.instance.children;
+  assert.equal(columns.children[1].children.at(-1), line);
+  assert.equal(line.props.class, "sdc-hint sdc-plain");
   assert.equal(line.style.display, "none");
-  assert.equal(line.innerHTML, "");
   sender.connectVersion.set("v0.9.1-31-gbcaddc6");
   assert.equal(line.innerHTML, "SkyDemonConnect v0.9.1-31-gbcaddc6");
   assert.equal(line.style.display, "");
-  // A line of its own, not a part of the tools' line's list.
-  assert.equal(
-    r.toolsLine.instance.innerHTML,
-    sdcList("Tools", "Cockpit set-up: on"),
-  );
-  assert.doesNotMatch(line.innerHTML, /sdc-dots|sdc-part/);
   sender.connectVersion.set("<dev>");
   assert.equal(line.innerHTML, "SkyDemonConnect &lt;dev&gt;");
   sender.connectVersion.set("");
   assert.equal(line.style.display, "none");
 });
 
-test("statusHtml: each part on its own line after its dot, green where done, amber where not all taken, escaped", () => {
-  const { statusHtml } = app();
-  const mark = (cls, text) =>
-    '<div class="sdc-item"><span class="sdc-mark' +
-    (cls ? " " + cls : "") +
-    '"></span>' +
-    text +
-    "</div>";
-  assert.equal(statusHtml("", false, "", false), "");
-  assert.equal(
-    statusHtml("Not <sent>", false, "", false),
-    mark("", "Not &lt;sent&gt;"),
+test("view: once landed, where and how long, in place of the next point", () => {
+  const { scope, sender, r, values } = viewed();
+  const shown = (name) => r[name].instance.style.display !== "none";
+  const text = (name) =>
+    r[name].instance.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+  sender.details.set(routeDetails(scope, ROUTE));
+  const live = {
+    routeId: ROUTE.id,
+    legIndex: 2,
+    at: [null, null, { nm: 5, ete: 60, eta: 3600, fuel: 10 }],
+    passed: [3000, 3300, null],
+    gs: 90,
+    fob: 20,
+    lbsPerGallon: 6,
+    flow: 0,
+  };
+  sender.live.set(live);
+  assert.ok(shown("nextCard") && !shown("landedCard"));
+  const end = ROUTE.points[ROUTE.points.length - 1];
+  const times = (o) =>
+    sender.times.set(Object.assign(scope.noTimes(), { takeoff: 3000 }, o));
+  values["PLANE LATITUDE"] = end.lat;
+  values["PLANE LONGITUDE"] = end.lon;
+  times({ landing: 3600 });
+  sender.live.set(Object.assign({}, live));
+  assert.ok(!shown("nextCard") && shown("landedCard"));
+  assert.match(
+    text("landedCard"),
+    /^\|Landed at AD02\|01:00Z\|Flight time\|0:10\|/,
   );
-  assert.equal(statusHtml("Handed", true, "", false), mark("ok", "Handed"));
-  assert.equal(
-    statusHtml("", false, "Cockpit set 01:00Z: ALT 4500", false),
-    mark("ok", "Cockpit set 01:00Z: ALT 4500"),
-  );
-  assert.equal(
-    statusHtml(
-      "Handed",
-      true,
-      "Cockpit set 01:00Z: HDG 090; not taken: ALT",
-      true,
-    ),
-    mark("ok", "Handed") +
-      mark("warn", "Cockpit set 01:00Z: HDG 090; not taken: ALT"),
-  );
-  assert.equal(
-    statusHtml(
-      "",
-      false,
-      "The G1000: Cockpit set-up 01:00Z: nothing set",
-      false,
-    ),
-    mark("", "The G1000: Cockpit set-up 01:00Z: nothing set"),
-  );
-  // What it does, waiting, never amber.
-  assert.equal(
-    statusHtml(
-      "",
-      false,
-      "Cockpit set-up waits for the avionics' power",
-      true,
-      true,
-    ),
-    mark("", "Cockpit set-up waits for the avionics&#39; power"),
-  );
+  // Where it landed stays as it taxies, or is looked at elsewhere.
+  values["PLANE LATITUDE"] = end.lat + 1;
+  times({ landing: 3600, onBlocks: 3700 });
+  assert.match(text("landedCard"), /Landed at AD02/);
+  // Off again, and landed away from the destination.
+  times({});
+  sender.live.set(Object.assign({}, live));
+  assert.ok(shown("nextCard") && !shown("landedCard"));
+  times({ landing: 4000 });
+  assert.match(text("landedCard"), /^\|Landed\|01:06Z\|/);
 });
 
 test("pluginSetupWarn: a route plugin's set-up not all taken, by its line or, cut short, by its lines", () => {
@@ -2256,9 +2775,9 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
   );
 });
 
-test("fuelSummaryHtml and takeoffMass: the fuel, payload and takeoff mass in one line", () => {
+test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   const values = Object.assign({}, C172, { "EMPTY WEIGHT": 900 * LBS });
-  const { fuelSummaryHtml, takeoffMass, safeLoadPlan } = app(values);
+  const { fuelHeadHtml, takeoffMass, safeLoadPlan } = app(values);
   const route = {
     id: "r",
     fuelUnit: "L",
@@ -2270,40 +2789,43 @@ test("fuelSummaryHtml and takeoffMass: the fuel, payload and takeoff mass in one
       { name: "Rear", fuel: false, amount: 120.4 },
     ],
   };
-  const html = (r, taxi) =>
-    fuelSummaryHtml({ route: r, plan: safeLoadPlan(r) }, taxi || "");
-  // A list of its parts, see listHtml, read here as its text.
-  const line = (r, taxi) => sdcFlat(html(r, taxi));
-  assert.equal(
-    html(route),
-    sdcList("Fuel 105.0 L", "Payload 200 kg", "TOW 1,172 / 1,200 kg"),
-  );
+  // Its values as text, each with its name and note.
+  const line = (r) =>
+    fuelHeadHtml({ route: r, plan: safeLoadPlan(r) })
+      .replace(/<div class="sdc-figure">/g, "; ")
+      .replace(/<\/div><div class="sdc-(value|label)">/g, " ")
+      .replace(/<\/?div[^>]*>/g, "")
+      .replace(/^; /, "");
   // 900 kg, 200.4 kg of payload, 100 L after the taxi fuel at 0.72 kg/L.
   assert.deepEqual(plain(takeoffMass(route)), { kg: 1172.4, maxKg: 1200 });
+  const fuel = "Fuel 105.0 L 27.7 gal";
+  const seats = "Payload 200 kg 2 stations";
   assert.equal(
     line(route),
-    "Fuel 105.0 L · Payload 200 kg · TOW 1,172 / 1,200 kg",
+    fuel + "; " + seats + "; Takeoff mass 1,172 kg of 1,200 kg",
   );
   // Above the maximum, in red; without one, the mass alone.
   const heavy = Object.assign({}, route, {
     profile: Object.assign({}, route.profile, { maxKg: 1100 }),
   });
-  assert.equal(
+  assert.ok(
+    line(heavy).endsWith(
+      '; Takeoff mass <span class="sdc-low">1,172 kg</span> of 1,100 kg',
+    ),
     line(heavy),
-    'Fuel 105.0 L · Payload 200 kg · <span class="sdc-low">TOW 1,172 / 1,100 kg</span>',
   );
   const noMax = Object.assign({}, route, {
     profile: { emptyKg: 900, fuelKgPerL: 0.72 },
   });
   assert.deepEqual(plain(takeoffMass(noMax)), { kg: 1172.4, maxKg: 0 });
-  assert.equal(line(noMax), "Fuel 105.0 L · Payload 200 kg · TOW 1,172 kg");
+  assert.ok(line(noMax).endsWith("; Takeoff mass 1,172 kg"), line(noMax));
   // In kg, the fuel's own mass.
   const kg = Object.assign({}, route, {
     fuelUnit: "kg",
     profile: { emptyKg: 900 },
   });
   assert.equal(takeoffMass(kg).kg, 900 + 200.4 + 100);
-  assert.match(line(kg), /^Fuel 105\.0 kg · /);
+  assert.match(line(kg), /^Fuel 105\.0 kg; /);
   // No mass where the fuel's or the aircraft's is unknown.
   for (const r of [
     Object.assign({}, route, { fuelUnitAssumed: true }),
@@ -2311,49 +2833,28 @@ test("fuelSummaryHtml and takeoffMass: the fuel, payload and takeoff mass in one
     Object.assign({}, route, { profile: null }),
   ]) {
     assert.equal(takeoffMass(r), null);
-    assert.equal(line(r), "Fuel 105.0 L · Payload 200 kg");
+    assert.equal(line(r), fuel + "; " + seats);
   }
   // No fuel: the payload's mass; no more taxi fuel than fuel.
   const payload = Object.assign({}, route, { loads: route.loads.slice(1) });
   assert.equal(takeoffMass(payload).kg, 1100.4);
-  assert.equal(line(payload), "Payload 200 kg · TOW 1,100 / 1,200 kg");
+  assert.equal(line(payload), seats + "; Takeoff mass 1,100 kg of 1,200 kg");
   const little = Object.assign({}, route, {
     loads: [{ name: "Fuel", fuel: true, amount: 2 }],
   });
   assert.equal(takeoffMass(little).kg, 900);
-
-  // Where SkyDemon's aircraft and the sim's differ, as a warning.
-  const differs = Object.assign({}, route, {
-    profile: Object.assign({}, route.profile, { emptyKg: 700 }),
-  });
-  assert.match(
-    line(differs),
-    / · <span class="sdc-warn">the aircraft differs<\/span>$/,
-  );
-  assert.equal(
-    line(Object.assign({}, differs, { loads: [] })),
-    'Fuel and payload · <span class="sdc-warn">the aircraft differs</span>',
-  );
-  // Nothing to say: nothing; the warning before takeoff in its place.
+  // Nothing to say: nothing.
   assert.equal(line(Object.assign({}, route, { loads: null })), "");
-  assert.equal(fuelSummaryHtml(null, ""), "");
-  assert.equal(
-    line(route, "Before takeoff: <x>"),
-    '<span class="sdc-warn">Before takeoff: &lt;x&gt;</span>',
-  );
-  assert.equal(
-    fuelSummaryHtml(null, "Before takeoff: x"),
-    '<span class="sdc-warn">Before takeoff: x</span>',
-  );
+  assert.equal(fuelHeadHtml(null), "");
 });
 
-test("Sender: the page's phase, before the flight until the route's start, then in flight until the flight ends", () => {
+test("Sender: the page's phase: the plan's until the route's start, the cockpit's there, the flight's from off blocks until the flight ends", () => {
   const { s, values } = talking({});
   const phase = () => {
     s.refreshPage();
     return s.page.get().phase;
   };
-  // A new flight starts before, whatever the one before was, also
+  // A new flight starts with the plan, whatever the one before was, also
   // before the next tick, which starts its block times over.
   const next = () => {
     s.leaveFlight();
@@ -2362,43 +2863,58 @@ test("Sender: the page's phase, before the flight until the route's start, then 
     values["GROUND VELOCITY"] = 0;
   };
   next();
-  assert.equal(phase(), "before");
-  // Moving on the ground, before off blocks: still before.
+  assert.equal(phase(), "plan");
+  // Moving on the ground, before off blocks: still.
   values["GROUND VELOCITY"] = 2;
-  assert.equal(phase(), "before");
+  assert.equal(phase(), "plan");
   // Nor in the air as the flight starts, a state the sim may still have
   // from before: only once seen flying, see flightSeen.
   values["SIM ON GROUND"] = 0;
   values["GROUND VELOCITY"] = 90;
-  assert.equal(phase(), "before");
+  assert.equal(phase(), "plan");
 
-  for (const [what, set] of [
-    ["sent", () => (s.sentId = "r")],
-    ["set up", () => s.setupStatus.set("Cockpit set 01:00Z: ALT 4500")],
-    ["flown", () => (s.seen = { flew: true, at: null })],
+  const flew = () => (s.seen = { flew: true, at: null });
+  const offBlocks = () =>
+    s.times.set(Object.assign({}, s.tracker.times, { offBlocks: 3600 }));
+  for (const [what, set, want] of [
+    ["sent", () => (s.sentId = "r"), "cockpit"],
     [
-      "off blocks",
-      () =>
-        s.times.set(Object.assign({}, s.tracker.times, { offBlocks: 3600 })),
+      "set up",
+      () => s.setupStatus.set("Cockpit set 01:00Z: ALT 4500"),
+      "cockpit",
     ],
+    ["flown", flew, "flight"],
+    ["off blocks", offBlocks, "flight"],
   ]) {
     next();
-    assert.equal(phase(), "before", what);
+    assert.equal(phase(), "plan", what);
     set();
-    assert.equal(phase(), "flight", what);
-    // Then until the flight ends, also landed, or with another route.
+    assert.equal(phase(), want, what);
+    // Then never back until the flight ends, also landed, or with another
+    // route.
     s.sentId = null;
     s.setupStatus.set("");
     s.times.set(s.tracker.times);
     values["SIM ON GROUND"] = 1;
     values["GROUND VELOCITY"] = 0;
-    assert.equal(phase(), "flight", what);
+    assert.equal(phase(), want, what);
     assert.equal(s.page.get().flight, s.flight);
   }
-  // No flight: before.
+  // From the cockpit's to the flight's.
+  next();
+  s.sentId = "r";
+  assert.equal(phase(), "cockpit");
+  offBlocks();
+  assert.equal(phase(), "flight");
+  // Not the cockpit's for the airport alone, without a route.
+  next();
+  s.setupShownFor = "airport:EDDK";
+  s.setupStatus.set("Cockpit set 01:00Z: QNH 1018");
+  assert.equal(phase(), "plan");
+  // No flight: the plan's.
   s.sentId = "r";
   s.away = true;
-  assert.equal(phase(), "before");
+  assert.equal(phase(), "plan");
 });
 
 test("Sender: Send to avionics where the route wasn't sent, and isn't being sent", () => {
@@ -2429,8 +2945,9 @@ test("Sender: Send to avionics where the route wasn't sent, and isn't being sent
 });
 
 test("Sender: the page as a route at its start is sent and set up by itself, or offered elsewhere", async () => {
-  // At its start: sent, and in flight once sent; Load not needed once
-  // the set-up loaded the fuel and payload, nor while it is about to.
+  // At its start: sent, the cockpit's page as the set-up sets up; Load
+  // not needed once it loaded the fuel and payload, nor while it is about
+  // to.
   const box = { route: NAV_ROUTE, sendHeld: null };
   let release;
   box.sendHeld = new Promise((resolve) => {
@@ -2439,13 +2956,20 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
   const { s } = cockpitSender(box);
   await poll(s);
   assert.equal(s.canLoad.get(), true);
-  assert.deepEqual(plain(s.page.get()), pageState({ flight: 1 }));
+  assert.deepEqual(
+    plain(s.page.get()),
+    pageState({
+      phase: "cockpit",
+      flight: 1,
+      later: "Will be loaded with the cockpit set-up",
+    }),
+  );
   release();
   await settle();
   assert.equal(box.sent.length, 1);
   assert.deepEqual(
     plain(s.page.get()),
-    pageState({ phase: "flight", flight: 1 }),
+    pageState({ phase: "cockpit", flight: 1, of: "route", told: true }),
   );
 
   // Not while the set-up reads back what it put in, nor once it did.
@@ -2471,13 +2995,16 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
   assert.deepEqual(
     plain(t.s.page.get()),
     pageState({
-      phase: "flight",
+      phase: "cockpit",
       flight: 1,
       load: "Fuel and payload not loaded: the parking brake is off",
+      missed: true,
+      of: "route",
+      told: true,
     }),
   );
 
-  // Away from its start, saved before the flight: offered, before.
+  // Away from its start, saved before the flight: offered, on the plan's page.
   const away = { route: ROUTE };
   const u = routeSender(away);
   u.values["PLANE LATITUDE"] = 51;
@@ -2488,7 +3015,7 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
     pageState({
       send: true,
       flight: 1,
-      load: "The cockpit set-up loads them at the route's start (60 NM away)",
+      later: "The cockpit set-up loads them at the route's start (60 NM away)",
     }),
   );
   // Not once a route plugin loads the routes, with that answer.
@@ -2498,14 +3025,14 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
   away.g1000 = false;
   await pollGone(u.s, u.clock);
   assert.equal(u.s.page.get().send, true);
-  // Sent with a tap: no longer needed, at once, and in flight.
+  // Sent with a tap: no longer needed, at once, and the cockpit's page.
   u.s.sendNewest();
   assert.equal(u.s.page.get().send, false);
   await settle();
   assert.equal(away.sent.length, 1);
   assert.equal(u.s.page.get().send, false);
-  assert.equal(u.s.page.get().phase, "flight");
-  // The flight left: before again, nothing needed.
+  assert.equal(u.s.page.get().phase, "cockpit");
+  // The flight left: the plan again, nothing needed.
   away.state = 1;
   await poll(u.s);
   assert.deepEqual(plain(u.s.page.get()), pageState({ flight: 2 }));
@@ -2581,86 +3108,55 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
   );
 });
 
-test("view: from WIDE_PX on, two columns, the cards left, the flight right, in the phase's order", () => {
-  const { sender, view, r } = viewed();
-  const names = new Map(
-    Object.entries(r).map(([name, ref]) => [ref.instance, name]),
-  );
-  const order = () =>
-    [r.colA, r.colB].map((col) =>
-      col.instance.children.map((c) => names.get(c)),
-    );
+test("view: from WIDE_PX on, each page in two columns", () => {
+  const { view, r } = viewed();
   const root = r.root.instance;
-  const main = r.main.instance;
-  const one = [
-    "planCard",
-    "statusCard",
-    "routeBox",
-    "fuelCard",
-    "live",
-    "times",
-    "toolsCard",
-  ];
-  // Not shown yet, of no width: one column, as made.
+  const wide = () => r.main.instance.classes.has("sdc-wide");
+  // Each page's parts are in two columns, one above the other until wide.
+  for (const name of ["plan", "cockpit", "flight"]) {
+    const columns = r[name + "Page"].instance.children.at(-1);
+    assert.equal(columns.props.class, "sdc-cols", name);
+    assert.deepEqual(
+      Array.from(columns.children, (c) => c.props.class),
+      ["sdc-col", "sdc-col"],
+      name,
+    );
+  }
+  // Not shown yet, of no width: one column.
   root.clientWidth = 0;
   view.onOpen();
-  assert.deepEqual(order(), [one, []]);
   assert.equal(view.areaWidth(), 0);
-  // Narrow, as opened: one column, the second hidden.
-  root.clientWidth = 530;
-  view.onOpen();
-  assert.deepEqual(order(), [one, []]);
-  assert.equal(r.colB.instance.style.display, "none");
-  assert.ok(!main.classes.has("sdc-wide"));
-  // The tablet's, in portrait: one column too.
-  root.clientWidth = 940;
-  view.onOpen();
-  assert.ok(!main.classes.has("sdc-wide"));
-  // Opened again, wide, and narrow again.
+  assert.ok(!wide());
+  // Narrow, and the tablet's in portrait: one.
+  for (const px of [530, 940]) {
+    root.clientWidth = px;
+    view.onOpen();
+    assert.ok(!wide(), String(px));
+  }
+  // As wide as a window on the PC, opened or resumed: two.
   root.clientWidth = 1280;
   view.onOpen();
-  assert.ok(main.classes.has("sdc-wide"));
+  assert.ok(wide());
   root.clientWidth = 530;
   view.onOpen();
-  assert.ok(!main.classes.has("sdc-wide"));
-  // As wide as a window on the PC, resumed: two.
+  assert.ok(!wide());
   root.clientWidth = 1280;
   view.onResume();
-  assert.deepEqual(order(), [
-    ["planCard", "statusCard", "fuelCard", "toolsCard"],
-    ["routeBox", "live", "times"],
-  ]);
-  assert.equal(r.colB.instance.style.display, "");
-  assert.ok(main.classes.has("sdc-wide"));
-  // The pilot log's positions on one line from LOG_ROOM_PX on, at the
-  // text's 24 px, as much wider as it is larger: 28 px here.
-  r.routeBox.instance.clientWidth = 653;
-  view.measure();
-  assert.ok(!main.classes.has("sdc-roomy"));
-  r.routeBox.instance.clientWidth = 654;
-  view.measure();
-  assert.ok(main.classes.has("sdc-roomy"));
-  // In flight, each column in the phase's order.
-  sender.page.set(pageState({ phase: "flight", flight: 1 }));
-  assert.deepEqual(order(), [
-    ["statusCard", "fuelCard", "planCard", "toolsCard"],
-    ["live", "times", "routeBox"],
-  ]);
+  assert.ok(wide());
   // Resized: measured again at most every MEASURE_MS, while shown, from
   // WIDE_PX on.
   root.clientWidth = 1139;
   view.onUpdate(10000);
-  assert.ok(!main.classes.has("sdc-wide"));
-  assert.deepEqual(order()[1], []);
+  assert.ok(!wide());
   root.clientWidth = 1140;
   view.onUpdate(10999);
-  assert.ok(!main.classes.has("sdc-wide"));
+  assert.ok(!wide());
   view.onUpdate(11000);
-  assert.ok(main.classes.has("sdc-wide"));
+  assert.ok(wide());
   view.onPause();
   root.clientWidth = 530;
   view.onUpdate(20000);
-  assert.ok(main.classes.has("sdc-wide"));
+  assert.ok(wide());
   // Not during a tap.
   view.onResume();
   root.clientWidth = 1280;
@@ -2668,21 +3164,9 @@ test("view: from WIDE_PX on, two columns, the cards left, the flight right, in t
   root.listeners.mousedown();
   root.clientWidth = 530;
   view.onUpdate(30000);
-  assert.ok(main.classes.has("sdc-wide"));
+  assert.ok(wide());
   root.listeners.mouseup();
-  assert.ok(!main.classes.has("sdc-wide"));
-  assert.deepEqual(order(), [
-    [
-      "statusCard",
-      "live",
-      "times",
-      "routeBox",
-      "fuelCard",
-      "planCard",
-      "toolsCard",
-    ],
-    [],
-  ]);
+  assert.ok(!wide());
 });
 
 test("view: the text sized for the page's width, 24 px narrow, the EFB's 28 px on its tablet", () => {
@@ -2708,17 +3192,6 @@ test("view: the text sized for the page's width, 24 px narrow, the EFB's 28 px o
   ]);
   assert.equal(scope.fontFor(530), 24);
   assert.equal(scope.fontFor(940), 28);
-  // The pilot log's own width not told: as the column has it, the page
-  // less its padding, 560 px at 24 px from 608 px wide on.
-  root.clientWidth = 600;
-  view.measure();
-  assert.ok(!r.main.instance.classes.has("sdc-roomy"));
-  root.clientWidth = 608;
-  view.measure();
-  assert.ok(r.main.instance.classes.has("sdc-roomy"));
-  root.clientWidth = 940;
-  view.measure();
-  assert.ok(r.main.instance.classes.has("sdc-roomy"));
 });
 
 test("view: the page's width by its box, else the EFB's box, panel or window", () => {
@@ -2901,26 +3374,5 @@ test("listHtml: each part an inline block, the dot before each but the first, it
   assert.match(
     STYLE,
     /\.sdc-sep \{ display: inline-block; width: 1em; margin-left: -1em;/,
-  );
-});
-
-test("view: the status line says what the cockpit set-up does, in grey, its lines below", () => {
-  const { sender, r } = viewed();
-  sender.status.set("Handed to the avionics at 01:00Z");
-  sender.sent.set(true);
-  sender.setupState.set(
-    "Cockpit set-up waits for the avionics' power\nPower after 30 s: …",
-  );
-  const line = r.statusLine.instance.innerHTML;
-  assert.match(
-    line,
-    /<span class="sdc-mark"><\/span>Cockpit set-up waits for the avionics&#39; power<\/div>$/,
-  );
-  assert.match(r.statusMore.instance.innerHTML, /Power after 30 s: …/);
-  // What it did, once it did, instead.
-  sender.setupStatus.set("Cockpit set 01:00Z: HDG 090");
-  assert.match(
-    r.statusLine.instance.innerHTML,
-    /<span class="sdc-mark ok"><\/span>Cockpit set 01:00Z: HDG.090<\/div>$/,
   );
 });

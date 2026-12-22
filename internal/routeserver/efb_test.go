@@ -448,10 +448,28 @@ func TestSetupStateForEFB(t *testing.T) {
 		t.Errorf("once done: %q, %q", got.CockpitSetupState, got.CockpitSetupDone)
 	}
 
+	// What it has yet to do goes beside what it did, e.g. as it waits to
+	// start over with a tap.
+	get(
+		t,
+		s,
+		routeserver.Addr,
+		avionics+state+"&"+routeserver.SetupDoneParam+"="+url.QueryEscape(done),
+		coui,
+	)
+
+	if got := decode(
+		t,
+		get(t, s, routeserver.Addr, efbAsks(""), coui),
+	); got.CockpitSetupState != waits ||
+		got.CockpitSetupDone != done {
+		t.Errorf("done, yet to do: %q, %q", got.CockpitSetupState, got.CockpitSetupDone)
+	}
+
 	log := out.String()
 	for text, n := range map[string]int{
 		"route: the G3000's cockpit set-up: Cockpit set-up waits for the avionics' power | " +
-			"Power after 30 s: none\n": 1,
+			"Power after 30 s: none\n": 2,
 		"route: the G3000 set up the cockpit; the EFB app shows what it did: " +
 			"Cockpit set: HDG 090 | Heading bug 090°\n": 1,
 	} {

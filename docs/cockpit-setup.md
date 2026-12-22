@@ -48,17 +48,18 @@ Where no route counts for the flight, only the altimeter and the COM
 radios are set, see [Without a route](#without-a-route). It sets up
 once, so set what ATC clears after it, e.g. a lower initial altitude.
 
-The MFD says what it set in one line, the EFB app's status line too, in
-full where the app set up. Tapped, the status line lists each value and
-where it came from, and what it didn't set and why:
+The MFD says what it set in one line, the EFB app's page **Cockpit** each
+value, what the aircraft didn't take in amber, and what it didn't set and
+why; a route plugin's in one line there too. **All it set, and why**,
+tapped, lists each value the app set with where it came from:
 
-<img src="images/efb/flight-status-936.png" width="420"
-alt="The EFB app's status line tapped: below it, each value the cockpit
-set-up set and where it came from, e.g. Autopilot altitude 2,500 ft: the
-route's first leg, and what it didn't set and why, e.g. ADF not set: no
-NDB on the route, then Send again">
+<img src="images/efb/cockpit-expanded-936.png" width="420"
+alt="The EFB app's page Cockpit with All it set, and why tapped: below
+the values each of them and where it came from, e.g. Autopilot altitude
+2,500 ft: the route's first leg, and what it didn't set and why, e.g. ADF
+not set: no NDB on the route">
 
-The status line tapped, in flight.
+The page **Cockpit**, its last line tapped.
 
 The exact rules:
 [What the cockpit set-up sets](rules.md#what-the-cockpit-set-up-sets),
@@ -74,14 +75,28 @@ with [fuel and payload](rules.md#fuel-and-payload),
 The cockpit is set up once a flight, on the ground at the
 [route's start](routes.md#at-the-routes-start) before the aircraft has
 flown, slower than 5 kt, once the avionics have had power for 5
-seconds: cold and dark, turn on the battery and the avionics. The route
+seconds. Cold and dark, in every aircraft, turn on
+
+1. the battery,
+2. the avionics.
+
+The EFB app's page **Cockpit** shows which of them is next. The route
 plugin of the G1000, the G3000 or the G3X Touch sets up as it loads the
 route, else the EFB app as it sends it to
-[other avionics](avionics.md#other-avionics); until then the app's
-status line says what it waits for, see the
-[message list](troubleshooting.md#on-the-efb-apps-page). It
-never sets up in the air or away from the start, so not for a route
-saved in flight elsewhere.
+[other avionics](avionics.md#other-avionics). It never sets up in the air
+or away from the start, so not for a route saved in flight elsewhere.
+
+<img src="images/efb/battery-936.png" width="420"
+alt="The EFB app's page Cockpit, cold and dark at the route's start: the
+status line Turn on the battery, Step 3 of 5; the steps Route and At its
+start ticked, Battery marked, Avionics and Cockpit set to come; and the
+values that will be set">
+
+Cold and dark at the route's start: the battery is next.
+
+Where a step stays although its switch is on, the page says so after 30
+seconds: that aircraft doesn't tell MSFS that it has power, so set the
+cockpit by hand, and report it.
 
 Each value goes in over what the aircraft held, also what you set
 before. After it, what you set stays for the flight, also when the route
@@ -95,28 +110,26 @@ The exact rules:
 
 ### The switch
 
-The button **Cockpit set-up: on** in the EFB app's **Tools**, at the
-page's end, turns all of it off, and on again; the line of the Tools
-says it while they are closed, e.g. `Tools · Cockpit set-up: on`. It is
-on by default, kept across SkyDemonConnect's starts, and goes for the
-route plugin too. So does **With fuel and payload: on** beside it: off,
-the set-up sets the rest and leaves the fuel and payload to you, e.g. for
-an aircraft that loads them with a tablet of its own. **Load fuel and
-payload** still loads them, and the check
-[before takeoff](efb.md#before-takeoff) still compares them.
+The switch **Cockpit set-up** on the EFB app's page **Cockpit** turns
+all of it off, and on again. It is on by default, kept across
+SkyDemonConnect's starts, and goes for the route plugin too. So does
+**With fuel and payload** below it: off, the set-up sets the rest and
+leaves the fuel and payload to you, e.g. for an aircraft that loads them
+with a tablet of its own. **Load fuel and payload** still loads them,
+and the check [before takeoff](efb.md#before-takeoff) still compares
+them.
 
 ### Read back and set again
 
 What the aircraft didn't take, 2 seconds after it was set, the MFD names
-after `not taken:` and the EFB app's status line shows in amber: set it
-yourself. Radios that boot slowly, e.g. a TDS GTN's, may put back their
-own frequencies, so each value is read again 10 seconds later, and one
-that changed, also one you changed yourself, e.g. the heading bug, is set
-again, once. Its line in the EFB app then ends with e.g.
-`(set again after it changed to 120)`. Set your own after that: a
-frequency you tune or flip then stays yours; one set back to what the
-radio held before may be set again, as each radio is read once more after
-a minute.
+after `not taken:` and the EFB app shows in amber: set it yourself.
+Radios that boot slowly, e.g. a TDS GTN's, may put back their own
+frequencies, so each value is read again 10 seconds later, and one that
+changed, also one you changed yourself, e.g. the heading bug, is set
+again, once. Its line in the EFB app then ends with e.g. `(set again
+after it changed to 120)`. Set your own after that: a frequency you tune
+or flip then stays yours; one set back to what the radio held before may
+be set again, as each radio is read once more after a minute.
 
 ### A changed or another route
 
@@ -131,14 +144,16 @@ where they differ.
 
 ### Anew with a tap
 
-Tap the EFB app's status line, then **Set up the cockpit now**: it sets
-up all of it anew, e.g. after a GTN restarted, also where a route plugin
-does it. The switch must be on and the aircraft stand on the ground: at
-the route's start it sets up for the route, elsewhere or without one for
-the airport you stand at, its altimeter and COM radios alone. After a
-landing it doesn't wait for the engines to stop. The fuel and payload
-load only with the engines off and the parking brake set; after a landing
-they load as the engines stop, if the brake is set by then, else tap
+Tap **Set up the cockpit now** on the EFB app's page **Cockpit**: it
+sets up all of it anew, e.g. after a GTN restarted, also where a route
+plugin does it. The switch must be on and the aircraft stand on the
+ground: at the route's start it sets up for the route, elsewhere or
+without one for the airport you stand at, its altimeter and COM radios
+alone. With the avionics off, the page shows the steps until they have
+power; what was set stays until then. After a landing it doesn't wait for
+the engines to stop. The fuel and payload load only with the engines off
+and the parking brake set; after a landing they load as the engines stop
+and the avionics have power, if the brake is set by then, else tap
 **Load fuel and payload**.
 
 **Send to avionics** and **Send again** do the same once they sent the

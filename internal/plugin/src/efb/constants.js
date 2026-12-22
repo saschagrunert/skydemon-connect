@@ -90,7 +90,7 @@
   // its own lookups found, which look up the METARs of up to NEAREST_NEAR
   // stations at the airports nearest the aircraft, of the NEAREST_LOOKUPS
   // nearest looked up at most, every NEAREST_METAR_MS, for
-  // NEAREST_ROUND_MS at most, while the live card shows. Each is kept
+  // NEAREST_ROUND_MS at most, while the engines run. Each is kept
   // for NEAREST_KEEP_MS, NEAREST_KEPT at most; its text on the page
   // NEAREST_METAR_TEXT characters at most.
   const NEAREST_METAR_M = 30 * METERS_PER_NM;
@@ -174,6 +174,10 @@
   // What the page says of a tap on Load while the fuel and payload are
   // loaded again by themselves, as changed in SkyDemon.
   const LOADING_AGAIN_TEXT = "Being loaded again, as changed in SkyDemon";
+  // Why the page offers Load where the set-up loaded a route's fuel and
+  // payload that were changed since, see Sender.loadNeeded.
+  const LOADS_CHANGED_TEXT =
+    "SkyDemon's fuel and payload changed since the set-up";
   // How long importing the latest SimBrief plan may take: SkyDemonConnect
   // asks SimBrief and saves the route, within routeserver.ImportWait,
   // which this is longer than, as contract_internal_test.go checks.
@@ -198,10 +202,11 @@
   const SEND_MS = 60000;
   // How often the live log and the block times look at the aircraft.
   const TICK_MS = 1000;
-  // A tap is done within this, also should the EFB not tell when it ends:
-  // the page's parts change places only after it, see
-  // SkyDemonConnectView.arrange.
-  const PRESS_MS = 1000;
+  // A press is over after this at the latest, should the EFB tell neither
+  // its end nor a click: the pages change by themselves only after it, see
+  // SkyDemonConnectView.arrange. Long, as a finger may rest or drag the
+  // page for seconds.
+  const PRESS_MS = 10000;
   // The page's text is FONT_PX in a window of about 530 px, as narrow as
   // the EFB's may be, and larger in a wider one, a px for every
   // PX_PER_FONT_PX of its width, up to FONT_MAX_PX: as large as the EFB's
@@ -211,20 +216,14 @@
   const FONT_PX = 24;
   const FONT_MAX_PX = 28;
   const PX_PER_FONT_PX = 33;
-  // From this width of the app's area on, in px, the page has two
-  // columns, see SkyDemonConnectView.arrange: the left one 17.5 em at
-  // least, for its widest button, the right one 20 em, as the one column
-  // of a window of about 530 px, with the margins between and around
-  // them, see STYLE, at FONT_MAX_PX, which the text is from about 910 px
-  // on. The tablet's portrait area has one. It is looked at again at
-  // most every MEASURE_MS while shown, as the EFB's window may be
+  // From this width of the app's area on, in px, the pages have two
+  // columns, see SkyDemonConnectView.arrange: each as wide as the one
+  // column of a window of about 530 px, with the margins between and
+  // around them, see STYLE, at FONT_MAX_PX, which the text is from about
+  // 910 px on. The tablet's portrait area has one. It is looked at again
+  // at most every MEASURE_MS while shown, as the EFB's window may be
   // resized, and as the window or the EFB's panel says it was.
   const WIDE_PX = 1140;
-  // From this width of the pilot log on, in px, at FONT_PX, and as much
-  // wider as the text is larger, a point's position stays on one line:
-  // its column is 28 % of the log, see STYLE, with some room for a wider
-  // font than the one it was measured with.
-  const LOG_ROOM_PX = 560;
   const MEASURE_MS = 1000;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;

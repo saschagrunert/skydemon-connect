@@ -1249,6 +1249,22 @@ test("loadsChange: the payload in kg, to a tenth where the whole kg agree", () =
 // imperial gallons, litres, kg or lb, each to a tenth, litres without
 // the aircraft, or for a unit that isn't one of the fuel unit's; gallons
 // noted but where shown in them.
+/** The fuel on board and its flow of figures, see liveFigures, as text. */
+function fuelNow(figures) {
+  return figures
+    .filter((f) => f.label === "Fuel" || f.label === "Flow")
+    .map(
+      (f) =>
+        (f.label === "Fuel" ? "fuel " : "") +
+        f.value +
+        (f.note ? " (" + f.note + ")" : ""),
+    )
+    .join(" · ");
+}
+
+// A word after a fuel amount of the pilot log, small.
+const word = (w) => ' <span class="sdc-tag">' + w + "</span>";
+
 test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
   const IG = 4.54609;
   const KG_PER_LB = 0.45359237;
@@ -1289,12 +1305,12 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     // fuel left in flight, the total.
     log: [
       "Fuel (L)",
-      "115.5 rem",
-      "100.5 rem",
-      "37.9 left",
-      "<td>15.0</td></tr></table>",
+      "115.5" + word("plan"),
+      "100.5" + word("plan"),
+      "37.9" + word("est"),
+      "15.0 L</span></div></div></td></tr></table>",
     ],
-    live: "fuel 75.7 L (20.0 gal) on board · 30.3 L/h (8.0 gal/h)",
+    live: "fuel 75.7 L (20.0 gal) · 30.3 L/h (8.0 gal/h)",
     loaded: ": fuel 120.5 L (31.8 gal)",
     capacity: "SkyDemon's fuel capacity 300.0 L, the sim's 151.4 L (40.0 gal)",
   };
@@ -1305,12 +1321,12 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     climb: "Climb 700 fpm, 25.0 kg/h",
     log: [
       "Fuel (kg)",
-      "82.0 rem",
-      "69.5 rem",
-      "27.2 left",
-      "<td>12.5</td></tr></table>",
+      "82.0" + word("plan"),
+      "69.5" + word("plan"),
+      "27.2" + word("est"),
+      "12.5 kg</span></div></div></td></tr></table>",
     ],
-    live: "fuel 54.4 kg (20.0 gal) on board · 21.8 kg/h (8.0 gal/h)",
+    live: "fuel 54.4 kg (20.0 gal) · 21.8 kg/h (8.0 gal/h)",
     loaded: ": fuel 86.0 kg (31.6 gal)",
     capacity:
       "SkyDemon's fuel capacity 200.0 kg, the sim's 109.0 kg (40.0 gal)",
@@ -1329,12 +1345,12 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
         climb: "Climb 700 fpm, 8.0 gal/h",
         log: [
           "Fuel (gal)",
-          "29.0 rem",
-          "25.0 rem",
-          "10.0 left",
-          "<td>4.0</td></tr></table>",
+          "29.0" + word("plan"),
+          "25.0" + word("plan"),
+          "10.0" + word("est"),
+          "4.0 gal</span></div></div></td></tr></table>",
         ],
-        live: "fuel 20.0 gal on board · 8.0 gal/h",
+        live: "fuel 20.0 gal · 8.0 gal/h",
         loaded: ": fuel 30.0 gal",
         capacity:
           "SkyDemon's fuel capacity 50.0 gal (48.0 usable), the sim's 40.0 gal",
@@ -1351,12 +1367,12 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
         climb: "Climb 700 fpm, 6.0 imp gal/h (7.2 US gal/h)",
         log: [
           "Fuel (IG)",
-          "24.0 rem",
-          "21.0 rem",
-          "8.3 left",
-          "<td>3.0</td></tr></table>",
+          "24.0" + word("plan"),
+          "21.0" + word("plan"),
+          "8.3" + word("est"),
+          "3.0 imp gal</span></div></div></td></tr></table>",
         ],
-        live: "fuel 16.7 imp gal (20.0 US gal) on board · 6.7 imp gal/h (8.0 US gal/h)",
+        live: "fuel 16.7 imp gal (20.0 US gal) · 6.7 imp gal/h (8.0 US gal/h)",
         loaded: ": fuel 25.0 imp gal (30.0 US gal)",
         capacity:
           "SkyDemon's fuel capacity 50.0 imp gal, the sim's 33.3 imp gal (40.0 US gal)",
@@ -1387,12 +1403,12 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
         climb: "Climb 700 fpm, 50.0 lb/h",
         log: [
           "Fuel (lb)",
-          "186.0 rem",
-          "161.0 rem",
-          "60.0 left",
-          "<td>25.0</td></tr></table>",
+          "186.0" + word("plan"),
+          "161.0" + word("plan"),
+          "60.0" + word("est"),
+          "25.0 lb</span></div></div></td></tr></table>",
         ],
-        live: "fuel 120.0 lb (20.0 gal) on board · 48.0 lb/h (8.0 gal/h)",
+        live: "fuel 120.0 lb (20.0 gal) · 48.0 lb/h (8.0 gal/h)",
         loaded: ": fuel 190.0 lb (31.7 gal)",
         capacity:
           "SkyDemon's fuel capacity 440.9 lb, the sim's 240.3 lb (40.0 gal)",
@@ -1404,12 +1420,11 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
       shownUnit,
       loadPlan,
       loadsHtml,
-      routeSummaryHtml,
-      fuelSummaryHtml,
+      fuelHeadHtml,
       profileHtml,
       routeHtml,
       legsOf,
-      liveParts,
+      liveFigures,
       loadedText,
       aircraftCheck,
       keepTogether,
@@ -1420,12 +1435,8 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     assert.equal(unit, want.unit, name);
     const amount = want.planned.replace(/ \(.*/, "");
     assert.ok(
-      routeSummaryHtml(d).endsWith("fuel " + amount + "</span></div></div>"),
-      name,
-    );
-    assert.ok(
-      fuelSummaryHtml(d, "").startsWith(
-        '<div class="sdc-dots"><div><span class="sdc-part">Fuel ' + amount,
+      fuelHeadHtml(d).includes(
+        '>Fuel</div><div class="sdc-value">' + amount + "<",
       ),
       name,
     );
@@ -1449,11 +1460,13 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
       assert.ok(log.includes(text), name + ": " + text + " in " + log);
     }
     assert.equal(
-      liveParts(
-        { gs: 100, fob: 20, flow: 8, lbsPerGallon: 6, wind: null },
-        unit,
-      ).join(" · "),
-      "GS 100 kt · " + want.live,
+      fuelNow(
+        liveFigures(
+          { gs: 100, fob: 20, flow: 8, lbsPerGallon: 6, wind: null },
+          unit,
+        ),
+      ),
+      want.live,
       name,
     );
     for (const t of plan.fuel.tanks) {
@@ -1505,24 +1518,19 @@ test("fuel and payload of 1,000 or more shown with the thousands apart, as each 
     shownUnit,
     loadPlan,
     loadsHtml,
-    routeSummaryHtml,
-    fuelSummaryHtml,
+    fuelHeadHtml,
     profileHtml,
     routeHtml,
     legsOf,
-    liveParts,
+    liveFigures,
     aircraftCheck,
     ownLoadsHtml,
   } = app(values);
   const plan = loadPlan(route);
   const d = { route, legs: legsOf(route, [null, null]), plan };
-  assert.ok(routeSummaryHtml(d).includes("fuel 12,500.0 kg</span>"));
-  assert.ok(
-    fuelSummaryHtml(d, "").includes(
-      "Fuel 12,500.0 kg</span>" +
-        '<span class="sdc-part"><span class="sdc-sep"> · </span>Payload 2,251 kg',
-    ),
-  );
+  const head = fuelHeadHtml(d);
+  assert.ok(head.includes('>Fuel</div><div class="sdc-value">12,500.0 kg<'));
+  assert.ok(head.includes('>Payload</div><div class="sdc-value">2,251 kg<'));
   const loads = loadsHtml(d);
   for (const text of [
     "<td>Fuel</td><td>12,500.0 kg</td>",
@@ -1543,19 +1551,20 @@ test("fuel and payload of 1,000 or more shown with the thousands apart, as each 
     passed: [null, null],
   });
   for (const text of [
-    "12,300.0 rem",
-    "<td>1,200.8" + sub("11,099.2 rem"),
-    sub("2,721.6 left"),
-    "<td>1,200.8</td></tr></table>",
+    "12,300.0" + word("plan"),
+    "2,721.6" + word("est") + sub("11,099.2" + word("plan")),
+    "1,200.8 kg</span></div></div></td></tr></table>",
   ]) {
     assert.ok(log.includes(text), text + " in " + log);
   }
   assert.equal(
-    liveParts(
-      { gs: 100, fob: 2000, flow: 800, lbsPerGallon: 6, wind: null },
-      shownUnit(route),
-    ).join(" · "),
-    "GS 100 kt · fuel 5,443.1 kg (2,000.0 gal) on board · 2,177.2 kg/h (800.0 gal/h)",
+    fuelNow(
+      liveFigures(
+        { gs: 100, fob: 2000, flow: 800, lbsPerGallon: 6, wind: null },
+        shownUnit(route),
+      ),
+    ),
+    "fuel 5,443.1 kg (2,000.0 gal) · 2,177.2 kg/h (800.0 gal/h)",
   );
   assert.deepEqual(plain(aircraftCheck(route)), [
     "SkyDemon's fuel capacity 20,000.0 kg, the sim's 9,085.0 kg (3,000.0 gal)",
@@ -2946,6 +2955,11 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
     s.refreshPage();
     return s.page.get().load;
   };
+  // What loads them by itself instead: Load isn't needed.
+  const later = () => {
+    assert.equal(why(), null);
+    return s.page.get().later;
+  };
   const NOT = "Not loaded by the cockpit set-up";
   s.route = ROUTE;
   assert.equal(why(), null, "can't load");
@@ -2982,16 +2996,16 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   s.setup.over = false;
   // A route plugin's, before the aircraft has flown, by its name.
   s.avionics = "G1000";
-  assert.equal(why(), "The G1000 loads them at the route's start");
+  assert.equal(later(), "The G1000 loads them at the route's start");
   // Unless their own switch is off.
   s.loadsSwitch.on.set(false);
   s.loadsSwitch.changed(false);
   assert.equal(why(), NOT + ": left to you, as their switch is off");
   s.loadsSwitch.on.set(true);
   s.loadsSwitch.changed(true);
-  assert.equal(why(), "The G1000 loads them at the route's start");
+  assert.equal(later(), "The G1000 loads them at the route's start");
   s.setupsRunning = 1;
-  assert.equal(why(), "The G1000 loads them at the route's start");
+  assert.equal(later(), "The G1000 loads them at the route's start");
   s.setupsRunning = 0;
   s.avionics = false;
   s.setup.on = false;
@@ -3008,8 +3022,23 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   values["PLANE LATITUDE"] = 50;
   values["PLANE LONGITUDE"] = 7.5;
   assert.equal(
-    why(),
+    later(),
     "The cockpit set-up loads them at the route's start (19 NM away)",
+  );
+  // Also of one that waits for nothing: it sets up anew after the move
+  // there. Near its start, only what waits for it.
+  s.waiting = null;
+  assert.equal(why(), NOT, "not decided on in this flight yet");
+  s.decidedFor = "r";
+  assert.equal(
+    later(),
+    "The cockpit set-up loads them at the route's start (19 NM away)",
+  );
+  s.waiting = { first: false, start: true };
+  values["PLANE LONGITUDE"] = 7.05;
+  assert.equal(
+    later(),
+    "The cockpit set-up loads them at the route's start (1.9 NM away)",
   );
   s.lastId = "older";
   assert.equal(why(), NOT, "another route's wait");
@@ -3527,5 +3556,5 @@ test("Sender: a route plugin's set-up that loaded its route's fuel doesn't hide 
   await poll(s);
   assert.match(s.setupStatus.get(), /^The G3000: Cockpit set /);
   assert.equal(s.canLoad.get(), true);
-  assert.equal(typeof s.page.get().load, "string");
+  assert.match(s.page.get().later, /^The cockpit set-up loads them at /);
 });

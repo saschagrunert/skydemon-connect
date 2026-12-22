@@ -112,11 +112,13 @@ func efbParts() []string {
 		"efb/switch.js",
 		"efb/weather.js",
 		"efb/loader.js",
+		"efb/steps.js",
 		"efb/sender.js",
 		"shared/poll.js",
 		"efb/sender-routes.js",
 		"efb/sender-sends.js",
 		"efb/html.js",
+		"efb/pages.js",
 		"efb/view.js",
 	}
 }

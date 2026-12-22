@@ -407,6 +407,8 @@ test("Sender: a set again's read again says what didn't stay, as a set again", a
     s.setupStatus.get(),
     "Cockpit set again 01:00Z (the route changed): not taken: ALT",
   );
+  // What was set before it is still told.
+  assert.match(s.setupEarlier[0], /^Autopilot altitude 3,500 ft/);
   assert.equal(
     s.setup.state.split("\n")[0],
     "Cockpit set again; not taken: ALT",

@@ -71,20 +71,31 @@ function app(values, globals, token) {
       "startsElsewhere",
       "positionKnown",
       "routeHtml",
-      "pointHtml",
-      "routeSummaryHtml",
-      "routeMoreHtml",
-      "fuelSummaryHtml",
+      "pointCell",
+      "pointMoreHtml",
+      "planHtml",
+      "aboutHtml",
+      "fuelHeadHtml",
       "ownLoadsHtml",
       "takeoffMass",
-      "statusHtml",
+      "statusOf",
+      "statusLineHtml",
+      "SetupSteps",
+      "stepsHtml",
+      "setupCells",
+      "airportRoute",
+      "comingCells",
+      "switchHtml",
+      "nextHtml",
+      "landedHtml",
+      "figuresHtml",
       "setupText",
       "pluginSetupText",
       "pluginSetupWarn",
       "READ_BACK_OFF",
       "keepTogether",
       "listHtml",
-      "liveParts",
+      "liveFigures",
       "metarHtml",
       "airportName",
       "fontFor",
@@ -578,7 +589,8 @@ const UNREADABLE = () =>
 function viewed(values, globals) {
   const timers = [];
   const cleared = [];
-  const scope = app(Object.assign({}, C172, { "E:ZULU TIME": 3600 }, values), {
+  const all = Object.assign({}, C172, { "E:ZULU TIME": 3600 }, values);
+  const scope = app(all, {
     ...globals,
     setTimeout: (fn, ms) => timers.push([fn, ms]),
     clearTimeout: (t) => cleared.push(t),
@@ -600,7 +612,16 @@ function viewed(values, globals) {
   const view = new scope.SkyDemonConnectView({ sender });
   const tree = view.render();
   view.onAfterRender(tree);
-  return { scope, sender, view, tree, r: view.refs, timers, cleared };
+  return {
+    scope,
+    sender,
+    view,
+    tree,
+    r: view.refs,
+    timers,
+    cleared,
+    values: all,
+  };
 }
 
 /** ROUTE's details as the page shows them, see Sender.details. */

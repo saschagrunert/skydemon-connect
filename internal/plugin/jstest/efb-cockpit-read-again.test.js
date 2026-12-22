@@ -314,12 +314,35 @@ test("cockpit set-up: a value put back is set again only as the set-up would set
     assert.deepEqual(t.logged.error, []);
   }
 
-  // A newer route cleared what the page said of it: not shown again.
+  // Another route from the same start, which changes nothing it set: still
+  // shown, and so what the read again tells.
+  {
+    const { box, t } = await ran();
+    const told = t.s.setupStatus.get();
+    const recheck = box.caught[10000];
+    box.route = Object.assign({}, NAV_ROUTE, { id: "n8" });
+    await poll(t.s);
+    assert.equal(t.s.setupStatus.get(), told);
+    t.values["COM ACTIVE FREQUENCY:1"] = 124.85;
+    recheck();
+    await settle();
+    t.values["COM ACTIVE FREQUENCY:1"] = 124.85;
+    box.caught[10000]();
+    await settle();
+    assert.match(t.s.setupStatus.get(), /; not taken: COM1$/);
+    assert.match(t.s.setupLines.get().join("\n"), /COM1 went back to 124\.850/);
+  }
+
+  // A newer route from elsewhere cleared what the page said of it: not
+  // shown again.
   {
     const { box, t } = await ran();
     // Kept before the poll's own timers of that delay replace it.
     const recheck = box.caught[10000];
-    box.route = Object.assign({}, NAV_ROUTE, { id: "n9" });
+    box.route = Object.assign({}, NAV_ROUTE, {
+      id: "n9",
+      points: NAV_ROUTE.points.map((p) => Object.assign({}, p, { lat: 51 })),
+    });
     await poll(t.s);
     assert.equal(t.s.setupStatus.get(), "");
     t.values["COM ACTIVE FREQUENCY:1"] = 124.85;

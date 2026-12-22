@@ -31,7 +31,7 @@ DA40 or the Carenado C182T.
    start before you have flown, and it loads by itself; after **KEEP**
    the MFD asks again, and after **LOAD** it only sets up the cockpit.
 4. To load the newest route at any time, tap **Load in the G1000** on
-   the [EFB app's page](efb.md#the-status-line), e.g. one
+   the [EFB app's page](efb.md#cockpit), e.g. one
    [saved before the flight](routes.md#saved-before-the-flight) away
    from its start, or after **KEEP**. Over another tool's flight plan
    the MFD still asks.
@@ -157,7 +157,7 @@ What it can't do:
   cruise altitude.
 - Name the user waypoints in avionics that name them themselves.
 - Set radios or an autopilot that ignore MSFS's standard events: the
-  status line says what wasn't taken, see
+  app says what wasn't taken, see
   [Read back and set again](cockpit-setup.md#read-back-and-set-again).
 
 In an aircraft whose G1000, G3000 or G3X Touch loads the routes, the app

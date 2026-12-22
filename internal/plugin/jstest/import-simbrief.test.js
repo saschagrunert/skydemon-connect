@@ -292,7 +292,7 @@ test("pollNow: polls at once between polls, right after the one running during o
   answer(3000);
 });
 
-test("view: Import latest SimBrief plan first in the planning card, saying what happened, else a hint", () => {
+test("view: Import latest SimBrief plan in a card of its own on the Plan page, saying what happened, else a hint", () => {
   const scope = app({});
   const sender = new scope.Sender({}, null);
   let tapped = 0;
@@ -304,12 +304,10 @@ test("view: Import latest SimBrief plan first in the planning card, saying what 
   const button = view.refs.import.instance;
   assert.equal(button.children[0], "Import latest SimBrief plan");
   assert.equal(button.props.class, "sdc-button");
-  // The page's first part before the flight, below its heading, in a row
-  // of buttons, as the EFB's window is narrow; shown with no route too.
-  const card = view.refs.planCard.instance;
-  assert.equal(view.refs.colA.instance.children[0], card);
-  assert.equal(card.props.class, "sdc-card sdc-stack");
-  assert.deepEqual(card.children[0].children, ["Plan"]);
+  // Below its heading; shown with no route too.
+  const card = view.refs.importCard.instance;
+  assert.equal(card.props.class, "sdc-card");
+  assert.deepEqual(card.children[0].children, ["Another plan"]);
   assert.equal(card.children[1].props.class, "sdc-buttons");
   assert.deepEqual(card.children[1].children, [button]);
   assert.equal(card.style.display, undefined);
@@ -375,21 +373,15 @@ test("Import latest SimBrief plan: asks whether to replace the pilot's changes, 
   assert.deepEqual(replace.children, ["Replace with SimBrief's plan"]);
   assert.deepEqual(keep.children, ["Keep mine"]);
   assert.deepEqual(buttons.children, [replace, keep]);
-  // Below the import's line, above File on VATSIM's.
-  const card = view.refs.planCard.instance;
+  // Below the import's line.
+  const card = view.refs.importCard.instance;
   assert.equal(card.children[3], buttons);
-
-  // File on VATSIM's row, which a route opens, makes way while it asks.
-  s.canFile.set(true);
-  const fileRow = view.refs.buttons.instance;
-  assert.equal(fileRow.style.display, "");
 
   await s.importSimBrief();
   assert.equal(s.importStatus.get(), QUESTION);
   assert.equal(s.importQuestion.get(), "Q2Z7");
   assert.equal(view.refs.importLine.instance.innerHTML, escaped(QUESTION));
   assert.equal(buttons.style.display, "");
-  assert.equal(fileRow.style.display, "none");
   // Nothing saved yet.
   assert.equal(polled.n, 0);
 
@@ -403,7 +395,6 @@ test("Import latest SimBrief plan: asks whether to replace the pilot's changes, 
   keep.listeners.click();
   await s.importer.running;
   assert.equal(buttons.style.display, "none");
-  assert.equal(fileRow.style.display, "");
 
   assert.equal(asked.length, 2);
   const [url, init] = asked[1];

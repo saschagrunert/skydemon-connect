@@ -7470,6 +7470,8 @@ test("cockpit set-up: in a turnaround with none saved, the airport alone waiting
   await engineOff(g, null);
   await pollFor(g, null);
   assert.equal(g.p.setup.waiting.route.id, "airport:EDAA");
+  // Which the app is told, no longer the set-up before the flight.
+  assert.equal(g.p.setupDone, "");
   await pollWithout(
     g,
     "SkyDemon routes are off: tick them in Settings and restart",

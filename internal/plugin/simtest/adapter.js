@@ -6,8 +6,9 @@
  * in two groups:
  *
  *  1. What the EFB app's page shows and what a tap on it does, see
- *     efbPage. The page isn't rendered, so the simulation takes the
- *     texts where the app's view takes them, and taps as its button does.
+ *     efbPage: the simulation takes the texts where the app's view takes
+ *     them, and taps as its button does. What the view makes of them is
+ *     efbView's, for the scenarios that open the app.
  *  2. What neither the page nor the log shows, for the monitor's checks,
  *     see monitor.js: efbCounts, pluginCounts and pluginTimes.
  *
@@ -91,6 +92,42 @@ function efbPage(app) {
 }
 
 /**
+ * The page of app, the EFB app installed, rendered: { said, shown, amber,
+ * busy, tap }.
+ * said is the text of its element of name, one of the view's refs, its lines
+ * with " | " between, "" while it is hidden or has none; shown whether
+ * it isn't hidden itself; amber whether it warns, and busy whether its dot
+ * is blue; tap taps it.
+ */
+function efbView(app) {
+  const { view } = fieldsOf(app.render(), "the EFB app's page", ["view"]);
+  const element = (name) => fieldsOf(view.refs, "the page", [name])[name];
+  return {
+    said: (name) => {
+      const el = element(name).instance;
+      return el.style.display === "none"
+        ? ""
+        : el.innerHTML
+            .replace(/<[^>]*>/g, "|")
+            .replace(/(\s*\|\s*)+/g, " | ")
+            .replace(/^ \| | \| $/g, "")
+            .replace(/&#39;/g, "'")
+            .replace(/\u00a0/g, " ");
+    },
+    shown: (name) => element(name).instance.style.display !== "none",
+    amber: (name) => {
+      const el = element(name).instance;
+      return (
+        el.classes.has("sdc-bad") ||
+        /sdc-(?:warn|mark warn)"/.test(el.innerHTML)
+      );
+    },
+    busy: (name) => /sdc-mark busy"/.test(element(name).instance.innerHTML),
+    tap: (name) => element(name).instance.listeners.click(),
+  };
+}
+
+/**
  * Whether the EFB app, app, counts the route of ID id for the flight it
  * is in: null while it hasn't decided of that route, as between flights,
  * before its first answer with it, or while a move on the ground or a
@@ -137,4 +174,4 @@ function pluginTimes(plugin) {
   return Object.assign({}, fieldsOf(blocks, whose, ["times"]).times);
 }
 
-module.exports = { efbPage, efbCounts, pluginCounts, pluginTimes };
+module.exports = { efbPage, efbView, efbCounts, pluginCounts, pluginTimes };

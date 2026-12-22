@@ -17,6 +17,9 @@
  * state's timers run for TIMERS_MS, no animations, and made-up data. An
  * image is written only where its pixels changed, and optimised
  * losslessly, as oxipng does, so that it stays as committed otherwise.
+ *
+ * Both also fail where a live value of the Flight page breaks or doesn't
+ * fit, see checkValues.
  */
 "use strict";
 
@@ -43,6 +46,10 @@ const SIZES = [
   { width: 936, height: 1370 },
   { width: 1280, height: 800 },
 ];
+// The widths the Flight page's values are measured at, see checkValues:
+// a narrow window, the tablet's, the narrowest with two columns, see
+// WIDE_PX in the app, and a wide one.
+const VALUE_WIDTHS = [530, 936, 1140, 1280];
 // Of the page's own pixels: the docs show the images at half their width
 // or less, so they are sharp on high-density screens too, and every
 // version of an image stays in the repository's history.
@@ -166,19 +173,19 @@ function statesByWidth(states) {
 }
 
 /**
- * Renders every state at each of its widths, and hands each to take,
- * with its file's name and its PNG, in turn.
+ * What opens the page of a state of states.js, whose script is states, in
+ * a window of size, and shows it: a page of browser, in a context of its
+ * own, for its caller to close. It fails for an error the state
+ * doesn't expect, and where the page is wider than its window.
  */
-async function render(browser, take) {
+function opener(browser, states) {
   const app = appScript();
   const harness = fs.readFileSync(path.join(__dirname, "harness.js"), "utf8");
-  const states = fs.readFileSync(path.join(__dirname, "states.js"), "utf8");
-  const byWidth = statesByWidth(states);
   const html =
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><style>' +
     style() +
     "</style></head><body></body></html>";
-  for (const { width, height } of SIZES) {
+  return async (state, { width, height }) => {
     const context = await browser.newContext({
       viewport: { width, height },
       deviceScaleFactor: SCALE,
@@ -187,55 +194,135 @@ async function render(browser, take) {
       colorScheme: "dark",
       reducedMotion: "reduce",
     });
-    for (const state of byWidth.get(width)) {
-      const page = await context.newPage();
-      // Paused at CLOCK, as install alone lets it run on in real time:
-      // no timer fires but for TIMERS_MS, below, the same in every
-      // render, and the app's polls and ticks don't run.
-      await page.clock.install({ time: CLOCK - 1000 });
-      await page.clock.pauseAt(CLOCK);
-      let errors = [];
-      page.on("pageerror", (e) => errors.push(String(e)));
-      page.on("console", (msg) => {
-        if (msg.type() === "error") {
-          errors.push(msg.text());
+    const page = await context.newPage();
+    // Paused at CLOCK, as install alone lets it run on in real time: no
+    // timer fires but for TIMERS_MS, below, the same in every render, and
+    // the app's polls and ticks don't run.
+    await page.clock.install({ time: CLOCK - 1000 });
+    await page.clock.pauseAt(CLOCK);
+    let errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        errors.push(msg.text());
+      }
+    });
+    await page.setContent(html);
+    await page.addScriptTag({ content: harness });
+    await page.addScriptTag({ content: app });
+    await page.addScriptTag({ content: states });
+    const shown = page.evaluate(
+      (state) => show(screenshotStates[state], __get),
+      state,
+    );
+    // Its failure is the await's below, after the timers ran.
+    shown.catch(() => {});
+    await page.clock.runFor(TIMERS_MS);
+    await shown;
+    // What the app logs as errors by design in the state, see states.js:
+    // anything else fails it.
+    const expected = await page.evaluate(
+      (state) => screenshotStates[state].errors || [],
+      state,
+    );
+    errors = errors.filter((e) => !expected.includes(e));
+    const problem = await page.evaluate(async (width) => {
+      await Promise.all(Array.from(document.fonts, (f) => f.load()));
+      const faces = Array.from(document.fonts);
+      if (faces.length !== 2 || faces.some((f) => f.status !== "loaded")) {
+        return "the fonts didn't load";
+      }
+      const wide = document.documentElement.scrollWidth;
+      return wide > width ? "wider than the window: " + wide + " px" : "";
+    }, width);
+    if (problem) {
+      errors.push(problem);
+    }
+    if (errors.length > 0) {
+      throw new Error(state + "-" + width + ": " + errors.join("; "));
+    }
+    return page;
+  };
+}
+
+/**
+ * Fails where a value the Flight page shows of what the aircraft does
+ * now breaks, or doesn't fit its place, at any of VALUE_WIDTHS, with the
+ * widest of each: a wind of three digits, the fuel and its flow in each
+ * unit SkyDemon shows fuel in, and the next point's distance, time and
+ * heading.
+ */
+async function checkValues(open) {
+  for (const width of VALUE_WIDTHS) {
+    const page = await open("flight", { width, height: 1370 });
+    const wrong = await page.evaluate(() => {
+      const found = [];
+      const look = (el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = new Set(
+          Array.from(range.getClientRects(), (r) => Math.round(r.bottom)),
+        );
+        // Its unit is on the same line, smaller.
+        const high = parseFloat(window.getComputedStyle(el).lineHeight) * 1.5;
+        const box = el.parentElement.getBoundingClientRect();
+        const { right, height } = range.getBoundingClientRect();
+        if (right > box.right + 0.5 || (lines.size > 1 && height > high)) {
+          found.push(el.textContent);
+        }
+      };
+      const now = document.querySelector(".sdc-pairs").parentElement;
+      for (const unit of ["L", "USG", "IG", "kg", "lb"]) {
+        now.innerHTML = __get("pairsHtml")(
+          __get("liveFigures")(
+            {
+              gs: 288,
+              wind: { dir: 288, kt: 108 },
+              fob: 288.8,
+              flow: 88.8,
+              lbsPerGallon: 6,
+            },
+            unit,
+          ),
+        );
+        now.querySelectorAll(".sdc-value").forEach(look);
+      }
+      const row = document.querySelector(".sdc-row");
+      const widest = ["108", "1:08", "288°M"];
+      row.querySelectorAll(".sdc-huge").forEach((el, i) => {
+        el.firstChild.data = widest[i];
+      });
+      const top = row.firstElementChild.getBoundingClientRect().top;
+      row.querySelectorAll(".sdc-huge").forEach((el) => {
+        look(el);
+        if (el.getBoundingClientRect().top > top + 1) {
+          found.push(el.textContent + " on a line of its own");
         }
       });
-      await page.setContent(html);
-      await page.addScriptTag({ content: harness });
-      await page.addScriptTag({ content: app });
-      await page.addScriptTag({ content: states });
-      const name = state + "-" + width;
-      const shown = page.evaluate(
-        (state) => show(screenshotStates[state], __get),
-        state,
+      return found;
+    });
+    await page.context().close();
+    if (wrong.length > 0) {
+      throw new Error(
+        "flight-" + width + ": don't fit on their line: " + wrong.join("; "),
       );
-      // Its failure is the await's below, after the timers ran.
-      shown.catch(() => {});
-      await page.clock.runFor(TIMERS_MS);
-      await shown;
-      // What the app logs as errors by design in the state, see
-      // states.js: anything else fails it.
-      const expected = await page.evaluate(
-        (state) => screenshotStates[state].errors || [],
-        state,
-      );
-      errors = errors.filter((e) => !expected.includes(e));
-      const problem = await page.evaluate(async (width) => {
-        await Promise.all(Array.from(document.fonts, (f) => f.load()));
-        const faces = Array.from(document.fonts);
-        if (faces.length !== 2 || faces.some((f) => f.status !== "loaded")) {
-          return "the fonts didn't load";
-        }
-        const wide = document.documentElement.scrollWidth;
-        return wide > width ? "wider than the window: " + wide + " px" : "";
-      }, width);
-      if (problem) {
-        errors.push(problem);
-      }
-      if (errors.length > 0) {
-        throw new Error(name + ": " + errors.join("; "));
-      }
+    }
+  }
+}
+
+/**
+ * Renders every state at each of its widths, and hands each to take,
+ * with its file's name and its PNG, in turn.
+ */
+async function render(browser, take) {
+  const states = fs.readFileSync(path.join(__dirname, "states.js"), "utf8");
+  const byWidth = statesByWidth(states);
+  const open = opener(browser, states);
+  await checkValues(open);
+  for (const size of SIZES) {
+    const { width } = size;
+    for (const state of byWidth.get(width)) {
+      const page = await open(state, size);
       // The page's height, its margin at its end with it.
       const high = await page.evaluate(() =>
         Math.ceil(
@@ -249,10 +336,9 @@ async function render(browser, take) {
         animations: "disabled",
         caret: "hide",
       });
-      await page.close();
-      await take(name + ".png", png);
+      await page.context().close();
+      await take(state + "-" + width + ".png", png);
     }
-    await context.close();
   }
 }
 

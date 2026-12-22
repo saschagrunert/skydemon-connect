@@ -11,9 +11,10 @@
   }
 
   /**
-   * The times and fuel at a point ahead, see Tracker.ahead: in seconds,
-   * eta the sim's UTC, fuel in gallons, each null where not known.
-   * @typedef {{ ete: number | null, eta: number | null, fuel: number | null }} Ahead
+   * How far a point ahead is, and the times and fuel there, see
+   * Tracker.ahead: along the route from the aircraft, nm, in seconds, eta
+   * the sim's UTC, fuel in gallons, each of these null where not known.
+   * @typedef {{ nm: number, ete: number | null, eta: number | null, fuel: number | null }} Ahead
    */
 
   /**
@@ -141,9 +142,9 @@
      * the fuel's weight, wind the sim's, { dir, kt }, dir true and from
      * where, heading the one to steer on the leg flown with that wind, as
      * magnetic gives it, null without a route or too slow, routeId the
-     * route followed, null without, at the times and fuel at each point
-     * from the leg flown on, { ete, eta, fuel }, null where not known, and
-     * passed see restart. Times are in seconds. names are the route's
+     * route followed, null without, at how far each point from the leg
+     * flown on is, and the times and fuel there, see ahead, and passed
+     * see restart. Times are in seconds. names are the route's
      * points' names as the page and the avionics have them, e.g. VRP01
      * for a user waypoint, see legsOf, null without: the GPS's waypoints
      * are named so, see namedAs.
@@ -563,7 +564,8 @@
     }
 
     /**
-     * The times and fuel at each point from the leg flown on.
+     * How far each point from the leg flown on is, and the times and fuel
+     * there, see Ahead.
      * @param {ServerRoute} route
      */
     ahead(route, zulu, gs, fob, ac) {
@@ -576,11 +578,12 @@
             ? rhumbLine(ac, route.points[i]).nm
             : rhumbLine(route.points[i - 1], route.points[i]).nm;
         if (gs < MIN_LIVE_KT) {
-          at[i] = { ete: null, eta: null, fuel: null };
+          at[i] = { nm, ete: null, eta: null, fuel: null };
           continue;
         }
         const ete = (nm / gs) * 3600;
         at[i] = {
+          nm,
           ete,
           eta: (zulu + ete) % SECONDS_PER_DAY,
           fuel: this.flow > 0 ? fob - (this.flow * ete) / 3600 : null,

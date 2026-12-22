@@ -19,7 +19,7 @@ IFR, to fly with SkyDemon.
 1. Once: choose **Settings…** in the tray menu and type your SimBrief
    username, or your numeric pilot ID, in **SimBrief user**.
 2. Click **Import latest SimBrief plan** in the tray menu, or tap it on
-   the EFB app's card **Plan**. A balloon, a box or the card says which
+   the EFB app's page **Plan**. A balloon, a box or the page says which
    plan it saved, how old it is and what it took.
 3. Open `SimBrief.flightplan` in SkyDemon, from its Routes folder. With
    SkyDemon routes on, it is now the route the avionics and the EFB app
