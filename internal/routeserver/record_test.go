@@ -115,6 +115,31 @@ func TestSimBriefRecordRestored(t *testing.T) {
 	}
 }
 
+// Another route saved over the imported plan isn't named after the plan's
+// airports, but after its file.
+func TestSimBriefNameOfOtherRoute(t *testing.T) {
+	t.Parallel()
+
+	dir, app := t.TempDir(), t.TempDir()
+	record := filepath.Join(app, "simbrief-written.json")
+	saveWithAlternate(t, dir, record)
+
+	s := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t), SimBriefRecord: record,
+	})
+
+	if got := served(t, s); got.Name != "SimBrief EDXK-EDXB" {
+		t.Fatalf("as imported: %q", got.Name)
+	}
+
+	other := filepath.Join("..", "flightplan", "testdata", "Plauen - Zwickau.flightplan")
+	testutil.CopyFile(t, other, filepath.Join(dir, simbrief.FileName), time.Now().Add(time.Second))
+
+	if got := served(t, s); got.Name != "SimBrief" {
+		t.Errorf("another route saved over it: %q", got.Name)
+	}
+}
+
 // The record of a multi-route SimBrief file failing for a moment, as it
 // changed, keeps the route chosen, here route 2 in flight, with the names
 // that came for it, also once it is read again; the log says so once, and

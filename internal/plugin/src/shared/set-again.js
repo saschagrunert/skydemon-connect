@@ -30,8 +30,8 @@
     const all = stepsAgain(found, applied, initialized);
     // The COM frequencies changed in the sim's airport data, as the route
     // starts where the one set up did, see sameStart, at the same airport;
-    // but COM1's standby with the route where its rules changed, VFR or
-    // not, which order it, see departureCalls.
+    // but COM1's with the route where its rules changed, VFR or not,
+    // which order them, see departureCalls.
     const vfr = !!found.route.vfr;
     const rules = vfr !== applied.vfr;
     applied.vfr = vfr;
@@ -113,7 +113,7 @@
    */
   function setStepAgain(a, st) {
     const by =
-      st.group === "COM" && !(a.rules && st.key === "com1s")
+      st.group === "COM" && !(a.rules && ["com1", "com1s"].includes(st.key))
         ? ", changed in the sim"
         : CHANGED_WITH_ROUTE;
     st.line += by;

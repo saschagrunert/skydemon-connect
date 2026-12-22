@@ -36,7 +36,7 @@ func TestInstallInUse(t *testing.T) {
 	} {
 		user, community := msfs(t)
 
-		r := Install([]string{user}, "v1.0.0", testToken, true, tc.owners(community))
+		r := installOf([]string{user}, "v1.0.0", testToken, true, tc.owners(community))
 		if len(r) != 1 || r[0].Err == nil || r[0].Refused != nil || !r[0].Pending() {
 			t.Errorf("%s: %+v", tc.name, r)
 		}

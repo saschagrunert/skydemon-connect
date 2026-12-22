@@ -578,7 +578,8 @@ func TestRunInputFixes(t *testing.T) {
 	}
 }
 
-// The menu marks the targets that sending to fails.
+// The menu marks the targets that sending to fails, and tells the host
+// names not found.
 func TestUDPText(t *testing.T) {
 	t.Parallel()
 
@@ -597,17 +598,26 @@ func TestUDPText(t *testing.T) {
 
 	for _, tc := range []struct {
 		to, failing []netip.AddrPort
+		missing     []string
 		want        string
 	}{
-		{nil, nil, ""},
-		{many, nil, "127.0.0.1, 192.168.178.255, 172.17.255.255 and 2 more"},
-		{many, many[4:], "192.168.56.255 (failing), 127.0.0.1 and 3 more"},
-		{many, many[2:], "172.17.255.255 (failing) and 4 more, 2 failing"},
-		{[]netip.AddrPort{local, tablet}, nil, "127.0.0.1, 192.168.1.23:4000"},
-		{[]netip.AddrPort{local, tablet}, []netip.AddrPort{tablet}, "127.0.0.1, 192.168.1.23:4000 (failing)"},
+		{nil, nil, nil, ""},
+		{many, nil, nil, "127.0.0.1, 192.168.178.255, 172.17.255.255 and 2 more"},
+		{many, many[4:], nil, "192.168.56.255 (failing), 127.0.0.1 and 3 more"},
+		{many, many[2:], nil, "172.17.255.255 (failing) and 4 more, 2 failing"},
+		{[]netip.AddrPort{local, tablet}, nil, nil, "127.0.0.1, 192.168.1.23:4000"},
+		{
+			[]netip.AddrPort{local, tablet},
+			[]netip.AddrPort{tablet},
+			nil,
+			"127.0.0.1, 192.168.1.23:4000 (failing)",
+		},
+		{[]netip.AddrPort{local}, nil, []string{"ipad.local"}, "127.0.0.1, ipad.local (not found)"},
+		{nil, nil, []string{"ipad.local:4000"}, "ipad.local:4000 (not found)"},
+		{many, nil, []string{"ipad.local"}, "ipad.local (not found), 127.0.0.1 and 4 more"},
 	} {
 		// As long as the menu's line has room for after "UDP: ".
-		if got := udpText(tc.to, tc.failing, 59); got != tc.want {
+		if got := udpText(tc.to, tc.failing, tc.missing, 59); got != tc.want {
 			t.Errorf("%v, failing %v: %q, want %q", tc.to, tc.failing, got, tc.want)
 		}
 	}

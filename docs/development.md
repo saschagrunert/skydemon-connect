@@ -59,7 +59,8 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/doclinks`: reads the Markdown pages' links and heading
   anchors as GitHub renders them, for the tests that check every
   relative link, every one to main's files on GitHub, and the pages and
-  anchors the workflows, the issue forms and the code point at.
+  anchors the workflows, the issue forms and the code point at. Another
+  test checks that the message list quotes each sentence of the Go code.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
 - `internal/feed`: sends the newest position to the outputs, keeps the
   sim's METARs the EFB app hands over and sends them as FIS-B, and tells
@@ -489,7 +490,8 @@ flight:
    they agree, but for the ten seconds one poll may take.
 4. At one stand, a route goes to the avionics once and the cockpit is
    set up once, unless the pilot gave occasion for more, e.g. saved a
-   route. A stand ends where the aircraft leaves the ground, or where
+   route, or, for the route alone, the avionics emptied their flight
+   plan. A stand ends where the aircraft leaves the ground, or where
    MSFS moves it on the ground, e.g. by its airport selection.
 5. In the air, nothing goes to the avionics without the pilot's LOAD or
    tap on **Send to avionics**.
@@ -510,28 +512,31 @@ the pilot a set-up done. So a line or a field that gets another name
 can't make a check pass for nothing.
 
 **What they can and can't show:** the sim is a stand-in (`sim.js`,
-`g1000.js`, `efb.js`): an aircraft that moves as the pilot's steps say,
-its SimVars and key events, three made-up airports, where the magnetic
-variation is 3° east, a G1000 NXi's flight plan, question, fuel totalizer
-and the messages on its MFD, and the EFB's notifications and its Send to
-Avionics. A message counts once the MFD shows it, not one the plugin
-writes while its line is hidden. It knows nothing of MSFS that the unit
-tests' stand-ins don't assume too. So the flights find what goes wrong
-between the two scripts and SkyDemonConnect, and in their timing, e.g.
-one script taking a takeoff for a new flight and the other not. They
-can't find a wrong belief about MSFS or the avionics, which only a
-flight in the sim shows. The route plugin flies as the G1000 NXi's alone
-so far: another avionics is a module like `g1000.js`, with the binder of
-its own, named in `world.js`'s `AVIONICS`. A session carries the
-scripts' GET requests without headers of their own, for the route and an
-airport's FIS, and the POST of a tap on **Load in the G1000** or **Set up
-the cockpit now**, asking SkyDemonConnect first whether it may send it,
-as a browser engine does: another, e.g. one with a body, fails it until
-`world.js`'s `fetch` carries it too. That `fetch` gives a script of an
-answer what a browser engine gives a page of another origin, in both
-tiers: nothing of an answer that doesn't allow the origin of the sim's
-pages, which fails the request, and of the others' headers those the
-answer exposes, besides the few any page may read.
+`g1000.js`, `garmin.js`, `efb.js`): an aircraft that moves as the
+pilot's steps say, its SimVars and key events, three made-up airports,
+where the magnetic variation is 3° east, a G1000 NXi's flight plan,
+question, fuel totalizer and the messages on its MFD, and the EFB's
+notifications and its Send to Avionics. A message counts once the MFD
+shows it, not one the plugin writes while its line is hidden. It knows
+nothing of MSFS that the unit tests' stand-ins don't assume too. So the
+flights find what goes wrong between the two scripts and
+SkyDemonConnect, and in their timing, e.g. one script taking a takeoff
+for a new flight and the other not. They can't find a wrong belief about
+MSFS or the avionics, which only a flight in the sim shows. The route
+plugin flies as the G1000 NXi's, or, in a session of `avionics`
+`"G3000"` or `"G3X Touch"`, as theirs, which empty their flight plan and
+close the question with their power, see `garmin.js` and
+`power.test.js`. Another avionics has the binder of its own, named in
+`world.js`'s `AVIONICS`. A session carries the scripts' GET requests
+without headers of their own, for the route and an airport's FIS, and
+the POST of a tap on **Load in the G1000** or **Set up the cockpit
+now**, asking SkyDemonConnect first whether it may send it, as a browser
+engine does: another, e.g. one with a body, fails it until `world.js`'s
+`fetch` carries it too. That `fetch` gives a script of an answer what a
+browser engine gives a page of another origin, in both tiers: nothing of
+an answer that doesn't allow the origin of the sim's pages, which fails
+the request, and of the others' headers those the answer exposes,
+besides the few any page may read.
 
 The random walks of `walks.test.js`,
 stands, creeps and taxiing in an order drawn of a seed, which the
@@ -720,8 +725,12 @@ hand.
 2. Do a dry run: **Actions → release → Run workflow** on `main`, or
    `gh workflow run release.yml --ref main`, and wait for it to pass. Run
    it on a branch that changes the release workflow too, before merging.
-3. For release notes users can read, save a draft for the tag on
-   GitHub's releases page first, see the release notes below.
+3. Check the labels and titles of the pull requests merged since the
+   last release: the balloon after the update opens this release's page,
+   which is all a pilot hears of it. For release notes users can read,
+   save a draft for the tag on GitHub's releases page first, what no
+   longer works on top, e.g. an option that is gone. See the release
+   notes below.
 4. Push the tag, e.g. `v1.2.0`, at that commit. It must be a version as
    the app's updates parse it: `v1.2.3`, or with a pre-release of
    dot-separated letters and digits, not `-dirty`.
@@ -784,8 +793,8 @@ The release notes:
   release, the newest tag like `v1.2.0` before it, except Dependabot's:
   their titles, those labelled `for pilots` first, the others below
   **Internal**, see [`.github/release.yml`](../.github/release.yml). So
-  before tagging, check that each change a pilot notices has the label
-  and a title they understand.
+  each change a pilot notices needs the label and a title they
+  understand.
 - **For notes users can read**, publish a release on GitHub's page, which
   also makes the tag on `main`, or save a draft for the tag before
   pushing it. With **Generate release notes** there, pick the `v*` tag

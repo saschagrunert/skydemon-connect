@@ -139,6 +139,9 @@ type runState struct {
 	// msfsRestart: the copy before, which this one restarts, was waiting
 	// for MSFS to restart, see msfsRestartEnv.
 	msfsRestart bool
+	// failedUpdate is the version whose update of this copy failed, see
+	// plugin.Upkeep.Failed, "" for none.
+	failedUpdate string
 }
 
 // given are the options as given, which validate checks into a config.

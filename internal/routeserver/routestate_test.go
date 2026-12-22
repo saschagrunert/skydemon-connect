@@ -71,6 +71,10 @@ func TestRouteState(t *testing.T) {
 		{"kept", "", ", not loaded", "not loaded, answered with KEEP or the question closed"},
 		{"old", "", ", not loaded", "not loaded, saved before the flight"},
 		{"none", "", "", "no route for this flight"},
+		{
+			"emptied", "", ", not loaded",
+			"no longer loaded, the avionics emptied their flight plan as their power went off",
+		},
 		{"tooMany", "", ", not loaded", "not loaded, too many points"},
 		{
 			"failed", name + " not loaded (G3000 refused it)", "",
@@ -96,7 +100,7 @@ func TestRouteState(t *testing.T) {
 		}
 	}
 
-	if got := len(routeserver.RouteStates()); got != 9 {
+	if got := len(routeserver.RouteStates()); got != 10 {
 		t.Errorf("%d states, not each tested", got)
 	}
 

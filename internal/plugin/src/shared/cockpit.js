@@ -24,8 +24,10 @@
    * its steps, by key, as read back, the airport at its start; before,
    * the values of SETUP_VARS right before the set-up, by key; alone, it
    * set up the airport alone, see airportRoute; told, what a set again
-   * last said stays, by step key, see sayStays.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string> }} SetupApplied
+   * last said stays, by step key, see sayStays; reread, its first read
+   * again read the values, and settled, its late one is over, see
+   * CockpitSetup.wentBack.
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, reread: boolean, settled: boolean }} SetupApplied
    */
 
   /**
@@ -108,15 +110,12 @@
    * altitudeSet, or the sim's sea-level pressure of the QNH's, see
    * qnhSteps, and inHg, the QNH told in inHg, unselected: the avionics'
    * altitude select still not initialised after it, see altitudeNudged.
-   * Of the set-up, see attempt:
-   * held, what the aircraft held right before the flight's first set-up
-   * of it, see CockpitSetup.ownHeld; of it and of a set again, see
-   * CockpitSetup.again, side, what the other side of its radio held at
-   * the read back, see radioSide, which the late read again tells the
-   * aircraft's own and the pilot's flip by, see recheckPass, and a set
-   * again a fresh side's change by. over: whether it is set over a value,
-   * any without, e.g. not over a code ATC assigned, see transponderSteps.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, held?: number, side?: number, follows?: { key: string, vor: string }, over?: (v: number) => boolean }} SetupStep
+   * side: what the other side of its radio held at the read back, of a
+   * set-up and of a set again, see radioSide, which the pilot's flip is
+   * told by, see radioFlipped, and a set again a fresh side's change by.
+   * over: whether it is set over a value, any without, e.g. not over a
+   * code ATC assigned, see transponderSteps.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, side?: number, follows?: { key: string, vor: string }, over?: (v: number) => boolean }} SetupStep
    */
 
   /**
@@ -390,10 +389,11 @@
       // waiting isn't set up now, e.g. "taxiing", "" while it waits for
       // the avionics' power or none waits.
       // generation counts the flights, and the set-ups started over, see
-      // startOver, so that a set-up of the flight before, or one started over,
-      // says nothing more; parked: a route forgotten for a
-      // reason that may end, { for, why }, see forget and rearm, null
-      // without, as a new flight sends its route anew; behind: the route
+      // startOver, or by a route's after the airport's, see setUp, so that
+      // a set-up of the flight before, or one started over, says nothing
+      // more; parked: a route forgotten for a reason that may end,
+      // { for, why }, see forget and rearm, null without, as a new flight
+      // sends its route anew; behind: the route
       // that waits until the airport's set-up has run, see airportFirst,
       // null without; powered whether the avionics had power at the last
       // look, null before, and power what their power signals said as
@@ -412,8 +412,6 @@
       // freqs: the departure's frequencies in the sim, as the set-up
       // looked them up, see frequencyList, for SkyDemonConnect's log, ""
       // before.
-      /** @type {SetupApplied | null} */
-      this.applied = null;
       /** @type {SetupTold | null} */
       this.latest = null;
       // toldLast: what the pilot was told last, latest or its read again's,
@@ -422,35 +420,22 @@
       // whether it is the newest, null without, see loadLate.
       /** @type {SetupTold | null} */
       this.toldLast = null;
-      /** @type {{ route: ServerRoute, newest: boolean } | null} */
-      this.lateLoads = null;
       this.freqs = "";
+      // With its type here, though clear has it too.
       /** @type {ServerRoute | null} */
       this.setupRoute = null;
-      /** @type {ServerRoute | null} */
-      this.ranRoute = null;
-      /** @type {{ w: SetupFor, current: () => boolean } | null} */
-      this.againFor = null;
-      this.againWhy = "";
       // againSets: the lines of what the set again waiting for the
       // avionics' power, or running since, sets, none without, see again
       // and pending. dark: what the aircraft held at the last look
       // without that power, since a set-up, null once it lasted, and booted
       // what the avionics changed of it as they started, by key, see
       // noteBooted.
-      /** @type {string[]} */
-      this.againSets = [];
       /** @type {Promise<unknown>} */
       this.againRun = Promise.resolve();
       /** @type {Record<string, number> | null} */
       this.dark = null;
       /** @type {Map<string, { at: number, was: number }>} */
       this.booted = new Map();
-      this.againSeq = (this.againSeq || 0) + 1;
-      this.generation++;
-      this.looking = false;
-      this.parked = null;
-      this.behind = null;
       // landing: the landing, as Blocks counts them, the set-up started
       // over after, see flown, 0 before one; turnedAt: the landing whose
       // turnaround it took, see flown, and rearmedAt the one whose newest
@@ -481,7 +466,6 @@
       this.power = { text: "", key: "" };
       // over: a set-up ran in this flight, or since it started over;
       // overAt: where the aircraft stood as it started, see moved.
-      this.over = false;
       /** @type {{ lat: number, lon: number } | null} */
       this.overAt = null;
       this.stable = false;
@@ -507,8 +491,6 @@
       // see anew, null without; lookingAnew: the route waiting whose
       // set-up to start over looks for its departure, see setUp, null
       // without.
-      this.tap = null;
-      this.lookingAnew = null;
       // ownHeld: what the aircraft held, by key, right before the
       // flight's first set-up that set it, never replaced, also not by a
       // set-up started over, see startOver; ownBack: the values it put back,
@@ -516,22 +498,11 @@
       // the flight's: the late read again tells the aircraft's own by
       // them, see recheckPass. tapped: the frequencies the pilot tapped
       // since the last set-up began to set, by key, see takeOwn.
-      /** @type {Map<string, number>} */
-      this.ownHeld = new Map();
-      /** @type {Map<string, number[]>} */
-      this.ownBack = new Map();
       /** @type {Map<string, number[]>} */
       this.tapped = new Map();
       this.polls = 0;
       this.unpowered();
-      /** @type {SetupFor | null} */
-      this.waiting = null;
-      this.told = false;
-      this.waitedAt = 0;
-      this.signals = "";
-      this.state = "";
-      this.done = false;
-      this.why = "";
+      this.clear();
       // arrivals: the destinations whose arrival presets were taken on in
       // this flight, until its turnaround, see nextFlight, by arrivalKey,
       // arrivalFails how often each failed, arrivalFor the ID of the
@@ -1016,12 +987,24 @@
         this.takeLoads();
       }
       this.legRoute = this.flying;
+      this.clear();
+    }
+
+    /**
+     * Forgets the set-up of the flight before, for a new flight or after
+     * a landing, by the fields both clear: see reset for what each is, and
+     * afterLanding for why.
+     */
+    clear() {
       this.generation++;
       this.over = false;
       this.looking = false;
       this.lookingAnew = null;
+      /** @type {SetupApplied | null} */
       this.applied = null;
+      /** @type {{ route: ServerRoute, newest: boolean } | null} */
       this.lateLoads = null;
+      /** @type {ServerRoute | null} */
       this.ranRoute = null;
       this.forgetAgain();
       this.againWhy = "";
@@ -1029,7 +1012,9 @@
       this.parked = null;
       this.behind = null;
       this.tap = null;
+      /** @type {Map<string, number>} */
       this.ownHeld = new Map();
+      /** @type {Map<string, number[]>} */
       this.ownBack = new Map();
       this.told = false;
       this.waitedAt = 0;
@@ -1401,7 +1386,7 @@
       const tap =
         this.tap && this.tap.id === route.id
           ? this.tap
-          : this.airportTap(route);
+          : this.waitingTap(route);
       this.tap = null;
       if (this.airportFirst(route, flew)) {
         this.behind = { route, departure, fixes, current, why, tap };
@@ -1483,20 +1468,28 @@
     }
 
     /**
-     * The tap of the airport alone, see airport, which waits to start the
-     * set-up over, for route, null for none: a route that comes from where
-     * the aircraft stands takes the airport's place, as it does without a
+     * The tap which waits to start the set-up over, for route, null for
+     * none: its own, as it comes once more, e.g. loaded again after the
+     * avionics emptied their flight plan with their power, or that of the
+     * airport alone, see airport: a route that comes from where the
+     * aircraft stands takes the airport's place, as it does without a
      * tap, and all of it is set up anew as the pilot tapped for.
      * @param {ServerRoute} route
      */
-    airportTap(route) {
+    waitingTap(route) {
       const w = this.waiting;
-      return w &&
-        w.renew &&
-        airportOnly(w.route) &&
-        !airportOnly(route) &&
-        nearStart(route)
-        ? { id: route.id, renew: {}, anew: true, plugin: !!w.plugin }
+      if (!w || !w.renew) {
+        return null;
+      }
+      const same = w.route.id === route.id;
+      return same ||
+        (airportOnly(w.route) && !airportOnly(route) && nearStart(route))
+        ? {
+            id: route.id,
+            renew: same ? w.renew : {},
+            anew: true,
+            plugin: !!w.plugin,
+          }
         : null;
     }
 
@@ -1653,6 +1646,7 @@
      */
     dropAgain() {
       this.againFor = null;
+      /** @type {string[]} */
       this.againSets = [];
       this.setupRoute = this.ranRoute;
     }
@@ -1923,6 +1917,11 @@
           return null;
         }
         this.startOver();
+      } else if (w.afterAirport) {
+        // The airport's set-up, and its reads again, give up: this one's
+        // values go in over them. What it set, see applied, stays for
+        // keepOwn.
+        this.generation++;
       }
       const generation = this.generation;
       this.over = true;
@@ -2204,7 +2203,6 @@
         if (!this.ownHeld.has(s.key)) {
           this.ownHeld.set(s.key, now[s.key]);
         }
-        s.held = this.ownHeld.get(s.key);
       }
       return { w: found, now, alone, steps, skipped, own, plan };
     }
@@ -2354,6 +2352,8 @@
         before: d.now,
         alone: d.alone,
         told: new Map(),
+        reread: false,
+        settled: false,
       };
       // The aircraft's own from before it are none since.
       this.booted = new Map();
@@ -2389,12 +2389,12 @@
      * applied has of it: what the aircraft holds now, now, then stays, as
      * a route saved again keeps it, see again, and so does one it didn't
      * take, which the aircraft may have changed itself. Not one still as
-     * set before the avionics started, see asBooted, nor one that holds
-     * what the route's sets already, nor one the airport's didn't set,
-     * which is the route's own, but what the pilot tapped since, see
-     * holdsTap. Returns their lines, e.g. "COM1 121.900 stays, not set to
-     * 121.855: you changed it after the set-up", and their steps, as kept,
-     * see again, for applied.
+     * set before the avionics started, see asBooted, nor one that went
+     * back, see wentBack, nor one that holds what the route's sets
+     * already, nor one the airport's didn't set, which is the route's own,
+     * but what the pilot tapped since, see holdsTap. Returns their lines,
+     * e.g. "COM1 121.900 stays, not set to 121.855: you changed it after
+     * the set-up", and their steps, as kept, see again, for applied.
      * @param {SetupStep[]} steps
      * @param {Record<string, number>} now
      * @returns {{ lines: string[], steps: SetupStep[] }}
@@ -2416,9 +2416,10 @@
           (!tapped &&
             (!was ||
               (was.result !== "kept" &&
-                [held, booted[st.key]].some(
+                ([held, booted[st.key]].some(
                   (v) => stillSet(was, v) || takenLine(was, v),
-                ))))
+                ) ||
+                  this.wentBack(a, was, held)))))
         ) {
           continue;
         }
@@ -2429,6 +2430,38 @@
         out.steps.push(Object.assign({}, was || st, { result: "kept" }));
       }
       return out;
+    }
+
+    /**
+     * Whether held, what the aircraft holds now of was, a step of a's, is
+     * to be set again, as a's reads again would have done, see
+     * recheckPass, had they not given up for the route's set-up: any
+     * value until the first of them, then a radio's own that it put back,
+     * until the last is over; not a radio flipped.
+     * @param {SetupApplied} a
+     * @param {SetupStep} was
+     * @param {number} held
+     */
+    wentBack(a, was, held) {
+      const side = /** @type {Record<string, string>} */ (RADIO_SIDES)[was.key];
+      return (
+        !radioFlipped(was, a.steps.get(side)) &&
+        (!a.reread || (!a.settled && !!side && this.isOwn(was.key, held)))
+      );
+    }
+
+    /**
+     * Whether got, of SETUP_VARS' key, is the aircraft's own: what it held
+     * right before the flight's first set-up, see ownHeld, or what it put
+     * back, or held as one not taken at first, in the flight, see ownBack.
+     * @param {string} key
+     * @param {number} got
+     */
+    isOwn(key, got) {
+      const held = this.ownHeld.get(key);
+      return (this.ownBack.get(key) || [])
+        .concat(held === undefined ? [] : held)
+        .some((v) => sameSetupVar(key, got, v));
     }
 
     /**
@@ -2894,6 +2927,7 @@
      * @returns {Promise<SetupTold | null>}
      */
     async recheck(told, steps, loaded, current, generation, late) {
+      const applied = this.applied;
       const first = await this.recheckPass(
         told,
         told,
@@ -2918,7 +2952,13 @@
           current,
           generation,
           Math.max(0, SETUP_LATE_RECHECK_MS - first.waited),
-        ).then((r) => r && r.later);
+        ).then((r) => {
+          // See wentBack.
+          if (applied && generation === this.generation) {
+            applied.settled = true;
+          }
+          return r && r.later;
+        });
       if (first.later) {
         first.later.later = lastly(first.later);
         return first.later;
@@ -3006,6 +3046,10 @@
         const again = set
           .filter((s) => pass.readSet(s, not))
           .concat(missed.filter((s) => pass.readMissed(s, not)));
+        if (this.applied) {
+          // See wentBack.
+          this.applied.reread = true;
+        }
 
         if (again.length > 0) {
           // Not once a set again took it over, e.g. the KAS 297B's knob
@@ -3303,12 +3347,13 @@
           return null;
         }
         const name = ident(found.fac);
+        const vfr = !!route.vfr;
         console.log(what + frequencyList(found.fac));
         // openAIP's FIS only where the airport has none of its own, nor
         // another to call, see arrivalCall.
         const fis =
           SimVar.GetSimVarValue("COM AVAILABLE:1", "bool") &&
-          !arrivalCall(found.fac, null)
+          !arrivalCall(found.fac, vfr, null)
             ? await this.fisAt(found.fac)
             : null;
         const qnh = metarQnh(
@@ -3327,7 +3372,7 @@
         const steps = [];
         /** @type {string[]} */
         const skipped = [];
-        const items = arrivalSteps(found.fac, steps, skipped, now, fis);
+        const items = arrivalSteps(found.fac, vfr, steps, skipped, now, fis);
         const tuned = /** @type {ArrivalTuned[]} */ (
           items.map((i) => i.tuned).filter(Boolean)
         );

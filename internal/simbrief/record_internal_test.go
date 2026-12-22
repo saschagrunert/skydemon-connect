@@ -215,7 +215,7 @@ func TestEdited(t *testing.T) {
 	// the plan before, is no edit of the newer plan, nor, as the record
 	// can't tell, of the plan before.
 	r := readRecord(recordPath).also(path, FlightPlan(&newer, nil), nil).
-		named(routeName(&newer), planKey(&newer))
+		named(routeName(&newer), endsOf(&newer), planKey(&newer))
 
 	err = r.write(recordPath)
 	if err != nil {
@@ -386,7 +386,8 @@ func TestKeepChanges(t *testing.T) {
 
 	r := readRecord(recordPath)
 	if !r.matches(kept) || r.matches(path) ||
-		nameIn(t, recordPath, kept) != routeName(p)+" (your changes)" {
+		nameIn(t, recordPath, kept, parsed(t, FlightPlan(p, nil))) !=
+			routeName(p)+" (your changes)" {
 		t.Errorf("record %+v", r)
 	}
 
@@ -801,7 +802,8 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 	path := filepath.Join(dir, FileName)
 
 	saveText := func(text, name string, write func(record, string) error) {
-		err := save(dir, []byte(text), nil, name, name, recordPath, testutil.Log(t), write)
+		err := save(dir, []byte(text), nil, name, nil, name, recordPath, testutil.Log(t),
+			write)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -846,7 +848,7 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 		t.Errorf("kept %q", got)
 	}
 
-	if got := nameIn(t, recordPath, filepath.Join(dir, KeptName)); got !=
+	if got := nameIn(t, recordPath, filepath.Join(dir, KeptName), nil); got !=
 		"SimBrief EDDK-EDDP (your changes)" {
 		t.Errorf("named %q", got)
 	}
@@ -988,12 +990,12 @@ func TestKeepChangesUnknown(t *testing.T) {
 	}
 }
 
-// nameIn is the name RouteInfo tells of the routes of the file at path,
-// as the record at recordPath has them.
-func nameIn(t *testing.T, recordPath, path string) string {
+// nameIn is the name RouteInfo tells of routes, those of the file at
+// path, as the record at recordPath has them.
+func nameIn(t *testing.T, recordPath, path string, routes []flightplan.Route) string {
 	t.Helper()
 
-	name, _, err := RouteInfo(recordPath, path, nil)
+	name, _, err := RouteInfo(recordPath, path, routes)
 	if err != nil {
 		t.Fatal(err)
 	}

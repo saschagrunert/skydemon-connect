@@ -217,10 +217,14 @@
   const PRESS_MS = 10000;
   // The FIS where the aircraft flies, see FlightFis: asked for again
   // FIS_MOVED_M, 10 NM, or FIS_CLIMBED_FT on, every FIS_ASK_MS at most, 30
-  // times an hour, of the 60 places routeserver's fisPerHour takes.
+  // times an hour, of the 60 places routeserver's fisPerHour takes; once
+  // FIS_RETRY_MS after a request without an answer, so 48 times at worst.
+  // Without an answer the FIS found stays up to FIS_KEEP_M, 20 NM, on.
   const FIS_MOVED_M = 10 * METERS_PER_NM;
   const FIS_CLIMBED_FT = 1000;
   const FIS_ASK_MS = 120000;
+  const FIS_RETRY_MS = 30000;
+  const FIS_KEEP_M = 2 * FIS_MOVED_M;
   // How long the page says what a tap on a frequency did, see Tuner.
   const TUNED_SHOWN_MS = 10000;
   // The page's text is FONT_PX in a window of about 530 px, as narrow as

@@ -12,14 +12,20 @@
         this.routeTold = null;
       }
       const flight = this.flight;
+      this.loading++;
       const run = () =>
         this.loadNow(route, !!unasked, flight).then(() => this.inLoader);
       // A fault of loadNow's own handling, e.g. the MFD's message
       // failing: logged, not left unhandled until the next load.
-      this.loads = this.loads.then(run, run).catch((e) => {
-        console.error("[SkyDemonConnect] load: " + errorText(e));
-        return this.inLoader;
-      });
+      this.loads = this.loads
+        .then(run, run)
+        .catch((e) => {
+          console.error("[SkyDemonConnect] load: " + errorText(e));
+          return this.inLoader;
+        })
+        .then(() => {
+          this.loading--;
+        });
       return this.loads;
     }
 

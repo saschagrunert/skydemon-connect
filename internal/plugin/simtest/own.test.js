@@ -13,6 +13,7 @@ const { EDAA, EDBB, EDCC, route } = require("./places.js");
 const CODE = "TRANSPONDER CODE:1";
 const COM1 = "COM ACTIVE FREQUENCY:1";
 const STBY = "COM STANDBY FREQUENCY:1";
+const QNH = "KOHLSMAN SETTING MB:1";
 const ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR";
 const COURSE = "AUTOPILOT HEADING LOCK DIR:1";
 
@@ -226,6 +227,157 @@ for (const avionics of ["G1000", null]) {
         assert.equal(cockpit.read(CODE), 1200);
         assert.ok(page.said("landedCard").startsWith(landed.split(" | T")[0]));
         assert.match(page.said("landedCard"), /Fuel used/);
+      }),
+  );
+}
+
+// The radios' own, all of them, put back once the airport alone is set up,
+// as a GTN does that boots slowly: its read again, due then, gives up for
+// the route's set-up, which sets them all the same.
+for (const avionics of ["G1000", "G3000", null]) {
+  const whose = avionics ? "with a " + avionics : "without a route plugin";
+  const RADIOS = [
+    COM1,
+    STBY,
+    "COM ACTIVE FREQUENCY:2",
+    "COM STANDBY FREQUENCY:2",
+  ];
+  const SET = [121.9, 118.3, 123.13, 121.5];
+  const radios = (cockpit) => RADIOS.map((name) => cockpit.read(name));
+
+  /** Has the airport alone set up, and returns what the radios held. */
+  async function airportAlone(pilot, cockpit) {
+    await pilot.stand(30);
+    const own = Object.fromEntries(RADIOS.map((n) => [n, cockpit.read(n)]));
+    pilot.powerOn();
+    // Set up 5 s on, read back 2 s later.
+    await pilot.stand(11);
+    assert.equal(cockpit.read(COM1), SET[0]);
+    return own;
+  }
+
+  test(
+    whose +
+      ", a route saved right after the radios put their own over the airport's set-up: they hold the route's, not said to be the pilot's",
+    async () => {
+      for (const back of [0, 3]) {
+        for (const save of [1, 4]) {
+          await session(
+            { avionics },
+            async ({ pilot, skyDemon, cockpit, efb }) => {
+              const own = await airportAlone(pilot, cockpit);
+              await pilot.stand(back);
+              pilot.set(own);
+              await pilot.stand(save);
+              skyDemon.save(route(EDAA, EDBB));
+              await pilot.stand(20);
+              assert.equal(cockpit.read(COURSE), 78);
+              assert.deepEqual(radios(cockpit), SET, back + " s, " + save);
+              assert.doesNotMatch(efb.setupLines().join("\n"), / stays, /);
+            },
+          );
+        }
+      }
+    },
+  );
+
+  test(
+    whose +
+      ", a route saved before the airport's first read again sets over all that changed since: frequencies a GTN stored, also with the route's own on the other side, and the altimeter",
+    async () => {
+      for (const stored of [
+        [119.5, 124.2, 130.1, 131.2],
+        [SET[1], 124.2, SET[3], 131.2],
+      ]) {
+        for (const [back, save] of [
+          [0, 4],
+          [3, 1],
+        ]) {
+          await session(
+            { avionics },
+            async ({ pilot, skyDemon, cockpit, efb }) => {
+              pilot.set({ "SEA LEVEL PRESSURE": 998 });
+              await airportAlone(pilot, cockpit);
+              assert.equal(cockpit.read(QNH), 998);
+              await pilot.stand(back);
+              pilot.set({ [QNH]: 1013 });
+              RADIOS.forEach((name, i) => pilot.set({ [name]: stored[i] }));
+              await pilot.stand(save);
+              skyDemon.save(route(EDAA, EDBB));
+              await pilot.stand(20);
+              assert.equal(cockpit.read(COURSE), 78);
+              assert.deepEqual(radios(cockpit), SET, back + " s, " + save);
+              assert.equal(cockpit.read(QNH), 998);
+              assert.doesNotMatch(efb.setupLines().join("\n"), / stays, /);
+            },
+          );
+        }
+      }
+    },
+  );
+
+  test(
+    whose +
+      ", after the airport's first read again, a route sets over a stored frequency put back once more, not over what the pilot sets",
+    () =>
+      session({ avionics }, async ({ pilot, skyDemon, cockpit }) => {
+        pilot.set({ "SEA LEVEL PRESSURE": 998 });
+        await airportAlone(pilot, cockpit);
+        pilot.set({ [COM1]: 119.5 });
+        await pilot.stand(20);
+        assert.equal(cockpit.read(COM1), SET[0]);
+        const own = { [STBY]: 124.2, [QNH]: 1013 };
+        pilot.set(Object.assign({ [COM1]: 119.5 }, own));
+        await pilot.stand(1);
+        skyDemon.save(route(EDAA, EDBB));
+        await pilot.stand(20);
+        await holds(
+          pilot,
+          cockpit,
+          70,
+          Object.assign({ [COM1]: SET[0], [COURSE]: 78 }, own),
+        );
+      }),
+  );
+
+  test(
+    whose +
+      ", a frequency from before the airport's set-up tuned again after its last read again stays as the route is saved",
+    () =>
+      session({ avionics }, async ({ pilot, skyDemon, cockpit, efb }) => {
+        const own = await airportAlone(pilot, cockpit);
+        await pilot.stand(90);
+        pilot.set({ [COM1]: own[COM1] });
+        await pilot.stand(5);
+        skyDemon.save(route(EDAA, EDBB));
+        await holds(pilot, cockpit, 90, { [COM1]: own[COM1] });
+        assert.equal(cockpit.read(COURSE), 78);
+        assert.match(
+          efb.setupLines().join("\n"),
+          /^COM1 118\.000 stays, not set to 121\.900: you changed it/m,
+        );
+      }),
+  );
+
+  test(
+    whose +
+      ", COM1 flipped back to its frequency from before right after the airport's set-up, which put it on standby, stays flipped as the route is saved",
+    () =>
+      session({ avionics }, async ({ pilot, skyDemon, cockpit }) => {
+        const tower = EDAA.facility.frequencies.find((f) => f.type === 6);
+        const was = tower.freqMHz;
+        try {
+          tower.freqMHz = cockpit.read(COM1);
+          await airportAlone(pilot, cockpit);
+          const flipped = { [COM1]: tower.freqMHz, [STBY]: SET[0] };
+          pilot.set(flipped);
+          await pilot.stand(1);
+          skyDemon.save(route(EDAA, EDBB));
+          await holds(pilot, cockpit, 90, flipped);
+          assert.equal(cockpit.read(COURSE), 78);
+        } finally {
+          tower.freqMHz = was;
+        }
       }),
   );
 }

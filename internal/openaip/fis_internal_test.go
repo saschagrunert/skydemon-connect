@@ -9,9 +9,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -573,6 +575,64 @@ func TestNamerFISFetch(t *testing.T) {
 	if lister.calls != 2 {
 		t.Errorf("%d requests", lister.calls)
 	}
+}
+
+// slowLister answers a request a second after the one before, as the
+// client's queue does.
+type slowLister struct {
+	*fakeLister
+
+	// queue holds one request at a time.
+	queue chan struct{}
+}
+
+func (s *slowLister) List(ctx context.Context, endpoint Endpoint, country string) ([]Item, error) {
+	s.queue <- struct{}{}
+
+	defer func() { <-s.queue }()
+
+	time.Sleep(time.Second)
+
+	return s.fakeLister.List(ctx, endpoint, country)
+}
+
+// Near a border, the sectors of the airport's own country are asked for
+// first: with others' still to come as the time is up, its FIS is told.
+func TestNamerFISOwnCountryFirst(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		lister := &slowLister{
+			fakeLister: &fakeLister{items: testItems(t)}, queue: make(chan struct{}, 1),
+		}
+		n := testNamer(lister, NewCache(t.TempDir()), testutil.Log(t))
+		n.airports = func() []position.Airport {
+			return []position.Airport{
+				{Ident: "EBZA", Lat: 50.1, Lon: 8.5},
+				{Ident: "EKZA", Lat: 50.1, Lon: 8.7},
+				{Ident: "EDZA", Lat: 50.1, Lon: 8.6},
+			}
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second/2)
+		defer cancel()
+
+		fis, err := n.FIS(t.Context(), ctx, 50.1, 8.6, "EDZA")
+		if err != nil || fis.Sector != "FIS SECTOR TESTDORF" {
+			t.Errorf("FIS %+v, %v", fis, err)
+		}
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		if want := []need{
+			{ep: Airspaces, country: "DE"},
+			{ep: Airspaces, country: "BE"},
+			{ep: Airspaces, country: "DK"},
+		}; !slices.Equal(lister.asked, want) {
+			t.Errorf("asked %v, want %v", lister.asked, want)
+		}
+	})
 }
 
 // Airspaces are asked for as FIS sectors, fewer a page; more sectors

@@ -5,9 +5,9 @@
  *
  * It is the copy of MSFS 2020's G1000 NXi, which the plugin calls v1: its
  * binder has no route loader, so the plugin builds the flight plan leg
- * by leg, by the FMS here. Another avionics, e.g. a G3000 or a G3X Touch,
- * is a module like this one: it loads the same script with the binder of
- * its own, and world.js picks it by its name.
+ * by leg, by the FMS here. Another avionics loads the same script with
+ * the binder of its own, as the G3000 and the G3X Touch do, see
+ * garmin.js, and world.js picks it by its name.
  */
 "use strict";
 
@@ -253,10 +253,12 @@ function dialogOf(world, who) {
 /**
  * The avionics' event bus, as far as the plugin uses it: it sets the
  * MFD's fuel totalizer by it, see totalizer, the fuel remaining it was
- * last set to, in gallons, null before.
+ * last set to, in gallons, null before. What is published cached goes
+ * to each handler that subscribes later too.
  */
 function busOf(world, who) {
   const topics = new Map();
+  const cached = new Map();
   const of = (topic) => {
     if (!topics.has(topic)) {
       topics.set(topic, subscribers());
@@ -264,18 +266,31 @@ function busOf(world, who) {
     return topics.get(topic);
   };
   const state = { totalizer: null };
+  const on = (topic, handler) => {
+    const sub = of(topic).on(handler);
+    if (cached.has(topic)) {
+      handler(cached.get(topic));
+    }
+    return sub;
+  };
   const bus = {
-    on: (topic, handler) => of(topic).on(handler),
+    on,
     getSubscriber: () => ({
-      on: (topic) => ({ handle: (handler) => of(topic).on(handler) }),
+      on: (topic) => ({ handle: (handler) => on(topic, handler) }),
     }),
-    pub: (topic, data) => {
-      if (topic === "fuel_adjustment" && data && data.direction === "set") {
-        state.totalizer = data.amount;
-        world.note(
-          who,
-          "fuel totalizer set to " + data.amount.toFixed(1) + " gal",
-        );
+    pub: (topic, data, sync, keep) => {
+      if (keep) {
+        cached.set(topic, data);
+      }
+      const set =
+        topic === "fuel_totalizer_set_remaining"
+          ? data
+          : topic === "fuel_adjustment" && data && data.direction === "set"
+            ? data.amount
+            : null;
+      if (set !== null) {
+        state.totalizer = set;
+        world.note(who, "fuel totalizer set to " + set.toFixed(1) + " gal");
       }
       of(topic).fire(data);
     },
@@ -333,18 +348,14 @@ function messageElement(world, mfd) {
 }
 
 /**
- * Starts a G1000 in world's aircraft, with the route plugin installed:
- * what the pilot sees and does there. mfd are the messages the MFD
- * showed, those the pilot could see, see messageElement, flightPlan()
- * the idents its flight plan holds, loads how often a route was loaded
- * into it, inAir of them off the ground, deletePlan() has the pilot
- * delete the flight plan, question() and answer(choice)
- * its dialog's, see dialogOf, and totalizer() its fuel totalizer's fuel,
- * see busOf. plugin is the plugin itself, for adapter.js alone.
+ * Installs the route plugin into an instrument of who, on timers, whose
+ * framework has parts besides those every avionics' has here, with the
+ * instrument's own globals, and binder, as the instrument loads its
+ * plugins: { plugin, mfd }, the plugin itself, for adapter.js alone, and
+ * the messages the instrument's display showed, those the pilot could
+ * see, see messageElement.
  */
-function g1000(world) {
-  const who = "G1000";
-  const timers = world.clock.timers(who);
+function installed(world, who, timers, binder, parts, globals) {
   const mfd = new Channel(
     world.timeline,
     who + " MFD",
@@ -352,47 +363,73 @@ function g1000(world) {
     "SkyDemonConnect: ",
   );
   const element = messageElement(world, mfd);
-  const document = {
-    getElementById: () => (element.id ? element : null),
-    createElement: () => element,
-    body: { appendChild: () => {} },
-  };
+  let Plugin = null;
+  class AvionicsPlugin {
+    constructor(given) {
+      this.binder = given;
+    }
+  }
+  world.load(
+    SCRIPT,
+    who,
+    timers,
+    Object.assign(
+      {
+        document: {
+          getElementById: () => (element.id ? element : null),
+          createElement: () => element,
+          body: { appendChild: () => {} },
+        },
+        msfssdk: Object.assign(
+          {},
+          PLAN_FRAMEWORK,
+          {
+            registerPlugin: (plugin) => {
+              Plugin = plugin;
+            },
+            AvionicsPlugin,
+            GameStateProvider: { get: () => world.sim.gameState() },
+            Wait: waitOn(timers),
+            FacilitySearchType: SEARCH,
+            FacilityType: Object.assign({ USR: "U" }, FAC_TYPE),
+          },
+          parts,
+        ),
+      },
+      globals,
+    ),
+  );
+  if (!Plugin) {
+    throw new Error("the route plugin didn't register itself");
+  }
+  const plugin = new Plugin(binder);
+  plugin.onInstalled();
+  return { plugin, mfd };
+}
 
+/**
+ * Starts a G1000 in world's aircraft, with the route plugin installed:
+ * what the pilot sees and does there. mfd are the messages the MFD
+ * showed, see installed, flightPlan() the idents its flight plan holds,
+ * loads how often a route was loaded into it, inAir of them off the
+ * ground, deletePlan() has the pilot delete the flight plan, question()
+ * and answer(choice) its dialog's, see dialogOf, and totalizer() its fuel
+ * totalizer's fuel, see busOf. plugin is the plugin itself, for
+ * adapter.js alone.
+ */
+function g1000(world) {
+  const who = "G1000";
   const plan = fmsOf(world, who);
   const dialog = dialogOf(world, who);
   const bus = busOf(world, who);
   // Its autopilot takes the altitude preselector's key event as a step
   // towards the altitude, not as the altitude.
   altSteps(world.sim.vars, false);
-
-  let Plugin = null;
-  class AvionicsPlugin {
-    constructor(binder) {
-      this.binder = binder;
-    }
-  }
-  world.load(SCRIPT, who, timers, {
-    document,
-    msfssdk: Object.assign({}, PLAN_FRAMEWORK, {
-      registerPlugin: (plugin) => {
-        Plugin = plugin;
-      },
-      AvionicsPlugin,
-      GameStateProvider: { get: () => world.sim.gameState() },
-      Wait: waitOn(timers),
-      FacilitySearchType: SEARCH,
-      FacilityType: Object.assign({ USR: "U" }, FAC_TYPE),
-    }),
-  });
-  if (!Plugin) {
-    throw new Error("the route plugin didn't register itself");
-  }
-  const plugin = new Plugin({
+  const { plugin, mfd } = installed(world, who, world.clock.timers(who), {
     fms: plan.fms,
     viewService: dialog.views,
     bus: bus.bus,
   });
-  plugin.onInstalled();
 
   return {
     name: who,
@@ -413,4 +450,11 @@ function g1000(world) {
   };
 }
 
-module.exports = { g1000, messageElement };
+module.exports = {
+  g1000,
+  fmsOf,
+  busOf,
+  subscribers,
+  installed,
+  messageElement,
+};

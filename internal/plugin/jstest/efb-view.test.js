@@ -1029,6 +1029,21 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
   const ndb = { icao: "NEB    HAL  ", freqMHz: 345, lat: 0, lon: 2 };
   assert.equal(facilityInfo(airport), "TWR 121.100 · ATIS 126.105 · 463 ft");
   assert.equal(facilityInfo(afis), "AFIS 122.600 · 100 ft");
+  // Without an ATIS its AWOS, else its ASOS, as the cockpit set-up.
+  const asos = { type: 13, freqMHz: 119.275, name: "ASOS" };
+  const awos = { type: 12, freqMHz: 118.325, name: "AWOS" };
+  for (const [more, info] of [
+    [[asos], "ASOS 119.275"],
+    [[asos, awos], "AWOS 118.325"],
+    [[awos, { type: 1, freqMHz: 126.105, name: "ATIS" }], "ATIS 126.105"],
+  ]) {
+    assert.equal(
+      facilityInfo(
+        Object.assign({}, afis, { frequencies: afis.frequencies.concat(more) }),
+      ),
+      "AFIS 122.600 · " + info + " · 100 ft",
+    );
+  }
   // Without a Tower, CTAF or Unicom, its FSS named after it, as the
   // cockpit set-up's Radio, as at EDMK; not one of another name.
   const edmk = {
@@ -2697,6 +2712,17 @@ test("view: once landed, where and how long, in place of the next point", () => 
   times({ landing: 4000 });
   sender.flown.set(flown);
   assert.match(text("landedCard"), /^\|Landed\|01:06Z\|/);
+  // On a far runway of the destination, within 5 NM as its ATA in the
+  // pilot log, and just beyond.
+  for (const [nm, at] of [
+    [4.9, "Landed at AD02"],
+    [5.1, "Landed"],
+  ]) {
+    times({});
+    values["PLANE LATITUDE"] = end.lat + nm / 60;
+    times({ landing: 4000 });
+    assert.ok(text("landedCard").startsWith("|" + at + "|"), nm + " NM");
+  }
 });
 
 test("pluginSetupWarn: a route plugin's set-up not all taken, by its line or, cut short, by its lines", () => {

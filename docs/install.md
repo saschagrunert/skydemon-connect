@@ -94,6 +94,12 @@ the new copy's **Settings…**. The new copy updates the plugin in MSFS's
 Community folder once MSFS is closed, see
 [Plugin updates and turning routes off](routes.md#plugin-updates-and-turning-routes-off).
 
+To go back to an older version, set **Channel** in **Settings…** to
+**Off**, choose **Quit** and close MSFS. Delete
+`skydemon-connect-plugin` from the Community folder, where step 4 below
+finds it: an older version doesn't replace a newer plugin. Then extract
+the older zip into the same folder, replace the files, and start it.
+
 To uninstall:
 
 1. In **Settings…**, untick **Start with MSFS** and **Start with

@@ -7,8 +7,11 @@
    * most: again once the aircraft moved FIS_MOVED_M, or FIS_CLIMBED_FT up
    * or down, or as far as the nearest edge or limit of a sector was, as it
    * may be in another sector then; without one, e.g. without an openAIP key,
-   * every FIS_ASK_MS. None until it is answered, on the ground, and where
-   * the last answer had none, or none came. Never fails.
+   * every FIS_ASK_MS. A request without an answer, e.g. as SkyDemonConnect
+   * starts again, is sent once more after FIS_RETRY_MS, and the FIS found
+   * stays meanwhile, up to FIS_KEEP_M from where it was. None until it is
+   * answered, on the ground, and where the last answer had none. Never
+   * fails.
    */
   class FlightFis {
     constructor() {
@@ -16,11 +19,13 @@
       // upFt }, m how far, and upFt how far up or down, until it is asked
       // for again, null for none found;
       // askedAt when it last was, null for never in this flight, of the
-      // app's flight; and asking counts the asks.
+      // app's flight; retried: it is, or was, sent once more after one
+      // without an answer; and asking counts the asks.
       /** @type {{ lat: number, lon: number, ft: number, m: number, upFt: number } | null} */
       this.asked = null;
       /** @type {number | null} */
       this.askedAt = null;
+      this.retried = false;
       this.flight = 0;
       this.asking = 0;
       /** @type {AreaFis | null} */
@@ -44,6 +49,7 @@
         this.fis = null;
         this.asked = null;
         this.askedAt = null;
+        this.retried = false;
       }
       if (!aloft || !onGlobe(p) || !Number.isFinite(ft)) {
         return null;
@@ -57,13 +63,13 @@
           Math.abs(ft - a.ft) >= a.upFt)
       ) {
         this.askedAt = now;
-        this.ask(p, ft);
+        this.ask(p, ft, now);
       }
       return this.fis;
     }
 
-    /** Asks for the FIS at p, ft above the sea, see here. */
-    async ask(p, ft) {
+    /** Asks for the FIS at p, ft above the sea, at now, see here. */
+    async ask(p, ft, now) {
       const n = ++this.asking;
       const found = await askFis(
         "the aircraft in flight",
@@ -73,6 +79,19 @@
       if (n !== this.asking) {
         return;
       }
+      if (found === undefined) {
+        this.retried = !this.retried;
+        if (this.retried) {
+          this.askedAt = now - FIS_ASK_MS + FIS_RETRY_MS;
+        }
+        const a = this.asked;
+        if (a && distanceM(p.lat, p.lon, a.lat, a.lon) > FIS_KEEP_M) {
+          this.fis = null;
+          this.asked = null;
+        }
+        return;
+      }
+      this.retried = false;
       this.fis = found && { mhz: found.mhz, name: found.name };
       this.asked = found && {
         lat: p.lat,

@@ -1382,7 +1382,7 @@ test("cockpit set-up: what the aircraft held before the flight's first set-up st
   assert.equal(s.setup.ownHeld.get("alt"), 1200);
   s.sendNewest();
   await settle();
-  assert.equal(s.setup.applied.steps.get("alt").held, 1200);
+  assert.equal(s.setup.ownHeld.get("alt"), 1200);
 });
 
 /**

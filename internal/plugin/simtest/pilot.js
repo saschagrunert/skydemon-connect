@@ -337,6 +337,12 @@ class Pilot {
     this.world.avionics.answer(choice);
   }
 
+  /** Adds a waypoint to the flight plan in a G3000 or a G3X Touch. */
+  addWaypoint() {
+    this.did("adds a waypoint to the flight plan in the avionics");
+    this.world.avionics.addWaypoint();
+  }
+
   /** Deletes the flight plan in the avionics. */
   deletePlan() {
     this.did("deletes the flight plan in the avionics");

@@ -4,7 +4,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { plain, cockpitKeys } = require("./load.js");
+const { plain, cockpitKeys, settle } = require("./load.js");
 const {
   SEARCH,
   simFac,
@@ -153,6 +153,17 @@ function stable(box) {
   if (fire) {
     fire();
   }
+}
+
+/**
+ * Runs the first read again of box's set-up, 10 s after its read back,
+ * from which on a change is the pilot's.
+ */
+async function readAgain(box) {
+  const fire = box.caught[10000];
+  delete box.caught[10000];
+  fire();
+  await settle();
 }
 
 // The sim's airport at EDAA with its ATIS, Delivery and Ground, and the
@@ -362,6 +373,7 @@ module.exports = {
   efbFlyAlong,
   ARMED,
   stable,
+  readAgain,
   NAV_FACILITIES,
   NAV_ROUTE,
   summedTanks,

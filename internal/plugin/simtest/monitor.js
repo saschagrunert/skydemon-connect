@@ -137,6 +137,16 @@ class Monitor {
     this.tapped = !!tapped || (this.tapped && !!asked);
   }
 
+  /**
+   * Notes that the avionics emptied their flight plan as their power went
+   * off, see garmin.js: a route may go there once more, but the cockpit
+   * isn't to be set up again.
+   */
+  emptied() {
+    this.atOneStand();
+    this.routes = [];
+  }
+
   /** Notes that SkyDemonConnect doesn't answer, or only just does again. */
   unsettled() {
     this.quietUntil = this.world.clock.seconds() + SETTLE_S;
@@ -162,7 +172,8 @@ class Monitor {
    *     flight, they agree, but for the seconds one poll takes.
    *  4. At one stand, a route goes to the avionics once, loaded by the
    *     route plugin or sent by the EFB app, and the cockpit is set up
-   *     once, unless the pilot gave occasion for more, see occasion. A
+   *     once, unless the pilot gave occasion for more, see occasion, or
+   *     the avionics emptied their flight plan, see emptied. A
    *     stand ends where the aircraft leaves the ground, or where MSFS
    *     moves it, see stand.
    *  5. In the air, nothing goes to the avionics without the pilot's

@@ -113,6 +113,13 @@ class Remote {
   }
 
   /**
+   * Imports SimBrief's plan: routes are its route and its alternate's.
+   */
+  importPlan(routes) {
+    this.ask("import", { routes });
+  }
+
+  /**
    * Picks the route numbered number of the newest file to be handed out,
    * as the pilot does in the tray.
    */

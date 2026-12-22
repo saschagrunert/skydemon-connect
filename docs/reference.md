@@ -63,8 +63,9 @@ Quit
 ```
 
 - **The top lines:** the version, the status and where positions go,
-  each address that sending fails to marked `(failing)`; with the
-  [routes](routes.md) on, the route handed out, of a plan with
+  each address that sending fails to marked `(failing)`, a tablet's name
+  that isn't found `(not found)`; with the [routes](routes.md) on, the
+  route handed out, of a plan with
   [several landings](routes.md#routes-with-several-landings) which one;
   with the [TDS GTNXi](avionics.md#the-tds-gtnxi), once its files hold
   the route, the GTN's line. While the routes don't reach the avionics,
@@ -284,8 +285,9 @@ SkyDemonConnect updates itself. **Channel** in the **Updates** group of
 
 It checks by itself, **Check for updates now** at once, and installs a
 new version only while MSFS isn't running. Only a newer version is
-installed: to go back, set **Channel** to **Off** and extract the older
-zip by hand, see [Update and uninstall](install.md#update-and-uninstall).
+installed: to go back, set **Channel** to **Off**, delete the plugin and
+extract the older zip by hand, as
+[Update and uninstall](install.md#update-and-uninstall) says.
 The exact rules: [Updates](rules.md#updates); how the download is
 checked:
 [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#updates).

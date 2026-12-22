@@ -267,7 +267,7 @@ func pluginOwners() *plugin.Owners { return pluginOwnersOf(win.ElevatedOrUnknown
 // pluginOwnersOf is, for a copy run as administrator, or one that can't
 // tell, as elevated tells, see win.ElevatedOrUnknown, how the plugin's
 // install tells links and owners below the Community folder, see
-// plugin.Install; nil for any other, which writes with its user's rights
+// plugin.Owners; nil for any other, which writes with its user's rights
 // only.
 func pluginOwnersOf(elevated bool) *plugin.Owners {
 	if !elevated {

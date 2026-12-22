@@ -24,6 +24,10 @@ const { URL } = require("node:url");
 // routeserver.G1000Fresh.
 const PLUGIN_FRESH_MS = 20000;
 
+// The avionics by their route plugin's query parameter client, as the
+// real one names them to the EFB app, "1" the G1000's, which sends none.
+const AVIONICS = { g3000: "G3000", g3x: "G3X Touch" };
+
 // What the real one answers a cockpit set-up that asks for an airport's
 // FIS without openAIP, see routeserver.FISPath.
 const NO_FIS = "SkyDemonConnect has no FIS of openAIP's";
@@ -123,7 +127,8 @@ class Scripted {
     this.measured = [];
     // What the route plugin told with its last request, which the EFB
     // app's answers hand on while it asks: when, the route it failed to
-    // load for good, and what its cockpit set-up did or does.
+    // load for good, what its cockpit set-up did or does, and, as loads,
+    // how the answers name its avionics.
     this.plugin = { at: -Infinity, failed: "", done: "", state: "" };
     // What the pilot tapped for the route plugin on the EFB app's page,
     // until it takes it: see tapped.
@@ -217,6 +222,7 @@ class Scripted {
     if (query.get("client") !== "efb") {
       this.plugin = {
         at: this.clock.now,
+        loads: AVIONICS[query.get("client")] || "1",
         failed: query.get("failed") || "",
         done: query.get("setup") || "",
         state: query.get("setupState") || "",
@@ -238,7 +244,7 @@ class Scripted {
         more.routeChosen = this.plugin.routeChosen;
       }
       if (!(route && route.id === this.plugin.failed)) {
-        headers["Skydemonconnect-G1000"] = "1";
+        headers["Skydemonconnect-G1000"] = this.plugin.loads;
         if (this.plugin.done) {
           more.cockpitSetupDone = this.plugin.done;
         }

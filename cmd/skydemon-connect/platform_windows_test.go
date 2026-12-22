@@ -171,10 +171,11 @@ func TestPluginOwnersOf(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(user, "UserCfg.opt"),
 		"InstalledPackagesPath \""+packages+"\"\r\n")
 
-	for _, r := range plugin.Install([]string{user}, "v1.0.0", "", true, pluginOwnersOf(true)) {
-		if r.Err != nil || !r.Changed {
-			t.Errorf("install as administrator: %+v", r)
-		}
+	upkeep := plugin.Upkeep{
+		Dirs: []string{user}, Version: "v1.0.0", Owners: pluginOwnersOf(true), Log: testutil.Log(t),
+	}
+	if st := upkeep.Install(true); !st.Installed || !st.Current {
+		t.Errorf("install as administrator: %+v", st)
 	}
 }
 

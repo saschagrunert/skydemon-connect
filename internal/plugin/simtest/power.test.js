@@ -1,0 +1,499 @@
+// A power cycle of a G3000 or a G3X Touch, which empty their flight plan
+// as their power goes off and close the question about a route around it:
+// the route goes there again by itself where it did before, and the
+// question is asked again. The G1000 does neither.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { session } = require("./world.js");
+const { EDAA, EDBB, EDCC, route } = require("./places.js");
+const { along } = require("./sim.js");
+
+const STARTED = /^Cockpit set-up started/;
+const ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR:1";
+const COM1 = "COM ACTIVE FREQUENCY:1";
+const A_B = ["EDAA", "VRP01", "EDBB"];
+const A_C = ["EDAA", "VRP01", "EDCC"];
+const B_C = ["EDBB", "VRP01", "EDCC"];
+
+/** Switches the avionics off for seconds, and on again for a minute. */
+async function powerCycle(pilot, seconds = 600) {
+  pilot.powerOff();
+  await pilot.stand(seconds);
+  pilot.powerOn();
+  await pilot.stand(60);
+}
+
+/** How often each script started a cockpit set-up. */
+function setUps({ avionics, efb }) {
+  return [avionics, efb].map(
+    (who) => who.log.texts.filter((line) => STARTED.test(line.text)).length,
+  );
+}
+
+for (const name of ["G3000", "G3X Touch"]) {
+  const loaded = (what) => "The " + name + ": " + what + " loaded";
+  const asks = (what) =>
+    new RegExp("^The " + name + " asks whether to load " + what);
+
+  test(
+    "with a " +
+      name +
+      ", the next route loaded in the turnaround loads again once a shutdown emptied it, the cockpit set up once for it",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        skyDemon.save(route(EDBB, EDCC));
+        await pilot.stand(60);
+        assert.deepEqual(avionics.flightPlan(), B_C);
+        assert.equal(avionics.loads, 2);
+        const ran = setUps(world);
+
+        // Off, the plan is emptied, and loads again as cold and dark.
+        pilot.powerOff();
+        await pilot.stand(1);
+        assert.deepEqual(avionics.flightPlan(), []);
+        await pilot.stand(600);
+        avionics.log.told(
+          "EDBB-EDCC: loaded again, at its start: the " +
+            name +
+            " emptied its flight plan as its power went off",
+        );
+        assert.deepEqual(avionics.flightPlan(), B_C);
+        pilot.powerOn();
+        await pilot.stand(120);
+        assert.deepEqual(avionics.flightPlan(), B_C);
+        assert.equal(avionics.loads, 3);
+        assert.equal(efb.status.last, loaded("EDBB-EDCC"));
+
+        // And again with the next cycle.
+        await powerCycle(pilot, 10);
+        assert.deepEqual(avionics.flightPlan(), B_C);
+        assert.equal(avionics.loads, 4);
+        assert.deepEqual(setUps(world), ran);
+        assert.deepEqual(efb.sent, []);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", the avionics switched off after the landing, as the turnaround is decided or before, the next route loads by itself in it, once, and sets up once they are on",
+    async () => {
+      // How long the engine is off before the avionics are, null for the
+      // avionics off first.
+      for (const seconds of [null, 0, 1]) {
+        await session({ avionics: name }, async (world) => {
+          const { pilot, skyDemon, avionics, efb } = world;
+          skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+          await pilot.prepare();
+          await pilot.depart(EDBB);
+          await pilot.flyTo(along(EDAA, 90, 6));
+          skyDemon.save(route(EDBB, EDCC));
+          await world.run(10);
+          pilot.answer("LOAD");
+          await pilot.arrive(EDBB);
+          assert.deepEqual(avionics.flightPlan(), B_C);
+          assert.equal(avionics.loads, 2);
+          if (seconds === null) {
+            pilot.powerOff();
+            await pilot.stand(30);
+            assert.equal(avionics.loads, 2);
+            assert.match(efb.status.last, /^EDBB-EDCC no longer loaded: /);
+          }
+          pilot.stopEngine();
+          await pilot.stand(seconds || 0);
+          // The engine's stop leaves the battery on.
+          await powerCycle(pilot);
+          assert.deepEqual(avionics.flightPlan(), B_C);
+          assert.equal(efb.status.last, loaded("EDBB-EDCC"));
+          assert.deepEqual(setUps(world), [2, 0]);
+          if (seconds !== null) {
+            assert.equal(avionics.loads, 3);
+          }
+        });
+      }
+    },
+  );
+
+  test(
+    "with a " +
+      name +
+      ", the route flown back at its start isn't loaded again once a shutdown emptied it, and the page says how",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDAA), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        await pilot.flyTo(along(EDAA, 45, 6));
+        await pilot.arrive(EDAA);
+        await pilot.shutDown();
+        await powerCycle(pilot);
+        assert.deepEqual(avionics.flightPlan(), []);
+        assert.equal(avionics.loads, 1);
+        assert.match(efb.status.last, / no longer loaded: .* tap Load in the /);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", a flight plan the pilot deleted with the power on stays deleted over a power cycle",
+    () =>
+      session({ avionics: name }, async ({ pilot, skyDemon, avionics }) => {
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        pilot.deletePlan();
+        await pilot.stand(30);
+        await powerCycle(pilot);
+        assert.deepEqual(avionics.flightPlan(), []);
+        assert.equal(avionics.loads, 1);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", a route answered with KEEP stays out over a power cycle, and one left unanswered is asked about again",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        await pilot.flyTo(along(EDAA, 90, 6));
+        skyDemon.save(route(EDBB, EDCC));
+        await pilot.world.run(10);
+        pilot.answer("KEEP");
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        assert.match(efb.status.last, asks("EDBB-EDCC"));
+        // The question of the turnaround, left open.
+        await powerCycle(pilot);
+        assert.match(avionics.question(), /^Load the SkyDemon route EDBB-EDCC/);
+        assert.match(efb.status.last, asks("EDBB-EDCC"));
+        assert.equal(efb.status.count(/you chose KEEP/), 1);
+        assert.equal(avionics.loads, 1);
+        pilot.answer("KEEP");
+        await pilot.stand(10);
+        await powerCycle(pilot);
+        assert.equal(avionics.question(), "");
+        assert.match(efb.status.last, /^EDBB-EDCC not loaded: you chose KEEP/);
+        assert.deepEqual(avionics.flightPlan(), []);
+        assert.equal(avionics.loads, 1);
+        // Closed by the pilot, it is KEEP too: here a route that starts
+        // elsewhere.
+        skyDemon.save(route(EDAA, EDCC));
+        await pilot.stand(10);
+        pilot.answer("CLR");
+        await pilot.stand(10);
+        assert.equal(avionics.question(), "");
+        assert.match(efb.status.last, /^EDAA-EDCC not loaded: you chose KEEP/);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", a question over a changed flight plan open as the power goes off gives way to the route's load, as nothing is left to replace",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        pilot.addWaypoint();
+        skyDemon.save(route(EDAA, EDCC));
+        await pilot.stand(30);
+        assert.match(avionics.question(), /^Load the SkyDemon route EDAA-EDCC/);
+        assert.equal(avionics.loads, 1);
+        await powerCycle(pilot);
+        assert.equal(avionics.question(), "");
+        assert.deepEqual(avionics.flightPlan(), A_C);
+        assert.equal(avionics.loads, 2);
+        assert.equal(efb.status.last, loaded("EDAA-EDCC"));
+        assert.deepEqual(setUps(world), [1, 0]);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", a question about a route that starts elsewhere is asked again after a power cycle, also one that came up in the dark",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        await pilot.prepare();
+        skyDemon.save(route(EDBB, EDCC));
+        await pilot.stand(10);
+        assert.match(efb.status.last, asks("EDBB-EDCC"));
+        await powerCycle(pilot);
+        assert.match(avionics.question(), /^Load the SkyDemon route EDBB-EDCC/);
+        pilot.powerOff();
+        await pilot.stand(10);
+        skyDemon.save(route(EDCC, EDBB));
+        await pilot.stand(60);
+        pilot.powerOn();
+        await pilot.stand(60);
+        assert.match(avionics.question(), /^Load the SkyDemon route EDCC-EDBB/);
+        assert.match(efb.status.last, asks("EDCC-EDBB"));
+        efb.status.never(/you chose KEEP/);
+        pilot.answer("LOAD");
+        await pilot.stand(10);
+        assert.deepEqual(avionics.flightPlan(), ["EDCC", "VRP01", "EDBB"]);
+
+        // Loaded away from its start: emptied, it is told so, and loads
+        // by itself at its start.
+        await powerCycle(pilot);
+        assert.deepEqual(avionics.flightPlan(), []);
+        assert.equal(
+          efb.status.last,
+          "EDCC-EDBB no longer loaded: the " +
+            name +
+            " emptied its flight plan as its power went off. To load it, tap Load in the " +
+            name,
+        );
+        assert.equal(avionics.loads, 1);
+        world.msfs.move(EDCC);
+        await pilot.stand(30);
+        assert.deepEqual(avionics.flightPlan(), ["EDCC", "VRP01", "EDBB"]);
+        assert.equal(avionics.loads, 2);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", a route saved with the avionics off loads at once and stays as they come on",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        pilot.powerOff();
+        await pilot.stand(1);
+        // With the very answer that finds the plan emptied, or later.
+        skyDemon.save(route(EDAA, EDCC));
+        await pilot.stand(30);
+        assert.deepEqual(avionics.flightPlan(), A_C);
+        assert.equal(avionics.loads, 2);
+        skyDemon.save(route(EDAA, EDBB));
+        await pilot.stand(30);
+        pilot.powerOn();
+        await pilot.stand(60);
+        assert.deepEqual(avionics.flightPlan(), A_B);
+        assert.equal(avionics.loads, 3);
+        assert.equal(efb.status.last, loaded("EDAA-EDBB"));
+        assert.deepEqual(setUps(world), [1, 0]);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", a load the power went off in, or that came as it came on, is there after it",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, skyDemonConnect, avionics } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        skyDemon.save(route(EDAA, EDCC));
+        await skyDemonConnect.asked(name);
+        await pilot.world.run(0.4);
+        const part = avionics.flightPlan();
+        assert.ok(part.length > 0 && part.length < 3, part.join(" "));
+        await powerCycle(pilot, 30);
+        assert.deepEqual(avionics.flightPlan(), A_C);
+        assert.equal(avionics.loads, 3);
+        // As it boots.
+        pilot.powerOff();
+        await pilot.stand(30);
+        pilot.powerOn();
+        await pilot.stand(1);
+        skyDemon.save(route(EDAA, EDBB));
+        await pilot.stand(60);
+        assert.deepEqual(avionics.flightPlan(), A_B);
+        assert.deepEqual(setUps(world), [1, 0]);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", MSFS moving the aircraft with the avionics off has the route count no more, and nothing is loaded where they come on",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        pilot.powerOff();
+        await pilot.stand(1);
+        world.msfs.move(EDCC);
+        await pilot.stand(60);
+        pilot.powerOn();
+        await pilot.stand(60);
+        assert.deepEqual(avionics.flightPlan(), []);
+        assert.equal(avionics.loads, 1);
+        assert.match(efb.status.last, /^No route for this flight: /);
+        world.msfs.move(EDAA);
+        await pilot.stand(30);
+        assert.deepEqual(avionics.flightPlan(), A_B);
+        assert.equal(avionics.loads, 2);
+        // Back at its start as the power goes off: once, too.
+        world.msfs.move(EDCC);
+        await pilot.stand(30);
+        pilot.powerOff();
+        world.msfs.move(EDAA);
+        await pilot.stand(30);
+        assert.deepEqual(avionics.flightPlan(), A_B);
+        assert.equal(avionics.loads, 3);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", a question about a route that counts no more after a move isn't asked again once a power cycle closed it",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        await pilot.prepare();
+        skyDemon.save(route(EDBB, EDCC));
+        await pilot.stand(10);
+        world.msfs.move(EDCC);
+        await pilot.stand(30);
+        assert.match(efb.status.last, asks("EDBB-EDCC"));
+        await powerCycle(pilot);
+        assert.equal(avionics.question(), "");
+        assert.match(efb.status.last, /^No route for this flight: /);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", a power cycle in the air loads nothing by itself: the page says so, and its button loads the route",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        pilot.powerOff();
+        await world.run(10);
+        pilot.powerOn();
+        await world.run(60);
+        assert.deepEqual(avionics.flightPlan(), []);
+        assert.match(efb.status.last, /^EDAA-EDBB no longer loaded: /);
+        pilot.tapLoad();
+        await world.run(10);
+        assert.deepEqual(avionics.flightPlan(), A_B);
+        assert.equal(efb.status.last, loaded("EDAA-EDBB"));
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", another route from the same start saved with the avionics off is loaded again as their power comes for a moment, and set again once it lasts, over what they started with",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb, cockpit } = world;
+        const page = efb.open();
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        pilot.powerOff();
+        await pilot.stand(20);
+        assert.equal(avionics.loads, 2);
+        skyDemon.save(route(EDAA, EDCC, { levelFt: 5000 }));
+        await pilot.stand(10);
+        const waits = () => {
+          assert.deepEqual(avionics.flightPlan(), A_C);
+          assert.equal(page.said("setupHead"), "Will be set again");
+          assert.equal(
+            page.said("setupValues"),
+            "Altitude | 5,000 ft | Heading, course | 348°",
+          );
+          assert.match(page.said("statusBar"), /^Turn on the battery \| /);
+        };
+        waits();
+        pilot.powerOn();
+        await pilot.stand(1);
+        pilot.set({ [ALTITUDE]: 500 });
+        await pilot.stand(3);
+        pilot.powerOff();
+        await pilot.stand(10);
+        waits();
+        assert.equal(avionics.loads, 4);
+        assert.equal(cockpit.read(ALTITUDE), 500);
+        pilot.powerOn();
+        await pilot.stand(40);
+        assert.deepEqual(avionics.flightPlan(), A_C);
+        assert.equal(avionics.loads, 4);
+        assert.equal(cockpit.read(ALTITUDE), 5000);
+        assert.match(page.said("setupHead"), /Cockpit set again \d\d:\d\dZ/);
+        assert.equal(page.said("stepsCard"), "");
+        assert.doesNotMatch(efb.setupLines().join("\n"), /you changed it/);
+        assert.deepEqual(setUps(world), [1, 0]);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", Set up the cockpit now tapped with the avionics off, after the airport's own set-up, still sets all anew where the route is loaded again meanwhile",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, cockpit } = world;
+        await pilot.prepare();
+        // The pilot's own, which only a tap sets over.
+        pilot.set({ [COM1]: 122.5 });
+        await pilot.stand(20);
+        pilot.powerOff();
+        await pilot.stand(20);
+        skyDemon.save(route(EDAA, EDCC));
+        await pilot.stand(10);
+        pilot.tapSetUp();
+        await pilot.stand(10);
+        pilot.powerOn();
+        await pilot.stand(2);
+        pilot.powerOff();
+        await pilot.stand(10);
+        assert.deepEqual(avionics.flightPlan(), A_C);
+        assert.equal(avionics.loads, 2);
+        assert.equal(cockpit.read(COM1), 122.5);
+        pilot.powerOn();
+        await pilot.stand(60);
+        assert.equal(cockpit.read(COM1), 121.9);
+        assert.equal(cockpit.read(ALTITUDE), 3000);
+        // The airport's, and one of the route.
+        assert.deepEqual(setUps(world), [2, 0]);
+      }),
+  );
+}
+
+test("with a G1000, a power cycle leaves the route and an open question as they are", () =>
+  session({ avionics: "G1000" }, async (world) => {
+    const { pilot, skyDemon, avionics, efb } = world;
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    await powerCycle(pilot);
+    assert.deepEqual(avionics.flightPlan(), A_B);
+    assert.equal(avionics.loads, 1);
+    assert.equal(efb.status.last, "The G1000: EDAA-EDBB loaded");
+    skyDemon.save(route(EDBB, EDCC));
+    await pilot.stand(10);
+    await powerCycle(pilot);
+    assert.match(avionics.question(), /^Load the SkyDemon route EDBB-EDCC/);
+    assert.equal(
+      avionics.log.texts.filter((l) => l.text.includes(": asked about")).length,
+      1,
+    );
+    assert.deepEqual(setUps(world), [1, 0]);
+  }));

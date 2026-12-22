@@ -5,7 +5,9 @@ import (
 	"net/netip"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -24,7 +26,7 @@ func TestUDPTargetsChange(t *testing.T) {
 	)
 
 	u := &udpTargets{
-		set: func(a, _ []netip.AddrPort) { sets = append(sets, a) },
+		set: func(a, _ []netip.AddrPort, _ ...string) { sets = append(sets, a) },
 		refresh: func(fn func(context.Context)) context.CancelFunc {
 			refreshes = append(refreshes, fn)
 
@@ -80,7 +82,7 @@ func TestUDPTargetsNamed(t *testing.T) {
 	var named [][]netip.AddrPort
 
 	u := &udpTargets{
-		set: func(_, n []netip.AddrPort) { named = append(named, n) },
+		set: func(_, n []netip.AddrPort, _ ...string) { named = append(named, n) },
 		refresh: func(func(context.Context)) context.CancelFunc {
 			return func() {}
 		},
@@ -127,7 +129,7 @@ func TestUDPTargetsNamedByRefresh(t *testing.T) {
 	defer cancel()
 
 	u := &udpTargets{
-		set: func(a, n []netip.AddrPort) {
+		set: func(a, n []netip.AddrPort, _ ...string) {
 			sets, named = append(sets, a), append(named, n)
 
 			// The refresh's first set is all it takes.
@@ -159,6 +161,97 @@ func TestUDPTargetsNamedByRefresh(t *testing.T) {
 	}
 }
 
+// A host name that is missing only by a lookup of the refresh, as one is
+// about half a minute after the start, reaches the feed by it.
+func TestUDPTargetsMissingLater(t *testing.T) {
+	t.Parallel()
+
+	spec, err := targets.Parse("127.0.0.1,tablet.invalid", foreflight.Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The last lookup before it is missing.
+	r := spec.Resolver(testutil.Log(t))
+	for range 3 {
+		testutil.Resolved(t, r.Refresh)
+	}
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	refreshing, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+
+	defer cancel()
+
+	var refresh func(context.Context)
+
+	u := &udpTargets{
+		set: func(all, named []netip.AddrPort, missing ...string) {
+			f.SetTargets(all, named, missing...)
+
+			if len(missing) > 0 {
+				cancel()
+			}
+		},
+		refresh: func(fn func(context.Context)) context.CancelFunc {
+			refresh = fn
+
+			return cancel
+		},
+		l: testutil.Log(t),
+	}
+
+	u.use(spec, r, r.Known())
+
+	if got := f.MissingTargets(); len(got) != 0 {
+		t.Fatalf("before the refresh: missing %v", got)
+	}
+
+	refresh(refreshing)
+
+	if got := f.MissingTargets(); !slices.Equal(got, []string{"tablet.invalid"}) {
+		t.Errorf("by the refresh: missing %v", got)
+	}
+}
+
+// The feed is told the host names not found, by the refresh, and at once
+// where a setting is applied again.
+func TestUDPTargetsMissing(t *testing.T) {
+	t.Parallel()
+
+	spec, err := targets.Parse("127.0.0.1,tablet.invalid", foreflight.Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := spec.Resolver(testutil.Log(t))
+	refreshed, cancel := context.WithCancel(t.Context())
+
+	r.Refresh(refreshed, time.Millisecond, r.Known(), func([]netip.AddrPort) { cancel() })
+
+	f := feed.New(feed.Outputs{}, testutil.Log(t))
+	u := &udpTargets{
+		set: f.SetTargets,
+		refresh: func(func(context.Context)) context.CancelFunc {
+			return func() {}
+		},
+		l: testutil.Log(t),
+	}
+
+	u.use(spec, r, r.Known())
+
+	for _, when := range []string{"used", "applied again"} {
+		if got := f.MissingTargets(); !slices.Equal(got, []string{"tablet.invalid"}) {
+			t.Errorf("%s: missing %v", when, got)
+		}
+
+		if got := destinationsOf(f)(); got[0] != "UDP: 127.0.0.1, tablet.invalid (not found)" {
+			t.Errorf("%s: the menu says %q", when, got)
+		}
+
+		u.change(spec)
+	}
+}
+
 // A setting applied again keeps sending to the host names' addresses
 // looked up before, rather than drop them until the next lookup.
 func TestUDPTargetsChangeKeepsHostNames(t *testing.T) {
@@ -179,7 +272,7 @@ func TestUDPTargetsChangeKeepsHostNames(t *testing.T) {
 	var sets [][]netip.AddrPort
 
 	u := &udpTargets{
-		set: func(a, _ []netip.AddrPort) { sets = append(sets, a) },
+		set: func(a, _ []netip.AddrPort, _ ...string) { sets = append(sets, a) },
 		refresh: func(func(context.Context)) context.CancelFunc {
 			return func() {}
 		},

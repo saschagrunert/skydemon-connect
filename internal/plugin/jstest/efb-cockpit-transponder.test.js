@@ -44,7 +44,8 @@ test("Sender: the set-up of a VFR route sets the VFR code of its departure's reg
     ["LOWI", "", "7000"],
     ["KBOS", "K6", "1200"],
     ["CYYZ", "CY", "1200"],
-    // Alaska's and Hawaii's, by either.
+    // Alaska's, Hawaii's, Guam's, Puerto Rico's and the US Virgin
+    // Islands', by either.
     ["PANC", "", "1200"],
     ["PFYU", "", "1200"],
     ["POLI", "", "1200"],
@@ -52,17 +53,20 @@ test("Sender: the set-up of a VFR route sets the VFR code of its departure's reg
     ["PHNL", "", "1200"],
     ["AK5", "PA", "1200"],
     ["HI01", "PH", "1200"],
+    ["PGUM", "PG", "1200"],
+    ["GU1", "PG", "1200"],
+    ["TJSJ", "", "1200"],
+    ["PR24", "TJ", "1200"],
+    ["TIST", "TI", "1200"],
     // A US field's code that isn't an ICAO one, by its region.
     ["1G4", "K2", "1200"],
     ["FACT", "FA", ""],
-    // Not Guam, Midway, Wake, the Marshall Islands, Palau nor Kiribati.
-    ["PGUM", "PG", ""],
+    // Not Midway, Wake, the Marshall Islands, Palau nor Kiribati.
     ["PMDY", "PM", ""],
     ["PWAK", "PW", ""],
     ["PKMJ", "PK", ""],
     ["PTRO", "PT", ""],
     ["PLCH", "PL", ""],
-    ["GU1", "PG", ""],
     ["1G4", "", ""],
   ]) {
     const box = { route: NAV_ROUTE, facilities: from(code, region) };

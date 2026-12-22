@@ -207,6 +207,18 @@ func Ran(dir, to string) bool {
 	return err == nil && j.To == to && j.ran()
 }
 
+// FailedTo is the version whose update the journal in dir says failed,
+// its old version, self, put back, also with some of its files still
+// held: "" for none. That version may have run, and installed its plugin.
+func FailedTo(dir, self string) string {
+	j, err := ReadJournal(dir)
+	if err != nil || j.From != self || j.State != Failed && j.State != Restoring {
+		return ""
+	}
+
+	return j.To
+}
+
 // Unfinished reports whether the journal in dir is of an update swapped
 // in or being undone, which SwapStaged won't cut short, or one that can't be
 // read, which it won't either.

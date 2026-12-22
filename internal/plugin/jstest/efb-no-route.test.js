@@ -44,6 +44,7 @@ const {
   noRouteWith,
   FAR_OLD_ROUTE,
   stable,
+  readAgain,
   summedTanks,
 } = require("./efb-cockpit-helpers.js");
 
@@ -532,11 +533,16 @@ test("Sender: the set-up without a route asks again where the sim didn't answer 
 });
 
 test("Sender: a route saved at the stand after the set-up without a route sets up as at its start, what the pilot changed since staying", async () => {
-  const box = { route: FAR_OLD_ROUTE };
+  const box = {
+    route: FAR_OLD_ROUTE,
+    timers: [15000, 1000, 2000, 500],
+    caught: {},
+  };
   const t = cockpitSender(box);
   await poll(t.s);
   assert.deepEqual(plain(t.all), EDAA_ALONE);
   t.all.length = 0;
+  await readAgain(box);
   // The pilot's own frequency since.
   t.values["COM ACTIVE FREQUENCY:1"] = 122.5;
   box.route = NAV_ROUTE;
@@ -625,6 +631,7 @@ test("Sender: a route after the set-up without a route, the avionics off meanwhi
     await poll(s);
     const com1 = "COM ACTIVE FREQUENCY:1";
     assert.equal(values[com1], 121.855);
+    await readAgain(box);
     if (own) {
       values[com1] = 122.5;
     }
@@ -664,6 +671,7 @@ test("Sender: a route after the set-up without a route, the pilot's frequency lo
     await poll(s);
     const com1 = "COM ACTIVE FREQUENCY:1";
     assert.equal(values[com1], 121.855);
+    await readAgain(box);
     values[com1] = 122.5;
     values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
     await poll(s);
@@ -1682,10 +1690,15 @@ test("Sender: moved to the start of a route not sent, it is left to a route plug
 });
 
 test("Sender: a route saved again while its set-up looks for the departure keeps what the pilot changed since the airport's set-up", async () => {
-  const box = { route: FAR_OLD_ROUTE };
+  const box = {
+    route: FAR_OLD_ROUTE,
+    timers: [15000, 1000, 2000, 500],
+    caught: {},
+  };
   const t = cockpitSender(box);
   await poll(t.s);
   assert.deepEqual(plain(t.all), EDAA_ALONE);
+  await readAgain(box);
   t.values["COM ACTIVE FREQUENCY:1"] = 122.5;
   // The route's first lookup of its departure waits.
   const setup = t.s.setup;
@@ -1754,7 +1767,11 @@ test("Sender: a tap on Send of no route for the flight sets the airport up now, 
       i === 0 ? Object.assign({}, p, { lat: 50.1 }) : p,
     ),
   });
-  const box = { route: near };
+  const box = {
+    route: near,
+    timers: [15000, 1000, 2000, 500],
+    caught: {},
+  };
   const t = cockpitSender(box);
   await poll(t.s);
   assert.equal(t.s.counts(t.s.route), false);
@@ -1769,6 +1786,7 @@ test("Sender: a tap on Send of no route for the flight sets the airport up now, 
   );
   assert.equal(t.s.startSetUp, "near");
   t.all.length = 0;
+  await readAgain(box);
   t.values["COM ACTIVE FREQUENCY:2"] = 124.0;
   // Taxied 3 NM north, within 5 NM of its start, no move: set up there.
   t.values["PLANE LATITUDE"] = 50.05;

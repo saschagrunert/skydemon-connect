@@ -98,55 +98,21 @@
     }
 
     /**
-     * Whether s's radio holds what was set, but flipped: the other side
-     * holds what s set, also as the aircraft rounded it, see stillSet, and
-     * s what was there: where the set-up, or a set again since, set that
-     * side too, what it set, else what that side held at the read back,
-     * see SetupStep's side, which it must have changed from since. The
-     * pilot's, as a GTN restoring its own doesn't.
+     * Whether s's radio was flipped, see radioFlipped.
      * @param {SetupStep} s
      */
     flipped(s) {
-      const there = radioSide(s.key);
-      if (there === undefined || !stillSet(s, there)) {
-        return false;
-      }
-      /** @type {string} */
       const side = /** @type {Record<string, string>} */ (RADIO_SIDES)[s.key];
       const applied = this.setup.applied;
-      const other =
+      return radioFlipped(
+        s,
         (applied && applied.steps.get(side)) ||
-        this.steps.find((st) => st.key === side);
-      if (other) {
-        return stillSet(other, setupVar(s.key));
-      }
-      return (
-        s.side !== undefined &&
-        !sameSetupVar(s.key, there, s.side) &&
-        sameSetupVar(s.key, setupVar(s.key), s.side)
+          this.steps.find((st) => st.key === side),
       );
     }
 
     /**
-     * Whether got, of s, is the aircraft's own: what it held right before
-     * the flight's first set-up, see SetupStep's held, or what it put back,
-     * or held as one not taken at first, in the flight, see
-     * CockpitSetup.ownBack; else, that far after the set-up, maybe the
-     * pilot's.
-     * @param {SetupStep} s
-     * @param {number} got
-     */
-    own(s, got) {
-      return (
-        (s.held !== undefined && sameSetupVar(s.key, got, s.held)) ||
-        (this.setup.ownBack.get(s.key) || []).some((v) =>
-          sameSetupVar(s.key, got, v),
-        )
-      );
-    }
-
-    /**
-     * Notes got, of s, as what the aircraft put back, see own.
+     * Notes got, of s, as what the aircraft put back, see CockpitSetup.isOwn.
      * @param {SetupStep} s
      * @param {number} got
      */
@@ -213,7 +179,7 @@
         );
         return true;
       }
-      if (!this.own(s, got)) {
+      if (!this.setup.isOwn(s.key, got)) {
         // Neither the aircraft's before nor one it put back: maybe the
         // pilot's, tuned since, so not set again, nor said.
         console.log(
@@ -360,6 +326,31 @@
         this.say(s, s.notTaken + heldNote(s), true);
       }
     }
+  }
+
+  /**
+   * Whether s's radio holds what was set, but flipped: the other side
+   * holds what s set, also as the aircraft rounded it, see stillSet, and s
+   * what was there: where the set-up, or a set again since, set that side
+   * too, by other, its step, what it set, else what that side held at the
+   * read back, see SetupStep's side, which it must have changed from
+   * since. The pilot's, as a GTN restoring its own doesn't.
+   * @param {SetupStep} s
+   * @param {SetupStep | undefined} other
+   */
+  function radioFlipped(s, other) {
+    const there = radioSide(s.key);
+    if (there === undefined || !stillSet(s, there)) {
+      return false;
+    }
+    if (other) {
+      return stillSet(other, setupVar(s.key));
+    }
+    return (
+      s.side !== undefined &&
+      !sameSetupVar(s.key, there, s.side) &&
+      sameSetupVar(s.key, setupVar(s.key), s.side)
+    );
   }
 
   /**

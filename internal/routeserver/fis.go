@@ -65,8 +65,8 @@ const (
 // send the GET, and the app's FIS logs what it finds as that changes, so
 // each other place could fill the log. A cockpit set-up asks a few times
 // a flight, for its departure and its arrival, and again as each save in
-// SkyDemon sets it up again, and the EFB app in flight 30 times an hour
-// at most; the plugins take a 429 for no FIS.
+// SkyDemon sets it up again, and the EFB app in flight 30 times an hour,
+// 48 where it gets no answer; the plugins take a 429 for none.
 const (
 	fisPerHour      = 60
 	fisAgainPerHour = 300

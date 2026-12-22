@@ -91,8 +91,10 @@ type Feed struct {
 	same    int
 	frames  frameRate
 	targets []netip.AddrPort
-	// named are the targets the user named, see SetTargets.
-	named []netip.AddrPort
+	// named are the targets the user named, missing the host names among
+	// them that aren't found, see SetTargets.
+	named   []netip.AddrPort
+	missing []string
 	// keys are the Reporter keys of targets, see udpKey, made once, not
 	// for every send.
 	keys []string
@@ -318,12 +320,23 @@ func (f *Feed) FailingTargets() []netip.AddrPort {
 	return failing
 }
 
+// MissingTargets returns the host names the user named that aren't found,
+// see SetTargets.
+func (f *Feed) MissingTargets() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.missing)
+}
+
 // SetTargets replaces the UDP destinations, e.g. after a network change.
 // named are those of t the user named, e.g. a tablet, rather than auto
-// added, see targets.Resolver.Named: UDP fails while sending to every one
-// of them fails, see udpFailureLocked. The log tells where GDL90 goes
-// from then on, if that changed, see tellGDL90Locked.
-func (f *Feed) SetTargets(t, named []netip.AddrPort) {
+// added, see targets.Resolver.Named, and missing the host names the user
+// named that have no address, and so aren't in t, see
+// targets.Resolver.Missing: UDP fails while sending to every one of them
+// fails, see udpFailureLocked. The log tells where GDL90 goes from then
+// on, if that changed, see tellGDL90Locked.
+func (f *Feed) SetTargets(t, named []netip.AddrPort, missing ...string) {
 	f.mu.Lock()
 
 	// A target that comes back later and fails the same way is news.
@@ -335,7 +348,7 @@ func (f *Feed) SetTargets(t, named []netip.AddrPort) {
 		}
 	}
 
-	f.targets, f.named, f.keys = t, named, make([]string, len(t))
+	f.targets, f.named, f.missing, f.keys = t, named, missing, make([]string, len(t))
 	for i, to := range t {
 		f.keys[i] = udpKey(to)
 	}

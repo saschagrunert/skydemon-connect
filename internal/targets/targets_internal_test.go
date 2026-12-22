@@ -3,6 +3,7 @@ package targets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -367,6 +368,81 @@ func TestNamed(t *testing.T) {
 
 	if got := auto.Resolver(testutil.Log(t)).Named(all); len(got) != 0 {
 		t.Errorf("auto alone named %s", got)
+	}
+}
+
+// A host name without an address after keepFailed lookups is missing, from
+// the next on, until it is found, as one dropped then is: Refresh sets the
+// targets anew as that changes, also as they stay the same, and a
+// Resolver that carries on knows it at once. A name given twice is told
+// once, with its port unless auto's.
+func TestMissing(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) { testMissing(t) })
+}
+
+func testMissing(t *testing.T) {
+	t.Helper()
+
+	spec, err := Parse("127.0.0.1,ipad.local,ipad.local,phone.local:4000", 49002)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var sets []string
+
+	start := time.Now()
+	r := spec.Resolver(testutil.Log(t))
+	r.lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
+		at := time.Since(start)
+
+		switch {
+		case name == "phone.local" && (at == 0 || at >= time.Minute):
+			return []netip.Addr{netip.MustParseAddr("192.168.1.10")}, nil
+		case name == "ipad.local" && at >= 70*time.Second:
+			return []netip.Addr{netip.MustParseAddr("192.168.1.9")}, nil
+		}
+
+		return nil, errNoSuchHost
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		r.Refresh(ctx, 10*time.Second, r.Known(), func(l []netip.AddrPort) {
+			sets = append(sets, fmt.Sprintf("%v: %s; missing %s", time.Since(start),
+				List(l).Format(49002), strings.Join(r.Missing(), ", ")))
+		})
+	}()
+
+	time.Sleep(55 * time.Second)
+	synctest.Wait()
+
+	again := spec.Resolver(testutil.Log(t))
+	again.Carry(r)
+
+	if got := strings.Join(again.Missing(), ", "); got != "ipad.local, phone.local:4000" {
+		t.Errorf("carried on: missing %s", got)
+	}
+
+	time.Sleep(30 * time.Second)
+	synctest.Wait()
+	cancel()
+	<-done
+
+	want := []string{
+		"0s: 127.0.0.1, 192.168.1.10:4000; missing ",
+		"30s: 127.0.0.1, 192.168.1.10:4000; missing ipad.local",
+		"40s: 127.0.0.1; missing ipad.local, phone.local:4000",
+		"1m0s: 127.0.0.1, 192.168.1.10:4000; missing ipad.local",
+		"1m10s: 127.0.0.1, 192.168.1.9, 192.168.1.10:4000; missing ",
+	}
+	if !slices.Equal(sets, want) {
+		t.Errorf("set\n%s\nwant\n%s", strings.Join(sets, "\n"), strings.Join(want, "\n"))
 	}
 }
 

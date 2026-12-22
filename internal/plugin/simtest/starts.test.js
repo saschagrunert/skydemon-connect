@@ -276,3 +276,53 @@ for (const avionics of ["G1000", null]) {
       ),
   );
 }
+
+for (const avionics of ["G1000", null]) {
+  test(
+    (avionics ? "with a G1000" : "without a route plugin") +
+      ", a route saved right after the airport's own set-up: its frequencies stay while its altitude is still set in steps",
+    async () => {
+      const was = EDAA.facility.frequencies;
+      EDAA.facility.frequencies = [
+        { type: 6, freqMHz: 118.3, name: "TOWER" },
+        { type: 11, freqMHz: 124.6, name: "AA INFORMATION" },
+        { type: 9, freqMHz: 120.5, name: "DEPARTURE" },
+      ];
+      try {
+        await session({ avionics }, async ({ pilot, skyDemon, cockpit }) => {
+          // An autopilot that takes each key event as a step.
+          const { vars } = pilot.world.sim;
+          let feet = 0;
+          Object.defineProperty(vars, "AUTOPILOT ALTITUDE LOCK VAR:1", {
+            enumerable: true,
+            get: () => feet,
+            set: (v) => {
+              feet += Math.max(-1000, Math.min(1000, v - feet));
+            },
+          });
+          const standby = () => cockpit.read("COM STANDBY FREQUENCY:1");
+          pilot.powerOn();
+          for (let s = 0; standby() !== 124.6; s++) {
+            assert.ok(s < 60, "the airport's set-up didn't run");
+            await pilot.stand(1);
+          }
+          await pilot.stand(3);
+          skyDemon.save(route(EDAA, EDBB, { vfr: false, levelFt: 12000 }));
+          for (let s = 0; standby() !== 120.5; s++) {
+            assert.ok(s < 10, "the route's set-up didn't run");
+            await pilot.stand(1);
+          }
+          assert.ok(feet < 12000, "the altitude is set already");
+          // Past the reads again of both.
+          for (let s = 0; s < 90; s++) {
+            await pilot.stand(1);
+            assert.equal(standby(), 120.5, "after " + s + " s");
+          }
+          assert.equal(feet, 12000);
+        });
+      } finally {
+        EDAA.facility.frequencies = was;
+      }
+    },
+  );
+}

@@ -26,8 +26,10 @@ const (
 // their own; unasked, not asked, as the question can't be shown,
 // RouteTextParam saying why; kept, answered with KEEP or the question
 // closed; old, saved before the flight, away from its start, not loaded;
-// none, no route for the flight; tooMany, of too many points for the
-// avionics; failed, not loaded, RouteTextParam saying why.
+// none, no route for the flight; emptied, loaded, but the avionics emptied
+// their flight plan as their power went off, away from its start or flown;
+// tooMany, of too many points for the avionics; failed, not loaded,
+// RouteTextParam saying why.
 const (
 	routeLoaded  = "loaded"
 	routeAsked   = "asked"
@@ -36,6 +38,7 @@ const (
 	routeKept    = "kept"
 	routeOld     = "old"
 	routeNone    = "none"
+	routeEmptied = "emptied"
 	routeTooMany = "tooMany"
 	routeFailed  = "failed"
 )
@@ -51,6 +54,7 @@ func RouteStates() map[string]string {
 		routeKept:    "not loaded, answered with KEEP or the question closed",
 		routeOld:     "not loaded, saved before the flight",
 		routeNone:    "no route for this flight",
+		routeEmptied: "no longer loaded, the avionics emptied their flight plan as their power went off",
 		routeTooMany: "not loaded, too many points",
 		routeFailed:  "not loaded",
 	}
@@ -94,7 +98,7 @@ func (t routeTold) tray() string {
 		return ", loaded"
 	case routeAsked:
 		return ", asks LOAD or KEEP"
-	case routeBusy, routeUnasked, routeKept, routeOld, routeTooMany:
+	case routeBusy, routeUnasked, routeKept, routeOld, routeEmptied, routeTooMany:
 		return ", not loaded"
 	}
 

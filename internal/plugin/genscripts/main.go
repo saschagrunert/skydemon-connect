@@ -69,6 +69,7 @@ func routePluginParts() []string {
 		"route-plugin/plugin.js",
 		"shared/poll.js",
 		"route-plugin/plugin-offers.js",
+		"route-plugin/plugin-power.js",
 		"route-plugin/plugin-wanted.js",
 		"route-plugin/plugin-loads.js",
 		"route-plugin/plans.js",

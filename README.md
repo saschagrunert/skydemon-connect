@@ -96,9 +96,11 @@ release: for the pages of that version, follow the links on
 3. About 10 seconds later the MFD shows a message for up to 12 seconds, such
    as `SkyDemonConnect: EDDP-EDAC loaded`, with the route's departure and
    destination, or its name. The G1000's flight plan is now the route,
-   and the tray menu says `Route: EDDP-EDAC, loaded`. With the avionics on, it
-   says next what it set up in the cockpit, e.g. of a route with its fuel
-   and payload and no VOR or NDB
+   and the tray menu says `Route: EDDP-EDAC, loaded`. Cold and dark, the
+   MFD may still be off then: check the tray menu, then turn on the
+   battery and the avionics. With the avionics on, the MFD says next what
+   it set up in the cockpit, e.g. of a route with its fuel and payload
+   and no VOR or NDB
    `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, LOAD`.
 4. Open the EFB app **SkyDemonConnect**: its page **Cockpit** says
    what was set up, its page **Flight** shows the route as a pilot log.
@@ -235,10 +237,13 @@ Microsoft's, unmodified, see [NOTICE.md](NOTICE.md).
 SkyDemonConnect collects no personal data, has no telemetry and no
 accounts. It sends only this, for the features you use:
 
-- The aircraft's position and the traffic, to SkyDemon on this PC and on
-  [tablets and phones](#tablets-and-phones): by default as a broadcast in
-  every network the PC is in, or to this PC and the one tablet you set,
-  see [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
+- The aircraft's position and attitude, the traffic and, with GDL90 on,
+  as it is by default, the sim's METARs near the aircraft, at your route's
+  aerodromes and at a SimBrief plan's alternate, to SkyDemon on this PC
+  and on [tablets and phones](#tablets-and-phones): by default as a
+  broadcast in every network the PC is in, or to this PC and the one
+  tablet you set, see
+  [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
 - With an openAIP API key of your own, the route's countries, and an
   airport's and those you fly over for their FIS, to
   [openAIP](https://www.openaip.net), see

@@ -136,6 +136,7 @@
     sdk.FacilityFrequencyType ||
     /** @type {typeof sdk.FacilityFrequencyType} */ ({
       ATIS: 1,
+      Multicom: 2,
       Unicom: 3,
       CTAF: 4,
       Ground: 5,
