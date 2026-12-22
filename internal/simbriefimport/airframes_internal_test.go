@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -229,39 +230,66 @@ func TestAirframesLeftAlone(t *testing.T) {
 	}
 }
 
-// The units of the plan noted last, also one of no airframe, are kept
-// in the file for the next start, of its user only; kg before a plan,
-// and without the app's folder.
+// The units of the plan noted last, also one of no airframe, but of one
+// whose units can be read, are kept in the file for the next start, of
+// its user only; not known before a plan, and without the app's folder.
 func TestAirframesUnits(t *testing.T) {
 	t.Parallel()
 
 	dir, l := t.TempDir(), testutil.Log(t)
 	pilot, other := sbUser(t, "pilot"), sbUser(t, "other")
 
-	a := NewAirframes(dir, l)
-	if a.Pounds(pilot) {
-		t.Error("at first: pounds")
+	check := func(what string, a *Airframes, u simbrief.User, pounds, known bool) {
+		t.Helper()
+
+		if gotPounds, gotKnown := a.Pounds(u); gotPounds != pounds || gotKnown != known {
+			t.Errorf("%s: pounds %v, known %v", what, gotPounds, gotKnown)
+		}
 	}
+
+	a := NewAirframes(dir, l)
+	check("at first", a, pilot, false, false)
+
+	a.Note(&simbrief.Plan{UnitsUnread: true}, pilot)
+	check("unread", a, pilot, false, false)
 
 	a.Note(&simbrief.Plan{Pounds: true}, pilot)
+	a.Note(&simbrief.Plan{UnitsUnread: true}, pilot)
 
 	again := NewAirframes(dir, l)
-	if !again.Pounds(pilot) {
-		t.Error("restarted: kg")
-	}
-
-	if again.Pounds(other) {
-		t.Error("another user: pounds")
-	}
+	check("restarted", again, pilot, true, true)
+	check("another user", again, other, false, false)
 
 	again.Note(airframePlan("D-EXXX", "123456_1582090020", "C182"), pilot)
+	check("kg since", NewAirframes(dir, l), pilot, false, true)
+	check("no folder", NewAirframes("", l), pilot, false, false)
+}
 
-	if NewAirframes(dir, l).Pounds(pilot) {
-		t.Error("kg since: pounds")
-	}
+// An airframe's empty weight is the latest plan's, to the kg, none for
+// one not known or more than any aircraft's.
+func TestAirframesEmptyWeight(t *testing.T) {
+	t.Parallel()
 
-	if NewAirframes("", l).Pounds(pilot) {
-		t.Error("no folder: pounds")
+	dir, l := t.TempDir(), testutil.Log(t)
+	pilot := sbUser(t, "pilot")
+
+	for _, tc := range []struct {
+		payload simbrief.Payload
+		want    float64
+	}{
+		{simbrief.Payload{OEWKg: 985.4, OEWKnown: true}, 985},
+		{simbrief.Payload{OEWKg: 985.4}, 0},
+		{simbrief.Payload{OEWKg: 2e6, OEWKnown: true}, 0},
+		{simbrief.Payload{OEWKg: 900, OEWKnown: true}, 900},
+	} {
+		plan := airframePlan("D-EXXX", "123456_1", "C182")
+		plan.Payload = tc.payload
+		NewAirframes(dir, l).Note(plan, pilot)
+
+		if got := newest(NewAirframes(dir, l), "D-EXXX", pilot); got.ID != "123456_1" ||
+			got.OEWKg != tc.want {
+			t.Errorf("%+v: %+v", tc.payload, got)
+		}
 	}
 }
 
@@ -580,6 +608,71 @@ func TestAirframesNotedAtOnce(t *testing.T) {
 	for i := range n {
 		if got := newest(b, fmt.Sprintf("D-E%03d", i), pilot); got.ID != fmt.Sprintf("1_%d", i) {
 			t.Errorf("D-E%03d: %+v", i, got)
+		}
+	}
+}
+
+// Planned in SimBrief and imported again and again, a route keeps its
+// passengers, also with the crew in the empty weight of the airframe,
+// which the import reads as besides the pilot.
+func TestAirframesPassengersRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	for _, oew := range []float64{900, 985} {
+		imp := newTypeImport(t)
+		a, pilot := NewAirframes(t.TempDir(), testutil.Log(t)), sbUser(t, "pilot")
+
+		err := os.WriteFile(filepath.Join(imp.aircraft, "Cessna 182 (D-EGRU).aircraft"), []byte(
+			`<Aircraft Name="Cessna 182" Registration="D-EGRU" Type="C182" EmptyWeight="900">`+
+				`<LoadingPoints><FuelLoadingPoint Name="Left" DefaultValue="100" />`+
+				`<LoadingPoint Name="Pilot" DefaultValue="80" />`+
+				`<LoadingPoint Name="Front passenger" DefaultValue="0" />`+
+				`<LoadingPoint Name="Rear left" DefaultValue="0" />`+
+				`<LoadingPoint Name="Rear right" DefaultValue="0" /></LoadingPoints></Aircraft>`),
+			0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		plan := imp.plan
+		plan.Registration, plan.AircraftType, plan.AirframeType = "DEGRU", "C182", "C182"
+		plan.AirframeID = "123456_1582090020"
+		plan.Payload = simbrief.Payload{
+			Passengers: 2, PassengerKg: 80, Known: true, OEWKg: oew, OEWKnown: true,
+		}
+
+		aboard := 0
+
+		for i := range 3 {
+			text, isErr := imp.s.now(t.Context())
+			if isErr {
+				t.Fatal(text)
+			}
+
+			a.Note(plan, pilot)
+
+			r := imp.saved(t, "round trip")[0]
+			if n, _ := simbrief.Aboard(r.Loads); i == 0 {
+				aboard = n
+			} else if n != aboard {
+				t.Errorf("%v kg: %d aboard after %d plans, %d at first", oew, n, i, aboard)
+			}
+
+			p, err := forms.Draft(&r, nil, nil, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			p.SimBriefAirframes = a.Of(r.Aircraft.Registration, pilot)
+
+			link, err := p.SimBrief()
+			if err != nil || !strings.Contains(link, "&pax=2&") {
+				t.Fatalf("%v kg: %s, %v", oew, link, err)
+			}
+		}
+
+		if want := map[float64]int{900: 2, 985: 3}[oew]; aboard != want {
+			t.Errorf("%v kg: %d aboard, want %d", oew, aboard, want)
 		}
 	}
 }

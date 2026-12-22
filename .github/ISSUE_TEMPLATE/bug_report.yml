@@ -60,7 +60,9 @@ body:
     id: msfs
     attributes:
       label: MSFS version
-      description: MSFS 2024, and its update if you know it.
+      description: >
+        MSFS 2024, and its update if you know it: the log has its version
+        and build, after `simconnect: connected to`.
     validations:
       required: true
   - type: input

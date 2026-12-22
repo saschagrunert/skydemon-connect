@@ -375,6 +375,72 @@ func TestSimBriefAirframe(t *testing.T) {
 	}
 }
 
+// Where the SimBrief airframe the link names holds the crew in its empty
+// weight, its passengers are those besides the pilot, who alone still
+// goes as one; everyone aboard for any other, or without either weight.
+func TestSimBriefPassengersBesidesCrew(t *testing.T) {
+	t.Parallel()
+
+	const saved = "123456_1582090020"
+
+	aboard := func(kg ...float64) []route.Load {
+		out := []route.Load{
+			{Name: "Pilot"}, {Name: "Front passenger"}, {Name: "Rear left"}, {Name: "Rear right"},
+		}
+		for i := range kg {
+			out[i].Amount = kg[i]
+		}
+
+		return out
+	}
+	three := aboard(80, 80, 80)
+	crew := []forms.SimBriefAirframe{{ID: saved, Type: "C182", OEWKg: 950}}
+
+	for _, tc := range []struct {
+		name      string
+		loads     []route.Load
+		emptyKg   float64
+		airframes []forms.SimBriefAirframe
+		want      string
+	}{
+		{"three", three, 900, crew, "2"},
+		{"SimBrief's own", three, 900, []forms.SimBriefAirframe{{Type: "C182", OEWKg: 950}}, "2"},
+		{"the pilot alone", aboard(80), 900, crew, "1"},
+		{"no one", aboard(), 900, crew, "0"},
+		{"without a pilot", aboard(0, 80, 80), 900, crew, "2"},
+		{"no crew in it", three, 901, crew, "3"},
+		{"no weight of SimBrief's", three, 900, []forms.SimBriefAirframe{{ID: saved}}, "3"},
+		{"no weight of SkyDemon's", three, 0, crew, "3"},
+		{
+			"another model's", three, 900,
+			[]forms.SimBriefAirframe{{ID: saved, Type: "BE36", OEWKg: 1500}},
+			"3",
+		},
+		{
+			"the one named", three, 900,
+			append([]forms.SimBriefAirframe{{ID: "123456_1", Type: "BE36", OEWKg: 900}}, crew...),
+			"2",
+		},
+		{"none", three, 900, nil, "3"},
+	} {
+		r := parseFile(t, "Bonn-Hangelar round.flightplan")
+		r.Aircraft.Registration, r.Aircraft.Type = "D-EXXX", "C182"
+		r.Loads, r.Profile = tc.loads, &route.Profile{EmptyKg: tc.emptyKg}
+
+		p, err := forms.Draft(&r, airports(), nil, now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		p.SimBriefAirframes = tc.airframes
+
+		got, err := p.SimBrief()
+		if err != nil || !strings.Contains(got, "&pax="+tc.want+"&") {
+			t.Errorf("%s: %s, want %s, %v", tc.name, got, tc.want, err)
+		}
+	}
+}
+
 // Without SkyDemon's registration, an airframe known isn't used: it is
 // known only for one.
 func TestSimBriefAirframeWithoutRegistration(t *testing.T) {

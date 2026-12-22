@@ -294,15 +294,13 @@ func (a *aircraftDoc) fuelShown() string {
 }
 
 // loads is rdoc's weight and balance. A tank is a loading point the
-// aircraft has for fuel, or, without the aircraft's, one named so: see
-// fuelName.
+// aircraft has for fuel, or, without the aircraft's, one named so, see
+// fuelName, unless the aircraft has it for payload, e.g. a TKS tank.
 func loads(d *doc, rdoc *routeDoc) []route.Load {
-	tanks := map[string]bool{}
+	tanks, payload := map[string]bool{}, map[string]bool{}
 
 	if d.Aircraft != nil {
-		for _, t := range d.Aircraft.tanks() {
-			tanks[t.Name] = true
-		}
+		tanks, payload = d.Aircraft.loadNames()
 	}
 
 	out := make([]route.Load, 0, len(rdoc.WeightBalance))
@@ -314,9 +312,10 @@ func loads(d *doc, rdoc *routeDoc) []route.Load {
 		}
 
 		// An aircraft's own file may be newer than the route, its tanks
-		// renamed since: an entry of none of them is told by its name.
+		// renamed since: an entry of none of them, nor of its payload, is
+		// told by its name.
 		fuel := tanks[entry.Name]
-		if !fuel && (len(tanks) == 0 || d.Aircraft.fromFile) {
+		if !fuel && !payload[entry.Name] && (len(tanks) == 0 || d.Aircraft.fromFile) {
 			fuel = fuelName(entry.Name)
 		}
 
@@ -324,6 +323,23 @@ func loads(d *doc, rdoc *routeDoc) []route.Load {
 	}
 
 	return out
+}
+
+// loadNames are the names of a's tanks, and of its places for payload.
+func (a *aircraftDoc) loadNames() (map[string]bool, map[string]bool) {
+	tanks, payload := map[string]bool{}, map[string]bool{}
+
+	for _, t := range a.tanks() {
+		tanks[t.Name] = true
+	}
+
+	for _, p := range a.LoadingPoints.All {
+		if p.XMLName.Local == payloadPoint {
+			payload[p.Name] = true
+		}
+	}
+
+	return tanks, payload
 }
 
 // fuelName is whether a loading point's name is a tank's. The names are

@@ -7,10 +7,10 @@
    * avionics changed as they started, see CockpitSetup.asBooted; tapped,
    * whether that is what the pilot tapped there, see
    * CockpitSetup.holdsTap; all, the steps of the route as it is now;
-   * rules, its rules changed, VFR or not; steps, those to set again; kept,
-   * the lines of what stays; said, what stays of the route's changes, by
-   * step key, see sayStays.
-   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, held: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
+   * rules, its rules changed, VFR or not; level, the route before had an
+   * altitude; steps, those to set again; kept, the lines of what stays;
+   * said, what stays of the route's changes, by step key, see sayStays.
+   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, held: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, level: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
    */
 
   /**
@@ -35,6 +35,8 @@
     const vfr = !!found.route.vfr;
     const rules = vfr !== applied.vfr;
     applied.vfr = vfr;
+    const level = applied.level;
+    applied.level = !!firstLegLevel(found.route);
     /** @type {SetAgain} */
     const a = {
       applied,
@@ -44,6 +46,7 @@
       tapped,
       all,
       rules,
+      level,
       steps: [],
       kept: [],
       said: new Map(),
@@ -327,6 +330,9 @@
    * which stays. A NAV side goes in by itself, a VOR the route has now,
    * e.g. NAV2's of a route of one VOR saved with three: where its radio's
    * other side was set, as it read then, else as right before the set-up.
+   * So does the ADF's standby, of an NDB the route has now, and the
+   * autopilot's altitude, of one it has now: not one left out before for
+   * another reason, e.g. an altitude hold on, which stays out.
    * @param {SetAgain} a
    * @param {SetupStep[]} fresh
    */
@@ -338,7 +344,8 @@
         /** @type {Record<string, string>} */ (RADIO_SIDES)[st.key] || "";
       const nav = st.group === "NAV";
       const was = (setAgain.has(side) || nav) && a.had.get(side);
-      if (!was && !nav) {
+      const news = st.key === "adfs" || (st.key === "alt" && !a.level);
+      if (!was && !nav && !news) {
         continue;
       }
       const held = was ? was.side : applied.before[st.key];

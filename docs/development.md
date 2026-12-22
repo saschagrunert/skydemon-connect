@@ -7,7 +7,16 @@ pages its [More](../README.md#more) lists.
 - [How it works](#how-it-works)
 - [Packages](#packages)
 - [Build, test and release](#build-test-and-release):
+  [building a release again](#building-a-release-again),
+  [the golden files](#the-golden-files),
+  [the screenshots](#the-screenshots),
+  [the plugin's scripts](#the-plugins-scripts),
+  [the type check](#the-type-check),
+  [after an update of MSFS](#after-an-update-of-msfs),
+  [CI's artifacts](#cis-artifacts),
+  [the fuzz tests](#the-fuzz-tests), [newer tools](#newer-tools),
   [simulated flights](#simulated-flights),
+  [trying a change in MSFS](#trying-a-change-in-msfs),
   [trying an update](#trying-an-update) and [releasing](#releasing)
 - [Unstable builds](#unstable-builds)
 - [Update signing](#update-signing): [making a key](#making-a-key) and
@@ -194,7 +203,7 @@ such as `make version`, `make last-release` and `make bundle-docs`.
 | `make build`             | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
 | `make test`              | runs `make test-js`, then `make test-go`                                                           | what those need                                                                  |
 | `make test-go`           | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
-| `make test-js`           | checks the plugin's scripts are up to date (with Go), runs their tests and the simulated flights   | node, or `make test-js NODE='$(NODE_IN_IMAGE)'` for the pinned image with podman |
+| `make test-js`           | checks the plugin's scripts are up to date (with Go), runs their tests and the simulated flights   | node 20.11 or newer, or podman alone with `make test-js NODE='$(NODE_IN_IMAGE)'` |
 | `make test-sim`          | flies the simulated flights against the real route server, and fails unless they flew              | node 16.9 or newer and what `make test-go` needs; not on Windows                 |
 | `make lint`              | runs the pinned golangci-lint, for the host and Windows                                            | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | Go, curl and tar (Windows' own tar on Windows)                                   |
@@ -226,6 +235,8 @@ each day, so a rebuild of the same commit on another day differs in
 file of GeoNames' `AT.zip` alike, as SkyDemonConnect does when it fetches
 one for a route's towns.
 
+### Building a release again
+
 The exe has no Go build ID, which may differ between builds of the same
 Go release, so a release after v0.5.0 can be rebuilt byte for byte with
 any unpatched build of the Go release in go.mod's `toolchain` line
@@ -242,6 +253,8 @@ copied to `build/`, `make bundle VERSION=<tag> -o build/places.bin.gz`
 takes it as it is, rather than make it of the day's GeoNames data, and
 gives the release zip itself.
 
+### The golden files
+
 The route's JSON, which the plugin's scripts read, is kept with every key
 in `internal/plugin/jstest/testdata/route.golden.json`: a field of the
 route added, renamed or dropped fails a Go test until
@@ -255,8 +268,12 @@ the scripts have, e.g. which airport codes are taken, how far off an
 aerodrome may be or which names are tanks', are checked by
 `internal/plugin/contract_internal_test.go`.
 
+### The screenshots
+
 The screenshots of the EFB app's page in `docs/images/efb`, which
-`docs/efb.md`, `docs/cockpit-setup.md` and the README show, are made by
+`docs/efb.md`, `docs/cockpit-setup.md` and the README show, but for some
+that are there to be looked at before a release, of what goes wrong or of
+long names, e.g. `setup-not-taken` or `file-routes`, are made by
 `internal/plugin/screenshots/render.js`: it loads the app's script of
 `internal/plugin/package` into Chromium, unchanged, with stand-ins for the
 EFB's globals (`harness.js`), sets up each state of `states.js`, e.g.
@@ -282,7 +299,9 @@ the docs by its relative path, with an `alt` text that says what it shows
 and a `width` of half its pixels or less. The release zip ships no images:
 its pages show the `alt` texts, GitHub the images. Both targets also fail
 where a live value of the page **Flight** no longer fits its line, in any
-unit, or one of a few pages its window, from 530 to 1280 px.
+unit, or one of a few pages its window, from 530 to 1280 px, and where no
+state shows a part of the page: add one that does. The window of the PC's
+browser is drawn with scroll bars, as there.
 `make screenshots-check` renders them and fails, listing them, unless each
 is the committed one, pixel for pixel, a channel's 2 of 255 aside, and
 writes each that differs, optimised, into `build/screenshots`, with
@@ -291,6 +310,8 @@ writes each that differs, optimised, into `build/screenshots`, with
 or font, the images, Playwright's pins, the workflow or the Makefile's
 lines of them change, and keeps `build/screenshots` as the artifact
 `screenshots` when it fails: if in doubt, commit that artifact's images.
+
+### The plugin's scripts
 
 The plugin's two scripts, the route plugin's `route-plugin.js` and the EFB
 app's `SkyDemonConnect.js` in `internal/plugin/package`, are each one
@@ -313,16 +334,24 @@ script's fragments, in the order it lists them, a blank line apart:
 - `src/route-plugin` and `src/efb` hold what only one has, by concern,
   e.g. the avionics, the loads, the levels, the tracker, the sender, the
   HTML and the view.
+- `src/efb/style.css` is the style of the EFB app's page, a style sheet as
+  any, which genscripts puts into the script as its `STYLE`: without the
+  comments, and with the colours its `:root` names in the place of the
+  names, as nobody has tried CSS's variables in the EFB's engine.
 
 Edit the fragments, never the scripts, and run
 `go generate ./internal/plugin`: a Go test fails while a script differs
 from what its fragments make. The scripts stay committed, as the exe
 embeds them, and node, ESLint, Prettier and `make typecheck-js` check
 them; the fragments, indented as in the scripts and no scripts on their
-own, are left out (`.prettierignore`, `eslint.config.mjs`). Should
+own, are left out (`.prettierignore`, `eslint.config.mjs`), but for the
+style sheet, which Prettier checks. GitHub folds the scripts' changes in a
+pull request (`.gitattributes`). Should
 `make format` change a script, make the same change in its fragment.
 The tests' coverage for Codecov, of `make test-js JS_COVERAGE=1`, is of
 the scripts too, so a shared fragment's lines count in each.
+
+### The type check
 
 `make typecheck-js` runs tsc, with `checkJs`, on the two scripts, against
 the typings Working Title publishes on npm of the avionics framework the
@@ -341,15 +370,34 @@ tags. It catches a member of the framework renamed or gone, a call with
 too few arguments or one of the wrong kind, e.g. a flight phase where
 `setUserConstraintAdvanced` wants an altitude restriction, a key of the
 server's JSON misspelled, and a value that may be null used as if it
-weren't (`strictNullChecks`), but not two numbers swapped, nor anything
-of the G1000's binder, which has no typings. Of the rest of `strict`,
-`noImplicitThis` and `strictBindCallApply` are on, the others off,
+weren't (`strictNullChecks`), and what the EFB app's page reads of the
+app's `Sender` that its window in the PC's browser isn't given, see
+`PageSender` in `src/efb/window.js`, but not two numbers swapped, nor
+anything of the G1000's binder, which has no typings. Of the rest of
+`strict`, `noImplicitThis` and `strictBindCallApply` are on, the others off,
 `noImplicitAny` too: it would need a type for each of the scripts' some
 700 parameters, so values the JSDoc doesn't name stay as loosely typed as
 JavaScript has them. Type a function that other fragments call, and a
 field set outside a constructor, as `this.x = null` is typed null. The
-packages may lag the sim by a release; a Dependabot bump that fails it
-tells of a change in the framework the scripts call.
+packages may lag the sim by months, so a pass says nothing of the MSFS
+that pilots fly; a Dependabot bump that fails it tells of a change in the
+framework the scripts call.
+
+### After an update of MSFS
+
+Start each of the avionics and the EFB once, and look in the log for:
+
+- `simconnect: connected to "SunRise" …`, the version and build it is of,
+- `route: the G1000's hooks: …`, so the G3000's, the G3X Touch's and the
+  EFB's, each `found`,
+- `route: the EFB app didn't start in MSFS: …`, or `the route plugin`,
+  and `route: the G1000's error: …`: a part of the framework is gone or
+  changed. `removed.test.js` of the
+  [simulated flights](#simulated-flights) takes the parts away one by
+  one, and fails where neither the route arrives nor the log says so: add
+  a part the scripts start to use to its list.
+
+### CI's artifacts
 
 Every push to `main` builds the zip as well, and so do the weekly and
 on-demand `ci` runs of `main`: each run keeps it for 30 days as an
@@ -375,6 +423,8 @@ The check to require for the real `SimConnect.dll`'s test, and for the
 passed or weren't needed, while the test's own check, which runs only
 when an input of the bundle changed, is named differently when skipped.
 
+### The fuzz tests
+
 The fuzz tests, `Fuzz…` functions in the tests of the packages that
 parse what comes from outside, e.g. `internal/update`,
 `internal/flightplan` and `internal/openaip`
@@ -392,6 +442,8 @@ tries hardly any.
 
 An input that fails is written to the package's `testdata/fuzz/`, where
 every `go test` runs it as a seed from then on: commit it with the fix.
+
+### Newer tools
 
 To bump the MSFS SDK, golangci-lint, shellcheck, typos, node's major
 version (to the next LTS), Playwright (its image and `tools/js`
@@ -555,11 +607,12 @@ timer: a creep shorter than a second and a half, and a stand within a
 few seconds of the two minutes that make the takeoff after it a new
 flight. Every run flies six of them, chosen for that rule, see
 `walks.test.js`. The random flights of `flights.test.js` are whole ones
-of two legs, with a G1000 and without a route plugin: routes saved, the
-question answered, the sim's clock set, SkyDemonConnect restarted, touch
-and goes, turnarounds, and MSFS moving the aircraft or restarting the
-flight. Besides the monitor's checks, a pilot parked where the newest
-route starts must have it. Every run flies ten of each kind.
+of two legs, with a G1000, with a G3000, whose pilot may also switch the
+power, and without a route plugin: routes saved, the question answered,
+the sim's clock set, SkyDemonConnect restarted, touch and goes,
+turnarounds, and MSFS moving the aircraft or restarting the flight.
+Besides the monitor's checks, a pilot parked where the newest route
+starts must have it. Every run flies twelve of each kind.
 
 **To fly them:**
 
@@ -592,8 +645,8 @@ SIMTEST_WALKS=300 node --test internal/plugin/simtest/walks.test.js
 SIMTEST_WALKS=300 node --test internal/plugin/simtest/flights.test.js
 ```
 
-`make test-js` ends a test file that still runs after a minute, so with
-it that many need a longer limit, in milliseconds:
+`make test-js` ends a test file that still runs after three minutes, so
+with it that many need a longer limit, in milliseconds:
 `SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=600000`.
 `SIMTEST_PACKAGE` names another package folder whose scripts the
 sessions run, e.g. another checkout's `internal/plugin/package`, to see
@@ -670,6 +723,26 @@ them names the scenario's step that ran, in both tiers, and a random
 walk's name tells its seed and its steps. Should a scenario show a bug
 that isn't fixed yet, keep it out of the committed ones until it is:
 they all pass.
+
+### Trying a change in MSFS
+
+1. After a change of a fragment, run `go generate ./internal/plugin`;
+   then `make build`.
+2. On the PC with MSFS, extract a release's zip, for its
+   `SimConnect.dll`, into a folder of your own, e.g.
+   `%LOCALAPPDATA%\Programs\SkyDemonConnect-test`, and replace its exe
+   with `build/SkyDemonConnect.exe`.
+3. Quit any other copy and MSFS, and start yours in PowerShell with
+   `.\SkyDemonConnect.exe -updates off`. It installs the plugin and the
+   EFB app it was built with, as the log's `route: MSFS plugin` lines
+   say; where they say that a newer one is there, delete that as in step
+   5 and start yours again. It shares your usual copy's settings: don't
+   tick **Start with MSFS** in it.
+4. Start MSFS. For the next change, quit both first: MSFS loads the
+   plugin only as it starts.
+5. To go back, quit both, delete `skydemon-connect-plugin` from the
+   Community folder, as a release leaves a newer build's, and start your
+   usual copy.
 
 ### Trying an update
 
@@ -851,7 +924,7 @@ What it publishes, which the app's updates may rely on:
   check. Being a pre-release, it is never `releases/latest`.
 - **Its tag** is `unstable-<version>`, made at the commit the zip was
   built of and never moved, with the version
-  [`ci`'s artifacts](#build-test-and-release) are named by, also on a
+  [`ci`'s artifacts](#cis-artifacts) are named by, also on a
   tagged commit (`v0.7.0-0-g…`), which the exe's `-version` prints.
   **Its title** is the version alone.
 - **Its assets** are `SkyDemonConnect-<version>.zip`, the zip `ci`'s

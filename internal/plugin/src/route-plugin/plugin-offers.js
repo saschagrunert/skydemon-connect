@@ -484,7 +484,8 @@
      * starts, as that decided it, see decideLifted, not from where the
      * aircraft is, which may be near the route's start by then. One the
      * pilot had loaded counts, see chose, and the airport sets up all the
-     * same.
+     * same. The route flown to the turnaround, see CockpitSetup.legRoute,
+     * at its end, is said to be that: no fault.
      * @param {ServerRoute | null} route
      * @param {number} flight
      * @param {string} [reason]
@@ -521,12 +522,19 @@
         this.tellsNotLoaded(route, "old");
       }
       const nm = startNm(route, from);
+      const flown =
+        !from &&
+        this.setup.turnedAt > 0 &&
+        this.setup.legRoute === route.id &&
+        nearEnd(route);
       message(
-        "No route for this flight: " +
-          this.nameOf(route) +
-          (from
-            ? ", " + nm + " NM from takeoff"
-            : " starts " + nm + " NM away"),
+        flown
+          ? this.nameOf(route) + " flown. Next: save a route in SkyDemon"
+          : "No route for this flight: " +
+              this.nameOf(route) +
+              (from
+                ? ", " + nm + " NM from takeoff"
+                : " starts " + nm + " NM away"),
       );
       this.setUpAirport(flight, "your newest route starts " + nm + " NM away");
     }
@@ -584,15 +592,20 @@
         return;
       }
       this.sayArrival(
-        this.setup.arrive(route, () => this.flight === flight && inFlight()),
+        this.setup.arrive(
+          route,
+          this.blocks,
+          () => this.flight === flight && inFlight(),
+        ),
       );
     }
 
     /**
      * Sets up route, the newest, in a turnaround, though it came before
      * it, see CockpitSetup.rearms and armAtStart. Not while it is being
-     * loaded at its start, which sets up itself, nor one whose load
-     * failed for good, which the EFB app sends.
+     * loaded at its start, which sets up itself, nor while its question is
+     * open or put off, but one answered with KEEP or closed is asked about
+     * again; nor one whose load failed for good, which the EFB app sends.
      * @param {ServerRoute} route
      * @param {number} flight
      */
@@ -605,7 +618,9 @@
         this.loadedPlan.id === route.id;
       const failed = this.failedSave;
       const busy =
-        (this.setupFor === route.id && (!loaded || this.loading > 0)) ||
+        (this.setupFor === route.id &&
+          (this.loading > 0 ||
+            (!loaded && (!!this.pending || this.askNext === route.id)))) ||
         (!!failed && !!failed.loadFailed && failed.id === route.id);
       const held = this.holdsRoute(route);
       if (!this.setup.rearms(this.blocks, route, busy, held)) {
@@ -853,9 +868,10 @@
      * alone. With the route held, lastId, so that SkyDemonConnect
      * started in flight hands it out, not the first of its file. With
      * what became of the route, see toldQuery, and what the cockpit
-     * set-up did in this flight, with what it is yet to do, see
-     * CockpitSetup.pending, else what it does, e.g. that it waits for the
-     * avionics' power, or why it didn't set up, which SkyDemonConnect logs and hands on to the EFB app's page while the plugin asks, and
+     * set-up did in this flight, with its number and what it is yet to do,
+     * see CockpitSetup.pending, else what it does, e.g. that it waits for
+     * the avionics' power, or why it didn't set up, which SkyDemonConnect
+     * logs and hands on to the EFB app's page while the plugin asks, and
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
      * notes, what it logged of how it set the cockpit, see setupNote, for
      * the log.
@@ -875,6 +891,7 @@
         (this.lastId ? "&holds=" + queryValue(this.lastId) : "") +
         this.toldQuery() +
         (this.setupDone ? "&setup=" + queryValue(this.setupDone) : "") +
+        (this.setupDone ? "&setupRun=" + this.setupRun : "") +
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         notesQuery(notes || [])

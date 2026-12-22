@@ -95,11 +95,26 @@
   }
 
   /**
+   * Whether the pilot moves the aircraft by slew, by read, as
+   * SimVar.GetSimVarValue: no flight, though it may be off the ground, and
+   * fast. UNCONFIRMED in the sim: what it reads as ground speed and height
+   * meanwhile.
+   * @param {(name: string, unit: string) => any} read
+   */
+  function slewing(read) {
+    return read("IS SLEW ACTIVE", "bool") > 0;
+  }
+
+  /**
    * Whether the aircraft flies: off the ground at TAXI_KT or more, as
-   * SkyDemonConnect's flight has it.
+   * SkyDemonConnect's flight has it, not by slew.
    */
   function flying() {
-    return !onGround() && groundSpeedKt() >= TAXI_KT;
+    return (
+      !onGround() &&
+      groundSpeedKt() >= TAXI_KT &&
+      !slewing((name, unit) => SimVar.GetSimVarValue(name, unit))
+    );
   }
 
   /**
@@ -150,6 +165,63 @@
    */
   function nearStart(route) {
     return distanceFromStart(route) <= NEAR_START_M;
+  }
+
+  /**
+   * Whether the aircraft is within NEAR_START_M of a route's end.
+   * @param {ServerRoute} route
+   */
+  function nearEnd(route) {
+    const end = route.points[route.points.length - 1];
+    const at = planePosition();
+    return distanceM(at.lat, at.lon, end.lat, end.lon) <= NEAR_START_M;
+  }
+
+  /**
+   * Whether route is the next one after flown: another that starts within
+   * NEAR_START_M of where flown ends. Not once the aircraft took off there,
+   * last of takeoffs, the flight's, see Blocks.takeoffs, also of a touch
+   * and go: flown is over then, and in circuits any route from there may
+   * replace it. Without a takeoff, e.g. in a flight that starts in the air,
+   * where flown starts counts as it.
+   * @param {ServerRoute} flown
+   * @param {ServerRoute} route
+   * @param {{ lat: number, lon: number }[]} takeoffs
+   */
+  function nextRoute(flown, route, takeoffs) {
+    const near = (p, q) =>
+      distanceM(p.lat, p.lon, q.lat, q.lon) <= NEAR_START_M;
+    const start = route.points[0];
+    const end = flown.points[flown.points.length - 1];
+    const off = takeoffs[takeoffs.length - 1] || flown.points[0];
+    return route.id !== flown.id && near(end, start) && !near(off, end);
+  }
+
+  /**
+   * Whether the aircraft arrives at route's destination, its last point,
+   * an aerodrome: in flight, within ARRIVAL_PRESET_NM of it and nearer it
+   * than the route's departure, so not right after takeoff, never on a
+   * circuit, a destination within AERODROME_MATCH_M of the departure.
+   * @param {ServerRoute} route
+   */
+  function arriving(route) {
+    const start = route.points[0];
+    const end = route.points[route.points.length - 1];
+    if (
+      route.points.length < 2 ||
+      !end.aerodrome ||
+      onGround() ||
+      !positionKnown()
+    ) {
+      return false;
+    }
+    const at = planePosition();
+    const m = distanceM(at.lat, at.lon, end.lat, end.lon);
+    return (
+      m <= ARRIVAL_PRESET_NM * METERS_PER_NM &&
+      m < distanceM(at.lat, at.lon, start.lat, start.lon) &&
+      distanceM(start.lat, start.lon, end.lat, end.lon) > AERODROME_MATCH_M
+    );
   }
 
   /**

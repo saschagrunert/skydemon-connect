@@ -750,8 +750,9 @@ func TestCrashed(t *testing.T) {
 }
 
 // The log of a run that stopped unexpectedly is kept as Crash, which
-// the next start doesn't replace, and the start tells of it; one that
-// ended as it should is told of no more.
+// the next start doesn't replace, and the start tells of it, also that
+// the PC may have crashed instead; one that ended as it should is told of
+// no more.
 func TestKeepCrashLog(t *testing.T) {
 	t.Parallel()
 
@@ -759,7 +760,8 @@ func TestKeepCrashLog(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(dir, Previous), "2026/12/02 10:00:00 start\npanic: boom\n")
 
 	note, err := KeepCrash(dir)
-	if !strings.Contains(note, Crash) || err != nil {
+	if !strings.Contains(note, Crash) ||
+		!strings.Contains(note, "Unless the PC crashed or you ended it yourself") || err != nil {
 		t.Errorf("note %q, %v", note, err)
 	}
 

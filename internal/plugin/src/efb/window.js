@@ -7,25 +7,28 @@
   // What the page reads of a Sender besides its Subjects, each of which
   // goes to a window as it is: its fields, and what its functions without
   // arguments say. A value the view reads that is neither here nor a
-  // Subject is missing in the window: screenshots/render.js draws each
-  // screenshot's page both ways and compares them.
-  const WINDOW_FIELDS = [
+  // Subject is missing in the window: the type check tells, see PageSender,
+  // and screenshots/render.js draws each screenshot's page both ways and
+  // compares them.
+  const WINDOW_FIELDS = /** @type {const} */ ([
     "failing",
     "reason",
     "setupEarlier",
     "setupWarn",
     "taxiChecked",
-  ];
-  const WINDOW_SAID = [
+  ]);
+  const WINDOW_SAID = /** @type {const} */ ([
     "arrivalAlone",
     "landedAt",
+    "loadsSince",
+    "routeFlown",
     "sendText",
     "setUpBefore",
     "setUpSaid",
     "setupOf",
-  ];
+  ]);
   // The cockpit set-up's switches.
-  const WINDOW_SWITCHES = ["loadsSwitch", "setupSwitch"];
+  const WINDOW_SWITCHES = /** @type {const} */ (["loadsSwitch", "setupSwitch"]);
 
   // After an answer, the page isn't handed over again for WINDOW_REST_MS, a
   // little more than SkyDemonConnect asks for, see efbwindow's handEvery.
@@ -51,10 +54,19 @@
    * }} WindowTap
    */
 
+  /**
+   * taps by their names, which the type check then knows, see PageSender.
+   * @template {string} Name
+   * @param {[Name, WindowTap][]} taps
+   * @returns {Map<Name, WindowTap>}
+   */
+  function tapsOf(taps) {
+    return new Map(taps);
+  }
+
   // All the taps a window may send, the same as efbwindow's tapNames. One
   // whose seen is another by now than the window showed does nothing.
-  /** @type {Map<string, WindowTap>} */
-  const WINDOW_TAPS = new Map([
+  const WINDOW_TAPS = tapsOf([
     [
       "answerSimBrief",
       {
@@ -123,7 +135,7 @@
           const live = s.live.get();
           return offersFrequency(
             of,
-            d && s.shows(d.route) ? d : null,
+            s.routeFlown() || (d && s.shows(d.route) ? d : null),
             live && live.fis,
           );
         },
@@ -131,6 +143,34 @@
     ],
     ["useFileRoute", { tap: (s) => s.useFileRoute(), seen: seenPicked }],
   ]);
+
+  /** @typedef {Parameters<typeof WINDOW_TAPS.get>[0]} WindowTapName */
+
+  /**
+   * What the page has of the app's Sender, on the EFB and in a window
+   * alike: what windowState tells, by the lists above, and the taps. Any
+   * other name the page uses fails make typecheck-js, as a window lacks it.
+   * @typedef {{
+   *   [Name in keyof Sender as Sender[Name] extends Subject<any>
+   *     ? Name
+   *     : never]: Sender[Name];
+   * } & Pick<
+   *   Sender,
+   *   | typeof WINDOW_FIELDS[number]
+   *   | typeof WINDOW_SAID[number]
+   *   | typeof WINDOW_SWITCHES[number]
+   *   | Exclude<WindowTapName, "tune">
+   *   | "shows"
+   *   | "setupComing"
+   * > & {
+   *   tuner: Pick<Tuner, "tune">,
+   *   files: Pick<FileOpener, "served">,
+   *   route: Pick<ServerRoute, "id"> | null,
+   *   setUpLoads: Pick<ServerRoute, "loads"> | null,
+   *   counts(route: Pick<ServerRoute, "id"> | null): boolean,
+   *   setUpHolds(route: Pick<ServerRoute, "id">): boolean,
+   * }} PageSender
+   */
 
   /**
    * What the taps on the routes of a file see: the save they are of, and
@@ -359,7 +399,7 @@
     /**
      * Does the tap t, unless what the pilot saw as they tapped, seen, is
      * another by now, or the page doesn't have it: whether it did.
-     * @param {{ do: string, of: string, seen: string }} t
+     * @param {{ do: WindowTapName, of: string, seen: string }} t
      */
     act(t) {
       const tap = WINDOW_TAPS.get(t.do);

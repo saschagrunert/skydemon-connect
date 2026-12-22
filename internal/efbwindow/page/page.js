@@ -33,8 +33,10 @@
   // What is shown changes under no mouse button that is down, for this long
   // at most, should its end not be told: a click does what was seen.
   const PRESS_MS = 3000;
-  // The browser keeps whether the page is dimmed under this name.
-  const DIM_KEY = "dim";
+  // How large the page is here, of its size on the EFB's tablet, which is
+  // touched and read from the pilot's seat; its text at least TEXT_MIN_PX.
+  const SCALE = 0.5;
+  const TEXT_MIN_PX = 10;
   // SkyDemonConnect opened this window by itself as MSFS started: it closes
   // with MSFS, see efbwindow.MSFSURL.
   const WITH_MSFS = location.search === "?with=msfs" ? "&with=msfs" : "";
@@ -53,6 +55,16 @@
     down:
       "SkyDemonConnect isn't answering. Start it: the page then goes on by " +
       "itself.",
+    restart:
+      "Restart MSFS once: it loads SkyDemonConnect's EFB app only as it " +
+      "starts.",
+    tray:
+      "The EFB app in MSFS can't hand its page over: SkyDemonConnect's tray " +
+      "menu says why.",
+    off:
+      "The EFB app in MSFS is of another version of SkyDemonConnect, and " +
+      "isn't updated while SkyDemon routes are off: tick them in " +
+      "SkyDemonConnect's Settings, restart it, then MSFS.",
     broken: "This page can't be shown. Load it again with F5.",
   };
 
@@ -91,6 +103,21 @@
     }
   }
 
+  /**
+   * css, the EFB app's style, for a page of SCALE: its lengths in px, but
+   * for the thinnest lines, and no text smaller than TEXT_MIN_PX. What is
+   * in em follows the page's text, see show. Not by CSS's zoom, whose
+   * widths browsers tell differently, and which knows no smallest text.
+   */
+  function scaled(css) {
+    return css
+      .replace(/([\d.]+)px/g, (px, n) => (n > 1 ? n * SCALE + "px" : px))
+      .replace(
+        /font-size: ([\d.]+em)/g,
+        `font-size: max(${TEXT_MIN_PX}px, $1)`,
+      );
+  }
+
   /** What the EFB app's script asks the sim: nothing, in a window. */
   function noSim() {
     throw new Error("a window's page doesn't read the sim");
@@ -111,7 +138,7 @@
           // As a sheet of the document's: the server lets no element
           // bring a style.
           const sheet = new CSSStyleSheet();
-          sheet.replaceSync(children.join(""));
+          sheet.replaceSync(scaled(children.join("")));
           document.adoptedStyleSheets = [sheet];
           return null;
         }
@@ -172,6 +199,7 @@
       return;
     }
     const made = App.inWindow(state);
+    made.view.scale = SCALE;
     const root = made.view.render();
     for (const [name, ref] of Object.entries(made.view.refs)) {
       ref.instance.id = "efb-" + name;
@@ -328,22 +356,15 @@
     tell(news);
   }
 
-  /** Asks again and again. */
+  /**
+   * Asks again and again. The next timer is set only once the answer came:
+   * a browser has a hidden page whose timers set each other ask once a
+   * minute only, so its window would close late with MSFS.
+   */
   async function go() {
     await ask();
     hearTaps();
     setTimeout(go, taps.size > 0 ? ASK_SOON_MS : ASK_MS);
-  }
-
-  /** Dims the page, or no longer, and keeps that in the browser. */
-  function dim(on) {
-    document.documentElement.classList.toggle("dim", on);
-    $("dim").setAttribute("aria-pressed", String(on));
-    try {
-      localStorage.setItem(DIM_KEY, on ? "1" : "");
-    } catch {
-      // A browser that keeps nothing: until the page is loaded again.
-    }
   }
 
   $("page").addEventListener("pointerdown", () => {
@@ -362,19 +383,6 @@
     },
     true,
   );
-
-  let dimmed = false;
-  try {
-    dimmed = localStorage.getItem(DIM_KEY) === "1";
-  } catch {
-    // As above.
-  }
-  if (dimmed) {
-    dim(true);
-  }
-  $("dim").addEventListener("click", () => {
-    dim(!document.documentElement.classList.contains("dim"));
-  });
 
   window.EFB_API = {
     use(app) {

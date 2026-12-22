@@ -53,12 +53,15 @@
    * see Sender.phaseNow, until the pilot picks one. Lines with a triangle
    * at their end show more below them when tapped, each until the flight
    * ends.
-   * @extends {DisplayComponent<{ sender: Sender }>}
+   * @extends {DisplayComponent<{ sender: PageSender }>}
    */
   class SkyDemonConnectView extends sdk.DisplayComponent {
-    /** @param {ComponentProps & { sender: Sender }} props */
+    /** @param {ComponentProps & { sender: PageSender }} props */
     constructor(props) {
       super(props);
+      // Of its own, as the framework types props as anything: what a window
+      // lacks, and a name misspelled, fail make typecheck-js.
+      this.sender = props.sender;
       /** @type {Record<string, NodeReference<HTMLElement>>} */
       this.refs = {};
       for (const name of [
@@ -162,12 +165,13 @@
       this.unfolded = false;
       // shownPage is the page shown, "" until first arranged, phase the
       // flight's, whose page shows unless the pilot picked one, picked, in
-      // this phase, "" for none; pressedAt when a tap began, 0 while none
-      // is, and arrangeTimer arranges them once it is done, null without:
-      // see arrange. logHeld: the pilot log changed during a tap, which
-      // waits for its end, see showDetails.
+      // this phase, "" for none, nor since left, see PageState; pressedAt
+      // when a tap began, 0 while none is, and arrangeTimer arranges them
+      // once it is done, null without: see arrange. logHeld: the pilot log
+      // changed during a tap, which waits for its end, see showDetails.
       this.shownPage = "";
       this.phase = "plan";
+      this.left = 0;
       this.picked = "";
       this.logHeld = false;
       // wide: whether the app's area is WIDE_PX wide or more, as last
@@ -175,12 +179,15 @@
       // parts are in two columns: see arrange. font is the text's size
       // set, in px, see fontFor; panelWidth the EFB's panel's, 0
       // without, see areaWidth, and onResize the window's resize
-      // listener.
+      // listener. scale is how large the page is drawn, of its size on the
+      // EFB: smaller in a window of the PC's browser, whose page.js sets
+      // it, see measure.
       this.wide = false;
       this.shownWide = false;
       this.measuredAt = -Infinity;
       this.font = FONT_PX;
       this.panelWidth = 0;
+      this.scale = 1;
       /** @type {(() => void) | null} */
       this.onResize = null;
       // widthFailed: a width couldn't be read, logged once.
@@ -329,7 +336,7 @@
                 div("file", "sdc-button", "File on VATSIM"),
                 div("plan", "sdc-button", "Plan in SimBrief"),
               ),
-              div("fileLine", "sdc-dim"),
+              div("fileLine", ""),
               div("planCredits", ""),
             ),
           ],
@@ -359,7 +366,7 @@
                 "sdc-buttons",
                 div("import", "sdc-button", "Import latest SimBrief plan"),
               ),
-              div("importLine", "sdc-dim"),
+              div("importLine", "sdc-list"),
               div(
                 "askButtons",
                 "sdc-buttons",
@@ -448,7 +455,7 @@
                 "create",
                 "Create",
               ),
-              div("createLine", "sdc-dim"),
+              div("createLine", ""),
               div("created", "sdc-list"),
             ),
             div("versionLine", "sdc-hint sdc-plain"),
@@ -459,7 +466,8 @@
 
     /**
      * The Flight page: the landing, the next point and what the aircraft
-     * does now, then the pilot log, the nearest METAR and the block times.
+     * does now, then the pilot log, the nearest METAR and the block times,
+     * these two, in two columns, below what the aircraft does: see arrange.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -485,7 +493,7 @@
     onAfterRender(node) {
       super.onAfterRender(node);
 
-      const sender = this.props.sender;
+      const sender = this.sender;
       const r = this.refs;
       /** @type {(ref: string, then: () => void) => void} */
       const tap = (ref, then) => {
@@ -613,6 +621,7 @@
           sender.canUse,
           sender.importStatus,
           sender.importQuestion,
+          sender.status,
           sender.sent,
           sender.details,
           sender.noRoute,
@@ -690,7 +699,7 @@
      * folds closed as a flight starts or ends, and the buttons it needs.
      */
     showPage() {
-      const page = this.props.sender.page.get();
+      const page = this.sender.page.get();
       if (page.flight !== this.openFor) {
         this.openFor = page.flight;
         this.openPoint = null;
@@ -706,17 +715,21 @@
         }
         this.showLive();
       }
-      if (page.phase !== this.phase) {
+      if (page.phase !== this.phase || page.left > this.left) {
         this.phase = page.phase;
         this.picked = "";
       }
+      this.left = page.left;
       this.arrange();
       this.showStatus();
       this.showSetup();
       this.showFuel();
     }
 
-    /** Shows the page of that name, tapped, until the next phase. */
+    /**
+     * Shows the page of that name, tapped, until the next phase, or the
+     * aircraft leaves the blocks again.
+     */
     pick(name) {
       this.picked = name;
       this.arrange();
@@ -724,9 +737,10 @@
 
     /**
      * Shows the page picked, else the phase's, from its top, in one
-     * column, or, wide, in two, once a tap is done, not during one, so
-     * that nothing moves under a finger: once it ends, or PRESS_MS after
-     * it began at most, should the EFB not tell its end.
+     * column, or, wide, in two, the METAR and the block times then in the
+     * first, which ends before a long pilot log. Once a tap is done, not
+     * during one, so that nothing moves under a finger: once it ends, or
+     * PRESS_MS after it began at most, should the EFB not tell its end.
      */
     arrange() {
       const page = this.picked || this.phase;
@@ -748,6 +762,14 @@
         }
         this.refs.root.instance.scrollTop = 0;
         this.showStatus();
+      }
+      if (wide !== this.shownWide) {
+        const above = wide ? this.refs.fisCard : this.refs.logBox;
+        const column = /** @type {HTMLElement} */ (
+          above.instance.parentElement
+        );
+        column.appendChild(this.refs.metarCard.instance);
+        column.appendChild(this.refs.times.instance);
       }
       this.shownWide = wide;
       this.refs.main.instance.classList.toggle("sdc-wide", wide);
@@ -836,17 +858,18 @@
     /**
      * Measures the app's page, see areaWidth, sizes its text for it, see
      * fontFor, and puts the pages' parts in two columns from WIDE_PX on,
-     * else in one, see arrange. Nothing without a width.
+     * else in one, see arrange: each as on the EFB, of a page drawn at
+     * scale. Nothing without a width.
      */
     measure() {
-      const px = this.areaWidth();
+      const px = Math.round(this.areaWidth() / this.scale);
       if (!px) {
         return;
       }
       const font = fontFor(px);
       if (font !== this.font) {
         this.font = font;
-        this.refs.root.instance.style.fontSize = font + "px";
+        this.refs.root.instance.style.fontSize = font * this.scale + "px";
       }
       this.wide = px >= WIDE_PX;
       this.arrange();
@@ -901,18 +924,25 @@
      * Sender.setupWarn, else what it does, see Sender.setupState, its
      * first line the summary, waiting then, with the line of the arrival
      * presets last, where that is all it did, see Sender.arrivalAlone.
+     * Loaded since, the line of why it didn't load the fuel and payload is
+     * what that load came to, see Sender.loadsSince.
      * @returns {SetupShown}
      */
     setupShown() {
-      const s = this.props.sender;
+      const s = this.sender;
       const said = s.setUpSaid();
       const state = s.setupState.get();
       const arrival = s.arrivalAlone();
       if (said !== "" || (arrival !== "" && state === "")) {
+        const since = s.loadsSince();
+        const told = (/** @type {string[]} */ lines) =>
+          lines
+            .map((l) => (since !== null && NOT_LOADED.test(l) ? since : l))
+            .filter(Boolean);
         return {
           summary: said || arrival,
-          lines: said ? s.setupLines.get() : [],
-          earlier: said ? s.setupEarlier : [],
+          lines: said ? told(s.setupLines.get()) : [],
+          earlier: said ? told(s.setupEarlier) : [],
           warn: s.setupWarn,
           waiting: false,
           arrival: said === "",
@@ -936,7 +966,7 @@
      * Plan page too, see showSend.
      */
     showStatus() {
-      const s = this.props.sender;
+      const s = this.sender;
       const page = s.page.get();
       const status = s.status.get();
       // Not the green of a route sent for the flight before.
@@ -998,7 +1028,7 @@
      * handed out, not the one picked above it.
      */
     showSend() {
-      const s = this.props.sender;
+      const s = this.sender;
       this.shown(
         "sendRow",
         s.page.get().send && !(s.canFile.get() && s.canUse.get()),
@@ -1013,7 +1043,7 @@
      * where the page needs it.
      */
     showSetup() {
-      const s = this.props.sender;
+      const s = this.sender;
       const steps = s.steps.get();
       this.part("stepsCard", steps ? stepsHtml(steps) : "");
       const setup = this.setupShown();
@@ -1108,7 +1138,7 @@
      * showSetup.
      */
     showRoute() {
-      const sender = this.props.sender;
+      const sender = this.sender;
       const d = this.routeShown();
       const name = sender.noRoute.get();
       this.html(
@@ -1148,7 +1178,7 @@
      * opens, until the flight ends, with what it said.
      */
     showFuel() {
-      const s = this.props.sender;
+      const s = this.sender;
       const d = this.routeShown();
       const taxi = s.taxiStatus.get();
       const need = s.page.get().load;
@@ -1186,7 +1216,8 @@
       this.part("loadedLine", d ? loaded : "");
       this.shown("loadButtons", need !== null || s.canLoad.get());
       this.needed("load", need !== null);
-      this.part("loadStatus", escapeHtml(said));
+      const told = said ? markedHtml(s.loadMark.get(), said) : "";
+      this.part("loadStatus", told);
       const mass = massHtml(s.mass.get());
       this.part("mass", mass);
       this.shown(
@@ -1204,7 +1235,7 @@
             : "",
       );
       this.shown("needButtons", need !== null);
-      this.part("needStatus", escapeHtml(said));
+      this.part("needStatus", told);
       this.shown("needCard", need !== null || said !== "");
     }
 
@@ -1216,15 +1247,20 @@
      * said, else a hint, the line also once the route went, without a row
      * left for the buttons; Import latest SimBrief plan with what it said,
      * else a hint, and the buttons that answer its question while it asks
-     * one.
+     * one. Not that, nor the Cockpit page's Create SkyDemon aircraft, while
+     * SkyDemon routes are off, as SkyDemonConnect refuses both then: the
+     * status line says what to do, and changes with the reason.
      */
     showPlan() {
-      const s = this.props.sender;
+      const s = this.sender;
       const hint = (text) => '<span class="sdc-hint">' + text + "</span>";
-      const imported = s.importStatus.get();
+      const on = noneKind(s.reason) !== "off";
+      this.shown("importCard", on);
+      this.shown("createCard", on);
       this.html(
         "importLine",
-        imported ? escapeHtml(imported) : hint(escapeHtml(IMPORT_HINT)),
+        importedHtml(s.importMark.get(), s.importStatus.get()) ||
+          hint(escapeHtml(IMPORT_HINT)),
       );
       this.shown("askButtons", s.importQuestion.get() !== "");
       const can = s.canFile.get();
@@ -1234,7 +1270,7 @@
       this.html(
         "fileLine",
         filed
-          ? escapeHtml(filed)
+          ? markedHtml(s.fileMark.get(), filed)
           : hint(routes.length > 0 ? FILE_ROUTES_HINT : FILE_HINT),
       );
       this.shown("fileLine", can || filed !== "");
@@ -1260,7 +1296,7 @@
      * version, once an answer told it.
      */
     showTools() {
-      const s = this.props.sender;
+      const s = this.sender;
       const isOn = s.setupSwitch.on.get();
       this.html("setupSwitch", switchHtml(SETUP_SWITCH, SETUP_HINT, isOn));
       this.html(
@@ -1271,7 +1307,11 @@
         "switchLine",
         escapeHtml(s.setupSwitch.status.get() || s.loadsSwitch.status.get()),
       );
-      this.part("createLine", escapeHtml(s.createStatus.get()));
+      const created = s.createStatus.get();
+      this.part(
+        "createLine",
+        created ? markedHtml(s.createMark.get(), created) : "",
+      );
       this.part("created", createdHtml(s.created.get()));
       const version = s.connectVersion.get();
       this.part(
@@ -1283,21 +1323,22 @@
     }
 
     /**
-     * Shows the pilot log of the route shown, see routeHtml, with live,
-     * the live log: made anew only for other details, or while the live
-     * log of its route is or was in it, as without that the log is the
-     * route's alone. Not during a tap, which may be of one of its rows.
+     * Shows the pilot log of its route, see logShown and routeHtml, with
+     * live, the live log: made anew only for other details, or while the
+     * live log of its route is or was in it, as without that the log is
+     * the route's alone. Not during a tap, which may be of one of its
+     * rows.
      */
     showDetails(live) {
       if (this.hidden) {
         return;
       }
-      const d = this.routeShown();
+      const d = this.logShown();
       const logged = !!d && logsLive(live, d.route);
       // A flight without a route has its name alone, see
       // Sender.flightName.
-      const name = this.props.sender.noRoute.get();
-      const tuned = this.props.sender.tuned.get();
+      const name = this.sender.noRoute.get();
+      const tuned = this.sender.tuned.get();
       // Over, the flight is looked at whole.
       const unfolded = this.landedShown() ? null : this.unfolded;
       // One left open two points behind is closed, so that it folds with
@@ -1343,30 +1384,38 @@
     }
 
     /**
-     * The details of the route the pilot log shows, see Sender.details:
+     * The details of the route the page shows, see Sender.details:
      * only of a route the page shows as this flight's, see Sender.shows,
      * also while SkyDemonConnect doesn't answer; without, the flight's
      * name, see Sender.flightName, names it by its airports instead.
      * @returns {RouteDetails | null}
      */
     routeShown() {
-      const s = this.props.sender;
+      const s = this.sender;
       const d = s.details.get();
       return d && s.shows(d.route) ? d : null;
     }
 
     /**
+     * The details of the route the pilot log shows: the one flown while the
+     * newest is the next route, see Sender.routeFlown.
+     */
+    logShown() {
+      return this.sender.routeFlown() || this.routeShown();
+    }
+
+    /**
      * Shows the live log, in the pilot log, see showDetails, the next
      * point until the landing, see nextHtml, what the aircraft does now
-     * and the nearest METAR, unless hidden: the tracker goes on
-     * meanwhile. Not before the page is made.
+     * and the destination's and the nearest METAR, unless hidden: the
+     * tracker goes on meanwhile. Not before the page is made.
      */
     showLive() {
       if (this.hidden || !this.refs.live.instance) {
         return;
       }
-      const sender = this.props.sender;
-      const d = this.routeShown();
+      const sender = this.sender;
+      const d = this.logShown();
       const live = sender.live.get();
       this.showDetails(live);
       this.showNext();
@@ -1382,7 +1431,8 @@
         this.part("fisCard", fis);
       }
       // Its text as the sim gives it, see metarHtml.
-      const metar = metarHtml(live && live.metar);
+      const metar =
+        metarHtml(live && live.metarThere) + metarHtml(live && live.metar);
       if (this.written.metarCard !== metar) {
         this.written.metarCard = metar;
         this.refs.metarCard.instance.innerHTML = metar;
@@ -1399,13 +1449,13 @@
         "nextCard",
         this.landedShown()
           ? ""
-          : nextHtml(this.routeShown(), this.props.sender.live.get()),
+          : nextHtml(this.logShown(), this.sender.live.get()),
       );
     }
 
     /** Whether the flight is summed up after its landing: see showTimes. */
     landedShown() {
-      const s = this.props.sender;
+      const s = this.sender;
       return s.times.get().landing !== null && s.flown.get() !== null;
     }
 
@@ -1415,7 +1465,7 @@
      * times then, in their place.
      */
     showTimes() {
-      const s = this.props.sender;
+      const s = this.sender;
       const times = s.times.get();
       this.part("landedCard", landedHtml(times, s.landedAt(), s.flown.get()));
       this.showNext();
@@ -1485,7 +1535,7 @@
       this._isInstalled = false;
       this._isReady = false;
       this._favoriteIndex = -1;
-      this.available = sdk.Subject.create(true);
+      this.available = starting("efb", () => sdk.Subject.create(true));
       // WARM: the page is made when the EFB starts, shown when opened.
       this.BootMode = 1;
       // SLEEP: kept when left.
@@ -1500,6 +1550,10 @@
         throw new Error("App already installed.");
       }
       this._isInstalled = true;
+      starting("efb", () => this.install(props));
+    }
+
+    install(props) {
       this.bus = props.bus;
       this._unitsSettingsManager = props.unitsSettingManager;
       this._efbSettingsManager = props.efbSettingsManager;
@@ -1622,7 +1676,13 @@
       // Made by _install, which the EFB calls first.
       /** @type {ComponentProps & { sender: Sender }} */
       const props = { sender: /** @type {Sender} */ (this.sender) };
-      return sdk.FSComponent.buildComponent(SkyDemonConnectView, props);
+      try {
+        return sdk.FSComponent.buildComponent(SkyDemonConnectView, props);
+      } catch (e) {
+        // The app runs on without its page, and its next poll says so.
+        logError("page not made", e);
+        throw e;
+      }
     }
 
     /**
@@ -1634,7 +1694,7 @@
     static inWindow(state) {
       const sender = new WindowSender(state);
       const view = new SkyDemonConnectView({
-        sender: /** @type {Sender} */ (/** @type {unknown} */ (sender)),
+        sender: /** @type {PageSender} */ (/** @type {unknown} */ (sender)),
       });
       return {
         view,

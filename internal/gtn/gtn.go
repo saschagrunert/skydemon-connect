@@ -368,8 +368,8 @@ func stillThere(path string, was fs.FileInfo) bool {
 // among them, nil for r alone: the user waypoints are of them all, see
 // FileWaypoints, each route with the names it had as last handed over,
 // so that handing over the next one changes the file only by the names
-// that came for it; one never handed over as it is in file, e.g. with
-// the local names it has now.
+// that came for it; one never handed over as it is in file, with the
+// names kept for it.
 func (w *Writer) SetFileRoute(r *route.Route, named bool, file []*route.Route) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -19,17 +19,18 @@
    * The flight after its landing, as the page sums it up, see landedHtml:
    * planned what the route planned, null unless it was flown, see
    * Measured.arrived; fuelGal the fuel used, null until the engines
-   * stop, and where it isn't known; touchdownFpm the rate of descent at
-   * the last touchdown, null without; levels the cruise measured; route
-   * the one planned is of, else the route followed last, null without one,
-   * for its units and its cruise profile; lbsPerGallon the fuel's weight.
+   * stop, also before the landing, and where it isn't known; touchdownFpm
+   * the rate of descent at the last touchdown, null without; levels the
+   * cruise measured; route the one planned is of, else the route followed
+   * last, null without one, for its units and its cruise profile;
+   * lbsPerGallon the fuel's weight.
    * @typedef {{ planned: FlightPlanned | null, fuelGal: number | null, touchdownFpm: number | null, levels: CruiseLevel[], route: ServerRoute | null, lbsPerGallon: number }} Flown
    */
 
   /**
    * The fuel on board watched from fob on, in gallons: used is what the
    * engines burnt since, unless changed: fuel was added, or taken out at
-   * once.
+   * once, or fob was NaN, not known.
    */
   class FuelWatch {
     /** @param {number} fob */
@@ -37,7 +38,7 @@
       this.start = fob;
       this.last = fob;
       this.low = fob;
-      this.changed = false;
+      this.changed = !Number.isFinite(fob);
     }
 
     /**
@@ -171,7 +172,10 @@
       }
       const { running, onGround } = blocks.prev;
       const zulu = blocks.clock.zulu;
-      const fob = this.read("FUEL TOTAL QUANTITY", "gallons");
+      // With unlimited fuel, the tanks don't say what the engines burn.
+      const fob = tracker.unlimited
+        ? NaN
+        : this.read("FUEL TOTAL QUANTITY", "gallons");
       // As the pilot sets the sim's clock, the times noted move with it,
       // as the block times do: only what the flight took counts.
       const set = blocks.clockSet;
@@ -207,7 +211,7 @@
       }
       this.nextFrom = blocks.nextOffBlocks;
 
-      const flying = !onGround && running && blocks.flown;
+      const flying = !onGround && blocks.flown;
       if (flying && d && tracker.routeId === d.route.id) {
         this.details = d;
         // Not another that keeps its takeoff, see Tracker.newRoute.
@@ -225,7 +229,7 @@
         this.touchedBefore = this.touchdownFps();
         this.more = this.landed;
       }
-      if (!flying || !before || sec > CRUISE_GAP_S) {
+      if (!flying || !running || !before || sec > CRUISE_GAP_S) {
         this.endStretch();
       } else if (sec > 0) {
         this.gather(before.fob, fob, tracker.flowNow, sec);
@@ -310,7 +314,11 @@
         }
         return;
       }
-      if (was.fuelGal === null && t.engineStop !== null) {
+      // Stopped in the air, e.g. of a motor glider, they have no engine
+      // stop in the block times.
+      const { prev } = tracker.blocks;
+      const stopped = t.engineStop !== null || (!!prev && !prev.running);
+      if (was.fuelGal === null && stopped) {
         const fuel = this.fuel;
         if (t.takeoff !== null && fuel && !fuel.changed && fuel.used > 0) {
           this.flown.set(Object.assign({}, was, { fuelGal: fuel.used }));

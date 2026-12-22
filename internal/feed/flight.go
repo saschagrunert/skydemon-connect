@@ -172,12 +172,17 @@ func (ft *flightTracker) setPaused(paused bool) {
 	ft.paused = paused
 }
 
-// isPaused reports whether the sim counts as paused.
-func (ft *flightTracker) isPaused() bool {
+// pausedSince is since when the sim counts as paused, the zero time while
+// it doesn't.
+func (ft *flightTracker) pausedSince() time.Time {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
 
-	return ft.pausedLocked(time.Now())
+	if !ft.pausedLocked(time.Now()) {
+		return time.Time{}
+	}
+
+	return ft.pausedAt
 }
 
 // pausedLocked reports whether the sim counts as paused at now, with mu

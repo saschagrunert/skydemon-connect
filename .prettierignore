@@ -1,3 +1,4 @@
 # The fragments of the plugin's scripts, indented as in the scripts, which
-# Prettier checks instead: see internal/plugin/genscripts.
-internal/plugin/src/
+# Prettier checks instead: see internal/plugin/genscripts. Not the style of
+# the EFB app's page beside them, which is a style sheet as any.
+internal/plugin/src/**/*.js

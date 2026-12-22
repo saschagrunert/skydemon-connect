@@ -91,7 +91,7 @@
 
     /**
      * Hands over the METARs, with an answer of SkyDemonConnect's whose
-     * set, see weatherSetOf, says whether it wants them, 0 for not, and
+     * set, see countOf, says whether it wants them, 0 for not, and
      * changes as it dropped those it kept, of route, null for none, in the
      * app's flight, and simFlight, the sim's, as the answer tells it,
      * null for none: unless they went for the same within WEATHER_MS,
@@ -409,10 +409,12 @@
      * waits for, and only then of another flight, see forFlight, as tick
      * does, so that neither writes into the next what it found in the
      * last. Returns that lookup, null for none. Never fails, and never
-     * posts them to SkyDemonConnect.
+     * posts them to SkyDemonConnect. code is the airport's the aircraft
+     * arrives at, whose METAR is looked up too, "" for none.
      * @param {number} flight
+     * @param {string} [code]
      */
-    gather(flight) {
+    gather(flight, code = "") {
       if (this.running) {
         return null;
       }
@@ -426,7 +428,7 @@
       const done = () => {
         this.running = null;
       };
-      this.running = this.gatherNear(flight)
+      this.running = this.gatherNear(flight, code)
         .catch((e) => {
           console.error("[SkyDemonConnect] nearest METAR: " + errorText(e));
         })
@@ -446,10 +448,12 @@
      * changes as the aircraft flies, nearly each round, and is logged only
      * with another change; to the console only: it goes to SkyDemonConnect
      * with no request, which a hand-over's notes, of the same airports and
-     * more, do while it wants the METARs.
+     * more, do while it wants the METARs. Then the one of code, see gather:
+     * without its own, MSFS answers with a station's nearby.
      * @param {number} flight
+     * @param {string} code
      */
-    async gatherNear(flight) {
+    async gatherNear(flight, code) {
       const loader = this.loader();
       const round = newRound(NEAREST_ROUND_MS);
       /** @type {SimMETAR[]} */
@@ -463,6 +467,9 @@
         NEAREST_NEAR,
         NEAREST_LOOKUPS,
       );
+      if (code && !out.some((m) => m.ident === code)) {
+        await addMETAR(out, loader, code, round);
+      }
       await this.place(loader, out, round, true);
       this.keep(out, flight);
       const notes = roundNotes(round);
@@ -637,6 +644,13 @@
    * SimWeather.nearest: its station, the name of its airport, "" for
    * none, its text, and how far it is, in metres.
    * @typedef {{ ident: string, name: string, text: string, m: number }} NearestMETAR
+   */
+
+  /**
+   * The METAR of the station nearest the destination, see
+   * Sender.metarThere, how far it is from there: of, the destination's name
+   * in the pilot log, "" where the station is its own.
+   * @typedef {NearestMETAR & { of: string }} METARThere
    */
 
   // The runway surfaces the SDK counts as hard, see RunwayUtils, but

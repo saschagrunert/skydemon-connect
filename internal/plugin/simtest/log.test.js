@@ -3,7 +3,8 @@
 // landing, also while SkyDemonConnect doesn't answer, and as the route is
 // saved again in flight, also where the avionics emptied their flight plan
 // meanwhile, where the page says the aircraft landed, also with the next
-// route saved, and the FIS shown while SkyDemonConnect starts again.
+// route saved, the destination's METAR on the way in, and the FIS shown
+// while SkyDemonConnect starts again.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -103,7 +104,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             assert.equal(page.said("log"), flown);
           }
           if (when !== "down") {
-            assert.match(page.said("statusBar"), /^No route for this flight/);
+            assert.match(page.said("statusBar"), /^EDAA-EDBB flown\. /);
           }
           await pilot.depart(EDCC);
           if (when !== "down") {
@@ -422,6 +423,60 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.depart(EDCC);
           assert.equal(folded(), null);
           assert.match(page.said("log"), /^Bb - Cc /);
+        }),
+    );
+  }
+}
+
+for (const [aircraft, avionics] of AIRCRAFT) {
+  for (const [what, own] of [
+    ["the destination's METAR", true],
+    ["the METAR nearest the destination", false],
+  ]) {
+    test(
+      aircraft +
+        ", " +
+        what +
+        " above the nearest one on the way in, from 30 NM and halfway on until the landing",
+      () =>
+        session({ avionics }, async ({ pilot, skyDemon, sim, efb }) => {
+          const page = efb.open();
+          // One station abeam the route, the other 3 NM beyond EDBB.
+          sim.facilities.push(
+            airport("EDXX", "Xx", 50.05, 7.22, []).facility,
+            airport("EDYY", "Yy", 50, 7.4277, []).facility,
+          );
+          const beyond = "EDYY 121850Z 09022G35KT 2000 Q1002";
+          sim.metars = {
+            EDXX: "EDXX 121850Z 24008KT CAVOK Q1016",
+            EDYY: own ? undefined : beyond,
+            EDBB: own ? "EDBB 121850Z 09022G35KT 2000 Q1002" : beyond,
+          };
+          skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+          await pilot.prepare();
+          await pilot.depart(EDBB);
+          await pilot.flyTo(along(EDAA, 90, 6));
+          assert.match(
+            page.said("metarCard"),
+            /^METAR Xx airfield \(EDXX\), \d\.\d NM \| 121850Z 24008KT/,
+          );
+          assert.doesNotMatch(page.said("metarCard"), /09022G35KT/);
+          await pilot.flyTo(along(EDAA, 90, 8.5));
+          // The nearest is still the one abeam.
+          const [there, text, near] = page.said("metarCard").split(" | ");
+          assert.equal(
+            there,
+            own
+              ? "METAR Bb airfield (EDBB)"
+              : "METAR for EDBB: Yy airfield (EDYY), 3.0 NM from it",
+          );
+          assert.equal(text, "121850Z 09022G35KT 2000 Q1002");
+          assert.match(near, /^METAR Xx airfield \(EDXX\), \d\.\d NM$/);
+          await pilot.arrive(EDBB);
+          assert.match(
+            page.said("metarCard"),
+            /^METAR (Bb|Yy) airfield \((EDBB|EDYY)\), \d\.\d NM \| [^|]*$/,
+          );
         }),
     );
   }

@@ -14,12 +14,15 @@ type SettingsWindow struct {
 }
 
 // Told is what to tell: a balloon of Title and Text, or, without a Title,
-// a box of Text, an error's unless Info; nothing without a Text.
+// a box of Text, an error's unless Info or Warns; nothing without a Text.
 type Told struct {
 	Title, Text string
 	// Info shows the box as information, e.g. of changes too many for a
 	// balloon.
 	Info bool
+	// Warns shows the box as a warning: what was asked is done, but e.g.
+	// the exe is where it won't stay.
+	Warns bool
 	// Restart: a change waits for the app's next start, so the tray asks
 	// whether to restart it now, see Options.Restart.
 	Restart bool

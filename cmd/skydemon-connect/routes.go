@@ -127,10 +127,21 @@ const (
 	msfsExitPoll = 250 * time.Millisecond
 )
 
-// routeEnv is what runRoutes works with, other than in tests.
-type routeEnv struct {
+// msfsEnv is the MSFS runRoutes works with: its installations, and
+// whether it runs.
+type msfsEnv struct {
 	installs exexml.Installs
 	running  func() bool
+	// find looks for the installs again, see installLate, nil for never.
+	find func() exexml.Installs
+	// started is msfsStarted, nil for not known, see loadsLater.
+	started func() (int64, error)
+}
+
+// routeEnv is what runRoutes works with, other than in tests.
+type routeEnv struct {
+	*msfsEnv
+
 	// addr is where the route server listens.
 	addr string
 	// pace paces the plugin's update left for later, plugin.DefaultPace;
@@ -164,8 +175,9 @@ type tokenRead struct {
 // server listens and the plugin's token is read.
 func systemRouteEnv() routeEnv {
 	return routeEnv{
-		installs:  exexml.Find(),
-		running:   msfsRunning,
+		msfsEnv: &msfsEnv{
+			installs: exexml.Find(), running: msfsRunning, find: exexml.Find, started: msfsStarted,
+		},
 		addr:      routeserver.Addr,
 		pace:      plugin.DefaultPace(),
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
@@ -283,7 +295,10 @@ func runRoutesOffWith(
 
 	var wg sync.WaitGroup
 
-	// Of the copy before, see msfsRestartEnv.
+	if env.loadsLater(links.owners) {
+		problems.set(problemRestart)
+	}
+
 	wg.Go(func() { untilRestart(ctx, env, problems) })
 
 	defer wg.Wait()
@@ -337,17 +352,16 @@ func serveNoFolder(
 	serveOff(ctx, l, env, offConfig(links, token, noDocumentsReason, l), links.problems)
 }
 
-// offConfig is the route server's that tells the route plugin and the EFB
-// app only why they get no routes, see routeserver.Config.Off: reason,
-// routeserver.RoutesOffReason for "", proven with token, with the
-// cockpit set-up's switches of links' server link, see cockpitSetupOf, the
-// EFB app links' notices, the sim's flight, see
-// routeserver.Config.SimFlight, its METARs, see
+// commonConfig is what the route server gets of links with the routes on
+// or off alike, as the route plugin and the EFB app are told it with each
+// answer, see route.Told: the cockpit set-up's switches of links' server
+// link, see cockpitSetupOf, the EFB app links' notices, the sim's flight,
+// see routeserver.Config.SimFlight, its METARs, see
 // routeserver.Config.Weather, the window of the EFB app's page, and
 // SkyDemonConnect's version.
-func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserver.Config {
-	return &routeserver.Config{
-		Log: l, Token: token, OffReason: reason,
+func commonConfig(links routeLinks, l *log.Logger) routeserver.Config {
+	return routeserver.Config{
+		Log:        l,
 		Setup:      cockpitSetupOf(links.server.setup, l),
 		SetupLoads: cockpitLoadsOf(links.server.setupLoads, l),
 		FirstAsked: links.problems.restarted,
@@ -357,6 +371,16 @@ func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserv
 		Window:     links.server.pageWindow(),
 		Version:    version,
 	}
+}
+
+// offConfig is the route server's that tells the route plugin and the EFB
+// app only why they get no routes, see routeserver.Config.Off: reason,
+// routeserver.RoutesOffReason for "", proven with token.
+func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserver.Config {
+	cfg := commonConfig(links, l)
+	cfg.Token, cfg.OffReason = token, reason
+
+	return &cfg
 }
 
 func runRoutesWith(
@@ -376,22 +400,16 @@ func runRoutesWith(
 	upkeep := newUpkeep(env, links, c.failedUpdate, l)
 
 	st, whileRunning := upkeep.Start()
-	if whileRunning {
-		if links.installed != nil {
-			links.installed.Store(true)
-		}
-
-		links.problems.set(problemRestart)
+	if whileRunning || env.loadsLater(links.owners) {
+		links.needRestart()
 	}
 
-	// Of the copy before too, see msfsRestartEnv.
 	wg.Go(func() { untilRestart(ctx, env, links.problems) })
 
-	if st.Later {
-		wg.Go(func() {
-			upkeep.Later(ctx, func() { updateAtEnd(ctx, l, env, links, upkeep) })
-		})
-	}
+	wg.Go(func() {
+		updateLater(ctx, l, env, links, upkeep, st)
+		installLate(ctx, l, env, links, upkeep)
+	})
 
 	defer wg.Wait()
 
@@ -424,6 +442,92 @@ func runRoutesWith(
 	// Done by the end, which AfterFunc's call may not be yet.
 	if ctx.Err() != nil {
 		srv.Stop()
+	}
+}
+
+// needRestart has the tray say that MSFS must restart for the plugin: in
+// the menu, see problemRestart, then in the welcome or a balloon, see
+// tray.Options.PluginInstalled.
+func (links *routeLinks) needRestart() {
+	links.problems.set(problemRestart)
+
+	if links.installed != nil {
+		links.installed.Store(true)
+	}
+}
+
+// loadsLater reports whether the plugin was installed after the MSFS that
+// runs started, also by a SkyDemonConnect before this one: MSFS loads it
+// only at its next start.
+func (env *routeEnv) loadsLater(owners *plugin.Owners) bool {
+	if env.started == nil || !env.running() {
+		return false
+	}
+
+	started, err := env.started()
+
+	return err == nil && started != 0 &&
+		plugin.InstalledSince(userDirs(env.installs), owners, time.Unix(0, started))
+}
+
+// updateLater updates the plugin once MSFS closed, or as the app stops, if
+// st, of upkeep's Start, left it for later.
+func updateLater(
+	ctx context.Context,
+	l *log.Logger,
+	env routeEnv,
+	links routeLinks,
+	upkeep *plugin.Upkeep,
+	st plugin.Summary,
+) {
+	if st.Later {
+		upkeep.Later(ctx, func() { updateAtEnd(ctx, l, env, links, upkeep) })
+	}
+}
+
+// installLate installs the plugin where the start found no MSFS 2024, or
+// none that ever ran, and so without a Community folder: MSFS makes its
+// folders as it runs, so it looks for them again each time MSFS ran and
+// closed, until the plugin is in one, or ctx is done: also then, once, where
+// that is as MSFS closed, which a copy MSFS started ends with.
+func installLate(
+	ctx context.Context,
+	l *log.Logger,
+	env routeEnv,
+	links routeLinks,
+	upkeep *plugin.Upkeep,
+) {
+	const always = time.Duration(math.MaxInt64)
+
+	if env.find == nil {
+		return
+	}
+
+	closed := func() bool { return !env.running() }
+
+	for links.problems.lasts(problemNoMSFS) || links.problems.lasts(problemNotInstalled) {
+		if !background.Gone(closed, always, env.pace.Check, ctx.Done()) ||
+			!background.Gone(env.running, always, env.pace.Check, ctx.Done()) {
+			if links.msfsClosed() {
+				upkeep.Dirs = userDirs(env.find())
+				updateAtEnd(ctx, l, env, links, upkeep)
+			}
+
+			return
+		}
+
+		l.Printf("route: MSFS ran and closed; looking for it again, to install its plugin")
+
+		upkeep.Dirs = userDirs(env.find())
+
+		// MSFS may run again already.
+		st, whileRunning := upkeep.Start()
+		if whileRunning {
+			links.needRestart()
+			untilRestart(ctx, env, links.problems)
+		}
+
+		updateLater(ctx, l, env, links, upkeep, st)
 	}
 }
 
@@ -486,25 +590,15 @@ func newRouteServer(
 
 	measured := &measuredCruise{log: l, dir: appDir()}
 
-	cfg := routeserver.Config{
-		Dir:      dir,
-		Plugin:   id,
-		Log:      l,
-		Updating: upkeep.Updating,
-		Refused:  upkeep.Refused,
-		Token:    upkeep.Token,
-		Aircraft: newAircraftMaker(dir, measured.levels, links.saved, l).make,
-		Measured: measured.keep,
-		Flight:   links.flight,
-		// A folder given with -routes that is missing is a mistake to
-		// tell.
-		DefaultFolder:  c.routes == "",
-		AheadFile:      links.aheadFile,
-		SimBriefRecord: simbriefimport.RecordFile(appDir()),
-		FirstAsked:     links.problems.restarted,
-		Notices:        efbNotices(links.notices),
-		Version:        version,
-	}
+	cfg := commonConfig(links, l)
+	cfg.Dir, cfg.AheadFile = dir, links.aheadFile
+	// A folder given with -routes that is missing is a mistake to tell.
+	cfg.DefaultFolder = c.routes == ""
+	cfg.Plugin, cfg.Token = id, upkeep.Token
+	cfg.Updating, cfg.Refused = upkeep.Updating, upkeep.Refused
+	cfg.Aircraft = newAircraftMaker(dir, measured.levels, links.saved, l).make
+	cfg.Measured, cfg.Flight = measured.keep, links.flight
+	cfg.SimBriefRecord = simbriefimport.RecordFile(appDir())
 
 	// A nil pointer would be a namer that isn't nil.
 	var fixes route.Namer
@@ -586,7 +680,7 @@ func newUpkeep(env routeEnv, links routeLinks, failed string, l *log.Logger) *pl
 		links.problems.set(problemToken)
 	}
 
-	return &plugin.Upkeep{
+	upkeep := &plugin.Upkeep{
 		Dirs:      dirs,
 		Version:   version,
 		Token:     token,
@@ -601,13 +695,18 @@ func newUpkeep(env routeEnv, links routeLinks, failed string, l *log.Logger) *pl
 				links.notices.Add(notice.RunWarning("", pluginNotUpdatedText))
 			}
 		},
-		OnInstall: func(st plugin.Summary) { links.problems.installed(len(dirs) > 0, st) },
 		// The plugin with the new token, as MSFS loads it at its next
 		// start, proves the answers again.
 		OnInstalled: func() { links.problems.end(problemToken) },
 		Pace:        env.pace,
 		Log:         l,
 	}
+	// Of its Dirs as they are then, see installLate.
+	upkeep.OnInstall = func(st plugin.Summary) {
+		links.problems.installed(len(upkeep.Dirs) > 0, st)
+	}
+
+	return upkeep
 }
 
 // routesFolder is the folder SkyDemon saves its routes to: -routes, else

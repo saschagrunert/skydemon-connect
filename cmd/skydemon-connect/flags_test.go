@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/targets"
 )
 
 func TestParseFlags(t *testing.T) {
@@ -30,18 +32,6 @@ func TestParseFlags(t *testing.T) {
 	if err == nil || !errors.Is(err, errUnknown) ||
 		usage != "unknown option -hz\n\n"+wrongOptionText+"\n\n"+optionsHint() {
 		t.Errorf("unknown flag: %v, usage %q", err, usage)
-	}
-
-	// So is one of when NMEA went to a COM port, its value no argument of
-	// its own.
-	for _, args := range [][]string{{"-com", "COM11"}, {"-baud=9600", "-udp="}} {
-		_, usage, err := parseFlags(args)
-		name := optionName(args[0])
-
-		if !errors.Is(err, errUnknown) || usage != "unknown option -"+name+"\n\n"+
-			wrongOptionText+"\n\n"+optionsHint() {
-			t.Errorf("%q: %v, usage %q", args, err, usage)
-		}
 	}
 
 	// MSFS's start, also with the option before -auto, says how to mend
@@ -85,13 +75,50 @@ func TestParseFlags(t *testing.T) {
 			"\"auto\" is this PC and every local network (Wi-Fi "+
 			"tablets)\n\n-updates (default releases):\n") ||
 		!strings.Contains(usage, "or off\n\n-auto:\n") ||
-		!strings.HasSuffix(usage, "\n-version:\n    show the version and exit\n") {
+		!strings.HasSuffix(usage, "\n-version:\n    show the version and exit\n") ||
+		strings.Contains(usage, "\n-com") || strings.Contains(usage, "\n-baud") ||
+		strings.Contains(usage, "\n-no-simbrief-auto") {
 		t.Errorf("-help: %v\n%s", err, usage)
 	}
 
 	c, _, err = parseFlags([]string{"-version"})
 	if err != nil || !c.version {
 		t.Errorf("-version: %v %+v", err, c)
+	}
+}
+
+// An exe.xml entry of an earlier version still starts the app after an
+// update, with an option gone since, which only the log tells and Start
+// with MSFS doesn't save, and with the empty -udp that went with -com,
+// which is auto. A value of its own is no argument of -com's.
+func TestParseFlagsRemoved(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		args, notes, defaults []string
+	}{
+		{
+			[]string{"-auto", "-com", "COM11", "-baud=9600"},
+			[]string{"-baud" + leftOutText, "-com" + leftOutText},
+			nil,
+		},
+		{[]string{"-auto", "-no-simbrief-auto"}, []string{"-no-simbrief-auto" + leftOutText}, nil},
+		{[]string{"-auto", "-udp="}, nil, []string{"-udp=auto"}},
+		{[]string{"-auto", "-udp", " "}, nil, []string{"-udp=auto"}},
+	} {
+		c, usage, err := parseFlags(tc.args)
+		if err != nil || usage != "" || !c.auto || c.udp != targets.Auto || c.passOn != nil ||
+			!slices.Equal(c.notes, tc.notes) || !slices.Equal(c.defaults, tc.defaults) {
+			t.Errorf("%q: %v, notes %q, defaults %q, %+v", tc.args, err, c.notes, c.defaults, c)
+		}
+
+		// Once also with settings, which parse the options anew.
+		got := withSettings(&c, map[string]string{"no-route": "true"})
+		want := slices.Concat(tc.notes, []string{"using no-route=true"})
+
+		if !slices.Equal(got.notes, want) {
+			t.Errorf("%q: notes %q, want %q", tc.args, got.notes, want)
+		}
 	}
 }
 
@@ -143,7 +170,6 @@ func TestParseFlagsValidates(t *testing.T) {
 		args []string
 	}{
 		{errArg, []string{"-udp", "192.168.1.20:49002,", "192.168.1.21:49002"}},
-		{errEmptyUDP, []string{"-udp="}},
 		{errEmptyUDP, []string{"-udp", " , "}},
 		{errName, []string{"-name", "MS,FS"}},
 		{errName, []string{"-name="}},

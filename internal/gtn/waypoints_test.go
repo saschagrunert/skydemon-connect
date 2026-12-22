@@ -352,7 +352,7 @@ func TestFileWaypointsSimFixes(t *testing.T) {
 // The user waypoints are of every route of the file, as the GTN reads them
 // only as it starts: handing over the next route leaves them as they are,
 // each route with the names it had as last handed over; one never handed
-// over is as given last, e.g. with the local names it has now. A file
+// over is as given last, with the names kept for it. A file
 // without the route handed over is of that route alone.
 func TestWriterFileWaypoints(t *testing.T) {
 	t.Parallel()

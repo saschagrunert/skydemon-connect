@@ -19,9 +19,10 @@
    * Sender.asking; of, what the set-up shown is of, see Sender.setupOf,
    * and told, whether it counts, see Sender.setUpSaid; missed, whether
    * load warns, see Sender.loadsMissed; flown, whether the aircraft has
-   * flown, until a turnaround, see Sender.setupFlew; flight, the flight it
-   * is of, see Sender.flight.
-   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, flight: number }} PageState
+   * flown, until a turnaround, see Sender.setupFlew; left, a number raised
+   * as the aircraft leaves the blocks, or takes off without that seen, see
+   * Tracker.left; flight, the flight it is of, see Sender.flight.
+   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number }} PageState
    */
 
   /**
@@ -42,6 +43,7 @@
       told: false,
       missed: false,
       flown: false,
+      left: 0,
       flight: 0,
     };
   }
@@ -74,9 +76,9 @@
       this.details = sdk.Subject.create(null);
       this.canLoad = sdk.Subject.create(false);
       // loader loads the fuel and payload, and says how it went in
-      // loadStatus, and what the aircraft weighs then in mass.
-      // What the aircraft holds once a load ended is the cockpit set-up's
-      // record of the fuel and payload, see CockpitSetup.loads.
+      // loadStatus, its dot in loadMark, and what the aircraft weighs then
+      // in mass. What the aircraft holds once a load ended is the cockpit
+      // set-up's record of the fuel and payload, see CockpitSetup.loads.
       this.loader = new Loader(
         (route) => this.nameOf(route),
         (text, style) => this.notify(text, style),
@@ -84,30 +86,36 @@
         () => this.setup.takeLoads(),
       );
       this.loader.legs = () => this.tracker.blocks.takeoffs.length;
+      this.loader.landing = () => this.setup.landing;
       this.loadStatus = this.loader.status;
+      this.loadMark = this.loader.mark;
       this.mass = this.loader.mass;
       // files opens VATSIM's form or SimBrief's page: canFile, whether
-      // there is a route to open them with, and fileStatus, what happened;
-      // of a file of several, fileRoutes are its routes they can be filled
-      // in with, and filePicked the number of the one they open with,
-      // canUse whether that isn't the one handed out: once it is, see
-      // useFileRoute, the route is asked for at once.
+      // there is a route to open them with, and fileStatus, what happened,
+      // its dot in fileMark; of a file of several, fileRoutes are its
+      // routes they can be filled in with, and filePicked the number of the
+      // one they open with, canUse whether that isn't the one handed out:
+      // once it is, see useFileRoute, the route is asked for at once.
       this.files = new FileOpener(() => this.pollNow());
       this.canFile = this.files.canFile;
       this.fileStatus = this.files.status;
+      this.fileMark = this.files.mark;
       this.fileRoutes = this.files.routes;
       this.filePicked = this.files.picked;
       this.canUse = this.files.canUse;
       // creator makes a SkyDemon aircraft of the sim's on the PC: what
-      // happened in createStatus, what it made in created.
+      // happened in createStatus, its dot in createMark, what it made in
+      // created.
       this.creator = new AircraftCreator();
       this.createStatus = this.creator.status;
+      this.createMark = this.creator.mark;
       this.created = this.creator.result;
       // importer imports the latest SimBrief plan on the PC, and says how
-      // it went in importStatus, or asks importQuestion; the route saved is
-      // asked for at once.
+      // it went in importStatus, its dot in importMark, or asks
+      // importQuestion; the route saved is asked for at once.
       this.importer = new SimBriefImporter(() => this.pollNow());
       this.importStatus = this.importer.status;
+      this.importMark = this.importer.mark;
       this.importQuestion = this.importer.question;
       // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
       // its answers say it wants them, see pollOnce, and keeps the
@@ -173,9 +181,7 @@
       // Load, or a load again, running: a set-up waits for it.
       this.setup.loading = () => this.loader.loading;
       // Even a partial load by the set-up replaces the previous one.
-      this.setup.onLoad = () => {
-        this.loader.putIn = null;
-      };
+      this.setup.onLoad = () => this.loader.forget();
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -189,17 +195,19 @@
       this.setupWarn = false;
       // setupEarlier: what the set-up before a set again shown did, and
       // the sets again since, line by line: that one tells only what
-      // changed, see earlierLines. setupLanding: the landing, as
+      // changed, see saySetup. setupLanding: the landing, as
       // CockpitSetup.landing counts them, after which the set-up shown
       // ran, 0 before one, see setupPast. setUpLoads: the route whose
       // fuel and payload it was to load, null where that isn't known:
       // with a route plugin the newest as its set-up was first seen, see
       // takeSetup. setupWas: what was shown last, that the set-up of the
       // route of ID of did, null of a route plugin's, to be shown again,
-      // see setUpAlready, null before.
+      // see setUpAlready, null before. setupAt: when the app's own last
+      // told what it did, e.g. "14:32Z", see saySetup, "" before.
       /** @type {string[]} */
       this.setupEarlier = [];
       this.setupLanding = 0;
+      this.setupAt = "";
       /** @type {ServerRoute | null} */
       this.setUpLoads = null;
       /** @type {{ summary: string, lines: string[], warn: boolean, earlier: string[], of: string | null } | null} */
@@ -222,13 +230,15 @@
       this.resyncWhy = "";
       this.loadReport = "";
       // setupDone is what the route plugin's set-up did, as last seen in
-      // an answer, "" once an answer said nothing of it, and setupDoneAt
-      // when that set-up was first seen, in seconds of the sim's UTC,
-      // also once it read its values again, see takeSetup.
+      // an answer, "" once an answer said nothing of it, setupRun the
+      // number of that set-up, and setupDoneAt when that set-up was first
+      // seen, in seconds of the sim's UTC, also once it read its values
+      // again, see takeSetup.
       // pluginFor is the ID of the route that set-up counts for, see
       // countsForNewest, null where that isn't known, and pluginEarlier
       // its setupEarlier.
       this.setupDone = "";
+      this.setupRun = 0;
       this.setupDoneAt = 0;
       /** @type {string | null} */
       this.pluginFor = null;
@@ -242,33 +252,14 @@
       // said yet how they went, see saySetup: one may have put its values
       // and loads in, not yet read back.
       this.setupsRunning = 0;
-      // Turned on, the set-up of a route waiting for it tries at once,
-      // see CockpitSetup.attempt, in a flight only.
+      // setupSwitch: see switchSetup.
       // loadsSwitch turns the fuel and payload in it on or off: what was
       // set up stays as it is.
       this.loadsSwitch = new CockpitSwitch((on) => {
         this.setup.loadsOn = on;
         this.refreshPage();
       }, true);
-      this.setupSwitch = new CockpitSwitch((on) => {
-        this.setup.on = on;
-        if (
-          on &&
-          this.setup.waiting &&
-          !this.avionics &&
-          !this.away &&
-          inFlight()
-        ) {
-          const flight = this.flight;
-          this.saySetup(
-            this.setup.attempt(
-              () => this.flight === flight && inFlight(),
-              this.setupFlew(),
-            ),
-          );
-        }
-        this.refreshPage();
-      });
+      this.setupSwitch = new CockpitSwitch((on) => this.switchSetup(on));
       // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, or since the set-up started over after a landing,
       // taxiLanding, see CockpitSetup.landing, and taxiStatus says what
@@ -496,6 +487,31 @@
       this.window = new WindowFeed(this);
     }
 
+    /**
+     * Turns the cockpit set-up on or off: on, that of a route waiting for
+     * it tries at once, see CockpitSetup.attempt, in a flight only.
+     * @param {boolean} on
+     */
+    switchSetup(on) {
+      this.setup.on = on;
+      if (
+        on &&
+        this.setup.waiting &&
+        !this.avionics &&
+        !this.away &&
+        inFlight()
+      ) {
+        const flight = this.flight;
+        this.saySetup(
+          this.setup.attempt(
+            () => this.flight === flight && inFlight(),
+            this.setupFlew(),
+          ),
+        );
+      }
+      this.refreshPage();
+    }
+
     start() {
       this.poll();
       this.tick();
@@ -523,12 +539,15 @@
             this.tracker.reset();
           }
           // The route shown, whose legs the live log goes on: a newer
-          // one once its own are. Its points named as the avionics have
+          // one once its own are, the one flown while that is the next
+          // route, see routeFlown. Its points named as the avionics have
           // them, by which the tracker knows the GPS's waypoints. None
           // that is no route for this flight, see countRoute: the block
           // times alone, as without a route.
           const shown = this.details.get();
-          const d = shown && this.shows(shown.route) ? shown : null;
+          const d =
+            this.routeFlown() ||
+            (shown && this.shows(shown.route) ? shown : null);
           const t = this.tracker.tick(
             d ? d.route : null,
             d && d.legs
@@ -543,10 +562,13 @@
           }
           // The nearest METAR for the Flight page, of those kept, looked
           // up again every minute meanwhile: none before the engines run,
-          // as the live log. And the FIS where the aircraft flies.
+          // as the live log. On the way in, the one nearest the
+          // destination too. And the FIS where the aircraft flies.
           if (t.live) {
-            this.weather.gather(this.flight);
+            const to = d && arriving(d.route) ? destinationOf(d) : null;
+            this.weather.gather(this.flight, to ? to.code : "");
             t.live.metar = this.weather.nearest(planePosition());
+            t.live.metarThere = to ? this.metarThere(to, t.live) : null;
             t.live.fis = this.flightFis.here(
               planePosition(),
               SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
@@ -592,7 +614,7 @@
           this.window.tick();
         }
       } catch (e) {
-        console.error("[SkyDemonConnect] page: " + errorText(e));
+        logError("page", e);
       } finally {
         setTimeout(() => this.tick(), TICK_MS);
       }
@@ -629,6 +651,7 @@
         told: this.setUpSaid() !== "",
         missed: false,
         flown: this.flewSeen !== false,
+        left: this.tracker.left + (this.times.get().offBlocks !== null ? 1 : 0),
         flight: this.flight,
       };
       now.missed = this.loadsMissed(now.load);
@@ -1029,7 +1052,7 @@
     /**
      * Whether route counts for this flight: any but the one that came
      * as no route for it, see countRoute, while it is that.
-     * @param {ServerRoute | null} route
+     * @param {Pick<ServerRoute, "id"> | null} route
      */
     counts(route) {
       return !!route && route.id !== this.elsewhere;
@@ -1390,6 +1413,47 @@
     }
 
     /**
+     * The METAR of the station nearest to, the destination, see
+     * destinationOf: null without one, or where live has it as the nearest
+     * to the aircraft.
+     * @param {ReturnType<typeof destinationOf>} to
+     * @param {Live} live
+     * @returns {METARThere | null}
+     */
+    metarThere(to, live) {
+      const m = this.weather.nearest(to.at);
+      if (!m || (live.metar && live.metar.ident === m.ident)) {
+        return null;
+      }
+      const own = m.ident === to.code || m.ident === to.name;
+      return Object.assign({ of: own ? "" : to.name }, m);
+    }
+
+    /**
+     * The route the aircraft flies, see Measured.details, while the newest,
+     * which counts, is the next route after it, see nextRoute, e.g. saved
+     * in cruise: the pilot log stays with it until the avionics took the
+     * newest, see sent, or the aircraft landed at its end, also before
+     * the newest came. null else.
+     * @returns {RouteDetails | null}
+     */
+    routeFlown() {
+      const flown = this.measured.details;
+      const d = this.details.get();
+      const { routeId, passed } = this.tracker;
+      return flown &&
+        d &&
+        !this.away &&
+        !this.sent.get() &&
+        this.counts(d.route) &&
+        routeId === flown.route.id &&
+        passed[passed.length - 1] === null &&
+        nextRoute(flown.route, d.route, this.tracker.blocks.takeoffs)
+        ? flown
+        : null;
+    }
+
+    /**
      * Where the aircraft landed last, for the page, see nearestEnd: as it
      * landed, null before a landing.
      * @returns {LandedAt | null}
@@ -1524,12 +1588,13 @@
             ? notIn(this.setupEarlier)
             : undefined);
         // But loaded since, by Load or again by itself, see resync.
-        if (not && this.loader.holds(route)) {
+        const since = this.loadsSince();
+        if (not && (this.loader.holds(route) || since === "")) {
           return null;
         }
         const landed = this.setupLanding !== this.setup.landing;
         if (not) {
-          return landed ? "" : not;
+          return landed ? "" : since || not;
         }
         if (this.setUpHolds(route)) {
           return null;
@@ -1543,6 +1608,23 @@
         return null;
       }
       return this.notLoadedText(route);
+    }
+
+    /**
+     * What Load, or a load again, of the newest route's fuel and payload
+     * came to, before or after the set-up shown, as of the same landing:
+     * "" where the aircraft took all, else what it didn't take, as the
+     * set-up says it, null without one. It takes the place of the set-up's
+     * line of why it didn't load them: that is over.
+     */
+    loadsSince() {
+      const t = this.loader.tried;
+      return this.route &&
+        t &&
+        t.key === loadsKey(this.route) &&
+        t.landing === this.setupLanding
+        ? t.not
+        : null;
     }
 
     /**
@@ -1569,8 +1651,8 @@
                 !!of &&
                 loadsKey(of) === loadsKey(route)))
           : this.setupShownFor === route.id &&
-            (!this.setup.latest ||
-              loadsKey(this.setup.latest.route) === loadsKey(route)))
+            (!this.setup.toldLast ||
+              loadsKey(this.setup.toldLast.route) === loadsKey(route)))
       );
     }
 

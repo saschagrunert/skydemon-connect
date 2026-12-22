@@ -14,14 +14,85 @@
   /**
    * What pilots are told of an error: its message if made for them, see
    * pilotError, else late for one without an answer in time, else other.
-   * The details of those go to the console.
+   * The details of those go to the console, and the last's to
+   * SkyDemonConnect's log, see logError, but not of a request without an
+   * answer, e.g. while SkyDemonConnect doesn't run: no fault of the
+   * script's.
    */
   function pilotText(e, other, late) {
     if (e && e.forPilot) {
       return e.message;
     }
-    console.error("[SkyDemonConnect] " + errorText(e));
-    return e && e.timedOut ? late : other;
+    if (e && (e.timedOut || e.unanswered)) {
+      console.error("[SkyDemonConnect] " + errorText(e));
+      return e.timedOut ? late : other;
+    }
+    logError("", e);
+    return other;
+  }
+
+  /**
+   * Logs e, an error of the script's own, after what, and tells it
+   * SkyDemonConnect's log too, see errorNote, which the instrument's
+   * console, MSFS's developer mode's, has else only.
+   * @param {string} what
+   * @param {any} e
+   */
+  function logError(what, e) {
+    const text = (what && what + ": ") + errorText(e);
+    console.error("[SkyDemonConnect] " + text);
+    errorNote(text);
+  }
+
+  /**
+   * start(), a step of the start of the script, see reportStart: a fault,
+   * e.g. as an update of MSFS changed what it uses, is told
+   * SkyDemonConnect's log, and is the sim's to catch as before.
+   * @template T
+   * @param {string} script
+   * @param {() => T} start
+   */
+  function starting(script, start) {
+    try {
+      return start();
+    } catch (e) {
+      reportStart(script, errorText(e));
+      throw e;
+    }
+  }
+
+  /**
+   * Tells SkyDemonConnect's log that the script, "efb" or "route-plugin",
+   * didn't start, and why, see routeserver.ScriptErrorPath: every minute
+   * for an hour until it answers, as MSFS may start first. It never
+   * throws, so that a script that can't start ends as it would without.
+   * The scripts' heads call it before any constant of the script is set,
+   * so it uses none.
+   * @param {string} script
+   * @param {string} why
+   */
+  function reportStart(script, why) {
+    let left = 60;
+    const tell = () => {
+      try {
+        const url =
+          "http://127.0.0.1:49080/script-error?script=" +
+          script +
+          "&error=" +
+          queryValue(String(why).slice(0, 200));
+        fetch(url, { cache: "no-store" })
+          .catch(() => {
+            left--;
+            if (left > 0) {
+              setTimeout(tell, 60000);
+            }
+          })
+          .catch(() => {});
+      } catch (e) {
+        console.log("[SkyDemonConnect] not told: " + errorText(e));
+      }
+    };
+    tell();
   }
 
   /**
@@ -59,7 +130,8 @@
    * again. Either aborts the request then where the sim's browser engine
    * can, so that one that hangs doesn't stop the polls or keep its
    * connection open. discard lets go of a body that isn't read, for the
-   * same reason.
+   * same reason. What either fails with is marked unanswered, see
+   * pilotText.
    */
   function fetchWithin(url, options, ms = FETCH_MS) {
     const abort =
@@ -69,12 +141,18 @@
       init.signal = abort.signal;
     }
     const stop = () => abort && abort.abort();
-    return within(fetch(url, init), ms, stop).then((resp) => ({
+    const answered = (asked) =>
+      within(asked, ms, stop).catch((e) => {
+        const out = e && typeof e === "object" ? e : new Error(String(e));
+        out.unanswered = true;
+        throw out;
+      });
+    return answered(fetch(url, init)).then((resp) => ({
       ok: resp.ok,
       status: resp.status,
       headers: resp.headers,
-      text: () => within(resp.text(), ms, stop),
-      upTo: (max) => within(bodyUpTo(resp, max), ms, stop),
+      text: () => answered(resp.text()),
+      upTo: (max) => answered(bodyUpTo(resp, max)),
       discard: () => {
         if (resp.body && typeof resp.body.cancel === "function") {
           Promise.resolve(resp.body.cancel()).catch(() => {});
@@ -109,30 +187,31 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads,
-   * setupDone, setupState, routeState, routeText, routeChosen, notices,
-   * simFlight, weather, wanted, version, window }, route null for a 404, reason
-   * then why, "" for none saved yet, also from an older SkyDemonConnect,
-   * which says none; setup whether the cockpit set-up is on, as it is
-   * unless the answer says it's off, also from an older one; loads alike
-   * whether it loads the fuel and payload; setupDone, for the EFB app,
-   * what the route plugin's set-up did, also with a 404, "" for nothing,
-   * see CockpitSetup, and setupState what it does meanwhile or has yet to
-   * do, see CockpitSetup.pending, e.g. that it waits for the avionics'
-   * power, "" for nothing; routeState, for the EFB
-   * app, what the route plugin did with the route, see pluginRouteText,
-   * and routeText what the MFD said of it, "" for nothing, also without a
-   * route, and routeChosen whether the pilot had it load the route, see
-   * SkyDemonConnectRoutePlugin.chose; notices, for the EFB app, what
-   * SkyDemonConnect tells the pilot, see noticesOf, none for none;
-   * simFlight, the flight the sim runs, see simFlightOf, null for none,
-   * also from an older SkyDemonConnect; weather, for the EFB app, the set
-   * of the sim's METARs SkyDemonConnect wants, see weatherSetOf and
-   * SimWeather, 0 while it wants none; wanted, for the route plugin, what
-   * the pilot tapped for it on the EFB app's page, see wantedOf, null for
-   * nothing; version, SkyDemonConnect's, e.g. "v0.9.1-31-gbcaddc6", "" for
-   * none; window, for the EFB app, that a window of its page is open in
-   * the PC's browser, "" for none, see WindowFeed. A route that can't be
-   * read throws, also JSON that isn't one, of two points or more, which
+   * setupDone, setupRun, setupState, routeState, routeText, routeChosen,
+   * notices, simFlight, weather, wanted, version, window }, route null for
+   * a 404, reason then why, "" for none saved yet, also from an older
+   * SkyDemonConnect, which says none; setup whether the cockpit set-up is
+   * on, as it is unless the answer says it's off, also from an older one;
+   * loads alike whether it loads the fuel and payload; setupDone, for the
+   * EFB app, what the route plugin's set-up did, also with a 404, "" for
+   * nothing, see CockpitSetup, setupRun the number of that set-up, see
+   * SkyDemonConnectRoutePlugin.saySetup, 0 for none, and setupState what
+   * it does meanwhile or has yet to do, see CockpitSetup.pending, e.g.
+   * that it waits for the avionics' power, "" for nothing; routeState, for
+   * the EFB app, what the route plugin did with the route, see
+   * pluginRouteText, and routeText what the MFD said of it, "" for
+   * nothing, also without a route, and routeChosen whether the pilot had
+   * it load the route, see SkyDemonConnectRoutePlugin.chose; notices, for
+   * the EFB app, what SkyDemonConnect tells the pilot, see noticesOf, none
+   * for none; simFlight, the flight the sim runs, see simFlightOf, null
+   * for none, also from an older SkyDemonConnect; weather, for the EFB
+   * app, the set of the sim's METARs SkyDemonConnect wants, see countOf
+   * and SimWeather, 0 while it wants none; wanted, for the route plugin,
+   * what the pilot tapped for it on the EFB app's page, see wantedOf, null
+   * for nothing; version, SkyDemonConnect's, e.g. "v0.9.1-31-gbcaddc6", ""
+   * for none; window, for the EFB app, that a window of its page is open
+   * in the PC's browser, "" for none, see WindowFeed. A route that can't
+   * be read throws, also JSON that isn't one, of two points or more, which
    * the scripts would otherwise fail on at each answer, unsaid.
    */
   function routeOf(resp, body) {
@@ -146,73 +225,47 @@
       ) {
         throw new Error("not a route of two points or more");
       }
-      return {
+      return Object.assign(toldOf(route), {
         route,
         reason: "",
-        setup: route.cockpitSetup !== false,
-        loads: route.cockpitLoads !== false,
-        setupDone: textOf(route.cockpitSetupDone),
-        setupState: textOf(route.cockpitSetupState),
         routeState: textOf(route.routeState),
         routeText: textOf(route.routeText),
         routeChosen: route.routeChosen === true,
-        notices: noticesOf(route.notices),
-        simFlight: simFlightOf(route.simFlight),
-        weather: weatherSetOf(route.gdl90Weather),
-        wanted: wantedOf(route.wanted),
-        version: textOf(route.version),
-        window: textOf(route.window),
-      };
+      });
     }
-    let reason = "";
-    let setup = true;
-    let loads = true;
-    let setupDone = "";
-    let setupState = "";
-    /** @type {ServerNotice[]} */
-    let notices = [];
-    /** @type {number | null} */
-    let simFlight = null;
-    let weather = 0;
-    /** @type {ServerWanted | null} */
-    let wanted = null;
-    let version = "";
-    let windowOpen = "";
+    /** @type {any} */
+    let why = null;
     try {
-      const why = JSON.parse(body);
-      if (why && typeof why.reason === "string") {
-        reason = why.reason;
-      }
-      setup = !why || why.cockpitSetup !== false;
-      loads = !why || why.cockpitLoads !== false;
-      if (why) {
-        setupDone = textOf(why.cockpitSetupDone);
-        setupState = textOf(why.cockpitSetupState);
-        notices = noticesOf(why.notices);
-        simFlight = simFlightOf(why.simFlight);
-        weather = weatherSetOf(why.gdl90Weather);
-        wanted = wantedOf(why.wanted);
-        version = textOf(why.version);
-        windowOpen = textOf(why.window);
-      }
+      why = JSON.parse(body);
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
     }
-    return {
+    return Object.assign(toldOf(why || {}), {
       route: null,
-      reason,
-      setup,
-      loads,
-      setupDone,
-      setupState,
+      reason: textOf(why && why.reason),
       routeState: "",
       routeText: "",
-      notices,
-      simFlight,
-      weather,
-      wanted,
-      version,
-      window: windowOpen,
+      routeChosen: false,
+    });
+  }
+
+  /**
+   * What every answer of SkyDemonConnect's tells, with a route or without,
+   * of from, its JSON: Go's route.Told, see routeOf.
+   */
+  function toldOf(from) {
+    return {
+      setup: from.cockpitSetup !== false,
+      loads: from.cockpitLoads !== false,
+      setupDone: textOf(from.cockpitSetupDone),
+      setupRun: countOf(from.cockpitSetupRun),
+      setupState: textOf(from.cockpitSetupState),
+      notices: noticesOf(from.notices),
+      simFlight: simFlightOf(from.simFlight),
+      weather: countOf(from.gdl90Weather),
+      wanted: wantedOf(from.wanted),
+      version: textOf(from.version),
+      window: textOf(from.window),
     };
   }
 
@@ -256,13 +309,13 @@
   }
 
   /**
-   * v, an answer's gdl90Weather, the set of the sim's METARs
-   * SkyDemonConnect keeps while it wants them, one more each time it
-   * dropped them all: 0, wanted none, for one that isn't a whole number
+   * v, a number an answer tells, e.g. gdl90Weather, the set of the sim's
+   * METARs SkyDemonConnect keeps while it wants them, one more each time
+   * it dropped them all: 0, for none, for one that isn't a whole number
    * above 0.
    * @param {unknown} v
    */
-  function weatherSetOf(v) {
+  function countOf(v) {
     return Number.isInteger(v) && /** @type {number} */ (v) > 0
       ? /** @type {number} */ (v)
       : 0;

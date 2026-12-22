@@ -29,12 +29,14 @@ const ImportWait = time.Minute
 type Importer func(ctx context.Context) (Imported, error)
 
 // Imported is the answer to an import: Text says which file it saved, as
-// the tray does; or, with Ask, the ID of the question it asks instead,
-// whether to replace the pilot's changes to the plan imported before, see
-// AnswerPath.
+// the tray does, on lines of their own, first, with Warns, that it may
+// not be the plan wanted, then what was saved; or, with Ask, the ID of the
+// question it asks instead, whether to replace the pilot's changes to the
+// plan imported before, see AnswerPath.
 type Imported struct {
-	Text string `json:"text"`
-	Ask  string `json:"ask,omitempty"`
+	Text  string `json:"text"`
+	Ask   string `json:"ask,omitempty"`
+	Warns bool   `json:"warns,omitempty"`
 }
 
 // AnswerPath is where the EFB app's POST, with FileHeader and without a
@@ -58,7 +60,7 @@ const (
 // replacing the pilot's changes or not, and says what it did, as
 // Importer does: ErrNoQuestion for a question no longer open,
 // ErrImporting, ErrStopping, or why not as the tray tells it.
-type Answerer func(ctx context.Context, ask string, replace bool) (string, error)
+type Answerer func(ctx context.Context, ask string, replace bool) (Imported, error)
 
 // Why a plan wasn't imported.
 var (
@@ -200,7 +202,7 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), ImportWait)
 	defer cancel()
 
-	text, err := s.cfg.Answer(ctx, ask, replace)
+	done, err := s.cfg.Answer(ctx, ask, replace)
 
 	// One refused as an import runs, or the app stops, isn't counted, as
 	// an import isn't: the pilot taps again.
@@ -214,7 +216,7 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.sendJSON(w, http.StatusOK, Imported{Text: text, Ask: ""}, "import: send")
+	s.sendJSON(w, http.StatusOK, done, "import: send")
 }
 
 // answerOf is the answer query gives, see AnswerPath: the question's ID

@@ -30,6 +30,7 @@ interface ServerRoute {
   cockpitSetup: boolean;
   cockpitLoads: boolean;
   cockpitSetupDone?: string;
+  cockpitSetupRun?: number;
   cockpitSetupState?: string;
   routeState?: string;
   routeText?: string;
@@ -192,6 +193,7 @@ interface AircraftResult {
 interface ImportResult {
   text: string;
   ask?: string;
+  warns?: boolean;
 }
 
 // routeserver.SetupState: whether the cockpit set-up, and the fuel and
@@ -201,14 +203,14 @@ interface SetupResult {
   cockpitLoads: boolean;
 }
 
-// routeserver.WeatherPost: the sim's METARs as the EFB app sends them to
+// weatherpost.Post: the sim's METARs as the EFB app sends them to
 // /weather.
 interface WeatherPost {
   metars: SimMETAR[] | null;
   simFlight: number;
 }
 
-// routeserver.PostedMETAR: a METAR of the sim's, by its station, with
+// weatherpost.PostedMETAR: a METAR of the sim's, by its station, with
 // where the station's airport lies, where known.
 interface SimMETAR {
   ident: string;

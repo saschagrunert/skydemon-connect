@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"os"
 	"path/filepath"
 
 	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
@@ -13,6 +12,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/notice"
+	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
@@ -20,41 +20,6 @@ import (
 // errOtherCopy is the single-instance mutex, which another copy took
 // meanwhile, see retakeInstance.
 var errOtherCopy = errors.New("another copy started meanwhile")
-
-// msfsRestartEnv is set for the copy that restarts this one, see
-// tray.Options.Restart, while MSFS has yet to restart for the plugin: it
-// finds the plugin installed already, and couldn't tell else.
-const msfsRestartEnv = "SKYDEMONCONNECT_MSFS_RESTART"
-
-// tookMSFSRestart reports whether msfsRestartEnv is set, and unsets it,
-// so that no other program started inherits it.
-func tookMSFSRestart(l *log.Logger) bool {
-	_, set := os.LookupEnv(msfsRestartEnv)
-	if set {
-		err := os.Unsetenv(msfsRestartEnv)
-		if err != nil {
-			l.Printf("startup: %v", err)
-		}
-	}
-
-	return set
-}
-
-// restarter has updates start this copy again at its end, telling the
-// copy started whether MSFS has yet to restart, as msfsRestart tells,
-// see msfsRestartEnv.
-func restarter(updates *appupdate.Updates, msfsRestart func() bool, l *log.Logger) func() {
-	return func() {
-		if msfsRestart() {
-			err := os.Setenv(msfsRestartEnv, "1")
-			if err != nil {
-				l.Printf("tray: %v", err)
-			}
-		}
-
-		updates.RestartAtEnd()
-	}
-}
 
 // logDirsOf is logDirs with app, the app's own folder, exposed, whether
 // a copy run as administrator is in a folder others may change, and
@@ -164,7 +129,6 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	c.msfsRestart = tookMSFSRestart(l)
 	c.failedUpdate = env.failedUpdate(exe)
 
 	r, err := startWatched(ctx, c, env.sim, env.routes, l)
@@ -236,7 +200,7 @@ func (env *trayEnv) startUpdates(
 	updates := newUpdates(cfg)
 	updates.Tell(note)
 	env.turnOff(updates, r.notices)
-	env.startNotices(r.notices, updates, crashed)
+	env.startNotices(r.notices, updates, crashed, settingsWarning(c))
 	updates.Run()
 
 	return updates
@@ -277,16 +241,40 @@ func (env *trayEnv) endedCleanly(exe string, l *log.Logger) {
 	}
 }
 
-// startNotices has notices warn of crashed, unless nil, see
-// trayLog.crashWarning, ask updates for theirs, and keep those not told
-// in env.noticesDir, holding again those kept there before, see
-// notice.Hub.KeepIn.
+// settingsWarning is the warning that c's settings file isn't used, or
+// what of it isn't, see config.unused; nil for none. It is of this run
+// only: the next start reads the file anew.
+func settingsWarning(c *config) *notice.Notice {
+	text := unusedText(c.unused)
+
+	switch {
+	case c.unreadable:
+		text = settingsUnreadText
+	case text != "":
+		text += " " + correctSettingsText
+	}
+
+	n := greetingWarning(settingsTitle, text)
+	if n != nil {
+		n.Stale = notice.ThisRun
+	}
+
+	return n
+}
+
+// startNotices has notices warn of warnings, those not nil, see
+// trayLog.crashWarning and settingsWarning, ask updates for theirs, and
+// keep those not told in env.noticesDir, holding again those kept there
+// before, see notice.Hub.KeepIn.
 func (env *trayEnv) startNotices(
 	notices *notice.Hub,
 	updates *appupdate.Updates,
-	crashed *notice.Notice,
+	warnings ...*notice.Notice,
 ) {
-	notices.Add(crashed)
+	for _, n := range warnings {
+		notices.Add(n)
+	}
+
 	notices.AddSource(updates.Next)
 	notices.Dir = env.noticesDir
 	notices.RestoreFrom(notices.Dir)
@@ -306,11 +294,17 @@ func (env *trayEnv) turnOff(updates *appupdate.Updates, notices *notice.Hub) {
 }
 
 // The titles of the warnings at the start: that the run before stopped
-// unexpectedly, see trayLog.crashWarning, and that others may change the
-// exe's folder, see exposedNote.
+// unexpectedly, see trayLog.crashWarning, that others may change the
+// exe's folder, see exposedNote, and that the settings file, or a part of
+// it, isn't used, see settingsWarning, whose texts follow.
 const (
-	crashedTitle = "SkyDemonConnect stopped unexpectedly"
-	exposedTitle = "SkyDemonConnect folder not safe"
+	crashedTitle  = "SkyDemonConnect stopped unexpectedly"
+	exposedTitle  = "SkyDemonConnect folder not safe"
+	settingsTitle = "SkyDemonConnect settings not used"
+
+	settingsUnreadText = settingsfile.Name + " couldn't be read, so this start uses the " +
+		"defaults: see Open log."
+	correctSettingsText = "Correct it with Open settings file in Settings…; Open log says why."
 )
 
 // greetingWarning is the warning of text, titled title, which the tray
@@ -519,7 +513,7 @@ func trayOptions(
 		window.msfs = start
 		window.logon = newLogonStart(exe, r.settings, l)
 		msfsStarts = func() bool { return start.state().state == exexml.Ours }
-		restart = restarter(updates, r.status.msfsRestart, l)
+		restart = updates.RestartAtEnd
 	}
 
 	return &tray.Options{

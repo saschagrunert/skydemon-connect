@@ -3,6 +3,7 @@ package routeserver
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -31,6 +32,13 @@ const (
 	MaxSetupDone   = 4608
 )
 
+// SetupRunParam is the number of the cockpit set-up SetupDoneParam tells
+// of, with it, see route.Route.CockpitSetupRun: another for each the route
+// plugin ran, also once MSFS loaded it anew, and the same while that
+// set-up reads its values again. By it, the log and the EFB app's page
+// tell another set-up from the one they have.
+const SetupRunParam = "setupRun"
+
 // FreqsParam is the departure's frequencies in the sim, as text, as the
 // cockpit set-up of the route plugin or of the EFB app looked them up,
 // in their requests for the route, for the log only, see logFreqs: at
@@ -48,10 +56,11 @@ const (
 // developer mode's, has else only. A plugin sends each once, with the
 // next request that SkyDemonConnect answers: at most MaxNotes bytes are
 // taken. A line that starts with HooksNote says instead which hooks into
-// the avionics or the EFB the script found as it started, see logNotes.
+// the avionics or the EFB the script found as it started, see logNotes,
+// and one with ErrorNote an error of the script's.
 const (
 	NotesParam = "notes"
-	MaxNotes   = 3072
+	MaxNotes   = 4608
 	HooksNote  = "hooks: "
 )
 
@@ -191,6 +200,17 @@ func oneLine(text string) string { return strings.ReplaceAll(text, "\n", " | ") 
 // text, as the EFB app's page shows it: see cleanText, of MaxSetupDone
 // bytes at most.
 func setupDone(text string) string { return cleanText(text, MaxSetupDone) }
+
+// setupRunOf is the number text, of SetupRunParam, is: 0, none, for one
+// that isn't above 0.
+func setupRunOf(text string) int64 {
+	run, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return 0
+	}
+
+	return max(run, 0)
+}
 
 // cleanText is a plugin's text, for its page or the log: valid UTF-8,
 // without control characters but line breaks, nor format characters,

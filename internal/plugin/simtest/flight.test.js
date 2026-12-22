@@ -52,12 +52,14 @@ test("with a G1000, the route loads by itself at its start, and the airport sets
     assert.ok(Math.abs(flown.fuelGal - used) < 0.02, flown.fuelGal);
 
     // At EDBB the route just flown is no route for the next flight. Both
-    // say so, and the airport sets up alone, as the route starts
+    // say what is next, not to load it again, and the airport sets up alone, as the route starts
     // elsewhere.
-    g1000.mfd.told("No route for this flight: EDAA-EDBB starts 14 NM away");
+    g1000.mfd.told("EDAA-EDBB flown. Next: save a route in SkyDemon");
     efb.status.told(
-      "No route for this flight: your newest, EDAA-EDBB, starts 14 NM away. To use it, tap Load in the G1000",
+      "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
     );
+    g1000.mfd.never(/No route for this flight/);
+    efb.status.never(/^No route for this flight/);
     g1000.log.told(
       "cockpit set-up for EDBB, without a route: your newest route starts 14 NM away",
     );
@@ -169,7 +171,7 @@ test("without a route plugin, the EFB app sends the route at its start, and the 
     // The reason is that the route starts elsewhere: not that it starts
     // where the aircraft took off, which is the reason back at EDAA only.
     efb.status.told(
-      "No route for this flight: your newest, EDAA-EDBB, starts 14 NM away",
+      "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
     );
     efb.log.told(
       "cockpit set-up for EDBB, without a route: your newest route starts 14 NM away",

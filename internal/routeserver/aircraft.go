@@ -56,9 +56,6 @@ const (
 	// ask SimBrief; a pilot taps far less.
 	makeEvery    = 2 * time.Second
 	makesPerHour = 30
-	// logInvalidEvery is how often a request refused as invalid is
-	// logged at most, so that many don't fill the log.
-	logInvalidEvery = pace.LogEvery
 )
 
 // postsBody reports whether r posts to AircraftPath, MeasuredPath,
@@ -146,9 +143,9 @@ func (s *Server) makeProfile(
 
 // refuseInvalid answers a request aircraft.Parse or
 // aircraft.ParseMeasured refused with err, 422, logged at most once per
-// logInvalidEvery.
+// pace.LogEvery.
 func (s *Server) refuseInvalid(w http.ResponseWriter, err error) {
-	if s.makes.logInvalid() {
+	if s.invalid.Take(time.Now()) {
 		s.log.Printf("route: aircraft: %v; the next ones for a minute aren't logged", err)
 	}
 
@@ -164,12 +161,10 @@ type makeLimiter struct {
 	// making: one is being made, which the maker should end within
 	// AircraftWait, as its context does; made when each request key was
 	// made within formopen.OpenEvery, a few at most, as makeEvery spaces them;
-	// asked paces those asked for; loggedAt when an invalid one was
-	// logged last.
-	making   bool
-	made     map[[sha256.Size]byte]time.Time
-	asked    pace.Limiter
-	loggedAt time.Time
+	// asked paces those asked for.
+	making bool
+	made   map[[sha256.Size]byte]time.Time
+	asked  pace.Limiter
 }
 
 // start notes that a profile of the request key is being made:
@@ -221,20 +216,4 @@ func (l *makeLimiter) done(made bool, key [sha256.Size]byte) {
 
 		l.made[key] = time.Now()
 	}
-}
-
-// logInvalid reports whether to log a request refused as invalid: not
-// within logInvalidEvery of one logged.
-func (l *makeLimiter) logInvalid() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	now := time.Now()
-	if !l.loggedAt.IsZero() && now.Sub(l.loggedAt) < logInvalidEvery {
-		return false
-	}
-
-	l.loggedAt = now
-
-	return true
 }

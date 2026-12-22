@@ -119,13 +119,18 @@ func TestGenerateJoins(t *testing.T) {
 		}
 	}
 
+	src[styleFragment].Data = []byte(":root {}\n" + styleFragment + "\n")
+	style := "  // The page's style, made of src/efb/style.css.\n  const STYLE = `" +
+		styleFragment + "`;"
+
 	made, err := generate(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, s := range scripts() {
-		if want := strings.Join(s.parts, "\n\n") + "\n"; string(made[s.path]) != want {
+		want := strings.Join(s.parts, "\n\n") + "\n"
+		if want = strings.Replace(want, styleFragment, style, 1); string(made[s.path]) != want {
 			t.Errorf("%s: %q, want %q", s.path, made[s.path], want)
 		}
 	}
@@ -144,6 +149,54 @@ func TestGenerateJoins(t *testing.T) {
 	_, err = generate(src)
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("without a fragment: %v", err)
+	}
+}
+
+// The page's style is in the script as one text, a rule a line, its
+// colours in the place of their names; what would break the script, or
+// leave a part without its colour, fails.
+func TestStyleScript(t *testing.T) {
+	t.Parallel()
+
+	const root = "/* Its colours. */\n:root {\n  --a: #123456; /* a */\n" +
+		"  --b-c: rgba(1, 2, 3, 0.4);\n}\n\n"
+
+	got, err := styleScript([]byte(root + "/* A { rule }. */\n.a > *,\n.b {\n  color: var(--a);\n" +
+		"  border: 1px solid var(--b-c);\n}\n.c {\n  top: 0;\n}\n"))
+	want := "  // The page's style, made of src/efb/style.css.\n" +
+		"  const STYLE = `.a > *, .b { color: #123456; border: 1px solid rgba(1, 2, 3, 0.4); }\n" +
+		".c { top: 0; }`;\n"
+
+	if err != nil || string(got) != want {
+		t.Errorf("%q, %v, want %q", got, err, want)
+	}
+
+	for css, want := range map[string]error{
+		".a { top: 0; }":                     errColours,
+		root + ".a { color: var(--d); }":     errNoColour,
+		root + ".a { content: \"`\"; }":      errText,
+		root + ".a { content: \"\\2014\"; }": errText,
+		root + ".a { content: \"${b}\"; }":   errText,
+	} {
+		_, err := styleScript([]byte(css))
+		if !errors.Is(err, want) {
+			t.Errorf("%q: %v, want %v", css, err, want)
+		}
+
+		src := fstest.MapFS{}
+
+		for _, s := range scripts() {
+			for _, part := range s.parts {
+				src[part] = &fstest.MapFile{Data: []byte(part + "\n")}
+			}
+		}
+
+		src[styleFragment].Data = []byte(css + "\n")
+
+		_, err = generate(src)
+		if !errors.Is(err, want) {
+			t.Errorf("%q: made: %v, want %v", css, err, want)
+		}
 	}
 }
 

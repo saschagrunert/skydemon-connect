@@ -260,7 +260,7 @@ func warnedBox(text string, saved savedOptions) tray.Told {
 		text += "\n\n" + s
 	}
 
-	return tray.Told{Text: text}
+	return tray.Told{Text: text, Warns: true}
 }
 
 // optionsMoved tells moved, if set, whether the entry is replaced, moved,

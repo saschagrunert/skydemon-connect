@@ -463,10 +463,10 @@ func fuelText(amount float64, a *flightplan.Aircraft) string {
 const crewSlackKg = 50
 
 // crewInOEW reports whether SimBrief's empty weight of the plan's
-// payload holds the crew, by SkyDemon's aircraft a's: at least
-// crewSlackKg more. Its passengers are then besides the pilot, else the
-// pilot is the first of them, as SimBrief's GA airframes have it. Without
-// either empty weight, the latter, and what to tell of it.
+// payload holds the crew, by SkyDemon's aircraft a's, see CrewInEmpty.
+// Its passengers are then besides the pilot, else the pilot is the
+// first of them, as SimBrief's GA airframes have it. Without either
+// empty weight, the latter, and what to tell of it.
 func crewInOEW(planned *Payload, a *flightplan.Aircraft) (bool, string) {
 	switch {
 	case !planned.OEWKnown:
@@ -477,7 +477,14 @@ func crewInOEW(planned *Payload, a *flightplan.Aircraft) (bool, string) {
 			"is taken as the pilot."
 	}
 
-	return planned.OEWKg >= a.EmptyKg+crewSlackKg, ""
+	return CrewInEmpty(planned.OEWKg, a.EmptyKg), ""
+}
+
+// CrewInEmpty reports whether oewKg, SimBrief's empty weight of an
+// aircraft, holds the crew, by emptyKg, SkyDemon's: at least crewSlackKg
+// more. Without either, 0, it doesn't, as far as is known.
+func CrewInEmpty(oewKg, emptyKg float64) bool {
+	return oewKg > 0 && emptyKg > 0 && oewKg >= emptyKg+crewSlackKg
 }
 
 // placePayload puts p's passengers onto a's seats of out, and its cargo

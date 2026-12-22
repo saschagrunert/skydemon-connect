@@ -61,7 +61,7 @@ func (f file) same(o file) bool {
 // is done, with named whether every namer answered for it, see
 // namedLocked: the names may come after the route, see NameRoutes, and
 // the GTN waits a while for them; and with file, the routes of its file
-// the avionics may get, see fileLocked, for the GTN's user waypoints,
+// the avionics may get, see fileRoutes, for the GTN's user waypoints,
 // which it reads only as it starts. With none left, what was handed on
 // stays; with the newest deleted, the one saved before it is the newest,
 // and handed on. A route saved again unchanged is handed on again too, as
@@ -77,10 +77,13 @@ func (s *Server) Watch(
 
 	last := ""
 
+	var kept keptRoutes
+
 	for {
 		// Inactive, e.g. with MSFS closed, the folder is left alone.
 		if active() {
-			if r, named, file := s.newestFile(); r != nil {
+			if r, named, routes := s.newestFile(); r != nil {
+				file := kept.get(s, r, routes)
 				if key := watched(&r.Route, named, file); key != last {
 					last = key
 
@@ -98,19 +101,28 @@ func (s *Server) Watch(
 }
 
 // watched is what Watch hands on a route anew for: its ID, when it was
-// saved, its points' names and the sim's fixes they are, which the GTN's
-// plan names them by, whether they are all in, named, and the IDs of the
-// routes of its file, file.
+// saved, its points' names, see writeNames, whether they are all in,
+// named, and the IDs and the points' names of the routes of its file,
+// file.
 func watched(r *route.Route, named bool, file []*route.Route) string {
 	var b strings.Builder
 
 	b.WriteString(r.ID + "\x00" + strconv.FormatInt(r.SavedAt, 10) + "\x00" +
 		strconv.FormatBool(named))
 
+	writeNames(&b, r)
+
 	for _, f := range file {
 		b.WriteString("\x00" + f.ID)
+		writeNames(&b, f)
 	}
 
+	return b.String()
+}
+
+// writeNames writes the names of r's points to b, and the sim's fixes
+// they are, which the GTN's files name them by.
+func writeNames(b *strings.Builder, r *route.Route) {
 	b.WriteString("\x00")
 
 	for i := range r.Points {
@@ -123,8 +135,6 @@ func watched(r *route.Route, named bool, file []*route.Route) string {
 				strconv.FormatFloat(p.Fix.Lon, 'g', -1, 64))
 		}
 	}
-
-	return b.String()
 }
 
 // newestFile is the newest route, nil without one, read again only when
@@ -132,36 +142,52 @@ func watched(r *route.Route, named bool, file []*route.Route) string {
 // file of several routes, the one the aircraft flies, see choose. A read
 // that hangs leaves the route read before, see look. named is whether
 // every namer answered for it, see namedLocked, as the route has the
-// names, and file the routes of its file the avionics may get, see
-// fileLocked: all are taken at once, so that names that come meanwhile
-// aren't told before the route has them.
-func (s *Server) newestFile() (*loaded, bool, []*route.Route) {
+// names, and routes those of its file: all are taken at once, so that
+// names that come meanwhile aren't told before the route has them.
+func (s *Server) newestFile() (*loaded, bool, []*loaded) {
 	s.look()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	r := s.src.route
-	if r == nil {
+	if s.src.route == nil {
 		return nil, false, nil
 	}
 
-	return r, s.namedLocked(r.ID), s.fileLocked(r)
+	return s.src.route, s.namedLocked(s.src.route.ID), s.src.routes
 }
 
-// fileLocked are the routes of the file of r, the route served, one of
-// the routes read, that the avionics may get, in the file's order: r,
-// with its names, and the others, with their local names, but those
-// withheld, which are never served by themselves. With mu held.
-func (s *Server) fileLocked(r *loaded) []*route.Route {
+// keptRoutes are Server.fileRoutes of the route served, kept so that the
+// others' names aren't read at each look.
+type keptRoutes struct {
+	served *loaded
+	routes []*route.Route
+}
+
+// get is s.fileRoutes of r and routes, anew only once r is another: as
+// the file was read again, a namer answered or another of its routes is
+// served.
+func (f *keptRoutes) get(s *Server, r *loaded, routes []*loaded) []*route.Route {
+	if r != f.served {
+		f.served, f.routes = r, s.fileRoutes(r, routes)
+	}
+
+	return f.routes
+}
+
+// fileRoutes are those of routes, of the file of r, the route served, one
+// of them, that the avionics may get, in the file's order: r, with its
+// names, and the others, with the names kept for them, see peeked, but
+// those withheld, which are never served by themselves. Without mu held.
+func (s *Server) fileRoutes(r *loaded, routes []*loaded) []*route.Route {
 	var file []*route.Route
 
-	for _, l := range s.src.routes {
+	for _, l := range routes {
 		switch {
 		case l.ID == r.ID:
 			file = append(file, &r.Route)
 		case !l.withheld:
-			file = append(file, &l.Route)
+			file = append(file, &s.peeked(l).Route)
 		}
 	}
 

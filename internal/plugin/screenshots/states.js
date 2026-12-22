@@ -5,14 +5,16 @@
  * docs/images/efb/<name>-<width>.png.
  *
  * Each state has the widths it is rendered at, of render.js's SIZES, the
- * ones the docs show, the SimVars it starts with, see harness.js, the key
- * events its aircraft ignores and the errors the app logs by design, if
- * any, e.g. a warning's notification, and a set-up that puts into the
- * app's Sender what its polls would have, and runs the rest as the app
- * does: the legs and the fuel and payload of the route, the cockpit
- * set-up at the start, by its key events, the tracker's block times and
- * live log tick by tick as the aircraft moves, and the check before
- * takeoff.
+ * SimVars it starts with, see harness.js, the key events and SimVars its
+ * aircraft ignores and the errors the app logs by design, if any, e.g. a
+ * warning's notification, and a set-up that puts into the app's Sender
+ * what its polls would have, and runs the rest as the app does: the legs
+ * and the fuel and payload of the route, the cockpit set-up at the start,
+ * by its key events, the tracker's block times and live log tick by tick
+ * as the aircraft moves, and the check before takeoff. The docs show some;
+ * the others are there for what goes wrong and for long names to be seen
+ * before a pilot does: render.js fails where no state shows a part of the
+ * page.
  */
 "use strict";
 
@@ -201,25 +203,25 @@
   };
 
   /**
-   * The route as the newest, shown on the page with its legs, the sim's
+   * route as the newest, shown on the page with its legs, the sim's
    * facilities at its points looked up.
    */
-  function withRoute({ sender, get }) {
+  function withRoute({ sender, get }, route = ROUTE) {
     sender.away = false;
     sender.flight = 1;
     // Asked before, so that the status line offers what it can do.
     sender.firstAsk = false;
-    sender.route = ROUTE;
+    sender.route = route;
     sender.facs = Object.assign(get("noFacilities")(), {
-      id: ROUTE.id,
+      id: route.id,
       result: { facs: FACILITIES, idents: IDENTS, failed: 0 },
     });
     sender.details.set({
-      route: ROUTE,
-      legs: get("legsOf")(ROUTE, FACILITIES, IDENTS),
-      plan: get("safeLoadPlan")(ROUTE),
+      route,
+      legs: get("legsOf")(route, FACILITIES, IDENTS),
+      plan: get("safeLoadPlan")(route),
     });
-    sender.files.takeIn(ROUTE);
+    sender.files.takeIn(route);
     sender.canSend.set(true);
     // As SkyDemonConnect's answers tell it: one, not the build's, so that
     // the images stay the same.
@@ -472,10 +474,10 @@
   const OFFERED =
     "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
 
-  /** The route saved during the flight, away from its start, see OFFERED. */
-  function offered(app) {
+  /** route saved during the flight, away from its start, see OFFERED. */
+  function offered(app, route = ROUTE) {
     const { sender } = app;
-    withRoute(app);
+    withRoute(app, route);
     sender.lastId = ROUTE.id;
     sender.say(OFFERED);
     // As Sender.offer leaves it: the cockpit set-up waits for the start.
@@ -483,6 +485,58 @@
     sender.showCanLoad();
     sender.refreshPage();
   }
+
+  // A file of several routes with names as long as they get.
+  const LONG_ROUTES = [
+    "Bad Neuenahr-Ahrweiler - Aschaffenburg-Großostheim",
+    "Aschaffenburg-Großostheim - Rothenburg ob der Tauber",
+    "Rothenburg ob der Tauber - Donaueschingen-Villingen",
+    "Donaueschingen-Villingen - Bad Neuenahr-Ahrweiler",
+  ];
+  const LONG_ROUTE = Object.assign({}, ROUTE, {
+    name: LONG_ROUTES[0],
+    routeCount: LONG_ROUTES.length,
+    formRoutes: LONG_ROUTES.map((name, i) => ({ number: i + 1, name })),
+    points: ROUTE.points.map((p, i) =>
+      Object.assign({}, p, {
+        name: [
+          "BAD NEUENAHR-AHRWEILER",
+          "AUTOBAHNKREUZ BAD NEUENAHR",
+          "SIEGBURG",
+          "SCHLOSS JOHANNISBERG BEI GEISENHEIM",
+          "ASCHAFFENBURG-GROSSOSTHEIM",
+        ][i],
+      }),
+    ),
+  });
+
+  // What SkyDemonConnect made of an aircraft, see aircraft.Result, made up.
+  const CREATED = {
+    file: "D-EXXX.aircraft",
+    folder: "C:\\Users\\Pilot\\Documents\\SkyDemonConnect\\Aircraft",
+    skydemonFolder: "C:\\Users\\Pilot\\Documents\\SkyDemon\\Aircraft",
+    handbook: [
+      "every lever arm, all 0, and the envelope, empty: weight and balance means nothing until they are in",
+      "the climb, descent and cruise performance, for the placeholders",
+      "the equipment, PBN codes and Mode S address",
+    ],
+    fromSim: [
+      "registration D-EXXX",
+      "ICAO type C172",
+      "2 tanks, 200.6 L",
+      'cruise speed 124 kt true, as the profile "MSFS"',
+    ],
+    fromSimBrief: null,
+    measured: [],
+    defaults: ["taxi fuel 1 gal, landing fuel 0 gal"],
+    simBrief: "no SimBrief user is set in the tray's Settings",
+  };
+
+  // The tanks of an aircraft that keeps the fuel it has, see loadedParts.
+  const OWN_FUEL = [
+    "FUEL TANK LEFT MAIN QUANTITY",
+    "FUEL TANK RIGHT MAIN QUANTITY",
+  ];
 
   window.screenshotStates = {
     // Before the flight: saved during it, away from its start, so not
@@ -594,7 +648,7 @@
         "PAYLOAD STATION WEIGHT:2": 72 * LBS_PER_KG,
         "PAYLOAD STATION WEIGHT:4": 15 * LBS_PER_KG,
       }),
-      ignoredKeys: ["K:NAV1_RADIO_SET_HZ"],
+      ignored: ["K:NAV1_RADIO_SET_HZ"],
       errors: [
         "[SkyDemonConnect] cockpit set-up: NAV1 117.20 SGB (SIEGBURG) not taken by this aircraft",
         "[SkyDemonConnect] Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L",
@@ -640,6 +694,106 @@
         sender.showCanLoad();
         sender.refreshPage();
         sender.aircraft.set(get("ownLoads")());
+      },
+    },
+    // Import latest SimBrief plan, which asks whether to replace the one
+    // the pilot changed.
+    "import-asks": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      async setup(app) {
+        const { sender } = app;
+        offered(app);
+        sender.importer.post = () =>
+          Promise.resolve({
+            text:
+              "SimBrief's plan EDKB-EDFE is already imported as SimBrief.flightplan," +
+              " and you changed it in SkyDemon since (e.g. fuel or payload)." +
+              " Replace it with SimBrief's plan?",
+            ask: "q",
+          });
+        await sender.importSimBrief();
+      },
+    },
+    // A file of four routes with long names, another than the one handed
+    // out picked, and an import from SimBrief that failed.
+    "file-routes": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup(app) {
+        const { sender } = app;
+        offered(app, LONG_ROUTE);
+        sender.pickFileRoute(3);
+        sender.importer.say(
+          "Couldn't reach SimBrief: check the internet connection, then try again.",
+          "warn",
+        );
+      },
+    },
+    // Load, of which an aircraft that keeps its own fuel took the payload
+    // alone, its mass above the maximum, then found as it taxies out.
+    "load-partly": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, {
+        "TOTAL WEIGHT": 1129 * LBS_PER_KG,
+      }),
+      ignored: OWN_FUEL,
+      errors: [
+        "[SkyDemonConnect] Fuel and payload of EDKB-EDFE only partly loaded",
+        "[SkyDemonConnect] Before takeoff: the aircraft holds 37.9 L of fuel, SkyDemon plans 140.0 L",
+      ],
+      async setup(app) {
+        const { sender, view, values } = app;
+        withRoute(app);
+        sender.showCanLoad();
+        await sender.loadNewest();
+        values["BRAKE PARKING POSITION"] = 0;
+        track(app, TAXI_OUT);
+        sender.checkTaxi();
+        sender.refreshPage();
+        view.pick("plan");
+      },
+    },
+    // At the start, a set-up of which the aircraft took little, without
+    // its fuel and payload, as the parking brake is off, of which it then
+    // takes the payload alone, and a switch SkyDemonConnect didn't turn.
+    "setup-not-taken": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, { "BRAKE PARKING POSITION": 0 }),
+      ignored: OWN_FUEL.concat([
+        "K:NAV1_RADIO_SET_HZ",
+        "K:COM_RADIO_SET_HZ",
+        "K:1:XPNDR_SET",
+        "K:HEADING_BUG_SET",
+      ]),
+      errors: [
+        "[SkyDemonConnect] cockpit set-up: Heading bug 125° not taken by this aircraft",
+        "[SkyDemonConnect] cockpit set-up: COM1 CTAF 122.605 not taken by this aircraft",
+        "[SkyDemonConnect] cockpit set-up: NAV1 117.20 SGB (SIEGBURG) not taken by this aircraft",
+        "[SkyDemonConnect] cockpit set-up: Transponder 7000 not taken by this aircraft",
+        "[SkyDemonConnect] Fuel and payload of EDKB-EDFE only partly loaded",
+      ],
+      async setup(app) {
+        const { sender } = app;
+        await sentAtStart(app);
+        sender.showCanLoad();
+        await sender.loadNewest();
+        sender.setupSwitch.status.set(
+          "Not changed (SkyDemonConnect didn't answer)",
+        );
+        sender.refreshPage();
+      },
+    },
+    // Create SkyDemon aircraft, with what it made.
+    created: {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender } = app;
+        await sentAtStart(app);
+        sender.creator.result.set(CREATED);
+        sender.creator.say("Created on the PC at 14:32Z", "ok");
+        sender.refreshPage();
       },
     },
     // SkyDemon routes off in SkyDemonConnect's tray: its answer says so.

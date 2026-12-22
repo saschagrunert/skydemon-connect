@@ -20,7 +20,8 @@ the sections after it.
   [its frequencies to tap](#tap-a-frequency),
   [the block times](#the-block-times) and
   [the flight summed up](#the-flight-summed-up)
-- [A window in the PC's browser](#a-window-in-the-pcs-browser)
+- [A window in the PC's browser](#a-window-in-the-pcs-browser), e.g. on a
+  second monitor
 - [When SkyDemonConnect doesn't answer](#when-skydemonconnect-doesnt-answer)
   and [news and warnings](#news-and-warnings)
 - [Import latest SimBrief plan](#import-latest-simbrief-plan)
@@ -34,7 +35,8 @@ the sections after it.
 The app has three pages, whose tabs are at the top: **Plan** before the
 flight, **Cockpit** at the route's start and **Flight** from off blocks
 on. It opens the one you need by itself, twice a flight at most; tap a
-tab for another one, which then stays until the next part of the flight.
+tab for another one, which then stays until the next part of the flight,
+also the next time off blocks.
 
 <p>
 <img src="images/efb/plan-936.png" width="420"
@@ -69,8 +71,8 @@ its end shows more below it when tapped.
 <p>
 <img src="images/efb/flight-1280.png" width="480"
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
-next point, what the aircraft does now and the FIS there, on the right
-the pilot log, the nearest METAR and the block times">
+next point, what the aircraft does now, the FIS there, the nearest METAR
+and the block times, on the right the pilot log">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
@@ -178,7 +180,8 @@ sets up the cockpit anew, see
   where and when you landed instead, with
   [the flight summed up](#the-flight-summed-up).
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
-  aircraft, the fuel on board and its flow, once an engine runs.
+  aircraft, the fuel on board and its flow, once an engine runs, and
+  whether MSFS's unlimited fuel is on.
 - **FIS here:** [whom to call where you are](#the-fis-where-you-are), with
   an openAIP key.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
@@ -212,8 +215,10 @@ as you pass it, with those after it, and closes at the next; after the
 landing all show. The log goes on leg by leg as you pass the points, also
 as the avionics' GPS sequences, and never goes back. Save the route again
 in flight, e.g. with another altitude, and the times of the points passed
-stay. After the landing the log stays too, until the next takeoff or route, or, at the
-route's own start, until you start the engine again.
+stay. Save the next route in flight, and the log stays with the one you fly
+until you land, or load or send the other. After the landing the log stays
+too, until the next takeoff or route, or, at the route's own start, until
+you start the engine again.
 
 ### Tap a frequency
 
@@ -229,10 +234,11 @@ turnaround's set-up or
 
 ### The nearest METAR
 
-Below the pilot log, from the engine start on, is the nearest METAR MSFS
-has within 30 NM, with how far its station is. Its wind is the station's,
-as an ATIS tells it; the page's **Wind** is MSFS's at the aircraft, which
-can differ.
+From the engine start on, the page shows the nearest METAR MSFS has within
+30 NM, with how far its station is: below the pilot log, in two columns
+below the FIS. As you come within 30 NM of the destination, the one nearest
+to that shows above it. Its wind is the station's, as an ATIS tells it; the
+page's **Wind** is MSFS's at the aircraft, which can differ.
 
 ### The FIS where you are
 
@@ -261,7 +267,8 @@ again, or take off again with it kept running:
 - **Flight time**, **Block time** once on blocks, and **Fuel used** once
   the engines stop, with what the route planned. The plan is in still
   air, as the pilot log is, so wind makes a difference. There is no fuel
-  used where you added fuel between engine start and stop. The fuel
+  used where you added fuel between engine start and stop, and neither
+  it nor a cruise measured with MSFS's unlimited fuel. The fuel
   planned has the taxi fuel in it, which the pilot log's total hasn't. It
   is of the route you took off with, also once you saved or picked the
   next one in flight; nothing planned shows where you also flew something
@@ -289,12 +296,15 @@ window of your browser, e.g. on a second monitor: you don't need to pop
 the tablet out of MSFS for it. A click there does what a tap on the
 tablet does.
 
-<img src="images/efb/window-1280.png" width="640"
-alt="The EFB app's page Flight in a window of the browser, 1280 px wide:
-at its top the button Dim, below it the page as on the tablet, with the
-next point NOVEM, the ground speed, wind, fuel and flow, and the pilot
-log, the frequencies of EDFE as buttons">
+<img src="images/efb/window-640.png" width="640"
+alt="The EFB app's page Flight in a window of the browser, 640 px wide:
+the page as on the tablet, but half as large, in two columns, with the next
+point NOVEM, the ground speed, wind, fuel and flow, and the pilot log, the
+frequencies of EDFE as buttons">
 
+- It is half as large as on the tablet, in two columns from 570 px of
+  width on. The browser's zoom, **Ctrl** and **+**, makes it larger, and
+  the browser remembers that.
 - Its tabs, the pilot log's points and what else unfolds are its own: the
   tablet may show another page meanwhile.
 - The EFB app in MSFS stays the one that works, and hands over what it
@@ -305,7 +315,6 @@ log, the frequencies of EDFE as buttons">
   way to MSFS…** meanwhile. It also says which click wasn't done, e.g. as
   the sim is paused or another route came just then: look at the page and
   click again.
-- **Dim** makes it darker for the night; the browser remembers that.
 - Chrome, Edge, Brave, Vivaldi and Opera, as your default browser, show
   it without tabs and address bar, and open it where you left it; others,
   e.g. Firefox, as any page. Its address, `http://localhost:49081/`, works
@@ -316,9 +325,11 @@ log, the frequencies of EDFE as buttons">
   while MSFS still loads; closed, it stays closed until the next time.
   In one of those five browsers it closes with MSFS too; a window you
   opened yourself stays.
-- A click in this window makes it the active one, and MSFS may pause its
-  frame generation, so that it looks less smooth, until you click into
-  MSFS again. That is up to MSFS and your graphics card.
+- A click in this window makes it the active one: until you click into
+  MSFS again, the keyboard goes to this window, not to the sim, e.g. a key
+  for the gear or the flaps, and MSFS may pause its frame generation, so
+  that it looks less smooth. That pause is up to MSFS and your graphics
+  card.
 
 [The exact rules](rules.md#the-efb-apps-page)
 
@@ -335,9 +346,12 @@ route, or another program answers in its place.
 alt="The EFB app with SkyDemon routes off: the status line SkyDemon
 routes are off: tick them in SkyDemonConnect's Settings, then restart it,
 the page Plan with EDKB (no route), where the aircraft stands, and the
-fuel and payload, The aircraft's own: fuel 10.0 gal and its mass">
+fuel and payload: Fuel on board 10.0 gal and Mass now 871 kg">
 
 With SkyDemon routes off in SkyDemonConnect's settings.
+
+**Import latest SimBrief plan** and **Create SkyDemon aircraft** need them
+on, and don't show then.
 
 ## News and warnings
 
@@ -390,7 +404,7 @@ alt="The EFB app's page Plan on the tablet, 936 px wide, at EDDK before
 the flight: the status line No route for this flight: your newest,
 EDKB-EDFE, starts 5.6 NM away; EDDK (no route), with the two routes of
 the newest file to pick, neither in use, and Send to avionics; and the fuel
-and payload, The aircraft's own: fuel 10.0 gal and its mass">
+and payload: Fuel on board 10.0 gal and Mass now 871 kg">
 
 At EDDK, 5.6 NM from the newest route's start.
 
@@ -401,9 +415,10 @@ The exact rules: [Which route counts](rules.md#which-route-counts).
 On the ground, **Load fuel and payload** puts the route's weight and
 balance into the aircraft, whatever the engines and the parking brake
 do. The [cockpit set-up](cockpit-setup.md#what-it-sets) does the
-same by itself at the route's start, with the engines off and the
-parking brake set, and, where the app set up the cockpit, again as you
-save the route with other fuel or payload before the flight.
+same by itself at the route's start, with the engines off and, but
+in a glider, the parking brake set, and, where the app set up the
+cockpit, again as you save the route with other fuel or payload before
+the flight.
 
 The button is on the page **Plan**, and on **Cockpit** too, with why,
 where the set-up didn't load them, and where they differ
@@ -424,11 +439,11 @@ The exact rules: [Fuel and payload](rules.md#fuel-and-payload).
 
 ## Before takeoff
 
-As you taxi out from the route's start, the app checks whether the
-aircraft holds SkyDemon's fuel and payload, also with the cockpit set-up
-off. Where they differ, a notification warns, and the status line says so
-in amber: tap it for **Load fuel and payload**. Load them, or change them
-in SkyDemon, and the line goes.
+As you taxi out from the route's start, or lift off to a hover, the app
+checks whether the aircraft holds SkyDemon's fuel and payload, also with
+the cockpit set-up off. Where they differ, a notification warns, and the
+status line says so in amber: tap it for **Load fuel and payload**. Load
+them, or change them in SkyDemon, and the line goes.
 
 <img src="images/efb/taxi-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide, taxiing out:

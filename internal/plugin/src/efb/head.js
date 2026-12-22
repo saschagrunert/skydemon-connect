@@ -44,5 +44,6 @@
   const efb = window.EFB_API;
   if (!sdk || !sdk.DisplayComponent || !efb || typeof efb.use !== "function") {
     console.error("[SkyDemonConnect] no EFB, app not loaded");
+    reportStart("efb", "no EFB, app not loaded");
     return;
   }

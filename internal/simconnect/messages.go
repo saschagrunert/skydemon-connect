@@ -1,12 +1,15 @@
 package simconnect
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"log"
 	"math"
 	"strconv"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // Message layout from SimConnect.h. The structures are packed.
@@ -22,6 +25,12 @@ const (
 
 	recvHeaderSize = 12 // SIMCONNECT_RECV: dwSize, dwVersion, dwID
 	recvIDOffset   = 8
+	// SIMCONNECT_RECV_OPEN: the header, szApplicationName, 256 bytes, then
+	// DWORDs, dwApplicationVersionMajor and Minor and
+	// dwApplicationBuildMajor and Minor first.
+	openNameSize      = 256
+	openVersionOffset = recvHeaderSize + openNameSize
+	openMinSize       = openVersionOffset + 16
 	// SIMCONNECT_RECV_EXCEPTION: the header, dwException, dwSendID, dwIndex.
 	exceptionMinSize  = 16
 	sendIDOffset      = 16
@@ -50,6 +59,33 @@ const (
 // session counts as live without it. MSFS may send it only after OPEN,
 // and until then the position could be a menu's or the last flight's.
 const simGrace = 500 * time.Millisecond
+
+// openedBy is the sim an OPEN message, buf, tells of, for the log, e.g. `
+// to "SunRise" 12.1, build 282174.999`, as SimConnect names MSFS 2024: an
+// update of MSFS, which may change what the avionics and the EFB have for
+// the route plugin and the EFB app, shows by it. It is "" for a message
+// too short for it.
+func openedBy(buf []byte) string {
+	if len(buf) < openMinSize {
+		return ""
+	}
+
+	name, _, _ := bytes.Cut(buf[recvHeaderSize:openVersionOffset], []byte{0})
+	version := buf[openVersionOffset:]
+	next := func() uint32 {
+		n := binary.LittleEndian.Uint32(version)
+		version = version[4:]
+
+		return n
+	}
+
+	return fmt.Sprintf(" to %q %d.%d, build %d.%d", prose.OneLine(string(name), maxOpenName),
+		next(), next(), next(), next())
+}
+
+// maxOpenName bounds the sim's name as logged, see openedBy: another
+// program may stand in for the sim.
+const maxOpenName = 60
 
 // exceptionKey identifies an exception: the code, and the call the sim
 // rejected, as sends names it, else the argument. Not the send ID: that
@@ -198,7 +234,7 @@ func (d *dispatcher) handle(buf []byte) bool {
 	case recvOpen:
 		d.connected = true
 
-		d.log.Printf("simconnect: connected")
+		d.log.Printf("simconnect: connected%s", openedBy(buf))
 		d.h.Connected(true)
 
 		switch {

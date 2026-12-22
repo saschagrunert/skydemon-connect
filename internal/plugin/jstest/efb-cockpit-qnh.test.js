@@ -784,6 +784,166 @@ test("cockpit set-up: the QNH on the other altimeters too, where KOHLSMAN_SET se
   assert.deepEqual(alone.calls, []);
 });
 
+// The COWS DA40's standby altimeter, in inHg.
+const STANDBY = "L:KOHLSMAN SETTING HG:2";
+
+test("cockpit set-up: the QNH on the COWS DA40's standby altimeter too, in inHg", async () => {
+  // What the standby one, of o.values, has after the set-up at code, of
+  // a sea-level pressure of hpa, and what was logged as an error.
+  const standby = async (code, hpa, o) => {
+    let t;
+    const { line } = await qnhAt(code, hpa, {
+      ...o,
+      before: (u) => {
+        t = u;
+      },
+    });
+    return { got: t.values[STANDBY], line, errors: t.logged.error };
+  };
+  const at = (inHg) => ({ values: { [STANDBY]: inHg } });
+  // To its knob's step, whatever it held, as the first.
+  for (const held of [28, 29.5, 29.92, 31.5]) {
+    const hpa = await standby("EDMK", 1018.6, at(held));
+    assert.equal(hpa.got, 30.06);
+    assert.equal(
+      hpa.line,
+      "Altimeter set to QNH 1018 hPa: the sim's sea-level pressure",
+    );
+    assert.deepEqual(hpa.errors, []);
+    assert.equal((await standby("KAAA", 1013.25, at(held))).got, 29.92);
+  }
+  // At 0 yet, as its knob wasn't turned: by the aircraft's TITLE.
+  for (const TITLE of ["COWS DA40 NG", "Diamond DA-40 XLS"]) {
+    const zero = await standby("EDMK", 1018.6, { values: { TITLE } });
+    assert.equal(zero.got, 30.06);
+  }
+  // Another aircraft's untouched.
+  const other = { TITLE: "Cessna Skyhawk G1000", "KOHLSMAN SETTING MB:2": 1 };
+  assert.equal(
+    (await standby("EDMK", 1018.6, { values: other })).got,
+    undefined,
+  );
+  assert.equal((await standby("EDMK", 1018.6, at(2992))).got, 2992);
+  // As far as it can show, else left as it is.
+  for (const [hpa, got] of [
+    [28 * 33.8639, 28],
+    [31.5 * 33.8639, 31.5],
+    [27.99 * 33.8639, 29.5],
+    [31.51 * 33.8639, 29.5],
+  ]) {
+    assert.equal((await standby("KAAA", hpa, at(29.5))).got, got);
+  }
+  // Not where the first didn't take the QNH, or only the sim's pressure,
+  // nor where it is on STD, also of a QNH that reads as that.
+  for (const ignores of [
+    ["K:BAROMETRIC", "K:KOHLSMAN_SET"],
+    ["K:KOHLSMAN_SET"],
+  ]) {
+    const not = await standby("EDMK", 1018.6, { ...at(29.5), ignores });
+    assert.equal(not.got, 29.5);
+  }
+  for (const hpa of [1028.6, 1013.25]) {
+    const std = await standby("KAAA", hpa, {
+      ignores: ["K:BAROMETRIC"],
+      values: {
+        [STANDBY]: 29.5,
+        "L:XMLVAR_Baro1_ForcedToSTD": 1,
+        "KOHLSMAN SETTING MB:1": 1013.25,
+      },
+    });
+    assert.equal(std.got, 29.5);
+  }
+  // Not taken: only logged.
+  const refused = await standby("EDMK", 1018.6, {
+    ...at(29.5),
+    box: { refused: [STANDBY] },
+  });
+  assert.equal(refused.got, 29.5);
+  assert.match(refused.line, /^Altimeter set to QNH 1018 hPa: [^(]*$/);
+  assert.ok(
+    refused.errors.includes(
+      "[SkyDemonConnect] cockpit set-up: standby altimeter not set to 30.06 inHg: at 29.5",
+    ),
+  );
+  // Nor where the COWS DA40 doesn't show it, as a write that went to the
+  // sim's altimeter 2 reads back from there; in another DA40, where only
+  // an earlier aircraft kept what it shows, nothing is told.
+  const SHOWN = "L:STATE_BARO2";
+  const shows = async (TITLE, shown) =>
+    (
+      await standby("EDMK", 1018.6, {
+        values: { [STANDBY]: 29.5, TITLE, [SHOWN]: shown },
+        box: { timers: [15000, 1000, 2000, 500] },
+      })
+    ).errors;
+  assert.deepEqual(plain(await shows("DA40-XLS Ribbon 2", 29.5)), [
+    "[SkyDemonConnect] cockpit set-up: standby altimeter not set to 30.06 inHg: at 29.5 as the aircraft shows it",
+  ]);
+  assert.deepEqual(plain(await shows("DA40-NG White", 30.06)), []);
+  assert.deepEqual(plain(await shows("DA40-NG Asobo", 29.5)), []);
+  // It may show it only a moment later.
+  let slow;
+  const looks = [29.5, 30.06];
+  await qnhAt("EDMK", 1018.6, {
+    values: { [STANDBY]: 29.5, TITLE: "DA40-NG White" },
+    box: { timers: [15000, 1000, 2000, 500] },
+    before: (t) => {
+      slow = t;
+      Object.defineProperty(t.values, SHOWN, { get: () => looks.shift() });
+    },
+  });
+  assert.deepEqual(looks, []);
+  assert.deepEqual(plain(slow.logged.error), []);
+});
+
+test("cockpit set-up: the COWS DA40's standby altimeter not set once the set-up ended, set again and kept with the first", async () => {
+  const values = { "SEA LEVEL PRESSURE": 1018.6, [STANDBY]: 29.5 };
+  // Started over while it waits for the first to have the QNH.
+  const waits = Object.assign(qnhBox("EDMK"), {
+    timers: [15000, 1000, 2000],
+    caught: {},
+  });
+  const over = cockpitSender(waits, values);
+  await poll(over.s);
+  assert.equal(over.values["KOHLSMAN SETTING MB:1"], 1018);
+  assert.equal(typeof waits.caught[500], "function");
+  over.s.setup.startOver();
+  waits.caught[500]();
+  await settle();
+  assert.equal(over.values[STANDBY], 29.5);
+
+  // The first put back by the aircraft, and the standby one with it.
+  const back = Object.assign(qnhBox("EDMK"), {
+    timers: [15000, 1000, 2000, 500],
+    caught: {},
+  });
+  const t = cockpitSender(back, values);
+  await poll(t.s);
+  assert.equal(t.values[STANDBY], 30.06);
+  t.values["KOHLSMAN SETTING MB:1"] = 1013.25;
+  t.values[STANDBY] = 29.92;
+  back.caught[10000]();
+  await settle();
+  assert.equal(t.values["KOHLSMAN SETTING MB:1"], 1018);
+  assert.equal(t.values[STANDBY], 30.06);
+
+  // Set without a route, then both by the pilot: kept as the route comes.
+  const box = Object.assign(qnhBox("EDMK", {}, FAR_OLD_ROUTE), {
+    timers: [15000, 1000, 2000, 500],
+    caught: {},
+  });
+  const u = cockpitSender(box, values);
+  await poll(u.s);
+  assert.equal(u.values[STANDBY], 30.06);
+  await readAgain(box);
+  u.values["KOHLSMAN SETTING MB:1"] = 1020;
+  u.values[STANDBY] = 30.12;
+  box.route = NAV_ROUTE;
+  await poll(u.s);
+  assert.equal(u.values["KOHLSMAN SETTING MB:1"], 1020);
+  assert.equal(u.values[STANDBY], 30.12);
+});
+
 test("cockpit set-up: the QNH kept, put back and set again, said in the unit it is told in", async () => {
   // At a field of inHg, after the set-up without a route: the pilot's
   // own since stays, as the route's set-up says.

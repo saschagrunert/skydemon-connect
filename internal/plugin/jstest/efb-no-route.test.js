@@ -10,7 +10,6 @@ const {
   plain,
   quietConsole,
   simVar,
-  sdcFlat,
   cockpitKeys,
   settle,
 } = require("./load.js");
@@ -806,7 +805,10 @@ test("Sender: in a turnaround where the newest route doesn't start, the airport 
     t.s.setupLines.get()[0],
     "For EDBB, without a route: after the landing, parked with the engine stopped",
   );
-  assert.equal(t.s.status.get(), noRoute(39));
+  assert.equal(
+    t.s.status.get(),
+    "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
+  );
   // The route flown, its pilot log and fuel and payload, still shown
   // until the next takeoff.
   assert.equal(t.s.noRoute.get(), "");
@@ -1243,12 +1245,14 @@ test("view: a flight without a route: the plan and the pilot log named by its ai
   assert.equal(r.aboutFold.instance.style.display, "none");
   assert.equal(r.fuelFold.instance.style.display, "none");
   assert.equal(
-    sdcFlat(r.fuelHead.instance.innerHTML),
-    "The aircraft's own: fuel 40.0" +
+    r.fuelHead.instance.innerHTML.replace(/<\/?div[^>]*>/g, "|"),
+    "|||Fuel on board||40.0" +
       N +
-      'gal · <span class="sdc-low">1,300 / 1,200' +
+      'gal||||Mass now||<span class="sdc-low">1,300' +
       N +
-      "kg</span>",
+      "kg</span>||of 1,200" +
+      N +
+      "kg|||",
   );
   // A route that counts: its own again.
   sender.elsewhere = null;
@@ -1492,10 +1496,21 @@ test("Sender: a route counted with a tap stays counted as another route comes an
   assert.equal(t.s.counts(t.s.route), true);
   box.route = Object.assign({}, ROUTE, { id: "b" });
   await poll(t.s);
+  t.s.sendNewest();
+  await settle();
+  await poll(t.s);
+  assert.equal(box.sent.length, 2);
   box.route = OLD_ROUTE;
   await poll(t.s);
   assert.equal(t.s.counts(t.s.route), true);
   assert.equal(t.s.noRoute.get(), "");
+  // Moved with b, the route tapped last, as the newest.
+  box.route = Object.assign({}, ROUTE, { id: "b" });
+  await poll(t.s);
+  assert.equal(t.s.counts(t.s.route), true);
+  t.values["PLANE LONGITUDE"] = 5;
+  await poll(t.s);
+  assert.equal(t.s.counts(t.s.route), false);
 });
 
 test("Sender: moved while the set-up without a route waits, the airport where the aircraft stands now sets up, not the one left", async () => {
@@ -1592,7 +1607,7 @@ test("Sender: after a landing, a move on the ground is a start: the route from w
   await efbTurnAround(t);
   await poll(t.s);
   // EDBB, where the route flown doesn't start, alone.
-  assert.match(t.s.status.get(), /^No route for this flight: /);
+  assert.match(t.s.status.get(), /^EDAA-EDBB flown\. /);
   assert.match(t.s.setupLines.get()[0], /^For EDBB, without a route: /);
   // Back to EDAA, e.g. with MSFS's airport selection.
   const logged = t.logged.log.length;
@@ -1631,7 +1646,7 @@ test("Sender: flown back to the start of a route sent, landed and turned around 
   await efbLandedAtEnd(t);
   await efbTurnAround(t);
   await poll(t.s);
-  assert.match(t.s.status.get(), /^No route for this flight: /);
+  assert.match(t.s.status.get(), /^EDAA-EDBB flown\. /);
   await efbFlyAlong(t, [7.8, 7.5, 7.2]);
   Object.assign(t.values, {
     "SIM ON GROUND": 1,

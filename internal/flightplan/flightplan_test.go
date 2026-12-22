@@ -387,6 +387,55 @@ func TestParseAircraftRenamedTank(t *testing.T) {
 	}
 }
 
+// A loading point the aircraft has for payload is none for fuel, whatever
+// its name: also of an aircraft without a tank, e.g. a glider.
+func TestParsePayloadNamedTank(t *testing.T) {
+	t.Parallel()
+
+	read := func(name string) string {
+		b, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		renamed := strings.ReplaceAll(string(b), `Name="Baggage"`, `Name="TKS Tank"`)
+		if renamed == string(b) {
+			t.Fatal("no baggage in " + name)
+		}
+
+		return renamed
+	}
+
+	const file = "Diamond DA40D (D-EXXX).aircraft"
+
+	r, err := parsePlanWith(strings.NewReader(read("Bonn-Hangelar round.flightplan")),
+		fstest.MapFS{file: {Data: []byte(read(file))}})
+	if err != nil || r.AircraftFile == "" {
+		t.Fatal(r.AircraftFile, err)
+	}
+
+	fuel := map[string]bool{}
+	for _, l := range r.Loads {
+		fuel[l.Name] = l.Fuel
+	}
+
+	if tks, ok := fuel["TKS Tank"]; !ok || tks || !fuel["Main Fuel Tank"] {
+		t.Errorf("loads %+v", r.Loads)
+	}
+
+	r, err = parsePlanWith(strings.NewReader(`<DivelementsFlightPlanner>`+
+		`<Aircraft Name="Glider" Registration="D-0000"><LoadingPoints>`+
+		`<LoadingPoint Name="Pilot" /><LoadingPoint Name="Water ballast tank" />`+
+		`</LoadingPoints></Aircraft><PrimaryRoute Start="N450000.00 E0110000.00">`+
+		`<RhumbLineRoute To="N460000.00 E0110000.00" /><WeightBalance>`+
+		`<LoadingPoint Name="Pilot" Weight="80.00" />`+
+		`<LoadingPoint Name="Water ballast tank" Weight="100.00" />`+
+		`</WeightBalance></PrimaryRoute></DivelementsFlightPlanner>`), nil)
+	if err != nil || len(r.Loads) != 2 || r.Loads[0].Fuel || r.Loads[1].Fuel {
+		t.Errorf("no tank: %+v, %v", r.Loads, err)
+	}
+}
+
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
 
 func TestParse(t *testing.T) {

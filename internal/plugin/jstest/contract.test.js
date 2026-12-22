@@ -472,38 +472,41 @@ test("the EFB's pilot log has the cruise of VATSIM's form", () => {
 });
 
 /**
- * The JSON names of route.Route's fields whose comment says the route
- * server sets them with each answer, as in internal/route/route.go.
+ * The JSON names of route.Told's fields, and of route.Route's whose
+ * comment says the route server sets them with each answer, as in
+ * internal/route/route.go.
  */
 function perAnswerFields() {
   const src = fs.readFileSync(
     path.join(__dirname, "..", "..", "route", "route.go"),
     "utf8",
   );
-  const start = src.indexOf("\ntype Route struct {\n");
-  assert.ok(start >= 0, "no route.Route in route.go");
-  const body = src.slice(start, src.indexOf("\n}\n", start));
   const fields = [];
-  let comment = "";
-  let commenting = false;
-  for (const raw of body.split("\n").slice(2)) {
-    const line = raw.trim();
-    if (line.startsWith("//")) {
-      if (!commenting) {
-        comment = "";
+  for (const name of ["Told", "Route"]) {
+    const start = src.indexOf("\ntype " + name + " struct {\n");
+    assert.ok(start >= 0, "no route." + name + " in route.go");
+    const body = src.slice(start, src.indexOf("\n}\n", start));
+    let comment = "";
+    let commenting = false;
+    for (const raw of body.split("\n").slice(2)) {
+      const line = raw.trim();
+      if (line.startsWith("//")) {
+        if (!commenting) {
+          comment = "";
+        }
+        commenting = true;
+        comment += " " + line.slice(2).trim();
+        continue;
       }
-      commenting = true;
-      comment += " " + line.slice(2).trim();
-      continue;
-    }
-    commenting = false;
-    if (line === "") {
-      comment = "";
-      continue;
-    }
-    const tag = /`json:"([^",]+)/.exec(line);
-    if (tag && /\bwith each answer\b/.test(comment)) {
-      fields.push(tag[1]);
+      commenting = false;
+      if (line === "") {
+        comment = "";
+        continue;
+      }
+      const tag = /`json:"([^",]+)/.exec(line);
+      if (tag && (name === "Told" || /\bwith each answer\b/.test(comment))) {
+        fields.push(tag[1]);
+      }
     }
   }
   return fields;

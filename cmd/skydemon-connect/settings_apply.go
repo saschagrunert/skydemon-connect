@@ -25,6 +25,8 @@ type applied struct {
 	log               *log.Logger
 	now, later, boxes []string
 	msfs              tray.Told
+	// failed: a change wasn't made, or not whole; else boxes only warns.
+	failed bool
 	// restart: a restart of the app applies a change of later.
 	restart bool
 }
@@ -46,6 +48,7 @@ func (a *applied) fail(err error) {
 		a.log.Printf("settings: %s", prose.OneLineAll(err.Error()))
 	}
 
+	a.failed = true
 	a.boxes = append(a.boxes, prose.Sentence(err))
 }
 
@@ -115,6 +118,7 @@ func (w *settingsWindow) applyMSFS(on bool, done *applied) {
 	switch {
 	case told.Text == "":
 	case told.Title == "":
+		done.failed = done.failed || !told.Warns
 		done.boxes = append(done.boxes, told.Text)
 	default:
 		done.msfs = told
@@ -368,9 +372,10 @@ func (s *liveSettings) applySimBrief(user string, done *applied) {
 }
 
 // told is what to tell of a: what changed, in a balloon, and then what
-// Start with MSFS told; in a box after the errors and warnings, or, as
-// information, when too long for a balloon; nothing without either.
-// Start with MSFS changed alone tells as it always did.
+// Start with MSFS told; in a box after the errors and warnings, a
+// warning's without an error, or, as information, when too long for a
+// balloon; nothing without either. Start with MSFS changed alone tells as
+// it always did.
 func (a *applied) told() tray.Told {
 	var parts []string
 
@@ -395,7 +400,7 @@ func (a *applied) told() tray.Told {
 	switch {
 	case len(a.boxes) > 0:
 		return tray.Told{Title: "", Text: strings.TrimSpace(text + "\n\n" +
-			strings.Join(a.boxes, "\n\n")), Info: false}
+			strings.Join(a.boxes, "\n\n")), Warns: !a.failed}
 	case len(text) >= balloon.MaxText:
 		return tray.Told{Title: "", Text: text, Info: true}
 	}

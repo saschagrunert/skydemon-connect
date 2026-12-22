@@ -15,46 +15,13 @@ body {
   margin: 0;
 }
 
-/* At night: less light, of all of the page. */
-html.dim {
-  background: #0b0d10;
-}
-
-html.dim body {
-  filter: brightness(0.45);
-}
-
-header {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 8px 24px;
-  color: #a0a8b8;
-  font-size: 16px;
-}
-
-button {
-  padding: 4px 14px;
-  border: 1px solid #5b6474;
-  border-radius: 8px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-button[aria-pressed="true"] {
-  border-color: #3aa0e0;
-  color: white;
-}
-
 /* Why there is no page, or that it is an old one. */
 #news {
-  margin: 8px 24px;
-  padding: 16px 20px;
-  border-radius: 12px;
+  margin: 12px 12px 4px;
+  padding: 8px 12px;
+  border-radius: 6px;
   background: #4a3c1c;
-  font-size: 20px;
+  font-size: 12px;
   line-height: 1.4;
 }
 
@@ -66,11 +33,11 @@ button[aria-pressed="true"] {
    page, which gets lower for it, so that nothing moves under the mouse. Never
    over it: it would hide a button, and a click on it might tap that. */
 #tap {
-  margin: 8px 24px 16px;
-  padding: 12px 20px;
-  border-radius: 12px;
+  margin: 4px 12px 8px;
+  padding: 6px 12px;
+  border-radius: 6px;
   background: #1f4159;
-  font-size: 18px;
+  font-size: 12px;
   line-height: 1.4;
   white-space: pre-line;
 }
@@ -92,13 +59,14 @@ button[aria-pressed="true"] {
   opacity: 0.35;
 }
 
-/* No bar and no buttons of the EFB's lie over the page here. */
+/* No bar and no buttons of the EFB's lie over the page here: its first part,
+   which has a margin of 6 px, is as far from the top as from the sides. */
 #page .skydemon-connect {
-  padding-top: 0;
+  padding-top: 6px;
 }
 
 #page .sdc-end {
-  height: 24px;
+  height: 12px;
 }
 
 /* What a click does something on, and one still on its way. */
@@ -122,38 +90,4 @@ button[aria-pressed="true"] {
 
 #page .sdc-main:not(:has(#efb-cockpitTab.sdc-on)) .sdc-status {
   cursor: pointer;
-}
-
-/* A window may be narrower than the EFB ever is: the values, two beside
-   each other, stay on their lines, the leg's altitude goes below the next
-   point, the button beside a card's head wraps its text, and the pilot
-   log and the table of the tanks and seats are smaller. */
-@media (max-width: 460px) {
-  #page .sdc-three .sdc-figure {
-    width: 50%;
-  }
-
-  #page .sdc-next {
-    flex-wrap: wrap;
-  }
-
-  #page .sdc-next > :first-child {
-    flex: 1 1 100%;
-  }
-
-  #page .sdc-next .sdc-huge {
-    margin-left: 0;
-  }
-
-  #page .sdc-split > .sdc-aside {
-    flex-shrink: 1;
-  }
-
-  #page .sdc-legs {
-    font-size: 0.54em;
-  }
-
-  #page .sdc-loads {
-    font-size: 0.68em;
-  }
 }

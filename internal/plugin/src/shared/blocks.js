@@ -41,20 +41,22 @@
    * off, landed, stood on blocks and stopped its engines; an engine start
    * after an engine stop or on blocks starts them anew, for the next
    * flight, as does a takeoff after a long stand on blocks with the
-   * engines running, see TURNAROUND_S, and restarted is told so, held for
-   * the latter. And, from each landing on until the aircraft flies again,
-   * whether it has stood on blocks with every engine stopped since, a
-   * turnaround, see ground, and where it took off, see takeoffs: not
-   * started anew with the times, see forgetLegs. As the pilot sets the
-   * sim's time of day, the times noted move with it, see followClock. The
-   * EFB app's pilot log looks every second, see Tracker. A route plugin
-   * looks as often, by a timer of its own, see its watchBlocks. read is
-   * SimVar.GetSimVarValue, or one for tests.
+   * engines running, see TURNAROUND_S, and one after a turnaround without
+   * an engine start seen, e.g. in a glider, and restarted is told so, held
+   * for the former, turned for the latter. Moved by slew off the ground,
+   * the aircraft doesn't fly, see slewing. And, from each landing on until
+   * the aircraft flies again, whether it has stood on blocks with every
+   * engine stopped since, a turnaround, see ground, and where it took off,
+   * see takeoffs: not started anew with the times, see forgetLegs. As the
+   * pilot sets the sim's time of day, the times noted move with it, see
+   * followClock. The EFB app's pilot log looks every second, see Tracker. A
+   * route plugin looks as often, by a timer of its own, see its watchBlocks.
+   * read is SimVar.GetSimVarValue, or one for tests.
    */
   class Blocks {
     /**
      * @param {(name: string, unit: string) => any} read
-     * @param {(held: boolean) => void} [restarted]
+     * @param {(held: boolean, turned?: boolean) => void} [restarted]
      */
     constructor(read, restarted) {
       this.read = read;
@@ -67,6 +69,9 @@
       // prev is the last look's { running, onGround }, null before one.
       /** @type {{ running: boolean, onGround: boolean } | null} */
       this.prev = null;
+      // slewed: the aircraft was moved by slew, from the ground, as of the
+      // last look: see blockTimes.
+      this.slewed = false;
       // runwayStart: the flight started on a runway with its engines
       // running, as MSFS starts one ready for takeoff, told on its first
       // look on the ground, also after settling onto it; null until then.
@@ -147,18 +152,25 @@
 
     /**
      * Whether an engine runs, of the aircraft's, at least the first, and
-     * their fuel flow together, in gallons an hour: { running, flow }.
+     * their fuel flow together, in gallons an hour: { running, flow,
+     * sims }. sims is the flow as the sim has it: where that is 0 of one
+     * that runs, as seen in the COWS DA40, flow is what that aircraft shows
+     * itself, see COWS_FLOW.
      */
     engines() {
       const read = this.read;
       const n = Math.max(1, simCount("NUMBER OF ENGINES", MAX_ENGINES, read));
       let running = false;
-      let flow = 0;
+      let sims = 0;
       for (let i = 1; i <= n; i++) {
-        running = running || read("ENG COMBUSTION:" + i, "bool") !== 0;
-        flow += read("ENG FUEL FLOW GPH:" + i, "gallons per hour");
+        running = running || engineRuns(i, read);
+        sims += read("ENG FUEL FLOW GPH:" + i, "gallons per hour");
       }
-      return { running, flow };
+      const own = running && !(sims > 0) && !!cowsDa40(read);
+      const flow = own
+        ? Math.max(0, Number(read(COWS_FLOW, "number")) || 0)
+        : sims;
+      return { running, flow, sims };
     }
 
     /**
@@ -270,6 +282,14 @@
      */
     blockTimes(zulu, gs, agl, onGround, running) {
       const prev = this.prev;
+      // By slew from the ground, e.g. to another stand: no flight, however
+      // high, nor is the end of it a landing.
+      const slews = slewing(this.read);
+      if (this.slewed || (slews && !!prev && prev.onGround)) {
+        this.slewed = slews;
+        this.lastLook = null;
+        return false;
+      }
       const flies = this.flies(gs, agl, onGround);
 
       if (prev && !prev.running && running) {
@@ -319,6 +339,15 @@
       if (onGround) {
         this.airborneSince = null;
       } else if (flies) {
+        if (this.ground && this.ground.turned && t.landing !== null) {
+          // The next flight after a turnaround, no engine seen to start
+          // since: its own times, and its own pilot log.
+          this.restart();
+          this.airborneSince = since;
+          this.lifted = true;
+          this.restarted(false, true);
+          t = this.times;
+        }
         this.flown = true;
         // Flies again: the stand after the landing, if any, is over.
         this.ground = null;

@@ -1482,6 +1482,26 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
   }
 });
 
+test("MSFS's unlimited fuel is told below the fuel on board, once", () => {
+  const { liveFigures } = app();
+  const note = (unlimited, unit) =>
+    liveFigures(
+      { gs: 100, fob: 20, flow: 8, unlimited, lbsPerGallon: 6, wind: null },
+      unit,
+    ).map((f) => (f.note || "").replace(/<[^>]*>/g, ""));
+  assert.deepEqual(plain(note(false, "L")), ["", "20.0 gal", "8.0 gal/h"]);
+  assert.deepEqual(plain(note(true, "L")), [
+    "",
+    "20.0 gal · MSFS: unlimited fuel is on",
+    "8.0 gal/h",
+  ]);
+  assert.deepEqual(plain(note(true, "USG")), [
+    "",
+    "MSFS: unlimited fuel is on",
+    "",
+  ]);
+});
+
 test("fuel and payload of 1,000 or more shown with the thousands apart, as each amount is", () => {
   // An airliner's route in kg: 12,500 kg, 2,400 kg/h, 1,250 kg of cargo
   // and 1,000.5 kg of passengers; the sim's tanks of 3,000 gal.
@@ -1569,11 +1589,15 @@ test("fuel and payload of 1,000 or more shown with the thousands apart, as each 
   assert.deepEqual(plain(aircraftCheck(route)), [
     "SkyDemon's fuel capacity 20,000.0 kg, the sim's 9,085.0 kg (3,000.0 gal)",
   ]);
-  assert.ok(
-    ownLoadsHtml({ gallons: 1250, mass: null }).includes(
-      "The aircraft's own: fuel 1,250.0 gal</span>",
-    ),
+  assert.equal(
+    ownLoadsHtml({ gallons: 1250, mass: { kg: 2100, maxKg: 0 } }),
+    '<div class="sdc-figures">' +
+      '<div class="sdc-figure"><div class="sdc-label">Fuel on board</div>' +
+      '<div class="sdc-value">1,250.0 gal</div></div>' +
+      '<div class="sdc-figure"><div class="sdc-label">Mass now</div>' +
+      '<div class="sdc-value">2,100 kg</div></div></div>',
   );
+  assert.equal(ownLoadsHtml({ gallons: NaN, mass: null }), "");
 });
 
 // Each tank's fuel, what its tanks don't hold, the check before takeoff
@@ -2222,11 +2246,13 @@ test("Sender: Load loads at once, also while a send is not done, once a tap", as
   assert.equal(s.canLoad.get(), true);
   const loading = s.loadNewest();
   assert.equal(s.loadStatus.get(), "Loading…");
+  assert.equal(s.loadMark.get(), "busy");
   // Tapped again meanwhile: nothing more.
   assert.equal(s.loadNewest(), loading);
   await loading;
   assert.ok(Math.abs(values["FUEL TANK LEFT MAIN QUANTITY"] - 10) < 1e-3);
   assert.match(s.loadStatus.get(), /^Loaded at 01:00Z/);
+  assert.equal(s.loadMark.get(), "ok");
   assert.notEqual(s.loadNewest(), loading);
 });
 
@@ -2246,6 +2272,9 @@ test("Sender: a SimVar refused or not answered, the rest is loaded and read back
     s.loadStatus.get(),
     /the aircraft holds 37\.9 L .* of fuel, not the 75\.7 L .* set.*payload not taken by Pilot/,
   );
+  // It starts with "Loaded at" too: its dot tells.
+  assert.match(s.loadStatus.get(), /^Loaded at /);
+  assert.equal(s.loadMark.get(), "warn");
   assert.equal(
     notes.at(-1),
     "Fuel and payload of EDAA-EDBB only partly loaded",
@@ -3132,6 +3161,7 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
     s.loadStatus.get(),
     /^Fuel and payload loaded again at 01:00Z, changed in SkyDemon: fuel 151\.4 L/,
   );
+  assert.equal(s.loadMark.get(), "ok");
   assert.equal(s.page.get().load, null);
   assert.match(logged.log.join("\n"), /loaded again at 01:00Z/);
   assert.match(
@@ -3155,6 +3185,7 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
     s.loadStatus.get(),
     /^Fuel and payload only partly loaded again at 01:00Z, changed in SkyDemon: /,
   );
+  assert.equal(s.loadMark.get(), "warn");
   assert.match(
     notes.at(-1),
     /^Fuel and payload of .* only partly loaded again, changed in SkyDemon$/,
@@ -3290,6 +3321,7 @@ test("Sender: a load again that fails after a tap on Load says so, not that it l
     s.loadStatus.get(),
     "Fuel and payload not loaded again (an error of this app)",
   );
+  assert.equal(s.loadMark.get(), "warn");
   assert.equal(s.loader.loading, null);
   assert.deepEqual(
     logged.error.filter((l) => /not loaded again|reading 'fuel'/.test(l)),
@@ -3413,6 +3445,8 @@ test("Sender: the fuel and payload the set-up couldn't load, loaded as the route
   assert.notEqual(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
   values["BRAKE PARKING POSITION"] = 1;
   box.route = FULL_ROUTE;
+  // Those of the route set up first, as the brake is set.
+  await poll(s);
   await poll(s);
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 20);
 
@@ -3429,6 +3463,22 @@ test("Sender: the fuel and payload the set-up couldn't load, loaded as the route
     t.s.page.get().load,
     "SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 94.6 L, was 0.0 L)",
   );
+});
+
+test("Sender: the set-up loads the payload of a glider, which has no engine, with its parking brake off, as it may have none", async () => {
+  const pilot = [{ name: "Pilot", fuel: false, amount: 90 }];
+  const glider = Object.assign({}, NAV_ROUTE, { loads: pilot });
+  const loaded = async (engines) => {
+    const { s, values } = cockpitSender(
+      { route: glider },
+      { "NUMBER OF ENGINES": engines, "BRAKE PARKING POSITION": 0 },
+    );
+    await poll(s);
+    assert.equal(s.setup.over, true);
+    return values["PAYLOAD STATION WEIGHT:1"];
+  };
+  assert.equal(Math.round(await loaded(0)), 198);
+  assert.notEqual(Math.round(await loaded(1)), 198);
 });
 
 test("Sender: the fuel and payload loaded again compare with the record the set-up took, less the fuel the engines burnt since", async () => {

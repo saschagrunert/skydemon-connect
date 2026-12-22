@@ -3,14 +3,16 @@
 // avionics tapped, the sim's clock set, SkyDemonConnect quit and started
 // again, touch and goes, turnarounds with the engine stopped or running,
 // the aircraft moved and the flight restarted by MSFS, in an order drawn
-// by a seed: with a G1000 and without a route plugin. They ask what holds
-// in every flight, see monitor.js, and that a pilot who parked where the
-// newest route starts has it, see offered.
+// by a seed: with a G1000, with a G3000, whose pilot may also switch the
+// avionics off before the engine at the stand or after it, and without a
+// route plugin. They ask what holds in every flight, see monitor.js, and
+// that a pilot who parked where the newest route starts has it, see
+// offered.
 //
 // Every run flies the flights of SEEDS, see there for why those. By hand,
 // SIMTEST_WALKS and SIMTEST_SEED fly others, as in walks.test.js: a
 // flight that fails says its seed and its steps. Three hundred of each
-// kind take about three minutes, so fly them with this file alone:
+// kind take several minutes, so fly them with this file alone:
 //
 //   SIMTEST_WALKS=300 node --test internal/plugin/simtest/flights.test.js
 //
@@ -30,31 +32,35 @@ const { seeded, along, distanceNm } = require("./sim.js");
 // What the flights of every run reach, see SEEDS, in each kind of
 // aircraft, or in the one that has it.
 const SIDES = {
-  "a route saved before the flight": ["G1000", null],
-  "a route saved at the stand": ["G1000", null],
-  "a route saved in the air": ["G1000", null],
-  "LOAD answered": ["G1000"],
-  "KEEP answered": ["G1000"],
-  "CLR answered": ["G1000"],
+  "a route saved before the flight": ["G1000", "G3000", null],
+  "a route saved at the stand": ["G1000", "G3000", null],
+  "a route saved in the air": ["G1000", "G3000", null],
+  "LOAD answered": ["G1000", "G3000"],
+  "KEEP answered": ["G1000", "G3000"],
+  "CLR answered": ["G1000", "G3000"],
   "Send to avionics tapped": [null],
-  "SkyDemonConnect restarted": ["G1000", null],
-  "the clock set": ["G1000", null],
-  "a touch and go": ["G1000", null],
-  "a long stand with the engine running": ["G1000", null],
-  "parked where the newest route starts": ["G1000", null],
-  "moved by MSFS": ["G1000", null],
-  "restarted by MSFS": ["G1000", null],
+  "SkyDemonConnect restarted": ["G1000", "G3000", null],
+  "the clock set": ["G1000", "G3000", null],
+  "a touch and go": ["G1000", "G3000", null],
+  "a long stand with the engine running": ["G1000", "G3000", null],
+  "parked where the newest route starts": ["G1000", "G3000", null],
+  "moved by MSFS": ["G1000", "G3000", null],
+  "restarted by MSFS": ["G1000", "G3000", null],
+  "the avionics off before the engine": ["G3000"],
+  "the avionics off after the engine": ["G3000"],
 };
 
 // The seeds of the flights every run flies, few, so that the tests stay
 // fast. They were chosen, of the first three hundred, so that each side
-// of SIDES is reached three times or more in each kind of aircraft, and two of
-// them, 6 and 23, as only a few notice where the two scripts differ in
-// how long a stand with the engine running makes the next takeoff a new
-// flight. The last test fails while they no longer reach all of it: a
-// change to flight gives every seed another flight. Choose again then:
-// fly three hundred, which tell what each reached.
-const SEEDS = [1, 2, 3, 4, 6, 9, 23, 45, 118, 249];
+// of SIDES is reached three times or more in each kind of aircraft, and
+// four of them as only a few notice: 6 and 23 where the two scripts differ
+// in how long a stand with the engine running makes the next takeoff a new
+// flight, 32 and 87 where the next route, saved before the G3000 is
+// switched off ahead of the engine, is lost with its flight plan. The last
+// test fails while they no longer reach all of it: a change to flight
+// gives every seed another flight. Choose again then: fly three hundred,
+// which tell what each reached.
+const SEEDS = [1, 2, 3, 4, 6, 9, 23, 32, 45, 87, 118, 249];
 
 const WALKS = Number(process.env.SIMTEST_WALKS) || 0;
 const SEED = Number(process.env.SIMTEST_SEED) || 0;
@@ -124,10 +130,13 @@ function offered({ server, sim, avionics, efb }, flownFrom) {
 }
 
 /**
- * The steps of a flight drawn of random, each { text, go }, go(world,
+ * The steps of a flight with avionics drawn of random, each { text, go }, go(world,
  * reach) what is done, reach(side) told of what of SIDES it reached.
  */
-function flight(random) {
+function flight(random, avionics) {
+  // Drawn for the G3000 alone, so that a seed's other flights stay as
+  // they were.
+  const power = avionics === "G3000";
   const pick = (list) => list[Math.floor(random() * list.length)];
   const steps = [];
   const step = (text, go) => steps.push({ text, go });
@@ -241,6 +250,9 @@ function flight(random) {
       });
     }
     step("lands at " + to.code, ({ pilot }) => pilot.arrive(to));
+    if (power && random() < 0.5) {
+      save("a route saved at the stand", 0);
+    }
     if (random() < 0.3) {
       const s = pick([10, 60, 150]);
       step("stands for " + s + " s", async ({ pilot }, reach) => {
@@ -251,8 +263,30 @@ function flight(random) {
       });
     } else {
       const s = pick([15, 60, 200]);
-      step("shuts down for " + s + " s", async (world, reach) => {
-        await world.pilot.shutDown(s);
+      const off = power
+        ? pick(["", "the avionics off before", "the avionics off after"])
+        : "";
+      const text = "shuts down for " + s + " s" + (off ? ", " + off : "");
+      step(text, async (world, reach) => {
+        const { pilot } = world;
+        if (off) {
+          if (off.endsWith("before")) {
+            pilot.powerOff();
+            await world.run(5);
+            pilot.stopEngine();
+          } else {
+            pilot.stopEngine();
+            await world.run(5);
+          }
+          // Stopping the engine alone leaves the battery on.
+          pilot.powerOff();
+          await pilot.stand(s);
+          pilot.powerOn();
+          await pilot.stand(30);
+          reach(off + " the engine");
+        } else {
+          await pilot.shutDown(s);
+        }
         if (s >= 60 && offered(world, flownFrom)) {
           reach("parked where the newest route starts");
         }
@@ -270,6 +304,7 @@ const seeds =
     : SEEDS;
 const reached = new Map([
   ["G1000", new Map()],
+  ["G3000", new Map()],
   [null, new Map()],
 ]);
 
@@ -283,7 +318,7 @@ for (const avionics of reached.keys()) {
       efbAfter: Math.floor(random() * 19) / 10,
       pluginAfter: Math.floor(random() * 19) / 10,
     };
-    const steps = flight(random);
+    const steps = flight(random, avionics);
     const name =
       "flight " + seed + (avionics ? " with a " + avionics : ", no plugin");
     test(name, async (t) => {

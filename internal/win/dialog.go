@@ -20,7 +20,6 @@ const (
 	wsBorder        = 0x00800000
 	wsSysMenu       = 0x00080000
 	wsTabStop       = 0x00010000
-	wsExTopmost     = 0x00000008
 	dsSetFont       = 0x0040
 	dsModalFrame    = 0x0080
 	dsSetForeground = 0x0200
@@ -34,8 +33,13 @@ const (
 	classEdit       = 0x0081
 	classStatic     = 0x0082
 	atomFollows     = 0xFFFF
-	dialogPoints    = 9
-	dialogFont      = "Segoe UI"
+	// wsExAppWindow gives a dialog a button on the taskbar, by which it
+	// comes back from behind what the pilot opened since, e.g. the
+	// settings file in Notepad: it has none else, as its owner, the
+	// tray's window, is hidden.
+	wsExAppWindow = 0x00040000
+	dialogPoints  = 9
+	dialogFont    = "Segoe UI"
 )
 
 // Control IDs: IDOK and IDCANCEL, which the dialog manager sends for Enter
@@ -91,7 +95,7 @@ func dialogTemplate(title string, width, height uint16, items []dialogItem) []by
 
 	b = order.AppendUint32(b,
 		wsPopup|wsCaption|wsSysMenu|dsModalFrame|dsSetFont|dsSetForeground|dsCenter)
-	b = order.AppendUint32(b, wsExTopmost)
+	b = order.AppendUint32(b, wsExAppWindow)
 
 	words(uint16(len(items)), 0, 0, width, height) //nolint:gosec // a few dozen controls
 	// No menu, the default dialog class.

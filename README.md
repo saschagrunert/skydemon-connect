@@ -29,7 +29,9 @@ brings:
   frequencies on standby 30 NM out.
 - [**A pilot log in the EFB:**](docs/efb.md) the route with live and
   block times, its frequencies tuned with a tap; the EFB app also loads
-  its fuel and payload, and makes a SkyDemon aircraft of yours.
+  its fuel and payload, and makes a SkyDemon aircraft of yours. Its page
+  also opens [in a window](docs/efb.md#a-window-in-the-pcs-browser) of
+  the PC's browser, e.g. on a second monitor.
 - [**VATSIM**](docs/flight-plans.md#filing-on-vatsim) **and
   [SimBrief](docs/simbrief.md):** their forms filled in with the route,
   and your latest SimBrief plan as a SkyDemon route, when you ask.
@@ -74,9 +76,12 @@ release: for the pages of that version, follow the links on
    on, blocks it: see
    [Windows warnings](docs/install.md#windows-warnings). Its icon is in
    the system tray, at the right of the taskbar; Windows 11 hides new
-   icons at first, so click ^ there if you don't see it.
-5. If MSFS was already running, restart it once: MSFS loads
-   SkyDemonConnect's route plugin and EFB app only when it starts.
+   icons at first, so click ^ there if you don't see it. To find the exe
+   again later, right-click it and choose Pin to Start: Explorer hides the
+   folder `AppData` it is in.
+5. If MSFS 2024 has never run, start and close it once first. If it was
+   already running, restart it once: MSFS loads SkyDemonConnect's route
+   plugin and EFB app only when it starts.
 6. In SkyDemon, on the PC or a tablet: **Go Flying → Connect to
    X-Plane**. You don't need X-Plane, see
    [why](#why-does-skydemon-say-connect-to-x-plane).
@@ -121,8 +126,10 @@ If it gets nothing, e.g. because your router doesn't pass broadcasts to
 Wi-Fi, send to the tablet directly: in the tray menu, choose
 **Settings…** and type the tablet's IP address in **Tablet address**, e.g.
 `192.168.1.23`, which its Wi-Fi settings show. SkyDemonConnect then sends
-to it and to this PC at once, also when MSFS starts it. How this works
-and what to avoid: see
+to it and to this PC at once, also when MSFS starts it. The router may
+give the tablet another address later: type the new one then, or reserve
+the address for it in the router. How this works, how to send to two of
+them and what to avoid: see
 [Sending to a tablet](docs/reference.md#sending-to-a-tablet).
 
 ## Troubleshooting
@@ -267,12 +274,12 @@ accounts. It sends only this, for the features you use:
   version, which it downloads from there, see
   [Updates](docs/reference.md#updates).
 
-**Open the EFB page in a window**, or as MSFS starts with that ticked in
-**Settings…**, shows the EFB app's page in your browser from this PC
-itself, `http://localhost:49081/`: what it shows, and what you click
-there, stays on the PC, but for what a button sends as above, e.g.
-**Import latest SimBrief plan**. The browser itself may ask its maker's
-servers as it starts, as it does in any window.
+**Open the EFB page in a window** in the tray menu, or **Open the EFB
+page when MSFS starts** ticked in **Settings…**, shows the EFB app's page
+in your browser from this PC itself, `http://localhost:49081/`: what it
+shows, and what you click there, stays on the PC, but for what a button
+sends as above, e.g. **Import latest SimBrief plan**. The browser itself
+may ask its maker's servers as it starts, as it does in any window.
 
 Each request to openAIP, GeoNames, SimBrief and GitHub names
 SkyDemonConnect and its version, e.g. `SkyDemonConnect/v1.2.0`, as the

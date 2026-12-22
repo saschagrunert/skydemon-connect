@@ -85,8 +85,8 @@
     destroy() {}
   }
 
-  // The SimVars of the state shown, by name, 0 for any other, and the
-  // key events its aircraft doesn't take: see show.
+  // The SimVars of the state shown, by name, 0 for any other, and the key
+  // events and SimVars its aircraft doesn't take: see show.
   let values = {};
   let ignored = [];
 
@@ -128,10 +128,13 @@
     GetSimVarValue: (name) => (name in values ? values[name] : 0),
     SetSimVarValue: (name, unit, v) => {
       const key = KEYS[name];
-      if (!key) {
-        values[name] = v;
-      } else if (!ignored.includes(name)) {
+      if (ignored.includes(name)) {
+        return Promise.resolve();
+      }
+      if (key) {
         values[key[0]] = key[1](v, values);
+      } else {
+        values[name] = v;
       }
       return Promise.resolve();
     },
@@ -152,15 +155,15 @@
 
   /**
    * Shows state, of states.js, as the EFB does: the page made of the
-   * app's view, the state's SimVars, the key events its aircraft ignores
-   * and its set-up, then opened, so that it measures the window. get
+   * app's view, the state's SimVars, what its aircraft ignores and its
+   * set-up, then opened, so that it measures the window. get
    * gives the names of the app's scope, see render.js. The set-up may
    * wait for the app's timers, which render.js runs. shown is the app's
    * Sender and view then.
    */
   window.show = async function (state, get) {
     values = Object.assign({}, state.simVars);
-    ignored = state.ignoredKeys || [];
+    ignored = state.ignored || [];
     const Sender = get("Sender");
     const View = get("SkyDemonConnectView");
     const sender = new Sender({}, notifications);

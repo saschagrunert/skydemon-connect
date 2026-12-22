@@ -220,6 +220,10 @@ const (
 	logonOffNote     = "Start with Windows is turned off in Task Manager: tick it to turn it on."
 	logonDiffersNote = "Start with Windows runs this copy without the options it was " +
 		"started with: untick it and save, then tick it again, to save them as settings."
+	// tabletAloneNote is of a -udp the window doesn't write, see udpFor,
+	// but shows as the tablet and this PC, see tabletOf.
+	tabletAloneNote = "Only the tablet gets the position, not this PC: put 127.0.0.1, " +
+		"before its address."
 	openAIPEnvNote = openAIPKeyEnv + " is set, and goes before the openAIP key here."
 	// savedStart and laterStart start what changed, at once and from the
 	// next start.
@@ -267,13 +271,15 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 		notes = append(notes, fmt.Sprintf(tooBigNote, maxSettingsKB))
 	case readErr != nil:
 		notes = append(notes, unreadableNote)
+	case len(now.unused) > 0:
+		notes = append(notes, unusedText(now.unused))
 	}
 
 	f := &win.Form{
 		Title: tray.SettingsTitle,
 		Groups: []win.FormGroup{
 			w.startGroup(&now, values, seen, &notes),
-			w.networkGroup(&now, values),
+			w.networkGroup(&now, values, &notes),
 			w.routesGroup(&now, values, seen),
 			w.accountsGroup(values, &notes),
 		},
@@ -334,7 +340,8 @@ func (w *settingsWindow) startGroup(
 	}
 
 	window := win.FormField{
-		Kind: win.FieldCheck, Label: labelWindow, Off: w.s.off(optEFBWindow, values),
+		Kind: win.FieldCheck, Label: labelWindow, Hint: "in a browser window",
+		Off:     w.s.off(optEFBWindow, values),
 		Checked: now.efbWindow,
 	}
 
@@ -375,9 +382,14 @@ func (w *settingsWindow) logonField(seen *opened, notes *[]string) win.FormField
 	return logon
 }
 
-// networkGroup is where positions go, the traffic and GDL90. Traffic is
-// greyed out with -test-traffic, whose aircraft replace MSFS's.
-func (w *settingsWindow) networkGroup(now *config, values map[string]string) win.FormGroup {
+// networkGroup is where positions go, the traffic and GDL90, noting at the
+// top a tablet that gets them alone. Traffic is greyed out with
+// -test-traffic, whose aircraft replace MSFS's.
+func (w *settingsWindow) networkGroup(
+	now *config,
+	values map[string]string,
+	notes *[]string,
+) win.FormGroup {
 	s := w.s
 
 	tablet := win.FormField{
@@ -385,8 +397,13 @@ func (w *settingsWindow) networkGroup(now *config, values map[string]string) win
 		Text: tabletOf(values[optUDP]), Cue: "empty: this PC and every local network",
 		Check: checkTablet,
 	}
+	if tablet.Off == "" && tabletAlone(values[optUDP]) && !slices.Contains(now.unused, optUDP) {
+		*notes = append(*notes, tabletAloneNote)
+	}
+
 	traffic := win.FormField{
-		Kind: win.FieldCheck, Label: labelTraffic, Off: s.off(optNoTraffic, values),
+		Kind: win.FieldCheck, Label: labelTraffic, Hint: "the other aircraft in MSFS",
+		Off:     s.off(optNoTraffic, values),
 		Checked: !now.noTraffic,
 	}
 
@@ -395,7 +412,9 @@ func (w *settingsWindow) networkGroup(now *config, values map[string]string) win
 	}
 
 	gdl := win.FormField{
-		Kind: win.FieldCheck, Label: labelGDL90, Off: s.off(optNoGDL90, values),
+		Kind: win.FieldCheck, Label: labelGDL90,
+		Hint:    "traffic and METARs, for GDL90 Compatible in SkyDemon",
+		Off:     s.off(optNoGDL90, values),
 		Checked: !now.noGDL90,
 	}
 
@@ -412,9 +431,10 @@ func (w *settingsWindow) routesGroup(
 ) win.FormGroup {
 	s := w.s
 
-	return win.FormGroup{Title: "SkyDemon routes", Fields: []win.FormField{
+	return win.FormGroup{Title: "Routes", Fields: []win.FormField{
 		{
-			Kind: win.FieldCheck, Label: labelRoutes, Off: s.off(optNoRoute, values),
+			Kind: win.FieldCheck, Label: labelRoutes, Hint: "for the avionics and the EFB app",
+			Off:     s.off(optNoRoute, values),
 			Checked: !now.noRoute,
 		},
 		{

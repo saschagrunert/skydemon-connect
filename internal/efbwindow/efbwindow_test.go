@@ -33,6 +33,13 @@ const (
 func newWindow(t *testing.T) *efbwindow.Window {
 	t.Helper()
 
+	return newWindowWith(t, nil)
+}
+
+// newWindowWith is newWindow, with obstacle in its Config.
+func newWindowWith(t *testing.T, obstacle func() efbwindow.Obstacle) *efbwindow.Window {
+	t.Helper()
+
 	app, err := plugin.EFBApp()
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +50,9 @@ func newWindow(t *testing.T) *efbwindow.Window {
 		t.Fatal(err)
 	}
 
-	return efbwindow.New(efbwindow.Config{Log: testutil.Log(t), Plugin: pluginID, Files: files})
+	return efbwindow.New(efbwindow.Config{
+		Log: testutil.Log(t), Plugin: pluginID, Files: files, Obstacle: obstacle,
+	})
 }
 
 // request is the page's GET of path, with change made to it.
@@ -424,6 +433,54 @@ func TestOtherVersion(t *testing.T) {
 	})
 }
 
+// Why the EFB app can't hand its page over is told at once and for as long
+// as it lasts, but never in place of a page that comes, nor of another
+// version's EFB app, but that this one isn't updated with the routes off.
+func TestObstacle(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		obstacle efbwindow.Obstacle
+		// first is told as the window opens, then after a while without the
+		// EFB app, and other of another version's.
+		first, then, other string
+	}{
+		{efbwindow.None, "waiting", "none", "other"},
+		{efbwindow.Restart, "restart", "restart", "other"},
+		{efbwindow.SeeTray, "tray", "tray", "other"},
+		{efbwindow.RoutesOff, "waiting", "none", "off"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			w := newWindowWith(t, func() efbwindow.Obstacle { return tc.obstacle })
+			tells := func(want string) {
+				t.Helper()
+
+				if news, _ := ask(t, w); news != want {
+					t.Errorf("%v: told %s, want %s", tc.obstacle, news, want)
+				}
+			}
+
+			tells(tc.first)
+
+			for range 12 {
+				time.Sleep(time.Second)
+				w.Challenge(pluginID)
+				ask(t, w)
+			}
+
+			tells(tc.then)
+			w.Challenge("fedcba9876543210")
+			tells(tc.other)
+
+			if code := hand(t, w, proven(w, 1, `{}`)); code != http.StatusNoContent {
+				t.Errorf("handed over: %d", code)
+			}
+
+			tells("page")
+		})
+	}
+}
+
 // A hand-over that isn't the proven, next one of the EFB app for the
 // window open is refused, and what is shown stays.
 func TestHandoverRefused(t *testing.T) {
@@ -712,36 +769,25 @@ func TestMSFSClosed(t *testing.T) {
 	})
 }
 
-// A window is open while its page asks as often as it did: one shown twice
-// a second, one the browser hides once a minute.
+// A window is open for a few seconds after its page asked last: a browser
+// has it ask once a second at least.
 func TestOpenedWhileAsked(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		w := newWindow(t)
-
-		for _, tc := range []struct {
-			name string
-			// every is how often it asks, twice, open how long after it
-			// still is open, and gone when no more.
-			every, open, gone time.Duration
-		}{
-			{"shown", 500 * time.Millisecond, 5 * time.Second, 6 * time.Second},
-			{"hidden", time.Minute, 64 * time.Second, 66 * time.Second},
-		} {
-			closes(t, w, false)
-			time.Sleep(tc.every)
-			closes(t, w, false)
-			time.Sleep(tc.open)
+		for _, with := range []bool{false, true} {
+			w := newWindow(t)
+			closes(t, w, with)
+			time.Sleep(4 * time.Second)
 
 			if !w.Opened() {
-				t.Errorf("%s: isn't open after %v", tc.name, tc.open)
+				t.Errorf("with MSFS %v: isn't open after 4 s", with)
 			}
 
-			time.Sleep(tc.gone - tc.open)
+			time.Sleep(2 * time.Second)
 
 			if w.Opened() {
-				t.Errorf("%s: open after %v", tc.name, tc.gone)
+				t.Errorf("with MSFS %v: open after 6 s", with)
 			}
 		}
 	})

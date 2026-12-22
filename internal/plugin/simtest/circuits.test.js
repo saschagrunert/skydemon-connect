@@ -82,3 +82,38 @@ test("with a G1000, after circuits from a runway 1.7 NM out, the airport sets up
 
 test("without a route plugin, after circuits from a runway 1.7 NM out, the airport sets up alone and the fuel stays", () =>
   circuits(null));
+
+// Without a route, the airport alone sets up at the start and again in the
+// turnaround, both by the same line on the MFD: each is a set-up of its own,
+// by its number, on the page at its own time.
+for (const avionics of ["G1000", "G3000"]) {
+  test(
+    "with a " +
+      avionics +
+      ", without a route, the set-up after a circuit is on the page at its own time",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, efb } = world;
+        const setAt = (time) =>
+          "The " +
+          avionics +
+          ": Cockpit set " +
+          time +
+          "Z: QNH 1013, COM GND/ATIS";
+        await pilot.prepare();
+        efb.setup.told(setAt("00:00"));
+
+        pilot.startEngine();
+        await pilot.taxiTo(RUNWAY);
+        await pilot.takeOff(90);
+        await pilot.flyTo(along(EDAA, 45, 6));
+        await pilot.flyTo(RUNWAY);
+        await pilot.land();
+        await pilot.taxiTo(EDAA);
+        await pilot.park();
+        await pilot.shutDown(90);
+
+        efb.setup.told(setAt("00:23"));
+      }),
+  );
+}

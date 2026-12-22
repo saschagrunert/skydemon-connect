@@ -23,6 +23,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/weatherpost"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
 )
 
@@ -81,10 +82,12 @@ func TestScriptsMatchServer(t *testing.T) {
 		header("ARRIVAL_HEAD", routeserver.ArrivalHead),
 		// The notes of the hooks found, which the log tells apart.
 		header("HOOKS_NOTE", routeserver.HooksNote),
+		header("ERROR_NOTE", routeserver.ErrorNote),
+		// What a script that didn't start tells, see reportStart.
+		base + routeserver.ScriptErrorPath + "?" + routeserver.ScriptParam + `=" +`,
+		`"&` + routeserver.ErrorParam + `=" +`,
 		header("DO_LOAD", routeserver.DoLoad),
 		header("DO_SETUP", routeserver.DoSetup),
-		// A cockpit set-up with a tap, another one as its time changes.
-		header("SET_UP_TAPPED", routeserver.SetupTapped),
 	}
 
 	for path, want := range map[string][]string{
@@ -99,6 +102,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.TooManyParam + `=" + queryValue(`,
 			`"&` + routeserver.HoldsParam + `=" + queryValue(`,
 			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
+			`"&` + routeserver.SetupRunParam + `=" +`,
 			`"&` + routeserver.SetupStateParam + `=" + queryValue(`,
 			`"&` + routeserver.RouteStateParam + `=" +`,
 			`"&` + routeserver.RouteOfParam + `=" +`,
@@ -106,12 +110,14 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.RouteChosenParam + `=1"`,
 			`client: "` + routeserver.ClientG3000 + `",`,
 			`client: "` + routeserver.ClientG3X + `",`,
+			`reportStart("` + routeserver.ScriptRoutePlugin + `", `,
 		}, both...),
 		efbScript: append([]string{
 			base + routeserver.RoutePath + "?" + routeserver.ClientParam + "=" +
 				routeserver.ClientEFB + "&" + routeserver.PluginParam + `=" + queryValue(PLUGIN_ID)`,
 			base + routeserver.VATSIMPath + `"`,
 			base + routeserver.SimBriefPath + `"`,
+			`reportStart("` + routeserver.ScriptEFB + `", `,
 			header("FILE_HEADER", routeserver.FileHeader),
 			`"&` + routeserver.AltParam + `=" +`,
 			header("ROUTE_PARAM", routeserver.RouteParam),
@@ -141,15 +147,15 @@ func TestScriptsMatchServer(t *testing.T) {
 			header("SETUP_PARAM", routeserver.SetupParam),
 			header("SETUP_LOADS_PARAM", routeserver.SetupLoadsParam),
 			base + routeserver.WeatherPath + `"`,
-			header("WEATHER_SET_PARAM", routeserver.WeatherSetParam),
+			header("WEATHER_SET_PARAM", weatherpost.SetParam),
 			`WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set`,
-			header("WEATHER_NOTES_PARAM", routeserver.WeatherNotesParam),
+			header("WEATHER_NOTES_PARAM", weatherpost.NotesParam),
 			`"&" + WEATHER_NOTES_PARAM + "=" + queryValue(notes)`,
-			"const WEATHER_NOTES_MAX = " + strconv.Itoa(routeserver.MaxWeatherNotes) + ";",
-			"const MAX_METARS = " + strconv.Itoa(routeserver.MaxMETARs) + ";",
+			"const WEATHER_NOTES_MAX = " + strconv.Itoa(weatherpost.MaxNotes) + ";",
+			"const MAX_METARS = " + strconv.Itoa(weatherpost.MaxMETARs) + ";",
 			"const MAX_METAR_TEXT = " + strconv.Itoa(fisb.MaxText) + ";",
 			// The 429's text of the hourly limit, which waits longer.
-			"const TOO_MANY_METARS =\n    \"" + routeserver.ErrTooManyWeather.Error() + "\";",
+			"const TOO_MANY_METARS =\n    \"" + weatherpost.ErrTooMany.Error() + "\";",
 			// What its own set-up does and its flight, for the log.
 			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
 			`"&` + routeserver.FlightParam + `="`,
@@ -281,37 +287,6 @@ func TestEFBWaitsForG1000(t *testing.T) {
 	}
 }
 
-// The EFB app and the route server take a route plugin's cockpit set-up
-// whose summary changed, saying or having said that the aircraft didn't
-// take a value, for another set-up only once its reads again are over:
-// the late one after the read back, one more after it set a value again,
-// and a request of each script that tells it.
-func TestSetupReadAgainAsServer(t *testing.T) {
-	t.Parallel()
-
-	efb := number(t, efbScript, "READ_AGAIN_S")
-	if want := int(routeserver.SetupReadAgain.Seconds()); efb != want {
-		t.Errorf("the EFB takes reads again for %d s, the route server for %d s", efb, want)
-	}
-
-	reads := number(t, routeScript, "SETUP_LATE_RECHECK_MS") +
-		number(t, routeScript, "SETUP_RECHECK_MS") +
-		number(t, routeScript, "POLL_MS") + number(t, efbScript, "POLL_MS")
-	if reads >= efb*1000 {
-		t.Errorf("the reads again take up to %d ms, longer than READ_AGAIN_S, %d s", reads, efb)
-	}
-}
-
-// The EFB app and the route server tell a read again of a route plugin's
-// cockpit set-up by the same texts of a value read back off.
-func TestReadBackOffAsServer(t *testing.T) {
-	t.Parallel()
-
-	if got := jsRegexp(t, efbScript, "READ_BACK_OFF"); got != routeserver.ReadBackOff {
-		t.Errorf("READ_BACK_OFF %q, routeserver.ReadBackOff %q", got, routeserver.ReadBackOff)
-	}
-}
-
 // After an answer that no longer says that the route plugin loads the
 // routes, the EFB app holds the route for the plugin until its next
 // request, also of one that waited for a route's name, and the app's own
@@ -421,14 +396,21 @@ func TestFreqsFit(t *testing.T) {
 
 // What a cockpit set-up logged of how it set the cockpit, of
 // SETUP_NOTES_MAX characters at most, as TestSetupDoneFits counts them,
-// fits in what the route server takes.
+// with the script's errors, of ERROR_NOTES_MAX, on lines of their own,
+// fits in what the route server takes, and so does an error's text.
 func TestNotesFit(t *testing.T) {
 	t.Parallel()
 
 	for _, path := range []string{routeScript, efbScript} {
-		if n := number(t, path, "SETUP_NOTES_MAX"); 3*n > routeserver.MaxNotes {
+		n := number(t, path, "SETUP_NOTES_MAX") + 1 + number(t, path, "ERROR_NOTES_MAX")
+		if 3*n > routeserver.MaxNotes {
 			t.Errorf("%s sends %d characters, the route server takes %d bytes",
 				path, n, routeserver.MaxNotes)
+		}
+
+		if n := number(t, path, "ERROR_NOTE_MAX"); 3*n > routeserver.MaxScriptError {
+			t.Errorf("%s sends an error of %d characters, the route server takes %d bytes",
+				path, n, routeserver.MaxScriptError)
 		}
 	}
 }
@@ -900,8 +882,8 @@ func TestServerTypes(t *testing.T) {
 		"AircraftResult":    reflect.TypeFor[aircraft.Result](),
 		"ImportResult":      reflect.TypeFor[routeserver.Imported](),
 		"SetupResult":       reflect.TypeFor[routeserver.SetupState](),
-		"WeatherPost":       reflect.TypeFor[routeserver.WeatherPost](),
-		"SimMETAR":          reflect.TypeFor[routeserver.PostedMETAR](),
+		"WeatherPost":       reflect.TypeFor[weatherpost.Post](),
+		"SimMETAR":          reflect.TypeFor[weatherpost.PostedMETAR](),
 	}
 
 	interfaceRE := regexp.MustCompile(`(?s)\ninterface (\w+) \{\n(.*?)\n\}`)
@@ -938,13 +920,19 @@ func TestServerTypes(t *testing.T) {
 }
 
 // jsonKeys are the JSON keys of the struct typ, as its json tags name
-// them, each whether it is omitempty.
+// them, and of the structs embedded in it, each whether it is omitempty.
 func jsonKeys(typ reflect.Type) map[string]bool {
 	keys := map[string]bool{}
 
 	for f := range typ.Fields() {
 		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name == "-" || !f.IsExported() {
+			continue
+		}
+
+		if f.Anonymous {
+			maps.Copy(keys, jsonKeys(f.Type))
+
 			continue
 		}
 

@@ -69,6 +69,7 @@
   "cockpitSetup": true,
   "cockpitLoads": true,
   "cockpitSetupDone": "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
+  "cockpitSetupRun": 1766400000000,
   "cockpitSetupState": "Cockpit set-up waits for the avionics' power",
   "routeState": "loaded",
   "routeText": "EDDK-EDLN loaded without 1 altitude",

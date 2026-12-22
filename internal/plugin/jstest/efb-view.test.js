@@ -10,6 +10,7 @@ const {
   sdcList,
   sdcFreq,
   sdcFlat,
+  sdcItem,
   settle,
   quietConsole,
 } = require("./load.js");
@@ -61,6 +62,14 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
   };
   const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
   const word = (w) => ' <span class="sdc-tag">' + w + "</span>";
+  // The two lines of the headings of the last two columns.
+  const headings = (html) =>
+    ["over", "fuel"].map((c) =>
+      new RegExp('<td class="sdc-' + c + '">(.*?)</td>')
+        .exec(html)[1]
+        .replace(/<div[^>]*>/, "|")
+        .replace(/<[^>]*>/g, ""),
+    );
   // Before the flight: after how long over each point, and the fuel left.
   const before = routeHtml(d, null);
   for (const text of [
@@ -76,7 +85,7 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
   assert.doesNotMatch(before, /sdc-passed|sdc-active/);
   // In flight: the ATA of one passed; ahead the ETA, how long to go, and
   // the fuel estimated above the planned.
-  const html = routeHtml(d, live);
+  const html = routeHtml(d, live, null, null, true);
   for (const text of [
     '<tr class="sdc-leg sdc-passed" data-point="1">',
     "<td>60</td><td>00:50Z</td><td>45.0" + word("plan") + "</td></tr>",
@@ -90,16 +99,46 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
   }
-  // Landed at the destination, which its last leg stays flown to: passed.
-  const landed = routeHtml(
+  assert.deepEqual(headings(html), ["Over|To go", "Fuel (L)|Est/plan"]);
+  // Landed at the destination, which its last leg stays flown to: the log
+  // to read, nothing in it dimmed nor marked, and named by what it has.
+  // Also where a later start has the points passed to fold: no way ahead.
+  for (const unfolded of [null, false, true]) {
+    const landed = routeHtml(
+      d,
+      Object.assign({}, live, { at: [], passed: [0, 3000, 3700] }),
+      null,
+      null,
+      unfolded,
+    );
+    assert.doesNotMatch(landed, /sdc-passed|sdc-active|sdc-behind/);
+    assert.ok(landed.includes("<td>01:01Z</td><td>30.0</td>"), landed);
+    assert.deepEqual(headings(landed), ["Over", "Fuel (L)|Plan"]);
+  }
+  // Taxiing out, too slow for a time to go or an estimate: as planned.
+  const taxi = routeHtml(
     d,
-    Object.assign({}, live, { at: [], passed: [0, 3000, 3700] }),
+    Object.assign({}, live, {
+      legIndex: 1,
+      at: [null, 1, 2].map((v) => v && { ete: null, eta: null, fuel: null }),
+      passed: [null, null, null],
+    }),
+    null,
+    null,
+    false,
   );
-  assert.match(landed, /<tr class="sdc-leg sdc-passed" data-point="2">/);
-  assert.match(
-    landed,
-    /<td>01:01Z<\/td><td>30\.0 <span class="sdc-tag">plan<\/span><\/td>/,
+  assert.ok(taxi.includes("<td>+0:30</td><td>45.0</td>"), taxi);
+  assert.deepEqual(headings(taxi), ["Over", "Fuel (L)|Plan"]);
+  assert.match(taxi, /sdc-active" data-point="1"/);
+  // The times there without the fuel's flow, e.g. a glider's.
+  const glider = routeHtml(
+    d,
+    Object.assign({}, live, {
+      at: [null, null, { ete: 600, eta: 3600, fuel: null }],
+    }),
   );
+  assert.deepEqual(headings(glider), ["Over|To go", "Fuel (L)|Plan"]);
+  assert.ok(glider.includes("</td><td>30.0</td>"), glider);
   // A live log of another route isn't shown on this one's legs.
   live.routeId = "other";
   assert.equal(routeHtml(d, live), before);
@@ -573,6 +612,8 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   has("> * { flex-shrink: 0; }");
   has(".sdc-legs .sdc-pos { width: 100%; }");
   has(".sdc-legs td:not(:first-child) .sdc-pos { text-align: right; }");
+  // But a point's name in full, over the cells beside it, which have none.
+  has(".sdc-legs .sdc-to .sdc-pos { width: 200%; }");
   // Cells of one line, but the points' names, which wrap.
   assert.match(STYLE, /\.sdc-legs td \{[^}]* white-space: nowrap;/);
   assert.match(
@@ -592,6 +633,9 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   );
   has(".sdc-card > * { margin-bottom: 16px; }");
   has(".sdc-list > * + * { margin-top: 8px; }");
+  // What a fold opens is smaller than the page's text, all alike.
+  has(".sdc-fold + .sdc-list { font-size: 0.8571em; }");
+  assert.doesNotMatch(STYLE, /\.sdc-loads \{/);
   // A line to tap alone is 60 px high, its padding taken back by its
   // margins in a card.
   has(".sdc-fold { display: flex; align-items: flex-start; padding: 13px 0; }");
@@ -916,6 +960,14 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
     html,
     '<div class="sdc-label">METAR A &lt;b&gt; &amp; B (EDJA), 14\u00a0NM</div><div>&lt;x&gt;</div>',
   );
+  // The destination's own, and another station's for it.
+  const there = { ident: "EDJA", name: "", text: "EDJA Q1028", m: 14 * 1852 };
+  const head = (of) =>
+    /">(.*?)<\/div>/
+      .exec(metarHtml(Object.assign({ of }, there)))[1]
+      .replace(/\u00a0/g, " ");
+  assert.equal(head(""), "METAR EDJA");
+  assert.equal(head("ED<K"), "METAR for ED&lt;K: EDJA, 14 NM from it");
   // None without a METAR.
   assert.equal(metarHtml(null), "");
   assert.equal(metarHtml(undefined), "");
@@ -1193,7 +1245,7 @@ test("routeHtml: short legs, the fuel planned to be left, ATD, fuel below 0", ()
     at: [null, null, { ete: 600, eta: 3600, fuel: -1 }],
     passed: [3000, 3060, null],
   };
-  const html = routeHtml(d, live);
+  const html = routeHtml(d, live, null, null, true);
   // The name is in the points' heading, escaped.
   assert.ok(
     html.includes('<td class="sdc-point">&lt;b&gt;Test&lt;/b&gt;<'),
@@ -1586,7 +1638,7 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
   // doesn't, so no gap is left for it.
   sender.fileStatus.set("SimBrief: <opened>");
   sender.canFile.set(false);
-  assert.equal(line.innerHTML, "SimBrief: &lt;opened&gt;");
+  assert.equal(line.innerHTML, sdcItem("", "SimBrief: &lt;opened&gt;"));
   assert.equal(line.style.display, "");
   assert.equal(buttons.style.display, "none");
 });
@@ -1994,7 +2046,7 @@ test("view: what the aircraft weighs now below what loading said, in red above i
   sender.loadStatus.set("Loaded at 01:00Z: <all>");
   assert.equal(
     view.refs.loadStatus.instance.innerHTML,
-    "Loaded at 01:00Z: &lt;all&gt;",
+    sdcItem("", "Loaded at 01:00Z: &lt;all&gt;"),
   );
   assert.equal(card.style.display, "");
 
@@ -2026,6 +2078,7 @@ function pageState(changes) {
       told: false,
       missed: false,
       flown: false,
+      left: 0,
       flight: 0,
     },
     changes,
@@ -2068,6 +2121,16 @@ test("view: the page of the flight's phase, unless the pilot picked one in it, c
   // The status line opens the cockpit's.
   r.statusBar.instance.listeners.click();
   assert.equal(shown(), "cockpit");
+  // Off blocks once more: the flight's again, and one picked since stays,
+  // also as the block times start anew in the turnaround.
+  sender.page.set(pageState({ phase: "flight", flight: 1, left: 1 }));
+  assert.equal(shown(), "flight");
+  r.statusBar.instance.listeners.click();
+  sender.page.set(pageState({ phase: "flight", flight: 1, left: 0 }));
+  assert.equal(shown(), "cockpit");
+  sender.page.set(pageState({ phase: "flight", flight: 1, left: 1 }));
+  assert.equal(shown(), "flight");
+  r.statusBar.instance.listeners.click();
   // Another flight, also in the same phase, picks anew.
   sender.page.set(pageState({ phase: "flight", flight: 2 }));
   assert.equal(shown(), "flight");
@@ -3021,7 +3084,12 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
   // What loading said, on both, until the flight ends.
   sender.taxiStatus.set("");
   sender.page.set(pageState());
+  sender.loadMark.set("ok");
   sender.loadStatus.set("Loaded at 01:00Z: <x>");
+  assert.equal(
+    r.loadStatus.instance.innerHTML,
+    sdcItem("ok", "Loaded at 01:00Z: &lt;x&gt;"),
+  );
   assert.equal(text("loadStatus"), "Loaded at 01:00Z: &lt;x&gt;");
   assert.equal(text("needStatus"), "Loaded at 01:00Z: &lt;x&gt;");
   assert.ok(shown("needCard") && !shown("needButtons"));
@@ -3588,13 +3656,13 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
 
 test("Sender: the route plugin's set-up on the status line at the time it was first seen, also once read again", () => {
   const { s, values } = talking({});
-  const take = (done) =>
+  const take = (setupRun, done) =>
     s.takeSetup(
-      { setup: true, setupDone: done },
+      { setup: true, setupDone: done, setupRun },
       "G1000",
       s.setupSwitch.version,
     );
-  take("Cockpit set: ALT 4500, LOAD\nAutopilot altitude 4,500 ft");
+  take(1, "Cockpit set: ALT 4500, LOAD\nAutopilot altitude 4,500 ft");
   assert.equal(
     s.setupStatus.get(),
     "The G1000: Cockpit set 01:00Z: ALT 4500, fuel and payload",
@@ -3602,11 +3670,11 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
   assert.deepEqual(plain(s.setupLines.get()), ["Autopilot altitude 4,500 ft"]);
   assert.equal(s.setupWarn, false);
   // The same later: its time stays, and so it does as the set-up read
-  // its values again, a change without an answer without it between.
+  // its values again, of the same number.
   values["E:ZULU TIME"] = 3660;
-  take("Cockpit set: ALT 4500, LOAD\nAutopilot altitude 4,500 ft");
+  take(1, "Cockpit set: ALT 4500, LOAD\nAutopilot altitude 4,500 ft");
   assert.match(s.setupStatus.get(), /01:00Z/);
-  take("Cockpit set-up not taken: ALT");
+  take(1, "Cockpit set-up not taken: ALT");
   assert.equal(
     s.setupStatus.get(),
     "The G1000: Cockpit set-up 01:00Z: not taken: ALT",
@@ -3615,7 +3683,7 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
   // Started over, without what it did between: another, its own time.
   s.takeSetup({ setup: true }, "G1000", s.setupSwitch.version);
   assert.equal(s.setupStatus.get(), "");
-  take("Cockpit set-up not taken: ALT");
+  take(2, "Cockpit set-up not taken: ALT");
   assert.equal(
     s.setupStatus.get(),
     "The G1000: Cockpit set-up 01:01Z: not taken: ALT",
@@ -3623,31 +3691,36 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
   // A new flight: the same text anew.
   values["E:ZULU TIME"] = 3720;
   s.startFlight();
-  take("Cockpit set-up not taken: ALT");
+  take(3, "Cockpit set-up not taken: ALT");
   assert.match(s.setupStatus.get(), /01:02Z/);
   // A set again, of the route saved again: at its own time, and so is
   // one after it; read again, its time stays.
   values["E:ZULU TIME"] = 3780;
-  take("Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft");
+  take(4, "Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft");
   assert.equal(
     s.setupStatus.get(),
     "The G1000: Cockpit set again 01:03Z (the route changed): ALT 5500",
   );
   values["E:ZULU TIME"] = 3840;
   take(
+    4,
     "Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft (set again after it changed to 4,500 ft)",
   );
   assert.match(s.setupStatus.get(), /01:03Z/);
-  take("Cockpit set again: ALT 6500\nAutopilot altitude 6,500 ft");
+  take(5, "Cockpit set again: ALT 6500\nAutopilot altitude 6,500 ft");
   assert.match(s.setupStatus.get(), /again 01:04Z/);
   // Of the COM radios alone: the sim's, unless a line says SkyDemon's,
   // as COM1's standby of the route's rules changed.
-  take("Cockpit set again: COM GUARD\nCOM2 guard 121.500, changed in the sim");
+  take(
+    6,
+    "Cockpit set again: COM GUARD\nCOM2 guard 121.500, changed in the sim",
+  );
   assert.equal(
     s.setupStatus.get(),
     "The G1000: Cockpit set again 01:04Z (changed in the sim): COM GUARD",
   );
   take(
+    7,
     "Cockpit set again: COM GUARD\nCOM2 guard 121.500, changed in the sim\nCOM1 standby Approach 120.400: EDAA's, of the sim's airport data, changed with the route",
   );
   assert.equal(
@@ -3717,6 +3790,83 @@ test("view: from WIDE_PX on, each page in two columns", () => {
   assert.ok(!wide());
 });
 
+test("view: in two columns the METAR and the block times are below the FIS, in one below the pilot log, never moving during a tap", () => {
+  const { view, r } = viewed();
+  const root = r.root.instance;
+  const moved = [r.metarCard.instance, r.times.instance];
+  const [left, right] = r.flightPage.instance.children.at(-1).children;
+  const inLeft = () => {
+    const [column, other, last] = left.children.includes(moved[0])
+      ? [left, right, r.fisCard.instance]
+      : [right, left, r.logBox.instance];
+    assert.deepEqual(column.children.slice(-3), [last, ...moved]);
+    assert.ok(moved.every((el) => !other.children.includes(el)));
+    return column === left;
+  };
+  const at = (px) => {
+    root.clientWidth = px;
+    view.measure();
+    return inLeft();
+  };
+  assert.ok(!inLeft());
+  assert.ok(!at(936));
+  assert.ok(at(1140));
+  assert.ok(at(1280));
+  assert.ok(!at(936));
+  root.listeners.mousedown();
+  assert.ok(!at(1280));
+  root.listeners.mouseup();
+  assert.ok(inLeft());
+});
+
+test("view: what a tap's answer says is after its dot, in the EFB as in a window", () => {
+  const { scope, sender, r } = viewed();
+  const lines = [
+    [sender.importer, ["importLine"]],
+    [sender.files, ["fileLine"]],
+    [sender.creator, ["createLine"]],
+    [sender.loader, ["loadStatus", "needStatus"]],
+  ];
+  for (const mark of ["busy", "warn", "ok"]) {
+    for (const [of, names] of lines) {
+      of.say("Said <" + mark + ">", mark);
+      const { view } = scope.SkyDemonConnect.inWindow(
+        scope.windowJson(scope.windowState(sender)),
+      );
+      view.onAfterRender(view.render());
+      for (const refs of [r, view.refs]) {
+        for (const name of names) {
+          assert.equal(
+            refs[name].instance.innerHTML,
+            sdcItem(mark, "Said &lt;" + mark + "&gt;"),
+            name,
+          );
+        }
+      }
+    }
+  }
+  // No dot where nothing is said.
+  sender.loader.say("", "");
+  assert.equal(r.loadStatus.instance.style.display, "none");
+  assert.equal(r.needStatus.instance.style.display, "none");
+});
+
+test("view: neither Import latest SimBrief plan nor Create SkyDemon aircraft while SkyDemon routes are off", () => {
+  const { sender, r } = viewed();
+  const cards = () =>
+    ["importCard", "createCard"].map((n) => r[n].instance.style.display);
+  assert.deepEqual(cards(), ["", ""]);
+  for (const why of [
+    "SkyDemon routes are off: tick them in Settings and restart",
+    "SkyDemon routes are off: started with -no-route",
+  ]) {
+    sender.update(null, false, true, false, why);
+    assert.deepEqual(cards(), ["none", "none"], why);
+    sender.update(null, false, true, false, "");
+    assert.deepEqual(cards(), ["", ""]);
+  }
+});
+
 test("view: the text sized for the page's width, 24 px narrow, the EFB's 28 px on its tablet", () => {
   const { view, r, scope } = viewed();
   const root = r.root.instance;
@@ -3740,6 +3890,23 @@ test("view: the text sized for the page's width, 24 px narrow, the EFB's 28 px o
   ]);
   assert.equal(scope.fontFor(530), 24);
   assert.equal(scope.fontFor(940), 28);
+});
+
+test("view: drawn half as large, in a window of the PC's browser, as on an EFB twice as wide", () => {
+  const { view, r } = viewed();
+  const root = r.root.instance;
+  view.scale = 0.5;
+  for (const [px, font, wide] of [
+    [265, "", false],
+    [450, "13.5px", false],
+    [569, "14px", false],
+    [570, "14px", true],
+  ]) {
+    root.clientWidth = px;
+    view.measure();
+    assert.equal(root.style.fontSize || "", font, String(px));
+    assert.equal(r.main.instance.classes.has("sdc-wide"), wide, String(px));
+  }
 });
 
 test("view: the page's width by its box, else the EFB's box, panel or window", () => {
@@ -3867,6 +4034,9 @@ test("keepTogether: no break between a number and its unit or name", () => {
     ["into 2 of 2 tanks", "into 2 of 2" + N + "tanks"],
     ["ALT 2500, HDG/CRS 133", "ALT" + N + "2500, HDG/CRS" + N + "133"],
     ["TOW 1,038 / 1,111 kg", "TOW" + N + "1,038 / 1,111" + N + "kg"],
+    // A variation, not a position's degrees.
+    ["variation 3° E, 3° W", "variation 3°" + N + "E, 3°" + N + "W"],
+    ["N5028.5 E00712.5", "N5028.5 E00712.5"],
     // A list's dots as they are, see listHtml.
     [
       'a<span class="sdc-sep"> · </span>TWR 118.755',

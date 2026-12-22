@@ -2,7 +2,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { test } = require("node:test");
+const { beforeEach, test } = require("node:test");
 const { URL } = require("node:url");
 const {
   load,
@@ -20,8 +20,11 @@ const {
   escapeRe,
 } = require("./load.js");
 
-// Every text the MFD showed in these tests: see the last one.
+// Every text the MFD showed in this test, and in all of them: see the
+// last one.
 const shown = new Set();
+const every = new Set();
+beforeEach(() => shown.clear());
 
 /** The MFD's message element, as the plugin makes it. */
 function mfd() {
@@ -33,6 +36,7 @@ function mfd() {
       text = v;
       if (v) {
         shown.add(v);
+        every.add(v);
       }
     },
   });
@@ -5367,7 +5371,7 @@ test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, 
   );
   assert.ok(
     shown.has(
-      "SkyDemonConnect: No route for this flight: EDAA-EDBB starts 39 NM away",
+      "SkyDemonConnect: EDAA-EDBB flown. Next: save a route in SkyDemon",
     ),
   );
   // Looked at once a turnaround: a route there later comes as at a start.
@@ -6963,7 +6967,6 @@ test("cockpit set-up in a turnaround: back at the start of the route loaded, aft
 });
 
 test("an engine started after a turnaround with it stopped decides nothing anew: the next route still counts", async () => {
-  const before = new Set(shown);
   const g = await landedAtEnd();
   g.sim["GROUND VELOCITY"] = 10;
   await pollFor(g, TURN_ROUTE);
@@ -6983,11 +6986,7 @@ test("an engine started after a turnaround with it stopped decides nothing anew:
   assert.ok(
     !g.scope.logged.log.some((l) => l.includes("taken off after a stand")),
   );
-  assert.ok(
-    ![...shown].some(
-      (s) => !before.has(s) && s.includes("No route for this flight"),
-    ),
-  );
+  assert.ok(![...shown].some((s) => s.includes("No route for this flight")));
   assert.deepEqual(g.keys.slice(g.before), [5500]);
 });
 
@@ -7910,6 +7909,17 @@ test("cockpit set-up, autopilot altitude: not while an altitude hold is engaged,
   none.sim["AUTOPILOT AVAILABLE"] = 1;
   await pollFor(none, Object.assign({}, VFR_ROUTE, { id: "r2" }));
   assert.deepEqual(none.keys, []);
+});
+
+test("cockpit set-up, autopilot altitude: of a route saved again with one, the first without", async () => {
+  const g = await withAutopilot();
+  const points = VFR_ROUTE.points.map((p) =>
+    Object.assign({}, p, { levelFt: 0 }),
+  );
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { levelFt: 0, points }));
+  assert.deepEqual(g.keys, []);
+  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r2" }));
+  assert.deepEqual(g.keys, [3000]);
 });
 
 test("cockpit set-up, autopilot altitude: set whatever the aircraft held since the flight's first poll", async () => {
@@ -13999,6 +14009,42 @@ test("cockpit set-up: one read again that can't be said is logged, not left unha
   );
 });
 
+test("cockpit set-up: each has a number of its own, its reads again the same, also once MSFS loaded the plugin anew", async () => {
+  const told = {
+    summary: "Cockpit set: HDG 093",
+    lines: ["Heading bug 093°"],
+    ok: true,
+    route: NAV_ROUTE,
+    parts: [],
+    failed: [],
+    later: Promise.resolve(null),
+  };
+  const again = Object.assign({}, told, { lines: ["Heading bug (set again)"] });
+  const seen = [];
+  const run = (g) => Number(/&setupRun=(\d+)(?:&|$)/.exec(g.p.pollUrl())[1]);
+  for (let i = 0; i < 2; i++) {
+    const g = await withCockpit();
+    assert.doesNotMatch(g.p.pollUrl(), /setupRun/);
+    for (const later of [null, again]) {
+      const before = Date.now();
+      await g.p.saySetup(
+        Promise.resolve(
+          Object.assign({}, told, { later: Promise.resolve(later) }),
+        ),
+      );
+      const first = run(g);
+      await settle();
+      assert.equal(/set%20again/.test(g.p.pollUrl()), later !== null);
+      assert.equal(run(g), first);
+      assert.ok(first >= before, first + " before " + before);
+      assert.ok(first > (seen[i * 2] || 0), first + " after " + seen);
+      seen.push(first);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(new Set(seen).size, 4);
+});
+
 test("cockpit set-up: the fuel and payload a load again compares with are those held as it ran, also through a power cycle after", async () => {
   const k = powerClock();
   const g = await withCockpit(
@@ -14242,6 +14288,22 @@ test("cockpit set-up: without NAV radios no course, without an ADF no NDB", asyn
   assert.ok(!two.all.some(([event]) => event === "K:VOR1_SET"));
   assert.ok(setupLines(two).includes("NAV1 course not set: no NAV1"));
   assert.ok(!setupLines(two).includes("Course not set: no NAV radio"));
+});
+
+test("cockpit set-up: the QNH on the COWS DA40's standby altimeter too", async () => {
+  const STANDBY = "L:KOHLSMAN SETTING HG:2";
+  const g = await withCockpit(
+    {
+      "KOHLSMAN SETTING MB:1": 1013.25,
+      "SEA LEVEL PRESSURE": 1018.2,
+      [STANDBY]: 29.92,
+    },
+    { timers: [2000, 500] },
+  );
+  await pollFor(g, NAV_ROUTE);
+  await settle();
+  assert.equal(g.sim["KOHLSMAN SETTING MB:1"], 1018);
+  assert.equal(g.sim[STANDBY], 30.06);
 });
 
 test("cockpit set-up: cold and dark, what the aircraft restores as it boots, also after the power lasted, is set over", async () => {
@@ -16359,26 +16421,6 @@ test("arrival presets: not by the route plugin for a route whose load failed for
   assert.deepEqual(g.all, []);
 });
 
-test("every MFD text fits its box, with four-letter idents", () => {
-  // The routes' names in these tests as DEP-DEST, the counts as two
-  // digits.
-  const texts = [...shown].map((t) =>
-    t
-      .replace(
-        /^SkyDemonConnect: (EDAA-EDBB|EDDP-EDDF|Aa - Bb|[AB])\b/,
-        "SkyDemonConnect: EDDP-EDDF",
-      )
-      .replace(/\b\d\b/g, "12"),
-  );
-  assert.ok(texts.length >= 20, texts.join("\n"));
-  for (const t of texts) {
-    // The set-up's and the arrival presets' may be longer, see
-    // SETUP_SUMMARY_MAX.
-    const most = /: (?:Cockpit set|Arrival )/.test(t) ? 17 + 75 : 75;
-    assert.ok(t.length <= most, t.length + ": " + t);
-  }
-});
-
 test("a flight the sim restarted, as SkyDemonConnect's simFlight changed, starts over: the set-up waits for the power again and sets again", async () => {
   const { g, k } = await coldAutopilot();
   const route = Object.assign({}, VFR_ROUTE, { simFlight: 4 });
@@ -17288,7 +17330,7 @@ test("no route for the flight: a turnaround is decided with the first answer tha
     g.scope.logged.log
       .slice(logged)
       .includes(
-        "[SkyDemonConnect] No route for this flight: EDAA-EDBB starts 39 NM away",
+        "[SkyDemonConnect] EDAA-EDBB flown. Next: save a route in SkyDemon",
       ),
   );
   assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
@@ -19272,5 +19314,26 @@ test("cockpit set-up in a turnaround: that of an engine never seen running waits
       await pollFor(g, TURN_ROUTE);
     }
     assert.deepEqual(g.keys.slice(before), [5500], String(by));
+  }
+});
+
+// Of all the tests above: it must stay the last one.
+test("every MFD text fits its box, with four-letter idents", () => {
+  // The routes' names in these tests as DEP-DEST, the counts as two
+  // digits.
+  const texts = [...every].map((t) =>
+    t
+      .replace(
+        /^SkyDemonConnect: (EDAA-EDBB|EDDP-EDDF|Aa - Bb|[AB])\b/,
+        "SkyDemonConnect: EDDP-EDDF",
+      )
+      .replace(/\b\d\b/g, "12"),
+  );
+  assert.ok(texts.length >= 20, texts.join("\n"));
+  for (const t of texts) {
+    // The set-up's and the arrival presets' may be longer, see
+    // SETUP_SUMMARY_MAX.
+    const most = /: (?:Cockpit set|Arrival )/.test(t) ? 17 + 75 : 75;
+    assert.ok(t.length <= most, t.length + ": " + t);
   }
 });

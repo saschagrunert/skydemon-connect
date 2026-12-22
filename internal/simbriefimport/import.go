@@ -1,6 +1,7 @@
 package simbriefimport
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -177,12 +178,11 @@ func (s *Import) ForTray(
 
 // ForEFB imports for the EFB app's Import latest SimBrief plan, see
 // routeserver.Importer: as start does for the tray, but now, within ctx,
-// and with the same texts, without the paths of the user's folders, see
-// efbText. Where simbrief.FileName holds the plan, changed in SkyDemon
-// since, it asks whether to replace it, which AnswerEFB takes within
-// routeserver.AnswerWait. While an import of the tray's or another of the
-// EFB app's runs, it is routeserver.ErrImporting, and
-// routeserver.ErrStopping once closed.
+// and with the same texts, see imported. Where simbrief.FileName holds the
+// plan, changed in SkyDemon since, it asks whether to replace it, which
+// AnswerEFB takes within routeserver.AnswerWait. While an import of the
+// tray's or another of the EFB app's runs, it is routeserver.ErrImporting,
+// and routeserver.ErrStopping once closed.
 func (s *Import) ForEFB(ctx context.Context) (routeserver.Imported, error) {
 	var out outcome
 
@@ -195,19 +195,21 @@ func (s *Import) ForEFB(ctx context.Context) (routeserver.Imported, error) {
 		return routeserver.Imported{}, err
 	}
 
-	text := s.efbText(out.text)
 	if out.isErr {
-		return routeserver.Imported{}, importError(text)
+		return routeserver.Imported{}, importError(s.efbText(out.text))
 	}
 
-	return routeserver.Imported{Text: text, Ask: out.ask}, nil
+	return s.imported(out), nil
 }
 
 // AnswerEFB is the EFB app's answer to the question ask of ForEFB, see
-// routeserver.Answerer: replace or not, see answer, with the texts
-// without the paths of the user's folders, as ForEFB has them, and its
-// errors.
-func (s *Import) AnswerEFB(ctx context.Context, ask string, replace bool) (string, error) {
+// routeserver.Answerer: replace or not, see answer, with the texts, see
+// imported, and the errors of ForEFB.
+func (s *Import) AnswerEFB(
+	ctx context.Context,
+	ask string,
+	replace bool,
+) (routeserver.Imported, error) {
 	var (
 		out outcome
 		err error
@@ -219,14 +221,14 @@ func (s *Import) AnswerEFB(ctx context.Context, ask string, replace bool) (strin
 
 	switch {
 	case runErr != nil:
-		return "", runErr
+		return routeserver.Imported{}, runErr
 	case errors.Is(err, routeserver.ErrNoQuestion):
-		return "", err
+		return routeserver.Imported{}, err
 	case err != nil:
-		return "", importError(s.efbText(err.Error()))
+		return routeserver.Imported{}, importError(s.efbText(err.Error()))
 	}
 
-	return s.efbText(out.text), nil
+	return s.imported(out), nil
 }
 
 // Close imports nothing more, ends the import running, and returns once
@@ -241,6 +243,15 @@ func (s *Import) Close() {
 	s.mu.Unlock()
 
 	s.work.Close()
+}
+
+// imported is out, which isn't an error, for the EFB app: of a plan
+// saved, the lines of the tray's box, without the paths of the user's
+// folders, see efbText.
+func (s *Import) imported(out outcome) routeserver.Imported {
+	return routeserver.Imported{
+		Text: s.efbText(cmp.Or(out.box, out.text)), Ask: out.ask, Warns: out.warns,
+	}
 }
 
 // trayTell is what tells the tray what an import did, see ForTray, in a
@@ -611,16 +622,19 @@ func (s *Import) alternateLoads(plan *simbrief.Plan, a *flightplan.Aircraft) str
 
 // matchedLog is what the log adds to the aircraft matched for plan,
 // of how it was picked, see simbrief.Match, with files of aircraft
-// unread or not: "" for the one of the registration, else e.g. ", C182
-// as the plan's, of 2 with D-EGRU", ", the first by its file's name of 2
-// of type C182, of 3 with D-EGRU", or ", T182 like the plan's C182, of 2
-// with D-EGRU".
+// unread or not: "" for the only one of the registration, but one of
+// another type, see otherType, else e.g. ", C182 as the plan's, of 2 with
+// D-EGRU", ", the first by its file's name of 2 of type C182, of 3 with
+// D-EGRU", or ", T182 like the plan's C182, of 2 with D-EGRU".
 func matchedLog(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) string {
 	with := prose.OneLineAll(matched.Registration)
 
 	switch {
 	case matched.Registered == 0:
 		return ", the only " + plan.AircraftType + ", " + noneWith(plan)
+	case otherType(plan, matched):
+		return fmt.Sprintf(", of type %s, not the plan's %s", simbrief.TypeOf(&matched.Aircraft),
+			plan.AircraftType)
 	case matched.Registered == 1:
 		return ""
 	case matched.ByType && matched.OfType > 1:

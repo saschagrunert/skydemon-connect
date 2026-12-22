@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -231,6 +232,23 @@ func ourPackage(dir string, owners *Owners) (string, error) {
 	}
 
 	return target, nil
+}
+
+// InstalledSince reports whether SkyDemonConnect's package in a Community
+// folder of userDirs, MSFS's user folders, was written after since, as its
+// manifest tells: an MSFS that started then loads it only at its next
+// start. With owners as for Token, one it doesn't look at counts as not.
+func InstalledSince(userDirs []string, owners *Owners, since time.Time) bool {
+	return slices.ContainsFunc(userDirs, func(dir string) bool {
+		target, err := ourPackage(dir, owners)
+		if target == "" || err != nil {
+			return false
+		}
+
+		info, err := os.Lstat(filepath.Join(target, manifestName))
+
+		return err == nil && info.ModTime().After(since)
+	})
 }
 
 // isOurs reports whether the package in target is SkyDemonConnect's, by

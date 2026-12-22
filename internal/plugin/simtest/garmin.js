@@ -9,7 +9,9 @@
  * the flight plan a moment after it went off, load none as it comes back,
  * and close the dialog, the G3000 as its GTC starts again, the G3X Touch
  * as its display goes off and as its startup page is left. A flight plan
- * loaded while they are off, e.g. cold and dark, stays.
+ * loaded while they are off, e.g. cold and dark, stays. As it comes back,
+ * they put the autopilot's altitude to 0, not initialised, until it is
+ * set or dialled.
  */
 "use strict";
 
@@ -152,9 +154,15 @@ function dialogOf(world, who) {
  * calls went(on, before) and tells bus of each change, cached, and
  * empties plan EMPTY_MS after it went off, unless it is back by then, as
  * the avionics do: a route may go there once more then, see
- * Monitor.emptied.
+ * Monitor.emptied. As it comes back, it puts the altitude to 0. Returns
+ * dial(feet), by which the pilot dials the altitude.
  */
 function powerOf(world, who, timers, bus, plan, went) {
+  // They take the altitude preselector's key event as a step towards the
+  // altitude, not as the altitude, and tell bus whether it is initialised.
+  const tells = (is) => bus.pub("alt_select_is_initialized", is, true, true);
+  const altitude = altSteps(world.sim.vars, false, false, tells);
+  tells(false);
   let was = undefined;
   const look = () => {
     const on = world.cockpit.read("ELECTRICAL AVIONICS BUS VOLTAGE") > 0;
@@ -162,6 +170,9 @@ function powerOf(world, who, timers, bus, plan, went) {
       const before = was;
       was = on;
       went(on, before);
+      if (on && before === false) {
+        altitude(0, false);
+      }
       bus.pub(
         "avionics_global_power",
         { previous: before, current: on },
@@ -181,16 +192,21 @@ function powerOf(world, who, timers, bus, plan, went) {
   };
   look();
   timers.setInterval(look, POWER_MS);
+  return (feet) => altitude(feet, true);
 }
 
 /**
  * The avionics of who, as g1000 gives them, with the plugin installed on
  * timers with binder, and globals, those of their framework's own part,
  * with its route loader. addWaypoint() has the pilot change the flight
- * plan.
+ * plan, and dial(feet) dial the autopilot's altitude.
  */
-function avionics(world, who, timers, { plan, dialog, bus, binder, globals }) {
-  altSteps(world.sim.vars, false);
+function avionics(
+  world,
+  who,
+  timers,
+  { plan, dialog, bus, dial, binder, globals },
+) {
   // A user waypoint's value holds its string, for icaoOf.
   const parts = {
     UserFacilityUtils: {
@@ -216,6 +232,7 @@ function avionics(world, who, timers, { plan, dialog, bus, binder, globals }) {
       return plan.inAir;
     },
     deletePlan: plan.clear,
+    dial,
     addWaypoint: () => {
       plan.fms.insertWaypoint(1, { icao: "WED    PILOT" });
     },
@@ -232,7 +249,7 @@ function g3000(world) {
   const plan = fmsOf(world, who);
   const dialog = dialogOf(world, who);
   const bus = busOf(world, who);
-  powerOf(world, who, timers, bus.bus, plan, (on, before) => {
+  const dial = powerOf(world, who, timers, bus.bus, plan, (on, before) => {
     if (on && before === false) {
       timers.setTimeout(dialog.close, GTC_STARTS_MS);
     }
@@ -241,6 +258,7 @@ function g3000(world) {
     plan,
     dialog,
     bus,
+    dial,
     binder: {
       fms: plan.fms,
       bus: bus.bus,
@@ -275,7 +293,7 @@ function g3x(world) {
   // which the pilot leaves.
   let starting = false;
   let leaves = null;
-  powerOf(world, who, timers, bus.bus, plan, (on) => {
+  const dial = powerOf(world, who, timers, bus.bus, plan, (on) => {
     timers.clearTimeout(leaves);
     if (!on) {
       if (!starting) {
@@ -294,6 +312,7 @@ function g3x(world) {
     plan,
     dialog,
     bus,
+    dial,
     binder: {
       fms,
       bus: bus.bus,

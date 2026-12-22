@@ -205,8 +205,8 @@
   // its departure's ICAO code, or of its region in the sim, see
   // transponderSteps: the USA's, with Alaska's, Hawaii's, Guam's, Puerto
   // Rico's and the US Virgin Islands', see INHG_PREFIXES, not its other
-  // islands', Canada's and Europe's. The codes elsewhere aren't checked, so
-  // none is set.
+  // islands', Canada's, Europe's, and Spain's Canary Islands', Ceuta's and
+  // Melilla's. The codes elsewhere aren't checked, so none is set.
   /** @type {[string, number][]} */
   const VFR_CODES = [
     ["K", 1200],
@@ -221,6 +221,8 @@
     ["C", 1200],
     ["E", 7000],
     ["L", 7000],
+    ["GC", 7000],
+    ["GE", 7000],
   ];
   // The codes that no ATC assigned, which the set-up sets its own over,
   // never over another: the VFR ones, 2000, an IFR flight's without one,
@@ -277,6 +279,28 @@
   // The altimeters but the first that the cockpit set-up looks at, by
   // their index in the sim, see qnhOthers.
   const ALTIMETERS = [2, 3, 4];
+  // The COWS DA40's standby altimeter is none of the sim's: it reads this
+  // L:var, in inHg, which its own knob sets from this to this, 0.01 a
+  // click, by the aircraft's code, UNCONFIRMED in the sim: see da40Standby.
+  // Its TITLE, UNCONFIRMED, as any livery's may, has this in it.
+  const DA40_STANDBY = "L:KOHLSMAN SETTING HG:2";
+  const DA40_MIN_INHG = 28;
+  const DA40_MAX_INHG = 31.5;
+  const DA40_TITLE = /da[-_ ]?40/i;
+  // What that altimeter shows, which the aircraft keeps here, of the same.
+  const DA40_STANDBY_SHOWN = "L:STATE_BARO2";
+  // The COWS DA40 by its TITLE, e.g. "DA40-XLS Ribbon 2" or "DA40-NG
+  // White", as measured in the aircraft, and not MSFS's own, "DA40-NG
+  // Asobo", UNCONFIRMED for every livery: only there its L:vars count, as
+  // they stay until MSFS restarts, and so in the next aircraft.
+  const COWS_DA40_TITLE = /^(?!.*asobo).*\bda40-(ng|xls)\b/i;
+  // The fuel flow its G1000 shows, in gallons an hour, and the propeller's
+  // RPM its NG has instead of the sim's: above RUNNING_RPM the engine runs,
+  // below STOPPED_RPM, also as the starter turns it, it doesn't.
+  const COWS_FLOW = "L:DISP_FF";
+  const COWS_NG_RPM = "L:PROP_RPM_SENS:1";
+  const RUNNING_RPM = 400;
+  const STOPPED_RPM = 200;
   // Where an airport of no ICAO code, nor region in the sim, gives its QNH
   // in inHg, see qnhInHg, as [south, north, west, east] in degrees: the
   // USA with Alaska, and Canada, but for its far north-east, beside
@@ -313,8 +337,7 @@
   const SET_AGAIN_HEAD = "Cockpit set again";
   const ARRIVAL_HEAD = "Arrival ";
   // Why the cockpit set-up sets up with a tap on the EFB app's button,
-  // SET_UP_NOW, before the time of the tap, see tapWhy: another set-up by
-  // it, also where it sets the same, see routeserver.SetupTapped.
+  // SET_UP_NOW, before the time of the tap, see tapWhy.
   const SET_UP_NOW = "Set up the cockpit now";
   const SET_UP_TAPPED = "set up with a tap at ";
   // What the set-up's state adds where it leaves a route alone, as that
@@ -345,6 +368,15 @@
   // than what the cockpit set-up did: its routeserver.HooksNote, as
   // contract_internal_test.go checks.
   const HOOKS_NOTE = "hooks: ";
+  // How a note of an error of the script's own starts, see errorNote: its
+  // routeserver.ErrorNote. ERROR_NOTE_MAX is the longest one's text, in
+  // characters, ERROR_NOTES_MAX what is kept of them, apart from the other
+  // notes, see SETUP_NOTES_MAX, and ERRORS_TOLD how many go at most until
+  // MSFS loads the script anew.
+  const ERROR_NOTE = "error: ";
+  const ERROR_NOTE_MAX = 200;
+  const ERROR_NOTES_MAX = 500;
+  const ERRORS_TOLD = 20;
   // The fuel and payload go into the aircraft as loadPlan has them, for
   // the EFB app's Load and the cockpit set-up. A tank's name, as
   // SkyDemonConnect tells fuel by without the aircraft's tanks, of

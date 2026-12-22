@@ -194,14 +194,17 @@
    * STD, wasn't sent. Each by a KOHLSMAN_SET of its index, see triggerKey.
    * Not where the first didn't take it and holds hpa too, so that all
    * show the same, nor one that holds another setting, the pilot's, or is
-   * on STD. Never fails.
+   * on STD. And the COWS DA40's standby one, which BAROMETRIC doesn't set,
+   * see da40Standby, whatever it held, as the first, but only where the
+   * first took raw and isn't on STD. Never fails.
    * @param {number} raw
    * @param {number} hpa
    * @param {() => boolean} live
    * @param {boolean} std
    */
   async function qnhOthers(raw, hpa, live, std) {
-    if (!ALTIMETERS.some((n) => altimeterHpa(n) > 0)) {
+    const standby = da40Standby(raw);
+    if (!standby && !ALTIMETERS.some((n) => altimeterHpa(n) > 0)) {
       return;
     }
     await sleep(BARO_WAIT_MS);
@@ -214,11 +217,64 @@
     if (!live() || (!std && left(1))) {
       return;
     }
-    await Promise.all(
-      ALTIMETERS.filter((n) => left(n) && !baroStd(hpa, n)).map((n) =>
+    const took = !std && sameSetupVar("qnh", altimeterHpa(1), raw / 16);
+    await Promise.all([
+      ...ALTIMETERS.filter((n) => left(n) && !baroStd(hpa, n)).map((n) =>
         triggerKey("KOHLSMAN_SET", raw, n),
       ),
-    );
+      standby && took && setDa40Standby(standby),
+    ]);
+  }
+
+  /**
+   * raw, a QNH in sixteenths of a hPa, as the COWS DA40's standby
+   * altimeter, see DA40_STANDBY, takes it: in inHg to 0.01, its knob's
+   * step. 0 where it can't show it, or in an aircraft without one: known
+   * by the L:var, within what the knob sets, else, as the aircraft may
+   * have it at 0 until its knob is first turned, by TITLE. The L:var stays
+   * until MSFS restarts, and so in the next aircraft, which doesn't read
+   * it: setting it there does nothing, so nothing is told of it.
+   * @param {number} raw
+   */
+  function da40Standby(raw) {
+    const shows = (/** @type {number} */ inHg) =>
+      inHg >= DA40_MIN_INHG && inHg <= DA40_MAX_INHG;
+    const inHg = Math.round((raw / 16 / HPA_PER_INHG) * 100) / 100;
+    const held = Number(SimVar.GetSimVarValue(DA40_STANDBY, "number"));
+    return shows(inHg) && (shows(held) || DA40_TITLE.test(simString("TITLE")))
+      ? inHg
+      : 0;
+  }
+
+  /**
+   * Sets the COWS DA40's standby altimeter to inHg, see da40Standby, and
+   * logs where it doesn't read back as that, or, in that aircraft, what it
+   * shows, see DA40_STANDBY_SHOWN, doesn't follow within BARO_WAIT_MS: a
+   * write by a name with a space and an index could go to the sim's own
+   * altimeter 2 instead, as one of SimConnect's was seen to, and read back
+   * from there. Never fails, see sendKey.
+   * @param {number} inHg
+   */
+  async function setDa40Standby(inHg) {
+    await sendKey(DA40_STANDBY, "number", inHg);
+    const read = (/** @type {string} */ name, /** @type {string} */ unit) =>
+      SimVar.GetSimVarValue(name, unit);
+    const off = (/** @type {string} */ name) => {
+      const got = Number(read(name, "number"));
+      return Math.abs(got - inHg) < 0.005 ? "" : String(got);
+    };
+    let at = off(DA40_STANDBY);
+    if (!at && cowsDa40(read) && off(DA40_STANDBY_SHOWN)) {
+      await sleep(BARO_WAIT_MS);
+      const shown = off(DA40_STANDBY_SHOWN);
+      at = shown && shown + " as the aircraft shows it";
+    }
+    if (at) {
+      setupNote(
+        "standby altimeter not set to " + inHg.toFixed(2) + " inHg: at " + at,
+        true,
+      );
+    }
   }
 
   /** The setting of altimeter n, from 1, in hPa. */
@@ -1845,9 +1901,15 @@
     return "you changed them since (" + change + ")";
   }
 
+  // Why a cockpit set-up doesn't load the fuel and payload yet, which it
+  // does once the brake is set, see CockpitSetup.brakeHolds.
+  const BRAKE_OFF_WHY = "the parking brake is off";
+
   /**
    * Why a cockpit set-up doesn't load route's fuel and payload as the
-   * aircraft stands now, "" where nothing keeps it from it, see loadsPlan.
+   * aircraft stands now, "" where nothing keeps it from it, see loadsPlan:
+   * an aircraft without an engine, e.g. a glider, may have no parking
+   * brake, so it needs none.
    * @param {ServerRoute} route
    * @param {LoadsRecord | null} record
    */
@@ -1858,8 +1920,11 @@
     if (!enginesOff()) {
       return "the engines run";
     }
-    if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
-      return "the parking brake is off";
+    if (
+      simCount("NUMBER OF ENGINES", MAX_ENGINES) > 0 &&
+      !SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")
+    ) {
+      return BRAKE_OFF_WHY;
     }
     return record && record.own ? ownWhy(record, route) : "";
   }
@@ -1867,7 +1932,7 @@
   /**
    * The route's fuel and payload as the EFB app's Load puts them, see
    * loadPlan, null where they aren't loaded, which skipped says: only
-   * with the engines off and the parking brake set, in an aircraft with
+   * where nothing holds them up, see loadsHeldUp, in an aircraft with
    * tanks or seats for them, the fuel only of a known unit; with record,
    * the app's of this flight, see CockpitSetup.loads, not where the pilot
    * changed them since, see ownWhy.
@@ -2348,12 +2413,11 @@
 
   /**
    * Calls fn with each read again of told that told something, see
-   * CockpitSetup.recheck, in turn as each comes, with the one before it,
-   * as the route plugin and the EFB app say them. A failure of fn is
-   * logged, after what, not left unhandled, and the read again after it
-   * still comes.
+   * CockpitSetup.recheck, in turn as each comes, as the route
+   * plugin and the EFB app say them. A failure of fn is logged, after
+   * what, not left unhandled, and the read again after it still comes.
    * @param {SetupTold} told
-   * @param {(later: SetupTold, was: SetupTold) => void} fn
+   * @param {(later: SetupTold) => void} fn
    * @param {string} what
    */
   function eachLater(told, fn, what) {
@@ -2365,7 +2429,7 @@
             return;
           }
           follow(later);
-          fn(later, was);
+          fn(later);
         })
         .catch((e) => {
           console.error("[SkyDemonConnect] " + what + ": " + errorText(e));
@@ -2393,32 +2457,70 @@
     keepNotes([text], false);
   }
 
+  // The errors of the script's own that haven't gone yet, as setupNotes,
+  // each after ERROR_NOTE, and the texts of all told so far: see
+  // errorNote.
+  /** @type {string[]} */
+  const errorNotes = [];
+  /** @type {Set<string>} */
+  const errorsTold = new Set();
+
   /**
-   * The notes kept for SkyDemonConnect, see setupNote, as they go with a
-   * request, and kept no more: see keepNotes for one that wasn't
-   * answered.
+   * Keeps text, of an error of the script's own, on one line, for
+   * SkyDemonConnect's log, see logError: each once, of the first
+   * ERRORS_TOLD, as one may come again with every poll.
+   * @param {string} text
+   */
+  function errorNote(text) {
+    const line = text.replace(/\s+/g, " ").trim().slice(0, ERROR_NOTE_MAX);
+    if (errorsTold.has(line) || errorsTold.size >= ERRORS_TOLD) {
+      return;
+    }
+    errorsTold.add(line);
+    keepNotes([ERROR_NOTE + line], false);
+  }
+
+  /**
+   * The notes kept for SkyDemonConnect, see setupNote and errorNote, as
+   * they go with a request, and kept no more: see keepNotes for one that
+   * wasn't answered.
    */
   function takeNotes() {
-    return setupNotes.splice(0, setupNotes.length);
+    return errorNotes.splice(0).concat(setupNotes.splice(0));
   }
 
   /**
    * Keeps notes for SkyDemonConnect, before those kept with first, else
    * after them: in all, the newest whole lines of at most SETUP_NOTES_MAX
-   * characters, a line each, see notesQuery, one longer cut short.
+   * characters, a line each, see notesQuery, one longer cut short, and,
+   * apart from them, so that neither pushes out the other, the errors' of
+   * ERROR_NOTES_MAX.
    * @param {string[]} notes
    * @param {boolean} first
    */
   function keepNotes(notes, first) {
-    const cut = notes.map((n) => n.slice(0, SETUP_NOTES_MAX));
-    if (first) {
-      setupNotes.unshift(...cut);
-    } else {
-      setupNotes.push(...cut);
-    }
-    while (setupNotes.join("\n").length > SETUP_NOTES_MAX) {
-      setupNotes.shift();
-    }
+    const isError = (/** @type {string} */ n) => n.startsWith(ERROR_NOTE);
+    const keep = (
+      /** @type {string[]} */ kept,
+      /** @type {string[]} */ more,
+      /** @type {number} */ max,
+    ) => {
+      const cut = more.map((n) => n.slice(0, max));
+      if (first) {
+        kept.unshift(...cut);
+      } else {
+        kept.push(...cut);
+      }
+      while (kept.join("\n").length > max) {
+        kept.shift();
+      }
+    };
+    keep(errorNotes, notes.filter(isError), ERROR_NOTES_MAX);
+    keep(
+      setupNotes,
+      notes.filter((n) => !isError(n)),
+      SETUP_NOTES_MAX,
+    );
   }
 
   /**

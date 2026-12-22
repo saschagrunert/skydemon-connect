@@ -246,6 +246,54 @@ func TestDecodeOFPSIDStarMarks(t *testing.T) {
 	}
 }
 
+// The origin the navlog starts with and the destination it ends with are
+// the route's own; passed over in between, each is a point of it.
+func TestDecodeOFPOverItsEnds(t *testing.T) {
+	t.Parallel()
+
+	lats := map[string]string{
+		"EDKB": "50.8659", "EDLN": "51.2304", "EDDL": "51.29", "EDLV": "51.6", "TOD": "51.3",
+	}
+
+	for _, tc := range []struct{ fixes, destination, want string }{
+		{"EDKB EDDL EDKB EDLN EDLV EDLN", "EDLN", "EDKB EDDL EDKB EDLN EDLV EDLN"},
+		{"EDDL EDLN TOD EDLN", "EDLN", "EDKB EDDL EDLN"},
+		{"EDKB TOD EDKB EDLN", "EDLN", "EDKB EDLN"},
+		// A round trip.
+		{"EDDL EDKB EDLV EDKB", "EDKB", "EDKB EDDL EDKB EDLV EDKB"},
+	} {
+		var got []string
+
+		ids := strings.Fields(tc.fixes)
+		fixes := make([]string, 0, len(ids))
+
+		for _, id := range ids {
+			typ := "apt"
+			if id == "TOD" {
+				typ = "ltlg"
+			}
+
+			fixes = append(fixes, `{"ident":"`+id+`","type":"`+typ+`","pos_lat":"`+lats[id]+
+				`","pos_long":"7.0"}`)
+		}
+
+		p, err := decodeOFP(ofpWith("["+strings.Join(fixes, ",")+"]", `{"icao_code":"`+
+			tc.destination+`","pos_lat":"`+lats[tc.destination]+`","pos_long":"7.0"}`,
+			testGeneral, testATC))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, point := range p.Points {
+			got = append(got, point.Ident)
+		}
+
+		if got := strings.Join(got, " "); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.fixes, got, tc.want)
+		}
+	}
+}
+
 // As a plan from SimBrief has them: the SID's last fix, reached via its
 // name, and the fix the STAR starts at, reached by the airway, not
 // flagged, the destination last, reached via the STAR's name; the route

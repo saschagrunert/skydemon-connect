@@ -46,6 +46,7 @@
         }
       }
       const flight = this.flight;
+      const current = () => this.flight === flight && inFlight();
       this.seen = flightSeen(this.seen);
       // As the set-up takes it: after a landing, it starts over first.
       const flew = this.setupFlew();
@@ -66,9 +67,7 @@
       // The cockpit set-up, of a route waiting for the avionics' power,
       // see keepSetup.
       this.keepSetup();
-      this.saySetup(
-        this.setup.tick(() => this.flight === flight && inFlight(), flew),
-      );
+      this.saySetup(this.setup.tick(current, flew));
 
       // An answer to a request asked before a tap on the switch was done
       // doesn't take it back: see takeSetup.
@@ -198,7 +197,7 @@
       try {
         this.update(route, avionics, first, settling, answer.reason);
       } catch (e) {
-        console.error("[SkyDemonConnect] route not shown: " + errorText(e));
+        logError("route not shown", e);
         if (e && e.stack) {
           console.error(e.stack);
         }
@@ -231,20 +230,20 @@
       ) {
         // The route flown, shown as it counted: still shown, its pilot
         // log and its fuel and payload, until the next takeoff, see
-        // keptFlown.
-        const d = this.details.get();
-        const flown =
-          !!route && this.counts(route) && !!d && d.route.id === route.id;
+        // keptFlown. Not the next route, where another was, see routeFlown.
+        const shown = this.details.get();
+        const id = shown && !this.routeFlown() ? shown.route.id : null;
+        const flown = !!route && this.counts(route) && id === route.id;
         this.countedRoutes.clear();
         this.decide(route, "here");
         if (route && !this.counts(route)) {
-          this.notOffered(route);
           if (flown) {
             this.keptFlown = {
               id: route.id,
               takeoffs: this.tracker.blocks.takeoffs.length,
             };
           }
+          this.notOffered(route);
           this.turnedElsewhere(route, first);
         } else if (route && !nearStart(route)) {
           // Sent with a tap, see chose: set up once at its start.
@@ -264,7 +263,7 @@
       // for a route that counts for this flight.
       if (route && this.counts(route) && !avionics && !settling && !first) {
         this.sayArrival(
-          this.setup.arrive(route, () => this.flight === flight && inFlight()),
+          this.setup.arrive(route, this.tracker.blocks, current),
           route.id,
         );
       }
@@ -347,7 +346,8 @@
     /**
      * Starts a new flight, see pollOnce: a route saved before it is only
      * sent at its start. Its first request comes AFTER_START_MS later,
-     * which the page says.
+     * which the page says. What leaveFlight resets, or the constructor has
+     * at first, isn't reset again: it starts only after one of them.
      */
     startFlight() {
       this.status.set(STARTED_TEXT);
@@ -376,30 +376,13 @@
       this.seen = notFlown();
       this.flewSeen = false;
       this.asker.forget();
-      this.elsewhere = null;
-      this.decidedFor = null;
-      this.sendTapped = null;
-      this.pluginChose = null;
-      this.firstFor = null;
-      this.decidedPos = null;
-      this.noneHere = false;
-      this.keptFlown = null;
-      this.liftPending = false;
-      this.movedSetUp = false;
-      this.turnSetUp = false;
-      this.movePending = false;
       this.heldSeen = this.tracker.heldRestarts;
-      this.startSetUp = null;
-      this.countedRoutes.clear();
-      this.nameSeq++;
       this.fromAirport = null;
       this.toAirport = null;
       this.sentId = null;
       this.sentSaid = "";
       this.noneSaid = "";
       this.pending = null;
-      this.resendId = null;
-      this.setupHeld = null;
       this.setup.reset();
       this.setupSteps.restart();
       this.setupDone = "";
@@ -408,13 +391,12 @@
       this.setupLanding = 0;
       this.setUpLoads = null;
       this.setupWas = null;
-      this.pluginState = "";
       this.arrivalSaid = "";
       this.setupsRunning = 0;
       this.resyncFor = null;
       this.resyncWhy = "";
       this.loadReport = "";
-      this.loader.putIn = null;
+      this.loader.forget();
       this.pluginLoads = "";
       // The block times start over, should no tick of this flight have
       // yet, see tick: the flight before's would tell the page it has
@@ -433,7 +415,6 @@
       this.taxiOf = null;
       this.taxiLanding = 0;
       this.loadTurn = 0;
-      this.taxiStatus.set("");
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and
       // the sim's facilities are looked up anew, as by the names of now,
@@ -441,7 +422,7 @@
       this.shown = null;
       this.showAgainAt = 0;
       this.facs = noFacilities();
-      this.sayLoad("");
+      this.sayLoad("", "");
       // The flight's sends wait only for the avionics to be done with the
       // last one's, should they still be: the others end at their next
       // step, see stillGoes.
@@ -1010,27 +991,13 @@
         );
       }
       if (avionics && answer.setupDone) {
-        // A change without an answer without it between is the same
-        // set-up, its values read again, see CockpitSetup.recheck: at
-        // the time it was first seen; but a set again, of a route saved
-        // again, see CockpitSetup.again, at its own, as its line, the
-        // MFD's, first comes or changes. So is another set-up, e.g. of
-        // the airport alone after the landing, which may start and end
-        // between two requests: its line changed, and so did another of
-        // the lines both have, where neither the new nor the old one
-        // says of a value read back off, see READ_BACK_OFF, as a read
-        // again says a value anew only in place of its line, or after the
-        // others, see RecheckPass.say, which a longer line may push out,
-        // see setupDoneText; or once the reads again are over,
-        // READ_AGAIN_S after the set-up.
-        // One with a tap on Set up the cockpit now is another by the time
-        // it tells, also where it set the same.
+        // The same number is the same set-up, its values read again, see
+        // CockpitSetup.recheck, or its arrival presets: at the time it
+        // was first seen. Another is another, also one set again, of a
+        // route saved again, see CockpitSetup.again, at its own. An older
+        // SkyDemonConnect tells no number: by the first line then.
         const lines = answer.setupDone.split("\n");
         const was = this.setupDone.split("\n");
-        const tapped = lines.find((l) => l.includes(SET_UP_TAPPED));
-        const now = SimVar.GetSimVarValue("E:ZULU TIME", "seconds");
-        const since =
-          (now - this.setupDoneAt + SECONDS_PER_DAY) % SECONDS_PER_DAY;
         const again = lines[0].startsWith(SET_AGAIN_HEAD);
         const loads = (l) => l.startsWith(LOADED_LINE_START);
         // Whether it loaded the fuel and payload since the last answer,
@@ -1038,20 +1005,10 @@
         let loaded = lines.some(loads) && !was.some(loads);
         if (
           !this.setupDone ||
-          (tapped && !was.includes(tapped)) ||
-          (lines[0] !== was[0] &&
-            (again ||
-              since >= READ_AGAIN_S ||
-              lines
-                .slice(1, was.length)
-                .some(
-                  (l, i) =>
-                    l !== was[i + 1] &&
-                    !READ_BACK_OFF.test(l) &&
-                    !READ_BACK_OFF.test(was[i + 1]),
-                )))
+          answer.setupRun !== this.setupRun ||
+          (!answer.setupRun && lines[0] !== was[0])
         ) {
-          this.setupDoneAt = now;
+          this.setupDoneAt = SimVar.GetSimVarValue("E:ZULU TIME", "seconds");
           this.setupLanding = this.setup.landing;
           this.pluginFor = answer.route ? answer.route.id : null;
           // One that has all of the lines before it but that of the fuel
@@ -1079,9 +1036,10 @@
         // In place of what the app put in.
         if (loaded) {
           this.setUpLoads = answer.route;
-          this.loader.putIn = null;
+          this.loader.forget();
         }
         this.setupDone = answer.setupDone;
+        this.setupRun = answer.setupRun;
         // A set again loads none, and has no line of them.
         this.pluginLoads =
           lines.find((l) =>
@@ -1217,7 +1175,7 @@
       const loads = loadsKey(route);
       if (loads !== this.shownLoads) {
         this.shownLoads = loads;
-        this.sayLoad("");
+        this.sayLoad("", "");
       }
 
       // The fuel and payload shown go into the aircraft of now at once, as
@@ -1246,7 +1204,7 @@
           if (this.shown === key) {
             this.showAgainAt = this.retryAt();
           }
-          console.error("[SkyDemonConnect] route not shown: " + errorText(e));
+          logError("route not shown", e);
         });
     }
 
@@ -1314,7 +1272,7 @@
             this.resend(route);
           }, later)
           .catch((e) => {
-            console.error("[SkyDemonConnect] not sent again: " + errorText(e));
+            logError("not sent again", e);
           });
       }
       // Set with its route's ID, above or before.

@@ -26,6 +26,9 @@ type FormField struct {
 	// Label is the checkbox's text, or what goes to the left of the text
 	// or of the choices.
 	Label string
+	// Hint says what a checkbox switches, after its label, but not while
+	// it is greyed out.
+	Hint string
 	// Off, if set, greys the field out and says why, e.g. "-udp given at
 	// start": after a checkbox's text, else in a line below the field.
 	Off string
@@ -62,7 +65,7 @@ type Form struct {
 	Click  func() error
 	Title  string
 	Button string
-	// Note, if set, is up to three lines at the top, e.g. why the
+	// Note, if set, is up to four lines at the top, e.g. why the
 	// settings file isn't used: about NoteRoom characters.
 	Note   string
 	Groups []FormGroup
@@ -118,9 +121,9 @@ const (
 	labelWidth = 82
 	labelGap   = 4
 	// offHeight is the line saying why a text field or a choice is
-	// greyed out high, noteHeight the form's note, of three lines.
+	// greyed out high, noteHeight the form's note, of four lines.
 	offHeight  = 9
-	noteHeight = 26
+	noteHeight = 34
 	// buttonRowGap goes between the groups and the buttons, and Button is
 	// clickWidth wide.
 	buttonRowGap = 7
@@ -354,11 +357,15 @@ func (l *layout) add(group, field, choice int) uint16 {
 }
 
 // checkbox lays out a checkbox field, the field-th of group, in r, with
-// why it is greyed out after its text.
+// its hint, or why it is greyed out, after its text.
 func (l *layout) checkbox(f *FormField, group, field int, r *row) {
 	text := f.Label
-	if f.Off != "" {
+
+	switch {
+	case f.Off != "":
 		text += " (" + f.Off + ")"
+	case f.Hint != "":
+		text += ": " + f.Hint
 	}
 
 	l.items = append(l.items, dialogItem{

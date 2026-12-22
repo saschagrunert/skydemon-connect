@@ -53,9 +53,10 @@ type pageWindow struct {
 	problem string
 }
 
-// newPageWindow is the window of the EFB app's page, which logs to l; nil
-// where the page's files can't be read, which are built in: a bug, logged.
-func newPageWindow(l *log.Logger) *pageWindow {
+// newPageWindow is the window of the EFB app's page, which logs to l and
+// says which of problems, nil for none, keeps the page away; nil where the
+// page's files can't be read, which are built in: a bug, logged.
+func newPageWindow(l *log.Logger, problems *routeProblems) *pageWindow {
 	app, err := plugin.EFBApp()
 	if err != nil {
 		l.Printf("window: %v", err)
@@ -71,8 +72,10 @@ func newPageWindow(l *log.Logger) *pageWindow {
 	}
 
 	return &pageWindow{
-		Window: efbwindow.New(efbwindow.Config{Log: l, Plugin: plugin.ID(), Files: files}),
-		log:    l, listen: routeserver.Listen, problem: windowNotYetText,
+		Window: efbwindow.New(efbwindow.Config{
+			Log: l, Plugin: plugin.ID(), Files: files, Obstacle: problems.obstacle,
+		}),
+		log: l, listen: routeserver.Listen, problem: windowNotYetText,
 		browser: func(page string) error { return openWindow(page, windowProfileDir()) },
 		msfs:    msfsStarted, warn: func(string) {}, dir: appDir(),
 	}
@@ -199,7 +202,10 @@ func (p *pageWindow) openAt(page string, report func(text string, isErr bool)) {
 // window alone may close itself, see efbwindow.MSFSURL. Chromium's take
 // one without tabs and address bar, with a profile in the folder profile,
 // so that it is no window of the pilot's own browser, whose extensions and
-// place it would take; none without the folder.
+// place it would take; none without the folder. The page is
+// SkyDemonConnect's own, on this PC: that profile needs none of the
+// browser's components, downloaded anew for each profile, nor its sync or
+// extensions.
 func browserArgs(exe, page, profile string) []string {
 	name := strings.ToLower(exe[strings.LastIndexAny(exe, `\/`)+1:])
 
@@ -211,7 +217,8 @@ func browserArgs(exe, page, profile string) []string {
 
 		return []string{
 			"--app=" + page, "--user-data-dir=" + profile, "--no-first-run",
-			"--no-default-browser-check",
+			"--no-default-browser-check", "--disable-component-update",
+			"--disable-background-networking", "--disable-sync", "--disable-extensions",
 		}
 	case "firefox":
 		return []string{"-new-window", efbwindow.URL}

@@ -50,8 +50,23 @@
 
       this.decided(route, "offered");
       this.waiting = { first, start: true, notify: true };
-      this.say(route.picked ? PICKED_TEXT : OFFERED_TEXT);
+      this.say(this.offerText(route));
       return this.notifyOffer(route);
+    }
+
+    /**
+     * What the page says of route, offered, see offer.
+     * @param {ServerRoute} route
+     */
+    offerText(route) {
+      const flown = this.measured.details;
+      return !onGround() &&
+        flown &&
+        nextRoute(flown.route, route, this.tracker.blocks.takeoffs)
+        ? NEXT_ROUTE_TEXT
+        : route.picked
+          ? PICKED_TEXT
+          : OFFERED_TEXT;
     }
 
     /**
@@ -110,6 +125,10 @@
       ) {
         this.offer(route, w.first);
         return;
+      }
+      if (this.said === NEXT_ROUTE_TEXT && !onGround()) {
+        // Also after a touch and go at its start: not sent there anymore.
+        this.say(this.offerText(route));
       }
       // Not once the aircraft has flown: it would go as the aircraft
       // lands at its start.
@@ -218,11 +237,16 @@
      * sendNewest. Near its start, it says that the flight began elsewhere,
      * as the aircraft flew there since, not that it starts 0.0 NM away:
      * before the aircraft has flown, it counts there. True on the approach
-     * there too.
+     * there too. The route just flown, see keptFlown, at its end, is said
+     * to be that, see flownText: no fault, nor to be loaded again.
      * @param {ServerRoute} route
      */
     noneText(route) {
       const name = this.nameOf(route);
+      const flown = this.keptFlown;
+      if (flown && flown.id === route.id && nearEnd(route)) {
+        return flownText(name);
+      }
       const text = noRouteText(route, name, this.elsewhereFrom);
       if (!this.avionics) {
         return text;
@@ -538,6 +562,7 @@
       const auto = pending.auto;
       try {
         if (!sdk.FlightPlanRouteManager) {
+          errorNote("no FlightPlanRouteManager in this sim's EFB");
           throw pilotError("this sim's EFB can't send routes");
         }
         // The pilot's send looks a failed lookup up again at once; one by
@@ -955,7 +980,8 @@
           // Also without a route just then, e.g. as SkyDemonConnect
           // answered without one during the read back: a newer route
           // clears it, see update.
-          const at = zuluNow();
+          const at = (told.same && this.setupAt) || zuluNow();
+          this.setupAt = at;
           if (
             !this.route ||
             this.route.id === told.route.id ||
@@ -987,7 +1013,7 @@
                   setupText(
                     later.parts,
                     later.failed,
-                    at,
+                    this.setupAt,
                     later.again,
                     later.sim,
                   ),
@@ -1227,7 +1253,7 @@
       if (this.loadTurn !== turn) {
         this.loadTurn = turn;
         if (this.loader.saidLeg !== this.loader.legs()) {
-          this.sayLoad("");
+          this.sayLoad("", "");
         }
       }
     }
@@ -1235,16 +1261,17 @@
     /**
      * Checks the fuel and payload the aircraft holds against the newest
      * route's, as the page shows them, once a flight, as the aircraft
-     * taxies out from its start, faster than TAXI_OUT_KT, before it has
-     * flown, and once again for the next leg after each turnaround, see
+     * taxies out from its start, faster than TAXI_OUT_KT, or hovers there,
+     * as a helicopter lifted off, see Blocks.lifted, before it has flown,
+     * and once again for the next route after each turnaround, see
      * CockpitSetup.flown, not as it taxies in: where they clearly differ,
-     * see taxiCheck, the page says so and a notification warns. Whether
-     * or not the cockpit set-up is on. Not before a route was shown in
-     * this flight, see startFlight: the flight before's, still kept, may
-     * be of another aircraft. A route that is no route for this flight,
-     * see countRoute, starts elsewhere: never at its start here, before
-     * it counts again. Not while a load is in flight, whose end it waits
-     * for. Once checked, what the page says follows, see recheckTaxi.
+     * see taxiCheck, the page says so and a notification warns. Whether or
+     * not the cockpit set-up is on. Not before a route was shown in this
+     * flight, see startFlight: the flight before's, still kept, may be of
+     * another aircraft. A route that is no route for this flight, see
+     * countRoute, starts elsewhere: never at its start here, before it
+     * counts again. Not while a load is in flight, whose end it waits for.
+     * Once checked, what the page says follows, see recheckTaxi.
      */
     checkTaxi() {
       const flew = this.setupFlew();
@@ -1267,8 +1294,11 @@
         !this.route ||
         d.route.id !== this.route.id ||
         flew !== false ||
-        !(groundSpeedKt() > TAXI_OUT_KT) ||
-        !atStart(d.route) ||
+        !(onGround()
+          ? groundSpeedKt() > TAXI_OUT_KT
+          : this.tracker.blocks.lifted) ||
+        groundSpeedKt() >= TAXI_KT ||
+        !nearStart(d.route) ||
         this.setup.inFlight()
       ) {
         return;
@@ -1435,8 +1465,8 @@
     }
 
     /** Says what loading did: see Loader.say. */
-    sayLoad(text, weigh) {
-      this.loader.say(text, weigh);
+    sayLoad(text, mark, weigh) {
+      this.loader.say(text, mark, weigh);
     }
 
     /** Shows what the aircraft weighs now: see Loader.weigh. */

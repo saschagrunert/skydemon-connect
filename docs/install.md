@@ -25,7 +25,8 @@ themselves are in [Updates](reference.md#updates).
   exe (Virus & threat protection settings → Manage settings →
   Exclusions), if it holds nothing else; never Downloads.
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
-  only sends, and listens only for its route plugin and EFB app on this PC.
+  only sends, and listens only on this PC, for its route plugin, its EFB
+  app and the EFB page in your browser.
 - **Controlled folder access** may block **Save route for MSFS**,
   **Import latest SimBrief plan** and the EFB app's **Create SkyDemon
   aircraft**, which write into Documents: in Windows Security, open
@@ -75,6 +76,11 @@ Put it in a folder in your own profile, e.g.
 e.g. `C:\` or `D:\`, where other users of the PC can change files. With
 MSFS run as administrator this is needed, see
 [Run as administrator](reference.md#run-as-administrator).
+
+Explorer hides `AppData`: to open the folder again, type
+`%LOCALAPPDATA%\Programs\SkyDemonConnect` in Explorer's address bar. To
+start the exe from the Start menu, right-click it there and choose Pin to
+Start.
 
 ## Unstable builds
 

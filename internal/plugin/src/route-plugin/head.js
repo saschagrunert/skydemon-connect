@@ -23,5 +23,6 @@
   const garmin = window.garminsdk;
   if (!sdk || typeof sdk.registerPlugin !== "function" || !sdk.AvionicsPlugin) {
     console.error("[SkyDemonConnect] no avionics framework, plugin not loaded");
+    reportStart("route-plugin", "no avionics framework, plugin not loaded");
     return;
   }

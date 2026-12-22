@@ -486,7 +486,7 @@ func TestToggleMSFSTidied(t *testing.T) {
 	if told.Title != "" || !strings.HasPrefix(told.Text, fmt.Sprintf(tidiedText, "Downloads")) ||
 		!strings.Contains(told.Text, `e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect,`) ||
 		!strings.HasSuffix(told.Text, "Saved as settings: name=My Sim.") ||
-		installs.State(exe, nil) != exexml.Ours {
+		!told.Warns || installs.State(exe, nil) != exexml.Ours {
 		t.Errorf("tidied: %+v", told)
 	}
 

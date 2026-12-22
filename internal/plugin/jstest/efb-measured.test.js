@@ -219,6 +219,31 @@ test("the fuel used isn't said once fuel was added or taken out", () => {
   assert.doesNotMatch(p.text()[0], /Fuel used/);
 });
 
+test("the engine stopped in the air: the fuel used is told after the landing all the same", () => {
+  const p = pilot(ROUTE);
+  p.fly(10, START);
+  p.fly(60, TAXI);
+  p.fly(600, CRUISE);
+  const off = { "ENG COMBUSTION:1": 0, "ENG FUEL FLOW GPH:1": 0 };
+  p.fly(60, off);
+  const used = 40 - p.values["FUEL TOTAL QUANTITY"];
+  p.fly(5, Object.assign({}, LAND, off));
+  p.fly(30, TAXI);
+  assert.equal(p.tracker.times.engineStop, null);
+  assert.ok(used > 1);
+  assert.ok(Math.abs(p.flown().fuelGal - used) < 0.01, p.flown().fuelGal);
+});
+
+test("no engine seen: the time beside the plan's, and no fuel used", () => {
+  const p = pilot(ROUTE);
+  p.fly(1170, CRUISE, { burn: 0 });
+  p.fly(5, LAND, { burn: 0 });
+  p.fly(30, TAXI, { burn: 0 });
+  assert.equal(p.text()[0].split("|")[0], "Flight time 0:20 (planned 0:21)");
+  assert.equal(p.flown().route, ROUTE);
+  assert.equal(p.flown().fuelGal, null);
+});
+
 test("without the route flown, the flight alone, in litres and gallons", () => {
   const p = pilot(null);
   flight(p);
@@ -462,6 +487,15 @@ test("steady cruise is measured, beside SkyDemon's own", () => {
       " (by the tanks; the fuel flow says 31.0 L/h (8.2 gal/h))",
   );
 
+  // With the gallons also of a route in kg: 26 kg/h of 6 lb a gallon.
+  const kg = pilot(Object.assign({}, ROUTE, { fuelUnit: "kg" }));
+  flight(kg);
+  assert.equal(
+    kg.text()[1],
+    "At 5,500 ft, over 19 min 118 kt TAS, 22.3 kg/h (8.2 gal/h)" +
+      " (SkyDemon's Normal: 110 kt TAS, 26.0 kg/h)",
+  );
+
   // In the airspeed SkyDemon's profile has.
   const ias = Object.assign({}, ROUTE.performance, { trueAirspeed: false });
   const r = pilot(Object.assign({}, ROUTE, { performance: ias }));
@@ -642,6 +676,35 @@ test("unlimited fuel, no fuel and a wild fuel flow measure nothing", () => {
     }),
     [],
   );
+});
+
+test("MSFS's unlimited fuel, also for a while, leaves out the fuel used and the cruise it was on in", () => {
+  // On for these seconds of the cruise, in which the tanks still fall a
+  // little, as some aircraft's do.
+  for (const [from, to, levels] of [
+    [0, 1160, 0],
+    [0, 60, 1],
+    [500, 560, 1],
+  ]) {
+    const p = pilot(ROUTE);
+    p.fly(60, START);
+    p.fly(120, TAXI);
+    p.fly(1160, CRUISE, {
+      each: (t) => {
+        p.values["UNLIMITED FUEL"] = t >= from && t < to ? 1 : 0;
+      },
+    });
+    p.values["UNLIMITED FUEL"] = 0;
+    p.fly(5, LAND);
+    p.fly(30, TAXI);
+    p.fly(5, STOP);
+    const what = from + " to " + to;
+    assert.equal(p.flown().fuelGal, null, what);
+    assert.equal(p.flown().levels.length, levels, what);
+    for (const l of p.flown().levels) {
+      assert.ok(Math.abs(l.gph - 8.2) < 0.01, what + ": " + l.gph);
+    }
+  }
 });
 
 test("cruise is measured by the sim's time, at a faster rate and past midnight", () => {

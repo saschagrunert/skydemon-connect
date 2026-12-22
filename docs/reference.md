@@ -405,9 +405,17 @@ setup, also through most corporate VPNs.
 If your router doesn't pass broadcasts to Wi-Fi, or to send to one tablet
 only, type its address in **Tablet address** in **Settings…**, e.g.
 `192.168.1.23`: SkyDemonConnect then sends to it and to this PC only,
-which is `-udp "127.0.0.1:49002,192.168.1.23:49002"`. A comma-separated
-list there is taken as it is, as for `-udp`. Host names such as
-`ipad.local:49002` work too. Don't add the tablet's address to `auto`,
-which the window refuses: the tablet would get every position twice, the
-broadcast copy up to 300 ms late, as access points hold broadcasts back
-for devices that save power, and the aircraft jumps back.
+which is `-udp "127.0.0.1:49002,192.168.1.23:49002"`. The router may give
+the tablet another address later: type the new one then, or reserve the
+address for it in the router. Host names such as `ipad.local:49002` work
+too, and follow such a change.
+
+For several devices, type all their addresses with commas between, and
+first `127.0.0.1`, this PC, if you use SkyDemon here too, e.g.
+`127.0.0.1,192.168.1.23,192.168.1.24`: such a list goes only to what it
+names, as with `-udp`.
+
+Don't add the tablet's address to `auto`, which the window refuses: the
+tablet would get every position twice, the broadcast copy up to 300 ms late,
+as access points hold broadcasts back for devices that save power, and
+the aircraft jumps back.

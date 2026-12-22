@@ -22,6 +22,14 @@
 
   class SkyDemonConnectRoutePlugin extends sdk.AvionicsPlugin {
     onInstalled() {
+      starting("route-plugin", () => this.install());
+    }
+
+    /**
+     * Finds the avionics, and in the instrument of theirs that loads the
+     * routes, asks SkyDemonConnect for them from then on.
+     */
+    install() {
       // null only for avionics not known, of which nothing else runs.
       /** @type {Avionics} */
       this.avionics = /** @type {Avionics} */ (avionicsOf(this.binder));
@@ -30,6 +38,7 @@
           "[SkyDemonConnect] avionics not known, plugin not run: the EFB app" +
             " sends the routes",
         );
+        reportStart("route-plugin", "avionics not known, plugin not run");
         return;
       }
       const avionics = this.avionics.name;
@@ -60,11 +69,9 @@
       // Of the one instrument that asks SkyDemonConnect, for its log too.
       keepHooks(this.avionics.hooks);
       if (!this.avionics.loads) {
-        console.error(
-          "[SkyDemonConnect] no route loader in the " +
-            avionics +
-            ", plugin not run",
-        );
+        const why = "no route loader in the " + avionics + ", plugin not run";
+        console.error("[SkyDemonConnect] " + why);
+        reportStart("route-plugin", why);
         return;
       }
       // The G1000 v1 has no route loader: see loadV1. The others are v2.
@@ -263,7 +270,13 @@
       this.altSelect = { bus: null, initialized: null };
       /** @type {string | null} */
       this.setupFor = null;
+      // setupDone is what the last set-up did, "" for nothing yet, and
+      // setupRun its number, and setupSaid its summary, the MFD's, see
+      // saySetup.
       this.setupDone = "";
+      this.setupSaid = "";
+      /** @type {number} */
+      this.setupRun = 0;
       // power: the bus whose power topic is listened to, null before, and
       // what it last told, see listenPower; cut: the avionics' power went
       // off with a flight plan held, or while run, a load, ran, until it is
@@ -419,7 +432,7 @@
       try {
         if (inFlight()) {
           const setup = this.setup;
-          const told = setup && setup.latest;
+          const told = setup && setup.toldLast;
           const line = this.fuel.look(
             this.setupRuns > 0,
             told && !airportOnly(told.route) ? shownUnit(told.route) : "",

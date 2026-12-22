@@ -18,16 +18,18 @@
    * SkyDemon's routes on the PC, as its tray's Import latest SimBrief plan
    * does, and says how it went in status: what SkyDemonConnect says, the
    * tray's texts, e.g. which file it saved, or that no SimBrief user is
-   * set up in its Settings. A plan saved is the newest route: imported
-   * is called then, to ask for it at once. Where the pilot changed the
-   * plan SimBrief.flightplan holds already, SkyDemonConnect asks whether
-   * to replace it instead: question holds its ID while the card asks, for
-   * ANSWER_MS, see answer.
+   * set up in its Settings; mark is the dot of that, see markedHtml, set
+   * before it, as the page shows both on status. A plan saved is the
+   * newest route: imported is called then, to ask for it at once. Where
+   * the pilot changed the plan SimBrief.flightplan holds already,
+   * SkyDemonConnect asks whether to replace it instead: question holds its
+   * ID while the card asks, for ANSWER_MS, see answer.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */
     constructor(imported) {
       this.status = sdk.Subject.create("");
+      this.mark = sdk.Subject.create("");
       /** @type {Subject<string>} */
       this.question = sdk.Subject.create("");
       this.imported = imported;
@@ -39,6 +41,12 @@
       /** @type {any} */
       this.askTimer = null;
       this.busy = false;
+    }
+
+    /** Says text in status, with mark, its dot's: see the class. */
+    say(text, mark) {
+      this.mark.set(mark);
+      this.status.set(text);
     }
 
     /** Asks SkyDemonConnect to import, unless a tap before is asking. */
@@ -83,12 +91,12 @@
     /** import's request, also when it gets no answer: see fetchWithin. */
     async ask() {
       this.endQuestion();
-      this.status.set("Importing your latest SimBrief plan on the PC…");
+      this.say("Importing your latest SimBrief plan on the PC…", "busy");
       const done = await this.post(IMPORT_URL, "import", "Not imported");
       if (!done) {
         return;
       }
-      this.status.set(done.text);
+      this.say(done.text, done.ask ? "busy" : done.warns ? "warn" : "ok");
       if (!done.ask) {
         this.imported();
         return;
@@ -99,7 +107,7 @@
         // An answer asking says its own, see send.
         if (!this.running) {
           this.question.set("");
-          this.status.set(NOT_ANSWERED_TEXT);
+          this.say(NOT_ANSWERED_TEXT, "");
         }
       }, ANSWER_MS);
     }
@@ -114,10 +122,11 @@
      * @param {boolean} replace
      */
     async send(ask, replace) {
-      this.status.set(
+      this.say(
         replace
           ? "Replacing it with SimBrief's plan on the PC…"
           : "Keeping yours…",
+        "busy",
       );
       const done = await this.post(
         ANSWER_URL +
@@ -134,7 +143,7 @@
       );
       if (this.busy && this.askTimer === null) {
         this.endQuestion();
-        this.status.set(NOT_ANSWERED_TEXT);
+        this.say(NOT_ANSWERED_TEXT, "");
         return;
       }
       if (!this.busy) {
@@ -143,7 +152,7 @@
       if (!done) {
         return;
       }
-      this.status.set(done.text);
+      this.say(done.text, done.warns ? "warn" : "ok");
       if (replace) {
         this.imported();
       }
@@ -170,7 +179,7 @@
           if (!answer.said) {
             throw refused;
           }
-          this.status.set(sentence(answer.said));
+          this.say(sentence(answer.said), "warn");
           return null;
         }
         return answerJson(
@@ -183,7 +192,7 @@
             (v.ask === undefined || (typeof v.ask === "string" && !!v.ask)),
         );
       } catch (e) {
-        this.status.set(
+        this.say(
           failed +
             " (" +
             pilotText(
@@ -192,6 +201,7 @@
               "no answer in " + IMPORT_MS / 1000 + " s",
             ) +
             ")",
+          "warn",
         );
         return null;
       }

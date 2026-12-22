@@ -6,6 +6,7 @@
     "cockpitSetup",
     "cockpitLoads",
     "cockpitSetupDone",
+    "cockpitSetupRun",
     "cockpitSetupState",
     "routeState",
     "routeText",
@@ -299,6 +300,16 @@
       ", " +
       startText(route, from)
     );
+  }
+
+  /**
+   * What the page says of the newest route, by its name, once it was flown
+   * and the aircraft stands at its end in the turnaround, in place of
+   * noRouteText.
+   * @param {string} name
+   */
+  function flownText(name) {
+    return name + " flown. For the next flight, save its route in SkyDemon";
   }
 
   /**

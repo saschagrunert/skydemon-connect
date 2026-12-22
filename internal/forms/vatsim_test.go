@@ -368,8 +368,8 @@ func TestMessageTime(t *testing.T) {
 	}
 }
 
-// A point between that rounds to the one before it, or to the departure or
-// the destination, is left out of the route.
+// A point between that rounds to the one before it, or next to the
+// departure or the destination to that, is left out of the route.
 func TestRouteRepeats(t *testing.T) {
 	t.Parallel()
 
@@ -402,18 +402,45 @@ func TestRouteRepeats(t *testing.T) {
 		t.Errorf("with codes: route %q, precise %q", p.Route, p.PreciseRoute)
 	}
 
-	// One of the departure's or the destination's code, e.g. SkyDemon's
-	// aerodrome listed twice, is left out.
-	codes = []string{"EDAA", "ABC", "EDAA", "", "EDBB", "XYZ", "EDBB"}
+	// One of the departure's or the destination's code next to it, e.g.
+	// SkyDemon's aerodrome listed twice, is left out; passed over in
+	// between, it is kept.
+	for _, tc := range []struct {
+		name           string
+		codes          []string
+		route, precise string
+	}{
+		{
+			"aerodromes twice",
+			[]string{"EDAA", "EDAA", "", "", "ABC", "EDBB", "EDBB"},
+			"DCT 4510N01100E DCT ABC", "DCT 451000N0110000E DCT 451010N0110000E DCT ABC",
+		},
+		{
+			"over both",
+			[]string{"EDAA", "ABC", "EDAA", "", "EDBB", "XYZ", "EDBB"},
+			"DCT ABC DCT EDAA DCT EDBB DCT XYZ",
+			"DCT ABC DCT EDAA DCT 451010N0110000E DCT EDBB DCT XYZ",
+		},
+		{
+			"back over the departure",
+			[]string{"EDAA", "ABC", "EDAA", "", "", "EDAA", "EDAA"},
+			"DCT ABC DCT EDAA DCT 4520N01100E",
+			"DCT ABC DCT EDAA DCT 451010N0110000E DCT 452000N0110000E",
+		},
+		{
+			"only the aerodromes",
+			[]string{"EDAA", "EDAA", "EDAA", "EDAA", "EDAA", "EDAA", "EDAA"},
+			"DCT", "DCT",
+		},
+	} {
+		p, err := forms.New(&r, nil, tc.codes, now())
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	p, err = forms.New(&r, nil, codes, now())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if p.Route != "DCT ABC DCT 4510N01100E DCT XYZ" ||
-		p.PreciseRoute != "DCT ABC DCT 451010N0110000E DCT XYZ" {
-		t.Errorf("aerodromes twice: route %q, precise %q", p.Route, p.PreciseRoute)
+		if p.Route != tc.route || p.PreciseRoute != tc.precise {
+			t.Errorf("%s: route %q, precise %q", tc.name, p.Route, p.PreciseRoute)
+		}
 	}
 }
 

@@ -144,9 +144,6 @@ type runningStatus struct {
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
 	pluginInstalled func() bool
-	// msfsRestart reports whether MSFS has yet to restart for the plugin,
-	// see problemRestart.
-	msfsRestart func() bool
 }
 
 // runningForms are the forms the tray fills in with the newest route.
@@ -282,16 +279,18 @@ func linksOf(
 	}
 	links.server.simFlight = f.SimFlight
 	links.server.weather = f
-	links.server.window = newPageWindow(l)
-
-	if c.msfsRestart {
-		links.problems.set(problemRestart)
-	}
+	links.server.window = newPageWindow(l, links.problems)
 
 	return links, func() {
 		ended.Store(true)
 		requestQuit()
 	}
+}
+
+// toldRestart reports once that the plugin was installed while MSFS ran,
+// see needRestart, unless that is over by then, e.g. as the plugin asked.
+func (links *routeLinks) toldRestart() bool {
+	return links.installed.Swap(false) && links.problems.lasts(problemRestart)
 }
 
 // sessionEndQuits reports whether the app exits when a SimConnect session
@@ -405,8 +404,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		status: runningStatus{
 			destinations:    destinationsOf(f),
 			routeStatus:     routeStatus(links.server, links.gtn, links.problems),
-			pluginInstalled: func() bool { return links.installed.Swap(false) },
-			msfsRestart:     func() bool { return links.problems.lasts(problemRestart) },
+			pluginInstalled: links.toldRestart,
 		},
 		forms: runningForms{
 			vatsim:     links.server.forTray(vatsimTray(), c.noRoute),

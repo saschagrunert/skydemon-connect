@@ -9,6 +9,7 @@ const {
   load,
   simVar,
   plain,
+  sdcItem,
   quietConsole,
   TOKEN,
   provenBy,
@@ -201,6 +202,7 @@ test("Create SkyDemon aircraft: sends the sim's aircraft and shows what was made
   assert.deepEqual(plain(init.headers), { "Skydemonconnect-File": "1" });
   assert.deepEqual(JSON.parse(init.body), plain(scope.simAircraft()));
   assert.match(s.createStatus.get(), /^Created on the PC at \d\d:\d\dZ$/);
+  assert.equal(s.createMark.get(), "ok");
   assert.deepEqual(plain(s.created.get()), RESULT);
 
   // Right after, a tap asks nothing, and says so; a few seconds later it
@@ -211,6 +213,7 @@ test("Create SkyDemon aircraft: sends the sim's aircraft and shows what was made
   assert.equal(s.createStatus.get(), made + ": see the file there");
   s.creator.madeAt -= 5000;
   const again = s.createAircraft();
+  assert.equal(s.createMark.get(), "busy");
   // What was made goes as it asks anew.
   assert.equal(s.created.get(), null);
   answer(response(200, JSON.stringify(RESULT)));
@@ -232,13 +235,15 @@ test("Create SkyDemon aircraft: says plainly why not, and may be tapped again at
     s.createStatus.get(),
     "Not created (the sim gives no registration (ATC ID))",
   );
+  assert.equal(s.createMark.get(), "warn");
   assert.equal(s.created.get(), null);
 
-  for (const [resp, want] of [
-    [response(429, "being created\n"), "Being created on the PC"],
+  for (const [resp, want, mark] of [
+    [response(429, "being created\n"), "Being created on the PC", "busy"],
     [
       response(429, "just created\n"),
       "Created a moment ago: see the file on the PC",
+      "ok",
     ],
     [
       response(429, "asked a moment ago: try again in a few seconds\n"),
@@ -253,6 +258,7 @@ test("Create SkyDemon aircraft: says plainly why not, and may be tapped again at
     answer = resp;
     await s.createAircraft();
     assert.equal(s.createStatus.get(), want);
+    assert.equal(s.createMark.get(), mark || "warn", want);
   }
   assert.equal(asked, 6);
 
@@ -344,14 +350,20 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
   for (const want of [
     "<div>Saved as Test Trainer 172 (D-EXXX).aircraft in Documents\\SkyDemonConnect\\Aircraft.</div>",
     "close SkyDemon on the PC, copy the file into SkyDemon&#39;s Aircraft folder, Documents\\SkyDemon\\Aircraft, and open SkyDemon",
-    "<div>From the sim: registration D-EXXX; ICAO type C172.</div>",
-    "<div>From SimBrief: PBN B2C2D2O2S1.</div>",
-    "<div>Cruise measured in your flights: 5,500 ft: 118 kt true, 31.0 L/h (8.2 gal/h), over 12 min.</div>",
-    "<div>Defaults: taxi fuel 2 gal, landing fuel 1 gal.</div>",
+    '<div class="sdc-dim">From the sim: registration D-EXXX; ICAO type C172.</div>',
+    '<div class="sdc-dim">From SimBrief: PBN B2C2D2O2S1.</div>',
+    '<div class="sdc-dim">Cruise measured in your flights: 5,500 ft: 118 kt true, 31.0 L/h (8.2 gal/h), over 12 min.</div>',
+    '<div class="sdc-dim">Defaults: taxi fuel 2 gal, landing fuel 1 gal.</div>',
     '<div class="sdc-warn">Fill in from the handbook before you plan with it: every lever arm.</div>',
   ]) {
     assert.ok(html.includes(want), want + " in " + html);
   }
+  // What to do comes first, and stands out: what came from where, below
+  // it, is dimmed.
+  assert.match(
+    html,
+    /^<div>Saved as [^<]*<\/div><div>To use it, [^<]*<\/div><div class="sdc-warn">Fill in [^<]*<\/div>(<div class="sdc-dim">[^<]*<\/div>){4}$/,
+  );
 
   // It reads every key SkyDemonConnect sends, and SimBrief's why where
   // SimBrief gave nothing.
@@ -432,13 +444,16 @@ test("view: Create SkyDemon aircraft on the Cockpit page, after a hint, showing 
   const said = view.refs.createLine.instance;
   assert.equal(said.style.display, "none");
   sender.createStatus.set("Created on the PC at <01:00Z>");
-  assert.equal(said.innerHTML, "Created on the PC at &lt;01:00Z&gt;");
+  assert.equal(
+    said.innerHTML,
+    sdcItem("", "Created on the PC at &lt;01:00Z&gt;"),
+  );
   assert.equal(said.style.display, "");
   const made = view.refs.created.instance;
   assert.equal(made.innerHTML, "");
   assert.equal(made.style.display, "none");
   sender.created.set(RESULT);
-  assert.match(made.innerHTML, /^<div class="sdc-check"><div>Saved as /);
+  assert.match(made.innerHTML, /^<div>Saved as /);
   assert.equal(made.style.display, "");
   sender.created.set(null);
   assert.equal(made.innerHTML, "");

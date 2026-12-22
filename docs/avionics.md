@@ -24,7 +24,10 @@ DA40 or the Carenado C182T.
    it by itself, about 10 seconds after the flight has started or as
    soon as you save it, and [sets up the cockpit](cockpit-setup.md) for
    it. Over a flight plan typed in, changed, or loaded by another tool
-   such as Navigraph's after the flight started, the MFD asks first.
+   such as Navigraph's after the flight started, the MFD asks first. The
+   one MSFS started the flight with, e.g. of its World Map, it replaces
+   without asking: to fly that one, turn **SkyDemon routes** off in
+   **Settings…** and restart SkyDemonConnect before the flight.
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** replaces the flight plan, **KEEP** leaves it. In
    flight the G1000 then flies to the nearest leg. Get to the route's

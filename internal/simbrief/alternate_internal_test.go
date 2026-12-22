@@ -254,7 +254,7 @@ func TestAsRead(t *testing.T) {
 		"; units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights oew 2400, " +
 			"pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)",
 		"initial_altitude 33000 ft, atc level -, trans_alt 18000 ft, cruise_tas 448 kt; ",
-		"time_generated 1795000000 (2026-11-18 11:06Z); ",
+		"time_generated 2026-11-18 11Z; ",
 		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); ",
 		"SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; ",
 		"alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF",
@@ -264,8 +264,20 @@ func TestAsRead(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(p.Read, "123456") || len(p.Read) > maxRead {
+	// The second the plan was made names its PDF at SimBrief.
+	if strings.Contains(p.Read, "123456") || strings.Contains(p.Read, "1795000000") ||
+		len(p.Read) > maxRead {
 		t.Errorf("read %q", p.Read)
+	}
+
+	// Nor one that is no time, e.g. in milliseconds.
+	millis := strings.Replace(string(readFixture(t, "ofp-ifr.json")), `"1795000000"`,
+		`"1795000000123"`, 1)
+
+	p, err = decodeOFP([]byte(millis))
+	if err != nil || strings.Contains(p.Read, "1795000000") ||
+		!strings.Contains(p.Read, "time_generated not a time; ") {
+		t.Errorf("no time: %q, %v", p.Read, err)
 	}
 
 	// The VFR fixture has no times, no cruise airspeed, no procedures,

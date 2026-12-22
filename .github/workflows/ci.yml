@@ -157,15 +157,12 @@ jobs:
       # test-go flew too, with the image's node: without one their test
       # is skipped, so this fails unless it passed. Built as test-go
       # built it, it compiles nothing anew. Not on Windows, where that
-      # test isn't run yet: test-js flies the first tier there.
+      # test isn't run yet: test-js flies the first tier there, in
+      # make-windows.
       - if: runner.os != 'Windows'
         env:
           CGO_ENABLED: "1"
         run: make test-sim
-      # test-js once more with the image's node, as a contributor on
-      # Windows would run it: its find and node calls in Git Bash.
-      - if: runner.os == 'Windows'
-        run: make test-js
       # Not weekly, nor for a release, as in js.
       - if: github.event_name != 'schedule' && !inputs.release
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -419,9 +416,10 @@ jobs:
   # it. Not make lint, which would only repeat the lint job's GOOS=windows
   # run, the slowest step here: make golangci-lint downloads, checks and
   # unpacks it, and runs its formatters' check, which fails on CRLF, as
-  # .gitattributes keeps it out of this checkout.
+  # .gitattributes keeps it out of this checkout. The JavaScript tests run
+  # here too, not after test's Go tests, the longest on Windows; weekly
+  # as well, as a new runner image may break them.
   make-windows:
-    if: github.event_name != 'schedule'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -458,6 +456,9 @@ jobs:
           export SKYDEMONCONNECT_UPDATE
           go test -count=1 -timeout 5m -run '^TestRealUpdate$' -v ./cmd/skydemon-connect | tee build/test-update.log
           grep -q -- '--- PASS: TestRealUpdate' build/test-update.log
+      # test-js once more with the image's node, as a contributor on
+      # Windows would run it: its find and node calls in Git Bash.
+      - run: make test-js
 
   # The workflows, with actionlint of tools/go.mod, which runs the
   # Makefile's pinned shellcheck on their run steps, not the runner's,

@@ -139,8 +139,8 @@ func TestSimBriefOpens(t *testing.T) {
 }
 
 // SimBrief's page gives the route's fuel and baggage in the units of the
-// pilot's latest SimBrief plan, kg without one: the same route opens
-// again at once in the other units, then not.
+// pilot's latest SimBrief plan: the same route opens again at once in the
+// other units, then not.
 func TestSimBriefUnits(t *testing.T) {
 	t.Parallel()
 
@@ -152,7 +152,8 @@ func TestSimBriefUnits(t *testing.T) {
 	browser := &opener{}
 	s := routeserver.New(&routeserver.Config{
 		Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0),
-		Airports: airports, Open: browser.open, SimBriefPounds: pounds.Load,
+		Airports: airports, Open: browser.open,
+		SimBriefPounds: func() (bool, bool) { return pounds.Load(), true },
 	})
 
 	// 148 L of diesel less 6 L unusable, at 0.84 kg/L, 119.28 kg, or
@@ -175,6 +176,60 @@ func TestSimBriefUnits(t *testing.T) {
 	err = s.OpenSimBriefRoute("the tray", 0, "")
 	if !errors.Is(err, routeserver.ErrJustOpened) {
 		t.Errorf("again: %v", err)
+	}
+}
+
+// Without a SimBrief plan of the pilot's known, SimBrief's page gets
+// pounds for an aircraft SkyDemon shows the fuel in pounds of, or of a US
+// registration, not for US gallons, else kg; the latest plan's units go
+// before either.
+func TestSimBriefUnitsLikely(t *testing.T) {
+	t.Parallel()
+
+	const (
+		inLb  = `FuelMeasurementType="Mass" FuelMeasurementMassType="Pounds"`
+		inUSG = `FuelMeasurementType="Volume" FuelMeasurementVolumeType="USGallons"`
+	)
+
+	inKg := func() (bool, bool) { return false, true }
+	unknown := func() (bool, bool) { return false, false }
+
+	for _, tc := range []struct {
+		name, reg, shown string
+		pounds           func() (bool, bool)
+		want             string
+	}{
+		{"of the US", "N123AB", inUSG, unknown, "LBS"},
+		{"of the US, no func", "n-123ab", "", nil, "LBS"},
+		{"of the US, its plans in kg", "N123AB", inLb, inKg, "KGS"},
+		{"in pounds", "D-EXXX", inLb, unknown, "LBS"},
+		{"in US gallons", "D-EXXX", inUSG, unknown, "KGS"},
+		{"no US registration", "NX-123", "", unknown, "KGS"},
+		{"no registration", "", "", nil, "KGS"},
+	} {
+		dir := t.TempDir()
+
+		err := os.WriteFile(filepath.Join(dir, "Test.flightplan"), []byte(
+			`<DivelementsFlightPlanner><Aircraft Registration="`+tc.reg+`" `+tc.shown+` />`+
+				`<PrimaryRoute Start="N450000.00 E0110000.00">`+
+				`<RhumbLineRoute To="N460000.00 E0110000.00" />`+
+				`<WeightBalance><LoadingPoint Name="Baggage" Weight="12.50" /></WeightBalance>`+
+				`</PrimaryRoute></DivelementsFlightPlanner>`), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		browser := &opener{}
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0),
+			Airports: airports, Open: browser.open, SimBriefPounds: tc.pounds,
+		})
+
+		err = s.OpenSimBriefRoute("the tray", 0, "")
+		if err != nil || browser.count() != 1 ||
+			!strings.Contains(browser.opened[0], "units="+tc.want+"&") {
+			t.Errorf("%s: %v, opened %v, want %s", tc.name, err, browser.opened, tc.want)
+		}
 	}
 }
 

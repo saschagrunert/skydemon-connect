@@ -512,9 +512,11 @@ test("Sender: File on VATSIM says it opens right away, and why not", async () =>
     });
   const filing = s.fileOnVatsim();
   assert.equal(s.fileStatus.get(), "VATSIM: opening on the PC…");
+  assert.equal(s.fileMark.get(), "busy");
   answer(response(404, "no route saved yet"));
   await filing;
   assert.equal(s.fileStatus.get(), "VATSIM: not opened (no route saved yet)");
+  assert.equal(s.fileMark.get(), "warn");
 
   net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
   await s.fileOnVatsim();
@@ -560,6 +562,7 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
     s.fileStatus.get(),
     /^VATSIM: opened in your usual browser at \d\d:\d\dZ; log in there, check the plan and file it$/,
   );
+  assert.equal(s.fileMark.get(), "ok");
 
   answer = response(429, "just opened");
   await s.planInSimBrief();
@@ -568,12 +571,14 @@ test("Sender: Plan in SimBrief asks for SimBrief's page as File on VATSIM does",
     "SimBrief: opened a moment ago on the PC; if it didn't come up, try" +
       " again in a few seconds",
   );
+  assert.equal(s.fileMark.get(), "ok");
   answer = response(429, "being opened");
   await s.planInSimBrief();
   assert.equal(
     s.fileStatus.get(),
     "SimBrief: being opened in your usual browser",
   );
+  assert.equal(s.fileMark.get(), "busy");
   // Any other 429 says why itself, e.g. opened too often in an hour.
   answer = response(429, "opened too often in the last hour: try again later");
   await s.planInSimBrief();
@@ -980,6 +985,7 @@ test("Sender: Use this route has SkyDemonConnect hand out the route picked, aske
     s.pickFileRoute(2);
     await s.useFileRoute();
     assert.equal(s.fileStatus.get(), "Route 2: not handed out (" + why + ")");
+    assert.equal(s.fileMark.get(), "warn");
     assert.equal(s.canUse.get(), true);
     assert.equal(s.filePicked.get(), 2);
   }
@@ -3021,6 +3027,7 @@ test("Sender: the app's own errors are said as its own, not MSFS's", async () =>
   });
   await s.loadNewest();
   assert.equal(s.loadStatus.get(), "Not loaded (the aircraft can't be read)");
+  assert.equal(s.loadMark.get(), "warn");
   assert.equal(
     notes[notes.length - 1],
     "Fuel and payload not loaded (the aircraft can't be read)",

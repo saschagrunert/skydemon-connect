@@ -25,8 +25,9 @@ With the [G1000](avionics.md#the-g1000) (the
 
 1. Save the route in SkyDemon on this PC.
 2. Start the flight in MSFS. [At the route's start](#at-the-routes-start)
-   the G1000 loads the route by itself, unless another flight plan is
-   loaded: then the MFD asks.
+   the G1000 loads the route by itself, also over the flight plan MSFS
+   started the flight with, e.g. of its World Map. Over one typed in,
+   changed or loaded by another tool since, the MFD asks.
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** it, or **KEEP** the flight plan. One
    [saved before the flight](#saved-before-the-flight) isn't offered

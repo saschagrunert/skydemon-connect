@@ -108,6 +108,10 @@
     );
   }
 
+  // The line of a cockpit set-up that loaded neither fuel nor payload, or
+  // not the fuel, with why.
+  const NOT_LOADED = /^Fuel (?:and payload )?not loaded: /;
+
   // What tells that a route loaded, or handed to the avionics, isn't
   // there as planned: that points or altitudes are missing, or that points
   // went as positions, see SkyDemonConnectRoutePlugin.sayLoaded and
@@ -511,7 +515,7 @@
    * that isn't known. Of a set again, earlier has the lines of what was
    * set before it: figures has their values too, but those lines changed.
    * @param {string[]} lines
-   * @param {ServerRoute | null} [route]
+   * @param {Pick<ServerRoute, "loads"> | null} [route]
    * @param {string[]} [earlier]
    * @returns {{ figures: Figure[], bad: string[], not: string[] }}
    */
@@ -813,11 +817,15 @@
     );
   }
 
+  // Below the fuel on board, as it hardly falls then.
+  const UNLIMITED_TEXT = "MSFS: unlimited fuel is on";
+
   /**
    * What the aircraft does now, by live: its ground speed, the sim's
    * wind, the fuel on board and its flow, in unit, the one the route
-   * shows fuel in, see shownUnit, with the gallons, see gallonsNote: none
-   * before its engines run.
+   * shows fuel in, see shownUnit, with the gallons, see gallonsNote, and
+   * that MSFS's unlimited fuel is on, see Tracker.unlimited: none before
+   * its engines run.
    * @param {Live | null} live
    * @param {string} unit
    * @returns {Figure[]}
@@ -848,7 +856,11 @@
         note: calm ? "" : "true, kt",
       });
     }
-    figures.push(Object.assign({ label: "Fuel" }, fuel(live.fob, "")));
+    const fob = fuel(live.fob, "");
+    if (live.unlimited) {
+      fob.note = listHtml((fob.note ? [fob.note] : []).concat(UNLIMITED_TEXT));
+    }
+    figures.push(Object.assign({ label: "Fuel" }, fob));
     if (live.flow > 0) {
       figures.push(Object.assign({ label: "Flow" }, fuel(live.flow, "/h")));
     }
@@ -944,8 +956,13 @@
     // SkyDemon's cruise profile has its speeds as indicated or as true.
     const indicated = !!perf && !perf.trueAirspeed;
     const speed = (kt) => Math.round(kt) + (indicated ? " KIAS" : " kt TAS");
+    // With the gallons also of fuel in kg, whose burn burnText leaves so,
+    // as the fuel and the flow of the aircraft have them, see liveFigures.
     const burn = (gph) =>
-      burnText(fuelIn(gph, route.fuelUnit, f.lbsPerGallon), route);
+      burnText(fuelIn(gph, route.fuelUnit, f.lbsPerGallon), route) +
+      (route.fuelUnit === "kg"
+        ? " (" + gallonsNote(gph, shownUnit(route), "/h").join("") + ")"
+        : "");
     return (
       '<div class="sdc-head">Cruise measured</div>' +
       figuresHtml(

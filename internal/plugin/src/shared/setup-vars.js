@@ -16,13 +16,43 @@
   }
 
   /**
+   * Which COWS DA40 the aircraft is, "NG" or "XLS", see COWS_DA40_TITLE:
+   * "" for any other. read as simCount's.
+   * @param {(name: string, unit: string) => any} read
+   */
+  function cowsDa40(read) {
+    const m = COWS_DA40_TITLE.exec(String(read("TITLE", "string")));
+    return m ? m[1].toUpperCase() : "";
+  }
+
+  /**
+   * Whether engine i, from 1, runs. In the COWS DA40 NG the sim's flag was
+   * seen to say no for minutes with the engine running, and yes with it
+   * stopped: there its RPM tells, but the flag between the two, and where
+   * the sim's own RPM says that this aircraft doesn't keep that L:var.
+   * UNCONFIRMED in the sim: that its engine stopped has none there either;
+   * else the flag tells, as elsewhere. read as simCount's.
+   * @param {number} i
+   * @param {(name: string, unit: string) => any} read
+   */
+  function engineRuns(i, read) {
+    const flag = !!read("ENG COMBUSTION:" + i, "bool");
+    if (cowsDa40(read) !== "NG") {
+      return flag;
+    }
+    const rpm = Number(read(COWS_NG_RPM, "number"));
+    const sims = Number(read("GENERAL ENG RPM:" + i, "rpm"));
+    return rpm > RUNNING_RPM || (flag && Math.max(rpm, sims) >= STOPPED_RPM);
+  }
+
+  /**
    * Whether the aircraft's engines all stand still, at least the first
    * looked at, as the live log does.
    */
   function enginesOff() {
     const n = Math.max(1, simCount("NUMBER OF ENGINES", MAX_ENGINES));
     for (let i = 1; i <= n; i++) {
-      if (SimVar.GetSimVarValue("ENG COMBUSTION:" + i, "bool")) {
+      if (engineRuns(i, (name, unit) => SimVar.GetSimVarValue(name, unit))) {
         return false;
       }
     }

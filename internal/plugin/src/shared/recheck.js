@@ -2,22 +2,23 @@
   /**
    * A read again of what a set-up, or a set again, set, see
    * CockpitSetup.recheckPass, which times it and sets again: it reads each
-   * step and says what became of it. lines are base's, what was told last,
-   * with what it says in place of each step's line; changed, it said
+   * step and says what became of it, see linesIn; changed, it said
    * something.
    */
   class RecheckPass {
     /**
      * @param {CockpitSetup} setup
-     * @param {SetupTold} base
      * @param {SetupStep[]} steps
      * @param {boolean} late
      * @param {() => boolean} current
      * @param {number} generation
      */
-    constructor(setup, base, steps, late, current, generation) {
+    constructor(setup, steps, late, current, generation) {
       this.setup = setup;
-      this.lines = base.lines.slice();
+      // said: each line said, and the one shown before it in its place, see
+      // linesIn.
+      /** @type {{ line: string, was: string | undefined }[]} */
+      this.said = [];
       this.steps = steps;
       this.late = late;
       this.current = current;
@@ -34,16 +35,25 @@
      */
     say(s, line, bad) {
       this.changed = true;
-      const i = this.lines.indexOf(/** @type {string} */ (s.shown));
-      if (i >= 0) {
-        this.lines[i] = line;
-      } else {
-        this.lines.push(line);
-      }
+      this.said.push({ line, was: s.shown });
       s.shown = line;
       console[bad ? "error" : "log"](
         "[SkyDemonConnect] cockpit set-up: " + line,
       );
+    }
+
+    /**
+     * lines, with each line said in place of the one shown before it, see
+     * say, else last.
+     * @param {string[]} lines
+     */
+    linesIn(lines) {
+      const out = lines.slice();
+      for (const { line, was } of this.said) {
+        const i = was === undefined ? -1 : out.indexOf(was);
+        out.splice(i < 0 ? out.length : i, i < 0 ? 0 : 1, line);
+      }
+      return out;
     }
 
     /**

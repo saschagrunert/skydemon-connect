@@ -201,6 +201,57 @@ test("Tracker: the sim's engines, at least the first, at most 16", () => {
   }
 });
 
+test("Tracker: the fuel flow and the engine of the COWS DA40, by its own L:vars where the sim's say otherwise", () => {
+  const XLS = "DA40-XLS Ribbon 2";
+  const NG = "DA40-NG White";
+  // What runs and flows by title, the sim's flag, flow and RPM, and the
+  // aircraft's own flow and RPM, which may be an earlier aircraft's.
+  for (const [title, flag, flow, rpm, ownFlow, ownRpm, runs, flows] of [
+    [XLS, 1, 0, 2300, 12.1, 0, true, 12.1],
+    [XLS, 1, 11.5, 2300, 12.1, 0, true, 11.5],
+    [XLS, 1, 0, 2300, 0, 0, true, 0],
+    [XLS, 1, 0, 2300, NaN, 0, true, 0],
+    [XLS, 0, 0, 0, 7.2, 2000, false, 0],
+    // Another's, also MSFS's own DA40, and the DA42.
+    ["Cessna Skyhawk G1000", 1, 0, 2300, 12.1, 0, true, 0],
+    ["DA40-NG Asobo", 1, 0, 2000, 12.1, 0, true, 0],
+    ["DA40-NG Asobo", 0, 0, 0, 12.1, 2000, false, 0],
+    ["DA42-NG White", 0, 0, 0, 12.1, 2000, false, 0],
+    [undefined, 1, 0, 2300, 12.1, 0, true, 0],
+    // The NG by its RPM, the flag wrong either way.
+    [NG, 0, 0, 0, 6, 2100, true, 6],
+    [NG, 0, 5.5, 0, 6, 705, true, 5.5],
+    [NG, 1, 0, 0, 6, 0, false, 0],
+    [NG, 0, 0, 1500, 6, 0, false, 0],
+    // By the flag between the two, and where only the sim has an RPM.
+    [NG, 1, 5, 0, 6, 300, true, 5],
+    [NG, 0, 0, 0, 6, 300, false, 0],
+    [NG, 1, 5, 2000, 0, 0, true, 5],
+  ]) {
+    const values = {
+      TITLE: title,
+      "NUMBER OF ENGINES": 1,
+      "ENG COMBUSTION:1": flag,
+      "ENG FUEL FLOW GPH:1": flow,
+      "GENERAL ENG RPM:1": rpm,
+      "L:DISP_FF": ownFlow,
+      "L:PROP_RPM_SENS:1": ownRpm,
+    };
+    const scope = app(values);
+    const t = new scope.Tracker((name, unit) => {
+      // An L:var is a plain number: any other unit converts it.
+      assert.ok(!name.startsWith("L:") || unit === "number", name);
+      return values[name] || 0;
+    });
+    t.tick(null);
+    const what = JSON.stringify(values);
+    assert.equal(t.blocks.prev.running, runs, what);
+    assert.equal(t.flowNow, flows, what);
+    // As the cockpit set-up and the loads ask it.
+    assert.equal(scope.enginesOff(), !runs, what);
+  }
+});
+
 test("blockTimes: a flight from parking to parking", () => {
   const state = { zulu: 1000, gs: 0, ground: true, running: false };
   const { tick } = tracker(state);

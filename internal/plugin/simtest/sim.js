@@ -88,6 +88,9 @@ class Sim {
     this.noted = noted;
     // The facilities of the sim's searches, see simLoader.
     this.facilities = airports;
+    // The METARs the sim has, by the code of the airport asked for, e.g.
+    // a station's nearby.
+    this.metars = {};
     this.state = GAME_STATES.loading;
     this.stateSubs = [];
     // climb is the height above the ground the aircraft climbs or
@@ -209,10 +212,13 @@ class Sim {
     };
   }
 
-  /** The sim's facility loader: its airports, none with a METAR. */
+  /** The sim's facility loader: its airports, with the METARs of metars. */
   loader() {
     return Object.assign(simLoader(this), {
-      getMetar: () => Promise.resolve(undefined),
+      getMetar: (code) => {
+        const text = this.metars[code];
+        return Promise.resolve(text && { icao: code, metarString: text });
+      },
     });
   }
 

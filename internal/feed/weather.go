@@ -36,7 +36,7 @@ const (
 	// flightSlot is the slot of the flight's ground station, see
 	// fisb.GroundStation; the airports' have the others, one each, of
 	// fisb.MaxMETARs kept at most, see capLocked. The EFB app sends as
-	// many at most, some 14 as a rule, see routeserver.MaxMETARs.
+	// many at most, some 14 as a rule, see weatherpost.MaxMETARs.
 	flightSlot = 1
 )
 

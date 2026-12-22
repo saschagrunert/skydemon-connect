@@ -25,15 +25,16 @@ import (
 
 const (
 	// openFor is how long after the page asked last a window counts as
-	// open: the page asks twice a second, one hidden at times less often.
+	// open: the page asks twice a second, one the browser hides once a
+	// second.
 	openFor = 5 * time.Second
 	// newsFor is how long what the EFB app handed over is shown as of now,
 	// and how long it gets for the first of a window: it asks for the route
 	// every 3 s, which tells it of the window, and then hands over each
 	// second.
 	newsFor = 10 * time.Second
-	// logAgain is how long none was open before another is logged: a
-	// browser has a hidden page ask once a minute only.
+	// logAgain is how long none was open before another is logged, so not
+	// each reload.
 	logAgain = 10 * time.Minute
 )
 
@@ -52,6 +53,26 @@ const (
 	// newsOther: it asks, but is of another version of SkyDemonConnect's,
 	// by its plugin's ID, from before an update, until MSFS starts again.
 	newsOther news = "other"
+	// newsRestart, newsTray and newsOff: why it can't, see Obstacle.
+	newsRestart news = "restart"
+	newsTray    news = "tray"
+	newsOff     news = "off"
+)
+
+// Obstacle is why the EFB app can't hand its page over, as far as the rest
+// of SkyDemonConnect knows, see Config.Obstacle.
+type Obstacle int
+
+const (
+	// None is nothing known.
+	None Obstacle = iota
+	// Restart is that MSFS runs without it until it starts again.
+	Restart
+	// SeeTray is another reason, which the tray menu tells.
+	SeeTray
+	// RoutesOff is that SkyDemon routes are off, with which the EFB app of
+	// a version before isn't updated. One of this version hands over.
+	RoutesOff
 )
 
 // Config is what a Window works with.
@@ -62,6 +83,9 @@ type Config struct {
 	// the same, see plugin.ID.
 	Plugin string
 	Files  *Files
+	// Obstacle tells why the EFB app can't hand its page over, nil for
+	// never. It is asked as the page is, and must not ask the Window.
+	Obstacle func() Obstacle
 }
 
 // Window is what the EFB app in the sim handed over for its page's window
@@ -71,7 +95,7 @@ type Window struct {
 
 	mu sync.Mutex
 	// challenge names the window open, anew for each opened after none
-	// was: a hand-over for one before is refused, see take. opened is when
+	// was: a hand-over for one before is refused, see expect. opened is when
 	// it was opened, and asked when its page asked last.
 	challenge     string
 	opened, asked time.Time
@@ -86,7 +110,7 @@ type Window struct {
 	page         []byte
 	number       int
 	taken, other time.Time
-	// started is when the last hand-over began, see tooSoon, and asks how
+	// started is when the last hand-over began, see handEvery, and asks how
 	// often the page asked since second, see askedTooOften.
 	started time.Time
 	asks    int
@@ -158,11 +182,24 @@ func (w *Window) ask() (news, []byte, int) {
 
 // newsLocked is what the page is told at now.
 func (w *Window) newsLocked(now time.Time) news {
-	switch {
-	case w.page != nil && now.Sub(w.taken) < newsFor:
+	if w.page != nil && now.Sub(w.taken) < newsFor {
 		return newsPage
+	}
+
+	obstacle := None
+	if w.cfg.Obstacle != nil {
+		obstacle = w.cfg.Obstacle()
+	}
+
+	switch {
+	case now.Sub(w.other) < newsFor && obstacle == RoutesOff:
+		return newsOff
 	case now.Sub(w.other) < newsFor:
 		return newsOther
+	case obstacle == Restart:
+		return newsRestart
+	case obstacle == SeeTray:
+		return newsTray
 	case now.Sub(w.opened) < newsFor:
 		return newsWaiting
 	}

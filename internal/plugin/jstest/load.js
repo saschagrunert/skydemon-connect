@@ -188,9 +188,11 @@ function kasKnob(values) {
  * one, else a small one, from the start floored to a small step going
  * up, ceiled going down: 1000 and 100 ft, or with metric, as a G1000
  * NXi's PFD in metres, 500 and 50 m, read back in feet. Each is recorded
- * as cockpitKeys records them.
+ * as cockpitKeys records them. Returns set(feet, is), which puts the
+ * altitude to feet, initialized or not, by is; told, if given, is called
+ * with whether it is initialized, as it may have changed.
  */
-function altSteps(values, initialized, metric) {
+function altSteps(values, initialized, metric, told = () => {}) {
   const event = "K:AP_ALT_VAR_SET_ENGLISH";
   const name = COCKPIT_KEYS[event][0];
   const taken = Object.getOwnPropertyDescriptor(values, event).set;
@@ -211,12 +213,18 @@ function altSteps(values, initialized, metric) {
         (init ? held : values["INDICATED ALTITUDE"] || 0) * unit,
       );
       init = true;
+      told(true);
       const dir = v < held ? -1 : 1;
       const big = Math.abs(v - held) > 999 && start % small === 0;
       const from = (dir > 0 ? Math.floor : Math.ceil)(start / small) * small;
       values[name] = (from + dir * (big ? large : small)) / unit;
     },
   });
+  return (feet, is) => {
+    values[name] = feet;
+    init = is;
+    told(is);
+  };
 }
 
 /**
@@ -388,6 +396,17 @@ function sdcFlat(html) {
     .join(" · ");
 }
 
+/** A line after its dot, as the app's markedHtml, of html. */
+function sdcItem(mark, html) {
+  return (
+    '<div class="sdc-item"><span class="sdc-mark' +
+    (mark ? " " + mark : "") +
+    '"></span>' +
+    html +
+    "</div>"
+  );
+}
+
 /** Lets the promises and the timers that fire on their own run. */
 async function settle() {
   for (let i = 0; i < 30; i++) {
@@ -432,6 +451,7 @@ module.exports = {
   sdcList,
   sdcFreq,
   sdcFlat,
+  sdcItem,
   recorded,
   quietConsole,
   TOKEN,

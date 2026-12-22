@@ -96,7 +96,7 @@ func (p *Plan) simbriefURL(w simbriefWeights) (string, error) {
 		{"type", typ},
 		{"reg", reg},
 		{"callsign", flightCallsign(p.Callsign)},
-		{"pax", count(p.Passengers, p.PassengersKnown)},
+		{"pax", count(p.simbriefPassengers(), p.PassengersKnown)},
 		{"units", w.units},
 		{"minfob", w.fuel},
 		{"minfob_units", w.fuelUnits},
@@ -127,15 +127,18 @@ func (p *Plan) simbriefURL(w simbriefWeights) (string, error) {
 // Internal ID of the airframe they saved there, see simbrief.AirframeID,
 // "" for none, as of one of SimBrief's own airframes, SimBrief's type of
 // it, base_type, and the plan's ICAO type, each an ICAO type designator,
-// e.g. C182, "" for none.
+// e.g. C182, "" for none; and its empty weight in the plan, 0 for none.
 type SimBriefAirframe struct {
 	ID, Type, ICAO string
+	OEWKg          float64
 }
 
 // checked is a as the link may name it: an ID or a type that isn't
 // valid is "".
 func (a SimBriefAirframe) checked() SimBriefAirframe {
-	out := SimBriefAirframe{ID: simbrief.AirframeID(a.ID), Type: a.Type, ICAO: a.ICAO}
+	out := SimBriefAirframe{
+		ID: simbrief.AirframeID(a.ID), Type: a.Type, ICAO: a.ICAO, OEWKg: a.OEWKg,
+	}
 	if !typeRE.MatchString(out.Type) {
 		out.Type = ""
 	}
@@ -205,6 +208,38 @@ func (p *Plan) knownAirframes() []SimBriefAirframe {
 	return out
 }
 
+// simbriefAirframe is the SimBrief airframe known that the link names,
+// see simbriefAircraft, ok if there is one: the newest of SkyDemon's
+// registration that fits SkyDemon's type, see fits.
+func (p *Plan) simbriefAirframe() (SimBriefAirframe, bool) {
+	if p.Registration == "" {
+		return SimBriefAirframe{}, false
+	}
+
+	for _, a := range p.knownAirframes() {
+		if a.fits(known(p.Type)) {
+			return a, true
+		}
+	}
+
+	return SimBriefAirframe{}, false
+}
+
+// simbriefPassengers are the passengers SimBrief's page is given, once
+// PassengersKnown: everyone aboard, the pilot too, as SimBrief's GA
+// airframes count, but without the pilot where the airframe the link
+// names holds the crew in its empty weight, see simbrief.CrewInEmpty, as
+// the import then reads them back, which would add one each time else. A
+// pilot alone still goes as one: pax=0 isn't verified, see SimBriefLink.
+func (p *Plan) simbriefPassengers() int {
+	a, ok := p.simbriefAirframe()
+	if !ok || !simbrief.CrewInEmpty(a.OEWKg, p.EmptyKg) {
+		return p.Passengers
+	}
+
+	return max(p.BesidesPilot, min(p.Passengers, 1))
+}
+
 // simbriefAircraft is the aircraft as SimBrief's page is given it, type
 // and reg, and how. The page, given reg, selects the pilot's saved
 // airframe of that registration and loads its options over the link's,
@@ -212,16 +247,16 @@ func (p *Plan) knownAirframes() []SimBriefAirframe {
 // an airframe's Internal ID as type instead, it selects that airframe
 // and keeps the link's values, CONFIRMED. So of the airframes known for
 // SkyDemon's registration, the newest that fits SkyDemon's type, see
-// fits, goes by its ID, without reg; one of SimBrief's own airframes by
-// SimBrief's type, e.g. C182 for SkyDemon's T182, which SimBrief doesn't
-// know, with reg, so that the plan has the registration, not that of
-// SimBrief's airframe: reg then likely selects no airframe of the
-// pilot's, UNCONFIRMED, as their latest plan of it was of none. Without
-// one that fits, valid, SkyDemon's type and registration go, ZZZZ left
-// out. In both, reg is left out where an airframe the pilot saved of the
-// registration, of another model, is known, see savedAirframes: reg
-// would select that one and load its options, and its type, over the
-// link's. The callsign goes in each.
+// simbriefAirframe, goes by its ID, without reg; one of SimBrief's own
+// airframes by SimBrief's type, e.g. C182 for SkyDemon's T182, which
+// SimBrief doesn't know, with reg, so that the plan has the
+// registration, not that of SimBrief's airframe: reg then likely
+// selects no airframe of the pilot's, UNCONFIRMED, as their latest plan
+// of it was of none. Without one that fits, valid, SkyDemon's type and
+// registration go, ZZZZ left out. In both, reg is left out where an
+// airframe the pilot saved of the registration, of another model, is
+// known, see savedAirframes: reg would select that one and load its
+// options, and its type, over the link's. The callsign goes in each.
 func (p *Plan) simbriefAircraft() (string, string, simbriefNaming) {
 	typ := known(p.Type)
 
@@ -235,17 +270,14 @@ func (p *Plan) simbriefAircraft() (string, string, simbriefNaming) {
 		reg = ""
 	}
 
-	for _, a := range airframes {
-		switch {
-		case !a.fits(typ):
-		case a.ID != "":
-			return a.ID, "", byAirframeID
-		default:
-			return a.Type, reg, bySimBriefType
-		}
+	switch a, ok := p.simbriefAirframe(); {
+	case !ok:
+		return typ, reg, otherType
+	case a.ID != "":
+		return a.ID, "", byAirframeID
+	default:
+		return a.Type, reg, bySimBriefType
 	}
-
-	return typ, reg, otherType
 }
 
 // savedAirframes are those of airframes the pilot saved, of an ID.

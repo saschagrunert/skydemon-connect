@@ -31,7 +31,7 @@ tools/go.mod `make verify-tidy`.
 lists the targets and what each needs; `make help` lists the main ones.
 The plugin's two scripts are made of the fragments in
 `internal/plugin/src`: edit those and run `go generate ./internal/plugin`,
-see [the layout](docs/development.md#build-test-and-release). After
+see [the layout](docs/development.md#the-plugins-scripts). After
 `go test ./internal/plugin -update`, run `make format`: the golden files
 it writes are checked by `make verify-format`. A change to
 the EFB app's page, its HTML, styles or texts, also needs
@@ -67,4 +67,5 @@ machine or CI can do for the Windows-only code.
   imperative, without a prefix or a trailing period, then a blank line and
   a body wrapped at 72 columns, often a list of `- area: what and why`.
 - Things that need MSFS, e.g. a new aircraft or avionics, can't be tested
-  in CI: say in the pull request what you tried in the sim.
+  in CI: say in the pull request what you tried in the sim, see
+  [Trying a change in MSFS](docs/development.md#trying-a-change-in-msfs).

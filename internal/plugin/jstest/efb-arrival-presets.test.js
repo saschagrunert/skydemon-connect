@@ -267,7 +267,7 @@ test("Sender: no arrival presets with the set-up off, nor on the ground", async 
 test("Sender: the arrival presets stay with the route the avionics hold until they took the one picked", () => {
   const { setup } = cockpitSender({ route: NAV_ROUTE }).s;
   const to = (id, picked) => ({ id, name: id, points: [], picked });
-  const of = (route) => setup.arrivalOf(route).id;
+  const of = (route) => setup.arrivalOf(route, { takeoffs: [] }).id;
   // Nothing in the avionics: the newest, picked or not.
   assert.equal(of(to("out")), "out");
   assert.equal(of(to("back", true)), "back");

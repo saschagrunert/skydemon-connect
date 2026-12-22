@@ -17,40 +17,14 @@ import (
 const FileHeader = "Skydemonconnect-File"
 
 // WeatherPath is where the EFB app's POST, with FileHeader, hands over
-// the sim's METARs, which the body tells as WeatherPost's JSON, for
-// GDL90, see Weather: while it wants them, as each answer to the EFB
-// app tells, see route.Route.GDL90Weather. weatherpost.Handler answers
-// it.
+// the sim's METARs, which the body tells as weatherpost.Post's JSON,
+// for GDL90, see Weather: while it wants them, as each answer to the
+// EFB app tells, see route.Route.GDL90Weather. weatherpost.Handler
+// answers it.
 const WeatherPath = "/weather"
-
-// WeatherSetParam is, in a POST to WeatherPath, the set of the sim's
-// METARs the EFB app looked them up for, see weatherpost.SetParam.
-const WeatherSetParam = weatherpost.SetParam
-
-// WeatherNotesParam is, in a POST to WeatherPath, how the EFB app's
-// lookups of the METARs went, for the log, MaxWeatherNotes bytes at most,
-// see weatherpost.NotesParam.
-const (
-	WeatherNotesParam = weatherpost.NotesParam
-	MaxWeatherNotes   = weatherpost.MaxNotes
-)
-
-// MaxMETARs is how many METARs a POST to WeatherPath takes at most, see
-// weatherpost.MaxMETARs.
-const MaxMETARs = weatherpost.MaxMETARs
 
 // Weather takes the sim's METARs for GDL90, see weatherpost.Weather.
 type Weather = weatherpost.Weather
-
-// WeatherPost is the body of a POST to WeatherPath, see weatherpost.Post.
-type WeatherPost = weatherpost.Post
-
-// PostedMETAR is a METAR of a WeatherPost, see weatherpost.PostedMETAR.
-type PostedMETAR = weatherpost.PostedMETAR
-
-// ErrTooManyWeather is why METARs weren't taken once too many POSTs of
-// them came in the last hour, see weatherpost.ErrTooMany.
-var ErrTooManyWeather = weatherpost.ErrTooMany
 
 // weatherSet is Config's Weather's set of the sim's METARs, see Weather:
 // 0, not wanted, without.

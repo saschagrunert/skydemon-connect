@@ -147,6 +147,11 @@ const testDefaultsText = " Fuel and payload: SkyDemon's defaults, as SimBrief's 
 // SkyDemon's aircraft of its registration: its SID, and that it has none.
 const testNoAircraftText = " SID NVO1A (runway 14L)." + noAircraftText
 
+// testNoAircraftLines is testNoAircraftText as the tray's box and the EFB
+// app have it, a line for each.
+const testNoAircraftLines = "\n\nSID NVO1A (runway 14L).\nNo aircraft of its registration in " +
+	"SkyDemon: pick the aircraft in SkyDemon."
+
 // What the tray tells, in plain words: where the user's file goes,
 // SkyDemon's routes folder missing, SimBrief's refusals and a network
 // error. None names the user, nor does the log.
@@ -702,6 +707,61 @@ func TestSimBriefImportAircraftType(t *testing.T) {
 		!strings.Contains(out.String(), "no aircraft of its registration in "+aircraft+
 			", and none or several of type PA28, saved as") {
 		t.Errorf("none: %q\n%s", text, out)
+	}
+}
+
+// SkyDemon's only aircraft of the plan's registration is the route's,
+// but the box and the log say so where it is of another type: not one of
+// its model, nor where the plan or SkyDemon gives no type.
+func TestSimBriefImportAircraftOtherType(t *testing.T) {
+	t.Parallel()
+
+	imp := newTypeImport(t)
+	plan, out := imp.plan, imp.out
+	path := filepath.Join(imp.aircraft, "Cessna 182 (D-EGRU).aircraft")
+
+	err := os.Remove(filepath.Join(imp.aircraft, "Beechcraft Bonanza (D-EGRU).aircraft"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ planned, aircraft, name, text, log string }{
+		{
+			"TBM9", "C182", "Cessna 182",
+			" SID NVO1A (runway 14L). The route has SkyDemon's Cessna 182, its only aircraft of " +
+				"D-EGRU, of type C182, not SimBrief's TBM9: pick yours in SkyDemon if it isn't.",
+			`aircraft "Cessna 182" (D-EGRU), of type C182, not the plan's TBM9, saved as`,
+		},
+		{"T182", "C182", "Cessna 182", "", ""},
+		{"", "C182", "Cessna 182", "", ""},
+		{"TBM9", "", "Cessna 182", "", ""},
+		{"C182", "C182", "", "", ""},
+	} {
+		what := fmt.Sprintf("%q for %q", tc.aircraft, tc.planned)
+		plan.Registration, plan.AircraftType = "DEGRU", tc.planned
+
+		err := os.WriteFile(path, fmt.Appendf(nil, `<Aircraft Name="%s" Registration="D-EGRU" `+
+			`Type="%s" />`, tc.name, tc.aircraft), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		before := len(out.String())
+		text, isErr := imp.s.now(t.Context())
+		logged := out.String()[before:]
+
+		if isErr || !strings.Contains(text, tc.text) || !strings.Contains(logged, tc.log) {
+			t.Errorf("%s: %q, want %q\n%s", what, text, tc.text, logged)
+		}
+
+		if tc.text == "" && (strings.Contains(text, "The route has") ||
+			!strings.Contains(logged, "(D-EGRU), saved as")) {
+			t.Errorf("%s: %q\n%s", what, text, logged)
+		}
+
+		if r := imp.saved(t, what)[0]; r.Aircraft.Registration != "D-EGRU" {
+			t.Errorf("%s: route %+v", what, r)
+		}
 	}
 }
 
@@ -1496,7 +1556,7 @@ func TestSimBriefImportBlocked(t *testing.T) {
 }
 
 // The EFB app's import saves as the tray's does, and says the same, as
-// its answer; why not is the error, as the tray says it.
+// its answer, a line for each note, as the tray's box has it; why not is the error, as the tray says it.
 func TestSimBriefImportForEFB(t *testing.T) {
 	t.Parallel()
 
@@ -1521,7 +1581,8 @@ func TestSimBriefImportForEFB(t *testing.T) {
 
 	done, err = s.ForEFB(t.Context())
 	if err != nil || done.Ask != "" || done.Text != fmt.Sprintf(savedText, "EDDK-EDLN",
-		"SimBrief.flightplan")+testNoAircraftText+servedText {
+		"SimBrief.flightplan")+servedText+testNoAircraftLines ||
+		done.Warns {
 		t.Errorf("saved: %+v, %v", done, err)
 	}
 
@@ -1613,11 +1674,12 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 	// Keep.
 	id := ask()
 
-	text, err := s.AnswerEFB(t.Context(), id, false)
-	if err != nil || text != "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK-EDLN "+
-		"isn't imported again. A new one you generate there comes in with Import latest SimBrief "+
-		"plan." {
-		t.Errorf("keep: %q, %v", text, err)
+	const keptText = "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK-EDLN isn't " +
+		"imported again. A new one you generate there comes in with Import latest SimBrief plan."
+
+	done, err := s.AnswerEFB(t.Context(), id, false)
+	if err != nil || done.Warns || done.Text != keptText {
+		t.Errorf("keep: %+v, %v", done, err)
 	}
 
 	kept("keep")
@@ -1652,14 +1714,15 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 	// Replace, the pilot's kept first as a copy, so that it can be undone.
 	id = ask()
 
-	text, err = s.AnswerEFB(t.Context(), id, true)
-	if err != nil || text != fmt.Sprintf(savedText, "EDDK-EDLN, made 1 hour ago,",
-		"SimBrief.flightplan")+testNoAircraftText+servedText+
-		" Your changed route is kept as SimBrief (your changes).flightplan." ||
+	done, err = s.AnswerEFB(t.Context(), id, true)
+	if err != nil || done.Warns || done.Text != fmt.Sprintf(savedText,
+		"EDDK-EDLN, made 1 hour ago,", "SimBrief.flightplan")+servedText+
+		testNoAircraftLines+
+		"\nYour changed route is kept as SimBrief (your changes).flightplan." ||
 		testutil.ReadFile(t, routes, simbrief.KeptName) != string(edited) ||
 		!strings.Contains(out.String(), "simbrief: plan 196259292 EDDK-EDLN replaced "+
 			"SimBrief.flightplan, as the pilot answered") {
-		t.Errorf("replace: %q, %v\n%s", text, err, out)
+		t.Errorf("replace: %+v, %v\n%s", done, err, out)
 	}
 
 	b, err := os.ReadFile(path)
@@ -1671,6 +1734,52 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 		"SimBrief.flightplan holds it, changed since it was written") != 3 {
 		t.Errorf("log %s", out)
 	}
+}
+
+// The EFB app is told, with Warns, that a plan imported may not be the one
+// wanted, first and on a line of its own, also of one that replaced the
+// pilot's changes as they answered: it is saved all the same.
+func TestSimBriefImportForEFBWarns(t *testing.T) {
+	t.Parallel()
+
+	plan := planMade("5", time.Now().Add(-3*24*time.Hour))
+
+	s, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := *plan
+
+		return &p, nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	warned := func(what string, done routeserver.Imported, err error) {
+		t.Helper()
+
+		if err != nil || done.Ask != "" || !done.Warns || !strings.HasPrefix(done.Text,
+			checkText+"it is more than 12 hours old.\n\nSaved SimBrief's plan ") {
+			t.Errorf("%s: %+v, %v", what, done, err)
+		}
+	}
+
+	done, err := s.ForEFB(t.Context())
+	warned("import", done, err)
+
+	err = os.WriteFile(filepath.Join(routes, simbrief.FileName),
+		[]byte("<DivelementsFlightPlanner />"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done, err = s.ForEFB(t.Context())
+	if err != nil || done.Ask == "" || done.Warns {
+		t.Fatalf("asked: %+v, %v", done, err)
+	}
+
+	done, err = s.AnswerEFB(t.Context(), done.Ask, true)
+	warned("replaced", done, err)
 }
 
 // An EFB question left unanswered, e.g. as the EFB app closed, is
@@ -1776,7 +1885,7 @@ func TestSimBriefImportKeepsCopy(t *testing.T) {
 	done, err := s.ForEFB(t.Context())
 	if err != nil || done.Ask != "" || !strings.HasPrefix(done.Text,
 		"Saved SimBrief's plan EDDK-EDLN") || !strings.HasSuffix(done.Text,
-		" Your changed route is kept as SimBrief (your changes).flightplan.") {
+		"\nYour changed route is kept as SimBrief (your changes).flightplan.") {
 		t.Errorf("newer: %+v, %v", done, err)
 	}
 

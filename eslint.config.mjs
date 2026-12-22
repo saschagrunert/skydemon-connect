@@ -264,7 +264,6 @@ export default [
         "crypto",
         "document",
         "fetch",
-        "localStorage",
         "location",
         "setTimeout",
         "window",

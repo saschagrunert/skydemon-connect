@@ -15,11 +15,11 @@ func testForm() *Form {
 		Groups: []FormGroup{
 			{Title: "Start", Fields: []FormField{
 				{Kind: FieldCheck, Label: "Start with MSFS", Checked: true},
-				{Kind: FieldCheck, Label: "Start with Windows", Off: "not on this PC"},
+				{Kind: FieldCheck, Label: "Start with Windows", Hint: "h", Off: "not on this PC"},
 			}},
 			{Title: "Network", Fields: []FormField{
 				{Kind: FieldText, Label: "Tablet", Cue: "auto"},
-				{Kind: FieldCheck, Label: "Send traffic"},
+				{Kind: FieldCheck, Label: "Send traffic", Hint: "the other aircraft"},
 				{Kind: FieldCheck, Label: "Send GDL90"},
 			}},
 			{Title: "Routes", Fields: []FormField{
@@ -83,6 +83,14 @@ func TestFormTemplate(t *testing.T) {
 	if it := item("Start with Windows", 0); it.style&wsDisabled == 0 ||
 		it.text != "Start with Windows (not on this PC)" {
 		t.Errorf("greyed-out checkbox: %q, %x", it.text, it.style)
+	}
+
+	if it := item("Send traffic", 0); it.text != "Send traffic: the other aircraft" {
+		t.Errorf("checkbox with a hint: %q", it.text)
+	}
+
+	if it := item("Send GDL90", 0); it.text != "Send GDL90" {
+		t.Errorf("checkbox: %q", it.text)
 	}
 
 	if it := item("Routes folder", 0); it.style&wsDisabled == 0 || it.class != classEdit {
