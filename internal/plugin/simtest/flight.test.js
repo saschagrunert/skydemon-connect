@@ -27,7 +27,7 @@ test("with a G1000, the route loads by itself at its start, and the airport sets
     pilot.powerOn();
     await pilot.stand(30);
     g1000.mfd.told(
-      "Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM GND/ATIS",
+      "Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM GND/ATIS, XPDR 7000",
     );
     assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
     // The EFB app's page tells of the G1000's doing, and has no Send to
@@ -82,16 +82,20 @@ test("with a G1000, a frequency the radio put back is set again: the page keeps 
     pilot.powerOn();
     await putBack(world, "COM ACTIVE FREQUENCY:1", 121.9, 124);
     await pilot.stand(30);
-    g1000.mfd.told("Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM ATIS");
-    efb.setup.told(/^The G1000: Cockpit set 00:00Z: .*, COM ATIS$/);
+    g1000.mfd.told(
+      "Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM ATIS, XPDR 7000",
+    );
+    efb.setup.told(/^The G1000: Cockpit set 00:00Z: .*, COM ATIS, XPDR 7000$/);
 
     // A minute later, the clock past 00:01Z.
     await pilot.stand(60);
     g1000.mfd.told(
-      "Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM GND/ATIS",
+      "Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM GND/ATIS, XPDR 7000",
     );
     assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
-    efb.setup.told(/^The G1000: Cockpit set 00:00Z: .*, COM GND\/ATIS$/);
+    efb.setup.told(
+      /^The G1000: Cockpit set 00:00Z: .*, COM GND\/ATIS, XPDR 7000$/,
+    );
     assert.equal(efb.setup.count(/^The G1000: Cockpit set 00:00Z: /), 2);
     assert.equal(efb.setup.count(/^The G1000: Cockpit set /), 2);
   }));
@@ -128,9 +132,11 @@ test("with a G1000 whose COM2 takes no frequency, a route saved after the landin
     await pilot.stand(5);
     skyDemon.save(route(EDBB, EDCC));
     await pilot.stand(60);
-    g1000.mfd.told("Cockpit set: ALT 3000, HDG/CRS, QNH, COM; not taken: COM2");
+    g1000.mfd.told(
+      "Cockpit set: ALT 3000, HDG/CRS 303, QNH 1013, COM UNICOM; not taken: COM2",
+    );
     efb.setup.told(
-      "The G1000: Cockpit set 00:12Z: ALT 3000, HDG/CRS, QNH, COM; not taken: COM2",
+      "The G1000: Cockpit set 00:12Z: ALT 3000, HDG/CRS 303, QNH 1013, COM UNICOM; not taken: COM2",
     );
   }));
 

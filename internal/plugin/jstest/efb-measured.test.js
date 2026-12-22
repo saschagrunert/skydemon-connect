@@ -99,10 +99,13 @@ function pilot(route, globals) {
   };
   const flown = () => measured.flown.get();
   // What the page says of it, see landedHtml: the flight's figures on one
-  // line, then a line for each altitude of the cruise, and the hint.
+  // line, without the block times, then a line for each altitude of the
+  // cruise, and the hint.
   const text = () => {
     const [flight, cruise = ""] = scope
       .landedHtml(tracker.times, null, flown())
+      .replace(/Block time.*?sdc-figure">/, "")
+      .replace(/<div class="sdc-rule">.*?(?=<div class="sdc-head">|$)/, "")
       .replace(/<span class="sdc-sep">[^<]*<\/span>/g, ". ")
       .replace(/&#39;/g, "'")
       .split('<div class="sdc-head">Cruise measured</div>');

@@ -1563,7 +1563,7 @@ func TestSimBriefUnitsWired(t *testing.T) {
 		t.Fatal("not kg before a plan")
 	}
 
-	imports.ForTray(func(string, bool) {}, func(string, func(bool, bool)) {})
+	imports.ForTray(func(string, bool) {}, func(string) {}, func(string, func(bool, bool)) {})
 
 	if !testutil.WaitFor(10*time.Second, cfg.SimBriefPounds) || fetches.Load() != 1 {
 		t.Errorf("%d fetches, pounds %v", fetches.Load(), cfg.SimBriefPounds())

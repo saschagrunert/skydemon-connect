@@ -104,6 +104,7 @@ function served(route, savedAt) {
     vfr: route.vfr,
     loads: route.loads,
     performance: route.performance,
+    profile: route.profile,
     fuelUnit: "L",
     fuelShown: "L",
   };

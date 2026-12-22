@@ -18,9 +18,10 @@
    * loading, whether it says so of one on Load in the avionics, see
    * Sender.asking; of, what the set-up shown is of, see Sender.setupOf,
    * and told, whether it counts, see Sender.setUpSaid; missed, whether
-   * load warns, see Sender.loadsMissed; flight, the flight it is of, see
-   * Sender.flight.
-   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flight: number }} PageState
+   * load warns, see Sender.loadsMissed; flown, whether the aircraft has
+   * flown, until a turnaround, see Sender.setupFlew; flight, the flight it
+   * is of, see Sender.flight.
+   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, flight: number }} PageState
    */
 
   /**
@@ -40,6 +41,7 @@
       of: "",
       told: false,
       missed: false,
+      flown: false,
       flight: 0,
     };
   }
@@ -610,6 +612,7 @@
         of: this.setupOf(),
         told: this.setUpSaid() !== "",
         missed: false,
+        flown: this.flewSeen !== false,
         flight: this.flight,
       };
       now.missed = this.loadsMissed(now.load);

@@ -570,9 +570,16 @@
     return ' <span class="sdc-tag">' + word + "</span>";
   }
 
-  /** A fuel amount of the log, red when below 0. */
-  function fuelHtml(text, amount) {
-    return amount < 0 ? '<span class="sdc-low">' + text + "</span>" : text;
+  /**
+   * A fuel amount, as HTML, red when below 0, else in the colour of low,
+   * where it is too little, see Live.low.
+   * @param {string} text
+   * @param {number} amount
+   * @param {LowFuel} [low]
+   */
+  function fuelHtml(text, amount, low = "") {
+    const cls = amount < 0 ? "sdc-low" : low;
+    return cls ? '<span class="' + cls + '">' + text + "</span>" : text;
   }
 
   /**
@@ -633,8 +640,27 @@
   }
 
   // The attribute of a row of routeHtml that tells its point, by its
-  // number from the start, 0.
+  // number from the start, 0, and that of the row in place of the points
+  // passed.
   const POINT_ATTR = "data-point";
+  const PASSED_ATTR = "data-passed";
+
+  /**
+   * How many points, from the start on, the pilot log of live shows as one
+   * row, see routeHtml: those before the one flown to, but, while they are
+   * folded, none from open on, a point whose details show, so that nothing
+   * moves under the pilot's finger as it is passed: the view closes it at
+   * the next one, see showDetails. 0 for one alone, nor in the log of a
+   * route just flown, which has no way ahead.
+   * @param {Live & { legIndex: number }} live
+   * @param {number | null} open
+   * @param {boolean} unfolded
+   */
+  function pointsPassed(live, open, unfolded) {
+    const at = live.legIndex;
+    const n = open !== null && !unfolded ? Math.min(at, open) : at;
+    return live.at[at] && n > 1 ? n : 0;
+  }
 
   /**
    * The route's pilot log, as HTML, with the live log in flight: a row
@@ -647,13 +673,17 @@
    * see POINT_ATTR, opens below it what else the leg has, see
    * pointMoreHtml: open is the point it is of, null for none, and tuned
    * what the last tap on a frequency there did. The fuel in the unit the
-   * route shows it in, see shownUnit; the units are in the headings.
+   * route shows it in, see shownUnit; the units are in the headings. The
+   * points passed, see pointsPassed, are one row, which tells the last,
+   * see PASSED_ATTR, to which unfolded, by a tap on it, adds them; null
+   * shows them without it, as before the flight and once it is over.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
    * @param {Tuned | null} [tuned]
+   * @param {boolean | null} [unfolded]
    */
-  function routeHtml(d, live, open, tuned) {
+  function routeHtml(d, live, open = null, tuned = null, unfolded = null) {
     const r = d.route;
     const flying = logsLive(live, r);
     const unit = shownUnit(r);
@@ -662,23 +692,33 @@
     const allMagnetic = legs.every((leg) => leg.track.mag);
     const cell = (top, bottom) =>
       "<td>" + top + (bottom ? below(bottom) : "") + "</td>";
+    const passed =
+      flying && unfolded !== null ? pointsPassed(live, open, unfolded) : 0;
     const fuelCell = (i, est) => {
       const plan = left[i];
       const planned =
         plan !== null
           ? fuelHtml(tenthText(plan) + (flying ? fuelWord("plan") : ""), plan)
           : "";
-      return est !== null
-        ? cell(fuelHtml(tenthText(est) + fuelWord("est"), est), planned)
-        : cell(planned, "");
+      if (est === null || !live) {
+        return cell(planned, "");
+      }
+      const text = tenthText(est) + fuelWord("est");
+      return cell(
+        fuelHtml(text, est, i === legs.length ? live.low : ""),
+        planned,
+      );
     };
     const row = (i, cells) => {
+      if (i < passed && !unfolded) {
+        return "";
+      }
       // The destination is of the last leg, which stays the one flown.
       const at = flying ? live.passed[i] : null;
-      const passed =
+      const behind =
         flying &&
         ((i > 0 && i < live.legIndex) || (at !== null && at !== undefined));
-      const cls = passed
+      const cls = behind
         ? "sdc-passed"
         : flying && i === live.legIndex
           ? "sdc-active"
@@ -791,12 +831,47 @@
         flying ? "Est/plan" : "Plan",
       ) +
       "</tr>" +
+      (flying && passed > 0
+        ? passedHtml(
+            passed,
+            legs[passed - 2].to,
+            live.passed[passed - 1],
+            !!unfolded,
+          )
+        : "") +
       rows +
       '<tr class="sdc-total"><td colspan="6">' +
       listHtml(["Total " + total[0]].concat(total.slice(1))) +
       "</td></tr></table>" +
       '<div class="sdc-hint">Tap a point for its leg and frequencies, a frequency to tune it</div>' +
       creditsHtml(r.points)
+    );
+  }
+
+  /**
+   * The row of the pilot log for the n points passed, the last called
+   * name, at at, the sim's UTC, none where the aircraft didn't come near
+   * it: as a line to tap, open while they show below it.
+   * @param {number} n
+   * @param {string} name
+   * @param {number | null | undefined} at
+   * @param {boolean} open
+   */
+  function passedHtml(n, name, at, open) {
+    return (
+      '<tr class="sdc-behind" ' +
+      PASSED_ATTR +
+      '="' +
+      n +
+      '"><td colspan="6"><div class="sdc-fold' +
+      (open ? " open" : "") +
+      '"><div class="sdc-grow">' +
+      n +
+      ' points passed, <span class="sdc-name">' +
+      nameHtml(name) +
+      "</span>" +
+      (at !== null && at !== undefined ? " " + zuluText(at) : "") +
+      '</div><div class="sdc-chevron"></div></div></td></tr>'
     );
   }
 
@@ -1128,11 +1203,12 @@
   ];
 
   /**
-   * The block times known so far, and the flight and block time, as HTML,
-   * see figuresHtml: "" before any.
+   * The block times known so far, as HTML, see figuresHtml, with the
+   * flight and block time, unless alone: "" before any.
    * @param {BlockTimes} t
+   * @param {boolean} [alone]
    */
-  function timesHtml(t) {
+  function timesHtml(t, alone = false) {
     /** @type {Figure[]} */
     const figures = [];
     for (const [k, label] of TIME_NAMES) {
@@ -1141,7 +1217,7 @@
       }
     }
     const span = (label, from, to) => {
-      if (from !== null && to !== null) {
+      if (!alone && from !== null && to !== null) {
         figures.push({ label, value: duration(secondsBetween(from, to)) });
       }
     };
@@ -1476,8 +1552,8 @@
     ".skydemon-connect .sdc-tab + .sdc-tab { margin-left: 8px; }" +
     ".skydemon-connect .sdc-tab.sdc-on { background: #0078c0;" +
     " color: white; }" +
-    // The status line, on every page, to tap: its dot and text, and a time
-    // or a step at its end; amber where something is wrong.
+    // The status line, on every page, to tap: its dot and text, and a step
+    // at its end; amber where something is wrong.
     ".skydemon-connect .sdc-status { display: flex; align-items: center;" +
     " min-height: 2.1em; box-sizing: border-box; margin: 10px 0 14px;" +
     " padding: 8px 14px; border-radius: 10px; }" +
@@ -1635,16 +1711,16 @@
     ".skydemon-connect .sdc-second + .sdc-second { margin-left: 8px; }" +
     ".skydemon-connect .sdc-second.sdc-on { background: #3aa0e0; }" +
     // Buttons, spaced below and to the right, also when they wrap, the row
-    // as much wider: outlined, but for the one the page needs, sdc-needed,
-    // which is filled. A button too wide for its row wraps its text, never
-    // sticking out.
+    // as much wider: outlined, a little lighter than their card, but for
+    // the one the page needs, sdc-needed, which is filled. A button too
+    // wide for its row wraps its text, never sticking out.
     ".skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap;" +
     " margin-right: -12px; }" +
     ".skydemon-connect .sdc-card > .sdc-buttons { margin-bottom: 4px; }" +
     ".skydemon-connect .sdc-button { flex: 1 1 auto; max-width: 100%;" +
     " box-sizing: border-box; margin: 0 12px 12px 0; padding: 10px 20px;" +
-    " border: 2px solid #5b6474; border-radius: 10px;" +
-    " text-align: center; }" +
+    " border: 2px solid #8b95a6; border-radius: 10px;" +
+    " background: rgba(255, 255, 255, 0.1); text-align: center; }" +
     // One beside a card's head, see SkyDemonConnectView.split, or below it,
     // as wide as the card, where the head would be less than 10 em wide:
     // the head takes nearly all of the room left.
@@ -1658,7 +1734,8 @@
     " border-color: #0078c0; }" +
     // The routes of a file of several, see fileRoutesHtml, the one picked
     // filled, not as a button that does something.
-    ".skydemon-connect .sdc-button.sdc-route { text-align: left; }" +
+    ".skydemon-connect .sdc-button.sdc-route { text-align: left;" +
+    " background: none; }" +
     ".skydemon-connect .sdc-button.sdc-route.sdc-picked {" +
     " border-color: #3aa0e0; background: #1f4159; }" +
     // A switch, see switchHtml: a knob on its track, at the right and
@@ -1667,15 +1744,19 @@
     " padding: 8px 0; }" +
     ".skydemon-connect .sdc-word { flex: none; margin: 0 16px; }" +
     ".skydemon-connect .sdc-track { flex: none; width: 76px; height: 42px;" +
-    " box-sizing: border-box; padding: 5px; border-radius: 21px;" +
-    " background: #5b6474; }" +
-    ".skydemon-connect .sdc-track.sdc-on { padding-left: 39px;" +
+    " box-sizing: border-box; padding: 3px; border-radius: 21px;" +
+    " border: 2px solid #8b95a6; background: #5b6474; }" +
+    ".skydemon-connect .sdc-track.sdc-on { padding-left: 37px;" +
     " background: #0078c0; }" +
     ".skydemon-connect .sdc-knob { width: 32px; height: 32px;" +
     " border-radius: 50%; background: white; }" +
-    // The next point, see nextHtml, magenta as the leg flown on a map.
+    // The next point, see nextHtml, magenta as the leg flown on a map,
+    // the leg's altitude at the end of its line.
+    ".skydemon-connect .sdc-next { display: flex; align-items: baseline; }" +
     ".skydemon-connect .sdc-next .sdc-to { font-size: 1.6429em;" +
     " line-height: 1.1em; color: #f58cf5; }" +
+    ".skydemon-connect .sdc-next .sdc-huge { flex: none; margin-left: 16px;" +
+    " line-height: 1.1em; }" +
     ".skydemon-connect .sdc-row { display: flex; flex-wrap: wrap;" +
     " justify-content: space-between; }" +
     ".skydemon-connect .sdc-huge { font-size: 1.6429em; line-height: 1.2em;" +
@@ -1686,6 +1767,8 @@
     " font-weight: normal; }" +
     ".skydemon-connect .sdc-last { padding-top: 14px;" +
     " border-top: 1px solid #4a505c; }" +
+    // The block times below what the landing's card sums up.
+    ".skydemon-connect .sdc-rule { border-top: 1px solid #4a505c; }" +
     ".skydemon-connect table { border-collapse: collapse; }" +
     ".skydemon-connect td { padding: 4px 24px 4px 0; }" +
     // 6 columns, as wide as the page, fixed: they fit a column of about
@@ -1736,6 +1819,10 @@
     ".skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px;" +
     " border-top: 1px solid #a0a8b8; }" +
     ".skydemon-connect .sdc-passed { color: #99a1b0; }" +
+    // The row of the points passed: a line to tap, 60 px high too.
+    ".skydemon-connect .sdc-legs .sdc-behind td { padding: 0 6px 0 8px;" +
+    " color: #a0a8b8; }" +
+    ".skydemon-connect .sdc-behind .sdc-fold { padding: 17px 0; }" +
     ".skydemon-connect .sdc-active { background: #3b2f42; }" +
     ".skydemon-connect .sdc-legs .sdc-active td:first-child {" +
     " border-left-color: #f58cf5; }" +

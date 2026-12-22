@@ -6,27 +6,32 @@ package tray
 // the next out; one while another waits is dropped, and one the window
 // couldn't be told of is taken back. All are only logged.
 func (t *tray) report(text string, isErr bool) {
-	t.reportNote(note{text: text, isErr: isErr, folder: "", answer: nil})
+	t.reportNote(note{text: text, isErr: isErr, warns: false, folder: "", answer: nil})
+}
+
+// warn reports text, which starts with a warning, as report does.
+func (t *tray) warn(text string) {
+	t.reportNote(note{text: text, isErr: false, warns: true, folder: "", answer: nil})
 }
 
 // reportSaved reports text, which tells of a file saved in folder, as
 // report does: the box offers to open folder.
 func (t *tray) reportSaved(text, folder string) {
-	t.reportNote(note{text: text, isErr: false, folder: folder, answer: nil})
+	t.reportNote(note{text: text, isErr: false, warns: false, folder: folder, answer: nil})
 }
 
 // ask reports text, a question, as report does, in a box with Yes and No,
 // and hands answer the reply, on the tray's thread; a note not shown, as
 // report has it, is answered as not answered, from where it was dropped.
 func (t *tray) ask(text string, answer func(yes, answered bool)) {
-	t.reportNote(note{text: text, isErr: false, folder: "", answer: answer})
+	t.reportNote(note{text: text, isErr: false, warns: false, folder: "", answer: answer})
 }
 
 // reportNote is report of n.
 func (t *tray) reportNote(n note) {
 	hwnd := t.window.Load()
 	if hwnd == 0 {
-		t.opts.Log.Printf("tray: not shown, the tray is closed: %s", n.text)
+		t.opts.Log.Printf("tray: not shown, the tray is closed: %s", n.line())
 		n.dropped()
 
 		return
@@ -35,7 +40,7 @@ func (t *tray) reportNote(n note) {
 	select {
 	case t.notes <- n:
 	default:
-		t.opts.Log.Printf("tray: not shown, another note waits: %s", n.text)
+		t.opts.Log.Printf("tray: not shown, another note waits: %s", n.line())
 		n.dropped()
 
 		return
@@ -51,7 +56,7 @@ func (t *tray) reportNote(n note) {
 func (t *tray) dropNote(why string) {
 	select {
 	case n := <-t.notes:
-		t.opts.Log.Printf("tray: not shown, %s: %s", why, n.text)
+		t.opts.Log.Printf("tray: not shown, %s: %s", why, n.line())
 		n.dropped()
 	default:
 	}
@@ -68,11 +73,11 @@ func (t *tray) showNote() {
 			t.show(n)
 		case noteHeld:
 			if old := t.held.hold(n); old != nil {
-				t.opts.Log.Printf("tray: not shown, a newer note came: %s", old.text)
+				t.opts.Log.Printf("tray: not shown, a newer note came: %s", old.line())
 				old.dropped()
 			}
 		case noteLogged:
-			t.opts.Log.Printf("tray: not shown, quitting: %s", n.text)
+			t.opts.Log.Printf("tray: not shown, quitting: %s", n.line())
 			n.dropped()
 		}
 	default:
@@ -91,6 +96,10 @@ func (t *tray) show(n note) {
 
 		n.answer(yes && !t.quitting, !t.quitting)
 		t.showHeld()
+
+		return
+	case n.warns:
+		t.whileOpen(func() { t.ui.warning(n.text) })
 
 		return
 	case n.folder == "":
@@ -128,7 +137,7 @@ func (t *tray) showHeld() {
 	switch {
 	case n == nil:
 	case t.quitting:
-		t.opts.Log.Printf("tray: not shown, quitting: %s", n.text)
+		t.opts.Log.Printf("tray: not shown, quitting: %s", n.line())
 		n.dropped()
 	default:
 		t.show(*n)

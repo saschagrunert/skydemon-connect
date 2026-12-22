@@ -18,6 +18,34 @@
   }
 
   /**
+   * Whether the fuel left at the destination of route, left, in the unit
+   * the route shows fuel in, is too little: "sdc-low", red, at or below
+   * the unusable fuel, "sdc-warn", amber, below RESERVE_MIN on top of it
+   * at the cruise burn SkyDemon plans with, each with more minutes on
+   * top, else "". Not by the flow now, which would tell less as the pilot
+   * throttles back; nothing without a planned burn.
+   * @param {number} left
+   * @param {ServerRoute} route
+   * @param {number} [more]
+   * @returns {LowFuel}
+   */
+  function lowFuel(left, route, more = 0) {
+    const cruise = cruiseAt(route.performance, plannedLevel(route));
+    if (!cruise || !(cruise.burn > 0)) {
+      return "";
+    }
+    const least = (minutes) =>
+      shownAmount(
+        unusableFuel(route) + (cruise.burn * (minutes + more)) / 60,
+        route,
+      );
+    if (left <= least(0)) {
+      return "sdc-low";
+    }
+    return left < least(RESERVE_MIN) ? "sdc-warn" : "";
+  }
+
+  /**
    * How long the fuel planned, less the taxi fuel and the unusable fuel,
    * lasts at the cruise burn of the planned level, in seconds: null
    * without a burn or more fuel than those. As VATSIM's form has it, see

@@ -10,7 +10,7 @@ const { load, simVar, plain, quietConsole } = require("./load.js");
 
 /** The display's message element, as the plugin makes it. */
 function display() {
-  const el = { style: {}, textContent: "" };
+  const el = { style: {}, textContent: "", appendChild: () => {} };
   return {
     el,
     document: {

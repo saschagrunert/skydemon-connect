@@ -303,10 +303,20 @@
   /**
    * What the page says as SkyDemonConnect answers without a route: why,
    * reason, where it says, else that none was saved yet. Also where a
-   * route plugin loads the routes, as it has none to load either.
+   * route plugin loads the routes, as it has none to load either. Of
+   * routes turned off, in the page's own words: SkyDemonConnect's are as
+   * short as the MFD's line needs them.
    * @param {string} reason
    */
   function noRouteYetText(reason) {
+    if (noneKind(reason) === "off") {
+      return (
+        "SkyDemon routes are off: " +
+        (reason.endsWith("-no-route")
+          ? "SkyDemonConnect was started with -no-route"
+          : "tick them in SkyDemonConnect's Settings, then restart it")
+      );
+    }
     return reason
       ? "SkyDemonConnect: " + reason
       : "No SkyDemon route on this PC yet: save one in SkyDemon on the PC";

@@ -11,6 +11,7 @@ const (
 	mbDefButton2    = 0x100
 	mbIconError     = 0x10
 	mbIconQuestion  = 0x20
+	mbIconWarning   = 0x30
 	mbIconInfo      = 0x40
 	idYes           = 6
 	mbSetForeground = 0x10000
@@ -36,6 +37,10 @@ func ShowError(text string) { _ = messageBox(0, text, mbIconError) }
 // ShowErrorFor shows a modal error dialog owned by the window owner, which
 // it disables while it is open.
 func ShowErrorFor(owner uintptr, text string) { _ = messageBox(owner, text, mbIconError) }
+
+// ShowWarningFor shows a modal warning dialog owned by the window owner,
+// which it disables while it is open.
+func ShowWarningFor(owner uintptr, text string) { _ = messageBox(owner, text, mbIconWarning) }
 
 // ShowInfo shows a modal information dialog.
 func ShowInfo(text string) { _ = messageBox(0, text, mbIconInfo) }

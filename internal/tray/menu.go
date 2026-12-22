@@ -249,7 +249,7 @@ func (t *tray) useRoute(route int, revision string) {
 // SkyDemon's routes, in the background.
 func (t *tray) importFromSimBrief() {
 	if t.opts.Import != nil {
-		t.opts.Import(t.report, t.ask)
+		t.opts.Import(t.report, t.warn, t.ask)
 	}
 }
 

@@ -252,7 +252,7 @@ async function g1000Reads(route) {
           console: quietConsole().console,
           document: {
             getElementById: () => null,
-            createElement: () => ({ style: {} }),
+            createElement: () => ({ style: {}, appendChild: () => {} }),
             body: { appendChild: () => {} },
           },
           SimVar: simVar(Object.assign({}, values)),

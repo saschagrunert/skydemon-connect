@@ -141,7 +141,9 @@
       // open, whether each does, of the flight openFor, see PageState,
       // each closed as a flight starts or ends; can, whether each has
       // more to show. openPoint is the point of the pilot log whose
-      // details a tap opened, null for none, see routeHtml.
+      // details a tap opened, null for none, openLeg the leg flown as it
+      // did, and unfolded, whether one opened the points passed, see
+      // routeHtml.
       /** @type {Record<string, boolean>} */
       this.open = { about: false, fuel: false, setup: false };
       /** @type {Record<string, boolean>} */
@@ -154,6 +156,9 @@
       this.openFor = 0;
       /** @type {number | null} */
       this.openPoint = null;
+      /** @type {number | null} */
+      this.openLeg = null;
+      this.unfolded = false;
       // shownPage is the page shown, "" until first arranged, phase the
       // flight's, whose page shows unless the pilot picked one, picked, in
       // this phase, "" for none; pressedAt when a tap began, 0 while none
@@ -314,12 +319,13 @@
               "sdc-card",
               div("planHead", "sdc-list"),
               ...this.folded("about"),
+              div("fileRoutes", "sdc-buttons"),
+              // Below the routes to pick from, one of the two at most.
               div(
                 "sendRow",
                 "sdc-buttons",
                 div("sendHere", "sdc-button sdc-needed", "Send to avionics"),
               ),
-              div("fileRoutes", "sdc-buttons"),
               div(
                 "useButtons",
                 "sdc-buttons",
@@ -520,10 +526,21 @@
       tap("loadsSwitch", () => sender.toggleLoads());
       r.log.instance.addEventListener("click", (e) => {
         const point = tappedNumber(e && e.target, POINT_ATTR, 0);
+        const passed = tappedNumber(e && e.target, PASSED_ATTR, 0);
         if (point !== null) {
           this.openPoint = this.openPoint === point ? null : point;
-          this.showDetails(sender.live.get());
+          const live = sender.live.get();
+          this.openLeg = live && live.legIndex;
+        } else if (passed !== null) {
+          this.unfolded = !this.unfolded;
+          // One of them goes with its row.
+          if (this.openPoint !== null && this.openPoint < passed) {
+            this.openPoint = null;
+          }
+        } else {
+          return;
         }
+        this.showDetails(sender.live.get());
       });
       for (const name of Object.keys(this.open)) {
         tap(name + "Fold", () => this.toggle(name));
@@ -572,6 +589,7 @@
       );
       all(
         [
+          sender.status,
           sender.setupStatus,
           sender.setupLines,
           sender.setupState,
@@ -680,6 +698,7 @@
       if (page.flight !== this.openFor) {
         this.openFor = page.flight;
         this.openPoint = null;
+        this.unfolded = false;
         this.picked = "";
         for (const name of Object.keys(this.open)) {
           this.open[name] = false;
@@ -918,7 +937,7 @@
      * The status line, see statusOf, on every page, and on the Cockpit
      * page what happened to the route in full, with the button that sends
      * it, filled where the page needs it, see PageState, and then on the
-     * Plan page too.
+     * Plan page too, see showSend.
      */
     showStatus() {
       const s = this.props.sender;
@@ -945,7 +964,7 @@
       this.html("statusBar", statusLineHtml(line, more));
       this.refs.statusBar.instance.classList.toggle(
         "sdc-bad",
-        line.mark === "warn",
+        line.mark === "warn" && !line.quiet,
       );
       this.shown("statusBar", line.text !== "");
       // Its name where the line may not have it: of the newest route.
@@ -972,9 +991,22 @@
       const send = s.sendText();
       this.refs.send.instance.textContent = send;
       this.refs.sendHere.instance.textContent = send;
-      this.shown("sendRow", page.send);
+      this.showSend();
       this.shown("sendButtons", page.send || s.canSend.get());
       this.needed("send", page.send);
+    }
+
+    /**
+     * The Plan page's Send to avionics, where the page needs it, see
+     * PageState: not beside Use this route, as it would send the route
+     * handed out, not the one picked above it.
+     */
+    showSend() {
+      const s = this.props.sender;
+      this.shown(
+        "sendRow",
+        s.page.get().send && !(s.canFile.get() && s.canUse.get()),
+      );
     }
 
     /**
@@ -1032,7 +1064,11 @@
           "",
           setup.summary ||
             s.setUpBefore() ||
-            (s.setupSwitch.on.get() ? "Not set yet" : "Cockpit set-up is off"),
+            (!s.setupSwitch.on.get()
+              ? "Cockpit set-up is off"
+              : noneKind(s.reason) === "off"
+                ? "Off while SkyDemon routes are off"
+                : "Not set yet"),
         );
       }
       // What a tap on its button asked for, see PageState.
@@ -1319,6 +1355,7 @@
       this.shown("fileRoutes", can && routes.length > 0);
       this.shown("useButtons", can && canUse);
       this.shown("useLine", can && canUse);
+      this.showSend();
     }
 
     /**
@@ -1365,7 +1402,24 @@
       // Sender.flightName.
       const name = this.props.sender.noRoute.get();
       const tuned = this.props.sender.tuned.get();
-      const of = [d, name, this.openPoint, tuned];
+      // Over, the flight is looked at whole.
+      const unfolded = this.landedShown() ? null : this.unfolded;
+      // One left open two points behind is closed, so that it folds with
+      // the others, e.g. the start's, opened for its Tower's frequency:
+      // not during a tap, which may close it. Only as the flight goes on,
+      // so that one opened that far behind shows until the next point.
+      if (
+        this.openPoint !== null &&
+        d &&
+        logsLive(live, d.route) &&
+        unfolded === false &&
+        live.legIndex !== this.openLeg &&
+        pointsPassed(live, null, false) > this.openPoint + 1 &&
+        !this.pressing()
+      ) {
+        this.openPoint = null;
+      }
+      const of = [d, name, this.openPoint, tuned, unfolded];
       if (
         !logged &&
         !this.loggedShown &&
@@ -1385,7 +1439,7 @@
       this.html(
         "log",
         d
-          ? routeHtml(d, live, this.openPoint, tuned)
+          ? routeHtml(d, live, this.openPoint, tuned, unfolded)
           : name
             ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
             : '<div class="sdc-plain">No route yet</div>',
@@ -1445,17 +1499,24 @@
      * place, see landedHtml.
      */
     showNext() {
-      const s = this.props.sender;
-      const landed = s.times.get().landing !== null && s.flown.get();
       this.part(
         "nextCard",
-        landed ? "" : nextHtml(this.routeShown(), s.live.get()),
+        this.landedShown()
+          ? ""
+          : nextHtml(this.routeShown(), this.props.sender.live.get()),
       );
+    }
+
+    /** Whether the flight is summed up after its landing: see showTimes. */
+    landedShown() {
+      const s = this.props.sender;
+      return s.times.get().landing !== null && s.flown.get() !== null;
     }
 
     /**
      * The block times, and once the flight is summed up after its landing,
-     * where the aircraft landed and that, see landedHtml.
+     * where the aircraft landed and that, see landedHtml, which has the
+     * times then, in their place.
      */
     showTimes() {
       const s = this.props.sender;
@@ -1470,7 +1531,7 @@
       }
       this.part("landedCard", landedHtml(times, this.landedAt, s.flown.get()));
       this.showNext();
-      this.part("times", timesHtml(times));
+      this.part("times", this.landedShown() ? "" : timesHtml(times));
     }
 
     /**

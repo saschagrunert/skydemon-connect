@@ -107,9 +107,11 @@ type popups interface {
 	menu(items []menuItem) int
 	endMenu()
 	// box shows text in a box the tray window owns, an error with isErr,
-	// until it is closed; confirm asks text in one, with Yes and No, and
-	// reports whether Yes was clicked.
+	// until it is closed, and warning so one that starts with a warning;
+	// confirm asks text in one, with Yes and No, and reports whether Yes
+	// was clicked.
 	box(text string, isErr bool)
+	warning(text string)
 	confirm(text string) bool
 	// confirmNo is confirm with No the default button, which Enter
 	// clicks.
@@ -189,14 +191,16 @@ type Options struct {
 	UseRoute func(route int, revision string, report func(text string, isErr bool))
 	// Import, called by "Import latest SimBrief plan", saves the pilot's
 	// latest SimBrief plan into SkyDemon's routes in the background, and
-	// hands what to tell to report as VATSIM does, unless it tells it in a
-	// balloon of its own; or a question to ask, in a box with Yes and No,
-	// whose reply the tray hands answer, on its thread, with whether the
+	// hands what to tell to report as VATSIM does, or with a warning to
+	// warn, whose box has the yellow icon, unless it tells it in a balloon
+	// of its own; or a question to ask, in a box with Yes and No, whose
+	// reply the tray hands answer, on its thread, with whether the
 	// pilot gave it: not for a box never shown, e.g. as the tray quits,
 	// answered from where it was dropped, so answer must not block. Nil
 	// greys the item out.
 	Import func(
 		report func(text string, isErr bool),
+		warn func(text string),
 		ask func(text string, answer func(yes, answered bool)),
 	)
 	// MSFSPlan, called by "Save route for MSFS", saves the newest route as
@@ -386,8 +390,15 @@ func (t *tray) destroy() {
 // While it is open, the window is disabled, tray clicks are ignored and
 // notes held; the one held shows once it closed.
 func (t *tray) owned(text string, isErr bool) {
+	t.whileOpen(func() { t.ui.box(text, isErr) })
+}
+
+// whileOpen is owned of the box that show shows.
+func (t *tray) whileOpen(show func()) {
 	t.modal = true
-	t.ui.box(text, isErr)
+
+	show()
+
 	t.modal = false
 	t.showHeld()
 }
@@ -588,19 +599,20 @@ func (t *tray) installDue() {
 
 // welcome is the welcome balloon's text: without the advice to tick
 // Start with MSFS while MSFS starts this copy, as starts tells, and with
-// the plugin installed already, also that MSFS needs a restart, which a
-// balloon of its own right after would replace.
+// the plugin installed already, first that MSFS needs a restart.
 func (t *tray) welcome(starts bool) string {
-	text := welcomeText
-	if starts {
-		text = welcomeStartsText
+	restart := t.pluginInstalled()
+
+	switch {
+	case restart && starts:
+		return welcomeRestartStartsText
+	case restart:
+		return welcomeRestartText
+	case starts:
+		return welcomeStartsText
 	}
 
-	if t.pluginInstalled() {
-		return withRestart(text)
-	}
-
-	return text
+	return welcomeText
 }
 
 // pluginInstalled reports, once, whether the plugin was installed while

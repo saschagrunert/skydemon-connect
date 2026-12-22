@@ -613,13 +613,15 @@ module.exports = {
     await pilot.stand(90);
 
     g1000.mfd.told(
-      "Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM GND/ATIS",
+      "Cockpit set: ALT 3000, HDG/CRS 078, QNH 1013, COM GND/ATIS, XPDR 7000",
     );
     skyDemonConnect.log.told(
-      /^route: the G1000's cockpit set-up, checked again: Cockpit set: .*, COM GND\/ATIS \|/,
+      /^route: the G1000's cockpit set-up, checked again: Cockpit set: .*, COM GND\/ATIS, XPDR 7000 \|/,
     );
     assert.equal(skyDemonConnect.log.count(/ set up the cockpit; /), 1);
-    efb.setup.told(/^The G1000: Cockpit set 00:00Z: .*, COM GND\/ATIS$/);
+    efb.setup.told(
+      /^The G1000: Cockpit set 00:00Z: .*, COM GND\/ATIS, XPDR 7000$/,
+    );
     assert.equal(efb.setup.count(/^The G1000: Cockpit set 00:00Z: /), 2);
   },
 

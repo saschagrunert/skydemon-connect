@@ -8,6 +8,10 @@ Flight Simulator 2024 (MSFS): 30 positions a second, on the PC, tablet or
 phone. Other simulator bridges usually send one a second, so the aircraft
 jumps.
 
+**[Download](https://github.com/saschagrunert/skydemon-connect/releases/latest)** ·
+[Install](#install) · [Your first route](#your-first-route) ·
+[Troubleshooting](#troubleshooting)
+
 SkyDemonConnect is a single `.exe` in the system tray, which can start and
 stop with MSFS, and [updates itself](docs/reference.md#updates). It also
 brings:
@@ -44,9 +48,7 @@ These pages are of the newest code, which may do more than the latest
 release: for the pages of that version, follow the links on
 [its page](https://github.com/saschagrunert/skydemon-connect/releases/latest).
 
-- [Install](#install), [your first route](#your-first-route),
-  [tablets and phones](#tablets-and-phones) and
-  [troubleshooting](#troubleshooting)
+- [Tablets and phones](#tablets-and-phones)
 - [Questions](#questions): X-Plane, MSFS 2020, Store or Steam, SkyDemon
   devices, aircraft and names
 - [More](#more): the map of the pages
@@ -101,7 +103,7 @@ release: for the pages of that version, follow the links on
    battery and the avionics. With the avionics on, the MFD says next what
    it set up in the cockpit, e.g. of a route with its fuel and payload
    and no VOR or NDB
-   `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, LOAD`.
+   `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM DEL/ATIS, FUEL/PAYLOAD`.
 4. Open the EFB app **SkyDemonConnect**: its page **Cockpit** says
    what was set up, its page **Flight** shows the route as a pilot log.
 

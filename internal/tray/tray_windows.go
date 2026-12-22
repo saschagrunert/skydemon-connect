@@ -243,6 +243,8 @@ func (w *winUI) box(text string, isErr bool) {
 	}
 }
 
+func (w *winUI) warning(text string) { win.ShowWarningFor(w.hwnd, text) }
+
 func (w *winUI) confirm(text string) bool { return win.AskFor(w.hwnd, text) }
 
 func (w *winUI) confirmNo(text string) bool { return win.AskNoFirst(w.hwnd, text) }

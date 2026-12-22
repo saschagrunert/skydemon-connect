@@ -22,7 +22,8 @@ const AIRCRAFT = [
 
 /** The rows of the pilot log page shows, by point, each its text. */
 function rows(page) {
-  const text = page.said("log");
+  // Without the row of the points passed, which names the last of them.
+  const text = page.said("log").replace(/\d points passed, \| .*?Z/, "");
   const at = (name) => text.indexOf("| " + name + " |");
   return {
     EDAA: text.slice(at("EDAA"), at("VRP01")),
@@ -87,6 +88,12 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             assert.equal(page.said("nextCard"), "");
             assert.equal(page.said("log"), flown);
           }
+          // The next flight's block times, at the page's end again.
+          assert.equal(page.said("landedCard"), "");
+          assert.match(
+            page.said("times"),
+            /^Engine start \| \d\d:\d\dZ \| Off blocks \| \d\d:\d\dZ$/,
+          );
           if (when === "taxiing in") {
             await pilot.park();
             await pilot.shutDown();
@@ -139,6 +146,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.depart(EDBB);
         await pilot.flyTo(planned.points[1]);
         await pilot.flyTo(along(EDAA, 90, 9.5));
+        page.tapIn("log", "data-passed", "2");
         const before = rows(page);
         assert.match(before.EDAA, /\d\d:\d\dZ \| ATD/);
         assert.match(before.VRP01, TIME);
@@ -230,6 +238,7 @@ for (const name of ["G3000", "G3X Touch"]) {
           await pilot.depart(EDBB);
           await pilot.flyTo(planned.points[1]);
           await pilot.flyTo(along(EDAA, 90, 9.5));
+          page.tapIn("log", "data-passed", "2");
           const before = rows(page);
           assert.match(before.VRP01, TIME);
           skyDemon.save(route(EDAA, EDBB, { levelFt: 3500 }));
@@ -282,7 +291,13 @@ test("landed at the destination, another route's from there saved in the air who
     await pilot.land();
     await pilot.taxi(40);
     assert.match(page.said("log"), /^Bb - Dd/);
-    assert.match(page.said("landedCard"), /^Landed at EDBB \| \d\d:\d\dZ/);
+    await pilot.shutDown();
+    // With this flight's block times, not told twice.
+    assert.match(
+      page.said("landedCard"),
+      /^Landed at EDBB \| \d\d:\d\dZ .*\| Block time \| 0:\d\d \| .*\| Engine start \| .*\| Engine stop \| \d\d:\d\dZ$/,
+    );
+    assert.equal(page.said("times"), "");
   }).finally(() => AIRPORTS.pop());
 });
 
@@ -315,3 +330,99 @@ test("the FIS shown stays while SkyDemonConnect starts again in flight, and the 
     }
     assert.ok(changed > 60 && changed < 100, String(changed));
   }));
+
+for (const [aircraft, avionics] of AIRCRAFT) {
+  for (const next of [false, true]) {
+    test(
+      aircraft +
+        ", the points passed fold into one row as the flight goes on, " +
+        (next
+          ? "not under the pilot's finger"
+          : "also with the start's details left open") +
+        ", and all show after the landing",
+      () =>
+        session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+          const page = efb.open();
+          const planned = route(EDAA, EDBB);
+          skyDemon.save(planned, { ago: 3600 });
+          const folded = () =>
+            /(\d) points passed, \| (\w+) \| (\d\d:\d\dZ) /.exec(
+              page.said("log"),
+            );
+          // Which points of the route show below it.
+          const points = () =>
+            Object.entries(rows(page))
+              .filter(([, text]) => text !== "")
+              .map(([name]) => name)
+              .join();
+          await pilot.prepare();
+          assert.equal(folded(), null);
+          // The start's details, opened on the ground for its frequencies.
+          page.tapIn("log", "data-point", "0");
+          await pilot.depart(EDBB);
+          // The start alone keeps its own row.
+          await pilot.flyTo(planned.points[1]);
+          assert.equal(folded(), null);
+          assert.equal(points(), "EDAA,VRP01,EDBB");
+
+          // They close as the next point is passed; that one's, opened on
+          // the way to it, stay, and all with them, until they are closed.
+          const open = () => page.said("log").includes("118.3");
+          assert.ok(open());
+          if (next) {
+            page.tapIn("log", "data-point", "1");
+          }
+          await pilot.flyTo(along(EDAA, 90, 9.5));
+          if (next) {
+            assert.equal(folded(), null);
+            assert.equal(points(), "EDAA,VRP01,EDBB");
+            assert.ok(!open());
+            // The start's, tapped only now, show until they are closed.
+            page.tapIn("log", "data-point", "0");
+            assert.ok(open());
+            await pilot.world.run(3);
+            assert.ok(open());
+            assert.equal(points(), "EDAA,VRP01,EDBB");
+            page.tapIn("log", "data-point", "0");
+          }
+          const passed = folded()[3];
+          assert.deepEqual(folded().slice(1), ["2", "VRP01", passed]);
+          assert.equal(points(), "EDBB");
+
+          // Opened with a tap, and so as the flight goes on.
+          page.tapIn("log", "data-passed", "2");
+          assert.ok(!open());
+          assert.equal(TIME.exec(rows(page).VRP01)[0], passed);
+          assert.equal(points(), "EDAA,VRP01,EDBB");
+          await pilot.world.run(20);
+          assert.equal(points(), "EDAA,VRP01,EDBB");
+          page.tapIn("log", "data-passed", "2");
+          assert.equal(points(), "EDBB");
+
+          // The route saved again, and loaded, stays folded.
+          skyDemon.save(route(EDAA, EDBB, { levelFt: 2500 }));
+          await pilot.world.run(10);
+          if (avionics) {
+            pilot.answer("LOAD");
+            await pilot.world.run(10);
+          }
+          assert.match(page.said("log"), /2,500/);
+          assert.deepEqual(folded().slice(1), ["2", "VRP01", passed]);
+
+          await pilot.arrive(EDBB);
+          assert.equal(folded(), null);
+          allTimed(page);
+          await pilot.shutDown();
+          assert.equal(folded(), null);
+          allTimed(page);
+
+          // The flight back starts with all of its route.
+          skyDemon.save(route(EDBB, EDCC));
+          await pilot.stand(20);
+          await pilot.depart(EDCC);
+          assert.equal(folded(), null);
+          assert.match(page.said("log"), /^Bb - Cc /);
+        }),
+    );
+  }
+}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/icon"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
 // The tray's portable parts: colours, state tracking, the menu and texts,
@@ -113,6 +114,14 @@ const (
 		"Settings… (or the tray menu, ^ if hidden) and tick Start with MSFS."
 	welcomeStartsText = welcomeConnect + " MSFS starts SkyDemonConnect too: Start with MSFS " +
 		"is ticked in Settings…"
+	// welcomeRestartText and welcomeRestartStartsText are these two while
+	// the plugin, just installed, waits for MSFS's restart: what nothing
+	// works without first, as Windows may cut a balloon's end, and short.
+	// One balloon after the other would replace it.
+	welcomeRestartStartsText = "Restart MSFS once, for the route plugin and the EFB app. " +
+		welcomeConnect
+	welcomeRestartText = welcomeRestartStartsText + " To have MSFS start SkyDemonConnect, " +
+		"click here and tick Start with MSFS."
 	// ProblemTitle heads the feed's problem, see Options.Quiet.
 	ProblemTitle = "SkyDemonConnect: problem"
 	// restartTitle and restartText follow the plugin's install while MSFS
@@ -128,16 +137,13 @@ const (
 	noLogText = "Can't save a log file in the exe's folder or in %LOCALAPPDATA%\\SkyDemonConnect."
 )
 
-// withRestart is text, a welcome, with restartText after it, while the
-// plugin, just installed, waits for MSFS's restart: one balloon after the
-// other would replace it.
-func withRestart(text string) string { return text + " " + restartText }
-
 // note is what File on VATSIM, Plan in SimBrief, Import latest SimBrief
 // plan or Save route for MSFS tells, from the goroutine it works on.
 type note struct {
 	text  string
 	isErr bool
+	// warns: text starts with a warning, which the box's icon shows.
+	warns bool
 	// folder is where the file the note tells of was saved, which the box
 	// offers to open, "" for none.
 	folder string
@@ -154,6 +160,9 @@ func (n note) dropped() {
 		n.answer(false, false)
 	}
 }
+
+// line is n's text on one line, for the log: a box's may have several.
+func (n note) line() string { return prose.OneLineAll(n.text) }
 
 // openFolderText ends a note's box that offers to open its folder.
 const openFolderText = "Open the folder?"

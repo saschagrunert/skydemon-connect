@@ -24,11 +24,21 @@
    */
 
   /**
-   * What the page shows of the flight as it goes, see Tracker.tick.
+   * Whether the fuel left at the destination is too little, as the class
+   * of its colour, "" where not, see lowFuel.
+   * @typedef {"" | "sdc-warn" | "sdc-low"} LowFuel
+   */
+
+  // From fine to worst.
+  const LOW_FUEL = ["", "sdc-warn", "sdc-low"];
+
+  /**
+   * What the page shows of the flight as it goes, see Tracker.tick. low
+   * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
    * SimWeather.nearest, null or none for none, and so fis, the FIS where
    * the aircraft flies, see FlightFis.
-   * @typedef {{ gs: number, fob: number, flow: number, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, fis?: AreaFis | null }} Live
+   * @typedef {{ gs: number, fob: number, flow: number, low: LowFuel, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, fis?: AreaFis | null }} Live
    */
 
   /**
@@ -71,6 +81,10 @@
       this.blocks.reset();
       this.restartRoute();
       this.flow = null;
+      // climb is how fast the aircraft climbs, in feet a minute, smoothed
+      // as flow.
+      /** @type {number} */
+      this.climb = 0;
     }
 
     /** For a new flight, also one after another in the same session. */
@@ -145,6 +159,13 @@
       // kept: the route followed is the one just flown, whose log stays as
       // it was flown though the block times started anew: see endKept.
       this.kept = false;
+      // low is what the page warns of the fuel left at the destination,
+      // and lowFor for how many seconds it was worse, less those of a
+      // climb: see lookAtFuel.
+      /** @type {LowFuel} */
+      this.low = "";
+      /** @type {number} */
+      this.lowFor = 0;
       // gps is what the sim's GPS has as its last and next waypoints,
       // { prev, next }, their idents, "" without, as of the last tick;
       // gpsSeen the next one the leg flown was last looked at by, null
@@ -163,18 +184,18 @@
 
     /**
      * Looks at the aircraft: returns { live, times }. live is null before
-     * the engines run, else { gs, fob, flow, lbsPerGallon, wind, heading,
-     * routeId, legIndex, at, passed }: the fuel in gallons, lbsPerGallon
-     * the fuel's weight, wind the sim's, { dir, kt }, dir true and from
-     * where, heading the one to steer on the leg flown with that wind, as
-     * magnetic gives it, null without a route or too slow, routeId the
-     * route followed, null without, at how far each point from the leg
-     * flown on is, and the times and fuel there, see ahead, and passed
-     * see restart; no way on, at, along a route just flown, see kept.
-     * Times are in seconds. names are the route's
-     * points' names as the page and the avionics have them, e.g. VRP01
-     * for a user waypoint, see legsOf, null without: the GPS's waypoints
-     * are named so, see namedAs.
+     * the engines run, else { gs, fob, flow, low, lbsPerGallon, wind,
+     * heading, routeId, legIndex, at, passed }: the fuel in gallons, low
+     * see lookAtFuel, lbsPerGallon the fuel's weight, wind the sim's,
+     * { dir, kt }, dir true and from where, heading the one to steer on
+     * the leg flown with that wind, as magnetic gives it, null without a
+     * route or too slow, routeId the route followed, null without, at how
+     * far each point from the leg flown on is, and the times and fuel
+     * there, see ahead, and passed see restart; no way on, at, along a
+     * route just flown, see kept. Times are in seconds. names are the
+     * route's points' names as the page and the avionics have them, e.g.
+     * VRP01 for a user waypoint, see legsOf, null without: the GPS's
+     * waypoints are named so, see namedAs.
      * @param {ServerRoute | null} route
      * @param {string[] | null} [names]
      * @returns {{ live: Live | null, times: BlockTimes }}
@@ -190,6 +211,9 @@
         this.flow === null || !running
           ? flow
           : this.flow + FLOW_SMOOTHING * (flow - this.flow);
+
+      const fpm = onGround ? 0 : read("VERTICAL SPEED", "feet per minute");
+      this.climb += FLOW_SMOOTHING * (fpm - this.climb);
 
       const agl = onGround ? 0 : read("PLANE ALT ABOVE GROUND", "feet");
       if (this.blocks.look(zulu, gs, agl, onGround, running)) {
@@ -233,6 +257,7 @@
         gs,
         fob,
         flow: this.flow,
+        low: "",
         lbsPerGallon: read("FUEL WEIGHT PER GALLON", "pounds"),
         wind: {
           dir: read("AMBIENT WIND DIRECTION", "degrees"),
@@ -259,6 +284,8 @@
         if (located && !kept) {
           live.at = this.ahead(route, zulu, gs, fob, ac);
         }
+        this.lookAtFuel(route, live, onGround);
+        live.low = this.low;
         // The destination's ATA is the landing on the last leg, which
         // the leg flown never moves past: on this route, not one of the
         // route before, e.g. at the start of a direct route after it.
@@ -269,6 +296,42 @@
         live.passed = this.passed.slice();
       }
       return { live, times: t };
+    }
+
+    /**
+     * Notes in low what the page warns of the fuel estimated to be left at
+     * the destination of route, see lowFuel: more once that was so for
+     * LOW_FUEL_S seconds, which a climb counts back, as its fuel flow and
+     * ground speed, taken for all the way ahead, make it far too little;
+     * less only once it is so by LOW_FUEL_CLEAR_MIN too. Nothing on the
+     * ground. Started over by a climb, it would never be told in waves or
+     * flown by hand; paused, it would be in a climb in steps, too short
+     * for the flow and the speed to settle.
+     * @param {ServerRoute} route
+     * @param {Live} live
+     * @param {boolean} onGround
+     */
+    lookAtFuel(route, live, onGround) {
+      const end = live.at[route.points.length - 1];
+      if (onGround) {
+        this.low = "";
+      }
+      if (onGround || !end || end.fuel === null) {
+        this.lowFor = 0;
+        return;
+      }
+      const left = fuelIn(end.fuel, shownUnit(route), live.lbsPerGallon);
+      const worse = (a, b) => LOW_FUEL.indexOf(a) > LOW_FUEL.indexOf(b);
+      const now = lowFuel(left, route);
+      const clear = lowFuel(left, route, LOW_FUEL_CLEAR_MIN);
+      const step = this.climb < CLIMB_FPM ? 1 : -1;
+      this.lowFor = worse(now, this.low) ? Math.max(0, this.lowFor + step) : 0;
+      if (this.lowFor >= LOW_FUEL_S) {
+        this.low = now;
+        this.lowFor = 0;
+      } else if (worse(this.low, clear)) {
+        this.low = clear;
+      }
     }
 
     /**

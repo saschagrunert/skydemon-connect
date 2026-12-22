@@ -46,24 +46,33 @@
   function showMessage(m) {
     let el = document.getElementById("skydemon-connect-message");
     if (!el) {
+      // In a row as wide as the page, which centres it: a box placed by
+      // its left edge at the middle would get half the page at most.
+      const row = document.createElement("div");
+      row.style.cssText = [
+        "position:absolute",
+        "left:0",
+        "right:0",
+        "top:7%",
+        "display:flex",
+        "justify-content:center",
+        "z-index:10000",
+        "pointer-events:none",
+      ].join(";");
+      document.body.appendChild(row);
       el = document.createElement("div");
       el.id = "skydemon-connect-message";
       el.style.cssText = [
-        "position:absolute",
-        "left:50%",
-        "top:7%",
-        "transform:translateX(-50%)",
-        "max-width:80%",
+        "box-sizing:border-box",
+        "max-width:66%",
         "padding:6px 14px",
         "background:rgba(0,0,0,0.85)",
         "border:2px solid",
         "font-size:22px",
         "font-family:Roboto, sans-serif",
         "text-align:center",
-        "z-index:10000",
-        "pointer-events:none",
       ].join(";");
-      document.body.appendChild(el);
+      row.appendChild(el);
     }
 
     el.style.borderColor = el.style.color = m.isError ? "#ffff00" : "#00ffff";
