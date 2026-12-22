@@ -76,6 +76,10 @@ async function pickedTheWayBack(world) {
   assert.equal(cockpit.read("COM STANDBY FREQUENCY:1"), 126.05);
   await pilot.arrive(EDBB);
   assert.equal(cockpit.read("COM STANDBY FREQUENCY:1"), 122.5);
+  // Summed up as the flight out, flown to its end.
+  const flown = world.efb.flown();
+  assert.ok(flown.planned);
+  assert.equal(flown.route.points.at(-1).lon, EDBB.lon);
 }
 
 module.exports = {

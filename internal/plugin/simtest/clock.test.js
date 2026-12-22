@@ -1,10 +1,11 @@
 // A pilot who sets the sim's time of day while flying, e.g. to see the
 // sunset or back to daylight: the flight took as long as it took, and
-// the route counts as before.
+// the route counts as before, and so do the plan and the cruise measured.
 "use strict";
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { plain } = require("../jstest/load.js");
 const { session } = require("./world.js");
 const { EDAA, EDBB, EDCC, route } = require("./places.js");
 const { along } = require("./sim.js");
@@ -18,14 +19,18 @@ const span = (from, to) =>
 /**
  * Flies from EDAA to EDBB, the clock set on by set seconds once in the
  * air and once more on the stand, before the engine stops: { times,
- * passed, now }, the block times, when each of the route's points was
- * passed, and the sim's UTC at the end.
+ * passed, now, summed }, the block times, when each of the route's points
+ * was passed, the sim's UTC at the end, and the flight summed up.
  */
 async function flown(set) {
   let result = null;
   await session({ avionics: null }, async (world) => {
     const { pilot, skyDemon, msfs, efb } = world;
-    skyDemon.save(route(EDAA, EDBB), { ago: 7200 });
+    const performance = {
+      trueAirspeed: true,
+      entries: [{ levelFt: 0, kt: 110, burn: 26 }],
+    };
+    skyDemon.save(route(EDAA, EDBB, { performance }), { ago: 7200 });
     await pilot.prepare();
     await pilot.depart(EDBB);
     // Past the route's reporting point halfway, then the clock.
@@ -38,6 +43,7 @@ async function flown(set) {
       times: efb.times(),
       passed: efb.passed(),
       now: world.clock.zulu(),
+      summed: plain(efb.flown()),
     };
   });
   return result;
@@ -49,13 +55,39 @@ test("the block times and the pilot log's move with the sim's clock as the pilot
     ago: names.map((name) => span(f.times[name], f.now)),
     passed: f.passed.map((at) => span(at, f.now)),
   });
-  const plain = await flown(0);
-  assert.equal(plain.passed.length, 3);
-  assert.ok(plain.passed.every((at) => at !== null));
+  const unset = await flown(0);
+  assert.equal(unset.passed.length, 3);
+  assert.ok(unset.passed.every((at) => at !== null));
   for (const set of [-HOUR_S, 5 * HOUR_S, -60, 13 * HOUR_S]) {
     const f = await flown(set);
     // As long ago as in the flight whose clock nobody set.
-    assert.deepEqual(as(f), as(plain), "set by " + set + " s");
+    assert.deepEqual(as(f), as(unset), "set by " + set + " s");
+    // And summed up alike: the plan, the fuel used and the touchdown.
+    assert.ok(f.summed.planned.sec > 0 && f.summed.fuelGal > 0);
+    assert.deepEqual(f.summed, unset.summed, "set by " + set + " s");
+  }
+});
+
+test("the cruise measured goes on as the pilot sets the sim's clock in flight", async () => {
+  const cruise = async (set) => {
+    let levels = null;
+    await session({ avionics: null }, async (world) => {
+      const { pilot, msfs, efb } = world;
+      await pilot.prepare();
+      await pilot.depart(EDBB);
+      // Halfway through: neither half is long enough to be measured.
+      world.own.setTimeout(() => msfs.setClock(set), 6 * 60 * 1000);
+      await pilot.flyTo(along(EDAA, 270, 15));
+      await pilot.arrive(EDBB);
+      levels = plain(efb.flown().levels);
+    });
+    return levels;
+  };
+  const unset = await cruise(0);
+  assert.equal(unset.length, 1);
+  assert.equal(unset[0].altFt, 3500);
+  for (const set of [-HOUR_S, 13 * HOUR_S]) {
+    assert.deepEqual(await cruise(set), unset, "set by " + set + " s");
   }
 });
 

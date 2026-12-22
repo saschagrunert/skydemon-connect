@@ -87,7 +87,10 @@ frequency is Kempten Radio: for the departure on COM1's standby, and for
 an [arrival](cockpit-setup.md#arrival-presets) with nothing else to call.
 Its line credits openAIP, e.g.
 `COM1 standby FIS 126.950: MUENCHEN INFORMATION, of openAIP (www.openaip.net), CC BY-NC 4.0`.
-Without a key there is none, and the set-up goes on without it. The
+Without a key there is none, and the set-up goes on without it.
+
+In flight, the EFB app shows
+[the FIS where you are](efb.md#the-fis-where-you-are) from it too. The
 exact rules:
 [openAIP's FIS of an airport](rules.md#openaips-fis-of-an-airport).
 

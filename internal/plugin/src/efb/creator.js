@@ -6,6 +6,11 @@
     return isFinite(v) && v > 0 ? v : 0;
   }
 
+  /** A SimVar's text as sent to SkyDemonConnect, MAX_SENT_TEXT of it. */
+  function sentText(name) {
+    return Array.from(simString(name)).slice(0, MAX_SENT_TEXT).join("");
+  }
+
   /**
    * The aircraft loaded in the sim, as SkyDemonConnect makes a SkyDemon
    * aircraft of it, aircraft.Sim's JSON: its title, registration (ATC
@@ -54,16 +59,14 @@
     stations.forEach((s, i) => {
       s.name = names.stations[i];
     });
-    const text = (name) =>
-      Array.from(simString(name)).slice(0, MAX_SENT_TEXT).join("");
     // 0 piston, 1 jet, 2 none, 3 helicopter turbine, 4 unsupported, 5
     // turboprop, 6 electric in MSFS 2024: any other is taken as
     // unsupported.
     const type = Number(SimVar.GetSimVarValue("ENGINE TYPE", "enum"));
     return {
-      title: text("TITLE"),
-      atcId: text("ATC ID"),
-      atcModel: text("ATC MODEL"),
+      title: sentText("TITLE"),
+      atcId: sentText("ATC ID"),
+      atcModel: sentText("ATC MODEL"),
       emptyLbs: simNumber("EMPTY WEIGHT", "pounds"),
       maxGrossLbs: simNumber("MAX GROSS WEIGHT", "pounds"),
       engineType: Number.isInteger(type) && type >= 0 && type <= 6 ? type : 4,

@@ -26,6 +26,9 @@ type Result struct {
 	FromSimBrief []string `json:"fromSimBrief"`
 	Defaults     []string `json:"defaults"`
 	Handbook     []string `json:"handbook"`
+	// Measured are the cruise profile's levels measured in flights, a
+	// phrase each, none where the sim's design cruise is.
+	Measured []string `json:"measured"`
 	// SimBrief is why nothing came from SimBrief, "" when it did.
 	SimBrief string `json:"simBrief"`
 }
@@ -73,10 +76,15 @@ func (p *Profile) Report(simBrief string) *Result {
 		fmt.Sprintf("service ceiling %s, default level %s", ft(p.CeilingFt), ft(defaultLevelFt)),
 	)
 
+	performance := "the climb, descent and cruise performance, for the placeholders"
+	if len(p.measured) > 0 {
+		performance = "the climb and descent performance, for the placeholders"
+	}
+
 	r.Handbook = append(r.Handbook,
 		"every lever arm, all 0, and the envelope, empty: weight and balance means nothing "+
 			"until they are in",
-		"the climb, descent and cruise performance, for the placeholders",
+		performance,
 		"the glide speed and ratio, the minimum runway length and the colour and markings",
 	)
 
@@ -90,8 +98,26 @@ func (p *Profile) Report(simBrief string) *Result {
 }
 
 // speedsReport adds what the profile has of the sim's speeds and fuel
-// flow to r, or that it has none.
+// flow to r, or that it has none, and the cruise measured.
 func (p *Profile) speedsReport(r *Result) {
+	if len(p.measured) > 0 {
+		for i := range p.measured {
+			r.Measured = append(r.Measured, p.measured[i].Text())
+		}
+	} else {
+		p.designCruiseReport(r)
+	}
+
+	if p.ClimbKt > 0 {
+		r.FromSim = append(r.FromSim, "climb speed "+kt(p.ClimbKt))
+	} else {
+		r.Handbook = append(r.Handbook, "the climb speed: the sim gives none")
+	}
+}
+
+// designCruiseReport adds what the profile has of the sim's design cruise
+// to r, or that it has none.
+func (p *Profile) designCruiseReport(r *Result) {
 	level := ft(p.CruiseLevelFt)
 	if p.cruiseAltKnown {
 		r.FromSim = append(r.FromSim, "design cruise altitude "+level)
@@ -111,12 +137,6 @@ func (p *Profile) speedsReport(r *Result) {
 			p.CruiseBurnL, p.CruiseBurnL/litresPerGal))
 	} else {
 		r.Handbook = append(r.Handbook, "the fuel burn: the sim gives no fuel flow")
-	}
-
-	if p.ClimbKt > 0 {
-		r.FromSim = append(r.FromSim, "climb speed "+kt(p.ClimbKt))
-	} else {
-		r.Handbook = append(r.Handbook, "the climb speed: the sim gives none")
 	}
 }
 

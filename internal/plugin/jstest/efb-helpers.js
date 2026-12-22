@@ -73,6 +73,9 @@ function app(values, globals, token) {
       "routeHtml",
       "pointCell",
       "pointMoreHtml",
+      "Tuner",
+      "FlightFis",
+      "fisHtml",
       "planHtml",
       "aboutHtml",
       "fuelHeadHtml",
@@ -105,6 +108,9 @@ function app(values, globals, token) {
       "Sender",
       "loadsHtml",
       "timesHtml",
+      "Measured",
+      "FuelWatch",
+      "createdHtml",
       "profileHtml",
       "facilityInfo",
       "comFrequency",
@@ -211,13 +217,19 @@ function response(status, body) {
   };
 }
 
-/** A Subject that calls its handlers on set, and at once if asked. */
+/**
+ * A Subject that calls its handlers as set to another value, as the SDK's,
+ * and at once if asked.
+ */
 const LiveSubject = {
   create: (v) => {
     const handlers = [];
     return {
       get: () => v,
       set: (x) => {
+        if (x === v) {
+          return;
+        }
         v = x;
         for (const h of handlers) {
           h(v);

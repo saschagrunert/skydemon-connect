@@ -127,6 +127,7 @@
         "live",
         "logBox",
         "log",
+        "fisCard",
         "metarCard",
         "times",
       ]) {
@@ -473,6 +474,7 @@
             div("landedCard", "sdc-card"),
             div("nextCard", "sdc-card"),
             div("live", "sdc-plain"),
+            div("fisCard", "sdc-card"),
           ],
           [
             div("logBox", "", div("log", "")),
@@ -534,8 +536,13 @@
       });
       root.addEventListener("mouseup", () => this.released());
       // Also should the EFB tell a tap's click alone: that of a part of
-      // the page comes here after it.
-      root.addEventListener("click", () => {
+      // the page comes here after it. Of a frequency, wherever on the
+      // page, it tunes that, see freqsHtml.
+      root.addEventListener("click", (e) => {
+        const of = tappedFrequency(e && e.target);
+        if (of) {
+          sender.tuner.tune(of);
+        }
         if (this.pressedAt > 0) {
           this.released();
         }
@@ -586,8 +593,8 @@
         ],
         fuel,
       );
-      all([sender.live], () => this.showLive());
-      all([sender.times], times);
+      all([sender.live, sender.tuned], () => this.showLive());
+      all([sender.times, sender.flown], times);
       all(
         [
           sender.canFile,
@@ -995,8 +1002,12 @@
       let line;
       if (next) {
         const w = this.setupNext(next);
-        figures = w ? this.coming(w, next) : [];
-        hint = this.alsoComing(w, next);
+        const coming = this.coming(w, next);
+        figures = coming.figures;
+        hint = [this.alsoComing(w, next)]
+          .concat(coming.not)
+          .filter(Boolean)
+          .join(". ");
         line = markedHtml(
           "",
           "Will be set" +
@@ -1126,20 +1137,28 @@
     /**
      * The values that the set-up of next sets, see setupNext and
      * comingCells, the fuel and payload where it would load them now:
-     * none where the aircraft can't be read, which is logged.
-     * @param {SetupFor} next
+     * none without next, nor where the aircraft can't be read, which is
+     * logged.
+     * @param {SetupFor | null} next
      * @param {StepsShown} steps
+     * @returns {ReturnType<typeof comingCells>}
      */
     coming(next, steps) {
       const s = this.props.sender;
       try {
-        return comingCells(next, s.loadsSwitch.on.get() && !steps.noLoads);
+        if (next) {
+          return comingCells(
+            next,
+            s.loadsSwitch.on.get() && !steps.noLoads,
+            steps.coded,
+          );
+        }
       } catch (e) {
         console.error(
           "[SkyDemonConnect] what the set-up will set: " + errorText(e),
         );
-        return [];
       }
+      return { figures: [], not: [] };
     }
 
     /**
@@ -1338,7 +1357,8 @@
       // A flight without a route has its name alone, see
       // Sender.flightName.
       const name = this.props.sender.noRoute.get();
-      const of = [d, name, this.openPoint];
+      const tuned = this.props.sender.tuned.get();
+      const of = [d, name, this.openPoint, tuned];
       if (
         !logged &&
         !this.loggedShown &&
@@ -1358,7 +1378,7 @@
       this.html(
         "log",
         d
-          ? routeHtml(d, live, this.openPoint)
+          ? routeHtml(d, live, this.openPoint, tuned)
           : name
             ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
             : '<div class="sdc-plain">No route yet</div>',
@@ -1392,14 +1412,18 @@
       const d = this.routeShown();
       const live = sender.live.get();
       this.showDetails(live);
-      this.part(
-        "nextCard",
-        sender.times.get().landing === null ? nextHtml(d, live) : "",
-      );
+      this.showNext();
       this.part(
         "live",
         pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")),
       );
+      // Not made anew under the finger, as the log, see showDetails.
+      const fis = fisHtml(live && live.fis, sender.tuned.get());
+      if ((this.written.fisCard || "") !== fis && this.pressing()) {
+        this.logHeld = true;
+      } else {
+        this.part("fisCard", fis);
+      }
       // Its text as the sim gives it, see metarHtml.
       const metar = metarHtml(live && live.metar);
       if (this.written.metarCard !== metar) {
@@ -1410,8 +1434,21 @@
     }
 
     /**
-     * The block times, and once the aircraft landed, where and how long
-     * it flew, see landedHtml.
+     * The next point, see nextHtml, until the landing is summed up in its
+     * place, see landedHtml.
+     */
+    showNext() {
+      const s = this.props.sender;
+      const landed = s.times.get().landing !== null && s.flown.get();
+      this.part(
+        "nextCard",
+        landed ? "" : nextHtml(this.routeShown(), s.live.get()),
+      );
+    }
+
+    /**
+     * The block times, and once the flight is summed up after its landing,
+     * where the aircraft landed and that, see landedHtml.
      */
     showTimes() {
       const s = this.props.sender;
@@ -1419,19 +1456,27 @@
       const d = this.routeShown();
       if (times.landing !== this.landing) {
         this.landing = times.landing;
-        this.landedAt = times.landing !== null && d ? this.landed(d) : null;
+        // Another route may have come in the air, see Measured.
+        this.landedAt =
+          times.landing === null
+            ? null
+            : this.landed(d) || this.landed(s.measured.taken);
       }
-      this.part("landedCard", landedHtml(times, this.landedAt));
+      this.part("landedCard", landedHtml(times, this.landedAt, s.flown.get()));
+      this.showNext();
       this.part("times", timesHtml(times));
     }
 
     /**
      * The destination of d's route, where the aircraft is near it, as it
-     * landed, null elsewhere.
-     * @param {RouteDetails} d
+     * landed, null elsewhere, and without d.
+     * @param {RouteDetails | null} d
      * @returns {LandedAt | null}
      */
     landed(d) {
+      if (!d) {
+        return null;
+      }
       const points = d.route.points;
       const end = points[points.length - 1];
       const leg = d.legs.legs[d.legs.legs.length - 1];
@@ -1440,7 +1485,7 @@
         leg &&
         positionKnown() &&
         distanceM(at.lat, at.lon, end.lat, end.lon) <= NEAR_NM * METERS_PER_NM
-        ? { name: leg.to, full: leg.toName, sec: d.legs.sec }
+        ? { name: leg.to, full: leg.toName }
         : null;
     }
 

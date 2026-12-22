@@ -473,6 +473,8 @@ func newRouteServer(
 		id = ""
 	}
 
+	measured := &measuredCruise{log: l, dir: appDir()}
+
 	cfg := routeserver.Config{
 		Dir:      dir,
 		Plugin:   id,
@@ -480,7 +482,8 @@ func newRouteServer(
 		Updating: upkeep.Updating,
 		Refused:  upkeep.Refused,
 		Token:    upkeep.Token,
-		Aircraft: newAircraftMaker(dir, links.saved, l).make,
+		Aircraft: newAircraftMaker(dir, measured.levels, links.saved, l).make,
+		Measured: measured.keep,
 		Flight:   links.flight,
 		// A folder given with -routes that is missing is a mistake to
 		// tell.
@@ -623,7 +626,7 @@ func routesFolder(c *config, documents func() (string, error)) (string, error) {
 // and NDBs', which go next, by fixes, nil for none. The names kept go
 // with a route's first answer, the others come later, if at all: the
 // routes go out without them meanwhile. openAIP's namer tells the FIS of
-// an airport too, see fisFinder.
+// an airport and of an aircraft in flight too, see fisFinder.
 func setNamers(cfg *routeserver.Config, env routeEnv, fixes route.Namer, l *log.Logger) {
 	cfg.Locals = []routeserver.LocalNamer{
 		userwaypoints.NewNamer(flightplan.WaypointsFolder(cfg.Dir), l),
@@ -633,7 +636,7 @@ func setNamers(cfg *routeserver.Config, env routeEnv, fixes route.Namer, l *log.
 	cfg.Namers = []route.Namer{openAIP, fixes}
 
 	if f, ok := openAIP.(fisFinder); ok {
-		cfg.FIS = f.FIS
+		cfg.FIS, cfg.FISAloft = f.FIS, f.FISAloft
 	}
 
 	if env.towns != nil {
@@ -644,10 +647,11 @@ func setNamers(cfg *routeserver.Config, env routeEnv, fixes route.Namer, l *log.
 	}
 }
 
-// fisFinder is a namer that tells the FIS of an airport too, see
-// routeserver.Config.FIS: liveOpenAIP.
+// fisFinder is a namer that tells the FIS of an airport and of an
+// aircraft in flight too, see routeserver.Config.FIS: liveOpenAIP.
 type fisFinder interface {
 	FIS(app, ctx context.Context, lat, lon float64, icao string) (routeserver.FISAnswer, error)
+	FISAloft(app, ctx context.Context, lat, lon, altFt float64) (routeserver.FISAnswer, error)
 }
 
 // namerOf is env's namer of the routes' points, nil for none.

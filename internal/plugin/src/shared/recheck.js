@@ -78,6 +78,26 @@
     }
 
     /**
+     * Whether got, of s, stays: as s isn't set over it, see SetupStep's
+     * over, or as the pilot tapped it, see CockpitSetup.holdsTap: logged.
+     * @param {SetupStep} s
+     * @param {number} got
+     */
+    keeps(s, got) {
+      if ((!s.over || s.over(got)) && !this.setup.holdsTap(s.key, got)) {
+        return false;
+      }
+      console.log(
+        "[SkyDemonConnect] cockpit set-up: " +
+          s.label +
+          " changed to " +
+          stepText(s, got) +
+          " after it was set: left as it is",
+      );
+      return true;
+    }
+
+    /**
      * Whether s's radio holds what was set, but flipped: the other side
      * holds what s set, also as the aircraft rounded it, see stillSet, and
      * s what was there: where the set-up, or a set again since, set that
@@ -145,7 +165,7 @@
      */
     readSet(s, not) {
       const got = setupVar(s.key);
-      if (this.replaced(s) || stillSet(s, got)) {
+      if (this.replaced(s) || stillSet(s, got) || this.keeps(s, got)) {
         return false;
       }
       if (this.late && this.leftLate(s, got, not)) {
@@ -237,6 +257,9 @@
         this.say(s, taken, false);
         return false;
       }
+      if (this.keeps(s, got)) {
+        return false;
+      }
       console.log(
         "[SkyDemonConnect] cockpit set-up: " +
           s.label +
@@ -268,6 +291,9 @@
         s.got = got;
         const why = " (set again after it changed to " + back + ")";
         this.say(s, knobLine(s, now || s.line, why), false);
+        return;
+      }
+      if (this.keeps(s, got)) {
         return;
       }
       const between = leftBetween(s, got);
@@ -312,6 +338,9 @@
         s.got = got;
         const why = " (set again after the aircraft didn't take it at first)";
         this.say(s, knobLine(s, taken, why), false);
+        return;
+      }
+      if (this.keeps(s, got)) {
         return;
       }
       const between = leftBetween(s, got);

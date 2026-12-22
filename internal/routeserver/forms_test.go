@@ -234,17 +234,19 @@ func TestPostsNeedHeader(t *testing.T) {
 
 	for _, off := range []bool{false, true} {
 		browser, made, imp, ans := &opener{}, &maker{}, &importer{}, &answerer{}
-		switched := &setupSwitch{on: true}
+		switched, measured := &setupSwitch{on: true}, &keeper{}
 
 		sim := &simWeather{wanted: true}
 
 		s, _ := aircraftServerOf(t, &routeserver.Config{
 			Airports: airports, Open: browser.open, Aircraft: made.make, Importer: imp.run,
 			Answer: ans.answer, Setup: switched, Weather: sim, Off: off,
+			Measured: measured.keep,
 		})
 
 		for _, path := range []string{
 			routeserver.VATSIMPath, routeserver.SimBriefPath, routeserver.AircraftPath,
+			routeserver.MeasuredPath,
 			routeserver.ImportPath, routeserver.AnswerPath + "?ask=Q&replace=1",
 			routeserver.SetupPath + "?" + routeserver.SetupParam + "=0",
 			routeserver.WeatherPath, routeserver.PickPath + "?route=1&revision=R",
@@ -259,7 +261,7 @@ func TestPostsNeedHeader(t *testing.T) {
 		}
 
 		if browser.count() != 0 || made.count() != 0 || imp.count() != 0 || !switched.On() ||
-			len(sim.taken()) != 0 || len(ans.answers) != 0 {
+			len(sim.taken()) != 0 || len(ans.answers) != 0 || len(measured.got) != 0 {
 			t.Errorf("off %v: did something", off)
 		}
 	}

@@ -183,10 +183,12 @@ type Config struct {
 	// proof.
 	Token string
 	// Aircraft makes the profiles the EFB app's POST to AircraftPath asks
-	// for, Importer imports the SimBrief plans its POST to ImportPath
+	// for, Measured keeps the cruise its POST to MeasuredPath hands over
+	// for them, Importer imports the SimBrief plans its POST to ImportPath
 	// asks for, and Answer answers their questions its POST to
 	// AnswerPath answers, nil for none.
 	Aircraft AircraftMaker
+	Measured MeasuredKeeper
 	Importer Importer
 	Answer   Answerer
 	// Flight tells which route of a file of several the aircraft flies,
@@ -267,6 +269,10 @@ type Config struct {
 	// tells, see FISAnswer. Without, there is none, as SkyDemonConnect
 	// has with SkyDemon routes off.
 	FIS func(app, ctx context.Context, lat, lon float64, icao string) (FISAnswer, error)
+	// FISAloft is FIS of an aircraft in flight at lat, lon and altFt, feet
+	// above the sea, with the answer's EdgeNM and LimitFt. Without, or
+	// without FIS, there is none.
+	FISAloft func(app, ctx context.Context, lat, lon, altFt float64) (FISAnswer, error)
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
 	// with whether the cockpit set-up is on, the notices, the sim's
@@ -308,7 +314,7 @@ type Server struct {
 	fisAgain pace.Limiter
 	fisAsked fisPlaces
 	// writeTimeout is Serve's, see the constant, and readBody how long
-	// the aircraft's body may take, see readBodyFor; shorter in tests.
+	// a request's body may take, see readBodyFor; shorter in tests.
 	writeTimeout time.Duration
 	readBody     time.Duration
 	// makes limits the profiles Config's Aircraft makes, imports the
@@ -322,6 +328,9 @@ type Server struct {
 	setups  pace.Limiter
 	picks   pace.Limiter
 	asks    pace.Limiter
+
+	// measured limits the cruises Config's Measured keeps.
+	measured pace.Limiter
 	// stopping is set once Serve is told to stop: no form opens after it.
 	// serving is set while Serve serves, see Status.
 	stopping, serving atomic.Bool
@@ -550,12 +559,12 @@ func shutdown(ctx context.Context, srv *http.Server) {
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, GET /fis with a FIS, see FISPath, and POST /vatsim,
-// /simbrief, /aircraft, /simbrief-import, /simbrief-answer,
+// /simbrief, /aircraft, /measured, /simbrief-import, /simbrief-answer,
 // /cockpit-setup, /pick-route, /ask-plugin and /weather, see FileHeader;
 // 403 to a web page: see accept. A request with a body, which none has
-// but the POSTs to /aircraft and /weather, gets 400. While SkyDemon routes
-// are off, each but /weather and /fis, which aren't of the routes, gets
-// RoutesOffReason instead, see Config.Off.
+// but the POSTs to /aircraft, /measured and /weather, gets 400. While
+// SkyDemon routes are off, each but /weather and /fis, which aren't of the
+// routes, gets RoutesOffReason instead, see Config.Off.
 // Each answer to a request of the sim's with a nonce carries
 // ProofHeader, but a refusal: see proving and send.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

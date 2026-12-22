@@ -30,6 +30,14 @@
   // A POST there, with the header and the sim's aircraft as JSON, makes a
   // SkyDemon aircraft of it on the PC.
   const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
+  // A POST there, with the header and the cruise measured as JSON, has
+  // SkyDemonConnect keep it for the aircraft it makes, see LevelKeeper,
+  // which waits KEEP_MS for an answer, and asks again every KEEP_RETRY_MS
+  // without one, KEEP_TRIES times at most.
+  const MEASURED_URL = "http://127.0.0.1:49080/measured";
+  const KEEP_MS = 10000;
+  const KEEP_RETRY_MS = 60000;
+  const KEEP_TRIES = 10;
   // A POST there, with the header and without a body, imports the
   // pilot's latest SimBrief plan into SkyDemon's routes on the PC, as the
   // tray's Import latest SimBrief plan does.
@@ -207,6 +215,14 @@
   // SkyDemonConnectView.arrange. Long, as a finger may rest or drag the
   // page for seconds.
   const PRESS_MS = 10000;
+  // The FIS where the aircraft flies, see FlightFis: asked for again
+  // FIS_MOVED_M, 10 NM, or FIS_CLIMBED_FT on, every FIS_ASK_MS at most, 30
+  // times an hour, of the 60 places routeserver's fisPerHour takes.
+  const FIS_MOVED_M = 10 * METERS_PER_NM;
+  const FIS_CLIMBED_FT = 1000;
+  const FIS_ASK_MS = 120000;
+  // How long the page says what a tap on a frequency did, see Tuner.
+  const TUNED_SHOWN_MS = 10000;
   // The page's text is FONT_PX in a window of about 530 px, as narrow as
   // the EFB's may be, and larger in a wider one, a px for every
   // PX_PER_FONT_PX of its width, up to FONT_MAX_PX: as large as the EFB's
@@ -274,6 +290,34 @@
   // the usual 2 % per 1000 ft, as for VATSIM's form, which
   // contract.test.js checks.
   const TAS_PER_FOOT = 0.02 / 1000;
+  // What the EFB app measures of a flight, see Measured. Fuel on board that
+  // falls at once by more than FUEL_DROP_GAL and FUEL_DROP_FLOW times what
+  // the engines burn meanwhile was taken out, not burnt.
+  const FUEL_DROP_GAL = 1;
+  const FUEL_DROP_FLOW = 10;
+  // Cruise is gathered by minutes of CRUISE_MINUTE_S of the sim's time,
+  // none across a gap longer than CRUISE_GAP_S between two looks: level
+  // within STEADY_FT, the next one's true airspeed and fuel flow within
+  // these shares of those before. It is measured from CRUISE_MIN_S on.
+  const CRUISE_MINUTE_S = 60;
+  const CRUISE_GAP_S = 30;
+  const CRUISE_MIN_S = 300;
+  const STEADY_FT = 100;
+  const STEADY_TAS = 0.03;
+  const STEADY_FLOW = 0.1;
+  // Fuel the tanks lost that is off by more than this factor from what the
+  // engines' fuel flow says isn't the burn, and from FLOW_OFF of it on the
+  // page says what the flow says.
+  const FLOW_FACTOR = 2;
+  const FLOW_OFF = 0.1;
+  // Altitudes this close count as one, the longest measured, and a flight
+  // has this many at most, as many as SkyDemonConnect takes, see
+  // aircraft.MaxLevels: contract_internal_test.go checks both.
+  const LEVEL_APART_FT = 250;
+  const MAX_LEVELS = 8;
+  // The flight is summed up this long after it landed at the earliest, so
+  // that the last touchdown of a bounce counts.
+  const LANDED_S = 5;
   // How much of the strings an aircraft made of the sim's sends, in
   // characters: SkyDemonConnect cuts them shorter.
   const MAX_SENT_TEXT = 200;

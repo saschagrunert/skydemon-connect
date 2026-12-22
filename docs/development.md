@@ -40,7 +40,8 @@ the EFB app of the fragments in `internal/plugin/src`, into
 wiring of the packages below into the tray's run and the console's.
 
 - `internal/aircraft`: makes a starter SkyDemon aircraft of the sim's
-  aircraft, for the EFB app.
+  aircraft, for the EFB app, and keeps the cruise measured in flights
+  for it.
 - `internal/appupdate`: the tray's updates, wired by the app to its
   options and settings: when an update is due, its install as the copy
   ends, and what the updates tell.
@@ -102,7 +103,7 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
   balloons, or by the EFB app while MSFS runs, and kept for the next
   start where not told.
 - `internal/openaip`: names the route's points from openAIP, and tells an
-  airport's FIS from its FIS sectors.
+  airport's FIS, or an aircraft's in flight, from its FIS sectors.
 - `internal/places`: the places near a position, from the file built
   from GeoNames.
 - `internal/pln`: writes the route as an MSFS `.pln` flight plan.

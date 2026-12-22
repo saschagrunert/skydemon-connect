@@ -21,6 +21,9 @@ const FINAL_NM = 1;
 class Pilot {
   constructor(world) {
     this.world = world;
+    // How fast the aircraft comes down at each touchdown, in feet a
+    // second, as the sim notes it: 0 for an aircraft it notes none of.
+    this.touchdownFps = 0;
   }
 
   /** Sets the SimVars of values, by name. */
@@ -221,7 +224,11 @@ class Pilot {
     this.set({ "GROUND VELOCITY": 65, "ENG FUEL FLOW GPH:1": FLOW.approach });
     sim.climb = { toFt: 0, fpm: (agl / seconds) * 60 };
     await this.world.run(seconds);
-    this.set({ "SIM ON GROUND": 1, "PLANE ALT ABOVE GROUND": 0 });
+    this.set({
+      "SIM ON GROUND": 1,
+      "PLANE ALT ABOVE GROUND": 0,
+      "PLANE TOUCHDOWN NORMAL VELOCITY": this.touchdownFps,
+    });
   }
 
   /** Lands straight ahead, and slows to taxiing at 10 kt. */

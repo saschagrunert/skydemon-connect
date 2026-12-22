@@ -70,18 +70,21 @@ release, so please check with the latest one.
   `%LOCALAPPDATA%\SkyDemonConnect`, in plain text, which programs
   running as you can read; the key is never in the settings file or the
   log. The cockpit set-up's switches are there too, in
-  `cockpit-setup.txt` and `cockpit-loads.txt`.
+  `cockpit-setup.txt` and `cockpit-loads.txt`, and the cruise measured
+  in your flights, by the aircraft's name in the sim, in `measured.json`.
 - Only with an openAIP API key set up, it asks openAIP for the data of
   the countries the route's points are in, and for the FIS sectors of
-  the countries of an airport whose FIS the cockpit set-up asks it for,
-  by their codes, never a position, with the key, see
+  the countries near an airport whose FIS the cockpit set-up asks it
+  for, and near the aircraft in flight, for the EFB app. It sends only
+  the countries' codes and the key, never a position, see
   [Names from openAIP](docs/names.md#names-from-openaip) and
   [The FIS of an airport](docs/names.md#the-fis-of-an-airport). The
   set-up asks SkyDemonConnect for that FIS by the airport's position and
-  code, on this PC only; SkyDemonConnect answers that request only from
-  the sim's pages, of the `coui://` origin, never a web page's, also
-  not one without an origin, e.g. an image's, so that no web page can
-  make it ask openAIP with your key.
+  code, the EFB app in flight by the aircraft's position and altitude,
+  on this PC only; SkyDemonConnect answers that request only from the
+  sim's pages, of the `coui://` origin, never a web page's, also not one
+  without an origin, e.g. an image's, so that no web page can make it
+  ask openAIP with your key.
 - It names the route's towns from `places.bin.gz` next to the exe, and,
   only for a route with towns, from the lists of the towns' countries,
   which it downloads from GeoNames (`download.geonames.org`), sending
@@ -221,8 +224,13 @@ there, with the same checks, but answers each request of the plugin and
 the EFB app only that the routes are off, with whether the cockpit
 set-up is on and, to the EFB app, SkyDemonConnect's notices, and serves
 nothing else but `/weather` and `/fis`, see below. The requests with a
-body are the EFB app's POSTs to `/aircraft` and to `/weather`, each of at
-most 32 KiB, which must come within 5 seconds. The one to `/aircraft`
+body are the EFB app's POSTs to `/aircraft`, `/measured` and `/weather`,
+each of at most 32 KiB, which must come within 5 seconds. The one to
+`/measured` hands over the cruise measured in a flight, at most 8
+altitudes, each number checked to be within bounds and the aircraft's
+name cleaned; it writes only `measured.json`, of 50 aircraft at most, and
+a line of the log, once every 2 seconds and 30 times an hour at most, and
+is refused with the routes off. The one to `/aircraft`
 makes an aircraft of the sim's
 values it sends: each number is checked to be finite and within bounds,
 the counts of tanks and seats too, and the names are cleaned for the
@@ -312,6 +320,7 @@ headers the plugins read and its body. See
 - **Another program on this PC**, and any MSFS package, can read the
   route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
   dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, to
+  hand over a cruise it didn't measure, for the next one made, to
   import your latest SimBrief plan into SkyDemon's Routes folder, to
   turn the cockpit set-up, or the fuel and payload in it, on or off, to
   hand out another route of the newest file, or to have the route plugin

@@ -26,15 +26,18 @@ const testSimBriefName = "test.pilot"
 // errTestOffline is the error of a SimBrief that can't be reached.
 var errTestOffline = errors.New("dial tcp: no route to host")
 
-// testSim is a made-up aircraft as the EFB app sends it, checked.
+// testSimJSON is a made-up aircraft as the EFB app sends it.
+const testSimJSON = `{"title":"Test Trainer","atcId":"D-EXXX",` +
+	`"atcModel":"C172","emptyLbs":1680,"maxGrossLbs":2550,"engineType":0,` +
+	`"fuelLbsPerGal":6,"unusableGal":0,"tanks":[{"name":"Left main tank","gal":28}],` +
+	`"stations":[{"name":"Pilot","lbs":170}],"climbKt":74,"cruiseKt":120,` +
+	`"cruiseAltFt":6000,"fuelFlowPph":51}`
+
+// testSim is testSimJSON, checked.
 func testSim(t *testing.T) *aircraft.Sim {
 	t.Helper()
 
-	s, err := aircraft.Parse([]byte(`{"title":"Test Trainer","atcId":"D-EXXX",` +
-		`"atcModel":"C172","emptyLbs":1680,"maxGrossLbs":2550,"engineType":0,` +
-		`"fuelLbsPerGal":6,"unusableGal":0,"tanks":[{"name":"Left main tank","gal":28}],` +
-		`"stations":[{"name":"Pilot","lbs":170}],"climbKt":74,"cruiseKt":120,` +
-		`"cruiseAltFt":6000,"fuelFlowPph":51}`))
+	s, err := aircraft.Parse([]byte(testSimJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +65,9 @@ func testMaker(t *testing.T, user string, latest func() (*simbrief.Airframe, err
 	calls := 0
 
 	l, out := testutil.Logger()
-	maker := newAircraftMaker(filepath.Join(docs, "SkyDemon", "Routes"), new(savedFile), l)
+	noneMeasured := func(string) []aircraft.Level { return nil }
+	maker := newAircraftMaker(
+		filepath.Join(docs, "SkyDemon", "Routes"), noneMeasured, new(savedFile), l)
 	maker.appDir = app
 	maker.latest = func(context.Context, simbrief.User) (*simbrief.Airframe, error) {
 		calls++

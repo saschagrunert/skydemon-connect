@@ -51,6 +51,28 @@ function allowing(origin, exposed) {
 }
 
 /**
+ * The answer to a request to a path the EFB app's page posts to, as
+ * routeserver's serveForm gives it, headers being those that let the page
+ * read it: whether the page may post, as a browser engine asks before it,
+ * and post's to the POST itself, with own, its headers.
+ */
+function posted(method, headers, own, post) {
+  if (method === "OPTIONS") {
+    return {
+      status: 204,
+      headers: Object.assign({}, headers, {
+        "Access-Control-Allow-Methods": "POST",
+        "Access-Control-Allow-Headers": "Skydemonconnect-File",
+      }),
+      body: "",
+    };
+  }
+  return method === "POST" && own["Skydemonconnect-File"] === "1"
+    ? post(headers)
+    : { status: 403, headers, body: "" };
+}
+
+/**
  * route, as planned in SkyDemon, see places.js, as SkyDemonConnect serves
  * it once saved at savedAt, in milliseconds since 1970: with the ID it
  * keeps while its points and levels stay.
@@ -77,6 +99,7 @@ function served(route, savedAt) {
     levelFt: route.levelFt,
     vfr: route.vfr,
     loads: route.loads,
+    performance: route.performance,
     fuelUnit: "L",
     fuelShown: "L",
   };
@@ -88,11 +111,16 @@ class Scripted {
     this.clock = clock;
     // up: it runs. route: the route it serves, null for none saved yet.
     // unreadable: its answers with the route can't be read, see garble.
-    // simFlight: the flight the sim runs, as it counts them.
+    // simFlight: the flight the sim runs, as it counts them. fis: its
+    // answer with openAIP's FIS where the aircraft flies, null without a
+    // key.
     this.up = true;
     this.route = null;
     this.unreadable = false;
     this.simFlight = 1;
+    this.fis = null;
+    // The cruise measured it was handed, each aircraft.Measured's JSON.
+    this.measured = [];
     // What the route plugin told with its last request, which the EFB
     // app's answers hand on while it asks: when, the route it failed to
     // load for good, and what its cockpit set-up did or does.
@@ -150,19 +178,31 @@ class Scripted {
   /**
    * Answers the request of who, "EFB" or the avionics' name, from a page
    * at origin, for target, a path with its query, with headers of its
-   * own: { status, headers, body }, null while it doesn't run.
+   * own and body: { status, headers, body }, null while it doesn't run.
    */
-  answer(who, method, target, origin, own = {}) {
+  answer(who, method, target, origin, own = {}, body = "") {
     if (!this.up) {
       return null;
     }
     const url = new URL(target, "http://127.0.0.1:49080");
     const query = url.searchParams;
     if (url.pathname === "/fis") {
-      return json(200, allowing(origin, EXPOSED), { reason: NO_FIS });
+      return json(
+        200,
+        allowing(origin, EXPOSED),
+        (query.has("alt") && this.fis) || { reason: NO_FIS },
+      );
     }
     if (url.pathname === "/ask-plugin") {
-      return this.tapped(method, query, allowing(origin, EXPOSED), own);
+      return posted(method, allowing(origin, EXPOSED), own, (headers) =>
+        this.tapped(query, headers),
+      );
+    }
+    if (url.pathname === "/measured") {
+      return posted(method, allowing(origin, EXPOSED), own, (headers) => {
+        this.measured.push(JSON.parse(body));
+        return { status: 204, headers, body: "" };
+      });
     }
     if (url.pathname !== "/route" || method !== "GET") {
       return { status: 404, headers: {}, body: "" };
@@ -223,20 +263,7 @@ class Scripted {
    * read it: 204, once noted for the plugin's next request, a load before
    * a set-up, or 409 without a plugin or for another route.
    */
-  tapped(method, query, headers, own) {
-    if (method === "OPTIONS") {
-      return {
-        status: 204,
-        headers: Object.assign({}, headers, {
-          "Access-Control-Allow-Methods": "POST",
-          "Access-Control-Allow-Headers": "Skydemonconnect-File",
-        }),
-        body: "",
-      };
-    }
-    if (method !== "POST" || own["Skydemonconnect-File"] !== "1") {
-      return { status: 403, headers, body: "" };
-    }
+  tapped(query, headers) {
     const what = query.get("do");
     const id = query.get("id") || "";
     if (

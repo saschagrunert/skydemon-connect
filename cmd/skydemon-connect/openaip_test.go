@@ -286,7 +286,9 @@ func TestLiveOpenAIPFIS(t *testing.T) {
 	}
 
 	n := newLiveOpenAIP(func() (*openaip.Namer, bool) {
-		return openAIPNamer(dir, env(testOpenAIPKey), nil, nil, nil, l)
+		return openAIPNamer(dir, env(testOpenAIPKey), func() []position.Airport {
+			return []position.Airport{{Ident: "EDMK", Lat: 47.6928, Lon: 10.3381}}
+		}, nil, nil, l)
 	}, nil)
 
 	got, err := n.FIS(t.Context(), t.Context(), 47.7987, 10.3397, "EDMK")
@@ -294,6 +296,15 @@ func TestLiveOpenAIPFIS(t *testing.T) {
 		MHz: 126.95, Name: "MUENCHEN INFORMATION", Sector: "FIS MUENCHEN",
 	}) {
 		t.Errorf("FIS %+v, %v", got, err)
+	}
+
+	// Of an aircraft in flight there, with how far its edge and
+	// its nearest limit are.
+	got, err = n.FISAloft(t.Context(), t.Context(), 47.7987, 10.3397, 4500)
+	if edge := got.EdgeNM; err != nil || edge < 26 || edge > 27 || got.MHz != 126.95 ||
+		got.LimitFt != 4500 ||
+		got.Name != "MUENCHEN INFORMATION" || got.Sector != "FIS MUENCHEN" {
+		t.Errorf("FIS aloft %+v, %v", got, err)
 	}
 }
 

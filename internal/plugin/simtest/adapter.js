@@ -49,15 +49,15 @@ function modelOf(app) {
 
 /**
  * The page of app, the EFB app installed, as far as a scenario asks it:
- * { status, setup, setupState, flight, setupLines, times, live, canSend,
- * canLoad, canSetUp },
+ * { status, setup, setupState, flight, setupLines, times, flown, live,
+ * canSend, canLoad, canSetUp },
  * the values its view subscribes to, each with get() and sub(handler,
  * now), in turn the status line, the cockpit set-up's summary, what a
  * set-up does meanwhile, the name of a flight without a route, the
- * set-up's lines, the block times, the pilot log's live values, and
- * whether the page has Send to avionics, or Load in the G1000 in its
- * place, and Set up the cockpit now; and tapSend() and tapSetUp(), what
- * a tap on the one and on the other does.
+ * set-up's lines, the block times, the flight summed up, the pilot log's
+ * live values, and whether the page has Send to avionics, or Load in the
+ * G1000 in its place, and Set up the cockpit now; and tapSend() and
+ * tapSetUp(), what a tap on the one and on the other does.
  */
 function efbPage(app) {
   const model = modelOf(app);
@@ -68,6 +68,7 @@ function efbPage(app) {
     "noRoute",
     "setupLines",
     "times",
+    "flown",
     "live",
     "canSend",
     "canSetUp",
@@ -81,6 +82,7 @@ function efbPage(app) {
     flight: m.noRoute,
     setupLines: m.setupLines,
     times: m.times,
+    flown: m.flown,
     live: m.live,
     // Where a route plugin loads the routes, the button loads them there.
     canSend: { get: () => !!m.canSend.get() && !model.avionics },
@@ -92,12 +94,41 @@ function efbPage(app) {
 }
 
 /**
+ * The element of html whose attribute is value, as a tap's target, with
+ * those it is in: null for none.
+ */
+function targetIn(html, attribute, value) {
+  let at = null;
+  for (const [, end, , attributes, alone] of html.matchAll(
+    /<(\/?)(\w+)([^>]*?)(\/?)>/g,
+  )) {
+    if (end) {
+      at = at && at.parentNode;
+    } else if (!alone && !attributes.includes("<")) {
+      const own = Object.fromEntries(
+        [...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [
+          m[1],
+          m[2],
+        ]),
+      );
+      const parentNode = at;
+      at = { getAttribute: (n) => (n in own ? own[n] : null), parentNode };
+      if (own[attribute] === value) {
+        return at;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * The page of app, the EFB app installed, rendered: { said, shown, amber,
- * busy, tap }.
+ * busy, tap, tapIn }.
  * said is the text of its element of name, one of the view's refs, its lines
  * with " | " between, "" while it is hidden or has none; shown whether
  * it isn't hidden itself; amber whether it warns, and busy whether its dot
- * is blue; tap taps it.
+ * is blue; tap taps it, and tapIn what it has with that value of an
+ * attribute, e.g. a button, the click going on to the page around it.
  */
 function efbView(app) {
   const { view } = fieldsOf(app.render(), "the EFB app's page", ["view"]);
@@ -124,6 +155,20 @@ function efbView(app) {
     },
     busy: (name) => /sdc-mark busy"/.test(element(name).instance.innerHTML),
     tap: (name) => element(name).instance.listeners.click(),
+    tapIn: (name, attribute, value) => {
+      const el = element(name).instance;
+      const target = targetIn(el.innerHTML, attribute, value);
+      if (!target) {
+        throw new Error(
+          "the page's " + name + " has no " + attribute + " " + value,
+        );
+      }
+      for (const { instance } of [element(name), element("root")]) {
+        if (instance.listeners.click) {
+          instance.listeners.click({ target });
+        }
+      }
+    },
   };
 }
 

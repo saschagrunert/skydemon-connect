@@ -30,9 +30,11 @@
    * the aircraft isn't at the route's start, airport, the one that is set
    * up alone, "" for a route, and noLoads, why the set-up of a route
    * wouldn't load its fuel and payload now, see loadsHeldUp, "" where it
-   * would, or for none to load; and loads, whether the fuel and payload
-   * are all that is left to do, see CockpitSetup.loadLate.
-   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, loads: boolean }} StepsShown
+   * would, or for none to load; loads, whether the fuel and payload are
+   * all that is left to do, see CockpitSetup.loadLate; code, the
+   * transponder's now, by which it would set that or not, and coded,
+   * whether it won't, whatever that is, see CockpitSetup.transponderDone.
+   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, loads: boolean, code: number, coded: boolean }} StepsShown
    */
 
   /**
@@ -40,8 +42,8 @@
    * cockpit set-up does, see Sender.setupState; route, whether a route
    * counts for the flight, from, the name of its start, "" for none,
    * atStart, whether the aircraft is there, moving, whether it taxies
-   * there, and noLoads, see StepsShown.
-   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string }} StepsOf
+   * there, and noLoads, code and coded, see StepsShown.
+   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string, code: number, coded: boolean }} StepsOf
    */
 
   /**
@@ -150,6 +152,8 @@
           airport: alone ? alone[1] : "",
           noLoads: route && !away ? w.noLoads : "",
           loads,
+          code: w.code,
+          coded: w.coded,
         },
         whatToDo(label, w.from, away, lasted, runs, loads),
       );

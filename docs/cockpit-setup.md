@@ -2,7 +2,8 @@
 
 At the route's start SkyDemonConnect sets up the cockpit for the route
 you last saved in SkyDemon on this PC: the fuel and payload, the radios,
-the heading bug and courses, the altimeter and the autopilot's altitude.
+the heading bug and courses, the altimeter, the autopilot's altitude and
+the transponder's VFR code.
 It does so once a flight, so that what you set after it stays. In
 flight, before the destination, it also puts the destination's
 frequencies on the COM radios' standby. One [switch](#the-switch) in the
@@ -25,23 +26,24 @@ loading fuel and payload by hand in [The EFB app](efb.md).
 It sets each of these the aircraft has, the COM radios from MSFS's data
 of the airport at the route's first point:
 
-| Item                                             | Set to                                                                         | From                                      | Not set                                                                                                                                                                            |
-| ------------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fuel and payload                                 | the route's                                                                    | the route                                 | with [their switch](#the-switch) off; with an engine running or the parking brake off; where you changed them since the app loaded them; the fuel alone where its unit isn't known |
-| Fuel totalizer of the G1000, G3000 and G3X Touch | the fuel on board, the fuel used 0                                             | the tanks, once loaded                    | where the fuel wasn't loaded                                                                                                                                                       |
-| COM1                                             | the first you call: Delivery, else Apron, Ground, Tower, CTAF, Unicom or Radio | MSFS's airport data                       | without any of these                                                                                                                                                               |
-| COM1 standby                                     | the next you call, e.g. Ground, Tower or FIS                                   | MSFS's airport data; a FIS also openAIP's | without a next one                                                                                                                                                                 |
-| COM2                                             | the departure ATIS, else guard, 121.500                                        | MSFS's airport data                       | only without a COM2                                                                                                                                                                |
-| COM2 standby                                     | another ATIS, else guard                                                       | MSFS's airport data                       | without any ATIS                                                                                                                                                                   |
-| Receive of COM1 and COM2                         | on; the radio you transmit on stays                                            |                                           | never turned off                                                                                                                                                                   |
-| NAV1                                             | the route's first VOR, standby its second                                      | the route                                 | without that VOR                                                                                                                                                                   |
-| NAV2                                             | the route's second VOR, standby its third                                      | the route                                 | without that VOR                                                                                                                                                                   |
-| ADF standby                                      | the route's first NDB                                                          | the route                                 | without an NDB                                                                                                                                                                     |
-| Heading bug                                      | the first leg's magnetic course                                                | the route, MSFS's magnetic variation      | without an autopilot                                                                                                                                                               |
-| Course of NAV1 and NAV2                          | the course to the VOR on its active, else the first leg's                      | the route, the VOR's declination          | without a NAV radio                                                                                                                                                                |
-| Altimeter                                        | the QNH, rounded down, in hPa or in inHg as the field gives it                 | MSFS's sea-level pressure                 | below 900 or above 1100 hPa                                                                                                                                                        |
-| Autopilot's altitude                             | VFR: the first leg's altitude; IFR: the filed level                            | the route                                 | while an altitude hold is engaged, without an autopilot, or for a route without an altitude                                                                                        |
-| COM standby for the arrival, in flight           | see [Arrival presets](#arrival-presets)                                        | MSFS's airport data of the destination    | what you tuned already, and all of it on a circuit                                                                                                                                 |
+| Item                                             | Set to                                                                                                         | From                                      | Not set                                                                                                                                                                            |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fuel and payload                                 | the route's                                                                                                    | the route                                 | with [their switch](#the-switch) off; with an engine running or the parking brake off; where you changed them since the app loaded them; the fuel alone where its unit isn't known |
+| Fuel totalizer of the G1000, G3000 and G3X Touch | the fuel on board, the fuel used 0                                                                             | the tanks, once loaded                    | where the fuel wasn't loaded                                                                                                                                                       |
+| COM1                                             | the first you call: Delivery, else Apron, Ground, Tower, CTAF, Unicom or Radio                                 | MSFS's airport data                       | without any of these                                                                                                                                                               |
+| COM1 standby                                     | the next you call, e.g. Ground, Tower or FIS                                                                   | MSFS's airport data; a FIS also openAIP's | without a next one                                                                                                                                                                 |
+| COM2                                             | the departure ATIS, else guard, 121.500                                                                        | MSFS's airport data                       | only without a COM2                                                                                                                                                                |
+| COM2 standby                                     | another ATIS, else guard                                                                                       | MSFS's airport data                       | without any ATIS                                                                                                                                                                   |
+| Receive of COM1 and COM2                         | on; the radio you transmit on stays                                                                            |                                           | never turned off                                                                                                                                                                   |
+| NAV1                                             | the route's first VOR, standby its second                                                                      | the route                                 | without that VOR                                                                                                                                                                   |
+| NAV2                                             | the route's second VOR, standby its third                                                                      | the route                                 | without that VOR                                                                                                                                                                   |
+| ADF standby                                      | the route's first NDB                                                                                          | the route                                 | without an NDB                                                                                                                                                                     |
+| Heading bug                                      | the first leg's magnetic course                                                                                | the route, MSFS's magnetic variation      | without an autopilot                                                                                                                                                               |
+| Course of NAV1 and NAV2                          | the course to the VOR on its active, else the first leg's                                                      | the route, the VOR's declination          | without a NAV radio                                                                                                                                                                |
+| Altimeter                                        | the QNH, rounded down, in hPa or in inHg as the field gives it                                                 | MSFS's sea-level pressure                 | below 900 or above 1100 hPa                                                                                                                                                        |
+| Autopilot's altitude                             | VFR: the first leg's altitude; IFR: the filed level                                                            | the route                                 | while an altitude hold is engaged, without an autopilot, or for a route without an altitude                                                                                        |
+| Transponder's code                               | VFR: 1200 where the ICAO code starts with K or C, e.g. in the USA and Canada, 7000 with E or L, most of Europe | the departure's ICAO code or region       | elsewhere; IFR; over a code ATC may have assigned; after the first set-up, but for a new place after a move; in a turnaround                                                       |
+| COM standby for the arrival, in flight           | see [Arrival presets](#arrival-presets)                                                                        | MSFS's airport data of the destination    | what you tuned already, and all of it on a circuit                                                                                                                                 |
 
 What isn't set stays as it is, and so does a radio the aircraft lacks.
 Where no route counts for the flight, only the altimeter and the COM
@@ -67,8 +69,9 @@ with [fuel and payload](rules.md#fuel-and-payload),
 [the fuel totalizer](rules.md#the-fuel-totalizer),
 [COM radios](rules.md#com-radios),
 [NAV, ADF, heading and course](rules.md#nav-adf-heading-and-course),
-[the altimeter](rules.md#the-altimeter) and
-[the autopilot's altitude](rules.md#the-autopilots-altitude).
+[the altimeter](rules.md#the-altimeter),
+[the autopilot's altitude](rules.md#the-autopilots-altitude) and
+[the transponder](rules.md#the-transponder).
 
 ## When it sets up
 
@@ -99,10 +102,11 @@ seconds: that aircraft doesn't tell MSFS that it has power, so set the
 cockpit by hand, and report it.
 
 Each value goes in over what the aircraft held, also what you set
-before. After it, what you set stays for the flight, also when the route
-is loaded or sent again, but for the cases below, a new place after a
-[move on the ground](rules.md#words-used-on-this-page), e.g. with
-MSFS's airport selection, and the [arrival presets](#arrival-presets).
+before, but for a transponder code ATC may have assigned. After it, what
+you set stays for the flight, also when the route is loaded or sent
+again, but for the cases below, a new place after a
+[move on the ground](rules.md#words-used-on-this-page), e.g. with MSFS's
+airport selection, and the [arrival presets](#arrival-presets).
 **Restart flight** starts a new flight, which sets up again.
 
 The exact rules:
@@ -125,11 +129,14 @@ What the aircraft didn't take, 2 seconds after it was set, the MFD names
 after `not taken:` and the EFB app shows in amber: set it yourself.
 Radios that boot slowly, e.g. a TDS GTN's, may put back their own
 frequencies, so each value is read again 10 seconds later, and one that
-changed, also one you changed yourself, e.g. the heading bug, is set
-again, once. Its line in the EFB app then ends with e.g. `(set again
-after it changed to 120)`. Set your own after that: a frequency you tune
-or flip then stays yours; one set back to what the radio held before may
-be set again, as each radio is read once more after a minute.
+changed, also one you changed yourself, e.g. the heading bug, but not a
+transponder code ATC may have assigned or a frequency
+[tapped on the page](efb.md#tap-a-frequency), is set again, once. Its
+line in the EFB app then ends with e.g.
+`(set again after it changed to 120)`. Set your own after that: a
+frequency you tune or flip then stays yours; one set back to what the
+radio held before may be set again, as each radio is read once more
+after a minute.
 
 ### A changed or another route
 
@@ -145,16 +152,16 @@ where they differ.
 ### Anew with a tap
 
 Tap **Set up the cockpit now** on the EFB app's page **Cockpit**: it
-sets up all of it anew, e.g. after a GTN restarted, also where a route
-plugin does it. The switch must be on and the aircraft stand on the
-ground: at the route's start it sets up for the route, elsewhere or
-without one for the airport you stand at, its altimeter and COM radios
-alone. With the avionics off, the page shows the steps until they have
-power; what was set stays until then. After a landing it doesn't wait for
-the engines to stop. The fuel and payload load only with the engines off
-and the parking brake set; after a landing they load as the engines stop
-and the avionics have power, if the brake is set by then, else tap
-**Load fuel and payload**.
+sets up all of it anew but the transponder, e.g. after a GTN restarted,
+also where a route plugin does it. The switch must be on and the aircraft
+stand on the ground: at the route's start it sets up for the route,
+elsewhere or without one for the airport you stand at, its altimeter and
+COM radios alone. With the avionics off, the page shows the steps until
+they have power; what was set stays until then. After a landing it
+doesn't wait for the engines to stop. The fuel and payload load only with
+the engines off and the parking brake set; after a landing they load as
+the engines stop and the avionics have power, if the brake is set by
+then, else tap **Load fuel and payload**.
 
 **Send to avionics** and **Send again** do the same once they sent the
 route; in flight they only send it.
@@ -162,8 +169,8 @@ route; in flight they only send it.
 ### A turnaround
 
 Landed and [on blocks](efb.md#the-block-times) with every engine
-stopped, the newest route at the stand sets up as at a flight's start:
-the next of a plan with
+stopped, the newest route at the stand sets up as at a flight's start, but
+for the transponder's code, which stays: the next of a plan with
 [several landings](routes.md#routes-with-several-landings), a SimBrief
 plan imported or a route saved there. One that comes as you taxi in
 waits until then. An aircraft whose engines MSFS never showed running,

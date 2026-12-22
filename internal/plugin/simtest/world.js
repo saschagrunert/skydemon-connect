@@ -126,6 +126,13 @@ class World {
       },
       pick: (number) => this.pick(number),
       unreadable: (on = true) => this.unreadable(on),
+      // Has an openAIP key, and answers fis, the FIS where the aircraft
+      // flies, see routeserver.FISPath: of the scripted stand-in alone.
+      fis: (fis) => {
+        this.server.fis = fis;
+      },
+      // The cruise measured it was handed, by the scripted stand-in alone.
+      measured: () => this.server.measured,
       asked: (who) => this.asked(who),
       // What it logged, a line each: of the real one, see served.js.
       log: new Channel(this.timeline, "SkyDemonConnect", false),
@@ -234,7 +241,9 @@ class World {
    * app's page: with headers of its own, a browser engine asks
    * SkyDemonConnect first whether it may send them, by a request of its
    * own, see mayPost. Another request, e.g. one with a body, fails the
-   * session, see fault, until a scenario needs one and adds it.
+   * session, see fault, until a scenario needs one and adds it: only the
+   * scripted stand-in takes a body, of the cruise measured, see
+   * Scripted.measured.
    */
   fetch(who, url, init) {
     const target = String(url).replace(/^[a-z]+:\/\/[^/?]*/, "");
@@ -245,7 +254,10 @@ class World {
       .concat(has("headers") ? ["headers of its own"] : [])
       .concat(has("body") ? ["a body"] : []);
     const sent = Object.assign({}, init && init.headers);
-    if (method === "GET" ? more.length > 0 : method !== "POST" || has("body")) {
+    const body = has("body")
+      ? this.server.measured && target.startsWith("/measured?")
+      : true;
+    if (method === "GET" ? more.length > 0 : method !== "POST" || !body) {
       this.fault(
         who,
         "asked with " +
@@ -259,7 +271,14 @@ class World {
     return new Promise((resolve, reject) => {
       this.own.setTimeout(() => {
         const answer = this.mayPost(who, method, target, sent)
-          ? this.server.answer(who, method, target, ORIGIN, sent)
+          ? this.server.answer(
+              who,
+              method,
+              target,
+              ORIGIN,
+              sent,
+              has("body") ? init.body : undefined,
+            )
           : null;
         this.takeLog();
         if (!answer) {

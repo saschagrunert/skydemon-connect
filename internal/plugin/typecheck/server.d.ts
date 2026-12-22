@@ -158,6 +158,20 @@ interface SimStation {
   lbs: number;
 }
 
+// aircraft.Measured: the cruise measured the EFB app posts to /measured.
+interface MeasuredCruise {
+  title: string;
+  levels: MeasuredLevel[];
+}
+
+// aircraft.Level: a level of a cruise measured.
+interface MeasuredLevel {
+  altFt: number;
+  kt: number;
+  gph: number;
+  minutes: number;
+}
+
 // aircraft.Result: /aircraft's answer, the SkyDemon aircraft made.
 interface AircraftResult {
   file: string;
@@ -167,6 +181,7 @@ interface AircraftResult {
   fromSimBrief: string[] | null;
   defaults: string[] | null;
   handbook: string[] | null;
+  measured: string[] | null;
   simBrief: string;
 }
 

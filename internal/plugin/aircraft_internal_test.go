@@ -163,6 +163,7 @@ func TestAircraftGolden(t *testing.T) {
 		FromSimBrief:   []string{"PBN B2C2D2O2S1"},
 		Defaults:       []string{"taxi fuel 2 gal, landing fuel 1 gal"},
 		Handbook:       []string{"every lever arm"},
+		Measured:       []string{"5,500 ft: 118 kt true, 31.0 L/h (8.2 gal/h), over 12 min"},
 		SimBrief:       "no SimBrief user set up",
 	}
 	nonZero(t, reflect.ValueOf(result), "result")

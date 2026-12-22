@@ -114,6 +114,8 @@ const COCKPIT_KEYS = {
     "ADF STANDBY FREQUENCY:1",
     (v) => Number(v.toString(16)) / 1000,
   ],
+  // Sent as BCD16, read back as a number.
+  "K:1:XPNDR_SET": ["TRANSPONDER CODE:1", (v) => Number(v.toString(16))],
   // To the sim's sea-level pressure, as the B key.
   "K:BAROMETRIC": [
     "KOHLSMAN SETTING MB:1",
@@ -365,6 +367,11 @@ function sdcList(...parts) {
   );
 }
 
+/** The frequency of, e.g. "com 118.755", to tap, as text: see freqsHtml. */
+function sdcFreq(of, text) {
+  return '<div class="sdc-button" data-tune="' + of + '">' + text + "</div>";
+}
+
 /**
  * html of a list, see sdcList, as text, its parts with " · " between
  * them: html as it is where it isn't one.
@@ -423,6 +430,7 @@ module.exports = {
   simVar,
   plain,
   sdcList,
+  sdcFreq,
   sdcFlat,
   recorded,
   quietConsole,

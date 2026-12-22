@@ -9,10 +9,10 @@ import (
 
 // FileHeader is "1" in the EFB app's POST to /vatsim, which opens VATSIM's
 // flight plan form in the PC's browser, to /simbrief, which opens
-// SimBrief's dispatch page, and to AircraftPath, ImportPath, AnswerPath,
-// SetupPath, PickPath and AskPluginPath. A web page can't send it: a
-// header of its own makes the browser ask first, with a preflight, which
-// only the sim's coui:// pages are answered.
+// SimBrief's dispatch page, and to AircraftPath, MeasuredPath, ImportPath,
+// AnswerPath, SetupPath, PickPath and AskPluginPath. A web page can't send
+// it: a header of its own makes the browser ask first, with a preflight,
+// which only the sim's coui:// pages are answered.
 const FileHeader = "Skydemonconnect-File"
 
 // WeatherPath is where the EFB app's POST, with FileHeader, hands over
@@ -65,8 +65,9 @@ func (s *Server) weatherSet() int {
 // /simbrief, in the PC's browser for a POST of the sim's, with FileHeader,
 // and answers the preflight before it. The form uses the newest file, see
 // RouteParam and RevisionParam, and formopen.Opener.Serve. /aircraft
-// makes an aircraft profile alike, see makeAircraft, /simbrief-import
-// imports the pilot's latest SimBrief plan, see importPlan,
+// makes an aircraft profile alike, see makeAircraft, /measured keeps the
+// cruise measured for it, see keepMeasured, /simbrief-import imports the
+// pilot's latest SimBrief plan, see importPlan,
 // /simbrief-answer answers its question, see answerPlan, /cockpit-setup
 // turns the cockpit set-up on or off, see setSetup, /pick-route picks the
 // route handed out, see pickRoute, /ask-plugin has the route plugin load
@@ -134,8 +135,6 @@ func (s *Server) postOf(path string) (func(http.ResponseWriter, *http.Request), 
 		return s.filePost(formopen.VATSIM), s.cfg.Open != nil, true
 	case SimBriefPath:
 		return s.filePost(formopen.SimBrief), s.cfg.Open != nil, true
-	case AircraftPath:
-		return s.makeAircraft, s.cfg.Aircraft != nil, true
 	case ImportPath:
 		return s.importPlan, s.cfg.Importer != nil, true
 	case AnswerPath:
@@ -146,6 +145,20 @@ func (s *Server) postOf(path string) (func(http.ResponseWriter, *http.Request), 
 		return s.pickRoute, true, true
 	case AskPluginPath:
 		return s.askPlugin, true, true
+	}
+
+	return s.aircraftPostOf(path)
+}
+
+// aircraftPostOf is postOf of the paths of Create SkyDemon aircraft.
+func (s *Server) aircraftPostOf(path string) (
+	func(http.ResponseWriter, *http.Request), bool, bool,
+) {
+	switch path {
+	case AircraftPath:
+		return s.makeAircraft, s.cfg.Aircraft != nil, true
+	case MeasuredPath:
+		return s.keepMeasured, s.cfg.Measured != nil, true
 	}
 
 	return nil, false, false
@@ -172,10 +185,11 @@ func fileOnly(
 	}
 }
 
-// refuseOff answers a POST of the EFB app's, for a form, an aircraft, an
-// import, its answer, the cockpit set-up, the route handed out or the
-// route plugin, while SkyDemon routes are off, see Config.Off: 503, with
-// RoutesOffReason, or Config.OffReason, which the EFB app shows.
+// refuseOff answers a POST of the EFB app's, for a form, an aircraft, a
+// cruise measured, an import, its answer, the cockpit set-up, the route
+// handed out or the route plugin, while SkyDemon routes are off, see
+// Config.Off: 503, with RoutesOffReason, or Config.OffReason, which the EFB
+// app shows.
 func (s *Server) refuseOff(w http.ResponseWriter, _ *http.Request) {
 	http.Error(w, s.offReason, http.StatusServiceUnavailable)
 }
