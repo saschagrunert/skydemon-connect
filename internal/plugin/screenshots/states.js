@@ -204,9 +204,10 @@
 
   /**
    * route as the newest, shown on the page with its legs, the sim's
-   * facilities at its points looked up.
+   * facilities at its points, facs, looked up.
    */
-  function withRoute({ sender, get }, route = ROUTE) {
+  function withRoute({ sender, get }, route = ROUTE, facs = FACILITIES) {
+    const idents = facs === FACILITIES ? IDENTS : facs.map(() => null);
     sender.away = false;
     sender.flight = 1;
     // Asked before, so that the status line offers what it can do.
@@ -214,11 +215,11 @@
     sender.route = route;
     sender.facs = Object.assign(get("noFacilities")(), {
       id: route.id,
-      result: { facs: FACILITIES, idents: IDENTS, failed: 0 },
+      result: { facs, idents, failed: 0 },
     });
     sender.details.set({
       route,
-      legs: get("legsOf")(route, FACILITIES, IDENTS),
+      legs: get("legsOf")(route, facs, idents),
       plan: get("safeLoadPlan")(route),
     });
     sender.files.takeIn(route);
@@ -232,15 +233,15 @@
    * The route sent at its start, now, and the cockpit set up for it, as
    * the app does, after its first poll with power.
    */
-  async function sentAtStart(app) {
+  async function sentAtStart(app, route = ROUTE) {
     const { sender, get } = app;
-    withRoute(app);
+    withRoute(app, route);
     sender.lastId = ROUTE.id;
     sender.sentId = ROUTE.id;
     sender.sent.set(true);
     sender.say("Handed to the avionics at " + get("zuluNow")());
     sender.setup.tick(() => true, false);
-    await sender.setUp(ROUTE, FACILITIES, sender.flight);
+    await sender.setUp(route, FACILITIES, sender.flight);
   }
 
   // The sim's METARs near the route, made up, as the app keeps them for
@@ -271,15 +272,22 @@
    * Takes the SimVars of each step, a tick of a second or more apart, and
    * ticks the app's tracker with them, then shows its live log, with the
    * nearest of METARS, FIS in flight, and block times, as the Sender's
-   * tick does.
+   * tick does: of next's route then, shown with the facilities facs, where
+   * given.
    */
-  function track(app, steps) {
+  function track(app, steps, next = null) {
     const { sender, values } = app;
     let t = null;
+    // Along the route shown, none without one.
+    const d = sender.details.get();
     for (const step of steps) {
       Object.assign(values, step);
-      t = sender.tracker.tick(ROUTE);
-      sender.measured.tick(sender.tracker, sender.details.get());
+      t = sender.tracker.tick(d && d.route);
+      sender.measured.tick(sender.tracker, d);
+    }
+    if (next) {
+      withRoute(app, next.route, next.facs);
+      t = sender.tracker.tick(next.route);
     }
     sender.tracking = true;
     sender.weather.kept = METARS;
@@ -393,18 +401,21 @@
   }
 
   /**
-   * The whole flight's ticks, each a second after the other, from the
-   * takeoff at the start at 14:45Z on, at 108 kt over the ground and 115
-   * kt true, in the climb and the descent as in cruise at 4500 ft: the
-   * fuel burnt at 8.4 gal/h, the landing at the destination, the taxi in
-   * for a minute, and the engine stopped there.
+   * The whole flight's ticks, each a second after the other, from the taxi
+   * out, see TAXI_OUT, and the takeoff at 14:45Z on along legs, each { to, altFt, kt,
+   * head, gph }: to where, at which altitude, how fast through the air and
+   * how much slower over the ground, 116 kt and 0 unless given, and what it
+   * burns, 8 gal/h. It climbs at 84 kt and 650 ft/min. A leg { fpm, kias }
+   * is a landing, with its rate of descent and speed, off again but for
+   * the last; then it taxies in for two minutes and stops, the engine
+   * running, unless a last leg is { off: true }.
    */
-  function wholeFlightSteps(get) {
-    const pts = ROUTE.points;
-    const kt = 108;
+  function wholeFlightSteps(get, legs) {
     const steps = [];
-    let zuluNow = zulu(14, 45);
-    let fuel = 140 / LITRES_PER_GALLON - 0.5;
+    let zuluNow = zulu(14, 38);
+    let fuel = 140 / LITRES_PER_GALLON - 0.1;
+    let at = START;
+    let alt = 200;
     /** One second on, burning gph. */
     const second = (gph, values) => {
       fuel -= gph / 3600;
@@ -419,41 +430,133 @@
         ),
       );
     };
-    for (let i = 1; i < pts.length; i++) {
-      const { nm, track } = get("rhumbLine")(pts[i - 1], pts[i]);
-      const sec = Math.floor((nm / kt) * 3600);
+    const seconds = (sec, gph, values) => {
       for (let s = 0; s < sec; s++) {
-        const left = i === pts.length - 1 ? sec - s : Infinity;
-        const flown = i === 1 ? s : Infinity;
-        second(8.4, {
-          "PLANE LATITUDE":
-            pts[i - 1].lat + ((pts[i].lat - pts[i - 1].lat) * s) / sec,
-          "PLANE LONGITUDE":
-            pts[i - 1].lon + ((pts[i].lon - pts[i - 1].lon) * s) / sec,
+        second(gph, values);
+      }
+    };
+    const down = (kt, more) =>
+      Object.assign(
+        {
+          "SIM ON GROUND": 1,
+          "GROUND VELOCITY": kt,
+          "AIRSPEED TRUE": 0,
+          "PLANE ALT ABOVE GROUND": 0,
+          "VERTICAL SPEED": 0,
+        },
+        more,
+      );
+    seconds(420, 2.5, {});
+    for (const leg of legs.filter((l) => !l.off)) {
+      if (leg.fpm) {
+        const kias = { "AIRSPEED INDICATED": leg.kias };
+        second(3, Object.assign({ "PLANE ALT ABOVE GROUND": 8 }, kias));
+        seconds(
+          12,
+          3,
+          down(50, { "PLANE TOUCHDOWN NORMAL VELOCITY": leg.fpm / 60 }),
+        );
+        alt = 200;
+        continue;
+      }
+      const from = at;
+      const { nm, track } = get("rhumbLine")(from, leg.to);
+      for (let gone = 0; gone < nm;) {
+        const climbs = leg.altFt - alt > 20;
+        const fpm = climbs ? 650 : alt - leg.altFt > 20 ? -600 : 0;
+        alt = fpm === 0 ? leg.altFt : alt + fpm / 60;
+        const kt = climbs ? 84 : leg.kt || 116;
+        const gs = kt - (leg.head || 0);
+        gone = Math.min(nm, gone + gs / 3600);
+        at = {
+          lat: from.lat + ((leg.to.lat - from.lat) * gone) / nm,
+          lon: from.lon + ((leg.to.lon - from.lon) * gone) / nm,
+        };
+        second(climbs ? 11.6 : leg.gph || 8, {
+          "PLANE LATITUDE": at.lat,
+          "PLANE LONGITUDE": at.lon,
           "GPS GROUND TRUE TRACK": track,
           "SIM ON GROUND": 0,
-          "GROUND VELOCITY": kt,
-          "AIRSPEED TRUE": 115,
-          "AIRSPEED INDICATED": 106,
-          "PLANE ALT ABOVE GROUND": 3000,
-          "INDICATED ALTITUDE": Math.min(4500, 200 + flown * 12, left * 9),
+          "GROUND VELOCITY": gs,
+          "AIRSPEED TRUE": kt,
+          "AIRSPEED INDICATED": kt * 0.92,
+          "VERTICAL SPEED": fpm,
+          "PLANE ALT ABOVE GROUND": Math.max(60, alt - 200),
+          "INDICATED ALTITUDE": alt,
         });
       }
     }
-    for (let s = 0; s < 70; s++) {
-      second(2.5, {
-        "SIM ON GROUND": 1,
-        "GROUND VELOCITY": s < 10 ? 50 : 8,
-        "AIRSPEED TRUE": 0,
-        "PLANE ALT ABOVE GROUND": 0,
-        "PLANE TOUCHDOWN NORMAL VELOCITY": 2.7,
-      });
-    }
-    for (let s = 0; s < 30; s++) {
-      second(0, { "GROUND VELOCITY": 0, "ENG COMBUSTION:1": 0 });
+    seconds(130, 2.5, down(8));
+    seconds(10, 2.5, down(0));
+    if (legs[legs.length - 1].off) {
+      seconds(10, 0, { "ENG COMBUSTION:1": 0, "BRAKE PARKING POSITION": 1 });
     }
     return steps;
   }
+
+  /** f of the way from a to b, off it by lat and lon degrees. */
+  const beside = (a, b, f, lat, lon) => ({
+    lat: a.lat + (b.lat - a.lat) * f + lat,
+    lon: a.lon + (b.lon - a.lon) * f + lon,
+  });
+
+  // The flight to EDFE: against the wind, around on the third leg and to
+  // the runway, in cruise at kt burning gph.
+  const [, ECHO, SGB, NOVEMBER, EDFE] = ROUTE.points;
+  const toEDFE = (kt, gph) => [
+    { to: ECHO, altFt: 2500, head: 4 },
+    { to: SGB, altFt: 4500, head: 14, kt, gph },
+    {
+      to: beside(SGB, NOVEMBER, 0.5, 0.11, 0.08),
+      altFt: 4500,
+      head: 11,
+      kt,
+      gph,
+    },
+    { to: NOVEMBER, altFt: 3500, head: 11 },
+    { to: beside(EDFE, EDFE, 0, 0.03, 0.02), altFt: 1500, kt: 100, head: 2 },
+    { to: beside(EDFE, EDFE, 0, -0.01, 0.03), altFt: 1200, kt: 85 },
+    { to: EDFE, altFt: 500, kt: 72, head: 8 },
+    { fpm: 163, kias: 58 },
+  ];
+
+  // A circuit at the start, each with its landing.
+  const circuit = (fpm, kias) => [
+    { to: beside(START, START, 0, 0.02, -0.03), altFt: 1000 },
+    { to: beside(START, START, 0, 0.035, 0.02), altFt: 1000, kt: 95 },
+    { to: START, altFt: 350, kt: 75 },
+    { fpm, kias },
+  ];
+
+  /**
+   * The flight along legs, landed and stopped, see wholeFlightSteps, with
+   * the next route then, see track.
+   */
+  function landed(app, legs, next = null) {
+    const { sender, get, values } = app;
+    values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
+    values["BRAKE PARKING POSITION"] = 0;
+    // Nothing is handed over: no SkyDemonConnect runs here.
+    sender.measured.keeper.keep = () => {};
+    track(app, TAXI_OUT.concat(wholeFlightSteps(get, legs)), next);
+    sender.seen = { flew: true, at: null };
+    // As Sender's poll and its set-up see the landing.
+    sender.flewSeen = true;
+    sender.setup.landing = 1;
+  }
+
+  // The file's second route, back, which SkyDemonConnect hands out as the
+  // aircraft landed at its start.
+  const BACK = Object.assign({}, ROUTE, {
+    id: "r2",
+    name: "EDFE-EDKB",
+    routeNumber: 2,
+    follows: "r",
+    points: [EDFE, Object.assign({}, SGB), ROUTE.points[0]],
+    loads: ROUTE.loads.map((l) =>
+      l.fuel ? Object.assign({}, l, { amount: 120 }) : l,
+    ),
+  });
 
   /**
    * In the air on the third leg, the route sent and the cockpit set up at
@@ -614,23 +717,66 @@
         });
       },
     },
-    // Parked at the destination, the engine stopped: the flight summed up
-    // above the pilot log, and its cruise measured.
+    // At the destination, the engine running still: the flight summed up,
+    // and the file's next route from there, sent, with what to do for it,
+    // above its pilot log.
     landed: {
       widths: TABLET,
-      simVars: Object.assign({}, AIRCRAFT, {
-        "FUEL TOTAL QUANTITY": 140 / LITRES_PER_GALLON,
-      }),
+      simVars: AIRCRAFT,
       async setup(app) {
-        const { sender, get, values } = app;
+        const { sender } = app;
         await sentAtStart(app);
-        values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
-        // Nothing is handed over: no SkyDemonConnect runs here.
-        sender.measured.keeper.keep = () => {};
-        track(app, TAXI_OUT.concat(wholeFlightSteps(get)));
-        sender.seen = { flew: true, at: null };
+        landed(app, toEDFE(116, 8), {
+          route: BACK,
+          facs: [FACILITIES[4], FACILITIES[2], FACILITIES[0]],
+        });
+        sender.lastId = BACK.id;
+        sender.sentId = BACK.id;
+        sender.say("Handed to the avionics at 15:34Z");
         sender.showCanLoad();
         sender.refreshPage();
+      },
+    },
+    // The same after the last landing, the engine stopped, its cruise off
+    // SkyDemon's, the points of the route unfolded: in US gallons, whose
+    // heads are the widest.
+    "landed-expanded": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender, view } = app;
+        await sentAtStart(app, Object.assign({}, ROUTE, { fuelShown: "USG" }));
+        landed(app, toEDFE(109, 8.8).concat({ off: true }));
+        sender.sent.set(false);
+        sender.say(
+          "EDKB-EDFE flown. For the next flight, save its route in SkyDemon",
+        );
+        sender.refreshPage();
+        view.toggle("points");
+      },
+    },
+    // After four circuits without a route.
+    circuits: {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, {
+        "TOTAL WEIGHT": 767 * LBS_PER_KG + 10 * 6 + 170,
+      }),
+      setup(app) {
+        const { sender, get } = app;
+        sender.away = false;
+        sender.flight = 1;
+        // As the sim's search would find it.
+        sender.lookAirport = (took) => took("EDKB", "BONN-HANGELAR");
+        sender.update(null, false, true, false, "");
+        landed(app, [
+          ...circuit(240, 62),
+          ...circuit(190, 60),
+          ...circuit(310, 54),
+          ...circuit(130, 57),
+        ]);
+        sender.nameLanding();
+        sender.refreshPage();
+        sender.aircraft.set(get("ownLoads")());
       },
     },
     // Taxiing out at the start with 80 L of fuel, as the set-up loaded
@@ -752,6 +898,18 @@
         sender.checkTaxi();
         sender.refreshPage();
         view.pick("plan");
+      },
+    },
+    // At the start, a set-up without the fuel and payload, as the parking
+    // brake is off: why, beside Load.
+    "not-loaded": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, { "BRAKE PARKING POSITION": 0 }),
+      async setup(app) {
+        const { sender } = app;
+        await sentAtStart(app);
+        sender.showCanLoad();
+        sender.refreshPage();
       },
     },
     // At the start, a set-up of which the aircraft took little, without

@@ -719,6 +719,10 @@
   // What the page says of a tap on Load while the fuel and payload are
   // loaded again by themselves, as changed in SkyDemon.
   const LOADING_AGAIN_TEXT = "Being loaded again, as changed in SkyDemon";
+  // How the line of a set-up, or of a load since, that put the fuel and
+  // payload in only in part begins, before ": " and what the aircraft
+  // holds, see loadedLine: all the status line says of it.
+  const PARTLY_LOADED = "Fuel and payload only partly loaded";
   // Why the page offers Load where the set-up loaded a route's fuel and
   // payload that were changed since, see Sender.loadNeeded.
   const LOADS_CHANGED_TEXT =
@@ -869,6 +873,22 @@
   // The flight is summed up this long after it landed at the earliest, so
   // that the last touchdown of a bounce counts.
   const LANDED_S = 5;
+  // Where the aircraft was, and how far it had come, is kept for the last
+  // LOOKS_S, LOOKS_MAX of them at most: a point is told as passed only
+  // some time after it was nearest, see Tracker.follow.
+  const LOOKS_S = 1800;
+  const LOOKS_MAX = 1800;
+  // At a touchdown slower than this, e.g. a helicopter's, the way it moves
+  // isn't the runway's, so its wind isn't told as crosswind and headwind.
+  const TOUCHDOWN_WIND_KT = 20;
+  // What the page says of a flight: why it took longer or shorter from
+  // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
+  // type into SkyDemon's cruise profile from these shares of its true
+  // airspeed and its burn on.
+  const SPLIT_MIN = 2;
+  const LANDINGS_SHOWN = 8;
+  const PROFILE_TAS_OFF = 0.03;
+  const PROFILE_BURN_OFF = 0.05;
   // How much of the strings an aircraft made of the sim's sends, in
   // characters: SkyDemonConnect cuts them shorter.
   const MAX_SENT_TEXT = 200;
@@ -1791,7 +1811,7 @@
 
   // What the route plugin did with a route it won't load by itself where
   // the aircraft is, see pluginRouteText.
-  const LEFT_STATES = ["kept", "old", "none", "emptied"];
+  const LEFT_STATES = ["kept", "closed", "old", "none", "emptied"];
 
   /**
    * What the page says of what the route plugin of avionics did with
@@ -1831,6 +1851,7 @@
       case "unasked":
         return (text || name + " not offered") + ", trying again";
       case "kept":
+      case "closed":
         return (
           name +
           " not loaded: you chose KEEP or closed the question. To load it, tap Load in the " +
@@ -16074,27 +16095,65 @@
    */
 
   /**
-   * What was planned for the flight flown: its time in seconds and its
-   * fuel in the route's unit, each null where not known.
-   * @typedef {{ sec: number | null, fuel: number | null }} FlightPlanned
+   * What was planned for the flight flown: its time in seconds, its fuel
+   * in the route's unit and its distance, each null where not known.
+   * @typedef {{ sec: number | null, fuel: number | null, nm: number | null }} FlightPlanned
+   */
+
+  /**
+   * The flight as of a look at it: zulu the sim's UTC, fob the fuel on
+   * board in gallons, NaN where not known, and, added up from look to look
+   * since the app began to look, sec the time, nm the way over the ground
+   * and air the way through the air, climbSec and climbAir the time and the
+   * way through the air of what it climbed, pausedSec the time in an
+   * active pause, and gaps how often it wasn't looked at for longer than
+   * CRUISE_GAP_S, or the sim had no speed.
+   * @typedef {{ zulu: number, fob: number, sec: number, nm: number, air: number, climbSec: number, climbAir: number, pausedSec: number, gaps: number }} Look
+   */
+
+  /**
+   * Why a flight, or its way between two points, took longer than planned,
+   * in seconds, below 0 what made it shorter, see timeParts.
+   * @typedef {{ wind: number, way: number, climb: number, speed: number, paused: number }} TimeParts
+   */
+
+  /**
+   * A point of the route flown, planned and flown: name and full its names,
+   * sec when the aircraft passed it, in seconds after the takeoff, and gal
+   * the fuel on board there, each null where not known, plan and left what
+   * the route planned for both, left in its unit, null without, and parts
+   * why it took longer from the point passed before, null without.
+   * @typedef {{ name: string, full: string, sec: number | null, gal: number | null, plan: number, left: number | null, parts: TimeParts | null }} PointFlown
+   */
+
+  /**
+   * A landing: ago how many seconds before the last one, fpm the rate of
+   * descent at the touchdown, the last one of a bounce, kias the airspeed
+   * indicated right before it, and cross and head the wind across and from
+   * ahead then, in knots, head below 0 from behind: each null where not
+   * known.
+   * @typedef {{ ago: number, fpm: number | null, kias: number | null, cross: number | null, head: number | null }} Landing
    */
 
   /**
    * The flight after its landing, as the page sums it up, see landedHtml:
    * planned what the route planned, null unless it was flown, see
-   * Measured.arrived; fuelGal the fuel used, null until the engines
-   * stop, also before the landing, and where it isn't known; touchdownFpm
-   * the rate of descent at the last touchdown, null without; levels the
-   * cruise measured; route the one planned is of, else the route followed
+   * Measured.arrived; fuelGal the fuel used so far, until the engines stop,
+   * null where it isn't known, and flowGal what the engines' fuel flow
+   * makes of it, 0 without; nm how far it flew, null where not known;
+   * landings its landings, in order; levels the cruise measured; parts why
+   * it took longer than planned, and points the route's points, each null
+   * where not known; route the one planned is of, else the route followed
    * last, null without one, for its units and its cruise profile;
    * lbsPerGallon the fuel's weight.
-   * @typedef {{ planned: FlightPlanned | null, fuelGal: number | null, touchdownFpm: number | null, levels: CruiseLevel[], route: ServerRoute | null, lbsPerGallon: number }} Flown
+   * @typedef {{ planned: FlightPlanned | null, fuelGal: number | null, flowGal: number, nm: number | null, landings: Landing[], levels: CruiseLevel[], parts: TimeParts | null, points: PointFlown[] | null, route: ServerRoute | null, lbsPerGallon: number }} Flown
    */
 
   /**
    * The fuel on board watched from fob on, in gallons: used is what the
    * engines burnt since, unless changed: fuel was added, or taken out at
-   * once, or fob was NaN, not known.
+   * once, or fob was NaN, not known; flowed what their fuel flow makes of
+   * it.
    */
   class FuelWatch {
     /** @param {number} fob */
@@ -16102,6 +16161,7 @@
       this.start = fob;
       this.last = fob;
       this.low = fob;
+      this.flowed = 0;
       this.changed = !Number.isFinite(fob);
     }
 
@@ -16114,6 +16174,7 @@
      */
     look(fob, flow, sec) {
       const burnt = (flow * sec) / 3600;
+      this.flowed += burnt;
       if (
         !Number.isFinite(fob) ||
         fob > this.low + FUEL_TOLERANCE_GAL ||
@@ -16188,6 +16249,18 @@
       // air, null before that: still of an earlier one, see touchdown.
       /** @type {number | null} */
       this.touchedBefore = null;
+      // looks are the last looks at the way flown, see lookAt, and place
+      // where the aircraft was at the last; kias the airspeed indicated as
+      // of the last look in the air, null before one, and touchdowns how
+      // often the aircraft had touched down by then, see Blocks.landings.
+      /** @type {Look[]} */
+      this.looks = [];
+      this.place = "";
+      /** @type {number | null} */
+      this.kias = null;
+      this.touchdowns = 0;
+      // firstTakeoff is the flight's own first one in Blocks.takeoffs.
+      this.firstTakeoff = 0;
       this.keeper = new LevelKeeper();
     }
 
@@ -16214,11 +16287,28 @@
       // as another is saved or picked in the air, e.g. the way back.
       /** @type {RouteDetails | null} */
       this.taken = null;
-      // landed: it touched down, and more: it climbed away again after
-      // that, e.g. after a touch and go, so that this flight is more than
-      // a single route's.
-      this.landed = false;
-      this.more = false;
+      // landings are its landings, each with zulu when, and up: it climbed
+      // away again after the last one, e.g. after a touch and go, so that
+      // the next is another: see touchDown.
+      /** @type {(Omit<Landing, "ago"> & { zulu: number })[]} */
+      this.landings = [];
+      this.up = false;
+      // off and on are the looks at the takeoff and the last touchdown,
+      // null before; at those at the points of the route it took off with,
+      // see taken, by their index, null where it didn't pass them, itself
+      // null once the route followed in the air lacks one of them; places
+      // are the points' indices in the route followed, of the ID placesOf,
+      // see notePoints.
+      /** @type {Look | null} */
+      this.off = null;
+      /** @type {Look | null} */
+      this.on = null;
+      /** @type {(Look | null)[] | null} */
+      this.at = [];
+      /** @type {number[] | null} */
+      this.places = null;
+      /** @type {string | null | undefined} */
+      this.placesOf = null;
       this.flown.set(null);
     }
 
@@ -16248,11 +16338,18 @@
         if (this.last) {
           this.last.zulu = timeOfDay(this.last.zulu + set);
         }
+        // Each once: off, on and at are among them.
+        new Set([this.off, this.on, ...(this.at || []), ...this.looks]).forEach(
+          (l) => l && (l.zulu = timeOfDay(l.zulu + set)),
+        );
+        this.landings.forEach((l) => (l.zulu = timeOfDay(l.zulu + set)));
       }
       const held = this.nextFuel;
       if (t !== this.times) {
         this.times = t;
         this.startOver();
+        this.firstTakeoff =
+          blocks.takeoffs.length - (t.takeoff === null ? 0 : 1);
         // Taken off again with the engines kept running: from where the
         // aircraft moved off, as the block times.
         if (t.takeoff !== null && held) {
@@ -16274,6 +16371,7 @@
         this.nextFuel = new FuelWatch(fob);
       }
       this.nextFrom = blocks.nextOffBlocks;
+      const now = this.look(tracker, zulu, fob);
 
       const flying = !onGround && blocks.flown;
       if (flying && d && tracker.routeId === d.route.id) {
@@ -16284,15 +16382,11 @@
           this.taken = d;
         }
       }
-      this.landed = this.landed || t.landing !== null;
-      // Not in a bounce, whose touchdown before it may be the last noted.
-      if (
-        !onGround &&
-        this.read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT
-      ) {
-        this.touchedBefore = this.touchdownFps();
-        this.more = this.landed;
+      if (this.off === null && t.takeoff !== null) {
+        this.off = this.lookAt(t.takeoff);
       }
+      this.notePoints(tracker);
+      this.touchDown(blocks, now, onGround);
       if (!flying || !running || !before || sec > CRUISE_GAP_S) {
         this.endStretch();
       } else if (sec > 0) {
@@ -16337,6 +16431,177 @@
       }
     }
 
+    /**
+     * Looks at the way flown, as of zulu, with the fuel on board fob: adds
+     * what came since the look before to that, see Look. In an active pause
+     * the sim's clock runs, but the aircraft stands still in the air: no
+     * way then, whatever its speeds say. UNCONFIRMED in the sim: that they
+     * stay what they were.
+     * @param {Tracker} tracker
+     * @param {number} zulu
+     * @param {number} fob
+     * @returns {Look}
+     */
+    look(tracker, zulu, fob) {
+      const looks = this.looks;
+      const was = looks[looks.length - 1] || {
+        zulu,
+        sec: 0,
+        nm: 0,
+        air: 0,
+        climbSec: 0,
+        climbAir: 0,
+        pausedSec: 0,
+        gaps: 0,
+      };
+      const sec = secondsBetween(was.zulu, zulu);
+      const place = ["PLANE LATITUDE", "PLANE LONGITUDE"]
+        .map((name) => this.read(name, "degrees"))
+        .join();
+      const { prev } = tracker.blocks;
+      const paused = !!prev && !prev.onGround && place === this.place;
+      this.place = place;
+      const flew = (/** @type {string} */ name) =>
+        paused ? 0 : (Number(this.read(name, "knots")) * sec) / 3600;
+      let nm = flew("GROUND VELOCITY");
+      let air = flew("AIRSPEED TRUE");
+      // One that isn't a number would stay in every sum after it.
+      const known = Number.isFinite(nm + air);
+      if (!known) {
+        nm = air = 0;
+      }
+      const climbs = !paused && tracker.climb >= CLIMB_FPM;
+      const now = {
+        zulu,
+        fob,
+        sec: was.sec + sec,
+        nm: was.nm + nm,
+        air: was.air + air,
+        climbSec: was.climbSec + (climbs ? sec : 0),
+        climbAir: was.climbAir + (climbs ? air : 0),
+        pausedSec: was.pausedSec + (paused ? sec : 0),
+        gaps: was.gaps + (sec > CRUISE_GAP_S || !known ? 1 : 0),
+      };
+      // Paused, the last one stands for all, so that they don't take the
+      // place of those before.
+      if (sec === 0) {
+        looks.pop();
+      }
+      looks.push(now);
+      while (looks.length > LOOKS_MAX || now.sec - looks[0].sec > LOOKS_S) {
+        looks.shift();
+      }
+      return now;
+    }
+
+    /**
+     * The look at the time zulu, the sim's UTC, of those kept: null where
+     * none was near it.
+     * @param {number} zulu
+     * @returns {Look | null}
+     */
+    lookAt(zulu) {
+      const off = (/** @type {Look} */ l) =>
+        Math.min(timeOfDay(l.zulu - zulu), timeOfDay(zulu - l.zulu));
+      const near = this.looks.reduceRight(
+        (a, l) => (off(l) < off(a) ? l : a),
+        this.looks[this.looks.length - 1],
+      );
+      return off(near) <= CRUISE_GAP_S ? near : null;
+    }
+
+    /**
+     * Notes the looks at the points of the route taken off with as tracker
+     * tells them passed, until the landing: also as it follows that one
+     * saved again in the air, by its points. None once it follows one that
+     * lacks any of them, e.g. the way back.
+     * @param {Tracker} tracker
+     */
+    notePoints(tracker) {
+      const d = this.taken;
+      if (!d || !this.at || tracker.times.landing !== null) {
+        return;
+      }
+      if (this.placesOf !== tracker.routeId) {
+        this.placesOf = tracker.routeId;
+        this.places = placesIn(d.route.points, tracker.points);
+        if (!this.places) {
+          this.at = null;
+          return;
+        }
+      }
+      const at = this.at;
+      (this.places || []).forEach((k, i) => {
+        const zulu = tracker.passed[k];
+        const was = at[i];
+        if (typeof zulu !== "number") {
+          at[i] = null;
+        } else if (!was || was.zulu !== zulu) {
+          at[i] = this.lookAt(zulu);
+        }
+      });
+    }
+
+    /**
+     * Notes the landings: each touchdown after the aircraft climbed to
+     * TAKEOFF_AGL_FT is one, and the next ones, of a bounce, are the same
+     * one's. What the sim notes of a touchdown is read again until then,
+     * see touchdown.
+     * @param {Blocks} blocks
+     * @param {Look} now
+     * @param {boolean} onGround
+     */
+    touchDown(blocks, now, onGround) {
+      const read = this.read;
+      const landings = this.landings;
+      if (blocks.landings > this.touchdowns) {
+        if (!this.up) {
+          landings.pop();
+        }
+        landings.push(
+          Object.assign(
+            { zulu: now.zulu, fpm: null, kias: this.kias },
+            this.runwayWind(),
+          ),
+        );
+        this.on = now;
+        this.up = false;
+      }
+      this.touchdowns = blocks.landings;
+      if (!onGround) {
+        const kias = Number(read("AIRSPEED INDICATED", "knots"));
+        this.kias = kias > 0 && kias < Infinity ? kias : null;
+        if (read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT) {
+          this.touchedBefore = this.touchdownFps();
+          this.up = true;
+          return;
+        }
+      }
+      if (landings.length > 0 && !this.up) {
+        landings[landings.length - 1].fpm = this.touchdown();
+      }
+    }
+
+    /**
+     * The wind across the way the aircraft rolls, from either side, and
+     * from ahead, below 0 from behind, in knots: null below
+     * TOUCHDOWN_WIND_KT, or where the sim doesn't say.
+     * @returns {{ cross: number | null, head: number | null }}
+     */
+    runwayWind() {
+      const read = this.read;
+      const kt = Number(read("AMBIENT WIND VELOCITY", "knots"));
+      const from = Number(read("AMBIENT WIND DIRECTION", "degrees"));
+      const track = read("GPS GROUND TRUE TRACK", "degrees");
+      const by = ((from - track) * Math.PI) / 180;
+      return read("GROUND VELOCITY", "knots") >= TOUCHDOWN_WIND_KT &&
+        typeof track === "number" &&
+        Number.isFinite(by) &&
+        Number.isFinite(kt)
+        ? { cross: Math.abs(kt * Math.sin(by)), head: kt * Math.cos(by) }
+        : { cross: null, head: null };
+    }
+
     /** The cruise ends here: what was gathered of a minute doesn't count. */
     endStretch() {
       this.minute = null;
@@ -16345,8 +16610,8 @@
 
     /**
      * Sums up the flight once it landed for good, see Landed.stayed, not
-     * at a touch and go, and the fuel used once its engines stopped, and
-     * forgets it as the aircraft flies again.
+     * at a touch and go, and the fuel used until its engines stop, as the
+     * page shows that, and forgets it as the aircraft flies again.
      * @param {Tracker} tracker
      * @param {number} zulu
      */
@@ -16357,54 +16622,140 @@
         this.flown.set(null);
         return;
       }
-      if (!was) {
-        const ground = tracker.blocks.ground;
-        if (
-          ground &&
-          ground.stayed &&
-          secondsBetween(t.landing, zulu) >= LANDED_S
-        ) {
-          const levels = this.levels();
-          this.keeper.keep(levels);
-          const d = this.arrived(tracker);
-          this.flown.set({
-            planned: d && plannedFor(d, t),
-            fuelGal: null,
-            touchdownFpm: this.touchdown(),
-            levels,
-            route: (d || this.details || { route: null }).route,
-            lbsPerGallon: this.read("FUEL WEIGHT PER GALLON", "pounds"),
-          });
+      const { ground, prev } = tracker.blocks;
+      if (was) {
+        // Stopped in the air, e.g. of a motor glider, they have no engine
+        // stop in the block times.
+        const used = prev && prev.running ? this.fuelUsed(t) : was;
+        const text = (/** @type {typeof used} */ f) =>
+          f.fuelGal === null
+            ? ""
+            : [
+                usedText(f.fuelGal, was),
+                tenthText(f.fuelGal),
+                flowOff(f.fuelGal, f.flowGal),
+              ].join();
+        if (text(used) !== text(was)) {
+          this.flown.set(Object.assign({}, was, used));
         }
         return;
       }
-      // Stopped in the air, e.g. of a motor glider, they have no engine
-      // stop in the block times.
-      const { prev } = tracker.blocks;
-      const stopped = t.engineStop !== null || (!!prev && !prev.running);
-      if (was.fuelGal === null && stopped) {
-        const fuel = this.fuel;
-        if (t.takeoff !== null && fuel && !fuel.changed && fuel.used > 0) {
-          this.flown.set(Object.assign({}, was, { fuelGal: fuel.used }));
-        }
+      if (
+        !ground ||
+        !ground.stayed ||
+        secondsBetween(t.landing, zulu) < LANDED_S
+      ) {
+        return;
       }
+      const levels = this.levels();
+      this.keeper.keep(levels);
+      const d = this.arrived(tracker);
+      const { off, on } = this;
+      const landed = t.landing;
+      const known = !!off && !!on && off.gaps === on.gaps;
+      const points = d && off && on ? this.pointsFlown(d, off, on) : null;
+      this.flown.set(
+        Object.assign(this.fuelUsed(t), {
+          planned: d && plannedFor(d, t),
+          nm: known ? on.nm - off.nm : null,
+          landings: this.landings.map((l) => ({
+            ago: secondsBetween(l.zulu, landed),
+            fpm: l.fpm,
+            kias: l.kias,
+            cross: l.cross,
+            head: l.head,
+          })),
+          levels,
+          parts:
+            !d || !known
+              ? null
+              : points
+                ? addedUp(points.map((p) => p.parts))
+                : timeParts(off, on, d.legs.nm, d.legs.sec),
+          points,
+          route: (d || this.details || { route: null }).route,
+          lbsPerGallon: this.read("FUEL WEIGHT PER GALLON", "pounds"),
+        }),
+      );
+    }
+
+    /**
+     * The fuel used so far, see Flown, of the flight of block times t.
+     * @param {BlockTimes} t
+     * @returns {Pick<Flown, "fuelGal" | "flowGal">}
+     */
+    fuelUsed(t) {
+      const fuel = this.fuel;
+      return t.takeoff !== null && fuel && !fuel.changed && fuel.used > 0
+        ? { fuelGal: fuel.used, flowGal: fuel.flowed }
+        : { fuelGal: null, flowGal: 0 };
+    }
+
+    /**
+     * The points of d's route, flown from off, the look at the takeoff, to
+     * on, that at the landing, see PointFlown: null where the route planned
+     * no times, or another was followed, see notePoints. The way to a point
+     * not passed counts with the next one's.
+     * @param {RouteDetails} d
+     * @param {Look} off
+     * @param {Look} on
+     * @returns {PointFlown[] | null}
+     */
+    pointsFlown(d, off, on) {
+      const at = this.at;
+      if (!at || d.legs.sec === null) {
+        return null;
+      }
+      const left = plannedLeft(d);
+      const known = off.gaps === on.gaps;
+      /** @type {(name: string, full: string, look: Look | null, plan: number, i: number, parts: TimeParts | null) => PointFlown} */
+      const point = (name, full, look, plan, i, parts) => ({
+        name,
+        full,
+        sec: look && look.sec - off.sec,
+        gal: look && Number.isFinite(look.fob) ? look.fob : null,
+        plan,
+        left: left[i],
+        parts,
+      });
+      /** @type {PointFlown[]} */
+      const out = [point(d.legs.from, d.legs.fromName, off, 0, 0, null)];
+      const last = d.legs.legs.length;
+      let from = off;
+      let plan = 0;
+      let nm = 0;
+      let sec = 0;
+      d.legs.legs.forEach((leg, j) => {
+        plan += leg.sec;
+        nm += leg.nm;
+        sec += leg.sec;
+        const look = j + 1 === last ? on : at[j + 1] || null;
+        const parts = look && known ? timeParts(from, look, nm, sec) : null;
+        out.push(point(leg.to, leg.toName, look, plan, j + 1, parts));
+        if (look) {
+          from = look;
+          nm = 0;
+          sec = 0;
+        }
+      });
+      return out;
     }
 
     /**
      * The route the flight was flown by, see taken, null unless from its
      * start to its destination, where the aircraft landed: its start being
-     * the flight's own takeoff, and the aircraft not having climbed away
-     * from another landing, see more, at a touch and go or after a stop too
-     * short for block times of its own, see TURNAROUND_S: the flight is
-     * longer than it then. The leg flown tells that it was flown to its
-     * end; once another came in the air, only where that isn't its start
-     * too.
+     * the flight's own takeoff, and that its only landing: after a touch
+     * and go or a stop too short for block times of its own, see
+     * TURNAROUND_S, the flight is longer than it. The leg flown tells that
+     * it was flown to its end; once another came in the air, only where
+     * that isn't its start too. One straight from an airport back to it,
+     * without a point between, plans no way to compare a circuit with.
      * @param {Tracker} tracker
      * @returns {RouteDetails | null}
      */
     arrived(tracker) {
       const d = this.taken;
-      if (!d || !d.legs || this.more) {
+      if (!d || !d.legs || !(d.legs.nm > 0) || this.landings.length > 1) {
         return null;
       }
       const pts = d.route.points;
@@ -16426,8 +16777,7 @@
      * The rate of descent at the last touchdown, in feet a minute, by the
      * sim's own note of it: null where it has none, or still an earlier
      * one's, e.g. as MSFS moved the aircraft to the ground. UNCONFIRMED in
-     * the sim: its sign, left out here, and that it is there within
-     * LANDED_S.
+     * the sim: its sign, left out here.
      */
     touchdown() {
       const fps = this.touchdownFps();
@@ -16477,7 +16827,96 @@
   function plannedFor(d, t) {
     const fuel = d.legs.fuel;
     const taxi = t.offBlocks === null ? 0 : taxiFuel(d.route);
-    return { sec: d.legs.sec, fuel: fuel === null ? null : fuel + taxi };
+    return {
+      sec: d.legs.sec,
+      fuel: fuel === null ? null : fuel + taxi,
+      nm: d.legs.nm,
+    };
+  }
+
+  /**
+   * Where each of points is among those of route, in order, null unless
+   * all are there: also the points added to a route flown.
+   * @param {{ lat: number, lon: number }[]} points
+   * @param {{ lat: number, lon: number }[]} route
+   * @returns {number[] | null}
+   */
+  function placesIn(points, route) {
+    /** @type {number[]} */
+    const out = [];
+    let from = 0;
+    for (const p of points) {
+      const k = route.findIndex(
+        (q, i) => i >= from && q.lat === p.lat && q.lon === p.lon,
+      );
+      if (k < 0) {
+        return null;
+      }
+      out.push(k);
+      from = k + 1;
+    }
+    return out;
+  }
+
+  /**
+   * Why the way from a to b, planned as nm in sec seconds, took longer or
+   * shorter, see TimeParts: in still air, on the way planned and at its
+   * speed, the plan has no climb in it either. wind is what the wind cost
+   * on the way flown, way what that is longer, climb what climbing at less
+   * than the speed planned cost, paused the time in an active pause, and
+   * speed what that at any other time did: together they are the
+   * difference. null for a way of no length or time.
+   * @param {Look} a
+   * @param {Look} b
+   * @param {number} nm
+   * @param {number | null} sec
+   * @returns {TimeParts | null}
+   */
+  function timeParts(a, b, nm, sec) {
+    if (sec === null || !(sec > 0) || !(nm > 0)) {
+      return null;
+    }
+    const each = sec / nm;
+    const way = b.nm - a.nm;
+    const air = b.air - a.air;
+    const climbSec = b.climbSec - a.climbSec;
+    const climbAir = b.climbAir - a.climbAir;
+    const paused = b.pausedSec - a.pausedSec;
+    return {
+      wind: (air - way) * each,
+      way: (way - nm) * each,
+      climb: climbSec - climbAir * each,
+      speed: b.sec - a.sec - climbSec - paused - (air - climbAir) * each,
+      paused,
+    };
+  }
+
+  /**
+   * Those of all added up.
+   * @param {(TimeParts | null)[]} all
+   */
+  function addedUp(all) {
+    const sum = { wind: 0, way: 0, climb: 0, speed: 0, paused: 0 };
+    for (const p of all) {
+      if (p) {
+        sum.wind += p.wind;
+        sum.way += p.way;
+        sum.climb += p.climb;
+        sum.speed += p.speed;
+        sum.paused += p.paused;
+      }
+    }
+    return sum;
+  }
+
+  /**
+   * Whether flow, what the engines' fuel flow says, is off lost, what the
+   * tanks lost, by more than FLOW_OFF of it: not without a flow.
+   * @param {number} lost
+   * @param {number} flow
+   */
+  function flowOff(lost, flow) {
+    return flow > 0 && Math.abs(lost - flow) > FLOW_OFF * flow;
   }
 
   /** Minutes of cruise that go together, see Measured, from the first on. */
@@ -19344,7 +19783,7 @@
       this.simFlight = null;
       // nextAirport is what the app's set-up of an airport alone waited
       // with last, see setupNext. landing is the landing the page tells,
-      // in the sim's UTC, null for none, and landedNear where, see
+      // as Blocks counts them, null for none, and landedNear where, see
       // landedAt.
       /** @type {SetupFor | null} */
       this.nextAirport = null;
@@ -20199,19 +20638,30 @@
 
     /**
      * Names the airport of the landing of a flight without a route, see
-     * nameFrom, as the aircraft touched down: the sim's nearest within
-     * NEAR_START_M of it, "" for none, as a big airport's runways end
-     * some NM from where the sim has it. With each tick, once a
-     * landing, as Blocks counts them.
+     * nameFrom, or elsewhere than at its route's destination, see landedAt,
+     * as the aircraft touched down: the sim's nearest within NEAR_START_M
+     * of it, "" for none, as a big airport's runways end some NM from
+     * where the sim has it. With each tick, once a landing, as Blocks
+     * counts them.
      */
     nameLanding() {
       const landings = this.tracker.blocks.landings;
-      if (landings === this.landedFor || !this.noRoute.get()) {
+      const at = this.landedAt();
+      if (landings === 0) {
+        // Also of the next flight, whose landings count anew.
+        this.landedFor = 0;
+        return;
+      }
+      if (landings === this.landedFor || (at && !this.noRoute.get())) {
         return;
       }
       this.landedFor = landings;
       const seq = this.nameSeq;
-      this.lookAirport((code) => {
+      const landing = this.landing;
+      this.lookAirport((code, name) => {
+        if (this.landing === landing && !at && code) {
+          this.landedNear = { name: code, full: name };
+        }
         if (this.nameSeq === seq && this.landedFor === landings) {
           this.toAirport = code;
           this.refreshPage();
@@ -20222,22 +20672,25 @@
     /**
      * Looks up the sim's airport nearest the aircraft within m, see
      * airportHere, or nearest to at, where given, in the search kept, and
-     * hands its code to took, "" for none, also where the search fails,
-     * which is logged.
-     * @param {(code: string) => void} took
+     * hands its code and its name to took, "" for none, also where the
+     * search fails, which is logged.
+     * @param {(code: string, name: string) => void} took
      * @param {number} m
      * @param {{ lat: number, lon: number }} [at]
      */
     lookAirport(took, m, at) {
       airportHere(this.facLoader, SEARCH_MS, m, true, at)
         .then(
-          (fac) => took(fac ? ident(fac) : ""),
+          (fac) =>
+            fac
+              ? took(ident(fac), airportName(simText(fac.name), ident(fac)))
+              : took("", ""),
           (e) => {
             console.error(
               "[SkyDemonConnect] no airport where the aircraft stands: " +
                 errorText(e),
             );
-            took("");
+            took("", "");
           },
         )
         .catch((e) => {
@@ -20332,26 +20785,152 @@
     }
 
     /**
-     * Where the aircraft landed last, for the page, see nearestEnd: as it
-     * landed, null before a landing.
+     * Where the aircraft landed last, for the page: at its route's
+     * destination as it landed, see nearestEnd, else at the airport
+     * nameLanding found, null for none, and before a landing.
      * @returns {LandedAt | null}
      */
     landedAt() {
-      const landing = this.times.get().landing;
+      // Not by its time, which moves as the pilot sets the sim's clock.
+      const landing =
+        this.times.get().landing === null ? null : this.tracker.blocks.landings;
       if (landing !== this.landing) {
         this.landing = landing;
-        // Another route may have come in the air, see Measured: the
-        // nearer destination, of one place the newer route's.
-        const d = this.details.get();
+        // Another route may have been flown on, see Measured: the nearer
+        // destination, of one place that one's.
+        const { taken, details } = this.measured;
         this.landedNear =
-          landing === null
-            ? null
-            : this.nearestEnd([
-                this.measured.taken,
-                d && this.shows(d.route) ? d : null,
-              ]);
+          landing === null ? null : this.nearestEnd([taken, details]);
       }
       return this.landedNear;
+    }
+
+    /**
+     * The next route, for the page after a landing, see nextRouteHtml: the
+     * newest, once it counts and starts where the aircraft landed, unless it
+     * is the one just flown, see routesHere, or the aircraft landed
+     * elsewhere than at the end of that, or the flight wasn't summed up yet,
+     * null else. It is of a file of several once SkyDemonConnect handed it
+     * out, see ServerRoute.follows: two of them may be the same, with one ID.
+     * @returns {NextRoute | null}
+     */
+    nextRoute() {
+      const flown = this.measured.flown.get();
+      const d = this.details.get();
+      if (!flown || !d || this.away || this.routeFlown()) {
+        return null;
+      }
+      const route = d.route;
+      const was = this.routesHere();
+      const has = (/** @type {string | undefined} */ id) =>
+        was.some((r) => r.id === id);
+      return (!has(route.id) || has(route.follows)) &&
+        this.counts(route) &&
+        positionKnown() &&
+        nearStart(route) &&
+        (was.length === 0 || was.some(nearEnd))
+        ? {
+            name: this.nameOf(route),
+            text: this.nextRouteText(route),
+            gal: SimVar.GetSimVarValue("FUEL TOTAL QUANTITY", "gallons"),
+            lbsPerGallon: flown.lbsPerGallon,
+          }
+        : null;
+    }
+
+    /**
+     * The routes the aircraft flew to where it landed: the one it took off
+     * with, see Measured.taken, and, unless that was flown to its end, the
+     * one the pilot log followed last, see routeFlown, where the flight
+     * began at its start, e.g. circuits saved again in the air, or where it
+     * ends here, e.g. after a short stop. Not a round trip from here before
+     * a takeoff for it, which came in the air for the next flight.
+     * @returns {ServerRoute[]}
+     */
+    routesHere() {
+      const { taken, details, firstTakeoff, flown } = this.measured;
+      const out = taken ? [taken.route] : [];
+      const last = flown.get();
+      if (!last || last.planned || !details) {
+        return out;
+      }
+      const r = details.route;
+      const start = r.points[0];
+      const from = this.tracker.blocks.takeoffs
+        .slice(firstTakeoff)
+        .map((p) => distanceM(p.lat, p.lon, start.lat, start.lon))
+        .map((m) => m <= NEAR_START_M);
+      // None is known of a flight begun in the air.
+      const began = from.length === 0 || from.includes(true) || !nearStart(r);
+      if (from[0] || (began && nearEnd(r))) {
+        out.push(r);
+      }
+      return out;
+    }
+
+    /**
+     * What the pilot does for route, the next, and what then happens by
+     * itself: "" after the turnaround, and where nothing does, or the
+     * status line says what to do, e.g. while the avionics ask, or while
+     * SkyDemonConnect doesn't answer, without which nothing sets up.
+     * @param {ServerRoute} route
+     */
+    nextRouteText(route) {
+      const s = this.setup;
+      const { state } = this.pluginRoute;
+      const did = this.setUpSaid() !== "" && this.setupLanding === s.landing;
+      if (
+        this.flewSeen === false ||
+        this.failing !== null ||
+        s.flewFrom(route) ||
+        did
+      ) {
+        return "";
+      }
+      // The app follows it from the landing on, whatever loads the routes:
+      // what changed since is the pilot's.
+      const record = s.loads;
+      const loads =
+        this.loadsSwitch.on.get() &&
+        !(record && record.own && ownWhy(record, route));
+      const fuel = loads && plannedFuel(route) !== null && !skipsFuel(route);
+      const payload = loads && (route.loads || []).some((l) => !l.fuel);
+      const sets = !this.setupSwitch.on.get()
+        ? ""
+        : fuel && payload
+          ? "the cockpit, fuel and payload are"
+          : fuel || payload
+            ? "the cockpit and " + (fuel ? "fuel" : "payload") + " are"
+            : "the cockpit is";
+      const sent =
+        !!this.avionics ||
+        this.sentId === route.id ||
+        (!!this.pending && this.pending.id === route.id);
+      // Its question closed without an answer, the avionics load it by
+      // themselves, as they don't after KEEP.
+      const closed = !!this.avionics && state === "closed";
+      let then = "";
+      if (this.avionics && state === "kept") {
+        then = "the " + this.avionics + " then asks whether to load it";
+      } else if (this.avionics && !["", "loaded", "closed"].includes(state)) {
+        return "";
+      } else if (closed || !sent) {
+        then =
+          "it is then " +
+          (closed ? "loaded" : "sent") +
+          (sets ? ", and " + sets + " set" : "");
+      } else if (sets) {
+        then = sets + " then set";
+      }
+      const engines = simCount("NUMBER OF ENGINES", MAX_ENGINES) > 1;
+      return then
+        ? "Set the parking brake and " +
+            (this.tracker.blocks.ran
+              ? "stop the engine" + (engines ? "s" : "")
+              : "stand for " + PARKED_S + " seconds") +
+            ": " +
+            then
+        : "";
     }
 
     /**
@@ -21604,6 +22183,11 @@
             this.nameOf(route),
           );
         this.sent.set(!!route && this.counts(route) && told.state === "loaded");
+        // As after a send of the app's own: the route flown to the next
+        // landing.
+        if (route && told.state === "loaded") {
+          this.setup.flies(route);
+        }
         // What the pilot tapped, until the plugin took it, see PluginAsker.
         // Its question first then, as it waits for the pilot. Else no route for
         // this flight, see countRoute: said, as the MFD says it, see
@@ -23954,6 +24538,7 @@
     "arrivalAlone",
     "landedAt",
     "loadsSince",
+    "nextRoute",
     "routeFlown",
     "sendText",
     "setUpBefore",
@@ -24713,7 +25298,7 @@
   function warnsLine(l) {
     return (
       l.includes(" not taken by this aircraft") ||
-      l.startsWith("Fuel and payload only partly loaded") ||
+      l.startsWith(PARTLY_LOADED) ||
       // Gone back once read again, see CockpitSetup.recheck.
       l.includes(" after it was set, not set again: ") ||
       l.includes(" after it was set, also when set again: ") ||
@@ -25740,7 +26325,9 @@
 
   /**
    * The block times known so far, as HTML, see figuresHtml, with the
-   * flight and block time, unless alone: "" before any.
+   * flight and block time, unless alone: "" before any. In groups of
+   * three, or two and two, see STYLE: where one line doesn't hold them, no
+   * time is left alone on the next.
    * @param {BlockTimes} t
    * @param {boolean} [alone]
    */
@@ -25759,7 +26346,12 @@
     };
     span("Flight time", t.takeoff, t.landing);
     span("Block time", t.offBlocks, t.onBlocks);
-    return figuresHtml(figures, "sdc-times");
+    const size = figures.length === 4 ? 2 : 3;
+    let html = "";
+    for (let i = 0; i < figures.length; i += size) {
+      html += figuresHtml(figures.slice(i, i + size), "sdc-times");
+    }
+    return html ? '<div class="sdc-lines">' + html + "</div>" : "";
   }
 
   /**
@@ -26111,15 +26703,18 @@
 .skydemon-connect .sdc-two .sdc-value + .sdc-label { color: #c3c9d4; font-size: 0.8571em; }
 .skydemon-connect .sdc-three .sdc-value, .skydemon-connect .sdc-two .sdc-value { font-size: 1em; }
 .skydemon-connect .sdc-times .sdc-value { font-size: 0.8571em; font-weight: normal; }
+.skydemon-connect .sdc-lines { display: flex; flex-wrap: wrap; margin-bottom: -16px; }
+.skydemon-connect .sdc-times { flex: none; margin-right: 0; margin-bottom: 0; }
+.skydemon-connect .sdc-times .sdc-figure { width: 4.9em; min-width: 124px; margin-right: 0; }
 .skydemon-connect .sdc-coming .sdc-value { color: #a0a8b8; }
 .skydemon-connect .sdc-dots { overflow: hidden; }
 .skydemon-connect .sdc-dots > div { margin-left: -1em; }
 .skydemon-connect .sdc-part { display: inline-block; max-width: 100%; box-sizing: border-box; padding-left: 1em; vertical-align: top; word-wrap: break-word; }
 .skydemon-connect .sdc-sep { display: inline-block; width: 1em; margin-left: -1em; text-align: center; white-space: pre; }
 .skydemon-connect .sdc-card { padding: 20px 24px 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
-.skydemon-connect .sdc-card > * { margin-bottom: 16px; }
-.skydemon-connect .sdc-card > .sdc-head { margin-bottom: 8px; }
-.skydemon-connect .sdc-card > .sdc-figures { margin-bottom: 0; }
+.skydemon-connect .sdc-card > *, .skydemon-connect .sdc-blocks > * { margin-bottom: 16px; }
+.skydemon-connect .sdc-card > .sdc-head, .skydemon-connect .sdc-blocks > .sdc-head { margin-bottom: 8px; }
+.skydemon-connect .sdc-card > .sdc-figures, .skydemon-connect .sdc-blocks > .sdc-figures, .skydemon-connect .sdc-card > .sdc-blocks, .skydemon-connect .sdc-blocks > .sdc-lines { margin-bottom: 0; }
 .skydemon-connect .sdc-plain { padding: 0 24px; }
 .skydemon-connect .sdc-fold { display: flex; align-items: flex-start; padding: 13px 0; }
 .skydemon-connect .sdc-card > .sdc-fold { margin: -13px 0 3px; }
@@ -26178,6 +26773,28 @@
 .skydemon-connect .sdc-rule { border-top: 1px solid #4a505c; }
 .skydemon-connect table { border-collapse: collapse; }
 .skydemon-connect td { padding: 4px 24px 4px 0; }
+.skydemon-connect .sdc-table { width: 100%; }
+.skydemon-connect .sdc-table td { padding: 7px 0 6px; border-top: 1px solid #4a505c; text-align: right; vertical-align: baseline; white-space: nowrap; }
+.skydemon-connect .sdc-table td:not(:first-child) { padding-left: 8px; }
+.skydemon-connect .sdc-table td:first-child { width: 35%; text-align: left; }
+.skydemon-connect .sdc-table td:nth-child(2) { width: 20%; font-weight: bold; }
+.skydemon-connect .sdc-table td:nth-child(3) { width: 21%; color: #a0a8b8; }
+.skydemon-connect .sdc-table .sdc-label td { padding-top: 0; padding-bottom: 2px; border-top: 0; font-weight: normal; }
+.skydemon-connect .sdc-table .sdc-label td[colspan] { padding: 0 0 8px; white-space: normal; }
+.skydemon-connect .sdc-landings { font-size: 0.8571em; }
+.skydemon-connect .sdc-landings .sdc-label { font-size: 0.8333em; }
+.skydemon-connect .sdc-landings td:nth-child(n) { width: auto; }
+.skydemon-connect .sdc-landings td:nth-child(3) { color: inherit; }
+.skydemon-connect .sdc-most { color: #a0a8b8; font-size: 0.7857em; }
+.skydemon-connect .sdc-points { table-layout: fixed; font-size: 0.9167em; }
+.skydemon-connect .sdc-points td { padding: 8px 0; vertical-align: top; }
+.skydemon-connect .sdc-points .sdc-label { font-size: 0.9091em; }
+.skydemon-connect .sdc-points td:first-child { width: 37%; white-space: normal; word-wrap: break-word; }
+.skydemon-connect .sdc-points td:nth-child(2) { width: 18%; font-weight: normal; }
+.skydemon-connect .sdc-points td:nth-child(3) { width: 13%; color: inherit; font-weight: bold; }
+.skydemon-connect .sdc-points .sdc-label td:nth-child(3) { font-weight: normal; }
+.skydemon-connect .sdc-points .sdc-pos { width: 100%; color: #a0a8b8; }
+.skydemon-connect .sdc-points td:not(:first-child) .sdc-pos { text-align: right; }
 .skydemon-connect .sdc-legs { font-size: 0.7857em; width: 100%; table-layout: fixed; }
 .skydemon-connect .sdc-legs td { padding: 8px 6px 8px 0; white-space: nowrap; vertical-align: top; text-align: right; }
 .skydemon-connect .sdc-legs .sdc-heads td { padding: 4px 6px 6px 0; font-size: 0.9091em; }
@@ -26323,8 +26940,22 @@
   }
 
   // The line of a cockpit set-up that loaded neither fuel nor payload, or
-  // not the fuel, with why.
+  // not the fuel, with why. See PARTLY_LOADED too.
   const NOT_LOADED = /^Fuel (?:and payload )?not loaded: /;
+
+  /**
+   * Whether said, what a load said it did, see Loader.say, has what the
+   * aircraft holds as line has it, one of PARTLY_LOADED: once is enough on
+   * a page.
+   * @param {string} said
+   * @param {string} line
+   */
+  function saidPartly(said, line) {
+    return (
+      line.startsWith(PARTLY_LOADED) &&
+      said.endsWith(line.slice(PARTLY_LOADED.length))
+    );
+  }
 
   // What tells that a route loaded, or handed to the avionics, isn't
   // there as planned: that points or altitudes are missing, or that points
@@ -26359,12 +26990,13 @@
    * mark, its dot's, see markedHtml, text, and note, at its end, which
    * step, "" for none; quiet, that its amber dot is enough, without the
    * line in amber: what the aircraft didn't take, from the takeoff on,
-   * when the pilot has set it by hand. status, page, steps and taxi are the
-   * Sender's, sent, whether the avionics have the newest route, for this
-   * flight, failing, whether SkyDemonConnect doesn't answer, setup what
-   * the set-up did or does, see SkyDemonConnectView.setupShown, and of
-   * what it is, see Sender.setupOf.
-   * @param {{ status: string, sent: boolean, failing: boolean, taxi: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string }} s
+   * when the pilot has set it by hand. next, whether the page says what to
+   * do for the next route, see nextRouteHtml. status, page, steps and taxi
+   * are the Sender's, sent, whether the avionics have the newest route, for
+   * this flight, failing, whether SkyDemonConnect doesn't answer, setup what
+   * the set-up did or does, see SkyDemonConnectView.setupShown, and of what
+   * it is, see Sender.setupOf.
+   * @param {{ status: string, sent: boolean, failing: boolean, taxi: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
    * @returns {{ mark: string, text: string, note: string, quiet?: boolean }}
    */
   function statusOf(s) {
@@ -26391,17 +27023,23 @@
     if (s.page.send || s.page.asked || s.page.loading) {
       return { mark: "busy", text: status, note: "" };
     }
-    // What a tap on Set up the cockpit now does, else nothing.
-    if (s.page.setUp && setup.waiting && setup.summary) {
+    // What a tap on Set up the cockpit now does, else nothing: not over what
+    // the next route's card says, that it sets up once parked.
+    if (s.page.setUp && setup.waiting && setup.summary && !s.next) {
       return { mark: "busy", text: setup.summary, note: "" };
     }
     if (steps) {
       return stepOf(steps, status || steps.short);
     }
     // What the set-up said of them, which it won't do again by itself, see
-    // Sender.loadsMissed.
+    // Sender.loadsMissed: what the aircraft holds is by the button.
     if (s.page.load && s.page.missed && /^Fuel /.test(s.page.load)) {
-      return { mark: "warn", text: s.page.load, note: "" };
+      const partly = s.page.load.startsWith(PARTLY_LOADED);
+      return {
+        mark: "warn",
+        text: partly ? PARTLY_LOADED : s.page.load,
+        note: "",
+      };
     }
     const mark = sentMark(s.sent, status);
     // Not a set-up of the route before, once the newest is none for this
@@ -27088,14 +27726,14 @@
    */
 
   /**
-   * Where and when the aircraft landed, at, null elsewhere than at the
-   * route's destination, and the flight summed up, see Measured, as the
-   * HTML of the page Flight's first card: how long it flew and was off
-   * blocks, by the block times t, the fuel used and the touchdown, beside
-   * what the route planned, each where known, the block times
-   * themselves, for the logbook, and the cruise measured; "" until it is
-   * summed up, flown null, so that the page stays as it is at a touch and
-   * go.
+   * Where and when the aircraft landed, at, null where no airport is near,
+   * and the flight summed up, see Measured, as the HTML of the page
+   * Flight's first card: of a route flown from its start to its
+   * destination beside what that planned, see comparedHtml, else each
+   * value alone; how long it was off blocks, by the block times t, the
+   * touchdown, of several landings each, see landingsHtml, and the block
+   * times themselves, for the logbook; "" until it is summed up, flown
+   * null, so that the page stays as it is at a touch and go.
    * @param {BlockTimes} t
    * @param {LandedAt | null} at
    * @param {Flown | null} flown
@@ -27104,117 +27742,577 @@
     if (t.landing === null || !flown) {
       return "";
     }
-    const place =
-      at && at.full && !sameName(at.full, at.name) ? nameHtml(at.full) : "";
-    const planned = flown.planned || { sec: null, fuel: null };
+    const said = [zuluText(t.landing)];
+    if (at && at.full && !sameName(at.full, at.name)) {
+      said.push(nameHtml(at.full));
+    }
+    const landings = flown.landings;
+    if (landings.length > 1) {
+      said.push(landings.length + " landings");
+    }
     /** @type {Figure[]} */
     const figures = [];
-    if (t.takeoff !== null) {
-      figures.push({
-        label: "Flight time",
-        value: duration(secondsBetween(t.takeoff, t.landing)),
-        note: planned.sec !== null ? "planned " + duration(planned.sec) : "",
-      });
+    const figure = (label, value, note = "") =>
+      figures.push({ label, value, note });
+    const alone = !flown.planned;
+    if (alone && t.takeoff !== null) {
+      figure("Flight time", duration(secondsBetween(t.takeoff, t.landing)));
     }
     if (t.offBlocks !== null && t.onBlocks !== null) {
-      figures.push({
-        label: "Block time",
-        value: duration(secondsBetween(t.offBlocks, t.onBlocks)),
-      });
+      figure("Block time", duration(secondsBetween(t.offBlocks, t.onBlocks)));
     }
-    if (flown.fuelGal !== null) {
-      const route = flown.route || NO_ROUTE;
-      const unit = shownUnit(route);
-      figures.push({
-        label: "Fuel used",
-        value: fuelText(flown.fuelGal, unit, flown.lbsPerGallon, false),
-        note:
-          planned.fuel !== null
-            ? "planned " + plannedText(planned.fuel, route)
-            : gallonsNote(flown.fuelGal, unit, "").join(""),
-      });
+    if (alone && flown.fuelGal !== null) {
+      const unit = shownUnit(flown.route || NO_ROUTE);
+      const off = flowText(flown);
+      figure(
+        "Fuel used",
+        fuelText(flown.fuelGal, unit, flown.lbsPerGallon, false),
+        listHtml(
+          gallonsNote(flown.fuelGal, unit, "").concat(
+            off ? '<span class="sdc-warn">' + off + "</span>" : [],
+          ),
+        ),
+      );
     }
-    if (flown.touchdownFpm !== null) {
-      figures.push({
-        label: "Touchdown",
-        value: thousands(Math.round(flown.touchdownFpm / 10) * 10) + " ft/min",
-      });
+    if (alone && flown.nm !== null) {
+      figure("Distance", Math.round(flown.nm) + " NM");
+    }
+    if (landings.length === 1 && landings[0].fpm !== null) {
+      figure(
+        "Touchdown",
+        touchdownText(landings[0].fpm) + " ft/min",
+        listHtml(touchdownNotes(landings[0])),
+      );
     }
     return (
       titleHtml("Landed" + (at ? " at " + nameHtml(at.name) : "")) +
       '<div class="sdc-label">' +
-      listHtml([zuluText(t.landing)].concat(place ? [place] : [])) +
+      listHtml(said) +
       "</div>" +
+      (alone ? "" : comparedHtml(t, flown)) +
       figuresHtml(figures) +
+      (alone ? cruiseHtml(flown) : "") +
+      (landings.length > 1 ? landingsHtml(t.landing, landings) : "") +
       '<div class="sdc-rule"></div>' +
-      timesHtml(t, true) +
-      cruiseHtml(flown)
+      timesHtml(t, true)
     );
   }
 
   // The units fuel is shown in without a route.
   const NO_ROUTE = /** @type {ServerRoute} */ ({ fuelUnit: "L" });
 
+  /** n with its sign before text, n's amount: 0 has none. */
+  function signedText(n, text) {
+    return (n > 0 ? "+" : n < 0 ? "\u2212" : "") + text;
+  }
+
+  /** n whole minutes as a difference, e.g. "+9 min". */
+  function signedMin(n) {
+    return n === 0 ? "0" : signedText(n, Math.abs(n) + " min");
+  }
+
+  /** gallons in the unit the flight f's fuel shows in, without the unit. */
+  function usedText(gallons, f) {
+    const unit = shownUnit(f.route || NO_ROUTE);
+    return tenthText(fuelIn(gallons, unit, f.lbsPerGallon));
+  }
+
   /**
-   * The cruise measured in the flight f, a value for each altitude, with
-   * SkyDemon's own figures there below, in the units its cruise profile
-   * has, as HTML: "" without any.
+   * What the engines' fuel flow says of the fuel the flight f used, where
+   * that is off, see flowOff, "" where not.
+   * @param {Flown} f
+   */
+  function flowText(f) {
+    return f.fuelGal !== null && flowOff(f.fuelGal, f.flowGal)
+      ? "What the tanks lost: the fuel flow says " + flowSays(f, f.flowGal, "")
+      : "";
+  }
+
+  /** What the flow makes of it, gallons, per "/h" for a burn. */
+  function flowSays(f, gallons, per) {
+    const unit = shownUnit(f.route || NO_ROUTE);
+    const us = gallonsNote(gallons, unit, per).join("");
+    return (
+      usedText(gallons, f) +
+      " " +
+      fuelUnitText(unit) +
+      per +
+      (us ? " (" + us + ")" : "")
+    );
+  }
+
+  /** A rate of descent as the page shows it, to 10 ft/min. */
+  function touchdownText(fpm) {
+    return thousands(Math.round(fpm / 10) * 10);
+  }
+
+  /**
+   * How fast the aircraft flew as it touched down, and the wind then.
+   * @param {Landing} l
+   */
+  function touchdownNotes(l) {
+    const notes = [];
+    if (l.kias !== null) {
+      notes.push(Math.round(l.kias) + " KIAS");
+    }
+    if (l.cross !== null) {
+      notes.push(Math.round(l.cross) + " kt crosswind");
+    }
+    if (l.head !== null) {
+      const head = Math.round(l.head);
+      notes.push(
+        Math.abs(head) + " kt " + (head < 0 ? "tailwind" : "headwind"),
+      );
+    }
+    return notes;
+  }
+
+  /**
+   * The flight f by a route, flown beside planned, as HTML, a row for each
+   * value known: their difference is that of the two as shown, so that each
+   * row adds up. t are its block times. Below, what to type into SkyDemon's
+   * cruise profile, where the cruise measured is off that by more than
+   * PROFILE_TAS_OFF or PROFILE_BURN_OFF.
+   * @param {BlockTimes} t
+   * @param {Flown} f
+   */
+  function comparedHtml(t, f) {
+    const route = f.route || NO_ROUTE;
+    const perf = route.performance;
+    const unit = shownUnit(route);
+    const shown = headUnit(unit);
+    const planned = f.planned || { sec: null, fuel: null, nm: null };
+    let html =
+      '<table class="sdc-table"><tr class="sdc-label"><td></td>' +
+      "<td>Flown</td><td>Planned</td><td>Difference</td></tr>";
+    /** @type {(label: string, unit: string, texts: string[], note: string, warn?: boolean) => void} */
+    const row = (label, of, texts, note, warn = false) => {
+      html +=
+        "<tr><td>" +
+        label +
+        (of ? ' <span class="sdc-label">' + of + "</span>" : "") +
+        "</td>" +
+        texts.map((text) => "<td>" + text + "</td>").join("") +
+        "</tr>" +
+        (note
+          ? '<tr class="sdc-label"><td colspan="4"' +
+            (warn ? ' class="sdc-warn"' : "") +
+            ">" +
+            note +
+            "</td></tr>"
+          : "");
+    };
+    // A value flown and planned, null for none, in steps of 1 or 0.1.
+    /** @type {(flown: number, plan: number | null, tenths: boolean) => string[]} */
+    const values = (flown, plan, tenths) => {
+      const by = tenths ? 10 : 1;
+      const text = (/** @type {number} */ v) =>
+        tenths ? tenthText(v) : thousands(Math.round(v));
+      // In whole steps, rounded as text does: 31.15 is 31.1.
+      const steps = (/** @type {number} */ v) =>
+        Math.round(tenths ? Number(v.toFixed(1)) * by : v);
+      const n = plan === null ? 0 : steps(flown) - steps(plan);
+      return [
+        text(flown),
+        plan === null ? "\u2013" : text(plan),
+        plan === null
+          ? ""
+          : n === 0
+            ? "0"
+            : signedText(n, text(Math.abs(n) / by)),
+      ];
+    };
+    // US gallons too, of the values flown and planned, in unit, as the
+    // sim's instruments have them.
+    /** @type {(gallons: number, plan: number | null, per: string) => string[]} */
+    const gallons = (used, plan, per) =>
+      gallonsNote(used, unit, per).map(
+        (text) =>
+          text +
+          (plan === null
+            ? ""
+            : ", planned " + tenthText(plan / fuelIn(1, unit, f.lbsPerGallon))),
+      );
+
+    if (t.takeoff !== null && t.landing !== null) {
+      const sec = secondsBetween(t.takeoff, t.landing);
+      const plan = planned.sec;
+      const by = plan === null ? 0 : minutes(sec) - minutes(plan);
+      row(
+        "Flight time",
+        "",
+        [
+          duration(sec),
+          plan === null ? "\u2013" : duration(plan),
+          plan === null ? "" : signedMin(by),
+        ],
+        splitHtml(f.parts, by),
+      );
+    }
+    if (f.fuelGal !== null) {
+      const plan =
+        planned.fuel === null ? null : shownAmount(planned.fuel, route);
+      const off = flowText(f);
+      row(
+        "Fuel used",
+        shown,
+        values(fuelIn(f.fuelGal, unit, f.lbsPerGallon), plan, true),
+        off || gallons(f.fuelGal, plan, "").join(""),
+        off !== "",
+      );
+    }
+    if (f.nm !== null) {
+      row("Distance", "NM", values(f.nm, planned.nm, false), "");
+    }
+    // The longest level alone: the others would push the next route off the
+    // tablet's page, see nextRouteHtml.
+    const level = f.levels.slice().sort((a, b) => b.minutes - a.minutes)[0];
+    let hint = "";
+    if (level) {
+      const cruise = cruiseAt(perf, level.altFt);
+      // SkyDemon's cruise profile has its speeds as indicated or as true.
+      const indicated = !!perf && !perf.trueAirspeed;
+      const speed = indicated ? "KIAS" : "kt TAS";
+      const kt = indicated ? level.kias : level.kt;
+      const planKt = cruise && cruise.kt > 0 ? cruise.kt : null;
+      const burn = fuelIn(level.gph, unit, f.lbsPerGallon);
+      const planBurn =
+        cruise && cruise.burn > 0 ? shownAmount(cruise.burn, route) : null;
+      const alt = thousands(level.altFt) + " ft";
+      const off = flowOff(level.gph, level.flowGph);
+      row("Cruise", speed, values(kt, planKt, false), "");
+      row(
+        "Fuel burn",
+        shown + "/h",
+        values(burn, planBurn, true),
+        off
+          ? "By the tanks: the fuel flow says " +
+              flowSays(f, level.flowGph, "/h")
+          : listHtml(
+              ["at " + alt + ", over " + level.minutes + " min"].concat(
+                gallons(level.gph, planBurn, "/h"),
+              ),
+            ),
+        off,
+      );
+      /** @type {(a: number, b: number | null, share: number) => boolean} */
+      const differs = (a, b, share) =>
+        b !== null && Math.abs(a - b) > share * b;
+      if (
+        perf &&
+        !off &&
+        !flowText(f) &&
+        (differs(kt, planKt, PROFILE_TAS_OFF) ||
+          differs(burn, planBurn, PROFILE_BURN_OFF))
+      ) {
+        hint =
+          '<div class="sdc-hint">To plan with it, type ' +
+          Math.round(kt) +
+          " " +
+          speed +
+          " and " +
+          tenthText(burn) +
+          " " +
+          fuelUnitText(unit) +
+          "/h at " +
+          alt +
+          " into SkyDemon's cruise profile" +
+          (perf.cruise ? " " + escapeHtml(perf.cruise) : "") +
+          "</div>";
+      }
+    }
+    return html + "</table>" + hint;
+  }
+
+  /** sec in whole minutes, as duration shows it. */
+  function minutes(sec) {
+    return Math.round(sec / 60);
+  }
+
+  /**
+   * Why a flight, or its way between two points, took by minutes longer
+   * than planned, or shorter, as HTML, the largest first: by parts, in whole
+   * minutes that add up to by; "" for less than SPLIT_MIN, or where not
+   * known.
+   * @param {TimeParts | null} parts
+   * @param {number} by
+   */
+  function splitHtml(parts, by) {
+    if (!parts || Math.abs(by) < SPLIT_MIN) {
+      return "";
+    }
+    const of = [
+      { min: parts.wind / 60, more: "headwind", less: "tailwind" },
+      { min: parts.way / 60, more: "longer way", less: "shorter way" },
+      { min: parts.climb / 60, more: "climb", less: "climb" },
+      { min: parts.speed / 60, more: "slower", less: "faster" },
+      { min: parts.paused / 60, more: "paused", less: "paused" },
+    ]
+      // Without a pause or a climb, none gets what the others leave.
+      .filter((p) => p.min !== 0)
+      .map((p) => Object.assign({ n: Math.trunc(p.min) }, p));
+    // What the whole minutes leave goes to those they are farthest off of.
+    let rest = by - of.reduce((sum, p) => sum + p.n, 0);
+    // One not known, e.g. in the window, to an older EFB app: the loop below
+    // wouldn't end. Nor has it any to go through where none took any time.
+    if (!Number.isFinite(rest) || of.length === 0) {
+      return "";
+    }
+    while (rest !== 0) {
+      const d = Math.sign(rest);
+      const left = (/** @type {typeof of[number]} */ p) => d * (p.min - p.n);
+      of.reduce((a, p) => (left(p) > left(a) ? p : a)).n += d;
+      rest -= d;
+    }
+    return listHtml(
+      of
+        .filter((p) => p.n !== 0)
+        .sort((a, b) => Math.abs(b.n) - Math.abs(a.n))
+        .map((p) => (p.n > 0 ? p.more : p.less) + " " + signedMin(p.n)),
+    );
+  }
+
+  /**
+   * The points of the route flown, planned against flown, see PointFlown,
+   * after a takeoff at takeoff, as { line, more }, HTML to unfold, see
+   * SkyDemonConnectView.fold: line names the way to a point that differed
+   * most, from SPLIT_MIN minutes on. "" for none.
+   * @param {number | null} takeoff
+   * @param {Flown | null} flown
+   */
+  function pointsHtml(takeoff, flown) {
+    const points = flown && flown.points;
+    if (!flown || !points || takeoff === null) {
+      return { line: "", more: "" };
+    }
+    const route = flown.route || NO_ROUTE;
+    const cell = (/** @type {string} */ a, /** @type {string} */ b) =>
+      "<td>" + a + (b ? below(b) : "") + "</td>";
+    let rows = "";
+    let was = 0;
+    let most = 0;
+    let to = "";
+    points.forEach((p, i) => {
+      const so = p.sec === null ? was : minutes(p.sec) - minutes(p.plan);
+      const here = so - was;
+      was = so;
+      if (Math.abs(here) > Math.abs(most)) {
+        most = here;
+        to = p.name;
+      }
+      // The time planned is as far from the one flown as the difference.
+      const at = p.sec === null ? null : timeOfDay(takeoff + p.sec);
+      const plan = at === null ? takeoff + p.plan : at - 60 * so;
+      const full = p.full && !sameName(p.full, p.name) ? nameHtml(p.full) : "";
+      rows +=
+        '<tr><td class="sdc-to">' +
+        nameHtml(p.name) +
+        (full ? below(full) : "") +
+        "</td>" +
+        cell(
+          at === null ? "\u2013" : zuluText(at),
+          i === 0 ? "takeoff" : zuluText(timeOfDay(plan)),
+        ) +
+        cell(
+          i === 0 || at === null
+            ? ""
+            : so === 0
+              ? "0"
+              : signedText(so, String(Math.abs(so))),
+          "",
+        ) +
+        cell(
+          p.gal === null ? "\u2013" : usedText(p.gal, flown),
+          p.left === null ? "" : tenthText(p.left),
+        ) +
+        "</tr>";
+      const why = splitHtml(p.parts, here);
+      if (why) {
+        rows += '<tr class="sdc-label"><td colspan="4">' + why + "</td></tr>";
+      }
+    });
+    const largest =
+      Math.abs(most) < SPLIT_MIN
+        ? ""
+        : ' <span class="sdc-most">largest ' +
+          signedMin(most) +
+          ", to " +
+          nameHtml(to) +
+          "</span>";
+    return {
+      line: "Point by point" + largest,
+      more:
+        '<table class="sdc-table sdc-points"><tr class="sdc-label"><td>' +
+        escapeHtml(route.name) +
+        "</td>" +
+        cell("Over", "Plan") +
+        cell("Diff.", "min") +
+        cell("Fuel left (" + headUnit(shownUnit(route)) + ")", "Plan") +
+        "</tr>" +
+        rows +
+        "</table>",
+    };
+  }
+
+  /**
+   * The landings of a flight, the last at landing, as HTML, the latest
+   * LANDINGS_SHOWN: a value not known is a dash, a tailwind below 0.
+   * @param {number} landing
+   * @param {Landing[]} landings
+   */
+  function landingsHtml(landing, landings) {
+    const head = (/** @type {string} */ a, /** @type {string} */ b) =>
+      "<td>" + a + "<div>" + b + "</div></td>";
+    const whole = (/** @type {number | null} */ v) => {
+      const n = v === null ? 0 : Math.round(v);
+      return v === null
+        ? "\u2013"
+        : n < 0
+          ? signedText(n, String(-n))
+          : String(n);
+    };
+    return (
+      '<div class="sdc-head">Landings</div>' +
+      '<table class="sdc-table sdc-landings"><tr class="sdc-label"><td></td>' +
+      head("Touchdown", "ft/min") +
+      head("Speed", "KIAS") +
+      head("Crosswind", "kt") +
+      head("Headwind", "kt") +
+      "</tr>" +
+      landings
+        .slice(-LANDINGS_SHOWN)
+        .map((l) =>
+          [
+            zuluText(timeOfDay(landing - l.ago)),
+            l.fpm === null ? "\u2013" : touchdownText(l.fpm),
+            whole(l.kias),
+            whole(l.cross),
+            whole(l.head),
+          ]
+            .map((text) => "<td>" + text + "</td>")
+            .join(""),
+        )
+        .map((cells) => "<tr>" + cells + "</tr>")
+        .join("") +
+      "</table>"
+    );
+  }
+
+  /**
+   * The cruise measured in the flight f, one by no route from start to
+   * destination, a value for each altitude, below it US gallons and
+   * SkyDemon's own figures there, in the units its cruise profile has, as
+   * HTML: "" without any.
    * @param {Flown} f
    */
   function cruiseHtml(f) {
-    if (f.levels.length === 0) {
-      return "";
-    }
     const route = f.route || NO_ROUTE;
     const perf = route.performance;
-    // SkyDemon's cruise profile has its speeds as indicated or as true.
+    const unit = shownUnit(route);
     const indicated = !!perf && !perf.trueAirspeed;
-    const speed = (kt) => Math.round(kt) + (indicated ? " KIAS" : " kt TAS");
-    // With the gallons also of fuel in kg, whose burn burnText leaves so,
-    // as the fuel and the flow of the aircraft have them, see liveFigures.
-    const burn = (gph) =>
-      burnText(fuelIn(gph, route.fuelUnit, f.lbsPerGallon), route) +
-      (route.fuelUnit === "kg"
-        ? " (" + gallonsNote(gph, shownUnit(route), "/h").join("") + ")"
-        : "");
+    const speed = (/** @type {number} */ kt) =>
+      Math.round(kt) + (indicated ? " KIAS" : " kt TAS");
+    return figuresHtml(
+      f.levels.map((l) => {
+        const cruise = cruiseAt(perf, l.altFt);
+        const said = [];
+        if (cruise && cruise.kt > 0) {
+          said.push(speed(cruise.kt));
+        }
+        if (cruise && cruise.burn > 0) {
+          said.push(burnText(cruise.burn, route));
+        }
+        const notes = gallonsNote(l.gph, unit, "/h");
+        if (perf && said.length > 0) {
+          notes.push(
+            "SkyDemon's " +
+              escapeHtml(perf.cruise || "cruise") +
+              ": " +
+              said.join(", "),
+          );
+        }
+        if (flowOff(l.gph, l.flowGph)) {
+          notes.push(
+            '<span class="sdc-warn">By the tanks: the fuel flow says ' +
+              flowSays(f, l.flowGph, "/h") +
+              "</span>",
+          );
+        }
+        return {
+          label: "At " + thousands(l.altFt) + " ft, over " + l.minutes + " min",
+          value:
+            speed(indicated ? l.kias : l.kt) +
+            ", " +
+            usedText(l.gph, f) +
+            " " +
+            fuelUnitText(unit) +
+            "/h",
+          note: listHtml(notes),
+        };
+      }),
+    );
+  }
+
+  /**
+   * What the page says of the next route after a landing, see
+   * Sender.nextRoute: its name by its airports, as its file's is that of
+   * the first route in it, or of none, text what the pilot does for it, ""
+   * for nothing, and gal the fuel on board, in gallons.
+   * @typedef {{ name: string, text: string, gal: number, lbsPerGallon: number }} NextRoute
+   */
+
+  /**
+   * The next route, d's, once the aircraft landed at its start, as HTML, a
+   * card below the flight summed up: how long it is, and what to do for it.
+   * "" for none, next null.
+   * @param {RouteDetails | null} d
+   * @param {NextRoute | null} next
+   */
+  function nextRouteHtml(d, next) {
+    if (!d || !next) {
+      return "";
+    }
+    const r = d.route;
+    const legs = d.legs.legs;
+    const of = routeOfText(r);
+    const name = (/** @type {string} */ full, /** @type {string} */ ident) =>
+      nameHtml(full || ident);
+    /** @type {Figure[]} */
+    const figures = [
+      { label: "Distance", value: Math.round(d.legs.nm) + " NM" },
+    ];
+    if (d.legs.sec !== null) {
+      figures.push({
+        label: "Time",
+        value: duration(d.legs.sec),
+        note: "in still air",
+      });
+    }
+    const fuel = plannedFuel(r);
+    if (fuel !== null) {
+      figures.push({
+        label: "Fuel planned",
+        value: plannedText(fuel, r),
+        note: Number.isFinite(next.gal)
+          ? fuelText(next.gal, shownUnit(r), next.lbsPerGallon, false) +
+            " on board"
+          : "",
+      });
+    }
+    const last = legs[legs.length - 1];
     return (
-      '<div class="sdc-head">Cruise measured</div>' +
-      figuresHtml(
-        f.levels.map((l) => {
-          const cruise = cruiseAt(perf, l.altFt);
-          const said = [];
-          if (cruise && cruise.kt > 0) {
-            said.push(speed(cruise.kt));
-          }
-          if (cruise && cruise.burn > 0) {
-            said.push(burnText(cruise.burn, route));
-          }
-          const notes = [];
-          if (perf && said.length > 0) {
-            notes.push(
-              "SkyDemon's " +
-                (perf.cruise || "cruise") +
-                ": " +
-                said.join(", "),
-            );
-          }
-          if (
-            l.flowGph > 0 &&
-            Math.abs(l.gph - l.flowGph) > FLOW_OFF * l.flowGph
-          ) {
-            notes.push("by the tanks; the fuel flow says " + burn(l.flowGph));
-          }
-          return {
-            label:
-              "At " + thousands(l.altFt) + " ft, over " + l.minutes + " min",
-            value: speed(indicated ? l.kias : l.kt) + ", " + burn(l.gph),
-            note: listHtml(notes.map(escapeHtml)),
-          };
-        }),
+      titleHtml("Next: " + escapeHtml(next.name)) +
+      '<div class="sdc-label">' +
+      listHtml(
+        (of ? [of] : []).concat([
+          name(d.legs.fromName, d.legs.from) +
+            " to " +
+            name(last.toName, last.to),
+        ]),
       ) +
-      '<div class="sdc-hint">For the weight, power and temperature flown. To' +
-      " plan with it, type it into the cruise profile of your SkyDemon" +
-      " aircraft.</div>"
+      "</div>" +
+      figuresHtml(figures) +
+      (next.text ? markedHtml("busy", next.text) : "")
     );
   }
 
@@ -27347,6 +28445,8 @@
         "versionLine",
         // Flight
         "landedCard",
+        "landed",
+        "nextRouteCard",
         "nextCard",
         "live",
         "logBox",
@@ -27369,7 +28469,12 @@
       // did, and unfolded, whether one opened the points passed, see
       // routeHtml.
       /** @type {Record<string, boolean>} */
-      this.open = { about: false, fuel: false, setup: false };
+      this.open = {
+        about: false,
+        fuel: false,
+        setup: false,
+        points: false,
+      };
       /** @type {Record<string, boolean>} */
       this.can = {};
       for (const name of Object.keys(this.open)) {
@@ -27685,9 +28790,10 @@
     }
 
     /**
-     * The Flight page: the landing, the next point and what the aircraft
-     * does now, then the pilot log, the nearest METAR and the block times,
-     * these two, in two columns, below what the aircraft does: see arrange.
+     * The Flight page: the landing and the next route, the next point and
+     * what the aircraft does now, then the pilot log, the nearest METAR and
+     * the block times, these two, in two columns, below what the aircraft
+     * does, and the next route above the pilot log: see arrange.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -27696,7 +28802,13 @@
         "",
         this.columns(
           [
-            div("landedCard", "sdc-card"),
+            div(
+              "landedCard",
+              "sdc-card",
+              div("landed", "sdc-blocks"),
+              ...this.folded("points"),
+            ),
+            div("nextRouteCard", "sdc-card"),
             div("nextCard", "sdc-card"),
             div("live", "sdc-plain"),
             div("fisCard", "sdc-card"),
@@ -27814,6 +28926,7 @@
           sender.setupState,
           sender.canSetUp,
           sender.steps,
+          sender.loadStatus,
         ],
         setup,
       );
@@ -27990,6 +29103,12 @@
         );
         column.appendChild(this.refs.metarCard.instance);
         column.appendChild(this.refs.times.instance);
+        // The next route's below the flight summed up, or beside it.
+        const next = wide ? this.refs.logBox : this.refs.nextCard;
+        /** @type {HTMLElement} */ (next.instance.parentElement).insertBefore(
+          this.refs.nextRouteCard.instance,
+          next.instance,
+        );
       }
       this.shownWide = wide;
       this.refs.main.instance.classList.toggle("sdc-wide", wide);
@@ -28145,7 +29264,8 @@
      * first line the summary, waiting then, with the line of the arrival
      * presets last, where that is all it did, see Sender.arrivalAlone.
      * Loaded since, the line of why it didn't load the fuel and payload is
-     * what that load came to, see Sender.loadsSince.
+     * what that load came to, see Sender.loadsSince, as is that of what the
+     * aircraft didn't take, where it didn't again.
      * @returns {SetupShown}
      */
     setupShown() {
@@ -28157,7 +29277,12 @@
         const since = s.loadsSince();
         const told = (/** @type {string[]} */ lines) =>
           lines
-            .map((l) => (since !== null && NOT_LOADED.test(l) ? since : l))
+            .map((l) =>
+              (since !== null && NOT_LOADED.test(l)) ||
+              (since && l.startsWith(PARTLY_LOADED))
+                ? since
+                : l,
+            )
             .filter(Boolean);
         return {
           summary: said || arrival,
@@ -28191,6 +29316,7 @@
       const status = s.status.get();
       // Not the green of a route sent for the flight before.
       const sent = s.sent.get() && (!s.route || s.counts(s.route));
+      const next = this.nextRoute();
       const line = statusOf({
         status,
         sent,
@@ -28201,6 +29327,7 @@
         steps: s.steps.get(),
         setup: this.setupShown(),
         of: s.setupOf(),
+        next: !!next && next.text !== "",
       });
       // A triangle where the pilot has something to do on the page a tap
       // opens.
@@ -28316,9 +29443,13 @@
       // What a tap on its button asked for, see PageState.
       const asks = s.page.get().asks;
       this.html("setupHead", asks ? markedHtml("busy", asks) : line);
+      // Not what the card of the fuel and payload says of them, see showFuel.
+      const need = s.page.get().load;
+      const loaded = s.loadStatus.get();
       this.part(
         "setupBad",
         cells.bad
+          .filter((l) => l !== need && !saidPartly(loaded, l))
           .map((l) => '<div class="sdc-warn">' + escapeHtml(l) + "</div>")
           .join(""),
       );
@@ -28395,7 +29526,8 @@
      * flight, see Sender.countRoute, what the aircraft holds, see
      * ownLoadsHtml, without SkyDemon's plan. Where the page needs Load,
      * see PageState, it is on the Cockpit page too, which the status line
-     * opens, until the flight ends, with what it said.
+     * opens, until the flight ends, with what it said, and without why it
+     * is needed where that says it, see saidPartly.
      */
     showFuel() {
       const s = this.sender;
@@ -28403,6 +29535,7 @@
       const taxi = s.taxiStatus.get();
       const need = s.page.get().load;
       const said = s.loadStatus.get();
+      const why = need && !saidPartly(said, need) ? need : "";
       const own =
         !d && s.noRoute.get() !== "" ? ownLoadsHtml(s.aircraft.get()) : "";
       const more = d ? loadsHtml(d) : "";
@@ -28420,8 +29553,8 @@
       );
       let loaded = "";
       const missed = s.page.get().missed;
-      if (need) {
-        loaded = markedHtml(missed ? "warn" : "", need);
+      if (why) {
+        loaded = markedHtml(missed ? "warn" : "", why);
       } else if (s.page.get().later && said === "") {
         loaded = markedHtml("", s.page.get().later);
       } else if (
@@ -28448,10 +29581,10 @@
       // Amber where something is wrong, not where the set-up is off.
       this.part(
         "needLine",
-        taxi || missed
-          ? '<div class="sdc-warn">' + escapeHtml(taxi || need || "") + "</div>"
-          : need
-            ? markedHtml("", need)
+        taxi || (missed && why)
+          ? '<div class="sdc-warn">' + escapeHtml(taxi || why) + "</div>"
+          : why
+            ? markedHtml("", why)
             : "",
       );
       this.shown("needButtons", need !== null);
@@ -28638,7 +29771,7 @@
       const d = this.logShown();
       const live = sender.live.get();
       this.showDetails(live);
-      this.showNext();
+      this.showTimes();
       this.part(
         "live",
         pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")),
@@ -28682,14 +29815,34 @@
     /**
      * The block times, and once the flight is summed up after its landing,
      * where the aircraft landed and that, see landedHtml, which has the
-     * times then, in their place.
+     * times then, in their place, with the points of the route flown to
+     * unfold, see pointsHtml, and the next route, see nextRouteHtml. Also
+     * each second, see showLive: the airport it landed at is looked up, and
+     * what the pilot does for the next route changes.
      */
     showTimes() {
       const s = this.sender;
       const times = s.times.get();
-      this.part("landedCard", landedHtml(times, s.landedAt(), s.flown.get()));
+      const flown = s.flown.get();
+      const landed = landedHtml(times, s.landedAt(), flown);
+      this.part("landed", landed);
+      const { line, more } = pointsHtml(times.takeoff, landed ? flown : null);
+      this.fold("points", line, more);
+      this.shown("landedCard", landed !== "");
+      const next = this.nextRoute();
+      const was = this.written.nextRouteCard;
+      this.part("nextRouteCard", nextRouteHtml(this.routeShown(), next));
+      // The status line leaves what it says to it, see statusOf.
+      if (was !== this.written.nextRouteCard) {
+        this.showStatus();
+      }
       this.showNext();
       this.part("times", this.landedShown() ? "" : timesHtml(times));
+    }
+
+    /** The next route after the landing, once the flight is summed up. */
+    nextRoute() {
+      return this.landedShown() ? this.sender.nextRoute() : null;
     }
 
     /** Shows the page again, as it is now: see hidden. */

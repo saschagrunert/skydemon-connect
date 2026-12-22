@@ -218,19 +218,20 @@ for (const avionics of ["G1000", null]) {
         await pilot.stand(5);
         load(pilot);
         await pilot.stand(5);
-        const landed = page.said("landedCard");
-        assert.match(landed, /^Landed at EDBB .* \| planned 0:07/);
+        const landed = page.said("landed");
+        assert.match(
+          landed,
+          /^Landed at EDBB .* Flight time \| 0:\d\d \| 0:07 \|/,
+        );
         pilot.set({ [CODE]: 1200 });
         await pilot.shutDown();
         await pilot.stand(60);
         assert.match(page.said("setupValues"), /COM1 \| 122\.500/);
         assert.equal(cockpit.read(CODE), 1200);
         assert.ok(
-          page
-            .said("landedCard")
-            .startsWith(landed.split(" | Engine start")[0]),
+          page.said("landed").startsWith(landed.split(" | Engine start")[0]),
         );
-        assert.match(page.said("landedCard"), /Fuel used/);
+        assert.match(page.said("landed"), /Fuel used/);
       }),
   );
 }

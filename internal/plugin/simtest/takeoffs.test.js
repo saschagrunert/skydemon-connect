@@ -37,9 +37,12 @@ async function landAndStand(pilot, seconds) {
   await pilot.stand(seconds);
 }
 
+// The flight summed up beside its plan.
+const PLANNED = /\| Planned \| .*Flight time \| 0:\d\d \| 0:\d\d \| /;
+
 /** The flight's time in minutes, by what the page sums it up with. */
 function flightMinutes(page) {
-  const said = page.said("landedCard");
+  const said = page.said("landed");
   const [, hours, minutes] = /Flight time \| (\d+):(\d\d)/.exec(said) || [];
   assert.ok(minutes, said);
   return Number(hours) * 60 + Number(minutes);
@@ -69,7 +72,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.flyTo(second ? EDBB : EDAA);
           await landAndStand(pilot, 1200);
           assert.ok(flightMinutes(page) < 15);
-          assert.match(page.said("landedCard"), /planned 0:\d\d/);
+          assert.match(page.said("landed"), PLANNED);
           if (second) {
             skyDemon.save(second);
             await pilot.stand(30);
@@ -87,7 +90,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.flyTo(second ? EDCC : EDAA);
           await landAndStand(pilot, 60);
           assert.ok(flightMinutes(page) < 15);
-          assert.match(page.said("landedCard"), /planned 0:\d\d/);
+          assert.match(page.said("landed"), PLANNED);
         }),
     );
   }
@@ -169,7 +172,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.stand(20);
           assert.equal(efb.times().takeoff, null);
           assert.equal(efb.times().landing, null);
-          assert.equal(page.said("landedCard"), "");
+          assert.equal(page.said("landed"), "");
 
           await pilot.taxi(200);
           const from = world.clock.zulu();
@@ -177,7 +180,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           assert.ok(efb.times().takeoff > from, "the takeoff's time");
           await pilot.arrive(EDBB);
           await pilot.shutDown();
-          assert.match(page.said("landedCard"), /planned 0:\d\d/);
+          assert.match(page.said("landed"), PLANNED);
         }),
     );
   }
@@ -214,8 +217,8 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         assert.equal(efb.times().takeoff, takeoff);
         assert.ok(efb.times().landing > takeoff, "the landing's time");
         assert.match(
-          page.said("landedCard"),
-          /^Landed at EDBB.*planned 0:\d\d/,
+          page.said("landed"),
+          /^Landed at EDBB.*Flight time \| 0:\d\d \| 0:\d\d \|/,
         );
       }),
   );

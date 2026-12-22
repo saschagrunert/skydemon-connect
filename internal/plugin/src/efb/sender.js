@@ -466,7 +466,7 @@
       this.simFlight = null;
       // nextAirport is what the app's set-up of an airport alone waited
       // with last, see setupNext. landing is the landing the page tells,
-      // in the sim's UTC, null for none, and landedNear where, see
+      // as Blocks counts them, null for none, and landedNear where, see
       // landedAt.
       /** @type {SetupFor | null} */
       this.nextAirport = null;
@@ -1321,19 +1321,30 @@
 
     /**
      * Names the airport of the landing of a flight without a route, see
-     * nameFrom, as the aircraft touched down: the sim's nearest within
-     * NEAR_START_M of it, "" for none, as a big airport's runways end
-     * some NM from where the sim has it. With each tick, once a
-     * landing, as Blocks counts them.
+     * nameFrom, or elsewhere than at its route's destination, see landedAt,
+     * as the aircraft touched down: the sim's nearest within NEAR_START_M
+     * of it, "" for none, as a big airport's runways end some NM from
+     * where the sim has it. With each tick, once a landing, as Blocks
+     * counts them.
      */
     nameLanding() {
       const landings = this.tracker.blocks.landings;
-      if (landings === this.landedFor || !this.noRoute.get()) {
+      const at = this.landedAt();
+      if (landings === 0) {
+        // Also of the next flight, whose landings count anew.
+        this.landedFor = 0;
+        return;
+      }
+      if (landings === this.landedFor || (at && !this.noRoute.get())) {
         return;
       }
       this.landedFor = landings;
       const seq = this.nameSeq;
-      this.lookAirport((code) => {
+      const landing = this.landing;
+      this.lookAirport((code, name) => {
+        if (this.landing === landing && !at && code) {
+          this.landedNear = { name: code, full: name };
+        }
         if (this.nameSeq === seq && this.landedFor === landings) {
           this.toAirport = code;
           this.refreshPage();
@@ -1344,22 +1355,25 @@
     /**
      * Looks up the sim's airport nearest the aircraft within m, see
      * airportHere, or nearest to at, where given, in the search kept, and
-     * hands its code to took, "" for none, also where the search fails,
-     * which is logged.
-     * @param {(code: string) => void} took
+     * hands its code and its name to took, "" for none, also where the
+     * search fails, which is logged.
+     * @param {(code: string, name: string) => void} took
      * @param {number} m
      * @param {{ lat: number, lon: number }} [at]
      */
     lookAirport(took, m, at) {
       airportHere(this.facLoader, SEARCH_MS, m, true, at)
         .then(
-          (fac) => took(fac ? ident(fac) : ""),
+          (fac) =>
+            fac
+              ? took(ident(fac), airportName(simText(fac.name), ident(fac)))
+              : took("", ""),
           (e) => {
             console.error(
               "[SkyDemonConnect] no airport where the aircraft stands: " +
                 errorText(e),
             );
-            took("");
+            took("", "");
           },
         )
         .catch((e) => {
@@ -1454,26 +1468,152 @@
     }
 
     /**
-     * Where the aircraft landed last, for the page, see nearestEnd: as it
-     * landed, null before a landing.
+     * Where the aircraft landed last, for the page: at its route's
+     * destination as it landed, see nearestEnd, else at the airport
+     * nameLanding found, null for none, and before a landing.
      * @returns {LandedAt | null}
      */
     landedAt() {
-      const landing = this.times.get().landing;
+      // Not by its time, which moves as the pilot sets the sim's clock.
+      const landing =
+        this.times.get().landing === null ? null : this.tracker.blocks.landings;
       if (landing !== this.landing) {
         this.landing = landing;
-        // Another route may have come in the air, see Measured: the
-        // nearer destination, of one place the newer route's.
-        const d = this.details.get();
+        // Another route may have been flown on, see Measured: the nearer
+        // destination, of one place that one's.
+        const { taken, details } = this.measured;
         this.landedNear =
-          landing === null
-            ? null
-            : this.nearestEnd([
-                this.measured.taken,
-                d && this.shows(d.route) ? d : null,
-              ]);
+          landing === null ? null : this.nearestEnd([taken, details]);
       }
       return this.landedNear;
+    }
+
+    /**
+     * The next route, for the page after a landing, see nextRouteHtml: the
+     * newest, once it counts and starts where the aircraft landed, unless it
+     * is the one just flown, see routesHere, or the aircraft landed
+     * elsewhere than at the end of that, or the flight wasn't summed up yet,
+     * null else. It is of a file of several once SkyDemonConnect handed it
+     * out, see ServerRoute.follows: two of them may be the same, with one ID.
+     * @returns {NextRoute | null}
+     */
+    nextRoute() {
+      const flown = this.measured.flown.get();
+      const d = this.details.get();
+      if (!flown || !d || this.away || this.routeFlown()) {
+        return null;
+      }
+      const route = d.route;
+      const was = this.routesHere();
+      const has = (/** @type {string | undefined} */ id) =>
+        was.some((r) => r.id === id);
+      return (!has(route.id) || has(route.follows)) &&
+        this.counts(route) &&
+        positionKnown() &&
+        nearStart(route) &&
+        (was.length === 0 || was.some(nearEnd))
+        ? {
+            name: this.nameOf(route),
+            text: this.nextRouteText(route),
+            gal: SimVar.GetSimVarValue("FUEL TOTAL QUANTITY", "gallons"),
+            lbsPerGallon: flown.lbsPerGallon,
+          }
+        : null;
+    }
+
+    /**
+     * The routes the aircraft flew to where it landed: the one it took off
+     * with, see Measured.taken, and, unless that was flown to its end, the
+     * one the pilot log followed last, see routeFlown, where the flight
+     * began at its start, e.g. circuits saved again in the air, or where it
+     * ends here, e.g. after a short stop. Not a round trip from here before
+     * a takeoff for it, which came in the air for the next flight.
+     * @returns {ServerRoute[]}
+     */
+    routesHere() {
+      const { taken, details, firstTakeoff, flown } = this.measured;
+      const out = taken ? [taken.route] : [];
+      const last = flown.get();
+      if (!last || last.planned || !details) {
+        return out;
+      }
+      const r = details.route;
+      const start = r.points[0];
+      const from = this.tracker.blocks.takeoffs
+        .slice(firstTakeoff)
+        .map((p) => distanceM(p.lat, p.lon, start.lat, start.lon))
+        .map((m) => m <= NEAR_START_M);
+      // None is known of a flight begun in the air.
+      const began = from.length === 0 || from.includes(true) || !nearStart(r);
+      if (from[0] || (began && nearEnd(r))) {
+        out.push(r);
+      }
+      return out;
+    }
+
+    /**
+     * What the pilot does for route, the next, and what then happens by
+     * itself: "" after the turnaround, and where nothing does, or the
+     * status line says what to do, e.g. while the avionics ask, or while
+     * SkyDemonConnect doesn't answer, without which nothing sets up.
+     * @param {ServerRoute} route
+     */
+    nextRouteText(route) {
+      const s = this.setup;
+      const { state } = this.pluginRoute;
+      const did = this.setUpSaid() !== "" && this.setupLanding === s.landing;
+      if (
+        this.flewSeen === false ||
+        this.failing !== null ||
+        s.flewFrom(route) ||
+        did
+      ) {
+        return "";
+      }
+      // The app follows it from the landing on, whatever loads the routes:
+      // what changed since is the pilot's.
+      const record = s.loads;
+      const loads =
+        this.loadsSwitch.on.get() &&
+        !(record && record.own && ownWhy(record, route));
+      const fuel = loads && plannedFuel(route) !== null && !skipsFuel(route);
+      const payload = loads && (route.loads || []).some((l) => !l.fuel);
+      const sets = !this.setupSwitch.on.get()
+        ? ""
+        : fuel && payload
+          ? "the cockpit, fuel and payload are"
+          : fuel || payload
+            ? "the cockpit and " + (fuel ? "fuel" : "payload") + " are"
+            : "the cockpit is";
+      const sent =
+        !!this.avionics ||
+        this.sentId === route.id ||
+        (!!this.pending && this.pending.id === route.id);
+      // Its question closed without an answer, the avionics load it by
+      // themselves, as they don't after KEEP.
+      const closed = !!this.avionics && state === "closed";
+      let then = "";
+      if (this.avionics && state === "kept") {
+        then = "the " + this.avionics + " then asks whether to load it";
+      } else if (this.avionics && !["", "loaded", "closed"].includes(state)) {
+        return "";
+      } else if (closed || !sent) {
+        then =
+          "it is then " +
+          (closed ? "loaded" : "sent") +
+          (sets ? ", and " + sets + " set" : "");
+      } else if (sets) {
+        then = sets + " then set";
+      }
+      const engines = simCount("NUMBER OF ENGINES", MAX_ENGINES) > 1;
+      return then
+        ? "Set the parking brake and " +
+            (this.tracker.blocks.ran
+              ? "stop the engine" + (engines ? "s" : "")
+              : "stand for " + PARKED_S + " seconds") +
+            ": " +
+            then
+        : "";
     }
 
     /**

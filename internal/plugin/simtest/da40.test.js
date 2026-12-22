@@ -84,14 +84,16 @@ for (const unlimited of [false, true]) {
         await pilot.arrive(EDFF);
         await pilot.shutDown();
         // What the tanks lost, which is nothing with unlimited fuel.
-        const landed = page.said("landedCard");
+        const landed = page.said("landed");
         assert.match(landed, /Flight time/);
-        assert.equal(/Fuel used \| \d/.test(landed), !unlimited);
-        assert.equal(
-          landed.includes("Cruise measured | At 3,500 ft"),
-          !unlimited,
-          landed,
-        );
+        assert.equal(/Fuel used \| L \| \d/.test(landed), !unlimited);
+        for (const text of ["Cruise |", "Fuel burn |", "at 3,500 ft"]) {
+          assert.equal(landed.includes(text), !unlimited, landed);
+        }
+        // The rest of the table stays.
+        assert.match(landed, /Distance \| NM \| \d/);
+        // The tanks lost what its own flow says.
+        assert.doesNotMatch(landed, /the fuel flow says/);
         efb.log.told(
           "fuel: MSFS says no fuel flow with the engine running, the aircraft's own is taken: 12.0 gal/h",
         );

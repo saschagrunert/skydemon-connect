@@ -173,6 +173,10 @@
   // What the page says of a tap on Load while the fuel and payload are
   // loaded again by themselves, as changed in SkyDemon.
   const LOADING_AGAIN_TEXT = "Being loaded again, as changed in SkyDemon";
+  // How the line of a set-up, or of a load since, that put the fuel and
+  // payload in only in part begins, before ": " and what the aircraft
+  // holds, see loadedLine: all the status line says of it.
+  const PARTLY_LOADED = "Fuel and payload only partly loaded";
   // Why the page offers Load where the set-up loaded a route's fuel and
   // payload that were changed since, see Sender.loadNeeded.
   const LOADS_CHANGED_TEXT =
@@ -323,6 +327,22 @@
   // The flight is summed up this long after it landed at the earliest, so
   // that the last touchdown of a bounce counts.
   const LANDED_S = 5;
+  // Where the aircraft was, and how far it had come, is kept for the last
+  // LOOKS_S, LOOKS_MAX of them at most: a point is told as passed only
+  // some time after it was nearest, see Tracker.follow.
+  const LOOKS_S = 1800;
+  const LOOKS_MAX = 1800;
+  // At a touchdown slower than this, e.g. a helicopter's, the way it moves
+  // isn't the runway's, so its wind isn't told as crosswind and headwind.
+  const TOUCHDOWN_WIND_KT = 20;
+  // What the page says of a flight: why it took longer or shorter from
+  // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
+  // type into SkyDemon's cruise profile from these shares of its true
+  // airspeed and its burn on.
+  const SPLIT_MIN = 2;
+  const LANDINGS_SHOWN = 8;
+  const PROFILE_TAS_OFF = 0.03;
+  const PROFILE_BURN_OFF = 0.05;
   // How much of the strings an aircraft made of the sim's sends, in
   // characters: SkyDemonConnect cuts them shorter.
   const MAX_SENT_TEXT = 200;

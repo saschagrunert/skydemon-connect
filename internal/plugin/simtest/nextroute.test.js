@@ -73,7 +73,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.land();
         await pilot.taxi(40);
         assert.equal(logged(page), "Bb - Cc");
-        assert.match(page.said("landedCard"), /^Landed at EDBB/);
+        assert.match(page.said("landed"), /^Landed at EDBB/);
         assert.equal(efb.flown().planned === null, false);
         await pilot.park();
         await pilot.shutDown();

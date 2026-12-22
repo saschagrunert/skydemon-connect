@@ -134,7 +134,7 @@ for (const avionics of ["G1000", null]) {
 
   test(
     whose +
-      ", what the aircraft didn't take of a Load with the parking brake off is said, not the brake, nor a change of the pilot's once it is set",
+      ", what the aircraft didn't take of a Load with the parking brake off is said once, not the brake, nor a change of the pilot's once it is set",
     () =>
       released(async (world) => {
         const { pilot, sim, page } = world;
@@ -147,18 +147,59 @@ for (const avionics of ["G1000", null]) {
         }
         page.tap("loadHere");
         await pilot.stand(15);
-        const partly =
-          /^Fuel and payload only partly loaded: the aircraft holds /;
         const says = () => {
-          assert.match(page.said("statusBar"), partly);
-          assert.match(page.said("needLine"), partly);
-          assert.match(page.said("setupBad"), partly);
+          assert.match(
+            page.said("statusBar"),
+            /^Fuel and payload only partly loaded$/,
+          );
+          assert.match(
+            page.said("needStatus"),
+            /^Loaded at \d\d:\d\dZ: the aircraft holds /,
+          );
+          assert.equal(page.said("loadStatus"), page.said("needStatus"));
+          for (const name of ["needLine", "loadedLine", "setupBad"]) {
+            assert.equal(page.said(name), "", name);
+          }
           assert.doesNotMatch(page.said("setupNot"), /fuel and payload/);
         };
         says();
         pilot.brake(true);
         await pilot.stand(20);
         says();
+      }),
+  );
+
+  test(
+    whose +
+      ", what the aircraft didn't take of the set-up's fuel and payload is said beside Load, and below it once tapped",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, sim, efb } = world;
+        const page = efb.open();
+        for (const log of world.logs.values()) {
+          log.mayError(/only partly loaded|not taken: LOAD/);
+        }
+        for (const side of ["LEFT", "RIGHT"]) {
+          keepsOwn(sim.vars, "FUEL TANK " + side + " MAIN QUANTITY");
+        }
+        skyDemon.save(route(EDAA, EDBB, PLANNED(100)), { ago: 3600 });
+        await pilot.prepare();
+        const says = (name) => /the aircraft holds /.test(page.said(name));
+        const once = (where) => {
+          assert.equal(
+            page.said("statusBar"),
+            "Fuel and payload only partly loaded",
+          );
+          assert.deepEqual(
+            ["needLine", "needStatus", "setupBad"].filter(says),
+            [where],
+          );
+        };
+        once("needLine");
+        assert.ok(page.amber("needLine"));
+        page.tap("loadHere");
+        await pilot.stand(15);
+        once("needStatus");
       }),
   );
 

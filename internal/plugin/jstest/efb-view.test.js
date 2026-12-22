@@ -15,6 +15,9 @@ const {
   quietConsole,
 } = require("./load.js");
 const {
+  FLOWN,
+  landedLines,
+  pageState,
   app,
   C172,
   LBS,
@@ -631,7 +634,7 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   has(
     ".sdc-col > *, .skydemon-connect .sdc-steps-card { margin-bottom: 20px; }",
   );
-  has(".sdc-card > * { margin-bottom: 16px; }");
+  assert.match(STYLE, /\.sdc-card > \*,[^{]* \{ margin-bottom: 16px; \}/);
   has(".sdc-list > * + * { margin-top: 8px; }");
   // What a fold opens is smaller than the page's text, all alike.
   has(".sdc-fold + .sdc-list { font-size: 0.8571em; }");
@@ -851,7 +854,14 @@ test("timesHtml: the block times there are, and the flight and block time", () =
         /<div class="sdc-label">([^<]*)<\/div><div class="sdc-value">([^<]*)</g,
       ),
     ].map((m) => m[1] + " " + m[2]);
-  assert.match(timesHtml(t), /^<div class="sdc-figures sdc-times">/);
+  // In groups of three on a line, or one below the other: how many figures
+  // in each.
+  const groups = () =>
+    timesHtml(t)
+      .split('<div class="sdc-figures sdc-times">')
+      .slice(1)
+      .map((g) => g.split('"sdc-figure"').length - 1);
+  assert.deepEqual(groups(), [3]);
   assert.deepEqual(text(), [
     "Engine start 10:00Z",
     "Off blocks 10:05Z",
@@ -859,10 +869,21 @@ test("timesHtml: the block times there are, and the flight and block time", () =
   ]);
   t.landing = 40200;
   assert.deepEqual(text().slice(3), ["Landing 11:10Z", "Flight time 1:00"]);
+  assert.deepEqual(groups(), [3, 2]);
   // Over midnight.
   t.onBlocks = 600;
   t.offBlocks = 86000;
   assert.equal(text().at(-1), "Block time 0:17");
+  // None left alone: of four two and two, of the six times three each.
+  t.engineStart = t.takeoff = null;
+  assert.deepEqual(groups(), [2, 2]);
+  t.engineStart = 36000;
+  t.takeoff = 36600;
+  t.engineStop = 660;
+  assert.equal(
+    timesHtml(t, true).split('<div class="sdc-figures sdc-times">').length - 1,
+    2,
+  );
 });
 
 test("metarHtml: the nearest METAR's line, its station by its airport's name, how far, and its text after the station", () => {
@@ -1106,22 +1127,21 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
   assert.equal(nextHtml(d, Object.assign({}, live, { routeId: "o" })), "");
 });
 
-test("landedHtml: where and when the aircraft landed, how long it flew, and the flight summed up once it is", () => {
+test("landedHtml: where and when the aircraft landed, and the flight summed up once it is, beside its plan", () => {
   const { landedHtml, noTimes } = app();
-  const text = (t, at, flown) =>
-    sdcFlat(landedHtml(t, at, flown))
-      .replace(/<[^>]*>/g, "|")
-      .replace(/\|+( · )\|+/g, "$1")
-      .replace(/\|+/g, "|");
+  const text = (t, at, flown) => landedLines(landedHtml(t, at, flown));
   const t = Object.assign(noTimes(), { takeoff: 3600, landing: 6060 });
-  const flown = {
-    planned: { sec: 2400, fuel: 23.6 },
+  const levels = [
+    { altFt: 4500, kt: 115, kias: 106, gph: 8.4, flowGph: 8.4, minutes: 13 },
+    { altFt: 6500, kt: 117, kias: 104, gph: 8, flowGph: 0, minutes: 25 },
+  ];
+  const flown = Object.assign({}, FLOWN, {
+    planned: { sec: 2100, fuel: 23.6, nm: 70 },
     fuelGal: 6.4,
-    touchdownFpm: 163,
-    levels: [
-      { altFt: 4500, kt: 115, kias: 106, gph: 8.4, flowGph: 8.4, minutes: 33 },
-      { altFt: 6500, kt: 117, kias: 104, gph: 8, flowGph: 0, minutes: 5 },
-    ],
+    nm: 73.4,
+    landings: [{ ago: 0, fpm: 163, kias: 58, cross: 6, head: -11 }],
+    levels,
+    parts: { wind: 330, way: 0, climb: 60, speed: -30, paused: 0 },
     route: {
       fuelUnit: "L",
       performance: {
@@ -1130,63 +1150,140 @@ test("landedHtml: where and when the aircraft landed, how long it flew, and the 
         entries: [{ levelFt: 0, kt: 110, burn: 30 }],
       },
     },
-    lbsPerGallon: 6,
-  };
+  });
   assert.equal(landedHtml(noTimes(), null, null), "");
   // Before the flight started anew is over.
   assert.equal(landedHtml(noTimes(), null, flown), "");
   // Nor before it is summed up: it may be a touch and go.
   assert.equal(landedHtml(t, { name: "AD02", full: "" }, null), "");
-  const bare = Object.assign({}, flown, {
-    planned: null,
-    fuelGal: null,
-    touchdownFpm: null,
-    levels: [],
-    route: null,
-  });
+  assert.deepEqual(text(t, { name: "AD02", full: "West <1>" }, FLOWN), [
+    "Landed at AD02 \u00b7 01:41Z \u00b7 West &lt;1&gt;",
+    "Flight time 0:41",
+  ]);
   // The block times below, each once.
-  const TIMES = "Takeoff|01:00Z|Landing|01:41Z|";
-  assert.equal(
-    text(t, { name: "AD02", full: "West <1>" }, bare),
-    "|Landed at AD02|01:41Z · West &lt;1&gt;|Flight time|0:41|" + TIMES,
+  assert.match(
+    landedHtml(t, null, FLOWN),
+    /<div class="sdc-rule"><\/div><div class="sdc-lines">/,
   );
-  assert.equal(
-    text(t, null, Object.assign({}, bare, { touchdownFpm: 1238 })),
-    "|Landed|01:41Z|Flight time|0:41|Touchdown|1,240 ft/min|" + TIMES,
+  const times = (o) =>
+    landedHtml(Object.assign({}, t, o), null, FLOWN)
+      .split('<div class="sdc-rule">')[1]
+      .match(/sdc-label">[^<]*/g)
+      .map((m) => m.slice(11));
+  assert.deepEqual(times({}), ["Takeoff", "Landing"]);
+
+  // Beside the plan, each difference that of the values as shown; the
+  // cruise held longest.
+  assert.deepEqual(text(t, { name: "AD02", full: "ad02" }, flown), [
+    "Landed at AD02 \u00b7 01:41Z",
+    "| Flown | Planned | Difference",
+    "Flight time | 0:41 | 0:35 | +6 min",
+    "headwind +5 min \u00b7 climb +1 min",
+    "Fuel used L | 24.2 | 23.6 | +0.6",
+    "6.4 gal, planned 6.2",
+    "Distance NM | 73 | 70 | +3",
+    "Cruise kt TAS | 117 | 110 | +7",
+    "Fuel burn L/h | 30.3 | 30.0 | +0.3",
+    "at 6,500 ft, over 25 min \u00b7 8.0 gal/h, planned 7.9",
+    "To plan with it, type 117 kt TAS and 30.3 L/h at 6,500 ft into SkyDemon's cruise profile &lt;b&gt;",
+    "Touchdown 160 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
+  ]);
+  // Without the plan's times, fuel or cruise: a dash, no difference.
+  assert.deepEqual(
+    text(
+      t,
+      null,
+      Object.assign({}, flown, {
+        planned: { sec: null, fuel: null, nm: 70 },
+        route: { fuelUnit: "L", performance: null },
+        landings: FLOWN.landings,
+      }),
+    ).slice(2),
+    [
+      "Flight time | 0:41 | \u2013 |",
+      "Fuel used L | 24.2 | \u2013 |",
+      "6.4 gal",
+      "Distance NM | 73 | 70 | +3",
+      "Cruise kt TAS | 117 | \u2013 |",
+      "Fuel burn L/h | 30.3 | \u2013 |",
+      "at 6,500 ft, over 25 min \u00b7 8.0 gal/h",
+    ],
   );
-  const own = "SkyDemon's &lt;b&gt;: 110 kt TAS, 30.0 L/h (7.9 gal/h)|";
-  assert.equal(
-    text(t, { name: "AD02", full: "ad02" }, flown).replace(/&#39;/g, "'"),
-    "|Landed at AD02|01:41Z|Flight time|0:41|planned 0:40|" +
-      "Fuel used|24.2 L|planned 23.6 L|Touchdown|160 ft/min|" +
-      TIMES +
-      "Cruise measured|At 4,500 ft, over 33 min|115 kt TAS, 31.8 L/h (8.4 gal/h)|" +
-      own +
-      "At 6,500 ft, over 5 min|117 kt TAS, 30.3 L/h (8.0 gal/h)|" +
-      own +
-      "For the weight, power and temperature flown. To plan with it, type it" +
-      " into the cruise profile of your SkyDemon aircraft.|",
+  // What isn't known has no row.
+  assert.deepEqual(
+    text(
+      t,
+      null,
+      Object.assign({}, flown, {
+        fuelGal: null,
+        nm: null,
+        levels: [],
+        parts: null,
+        landings: FLOWN.landings,
+      }),
+    ).slice(2),
+    ["Flight time | 0:41 | 0:35 | +6 min"],
   );
+
+  // By no route: figures, each level cruised at, without what to type into
+  // SkyDemon.
+  const alone = Object.assign({}, flown, { planned: null, route: null });
+  assert.deepEqual(text(t, null, alone).slice(1), [
+    "Flight time 0:41",
+    "Fuel used 24.2 L \u00b7 6.4 gal",
+    "Distance 73 NM",
+    "Touchdown 160 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
+    "At 4,500 ft, over 13 min 115 kt TAS, 31.8 L/h \u00b7 8.4 gal/h",
+    "At 6,500 ft, over 25 min 117 kt TAS, 30.3 L/h \u00b7 8.0 gal/h",
+  ]);
+
   // From the blocks to the blocks, once on them again.
   t.offBlocks = 3300;
-  assert.doesNotMatch(text(t, null, bare), /Block time/);
+  assert.doesNotMatch(landedHtml(t, null, FLOWN), /Block time/);
   t.onBlocks = 6360;
+  assert.deepEqual(text(t, null, FLOWN), [
+    "Landed \u00b7 01:41Z",
+    "Flight time 0:41",
+    "Block time 0:51",
+  ]);
+  assert.deepEqual(times({}), [
+    "Off blocks",
+    "Takeoff",
+    "Landing",
+    "On blocks",
+  ]);
+  assert.ok(text(t, null, flown).includes("Block time 0:51"));
+  // Started in the air: no flight time.
+  t.offBlocks = t.onBlocks = t.takeoff = null;
+  assert.deepEqual(text(t, null, Object.assign({}, FLOWN, { fuelGal: 6.4 })), [
+    "Landed \u00b7 01:41Z",
+    "Fuel used 24.2 L \u00b7 6.4 gal",
+  ]);
+});
+
+test("splitHtml: why it took longer in whole minutes that add up to the difference, the largest first", () => {
+  const { splitHtml } = app();
+  const text = (wind, way, climb, speed, by) =>
+    splitHtml({ wind, way, climb, speed, paused: 0 }, by).replace(
+      /<[^>]*>/g,
+      "",
+    );
+  assert.equal(text(150, 20, 10, 0, 1), "");
+  assert.equal(text(0, 0, 0, 0, 0), "");
+  assert.equal(splitHtml(null, 9), "");
+  assert.equal(text(100, 20, 10, 0, 2), "headwind +2 min");
+  // What rounding leaves goes to those nearest the next minute.
   assert.equal(
-    text(t, null, bare),
-    "|Landed|01:41Z|Flight time|0:41|Block time|0:51|" +
-      "Off blocks|00:55Z|Takeoff|01:00Z|Landing|01:41Z|On blocks|01:46Z|",
+    text(100, 95, 85, 80, 6),
+    "headwind +2 min \u00b7 longer way +2 min \u00b7 climb +1 min \u00b7 slower +1 min",
   );
-  assert.match(
-    landedHtml(t, null, bare),
-    /<div class="sdc-rule"><\/div><div class="sdc-figures sdc-times">/,
-  );
-  t.offBlocks = t.onBlocks = null;
-  // Elsewhere, or without a route.
-  t.takeoff = null;
-  assert.equal(text(t, null, bare), "|Landed|01:41Z|Landing|01:41Z|");
   assert.equal(
-    text(t, null, Object.assign({}, bare, { fuelGal: 6.4 })),
-    "|Landed|01:41Z|Fuel used|24.2 L|6.4 gal|Landing|01:41Z|",
+    text(-100, -80, 0, 30, -3),
+    "tailwind \u22122 min \u00b7 shorter way \u22121 min",
+  );
+  assert.equal(
+    text(-300, 60, -60, -90, -7),
+    "tailwind \u22125 min \u00b7 faster \u22122 min \u00b7 longer way +1 min \u00b7 climb \u22121 min",
   );
 });
 
@@ -2062,29 +2159,6 @@ test("view: what the aircraft weighs now below what loading said, in red above i
   assert.equal(mass.style.display, "none");
 });
 
-/** A PageState, of the page's defaults but what changes says. */
-function pageState(changes) {
-  return Object.assign(
-    {
-      phase: "plan",
-      send: false,
-      setUp: false,
-      load: null,
-      later: "",
-      asked: false,
-      asks: "",
-      loading: false,
-      of: "",
-      told: false,
-      missed: false,
-      flown: false,
-      left: 0,
-      flight: 0,
-    },
-    changes,
-  );
-}
-
 test("view: the page of the flight's phase, unless the pilot picked one in it, changed only once a tap is done", () => {
   const { sender, view, r, timers, cleared } = viewed();
   const pages = ["plan", "cockpit", "flight"];
@@ -2302,19 +2376,12 @@ test("view: a tap opens the points passed in the pilot log and folds them again,
   sender.times.set(Object.assign(scope.noTimes(), { landing: 5400 }));
   sender.live.set(Object.assign({}, live, { passed: [3600, 4500, 5400] }));
   assert.equal(points(), "2");
-  sender.flown.set({
-    planned: null,
-    fuelGal: null,
-    touchdownFpm: null,
-    levels: [],
-    route: null,
-    lbsPerGallon: 6,
-  });
+  sender.flown.set(FLOWN);
   sender.live.set(Object.assign({}, live, { passed: [3600, 4500, 5400] }));
   assert.ok(!said());
   assert.equal(points(), "0,1,2");
   // Its card has the block times then, not the page's end.
-  assert.match(r.landedCard.instance.innerHTML, /sdc-times/);
+  assert.match(r.landed.instance.innerHTML, /sdc-times/);
   assert.equal(r.times.instance.style.display, "none");
   sender.flown.set(null);
   assert.equal(r.times.instance.style.display, "");
@@ -2570,6 +2637,7 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
           steps: null,
           setup: { summary: "", warn: false, waiting: true, arrival: false },
           of: "route",
+          next: false,
         },
         o,
       ),
@@ -2629,6 +2697,10 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
   assert.equal(of(all), "busy|Not sent: a new route|");
   all.page.send = false;
   assert.equal(of(all), "busy|Set up now: waits|");
+  // The next route's card says so, and what then happens.
+  all.next = true;
+  assert.equal(of(all), "busy|Not sent: a new route|Step 2 of 5");
+  all.next = false;
   all.page.setUp = false;
   assert.equal(of(all), "busy|Not sent: a new route|Step 2 of 5");
   all.status = "";
@@ -2697,6 +2769,11 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
     });
   const brake = "Fuel and payload not loaded: the parking brake is off";
   assert.equal(loads(brake, true), "warn|" + brake + "|");
+  // What the aircraft holds of one taken in part is beside Load.
+  assert.equal(
+    loads("Fuel and payload only partly loaded: fuel 10.0 L", true),
+    "warn|Fuel and payload only partly loaded|",
+  );
   for (const load of [
     // Once the aircraft has flown.
     brake,
@@ -3094,6 +3171,47 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
   assert.equal(text("needStatus"), "Loaded at 01:00Z: &lt;x&gt;");
   assert.ok(shown("needCard") && !shown("needButtons"));
 
+  // Of what the aircraft didn't take, that alone, where it tells it, also
+  // not again among what the set-up did.
+  const partly = "Fuel and payload only partly loaded: ";
+  const holds = "the aircraft holds 10.0 L";
+  const lines = () =>
+    ["loadedLine", "needLine", "setupBad"].map((name) =>
+      shown(name) ? text(name).replace(/<[^>]*>/g, "") : "",
+    );
+  sender.setupStatus.set("Cockpit set 01:00Z; not taken: LOAD");
+  sender.setupLines.set([partly + holds]);
+  for (const [did, said] of [
+    ["", [partly + holds, partly + holds, ""]],
+    ["Loaded at 01:00Z: " + holds, ["", "", ""]],
+    [
+      "Fuel and payload only partly loaded again at 01:00Z, changed in SkyDemon: " +
+        holds,
+      ["", "", ""],
+    ],
+    // A load that read nothing back.
+    ["Not loaded (MSFS didn't answer)", [partly + holds, partly + holds, ""]],
+  ]) {
+    sender.loadStatus.set(did);
+    sender.page.set(pageState({ load: partly + holds, missed: true }));
+    assert.deepEqual(lines(), said, did);
+  }
+  // In flight, without that card: by the set-up.
+  sender.loadStatus.set("");
+  sender.page.set(pageState());
+  assert.deepEqual(lines(), ["", "", partly + holds]);
+  // Loaded in part again since, another: that alone.
+  const { loadsSince } = sender;
+  const now = "the aircraft holds 12.0 L";
+  sender.loadsSince = () => partly + now;
+  sender.loadStatus.set("Loaded at 01:10Z: " + now);
+  sender.page.set(pageState({ load: "", missed: false }));
+  assert.deepEqual(lines().slice(2), [""]);
+  sender.loadsSince = loadsSince;
+  sender.page.set(pageState());
+  sender.setupStatus.set("");
+  sender.setupLines.set([]);
+
   // Loaded with the set-up.
   sender.loadStatus.set("");
   sender.setupStatus.set("Cockpit set 01:00Z: fuel and payload");
@@ -3168,6 +3286,8 @@ test("view: once landed, where and how long, in place of the next point", () => 
   const text = (name) =>
     r[name].instance.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
   sender.details.set(routeDetails(scope, ROUTE));
+  // The one flown.
+  sender.measured.details = sender.details.get();
   const live = {
     routeId: ROUTE.id,
     legIndex: 2,
@@ -3189,32 +3309,24 @@ test("view: once landed, where and how long, in place of the next point", () => 
   times({ landing: 3600 });
   sender.live.set(Object.assign({}, live));
   assert.ok(shown("nextCard") && !shown("landedCard"));
-  const flown = {
-    planned: null,
-    fuelGal: null,
-    touchdownFpm: null,
-    levels: [],
-    route: null,
-    lbsPerGallon: 6,
-  };
-  sender.flown.set(flown);
+  sender.flown.set(FLOWN);
   assert.ok(!shown("nextCard") && shown("landedCard"));
   assert.match(
-    text("landedCard"),
+    text("landed"),
     /^\|Landed at AD02\|01:00Z\|Flight time\|0:10\|/,
   );
   // Where it landed stays as it taxies, or is looked at elsewhere.
   values["PLANE LATITUDE"] = end.lat + 1;
   times({ landing: 3600, onBlocks: 3700 });
-  assert.match(text("landedCard"), /Landed at AD02/);
+  assert.match(text("landed"), /Landed at AD02/);
   // Off again, and landed away from the destination.
   times({});
   sender.flown.set(null);
   sender.live.set(Object.assign({}, live));
   assert.ok(shown("nextCard") && !shown("landedCard"));
   times({ landing: 4000 });
-  sender.flown.set(flown);
-  assert.match(text("landedCard"), /^\|Landed\|01:06Z\|/);
+  sender.flown.set(FLOWN);
+  assert.match(text("landed"), /^\|Landed\|01:06Z\|/);
   // On a far runway of the destination, within 5 NM as its ATA in the
   // pilot log, and just beyond.
   for (const [nm, at] of [
@@ -3224,8 +3336,60 @@ test("view: once landed, where and how long, in place of the next point", () => 
     times({});
     values["PLANE LATITUDE"] = end.lat + nm / 60;
     times({ landing: 4000 });
-    assert.ok(text("landedCard").startsWith("|" + at + "|"), nm + " NM");
+    assert.ok(text("landed").startsWith("|" + at + "|"), nm + " NM");
   }
+});
+
+test("view: the points of the route flown unfold below the flight summed up, with a tap, closed at first and for a flight without them", () => {
+  const { sender, r, scope } = viewed();
+  const fold = r.pointsFold.instance;
+  const more = r.pointsMore.instance;
+  const shown = (el) => el.style.display !== "none";
+  sender.times.set(
+    Object.assign(scope.noTimes(), { takeoff: 3600, landing: 6060 }),
+  );
+  sender.flown.set(FLOWN);
+  assert.ok(shown(r.landedCard.instance) && !shown(fold) && !shown(more));
+  const point = (o) =>
+    Object.assign(
+      { name: "P", full: "", sec: 0, gal: 20, plan: 0, left: 70, parts: null },
+      o,
+    );
+  const by = Object.assign({}, FLOWN, {
+    planned: { sec: 2100, fuel: 23.6, nm: 70 },
+    points: [
+      point({ name: "EDAA" }),
+      point({ name: "<MID>", full: "Middle", sec: null, plan: 900, gal: null }),
+      point({
+        name: "SGB",
+        sec: 1800,
+        plan: 1560,
+        gal: 16,
+        left: null,
+        parts: { wind: 200, way: 40, climb: 0, speed: 0, paused: 0 },
+      }),
+      point({ name: "EDBB", sec: 2460, plan: 2100, gal: 13.6, left: 46.4 }),
+    ],
+    route: { name: "EDAA-EDBB", fuelUnit: "L" },
+  });
+  sender.flown.set(by);
+  assert.ok(shown(fold) && !shown(more));
+  const line = r.pointsLine.instance;
+  assert.match(line.innerHTML, /Point by point/);
+  assert.match(line.innerHTML, /largest \+4\u00a0min, to SGB/);
+  fold.listeners.click({});
+  assert.ok(shown(more));
+  // Not passed: a dash and no difference; its stretch with the next one's.
+  assert.deepEqual(landedLines(more.innerHTML), [
+    "EDAA-EDBB | Over / Plan | Diff. / min | Fuel left (L) / Plan",
+    "EDAA | 01:00Z / takeoff |  | 75.7 / 70.0",
+    "&lt;MID&gt; / Middle | \u2013 / 01:15Z |  | \u2013 / 70.0",
+    "SGB | 01:30Z / 01:26Z | +4 | 60.6",
+    "headwind +3\u00a0min \u00b7 longer way +1\u00a0min",
+    "EDBB | 01:41Z / 01:35Z | +6 | 51.5 / 46.4",
+  ]);
+  sender.flown.set(null);
+  assert.ok(!shown(fold) && !shown(more));
 });
 
 test("pluginSetupWarn: a route plugin's set-up not all taken, by its line or, cut short, by its lines", () => {

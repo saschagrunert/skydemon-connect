@@ -69,6 +69,7 @@ func TestRouteState(t *testing.T) {
 			"not loaded, LOAD or KEEP not asked: " + name + " not offered (G3000 error)",
 		},
 		{"kept", "", ", not loaded", "not loaded, answered with KEEP or the question closed"},
+		{"closed", "", ", not loaded", "not loaded, the question closed"},
 		{"old", "", ", not loaded", "not loaded, saved before the flight"},
 		{"none", "", "", "no route for this flight"},
 		{
@@ -100,7 +101,7 @@ func TestRouteState(t *testing.T) {
 		}
 	}
 
-	if got := len(routeserver.RouteStates()); got != 10 {
+	if got := len(routeserver.RouteStates()); got != 11 {
 		t.Errorf("%d states, not each tested", got)
 	}
 

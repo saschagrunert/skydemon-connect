@@ -14,7 +14,7 @@
 
   // What the route plugin did with a route it won't load by itself where
   // the aircraft is, see pluginRouteText.
-  const LEFT_STATES = ["kept", "old", "none", "emptied"];
+  const LEFT_STATES = ["kept", "closed", "old", "none", "emptied"];
 
   /**
    * What the page says of what the route plugin of avionics did with
@@ -54,6 +54,7 @@
       case "unasked":
         return (text || name + " not offered") + ", trying again";
       case "kept":
+      case "closed":
         return (
           name +
           " not loaded: you chose KEEP or closed the question. To load it, tap Load in the " +

@@ -21,6 +21,7 @@
     "arrivalAlone",
     "landedAt",
     "loadsSince",
+    "nextRoute",
     "routeFlown",
     "sendText",
     "setUpBefore",

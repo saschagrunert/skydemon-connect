@@ -90,7 +90,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             assert.equal(page.said("log"), flown);
           }
           // The next flight's block times, at the page's end again.
-          assert.equal(page.said("landedCard"), "");
+          assert.equal(page.said("landed"), "");
           assert.match(
             page.said("times"),
             /^Engine start \| \d\d:\d\dZ \| Off blocks \| \d\d:\d\dZ$/,
@@ -272,7 +272,7 @@ test("landed on a runway 2.6 NM from the destination's point: the page names it,
     await pilot.flyTo(along(EDBB, 90, 2.6));
     await pilot.land();
     await pilot.taxi(20);
-    assert.match(page.said("landedCard"), /^Landed at EDBB \| \d\d:\d\dZ/);
+    assert.match(page.said("landed"), /^Landed at EDBB \| \d\d:\d\dZ/);
     assert.match(rows(page).EDBB, TIME);
   }));
 
@@ -295,8 +295,8 @@ test("landed at the destination, another route's from there saved in the air who
     await pilot.shutDown();
     // With this flight's block times, not told twice.
     assert.match(
-      page.said("landedCard"),
-      /^Landed at EDBB \| \d\d:\d\dZ .*\| Block time \| 0:\d\d \| .*\| Engine start \| .*\| Engine stop \| \d\d:\d\dZ$/,
+      page.said("landed"),
+      /^Landed at EDBB \| \d\d:\d\dZ .*\| Block time \| 0:\d\d \| Engine start \| .*\| Engine stop \| \d\d:\d\dZ$/,
     );
     assert.equal(page.said("times"), "");
   }).finally(() => AIRPORTS.pop());

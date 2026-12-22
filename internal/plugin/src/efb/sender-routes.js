@@ -596,6 +596,11 @@
             this.nameOf(route),
           );
         this.sent.set(!!route && this.counts(route) && told.state === "loaded");
+        // As after a send of the app's own: the route flown to the next
+        // landing.
+        if (route && told.state === "loaded") {
+          this.setup.flies(route);
+        }
         // What the pilot tapped, until the plugin took it, see PluginAsker.
         // Its question first then, as it waits for the pilot. Else no route for
         // this flight, see countRoute: said, as the MFD says it, see
