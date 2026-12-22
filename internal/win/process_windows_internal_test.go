@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 )
 
 // helperEnv makes the test binary, started by TestRestrictDLLSearch, run
@@ -70,6 +71,39 @@ func TestAnyProcess(t *testing.T) {
 	runs, err := anyProcess(func(_ uint32, name string) bool { return isMSFS(name) })
 	if err != nil || MSFSRunning() != runs {
 		t.Errorf("MSFS runs %v, MSFSRunning %v: %v", runs, MSFSRunning(), err)
+	}
+}
+
+// MSFS 2024's start is its process's, a moment of today for this one, 0
+// where another has the name, by its path, and where none runs, e.g. on
+// GitHub's runner.
+func TestMSFSStarted(t *testing.T) {
+	t.Parallel()
+
+	self, err := SelfStarted()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ago := time.Since(time.Unix(0, self)); ago < 0 || ago > time.Hour {
+		t.Errorf("this process started %v ago", ago)
+	}
+
+	pid := uint32(os.Getpid())
+
+	got, err := msfs2024Started(pid, "FlightSimulator2024.exe")
+	if err != nil || got != self {
+		t.Errorf("as MSFS 2024: %d, %v, want %d", got, err, self)
+	}
+
+	got, err = msfs2024Started(pid, "FlightSimulator.exe")
+	if err != nil || got != 0 {
+		t.Errorf("as MSFS 2020: %d, %v", got, err)
+	}
+
+	got, err = MSFSStarted()
+	if err != nil || got != 0 && !MSFSRunning() {
+		t.Errorf("MSFS started at %d, runs %v: %v", got, MSFSRunning(), err)
 	}
 }
 

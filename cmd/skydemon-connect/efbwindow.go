@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
@@ -30,7 +31,7 @@ const windowProfile = "EFB window"
 
 // pageWindow is the window of the EFB app's page in the PC's browser, its
 // page served from the app's start on, see serve, and opened from the
-// tray, see open.
+// tray, see open, or as MSFS starts, see follow.
 type pageWindow struct {
 	*efbwindow.Window
 
@@ -38,7 +39,14 @@ type pageWindow struct {
 	// listen listens on an address, and browser opens the page: the
 	// system's, or a test's.
 	listen  func(ctx context.Context, addr string) (net.Listener, error)
-	browser func() error
+	browser func(page string) error
+	// withMSFS is the setting to open it as MSFS starts, msfs tells when
+	// that did, see msfsStarted, or a test's, and warn why it doesn't
+	// open then. dir holds openedFile, "" for none.
+	withMSFS atomic.Bool
+	msfs     func() (int64, error)
+	warn     func(text string)
+	dir      string
 
 	mu sync.Mutex
 	// problem is why the page isn't served, "" while it is.
@@ -65,7 +73,8 @@ func newPageWindow(l *log.Logger) *pageWindow {
 	return &pageWindow{
 		Window: efbwindow.New(efbwindow.Config{Log: l, Plugin: plugin.ID(), Files: files}),
 		log:    l, listen: routeserver.Listen, problem: windowNotYetText,
-		browser: func() error { return openWindow(efbwindow.URL, windowProfileDir()) },
+		browser: func(page string) error { return openWindow(page, windowProfileDir()) },
+		msfs:    msfsStarted, warn: func(string) {}, dir: appDir(),
 	}
 }
 
@@ -160,6 +169,11 @@ func (p *pageWindow) open(report func(text string, isErr bool)) {
 		return
 	}
 
+	p.openAt(efbwindow.URL, report)
+}
+
+// openAt is open of the page at that address.
+func (p *pageWindow) openAt(page string, report func(text string, isErr bool)) {
 	p.mu.Lock()
 	problem := p.problem
 	p.mu.Unlock()
@@ -171,7 +185,7 @@ func (p *pageWindow) open(report func(text string, isErr bool)) {
 	}
 
 	go func() {
-		err := p.browser()
+		err := p.browser(page)
 		if err != nil {
 			p.log.Printf("window: open the EFB app's page: %v", err)
 			report(windowNoBrowser, true)
@@ -179,13 +193,14 @@ func (p *pageWindow) open(report func(text string, isErr bool)) {
 	}()
 }
 
-// browserArgs are the arguments that have the browser exe show url in a
-// window of its own, nil for one it isn't known of, which gets url as any
-// link. Chromium's take one without tabs and address bar, with a profile
-// in the folder profile, so that it is no window of the pilot's own
-// browser, whose extensions and place it would take; none without the
-// folder.
-func browserArgs(exe, url, profile string) []string {
+// browserArgs are the arguments that have the browser exe show page in a
+// window of its own, nil for one it isn't known of, which gets
+// efbwindow.URL as any link, as Firefox, the pilot's own, does: only a
+// window alone may close itself, see efbwindow.MSFSURL. Chromium's take
+// one without tabs and address bar, with a profile in the folder profile,
+// so that it is no window of the pilot's own browser, whose extensions and
+// place it would take; none without the folder.
+func browserArgs(exe, page, profile string) []string {
 	name := strings.ToLower(exe[strings.LastIndexAny(exe, `\/`)+1:])
 
 	switch strings.TrimSuffix(name, ".exe") {
@@ -195,11 +210,11 @@ func browserArgs(exe, url, profile string) []string {
 		}
 
 		return []string{
-			"--app=" + url, "--user-data-dir=" + profile, "--no-first-run",
+			"--app=" + page, "--user-data-dir=" + profile, "--no-first-run",
 			"--no-default-browser-check",
 		}
 	case "firefox":
-		return []string{"-new-window", url}
+		return []string{"-new-window", efbwindow.URL}
 	}
 
 	return nil

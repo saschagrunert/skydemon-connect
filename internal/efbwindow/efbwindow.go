@@ -1,5 +1,5 @@
 // Package efbwindow serves the EFB app's page to a window of the PC's
-// browser, for looking, on a port of its own, see URL.
+// browser, on a port of its own, see URL.
 //
 // The browser draws the page by the EFB app's own script, as it is in the
 // plugin's package, of what the EFB app in the sim hands over: the values
@@ -8,6 +8,10 @@
 // the route server tells the EFB app with each of its answers, see
 // routeserver.Window. Each hand-over is proven with the token the plugin
 // was installed with, see Proof, which the page in the browser never gets.
+//
+// A tap in the browser that acts on the sim or the PC goes the other way,
+// see Tap: by its name to the EFB app, in the answer to its next
+// hand-over, which does what the same tap on its own page does.
 package efbwindow
 
 import (
@@ -87,6 +91,10 @@ type Window struct {
 	started time.Time
 	asks    int
 	second  time.Time
+	// taps are those of the last tapSeen, in their order.
+	taps []*waitingTap
+	// openings are the windows opened by themselves, and the pilot's.
+	openings openings
 
 	// refused limits how often a hand-over refused is logged.
 	refused pace.Log

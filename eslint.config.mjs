@@ -261,6 +261,7 @@ export default [
         "AbortSignal",
         "CSSStyleSheet",
         "console",
+        "crypto",
         "document",
         "fetch",
         "localStorage",

@@ -69,6 +69,11 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   SkyDemonConnect first started, restart it once. On the EFB it is the
   app **SkyDemonConnect**, in every aircraft; with SkyDemon routes off it
   isn't installed. See [The EFB app](efb.md#the-efb-app).
+- **The EFB page doesn't open as MSFS starts:** with **Open the EFB page
+  when MSFS starts** ticked in **Settings…**, it comes only as MSFS
+  starts: not again once you closed it, nor where SkyDemonConnect started
+  minutes after MSFS. Click **Open the EFB page in a window** in the tray
+  menu. If it never comes, the log's `window:` lines say why.
 - **The wrong route of a plan with several landings:** the tray menu
   says which is handed out; pick another one there, under **Route for the
   avionics**, or on the EFB app's page **Plan**, with **Use this route**,
@@ -601,8 +606,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Tap **Import latest SimBrief plan** to be asked again.
   [Why](rules.md#simbriefs-import)
 
-- `VATSIM: opened in the PC's browser at 14:05Z; log in there, check the plan and file it`,
-  `SimBrief, route 2: opened in the PC's browser at 14:05Z; …`
+- `VATSIM: opened in your usual browser at 14:05Z; log in there, check the plan and file it`,
+  `SimBrief, route 2: opened in your usual browser at 14:05Z; …`
 
   Do so, see [Filing on VATSIM](flight-plans.md#filing-on-vatsim) and
   [Planning in SimBrief](simbrief.md#planning-in-simbrief).
@@ -628,12 +633,30 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 ### In the EFB page's window
 
 [In the PC's browser](efb.md#a-window-in-the-pcs-browser), above the page,
-which is grey while it is an old one:
+which is grey while it is an old one, or, of a click, below it, with the
+name of what you clicked:
 
-- `This window is for looking: taps are on the tablet in MSFS`,
-  `Waiting for the EFB app in MSFS…`
+- `Waiting for the EFB app in MSFS…`, `On its way to MSFS…`
 
   Nothing to do.
+
+- `Not done: Keep mine. The EFB app in MSFS didn't take your tap, e.g. as the sim is paused, loading or closed. Tap again.`
+
+  Do so once the sim runs. What you clicked won't be done by itself later.
+  [Why](rules.md#the-efb-apps-page)
+
+- `Not done: Set up the cockpit now. The page changed as you tapped. Look at it again, then tap.`
+
+  Another route came or something else on the page is another now: nothing
+  was done. Click again if you still want it.
+
+- `Not done: File on VATSIM. The page is an old one, as its top says. Tap again once it is back.`
+
+  Do as the line above the page says.
+
+- `Nobody told whether it was done: Send to avionics. Check it before you tap again.`
+
+  Look at the page, or in the cockpit: it may have been done.
 
 - `Nothing from the EFB app in MSFS yet. With a flight loaded, the page comes by itself within half a minute. …`
 
@@ -649,6 +672,11 @@ which is grey while it is an old one:
 - `SkyDemonConnect isn't answering. Start it: the page then goes on by itself.`
 
   Do so, on this PC; if its tray icon is there, quit it first.
+
+- `SkyDemonConnect's page doesn't open from another page: type http://localhost:49081/ in the address bar`
+
+  Do so, or open it from the tray menu: a link on a website doesn't open
+  it, so that no website can place its buttons under your click.
 
 - `This page can't be shown. Load it again with F5.`
 
@@ -833,7 +861,8 @@ The EFB app shows most of them too.
 
   Click again; look behind MSFS for the browser first.
 
-- `Another program uses the port of the EFB page's window, localhost:49081, so it can't open. …`
+- `Another program uses the port of the EFB page's window, localhost:49081, so it can't open. …`,
+  also as MSFS starts, with **Open the EFB page when MSFS starts**
 
   Quit it: SkyDemonConnect takes the port within half a minute, then
   click **Open the EFB page in a window** again. Where Windows reserves

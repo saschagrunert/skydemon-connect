@@ -16,8 +16,9 @@ const WindowPath = "/efb-page"
 // open, asked with every answer to the EFB app, with the ID of its plugin,
 // see PluginParam, so it mustn't wait;
 // Handler answers the POSTs to WindowPath that the server lets through,
-// taking those proven with token, the one installed with the plugin. See
-// efbwindow.Window.
+// taking those proven with token, the one installed with the plugin, and
+// answering them with the taps in the window, if any: the server proves
+// the answers. See efbwindow.Window.
 type Window interface {
 	Challenge(plugin string) string
 	Handler(token string) http.Handler

@@ -101,6 +101,13 @@ func sumOf(body string) string {
 func hand(t *testing.T, w *efbwindow.Window, h *handed) int {
 	t.Helper()
 
+	return answered(t, w, h).Code
+}
+
+// answered is the answer to the hand-over h.
+func answered(t *testing.T, w *efbwindow.Window, h *handed) *httptest.ResponseRecorder {
+	t.Helper()
+
 	n, sum := strconv.Itoa(h.n), h.sum
 	if sum == "" {
 		sum = sumOf(h.body)
@@ -116,7 +123,7 @@ func hand(t *testing.T, w *efbwindow.Window, h *handed) int {
 	rec := httptest.NewRecorder()
 	w.Handler(token).ServeHTTP(rec, req)
 
-	return rec.Code
+	return rec
 }
 
 // A hand-over's proof is what the EFB app makes, see efb-window.test.js,
@@ -245,18 +252,27 @@ func TestRefused(t *testing.T) {
 	}
 }
 
-// The page may be opened from anywhere, as the pilot does by a bookmark, a
-// link or typing it.
+// The page opens as the pilot does it, by a bookmark, typing its address or
+// loading it again, and not as another site does, in a window of its own
+// that would place the buttons under their next click.
 func TestOpened(t *testing.T) {
 	t.Parallel()
 
-	for _, site := range []string{"none", "cross-site", "same-origin", ""} {
+	for site, want := range map[string]int{
+		"none": http.StatusOK, "same-origin": http.StatusOK, "": http.StatusOK,
+		"cross-site": http.StatusForbidden, "same-site": http.StatusForbidden,
+	} {
 		rec := request(t, newWindow(t), "/", func(r *http.Request) {
 			r.Header.Set("Sec-Fetch-Site", site)
 			r.Header.Set("Sec-Fetch-Dest", "document")
 		})
-		if rec.Code != http.StatusOK {
-			t.Errorf("%q: %d %s", site, rec.Code, rec.Body)
+		if rec.Code != want {
+			t.Errorf("%q: %d %s, want %d", site, rec.Code, rec.Body, want)
+		}
+
+		if says := strings.Contains(rec.Body.String(), "type http://localhost:49081/ in"); says !=
+			(want != http.StatusOK) {
+			t.Errorf("%q: says how to open it %v: %s", site, says, rec.Body)
 		}
 	}
 }
@@ -621,4 +637,112 @@ func TestServe(t *testing.T) {
 	if err == nil {
 		t.Error("a listener that failed isn't told")
 	}
+}
+
+// closes has the page ask, at URL, or at MSFSURL as with tells, and reports
+// whether it is told to close its window, which goes with no news.
+func closes(t *testing.T, w *efbwindow.Window, with bool) bool {
+	t.Helper()
+
+	target := "/state?after="
+
+	if with {
+		_, query, _ := strings.Cut(efbwindow.MSFSURL, "?")
+		target += "&" + query
+	}
+
+	h := request(t, w, target, nil).Header()
+	told := h.Get("Skydemonconnect-Close") != ""
+
+	if news := h.Get("Skydemonconnect-News"); told && news != "none" {
+		t.Errorf("told to close: news %q", news)
+	}
+
+	return told
+}
+
+// Once MSFS closed, the window opened as it started is told to close, and
+// none is open then; the pilot's isn't, nor one opened as MSFS starts again.
+func TestMSFSClosed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		w := newWindow(t)
+		learned := func(told <-chan struct{}) bool {
+			select {
+			case <-told:
+				return true
+			default:
+				return false
+			}
+		}
+
+		if w.Opened() || !learned(w.MSFSClosed()) {
+			t.Error("none open: opened, or waited for")
+		}
+
+		w.MSFSStarted()
+
+		if closes(t, w, true) || !w.Opened() {
+			t.Error("closed while MSFS runs")
+		}
+
+		told := w.MSFSClosed()
+
+		// Twice, as where the browser leaves it open.
+		if learned(told) || !closes(t, w, true) || !closes(t, w, true) || !learned(told) {
+			t.Error("not told to close, or nobody learned of it")
+		}
+
+		if w.Opened() {
+			t.Error("the window told to close is open")
+		}
+
+		w.MSFSStarted()
+
+		if closes(t, w, true) {
+			t.Error("closed as MSFS runs again")
+		}
+
+		told = w.MSFSClosed()
+
+		if closes(t, w, false) || learned(told) || !w.Opened() {
+			t.Error("the pilot's window closed")
+		}
+	})
+}
+
+// A window is open while its page asks as often as it did: one shown twice
+// a second, one the browser hides once a minute.
+func TestOpenedWhileAsked(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		w := newWindow(t)
+
+		for _, tc := range []struct {
+			name string
+			// every is how often it asks, twice, open how long after it
+			// still is open, and gone when no more.
+			every, open, gone time.Duration
+		}{
+			{"shown", 500 * time.Millisecond, 5 * time.Second, 6 * time.Second},
+			{"hidden", time.Minute, 64 * time.Second, 66 * time.Second},
+		} {
+			closes(t, w, false)
+			time.Sleep(tc.every)
+			closes(t, w, false)
+			time.Sleep(tc.open)
+
+			if !w.Opened() {
+				t.Errorf("%s: isn't open after %v", tc.name, tc.open)
+			}
+
+			time.Sleep(tc.gone - tc.open)
+
+			if w.Opened() {
+				t.Errorf("%s: open after %v", tc.name, tc.gone)
+			}
+		}
+	})
 }

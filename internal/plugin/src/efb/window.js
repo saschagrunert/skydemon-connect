@@ -1,7 +1,8 @@
-  // The page in a window of the PC's browser, which SkyDemonConnect serves,
-  // for looking: while one is open, the app hands over what its page shows
-  // as data, see WindowFeed, and the window draws the page of it by this
-  // same script, see SkyDemonConnect.inWindow.
+  // The page in a window of the PC's browser, which SkyDemonConnect serves:
+  // while one is open, the app hands over what its page shows as data, see
+  // WindowFeed, and the window draws the page of it by this same script,
+  // see SkyDemonConnect.inWindow. A tap there that acts comes back by its
+  // name, see WINDOW_TAPS, and this app does it.
 
   // What the page reads of a Sender besides its Subjects, each of which
   // goes to a window as it is: its fields, and what its functions without
@@ -23,31 +24,132 @@
     "setUpSaid",
     "setupOf",
   ];
-  // The cockpit set-up's switches, and what they and each other tap of the
-  // page's that acts on the sim or the PC does: see WindowSender.act.
+  // The cockpit set-up's switches.
   const WINDOW_SWITCHES = ["loadsSwitch", "setupSwitch"];
-  const WINDOW_ACTS = [
-    "answerSimBrief",
-    "createAircraft",
-    "fileOnVatsim",
-    "importSimBrief",
-    "loadNewest",
-    "pickFileRoute",
-    "planInSimBrief",
-    "sendNewest",
-    "setUpNow",
-    "toggleLoads",
-    "toggleSetup",
-    "useFileRoute",
-  ];
+
+  // After an answer, the page isn't handed over again for WINDOW_REST_MS, a
+  // little more than SkyDemonConnect asks for, see efbwindow's handEvery.
+  // It is right after that, not only each second, for WINDOW_QUICK_MS after
+  // a tap in the window, so that what the tap does shows there soon.
+  const WINDOW_REST_MS = 300;
+  const WINDOW_QUICK_MS = 5000;
+  // A tap that came this long after its hand-over began does nothing: the
+  // sim stood still meanwhile. How many of the last the window is told of.
+  const WINDOW_TAP_MS = 5000;
+  const WINDOW_TOLD = 8;
+
+  /**
+   * A tap on the page that acts on the sim or the PC: tap does it, as the
+   * page's own does, on of where there are several, see
+   * SkyDemonConnectView.onAfterRender; seen is what its button shows it
+   * does, or does it with, besides the route, see WindowFeed.base; offers,
+   * where given, tells whether the page has it for of.
+   * @typedef {{
+   *   tap: (s: Sender, of: string) => unknown,
+   *   seen: (s: Sender) => unknown,
+   *   offers?: (s: Sender, of: string) => boolean,
+   * }} WindowTap
+   */
+
+  // All the taps a window may send, the same as efbwindow's tapNames. One
+  // whose seen is another by now than the window showed does nothing.
+  /** @type {Map<string, WindowTap>} */
+  const WINDOW_TAPS = new Map([
+    [
+      "answerSimBrief",
+      {
+        tap: (s, of) => s.answerSimBrief(of === "true"),
+        seen: (s) => s.importQuestion.get(),
+        offers: (s, of) =>
+          s.importQuestion.get() !== "" && (of === "true" || of === "false"),
+      },
+    ],
+    ["createAircraft", { tap: (s) => s.createAircraft(), seen: () => "" }],
+    ["fileOnVatsim", { tap: (s) => s.fileOnVatsim(), seen: seenPicked }],
+    [
+      "importSimBrief",
+      // It ends the question asked, see SimBriefImporter.ask.
+      {
+        tap: (s) => s.importSimBrief(),
+        seen: (s) => s.importQuestion.get(),
+      },
+    ],
+    [
+      "loadNewest",
+      {
+        tap: (s) => s.loadNewest(),
+        seen: (s) => [s.canLoad.get(), s.page.get().load !== null],
+      },
+    ],
+    [
+      "pickFileRoute",
+      {
+        tap: (s, of) => s.pickFileRoute(Number(of)),
+        seen: seenPicked,
+        offers: (s, of) =>
+          s.fileRoutes.get().some((r) => String(r.number) === of),
+      },
+    ],
+    ["planInSimBrief", { tap: (s) => s.planInSimBrief(), seen: seenPicked }],
+    [
+      "sendNewest",
+      {
+        tap: (s) => s.sendNewest(),
+        seen: (s) => [s.canSend.get(), s.sendText()],
+      },
+    ],
+    [
+      "setUpNow",
+      {
+        tap: (s) => s.setUpNow(),
+        seen: (s) => [s.canSetUp.get(), s.avionics, s.loadsSwitch.on.get()],
+      },
+    ],
+    [
+      "toggleLoads",
+      { tap: (s) => s.toggleLoads(), seen: (s) => s.loadsSwitch.on.get() },
+    ],
+    [
+      "toggleSetup",
+      { tap: (s) => s.toggleSetup(), seen: (s) => s.setupSwitch.on.get() },
+    ],
+    [
+      "tune",
+      {
+        tap: (s, of) => s.tuner.tune(of),
+        seen: () => "",
+        offers: (s, of) => {
+          const d = s.details.get();
+          const live = s.live.get();
+          return offersFrequency(
+            of,
+            d && s.shows(d.route) ? d : null,
+            live && live.fis,
+          );
+        },
+      },
+    ],
+    ["useFileRoute", { tap: (s) => s.useFileRoute(), seen: seenPicked }],
+  ]);
+
+  /**
+   * What the taps on the routes of a file see: the save they are of, and
+   * the one picked, which the forms open and Use this route takes.
+   * @param {Sender} s
+   */
+  function seenPicked(s) {
+    return [s.files.id, s.filePicked.get(), s.canFile.get(), s.canUse.get()];
+  }
 
   /**
    * What the page shows now, by s, the app's Sender, as data for a window:
    * the values of its Subjects, values, its fields and what its functions
    * say, see WINDOW_FIELDS and WINDOW_SAID, its switches, what counts of
-   * the routes the page asks for, by their IDs, and what the cockpit
-   * set-up will set, see Sender.setupComing. The newest route itself is
-   * its ID alone, as the page asks no more of it.
+   * the routes the page asks for, by their IDs, what the cockpit set-up
+   * will set, see Sender.setupComing, what each tap of WINDOW_TAPS is
+   * drawn for, see WindowFeed.seen, and how the last ones went, see
+   * WindowFeed.doTaps. The newest route itself is its ID alone, as the page
+   * asks no more of it.
    * @param {Sender} s
    */
   function windowState(s) {
@@ -94,7 +196,16 @@
     }
     const steps = s.steps.get();
     const coming = steps && !steps.loads ? s.setupComing(steps) : null;
-    return { values, fields, said, switches, routes, coming };
+    return {
+      values,
+      fields,
+      said,
+      switches,
+      routes,
+      coming,
+      seen: s.window.seen(),
+      tapped: s.window.tapped,
+    };
   }
 
   /** v as JSON, with the numbers it has none for, e.g. NaN, as { $n }. */
@@ -114,7 +225,9 @@
   /**
    * Hands what the page shows over to SkyDemonConnect, each second, while
    * a window of it is open there, which each answer for the route tells,
-   * see told: nothing without one.
+   * see told: nothing without one. The answer to each has the taps in the
+   * window meanwhile, see doTaps, so that SkyDemonConnect, not another
+   * program, sent them, see postProven.
    */
   class WindowFeed {
     /** @param {Sender} sender */
@@ -129,6 +242,16 @@
       this.sent = 0;
       this.posting = false;
       this.said = "";
+      // resting is set for WINDOW_REST_MS after each, and quickUntil is
+      // when one no longer follows right after that.
+      this.resting = false;
+      this.quickUntil = 0;
+      // routes counts the routes the page showed, by routeText, with their
+      // fuel and payload: see base. tapped is how the last taps went.
+      this.routeText = "";
+      this.routes = 0;
+      /** @type {{ id: string, done: boolean }[]} */
+      this.tapped = [];
     }
 
     /**
@@ -166,16 +289,108 @@
     }
 
     /**
-     * Hands the page over once, unless none is open or the one before is
-     * still on its way. One that isn't taken, e.g. as the window was
-     * closed, ends it until an answer tells of one again.
+     * What every tap is drawn for: this app, the flight, and the newest
+     * route and the one the page shows, by their IDs and a number, one
+     * more each time either changes, also only its fuel and payload.
+     */
+    base() {
+      const s = this.sender;
+      const d = s.details.get();
+      const of = [s.route, d && d.route];
+      const text = of.map((r) => (r ? resyncKey(r) : "")).join("\n");
+      if (text !== this.routeText) {
+        this.routeText = text;
+        this.routes++;
+      }
+      return [
+        this.id,
+        s.flight,
+        this.routes,
+        ...of.map((r) => (r ? r.id : "")),
+      ];
+    }
+
+    /**
+     * What each tap of WINDOW_TAPS is drawn for now, as a text by its
+     * name: the window sends it back with the tap, see doTaps.
+     */
+    seen() {
+      const base = this.base();
+      /** @type {Record<string, string>} */
+      const seen = {};
+      for (const [name, t] of WINDOW_TAPS) {
+        seen[name] = JSON.stringify([base, t.seen(this.sender)]);
+      }
+      return seen;
+    }
+
+    /**
+     * Does the taps of body, efbwindow's Taps as JSON, the answer to a
+     * hand-over that began at at, each as a tap on the app's own page
+     * does, and keeps how each went, for the window. SkyDemonConnect sends
+     * each once.
+     * @param {string} body
+     * @param {number} at
+     */
+    doTaps(body, at) {
+      for (const t of JSON.parse(body).taps) {
+        let done = false;
+        try {
+          done = Date.now() - at < WINDOW_TAP_MS && inFlight() && this.act(t);
+        } catch (e) {
+          console.error(
+            "[SkyDemonConnect] tapped in the browser: " + errorText(e),
+          );
+        }
+        console.log(
+          "[SkyDemonConnect] tapped in the browser: " +
+            t.do +
+            (done
+              ? ""
+              : ", not done: the page changed, or the sim stood still"),
+        );
+        this.tapped = this.tapped
+          .concat({ id: t.id, done })
+          .slice(-WINDOW_TOLD);
+      }
+      this.quickUntil = Date.now() + WINDOW_QUICK_MS;
+    }
+
+    /**
+     * Does the tap t, unless what the pilot saw as they tapped, seen, is
+     * another by now, or the page doesn't have it: whether it did.
+     * @param {{ do: string, of: string, seen: string }} t
+     */
+    act(t) {
+      const tap = WINDOW_TAPS.get(t.do);
+      if (
+        !tap ||
+        t.seen !== this.seen()[t.do] ||
+        (tap.offers && !tap.offers(this.sender, t.of))
+      ) {
+        return false;
+      }
+      tap.tap(this.sender, t.of);
+      return true;
+    }
+
+    /**
+     * Hands the page over once, unless none is open, the one before is
+     * still on its way or was just taken. One that isn't taken, e.g. as
+     * the window was closed, ends it until an answer tells of one again.
      */
     async tick() {
       // Without a token, nothing would be taken.
-      if (this.challenge === "" || this.posting || tokenless()) {
+      if (
+        this.challenge === "" ||
+        this.posting ||
+        this.resting ||
+        tokenless()
+      ) {
         return;
       }
       this.posting = true;
+      const at = Date.now();
       const challenge = this.challenge;
       let why = "";
       try {
@@ -185,11 +400,14 @@
         const answer = await postProven(url, "window", FETCH_MS, body);
         if (!answer.ok) {
           why = answer.said || "HTTP " + answer.status;
+        } else if (answer.body) {
+          this.doTaps(answer.body, at);
         }
       } catch (e) {
         why = errorText(e);
       }
       this.posting = false;
+      this.rest();
       if (why !== "" && challenge === this.challenge) {
         this.challenge = "";
       }
@@ -200,6 +418,17 @@
         }
       }
     }
+
+    /** Rests after a hand-over, then goes on at once after a tap. */
+    rest() {
+      this.resting = true;
+      setTimeout(() => {
+        this.resting = false;
+        if (Date.now() < this.quickUntil && inFlight()) {
+          this.tick();
+        }
+      }, WINDOW_REST_MS);
+    }
   }
 
   /** A Subject's stand-in in a window, whose page is shown whole anew. */
@@ -209,26 +438,34 @@
 
   /**
    * What the page of a window has in the place of the app's Sender: what
-   * windowState told of that, under the same names, none of which reads
-   * the sim or acts.
+   * windowState told of that, under the same names. None reads the sim, and
+   * those that act hand their tap to send, for the app in the sim.
    */
   class WindowSender {
     /** @param {string} state */
     constructor(state) {
       this.routes = {};
       this.coming = null;
-      this.looking = true;
+      // seen is what each tap is drawn for, and tapped how the last went,
+      // as the app has them, see WindowFeed.
+      /** @type {Record<string, string>} */
+      this.seen = {};
+      /** @type {{ id: string, done: boolean }[]} */
+      this.tapped = [];
       /**
-       * A tap on the page that acts on the sim or the PC, by what it does:
-       * nothing yet, as the window is for looking, and shows no button.
-       * @type {(what: string, ...args: unknown[]) => void}
+       * Sends a tap to the app in the sim: the page around this sets it.
+       * @type {(tap: { do: string, of: string, seen: string }) => void}
        */
-      this.act = () => {};
-      this.tuner = { tune: (of) => this.act("tune", of) };
-      for (const name of WINDOW_ACTS) {
-        /** @type {Record<string, any>} */ (this)[name] = (...args) =>
-          this.act(name, ...args);
+      this.send = () => {};
+      /** @type {(what: string) => (of?: unknown) => void} */
+      const act =
+        (what) =>
+        (of = "") =>
+          this.send({ do: what, of: String(of), seen: this.seen[what] });
+      for (const name of WINDOW_TAPS.keys()) {
+        /** @type {Record<string, any>} */ (this)[name] = act(name);
       }
+      this.tuner = { tune: act("tune") };
       this.show(state);
     }
 
@@ -256,6 +493,8 @@
       Object.assign(to, now.fields);
       this.routes = now.routes;
       this.coming = now.coming;
+      this.seen = now.seen;
+      this.tapped = now.tapped;
     }
 
     counts(route) {

@@ -26,10 +26,10 @@ const URL = "http://" + Host + "/"
 func Addrs() []string { return []string{"127.0.0.1:49081", "[::1]:49081"} }
 
 // The page asks statePath for what it is to show, with askHeader, which a
-// page of another site can't send; AfterParam is the number of the page
-// it has, told in numberHeader with each new one. newsHeader is the news,
-// and buildHeader the build of the page's files, by which a page of
-// before an update loads itself anew.
+// page of another site can't send, as with a tap, see tapPath; afterParam
+// is the number of the page it has, told in numberHeader with each new
+// one. newsHeader is the news, and buildHeader the build of the page's
+// files, by which a page of before an update loads itself anew.
 const (
 	statePath    = "/state"
 	askHeader    = "Skydemonconnect-Window"
@@ -57,9 +57,9 @@ const (
 )
 
 // ServeHTTP answers the page's requests: GETs of its files, and of what
-// it is to show. Anything else is refused, see refusal: other hosts and
-// methods, a body, and pages of other sites, which get no CORS header
-// either.
+// it is to show, and POSTs of the taps on it. Anything else is refused,
+// see refusal: other hosts and methods, a body elsewhere, and pages of
+// other sites, which get no CORS header either.
 func (w *Window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	h := out.Header()
 	h.Set("Content-Security-Policy", policy)
@@ -76,8 +76,13 @@ func (w *Window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path == statePath {
+	switch r.URL.Path {
+	case statePath:
 		w.serveState(out, r)
+
+		return
+	case tapPath:
+		w.serveTap(out, r)
 
 		return
 	}
@@ -95,30 +100,45 @@ func (w *Window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 }
 
 // refusal is the status of the answer to r where it is refused, and why:
-// 0 for one of the page's own. The page itself may be opened from
-// anywhere, e.g. by a bookmark, but only as a window's page.
+// 0 for one of the page's own. The page itself may be opened by the pilot,
+// e.g. by a bookmark or typing its address, not by a page of another site:
+// that could place its buttons under the pilot's next click, e.g. in a
+// window it opens as they double-click.
 func refusal(r *http.Request) (int, string) {
-	origin, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
-	opens := r.URL.Path == "/" && r.Header.Get("Sec-Fetch-Dest") == "document"
-
 	switch {
 	case r.Host != Host:
 		return http.StatusForbidden, "SkyDemonConnect's page is at " + URL
+	case !ofPage(r) && r.URL.Path == "/":
+		return http.StatusForbidden, "SkyDemonConnect's page doesn't open from another page: " +
+			"type " + URL + " in the address bar"
+	case !ofPage(r):
+		return http.StatusForbidden, "forbidden"
+	case r.URL.Path == tapPath:
+		return refusedTap(r)
 	case r.Method != http.MethodGet:
 		return http.StatusMethodNotAllowed, "method not allowed"
 	case r.ContentLength != 0:
 		return http.StatusBadRequest, "no body expected"
-	case origin != "" && origin != "http://"+Host,
-		site != "" && site != "same-origin" && !opens,
-		r.URL.Path == statePath && r.Header.Get(askHeader) != "1":
-		return http.StatusForbidden, "forbidden"
 	}
 
 	return 0, ""
 }
 
+// ofPage reports whether r is of the page itself, as far as its headers
+// tell, or opens it: "none" is the browser's word for one no page asked for.
+func ofPage(r *http.Request) bool {
+	origin, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
+	opens := r.URL.Path == "/" && site == "none"
+	asks := r.URL.Path == statePath || r.URL.Path == tapPath
+
+	return (origin == "" || origin == "http://"+Host) &&
+		(site == "" || site == "same-origin" || opens) &&
+		(!asks || r.Header.Get(askHeader) == "1")
+}
+
 // serveState answers what the page is to show, see ask: the page as the
-// EFB app handed it over, unless it is the one the page has, else 204.
+// EFB app handed it over, unless it is the one the page has, else 204; or
+// that its window is to close, see MSFSClosed.
 func (w *Window) serveState(out http.ResponseWriter, r *http.Request) {
 	if w.askedTooOften(time.Now()) {
 		http.Error(out, "asked too often", http.StatusTooManyRequests)
@@ -126,11 +146,19 @@ func (w *Window) serveState(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	told, page, number := w.ask()
-
 	h := out.Header()
-	h.Set(newsHeader, string(told))
 	h.Set(buildHeader, w.cfg.Files.build)
+
+	if w.closes(r.URL.Query().Get(withParam) == withMSFS) {
+		h.Set(closeHeader, "1")
+		h.Set(newsHeader, string(newsNone))
+		out.WriteHeader(http.StatusNoContent)
+
+		return
+	}
+
+	told, page, number := w.ask()
+	h.Set(newsHeader, string(told))
 
 	if page == nil || r.URL.Query().Get(afterParam) == strconv.Itoa(number) {
 		out.WriteHeader(http.StatusNoContent)

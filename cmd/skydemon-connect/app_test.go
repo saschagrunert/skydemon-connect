@@ -1403,13 +1403,13 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 
 	routes := func(_ context.Context, _ *config, links routeLinks, _ *log.Logger) {
 		got <- links.server.importer != nil && links.server.answer != nil &&
-			links.server.window != nil
+			links.server.window != nil && links.server.window.withMSFS.Load()
 	}
 
 	r, err := startFeed(
 		t.Context(),
 		flags(t, "-udp", conn.LocalAddr().String(), "-routes",
-			t.TempDir()),
+			t.TempDir(), "-efb-window"),
 		input{sim: idleSim, routes: routes},
 		testutil.Log(t),
 	)
@@ -1419,7 +1419,7 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 
 	defer r.stop()
 
-	if !<-got || r.forms.window == nil {
+	if !<-got || r.forms.window == nil || r.settings.useWindow == nil {
 		t.Error("no import or window for the EFB app")
 	}
 }

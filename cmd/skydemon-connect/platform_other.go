@@ -99,6 +99,9 @@ func documentsDir() (string, error) {
 // msfsRunning: MSFS runs on Windows only.
 func msfsRunning() bool { return false }
 
+// msfsStarted: none did, see msfsRunning.
+func msfsStarted() (int64, error) { return 0, nil }
+
 var errNoBrowser = errors.New("no browser to open outside Windows")
 
 // openBrowser opens nothing outside Windows, where the app runs for tests.

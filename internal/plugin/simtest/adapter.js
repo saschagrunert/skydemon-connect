@@ -129,12 +129,20 @@ function efbView(app) {
 /**
  * The page in a window of the PC's browser, drawn by App, the EFB app's
  * class, of state, what the app handed over, rendered: see pageOf, with
- * show, which takes each state after it.
+ * show, which takes each state after it, sent, the taps on it that act,
+ * as it sends them, and told, how the last went, as the app has it.
  */
 function windowView(App, state) {
   const { view, show } = App.inWindow(state);
   view.onAfterRender(view.render());
-  return Object.assign(pageOf(view), { show });
+  const { sender } = view.props;
+  const sent = [];
+  sender.send = (tap) => sent.push(tap);
+  return Object.assign(pageOf(view), {
+    show,
+    sent,
+    told: () => sender.tapped,
+  });
 }
 
 /**

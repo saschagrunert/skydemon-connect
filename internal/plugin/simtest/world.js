@@ -246,7 +246,7 @@ class World {
    * session, see fault, until a scenario needs one and adds it: the
    * scripted stand-in takes a body, of the cruise measured, see
    * Scripted.measured, and the real one, of the page for its window, see
-   * Remote.pages.
+   * Remote.pages, and of the aircraft to make a profile of.
    */
   fetch(who, url, init) {
     const target = String(url).replace(/^[a-z]+:\/\/[^/?]*/, "");
@@ -259,7 +259,7 @@ class World {
     const sent = Object.assign({}, init && init.headers);
     const body = has("body")
       ? (this.server.measured && target.startsWith("/measured?")) ||
-        (this.server.pages && target.startsWith("/efb-page?"))
+        (this.server.pages && /^\/(?:efb-page|aircraft)\?/.test(target))
       : true;
     if (method === "GET" ? more.length > 0 : method !== "POST" || !body) {
       this.fault(

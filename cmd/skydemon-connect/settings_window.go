@@ -194,6 +194,7 @@ func (s *liveSettings) saveFile(name, text string) error {
 const (
 	labelMSFS     = "Start with MSFS"
 	labelWindows  = "Start with Windows"
+	labelWindow   = "Open the EFB page when MSFS starts"
 	labelTablet   = "Tablet address"
 	labelTraffic  = "Send traffic"
 	labelGDL90    = "Send GDL90"
@@ -271,7 +272,7 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 	f := &win.Form{
 		Title: tray.SettingsTitle,
 		Groups: []win.FormGroup{
-			w.startGroup(seen, &notes),
+			w.startGroup(&now, values, seen, &notes),
 			w.networkGroup(&now, values),
 			w.routesGroup(&now, values, seen),
 			w.accountsGroup(values, &notes),
@@ -308,8 +309,13 @@ func cloneForm(f *win.Form) *win.Form {
 }
 
 // startGroup is Start with MSFS and Start with Windows, noting at the top
-// one set up differently.
-func (w *settingsWindow) startGroup(seen *opened, notes *[]string) win.FormGroup {
+// one set up differently, and whether the EFB page opens with MSFS.
+func (w *settingsWindow) startGroup(
+	now *config,
+	values map[string]string,
+	seen *opened,
+	notes *[]string,
+) win.FormGroup {
 	msfs := win.FormField{Kind: win.FieldCheck, Label: labelMSFS}
 
 	if w.msfs == nil {
@@ -327,7 +333,14 @@ func (w *settingsWindow) startGroup(seen *opened, notes *[]string) win.FormGroup
 		msfs.Checked = seen.msfs.state == exexml.Ours
 	}
 
-	return win.FormGroup{Title: "Start", Fields: []win.FormField{msfs, w.logonField(seen, notes)}}
+	window := win.FormField{
+		Kind: win.FieldCheck, Label: labelWindow, Off: w.s.off(optEFBWindow, values),
+		Checked: now.efbWindow,
+	}
+
+	return win.FormGroup{
+		Title: "Start", Fields: []win.FormField{msfs, w.logonField(seen, notes), window},
+	}
 }
 
 // logonField is Start with Windows, greyed out where it can't be

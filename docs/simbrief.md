@@ -58,8 +58,8 @@ with that line.
 ## Planning in SimBrief
 
 1. Click **Plan in SimBrief…** in the tray menu, or tap **Plan in
-   SimBrief** in the EFB app: SimBrief's dispatch page opens in the PC's
-   browser, filled in with your SkyDemon route and its aircraft, load,
+   SimBrief** in the EFB app: SimBrief's dispatch page opens in your
+   usual browser, filled in with your SkyDemon route and its aircraft, load,
    altitude, rules and departure time.
 2. Sign in to your own SimBrief (Navigraph) account there if asked,
    check the plan and press Generate.

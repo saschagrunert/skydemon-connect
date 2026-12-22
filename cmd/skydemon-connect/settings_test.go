@@ -461,6 +461,7 @@ type testSettings struct {
 	udp     []string
 	traffic []bool
 	gdl90   []bool
+	windows []bool
 	opened  []string
 }
 
@@ -473,6 +474,7 @@ func newTestSettings(t *testing.T, args ...string) *testSettings {
 	live.useUDP = func(spec *targets.Spec) { live.udp = append(live.udp, spec.Describe()) }
 	live.useTraffic = func(on bool) { live.traffic = append(live.traffic, on) }
 	live.useGDL90 = func(on bool) { live.gdl90 = append(live.gdl90, on) }
+	live.useWindow = func(on bool) { live.windows = append(live.windows, on) }
 	live.open = func(path string) error {
 		live.opened = append(live.opened, path)
 
@@ -649,6 +651,44 @@ func TestSettingsLive(t *testing.T) {
 	// Nothing changed: nothing is told.
 	if msg := s.set(t, nil); msg != "" {
 		t.Errorf("unchanged: %q", msg)
+	}
+}
+
+// Open the EFB page when MSFS starts is off by default, applies at once,
+// and is saved, also without a window, which can't be made.
+func TestSettingsEFBWindow(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+
+	if s.field(t, labelWindow).Checked {
+		t.Error("on at first")
+	}
+
+	if msg := s.set(t, map[string]string{labelWindow: "true"}); msg !=
+		"Saved: the EFB page opens when MSFS starts." {
+		t.Errorf("on: %q", msg)
+	}
+
+	if !s.field(t, labelWindow).Checked ||
+		!strings.Contains(s.file(t, settingsfile.Name), "efb-window=true") {
+		t.Errorf("not on, file %q", s.file(t, settingsfile.Name))
+	}
+
+	if msg := s.set(t, map[string]string{labelWindow: "false"}); msg !=
+		"Saved: the EFB page doesn't open by itself." {
+		t.Errorf("off: %q", msg)
+	}
+
+	if strings.Contains(s.file(t, settingsfile.Name), "\nefb-window") ||
+		!slices.Equal(s.windows, []bool{true, false}) {
+		t.Errorf("applied %v, file %q", s.windows, s.file(t, settingsfile.Name))
+	}
+
+	s.useWindow = nil
+
+	if msg := s.set(t, map[string]string{labelWindow: "true"}); msg == "" {
+		t.Error("nothing told without a window")
 	}
 }
 
@@ -1246,6 +1286,7 @@ func TestSettingsOff(t *testing.T) {
 		{[]string{"-no-traffic"}, labelTraffic, "-no-traffic given at start"},
 		{[]string{"-test-traffic"}, labelTraffic, "-test-traffic given at start"},
 		{[]string{"-no-gdl90"}, labelGDL90, "-no-gdl90 given at start"},
+		{[]string{"-efb-window"}, labelWindow, "-efb-window given at start"},
 		{[]string{"-test-traffic"}, labelGDL90, ""},
 		{[]string{"-no-route"}, labelRoutes, "-no-route given at start"},
 		{[]string{"-routes", routes}, labelFolder, "-routes given at start"},
