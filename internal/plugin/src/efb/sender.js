@@ -1420,7 +1420,6 @@
     loadsYet() {
       return (
         this.flewSeen === false &&
-        this.setUpSaid() !== "" &&
         this.setupState.get().includes(LOADS_YET_TEXT)
       );
     }
@@ -1431,7 +1430,8 @@
      * start, while the set-up waits there, see showSteps, also to start
      * over after one that loaded others, or none, or is yet to load them,
      * see loadsYet, that it will, or why it wouldn't as the aircraft is
-     * now, see loadsHeldUp; before, see setupLater.
+     * now, see loadsHeldUp; not while it only sets again what the route
+     * changed; before, see setupLater.
      */
     loadsLater() {
       const route = this.route;
@@ -1448,7 +1448,10 @@
         return "";
       }
       const steps = this.steps.get();
-      if ((steps && !steps.airport && !steps.away) || this.loadsYet()) {
+      if (
+        (steps && !steps.airport && !steps.away && !steps.again) ||
+        this.loadsYet()
+      ) {
         const not = steps ? steps.noLoads : this.noLoads(route);
         return not
           ? "The cockpit set-up won't load them: " + not
@@ -1553,9 +1556,10 @@
         ) {
           text = "The " + this.avionics + ": " + this.pluginState;
         }
-      } else if (this.setUpSaid() !== "") {
+      } else if (this.setUpSaid() !== "" || this.setup.done) {
+        // Also of a route since that waits to set again what it changed.
         text = this.setup.pending();
-      } else if (!this.setup.done) {
+      } else {
         text = this.setup.state;
       }
       if (text !== this.setupState.get()) {
@@ -1566,8 +1570,9 @@
     /**
      * Shows the steps a cockpit set-up waits for, see SetupSteps, from the
      * flight's start until it set up, and again while it waits for power
-     * to do so anew, or for a route after the airport alone, or to load
-     * the fuel and payload left out, see CockpitSetup.pending: none with its
+     * to do so anew, or for a route after the airport alone, or to set
+     * again what a route changed, or to load the fuel and payload left
+     * out, see CockpitSetup.pending: none with its
      * switch off, once the aircraft has flown, before the turnaround after a
      * landing, or while SkyDemonConnect doesn't answer, nor, at its start,
      * for a route that waits for a tap on Send to avionics, or for the

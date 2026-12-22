@@ -201,11 +201,18 @@
   // without a known departure airport, see frequencySteps.
   const GUARD_MHZ = 121.5;
   // The code a VFR flight squawks without one from ATC, by the start of
-  // its departure's ICAO code, see transponderSteps: the USA's, Canada's
-  // and Europe's. The codes elsewhere aren't checked, so none is set.
+  // its departure's ICAO code, or of its region in the sim, see
+  // transponderSteps: the USA's, with Alaska's and Hawaii's, see
+  // INHG_PREFIXES, not its other islands', Canada's and Europe's. The
+  // codes elsewhere aren't checked, so none is set.
   /** @type {[string, number][]} */
   const VFR_CODES = [
     ["K", 1200],
+    ["PA", 1200],
+    ["PF", 1200],
+    ["PO", 1200],
+    ["PP", 1200],
+    ["PH", 1200],
     ["C", 1200],
     ["E", 7000],
     ["L", 7000],
@@ -309,10 +316,12 @@
   const SET_UP_FLOWN_TEXT = ". Tap " + SET_UP_NOW + " to set it up";
   // What a cockpit set-up says while it waits for the avionics' power,
   // and once it runs, the EFB app's own or a route plugin's, and how it
-  // ends what tells that it has yet to load the fuel and payload, see
-  // CockpitSetup.pending: the EFB app's page tells its steps by them.
+  // tells that it is yet to set again what the route changed, or to load
+  // the fuel and payload, see CockpitSetup.pending: the EFB app's page
+  // tells its steps by them.
   const SETUP_WAITS_TEXT = "Cockpit set-up waits for the avionics' power";
   const SETUP_RUNS_TEXT = "Cockpit set-up started";
+  const AGAIN_YET_TEXT = "to set again what the route changed";
   const LOADS_YET_TEXT = "to load the fuel and payload";
   // How the line of the fuel and payload loaded starts, see loadedLine,
   // by which the EFB app's page tells them.

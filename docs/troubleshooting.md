@@ -194,7 +194,8 @@ With the EFB app's words in brackets, where they differ.
 
   The aircraft didn't take those, also when set again: set them
   yourself. The EFB app's page **Cockpit** says why, e.g.
-  `COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own`.
+  `COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own`,
+  `…, not set again: the avionics' power is off or just came`.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set: …; not taken: ALT` (EFB:
@@ -305,6 +306,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Replacing it with SimBrief's plan on the PC…`, `Keeping yours…`,
   `Cockpit set-up waits for the avionics' power to last`,
   `Cockpit set-up started: the avionics' power lasted, setting up`,
+  `Cockpit set-up waits for the avionics' power, to set again what the route changed`,
+  `Cockpit set-up started, to set again what the route changed`,
   `Cockpit set-up has yet to load the fuel and payload`
 
   Under way: the line then says how it went.

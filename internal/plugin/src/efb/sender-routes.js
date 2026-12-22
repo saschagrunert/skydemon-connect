@@ -1122,13 +1122,15 @@
      * counts for route, the newest, too, without having told of it: a
      * route saved again, or another from the same start, loaded there
      * before the aircraft has flown, changes nothing it set, see
-     * CockpitSetup.again, which tells where it does.
+     * CockpitSetup.again, which tells where it does, and before it that it
+     * waits to, for power, see CockpitSetup.pending.
      * @param {ServerRoute} route
      */
     countsForNewest(route) {
       return (
         this.pluginFor === null ||
         (this.pluginRoute.state === "loaded" &&
+          !this.pluginState.includes(AGAIN_YET_TEXT) &&
           this.setupFlew() === false &&
           sameStart(route, this.setUpLoads) &&
           this.setup.whyNot(route) === "")

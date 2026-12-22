@@ -250,11 +250,18 @@
   // without a known departure airport, see frequencySteps.
   const GUARD_MHZ = 121.5;
   // The code a VFR flight squawks without one from ATC, by the start of
-  // its departure's ICAO code, see transponderSteps: the USA's, Canada's
-  // and Europe's. The codes elsewhere aren't checked, so none is set.
+  // its departure's ICAO code, or of its region in the sim, see
+  // transponderSteps: the USA's, with Alaska's and Hawaii's, see
+  // INHG_PREFIXES, not its other islands', Canada's and Europe's. The
+  // codes elsewhere aren't checked, so none is set.
   /** @type {[string, number][]} */
   const VFR_CODES = [
     ["K", 1200],
+    ["PA", 1200],
+    ["PF", 1200],
+    ["PO", 1200],
+    ["PP", 1200],
+    ["PH", 1200],
     ["C", 1200],
     ["E", 7000],
     ["L", 7000],
@@ -358,10 +365,12 @@
   const SET_UP_FLOWN_TEXT = ". Tap " + SET_UP_NOW + " to set it up";
   // What a cockpit set-up says while it waits for the avionics' power,
   // and once it runs, the EFB app's own or a route plugin's, and how it
-  // ends what tells that it has yet to load the fuel and payload, see
-  // CockpitSetup.pending: the EFB app's page tells its steps by them.
+  // tells that it is yet to set again what the route changed, or to load
+  // the fuel and payload, see CockpitSetup.pending: the EFB app's page
+  // tells its steps by them.
   const SETUP_WAITS_TEXT = "Cockpit set-up waits for the avionics' power";
   const SETUP_RUNS_TEXT = "Cockpit set-up started";
+  const AGAIN_YET_TEXT = "to set again what the route changed";
   const LOADS_YET_TEXT = "to load the fuel and payload";
   // How the line of the fuel and payload loaded starts, see loadedLine,
   // by which the EFB app's page tells them.
@@ -4686,6 +4695,10 @@
    * @typedef {{ w: SetupFor, now: Record<string, number>, alone: boolean, steps: SetupStep[], skipped: string[], own: { lines: string[], steps: SetupStep[] }, plan: ReturnType<typeof loadsPlan> }} SetupDecided
    */
 
+  // What a set again waits for as the avionics' power doesn't last yet, for
+  // the log, see CockpitSetup.again.
+  const AGAIN_NO_POWER = "for the avionics' power to last";
+
   /**
    * Sets up the cockpit for a route at its start, as the route plugin
    * loads it by itself there, or the EFB app sends it so: the fuel and
@@ -4949,7 +4962,7 @@
       // the same start since, null before; ranRoute: the one of them whose
       // set-up or set again ran, null before, see dropAgain; againFor: a
       // set again waiting for the set-up to have run, the switch, the
-      // start or the end of a taxi, null without, againWhy what it last
+      // start, the end of a taxi or power, null without, againWhy what it last
       // waited for; againRun: the set again running, which the next waits
       // for; againSeq counts the flights and the routes that took over,
       // see forgetAgain, so that a set again queued or running then gives
@@ -4978,8 +4991,20 @@
       /** @type {{ w: SetupFor, current: () => boolean } | null} */
       this.againFor = null;
       this.againWhy = "";
+      // againSets: the lines of what the set again waiting for the
+      // avionics' power, or running since, sets, none without, see again
+      // and pending. dark: what the aircraft held at the last look
+      // without that power, since a set-up, null once it lasted, and booted
+      // what the avionics changed of it as they started, by key, see
+      // noteBooted.
+      /** @type {string[]} */
+      this.againSets = [];
       /** @type {Promise<unknown>} */
       this.againRun = Promise.resolve();
+      /** @type {Record<string, number> | null} */
+      this.dark = null;
+      /** @type {Map<string, { at: number, was: number }>} */
+      this.booted = new Map();
       this.againSeq = (this.againSeq || 0) + 1;
       this.generation++;
       this.looking = false;
@@ -5591,6 +5616,7 @@
       this.applied = null;
       this.latest = null;
       this.againFor = null;
+      this.againSets = [];
       this.againWhy = "";
     }
 
@@ -5799,7 +5825,8 @@
      * What it is yet to do beside what a set-up did, "" for nothing: with
      * a tap, that it waits for the avionics' power to start over, see
      * waitAnew, or does; that one after it waits for their power, e.g. a
-     * route's after the airport's alone, see set, or runs; and that it
+     * route's after the airport's alone, see set, or runs; that a set
+     * again does, see again, with the lines of what it sets; and that it
      * loads the fuel and payload left out before the turnaround, see
      * loadLate, there once the avionics have power. For the EFB app's
      * page.
@@ -5818,12 +5845,19 @@
           : "";
       }
       const l = this.lateLoads;
-      if (
-        !l ||
-        !l.newest ||
-        !this.loadsOn ||
-        (l.route.loads || []).length === 0
-      ) {
+      const loads =
+        !!l && l.newest && this.loadsOn && (l.route.loads || []).length > 0;
+      const a = this.againFor;
+      if (this.againSets.length > 0 && !(a && this.whyNot(a.w.route))) {
+        return setupDoneText({
+          summary:
+            (a ? waits() : SETUP_RUNS_TEXT + ", ") +
+            AGAIN_YET_TEXT +
+            (loads ? " and " + LOADS_YET_TEXT : ""),
+          lines: this.againSets,
+        });
+      }
+      if (!l || !loads) {
         return "";
       }
       return this.turnedAt === this.landing &&
@@ -5923,7 +5957,10 @@
     set(route, departure, fixes, current, flew, why) {
       // Sent with a tap on Send, see anew: of another route, the tap is
       // forgotten.
-      const tap = this.tap && this.tap.id === route.id ? this.tap : null;
+      const tap =
+        this.tap && this.tap.id === route.id
+          ? this.tap
+          : this.airportTap(route);
       this.tap = null;
       if (this.airportFirst(route, flew)) {
         this.behind = { route, departure, fixes, current, why, tap };
@@ -5976,6 +6013,7 @@
         }
         this.setupRoute = route;
         this.againFor = { w: { route, departure, fixes }, current };
+        this.againSets = [];
         return this.tryAgain(flew);
       }
       /** @type {SetupFor} */
@@ -6001,6 +6039,24 @@
         );
       }
       return this.attempt(current, flew);
+    }
+
+    /**
+     * The tap of the airport alone, see airport, which waits to start the
+     * set-up over, for route, null for none: a route that comes from where
+     * the aircraft stands takes the airport's place, as it does without a
+     * tap, and all of it is set up anew as the pilot tapped for.
+     * @param {ServerRoute} route
+     */
+    airportTap(route) {
+      const w = this.waiting;
+      return w &&
+        w.renew &&
+        airportOnly(w.route) &&
+        !airportOnly(route) &&
+        nearStart(route)
+        ? { id: route.id, renew: {}, anew: true, plugin: !!w.plugin }
+        : null;
     }
 
     /**
@@ -6156,6 +6212,7 @@
      */
     dropAgain() {
       this.againFor = null;
+      this.againSets = [];
       this.setupRoute = this.ranRoute;
     }
 
@@ -6163,8 +6220,10 @@
      * Sets again for the route waiting to, see againFor, once the set-up
      * has run, the switch is on and the aircraft at the route's start,
      * not taxiing, as the set-up waits, see whyNot, after the set again
-     * running, if any; given up once flown. With each poll, see tick, and
-     * as the route comes, see set. Returns what to tell, see again.
+     * running, if any; and, where it has something to set, once the
+     * avionics' power lasted, see again; given up once flown. With each
+     * poll, see tick, and as the route comes, see set. Returns what to
+     * tell, see again.
      * @param {SetupFlew} flew
      * @returns {Promise<SetupTold | null>}
      */
@@ -6179,6 +6238,7 @@
         ", as the route changed: ";
       if (flew === true) {
         this.againFor = null;
+        this.againSets = [];
         console.log(what + "not set again, the aircraft has flown");
         return Promise.resolve(null);
       }
@@ -6187,7 +6247,10 @@
       const why =
         !this.applied || this.applied.alone
           ? "the set-up hasn't run yet"
-          : this.whyNot(p.w.route);
+          : this.whyNot(p.w.route) ||
+            (this.againSets.length > 0 && !this.watchPower()
+              ? AGAIN_NO_POWER
+              : "");
       if (why) {
         if (why !== this.againWhy) {
           this.againWhy = why;
@@ -6198,7 +6261,15 @@
       this.againFor = null;
       this.againWhy = "";
       const seq = this.againSeq;
-      const run = this.againRun.then(() => this.again(p.w, p.current, seq));
+      const run = this.againRun
+        .then(() => this.again(p.w, p.current, seq))
+        .then((told) => {
+          // Told by now, or nothing to: but while it waits.
+          if (!this.againFor) {
+            this.againSets = [];
+          }
+          return told;
+        });
       this.againRun = run;
       return run;
     }
@@ -6210,13 +6281,21 @@
      * Cold and dark, as they boot, the radios may restore frequencies of
      * their own over what was set: also where they were turned on just
      * before the first poll. Power lost waits anew. Each change of the
-     * power is logged, see notePower.
+     * power is logged, see notePower. What the aircraft holds without
+     * it, after a set-up, is kept in dark, by which what the avionics
+     * change until it lasted is told, see noteBooted.
      * @param {boolean} [first]
      */
     watchPower(first) {
+      const had = this.powered;
       if (!this.notePower()) {
+        if (had) {
+          // Also where it came, but went before it lasted.
+          this.noteBooted();
+        }
         this.unpowered();
         this.stable = false;
+        this.dark = this.applied ? this.asBooted(this.values()) : null;
         return false;
       }
       if (this.stable) {
@@ -6226,6 +6305,7 @@
         this.stable = true;
         return true;
       }
+      this.noteBooted();
       if (this.stableTimer === null) {
         this.stableTimer = setTimeout(() => {
           this.stableTimer = null;
@@ -6233,6 +6313,8 @@
             return;
           }
           this.stable = true;
+          this.noteBooted();
+          this.dark = null;
           console.log(
             "[SkyDemonConnect] the avionics' power lasted " +
               SETUP_POWER_MS / 1000 +
@@ -6241,6 +6323,42 @@
         }, SETUP_POWER_MS);
       }
       return false;
+    }
+
+    /**
+     * Notes in booted, until the avionics' power lasted, what they changed
+     * since the last look without it, see dark: as they start, the radios
+     * may restore frequencies of their own, which the pilot didn't change
+     * after the set-up. One the pilot changes in those seconds can't be
+     * told apart, as before a set-up.
+     */
+    noteBooted() {
+      const dark = this.dark;
+      if (!dark) {
+        return;
+      }
+      this.booted = new Map();
+      for (const [key, at] of Object.entries(this.values())) {
+        if (!sameSetupVar(key, at, dark[key])) {
+          this.booted.set(key, { at, was: dark[key] });
+        }
+      }
+    }
+
+    /**
+     * now, what the aircraft holds, by key, but where it still has what
+     * the avionics changed as they started, see noteBooted, what it held
+     * before: by which what the pilot changed since a set-up is told.
+     * @param {Record<string, number>} now
+     */
+    asBooted(now) {
+      const out = Object.assign({}, now);
+      for (const [key, { at, was }] of this.booted) {
+        if (sameSetupVar(key, now[key], at)) {
+          out[key] = was;
+        }
+      }
+      return out;
     }
 
     /**
@@ -6796,6 +6914,8 @@
         alone: d.alone,
         told: new Map(),
       };
+      // The aircraft's own from before it are none since.
+      this.booted = new Map();
       return told;
     }
 
@@ -6827,7 +6947,8 @@
      * alone, see set, those the pilot changed since that set-up, of what
      * applied has of it: what the aircraft holds now, now, then stays, as
      * a route saved again keeps it, see again, and so does one it didn't
-     * take, which the aircraft may have changed itself. Not one that holds
+     * take, which the aircraft may have changed itself. Not one still as
+     * set before the avionics started, see asBooted, nor one that holds
      * what the route's sets already, nor one the airport's didn't set,
      * which is the route's own, but what the pilot tapped since, see
      * holdsTap. Returns their lines, e.g. "COM1 121.900 stays, not set to
@@ -6844,6 +6965,7 @@
       if (!a) {
         return out;
       }
+      const booted = this.asBooted(now);
       for (const st of steps.slice()) {
         const was = a.steps.get(st.key);
         const held = now[st.key];
@@ -6853,7 +6975,9 @@
           (!tapped &&
             (!was ||
               (was.result !== "kept" &&
-                (stillSet(was, held) || takenLine(was, held)))))
+                [held, booted[st.key]].some(
+                  (v) => stillSet(was, v) || takenLine(was, v),
+                ))))
         ) {
           continue;
         }
@@ -7033,8 +7157,11 @@
      * didn't take. Only where the aircraft still holds what was put in,
      * or, of one not taken, what was last read, see stillSet: a value
      * the pilot changed since, after the set-up, stays for the flight,
-     * which its line says once. Run by tryAgain, as the set-up would set
-     * at all; read back, and once more a while later, see recheck, which
+     * which its line says once, but not one the avionics changed as they
+     * started since, see noteBooted. Run by tryAgain, as the set-up would
+     * set at all; with something to set and the avionics' power not
+     * lasting, see watchPower, it waits for that, see againSets; read
+     * back, and once more a while later, see recheck, which
      * leaves what this set, or kept, to it. Once for each save. Returns
      * what to tell, null for nothing, e.g. nothing changed, the flight
      * left, or another route took over, see forgetAgain. Never fails.
@@ -7081,16 +7208,35 @@
           }
           return null;
         }
-        this.ranRoute = w.route;
         const applied = this.applied;
         const now = this.values();
-        const { steps, kept } = decideAgain(
-          found,
-          applied,
-          now,
-          () => this.altInitialized(),
-          (key) => this.holdsTap(key, now[key]),
-        );
+        const decided = (/** @type {SetupApplied} */ by) =>
+          decideAgain(
+            found,
+            by,
+            now,
+            this.asBooted(now),
+            () => this.altInitialized(),
+            (key) => this.holdsTap(key, now[key]),
+          );
+        if (!this.watchPower()) {
+          // Only tried, on a copy, as it is decided anew then.
+          const tried = decided(
+            Object.assign({}, applied, { steps: new Map(applied.steps) }),
+          );
+          if (tried.steps.length > 0) {
+            // Not where another route has come since, which waits itself.
+            if (this.setupRoute === w.route) {
+              this.againFor = { w: found, current };
+              this.againSets = tried.steps.map((st) => st.line);
+              this.againWhy = AGAIN_NO_POWER;
+              console.log(what + "waits, " + AGAIN_NO_POWER);
+            }
+            return null;
+          }
+        }
+        this.ranRoute = w.route;
+        const { steps, kept } = decided(applied);
         if (steps.length === 0 && kept.length === 0) {
           console.log(what + "nothing it set up changed");
           return null;
@@ -7099,6 +7245,7 @@
         // recheck of the set-up before leaves alone, see recheck.
         for (const st of steps) {
           applied.steps.set(st.key, st);
+          this.booted.delete(st.key);
         }
         const live = () =>
           seq === this.againSeq && generation === this.generation && current();
@@ -7412,7 +7559,9 @@
           return null;
         }
         // Set again only as the set-up would set at all, see attempt.
-        const not = this.whyNot(told.route);
+        const not =
+          this.whyNot(told.route) ||
+          (this.watchPower() ? "" : "the avionics' power is off or just came");
         const again = set
           .filter((s) => pass.readSet(s, not))
           .concat(missed.filter((s) => pass.readMissed(s, not)));
@@ -7793,27 +7942,30 @@
    * What a set again, see CockpitSetup.again, decides from and decided:
    * applied, what the set-up, or a set again, last put in the aircraft;
    * had, its steps as before this set again, not of a side kept here; now,
-   * what the aircraft holds, by key; tapped, whether that is what the
-   * pilot tapped there, see CockpitSetup.holdsTap; all, the steps of the
-   * route as it is now; rules, its rules changed, VFR or not; steps, those
-   * to set again; kept, the lines of what stays; said, what stays of the
-   * route's changes, by step key, see sayStays.
-   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
+   * what the aircraft holds, by key, and held, the same but for what the
+   * avionics changed as they started, see CockpitSetup.asBooted; tapped,
+   * whether that is what the pilot tapped there, see
+   * CockpitSetup.holdsTap; all, the steps of the route as it is now;
+   * rules, its rules changed, VFR or not; steps, those to set again; kept,
+   * the lines of what stays; said, what stays of the route's changes, by
+   * step key, see sayStays.
+   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, held: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
    */
 
   /**
    * Decides what a set again sets, and what stays, see SetAgain, for
    * found, the route as it is now with its departure, by applied, whose
    * rules are the route's from now on, and which keeps what stays as the
-   * pilot's, now and tapped. See altitudeSet for initialized.
+   * pilot's, now, held and tapped. See altitudeSet for initialized.
    * @param {SetupFor} found
    * @param {SetupApplied} applied
    * @param {Record<string, number>} now
+   * @param {Record<string, number>} held
    * @param {() => boolean | null} initialized
    * @param {(key: string) => boolean} tapped
    * @returns {SetAgain}
    */
-  function decideAgain(found, applied, now, initialized, tapped) {
+  function decideAgain(found, applied, now, held, initialized, tapped) {
     const all = stepsAgain(found, applied, initialized);
     // The COM frequencies changed in the sim's airport data, as the route
     // starts where the one set up did, see sameStart, at the same airport;
@@ -7827,6 +7979,7 @@
       applied,
       had: new Map(applied.steps),
       now,
+      held,
       tapped,
       all,
       rules,
@@ -7933,6 +8086,18 @@
   }
 
   /**
+   * Whether the pilot left key alone: is tells what it was left at, which
+   * the aircraft holds now, also as the avionics put it back over the
+   * pilot's as they started, or held before they changed it, see SetAgain.
+   * @param {SetAgain} a
+   * @param {string} key
+   * @param {(value: number) => boolean} is
+   */
+  function untouched(a, key, is) {
+    return is(a.now[key]) || is(a.held[key]);
+  }
+
+  /**
    * The line of st, not set as what the aircraft holds, held, stays, why
    * saying why, e.g. "COM1 121.900 stays, not set to 121.855: you changed
    * it after the set-up".
@@ -7988,7 +8153,8 @@
         continue;
       }
       const tapped = a.tapped(st.key);
-      if ((tapped || !stillSet(was, now[st.key])) && !heldAlready(a, st)) {
+      const still = untouched(a, st.key, (v) => stillSet(was, v));
+      if ((tapped || !still) && !heldAlready(a, st)) {
         a.kept.push(
           staysLine(st, now[st.key], changedSince(tapped ? undefined : was)),
         );
@@ -8111,19 +8277,14 @@
         /** @type {Record<string, string>} */ (RADIO_SIDES)[st.key] || "";
       const nav = st.group === "NAV";
       const was = (setAgain.has(side) || nav) && a.had.get(side);
-      /** @type {number | undefined} */
-      let held;
-      if (was) {
-        held = was.side;
-      } else if (nav) {
-        held = applied.before[st.key];
-      } else {
+      if (!was && !nav) {
         continue;
       }
+      const held = was ? was.side : applied.before[st.key];
       if (
         (a.tapped(st.key) ||
           held === undefined ||
-          !sameSetupVar(st.key, now[st.key], held)) &&
+          !untouched(a, st.key, (v) => sameSetupVar(st.key, v, held))) &&
         !heldAlready(a, st)
       ) {
         a.kept.push(staysLine(st, now[st.key], "changed after the set-up"));
@@ -10834,7 +10995,7 @@
    * whole lines up to SETUP_DONE_MAX characters, those of the fuel and
    * payload first, which the EFB app's Load goes by, then the others up
    * to the first that doesn't fit.
-   * @param {SetupTold} told
+   * @param {{ summary: string, lines: string[] }} told
    */
   function setupDoneText(told) {
     const head = told.summary || "Cockpit set-up";
@@ -17559,11 +17720,13 @@
    * the aircraft isn't at the route's start, airport, the one that is set
    * up alone, "" for a route, and noLoads, why the set-up of a route
    * wouldn't load its fuel and payload now, see loadsHeldUp, "" where it
-   * would, or for none to load; loads, whether the fuel and payload are
-   * all that is left to do, see CockpitSetup.loadLate; code, the
+   * would, or for none to load; again, whether it is to set again what
+   * the route changed alone, see CockpitSetup.pending; loads, whether the
+   * fuel and payload are all that is left to do, see
+   * CockpitSetup.loadLate; code, the
    * transponder's now, by which it would set that or not, and coded,
    * whether it won't, whatever that is, see CockpitSetup.transponderDone.
-   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, loads: boolean, code: number, coded: boolean }} StepsShown
+   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, again: boolean, loads: boolean, code: number, coded: boolean }} StepsShown
    */
 
   /**
@@ -17622,6 +17785,7 @@
     look(w) {
       const waits = w.state.includes(SETUP_WAITS_TEXT);
       const runs = w.state.includes(SETUP_RUNS_TEXT);
+      const again = w.state.includes(AGAIN_YET_TEXT);
       const loads = w.state.includes(LOADS_YET_TEXT);
       const state = w.state.replace(/^The .*?: (?=Cockpit )/, "");
       const alone = AIRPORT_ALONE.exec(w.state);
@@ -17642,7 +17806,10 @@
           done: powered || powerSignal("main bus") >= AP_POWER_V,
         },
         { label: "Avionics", done: powered },
-        { label: loads ? "Fuel, payload" : "Cockpit set", done: false },
+        {
+          label: loads && !again ? "Fuel, payload" : "Cockpit set",
+          done: false,
+        },
       ];
       // The airport's alone, without a route, has the last three.
       if (route) {
@@ -17679,12 +17846,14 @@
             Date.now() - this.waitsSince >= SETUP_SIGNALS_MS,
           away,
           airport: alone ? alone[1] : "",
-          noLoads: route && !away ? w.noLoads : "",
-          loads,
+          // One that sets again loads none but those left out before.
+          noLoads: route && !away && (!again || loads) ? w.noLoads : "",
+          again,
+          loads: loads && !again,
           code: w.code,
           coded: w.coded,
         },
-        whatToDo(label, w.from, away, lasted, runs, loads),
+        whatToDo(label, w.from, away, lasted, runs, loads && !again),
       );
     }
   }
@@ -19178,7 +19347,6 @@
     loadsYet() {
       return (
         this.flewSeen === false &&
-        this.setUpSaid() !== "" &&
         this.setupState.get().includes(LOADS_YET_TEXT)
       );
     }
@@ -19189,7 +19357,8 @@
      * start, while the set-up waits there, see showSteps, also to start
      * over after one that loaded others, or none, or is yet to load them,
      * see loadsYet, that it will, or why it wouldn't as the aircraft is
-     * now, see loadsHeldUp; before, see setupLater.
+     * now, see loadsHeldUp; not while it only sets again what the route
+     * changed; before, see setupLater.
      */
     loadsLater() {
       const route = this.route;
@@ -19206,7 +19375,10 @@
         return "";
       }
       const steps = this.steps.get();
-      if ((steps && !steps.airport && !steps.away) || this.loadsYet()) {
+      if (
+        (steps && !steps.airport && !steps.away && !steps.again) ||
+        this.loadsYet()
+      ) {
         const not = steps ? steps.noLoads : this.noLoads(route);
         return not
           ? "The cockpit set-up won't load them: " + not
@@ -19311,9 +19483,10 @@
         ) {
           text = "The " + this.avionics + ": " + this.pluginState;
         }
-      } else if (this.setUpSaid() !== "") {
+      } else if (this.setUpSaid() !== "" || this.setup.done) {
+        // Also of a route since that waits to set again what it changed.
         text = this.setup.pending();
-      } else if (!this.setup.done) {
+      } else {
         text = this.setup.state;
       }
       if (text !== this.setupState.get()) {
@@ -19324,8 +19497,9 @@
     /**
      * Shows the steps a cockpit set-up waits for, see SetupSteps, from the
      * flight's start until it set up, and again while it waits for power
-     * to do so anew, or for a route after the airport alone, or to load
-     * the fuel and payload left out, see CockpitSetup.pending: none with its
+     * to do so anew, or for a route after the airport alone, or to set
+     * again what a route changed, or to load the fuel and payload left
+     * out, see CockpitSetup.pending: none with its
      * switch off, once the aircraft has flown, before the turnaround after a
      * landing, or while SkyDemonConnect doesn't answer, nor, at its start,
      * for a route that waits for a tap on Send to avionics, or for the
@@ -20732,13 +20906,15 @@
      * counts for route, the newest, too, without having told of it: a
      * route saved again, or another from the same start, loaded there
      * before the aircraft has flown, changes nothing it set, see
-     * CockpitSetup.again, which tells where it does.
+     * CockpitSetup.again, which tells where it does, and before it that it
+     * waits to, for power, see CockpitSetup.pending.
      * @param {ServerRoute} route
      */
     countsForNewest(route) {
       return (
         this.pluginFor === null ||
         (this.pluginRoute.state === "loaded" &&
+          !this.pluginState.includes(AGAIN_YET_TEXT) &&
           this.setupFlew() === false &&
           sameStart(route, this.setUpLoads) &&
           this.setup.whyNot(route) === "")
@@ -26239,7 +26415,7 @@
         line = markedHtml(
           "",
           "Will be set" +
-            (done ? " again" : "") +
+            (done || next.again ? " again" : "") +
             (next.airport ? " for " + next.airport : ""),
         );
       } else if (done) {
@@ -26346,12 +26522,14 @@
       const s = this.props.sender;
       const r = next.route;
       const also = [];
-      if (!next.departure && r.points[0].aerodrome) {
+      // One that sets again only what changed has all its values.
+      const all = !steps.again;
+      if (all && !next.departure && r.points[0].aerodrome) {
         also.push(
           "the COM radios for " + ((r.airports || [])[0] || "its start"),
         );
       }
-      if (!steps.airport && !(s.facs.id === r.id && s.facs.result)) {
+      if (all && !steps.airport && !(s.facs.id === r.id && s.facs.result)) {
         also.push("the NAV radios for the route");
       }
       return [
@@ -26364,15 +26542,20 @@
 
     /**
      * The values that the set-up of next sets, see setupNext and
-     * comingCells, the fuel and payload where it would load them now:
-     * none without next, nor where the aircraft can't be read, which is
-     * logged.
+     * comingCells, the fuel and payload where it would load them now; of
+     * one that sets again what the route changed, those its state has the
+     * lines of, see CockpitSetup.pending: none without next, nor where the
+     * aircraft can't be read, which is logged.
      * @param {SetupFor | null} next
      * @param {StepsShown} steps
      * @returns {ReturnType<typeof comingCells>}
      */
     coming(next, steps) {
       const s = this.props.sender;
+      if (steps.again) {
+        const { figures } = setupCells(s.setupState.get().split("\n").slice(1));
+        return { figures, not: [] };
+      }
       try {
         if (next) {
           return comingCells(

@@ -42,7 +42,7 @@ of the airport at the route's first point:
 | Course of NAV1 and NAV2                          | the course to the VOR on its active, else the first leg's                                                      | the route, the VOR's declination          | without a NAV radio                                                                                                                                                                |
 | Altimeter                                        | the QNH, rounded down, in hPa or in inHg as the field gives it                                                 | MSFS's sea-level pressure                 | below 900 or above 1100 hPa                                                                                                                                                        |
 | Autopilot's altitude                             | VFR: the first leg's altitude; IFR: the filed level                                                            | the route                                 | while an altitude hold is engaged, without an autopilot, or for a route without an altitude                                                                                        |
-| Transponder's code                               | VFR: 1200 where the ICAO code starts with K or C, e.g. in the USA and Canada, 7000 with E or L, most of Europe | the departure's ICAO code or region       | elsewhere; IFR; over a code ATC may have assigned; after the first set-up, but for a new place after a move; in a turnaround                                                       |
+| Transponder's code                               | VFR: 1200 in Canada and the USA with Alaska and Hawaii, 7000 where the code starts with E or L, most of Europe | the departure's ICAO code or region       | elsewhere; IFR; over a code ATC may have assigned; after the first set-up, but for a new place after a move; in a turnaround                                                       |
 | COM standby for the arrival, in flight           | see [Arrival presets](#arrival-presets)                                                                        | MSFS's airport data of the destination    | what you tuned already, and all of it on a circuit                                                                                                                                 |
 
 What isn't set stays as it is, and so does a radio the aircraft lacks.
@@ -145,7 +145,8 @@ route sets again what it changed: the autopilot's altitude, the heading
 bug and courses, the NAV radios, the ADF, and the COM radios where
 MSFS's airport data changed. So does another route from the same start,
 e.g. to another destination. What you changed since stays, and so does
-the QNH. Fuel and payload on board stay where a route plugin loads the
+the QNH. With the avionics off it waits for their power, as the page
+shows. Fuel and payload on board stay where a route plugin loads the
 routes: the check [before takeoff](efb.md#before-takeoff) tells you
 where they differ.
 

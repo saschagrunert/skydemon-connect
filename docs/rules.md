@@ -710,7 +710,7 @@ Who sets up, and when:
    again, unless another route was set up meanwhile,
    `armed again after …` in [the log](#the-log-line-by-line); after
    another route, a route plugin loads it anew instead. Once a route
-   plugin loads the routes, the EFB app forgets it for good.
+   plugin loads the routes, the EFB app forgets it.
 5. A route loaded or sent before MSFS found all its points is loaded or
    sent again once it has, at its start on the ground, unless its flight
    plan was changed, and sets up with its VORs and NDBs; never found, it
@@ -727,8 +727,8 @@ What stays yours:
    24 and the [arrival presets](#arrival-presets).
 8. After a move, where a set-up ran more than 5 NM away, the new place
    sets up once, as at a start, also for a route that starts where the
-   flight flown began or one saved in flight and not sent yet, without
-   being sent again. Where none ran, a set-up still waiting waits on.
+   flight flown began or one saved in flight and not sent yet.
+   Where none ran, a set-up still waiting waits on.
 
 Read back and read again:
 
@@ -740,7 +740,7 @@ Read back and read again:
     as it has it; at another value, it was changed meanwhile.
 11. 10 seconds after the last read back, each value is read again; one
     no longer as set, not taken or changed meanwhile is set again, once,
-    where rule 2 still lets it, but not over a code
+    where rules 2 and 3 still let it, but not over a code
     [The transponder](#the-transponder) leaves, nor over a frequency
     tapped, see [The pilot log](#the-pilot-log), and read again 10
     seconds later, see [the log](#the-log-line-by-line).
@@ -758,9 +758,11 @@ Changed at the start:
     rule 9 of [Fuel and payload](#fuel-and-payload).
 14. Each goes in only where the aircraft still holds what the set-up put
     there, or, of a side it didn't set, what it held at the last read
-    back; else it stays, and its line says why.
-15. It waits as the set-up does, is given up once the aircraft has
-    flown, and reads back and again 10 seconds later, not after 60.
+    back; else it stays, and its line says why. What the avionics
+    changed as they started since doesn't count as yours.
+15. With something to set, it waits as the set-up does, is given up once
+    the aircraft has flown, and reads back and again 10 seconds later,
+    not after 60.
 
 Anew with a tap, in the EFB app:
 
@@ -768,9 +770,10 @@ Anew with a tap, in the EFB app:
     again** once the avionics have the route, set up all of it anew as
     [Anew with a tap](cockpit-setup.md#anew-with-a-tap) says.
 17. Until it sets, what was set up stays, and for good should the
-    aircraft taxi, leave the start or fly first, the switch go off or
-    another route come (rule 13). A tap in flight, or away from the
-    start after a set-up, only sends the route.
+    aircraft taxi, leave the start or fly, the switch go off or another
+    route come (rule 13). Where the airport alone waits, a route from
+    there takes its place. A tap in flight, or away from the start after
+    a set-up, only sends the route.
 
 A turnaround:
 
@@ -793,8 +796,7 @@ A turnaround:
     holds for the next route of a plan with several landings where the
     avionics took the one flown.
 22. What counts as fuel and payload you changed starts anew at the
-    landing: a refuel at the stand is yours, also after a flight without
-    a route.
+    landing: a refuel at the stand is yours.
 
 Without a route:
 
@@ -805,9 +807,9 @@ Without a route:
     flight's start, in each turnaround and after a move; never with
     SkyDemon routes off.
 24. A route that counts later, e.g. with a tap or saved at the stand,
-    sets up at its start, before the aircraft has flown; what you changed
-    of the airport's set-up stays, as by rule 14. Loaded or sent with a
-    tap elsewhere, the airport still sets up first.
+    sets up at its start; what you changed of the airport's set-up stays,
+    as by rule 14. Loaded or sent with a tap elsewhere, the airport still
+    sets up first.
 
 ## What the cockpit set-up sets
 
@@ -825,7 +827,7 @@ Guide: [What it sets](cockpit-setup.md#what-it-sets).
 2. What the EFB app set up stays shown until another route comes or the
    flight ends. A route plugin's shows after the avionics' name, at the
    time the app first had it, until the flight ends or the plugin sets up
-   again, e.g. the airport alone after the landing.
+   again.
 
 ## The fuel totalizer
 
@@ -1003,9 +1005,9 @@ CockpitSetup.altInitialized; shared/constants.js AP_ALT_EVENT -->
 VFR_CODES, FREE_CODES -->
 
 1. Of a VFR route, the code goes to the VFR one by the departure's ICAO
-   code, else MSFS's region: 1200 for K and C, 7000 for E and L;
-   elsewhere `Transponder not set: no VFR code known for FACT`. Its mode
-   stays.
+   code, else MSFS's region: 1200 for K, C, Alaska's PA, PF, PO and PP
+   and Hawaii's PH, 7000 for E and L; elsewhere
+   `Transponder not set: no VFR code known for FACT`. Its mode stays.
 2. Only over 1200, 7000, 2000, 2200 or 0000: any other
    `stays, not set to 7000: ATC may have assigned it`, also one dialled
    in within the next 10 seconds.
