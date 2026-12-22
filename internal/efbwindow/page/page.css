@@ -1,0 +1,155 @@
+/* The page's own style: what stands around the EFB app's page, and what
+   that shows otherwise here, where it is for looking. The rest is the
+   app's own, its STYLE. */
+
+html {
+  height: 100%;
+  background: #1a1d24;
+  color: white;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin: 0;
+}
+
+/* At night: less light, of all of the page. */
+html.dim {
+  background: #0b0d10;
+}
+
+html.dim body {
+  filter: brightness(0.45);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 24px;
+  color: #a0a8b8;
+  font-size: 16px;
+}
+
+button {
+  padding: 4px 14px;
+  border: 1px solid #5b6474;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button[aria-pressed="true"] {
+  border-color: #3aa0e0;
+  color: white;
+}
+
+/* Why there is no page, or that it is an old one. */
+#news {
+  margin: 8px 24px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: #4a3c1c;
+  font-size: 20px;
+  line-height: 1.4;
+}
+
+#news:empty {
+  display: none;
+}
+
+#page {
+  flex: 1;
+  min-height: 0;
+}
+
+#page.old {
+  opacity: 0.35;
+}
+
+/* No bar and no buttons of the EFB's lie over the page here. */
+#page .skydemon-connect {
+  padding-top: 0;
+}
+
+#page .sdc-end {
+  height: 24px;
+}
+
+/* Each button acts on the sim or the PC, which only the tablet does: none
+   shows here, also none added later, nor what tells of them. */
+#page .sdc-button,
+#page .sdc-buttons,
+#page .sdc-aside,
+#page .sdc-track,
+#efb-useLine,
+#efb-fileLine > .sdc-hint,
+#efb-importLine > .sdc-hint,
+#efb-importCard > .sdc-hint,
+#efb-createCard .sdc-hint {
+  display: none;
+}
+
+/* But those that tell something, as text: the routes of a file, and the
+   frequencies. */
+#page #efb-fileRoutes,
+#page .sdc-freqs {
+  display: flex;
+}
+
+#page .sdc-route,
+#page .sdc-freqs .sdc-button {
+  display: block;
+  flex: 0 1 auto;
+  margin-right: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+#page .sdc-route.sdc-picked {
+  background: none;
+}
+
+/* What a click opens: the status line the Cockpit page, unless that is
+   shown. */
+#page .sdc-tab,
+#page .sdc-fold,
+#page .sdc-leg {
+  cursor: pointer;
+}
+
+#page .sdc-main:not(:has(#efb-cockpitTab.sdc-on)) .sdc-status {
+  cursor: pointer;
+}
+
+/* A window may be narrower than the EFB ever is: the values, two beside
+   each other, stay on their lines, the leg's altitude goes below the next
+   point, and the table of the tanks and seats is smaller. */
+@media (max-width: 460px) {
+  #page .sdc-three .sdc-figure {
+    width: 50%;
+  }
+
+  #page .sdc-next {
+    flex-wrap: wrap;
+  }
+
+  #page .sdc-next > :first-child {
+    flex: 1 1 100%;
+  }
+
+  #page .sdc-next .sdc-huge {
+    margin-left: 0;
+  }
+
+  #page .sdc-loads {
+    font-size: 0.68em;
+  }
+}

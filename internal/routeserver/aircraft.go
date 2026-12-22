@@ -61,11 +61,11 @@ const (
 	logInvalidEvery = pace.LogEvery
 )
 
-// postsBody reports whether r posts to AircraftPath, MeasuredPath or
-// WeatherPath: the only requests with a body.
+// postsBody reports whether r posts to AircraftPath, MeasuredPath,
+// WeatherPath or WindowPath: the only requests with a body.
 func postsBody(r *http.Request) bool {
 	switch r.URL.Path {
-	case AircraftPath, MeasuredPath, WeatherPath:
+	case AircraftPath, MeasuredPath, WeatherPath, WindowPath:
 		return r.Method == http.MethodPost
 	}
 

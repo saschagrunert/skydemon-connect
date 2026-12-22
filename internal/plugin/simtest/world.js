@@ -243,9 +243,10 @@ class World {
    * app's page: with headers of its own, a browser engine asks
    * SkyDemonConnect first whether it may send them, by a request of its
    * own, see mayPost. Another request, e.g. one with a body, fails the
-   * session, see fault, until a scenario needs one and adds it: only the
+   * session, see fault, until a scenario needs one and adds it: the
    * scripted stand-in takes a body, of the cruise measured, see
-   * Scripted.measured.
+   * Scripted.measured, and the real one, of the page for its window, see
+   * Remote.pages.
    */
   fetch(who, url, init) {
     const target = String(url).replace(/^[a-z]+:\/\/[^/?]*/, "");
@@ -257,7 +258,8 @@ class World {
       .concat(has("body") ? ["a body"] : []);
     const sent = Object.assign({}, init && init.headers);
     const body = has("body")
-      ? this.server.measured && target.startsWith("/measured?")
+      ? (this.server.measured && target.startsWith("/measured?")) ||
+        (this.server.pages && target.startsWith("/efb-page?"))
       : true;
     if (method === "GET" ? more.length > 0 : method !== "POST" || !body) {
       this.fault(

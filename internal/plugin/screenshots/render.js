@@ -19,7 +19,9 @@
  * losslessly, as oxipng does, so that it stays as committed otherwise.
  *
  * Both also fail where a live value of the Flight page breaks or doesn't
- * fit, see checkValues.
+ * fit, see checkValues, and where the page's window in the PC's browser
+ * shows a state otherwise than the EFB, see checkWindow: that window, with
+ * the state WINDOW_STATE, is an image too, WINDOW_IMAGE.
  */
 "use strict";
 
@@ -71,6 +73,20 @@ const MAX_PIXELS = 0;
 // oxipng's level, of 0 to 6: 4 takes a few seconds an image, for a
 // third less than Chromium's PNG images.
 const OXIPNG_LEVEL = 4;
+// The page's window in the PC's browser: where the files of it are, whose
+// server is internal/efbwindow, its address, and what that server lets the
+// page do, as its policy has it; and the state the image of it shows, and
+// its size.
+const WINDOW_DIR = path.join(ROOT, "internal/efbwindow/page");
+const WINDOW_URL = "http://localhost:49081/";
+const WINDOW_POLICY =
+  "default-src 'none'; script-src 'self'; style-src 'self';" +
+  " img-src 'self'; connect-src 'self'";
+const WINDOW_STATE = "flight";
+const WINDOW_SIZE = { width: 1280, height: 800 };
+const WINDOW_IMAGE = "window-1280.png";
+// The widths, narrower than the EFB's, a browser's window may have too.
+const WINDOW_NARROW = [360, 400];
 // The EFB's background, behind the app.
 const BACKGROUND = "#1a1d24";
 
@@ -89,16 +105,20 @@ function appScript() {
   return src.slice(0, end) + GETTER + src.slice(end);
 }
 
-/** The page's style: Inter for all text, the EFB's background. */
-function style() {
+/** The fonts of the images: Inter, as Screenshot Inter. */
+function fontFaces() {
   const face = (file, weight) =>
     "@font-face { font-family: 'Screenshot Inter'; font-style: normal;" +
     ` font-weight: ${weight}; src: url(data:font/woff2;base64,` +
     fs.readFileSync(path.join(__dirname, "fonts", file)).toString("base64") +
     ") format('woff2'); }";
+  return [face("Inter-Regular.woff2", 400), face("Inter-Bold.woff2", 700)];
+}
+
+/** The page's style: Inter for all text, the EFB's background. */
+function style() {
   return [
-    face("Inter-Regular.woff2", 400),
-    face("Inter-Bold.woff2", 700),
+    ...fontFaces(),
     `html, body { margin: 0; background: ${BACKGROUND}; }`,
     "body { font-family: 'Screenshot Inter'; }",
     // The whole page, not the EFB's window of it, which would scroll.
@@ -323,14 +343,259 @@ async function checkValues(open) {
 }
 
 /**
+ * The window of the EFB app's page in the PC's browser, of browser, of
+ * size, showing what the EFB app of efb hands over, efb the page of a
+ * state of states.js as opener has it: the files the server serves, as it
+ * serves them, with its policy, unless anyStyle, for the image's fonts.
+ * What the pilot opened on the EFB's page is opened here too. The sim is
+ * out of its reach: page.js throws where the script asks it.
+ */
+async function openWindow(browser, efb, size, anyStyle) {
+  const text = await efb.evaluate(() =>
+    __get("windowJson")(__get("windowState")(shown.sender)),
+  );
+  const files = {
+    "/": ["text/html", fs.readFileSync(path.join(WINDOW_DIR, "index.html"))],
+    "/SkyDemonConnect.js": ["text/javascript", appScript()],
+    "/icon.svg": [
+      "image/svg+xml",
+      fs.readFileSync(path.join(path.dirname(SCRIPT), "icon.svg")),
+    ],
+  };
+  for (const [name, type] of [
+    ["page.js", "text/javascript"],
+    ["page.css", "text/css"],
+  ]) {
+    files["/" + name] = [type, fs.readFileSync(path.join(WINDOW_DIR, name))];
+  }
+  const context = await browser.newContext({
+    viewport: size,
+    deviceScaleFactor: SCALE,
+    locale: "en-GB",
+    timezoneId: "UTC",
+    bypassCSP: anyStyle,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      errors.push(msg.text());
+    }
+  });
+  let ready = false;
+  await page.route("**/*", (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/state") {
+      return route.fulfill({
+        status: ready ? 200 : 204,
+        headers: {
+          "Skydemonconnect-Build": "b",
+          "Skydemonconnect-News": ready ? "page" : "waiting",
+          "Skydemonconnect-Page": "1",
+        },
+        body: ready ? text : "",
+      });
+    }
+    const [type, body] = files[pathname];
+    return route.fulfill({
+      body,
+      headers: {
+        "Content-Type": type + "; charset=utf-8",
+        "Content-Security-Policy": WINDOW_POLICY,
+      },
+    });
+  });
+  await page.goto(WINDOW_URL);
+  // Before there is a page to show: its view, for below.
+  await page.evaluate(() => {
+    const App = __get("SkyDemonConnect");
+    const inWindow = App.inWindow;
+    App.inWindow = (state) => (window.shown = inWindow(state));
+  });
+  ready = true;
+  await page
+    .waitForFunction(
+      () => window.shown && document.getElementById("news").textContent === "",
+    )
+    .catch((e) => errors.push(String(e)));
+  if (errors.length === 0) {
+    const opened = await efb.evaluate(() => {
+      const { open, openPoint, openLeg, unfolded, picked } = shown.view;
+      return { open, openPoint, openLeg, unfolded, picked };
+    });
+    await page.evaluate((opened) => {
+      Object.assign(shown.view, opened);
+      shown.view.showAll();
+    }, opened);
+  }
+  if (errors.length > 0) {
+    throw new Error("the window: " + errors.join("; "));
+  }
+  return page;
+}
+
+/**
+ * What is wrong in page, the window of the EFB app's page as openWindow
+ * has it, on each of its tabs: a button that shows, a card with nothing
+ * but its heading, whose button page.css leaves out, a hand over the
+ * status line where a click does nothing, a page wider than the window,
+ * and a value broken over two lines, or out of its place.
+ */
+async function windowProblems(page) {
+  const problems = [];
+  for (const tab of await page.locator(".sdc-tab").all()) {
+    await tab.click();
+    const found = await page.evaluate(() => {
+      const wrong = [];
+      const all = (selector) =>
+        Array.from(document.querySelectorAll(selector)).filter((el) =>
+          el.checkVisibility(),
+        );
+      for (const el of all(".sdc-button")) {
+        if (!el.closest(".sdc-freqs, #efb-fileRoutes")) {
+          wrong.push("a button shows: " + el.textContent);
+        }
+      }
+      for (const el of all(".sdc-card")) {
+        const head = el.querySelector(".sdc-head");
+        const text = el.innerText.trim();
+        if (text === (head ? head.innerText.trim() : "")) {
+          wrong.push("a card with nothing in it: " + text);
+        }
+      }
+      const cockpit = document.getElementById("efb-cockpitTab");
+      const opens = !cockpit.classList.contains("sdc-on");
+      for (const el of all(".sdc-status")) {
+        if ((window.getComputedStyle(el).cursor === "pointer") !== opens) {
+          wrong.push("the status line's hand");
+        }
+      }
+      const root = document.querySelector(".skydemon-connect");
+      if (root.scrollWidth > root.clientWidth) {
+        wrong.push("wider than the window: " + root.scrollWidth + " px");
+      }
+      for (const el of all(".sdc-three .sdc-value, .sdc-next .sdc-to")) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = Array.from(range.getClientRects(), (r) => r.top);
+        const high = parseFloat(window.getComputedStyle(el).lineHeight) / 2;
+        const { right } = el.parentElement.getBoundingClientRect();
+        if (
+          Math.max(...lines) - Math.min(...lines) > high ||
+          range.getBoundingClientRect().right > right + 0.5
+        ) {
+          wrong.push("doesn't fit on its line: " + el.textContent);
+        }
+      }
+      return wrong;
+    });
+    const { width } = page.viewportSize();
+    const name = await tab.textContent();
+    problems.push(...found.map((p) => p + " (" + name + ", " + width + " px)"));
+  }
+  return problems;
+}
+
+/**
+ * Fails unless the window of the EFB app's page in the PC's browser shows
+ * each state of states.js as the EFB does, element by element and text by
+ * text, from what the app hands over alone: so nothing the page shows can
+ * be forgotten there. What page.css leaves out there is in it all the
+ * same, but the pilot log's hint, which leaves out the tap that tunes.
+ * Also for what windowProblems finds.
+ */
+async function checkWindow(browser, open, states) {
+  // The parts of the page, by their classes, attributes and texts, and
+  // which don't show.
+  const parts = () => {
+    const lines = [];
+    const add = (el, depth) => {
+      if (el.nodeType === Node.TEXT_NODE) {
+        const text = el.data.replace(", a frequency to tune it", "");
+        lines.push(" ".repeat(depth) + text);
+      } else if (el.localName !== "style") {
+        const told = Array.from(el.attributes)
+          .filter((a) => !["class", "hidden", "id", "style"].includes(a.name))
+          .map((a) => " " + a.name + "=" + a.value);
+        const classes = Array.from(el.classList).sort().join(".");
+        lines.push(
+          " ".repeat(depth) +
+            el.localName +
+            (classes ? "." + classes : "") +
+            told.join("") +
+            (el.style && el.style.display === "none" ? " (not shown)" : ""),
+        );
+        el.childNodes.forEach((child) => add(child, depth + 1));
+      }
+    };
+    add(document.querySelector(".skydemon-connect"), 0);
+    return lines;
+  };
+  const size = SIZES[0];
+  for (const state of states) {
+    const efb = await open(state, size);
+    const page = await openWindow(browser, efb, size, false);
+    const want = await efb.evaluate(parts);
+    const got = await page.evaluate(parts);
+    const problems = await windowProblems(page);
+    for (const width of WINDOW_NARROW) {
+      await page.setViewportSize({ width, height: size.height });
+      problems.push(...(await windowProblems(page)));
+    }
+    const at = want.findIndex((line, i) => line !== got[i]);
+    if (at >= 0 || got.length !== want.length) {
+      problems.push(
+        "the EFB shows " + want[at] + ", the window " + got[Math.max(at, 0)],
+      );
+    }
+    await page.context().close();
+    // The same where the page has nothing but Load to offer: "", as told
+    // without why it is needed, see PageState.
+    await efb.evaluate(() => {
+      const { page } = shown.sender;
+      page.set(Object.assign({}, page.get(), { load: "" }));
+    });
+    const load = await openWindow(browser, efb, size, false);
+    problems.push(...(await windowProblems(load)));
+    await load.context().close();
+    await efb.context().close();
+    if (problems.length > 0) {
+      throw new Error(state + " in the window: " + problems.join("; "));
+    }
+  }
+}
+
+/** The image of the window of the EFB app's page, see checkWindow. */
+async function windowImage(browser, open) {
+  const efb = await open(WINDOW_STATE, WINDOW_SIZE);
+  const page = await openWindow(browser, efb, WINDOW_SIZE, true);
+  await page.evaluate(async (faces) => {
+    const sheet = new CSSStyleSheet();
+    // A constructed sheet takes no font faces.
+    const style = document.createElement("style");
+    style.textContent = faces;
+    document.head.append(style);
+    sheet.replaceSync("html { font-family: 'Screenshot Inter' !important; }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    await Promise.all(Array.from(document.fonts, (f) => f.load()));
+  }, fontFaces().join("\n"));
+  const png = await page.screenshot({ animations: "disabled", caret: "hide" });
+  await page.context().close();
+  await efb.context().close();
+  return png;
+}
+
+/**
  * Renders every state at each of its widths, and hands each to take,
- * with its file's name and its PNG, in turn.
+ * with its file's name and its PNG, in turn, and the window's.
  */
 async function render(browser, take) {
   const states = fs.readFileSync(path.join(__dirname, "states.js"), "utf8");
   const byWidth = statesByWidth(states);
   const open = opener(browser, states);
   await checkValues(open);
+  await checkWindow(browser, open, new Set([...byWidth.values()].flat()));
   for (const size of SIZES) {
     const { width } = size;
     for (const state of byWidth.get(width)) {
@@ -352,6 +617,7 @@ async function render(browser, take) {
       await take(state + "-" + width + ".png", png);
     }
   }
+  await take(WINDOW_IMAGE, await windowImage(browser, open));
 }
 
 /**

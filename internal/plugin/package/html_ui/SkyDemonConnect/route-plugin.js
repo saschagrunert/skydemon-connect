@@ -1462,7 +1462,7 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads,
    * setupDone, setupState, routeState, routeText, routeChosen, notices,
-   * simFlight, weather, wanted, version }, route null for a 404, reason
+   * simFlight, weather, wanted, version, window }, route null for a 404, reason
    * then why, "" for none saved yet, also from an older SkyDemonConnect,
    * which says none; setup whether the cockpit set-up is on, as it is
    * unless the answer says it's off, also from an older one; loads alike
@@ -1482,9 +1482,10 @@
    * SimWeather, 0 while it wants none; wanted, for the route plugin, what
    * the pilot tapped for it on the EFB app's page, see wantedOf, null for
    * nothing; version, SkyDemonConnect's, e.g. "v0.9.1-31-gbcaddc6", "" for
-   * none. A route that can't be read throws, also JSON that isn't one, of
-   * two points or more, which the scripts would otherwise fail on at each
-   * answer, unsaid.
+   * none; window, for the EFB app, that a window of its page is open in
+   * the PC's browser, "" for none, see WindowFeed. A route that can't be
+   * read throws, also JSON that isn't one, of two points or more, which
+   * the scripts would otherwise fail on at each answer, unsaid.
    */
   function routeOf(resp, body) {
     if (resp.ok) {
@@ -1512,6 +1513,7 @@
         weather: weatherSetOf(route.gdl90Weather),
         wanted: wantedOf(route.wanted),
         version: textOf(route.version),
+        window: textOf(route.window),
       };
     }
     let reason = "";
@@ -1527,6 +1529,7 @@
     /** @type {ServerWanted | null} */
     let wanted = null;
     let version = "";
+    let windowOpen = "";
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -1542,6 +1545,7 @@
         weather = weatherSetOf(why.gdl90Weather);
         wanted = wantedOf(why.wanted);
         version = textOf(why.version);
+        windowOpen = textOf(why.window);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -1560,6 +1564,7 @@
       weather,
       wanted,
       version,
+      window: windowOpen,
     };
   }
 

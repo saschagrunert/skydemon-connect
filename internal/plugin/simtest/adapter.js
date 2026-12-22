@@ -121,19 +121,37 @@ function targetIn(html, attribute, value) {
   return null;
 }
 
-/**
- * The page of app, the EFB app installed, rendered: { said, shown, amber,
- * banded, busy, tap, tapIn }.
- * said is the text of its element of name, one of the view's refs, its lines
- * with " | " between, "" while it is hidden or has none; shown whether
- * it isn't hidden itself; amber whether it warns, banded whether over its
- * whole width, and busy whether its dot is blue; tap taps it, and tapIn what it has with that value of an
- * attribute, e.g. a button, the click going on to the page around it.
- */
+/** The page of app, the EFB app installed, rendered, see pageOf. */
 function efbView(app) {
-  const { view } = fieldsOf(app.render(), "the EFB app's page", ["view"]);
+  return pageOf(fieldsOf(app.render(), "the EFB app's page", ["view"]).view);
+}
+
+/**
+ * The page in a window of the PC's browser, drawn by App, the EFB app's
+ * class, of state, what the app handed over, rendered: see pageOf, with
+ * show, which takes each state after it.
+ */
+function windowView(App, state) {
+  const { view, show } = App.inWindow(state);
+  view.onAfterRender(view.render());
+  return Object.assign(pageOf(view), { show });
+}
+
+/**
+ * A page rendered, of view: { names, html, said, shown, amber, banded,
+ * busy, tap, tapIn }. names are those of its elements, the view's refs,
+ * and html what one has; said is the text of its element of name, one of
+ * the view's refs, its lines with " | " between, "" while it is hidden or
+ * has none; shown whether it isn't hidden itself; amber whether it warns,
+ * banded whether over its whole width, and busy whether its dot is blue;
+ * tap taps it, and tapIn what it has with that value of an attribute, e.g.
+ * a button, the click going on to the page around it.
+ */
+function pageOf(view) {
   const element = (name) => fieldsOf(view.refs, "the page", [name])[name];
   return {
+    names: Object.keys(view.refs),
+    html: (name) => element(name).instance.innerHTML,
     said: (name) => {
       const el = element(name).instance;
       return el.style.display === "none"
@@ -220,4 +238,11 @@ function pluginTimes(plugin) {
   return Object.assign({}, fieldsOf(blocks, whose, ["times"]).times);
 }
 
-module.exports = { efbPage, efbView, efbCounts, pluginCounts, pluginTimes };
+module.exports = {
+  efbPage,
+  efbView,
+  windowView,
+  efbCounts,
+  pluginCounts,
+  pluginTimes,
+};

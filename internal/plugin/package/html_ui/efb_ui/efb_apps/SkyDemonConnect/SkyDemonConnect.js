@@ -581,6 +581,10 @@
   const WEATHER_SET_PARAM = "set";
   const WEATHER_NOTES_PARAM = "notes";
   const WEATHER_NOTES_MAX = 1000;
+  // A POST there, with the header, hands what the page shows to
+  // SkyDemonConnect, for its window in the PC's browser, while its answers
+  // tell that one is open: see WindowFeed and efbwindow.Window.
+  const WINDOW_URL = "http://127.0.0.1:49080/efb-page?";
   const MAX_METARS = 30;
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the
@@ -1016,7 +1020,7 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads,
    * setupDone, setupState, routeState, routeText, routeChosen, notices,
-   * simFlight, weather, wanted, version }, route null for a 404, reason
+   * simFlight, weather, wanted, version, window }, route null for a 404, reason
    * then why, "" for none saved yet, also from an older SkyDemonConnect,
    * which says none; setup whether the cockpit set-up is on, as it is
    * unless the answer says it's off, also from an older one; loads alike
@@ -1036,9 +1040,10 @@
    * SimWeather, 0 while it wants none; wanted, for the route plugin, what
    * the pilot tapped for it on the EFB app's page, see wantedOf, null for
    * nothing; version, SkyDemonConnect's, e.g. "v0.9.1-31-gbcaddc6", "" for
-   * none. A route that can't be read throws, also JSON that isn't one, of
-   * two points or more, which the scripts would otherwise fail on at each
-   * answer, unsaid.
+   * none; window, for the EFB app, that a window of its page is open in
+   * the PC's browser, "" for none, see WindowFeed. A route that can't be
+   * read throws, also JSON that isn't one, of two points or more, which
+   * the scripts would otherwise fail on at each answer, unsaid.
    */
   function routeOf(resp, body) {
     if (resp.ok) {
@@ -1066,6 +1071,7 @@
         weather: weatherSetOf(route.gdl90Weather),
         wanted: wantedOf(route.wanted),
         version: textOf(route.version),
+        window: textOf(route.window),
       };
     }
     let reason = "";
@@ -1081,6 +1087,7 @@
     /** @type {ServerWanted | null} */
     let wanted = null;
     let version = "";
+    let windowOpen = "";
     try {
       const why = JSON.parse(body);
       if (why && typeof why.reason === "string") {
@@ -1096,6 +1103,7 @@
         weather = weatherSetOf(why.gdl90Weather);
         wanted = wantedOf(why.wanted);
         version = textOf(why.version);
+        windowOpen = textOf(why.window);
       }
     } catch (e) {
       console.log("[SkyDemonConnect] no reason: " + errorText(e));
@@ -1114,6 +1122,7 @@
       weather,
       wanted,
       version,
+      window: windowOpen,
     };
   }
 
@@ -3139,6 +3148,7 @@
     "formRoutes",
     "formRevision",
     "version",
+    "window",
   ];
 
   /**
@@ -18735,6 +18745,16 @@
       // restarted, see pollOnce.
       /** @type {number | null} */
       this.simFlight = null;
+      // nextAirport is what the app's set-up of an airport alone waited
+      // with last, see setupNext. landing is the landing the page tells,
+      // in the sim's UTC, null for none, and landedNear where, see
+      // landedAt.
+      /** @type {SetupFor | null} */
+      this.nextAirport = null;
+      /** @type {number | null} */
+      this.landing = null;
+      /** @type {LandedAt | null} */
+      this.landedNear = null;
       // steps: what a cockpit set-up still waits for, as setupSteps tells
       // it, null for none of its steps, see showSteps. page: what the
       // page shows by the flight, see refreshPage.
@@ -18743,6 +18763,10 @@
       this.steps = sdk.Subject.create(/** @type {StepsShown | null} */ (null));
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(firstPage());
+      // window hands the page over to its window in the PC's browser, whose
+      // WindowSender is looking.
+      this.window = new WindowFeed(this);
+      this.looking = false;
     }
 
     start() {
@@ -18837,6 +18861,9 @@
         // same, else the live log, the block times and the taxi check
         // would stop for good.
         this.refreshPage();
+        if (inFlight()) {
+          this.window.tick();
+        }
       } catch (e) {
         console.error("[SkyDemonConnect] page: " + errorText(e));
       } finally {
@@ -19110,6 +19137,128 @@
         : again
           ? "Send again"
           : "Send to avionics";
+    }
+
+    /**
+     * What the page says that the cockpit set-up steps wait for will set:
+     * figures, the values as far as known, and hint, what else, and what
+     * not, in words, "" for nothing: see coming and alsoComing.
+     * @param {StepsShown} steps
+     */
+    setupComing(steps) {
+      const next = this.setupNext(steps);
+      const { figures, not } = this.coming(next, steps);
+      return {
+        figures,
+        hint: [this.alsoComing(next, steps)]
+          .concat(not)
+          .filter(Boolean)
+          .join(". "),
+      };
+    }
+
+    /**
+     * What the set-up that steps wait for sets up, as far as the page
+     * knows: the newest route with the facilities looked up for it, or,
+     * of the airport alone, what the app's own waits with; null for a
+     * route plugin's, or without a route just then.
+     * @param {StepsShown} steps
+     * @returns {SetupFor | null}
+     */
+    setupNext(steps) {
+      if (steps.airport) {
+        const w = this.setup.waiting;
+        if (w && airportOnly(w.route)) {
+          this.nextAirport = w;
+        }
+        // Kept, as it doesn't wait any more once it runs.
+        const next = this.nextAirport;
+        return next && next.route.id === AIRPORT_ROUTE + steps.airport
+          ? next
+          : null;
+      }
+      const route = this.route;
+      if (!route) {
+        return null;
+      }
+      const facs =
+        this.facs.id === route.id && this.facs.result
+          ? this.facs.result.facs
+          : [];
+      // As setUp hands them to the set-up.
+      return {
+        route,
+        departure: (route.points[0].aerodrome && facs[0]) || null,
+        fixes: facs.slice(1),
+      };
+    }
+
+    /**
+     * What else the set-up that steps wait for will set, of next, see
+     * setupNext, whose values the page doesn't know yet, and what it
+     * won't, in words, "" for nothing.
+     * @param {SetupFor | null} next
+     * @param {StepsShown} steps
+     */
+    alsoComing(next, steps) {
+      if (!next) {
+        return steps.airport ? "The QNH and the COM radios" : "";
+      }
+      const r = next.route;
+      const also = [];
+      // One that sets again only what changed has all its values.
+      const all = !steps.again;
+      if (all && !next.departure && r.points[0].aerodrome) {
+        also.push(
+          "the COM radios for " + ((r.airports || [])[0] || "its start"),
+        );
+      }
+      if (
+        all &&
+        !steps.airport &&
+        !(this.facs.id === r.id && this.facs.result)
+      ) {
+        also.push("the NAV radios for the route");
+      }
+      return [
+        also.length > 0 ? "Also " + also.join(" and ") : "",
+        steps.noLoads ? "Not the fuel and payload: " + steps.noLoads : "",
+      ]
+        .filter(Boolean)
+        .join(". ");
+    }
+
+    /**
+     * The values that the set-up of next sets, see setupNext and
+     * comingCells, the fuel and payload where it would load them now; of
+     * one that sets again what the route changed, those its state has the
+     * lines of, see CockpitSetup.pending: none without next, nor where the
+     * aircraft can't be read, which is logged.
+     * @param {SetupFor | null} next
+     * @param {StepsShown} steps
+     * @returns {ReturnType<typeof comingCells>}
+     */
+    coming(next, steps) {
+      if (steps.again) {
+        const { figures } = setupCells(
+          this.setupState.get().split("\n").slice(1),
+        );
+        return { figures, not: [] };
+      }
+      try {
+        if (next) {
+          return comingCells(
+            next,
+            this.loadsSwitch.on.get() && !steps.noLoads,
+            steps.coded,
+          );
+        }
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] what the set-up will set: " + errorText(e),
+        );
+      }
+      return { figures: [], not: [] };
     }
 
     /**
@@ -19511,6 +19660,54 @@
         this.counts(route) ||
         (!!route && !!this.keptFlown && route.id === this.keptFlown.id)
       );
+    }
+
+    /**
+     * Where the aircraft landed last, for the page, see nearestEnd: as it
+     * landed, null before a landing.
+     * @returns {LandedAt | null}
+     */
+    landedAt() {
+      const landing = this.times.get().landing;
+      if (landing !== this.landing) {
+        this.landing = landing;
+        // Another route may have come in the air, see Measured: the
+        // nearer destination, of one place the newer route's.
+        const d = this.details.get();
+        this.landedNear =
+          landing === null
+            ? null
+            : this.nearestEnd([
+                this.measured.taken,
+                d && this.shows(d.route) ? d : null,
+              ]);
+      }
+      return this.landedNear;
+    }
+
+    /**
+     * The destination of the routes of all, null for none, the aircraft
+     * landed nearest to, the later's of two as near, where it landed near
+     * it, as its ATA has it, see Tracker.follow, null elsewhere.
+     * @param {(RouteDetails | null)[]} all
+     * @returns {LandedAt | null}
+     */
+    nearestEnd(all) {
+      const at = positionKnown() ? planePosition() : null;
+      /** @type {LandedAt | null} */
+      let near = null;
+      let within = NEAR_START_M;
+      for (const d of at ? all : []) {
+        const end = d && d.route.points[d.route.points.length - 1];
+        const leg = d && d.legs.legs[d.legs.legs.length - 1];
+        const m =
+          at && end ? distanceM(at.lat, at.lon, end.lat, end.lon) : Infinity;
+        if (leg && m <= within) {
+          near = { name: leg.to, full: leg.toName };
+          within = m;
+        }
+      }
+      return near;
     }
 
     /**
@@ -20393,6 +20590,7 @@
         );
       }
       this.refreshPage();
+      this.window.told(answer.window);
       return POLL_MS;
     }
 
@@ -23058,6 +23256,294 @@
     }
   }
 
+  // The page in a window of the PC's browser, which SkyDemonConnect serves,
+  // for looking: while one is open, the app hands over what its page shows
+  // as data, see WindowFeed, and the window draws the page of it by this
+  // same script, see SkyDemonConnect.inWindow.
+
+  // What the page reads of a Sender besides its Subjects, each of which
+  // goes to a window as it is: its fields, and what its functions without
+  // arguments say. A value the view reads that is neither here nor a
+  // Subject is missing in the window: screenshots/render.js draws each
+  // screenshot's page both ways and compares them.
+  const WINDOW_FIELDS = [
+    "failing",
+    "reason",
+    "setupEarlier",
+    "setupWarn",
+    "taxiChecked",
+  ];
+  const WINDOW_SAID = [
+    "arrivalAlone",
+    "landedAt",
+    "sendText",
+    "setUpBefore",
+    "setUpSaid",
+    "setupOf",
+  ];
+  // The cockpit set-up's switches, and what they and each other tap of the
+  // page's that acts on the sim or the PC does: see WindowSender.act.
+  const WINDOW_SWITCHES = ["loadsSwitch", "setupSwitch"];
+  const WINDOW_ACTS = [
+    "answerSimBrief",
+    "createAircraft",
+    "fileOnVatsim",
+    "importSimBrief",
+    "loadNewest",
+    "pickFileRoute",
+    "planInSimBrief",
+    "sendNewest",
+    "setUpNow",
+    "toggleLoads",
+    "toggleSetup",
+    "useFileRoute",
+  ];
+
+  /**
+   * What the page shows now, by s, the app's Sender, as data for a window:
+   * the values of its Subjects, values, its fields and what its functions
+   * say, see WINDOW_FIELDS and WINDOW_SAID, its switches, what counts of
+   * the routes the page asks for, by their IDs, and what the cockpit
+   * set-up will set, see Sender.setupComing. The newest route itself is
+   * its ID alone, as the page asks no more of it.
+   * @param {Sender} s
+   */
+  function windowState(s) {
+    /** @type {Record<string, any>} */
+    const of = s;
+    /** @type {Record<string, any>} */
+    const values = {};
+    for (const name of Object.keys(of)) {
+      const v = of[name];
+      if (v && typeof v.get === "function" && typeof v.sub === "function") {
+        values[name] = v.get();
+      }
+    }
+    /** @type {Record<string, any>} */
+    const fields = {
+      files: { served: s.files.served },
+      route: s.route ? { id: s.route.id } : null,
+      setUpLoads: s.setUpLoads ? { loads: s.setUpLoads.loads } : null,
+    };
+    for (const name of WINDOW_FIELDS) {
+      fields[name] = of[name];
+    }
+    /** @type {Record<string, any>} */
+    const said = {};
+    for (const name of WINDOW_SAID) {
+      said[name] = of[name]();
+    }
+    /** @type {Record<string, { on: boolean, status: string }>} */
+    const switches = {};
+    for (const name of WINDOW_SWITCHES) {
+      switches[name] = { on: of[name].on.get(), status: of[name].status.get() };
+    }
+    /** @type {Record<string, { counts: boolean, shows: boolean, holds: boolean }>} */
+    const routes = {};
+    const d = s.details.get();
+    for (const r of [d && d.route, s.route]) {
+      if (r) {
+        routes[r.id] = {
+          counts: s.counts(r),
+          shows: s.shows(r),
+          holds: s.setUpHolds(r),
+        };
+      }
+    }
+    const steps = s.steps.get();
+    const coming = steps && !steps.loads ? s.setupComing(steps) : null;
+    return { values, fields, said, switches, routes, coming };
+  }
+
+  /** v as JSON, with the numbers it has none for, e.g. NaN, as { $n }. */
+  function windowJson(v) {
+    return JSON.stringify(v, (_, x) =>
+      typeof x === "number" && !Number.isFinite(x) ? { $n: String(x) } : x,
+    );
+  }
+
+  /** What text, windowJson's, tells. */
+  function ofWindowJson(text) {
+    return JSON.parse(text, (_, x) =>
+      x && typeof x.$n === "string" ? Number(x.$n) : x,
+    );
+  }
+
+  /**
+   * Hands what the page shows over to SkyDemonConnect, each second, while
+   * a window of it is open there, which each answer for the route tells,
+   * see told: nothing without one.
+   */
+  class WindowFeed {
+    /** @param {Sender} sender */
+    constructor(sender) {
+      this.sender = sender;
+      // challenge is the last answer's window, "" for none open, see told;
+      // id tells this app from one of another tablet, and sent counts what
+      // it handed over: see url. posting is set while one is on its way,
+      // and said is why the last wasn't taken, logged once.
+      this.challenge = "";
+      this.id = newNonce();
+      this.sent = 0;
+      this.posting = false;
+      this.said = "";
+    }
+
+    /**
+     * Takes challenge, an answer's window, see routeOf.
+     * @param {string} challenge
+     */
+    told(challenge) {
+      this.challenge = challenge;
+    }
+
+    /**
+     * Where body, the page, goes: the query proves that it is this app's,
+     * by the token the plugin was installed with, for the window open now,
+     * once: see efbwindow.Proof.
+     * @param {string} body
+     */
+    url(body) {
+      this.sent++;
+      const of = [
+        this.challenge,
+        this.id,
+        String(this.sent),
+        PLUGIN_ID,
+        hex(sha256(utf8Bytes(body))),
+      ];
+      return (
+        WINDOW_URL +
+        ["window", "id", "n", "plugin", "body"]
+          .map((name, i) => name + "=" + queryValue(of[i]))
+          .concat(
+            "by=" + hmacSha256(TOKEN, ["/efb-page"].concat(of).join("\n")),
+          )
+          .join("&")
+      );
+    }
+
+    /**
+     * Hands the page over once, unless none is open or the one before is
+     * still on its way. One that isn't taken, e.g. as the window was
+     * closed, ends it until an answer tells of one again.
+     */
+    async tick() {
+      // Without a token, nothing would be taken.
+      if (this.challenge === "" || this.posting || tokenless()) {
+        return;
+      }
+      this.posting = true;
+      const challenge = this.challenge;
+      let why = "";
+      try {
+        // As it is sent, see wellFormed.
+        const body = wellFormed(windowJson(windowState(this.sender)));
+        const url = this.url(body);
+        const answer = await postProven(url, "window", FETCH_MS, body);
+        if (!answer.ok) {
+          why = answer.said || "HTTP " + answer.status;
+        }
+      } catch (e) {
+        why = errorText(e);
+      }
+      this.posting = false;
+      if (why !== "" && challenge === this.challenge) {
+        this.challenge = "";
+      }
+      if (why !== this.said) {
+        this.said = why;
+        if (why !== "") {
+          console.log("[SkyDemonConnect] page for the PC's browser: " + why);
+        }
+      }
+    }
+  }
+
+  /** A Subject's stand-in in a window, whose page is shown whole anew. */
+  function windowSubject(value) {
+    return { get: () => value, sub: () => ({ destroy() {} }) };
+  }
+
+  /**
+   * What the page of a window has in the place of the app's Sender: what
+   * windowState told of that, under the same names, none of which reads
+   * the sim or acts.
+   */
+  class WindowSender {
+    /** @param {string} state */
+    constructor(state) {
+      this.routes = {};
+      this.coming = null;
+      this.looking = true;
+      /**
+       * A tap on the page that acts on the sim or the PC, by what it does:
+       * nothing yet, as the window is for looking, and shows no button.
+       * @type {(what: string, ...args: unknown[]) => void}
+       */
+      this.act = () => {};
+      this.tuner = { tune: (of) => this.act("tune", of) };
+      for (const name of WINDOW_ACTS) {
+        /** @type {Record<string, any>} */ (this)[name] = (...args) =>
+          this.act(name, ...args);
+      }
+      this.show(state);
+    }
+
+    /**
+     * Takes state, windowJson's text of a windowState.
+     * @param {string} state
+     */
+    show(state) {
+      /** @type {ReturnType<typeof windowState>} */
+      const now = ofWindowJson(state);
+      /** @type {Record<string, any>} */
+      const to = this;
+      for (const [name, v] of Object.entries(now.values)) {
+        to[name] = windowSubject(v);
+      }
+      for (const [name, v] of Object.entries(now.switches)) {
+        to[name] = {
+          on: windowSubject(v.on),
+          status: windowSubject(v.status),
+        };
+      }
+      for (const [name, v] of Object.entries(now.said)) {
+        to[name] = () => v;
+      }
+      Object.assign(to, now.fields);
+      this.routes = now.routes;
+      this.coming = now.coming;
+    }
+
+    counts(route) {
+      return this.ofRoute(route).counts;
+    }
+
+    shows(route) {
+      return this.ofRoute(route).shows;
+    }
+
+    setUpHolds(route) {
+      return this.ofRoute(route).holds;
+    }
+
+    setupComing() {
+      return this.coming || { figures: [], hint: "" };
+    }
+
+    /** What windowState told of route, nothing of it for null. */
+    ofRoute(route) {
+      return (
+        (route && this.routes[route.id]) || {
+          counts: false,
+          shows: false,
+          holds: false,
+        }
+      );
+    }
+  }
+
   /**
    * What loading did, read back from the aircraft, see loadedParts:
    * { text, ok }.
@@ -23736,14 +24222,23 @@
    * route shows it in, see shownUnit; the units are in the headings. The
    * points passed, see pointsPassed, are one row, which tells the last,
    * see PASSED_ATTR, to which unfolded, by a tap on it, adds them; null
-   * shows them without it, as before the flight and once it is over.
+   * shows them without it, as before the flight and once it is over. A
+   * page for looking, see WindowSender, tells of no tap that tunes.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
    * @param {Tuned | null} [tuned]
    * @param {boolean | null} [unfolded]
+   * @param {boolean} [looking]
    */
-  function routeHtml(d, live, open = null, tuned = null, unfolded = null) {
+  function routeHtml(
+    d,
+    live,
+    open = null,
+    tuned = null,
+    unfolded = null,
+    looking = false,
+  ) {
     const r = d.route;
     const flying = logsLive(live, r);
     const unit = shownUnit(r);
@@ -23903,7 +24398,9 @@
       '<tr class="sdc-total"><td colspan="6">' +
       listHtml(["Total " + total[0]].concat(total.slice(1))) +
       "</td></tr></table>" +
-      '<div class="sdc-hint">Tap a point for its leg and frequencies, a frequency to tune it</div>' +
+      '<div class="sdc-hint">Tap a point for its leg and frequencies' +
+      (looking ? "" : ", a frequency to tune it") +
+      "</div>" +
       creditsHtml(r.points)
     );
   }
@@ -24901,7 +25398,7 @@
 
   /**
    * A value on a page with its name above it and maybe a note below, all
-   * HTML: see figuresHtml.
+   * HTML, see figuresHtml, unless they are texts, see escapedFigures.
    * @typedef {{ label: string, value: string, note?: string }} Figure
    */
 
@@ -24933,6 +25430,19 @@
         .join("") +
       "</div>"
     );
+  }
+
+  /**
+   * figures of plain texts, see setupCells, as HTML, escaped.
+   * @param {Figure[]} figures
+   * @returns {Figure[]}
+   */
+  function escapedFigures(figures) {
+    return figures.map((f) => ({
+      label: escapeHtml(f.label),
+      value: escapeHtml(f.value),
+      note: escapeHtml(f.note || ""),
+    }));
   }
 
   /**
@@ -25389,7 +25899,7 @@
 
   /**
    * lines, those of what a cockpit set-up did, see SetupTold, sorted for
-   * the page: figures, the values it set, see SETUP_VALUES, the courses
+   * the page: figures, texts, the values it set, see SETUP_VALUES, the courses
    * with the heading where they are the same; bad, the lines of what the
    * aircraft didn't take; not, what wasn't set, each with why. What none
    * of them has, is in the lines alone, which the page shows below a tap.
@@ -25508,11 +26018,7 @@
       );
     }
     return {
-      figures: others.map((f) => ({
-        label: escapeHtml(f.label),
-        value: escapeHtml(f.value),
-        note: escapeHtml(f.note || ""),
-      })),
+      figures: others,
       bad,
       not,
     };
@@ -25522,7 +26028,7 @@
    * What a cockpit set-up of w will set, as far as it is known before it,
    * as the set-up works it out, see CockpitSetup.decide, by the sim's
    * facilities in w, its route airportRoute's for the airport alone:
-   * figures, the altitude, heading and QNH of now, the frequencies the
+   * figures, texts, the altitude, heading and QNH of now, the frequencies the
    * radios get, but on standby, the transponder's code, unless coded, that
    * it won't be set, see CockpitSetup.transponderDone, and, with loads, the
    * fuel and payload; not, why the transponder won't be, in words.
@@ -26048,10 +26554,6 @@
       this.phase = "plan";
       this.picked = "";
       this.logHeld = false;
-      // nextAirport is what the app's set-up of an airport alone waited
-      // with last, see setupNext.
-      /** @type {SetupFor | null} */
-      this.nextAirport = null;
       // wide: whether the app's area is WIDE_PX wide or more, as last
       // measured at measuredAt, see onUpdate, and shownWide whether the
       // parts are in two columns: see arrange. font is the text's size
@@ -26079,12 +26581,6 @@
       /** @type {unknown[]} */
       this.detailsShown = [];
       this.loggedShown = false;
-      // landing is the landing the page tells, in the sim's UTC, null for
-      // none, and landedAt where, see landed.
-      /** @type {number | null} */
-      this.landing = null;
-      /** @type {LandedAt | null} */
-      this.landedAt = null;
       // hidden: the EFB paused or closed the app, until it resumes or
       // opens it: the pilot log and the live values, made anew each second
       // in flight, wait for that meanwhile. See showLive. Not before the
@@ -26537,11 +27033,16 @@
         w.addEventListener("resize", this.onResize);
       }
       // Shown from the start, not waiting for the EFB to open it.
-      tool();
-      route();
-      times();
+      this.showAll();
+    }
+
+    /** Shows all of the page as the sender has it. */
+    showAll() {
+      this.showTools();
+      this.showRoute();
+      this.showTimes();
       this.showLive();
-      plan();
+      this.showPlan();
       this.showPage();
     }
 
@@ -26912,13 +27413,9 @@
       let hint = cells.not.length > 0 ? "Not set: " + cells.not.join(", ") : "";
       let line;
       if (next) {
-        const w = this.setupNext(next);
-        const coming = this.coming(w, next);
+        const coming = s.setupComing(next);
         figures = coming.figures;
-        hint = [this.alsoComing(w, next)]
-          .concat(coming.not)
-          .filter(Boolean)
-          .join(". ");
+        hint = coming.hint;
         line = markedHtml(
           "",
           "Will be set" +
@@ -26961,7 +27458,10 @@
       );
       this.part(
         "setupValues",
-        figuresHtml(figures, "sdc-three" + (next ? " sdc-coming" : "")),
+        figuresHtml(
+          escapedFigures(figures),
+          "sdc-three" + (next ? " sdc-coming" : ""),
+        ),
       );
       this.part("setupNot", escapeHtml(hint));
       const all = (next && setup.summary ? [setup.summary] : []).concat(
@@ -26982,105 +27482,6 @@
       const needs = !!s.page.get().setUp;
       this.shown("setUpButtons", needs || canSetUp);
       this.needed("setUp", needs);
-    }
-
-    /**
-     * What the set-up that steps wait for sets up, as far as the page
-     * knows: the newest route with the facilities looked up for it, or,
-     * of the airport alone, what the app's own waits with; null for a
-     * route plugin's, or without a route just then.
-     * @param {StepsShown} steps
-     * @returns {SetupFor | null}
-     */
-    setupNext(steps) {
-      const s = this.props.sender;
-      if (steps.airport) {
-        const w = s.setup.waiting;
-        if (w && airportOnly(w.route)) {
-          this.nextAirport = w;
-        }
-        // Kept, as it doesn't wait any more once it runs.
-        const next = this.nextAirport;
-        return next && next.route.id === AIRPORT_ROUTE + steps.airport
-          ? next
-          : null;
-      }
-      const route = s.route;
-      if (!route) {
-        return null;
-      }
-      const facs =
-        s.facs.id === route.id && s.facs.result ? s.facs.result.facs : [];
-      // As Sender.setUp hands them to the set-up.
-      return {
-        route,
-        departure: (route.points[0].aerodrome && facs[0]) || null,
-        fixes: facs.slice(1),
-      };
-    }
-
-    /**
-     * What else the set-up that steps wait for will set, of next, see
-     * setupNext, whose values the page doesn't know yet, and what it
-     * won't, in words, "" for nothing.
-     * @param {SetupFor | null} next
-     * @param {StepsShown} steps
-     */
-    alsoComing(next, steps) {
-      if (!next) {
-        return steps.airport ? "The QNH and the COM radios" : "";
-      }
-      const s = this.props.sender;
-      const r = next.route;
-      const also = [];
-      // One that sets again only what changed has all its values.
-      const all = !steps.again;
-      if (all && !next.departure && r.points[0].aerodrome) {
-        also.push(
-          "the COM radios for " + ((r.airports || [])[0] || "its start"),
-        );
-      }
-      if (all && !steps.airport && !(s.facs.id === r.id && s.facs.result)) {
-        also.push("the NAV radios for the route");
-      }
-      return [
-        also.length > 0 ? "Also " + also.join(" and ") : "",
-        steps.noLoads ? "Not the fuel and payload: " + steps.noLoads : "",
-      ]
-        .filter(Boolean)
-        .join(". ");
-    }
-
-    /**
-     * The values that the set-up of next sets, see setupNext and
-     * comingCells, the fuel and payload where it would load them now; of
-     * one that sets again what the route changed, those its state has the
-     * lines of, see CockpitSetup.pending: none without next, nor where the
-     * aircraft can't be read, which is logged.
-     * @param {SetupFor | null} next
-     * @param {StepsShown} steps
-     * @returns {ReturnType<typeof comingCells>}
-     */
-    coming(next, steps) {
-      const s = this.props.sender;
-      if (steps.again) {
-        const { figures } = setupCells(s.setupState.get().split("\n").slice(1));
-        return { figures, not: [] };
-      }
-      try {
-        if (next) {
-          return comingCells(
-            next,
-            s.loadsSwitch.on.get() && !steps.noLoads,
-            steps.coded,
-          );
-        }
-      } catch (e) {
-        console.error(
-          "[SkyDemonConnect] what the set-up will set: " + errorText(e),
-        );
-      }
-      return { figures: [], not: [] };
     }
 
     /**
@@ -27318,7 +27719,14 @@
       this.html(
         "log",
         d
-          ? routeHtml(d, live, this.openPoint, tuned, unfolded)
+          ? routeHtml(
+              d,
+              live,
+              this.openPoint,
+              tuned,
+              unfolded,
+              this.props.sender.looking,
+            )
           : name
             ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
             : '<div class="sdc-plain">No route yet</div>',
@@ -27400,42 +27808,9 @@
     showTimes() {
       const s = this.props.sender;
       const times = s.times.get();
-      const d = this.routeShown();
-      if (times.landing !== this.landing) {
-        this.landing = times.landing;
-        // Another route may have come in the air, see Measured: the
-        // nearer destination, of one place the newer route's.
-        this.landedAt =
-          times.landing === null ? null : this.landed([s.measured.taken, d]);
-      }
-      this.part("landedCard", landedHtml(times, this.landedAt, s.flown.get()));
+      this.part("landedCard", landedHtml(times, s.landedAt(), s.flown.get()));
       this.showNext();
       this.part("times", this.landedShown() ? "" : timesHtml(times));
-    }
-
-    /**
-     * The destination of the routes of all, null for none, the aircraft
-     * landed nearest to, the later's of two as near, where it landed near
-     * it, as its ATA has it, see Tracker.follow, null elsewhere.
-     * @param {(RouteDetails | null)[]} all
-     * @returns {LandedAt | null}
-     */
-    landed(all) {
-      const at = positionKnown() ? planePosition() : null;
-      /** @type {LandedAt | null} */
-      let near = null;
-      let within = NEAR_START_M;
-      for (const d of at ? all : []) {
-        const end = d && d.route.points[d.route.points.length - 1];
-        const leg = d && d.legs.legs[d.legs.legs.length - 1];
-        const m =
-          at && end ? distanceM(at.lat, at.lon, end.lat, end.lon) : Infinity;
-        if (leg && m <= within) {
-          near = { name: leg.to, full: leg.toName };
-          within = m;
-        }
-      }
-      return near;
     }
 
     /** Shows the page again, as it is now: see hidden. */
@@ -27639,6 +28014,26 @@
       /** @type {ComponentProps & { sender: Sender }} */
       const props = { sender: /** @type {Sender} */ (this.sender) };
       return sdk.FSComponent.buildComponent(SkyDemonConnectView, props);
+    }
+
+    /**
+     * The app's page in a window of the PC's browser, of state, what the
+     * app in the sim handed over, see WindowFeed: its view, not yet
+     * rendered, and show, which takes each state after it.
+     * @param {string} state
+     */
+    static inWindow(state) {
+      const sender = new WindowSender(state);
+      const view = new SkyDemonConnectView({
+        sender: /** @type {Sender} */ (/** @type {unknown} */ (sender)),
+      });
+      return {
+        view,
+        show: (/** @type {string} */ next) => {
+          sender.show(next);
+          view.showAll();
+        },
+      };
     }
   }
 

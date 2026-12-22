@@ -59,14 +59,15 @@ files=$(git -c core.quotepath=off diff --no-renames --name-only "$from" HEAD) ||
 makefile=$(git diff -U0 "$from" HEAD -- Makefile) ||
   all "no diff to $from, e.g. after a forced push"
 
-# The inputs of the screenshots: the EFB app's script, what renders it,
-# with its states, stand-ins and font, the images committed, Playwright's
-# image and its version in tools/js, the workflow and this script, and
-# the Makefile's lines of them, and of the container they run in: the
-# lines changed, and the hunks' headers, which name the define or the
-# target a change in its body is under, e.g. JS_TOOL's npm ci line.
+# The inputs of the screenshots: the EFB app's script, the page of its
+# window in the browser, what renders them, with its states, stand-ins
+# and font, the images committed, Playwright's image and its version in
+# tools/js, the workflow and this script, and the Makefile's lines of
+# them, and of the container they run in: the lines changed, and the
+# hunks' headers, which name the define or the target a change in its
+# body is under, e.g. JS_TOOL's npm ci line.
 shots=$(printf '%s\n' internal/plugin/package/html_ui/efb_ui/ \
-  internal/plugin/screenshots/ docs/images/efb/ tools/playwright/ \
+  internal/efbwindow/page/ internal/plugin/screenshots/ docs/images/efb/ tools/playwright/ \
   tools/js/package.json tools/js/package-lock.json .github/workflows/ci.yml \
   tools/ci/changes.sh)
 shot_pins='^([-+]|@@.*@@).*(SCREENSHOT|screenshot|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'

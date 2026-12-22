@@ -356,6 +356,11 @@ type Route struct {
 	// out, for none. The route server sets it with each answer, as
 	// Follows.
 	Version string `json:"version,omitempty"`
+	// Window is, for the EFB app, while a window of its page is open in
+	// the PC's browser, what its hand-overs of the page are to name, see
+	// efbwindow.Window: "", left out, without one. The route server sets
+	// it with each answer, as Follows.
+	Window string `json:"window,omitempty"`
 }
 
 // Wanted is what the pilot has the route plugin do from the EFB app's

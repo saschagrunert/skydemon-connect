@@ -107,6 +107,7 @@ func fullRoute() route.Route {
 		},
 		FormRevision: "ABC123",
 		Version:      "v0.9.1-31-gbcaddc6",
+		Window:       "c0ffee",
 	}
 }
 

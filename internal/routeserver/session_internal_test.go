@@ -57,17 +57,15 @@ func TestSessionListener(t *testing.T) {
 			}
 
 			l, out := testutil.Logger()
-			listener := &sessionListener{
-				Listener: inner, own: 1, log: l,
-				session: func(local, remote netip.AddrPort) (uint32, uint32, error) {
+			listener := newSessionListener(inner, 1,
+				func(local, remote netip.AddrPort) (uint32, uint32, error) {
 					if local.Port() != netip.MustParseAddrPort(inner.Addr().String()).Port() ||
 						remote.Port() == 0 {
 						t.Errorf("endpoints %v, %v", local, remote)
 					}
 
 					return tc.pid, tc.session, tc.err
-				},
-			}
+				}, l, "window: ")
 
 			defer func() { _ = listener.Close() }()
 
@@ -80,7 +78,7 @@ func TestSessionListener(t *testing.T) {
 				}
 			}
 
-			if got := out.String(); strings.Count(got, "route: ") != 2*min(len(tc.logged), 1) ||
+			if got := out.String(); strings.Count(got, "window: ") != 2*min(len(tc.logged), 1) ||
 				!strings.Contains(got, tc.logged) {
 				t.Errorf("log %q, want %q twice", got, tc.logged)
 			}
@@ -371,7 +369,8 @@ func TestSessionLogsBounded(t *testing.T) {
 
 	clock := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
 	l, out := testutil.Logger()
-	listener := &sessionListener{Listener: inner, log: l, now: func() time.Time { return clock }}
+	listener := newSessionListener(inner, 1, nil, l, "route: ")
+	listener.now = func() time.Time { return clock }
 
 	for i := range 2 * maxSessionLogs {
 		listener.logf(i%2 == 0, "%d", i)

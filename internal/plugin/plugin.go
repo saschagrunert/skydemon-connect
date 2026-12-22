@@ -218,6 +218,19 @@ func ID() string {
 	return id
 }
 
+// EFBApp is the folder of the EFB app's files as built into the exe, its
+// script SkyDemonConnect.js and its icon icon.svg, for the page's window in
+// the PC's browser, see efbwindow: without an ID or a token, which only the
+// installed ones have.
+func EFBApp() (fs.FS, error) {
+	app, err := fs.Sub(embedded, root+"/html_ui/efb_ui/efb_apps/SkyDemonConnect")
+	if err != nil {
+		return nil, fmt.Errorf("the EFB app's files: %w", err)
+	}
+
+	return app, nil
+}
+
 // noCommunity reports whether err, of communityFolder, is of settings
 // that name no Community folder, rather than of ones that can't be read.
 func noCommunity(err error) bool {

@@ -7,6 +7,6 @@ import (
 	"net"
 )
 
-// ownSession is listener: elsewhere than on Windows, which tells the
+// OwnSession is listener: elsewhere than on Windows, which tells the
 // session of a connection's process, there is none to check.
-func ownSession(listener net.Listener, _ *log.Logger) net.Listener { return listener }
+func OwnSession(listener net.Listener, _ *log.Logger, _ string) net.Listener { return listener }

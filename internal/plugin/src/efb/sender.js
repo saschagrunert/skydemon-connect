@@ -473,6 +473,16 @@
       // restarted, see pollOnce.
       /** @type {number | null} */
       this.simFlight = null;
+      // nextAirport is what the app's set-up of an airport alone waited
+      // with last, see setupNext. landing is the landing the page tells,
+      // in the sim's UTC, null for none, and landedNear where, see
+      // landedAt.
+      /** @type {SetupFor | null} */
+      this.nextAirport = null;
+      /** @type {number | null} */
+      this.landing = null;
+      /** @type {LandedAt | null} */
+      this.landedNear = null;
       // steps: what a cockpit set-up still waits for, as setupSteps tells
       // it, null for none of its steps, see showSteps. page: what the
       // page shows by the flight, see refreshPage.
@@ -481,6 +491,10 @@
       this.steps = sdk.Subject.create(/** @type {StepsShown | null} */ (null));
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(firstPage());
+      // window hands the page over to its window in the PC's browser, whose
+      // WindowSender is looking.
+      this.window = new WindowFeed(this);
+      this.looking = false;
     }
 
     start() {
@@ -575,6 +589,9 @@
         // same, else the live log, the block times and the taxi check
         // would stop for good.
         this.refreshPage();
+        if (inFlight()) {
+          this.window.tick();
+        }
       } catch (e) {
         console.error("[SkyDemonConnect] page: " + errorText(e));
       } finally {
@@ -848,6 +865,128 @@
         : again
           ? "Send again"
           : "Send to avionics";
+    }
+
+    /**
+     * What the page says that the cockpit set-up steps wait for will set:
+     * figures, the values as far as known, and hint, what else, and what
+     * not, in words, "" for nothing: see coming and alsoComing.
+     * @param {StepsShown} steps
+     */
+    setupComing(steps) {
+      const next = this.setupNext(steps);
+      const { figures, not } = this.coming(next, steps);
+      return {
+        figures,
+        hint: [this.alsoComing(next, steps)]
+          .concat(not)
+          .filter(Boolean)
+          .join(". "),
+      };
+    }
+
+    /**
+     * What the set-up that steps wait for sets up, as far as the page
+     * knows: the newest route with the facilities looked up for it, or,
+     * of the airport alone, what the app's own waits with; null for a
+     * route plugin's, or without a route just then.
+     * @param {StepsShown} steps
+     * @returns {SetupFor | null}
+     */
+    setupNext(steps) {
+      if (steps.airport) {
+        const w = this.setup.waiting;
+        if (w && airportOnly(w.route)) {
+          this.nextAirport = w;
+        }
+        // Kept, as it doesn't wait any more once it runs.
+        const next = this.nextAirport;
+        return next && next.route.id === AIRPORT_ROUTE + steps.airport
+          ? next
+          : null;
+      }
+      const route = this.route;
+      if (!route) {
+        return null;
+      }
+      const facs =
+        this.facs.id === route.id && this.facs.result
+          ? this.facs.result.facs
+          : [];
+      // As setUp hands them to the set-up.
+      return {
+        route,
+        departure: (route.points[0].aerodrome && facs[0]) || null,
+        fixes: facs.slice(1),
+      };
+    }
+
+    /**
+     * What else the set-up that steps wait for will set, of next, see
+     * setupNext, whose values the page doesn't know yet, and what it
+     * won't, in words, "" for nothing.
+     * @param {SetupFor | null} next
+     * @param {StepsShown} steps
+     */
+    alsoComing(next, steps) {
+      if (!next) {
+        return steps.airport ? "The QNH and the COM radios" : "";
+      }
+      const r = next.route;
+      const also = [];
+      // One that sets again only what changed has all its values.
+      const all = !steps.again;
+      if (all && !next.departure && r.points[0].aerodrome) {
+        also.push(
+          "the COM radios for " + ((r.airports || [])[0] || "its start"),
+        );
+      }
+      if (
+        all &&
+        !steps.airport &&
+        !(this.facs.id === r.id && this.facs.result)
+      ) {
+        also.push("the NAV radios for the route");
+      }
+      return [
+        also.length > 0 ? "Also " + also.join(" and ") : "",
+        steps.noLoads ? "Not the fuel and payload: " + steps.noLoads : "",
+      ]
+        .filter(Boolean)
+        .join(". ");
+    }
+
+    /**
+     * The values that the set-up of next sets, see setupNext and
+     * comingCells, the fuel and payload where it would load them now; of
+     * one that sets again what the route changed, those its state has the
+     * lines of, see CockpitSetup.pending: none without next, nor where the
+     * aircraft can't be read, which is logged.
+     * @param {SetupFor | null} next
+     * @param {StepsShown} steps
+     * @returns {ReturnType<typeof comingCells>}
+     */
+    coming(next, steps) {
+      if (steps.again) {
+        const { figures } = setupCells(
+          this.setupState.get().split("\n").slice(1),
+        );
+        return { figures, not: [] };
+      }
+      try {
+        if (next) {
+          return comingCells(
+            next,
+            this.loadsSwitch.on.get() && !steps.noLoads,
+            steps.coded,
+          );
+        }
+      } catch (e) {
+        console.error(
+          "[SkyDemonConnect] what the set-up will set: " + errorText(e),
+        );
+      }
+      return { figures: [], not: [] };
     }
 
     /**
@@ -1249,6 +1388,54 @@
         this.counts(route) ||
         (!!route && !!this.keptFlown && route.id === this.keptFlown.id)
       );
+    }
+
+    /**
+     * Where the aircraft landed last, for the page, see nearestEnd: as it
+     * landed, null before a landing.
+     * @returns {LandedAt | null}
+     */
+    landedAt() {
+      const landing = this.times.get().landing;
+      if (landing !== this.landing) {
+        this.landing = landing;
+        // Another route may have come in the air, see Measured: the
+        // nearer destination, of one place the newer route's.
+        const d = this.details.get();
+        this.landedNear =
+          landing === null
+            ? null
+            : this.nearestEnd([
+                this.measured.taken,
+                d && this.shows(d.route) ? d : null,
+              ]);
+      }
+      return this.landedNear;
+    }
+
+    /**
+     * The destination of the routes of all, null for none, the aircraft
+     * landed nearest to, the later's of two as near, where it landed near
+     * it, as its ATA has it, see Tracker.follow, null elsewhere.
+     * @param {(RouteDetails | null)[]} all
+     * @returns {LandedAt | null}
+     */
+    nearestEnd(all) {
+      const at = positionKnown() ? planePosition() : null;
+      /** @type {LandedAt | null} */
+      let near = null;
+      let within = NEAR_START_M;
+      for (const d of at ? all : []) {
+        const end = d && d.route.points[d.route.points.length - 1];
+        const leg = d && d.legs.legs[d.legs.legs.length - 1];
+        const m =
+          at && end ? distanceM(at.lat, at.lon, end.lat, end.lon) : Infinity;
+        if (leg && m <= within) {
+          near = { name: leg.to, full: leg.toName };
+          within = m;
+        }
+      }
+      return near;
     }
 
     /**

@@ -269,6 +269,7 @@
         );
       }
       this.refreshPage();
+      this.window.told(answer.window);
       return POLL_MS;
     }
 

@@ -18,6 +18,7 @@
     "formRoutes",
     "formRevision",
     "version",
+    "window",
   ];
 
   /**

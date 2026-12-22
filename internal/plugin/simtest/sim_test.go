@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -22,9 +23,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -94,14 +97,15 @@ type request struct {
 	Knots    float64 `json:"knots"`
 	Track    float64 `json:"track"`
 	OnGround bool    `json:"onGround"`
-	// Method, Target, Origin and Headers are http's: a request's, the
-	// target its path and query, the origin that of the page whose script
-	// asks, the headers the script's own and, before a POST, the browser
-	// engine's.
+	// Method, Target, Origin, Headers and Body are http's: a request's,
+	// the target its path and query, the origin that of the page whose
+	// script asks, the headers the script's own and, before a POST, the
+	// browser engine's.
 	Method  string            `json:"method"`
 	Target  string            `json:"target"`
 	Origin  string            `json:"origin"`
 	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
 	// Failure, of done, is why the scenario failed, "" if it passed.
 	Failure string `json:"failure"`
 }
@@ -177,6 +181,8 @@ type connect struct {
 	// feed and server are nil while SkyDemonConnect doesn't run.
 	feed   *feed.Feed
 	server *routeserver.Server
+	// window is the window of the EFB app's page in the PC's browser.
+	window *efbwindow.Window
 	// done is whether the scenario ended, and failure why it failed.
 	done    bool
 	failure string
@@ -236,6 +242,8 @@ func (c *connect) answer(ctx context.Context, r *request) (reply, error) {
 		return reply{}, c.restartFlight()
 	case "http":
 		return c.serve(ctx, r), nil
+	case "look":
+		return c.look(ctx), nil
 	case "done":
 		c.done, c.failure = true, r.Failure
 
@@ -253,6 +261,17 @@ func (c *connect) start(token string) error {
 		return errRunning
 	}
 
+	app, err := plugin.EFBApp()
+	if err != nil {
+		return err
+	}
+
+	files, err := efbwindow.NewFiles(app)
+	if err != nil {
+		return err
+	}
+
+	c.window = efbwindow.New(efbwindow.Config{Log: c.log, Plugin: pluginID, Files: files})
 	c.token = token
 	c.feed = feed.New(feed.Outputs{}, c.log)
 	c.feed.SetConnected(true)
@@ -266,6 +285,7 @@ func (c *connect) start(token string) error {
 		Flight:        c.feed.Flight,
 		SimFlight:     c.feed.SimFlight,
 		Version:       "v0.0.0-sim",
+		Window:        c.window,
 
 		SimBriefRecord: c.record,
 	})
@@ -280,7 +300,7 @@ func (c *connect) stop() error {
 	}
 
 	c.server.Stop()
-	c.feed, c.server = nil, nil
+	c.feed, c.server, c.window = nil, nil, nil
 
 	return nil
 }
@@ -401,7 +421,12 @@ func (c *connect) serve(ctx context.Context, r *request) reply {
 		return reply{Refused: true}
 	}
 
-	req := httptest.NewRequestWithContext(ctx, r.Method, "http://"+routeserver.Addr+r.Target, nil)
+	var body io.Reader
+	if r.Body != "" {
+		body = strings.NewReader(r.Body)
+	}
+
+	req := httptest.NewRequestWithContext(ctx, r.Method, "http://"+routeserver.Addr+r.Target, body)
 	req.Host = routeserver.Addr
 
 	if r.Origin != "" {
@@ -412,8 +437,26 @@ func (c *connect) serve(ctx context.Context, r *request) reply {
 		req.Header.Set(name, value)
 	}
 
+	return answered(c.server, req)
+}
+
+// look asks for the EFB app's page as its window in the PC's browser does:
+// Refused while SkyDemonConnect doesn't run.
+func (c *connect) look(ctx context.Context) reply {
+	if c.window == nil {
+		return reply{Refused: true}
+	}
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, efbwindow.URL+"state?after=", nil)
+	req.Header.Set("Skydemonconnect-Window", "1")
+
+	return answered(c.window, req)
+}
+
+// answered is h's answer to req.
+func answered(h http.Handler, req *http.Request) reply {
 	rec := httptest.NewRecorder()
-	c.server.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, req)
 
 	headers := make(map[string]string, len(rec.Header()))
 	for name := range rec.Header() {

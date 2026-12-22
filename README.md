@@ -267,6 +267,11 @@ accounts. It sends only this, for the features you use:
   version, which it downloads from there, see
   [Updates](docs/reference.md#updates).
 
+**Open the EFB page in a window** shows the EFB app's page in your browser
+from this PC itself, `http://localhost:49081/`: what it shows stays on the
+PC. The browser itself may ask its maker's servers as it starts, as it
+does in any window.
+
 Each request to openAIP, GeoNames, SimBrief and GitHub names
 SkyDemonConnect and its version, e.g. `SkyDemonConnect/v1.2.0`, as the
 user agent. Those services' own privacy policies apply to what they get.

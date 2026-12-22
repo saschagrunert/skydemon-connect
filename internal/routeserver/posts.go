@@ -10,9 +10,10 @@ import (
 // FileHeader is "1" in the EFB app's POST to /vatsim, which opens VATSIM's
 // flight plan form in the PC's browser, to /simbrief, which opens
 // SimBrief's dispatch page, and to AircraftPath, MeasuredPath, ImportPath,
-// AnswerPath, SetupPath, PickPath and AskPluginPath. A web page can't send
-// it: a header of its own makes the browser ask first, with a preflight,
-// which only the sim's coui:// pages are answered.
+// AnswerPath, SetupPath, PickPath, AskPluginPath, WeatherPath and
+// WindowPath. A web page can't send it: a header of its own makes the
+// browser ask first, with a preflight, which only the sim's coui:// pages
+// are answered.
 const FileHeader = "Skydemonconnect-File"
 
 // WeatherPath is where the EFB app's POST, with FileHeader, hands over
@@ -71,8 +72,9 @@ func (s *Server) weatherSet() int {
 // /simbrief-answer answers its question, see answerPlan, /cockpit-setup
 // turns the cockpit set-up on or off, see setSetup, /pick-route picks the
 // route handed out, see pickRoute, /ask-plugin has the route plugin load
-// it or set up the cockpit, see askPlugin, and /weather takes the sim's
-// METARs, see weatherpost.Handler. Any other path, or one the server
+// it or set up the cockpit, see askPlugin, /weather takes the sim's
+// METARs, see weatherpost.Handler, and /efb-page the EFB app's page, see
+// Window. Any other path, or one the server
 // can't answer now, see postFor, is not found, whatever its origin; to the
 // others, a request of a foreign origin is 403, and then a POST without
 // FileHeader.
@@ -107,15 +109,15 @@ func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 // postFor is what answers a POST to path, with FileHeader only, see
 // fileOnly: nil for a path of none, or one the server can't answer
 // now, see postOf. While SkyDemon routes are off, refuseOff answers each
-// but WeatherPath, which isn't of the routes, also without what it
-// takes.
+// but WeatherPath and WindowPath, which aren't of the routes, also
+// without what it takes.
 func (s *Server) postFor(path string) func(http.ResponseWriter, *http.Request) {
 	post, can, known := s.postOf(path)
 
 	switch {
 	case !known:
 		return nil
-	case s.cfg.Off && path != WeatherPath:
+	case s.cfg.Off && path != WeatherPath && path != WindowPath:
 		return fileOnly(s.refuseOff)
 	case !can:
 		return nil
@@ -131,6 +133,8 @@ func (s *Server) postOf(path string) (func(http.ResponseWriter, *http.Request), 
 	switch path {
 	case WeatherPath:
 		return s.weather.ServeHTTP, s.weather != nil, true
+	case WindowPath:
+		return s.takeWindow, s.window != nil, true
 	case VATSIMPath:
 		return s.filePost(formopen.VATSIM), s.cfg.Open != nil, true
 	case SimBriefPath:

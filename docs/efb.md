@@ -20,6 +20,7 @@ the sections after it.
   [its frequencies to tap](#tap-a-frequency),
   [the block times](#the-block-times) and
   [the flight summed up](#the-flight-summed-up)
+- [A window in the PC's browser](#a-window-in-the-pcs-browser)
 - [When SkyDemonConnect doesn't answer](#when-skydemonconnect-doesnt-answer)
   and [news and warnings](#news-and-warnings)
 - [Import latest SimBrief plan](#import-latest-simbrief-plan)
@@ -280,6 +281,37 @@ aircraft for
 measured: it changes too much with the weight, speed and air.
 
 The exact rules: [The flight summed up](rules.md#the-flight-summed-up).
+
+## A window in the PC's browser
+
+**Open the EFB page in a window** in the tray menu shows the page in a
+window of your browser, e.g. on a second monitor: you don't need to pop
+the tablet out of MSFS for it.
+
+<img src="images/efb/window-1280.png" width="640"
+alt="The EFB app's page Flight in a window of the browser, 1280 px wide:
+at its top the line This window is for looking: taps are on the tablet in
+MSFS, and the button Dim; below it the page as on the tablet, with the
+next point NOVEM, the ground speed, wind, fuel and flow, and the pilot
+log, the frequencies of EDFE as text">
+
+- It is for looking: the tabs, the pilot log's points and what else
+  unfolds work in it, on their own, not what the tablet shows. What acts
+  on the aircraft or the PC, e.g. **Send to avionics**, the switches or a
+  tap on a frequency, is on the tablet only.
+- The EFB app in MSFS stays the one that works, and hands over what it
+  shows once a second. So the window needs MSFS with a flight; it says so
+  where nothing comes. The app may start only once you opened the tablet
+  in the cockpit: do so once if the window stays empty.
+- **Dim** makes it darker for the night; the browser remembers that.
+- Chrome, Edge, Brave, Vivaldi and Opera, as your default browser, show
+  it without tabs and address bar, and open it where you left it; others,
+  e.g. Firefox, as any page. Its address, `http://localhost:49081/`, works
+  in any browser on this PC, also as a bookmark.
+- MSFS may pause its frame generation while another window is the active
+  one: click into MSFS again after a click in this one.
+
+[The exact rules](rules.md#the-efb-apps-page)
 
 ## When SkyDemonConnect doesn't answer
 

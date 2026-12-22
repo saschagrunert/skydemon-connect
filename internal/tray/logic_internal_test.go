@@ -130,8 +130,8 @@ func TestMenu(t *testing.T) {
 
 	if !slices.Equal(ids,
 		[]int{
-			idVATSIM, idSimBrief, idImport, idMSFSPlan, idSettings, idCheck, idLog, idHelp,
-			idQuit,
+			idVATSIM, idSimBrief, idImport, idMSFSPlan, idWindow, idSettings, idCheck, idLog,
+			idHelp, idQuit,
 		}) {
 		t.Errorf("command IDs %v", ids)
 	}
@@ -149,6 +149,7 @@ func TestMenu(t *testing.T) {
 		importText,
 		msfsPlanText,
 		"",
+		windowText,
 		settingsText,
 		checkText,
 		"Open log",

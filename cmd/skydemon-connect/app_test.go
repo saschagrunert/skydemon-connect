@@ -1402,7 +1402,8 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 	got := make(chan bool, 1)
 
 	routes := func(_ context.Context, _ *config, links routeLinks, _ *log.Logger) {
-		got <- links.server.importer != nil && links.server.answer != nil
+		got <- links.server.importer != nil && links.server.answer != nil &&
+			links.server.window != nil
 	}
 
 	r, err := startFeed(
@@ -1418,8 +1419,8 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 
 	defer r.stop()
 
-	if !<-got {
-		t.Error("no import for the EFB app")
+	if !<-got || r.forms.window == nil {
+		t.Error("no import or window for the EFB app")
 	}
 }
 

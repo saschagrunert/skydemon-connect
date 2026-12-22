@@ -30,8 +30,8 @@ func TestSettingsItems(t *testing.T) {
 		i := slices.IndexFunc(items, func(m menuItem) bool { return m.id == idLog })
 		start := i - len(tc.want)
 
-		if got := items[start:i]; !slices.Equal(got, tc.want) || !items[start-1].separator ||
-			items[start-2].text != msfsPlanText {
+		if got := items[start:i]; !slices.Equal(got, tc.want) ||
+			items[start-1].text != windowText || !items[start-2].separator {
 			t.Errorf("%+v: items %+v, want %+v", tc.state, items, tc.want)
 		}
 	}

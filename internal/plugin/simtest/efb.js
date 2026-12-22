@@ -67,7 +67,8 @@ function component(tag, props, ...children) {
  * since, e.g. one that offered a route, each by its text, and sent what
  * the avionics got of each route handed to them, see sentIdents, inAir
  * counting those handed over off the ground. open() opens the app, whose
- * page it renders, see efbView. app is the app installed,
+ * page it renders, see efbView, and window(state) that page as a window
+ * of the PC's browser draws it, see windowView. app is the app installed,
  * for adapter.js alone, which reads the page of it.
  */
 function efb(world) {
@@ -192,6 +193,7 @@ function efb(world) {
       page.tapSetUp();
     },
     open: () => scripts.efbView(app),
+    window: (state) => scripts.windowView(App, state),
     notifications,
     withdrawn,
     sent,

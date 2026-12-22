@@ -51,6 +51,9 @@ class Remote {
     // the real one counts the route plugin as asking, in milliseconds,
     // as its start tells: see inStep.
     this.standIn = new Scripted(clock);
+    // pages are the lengths of what the EFB app handed over for its page's
+    // window in the PC's browser.
+    this.pages = [];
     this.pluginFreshMs = 0;
     // What of the standard input is read but not yet taken, and the
     // lines SkyDemonConnect logged that the session hasn't taken yet.
@@ -161,11 +164,26 @@ class Remote {
   }
 
   /**
+   * What the page's window in the PC's browser is told as it asks, as its
+   * page.js does: { news, page }, page "" for none; null while
+   * SkyDemonConnect doesn't run.
+   */
+  look() {
+    const { refused, headers, body } = this.ask("look");
+    return refused
+      ? null
+      : { news: headers["Skydemonconnect-News"], page: body || "" };
+  }
+
+  /**
    * Answers the request of who for target, see Scripted.answer: null
    * while SkyDemonConnect doesn't run.
    */
-  answer(who, method, target, origin, headers = {}) {
-    const reply = this.ask("http", { method, target, origin, headers });
+  answer(who, method, target, origin, headers = {}, body = "") {
+    const reply = this.ask("http", { method, target, origin, headers, body });
+    if (body !== "" && target.startsWith("/efb-page?")) {
+      this.pages.push(body.length);
+    }
     if (reply.refused) {
       return null;
     }

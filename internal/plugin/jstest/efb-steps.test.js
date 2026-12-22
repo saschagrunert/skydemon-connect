@@ -521,8 +521,9 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
   assert.deepEqual(radios, radios.slice().sort());
   assert.ok(radios.length >= 5);
 
-  // Escaped; what the aircraft didn't take, or what went back, on its own;
-  // one of the pilot's own since, as it isn't as set, in no cell.
+  // As texts, which the page escapes; what the aircraft didn't take, or
+  // what went back, on its own; one of the pilot's own since, as it isn't
+  // as set, in no cell.
   const odd = setupCells([
     "Heading bug 093°: the first leg's magnetic course",
     "NAV1 course 093°: the first leg's magnetic course",
@@ -536,7 +537,7 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
   assert.deepEqual(plain(odd.figures.map(text)), [
     "Heading, course 093°",
     "NAV2 course 120°",
-    "COM1 121.900 EDAA &lt;b&gt;",
+    "COM1 121.900 EDAA <b>",
   ]);
   assert.deepEqual(plain(odd.bad), [
     "Autopilot altitude FL80 not taken by this aircraft",

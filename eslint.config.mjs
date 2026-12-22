@@ -251,6 +251,27 @@ export default [
     rules,
   },
   {
+    // The page of the EFB app's window in the PC's browser, any today,
+    // see internal/efbwindow.
+    files: ["internal/efbwindow/page/*.js"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "script",
+      globals: readonly(
+        "AbortSignal",
+        "CSSStyleSheet",
+        "console",
+        "document",
+        "fetch",
+        "localStorage",
+        "location",
+        "setTimeout",
+        "window",
+      ),
+    },
+    rules,
+  },
+  {
     // What renders them, which node runs, and the functions it runs in
     // Chromium's pages, with their globals.
     files: ["internal/plugin/screenshots/render.js"],
@@ -260,7 +281,10 @@ export default [
       globals: readonly(
         "Blob",
         "Buffer",
+        "CSSStyleSheet",
+        "Node",
         "OffscreenCanvas",
+        "URL",
         "__dirname",
         "__get",
         "atob",
@@ -271,6 +295,7 @@ export default [
         "process",
         "screenshotStates",
         "show",
+        "shown",
         "window",
       ),
     },
