@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -214,11 +213,9 @@ func (c *Cache) Put(endpoint Endpoint, country string, items []Item) error {
 }
 
 // Prune deletes the countries' items fetched more than keepFor ago, by
-// their files' modification time, files of items being written left
-// over, and the tiles of earlier versions, e.g.
-// airports_51.25_12.00.json.gz, which none asks for any more, and
-// returns how many. See diskcache.Dir.Prune.
-func (c *Cache) Prune() int { return c.files.Prune(c.now(), tiles) }
+// their files' modification time, and files of items being written left
+// over, and returns how many. See diskcache.Dir.Prune.
+func (c *Cache) Prune() int { return c.files.Prune(c.now(), nil) }
 
 // write writes items, fetched at fetched, as key's file.
 func (c *Cache) write(key string, items []Item, fetched time.Time) error {
@@ -343,15 +340,6 @@ func (c *Cache) retain(keys []need) {
 			delete(c.read, key)
 		}
 	}
-}
-
-// tiles keeps the file of name, a tile of an earlier version, for 0, so
-// that Prune deletes it; false for a file of another name.
-func tiles(name string) (time.Duration, bool) {
-	// A country's has one underscore, a tile's two.
-	const tileParts = 3
-
-	return 0, strings.HasSuffix(name, cacheExt) && len(strings.Split(name, "_")) == tileParts
 }
 
 // fileKey is the key of ep's items in a country, e.g. airports_DE.

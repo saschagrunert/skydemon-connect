@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"os"
 	"path/filepath"
 
 	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
@@ -19,6 +20,41 @@ import (
 // errOtherCopy is the single-instance mutex, which another copy took
 // meanwhile, see retakeInstance.
 var errOtherCopy = errors.New("another copy started meanwhile")
+
+// msfsRestartEnv is set for the copy that restarts this one, see
+// tray.Options.Restart, while MSFS has yet to restart for the plugin: it
+// finds the plugin installed already, and couldn't tell else.
+const msfsRestartEnv = "SKYDEMONCONNECT_MSFS_RESTART"
+
+// tookMSFSRestart reports whether msfsRestartEnv is set, and unsets it,
+// so that no other program started inherits it.
+func tookMSFSRestart(l *log.Logger) bool {
+	_, set := os.LookupEnv(msfsRestartEnv)
+	if set {
+		err := os.Unsetenv(msfsRestartEnv)
+		if err != nil {
+			l.Printf("startup: %v", err)
+		}
+	}
+
+	return set
+}
+
+// restarter has updates start this copy again at its end, telling the
+// copy started whether MSFS has yet to restart, as msfsRestart tells,
+// see msfsRestartEnv.
+func restarter(updates *appupdate.Updates, msfsRestart func() bool, l *log.Logger) func() {
+	return func() {
+		if msfsRestart() {
+			err := os.Setenv(msfsRestartEnv, "1")
+			if err != nil {
+				l.Printf("tray: %v", err)
+			}
+		}
+
+		updates.RestartAtEnd()
+	}
+}
 
 // logDirsOf is logDirs with app, the app's own folder, exposed, whether
 // a copy run as administrator is in a folder others may change, and
@@ -128,6 +164,8 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	c.msfsRestart = tookMSFSRestart(l)
+
 	r, err := startWatched(ctx, c, env.sim, env.routes, l)
 	if err != nil {
 		l.Printf("startup: %v", err)
@@ -142,7 +180,13 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 
 	env.watchSessionEnd(r, updates, l)
 
-	err = env.tray(trayOptions(c, r, updates, exe, logPath, l))
+	opts := trayOptions(c, r, updates, exe, logPath, l)
+	if env.exposed != "" {
+		// It would run what others put there as administrator.
+		opts.Restart = nil
+	}
+
+	err = env.tray(opts)
 	if err != nil {
 		l.Printf("tray: %v", err)
 		r.stop() // nothing is sent while the error shows
@@ -159,7 +203,8 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	// Once the route server stopped: the EFB app tells nothing more.
 	r.notices.Keep()
 
-	// The update's own lines end the log instead, and close it.
+	// The update's own lines, or a start again's, see
+	// tray.Options.Restart, end the log instead, and close it.
 	updates.Finish(tlog.file.Close, tlog.again)
 
 	return 0
@@ -440,10 +485,13 @@ func trayOptions(
 ) *tray.Options {
 	window := &settingsWindow{s: r.settings, msfs: nil, logon: nil, updates: updates}
 
-	var msfsStarts func() bool
+	var (
+		msfsStarts func() bool
+		restart    func()
+	)
 
 	// Without the exe's own path, there is nothing to write to exe.xml,
-	// nor to the Run key.
+	// nor to the Run key, nor to start again.
 	if filepath.IsAbs(exe) {
 		start := &msfsStart{
 			exe:      exe,
@@ -458,27 +506,29 @@ func trayOptions(
 		window.msfs = start
 		window.logon = newLogonStart(exe, r.settings, l)
 		msfsStarts = func() bool { return start.state().state == exexml.Ours }
+		restart = restarter(updates, r.status.msfsRestart, l)
 	}
 
 	return &tray.Options{
-		Feed:          r.feed,
-		Quit:          r.quit,
-		MSFSStarts:    msfsStarts,
-		Settings:      window.window,
-		Destinations:  r.status.destinations,
-		RouteStatus:   r.status.routeStatus,
-		VATSIM:        r.forms.vatsim,
-		SimBrief:      r.forms.simbrief,
-		FormRoutes:    r.forms.formRoutes,
-		MSFSPlan:      r.forms.msfsPlan,
-		Import:        r.simbriefImport.importPlan,
-		CheckSimBrief: r.simbriefImport.check,
-		SessionEnd:    sessionEnder(r, updates, l),
-		Version:       version,
-		LogPath:       logPath,
-		Help:          helpOpener(openBrowser, l),
-		Log:           l,
-		Auto:          c.auto || c.logon,
+		Feed:         r.feed,
+		Quit:         r.quit,
+		MSFSStarts:   msfsStarts,
+		Settings:     window.window,
+		Restart:      restart,
+		Destinations: r.status.destinations,
+		RouteStatus:  r.status.routeStatus,
+		VATSIM:       r.forms.vatsim,
+		SimBrief:     r.forms.simbrief,
+		FormRoutes:   r.forms.formRoutes,
+		UseRoute:     r.forms.useRoute,
+		MSFSPlan:     r.forms.msfsPlan,
+		Import:       r.simbriefImport.importPlan,
+		SessionEnd:   sessionEnder(r, updates, l),
+		Version:      version,
+		LogPath:      logPath,
+		Help:         helpOpener(openBrowser, l),
+		Log:          l,
+		Auto:         c.auto || c.logon,
 
 		PluginInstalled: r.status.pluginInstalled,
 		CheckUpdates:    updates.CheckUpdates,

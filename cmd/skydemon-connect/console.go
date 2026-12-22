@@ -97,12 +97,11 @@ func consoleGaveWay(
 }
 
 // runConsoleUntilInterrupt runs the console mode on out until Ctrl+C, or,
-// so that the SimConnect session and the COM port are closed properly,
-// until the console window is closed, the app is asked to close or the
-// session ends. On Windows Go turns closing the console into SIGTERM;
-// logoff and shutdown come from onSessionEnd, which waits until the app
-// shut down, and so does a close, e.g. by taskkill without /F, which
-// stops it as Ctrl+C does.
+// so that the SimConnect session is closed properly, until the console
+// window is closed, the app is asked to close or the session ends. On
+// Windows Go turns closing the console into SIGTERM; logoff and shutdown
+// come from onSessionEnd, which waits until the app shut down, and so does
+// a close, e.g. by taskkill without /F, which stops it as Ctrl+C does.
 func runConsoleUntilInterrupt(c *config, out io.Writer) error {
 	status := &statusLine{out: out}
 

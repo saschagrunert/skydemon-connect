@@ -11,7 +11,8 @@
    * as replaced. One still open in another stack, e.g. of the GTC's MFD
    * mode after the pilot changed to its PFD mode, keeps the question
    * before, which no longer loads anything: see askIn. Its close closes
-   * those still open, as their flight is left, by close, of an entry,
+   * those still open, as their flight is left or a route loads by itself,
+   * see closeDialog, by close, of an entry,
    * which returns whether it closed it: the avionics close theirs only
    * at a power-on, not with the flight. It returns how many it closed.
    * Where the avionics' own question holds the dialog in the stack, e.g.
@@ -22,7 +23,8 @@
    * busy too, with its text as why, but only DIALOG_TRIES times in a row
    * for the same for, without an open that worked or a close between,
    * and thrown as it is after that. Without open, the avionics have no
-   * dialog the plugin knows: each question throws at once.
+   * dialog the plugin knows: each question throws at once, marked
+   * noDialog.
    * @param {(() => any) | null} open
    * @param {() => unknown} [stack]
    * @param {(entry: any) => boolean} [close]
@@ -42,7 +44,9 @@
      */
     const ask = (text, what = "") => {
       if (!open) {
-        throw new Error("no dialog to ask in");
+        throw Object.assign(new Error("no dialog to ask in"), {
+          noDialog: true,
+        });
       }
       const seq = ++asked;
       const key = String(stack());
@@ -205,7 +209,7 @@
     return {
       name: "dialog close (" + call + ")",
       found,
-      without: "a question of the flight before stays open",
+      without: "a question no longer valid stays open, its LOAD does nothing",
     };
   }
 

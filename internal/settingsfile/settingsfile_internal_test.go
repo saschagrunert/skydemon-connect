@@ -16,23 +16,26 @@ func TestParse(t *testing.T) {
 	t.Parallel()
 
 	text := "# comment\r\n\r\n udp = 127.0.0.1,192.168.1.23 \r\n-no-traffic\r\n" +
-		"routes=\"D:\\My Routes\"\r\ncom\r\nbaud=9600\r\nbaud=19200\r\nsecret\r\n"
+		"routes=\"D:\\My Routes\"\r\nname\r\nupdates=on\r\nupdates=off\r\nsecret\r\n"
 
 	values, notes := Parse(text, map[string]bool{
-		"udp": false, "no-traffic": true, "routes": false, "com": false, "baud": false,
+		"udp": false, "no-traffic": true, "routes": false, "name": false, "updates": false,
 	})
 
 	want := map[string]string{
 		"udp":        "127.0.0.1,192.168.1.23",
 		"no-traffic": "true",
 		"routes":     `D:\My Routes`,
-		"baud":       "19200",
+		"updates":    "off",
 	}
 	if !maps.Equal(values, want) {
 		t.Errorf("values %v, want %v", values, want)
 	}
 
-	wantNotes := []string{"line 6: com without a value, left out", "line 9: no setting, left out"}
+	wantNotes := []string{
+		"line 6: name without a value, left out",
+		"line 9: not one of the settings, left out: delete it, or correct it",
+	}
 	if !slices.Equal(notes, wantNotes) || strings.Contains(strings.Join(notes, " "), "secret") {
 		t.Errorf("notes %q, want %q", notes, wantNotes)
 	}
@@ -43,11 +46,11 @@ func TestParse(t *testing.T) {
 func TestParseByteOrderMark(t *testing.T) {
 	t.Parallel()
 
-	values, notes := Parse("udp=auto\r\n\uFEFFbaud=9600\uFEFF\r\n\uFEFF\r\n"+
-		"routes=\uFEFF\"D:\\R\"\r\n", map[string]bool{"udp": false, "baud": false, "routes": false})
+	values, notes := Parse("udp=auto\r\n\uFEFFname=Sim\uFEFF\r\n\uFEFF\r\n"+
+		"routes=\uFEFF\"D:\\R\"\r\n", map[string]bool{"udp": false, "name": false, "routes": false})
 	if want := map[string]string{
 		"udp":    "auto",
-		"baud":   "9600",
+		"name":   "Sim",
 		"routes": `D:\R`,
 	}; !maps.Equal(
 		values,

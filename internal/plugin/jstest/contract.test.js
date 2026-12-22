@@ -68,7 +68,7 @@ function goldenFlight() {
     }),
   );
   // Saved during the flight, which starts at 0 for both scripts.
-  route.savedAt = Date.now() + 60000;
+  route.savedAt = 1;
   return route;
 }
 

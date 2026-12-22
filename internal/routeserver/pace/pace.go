@@ -1,7 +1,7 @@
 // Package pace spaces what the route server's requests ask for, as any
 // MSFS package can send them: an import, a turn of the cockpit set-up's
-// switch, an aircraft, the sim's METARs or a form, and the lines they
-// log.
+// switch, an aircraft, SimBrief for its equipment, the sim's METARs or a
+// form, and the lines they log.
 package pace
 
 import (
@@ -21,7 +21,8 @@ const LogEvery = time.Minute
 
 // Limiter lets something be asked for once per every and perHour times
 // an hour at most: an import, a turn of the cockpit set-up's switch, an
-// aircraft, the sim's METARs, or a FIS. Its zero value is ready to use.
+// aircraft, SimBrief for its equipment, the sim's METARs, or a FIS. Its
+// zero value is ready to use.
 type Limiter struct {
 	mu sync.Mutex
 	// asked is when the last perHour were asked for.
@@ -47,6 +48,21 @@ func (l *Limiter) Start(every time.Duration, perHour int, tooMany error) (time.T
 	l.asked = append(l.asked, now)
 
 	return now, nil
+}
+
+// Again is when one refused as tooMany may be asked for again, see
+// Start: once the oldest was an hour ago, in UTC, rounded up to the
+// minute.
+func (l *Limiter) Again() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	again := time.Now()
+	if len(l.asked) > 0 {
+		again = l.asked[0].Add(time.Hour)
+	}
+
+	return again.Add(time.Minute - 1).Truncate(time.Minute).UTC()
 }
 
 // Undo takes back Start's at, of one refused after all: it counts for

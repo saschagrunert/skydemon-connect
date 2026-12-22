@@ -49,6 +49,7 @@
       this.seen = flightSeen(this.seen);
       // As the set-up takes it: after a landing, it starts over first.
       const flew = this.setupFlew();
+      this.flewSeen = flew;
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there, as
       // a turnaround since makes flew false again, see recheck.
@@ -59,9 +60,11 @@
       // CockpitSetup.lookLoads, before the set-up's tick, which may
       // start a load.
       this.setup.lookLoads();
+      // Flown: also while SkyDemonConnect doesn't answer, else its first
+      // answer after a turnaround elsewhere would tell of a move.
+      this.forgetPlace(flew);
       // The cockpit set-up, of a route waiting for the avionics' power,
-      // while it is the newest and no route plugin loads them: forgotten
-      // else, and set up again once it is again, see CockpitSetup.rearm.
+      // see keepSetup.
       this.keepSetup();
       this.saySetup(
         this.setup.tick(() => this.flight === flight && inFlight(), flew),
@@ -70,6 +73,7 @@
       // An answer to a request asked before a tap on the switch was done
       // doesn't take it back: see takeSetup.
       const switched = this.setupSwitch.version;
+      const loadsSwitched = this.loadsSwitch.version;
       // What the set-up logged goes with it, kept for the next where
       // SkyDemonConnect doesn't answer: see setupNote.
       const notes = takeNotes();
@@ -115,7 +119,6 @@
         return this.unreadableAnswer(e);
       }
       this.unreadable = false;
-      this.importer.takeIn(answer.imported);
       this.connectVersion.set(answer.version);
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
@@ -162,7 +165,7 @@
       if (!settling) {
         this.first = false;
       }
-      this.takeSetup(answer, avionics, switched);
+      this.takeSetup(answer, avionics, switched, loadsSwitched);
       // Moved on the ground far beyond a taxi, not flown: as at a start,
       // the set-up starts over, and which route counts is decided anew
       // with the first answer that tells, see movePending and
@@ -183,6 +186,9 @@
         this.decidedPos = planePosition();
         this.movePending = true;
         this.countedRoutes.clear();
+        this.sendTapped = null;
+        // Told before the move: the next answer tells anew.
+        this.pluginRoute.chosen = false;
         // The check before takeoff was of the place left.
         this.taxiChecked = false;
         this.taxiOf = null;
@@ -240,11 +246,15 @@
             };
           }
           this.turnedElsewhere(route, first);
+        } else if (route && !nearStart(route)) {
+          // Sent with a tap, see chose: set up once at its start.
+          this.turnedElsewhere(route, first);
         }
         if (
           !avionics &&
-          !this.counts(route) &&
-          (route || noneKind(answer.reason) === "none")
+          (route
+            ? !this.counts(route) || !nearStart(route)
+            : noneKind(answer.reason) === "none")
         ) {
           this.setUpAirport(this.noRouteWhy(route));
         }
@@ -263,46 +273,19 @@
     }
 
     /**
-     * Keeps the app's own cockpit set-up for its route while that is the
-     * newest and no route plugin loads the routes, see pollOnce: forgotten
-     * else, with why, and set up again as it is the newest again, e.g.
-     * once SkyDemonConnect answers again, see CockpitSetup.forget and
-     * rearm, in the same flight; not once a route plugin loaded the
-     * routes, which sets up itself, also should it then fail to load the
-     * route.
+     * Keeps the app's own cockpit set-up waiting for its route, also
+     * while SkyDemonConnect doesn't answer, see CockpitSetup.keep; not
+     * once a route plugin loaded the routes, which sets up itself, also
+     * should it then fail to load the route.
      */
     keepSetup() {
       if (this.avionics) {
         this.setup.parked = null;
+        this.setup.lateLoads = null;
         this.setup.forget(null, "the " + this.avionics + " loads the routes");
         return;
       }
-      const waiting = this.setup.waiting;
-      if (!waiting) {
-        this.setup.rearm(this.route);
-        return;
-      }
-      let why = "";
-      if (airportOnly(waiting.route)) {
-        // The airport alone waits on, with or without an answer, also
-        // once a route counts, e.g. sent with a tap that set it up anew:
-        // only a route's own set-up takes its place, see CockpitSetup.set.
-        // Not with SkyDemon routes turned off meanwhile, as a route's.
-        if (!this.route && noneKind(this.reason) === "off") {
-          this.setup.forget(null, "SkyDemon routes are off");
-        }
-        return;
-      }
-      if (!this.route) {
-        why = this.failing
-          ? "SkyDemonConnect isn't answering"
-          : "SkyDemonConnect answered without a route";
-      } else if (this.route.id !== waiting.route.id) {
-        why = "another route came";
-      }
-      if (why) {
-        this.setup.forget(null, why, true);
-      }
+      this.setup.keep(this.route, this.reason);
     }
 
     /**
@@ -326,6 +309,8 @@
       this.waiting = null;
       this.elsewhere = null;
       this.decidedFor = null;
+      this.sendTapped = null;
+      this.pluginChose = null;
       this.firstFor = null;
       this.decidedPos = null;
       this.noneHere = false;
@@ -388,8 +373,12 @@
       this.pluginHad = null;
       this.lastId = null;
       this.seen = notFlown();
+      this.flewSeen = false;
+      this.asker.forget();
       this.elsewhere = null;
       this.decidedFor = null;
+      this.sendTapped = null;
+      this.pluginChose = null;
       this.firstFor = null;
       this.decidedPos = null;
       this.noneHere = false;
@@ -493,6 +482,8 @@
       if (this.failing !== text) {
         this.failing = text;
         this.route = null;
+        // Tells nothing of whether a route is saved, see noneKind.
+        this.reason = text;
         // Send to avionics goes, and with it the notification that says
         // to tap it, offered again once it answers, see offerAgain.
         this.withdraw();
@@ -534,6 +525,9 @@
         this.decideMoved(route, first);
       } else if (!this.movePending) {
         this.countRoute(route, first);
+      }
+      if (route) {
+        this.followPlugin(route);
       }
       // What the app's own cockpit set-up said is of its route: it stays
       // until another comes, also through an answer without one, as the
@@ -597,32 +591,43 @@
         }
         this.waiting = null;
         this.withdraw();
-        this.canSend.set(false);
-        this.sent.set(false);
-        // No route for this flight, see countRoute: said, as the MFD
-        // says it; at its start, that the flight began elsewhere, as the
-        // aircraft flew there since, not that it starts 0.0 NM away:
-        // before the aircraft has flown, it counts there. With a route
-        // plugin there is no Send to avionics: a turnaround there, see
-        // decide, or a save in SkyDemon, see countRoute, has it count.
-        // None at all: why, as without a route plugin.
+        const told = this.pluginRoute;
+        // Its button loads it there, see sendNewest.
+        this.canSend.set(!!route && told.state !== "tooMany");
+        const asking = route && this.asker.saying(this.toldByPlugin());
+        const did =
+          route &&
+          pluginRouteText(
+            avionics,
+            told.state,
+            told.text,
+            route,
+            this.nameOf(route),
+          );
+        this.sent.set(!!route && this.counts(route) && told.state === "loaded");
+        // What the pilot tapped, until the plugin took it, see PluginAsker.
+        // Its question first then, as it waits for the pilot. Else no route for
+        // this flight, see countRoute: said, as the MFD says it, see
+        // noneText. None at all: why, as without a route plugin. Else what
+        // the route plugin did with it.
         this.status.set(
           !route
             ? noRouteYetText(reason)
-            : !this.counts(route)
-              ? !this.elsewhereFrom && nearStart(route)
-                ? "No route for this flight: your newest, " +
-                  this.nameOf(route) +
-                  ", starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it"
-                : noRouteText(route, this.nameOf(route), this.elsewhereFrom)
-              : "The " + avionics + " loads SkyDemon's routes in this aircraft",
+            : asking ||
+                (!this.counts(route) && told.state !== "asked"
+                  ? this.noneText(route)
+                  : did ||
+                    "The " +
+                      avionics +
+                      " loads SkyDemon's routes in this aircraft"),
         );
         return;
       }
       // Held for the route plugin, see pollOnce: the page and the log
       // still have the route as its, with what the page said, until the
-      // hold ends without it.
+      // hold ends without it, but offer nothing to do with it.
       if (this.avionics && settling) {
+        this.canSend.set(false);
         return;
       }
       // Gone, or failed to load this route for good: SkyDemonConnect then
@@ -651,7 +656,16 @@
       this.sent.set(route.id === this.sentId);
       if (route.id === this.lastId) {
         // Again, e.g. after SkyDemonConnect was back, or the G1000 gone.
-        this.status.set(this.said || NOT_SENT_TEXT);
+        // Or failed to load it, or can't ask, see pluginRoute.
+        const { state, text } = this.pluginRoute;
+        this.status.set(
+          this.said ||
+            (state === "failed" && text
+              ? text + ": tap Send to avionics"
+              : state === "unasked" && text
+                ? text + ": tap Send to avionics"
+                : NOT_SENT_TEXT),
+        );
         // A resend its lookup was done for meanwhile goes now, and one
         // waiting, see offer, is taken again: see recheck; offered, its
         // notification comes again, should it have gone with the button.
@@ -687,7 +701,7 @@
       if (settling) {
         this.withdraw();
         this.status.set(
-          "Waiting to see whether the avionics' route plugin loads the route",
+          "Not sent yet: waiting to see whether the avionics load it by themselves",
         );
         return;
       }
@@ -882,7 +896,8 @@
         !this.avionics &&
         route.id === this.lastId &&
         this.sentId !== route.id &&
-        !(this.pending && this.pending.id === route.id)
+        !(this.pending && this.pending.id === route.id) &&
+        !this.chose(route)
       ) {
         // Counts from where the aircraft took off, but never sent, e.g.
         // one that waited for its start: offered as one saved during the
@@ -951,16 +966,25 @@
     /**
      * Takes what an answer, of routeOf, says of the cockpit set-up: the
      * switch, unless the request was asked before a tap on it was done,
-     * at switched, see CockpitSwitch.takeIn, and, while avionics, a route
+     * at switched, see CockpitSwitch.takeIn, that of the fuel and payload
+     * alike, at loadsSwitched, and, while avionics, a route
      * plugin's name, load the routes, what its set-up did, its summary,
      * see pluginSetupText, at the time it was first seen, and its lines,
      * see setupText, shown until the flight ends or it starts over, else
-     * what it does, see showSetupState.
+     * what it does, see showSetupState; and what the plugin did with the
+     * route, see pluginRoute.
      */
-    takeSetup(answer, avionics, switched) {
+    takeSetup(answer, avionics, switched, loadsSwitched) {
       this.setupSwitch.takeIn(answer.setup, switched);
       this.setup.on = this.setupSwitch.on.get();
+      this.loadsSwitch.takeIn(answer.loads, loadsSwitched);
+      this.setup.loadsOn = this.loadsSwitch.on.get();
       this.pluginState = avionics ? answer.setupState || "" : "";
+      this.pluginRoute = {
+        state: answer.routeState || "",
+        text: answer.routeText || "",
+        chosen: !!answer.routeChosen,
+      };
       if (avionics) {
         this.notifyArrival(
           answer.setupDone || answer.setupState || "",
@@ -981,13 +1005,17 @@
         // others, see RecheckPass.say, which a longer line may push out,
         // see setupDoneText; or once the reads again are over,
         // READ_AGAIN_S after the set-up.
+        // One with a tap on Set up the cockpit now is another by the time
+        // it tells, also where it set the same.
         const lines = answer.setupDone.split("\n");
         const was = this.setupDone.split("\n");
+        const tapped = lines.find((l) => l.includes(SET_UP_TAPPED));
         const now = SimVar.GetSimVarValue("E:ZULU TIME", "seconds");
         const since =
           (now - this.setupDoneAt + SECONDS_PER_DAY) % SECONDS_PER_DAY;
         if (
           !this.setupDone ||
+          (tapped && !was.includes(tapped)) ||
           (lines[0] !== was[0] &&
             (lines[0].startsWith(SET_AGAIN_HEAD) ||
               since >= READ_AGAIN_S ||

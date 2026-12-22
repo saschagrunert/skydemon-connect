@@ -247,7 +247,8 @@ func TestPostsNeedHeader(t *testing.T) {
 			routeserver.VATSIMPath, routeserver.SimBriefPath, routeserver.AircraftPath,
 			routeserver.ImportPath, routeserver.AnswerPath + "?ask=Q&replace=1",
 			routeserver.SetupPath + "?" + routeserver.SetupParam + "=0",
-			routeserver.WeatherPath,
+			routeserver.WeatherPath, routeserver.PickPath + "?route=1&revision=R",
+			routeserver.AskPluginPath + "?do=setup",
 		} {
 			for _, header := range []map[string]string{nil, {routeserver.FileHeader: "0"}} {
 				rec := requestTo(t, s, path, http.MethodPost, coui, header)

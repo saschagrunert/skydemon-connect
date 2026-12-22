@@ -26,6 +26,12 @@ const AGREE_S = 10;
 // anything by itself.
 const SETTLE_S = 90;
 
+// How long after the pilot set the sim's clock the scripts' block times
+// may not have moved with it yet, in seconds: each looks every second.
+const FOLLOW_S = 2;
+
+const DAY_MS = 86400000;
+
 // What a line a script logs as any other, not as an error, holds of an
 // error the engine threw, which the script caught and told on: one of
 // the engine's own names or texts, or a stack.
@@ -80,8 +86,10 @@ class Monitor {
     this.seen = new Map();
     // disagreeing: since when the two scripts disagree, in seconds, null
     // while they don't; quietUntil: until when they needn't agree.
+    // clockSetAt is when the pilot last set the sim's clock, in seconds.
     this.disagreeing = null;
     this.quietUntil = 0;
+    this.clockSetAt = -Infinity;
     // What went to the avionics, and which set-ups started, since the
     // pilot last gave occasion for one, see occasion: each a line of the
     // timeline. inAir: the loads and sends seen off the ground.
@@ -91,6 +99,10 @@ class Monitor {
     // asked: the pilot answered LOAD, or tapped Send to avionics, and
     // nothing was loaded or sent since.
     this.asked = false;
+    // tapped: the pilot tapped Set up the cockpit now since the set-ups
+    // were last counted from none, which may follow one of a load tapped
+    // right before or after it: see occasion.
+    this.tapped = false;
     // Whether the aircraft was on the ground at the last check, and
     // where it was, { lat, lon }, null before one: see stand.
     this.wasOnGround = true;
@@ -113,18 +125,27 @@ class Monitor {
    * Notes that the pilot gave occasion for a route to go to the avionics,
    * or for a set-up, once more where the aircraft stands: a route saved
    * in SkyDemon, a flight MSFS started or restarted, or, asked, the
-   * pilot's own LOAD or tap on Send to avionics.
+   * pilot's own LOAD or tap on Send to avionics or Load in the G1000; or,
+   * tapped, a tap on Set up the cockpit now, for a set-up alone.
    */
-  occasion(asked) {
-    this.routes = [];
+  occasion(asked, tapped) {
+    if (!tapped) {
+      this.routes = [];
+    }
     this.setups = [];
     this.asked = this.asked || !!asked;
+    this.tapped = !!tapped || (this.tapped && !!asked);
   }
 
   /** Notes that SkyDemonConnect doesn't answer, or only just does again. */
   unsettled() {
     this.quietUntil = this.world.clock.seconds() + SETTLE_S;
     this.disagreeing = null;
+  }
+
+  /** Notes that the pilot set the sim's clock, see World.setClock. */
+  clockSet() {
+    this.clockSetAt = this.world.clock.seconds();
   }
 
   /**
@@ -134,7 +155,9 @@ class Monitor {
    *  1. Neither script threw, left a promise's failure unhandled, logged
    *     an error its scenario didn't expect, see Log.expectError, or
    *     logged an error of the engine's as any other line.
-   *  2. The block times of each are in the order of a flight.
+   *  2. The block times of each are in the order of a flight, and none is
+   *     from before the session started, also over midnight and once the
+   *     pilot set the sim's clock.
    *  3. Once both decided whether the newest route counts for the
    *     flight, they agree, but for the seconds one poll takes.
    *  4. At one stand, a route goes to the avionics once, loaded by the
@@ -174,6 +197,7 @@ class Monitor {
     if (this.wasOnGround && (!onGround || moved)) {
       this.routes = [];
       this.setups = [];
+      this.tapped = false;
     }
     this.wasOnGround = onGround;
     this.wasAt = at;
@@ -219,9 +243,14 @@ class Monitor {
   }
 
   blockTimes() {
+    const clock = this.world.clock;
     if (!this.world.sim.onGround()) {
       this.saw.flown++;
     }
+    const followed = clock.seconds() - this.clockSetAt >= FOLLOW_S;
+    // How long ago a time of day was, in milliseconds.
+    const ago = (at) =>
+      ((Math.round((clock.zulu() - at) * 1000) % DAY_MS) + DAY_MS) % DAY_MS;
     for (const [whose, times] of this.times()) {
       for (const name of ORDER) {
         if (times[name] !== null && typeof times[name] !== "number") {
@@ -237,9 +266,20 @@ class Monitor {
       if (times.takeoff !== null) {
         this.saw.tookOff.add(whose);
       }
-      const set = ORDER.filter((name) => times[name] !== null);
+      const set = followed ? ORDER.filter((name) => times[name] !== null) : [];
+      for (const name of set) {
+        if (ago(times[name]) > clock.seconds() * 1000) {
+          throw new Error(
+            whose +
+              " block times have for " +
+              name +
+              " a time from before the session started: " +
+              JSON.stringify(times),
+          );
+        }
+      }
       for (let i = 1; i < set.length; i++) {
-        if (times[set[i]] < times[set[i - 1]]) {
+        if (ago(times[set[i]]) > ago(times[set[i - 1]])) {
           throw new Error(
             whose +
               " block times are out of order, " +
@@ -329,7 +369,7 @@ class Monitor {
           this.routes.join(", then "),
       );
     }
-    if (this.setups.length > 1) {
+    if (this.setups.length > (this.tapped ? 2 : 1)) {
       throw new Error(
         "the cockpit was set up " +
           this.setups.length +

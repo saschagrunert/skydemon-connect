@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
@@ -240,6 +241,48 @@ func TestAircraftMakerWithoutSimBrief(t *testing.T) {
 			t.Errorf("%s: %q, log %q", tc.name, r.SimBrief, out.String())
 		}
 	}
+}
+
+// SimBrief is asked for 6 aircraft an hour at most, as any MSFS package
+// can have them made: the others are made without its equipment, and say
+// when it is asked again. An hour on it is.
+func TestAircraftMakerAsksSimBriefHourly(t *testing.T) {
+	t.Parallel()
+
+	maker, _, calls, out := testMaker(t, testSimBriefName, testAirframe("C172", "D-EXXX"))
+
+	synctest.Test(t, func(t *testing.T) {
+		const again = "it is asked no more than 6 times an hour for aircraft, so create this " +
+			"one again after 01:00Z for its equipment"
+
+		for i := range 10 {
+			why := ""
+			if i >= 6 {
+				why = again
+			}
+
+			r, err := maker.make(t.Context(), testSim(t))
+			if err != nil || r.File == "" || r.SimBrief != why {
+				t.Fatalf("%d: %+v, %v", i, r, err)
+			}
+
+			if i == 5 {
+				time.Sleep(10 * time.Minute)
+			}
+		}
+
+		if *calls != 6 || !strings.Contains(out.String(),
+			"without SimBrief's equipment: "+again) {
+			t.Errorf("asked %d times; log %s", *calls, out.String())
+		}
+
+		time.Sleep(50 * time.Minute)
+
+		r, err := maker.make(t.Context(), testSim(t))
+		if err != nil || r.SimBrief != "" || *calls != 7 {
+			t.Errorf("an hour on: %+v, %v, asked %d times", r, err, *calls)
+		}
+	})
 }
 
 // A folder that can't be written is the error, with Windows Security's

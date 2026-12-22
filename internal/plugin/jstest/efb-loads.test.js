@@ -2983,6 +2983,13 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   // A route plugin's, before the aircraft has flown, by its name.
   s.avionics = "G1000";
   assert.equal(why(), "The G1000 loads them at the route's start");
+  // Unless their own switch is off.
+  s.loadsSwitch.on.set(false);
+  s.loadsSwitch.changed(false);
+  assert.equal(why(), NOT + ": left to you, as their switch is off");
+  s.loadsSwitch.on.set(true);
+  s.loadsSwitch.changed(true);
+  assert.equal(why(), "The G1000 loads them at the route's start");
   s.setupsRunning = 1;
   assert.equal(why(), "The G1000 loads them at the route's start");
   s.setupsRunning = 0;
@@ -3132,6 +3139,39 @@ test("Sender: the fuel and payload loaded again by itself, as SkyDemon's changed
   await poll(s);
   assert.equal(values["FUEL TANK RIGHT MAIN QUANTITY"], 10);
   assert.equal(box.sent.length, 1);
+});
+
+test("Sender: with their switch off, the set-up leaves the fuel and payload to the pilot, not Load's tap", async () => {
+  const LEFT = "left to you, as their switch is off";
+  const box = {
+    route: Object.assign({}, NAV_ROUTE, { cockpitLoads: false }),
+  };
+  const { s, values } = cockpitSender(box);
+  values["FUEL TANK LEFT MAIN QUANTITY"] = 7;
+  await poll(s);
+  assert.equal(s.loadsSwitch.on.get(), false);
+  assert.match(
+    s.setupStatus.get(),
+    /^Cockpit set 01:00Z: ALT 4500, HDG\/CRS 093, QNH /,
+  );
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 7);
+  assert.ok(
+    s.setupLines.get().includes("Fuel and payload not loaded: " + LEFT),
+  );
+  assert.equal(s.page.get().load, "Fuel and payload not loaded: " + LEFT);
+  // Nor again by themselves, changed in SkyDemon.
+  box.route = Object.assign({}, FULL_ROUTE, { cockpitLoads: false });
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 7);
+  assert.equal(
+    s.loadReport,
+    "SkyDemon's fuel and payload changed: not loaded again, " + LEFT,
+  );
+  // Load with a tap still does.
+  await s.loadNewest();
+  await poll(s);
+  assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 20);
+  assert.equal(s.page.get().load, null);
 });
 
 test("Sender: a set-up waiting for power uses the latest fuel plan", async () => {

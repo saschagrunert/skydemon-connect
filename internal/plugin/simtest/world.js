@@ -124,6 +124,7 @@ class World {
         this.quit();
         this.startAgain();
       },
+      pick: (number) => this.pick(number),
       unreadable: (on = true) => this.unreadable(on),
       asked: (who) => this.asked(who),
       // What it logged, a line each: of the real one, see served.js.
@@ -132,6 +133,7 @@ class World {
     this.msfs = {
       restartFlight: () => this.restartFlight(),
       move: (to) => this.move(to),
+      setClock: (seconds) => this.setClock(seconds),
     };
     // What the aircraft holds: read(name) a SimVar's value, keys the key
     // events it got, each [event, value], and fuelLitres() its fuel on
@@ -227,13 +229,12 @@ class World {
    * fails the request, as if SkyDemonConnect didn't run. Of the others,
    * the script reads the headers the answer exposes, and READABLE.
    *
-   * It carries a request's method and target alone, which is all of a
-   * GET without headers of its own, as for the route or an airport's FIS.
-   * Another request, e.g. the POST of a tap on the EFB app's page, would
-   * arrive without its headers and body. A browser engine also asks
-   * SkyDemonConnect first whether it may send such a one, by a request
-   * of its own, which this doesn't. So it fails the session, see fault,
-   * until a scenario needs one and adds both.
+   * It carries a GET without headers of its own, as for the route or an
+   * airport's FIS, and a POST without a body, as of a tap on the EFB
+   * app's page: with headers of its own, a browser engine asks
+   * SkyDemonConnect first whether it may send them, by a request of its
+   * own, see mayPost. Another request, e.g. one with a body, fails the
+   * session, see fault, until a scenario needs one and adds it.
    */
   fetch(who, url, init) {
     const target = String(url).replace(/^[a-z]+:\/\/[^/?]*/, "");
@@ -243,7 +244,8 @@ class World {
     const more = []
       .concat(has("headers") ? ["headers of its own"] : [])
       .concat(has("body") ? ["a body"] : []);
-    if (method !== "GET" || more.length > 0) {
+    const sent = Object.assign({}, init && init.headers);
+    if (method === "GET" ? more.length > 0 : method !== "POST" || has("body")) {
       this.fault(
         who,
         "asked with " +
@@ -256,7 +258,9 @@ class World {
     }
     return new Promise((resolve, reject) => {
       this.own.setTimeout(() => {
-        const answer = this.server.answer(who, method, target, ORIGIN);
+        const answer = this.mayPost(who, method, target, sent)
+          ? this.server.answer(who, method, target, ORIGIN, sent)
+          : null;
         this.takeLog();
         if (!answer) {
           reject(new TypeError("Failed to fetch"));
@@ -304,6 +308,39 @@ class World {
         });
       }, ANSWER_MS);
     });
+  }
+
+  /**
+   * Whether the sim's browser engine sends the request of who with sent,
+   * headers of its own, which it asks SkyDemonConnect first: one that
+   * doesn't allow the page's origin, the method and each header fails
+   * the request. One without any goes as it is.
+   */
+  mayPost(who, method, target, sent) {
+    const names = Object.keys(sent).map((name) => name.toLowerCase());
+    if (method !== "POST" || names.length === 0) {
+      return true;
+    }
+    const answer = this.server.answer(who, "OPTIONS", target, ORIGIN, {
+      "Access-Control-Request-Method": method,
+      "Access-Control-Request-Headers": names.join(","),
+    });
+    const listed = (name) =>
+      String((answer && answer.headers[name]) || "")
+        .toLowerCase()
+        .split(",")
+        .map((one) => one.trim());
+    const may =
+      !!answer &&
+      answer.status >= 200 &&
+      answer.status < 300 &&
+      answer.headers["Access-Control-Allow-Origin"] === ORIGIN &&
+      listed("Access-Control-Allow-Methods").includes(method.toLowerCase()) &&
+      names.every((n) => listed("Access-Control-Allow-Headers").includes(n));
+    if (answer && !may) {
+      this.note(who, "may not send " + method + " " + target);
+    }
+    return may;
   }
 
   /** Notes what SkyDemonConnect logged since, in the timeline and its log. */
@@ -383,6 +420,17 @@ class World {
   }
 
   /**
+   * The pilot picks route number of the newest file in the tray's Route
+   * for the avionics: of the real SkyDemonConnect alone, see served.js.
+   */
+  pick(number) {
+    this.note("pilot", "picks route " + number + " in the tray");
+    this.server.pick(number);
+    this.takeLog();
+    this.monitor.occasion();
+  }
+
+  /**
    * MSFS restarts the flight, as from its pause menu: the aircraft is
    * back where the session started, cold and dark, and the instruments
    * go on running.
@@ -404,6 +452,24 @@ class World {
   move(to) {
     this.note("MSFS", "moves the aircraft" + (to.code ? " to " + to.code : ""));
     this.sim.moveTo(to);
+  }
+
+  /**
+   * The pilot sets the sim's time of day on by seconds, or back, as in
+   * MSFS's weather and time settings: the sim's UTC alone moves, not the
+   * sim's time, UNCONFIRMED in the sim, and the flight goes on.
+   */
+  setClock(seconds) {
+    this.note(
+      "pilot",
+      "sets the sim's clock " +
+        (seconds < 0 ? "back" : "on") +
+        " by " +
+        Math.abs(seconds) +
+        " s",
+    );
+    this.clock.setBy += seconds;
+    this.monitor.clockSet();
   }
 
   /**

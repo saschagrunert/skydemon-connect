@@ -66,6 +66,9 @@ const (
 	// closed: while it isn't, it installs at once, and updatedText
 	// follows.
 	downloadedText = "SkyDemonConnect %s is downloaded: it installs once MSFS is closed."
+	// notRestartedText tells that this copy couldn't be started again,
+	// see RestartAtEnd.
+	notRestartedText = "SkyDemonConnect couldn't restart: start it yourself."
 )
 
 // updateNote is what the updates tell of themselves: text, and page, the
@@ -76,9 +79,10 @@ type updateNote struct {
 
 // Config is what the updates of a tray's copy work with. Log, Version
 // and Exe are needed by any copy; one that can update, see updaterOff,
-// needs all but MSFSClosed and MSFSGone, which may be nil, and Waits of
-// more than 0: none for Checks gives the checks no time to end, so
-// nothing installs, and none for MSFSPoll asks for MSFS without a pause.
+// needs all but MSFSClosed, MSFSGone and ShowError, which may be nil, and
+// Waits of more than 0: none for Checks gives the checks no time to end,
+// so nothing installs, and none for MSFSPoll asks for MSFS without a
+// pause.
 type Config struct {
 	Log *log.Logger
 	// Version is this copy's version; Exe its exe, by its long name, as
@@ -116,6 +120,8 @@ type Config struct {
 	Swap    func(dir string, s *update.Staged, j *update.Journal) error
 	// Open opens a page in the browser.
 	Open func(url string) error
+	// ShowError shows an error in a box, nil for none, see finishAgain.
+	ShowError func(text string)
 	// Waits are how long the end waits.
 	Waits Waits
 }
@@ -145,21 +151,24 @@ type Updates struct {
 	// running, connected, msfsClosed and msfsGone are Config's, nil for
 	// never but the first two.
 	running, connected, msfsClosed, msfsGone func() bool
-	// start, release, retake, owner, swap and open are Config's, or a
-	// test's.
+	// start, release, retake, owner, swap, open and showError are
+	// Config's, or a test's.
 	start   func(exe string, args []string) (update.Child, error)
 	release func()
 	retake  func() error
 	owner   func() (update.Owner, error)
 	swap    func(dir string, s *update.Staged, j *update.Journal) error
 	open    func(url string) error
+
+	showError func(text string)
 	// keys are a test's, nil for the app's own, see update.Config.
 	keys  *update.Keys
 	waits Waits
-	// installing: the tray quit to install the update; ended: Windows
-	// ends the session, when nothing is installed, see EndSession;
-	// noOwner: owner failed, which is logged once.
-	installing, ended, noOwner atomic.Bool
+	// installing: the tray quit to install the update; again: it quit to
+	// start this copy again, see RestartAtEnd; ended: Windows ends the
+	// session, when nothing is installed, see EndSession; noOwner: owner
+	// failed, which is logged once.
+	installing, again, ended, noOwner atomic.Bool
 	// endedCh is closed as ended is set, so that the end's waits stop.
 	endedCh   chan struct{}
 	endedOnce sync.Once
@@ -200,6 +209,7 @@ func New(c *Config) *Updates {
 		owner:       c.Owner,
 		swap:        c.Swap,
 		open:        c.Open,
+		showError:   c.ShowError,
 		waits:       c.Waits,
 	}
 

@@ -20,14 +20,13 @@ SkyDemonConnect loads `SimConnect.dll` at runtime (no cgo) and reads the
 user aircraft on every MSFS frame. Thirty times a second it sends the
 newest position as
 [ForeFlight simulator messages](https://foreflight.com/support/network-gps)
-(`XGPS` and `XATT` on UDP port 49002) and, with `-com`, as NMEA
-sentences. The track is the ground track, including wind drift; all
-directions are true. Once a second it asks MSFS for the
-[traffic](reference.md#traffic) and sends it as `XTRAFFIC`. Alongside,
-it sends GDL90 to port 4000 of the same addresses: the heartbeat once a
-second, and in a flight the own aircraft five times a second, the
-traffic with the `XTRAFFIC`, and MSFS's METARs, which the EFB app hands
-over, as FIS-B once a second, see
+(`XGPS` and `XATT` on UDP port 49002). The track is the ground track,
+including wind drift; all directions are true. Once a second it asks
+MSFS for the [traffic](reference.md#traffic) and sends it as `XTRAFFIC`.
+Alongside, it sends GDL90 to port 4000 of the same addresses: the
+heartbeat once a second, and in a flight the own aircraft five times a
+second, the traffic with the `XTRAFFIC`, and MSFS's METARs, which the
+EFB app hands over, as FIS-B once a second, see
 [Traffic and GDL90](rules.md#traffic-and-gdl90). The route plugin is
 one plain JavaScript file, `html_ui/SkyDemonConnect/route-plugin.js`,
 using the avionics' own flight planning code; `html_ui/Plugins/skydemon-connect.xml`
@@ -78,10 +77,9 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
   path, once the folder was found still to be the one held. Product
   code reads files through it only: `make lint` refuses `os.Open`,
   `os.OpenFile`, `os.OpenInRoot` and `os.ReadFile`, also an `os.Root`'s,
-  outside it, `internal/testutil` and the tests. The dev tools under
-  `internal/plugin/genscripts` are the exception: they read the
-  fragments with `fs.ReadFile` of an `os.DirFS`, and a test run's
-  report with `os.ReadFile`.
+  outside it, `internal/testutil` and the tests. The dev tool
+  `internal/plugin/genscripts` is the exception: it reads the fragments
+  with `fs.ReadFile` of an `os.DirFS`.
 - `internal/fisb`: the sim's METARs as FIS-B, the weather of ADS-B
   receivers, for GDL90's Uplink Data messages.
 - `internal/flightplan`: reads and writes SkyDemon's `.flightplan`
@@ -100,7 +98,6 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/logfile`: the log files, the two before kept aside, the one
   of a copy that ends at once, or of a crash, closed and opened again
   around an update, and where a panic's stack goes.
-- `internal/nmea`: NMEA 0183 sentences, for `-com`.
 - `internal/notice`: what the app tells unprompted, once: in the tray's
   balloons, or by the EFB app while MSFS runs, and kept for the next
   start where not told.
@@ -129,13 +126,11 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/semver`: the one order of versions that `internal/update`
   and `internal/plugin` share; the plugin's parse of the versions it
   installed is lenient around it.
-- `internal/serial`: opens a COM port for NMEA.
 - `internal/settingsfile`: reads and edits the settings file's text.
 - `internal/simbrief`: imports the latest SimBrief plan as a SkyDemon
   route.
 - `internal/simbriefimport`: the app's SimBrief import, for the tray and
-  the EFB app, and the watch that runs Check SimBrief now, importing a
-  new plan only; the app hands it its folders and notices.
+  the EFB app; the app hands it its folders.
 - `internal/simconnect`: reads the aircraft and traffic from
   `SimConnect.dll`, without cgo, and the sim's airports, waypoints, VORs
   and NDBs.
@@ -162,7 +157,7 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
   Controlled folder access blocked, and reads and writes the small files
   in the app's folder in `%LOCALAPPDATA%`. A file there but not read
   just now isn't one missing: what would be lost with it, e.g. the note
-  of SimBrief's plans seen, is read again later, and not written before.
+  of your SimBrief airframes, is read again later, and not written before.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
 - `internal/win`: the Windows helpers: boxes, the hidden windows, their
@@ -257,10 +252,10 @@ The screenshots of the EFB app's page in `docs/images/efb`, which
 EFB's globals (`harness.js`), sets up each state of `states.js`, e.g.
 `before` or `taxi`, of a made-up aircraft and route, and saves the page,
 as high as it is, at each width the state names, 936 px, the tablet's app
-area in portrait, or 1280 px, a wide window, on the EFB's background, at
-twice the pixels, as `<state>-<width>.png`. A state runs what the app does
-where it can: the cockpit set-up by its key events, the tracker tick by
-tick as the aircraft moves, the check before takeoff. It runs in the
+area in portrait, or 1280 px, a wide window, on the EFB's background, as
+`<state>-<width>.png`. A state runs what the app does where it can: the
+cockpit set-up by its key events, the tracker tick by tick as the
+aircraft moves, the check before takeoff. It runs in the
 linux/amd64 build of Playwright's image, which
 `tools/playwright/Containerfile` pins by digest, with the Playwright of
 `tools/js`, and every text is in the Inter of `fonts/`, so that no system
@@ -300,7 +295,7 @@ script's fragments, in the order it lists them, a blank line apart:
   first leg's level and the courses, `frequencies.js`, the NAV, ADF and
   COM frequencies, `setup-vars.js`, the SimVars it sets and reads back,
   `setup-routes.js`, the route or airport it is for, `cockpit.js`, the
-  class that runs it, `set-again.js`, what a route saved again changes,
+  class that runs it, `set-again.js`, what another route there changes,
   `recheck.js`, the reads again after it, `setup-steps.js`, its steps and
   summary, and `arrival.js`, the arrival presets.
 - `src/route-plugin` and `src/efb` hold what only one has, by concern,
@@ -315,8 +310,7 @@ them; the fragments, indented as in the scripts and no scripts on their
 own, are left out (`.prettierignore`, `eslint.config.mjs`). Should
 `make format` change a script, make the same change in its fragment.
 The tests' coverage for Codecov, of `make test-js JS_COVERAGE=1`, is of
-the fragments: genscripts puts the scripts' coverage onto them, of a
-shared one the better of its two copies.
+the scripts too, so a shared fragment's lines count in each.
 
 `make typecheck-js` runs tsc, with `checkJs`, on the two scripts, against
 the typings Working Title publishes on npm of the avionics framework the
@@ -377,8 +371,12 @@ parse what comes from outside, e.g. `internal/update`,
 locally, e.g. for a few minutes:
 
 ```sh
-go test -run='^$' -fuzz='^FuzzParseVersion$' -fuzztime=5m ./internal/update
+go test -run='^$' -fuzz='^FuzzParseVersion$' -fuzztime=5m -fuzzminimizetime=10x ./internal/update
 ```
+
+Without `-fuzzminimizetime`, a slow target, e.g. `internal/flightplan`'s
+`FuzzParse`, spends up to a minute on making each new input smaller, and
+tries hardly any.
 
 An input that fails is written to the package's `testdata/fuzz/`, where
 every `go test` runs it as a seed from then on: commit it with the fix.
@@ -482,7 +480,8 @@ flight:
    answering in a scenario that quits it; and an error it says it
    expects must come. An error of the engine's in a line logged as any
    other, e.g. `is not a function`, fails it too.
-2. The block times of each are in the order of a flight.
+2. The block times of each are in the order of a flight and none is from
+   before the session, also once the pilot set the sim's clock.
 3. Once both decided whether the newest route counts for the flight,
    they agree, but for the ten seconds one poll may take.
 4. At one stand, a route goes to the avionics once and the cockpit is
@@ -520,22 +519,29 @@ can't find a wrong belief about MSFS or the avionics, which only a
 flight in the sim shows. The route plugin flies as the G1000 NXi's alone
 so far: another avionics is a module like `g1000.js`, with the binder of
 its own, named in `world.js`'s `AVIONICS`. A session carries the
-scripts' GET requests without headers of their own alone, for the route
-and an airport's FIS: another, e.g. the POST of a tap that imports a
-SimBrief plan, fails it until `world.js`'s `fetch` carries its headers
-and body too, and asks SkyDemonConnect first whether it may send them,
-as a browser engine does. That `fetch` gives a script of an answer what
-a browser engine gives a page of another origin, in both tiers: nothing
-of an answer that doesn't allow the origin of the sim's pages, which
-fails the request, and of the others' headers those the answer exposes,
-besides the few any page may read. The random walks of `walks.test.js`,
+scripts' GET requests without headers of their own, for the route and an
+airport's FIS, and the POST of a tap on **Load in the G1000** or **Set up
+the cockpit now**, asking SkyDemonConnect first whether it may send it,
+as a browser engine does: another, e.g. one with a body, fails it until
+`world.js`'s `fetch` carries it too. That `fetch` gives a script of an
+answer what a browser engine gives a page of another origin, in both
+tiers: nothing of an answer that doesn't allow the origin of the sim's
+pages, which fails the request, and of the others' headers those the
+answer exposes, besides the few any page may read.
+
+The random walks of `walks.test.js`,
 stands, creeps and taxiing in an order drawn of a seed, which the
 monitor alone checks, leave out what the two scripts may still see
 differently, as each looks at the aircraft once a second by its own
 timer: a creep shorter than a second and a half, and a stand within a
 few seconds of the two minutes that make the takeoff after it a new
 flight. Every run flies six of them, chosen for that rule, see
-`walks.test.js`.
+`walks.test.js`. The random flights of `flights.test.js` are whole ones
+of two legs, with a G1000 and without a route plugin: routes saved, the
+question answered, the sim's clock set, SkyDemonConnect restarted, touch
+and goes, turnarounds, and MSFS moving the aircraft or restarting the
+flight. Besides the monitor's checks, a pilot parked where the newest
+route starts must have it. Every run flies ten of each kind.
 
 **To fly them:**
 
@@ -557,19 +563,20 @@ was skipped for an old one: the cache sees neither.
 
 `SIMTEST_TIMELINE=1` prints each session's whole timeline, also of one
 that passed, to node's standard error, which `go test -v` shows for the
-second tier. `SIMTEST_WALKS=300` flies that many random walks, not the
-six of every run, from the seed `SIMTEST_SEED`, 1 unless given, and
-`SIMTEST_SEED` alone the walk of that seed. Fly a few hundred after a
-change to the flights' logic, with their file alone, which takes about a
-minute for three hundred:
+second tier. `SIMTEST_WALKS=300` flies that many random walks and
+flights, not those of every run, from the seed `SIMTEST_SEED`, 1 unless
+given, and `SIMTEST_SEED` alone those of that seed. Fly a few hundred
+after a change to the flights' logic, each file alone: three hundred
+walks take about a minute, as many flights of each kind about three.
 
 ```sh
 SIMTEST_WALKS=300 node --test internal/plugin/simtest/walks.test.js
+SIMTEST_WALKS=300 node --test internal/plugin/simtest/flights.test.js
 ```
 
 `make test-js` ends a test file that still runs after a minute, so with
 it that many need a longer limit, in milliseconds:
-`SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=300000`.
+`SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=600000`.
 `SIMTEST_PACKAGE` names another package folder whose scripts the
 sessions run, e.g. another checkout's `internal/plugin/package`, to see
 what a scenario says of them; a relative path is taken from this
@@ -665,6 +672,13 @@ fork's code. A fork that publishes builds of its own needs its own
 `repo` and keys, see [Making a key](#making-a-key); otherwise build it
 without a version, e.g. `VERSION=dev`, or set **Channel** in
 **Settings…** to **Off**.
+
+CI's `make-windows` job builds two exes of different versions, puts their
+files as the swap of an update leaves them, and starts the new one
+(`TestRealUpdate`): it must confirm the update, or, after too many starts
+that didn't, put the old one back and start it. No test covers a download
+from GitHub, nor the old exe's own swap and start of the new one, in the
+exe as it ships: that takes a try by hand.
 
 To try an update by hand, on Windows:
 

@@ -3,8 +3,8 @@
    * What a set again, see CockpitSetup.again, decides from and decided:
    * applied, what the set-up, or a set again, last put in the aircraft;
    * had, its steps as before this set again, not of a side kept here; now,
-   * what the aircraft holds, by key; all, the steps of the route saved
-   * again; rules, its rules changed, VFR or not; steps, those to set
+   * what the aircraft holds, by key; all, the steps of the route as it
+   * is now; rules, its rules changed, VFR or not; steps, those to set
    * again; kept, the lines of what stays; said, what stays of the
    * route's changes, by step key, see sayStays.
    * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
@@ -12,7 +12,7 @@
 
   /**
    * Decides what a set again sets, and what stays, see SetAgain, for
-   * found, the route saved again with its departure, by applied, whose
+   * found, the route as it is now with its departure, by applied, whose
    * rules are the route's from now on, and which keeps what stays as the
    * pilot's, and now. See altitudeSet for initialized.
    * @param {SetupFor} found
@@ -24,9 +24,9 @@
   function decideAgain(found, applied, now, initialized) {
     const all = stepsAgain(found, applied, initialized);
     // The COM frequencies changed in the sim's airport data, as the route
-    // saved again starts where it did, see savedAgain, at the same
-    // airport; but COM1's standby in SkyDemon where its rules changed, VFR
-    // or not, which order it, see departureCalls.
+    // starts where the one set up did, see sameStart, at the same airport;
+    // but COM1's standby with the route where its rules changed, VFR or
+    // not, which order it, see departureCalls.
     const vfr = !!found.route.vfr;
     const rules = vfr !== applied.vfr;
     applied.vfr = vfr;
@@ -43,6 +43,7 @@
     };
     const fresh = changedAgain(a);
     goneAgain(a);
+    lostAgain(a, found.route);
     freshAgain(a, fresh);
     coursesAgain(a);
     // A later save says what stays only where that changed; a stay that
@@ -53,7 +54,7 @@
 
   /**
    * Notes that what step key sets stays for fact, e.g. "on SPR", as the
-   * route saved again changed, and says so with line, in a's kept, but
+   * route changed, and says so with line, in a's kept, but
    * not where the set again before said it of the same: a save that
    * changes nothing the set-up uses then sets nothing, see
    * CockpitSetup.again.
@@ -70,7 +71,7 @@
   }
 
   /**
-   * The steps of found, the route saved again, see decideAgain, as the
+   * The steps of found, the route as it is now, see decideAgain, as the
    * set-up's, but the QNH's, and guard alone of the COM radios' where
    * applied has no departure.
    * @param {SetupFor} found
@@ -107,7 +108,7 @@
     const by =
       st.group === "COM" && !(a.rules && st.key === "com1s")
         ? ", changed in the sim"
-        : ", changed in SkyDemon";
+        : CHANGED_WITH_ROUTE;
     st.line += by;
     st.notTaken += by;
     a.steps.push(st);
@@ -255,6 +256,41 @@
             ? " stay as they are: their VORs no longer on the route"
             : " stays as it is: its VOR no longer on the route"),
       );
+    }
+  }
+
+  /**
+   * The autopilot's altitude and the ADF's standby the set-up put in stay
+   * where route has none now, e.g. another from there: said once, in a's
+   * kept, see sayStays, as they are of the route before. Not one the pilot
+   * changed since, nor an altitude left out for another reason, e.g. an
+   * altitude hold on.
+   * @param {SetAgain} a
+   * @param {ServerRoute} route
+   */
+  function lostAgain(a, route) {
+    const lost = (/** @type {string} */ key, /** @type {string} */ what) => {
+      const was = a.had.get(key);
+      const held = a.now[key];
+      if (was && was.result === "set" && stillSet(was, held)) {
+        sayStays(
+          a,
+          key,
+          "gone",
+          was.label +
+            " " +
+            stepText(was, held) +
+            " stays: no " +
+            what +
+            " on the route now",
+        );
+      }
+    };
+    if (!firstLegLevel(route)) {
+      lost("alt", "altitude");
+    }
+    if (!a.all.some((st) => st.key === "adfs")) {
+      lost("adfs", "NDB");
     }
   }
 

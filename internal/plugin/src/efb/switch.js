@@ -1,16 +1,25 @@
   // ---- The cockpit set-up's switch ---------------------------------------
 
   /**
-   * The switch of the cockpit set-up on the app's page, which
-   * SkyDemonConnect keeps across flights, for the route plugin too, see
-   * CockpitSetup: on as its answers tell it, see takeIn, until a tap
-   * turns it over with a POST to SETUP_URL, see toggle. status says what
-   * failed, "" while nothing did; changed is called with the switch as
-   * SkyDemonConnect then has it.
+   * A switch of the cockpit set-up on the app's page, of the set-up or,
+   * with loads, of the fuel and payload in it, which SkyDemonConnect keeps
+   * across flights, for the route plugin too, see CockpitSetup: on as its
+   * answers tell it, see takeIn, until a tap turns it over with a POST to
+   * SETUP_URL, see toggle. status says what failed, "" while nothing did;
+   * changed is called with the switch as SkyDemonConnect then has it.
    */
   class CockpitSwitch {
-    /** @param {(on: boolean) => void} changed */
-    constructor(changed) {
+    /**
+     * @param {(on: boolean) => void} changed
+     * @param {boolean} [loads]
+     */
+    constructor(changed, loads) {
+      this.param = loads ? SETUP_LOADS_PARAM : SETUP_PARAM;
+      this.what = loads
+        ? "fuel and payload in the cockpit set-up"
+        : "cockpit set-up";
+      /** @type {(done: SetupResult) => boolean} */
+      this.isOn = (done) => (loads ? done.cockpitLoads : done.cockpitSetup);
       this.on = sdk.Subject.create(true);
       this.status = sdk.Subject.create("");
       this.changed = changed;
@@ -53,12 +62,11 @@
      */
     async ask(on) {
       this.status.set("");
-      /** @type {SetupResult} */
-      let done;
+      const what = this.what;
+      let now;
       try {
-        const what = "cockpit set-up";
         const answer = await postProven(
-          SETUP_URL + "?" + SETUP_PARAM + "=" + (on ? "1" : "0"),
+          SETUP_URL + "?" + this.param + "=" + (on ? "1" : "0"),
           what,
           FETCH_MS,
         );
@@ -67,10 +75,12 @@
           // written, or that the routes are off.
           throw refusedError(answer, what);
         }
-        done = answerJson(
-          answer,
-          what,
-          (v) => !!v && typeof v.cockpitSetup === "boolean",
+        now = this.isOn(
+          answerJson(
+            answer,
+            what,
+            (v) => !!v && typeof this.isOn(v) === "boolean",
+          ),
         );
       } catch (e) {
         this.status.set(
@@ -84,17 +94,15 @@
         );
         return;
       }
-      console.log(
-        "[SkyDemonConnect] cockpit set-up " +
-          (done.cockpitSetup ? "on" : "off"),
-      );
+      console.log("[SkyDemonConnect] " + what + (now ? " on" : " off"));
       try {
-        this.on.set(done.cockpitSetup);
-        this.changed(done.cockpitSetup);
+        this.on.set(now);
+        this.changed(now);
       } catch (e) {
         console.error(
-          "[SkyDemonConnect] cockpit set-up " +
-            (done.cockpitSetup ? "on" : "off") +
+          "[SkyDemonConnect] " +
+            what +
+            (now ? " on" : " off") +
             ", not shown: " +
             errorText(e),
         );

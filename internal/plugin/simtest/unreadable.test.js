@@ -41,7 +41,7 @@ test("with a G1000, an answer that can't be read is told, and the route loads on
     // As at any start: loaded, and the cockpit set up for it.
     g1000.mfd.told("EDAA-EDBB loaded");
     g1000.mfd.told(/^SkyDemonConnect: Cockpit set: ALT 3000, /);
-    assert.match(efb.status.last, /^The G1000 loads /);
+    assert.match(efb.status.last, /^The G1000: EDAA-EDBB loaded$/);
     assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
   }));
 

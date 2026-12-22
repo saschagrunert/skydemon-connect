@@ -30,9 +30,11 @@ func TestTrayOptions(t *testing.T) {
 	c := flags(t, "-auto", "-udp", "127.0.0.1:49002")
 	l := testutil.Log(t)
 	quit := make(chan struct{})
+	form := func(int, string, func(string, bool)) {}
 	r := &running{
-		feed: feed.New(feed.Outputs{}, l),
-		quit: quit,
+		feed:  feed.New(feed.Outputs{}, l),
+		quit:  quit,
+		forms: runningForms{simbrief: form, useRoute: form},
 		status: runningStatus{
 			destinations:    func() []string { return nil },
 			pluginInstalled: func() bool { return false },
@@ -47,7 +49,9 @@ func TestTrayOptions(t *testing.T) {
 	if opts.Feed != r.feed || opts.Quit != r.quit || opts.Log != l || !opts.Auto ||
 		opts.Version != version || opts.MSFSStarts == nil ||
 		opts.LogPath != "x.log" || opts.Help == nil || opts.Settings == nil || opts.Destinations == nil ||
+		opts.Restart == nil ||
 		opts.PluginInstalled == nil || opts.VATSIM != nil ||
+		opts.SimBrief == nil || opts.UseRoute == nil ||
 		opts.CheckUpdates == nil || opts.Greeting == nil || len(opts.Balloons) != 1 ||
 		opts.Quiet == nil ||
 		opts.UpdateDue == nil || opts.Started == nil {
@@ -60,9 +64,9 @@ func TestTrayOptions(t *testing.T) {
 	}
 
 	// Without the exe's own path, Start with MSFS and Start with Windows
-	// have nothing to write.
+	// have nothing to write, and there is nothing to start again.
 	opts = trayOptions(c, r, updates, "", "x.log", l)
-	if f := opts.Settings().Form; opts.MSFSStarts != nil ||
+	if f := opts.Settings().Form; opts.MSFSStarts != nil || opts.Restart != nil ||
 		f.Field(labelMSFS).Off != noExeText ||
 		f.Field(labelWindows).Off != noExeText {
 		t.Errorf("without the exe's path: %+v", opts)
@@ -469,6 +473,162 @@ func TestRunTrayClosesLog(t *testing.T) {
 	if code != 0 || moved != nil ||
 		!strings.Contains(testutil.ReadFile(t, dir, logfile.Previous), "none to install now") {
 		t.Errorf("code %d, moved: %v\n%s", code, moved, testutil.ReadFile(t, dir, logfile.Previous))
+	}
+}
+
+// Asked in the settings window, the copy starts again once the feed
+// stopped, with the options it was given, not those of the settings, and
+// with its log let go of.
+func TestRunTrayRestart(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "SkyDemonConnect.exe")
+	conn := testutil.ListenUDP(t)
+	args := []string{"-udp", conn.LocalAddr().String()}
+	c := withSettings(flags(t, args...), map[string]string{optNoTraffic: "true"})
+
+	var (
+		started [][]string
+		order   []string
+	)
+
+	env := testTray(t, dir, func(o *tray.Options) error {
+		o.Restart()
+
+		return nil
+	})
+	env.sim = func(ctx context.Context, _ *log.Logger, _ simconnect.Handlers) {
+		<-ctx.Done()
+
+		order = append(order, "stopped")
+	}
+	env.updates = func(cfg *appupdate.Config) *appupdate.Updates {
+		cfg.Release = func() { order = append(order, "release") }
+		cfg.Start = func(path string, args []string) (update.Child, error) {
+			if path != exe {
+				t.Errorf("started %q", path)
+			}
+
+			started, order = append(started, args), append(order, "start")
+
+			err := os.Rename(filepath.Join(dir, logfile.Name), filepath.Join(dir, logfile.Previous))
+			if err != nil {
+				t.Error(err)
+			}
+
+			return &startedChild{done: make(chan struct{})}, nil
+		}
+
+		return appupdate.New(cfg)
+	}
+
+	code := runTrayWith(&c, exe, env)
+
+	if code != 0 || len(started) != 1 || !slices.Equal(started[0], args) ||
+		!slices.Equal(order, []string{"stopped", "release", "start"}) ||
+		!strings.HasSuffix(testutil.ReadFile(t, dir, logfile.Previous), " "+logfile.ByeLine+"\n") {
+		t.Errorf("code %d, started %q, order %q", code, started, order)
+	}
+}
+
+// A copy run as administrator where others may change its folder doesn't
+// offer to start again: it would run what they put there.
+func TestRunTrayRestartExposed(t *testing.T) {
+	t.Parallel()
+
+	for _, exposed := range []string{"", "S-1-5-11 (NT AUTHORITY\\Authenticated Users)"} {
+		dir := t.TempDir()
+		conn := testutil.ListenUDP(t)
+		offered := false
+
+		env := testTray(t, dir, func(o *tray.Options) error {
+			offered = o.Restart != nil
+
+			return nil
+		})
+		env.exposed = exposed
+
+		code := runTrayWith(flags(t, "-udp", conn.LocalAddr().String()),
+			filepath.Join(dir, "SkyDemonConnect.exe"), env)
+		if code != 0 || offered != (exposed == "") {
+			t.Errorf("exposed %q: code %d, offered %v", exposed, code, offered)
+		}
+	}
+}
+
+// The copy that restarts one that installed the plugin while MSFS ran
+// goes on saying that MSFS must restart, without the balloon, and passes
+// it on to the next, but not once the plugin asked, nor by itself. Not
+// parallel: it sets the environment.
+func TestRunTrayRestartKeepsMSFSRestart(t *testing.T) {
+	t.Setenv(msfsRestartEnv, "") // put back as the test ends
+
+	err := os.Unsetenv(msfsRestartEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	installs, _ := withoutPlugin(t)
+
+	// The starts of one exe after another, each in what the one before
+	// left in the environment.
+	for i, tc := range []struct {
+		asks                bool
+		balloon, says, left bool
+	}{
+		{asks: false, balloon: true, says: true, left: true},
+		{asks: false, balloon: false, says: true, left: true},
+		{asks: true, balloon: false, says: true, left: false},
+		{asks: false, balloon: false, says: false, left: false},
+	} {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "SkyDemonConnect.exe")
+		conn := testutil.ListenUDP(t)
+		routes := testEnv(installs, func() bool { return true })
+		addrs := listenedOn(&routes)
+		says := func(o *tray.Options) bool {
+			return slices.Contains(o.RouteStatus(), problemRestart.line())
+		}
+
+		env := testTray(t, dir, func(opts *tray.Options) error {
+			addr := <-addrs
+
+			_, inherited := os.LookupEnv(msfsRestartEnv)
+			if balloon := opts.PluginInstalled(); balloon != tc.balloon || says(opts) != tc.says ||
+				inherited {
+				t.Errorf("start %d: balloon %v, says %v, inherited %v", i, balloon, says(opts),
+					inherited)
+			}
+
+			if tc.asks {
+				proofFromQuery(t, addr, "&plugin=x")
+			}
+
+			opts.Restart()
+
+			return nil
+		})
+		env.routes = func(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
+			runRoutesWith(ctx, c, links, l, routes)
+		}
+		env.updates = func(cfg *appupdate.Config) *appupdate.Updates {
+			cfg.Release = func() {}
+			cfg.Start = func(string, []string) (update.Child, error) {
+				return &startedChild{done: make(chan struct{})}, nil
+			}
+
+			return appupdate.New(cfg)
+		}
+
+		c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
+		if code := runTrayWith(c, exe, env); code != 0 {
+			t.Fatalf("start %d: code %d", i, code)
+		}
+
+		if _, left := os.LookupEnv(msfsRestartEnv); left != tc.left {
+			t.Errorf("start %d: left for the next %v, want %v", i, left, tc.left)
+		}
 	}
 }
 

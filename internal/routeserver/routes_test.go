@@ -1,7 +1,6 @@
 package routeserver_test
 
 import (
-	"context"
 	"log"
 	"net/url"
 	"os"
@@ -1049,24 +1048,18 @@ func TestSeveralRoutesWatch(t *testing.T) {
 		&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get},
 	)
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	got := make(chan []int, 10)
-
-	go s.Watch(ctx, time.Millisecond, func() bool { return true },
-		func(r *route.Route, _ bool, file []*route.Route) {
-			numbers := []int{r.RouteNumber}
-			for _, f := range file {
-				if f.ID == r.ID && f != r {
-					numbers = append(numbers, 0)
-				} else {
-					numbers = append(numbers, f.RouteNumber)
-				}
+	got := watch(t, s, func(r *route.Route, file []*route.Route) []int {
+		numbers := []int{r.RouteNumber}
+		for _, f := range file {
+			if f.ID == r.ID && f != r {
+				numbers = append(numbers, 0)
+			} else {
+				numbers = append(numbers, f.RouteNumber)
 			}
+		}
 
-			got <- numbers
-		})
+		return numbers
+	})
 
 	for _, want := range []int{1, 2} {
 		select {

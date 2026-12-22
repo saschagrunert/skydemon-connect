@@ -123,8 +123,8 @@ func TestFresh(t *testing.T) {
 }
 
 // PruneDir deletes the files it is told to keep for less than their age,
-// and those it is told to keep for 0, also dated ahead, but not others,
-// nor folders, nor files dated ahead, as by a clock that is behind.
+// but not others, nor folders, nor files dated ahead, as by a clock that
+// is behind.
 func TestPruneDir(t *testing.T) {
 	t.Parallel()
 
@@ -137,8 +137,6 @@ func TestPruneDir(t *testing.T) {
 		"ahead.keep":  -time.Hour,
 		"future.keep": -48 * time.Hour,
 		"old.other":   1000 * time.Hour,
-		"new.never":   0,
-		"ahead.never": -time.Hour,
 	} {
 		path := filepath.Join(dir, name)
 
@@ -158,20 +156,16 @@ func TestPruneDir(t *testing.T) {
 	}
 
 	keepFor := func(name string) (time.Duration, bool) {
-		if strings.HasSuffix(name, ".never") {
-			return 0, true
-		}
-
 		return 2 * time.Hour, strings.Contains(name, ".keep")
 	}
 
-	if n := diskcache.PruneDir(dir, now, keepFor); n != 3 {
+	if n := diskcache.PruneDir(dir, now, keepFor); n != 1 {
 		t.Errorf("%d pruned", n)
 	}
 
 	for name, wantGone := range map[string]bool{
 		"old.keep": true, "new.keep": false, "ahead.keep": false, "future.keep": false,
-		"old.other": false, "old.keep.d": false, "new.never": true, "ahead.never": true,
+		"old.other": false, "old.keep.d": false,
 	} {
 		_, err := os.Stat(filepath.Join(dir, name))
 		if gone := os.IsNotExist(err); gone != wantGone {

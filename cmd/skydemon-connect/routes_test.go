@@ -132,7 +132,7 @@ func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 	t.Helper()
 
 	server := testLink(testutil.Log(t))
-	server.setup = offSetup{}
+	server.setup, server.setupLoads = offSetup{}, offSetup{}
 
 	return routeLinks{
 		gtn:        w,
@@ -502,9 +502,102 @@ func TestRunRoutesInstalledWhileMSFSRuns(t *testing.T) {
 			t.Fatalf("MSFS running %v: %v", running, err)
 		}
 
-		if links.installed.Load() != running {
+		if links.installed.Load() != running || links.problems.lasts(problemRestart) != running {
 			t.Errorf("MSFS running %v: installed told %v", running, links.installed.Load())
 		}
+	}
+}
+
+// The tray's menu says to restart MSFS while the plugin, installed as
+// MSFS runs, waits for it, and the EFB app, not there yet, gets no
+// notices: until the plugin asks, also without a Routes folder, or MSFS
+// closed. It isn't told besides, as the tray's own balloon tells it.
+// With the routes off, as the copy before installed it, it isn't listed
+// either, but ends the same.
+func TestRestartListed(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, asks string
+		noFolder   bool
+		off        bool
+	}{
+		{"the route plugin asks", "&plugin=x", false, false},
+		{"the EFB app asks", "&plugin=x&client=efb", false, false},
+		{"no Routes folder", "&plugin=x&client=efb", true, false},
+		{"MSFS closes", "", false, false},
+		{"routes off, the EFB app asks", "&plugin=x&client=efb", false, true},
+		{"routes off, MSFS closes", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var running atomic.Bool
+
+			running.Store(true)
+
+			installs, _ := withoutPlugin(t)
+			links := testLinks(t, nil)
+			env := testEnv(installs, running.Load)
+			addrs := listenedOn(&env)
+			args := []string{"-routes", t.TempDir()}
+
+			if tc.noFolder {
+				args = nil
+				env.documents = func() (string, error) { return "", errNoDocuments }
+			}
+
+			want := []string{problemRestart.line()}
+
+			if tc.off {
+				want = nil
+
+				testInstall(installs, testutil.Log(t), true)
+				links.problems.set(problemRestart)
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+
+			go func() {
+				if tc.off {
+					runRoutesOffWith(ctx, testutil.Log(t), env, links, "")
+				} else {
+					runRoutesWith(ctx, flags(t, args...), links, testutil.Log(t), env)
+				}
+
+				close(done)
+			}()
+
+			defer func() {
+				cancel()
+				<-done
+			}()
+
+			addr := <-addrs
+
+			// A request that isn't the plugin's changes nothing.
+			proofFrom(t, addr)
+
+			problems := links.problems
+			if got := problems.lines(); !slices.Equal(got, want) ||
+				len(problemRestart.line()) > tray.MaxMenuLine || !problems.blocking() ||
+				told(problems) != "" {
+				t.Fatalf("lines %q, blocking %v", got, problems.blocking())
+			}
+
+			if tc.asks == "" {
+				running.Store(false)
+			} else {
+				proofFromQuery(t, addr, tc.asks)
+			}
+
+			if !testutil.WaitFor(5*time.Second, func() bool {
+				return len(problems.lines()) == 0 && !problems.blocking()
+			}) {
+				t.Errorf("still listed: %q", problems.lines())
+			}
+		})
 	}
 }
 
@@ -653,7 +746,7 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 		}
 
 		// The cockpit set-up's switch as the app keeps it.
-		if !strings.Contains(string(answers[i].Body), `"cockpitSetup":false`) {
+		if !strings.Contains(string(answers[i].Body), `"cockpitSetup":false,"cockpitLoads":false`) {
 			t.Errorf("start %d: %s", i+1, answers[i].Body)
 		}
 	}
@@ -717,7 +810,7 @@ func testRunRoutesOff(t *testing.T, reason, want string) {
 	problems := new(routeProblems)
 	link := testLink(l)
 	link.simFlight = func() int { return 3 }
-	link.setup = offSetup{}
+	link.setup, link.setupLoads = offSetup{}, offSetup{}
 
 	go func() {
 		runRoutesOffWith(ctx, l, env, routeLinks{server: link, problems: problems}, reason)
@@ -743,7 +836,7 @@ func testRunRoutesOff(t *testing.T, reason, want string) {
 	// version all the same.
 	if answer.Status != http.StatusNotFound ||
 		!strings.Contains(string(answer.Body), want) ||
-		!strings.Contains(string(answer.Body), `"cockpitSetup":false`) ||
+		!strings.Contains(string(answer.Body), `"cockpitSetup":false,"cockpitLoads":false`) ||
 		!strings.Contains(string(answer.Body), `"simFlight":3`) ||
 		!strings.Contains(string(answer.Body), `"version":"`+version+`"`) ||
 		proof != routeserver.Proof(stampToken(t, communityOf(t, script)), answer) {
@@ -779,7 +872,7 @@ func TestRunRoutesOffUnserved(t *testing.T) {
 		}
 		problems := new(routeProblems)
 		link := testLink(l)
-		link.setup = offSetup{}
+		link.setup, link.setupLoads = offSetup{}, offSetup{}
 
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -1020,7 +1113,7 @@ func TestRunRoutesOffOwners(t *testing.T) {
 	l, out := testutil.Logger()
 	problems := new(routeProblems)
 	link := testLink(l)
-	link.setup = offSetup{}
+	link.setup, link.setupLoads = offSetup{}, offSetup{}
 
 	// Done at once: only the token is read, and nothing served.
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1880,8 +1973,6 @@ func TestRunRoutesImports(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
 	links := testLinks(t, nil)
 	links.server.importer = func(context.Context) (routeserver.Imported, error) {
 		return routeserver.Imported{Text: "imported"}, nil
@@ -1901,13 +1992,19 @@ func TestRunRoutesImports(t *testing.T) {
 		return listener, err
 	}
 
+	c := flags(t, "-routes", t.TempDir())
 	done := make(chan struct{})
 
 	go func() {
 		defer close(done)
 
-		runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), links, testutil.Log(t), env)
+		runRoutesWith(ctx, c, links, testutil.Log(t), env)
 	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
 
 	addr := <-addrs
 
@@ -1967,9 +2064,6 @@ func TestRunRoutesImports(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || err != nil || got.Text != "answered Q1 true" {
 		t.Errorf("answer: %d %+v, %v", resp.StatusCode, got, err)
 	}
-
-	cancel()
-	<-done
 }
 
 // A listen that fails as the app quits isn't logged: whatever it failed

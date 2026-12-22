@@ -14,66 +14,7 @@ const {
   provenBy,
   response,
 } = require("./load.js");
-
-/** A Subject of the avionics framework that tells its subscribers. */
-const Subject = {
-  create: (v) => {
-    const handlers = [];
-    return {
-      get: () => v,
-      set: (x) => {
-        v = x;
-        for (const h of handlers) {
-          h(v);
-        }
-      },
-      sub: (h, now) => {
-        handlers.push(h);
-        if (now) {
-          h(v);
-        }
-        return { destroy: () => {} };
-      },
-    };
-  },
-};
-
-/** Elements as the avionics framework builds them, enough for the view. */
-const FSComponent = {
-  createRef: () => ({ instance: null }),
-  buildComponent: (tag, props, ...children) => {
-    const el = {
-      tag,
-      props: props || {},
-      children,
-      style: {},
-      textContent: "",
-      innerHTML: "",
-      listeners: {},
-      classList: { toggle: () => {} },
-      addEventListener(type, h) {
-        this.listeners[type] = h;
-      },
-      // Moved to its end, from where it was, as the DOM's.
-      appendChild(child) {
-        const from = child.parent.children;
-        from.splice(from.indexOf(child), 1);
-        this.children.push(child);
-        child.parent = this;
-        return child;
-      },
-    };
-    for (const child of children) {
-      if (child && typeof child === "object") {
-        child.parent = el;
-      }
-    }
-    if (props && props.ref) {
-      props.ref.instance = el;
-    }
-    return el;
-  },
-};
+const { LiveSubject: Subject, FSComponent } = require("./efb-helpers.js");
 
 /**
  * The app's scope, fetch net's, installed with token, if given, with
@@ -211,6 +152,17 @@ test("Import latest SimBrief plan: says SkyDemonConnect's why as a sentence, e.g
       "Asked a moment ago: try again in a few seconds.",
     ],
     [
+      response(
+        429,
+        "no more than 6 imports an hour from the EFB app: tap again after" +
+          " 14:32Z, or click Import latest SimBrief plan in the tray menu" +
+          " on the PC now\n",
+      ),
+      "No more than 6 imports an hour from the EFB app: tap again after" +
+        " 14:32Z, or click Import latest SimBrief plan in the tray menu" +
+        " on the PC now.",
+    ],
+    [
       response(500, "Couldn't reach SimBrief: check the internet connection."),
       "Couldn't reach SimBrief: check the internet connection.",
     ],
@@ -236,7 +188,7 @@ test("Import latest SimBrief plan: says SkyDemonConnect's why as a sentence, e.g
     await s.importSimBrief();
     assert.equal(s.importStatus.get(), want);
   }
-  assert.equal(asked, 10);
+  assert.equal(asked, 11);
   assert.equal(polled.n, 0);
 
   net.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
@@ -290,93 +242,6 @@ test("Import latest SimBrief plan: installed, it takes only the answer of the co
   await s.importSimBrief();
   assert.equal(s.importStatus.get(), DONE_TEXT);
   assert.equal(polled.n, 1);
-});
-
-test("a plan imported by itself: routeOf takes it of an answer, with a route or none, and the card says it once, not over a tap's import", async () => {
-  const net = {};
-  const { s } = sender(net);
-  const { routeOf } = app(net);
-  const auto = {
-    id: 2,
-    text: "New in SimBrief: Saved SimBrief's plan EDDK-EDLN",
-  };
-  const route = {
-    points: [
-      { lat: 50, lon: 7 },
-      { lat: 51, lon: 7 },
-    ],
-    simbriefImported: auto,
-  };
-  assert.deepEqual(
-    plain(
-      routeOf(response(200, JSON.stringify(route)), JSON.stringify(route))
-        .imported,
-    ),
-    auto,
-  );
-  const none = JSON.stringify({ reason: "", simbriefImported: auto });
-  assert.deepEqual(plain(routeOf(response(404, none), none).imported), auto);
-  // None, or one that isn't one.
-  for (const v of [
-    undefined,
-    null,
-    "x",
-    { id: "2", text: "t" },
-    { id: 1.5, text: "t" },
-    { id: 3, text: "" },
-  ]) {
-    const body = JSON.stringify({ reason: "", simbriefImported: v });
-    assert.equal(
-      routeOf(response(404, body), body).imported,
-      null,
-      JSON.stringify(v),
-    );
-  }
-
-  s.importer.takeIn(null);
-  assert.equal(s.importStatus.get(), "");
-  s.importer.takeIn(auto);
-  assert.equal(s.importStatus.get(), auto.text);
-  // Once: a tap's import says its own after it, which the same one doesn't
-  // replace.
-  s.importStatus.set("Saved by a tap");
-  s.importer.takeIn(auto);
-  assert.equal(s.importStatus.get(), "Saved by a tap");
-
-  // While a tap's import asks, it says its own.
-  let answer;
-  net.fetch = () =>
-    new Promise((resolve) => {
-      answer = resolve;
-    });
-  const importing = s.importSimBrief();
-  s.importer.takeIn({ id: 3, text: "New in SimBrief: another" });
-  assert.equal(
-    s.importStatus.get(),
-    "Importing your latest SimBrief plan on the PC…",
-  );
-  answer(response(200, DONE));
-  await importing;
-  assert.equal(s.importStatus.get(), DONE_TEXT);
-  s.importer.takeIn({ id: 3, text: "New in SimBrief: another" });
-  assert.equal(s.importStatus.get(), DONE_TEXT);
-});
-
-test("a plan left in SimBrief: the card says what SkyDemonConnect tells of it, once, asks nothing and asks for no route", () => {
-  const { s, polled } = sender({});
-  const left = {
-    id: 4,
-    text:
-      "SimBrief's plan EDDK-EDLN, made from your SkyDemon route, wasn't" +
-      " imported: your route stays. Import latest SimBrief plan brings it in.",
-  };
-  s.importer.takeIn(left);
-  assert.equal(s.importStatus.get(), left.text);
-  assert.equal(s.importQuestion.get(), "");
-  assert.equal(polled.n, 0);
-  s.importStatus.set("Saved by a tap");
-  s.importer.takeIn(left);
-  assert.equal(s.importStatus.get(), "Saved by a tap");
 });
 
 test("pollNow: polls at once between polls, right after the one running during one, never before polling started", async () => {
@@ -582,27 +447,6 @@ test("Import latest SimBrief plan: an answer refused as too soon, or while anoth
   assert.equal(s.importQuestion.get(), "");
 });
 
-test("Import latest SimBrief plan: a plan imported by itself while a tap's import asks ends the question it brings, and is said", async () => {
-  const net = {};
-  const { s, timers } = asker(net);
-  let answer;
-  net.fetch = () =>
-    new Promise((resolve) => {
-      answer = resolve;
-    });
-  const importing = s.importSimBrief();
-  s.importer.takeIn({ id: 7, text: "New in SimBrief: saved" });
-  assert.equal(
-    s.importStatus.get(),
-    "Importing your latest SimBrief plan on the PC…",
-  );
-  answer(response(200, ASKED));
-  await importing;
-  assert.equal(s.importQuestion.get(), "");
-  assert.equal(s.importStatus.get(), "New in SimBrief: saved");
-  assert.ok(timers.filter((t) => t.ms === 110000).every((t) => t.cleared));
-});
-
 test("Import latest SimBrief plan: Keep mine answers so, asking for no route; SkyDemonConnect's why, e.g. a question no longer open, is said as a sentence", async () => {
   const net = {};
   const { s, polled, view } = asker(net);
@@ -658,7 +502,7 @@ test("Import latest SimBrief plan: Keep mine answers so, asking for no route; Sk
   );
 });
 
-test("Import latest SimBrief plan: a question not answered within 110 s goes, the pilot's kept; one that went for a plan imported by itself, or a new tap, asks nothing", async () => {
+test("Import latest SimBrief plan: a question not answered within 110 s goes, the pilot's kept; one that went for a new tap asks nothing", async () => {
   const net = {};
   const { s, timers, view } = asker(net);
   let asked = 0;
@@ -676,20 +520,12 @@ test("Import latest SimBrief plan: a question not answered within 110 s goes, th
   await s.answerSimBrief(true);
   assert.equal(asked, 1);
 
-  // A plan imported by itself ends it, its timer too.
+  // A tap's import ends it, its timer too.
   await s.importSimBrief();
   const second = timers.filter((t) => t.ms === 110000).at(-1);
-  s.importer.takeIn({ id: 9, text: "New in SimBrief: saved" });
-  assert.equal(s.importQuestion.get(), "");
-  assert.equal(s.importStatus.get(), "New in SimBrief: saved");
-  assert.ok(second.cleared);
-
-  // As does a tap's import.
-  await s.importSimBrief();
-  const third = timers.filter((t) => t.ms === 110000).at(-1);
   net.fetch = () => Promise.resolve(response(200, DONE));
   await s.importSimBrief();
-  assert.ok(third.cleared);
+  assert.ok(second.cleared);
   assert.equal(s.importQuestion.get(), "");
   assert.equal(s.importStatus.get(), DONE_TEXT);
 });

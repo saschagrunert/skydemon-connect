@@ -329,9 +329,10 @@ func oldEntry(t *testing.T, path, exe string) {
 func TestAddedMessage(t *testing.T) {
 	t.Parallel()
 
-	saved := []string{"udp=127.0.0.1,192.168.1.23", "com=COM11"}
+	saved := []string{"udp=127.0.0.1,192.168.1.23", "no-route=true"}
 	skipped := []string{"udp=192.168.1.9"}
 	many := make([]string, 12)
+	hundred := slices.Repeat([]string{"-nope"}, 100)
 
 	for i := range many {
 		many[i] = "routes=D:\\SkyDemon\\Routes" + strings.Repeat("x", i)
@@ -347,18 +348,18 @@ func TestAddedMessage(t *testing.T) {
 		{
 			"some saved",
 			savedOptions{Saved: saved},
-			"Saved as settings: udp=127.0.0.1,192.168.1.23 com=COM11. " + addedText,
+			"Saved as settings: udp=127.0.0.1,192.168.1.23 no-route=true. " + addedText,
 		},
 		{
 			"some left out",
 			savedOptions{Saved: saved, Skipped: skipped},
-			"Saved as settings: udp=127.0.0.1,192.168.1.23 com=COM11. " +
+			"Saved as settings: udp=127.0.0.1,192.168.1.23 no-route=true. " +
 				"Left out, as the settings have others: udp=192.168.1.9. " + addedText,
 		},
 		{
 			"some dropped",
 			savedOptions{Dropped: []string{"-nope", "-udp"}},
-			"Dropped, as they can't be read: -nope -udp. " + addedText,
+			"Dropped, as they don't work: -nope -udp. " + addedText,
 		},
 		{
 			"too many",
@@ -366,13 +367,20 @@ func TestAddedMessage(t *testing.T) {
 			"Options saved as settings: 12. " +
 				"Options left out, as the settings have others: 12 (see the log). " + addedText,
 		},
-		// Counted, all three leave no room for the general text.
 		{
 			"too many of each",
 			savedOptions{Saved: many, Skipped: many, Dropped: many},
 			"Options saved as settings: 12. " +
 				"Options left out, as the settings have others: 12 (see the log). " +
-				"Options dropped, as they can't be read: 12 (see the log). ",
+				"Options dropped, as they don't work: 12 (see the log). " + addedText,
+		},
+		// Counted, a hundred of each leave no room for the general text.
+		{
+			"a hundred of each",
+			savedOptions{Saved: hundred, Skipped: hundred, Dropped: hundred},
+			"Options saved as settings: 100. " +
+				"Options left out, as the settings have others: 100 (see the log). " +
+				"Options dropped, as they don't work: 100 (see the log). ",
 		},
 	} {
 		got := addedMessage(tc.options)
@@ -406,7 +414,7 @@ func TestPartlySaved(t *testing.T) {
 		{"none", savedOptions{}, false, ""},
 		{
 			"all replaced", all, true, "Saved as settings: name=My Sim. Left out, as the " +
-				"settings have others: udp=192.168.1.9. Dropped, as they can't be read: -nope.",
+				"settings have others: udp=192.168.1.9. Dropped, as they don't work: -nope.",
 		},
 		{"one left", all, false, "Saved as settings: name=My Sim. " + partlyLog},
 		{"one left, saved only", savedOptions{Saved: all.Saved}, false, "Saved as settings: name=My Sim."},

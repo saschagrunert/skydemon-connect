@@ -123,18 +123,6 @@ func (u *knownUnits) valid() bool {
 	return u != nil && u.User != "" && len(u.User) <= maxUserKey
 }
 
-// about is AirframesFile's name and the log's texts of it.
-func (airframesRecord) about() recordAbout {
-	return recordAbout{
-		name: AirframesFile,
-		unread: "simbrief: the SimBrief airframes can't be read now, those noted are kept " +
-			"until they can: %v",
-		again:  "simbrief: the SimBrief airframes can be read again, with those noted meanwhile",
-		anew:   "simbrief: %s can't be read, so the SimBrief airframes are noted anew: %v",
-		failed: "simbrief: couldn't note the SimBrief airframe: %v",
-	}
-}
-
 // merged is file, AirframesFile's record, read, with those noted
 // before, noted, as the newest: of the file's, those valid, see
 // knownAirframe.valid, maxAirframes at most; the units noted, else the
@@ -160,13 +148,13 @@ func (file airframesRecord) merged(noted airframesRecord) airframesRecord {
 // model, those of the SimBrief plans fetched, see Note, for SimBrief's
 // dispatch page to name the pilot's own airframe, see Of: in
 // AirframesFile in its folder, so that they hold after a restart,
-// maxAirframes at most, see appRecord. Until the file is read, those
+// maxAirframes at most, see airframesFile. Until the file is read, those
 // noted are kept in memory only, and the file isn't written, so that one
 // that couldn't be read for a moment isn't replaced by them.
 type Airframes struct {
 	dir  string
 	log  *log.Logger
-	file appRecord[airframesRecord]
+	file airframesFile
 }
 
 // NewAirframes keeps the airframes in AirframesFile in dir, "" for none,

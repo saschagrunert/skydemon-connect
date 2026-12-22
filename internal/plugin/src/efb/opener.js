@@ -1,10 +1,13 @@
   /**
    * Asks SkyDemonConnect to open VATSIM's flight plan form or SimBrief's
    * dispatch page, filled in with the newest route, in the PC's browser,
-   * and says what happened, for the app's page.
+   * or to hand out another route of its file, and says what happened, for
+   * the app's page.
    */
   class FileOpener {
-    constructor() {
+    /** @param {() => void} handedOut called once another is, see use */
+    constructor(handedOut) {
+      this.handedOut = handedOut;
       // canFile: a route to open them with; status says what happened
       // when one was opened. id identifies both the route handed out and
       // the save its other routes belong to. opening holds pending requests
@@ -27,6 +30,14 @@
       this.routesKey = "";
       this.file = "";
       this.revision = "";
+      // canUse: the one picked isn't the one handed out, so that it can
+      // be, see use, and using is the request to, null without.
+      this.canUse = sdk.Subject.create(false);
+      /** @type {Promise<void> | null} */
+      this.using = null;
+      // stale is the status that says that the save asked of is no longer
+      // the newest, "" without: it stays as the newest comes, see askToUse.
+      this.stale = "";
     }
 
     /**
@@ -34,7 +45,9 @@
      * SimBrief did is of the route it opened with. A route picked stays
      * while its file stays, see fileKey, also as another of it is handed
      * out, e.g. after a landing; a file saved anew, or another, picks
-     * none, so that the route handed out opens.
+     * none, so that the route handed out opens, as does the one picked
+     * handed out as the pilot wanted, see use, so that the forms follow
+     * it, and what comes after it.
      * @param {ServerRoute | null} route
      */
     takeIn(route) {
@@ -47,18 +60,24 @@
       const id = route ? route.id + ":" + file : null;
       if (id !== this.id) {
         this.id = id;
-        this.status.set("");
+        if (this.status.get() !== this.stale) {
+          this.status.set("");
+        }
+        this.stale = "";
       }
       const key = JSON.stringify(routes);
       if (key !== this.routesKey) {
         this.routesKey = key;
         this.routes.set(routes);
       }
-      if (file !== this.file) {
+      this.served = route ? route.routeNumber : 0;
+      if (
+        file !== this.file ||
+        (route && route.picked && this.chosen === this.served)
+      ) {
         this.file = file;
         this.chosen = null;
       }
-      this.served = route ? route.routeNumber : 0;
       this.showPicked();
     }
 
@@ -75,16 +94,78 @@
       }
     }
 
-    /** Sets picked: see the constructor. */
+    /** Sets picked and canUse: see the constructor. */
     showPicked() {
       const routes = this.routes.get();
-      this.picked.set(
+      const picked =
         routes.length === 0
           ? 0
           : this.chosen !== null
             ? this.chosen
-            : this.served,
-      );
+            : this.served;
+      this.picked.set(picked);
+      this.canUse.set(picked > 0 && picked !== this.served);
+    }
+
+    /**
+     * Asks SkyDemonConnect to hand out the route picked, in place of the
+     * one it does, until that is flown: the avionics' route plugin, or
+     * this app, then takes it as one saved in SkyDemon now, see
+     * routeserver.Server.PickRoute. Its next answer tells it, asked for at
+     * once: see takeIn. Nothing while a tap before still asks, or where
+     * the route picked is the one handed out.
+     */
+    use() {
+      if (this.using || !this.canUse.get()) {
+        return this.using;
+      }
+      const done = () => {
+        this.using = null;
+      };
+      this.using = this.askToUse().then(done, done);
+      return this.using;
+    }
+
+    /**
+     * use's request, also when it gets no answer: why not, unless another
+     * answer has the route meanwhile, as only this one's was lost.
+     */
+    async askToUse() {
+      const number = this.picked.get();
+      const { url } = this.forPicked(PICK_URL, "");
+      const name = "Route " + number;
+      const id = this.id;
+      let changed = false;
+      this.status.set("");
+      try {
+        const answer = await postProven(url, name, FETCH_MS);
+        if (!answer.ok) {
+          changed = answer.status === 409;
+          throw refusedError(
+            Object.assign({}, answer, { said: reasonOf(answer, number) }),
+            name,
+          );
+        }
+      } catch (e) {
+        if (this.served !== number) {
+          this.status.set(
+            name +
+              ": not handed out (" +
+              pilotText(
+                e,
+                "SkyDemonConnect didn't answer",
+                "no answer in " + FETCH_MS / 1000 + " s",
+              ) +
+              ")",
+          );
+          // The file saved again, which the next answer tells, unless one
+          // did already.
+          this.stale = changed && this.id === id ? this.status.get() : "";
+        }
+      }
+      // Also after a failure: another save may be why, or only the answer
+      // was lost.
+      this.handedOut();
     }
 
     /**
@@ -193,14 +274,10 @@
         if (!answer.ok) {
           // SkyDemonConnect says why, e.g. "no route saved yet", or that
           // it was opened too often in the last hour.
-          const said =
-            number > 0
-              ? String(answer.said || "").replace(
-                  new RegExp("^route " + number + "(?: of \\d+)?: "),
-                  "",
-                )
-              : answer.said;
-          throw refusedError(Object.assign({}, answer, { said }), name);
+          throw refusedError(
+            Object.assign({}, answer, { said: reasonOf(answer, number) }),
+            name,
+          );
         }
         say("opened in the PC's browser at " + zuluNow() + "; " + then);
       } catch (e) {
@@ -217,6 +294,20 @@
         );
       }
     }
+  }
+
+  /**
+   * Why SkyDemonConnect refused what answer is of, without its "route 2
+   * of 3: " of the route numbered number, 0 for none, as what the app says
+   * names it already.
+   * @param {{ said: string }} answer
+   * @param {number} number
+   */
+  function reasonOf(answer, number) {
+    const said = answer.said || "";
+    return number > 0
+      ? said.replace(new RegExp("^route " + number + "(?: of \\d+)?: "), "")
+      : said;
   }
 
   /**

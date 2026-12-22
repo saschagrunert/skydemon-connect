@@ -32,15 +32,6 @@ func namedFail(named []netip.AddrPort) string {
 	return msg
 }
 
-// serialFails is what the tray says about a failing COM port, named name.
-func serialFails(name string) string {
-	if name == "" {
-		name = "COM port"
-	}
-
-	return name + ": not working (is it plugged in, and an app reading the other end?), see the log"
-}
-
 // Kind is the coarse state the tray icon shows.
 type Kind int
 
@@ -137,37 +128,26 @@ type outputFailure int
 
 const (
 	outputsWork outputFailure = iota
-	// failNoTargets: there is no UDP target, and no serial output.
+	// failNoTargets: there is no UDP target.
 	failNoTargets
 	// failUDP: sending to every UDP target fails.
 	failUDP
 	// failNamed: sending to every target the user named other than
 	// loopback fails, see udpFailureLocked.
 	failNamed
-	// failSerial: writing to the COM port fails.
-	failSerial
 )
 
 // outputFailureLocked is the output that fails, outputsWork while they
-// work: UDP fails as udpFailureLocked tells, or while there is no target
-// and no serial output either. Only Status asks.
+// work: UDP fails as udpFailureLocked tells, or while there is no target.
+// Only Status asks.
 func (f *Feed) outputFailureLocked() outputFailure {
-	if f.out.UDP != nil {
-		switch {
-		case len(f.targets) == 0:
-			// keyUDP fails only without serial output, see sendUDP.
-			if f.errs.Failing(keyUDP) {
-				return failNoTargets
-			}
-		default:
-			if w := f.udpFailureLocked(); w != outputsWork {
-				return w
-			}
-		}
-	}
-
-	if f.out.Serial != nil && f.errs.Failing(keySerial) {
-		return failSerial
+	switch {
+	case f.out.UDP == nil:
+		return outputsWork
+	case len(f.targets) > 0:
+		return f.udpFailureLocked()
+	case f.errs.Failing(keyUDP):
+		return failNoTargets
 	}
 
 	return outputsWork
@@ -185,8 +165,6 @@ func (f *Feed) outputTextLocked(w outputFailure) string {
 		return udpFailsText
 	case failNamed:
 		return namedFail(slices.DeleteFunc(slices.Clone(f.named), isLoopback))
-	case failSerial:
-		return serialFails(f.out.SerialName)
 	case outputsWork:
 	}
 

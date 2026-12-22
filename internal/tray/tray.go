@@ -121,7 +121,7 @@ type popups interface {
 	open(path string) error
 }
 
-// FormRoute is a route of the newest file, for the forms' submenus, see
+// FormRoute is a route of the newest file, for the routes' submenus, see
 // Options.FormRoutes: its Number in the file, from 1, its Name, e.g.
 // "EDMK-EDNV", "" for none, and whether it is the route handed out now.
 type FormRoute struct {
@@ -150,9 +150,14 @@ type Options struct {
 	// Settings, if set, is the settings window of Settings…, made anew
 	// each time it opens.
 	Settings func() *SettingsWindow
+	// Restart, if set, has the app start again, as it was started, once
+	// the tray quit, which it does right after: the pilot said so, asked
+	// after a change of the settings that waits for the next start, see
+	// Told.Restart. Nil never asks.
+	Restart func()
 	// Destinations, if set, returns where positions go, one menu line
 	// each, e.g. "UDP: 127.0.0.1, 192.168.1.255" (the default port left
-	// out) or "NMEA: COM11 at 115200 baud".
+	// out).
 	Destinations func() []string
 	// RouteStatus, if set, returns the menu lines below Destinations of
 	// the route handed out and the GTN's files, e.g. "Route: EDDP-EDAC",
@@ -174,9 +179,14 @@ type Options struct {
 	// form and SimBrief's page can be filled in with, asked each time the
 	// menu opens: with two or more, File on VATSIM and Plan in SimBrief
 	// are submenus of them. Each item sends its Number and the revision
-	// returned with the list to VATSIM or SimBrief. Now marks the route
-	// handed out.
+	// returned with the list to VATSIM, SimBrief or UseRoute. Now marks
+	// the route handed out.
 	FormRoutes func() ([]FormRoute, string)
+	// UseRoute, called by an item of "Route for the avionics", there while
+	// FormRoutes has two or more, hands out that route in the background,
+	// and hands what to tell instead to report as VATSIM does. Nil, with
+	// -no-route, leaves the submenu out.
+	UseRoute func(route int, revision string, report func(text string, isErr bool))
 	// Import, called by "Import latest SimBrief plan", saves the pilot's
 	// latest SimBrief plan into SkyDemon's routes in the background, and
 	// hands what to tell to report as VATSIM does, unless it tells it in a
@@ -189,10 +199,6 @@ type Options struct {
 		report func(text string, isErr bool),
 		ask func(text string, answer func(yes, answered bool)),
 	)
-	// CheckSimBrief, called by "Check SimBrief now", looks for a new
-	// SimBrief plan in the background, and tells what it found in a
-	// balloon, see Balloons: it must not block. Nil greys the item out.
-	CheckSimBrief func()
 	// MSFSPlan, called by "Save route for MSFS", saves the newest route as
 	// a flight plan for MSFS's World Map in the background, and hands what
 	// to tell to report as VATSIM does, or, once saved, to saved, with the
@@ -297,7 +303,8 @@ func newTray(opts *Options, u ui) *tray {
 
 // greet shows what the updates tell, e.g. of the update just installed,
 // or else the welcome; neither when MSFS started the app, nor before a
-// problem balloon.
+// problem balloon. A click on the welcome opens the settings, unless
+// Start with MSFS, which it says to tick there, is ticked.
 func (t *tray) greet() {
 	if t.opts.Auto || t.status.last == feed.Failed {
 		return
@@ -311,7 +318,19 @@ func (t *tray) greet() {
 		}
 	}
 
-	t.balloon(welcomeTitle, t.welcome(), niifInfo)
+	starts := t.opts.MSFSStarts != nil && t.opts.MSFSStarts()
+
+	var click func() error
+	if !starts {
+		click = func() error {
+			t.openSettings()
+
+			return nil
+		}
+	}
+
+	t.balloonWith(
+		balloonText{title: welcomeTitle, text: t.welcome(starts), flags: niifInfo}, click)
 }
 
 // makeIcons draws the icons for the current scaling, replacing old ones.
@@ -568,12 +587,12 @@ func (t *tray) installDue() {
 }
 
 // welcome is the welcome balloon's text: without the advice to tick
-// Start with MSFS while it is ticked, and with the plugin installed
-// already, also that MSFS needs a restart, which a balloon of its own
-// right after would replace.
-func (t *tray) welcome() string {
+// Start with MSFS while MSFS starts this copy, as starts tells, and with
+// the plugin installed already, also that MSFS needs a restart, which a
+// balloon of its own right after would replace.
+func (t *tray) welcome(starts bool) string {
 	text := welcomeText
-	if t.opts.MSFSStarts != nil && t.opts.MSFSStarts() {
+	if starts {
 		text = welcomeStartsText
 	}
 

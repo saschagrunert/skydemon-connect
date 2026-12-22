@@ -14,13 +14,18 @@ import (
 // version as this copy was started. A copy MSFS started installs it once
 // MSFS closed, through the new version's -finish-update, so that MSFS
 // starts that next time. An update not installed stays for the next
-// start.
+// start. A copy whose tray quit to start again, see RestartAtEnd, only
+// does that: the copy started installs an update ready.
 //
 // closeLog closes the log, which the new version opens. reopen appends
 // to it again, should the update fail, and returns how to close it
 // again. Finish reports whether it went on to install or to start
 // again, for the tests.
 func (a *Updates) Finish(closeLog func(), reopen func() (*log.Logger, func())) bool {
+	if a.restarts() {
+		return a.finishAgain(closeLog, reopen)
+	}
+
 	if a.u == nil {
 		return false
 	}
@@ -55,6 +60,45 @@ func (a *Updates) Finish(closeLog func(), reopen func() (*log.Logger, func())) b
 	}
 
 	return a.installAtEnd(stopped, h)
+}
+
+// RestartAtEnd notes that the tray quits to start this copy again, as it
+// was started, once Finish is called, e.g. for settings that apply from
+// the next start: also a copy that can't update itself.
+func (a *Updates) RestartAtEnd() { a.again.Store(true) }
+
+// restarts reports whether Finish starts this copy again, see
+// RestartAtEnd: not one that ends as MSFS closed, which would wait for
+// the next MSFS.
+func (a *Updates) restarts() bool {
+	return a.again.Load() && (a.msfsClosed == nil || !a.msfsClosed())
+}
+
+// finishAgain is Finish of a copy that starts again, see restarts. One
+// that can't be started is told in a box, as the pilot asked for it, with
+// the log let go of, for the copy the pilot starts then.
+func (a *Updates) finishAgain(closeLog func(), reopen func() (*log.Logger, func())) bool {
+	a.stopChecks()
+
+	// Windows ends the session.
+	if a.ended.Load() {
+		return false
+	}
+
+	h := &update.HandOff{Shut: closeLog, Reopen: reopen}
+
+	defer h.Close()
+
+	a.l.Printf("update: starting again, as asked in the settings window")
+	h.Shut()
+	a.release()
+
+	if !a.startAgain(h) && a.showError != nil {
+		h.Close()
+		a.showError(notRestartedText)
+	}
+
+	return true
 }
 
 // installAtEnd installs the update ready as a copy MSFS started ends,
@@ -153,8 +197,8 @@ func (a *Updates) install(s *update.Staged, restart bool, h *update.HandOff) {
 	a.installer().Install(s, restart, h)
 }
 
-// startAgain starts this copy's exe again, as it was started, see
-// update.Installer.StartAgain.
-func (a *Updates) startAgain(h *update.HandOff) {
-	a.installer().StartAgain(h)
+// startAgain starts this copy's exe again, as it was started, and reports
+// whether it could, see update.Installer.StartAgain.
+func (a *Updates) startAgain(h *update.HandOff) bool {
+	return a.installer().StartAgain(h)
 }

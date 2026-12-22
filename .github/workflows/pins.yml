@@ -83,7 +83,7 @@ jobs:
             check "Go of $mod" "$(sed -n 's/^toolchain //p' "$mod")" "$go"
           done
           # The SDK installer (Core) of sdk.json's first, the newest, entry,
-          # e.g. installers/1.8.2/MSFS2024_SDK_Core_Installer_1.8.2.zip.
+          # e.g. installers/1.8.3/MSFS2024_SDK_Core_Installer_1.8.3.zip.
           sdk=$(curl -fsSL --retry 3 https://sdk.flightsimulator.com/msfs2024/files/sdk.json |
             jq -r '.game_versions[0].downloads_menu["SDK Installer (Core)"].value' |
             sed -n 's|^installers/\([^/]*\)/.*|\1|p') || sdk=

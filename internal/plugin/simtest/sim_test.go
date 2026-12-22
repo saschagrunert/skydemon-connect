@@ -84,17 +84,22 @@ type request struct {
 	File   string    `json:"file"`
 	Ago    float64   `json:"ago"`
 	Routes []planned `json:"routes"`
+	// Number, of pick, is the route's in the newest file.
+	Number int `json:"number"`
 	// Lat, Lon, Knots, Track and OnGround are aircraft's.
 	Lat      float64 `json:"lat"`
 	Lon      float64 `json:"lon"`
 	Knots    float64 `json:"knots"`
 	Track    float64 `json:"track"`
 	OnGround bool    `json:"onGround"`
-	// Method, Target and Origin are http's: a request's, the target its
-	// path and query, the origin that of the page whose script asks.
-	Method string `json:"method"`
-	Target string `json:"target"`
-	Origin string `json:"origin"`
+	// Method, Target, Origin and Headers are http's: a request's, the
+	// target its path and query, the origin that of the page whose script
+	// asks, the headers the script's own and, before a POST, the browser
+	// engine's.
+	Method  string            `json:"method"`
+	Target  string            `json:"target"`
+	Origin  string            `json:"origin"`
+	Headers map[string]string `json:"headers"`
 	// Failure, of done, is why the scenario failed, "" if it passed.
 	Failure string `json:"failure"`
 }
@@ -214,6 +219,8 @@ func (c *connect) answer(ctx context.Context, r *request) (reply, error) {
 		return reply{}, c.stop()
 	case "save":
 		return reply{}, c.save(r)
+	case "pick":
+		return reply{}, c.pick(r.Number)
 	case "aircraft":
 		c.aircraft(r)
 
@@ -297,6 +304,18 @@ func (c *connect) save(r *request) error {
 	return os.Chtimes(path, saved, saved)
 }
 
+// pick hands out route number of the newest file, as a click in the
+// tray's Route for the avionics does.
+func (c *connect) pick(number int) error {
+	if c.server == nil {
+		return errNotRunning
+	}
+
+	_, _, revision := c.server.FormRoutes()
+
+	return c.server.PickRoute("the tray", number, revision)
+}
+
 // aircraft tells the feed where the aircraft is, as the sim does, while
 // SkyDemonConnect runs.
 func (c *connect) aircraft(r *request) {
@@ -338,6 +357,10 @@ func (c *connect) serve(ctx context.Context, r *request) reply {
 
 	if r.Origin != "" {
 		req.Header.Set("Origin", r.Origin)
+	}
+
+	for name, value := range r.Headers {
+		req.Header.Set(name, value)
 	}
 
 	rec := httptest.NewRecorder()

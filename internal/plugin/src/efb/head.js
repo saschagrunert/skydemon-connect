@@ -29,6 +29,9 @@
  * latest SimBrief plan as a SkyDemon route on the PC, as its tray does,
  * which then comes here as the newest route.
  *
+ * Use this route asks SkyDemonConnect to hand out another route of the
+ * newest file, picked in the row of them, which then comes here too.
+ *
  * Plain JavaScript like the route plugin: it uses the avionics framework
  * and the app registry the EFB already loaded (window.msfssdk,
  * window.EFB_API), so it needs no build. The EFB loads it as

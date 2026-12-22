@@ -79,7 +79,15 @@
      */
     holds(route) {
       const put = this.putIn;
-      return !!put && put.key === loadsKey(route) && put.leg === this.legs();
+      return !!put && put.key === loadsKey(route) && this.putSince();
+    }
+
+    /**
+     * Whether the app put a route's fuel and payload in, see putIn, since
+     * the aircraft last took off.
+     */
+    putSince() {
+      return !!this.putIn && this.putIn.leg === this.legs();
     }
 
     /**

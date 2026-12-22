@@ -291,7 +291,7 @@ func TestOpenBeingOpened(t *testing.T) {
 }
 
 // Serve answers the EFB app's POST: the form opened, 204; a request that
-// isn't one, 400; why it didn't open by statusOf.
+// isn't one, 400; why it didn't open by StatusOf.
 func TestServe(t *testing.T) {
 	t.Parallel()
 
@@ -332,7 +332,7 @@ func TestServe(t *testing.T) {
 	})
 }
 
-// statusOf answers this package's errors itself, others as Config's Status
+// StatusOf answers this package's errors itself, others as Config's Status
 // does, and the rest, e.g. a route no form can be filled in with, 422.
 func TestStatusOf(t *testing.T) {
 	t.Parallel()
@@ -363,7 +363,7 @@ func TestStatusOf(t *testing.T) {
 		{ErrAlternate, http.StatusUnprocessableEntity, ErrAlternate.Error()},
 		{errUnfit, http.StatusUnprocessableEntity, errUnfit.Error()},
 	} {
-		if status, text := opener.statusOf(tc.err); status != tc.status || text != tc.text {
+		if status, text := opener.StatusOf(tc.err); status != tc.status || text != tc.text {
 			t.Errorf("%v: %d %q, want %d %q", tc.err, status, text, tc.status, tc.text)
 		}
 	}

@@ -94,7 +94,7 @@ test("cockpit set-up's switch: on by default, a tap turns it off as SkyDemonConn
 
   // On again.
   const again = s.toggleSetup();
-  answer(response(200, '{"cockpitSetup":true}\n'));
+  answer(response(200, '{"cockpitSetup":true,"cockpitLoads":true}\n'));
   await again;
   assert.equal(
     asked[1][0],
@@ -109,6 +109,32 @@ test("cockpit set-up's switch: on by default, a tap turns it off as SkyDemonConn
   assert.equal(s.setupSwitch.on.get(), true);
   s.setupSwitch.takeIn(false, s.setupSwitch.version);
   assert.equal(s.setupSwitch.on.get(), false);
+});
+
+test("cockpit set-up's switch of the fuel and payload: a tap turns them off alone", async () => {
+  const net = {};
+  const s = sender(net);
+  let asked = "";
+  net.fetch = (url) => {
+    asked = url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N");
+    return Promise.resolve(
+      response(200, '{"cockpitSetup":true,"cockpitLoads":false}\n'),
+    );
+  };
+  await s.toggleLoads();
+  assert.equal(asked, "http://127.0.0.1:49080/cockpit-setup?loads=0&nonce=N");
+  assert.equal(s.loadsSwitch.on.get(), false);
+  assert.equal(s.setup.loadsOn, false);
+  assert.equal(s.setupSwitch.on.get(), true);
+  assert.equal(s.setup.on, true);
+  // An older SkyDemonConnect's answer, without them.
+  net.fetch = () => Promise.resolve(response(200, '{"cockpitSetup":true}\n'));
+  await s.toggleLoads();
+  assert.equal(s.loadsSwitch.on.get(), false);
+  assert.equal(
+    s.loadsSwitch.status.get(),
+    "Not changed (SkyDemonConnect's answer can't be read)",
+  );
 });
 
 test("cockpit set-up's switch: what failed is said, and it stays as it was", async () => {

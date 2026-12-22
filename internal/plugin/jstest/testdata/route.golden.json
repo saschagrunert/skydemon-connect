@@ -4,6 +4,7 @@
   "routeNumber": 2,
   "routeCount": 3,
   "follows": "9d0b6e2f4a8c1357",
+  "picked": true,
   "points": [
     {
       "lat": 45.395,
@@ -66,16 +67,16 @@
     "fuelKgPerL": 0.84
   },
   "cockpitSetup": true,
+  "cockpitLoads": true,
   "cockpitSetupDone": "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
   "cockpitSetupState": "Cockpit set-up waits for the avionics' power",
-  "simbriefImported": {
-    "id": 1,
-    "text": "New in SimBrief: Saved SimBrief's plan EDDK-EDLN, made just now, as SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon."
-  },
+  "routeState": "loaded",
+  "routeText": "EDDK-EDLN loaded without 1 altitude",
+  "routeChosen": true,
   "notices": [
     {
       "id": 1764500000001,
-      "text": "SimBrief's new plan EDDK-EDLN waits for the end of the flight, then it is imported.",
+      "text": "openAIP refused the API key, …4f2a.",
       "warning": true
     }
   ],
@@ -97,5 +98,9 @@
     }
   ],
   "formRevision": "ABC123",
+  "wanted": {
+    "do": "load",
+    "route": "3F2A"
+  },
   "version": "v0.9.1-31-gbcaddc6"
 }

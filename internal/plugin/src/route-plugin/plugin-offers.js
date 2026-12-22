@@ -32,6 +32,7 @@
       // The block times are looked at by a timer of their own, see
       // watchBlocks.
       this.seen = flightSeen(this.seen);
+      this.forgetPlace(this.setupFlew());
       // The record of the fuel and payload follows the aircraft, see
       // CockpitSetup.lookLoads, as the EFB app's does, so that the burn
       // isn't taken for the pilot's change by a set-up in a turnaround.
@@ -106,15 +107,11 @@
       if (answer.simFlight !== null) {
         this.simFlight = answer.simFlight;
       }
-      this.setup.on = answer.setup;
       this.because(answer.reason);
       const route = answer.route;
-      this.setup.refreshWaiting(route);
+      this.followSetup(answer);
       if (route) {
-        this.keptNames(route);
-        if (this.firstRoute === null) {
-          this.firstRoute = route.id;
-        }
+        this.noteRoute(route);
       }
       const first = this.first;
       this.first = false;
@@ -134,6 +131,7 @@
         // CockpitSetup.moved, kept until it is decided.
         this.moveRestarted = this.setup.moved() || this.moveRestarted;
         this.movePending = true;
+        this.chosen = null;
         this.decidedPos = planePosition();
       } else if (
         flew === false &&
@@ -166,8 +164,9 @@
       if (route) {
         try {
           if (decideMove) {
-            this.decideMoved(route, flight, restarted);
+            await this.decideMoved(route, flight, restarted);
           }
+          this.loadWanted(answer.wanted, route);
           if (this.isNew(route)) {
             this.lastId = route.id;
             await this.offer(route, first);
@@ -191,8 +190,9 @@
         this.noRoute(null, flight, answer.reason);
       }
       // In a turnaround, once: a route counts at the stand only where it
-      // starts here, as at a start, see turnaroundRearm; where none does,
-      // the airport where the aircraft stands sets up.
+      // starts here, as at a start, see turnaroundRearm, or the pilot had
+      // it loaded, see chose; where none does, the airport where the
+      // aircraft stands sets up.
       if (
         (route || noneKind(answer.reason) !== "wait") &&
         this.setup.turnaroundNew(this.blocks)
@@ -239,8 +239,9 @@
         );
       }
       // A search for the airport where the aircraft stands that the sim
-      // didn't answer is asked again, while still no route counts for the
-      // flight, see CockpitSetup.airportRetry.
+      // didn't answer, or whose set-up went as SkyDemon routes were off,
+      // is asked again, while still no route counts for the flight, see
+      // CockpitSetup.airportRetry.
       const retry = this.setup.airportRetry();
       if (
         retry &&
@@ -250,19 +251,56 @@
       ) {
         this.setUpAirport(flight, retry);
       }
+      this.setUpWanted(answer, flight);
       return POLL_MS;
     }
 
     /**
-     * Whether the aircraft moved on the ground since which route counts
-     * was decided, see decidedPos, without having flown since, see
-     * setupFlew, as flew tells: farther than NEAR_START_M, far beyond any
-     * taxi, e.g. as MSFS put it at another airport within the flight.
-     * Never in the air; flying forgets decidedPos, as the next decision
-     * is the turnaround's.
+     * Has the cockpit set-up follow answer: its switches, and, while it
+     * waits, the route or why there is none, see CockpitSetup.keep;
+     * another route takes the place of the one waiting as it is offered,
+     * see dropSetup.
+     * @param {ReturnType<typeof routeOf>} answer
+     */
+    followSetup({ route, reason, setup, loads }) {
+      this.setup.on = setup;
+      this.setup.loadsOn = loads;
+      this.setup.refreshWaiting(route);
+      if (!route || route.id === this.lastId) {
+        this.setup.keep(route, reason);
+      }
+    }
+
+    /**
+     * Notes route, the newest, as an answer brings it: its names, see
+     * keptNames, and the flight's first, see firstRoute. The pilot's KEEP
+     * of it, see declined, still holds as it is saved again as the same
+     * route, e.g. with other fuel, which asks nothing anew, see isNew;
+     * not as it comes back after another, nor as the pilot picks it again.
+     * @param {ServerRoute} route
+     */
+    noteRoute(route) {
+      this.keptNames(route);
+      if (this.firstRoute === null) {
+        this.firstRoute = route.id;
+      }
+      const d = this.declined;
+      if (d && d.id === route.id && this.lastId === route.id) {
+        const save = saveOf(route);
+        const picked = !!route.picked && this.pickSeen !== save.key;
+        this.declined = picked ? null : save;
+      }
+    }
+
+    /**
+     * Forgets where which route counts was decided, see decidedPos, once
+     * the aircraft has flown, as flew tells, see setupFlew: the next
+     * decision is the turnaround's. With each poll, also while
+     * SkyDemonConnect doesn't answer, else its first answer after a
+     * turnaround elsewhere would tell of a move, as the EFB app does.
      * @param {SetupFlew} flew
      */
-    movedOnGround(flew) {
+    forgetPlace(flew) {
       if (flew !== false) {
         this.decidedPos = null;
       }
@@ -271,6 +309,18 @@
         this.movePending = false;
         this.moveRestarted = false;
       }
+    }
+
+    /**
+     * Whether the aircraft moved on the ground since which route counts
+     * was decided, see decidedPos, without having flown since, see
+     * setupFlew, as flew tells: farther than NEAR_START_M, far beyond any
+     * taxi, e.g. as MSFS put it at another airport within the flight.
+     * Never in the air.
+     * @param {SetupFlew} flew
+     */
+    movedOnGround(flew) {
+      this.forgetPlace(flew);
       const p = this.decidedPos;
       if (!p || flew !== false || !onGround() || !positionKnown()) {
         return false;
@@ -284,18 +334,26 @@
      * stands after a move on the ground, see movedOnGround: any route
      * counts only where it starts within NEAR_START_M of where the
      * aircraft stands now, as in a turnaround, or once saved again since,
-     * which offers it anew, see isNew. One that counts at
-     * its start, loaded before, loads again by itself, or, answered with
-     * KEEP, is asked about again, and sets up, as at a start, where the
-     * set-up restarted, see CockpitSetup.moved; one that doesn't, see
-     * noRoute.
+     * which offers it anew, see isNew. One that counts at its start is
+     * set up there, as in a turnaround, where the set-up restarted, see
+     * CockpitSetup.moved and armAtStart; one that doesn't, see noRoute.
      * @param {ServerRoute} route
      * @param {number} flight
      * @param {boolean} restarted
      */
-    decideMoved(route, flight, restarted) {
+    async decideMoved(route, flight, restarted) {
       if (!nearStart(route)) {
         this.waiting = null;
+        // Not offered as new either, also one that came, or was picked,
+        // with this answer, see isNew: saved again, it is. It takes the
+        // place of the one before all the same, see dropSetup.
+        if (this.lastId !== route.id) {
+          this.dropSetup();
+        }
+        this.lastId = route.id;
+        if (route.picked) {
+          this.pickSeen = saveOf(route).key;
+        }
         this.noRoute(route, flight);
         return;
       }
@@ -303,21 +361,7 @@
       if (restarted && atStart(route) && this.lastId === route.id) {
         this.waiting = null;
         this.failedSave = null;
-        // Answered with KEEP: asked about again, as in a turnaround at
-        // its start, see armAtStart, not loaded over the pilot's answer.
-        if (this.declined === saveOf(route).key) {
-          this.askNext = null;
-          this.dropSetup();
-          this.setupFor = route.id;
-          this.askOrDefer(
-            route,
-            "asked about again, at its start after the move, answered with KEEP before",
-            true,
-          );
-          return;
-        }
-        this.decided(route, "loaded by itself, at its start after the move");
-        this.loadAtStart(route);
+        await this.armAtStart(route, flight, "at its start after the move");
       }
     }
 
@@ -330,7 +374,8 @@
      * route for it, see noRoute, e.g. the route just flown, whose
      * destination is then no longer preset. One saved since the takeoff,
      * see liftedAt and savedSince, as decided only later, counts, as any
-     * route saved in flight: offered as new. Never a set-up, as it is in
+     * route saved in flight: offered as new. So does one the pilot had
+     * loaded at the stand, see chose. Never a set-up, as it is in
      * the air: one that starts where the aircraft took off is asked
      * about, unless the FMS still holds it as loaded, or it was dealt
      * with at the stand, see dealtAtStand.
@@ -347,7 +392,7 @@
         !!at &&
         distanceM(at.lat, at.lon, start.lat, start.lon) <= NEAR_START_M;
       const saved = !!route && savedSince(route, this.liftedAt);
-      const counts = near || saved;
+      const counts = near || saved || (!!route && this.chose(route.id));
       const engines = simCount("NUMBER OF ENGINES", MAX_ENGINES) > 1;
       console.log(
         "[SkyDemonConnect] taken off after a stand on blocks with the" +
@@ -368,13 +413,7 @@
         return;
       }
       this.elsewhere = null;
-      if (
-        !near ||
-        (this.loaded &&
-          this.loaded.route.id === route.id &&
-          this.holdsLoaded()) ||
-        this.dealtAtStand(route)
-      ) {
+      if (!near || this.holdsRoute(route) || this.dealtAtStand(route)) {
         return;
       }
       // Else never loaded, e.g. one saved before the flight that waited
@@ -409,6 +448,19 @@
     }
 
     /**
+     * Whether the pilot had the route of ID id loaded, with LOAD or a tap
+     * in the EFB app, since the last landing, not before a move on the
+     * ground, see chosen: then it counts wherever it starts, also as the
+     * turnaround is decided after that, see noRoute. The EFB app follows
+     * it, see toldQuery.
+     * @param {string} id
+     */
+    chose(id) {
+      const c = this.chosen;
+      return !!c && c.id === id && c.landing === this.blocks.landings;
+    }
+
+    /**
      * Has route, the newest, null for none, be no route for this flight,
      * see elsewhere, the MFD saying so, and the airport where the
      * aircraft stands set up instead, see setUpAirport; without a route,
@@ -416,7 +468,9 @@
      * see noneKind, which the set-up's lines tell. With from, where the
      * aircraft took off, the MFD tells how far from there the route
      * starts, as that decided it, see decideLifted, not from where the
-     * aircraft is, which may be near the route's start by then.
+     * aircraft is, which may be near the route's start by then. One the
+     * pilot had loaded counts, see chose, and the airport sets up all the
+     * same.
      * @param {ServerRoute | null} route
      * @param {number} flight
      * @param {string} [reason]
@@ -430,7 +484,16 @@
         }
         return;
       }
+      if (this.chose(route.id)) {
+        this.elsewhere = null;
+        this.setUpAirport(
+          flight,
+          "your newest route starts " + startNm(route) + " NM away",
+        );
+        return;
+      }
       this.elsewhere = route.id;
+      this.askFailed = null;
       // Saved again, even unchanged, it is offered anew, see isNew. One
       // whose load failed for good stays so, for the EFB app to send,
       // see pollUrl.
@@ -438,17 +501,18 @@
       if (!failed || failed.key !== saveOf(route).key) {
         this.failedSave = saveOf(route);
       }
-      const start = route.points[0];
-      const nm = nmText(
-        from
-          ? distanceM(from.lat, from.lon, start.lat, start.lon)
-          : distanceFromStart(route),
-      );
+      // Should it count again, but not load by itself, see countAtStart.
+      const told = this.routeTold;
+      if (!told || told.id !== route.id || told.state === "unasked") {
+        this.tellsNotLoaded(route, "old");
+      }
+      const nm = startNm(route, from);
       message(
         "No route for this flight: " +
           this.nameOf(route) +
-          (from ? ", " : " ") +
-          startText(route, from),
+          (from
+            ? ", " + nm + " NM from takeoff"
+            : " starts " + nm + " NM away"),
       );
       this.setUpAirport(flight, "your newest route starts " + nm + " NM away");
     }
@@ -524,7 +588,8 @@
       const busy =
         (this.setupFor === route.id && !loaded) ||
         (!!failed && !!failed.loadFailed && failed.id === route.id);
-      if (!this.setup.rearms(this.blocks, route, busy)) {
+      const held = this.holdsRoute(route);
+      if (!this.setup.rearms(this.blocks, route, busy, held)) {
         return;
       }
       await this.armAtStart(route, flight, "in the turnaround");
@@ -547,13 +612,7 @@
      */
     async armAtStart(route, flight, where) {
       const kept = this.loaded;
-      const held =
-        !!kept &&
-        kept.route.id === route.id &&
-        !!this.loadedPlan &&
-        this.loadedPlan.id === route.id &&
-        this.holdsLoaded();
-      if (held && kept) {
+      if (kept && this.holdsRoute(route)) {
         this.decided(route, "set up " + where + ", as loaded before");
         this.setupFor = route.id;
         this.setupDone = "";
@@ -562,7 +621,9 @@
         return;
       }
       this.lastId = route.id;
-      if (this.declined === saveOf(route).key) {
+      // Offered anew, not as its ask is tried again, see offer.
+      this.askTaken();
+      if (this.keptPlan(route)) {
         this.waiting = null;
         this.askNext = null;
         this.dropSetup();
@@ -627,16 +688,50 @@
     }
 
     /**
+     * Whether the pilot last answered the question about route, as saved,
+     * with KEEP, see declined: it is asked about again, not loaded by
+     * itself.
+     * @param {ServerRoute} route
+     */
+    keptPlan(route) {
+      return !!this.declined && this.declined.key === saveOf(route).key;
+    }
+
+    /**
+     * Has the ask that failed, see askFailed, not be tried again, as its
+     * route, or another, is asked about or loaded now.
+     */
+    askTaken() {
+      if (this.askFailed) {
+        this.askFailed.at = Infinity;
+      }
+    }
+
+    /**
      * Forgets the cockpit set-up of the route before, as another is
      * offered, see offer: only one loaded by itself at its start sets up
      * the cockpit, see loadAtStart, and a route before it waiting for the
-     * avionics' power doesn't any more. After a landing, with nothing set
+     * avionics' power doesn't any more, nor one forgotten that would wait
+     * again, see CockpitSetup.keep. After a landing, with nothing set
      * up since, see CockpitSetup.flown, what the set-up did is of the
-     * route before: it says anew what it does for this one.
+     * route before: it says anew what it does for this one. With airport,
+     * the airport's set-up alone still waiting waits on, see offer and
+     * loadWanted.
+     * @param {boolean} [airport]
      */
-    dropSetup() {
+    dropSetup(airport) {
       this.setupFor = null;
-      this.setup.forget();
+      if (this.setup.parked) {
+        this.setup.parked = null;
+        // That it was forgotten tells of the route before too.
+        if (!this.setup.done) {
+          this.setup.state = "";
+        }
+      }
+      const w = this.setup.waiting;
+      if (!airport || !w || !airportOnly(w.route)) {
+        this.setup.forget();
+      }
       if (this.setup.startedOver(this.blocks)) {
         this.setupDone = "";
         this.fuelLine = "";
@@ -664,8 +759,30 @@
     }
 
     /**
+     * Whether route is the one loaded last, and the FMS's flight plan
+     * still it, see holdsLoaded.
+     * @param {ServerRoute} route
+     */
+    holdsRoute(route) {
+      return (
+        !!this.loaded &&
+        this.loaded.route.id === route.id &&
+        !!this.loadedPlan &&
+        this.loadedPlan.id === route.id &&
+        this.holdsLoaded()
+      );
+    }
+
+    /**
      * Says that route wasn't offered, as the avionics or MSFS failed with
-     * e, not SkyDemonConnect, and asks for it again: see failed.
+     * e, not SkyDemonConnect, and offers it again, see askFailed: with
+     * the next answer, then every ASK_RETRY_MS, said on the MFD only the
+     * first time. A failure to ask is none to load: the route isn't told
+     * as failed, see pollUrl, for which the EFB app may send it, also
+     * over the pilot's KEEP. But for avionics with no dialog the plugin
+     * knows, see dialogAsker, which can't ask at all: told as failed at
+     * once, for the EFB app to send with a tap. Either way the EFB app's
+     * page tells it, see tellsNotLoaded.
      * @param {ServerRoute} route
      */
     notOffered(route, e) {
@@ -674,12 +791,38 @@
         this.avionics.name + " error",
         "MSFS didn't answer",
       );
-      this.failed(
-        route,
-        this.nameOf(route) + " not offered (" + why + ")",
-        false,
-        why,
-      );
+      const text = this.nameOf(route) + " not offered (" + why + ")";
+      if (this.lastId !== null && this.lastId !== route.id) {
+        message(text, true);
+        return;
+      }
+      this.lastId = route.id;
+      // Offered again, it sets up as offered then, see offer.
+      this.setupFor = null;
+      this.setup.forget(route);
+      this.tellsNotLoaded(route, "unasked", text);
+      const save = saveOf(route);
+      if (e && e.noDialog) {
+        // Nor does it wait for its start, see askOrDefer: the EFB app's
+        // to send by now, it isn't loaded there too.
+        this.waiting = null;
+        this.failedSave = Object.assign(save, { loadFailed: true, why });
+        message(
+          this.nameOf(route) + " not offered: tap Send to avionics in the EFB",
+          true,
+        );
+        return;
+      }
+      const before = this.askFailed;
+      if (before && before.key === save.key) {
+        this.askFailed = Object.assign(save, {
+          at: Date.now() + ASK_RETRY_MS,
+        });
+        console.error("[SkyDemonConnect] " + text + ", again");
+        return;
+      }
+      this.askFailed = Object.assign(save, { at: 0 });
+      message(text + ", trying again", true);
     }
 
     /**
@@ -690,12 +833,13 @@
      * nor one with too many points, which goes as such, for the log
      * alone. With the route held, lastId, so that SkyDemonConnect
      * started in flight hands it out, not the first of its file. With
-     * what the cockpit set-up did in this flight, else what it does,
-     * e.g. that it waits for the avionics' power, or
-     * why it didn't set up, which SkyDemonConnect logs and hands on to
-     * the EFB app's page while the plugin asks, and the departure's
-     * frequencies in the sim, see CockpitSetup.freqs, and notes, what it
-     * logged of how it set the cockpit, see setupNote, for the log.
+     * what became of the route, see toldQuery, and what the cockpit
+     * set-up did in this flight, else what it does, e.g. that it waits for
+     * the avionics' power, or why it didn't set up, which SkyDemonConnect
+     * logs and hands on to the EFB app's page while the plugin asks, and
+     * the departure's frequencies in the sim, see CockpitSetup.freqs, and
+     * notes, what it logged of how it set the cockpit, see setupNote, for
+     * the log.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {
@@ -709,6 +853,7 @@
           : "") +
         (failed && failed.tooMany ? "&tooMany=" + queryValue(failed.id) : "") +
         (this.lastId ? "&holds=" + queryValue(this.lastId) : "") +
+        this.toldQuery() +
         (this.setupDone
           ? "&setup=" + queryValue(this.setupDone)
           : this.setup.state
@@ -717,6 +862,75 @@
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         notesQuery(notes || [])
       );
+    }
+
+    /**
+     * Notes what became of route for the EFB app's page and the tray, see
+     * toldQuery: state, one of routeserver.RouteStates, and what the MFD
+     * said of it, text, without what to do. Not of one replaced by a
+     * newer one meanwhile, as in failed.
+     * @param {ServerRoute} route
+     * @param {string} state
+     * @param {string} [text]
+     */
+    tells(route, state, text = "") {
+      if (this.lastId === null || this.lastId === route.id) {
+        this.routeTold = { id: route.id, state, text };
+      }
+    }
+
+    /**
+     * Tells of route, not loaded now, as state says why, "old", "kept" or
+     * "unasked", with text, see tells: that it is loaded, with what was
+     * said of it then, where the FMS still holds it, e.g. one to be loaded
+     * again for points not found as the aircraft left its start, or saved
+     * again since and answered with KEEP.
+     * @param {ServerRoute} route
+     * @param {string} state
+     * @param {string} [text]
+     */
+    tellsNotLoaded(route, state, text) {
+      if (this.loaded && this.holdsRoute(route)) {
+        this.tells(route, "loaded", this.loaded.text);
+      } else {
+        this.tells(route, state, text);
+      }
+    }
+
+    /**
+     * What pollUrl tells of the route: that it is asked about, while the
+     * question is open, or waits for the G1000's own, which took our
+     * dialog, see askAgain, else that it is no route for this flight, see
+     * elsewhere, else what became of it, see tells, with its ID, so that
+     * SkyDemonConnect takes it of that route only, and whether the pilot
+     * had it loaded, see chose, not before a move this request's answer
+     * decides: "" for nothing, e.g. while it is being loaded. A question
+     * left open for an older route, also as the newest is put off, see
+     * defer, isn't told.
+     */
+    toldQuery() {
+      const p = this.pending;
+      let told = this.routeTold;
+      if (p && this.lastId === p.id) {
+        told = { id: p.id, state: "asked", text: "" };
+        if (this.dialogBusy()) {
+          told = { id: p.id, state: "busy", text: "" };
+        }
+      } else if (this.elsewhere !== null) {
+        told = { id: this.elsewhere, state: "none", text: "" };
+      }
+      return told
+        ? "&routeState=" +
+            queryValue(told.state) +
+            "&routeOf=" +
+            queryValue(told.id) +
+            (told.text
+              ? "&routeText=" + queryValue(told.text.slice(0, ROUTE_TEXT_MAX))
+              : "") +
+            (this.chose(told.id) && !this.movedOnGround(this.setupFlew())
+              ? "&routeChosen=1"
+              : "")
+        : "";
     }
 
     /**
@@ -756,19 +970,29 @@
 
     /**
      * Whether route is one to offer: another than the one last loaded or
-     * asked about, or one that failed again, saved anew since.
+     * asked about, one that failed again, saved anew since, one whose ask
+     * failed, once due again, see notOffered, or saved anew, or one the
+     * pilot picked again since, see routeserver.Server.PickRoute, however
+     * it was answered before. Saved anew is saved later: SkyDemonConnect
+     * started again forgets a pick, and hands out the same route with its
+     * file's older time.
      * @param {ServerRoute} route
      */
     isNew(route) {
+      const save = saveOf(route);
       const failed = this.failedSave;
-      if (route.id !== this.lastId) {
-        this.failedSave = null;
-        return true;
+      const unasked = this.askFailed;
+      const picked = !!route.picked && this.pickSeen !== save.key;
+      if (picked) {
+        this.pickSeen = save.key;
       }
       if (
-        failed &&
-        failed.id === route.id &&
-        failed.savedAt !== saveOf(route).savedAt
+        route.id !== this.lastId ||
+        picked ||
+        (failed && failed.id === route.id && failed.savedAt < save.savedAt) ||
+        (unasked &&
+          unasked.at !== Infinity &&
+          (unasked.at <= Date.now() || unasked.key !== save.key))
       ) {
         this.failedSave = null;
         return true;
@@ -790,22 +1014,34 @@
       const flight = this.flight;
       this.waiting = null;
       this.elsewhere = null;
+      this.routeTold = null;
       // Offered, e.g. saved again within the hold of the text before it:
       // what to do, should it still wait, is stale.
-      dropMessage(saveAgainText(this.nameOf(route)));
+      dropMessage(tapText(this.nameOf(route)));
 
-      // LOAD was chosen for it before its load failed.
-      const confirmed = this.confirmed === saveOf(route).key;
+      // Its ask failed, see notOffered, and is tried again now.
+      const key = saveOf(route).key;
+      const unasked = this.askFailed;
+      const retry = !!unasked && unasked.key === key && unasked.at !== Infinity;
+      this.askTaken();
+
+      // LOAD was chosen for it before its load failed: it sets up the
+      // cockpit where that load would have.
+      const confirmed = this.confirmed;
       this.confirmed = null;
-      if (confirmed) {
+      if (confirmed && confirmed.key === key) {
         this.pending = null;
+        if (confirmed.setup && this.setupFlew() === false) {
+          this.setupFor = route.id;
+        }
         this.load(route);
         return;
       }
       // Its load put off asking for the avionics' own question, see
       // prepareLoad: asked, as the load would have, wherever the
       // aircraft is now, not decided again; away from its start, LOAD
-      // doesn't set up the cockpit, as there.
+      // sets up the cockpit only once the aircraft is there, and not in
+      // flight, see answered.
       if (this.askNext === route.id) {
         if (!atStart(route)) {
           this.setupFor = null;
@@ -819,15 +1055,15 @@
         return;
       }
       this.askNext = null;
-      this.dropSetup();
-      // Its ask after a takeoff from a stand on blocks failed, see
-      // decideLifted: asked again, not taken as saved before the flight.
-      // Only as failed asks again, see again, not as offered anew after
-      // a question closed without an answer, e.g. in a turnaround.
-      const key = saveOf(route).key;
-      const liftRetry = this.liftRetry === key && this.retried === key;
-      this.liftRetry = null;
-      if (liftRetry) {
+      // The airport's own set-up still waiting, e.g. for power, waits on:
+      // only this route's takes its place, see CockpitSetup.keep.
+      this.dropSetup(true);
+      // That after a takeoff from a stand on blocks, see decideLifted:
+      // asked again, not taken as saved before the flight. Only as tried
+      // again, not as offered anew after a question closed without an
+      // answer, e.g. in a turnaround. Kept until answered, should it fail
+      // once more.
+      if (retry && this.liftRetry === key) {
         this.askOrDefer(
           route,
           "asked about again, it starts where the aircraft took off after a stand on blocks",
@@ -835,11 +1071,12 @@
         );
         return;
       }
+      this.liftRetry = null;
       // Answered with KEEP, asked about again, e.g. at its start, see
-      // armAtStart, as that ask failed, see again: asked again, not
+      // armAtStart, as that ask failed, see notOffered: asked again, not
       // loaded by itself over the pilot's answer. At its start, LOAD sets
       // up the cockpit, as there.
-      if (this.declined === key) {
+      if (this.keptPlan(route)) {
         if (positionKnown() && atStart(route)) {
           this.setupFor = route.id;
         }
@@ -858,6 +1095,38 @@
         return;
       }
 
+      if (this.stillLoaded(route)) {
+        return;
+      }
+
+      // Picked again, e.g. after another one, still in the avionics:
+      // nothing to load or ask, nor any more about the other; but for its
+      // retry for points not found, see sayLoaded. What the set-up still
+      // waits to do for it, see dropSetup, goes on, at its start or, not
+      // flown, on the way there, as one loaded with LOAD, see answered.
+      if (
+        this.loaded &&
+        route.picked &&
+        this.retried !== key &&
+        this.holdsRoute(route)
+      ) {
+        this.decided(route, "picked, the flight plan is that already");
+        this.pending = null;
+        this.closeDialog("the question about another route");
+        this.tells(route, "loaded", this.loaded.text);
+        if (atStart(route) || this.setupFlew() === false) {
+          this.setupFor = route.id;
+          this.setUp(route, this.loaded.plan, flight);
+        }
+        return;
+      }
+
+      // Not as its ask is tried again after the aircraft landed at its
+      // start: asked, as in flight, until the turnaround.
+      if (atStart(route) && retry && this.setupFlew() !== false) {
+        this.askOrDefer(route, "asked about again", true);
+        return;
+      }
       if (atStart(route)) {
         this.decided(route, "loaded by itself, at its start");
         this.loadAtStart(route);
@@ -875,10 +1144,13 @@
       if (savedBefore(route, this.startedAt, first)) {
         // Saved again, even unchanged, it is offered: see isNew.
         this.failedSave = saveOf(route);
+        this.tellsNotLoaded(route, "old");
         // A retry of a load at the start, the aircraft gone from it since:
-        // said, as the MFD said it tries again, after "not loaded".
-        if (this.retried === saveOf(route).key) {
-          message(name + ": you left its start, save it again", true);
+        // said, as the MFD said it tries again, after "not loaded". Also
+        // one still there, but rolling for takeoff, see atStart.
+        if (this.retried === key || retry) {
+          message(name + " not loaded: the aircraft moved off first", true);
+          message(tapText(name), true);
           return;
         }
         // Saved before this flight: likely one for another day. At the
@@ -896,11 +1168,43 @@
         }
         // Two texts, as one with what to do doesn't fit the MFD's line.
         message(name + " not loaded: saved before flight, " + nm + " NM away");
-        message(saveAgainText(name));
+        message(tapText(name));
         return;
       }
 
       this.askOrDefer(route, "asked about");
+    }
+
+    /**
+     * Whether route, loaded at its start and tried again for the points
+     * not found, see sayLoaded, stays as loaded, the aircraft gone from
+     * its start before the retry or during its waits, see prepareLoad, or
+     * rolling there, see atStart: the flight plan is that, so it isn't
+     * asked about, nor said as not loaded, but as then without a retry.
+     * Saved again, even unchanged, it is offered: see isNew. The set-up
+     * held back for the retry waits for the aircraft slow at the start
+     * again, e.g. after a rejected takeoff, see recheck.
+     * @param {ServerRoute} route
+     */
+    stillLoaded(route) {
+      const save = saveOf(route);
+      if (
+        !this.loaded ||
+        this.retried !== save.key ||
+        atStart(route) ||
+        !this.holdsRoute(route)
+      ) {
+        return false;
+      }
+      this.setupFor = null;
+      if (onGround() && this.setupFlew() === false) {
+        this.waiting = { first: false, forStart: true, asked: true };
+      }
+      this.failedSave = save;
+      this.tells(route, "loaded", this.loaded.text);
+      this.decided(route, "still loaded, not loaded again away from its start");
+      message(this.loaded.text, true);
+      return true;
     }
 
     /**
@@ -911,12 +1215,18 @@
      * otherwise, see dialogAsker: then offered again with the next
      * answer, as a route not asked about yet, see isNew, or, forLoad, as
      * its load would have asked, asked then, see offer. No retry is used
-     * up, see failed, as nothing failed.
+     * up, see failed, as nothing failed. On the ground away from its start,
+     * it waits for the aircraft there, see recheck. A retry of its ask
+     * that is due is this one, see askFailed.
      * @param {ServerRoute} route
      * @param {string} [why]
      * @param {boolean} [forLoad]
      */
     askOrDefer(route, why, forLoad) {
+      this.askTaken();
+      if (onGround() && !atStart(route)) {
+        this.waiting = { first: false, forStart: true, asked: true };
+      }
       if (this.dialogBusy()) {
         this.defer(route, forLoad);
         return;
@@ -965,6 +1275,9 @@
             : "not asked yet, the " + this.avionics.name + " asks a question",
         );
       }
+      if (!why) {
+        this.tells(route, "busy");
+      }
       this.askNext = forLoad ? route.id : null;
       this.lastId = null;
     }
@@ -974,7 +1287,7 @@
      * own, which ours would replace, as it has one dialog for all its
      * questions: see ask. Told by the dialog's input, which is ours,
      * dialogInput, while it asks our question: the G1000 drops our
-     * handlers as it asks its own, and a load at the start leaves ours
+     * handlers as it asks its own, and a load at the start may leave ours
      * open, so neither pending nor our handlers tell. Not one of ours
      * still open, which asks anew; nor a view service that doesn't tell,
      * as of an older G1000. Only the G1000 binds one: the G3000 and the
@@ -1003,28 +1316,26 @@
     }
 
     /**
-     * Closes the G1000's dialog where it still asks our question, as
-     * its flight is left, see leaveFlight, also one a load at the start
-     * left open: its LOAD would load nothing then, as the question was
-     * of the flight before. Told by the dialog's input, which is ours,
-     * dialogInput, while it asks our question. Not the G1000's own
-     * question, nor with a view service that doesn't tell, see
-     * dialogBusy. The G3000's and the G3X Touch's close only at a
-     * power-on of theirs, not with the flight: closed by their asker,
-     * see dialogAsker, the GTC's only where shown.
+     * Closes the G1000's dialog where it still asks our question, what
+     * for the log, as its flight is left, see leaveFlight, or a route
+     * loads by itself, see loadAtStart, or is the one the pilot picked,
+     * which the avionics hold, see offer: its LOAD would load nothing
+     * then. Told by the dialog's input, which is ours, dialogInput, while
+     * it asks our question. Not the G1000's own question, nor with a view
+     * service that doesn't tell, see dialogBusy. The G3000's and the G3X
+     * Touch's close only at a power-on of theirs, not with the flight:
+     * closed by their asker, see dialogAsker, the GTC's only where shown.
+     * @param {string} what
      */
-    closeDialog() {
+    closeDialog(what) {
       if (this.avionics.ask) {
         try {
           if (this.avionics.ask.close() > 0) {
-            console.log(
-              "[SkyDemonConnect] the question of the flight before closed",
-            );
+            console.log("[SkyDemonConnect] " + what + " closed");
           }
         } catch (e) {
           console.error(
-            "[SkyDemonConnect] the question of the flight before not closed: " +
-              errorText(e),
+            "[SkyDemonConnect] " + what + " not closed: " + errorText(e),
           );
         }
         return;
@@ -1055,13 +1366,10 @@
       }
       try {
         views.closeActiveView();
-        console.log(
-          "[SkyDemonConnect] the question of the flight before closed",
-        );
+        console.log("[SkyDemonConnect] " + what + " closed");
       } catch (e) {
         console.error(
-          "[SkyDemonConnect] the question of the flight before not closed: " +
-            errorText(e),
+          "[SkyDemonConnect] " + what + " not closed: " + errorText(e),
         );
       }
     }
@@ -1072,9 +1380,10 @@
      * so that neither the answer nor the dialog's closing came, and
      * pending still has route, see ask. Not while the G1000's question is
      * open, see dialogBusy, nor once a newer route came or ours was
-     * answered or closed, which ends pending. The dialog tells by its
-     * input, which is ours while it asks our question; one that doesn't
-     * tell, as of an older G1000, asks nothing again.
+     * answered or closed, which ends pending, nor at its start by now,
+     * where recheck loads it. The dialog tells by its input, which is ours
+     * while it asks our question; one that doesn't tell, as of an older
+     * G1000, asks nothing again.
      * @param {ServerRoute} route
      */
     askAgain(route) {
@@ -1089,20 +1398,28 @@
       ) {
         return false;
       }
+      const w = this.waiting;
+      if (w && w.asked && this.setupFlew() === false && atStart(route)) {
+        return false;
+      }
       this.decided(route, "asked again, as the G1000 asked a question");
       this.ask(route);
       return true;
     }
 
     /**
-     * Loads route by itself, the aircraft at its start.
+     * Loads route by itself, the aircraft at its start. A question still
+     * open, of route or an older one, is closed first, and loads nothing
+     * where it can't be, see closeDialog. Nor is it asked about as a retry
+     * of its ask falls due, see askFailed.
      * @param {ServerRoute} route
      */
     loadAtStart(route) {
-      // A dialog still open for an older route then loads nothing. Not
-      // waited for: the G1000 keeps asking meanwhile, which tells the EFB
-      // app that it loads the routes.
+      this.askTaken();
       this.pending = null;
+      this.closeDialog("the question still open");
+      // Not waited for: the G1000 keeps asking meanwhile, which tells the
+      // EFB app that it loads the routes.
       this.setupFor = route.id;
       this.load(route, true);
     }
@@ -1111,9 +1428,12 @@
      * Takes the route last offered again, with each answer that still
      * has it, while it waits, see offer: offered once the sim has the
      * aircraft's position; one saved before the flight, whose distance
-     * the MFD said once, loaded by itself once the aircraft is on the
-     * ground at its start, unless it has flown since, which ends the
-     * wait.
+     * the MFD said once, or one asked about elsewhere, see askOrDefer,
+     * once the aircraft is on the ground at its start, unless it has
+     * flown, as the set-up takes it, see setupFlew, which ends the
+     * wait. One saved before the flight, or not answered, loads by itself
+     * then, a question still open closed, see loadAtStart, one answered
+     * with KEEP is asked about again, see armAtStart.
      * @param {ServerRoute} route
      */
     async recheck(route) {
@@ -1123,7 +1443,7 @@
       }
       if (!w.forStart) {
         await this.offer(route, w.first);
-      } else if (this.seen.flew) {
+      } else if (this.setupFlew() !== false) {
         // It would load as the aircraft lands at its start.
         this.waiting = null;
         this.decided(
@@ -1133,11 +1453,10 @@
       } else if (atStart(route)) {
         this.waiting = null;
         this.elsewhere = null;
-        this.decided(route, "loaded by itself, at its start now");
         // As loaded at its start at first: saved again unchanged, it
         // isn't loaded again.
         this.failedSave = null;
-        this.loadAtStart(route);
+        await this.armAtStart(route, this.flight, "at its start now");
       }
     }
 
@@ -1209,6 +1528,10 @@
           }
         }
         if (this.asked === seq) {
+          // Closed without an answer: not loaded anew, as with KEEP.
+          if (this.pending) {
+            this.tellsNotLoaded(this.pending, "kept");
+          }
           this.pending = null;
         }
       };
@@ -1232,7 +1555,7 @@
      * dialog's request ends with an answer, also when it is closed, and
      * a newer question in it ends the one before, see dialogAsker. One
      * that fails to open throws, as the G1000's does; one whose request
-     * fails later fails the route as pollOnce does, unless asked again
+     * fails later is taken as in pollOnce, see notOffered, unless asked again
      * since: saved again, even unchanged, it is offered anew.
      * @param {ServerRoute} route
      */
@@ -1287,21 +1610,44 @@
      * Takes the pilot's answer to the question about route, the latest
      * asked: LOAD, accept, loads it; KEEP notes it as declined, see
      * declined, so that a turnaround doesn't load it by itself. Either
-     * notes it as dealt with, see dealt, and ends a retry of the ask
-     * after a takeoff from a stand on blocks, see liftRetry.
+     * notes it as dealt with, see dealt, and ends a retry of the ask,
+     * see askFailed and liftRetry. Asked about away from its start, not
+     * flown, see askOrDefer, one loaded sets up once the aircraft is
+     * there, as the EFB app's does; at its start by now, KEEP isn't asked
+     * about again. One that was no route for this flight, as the question
+     * stayed open into a turnaround, see noRoute, counts with LOAD, as
+     * with a tap, see loadWanted.
      * @param {ServerRoute} route
      * @param {boolean} accept
      */
     answered(route, accept) {
       const key = saveOf(route).key;
       this.liftRetry = null;
+      this.askFailed = null;
       this.dealt = { key, landing: this.blocks.landings };
+      this.tapped = null;
+      const w = this.waiting;
+      const waits = !!w && !!w.asked;
+      if (waits && (accept || atStart(route))) {
+        this.waiting = null;
+      }
       if (accept) {
-        if (this.declined === key) {
+        this.chosen = { id: route.id, landing: this.blocks.landings };
+        const none = this.elsewhere === route.id;
+        if (none) {
+          this.decided(route, "loaded with LOAD, counts from now on");
+          this.elsewhere = null;
+        }
+        if ((waits || none) && this.setupFlew() === false) {
+          this.setupFor = route.id;
+        }
+        // Also as saved again while the question was open.
+        if (this.declined && this.declined.id === route.id) {
           this.declined = null;
         }
         this.load(route);
         return;
       }
-      this.declined = key;
+      this.declined = saveOf(route);
+      this.tellsNotLoaded(route, "kept");
     }

@@ -224,6 +224,7 @@ function scope(values, globals) {
       "hooksLine",
       "takeNotes",
       "DIALOG_TRIES",
+      "ASK_RETRY_MS",
     ],
   );
   out.screen = screen.el;
@@ -367,8 +368,8 @@ test("onInstalled: each of the G3000's GTCs says once which of its hooks it foun
   const right = await g3000({}, { displayPaneControlIndex: 2 });
   assert.deepEqual(hooks(right.s), [
     "[SkyDemonConnect] G3000 hooks: dialog open (openPopup): found; dialog" +
-      " close (goBack): not found, a question of the flight before stays" +
-      " open; control mode (activeControlMode): not found, one dialog for" +
+      " close (goBack): not found, a question no longer valid stays open," +
+      " its LOAD does nothing; control mode (activeControlMode): not found, one dialog for" +
       " all control modes; pane selected (selectedDisplayPane): not found," +
       " asks in the dialog of the pane wanted; pane wanted" +
       " (desiredDisplayPane): not found, with no pane selected, one dialog" +
@@ -382,7 +383,7 @@ test("onInstalled: the G3X Touch's displays say once which of their hooks they f
   const first = await g3x({});
   const text =
     "dialog open (openMfdPopup): found; dialog close (closeMfdPopup): not" +
-    " found, a question of the flight before stays open";
+    " found, a question no longer valid stays open, its LOAD does nothing";
   assert.deepEqual(hooks(first.s), [
     "[SkyDemonConnect] G3X Touch hooks: " + text,
   ]);
@@ -406,8 +407,8 @@ test("onInstalled: the G3X Touch's displays say once which of their hooks they f
     hooksLine(none.name, none.hooks),
     "[SkyDemonConnect] G3X Touch hooks: dialog open (openMfdPopup): not" +
       " found, no questions, the EFB app sends those routes with a tap;" +
-      " dialog close (closeMfdPopup): not found, a question of the flight" +
-      " before stays open",
+      " dialog close (closeMfdPopup): not found, a question no longer valid" +
+      " stays open, its LOAD does nothing",
   );
 });
 
@@ -1084,7 +1085,7 @@ test("ask: a question the avionics can't ask leaves nothing pending", async () =
   assert.equal(p.pending, null);
 });
 
-test("ask: a dialog whose request fails later fails the route, unless asked again", async () => {
+test("ask: a dialog whose request fails later is asked again, unless asked anew meanwhile", async () => {
   const { s, p, dialog } = await g3000({});
   const loaded = [];
   p.load = (route) => loaded.push(route.id);
@@ -1098,8 +1099,9 @@ test("ask: a dialog whose request fails later fails the route, unless asked agai
     "SkyDemonConnect: A not offered (G3000 error), trying again",
   );
   assert.equal(p.pending, null);
-  // Asked for again at the next poll, see again.
-  assert.equal(p.lastId, null);
+  // Asked again at the next poll, not failed to load.
+  assert.equal(p.isNew({ id: "a", name: "A", savedAt: 1 }), true);
+  assert.doesNotMatch(p.pollUrl(), /&failed=/);
   assert.deepEqual(loaded, []);
 
   // A question replaced meanwhile fails nothing.
@@ -1267,6 +1269,23 @@ async function pollWith(p, route, net) {
   return net.urls[net.urls.length - 1];
 }
 
+test("ask: a G3000 without a dialog the plugin knows can't ask at all: the route fails, for the EFB app to send", async () => {
+  const net = { urls: [] };
+  const { s, p } = await g3000(IN_AIR, {}, false, {
+    fetch: (url) => net.fetch(url),
+  });
+  p.askFrom = 0;
+  p.avionics.ask = Object.assign(s.dialogAsker(null), { close: () => 0 });
+  const route = Object.assign({}, ROUTE, { savedAt: p.startedAt + 1 });
+  await pollWith(p, route, net);
+  await pollWith(p, route, net);
+  assert.equal(
+    s.logged.error.at(-1),
+    "[SkyDemonConnect] EDAA-EDBB not offered: tap Send to avionics in the EFB",
+  );
+  assert.match(await pollWith(p, route, net), /&failed=r&/);
+});
+
 for (const [name, make] of [
   ["G3000", (values, fetch) => g3000(values, {}, false, { fetch })],
   ["G3X Touch", (values, fetch) => g3x(values, { globals: { fetch } })],
@@ -1350,7 +1369,7 @@ for (const [name, make] of [
   test(
     "ask: the " +
       name +
-      "'s dialog failing otherwise as a poll asks is tried again DIALOG_TRIES times, then fails the route, tried again once",
+      "'s dialog failing otherwise as a poll asks is tried again DIALOG_TRIES times, then once more, then every ASK_RETRY_MS, never failing the route",
     async () => {
       const net = { urls: [] };
       const { s, p, dialog } = await make(IN_AIR, (url) => net.fetch(url));
@@ -1370,14 +1389,30 @@ for (const [name, make] of [
         "[SkyDemonConnect] x is undefined",
         not + ", trying again",
       ]);
-      assert.equal(p.failedSave, null);
       await pollWith(p, route, net);
-      assert.deepEqual(s.logged.error.slice(2), [
-        "[SkyDemonConnect] x is undefined",
-        not + ": save it again",
-      ]);
-      assert.equal(p.failedSave.id, route.id);
+      const again = ["[SkyDemonConnect] x is undefined", not + ", again"];
+      assert.deepEqual(s.logged.error.slice(2), again);
+      // Not before it is due.
+      await pollWith(p, route, net);
+      assert.deepEqual(s.logged.error.slice(2), again);
+      assert.ok(p.askFailed.at > Date.now() + s.ASK_RETRY_MS - 5000);
+      p.askFailed.at = Date.now();
+      await pollWith(p, route, net);
+      assert.equal(s.logged.error.length, 6);
+      // The route didn't fail to load: the EFB app isn't to send it.
+      assert.equal(p.failedSave, null);
+      assert.doesNotMatch(await pollWith(p, route, net), /&failed=/);
       assert.equal(p.deferred, null);
+      // It opens again: asked, answered with KEEP, done.
+      dialog.broken = null;
+      p.askFailed.at = Date.now();
+      await pollWith(p, route, net);
+      assert.equal(dialog.opened.length, 1);
+      dialog.answer(false);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(p.askFailed, null);
+      await pollWith(p, route, net);
+      assert.equal(dialog.opened.length, 1);
     },
   );
 

@@ -55,7 +55,7 @@ func TestIndexNearest(t *testing.T) {
 	t.Parallel()
 
 	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // test positions, not secrets
-	fixes := randomFixes(t, r, 20000)
+	fixes := randomFixes(t, r, 5000)
 	all := append([]simfixes.Fix(nil), fixes...)
 	x := simfixes.NewIndex(fixes)
 

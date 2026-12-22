@@ -117,13 +117,13 @@ const maxCruiseRoutes = 50
 // NewestCruise is the cruise profile of the newest route the pilot saved
 // in SkyDemon's routes folder dir, or the folders below it, with aircraft
 // a, by its name and registration, held or referred to, that names one of
-// a's profiles of an airspeed: of the routes NewestRoute counts, see
-// pilotsRoutes, so that FileName as the import wrote it, and a route
-// dated after until, don't count, nor FileName at all while the record
-// at recordPath doesn't have it, e.g. one that couldn't be written, as it
-// may be the import's own; of the maxCruiseRoutes newest, but those whose
-// data is in the cloud, see fileio.InCloud, which a read would download
-// first, e.g. from OneDrive. Only their start is read, see
+// a's profiles of an airspeed: FileName as the import wrote it, and a
+// route dated after until, e.g. synced from a PC whose clock is ahead,
+// don't count, nor FileName at all while the record at recordPath
+// doesn't have it, e.g. one that couldn't be written, as it may be the
+// import's own; of the maxCruiseRoutes newest, but those whose data is
+// in the cloud, see fileio.InCloud, which a read would download first,
+// e.g. from OneDrive. Only their start is read, see
 // flightplan.ReadPlanned, until ctx is done, which ends the look, its
 // error. None without one, also of the files that can't be read; dir
 // that can't be listed is an error.
@@ -184,11 +184,12 @@ func cruiseRoutes(
 	rec := readRecord(recordPath)
 	own := filepath.Join(dir, FileName)
 
-	err := rec.pilotsRoutes(dir, until, inCloud, func(path string, info fs.FileInfo) {
+	_, err := flightplan.WalkRoutes(dir, func(path string, info fs.FileInfo) {
 		// Not a pipe or a device, whose read may never end; a file
 		// OneDrive syncs is irregular too, see flightplan.WalkRoutes.
 		if info.Mode().Type()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice) == 0 &&
-			!inCloud(info) && (!fileio.SamePath(path, own) || rec.has(path)) {
+			!info.ModTime().After(until) && !inCloud(info) &&
+			(!fileio.SamePath(path, own) || rec.has(path)) && !rec.matches(path) {
 			routes = append(routes, savedRoute{path: path, at: info.ModTime()})
 		}
 	})

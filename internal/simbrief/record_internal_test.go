@@ -83,7 +83,7 @@ func TestRecordFits(t *testing.T) {
 	}
 
 	path := filepath.Join(dir, FileName)
-	if !readRecord(recordPath).own(path, nil, func(fs.FileInfo) bool { return false }) {
+	if !readRecord(recordPath).matches(path) {
 		t.Error("not its own")
 	}
 
@@ -322,104 +322,6 @@ func TestSaveFailedKeepsRecord(t *testing.T) {
 	}
 }
 
-// NewestRoute is the modification time of the route the pilot saved
-// last, also in a folder of SkyDemon's routes folder, but not deeper than
-// the route server looks, nor of another kind of file: a file the import
-// wrote doesn't count, FileName nor one of an earlier version's names,
-// unless changed since, nor one dated after until.
-// Without a route it is none; a folder that isn't there is an error.
-func TestNewestRoute(t *testing.T) {
-	t.Parallel()
-
-	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
-	base := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-
-	newest, err := NewestRoute(dir, recordPath, base.Add(4*time.Hour))
-	if err != nil || !newest.IsZero() {
-		t.Fatalf("empty: %v, %v", newest, err)
-	}
-
-	write := func(name string, saved time.Time) string {
-		t.Helper()
-
-		path := filepath.Join(dir, name)
-
-		err := os.MkdirAll(filepath.Dir(path), 0o700)
-		if err == nil {
-			err = os.WriteFile(path, []byte(name), 0o600)
-		}
-
-		if err == nil {
-			err = os.Chtimes(path, saved, saved)
-		}
-
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return path
-	}
-
-	write("Mine.flightplan", base)
-	write(filepath.Join("Trips", "Other.FLIGHTPLAN"), base.Add(time.Minute))
-	write(filepath.Join("a", "b", "c", "Deep.flightplan"), base.Add(time.Hour))
-	write("Notes.txt", base.Add(time.Hour))
-
-	// The import's FileName, and a file of the names earlier versions
-	// wrote, both as written.
-	own := write("SimBrief EDDK-EDLN.flightplan", base.Add(2*time.Hour))
-	fixed := write(FileName, base.Add(150*time.Minute))
-
-	err = record{}.add(own, []byte("SimBrief EDDK-EDLN.flightplan"), nil).
-		add(fixed, []byte(FileName), nil).write(recordPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	newest, err = NewestRoute(dir, recordPath, base.Add(4*time.Hour))
-	if err != nil || !newest.Equal(base.Add(time.Minute)) {
-		t.Errorf("newest %v, %v", newest, err)
-	}
-
-	// Saved over in SkyDemon: the pilot's.
-	err = os.WriteFile(own, []byte("saved in SkyDemon"), 0o600)
-	if err == nil {
-		err = os.Chtimes(own, base.Add(3*time.Hour), base.Add(3*time.Hour))
-	}
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	newest, err = NewestRoute(dir, recordPath, base.Add(4*time.Hour))
-	if err != nil || !newest.Equal(base.Add(3*time.Hour)) {
-		t.Errorf("saved over: %v, %v", newest, err)
-	}
-
-	// The file the record names, in the cloud, as OneDrive leaves it, is
-	// the import's unread: a read would download it, or fail offline.
-	cloud := func(info fs.FileInfo) bool { return info.Name() == filepath.Base(own) }
-
-	newest, err = newestRoute(dir, recordPath, base.Add(4*time.Hour), cloud)
-	if err != nil || !newest.Equal(base.Add(time.Minute)) {
-		t.Errorf("in the cloud: %v, %v", newest, err)
-	}
-
-	// Dated after until, as synced from a PC whose clock is ahead: left
-	// out, else no plan would be newer until then.
-	write("Ahead.flightplan", base.Add(5*time.Hour))
-
-	newest, err = NewestRoute(dir, recordPath, base.Add(4*time.Hour))
-	if err != nil || !newest.Equal(base.Add(3*time.Hour)) {
-		t.Errorf("ahead: %v, %v", newest, err)
-	}
-
-	_, err = NewestRoute(filepath.Join(dir, "gone"), recordPath, base)
-	if err == nil {
-		t.Error("no folder: no error")
-	}
-}
-
 // KeepChanges copies FileName, as the pilot changed it since it was
 // written, to KeptName, of the plan written or another, at the time the
 // pilot saved it, recorded as written here, named after its routes, its
@@ -483,7 +385,7 @@ func TestKeepChanges(t *testing.T) {
 	}
 
 	r := readRecord(recordPath)
-	if !r.own(kept, info, func(fs.FileInfo) bool { return false }) ||
+	if !r.matches(kept) || r.matches(path) ||
 		nameIn(t, recordPath, kept) != routeName(p)+" (your changes)" {
 		t.Errorf("record %+v", r)
 	}
@@ -492,11 +394,6 @@ func TestKeepChanges(t *testing.T) {
 	routes := parsed(t, FlightPlan(p, nil))
 	if got := heldIn(t, recordPath, kept, routes); !slices.Equal(got, []int{2}) {
 		t.Errorf("withheld %v", got)
-	}
-
-	newest, err := NewestRoute(dir, recordPath, time.Now())
-	if err != nil || !newest.Equal(saved) {
-		t.Errorf("newest %v, %v: the copy, not FileName, is the import's", newest, err)
 	}
 }
 
@@ -956,10 +853,10 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 }
 
 // While the record is there but can't be read, it isn't known whether
-// the pilot changed the file: nothing is kept, saved, nor told of the
-// pilot's newest route, each ErrRecord; once it can be, all are. One that
-// is none for good, corrupt or a folder, holds up no save; the file, which
-// may hold the pilot's changes, is kept first even then.
+// the pilot changed the file: nothing is kept, saved, nor told of its
+// routes, each ErrRecord; once it can be, all are. One that is none for
+// good, corrupt or a folder, holds up no save; the file, which may hold
+// the pilot's changes, is kept first even then.
 func TestRecordHeld(t *testing.T) {
 	t.Parallel()
 
@@ -985,11 +882,6 @@ func TestRecordHeld(t *testing.T) {
 	_, _, err = RouteInfo(recordPath, path, nil)
 	if !errors.Is(err, ErrRecord) {
 		t.Errorf("route info: %v", err)
-	}
-
-	_, err = NewestRoute(dir, recordPath, time.Now().Add(time.Hour))
-	if !errors.Is(err, ErrRecord) {
-		t.Errorf("newest route: %v", err)
 	}
 
 	err = writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))

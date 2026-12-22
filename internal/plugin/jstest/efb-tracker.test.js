@@ -96,15 +96,19 @@ test("positionKnown: on the globe, not at 0°/0°, as position.NullIsland", () =
 });
 
 /**
- * A Tracker, read from state, which ticks change: zulu, gs, ground,
+ * A Tracker, read from state, which ticks change: zulu, sim, gs, ground,
  * runway, running, agl, lat and lon, lat moving on its own in the air.
+ * scope is the script's, see app, one of its own unless given.
  */
-function tracker(state) {
-  const { Tracker } = app();
+function tracker(state, scope) {
+  const { Tracker } = scope || app();
   const read = (name) => {
     switch (name) {
       case "E:ZULU TIME":
         return state.zulu;
+      case "E:SIMULATION TIME":
+        // 0 where the sim hasn't it.
+        return state.sim === undefined ? 0 : state.sim;
       case "GROUND VELOCITY":
         return state.gs;
       case "SIM ON GROUND":
@@ -208,6 +212,131 @@ test("blockTimes: a flight from parking to parking", () => {
     onBlocks: 1009,
     engineStop: 1015,
   });
+});
+
+test("blockTimes: they move with the sim's clock as it is set, not in a pause, at another sim rate or without the sim's time", () => {
+  // Each { zulu, sim }, how much the two go on by at one look, both by a
+  // second more besides, and by how much the times noted then move.
+  for (const [zulu, sim, by] of [
+    [3600, 0, 3600],
+    [-600, 0, -600],
+    // Over midnight.
+    [-3600, 0, 86400 - 3600],
+    // Set in a pause, the sim's time standing still.
+    [3600, -1, 3601],
+    // A look late, and the sim's rate.
+    [60, 60, 0],
+    [3600, 60, 3540],
+    // Too little to tell.
+    [4, 0, 0],
+    [-4, 0, 0],
+    // The sim's time can't be read, or went back.
+    [3600, NaN, 0],
+    [3600, -100, 0],
+  ]) {
+    const state = { zulu: 1000, sim: 500, gs: 0, ground: true, running: false };
+    const { t, tick } = tracker(state);
+    tick({});
+    tick({ running: true, sim: 501 });
+    assert.equal(t.times.engineStart, 1002);
+    tick({ zulu: state.zulu + zulu, sim: 502 + sim });
+    const want = (1002 + by + 86400) % 86400;
+    assert.equal(t.times.engineStart, want, zulu + " s, sim " + sim + " s");
+  }
+  // Without the sim's time, as before.
+  const { t, tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+  tick({});
+  tick({ running: true });
+  tick({ zulu: 5000 });
+  assert.equal(t.times.engineStart, 1002);
+});
+
+test("Tracker: the sim's clock set at any moment of two flights changes no time but by as much", () => {
+  // Two flights along a route 1° long, the engine kept running between
+  // them: a slow lift-off, the points passed, a landing, a long stand on
+  // blocks, off again, back, and a turnaround soon after the landing. The
+  // point halfway, a mile off, is told as passed a step after it was.
+  const route = {
+    id: "r",
+    points: [
+      { lat: 50, lon: 8 },
+      { lat: 50.02, lon: 8.101 },
+      { lat: 50, lon: 8.2 },
+    ],
+  };
+  const times = (n, change) => Array.from({ length: n }, () => change);
+  const across = (from, to) =>
+    Array.from({ length: 41 }, (_, i) => ({
+      ground: false,
+      agl: 1000,
+      gs: 100,
+      lat: 50,
+      lon: from + ((to - from) * i) / 40,
+      track: to > from ? 90 : 270,
+    }));
+  const steps = [
+    { running: true },
+    ...times(3, { gs: 10 }),
+    ...times(7, { ground: false, agl: 10, gs: 5, lat: 50 }),
+    ...across(8, 8.2),
+    { ground: true, agl: 0, gs: 60 },
+    { gs: 10 },
+    ...times(125, { gs: 0 }),
+    ...times(3, { gs: 10 }),
+    { gs: 60 },
+    ...across(8.2, 8),
+    { ground: true, agl: 0, gs: 60 },
+    { gs: 10 },
+    ...times(3, { gs: 0 }),
+    ...times(7, { running: false }),
+  ];
+  // What the tracker says at each step, the clock set by by before step
+  // at: each time as how long ago it was.
+  const scope = app();
+  const said = (at, by) => {
+    const state = { zulu: 50000, sim: 100, gs: 0, ground: true, lat: 50 };
+    const { t, tick } = tracker(state, scope);
+    tick({}, route);
+    return steps.map((step, i) => {
+      const change = Object.assign({ sim: state.sim + 1 }, step);
+      if (i === at) {
+        change.zulu = (state.zulu + by) % 86400;
+      }
+      tick(change, route);
+      const ago = (time) =>
+        time === null ? null : (state.zulu - time + 86400) % 86400;
+      return JSON.stringify({
+        times: Object.values(t.times).map(ago),
+        passed: t.passed.map(ago),
+        turned: t.blocks.ground && t.blocks.ground.turned,
+        next: t.heldRestarts,
+      });
+    });
+  };
+  const plainly = said(-1, 0);
+  const first = JSON.parse(plainly[52]);
+  assert.ok(first.passed.every((ago) => ago !== null));
+  const last = JSON.parse(plainly[plainly.length - 1]);
+  assert.equal(last.next, 1);
+  assert.equal(last.turned, true);
+  for (let at = 0; at < steps.length; at++) {
+    // On and back in turn.
+    const by = at % 2 ? 3600 : 86400 - 3600;
+    assert.deepEqual(said(at, by), plainly, "by " + by + " at step " + at);
+  }
+});
+
+test("blockTimes: the clock going back a little is no long stand", () => {
+  const { t, tick } = tracker({ zulu: 1000, sim: 1, gs: 0, ground: true });
+  tick({});
+  tick({ running: true, gs: 60 });
+  tick({ ground: false, agl: 100 });
+  tick({ agl: 1000, gs: 100 });
+  tick({ ground: true, agl: 0, gs: 60 });
+  tick({ gs: 0 });
+  tick({ zulu: 1003 });
+  assert.equal(t.times.onBlocks, null);
+  assert.equal(t.blocks.ground.turned, false);
 });
 
 test("blockTimes: a second flight in the same session starts anew", () => {

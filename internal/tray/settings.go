@@ -20,6 +20,9 @@ type Told struct {
 	// Info shows the box as information, e.g. of changes too many for a
 	// balloon.
 	Info bool
+	// Restart: a change waits for the app's next start, so the tray asks
+	// whether to restart it now, see Options.Restart.
+	Restart bool
 }
 
 // Command is an item of the menu that the app runs, see
@@ -37,6 +40,9 @@ const (
 	// SettingsTitle is the settings window's title, and that of its
 	// balloons.
 	SettingsTitle = "SkyDemonConnect settings"
+	// restartNowText asks whether to restart the app, see Told.Restart.
+	restartNowText = "Restart SkyDemonConnect now? SkyDemon loses the position for some " +
+		"seconds."
 	// checkText is Check for updates now, UpdatesTitle the title of what
 	// the updates tell.
 	checkText    = "Check for updates now"

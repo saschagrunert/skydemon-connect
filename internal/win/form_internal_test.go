@@ -22,13 +22,9 @@ func testForm() *Form {
 				{Kind: FieldCheck, Label: "Send traffic"},
 				{Kind: FieldCheck, Label: "Send GDL90"},
 			}},
-			{Title: "COM port", Fields: []FormField{
-				{Kind: FieldText, Label: "COM port", Off: "-com given at start"},
-				{Kind: FieldText, Label: "Baud"},
-			}},
 			{Title: "Routes", Fields: []FormField{
 				{Kind: FieldCheck, Label: "SkyDemon routes"},
-				{Kind: FieldText, Label: "Routes folder"},
+				{Kind: FieldText, Label: "Routes folder", Off: "-routes given at start"},
 			}},
 			{Title: "Accounts", Fields: []FormField{
 				{Kind: FieldText, Label: "SimBrief user"},
@@ -63,9 +59,9 @@ func TestFormTemplate(t *testing.T) {
 		t.Errorf("width %d, want two columns", p.width)
 	}
 
-	// 7 checkboxes and texts... counted: 5 checks, 6 texts, 3 buttons.
-	if len(ctl) != 14 {
-		t.Errorf("%d controls read, want 14", len(ctl))
+	// 5 checkboxes, 4 texts and the 3 buttons of the choice.
+	if len(ctl) != 12 {
+		t.Errorf("%d controls read, want 12", len(ctl))
 	}
 
 	byID := itemsByID(t, p, ctl)
@@ -89,14 +85,14 @@ func TestFormTemplate(t *testing.T) {
 		t.Errorf("greyed-out checkbox: %q, %x", it.text, it.style)
 	}
 
-	if it := item("COM port", 0); it.style&wsDisabled == 0 || it.class != classEdit {
+	if it := item("Routes folder", 0); it.style&wsDisabled == 0 || it.class != classEdit {
 		t.Errorf("greyed-out text: %+v", it)
 	}
 
 	if !slices.ContainsFunc(p.items, func(it parsedItem) bool {
-		return it.text == "-com given at start" && it.style&wsDisabled != 0
+		return it.text == "-routes given at start" && it.style&wsDisabled != 0
 	}) {
-		t.Error("no line saying why COM port is greyed out")
+		t.Error("no line saying why Routes folder is greyed out")
 	}
 
 	if it := item("openAIP key", 0); it.style&esPassword == 0 {
@@ -177,7 +173,7 @@ func TestFormGroups(t *testing.T) {
 		}
 	}
 
-	if len(boxes) != 6 {
+	if len(boxes) != 5 {
 		t.Fatalf("%d groups", len(boxes))
 	}
 
@@ -228,8 +224,8 @@ func TestFormField(t *testing.T) {
 	t.Parallel()
 
 	f := testForm()
-	if got := f.Field("Baud"); got != &f.Groups[2].Fields[1] {
-		t.Errorf("Field(Baud) = %p", got)
+	if got := f.Field("SimBrief user"); got != &f.Groups[3].Fields[0] {
+		t.Errorf("Field(SimBrief user) = %p", got)
 	}
 
 	if got := f.Field("none"); got != nil {
@@ -238,7 +234,7 @@ func TestFormField(t *testing.T) {
 
 	inner := textError("wrong")
 
-	err := error(&FieldError{Err: inner, Field: f.Field("Baud")})
+	err := error(&FieldError{Err: inner, Field: f.Field("SimBrief user")})
 	if err.Error() != "wrong" || !errors.Is(err, inner) {
 		t.Errorf("FieldError %q", err)
 	}

@@ -14,14 +14,16 @@ const NoRouteYet = "No SkyDemon route on this PC yet"
 
 // Status is the tray's line of the route the plugins get, by its name as
 // the MFD gives it, see routeLabel, e.g. "Route: EDDP-EDAC (route 2 of
-// 3)", or "Route not served: EDDP-EDAC" while Serve doesn't serve, e.g.
-// as another program has its port; NoRouteYet, or why there is none,
-// e.g. "No route: SkyDemon's Routes folder not found"; "" before the
-// folder was first looked at, and while SkyDemon routes are off. It
-// never waits, also not for the airports, see Config.KnownAirports: the
-// tray asks as its menu opens, which mustn't wait on a slow folder. It
-// tells what was looked up last, and has the folder looked at again in
-// the background if that was more than cacheFor ago, for the next time.
+// 3)", followed by what the route plugin that asks did with it, e.g.
+// ", loaded", see trayToldLocked, or "Route not served: EDDP-EDAC" while
+// Serve doesn't serve, e.g. as another program has its port; NoRouteYet,
+// or why there is none, e.g. "No route: SkyDemon's Routes folder not
+// found"; "" before the folder was first looked at, and while SkyDemon
+// routes are off. It never waits, also not for the airports, see
+// Config.KnownAirports: the tray asks as its menu opens, which mustn't
+// wait on a slow folder. It tells what was looked up last, and has the
+// folder looked at again in the background if that was more than cacheFor
+// ago, for the next time.
 func (s *Server) Status() string {
 	if s.cfg.Off {
 		return ""
@@ -45,13 +47,14 @@ func (s *Server) Status() string {
 
 	s.mu.Lock()
 	got := s.src.shown()
+	did := s.trayToldLocked(got.route)
 	s.mu.Unlock()
 
 	switch {
 	case got.route != nil && !s.serving.Load():
-		return "Route not served: " + routeLabel(got.route, s.knownAirports())
+		return "Route not served: " + routeLabel(got.route, got.picked, s.knownAirports())
 	case got.route != nil:
-		return "Route: " + routeLabel(got.route, s.knownAirports())
+		return "Route: " + routeLabel(got.route, got.picked, s.knownAirports()) + did
 	case !looked:
 		return ""
 	case got.reason != "":
@@ -116,12 +119,18 @@ func alternatesAt(points []route.Point, airports []position.Airport) []string {
 // that a heliport's DE-0123 next to an airport leaves the airport its
 // match, else its file's name, and
 // which of its file's routes it is, where that holds several, e.g.
-// "EDDP-EDAC (route 2 of 3)".
-func routeLabel(r *loaded, airports []position.Airport) string {
+// "EDDP-EDAC (route 2 of 3)", and that the pilot picked it, if picked,
+// e.g. "EDDP-EDAC (route 2 of 3, picked by you)", see PickRoute.
+func routeLabel(r *loaded, picked bool, airports []position.Airport) string {
 	name := routeName(r, airports)
 
+	pickedBy := ""
+	if picked {
+		pickedBy = ", picked by you"
+	}
+
 	if r.RouteCount > 1 {
-		return fmt.Sprintf("%s (route %d of %d)", name, r.RouteNumber, r.RouteCount)
+		return fmt.Sprintf("%s (route %d of %d%s)", name, r.RouteNumber, r.RouteCount, pickedBy)
 	}
 
 	return name

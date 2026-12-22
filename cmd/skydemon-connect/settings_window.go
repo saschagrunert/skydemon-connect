@@ -103,12 +103,8 @@ func (s *liveSettings) off(name string, values map[string]string) string {
 }
 
 // applyUDP sends to value, a -udp checked, from now on, and reports
-// whether it could: not with UDP off at the start.
+// whether it could.
 func (s *liveSettings) applyUDP(value string) bool {
-	if s.useUDP == nil {
-		return false
-	}
-
 	spec, err := targets.Parse(value, foreflight.Port)
 	if err != nil {
 		s.l.Printf("settings: udp=%s: %v", value, err)
@@ -251,8 +247,6 @@ type opened struct {
 	logon logonState
 	// unchecked: the folder taken couldn't be checked in time.
 	unchecked bool
-	// udpOff: the settings turn UDP off, which an empty tablet keeps.
-	udpOff bool
 }
 
 // window is the settings window as the settings are now: made anew each
@@ -263,9 +257,7 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 	now, values, readErr := s.current()
 	s.logReadErr(readErr)
 
-	saved, has := values[optUDP]
-	// Only a udp= that is used: one left out, as without com=, isn't.
-	seen := &opened{udpOff: has && strings.TrimSpace(saved) == "" && now.spec.Empty()}
+	seen := &opened{}
 
 	var notes []string
 
@@ -280,7 +272,7 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 		Title: tray.SettingsTitle,
 		Groups: []win.FormGroup{
 			w.startGroup(seen, &notes),
-			w.networkGroup(&now, values, seen),
+			w.networkGroup(&now, values),
 			w.routesGroup(&now, values, seen),
 			w.accountsGroup(values, &notes),
 		},
@@ -371,13 +363,8 @@ func (w *settingsWindow) logonField(seen *opened, notes *[]string) win.FormField
 }
 
 // networkGroup is where positions go, the traffic and GDL90. Traffic is
-// greyed out with -test-traffic, whose aircraft replace MSFS's, and it
-// and GDL90 while UDP is off, as they go over UDP only.
-func (w *settingsWindow) networkGroup(
-	now *config,
-	values map[string]string,
-	seen *opened,
-) win.FormGroup {
+// greyed out with -test-traffic, whose aircraft replace MSFS's.
+func (w *settingsWindow) networkGroup(now *config, values map[string]string) win.FormGroup {
 	s := w.s
 
 	tablet := win.FormField{
@@ -385,36 +372,18 @@ func (w *settingsWindow) networkGroup(
 		Text: tabletOf(values[optUDP]), Cue: "empty: this PC and every local network",
 		Check: checkTablet,
 	}
-	if seen.udpOff {
-		tablet.Cue = "empty: UDP stays off"
-		tablet.Check = func(text string) error {
-			if text == "" {
-				return nil
-			}
-
-			return checkTablet(text)
-		}
-	}
-
 	traffic := win.FormField{
 		Kind: win.FieldCheck, Label: labelTraffic, Off: s.off(optNoTraffic, values),
 		Checked: !now.noTraffic,
 	}
 
-	switch {
-	case traffic.Off != "":
-	case s.started.testTraffic:
+	if traffic.Off == "" && s.started.testTraffic {
 		traffic.Off = "-test-traffic given at start"
-	case s.started.spec.Empty():
-		traffic.Off = "UDP is off"
 	}
 
 	gdl := win.FormField{
 		Kind: win.FieldCheck, Label: labelGDL90, Off: s.off(optNoGDL90, values),
 		Checked: !now.noGDL90,
-	}
-	if gdl.Off == "" && s.started.spec.Empty() {
-		gdl.Off = "UDP is off"
 	}
 
 	return win.FormGroup{Title: "Network", Fields: []win.FormField{tablet, traffic, gdl}}

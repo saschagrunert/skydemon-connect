@@ -6,6 +6,11 @@
      * @param {boolean} [unasked]
      */
     load(route, unasked) {
+      // Not what was told of a newer one, as an older one's question is
+      // answered with LOAD.
+      if (this.routeTold && this.routeTold.id === route.id) {
+        this.routeTold = null;
+      }
       const flight = this.flight;
       const run = () =>
         this.loadNow(route, !!unasked, flight).then(() => this.inLoader);
@@ -37,9 +42,10 @@
     /**
      * Says that route failed, text saying how, and asks for it again, see
      * again, loading it then without asking if confirmed, chosen with
-     * LOAD; after that, saving it in SkyDemon again, even unchanged,
-     * tries anew. A route replaced meanwhile by a newer one is only said
-     * to have failed. why is why, for SkyDemonConnect's log, see pollUrl.
+     * LOAD; after that, the EFB app may send it, and saving it in SkyDemon
+     * again, even unchanged, tries anew. A route replaced meanwhile by a
+     * newer one is only said to have failed. why is why, for
+     * SkyDemonConnect's log, see pollUrl.
      * @param {ServerRoute} route
      * @param {string} text
      * @param {boolean} [confirmed]
@@ -47,9 +53,10 @@
      */
     failed(route, text, confirmed, why) {
       // Loaded again, it sets up the cockpit only as loaded by itself at
-      // its start once more, also where it waits for the avionics'
-      // power.
-      if (this.setupFor === route.id) {
+      // its start once more, or where LOAD was to, see offer, also where
+      // it waits for the avionics' power.
+      const setup = this.setupFor === route.id;
+      if (setup) {
         this.setupFor = null;
       }
       this.setup.forget(route);
@@ -58,16 +65,19 @@
         return;
       }
       if (this.again(route)) {
-        this.confirmed = confirmed ? saveOf(route).key : null;
+        this.confirmed = confirmed ? { key: saveOf(route).key, setup } : null;
         message(text + ", trying again", true);
         return;
       }
+      this.tapped = null;
       // The EFB app may send it meanwhile: see pollUrl.
       this.failedSave = Object.assign(saveOf(route), {
         loadFailed: true,
         why: why || "",
       });
-      message(text + ": save it again", true);
+      this.tells(route, "failed", text);
+      message(text, true);
+      message(tapText(this.nameOf(route), "Send to avionics"), true);
     }
 
     /**
@@ -121,6 +131,7 @@
         if (e && e.tooMany) {
           if (this.lastId === null || this.lastId === route.id) {
             this.failedSave = Object.assign(saveOf(route), { tooMany: true });
+            this.tells(route, "tooMany");
           }
           message(
             load.name + " has too many points for the " + this.avionics.name,
@@ -209,18 +220,33 @@
       // The waits may have taken a while. A newer route seen meanwhile
       // is loaded or asked about itself; off the ground or away from the
       // start by now, or over another's flight plan, the flight plan
-      // isn't replaced without asking.
-      if (load.unasked && route.id !== this.lastId) {
+      // isn't replaced without asking, the latter also not with a tap in
+      // the EFB app, see loadWanted; nor asked about where it is the
+      // route still.
+      if (
+        load.unasked &&
+        (route.id !== this.lastId || this.stillLoaded(route))
+      ) {
         return null;
       }
-      if (load.unasked && (!atStart(route) || this.foreignPlan(fms, route))) {
+      const tapped = this.tapped === saveOf(route).key;
+      if (
+        (load.unasked && !atStart(route)) ||
+        ((load.unasked || tapped) && this.foreignPlan(fms, route))
+      ) {
         // Over another's plan at the start, LOAD still sets up the
-        // cockpit; away from it, it doesn't.
+        // cockpit; away from it, only once the aircraft is there, and not
+        // in flight, see answered.
         if (!atStart(route)) {
           this.setupFor = null;
           this.setup.forget(route);
         }
-        this.askOrDefer(route, "", true);
+        // A failure to ask is none to load.
+        try {
+          this.askOrDefer(route, "", true);
+        } catch (e) {
+          this.notOffered(route, e);
+        }
         return null;
       }
       return { fms, plan };
@@ -316,7 +342,7 @@
         plan: planSignature(fms),
         route: routeSignature(fms),
       };
-      this.loaded = { route, plan };
+      this.loaded = { route, plan, text: "" };
       this.dealt = { key: saveOf(route).key, landing: this.blocks.landings };
       // A landing the block times told since the last poll, see
       // watchBlocks, is taken first, see CockpitSetup.flown: the route
@@ -335,18 +361,26 @@
       // Loaded again once MSFS found the points it didn't, the load then
       // sets up the cockpit, by the navaids among them.
       if (this.setupFor === route.id && !retry) {
+        // With a tap in the EFB app: as one on its Send, see loadWanted.
+        if (this.tapped === saveOf(route).key && !this.setup.routeRan()) {
+          this.setup.anew(route, false, false);
+        }
         this.setUp(route, plan, load.flight);
       }
+      this.tapped = null;
     }
 
     /**
      * Sets up the cockpit for route, loaded at its start into flight as
      * resolve made plan, with the sim's facilities of its points, see
      * CockpitSetup, and says so after what the load said. Not waited
-     * for: it reads back a moment later.
+     * for: it reads back a moment later. why tells why, for its lines.
      * @param {ServerRoute} route
+     * @param {any} plan
+     * @param {number} flight
+     * @param {string} [why]
      */
-    setUp(route, plan, flight) {
+    setUp(route, plan, flight, why) {
       return this.saySetup(
         this.setup.set(
           route,
@@ -356,6 +390,7 @@
           plan.legs.filter((leg) => leg.index > 0).map((leg) => leg.fix),
           () => this.flight === flight && inFlight(),
           this.setupFlew(),
+          why,
         ),
       );
     }
@@ -477,36 +512,40 @@
      * @param {ServerRoute} route
      */
     sayLoaded(route, name, plan, without, unasked) {
+      // What it says without a retry. Without points and altitudes, those
+      // not found are only logged, for one line of the MFD.
+      const notFound = plan.failed > 0 ? notFoundText(plan.failed) : "";
+      let text = name + " loaded";
+      if (without.length > 0) {
+        text += " without " + without.join(", ");
+        if (notFound && without.length === 1) {
+          text += "; " + notFoundText(plan.failed, true);
+        }
+      } else if (notFound) {
+        text += "; " + notFound;
+      }
       // A navaid search the sim didn't answer, e.g. still loading its
       // data as the flight starts: once more with the next poll, where
       // the route loads without asking. Elsewhere the pilot may have
       // changed the plan meanwhile.
       // Retried, the next load says what it lacks, as this one's may
-      // not. Without points and altitudes, those not found are only
-      // logged, for one line of the MFD.
+      // not.
       const retry =
         plan.failed > 0 && unasked && atStart(route) && this.again(route);
-      const notFound = plan.failed > 0 ? notFoundText(plan.failed) : "";
+      // Told without the retry, which doesn't come once the aircraft left
+      // the start, see offer.
+      if (this.loaded) {
+        this.loaded.text = text;
+      }
+      this.tells(route, "loaded", text);
       if (retry) {
         message(name + " loaded; " + notFound + ", retrying", true);
-      } else if (without.length > 0) {
-        if (notFound && without.length > 1) {
-          console.log("[SkyDemonConnect] " + name + ": " + notFound);
-        }
-        message(
-          name +
-            " loaded without " +
-            without.join(", ") +
-            (notFound && without.length === 1
-              ? "; " + notFoundText(plan.failed, true)
-              : ""),
-          true,
-        );
-      } else if (notFound) {
-        message(name + " loaded; " + notFound, true);
-      } else {
-        message(name + " loaded");
+        return true;
       }
-      return retry;
+      if (notFound && without.length > 1) {
+        console.log("[SkyDemonConnect] " + name + ": " + notFound);
+      }
+      message(text, without.length > 0 || !!notFound);
+      return false;
     }
   }

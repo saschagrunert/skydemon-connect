@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/demo"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
@@ -22,7 +21,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
-	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
@@ -69,8 +67,7 @@ const (
 
 // outputs are the opened destinations.
 type outputs struct {
-	// Outputs is what the feed sends to. UDP and Serial are set only when
-	// open, and are closed by shutdown.
+	// Outputs is what the feed sends to. UDP is closed by shutdown.
 	feed.Outputs
 
 	resolver *targets.Resolver
@@ -79,47 +76,31 @@ type outputs struct {
 	targets targets.List
 }
 
-// nmeaText describes the NMEA output, e.g. "COM11 at 115200 baud".
-func nmeaText(c *config) string { return fmt.Sprintf("%s at %d baud", c.com, c.baud) }
-
 // openOutputs opens what c, as validated by parseFlags, sends to.
 func openOutputs(c *config, l *log.Logger) (*outputs, error) {
-	spec := c.spec
+	// Go enables SO_BROADCAST on IPv4 UDP sockets.
+	conn, err := net.ListenUDP("udp4", nil)
+	if err != nil {
+		return nil, fmt.Errorf("udp: %w", err)
+	}
+
+	resolver := c.spec.Resolver(l)
 	outs := &outputs{
-		UDP:        nil,
+		UDP:        conn,
 		Name:       c.name,
 		NoAttitude: c.noAttitude,
 		NoGDL90:    c.noGDL90,
-		Serial:     nil,
-		SerialName: c.com,
-		resolver:   spec.Resolver(l),
-		targets:    nil,
+		resolver:   resolver,
+		targets:    resolver.Known(),
 	}
 
-	if !spec.Empty() {
-		// Go enables SO_BROADCAST on IPv4 UDP sockets.
-		conn, err := net.ListenUDP("udp4", nil)
-		if err != nil {
-			return nil, fmt.Errorf("udp: %w", err)
-		}
-
-		outs.UDP, outs.targets = conn, outs.resolver.Known()
-
-		// Only host names: none is known before they are looked up.
-		to := "sending to " + outs.targets.String()
-		if len(outs.targets) == 0 {
-			to = "no target yet (resolving names)"
-		}
-
-		l.Printf("udp: %s, %s", spec.Describe(), to)
+	// Only host names: none is known before they are looked up.
+	to := "sending to " + outs.targets.String()
+	if len(outs.targets) == 0 {
+		to = "no target yet (resolving names)"
 	}
 
-	if c.com != "" {
-		// A missing port is opened once it is there.
-		outs.Serial = serial.Open(c.com, c.baud)
-
-		l.Printf("nmea: RMC/GGA/GSA to %s", nmeaText(c))
-	}
+	l.Printf("udp: %s, %s", c.spec.Describe(), to)
 
 	return outs, nil
 }
@@ -130,9 +111,9 @@ type running struct {
 	// quit is closed when the app should exit: once parent is done, or,
 	// with quitOnSessionEnd, once a SimConnect session ended.
 	quit <-chan struct{}
-	// stop ends the background work and closes the outputs. The COM port
-	// closes at once. The UDP socket closes once the work ended, or after
-	// shutdownWait, so that the SimConnect session closes cleanly.
+	// stop ends the background work and closes the UDP socket once the
+	// work ended, or after shutdownWait, so that the SimConnect session
+	// closes cleanly.
 	// endSession does the same as Windows ends the session, see ending,
 	// and also cuts short a stop already waiting.
 	stop, endSession func()
@@ -163,6 +144,9 @@ type runningStatus struct {
 	// pluginInstalled reports once that the plugin was installed while
 	// MSFS ran, for the tray to say to restart MSFS.
 	pluginInstalled func() bool
+	// msfsRestart reports whether MSFS has yet to restart for the plugin,
+	// see problemRestart.
+	msfsRestart func() bool
 }
 
 // runningForms are the forms the tray fills in with the newest route.
@@ -170,9 +154,11 @@ type runningForms struct {
 	// vatsim opens VATSIM's flight plan form for the newest route, for the
 	// tray, which gets what to tell instead. simbrief opens SimBrief's
 	// dispatch page of the route of the newest file the tray names, 0 for
-	// the route handed out. Both are nil with -no-route. formRoutes are
-	// the routes the tray names, see serverLink.formRoutes.
+	// the route handed out. useRoute hands that route out to the avionics.
+	// All are nil with -no-route. formRoutes are the routes the tray
+	// names, see serverLink.formRoutes.
 	vatsim, simbrief func(route int, revision string, report func(text string, isErr bool))
+	useRoute         func(route int, revision string, report func(text string, isErr bool))
 	formRoutes       func() ([]tray.FormRoute, string)
 	// msfsPlan saves the newest route as a flight plan for MSFS's World
 	// Map, for the tray. The tray gets what to tell, and the folder once
@@ -190,8 +176,6 @@ type runningSimBrief struct {
 		report func(text string, isErr bool),
 		ask func(text string, answer func(replace, answered bool)),
 	)
-	// check is Check SimBrief now, see simbriefimport.Watch.CheckNow.
-	check func()
 }
 
 // msfsEnd tells how MSFS ended: closed reports whether the app stops
@@ -295,6 +279,10 @@ func linksOf(
 	links.server.simFlight = f.SimFlight
 	links.server.weather = f
 
+	if c.msfsRestart {
+		links.problems.set(problemRestart)
+	}
+
 	return links, func() {
 		ended.Store(true)
 		requestQuit()
@@ -397,18 +385,17 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 		src.routes != nil && !c.noRoute)
 
 	latest := simbrief.New(userAgent(), simbriefApp()).Latest
-	imports, watch := simbriefOf(c, &links, settings, latest, l)
+	imports := simbriefOf(c, &links, latest, l)
 
 	sinks := startRoutes(ctx, &routes, c, src, &links, l)
 	sinks.trafficOn = trafficSwitch(c, src.settingsDir)
 
 	wg.Go(func() { f.Run(ctx) })
 	wg.Go(func() { runInput(ctx, f, c, src, sinks, quitWithMSFS, l) })
-	wg.Go(func() { watch.Run(ctx) })
 
 	udp := newUDPTargets(ctx, &wg, f, l)
 	udp.use(c.spec, outs.resolver, outs.targets)
-	liveOutputs(settings, outs, udp, sinks.trafficOn, f)
+	liveOutputs(settings, udp, sinks.trafficOn, f)
 
 	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
 		links.server.close, closeImports(imports, links.server))
@@ -416,17 +403,19 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	return &running{
 		feed: f, quit: quit.Done(), stop: stop, endSession: endSession,
 		status: runningStatus{
-			destinations:    destinationsOf(outs, f, c),
+			destinations:    destinationsOf(f),
 			routeStatus:     routeStatus(links.server, links.gtn, links.problems),
 			pluginInstalled: func() bool { return links.installed.Swap(false) },
+			msfsRestart:     func() bool { return links.problems.lasts(problemRestart) },
 		},
 		forms: runningForms{
 			vatsim:     links.server.forTray(vatsimTray(), c.noRoute),
 			simbrief:   links.server.forTray(simbriefTray(), c.noRoute),
+			useRoute:   links.server.forTray(avionicsTray(), c.noRoute),
 			formRoutes: links.server.formRoutes,
 			msfsPlan:   links.server.planForTray(msfsPlansDir, c.noRoute),
 		},
-		simbriefImport: runningSimBrief{importPlan: imports.ForTray, check: watch.CheckNow},
+		simbriefImport: runningSimBrief{importPlan: imports.ForTray},
 		notices:        noticesOf(&links),
 		settings:       settings,
 		msfsEnd:        msfsEnd{closed: links.msfsClosed, gone: links.msfsGone.Load},
@@ -436,23 +425,18 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 // simbriefOf is the import of SimBrief plans, for the tray and, through
 // links' route server, the EFB app, which fetches the plans with latest,
 // handing each to the server link for Plan in SimBrief's units and
-// airframe, see serverLink.fetched, and its watch, Check SimBrief now,
-// which settings tell of a new SimBrief user.
+// airframe, see serverLink.fetched.
 func simbriefOf(
 	c *config,
 	links *routeLinks,
-	settings *liveSettings,
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
 	l *log.Logger,
-) (*simbriefimport.Import, *simbriefimport.Watch) {
+) *simbriefimport.Import {
 	imports := newSimBriefImport(c, links.flight, links.notices,
 		latestHandedTo(latest, links.server.fetched), l)
-	watch := simbriefimport.NewWatch(imports, links.msfs, l)
 	links.server.importer, links.server.answer = imports.ForEFB, imports.AnswerEFB
-	links.server.simbrief = watch
-	settings.simbriefChanged = watch.UserChanged
 
-	return imports, watch
+	return imports
 }
 
 // closeImports is what ends imports, then writes the airframes they
@@ -466,11 +450,11 @@ func closeImports(imports *simbriefimport.Import, link *serverLink) func() {
 }
 
 // newSimBriefImport imports into c's routes folder, with the user's file
-// in appDir, the sim's aircraft where flight, nil for none, says, tells
-// notices, nil for none, of a plan Check SimBrief now imported, and
-// fetches the plans with latest. Its Config is whole, as
-// TestSimBriefImportWired checks: an error is a bug, which panics at the
-// start rather than failing once used.
+// in appDir, the sim's aircraft where flight, nil for none, says, replies
+// to the tray through notices, nil for none, and fetches the plans with
+// latest. Its Config is whole, as TestSimBriefImportWired checks: an
+// error is a bug, which panics at the start rather than failing once
+// used.
 func newSimBriefImport(
 	c *config,
 	flight func() (position.Flight, bool),
@@ -478,21 +462,16 @@ func newSimBriefImport(
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
 	l *log.Logger,
 ) *simbriefimport.Import {
-	var told simbriefimport.Notices
-	if notices != nil {
-		told = simbriefNotices{notices}
-	}
-
 	imports, err := simbriefimport.New(simbriefimport.Config{
-		Log:     l,
-		AppDir:  appDir(),
-		Routes:  func() (string, error) { return routesFolder(c, nil) },
-		Latest:  latest,
-		Docs:    documentsDir,
-		Home:    os.UserHomeDir,
-		Served:  !c.noRoute,
-		Flight:  flight,
-		Notices: told,
+		Log:    l,
+		AppDir: appDir(),
+		Routes: func() (string, error) { return routesFolder(c, nil) },
+		Latest: latest,
+		Docs:   documentsDir,
+		Home:   os.UserHomeDir,
+		Served: !c.noRoute,
+		Flight: flight,
+		Reply:  notices.Reply,
 	})
 	if err != nil {
 		panic(err)
@@ -516,20 +495,6 @@ func latestHandedTo(
 		return plan, err
 	}
 }
-
-// simbriefNotices tells the hub what the SimBrief import tells.
-type simbriefNotices struct{ hub *notice.Hub }
-
-// Add is simbriefimport.Notices.Add.
-func (n simbriefNotices) Add(s *simbriefimport.Notice) {
-	n.hub.Add(&notice.Notice{
-		Key: s.Key, Title: s.Title, Text: s.Text, Warning: s.Warning, Stale: s.Stale,
-		Reply: s.Reply,
-	})
-}
-
-// Reply is simbriefimport.Notices.Reply.
-func (n simbriefNotices) Reply(b *balloon.Balloon) { n.hub.Reply(b) }
 
 // keyChangedOf is what tells the routes, served as served says, that the
 // Settings changed the openAIP key, counting changes, and reports whether
@@ -578,23 +543,18 @@ type outputSwitches interface {
 	SetGDL90(on bool)
 }
 
-// liveOutputs lets settings change where positions go and GDL90 of f,
-// while UDP is on, and the traffic, with trafficOn, and open their file.
+// liveOutputs lets settings change where positions go, GDL90 of f, and
+// the traffic, with trafficOn, and open their file.
 func liveOutputs(
 	settings *liveSettings,
-	outs *outputs,
 	udp *udpTargets,
 	trafficOn *atomic.Bool,
 	f outputSwitches,
 ) {
 	settings.open = openFile
-
-	if outs.UDP != nil {
-		settings.useUDP = udp.change
-		// The feed logs where GDL90 goes, as it does when the targets
-		// change.
-		settings.useGDL90 = f.SetGDL90
-	}
+	settings.useUDP = udp.change
+	// The feed logs where GDL90 goes, as it does when the targets change.
+	settings.useGDL90 = f.SetGDL90
 
 	if trafficOn != nil {
 		settings.useTraffic = func(on bool) {
@@ -608,26 +568,16 @@ func liveOutputs(
 }
 
 // destinationsOf lists where the feed's positions go, for the tray's menu.
-func destinationsOf(outs *outputs, f *feed.Feed, c *config) func() []string {
+func destinationsOf(f *feed.Feed) func() []string {
 	return func() []string {
-		var lines []string
+		const udp = "UDP: "
 
-		if outs.UDP != nil {
-			const udp = "UDP: "
-
-			t := udpText(f.Targets(), f.FailingTargets(), tray.MaxMenuLine-len(udp))
-			if t == "" {
-				t = "no target yet"
-			}
-
-			lines = append(lines, udp+t)
+		t := udpText(f.Targets(), f.FailingTargets(), tray.MaxMenuLine-len(udp))
+		if t == "" {
+			t = "no target yet"
 		}
 
-		if c.com != "" {
-			lines = append(lines, "NMEA: "+nmeaText(c))
-		}
-
-		return lines
+		return []string{udp + t}
 	}
 }
 
@@ -873,14 +823,13 @@ func runInput(
 }
 
 // trafficOf is what gets the sim's traffic, nil for nothing, so that it
-// isn't asked for: -test-traffic replaces it, which only goes over UDP,
-// and -no-traffic turns it off. With sending, the settings turn it on and
-// off while it runs: it is set up then, asked for only while on, see
-// trafficWanted, and an answer that comes after it was turned off is
-// dropped. It goes to f, the feed.
+// isn't asked for: -test-traffic replaces it, and -no-traffic turns it
+// off. With sending, the settings turn it on and off while it runs: it is
+// set up then, asked for only while on, see trafficWanted, and an answer
+// that comes after it was turned off is dropped. It goes to f, the feed.
 func trafficOf(c *config, sending *atomic.Bool, f trafficSink) func([]position.Traffic) {
 	switch {
-	case c.testTraffic || c.spec.Empty():
+	case c.testTraffic:
 		return nil
 	case sending != nil:
 		return func(t []position.Traffic) {

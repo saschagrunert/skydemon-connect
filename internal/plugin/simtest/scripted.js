@@ -97,6 +97,9 @@ class Scripted {
     // app's answers hand on while it asks: when, the route it failed to
     // load for good, and what its cockpit set-up did or does.
     this.plugin = { at: -Infinity, failed: "", done: "", state: "" };
+    // What the pilot tapped for the route plugin on the EFB app's page,
+    // until it takes it: see tapped.
+    this.wants = {};
     // What each client was last answered: the ID of the route, "" for
     // none, by "EFB" or the avionics' name, see monitor.js, and how
     // often each asked for the route, see World.asked.
@@ -124,6 +127,7 @@ class Scripted {
   start() {
     this.up = true;
     this.plugin = { at: -Infinity, failed: "", done: "", state: "" };
+    this.wants = {};
   }
 
   /**
@@ -145,10 +149,10 @@ class Scripted {
 
   /**
    * Answers the request of who, "EFB" or the avionics' name, from a page
-   * at origin, for target, a path with its query: { status, headers,
-   * body }, null while it doesn't run.
+   * at origin, for target, a path with its query, with headers of its
+   * own: { status, headers, body }, null while it doesn't run.
    */
-  answer(who, method, target, origin) {
+  answer(who, method, target, origin, own = {}) {
     if (!this.up) {
       return null;
     }
@@ -156,6 +160,9 @@ class Scripted {
     const query = url.searchParams;
     if (url.pathname === "/fis") {
       return json(200, allowing(origin, EXPOSED), { reason: NO_FIS });
+    }
+    if (url.pathname === "/ask-plugin") {
+      return this.tapped(method, query, allowing(origin, EXPOSED), own);
     }
     if (url.pathname !== "/route" || method !== "GET") {
       return { status: 404, headers: {}, body: "" };
@@ -173,17 +180,31 @@ class Scripted {
         failed: query.get("failed") || "",
         done: query.get("setup") || "",
         state: query.get("setupState") || "",
+        routeOf: query.get("routeOf") || "",
+        routeState: query.get("routeState") || "",
+        routeText: query.get("routeText") || "",
+        routeChosen: query.get("routeChosen") === "1",
       };
-    } else if (
-      this.clock.now - this.plugin.at < PLUGIN_FRESH_MS &&
-      !(route && route.id === this.plugin.failed)
-    ) {
-      headers["Skydemonconnect-G1000"] = "1";
-      if (this.plugin.done) {
-        more.cockpitSetupDone = this.plugin.done;
+      for (const what of ["load", "setup"]) {
+        if (this.wants[what] && !more.wanted) {
+          more.wanted = this.wants[what];
+          delete this.wants[what];
+        }
       }
-      if (this.plugin.state) {
-        more.cockpitSetupState = this.plugin.state;
+    } else if (this.clock.now - this.plugin.at < PLUGIN_FRESH_MS) {
+      if (route && route.id === this.plugin.routeOf) {
+        more.routeState = this.plugin.routeState;
+        more.routeText = this.plugin.routeText;
+        more.routeChosen = this.plugin.routeChosen;
+      }
+      if (!(route && route.id === this.plugin.failed)) {
+        headers["Skydemonconnect-G1000"] = "1";
+        if (this.plugin.done) {
+          more.cockpitSetupDone = this.plugin.done;
+        }
+        if (this.plugin.state) {
+          more.cockpitSetupState = this.plugin.state;
+        }
       }
     }
     this.answered.set(who, route && !this.unreadable ? route.id : "");
@@ -194,6 +215,38 @@ class Scripted {
     return route
       ? json(200, headers, Object.assign({}, route, more))
       : json(404, headers, Object.assign({ reason: "" }, more));
+  }
+
+  /**
+   * Answers a tap on the EFB app's page for the route plugin, as
+   * routeserver's askPlugin does, headers being those that let the page
+   * read it: 204, once noted for the plugin's next request, a load before
+   * a set-up, or 409 without a plugin or for another route.
+   */
+  tapped(method, query, headers, own) {
+    if (method === "OPTIONS") {
+      return {
+        status: 204,
+        headers: Object.assign({}, headers, {
+          "Access-Control-Allow-Methods": "POST",
+          "Access-Control-Allow-Headers": "Skydemonconnect-File",
+        }),
+        body: "",
+      };
+    }
+    if (method !== "POST" || own["Skydemonconnect-File"] !== "1") {
+      return { status: 403, headers, body: "" };
+    }
+    const what = query.get("do");
+    const id = query.get("id") || "";
+    if (
+      this.clock.now - this.plugin.at >= PLUGIN_FRESH_MS ||
+      (what === "load" && !(this.route && this.route.id === id))
+    ) {
+      return { status: 409, headers, body: "not asked" };
+    }
+    this.wants[what] = what === "load" ? { do: what, route: id } : { do: what };
+    return { status: 204, headers, body: "" };
   }
 
   /** The lines logged since they were last taken: the stand-in logs none. */

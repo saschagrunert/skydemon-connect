@@ -27,22 +27,26 @@ DA40 or the Carenado C182T.
    such as Navigraph's after the flight started, the MFD asks first.
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** replaces the flight plan, **KEEP** leaves it. In
-   flight the G1000 then flies to the nearest leg.
+   flight the G1000 then flies to the nearest leg. Get to the route's
+   start before you have flown, and it loads by itself; after **KEEP**
+   the MFD asks again, and after **LOAD** it only sets up the cockpit.
+4. To load the newest route at any time, tap **Load in the G1000** on
+   the [EFB app's page](efb.md#the-status-line), e.g. one
+   [saved before the flight](routes.md#saved-before-the-flight) away
+   from its start, or after **KEEP**. Over another tool's flight plan
+   the MFD still asks.
 
 What it can't do:
 
-- Load a route [saved before the flight](routes.md#saved-before-the-flight)
-  away from its start: save it again in SkyDemon, even unchanged.
-- Ask again in this flight about a route you answered, or whose question
-  you closed, until you save it with other points, altitudes or flight
-  rules, not only other fuel or payload.
+- Ask by itself about a route saved before the flight, away from its
+  start, or again there about one you answered or whose question you
+  closed: tap **Load in the G1000**.
 - Fly the climbs: VNAV flies only the descent, see
   [Altitudes](routes.md#altitudes).
 
 Should a load fail, the MFD says so and tries once more. Failing again,
-it says to save the route again in SkyDemon; until then **Send to
-avionics** in the [EFB app](#other-avionics) sends it. What each text
-of the MFD means, and what to do, is in
+it says to tap **Send to avionics** in the [EFB app](#other-avionics),
+which sends it. What each text of the MFD means, and what to do, is in
 [the message list](troubleshooting.md#on-the-mfd).
 
 ## The G3000
@@ -157,6 +161,7 @@ What it can't do:
   [Read back and set again](cockpit-setup.md#read-back-and-set-again).
 
 In an aircraft whose G1000, G3000 or G3X Touch loads the routes, the app
-sends nothing and says which does. In Black Square's Bonanza the cockpit
+sends nothing and says what became of the newest: loaded, asked about,
+or not loaded, why and what to do. In Black Square's Bonanza the cockpit
 set-up turns the KAS 297B's knob for the autopilot's altitude, see
 [The avionics](rules.md#the-avionics).

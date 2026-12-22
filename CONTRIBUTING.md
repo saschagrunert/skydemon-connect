@@ -10,9 +10,8 @@ Open an issue with the
 It asks for what helps most:
 
 - the SkyDemonConnect version, shown at the top of the tray menu;
-- `SkyDemonConnect.log`, from **Open log** in the tray menu, right after
-  the problem, and after a restart or a crash the files
-  [Log](docs/reference.md#log) names;
+- the `SkyDemonConnect*.log` files, right after the problem, from the
+  folders [Log](docs/reference.md#log) names;
 - the MSFS version, and whether it is from the Microsoft Store or Steam;
 - the aircraft, and its avionics if the problem is with a route;
 - the SkyDemon device: the PC, or a tablet or phone, and its system;

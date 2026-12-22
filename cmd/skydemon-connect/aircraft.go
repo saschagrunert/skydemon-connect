@@ -16,6 +16,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
@@ -35,6 +36,8 @@ type aircraftMaker struct {
 	// latest fetches the user's latest airframe: simbrief.Client's, or a
 	// test's.
 	latest func(context.Context, simbrief.User) (*simbrief.Airframe, error)
+	// asked limits latest to simbriefPerHour.
+	asked pace.Limiter
 	// docs is the Documents folder, which the profiles go below, see
 	// aircraftFolder: documentsDir, or a test's.
 	docs func() (string, error)
@@ -45,6 +48,15 @@ type aircraftMaker struct {
 
 // errNotSaved: the profile couldn't be saved, as the error after it says.
 var errNotSaved = errors.New("couldn't save the aircraft")
+
+// simbriefPerHour is how often SimBrief is asked for the equipment in an
+// hour at most, as for the EFB app's imports: any MSFS package can have
+// aircraft made, more often, and SimBrief bans apps that poll it.
+const simbriefPerHour = 6
+
+// errAskedOften: SimBrief was asked simbriefPerHour times in the last
+// hour.
+var errAskedOften = errors.New("SimBrief was asked often in the last hour")
 
 // newAircraftMaker makes profiles for SkyDemon's routes in routes, whose
 // Aircraft folder is beside it, and tells saved of each.
@@ -180,7 +192,8 @@ func userFileError(err error) string {
 
 // equipment is SimBrief's equipment of the sim's aircraft s, of the
 // airframe of the pilot's latest SimBrief plan, and "", or nil and why
-// not: no SimBrief user set up, SimBrief's answer, or another aircraft.
+// not: no SimBrief user set up, asked simbriefPerHour times in the last
+// hour, SimBrief's answer, or another aircraft.
 // SimBrief is asked only with a user set up, and the log never names it.
 func (m *aircraftMaker) equipment(
 	ctx context.Context,
@@ -195,6 +208,13 @@ func (m *aircraftMaker) equipment(
 		m.log.Printf("aircraft: SimBrief user: %v", err)
 
 		return nil, "couldn't read your SimBrief user: " + userFileError(err)
+	}
+
+	_, err = m.asked.Start(0, simbriefPerHour, errAskedOften)
+	if err != nil {
+		return nil, fmt.Sprintf("it is asked no more than %d times an hour for aircraft, so "+
+			"create this one again after %s for its equipment", simbriefPerHour,
+			m.asked.Again().Format("15:04Z"))
 	}
 
 	m.log.Printf("aircraft: fetching the aircraft of the latest SimBrief plan of %v", u)

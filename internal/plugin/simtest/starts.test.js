@@ -7,7 +7,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { session } = require("./world.js");
-const { EDBB, EDCC, route } = require("./places.js");
+const { along } = require("./sim.js");
+const { EDAA, EDBB, EDCC, route } = require("./places.js");
 
 /**
  * Asserts that EDAA alone was set up in world's cockpit, its ground
@@ -55,7 +56,8 @@ function startsElsewhere(avionics) {
       g1000.mfd.told("No route for this flight: EDBB-EDCC starts 14 NM away");
     }
     efb.status.told(
-      "No route for this flight: your newest, EDBB-EDCC, starts 14 NM away",
+      "No route for this flight: your newest, EDBB-EDCC, starts 14 NM away" +
+        (g1000 ? ". To use it, tap Load in the " + avionics : ""),
     );
     airportAlone(world);
   });
@@ -72,3 +74,205 @@ test("with a G1000, ready to taxi where the newest route doesn't start: no route
 
 test("without a route plugin, ready to taxi where the newest route doesn't start: no route for the flight, and the airport sets up alone", () =>
   startsElsewhere(null));
+
+/**
+ * The pilot taps Load in the G1000, or without a route plugin Send to
+ * avionics, for the route that starts elsewhere before the airport's
+ * set-up has run: it goes to the avionics, and the airport sets up all
+ * the same.
+ */
+async function tapsBefore(world, tap) {
+  const { pilot, avionics: g1000, efb, cockpit } = world;
+  pilot.set({ "KOHLSMAN SETTING MB:1": 990 });
+  await tap(() => (g1000 ? pilot.tapLoad() : pilot.tapSend()));
+  await pilot.stand(120);
+  assert.equal(cockpit.read("KOHLSMAN SETTING MB:1"), 1013);
+  assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
+  assert.match(
+    efb.setup.last,
+    /^(The G1000: )?Cockpit set \d\d:\d\dZ: QNH 1013, COM /,
+  );
+  if (g1000) {
+    assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+    assert.equal(efb.status.last, "The G1000: EDBB-EDCC loaded");
+  } else {
+    assert.equal(efb.sent[efb.sent.length - 1], "EDBB VRP01 EDCC");
+  }
+}
+
+for (const avionics of ["G1000", null]) {
+  const whose = avionics ? "with a G1000" : "without a route plugin";
+
+  test(
+    whose +
+      ", a route from elsewhere tapped cold and dark: the airport sets up once it has power",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon } = world;
+        skyDemon.save(route(EDBB, EDCC), { ago: 86400 });
+        await pilot.stand(30);
+        await tapsBefore(world, async (load) => {
+          load();
+          await pilot.stand(10);
+          pilot.powerOn();
+        });
+      }),
+  );
+
+  test(
+    whose +
+      ", a route from elsewhere tapped as the avionics boot: the airport sets up",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon } = world;
+        skyDemon.save(route(EDBB, EDCC), { ago: 86400 });
+        await pilot.stand(30);
+        await tapsBefore(world, async (load) => {
+          pilot.powerOn();
+          await pilot.stand(2);
+          load();
+        });
+      }),
+  );
+}
+
+// When the EFB and the avionics load their scripts, see World, so that of
+// their polls, 3 seconds apart, either comes first after what the pilot
+// does, sooner or later.
+const PHASES = [
+  { efbAfter: 0.1, pluginAfter: 1.1 },
+  { efbAfter: 0.8, pluginAfter: 0.2 },
+  { efbAfter: 1.5, pluginAfter: 1.7 },
+];
+
+/**
+ * A landing at EDAA from a circuit there, the route from elsewhere saved
+ * before the flight, or, inFlight, in it. How many seconds after the
+ * engine stopped the pilot has it loaded or sent, with choose(pilot): at,
+ * less than 0 for before it stops.
+ */
+async function chosenAsStopped(world, inFlight, at, choose) {
+  const { pilot, skyDemon } = world;
+  skyDemon.save(inFlight ? route(EDAA, EDAA) : route(EDBB, EDCC), {
+    ago: 86400,
+  });
+  await pilot.prepare();
+  await pilot.depart(EDBB);
+  await pilot.flyTo(along(EDAA, 90, 6));
+  if (inFlight) {
+    skyDemon.save(route(EDBB, EDCC));
+    await pilot.flyTo(along(EDAA, 90, 8));
+  }
+  await pilot.arrive(EDAA);
+  await tapsBefore(world, async () => {
+    if (at < 0) {
+      choose(pilot);
+      await pilot.stand(-at);
+      pilot.stopEngine();
+      return;
+    }
+    pilot.stopEngine();
+    if (at > 0) {
+      await pilot.stand(at);
+    }
+    choose(pilot);
+  });
+}
+
+// Both apps decide the turnaround with polls of their own, and hear of
+// the tap or the LOAD with one before or after it: over the seconds
+// around the engine's stop, whichever of them comes first.
+for (const [what, avionics, inFlight, choose] of [
+  ["Load in the G1000 tapped for", "G1000", false, (pilot) => pilot.tapLoad()],
+  ["LOAD answered for", "G1000", true, (pilot) => pilot.answer("LOAD")],
+  ["Send to avionics tapped for", null, true, (pilot) => pilot.tapSend()],
+]) {
+  test(
+    what +
+      " a route from elsewhere as the engine stops after a landing: it counts, and the airport sets up",
+    async () => {
+      for (const at of [-20, -1, 0, 1, 2, 3, 4, 5]) {
+        for (const phase of PHASES) {
+          await session(Object.assign({ avionics }, phase), (world) =>
+            chosenAsStopped(world, inFlight, at, choose),
+          ).catch((e) => {
+            e.message = JSON.stringify({ at, ...phase }) + ": " + e.message;
+            throw e;
+          });
+        }
+      }
+    },
+  );
+}
+
+// A tap of the other kind while SkyDemonConnect still takes the first.
+test("with a G1000, Load and Set up the cockpit now tapped in the same moment, in either order: both are done", async () => {
+  for (const taps of [
+    ["tapSetUp", "tapLoad"],
+    ["tapLoad", "tapSetUp"],
+  ]) {
+    await session({ avionics: "G1000" }, async (world) => {
+      const { pilot, skyDemon, avionics: g1000, efb } = world;
+      skyDemon.save(route(EDBB, EDCC), { ago: 86400 });
+      await pilot.prepare();
+      const setUps = () =>
+        g1000.log.texts.filter((l) =>
+          /^cockpit set-up for EDAA, .*: set up with a tap at/.test(l.text),
+        ).length;
+      for (const tap of taps) {
+        pilot[tap]();
+      }
+      await pilot.stand(30);
+      assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+      assert.equal(efb.status.last, "The G1000: EDBB-EDCC loaded");
+      assert.equal(setUps(), 1);
+    });
+  }
+});
+
+/**
+ * The airport's set-up waits for the avionics' power as an older route
+ * from elsewhere becomes the newest, before(world) and then newest(world)
+ * having made it so: the airport sets up once they have it.
+ */
+async function olderComes(avionics, before, newest) {
+  await session({ avionics }, async (world) => {
+    const { pilot, efb, cockpit } = world;
+    pilot.set({ "KOHLSMAN SETTING MB:1": 990 });
+    before(world);
+    await pilot.stand(30);
+    newest(world);
+    await pilot.stand(30);
+    pilot.powerOn();
+    await pilot.stand(90);
+    assert.equal(cockpit.read("KOHLSMAN SETTING MB:1"), 1013);
+    assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
+    assert.match(
+      efb.setup.last,
+      /^(The G1000: )?Cockpit set \d\d:\d\dZ: QNH 1013, COM /,
+    );
+  });
+}
+
+for (const avionics of ["G1000", null]) {
+  const whose = avionics ? "with a G1000" : "without a route plugin";
+  const older = ({ skyDemon }) =>
+    skyDemon.save(route(EDBB, EDCC), { ago: 86400 });
+
+  test(
+    whose +
+      ", a file from before the flight comes cold and dark, its route from elsewhere: the airport sets up once it has power",
+    () => olderComes(avionics, () => {}, older),
+  );
+
+  test(
+    whose +
+      ", the newest plan deleted cold and dark, the one left from elsewhere: the airport sets up once it has power",
+    () =>
+      olderComes(
+        avionics,
+        ({ skyDemon }) => skyDemon.save(route(EDCC, EDBB), { ago: 3600 }),
+        older,
+      ),
+  );
+}

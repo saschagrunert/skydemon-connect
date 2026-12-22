@@ -30,7 +30,7 @@ With the [G1000](avionics.md#the-g1000) (the
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** it, or **KEEP** the flight plan. One
    [saved before the flight](#saved-before-the-flight) isn't offered
-   there: save it again.
+   there: tap **Load in the G1000** in the EFB app.
 
 Another folder is set with **Routes folder** in the tray's
 **Settings…**. If nothing arrives, or the MFD says why not, see
@@ -61,8 +61,8 @@ A route saved before the flight, likely one for another day, is loaded
 or sent by itself only at its start, before you have flown. Elsewhere the
 MFD and the EFB app say how far away it starts, see
 [A flight without a route](efb.md#a-flight-without-a-route). To fly it,
-save it again in SkyDemon, even unchanged: it is then offered as one
-saved during the flight. Or land at its start and shut down: after that
+tap **Send to avionics** in the EFB app, or **Load in the G1000** there.
+Or land at its start and shut down: after that
 [turnaround](cockpit-setup.md#a-turnaround) it is loaded or sent.
 
 ## Routes with several landings
@@ -74,7 +74,7 @@ own altitude, rules, cruise profile, fuel and payload. SkyDemonConnect
 hands out one of them at a time, the one you fly: to the avionics, the
 EFB app, the GTN, VATSIM's form, SimBrief's page and **Save route for
 MSFS** alike. VATSIM's form and SimBrief's page can be of another route
-of the file too, picked in the tray menu or the EFB app, see
+of the file alone, see
 [Planning in SimBrief](simbrief.md#planning-in-simbrief). In short:
 
 1. At first it hands out the first route.
@@ -84,11 +84,14 @@ of the file too, picked in the tray menu or the EFB app, see
    [route's start](#at-the-routes-start). On blocks with the engine
    stopped, the cockpit is set up for it, as at the flight's start, see
    [a turnaround](cockpit-setup.md#a-turnaround).
-3. To start over, save the file again in SkyDemon on the ground away
-   from the route handed out, or start a new flight in MSFS at the first
-   route's start, unless the route handed out starts there too, e.g. at
-   A after circuits at A: it stays until flown, so save the file again
-   away from A then.
+3. To fly another one, e.g. to start over, pick it: in the tray menu
+   under **Route for the avionics**, or in the EFB app's card **Plan**
+   by a tap on the route, then on **Use this route**. It is as if you
+   saved it in SkyDemon just then: at its start it loads by itself,
+   elsewhere and in flight the avionics ask, also after **KEEP**, or you
+   tap **Send to avionics** or **Load in the G1000**. It stays until you
+   have flown it, saved the file again or another; then it goes on by
+   itself.
 
 What the GTN needs at a stop is in
 [the TDS GTNXi](avionics.md#the-tds-gtnxi).
@@ -100,9 +103,9 @@ saved in SkyDemon, see
 
 The tray menu says which it hands out, e.g.
 `Route: EDDP-EDAC (route 2 of 3)`, the EFB app below the route's name,
-e.g. `Route 2 of 3`, and the log
-(`route: route 2 of 3 of Plan.flightplan, as the aircraft is on the
-ground at its start`).
+e.g. `Route 2 of 3`, both with `picked by you` after it while one you
+picked is, and the log (`route: route 2 of 3 of Plan.flightplan, as the
+aircraft is on the ground at its start`, or `picked in the tray`).
 
 The exact rules: [Routes with several landings](rules.md#routes-with-several-landings).
 

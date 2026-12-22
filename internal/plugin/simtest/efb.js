@@ -38,13 +38,15 @@ function sentIdents(route) {
  * and flight are what the page says, in turn: its status line, the
  * cockpit set-up's summary, what a set-up does meanwhile, and the name
  * of a flight without a route. setupLines() are the set-up's lines now,
- * times() the block times now, canSend() whether the page has Send to
- * avionics, and tapSend() a tap on it. notifications are those the EFB
- * showed, withdrawn those of them the app took back since, e.g. one that
- * offered a route, each by its text, and sent what the avionics got of
- * each route handed to them, see sentIdents, inAir counting those handed
- * over off the ground. app is the app installed, for adapter.js alone,
- * which reads the page of it.
+ * times() the block times now, passed() when the aircraft passed each
+ * point of the route its pilot log follows, canSend() whether the page
+ * has Send to avionics, and tapSend(), tapLoad() and tapSetUp() a tap on
+ * it, on Load in the G1000 and on Set up the cockpit now. notifications are
+ * those the EFB showed, withdrawn those of them the app took back
+ * since, e.g. one that offered a route, each by its text, and sent what
+ * the avionics got of each route handed to them, see sentIdents, inAir
+ * counting those handed over off the ground. app is the app installed,
+ * for adapter.js alone, which reads the page of it.
  */
 function efb(world) {
   const who = "EFB";
@@ -135,12 +137,27 @@ function efb(world) {
     flight: shown("flight", page.flight),
     setupLines: () => page.setupLines.get().slice(),
     times: () => Object.assign({}, page.times.get()),
+    passed: () => Array.from(page.live.get().passed),
     canSend: () => !!page.canSend.get(),
     tapSend: () => {
       if (!page.canSend.get()) {
         throw new Error("the EFB app's page has no Send to avionics to tap");
       }
       page.tapSend();
+    },
+    tapLoad: () => {
+      if (!page.canLoad.get()) {
+        throw new Error("the EFB app's page has no Load in the G1000 to tap");
+      }
+      page.tapSend();
+    },
+    tapSetUp: () => {
+      if (!page.canSetUp.get()) {
+        throw new Error(
+          "the EFB app's page has no Set up the cockpit now to tap",
+        );
+      }
+      page.tapSetUp();
     },
     notifications,
     withdrawn,

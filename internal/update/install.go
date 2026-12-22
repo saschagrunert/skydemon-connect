@@ -98,14 +98,17 @@ func (in *Installer) Install(s *Staged, restart bool, h *HandOff) {
 }
 
 // StartAgain starts this copy's exe again, as it was started, with the
-// log closed, which the copy started opens.
-func (in *Installer) StartAgain(h *HandOff) {
+// log closed, which the copy started opens, and reports whether it could,
+// which the log says if not.
+func (in *Installer) StartAgain(h *HandOff) bool {
 	h.Close()
 
 	_, err := in.Start(in.Exe, in.Args)
 	if err != nil {
 		h.Again().Printf("update: start again: %v", err)
 	}
+
+	return err == nil
 }
 
 // swapIn is Install of s, with j its journal, once it is known.

@@ -105,3 +105,44 @@ test("without a route plugin, the route saved in flight is offered, then sent by
     efb.setup.told(/^Cockpit set \d\d:\d\dZ: ALT 3000, HDG\/CRS 303/);
     assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB", "EDBB VRP01 EDCC"]);
   }));
+
+test("with a G1000, LOAD answered after the turnaround has the route count, though it starts elsewhere", () =>
+  session({ avionics: "G1000" }, async (world) => {
+    const { pilot, skyDemon, avionics: g1000, efb } = world;
+    skyDemon.save(route(EDAA, EDAA), { ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    await pilot.flyTo(along(EDAA, 90, 6));
+    skyDemon.save(route(EDBB, EDCC));
+    await pilot.flyTo(along(EDAA, 90, 8));
+    await pilot.arrive(EDAA);
+    await pilot.shutDown();
+
+    // The question stays open in the turnaround, where the route is none.
+    g1000.mfd.told(/^SkyDemonConnect: No route for this flight: EDBB-EDCC /);
+    assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDCC\?/);
+    assert.match(efb.status.last, /^The G1000 asks whether to load EDBB-EDCC/);
+    await pilot.stand(60);
+    pilot.answer("LOAD");
+    for (const s of [30, 300]) {
+      await pilot.stand(s);
+      assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+      assert.equal(efb.status.last, "The G1000: EDBB-EDCC loaded");
+    }
+  }));
+
+test("without a route plugin, the airport's set-up keeps its reason though a route is sent meanwhile", () =>
+  session({ avionics: null }, async (world) => {
+    const { pilot, skyDemon, efb } = world;
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    await pilot.flyTo(along(EDAA, 90, 6));
+    await pilot.arrive(EDAA);
+    skyDemon.save(route(EDAA, EDBB));
+    await pilot.shutDown();
+    assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB"]);
+    assert.equal(
+      efb.setupLines()[0],
+      "For EDAA, without a route: after the landing, parked with the engine stopped",
+    );
+  }));

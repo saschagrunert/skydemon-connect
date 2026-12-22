@@ -198,11 +198,6 @@ type Writer struct {
 	kept    bool
 	// The files as last written or kept, also for Ready.
 	planFile, waypointsFile fs.FileInfo
-	// oldFallbackDone is set once the fallback plan of a version before
-	// is gone or left alone, see removeOldFallback, and oldFallbackFailed
-	// once a failure to remove it was logged.
-	oldFallbackDone   bool
-	oldFallbackFailed bool
 	// waypoints is the file of user waypoints last written, see
 	// FileWaypoints, "" for none, and waypointsSet whether the file is as
 	// it says, written or removed: not before the first write, nor while
@@ -491,18 +486,15 @@ func (w *Writer) holdsRoute() bool {
 }
 
 // write writes the plan and then the user waypoints, each if it changed,
-// and settles a failure once both are as they should be. Once the plan
-// is, a fallback plan of a version before is removed, see
-// removeOldFallback. The user waypoints are left as they are while the
-// plan isn't, e.g. its folder is gone.
+// and settles a failure once both are as they should be. The user
+// waypoints are left as they are while the plan isn't, e.g. its folder is
+// gone.
 func (w *Writer) write() {
 	defer w.snapshot()
 
 	if w.route == nil || w.closed || !w.writePlan() {
 		return
 	}
-
-	w.removeOldFallback()
 
 	if w.writeWaypoints() {
 		w.settled()

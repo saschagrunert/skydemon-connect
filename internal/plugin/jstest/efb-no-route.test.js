@@ -141,6 +141,20 @@ test("Sender: learning the save time after a clock correction leaves a distant r
   assert.deepEqual(arrivals, ["r"]);
 });
 
+test("Sender: a route picked, no route for the flight, still is none as SkyDemonConnect started again forgets the pick", async () => {
+  const box = {
+    route: Object.assign({}, OLD_ROUTE, { savedAt: 2, picked: true }),
+  };
+  const { s, arrivals } = startedElsewhere(box);
+  await poll(s);
+  assert.equal(s.counts(s.route), false);
+  box.route = OLD_ROUTE;
+  await poll(s);
+  await poll(s);
+  assert.equal(s.counts(s.route), false);
+  assert.deepEqual(arrivals, []);
+});
+
 test("Sender: the newest route saved before the flight counts where it starts at the aircraft, or once sent with a tap, or the aircraft got there", async () => {
   // At its start: sent, as today.
   const here = { route: OLD_ROUTE, timers: [15000] };
@@ -200,13 +214,17 @@ test("Sender: only the flight's first route may be no route for it, and a new fl
   assert.notEqual(s.noRoute.get(), "");
 });
 
+// What follows it where a route plugin loads the routes.
+const TO_USE_IT = ". To use it, tap Load in the G1000";
+
 test("Sender: with a route plugin, the newest route starting elsewhere is no route for the flight, said, and the plugin sets up", async () => {
   const box = { route: OLD_ROUTE, g1000: true };
   const { s, values } = startedElsewhere(box);
   const all = cockpitKeys(values).all;
   await poll(s);
   await poll(s);
-  assert.equal(s.status.get(), noRoute(39));
+  // Without Send to avionics, the page says how to use it.
+  assert.equal(s.status.get(), noRoute(39) + TO_USE_IT);
   assert.notEqual(s.noRoute.get(), "");
   assert.equal(s.setup.waiting, null);
   assert.deepEqual(all, []);
@@ -667,7 +685,7 @@ test("Sender: in a turnaround where the newest route doesn't start, the airport 
   assert.deepEqual(comActives(t.all), EDBB_ACTIVES);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDBB, without a route: after the landing, on blocks with the engine stopped",
+    "For EDBB, without a route: after the landing, parked with the engine stopped",
   );
   assert.equal(t.s.status.get(), noRoute(39));
   // The route flown, its pilot log and fuel and payload, still shown
@@ -792,7 +810,7 @@ test("Sender: a flight without a route, back at its departure, sets up the airpo
     ]);
     assert.equal(
       t.s.setupLines.get()[0],
-      "For EDAA, without a route: after the landing, on blocks with the engine stopped",
+      "For EDAA, without a route: after the landing, parked with the engine stopped",
     );
     assert.doesNotMatch(t.s.setupState.get(), /took off/);
   }
@@ -821,7 +839,7 @@ test("Sender: back at the departure of the route just flown, a circuit that stil
   ]);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDAA, without a route: after the landing, on blocks with the engine stopped",
+    "For EDAA, without a route: after the landing, parked with the engine stopped",
   );
   assert.ok(
     t.logged.log.includes(
@@ -860,7 +878,7 @@ test("Sender: back at the departure of the route just flown, lifted off 1.7 NM f
   assert.equal(t.s.setup.setupRoute.id, "airport:EDAA");
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDAA, without a route: after the landing, on blocks with the engine stopped",
+    "For EDAA, without a route: after the landing, parked with the engine stopped",
   );
   assert.equal(box.sent.length, 1);
   assert.equal(t.values["FUEL TANK LEFT MAIN QUANTITY"], 7);
@@ -952,7 +970,7 @@ test("Sender: a turnaround is decided with the first answer that tells, not one 
   assert.deepEqual(comActives(t.all), EDBB_ACTIVES);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDBB, without a route: after the landing, on blocks with the engine stopped",
+    "For EDBB, without a route: after the landing, parked with the engine stopped",
   );
 });
 
@@ -1448,7 +1466,7 @@ test("Sender: after a landing, a move on the ground is a start: the route from w
   assert.match(t.s.setupStatus.get(), /^Cockpit set 01:00Z: ALT 3500/);
   assert.doesNotMatch(
     t.logged.log.slice(logged).join("\n"),
-    /waiting until the aircraft is on blocks|starts near where the aircraft took off/,
+    /waiting until the aircraft is parked|starts near where the aircraft took off/,
   );
   // Sent before, once: the page says so again.
   assert.equal(box.sent.length, 1);
@@ -1583,7 +1601,7 @@ test("Sender: a route saved again while its set-up looks for the departure keeps
   );
 });
 
-test("Sender: SkyDemon routes turned off while the set-up without a route waits: it is forgotten, as a route's is", async () => {
+test("Sender: SkyDemon routes turned off while the set-up without a route waits: it is forgotten, as a route's is, and set up once they are on again", async () => {
   const box = { route: FAR_OLD_ROUTE };
   const t = cockpitSender(box, { "GROUND VELOCITY": 10 });
   await poll(t.s);
@@ -1598,6 +1616,11 @@ test("Sender: SkyDemon routes turned off while the set-up without a route waits:
   await poll(t.s);
   assert.deepEqual(t.all, []);
   assert.equal(t.s.setup.waiting, null);
+  // On again, the newest still starts elsewhere.
+  box.fetch = null;
+  await poll(t.s);
+  await poll(t.s);
+  assert.deepEqual(plain(t.all), EDAA_ALONE);
 });
 
 test("Sender: a tap on Send of no route for the flight sets the airport up now, and the route's own at its start, keeping the pilot's changes; in flight, not anew", async () => {

@@ -108,27 +108,30 @@
 
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
-   * gives it, with its body, as text: { route, reason, setup, setupDone,
-   * setupState, imported, notices, simFlight, weather, version },
-   * route null for a 404, reason then why, "" for none saved yet, also
-   * from an older SkyDemonConnect, which says none; setup whether the
-   * cockpit set-up is on, as it is unless the answer says it's off, also
-   * from an older one; setupDone, for the EFB app, what the route
-   * plugin's set-up did, also with a 404, "" for nothing, see
-   * CockpitSetup, and setupState what it does meanwhile, e.g. that it
-   * waits for the avionics' power, "" for nothing; imported, for the EFB
-   * app, the SimBrief plan the tray's Check SimBrief now last imported,
-   * or left in SimBrief as made from the route, see importedOf, null for
-   * none; notices, for the EFB app, what
+   * gives it, with its body, as text: { route, reason, setup, loads,
+   * setupDone, setupState, routeState, routeText, routeChosen, notices,
+   * simFlight, weather, wanted, version }, route null for a 404, reason
+   * then why, "" for none saved yet, also from an older SkyDemonConnect,
+   * which says none; setup whether the cockpit set-up is on, as it is
+   * unless the answer says it's off, also from an older one; loads alike
+   * whether it loads the fuel and payload; setupDone, for the EFB app,
+   * what the route plugin's set-up did, also with a 404, "" for nothing,
+   * see CockpitSetup, and setupState what it does meanwhile, e.g. that it
+   * waits for the avionics' power, "" for nothing; routeState, for the EFB
+   * app, what the route plugin did with the route, see pluginRouteText,
+   * and routeText what the MFD said of it, "" for nothing, also without a
+   * route, and routeChosen whether the pilot had it load the route, see
+   * SkyDemonConnectRoutePlugin.chose; notices, for the EFB app, what
    * SkyDemonConnect tells the pilot, see noticesOf, none for none;
    * simFlight, the flight the sim runs, see simFlightOf, null for none,
    * also from an older SkyDemonConnect; weather, for the EFB app, the set
    * of the sim's METARs SkyDemonConnect wants, see weatherSetOf and
-   * SimWeather, 0 while it wants none; version, SkyDemonConnect's, e.g.
-   * "v0.9.1-31-gbcaddc6", "" for none. A route that can't be read
-   * throws, also JSON that isn't one, of two points or
-   * more, which the scripts would otherwise fail on at each answer,
-   * unsaid.
+   * SimWeather, 0 while it wants none; wanted, for the route plugin, what
+   * the pilot tapped for it on the EFB app's page, see wantedOf, null for
+   * nothing; version, SkyDemonConnect's, e.g. "v0.9.1-31-gbcaddc6", "" for
+   * none. A route that can't be read throws, also JSON that isn't one, of
+   * two points or more, which the scripts would otherwise fail on at each
+   * answer, unsaid.
    */
   function routeOf(resp, body) {
     if (resp.ok) {
@@ -145,26 +148,31 @@
         route,
         reason: "",
         setup: route.cockpitSetup !== false,
+        loads: route.cockpitLoads !== false,
         setupDone: textOf(route.cockpitSetupDone),
         setupState: textOf(route.cockpitSetupState),
-        imported: importedOf(route.simbriefImported),
+        routeState: textOf(route.routeState),
+        routeText: textOf(route.routeText),
+        routeChosen: route.routeChosen === true,
         notices: noticesOf(route.notices),
         simFlight: simFlightOf(route.simFlight),
         weather: weatherSetOf(route.gdl90Weather),
+        wanted: wantedOf(route.wanted),
         version: textOf(route.version),
       };
     }
     let reason = "";
     let setup = true;
+    let loads = true;
     let setupDone = "";
     let setupState = "";
-    /** @type {ServerImported | null} */
-    let imported = null;
     /** @type {ServerNotice[]} */
     let notices = [];
     /** @type {number | null} */
     let simFlight = null;
     let weather = 0;
+    /** @type {ServerWanted | null} */
+    let wanted = null;
     let version = "";
     try {
       const why = JSON.parse(body);
@@ -172,13 +180,14 @@
         reason = why.reason;
       }
       setup = !why || why.cockpitSetup !== false;
+      loads = !why || why.cockpitLoads !== false;
       if (why) {
         setupDone = textOf(why.cockpitSetupDone);
         setupState = textOf(why.cockpitSetupState);
-        imported = importedOf(why.simbriefImported);
         notices = noticesOf(why.notices);
         simFlight = simFlightOf(why.simFlight);
         weather = weatherSetOf(why.gdl90Weather);
+        wanted = wantedOf(why.wanted);
         version = textOf(why.version);
       }
     } catch (e) {
@@ -188,14 +197,29 @@
       route: null,
       reason,
       setup,
+      loads,
       setupDone,
       setupState,
-      imported,
+      routeState: "",
+      routeText: "",
       notices,
       simFlight,
       weather,
+      wanted,
       version,
     };
+  }
+
+  /**
+   * v, an answer's wanted, what the pilot has the route plugin do from the
+   * EFB app's page: null for nothing, or none it knows.
+   * @param {any} v
+   * @returns {ServerWanted | null}
+   */
+  function wantedOf(v) {
+    return v && (v.do === DO_LOAD || v.do === DO_SETUP)
+      ? { do: v.do, route: textOf(v.route) }
+      : null;
   }
 
   /**
@@ -241,23 +265,6 @@
   /** v if a string, else "". */
   function textOf(v) {
     return typeof v === "string" ? v : "";
-  }
-
-  /**
-   * v, an answer's SimBrief plan Check SimBrief now imported, or left in
-   * SimBrief, as { id, text }, if it is one, of a whole id and a text,
-   * else null.
-   * @param {unknown} v
-   * @returns {ServerImported | null}
-   */
-  function importedOf(v) {
-    if (!v || typeof v !== "object") {
-      return null;
-    }
-    const { id, text } = /** @type {{ id?: unknown, text?: unknown }} */ (v);
-    return Number.isInteger(id) && typeof text === "string" && text !== ""
-      ? { id: /** @type {number} */ (id), text }
-      : null;
   }
 
   /**

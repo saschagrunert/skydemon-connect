@@ -372,12 +372,6 @@ func TestSimBriefAirframe(t *testing.T) {
 		if log := p.SimBriefAircraft(); log != tc.log {
 			t.Errorf("%s: log %q, want %q", tc.name, log, tc.log)
 		}
-
-		// The departure and destination stay, for Plan in SimBrief's
-		// rule of plans made from it.
-		if dep, dest := p.SimBriefAirports(); dep != "EDDK" || dest != "EDDK" {
-			t.Errorf("%s: airports %q-%q", tc.name, dep, dest)
-		}
 	}
 }
 
@@ -470,13 +464,6 @@ func TestSimBriefMissing(t *testing.T) {
 		got, err := p.SimBrief()
 		if err != nil || got != forms.SimBriefURL+"?"+tc.want {
 			t.Errorf("%s: %s, %v", tc.name, got, err)
-		}
-
-		// The airports the page is given, as SimBrief's import compares
-		// them.
-		q := simbrief(t, &p)
-		if dep, dest := p.SimBriefAirports(); dep != q.Get("orig") || dest != q.Get("dest") {
-			t.Errorf("%s: airports %q-%q", tc.name, dep, dest)
 		}
 	}
 

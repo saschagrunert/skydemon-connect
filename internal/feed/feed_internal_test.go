@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"math"
 	"net/netip"
@@ -19,7 +18,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/report"
-	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -93,46 +91,6 @@ func (u *fakeUDP) kinds(dest netip.AddrPort) []string {
 	return kinds
 }
 
-// serialWriter records the NMEA written to it and fails while err is set.
-// With block set, each write waits until release is closed.
-type serialWriter struct {
-	err     error
-	release chan struct{}
-	writes  []string
-	mu      sync.Mutex
-	block   bool
-}
-
-func (w *serialWriter) Write(p []byte) (int, error) {
-	if w.block {
-		<-w.release
-	}
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	if w.err != nil {
-		return 0, w.err
-	}
-
-	w.writes = append(w.writes, string(p))
-
-	return len(p), nil
-}
-
-func (w *serialWriter) setErr(err error) {
-	w.mu.Lock()
-	w.err = err
-	w.mu.Unlock()
-}
-
-func (w *serialWriter) written() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	return slices.Clone(w.writes)
-}
-
 func newFeed(out Outputs) (*Feed, *testutil.Buffer) {
 	l, logs := testutil.Logger()
 
@@ -153,13 +111,9 @@ func failureLogs(logs *testutil.Buffer) string {
 	return b.String()
 }
 
-// sendNow sends a fix of the current generation, as Run does.
+// sendNow sends s, as Run does.
 func sendNow(f *Feed, s position.Sample) {
-	f.mu.Lock()
-	gen := f.gen
-	f.mu.Unlock()
-
-	f.send(fix{sample: s, at: time.Now(), gen: gen})
+	f.sendUDP(s)
 }
 
 // sendSettled sends s, and again once outputSettle has passed, so that a
@@ -273,45 +227,39 @@ func TestUDPFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name                 string
 		targets, named, fail []netip.AddrPort
-		serial               bool
 		want                 Kind
 		err                  string
 	}{
-		{"all work", l(target(1), target(2)), nil, nil, false, Sending, ""},
-		{"one of two fails", l(target(1), target(2)), nil, l(target(2)), false, Sending, ""},
-		{"all fail", l(target(1), target(2)), nil, l(target(1), target(2)), false, Failed, udpFailsText},
+		{"all work", l(target(1), target(2)), nil, nil, Sending, ""},
+		{"one of two fails", l(target(1), target(2)), nil, l(target(2)), Sending, ""},
+		{"all fail", l(target(1), target(2)), nil, l(target(1), target(2)), Failed, udpFailsText},
 		{
 			"named fail, and an auto broadcast",
 			l(local(), target(1), target(2), target(3)), l(local(), target(1), target(2)),
 			l(target(1), target(2), target(3)),
-			false,
 			Failed, "UDP: sending to 192.0.2.1, 192.0.2.2 fails, see the log",
 		},
 		{
 			"named fail, and this PC",
 			tablet, tablet, tablet,
-			false,
 			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
 		},
-		{"auto: this PC works, its network fails", tablet, nil, l(target(1)), false, Sending, ""},
+		{"auto: this PC works, its network fails", tablet, nil, l(target(1)), Sending, ""},
 		{
 			"this PC works, the tablet fails",
 			tablet, tablet, l(target(1)),
-			false,
 			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
 		},
-		{"this PC fails, the tablet works", tablet, tablet, l(local()), false, Sending, ""},
-		{"one of two named fails", l(target(1), target(2)), l(target(1), target(2)), l(target(2)), false, Sending, ""},
+		{"this PC fails, the tablet works", tablet, tablet, l(local()), Sending, ""},
+		{"one of two named fails", l(target(1), target(2)), l(target(1), target(2)), l(target(2)), Sending, ""},
 		{
 			"the tablet fails, auto's network works",
 			l(local(), target(1), target(2)), l(target(1)), l(target(1)),
-			false,
 			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
 		},
-		{"only this PC", l(local()), l(local()), nil, false, Sending, ""},
-		{"only this PC, failing", l(local()), l(local()), l(local()), false, Failed, udpFailsText},
-		{"no target", nil, nil, nil, false, Failed, noTargetsText},
-		{"no target, but serial", nil, nil, nil, true, Sending, ""},
+		{"only this PC", l(local()), l(local()), nil, Sending, ""},
+		{"only this PC, failing", l(local()), l(local()), l(local()), Failed, udpFailsText},
+		{"no target", nil, nil, nil, Failed, noTargetsText},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -319,13 +267,8 @@ func TestUDPFailures(t *testing.T) {
 			u := &fakeUDP{}
 			u.setFail(tc.fail...)
 
-			out := Outputs{UDP: u, Name: "T"}
-			if tc.serial {
-				out.Serial = &serialWriter{}
-			}
-
 			synctest.Test(t, func(t *testing.T) {
-				f, _ := newFeed(out)
+				f, _ := newFeed(Outputs{UDP: u, Name: "T"})
 				f.SetTargets(tc.targets, tc.named)
 				f.SetLive(true)
 				f.Update(flying())
@@ -452,175 +395,6 @@ func TestUDPFlappingSettles(t *testing.T) {
 	})
 }
 
-func TestSerialFailure(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		w := &serialWriter{err: errBoom}
-		f, logs := newFeed(Outputs{Serial: w})
-		f.SetLive(true)
-		f.Update(flying())
-
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-
-		go f.runSerial(ctx)
-
-		sendNow(f, flying())
-		synctest.Wait()
-		time.Sleep(outputSettle)
-		sendNow(f, flying())
-		synctest.Wait()
-
-		if st := f.Status(); st.Kind != Failed || st.Err != serialFails("") {
-			t.Errorf("failing serial: %+v", st)
-		}
-
-		w.setErr(nil)
-		sendNow(f, flying())
-		synctest.Wait()
-		time.Sleep(outputSettle)
-		sendNow(f, flying())
-		synctest.Wait()
-
-		if st := f.Status(); st.Kind != Sending {
-			t.Errorf("after recovering: %+v", st)
-		}
-
-		if got, want := logs.String(), "nmea: boom\nnmea: working again\n"; got != want {
-			t.Errorf("log %q, want %q", got, want)
-		}
-	})
-}
-
-// partialWriter writes half of each burst and times out, as a slow port or
-// one nobody reads does from serial.Open.
-type partialWriter struct{}
-
-func (partialWriter) Write(p []byte) (int, error) {
-	return len(p) / 2, fmt.Errorf("%w: %w", serial.ErrSlow, io.ErrShortWrite)
-}
-
-// A partial write is a slow port, not a lost one: it doesn't fail.
-func TestSerialPartialWriteWorks(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		f, logs := newFeed(Outputs{Serial: partialWriter{}})
-		f.SetLive(true)
-		f.Update(flying())
-
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-
-		go f.runSerial(ctx)
-
-		for range 3 {
-			sendNow(f, flying())
-			synctest.Wait()
-			time.Sleep(outputSettle)
-		}
-
-		if st := f.Status(); st.Kind != Sending || logs.String() != "" {
-			t.Errorf("status %+v, log %q", st, logs)
-		}
-	})
-}
-
-// A fix queued while the port is busy must not outlive its flight.
-func TestSerialDropsQueuedFix(t *testing.T) {
-	t.Parallel()
-
-	for _, end := range []func(*Feed){
-		func(f *Feed) { f.SetLive(false) },
-		func(f *Feed) { f.SetLive(false); f.SetLive(true) },
-		func(f *Feed) { f.Update(position.Sample{}) },
-	} {
-		synctest.Test(t, func(t *testing.T) {
-			w := &serialWriter{block: true, release: make(chan struct{})}
-			f, _ := newFeed(Outputs{Serial: w})
-			f.SetLive(true)
-			f.Update(flying())
-			runFeed(t, f)
-			time.Sleep(time.Second)
-			synctest.Wait()
-			end(f)
-			time.Sleep(time.Minute)
-			close(w.release)
-			synctest.Wait()
-
-			if n := len(w.written()); n != 1 {
-				t.Errorf("%d writes despite stopping, want only the one in progress", n)
-			}
-		})
-	}
-}
-
-func TestNMEAQueueKeepsNewest(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		w := &serialWriter{block: true, release: make(chan struct{})}
-		f, _ := newFeed(Outputs{Serial: w})
-
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-
-		go f.runSerial(ctx)
-
-		// The first fix is being written, and the write hangs; the
-		// four queued after it replace each other.
-		for lat := range 5 {
-			sendNow(f, position.Sample{Lat: float64(50 + lat), Lon: 12})
-			synctest.Wait()
-		}
-
-		close(w.release)
-		synctest.Wait()
-
-		got := w.written()
-		if len(got) != 2 || !strings.Contains(got[0], "5000.00000,N") ||
-			!strings.Contains(got[1], "5400.00000,N") {
-			t.Errorf("written %q, want the first fix, then the newest", got)
-		}
-	})
-}
-
-func TestRunWithStuckSerial(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		u := &fakeUDP{}
-		w := &serialWriter{block: true, release: make(chan struct{})}
-		f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true, Serial: w})
-		f.SetTargets([]netip.AddrPort{target(1)}, nil)
-		f.SetLive(true)
-		f.Update(flying())
-
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
-
-		go func() {
-			defer close(done)
-
-			f.Run(ctx)
-		}()
-
-		// The serial write hangs from the first fix on, which must not
-		// slow UDP down: a second brings a second's worth of packets.
-		time.Sleep(time.Second)
-		synctest.Wait()
-
-		if n := len(u.kinds(target(1))); n != RateHz {
-			t.Errorf("with a stuck serial port: %d XGPS in a second, want %d", n, RateHz)
-		}
-
-		cancel()
-		close(w.release)
-		<-done
-	})
-}
-
 func TestStaleStandsStill(t *testing.T) {
 	t.Parallel()
 
@@ -721,14 +495,6 @@ func TestDropsInvalid(t *testing.T) {
 	})
 }
 
-func TestSerialFailsNamesPort(t *testing.T) {
-	t.Parallel()
-
-	if got := serialFails("COM11"); !strings.HasPrefix(got, "COM11: ") {
-		t.Errorf("serial failure %q names no port", got)
-	}
-}
-
 // The failures the tray shows fit its tooltip: failing targets are named
 // while they fit.
 func TestFailuresFitTheTooltip(t *testing.T) {
@@ -744,7 +510,7 @@ func TestFailuresFitTheTooltip(t *testing.T) {
 	}
 
 	for _, msg := range []string{
-		udpFailsText, namedFailsText, noTargetsText, serialFails(""), serialFails(`\\.\COM255`),
+		udpFailsText, namedFailsText, noTargetsText,
 		namedFail([]netip.AddrPort{target(1)}), namedFail(many),
 	} {
 		if len(msg) > MaxErrLen {
@@ -753,30 +519,23 @@ func TestFailuresFitTheTooltip(t *testing.T) {
 	}
 }
 
-// A new session judges the outputs afresh: a COM port that failed before
-// doesn't show as failing until its next writes settle.
+// A new session judges the outputs afresh: a target that failed before
+// doesn't show as failing until its next sends settle.
 func TestSetLiveForgetsOutputErrors(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		w := &serialWriter{err: errBoom}
-		f, _ := newFeed(Outputs{Serial: w})
+		u := &fakeUDP{}
+		u.setFail(target(1))
+
+		f, _ := newFeed(Outputs{UDP: u, Name: "T"})
+		f.SetTargets([]netip.AddrPort{target(1)}, nil)
 		f.SetLive(true)
 		f.Update(flying())
-
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-
-		go f.runSerial(ctx)
-
-		sendNow(f, flying())
-		synctest.Wait()
-		time.Sleep(outputSettle)
-		sendNow(f, flying())
-		synctest.Wait()
+		sendSettled(f, flying())
 
 		if st := f.Status(); st.Kind != Failed {
-			t.Fatalf("failing serial: %+v", st)
+			t.Fatalf("failing target: %+v", st)
 		}
 
 		f.SetLive(false)

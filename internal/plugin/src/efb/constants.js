@@ -13,6 +13,20 @@
   const ROUTE_PARAM = "route";
   const REVISION_PARAM = "revision";
   const MAX_ROUTE = 999;
+  // A POST there, with the header, ROUTE_PARAM and REVISION_PARAM, has
+  // SkyDemonConnect hand out that route of the file, to the avionics and
+  // here, see FileOpener.use.
+  const PICK_URL = "http://127.0.0.1:49080/pick-route";
+  // A POST there, with the header, DO_PARAM and, for DO_LOAD, the route's
+  // ID as WANTED_ID_PARAM, has the avionics' route plugin load the route or
+  // set up the cockpit, see PluginAsker, which says so for ASKED_MS at
+  // most: the plugin asks SkyDemonConnect every POLL_MS.
+  const ASK_URL = "http://127.0.0.1:49080/ask-plugin";
+  const DO_PARAM = "do";
+  const WANTED_ID_PARAM = "id";
+  const ASKED_MS = 15000;
+  // Asked twice within this, SkyDemonConnect refuses the second.
+  const ASK_EVERY_MS = 1000;
   // A POST there, with the header and the sim's aircraft as JSON, makes a
   // SkyDemon aircraft of it on the PC.
   const AIRCRAFT_URL = "http://127.0.0.1:49080/aircraft";
@@ -27,10 +41,12 @@
   const ASK_PARAM = "ask";
   const REPLACE_PARAM = "replace";
   // A POST there, with the header and without a body, turns the cockpit
-  // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch:
-  // SkyDemonConnect keeps it, and tells it with each answer.
+  // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch, or
+  // the fuel and payload in it, with SETUP_LOADS_PARAM alike:
+  // SkyDemonConnect keeps both, and tells them with each answer.
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";
+  const SETUP_LOADS_PARAM = "loads";
   // A POST there, with the header and the sim's METARs as JSON, hands them
   // to SkyDemonConnect, which sends them on with GDL90 while it says it
   // wants them, see SimWeather: MAX_METARS at most, each of MAX_METAR_TEXT
@@ -117,14 +133,12 @@
   const SENDING_TEXT = "Sending to the avionics…";
   // What the page says of a route not sent, where nothing else is said.
   const NOT_SENT_TEXT = "Not sent to the avionics yet";
-  // How the pilot has the cockpit set up for a route the set-up leaves
-  // alone, as it starts where the flight just flown began, see
-  // CockpitSetup.heldUp: a tap on Send, which the state says after why.
-  const SET_UP_FLOWN_TEXT =
-    ". Tap Send to avionics or Send again to set up the cockpit";
   // What the page says of a route saved during the flight, offered.
   const OFFERED_TEXT =
     "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
+  // Of the one the pilot picked of its file, see FileOpener.use.
+  const PICKED_TEXT =
+    "Not sent: the route you picked. Tap Send to avionics to replace the flight plan";
   // Why the cockpit set-up sets up a route sent with a tap on Send, for
   // the log and its state, see Sender.send.
   const TAPPED_WHY = "sent with a tap";
@@ -140,10 +154,10 @@
   const READ_AGAIN_S = 120;
   // What the line of a value read back off says in what a route plugin's
   // cockpit set-up did, as only a read again changes such a line: one not
-  // taken, one changed meanwhile, one the aircraft put back, set again or
-  // not. As routeserver.ReadBackOff, which contract_internal_test.go
-  // checks.
-  const READ_BACK_OFF = /not taken| meanwhile| put back | went back to /;
+  // taken, one changed meanwhile, one changed since, set again or not. As
+  // routeserver.ReadBackOff, which contract_internal_test.go checks.
+  const READ_BACK_OFF =
+    /not taken| meanwhile| after it changed to | went back to /;
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see

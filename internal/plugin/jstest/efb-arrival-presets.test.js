@@ -6,7 +6,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain } = require("./load.js");
-const { poll } = require("./efb-helpers.js");
+const { app, poll } = require("./efb-helpers.js");
 const {
   NAV_FACILITIES,
   NAV_ROUTE,
@@ -167,6 +167,8 @@ test("Sender: arrival presets of a route saved again in flight, on their own on 
   assert.deepEqual(plain(s.setupLines.get()), []);
   assert.equal(s.setupShownFor, "r2");
   assert.equal(s.setupWarn, true);
+  // Also where a route plugin preset it, of which the app has the lines.
+  assert.equal(app().pluginSetupWarn("", [s.setupStatus.get()]), true);
   assert.deepEqual(styles, [[line, "warning"]]);
 });
 
@@ -260,4 +262,26 @@ test("Sender: no arrival presets with the set-up off, nor on the ground", async 
   values["SIM ON GROUND"] = 0;
   await poll(s);
   assert.equal(all.length, 2);
+});
+
+test("Sender: the arrival presets stay with the route the avionics hold until they took the one picked", () => {
+  const { setup } = cockpitSender({ route: NAV_ROUTE }).s;
+  const to = (id, picked) => ({ id, name: id, points: [], picked });
+  const of = (route) => setup.arrivalOf(route).id;
+  // Nothing in the avionics: the newest, picked or not.
+  assert.equal(of(to("out")), "out");
+  assert.equal(of(to("back", true)), "back");
+  setup.nextFlight();
+  setup.flies(to("out"));
+  assert.equal(of(to("out")), "out");
+  assert.equal(of(to("back", true)), "out");
+  // Saved in flight, it is the newest's, whatever they hold.
+  assert.equal(of(to("saved")), "saved");
+  assert.equal(of(to("back", true)), "saved");
+  setup.flies(to("back"));
+  assert.equal(of(to("back", true)), "back");
+  // The next flight starts with the one handed out.
+  setup.flies(to("out"));
+  setup.nextFlight();
+  assert.equal(of(to("back", true)), "back");
 });

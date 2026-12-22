@@ -36,16 +36,16 @@ func TestReport(t *testing.T) {
 		t.Errorf("log %q, want %q", got, want)
 	}
 
-	r.Report("serial", errA)
+	r.Report("gdl90", errA)
 
-	if !strings.HasSuffix(out.String(), "serial: a\n") {
+	if !strings.HasSuffix(out.String(), "gdl90: a\n") {
 		t.Errorf("keys are separate: %q", out.String())
 	}
 
-	r.Forget("serial")
-	r.Report("serial", errA)
+	r.Forget("gdl90")
+	r.Report("gdl90", errA)
 
-	if strings.Count(out.String(), "serial: a\n") != 2 {
+	if strings.Count(out.String(), "gdl90: a\n") != 2 {
 		t.Errorf("a forgotten error is new again: %q", out.String())
 	}
 }
@@ -132,7 +132,7 @@ func TestReportNotHeldUpByLog(t *testing.T) {
 
 	w := &stallingWriter{stalled: make(chan struct{}), resume: make(chan struct{})}
 	r := report.New(log.New(w, "", 0))
-	r.Report("serial", errA)
+	r.Report("gdl90", errA)
 
 	w.mu.Lock()
 	w.stalling = true
@@ -141,7 +141,7 @@ func TestReportNotHeldUpByLog(t *testing.T) {
 	forgot := make(chan struct{})
 
 	go func() {
-		r.Forget("serial") // logs "serial: reset", which stalls
+		r.Forget("gdl90") // logs "gdl90: reset", which stalls
 		close(forgot)
 	}()
 
@@ -165,7 +165,7 @@ func TestReportNotHeldUpByLog(t *testing.T) {
 	<-forgot
 	<-done
 
-	if got, want := w.out.String(), "serial: a\nserial: reset\nudp: b\n"; got != want {
+	if got, want := w.out.String(), "gdl90: a\ngdl90: reset\nudp: b\n"; got != want {
 		t.Errorf("log %q, want %q", got, want)
 	}
 }

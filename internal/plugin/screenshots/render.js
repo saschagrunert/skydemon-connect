@@ -43,8 +43,10 @@ const SIZES = [
   { width: 936, height: 1370 },
   { width: 1280, height: 800 },
 ];
-// Sharp on high-density screens, as GitHub shows the docs.
-const SCALE = 2;
+// Of the page's own pixels: the docs show the images at half their width
+// or less, so they are sharp on high-density screens too, and every
+// version of an image stays in the repository's history.
+const SCALE = 1;
 // The browser's clock, which the app's own timestamps read; the sim's
 // time is its SimVar's, see states.js.
 const CLOCK = Date.UTC(2026, 5, 14, 14, 32);

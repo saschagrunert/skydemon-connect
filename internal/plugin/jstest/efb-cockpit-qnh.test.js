@@ -581,10 +581,7 @@ test("cockpit set-up: the QNH read again, at the sim's pressure or set again, as
   await c.again();
   await c.again();
   assert.equal(c.t.values[MB], 1028);
-  assert.equal(
-    c.line(),
-    told + " (set again after the aircraft put back 1013 hPa)",
-  );
+  assert.equal(c.line(), told + " (set again after it changed to 1013 hPa)");
   assert.match(c.t.s.setupStatus.get(), /, QNH 1028, /);
 });
 
@@ -827,7 +824,7 @@ test("cockpit set-up: the QNH kept, put back and set again, said in the unit it 
     u.s.setupLines
       .get()
       .includes(
-        "Altimeter set to QNH 30.00 inHg: the sim's sea-level pressure (set again after the aircraft put back 30.01 inHg)",
+        "Altimeter set to QNH 30.00 inHg: the sim's sea-level pressure (set again after it changed to 30.01 inHg)",
       ),
     u.s.setupLines.get().join("\n"),
   );

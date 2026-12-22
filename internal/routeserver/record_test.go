@@ -509,22 +509,16 @@ func TestSimBriefRecordWatched(t *testing.T) {
 		SimBriefRecord: record,
 	})
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	got := watch(t, s, func(r *route.Route, file []*route.Route) []int {
+		numbers := make([]int, 0, 1+len(file))
 
-	got := make(chan []int, 10)
+		numbers = append(numbers, r.RouteNumber)
+		for _, f := range file {
+			numbers = append(numbers, f.RouteNumber)
+		}
 
-	go s.Watch(ctx, time.Millisecond, func() bool { return true },
-		func(r *route.Route, _ bool, file []*route.Route) {
-			numbers := make([]int, 0, 1+len(file))
-
-			numbers = append(numbers, r.RouteNumber)
-			for _, f := range file {
-				numbers = append(numbers, f.RouteNumber)
-			}
-
-			got <- numbers
-		})
+		return numbers
+	})
 
 	for i, want := range [][]int{{1, 1}, {1, 1, 2, 3}} {
 		select {
@@ -559,13 +553,9 @@ func TestSimBriefAlternateNotWatched(t *testing.T) {
 		SimBriefRecord: record,
 	})
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	got := make(chan []*route.Route, 10)
-
-	go s.Watch(ctx, time.Millisecond, func() bool { return true },
-		func(r *route.Route, _ bool, file []*route.Route) { got <- append(file, r) })
+	got := watch(t, s, func(r *route.Route, file []*route.Route) []*route.Route {
+		return append(file, r)
+	})
 
 	select {
 	case file := <-got:

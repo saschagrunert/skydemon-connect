@@ -3,7 +3,6 @@
 package feed
 
 import (
-	"io"
 	"log"
 	"math"
 	"net/netip"
@@ -51,7 +50,6 @@ const outputSettle = 2 * time.Second
 const (
 	udpPrefix = "udp"
 	keyUDP    = udpPrefix + ": positions"
-	keySerial = "nmea"
 )
 
 // UDPWriter sends a datagram; *net.UDPConn is one.
@@ -64,26 +62,14 @@ type UDPWriter interface {
 // with SetTargets.
 type Outputs struct {
 	// UDP sends ForeFlight XGPS, XATT and XTRAFFIC messages to the
-	// targets, and GDL90 to their addresses, see GDL90Targets. Leave it
-	// nil (not a nil *net.UDPConn) when there is no UDP output.
+	// targets, and GDL90 to their addresses, see GDL90Targets. Nil
+	// (not a nil *net.UDPConn) only in tests, which then send nowhere.
 	UDP UDPWriter
 	// Name is the simulator name in the messages.
 	Name       string
 	NoAttitude bool
 	// NoGDL90 starts the feed without GDL90, which SetGDL90 turns on.
 	NoGDL90 bool
-	// Serial receives NMEA sentences, e.g. a (virtual) COM port, called
-	// SerialName in messages.
-	Serial     io.Writer
-	SerialName string
-}
-
-// fix holds a position to send, when it was taken and the feed's
-// generation then, so the serial writer can drop outdated fixes.
-type fix struct {
-	at     time.Time
-	sample position.Sample
-	gen    uint64
 }
 
 // Feed holds the shared state between the simulator input, the senders
@@ -94,7 +80,6 @@ type fix struct {
 // but a real GPS keeps reporting, so the last one is repeated, standing
 // still, until the sim is no longer live.
 type Feed struct {
-	nmea chan fix
 	errs *report.Reporter
 	// flight follows the flight the sim runs, see Flight.
 	flight flightTracker
@@ -157,7 +142,6 @@ type Feed struct {
 // New returns a feed sending to out, logging output failures to l.
 func New(out Outputs, l *log.Logger) *Feed {
 	return &Feed{
-		nmea:      make(chan fix, 1),
 		out:       out,
 		errs:      report.NewSettled(l, outputSettle),
 		forgotten: map[string]uint64{},
@@ -182,10 +166,6 @@ func (f *Feed) Update(s position.Sample) {
 	defer f.mu.Unlock()
 
 	if s.IsNullIsland() {
-		if f.have {
-			f.forgottenLocked([]string{keySerial})
-		}
-
 		f.have = false
 
 		return
@@ -258,10 +238,10 @@ func (f *Feed) SetLive(live bool) {
 
 	f.live, f.have = live, false
 
-	// Outputs are judged afresh: an error from before, e.g. of a COM port
+	// Outputs are judged afresh: an error from before, e.g. of a tablet
 	// that came back meanwhile, would otherwise show as a new problem
-	// until the next writes settle.
-	keys := append([]string{keyUDP, keySerial}, f.keys...)
+	// until the next sends settle.
+	keys := append([]string{keyUDP}, f.keys...)
 	f.forgottenLocked(keys)
 	f.mu.Unlock()
 

@@ -195,8 +195,15 @@ func (s *Server) chooseLocked() {
 // choose serves the route the aircraft flies in flight f, ok if there is
 // one, see choose, and reports whether that is another. The next one
 // after the route flown follows it, see route.Route.Follows, unless that
-// was saved anew changed, see edited; any other follows none.
+// was saved anew changed, see edited; any other follows none. One the
+// pilot picked stays until it was flown to its end, see pick.
 func (src *source) choose(f position.Flight, ok bool) bool {
+	if src.picked && !src.flownToEnd(f, ok) {
+		return false
+	}
+
+	src.picked = false
+
 	i, next := choose(src.routes, src.chosen, src.chosenAt, f, ok)
 	if i == src.chosen {
 		return false
@@ -208,7 +215,8 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 	}
 
 	src.chosen, src.chosenAt, src.edited, src.fresh = i, time.Now(), false, false
-	src.route = src.routes[i]
+	src.pickedAt = time.Time{}
+	src.serve()
 
 	return true
 }
@@ -260,7 +268,7 @@ func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
 	}
 
 	src.chosen, src.chosenAt, src.follows, src.edited = i, time.Now(), follows, false
-	src.route = src.routes[i]
+	src.serve()
 
 	return true
 }
@@ -331,7 +339,8 @@ func onGround(f position.Flight, ok bool) bool { return ok && f.Live && f.Sample
 // file, choose then telling another by the aircraft's position; but see
 // savedAgain. It follows none: the route served follows the one before
 // only as choose chose it, and as savedAgain does at the end of the route
-// flown, or at the start of the route served.
+// flown, or at the start of the route served. A route the pilot picked is
+// no longer: see pick.
 func (src *source) first(flight func() (position.Flight, bool)) {
 	if src.good.same(src.read) && len(src.goodRoutes) == len(src.routes) &&
 		!src.routes[src.chosen].withheld {
@@ -340,6 +349,7 @@ func (src *source) first(flight func() (position.Flight, bool)) {
 
 	was, since, followed := src.chosen, src.chosenAt, src.follows
 	src.chosen, src.chosenAt, src.follows, src.edited = 0, time.Now(), "", false
+	src.picked, src.pickedAt = false, time.Time{}
 	// The first file read since the server started, or saved anew before
 	// anything chose a route of it: the plugins may hold another of its
 	// routes, flown, see adopt. A new file is told by the aircraft's

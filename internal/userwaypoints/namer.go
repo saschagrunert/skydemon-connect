@@ -38,11 +38,13 @@ type Namer struct {
 
 	mu sync.Mutex
 	// read is whether the files were read, and state their state then,
-	// see State; list the waypoints of all, from by the file of each.
-	read  bool
-	state string
-	list  []Waypoint
-	from  []string
+	// see State; byFile are the waypoints of each file listed, by its name,
+	// as last read; list the waypoints of all, from by the file of each.
+	read   bool
+	state  string
+	byFile map[string][]Waypoint
+	list   []Waypoint
+	from   []string
 	// retryAt is when the files are read again as one couldn't be, zero
 	// when all were, and retry the waits for it.
 	retryAt time.Time
@@ -198,7 +200,8 @@ func (n *Namer) nameOf(i int, p *route.Point) (route.Name, string) {
 }
 
 // readIfChanged reads the files again if they changed since they were
-// read, and logs what it read; with mu held.
+// read, and logs what it read; one that can't be read, e.g. as another
+// program has it open, goes by what was read of it last. With mu held.
 func (n *Namer) readIfChanged() {
 	files, skipped, err := n.files()
 
@@ -208,7 +211,9 @@ func (n *Namer) readIfChanged() {
 
 	// Without the retry due: what State says until a file changes or
 	// another retry is.
+	last := n.byFile
 	n.read, n.state, n.list, n.from = true, stateOf(files, err), nil, nil
+	n.byFile = make(map[string][]Waypoint, len(files))
 	n.retryAt = time.Time{}
 
 	if n.logUnlisted(files, err) {
@@ -224,16 +229,17 @@ func (n *Namer) readIfChanged() {
 			n.log.Printf("route: user waypoints: %s: %v", filepath.Join(n.dir, f.name), err)
 
 			failed = true
-
-			continue
+			list = last[f.name]
+		} else {
+			read = append(read, fmt.Sprintf("%d in %s", len(list), f.name))
 		}
+
+		n.byFile[f.name] = list
 
 		n.list = append(n.list, list...)
 		for range list {
 			n.from = append(n.from, f.name)
 		}
-
-		read = append(read, fmt.Sprintf("%d in %s", len(list), f.name))
 	}
 
 	if len(read) > 0 {

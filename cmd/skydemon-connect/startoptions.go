@@ -19,8 +19,9 @@ import (
 
 // entryOptions are the options of an exe.xml entry's command line that
 // the settings can hold, unless at their default, as Start with MSFS
-// passed them on; and those that can't be read, as the line has them,
-// e.g. "-nope" or "-udp" without its value, with why, joined. The others
+// passed them on; and those that don't work, as the line has them,
+// e.g. "-nope", "-udp" without its value or an empty "-udp=", which the
+// settings would leave out at each start, with why, joined. The others
 // are read all the same: MSFS's start of the entry fails on any of them.
 func entryOptions(line string) ([]settingsfile.Setting, []string, error) {
 	set, local := newFlags()
@@ -31,16 +32,17 @@ func entryOptions(line string) ([]settingsfile.Setting, []string, error) {
 	)
 
 	for _, option := range optionArgs(exexml.SplitArgs(line), set) {
-		err := set.Parse(option)
-		if err == nil && set.NArg() > 0 {
-			err = fmt.Errorf("%q %w", set.Arg(0), errNotOption)
-		} else if err != nil {
-			err = friendly(err, set)
+		// A local option isn't saved anyway, read or not.
+		if strings.HasPrefix(option[0], "-") && local[optionName(option[0])] {
+			continue
 		}
 
-		// A local option isn't saved anyway, read or not.
-		isLocal := strings.HasPrefix(option[0], "-") && local[optionName(option[0])]
-		if err != nil && !isLocal {
+		err := checkOption(option)
+		if err == nil {
+			err = set.Parse(option)
+		}
+
+		if err != nil {
 			dropped = append(dropped, strings.Join(option, " "))
 			errs = append(errs, err)
 		}
@@ -49,7 +51,7 @@ func entryOptions(line string) ([]settingsfile.Setting, []string, error) {
 	var out []settingsfile.Setting
 
 	set.Visit(func(f *flag.Flag) {
-		if !local[f.Name] && f.Value.String() != f.DefValue {
+		if f.Value.String() != f.DefValue {
 			out = append(out, settingsfile.Setting{Name: f.Name, Value: f.Value.String()})
 		}
 	})
@@ -58,6 +60,22 @@ func entryOptions(line string) ([]settingsfile.Setting, []string, error) {
 }
 
 var errNotOption = errors.New("isn't an option")
+
+// checkOption is what is wrong with option, one of optionArgs, by itself,
+// as a start with it alone would tell.
+func checkOption(option []string) error {
+	if !strings.HasPrefix(option[0], "-") {
+		return fmt.Errorf("%q %w", option[0], errNotOption)
+	}
+
+	_, _, err := parseFlags(option)
+	if errors.Is(err, flag.ErrHelp) {
+		return err
+	}
+
+	// Without parseFlags' own "parse flags: ".
+	return errors.Unwrap(err)
+}
 
 // optionArgs are args split into their options, as set would read them:
 // each with its value, if it takes the next arg; an arg that is none
@@ -152,7 +170,7 @@ func (s *liveSettings) unsaved(values map[string]string) []settingsfile.Setting 
 // and those of the exe.xml entries that Start with MSFS replaces with
 // -auto alone, given as their command lines. An entry's option the
 // settings have with another value, or another entry has, is left out:
-// the settings went first in the tray's copy. One that can't be read is
+// the settings went first in the tray's copy. One that doesn't work is
 // dropped, logged: MSFS's start of that entry fails, and so the entry
 // can still be replaced, and then removed. It returns the options saved,
 // left out and dropped, e.g. "udp=192.168.1.23". Without a folder for
@@ -210,7 +228,7 @@ func (s *liveSettings) saveOptions(entries []string) (savedOptions, error) {
 func (s *liveSettings) optionsMoved(moved bool) { s.moved.Store(moved) }
 
 // hasOptions reports whether an exe.xml entry's command line has options
-// the settings would hold, also ones that can't be read, see
+// the settings would hold, also ones that don't work, see
 // entryOptions.
 func hasOptions(line string) bool {
 	opts, dropped, _ := entryOptions(line)
@@ -221,7 +239,7 @@ func hasOptions(line string) bool {
 // entrySaves is saves with the options of the exe.xml entry's command
 // line added, and those left out: the ones values, the settings, or
 // saves have with another value. The same value counts as saved. It
-// also returns those that can't be read, which it logs.
+// also returns those that don't work, which it logs.
 func (s *liveSettings) entrySaves(
 	line string,
 	values map[string]string,
@@ -229,7 +247,7 @@ func (s *liveSettings) entrySaves(
 ) ([]settingsfile.Setting, []string, []string) {
 	opts, dropped, err := entryOptions(line)
 	if err != nil {
-		s.l.Printf("settings: the old entry %q: dropped what can't be read: %s (%s)", line,
+		s.l.Printf("settings: the old entry %q: dropped what doesn't work: %s (%s)", line,
 			strings.Join(dropped, " "), prose.OneLineErr(err))
 	}
 

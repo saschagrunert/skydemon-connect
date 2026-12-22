@@ -82,4 +82,5 @@ there, and is not covered by SkyDemonConnect's Apache License 2.0. The
 release zip contains neither the font nor the screenshots.
 
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
-(Divelements Ltd), ForeFlight, openAIP or GeoNames.
+(Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
+(SimBrief), VATSIM, openAIP or GeoNames.

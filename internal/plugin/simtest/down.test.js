@@ -5,8 +5,10 @@
 // the routes, and nothing is set up again: the altimeter and the fuel
 // stay as the pilot left them. Where the G1000 loads the routes, the EFB
 // app's page never offers Send to avionics meanwhile, nor does its log
-// say that the G1000 no longer loads them. And SkyDemonConnect started
-// only after the flight: the route goes to the avionics once.
+// say that the G1000 no longer loads them. SkyDemonConnect started only
+// after the flight: the route goes to the avionics once. And down while
+// the set-up waits for the avionics' power, or for a whole flight: the
+// cockpit is set up all the same, and the turnaround decides as any.
 //
 // Which of the two scripts asks first once SkyDemonConnect is back
 // depends on the moment it quits and on how long it is down: each case
@@ -197,8 +199,8 @@ for (const c of CASES) {
       toldDown(world, c);
       heldForG1000(world, offered);
       // What the page says last is what it said before, that the G1000
-      // loads the routes, without Send to avionics.
-      assert.match(efb.status.last, /^The G1000 loads /);
+      // loaded the route, without Send to avionics.
+      assert.match(efb.status.last, /^The G1000: EDAA-ED\w\w loaded$/);
       assert.equal(efb.canSend(), false);
       assert.equal(g1000.loads, 1);
       assert.deepEqual(efb.sent, []);
@@ -236,7 +238,7 @@ for (const c of CASES) {
       toldDown(world, c);
       heldForG1000(world, offered);
       g1000.mfd.told("EDAA-EDCC loaded");
-      assert.match(efb.status.last, /^The G1000 loads /);
+      assert.match(efb.status.last, /^The G1000: EDAA-ED\w\w loaded$/);
       assert.equal(g1000.loads, 2);
       assert.deepEqual(efb.sent, []);
     },
@@ -266,7 +268,7 @@ for (const c of CASES) {
 
       toldDown(world, c);
       heldForG1000(world, offered);
-      assert.match(efb.status.last, /^The G1000 loads /);
+      assert.match(efb.status.last, /^The G1000: EDBB-EDCC loaded$/);
       assert.equal(g1000.loads, 2);
       assert.deepEqual(efb.sent, []);
       assert.equal(cockpit.keys.length, keys);
@@ -332,7 +334,7 @@ for (const { up, told } of TWICE) {
       }
       heldForG1000(world, offered);
       g1000.mfd.told("EDAA-EDCC loaded");
-      assert.match(efb.status.last, /^The G1000 loads /);
+      assert.match(efb.status.last, /^The G1000: EDAA-ED\w\w loaded$/);
       assert.equal(g1000.loads, 2);
       assert.deepEqual(efb.sent, []);
     },
@@ -354,8 +356,59 @@ test("SkyDemonConnect started 20 s after the flight, with a G1000: the route loa
     // route plugin: it waits to see whether one loads the route, and
     // leaves it to the G1000.
     g1000.mfd.told("EDAA-EDBB loaded");
-    assert.match(efb.status.last, /^The G1000 loads /);
+    assert.match(efb.status.last, /^The G1000: EDAA-ED\w\w loaded$/);
     assert.equal(efb.canSend(), false);
     assert.equal(g1000.loads, 1);
     assert.deepEqual(efb.sent, []);
   }));
+
+for (const avionics of ["G1000", null]) {
+  const wearing = avionics ? "with a G1000" : "without a route plugin";
+
+  test(
+    "SkyDemonConnect quit before the avionics have power, " +
+      wearing +
+      ": the cockpit is set up all the same",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, skyDemonConnect, cockpit } = world;
+        expectErrors(world, { errors: [NO_ANSWER] });
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.stand(30);
+        skyDemonConnect.quit();
+        await pilot.stand(30);
+        assert.deepEqual(cockpit.keys, []);
+        pilot.powerOn();
+        await pilot.stand(60);
+        // The heading bug to the route's first leg's course.
+        assert.equal(cockpit.read("AUTOPILOT HEADING LOCK DIR:1"), 78);
+      }),
+  );
+
+  test(
+    "SkyDemonConnect down for a whole flight, " +
+      wearing +
+      ": the next route goes to the avionics and sets up in the turnaround, taken for no move on the ground",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, skyDemonConnect, efb, cockpit } = world;
+        const g1000 = world.avionics;
+        expectErrors(world, { errors: [NO_ANSWER] });
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        skyDemonConnect.quit();
+        await pilot.depart(EDBB);
+        await pilot.flyTo(along(EDAA, 90, 8));
+        skyDemon.save(route(EDBB, EDCC));
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        skyDemonConnect.start();
+        await pilot.stand(120);
+        assert.equal(g1000 ? g1000.loads : efb.sent.length, 2);
+        assert.equal(cockpit.read("AUTOPILOT HEADING LOCK DIR:1"), 303);
+        for (const script of g1000 ? [g1000, efb] : [efb]) {
+          assert.equal(script.log.count(/moved on the ground/), 0);
+        }
+      }),
+  );
+}

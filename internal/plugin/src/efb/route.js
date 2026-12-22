@@ -4,12 +4,16 @@
   // routeKey.
   const ANSWER_FIELDS = [
     "cockpitSetup",
+    "cockpitLoads",
     "cockpitSetupDone",
     "cockpitSetupState",
-    "simbriefImported",
+    "routeState",
+    "routeText",
+    "routeChosen",
     "notices",
     "simFlight",
     "gdl90Weather",
+    "wanted",
     "alternates",
     "formRoutes",
     "formRevision",
@@ -260,12 +264,27 @@
   }
 
   /**
+   * How far away route starts, for the page and the log, e.g.
+   * "starts 120 NM away", or, with from, see startNm, "starts 40 NM from
+   * where you took off". The MFD's line has only room for less.
+   * @param {ServerRoute} route
+   * @param {{ lat: number, lon: number } | null} [from]
+   */
+  function startText(route, from) {
+    return (
+      "starts " +
+      startNm(route, from) +
+      " NM " +
+      (from ? "from where you took off" : "away")
+    );
+  }
+
+  /**
    * What the page says of the newest route as no route for this flight,
    * see startsElsewhere, by its name, e.g. "No route for this flight:
    * your newest, EDDS-EDDP, starts 120 NM away". With from, where the
    * aircraft took off, decided so after a stand on blocks, how far from
-   * there it starts, as the MFD says it, e.g. "…, 40 NM from takeoff",
-   * see startText.
+   * there it starts, see startText.
    * @param {ServerRoute} route
    * @param {string} name
    * @param {{ lat: number, lon: number } | null} [from]

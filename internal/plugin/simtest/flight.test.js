@@ -31,7 +31,7 @@ test("with a G1000, the route loads by itself at its start, and the airport sets
     assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
     // The EFB app's page tells of the G1000's doing, and has no Send to
     // avionics.
-    efb.status.told(/^The G1000 loads /);
+    efb.status.told(/^The G1000: EDAA-EDBB loaded$/);
     efb.setupState.told(/^The G1000: /);
     // The session starts at 00:00Z.
     efb.setup.told(/^The G1000: Cockpit set 00:00Z: ALT 3000, HDG\/CRS 078/);
@@ -46,7 +46,7 @@ test("with a G1000, the route loads by itself at its start, and the airport sets
     // elsewhere.
     g1000.mfd.told("No route for this flight: EDAA-EDBB starts 14 NM away");
     efb.status.told(
-      "No route for this flight: your newest, EDAA-EDBB, starts 14 NM away",
+      "No route for this flight: your newest, EDAA-EDBB, starts 14 NM away. To use it, tap Load in the G1000",
     );
     g1000.log.told(
       "cockpit set-up for EDBB, without a route: your newest route starts 14 NM away",

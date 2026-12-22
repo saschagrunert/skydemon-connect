@@ -330,7 +330,7 @@ func TestName(t *testing.T) {
 func TestSetWrites(t *testing.T) {
 	t.Parallel()
 
-	withEntry, err := add(sample, `C:\x.exe`, autoArg+" -com COM1", cp1252)
+	withEntry, err := add(sample, `C:\x.exe`, autoArg+" -name X", cp1252)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -831,7 +831,7 @@ func TestState(t *testing.T) {
 	t.Parallel()
 
 	installs, store, _ := setup(t)
-	exe, args := `C:\x.exe`, []string{"-com=COM11"}
+	exe, args := `C:\x.exe`, []string{"-name=X"}
 
 	if got := installs.State(exe, args); got != Absent {
 		t.Errorf("no files: %v", got)
@@ -1433,7 +1433,7 @@ func TestOptions(t *testing.T) {
 
 	// A commented-out entry doesn't count, nor does another add-on's -m.
 	old := "<Launch.Addon><Name>" + entryName + "</Name>" +
-		"<CommandLine>-auto -com=COM11</CommandLine></Launch.Addon>"
+		"<CommandLine>-auto -name=X</CommandLine></Launch.Addon>"
 	commented := strings.Replace(sample, "\t<Launch.Addon>",
 		"\t<!--"+old+"-->\r\n\t<Launch.Addon>", 1)
 

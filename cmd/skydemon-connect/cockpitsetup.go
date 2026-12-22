@@ -17,17 +17,24 @@ import (
 // is on, as by default.
 const cockpitSetupFile = "cockpit-setup.txt"
 
-// cockpitSetup keeps whether the cockpit set-up is on in cockpitSetupFile,
-// for the route server: read once it could be, as the answers ask with
-// each request, and written as it changes.
+// cockpitLoadsFile, in appDir, holds alike whether the cockpit set-up
+// loads the fuel and payload.
+const cockpitLoadsFile = "cockpit-loads.txt"
+
+// cockpitSetup keeps whether the cockpit set-up, or what of it file is
+// for, is on in file, for the route server: read as it is made, else once
+// it could be, as the answers ask with each request, and written as it
+// changes.
 type cockpitSetup struct {
 	log *log.Logger
+	// file is the file's name; what says, for the log, which part it is.
+	file, what string
 	// dir holds the file, "" for none: the switch can't be changed then.
 	dir string
 	// write writes a file of dir, userfolders.WriteAppFile but in tests.
 	write func(dir, name, text string) error
 	// readNow and readWaiting read the file, without waiting for a file
-	// another program has open and with, see readOn and SetOn:
+	// another program has open and with, see On and SetOn:
 	// userfolders.ReadAppFileOnce and ReadAppFile but in tests.
 	readNow, readWaiting func(path string) (string, error)
 
@@ -43,22 +50,46 @@ type cockpitSetup struct {
 	failed bool
 }
 
-// newCockpitSetup keeps the cockpit set-up in dir's cockpitSetupFile.
+// newCockpitSetup keeps the cockpit set-up in dir's cockpitSetupFile,
+// which it reads, waiting for it where another program has it open: the
+// plugins aren't answered yet.
 func newCockpitSetup(dir string, l *log.Logger) *cockpitSetup {
-	return &cockpitSetup{
-		log: l, dir: dir, write: userfolders.WriteAppFile,
-		readNow: userfolders.ReadAppFileOnce, readWaiting: userfolders.ReadAppFile,
-	}
+	return keptIn(dir, cockpitSetupFile, "the cockpit set-up", l,
+		userfolders.ReadAppFileOnce, userfolders.ReadAppFile)
 }
 
-// On reports whether the cockpit set-up is on: the file's, read until it
-// could be, which a missing file counts as, on meanwhile, logged once.
+// newCockpitLoads keeps whether the cockpit set-up loads the fuel and
+// payload in dir's cockpitLoadsFile, alike.
+func newCockpitLoads(dir string, l *log.Logger) *cockpitSetup {
+	return keptIn(dir, cockpitLoadsFile, "the set-up's fuel and payload", l,
+		userfolders.ReadAppFileOnce, userfolders.ReadAppFile)
+}
+
+// keptIn keeps whether what is on in dir's file, read with readNow and
+// readWaiting.
+func keptIn(
+	dir, file, what string, l *log.Logger, readNow, readWaiting func(path string) (string, error),
+) *cockpitSetup {
+	c := &cockpitSetup{
+		log: l, file: file, what: what, dir: dir, write: userfolders.WriteAppFile,
+		readNow: readNow, readWaiting: readWaiting,
+	}
+	c.on, c.read = c.readOn(c.readWaiting)
+
+	return c
+}
+
+// On reports whether it is on: the file's, read until it could be, which
+// a missing file counts as, off meanwhile, logged once. It is read once
+// each time, without waiting for a file another program has open: On is
+// asked with every answer to the plugins, which mustn't wait, and the
+// next answer reads it again.
 func (c *cockpitSetup) On() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	if !c.read {
-		c.on, c.read = c.readOn()
+		c.on, c.read = c.readOn(c.readNow)
 	}
 
 	return c.on
@@ -69,11 +100,10 @@ func (c *cockpitSetup) On() bool {
 // the folder without the full path, which holds the Windows user name.
 var errSetupNotSaved = errors.New(`couldn't save it in %LOCALAPPDATA%\SkyDemonConnect`)
 
-// SetOn turns the cockpit set-up on or off and saves it in the file,
-// where that changes it, compared and saved as one step, one at a time:
-// whether it changed it; errNoAppDir without a folder for it, else
-// errSetupNotSaved where it couldn't be written, which leaves it as it
-// was.
+// SetOn turns it on or off and saves it in the file, where that changes it,
+// compared and saved as one step, one at a time: whether it changed it;
+// errNoAppDir without a folder for it, else errSetupNotSaved where it
+// couldn't be written, which leaves it as it was.
 func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
 	if c.dir == "" {
 		return false, errNoAppDir
@@ -87,7 +117,7 @@ func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
 	c.mu.Unlock()
 
 	// Not read yet, as On's read doesn't wait: a file held for a moment
-	// would count as on, and turning it on would leave it off. A turn is
+	// would count as off, and turning it off would leave it on. A turn is
 	// the pilot's, which may wait, outside mu, so that On doesn't. One
 	// that still can't be read is saved as asked. One read is kept, as
 	// On's read would keep it, unless On read it meanwhile.
@@ -108,9 +138,9 @@ func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
 		return false, nil
 	}
 
-	err := c.write(c.dir, cockpitSetupFile, prose.OnOff(turnOn)+"\n")
+	err := c.write(c.dir, c.file, prose.OnOff(turnOn)+"\n")
 	if err != nil {
-		c.log.Printf("settings: the cockpit set-up not saved %s: %v", prose.OnOff(turnOn), err)
+		c.log.Printf("settings: %s not saved %s: %v", c.what, prose.OnOff(turnOn), err)
 
 		return false, errSetupNotSaved
 	}
@@ -120,30 +150,28 @@ func (c *cockpitSetup) SetOn(turnOn bool) (bool, error) {
 	c.on = turnOn
 	c.mu.Unlock()
 
-	c.log.Printf("settings: saved the cockpit set-up %s", prose.OnOff(turnOn))
+	c.log.Printf("settings: saved %s %s", c.what, prose.OnOff(turnOn))
 
 	return true, nil
 }
 
-// readOn is whether the file says the set-up is on, and whether that is
-// the file's: not after a read that failed, which is logged once, and
-// tried again with the next call. It is read once, without waiting for a
-// file another program has open: On is asked with every answer to the
-// plugins, which mustn't wait, and the next answer reads it again.
-func (c *cockpitSetup) readOn() (bool, bool) {
+// readOn is whether the file, read with read, says the set-up is on, and
+// whether that is the file's: not after a read that failed, which is
+// logged once. It is off then, as the pilot may have turned it off: a
+// set-up that comes late does no harm, one not wanted does.
+func (c *cockpitSetup) readOn(read func(string) (string, error)) (bool, bool) {
 	if c.dir == "" {
 		return true, true
 	}
 
-	isOn, err := c.fileOn(c.readNow)
+	isOn, err := c.fileOn(read)
 	if err != nil {
 		if !c.failed {
 			c.failed = true
-			c.log.Printf("settings: %s: %v; the cockpit set-up is on until it can be read",
-				cockpitSetupFile, err)
+			c.log.Printf("settings: %s: %v; %s off until it can be read", c.file, err, c.what)
 		}
 
-		return true, false
+		return false, false
 	}
 
 	return isOn, true
@@ -152,13 +180,13 @@ func (c *cockpitSetup) readOn() (bool, bool) {
 // fileOn is whether the file, read with read, says the set-up is on, as
 // it does without the file, or why it couldn't be read.
 func (c *cockpitSetup) fileOn(read func(string) (string, error)) (bool, error) {
-	text, err := read(filepath.Join(c.dir, cockpitSetupFile))
+	text, err := read(filepath.Join(c.dir, c.file))
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return true, nil
 	case err != nil:
-		return true, err
+		return false, err
 	}
 
 	return userfolders.FirstLine(text) != "off", nil

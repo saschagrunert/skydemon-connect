@@ -9,12 +9,6 @@
 //	go generate ./internal/plugin
 //
 // A test of it fails while a script differs from what it would make.
-//
-// With -lcov, it maps the scripts' coverage in an LCOV report, as node's
-// tests write it, onto their fragments, in place, for Codecov, run in the
-// checkout, see mapLCOV:
-//
-//	go run ./internal/plugin/genscripts -lcov build/js-lcov.info
 package main
 
 import (
@@ -75,6 +69,7 @@ func routePluginParts() []string {
 		"route-plugin/plugin.js",
 		"shared/poll.js",
 		"route-plugin/plugin-offers.js",
+		"route-plugin/plugin-wanted.js",
 		"route-plugin/plugin-loads.js",
 		"route-plugin/plans.js",
 	}
@@ -110,6 +105,7 @@ func efbParts() []string {
 		"efb/tracker.js",
 		"efb/errors.js",
 		"efb/opener.js",
+		"efb/asker.js",
 		"efb/creator.js",
 		"efb/importer.js",
 		"efb/notices.js",
@@ -161,28 +157,8 @@ func generate(src fs.FS) (map[string][]byte, error) {
 	return out, nil
 }
 
-// exitUsage is the exit code of a wrong use; lcovArgs is how many
-// arguments -lcov takes, with the command's name.
-const (
-	exitUsage = 2
-	lcovArgs  = 3
-)
-
 func main() {
-	var err error
-
-	switch {
-	case len(os.Args) == 1:
-		err = write(".")
-	case len(os.Args) == lcovArgs && os.Args[1] == "-lcov":
-		err = mapFile(os.Args[2], ".")
-	default:
-		_, _ = fmt.Fprintln(os.Stderr, "usage: genscripts, in internal/plugin, or "+
-			"genscripts -lcov <file>, in the checkout")
-
-		os.Exit(exitUsage)
-	}
-
+	err := write(".")
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "genscripts:", err)
 

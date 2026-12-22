@@ -94,6 +94,12 @@ test("routeMoreHtml: which route of its file's several, the aircraft and the rul
     about(Object.assign({ routeNumber: 2, routeCount: 3 }, route)),
     line("Route 2 of 3", "DA40 D-EXXX", "VFR"),
   );
+  assert.equal(
+    about(
+      Object.assign({ routeNumber: 2, routeCount: 3, picked: true }, route),
+    ),
+    line("Route 2 of 3, picked by you", "DA40 D-EXXX", "VFR"),
+  );
   // One alone, or from an older SkyDemonConnect, says nothing of it.
   for (const r of [
     Object.assign({ routeNumber: 1, routeCount: 1 }, route),
@@ -1153,7 +1159,8 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the planning card,
   const buttons = view.refs.buttons.instance;
   const line = view.refs.fileLine.instance;
   const routes = view.refs.fileRoutes.instance;
-  assert.deepEqual(card.children.slice(4), [buttons, routes, line]);
+  const use = view.refs.useButtons.instance;
+  assert.deepEqual(card.children.slice(4), [buttons, routes, use, line]);
   assert.deepEqual(buttons.children, [file, plan]);
   assert.equal(buttons.props.class, "sdc-buttons");
   assert.equal(plan.props.class, "sdc-button");
@@ -1167,6 +1174,7 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the planning card,
   // No route: neither the buttons' row, nor their line.
   assert.equal(buttons.style.display, "none");
   assert.equal(line.style.display, "none");
+  assert.equal(use.style.display, "none");
 
   // A route: both, the line a hint.
   sender.canFile.set(true);
@@ -1236,6 +1244,8 @@ test("view: of a file of several, a row of its routes below File on VATSIM and P
     line.innerHTML,
     '<span class="sdc-hint">Opens the route picked in the PC\'s browser</span>',
   );
+  const use = view.refs.useButtons.instance;
+  assert.equal(use.style.display, "none");
 
   // A tap on the third's button, or its text, picks it; one between
   // them, nothing.
@@ -1247,6 +1257,16 @@ test("view: of a file of several, a row of its routes below File on VATSIM and P
   routes.listeners.click({ target: { parentNode: button(3) } });
   assert.equal(sender.filePicked.get(), 3);
   assert.match(routes.innerHTML, /sdc-picked" data-route="3"/);
+  // Not the one handed out: a button, and the hint, to have it be.
+  assert.equal(use.style.display, "");
+  assert.equal(
+    line.innerHTML,
+    '<span class="sdc-hint">Use this route hands the route picked to the avionics</span>',
+  );
+  let used = 0;
+  sender.useFileRoute = () => used++;
+  view.refs.use.instance.listeners.click();
+  assert.equal(used, 1);
   routes.listeners.click({ target: between });
   routes.listeners.click({});
   assert.equal(sender.filePicked.get(), 3);
@@ -1254,8 +1274,14 @@ test("view: of a file of several, a row of its routes below File on VATSIM and P
   // While the import asks, no row.
   sender.importQuestion.set("Replace?");
   assert.equal(routes.style.display, "none");
+  assert.equal(use.style.display, "none");
   sender.importQuestion.set("");
   assert.equal(routes.style.display, "");
+  assert.equal(use.style.display, "");
+
+  // The one handed out picked: nothing to have.
+  routes.listeners.click({ target: button(1) });
+  assert.equal(use.style.display, "none");
 
   // The style: smaller, outlined, the one picked filled lighter than a
   // button, and bold.
@@ -1641,7 +1667,7 @@ test("view: what the aircraft weighs now below what loading said, in red above i
 /** A PageState, of the page's defaults but what changes says. */
 function pageState(changes) {
   return Object.assign(
-    { phase: "before", send: false, load: null, flight: 0 },
+    { phase: "before", send: false, setUp: false, load: null, flight: 0 },
     changes,
   );
 }
@@ -1803,7 +1829,9 @@ test("view: Send to avionics below the status line where needed, else once it is
     row,
   ]);
   assert.equal(card.props.class, "sdc-card sdc-stack");
-  assert.deepEqual(row.children, [r.send.instance]);
+  assert.equal(row.children.length, 2);
+  assert.equal(row.children[0], r.send.instance);
+  assert.equal(row.children[1], r.setUp.instance);
   assert.equal(row.style.display, "none");
 
   // Can send, not needed: only below the line opened, which shows
@@ -1839,6 +1867,40 @@ test("view: Send to avionics below the status line where needed, else once it is
   sender.canSend.set(false);
   r.statusFold.instance.listeners.click();
   assert.equal(row.style.display, "none");
+});
+
+test("view: Set up the cockpit now beside Send to avionics, where needed, else once the status line is opened", () => {
+  const { sender, r } = viewed();
+  let taps = 0;
+  sender.setUpNow = () => taps++;
+  const shown = () =>
+    [r.sendButtons, r.send, r.setUp].map((x) => x.instance.style.display);
+  assert.equal(shown()[0], "none");
+  sender.canSetUp.set(true);
+  assert.equal(shown()[0], "none");
+  assert.equal(r.statusChevron.instance.style.display, "");
+  // Opened, without a route to send.
+  r.statusFold.instance.listeners.click();
+  assert.deepEqual(shown(), ["", "none", ""]);
+  sender.canSend.set(true);
+  assert.deepEqual(shown(), ["", "", ""]);
+  r.statusFold.instance.listeners.click();
+  assert.equal(shown()[0], "none");
+  // Needed: alone, the other below the line still to open.
+  sender.page.set(pageState({ setUp: true }));
+  assert.deepEqual(shown(), ["", "none", ""]);
+  assert.equal(r.statusChevron.instance.style.display, "");
+  r.setUp.instance.listeners.click();
+  assert.equal(taps, 1);
+});
+
+test("view: the button that sends loads the route where a route plugin does", () => {
+  const { sender, r } = viewed();
+  sender.avionics = "G3000";
+  sender.canSend.set(true);
+  assert.equal(r.send.instance.textContent, "Load in the G3000");
+  sender.sent.set(true);
+  assert.equal(r.send.instance.textContent, "Load again in the G3000");
 });
 
 test("view: Load fuel and payload below their line, with why, where needed, else once it is opened", () => {
@@ -1928,6 +1990,25 @@ test("view: the tools last, closed, their line telling the cockpit set-up's swit
   );
   button.listeners.click();
   assert.equal(toggled, 1);
+  // That of its fuel and payload beside it, told in the line while off.
+  const loads = r.loadsSwitch.instance;
+  assert.deepEqual(plain(tools[at].children.length), 2);
+  assert.equal(tools[at].children[1], loads);
+  assert.equal(loads.textContent, "With fuel and payload: on");
+  sender.loadsSwitch.on.set(false);
+  assert.equal(loads.textContent, "With fuel and payload: off");
+  assert.equal(
+    r.toolsLine.instance.innerHTML,
+    sdcList("Tools", "Cockpit set-up: off"),
+  );
+  sender.setupSwitch.on.set(true);
+  assert.equal(
+    r.toolsLine.instance.innerHTML,
+    sdcList("Tools", "Cockpit set-up: on, without fuel and payload"),
+  );
+  sender.toggleLoads = () => (toggled = "loads");
+  loads.listeners.click();
+  assert.equal(toggled, "loads");
   // What failed, only then.
   assert.equal(r.switchLine.instance.style.display, "none");
   sender.setupSwitch.status.set("Not changed (<no answer>)");
@@ -2023,7 +2104,7 @@ test("pluginSetupWarn: a route plugin's set-up not all taken, by its line or, cu
     [["Autopilot altitude 4,500 ft: the route's first leg"], false],
     [
       [
-        "Heading bug 093°: the first leg's magnetic course (set again after the aircraft put back 120)",
+        "Heading bug 093°: the first leg's magnetic course (set again after it changed to 120)",
       ],
       false,
     ],
@@ -2094,7 +2175,7 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
   // A set again, of SkyDemon's change or of the sim's airport data.
   assert.equal(
     setupText([["ALT", "FL110"]], [], "14:32Z", true),
-    "Cockpit set again 14:32Z (changed in SkyDemon): ALT FL110",
+    "Cockpit set again 14:32Z (the route changed): ALT FL110",
   );
   assert.equal(
     setupText([["COM", "GUARD"]], [], "14:32Z", true, true),
@@ -2119,11 +2200,11 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
     // A set again, of a route saved again.
     [
       "Cockpit set again: ALT FL110, HDG 093",
-      "Cockpit set again 14:32Z (changed in SkyDemon): ALT FL110, HDG 093",
+      "Cockpit set again 14:32Z (the route changed): ALT FL110, HDG 093",
     ],
     [
       "Cockpit set again; not taken: ALT",
-      "Cockpit set again 14:32Z (changed in SkyDemon): not taken: ALT",
+      "Cockpit set again 14:32Z (the route changed): not taken: ALT",
     ],
     // Of the COM radios alone: of the sim's airport data.
     [
@@ -2136,7 +2217,7 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
     ],
     [
       "Cockpit set again: ALT FL110, COM GUARD",
-      "Cockpit set again 14:32Z (changed in SkyDemon): ALT FL110, COM GUARD",
+      "Cockpit set again 14:32Z (the route changed): ALT FL110, COM GUARD",
     ],
     [
       "Cockpit set again; not taken: COM2",
@@ -2154,7 +2235,7 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
     // Nothing set again, all of it kept: of SkyDemon's change.
     [
       "Cockpit set again: nothing set",
-      "Cockpit set again 14:32Z (changed in SkyDemon): nothing set",
+      "Cockpit set again 14:32Z (the route changed): nothing set",
     ],
   ]) {
     assert.equal(pluginSetupText(summary, "14:32Z"), text, summary);
@@ -2163,9 +2244,9 @@ test("setupText and pluginSetupText: what the set-up did with its time, in full 
   // lines say SkyDemon's.
   assert.equal(
     pluginSetupText("Cockpit set again: COM GUARD", "14:32Z", [
-      "COM2 guard 121.500, changed in SkyDemon",
+      "COM2 guard 121.500, changed with the route",
     ]),
-    "Cockpit set again 14:32Z (changed in SkyDemon): COM GUARD",
+    "Cockpit set again 14:32Z (the route changed): COM GUARD",
   );
   assert.equal(
     pluginSetupText("Cockpit set again: COM GUARD", "14:32Z", [
@@ -2475,11 +2556,11 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
   take("Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft");
   assert.equal(
     s.setupStatus.get(),
-    "The G1000: Cockpit set again 01:03Z (changed in SkyDemon): ALT 5500",
+    "The G1000: Cockpit set again 01:03Z (the route changed): ALT 5500",
   );
   values["E:ZULU TIME"] = 3840;
   take(
-    "Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft (set again after the aircraft put back 4,500 ft)",
+    "Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft (set again after it changed to 4,500 ft)",
   );
   assert.match(s.setupStatus.get(), /01:03Z/);
   take("Cockpit set again: ALT 6500\nAutopilot altitude 6,500 ft");
@@ -2492,11 +2573,11 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
     "The G1000: Cockpit set again 01:04Z (changed in the sim): COM GUARD",
   );
   take(
-    "Cockpit set again: COM GUARD\nCOM2 guard 121.500, changed in the sim\nCOM1 standby Approach 120.400: EDAA's, of the sim's airport data, changed in SkyDemon",
+    "Cockpit set again: COM GUARD\nCOM2 guard 121.500, changed in the sim\nCOM1 standby Approach 120.400: EDAA's, of the sim's airport data, changed with the route",
   );
   assert.equal(
     s.setupStatus.get(),
-    "The G1000: Cockpit set again 01:04Z (changed in SkyDemon): COM GUARD",
+    "The G1000: Cockpit set again 01:04Z (the route changed): COM GUARD",
   );
 });
 

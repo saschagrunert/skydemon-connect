@@ -1,9 +1,9 @@
 // Package simbriefimport imports the pilot's latest SimBrief plan into
-// SkyDemon's routes: for the tray's Import latest SimBrief plan, for the
-// EFB app, through the route server, and for the tray's Check SimBrief
-// now, a new plan only, see Watch. It asks SimBrief only on the pilot's
-// action. The app hands it what it needs, see Config, and gets told of
-// what it did through Notices.
+// SkyDemon's routes: for the tray's Import latest SimBrief plan, and for
+// the EFB app's, through the route server. SimBrief asks apps to fetch the
+// latest plan only on the pilot's action, not to poll for new ones, and
+// may block an app that does: so nothing asks it by itself. The app hands
+// the import what it needs, see Config.
 package simbriefimport
 
 import (
@@ -40,18 +40,17 @@ type Config struct {
 	// Flight is the sim's aircraft in its flight, as the route server
 	// has it, nil for none.
 	Flight func() (position.Flight, bool)
-	// Notices is told of a plan imported by itself, of one that couldn't
-	// be, and replies to the tray's imports, nil for none.
-	Notices Notices
+	// Reply shows a balloon that answers the pilot's click in the tray,
+	// nil for none.
+	Reply func(b *balloon.Balloon)
 }
 
 // ErrConfig is a Config without what an Import needs: all but AppDir,
-// Served, Flight and Notices.
+// Served, Flight and Reply.
 var ErrConfig = errors.New("incomplete SimBrief import config")
 
-// New is the import of c, made now: the plans it imports by itself are
-// counted from now. ErrConfig without what it needs, as a nil one would
-// fail only once used, e.g. Latest as the first plan is imported.
+// New is the import of c. ErrConfig without what it needs, as a nil one
+// would fail only once used, e.g. Latest as the first plan is imported.
 func New(c Config) (*Import, error) {
 	var missing []string
 
@@ -84,46 +83,6 @@ func New(c Config) (*Import, error) {
 		served:   c.Served,
 		flight:   c.Flight,
 		clock:    time.Now,
-		since:    time.Now(),
-		notices:  c.Notices,
+		reply:    c.Reply,
 	}, nil
-}
-
-// Notices is where an Import tells what the pilot is to hear of: the
-// app's notices, for the tray's balloons and the EFB app's toasts.
-type Notices interface {
-	// Add holds n, in place of one of its key not shown yet, or as a
-	// reply, see Notice.Reply.
-	Add(n *Notice)
-	// Reply holds b, a reply to the pilot's click, for the tray.
-	Reply(b *balloon.Balloon)
-}
-
-// Notice is what an Import tells the pilot, see Notices.
-type Notice struct {
-	// Key is what a newer notice of the same key replaces it by, while
-	// it isn't shown yet.
-	Key string
-	// Title is its balloon's, Text what it says, a warning with Warning.
-	Title, Text string
-	Warning     bool
-	// Stale, unless nil, reports whether it is no longer news, e.g. a
-	// plan saved since that couldn't be.
-	Stale func() bool
-	// Reply: it answers the pilot's click, Check SimBrief now.
-	Reply bool
-}
-
-// tell adds n to the notices, if any.
-func (s *Import) tell(n *Notice) {
-	if s.notices != nil {
-		s.notices.Add(n)
-	}
-}
-
-// reply adds b to the notices' replies, if any.
-func (s *Import) reply(b *balloon.Balloon) {
-	if s.notices != nil {
-		s.notices.Reply(b)
-	}
 }

@@ -1,21 +1,19 @@
   // ---- shared: setup-routes ----
   /**
-   * Whether route is was, the route set up, saved again in SkyDemon,
-   * changed or not: the same file's same route, from the same start, see
-   * CockpitSetup.again. Its ID changes with its points and level.
+   * Whether route starts where was, the route set up, does: that route
+   * saved again in SkyDemon, or another from there, e.g. to another
+   * destination, for which the cockpit is set again, see
+   * CockpitSetup.again. Not the airport alone, see airportRoute.
    * @param {ServerRoute} route
    * @param {ServerRoute | null} was
    */
-  function savedAgain(route, was) {
-    if (!was) {
+  function sameStart(route, was) {
+    if (!was || airportOnly(route)) {
       return false;
     }
     const a = route.points[0];
     const b = was.points[0];
     return (
-      route.name === was.name &&
-      route.routeNumber === was.routeNumber &&
-      (route.savedAt || 0) !== (was.savedAt || 0) &&
       !!a &&
       !!b &&
       Math.abs(a.lat - b.lat) < START_SAME_DEG &&
@@ -25,7 +23,7 @@
 
   /**
    * How the aircraft stands in a turnaround, by blocks, see Blocks.ground:
-   * "on blocks with the engine stopped", the engines of an aircraft with
+   * "parked with the engine stopped", the engines of an aircraft with
    * more; of one whose engines were never seen running, e.g. an electric
    * one or a glider, as Blocks.stillStand takes it.
    * @param {Blocks} blocks
@@ -33,7 +31,7 @@
   function turnaroundText(blocks) {
     if (!blocks.ran) {
       return (
-        "on blocks for " +
+        "parked for " +
         PARKED_S +
         " s with the parking brake set, or for " +
         STILL_S / 60 +
@@ -41,13 +39,13 @@
       );
     }
     const n = simCount("NUMBER OF ENGINES", MAX_ENGINES);
-    return "on blocks with the engine" + (n > 1 ? "s" : "") + " stopped";
+    return "parked with the engine" + (n > 1 ? "s" : "") + " stopped";
   }
 
   /**
    * Why the cockpit set-up sets up for route in a turnaround, see
    * CockpitSetup.flown, for the log and its state, see armedLine, e.g.
-   * "after the landing at EDDP, on blocks with the engine stopped": at
+   * "after the landing at EDDP, parked with the engine stopped": at
    * the route's start, by the sim's code of its airport, else its
    * ident, if any, but not for the airport alone, whose name says it;
    * how is how the aircraft stands, see turnaroundText.
@@ -59,6 +57,27 @@
       ? ""
       : (route.airports || [])[0] || route.points[0].ident || "";
     return "after the landing" + (at ? " at " + at : "") + ", " + how;
+  }
+
+  /**
+   * Why the cockpit set-up sets up with a tap on the EFB app's Set up the
+   * cockpit now, with the sim's UTC of the tap, to the second, which tells
+   * one tap's from another's: "set up with a tap at 14:32:10Z".
+   */
+  function tapWhy() {
+    const t = Math.floor(
+      Number(SimVar.GetSimVarValue("E:ZULU TIME", "seconds")) || 0,
+    );
+    const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
+    return (
+      SET_UP_TAPPED +
+      two(Math.floor(t / 3600) % 24) +
+      ":" +
+      two(Math.floor(t / 60) % 60) +
+      ":" +
+      two(t % 60) +
+      "Z"
+    );
   }
 
   // The ID of the route the cockpit set-up sets up without a route, see
@@ -109,6 +128,7 @@
       performance: null,
       profile: null,
       cockpitSetup: true,
+      cockpitLoads: true,
     };
   }
 

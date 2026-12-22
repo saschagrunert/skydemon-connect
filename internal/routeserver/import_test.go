@@ -256,8 +256,14 @@ func TestImportFails(t *testing.T) {
 	})
 }
 
+// tooManyImports is what a pilot is told who asks for a seventh import in
+// an hour, the first at 00:00:30Z: the minute is rounded up.
+const tooManyImports = "no more than 6 imports an hour from the EFB app: tap again after " +
+	"01:01Z, or click Import latest SimBrief plan in the tray menu on the PC now"
+
 // However many requests come, e.g. of another MSFS package, one import is
-// asked for per 5 seconds, and 20 in an hour.
+// asked for per 5 seconds, and 6 in an hour; the others are told when the
+// next is imported, and of the tray's import.
 func TestImportLimits(t *testing.T) {
 	t.Parallel()
 
@@ -266,6 +272,8 @@ func TestImportLimits(t *testing.T) {
 		s := importServer(t, imp)
 
 		done := 0
+
+		time.Sleep(30 * time.Second)
 
 		for range 50 {
 			rec := postImport(t, s, http.MethodPost, file())
@@ -294,18 +302,27 @@ func TestImportLimits(t *testing.T) {
 			rec := postImport(t, s, http.MethodPost, file())
 			if rec.Code == http.StatusOK {
 				done++
-			} else if strings.TrimSpace(rec.Body.String()) !=
-				routeserver.ErrTooManyImports.Error() {
+			} else if rec.Code != http.StatusTooManyRequests ||
+				strings.TrimSpace(rec.Body.String()) != tooManyImports {
 				t.Errorf("%d: %d %s", i, rec.Code, rec.Body)
 			}
 		}
 
-		if done != 20 || imp.count() != 20 {
+		if done != 6 || imp.count() != 6 {
 			t.Errorf("in an hour: %d imported, %d run", done, imp.count())
 		}
 
+		// The first was 154 s ago. The time told stays the same.
+		time.Sleep(time.Hour - 155*time.Second)
+
+		if rec := postImport(t, s, http.MethodPost, file()); rec.Code !=
+			http.StatusTooManyRequests ||
+			strings.TrimSpace(rec.Body.String()) != tooManyImports {
+			t.Errorf("1 s before the hour is over: %d %s", rec.Code, rec.Body)
+		}
+
 		// An hour after the first, the next.
-		time.Sleep(time.Hour - 154*time.Second)
+		time.Sleep(time.Second)
 
 		if rec := postImport(
 			t,

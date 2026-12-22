@@ -47,8 +47,7 @@ const (
 	OpeningFor = 2 * time.Minute
 	// formsPerHour is how often each form opens for the EFB in an hour at
 	// most: any MSFS package can send its POST, and each opens a browser
-	// tab, SimBrief's also the watch's quicker looks, see
-	// Config.SimBriefOpened. The tray's, the pilot's own, aren't counted.
+	// tab. The tray's, the pilot's own, aren't counted.
 	formsPerHour = 20
 )
 
@@ -121,10 +120,6 @@ type Config struct {
 	// EFB is the EFB app's name in the log, which Serve opens the forms
 	// for: those count for formsPerHour, also those Open opens for it.
 	EFB string
-	// SimBriefOpened is called as SimBrief's dispatch page opened, with
-	// the departure and the destination it was given, ICAO codes, ""
-	// for none.
-	SimBriefOpened func(departure, destination string)
 	// SimBriefPounds is whether SimBrief's dispatch page gets the route's
 	// fuel and baggage in pounds, else in kg, see forms.Plan.SimBrief.
 	SimBriefPounds func() bool
@@ -329,29 +324,68 @@ func (o *Opener) Open(f Form, client string, number int, revision string) error 
 // through, of the route its RouteParam names, if any, see serveRoute: a
 // route number that isn't one is 400.
 func (o *Opener) Serve(w http.ResponseWriter, r *http.Request, f Form) {
+	number, revision, err := RouteOf(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+
+		return
+	}
+
+	o.serveRoute(w, f, number, revision)
+}
+
+// StatusOf is the status and the text the EFB app's POST is answered with
+// for err, why a form didn't open, or no route was picked: a
+// form just opened, being opened or opened too often, 429, a stale
+// selection, 409, a route the newest file hasn't, or can't read, 404, no
+// browser opened, 500, and Route's and Stopping's other errors as
+// Config's Status answers them, e.g. no route saved, 404, the app
+// stopping, or SkyDemon's folder, or the newest route, that can't be
+// read, this PC's trouble, 503; else a route the form can't be filled in
+// with, also SimBrief's alternate, the route's, 422.
+func (o *Opener) StatusOf(err error) (int, string) {
+	switch {
+	case errors.Is(err, ErrJustOpened), errors.Is(err, ErrBeingOpened),
+		errors.Is(err, ErrTooManyForms):
+		return http.StatusTooManyRequests, err.Error()
+	case errors.Is(err, ErrRouteChanged):
+		return http.StatusConflict, err.Error()
+	case errors.Is(err, ErrNoSuchRoute), errors.Is(err, ErrRouteSkipped):
+		return http.StatusNotFound, err.Error()
+	case errors.Is(err, ErrNotOpened):
+		return http.StatusInternalServerError, ErrNotOpened.Error()
+	}
+
+	if status, text := o.cfg.Status(err); status != 0 {
+		return status, text
+	}
+
+	return http.StatusUnprocessableEntity, err.Error()
+}
+
+// RouteOf is the number of the route that rawQuery, a POST's, names, see
+// RouteParam, 0 without one, and the save that offered it, see
+// RevisionParam, "" without: or ErrBadRoute, for a number that isn't one,
+// or a revision that is empty, given twice or without a number.
+func RouteOf(rawQuery string) (int, string, error) {
 	// URL.Query silently drops malformed pairs, which would turn a bad
 	// selection into a request for the route handed out.
-	query, parseErr := url.ParseQuery(r.URL.RawQuery)
+	query, parseErr := url.ParseQuery(rawQuery)
 	number, err := routeNumberOf(query)
 	revisions := query[RevisionParam]
 
 	if parseErr != nil || err != nil || len(revisions) > 1 ||
 		(len(revisions) == 1 && (number == 0 || revisions[0] == "")) {
-		http.Error(w, ErrBadRoute.Error(), http.StatusBadRequest)
-
-		return
+		return 0, "", ErrBadRoute
 	}
 
-	o.serveRoute(w, f, number, query.Get(RevisionParam))
+	return number, query.Get(RevisionParam), nil
 }
 
 // logOpened logs that f opened for client, with which of its file's
 // routes route is, where it holds several, how SimBrief's was given the
 // aircraft, see forms.Plan.SimBriefAircraft, and that it left the
-// weights out where leftOut, see forms.Plan.SimBriefLink, and tells
-// Config's SimBriefOpened of SimBrief's, with plan's departure and
-// destination: those of route, so that a plan made of it is left in
-// SimBrief, also of a route other than the one handed out.
+// weights out where leftOut, see forms.Plan.SimBriefLink.
 func (o *Opener) logOpened(f Form, client string, route *Route, plan *forms.Plan, leftOut bool) {
 	if route.Count > 1 {
 		o.cfg.Log.Printf("route: %s opened for %s, route %d of %d (%s)", f, client,
@@ -366,10 +400,6 @@ func (o *Opener) logOpened(f Form, client string, route *Route, plan *forms.Plan
 
 	if leftOut {
 		o.cfg.Log.Printf("route: %s: %s", f, weightsLeftOut)
-	}
-
-	if f == SimBrief && o.cfg.SimBriefOpened != nil {
-		o.cfg.SimBriefOpened(plan.SimBriefAirports())
 	}
 }
 
@@ -417,7 +447,7 @@ func routeNumberOf(query url.Values) (int, error) {
 
 // serveRoute opens f of the route of the newest file numbered number, 0
 // for the route handed out, and says why not in the answer's text, see
-// statusOf.
+// StatusOf.
 func (o *Opener) serveRoute(w http.ResponseWriter, f Form, number int, revision string) {
 	// The browser may take a while to start: no write timeout, which a
 	// ResponseRecorder has none of to lift.
@@ -430,36 +460,8 @@ func (o *Opener) serveRoute(w http.ResponseWriter, f Form, number int, revision 
 		return
 	}
 
-	status, text := o.statusOf(err)
+	status, text := o.StatusOf(err)
 	http.Error(w, text, status)
-}
-
-// statusOf is the status and the text serveRoute answers err with: a
-// form just opened, being opened or opened too often, 429, a stale
-// selection, 409, a route the newest file hasn't, or can't read, 404, no
-// browser opened, 500, and Route's and Stopping's other errors as
-// Config's Status answers them, e.g. no route saved, 404, the app
-// stopping, or SkyDemon's folder, or the newest route, that can't be
-// read, this PC's trouble, 503; else a route the form can't be filled in
-// with, also SimBrief's alternate, the route's, 422.
-func (o *Opener) statusOf(err error) (int, string) {
-	switch {
-	case errors.Is(err, ErrJustOpened), errors.Is(err, ErrBeingOpened),
-		errors.Is(err, ErrTooManyForms):
-		return http.StatusTooManyRequests, err.Error()
-	case errors.Is(err, ErrRouteChanged):
-		return http.StatusConflict, err.Error()
-	case errors.Is(err, ErrNoSuchRoute), errors.Is(err, ErrRouteSkipped):
-		return http.StatusNotFound, err.Error()
-	case errors.Is(err, ErrNotOpened):
-		return http.StatusInternalServerError, ErrNotOpened.Error()
-	}
-
-	if status, text := o.cfg.Status(err); status != 0 {
-		return status, text
-	}
-
-	return http.StatusUnprocessableEntity, err.Error()
 }
 
 // start notes that f, filled in as key says, is being opened, for the

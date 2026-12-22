@@ -285,23 +285,23 @@ func TestFinishUpdate(t *testing.T) {
 	}
 }
 
-// -finish-update adds to the log the journal names, the installer's own
-// as the main log was busy, if it is one of the logs; else to the main
-// log.
+// -finish-update adds to the log the journal names, also one that isn't
+// in the first folder, if it is the log there; else to the log in the
+// first.
 func TestFinishUpdateLog(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name, log, want string
+		name, log string
+		first     bool
 	}{
-		{"own", "SkyDemonConnect.123.log", "SkyDemonConnect.123.log"},
-		{"main", logfile.Name, logfile.Name},
-		{"not a log", "notes.txt", logfile.Name},
-		{"none", "", logfile.Name},
+		{"named", logfile.Name, false},
+		{"not the log", "notes.txt", true},
+		{"none", "", true},
 	} {
-		dir, logs := t.TempDir(), t.TempDir()
+		dir, first, logs := t.TempDir(), t.TempDir(), t.TempDir()
 		testutil.WriteFiles(t, logs, map[string]string{
-			"SkyDemonConnect.123.log": "own\n", logfile.Name: "main\n", "notes.txt": "mine\n",
+			logfile.Name: "main\n", "notes.txt": "mine\n",
 		})
 
 		path := ""
@@ -317,14 +317,19 @@ func TestFinishUpdateLog(t *testing.T) {
 		}
 
 		code := finishUpdate(flags(t, "-finish-update", "-no-route"),
-			filepath.Join(dir, "SkyDemonConnect.exe"), func(*log.Logger) {}, logs)
+			filepath.Join(dir, "SkyDemonConnect.exe"), func(*log.Logger) {}, first, logs)
 
-		got := testutil.ReadFile(t, logs, tc.want)
+		in := logs
+		if tc.first {
+			in = first
+		}
+
+		got := testutil.ReadFile(t, in, logfile.Name)
 		notes := testutil.ReadFile(t, logs, "notes.txt")
 
 		if code != 0 || !strings.Contains(got, "MSFS starts it next time") ||
 			!strings.HasSuffix(got, " bye\n") || notes != "mine\n" {
-			t.Errorf("%s: code %d, %s: %q", tc.name, code, tc.want, got)
+			t.Errorf("%s: code %d, log %q", tc.name, code, got)
 		}
 	}
 }

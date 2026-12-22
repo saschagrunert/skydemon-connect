@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/background"
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
@@ -44,8 +45,8 @@ func TestOpenOutputs(t *testing.T) {
 	}
 	defer outs.shutdown(&sync.WaitGroup{}, nil, testutil.Log(t))
 
-	if len(outs.targets) == 0 || outs.UDP == nil || outs.Serial != nil {
-		t.Errorf("targets %v, udp %v, serial %v", outs.targets, outs.UDP, outs.Serial)
+	if len(outs.targets) == 0 || outs.UDP == nil {
+		t.Errorf("targets %v, udp %v", outs.targets, outs.UDP)
 	}
 }
 
@@ -95,9 +96,8 @@ func TestOpenOutputsGDL90(t *testing.T) {
 	}
 }
 
-// The settings turn GDL90 off and on at once while UDP is on, as the
-// feed's log tells, as it tells where GDL90 goes once the targets are
-// set, also at the start.
+// The settings turn GDL90 off and on at once, as the feed's log tells, as
+// it tells where GDL90 goes once the targets are set, also at the start.
 func TestLiveOutputsGDL90(t *testing.T) {
 	t.Parallel()
 
@@ -110,10 +110,10 @@ func TestLiveOutputsGDL90(t *testing.T) {
 	}
 
 	s := newLiveSettings(flags(t), t.TempDir(), l)
-	liveOutputs(s, &outputs{UDP: discardUDP{}}, nil, nil, f)
+	liveOutputs(s, nil, nil, f)
 
 	if s.useGDL90 == nil || s.useUDP == nil {
-		t.Fatalf("UDP on: useGDL90 set %v, useUDP set %v", s.useGDL90 != nil, s.useUDP != nil)
+		t.Fatalf("useGDL90 set %v, useUDP set %v", s.useGDL90 != nil, s.useUDP != nil)
 	}
 
 	s.useGDL90(false)
@@ -521,8 +521,8 @@ func TestRunInputSimError(t *testing.T) {
 	}
 }
 
-// The sim's traffic is asked for unless -no-traffic, -test-traffic, which
-// replaces it, or UDP is off, as only UDP carries it.
+// The sim's traffic is asked for unless -no-traffic or -test-traffic, which
+// replaces it.
 func TestRunInputTraffic(t *testing.T) {
 	t.Parallel()
 
@@ -533,7 +533,6 @@ func TestRunInputTraffic(t *testing.T) {
 		{nil, true},
 		{[]string{"-no-traffic"}, false},
 		{[]string{"-test-traffic"}, false},
-		{[]string{"-udp=", "-com", "COM11"}, false},
 	} {
 		var got bool
 
@@ -801,12 +800,13 @@ func TestStartFeedRoutes(t *testing.T) {
 
 			synctest.Wait()
 
-			// The tray's File on VATSIM, Plan in SimBrief and Save route
-			// for MSFS, off with -no-route.
+			// The tray's File on VATSIM, Plan in SimBrief, Route for the
+			// avionics and Save route for MSFS, off with -no-route.
 			if (r.forms.vatsim == nil) != noRoute || (r.forms.simbrief == nil) != noRoute ||
-				(r.forms.msfsPlan == nil) != noRoute {
-				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, MSFS %v", noRoute,
-					r.forms.vatsim != nil, r.forms.simbrief != nil, r.forms.msfsPlan != nil)
+				(r.forms.useRoute == nil) != noRoute || (r.forms.msfsPlan == nil) != noRoute {
+				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, avionics %v, MSFS %v", noRoute,
+					r.forms.vatsim != nil, r.forms.simbrief != nil, r.forms.useRoute != nil,
+					r.forms.msfsPlan != nil)
 			}
 
 			select {
@@ -1055,14 +1055,12 @@ func TestEndSessionWaitsLess(t *testing.T) {
 	}
 }
 
-// fakeOutput is a UDP and serial output that records being closed.
+// fakeOutput is a UDP output that records being closed.
 type fakeOutput struct{ closed atomic.Bool }
 
 func (*fakeOutput) WriteToUDPAddrPort(b []byte, _ netip.AddrPort) (int, error) {
 	return len(b), nil
 }
-
-func (*fakeOutput) Write(b []byte) (int, error) { return len(b), nil }
 
 func (o *fakeOutput) Close() error {
 	if o.closed.Swap(true) {
@@ -1073,15 +1071,14 @@ func (o *fakeOutput) Close() error {
 }
 
 // The shutdown gives up on background work that doesn't end, after
-// shutdownWait, and closes the outputs anyway: the COM port before
-// waiting.
+// shutdownWait, and closes the socket anyway.
 func TestShutdownGivesUp(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var udp, serial fakeOutput
+		var udp fakeOutput
 
-		outs := &outputs{UDP: &udp, Serial: &serial}
+		outs := &outputs{UDP: &udp}
 
 		var work sync.WaitGroup
 
@@ -1098,9 +1095,8 @@ func TestShutdownGivesUp(t *testing.T) {
 		go func() {
 			synctest.Wait()
 
-			if !serial.closed.Load() || udp.closed.Load() {
-				t.Errorf("while waiting: serial closed %v, UDP closed %v",
-					serial.closed.Load(), udp.closed.Load())
+			if udp.closed.Load() {
+				t.Error("UDP closed while waiting")
 			}
 		}()
 
@@ -1117,8 +1113,8 @@ func TestShutdownGivesUp(t *testing.T) {
 			t.Errorf("log %q, want %q", out.String(), want)
 		}
 
-		if !udp.closed.Load() || !serial.closed.Load() {
-			t.Errorf("UDP closed %v, serial closed %v", udp.closed.Load(), serial.closed.Load())
+		if !udp.closed.Load() {
+			t.Error("UDP not closed")
 		}
 	})
 }
@@ -1531,16 +1527,14 @@ func TestSimBriefUnitsWired(t *testing.T) {
 	links := testLinks(t, nil)
 	// The app's folder, as the app has it.
 	links.server = newServerLink(links.server.airports, dir, l)
-	links.server.setup = offSetup{}
+	links.server.setup, links.server.setupLoads = offSetup{}, offSetup{}
 	// No Documents folder for the notices either.
 	links.notices = notice.New(&notice.Config{Running: notRunning, Log: l})
 	c := &config{routes: t.TempDir()}
 
 	var fetches atomic.Int32
 
-	settings := newLiveSettings(c, "", l)
-
-	imports, _ := simbriefOf(c, &links, settings,
+	imports := simbriefOf(c, &links,
 		func(context.Context, simbrief.User) (*simbrief.Plan, error) {
 			fetches.Add(1)
 
@@ -1550,11 +1544,6 @@ func TestSimBriefUnitsWired(t *testing.T) {
 			}, nil
 		}, l)
 	defer imports.Close()
-
-	// The settings window tells the import of a new user.
-	if settings.simbriefChanged == nil {
-		t.Error("the settings don't reach the import")
-	}
 
 	var cfg routeserver.Config
 
@@ -1568,6 +1557,17 @@ func TestSimBriefUnitsWired(t *testing.T) {
 
 	if !testutil.WaitFor(10*time.Second, cfg.SimBriefPounds) || fetches.Load() != 1 {
 		t.Errorf("%d fetches, pounds %v", fetches.Load(), cfg.SimBriefPounds())
+	}
+
+	// The tray's import replies in a balloon, through the notices.
+	var b *balloon.Balloon
+
+	if !testutil.WaitFor(10*time.Second, func() bool {
+		b = links.notices.Next()
+
+		return b != nil
+	}) || !strings.HasPrefix(b.Text, "Saved SimBrief's plan ") {
+		t.Errorf("reply %+v", b)
 	}
 
 	// Noted before the units, so by now.
@@ -1596,58 +1596,13 @@ func TestSimBriefUnitsWired(t *testing.T) {
 	}
 }
 
-// The SimBrief import's Config is whole, see newSimBriefImport, and its
-// notices reach the hub as the hub's own: one of the same key replaces
-// the one not shown yet, with its warning, without a click to show a
-// file; one of the same title and text isn't held twice while the one
-// held isn't stale; and a reply is the tray's first balloon, whatever is
-// held.
+// The SimBrief import's Config is whole, see newSimBriefImport.
 func TestSimBriefImportWired(t *testing.T) {
 	t.Parallel()
 
 	l := testutil.Log(t)
-	h := notice.New(&notice.Config{Running: func() bool { return true }, Log: l})
-
-	if newSimBriefImport(&config{}, nil, h, simbrief.New("test", "test").Latest, l) == nil {
+	if newSimBriefImport(&config{}, nil, nil, simbrief.New("test", "test").Latest, l) == nil {
 		t.Fatal("no import")
-	}
-
-	told := simbriefNotices{h}
-
-	var stale atomic.Bool
-
-	told.Add(&simbriefimport.Notice{Key: "simbrief", Title: "A", Text: "waits"})
-	told.Add(&simbriefimport.Notice{
-		Key: "simbrief", Title: "B", Text: "saved", Warning: true,
-	})
-	told.Add(&simbriefimport.Notice{Title: "C", Text: "same", Stale: stale.Load})
-	told.Add(&simbriefimport.Notice{Title: "C", Text: "same"})
-	told.Add(&simbriefimport.Notice{Title: "R", Text: "checked", Reply: true})
-
-	if b := h.Next(); b == nil || b.Title != "R" || b.Text != "checked" {
-		t.Fatalf("reply: %+v", b)
-	}
-
-	stale.Store(true)
-	told.Add(&simbriefimport.Notice{Title: "C", Text: "same"})
-
-	var (
-		held []*notice.Notice
-		got  []string
-	)
-
-	for n := h.Take(); n != nil; n = h.Take() {
-		held = append(held, n)
-		got = append(got, n.Title+": "+n.Text)
-	}
-
-	if !slices.Equal(got, []string{"B: saved", "C: same", "C: same"}) {
-		t.Fatalf("held %q", got)
-	}
-
-	if held[0].Key != "simbrief" || held[0].File != "" || !held[0].Warning ||
-		held[0].Show != nil || held[0].Reply || held[1].Warning || held[1].Show != nil {
-		t.Errorf("replaced: %+v", held[0])
 	}
 }
 

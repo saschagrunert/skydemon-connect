@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,14 +24,12 @@ import (
 )
 
 const (
-	stem = "SkyDemonConnect"
 	// Name is the log.
-	Name = stem + ".log"
+	Name = "SkyDemonConnect.log"
 	// Previous is the log before, which the next start moves Name to.
 	Previous = "SkyDemonConnect.previous.log"
 	// Older is the log before Previous, which the next start moves
-	// Previous to, dropping the one it held. removeOld leaves it, as
-	// isOwn doesn't take its name.
+	// Previous to, dropping the one it held.
 	Older = "SkyDemonConnect.previous-2.log"
 	// Other is the log of a copy that ends at once with something to
 	// say, e.g. a wrong option in exe.xml, replaced each time: it never
@@ -60,15 +57,8 @@ const (
 	// updateLine starts the updater's lines, which say e.g. why an update
 	// wasn't installed: past maxLog too, see capped.
 	updateLine = "update: "
-	// swappedLine starts the last line of the log of a copy of v0.6.1-3
-	// and the builds of main after it, before this one, that installed an
-	// update: it ended without ByeLine.
-	swappedLine = updateLine + "swapped in "
 	// flags are the log's line prefix: date and time.
 	flags = log.Ldate | log.Ltime
-	// oldAge is when a per-process log of an earlier version is cleaned
-	// up, see removeOld.
-	oldAge = 7 * 24 * time.Hour
 	// maxLog bounds the log a File writes to, e.g. of a run that logs the
 	// same error for days: within maxCrash, so that KeepCrash keeps all
 	// of it, and then a panic's stack too. Past it, truncatedLine is
@@ -121,7 +111,7 @@ func openWith(rename func(from, to string) error, aside string, dirs ...string) 
 			continue
 		}
 
-		opened, err := createIn(d, rename)
+		opened, err := createWith(d, rename)
 		if err == nil {
 			return opened
 		}
@@ -131,7 +121,7 @@ func openWith(rename func(from, to string) error, aside string, dirs ...string) 
 		}
 
 		if aside != "" && os.MkdirAll(aside, fileio.DirMode) == nil {
-			opened, _ = createIn(aside, rename)
+			opened, _ = createWith(aside, rename)
 		}
 
 		// Unless the log is in the same folder after all, as the busy one
@@ -144,17 +134,6 @@ func openWith(rename func(from, to string) error, aside string, dirs ...string) 
 	}
 
 	return Opened{File: nil, Busy: nil, Rotated: false}
-}
-
-// createIn is createWith in dir, which then is cleaned of the
-// per-process logs of earlier versions, see removeOld.
-func createIn(dir string, rename func(from, to string) error) (Opened, error) {
-	opened, err := createWith(dir, rename)
-	if err == nil {
-		removeOld(dir, time.Now().Add(-oldAge))
-	}
-
-	return opened, err
 }
 
 // isBusy reports whether err, why the log couldn't be started afresh,
@@ -272,26 +251,6 @@ func Writef(dirs []string, format string, args ...any) bool {
 	return false
 }
 
-// isOwn reports whether name is that of a process's own log,
-// SkyDemonConnect.<pid>.log, which earlier versions wrote while another
-// copy had the log open, not e.g. a log kept for a bug report under
-// another name.
-func isOwn(name string) bool {
-	pid, ok := strings.CutPrefix(name, stem+".")
-	if !ok {
-		return false
-	}
-
-	pid, ok = strings.CutSuffix(pid, ".log")
-	if !ok {
-		return false
-	}
-
-	_, err := strconv.Atoi(pid)
-
-	return err == nil
-}
-
 // appendFirst opens Name in the first of dirs it can, to append to, and
 // returns a logger to it and how to close it, see File: for
 // -finish-update, which adds to the log of the copy that started it.
@@ -309,14 +268,12 @@ func appendFirst(dirs ...string) (*log.Logger, func()) {
 	return newLogger(nil), func() {}
 }
 
-// AppendIn opens the log at path to append to, if it is one of the
-// logs of dirs, the main one, or a process's own of an earlier version,
-// as the journal names the one of the copy that installed an update, or
-// else as appendFirst.
+// AppendIn opens the log at path to append to, if it is the log in one
+// of dirs, as the journal names the one of the copy that installed an
+// update, or else as appendFirst.
 func AppendIn(path string, dirs ...string) (*log.Logger, func()) {
-	name := filepath.Base(path)
-	if path != "" && slices.Contains(dirs, filepath.Dir(path)) &&
-		(strings.EqualFold(name, Name) || isOwn(name)) {
+	if slices.Contains(dirs, filepath.Dir(path)) &&
+		strings.EqualFold(filepath.Base(path), Name) {
 		//nolint:forbidigo // an append, no read
 		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, logMode)
 		if err == nil {
@@ -592,10 +549,8 @@ func readTail(path string, n int64) ([]byte, error) {
 
 // Crashed reports whether b, a log, is of a run that stopped
 // unexpectedly: with a panic's or the runtime's fatal error, or without
-// ByeLine at its end, unless Windows ended the session, or a build
-// before this one ended so as it installed an update, see swappedLine.
-// An empty log is of a start that didn't get far enough to write, which
-// says nothing.
+// ByeLine at its end, unless Windows ended the session. An empty log is
+// of a start that didn't get far enough to write, which says nothing.
 func Crashed(b []byte) bool {
 	text := strings.TrimRight(string(b), "\r\n")
 	if text == "" {
@@ -617,8 +572,7 @@ func Crashed(b []byte) bool {
 
 	last := strings.TrimRight(text[strings.LastIndexByte(text, '\n')+1:], "\r")
 
-	return !ended && !strings.HasSuffix(last, " "+ByeLine) &&
-		!strings.Contains(last, " "+swappedLine)
+	return !ended && !strings.HasSuffix(last, " "+ByeLine)
 }
 
 // newLogger returns a logger writing to f, a log, or one that discards
@@ -629,27 +583,4 @@ func newLogger(f *os.File) *log.Logger {
 	}
 
 	return log.New(f, "", flags)
-}
-
-// removeOld deletes the per-process logs in dir, which earlier versions
-// wrote while the log was busy, that weren't written since before: to be
-// dropped a release or two after v0.9.1, once those are gone. The folder
-// is listed rather than globbed: its path may hold pattern characters,
-// as "D:\MSFS [2024]\SkyDemonConnect" does.
-func removeOld(dir string, before time.Time) {
-	entries, _ := os.ReadDir(dir)
-
-	for _, entry := range entries {
-		name := entry.Name()
-		if !isOwn(name) {
-			continue
-		}
-
-		p := filepath.Join(dir, name)
-
-		info, err := os.Stat(p)
-		if err == nil && info.ModTime().Before(before) {
-			_ = os.Remove(p)
-		}
-	}
 }

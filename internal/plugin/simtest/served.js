@@ -18,6 +18,9 @@ const { along } = require("./sim.js");
 // to EDBB, back to EDAA, and on to EDCC.
 const TOUR = [route(EDAA, EDBB), route(EDBB, EDAA), route(EDAA, EDCC)];
 
+// One of two flights, neither from EDAA, where the sessions start.
+const AWAY = [route(EDBB, EDCC), route(EDCC, EDBB)];
+
 // What SkyDemonConnect logs as it hands out the next route of the plan,
 // the aircraft stopped where it starts.
 const NEXT = (n) =>
@@ -27,8 +30,8 @@ const NEXT = (n) =>
 
 // What the MFD tells of a cockpit set up for a route, by its first leg's
 // magnetic course, e.g. "259": from EDBB to EDAA it is 262° true, from
-// EDAA to EDCC 351°, from EDBB to EDCC 306° and from EDAA to EDBB 081°,
-// with a variation of 3° east.
+// EDAA to EDCC 351°, from EDBB to EDCC 306°, from EDCC to EDBB 125° and
+// from EDAA to EDBB 081°, with a variation of 3° east.
 const SET_UP = (course) =>
   new RegExp(
     "^SkyDemonConnect: Cockpit set: ALT 3000, HDG/CRS " + course + "\\b",
@@ -54,6 +57,27 @@ async function flyFirst({ pilot, skyDemon }) {
   await pilot.shutDown();
 }
 
+/**
+ * Flies the plan's first route and picks its second, the way back, a few
+ * minutes after the takeoff, which isn't loaded.
+ */
+async function pickedTheWayBack(world) {
+  const { pilot, skyDemon, skyDemonConnect, cockpit } = world;
+  skyDemon.save(TOUR.slice(0, 2), { file: "Two", ago: 3600 });
+  await pilot.prepare();
+  pilot.set({ "COM STANDBY FREQUENCY:1": 126.05 });
+  await pilot.depart(EDBB);
+  await pilot.flyTo(along(EDAA, 90, 4));
+  skyDemonConnect.pick(2);
+  await pilot.flyTo(along(EDAA, 90, 6));
+  if (world.avionics) {
+    pilot.answer("KEEP");
+  }
+  assert.equal(cockpit.read("COM STANDBY FREQUENCY:1"), 126.05);
+  await pilot.arrive(EDBB);
+  assert.equal(cockpit.read("COM STANDBY FREQUENCY:1"), 122.5);
+}
+
 module.exports = {
   // Each next route is handed out once the flight before it is over, and
   // loads by itself. The cockpit is set up once the engine is stopped.
@@ -66,6 +90,11 @@ module.exports = {
     // app, whose page tells it, each set-up at its own time: the session
     // starts at 00:00Z.
     efb.setup.told(/^The G1000: Cockpit set 00:00Z: ALT 3000, /);
+    // So it does what the G1000 did with the route, and logs it.
+    efb.status.told("The G1000: EDAA-EDBB loaded");
+    skyDemonConnect.log.told(
+      'route: the G1000 on "Tour (route 1 of 3)": loaded: EDAA-EDBB loaded',
+    );
     await pilot.depart(EDBB);
     await pilot.arrive(EDBB);
 
@@ -196,7 +225,7 @@ module.exports = {
     skyDemonConnect.restart();
     await pilot.stand(120);
 
-    assert.match(efb.status.last, /^The G1000 loads /);
+    assert.match(efb.status.last, /^The G1000: ED\w\w-ED\w\w loaded$/);
     assert.equal(g1000.loads, 2);
     assert.deepEqual(efb.sent, []);
     assert.equal(cockpit.keys.length, keys);
@@ -221,6 +250,287 @@ module.exports = {
     assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDCC"]);
     assert.equal(g1000.loads, 3);
   },
+
+  // At EDAA, where the plan's first and third route start, the pilot
+  // picks the third: it loads by itself, as one saved there does, and
+  // stays through the flight, though the first starts there too.
+  "three routes, the third picked at the stand": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
+    skyDemon.save(TOUR, { file: "Tour", ago: 3600 });
+    await pilot.prepare();
+    g1000.mfd.told("EDAA-EDBB loaded");
+    skyDemonConnect.pick(3);
+    await pilot.stand(30);
+
+    skyDemonConnect.log.told("route 3 of 3 of Tour.flightplan, picked in");
+    g1000.log.told("Tour: loaded by itself, at its start");
+    g1000.mfd.told("EDAA-EDCC loaded");
+    await pilot.depart(EDCC);
+    await pilot.arrive(EDCC);
+    await pilot.shutDown();
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDCC"]);
+    assert.equal(g1000.loads, 2);
+    assert.equal(g1000.inAir, 0);
+    assert.deepEqual(efb.sent, []);
+  },
+
+  // Picked where it doesn't start, a route is asked about, though its
+  // file was saved before the flight; also picked anew, however it was
+  // answered, or once its flight plan was deleted.
+  "three routes, the second picked where it doesn't start": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    skyDemon.save(TOUR, { file: "Tour", ago: 3600 });
+    await pilot.prepare();
+    skyDemonConnect.pick(2);
+    await pilot.stand(30);
+    assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDAA\?/);
+    pilot.answer("KEEP");
+    await pilot.stand(30);
+    assert.equal(g1000.question(), "");
+    skyDemonConnect.pick(1);
+    await pilot.stand(10);
+    skyDemonConnect.pick(2);
+    await pilot.stand(30);
+    assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDAA\?/);
+    pilot.answer("KEEP");
+    await pilot.stand(30);
+    assert.equal(g1000.question(), "");
+
+    // The one handed out already, after KEEP, CLR, and once deleted.
+    for (const answer of ["CLR", "LOAD", "LOAD"]) {
+      skyDemonConnect.pick(2);
+      await pilot.stand(30);
+      assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDAA\?/);
+      pilot.answer(answer);
+      await pilot.stand(30);
+      assert.equal(g1000.question(), "");
+      if (answer === "LOAD") {
+        assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDAA"]);
+        pilot.deletePlan();
+      }
+    }
+    assert.equal(g1000.loads, 3);
+  },
+
+  // A file saved before the flight, its routes from elsewhere: the one
+  // handed out is no route for the flight, until the pilot picks it.
+  "three routes, the one handed out picked away from its start": async (
+    world,
+  ) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    skyDemon.save(AWAY, { file: "Tour", ago: 3600 });
+    await pilot.prepare();
+    g1000.mfd.told(
+      /^SkyDemonConnect: No route for this flight: EDBB-EDCC starts /,
+    );
+    assert.equal(g1000.loads, 0);
+    skyDemonConnect.pick(1);
+    await pilot.stand(30);
+    assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDCC\?/);
+    pilot.answer("LOAD");
+    await pilot.stand(30);
+    assert.equal(g1000.loads, 1);
+  },
+
+  // Picked where it doesn't start and asked about, a route goes by itself
+  // once MSFS moved the aircraft to its start, its question closed; the
+  // EFB app's page and the log say each.
+  "two routes, one picked away from its start, then there": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
+    skyDemon.save(AWAY, { file: "Tour", ago: 3600 });
+    await pilot.prepare();
+    skyDemonConnect.pick(2);
+    await pilot.stand(30);
+    assert.match(g1000.question(), /^Load the SkyDemon route EDCC-EDBB\?/);
+    assert.match(
+      efb.status.last,
+      /^The G1000 asks whether to load EDCC-EDBB: answer LOAD or KEEP on the MFD$/,
+    );
+    skyDemonConnect.log.told(
+      'route: the G1000 on "Tour (route 2 of 2)": asks LOAD or KEEP',
+    );
+    assert.equal(g1000.loads, 0);
+
+    world.msfs.move(EDCC);
+    await pilot.stand(30);
+    assert.equal(g1000.question(), "");
+    assert.deepEqual(g1000.flightPlan(), ["EDCC", "VRP01", "EDBB"]);
+    assert.equal(g1000.loads, 1);
+    assert.match(efb.status.last, /^The G1000: EDCC-EDBB loaded$/);
+    g1000.mfd.told(SET_UP("122"));
+  },
+
+  // The same answered with KEEP, picked again and answered with KEEP once
+  // more, SkyDemonConnect not running as the aircraft gets there: started
+  // again it knows no pick, but hands out the route the avionics hold,
+  // which is asked about again there, and LOAD loads it.
+  "two routes, one picked again after KEEP, then at its start, SkyDemonConnect restarted meanwhile":
+    async (world) => {
+      const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
+      skyDemon.save(AWAY, { file: "Tour", ago: 3600 });
+      await pilot.prepare();
+      for (let i = 0; i < 2; i++) {
+        skyDemonConnect.pick(2);
+        await pilot.stand(30);
+        assert.match(g1000.question(), /^Load the SkyDemon route EDCC-EDBB\?/);
+        pilot.answer("KEEP");
+        await pilot.stand(30);
+        assert.equal(g1000.question(), "");
+        assert.match(
+          efb.status.last,
+          /^EDCC-EDBB not loaded: you chose KEEP or closed the question\./,
+        );
+      }
+
+      g1000.log.expectError("SkyDemonConnect isn't answering");
+      skyDemonConnect.quit();
+      await pilot.stand(30);
+      world.msfs.move(EDCC);
+      await pilot.stand(60);
+      assert.equal(g1000.loads, 0);
+      assert.equal(g1000.question(), "");
+      skyDemonConnect.start();
+      await pilot.stand(60);
+      assert.match(g1000.question(), /^Load the SkyDemon route EDCC-EDBB\?/);
+      assert.equal(g1000.loads, 0);
+      pilot.answer("LOAD");
+      await pilot.stand(30);
+      assert.equal(g1000.loads, 1);
+      assert.match(efb.status.last, /^The G1000: EDCC-EDBB loaded$/);
+      g1000.mfd.told(SET_UP("122"));
+    },
+
+  // Another route picked at the stand by mistake, then the right one:
+  // the other's question goes. The one still in the avionics isn't loaded
+  // again, but the cockpit is set up for it once there is power; deleted,
+  // or another that starts there, it loads by itself.
+  "three routes, another picked at the stand by mistake": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    skyDemon.save(TOUR, { file: "Tour", ago: 3600 });
+    await pilot.stand(30);
+    assert.equal(g1000.loads, 1);
+
+    const mistaken = async () => {
+      skyDemonConnect.pick(2);
+      await pilot.stand(10);
+      assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDAA\?/);
+    };
+    await mistaken();
+    skyDemonConnect.pick(1);
+    await pilot.stand(10);
+    assert.equal(g1000.question(), "");
+    g1000.log.told("EDAA-EDBB: picked, the flight plan is that already");
+    pilot.powerOn();
+    await pilot.stand(30);
+    g1000.mfd.told(SET_UP("078"));
+    assert.equal(g1000.loads, 1);
+
+    // Picked once more, nothing; once deleted, loaded.
+    skyDemonConnect.pick(1);
+    await pilot.stand(10);
+    assert.equal(g1000.loads, 1);
+    pilot.deletePlan();
+    skyDemonConnect.pick(1);
+    await pilot.stand(10);
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+    assert.equal(g1000.loads, 2);
+
+    await mistaken();
+    skyDemonConnect.pick(3);
+    await pilot.stand(10);
+    assert.equal(g1000.question(), "");
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDCC"]);
+    assert.equal(g1000.loads, 3);
+  },
+
+  // Another route picked in flight by mistake, then the one flown again:
+  // that one is in the avionics, so its question goes, and none comes.
+  "three routes, the one flown picked again": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    skyDemon.save(TOUR, { file: "Tour", ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    await pilot.flyTo(along(EDAA, 0, 6));
+    skyDemonConnect.pick(2);
+    await pilot.flyTo(along(EDAA, 0, 7));
+    assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDAA\?/);
+    skyDemonConnect.pick(1);
+    await pilot.flyTo(along(EDAA, 0, 8));
+    assert.equal(g1000.question(), "");
+    g1000.log.told("EDAA-EDBB: picked, the flight plan is that already");
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+    assert.equal(g1000.loads, 1);
+  },
+
+  // Both taps between two requests of the G1000's, in either order: it
+  // does both, the load first. The route saved the day before starts
+  // elsewhere, so the airport is set up, whose QNH the pilot changed.
+  "Load in the G1000 and Set up the cockpit now, tapped within a second":
+    async (world) => {
+      const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+      const { efb, cockpit } = world;
+      skyDemon.save(route(EDBB, EDCC), { ago: 86400 });
+      await pilot.prepare();
+      const taps = [() => pilot.tapLoad(), () => pilot.tapSetUp()];
+      for (const [n, both] of [taps, taps.slice().reverse()].entries()) {
+        pilot.set({ "KOHLSMAN SETTING MB:1": 990 });
+        await skyDemonConnect.asked("G1000");
+        await pilot.stand(0.5);
+        both[0]();
+        await pilot.stand(1.2);
+        both[1]();
+        await pilot.stand(20);
+        assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+        assert.equal(g1000.loads, n + 1);
+        assert.equal(cockpit.read("KOHLSMAN SETTING MB:1"), 1013);
+        assert.equal(efb.status.last, "The G1000: EDBB-EDCC loaded");
+      }
+    },
+
+  // Without a route plugin, the EFB app sends a route picked at its start
+  // by itself, but not the one it sent last again, and offers one picked
+  // in flight, for a tap on Send.
+  "without a route plugin, routes picked": withoutRoutePlugin(async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, efb } = world;
+    skyDemon.save(TOUR, { file: "Tour", ago: 3600 });
+    await pilot.prepare();
+    for (const number of [1, 2, 1]) {
+      skyDemonConnect.pick(number);
+      await pilot.stand(10);
+    }
+    assert.match(efb.status.last, /^Handed to the avionics at /);
+    assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB"]);
+    skyDemonConnect.pick(3);
+    await pilot.stand(30);
+    assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB", "EDAA VRP01 EDCC"]);
+
+    await pilot.depart(EDCC);
+    await pilot.flyTo(along(EDAA, 0, 6));
+    skyDemonConnect.pick(1);
+    await pilot.flyTo(along(EDAA, 0, 7));
+    efb.status.told(
+      "Not sent: the route you picked. Tap Send to avionics to replace the flight plan",
+    );
+    assert.equal(efb.sent.length, 2);
+
+    // Back to the one sent: the page says so, not to send it.
+    skyDemonConnect.pick(3);
+    await pilot.flyTo(along(EDAA, 0, 8));
+    assert.match(efb.status.last, /^Handed to the avionics at /);
+    skyDemonConnect.pick(1);
+    await pilot.flyTo(along(EDAA, 0, 9));
+    pilot.tapSend();
+    await pilot.flyTo(EDBB);
+    assert.equal(efb.sent[2], "EDAA VRP01 EDBB");
+    assert.equal(efb.inAir, 1);
+  }),
+
+  // The way back picked on the way out, and not loaded: the arrival is
+  // still preset at the destination flown to, not at the airport left.
+  "the way back picked in flight": pickedTheWayBack,
+  "without a route plugin, the way back picked in flight": withoutRoutePlugin(
+    (world) => pickedTheWayBack(world),
+  ),
 
   // The newest file's route is the one handed out: a route saved at the
   // stand, where it starts, loads by itself, and the cockpit is set up
@@ -293,7 +603,7 @@ module.exports = {
 
     g1000.mfd.told("No route for this flight: EDBB-EDCC starts 14 NM away");
     efb.status.told(
-      "No route for this flight: your newest, EDBB-EDCC, starts 14 NM away",
+      "No route for this flight: your newest, EDBB-EDCC, starts 14 NM away. To use it, tap Load in the G1000",
     );
     assert.equal(g1000.question(), "");
     assert.equal(g1000.loads, 0);
