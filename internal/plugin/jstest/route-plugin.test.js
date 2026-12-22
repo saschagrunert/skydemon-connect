@@ -2486,7 +2486,7 @@ test("toldQuery: asked while the question is open, kept with KEEP or closed with
   await ask("b");
   dialog.closes[1]();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(toldOf(p), ["kept", "b", null]);
+  assert.deepEqual(toldOf(p), ["closed", "b", null]);
   // LOAD: nothing while it loads.
   await ask("c");
   dialog.accepts[2](null, true);

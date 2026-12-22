@@ -47,6 +47,11 @@ test("Sender: where a route plugin loads the routes, the page says what it did w
       `${name} not loaded: you chose KEEP or closed the question. To load it, tap Load in the G1000`,
     ],
     [
+      "closed",
+      "",
+      `${name} not loaded: you chose KEEP or closed the question. To load it, tap Load in the G1000`,
+    ],
+    [
       "old",
       "said",
       `${name} not loaded: saved before this flight, starts 0.0 NM away. To load it, tap Load in the G1000`,
@@ -79,7 +84,7 @@ test("Sender: where a route plugin loads the routes, the page says what it did w
     assert.equal(s.canSend.get(), state !== "tooMany", state);
     assert.equal(
       s.page.get().send,
-      ["kept", "old", "none", "emptied"].includes(state),
+      ["kept", "closed", "old", "none", "emptied"].includes(state),
       state,
     );
     assert.equal(

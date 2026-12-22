@@ -24,18 +24,21 @@ const (
 // The states of RouteStateParam: loaded; asked, LOAD or KEEP not
 // answered yet; busy, not asked yet, as the avionics ask a question of
 // their own; unasked, not asked, as the question can't be shown,
-// RouteTextParam saying why; kept, answered with KEEP or the question
-// closed; old, saved before the flight, away from its start, not loaded;
-// none, no route for the flight; emptied, loaded, but the avionics emptied
-// their flight plan as their power went off, away from its start or flown;
-// tooMany, of too many points for the avionics; failed, not loaded,
-// RouteTextParam saying why.
+// RouteTextParam saying why; kept, answered with KEEP, or the question
+// closed where that is KEEP; closed, the question closed without an
+// answer, so that a turnaround at its start loads it by itself; old, saved
+// before the flight, away from its start, not loaded; none, no route for
+// the flight; emptied, loaded, but the avionics emptied their flight plan
+// as their power went off, away from its start or flown; tooMany, of too
+// many points for the avionics; failed, not loaded, RouteTextParam saying
+// why.
 const (
 	routeLoaded  = "loaded"
 	routeAsked   = "asked"
 	routeBusy    = "busy"
 	routeUnasked = "unasked"
 	routeKept    = "kept"
+	routeClosed  = "closed"
 	routeOld     = "old"
 	routeNone    = "none"
 	routeEmptied = "emptied"
@@ -52,6 +55,7 @@ func RouteStates() map[string]string {
 		routeBusy:    "asks once its own question is closed",
 		routeUnasked: "not loaded, LOAD or KEEP not asked",
 		routeKept:    "not loaded, answered with KEEP or the question closed",
+		routeClosed:  "not loaded, the question closed",
 		routeOld:     "not loaded, saved before the flight",
 		routeNone:    "no route for this flight",
 		routeEmptied: "no longer loaded, the avionics emptied their flight plan as their power went off",
@@ -98,7 +102,7 @@ func (t routeTold) tray() string {
 		return ", loaded"
 	case routeAsked:
 		return ", asks LOAD or KEEP"
-	case routeBusy, routeUnasked, routeKept, routeOld, routeEmptied, routeTooMany:
+	case routeBusy, routeUnasked, routeKept, routeClosed, routeOld, routeEmptied, routeTooMany:
 		return ", not loaded"
 	}
 

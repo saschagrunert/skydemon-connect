@@ -1131,14 +1131,14 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.arrive(EDBB);
         await pilot.shutDown();
         const landed =
-          /^Landed at EDBB \| .* \| planned 0:07 \| Block time \| 0:09 \| Fuel used \| [\d.]+ L \| planned 3\.2 L \| Engine start \| /;
-        assert.match(page.said("landedCard"), landed);
+          /^Landed at EDBB \| .* \| Flight time \| 0:0\d \| 0:07 \| .* \| Fuel used \| L \| [\d.]+ \| 3\.2 \| .* \| Block time \| 0:09 \| Engine start \| /;
+        assert.match(page.said("landed"), landed);
         const times = (text) => text.replace(/\b\d\d(:\d\dZ)/g, "$1");
-        const was = page.said("landedCard");
+        const was = page.said("landed");
         msfs.setClock(5 * 3600);
         await pilot.stand(3);
-        assert.notEqual(page.said("landedCard"), was);
-        assert.equal(times(page.said("landedCard")), times(was));
+        assert.notEqual(page.said("landed"), was);
+        assert.equal(times(page.said("landed")), times(was));
       }),
   );
 
@@ -1207,9 +1207,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await fly(pilot, skyDemon);
           await pilot.arrive(EDBB);
           await pilot.shutDown();
-          const said = page.said("landedCard");
+          const said = page.said("landed");
           assert.match(said, /Flight time .* Fuel used /, what);
-          assert.doesNotMatch(said, /planned/, what);
+          assert.doesNotMatch(said, /Planned/, what);
         });
       }
     },
@@ -1225,7 +1225,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           entries: [{ levelFt: 0, kt: 110, burn: 26 }],
         };
         const page = efb.open();
-        const planned = () => /planned/.test(page.said("landedCard"));
+        const planned = () => /Planned/.test(page.said("landed"));
         skyDemon.save(route(EDAA, EDBB, { performance }), { ago: 3600 });
         await pilot.prepare();
         await pilot.depart(EDBB);
@@ -1236,7 +1236,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.depart(EDCC);
         await pilot.arrive(EDCC);
         await pilot.shutDown();
-        assert.match(page.said("landedCard"), /Fuel used/);
+        assert.match(page.said("landed"), /Fuel used/);
         assert.ok(!planned());
         skyDemon.save(route(EDCC, EDAA, { performance }));
         await pilot.stand(60);
@@ -1244,8 +1244,8 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.arrive(EDAA);
         await pilot.shutDown();
         assert.match(
-          page.said("landedCard"),
-          /Flight time .* planned .* Fuel used .* planned /,
+          page.said("landed"),
+          /Planned .* Flight time \| 0:\d\d \| 0:\d\d \| .*Fuel used \| L \| [\d.]+ \| [\d.]+ \| /,
         );
       }),
   );
@@ -1276,10 +1276,16 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           }
           pilot.set({ "SIM ON GROUND": 1, "PLANE ALT ABOVE GROUND": 0 });
           await pilot.stand(20);
-          assert.doesNotMatch(page.said("landedCard"), /Touchdown/);
+          // The one before in its own row alone.
+          const none = () =>
+            assert.match(
+              page.said("landed"),
+              /\d\dZ \| 540 \| .* \| \d\d:\d\dZ \| \u2013 \| \u2013 \| \u2013 \| \u2013 \| Engine/,
+            );
+          none();
           pilot.stopEngine();
           await pilot.stand(20);
-          assert.doesNotMatch(page.said("landedCard"), /Touchdown/);
+          none();
         });
       }
     },
@@ -1316,10 +1322,18 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.arrive(EDBB);
 
           const LANDED =
-            (planned ? "Landed at EDBB" : "Landed") +
-            " | \\d\\d:\\d\\dZ( · [^|]*)? | Flight time | \\d:\\d\\d" +
-            (planned ? " | planned 0:07" : "") +
-            " | Block time | \\d:\\d\\d";
+            "Landed at EDBB | \\d\\d:\\d\\dZ" +
+            (planned
+              ? " | Flown | Planned | Difference" +
+                " | Flight time | 0:0\\d | 0:07 | \\S+( min)?" +
+                " | Fuel used | L | [\\d.]+ | 7\\.2 | \\S+" +
+                " | [\\d.]+ gal, planned 1\\.9" +
+                " | Distance | NM | 1\\d | 14 | \\S+" +
+                " | Block time | \\d:\\d\\d"
+              : " | · | Bb airfield | Flight time | \\d:\\d\\d" +
+                " | Block time | \\d:\\d\\d" +
+                " | Fuel used | [\\d.]+ L | [\\d.]+ gal" +
+                " | Distance | \\d+ NM");
           const TIMES = [
             "Engine start",
             "Off blocks",
@@ -1328,21 +1342,19 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             "On blocks",
           ].map((name) => " | " + name + " | \\d\\d:\\d\\dZ");
           const REST =
-            " | Touchdown | 160 ft/min" +
-            TIMES.join("") +
-            "( | Engine stop | \\d\\d:\\d\\dZ)?" +
+            " | Touchdown | 160 ft/min | 0 kt crosswind | · | 0 kt headwind" +
             (planned
               ? ""
-              : " | Cruise measured | At 3,500 ft, over \\d+ min" +
-                " | 120 kt TAS, [\\d.]+ L/h \\([\\d.]+ gal/h\\)" +
-                " | For the weight, .*");
+              : " | At 3,500 ft, over \\d+ min" +
+                " | 120 kt TAS, [\\d.]+ L/h | [\\d.]+ gal/h") +
+            TIMES.join("") +
+            "( | Engine stop | \\d\\d:\\d\\dZ)?";
           const says = (text) =>
             assert.match(
-              page.said("landedCard"),
+              page.said("landed"),
               new RegExp("^" + text.replace(/\| /g, "\\| ") + "$"),
             );
-          // No fuel used while the engine runs, also with the next route
-          // loaded meanwhile.
+          // Also with the next route loaded meanwhile.
           says(LANDED + REST);
           skyDemon.save(route(EDBB, EDCC, { loads, performance }));
           await pilot.stand(30);
@@ -1356,13 +1368,10 @@ for (const [aircraft, avionics] of AIRCRAFT) {
 
           pilot.stopEngine();
           await pilot.stand(5);
-          const fuel = planned
-            ? " | Fuel used | [\\d.]+ L | planned 7\\.2 L"
-            : " | Fuel used | [\\d.]+ L | [\\d.]+ gal";
-          says(LANDED + fuel + REST);
+          says(LANDED + REST);
           // Cold and dark, and set up for the next flight, its fuel
           // loaded: of the flight flown still.
-          const was = page.said("landedCard");
+          const was = page.said("landed");
           assert.match(was, /\| On blocks \| .* \| Engine stop \| /);
           // Its block times aren't told twice.
           assert.equal(page.said("times"), "");
@@ -1370,7 +1379,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.stand(60);
           await pilot.prepare();
           assert.match(page.said("statusBar"), SET);
-          assert.equal(page.said("landedCard"), was);
+          assert.equal(page.said("landed"), was);
           pilot.startEngine();
           await pilot.stand(1);
           assert.ok(!page.shown("landedCard"));
@@ -1379,8 +1388,8 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.arrive(EDCC);
           await pilot.shutDown();
           assert.match(
-            page.said("landedCard"),
-            /^Landed at EDCC .* \| planned 0:1\d \| Block time \| 0:1\d \| Fuel used \| [\d.]+ L \| planned [\d.]+ L/,
+            page.said("landed"),
+            /^Landed at EDCC .* \| Flight time \| 0:\d\d \| 0:1\d \| .* \| Fuel used \| L \| [\d.]+ \| [\d.]+ \| .* \| Block time \| 0:1\d \| /,
           );
         }),
     );

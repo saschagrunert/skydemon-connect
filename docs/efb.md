@@ -177,8 +177,8 @@ sets up the cockpit anew, see
   the fuel left there, in amber with
   `Less than 30 min of usable fuel left there`, by the burn SkyDemon
   plans, in red with `No usable fuel left there`. After the landing,
-  where and when you landed instead, with
-  [the flight summed up](#the-flight-summed-up).
+  [the flight summed up](#the-flight-summed-up) instead and the next
+  route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
   aircraft, the fuel on board and its flow, once an engine runs, and
   whether MSFS's unlimited fuel is on.
@@ -188,13 +188,14 @@ sets up the cockpit anew, see
   and [the block times](#the-block-times).
 
 <img src="images/efb/landed-936.png" width="420"
-alt="The page Flight after the landing: Landed at EDFE, 15:26Z; the
-flight time 0:42, planned 0:40, the block time 0:51, the fuel used 24.1
-L, planned 23.6 L, and the touchdown 160 ft/min; the block times; the
-cruise measured at 4,500 ft over 33 min, 115 kt TAS and 31.8 L/h, below
-it SkyDemon's own; the pilot log with every point passed">
+alt="The page Flight after the landing: Landed at EDFE, 15:34Z; a table
+of the flight time, fuel used, distance, cruise and fuel burn, flown,
+planned and their difference, 9 minutes more for the headwind, a longer
+way and the climb; the block time and the touchdown; the block times;
+Next: EDFE-EDKB, route 2 of 2, with its distance, time and fuel, and to
+set the parking brake and stop the engine; its pilot log">
 
-After the landing.
+After the landing at a stop.
 
 ## The pilot log
 
@@ -206,19 +207,19 @@ point for the leg's true airspeed, time and fuel, and the point's
 position, or its elevation and its
 [frequencies to tune](#tap-a-frequency).
 
-In flight, as SkyDemon saves no winds with a route, the page fills in
-from the aircraft: for each point ahead the time to it, its ETA and,
-above the fuel planned, the fuel left there. The points passed fold into
-one row, e.g. **3 points passed, SGB 15:01Z**: tap it for each, with the
-time it was passed and the takeoff as ATD. A point you have open stays
-as you pass it, with those after it, and closes at the next; after the
-landing all show. The log goes on leg by leg as you pass the points, also
-as the avionics' GPS sequences, and never goes back. Save the route again
-in flight, e.g. with another altitude, and the times of the points passed
-stay. Save the next route in flight, and the log stays with the one you fly
-until you land, or load or send the other. After the landing the log stays
-too, until the next takeoff or route, or, at the route's own start, until
-you start the engine again.
+In flight, as SkyDemon saves no winds with a route, the page fills in from
+the aircraft: for each point ahead the time to it, its ETA and, above the
+fuel planned, the fuel left there. Two or more points passed fold into one
+row, e.g. **3 points passed, SGB 15:01Z**: tap it for each, with the time
+it was passed and the takeoff as ATD. A point you have open stays as you
+pass it, with those after it, and closes at the next; after the landing
+all show. The log goes on leg by leg as you pass the points, also as the
+avionics' GPS sequences, and never goes back. Save the route again in
+flight, e.g. with another altitude, and the times of the points passed
+stay. Save the next route in flight, and the log stays with the one you
+fly until you land, or load or send the other. After the landing the log
+stays too, until the next takeoff or route, or, at the route's own start,
+until you start the engine again.
 
 ### Tap a frequency
 
@@ -261,31 +262,59 @@ The exact rules: [The pilot log](rules.md#the-pilot-log) and
 
 ### The flight summed up
 
-After the landing the page says at its top, until you start the engine
-again, or take off again with it kept running:
+After the landing a card at the top of the page sums up the flight, until
+you start the engine again, or take off again with it kept running. Flown
+by the route from its start to its destination, it compares:
 
-- **Flight time**, **Block time** once on blocks, and **Fuel used** once
-  the engines stop, with what the route planned. The plan is in still
-  air, as the pilot log is, so wind makes a difference. There is no fuel
-  used where you added fuel between engine start and stop, and neither
-  it nor a cruise measured with MSFS's unlimited fuel. The fuel
-  planned has the taxi fuel in it, which the pilot log's total hasn't. It
-  is of the route you took off with, also once you saved or picked the
-  next one in flight; nothing planned shows where you also flew something
-  else in the same flight, e.g. circuits with touch and goes or short
-  stops.
-- **Touchdown:** how fast the aircraft came down at the last one, so
-  after a bounce it isn't the hardest.
-- **Cruise measured:** for each altitude you held for 5 minutes or more
-  with a steady speed and power, the speed and the fuel burn, with the
-  minutes they rest on, and SkyDemon's own figures there.
+- **Flight time**, flown and planned, and below it what made the
+  difference, from 2 minutes on, e.g. `headwind +4 min · longer way +3 min`.
+  The plan is in still air, without a climb, and straight from point to
+  point. So `headwind` is what the wind cost you, `tailwind` what it
+  gave, `longer way` the miles you flew beside the plan's, `climb` the
+  slower speed as you climbed, `paused` an active pause, in which the
+  sim's clock runs on, and `slower` or `faster` your airspeed against the
+  plan's for the rest.
+- **Fuel used**, from the engine start on, still counting until the
+  engines stop. The fuel planned has the taxi fuel in it, which the pilot
+  log's total hasn't. There is none where you added fuel in between.
+- **Distance** flown over the ground, against the route's.
+- **Cruise** and **Fuel burn** at the altitude you held longest, for 5
+  minutes or more with a steady speed and power, beside the figures of
+  SkyDemon's cruise profile there. A climb isn't measured: it changes too
+  much with the weight, speed and air.
 
-To plan with the cruise measured, type it into the cruise profile of
-your SkyDemon aircraft before you start the engine again:
-SkyDemonConnect never changes one. It keeps the last ones of each
-aircraft for
-[Create SkyDemon aircraft](#create-skydemon-aircraft). A climb isn't
-measured: it changes too much with the weight, speed and air.
+Below are the block time, the last **Touchdown**, so after a bounce it
+isn't the hardest, and the block times. The touchdown has how fast the
+aircraft came down, its airspeed, and the wind across and along its nose.
+**Point by point** unfolds when you passed each point of the route, how
+far that was off the plan and why, and the fuel left there. A point you
+didn't come near shows `–`, and its part counts to the next one's.
+
+Where the cruise is off SkyDemon's, the card says what to type into the
+cruise profile of your SkyDemon aircraft: SkyDemonConnect never changes
+one. It is what the aircraft did that day, with its weight, power and
+temperature, so type it in if you fly that way again. Where the tanks and
+the engines' fuel flow disagree by more than a tenth, the card says so in
+amber: plan with the tanks', as they are what runs dry. SkyDemonConnect
+keeps the cruises measured of each aircraft for
+[Create SkyDemon aircraft](#create-skydemon-aircraft), in
+`%LOCALAPPDATA%\SkyDemonConnect\measured.json`: delete it to forget them.
+
+The plan is the route's you took off with, also once you saved or picked
+the next one in flight. Without a route, landed elsewhere, or with touch
+and goes or short stops on the way, nothing is compared, nor by a route
+from an airport back to it without a point between: the card has the
+flight's figures and each altitude you cruised at, and of two landings or
+more a table with the touchdown, speed and wind of each, the latest 8.
+With MSFS's unlimited fuel there is neither fuel used nor a cruise.
+
+**Next** is a card below, once you landed where the next route starts, not
+elsewhere than planned, and the page has it: of a file of
+[several routes](routes.md#routes-with-several-landings) 20 seconds after
+the landing, else once you saved it. It says how far and long the route
+is, the fuel planned beside what is left on board, and what to do for it,
+e.g. `Set the parking brake and stop the engine: the cockpit, fuel and
+payload are then set`.
 
 The exact rules: [The flight summed up](rules.md#the-flight-summed-up).
 

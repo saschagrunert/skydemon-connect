@@ -226,6 +226,26 @@
   font-weight: normal;
 }
 
+/* The block times, in groups on a line, or one below the other, each time of
+   one width, so that they stand below each other: six fit the tablet's card,
+   three the narrowest column. In a small window, whose labels don't get
+   smaller with the text, no less than those need. */
+.skydemon-connect .sdc-lines {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: -16px;
+}
+.skydemon-connect .sdc-times {
+  flex: none;
+  margin-right: 0;
+  margin-bottom: 0;
+}
+.skydemon-connect .sdc-times .sdc-figure {
+  width: 4.9em;
+  min-width: 124px;
+  margin-right: 0;
+}
+
 /* Not set yet: what will be. */
 .skydemon-connect .sdc-coming .sdc-value {
   color: var(--dim);
@@ -265,13 +285,18 @@
   border-radius: 12px;
   background: var(--card);
 }
-.skydemon-connect .sdc-card > * {
+.skydemon-connect .sdc-card > *,
+.skydemon-connect .sdc-blocks > * {
   margin-bottom: 16px;
 }
-.skydemon-connect .sdc-card > .sdc-head {
+.skydemon-connect .sdc-card > .sdc-head,
+.skydemon-connect .sdc-blocks > .sdc-head {
   margin-bottom: 8px;
 }
-.skydemon-connect .sdc-card > .sdc-figures {
+.skydemon-connect .sdc-card > .sdc-figures,
+.skydemon-connect .sdc-blocks > .sdc-figures,
+.skydemon-connect .sdc-card > .sdc-blocks,
+.skydemon-connect .sdc-blocks > .sdc-lines {
   margin-bottom: 0;
 }
 
@@ -575,6 +600,101 @@
 }
 .skydemon-connect td {
   padding: 4px 24px 4px 0;
+}
+
+/* A flight beside its plan, see comparedHtml, its landings and its points, as
+   wide as the page: a line above each row, and what is said of it below it, as
+   wide as the table. Its numbers don't wrap, what else is in it may. Its
+   columns are as wide as set, but where a text needs more, e.g. "Fuel burn
+   gal/h" on a narrow page. */
+.skydemon-connect .sdc-table {
+  width: 100%;
+}
+.skydemon-connect .sdc-table td {
+  padding: 7px 0 6px;
+  border-top: 1px solid var(--rule);
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.skydemon-connect .sdc-table td:not(:first-child) {
+  padding-left: 8px;
+}
+.skydemon-connect .sdc-table td:first-child {
+  width: 35%;
+  text-align: left;
+}
+.skydemon-connect .sdc-table td:nth-child(2) {
+  width: 20%;
+  font-weight: bold;
+}
+.skydemon-connect .sdc-table td:nth-child(3) {
+  width: 21%;
+  color: var(--dim);
+}
+.skydemon-connect .sdc-table .sdc-label td {
+  padding-top: 0;
+  padding-bottom: 2px;
+  border-top: 0;
+  font-weight: normal;
+}
+.skydemon-connect .sdc-table .sdc-label td[colspan] {
+  padding: 0 0 8px;
+  white-space: normal;
+}
+/* Its heads just fit a column of 530 px, so each is as wide as it needs. */
+.skydemon-connect .sdc-landings {
+  font-size: 0.8571em;
+}
+.skydemon-connect .sdc-landings .sdc-label {
+  font-size: 0.8333em;
+}
+.skydemon-connect .sdc-landings td:nth-child(n) {
+  width: auto;
+}
+.skydemon-connect .sdc-landings td:nth-child(3) {
+  color: inherit;
+}
+
+/* Its text as the pilot log's, below a fold, whose text is smaller. */
+.skydemon-connect .sdc-most {
+  color: var(--dim);
+  font-size: 0.7857em;
+}
+.skydemon-connect .sdc-points {
+  table-layout: fixed;
+  font-size: 0.9167em;
+}
+.skydemon-connect .sdc-points td {
+  padding: 8px 0;
+  vertical-align: top;
+}
+.skydemon-connect .sdc-points .sdc-label {
+  font-size: 0.9091em;
+}
+.skydemon-connect .sdc-points td:first-child {
+  width: 37%;
+  white-space: normal;
+  word-wrap: break-word;
+}
+.skydemon-connect .sdc-points td:nth-child(2) {
+  width: 18%;
+  font-weight: normal;
+}
+.skydemon-connect .sdc-points td:nth-child(3) {
+  width: 13%;
+  color: inherit;
+  font-weight: bold;
+}
+.skydemon-connect .sdc-points .sdc-label td:nth-child(3) {
+  font-weight: normal;
+}
+.skydemon-connect .sdc-points .sdc-pos {
+  width: 100%;
+  color: var(--dim);
+}
+.skydemon-connect .sdc-points td:not(:first-child) .sdc-pos {
+  text-align: right;
 }
 
 /* 6 columns, as wide as the page, fixed: they fit a column of about 530 px, as

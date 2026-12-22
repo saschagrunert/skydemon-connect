@@ -127,6 +127,8 @@
         "versionLine",
         // Flight
         "landedCard",
+        "landed",
+        "nextRouteCard",
         "nextCard",
         "live",
         "logBox",
@@ -149,7 +151,12 @@
       // did, and unfolded, whether one opened the points passed, see
       // routeHtml.
       /** @type {Record<string, boolean>} */
-      this.open = { about: false, fuel: false, setup: false };
+      this.open = {
+        about: false,
+        fuel: false,
+        setup: false,
+        points: false,
+      };
       /** @type {Record<string, boolean>} */
       this.can = {};
       for (const name of Object.keys(this.open)) {
@@ -465,9 +472,10 @@
     }
 
     /**
-     * The Flight page: the landing, the next point and what the aircraft
-     * does now, then the pilot log, the nearest METAR and the block times,
-     * these two, in two columns, below what the aircraft does: see arrange.
+     * The Flight page: the landing and the next route, the next point and
+     * what the aircraft does now, then the pilot log, the nearest METAR and
+     * the block times, these two, in two columns, below what the aircraft
+     * does, and the next route above the pilot log: see arrange.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -476,7 +484,13 @@
         "",
         this.columns(
           [
-            div("landedCard", "sdc-card"),
+            div(
+              "landedCard",
+              "sdc-card",
+              div("landed", "sdc-blocks"),
+              ...this.folded("points"),
+            ),
+            div("nextRouteCard", "sdc-card"),
             div("nextCard", "sdc-card"),
             div("live", "sdc-plain"),
             div("fisCard", "sdc-card"),
@@ -594,6 +608,7 @@
           sender.setupState,
           sender.canSetUp,
           sender.steps,
+          sender.loadStatus,
         ],
         setup,
       );
@@ -770,6 +785,12 @@
         );
         column.appendChild(this.refs.metarCard.instance);
         column.appendChild(this.refs.times.instance);
+        // The next route's below the flight summed up, or beside it.
+        const next = wide ? this.refs.logBox : this.refs.nextCard;
+        /** @type {HTMLElement} */ (next.instance.parentElement).insertBefore(
+          this.refs.nextRouteCard.instance,
+          next.instance,
+        );
       }
       this.shownWide = wide;
       this.refs.main.instance.classList.toggle("sdc-wide", wide);
@@ -925,7 +946,8 @@
      * first line the summary, waiting then, with the line of the arrival
      * presets last, where that is all it did, see Sender.arrivalAlone.
      * Loaded since, the line of why it didn't load the fuel and payload is
-     * what that load came to, see Sender.loadsSince.
+     * what that load came to, see Sender.loadsSince, as is that of what the
+     * aircraft didn't take, where it didn't again.
      * @returns {SetupShown}
      */
     setupShown() {
@@ -937,7 +959,12 @@
         const since = s.loadsSince();
         const told = (/** @type {string[]} */ lines) =>
           lines
-            .map((l) => (since !== null && NOT_LOADED.test(l) ? since : l))
+            .map((l) =>
+              (since !== null && NOT_LOADED.test(l)) ||
+              (since && l.startsWith(PARTLY_LOADED))
+                ? since
+                : l,
+            )
             .filter(Boolean);
         return {
           summary: said || arrival,
@@ -971,6 +998,7 @@
       const status = s.status.get();
       // Not the green of a route sent for the flight before.
       const sent = s.sent.get() && (!s.route || s.counts(s.route));
+      const next = this.nextRoute();
       const line = statusOf({
         status,
         sent,
@@ -981,6 +1009,7 @@
         steps: s.steps.get(),
         setup: this.setupShown(),
         of: s.setupOf(),
+        next: !!next && next.text !== "",
       });
       // A triangle where the pilot has something to do on the page a tap
       // opens.
@@ -1096,9 +1125,13 @@
       // What a tap on its button asked for, see PageState.
       const asks = s.page.get().asks;
       this.html("setupHead", asks ? markedHtml("busy", asks) : line);
+      // Not what the card of the fuel and payload says of them, see showFuel.
+      const need = s.page.get().load;
+      const loaded = s.loadStatus.get();
       this.part(
         "setupBad",
         cells.bad
+          .filter((l) => l !== need && !saidPartly(loaded, l))
           .map((l) => '<div class="sdc-warn">' + escapeHtml(l) + "</div>")
           .join(""),
       );
@@ -1175,7 +1208,8 @@
      * flight, see Sender.countRoute, what the aircraft holds, see
      * ownLoadsHtml, without SkyDemon's plan. Where the page needs Load,
      * see PageState, it is on the Cockpit page too, which the status line
-     * opens, until the flight ends, with what it said.
+     * opens, until the flight ends, with what it said, and without why it
+     * is needed where that says it, see saidPartly.
      */
     showFuel() {
       const s = this.sender;
@@ -1183,6 +1217,7 @@
       const taxi = s.taxiStatus.get();
       const need = s.page.get().load;
       const said = s.loadStatus.get();
+      const why = need && !saidPartly(said, need) ? need : "";
       const own =
         !d && s.noRoute.get() !== "" ? ownLoadsHtml(s.aircraft.get()) : "";
       const more = d ? loadsHtml(d) : "";
@@ -1200,8 +1235,8 @@
       );
       let loaded = "";
       const missed = s.page.get().missed;
-      if (need) {
-        loaded = markedHtml(missed ? "warn" : "", need);
+      if (why) {
+        loaded = markedHtml(missed ? "warn" : "", why);
       } else if (s.page.get().later && said === "") {
         loaded = markedHtml("", s.page.get().later);
       } else if (
@@ -1228,10 +1263,10 @@
       // Amber where something is wrong, not where the set-up is off.
       this.part(
         "needLine",
-        taxi || missed
-          ? '<div class="sdc-warn">' + escapeHtml(taxi || need || "") + "</div>"
-          : need
-            ? markedHtml("", need)
+        taxi || (missed && why)
+          ? '<div class="sdc-warn">' + escapeHtml(taxi || why) + "</div>"
+          : why
+            ? markedHtml("", why)
             : "",
       );
       this.shown("needButtons", need !== null);
@@ -1418,7 +1453,7 @@
       const d = this.logShown();
       const live = sender.live.get();
       this.showDetails(live);
-      this.showNext();
+      this.showTimes();
       this.part(
         "live",
         pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")),
@@ -1462,14 +1497,34 @@
     /**
      * The block times, and once the flight is summed up after its landing,
      * where the aircraft landed and that, see landedHtml, which has the
-     * times then, in their place.
+     * times then, in their place, with the points of the route flown to
+     * unfold, see pointsHtml, and the next route, see nextRouteHtml. Also
+     * each second, see showLive: the airport it landed at is looked up, and
+     * what the pilot does for the next route changes.
      */
     showTimes() {
       const s = this.sender;
       const times = s.times.get();
-      this.part("landedCard", landedHtml(times, s.landedAt(), s.flown.get()));
+      const flown = s.flown.get();
+      const landed = landedHtml(times, s.landedAt(), flown);
+      this.part("landed", landed);
+      const { line, more } = pointsHtml(times.takeoff, landed ? flown : null);
+      this.fold("points", line, more);
+      this.shown("landedCard", landed !== "");
+      const next = this.nextRoute();
+      const was = this.written.nextRouteCard;
+      this.part("nextRouteCard", nextRouteHtml(this.routeShown(), next));
+      // The status line leaves what it says to it, see statusOf.
+      if (was !== this.written.nextRouteCard) {
+        this.showStatus();
+      }
       this.showNext();
       this.part("times", this.landedShown() ? "" : timesHtml(times));
+    }
+
+    /** The next route after the landing, once the flight is summed up. */
+    nextRoute() {
+      return this.landedShown() ? this.sender.nextRoute() : null;
     }
 
     /** Shows the page again, as it is now: see hidden. */

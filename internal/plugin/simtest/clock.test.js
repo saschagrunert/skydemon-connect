@@ -55,16 +55,29 @@ test("the block times and the pilot log's move with the sim's clock as the pilot
     ago: names.map((name) => span(f.times[name], f.now)),
     passed: f.passed.map((at) => span(at, f.now)),
   });
+  // Its sums to a millionth: the clock's times are added in another order.
+  const near = (summed) =>
+    JSON.parse(
+      JSON.stringify(summed, (_, v) =>
+        typeof v === "number" ? Math.round(v * 1e6) / 1e6 + 0 : v,
+      ),
+    );
   const unset = await flown(0);
+  assert.equal(unset.summed.points.length, 3);
   assert.equal(unset.passed.length, 3);
   assert.ok(unset.passed.every((at) => at !== null));
   for (const set of [-HOUR_S, 5 * HOUR_S, -60, 13 * HOUR_S]) {
     const f = await flown(set);
     // As long ago as in the flight whose clock nobody set.
     assert.deepEqual(as(f), as(unset), "set by " + set + " s");
-    // And summed up alike: the plan, the fuel used and the touchdown.
+    // And summed up alike: the plan, the fuel used, the touchdown, and
+    // the points, by the time since the takeoff.
     assert.ok(f.summed.planned.sec > 0 && f.summed.fuelGal > 0);
-    assert.deepEqual(f.summed, unset.summed, "set by " + set + " s");
+    assert.deepEqual(
+      near(f.summed),
+      near(unset.summed),
+      "set by " + set + " s",
+    );
   }
 });
 

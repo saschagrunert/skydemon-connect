@@ -84,14 +84,23 @@ class World {
    * one its scripts are installed with, none unless given. seed is what
    * its chance comes of. efbAfter and pluginAfter are when the EFB and
    * the avionics load their scripts, in seconds of the session, both
-   * before FLIGHT_STARTS_S.
+   * before FLIGHT_STARTS_S. begunInAir says that the scenario puts the
+   * aircraft into the air itself, without a takeoff.
    */
   constructor(options) {
     const o = Object.assign(
-      { avionics: "G1000", at: EDAA, seed: 1, efbAfter: 0.3, pluginAfter: 0.7 },
+      {
+        avionics: "G1000",
+        at: EDAA,
+        seed: 1,
+        efbAfter: 0.3,
+        pluginAfter: 0.7,
+        begunInAir: false,
+      },
       options,
     );
     this.options = o;
+    this.begunInAir = o.begunInAir;
     this.clock = new Clock();
     this.timeline = new Timeline(() => this.clock.seconds());
     this.random = seeded(o.seed);

@@ -914,8 +914,8 @@
     }
 
     /**
-     * Tells of route, not loaded now, as state says why, "old", "kept" or
-     * "unasked", with text, see tells: that it is loaded, with what was
+     * Tells of route, not loaded now, as state says why, "old", "kept",
+     * "closed" or "unasked", with text, see tells: that it is loaded, with what was
      * said of it then, where the FMS still holds it, e.g. one to be loaded
      * again for points not found as the aircraft left its start, or saved
      * again since and answered with KEEP.
@@ -1564,7 +1564,7 @@
         if (this.asked === seq) {
           // Closed without an answer: not loaded anew, as with KEEP.
           if (this.pending) {
-            this.tellsNotLoaded(this.pending, "kept");
+            this.tellsNotLoaded(this.pending, "closed");
           }
           this.pending = null;
         }

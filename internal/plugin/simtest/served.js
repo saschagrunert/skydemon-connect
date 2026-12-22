@@ -82,6 +82,62 @@ async function pickedTheWayBack(world) {
   assert.equal(flown.route.points.at(-1).lon, EDBB.lon);
 }
 
+/**
+ * Flies the first of a file's two routes, with the page in the browser's
+ * window too: once landed, the flight summed up, and the next route as
+ * SkyDemonConnect hands it out, with what then happens as the engine
+ * stops.
+ */
+async function nextOfTheFile(world) {
+  const { pilot, skyDemon, efb, cockpit, avionics: g1000 } = world;
+  const browser = browserOf(world);
+  const page = efb.open();
+  const of = (litres) => ({
+    loads: [
+      { name: "Fuel", fuel: true, amount: litres },
+      { name: "Pilot", fuel: false, amount: 80 },
+    ],
+  });
+  skyDemon.save([route(EDAA, EDBB, of(100)), route(EDBB, EDCC, of(120))], {
+    file: "Two",
+    ago: 3600,
+  });
+  await pilot.prepare();
+  browser.open();
+  await pilot.depart(EDBB);
+  await pilot.flyTo(EDBB);
+  await pilot.land();
+  // Summed up, the next one not handed out yet.
+  await pilot.taxi(5);
+  assert.match(page.said("landed"), /^Landed at EDBB /);
+  assert.ok(!page.shown("nextRouteCard"));
+  await pilot.taxi(40);
+  const card =
+    /^Next: EDBB-EDCC \| Route 2 of 2 \| · \| EDBB to EDCC \| Distance \| 18 NM \| Fuel planned \| 120\.0 L \| [\d.]+ L on board/;
+  // Not the fuel: of an aircraft SkyDemonConnect doesn't have, its unit
+  // isn't known.
+  const all = "the engine: the cockpit and payload are then set";
+  assert.match(page.said("nextRouteCard"), card);
+  assert.ok(page.said("nextRouteCard").endsWith(all));
+  assert.doesNotMatch(page.said("statusBar"), /waiting until/);
+  browser.shows(page);
+  await pilot.park();
+  await pilot.shutDown();
+  assert.match(page.said("nextRouteCard"), card);
+  assert.match(page.said("nextRouteCard"), / L on board$/);
+  assert.equal(Math.round(cockpit.fuelLitres()), 109);
+  if (g1000) {
+    assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+  } else {
+    assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB", "EDBB VRP01 EDCC"]);
+  }
+  browser.shows(page);
+  pilot.startEngine();
+  await pilot.stand(2);
+  assert.ok(!page.shown("landedCard") && !page.shown("nextRouteCard"));
+  browser.close();
+}
+
 // What shows or hides each button of the page, see view.js.
 const AROUND = {
   file: "buttons",
@@ -859,6 +915,7 @@ module.exports = {
   // aircraft took off, as the route just flown does.
   "a round trip, then the next route from the same airport": async (world) => {
     const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    const page = world.efb.open();
     skyDemon.save([route(EDAA, EDAA), route(EDAA, EDBB)], {
       file: "Two",
       ago: 3600,
@@ -867,7 +924,15 @@ module.exports = {
     g1000.mfd.told("EDAA-EDAA loaded");
     await pilot.depart(EDBB);
     await pilot.flyTo(along(EDAA, 45, 6));
-    await pilot.arrive(EDAA);
+    await pilot.flyTo(EDAA);
+    await pilot.land();
+    await pilot.taxi(40);
+    // The page says so before.
+    assert.match(
+      page.said("nextRouteCard"),
+      /^Next: EDAA-EDBB .* and stop the engine: the cockpit is then set$/,
+    );
+    await pilot.park();
     await pilot.shutDown();
 
     skyDemonConnect.log.told(
@@ -1001,7 +1066,7 @@ module.exports = {
     await pilot.arrive(EDBB);
     await pilot.shutDown();
     browser.shows(page);
-    assert.notEqual(browser.page.said("landedCard"), "");
+    assert.notEqual(browser.page.said("landed"), "");
     browser.close();
     // What the page of a route shows is far below what is taken.
     assert.ok(Math.max(...server.pages) < 100000);
@@ -1016,6 +1081,39 @@ module.exports = {
   "a flight tapped in the browser, without a route plugin": withoutRoutePlugin(
     (world) => tappedFlight(world),
   ),
+
+  // The next route of a file on the page after the landing, on the tablet
+  // and in the browser's window.
+  "the next route of a file": nextOfTheFile,
+  "the next route of a file, without a route plugin": withoutRoutePlugin(
+    (world) => nextOfTheFile(world),
+  ),
+
+  // The payload changed after the landing, which the route plugin leaves
+  // then: the page doesn't say that it is set.
+  "the payload changed before the next route": async (world) => {
+    const { pilot, skyDemon, efb, cockpit } = world;
+    const page = efb.open();
+    const loads = [{ name: "Pilot", fuel: false, amount: 80 }];
+    skyDemon.save(
+      [route(EDAA, EDBB, { loads }), route(EDBB, EDCC, { loads })],
+      { file: "Two", ago: 3600 },
+    );
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    await pilot.flyTo(EDBB);
+    await pilot.land();
+    await pilot.taxi(40);
+    const says = (what) =>
+      assert.ok(page.said("nextRouteCard").endsWith(": the cockpit " + what));
+    says("and payload are then set");
+    pilot.set({ "PAYLOAD STATION WEIGHT:1": 150 });
+    await pilot.taxi(12);
+    says("is then set");
+    await pilot.park();
+    await pilot.shutDown();
+    assert.equal(cockpit.read("PAYLOAD STATION WEIGHT:1"), 150);
+  },
 
   // Taps that must not act: those the EFB app doesn't fetch in time, as
   // between flights or while SkyDemonConnect is quit, and those on a page

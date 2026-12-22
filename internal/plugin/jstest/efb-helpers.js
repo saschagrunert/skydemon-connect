@@ -93,6 +93,9 @@ function app(values, globals, token) {
       "nextHtml",
       "noRouteYetText",
       "landedHtml",
+      "pointsHtml",
+      "splitHtml",
+      "nextRouteHtml",
       "figuresHtml",
       "setupText",
       "pluginSetupText",
@@ -277,11 +280,16 @@ const FSComponent = {
       addEventListener(type, h) {
         this.listeners[type] = h;
       },
-      // Moved to its end, from where it was, as the DOM's.
+      // Moved to its end, or to before another of its own, from where it
+      // was, as the DOM's.
       appendChild(child) {
+        return this.insertBefore(child, null);
+      },
+      insertBefore(child, before) {
         const from = child.parent.children;
         from.splice(from.indexOf(child), 1);
-        this.children.push(child);
+        const at = before ? this.children.indexOf(before) : -1;
+        this.children.splice(at < 0 ? this.children.length : at, 0, child);
         child.parent = this;
         child.parentElement = this;
         return child;
@@ -652,7 +660,67 @@ function routeDetails(scope, route) {
   };
 }
 
+/**
+ * What html, of the card of a flight summed up or what unfolds in it, says,
+ * without the block times: a line for its title, each head, figure, hint
+ * and row of a table, the row's cells with " | " between.
+ */
+function landedLines(html) {
+  return html
+    .split('<div class="sdc-rule">')[0]
+    .replace(/<\/td><td[^>]*>/g, " | ")
+    .replace(/<\/div><div class="sdc-value">/g, " ")
+    .replace(/<\/div><div class="sdc-label">/g, " \u00b7 ")
+    .replace(/<div class="sdc-pos">|<div>(?!<span)/g, " / ")
+    .replace(/<div class="sdc-(figure|hint|head)|<tr|<\/table>/g, "\n$&")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&#39;/g, "'")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+// A flight summed up, by no route, of which nothing else is known.
+const FLOWN = {
+  planned: null,
+  fuelGal: null,
+  flowGal: 0,
+  nm: null,
+  landings: [{ ago: 0, fpm: null, kias: null, cross: null, head: null }],
+  levels: [],
+  parts: null,
+  points: null,
+  route: null,
+  lbsPerGallon: 6,
+};
+
+/** A PageState, of the page's defaults but what changes says. */
+function pageState(changes) {
+  return Object.assign(
+    {
+      phase: "plan",
+      send: false,
+      setUp: false,
+      load: null,
+      later: "",
+      asked: false,
+      asks: "",
+      loading: false,
+      of: "",
+      told: false,
+      missed: false,
+      flown: false,
+      left: 0,
+      flight: 0,
+    },
+    changes,
+  );
+}
+
 module.exports = {
+  FLOWN,
+  landedLines,
+  pageState,
   Subject,
   app,
   C172,

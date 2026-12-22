@@ -396,7 +396,7 @@ class Monitor {
    *
    *  - each error the scenario said it expects, see Log.expectError;
    *  - a takeoff in the block times of each script, of an aircraft that
-   *    flew;
+   *    flew, but in a flight begun in the air, see World;
    *  - of each script, once, whether the newest route counts, where both
    *    had the same one for a while;
    *  - the start of a set-up in the log of each script that showed the
@@ -421,7 +421,7 @@ class Monitor {
           what +
           ": can it still see what it watches? See monitor.js and adapter.js",
       );
-    if (this.saw.flown >= FLOWN_S) {
+    if (this.saw.flown >= FLOWN_S && !w.begunInAir) {
       for (const [whose] of this.times()) {
         if (!this.saw.tookOff.has(whose)) {
           throw unseen(

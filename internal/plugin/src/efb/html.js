@@ -213,7 +213,7 @@
   function warnsLine(l) {
     return (
       l.includes(" not taken by this aircraft") ||
-      l.startsWith("Fuel and payload only partly loaded") ||
+      l.startsWith(PARTLY_LOADED) ||
       // Gone back once read again, see CockpitSetup.recheck.
       l.includes(" after it was set, not set again: ") ||
       l.includes(" after it was set, also when set again: ") ||
@@ -1240,7 +1240,9 @@
 
   /**
    * The block times known so far, as HTML, see figuresHtml, with the
-   * flight and block time, unless alone: "" before any.
+   * flight and block time, unless alone: "" before any. In groups of
+   * three, or two and two, see STYLE: where one line doesn't hold them, no
+   * time is left alone on the next.
    * @param {BlockTimes} t
    * @param {boolean} [alone]
    */
@@ -1259,7 +1261,12 @@
     };
     span("Flight time", t.takeoff, t.landing);
     span("Block time", t.offBlocks, t.onBlocks);
-    return figuresHtml(figures, "sdc-times");
+    const size = figures.length === 4 ? 2 : 3;
+    let html = "";
+    for (let i = 0; i < figures.length; i += size) {
+      html += figuresHtml(figures.slice(i, i + size), "sdc-times");
+    }
+    return html ? '<div class="sdc-lines">' + html + "</div>" : "";
   }
 
   /**

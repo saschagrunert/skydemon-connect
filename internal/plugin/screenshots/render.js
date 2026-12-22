@@ -54,7 +54,13 @@ const SIZES = [
 // WIDE_PX in the app, and a wide one.
 const VALUE_WIDTHS = [530, 936, 1140, 1280];
 // The states opened at each of them too, for their pages to fit.
-const WIDTH_STATES = ["plan", "landed", "routes-off"];
+const WIDTH_STATES = [
+  "plan",
+  "landed",
+  "landed-expanded",
+  "circuits",
+  "routes-off",
+];
 // Of the page's own pixels: the docs show the images at half their width
 // or less, so they are sharp on high-density screens too, and every
 // version of an image stays in the repository's history.
@@ -465,7 +471,9 @@ async function windowProblems(page) {
         Array.from(document.querySelectorAll(selector)).filter((el) =>
           el.checkVisibility(),
         );
-      const cells = ".sdc-legs td:not([colspan]):not(:first-child)";
+      const cells =
+        ".sdc-legs td:not([colspan]):not(:first-child)," +
+        " .sdc-table td:not([colspan]), .sdc-times .sdc-value";
       for (const el of all(".sdc-button, " + cells)) {
         if (el.scrollWidth > el.clientWidth) {
           wrong.push("sticks out of its place: " + el.textContent);

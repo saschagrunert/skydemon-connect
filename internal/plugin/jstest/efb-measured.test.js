@@ -6,7 +6,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain, settle } = require("./load.js");
-const { app } = require("./efb-helpers.js");
+const { app, landedLines } = require("./efb-helpers.js");
 
 const PARKED = {
   "SIM ON GROUND": 1,
@@ -98,35 +98,31 @@ function pilot(route, globals) {
     }
   };
   const flown = () => measured.flown.get();
-  // What the page says of it, see landedHtml: the flight's figures on one
-  // line, without the block times, then a line for each altitude of the
-  // cruise, and the hint.
-  const text = () => {
-    const [flight, cruise = ""] = scope
-      .landedHtml(tracker.times, null, flown())
-      .replace(/Block time.*?sdc-figure">/, "")
-      .replace(/<div class="sdc-rule">.*?(?=<div class="sdc-head">|$)/, "")
-      .replace(/<span class="sdc-sep">[^<]*<\/span>/g, ". ")
-      .replace(/&#39;/g, "'")
-      .split('<div class="sdc-head">Cruise measured</div>');
-    const figures = (html) =>
-      html
-        .split('<div class="sdc-figure">')
-        .slice(1)
-        .map((f) => {
-          const [label, value, note] = f
-            .replace('<div class="sdc-hint">', "</div>".repeat(4))
-            .split("</div>")
-            .map((t) => t.replace(/<[^>]*>/g, ""));
-          return label + " " + value + (note ? " (" + note + ")" : "");
-        });
-    const hint = /<div class="sdc-hint">([^<]*)</.exec(cruise);
-    return [figures(flight).join("|")]
-      .concat(figures(cruise))
-      .concat(hint ? [hint[1]] : []);
-  };
+  // What the page says of it, see landedHtml and landedLines, below its
+  // title, without the head of the table, and what unfolds of its points.
+  const text = () =>
+    landedLines(scope.landedHtml(tracker.times, null, flown())).filter(
+      (line) => !/^(Landed|\| Flown|Block time)/.test(line),
+    );
+  const points = () =>
+    landedLines(scope.pointsHtml(tracker.times.takeoff, flown()).more).slice(1);
+  const largest = () =>
+    scope
+      .pointsHtml(tracker.times.takeoff, flown())
+      .line.replace(/<[^>]*>/g, "");
   look();
-  return { values, scope, tracker, measured, fly, take, flown, text };
+  return {
+    values,
+    scope,
+    tracker,
+    measured,
+    fly,
+    take,
+    flown,
+    text,
+    points,
+    largest,
+  };
 }
 
 const START = { "ENG COMBUSTION:1": 1, "ENG FUEL FLOW GPH:1": 2 };
@@ -154,6 +150,9 @@ const STOP = {
   "ENG FUEL FLOW GPH:1": 0,
 };
 
+const TOUCHDOWN =
+  "Touchdown 180 ft/min \u00b7 108 KIAS \u00b7 0 kt crosswind \u00b7 0 kt headwind";
+
 /** Flies p from its stand to EDBB's runway, taxiing at its end. */
 function flight(p) {
   p.fly(60, START);
@@ -167,32 +166,39 @@ function flight(p) {
 test("a flight is summed up after its landing, beside the route's plan", () => {
   const p = pilot(ROUTE);
   flight(p);
-  // Not the fuel yet, before the engines stop. 1160 s, and 38.6 NM at 110
-  // kt; 180 ft/min of 3 ft/s, whatever its sign.
-  assert.equal(
-    p.text()[0],
-    "Flight time 0:19 (planned 0:21)|Touchdown 180 ft/min",
-  );
+  // 1160 s, and 38.6 NM at 110 kt. The fuel used so far: 60 s and 120 s at
+  // 2 gal/h, 1160 s at 8.2, 35 s at 2; planned 9.1 L of the leg and 4 L to
+  // taxi. The cruise measured beside SkyDemon's own. 180 ft/min of 3 ft/s,
+  // whatever its sign.
+  const summed = (gal) => [
+    "Flight time | 0:19 | 0:21 | \u22122 min",
+    "faster \u22122 min",
+    "Fuel used L | 10.5 | 13.1 | \u22122.6",
+    gal + " gal, planned 3.5",
+    "Distance NM | 38 | 39 | \u22121",
+    "Cruise kt TAS | 118 | 110 | +8",
+    "Fuel burn L/h | 31.0 | 26.0 | +5.0",
+    "at 5,500 ft, over 19 min \u00b7 8.2 gal/h, planned 6.9",
+    "To plan with it, type 118 kt TAS and 31.0 L/h at 5,500 ft into" +
+      " SkyDemon's cruise profile Normal",
+    TOUCHDOWN,
+  ];
+  assert.deepEqual(p.text(), summed("2.8"));
   const planned = plain(p.flown().planned);
   assert.ok(Math.abs(planned.sec - 1263) < 5, planned.sec);
 
   const before = p.values["FUEL TOTAL QUANTITY"];
   p.fly(5, STOP);
   assert.equal(p.values["FUEL TOTAL QUANTITY"], before);
-  // 60 s and 120 s at 2 gal/h, 1160 s at 8.2, 35 s at 2; planned 9.1 L of
-  // the leg and 4 L to taxi.
-  assert.equal(
-    p.text()[0],
-    "Flight time 0:19 (planned 0:21)|Fuel used 10.5 L (planned 13.1 L)|Touchdown 180 ft/min",
-  );
+  assert.deepEqual(p.text(), summed("2.8"));
 
   // Refuelled at the stand, it stays; the next engine start begins anew.
   p.values["FUEL TOTAL QUANTITY"] = 40;
   p.fly(60, {});
-  assert.match(p.text()[0], /Fuel used 10\.5 L /);
+  assert.deepEqual(p.text(), summed("2.8"));
   p.fly(1, START);
   assert.equal(p.flown(), null);
-  assert.deepEqual(p.text(), [""]);
+  assert.deepEqual(p.text(), []);
 });
 
 test("the fuel used isn't said once fuel was added or taken out", () => {
@@ -205,18 +211,15 @@ test("the fuel used isn't said once fuel was added or taken out", () => {
     p.values["FUEL TOTAL QUANTITY"] += change;
     flight(p);
     p.fly(5, STOP);
-    assert.equal(
-      p.text()[0],
-      "Flight time 0:19 (planned 0:21)|Touchdown 180 ft/min",
-      name,
-    );
+    assert.match(p.text()[0], /^Flight time \| 0:19 \| 0:21 /);
+    assert.doesNotMatch(p.text().join("\n"), /Fuel used/, name);
   }
   // Refuelled a little each second, as by a truck.
   const p = pilot(ROUTE);
   p.fly(60, START, { burn: -100 });
   flight(p);
   p.fly(5, STOP);
-  assert.doesNotMatch(p.text()[0], /Fuel used/);
+  assert.doesNotMatch(p.text().join("\n"), /Fuel used/);
 });
 
 test("the engine stopped in the air: the fuel used is told after the landing all the same", () => {
@@ -239,7 +242,8 @@ test("no engine seen: the time beside the plan's, and no fuel used", () => {
   p.fly(1170, CRUISE, { burn: 0 });
   p.fly(5, LAND, { burn: 0 });
   p.fly(30, TAXI, { burn: 0 });
-  assert.equal(p.text()[0].split("|")[0], "Flight time 0:20 (planned 0:21)");
+  assert.equal(p.text()[0], "Flight time | 0:20 | 0:21 | \u22121 min");
+  assert.doesNotMatch(p.text().join("\n"), /Fuel/);
   assert.equal(p.flown().route, ROUTE);
   assert.equal(p.flown().fuelGal, null);
 });
@@ -248,10 +252,13 @@ test("without the route flown, the flight alone, in litres and gallons", () => {
   const p = pilot(null);
   flight(p);
   p.fly(5, STOP);
-  assert.equal(
-    p.text()[0],
-    "Flight time 0:19|Fuel used 10.5 L (2.8 gal)|Touchdown 180 ft/min",
-  );
+  assert.deepEqual(p.text(), [
+    "Flight time 0:19",
+    "Fuel used 10.5 L \u00b7 2.8 gal",
+    "Distance 38 NM",
+    TOUCHDOWN,
+    "At 5,500 ft, over 19 min 118 kt TAS, 31.0 L/h \u00b7 8.2 gal/h",
+  ]);
 
   // Landed elsewhere, the route planned another flight.
   const q = pilot(ROUTE);
@@ -260,7 +267,15 @@ test("without the route flown, the flight alone, in litres and gallons", () => {
   q.fly(600, CRUISE);
   q.fly(10, LAND);
   q.fly(30, TAXI);
-  assert.equal(q.text()[0], "Flight time 0:10|Touchdown 180 ft/min");
+  assert.deepEqual(q.text(), [
+    "Flight time 0:10",
+    "Fuel used 5.6 L \u00b7 1.5 gal",
+    "Distance 20 NM",
+    TOUCHDOWN,
+    "At 5,500 ft, over 10 min 118 kt TAS, 31.0 L/h \u00b7 8.2 gal/h" +
+      " \u00b7 SkyDemon's Normal: 110 kt TAS, 26.0 L/h (6.9 gal/h)",
+  ]);
+  assert.equal(q.points().length, 0);
 
   // Taken off elsewhere, too.
   const r = pilot(ROUTE);
@@ -269,7 +284,7 @@ test("without the route flown, the flight alone, in litres and gallons", () => {
   r.fly(570, CRUISE);
   r.fly(5, LAND);
   r.fly(30, TAXI);
-  assert.equal(r.text()[0], "Flight time 0:10|Touchdown 180 ft/min");
+  assert.equal(r.text()[0], "Flight time 0:10");
 });
 
 test("another route in the air leaves the plan of the one taken off with, but of a round trip", () => {
@@ -291,7 +306,7 @@ test("another route in the air leaves the plan of the one taken off with, but of
   };
   const p = run(ROUTE, next);
   assert.equal(p.flown().route.id, "r");
-  assert.match(p.text()[0], /^Flight time 0:19 \(planned 0:21\)\|/);
+  assert.match(p.text()[0], /^Flight time \| 0:19 \| 0:21 /);
   // Landed elsewhere than the first one ends, or where it ends and began.
   const round = Object.assign({}, ROUTE, {
     id: "round",
@@ -341,11 +356,14 @@ test("the next route's plan isn't shown beside the time of both flights", () => 
   });
   for (const [stand, first] of [
     // Too short for block times of its own: from the first takeoff on.
-    [30, "Flight time 0:32|Fuel used 15.8 L (4.2 gal)|Touchdown 240 ft/min"],
+    [30, ["Flight time 0:32", "Fuel used 15.8 L \u00b7 4.2 gal"]],
     // A turnaround, the engines running.
     [
       600,
-      "Flight time 0:10 (planned 0:11)|Fuel used 5.2 L (planned 8.6 L)|Touchdown 240 ft/min",
+      [
+        "Flight time | 0:10 | 0:11 | \u22121 min",
+        "Fuel used L | 5.2 | 8.6 | \u22123.4",
+      ],
     ],
   ]) {
     const p = pilot(ROUTE);
@@ -358,18 +376,52 @@ test("the next route's plan isn't shown beside the time of both flights", () => 
     p.fly(30, Object.assign({ "PLANE TOUCHDOWN NORMAL VELOCITY": 4 }, TAXI));
     p.fly(5, STOP);
     assert.equal(p.flown().route.id, "next");
-    assert.equal(p.text()[0], first, stand + " s");
+    assert.deepEqual(p.text().slice(0, 2), first, stand + " s");
   }
+});
+
+test("a circuit by a route straight from an airport back to it is told alone, as that plans no way", () => {
+  const round = Object.assign({}, ROUTE, {
+    points: [ROUTE.points[0], ROUTE.points[0]],
+  });
+  const p = pilot(round);
+  p.fly(60, START);
+  p.fly(150, CRUISE);
+  p.fly(150, { "GROUND VELOCITY": -118 });
+  p.fly(5, LAND);
+  p.fly(30, TAXI);
+  assert.equal(p.measured.taken.route.id, "r");
+  assert.equal(p.flown().planned, null);
+  assert.equal(p.flown().points, null);
+  assert.match(p.text().join(), /^Flight time 0:05,/);
 });
 
 test("in the units the route shows fuel in", () => {
   const p = pilot(Object.assign({}, ROUTE, { fuelShown: "USG" }));
   flight(p);
   p.fly(5, STOP);
-  assert.match(p.text()[0], /Fuel used 2\.8 gal \(planned 3\.5 gal\)/);
+  assert.deepEqual(
+    p.text().filter((line) => / gal/.test(line)),
+    [
+      "Fuel used gal | 2.8 | 3.5 | \u22120.7",
+      "Fuel burn gal/h | 8.2 | 6.9 | +1.3",
+      "To plan with it, type 118 kt TAS and 8.2 gal/h at 5,500 ft into" +
+        " SkyDemon's cruise profile Normal",
+    ],
+  );
+  // Imperial ones, with US gallons as the sim has them.
+  const ig = pilot(Object.assign({}, ROUTE, { fuelShown: "IG" }));
+  flight(ig);
   assert.match(
-    p.text()[1],
-    /^At 5,500 ft, over 19 min 118 kt TAS, 8\.2 gal\/h \(SkyDemon's Normal: 110 kt TAS, 6\.9 gal\/h\)$/,
+    ig.text().join("\n"),
+    /Fuel used IG \| 2\.3 \| 2\.9 \| \u22120\.6\n2\.8 US gal, planned 3\.5\n/,
+  );
+  // kg, of 6 lb a gallon.
+  const kg = pilot(Object.assign({}, ROUTE, { fuelUnit: "kg" }));
+  flight(kg);
+  assert.match(
+    kg.text().join("\n"),
+    /Fuel burn kg\/h \| 22\.3 \| 26\.0 \| \u22123\.7\nat 5,500 ft, over 19 min \u00b7 8\.2 gal\/h, planned 9\.6\n/,
   );
 });
 
@@ -385,14 +437,21 @@ test("a touch and go sums nothing up, and the last touchdown counts", () => {
   // A bounce: the second touchdown is the one that counts, also where the
   // sim tells it a moment late.
   p.fly(2, LAND);
-  p.fly(2, { "SIM ON GROUND": 0 });
+  p.fly(2, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 40 });
   p.fly(2, { "SIM ON GROUND": 1 });
   p.fly(1, TAXI);
   assert.equal(p.flown(), null);
   p.fly(10, { "PLANE TOUCHDOWN NORMAL VELOCITY": 1.5 });
   // From the takeoff to the last landing, as the block times: more than
   // the route planned.
-  assert.equal(p.text()[0], "Flight time 0:20|Touchdown 90 ft/min");
+  assert.equal(p.text()[0], "Flight time 0:20");
+  assert.deepEqual(
+    plain(p.flown().landings).map((l) => [l.ago, l.fpm]),
+    [
+      [584, 180],
+      [0, 90],
+    ],
+  );
 
   // Stopped and taken off again: nothing, until the next landing.
   p.fly(60, CRUISE);
@@ -403,7 +462,10 @@ test("a touch and go sums nothing up, and the last touchdown counts", () => {
   p.fly(2, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 10 });
   p.fly(10, { "SIM ON GROUND": 1 });
   p.fly(10, TAXI);
-  assert.match(p.text()[0], /Touchdown 240 ft\/min$/);
+  assert.deepEqual(
+    plain(p.flown().landings).map((l) => l.fpm),
+    [180, 90, 240],
+  );
 });
 
 test("the plan stays beside a flight with a bounce at its end", () => {
@@ -415,7 +477,7 @@ test("the plan stays beside a flight with a bounce at its end", () => {
   p.fly(3, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 40 });
   p.fly(5, LAND);
   p.fly(30, TAXI);
-  assert.match(p.text()[0], /^Flight time 0:19 \(planned 0:21\)\|/);
+  assert.match(p.text()[0], /^Flight time \| 0:19 \| 0:21 /);
 });
 
 test("no touchdown without the sim's figure, no flight time without a takeoff", () => {
@@ -424,7 +486,11 @@ test("no touchdown without the sim's figure, no flight time without a takeoff", 
   p.fly(180, CRUISE);
   p.fly(10, Object.assign({}, LAND, { "PLANE TOUCHDOWN NORMAL VELOCITY": 0 }));
   p.fly(10, TAXI);
-  assert.deepEqual(p.text(), ["Flight time 0:03"]);
+  assert.deepEqual(p.text(), [
+    "Flight time 0:03",
+    "Fuel used 1.7 L \u00b7 0.5 gal",
+    "Distance 6 NM",
+  ]);
 
   // Started in the air.
   const air = pilot(null);
@@ -434,7 +500,7 @@ test("no touchdown without the sim's figure, no flight time without a takeoff", 
   air.fly(10, LAND);
   air.fly(10, TAXI);
   air.fly(5, STOP);
-  assert.deepEqual(air.text(), ["Touchdown 180 ft/min"]);
+  assert.deepEqual(air.text(), [TOUCHDOWN]);
 });
 
 test("a flight after a long stand, the engines running, has its own fuel", () => {
@@ -460,50 +526,648 @@ test("a flight after a long stand, the engines running, has its own fuel", () =>
     p.fly(30, TAXI, { each });
     p.fly(5, STOP, { each });
     const used = off - p.values["FUEL TOTAL QUANTITY"];
-    assert.ok(Math.abs(p.flown().fuelGal - used) < 0.01, p.flown().fuelGal);
-    assert.match(p.text()[0], /^Flight time 0:10\|/);
+    // As the page shows it, to 0.1 L.
+    assert.ok(Math.abs(p.flown().fuelGal - used) < 0.03, p.flown().fuelGal);
+    assert.equal(p.text()[0], "Flight time 0:10");
   }
 });
 
-test("steady cruise is measured, beside SkyDemon's own", () => {
-  const p = pilot(ROUTE);
-  flight(p);
-  assert.deepEqual(p.text().slice(1), [
-    "At 5,500 ft, over 19 min 118 kt TAS, 31.0 L/h (8.2 gal/h)" +
-      " (SkyDemon's Normal: 110 kt TAS, 26.0 L/h (6.9 gal/h))",
-    "For the weight, power and temperature flown. To plan with it, type" +
-      " it into the cruise profile of your SkyDemon aircraft.",
-  ]);
-
-  // By the tanks, not the engines' fuel flow, which it says where it is off.
-  const q = pilot(null);
-  q.fly(60, START);
-  q.fly(1160, CRUISE, { burn: 10 });
-  q.fly(10, LAND);
-  q.fly(10, TAXI);
-  assert.equal(
-    q.text()[1],
-    "At 5,500 ft, over 19 min 118 kt TAS, 37.9 L/h (10.0 gal/h)" +
-      " (by the tanks; the fuel flow says 31.0 L/h (8.2 gal/h))",
-  );
-
-  // With the gallons also of a route in kg: 26 kg/h of 6 lb a gallon.
-  const kg = pilot(Object.assign({}, ROUTE, { fuelUnit: "kg" }));
-  flight(kg);
-  assert.equal(
-    kg.text()[1],
-    "At 5,500 ft, over 19 min 118 kt TAS, 22.3 kg/h (8.2 gal/h)" +
-      " (SkyDemon's Normal: 110 kt TAS, 26.0 kg/h)",
-  );
-
-  // In the airspeed SkyDemon's profile has.
+test("the cruise is compared in the airspeed SkyDemon's profile has, of the altitude held longest", () => {
   const ias = Object.assign({}, ROUTE.performance, { trueAirspeed: false });
-  const r = pilot(Object.assign({}, ROUTE, { performance: ias }));
-  flight(r);
-  assert.match(
-    r.text()[1],
-    /^At 5,500 ft, over 19 min 108 KIAS, .* \(SkyDemon's Normal: 110 KIAS,/,
+  const p = pilot(Object.assign({}, ROUTE, { performance: ias }));
+  p.fly(60, START);
+  p.fly(120, TAXI);
+  p.fly(400, Object.assign({}, CRUISE, { "INDICATED ALTITUDE": 3500 }));
+  p.fly(760, CRUISE);
+  p.fly(5, LAND);
+  p.fly(30, TAXI);
+  assert.equal(p.flown().levels.length, 2);
+  const said = p.text().join("\n");
+  assert.match(said, /\nCruise KIAS \| 108 \| 110 \| \u22122\n/);
+  assert.match(said, /\nat 5,500 ft, over 12 min \u00b7 /);
+  assert.match(said, /type 108 KIAS and 31\.0 L\/h at 5,500 ft into/);
+  assert.doesNotMatch(said, /3,500 ft/);
+});
+
+// The route by a point at its middle, 19.3 NM to each of the two.
+const BY = Object.assign({}, ROUTE, {
+  points: [
+    ROUTE.points[0],
+    { lat: 50, lon: 7.5, name: "MID", levelFt: 5500 },
+    ROUTE.points[1],
+  ],
+});
+// At the speed planned, in still air.
+const STEADY = Object.assign({}, CRUISE, {
+  "GROUND VELOCITY": 110,
+  "AIRSPEED TRUE": 110,
+});
+
+/** The aircraft at a speed over the ground and through the air. */
+function at(gs, tas, more) {
+  return Object.assign(
+    {},
+    CRUISE,
+    { "GROUND VELOCITY": gs, "AIRSPEED TRUE": tas, "VERTICAL SPEED": 0 },
+    more,
   );
+}
+
+/** Has p fly on east as set says to lon. */
+function flyTo(p, lon, set) {
+  p.fly(1, set);
+  while (p.values["PLANE LONGITUDE"] < lon) {
+    p.fly(1, {});
+  }
+}
+
+/** p flown off its route by way seconds north, and as many back. */
+function detour(p, way) {
+  for (const by of [1, -1]) {
+    p.fly(way, STEADY, {
+      each: () => {
+        const nm = p.values["GROUND VELOCITY"] / 3600;
+        p.values["PLANE LONGITUDE"] -=
+          nm / (60.04 * Math.cos((50 * Math.PI) / 180));
+        p.values["PLANE LATITUDE"] += (by * nm) / 60;
+      },
+    });
+  }
+}
+
+/** A flight by BY from the runway at EDAA, as way flies it, to EDBB's. */
+function split(way, route = BY) {
+  const p = pilot(route);
+  p.fly(60, START);
+  way(p);
+  p.fly(5, LAND);
+  p.fly(30, TAXI);
+  return p;
+}
+
+test("why a flight took longer or shorter: each cause alone, and together as many minutes as the difference shown", () => {
+  const CLIMB = at(70, 70, { "VERTICAL SPEED": 500 });
+  const cases = [
+    ["as planned", (p) => flyTo(p, 8, STEADY), "0", ""],
+    ["headwind", (p) => flyTo(p, 8, at(90, 110)), "+5 min", "headwind +5 min"],
+    [
+      "tailwind",
+      (p) => flyTo(p, 8, at(130, 110)),
+      "\u22123 min",
+      "tailwind \u22123 min",
+    ],
+    [
+      "a longer way",
+      (p) => {
+        flyTo(p, 7.2, STEADY);
+        detour(p, 90);
+        flyTo(p, 8, STEADY);
+      },
+      "+3 min",
+      "longer way +3 min",
+    ],
+    [
+      "a slow climb",
+      (p) => {
+        p.fly(500, CLIMB);
+        flyTo(p, 8, STEADY);
+      },
+      "+3 min",
+      "climb +3 min",
+    ],
+    ["slower", (p) => flyTo(p, 8, at(95, 95)), "+3 min", "slower +3 min"],
+    [
+      "faster",
+      (p) => flyTo(p, 8, at(130, 130)),
+      "\u22123 min",
+      "faster \u22123 min",
+    ],
+    // One minute isn't told, two are.
+    ["a minute", (p) => flyTo(p, 8, at(105, 105)), "+1 min", ""],
+    ["two", (p) => flyTo(p, 8, at(100, 100)), "+2 min", "slower +2 min"],
+    [
+      "all",
+      (p) => {
+        p.fly(500, at(55, 70, { "VERTICAL SPEED": 500 }));
+        detour(p, 60);
+        flyTo(p, 8, at(85, 100));
+      },
+      "+11 min",
+      "headwind +4 min \u00b7 climb +3 min \u00b7 longer way +2 min \u00b7 slower +2 min",
+    ],
+    [
+      "against each other",
+      (p) => {
+        p.fly(500, CLIMB);
+        flyTo(p, 8, at(160, 130));
+      },
+      "\u22122 min",
+      "tailwind \u22123 min \u00b7 climb +2 min \u00b7 faster \u22121 min",
+    ],
+  ];
+  for (const [name, way, differs, why] of cases) {
+    const p = split(way);
+    const [first, next] = p.text();
+    assert.equal(first.split(" | ")[3], differs, name);
+    assert.equal(/ min/.test(next) ? next : "", why, name);
+    if (why) {
+      const n = (t) => Number(t.replace("\u2212", "-").match(/[+-]\d+/)[0]);
+      const sum = why.split("\u00b7").reduce((a, t) => a + n(t), 0);
+      assert.equal(sum, n(differs), name);
+    }
+    // In seconds, too: they are the whole of it.
+    const { wind, way: longer, climb, speed, paused } = p.flown().parts;
+    assert.equal(paused, 0, name);
+    const { takeoff, landing } = p.tracker.times;
+    assert.ok(
+      Math.abs(
+        wind +
+          longer +
+          climb +
+          speed -
+          (landing - takeoff - p.flown().planned.sec),
+      ) < 1e-6,
+      name,
+    );
+  }
+});
+
+test("an active pause in the air is told as that: no way flown, whatever the speeds say", () => {
+  const run = (sec, set) =>
+    split((p) => {
+      flyTo(p, 7.7, STEADY);
+      const lon = p.values["PLANE LONGITUDE"];
+      p.fly(sec, set, {
+        each: () => (p.values["PLANE LONGITUDE"] = lon),
+      });
+      flyTo(p, 8, Object.assign({}, STEADY, { "VERTICAL SPEED": 0 }));
+    });
+  const flown = (p) => p.text().find((line) => /^Distance/.test(line));
+  const without = run(0, {});
+  assert.equal(flown(without), "Distance NM | 39 | 39 | 0");
+  for (const set of [
+    {},
+    { "VERTICAL SPEED": 500 },
+    { "GROUND VELOCITY": 0, "AIRSPEED TRUE": 0 },
+  ]) {
+    const p = run(600, set);
+    assert.deepEqual(p.text().slice(0, 2), [
+      "Flight time | 0:31 | 0:21 | +10 min",
+      "paused +10 min",
+    ]);
+    assert.equal(flown(p), flown(without));
+    assert.match(p.points().pop(), /^paused \+10 min/);
+  }
+});
+
+test("a part nothing was flown of gets none of the minutes left over", () => {
+  const { scope } = pilot(null);
+  const said = (parts, by) =>
+    scope
+      .splitHtml(
+        Object.assign(
+          { wind: 0, way: 0, climb: 0, speed: 0, paused: 0 },
+          parts,
+        ),
+        by,
+      )
+      .replace(/<[^>]*>/g, "");
+  assert.equal(said({ wind: -1, way: -1, speed: 100 }, 2), "slower +2 min");
+  assert.equal(said({ speed: 60 }, 2), "slower +2 min");
+  // Nor any where one isn't known, e.g. to an older EFB app.
+  assert.equal(said({ speed: 60, paused: undefined }, 2), "");
+  // Nothing to share them among.
+  assert.equal(said({}, 2), "");
+});
+
+test("point by point: the time over each, the fuel there, and why the way to it took longer", () => {
+  const p = split((q) => {
+    flyTo(q, 7.5, at(105, 105));
+    flyTo(q, 8, at(80, 110));
+  });
+  // Planned over the middle 10.5 min after the takeoff, and 21 at the end.
+  assert.deepEqual(p.points(), [
+    "N5000.0 E00700.0 | 10:01Z / takeoff |  | 151.3",
+    "N5000.0 E00730.0 / MID | 10:11Z / 10:11Z | 0 | 145.7",
+    "N5000.0 E00800.0 | 10:26Z / 10:21Z | +5 | 138.1",
+    "headwind +4 min \u00b7 longer way +1 min",
+  ]);
+  assert.match(p.largest(), /^Point by point largest \+5 min, to /);
+  // Within a minute of the plan, no way is the largest.
+  assert.equal(split((q) => flyTo(q, 8, STEADY)).largest(), "Point by point");
+});
+
+test("a point not passed has no time, and the way to it counts with the next one's", () => {
+  const p = split((q) => {
+    flyTo(q, 7.3, STEADY);
+    // Around the middle one, 4 NM north of it.
+    q.values["PLANE LATITUDE"] += 4 / 60;
+    flyTo(q, 7.7, at(80, 110));
+    q.values["PLANE LATITUDE"] -= 4 / 60;
+    flyTo(q, 8, STEADY);
+  });
+  const [, mid, end, why] = p.points();
+  assert.match(mid, /MID \| \u2013 \/ 10:1[12]Z \| {2}\| \u2013/);
+  assert.match(end, /\| \+3 \|/);
+  assert.equal(why, "headwind +3 min");
+  assert.equal(p.text()[1], "headwind +3 min");
+});
+
+test("a point whose corner is cut is known as passed only 3 NM on, and has its fuel and what made its difference all the same", () => {
+  // North from the middle on, 18 NM.
+  const route = Object.assign({}, BY, {
+    points: BY.points.map((q, i) =>
+      i === 2 ? Object.assign({}, q, { lat: 50.3, lon: 7.5 }) : q,
+    ),
+  });
+  let told = null;
+  const p = split((q) => {
+    // 1 NM before it.
+    flyTo(q, 7.474, at(80, 110));
+    const lon = q.values["PLANE LONGITUDE"];
+    q.fly(810, at(80, 110), {
+      each: () => {
+        q.values["PLANE LONGITUDE"] = lon;
+        q.values["PLANE LATITUDE"] += 80 / 3600 / 60;
+        if (told === null && q.tracker.passed[1]) {
+          told = q.values["E:ZULU TIME"] - q.tracker.passed[1];
+        }
+      },
+    });
+  }, route);
+  assert.ok(told > 60, String(told));
+  const [, mid, why] = p.points();
+  assert.match(mid, /MID \| 10:14Z \/ 10:11Z \| \+3 \| 144\.\d$/);
+  assert.equal(why, "headwind +3 min");
+});
+
+test("the flight not looked at for a while: no distance and no split, but the times", () => {
+  const run = (step) =>
+    split((q) => {
+      flyTo(q, 7.2, STEADY);
+      q.fly(step, {}, { step });
+      flyTo(q, 8, at(80, 110));
+    });
+  const seen = run(30);
+  assert.match(seen.text().join("\n"), /headwind \+.*\n[^]*Distance/);
+  const p = run(31);
+  assert.match(p.text()[0], /^Flight time \| .* \| \+\d min$/);
+  assert.doesNotMatch(p.text().join("\n"), /headwind \+|Distance/);
+  assert.match(p.points()[2], /\| \+\d \|/);
+  assert.doesNotMatch(p.points().join("\n"), /headwind/);
+});
+
+test("a speed that isn't a number at one look: no distance and no split of that flight, but of the next", () => {
+  for (const name of ["AIRSPEED TRUE", "GROUND VELOCITY"]) {
+    const p = split((q) => {
+      flyTo(q, 7.2, STEADY);
+      q.fly(1, {}, { each: () => (q.values[name] = NaN) });
+      flyTo(q, 8, at(80, 110));
+    });
+    assert.match(p.text()[0], /^Flight time \| .* \| \+\d min$/, name);
+    assert.doesNotMatch(p.text().join("\n"), /headwind \+|Distance/, name);
+    assert.doesNotMatch(p.points().join("\n"), /headwind/, name);
+    // Another from where the first began.
+    p.fly(60, STOP);
+    p.values["PLANE LONGITUDE"] = 7;
+    p.fly(60, START);
+    flyTo(p, 8, at(80, 110));
+    p.fly(5, LAND);
+    p.fly(30, TAXI);
+    assert.match(p.text().join("\n"), /\nDistance NM \| 39 /, name);
+  }
+});
+
+test("the sim's clock set in flight, also a second before a point is passed, changes nothing of the summary but its times", () => {
+  const run = (hours, when) => {
+    let sim = 1000;
+    const p = pilot(BY);
+    const each = () => {
+      p.values["E:SIMULATION TIME"] = sim += 1;
+    };
+    p.fly(60, START, { each });
+    p.fly(when, STEADY, { each });
+    p.values["E:ZULU TIME"] += hours * 3600;
+    p.fly(700 - when, at(80, 110), { each });
+    p.fly(900, STEADY, { each });
+    while (p.values["PLANE LONGITUDE"] < 8) {
+      p.fly(1, {}, { each });
+    }
+    p.fly(5, LAND, { each });
+    p.fly(30, TAXI, { each });
+    return p;
+  };
+  for (const when of [300, 632, 640]) {
+    const as = run(0, when);
+    const set = run(2, when);
+    assert.deepEqual(set.text(), as.text(), when);
+    const later = (line) =>
+      line.replace(/1(\d):/g, (_, h) => "1" + (Number(h) + 2) + ":");
+    assert.deepEqual(set.points(), as.points().map(later), when);
+  }
+});
+
+test("a route saved again in the air: its points are those of the one taken off with, unless it lacks one", () => {
+  const run = (points) => {
+    const p = pilot(BY);
+    p.fly(60, START);
+    flyTo(p, 7.3, STEADY);
+    p.take(Object.assign({}, BY, { id: "again", points }));
+    flyTo(p, 7.52, STEADY);
+    flyTo(p, 8, at(80, 110));
+    p.fly(5, LAND);
+    p.fly(30, TAXI);
+    return p;
+  };
+  const [from, mid, end] = BY.points;
+  const as = run(BY.points);
+  assert.match(as.points()[1], /\| 10:11Z \/ 10:12Z \| \u22121 \|/);
+  assert.match(as.points()[2], /\| \+4 \|/);
+  // One more in it.
+  const more = { lat: 50, lon: 7.7, levelFt: 5500 };
+  assert.deepEqual(run([from, mid, more, end]).points(), as.points());
+  // Another in place of the middle one: no points, the flight's own.
+  const other = run([from, more, end]);
+  assert.deepEqual(other.points(), []);
+  assert.equal(other.text()[1], "headwind +4 min");
+});
+
+test("the fuel used counts on until the engine stops, and is told anew only as a tenth of it changes", () => {
+  const p = pilot(ROUTE);
+  const sets = [];
+  const { flown } = p.measured;
+  const set = flown.set;
+  flown.set = (v) => {
+    if (v !== flown.get()) {
+      sets.push(v);
+    }
+    set(v);
+  };
+  flight(p);
+  const row = () => p.text().find((line) => /^Fuel used/.test(line));
+  const first = row();
+  const n = sets.length;
+  // 0.1 L in 48 s at 2 gal/h, 0.1 gal in 180.
+  p.fly(180, { "GROUND VELOCITY": 0 });
+  assert.notEqual(row(), first);
+  assert.ok(sets.length > n && sets.length <= n + 6, sets.length - n);
+  p.fly(1, STOP);
+  const stopped = p.flown();
+  p.values["FUEL TOTAL QUANTITY"] = 40;
+  p.fly(60, {});
+  assert.equal(p.flown(), stopped);
+  // Fuel added before the engine stops: not known any more.
+  const q = pilot(ROUTE);
+  flight(q);
+  assert.notEqual(q.flown().fuelGal, null);
+  q.values["FUEL TOTAL QUANTITY"] += 5;
+  q.fly(5, {});
+  assert.equal(q.flown().fuelGal, null);
+});
+
+test("the fuel flow is told where the tanks lost over 10 % more or less, and then nothing to type into the cruise profile", () => {
+  const run = (share, route = ROUTE) => {
+    const p = pilot(route);
+    const burn = (set) => ({ burn: set["ENG FUEL FLOW GPH:1"] * share });
+    p.fly(60, START, burn(START));
+    p.fly(1160, CRUISE, burn(CRUISE));
+    p.fly(5, LAND, burn(LAND));
+    p.fly(30, TAXI, burn(LAND));
+    return p.text().join("\n");
+  };
+  for (const share of [0.91, 1.09]) {
+    assert.doesNotMatch(run(share), /tanks/, share);
+    assert.match(run(share), /To plan with it/, share);
+  }
+  for (const share of [0.89, 1.11]) {
+    assert.match(
+      run(share),
+      /\nWhat the tanks lost: the fuel flow says 10\.[12] L \(2\.7 gal\)\n/,
+      share,
+    );
+    assert.match(
+      run(share),
+      /\nBy the tanks: the fuel flow says 31\.0 L\/h \(8\.2 gal\/h\)\n/,
+      share,
+    );
+    assert.doesNotMatch(run(share), /To plan with it/, share);
+  }
+  // In its own unit alone where that is US gallons.
+  assert.match(
+    run(1.2, Object.assign({}, ROUTE, { fuelShown: "USG" })),
+    /the fuel flow says 2\.7 gal\n[^]*the fuel flow says 8\.2 gal\/h\n/,
+  );
+  // Also of a flight by no route.
+  assert.match(
+    run(1.2, null),
+    /\nFuel used .*What the tanks lost: [^]*By the tanks: the fuel flow says/,
+  );
+  // Under half of the flow, no cruise is measured: the fuel used says why.
+  const half = run(0.4);
+  assert.match(half, /What the tanks lost: the fuel flow says/);
+  assert.doesNotMatch(half, /Cruise|Fuel burn/);
+  // A sim without a fuel flow says nothing against the tanks.
+  const p = pilot(ROUTE);
+  const none = { "ENG FUEL FLOW GPH:1": 0 };
+  p.fly(60, Object.assign({}, START, none), { burn: 2 });
+  p.fly(1160, Object.assign({}, CRUISE, none), { burn: 8.2 });
+  p.fly(35, Object.assign({}, LAND, none), { burn: 2 });
+  p.fly(5, TAXI);
+  assert.match(p.text().join("\n"), /Fuel used/);
+  assert.doesNotMatch(p.text().join("\n"), /tanks/);
+});
+
+test("the fuel flow against the tanks stands at the fuel used, in the table and without one", () => {
+  for (const [route, want] of [
+    [
+      ROUTE,
+      /<tr><td>Fuel used .*?<\/tr><tr[^>]*><td colspan="4" class="sdc-warn">What the tanks lost: /,
+    ],
+    [
+      null,
+      /Fuel used<\/div>(?:(?!sdc-figure).)*<span class="sdc-warn">What the tanks lost: /,
+    ],
+  ]) {
+    const p = pilot(route);
+    p.fly(60, START);
+    p.fly(1160, CRUISE, { burn: 10 });
+    p.fly(5, LAND);
+    p.fly(30, TAXI);
+    const html = p.scope.landedHtml(p.tracker.times, null, p.flown());
+    assert.match(html, want);
+    assert.equal(html.split("What the tanks lost").length, 2);
+  }
+});
+
+test("each row's difference is that of the values as shown, also of a planned one between two tenths", () => {
+  // 31.15 is just below it as a number, and shows as 31.1.
+  for (const burn of [31.15, 30.85, 26.05, 28.45]) {
+    const entries = [{ levelFt: 5500, kt: 110, burn }];
+    const performance = Object.assign({}, ROUTE.performance, { entries });
+    const p = pilot(Object.assign({}, ROUTE, { performance }));
+    flight(p);
+    const row = p.text().find((line) => /^Fuel burn/.test(line));
+    const [, flown, plan, by] = row
+      .split(" | ")
+      .map((text) => Number(text.replace("\u2212", "-")));
+    assert.equal((flown - plan).toFixed(1), by.toFixed(1), row);
+  }
+});
+
+test("what to type into the cruise profile only where the cruise is over 3 % or 5 % off it", () => {
+  const run = (kt, gph) => {
+    const p = pilot(ROUTE);
+    p.fly(60, START);
+    p.fly(1200, at(kt, kt, { "ENG FUEL FLOW GPH:1": gph }));
+    p.fly(5, LAND);
+    p.fly(30, TAXI);
+    return p.text().find((line) => /^To plan/.test(line)) || "";
+  };
+  // 110 kt and 26 L/h, which are 6.87 gal/h.
+  assert.equal(run(113.2, 6.87), "");
+  assert.equal(run(110, 7.2), "");
+  assert.equal(
+    run(113.4, 6.87),
+    "To plan with it, type 113 kt TAS and 26.0 L/h at 5,500 ft into SkyDemon's cruise profile Normal",
+  );
+  assert.match(run(106.6, 6.87), /type 107 kt TAS/);
+  assert.match(run(110, 7.23), /and 27\.4 L\/h/);
+  assert.match(run(110, 6.5), /and 24\.6 L\/h/);
+});
+
+/** Lands p with the wind given, rolling at gs on track. */
+function touch(p, wind, more) {
+  p.fly(
+    8,
+    Object.assign(
+      {},
+      LAND,
+      {
+        "PLANE ALT ABOVE GROUND": 0,
+        "AMBIENT WIND DIRECTION": wind[0],
+        "AMBIENT WIND VELOCITY": wind[1],
+        "GPS GROUND TRUE TRACK": 270,
+      },
+      more,
+    ),
+  );
+}
+
+test("the touchdown: its speed right before it, the wind across from either side and from ahead or behind", () => {
+  const land = (wind, more) => {
+    const p = pilot(null);
+    p.fly(10, START);
+    p.fly(120, CRUISE);
+    p.fly(5, { "AIRSPEED INDICATED": 58.4, "PLANE ALT ABOVE GROUND": 8 });
+    // The indicated airspeed falls as it brakes.
+    touch(p, wind, Object.assign({ "AIRSPEED INDICATED": 40 }, more));
+    p.fly(10, TAXI);
+    return p.text().find((line) => /^Touchdown/.test(line));
+  };
+  const said = (rest) => "Touchdown 180 ft/min \u00b7 58 KIAS" + rest;
+  const across = " \u00b7 6 kt crosswind \u00b7 10 kt ";
+  assert.equal(land([300, 12]), said(across + "headwind"));
+  assert.equal(land([240, 12]), said(across + "headwind"));
+  assert.equal(land([120, 12]), said(across + "tailwind"));
+  // Straight down, e.g. a helicopter: its way isn't a runway's.
+  assert.equal(land([300, 12], { "GROUND VELOCITY": 19 }), said(""));
+  // What the sim doesn't say is left out.
+  assert.equal(land([300, NaN]), said(""));
+  assert.equal(land([300, 12], { "GPS GROUND TRUE TRACK": null }), said(""));
+});
+
+test("several landings, each with its touchdown, the latest eight, a bounce being one", () => {
+  const circuits = (n, last) => {
+    const p = pilot(ROUTE);
+    p.fly(10, START);
+    for (let i = 0; i < n; i++) {
+      p.fly(300, Object.assign({}, CRUISE, { "INDICATED ALTITUDE": 1500 }));
+      p.fly(5, { "AIRSPEED INDICATED": 50 + i, "PLANE ALT ABOVE GROUND": 8 });
+      touch(p, i === 0 ? [120, 12] : [300, 12], {
+        "PLANE TOUCHDOWN NORMAL VELOCITY": -(i + 1),
+      });
+    }
+    if (last) {
+      last(p);
+    }
+    p.fly(10, TAXI);
+    return p;
+  };
+  const p = circuits(4);
+  const lines = p.text();
+  const from = lines.indexOf("Landings");
+  assert.deepEqual(lines.slice(from + 1), [
+    "| Touchdown / ft/min | Speed / KIAS | Crosswind / kt | Headwind / kt",
+    "10:05Z | 60 | 50 | 6 | \u221210",
+    "10:10Z | 120 | 51 | 6 | 10",
+    "10:15Z | 180 | 52 | 6 | 10",
+    "10:20Z | 240 | 53 | 6 | 10",
+  ]);
+  assert.doesNotMatch(lines.slice(0, from).join("\n"), /Touchdown|planned/);
+  assert.equal(p.flown().planned, null);
+  assert.match(
+    p.scope.landedHtml(p.tracker.times, null, p.flown()),
+    /4 landings/,
+  );
+
+  // The sim's clock set on an hour in the last: all their times with it.
+  const set = circuits(4, (q) => {
+    let by = 0;
+    Object.defineProperty(q.values, "E:SIMULATION TIME", {
+      get: () => q.values["E:ZULU TIME"] - by,
+    });
+    q.fly(1, {});
+    q.values["E:ZULU TIME"] += by = 3600;
+    q.fly(1, {});
+  });
+  assert.deepEqual(
+    set.text().slice(from + 2),
+    lines.slice(from + 2).map((line) => line.replace(/^10/, "11")),
+  );
+
+  // It bounced on the last: one landing, with its last touchdown.
+  const b = circuits(2, (q) => {
+    q.fly(2, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 20 });
+    q.fly(8, {
+      "SIM ON GROUND": 1,
+      "PLANE TOUCHDOWN NORMAL VELOCITY": -5,
+    });
+  });
+  assert.deepEqual(
+    plain(b.flown().landings).map((l) => l.fpm),
+    [60, 300],
+  );
+
+  const ten = circuits(10);
+  assert.equal(ten.flown().landings.length, 10);
+  const rows = ten.text().filter((line) => /^\d\d:\d\dZ/.test(line));
+  assert.equal(rows.length, 8);
+  assert.match(rows[7], /\| 600 \| 59 /);
+
+  // A value the sim lacks.
+  const none = circuits(2, (q) => {
+    q.fly(100, CRUISE);
+    q.fly(5, { "AIRSPEED INDICATED": NaN, "PLANE ALT ABOVE GROUND": 8 });
+    touch(q, [300, NaN]);
+  });
+  assert.match(none.text().at(-1), /Z \| 180 \| \u2013 \| \u2013 \| \u2013$/);
+});
+
+test("MSFS's unlimited fuel leaves the time, the way and the touchdown in the table", () => {
+  const p = pilot(BY);
+  p.values["UNLIMITED FUEL"] = 1;
+  p.fly(60, START, { burn: 0 });
+  flyTo(p, 8, Object.assign({}, STEADY, { "ENG FUEL FLOW GPH:1": 8 }));
+  p.fly(5, LAND);
+  p.fly(30, TAXI);
+  assert.deepEqual(p.text(), [
+    "Flight time | 0:21 | 0:21 | 0",
+    "Distance NM | 39 | 39 | 0",
+    TOUCHDOWN,
+  ]);
+  for (const line of p.points()) {
+    assert.match(line, /\| \u2013/);
+  }
 });
 
 /** What is measured of cruise flown as fly has it, a level a line. */

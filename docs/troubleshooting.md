@@ -527,8 +527,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   or `…: left to you, as their switch is off`,
   `…: the app was loading them just then, so what it put in stays`,
   `…: you may have changed them since the last set-up, so they stay`;
-  `Fuel and payload only partly loaded: …`,
-  `Fuel not loaded: its unit unknown, …`,
+  `Fuel and payload only partly loaded: …`, in the status line without
+  what the aircraft holds, `Fuel not loaded: its unit unknown, …`,
   `The cockpit set-up loads them at the route's start (5.6 NM away)`,
   `The G1000 loads them at the route's start`,
   `The cockpit set-up won't load them: the engines run` or
@@ -583,6 +583,11 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Land first; for the second, load it the aircraft's own way.
   [Why](rules.md#fuel-and-payload)
 
+- `Loaded at 14:40Z: the aircraft holds 37.9 L (10.0 gal) of fuel, not the 140.0 L (37.0 gal) set: it may manage its fuel itself; …`
+
+  The aircraft didn't take all of it: load the rest its own way, e.g. on
+  its own tablet. [Why](rules.md#fuel-and-payload)
+
 - `Loaded at 14:40Z: …; no seat for Dog`,
   `fuel not loaded: no tanks found`; `no such seat`, `no such tank` or
   `no tanks found` below **Tanks and seats**
@@ -612,23 +617,30 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Copy that file into SkyDemon. [Why](rules.md#create-skydemon-aircraft)
 
-- `Flight time 1:12, planned 1:05`, `Fuel used 42.0 L, planned 38.0 L`,
-  `Touchdown 160 ft/min`
+- `Landed at EDFE` without **Fuel used**
 
-  Your flight, after the landing. No fuel used: fuel was added or taken
-  out between engine start and stop, MSFS's unlimited fuel was on, or the
-  engines still run.
+  Fuel was added or taken out between engine start and stop, MSFS's
+  unlimited fuel was on, or the flight began in the air.
   [Why](rules.md#the-flight-summed-up)
 
-- `Cruise measured` with
-  `At 4,500 ft, over 33 min 115 kt TAS, 31.8 L/h (8.4 gal/h)`,
-  `SkyDemon's Normal: 115 kt TAS, 30.9 L/h (8.2 gal/h)`,
-  `For the weight, power and temperature flown. To plan with it, type it into the cruise profile of your SkyDemon aircraft.`
+- `What the tanks lost: the fuel flow says 32.3 L (8.5 gal)`,
+  `By the tanks: the fuel flow says 26.0 L/h (6.9 gal/h)`
 
-  Do so if you fly it that way again. With
-  `by the tanks; the fuel flow says 26.0 L/h (6.9 gal/h)`, MSFS's
-  aircraft burns another amount than its gauge shows: plan with the
-  tanks'. [Why](rules.md#the-flight-summed-up)
+  MSFS's aircraft burns another amount than its gauge shows: plan with
+  the tanks'. [Why](rules.md#the-flight-summed-up)
+
+- `To plan with it, type 109 kt TAS and 33.3 L/h at 4,500 ft into SkyDemon's cruise profile Normal`
+
+  Do so if you fly it that way again.
+  [Why](rules.md#the-flight-summed-up)
+
+- `Set the parking brake and stop the engine: the cockpit, fuel and payload are then set`,
+  `… it is then sent`, `… it is then loaded`, `… the G1000 then asks whether to load it`;
+  `Set the parking brake and stand for 30 seconds: …`, below
+  `Next: EDFE-EDKB`
+
+  Do so to go on with the next route.
+  [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cruise measured in your flights: 4,500 ft: 115 kt true, 31.8 L/h (8.4 gal/h), over 33 min`
 

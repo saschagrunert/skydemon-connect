@@ -572,6 +572,9 @@ func TestFormRoutesCapped(t *testing.T) {
 		Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0),
 		Airports: severalAirports,
 	})
+	// The largest file of all tests: on a busy machine its first read took
+	// longer than firstLookFor, and the request got no route.
+	routeserver.SetLookTimes(s, 0, time.Hour, 0)
 
 	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
 	if rec.Code != http.StatusOK || rec.Body.Len() > routeserver.MaxProven/2 {

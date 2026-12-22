@@ -75,7 +75,7 @@ The values most rules go by, and what each decides.
 | 30 s                             | a turnaround without engines, brake set; a start waits for a copy asked to quit; a route kept while the newest can't be read                                            |
 | 1 min                            | the radios read again; a load fails; names wait for MSFS; the nearest METAR, and METARs where none went, looked up; a copy MSFS started checks for updates              |
 | every minute                     | a question that can't be shown, asked again                                                                                                                             |
-| 2 min                            | a hot turnaround; a route dated ahead; the EFB app's SimBrief question, a form opening; the FIS in flight                                                               |
+| 2 min                            | a hot turnaround; a difference split; a route dated ahead; the EFB app's SimBrief question, a form opening; the FIS in flight                                           |
 | 5 min                            | a turnaround without engines or brake; METARs looked up; VATSIM's off-block time rounded; a cruise measured; the EFB page opened with MSFS                              |
 | 15 min                           | VATSIM's off-block time ahead at least                                                                                                                                  |
 | 30 min                           | the nearest METAR kept; the fuel at the destination                                                                                                                     |
@@ -203,42 +203,39 @@ Which route it hands out, by where the aircraft is in MSFS:
 4. Else the first route after it that starts there: at B the route from
    B, after circuits at A a route from A. Once the route handed out has
    been flown, only after 20 seconds on the ground there below 30 kt
-   without a break, as taxiing off the runway takes.
-5. Else, once flown, the route stays: back at A after a round trip, the
-   first route isn't handed out again.
+   without a break.
+5. Else, once flown, the route stays, also back at A after a round trip.
 6. Else the first route that starts there, e.g. for a new flight from an
    earlier route's start.
-7. So touch and goes, bounces, go-arounds and stop and goes under 20
-   seconds change nothing.
 
 After SkyDemonConnect started anew, e.g. after it crashed:
 
-8. It hands out the route of the file the avionics or the EFB app hold,
+7. It hands out the route of the file the avionics or the EFB app hold,
    the first to tell deciding, in flight, or on the ground at its
    start or end, going on from its end at once by rule 4 or 6.
-9. No route then counts as flown: the avionics ask before they load the
+8. No route then counts as flown: the avionics ask before they load the
    next route over a flight plan you changed in flight, and a held route
    that starts there too, e.g. a circuit, stays until flown again.
 
 When you save the file again in SkyDemon:
 
-10. The route handed out stays in flight, also paused, and on the ground
-    at its start, or at its end once flown.
-11. It is found by its start and points, else its start and destination,
+9. The route handed out stays in flight, also paused, and on the ground
+   at its start, or at its end once flown.
+10. It is found by its start and points, else its start and destination,
     else its start, also with routes added or removed before it.
-12. Else the file starts over, by rules 1 to 6, by the aircraft's last
+11. Else the file starts over, by rules 1 to 6, by the aircraft's last
     position.
 
 The rest:
 
-13. The alternate of a [SimBrief plan](simbrief.md#importing-from-simbrief),
+12. The alternate of a [SimBrief plan](simbrief.md#importing-from-simbrief),
     the first later route that starts and ends within 1 NM of where the
     alternate did as imported, is never handed out nor offered to pick,
     also after a restart or a save in SkyDemon, until its start or end is
     moved farther.
-14. A route that can't be read, e.g. one without points yet, is left out,
+13. A route that can't be read, e.g. one without points yet, is left out,
     as the log says; the others keep their numbers.
-15. The G1000, the G3000 and the G3X Touch load the next route by rule 4
+14. The G1000, the G3000 and the G3X Touch load the next route by rule 4
     by themselves at its start, also over the route just flown with
     procedures, activated legs, holds and Direct-Tos added in flight.
     Any other change to it, e.g. a waypoint or another destination,
@@ -248,10 +245,10 @@ The rest:
 Picked with **Route for the avionics** (tray) or **Use this route** (EFB
 app):
 
-16. It stays handed out until flown to its end, for the 20 seconds of
+15. It stays handed out until flown to its end, for the 20 seconds of
     rule 4 or a new flight there, you pick another or save the file
-    again, or another is the newest. After a restart, rule 8 counts.
-17. The avionics and the EFB app take it as saved then, also the one
+    again, or another is the newest. After a restart, rule 7 counts.
+16. The avionics and the EFB app take it as saved then, also the one
     handed out already, whatever you answered: loaded or sent by itself
     at its start, else asked about or offered. One still in the avionics
     stays; one the EFB app sent last takes **Send again**.
@@ -486,7 +483,7 @@ Guide: [The EFB app](efb.md).
 5. [A window in the PC's browser](efb.md#a-window-in-the-pcs-browser)
    shows what the EFB app hands over each second, only while one is open,
    its page asking within 5 seconds; after 10 seconds without, it says
-   so. Its tabs and folds are its own; of two tablets it shows the first.
+   so. Of two tablets it shows the first.
 6. A click on a button there is one tap on that tablet. It does nothing
    where what the button was shown for, e.g. the route, is another by
    then, nor where the app, e.g. paused, doesn't fetch it within 5
@@ -499,7 +496,7 @@ Guide: [The EFB app](efb.md).
    MSFS, seconds after SkyDemonConnect connects, unless one is open
    already or MSFS started over 5 minutes before.
 9. Where that window shows it alone, it closes with MSFS, but not once
-   SkyDemonConnect quit. One you opened stays.
+   SkyDemonConnect quit.
 
 ## The pilot log
 
@@ -534,10 +531,10 @@ How it follows the flight:
 
 5. On the ground it stays on the first leg until the takeoff. Where you
    start an engine again after a landing, over 5 NM from the route's
-   start, the log stays as flown, without a next point, until then. A
-   point is passed within 0.5 NM, beyond it along the leg, or, after a
-   turn within 2 NM, 3 NM on along the next leg; its time is when you
-   came nearest, none where never within 2 NM.
+   start, the log stays as flown until then. A point is passed within
+   0.5 NM, beyond it along the leg, or, after a turn within 2 NM, 3 NM on
+   along the next leg; its time is when you came nearest, none where
+   never within 2 NM.
 6. More than 2 NM off the leg, it goes on to a later one once tracked
    along within 1 NM for 3 NM; before you first reached the route, e.g.
    on a SID, it passes a point beyond it only within 5 NM.
@@ -552,9 +549,6 @@ How it follows the flight:
    [arrival presets](#arrival-presets) come, the one nearest the
    destination are looked up every minute from the engine start on, also
    with GDL90 off, and taken from each [hand-over](#traffic-and-gdl90).
-10. From two on, the points passed are one row, which a tap opens, until
-    the flight is summed up; none from a point whose details show on,
-    which close as the next is passed.
 
 ## The block times
 
@@ -575,24 +569,34 @@ Guide: [The block times](efb.md#the-block-times).
 
 ## The flight summed up
 
-<!-- efb/measured.js; aircraft/measured.go -->
+<!-- efb/measured.js, pages.js; aircraft/measured.go -->
 
 Guide: [The flight summed up](efb.md#the-flight-summed-up).
 
 1. It comes 5 s after the last touchdown, once below 30 kt, until the
    [block times](#the-block-times) start anew.
 2. The plan is the pilot log's total, with the taxi fuel where off
-   blocks was seen, of the route taken off with, also once another came
-   in the air; only if flown from start to destination, without another
-   takeoff in the same flight, also of a touch and go.
-3. The fuel used is from the engine start, after a hot turnaround from
+   blocks was seen, of the route taken off with; only if over 0 NM,
+   flown from start to destination, without another takeoff, also of a
+   touch and go.
+3. The difference in time, from 2 minutes on, is split into whole minutes
+   that add up: wind, by true airspeed and ground speed; the way, against
+   the plan's distance; climb, at 150 ft/min or more; an active pause; the
+   rest is speed.
+4. The fuel used is from the engine start, after a hot turnaround from
    moving off, to the engine stop; none where fuel was added or taken out.
-4. The cruise's fuel is what the tanks lost; none is measured where that
+5. The cruise's fuel is what the tanks lost; none is measured where that
    is over twice or under half the engines' fuel flow. An altitude's
-   longest stretch counts. Unlimited fuel leaves both out.
-5. It is kept by the aircraft's name in the sim, 8 altitudes at most,
-   newer, then longer ones first, in
-   `%LOCALAPPDATA%\SkyDemonConnect\measured.json`: delete it to forget it.
+   longest stretch counts; beside a plan only the longest of all shows,
+   with what to type into SkyDemon from 3 % off in speed or 5 % in burn,
+   but not where tanks and fuel flow differ by over 10 %. Unlimited fuel
+   leaves out the fuel used and the cruise.
+6. **Next** is the route the page has, once it starts within 5 NM and
+   isn't the one flown, never after landing elsewhere: of a file, by
+   [rule 4](#routes-with-several-landings).
+7. The cruise is kept by the aircraft's name in the sim, 8 altitudes at
+   most, newer, then longer ones first, in
+   `%LOCALAPPDATA%\SkyDemonConnect\measured.json`.
 
 ## Fuel and payload
 
@@ -1103,7 +1107,7 @@ times an hour at most.
    SkyDemon's defaults.
 7. SimBrief's first alternate is the file's second route, from the
    destination, with the route's payload and the fuel on landing,
-   `plan_landing`; it is never handed out, by rule 13 of
+   `plan_landing`; it is never handed out, by rule 12 of
    [Routes with several landings](#routes-with-several-landings).
 8. A warning comes first, the plan saved all the same, where SimBrief
    made it more than 12 hours ago, unless planned ahead: at most 36
@@ -1622,8 +1626,7 @@ The cockpit set-up:
 4. `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground APRON 121.705, …`:
    COM1 and COM2 are [picked from them](#com-radios).
 5. Read again, a line says what changed, e.g.
-   `COM1 went back to 124.850 after it was set, not set again: taxiing`
-   or `(set again after it changed to 124.850)`.
+   `COM1 went back to 124.850 after it was set, not set again: taxiing`.
 6. How a value was set, and what the aircraft holds of one not taken,
    goes on a line of its own, once, e.g.
    `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, …`.
@@ -1652,7 +1655,7 @@ The pilot log:
     to it in the air) or `landed near it`.
 11. `route: the EFB reads the GPS's waypoints: from LOMED to OSMOX`:
     `from none to none` throughout, the avionics don't give them, e.g.
-    the TDS GTNXi, and the pilot log follows the geometry alone.
+    the TDS GTNXi.
 
 The METARs near the aircraft:
 

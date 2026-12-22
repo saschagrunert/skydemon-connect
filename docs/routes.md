@@ -84,7 +84,9 @@ of the file alone, see
    avionics load by themselves, as at any
    [route's start](#at-the-routes-start). On blocks with the engine
    stopped, the cockpit is set up for it, as at the flight's start, see
-   [a turnaround](cockpit-setup.md#a-turnaround).
+   [a turnaround](cockpit-setup.md#a-turnaround). The EFB app's page
+   **Flight** shows the route as
+   [**Next**](efb.md#the-flight-summed-up), with what to do for it.
 3. To fly another one, e.g. to start over, pick it: in the tray menu
    under **Route for the avionics**, or on the EFB app's page **Plan**
    by a tap on the route, then on **Use this route**. It is as if you

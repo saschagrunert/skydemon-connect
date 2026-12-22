@@ -5,7 +5,6 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { plain } = require("../jstest/load.js");
 const { session } = require("./world.js");
 const { EDAA, EDBB, EDCC, route } = require("./places.js");
 
@@ -47,9 +46,11 @@ test("with a G1000, the route loads by itself at its start, and the airport sets
     // The flight is summed up, as one of the route: with nothing planned,
     // as the route has no aircraft.
     const flown = efb.flown();
-    assert.deepEqual(plain(flown.planned), { sec: null, fuel: null });
+    assert.equal(flown.planned.sec, null);
+    assert.equal(flown.planned.fuel, null);
     const used = full - world.sim.fuel();
-    assert.ok(Math.abs(flown.fuelGal - used) < 0.02, flown.fuelGal);
+    // As the page shows it, to 0.1 L.
+    assert.ok(Math.abs(flown.fuelGal - used) < 0.03, flown.fuelGal);
 
     // At EDBB the route just flown is no route for the next flight. Both
     // say what is next, not to load it again, and the airport sets up alone, as the route starts
