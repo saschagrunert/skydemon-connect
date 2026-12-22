@@ -2,7 +2,7 @@
 
   /**
    * A value on a page with its name above it and maybe a note below, all
-   * HTML: see figuresHtml.
+   * HTML, see figuresHtml, unless they are texts, see escapedFigures.
    * @typedef {{ label: string, value: string, note?: string }} Figure
    */
 
@@ -34,6 +34,19 @@
         .join("") +
       "</div>"
     );
+  }
+
+  /**
+   * figures of plain texts, see setupCells, as HTML, escaped.
+   * @param {Figure[]} figures
+   * @returns {Figure[]}
+   */
+  function escapedFigures(figures) {
+    return figures.map((f) => ({
+      label: escapeHtml(f.label),
+      value: escapeHtml(f.value),
+      note: escapeHtml(f.note || ""),
+    }));
   }
 
   /**
@@ -490,7 +503,7 @@
 
   /**
    * lines, those of what a cockpit set-up did, see SetupTold, sorted for
-   * the page: figures, the values it set, see SETUP_VALUES, the courses
+   * the page: figures, texts, the values it set, see SETUP_VALUES, the courses
    * with the heading where they are the same; bad, the lines of what the
    * aircraft didn't take; not, what wasn't set, each with why. What none
    * of them has, is in the lines alone, which the page shows below a tap.
@@ -609,11 +622,7 @@
       );
     }
     return {
-      figures: others.map((f) => ({
-        label: escapeHtml(f.label),
-        value: escapeHtml(f.value),
-        note: escapeHtml(f.note || ""),
-      })),
+      figures: others,
       bad,
       not,
     };
@@ -623,7 +632,7 @@
    * What a cockpit set-up of w will set, as far as it is known before it,
    * as the set-up works it out, see CockpitSetup.decide, by the sim's
    * facilities in w, its route airportRoute's for the airport alone:
-   * figures, the altitude, heading and QNH of now, the frequencies the
+   * figures, texts, the altitude, heading and QNH of now, the frequencies the
    * radios get, but on standby, the transponder's code, unless coded, that
    * it won't be set, see CockpitSetup.transponderDone, and, with loads, the
    * fuel and payload; not, why the transponder won't be, in words.

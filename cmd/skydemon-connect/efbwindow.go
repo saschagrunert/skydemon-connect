@@ -1,0 +1,206 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
+	"github.com/saschagrunert/skydemon-connect/internal/plugin"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
+)
+
+// What Open the EFB page in a window tells where it doesn't open.
+const (
+	windowPortText = "Another program uses the port of the EFB page's window, " + efbwindow.Host +
+		", so it can't open. Quit that program, wait half a minute and try again."
+	windowFailedText = "The EFB page's window can't open. See Open log in the tray menu."
+	windowNoBrowser  = "Couldn't open the browser. The EFB page is at " + efbwindow.URL
+	windowNotYetText = "The EFB page's window isn't ready yet; try again in a moment."
+)
+
+// windowProfile is the folder in appDir of the browser's own profile for
+// the window of the EFB app's page, see browserArgs.
+const windowProfile = "EFB window"
+
+// pageWindow is the window of the EFB app's page in the PC's browser, its
+// page served from the app's start on, see serve, and opened from the
+// tray, see open.
+type pageWindow struct {
+	*efbwindow.Window
+
+	log *log.Logger
+	// listen listens on an address, and browser opens the page: the
+	// system's, or a test's.
+	listen  func(ctx context.Context, addr string) (net.Listener, error)
+	browser func() error
+
+	mu sync.Mutex
+	// problem is why the page isn't served, "" while it is.
+	problem string
+}
+
+// newPageWindow is the window of the EFB app's page, which logs to l; nil
+// where the page's files can't be read, which are built in: a bug, logged.
+func newPageWindow(l *log.Logger) *pageWindow {
+	app, err := plugin.EFBApp()
+	if err != nil {
+		l.Printf("window: %v", err)
+
+		return nil
+	}
+
+	files, err := efbwindow.NewFiles(app)
+	if err != nil {
+		l.Printf("window: %v", err)
+
+		return nil
+	}
+
+	return &pageWindow{
+		Window: efbwindow.New(efbwindow.Config{Log: l, Plugin: plugin.ID(), Files: files}),
+		log:    l, listen: routeserver.Listen, problem: windowNotYetText,
+		browser: func() error { return openWindow(efbwindow.URL, windowProfileDir()) },
+	}
+}
+
+// windowProfileDir is the folder of the browser's profile for the window,
+// "" for none.
+func windowProfileDir() string {
+	dir := appDir()
+	if dir == "" {
+		return ""
+	}
+
+	return filepath.Join(dir, windowProfile)
+}
+
+// serve serves the page until ctx is done. A port in use, or a server that
+// failed, is logged once and tried again: the rest of the app goes on, and
+// the tray tells of it once the window is to open.
+func (p *pageWindow) serve(ctx context.Context) {
+	waits := throttle.Backoff{Min: listenRetry, Max: listenSlowWait}
+	logged := ""
+
+	for {
+		err := p.serveOnce(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+
+		p.setProblem(windowFailedText)
+
+		if addrInUse(err) {
+			p.setProblem(windowPortText)
+		}
+
+		if err != nil && err.Error() != logged {
+			logged = err.Error()
+			p.log.Printf("window: the EFB app's page isn't served, "+
+				"tried again until it is: %v", err)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(waits.Next()):
+		}
+	}
+}
+
+// serveOnce listens on both of efbwindow.Addrs, as a browser may ask
+// either, and serves the page there, until ctx is done or it fails. With
+// one of them another program's, that would answer the browser: neither is
+// served then. A PC without IPv6 has the first only.
+func (p *pageWindow) serveOnce(ctx context.Context) error {
+	var listeners []net.Listener
+
+	for i, addr := range efbwindow.Addrs() {
+		listener, err := p.listen(ctx, addr)
+
+		switch {
+		case err == nil:
+			listeners = append(listeners, routeserver.OwnSession(listener, p.log, "window: "))
+		case i > 0 && !addrInUse(err):
+			p.log.Printf("window: %v; served on %s alone", err, efbwindow.Addrs()[0])
+		default:
+			for _, l := range listeners {
+				_ = l.Close()
+			}
+
+			return err
+		}
+	}
+
+	p.setProblem("")
+
+	return p.Serve(ctx, listeners...)
+}
+
+// setProblem notes why the page isn't served, "" for it is.
+func (p *pageWindow) setProblem(text string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.problem = text
+}
+
+// open opens the window in the background, for the tray's Open the EFB
+// page in a window, and reports why it didn't: never what another program
+// serves there. A nil one, see newPageWindow, opens nothing.
+func (p *pageWindow) open(report func(text string, isErr bool)) {
+	if p == nil {
+		report(windowFailedText, true)
+
+		return
+	}
+
+	p.mu.Lock()
+	problem := p.problem
+	p.mu.Unlock()
+
+	if problem != "" {
+		report(problem, problem != windowNotYetText)
+
+		return
+	}
+
+	go func() {
+		err := p.browser()
+		if err != nil {
+			p.log.Printf("window: open the EFB app's page: %v", err)
+			report(windowNoBrowser, true)
+		}
+	}()
+}
+
+// browserArgs are the arguments that have the browser exe show url in a
+// window of its own, nil for one it isn't known of, which gets url as any
+// link. Chromium's take one without tabs and address bar, with a profile
+// in the folder profile, so that it is no window of the pilot's own
+// browser, whose extensions and place it would take; none without the
+// folder.
+func browserArgs(exe, url, profile string) []string {
+	name := strings.ToLower(exe[strings.LastIndexAny(exe, `\/`)+1:])
+
+	switch strings.TrimSuffix(name, ".exe") {
+	case "chrome", "msedge", "brave", "vivaldi", "opera":
+		if profile == "" {
+			return nil
+		}
+
+		return []string{
+			"--app=" + url, "--user-data-dir=" + profile, "--no-first-run",
+			"--no-default-browser-check",
+		}
+	case "firefox":
+		return []string{"-new-window", url}
+	}
+
+	return nil
+}

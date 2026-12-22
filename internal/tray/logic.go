@@ -22,6 +22,7 @@ const (
 	idImport   = 104
 	idMSFSPlan = 105
 	idCheck    = 106
+	idWindow   = 107
 	idHelp     = 108
 	idQuit     = 999
 	// idVATSIMRoute, idSimBriefRoute and idUseRoute are File on VATSIM's,
@@ -265,6 +266,9 @@ const (
 	// useRoutesText is the submenu, alike, that picks the route handed out
 	// to the avionics: only there with several.
 	useRoutesText = "Route for the avionics"
+	// windowText opens the EFB app's page in a window of the browser: also
+	// without MSFS, where the page says what is missing.
+	windowText = "Open the EFB page in a window"
 	// helpText opens the docs' page of problems in the browser.
 	helpText = "Help…"
 	// routesOffText is why none of these but importText can, with
@@ -347,6 +351,7 @@ func menu(s *menuState) []menuItem {
 		importPlan,
 		msfsPlan,
 		menuItem{separator: true},
+		menuItem{text: windowText, id: idWindow},
 	)
 
 	return append(append(items, settingsItems(s)...),

@@ -2423,10 +2423,21 @@ func TestRunRoutesCancelled(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
+		// The EFB app's page is served, with the routes on or off.
+		var listened atomic.Int32
+
+		links := testLinks(t, nil)
+		links.server.window = newPageWindow(testutil.Log(t))
+		links.server.window.listen = func(context.Context, string) (net.Listener, error) {
+			listened.Add(1)
+
+			return nil, errNoIPv6
+		}
+
 		done := make(chan struct{})
 
 		go func() {
-			runRoutes(ctx, flags(t, args...), testLinks(t, nil), testutil.Log(t))
+			runRoutes(ctx, flags(t, args...), links, testutil.Log(t))
 			close(done)
 		}()
 
@@ -2434,6 +2445,10 @@ func TestRunRoutesCancelled(t *testing.T) {
 		case <-done:
 		case <-time.After(10 * time.Second):
 			t.Fatalf("%q: still running", args)
+		}
+
+		if listened.Load() == 0 {
+			t.Errorf("%q: the EFB app's page isn't served", args)
 		}
 	}
 }

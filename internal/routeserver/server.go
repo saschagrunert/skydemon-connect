@@ -262,6 +262,12 @@ type Config struct {
 	// it, see route.Route.GDL90Weather, also while SkyDemon routes are
 	// off: without, it is never told to, and the POST is refused.
 	Weather Weather
+	// Window is the window of the EFB app's page in the PC's browser,
+	// which the EFB app's POST to WindowPath hands the page to while one
+	// is open, which each answer tells it, see route.Route.Window, also
+	// while SkyDemon routes are off: without, none is, and the POST is
+	// refused.
+	Window Window
 	// FIS is the FIS at lat, lon, an airport's, of code icao, "" for
 	// none, that a GET of FISPath asks for: within ctx, with what it asks
 	// run with app, the context Serve serves with, to its end, also once
@@ -276,11 +282,12 @@ type Config struct {
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
 	// with whether the cockpit set-up is on, the notices, the sim's
-	// flight, whether its METARs are wanted and the version, and nothing
-	// else is served but the POST to WeatherPath and the GET of FISPath,
-	// with FIS, if any: Dir and the other funcs go unused, and Setup is
-	// only told. OffReason, unless "", is told in RoutesOffReason's
-	// place, e.g. that the Routes folder can't be found.
+	// flight, whether its METARs are wanted, the version and the window
+	// open, and nothing else is served but the POSTs to WeatherPath and
+	// WindowPath and the GET of FISPath, with FIS, if any: Dir and the
+	// other funcs go unused, and Setup is only told. OffReason, unless "",
+	// is told in RoutesOffReason's place, e.g. that the Routes folder
+	// can't be found.
 	Off       bool
 	OffReason string
 }
@@ -308,6 +315,8 @@ type Server struct {
 	// fisAsks limits how many places Config's FIS is asked for.
 	weather *weatherpost.Handler
 	fisAsks pace.Limiter
+	// window takes the EFB app's page for Config's Window, nil without.
+	window http.Handler
 	// fisAgain limits how often Config's FIS is asked again for a place,
 	// and fisAsked are the places it was asked for in the last hour, see
 	// askFIS.
@@ -434,6 +443,10 @@ func New(cfg *Config) *Server {
 		s.weather = weatherpost.New(cfg.Weather, cfg.Log)
 	}
 
+	if cfg.Window != nil {
+		s.window = cfg.Window.Handler(cfg.Token)
+	}
+
 	files, unread := s.readAhead(cfg.AheadFile)
 	s.ahead = ahead{files: files, unread: unread, passed: passed}
 
@@ -479,7 +492,7 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 // this one's are refused, see sessionListener.
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	s.host, s.app = listener.Addr().String(), ctx
-	listener = ownSession(listener, s.log)
+	listener = OwnSession(listener, s.log, "route: ")
 
 	srv := s.httpServer()
 	served := make(chan struct{})
@@ -560,11 +573,12 @@ func shutdown(ctx context.Context, srv *http.Server) {
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, GET /fis with a FIS, see FISPath, and POST /vatsim,
 // /simbrief, /aircraft, /measured, /simbrief-import, /simbrief-answer,
-// /cockpit-setup, /pick-route, /ask-plugin and /weather, see FileHeader;
-// 403 to a web page: see accept. A request with a body, which none has
-// but the POSTs to /aircraft, /measured and /weather, gets 400. While
-// SkyDemon routes are off, each but /weather and /fis, which aren't of the
-// routes, gets RoutesOffReason instead, see Config.Off.
+// /cockpit-setup, /pick-route, /ask-plugin, /weather and /efb-page, see
+// FileHeader; 403 to a web page: see accept. A request with a body, which
+// none has but the POSTs to /aircraft, /measured, /weather and /efb-page,
+// gets 400. While SkyDemon routes are off, each but /weather, /efb-page and
+// /fis, which aren't of the routes, gets RoutesOffReason instead, see
+// Config.Off.
 // Each answer to a request of the sim's with a nonce carries
 // ProofHeader, but a refusal: see proving and send.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -606,13 +620,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the EFB, what the route plugin's set-up did, done, or does, state, the
 // notices, for the route plugin, what the pilot tapped for it, see
 // takeWanted, the sim's flight, see simFlight, whether the sim's METARs
-// are wanted, see weatherSet, and SkyDemonConnect's version, as one with
-// a route does, see route.Route.
+// are wanted, see weatherSet, SkyDemonConnect's version, and the window
+// open, see windowFor, as one with a route does, see route.Route.
 func (s *Server) notFound(
 	w http.ResponseWriter,
 	reason, done, state string,
 	notices []route.Notice,
 	want *route.Wanted,
+	window string,
 ) {
 	s.sendJSON(w, http.StatusNotFound, struct {
 		SetupState
@@ -625,9 +640,10 @@ func (s *Server) notFound(
 		GDL90Weather      int            `json:"gdl90Weather,omitempty"`
 		Wanted            *route.Wanted  `json:"wanted,omitempty"`
 		Version           string         `json:"version,omitempty"`
+		Window            string         `json:"window,omitempty"`
 	}{
 		s.setupState(), reason, done, state, notices, s.simFlight(),
-		s.weatherSet(), want, s.cfg.Version,
+		s.weatherSet(), want, s.cfg.Version, window,
 	}, "send")
 }
 
@@ -690,12 +706,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		did     routeTold
 		notices []route.Notice
 		want    *route.Wanted
+		window  string
 	)
 
 	if query.Has(PluginParam) && simOrigin(r.Header.Get("Origin")) {
 		got, did = s.forPlugin(w, query, r.Header.Get("Origin"))
 		notices = s.noticesFor(query)
 		want = s.takeWanted(clientOf(query.Get(ClientParam)))
+		window = s.windowFor(query)
 	} else {
 		got = s.cachedRoute()
 	}
@@ -704,7 +722,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		// Before the first look ended, why, so that the plugins wait for
 		// it rather than take it for none saved yet.
 		s.notFound(w, cmp.Or(got.reason, s.firstLookReason()), got.setupDone, got.setupState,
-			notices, want)
+			notices, want, window)
 
 		return
 	}
@@ -722,9 +740,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out.Follows, out.Picked = got.follows, got.picked
 	s.addTold(&out, &got, did)
 	out.Notices = notices
-	out.SimFlight = s.simFlight()
-	out.GDL90Weather = s.weatherSet()
-	out.Wanted = want
+	out.SimFlight, out.GDL90Weather = s.simFlight(), s.weatherSet()
+	out.Wanted, out.Window = want, window
 	out.Version = s.cfg.Version
 
 	s.sendJSON(w, http.StatusOK, &out, "send")
@@ -739,10 +756,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 // any answer. A web page's, e.g. an image's without an origin, would
 // take the plugin's place in the log otherwise.
 func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string) {
-	var notices []route.Notice
+	var (
+		notices []route.Notice
+		window  string
+	)
 
 	if query.Has(PluginParam) && simOrigin(origin) {
-		notices = s.noticesFor(query)
+		notices, window = s.noticesFor(query), s.windowFor(query)
 
 		client := clientOf(query.Get(ClientParam))
 		if s.askedFirst(client) {
@@ -757,7 +777,7 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string
 		s.logNotes(client, query.Get(NotesParam))
 	}
 
-	s.notFound(w, s.offReason, "", "", notices, nil)
+	s.notFound(w, s.offReason, "", "", notices, nil, window)
 }
 
 // addTold adds to out whether the cockpit set-up is on, and what the

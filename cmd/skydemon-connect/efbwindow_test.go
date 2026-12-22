@@ -1,0 +1,253 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+)
+
+// A known browser shows the page in a window of its own, Chromium's with a
+// profile of its own; an unknown one, or one without a folder for that,
+// gets it as any link.
+func TestBrowserArgs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		page    = "http://localhost:49081/"
+		profile = `C:\Users\Tom Smith\AppData\Local\SkyDemonConnect\EFB window`
+	)
+
+	chromium := []string{
+		"--app=" + page, "--user-data-dir=" + profile, "--no-first-run",
+		"--no-default-browser-check",
+	}
+
+	for _, tc := range []struct {
+		exe, profile string
+		want         []string
+	}{
+		{`C:\Program Files\Google\Chrome\Application\chrome.exe`, profile, chromium},
+		{`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, profile, chromium},
+		{`C:\Brave\BRAVE.EXE`, profile, chromium},
+		{`C:\Vivaldi\vivaldi.exe`, profile, chromium},
+		{`C:\Opera\opera.exe`, profile, chromium},
+		{`C:\chrome.exe`, "", nil},
+		{`C:\Program Files\Mozilla Firefox\firefox.exe`, profile, []string{"-new-window", page}},
+		{`C:\chrome.exe\other.exe`, profile, nil},
+		{"", profile, nil},
+	} {
+		if got := browserArgs(tc.exe, page, tc.profile); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", tc.exe, got, tc.want)
+		}
+	}
+}
+
+// reported waits for what p's open reports, "" for nothing in a second.
+func reported(p *pageWindow) string {
+	texts := make(chan string, 1)
+
+	p.open(func(text string, _ bool) { texts <- text })
+
+	select {
+	case text := <-texts:
+		return text
+	case <-time.After(time.Second):
+		return ""
+	}
+}
+
+// testPageWindow is the app's window, its addresses failing as listen
+// says, by their number, and with inUse while it still listens there
+// itself, as the system's do; its browser counts how often it opened.
+func testPageWindow(
+	t *testing.T,
+	opened *atomic.Int32,
+	inUse error,
+	listen func(i int) error,
+) *pageWindow {
+	t.Helper()
+
+	var last [2]idleListener
+
+	p := newPageWindow(testutil.Log(t))
+	p.browser = func() error {
+		opened.Add(1)
+
+		return nil
+	}
+	p.listen = func(_ context.Context, addr string) (net.Listener, error) {
+		i := slices.Index(efbwindow.Addrs(), addr)
+		if i < 0 {
+			t.Errorf("listens on %s", addr)
+		}
+
+		err := listen(i)
+		if err != nil {
+			return nil, err
+		}
+
+		if last[i].open() {
+			return nil, inUse
+		}
+
+		last[i] = idleListener{closed: make(chan struct{})}
+
+		return last[i], nil
+	}
+
+	return p
+}
+
+// idleListener is a listener nobody connects to.
+type idleListener struct{ closed chan struct{} }
+
+func (l idleListener) Accept() (net.Conn, error) {
+	<-l.closed
+
+	return nil, net.ErrClosed
+}
+
+func (l idleListener) Close() error {
+	close(l.closed)
+
+	return nil
+}
+
+func (idleListener) Addr() net.Addr { return new(net.TCPAddr) }
+
+// open reports whether l listens: made, and not closed.
+func (l idleListener) open() bool {
+	if l.closed == nil {
+		return false
+	}
+
+	select {
+	case <-l.closed:
+		return false
+	default:
+		return true
+	}
+}
+
+var errNoIPv6 = errors.New("no such address")
+
+// A port in use on either address is told once the window is to open,
+// which never opens what the other program serves there; it is taken once
+// free, the other address let go of meanwhile. A PC without IPv6 is served
+// on 127.0.0.1 alone.
+func TestPageWindowPort(t *testing.T) {
+	t.Parallel()
+
+	inUse := addrInUseErr(t)
+
+	for _, tc := range []struct {
+		name string
+		errs [2]error
+		want string
+	}{
+		{"free", [2]error{}, ""},
+		{"in use", [2]error{inUse, nil}, windowPortText},
+		{"in use on IPv6", [2]error{nil, inUse}, windowPortText},
+		{"no IPv6", [2]error{nil, errNoIPv6}, ""},
+		{"can't listen", [2]error{errNoIPv6, nil}, windowFailedText},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var (
+				opened atomic.Int32
+				free   atomic.Bool
+			)
+
+			p := testPageWindow(t, &opened, inUse, func(i int) error {
+				if free.Load() {
+					return nil
+				}
+
+				return tc.errs[i]
+			})
+
+			if got := reported(p); got != windowNotYetText {
+				t.Errorf("%s: before it is served %q", tc.name, got)
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+
+			served := make(chan struct{})
+			go func() {
+				defer close(served)
+
+				p.serve(ctx)
+			}()
+
+			synctest.Wait()
+
+			if got := reported(p); got != tc.want || (opened.Load() == 1) != (tc.want == "") {
+				t.Errorf("%s: %q, opened %d times", tc.name, got, opened.Load())
+			}
+
+			// The port is free again.
+			free.Store(true)
+			time.Sleep(time.Minute)
+			synctest.Wait()
+
+			opened.Store(0)
+
+			if got := reported(p); got != "" || opened.Load() != 1 {
+				t.Errorf("%s: free again: %q, opened %d times", tc.name, got, opened.Load())
+			}
+
+			cancel()
+			<-served
+		})
+	}
+}
+
+// A browser that doesn't open is told with the page's address, and a
+// window that can't be made as failed.
+func TestPageWindowNoBrowser(t *testing.T) {
+	t.Parallel()
+
+	p := newPageWindow(testutil.Log(t))
+	p.problem = ""
+	p.browser = func() error { return errNoBrowserTest }
+
+	if got := reported(p); got != windowNoBrowser || !strings.Contains(got, efbwindow.URL) {
+		t.Errorf("told %q", got)
+	}
+
+	if got := reported(nil); got != windowFailedText {
+		t.Errorf("without a window: %q", got)
+	}
+}
+
+// The route server gets the window with the routes on and off, and none
+// without one.
+func TestPageWindowServed(t *testing.T) {
+	t.Parallel()
+
+	l := testutil.Log(t)
+
+	links := testLinks(t, nil)
+	if cfg := offConfig(links, "", "", l); cfg.Window != nil {
+		t.Error("off: a window without one")
+	}
+
+	links.server.window = newPageWindow(l)
+
+	var on routeserver.Config
+
+	links.server.configure(&on)
+
+	if off := offConfig(links, "", "", l); on.Window == nil || off.Window == nil {
+		t.Errorf("windows %v, %v", on.Window, off.Window)
+	}
+}

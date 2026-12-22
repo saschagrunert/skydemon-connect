@@ -88,6 +88,7 @@ func (t *tray) command(cmd int) {
 		idSettings: t.openSettings,
 		idCheck:    t.checkUpdates,
 		idLog:      t.openLog,
+		idWindow:   t.openWindow,
 		idHelp:     t.openHelp,
 		idVATSIM:   func() { t.fileOnVATSIM(0, "") },
 		idSimBrief: func() { t.planInSimBrief(0, "") },
@@ -216,6 +217,14 @@ func (t *tray) openLog() {
 func (t *tray) openHelp() {
 	if t.opts.Help != nil {
 		t.opts.Help(t.report)
+	}
+}
+
+// openWindow opens the EFB app's page in a window of the default browser,
+// in the background.
+func (t *tray) openWindow() {
+	if t.opts.Window != nil {
+		t.opts.Window(t.report)
 	}
 }
 

@@ -155,7 +155,8 @@
    * app's view, the state's SimVars, the key events its aircraft ignores
    * and its set-up, then opened, so that it measures the window. get
    * gives the names of the app's scope, see render.js. The set-up may
-   * wait for the app's timers, which render.js runs.
+   * wait for the app's timers, which render.js runs. shown is the app's
+   * Sender and view then.
    */
   window.show = async function (state, get) {
     values = Object.assign({}, state.simVars);
@@ -170,5 +171,6 @@
     view.onAfterRender(root);
     await state.setup({ sender, view, values, get });
     view.onOpen();
+    window.shown = { sender, view };
   };
 })();

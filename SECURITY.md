@@ -6,6 +6,7 @@
 - [The route server](#the-route-server):
   [the requests it takes](#the-requests-it-takes),
   [who can ask](#who-can-ask)
+- [The EFB page's window](#the-efb-pages-window)
 - [Updates](#updates)
 
 ## Reporting a vulnerability
@@ -38,6 +39,9 @@ release, so please check with the latest one.
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
   flight plan form or SimBrief's dispatch page when asked, see
   [The route server](#the-route-server).
+- It serves the EFB app's page to a window of the browser on
+  `http://localhost:49081/`, on this PC only, for looking, see
+  [The EFB page's window](#the-efb-pages-window).
 - When you click **Import latest SimBrief plan**, or tap it in the EFB
   app, and only then, it sends your SimBrief username or pilot ID, from
   `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), with
@@ -215,9 +219,10 @@ SkyDemonConnect serves the route last saved in SkyDemon, with the names
 of your user waypoints on it from SkyDemon's `Waypoints` folder, on
 `http://127.0.0.1:49080`, on this PC only. It opens VATSIM's flight plan
 form or SimBrief's dispatch page in the browser when asked, the only
-pages it opens for a request; SkyDemonConnect opens two more, both on
-GitHub, only as you click at the tray icon: the help, by **Help…**, and
-an update's release, by the balloon that tells of it. The plan is in the
+pages it opens for a request; SkyDemonConnect opens three more, only as
+you click at the tray icon: the help on GitHub, by **Help…**, an update's
+release there, by the balloon that tells of it, and
+[the EFB page's window](#the-efb-pages-window), from this PC. The plan is in the
 link of VATSIM's form or SimBrief's page: opening it sends the plan,
 e.g. the route, the callsign, the aerodromes and the off-block time, to
 the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's also gets
@@ -232,15 +237,15 @@ there, with the same checks, but answers each request of the plugin and
 the EFB app only that the routes are off, with whether the cockpit
 set-up is on and, to the EFB app, SkyDemonConnect's notices, still logs
 the EFB app's own state and the plugins' `notes`, and serves nothing
-else but `/weather` and `/fis`, see below.
+else but `/weather`, `/efb-page` and `/fis`, see below.
 
 ### The requests it takes
 
 Besides the one for the route, it takes a GET of `/fis` and POSTs of the
 others below. Any MSFS package can send each as the plugins do, so each
 does only what the table says, and only so often; your clicks in the tray
-menu aren't counted. With SkyDemon routes off, all but `/weather` and
-`/fis` are refused.
+menu aren't counted. With SkyDemon routes off, all but `/weather`,
+`/efb-page` and `/fis` are refused.
 
 | Request            | Takes                                     | Does                                              | At most                                             |
 | ------------------ | ----------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
@@ -254,10 +259,12 @@ menu aren't counted. With SkyDemon routes off, all but `/weather` and
 | `/pick-route`      | the route's number and the save it is of  | hands out that route of the newest file           | every second, 60 an hour                            |
 | `/ask-plugin`      | `do=load` with the route's ID, `do=setup` | has the route plugin load the route or set up     | every second, 60 an hour                            |
 | `/weather`         | a body: up to 30 METARs, and `notes`      | sends the METARs out with GDL90                   | every 2 s, 60 an hour                               |
+| `/efb-page`        | a body: what the EFB app's page shows     | shows it in the page's window                     | while one is open, 4 a second                       |
 | `/fis`             | a position, and an ICAO code or altitude  | asks openAIP for the sectors there, with your key | 60 new positions an hour, 300 asked again           |
 
-A body, which only `/aircraft`, `/measured` and `/weather` have, is of at
-most 32 KiB and must come within 5 seconds.
+A body, which only `/aircraft`, `/measured`, `/weather` and `/efb-page`
+have, is of at most 32 KiB, that of `/efb-page` 1 MiB, and must come
+within 5 seconds.
 
 - `/aircraft`: each number is checked to be finite and within bounds, the
   counts of tanks and seats too, and the names are cleaned for the file
@@ -286,6 +293,8 @@ most 32 KiB and must come within 5 seconds.
   ASCII of a bounded length; SkyDemon would show one a package made up.
   `notes`, how the EFB app's lookups went, up to 1000 bytes of printable
   ASCII, are only logged, as they change.
+- `/efb-page` is taken only as
+  [the EFB page's window](#the-efb-pages-window) says.
 - `/fis` answers the flight information service there from openAIP's data,
   never the key. One found is answered again for 10 minutes without
   asking. The limits are there as each other position could add a line to
@@ -423,6 +432,55 @@ scanner holds the file, is taken from the copy; without one, it is
 replaced by a new one, which the plugin MSFS runs then refuses until
 MSFS restarts: the log and a balloon say so too. A package of that name
 SkyDemonConnect didn't install, e.g. a linked one, checks nothing.
+
+## The EFB page's window
+
+[A window of the browser](docs/efb.md#a-window-in-the-pcs-browser) shows
+the EFB app's page, for looking. SkyDemonConnect serves it on a port of
+its own, `http://localhost:49081/`, on `127.0.0.1` and `::1` only, from
+its start on, and only the page's own files, the EFB app's script among
+them, without the token, and what the page shows, e.g. the route, the
+aircraft's fuel and payload and where it flies. Nothing there acts on the
+sim or the PC.
+
+- **What it shows** comes from the EFB app in MSFS, as values, not as
+  HTML. While a window is open, and only then, the app posts them to
+  `/efb-page` of [the route server](#the-route-server), under that one's
+  checks. Each post is proven, by an HMAC-SHA256 made with the token, of
+  the window open, a random name anew for each, of the app, of a number
+  that only rises and of the SHA-256 of what it shows: another program, or
+  an MSFS package that doesn't read the token, can hand nothing over, nor
+  change a post on its way, nor send one seen before once more. What isn't
+  proven is refused before its body is read, and a body that isn't the
+  one proven after.
+- **A web page** gets nothing: each request must name the host
+  `localhost:49081`, so that no other name that leads to this PC counts,
+  be a GET without a body, and come from the page itself, as the headers
+  `Origin` and `Sec-Fetch-Site` tell; what the page shows needs a header of
+  its own too, which no other page can send. No answer allows another page
+  to read it (no CORS), nor to show it in a frame. The page may load only
+  its own files and connect only there, by its Content-Security-Policy. It
+  answers 20 requests for what it shows a second at most.
+- **Another program on this PC** can open the page as your browser does,
+  and read what it shows, as it can the route. Another Windows user's is
+  refused by its session, as at the route server.
+- **The network** can't reach it.
+- **The browser's profile** for the window is in
+  `%LOCALAPPDATA%\SkyDemonConnect\EFB window`, apart from your own, with
+  neither its extensions nor its passwords. Run as administrator,
+  SkyDemonConnect has Windows' Explorer open the page in the usual
+  browser, without those rights. Where the desktop is another user's than
+  SkyDemonConnect's, e.g. as MSFS was run with another account's password,
+  or that can't be told, it opens it itself: a browser that starts then
+  has its rights, as with every page SkyDemonConnect opens. To avoid that,
+  type the address into your own browser instead.
+- **The port in use** by another program: the tray says so and opens
+  nothing, and the rest of SkyDemonConnect goes on.
+- **While SkyDemonConnect doesn't run**, another program on this PC, also
+  another Windows user's, can take the port. The browser can't tell: a
+  window still open, or the bookmark, may then show that program's page
+  at the same address. SkyDemonConnect's page never asks you to type
+  anything, nor to download or install anything: close one that does.
 
 ## Updates
 

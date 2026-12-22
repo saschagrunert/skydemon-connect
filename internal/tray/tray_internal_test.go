@@ -386,7 +386,7 @@ func TestCommandVATSIM(t *testing.T) {
 	var (
 		filed, planned  int
 		imported, saved int
-		helped          int
+		helped, looked  int
 		shown           []string
 		opened          []string
 	)
@@ -423,6 +423,11 @@ func TestCommandVATSIM(t *testing.T) {
 				reportSaved("saved for MSFS", `C:\Plans`)
 			},
 			Help: func(func(string, bool)) { helped++ },
+			Window: func(report func(string, bool)) {
+				looked++
+
+				report("port in use", true)
+			},
 		},
 		notes: make(chan note, 8),
 		ui: &fakeUI{
@@ -443,9 +448,11 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idMSFSPlan)
 	clicked.command(idLog)
 	clicked.command(idHelp)
+	clicked.command(idWindow)
 
-	clicked.opts.Help = nil
+	clicked.opts.Help, clicked.opts.Window = nil, nil
 	clicked.command(idHelp)
+	clicked.command(idWindow)
 
 	clicked.opts.VATSIM, clicked.opts.SimBrief, clicked.opts.Import = nil, nil, nil
 	clicked.opts.MSFSPlan = nil
@@ -455,10 +462,11 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idMSFSPlan)
 
 	if filed != 1 || planned != 2 || imported != 1 || saved != 1 || helped != 1 ||
+		looked != 1 ||
 		!slices.Equal(opened, []string{`C:\x.log`}) ||
 		!slices.Equal(shown, []string{`Couldn't open the log C:\x.log.`}) {
-		t.Errorf("filed %d, planned %d, imported %d, saved %d, opened %q, shown %q",
-			filed, planned, imported, saved, opened, shown)
+		t.Errorf("filed %d, planned %d, imported %d, saved %d, helped %d, looked %d, "+
+			"opened %q, shown %q", filed, planned, imported, saved, helped, looked, opened, shown)
 	}
 
 	for _, want := range []note{
@@ -468,6 +476,7 @@ func TestCommandVATSIM(t *testing.T) {
 		{text: "saved"},
 		{text: "Check it is the plan you want", warns: true},
 		{text: "saved for MSFS", folder: `C:\Plans`},
+		{text: "port in use", isErr: true},
 	} {
 		select {
 		case n := <-clicked.notes:

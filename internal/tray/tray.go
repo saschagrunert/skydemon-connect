@@ -146,6 +146,10 @@ type Options struct {
 	// background, and hands what to tell, should that fail, to report as
 	// VATSIM does.
 	Help func(report func(text string, isErr bool))
+	// Window, called by "Open the EFB page in a window", opens that in the
+	// browser in the background, and hands what to tell, should that fail,
+	// to report as VATSIM does.
+	Window func(report func(text string, isErr bool))
 	// MSFSStarts, if set, reports whether MSFS starts this copy, Start
 	// with MSFS ticked, for the welcome.
 	MSFSStarts func() bool

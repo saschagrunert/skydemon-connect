@@ -186,8 +186,16 @@ func (env *routeEnv) read() tokenRead {
 // runRoutes brings the plugin up to date in each MSFS 2024 installation,
 // serves the route last saved in SkyDemon to it and writes it for the GTN;
 // with -no-route, it tells the plugin that they are off, see
-// runRoutesOff.
+// runRoutesOff. Either way it serves the EFB app's page to its window.
 func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
+	if window := links.server.window; window != nil {
+		var wg sync.WaitGroup
+
+		wg.Go(func() { window.serve(ctx) })
+
+		defer wg.Wait()
+	}
+
 	if c.noRoute {
 		runRoutesOff(ctx, c, links, l)
 
@@ -334,7 +342,8 @@ func serveNoFolder(
 // cockpit set-up's switches of links' server link, see cockpitSetupOf, the
 // EFB app links' notices, the sim's flight, see
 // routeserver.Config.SimFlight, its METARs, see
-// routeserver.Config.Weather, and SkyDemonConnect's version.
+// routeserver.Config.Weather, the window of the EFB app's page, and
+// SkyDemonConnect's version.
 func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserver.Config {
 	return &routeserver.Config{
 		Log: l, Token: token, OffReason: reason,
@@ -344,6 +353,7 @@ func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserv
 		Notices:    efbNotices(links.notices),
 		SimFlight:  links.server.simFlight,
 		Weather:    links.server.weather,
+		Window:     links.server.pageWindow(),
 		Version:    version,
 	}
 }

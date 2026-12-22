@@ -676,14 +676,23 @@
    * route shows it in, see shownUnit; the units are in the headings. The
    * points passed, see pointsPassed, are one row, which tells the last,
    * see PASSED_ATTR, to which unfolded, by a tap on it, adds them; null
-   * shows them without it, as before the flight and once it is over.
+   * shows them without it, as before the flight and once it is over. A
+   * page for looking, see WindowSender, tells of no tap that tunes.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
    * @param {Tuned | null} [tuned]
    * @param {boolean | null} [unfolded]
+   * @param {boolean} [looking]
    */
-  function routeHtml(d, live, open = null, tuned = null, unfolded = null) {
+  function routeHtml(
+    d,
+    live,
+    open = null,
+    tuned = null,
+    unfolded = null,
+    looking = false,
+  ) {
     const r = d.route;
     const flying = logsLive(live, r);
     const unit = shownUnit(r);
@@ -843,7 +852,9 @@
       '<tr class="sdc-total"><td colspan="6">' +
       listHtml(["Total " + total[0]].concat(total.slice(1))) +
       "</td></tr></table>" +
-      '<div class="sdc-hint">Tap a point for its leg and frequencies, a frequency to tune it</div>' +
+      '<div class="sdc-hint">Tap a point for its leg and frequencies' +
+      (looking ? "" : ", a frequency to tune it") +
+      "</div>" +
       creditsHtml(r.points)
     );
   }

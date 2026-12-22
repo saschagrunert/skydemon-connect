@@ -559,7 +559,7 @@ prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
 	xargs -0 $(call JS_TOOL,prettier,$(1)) $(PRETTIER_FLAGS)
 PRETTIER_FLAGS = --ignore-unknown --no-error-on-unmatched-pattern
 ESLINT_ARGS = --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest \
-	internal/plugin/simtest internal/plugin/screenshots
+	internal/plugin/simtest internal/plugin/screenshots internal/efbwindow/page
 TSC_ARGS = -p internal/plugin/typecheck/tsconfig.json
 
 .PHONY: verify-format

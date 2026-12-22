@@ -1,12 +1,11 @@
 # The exact rules
 
-This page is the exact behaviour of SkyDemonConnect, for the curious and
-for support. You don't need it to fly: the guide pages say what to do,
-e.g. [SkyDemon routes](routes.md) and [the EFB app](efb.md), and the
-[message list](troubleshooting.md#the-message-list) what
-each text means and what to do about it. Each rule is one numbered line
-or table row, in the words of [the words table](#words-used-on-this-page),
-and each section names the code that holds it in a comment.
+The exact behaviour of SkyDemonConnect, for the curious and for support.
+You don't need it to fly: the guide pages say what to do, e.g.
+[SkyDemon routes](routes.md) and [the EFB app](efb.md), and the
+[message list](troubleshooting.md#the-message-list) what each text means.
+Each rule is one numbered line or table row, in the words of
+[the words table](#words-used-on-this-page); a comment names its code.
 
 - [Thresholds](#thresholds), [words used on this page](#words-used-on-this-page)
 - Flight and routes: [which route counts](#which-route-counts),
@@ -127,8 +126,8 @@ efb/sender-routes.js, sender.js; route-plugin/plugin-offers.js -->
 requests.js; route-plugin/plugin-offers.js -->
 
 The route that counts for a flight is the one loaded, sent, set up and
-shown as its pilot log; when it is loaded or sent by itself is in
-[Loading and sending](#loading-and-sending). The EFB app and the route
+shown as its pilot log; [Loading and sending](#loading-and-sending) says
+when it goes by itself. The EFB app and the route
 plugins (G1000, G3000, G3X Touch) decide alike but for rule 4.2.
 
 1. As MSFS starts a flight on the ground, its first route doesn't count if
@@ -165,7 +164,7 @@ plugins (G1000, G3000, G3X Touch) decide alike but for rule 4.2.
    aircraft: the first answer that tells decides, also for rules 6
    and 7.
 
-Where no route counts, as the newest doesn't or none is saved:
+Where no route counts:
 
 9. Nothing is loaded, sent or set up for the newest route; the cockpit
    set-up sets up the airport where the aircraft stands, by rule 23 of
@@ -292,8 +291,7 @@ The route SkyDemonConnect hands out:
 How the plugins get it:
 
 6. SkyDemonConnect hands it out on `http://127.0.0.1:49080/route`, to
-   this PC only; for another program holding the port, see
-   [the tray's texts](troubleshooting.md#in-the-tray-icon-and-menu).
+   this PC only.
 7. They take no route from another program answering in its place, nor
    from an older SkyDemonConnect that can't prove its answer is its own,
    see
@@ -466,7 +464,8 @@ Both files:
 ## The EFB app's page
 
 <!-- efb/sender.js phaseNow; efb/steps.js, pages.js, view.js,
-sender-routes.js, opener.js, notices.js -->
+sender-routes.js, opener.js, notices.js, window.js; efbwindow;
+cmd/skydemon-connect/efbwindow.go -->
 
 Guide: [The EFB app](efb.md).
 
@@ -489,6 +488,14 @@ Guide: [The EFB app](efb.md).
    load anew.
 4. The status line is amber where something is wrong, of values not
    taken only its dot from the takeoff until the turnaround's set-up.
+5. [A window in the PC's browser](efb.md#a-window-in-the-pcs-browser)
+   shows what the EFB app hands over each second, only while one is open,
+   its page asking within 5 seconds; after 10 seconds without, it says
+   so. Its tabs and folds are its own; of two tablets it shows the first.
+6. Chrome, Edge, Brave, Vivaldi and Opera open it alone, with a profile
+   in `%LOCALAPPDATA%\SkyDemonConnect\EFB window`; other browsers, and
+   run as administrator, as any link. A port in use is tried again every
+   30 seconds.
 
 ## The pilot log
 
@@ -557,8 +564,7 @@ Guide: [The block times](efb.md#the-block-times).
 2. An aircraft without an engine, e.g. a glider, has no engine start or
    stop nor off blocks, so its flights in one session share their times.
 3. When you set the sim's clock, the block times and those of the points
-   passed move with it, so the flight and block time, the fuel used and
-   the cruise measured stay right.
+   passed move with it.
 
 ## The flight summed up
 
@@ -1128,7 +1134,7 @@ simbriefimport/airframes.go -->
 
 Guide: [Planning in SimBrief](simbrief.md#planning-in-simbrief),
 what the browser sends in [The route server](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-route-server).
-What the route doesn't have is left out, for you to fill in there.
+What the route doesn't have is left out.
 
 | Field                  | From SkyDemon's route                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------ |
@@ -1161,8 +1167,7 @@ What the route doesn't have is left out, for you to fill in there.
 
 <!-- forms/vatsim.go; routeserver/formopen -->
 
-Guide: [Filing on VATSIM](flight-plans.md#filing-on-vatsim),
-what the browser sends in [The route server](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#the-route-server).
+Guide: [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
 
 | Field                  | From SkyDemon's route and aircraft                                                                                                          |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1205,8 +1210,8 @@ Guide: [Flight plans for MSFS](flight-plans.md#flight-plans-for-msfs).
 4. Every other point is a user waypoint, also a navaid or waypoint of
    the sim's, as MSFS 2024 fails a plan with one it can't find, named
    as in [Which name goes where](names.md#which-name-goes-where).
-5. The names are those of the click: before openAIP's came, `VRP01` and
-   the like; a click once they came saves a new file.
+5. The names are those of the click, before openAIP's came `VRP01` and
+   the like; a later click saves a new file.
 
 ## Names of the route's points
 
@@ -1414,7 +1419,7 @@ Guide: [Settings, tray and options](reference.md#tray-icon).
    the moment, e.g. a plan imported, is kept in
    `%LOCALAPPDATA%\SkyDemonConnect\notices-kept.json`, up to 4 KB, and
    told at the next start within 24 hours.
-9. During an active pause the position sent stands still. The log says
+9. In an active pause the position sent stands still. The log has
    MSFS's pause flags at each change, `simconnect: pause flags 8` for
    MSFS 2024's Esc menu.
 
@@ -1439,8 +1444,8 @@ The log:
 15. A copy MSFS or Windows at logon starts that finds another still
     running, or that MSFS starts and can't start, says why in
     `SkyDemonConnect.other.log`, next to the log; any other start says
-    that SkyDemonConnect is already running. A wrong option is told in
-    both that log and a box.
+    that SkyDemonConnect is already running. Both that log and a box
+    tell a wrong option.
 
 ## Start with MSFS and Windows
 
@@ -1512,8 +1517,7 @@ Weather:
    alternate, and of up to 10 stations at the 50 nearest airports with a
    hard runway within 50 NM, 30 lookups at most.
 10. It looks them up every 5 minutes, as the route or the flight changes,
-    and a minute later where none went, e.g. as MSFS's weather isn't
-    loaded yet.
+    and a minute later where none went.
 11. SkyDemonConnect keeps each station's latest 2 hours, of that flight
     and SimConnect session, 30 at most, the oldest going first.
 12. Each goes as a FIS-B text report, from a ground station at its
@@ -1559,8 +1563,7 @@ Guide: [Settings](reference.md#settings).
 
 <!-- appupdate; update; cmd/skydemon-connect updates.go -->
 
-Guide: [Updates](reference.md#updates); how the download is
-checked, kept and swapped in is in
+Guide: [Updates](reference.md#updates); the download's checks are in
 [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#updates).
 
 1. It checks as it starts and every six hours; a copy MSFS started,
@@ -1612,7 +1615,7 @@ The cockpit set-up:
 3. `route: the EFB is in its flight 2, counted since the EFB app started`:
    a new number is a new flight.
 4. `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground APRON 121.705, …`:
-   COM1 and COM2 are picked from them, see [COM radios](#com-radios).
+   COM1 and COM2 are [picked from them](#com-radios).
 5. Read again, a line says what changed, e.g.
    `COM1 went back to 124.850 after it was set, not set again: taxiing`
    or `(set again after it changed to 124.850)`.

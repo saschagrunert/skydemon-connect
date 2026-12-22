@@ -42,6 +42,7 @@ interface ServerRoute {
   formRoutes?: ServerFormRoute[];
   formRevision?: string;
   version?: string;
+  window?: string;
 }
 
 // route.FormRoute: a route of the route's file the forms can be filled

@@ -82,6 +82,53 @@ async function pickedTheWayBack(world) {
   assert.equal(flown.route.points.at(-1).lon, EDBB.lon);
 }
 
+/**
+ * The PC's browser with the EFB app's page in a window, see efbwindow:
+ * open() opens it, close() closes it, and it asks SkyDemonConnect twice a
+ * second for what to show. news is what it was told last, "down" while
+ * SkyDemonConnect doesn't run. page is the page it shows, see efb's
+ * window, null before the first. shows(page) fails unless it shows, in
+ * each element of the page, what the EFB does in page, its own.
+ */
+function browserOf({ clock, server, efb }) {
+  const timers = clock.timers("the browser");
+  let timer = null;
+  const browser = {
+    news: "",
+    page: null,
+    ask() {
+      const told = server.look();
+      browser.news = told ? told.news : "down";
+      if (told && told.page !== "" && browser.page) {
+        browser.page.show(told.page);
+      } else if (told && told.page !== "") {
+        browser.page = efb.window(told.page);
+      }
+    },
+    open() {
+      browser.page = null;
+      browser.ask();
+      timer = timers.setInterval(browser.ask, 500);
+    },
+    close() {
+      timers.clearInterval(timer);
+    },
+    shows(page) {
+      assert.equal(browser.news, "page");
+      for (const name of page.names) {
+        assert.equal(browser.page.shown(name), page.shown(name), name);
+        // But for a frequency to tune, which only the tablet does.
+        assert.equal(
+          browser.page.html(name),
+          page.html(name).replace(", a frequency to tune it", ""),
+          name,
+        );
+      }
+    },
+  };
+  return browser;
+}
+
 module.exports = {
   // Each next route is handed out once the flight before it is over, and
   // loads by itself. The cockpit is set up once the engine is stopped.
@@ -716,4 +763,87 @@ module.exports = {
       skyDemonConnect.log.never("the G1000");
     },
   ),
+
+  // The EFB app's page in a window of the PC's browser: it shows what the
+  // EFB does all through the flight, also opened again and after a restart
+  // of SkyDemonConnect, and says so once the EFB app is silent. The EFB
+  // app hands its page over only while a window is open: before the first
+  // and after each is closed, it does nothing more than without one.
+  "the page in a window of the browser": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, server, efb, clock } = world;
+    const browser = browserOf(world);
+    const handed = () => server.pages.length;
+    const page = efb.open();
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    assert.equal(handed(), 0);
+
+    // Opened at the stand: the page is there within the EFB app's next
+    // question for the route.
+    browser.open();
+    assert.equal(browser.news, "waiting");
+    await pilot.stand(5);
+    browser.shows(page);
+    assert.match(browser.page.said("statusBar"), /EDAA-EDBB|Route loaded/);
+
+    await pilot.depart(EDBB);
+    browser.shows(page);
+    // Once a second.
+    const before = [clock.seconds(), handed()];
+    await pilot.flyTo(along(EDAA, 90, 5));
+    browser.shows(page);
+    const each = (handed() - before[1]) / (clock.seconds() - before[0]);
+    assert.ok(each > 0.9 && each < 1.1, each + " a second");
+
+    // The start's details, opened there and on the EFB, close in both as
+    // the point after the start is passed, 7 NM from it.
+    const open = (at) => at.said("log").includes("118.3");
+    for (const at of [browser.page, page]) {
+      at.tapIn("log", "data-point", "0");
+      assert.ok(open(at));
+    }
+    await pilot.flyTo(along(EDAA, 90, 6));
+    assert.ok(open(browser.page));
+    browser.shows(page);
+    await pilot.flyTo(along(EDAA, 90, 8));
+    assert.ok(!open(browser.page));
+    assert.match(browser.page.said("log"), /2 points passed/);
+    browser.shows(page);
+
+    // Those passed unfold there alone.
+    browser.page.tapIn("log", "data-passed", "2");
+    await pilot.flyTo(along(EDAA, 90, 8.2));
+    assert.match(browser.page.said("log"), /VRP01/);
+    browser.page.tapIn("log", "data-passed", "2");
+    browser.shows(page);
+
+    // Closed in flight: within the answer that tells so, none more.
+    browser.close();
+    await pilot.flyTo(along(EDAA, 90, 8.6));
+    const closed = handed();
+    await pilot.flyTo(along(EDAA, 90, 9.5));
+    assert.equal(handed(), closed);
+
+    // Opened again, also over a restart of SkyDemonConnect.
+    browser.open();
+    await pilot.flyTo(along(EDAA, 90, 10));
+    browser.shows(page);
+    skyDemonConnect.quit();
+    await pilot.flyTo(along(EDAA, 90, 10.2));
+    assert.equal(browser.news, "down");
+    skyDemonConnect.start();
+    await pilot.flyTo(along(EDAA, 90, 11.5));
+    browser.shows(page);
+
+    await pilot.arrive(EDBB);
+    await pilot.shutDown();
+    browser.shows(page);
+    assert.notEqual(browser.page.said("landedCard"), "");
+    browser.close();
+    // What the page of a route shows is far below what is taken.
+    assert.ok(Math.max(...server.pages) < 100000);
+    // Not taken at times: as the window was closed, or its SkyDemonConnect
+    // quit.
+    skyDemonConnect.log.never("isn't taken");
+  },
 };

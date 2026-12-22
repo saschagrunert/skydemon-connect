@@ -15,9 +15,8 @@ import (
 // The session check's log: at most maxSessionLogs lines a sessionLogEvery,
 // the rest counted, and told in one line, see sessionListener.logf.
 const (
-	maxSessionLogs   = 8
-	sessionLogEvery  = time.Minute
-	sessionLogPrefix = "route: "
+	maxSessionLogs  = 8
+	sessionLogEvery = time.Minute
 )
 
 // errOtherSession is why a connection is refused: its process runs in
@@ -60,6 +59,8 @@ type sessionListener struct {
 	own     uint32
 	session func(local, remote netip.AddrPort) (uint32, uint32, error)
 	log     *log.Logger
+	// prefix starts each line logged, e.g. "route: ", see OwnSession.
+	prefix string
 	// now is the time, nil for time.Now.
 	now func() time.Time
 
@@ -68,6 +69,21 @@ type sessionListener struct {
 	logged   int
 	refused  int
 	unknown  int
+}
+
+// newSessionListener is listener, checked, for a process of session own,
+// see sessionListener and OwnSession.
+func newSessionListener(
+	listener net.Listener,
+	own uint32,
+	session func(local, remote netip.AddrPort) (uint32, uint32, error),
+	l *log.Logger,
+	prefix string,
+) *sessionListener {
+	return &sessionListener{
+		Listener: listener, own: own, session: session, log: l, prefix: prefix, now: nil,
+		mu: sync.Mutex{}, windowAt: time.Time{}, logged: 0, refused: 0, unknown: 0,
+	}
 }
 
 // Accept is the next connection, checked as it is first read or written,
@@ -206,7 +222,7 @@ func (l *sessionListener) logf(refused bool, format string, args ...any) {
 
 	if l.logged < maxSessionLogs {
 		l.logged++
-		l.log.Printf(sessionLogPrefix+format, args...)
+		l.log.Printf(l.prefix+format, args...)
 
 		return
 	}
@@ -224,7 +240,7 @@ func (l *sessionListener) summaryLocked() {
 		return
 	}
 
-	l.log.Printf(sessionLogPrefix+"%d more connections refused, and %d more served with "+
+	l.log.Printf(l.prefix+"%d more connections refused, and %d more served with "+
 		"their session not known, not logged one by one", l.refused, l.unknown)
 
 	l.refused, l.unknown = 0, 0

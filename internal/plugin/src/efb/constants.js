@@ -68,6 +68,10 @@
   const WEATHER_SET_PARAM = "set";
   const WEATHER_NOTES_PARAM = "notes";
   const WEATHER_NOTES_MAX = 1000;
+  // A POST there, with the header, hands what the page shows to
+  // SkyDemonConnect, for its window in the PC's browser, while its answers
+  // tell that one is open: see WindowFeed and efbwindow.Window.
+  const WINDOW_URL = "http://127.0.0.1:49080/efb-page?";
   const MAX_METARS = 30;
   const MAX_METAR_TEXT = 400;
   // The METARs are handed over every WEATHER_MS, and as the route or the

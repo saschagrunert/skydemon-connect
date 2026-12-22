@@ -121,6 +121,7 @@ func efbParts() []string {
 		"shared/poll.js",
 		"efb/sender-routes.js",
 		"efb/sender-sends.js",
+		"efb/window.js",
 		"efb/html.js",
 		"efb/pages.js",
 		"efb/view.js",

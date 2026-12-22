@@ -535,6 +535,7 @@ func trayOptions(
 		FormRoutes:   r.forms.formRoutes,
 		UseRoute:     r.forms.useRoute,
 		MSFSPlan:     r.forms.msfsPlan,
+		Window:       r.forms.window,
 		Import:       r.simbriefImport.importPlan,
 		SessionEnd:   sessionEnder(r, updates, l),
 		Version:      version,

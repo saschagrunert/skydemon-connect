@@ -104,6 +104,9 @@ type serverLink struct {
 	// routeserver.Config.Weather, nil for none. Set before the route
 	// server is made.
 	weather routeserver.Weather
+	// window is the window of the EFB app's page in the PC's browser, nil
+	// for none. Set before the route server is made.
+	window *pageWindow
 	// work is the forms being opened, and the plans being saved, for the
 	// tray.
 	work background.Work
@@ -139,7 +142,8 @@ func newServerLink(airports *airportStore, dir string, l *log.Logger) *serverLin
 // weights in the units of the plan fetched last, and name the pilot's
 // SimBrief airframe of the plans fetched, see fetched, keep the cockpit
 // set-up's switches in its setup and setupLoads, tell the sim's flight by
-// its simFlight, and hand its weather the sim's METARs.
+// its simFlight, hand its weather the sim's METARs, and its window the EFB
+// app's page.
 func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 	cfg.Importer, cfg.Answer = link.importer, link.answer
@@ -149,6 +153,17 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.SetupLoads = cockpitLoadsOf(link.setupLoads, link.log)
 	cfg.SimFlight = link.simFlight
 	cfg.Weather = link.weather
+	cfg.Window = link.pageWindow()
+}
+
+// pageWindow is the link's window for the route server, nil for none: a
+// nil pointer would be one that isn't nil.
+func (link *serverLink) pageWindow() routeserver.Window {
+	if link.window == nil {
+		return nil
+	}
+
+	return link.window
 }
 
 // fetched notes the units of plan, the pilot's latest SimBrief plan as

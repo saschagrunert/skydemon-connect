@@ -54,6 +54,7 @@ Plan in SimBrief              ▸
 Import latest SimBrief plan
 Save route for MSFS
 ─────────────────────────────
+Open the EFB page in a window
 Settings…
 Check for updates now
 Open log
@@ -83,6 +84,9 @@ Quit
   saves your latest SimBrief plan as a SkyDemon route.
 - [**Save route for MSFS**](flight-plans.md#flight-plans-for-msfs) saves
   the route as a flight plan for MSFS's World Map.
+- [**Open the EFB page in a window**](efb.md#a-window-in-the-pcs-browser)
+  shows the EFB app's page in your browser, at
+  `http://localhost:49081/`, on this PC only.
 - **Settings…** opens the [settings](#settings) window, **Check for
   updates now** checks for an [update](#updates) at once, **Open log**
   opens the [log](#log), and **Help…** opens

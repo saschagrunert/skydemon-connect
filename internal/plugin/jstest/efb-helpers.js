@@ -125,7 +125,10 @@ function app(values, globals, token) {
       "toLeg",
       "noTimes",
       "STYLE",
+      "SkyDemonConnect",
       "SkyDemonConnectView",
+      "windowJson",
+      "windowState",
     ],
     token,
   );

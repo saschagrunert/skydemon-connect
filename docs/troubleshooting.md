@@ -7,6 +7,7 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
 - [Common problems](#common-problems) and [by feature](#by-feature)
 - [The message list](#the-message-list), by where a text shows:
   [the MFD](#on-the-mfd), [the EFB app's page](#on-the-efb-apps-page),
+  [its window](#in-the-efb-pages-window),
   [the tray icon and menu](#in-the-tray-icon-and-menu),
   [balloons and the tray's boxes](#in-balloons-and-the-trays-boxes),
   [the settings window](#in-the-settings-window) and
@@ -315,6 +316,7 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes). Left
 out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`,
 `Nothing else known` and
 `Tap a point for its leg and frequencies, a frequency to tune it`.
+[Its window in the browser](#in-the-efb-pages-window) has its own.
 
 - `Flight started: asking SkyDemonConnect for the route`,
   `Not sent yet: waiting for the aircraft's position`,
@@ -623,6 +625,35 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   See **Open log**.
 
+### In the EFB page's window
+
+[In the PC's browser](efb.md#a-window-in-the-pcs-browser), above the page,
+which is grey while it is an old one:
+
+- `This window is for looking: taps are on the tablet in MSFS`,
+  `Waiting for the EFB app in MSFS…`
+
+  Nothing to do.
+
+- `Nothing from the EFB app in MSFS yet. With a flight loaded, the page comes by itself within half a minute. …`
+
+  Start MSFS and load a flight; if the page doesn't come, open the EFB tablet in the cockpit once. The
+  EFB app must be there, see [By feature](#by-feature).
+  [Why](rules.md#the-efb-apps-page)
+
+- `The EFB app in MSFS is of another version of SkyDemonConnect: restart MSFS.`
+
+  Do so: MSFS runs the one from before an update. If it comes back, see
+  the plugin's lines [in the tray menu](#in-the-tray-icon-and-menu).
+
+- `SkyDemonConnect isn't answering. Start it: the page then goes on by itself.`
+
+  Do so, on this PC; if its tray icon is there, quit it first.
+
+- `This page can't be shown. Load it again with F5.`
+
+  Do so; if it comes back, please report it.
+
 ### In the tray icon and menu
 
 The icon, red, names the problem after `Error: ` as you hover over it;
@@ -801,6 +832,22 @@ The EFB app shows most of them too.
   `Couldn't open VATSIM's flight plan form in the browser.`
 
   Click again; look behind MSFS for the browser first.
+
+- `Another program uses the port of the EFB page's window, localhost:49081, so it can't open. …`
+
+  Quit it: SkyDemonConnect takes the port within half a minute, then
+  click **Open the EFB page in a window** again. Where Windows reserves
+  the port, see `Routes not served` [above](#in-the-tray-icon-and-menu).
+  [Why](rules.md#the-efb-apps-page)
+
+- `The EFB page's window can't open. See Open log in the tray menu.`,
+  `The EFB page's window isn't ready yet; try again in a moment.`
+
+  Try again; if it stays, the log's `window:` lines say why.
+
+- `Couldn't open the browser. The EFB page is at http://localhost:49081/`
+
+  Type that address into a browser on this PC.
 
 - `Couldn't open the browser. The help is at …`
 

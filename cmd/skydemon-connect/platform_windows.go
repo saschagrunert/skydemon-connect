@@ -505,6 +505,24 @@ func msfsRunning() bool { return win.MSFSRunning() }
 // openBrowser opens a URL in the default browser.
 func openBrowser(u string) error { return win.OpenURL(u) }
 
+// openWindow opens a URL in a window of its own of the default browser,
+// with a profile in the folder profile, see browserArgs; as openBrowser
+// where that isn't known of the browser, or fails, and in a copy run as
+// administrator, which would start the browser so too.
+func openWindow(u, profile string) error {
+	exe, err := win.BrowserExe()
+	if err != nil || win.ElevatedOrUnknown() {
+		return win.OpenURL(u)
+	}
+
+	args := browserArgs(exe, u, profile)
+	if args == nil || win.Start(exe, args...) != nil {
+		return win.OpenURL(u)
+	}
+
+	return nil
+}
+
 // openFile opens a file in the program registered for its kind.
 func openFile(path string) error { return win.Open(path) }
 

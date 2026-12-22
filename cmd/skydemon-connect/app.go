@@ -164,6 +164,9 @@ type runningForms struct {
 	// Map, for the tray. The tray gets what to tell, and the folder once
 	// saved. nil with -no-route.
 	msfsPlan func(report func(text string, isErr bool), saved func(text, folder string))
+	// window opens the EFB app's page in a window of the browser, for the
+	// tray, which gets what to tell should that fail.
+	window func(report func(text string, isErr bool))
 }
 
 // runningSimBrief is the tray's SimBrief import.
@@ -279,6 +282,7 @@ func linksOf(
 	}
 	links.server.simFlight = f.SimFlight
 	links.server.weather = f
+	links.server.window = newPageWindow(l)
 
 	if c.msfsRestart {
 		links.problems.set(problemRestart)
@@ -385,8 +389,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	settings.keyChanged = keyChangedOf(links.keyChanges, links.server,
 		src.routes != nil && !c.noRoute)
 
-	latest := simbrief.New(userAgent(), simbriefApp()).Latest
-	imports := simbriefOf(c, &links, latest, l)
+	imports := simbriefOf(c, &links, simbrief.New(userAgent(), simbriefApp()).Latest, l)
 
 	sinks := startRoutes(ctx, &routes, c, src, &links, l)
 	sinks.trafficOn = trafficSwitch(c, src.settingsDir)
@@ -415,6 +418,7 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 			useRoute:   links.server.forTray(avionicsTray(), c.noRoute),
 			formRoutes: links.server.formRoutes,
 			msfsPlan:   links.server.planForTray(msfsPlansDir, c.noRoute),
+			window:     links.server.window.open,
 		},
 		simbriefImport: runningSimBrief{importPlan: imports.ForTray},
 		notices:        noticesOf(&links),

@@ -61,6 +61,13 @@ wiring of the packages below into the tray's run and the console's.
   relative link, every one to main's files on GitHub, and the pages and
   anchors the workflows, the issue forms and the code point at. Another
   test checks that the message list quotes each sentence of the Go code.
+- `internal/efbwindow`: serves the EFB app's page to its window in the
+  PC's browser and takes what the EFB app hands over for it. Its `page`
+  stands in there for what the app's script uses of the EFB; the page is
+  drawn by the script itself, see `inWindow` in `src/efb/view.js`. What
+  acts goes through `WindowSender.act` in `src/efb/window.js`, which does
+  nothing yet. `make screenshots` checks that the window shows each
+  screenshot's page as the EFB does.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
 - `internal/feed`: sends the newest position to the outputs, keeps the
   sim's METARs the EFB app hands over and sends them as FIS-B, and tells
@@ -530,7 +537,8 @@ close the question with their power, see `garmin.js` and
 `world.js`'s `AVIONICS`. A session carries the scripts' GET requests
 without headers of their own, for the route and an airport's FIS, and
 the POST of a tap on **Load in the G1000** or **Set up the cockpit
-now**, asking SkyDemonConnect first whether it may send it, as a browser
+now**, and to the real SkyDemonConnect of the page for its window,
+asking SkyDemonConnect first whether it may send it, as a browser
 engine does: another, e.g. one with a body, fails it until `world.js`'s
 `fetch` carries it too. That `fetch` gives a script of an answer what a
 browser engine gives a page of another origin, in both tiers: nothing of

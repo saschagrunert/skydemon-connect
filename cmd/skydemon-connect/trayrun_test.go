@@ -35,7 +35,7 @@ func TestTrayOptions(t *testing.T) {
 	r := &running{
 		feed:  feed.New(feed.Outputs{}, l),
 		quit:  quit,
-		forms: runningForms{simbrief: form, useRoute: form},
+		forms: runningForms{simbrief: form, useRoute: form, window: func(func(string, bool)) {}},
 		status: runningStatus{
 			destinations:    func() []string { return nil },
 			pluginInstalled: func() bool { return false },
@@ -49,7 +49,8 @@ func TestTrayOptions(t *testing.T) {
 
 	if opts.Feed != r.feed || opts.Quit != r.quit || opts.Log != l || !opts.Auto ||
 		opts.Version != version || opts.MSFSStarts == nil ||
-		opts.LogPath != "x.log" || opts.Help == nil || opts.Settings == nil || opts.Destinations == nil ||
+		opts.LogPath != "x.log" || opts.Help == nil || opts.Window == nil ||
+		opts.Settings == nil || opts.Destinations == nil ||
 		opts.Restart == nil ||
 		opts.PluginInstalled == nil || opts.VATSIM != nil ||
 		opts.SimBrief == nil || opts.UseRoute == nil ||

@@ -119,8 +119,10 @@ To uninstall:
 
 These can go too, if you don't want them any more:
 
-- `%LOCALAPPDATA%\SkyDemonConnect`: the settings, the caches and the cruise
-  measured in your flights, which doesn't come back.
+- `%LOCALAPPDATA%\SkyDemonConnect`: the settings, the caches, the browser's
+  profile of [the EFB page's window](efb.md#a-window-in-the-pcs-browser),
+  in `EFB window`, and the cruise measured in your flights, which doesn't
+  come back. Close that window first.
 - `exe.xml.bak-skydemonconnect` and `exe.xml.prev-skydemonconnect` next
   to MSFS's `exe.xml`.
 - `SkyDemonConnect` in your Documents folder: the plans
