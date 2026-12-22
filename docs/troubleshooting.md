@@ -45,14 +45,17 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   [Balloons and notices](reference.md#balloons-and-notices); **Open log**
   has what they told.
 - **I missed the MFD's message:** each shows for up to 12 seconds, at
-  least 6 before the next. **Open log** has SkyDemonConnect's side.
+  least 6 before the next, also while the display is still off. The tray
+  menu says what became of the route, e.g. `Route: EDDP-EDAC, loaded`,
+  and the EFB app's page **Cockpit** what was set. **Open log** has
+  SkyDemonConnect's side.
 - **The route's points are `VRP01`, `WPT01` and the like:** they get
   names with an [openAIP key](names.md#names-from-openaip) of your own,
   in **Settings…**. Without one, only the sim's waypoints, VORs and NDBs,
   towns and your own user waypoints have names.
-- **The icon stays grey in a flight:** see **Open log**. If MSFS runs as
-  administrator, tick **Start with MSFS** in **Settings…** and restart
-  MSFS: the copy MSFS starts can reach it.
+- **The icon stays grey in a flight:** grey means that it waits for
+  MSFS 2024, which isn't running, still loads or is in its menu. Once the
+  flight runs it turns green by itself; if not, see **Open log**.
 - **The icon is red, with a cross:** hover over it for the problem, see
   [the tray icon and menu](#in-the-tray-icon-and-menu).
 - **The cockpit was set up wrongly:** the EFB app's page **Cockpit**
@@ -85,6 +88,10 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   the bulletins, see [Weather](reference.md#weather); why an airport
   nearby has none is in the log's `gdl90: weather: lookups:` line, see
   [the log, line by line](rules.md#the-log-line-by-line).
+- **A SimBrief plan no longer comes in by itself:** SkyDemonConnect
+  fetches one only when you ask, with **Import latest SimBrief plan** in
+  the tray menu or the EFB app, see
+  [Importing from SimBrief](simbrief.md#importing-from-simbrief).
 - **The map still jumps:** another simulator bridge still runs, or the
   tablet gets the positions twice, see
   [Sending to a tablet](reference.md#sending-to-a-tablet).
@@ -97,10 +104,10 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
 
 ## The message list
 
-Each text the app shows, quoted in full only here: what it means, what
-to do, and Why, a link to its rule. The MFD (on the G3000 the GTC, on
-the G3X Touch its display) shows its texts after `SkyDemonConnect: `,
-with the route's name, e.g. `EDDP-EDAC`.
+Each text the app shows, quoted only here, a long one cut with `…`: what
+it means, what to do, and Why, a link to its rule. The MFD (on the G3000
+the GTC, on the G3X Touch its display) shows its texts after
+`SkyDemonConnect: `, with the route's name, e.g. `EDDP-EDAC`.
 
 ### On the MFD
 
@@ -141,6 +148,13 @@ With the EFB app's words in brackets, where they differ.
 
   Do so on the [EFB app's page](efb.md#cockpit).
   [Why](rules.md#loading-and-sending)
+
+- EFB:
+  `EDDP-EDAC no longer loaded: the G3000 emptied its flight plan as its power went off. To load it, tap Load in the G3000`
+
+  Do so once the avionics are on again, or get to the route's start
+  before you have flown: it loads there by itself.
+  [Why](rules.md#the-avionics)
 
 - `No route for this flight: EDDP-EDAC starts 42 NM away` (EFB:
   `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`,
@@ -274,7 +288,8 @@ With the EFB app's words in brackets, where they differ.
   `-no-route`. [Why](rules.md#loading-and-sending)
 
 - `no Documents folder: set the Routes folder, then restart` (tray menu:
-  `SkyDemon routes aren't served: no Documents folder`),
+  `SkyDemon routes aren't served: no Documents folder`; balloon:
+  `SkyDemon routes aren't served: Windows doesn't tell SkyDemonConnect where your Documents folder is, …`),
   `SkyDemon's Routes folder not found`
 
   Set **Routes folder** in **Settings…** (or `-routes`) right, or empty
@@ -533,7 +548,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   [Why](rules.md#openaips-fis-of-an-airport)
 
 - `Created on the PC at 14:02Z: see the file there`,
-  `Created a moment ago: see the file on the PC`
+  `Created a moment ago: see the file on the PC` (the balloon
+  `Saved …. Click to show it in Explorer; close SkyDemon, then copy it into its Aircraft folder.`)
 
   Copy that file into SkyDemon. [Why](rules.md#create-skydemon-aircraft)
 
@@ -645,10 +661,13 @@ a menu line says why the routes don't reach the avionics while it lasts.
   `SkyDemonConnect.exe`. The menu marks it `(failing)`.
   [Why](rules.md#the-tray-and-the-log)
 
-- `UDP: no target host name resolves, see the log`
+- `UDP: ipad.local not found, see the log`,
+  `UDP: no target host name resolves, see the log`
 
-  Type the tablet's IP address in **Tablet address**, see
-  [Sending to a tablet](reference.md#sending-to-a-tablet).
+  The tablet is off or elsewhere, or its name is wrong: type its IP
+  address in **Tablet address**, see
+  [Sending to a tablet](reference.md#sending-to-a-tablet). The menu marks
+  the name `(not found)`. [Why](rules.md#the-tray-and-the-log)
 
 - `Restart MSFS once: it loads the plugin only as it starts`,
   `Restart MSFS once: it loads SkyDemonConnect's route plugin and EFB app only when it starts.`
@@ -657,7 +676,8 @@ a menu line says why the routes don't reach the avionics while it lasts.
   Do so: until then neither the avionics nor the EFB app have the route.
   [Why](rules.md#loading-and-sending)
 
-- `MSFS plugin not installed: see Open log` (also a balloon),
+- `MSFS plugin not installed: see Open log` (the balloon
+  `SkyDemonConnect couldn't install its MSFS plugin: the avionics and the EFB app get no routes. …`),
   `MSFS plugin not installed: no MSFS 2024 found`
 
   Start MSFS 2024 once as this Windows user, check that you may write to
@@ -670,16 +690,20 @@ a menu line says why the routes don't reach the avionics while it lasts.
   Delete that `skydemon-connect-plugin` with MSFS closed, then start
   SkyDemonConnect again.
 
-- `MSFS plugin not updated: others may change Community`,
-  `MSFS plugin not checked: others may move a folder above it` (also
-  balloons)
+- `MSFS plugin not updated: others may change Community` (the balloon
+  `Run as administrator, SkyDemonConnect doesn't install or update its MSFS plugin: others may replace the Community folder. …`),
+  `MSFS plugin not checked: others may move a folder above it` (the
+  balloon
+  `Run as administrator, SkyDemonConnect doesn't look in the Community folder: others may move a folder above it, past a link. …`)
 
   Start SkyDemonConnect once yourself with MSFS closed, see
-  [Run as administrator](reference.md#run-as-administrator).
-  [Why](rules.md#loading-and-sending)
+  [Run as administrator](reference.md#run-as-administrator). The second
+  comes back until you remove other users' rights on the folder the log
+  names. [Why](rules.md#loading-and-sending)
 
 - `Routes not served: 127.0.0.1:49080 in use`,
-  `Route not served: EDDP-EDAC` (the balloon `SkyDemon routes not served`)
+  `Route not served: EDDP-EDAC` (the balloon `SkyDemon routes not served`,
+  `Another program uses the routes' port, 127.0.0.1:49080, e.g. another copy of SkyDemonConnect of another Windows user, …`)
 
   Quit another Windows user's SkyDemonConnect, or, where Windows reserves
   the port (`netsh int ipv4 show excludedportrange protocol=tcp`), run
@@ -696,7 +720,8 @@ a menu line says why the routes don't reach the avionics while it lasts.
 
   Turn SkyDemon routes on. [Why](rules.md#the-tray-and-the-log)
 
-- `Open log (can't save a log file)`
+- `Open log (can't save a log file)`,
+  `Can't save a log file in the exe's folder or in %LOCALAPPDATA%\SkyDemonConnect.`
 
   See [Where to put it](install.md#where-to-put-it).
   [Why](rules.md#the-tray-and-the-log)
@@ -707,9 +732,63 @@ The EFB app shows most of them too.
 
 - `Updated to v1.2.0 (Releases).`,
   `SkyDemonConnect v1.2.0 is downloaded: it installs once MSFS is closed.`,
+  `SkyDemonConnect v1.2.0 is downloaded: it installs by itself once MSFS isn't running.`,
+  `SkyDemonConnect v1.2.0 is up to date (Releases).`,
+  `SkyDemonConnect v1.2.1 is newer than v1.2.0, the latest of Releases: it updates once a newer one comes.`,
+  `There is no build of main to update to yet.`,
   `Couldn't check for updates: …`, `… has no SHA256SUMS.sig yet`
 
   Nothing to do. [Why](rules.md#updates)
+
+- `SkyDemonConnect's MSFS plugin couldn't be updated after MSFS closed: …`
+
+  Quit SkyDemonConnect and start it again while MSFS is closed; if it
+  comes back, **Open log**'s `route: MSFS plugin` lines say why.
+  [Why](rules.md#loading-and-sending)
+
+- `Couldn't read the key of SkyDemonConnect's MSFS plugin: …`
+
+  Restart MSFS if the avionics or the EFB app don't take the routes. If
+  it comes back, something holds the plugin's files, e.g. a virus
+  scanner: see **Open log**. [Why](rules.md#loading-and-sending)
+
+- `In SkyDemon: Go Flying → Connect to X-Plane. …`, with
+  `MSFS can start SkyDemonConnect: click here for Settings… (or the tray menu, ^ if hidden) and tick Start with MSFS.`
+  or
+  `MSFS starts SkyDemonConnect too: Start with MSFS is ticked in Settings…`
+
+  The welcome: connect SkyDemon so once.
+
+- `From the next MSFS start, MSFS launches it and it quits when MSFS closes. …`,
+  `MSFS no longer launches SkyDemonConnect.`, with
+  `Options left out, as the settings have others: 2 (see the log).`,
+  `Options dropped, as they don't work: 1 (see the log).` or
+  `The log names the options of the old entries left out or dropped.`
+
+  You ticked or unticked **Start with MSFS**: leave the exe where it is.
+  Of an option left out, the one in **Settings…** counts.
+  [Why](rules.md#start-with-msfs-and-windows)
+
+- `MSFS starts SkyDemonConnect from the next start on, from Downloads. …`,
+  `SkyDemonConnect starts with Windows now, from Downloads. If that folder is tidied up, …`
+
+  Move SkyDemonConnect's folder, see
+  [Where to put it](install.md#where-to-put-it), start it from there and
+  tick it again. [Why](rules.md#start-with-msfs-and-windows)
+
+- `MSFS 2024 not found (Microsoft Store or Steam). Start MSFS once, …`
+
+  Do so, as the same Windows user, then tick **Start with MSFS** again.
+
+- `SkyDemon's routes aren't ready yet; try again in a moment.`,
+  `VATSIM's flight plan form was opened a moment ago, from the EFB or here. If it didn't come up, try again in a few seconds.`,
+  `Couldn't open VATSIM's flight plan form in the browser.`
+
+  Click again; look behind MSFS for the browser first.
+
+- `Couldn't open the browser. The help is at …`
+
+  Open that address yourself.
 
 - `SkyDemonConnect doesn't install the update, as its signature is wrong: …`
 
@@ -717,7 +796,7 @@ The EFB app shows most of them too.
   [SECURITY.md](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md).
 
 - `The update to v1.2.0 couldn't be put in place, e.g. as a virus scanner held a file, …`,
-  `Installing v1.2.0 was cut short, e.g. as Windows shut down, …`,
+  `Installing v1.2.0 was cut short, e.g. as Windows shut down, so v1.1.0 stays for now; …`,
   `The update to v1.2.0 didn't work, and some of its files are in use, e.g. by a virus scanner: …`,
   `The update to v1.2.0 didn't work, so v1.1.0 stays; … says why.`
 
@@ -726,7 +805,7 @@ The EFB app shows most of them too.
   SkyDemonConnect, take the option out of its shortcut, start it again
   and click **Check for updates now**. [Why](rules.md#updates)
 
-- `Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read. …`,
+- `Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read. If no update runs, delete it.`,
   `Updates can't be installed: SkyDemonConnect can't write to its folder. …`
 
   Do as it says. [Why](rules.md#updates)
@@ -737,7 +816,7 @@ The EFB app shows most of them too.
   updates go on once it can be read. [Why](rules.md#the-settings-file)
 
 - `openAIP refused the API key, …: the routes' points don't get openAIP's names. Check the key in Settings… in the tray menu.`,
-  `The openAIP key in … isn't an API key: …`,
+  `The openAIP key in … isn't an API key: the routes' points don't get openAIP's names. …`,
   `… Fix or remove the variable: it goes before the key in Settings… in the tray menu.`
 
   Copy the key from **API Clients** on openaip.net into **openAIP key**,
@@ -748,6 +827,8 @@ The EFB app shows most of them too.
   `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX).`,
   `Fuel and payload from SimBrief: 108 kg (150 L), 2 passengers of 80 kg, the pilot among them, 30 kg of baggage.`,
   `The alternate EDDL is its second route, from EDLN.`,
+  `The alternate's cruise profile: …`,
+  `The alternate's route has SimBrief's fuel at the destination: 60 kg (83 L).`,
   `It is now the route the avionics and the EFB app get.`
 
   Open it in SkyDemon and check what it names.
@@ -766,16 +847,44 @@ The EFB app shows most of them too.
   `SimBrief's fuel is more than the tanks hold: they are full, 200 L.`,
   `SimBrief's baggage is more than the baggage points hold: …`,
   `SkyDemon's aircraft has no seats: the passengers are left out.`,
-  `SimBrief's plan has no one aboard: the pilot's seat keeps SkyDemon's weight.`
+  `1 passenger of SimBrief's has no seat in SkyDemon's aircraft: the weight is on Baggage.`,
+  `SkyDemon's aircraft has no baggage loading point: the baggage is left out.`,
+  `Fuel and payload: SkyDemon's defaults, as SimBrief's plan gives neither.`
+  or `… gives them in units that can't be read.`,
+  `SimBrief's plan gives no cruise airspeed, so the route names no cruise profile: …`
 
-  Check the aircraft and load in SkyDemon. [Why](rules.md#simbriefs-import)
+  Check the aircraft, its cruise profile and load in SkyDemon.
+  [Why](rules.md#simbriefs-import)
+
+- `SimBrief's plan has no one aboard: the pilot's seat keeps SkyDemon's weight.`,
+  `SimBrief's plan gives no empty weight: its first passenger is taken as the pilot.`
+  or `SkyDemon's aircraft has no empty weight: SimBrief's first passenger is taken as the pilot.`,
+  `SkyDemon's aircraft has no seat named the pilot's: Front left is taken as the pilot's.`,
+  `SkyDemon's default has no pilot in Pilot: set your weight in SkyDemon.`,
+  `The pilot's seat, Pilot, holds 160 kg: set your weight in SkyDemon.`
+
+  Check who sits where in SkyDemon's weight and balance.
+  [Why](rules.md#simbriefs-import)
+
+- `SkyDemonConnect couldn't note the file as its own, so the alternate's route is handed out as any route of several, after landing at the destination.`
+
+  Pick the right route there under **Route for the avionics**, or import
+  again; **Open log** says why. [Why](rules.md#simbriefs-files)
 
 - `SimBrief has no flight plan for your SimBrief user yet: generate one there first.`,
   `SimBrief doesn't know your SimBrief user: check the username or pilot ID in Settings… in the tray menu.`,
   `No SimBrief user set up: type it in Settings… in the tray menu.`,
-  `Couldn't reach SimBrief: check the internet connection, then try again.`
+  `Couldn't reach SimBrief: check the internet connection, then try again.`,
+  `SkyDemon's Routes folder isn't there: … Save a route in SkyDemon once, or set the Routes folder in Settings… in the tray menu and restart SkyDemonConnect.`
 
   Do so, then try again.
+
+- `Couldn't get your latest plan from SimBrief: …`,
+  `Couldn't read your SimBrief user: …`,
+  `No SimBrief user can be set up: Windows gives SkyDemonConnect no folder for its settings (%LOCALAPPDATA%).`
+
+  It names the error: try again later, type the user in **Settings…**
+  anew, or see **Open log**.
 
 - `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`
 
@@ -791,8 +900,8 @@ The EFB app shows most of them too.
 
   Open it in SkyDemon to fly yours. [Why](rules.md#simbriefs-import)
 
-- `Couldn't save the plan.`, `Couldn't keep your changes.`,
-  then how to allow it
+- `Couldn't save the plan.`, `Couldn't keep your changes.`, then
+  `Windows Security's Controlled folder access may have blocked it: …`
 
   Allow it in Controlled folder access, see
   [Windows warnings](install.md#windows-warnings), then import again.
@@ -803,13 +912,14 @@ The EFB app shows most of them too.
 
   See the error and **Open log**, then import again.
 
-- `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again. …`
+- `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again. A new one you generate there comes in with Import latest SimBrief plan.`
 
   Nothing to do: yours is kept. Import again to be asked again.
   [Why](rules.md#simbriefs-import)
 
 - `SkyDemonConnect stopped unexpectedly` (the balloon's title),
   `SkyDemonConnect stopped unexpectedly in an earlier run: please report it with SkyDemonConnect.crash.log, next to SkyDemonConnect.log.`
+  (or `… SkyDemonConnect.previous.log, next to SkyDemonConnect.log; the next start renames it SkyDemonConnect.previous-2.log.`)
 
   Please [report it](https://github.com/saschagrunert/skydemon-connect/issues/new/choose)
   with that file. [Why](rules.md#the-tray-and-the-log)
@@ -817,10 +927,16 @@ The EFB app shows most of them too.
 - `SkyDemonConnect doesn't write the GTN's flight plan: a folder in %PROGRAMDATA%\TDS\GTNXi is a link, …`,
   `Run as administrator, SkyDemonConnect doesn't write the GTN's flight plan, as other users may replace its folder. …`,
   `SkyDemonConnect doesn't write the GTN's flight plan: it can't tell whether the folders in %PROGRAMDATA%\TDS\GTNXi are safe to write to. …`,
-  `The GTN's flight plan … belongs to another user of the PC, …`,
-  `Writing the GTN flight plan keeps failing, so the GTN may not get the route: …`
+  `The GTN's flight plan … belongs to another user of the PC, so the GTN may load their route: …`,
+  `Writing the GTN flight plan keeps failing, so the GTN may not get the route: SkyDemonConnect tries again, less often. …`
 
   Do as it says. [Why](rules.md#the-tds-gtnxis-files)
+
+- `C:\ProgramData\TDS\GTNXi\user.wpt isn't one SkyDemonConnect wrote for you, e.g. your own user waypoints, so the GTN names the route's points USRnnn. …`
+
+  For the points' names in the GTN, move that file elsewhere and restart
+  MSFS. To keep the waypoints in it, leave it: the route is the same.
+  [Why](rules.md#the-tds-gtnxis-files)
 
 - `From the next start of SkyDemonConnect: … Restart SkyDemonConnect now? SkyDemon loses the position for some seconds.`
 
@@ -844,13 +960,19 @@ The EFB app shows most of them too.
 
   Do as it says: a new version may no longer have an option of an older
   one. Ticking it keeps the entry's other options as settings. The
-  options are in [Options](reference.md#options).
+  options are in [Options](reference.md#options). Gone after v0.10.0:
+  `-com` and `-baud`, for a GPS on a COM port, an empty `-udp`, as
+  positions always go over UDP, and `-no-simbrief-auto`, as SimBrief is
+  asked only as you click. As lines in `settings.txt` they do nothing,
+  but for one in the log.
   [Why](rules.md#the-tray-and-the-log)
 
-- `SkyDemonConnect is already running. …`,
-  `SkyDemonConnect is already running, but without a tray icon, …`
+- `SkyDemonConnect is already running. Its icon is in the system tray (click ^ if it is hidden).`,
+  `SkyDemonConnect is already running; quit it to start it with these options. …`,
+  `SkyDemonConnect is already running, but without a tray icon, e.g. in a console window, …`,
+  `SkyDemonConnect v1.1.0 didn't start: process 1234 installs v1.2.0 right now. Start it again once that is done.`
 
-  Use the copy running, or quit it first.
+  Use the copy running, or quit it first; for the last, wait a moment.
   [Why](rules.md#the-tray-and-the-log)
 
 - `No flight plan for VATSIM: SkyDemon's aircraft has no registration for the callsign`,
@@ -894,7 +1016,9 @@ A field or item greyed out says why, also in the tray menu.
 - `other users of this PC may change its folder` (the balloon
   `Other users of this PC may change SkyDemonConnect's folder, and it runs as administrator: updates are off, and the log is in %LOCALAPPDATA%\SkyDemonConnect. Move the folder into your profile.`;
   the box
-  `SkyDemonConnect starts with MSFS now, but other users of this PC may change it or its folder. …`),
+  `SkyDemonConnect starts with MSFS now, but other users of this PC may change it or its folder. …`
+  or
+  `SkyDemonConnect starts with Windows now, but other users of this PC may change it or its folder, …`),
   `its folder can't be written to`
 
   Move the folder into your profile, see
@@ -918,6 +1042,11 @@ A field or item greyed out says why, also in the tray menu.
   `saved: applies at MSFS's next start`
 
   Tick it, then restart MSFS. [Why](rules.md#start-with-msfs-and-windows)
+
+- `OPENAIP_API_KEY is set, and goes before the openAIP key here.`
+
+  Remove that variable from Windows to use the key you type.
+  [Why](rules.md#openaips-names)
 
 - `can't read simbrief-user.txt: see the log`, so `openaip-key.txt`
 

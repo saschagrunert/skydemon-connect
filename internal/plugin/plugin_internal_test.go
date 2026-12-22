@@ -51,10 +51,22 @@ func installOnce(t *testing.T, user, version string) Result {
 // testToken is the token the tests install with.
 const testToken = "00112233445566778899aabbccddeeff"
 
+// installOf is installAs, of version with token.
+func installOf(
+	userDirs []string,
+	version, token string,
+	replace bool,
+	owners *Owners,
+) []Result {
+	own := thisCopy{version: version, token: token, failed: ""}
+
+	return installAs(own, userDirs, replace, owners)
+}
+
 func installWith(t *testing.T, user, version string, replace bool) Result {
 	t.Helper()
 
-	r := Install([]string{user}, version, testToken, replace, nil)
+	r := installOf([]string{user}, version, testToken, replace, nil)
 	if len(r) != 1 {
 		t.Fatalf("results %+v", r)
 	}
@@ -299,6 +311,54 @@ func TestInstallLeavesNewerAlone(t *testing.T) {
 	// A development build replaces what differs.
 	if r := installOnce(t, user, "dev"); r.Err != nil || !r.Changed {
 		t.Errorf("development build %+v", r)
+	}
+}
+
+// The package of the version whose update failed is replaced by the old
+// version put back, also as an install cut off left it, once MSFS is
+// closed; that of any other newer version stays.
+func TestUpkeepAfterFailedUpdate(t *testing.T) {
+	t.Parallel()
+
+	for _, manifest := range []bool{true, false} {
+		user, community := msfs(t)
+		target := filepath.Join(community, Name)
+
+		if r := installOnce(t, user, "v1.3.0"); r.Err != nil || !r.Changed {
+			t.Fatalf("install %+v", r)
+		}
+
+		changeScript(t, target)
+
+		if !manifest {
+			err := os.Remove(filepath.Join(target, manifestName))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		u := &Upkeep{
+			Dirs: []string{user}, Version: "v1.2.0", Token: testToken, Log: testutil.Log(t),
+		}
+
+		for _, failed := range []string{"", "v1.2.5", "v1.4.0"} {
+			u.Failed = failed
+
+			if st := u.Install(true); st.Installed || !changed(t, target) {
+				t.Errorf("manifest %v, the update to %q failed: %+v", manifest, failed, st)
+			}
+		}
+
+		u.Failed = "v1.3.0"
+
+		if st := u.Install(false); !st.Later || !changed(t, target) {
+			t.Errorf("manifest %v, while MSFS runs: %+v", manifest, st)
+		}
+
+		if st := u.Install(true); !st.Installed || !st.Current || changed(t, target) ||
+			readStamp(target).Version != "v1.2.0" {
+			t.Errorf("manifest %v, not replaced: %+v", manifest, st)
+		}
 	}
 }
 
@@ -680,7 +740,7 @@ func TestInstallWithoutMSFS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results := Install(
+	results := installOf(
 		[]string{noCfg, noPath, relative, noCommunity}, "v1.0.0", testToken, true, nil)
 	if len(results) != 4 {
 		t.Fatalf("results %+v", results)
@@ -719,7 +779,7 @@ func TestInstallSettingsHeld(t *testing.T) {
 	letGo := testutil.Hold(t, cfg)
 	defer letGo()
 
-	results := Install([]string{held, t.TempDir()}, "v1.0.0", testToken, true, nil)
+	results := installOf([]string{held, t.TempDir()}, "v1.0.0", testToken, true, nil)
 	if results[0].Err == nil || results[0].Missing || results[1].Err == nil ||
 		!results[1].Missing || Summarize(results).Missing {
 		t.Errorf("results %+v", results)
@@ -1002,7 +1062,7 @@ func TestToken(t *testing.T) {
 		t.Errorf("without a package: %q, then %q, from %q and %q", first, second, from1, from2)
 	}
 
-	r := Install([]string{user}, "v1.0.0", first, true, nil)
+	r := installOf([]string{user}, "v1.0.0", first, true, nil)
 	if r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
@@ -1014,13 +1074,13 @@ func TestToken(t *testing.T) {
 	// An update keeps it, with Token's.
 	kept, _ := token(user)
 
-	r = Install([]string{user}, "v1.1.0", kept, true, nil)
+	r = installOf([]string{user}, "v1.1.0", kept, true, nil)
 	if r[0].Err != nil || !r[0].Changed || readStamp(target).Token != first {
 		t.Errorf("updated %+v, stamp %+v", r[0], readStamp(target))
 	}
 
 	// Another token is another package, older, replaced as one.
-	r = Install([]string{user}, "v1.1.0", testToken, false, nil)
+	r = installOf([]string{user}, "v1.1.0", testToken, false, nil)
 	if !r[0].Outdated {
 		t.Errorf("another token: %+v", r[0])
 	}
@@ -1054,7 +1114,7 @@ func TestTokenUnreadable(t *testing.T) {
 	user, community := msfs(t)
 	target := filepath.Join(community, Name)
 
-	if r := Install([]string{user}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
+	if r := installOf([]string{user}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
 
@@ -1068,7 +1128,7 @@ func TestTokenUnreadable(t *testing.T) {
 
 	// Another package holding one gives that one.
 	other, _ := msfs(t)
-	if r := Install([]string{other}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
+	if r := installOf([]string{other}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
 
@@ -1111,7 +1171,7 @@ func TestTokenCopy(t *testing.T) {
 			err)
 	}
 
-	if r := Install([]string{user}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
+	if r := installOf([]string{user}, "v1.0.0", testToken, true, nil); r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
 
@@ -1266,7 +1326,7 @@ func TestInstallRefusedAsAdmin(t *testing.T) {
 			t.Fatal(r.Err)
 		}
 
-		r := Install([]string{user}, "v1.1.0", testToken, update, refusing)
+		r := installOf([]string{user}, "v1.1.0", testToken, update, refusing)
 		st := Summarize(r)
 
 		if len(r) != 1 || !errors.Is(r[0].Refused, errUntrusted) || r[0].Pending() ||
@@ -1282,7 +1342,7 @@ func TestInstallRefusedAsAdmin(t *testing.T) {
 		t.Fatal(r.Err)
 	}
 
-	r := Install([]string{user}, "v1.1.0", testToken, false, nil)
+	r := installOf([]string{user}, "v1.1.0", testToken, false, nil)
 	if st := Summarize(r); st.Refused != nil || !st.Later {
 		t.Errorf("not as administrator: %+v", st)
 	}
@@ -1317,7 +1377,7 @@ func TestInstallRefusesLink(t *testing.T) {
 		Above:  noOthers,
 	}
 
-	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+	r := installOf([]string{user}, "v1.0.0", testToken, true, owners)
 	if len(r) != 1 || !errors.Is(r[0].Err, errUnsafeLink) || !r[0].Changed || r[0].Foreign {
 		t.Fatalf("results %+v", r)
 	}
@@ -1330,7 +1390,7 @@ func TestInstallRefusesLink(t *testing.T) {
 	// Trusting all, the same install goes ahead.
 	owners.Linked = func(string) (bool, error) { return false, nil }
 
-	r = Install([]string{user}, "v1.0.0", testToken, true, owners)
+	r = installOf([]string{user}, "v1.0.0", testToken, true, owners)
 	if len(r) != 1 || r[0].Err != nil || !r[0].Changed {
 		t.Fatalf("trusting all: %+v", r)
 	}
@@ -1471,7 +1531,7 @@ func TestInstallReplaceRefusesAsAdmin(t *testing.T) {
 			Above: noOthers,
 		}
 
-		r := Install([]string{user}, "v1.1.0", testToken, true, owners)
+		r := installOf([]string{user}, "v1.1.0", testToken, true, owners)
 		if len(r) != 1 || !errors.Is(r[0].Err, tc.want) {
 			t.Errorf("%s: %+v", tc.name, r)
 
@@ -1581,7 +1641,7 @@ func TestInstallChecksCommunityAsAdmin(t *testing.T) {
 			},
 		}
 
-		r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+		r := installOf([]string{user}, "v1.0.0", testToken, true, owners)
 		if len(r) != 1 || !errors.Is(r[0].Err, tc.want) || !errors.Is(r[0].Refused, tc.want) {
 			t.Errorf("%s: %+v", tc.name, r)
 		}
@@ -1612,7 +1672,7 @@ func TestInstallChecksCommunityAsAdmin(t *testing.T) {
 		Above:  noOthers,
 	}
 
-	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+	r := installOf([]string{user}, "v1.0.0", testToken, true, owners)
 	if len(r) != 1 || r[0].Err != nil || r[0].Refused != nil || r[0].Changed {
 		t.Errorf("current: %+v", r)
 	}
@@ -1686,7 +1746,7 @@ func TestInstallRefusesLinkedCommunity(t *testing.T) {
 		Above:  noOthers,
 	}
 
-	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+	r := installOf([]string{user}, "v1.0.0", testToken, true, owners)
 	if len(r) != 1 || !errors.Is(r[0].Err, errUnsafeLink) ||
 		!errors.Is(r[0].Refused, errUnsafeLink) {
 		t.Errorf("results %+v", r)
@@ -1698,7 +1758,7 @@ func TestInstallRefusesLinkedCommunity(t *testing.T) {
 	}
 
 	// Not as administrator, the link is followed, as MSFS does.
-	r = Install([]string{user}, "v1.0.0", testToken, true, nil)
+	r = installOf([]string{user}, "v1.0.0", testToken, true, nil)
 	if len(r) != 1 || r[0].Err != nil || !r[0].Changed {
 		t.Errorf("not as administrator: %+v", r)
 	}
@@ -1749,7 +1809,7 @@ func TestInstallRefusesUnchecked(t *testing.T) {
 	} {
 		user, community := msfs(t)
 
-		r := Install([]string{user}, "v1.0.0", testToken, true, tc.owners(community))
+		r := installOf([]string{user}, "v1.0.0", testToken, true, tc.owners(community))
 		if len(r) != 1 || !errors.Is(r[0].Refused, errUntrusted) || !errors.Is(r[0].Err, errNoACL) {
 			t.Errorf("%s: %+v", tc.name, r)
 		}
@@ -1795,7 +1855,7 @@ func TestExposedWhereALinkLeads(t *testing.T) {
 	}
 
 	// A link below, on the way: refused, naming where the user's leads.
-	r := Install([]string{user}, "v1.0.0", testToken, true, owners(drive, packages))
+	r := installOf([]string{user}, "v1.0.0", testToken, true, owners(drive, packages))
 	if len(r) != 1 || !errors.Is(r[0].Refused, ErrExposedLink) ||
 		!strings.Contains(r[0].Refused.Error(), "where "+drive+" leads") {
 		t.Errorf("a link below: %+v", r)
@@ -1834,7 +1894,7 @@ func TestCommunityMissingAsAdmin(t *testing.T) {
 		t.Errorf("token: %q from %q, %v", got, from, err)
 	}
 
-	r := Install([]string{user}, "v1.0.0", testToken, true, owners)
+	r := installOf([]string{user}, "v1.0.0", testToken, true, owners)
 	if len(r) != 1 || r[0].Err == nil || r[0].Refused != nil {
 		t.Errorf("install: %+v", r)
 	}
@@ -1914,14 +1974,14 @@ func TestInstallBlindToExposedLinks(t *testing.T) {
 		}
 	}
 
-	r := Install([]string{user}, "v1.0.0", testToken, true, owners(false))
+	r := installOf([]string{user}, "v1.0.0", testToken, true, owners(false))
 	if len(r) != 1 || r[0].Changed || r[0].Refused != nil {
 		t.Errorf("a link of its own: %+v", r)
 	}
 
 	asked = nil
 
-	r = Install([]string{user}, "v1.0.0", testToken, true, owners(true))
+	r = installOf([]string{user}, "v1.0.0", testToken, true, owners(true))
 	if len(r) != 1 || !errors.Is(r[0].Refused, errUntrusted) || !r[0].Changed {
 		t.Errorf("a link others may have put there: %+v", r)
 	}
@@ -1934,7 +1994,7 @@ func TestInstallBlindToExposedLinks(t *testing.T) {
 	// Community folder isn't asked of, nor are the folders below it.
 	var linkAsked []string
 
-	r = Install([]string{user}, "v1.0.0", testToken, true, exposedLink(community, &linkAsked))
+	r = installOf([]string{user}, "v1.0.0", testToken, true, exposedLink(community, &linkAsked))
 	if len(r) != 1 || !errors.Is(r[0].Refused, errUntrusted) || !r[0].Changed {
 		t.Errorf("a link above: %+v", r)
 	}

@@ -572,7 +572,8 @@ func destinationsOf(f *feed.Feed) func() []string {
 	return func() []string {
 		const udp = "UDP: "
 
-		t := udpText(f.Targets(), f.FailingTargets(), tray.MaxMenuLine-len(udp))
+		t := udpText(f.Targets(), f.FailingTargets(), f.MissingTargets(),
+			tray.MaxMenuLine-len(udp))
 		if t == "" {
 			t = "no target yet"
 		}
@@ -582,41 +583,48 @@ func destinationsOf(f *feed.Feed) func() []string {
 }
 
 // udpText is the menu's list of the UDP targets given, without the default
-// port, with "(failing)" after each that is in failing. Which failures
-// also turn the icon red, feed.Feed decides, see its udpFailureLocked. Of
-// more than size bytes, e.g. of "auto" on a PC with many networks, those
-// failing go first, and those that don't fit are counted: "and 4 more",
-// or "and 4 more, 2 failing".
-func udpText(targeted, failing []netip.AddrPort, size int) string {
-	text := func(of []netip.AddrPort) string {
-		s := make([]string, len(of))
-		for i, a := range of {
-			s[i] = targets.List{a}.Format(foreflight.Port)
-			if slices.Contains(failing, a) {
-				s[i] += " (failing)"
-			}
+// port, with "(failing)" after each that is in failing, then the host
+// names missing, with "(not found)". Which failures also turn the icon
+// red, feed.Feed decides, see its udpFailureLocked. Of more than size
+// bytes, e.g. of "auto" on a PC with many networks, those failing or not
+// found go first, and those that don't fit are counted: "and 4 more", or
+// "and 4 more, 2 failing".
+func udpText(targeted, failing []netip.AddrPort, missing []string, size int) string {
+	var fail, work []string
+
+	texts := make([]string, 0, len(targeted)+len(missing))
+
+	for _, a := range targeted {
+		text := targets.List{a}.Format(foreflight.Port)
+		if slices.Contains(failing, a) {
+			text += " (failing)"
+			fail = append(fail, text)
+		} else {
+			work = append(work, text)
 		}
 
-		return strings.Join(s, ", ")
+		texts = append(texts, text)
 	}
 
-	all := text(targeted)
+	for _, name := range missing {
+		text := name + " (not found)"
+		fail, texts = append(fail, text), append(texts, text)
+	}
+
+	all := strings.Join(texts, ", ")
 	if len(all) <= size {
 		return all
 	}
 
-	fails := func(a netip.AddrPort) bool { return slices.Contains(failing, a) }
-	works := func(a netip.AddrPort) bool { return !fails(a) }
-	first := slices.DeleteFunc(slices.Clone(targeted), works)
-	sorted := slices.Concat(first, slices.DeleteFunc(slices.Clone(targeted), fails))
+	sorted := slices.Concat(fail, work)
 
 	for n := len(sorted) - 1; n > 0; n-- {
 		more := fmt.Sprintf(" and %d more", len(sorted)-n)
-		if left := len(first) - n; left > 0 {
+		if left := len(fail) - n; left > 0 {
 			more += fmt.Sprintf(", %d failing", left)
 		}
 
-		if line := text(sorted[:n]) + more; len(line) <= size {
+		if line := strings.Join(sorted[:n], ", ") + more; len(line) <= size {
 			return line
 		}
 	}

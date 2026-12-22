@@ -66,7 +66,7 @@ type routeLinks struct {
 	fixes *simfixes.Store
 	msfs  func() bool
 	// owners are pluginOwners, of a copy run as administrator, nil for
-	// another, see plugin.Install, or a test's.
+	// another, see plugin.Owners, or a test's.
 	owners *plugin.Owners
 	// saved is the aircraft profile the EFB app had made last, for the
 	// tray to tell; nil for none to tell.
@@ -362,7 +362,7 @@ func runRoutesWith(
 		defer w.Close() // after wg.Wait, deferred below: Watch writes no more
 	}
 
-	upkeep := newUpkeep(env, links, l)
+	upkeep := newUpkeep(env, links, c.failedUpdate, l)
 
 	st, whileRunning := upkeep.Start()
 	if whileRunning {
@@ -563,8 +563,8 @@ func efbNotices(notices *notice.Hub) func(seen int64) []route.Notice {
 // run as links' owners, with the token installed already, read as env
 // says, see plugin.ReadToken, telling links' problems that it couldn't
 // be read, or once a copy run as administrator refuses the plugin, see
-// pluginRefusedText.
-func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
+// pluginRefusedText; failed is plugin.Upkeep.Failed.
+func newUpkeep(env routeEnv, links routeLinks, failed string, l *log.Logger) *plugin.Upkeep {
 	read := env.read()
 	dirs := userDirs(env.installs)
 
@@ -579,6 +579,7 @@ func newUpkeep(env routeEnv, links routeLinks, l *log.Logger) *plugin.Upkeep {
 		Dirs:      dirs,
 		Version:   version,
 		Token:     token,
+		Failed:    failed,
 		Copied:    read.copied,
 		Owners:    links.owners,
 		Running:   env.running,

@@ -28,6 +28,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
 // TestMain runs the tests without syncing the files they write, see
@@ -80,7 +81,8 @@ type request struct {
 	// Token, of start, is the one the scripts were installed with.
 	Token string `json:"token"`
 	// File, Ago and Routes are save's: the file's name without its
-	// extension, how long ago it was saved, in seconds, and its routes.
+	// extension, how long ago it was saved, in seconds, and its routes;
+	// Routes also import's: SimBrief's plan, and its alternate's.
 	File   string    `json:"file"`
 	Ago    float64   `json:"ago"`
 	Routes []planned `json:"routes"`
@@ -165,10 +167,13 @@ func (l *lines) take() []string {
 // and the real flight tracker of a feed, on the time of the test's
 // bubble, serving the Routes folder dir.
 type connect struct {
-	dir   string
-	token string
-	out   *lines
-	log   *log.Logger
+	dir string
+	// record is its record of the plans imported, see
+	// routeserver.Config.SimBriefRecord.
+	record string
+	token  string
+	out    *lines
+	log    *log.Logger
 	// feed and server are nil while SkyDemonConnect doesn't run.
 	feed   *feed.Feed
 	server *routeserver.Server
@@ -219,6 +224,8 @@ func (c *connect) answer(ctx context.Context, r *request) (reply, error) {
 		return reply{}, c.stop()
 	case "save":
 		return reply{}, c.save(r)
+	case "import":
+		return reply{}, c.importPlan(r)
 	case "pick":
 		return reply{}, c.pick(r.Number)
 	case "aircraft":
@@ -259,6 +266,8 @@ func (c *connect) start(token string) error {
 		Flight:        c.feed.Flight,
 		SimFlight:     c.feed.SimFlight,
 		Version:       "v0.0.0-sim",
+
+		SimBriefRecord: c.record,
 	})
 
 	return nil
@@ -299,9 +308,49 @@ func (c *connect) save(r *request) error {
 		return err
 	}
 
-	saved := time.Now().Add(-time.Duration(r.Ago * float64(time.Second)))
+	return dated(path, r.Ago)
+}
+
+// dated dates the file at path, saved ago seconds ago by the bubble's
+// time.
+func dated(path string, ago float64) error {
+	saved := time.Now().Add(-time.Duration(ago * float64(time.Second)))
 
 	return os.Chtimes(path, saved, saved)
+}
+
+// importPlan imports SimBrief's plan of r's first route, with the second
+// as its alternate's, as Import latest SimBrief plan writes and records
+// it.
+func (c *connect) importPlan(r *request) error {
+	points := func(p planned) []simbrief.Point {
+		out := make([]simbrief.Point, 0, len(p.Points))
+		for _, pt := range p.Points {
+			out = append(out, simbrief.Point{Lat: pt.Lat, Lon: pt.Lon, Type: pt.Type})
+		}
+
+		return out
+	}
+
+	if len(r.Routes) != 2 {
+		return fmt.Errorf("%w: %d routes to import, not 2", errUnknownOp, len(r.Routes))
+	}
+
+	plan, alternate := r.Routes[0], r.Routes[1]
+	origin, destination, _ := strings.Cut(plan.Name, " - ")
+
+	var writer simbrief.Writer
+
+	err := writer.Save(c.dir, &simbrief.Plan{
+		Origin: origin, Destination: destination,
+		LevelFt: plan.LevelFt, VFR: plan.VFR, Points: points(plan),
+		Alternate: &simbrief.Alternate{LevelFt: alternate.LevelFt, Points: points(alternate)},
+	}, nil, c.record, c.log)
+	if err != nil {
+		return err
+	}
+
+	return dated(filepath.Join(c.dir, simbrief.FileName), 0)
 }
 
 // pick hands out route number of the newest file, as a click in the
@@ -575,7 +624,10 @@ func fly(t *testing.T, node, name string) {
 
 	synctest.Test(t, func(t *testing.T) {
 		out := &lines{}
-		c = &connect{dir: t.TempDir(), out: out, log: log.New(out, "", 0)}
+		c = &connect{
+			dir: t.TempDir(), record: filepath.Join(t.TempDir(), "simbrief-written.json"),
+			out: out, log: log.New(out, "", 0),
+		}
 
 		err = converse(t.Context(), c, asks, answersEnd)
 	})

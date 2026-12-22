@@ -93,7 +93,7 @@ var (
 	versionRE = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)`)
 )
 
-// Result is what Install did for one installation.
+// Result is what installAs did for one installation.
 type Result struct {
 	// Community is the Community folder, "" when it wasn't found.
 	Community string
@@ -101,7 +101,7 @@ type Result struct {
 	// Changed is whether the package was installed or replaced, or, with
 	// Err, failed to be.
 	Changed bool
-	// Outdated is whether an older package was left in place, as Install
+	// Outdated is whether an older package was left in place, as installAs
 	// was told not to replace it.
 	Outdated bool
 	// Foreign is whether the package found there isn't SkyDemonConnect's,
@@ -135,11 +135,18 @@ type Owners struct {
 	Above  func(path string) ([]string, error)
 }
 
-// Install brings the package up to date in the Community folder named by
-// the UserCfg.opt in each of userDirs, MSFS's user folders (where exe.xml
-// is). version is SkyDemonConnect's, for the package's manifest, and token
-// the one to install with it, see Token; "" installs none, and the
-// plugins then check nothing. A package with another token is older.
+// thisCopy is the SkyDemonConnect that installs its package: its version,
+// the token to install with it, and the version whose update failed, whose
+// package it replaces though newer, "" for none, see Upkeep.Failed.
+type thisCopy struct {
+	version, token, failed string
+}
+
+// installAs brings the package of own up to date in the Community folder
+// named by the UserCfg.opt in each of userDirs, MSFS's user folders (where
+// exe.xml is). Its version goes into the package's manifest, and its token
+// is installed with it, see Token; "" installs none, and the plugins then
+// check nothing. A package with another token is older.
 //
 // owners, unless nil, is asked before each change in the Community
 // folder, for a copy run as administrator: other users of the PC may
@@ -159,12 +166,12 @@ type Owners struct {
 // alone and reported as Outdated. A newer one, see newerThan, is never
 // replaced: reported as an error, and as Foreign, as MSFS runs another
 // copy's package. The same files of an older version are older.
-func Install(userDirs []string, version, token string, replace bool, owners *Owners) []Result {
+func installAs(own thisCopy, userDirs []string, replace bool, owners *Owners) []Result {
 	out := make([]Result, 0, len(userDirs))
 
-	// Hashed once for all of them: Install runs again on every retry.
+	// Hashed once for all of them: it runs again on every retry.
 	content, _, filesErr := files()
-	content = withToken(content, token)
+	content = withToken(content, own.token)
 
 	for _, dir := range userDirs {
 		community, err := communityFolder(dir)
@@ -183,7 +190,7 @@ func Install(userDirs []string, version, token string, replace bool, owners *Own
 			continue
 		}
 
-		r := installInto(community, content, version, token, replace, owners)
+		r := installInto(community, content, own, replace, owners)
 		r.Community = community
 		r.Missing = r.Err != nil && r.Refused == nil && noneIn(community)
 		out = append(out, r)
@@ -318,7 +325,7 @@ func files() (map[string][]byte, string, error) {
 }
 
 // installing is the Community folder an install changes, and whom to ask
-// before each change, see Install; held, unless nil, the Community folder
+// before each change, see installAs; held, unless nil, the Community folder
 // held open, see hold.
 type installing struct {
 	community string
@@ -330,12 +337,12 @@ type installing struct {
 // are there, a newer version of them, or, without update, any package of
 // ours. A changed package is written next to the old one and then swapped
 // in, so that MSFS never sees half of it. content is the package's files,
-// as files returns them with token in them, stamped with version and token:
-// see stamp.
+// as files returns them with own's token in them, stamped with its version
+// and token: see stamp.
 func installInto(
 	community string,
 	content map[string][]byte,
-	version, token string,
+	own thisCopy,
 	update bool,
 	owners *Owners,
 ) Result {
@@ -382,7 +389,7 @@ func installInto(
 		removeLeftovers(community)
 	}
 
-	return inst.bringUp(content, version, token, update, unsafe)
+	return inst.bringUp(content, own, update, unsafe)
 }
 
 // bringUp is installInto's in inst's Community folder, held, with why
@@ -390,7 +397,7 @@ func installInto(
 // package is changed only if it is.
 func (inst installing) bringUp(
 	content map[string][]byte,
-	version, token string,
+	own thisCopy,
 	update bool,
 	unsafe error,
 ) Result {
@@ -398,7 +405,7 @@ func (inst installing) bringUp(
 
 	target := filepath.Join(inst.community, Name)
 
-	state, err := installed(target, content, version)
+	state, err := installed(target, content, own)
 
 	switch {
 	case err != nil:
@@ -415,7 +422,8 @@ func (inst installing) bringUp(
 	default:
 		r.Changed, r.Err = true, unsafe
 		if unsafe == nil {
-			r.Err = replace(inst, target, stamped(content, version, token), version, fileio.Rename)
+			r.Err = replace(inst, target, stamped(content, own.version, own.token), own.version,
+				fileio.Rename)
 		}
 
 		r.Refused = refused(r.Err)
@@ -529,9 +537,9 @@ const (
 )
 
 // installed reports whether target holds content, older files or nothing,
-// content being SkyDemonConnect's version. A target that is not
-// SkyDemonConnect's package, or holds a newer version of it, is an error.
-func installed(target string, content map[string][]byte, version string) (packageState, error) {
+// content being own's. A target that is not SkyDemonConnect's package, or
+// holds a newer version of it, is an error.
+func installed(target string, content map[string][]byte, own thisCopy) (packageState, error) {
 	info, err := os.Lstat(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return missing, nil
@@ -552,12 +560,12 @@ func installed(target string, content map[string][]byte, version string) (packag
 	switch {
 	case err == nil && man.Creator == creator:
 	case err != nil && hasPlugins(target):
-		return withoutManifest(target, version)
+		return withoutManifest(target, own)
 	default:
 		return missing, fmt.Errorf("%s %w", target, errNotOurs)
 	}
 
-	return byVersion(target, content, man.PackageVersion, version)
+	return byVersion(target, content, man.PackageVersion, own)
 }
 
 // withoutManifest reports whether target, SkyDemonConnect's package
@@ -565,27 +573,28 @@ func installed(target string, content map[string][]byte, version string) (packag
 // manifest last, so that one cut off there, or still at work, left it.
 // Not current even with the same files, as MSFS loads no package without
 // a manifest.
-func withoutManifest(target, version string) (packageState, error) {
+func withoutManifest(target string, own thisCopy) (packageState, error) {
 	have := readStamp(target)
-	if newerThan(have, "", version) > 0 {
+	if newerThan(have, "", own) > 0 {
 		// The newer copy writes it again at its next start.
 		return missing, fmt.Errorf("%s (%s, without its manifest, this one's %s) %w",
-			target, have.Version, version, errNewer)
+			target, have.Version, own.version, errNewer)
 	}
 
 	return older, nil
 }
 
 // byVersion reports whether target, SkyDemonConnect's package whose
-// manifest says manVersion, holds content, of version, or older files:
+// manifest says manVersion, holds content, own's, or older files:
 // see installed and newerThan.
 func byVersion(
 	target string,
 	content map[string][]byte,
-	manVersion, version string,
+	manVersion string,
+	own thisCopy,
 ) (packageState, error) {
 	have := readStamp(target)
-	cmp := newerThan(have, manVersion, version)
+	cmp := newerThan(have, manVersion, own)
 	same := holds(target, content)
 
 	switch {
@@ -595,7 +604,7 @@ func byVersion(
 		// E.g. of a newer copy of SkyDemonConnect sharing the packages
 		// folder, which would replace it again at its start.
 		return missing, fmt.Errorf("%s (%s, this one's %s) %w",
-			target, saidVersion(have, manVersion), version, errNewer)
+			target, saidVersion(have, manVersion), own.version, errNewer)
 	default:
 		// Older, the same files with an older version, as of one that
 		// changed nothing in them, or other files of the same version,

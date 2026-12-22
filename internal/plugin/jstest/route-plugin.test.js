@@ -9524,7 +9524,7 @@ test("cockpit set-up: COM1 to Ground without Delivery, else Tower, CTAF or Unico
   assert.deepEqual(coms(none), [["K:COM2_RADIO_SET_HZ", 121500000]]);
   assert.ok(
     setupLines(none).includes(
-      "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
+      "COM1 not set: no Delivery, Ground, Tower, CTAF, Unicom or Multicom in the sim's airport data",
     ),
   );
 
@@ -9592,6 +9592,7 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
   const TWR = { type: 6, freqMHz: 118.1, name: "TOWER" };
   const CTAF = { type: 4, freqMHz: 122.8, name: "CTAF" };
   const UNICOM = { type: 3, freqMHz: 123.5, name: "UNICOM" };
+  const MULTI = { type: 2, freqMHz: 122.9, name: "MULTICOM" };
   const DEP = { type: 9, freqMHz: 119.25, name: "DEPARTURE" };
   const APP = { type: 8, freqMHz: 120.4, name: "APPROACH" };
   const APRON = { type: 5, freqMHz: 121.705, name: "APRON" };
@@ -9689,6 +9690,18 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
       ["Unicom", 123.5],
     ],
     [[UNICOM], ["Unicom", 123.5], null],
+    // A Multicom, as some small US strips have alone, after both.
+    [[MULTI], ["Multicom", 122.9], null],
+    [
+      [MULTI, UNICOM],
+      ["Unicom", 123.5],
+      ["Multicom", 122.9],
+    ],
+    [
+      [MULTI, TWR],
+      ["Tower", 118.1],
+      ["Multicom", 122.9],
+    ],
     // A Unicom on the Tower's frequency is one: none.
     [
       [TWR, { type: 3, freqMHz: 118.1, name: "UNICOM" }],
@@ -9792,6 +9805,32 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
       [line(active[0], active[1].toFixed(3))].concat(
         standby ? [line("standby " + standby[0], standby[1].toFixed(3))] : [],
       ),
+    );
+  }
+
+  // Of a VFR route, at a field with neither Tower nor Ground, Delivery
+  // comes last, behind the field's own station and who is called beyond.
+  for (const [frequencies, vfr, active, standby] of [
+    [[DEL, CTAF, APP], true, ["CTAF", 122.8], ["Approach", 120.4]],
+    [[DEL, CTAF, APP], false, ["Delivery", 121.855], ["CTAF", 122.8]],
+    [[DEL, CTAF], true, ["CTAF", 122.8], ["Delivery", 121.855]],
+    [[DEL, MULTI], true, ["Multicom", 122.9], ["Delivery", 121.855]],
+    [[DEL, UNICOM, CTR], true, ["Unicom", 123.5], ["Center", 127.2]],
+    [[DEL, CTAF, TWR], true, ["Delivery", 121.855], ["Tower", 118.1]],
+    [[DEL, CTAF, GND], true, ["Delivery", 121.855], ["Ground", 121.9]],
+    [[DEL, CTAF, APRON], true, ["Delivery", 121.855], ["Apron", 121.705]],
+    [[DEL, APP], true, ["Delivery", 121.855], null],
+  ]) {
+    const g = await withCockpit({}, { facilities: edaaWith(frequencies) });
+    await pollFor(g, Object.assign({}, NAV_ROUTE, { vfr }));
+    assert.deepEqual(
+      setupLines(g).filter(
+        (l) => l.startsWith("COM1") && !l.includes(" receive "),
+      ),
+      [line(active[0], active[1].toFixed(3))].concat(
+        standby ? [line("standby " + standby[0], standby[1].toFixed(3))] : [],
+      ),
+      JSON.stringify([frequencies, vfr]),
     );
   }
 
@@ -9908,7 +9947,7 @@ test("cockpit set-up: COM1 to the first frequency called at the departure, its s
   );
   assert.ok(
     setupLines(radar).includes(
-      "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
+      "COM1 not set: no Delivery, Ground, Tower, CTAF, Unicom or Multicom in the sim's airport data",
     ),
   );
 
@@ -9958,7 +9997,7 @@ test("cockpit set-up: a field's own FSS, named after it, goes on COM1 as its Rad
   const MCALESTER = { type: 11, freqMHz: 122.2, name: "MCALESTER RADIO" };
   const UNICOM = { type: 3, freqMHz: 123.5, name: "UNICOM" };
   const NOT_SET =
-    "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data";
+    "COM1 not set: no Delivery, Ground, Tower, CTAF, Unicom or Multicom in the sim's airport data";
   for (const [frequencies, vfr, want, name, city, region] of [
     // As at EDMK: its only frequency, on the active.
     [[KEMPTEN], true, [line("Radio", "124.005", "KEMPTEN")]],
@@ -10724,6 +10763,54 @@ test("cockpit set-up: at EDAQ, its Tower 135.150 and its FSS OPPIN 135.155 one s
       [active, standby],
       JSON.stringify(fis),
     );
+  }
+});
+
+test("cockpit set-up: COM2 to the AWOS, else the ASOS, where the airport has no ATIS", async () => {
+  const AWOS = { type: 12, freqMHz: 118.325, name: "AWOS-3" };
+  const ASOS = { type: 13, freqMHz: 119.275, name: "ASOS" };
+  const TWR = { type: 6, freqMHz: 118.1, name: "TOWER" };
+  const of = ": EDAA's, of the sim's airport data";
+  for (const [frequencies, lines, part] of [
+    [
+      [ASOS, AWOS, TWR],
+      ["COM2 AWOS 118.325" + of, "COM2 standby guard 121.500"],
+      "TWR/AWOS",
+    ],
+    [
+      [ASOS, TWR],
+      ["COM2 ASOS 119.275" + of, "COM2 standby guard 121.500"],
+      "TWR/ASOS",
+    ],
+    // One sent over a VOR, which COM2 doesn't tune: the other.
+    [
+      [Object.assign({}, AWOS, { freqMHz: 113.3 }), ASOS, TWR],
+      ["COM2 ASOS 119.275" + of, "COM2 standby guard 121.500"],
+      "TWR/ASOS",
+    ],
+    // Never beside an ATIS.
+    [
+      [AWOS, ASOS, { type: 1, freqMHz: 126.03, name: "ATIS" }, TWR],
+      ["COM2 ATIS 126.030" + of, "COM2 standby guard 121.500"],
+      "TWR/ATIS",
+    ],
+  ]) {
+    const g = await withCockpit(
+      { "NAV AVAILABLE:1": 0, "NAV AVAILABLE:2": 0, "ADF AVAILABLE:1": 0 },
+      { facilities: edaaWith(frequencies) },
+    );
+    await pollFor(g, NAV_ROUTE);
+    assert.deepEqual(
+      setupLines(g).filter(
+        (l) => l.startsWith("COM2") && !l.includes(" receive "),
+      ),
+      lines,
+    );
+    assert.ok(
+      g.scope.screen.textContent.includes(", COM " + part + ","),
+      g.scope.screen.textContent,
+    );
+    assert.deepEqual(unknownKeys(g), []);
   }
 });
 
@@ -15102,6 +15189,72 @@ test("arrival presets: COM1's standby to the Approach, else the Tower, CTAF or U
   );
 });
 
+test("arrival presets: a VFR route's to the field's own station before the Approach where it has neither Tower nor Ground; COM2's to the AWOS or ASOS without an ATIS", async () => {
+  const APP = { type: 8, freqMHz: 125.1, name: "APPROACH" };
+  const CTAF = { type: 4, freqMHz: 122.8, name: "CTAF" };
+  const MULTI = { type: 2, freqMHz: 122.9, name: "MULTICOM" };
+  const AWOS = { type: 12, freqMHz: 118.325, name: "AWOS" };
+  const ASOS = { type: 13, freqMHz: 119.275, name: "ASOS" };
+  for (const [frequencies, vfr, state] of [
+    [[APP, CTAF], true, "COM1 standby CTAF 122.800"],
+    [[APP, CTAF], false, "COM1 standby Approach 125.100"],
+    [
+      [APP, CTAF, { type: 5, freqMHz: 121.9, name: "GROUND" }],
+      true,
+      "COM1 standby Approach 125.100",
+    ],
+    [
+      [APP, CTAF, { type: 6, freqMHz: 118.1, name: "TOWER" }],
+      true,
+      "COM1 standby Approach 125.100",
+    ],
+    [[APP], true, "COM1 standby Approach 125.100"],
+    [[MULTI], false, "COM1 standby Multicom 122.900"],
+    // The field's own, not a FIS listed before it, as the set-up there.
+    [
+      [
+        { type: 3, freqMHz: 126.3, name: "POZNAN INFORMATION" },
+        { type: 3, freqMHz: 123.5, name: "XYZ RADIO" },
+      ],
+      true,
+      "COM1 standby Unicom 123.500",
+    ],
+    [
+      [MULTI, ASOS, AWOS],
+      true,
+      "COM1 standby Multicom 122.900, COM2 standby AWOS 118.325",
+    ],
+    [
+      [CTAF, ASOS],
+      true,
+      "COM1 standby CTAF 122.800, COM2 standby ASOS 119.275",
+    ],
+    [
+      [CTAF, AWOS, { type: 1, freqMHz: 126.03, name: "ATIS" }],
+      true,
+      "COM1 standby CTAF 122.800, COM2 standby ATIS 126.030",
+    ],
+  ]) {
+    const g = await arriving(7.7, frequencies);
+    await pollArriving(g, Object.assign({}, NAV_ROUTE, { vfr }));
+    assert.equal(
+      g.p.setup.state,
+      "Arrival EDBB: " + state,
+      JSON.stringify([frequencies, vfr]),
+    );
+  }
+  // One on the call's frequency isn't preset again.
+  const one = await arriving(7.7, [
+    CTAF,
+    Object.assign({}, AWOS, { freqMHz: 122.8 }),
+  ]);
+  await pollArriving(one, NAV_ROUTE);
+  assert.match(
+    one.scope.logged.log.join("\n"),
+    /COM2 standby not preset: the AWOS is on the call's frequency/,
+  );
+});
+
 test("arrival presets: COM1's standby to the destination's own FSS, named after it, where it has no Tower, CTAF or Unicom", async () => {
   // EDBB as the sim's facility names it, of frequencies.
   const named = (frequencies) =>
@@ -15119,6 +15272,7 @@ test("arrival presets: COM1's standby to the destination's own FSS, named after 
       ],
     });
   const KEMPTEN = { type: 11, freqMHz: 124.005, name: "KEMPTEN" };
+  const APPROACH = { type: 8, freqMHz: 120.4, name: "APPROACH" };
   const g = await named([KEMPTEN]);
   await pollArriving(g, NAV_ROUTE);
   assert.deepEqual(standbys(g), [["K:COM_STBY_RADIO_SET_HZ", 124005000]]);
@@ -15128,12 +15282,18 @@ test("arrival presets: COM1's standby to the destination's own FSS, named after 
     "SkyDemonConnect: Arrival EDBB: STBY RADIO 124.005",
   );
 
-  // The Approach first; a CTAF before it; one of another name is a FIS,
-  // called where nothing else is.
-  for (const [frequencies, want] of [
+  // Before the Approach, but on an IFR route; a CTAF before it, and it
+  // before a Multicom; one of another name is a FIS, called where nothing
+  // else is.
+  for (const [frequencies, want, vfr] of [
     [
-      [KEMPTEN, { type: 8, freqMHz: 120.4, name: "APPROACH" }],
-      ["K:COM_STBY_RADIO_SET_HZ", 120400000],
+      [KEMPTEN, APPROACH],
+      ["K:COM_STBY_RADIO_SET_HZ", 124005000],
+    ],
+    [[KEMPTEN, APPROACH], ["K:COM_STBY_RADIO_SET_HZ", 120400000], false],
+    [
+      [{ type: 2, freqMHz: 122.9, name: "MULTICOM" }, KEMPTEN],
+      ["K:COM_STBY_RADIO_SET_HZ", 124005000],
     ],
     [
       [KEMPTEN, { type: 4, freqMHz: 122.8, name: "CTAF" }],
@@ -15149,7 +15309,7 @@ test("arrival presets: COM1's standby to the destination's own FSS, named after 
     ],
   ]) {
     const a = await named(frequencies);
-    await pollArriving(a, NAV_ROUTE);
+    await pollArriving(a, Object.assign({}, NAV_ROUTE, { vfr: vfr !== false }));
     assert.deepEqual(
       standbys(a),
       want ? [want] : [],
@@ -15168,7 +15328,7 @@ test("arrival presets: COM1's standby to the destination's own FSS, named after 
   await pollArriving(none, NAV_ROUTE);
   assert.match(
     none.scope.logged.log.join("\n"),
-    /COM1 standby not preset: no Approach, Tower, CTAF, Unicom or FIS in the sim's airport data, nor openAIP's FIS/,
+    /COM1 standby not preset: no Approach, Tower, CTAF, Unicom, Multicom or FIS in the sim's airport data, nor openAIP's FIS/,
   );
 });
 
@@ -15457,7 +15617,7 @@ test("arrival presets: openAIP's FIS on COM1's standby where the destination's d
   assert.deepEqual(standbys(off), [["K:COM2_STBY_RADIO_SET_HZ", 126405000]]);
   assert.match(
     off.scope.logged.log.join("\n"),
-    /COM1 standby not preset: no Approach, Tower, CTAF, Unicom or FIS in the sim's airport data, nor openAIP's FIS/,
+    /COM1 standby not preset: no Approach, Tower, CTAF, Unicom, Multicom or FIS in the sim's airport data, nor openAIP's FIS/,
   );
 
   // On COM1 already, the pilot's on the FIS: said so, not set.

@@ -12,9 +12,9 @@
   // Where the avionics ask LOAD or KEEP, but for the MFD.
   const ASKED_ON = { G3000: "the left GTC", "G3X Touch": "its display" };
 
-  // What the route plugin did with a route it won't load by itself any
-  // more for now, see pluginRouteText.
-  const LEFT_STATES = ["kept", "old", "none"];
+  // What the route plugin did with a route it won't load by itself where
+  // the aircraft is, see pluginRouteText.
+  const LEFT_STATES = ["kept", "old", "none", "emptied"];
 
   /**
    * What the page says of what the route plugin of avionics did with
@@ -57,6 +57,14 @@
         return (
           name +
           " not loaded: you chose KEEP or closed the question. To load it, tap Load in the " +
+          avionics
+        );
+      case "emptied":
+        return (
+          name +
+          " no longer loaded: the " +
+          avionics +
+          " emptied its flight plan as its power went off. To load it, tap Load in the " +
           avionics
         );
       case "old":

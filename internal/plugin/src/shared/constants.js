@@ -197,14 +197,16 @@
   // 8.33 kHz apart.
   const COM_SAME_MHZ = 0.0005;
   // The guard frequency, the emergency one, in MHz: COM2's standby where
-  // the departure has no second ATIS, its active where it has none or
-  // without a known departure airport, see frequencySteps.
+  // the departure has no second ATIS, its active where it has neither an
+  // ATIS nor an AWOS or ASOS, or without a known departure airport, see
+  // frequencySteps.
   const GUARD_MHZ = 121.5;
   // The code a VFR flight squawks without one from ATC, by the start of
   // its departure's ICAO code, or of its region in the sim, see
-  // transponderSteps: the USA's, with Alaska's and Hawaii's, see
-  // INHG_PREFIXES, not its other islands', Canada's and Europe's. The
-  // codes elsewhere aren't checked, so none is set.
+  // transponderSteps: the USA's, with Alaska's, Hawaii's, Guam's, Puerto
+  // Rico's and the US Virgin Islands', see INHG_PREFIXES, not its other
+  // islands', Canada's and Europe's. The codes elsewhere aren't checked, so
+  // none is set.
   /** @type {[string, number][]} */
   const VFR_CODES = [
     ["K", 1200],
@@ -213,6 +215,9 @@
     ["PO", 1200],
     ["PP", 1200],
     ["PH", 1200],
+    ["PG", 1200],
+    ["TJ", 1200],
+    ["TI", 1200],
     ["C", 1200],
     ["E", 7000],
     ["L", 7000],

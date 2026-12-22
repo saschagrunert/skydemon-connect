@@ -129,7 +129,8 @@ func (w *Writer) Save(
 
 	data := FlightPlan(p, a)
 
-	err := save(dir, data, alternate, routeName(p), planKey(p), recordPath, l, record.write)
+	err := save(dir, data, alternate, routeName(p), endsOf(p), planKey(p), recordPath, l,
+		record.write)
 	if err == nil || errors.Is(err, ErrNotRecorded) {
 		w.path, w.checksum = filepath.Join(dir, FileName), sum(data)
 	}
@@ -145,11 +146,24 @@ const namePrefix = "SimBrief "
 // name, see Plan.Name.
 func routeName(p *Plan) string { return namePrefix + p.Name() }
 
-// alternatePositions are the positions of a's points, as FlightPlan
-// writes them, for the record, see RouteInfo.
-func alternatePositions(a *Alternate) []string {
-	out := make([]string, 0, len(a.Points))
-	for _, pt := range a.Points {
+// endsOf are the positions of the first and the last point of p's route,
+// for the record, see recorded.Ends, nil for none.
+func endsOf(p *Plan) []string {
+	if len(p.Points) == 0 {
+		return nil
+	}
+
+	return positions([]Point{p.Points[0], p.Points[len(p.Points)-1]})
+}
+
+// alternatePositions are the positions of a's points, for the record, see
+// RouteInfo.
+func alternatePositions(a *Alternate) []string { return positions(a.Points) }
+
+// positions are the positions of points, as FlightPlan writes them.
+func positions(points []Point) []string {
+	out := make([]string, 0, len(points))
+	for _, pt := range points {
 		out = append(out, flightplan.Position(pt.Lat, pt.Lon))
 	}
 
@@ -157,9 +171,9 @@ func alternatePositions(a *Alternate) []string {
 }
 
 // save is Save of the file's data, of the plan's alternate's positions,
-// nil for none, its route's name, see routeName, the plan, see planKey,
-// and so on, with
-// write writing the record: a test's, to fail it.
+// nil for none, its route's name and ends, see routeName and endsOf, the
+// plan, see planKey, and so on, with write writing the record: a test's,
+// to fail it.
 //
 // The record has the file before it is at its path: the route server,
 // which may read it at once, then finds its alternate, see RouteInfo. The
@@ -180,7 +194,7 @@ func save(
 	dir string,
 	data []byte,
 	alternate []string,
-	name, plan, recordPath string,
+	name string, ends []string, plan, recordPath string,
 	l *log.Logger,
 	write func(r record, path string) error,
 ) error {
@@ -196,7 +210,7 @@ func save(
 
 	path := filepath.Join(dir, FileName)
 	early := recordPath != "" &&
-		write(rec.also(path, data, alternate).named(name, plan), recordPath) == nil
+		write(rec.also(path, data, alternate).named(name, ends, plan), recordPath) == nil
 
 	err = fileio.Write(path, data)
 	if err != nil {
@@ -214,7 +228,7 @@ func save(
 		return nil
 	}
 
-	err = write(rec.add(path, data, alternate).named(name, plan), recordPath)
+	err = write(rec.add(path, data, alternate).named(name, ends, plan), recordPath)
 	if err != nil && !early {
 		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}

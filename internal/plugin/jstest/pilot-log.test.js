@@ -815,7 +815,7 @@ test("pilot log: a GPS plan of the departure and the destination alone isn't the
   );
   assert.equal(live.legIndex, 2);
   assert.deepEqual(timed(live.passed), ["LOMED"]);
-  // The route saved again in flight.
+  // The route saved again in flight: on as before.
   const g = flight(direct);
   g.takeoff(12);
   g.fly([onTheLine(20), onTheLine(35)], Object.assign({}, direct, AIR));
@@ -825,7 +825,28 @@ test("pilot log: a GPS plan of the departure and the destination alone isn't the
     Object.assign({}, direct, AIR),
   ));
   assert.equal(live.legIndex, 6);
-  assert.deepEqual(timed(live.passed), ["OSMOX", "GINAR", "AKUTO", "MAREL"]);
+  assert.deepEqual(timed(live.passed), [
+    "LIPE",
+    "LOMED",
+    "OSMOX",
+    "GINAR",
+    "AKUTO",
+    "MAREL",
+  ]);
+  // Without LOMED: picked anew, the takeoff alone kept.
+  const h = flight(direct);
+  h.takeoff(12);
+  h.fly([onTheLine(20), onTheLine(35)], Object.assign({}, direct, AIR));
+  h.route({ id: "lipe-lirj-3", points: P.filter((p) => p !== P[1]) });
+  ({ live } = h.fly(
+    [onTheLine(50), onTheLine(70), onTheLine(100)],
+    Object.assign({}, direct, AIR),
+  ));
+  assert.equal(live.legIndex, 5);
+  assert.deepEqual(
+    plain(live.passed).map((at) => at !== null),
+    [true, true, true, true, true, false, false],
+  );
 });
 
 test("pilot log: the GPS's next waypoint behind the aircraft waits until it is ahead", () => {

@@ -27,6 +27,7 @@
         return wait;
       }
       const flight = this.flight;
+      this.listenPower();
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't loaded once it answers again after a landing there.
       // The block times are looked at by a timer of their own, see
@@ -167,12 +168,7 @@
             await this.decideMoved(route, flight, restarted);
           }
           this.loadWanted(answer.wanted, route);
-          if (this.isNew(route)) {
-            this.lastId = route.id;
-            await this.offer(route, first);
-          } else if (!this.askAgain(route)) {
-            await this.recheck(route);
-          }
+          await this.takeNewest(route, first);
           await this.turnaroundRearm(route, flight);
         } catch (e) {
           this.pending = null;
@@ -253,6 +249,24 @@
       }
       this.setUpWanted(answer, flight);
       return POLL_MS;
+    }
+
+    /**
+     * Takes route, the newest, as an answer brings it, first the flight's
+     * first: loads it again where the avionics emptied it, see refill,
+     * offers it if new, see isNew, else asks about it again or takes it
+     * again while it waits, see askAgain and recheck.
+     * @param {ServerRoute} route
+     * @param {boolean | undefined} first
+     */
+    async takeNewest(route, first) {
+      this.refill(route);
+      if (this.isNew(route)) {
+        this.lastId = route.id;
+        await this.offer(route, first);
+      } else if (!this.askAgain(route)) {
+        await this.recheck(route);
+      }
     }
 
     /**
@@ -591,7 +605,7 @@
         this.loadedPlan.id === route.id;
       const failed = this.failedSave;
       const busy =
-        (this.setupFor === route.id && !loaded) ||
+        (this.setupFor === route.id && (!loaded || this.loading > 0)) ||
         (!!failed && !!failed.loadFailed && failed.id === route.id);
       const held = this.holdsRoute(route);
       if (!this.setup.rearms(this.blocks, route, busy, held)) {
@@ -1556,16 +1570,18 @@
     /**
      * ask for the G3000 and the G3X Touch, as the dialog seq: their
      * dialog's request ends with an answer, also when it is closed, and
-     * a newer question in it ends the one before, see dialogAsker. One
-     * that fails to open throws, as the G1000's does; one whose request
-     * fails later is taken as in pollOnce, see notOffered, unless asked again
-     * since: saved again, even unchanged, it is offered anew.
+     * a newer question in it ends the one before, see dialogAsker. Closed
+     * is KEEP, but where the avionics closed it with their power, see
+     * closedByPower. One that fails to open throws, as the G1000's does;
+     * one whose request fails later is taken as in pollOnce, see
+     * notOffered, unless asked again since: saved again, even unchanged,
+     * it is offered anew.
      * @param {ServerRoute} route
      */
     askIn(route, seq) {
       // Asked only of avionics that ask so: see offer.
       const ask =
-        /** @type {(text: string, what: string) => Promise<boolean>} */ (
+        /** @type {(text: string, what: string) => Promise<boolean | null>} */ (
           this.avionics.ask
         );
       let answer;
@@ -1585,6 +1601,9 @@
         }
         throw e;
       }
+      if (this.power.on === false || this.avionics.power.starting()) {
+        this.unlit = seq;
+      }
       const done = () => {
         const latest = this.asked === seq ? this.pending : null;
         if (this.asked === seq) {
@@ -1595,7 +1614,9 @@
       answer.then(
         (accept) => {
           const latest = done();
-          if (latest) {
+          if (latest && accept === null && this.closedByPower(seq)) {
+            this.unanswered(latest);
+          } else if (latest) {
             this.answered(latest, !!accept);
           }
         },

@@ -112,31 +112,69 @@ test("the FIS where the aircraft flies is asked for again 10 NM on, 1000 ft up o
   }
 });
 
-test("without a FIS, e.g. without an openAIP key, or without an answer of SkyDemonConnect's, none shows, asked for again every 2 minutes", async () => {
-  for (const [answer, unproven] of [
-    [{ reason: "no openAIP API key" }, false],
-    [429, false],
-    [MUENCHEN, true],
-    [{ mhz: 257.8, name: "MIL" }, false],
+test("without a FIS, e.g. without an openAIP key, none shows, asked for again every 2 minutes", async () => {
+  for (const answer of [
+    { reason: "no openAIP API key" },
+    { mhz: 257.8, name: "MIL" },
   ]) {
-    const box = { answer, unproven };
+    const box = { answer };
     const t = flight(box);
     assert.equal(await t.at(48, 3000), null);
     box.now += 2 * MIN - 1;
     assert.equal(await t.at(49, 3000), null);
     assert.equal(t.urls.length, 1);
     box.now += 1;
-    if (unproven) {
-      assert.equal(await t.at(48, 3000), null);
-      continue;
-    }
     box.answer = MUENCHEN;
     assert.deepEqual(await t.at(48, 3000), SHOWN);
     assert.equal(t.urls.length, 2);
-    // Once found, one that fails shows none.
-    box.answer = 503;
+    // Once found, none shows where there is none.
+    box.answer = answer;
     box.now += 2 * MIN;
     assert.equal(await t.at(49, 3000), null);
+  }
+});
+
+test("without an answer of SkyDemonConnect's, the FIS found stays up to 20 NM on, asked for once more after 30 seconds, then every 2 minutes", async () => {
+  // An error, too many asked for, and another program's.
+  for (const [answer, unproven] of [
+    [503, false],
+    [429, false],
+    [MUENCHEN, true],
+  ]) {
+    const what = answer + " " + unproven;
+    // None found before: none shows.
+    const none = flight({ answer, unproven });
+    assert.equal(await none.at(48, 3000), null, what);
+    if (unproven) {
+      continue;
+    }
+    const box = { answer: MUENCHEN };
+    const t = flight(box);
+    assert.deepEqual(await t.at(48, 3000), SHOWN, what);
+    // How long after the request before each comes, and not a moment
+    // sooner: 48 an hour, of the 60 SkyDemonConnect takes.
+    box.answer = answer;
+    let n = 1;
+    for (const wait of [2 * MIN, MIN / 2, 2 * MIN, MIN / 2, 2 * MIN]) {
+      box.now += wait - 1;
+      assert.deepEqual(await t.at(48 + 19 / 60, 3000), SHOWN, what);
+      assert.equal(t.urls.length, n, what);
+      box.now += 1;
+      assert.deepEqual(await t.at(48 + 19 / 60, 3000), SHOWN, what);
+      assert.equal(t.urls.length, ++n, what);
+    }
+    // Answered again: as before, every 2 minutes.
+    box.answer = { mhz: 128.95, name: "LANGEN INFORMATION" };
+    box.now += MIN / 2;
+    assert.equal((await t.at(48 + 19 / 60, 3000)).mhz, 128.95, what);
+    box.now += 2 * MIN - 1;
+    await t.at(49, 3000);
+    assert.equal(t.urls.length, n + 1, what);
+    // Farther on without an answer, it may be another's.
+    box.answer = answer;
+    box.now += 1;
+    assert.equal(await t.at(49, 3000), null, what);
+    assert.equal(t.urls.length, n + 2, what);
   }
 });
 

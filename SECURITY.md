@@ -3,7 +3,9 @@
 - [Reporting a vulnerability](#reporting-a-vulnerability)
 - [What SkyDemonConnect exposes](#what-skydemonconnect-exposes):
   [file checks](#file-checks)
-- [The route server](#the-route-server)
+- [The route server](#the-route-server):
+  [the requests it takes](#the-requests-it-takes),
+  [who can ask](#who-can-ask)
 - [Updates](#updates)
 
 ## Reporting a vulnerability
@@ -27,7 +29,11 @@ release, so please check with the latest one.
 
 - It sends UDP messages with your aircraft's position, attitude and the
   traffic around it, by default to this PC and to the broadcast address of
-  each local network. Anyone on those networks can read them.
+  each local network. With GDL90 on, as it is by default, it also sends
+  the sim's METARs: those near the aircraft and those of the route's
+  aerodromes and of a SimBrief plan's alternate, each with its airport's
+  position. Anyone on those networks can read them, and so tell where you
+  are and where you may fly from and to.
 - It serves the route last saved in SkyDemon on `http://127.0.0.1:49080`,
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
   flight plan form or SimBrief's dispatch page when asked, see
@@ -84,7 +90,9 @@ release, so please check with the latest one.
   on this PC only; SkyDemonConnect answers that request only from the
   sim's pages, of the `coui://` origin, never a web page's, also not one
   without an origin, e.g. an image's, so that no web page can make it
-  ask openAIP with your key.
+  ask openAIP with your key. A program on this PC can name that origin
+  itself, so the origin keeps no program out: the
+  [limits](#the-requests-it-takes) hold for it.
 - It names the route's towns from `places.bin.gz` next to the exe, and,
   only for a route with towns, from the lists of the towns' countries,
   which it downloads from GeoNames (`download.geonames.org`), sending
@@ -206,98 +214,108 @@ folder.
 SkyDemonConnect serves the route last saved in SkyDemon, with the names
 of your user waypoints on it from SkyDemon's `Waypoints` folder, on
 `http://127.0.0.1:49080`, on this PC only. It opens VATSIM's flight plan
-form or SimBrief's dispatch page, the only pages it ever opens, in the
-browser when asked; any MSFS package can ask as the EFB app does, so
-for the EFB app each opens 20 times an hour at most, the tray's clicks
-not counted. The plan is in the page's link: opening it sends the
-plan, e.g. the route, the callsign, the aerodromes and the off-block
-time, to the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's
-also gets the registration of SkyDemon's aircraft, unless it would
-select another airframe you saved with it, or, for your airframe saved
-in SimBrief, its Internal ID in its place, which holds
-your SimBrief pilot ID, see
+form or SimBrief's dispatch page in the browser when asked, the only
+pages it opens for a request; SkyDemonConnect opens two more, both on
+GitHub, only as you click at the tray icon: the help, by **Help…**, and
+an update's release, by the balloon that tells of it. The plan is in the
+link of VATSIM's form or SimBrief's page: opening it sends the plan,
+e.g. the route, the callsign, the aerodromes and the off-block time, to
+the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's also gets
+the registration of SkyDemon's aircraft, unless it would select another
+airframe you saved with it, or, for your airframe saved in SimBrief, its
+Internal ID in its place, which holds your SimBrief pilot ID, see
 [Planning in SimBrief](docs/simbrief.md#planning-in-simbrief), and how
-many passengers the route's weight and balance seats. Nothing is
-filed or planned until you do it there, logged in to VATSIM or signed in
-to your own SimBrief account. With SkyDemon routes off, it still listens
+many passengers the route's weight and balance seats. Nothing is filed
+or planned until you do it there, logged in to VATSIM or signed in to
+your own SimBrief account. With SkyDemon routes off, it still listens
 there, with the same checks, but answers each request of the plugin and
 the EFB app only that the routes are off, with whether the cockpit
-set-up is on and, to the EFB app, SkyDemonConnect's notices, and serves
-nothing else but `/weather` and `/fis`, see below. The requests with a
-body are the EFB app's POSTs to `/aircraft`, `/measured` and `/weather`,
-each of at most 32 KiB, which must come within 5 seconds. The one to
-`/measured` hands over the cruise measured in a flight, at most 8
-altitudes, each number checked to be within bounds and the aircraft's
-name cleaned; it writes only `measured.json`, of 50 aircraft at most, and
-a line of the log, once every 2 seconds and 30 times an hour at most, and
-is refused with the routes off. The one to `/aircraft`
-makes an aircraft of the sim's
-values it sends: each number is checked to be finite and within bounds,
-the counts of tanks and seats too, and the names are cleaned for the
-file and its name, and cut where too long. Its POST to
-`/simbrief-import`, without a body, imports your latest SimBrief plan,
-as the tray's **Import latest SimBrief plan** does, and can do nothing
-else: it takes nothing from the request, and is refused with the routes
-off. Where you changed the plan it imported before, it answers a
-question instead, with a random ID, which its POST to
-`/simbrief-answer`, without a body, answers by that ID, of 64 bytes at
-most, and `replace=1` or `replace=0`, and nothing else: within 2
-minutes, only the question asked last, and once; once a second and 40
-times an hour at most, and refused with the routes off. Replacing saves
-the plan the question named, as an import does, your changed route
-kept first as `SimBrief (your changes).flightplan`; any other ID
-replaces nothing. Its POST to `/cockpit-setup`, without a body, turns the
-[cockpit set-up](docs/cockpit-setup.md#the-switch) on
-or off, by `on=1` or `on=0`, or the fuel and payload in it, by `loads=1`
-or `loads=0`, and nothing else: it writes only `cockpit-setup.txt` or
-`cockpit-loads.txt`, as it changes, once a second and 60 times an hour
-at most, and is refused with the routes off; its answers name no folder
-by a full path. Its POST to `/pick-route`, without a body, picks
-[which route of the newest file](docs/routes.md#routes-with-several-landings)
-is handed out, by its number and the save it is of, and nothing else,
-once a second and 60 times an hour at most, and is refused with the
-routes off. Its POST to `/ask-plugin`, without a body, asks the route
-plugin to load the newest route, by its ID, or to set up the cockpit, and
-nothing else: the plugin gets that once, with its next request within a
-minute, and still asks you before it replaces another tool's flight
-plan; as often at most, and refused with the routes off or while no route
-plugin asks for routes: any MSFS package could ask for it. The route
-plugin's request for the route carries what its cockpit set-up did, as
-text, which the server cleans of control and format characters, e.g. one
-that turns the text around, takes up to 4.5 KiB of, logs as it changes,
-and hands on to the EFB app, for its page, which shows it as text, never
-as markup: any MSFS package could send such a text in the plugin's
-place. What became of the route, one of a few known states with up to
-600 bytes of text, is treated the same. The EFB app's request carries
-what its own set-up did, which the server cleans and takes alike, and
-only logs, as it changes, 100 times an hour at most. The route plugin's
-or the EFB app's request for the route may also carry, as `notes`, lines
-of how its set-up set the cockpit, which the server cleans the same way,
-takes up to 3 KiB of, and only logs, each line on its own, up to 100
-lines an hour of each client, then once that it stops, and so the route
-a route plugin failed to load, with why, which the server cleans the
-same way and takes up to 200 bytes of, and the route the plugin can't
-load for too many points, each as it changes, 100 times an hour at most:
-any MSFS package could write such lines into the log. Either request's
-`freqs`, the departure's frequencies as the set-up read them, up to 3
-KiB, and the EFB app's pilot-log leg, up to 1 KiB, and the GPS's last
-and next waypoints are also only logged, as they change, at most 100
-times an hour each: any MSFS package could write them into the log too.
+set-up is on and, to the EFB app, SkyDemonConnect's notices, still logs
+the EFB app's own state and the plugins' `notes`, and serves nothing
+else but `/weather` and `/fis`, see below.
 
-The EFB app's POST to `/weather` hands over the sim's METARs, at most
-30, while GDL90 is on with a target, to which SkyDemonConnect sends them
-out over the network: each must look like a METAR, in printable ASCII of
-a bounded length, of a flight the sim runs. Any MSFS package could hand
-over METARs of its own in the EFB app's place, which SkyDemon would then
-show, once every 2 seconds and 60 times an hour at most. Its `notes`,
-how the EFB app's lookups of the METARs went, up to 1000 bytes of
-printable ASCII, are only logged, as they change, within the same
-limits: any MSFS package could write such a line. A GET of `/fis` tells
-the flight information service at a position from openAIP's data, with
-your openAIP key, which the answer never holds, for 60 new positions an
-hour at most, and 300 times an hour in all again for positions already
-asked for, as each could add a line to the log; a FIS found is answered
-again for 10 minutes without asking.
+### The requests it takes
+
+Besides the one for the route, it takes a GET of `/fis` and POSTs of the
+others below. Any MSFS package can send each as the plugins do, so each
+does only what the table says, and only so often; your clicks in the tray
+menu aren't counted. With SkyDemon routes off, all but `/weather` and
+`/fis` are refused.
+
+| Request            | Takes                                     | Does                                              | At most                                             |
+| ------------------ | ----------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
+| `/vatsim`          | the route's number and the save it is of  | opens VATSIM's form                               | 20 an hour                                          |
+| `/simbrief`        | the same                                  | opens SimBrief's page                             | 20 an hour                                          |
+| `/aircraft`        | a body: the sim's values of the aircraft  | writes a new file, and may ask SimBrief           | one at a time, every 2 s, 30 an hour, 6 to SimBrief |
+| `/measured`        | a body: the cruise at up to 8 altitudes   | writes `measured.json`, of 50 aircraft at most    | every 2 s, 30 an hour                               |
+| `/simbrief-import` | nothing                                   | imports your latest SimBrief plan                 | one at a time, every 5 s, 6 an hour                 |
+| `/simbrief-answer` | a question's ID, `replace=1` or `=0`      | replaces your changed plan, or keeps it           | every second, 40 an hour                            |
+| `/cockpit-setup`   | `on=1` or `=0`, or `loads=1` or `=0`      | writes `cockpit-setup.txt` or `cockpit-loads.txt` | every second, 60 an hour                            |
+| `/pick-route`      | the route's number and the save it is of  | hands out that route of the newest file           | every second, 60 an hour                            |
+| `/ask-plugin`      | `do=load` with the route's ID, `do=setup` | has the route plugin load the route or set up     | every second, 60 an hour                            |
+| `/weather`         | a body: up to 30 METARs, and `notes`      | sends the METARs out with GDL90                   | every 2 s, 60 an hour                               |
+| `/fis`             | a position, and an ICAO code or altitude  | asks openAIP for the sectors there, with your key | 60 new positions an hour, 300 asked again           |
+
+A body, which only `/aircraft`, `/measured` and `/weather` have, is of at
+most 32 KiB and must come within 5 seconds.
+
+- `/aircraft`: each number is checked to be finite and within bounds, the
+  counts of tanks and seats too, and the names are cleaned for the file
+  and its name, and cut where too long.
+- `/measured`: each number is checked to be within bounds and the
+  aircraft's name cleaned. It also writes a line of the log.
+- `/simbrief-import` does what the tray's **Import latest SimBrief plan**
+  does, and nothing else. Where you changed the plan it imported before,
+  it answers a question instead, with a random ID.
+- `/simbrief-answer` takes only that ID, of 64 bytes at most, within 2
+  minutes, of the question asked last, and once. Replacing saves the plan
+  the question named, as an import does, your changed route kept first as
+  `SimBrief (your changes).flightplan`; any other ID replaces nothing.
+- `/cockpit-setup` turns the
+  [cockpit set-up](docs/cockpit-setup.md#the-switch), or the fuel and
+  payload in it, on or off, and writes the file only as that changes; its
+  answers name no folder by a full path.
+- `/pick-route` picks
+  [which route of the newest file](docs/routes.md#routes-with-several-landings)
+  is handed out.
+- `/ask-plugin`: the plugin gets it once, with its next request within a
+  minute, and still asks you before it replaces another tool's flight
+  plan. It is refused while no route plugin asks for routes.
+- `/weather` is taken only while GDL90 is on with a target, and only for
+  the flight the sim runs. Each METAR must look like one, in printable
+  ASCII of a bounded length; SkyDemon would show one a package made up.
+  `notes`, how the EFB app's lookups went, up to 1000 bytes of printable
+  ASCII, are only logged, as they change.
+- `/fis` answers the flight information service there from openAIP's data,
+  never the key. One found is answered again for 10 minutes without
+  asking. The limits are there as each other position could add a line to
+  the log.
+
+The plugins' requests for the route also tell texts. SkyDemonConnect
+cleans each of control and format characters, e.g. one that turns the
+text around, cuts it at the size below, and logs it as it changes, at
+most 100 times an hour of each kind. Any MSFS package could send such a
+text in a plugin's place, and so write it into the log:
+
+| Text                                                         | Size, at most |
+| ------------------------------------------------------------ | ------------- |
+| what the route plugin's cockpit set-up did, and what it does | 4.5 KiB each  |
+| what became of the route: a known state with a text          | 600 bytes     |
+| why the route plugin failed to load a route, named by its ID | 200 bytes     |
+| which route has too many points for the avionics, by its ID  | no text       |
+| what the EFB app's own set-up did                            | 4.5 KiB       |
+| `notes`: how a set-up set the cockpit                        | 3 KiB         |
+| `freqs`: the departure's frequencies as a set-up read them   | 3 KiB         |
+| the EFB app's pilot-log leg                                  | 1 KiB         |
+| the GPS's last and next waypoints                            | 64 bytes each |
+| the number of the EFB app's flight                           | 1 to 100000   |
+
+The first two also go to the EFB app, whose page shows them as text,
+never as markup; the others are only logged. `notes` are logged line by
+line, whether changed or not, up to 100 lines an hour of each plugin.
+Past the 100, the log says once that they stop.
+
+### Who can ask
 
 The route plugin of your G1000, G3000 and G3X Touch and the EFB app take
 routes, fuel and payload only from SkyDemonConnect: it installs its
@@ -310,28 +328,31 @@ headers the plugins read and its body. See
 [Loading and sending](docs/rules.md#loading-and-sending).
 
 - **A web page** in a browser can't read the route, open the forms,
-  import a plan, pick a route, have the avionics load the route or set up
-  the cockpit, or turn the cockpit set-up, or the fuel and payload in it,
-  on or off: a page can make the browser ask for the route, but the
-  browser keeps the answer from it, and a page's request to do any of the
-  others is refused. Only requests as the sim's pages send them get a
-  proof: not one without their origin, nor one SkyDemonConnect refuses,
-  e.g. a web page's or one to another host name.
+  import a plan, hand over METARs, have openAIP asked, pick a route,
+  have the avionics load the route or set up the cockpit, or turn the
+  cockpit set-up, or the fuel and payload in it, on or off: a page can
+  make the browser ask for the route, but the browser keeps the answer
+  from it, and a page's request to do any of the others is refused. Only
+  requests as the sim's pages send them get a proof: not one without
+  their origin, nor one SkyDemonConnect refuses, e.g. a web page's or
+  one to another host name.
 - **Another program on this PC**, and any MSFS package, can read the
   route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
   dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, to
-  hand over a cruise it didn't measure, for the next one made, to
-  import your latest SimBrief plan into SkyDemon's Routes folder, to
-  turn the cockpit set-up, or the fuel and payload in it, on or off, to
-  hand out another route of the newest file, or to have the route plugin
-  load the newest route, over any flight plan but another tool's without
-  asking, or set up the cockpit anew; right after SkyDemonConnect starts,
-  before a flight runs, in flight, or on the ground at that route's
-  start or end, it can also pick, by the route's ID, which route of a
-  file of several is handed out, as the route plugin does after a
-  restart; it can ask for an import and answer its question, so that
-  SimBrief's plan replaces your changed route, which is kept as a copy
-  first, see
+  hand over a cruise it didn't measure, for the next one made, to hand
+  over METARs of its own, which GDL90 sends out over the network, to have
+  openAIP asked with your key for the FIS at a position, though the
+  answer never holds the key, to import your latest SimBrief plan into
+  SkyDemon's Routes folder, to turn the cockpit set-up, or the fuel and
+  payload in it, on or off, to hand out another route of the newest file,
+  or to have the route plugin load the newest route, over any flight plan
+  but another tool's without asking, or set up the cockpit anew; right
+  after SkyDemonConnect starts, before a flight runs, in flight, or on
+  the ground at that route's start or end, it can also pick, by the
+  route's ID, which route of a file of several is handed out, as the
+  route plugin does after a restart; it can ask for an import and answer
+  its question, so that SimBrief's plan replaces your changed route,
+  which is kept as a copy first, see
   [Importing from SimBrief](docs/simbrief.md#importing-from-simbrief).
   It can also read SkyDemonConnect's notices for the EFB app, whose
   texts name no folder of yours by a full path, and tell it that the EFB

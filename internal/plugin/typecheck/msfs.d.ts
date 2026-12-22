@@ -80,7 +80,7 @@ declare global {
     loader(fms: Fms): FlightPlanRouteLoader;
     altitudes: boolean;
     ask:
-      | (((text: string, what?: string) => Promise<boolean>) & {
+      | (((text: string, what?: string) => Promise<boolean | null>) & {
           close(): number;
         })
       | null;
@@ -93,6 +93,7 @@ declare global {
       none: boolean;
       power: string;
     };
+    power: { topic: string; starting(): boolean };
     hooks: Hook[];
   }
 }

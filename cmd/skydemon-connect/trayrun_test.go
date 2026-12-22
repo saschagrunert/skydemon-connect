@@ -16,6 +16,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/notice"
+	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/simconnect"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
@@ -206,6 +207,66 @@ func TestRunTrayWith(t *testing.T) {
 	err := os.Rename(filepath.Join(dir, logfile.Name), filepath.Join(dir, logfile.Previous))
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// The old version, put back as its update failed, replaces the plugin the
+// new one installed meanwhile, by the journal next to the exe; not where
+// others may change that folder. Not parallel: it sets the version.
+func TestRunTrayAfterFailedUpdate(t *testing.T) {
+	t.Setenv(msfsRestartEnv, "") // none, and not parallel
+
+	was := version
+	version = "v1.2.0"
+
+	defer func() { version = was }()
+
+	for exposed, want := range map[string]string{"": "v1.2.0", "Users": "v1.3.0"} {
+		installs, community := withoutPlugin(t)
+		stamped := func() string {
+			return testutil.ReadFile(t, community, plugin.Name, "skydemon-connect.json")
+		}
+
+		newer := plugin.Upkeep{
+			Dirs: userDirs(installs), Version: "v1.3.0", Token: testToken, Log: testutil.Log(t),
+		}
+		newer.Install(true)
+
+		// Without it, it isn't this version's too, by its files alone.
+		err := os.Remove(filepath.Join(community, plugin.Name, "layout.json"))
+		if err != nil || !strings.Contains(stamped(), `"v1.3.0"`) {
+			t.Fatalf("installed %s, %v", stamped(), err)
+		}
+
+		dir := t.TempDir()
+
+		err = update.WriteJournal(dir,
+			&update.Journal{From: version, To: "v1.3.0", State: update.Failed})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		routes := testEnv(installs, notRunning)
+		addrs := listenedOn(&routes)
+
+		env := testTray(t, dir, func(*tray.Options) error {
+			<-addrs // the plugin is installed before
+
+			return nil
+		})
+		env.exposed = exposed
+		env.routes = func(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
+			runRoutesWith(ctx, c, links, l, routes)
+		}
+
+		c := flags(t, "-udp", testutil.ListenUDP(t).LocalAddr().String(), "-routes", t.TempDir())
+		if code := runTrayWith(c, filepath.Join(dir, "SkyDemonConnect.exe"), env); code != 0 {
+			t.Errorf("exposed %q: code %d", exposed, code)
+		}
+
+		if got := stamped(); !strings.Contains(got, `"`+want+`"`) {
+			t.Errorf("exposed %q: the plugin is %s, want %s", exposed, got, want)
+		}
 	}
 }
 

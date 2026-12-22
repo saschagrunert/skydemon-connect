@@ -283,6 +283,26 @@ test("another route in the air leaves the plan of the one taken off with, but of
   assert.equal(back.flown().planned, null);
 });
 
+test("the route taken off with, saved again in the air with another altitude, keeps the plan it had then", () => {
+  const p = pilot(ROUTE);
+  p.fly(10, START);
+  p.fly(60, TAXI);
+  p.fly(600, CRUISE);
+  const again = Object.assign({}, ROUTE, {
+    id: "r2",
+    performance: Object.assign({}, ROUTE.performance, {
+      entries: [{ levelFt: 5500, kt: 55, burn: 26 }],
+    }),
+  });
+  p.take(again);
+  p.fly(580, CRUISE);
+  // The leg flown and its takeoff go on, the plan is the first one's.
+  assert.equal(p.tracker.passed[0], p.tracker.times.takeoff);
+  p.fly(5, LAND);
+  p.fly(30, TAXI);
+  assert.equal(Math.round(p.flown().planned.sec / 60), 21);
+});
+
 test("the next route's plan isn't shown beside the time of both flights", () => {
   const next = Object.assign({}, ROUTE, {
     id: "next",

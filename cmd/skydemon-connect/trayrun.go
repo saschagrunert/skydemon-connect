@@ -165,6 +165,7 @@ func runTrayWith(c *config, exe string, env *trayEnv) int {
 	defer cancel()
 
 	c.msfsRestart = tookMSFSRestart(l)
+	c.failedUpdate = env.failedUpdate(exe)
 
 	r, err := startWatched(ctx, c, env.sim, env.routes, l)
 	if err != nil {
@@ -254,6 +255,18 @@ func (env *trayEnv) recoverAt(exe string, l *log.Logger) (string, appupdate.AtSt
 		"for this run, and the log is kept out of it", env.exposed)
 
 	return "", appupdate.GoOn
+}
+
+// failedUpdate is the version whose update of the copy of exe failed, see
+// update.FailedTo, "" for none, or where others may change the exe's
+// folder, whose journal it leaves alone, see recoverAt.
+func (env *trayEnv) failedUpdate(exe string) string {
+	dir, ok := appupdate.ExeDir(exe)
+	if !ok || env.exposed != "" {
+		return ""
+	}
+
+	return update.FailedTo(dir, version)
 }
 
 // endedCleanly is endedCleanly of the copy of exe, but where others may

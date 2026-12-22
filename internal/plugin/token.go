@@ -43,7 +43,7 @@ var tokenRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
 //
 // owners, unless nil, of a copy run as administrator, keep it from
 // looking in a Community folder behind a link others may have put
-// there, see Install: that one counts as one that can't be read, at
+// there, see installAs: that one counts as one that can't be read, at
 // once, whose token copied keeps.
 func Token(
 	userDirs []string,
@@ -235,7 +235,7 @@ func ourPackage(dir string, owners *Owners) (string, error) {
 
 // isOurs reports whether the package in target is SkyDemonConnect's, by
 // its manifest, else, without one or with one that isn't JSON, by its
-// plugin list, as Install tells; or why its manifest couldn't be read.
+// plugin list, as installAs tells; or why its manifest couldn't be read.
 func isOurs(target string) (bool, error) {
 	man, err := readManifest(target)
 	if err == nil {
@@ -251,7 +251,7 @@ func isOurs(target string) (bool, error) {
 }
 
 // knownCommunity is communityFolder, "" without UserCfg.opt or a packages
-// folder it names, which Install tells of.
+// folder it names, which installAs tells of.
 func knownCommunity(dir string) (string, error) {
 	community, err := communityFolder(dir)
 	if noCommunity(err) {

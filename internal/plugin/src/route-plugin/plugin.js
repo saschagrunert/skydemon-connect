@@ -264,6 +264,20 @@
       /** @type {string | null} */
       this.setupFor = null;
       this.setupDone = "";
+      // power: the bus whose power topic is listened to, null before, and
+      // what it last told, see listenPower; cut: the avionics' power went
+      // off with a flight plan held, or while run, a load, ran, until it is
+      // told whether they emptied the plan, see emptied, null else; unlit:
+      // the question last open while their power was off, by asked, 0 for
+      // none, see closedByPower. loading counts the loads running.
+      /** @type {{ heard: EventBus | null, on: boolean | undefined }} */
+      this.power = { heard: null, on: undefined };
+      /** @type {{ run: LoadRun | null } | null} */
+      this.cut = null;
+      /** @type {number} */
+      this.unlit = 0;
+      /** @type {number} */
+      this.loading = 0;
       // reason is why SkyDemonConnect last said it has no route, "" for
       // none: see because.
       this.reason = "";
@@ -696,6 +710,7 @@
       this.setupFor = null;
       this.setupDone = "";
       this.fuelLine = "";
+      this.cut = null;
       this.reason = "";
       this.unreadable = false;
       // Failed requests of the flight before count for nothing, as the

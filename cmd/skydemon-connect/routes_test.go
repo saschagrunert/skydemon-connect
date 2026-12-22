@@ -244,7 +244,7 @@ func TestUpdatePluginAtEnd(t *testing.T) {
 			}
 
 			go func() {
-				upkeep := newUpkeep(env, links, l)
+				upkeep := newUpkeep(env, links, "", l)
 				upkeep.Later(ctx, func() { updateAtEnd(ctx, l, env, links, upkeep) })
 				close(done)
 			}()
@@ -290,7 +290,7 @@ func TestUpdatePluginAtEndMSFSStays(t *testing.T) {
 		links := routeLinks{msfsClosed: func() bool { return true }, msfsGone: new(atomic.Bool)}
 
 		go func() {
-			upkeep := newUpkeep(env, links, l)
+			upkeep := newUpkeep(env, links, "", l)
 			upkeep.Later(ctx, func() { updateAtEnd(ctx, l, env, links, upkeep) })
 			close(done)
 		}()
@@ -332,7 +332,7 @@ func TestUpdatePluginAtSessionEnd(t *testing.T) {
 			links := routeLinks{msfsClosed: func() bool { return true }}
 
 			go func() {
-				upkeep := newUpkeep(env, links, l)
+				upkeep := newUpkeep(env, links, "", l)
 				upkeep.Later(ctx, func() { updateAtEnd(ctx, l, env, links, upkeep) })
 				close(done)
 			}()
@@ -1048,7 +1048,7 @@ func TestInstallPluginRefused(t *testing.T) {
 	links.owners = refusingOwners()
 	l, out := testutil.Logger()
 
-	st, _ := newUpkeep(testEnv(installs, notRunning), links, l).Start()
+	st, _ := newUpkeep(testEnv(installs, notRunning), links, "", l).Start()
 	if st.Refused == nil || !isOld(t, script) || told(links.problems) != pluginRefusedText ||
 		told(links.problems) != "" {
 		t.Errorf("%+v; log:\n%s", st, out.String())
@@ -1078,7 +1078,7 @@ func TestInstallPluginBehindLink(t *testing.T) {
 
 	// Nor is the token read there: without a copy of it, a new one, which
 	// the refusal covers.
-	st, _ := newUpkeep(testEnv(installs, notRunning), links, l).Start()
+	st, _ := newUpkeep(testEnv(installs, notRunning), links, "", l).Start()
 	if !errors.Is(st.Refused, plugin.ErrExposedLink) ||
 		told(links.problems) != pluginBehindLinkText || told(links.problems) != "" {
 		t.Errorf("%+v; log:\n%s", st, out.String())
@@ -1894,7 +1894,7 @@ func TestPluginNotInstalledTold(t *testing.T) {
 	} {
 		installs, community := tc.installs(t)
 		links := testLinks(t, nil)
-		upkeep := newUpkeep(testEnv(installs, notRunning), links, testutil.Log(t))
+		upkeep := newUpkeep(testEnv(installs, notRunning), links, "", testutil.Log(t))
 		upkeep.Start()
 
 		if got := links.problems.lines(); !slices.Equal(got, []string{tc.problem.line()}) ||
@@ -1941,7 +1941,7 @@ func TestTokenUnreadableTold(t *testing.T) {
 
 	links := testLinks(t, nil)
 
-	newUpkeep(testEnv(installs, notRunning), links, testutil.Log(t))
+	newUpkeep(testEnv(installs, notRunning), links, "", testutil.Log(t))
 
 	if got := told(links.problems); got != tokenFailedText {
 		t.Errorf("told %q", got)
@@ -1958,7 +1958,7 @@ func TestPluginGaveUpTold(t *testing.T) {
 	t.Parallel()
 
 	links := testLinks(t, nil)
-	upkeep := newUpkeep(testEnv(nil, notRunning), links, testutil.Log(t))
+	upkeep := newUpkeep(testEnv(nil, notRunning), links, "", testutil.Log(t))
 	upkeep.OnGaveUp()
 
 	if n := links.notices.Take(); n == nil || !n.Warning || n.Text != pluginNotUpdatedText ||

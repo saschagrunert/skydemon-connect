@@ -20,11 +20,12 @@ const { Monitor } = require("./monitor.js");
 const { Pilot } = require("./pilot.js");
 const { efb } = require("./efb.js");
 const { g1000 } = require("./g1000.js");
+const { g3000, g3x } = require("./garmin.js");
 const { AIRPORTS, EDAA } = require("./places.js");
 
 // The avionics an aircraft may have, each with the route plugin, by
 // their name: see g1000.js for what one is.
-const AVIONICS = { G1000: g1000 };
+const AVIONICS = { G1000: g1000, G3000: g3000, "G3X Touch": g3x };
 
 // The repository's root, which a relative SIMTEST_PACKAGE is taken from.
 const ROOT = path.join(__dirname, "..", "..", "..");
@@ -125,6 +126,7 @@ class World {
         this.startAgain();
       },
       pick: (number) => this.pick(number),
+      importPlan: (plan, alternate) => this.importPlan(plan, alternate),
       unreadable: (on = true) => this.unreadable(on),
       // Has an openAIP key, and answers fis, the FIS where the aircraft
       // flies, see routeserver.FISPath: of the scripted stand-in alone.
@@ -445,6 +447,21 @@ class World {
   pick(number) {
     this.note("pilot", "picks route " + number + " in the tray");
     this.server.pick(number);
+    this.takeLog();
+    this.monitor.occasion();
+  }
+
+  /**
+   * The pilot imports SimBrief's plan, a route as of places.js, with its
+   * alternate's, as SimBrief.flightplan: of the real SkyDemonConnect
+   * alone, see served.js.
+   */
+  importPlan(plan, alternate) {
+    this.note(
+      "pilot",
+      "imports SimBrief's plan " + plan.name + ", alternate " + alternate.name,
+    );
+    this.server.importPlan([plan, alternate]);
     this.takeLog();
     this.monitor.occasion();
   }

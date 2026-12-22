@@ -62,11 +62,13 @@ type recorded struct {
 	SHA256    string   `json:"sha256"`
 	Alternate []string `json:"alternate,omitempty"`
 	// Name is the route's name, of its plan's airports, see RouteInfo,
-	// "" for none, as of a file earlier versions wrote; Plan is the plan
-	// written, see planKey, "" for none, as of a file earlier versions
-	// wrote.
-	Name string `json:"name,omitempty"`
-	Plan string `json:"plan,omitempty"`
+	// "" for none, as of a file earlier versions wrote; Ends are the
+	// positions of its first and last point, as Alternate's, none as of
+	// those; Plan is the plan written, see planKey, "" for none, as of a
+	// file earlier versions wrote.
+	Name string   `json:"name,omitempty"`
+	Ends []string `json:"ends,omitempty"`
+	Plan string   `json:"plan,omitempty"`
 }
 
 // readRecord is the record at path; empty without one, also for one that
@@ -143,11 +145,12 @@ func (r record) also(path string, data []byte, alternate []string) record {
 }
 
 // named is r with its newest file of the route's name, see RouteInfo,
-// and of the plan, see planKey.
-func (r record) named(name, plan string) record {
+// and ends, see recorded.Ends, and of the plan, see planKey.
+func (r record) named(name string, ends []string, plan string) record {
 	files := slices.Clone(r.Files)
 	if len(files) > 0 {
-		files[len(files)-1].Name, files[len(files)-1].Plan = name, plan
+		f := &files[len(files)-1]
+		f.Name, f.Ends, f.Plan = name, ends, plan
 	}
 
 	return record{Files: files}
@@ -344,7 +347,8 @@ func (w *Writer) keepChanges(
 		return "", err
 	}
 
-	err = write(rec.add(kept, data, entry.Alternate).named(entry.copyName(), ""), recordPath)
+	err = write(rec.add(kept, data, entry.Alternate).
+		named(entry.copyName(), entry.Ends, ""), recordPath)
 	if err != nil {
 		return filepath.Base(kept), fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
@@ -470,17 +474,26 @@ func RouteInfo(recordPath, path string, routes []flightplan.Route) (string, []in
 		return "", nil, err
 	}
 
-	return rec.nameOf(path), rec.withheld(path, routes), nil
+	return rec.nameOf(path, routes), rec.withheld(path, routes), nil
 }
 
-// nameOf is the name of the routes of the file at path, of the plan the
-// import wrote there last, e.g. "SimBrief EDDK-EDLN" for FileName, also
-// once saved in SkyDemon since: "" for a file r doesn't name, which keeps
-// its file's name.
-func (r record) nameOf(path string) string {
-	for _, e := range slices.Backward(r.Files) {
-		if fileio.SamePath(e.Path, path) {
-			return e.Name
+// nameOf is the name of routes, those of the file at path, of the plan
+// the import wrote there last, e.g. "SimBrief EDDK-EDLN" for FileName,
+// also once saved in SkyDemon since: "", so that they keep their file's
+// name, for a file r doesn't name, and once the first starts or ends
+// elsewhere, see sameEnds, e.g. with another destination or as another
+// route was saved over the file. One of an entry without ends, as earlier
+// versions wrote, is named all the same.
+func (r record) nameOf(path string, routes []flightplan.Route) string {
+	for _, file := range slices.Backward(r.Files) {
+		if !fileio.SamePath(file.Path, path) {
+			continue
+		}
+
+		if len(file.Ends) == 0 || slices.ContainsFunc(routes, func(plan flightplan.Route) bool {
+			return plan.Number == 1 && sameEnds(plan.Points, file.Ends)
+		}) {
+			return file.Name
 		}
 	}
 
@@ -488,21 +501,22 @@ func (r record) nameOf(path string) string {
 }
 
 // alternateEndsM is how far a route's start and end may be from the
-// recorded alternate's to be it: they are aerodromes, the destination
-// and the alternate, which SkyDemon places by its own reference points,
-// not SimBrief's, see position.AerodromeMatchM, also when it saves the
-// file.
+// recorded alternate's, or the plan's, to be it: they are aerodromes,
+// e.g. the destination and the alternate, which SkyDemon places by its
+// own reference points, not SimBrief's, see position.AerodromeMatchM,
+// also when it saves the file.
 const alternateEndsM = position.AerodromeMatchM
 
 // withheld are the numbers of routes, those of the file at path, that are
-// its plan's alternate, as r has it, see Save: a route after the first
+// its plan's alternate, as r has it, see Save: the first after route 1
 // that still starts and ends where the alternate's did as written, within
 // alternateEndsM, whatever else of the file changed, e.g. saved in
 // SkyDemon with its aircraft picked or the route itself changed, the
 // alternate's points moved to SkyDemon's positions of them, or one added,
 // moved or removed between its ends. None whose start or end moved
-// further, or of another file. The route server never hands it out by
-// itself.
+// further, or of another file, nor a later one with its ends, which the
+// pilot added, e.g. the way back to an alternate that is the departure.
+// The route server never hands the alternate out by itself.
 func (r record) withheld(path string, routes []flightplan.Route) []int {
 	var out []int
 
@@ -513,9 +527,12 @@ func (r record) withheld(path string, routes []flightplan.Route) []int {
 
 		for i := range routes {
 			plan := &routes[i]
-			if plan.Number > 1 && sameEnds(plan.Points, file.Alternate) &&
-				!slices.Contains(out, plan.Number) {
-				out = append(out, plan.Number)
+			if plan.Number > 1 && sameEnds(plan.Points, file.Alternate) {
+				if !slices.Contains(out, plan.Number) {
+					out = append(out, plan.Number)
+				}
+
+				break
 			}
 		}
 	}

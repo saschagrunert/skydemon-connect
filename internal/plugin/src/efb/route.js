@@ -144,16 +144,6 @@
       : cruise.kt * (1 + TAS_PER_FOOT * Math.max(levelFt, 0));
   }
 
-  // The framework's frequency types, should an older one not export them.
-  const FREQ = sdk.FacilityFrequencyType || {
-    ATIS: 1,
-    Multicom: 2,
-    Unicom: 3,
-    CTAF: 4,
-    Tower: 6,
-    FSS: 11,
-  };
-
   /**
    * An airport's frequency of a pilot log: its tower's as TWR, else the
    * one for an aerodrome without, radio, its Radio as the cockpit set-up
@@ -164,7 +154,7 @@
    * @param {{ mhz: number, name: string } | null} radio
    */
   function towerText(freqs, radio) {
-    const tower = freqs.find((f) => f.type === FREQ.Tower);
+    const tower = freqs.find((f) => f.type === FREQUENCY.Tower);
     if (tower) {
       return "TWR " + comText(tower.freqMHz);
     }
@@ -173,14 +163,14 @@
       [
         (x) =>
           !!radio &&
-          x.type === FREQ.FSS &&
+          x.type === FREQUENCY.FSS &&
           String(x.name || "") === radio.name &&
           x.freqMHz === radio.mhz,
         "RADIO",
       ],
-      [(x) => x.type === FREQ.CTAF, "CTAF"],
-      [(x) => x.type === FREQ.Unicom, "UNICOM"],
-      [(x) => x.type === FREQ.Multicom, "MULTICOM"],
+      [(x) => x.type === FREQUENCY.CTAF, "CTAF"],
+      [(x) => x.type === FREQUENCY.Unicom, "UNICOM"],
+      [(x) => x.type === FREQUENCY.Multicom, "MULTICOM"],
     ];
     for (const [is, kind] of kinds) {
       const f = freqs.find(is);
@@ -200,8 +190,8 @@
   /**
    * What a pilot log shows of a facility below its ident: a VOR's or an
    * NDB's frequency, an airport's tower or AFIS, see towerText, e.g.
-   * EDMK's Radio "RADIO 124.005", and ATIS frequencies and its
-   * elevation, "" for any other.
+   * EDMK's Radio "RADIO 124.005", and its ATIS, else AWOS, else ASOS,
+   * frequencies and its elevation, "" for any other.
    */
   function facilityInfo(fac) {
     const value = icaoValueOf(fac);
@@ -225,11 +215,23 @@
     const freqs = all.map((f) =>
       Object.assign({}, f, { freqMHz: publishedChannel(f.freqMHz, values) }),
     );
-    const atis = freqs.find((f) => f.type === FREQ.ATIS);
+    // Its recorded weather, as the cockpit set-up tunes it on COM2.
+    /** @type {[number, string][]} */
+    const kinds = [
+      [FREQUENCY.ATIS, "ATIS"],
+      [FREQUENCY.AWOS, "AWOS"],
+      [FREQUENCY.ASOS, "ASOS"],
+    ];
+    const weather = kinds
+      .map(([type, kind]) => {
+        const f = freqs.find((x) => x.type === type);
+        return f ? kind + " " + comText(f.freqMHz) : "";
+      })
+      .find(Boolean);
     const elevation = elevationFt(fac);
     return [
       towerText(freqs, fieldFss(fac)),
-      atis ? "ATIS " + comText(atis.freqMHz) : "",
+      weather,
       Number.isFinite(elevation) ? thousands(elevation) + " ft" : "",
     ]
       .filter(Boolean)

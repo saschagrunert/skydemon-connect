@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
@@ -12,7 +13,7 @@ import (
 )
 
 // What the tray says about failing UDP output; the details go to the log.
-// Each fits MaxErrLen, as does namedFail's.
+// Each fits MaxErrLen, as do namedFail's.
 const (
 	udpFailsText   = "UDP: sending to every target fails, see the log"
 	namedFailsText = "UDP: sending to the targets you named fails, see the log"
@@ -20,11 +21,22 @@ const (
 )
 
 // namedFail is what the tray says while sending fails to named, the
-// targets the user named other than loopback: it lists them, without the
-// default port, where they fit MaxErrLen.
-func namedFail(named []netip.AddrPort) string {
-	msg := "UDP: sending to " + targets.List(named).Format(foreflight.Port) +
-		" fails, see the log"
+// targets the user named other than loopback, and missing, the host names
+// not found: it lists them, without the default port, where they fit
+// MaxErrLen.
+func namedFail(named []netip.AddrPort, missing []string) string {
+	lost := strings.Join(missing, ", ")
+	msg := "UDP: " + lost + " not found, see the log"
+
+	if len(named) > 0 {
+		to := targets.List(named).Format(foreflight.Port)
+		if lost != "" {
+			to += ", " + lost
+		}
+
+		msg = "UDP: sending to " + to + " fails, see the log"
+	}
+
 	if len(msg) > MaxErrLen {
 		return namedFailsText
 	}
@@ -133,7 +145,7 @@ const (
 	// failUDP: sending to every UDP target fails.
 	failUDP
 	// failNamed: sending to every target the user named other than
-	// loopback fails, see udpFailureLocked.
+	// loopback fails, or none of them is found, see udpFailureLocked.
 	failNamed
 )
 
@@ -164,7 +176,7 @@ func (f *Feed) outputTextLocked(w outputFailure) string {
 	case failUDP:
 		return udpFailsText
 	case failNamed:
-		return namedFail(slices.DeleteFunc(slices.Clone(f.named), isLoopback))
+		return namedFail(slices.DeleteFunc(slices.Clone(f.named), isLoopback), f.missing)
 	case outputsWork:
 	}
 
@@ -173,13 +185,14 @@ func (f *Feed) outputTextLocked(w outputFailure) string {
 
 // udpFailureLocked is how UDP fails, if it does: while sending to every
 // target the user named other than loopback fails, e.g. a tablet, which
-// a firewall or VPN may block, or to every target. Loopback, 127.0.0.1, takes a
+// a firewall or VPN may block, or to every target. One whose host name
+// isn't found, see SetTargets, fails too. Loopback, 127.0.0.1, takes a
 // send also with nothing listening, so it tells nothing of the tablet.
 // auto's broadcasts don't count alone: SkyDemon on this PC still gets the
 // positions while the network is blocked, and the menu marks them, see
 // FailingTargets.
 func (f *Feed) udpFailureLocked() outputFailure {
-	all, others, works := true, false, false
+	all, others, works := true, len(f.missing) > 0, false
 
 	for i, t := range f.targets {
 		failing := f.errs.Failing(f.keys[i])

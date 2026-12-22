@@ -42,7 +42,8 @@
     constructor(read) {
       this.read = read;
       // blocks tells the block times, and starts the route followed anew
-      // with them, for the next flight: see restartRoute. heldRestarts
+      // with them, for the next flight: see restartRoute, but one just
+      // flown only at its start or the takeoff, see kept. heldRestarts
       // counts the next flights that took off after a long stand on
       // blocks with the engines running, see Blocks.nextOffBlocks, of
       // which the Sender decides anew which route counts: see
@@ -52,6 +53,10 @@
       // an hour, and flow that smoothed.
       this.flowNow = 0;
       this.blocks = new Blocks(read, (held) => {
+        if (!held && this.routeId !== null && this.landedOn === this.routeId) {
+          this.kept = true;
+          return;
+        }
         this.restartRoute();
         this.heldStart = held;
         if (held) {
@@ -85,6 +90,10 @@
      */
     restartRoute() {
       this.routeId = null;
+      // points are the points of the route followed, by which another is
+      // told to go on as it did: see newRoute.
+      /** @type {{ lat: number, lon: number }[]} */
+      this.points = [];
       // legIndex is the leg flown, by the point it goes to; holding, that
       // it is the first one until the takeoff: see follow.
       this.legIndex = null;
@@ -117,8 +126,12 @@
       this.reached = false;
       /** @type {{ lat: number, lon: number } | null} */
       this.alongFrom = null;
-      // untracked: the leg was picked up in the air without a track.
+      // untracked: the leg was picked up in the air without a track, when
+      // timed points had their time already, of the route before; from is
+      // the first leg it may be, after those points: see newRoute.
       this.untracked = false;
+      this.timed = 0;
+      this.from = 1;
       // heldStart: the next flight, which took off after a long stand on
       // blocks with the engines running, see Blocks.nextOffBlocks, starts
       // its route at its first leg.
@@ -129,6 +142,9 @@
       // landedOn is the route followed as the aircraft last landed, whose
       // destination's ATA that landing is: see tick.
       this.landedOn = null;
+      // kept: the route followed is the one just flown, whose log stays as
+      // it was flown though the block times started anew: see endKept.
+      this.kept = false;
       // gps is what the sim's GPS has as its last and next waypoints,
       // { prev, next }, their idents, "" without, as of the last tick;
       // gpsSeen the next one the leg flown was last looked at by, null
@@ -154,7 +170,8 @@
      * magnetic gives it, null without a route or too slow, routeId the
      * route followed, null without, at how far each point from the leg
      * flown on is, and the times and fuel there, see ahead, and passed
-     * see restart. Times are in seconds. names are the route's
+     * see restart; no way on, at, along a route just flown, see kept.
+     * Times are in seconds. names are the route's
      * points' names as the page and the avionics have them, e.g. VRP01
      * for a user waypoint, see legsOf, null without: the GPS's waypoints
      * are named so, see namedAs.
@@ -178,6 +195,14 @@
       if (this.blocks.look(zulu, gs, agl, onGround, running)) {
         this.landedOn = this.routeId;
       }
+      // Follow and predict from the same fix. Without one keep the leg
+      // and the times passed, but show no estimates from 0°/0°.
+      const ac = {
+        lat: read("PLANE LATITUDE", "degrees"),
+        lon: read("PLANE LONGITUDE", "degrees"),
+      };
+      const located = onGlobe(ac);
+      this.endKept(route, located ? ac : null);
       // The points' times move with the block times.
       const set = this.blocks.clockSet;
       if (set) {
@@ -194,17 +219,11 @@
       // Also before the engines run, e.g. in a glider, whose takeoff is
       // the start's ATD as any: see follow.
       const following = !!route && route.points.length >= 2;
-      // Follow and predict from the same fix. Without one keep the leg
-      // and the times passed, but show no estimates from 0°/0°.
-      const ac = {
-        lat: read("PLANE LATITUDE", "degrees"),
-        lon: read("PLANE LONGITUDE", "degrees"),
-      };
-      const located = onGlobe(ac);
       if (following && located) {
         this.follow(route, zulu, onGround, ac);
       }
-      if (!running && t.takeoff === null && t.landing === null) {
+      const kept = this.kept && following && this.routeId === route.id;
+      if (!running && t.takeoff === null && t.landing === null && !kept) {
         return { live: null, times: t };
       }
 
@@ -237,14 +256,14 @@
           read("AIRSPEED TRUE", "knots"),
           from,
         );
-        if (located) {
+        if (located && !kept) {
           live.at = this.ahead(route, zulu, gs, fob, ac);
         }
         // The destination's ATA is the landing on the last leg, which
         // the leg flown never moves past: on this route, not one of the
         // route before, e.g. at the start of a direct route after it.
         const last = route.points.length - 1;
-        if (this.legIndex === last && this.landedOn === route.id) {
+        if (this.legIndex === last && this.landedOn === route.id && !kept) {
           this.passed[last] = t.landing;
         }
         live.passed = this.passed.slice();
@@ -267,7 +286,8 @@
      * the leg to the GPS's next waypoint as that changes to a later point
      * of the route ahead, see gpsPoints; or, landed near the destination
      * once it left it, e.g. after a STAR and an approach off the route, to
-     * the last leg. It never goes back.
+     * the last leg. It never goes back, nor does a route saved again in
+     * the air, see newRoute.
      * A point is timed when the aircraft came nearest to it, if within
      * NEAR_NM, else not, as not flown: one left out by a direct-to, or the
      * start but for a takeoff near it. Where the sim has no position,
@@ -277,26 +297,12 @@
     follow(route, zulu, onGround, ac) {
       const pts = route.points;
       if (this.routeId !== route.id) {
-        this.routeId = route.id;
-        this.legIndex = null;
-        this.closest = [];
-        this.joining = null;
-        this.aiming = null;
-        this.leftEnd = false;
-        this.reached = false;
-        this.alongFrom = null;
-        this.untracked = false;
-        this.gpsSeen = null;
-        this.holding = onGround || this.heldStart || !this.blocks.flown;
-        this.passed = route.points.map(() => null);
-        if (this.holding) {
-          this.note =
-            "on the first leg, to " +
-            pointName(route, this.names, 1) +
-            ", until the takeoff";
-        }
+        this.newRoute(route, onGround);
       }
       this.heldStart = false;
+      if (this.kept) {
+        return;
+      }
 
       const track = this.trackOf(ac);
       if (this.holding) {
@@ -328,9 +334,14 @@
         this.legIndex === null ||
         (this.untracked &&
           Number.isFinite(track) &&
-          !this.passed.some((t) => t !== null))
+          this.passed.filter((t) => t !== null).length === this.timed)
       ) {
         this.pick(route, ac, track);
+        // Those from it on are ahead, also a destination the route before
+        // was past.
+        const leg = this.legIndex;
+        this.passed = this.passed.map((t, k) => (k < leg ? t : null));
+        this.timed = this.passed.filter((t) => t !== null).length;
       }
       const i = this.legIndex;
       for (let k = i; k < pts.length; k++) {
@@ -412,18 +423,96 @@
     }
 
     /**
+     * Starts to follow route, new to it, see follow. In the air, where all
+     * its points are the route's before, e.g. saved again with another
+     * altitude, it goes on as that did; else the points both start with
+     * that the aircraft passed stay passed, with their times.
+     * @param {ServerRoute} route
+     */
+    newRoute(route, onGround) {
+      const pts = route.points;
+      const holding = onGround || this.heldStart || !this.blocks.flown;
+      const before = holding || this.holding ? [] : this.points;
+      // same is how many points both start with.
+      let same = 0;
+      while (
+        same < Math.min(before.length, pts.length) &&
+        before[same].lat === pts[same].lat &&
+        before[same].lon === pts[same].lon
+      ) {
+        same++;
+      }
+      this.routeId = route.id;
+      if (same === pts.length && same === before.length) {
+        return;
+      }
+      const passed = this.passed;
+      this.from = Math.max(
+        1,
+        Math.min(this.legIndex || 1, same, pts.length - 1),
+      );
+      this.points = pts;
+      this.legIndex = null;
+      this.closest = [];
+      this.joining = null;
+      this.aiming = null;
+      this.leftEnd = false;
+      this.reached = false;
+      this.alongFrom = null;
+      this.untracked = false;
+      this.kept = false;
+      this.gpsSeen = null;
+      this.holding = holding;
+      this.passed = pts.map((_, k) => (k < same ? passed[k] : null));
+      if (holding) {
+        this.note =
+          "on the first leg, to " +
+          pointName(route, this.names, 1) +
+          ", until the takeoff";
+      }
+    }
+
+    /**
+     * Ends the log of the route just flown, kept as the engines started
+     * again, see kept, route being the one to follow, null without, and ac
+     * where the aircraft is, null where not known: once it stands at the
+     * route's start, to fly it again, or flies, the route then followed
+     * from its first leg on.
+     * @param {ServerRoute | null} route
+     * @param {{ lat: number, lon: number } | null} ac
+     */
+    endKept(route, ac) {
+      if (!this.kept) {
+        return;
+      }
+      const again = !!route && route.id === this.routeId;
+      const start = again ? route.points[0] : null;
+      const flies = this.blocks.flown;
+      if (
+        flies ||
+        (ac &&
+          start &&
+          distanceM(ac.lat, ac.lon, start.lat, start.lon) <= NEAR_START_M)
+      ) {
+        this.restartRoute();
+        this.heldStart = flies && again;
+      }
+    }
+
+    /**
      * Picks the leg flown in the air at ac, with the aircraft's true
      * track: the leg to the GPS's next waypoint where it is a point of
      * the route ahead of the aircraft, see gpsPoints, the one nearest
      * along the route to the nearest leg where it is named twice, else
-     * the nearest, see nearestLeg.
+     * the nearest, see nearestLeg; none before leg from.
      * @param {ServerRoute} route
      */
     pick(route, ac, track) {
       const pts = route.points;
-      const i = nearestLeg(route, ac, track);
-      const byGps = gpsPoints(route, this.names, this.gps, 1, ac).filter((k) =>
-        this.gpsTakes(route, k, i, ac, track),
+      const from = this.from;
+      const i = Math.max(from, nearestLeg(route, ac, track));
+      const byGps = gpsPoints(route, this.names, this.gps, from, ac).filter(
+        (k) => this.gpsTakes(route, k, i, ac, track),
       );
       if (byGps.length > 0) {
         const k = byGps.reduce((a, b) =>
@@ -444,7 +533,8 @@
       const where =
         off > OFF_ROUTE_NM
           ? off.toFixed(1) +
-            " NM off the route, so the first leg" +
+            " NM off the route, so the " +
+            (from > 1 ? "leg after the last point passed" : "first leg") +
             " until the aircraft reaches the route"
           : toLeg(ac, pts[i - 1], pts[i]).nm.toFixed(1) + " NM off it";
       const onTrack = Number.isFinite(track)

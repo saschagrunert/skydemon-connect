@@ -79,4 +79,4 @@ function route(from, to, more) {
   );
 }
 
-module.exports = { EDAA, EDBB, EDCC, AIRPORTS, route };
+module.exports = { EDAA, EDBB, EDCC, AIRPORTS, airport, route };

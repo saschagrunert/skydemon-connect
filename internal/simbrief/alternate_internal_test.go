@@ -471,7 +471,8 @@ func parsed(t *testing.T, data []byte) []flightplan.Route {
 // weight and balance, the plan's route changed, the alternate's points
 // between moved to SkyDemon's positions of them, one added or removed.
 // Not of an alternate whose start or end moved further, of another file,
-// of a plan without an alternate, or without a record.
+// of a plan without an alternate, or without a record, nor a route after
+// it with its ends, the pilot's own.
 func TestRouteInfoWithheld(t *testing.T) {
 	t.Parallel()
 
@@ -585,6 +586,15 @@ func TestRouteInfoWithheld(t *testing.T) {
 		t.Errorf("first: %v", got)
 	}
 
+	// The way back to an alternate, which the pilot added after it, with
+	// a point and at a level of its own.
+	back := append(parsed(t, []byte(data)), parsed(t, []byte(added))[1])
+	back[2].Number, back[2].LevelFt = 3, 4500
+
+	if got := heldIn(t, recordPath, path, back); !slices.Equal(got, []int{2}) {
+		t.Errorf("a route of the alternate's ends added: %v", got)
+	}
+
 	// Without an alternate, the file written has none.
 	p.Alternate = nil
 
@@ -686,8 +696,8 @@ func TestSaveRecordFails(t *testing.T) {
 		recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 		calls := 0
 
-		err := save(dir, data, alternatePositions(p.Alternate), "SimBrief KAAA-KBBB", "",
-			recordPath, testutil.Log(t), func(r record, path string) error {
+		err := save(dir, data, alternatePositions(p.Alternate), "SimBrief KAAA-KBBB",
+			endsOf(p), "", recordPath, testutil.Log(t), func(r record, path string) error {
 				calls++
 				if tc.fail(calls) {
 					return errDiskFull

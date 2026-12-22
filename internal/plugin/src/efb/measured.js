@@ -210,7 +210,9 @@
       const flying = !onGround && running && blocks.flown;
       if (flying && d && tracker.routeId === d.route.id) {
         this.details = d;
-        if (t.takeoff !== null && tracker.passed[0] === t.takeoff) {
+        // Not another that keeps its takeoff, see Tracker.newRoute.
+        const other = !!this.taken && this.taken.route.id !== d.route.id;
+        if (!other && t.takeoff !== null && tracker.passed[0] === t.takeoff) {
           this.taken = d;
         }
       }

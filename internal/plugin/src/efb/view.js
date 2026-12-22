@@ -1463,11 +1463,10 @@
       const d = this.routeShown();
       if (times.landing !== this.landing) {
         this.landing = times.landing;
-        // Another route may have come in the air, see Measured.
+        // Another route may have come in the air, see Measured: the
+        // nearer destination, of one place the newer route's.
         this.landedAt =
-          times.landing === null
-            ? null
-            : this.landed(d) || this.landed(s.measured.taken);
+          times.landing === null ? null : this.landed([s.measured.taken, d]);
       }
       this.part("landedCard", landedHtml(times, this.landedAt, s.flown.get()));
       this.showNext();
@@ -1475,25 +1474,28 @@
     }
 
     /**
-     * The destination of d's route, where the aircraft is near it, as it
-     * landed, null elsewhere, and without d.
-     * @param {RouteDetails | null} d
+     * The destination of the routes of all, null for none, the aircraft
+     * landed nearest to, the later's of two as near, where it landed near
+     * it, as its ATA has it, see Tracker.follow, null elsewhere.
+     * @param {(RouteDetails | null)[]} all
      * @returns {LandedAt | null}
      */
-    landed(d) {
-      if (!d) {
-        return null;
+    landed(all) {
+      const at = positionKnown() ? planePosition() : null;
+      /** @type {LandedAt | null} */
+      let near = null;
+      let within = NEAR_START_M;
+      for (const d of at ? all : []) {
+        const end = d && d.route.points[d.route.points.length - 1];
+        const leg = d && d.legs.legs[d.legs.legs.length - 1];
+        const m =
+          at && end ? distanceM(at.lat, at.lon, end.lat, end.lon) : Infinity;
+        if (leg && m <= within) {
+          near = { name: leg.to, full: leg.toName };
+          within = m;
+        }
       }
-      const points = d.route.points;
-      const end = points[points.length - 1];
-      const leg = d.legs.legs[d.legs.legs.length - 1];
-      const at = planePosition();
-      return end &&
-        leg &&
-        positionKnown() &&
-        distanceM(at.lat, at.lon, end.lat, end.lon) <= NEAR_NM * METERS_PER_NM
-        ? { name: leg.to, full: leg.toName }
-        : null;
+      return near;
     }
 
     /** Shows the page again, as it is now: see hidden. */

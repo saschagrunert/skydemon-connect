@@ -217,49 +217,76 @@ func local() netip.AddrPort { return netip.MustParseAddrPort("127.0.0.1:49002") 
 // no target gets the position, or no target the user named but loopback,
 // which takes a send always. auto's targets, those not named, don't count
 // alone, nor are they named in the error, which stays the same while they
-// fail or work again.
+// fail or work again. A host name the user named that isn't found counts
+// as one that fails.
 func TestUDPFailures(t *testing.T) {
 	t.Parallel()
 
 	l := func(a ...netip.AddrPort) []netip.AddrPort { return a }
 	tablet := l(local(), target(1))
+	ipad := []string{"ipad.local"}
 
 	for _, tc := range []struct {
 		name                 string
 		targets, named, fail []netip.AddrPort
+		missing              []string
 		want                 Kind
 		err                  string
 	}{
-		{"all work", l(target(1), target(2)), nil, nil, Sending, ""},
-		{"one of two fails", l(target(1), target(2)), nil, l(target(2)), Sending, ""},
-		{"all fail", l(target(1), target(2)), nil, l(target(1), target(2)), Failed, udpFailsText},
+		{"all work", l(target(1), target(2)), nil, nil, nil, Sending, ""},
+		{"one of two fails", l(target(1), target(2)), nil, l(target(2)), nil, Sending, ""},
+		{
+			"all fail", l(target(1), target(2)), nil, l(target(1), target(2)), nil,
+			Failed, udpFailsText,
+		},
 		{
 			"named fail, and an auto broadcast",
 			l(local(), target(1), target(2), target(3)), l(local(), target(1), target(2)),
-			l(target(1), target(2), target(3)),
+			l(target(1), target(2), target(3)), nil,
 			Failed, "UDP: sending to 192.0.2.1, 192.0.2.2 fails, see the log",
 		},
 		{
 			"named fail, and this PC",
-			tablet, tablet, tablet,
+			tablet, tablet, tablet, nil,
 			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
 		},
-		{"auto: this PC works, its network fails", tablet, nil, l(target(1)), Sending, ""},
+		{"auto: this PC works, its network fails", tablet, nil, l(target(1)), nil, Sending, ""},
 		{
 			"this PC works, the tablet fails",
-			tablet, tablet, l(target(1)),
+			tablet, tablet, l(target(1)), nil,
 			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
 		},
-		{"this PC fails, the tablet works", tablet, tablet, l(local()), Sending, ""},
-		{"one of two named fails", l(target(1), target(2)), l(target(1), target(2)), l(target(2)), Sending, ""},
+		{"this PC fails, the tablet works", tablet, tablet, l(local()), nil, Sending, ""},
+		{
+			"one of two named fails",
+			l(target(1), target(2)), l(target(1), target(2)), l(target(2)), nil,
+			Sending, "",
+		},
 		{
 			"the tablet fails, auto's network works",
-			l(local(), target(1), target(2)), l(target(1)), l(target(1)),
+			l(local(), target(1), target(2)), l(target(1)), l(target(1)), nil,
 			Failed, "UDP: sending to 192.0.2.1 fails, see the log",
 		},
-		{"only this PC", l(local()), l(local()), nil, Sending, ""},
-		{"only this PC, failing", l(local()), l(local()), l(local()), Failed, udpFailsText},
-		{"no target", nil, nil, nil, Failed, noTargetsText},
+		{"only this PC", l(local()), l(local()), nil, nil, Sending, ""},
+		{"only this PC, failing", l(local()), l(local()), l(local()), nil, Failed, udpFailsText},
+		{
+			"this PC works, the tablet's name not found",
+			l(local()), l(local()), nil, ipad,
+			Failed, "UDP: ipad.local not found, see the log",
+		},
+		{
+			"auto works, the tablet's name not found",
+			tablet, nil, nil, ipad,
+			Failed, "UDP: ipad.local not found, see the log",
+		},
+		{"one tablet works, the other's name not found", tablet, tablet, nil, ipad, Sending, ""},
+		{
+			"one tablet fails, the other's name not found",
+			tablet, tablet, l(target(1)), ipad,
+			Failed, "UDP: sending to 192.0.2.1, ipad.local fails, see the log",
+		},
+		{"no target", nil, nil, nil, nil, Failed, noTargetsText},
+		{"no target, its name not found", nil, nil, nil, ipad, Failed, noTargetsText},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -269,7 +296,7 @@ func TestUDPFailures(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				f, _ := newFeed(Outputs{UDP: u, Name: "T"})
-				f.SetTargets(tc.targets, tc.named)
+				f.SetTargets(tc.targets, tc.named, tc.missing...)
 				f.SetLive(true)
 				f.Update(flying())
 				sendSettled(f, flying())
@@ -281,9 +308,51 @@ func TestUDPFailures(t *testing.T) {
 				if got := f.FailingTargets(); !slices.Equal(got, tc.fail) {
 					t.Errorf("failing %v, want %v", got, tc.fail)
 				}
+
+				if got := f.MissingTargets(); !slices.Equal(got, tc.missing) {
+					t.Errorf("missing %v, want %v", got, tc.missing)
+				}
 			})
 		})
 	}
+}
+
+// A tablet that sending fails to, whose name then isn't found any more,
+// stays an error: its address dropped doesn't turn the icon green.
+func TestUDPFailsUntilNameFound(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		u := &fakeUDP{}
+		u.setFail(target(1))
+
+		this, tablet := []netip.AddrPort{local()}, []netip.AddrPort{local(), target(1)}
+
+		f, _ := newFeed(Outputs{UDP: u, Name: "T"})
+		f.SetTargets(tablet, tablet)
+		f.SetLive(true)
+		f.Update(flying())
+		sendSettled(f, flying())
+
+		for _, step := range []struct {
+			set  func()
+			want string
+		}{
+			{func() {}, "UDP: sending to 192.0.2.1 fails, see the log"},
+			{
+				func() { f.SetTargets(this, this, "ipad.local") },
+				"UDP: ipad.local not found, see the log",
+			},
+			{func() { u.setFail(); f.SetTargets(tablet, tablet) }, ""},
+		} {
+			step.set()
+			sendSettled(f, flying())
+
+			if st := f.Status(); st.Err != step.want || (st.Kind == Failed) != (step.want != "") {
+				t.Errorf("status %v %q, want %q", st.Kind, st.Err, step.want)
+			}
+		}
+	})
 }
 
 // Each outage is logged: one with no target left, and one of a target that
@@ -505,13 +574,19 @@ func TestFailuresFitTheTooltip(t *testing.T) {
 		many[i] = netip.MustParseAddrPort(fmt.Sprintf("[2001:db8::%d]:4000", i))
 	}
 
-	if got := namedFail(many); got != namedFailsText {
+	if got := namedFail(many, nil); got != namedFailsText {
 		t.Errorf("%d targets: %q, want %q", len(many), got, namedFailsText)
+	}
+
+	long := []string{strings.Repeat("ipad.", 20) + "local"}
+	if got := namedFail(nil, long); got != namedFailsText {
+		t.Errorf("a long name: %q, want %q", got, namedFailsText)
 	}
 
 	for _, msg := range []string{
 		udpFailsText, namedFailsText, noTargetsText,
-		namedFail([]netip.AddrPort{target(1)}), namedFail(many),
+		namedFail([]netip.AddrPort{target(1)}, nil), namedFail(many, nil),
+		namedFail(nil, []string{"ipad.local"}),
 	} {
 		if len(msg) > MaxErrLen {
 			t.Errorf("%q: %d characters, room for %d", msg, len(msg), MaxErrLen)

@@ -1475,13 +1475,15 @@
     /**
      * Whether the route plugin left the newest route out at its start, see
      * LEFT_STATES, e.g. as the pilot answered KEEP there: its set-up loads
-     * nothing of it.
+     * nothing of it. Not one the avionics emptied with their power, which
+     * it loads again there, see refill in the plugin.
      */
     keptOut() {
       return (
         !!this.avionics &&
         !!this.route &&
         LEFT_STATES.includes(this.pluginRoute.state) &&
+        this.pluginRoute.state !== "emptied" &&
         positionKnown() &&
         nearStart(this.route)
       );

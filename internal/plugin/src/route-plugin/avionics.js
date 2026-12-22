@@ -3,8 +3,8 @@
    * open opens in the view stack shown, as a view entry whose ref takes a
    * request, see GtcMessageDialog and UiMessageDialog: a function of the
    * question's text and of what it asks about, for, e.g. a route as
-   * saved, which returns whether LOAD was chosen, false for KEEP and for
-   * a question closed or replaced. stack names the view stack
+   * saved, which returns whether LOAD was chosen, false for KEEP, and
+   * null for a question closed or replaced. stack names the view stack
    * shown, e.g. the GTC's of its control mode: a question while one of
    * ours is still open there asks in its dialog, as the avionics throw on
    * a popup opened twice in a stack, and a request ends the one before,
@@ -95,7 +95,9 @@
       return Promise.resolve(answer).then(
         (result) => {
           done();
-          return !!result && !result.wasCancelled && result.payload === true;
+          return result && result.wasCancelled
+            ? null
+            : !!result && result.payload === true;
         },
         (e) => {
           done();
@@ -246,6 +248,11 @@
    *   navigator; none, whether it starts at none; power, the topic of
    *   their power, each power-on of which sets it back to none, "" for
    *   none;
+   * - power, what their power does to the flight plan and our question,
+   *   see plugin-power.js: topic, that of their power, "" where they keep
+   *   both, and starting(), whether they show their startup page, which
+   *   closes our question as it comes, with their power off, and as the
+   *   pilot leaves it;
    * - hooks, what the plugin uses of the avionics that an update of
    *   theirs may change without a word, as the typings are those of the
    *   SDK pinned, not of the sim, and one is private, whether each is found
@@ -310,8 +317,10 @@
           what: "the usable fuel on board",
           here: left,
           none: true,
-          power: "avionics_global_power",
+          power: AVIONICS_POWER,
         },
+        // The GTC closes our question as its power comes back.
+        power: { topic: AVIONICS_POWER, starting: () => false },
         hooks: g3000Hooks(gtc),
       };
     }
@@ -370,12 +379,22 @@
           none: true,
           power: "",
         },
+        power: {
+          topic: AVIONICS_POWER,
+          starting: () =>
+            gettable(ui.isInStartupPhase) && ui.isInStartupPhase.get(),
+        },
         hooks: [
           dialogOpenHook("openMfdPopup", typeof ui.openMfdPopup === "function"),
           dialogCloseHook(
             "closeMfdPopup",
             typeof ui.closeMfdPopup === "function",
           ),
+          {
+            name: "startup page (isInStartupPhase)",
+            found: gettable(ui.isInStartupPhase),
+            without: "a question the startup page closes counts as KEEP",
+          },
         ],
       };
     }
@@ -421,6 +440,7 @@
         none: false,
         power: "",
       },
+      power: { topic: "", starting: () => false },
       hooks: [
         {
           name: "view shown (activeViewKey, activeView)",

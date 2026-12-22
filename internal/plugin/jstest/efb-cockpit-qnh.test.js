@@ -13,6 +13,7 @@ const {
   withoutAirport,
   cockpitSender,
   FAR_OLD_ROUTE,
+  readAgain,
 } = require("./efb-cockpit-helpers.js");
 
 test("cockpit set-up: QNH, set whatever the altimeter held, not taken, or without the sim's pressure", async () => {
@@ -786,7 +787,10 @@ test("cockpit set-up: the QNH on the other altimeters too, where KOHLSMAN_SET se
 test("cockpit set-up: the QNH kept, put back and set again, said in the unit it is told in", async () => {
   // At a field of inHg, after the set-up without a route: the pilot's
   // own since stays, as the route's set-up says.
-  const box = qnhBox("KAAA", {}, FAR_OLD_ROUTE);
+  const box = Object.assign(qnhBox("KAAA", {}, FAR_OLD_ROUTE), {
+    timers: [15000, 1000, 2000, 500],
+    caught: {},
+  });
   const t = cockpitSender(box, { "SEA LEVEL PRESSURE": 1015.95 });
   await poll(t.s);
   assert.ok(
@@ -796,6 +800,7 @@ test("cockpit set-up: the QNH kept, put back and set again, said in the unit it 
         "Altimeter set to QNH 30.00 inHg: the sim's sea-level pressure",
       ),
   );
+  await readAgain(box);
   t.values["KOHLSMAN SETTING MB:1"] = 30.01 * 33.8639;
   box.route = NAV_ROUTE;
   await poll(t.s);

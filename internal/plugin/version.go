@@ -49,9 +49,9 @@ func readStamp(dir string) stamp {
 }
 
 // newerThan compares the package installed, of the stamp have and the
-// manifest's manVersion, with this SkyDemonConnect's of version: above 0
-// if the installed one is to stay as newer, below 0 if older, 0 if the
-// same version.
+// manifest's manVersion, with that of own: above 0 if the installed one is
+// to stay as newer, below 0 if older, 0 if the same version. That of
+// own.failed is older, see Upkeep.Failed.
 //
 // The versions tell, see compareVersions, those of the stamps, else the
 // manifest's numbers alone. A development build, 0.0.0, goes by the files
@@ -59,16 +59,17 @@ func readStamp(dir string) stamp {
 // e.g. a damaged package's, or a development build's after a tag, which
 // keeps its version when amended or rebuilt with changes: two copies of
 // such builds sharing the packages folder replace each other's.
-func newerThan(have stamp, manVersion, version string) int {
-	if packageVersion(version) == devVersion {
+func newerThan(have stamp, manVersion string, own thisCopy) int {
+	switch {
+	case packageVersion(own.version) == devVersion:
 		return 0
+	case have.Version == "":
+		return compareVersions(manVersion, packageVersion(own.version))
+	case have.Version == own.failed:
+		return -1
 	}
 
-	if have.Version == "" {
-		return compareVersions(manVersion, packageVersion(version))
-	}
-
-	return compareVersions(have.Version, version)
+	return compareVersions(have.Version, own.version)
 }
 
 // describeRE splits a build after a tag, as git describe names it without

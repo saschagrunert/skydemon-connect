@@ -44,11 +44,15 @@ type Upkeep struct {
 	// Version is the app's, Token the one the plugin is installed with,
 	// see Token.
 	Version, Token string
+	// Failed is the version whose update of this copy failed, so that this
+	// one was put back, "" for none: the package it installed meanwhile is
+	// replaced as an older one is, though newer.
+	Failed string
 	// Copied is the file that keeps a copy of the token, see Token, ""
 	// for none: Install writes Token there once the package with it is
 	// current in each installation, see Summary.Current.
 	Copied string
-	// Owners are as for Install, nil for a copy not run as administrator.
+	// Owners are as for installAs, nil for a copy not run as administrator.
 	Owners *Owners
 	// Running reports whether MSFS runs.
 	Running func() bool
@@ -86,7 +90,9 @@ type Upkeep struct {
 // Install installs or, with update, updates the plugin in each of u.Dirs,
 // i.e. for each MSFS 2024 installation, and logs what it did there.
 func (u *Upkeep) Install(update bool) Summary {
-	results := Install(u.Dirs, u.Version, u.Token, update, u.Owners)
+	own := thisCopy{version: u.Version, token: u.Token, failed: u.Failed}
+
+	results := installAs(own, u.Dirs, update, u.Owners)
 	for _, r := range results {
 		logResult(r, u.Log)
 	}

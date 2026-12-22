@@ -919,7 +919,8 @@
    * COM1 to the first frequency the pilot calls there, its standby to
    * the next, see departureCalls: of the sim's airport data, of the
    * airport at the route's first point, an aerodrome, else none, skipped
-   * saying why, see SetupFor.noDeparture. Without an ATIS, or without
+   * saying why, see SetupFor.noDeparture. Without an ATIS, or an AWOS or
+   * ASOS in its place, or without
    * that airport, COM2's active goes to guard instead, its standby
    * stays as it is, also where it reads guard already. COM1's standby
    * without a next stays as it is. A radio the aircraft lacks is left
@@ -962,7 +963,7 @@
     if (!has(2)) {
       skipped.push("COM2 not set: no COM2");
     } else if (!atis) {
-      // Without an ATIS to listen to, guard on the active, which the
+      // Without one to listen to, guard on the active, which the
       // pilot hears, not of the airport's data: the standby stays.
       com(
         "com2",
@@ -984,7 +985,7 @@
         a.mhz,
         "COM2",
         "COM2 " + a.what,
-        "ATIS",
+        a.part,
       );
       // Without a second ATIS, guard: not of the airport's data.
       const s = atis.standby;
@@ -1019,7 +1020,7 @@
       skipped.push("COM1 not set: no COM1");
     } else if (!calls) {
       skipped.push(
-        "COM1 not set: no Delivery, Ground, Tower, CTAF or Unicom in the sim's airport data",
+        "COM1 not set: no Delivery, Ground, Tower, CTAF, Unicom or Multicom in the sim's airport data",
       );
     } else {
       const a = calls.active;
@@ -1100,13 +1101,14 @@
     const code = ident(airport);
     const fis = await askFis(code, airport, "&icao=" + queryValue(code));
     return (
-      fis && {
+      (fis && {
         mhz: fis.mhz,
         what: "FIS",
         part: "",
         name: fis.name,
         from: OPENAIP,
-      }
+      }) ||
+      null
     );
   }
 
@@ -1115,11 +1117,12 @@
    * asked with more, the query's rest: { mhz, name, edgeNm, limitFt },
    * name the FIS's, else its sector's, edgeNm how far, and limitFt how
    * far up or down, its answer says another may begin, 0 without; null
-   * as openaipFis, logged as that of of.
+   * where it answers that there is none, undefined without an answer of
+   * its, see openaipFis: logged as that of of.
    * @param {string} of
    * @param {{ lat: number, lon: number }} p
    * @param {string} more
-   * @returns {Promise<{ mhz: number, name: string, edgeNm: number, limitFt: number } | null>}
+   * @returns {Promise<{ mhz: number, name: string, edgeNm: number, limitFt: number } | null | undefined>}
    */
   async function askFis(of, p, more) {
     const what = "[SkyDemonConnect] FIS of " + of + " of openAIP: ";
@@ -1141,7 +1144,7 @@
             asked.resp.status +
             (asked.proven ? "" : " without SkyDemonConnect's proof"),
         );
-        return null;
+        return undefined;
       }
       const v = JSON.parse(asked.body) || {};
       const mhz = Number(v.mhz);
@@ -1159,7 +1162,7 @@
       };
     } catch (e) {
       console.log(what + "none, " + errorText(e));
-      return null;
+      return undefined;
     }
   }
 
@@ -1396,6 +1399,58 @@
     return best;
   }
 
+  // The kinds of a field's own station but its Radio, see fieldStation:
+  // each its type, as the lines say it and as the summary does.
+  /** @type {[number, string, string][]} */
+  const FIELD_KINDS = [
+    [FREQUENCY.CTAF, "CTAF", "CTAF"],
+    [FREQUENCY.Unicom, "Unicom", "UNICOM"],
+    [FREQUENCY.Multicom, "Multicom", "MULTICOM"],
+  ];
+
+  /**
+   * The own station of airport, a field without a Tower, for COM1, see
+   * departureCalls and arrivalCall: its FSS named after it, e.g. EDMK's
+   * "KEMPTEN", as the sim's data has a German field's "Radio" or "Info",
+   * where it has no CTAF or Unicom but another's FIS, see fieldFss; else
+   * of its CTAFs, then Unicoms, then Multicoms the first that isn't a FIS,
+   * e.g. "XYZ RADIO" listed after "POZNAN INFORMATION", else the first,
+   * e.g. a UK AFIS's "WELLESBOURNE INFORMATION": { mhz, what, part, name },
+   * as departureCalls has them; null without.
+   * @param {any} airport
+   */
+  function fieldStation(airport) {
+    const fss = fieldFss(airport);
+    if (fss) {
+      const name = fss.name.trim();
+      return { mhz: fss.mhz, what: "Radio", part: "RADIO", name };
+    }
+    /** @type {{ mhz: number, what: string, part: string, name: string }[]} */
+    const fis = [];
+    for (const [type, what, part] of FIELD_KINDS) {
+      for (const f of airportFrequencies(airport, type)) {
+        const station = { mhz: f.mhz, what, part, name: "" };
+        if (!isFis(f)) {
+          return station;
+        }
+        fis.push(station);
+      }
+    }
+    return fis[0] || null;
+  }
+
+  /**
+   * Whether airport has neither a Tower nor a Ground, nor an Apron: a VFR
+   * pilot there calls its own station, see fieldStation, not its Delivery,
+   * which clears IFR flights, nor inbound the Approach first.
+   * @param {any} airport
+   */
+  function fieldAlone(airport) {
+    return ![FREQUENCY.Tower, FREQUENCY.Ground].some(
+      (type) => airportFrequency(airport, type) > 0,
+    );
+  }
+
   /**
    * Whether f, of airportFrequencies, is a FIS, see fisFrequencies.
    * @param {{ name: string, type: number }} f
@@ -1427,10 +1482,33 @@
   }
 
   /**
+   * The recorded weather of airport, a field without an ATIS, as many US
+   * ones, for COM2 in its place: its AWOS, else its ASOS, the first, of
+   * airportFrequencies: { mhz, what, part }, as departureAtis has them;
+   * null without one.
+   * @param {any} airport
+   */
+  function weatherStation(airport) {
+    /** @type {[number, string][]} */
+    const kinds = [
+      [FREQUENCY.AWOS, "AWOS"],
+      [FREQUENCY.ASOS, "ASOS"],
+    ];
+    for (const [type, what] of kinds) {
+      const mhz = airportFrequency(airport, type);
+      if (mhz > 0) {
+        return { mhz, what, part: what };
+      }
+    }
+    return null;
+  }
+
+  /**
    * The ATIS of airport for COM2, of airportFrequencies: { active,
-   * standby }, each { mhz, what }, what as the lines say it, e.g.
-   * "departure ATIS"; null without one. active is its departure ATIS,
-   * else the first not named an arrival's, else its arrival ATIS;
+   * standby }, each { mhz, what, part }, what as the lines say it, e.g.
+   * "departure ATIS", part as the summary does; without one its AWOS or
+   * ASOS alone, see weatherStation, null without. active is its departure
+   * ATIS, else the first not named an arrival's, else its arrival ATIS;
    * standby another ATIS of a different frequency, see
    * sameComFrequency, its arrival ATIS first, then one of neither, then
    * another departure ATIS, null without. Which is which only the sim's
@@ -1440,7 +1518,8 @@
   function departureAtis(airport) {
     const all = airportFrequencies(airport, FREQUENCY.ATIS).map((f) => {
       const kind = atisKind(f.name, "departure");
-      return { mhz: f.mhz, kind, what: kind ? kind + " ATIS" : "ATIS" };
+      const what = kind ? kind + " ATIS" : "ATIS";
+      return { mhz: f.mhz, kind, what, part: "ATIS" };
     });
     /** @type {(list: typeof all, kinds: string[]) => (typeof all)[0] | null} */
     const pick = (list, kinds) => {
@@ -1454,7 +1533,8 @@
     };
     const active = pick(all, ["departure", "", "arrival"]);
     if (!active) {
-      return null;
+      const weather = weatherStation(airport);
+      return weather && { active: weather, standby: null };
     }
     const others = all.filter((f) => !sameComFrequency(f.mhz, active.mhz));
     return { active, standby: pick(others, ["arrival", "", "departure"]) };
@@ -1467,15 +1547,16 @@
    * FIS or of the field's FSS, see fisFrequencies and fieldFss, else "";
    * null without one to go active. In the order called, each the first
    * of its kind: its Delivery, its Apron, its Ground, its Tower, else, at
-   * a field without one, its CTAF, else its Unicom, else its FSS named
-   * after it, its "Radio". active is the first of them; standby the
-   * first of another frequency, see sameComFrequency, of those after
-   * it, then, at an airport with a Tower, CTAF, Unicom or Radio only,
-   * of a VFR route, vfr, of its FIS, each in the sim's order, its
-   * Approach, its Departure radar and its Center, else of its Departure
-   * radar, its Approach, its Center and its FIS, then of its CTAF, then
-   * of its Unicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS,
-   * for the area beyond it; null without. Its FIS is openaip, of
+   * a field without one, its own station, see fieldStation. Of a VFR
+   * route, vfr, at a field of that alone, see fieldAlone, its Delivery
+   * comes last, also on standby. active is the first of them; standby the
+   * first of another frequency, see sameComFrequency, of those after it,
+   * then, at an airport with a Tower or a station of its own only, of a
+   * VFR route, of its FIS, each in the sim's order, its Approach, its
+   * Departure radar and its Center, else of its Departure radar, its
+   * Approach, its Center and its FIS, then of its CTAF, its Unicom and its
+   * Multicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS, for the
+   * area beyond it; null without. Its FIS is openaip, of
    * openAIP's, see openaipFis, where its own data in the sim has none, as
    * at EDMK, whose FSS KEMPTEN is its Radio, or none but on the active's
    * frequency, null without. An Apron, as
@@ -1497,42 +1578,8 @@
           name: "",
         }))
         .find((f) => f.mhz > 0);
-    /** @type {[number, string, string][]} */
-    const fields = [
-      [FREQUENCY.Tower, "Tower", "TWR"],
-      [FREQUENCY.CTAF, "CTAF", "CTAF"],
-      [FREQUENCY.Unicom, "Unicom", "UNICOM"],
-    ];
-    // The field's own station: its Tower, else of its CTAFs and then
-    // Unicoms the first that isn't a FIS, e.g. "XYZ RADIO" listed after
-    // "POZNAN INFORMATION", which goes on standby, else the first, e.g.
-    // a UK AFIS's "WELLESBOURNE INFORMATION"; without any, or where each
-    // is another's FIS, its FSS named after it, e.g. EDMK's "KEMPTEN", as
-    // the sim's data has a German field's "Radio" or "Info", see
-    // fieldFss.
-    /** @type {{ mhz: number, name: string, type: number, what: string, part: string }[]} */
-    const own = [];
-    for (const [type, what, part] of fields.slice(1)) {
-      for (const f of airportFrequencies(airport, type)) {
-        own.push(Object.assign({}, f, { what, part }));
-      }
-    }
-    const station = own.find((f) => !isFis(f)) || own[0];
-    const fss = fieldFss(airport);
     const field =
-      first(fields.slice(0, 1)) ||
-      (fss && {
-        mhz: fss.mhz,
-        what: "Radio",
-        part: "RADIO",
-        name: fss.name.trim(),
-      }) ||
-      (station && {
-        mhz: station.mhz,
-        what: station.what,
-        part: station.part,
-        name: "",
-      });
+      first([[FREQUENCY.Tower, "Tower", "TWR"]]) || fieldStation(airport);
     const grounds = airportFrequencies(airport, FREQUENCY.Ground);
     const isApron = (/** @type {{ name: string }} */ f) => {
       const name = f.name.toUpperCase();
@@ -1543,8 +1590,10 @@
     };
     const apron = grounds.find(isApron);
     const ground = grounds.find((f) => !isApron(f));
+    const delivery = first([[FREQUENCY.Clearance, "Delivery", "DEL"]]);
+    const last = vfr && !!field && fieldAlone(airport);
     const calls = [
-      first([[FREQUENCY.Clearance, "Delivery", "DEL"]]),
+      last ? undefined : delivery,
       apron && { mhz: apron.mhz, what: "Apron", part: "APRON", name: "" },
       ground && { mhz: ground.mhz, what: "Ground", part: "GND", name: "" },
       field,
@@ -1555,9 +1604,9 @@
     }
     const next = calls.slice(1);
     // Who the pilot calls once out of the zone, at an airport with a
-    // Tower, CTAF, Unicom or Radio only: VFR, the FIS first; else the
-    // radar; then, behind the Tower, the CTAF or Unicom, or behind the
-    // one the other.
+    // Tower or a station of its own only: VFR, the FIS first; else the
+    // radar; then, behind the Tower, the CTAF, Unicom or Multicom, or
+    // behind the one the other.
     if (field) {
       const dep = first([[FREQUENCY.Departure, "Departure"]]);
       const app = first([[FREQUENCY.Approach, "Approach"]]);
@@ -1571,7 +1620,10 @@
       for (const after of (vfr
         ? [...fis, app, dep, center]
         : [dep, app, center, ...fis]
-      ).concat(fields.slice(1).map((f) => first([f])))) {
+      ).concat(
+        FIELD_KINDS.map((f) => first([f])),
+        last ? delivery : undefined,
+      )) {
         if (after) {
           next.push(after);
         }

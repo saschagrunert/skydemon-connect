@@ -542,6 +542,36 @@ test("Sender: a save again with only the rules changed in SkyDemon says so, of C
   );
 });
 
+test("Sender: a VFR route saved as IFR at a field with neither Tower nor Ground puts Delivery on COM1, and says the route changed it", async () => {
+  const box = {
+    route: NAV_ROUTE,
+    facilities: [
+      Object.assign(simFac("A", "EDAA", 50, 7), {
+        frequencies: [
+          { type: 7, freqMHz: 121.7, name: "CLEARANCE" },
+          { type: 4, freqMHz: 122.8, name: "CTAF" },
+        ],
+      }),
+    ].concat(NAV_FACILITIES.slice(1)),
+  };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  const radio = () => [
+    values["COM ACTIVE FREQUENCY:1"],
+    values["COM STANDBY FREQUENCY:1"],
+  ];
+  assert.deepEqual(radio(), [122.8, 121.7]);
+  box.route = Object.assign(navSavedAgain(1, 20), { vfr: false });
+  await poll(s);
+  await settle();
+  assert.deepEqual(radio(), [121.7, 122.8]);
+  const of = ": EDAA's, of the sim's airport data, changed with the route";
+  assert.deepEqual(
+    plain(s.setupLines.get()).filter((l) => l.startsWith("COM")),
+    ["COM1 Delivery 121.700" + of, "COM1 standby CTAF 122.800" + of],
+  );
+});
+
 test("Sender: a save again leaves COM2's active the pilot tuned, as the ATIS went from the sim's data, and its standby", async () => {
   const frequencies = [
     { type: 1, freqMHz: 123.13, name: "ATIS" },

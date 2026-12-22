@@ -255,6 +255,33 @@ module.exports = {
     assert.equal(g1000.loads, 3);
   },
 
+  // SimBrief's plan has EDAA, the departure, as its alternate, and the
+  // pilot added the way back in SkyDemon, higher: that is handed out at
+  // EDBB, not SimBrief's alternate, which has the same ends.
+  "SimBrief's plan, the way back added": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    const plan = [route(EDAA, EDBB), route(EDBB, EDAA)];
+    skyDemonConnect.importPlan(...plan);
+    skyDemon.save([...plan, route(EDBB, EDAA, { levelFt: 4000 })], {
+      file: "SimBrief",
+      ago: 3600,
+    });
+    await pilot.prepare();
+    g1000.mfd.told("EDAA-EDBB loaded");
+    await pilot.depart(EDBB);
+    await pilot.arrive(EDBB);
+    await pilot.shutDown();
+
+    skyDemonConnect.log.told(
+      "route 3 of 3 of SimBrief.flightplan, as the aircraft is on the " +
+        "ground at its start",
+    );
+    g1000.mfd.told("EDBB-EDAA loaded");
+    g1000.mfd.told(/^SkyDemonConnect: Cockpit set: ALT 4000, /);
+    assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDAA"]);
+    assert.equal(g1000.loads, 2);
+  },
+
   // At EDAA, where the plan's first and third route start, the pilot
   // picks the third: it loads by itself, as one saved there does, and
   // stays through the flight, though the first starts there too.

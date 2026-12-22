@@ -96,6 +96,10 @@
   // the G3X Touch, UiViewKeys's, and the G3X Touch's layer of popups,
   // UiViewStackLayer.Overlay.
   const DIALOG_KEY = "MessageDialog1";
+  // The topic of the power of the G3000 and the G3X Touch on their event
+  // bus, off once all their units are: { previous, current }, undefined
+  // while none told its state yet.
+  const AVIONICS_POWER = "avionics_global_power";
   // How often in a row their dialog may fail to open with an error that
   // doesn't say it is already open, each taken as a question of their
   // own, asked again with the next answer, before that error fails the

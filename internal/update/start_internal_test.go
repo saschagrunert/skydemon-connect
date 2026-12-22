@@ -463,6 +463,38 @@ func TestRan(t *testing.T) {
 	}
 }
 
+// An update failed to the version of the journal, for the old version
+// put back, also with files still held: not one that ran or is pending,
+// nor for another version, nor without a journal.
+func TestFailedTo(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if got := FailedTo(dir, "v1.0.0"); got != "" {
+		t.Errorf("none: %q", got)
+	}
+
+	for state, want := range map[State]string{
+		Pending: "", Provisional: "", Confirmed: "", Done: "", Failed: "v1.1.0",
+		Restoring: "v1.1.0",
+	} {
+		err := WriteJournal(dir, &Journal{From: "v1.0.0", To: "v1.1.0", State: state})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := FailedTo(dir, "v1.0.0"); got != want {
+			t.Errorf("%s: %q, want %q", state, got, want)
+		}
+
+		for _, self := range []string{"v1.1.0", "v1.2.0"} {
+			if got := FailedTo(dir, self); got != "" {
+				t.Errorf("%s, of %s: %q", state, self, got)
+			}
+		}
+	}
+}
+
 // The exe is back once the update replaced it and its old one is gone
 // again.
 func TestExeBack(t *testing.T) {

@@ -152,7 +152,7 @@ type Resolver struct {
 	// errs logs each host name's lookup failures once per change.
 	errs *report.Reporter
 	// last holds each host name's last address, for keepFailed failed
-	// lookups.
+	// lookups, and how many failed, see Missing.
 	last map[hostPort]lastGood
 	// networks returns the local networks auto broadcasts to, see
 	// localNetworks.
@@ -167,8 +167,8 @@ type Resolver struct {
 	mu         sync.Mutex
 }
 
-// lastGood is a host name's last address, and how many lookups failed
-// since.
+// lastGood is a host name's last address, the zero one for none, and how
+// many lookups failed since, or since the first.
 type lastGood struct {
 	addr   netip.AddrPort
 	failed int
@@ -196,8 +196,8 @@ func (r *Resolver) Known() List {
 
 	r.mu.Lock()
 	for _, h := range r.spec.hosts {
-		if last, ok := r.last[h]; ok {
-			out = append(out, last.addr)
+		if a := r.last[h].addr; a.IsValid() {
+			out = append(out, a)
 		}
 	}
 	r.mu.Unlock()
@@ -225,10 +225,39 @@ func (r *Resolver) Named(l List) List {
 	})
 }
 
+// Missing returns the host names without an address after more than
+// keepFailed lookups in a row, one more than drops an address: so a slow
+// first lookup, or a network still starting, isn't told. Each is without
+// the port where that is auto's.
+func (r *Resolver) Missing() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var out []string
+
+	for _, h := range r.spec.hosts {
+		if r.last[h].failed <= keepFailed {
+			continue
+		}
+
+		name := h.String()
+		if h.port == r.spec.port {
+			name = h.name
+		}
+
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
 // Carry takes the addresses that from, the Resolver used before, looked
-// up for the host names r has too, as if r had: a setting applied again,
-// or changed in another target, keeps sending to them until r's first
-// lookup, rather than drop them until then.
+// up for the host names r has too, or that it found none, see Missing, as
+// if r had: a setting applied again, or changed in another target, keeps
+// sending to them until r's first lookup, rather than drop them until
+// then.
 func (r *Resolver) Carry(from *Resolver) {
 	if from == nil || from == r {
 		return
@@ -250,9 +279,10 @@ func (r *Resolver) Carry(from *Resolver) {
 
 // Refresh calls set with the destinations for the current network
 // configuration at once, see resolveAll, for the host names
-// that Known leaves out, and then each time it changes from current,
-// checking every interval, until ctx is done. After a change that dropped
-// a target it checks every fastRefresh for fastFor, see there.
+// that Known leaves out, and then each time it changes from current, or
+// Missing does, checking every interval, until ctx is done. After a change
+// that dropped a target it checks every fastRefresh for fastFor, see
+// there.
 func (r *Resolver) Refresh(
 	ctx context.Context,
 	every time.Duration,
@@ -270,6 +300,8 @@ func (r *Resolver) Refresh(
 	// lookup before.
 	var fastUntil, lookedUp time.Time
 
+	missing := r.Missing()
+
 	for {
 		lookup := time.Since(lookedUp) >= every-fastRefresh/2
 		if lookup {
@@ -281,21 +313,18 @@ func (r *Resolver) Refresh(
 			return // shutting down: lookups were cut short
 		}
 
-		if !slices.Equal(next, current) {
-			if r.changed(current, next) {
-				fastUntil = time.Now().Add(fastFor)
-			}
+		if r.changed(current, next) {
+			fastUntil = time.Now().Add(fastFor)
+		}
 
+		now := r.Missing()
+		if !slices.Equal(next, current) || !slices.Equal(now, missing) {
 			set(next)
-			current = next
+
+			current, missing = next, now
 		}
 
-		want := every
-		if time.Now().Before(fastUntil) {
-			want = fast
-		}
-
-		if want != period {
+		if want := periodAt(time.Now(), fastUntil, fast, every); want != period {
 			period = want
 			tick.Reset(period)
 		}
@@ -306,6 +335,16 @@ func (r *Resolver) Refresh(
 		case <-tick.C:
 		}
 	}
+}
+
+// periodAt is how often Refresh checks at now: fast until fastUntil, else
+// every.
+func periodAt(now, fastUntil time.Time, fast, every time.Duration) time.Duration {
+	if now.Before(fastUntil) {
+		return fast
+	}
+
+	return every
 }
 
 // resolveAll returns the destinations for the current network
@@ -356,12 +395,15 @@ func (r *Resolver) resolveAll(ctx context.Context, lookup bool) List {
 	return dedupe(append(out, auto...))
 }
 
-// changed logs the targets next, which current changes to, and reports
-// whether one of current was dropped.
+// changed logs the targets next, where current changes to them, and
+// reports whether one of current was dropped.
 func (r *Resolver) changed(current, next List) bool {
-	if len(next) == 0 {
+	switch {
+	case slices.Equal(next, current):
+		return false
+	case len(next) == 0:
 		r.log.Printf("udp: no target resolves")
-	} else {
+	default:
 		r.log.Printf("udp: sending to %s", next)
 	}
 
@@ -412,14 +454,12 @@ func (r *Resolver) remember(h hostPort, a netip.AddrPort, err error) netip.AddrP
 		return a
 	}
 
-	prev, ok := r.last[h]
-	if !ok || prev.failed >= keepFailed {
-		delete(r.last, h)
-
-		return netip.AddrPort{}
+	prev := r.last[h]
+	if prev.failed >= keepFailed {
+		prev.addr = netip.AddrPort{}
 	}
 
-	prev.failed++
+	prev.failed = min(prev.failed, keepFailed) + 1
 	r.last[h] = prev
 
 	return prev.addr

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -298,8 +297,10 @@ func sectorsErr(notYet, ofNow, failed []string, retry time.Duration) error {
 }
 
 // fisCountries are the countries of lat, lon, of ICAO code icao, and of
-// the sim's airports near it, see countriesOf, sorted: errNoCountry for
-// none, errNoAirports where the sim's airports aren't known yet either.
+// the sim's airports near it, see countriesOf: icao's first, as they are
+// asked one after the other, and the FIS is mostly of its own country,
+// then the others. errNoCountry for none, errNoAirports where the
+// sim's airports aren't known yet either.
 func (n *Namer) fisCountries(lat, lon float64, icao string) ([]string, error) {
 	table := countryTable()
 
@@ -316,8 +317,6 @@ func (n *Namer) fisCountries(lat, lon float64, icao string) ([]string, error) {
 	for _, c := range countriesOf(table, airports, []route.Point{{Lat: lat, Lon: lon}})[0] {
 		countries = addCountry(table, countries, c)
 	}
-
-	slices.Sort(countries)
 
 	switch {
 	case len(countries) > 0:

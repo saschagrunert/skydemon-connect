@@ -199,7 +199,10 @@ from the aircraft: for each point ahead the time to it, its ETA and,
 above the fuel planned, the fuel left there. The legs behind turn grey, with the
 time each point was passed and the takeoff as ATD. The log goes on leg
 by leg as you pass the points, also as the avionics' GPS sequences, and
-never goes back.
+never goes back. Save the route again in flight, e.g. with another
+altitude, and the times of the points passed stay. After the landing the
+log stays too, until the next takeoff or route, or, at the route's own
+start, until you start the engine again.
 
 ### Tap a frequency
 
@@ -226,7 +229,8 @@ With an [openAIP key](names.md#names-from-openaip), the page shows in
 flight whom to call for flight information, e.g. **126.950 Muenchen
 Information**, of openAIP's sectors. Tap it to put it on COM1's standby.
 It changes as you fly into another sector, up to 2 minutes later; where
-there is none, nothing shows.
+there is none, nothing shows. It stays while SkyDemonConnect starts
+again, up to 20 NM on.
 
 ### The block times
 

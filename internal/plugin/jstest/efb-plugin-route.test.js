@@ -57,6 +57,11 @@ test("Sender: where a route plugin loads the routes, the page says what it did w
       `The G1000 has no route for this flight: your newest, ${name}, starts 0.0 NM away. To use it, tap Load in the G1000`,
     ],
     [
+      "emptied",
+      "",
+      `${name} no longer loaded: the G1000 emptied its flight plan as its power went off. To load it, tap Load in the G1000`,
+    ],
+    [
       "tooMany",
       "",
       `${name} not loaded: too many points for the G1000. Split it in SkyDemon`,
@@ -74,7 +79,7 @@ test("Sender: where a route plugin loads the routes, the page says what it did w
     assert.equal(s.canSend.get(), state !== "tooMany", state);
     assert.equal(
       s.page.get().send,
-      ["kept", "old", "none"].includes(state),
+      ["kept", "old", "none", "emptied"].includes(state),
       state,
     );
     assert.equal(

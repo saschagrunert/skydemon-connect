@@ -64,6 +64,9 @@ the same altitudes. What differs:
 - The cockpit set-up also sets the G3000's
   [fuel totalizer](rules.md#the-fuel-totalizer) and its fuel on
   board.
+- It empties its flight plan as its power goes off, e.g. as you shut
+  down. At the route's start, before you have flown from there, the
+  route loads again by itself.
 
 The G3000 carried over from MSFS 2020 gets no route from the plugin:
 the EFB app sends it there, as to [other avionics](#other-avionics).
@@ -79,6 +82,8 @@ has no VNAV. The EFB app's pilot log still shows them. What differs:
   which a display showing only the PFD splits to show it.
 - The user waypoints are the G3X Touch's own, so its maps show them,
   named as the G1000's are, e.g. `VRP01`.
+- It empties its flight plan as its power goes off, as the
+  [G3000](#the-g3000) does, and the route loads again as there.
 
 Where the G3X Touch can fly the flight plan of another navigator, e.g. a
 GNS 430 or a GTN, the plugin loads no route: the

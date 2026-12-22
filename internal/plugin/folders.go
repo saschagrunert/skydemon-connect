@@ -13,7 +13,7 @@ import (
 )
 
 // check returns why dir, the Community folder or one below it, isn't safe
-// to change, see Install; nil if it is, or there is no one to ask.
+// to change, see installAs; nil if it is, or there is no one to ask.
 func (inst installing) check(dir string) error {
 	if inst.owners == nil {
 		return nil
@@ -54,7 +54,7 @@ func (inst installing) eachLevel(dir string, visit func(p string) error) error {
 // see fileio.Hold, to Release once done, nil where it can't, and returns
 // why it isn't safe to change: it, or a folder above it, is a link,
 // others may replace it, or what is in it, or move a folder above it, or
-// it can't be told, see Install; nil if it is safe. blind reports that
+// it can't be told, see installAs; nil if it is safe. blind reports that
 // it isn't even safe to look in it: a link on the way that others may
 // have put there, which could lead a read, as the administrator, e.g. to
 // a share of theirs. The folders are asked from the drive's root down,

@@ -960,6 +960,207 @@ test("follow: a leg picked in the air without a track is picked again once there
   }
 });
 
+/** A route of 20 NM east with a point halfway, as id. */
+const halfway = (id, points) =>
+  nmRoute(
+    id,
+    points || [
+      [0, 0],
+      [10, 0],
+      [20, 0],
+    ],
+  );
+
+/** Takes off at the start of route and flies east along it, x NM far. */
+function flownTo(tick, route, x) {
+  tick({ running: true, gs: 10, lat: 50, lon: 0 }, route);
+  tick({ gs: 60 }, route);
+  return along(tick, route, [0, 0], [x, 0], {
+    ground: false,
+    gs: 100,
+    agl: 1000,
+  });
+}
+
+test("follow: a route saved again in the air keeps the times of the points both start with, up to the leg flown", () => {
+  const over = (points, y) => {
+    const { tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+    flownTo(tick, halfway("a"), 12);
+    const k = Math.cos((50 * Math.PI) / 180);
+    const at = { lat: 50 + (y || 0) / 60, lon: 12 / (60 * k) };
+    const before = tick(at, halfway("a")).live;
+    assert.equal(before.legIndex, 2);
+    assert.ok(before.passed[0] !== null && before.passed[1] !== null);
+    const { live } = tick(at, halfway("b", points));
+    assert.equal(live.routeId, "b");
+    return {
+      leg: live.legIndex,
+      kept: live.passed.map((t, k) => t !== null && t === before.passed[k]),
+    };
+  };
+  // With another altitude: as before, also 6 NM off the route.
+  assert.deepEqual(over(null), { leg: 2, kept: [true, true, false] });
+  assert.deepEqual(over(null, 6), { leg: 2, kept: [true, true, false] });
+  // Another destination, or another point more on the way to it.
+  assert.deepEqual(
+    over([
+      [0, 0],
+      [10, 0],
+      [20, 5],
+    ]),
+    { leg: 2, kept: [true, true, false] },
+  );
+  // Another first point: the takeoff alone.
+  assert.deepEqual(
+    over([
+      [0, 0],
+      [9, 0],
+      [20, 0],
+    ]),
+    { leg: 2, kept: [true, false, false] },
+  );
+  // Another start: none.
+  assert.deepEqual(
+    over([
+      [1, 0],
+      [10, 0],
+      [20, 0],
+    ]),
+    { leg: 2, kept: [false, false, false] },
+  );
+  // Off both routes: not back to the first leg, as for a route new in the
+  // air.
+  assert.deepEqual(
+    over(
+      [
+        [0, 0],
+        [10, 0],
+        [20, 5],
+      ],
+      -6,
+    ),
+    { leg: 2, kept: [true, true, false] },
+  );
+  // Ended at the point passed: that is its destination, ahead.
+  assert.deepEqual(
+    over([
+      [0, 0],
+      [10, 0],
+    ]),
+    { leg: 1, kept: [true, false] },
+  );
+});
+
+test("follow: the takeoff kept from the route before, the leg is still picked again once there is a track", () => {
+  const { t, tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+  tick({ running: true, gs: 60, lat: 50, lon: 0 }, halfway("a"));
+  tick({ ground: false, gs: 80, agl: 200, lat: 50.0001 }, halfway("a"));
+  // No track, neither the sim's nor one moved along yet.
+  const back = halfway("b", [
+    [0, 0],
+    [0, 20],
+    [0, 0],
+  ]);
+  let { live } = tick({ lat: 50.0002 }, back);
+  assert.equal(t.untracked, true);
+  assert.ok(live.passed[0] !== null);
+  assert.equal(live.legIndex, 1);
+  ({ live } = tick({ lat: 50.0003, track: 180 }, back));
+  assert.equal(t.untracked, false);
+  assert.equal(live.legIndex, 2);
+  assert.ok(live.passed[0] !== null);
+});
+
+test("follow: a route saved again on the ground after its landing starts anew", () => {
+  const { tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+  const round = [
+    [0, 0],
+    [10, 0],
+    [0, 0],
+  ];
+  flownTo(tick, halfway("a", round), 10);
+  along(tick, halfway("a", round), [10, 0], [0, 0], {});
+  tick({ ground: true, agl: 0, gs: 20 }, halfway("a", round));
+  const { live } = tick({ gs: 10 }, halfway("b", round));
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [null, null, null]);
+});
+
+/**
+ * route flown to its end, 20 NM east, landed there, the engine stopped
+ * and started again: { t, tick, passed }, passed the times of its log.
+ */
+function flownAndStarted(route) {
+  const { t, tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+  flownTo(tick, route, 20);
+  tick({ ground: true, agl: 0, gs: 50 }, route);
+  tick({ gs: 10 }, route);
+  const { live } = tick({ running: false, gs: 0 }, route);
+  assert.equal(live.legIndex, 2);
+  const passed = plain(live.passed);
+  assert.ok(passed.every((at) => at !== null));
+  tick({ running: true }, route);
+  assert.equal(t.times.landing, null);
+  return { t, tick, passed };
+}
+
+test("follow: the engine started again after the landing, the log of the route flown stays, with no way on, until the takeoff", () => {
+  const route = halfway("a");
+  const { t, tick, passed } = flownAndStarted(route);
+  // Taxiing, stopped again, and without a position.
+  for (const change of [
+    { gs: 10 },
+    { running: false, gs: 0 },
+    { running: true, lat: 0, lon: 0 },
+  ]) {
+    const { live } = tick(change, route);
+    assert.deepEqual(plain(live.passed), passed);
+    assert.deepEqual(plain(live.at), []);
+  }
+  // While another is shown for a moment, nothing is lost either.
+  tick({}, null);
+  const k = Math.cos((50 * Math.PI) / 180);
+  let { live } = tick({ gs: 60, lat: 50, lon: 20 / (60 * k) }, route);
+  assert.deepEqual(plain(live.passed), passed);
+  // Off again: from its first leg on, as one held on the ground, without
+  // the takeoff, which isn't at its start.
+  tick({ ground: false, agl: 200, gs: 80 }, route);
+  ({ live } = tick({}, route));
+  assert.notEqual(t.times.takeoff, null);
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [null, null, null]);
+  assert.ok(live.at[1] !== null);
+});
+
+test("follow: the route flown is followed anew at its start, another at once, and none in the air", () => {
+  const k = Math.cos((50 * Math.PI) / 180);
+  // MSFS put the aircraft back at the start.
+  const a = flownAndStarted(halfway("a"));
+  let { live } = a.tick({ lon: 0 }, halfway("a"));
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed), [null, null, null]);
+  assert.ok(live.at[1] !== null);
+  // The next route, from there on.
+  const next = halfway("b", [
+    [20, 0],
+    [30, 0],
+    [40, 0],
+  ]);
+  const b = flownAndStarted(halfway("a"));
+  ({ live } = b.tick({}, next));
+  assert.equal(live.legIndex, 1);
+  assert.ok(live.at[1] !== null);
+  // Off without a route, and the one flown is back in the air: picked by
+  // where the aircraft is, not held on its first leg.
+  const c = flownAndStarted(halfway("a"));
+  c.tick({ gs: 60 }, null);
+  c.tick({ ground: false, agl: 500, gs: 90, track: 90 }, null);
+  c.tick({ lat: 50, lon: 15 / (60 * k) }, null);
+  ({ live } = c.tick({ lat: 50.0001 }, halfway("a")));
+  assert.equal(live.legIndex, 2);
+  assert.deepEqual(plain(live.passed), [null, null, null]);
+});
+
 test("follow: out and back, turned back short of the far point", () => {
   for (const short of [0.6, 1]) {
     const state = { zulu: 1000, gs: 0, ground: true, running: true };

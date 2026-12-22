@@ -383,7 +383,9 @@ test("onInstalled: the G3X Touch's displays say once which of their hooks they f
   const first = await g3x({});
   const text =
     "dialog open (openMfdPopup): found; dialog close (closeMfdPopup): not" +
-    " found, a question no longer valid stays open, its LOAD does nothing";
+    " found, a question no longer valid stays open, its LOAD does nothing;" +
+    " startup page (isInStartupPhase): not found, a question the startup" +
+    " page closes counts as KEEP";
   assert.deepEqual(hooks(first.s), [
     "[SkyDemonConnect] G3X Touch hooks: " + text,
   ]);
@@ -395,12 +397,16 @@ test("onInstalled: the G3X Touch's displays say once which of their hooks they f
   const { avionicsOf, hooksLine } = scope();
   const touch = avionicsOf({
     fms: { internalFms: { isPrimary: false } },
-    uiService: { openMfdPopup: () => null, closeMfdPopup: () => true },
+    uiService: {
+      openMfdPopup: () => null,
+      closeMfdPopup: () => true,
+      isInStartupPhase: { get: () => false },
+    },
   });
   assert.equal(
     hooksLine(touch.name, touch.hooks),
     "[SkyDemonConnect] G3X Touch hooks: dialog open (openMfdPopup), dialog" +
-      " close (closeMfdPopup): found",
+      " close (closeMfdPopup), startup page (isInStartupPhase): found",
   );
   const none = avionicsOf({ fms: { internalFms: {} }, uiService: {} });
   assert.equal(
@@ -408,7 +414,8 @@ test("onInstalled: the G3X Touch's displays say once which of their hooks they f
     "[SkyDemonConnect] G3X Touch hooks: dialog open (openMfdPopup): not" +
       " found, no questions, the EFB app sends those routes with a tap;" +
       " dialog close (closeMfdPopup): not found, a question no longer valid" +
-      " stays open, its LOAD does nothing",
+      " stays open, its LOAD does nothing; startup page (isInStartupPhase):" +
+      " not found, a question the startup page closes counts as KEEP",
   );
 });
 
@@ -1563,7 +1570,7 @@ test("a G3000 without the Garmin route loader doesn't run", async () => {
   assert.match(s.logged.error.join("\n"), /no route loader in the G3000/);
 });
 
-test("dialogAsker: closed, or answered without LOAD, is KEEP", async () => {
+test("dialogAsker: closed is told from KEEP, as which the plugin takes it, and answered without LOAD is KEEP", async () => {
   const { dialogAsker } = scope();
   const dialog = messageDialog();
   const ask = dialogAsker(dialog.open);
@@ -1572,7 +1579,7 @@ test("dialogAsker: closed, or answered without LOAD, is KEEP", async () => {
   dialog.resolve = null;
   dialog.isOpen = false;
   resolve({ wasCancelled: true });
-  assert.equal(await closed, false);
+  assert.equal(await closed, null);
   const none = ask("?");
   dialog.answer(undefined);
   assert.equal(await none, false);
@@ -1652,6 +1659,164 @@ test("a flight left closes the G3000's and the G3X Touch's question, the GTC's w
   assert.equal(filters.length, 1);
 });
 
+// Whole power cycles are in ../simtest/power.test.js.
+for (const [name, make] of [
+  ["G3000", (values, fetch) => g3000(values, {}, false, { fetch })],
+  ["G3X Touch", (values, fetch) => g3x(values, { globals: { fetch } })],
+]) {
+  /**
+   * The avionics with the route loaded at its start, and power(on), which
+   * switches theirs: a cached topic, first told as the plugin asks.
+   */
+  const atStartLoaded = async () => {
+    const net = { urls: [] };
+    const made = await make(Object.assign({}, AT_START), (url) =>
+      net.fetch(url),
+    );
+    const { p, fms, loader } = made;
+    p.askFrom = 0;
+    const b = fuelBus();
+    p.binder.bus = b.bus;
+    let was;
+    const power = (on) => {
+      b.emit("avionics_global_power", { previous: was, current: on });
+      was = on;
+    };
+    power(true);
+    const poll = async (route = ROUTE) => {
+      const url = await pollWith(p, route, net);
+      await p.loads;
+      return url;
+    };
+    await poll();
+    assert.equal(loader.routes.length, 1);
+    assert.equal(fms.legs.length, 1);
+    return Object.assign(made, { net, power, poll });
+  };
+
+  test(
+    "power: the " +
+      name +
+      "'s flight plan emptied with its power loads again once at the route's start, also a moment later",
+    async () => {
+      const { s, p, net, fms, loader, power, poll } = await atStartLoaded();
+      power(false);
+      // Not emptied yet.
+      await poll();
+      assert.equal(loader.routes.length, 1);
+      fms.legs.length = 0;
+      await poll();
+      assert.equal(loader.routes.length, 2);
+      assert.equal(fms.legs.length, 1);
+      for (let i = 0; i < 3; i++) {
+        assert.match(await poll(), /&routeState=loaded&/);
+      }
+      power(true);
+      await poll();
+      assert.equal(loader.routes.length, 2);
+      // Nor twice where the load takes longer than an answer.
+      power(false);
+      fms.legs.length = 0;
+      const load = loader.Loader.prototype.loadRoute;
+      let go = () => {};
+      loader.Loader.prototype.loadRoute = async function (r) {
+        await new Promise((resolve) => (go = resolve));
+        return load.call(this, r);
+      };
+      await pollWith(p, ROUTE, net);
+      await pollWith(p, ROUTE, net);
+      await pollWith(p, ROUTE, net);
+      loader.Loader.prototype.loadRoute = load;
+      go();
+      await p.loads;
+      await poll();
+      assert.equal(loader.routes.length, 3);
+      power(true);
+      await poll();
+      // One the pilot deletes with the power on isn't loaded again.
+      fms.legs.length = 0;
+      for (let i = 0; i < 3; i++) {
+        await poll();
+      }
+      power(false);
+      await poll();
+      assert.equal(loader.routes.length, 3);
+      assert.deepEqual(s.logged.error, []);
+    },
+  );
+
+  test(
+    "power: a moment without power that leaves the " +
+      name +
+      "'s flight plan has nothing loaded again, nor the pilot's deleting it later",
+    async () => {
+      const { fms, loader, power, poll } = await atStartLoaded();
+      power(false);
+      power(true);
+      await poll();
+      fms.legs.length = 0;
+      await poll();
+      await poll();
+      assert.equal(loader.routes.length, 1);
+    },
+  );
+
+  test(
+    "power: a route the " +
+      name +
+      " refused for good isn't tried again as its flight plan is emptied",
+    async () => {
+      const { p, fms, loader, power, poll } = await atStartLoaded();
+      p.failedSave = Object.assign(
+        { id: "r", savedAt: 1, key: "r@1" },
+        { loadFailed: true, why: "x" },
+      );
+      p.tells(ROUTE, "failed", "x");
+      power(false);
+      fms.legs.length = 0;
+      assert.match(await poll(), /&routeState=failed&/);
+      assert.match(await poll(), /&routeState=failed&/);
+      assert.equal(loader.routes.length, 1);
+    },
+  );
+}
+
+test("power: the G3X Touch's question closed by its startup page is asked again, one the pilot closes is KEEP", async () => {
+  const net = { urls: [] };
+  const { p, dialog } = await g3x(IN_AIR, {
+    globals: { fetch: (url) => net.fetch(url) },
+  });
+  p.askFrom = 0;
+  let starting = false;
+  p.binder.uiService.isInStartupPhase = { get: () => starting };
+  const route = Object.assign({}, ROUTE, { savedAt: p.startedAt + 1 });
+  const close = async () => {
+    const resolve = dialog.resolve;
+    dialog.resolve = null;
+    dialog.isOpen = false;
+    resolve({ wasCancelled: true });
+    await new Promise((done) => setImmediate(done));
+  };
+  await pollWith(p, route, net);
+  assert.equal(dialog.requests.length, 1);
+  // As the display goes off, whatever the power of the others.
+  starting = true;
+  await close();
+  assert.match(await pollWith(p, route, net), /&routeState=asked&/);
+  assert.equal(dialog.requests.length, 2);
+  // As the pilot leaves the startup page.
+  starting = false;
+  await close();
+  await pollWith(p, route, net);
+  assert.equal(dialog.requests.length, 3);
+  assert.equal(p.declined, null);
+  // By the pilot.
+  await close();
+  await pollWith(p, route, net);
+  assert.match(await pollWith(p, route, net), /&routeState=kept&/);
+  assert.equal(dialog.requests.length, 3);
+});
+
 test("dialogAsker: a question replaced keeps the dialog open for the next", async () => {
   const { dialogAsker } = scope();
   const dialog = messageDialog();
@@ -1659,7 +1824,7 @@ test("dialogAsker: a question replaced keeps the dialog open for the next", asyn
   const a = ask("A");
   ask("B");
   // A's end, as B replaced it, doesn't free the dialog B still holds.
-  assert.equal(await a, false);
+  assert.equal(await a, null);
   ask("C");
   assert.equal(dialog.opened.length, 1);
   assert.deepEqual(

@@ -62,20 +62,22 @@
    * call first, each a step, pushed to steps, or tuned; a step's line is
    * the arrival's part of it, e.g. "COM1 standby Approach 120.855". The
    * call is openaip, openAIP's FIS, see openaipFis, where the airport's
-   * data in the sim has neither a call nor a FIS, null without.
+   * data in the sim has neither a call nor a FIS, null without. vfr: the
+   * route's rules, which order the calls.
    * @param {any} airport
+   * @param {boolean} vfr
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
    * @param {Record<string, number>} now
    * @param {{ mhz: number } | null} [openaip]
    * @returns {{ step?: SetupStep, tuned?: ArrivalTuned }[]}
    */
-  function arrivalSteps(airport, steps, skipped, now, openaip) {
+  function arrivalSteps(airport, vfr, steps, skipped, now, openaip) {
     const has = (/** @type {number} */ n) =>
       !!SimVar.GetSimVarValue("COM AVAILABLE:" + n, "bool");
     /** @type {{ n: number, f: { mhz: number, what: string, part: string, of?: string } }[]} */
     const wants = [];
-    const call = arrivalCall(airport, openaip || null);
+    const call = arrivalCall(airport, vfr, openaip || null);
     const atis = arrivalAtis(airport);
     // Both, also for a radio the aircraft lacks, as a standby that holds
     // either stays; the ATIS once, where it is the call's frequency too.
@@ -86,7 +88,7 @@
       skipped.push("COM1 standby not preset: no COM1");
     } else if (!call) {
       skipped.push(
-        "COM1 standby not preset: no Approach, Tower, CTAF, Unicom or FIS in the sim's airport data, nor openAIP's FIS",
+        "COM1 standby not preset: no Approach, Tower, CTAF, Unicom, Multicom or FIS in the sim's airport data, nor openAIP's FIS",
       );
     } else {
       wants.push({ n: 1, f: call });
@@ -101,7 +103,9 @@
       wants.push({ n: 2, f: atis });
     } else {
       skipped.push(
-        "COM2 standby not preset: the ATIS is on the call's frequency",
+        "COM2 standby not preset: the " +
+          atis.part +
+          " is on the call's frequency",
       );
     }
     // The one of both radio n's standby holds, if any.
@@ -220,36 +224,35 @@
 
   /**
    * The frequency of airport the pilot calls first inbound, for COM1's
-   * standby: its Approach, the arrival radar, else its Tower, else its
-   * CTAF, else its Unicom, the first of its kind of airportFrequencies,
-   * else, or where each of those is another's FIS, its FSS named after
-   * it, its "Radio", see fieldFss, else its FIS, see fisFrequencies, the
-   * first, else openaip, openAIP's, see openaipFis, null for none:
+   * standby: its Approach, the arrival radar, else its Tower, each the
+   * first of its kind of airportFrequencies, else its own station, see
+   * fieldStation, which of a VFR route, vfr, goes before the Approach at
+   * a field of that alone, see fieldAlone, as the pilot tells the traffic
+   * there; else its FIS, see fisFrequencies, the first, else openaip,
+   * openAIP's, see openaipFis, null for none:
    * { mhz, what, part, of }, what as the lines say it, part as the MFD's
    * line does, of, of a FIS, where it came from, as its line says it,
    * e.g. "of the sim's airport data"; null without.
    * @param {any} airport
+   * @param {boolean} vfr
    * @param {{ mhz: number } | null} [openaip]
+   * @returns {{ mhz: number, what: string, part: string, of?: string } | null}
    */
-  function arrivalCall(airport, openaip) {
-    const fss = fieldFss(airport);
-    for (const [type, what, part] of [
-      [FREQUENCY.Approach, "Approach", "APP"],
-      [FREQUENCY.Tower, "Tower", "TWR"],
-      [FREQUENCY.CTAF, "CTAF", "CTAF"],
-      [FREQUENCY.Unicom, "Unicom", "UNICOM"],
-    ]) {
-      // A CTAF or Unicom beside the field's FSS is a FIS.
-      if (fss && type !== FREQUENCY.Approach) {
-        break;
-      }
-      const mhz = airportFrequency(airport, /** @type {number} */ (type));
-      if (mhz > 0) {
-        return { mhz, what: String(what), part: String(part) };
-      }
+  function arrivalCall(airport, vfr, openaip) {
+    const station = fieldStation(airport);
+    if (station && vfr && fieldAlone(airport)) {
+      return station;
     }
-    if (fss) {
-      return { mhz: fss.mhz, what: "Radio", part: "RADIO" };
+    const approach = airportFrequency(airport, FREQUENCY.Approach);
+    if (approach > 0) {
+      return { mhz: approach, what: "Approach", part: "APP" };
+    }
+    const tower = airportFrequency(airport, FREQUENCY.Tower);
+    if (tower > 0) {
+      return { mhz: tower, what: "Tower", part: "TWR" };
+    }
+    if (station) {
+      return station;
     }
     const own = fisFrequencies(airport)[0];
     if (own) {
@@ -270,7 +273,8 @@
    * airportFrequencies: one the sim names an arrival's, else one of
    * neither, else a departure's, each the first, see atisKind, one of
    * both, e.g. "ARR/DEP ATIS", an arrival's: { mhz, what, part }, what
-   * as the lines say it, e.g. "arrival ATIS"; null without one.
+   * as the lines say it, e.g. "arrival ATIS"; without one its AWOS or
+   * ASOS, see weatherStation, null without.
    */
   function arrivalAtis(airport) {
     const all = airportFrequencies(airport, FREQUENCY.ATIS).map((f) => {
@@ -283,7 +287,7 @@
         return { mhz: f.mhz, what: f.what, part: "ATIS" };
       }
     }
-    return null;
+    return weatherStation(airport);
   }
 
   /**
