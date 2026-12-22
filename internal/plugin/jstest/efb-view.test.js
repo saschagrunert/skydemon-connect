@@ -2331,6 +2331,17 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
     text("setupNot"),
     "Also the COM radios for its start and the NAV radios for the route",
   );
+  // Not as it sets again only what the route changed.
+  const state = sender.setupState.get();
+  sender.setupState.set(
+    "Cockpit set-up waits for the avionics' power, to set again what the route changed\n" +
+      "Autopilot altitude 5,000 ft: the route's first leg, changed with the route",
+  );
+  sender.steps.set(look({ noLoads: "the engines run" }));
+  assert.equal(text("setupHead"), "|Will be set again|");
+  assert.equal(text("setupValues"), "|Altitude|5,000 ft|");
+  assert.ok(!shown("setupNot"));
+  sender.setupState.set(state);
   sender.facs = {
     id: ROUTE.id,
     result: { facs: [NAV_FACILITIES[0], null, null] },

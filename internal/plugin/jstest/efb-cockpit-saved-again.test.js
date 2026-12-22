@@ -17,6 +17,7 @@ const {
   navSavedAgain,
   cockpitSender,
   comEvents,
+  stable,
 } = require("./efb-cockpit-helpers.js");
 
 test("Sender: a route saved again at its start sets again what it changed of the set-up, not what the pilot changed since", async () => {
@@ -896,4 +897,187 @@ test("Sender: a route saved again while a set-up's load reads back waits for its
     s.loadReport,
     "Fuel and payload loaded again at 01:00Z, changed in SkyDemon: fuel 113.6 L (30.0 gal); payload on 2 stations",
   );
+});
+
+test("Sender: a route saved again with the avionics off sets again once their power lasted, over what they started with, not over the pilot's", async () => {
+  const BUS = "ELECTRICAL AVIONICS BUS VOLTAGE";
+  const ALT = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  const BUG = "AUTOPILOT HEADING LOCK DIR:1";
+  // since: what the aircraft holds once the avionics are off, booted, as
+  // they started, after, once that has lasted; then what the route saved
+  // again leaves there, and whether another saved after it is set.
+  const PILOT = "you changed it after the set-up";
+  for (const [name, { since, booted, after, want, stays, before }] of [
+    ["kept", { want: 5500 }],
+    ["booted", { booted: 100, want: 5500 }],
+    ["booted before the save", { booted: 100, want: 5500, before: true }],
+    ["the pilot's in the dark", { since: 7000, want: 7000, stays: 7000 }],
+    [
+      "the pilot's in the dark, then booted",
+      { since: 7000, booted: 100, want: 100, stays: 100 },
+    ],
+    [
+      "the pilot's after they started",
+      { booted: 100, after: 7000, want: 7000, stays: 7000 },
+    ],
+  ]) {
+    const box = {
+      route: LEVEL_ROUTE,
+      caught: {},
+      timers: [15000, 1000, 2000, 500],
+    };
+    const { s, keys, values, all, logged } = autopilotSender(box);
+    await poll(s);
+    assert.deepEqual(keys, [3500], name);
+    values[BUS] = 0;
+    await poll(s);
+    if (since) {
+      values[ALT] = since;
+      await poll(s);
+    }
+    const save = async () => {
+      box.route = savedAgainRoute(1, 5500, 50.3);
+      await poll(s);
+    };
+    const n = all.length;
+    if (!before) {
+      await save();
+      await poll(s);
+      // Nothing without power, and the page says what is to come.
+      assert.equal(all.length, n, name);
+      assert.match(
+        logged.log.join("\n"),
+        /as the route changed: waits, for the avionics' power to last/,
+      );
+      assert.equal(s.steps.get().again, true, name);
+      assert.match(
+        s.setupState.get(),
+        /^Cockpit set-up waits for the avionics' power, to set again what the route changed\n/,
+      );
+      assert.equal(
+        /Autopilot altitude 5,500 ft: /.test(s.setupState.get()),
+        !since,
+        name,
+      );
+    }
+    values[BUS] = 28;
+    if (booted) {
+      values[ALT] = booted;
+    }
+    await poll(s);
+    assert.equal(all.length, n, name);
+    stable(box);
+    if (after) {
+      values[ALT] = after;
+    }
+    if (before) {
+      await save();
+    }
+    await poll(s);
+    assert.equal(values[ALT], want, name);
+    assert.notEqual(values[BUG], 90, name);
+    assert.equal(s.steps.get(), null, name);
+    assert.equal(s.setupState.get(), "", name);
+    const lines = s.setupLines.get();
+    assert.equal(
+      lines.find((l) => /^ALT .* stays/.test(l)),
+      stays && "ALT " + stays + " stays, not set to 5500: " + PILOT,
+      name,
+    );
+    if (stays) {
+      continue;
+    }
+    // By what this set, whatever the avionics had before.
+    box.route = savedAgainRoute(2, 100, 50.3);
+    await poll(s);
+    assert.equal(values[ALT], 100, name);
+    box.route = savedAgainRoute(3, 6500, 50.3);
+    await poll(s);
+    assert.equal(values[ALT], 6500, name);
+  }
+});
+
+test("Sender: a set again waiting for the avionics' power is the newest route's, and none once the first is back or the aircraft has flown", async () => {
+  const start = async () => {
+    const box = {
+      route: LEVEL_ROUTE,
+      caught: {},
+      timers: [15000, 1000, 2000, 500],
+    };
+    const t = autopilotSender(box);
+    await poll(t.s);
+    t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+    box.route = savedAgainRoute(1, 5500, 50);
+    await poll(t.s);
+    assert.match(t.s.setupState.get(), /altitude 5,500 ft/);
+    const on = async () => {
+      t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+      await poll(t.s);
+      stable(box);
+      await poll(t.s);
+    };
+    return Object.assign(t, { box, on });
+  };
+  const a = await start();
+  a.box.route = savedAgainRoute(2, 6500, 50);
+  await poll(a.s);
+  assert.match(a.s.setupState.get(), /altitude 6,500 ft/);
+  await a.on();
+  assert.deepEqual(a.keys, [3500, 6500]);
+
+  const b = await start();
+  b.box.route = savedAgainRoute(2, 3500, 50);
+  await poll(b.s);
+  assert.equal(b.s.setupState.get(), "");
+  assert.equal(b.s.steps.get(), null);
+  await b.on();
+  assert.deepEqual(b.keys, [3500]);
+
+  const c = await start();
+  c.s.seen.flew = true;
+  await poll(c.s);
+  assert.equal(c.s.setupState.get(), "");
+  await c.on();
+  assert.deepEqual(c.keys, [3500]);
+  assert.match(
+    c.logged.log.join("\n"),
+    /as the route changed: not set again, the aircraft has flown/,
+  );
+
+  // Told once, and nothing where the set-up wouldn't run at all.
+  const d = await start();
+  await poll(d.s);
+  await poll(d.s);
+  assert.equal(d.logged.log.join("\n").split(": waits, for").length, 2);
+  d.values["GROUND VELOCITY"] = 10;
+  await poll(d.s);
+  assert.equal(d.s.setupState.get(), "");
+  d.values["GROUND VELOCITY"] = 0;
+  await poll(d.s);
+  assert.match(d.s.setupState.get(), /altitude 5,500 ft/);
+  d.s.setup.forget(null);
+  assert.equal(d.s.setup.pending(), "");
+
+  // The first route's back while the one between is still looked at: that
+  // one doesn't wait in its place.
+  const e = await start();
+  for (const [n, feet] of [
+    [2, 6500],
+    [3, 3500],
+  ]) {
+    e.s.setup.set(savedAgainRoute(n, feet, 50), null, [], () => true, false);
+  }
+  await settle();
+  assert.equal(e.s.setup.pending(), "");
+  await e.on();
+  assert.deepEqual(e.keys, [3500]);
+
+  // Set up anew with a tap meanwhile: all of it, once.
+  const f = await start();
+  f.s.setUpNow();
+  await poll(f.s);
+  await f.on();
+  await poll(f.s);
+  assert.deepEqual(f.keys, [3500, 5500]);
+  assert.equal(f.s.setupState.get(), "");
 });

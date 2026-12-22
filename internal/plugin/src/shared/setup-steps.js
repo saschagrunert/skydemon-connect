@@ -2265,7 +2265,7 @@
    * whole lines up to SETUP_DONE_MAX characters, those of the fuel and
    * payload first, which the EFB app's Load goes by, then the others up
    * to the first that doesn't fit.
-   * @param {SetupTold} told
+   * @param {{ summary: string, lines: string[] }} told
    */
   function setupDoneText(told) {
     const head = told.summary || "Cockpit set-up";

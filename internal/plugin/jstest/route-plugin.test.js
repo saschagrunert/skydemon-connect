@@ -11382,17 +11382,17 @@ test("cockpit set-up: a save again counts any value already as it would set it a
 // holds what it held; one the pilot tuned since stays, and so does
 // NAV2's course while NAV2 isn't on its VOR.
 test("cockpit set-up: a save again with more VORs tunes the NAV radios to them", async () => {
-  const run = async (before) => {
+  const run = async (before, clock) => {
     const g = await withCockpit(
       {
         "NAV STANDBY FREQUENCY:1": 110.5,
         "NAV ACTIVE FREQUENCY:2": 110.5,
         "NAV STANDBY FREQUENCY:2": 110.5,
       },
-      { facilities: NAV_FACILITIES.concat([SPR, WLD]) },
+      { facilities: NAV_FACILITIES.concat([SPR, WLD]), clock },
     );
     await pollFor(g, navRouteBy(["INN", "DR"]));
-    before(g);
+    await before(g);
     g.all.length = 0;
     await pollFor(
       g,
@@ -11446,6 +11446,22 @@ test("cockpit set-up: a save again with more VORs tunes the NAV radios to them",
   );
   assert.deepEqual(tuned.all, []);
   assert.equal(tuned.p.setup.latest, latest);
+
+  // What it held before the set-up put back over the pilot's as the
+  // avionics started: tuned as without a change.
+  const k = powerClock();
+  const back = await run(async (g) => {
+    const first = navRouteBy(["INN", "DR"]);
+    g.sim["NAV ACTIVE FREQUENCY:2"] = 113.1;
+    g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+    await pollFor(g, first);
+    g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+    await pollFor(g, first);
+    g.sim["NAV ACTIVE FREQUENCY:2"] = 110.5;
+    k.stable();
+    await pollFor(g, first);
+  }, k);
+  assert.deepEqual(back.all, all.all);
 
   // Its course at SPR's already, as the pilot set it: as set, not said
   // to stay.

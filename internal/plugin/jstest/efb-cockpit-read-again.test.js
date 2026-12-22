@@ -1558,3 +1558,24 @@ test("cockpit set-up: a flight the sim restarted between taps knows its own anew
   await putBackLate(box, t, 124.85);
   assert.equal(t.values["COM ACTIVE FREQUENCY:2"], 124.85);
 });
+
+test("cockpit set-up: a value that went back as the avionics are off isn't set again without their power, and says why", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  const { s, keys, values, all } = autopilotSender(box);
+  await poll(s);
+  assert.deepEqual(keys, [3500]);
+  const n = all.length;
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 0;
+  box.caught[10000]();
+  await settle();
+  assert.equal(all.length, n);
+  assert.ok(
+    s.setupLines
+      .get()
+      .includes(
+        "ALT went back to 0 after it was set, not set again: the avionics' power is off or just came",
+      ),
+    s.setupLines.get().join("\n"),
+  );
+});

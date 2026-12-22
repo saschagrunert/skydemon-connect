@@ -30,11 +30,13 @@
    * the aircraft isn't at the route's start, airport, the one that is set
    * up alone, "" for a route, and noLoads, why the set-up of a route
    * wouldn't load its fuel and payload now, see loadsHeldUp, "" where it
-   * would, or for none to load; loads, whether the fuel and payload are
-   * all that is left to do, see CockpitSetup.loadLate; code, the
+   * would, or for none to load; again, whether it is to set again what
+   * the route changed alone, see CockpitSetup.pending; loads, whether the
+   * fuel and payload are all that is left to do, see
+   * CockpitSetup.loadLate; code, the
    * transponder's now, by which it would set that or not, and coded,
    * whether it won't, whatever that is, see CockpitSetup.transponderDone.
-   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, loads: boolean, code: number, coded: boolean }} StepsShown
+   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, again: boolean, loads: boolean, code: number, coded: boolean }} StepsShown
    */
 
   /**
@@ -93,6 +95,7 @@
     look(w) {
       const waits = w.state.includes(SETUP_WAITS_TEXT);
       const runs = w.state.includes(SETUP_RUNS_TEXT);
+      const again = w.state.includes(AGAIN_YET_TEXT);
       const loads = w.state.includes(LOADS_YET_TEXT);
       const state = w.state.replace(/^The .*?: (?=Cockpit )/, "");
       const alone = AIRPORT_ALONE.exec(w.state);
@@ -113,7 +116,10 @@
           done: powered || powerSignal("main bus") >= AP_POWER_V,
         },
         { label: "Avionics", done: powered },
-        { label: loads ? "Fuel, payload" : "Cockpit set", done: false },
+        {
+          label: loads && !again ? "Fuel, payload" : "Cockpit set",
+          done: false,
+        },
       ];
       // The airport's alone, without a route, has the last three.
       if (route) {
@@ -150,12 +156,14 @@
             Date.now() - this.waitsSince >= SETUP_SIGNALS_MS,
           away,
           airport: alone ? alone[1] : "",
-          noLoads: route && !away ? w.noLoads : "",
-          loads,
+          // One that sets again loads none but those left out before.
+          noLoads: route && !away && (!again || loads) ? w.noLoads : "",
+          again,
+          loads: loads && !again,
           code: w.code,
           coded: w.coded,
         },
-        whatToDo(label, w.from, away, lasted, runs, loads),
+        whatToDo(label, w.from, away, lasted, runs, loads && !again),
       );
     }
   }

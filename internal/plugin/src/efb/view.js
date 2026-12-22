@@ -1011,7 +1011,7 @@
         line = markedHtml(
           "",
           "Will be set" +
-            (done ? " again" : "") +
+            (done || next.again ? " again" : "") +
             (next.airport ? " for " + next.airport : ""),
         );
       } else if (done) {
@@ -1118,12 +1118,14 @@
       const s = this.props.sender;
       const r = next.route;
       const also = [];
-      if (!next.departure && r.points[0].aerodrome) {
+      // One that sets again only what changed has all its values.
+      const all = !steps.again;
+      if (all && !next.departure && r.points[0].aerodrome) {
         also.push(
           "the COM radios for " + ((r.airports || [])[0] || "its start"),
         );
       }
-      if (!steps.airport && !(s.facs.id === r.id && s.facs.result)) {
+      if (all && !steps.airport && !(s.facs.id === r.id && s.facs.result)) {
         also.push("the NAV radios for the route");
       }
       return [
@@ -1136,15 +1138,20 @@
 
     /**
      * The values that the set-up of next sets, see setupNext and
-     * comingCells, the fuel and payload where it would load them now:
-     * none without next, nor where the aircraft can't be read, which is
-     * logged.
+     * comingCells, the fuel and payload where it would load them now; of
+     * one that sets again what the route changed, those its state has the
+     * lines of, see CockpitSetup.pending: none without next, nor where the
+     * aircraft can't be read, which is logged.
      * @param {SetupFor | null} next
      * @param {StepsShown} steps
      * @returns {ReturnType<typeof comingCells>}
      */
     coming(next, steps) {
       const s = this.props.sender;
+      if (steps.again) {
+        const { figures } = setupCells(s.setupState.get().split("\n").slice(1));
+        return { figures, not: [] };
+      }
       try {
         if (next) {
           return comingCells(

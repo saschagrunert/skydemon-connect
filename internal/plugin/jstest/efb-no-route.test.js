@@ -43,6 +43,7 @@ const {
   cockpitSender,
   noRouteWith,
   FAR_OLD_ROUTE,
+  stable,
   summedTanks,
 } = require("./efb-cockpit-helpers.js");
 
@@ -569,6 +570,116 @@ test("Sender: a route saved at the stand after the set-up without a route sets u
   );
   assert.match(t.s.setupStatus.get(), /^Cockpit set 01:00Z: ALT 4500, /);
   assert.equal(t.s.setup.routeRan(), true);
+});
+
+test("Sender: a route from where the aircraft stands takes the place of the set-up without a route that waits for power, as at the start", async () => {
+  const box = { route: FAR_OLD_ROUTE, caught: {} };
+  const { s, values } = cockpitSender(box, {
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
+  });
+  await poll(s);
+  assert.match(s.setup.state, /For EDAA, without a route: /);
+  box.route = NAV_ROUTE;
+  await poll(s);
+  // Told as a set-up that waits, not as one to start over with a tap.
+  assert.match(
+    s.setup.state,
+    /^Cockpit set-up waits for the avionics' power\nFor Aa - Bb: sent by itself at its start/,
+  );
+  // Nor given up as it taxies.
+  values["GROUND VELOCITY"] = 10;
+  await poll(s);
+  values["GROUND VELOCITY"] = 0;
+  assert.equal(s.setup.waiting.route.id, NAV_ROUTE.id);
+});
+
+test("CockpitSetup.set: a route takes the place of the airport alone tapped to be set up anew, which waits for power, with its tap, only from where the aircraft stands", async () => {
+  const box = { route: NAV_ROUTE, caught: {} };
+  const { s, values } = cockpitSender(box);
+  await poll(s);
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(s);
+  s.setUpAirport("set up with a tap", true);
+  await settle();
+  const setup = s.setup;
+  assert.equal(setup.waiting.route.id, "airport:EDAA");
+  // Before the turnaround after a landing.
+  const flew = "waiting until the aircraft is parked";
+  const set = (route) => setup.set(route, null, [], () => true, flew);
+  await set(FAR_OLD_ROUTE);
+  assert.equal(setup.waiting.route.id, "airport:EDAA");
+  const other = Object.assign({}, NAV_ROUTE, { id: "other" });
+  await set(other);
+  assert.equal(setup.waiting.route.id, "other");
+  assert.ok(setup.waiting.renew && setup.waiting.tapped);
+});
+
+test("Sender: a route after the set-up without a route, the avionics off meanwhile, sets over the frequency they started with, not over the pilot's", async () => {
+  for (const own of [false, true]) {
+    const box = {
+      route: FAR_OLD_ROUTE,
+      caught: {},
+      timers: [15000, 1000, 2000],
+    };
+    const { s, values } = cockpitSender(box);
+    await poll(s);
+    const com1 = "COM ACTIVE FREQUENCY:1";
+    assert.equal(values[com1], 121.855);
+    if (own) {
+      values[com1] = 122.5;
+    }
+    values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+    await poll(s);
+    box.route = NAV_ROUTE;
+    await poll(s);
+    values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+    await poll(s);
+    // As a GTN does, a frequency it stored, right before the power lasted.
+    if (!own) {
+      values[com1] = 124.325;
+    }
+    stable(box);
+    await poll(s);
+    assert.match(s.setupStatus.get(), /^Cockpit set 01:00Z: ALT 4500, /);
+    assert.equal(values[com1], own ? 122.5 : 121.855);
+    assert.equal(
+      s.setupLines.get().some((l) => /^COM1 .* stays/.test(l)),
+      own,
+    );
+  }
+});
+
+test("Sender: a route after the set-up without a route, the pilot's frequency lost as the avionics started, sets its own or names the one there now", async () => {
+  for (const [starts, line] of [
+    // The set-up's again, which the route wants too.
+    [121.855, /^COM1 Delivery 121\.855: /],
+    [124.325, /^COM1 124\.325 stays, not set to 121\.855: you changed it/],
+  ]) {
+    const box = {
+      route: FAR_OLD_ROUTE,
+      caught: {},
+      timers: [15000, 1000, 2000],
+    };
+    const { s, values } = cockpitSender(box);
+    await poll(s);
+    const com1 = "COM ACTIVE FREQUENCY:1";
+    assert.equal(values[com1], 121.855);
+    values[com1] = 122.5;
+    values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+    await poll(s);
+    box.route = NAV_ROUTE;
+    await poll(s);
+    values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+    await poll(s);
+    values[com1] = starts;
+    stable(box);
+    await poll(s);
+    assert.match(s.setupStatus.get(), /^Cockpit set 01:00Z: ALT 4500, /);
+    assert.equal(values[com1], starts);
+    const lines = s.setupLines.get().filter((l) => line.test(l));
+    assert.equal(lines.length, 1, s.setupLines.get().join("\n"));
+    assert.equal(/ stays/.test(lines[0]), values[com1] !== 121.855);
+  }
 });
 
 test("Sender: Send with no route for the flight sends it, and sets up the airport where the aircraft stands anew", async () => {

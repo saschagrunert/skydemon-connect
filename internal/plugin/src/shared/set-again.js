@@ -3,27 +3,30 @@
    * What a set again, see CockpitSetup.again, decides from and decided:
    * applied, what the set-up, or a set again, last put in the aircraft;
    * had, its steps as before this set again, not of a side kept here; now,
-   * what the aircraft holds, by key; tapped, whether that is what the
-   * pilot tapped there, see CockpitSetup.holdsTap; all, the steps of the
-   * route as it is now; rules, its rules changed, VFR or not; steps, those
-   * to set again; kept, the lines of what stays; said, what stays of the
-   * route's changes, by step key, see sayStays.
-   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
+   * what the aircraft holds, by key, and held, the same but for what the
+   * avionics changed as they started, see CockpitSetup.asBooted; tapped,
+   * whether that is what the pilot tapped there, see
+   * CockpitSetup.holdsTap; all, the steps of the route as it is now;
+   * rules, its rules changed, VFR or not; steps, those to set again; kept,
+   * the lines of what stays; said, what stays of the route's changes, by
+   * step key, see sayStays.
+   * @typedef {{ applied: SetupApplied, had: Map<string, SetupStep>, now: Record<string, number>, held: Record<string, number>, tapped: (key: string) => boolean, all: SetupStep[], rules: boolean, steps: SetupStep[], kept: string[], said: Map<string, string> }} SetAgain
    */
 
   /**
    * Decides what a set again sets, and what stays, see SetAgain, for
    * found, the route as it is now with its departure, by applied, whose
    * rules are the route's from now on, and which keeps what stays as the
-   * pilot's, now and tapped. See altitudeSet for initialized.
+   * pilot's, now, held and tapped. See altitudeSet for initialized.
    * @param {SetupFor} found
    * @param {SetupApplied} applied
    * @param {Record<string, number>} now
+   * @param {Record<string, number>} held
    * @param {() => boolean | null} initialized
    * @param {(key: string) => boolean} tapped
    * @returns {SetAgain}
    */
-  function decideAgain(found, applied, now, initialized, tapped) {
+  function decideAgain(found, applied, now, held, initialized, tapped) {
     const all = stepsAgain(found, applied, initialized);
     // The COM frequencies changed in the sim's airport data, as the route
     // starts where the one set up did, see sameStart, at the same airport;
@@ -37,6 +40,7 @@
       applied,
       had: new Map(applied.steps),
       now,
+      held,
       tapped,
       all,
       rules,
@@ -143,6 +147,18 @@
   }
 
   /**
+   * Whether the pilot left key alone: is tells what it was left at, which
+   * the aircraft holds now, also as the avionics put it back over the
+   * pilot's as they started, or held before they changed it, see SetAgain.
+   * @param {SetAgain} a
+   * @param {string} key
+   * @param {(value: number) => boolean} is
+   */
+  function untouched(a, key, is) {
+    return is(a.now[key]) || is(a.held[key]);
+  }
+
+  /**
    * The line of st, not set as what the aircraft holds, held, stays, why
    * saying why, e.g. "COM1 121.900 stays, not set to 121.855: you changed
    * it after the set-up".
@@ -198,7 +214,8 @@
         continue;
       }
       const tapped = a.tapped(st.key);
-      if ((tapped || !stillSet(was, now[st.key])) && !heldAlready(a, st)) {
+      const still = untouched(a, st.key, (v) => stillSet(was, v));
+      if ((tapped || !still) && !heldAlready(a, st)) {
         a.kept.push(
           staysLine(st, now[st.key], changedSince(tapped ? undefined : was)),
         );
@@ -321,19 +338,14 @@
         /** @type {Record<string, string>} */ (RADIO_SIDES)[st.key] || "";
       const nav = st.group === "NAV";
       const was = (setAgain.has(side) || nav) && a.had.get(side);
-      /** @type {number | undefined} */
-      let held;
-      if (was) {
-        held = was.side;
-      } else if (nav) {
-        held = applied.before[st.key];
-      } else {
+      if (!was && !nav) {
         continue;
       }
+      const held = was ? was.side : applied.before[st.key];
       if (
         (a.tapped(st.key) ||
           held === undefined ||
-          !sameSetupVar(st.key, now[st.key], held)) &&
+          !untouched(a, st.key, (v) => sameSetupVar(st.key, v, held))) &&
         !heldAlready(a, st)
       ) {
         a.kept.push(staysLine(st, now[st.key], "changed after the set-up"));
