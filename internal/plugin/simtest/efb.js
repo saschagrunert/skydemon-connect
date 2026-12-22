@@ -3,14 +3,20 @@
  * installs the app, shows its notifications and hands its routes to the
  * avionics of an aircraft without a route plugin.
  *
- * The app's page isn't rendered. What it would show is taken from the
- * values its view subscribes to, as they change: the status line, the
- * cockpit set-up's lines and the block times.
+ * What the app's page would show is taken from the values its view
+ * subscribes to, as they change: the status line, the cockpit set-up's
+ * lines and the block times. The page itself is rendered only once a
+ * scenario opens the app, see efb.
  */
 "use strict";
 
 const { PLAN_FRAMEWORK } = require("../jstest/load.js");
-const { LiveSubject, SEARCH, FAC_TYPE } = require("../jstest/efb-helpers.js");
+const {
+  FSComponent,
+  LiveSubject,
+  SEARCH,
+  FAC_TYPE,
+} = require("../jstest/efb-helpers.js");
 const { Channel } = require("./timeline.js");
 const scripts = require("./adapter.js");
 
@@ -33,6 +39,20 @@ function sentIdents(route) {
 }
 
 /**
+ * The SDK's buildComponent: an element, or a component, a class, which it
+ * renders into one, with view, the component.
+ */
+function component(tag, props, ...children) {
+  if (typeof tag !== "function") {
+    return FSComponent.buildComponent(tag, props, ...children);
+  }
+  const view = new tag(props);
+  const el = view.render();
+  view.onAfterRender(el);
+  return Object.assign(el, { view });
+}
+
+/**
  * Starts the EFB in world's aircraft and installs the app, as the EFB
  * does: what the pilot sees and does there. status, setup, setupState
  * and flight are what the page says, in turn: its status line, the
@@ -45,7 +65,8 @@ function sentIdents(route) {
  * those the EFB showed, withdrawn those of them the app took back
  * since, e.g. one that offered a route, each by its text, and sent what
  * the avionics got of each route handed to them, see sentIdents, inAir
- * counting those handed over off the ground. app is the app installed,
+ * counting those handed over off the ground. open() opens the app, whose
+ * page it renders, see efbView. app is the app installed,
  * for adapter.js alone, which reads the page of it.
  */
 function efb(world) {
@@ -63,7 +84,16 @@ function efb(world) {
       },
     },
     msfssdk: {
-      DisplayComponent: class {},
+      DisplayComponent: class {
+        constructor(props) {
+          this.props = props;
+        }
+        onAfterRender() {}
+      },
+      FSComponent: {
+        createRef: FSComponent.createRef,
+        buildComponent: component,
+      },
       Subject: LiveSubject,
       FacilityLoader: class {
         constructor() {
@@ -159,6 +189,7 @@ function efb(world) {
       }
       page.tapSetUp();
     },
+    open: () => scripts.efbView(app),
     notifications,
     withdrawn,
     sent,

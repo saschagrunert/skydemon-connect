@@ -1,0 +1,224 @@
+  // ---- The steps to a set cockpit ---------------------------------------
+
+  // Why a cockpit set-up doesn't set up that being at the route's start,
+  // standing, ends, see CockpitSetup.whyNot: any other reason stays.
+  const NOT_AT_START =
+    /^Cockpit not set up: (?:not at the route's start|the aircraft is rolling|taxiing)/;
+
+  /**
+   * Whether state, what a cockpit set-up does, see Sender.setupState,
+   * tells that it waits for the avionics' power, or runs.
+   * @param {string} state
+   */
+  function setsUp(state) {
+    return state.includes(SETUP_WAITS_TEXT) || state.includes(SETUP_RUNS_TEXT);
+  }
+
+  // The line of a cockpit set-up's state, or of what it did, that tells
+  // that it is of an airport alone, and of which, see
+  // CockpitSetup.armedLine and airportRoute.
+  const AIRPORT_ALONE = /^For ([^,\n]+), without a route: /m;
+
+  /**
+   * The steps to a cockpit set up, as the page shows them, see stepsHtml:
+   * steps, each with its label and whether it is done, at, the index of
+   * the one to do now, short, what to do in a few words, title and text,
+   * the same in full, lasted, while the last step is the one to do now,
+   * for how many of SETUP_POWER_MS's seconds the avionics have had power,
+   * else null, stuck, whether the battery or the avionics have been waited
+   * for so long that the aircraft may not tell of its power, away, whether
+   * the aircraft isn't at the route's start, airport, the one that is set
+   * up alone, "" for a route, and noLoads, why the set-up of a route
+   * wouldn't load its fuel and payload now, see loadsHeldUp, "" where it
+   * would, or for none to load; and loads, whether the fuel and payload
+   * are all that is left to do, see CockpitSetup.loadLate.
+   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, loads: boolean }} StepsShown
+   */
+
+  /**
+   * What the steps are told from, see SetupSteps.look: state, what the
+   * cockpit set-up does, see Sender.setupState; route, whether a route
+   * counts for the flight, from, the name of its start, "" for none,
+   * atStart, whether the aircraft is there, moving, whether it taxies
+   * there, and noLoads, see StepsShown.
+   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string }} StepsOf
+   */
+
+  /**
+   * Tells what a cockpit set-up still waits for, by the aircraft's own
+   * signals, see avionicsPowered: only for the page, the set-up itself
+   * waits by CockpitSetup.watchPower. A flight at a time.
+   */
+  class SetupSteps {
+    constructor() {
+      this.restart();
+    }
+
+    /** For a new flight. */
+    restart() {
+      // busSeen: the avionics' bus or circuit had power in this flight,
+      // see avionicsPowered; since, when they got power, by Date.now, 0
+      // while they have none, looked, whether that was looked at before:
+      // on already as the flight starts, their power has lasted.
+      this.busSeen = false;
+      /** @type {number} */
+      this.since = 0;
+      this.looked = false;
+      // waits is the step waited for, and waitsSince since when.
+      this.waits = "";
+      /** @type {number} */
+      this.waitsSince = 0;
+    }
+
+    /** Looks at the avionics' power, each second of a flight. */
+    lookPower() {
+      this.busSeen = this.busSeen || avionicsBusSeen();
+      if (!avionicsPowered(this.busSeen)) {
+        this.since = 0;
+      } else if (this.since === 0) {
+        this.since = this.looked ? Date.now() : Date.now() - SETUP_POWER_MS;
+      }
+      this.looked = true;
+    }
+
+    /**
+     * The steps of w, null where the set-up waits for none of them: it
+     * has another reason, which its state says, or no route and no
+     * airport to set up for. After lookPower.
+     * @param {StepsOf} w
+     * @returns {StepsShown | null}
+     */
+    look(w) {
+      const waits = w.state.includes(SETUP_WAITS_TEXT);
+      const runs = w.state.includes(SETUP_RUNS_TEXT);
+      const loads = w.state.includes(LOADS_YET_TEXT);
+      const state = w.state.replace(/^The .*?: (?=Cockpit )/, "");
+      const alone = AIRPORT_ALONE.exec(w.state);
+      const route = w.route && !alone;
+      const none = !route && !waits && !runs;
+      if (
+        none ||
+        (/^Cockpit (?:not set up|left as it is)/.test(state) &&
+          !NOT_AT_START.test(state))
+      ) {
+        this.waits = "";
+        return null;
+      }
+      const powered = this.since > 0 || runs;
+      const steps = [
+        {
+          label: "Battery",
+          done: powered || powerSignal("main bus") >= AP_POWER_V,
+        },
+        { label: "Avionics", done: powered },
+        { label: loads ? "Fuel, payload" : "Cockpit set", done: false },
+      ];
+      // The airport's alone, without a route, has the last three.
+      if (route) {
+        steps.unshift(
+          { label: "Route", done: true },
+          {
+            label: "At its start",
+            done: (w.atStart && !w.moving) || waits || runs,
+          },
+        );
+      }
+      // The last is never done here: the set-up then tells what it did.
+      const at = steps.findIndex((s) => !s.done);
+      const label = steps[at].label;
+      if (label !== this.waits) {
+        this.waits = label;
+        this.waitsSince = Date.now();
+      }
+      // Not on the way to the start, though the avionics are on.
+      const lasted =
+        at < steps.length - 1
+          ? null
+          : runs
+            ? SETUP_POWER_MS
+            : Math.min(Math.max(Date.now() - this.since, 0), SETUP_POWER_MS);
+      const away = label === "At its start" && !w.atStart;
+      return Object.assign(
+        {
+          steps,
+          at,
+          lasted: lasted !== null ? Math.floor(lasted / 1000) : null,
+          stuck:
+            (label === "Battery" || label === "Avionics") &&
+            Date.now() - this.waitsSince >= SETUP_SIGNALS_MS,
+          away,
+          airport: alone ? alone[1] : "",
+          noLoads: route && !away ? w.noLoads : "",
+          loads,
+        },
+        whatToDo(label, w.from, away, lasted, runs, loads),
+      );
+    }
+  }
+
+  /**
+   * What the page says of the step label, see StepsShown: from, the
+   * route's start, away, lasted, runs and loads as SetupSteps.look has
+   * them.
+   * @param {string} label
+   * @param {string} from
+   * @param {boolean} away
+   * @param {number | null} lasted
+   * @param {boolean} runs
+   * @param {boolean} loads
+   * @returns {{ short: string, title: string, text: string }}
+   */
+  function whatToDo(label, from, away, lasted, runs, loads) {
+    if (label === "At its start" && !away) {
+      return {
+        short: "Stop to have the cockpit set",
+        title: "Stop the aircraft",
+        text: "The cockpit is set by itself once it stands still here",
+      };
+    }
+    if (label === "At its start") {
+      return {
+        short: "Not at the route's start",
+        title: "Go to " + (from || "the route's start"),
+        text: "The cockpit is set by itself once the aircraft stands there",
+      };
+    }
+    if (label === "Battery") {
+      return {
+        short: "Turn on the battery",
+        title: "Turn on the battery",
+        text: loads
+          ? "The fuel and payload are loaded by themselves once the avionics have power"
+          : "The cockpit is set by itself once the avionics have power",
+      };
+    }
+    if (label === "Avionics") {
+      return {
+        short: "Turn on the avionics",
+        title: "Now turn on the avionics",
+        text: "The battery is on, but the avionics have no power yet",
+      };
+    }
+    const left = Math.ceil((SETUP_POWER_MS - Number(lasted)) / 1000);
+    if (runs || left <= 0) {
+      const now = loads
+        ? "Loading the fuel and payload"
+        : "Setting the cockpit";
+      return {
+        short: now,
+        title: now,
+        text: "The avionics have power: this takes a few seconds",
+      };
+    }
+    return {
+      short: "Avionics are starting",
+      title: "Avionics are starting",
+      text:
+        (loads
+          ? "The fuel and payload are loaded in "
+          : "The cockpit is set in ") +
+        left +
+        (left === 1 ? " second" : " seconds") +
+        ", once their power has lasted",
+    };
+  }

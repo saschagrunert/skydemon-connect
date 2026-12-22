@@ -13,8 +13,10 @@
    * again: it set again what the route, saved again in SkyDemon or another
    * from the same start, changed, see CockpitSetup.again; sim, where all
    * its summary names, set or not taken, is of the COM radios, whose
-   * frequencies the sim's airport data changed, see simOnly.
-   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean, sim?: boolean }} SetupTold
+   * frequencies the sim's airport data changed, see simOnly; late: it
+   * loaded the fuel and payload the set-up left out, whose lines it has
+   * all the same, see CockpitSetup.loadLate.
+   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean, sim?: boolean, late?: boolean }} SetupTold
    */
 
   /**
@@ -1240,6 +1242,39 @@
     }
 
     /**
+     * What it is yet to do though state tells what it set up, see done,
+     * "" for nothing: with a tap, that it waits for the avionics' power
+     * to start over, see waitAnew, or does; and that it loads the fuel
+     * and payload left out before the turnaround, see loadLate, there
+     * once the avionics have power. For the EFB app's page.
+     */
+    pending() {
+      const waits = () =>
+        SETUP_WAITS_TEXT + (this.powered ? " to last" : "") + ", ";
+      const w = this.waiting;
+      if (w && w.renew && w.renew.told) {
+        return waits() + "to start over" + this.armedLine(w);
+      }
+      if (!this.done) {
+        return this.state.startsWith(SETUP_RUNS_TEXT) ? this.state : "";
+      }
+      const l = this.lateLoads;
+      if (
+        !l ||
+        !l.newest ||
+        !this.loadsOn ||
+        (l.route.loads || []).length === 0
+      ) {
+        return "";
+      }
+      return this.turnedAt === this.landing &&
+        !this.stable &&
+        !this.whyNot(l.route)
+        ? waits() + LOADS_YET_TEXT
+        : "Cockpit set-up has yet " + LOADS_YET_TEXT;
+    }
+
+    /**
      * w, the route waiting, sent with a tap on Send, see anew, with its
      * departure, see withDeparture, and returns it, once it is still the
      * route waiting and can set: else null. Looked up before the set-up
@@ -1490,15 +1525,21 @@
       ) {
         return null;
       }
-      this.lateLoads = null;
       const generation = this.generation;
       /** @type {string[]} */
       const skipped = [];
       const w = { route: l.route, departure: null, fixes: [] };
       const plan = this.decideLoads(w, w, skipped);
       const load = plan ? this.sendLoad(plan, readBacks()) : null;
-      if (load) {
-        await load.sent;
+      try {
+        if (load) {
+          await load.sent;
+        }
+      } finally {
+        // Until then still to come, see pending; a set-up since has its own.
+        if (this.lateLoads === l) {
+          this.lateLoads = null;
+        }
       }
       if (generation !== this.generation || !current()) {
         return null;
@@ -1532,6 +1573,7 @@
         failed,
         later: Promise.resolve(null),
         sim: false,
+        late: true,
       });
       this.state = setupDoneText(told);
       this.latest = told;
@@ -1771,7 +1813,7 @@
       this.setupRoute = w.route;
       this.ranRoute = w.route;
       const started =
-        "Cockpit set-up started: the avionics' power lasted, setting up";
+        SETUP_RUNS_TEXT + ": the avionics' power lasted, setting up";
       console.log("[SkyDemonConnect] " + started);
       this.state = started + this.armedLine(w);
       this.done = false;
@@ -2843,7 +2885,7 @@
      * signals, see powerSignals, after SETUP_SIGNALS_MS.
      */
     waitForPower() {
-      const waits = "Cockpit set-up waits for the avionics' power";
+      const waits = SETUP_WAITS_TEXT;
       if (!this.told) {
         this.told = true;
         this.waitedAt = Date.now();

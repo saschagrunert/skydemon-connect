@@ -318,6 +318,16 @@
   // What the set-up's state adds where it leaves a route alone, as that
   // starts where the flight just flown began, see CockpitSetup.heldUp.
   const SET_UP_FLOWN_TEXT = ". Tap " + SET_UP_NOW + " to set it up";
+  // What a cockpit set-up says while it waits for the avionics' power,
+  // and once it runs, the EFB app's own or a route plugin's, and how it
+  // ends what tells that it has yet to load the fuel and payload, see
+  // CockpitSetup.pending: the EFB app's page tells its steps by them.
+  const SETUP_WAITS_TEXT = "Cockpit set-up waits for the avionics' power";
+  const SETUP_RUNS_TEXT = "Cockpit set-up started";
+  const LOADS_YET_TEXT = "to load the fuel and payload";
+  // How the line of the fuel and payload loaded starts, see loadedLine,
+  // by which the EFB app's page tells them.
+  const LOADED_LINE_START = "Fuel and payload, SkyDemon's: ";
   // What the EFB app has a route plugin do with a tap, see
   // routeserver.AskPluginPath: load the newest route, or set up the
   // cockpit.
@@ -1393,8 +1403,9 @@
    * unless the answer says it's off, also from an older one; loads alike
    * whether it loads the fuel and payload; setupDone, for the EFB app,
    * what the route plugin's set-up did, also with a 404, "" for nothing,
-   * see CockpitSetup, and setupState what it does meanwhile, e.g. that it
-   * waits for the avionics' power, "" for nothing; routeState, for the EFB
+   * see CockpitSetup, and setupState what it does meanwhile or has yet to
+   * do, see CockpitSetup.pending, e.g. that it waits for the avionics'
+   * power, "" for nothing; routeState, for the EFB
    * app, what the route plugin did with the route, see pluginRouteText,
    * and routeText what the MFD said of it, "" for nothing, also without a
    * route, and routeChosen whether the pilot had it load the route, see
@@ -6385,8 +6396,10 @@
    * again: it set again what the route, saved again in SkyDemon or another
    * from the same start, changed, see CockpitSetup.again; sim, where all
    * its summary names, set or not taken, is of the COM radios, whose
-   * frequencies the sim's airport data changed, see simOnly.
-   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean, sim?: boolean }} SetupTold
+   * frequencies the sim's airport data changed, see simOnly; late: it
+   * loaded the fuel and payload the set-up left out, whose lines it has
+   * all the same, see CockpitSetup.loadLate.
+   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean, sim?: boolean, late?: boolean }} SetupTold
    */
 
   /**
@@ -7612,6 +7625,39 @@
     }
 
     /**
+     * What it is yet to do though state tells what it set up, see done,
+     * "" for nothing: with a tap, that it waits for the avionics' power
+     * to start over, see waitAnew, or does; and that it loads the fuel
+     * and payload left out before the turnaround, see loadLate, there
+     * once the avionics have power. For the EFB app's page.
+     */
+    pending() {
+      const waits = () =>
+        SETUP_WAITS_TEXT + (this.powered ? " to last" : "") + ", ";
+      const w = this.waiting;
+      if (w && w.renew && w.renew.told) {
+        return waits() + "to start over" + this.armedLine(w);
+      }
+      if (!this.done) {
+        return this.state.startsWith(SETUP_RUNS_TEXT) ? this.state : "";
+      }
+      const l = this.lateLoads;
+      if (
+        !l ||
+        !l.newest ||
+        !this.loadsOn ||
+        (l.route.loads || []).length === 0
+      ) {
+        return "";
+      }
+      return this.turnedAt === this.landing &&
+        !this.stable &&
+        !this.whyNot(l.route)
+        ? waits() + LOADS_YET_TEXT
+        : "Cockpit set-up has yet " + LOADS_YET_TEXT;
+    }
+
+    /**
      * w, the route waiting, sent with a tap on Send, see anew, with its
      * departure, see withDeparture, and returns it, once it is still the
      * route waiting and can set: else null. Looked up before the set-up
@@ -7862,15 +7908,21 @@
       ) {
         return null;
       }
-      this.lateLoads = null;
       const generation = this.generation;
       /** @type {string[]} */
       const skipped = [];
       const w = { route: l.route, departure: null, fixes: [] };
       const plan = this.decideLoads(w, w, skipped);
       const load = plan ? this.sendLoad(plan, readBacks()) : null;
-      if (load) {
-        await load.sent;
+      try {
+        if (load) {
+          await load.sent;
+        }
+      } finally {
+        // Until then still to come, see pending; a set-up since has its own.
+        if (this.lateLoads === l) {
+          this.lateLoads = null;
+        }
       }
       if (generation !== this.generation || !current()) {
         return null;
@@ -7904,6 +7956,7 @@
         failed,
         later: Promise.resolve(null),
         sim: false,
+        late: true,
       });
       this.state = setupDoneText(told);
       this.latest = told;
@@ -8143,7 +8196,7 @@
       this.setupRoute = w.route;
       this.ranRoute = w.route;
       const started =
-        "Cockpit set-up started: the avionics' power lasted, setting up";
+        SETUP_RUNS_TEXT + ": the avionics' power lasted, setting up";
       console.log("[SkyDemonConnect] " + started);
       this.state = started + this.armedLine(w);
       this.done = false;
@@ -9215,7 +9268,7 @@
      * signals, see powerSignals, after SETUP_SIGNALS_MS.
      */
     waitForPower() {
-      const waits = "Cockpit set-up waits for the avionics' power";
+      const waits = SETUP_WAITS_TEXT;
       if (!this.told) {
         this.told = true;
         this.waitedAt = Date.now();
@@ -11848,6 +11901,25 @@
   }
 
   /**
+   * Why a cockpit set-up doesn't load route's fuel and payload as the
+   * aircraft stands now, "" where nothing keeps it from it, see loadsPlan.
+   * @param {ServerRoute} route
+   * @param {LoadsRecord | null} record
+   */
+  function loadsHeldUp(route, record) {
+    if ((route.loads || []).length === 0) {
+      return "none in the route";
+    }
+    if (!enginesOff()) {
+      return "the engines run";
+    }
+    if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
+      return "the parking brake is off";
+    }
+    return record && record.own ? ownWhy(record, route) : "";
+  }
+
+  /**
    * The route's fuel and payload as the EFB app's Load puts them, see
    * loadPlan, null where they aren't loaded, which skipped says: only
    * with the engines off and the parking brake set, in an aircraft with
@@ -11859,18 +11931,10 @@
    * @param {string[]} skipped
    */
   function loadsPlan(w, record, skipped) {
-    let why = "";
+    let why = loadsHeldUp(w.route, record);
     /** @type {ReturnType<typeof loadPlan> | null} */
     let plan = null;
-    if ((w.route.loads || []).length === 0) {
-      why = "none in the route";
-    } else if (!enginesOff()) {
-      why = "the engines run";
-    } else if (!SimVar.GetSimVarValue("BRAKE PARKING POSITION", "bool")) {
-      why = "the parking brake is off";
-    } else if (record && record.own) {
-      why = ownWhy(record, w.route);
-    } else {
+    if (!why) {
       try {
         const all = loadPlan(w.route);
         // Fuel in assumed litres may be kg: the payload goes alone.
@@ -12091,9 +12155,8 @@
   function loadedLine(plan) {
     const read = loadedParts(plan);
     const line =
-      (read.ok
-        ? "Fuel and payload, SkyDemon's: "
-        : "Fuel and payload only partly loaded: ") + read.parts.join("; ");
+      (read.ok ? LOADED_LINE_START : "Fuel and payload only partly loaded: ") +
+      read.parts.join("; ");
     return { line, ok: read.ok, fuel: read.fuel };
   }
 
@@ -14936,6 +14999,11 @@
       if (this.flight !== flight || !this.setup.airportDue(flew)) {
         return;
       }
+      // What it did before a landing is of the flight before, see dropSetup.
+      if (this.setup.startedOver(this.blocks)) {
+        this.setupDone = "";
+        this.fuelLine = "";
+      }
       this.saySetup(
         this.setup.airport(
           () => this.flight === flight && inFlight(),
@@ -15239,9 +15307,9 @@
      * alone. With the route held, lastId, so that SkyDemonConnect
      * started in flight hands it out, not the first of its file. With
      * what became of the route, see toldQuery, and what the cockpit
-     * set-up did in this flight, else what it does, e.g. that it waits for
-     * the avionics' power, or why it didn't set up, which SkyDemonConnect
-     * logs and hands on to the EFB app's page while the plugin asks, and
+     * set-up did in this flight, with what it is yet to do, see
+     * CockpitSetup.pending, else what it does, e.g. that it waits for the
+     * avionics' power, or why it didn't set up, which SkyDemonConnect logs and hands on to the EFB app's page while the plugin asks, and
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
      * notes, what it logged of how it set the cockpit, see setupNote, for
      * the log.
@@ -15249,6 +15317,7 @@
      */
     pollUrl(notes) {
       const failed = this.failedSave;
+      const state = this.setupDone ? this.setup.pending() : this.setup.state;
       return (
         this.url +
         (failed && failed.loadFailed
@@ -15259,11 +15328,8 @@
         (failed && failed.tooMany ? "&tooMany=" + queryValue(failed.id) : "") +
         (this.lastId ? "&holds=" + queryValue(this.lastId) : "") +
         this.toldQuery() +
-        (this.setupDone
-          ? "&setup=" + queryValue(this.setupDone)
-          : this.setup.state
-            ? "&setupState=" + queryValue(this.setup.state)
-            : "") +
+        (this.setupDone ? "&setup=" + queryValue(this.setupDone) : "") +
+        (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         notesQuery(notes || [])
       );

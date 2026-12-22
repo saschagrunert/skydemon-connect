@@ -290,6 +290,16 @@
   // What the set-up's state adds where it leaves a route alone, as that
   // starts where the flight just flown began, see CockpitSetup.heldUp.
   const SET_UP_FLOWN_TEXT = ". Tap " + SET_UP_NOW + " to set it up";
+  // What a cockpit set-up says while it waits for the avionics' power,
+  // and once it runs, the EFB app's own or a route plugin's, and how it
+  // ends what tells that it has yet to load the fuel and payload, see
+  // CockpitSetup.pending: the EFB app's page tells its steps by them.
+  const SETUP_WAITS_TEXT = "Cockpit set-up waits for the avionics' power";
+  const SETUP_RUNS_TEXT = "Cockpit set-up started";
+  const LOADS_YET_TEXT = "to load the fuel and payload";
+  // How the line of the fuel and payload loaded starts, see loadedLine,
+  // by which the EFB app's page tells them.
+  const LOADED_LINE_START = "Fuel and payload, SkyDemon's: ";
   // What the EFB app has a route plugin do with a tap, see
   // routeserver.AskPluginPath: load the newest route, or set up the
   // cockpit.

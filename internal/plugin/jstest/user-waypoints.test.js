@@ -829,34 +829,26 @@ test("the EFB names the points as the G1000, in the log and to the avionics", as
   for (const p of g1000Plan.legs) {
     assert.equal(names[p.index], p.user || p.fix.icao.substring(7).trim());
   }
-  // A user waypoint keeps its position below its name, a facility none.
+  // A user waypoint keeps its position, a facility none.
   assert.equal(legs.legs[0].toPos, "N5000.0 E00706.0");
   assert.equal(legs.legs[1].toPos, "");
-  const html = app.routeHtml({ route: ROUTE, legs }, null);
-  assert.ok(
-    html.includes(
-      'VRP01<div class="sdc-pos">' +
-        sdcList('<span class="sdc-nowrap">N5000.0 E00706.0</span>') +
-        "</div>",
-    ),
-    html,
-  );
-  assert.ok(
-    html.includes(
-      'TWN01<div class="sdc-pos">' +
-        sdcList('<span class="sdc-nowrap">N5006.0 E00754.0</span>') +
-        "</div>",
-    ),
-    html,
-  );
-  assert.ok(
-    html.includes(
-      'USR01<div class="sdc-pos">' +
-        sdcList('<span class="sdc-nowrap">N5018.0 E00754.0</span>') +
-        "</div>",
-    ),
-    html,
-  );
+  // Told below its row at a tap on it.
+  for (const [name, pos] of [
+    ["VRP01", "N5000.0 E00706.0"],
+    ["TWN01", "N5006.0 E00754.0"],
+    ["USR01", "N5018.0 E00754.0"],
+  ]) {
+    const html = app.routeHtml(
+      { route: ROUTE, legs },
+      null,
+      names.indexOf(name),
+    );
+    const row = html
+      .split("<tr")
+      .find((r) => r.startsWith(' class="sdc-more"'));
+    assert.ok(html.includes('<td class="sdc-to">' + name), html);
+    assert.ok(row.includes(sdcList(pos)), name + ": " + row);
+  }
 
   // The avionics get positions named so, and a cruise at a flight level
   // as the level, as the framework's JS_FlightAltitude has it.

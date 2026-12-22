@@ -55,9 +55,9 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   MSFS: the copy MSFS starts can reach it.
 - **The icon is red, with a cross:** hover over it for the problem, see
   [the tray icon and menu](#in-the-tray-icon-and-menu).
-- **The cockpit was set up wrongly:** tap the EFB app's status line for
-  what was set and from where, set it yourself, and report it; the
-  [switch](cockpit-setup.md#the-switch) turns the set-up off.
+- **The cockpit was set up wrongly:** the EFB app's page **Cockpit**
+  says what was set and from where: set it yourself, and report it; the
+  [switch](cockpit-setup.md#the-switch) there turns the set-up off.
 
 ## By feature
 
@@ -67,7 +67,7 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   isn't installed. See [The EFB app](efb.md#the-efb-app).
 - **The wrong route of a plan with several landings:** the tray menu
   says which is handed out; pick another one there, under **Route for the
-  avionics**, or in the EFB app's card **Plan**, with **Use this route**,
+  avionics**, or on the EFB app's page **Plan**, with **Use this route**,
   see [Routes with several landings](routes.md#routes-with-several-landings).
 - **The GTN doesn't list SKYDEMON, importing it fails, or points show
   as `USRnnn`:** see [the TDS GTNXi](avionics.md#the-tds-gtnxi).
@@ -126,8 +126,8 @@ With the EFB app's words in brackets, where they differ.
 
   MSFS still loads its data: at the route's start it loads again once
   they are found. Without `retrying` it doesn't, e.g. as the aircraft
-  moved off first: tap the EFB app's status line, then **Load again in
-  the G1000**. [Why](rules.md#points-matched-to-the-sims)
+  moved off first: tap **Load again in the G1000** on the EFB app's
+  page **Cockpit**. [Why](rules.md#points-matched-to-the-sims)
 
 - `EDDP-EDAC loaded without 3 altitudes`
 
@@ -139,7 +139,7 @@ With the EFB app's words in brackets, where they differ.
   `EDDP-EDAC not loaded: the aircraft moved off first`, then the same (EFB:
   `EDDP-EDAC not loaded: saved before this flight, starts 42 NM away. To load it, tap Load in the G1000`)
 
-  Do so on the [EFB app's page](efb.md#the-status-line).
+  Do so on the [EFB app's page](efb.md#cockpit).
   [Why](rules.md#loading-and-sending)
 
 - `No route for this flight: EDDP-EDAC starts 42 NM away` (EFB:
@@ -181,18 +181,19 @@ With the EFB app's words in brackets, where they differ.
 - `Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, NAV`, with
   `FUEL/PAYLOAD`, short `LOAD`, for the fuel and payload, `PAYLOAD`
   where it leaves the fuel out (EFB:
-  `Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, QNH 1018, COM DEL/ATIS, NAV INN, fuel and payload`;
+  `Cockpit set 14:32Z`, with its values below;
   a route plugin's `The G1000: Cockpit set 14:32Z: …`)
 
-  Change what you want; the status line, tapped, lists what was set and
-  why not the rest. [Why](rules.md#what-the-cockpit-set-up-sets)
+  Change what you want; the EFB app lists what was set and why not
+  the rest. [Why](rules.md#what-the-cockpit-set-up-sets)
 
 - `Cockpit set: ALT 5500, HDG 075; not taken: COM1, ADF`,
-  `Cockpit set-up not taken: …` (EFB: `Cockpit set 14:32Z: …`,
-  `Cockpit set-up 14:32Z: not taken: …`)
+  `Cockpit set-up not taken: …` (EFB:
+  `This aircraft didn't take all of the cockpit set-up`, `Cockpit set 14:32Z`,
+  `Cockpit set-up 14:32Z`)
 
   The aircraft didn't take those, also when set again: set them
-  yourself. Tapped, the status line says why, e.g.
+  yourself. The EFB app's page **Cockpit** says why, e.g.
   `COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own`.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
@@ -208,13 +209,15 @@ With the EFB app's words in brackets, where they differ.
   Push the BARO knob to leave STD. [Why](rules.md#the-altimeter)
 
 - `Cockpit set again: ALT FL110`, `Cockpit set again: nothing set` (EFB:
-  `Cockpit set again 14:40Z (the route changed): …`,
-  `Cockpit set again 14:40Z (changed in the sim): COM GUARD`)
+  `Cockpit set again 14:40Z (the route changed)`,
+  `Cockpit set again 14:40Z (changed in the sim)`)
 
   The route was saved again, or another from there loaded or sent: what
   it changed is set again, what you changed stays, and so does what the
-  route has none of now, as the status line, tapped, says, e.g.
-  `ALT 4500 stays: no altitude on the route now`: set it yourself.
+  route has none of now, as **All it set, and why** says, e.g.
+  `ALT 4500 stays: no altitude on the route now`: set it yourself. The
+  EFB app's page marks each value set again with `changed`, and lists
+  what was set the first time below `Set before:`.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012` (EFB:
@@ -271,8 +274,10 @@ With the EFB app's words in brackets, where they differ.
 
 ### On the EFB app's page
 
-Its status line, cards and own notifications; SkyDemonConnect's notices
-it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
+Its status line, pages and own notifications; SkyDemonConnect's notices
+it shows too are under [balloons](#in-balloons-and-the-trays-boxes). Left
+out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`,
+`Nothing else known` and `Tap a point for more of its leg`.
 
 - `Flight started: asking SkyDemonConnect for the route`,
   `Not sent yet: waiting for the aircraft's position`,
@@ -282,11 +287,50 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   `Importing your latest SimBrief plan on the PC…`,
   `Replacing it with SimBrief's plan on the PC…`, `Keeping yours…`,
   `Cockpit set-up waits for the avionics' power to last`,
-  `Cockpit set-up started: the avionics' power lasted, setting up`
+  `Cockpit set-up started: the avionics' power lasted, setting up`,
+  `Cockpit set-up has yet to load the fuel and payload`
 
   Under way: the line then says how it went.
 
-- `No SkyDemon route on this PC yet: save one in SkyDemon on the PC`
+- `Turn on the battery`, `Now turn on the avionics` (status line:
+  `Turn on the avionics`), `Stop the aircraft` (status line:
+  `Stop to have the cockpit set`), `Go to EDDP` (status line: what became
+  of the route, or `Not at the route's start`), with `Step 3 of 5`
+
+  The next step to a set cockpit: do so, and the cockpit is set by
+  itself. [Why](rules.md#when-the-cockpit-is-set-up)
+
+- `The fuel and payload are loaded by themselves once the avionics have power`,
+  `The fuel and payload are loaded in 3 seconds, once their power has lasted`,
+  `Loading the fuel and payload`
+
+  You set the cockpit with a tap after the landing, with the engine
+  running: turn on the battery and the avionics, and they are loaded.
+  [Why](rules.md#when-the-cockpit-is-set-up)
+
+- `Avionics are starting`, `The cockpit is set in 3 seconds, once their power has lasted`,
+  `Setting the cockpit`; `Will be set`, `Will be set for EDDP`,
+  `Will be set again`,
+  `Also the COM radios for EDDP and the NAV radios for the route`,
+  `The QNH and the COM radios`, `Will be loaded with the cockpit set-up`,
+  `Not set yet`
+
+  Nothing to do: the page then says `Route loaded, cockpit set`,
+  `Loaded with the cockpit set-up`.
+
+- `On already? Then this aircraft doesn't tell the app that it has power, so the app can't set the cockpit: set it by hand`
+
+  Do so if the battery and the avionics are on, and report the aircraft.
+  [Why](rules.md#when-the-cockpit-is-set-up)
+
+- `The aircraft differs from SkyDemon's`
+
+  Tap it: the seats, tanks or masses of the two aircraft differ, e.g. a
+  profile made for another variant. Check the load.
+  [Why](rules.md#fuel-and-payload)
+
+- `No SkyDemon route on this PC yet: save one in SkyDemon on the PC`,
+  `No route yet`
 
   Do so.
 
@@ -304,8 +348,8 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 
   Do so, or park there and shut down. [Why](rules.md#which-route-counts)
 
-- `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg`; in the pilot log
-  `EDDS (no route)`, `EDDS → EDMA (no route)`,
+- `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg`; in place of
+  the route's name `EDDS (no route)`, `EDDS → EDMA (no route)`,
   `EDDS → no airport (no route)`
 
   Nothing to do: no route counts for the flight.
@@ -336,7 +380,7 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 
 - `Cockpit set-up waits for the avionics' power`, with `Power: …`, e.g.
   `Power: avionics bus 0 V, avionics circuit off, main bus 24 V, avionics master off, general panel on`,
-  and after 30 seconds `Power after 30 s: …`
+  and after 30 seconds `Power after 30 s: …`, below **What it waits for**
 
   Turn on the battery and the avionics. An aircraft whose signals tell
   no power isn't set up: set it yourself, and report it.
@@ -357,7 +401,7 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   `Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off. Tap Set up the cockpit now to set it up` (route plugin's: after `The G1000: `)
 
   Back where it took off, e.g. after circuits: tap **Set up the cockpit
-  now**, below the status line, to set it up.
+  now** to set it up.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up: no airport where the aircraft stands`,
@@ -367,7 +411,7 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   No route counts, and MSFS has no airport within 5 NM, or didn't
   answer. [Why](rules.md#when-the-cockpit-is-set-up)
 
-- `Cockpit set: QNH 1018, COM DEL/ATIS`, the status line tapped
+- `Cockpit set 14:32Z`, and below **All it set, and why**
   `For EDDS, without a route: your newest route starts 120 NM away`,
   `For EDDS, without a route: no SkyDemon route on this PC`,
   `For EDDS, without a route: set up anew with a tap` or, with a route too,
@@ -376,6 +420,12 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   No route counts, or you tapped away from its start: the airport was
   set up, see [Without a route](cockpit-setup.md#without-a-route).
   [Why](rules.md#when-the-cockpit-is-set-up)
+
+- `Cockpit set 14:32Z, for the route before`
+
+  Another route came since, e.g. loaded in flight: the cockpit wasn't set
+  for it. It is at that route's start, or with a tap on **Set up the
+  cockpit now** once there. [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up anew: …`, after a tap (on the MFD too, there also
   `Cockpit not set up: taxiing`), `Cockpit not set up (MSFS didn't answer)`,
@@ -397,6 +447,7 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set-up is off`, `Not loaded by the cockpit set-up`,
+  `Not loaded by the cockpit set-up: the route was kept out of the G1000`,
   `Fuel and payload not loaded: …`, e.g.
   `Fuel and payload not loaded: the parking brake is off`,
   `Fuel and payload not loaded: you changed them since (fuel 25.0 gal, was 39.7 gal)`
@@ -406,10 +457,14 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   `Fuel and payload only partly loaded: …`,
   `Fuel not loaded: its unit unknown, …`,
   `The cockpit set-up loads them at the route's start (5.6 NM away)`,
-  `The G1000 loads them at the route's start`
+  `The G1000 loads them at the route's start`,
+  `The cockpit set-up won't load them: the engines run` or
+  `Not the fuel and payload: the engines run`
 
-  Tap **Load fuel and payload**, keep the aircraft's, or let the set-up
-  load them, with [their switch](cockpit-setup.md#the-switch) on.
+  Tap **Load fuel and payload**, stop the engines and set the parking
+  brake before the set-up, load a route you kept out of the avionics,
+  keep the aircraft's, or let the set-up load them, with
+  [their switch](cockpit-setup.md#the-switch) on.
   [Why](rules.md#fuel-and-payload)
 
 - `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L (37.0 gal); payload on 3 stations`
@@ -420,7 +475,8 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 - `Fuel and payload only partly loaded again at …`,
   `Fuel and payload not loaded again (…)`,
   `SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 20.0 gal)`
-  or `… not loaded again, the aircraft isn't parked at the route's start`
+  or `… not loaded again, the aircraft isn't parked at the route's start`,
+  `SkyDemon's fuel and payload changed since the set-up`
 
   Tap **Load fuel and payload**, or keep yours.
   [Why](rules.md#fuel-and-payload)

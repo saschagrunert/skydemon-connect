@@ -59,6 +59,8 @@
       // legs is how many legs the aircraft has flown in this flight.
       /** @type {() => number} */
       this.legs = () => 0;
+      // saidLeg is legs as it last said something, see say.
+      this.saidLeg = 0;
       // again: the load running is a load again, see loadAgain.
       this.again = false;
     }
@@ -263,6 +265,7 @@
      * weighs now, as long as it says so.
      */
     say(text, weigh) {
+      this.saidLeg = this.legs();
       this.status.set(text);
       this.weighing = !!weigh;
       this.weighFailed = false;

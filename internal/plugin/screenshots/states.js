@@ -74,7 +74,7 @@
   const AWAY = { "PLANE LATITUDE": 50.86, "PLANE LONGITUDE": 7.14 };
 
   // The first of a round trip's two routes, EDKB to EDFE and back, as
-  // SkyDemon saves a plan with a landing: the planning card offers both.
+  // SkyDemon saves a plan with a landing: the page Plan offers both.
   const ROUTE = {
     id: "r",
     name: "EDKB-EDFE",
@@ -198,13 +198,20 @@
     ],
   };
 
-  /** The route as the newest, shown on the page with its legs. */
+  /**
+   * The route as the newest, shown on the page with its legs, the sim's
+   * facilities at its points looked up.
+   */
   function withRoute({ sender, get }) {
     sender.away = false;
     sender.flight = 1;
     // Asked before, so that the status line offers what it can do.
     sender.firstAsk = false;
     sender.route = ROUTE;
+    sender.facs = Object.assign(get("noFacilities")(), {
+      id: ROUTE.id,
+      result: { facs: FACILITIES, idents: IDENTS, failed: 0 },
+    });
     sender.details.set({
       route: ROUTE,
       legs: get("legsOf")(ROUTE, FACILITIES, IDENTS),
@@ -233,7 +240,7 @@
   }
 
   // The sim's METARs near the route, made up, as the app keeps them for
-  // the live card's nearest, see SimWeather.keep: Cologne/Bonn's, near
+  // the page Flight's nearest, see SimWeather.keep: Cologne/Bonn's, near
   // the start, and Frankfurt's, near the third leg.
   const METARS = [
     {
@@ -289,6 +296,35 @@
       "GROUND VELOCITY": 8,
     })),
   );
+
+  // With the battery and the avionics off, as an aircraft cold and dark.
+  const COLD = Object.assign({}, AIRCRAFT, {
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
+  });
+
+  /**
+   * At the route's start, the route handed to the avionics, the cockpit
+   * set-up waiting for their power, with the SimVars later, which come
+   * then, and seconds after.
+   */
+  async function waiting(app, later, seconds) {
+    const { sender, get, values } = app;
+    withRoute(app);
+    sender.lastId = ROUTE.id;
+    sender.sentId = ROUTE.id;
+    sender.sent.set(true);
+    sender.say("Handed to the avionics at " + get("zuluNow")());
+    sender.setup.tick(() => true, false);
+    await sender.setUp(ROUTE, FACILITIES, sender.flight);
+    sender.refreshPage();
+    Object.assign(values, later);
+    sender.refreshPage();
+    // Their power as of then, as the clock is paused, see render.js.
+    if (sender.setupSteps.since > 0) {
+      sender.setupSteps.since = Date.now() - seconds * 1000;
+    }
+    sender.refreshPage();
+  }
 
   /**
    * The flight's ticks from the takeoff at the start at 14:45Z at 112 kt
@@ -364,51 +400,120 @@
   const OFFERED =
     "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
 
+  /** The route saved during the flight, away from its start, see OFFERED. */
+  function offered(app) {
+    const { sender } = app;
+    withRoute(app);
+    sender.lastId = ROUTE.id;
+    sender.say(OFFERED);
+    // As Sender.offer leaves it: the cockpit set-up waits for the start.
+    sender.waiting = { first: true, start: true };
+    sender.showCanLoad();
+    sender.refreshPage();
+  }
+
   window.screenshotStates = {
     // Before the flight: saved during it, away from its start, so not
     // sent yet; the cockpit set-up waits for the start.
-    before: {
+    plan: {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup: offered,
+    },
+    // The same with what the route is planned with and where the fuel and
+    // payload go, below a tap.
+    "plan-expanded": {
       widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       setup(app) {
-        const { sender } = app;
-        withRoute(app);
-        sender.lastId = ROUTE.id;
-        sender.say(OFFERED);
-        sender.waiting = { first: true, start: true };
-        sender.showCanLoad();
-        sender.refreshPage();
+        const { view } = app;
+        offered(app);
+        view.toggle("about");
+        view.toggle("fuel");
       },
     },
-    // Before the flight with the route's details, the fuel and payload
-    // and the tools open, the cockpit set-up off.
-    "before-expanded": {
+    // At the start, cold and dark; then with the battery on; then the
+    // avionics, for three seconds.
+    battery: {
       widths: TABLET,
-      simVars: Object.assign({}, AIRCRAFT, AWAY),
-      setup(app) {
-        const { sender, view } = app;
-        withRoute(app);
-        sender.lastId = ROUTE.id;
-        sender.say(OFFERED);
-        sender.showCanLoad();
-        sender.setupSwitch.on.set(false);
-        sender.setup.on = false;
-        sender.refreshPage();
-        view.toggle("route");
-        view.toggle("fuel");
-        view.toggle("tools");
+      simVars: COLD,
+      setup: (app) => waiting(app, {}, 0),
+    },
+    starting: {
+      widths: TABLET,
+      simVars: COLD,
+      setup: (app) =>
+        waiting(
+          app,
+          {
+            "ELECTRICAL MAIN BUS VOLTAGE": 24,
+            "ELECTRICAL AVIONICS BUS VOLTAGE": 24,
+          },
+          3,
+        ),
+    },
+    // The route sent and the cockpit set up at its start.
+    cockpit: {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        await sentAtStart(app);
+        app.sender.refreshPage();
+      },
+    },
+    // The same in the air, opened with a tap, with all the set-up did.
+    "cockpit-expanded": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        await flying(app);
+        app.view.pick("cockpit");
+        app.view.toggle("setup");
       },
     },
     // In the air on the third leg, after the route was sent and the
     // cockpit set up at its start, also in a wide window.
     flight: { widths: [936, 1280], simVars: AIRCRAFT, setup: flying },
-    // The same, with the status line tapped: all the set-up did.
-    "flight-status": {
+    // Landed at the destination, stopped, its engine off.
+    landed: {
       widths: TABLET,
       simVars: AIRCRAFT,
       async setup(app) {
         await flying(app);
-        app.view.toggle("status");
+        const end = ROUTE.points[ROUTE.points.length - 1];
+        const near = {
+          "PLANE LATITUDE": end.lat + 0.02,
+          "PLANE LONGITUDE": end.lon - 0.02,
+        };
+        const on = {
+          "PLANE LATITUDE": end.lat,
+          "PLANE LONGITUDE": end.lon,
+          "PLANE ALT ABOVE GROUND": 0,
+          "SIM ON GROUND": 1,
+        };
+        track(app, [
+          {
+            "E:ZULU TIME": zulu(15, 21),
+            "PLANE LATITUDE": ROUTE.points[3].lat,
+            "PLANE LONGITUDE": ROUTE.points[3].lon,
+          },
+          Object.assign({ "E:ZULU TIME": zulu(15, 24) }, near),
+          Object.assign({ "E:ZULU TIME": zulu(15, 26) }, on, {
+            "GROUND VELOCITY": 50,
+          }),
+          { "E:ZULU TIME": zulu(15, 27), "GROUND VELOCITY": 8 },
+          {
+            "E:ZULU TIME": zulu(15, 29),
+            "GROUND VELOCITY": 0,
+            "BRAKE PARKING POSITION": 1,
+          },
+          {
+            "E:ZULU TIME": zulu(15, 30),
+            "ENG COMBUSTION:1": 0,
+            "ENG FUEL FLOW GPH:1": 0,
+          },
+        ]);
+        app.sender.refreshPage();
       },
     },
     // Taxiing out at the start with 80 L of fuel, as the set-up loaded

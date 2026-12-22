@@ -33,10 +33,10 @@ brings:
 
 <p align="center">
 <img src="docs/images/efb/flight-936.png" width="420"
-alt="SkyDemonConnect's EFB app in flight: the status line of what was
-sent and set up, what the aircraft does now, the block times, the
-route's pilot log with live times, the fuel and payload, the card Plan
-and Tools">
+alt="SkyDemonConnect's EFB app in flight: its pages Plan, Cockpit and
+Flight, the status line, the next point, what the aircraft does now, the
+route's pilot log with live times, the nearest METAR and the block
+times">
 </p>
 
 These pages are of the newest code, which may do more than the latest
@@ -99,8 +99,8 @@ release: for the pages of that version, follow the links on
    says next what it set up in the cockpit, e.g. of a route with its fuel
    and payload and no VOR or NDB
    `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, LOAD`.
-4. Open the EFB app **SkyDemonConnect**: its status line says what was
-   set up, and it shows the route as a pilot log.
+4. Open the EFB app **SkyDemonConnect**: its page **Cockpit** says
+   what was set up, its page **Flight** shows the route as a pilot log.
 
 Elsewhere and in flight it works differently, see
 [The G1000](docs/avionics.md#the-g1000). Next, read

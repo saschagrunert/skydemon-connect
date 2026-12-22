@@ -294,8 +294,9 @@ type Route struct {
 	// fuel and payload then, settings of SkyDemonConnect's, and
 	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
 	// did, as its page shows it, "" for nothing, and CockpitSetupState
-	// what it does meanwhile, e.g. that it waits for the avionics' power:
-	// the route server sets them with each answer, as Follows.
+	// what it does meanwhile or has yet to do, e.g. that it waits for the
+	// avionics' power: the route server sets them with each answer, as
+	// Follows.
 	CockpitSetup      bool   `json:"cockpitSetup"`
 	CockpitLoads      bool   `json:"cockpitLoads"`
 	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`

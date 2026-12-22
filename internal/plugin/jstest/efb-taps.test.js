@@ -189,10 +189,16 @@ test("Sender: Load in the G1000 and Set up the cockpit now tapped at once are bo
     box.caught = {};
     const done = taps.map((tap) => s[tap]());
     assert.deepEqual(box.asked, [ASK + asks[0]]);
-    assert.match(
-      s.status.get(),
-      asks[1] === "setup" ? /set up the cockpit…$/ : /load EDAA-EDBB…$/,
-    );
+    // Each said in its own place.
+    const both = () => {
+      assert.equal(s.status.get(), "Asking the G1000 to load EDAA-EDBB…");
+      assert.equal(
+        s.page.get().asks,
+        "Asking the G1000 to set up the cockpit…",
+      );
+    };
+    both();
+    assert.equal(s.page.get().send, false);
     await settle();
     assert.equal(box.asked.length, 1);
     box.caught[1000]();
@@ -202,6 +208,18 @@ test("Sender: Load in the G1000 and Set up the cockpit now tapped at once are bo
       asks.map((what) => ASK + what),
     );
     assert.deepEqual(notes, []);
+    await poll(s);
+    both();
+    // The plugin takes the load first: the set-up still waits.
+    box.route = told("loaded");
+    await poll(s);
+    assert.equal(s.status.get(), "The G1000: EDAA-EDBB loaded");
+    assert.match(s.page.get().asks, /^Asking the G1000 to set up/);
+    box.route = Object.assign(told("loaded"), {
+      cockpitSetupState: "Cockpit set-up started",
+    });
+    await poll(s);
+    assert.equal(s.page.get().asks, "");
   }
 });
 
@@ -229,7 +247,15 @@ test("Sender: Set up the cockpit now, where a route plugin loads the routes, ask
   assert.equal(s.canSetUp.get(), true);
   await s.setUpNow();
   assert.deepEqual(box.asked, [ASK + "setup"]);
-  assert.equal(s.status.get(), "Asking the G1000 to set up the cockpit…");
+  // Said in the cockpit's place, what happened to the route staying.
+  assert.equal(s.page.get().asks, "Asking the G1000 to set up the cockpit…");
+  assert.equal(
+    s.status.get(),
+    "The G1000 loads SkyDemon's routes in this aircraft",
+  );
+  await poll(s);
+  assert.match(s.page.get().asks, /^Asking the G1000 to set up/);
+  assert.doesNotMatch(s.status.get(), /^Asking/);
   assert.deepEqual(keys, []);
 });
 

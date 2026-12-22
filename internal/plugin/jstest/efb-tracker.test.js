@@ -717,9 +717,9 @@ test("magnetic and position: a true track as magnetic by the sim's variation, a 
     ],
   };
   const html = routeHtml({ route, legs: legsOf(route, [null, null]) }, null);
-  assert.ok(html.includes("Trk (°M)"), html);
+  assert.ok(html.includes("Trk °M"), html);
   // Its leg's track, 090° true, as 093, without an "M" under °M.
-  assert.ok(html.includes("<td>093<div"), html);
+  assert.ok(html.includes("<td>093</td>"), html);
 
   // Without the sim's variation, true.
   const plainApp = app();
@@ -766,12 +766,12 @@ test("the live log's times and the headings from 30 kt on, not below", () => {
   };
   t.legIndex = 1;
   t.flow = 8;
-  assert.deepEqual(plain(t.ahead(route, 0, 29.9, 40, { lat: 50, lon: 8 })[1]), {
-    ete: null,
-    eta: null,
-    fuel: null,
-  });
+  const { nm, ...slow } = t.ahead(route, 0, 29.9, 40, { lat: 50, lon: 8 })[1];
+  assert.deepEqual(plain(slow), { ete: null, eta: null, fuel: null });
+  // How far it is, whatever the speed.
+  assert.ok(Math.abs(nm - 38.6) < 0.1, String(nm));
   const at = t.ahead(route, 0, 30, 40, { lat: 50, lon: 8 })[1];
+  assert.equal(at.nm, nm);
   assert.ok(at.ete > 0 && at.eta > 0 && at.fuel < 40, JSON.stringify(at));
 });
 
@@ -1647,15 +1647,15 @@ test("Sender: the block times of a flight, from its first tick, also when its fi
   s.tick();
   assert.equal(s.times.get().offBlocks, 3600);
   assert.equal(phase(), "flight");
-  // The next one, its first poll before its first tick: before, also
+  // The next one, its first poll before its first tick: the plan, also
   // after that tick.
   s.leaveFlight();
   s.startFlight();
   assert.equal(s.times.get().offBlocks, null);
-  assert.equal(phase(), "before");
+  assert.equal(phase(), "plan");
   s.tick();
   assert.equal(s.times.get().offBlocks, null);
-  assert.equal(phase(), "before");
+  assert.equal(phase(), "plan");
   // The next one, its first tick before its first poll: what that tick
   // saw stays, e.g. the engine start.
   s.leaveFlight();
@@ -1664,10 +1664,10 @@ test("Sender: the block times of a flight, from its first tick, also when its fi
   s.tick();
   s.startFlight();
   assert.equal(s.times.get().engineStart, 3600);
-  assert.equal(phase(), "before");
+  assert.equal(phase(), "plan");
 });
 
-test("Sender: a new flight starts before, its block times over, also before the next tick", async () => {
+test("Sender: a new flight starts with the plan, its block times over, also before the next tick", async () => {
   const { s, values } = talking({});
   values["SIM ON GROUND"] = 1;
   s.startFlight();
@@ -1679,7 +1679,7 @@ test("Sender: a new flight starts before, its block times over, also before the 
   s.startFlight();
   assert.equal(s.times.get().offBlocks, null);
   assert.equal(s.setupsRunning, 0);
-  assert.equal(s.page.get().phase, "before");
+  assert.equal(s.page.get().phase, "plan");
   // A set-up of the flight before, done since, counts for none.
   s.setupsRunning = 0;
   const flight = s.flight;

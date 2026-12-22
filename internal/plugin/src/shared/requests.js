@@ -116,8 +116,9 @@
    * unless the answer says it's off, also from an older one; loads alike
    * whether it loads the fuel and payload; setupDone, for the EFB app,
    * what the route plugin's set-up did, also with a 404, "" for nothing,
-   * see CockpitSetup, and setupState what it does meanwhile, e.g. that it
-   * waits for the avionics' power, "" for nothing; routeState, for the EFB
+   * see CockpitSetup, and setupState what it does meanwhile or has yet to
+   * do, see CockpitSetup.pending, e.g. that it waits for the avionics'
+   * power, "" for nothing; routeState, for the EFB
    * app, what the route plugin did with the route, see pluginRouteText,
    * and routeText what the MFD said of it, "" for nothing, also without a
    * route, and routeChosen whether the pilot had it load the route, see

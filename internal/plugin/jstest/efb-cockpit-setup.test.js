@@ -1231,7 +1231,8 @@ test("Sender: the cockpit set-up waits while off, away from the start, rolling o
 });
 
 test("Sender: why the cockpit set-up didn't load the fuel and payload, on their line", () => {
-  const { s } = talking({});
+  const { s, values } = talking({});
+  values["BRAKE PARKING POSITION"] = 1;
   const why = () => {
     s.refreshPage();
     return s.page.get().load;
@@ -1240,11 +1241,10 @@ test("Sender: why the cockpit set-up didn't load the fuel and payload, on their 
   s.canLoad.set(true);
   s.setup.state = "Cockpit not set up: taxiing";
   assert.equal(why(), "Not loaded by the cockpit set-up: taxiing");
+  // Waiting at the start: it will.
   s.setup.state = "Cockpit set-up waits for the avionics' power";
-  assert.equal(
-    why(),
-    "Not loaded by the cockpit set-up: it waits for the avionics' power",
-  );
+  assert.equal(why(), null);
+  assert.equal(s.page.get().later, "Will be loaded with the cockpit set-up");
   // Left alone, back where the flight flown began: why, and the tap.
   s.setup.state =
     "Cockpit left as it is: Aa - Bb starts near where the aircraft took off. Tap Set up the cockpit now to set it up";
@@ -1556,7 +1556,7 @@ test("Sender: a route plugin giving up a newer route leaves nothing said of the 
   assert.equal(s.page.get().send, true);
 });
 
-test("Sender: once the cockpit set-up ran for a route, a later one's fuel isn't promised to it", async () => {
+test("Sender: once the cockpit set-up ran for a route, a later one's fuel from elsewhere is said to load at its start", async () => {
   const box = { route: NAV_ROUTE };
   const { s } = cockpitSender(box);
   await poll(s);
@@ -1573,14 +1573,15 @@ test("Sender: once the cockpit set-up ran for a route, a later one's fuel isn't 
   await poll(s);
   await poll(s);
   assert.equal(s.canLoad.get(), true);
-  // Offered with why it isn't loaded, not that the set-up loads them at
-  // its start, which it won't, once a flight.
-  const load = s.page.get().load;
-  assert.equal(typeof load, "string");
-  assert.doesNotMatch(load, /loads them at the route's start/);
+  // The aircraft gets there by a move alone, which has it set up anew.
+  assert.equal(s.page.get().load, null);
+  assert.match(
+    s.page.get().later,
+    /^The cockpit set-up loads them at the route's start \(\d+ NM away\)$/,
+  );
 });
 
-test("Sender: what the app's own cockpit set-up did stays through an answer without a route, until another comes", async () => {
+test("Sender: what the app's own cockpit set-up did stays through an answer without a route, and as a route comes that changes nothing it set, until one from elsewhere comes", async () => {
   const box = { route: NAV_ROUTE };
   const { s } = cockpitSender(box);
   await poll(s);
@@ -1592,9 +1593,20 @@ test("Sender: what the app's own cockpit set-up did stays through an answer with
   box.route = NAV_ROUTE;
   await poll(s);
   assert.equal(s.setupStatus.get(), set);
+  // Saved again, nothing changed: the page tells it again, not that the
+  // cockpit is being set.
   box.route = Object.assign({}, NAV_ROUTE, { id: "n2" });
   await poll(s);
+  assert.equal(s.setupStatus.get(), set);
+  assert.equal(s.setupOf(), "route");
+  assert.equal(s.steps.get(), null);
+  box.route = Object.assign({}, NAV_ROUTE, {
+    id: "n3",
+    points: NAV_ROUTE.points.map((p) => Object.assign({}, p, { lat: 51 })),
+  });
+  await poll(s);
   assert.equal(s.setupStatus.get(), "");
+  assert.equal(s.setUpBefore(), "Cockpit set 01:00Z, for the route before");
 });
 
 test("Sender: a set-up held back for points not found stays held through an answer without a route", async () => {

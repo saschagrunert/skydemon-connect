@@ -399,7 +399,7 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
   assert.doesNotMatch(other, /From the sim|Defaults|handbook|<b>/);
 });
 
-test("view: Create SkyDemon aircraft in the tools, after a hint, showing what was made", () => {
+test("view: Create SkyDemon aircraft on the Cockpit page, after a hint, showing what was made", () => {
   const scope = app(Object.assign({ "E:ZULU TIME": 3600 }, TRAINER));
   const sender = new scope.Sender({}, null);
   let tapped = 0;
@@ -409,21 +409,19 @@ test("view: Create SkyDemon aircraft in the tools, after a hint, showing what wa
   view.onAfterRender(tree);
 
   const button = view.refs.create.instance;
-  assert.equal(button.children[0], "Create SkyDemon aircraft");
+  assert.equal(button.children[0], "Create");
   assert.equal(button.props.class, "sdc-button");
-  // Below the tools' line, the page's last part, in a row of buttons,
-  // after a short hint.
-  assert.equal(
-    view.refs.colA.instance.children.at(-1),
-    view.refs.toolsCard.instance,
-  );
-  const tools = view.refs.toolsMore.instance.children;
-  const row = tools.findIndex((c) => c.children.includes(button));
-  assert.equal(tools[row].props.class, "sdc-buttons");
-  assert.deepEqual(tools[row - 1].children, [
+  // In a card of its own, beside its head and a short hint.
+  const tools = view.refs.createCard.instance.children;
+  assert.equal(tools[0].props.class, "sdc-split");
+  const [text, aside] = tools[0].children;
+  assert.deepEqual(aside.children, [button]);
+  const [head, hint] = text.children;
+  assert.deepEqual(head.children, ["Create SkyDemon aircraft"]);
+  assert.deepEqual(hint.children, [
     "Makes a SkyDemon aircraft of this one, on the PC",
   ]);
-  assert.equal(tools[row - 1].props.class, "sdc-hint");
+  assert.equal(hint.props.class, "sdc-hint");
 
   button.listeners.click();
   assert.equal(tapped, 1);

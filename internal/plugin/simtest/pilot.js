@@ -47,6 +47,18 @@ class Pilot {
     });
   }
 
+  /** Switches the avionics and the battery off. */
+  powerOff() {
+    this.did("switches the avionics and the battery off");
+    this.set({
+      "ELECTRICAL MAIN BUS VOLTAGE": 0,
+      "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
+      "AVIONICS MASTER SWITCH:1": 0,
+      "CIRCUIT AVIONICS ON": 0,
+      "CIRCUIT GENERAL PANEL ON": 0,
+    });
+  }
+
   /** Starts the engine, which idles. */
   startEngine() {
     this.did("starts the engine");

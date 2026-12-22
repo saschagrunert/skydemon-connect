@@ -482,16 +482,28 @@ Both files:
 
 ## The EFB app's page
 
-<!-- efb/sender.js phaseNow; efb/view.js, sender-routes.js, opener.js,
-notices.js -->
+<!-- efb/sender.js phaseNow; efb/steps.js, pages.js, view.js,
+sender-routes.js, opener.js, notices.js -->
 
 Guide: [The EFB app](efb.md).
 
-1. The page shows "before the flight" until, in this flight, a route was
-   sent, the cockpit was set up for a route, also by a route plugin, or
-   the aircraft moved off blocks or has flown; then "from the route's
-   start on" until the flight ends.
-2. Each of SkyDemonConnect's notices is shown once, also should the app
+1. The page opens at **Plan**; at **Cockpit** once the newest route
+   counts and the aircraft stands at its start, a route was sent, or the
+   cockpit was set up for one, also by a route plugin; at **Flight** once
+   the aircraft moved off blocks or has flown, until the flight ends,
+   also through a turnaround. It never goes back in a flight. A tab
+   tapped stays until the next of them.
+2. The steps **Route**, **At its start**, **Battery**, **Avionics** and
+   **Cockpit set** show while the set-up waits for them, the last three
+   alone where it waits to set up an airport. For a route at its start
+   not while the avionics ask whether to load it; for one from elsewhere
+   the airport's stay, the question on the Route card alone. They show
+   again while a set-up tapped after another, or the fuel and payload
+   left for the turnaround, wait for power. The battery is on from 10 V
+   on its main bus, the avionics as in
+   [When the cockpit is set up](#when-the-cockpit-is-set-up). After 30
+   seconds at either, the page says that the aircraft may tell no power.
+3. Each of SkyDemonConnect's notices is shown once, also should the app
    load anew.
 
 ## The pilot log
@@ -503,9 +515,9 @@ Guide: [The pilot log](efb.md#the-pilot-log).
 1. A leg's true airspeed is the cruise profile's at its altitude, an
    indicated one made true by 2 % per 1000 ft; its time and fuel are in
    still air. The track is magnetic, `°T` in the heading where not every
-   track is.
+   track is, those then with an `M`.
 2. A point keeps the name it has as loaded in the G1000.
-3. Below an airport are its tower's frequency, else its
+3. Tapped, an airport shows its tower's frequency, else its
    [Radio](#com-radios) where it has no CTAF or Unicom of its own, else
    its CTAF, Unicom or Multicom, as `AFIS` or `RADIO` where its name says
    so; then its ATIS and elevation. A frequency listed twice shows by its
@@ -778,15 +790,15 @@ Without a route:
 
 ## What the cockpit set-up sets
 
-<!-- shared/setup-steps.js; efb/html.js (the status line);
+<!-- shared/setup-steps.js; efb/pages.js setupCells;
 route-plugin/message.js -->
 
 Guide: [What it sets](cockpit-setup.md#what-it-sets).
 
-1. The MFD's line shortens its parts to fit, then leaves the last out as
-   `…`, so that what wasn't taken is named; the EFB app's status line
-   says its own set-up in full, a route plugin's as the MFD, with the
-   time, and tapped, e.g.
+1. The MFD's line shortens its parts to fit, then leaves the last out
+   as `…`, so that what wasn't taken is named; the EFB app shows each
+   value of its own set-up, a route plugin's as the MFD, with the
+   time, and below a tap, e.g.
    `COM1 Delivery 121.855: EDDP's, of the sim's airport data`.
 2. What the EFB app set up stays shown until another route comes or the
    flight ends. A route plugin's shows after the avionics' name, at the
@@ -907,8 +919,7 @@ frequencies.js -->
 4. Each NAV radio's course goes to the course in to the VOR on its
    active, on the route's leg to it, by the station's own declination,
    else MSFS's variation; without a VOR, the first leg's. One other than
-   the heading bug's is on the status line as `CRS1` or `CRS2`, not on the
-   MFD.
+   the heading bug's is on the EFB app's page, not on the MFD.
 5. A first leg of no length sets neither:
    `Heading and course not set: a first leg of no length`.
 6. The ADF's standby goes to the route's first NDB, else

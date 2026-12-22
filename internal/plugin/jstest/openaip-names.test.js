@@ -202,24 +202,15 @@ test("the EFB's log shows openAIP's names in full, credited", async () => {
   assert.equal(legs.legs[0].toName, "ECHO (QQTA)");
   assert.equal(legs.legs[3].toName, "");
 
-  const html = app.routeHtml({ route: ROUTE, legs }, null);
+  // A tap on one tells its position.
+  const html = app.routeHtml({ route: ROUTE, legs }, null, 4);
   assert.ok(
-    html.includes(
-      'E<div class="sdc-pos">' +
-        sdcList(
-          "ECHO (QQTA)",
-          '<span class="sdc-nowrap">N5000.0 E00706.0</span>',
-        ) +
-        "</div>",
-    ),
+    html.includes('E<div class="sdc-pos">' + sdcList("ECHO (QQTA)") + "</div>"),
     html,
   );
-  assert.ok(
-    html.includes(
-      'VRP02<div class="sdc-pos">' +
-        sdcList('<span class="sdc-nowrap">N5000.0 E00724.0</span>') +
-        "</div>",
-    ),
+  assert.match(
+    html,
+    /VRP02<\/td>(?:(?!<tr).)*<\/tr><tr class="sdc-more">.*N5000\.0 E00724\.0/,
   );
   assert.ok(
     html.includes("Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0"),
@@ -344,11 +335,7 @@ test("SkyDemon's names of the pilot's user waypoints: their idents, no credit", 
     null,
   );
   assert.ok(
-    html.includes(
-      'TEST1<div class="sdc-pos">' +
-        sdcList("Test 1", '<span class="sdc-nowrap">N5000.0 E00706.0</span>') +
-        "</div>",
-    ),
+    html.includes('TEST1<div class="sdc-pos">' + sdcList("Test 1") + "</div>"),
     html,
   );
   assert.ok(!html.includes("openAIP") && !html.includes("GeoNames"), html);

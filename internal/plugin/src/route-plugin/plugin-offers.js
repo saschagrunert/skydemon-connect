@@ -531,6 +531,11 @@
       if (this.flight !== flight || !this.setup.airportDue(flew)) {
         return;
       }
+      // What it did before a landing is of the flight before, see dropSetup.
+      if (this.setup.startedOver(this.blocks)) {
+        this.setupDone = "";
+        this.fuelLine = "";
+      }
       this.saySetup(
         this.setup.airport(
           () => this.flight === flight && inFlight(),
@@ -834,9 +839,9 @@
      * alone. With the route held, lastId, so that SkyDemonConnect
      * started in flight hands it out, not the first of its file. With
      * what became of the route, see toldQuery, and what the cockpit
-     * set-up did in this flight, else what it does, e.g. that it waits for
-     * the avionics' power, or why it didn't set up, which SkyDemonConnect
-     * logs and hands on to the EFB app's page while the plugin asks, and
+     * set-up did in this flight, with what it is yet to do, see
+     * CockpitSetup.pending, else what it does, e.g. that it waits for the
+     * avionics' power, or why it didn't set up, which SkyDemonConnect logs and hands on to the EFB app's page while the plugin asks, and
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
      * notes, what it logged of how it set the cockpit, see setupNote, for
      * the log.
@@ -844,6 +849,7 @@
      */
     pollUrl(notes) {
       const failed = this.failedSave;
+      const state = this.setupDone ? this.setup.pending() : this.setup.state;
       return (
         this.url +
         (failed && failed.loadFailed
@@ -854,11 +860,8 @@
         (failed && failed.tooMany ? "&tooMany=" + queryValue(failed.id) : "") +
         (this.lastId ? "&holds=" + queryValue(this.lastId) : "") +
         this.toldQuery() +
-        (this.setupDone
-          ? "&setup=" + queryValue(this.setupDone)
-          : this.setup.state
-            ? "&setupState=" + queryValue(this.setup.state)
-            : "") +
+        (this.setupDone ? "&setup=" + queryValue(this.setupDone) : "") +
+        (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         notesQuery(notes || [])
       );

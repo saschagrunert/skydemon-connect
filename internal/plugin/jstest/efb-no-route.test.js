@@ -288,9 +288,9 @@ test("Sender: without a route for the flight, the cockpit set-up sets up the air
     decodeURIComponent(s.routeUrl()),
     /&setup=Cockpit set: QNH 1018, COM DEL\/ATIS\nFor EDAA, without a route: /,
   );
-  // No Load offered, nor a reason for it; the Plan card stays first.
+  // No Load offered, nor a reason for it; the Plan page stays.
   assert.equal(s.page.get().load, null);
-  assert.equal(s.page.get().phase, "before");
+  assert.equal(s.page.get().phase, "plan");
   // Once a flight.
   await poll(s);
   await poll(s);
@@ -1090,30 +1090,41 @@ test("Sender: a flight without a route is named by its airports in the pilot log
   assert.equal(c.s.noRoute.get(), "");
 });
 
-test("view: a flight without a route: the pilot log named by its airports, without the route's, and the aircraft's own fuel and mass", () => {
+test("view: a flight without a route: the plan and the pilot log named by its airports, without the route's, and the aircraft's own fuel and mass", () => {
   const { scope, sender, r } = viewed();
   // A number and its unit kept together.
   const N = "\u00a0";
   // Without any route: its name alone, not "No route yet".
   sender.noRoute.set("EDAA (no route)");
-  assert.equal(r.route.instance.innerHTML, "");
+  assert.equal(
+    r.log.instance.innerHTML,
+    '<div class="sdc-head sdc-plain">EDAA (no route)</div>',
+  );
   sender.noRoute.set("");
-  assert.equal(r.route.instance.innerHTML, "No route yet");
+  assert.equal(
+    r.log.instance.innerHTML,
+    '<div class="sdc-plain">No route yet</div>',
+  );
+  assert.equal(r.planHead.instance.innerHTML, "No route yet");
   sender.details.set(routeDetails(scope, ROUTE));
-  assert.match(r.routeLine.instance.innerHTML, /Aa - Bb/);
+  assert.match(r.planHead.instance.innerHTML, /Aa - Bb/);
+  assert.match(r.log.instance.innerHTML, /Aa - Bb/);
   sender.aircraft.set({ gallons: 40, mass: { kg: 1300, maxKg: 1200 } });
   sender.elsewhere = ROUTE.id;
   sender.noRoute.set("EDBB → EDAA (no route)");
   assert.equal(
-    r.routeLine.instance.innerHTML,
-    '<span class="sdc-name">EDBB → EDAA (no route)</span>',
+    r.planHead.instance.innerHTML,
+    '<div class="sdc-title">EDBB → EDAA (no route)</div>',
   );
-  assert.equal(r.route.instance.innerHTML, "");
-  // Its line alone, nothing more below it.
-  assert.equal(r.routeFold.instance.style.display, "");
-  assert.equal(r.routeChevron.instance.style.display, "none");
   assert.equal(
-    sdcFlat(r.fuelLine.instance.innerHTML),
+    r.log.instance.innerHTML,
+    '<div class="sdc-head sdc-plain">EDBB → EDAA (no route)</div>',
+  );
+  // Its name alone, nothing more below it.
+  assert.equal(r.aboutFold.instance.style.display, "none");
+  assert.equal(r.fuelFold.instance.style.display, "none");
+  assert.equal(
+    sdcFlat(r.fuelHead.instance.innerHTML),
     "The aircraft's own: fuel 40.0" +
       N +
       'gal · <span class="sdc-low">1,300 / 1,200' +
@@ -1123,8 +1134,8 @@ test("view: a flight without a route: the pilot log named by its airports, witho
   // A route that counts: its own again.
   sender.elsewhere = null;
   sender.noRoute.set("");
-  assert.match(r.routeLine.instance.innerHTML, /Aa - Bb/);
-  assert.notEqual(r.route.instance.innerHTML, "");
+  assert.match(r.planHead.instance.innerHTML, /Aa - Bb/);
+  assert.match(r.log.instance.innerHTML, /<table/);
 });
 
 test("Sender: a tap on Send while the set-up without a route waits sets the airport up once it can, not forgotten as the route counts", async () => {
@@ -1777,7 +1788,7 @@ test("Sender: after the set-up without a route, a route saved during the flight 
   await poll(t.s);
   assert.equal(t.s.counts(t.s.route), true);
   assert.match(
-    String(t.s.page.get().load),
+    t.s.page.get().later,
     /^The cockpit set-up loads them at the route's start \(60 NM away\)$/,
   );
 });

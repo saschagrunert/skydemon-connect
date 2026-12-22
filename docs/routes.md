@@ -85,7 +85,7 @@ of the file alone, see
    stopped, the cockpit is set up for it, as at the flight's start, see
    [a turnaround](cockpit-setup.md#a-turnaround).
 3. To fly another one, e.g. to start over, pick it: in the tray menu
-   under **Route for the avionics**, or in the EFB app's card **Plan**
+   under **Route for the avionics**, or on the EFB app's page **Plan**
    by a tap on the route, then on **Use this route**. It is as if you
    saved it in SkyDemon just then: at its start it loads by itself,
    elsewhere and in flight the avionics ask, also after **KEEP**, or you

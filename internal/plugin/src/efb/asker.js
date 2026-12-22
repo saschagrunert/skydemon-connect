@@ -1,4 +1,11 @@
   /**
+   * What a route plugin tells, as the last answer had it, as text: by
+   * DO_LOAD of the route, by DO_SETUP of the cockpit set-up, see
+   * Sender.toldByPlugin.
+   * @typedef {{ load: string, setup: string }} ToldByPlugin
+   */
+
+  /**
    * Has the route plugin of the avionics do what the pilot taps on the
    * app's page, load the newest route or set up the cockpit: SkyDemonConnect
    * hands it on with the plugin's next request, see
@@ -12,25 +19,39 @@
       // route's ID, see ask.
       /** @type {Map<string, Promise<boolean>>} */
       this.running = new Map();
-      // text is what the page says of the tap, until the plugin tells
-      // something else than before it, told, or ASKED_MS after it at
-      // until: see saying.
-      this.text = "";
-      this.told = "";
-      this.until = 0;
+      // asked is what the page says of the last tap of each kind, by
+      // DO_LOAD and DO_SETUP, until the plugin tells something else than
+      // before it, told, or ASKED_MS after it at until: see saying. Kept
+      // until then all the same, taken, as the other's is told by it.
+      /** @type {Map<string, { text: string, told: ToldByPlugin, until: number, taken: boolean }>} */
+      this.asked = new Map();
     }
 
     /**
-     * What the page says while the plugin was asked and tells the same as
-     * before, told, see Sender.toldByPlugin: "" once it took the tap, or
-     * without one.
-     * @param {string} told
+     * What the page says while the plugin was asked to do what, and tells
+     * the same as before, told, see Sender.toldByPlugin: "" once it took
+     * the tap, or without one. A tap is taken once anything it tells
+     * changed; of two within ASKED_MS, whichever it takes first, each by
+     * its own, as what the one changed says nothing of the other.
+     * @param {string} what
+     * @param {ToldByPlugin} told
      */
-    saying(told) {
-      if (this.text && (told !== this.told || Date.now() >= this.until)) {
-        this.text = "";
+    saying(what, told) {
+      for (const [of, a] of this.asked) {
+        if (Date.now() >= a.until) {
+          this.asked.delete(of);
+        }
       }
-      return this.text;
+      const both = this.asked.size > 1;
+      for (const [of, a] of this.asked) {
+        const changed = (kind) => told[kind] !== a.told[kind];
+        if (changed(of) || (!both && Object.keys(told).some(changed))) {
+          a.taken = true;
+        }
+        a.told = told;
+      }
+      const asked = this.asked.get(what);
+      return asked && !asked.taken ? asked.text : "";
     }
 
     /**
@@ -38,7 +59,7 @@
      * any more.
      */
     forget() {
-      this.text = "";
+      this.asked = new Map();
       this.running = new Map();
     }
 
@@ -52,7 +73,7 @@
      * @param {string} what
      * @param {string} id
      * @param {string} text
-     * @param {string} told
+     * @param {ToldByPlugin} told
      */
     ask(avionics, what, id, text, told) {
       const running = this.running;
@@ -62,9 +83,12 @@
         return same;
       }
       const others = [...running.values()];
-      this.text = "Asking the " + avionics + " to " + text + "…";
-      this.told = told;
-      this.until = Date.now() + ASKED_MS;
+      this.asked.set(what, {
+        text: "Asking the " + avionics + " to " + text + "…",
+        told,
+        until: Date.now() + ASKED_MS,
+        taken: false,
+      });
       const post = () => this.post(avionics, what, id, text);
       const asking = (
         others.length === 0
@@ -82,7 +106,7 @@
 
     /** ask's request, also when it gets no answer. */
     async post(avionics, what, id, text) {
-      const said = this.text;
+      const said = this.asked.get(what);
       try {
         const answer = await postProven(
           ASK_URL +
@@ -100,8 +124,8 @@
         return true;
       } catch (e) {
         // Not what the page says of another tap since.
-        if (this.text === said) {
-          this.text = "";
+        if (this.asked.get(what) === said) {
+          this.asked.delete(what);
         }
         this.failed(
           "The " +
