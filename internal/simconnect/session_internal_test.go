@@ -2,6 +2,7 @@ package simconnect
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
@@ -265,6 +266,49 @@ func TestLoopQuit(t *testing.T) {
 
 	if n != 2 {
 		t.Errorf("%d opens, want a reconnect after the quit", n)
+	}
+}
+
+// The log names the sim as it connects, and its build, by which an update
+// of MSFS shows, on one line whatever it sends: without them for a message
+// too short.
+func TestOpenedBy(t *testing.T) {
+	t.Parallel()
+
+	open := func(name string, version ...uint32) []byte {
+		buf := append(msgOpen(), make([]byte, openNameSize)...)
+		copy(buf[recvHeaderSize:], name)
+
+		for _, n := range version {
+			buf = binary.LittleEndian.AppendUint32(buf, n)
+		}
+
+		return buf
+	}
+
+	for _, tc := range []struct {
+		buf  []byte
+		want string
+	}{
+		{
+			open("SunRise", 12, 2, 282174, 999, 12, 0, 62651, 3, 0, 0),
+			` to "SunRise" 12.2, build 282174.999`,
+		},
+		{open("a\r\nb\"c\x00d", 1, 2, 3, 4), ` to "a b\"c" 1.2, build 3.4`},
+		{
+			open(strings.Repeat("x", openNameSize), 1, 2, 3, 4),
+			` to "` + strings.Repeat("x", maxOpenName) + `" 1.2, build 3.4`,
+		},
+		{open("SunRise", 12, 2, 282174), ""},
+		{msgOpen(), ""},
+	} {
+		l, out := testutil.Logger()
+		d := &dispatcher{log: l, h: Handlers{Connected: func(bool) {}}}
+		d.handle(tc.buf)
+
+		if got := out.String(); !strings.HasSuffix(got, "simconnect: connected"+tc.want+"\n") {
+			t.Errorf("logged %q, want %q", got, tc.want)
+		}
 	}
 }
 

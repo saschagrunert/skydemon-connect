@@ -70,6 +70,19 @@
   }
 
   /**
+   * The destination of d, a route with a leg: where it is, its name in the
+   * pilot log and its airport's code, "" where none is known.
+   * @param {RouteDetails} d
+   */
+  function destinationOf(d) {
+    const last = d.route.points.length - 1;
+    const at = d.route.points[last];
+    const name = d.legs.legs[d.legs.legs.length - 1].to;
+    const code = (d.route.airports || [])[last] || at.ident || "";
+    return { at, name, code };
+  }
+
+  /**
    * A route's point p in full, fac the sim's facility of it, if any: the
    * name SkyDemonConnect gave it, of openAIP, GeoNames or SkyDemon's user
    * waypoints, else that of the sim's VOR or NDB it is, see navaidName,

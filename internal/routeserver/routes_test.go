@@ -1480,6 +1480,105 @@ func TestSeveralRoutesOtherFileInFlight(t *testing.T) {
 	}
 }
 
+// The file renamed, moved or copied unchanged, a copy having its time on
+// Windows, keeps the route flown and the pilot's pick, and the next route
+// follows it.
+func TestSeveralRoutesMovedInFlight(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, to string
+		copied   bool
+		picked   bool
+	}{
+		{name: "moved", to: filepath.Join("Done", severalRoutes)},
+		{name: "renamed, picked", to: "Trip.flightplan", picked: true},
+		// Before the original, by name.
+		{name: "copied", to: "A copy.flightplan", copied: true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var flight fakeFlight
+
+			s, path, _ := pickServer(t, &flight)
+			flight.landed(bautzenLat, bautzenLon)
+
+			if tc.picked {
+				pickNow(t, s, 2)
+			}
+
+			got := served(t, s)
+			if got.RouteNumber != 2 {
+				t.Fatalf("%s: route %d at its start", tc.name, got.RouteNumber)
+			}
+
+			flight.fly()
+			moveRoute(t, path, tc.to, tc.copied)
+
+			// The file gone is held for a while.
+			for range 5 {
+				if now := served(t, s); now.RouteNumber != 2 || now.SavedAt != got.SavedAt {
+					t.Fatalf("%s: route %d in flight, saved at %d, was at %d", tc.name,
+						now.RouteNumber, now.SavedAt, got.SavedAt)
+				}
+
+				time.Sleep(time.Second)
+			}
+
+			name := strings.TrimSuffix(filepath.Base(tc.to), ".flightplan")
+			if now := served(t, s); now.Name != name {
+				t.Errorf("%s: route of %q", tc.name, now.Name)
+			}
+
+			flight.landed(rothenburgLat, rothenburgLon)
+
+			if next := served(t, s); next.RouteNumber != 3 || next.Follows != got.ID {
+				t.Errorf("%s: landed, route %d follows %q, want %q", tc.name, next.RouteNumber,
+					next.Follows, got.ID)
+			}
+		})
+	}
+}
+
+// moveRoute moves the file at path to name, below its folder, or copies
+// it there with its time.
+func moveRoute(t *testing.T, path, name string, copied bool) {
+	t.Helper()
+
+	other := filepath.Join(filepath.Dir(path), name)
+
+	err := os.MkdirAll(filepath.Dir(other), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !copied {
+		err = os.Rename(path, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(path)
+	if err == nil {
+		err = os.WriteFile(other, b, 0o600)
+	}
+
+	if err == nil {
+		err = os.Chtimes(other, info.ModTime(), info.ModTime())
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A file read again for its aircraft, but holding fewer routes, as it was
 // changed without its size and time, starts over: no route served is out
 // of its routes.

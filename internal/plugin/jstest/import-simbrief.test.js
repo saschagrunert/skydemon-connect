@@ -9,6 +9,7 @@ const {
   load,
   simVar,
   plain,
+  sdcItem,
   quietConsole,
   TOKEN,
   provenBy,
@@ -102,10 +103,11 @@ test("Import latest SimBrief plan: says it imports, then what SkyDemonConnect sa
   assert.equal(init.body, undefined);
   // The tray's text, as SkyDemonConnect says it.
   assert.equal(s.importStatus.get(), DONE_TEXT);
-  // A warning first, which the card shows as it shows the rest.
+  // A warning first, on a line of its own.
+  assert.equal(s.importMark.get(), "warn");
   assert.match(
     DONE_TEXT,
-    /^Check it is the plan you want: .*\. Saved SimBrief's plan .* as SimBrief\.flightplan /,
+    /^Check it is the plan you want: .*\.\n\nSaved SimBrief's plan .* as SimBrief\.flightplan /,
   );
   assert.equal(polled.n, 1);
 
@@ -187,6 +189,7 @@ test("Import latest SimBrief plan: says SkyDemonConnect's why as a sentence, e.g
     answer = resp;
     await s.importSimBrief();
     assert.equal(s.importStatus.get(), want);
+    assert.equal(s.importMark.get(), "warn", want);
   }
   assert.equal(asked, 11);
   assert.equal(polled.n, 0);
@@ -310,7 +313,7 @@ test("view: Import latest SimBrief plan in a card of its own on the Plan page, s
   assert.deepEqual(card.children[0].children, ["Another plan"]);
   assert.equal(card.children[1].props.class, "sdc-buttons");
   assert.deepEqual(card.children[1].children, [button]);
-  assert.equal(card.style.display, undefined);
+  assert.equal(card.style.display, "");
   // Below it, a hint, until it says what happened, escaped.
   const line = view.refs.importLine.instance;
   assert.equal(card.children[2], line);
@@ -320,7 +323,7 @@ test("view: Import latest SimBrief plan in a card of its own on the Plan page, s
       " Settings</span>",
   );
   sender.importStatus.set("Saved <EDDK-EDLN>");
-  assert.equal(line.innerHTML, "Saved &lt;EDDK-EDLN&gt;");
+  assert.equal(line.innerHTML, sdcItem("", "Saved &lt;EDDK-EDLN&gt;"));
 
   button.listeners.click();
   assert.equal(tapped, 1);
@@ -380,7 +383,10 @@ test("Import latest SimBrief plan: asks whether to replace the pilot's changes, 
   await s.importSimBrief();
   assert.equal(s.importStatus.get(), QUESTION);
   assert.equal(s.importQuestion.get(), "Q2Z7");
-  assert.equal(view.refs.importLine.instance.innerHTML, escaped(QUESTION));
+  assert.equal(
+    view.refs.importLine.instance.innerHTML,
+    sdcItem("busy", escaped(QUESTION)),
+  );
   assert.equal(buttons.style.display, "");
   // Nothing saved yet.
   assert.equal(polled.n, 0);
@@ -391,6 +397,7 @@ test("Import latest SimBrief plan: asks whether to replace the pilot's changes, 
     s.importStatus.get(),
     "Replacing it with SimBrief's plan on the PC…",
   );
+  assert.equal(s.importMark.get(), "busy");
   // A tap again meanwhile asks nothing more.
   keep.listeners.click();
   await s.importer.running;
@@ -405,6 +412,10 @@ test("Import latest SimBrief plan: asks whether to replace the pilot's changes, 
   assert.equal(init.method, "POST");
   assert.deepEqual(plain(init.headers), { "Skydemonconnect-File": "1" });
   assert.equal(s.importStatus.get(), "Saved SimBrief's plan");
+  assert.equal(
+    view.refs.importLine.instance.innerHTML,
+    sdcItem("ok", "Saved SimBrief&#39;s plan"),
+  );
   assert.equal(s.importQuestion.get(), "");
   assert.equal(polled.n, 1);
 
@@ -457,6 +468,7 @@ test("Import latest SimBrief plan: Keep mine answers so, asking for no route; Sk
     "http://127.0.0.1:49080/simbrief-answer?ask=Q2Z7&replace=0",
   );
   assert.equal(s.importStatus.get(), "Yours is kept");
+  assert.equal(s.importMark.get(), "ok");
   assert.equal(polled.n, 0);
 
   answer = response(200, ASKED);
@@ -507,6 +519,7 @@ test("Import latest SimBrief plan: a question not answered within 110 s goes, th
   timer.f();
   assert.equal(s.importQuestion.get(), "");
   assert.equal(s.importStatus.get(), "Not answered in time: yours is kept.");
+  assert.equal(s.importMark.get(), "");
   assert.equal(view.refs.askButtons.instance.style.display, "none");
   await s.answerSimBrief(true);
   assert.equal(asked, 1);
@@ -561,6 +574,34 @@ test("Import latest SimBrief plan: a question whose 110 s run out while an answe
   await answering;
   assert.equal(s.importStatus.get(), "Not answered in time: yours is kept.");
   assert.equal(s.importQuestion.get(), "");
+});
+
+test("view: a plan imported on a line for each thing: that it may not be the one wanted in amber, then what was saved in green, the rest dimmed", async () => {
+  const net = {};
+  const { s, view } = asker(net);
+  const line = view.refs.importLine.instance;
+  const dim = (html) => '<div class="sdc-dim">' + html + "</div>";
+  const [check, saved, alternate] = DONE_TEXT.split("\n\n").map(escaped);
+  net.fetch = () => Promise.resolve(response(200, DONE));
+  await s.importSimBrief();
+  const warned = sdcItem("warn", check) + sdcItem("ok", saved) + dim(alternate);
+  assert.equal(line.innerHTML.replace(/\u00a0/g, " "), warned);
+  // Also of one that replaced the pilot's changes.
+  net.fetch = () => Promise.resolve(response(200, ASKED));
+  await s.importSimBrief();
+  net.fetch = () => Promise.resolve(response(200, DONE));
+  await s.answerSimBrief(true);
+  assert.equal(line.innerHTML.replace(/\u00a0/g, " "), warned);
+  // Without the warning, what was saved first.
+  net.fetch = () =>
+    Promise.resolve(
+      response(200, JSON.stringify({ text: "Saved\n\nFuel <a>\nCruise" })),
+    );
+  await s.importSimBrief();
+  assert.equal(
+    line.innerHTML,
+    sdcItem("ok", "Saved") + dim("Fuel &lt;a&gt;") + dim("Cruise"),
+  );
 });
 
 /** text escaped as the view's HTML has it. */

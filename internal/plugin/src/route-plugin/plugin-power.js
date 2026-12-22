@@ -74,13 +74,14 @@
      * Loads route, the newest, by itself once more where the avionics
      * emptied their flight plan with their power, see emptied, and the
      * aircraft is at its start, as at the flight's start, also with their
-     * power still off, as cold and dark: not flown since, nor a route
-     * answered with KEEP, one whose load failed for good, or the route
-     * just flown back at its start, see CockpitSetup.flewFrom. The
-     * cockpit isn't set up again, see CockpitSetup.set. Elsewhere it is
-     * no longer told as loaded, and loads once the aircraft is at its
-     * start before it has flown, see recheck, or in the turnaround, see
-     * turnaroundRearm.
+     * power still off, as cold and dark, and on the ground after a
+     * landing, where the set-up still waits for the turnaround: not in
+     * flight, nor a route answered with KEEP, one whose load failed for
+     * good, or the route just flown back at its start, see
+     * CockpitSetup.flewFrom. The cockpit isn't set up again, see
+     * CockpitSetup.set. Elsewhere it is no longer told as loaded, and loads
+     * once the aircraft is at its start before it has flown, see recheck, or
+     * in the turnaround, see turnaroundRearm.
      * @param {ServerRoute} route
      */
     refill(route) {
@@ -112,9 +113,10 @@
         "the " +
         this.avionics.name +
         " emptied its flight plan as its power went off";
+      const flew = this.setupFlew();
       const again =
         this.elsewhere !== route.id &&
-        this.setupFlew() === false &&
+        flew !== true &&
         !this.setup.flewFrom(route);
       if (again && here) {
         this.decided(route, "loaded again, at its start: " + why);
@@ -128,7 +130,7 @@
       }
       this.decided(route, "not loaded any more: " + why);
       this.tells(route, "emptied");
-      if (again && !this.waiting) {
+      if (again && flew === false && !this.waiting) {
         this.waiting = { first: false, forStart: true, asked: true };
       }
     }

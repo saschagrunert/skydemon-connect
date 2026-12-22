@@ -11,7 +11,8 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 const { settle } = require("./load.js");
 
-const PAGE = path.join(__dirname, "../../efbwindow/page/page.js");
+const FILES = path.join(__dirname, "../../efbwindow/page");
+const PAGE = path.join(FILES, "page.js");
 
 /**
  * An element, as page.js uses those of index.html: fire(name, e) calls its
@@ -27,7 +28,6 @@ function element() {
       toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
       contains: (name) => classes.has(name),
     },
-    setAttribute() {},
     replaceChildren() {},
     addEventListener: (name, then) => (listeners[name] = then),
     fire: (name, e) => listeners[name](e),
@@ -71,10 +71,11 @@ function opened(answer, search = "") {
     shown.push(state);
     sender.tapped = JSON.parse(state);
   };
+  let view = null;
   const app = {
     inWindow(state) {
       show(state);
-      const view = {
+      view = {
         refs: {},
         props: { sender },
         render() {},
@@ -88,8 +89,12 @@ function opened(answer, search = "") {
   let ids = 0;
   const setTimer = (then, ms) => timers.push({ then, at: now + ms });
   const context = vm.createContext({
-    document: { getElementById: $, documentElement: element() },
-    localStorage: { getItem: () => null },
+    document: { getElementById: $ },
+    CSSStyleSheet: class {
+      replaceSync(css) {
+        this.css = css;
+      }
+    },
     location: { search, reload: () => reloads++ },
     close: () => closes++,
     console,
@@ -111,6 +116,13 @@ function opened(answer, search = "") {
   context.EFB_API.use(app);
   return {
     shown,
+    // The EFB app's page, the scale it is told as it is made, and its
+    // style, css, as this page has it.
+    scale: () => view.scale,
+    styled(css) {
+      context.msfssdk.FSComponent.buildComponent("style", null, css);
+      return context.document.adoptedStyleSheets[0].css;
+    },
     button,
     saysTap: () => $("tap").textContent,
     bad: () => $("tap").classes.has("bad"),
@@ -195,13 +207,70 @@ test("window page: each news but the page is told, with what is shown as old", a
   for (const [name, text] of [
     ["waiting", /^Waiting for the EFB app/],
     ["none", /^Nothing from the EFB app in MSFS yet\. With a flight loaded, /],
-    ["other", /^The EFB app in MSFS is of another version/],
+    ["other", /^The EFB app in MSFS is of another version .*: restart MSFS\.$/],
+    ["restart", /^Restart MSFS once: it loads SkyDemonConnect's EFB app only /],
+    [
+      "tray",
+      /^The EFB app in MSFS can't hand its page over: .* tray menu says /,
+    ],
+    [
+      "off",
+      /^The EFB app in MSFS .* while SkyDemon routes are off: tick them /,
+    ],
   ]) {
     news = name;
     await page.pass(1000);
     assert.match(page.says(), text);
     assert.ok(page.old());
   }
+});
+
+test("window page: it asks again only half a second after the last answer, as a browser slows a hidden page whose timers set each other", async () => {
+  let asks = 0;
+  let answer = null;
+  const page = opened(() => {
+    asks++;
+    return new Promise((resolve) => (answer = resolve));
+  });
+  await page.pass(1500);
+  assert.equal(asks, 1);
+  answer(told("waiting"));
+  await page.pass(400);
+  assert.equal(asks, 1);
+  await page.pass(200);
+  assert.equal(asks, 2);
+});
+
+test("window page: the EFB app's page half as large, its text 10 px at least", async () => {
+  const { page } = await tappable(() => Promise.resolve({ ok: true }));
+  assert.equal(page.scale(), 0.5);
+  assert.equal(
+    page.styled(
+      ".a { padding: 13px 0 -4px 1em; border: 1px solid; font-size: 24px; }" +
+        " .b { font-size: 0.8em; }",
+    ),
+    ".a { padding: 6.5px 0 -2px 1em; border: 1px solid; font-size: 12px; }" +
+      " .b { font-size: max(10px, 0.8em); }",
+  );
+});
+
+test("window page: nothing of its own but the news, above the EFB app's page, and the taps", () => {
+  const html = fs.readFileSync(path.join(FILES, "index.html"), "utf8");
+  const body = html.slice(html.indexOf("<body>"), html.indexOf("</body>"));
+  assert.deepEqual(body.match(/<(?!script)\w+(?: id="\w+")?/g), [
+    "<body",
+    '<div id="news"',
+    '<main id="page"',
+    '<div id="tap"',
+  ]);
+});
+
+test("window page: a dark one, so that the browser's scroll bar is dark too", () => {
+  // As window-640.png shows it.
+  assert.match(
+    fs.readFileSync(path.join(FILES, "index.html"), "utf8"),
+    /<meta name="color-scheme" content="dark" \/>/,
+  );
 });
 
 test("window page: it loads itself again once SkyDemonConnect was updated", async () => {

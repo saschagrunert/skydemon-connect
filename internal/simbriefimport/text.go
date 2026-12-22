@@ -301,8 +301,9 @@ const pickYoursText = ": pick yours in SkyDemon if it isn't."
 // see simbrief.Match, with files of aircraft unread or not, where it may
 // not be the plan's: of several of the registration the first of those
 // of the plan's type, the one of its model, or the first, as none is of
-// the type, or of none the only one of the type. "" for the one of the
-// registration, or the one of the type of several.
+// the type, or of none the only one of the type; or the only one of the
+// registration where it is of another type, see otherType. "" for any
+// other one of the registration alone, or the one of the type of several.
 func matchText(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) string {
 	with := prose.OneLineAll(matched.Registration)
 
@@ -315,7 +316,9 @@ func matchText(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) stri
 
 		return " The route has SkyDemon's only " + plan.AircraftType + ", " +
 			simbrief.AircraftName(&matched.Aircraft) + ", as " + why + pickYoursText
-	case matched.Registered == 1 || matched.ByType && matched.OfType <= 1:
+	case matched.Registered == 1:
+		return otherTypeText(plan, matched)
+	case matched.ByType && matched.OfType <= 1:
 		return ""
 	case matched.ByType:
 		return fmt.Sprintf(" The route has SkyDemon's %s, the first of its %d aircraft of %s "+
@@ -338,6 +341,28 @@ func matchText(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) stri
 	return fmt.Sprintf(" The route has SkyDemon's %s, the first of its %d aircraft of %s, as %s",
 		cmp.Or(prose.OneLineAll(matched.Name), with), matched.Registered, with, why) +
 		pickYoursText
+}
+
+// otherTypeText is matchText's of SkyDemon's only aircraft of the plan's
+// registration: "" but for one of another type, see otherType.
+func otherTypeText(plan *simbrief.Plan, matched *simbrief.Matched) string {
+	if !otherType(plan, matched) {
+		return ""
+	}
+
+	with := prose.OneLineAll(matched.Registration)
+
+	return fmt.Sprintf(" The route has SkyDemon's %s, its only aircraft of %s, of type %s, "+
+		"not SimBrief's %s", cmp.Or(prose.OneLineAll(matched.Name), with), with,
+		simbrief.TypeOf(&matched.Aircraft), plan.AircraftType) + pickYoursText
+}
+
+// otherType reports whether matched is SkyDemon's only aircraft of plan's
+// registration, but neither of its type nor of its model, each of a type:
+// many pilots have one registration for several aircraft.
+func otherType(plan *simbrief.Plan, matched *simbrief.Matched) bool {
+	return matched.Registered == 1 && !matched.ByType && !matched.ByModel &&
+		plan.AircraftType != "" && simbrief.TypeOf(&matched.Aircraft) != ""
 }
 
 // alternateText is what to tell of plan's alternate, its second route,

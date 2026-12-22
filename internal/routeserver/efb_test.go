@@ -344,7 +344,8 @@ func TestEFBLoggedAtMost(t *testing.T) {
 		for i := range routeserver.MaxSetupStates + 5 {
 			n := strconv.Itoa(i)
 			get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupStateParam+"=waits+"+n, coui)
-			get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"=set+"+n, coui)
+			get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"=set+"+n+
+				"&"+routeserver.SetupRunParam+"="+strconv.Itoa(i+1), coui)
 			get(t, s, routeserver.Addr, avionics+"&"+routeserver.FailedParam+"=r"+n, coui)
 		}
 

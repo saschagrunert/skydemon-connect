@@ -87,13 +87,15 @@
 
   /**
    * Asks SkyDemonConnect to make a SkyDemon aircraft of the aircraft in
-   * the sim, and says how it went: status what happened, result what it
-   * made, as SkyDemonConnect tells it, aircraft.Result's JSON, null
-   * without.
+   * the sim, and says how it went: status what happened, mark the dot of
+   * that, see markedHtml, set before it, as the page shows both on
+   * status, result what it made, as SkyDemonConnect tells it,
+   * aircraft.Result's JSON, null without.
    */
   class AircraftCreator {
     constructor() {
       this.status = sdk.Subject.create("");
+      this.mark = sdk.Subject.create("");
       /** @type {Subject<AircraftResult | null>} */
       this.result = sdk.Subject.create(null);
       // running is the request running, null without; madeAt when one
@@ -102,6 +104,12 @@
       this.running = null;
       this.madeAt = 0;
       this.madeText = "";
+    }
+
+    /** Says text in status, with mark, its dot's: see the class. */
+    say(text, mark) {
+      this.mark.set(mark);
+      this.status.set(text);
     }
 
     /**
@@ -115,7 +123,7 @@
         return this.running;
       }
       if (Date.now() - this.madeAt < CREATE_AGAIN_MS) {
-        this.status.set(this.madeText + ": see the file there");
+        this.say(this.madeText + ": see the file there", "ok");
         return Promise.resolve();
       }
       const done = () => {
@@ -128,18 +136,18 @@
     /** create's request, also when it gets no answer: see fetchWithin. */
     async ask() {
       this.result.set(null);
-      this.status.set("Creating the SkyDemon aircraft on the PC…");
+      this.say("Creating the SkyDemon aircraft on the PC…", "busy");
       try {
         // Read before asking: a failure is the aircraft's, not the PC's.
         const body = reading(() => JSON.stringify(simAircraft()));
         const what = "aircraft";
         const answer = await postProven(AIRCRAFT_URL, what, AIRCRAFT_MS, body);
         if (answer.status === 429 && answer.said === BEING_CREATED) {
-          this.status.set("Being created on the PC");
+          this.say("Being created on the PC", "busy");
           return;
         }
         if (answer.status === 429 && answer.said === JUST_CREATED) {
-          this.status.set("Created a moment ago: see the file on the PC");
+          this.say("Created a moment ago: see the file on the PC", "ok");
           return;
         }
         if (!answer.ok) {
@@ -151,9 +159,9 @@
         this.result.set(made);
         this.madeAt = Date.now();
         this.madeText = "Created on the PC at " + zuluNow();
-        this.status.set(this.madeText);
+        this.say(this.madeText, "ok");
       } catch (e) {
-        this.status.set(
+        this.say(
           "Not created (" +
             pilotText(
               e,
@@ -163,6 +171,7 @@
               "no answer in " + AIRCRAFT_MS / 1000 + " s",
             ) +
             ")",
+          "warn",
         );
       }
     }

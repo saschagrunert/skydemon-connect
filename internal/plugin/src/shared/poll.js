@@ -8,7 +8,7 @@
       try {
         return await this.pollOnce();
       } catch (e) {
-        console.error("[SkyDemonConnect] poll: " + errorText(e));
+        logError("poll", e);
         return POLL_MS;
       }
     }

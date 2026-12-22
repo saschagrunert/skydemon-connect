@@ -266,31 +266,35 @@ func (s *Server) applyKept(r *loaded, unnamed []*naming, kept [][]route.Name) *l
 
 // withKeptOf is r, a route of the file read, with the names the namers
 // have kept for it, for a form of it, see formRoute: withKept's for the
-// route served, else those the Peekers give its points, each point's of
-// the first that names it, as namesLocked has them. The namers name only
-// the route served, see NameRoutes: a form of another, e.g. to plan the
-// file's second flight before the first, gets the codes kept, as the
-// route served does at first, but without what a Keeper does for a route
-// about to be served, e.g. letting go of the other countries' items or
-// logging the names. r is a copy then, nor kept: the route served stays
-// as it was.
+// route served, else peeked's, e.g. to plan the file's second flight
+// before the first.
 func (s *Server) withKeptOf(r *loaded) *loaded {
 	s.mu.Lock()
-
 	served := s.src.route != nil && s.src.route.ID == r.ID
+	s.mu.Unlock()
 
+	if served {
+		return s.withKept(r)
+	}
+
+	return s.peeked(r)
+}
+
+// peeked is r, a route of the file read that isn't served, with the names
+// the Peekers give its points, each point's of the first that names it,
+// as namesLocked has them. The namers name only the route served, see
+// NameRoutes: another gets the names kept, as the route served does at
+// first, but without what a Keeper does for a route about to be served,
+// e.g. letting go of the other countries' items or logging the names. r
+// is a copy then, nor kept: the route served stays as it was. Without mu
+// held, as the Peekers may read their files.
+func (s *Server) peeked(r *loaded) *loaded {
 	var peekers []route.Peeker
 
 	for _, n := range s.namings {
 		if peeker, ok := n.namer.(route.Peeker); ok {
 			peekers = append(peekers, peeker)
 		}
-	}
-
-	s.mu.Unlock()
-
-	if served {
-		return s.withKept(r)
 	}
 
 	if len(peekers) == 0 {

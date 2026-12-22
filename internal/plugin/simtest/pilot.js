@@ -337,10 +337,16 @@ class Pilot {
     this.world.avionics.answer(choice);
   }
 
-  /** Adds a waypoint to the flight plan in a G3000 or a G3X Touch. */
+  /** Adds a waypoint to the flight plan in the avionics. */
   addWaypoint() {
     this.did("adds a waypoint to the flight plan in the avionics");
     this.world.avionics.addWaypoint();
+  }
+
+  /** Dials the autopilot's altitude, in feet, in a G3000 or a G3X Touch. */
+  dialAltitude(feet) {
+    this.did("dials an altitude of " + feet + " ft");
+    this.world.avionics.dial(feet);
   }
 
   /** Deletes the flight plan in the avionics. */

@@ -1,5 +1,7 @@
 package tray
 
+import "time"
+
 // closeMenu closes the menu open.
 func (t *tray) closeMenu() {
 	t.ui.endMenu()
@@ -142,7 +144,7 @@ func (t *tray) openSettings() {
 }
 
 // askRestart tells told, of a change that waits for the app's next
-// start, and asks in the same box, an error's in a box of its own first,
+// start, and asks in the same box, after an error's or a warning's own,
 // whether to restart now: never without asking, as SkyDemon loses the
 // position meanwhile, and with No the default, which an Enter too many,
 // after the settings window's, clicks.
@@ -152,7 +154,7 @@ func (t *tray) askRestart(told Told) {
 	switch {
 	case told.Text == "":
 	case told.Title == "" && !told.Info:
-		t.owned(told.Text, true)
+		t.tell(told)
 	default:
 		text = told.Text + "\n\n" + text
 	}
@@ -184,6 +186,8 @@ func (t *tray) checkUpdates() {
 
 	if text := t.check.Run(); text != "" {
 		t.balloon(UpdatesTitle, text, niifInfo)
+		// A placeholder: its answer may replace it at the next tick.
+		t.shownAt = time.Time{}
 	}
 }
 
@@ -191,6 +195,8 @@ func (t *tray) checkUpdates() {
 func (t *tray) tell(told Told) {
 	switch {
 	case told.Text == "":
+	case told.Title == "" && told.Warns:
+		t.whileOpen(func() { t.ui.warning(told.Text) })
 	case told.Title == "":
 		t.owned(told.Text, !told.Info)
 	default:

@@ -440,20 +440,24 @@ type answerer struct {
 	err     error
 }
 
-func (a *answerer) answer(_ context.Context, ask string, replace bool) (string, error) {
+func (a *answerer) answer(
+	_ context.Context,
+	ask string,
+	replace bool,
+) (routeserver.Imported, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
 	a.answers = append(a.answers, fmt.Sprint(ask, " ", replace))
 	if a.err != nil {
-		return "", a.err
+		return routeserver.Imported{}, a.err
 	}
 
 	if replace {
-		return "Replaced", nil
+		return routeserver.Imported{Text: "Replaced", Warns: true}, nil
 	}
 
-	return "Kept", nil
+	return routeserver.Imported{Text: "Kept"}, nil
 }
 
 // postAnswer is the EFB app's POST of query to AnswerPath, from the sim.
@@ -514,7 +518,8 @@ func TestImportAnswer(t *testing.T) {
 			rec := postAnswer(t, s, tc.query)
 			if rec.Code != tc.code || strings.TrimSpace(rec.Body.String()) != tc.want &&
 				!strings.Contains(rec.Body.String(), `"text":"`+tc.want+`"`) ||
-				strings.Contains(rec.Body.String(), `"ask"`) {
+				strings.Contains(rec.Body.String(), `"ask"`) ||
+				strings.Contains(rec.Body.String(), `"warns":true`) != (tc.want == "Replaced") {
 				t.Errorf("%s: %d %s", tc.query, rec.Code, rec.Body)
 			}
 		}

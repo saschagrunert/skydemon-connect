@@ -412,10 +412,10 @@ function installed(world, who, timers, binder, parts, globals) {
  * what the pilot sees and does there. mfd are the messages the MFD
  * showed, see installed, flightPlan() the idents its flight plan holds,
  * loads how often a route was loaded into it, inAir of them off the
- * ground, deletePlan() has the pilot delete the flight plan, question()
- * and answer(choice) its dialog's, see dialogOf, and totalizer() its fuel
- * totalizer's fuel, see busOf. plugin is the plugin itself, for
- * adapter.js alone.
+ * ground, deletePlan() has the pilot delete the flight plan,
+ * addWaypoint() change it, question() and answer(choice) its dialog's,
+ * see dialogOf, and totalizer() its fuel totalizer's fuel, see busOf.
+ * plugin is the plugin itself, for adapter.js alone.
  */
 function g1000(world) {
   const who = "G1000";
@@ -444,6 +444,9 @@ function g1000(world) {
       return plan.inAir;
     },
     deletePlan: plan.clear,
+    addWaypoint: () => {
+      plan.fms.insertWaypoint(1, { icao: "WED    PILOT" });
+    },
     question: dialog.question,
     answer: dialog.answer,
     totalizer: () => bus.state.totalizer,

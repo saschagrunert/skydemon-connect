@@ -738,20 +738,16 @@ func TestGTNWarning(t *testing.T) {
 func TestSimFlightConfigured(t *testing.T) {
 	t.Parallel()
 
-	link := testLink(testutil.Log(t))
+	l := testutil.Log(t)
+	links := testLinks(t, nil)
 
-	var cfg routeserver.Config
-
-	link.configure(&cfg)
-
-	if cfg.SimFlight != nil {
+	if commonConfig(links, l).SimFlight != nil {
 		t.Fatal("a sim's flight without one")
 	}
 
-	link.simFlight = func() int { return 2 }
-	link.configure(&cfg)
+	links.server.simFlight = func() int { return 2 }
 
-	if cfg.SimFlight == nil || cfg.SimFlight() != 2 {
+	if got := commonConfig(links, l).SimFlight; got == nil || got() != 2 {
 		t.Error("the sim's flight not told")
 	}
 }
@@ -761,29 +757,37 @@ func TestSimFlightConfigured(t *testing.T) {
 func TestWeatherConfigured(t *testing.T) {
 	t.Parallel()
 
-	link := testLink(testutil.Log(t))
+	l := testutil.Log(t)
+	links := testLinks(t, nil)
 
-	var cfg routeserver.Config
-
-	link.configure(&cfg)
-
-	if cfg.Weather != nil {
+	if commonConfig(links, l).Weather != nil {
 		t.Fatal("weather without one")
 	}
 
-	f := feed.New(feed.Outputs{}, testutil.Log(t))
-	link.weather = f
-	link.configure(&cfg)
+	f := feed.New(feed.Outputs{}, l)
+	links.server.weather = f
 
-	if cfg.Weather != f {
+	if commonConfig(links, l).Weather != f {
 		t.Error("the weather not handed on")
 	}
 }
 
-// SimBriefPounds is the units of the plan the import fetched last, a plan
-// whose units can't be read in kg; kg before one, and after a fetch that
-// failed, the last plan's; kg too once the SimBrief user set up is
-// another than the plan's, or none.
+// pounds is c's SimBriefPounds as text.
+func pounds(c *routeserver.Config) string {
+	switch pounds, known := c.SimBriefPounds(); {
+	case !known:
+		return "not known"
+	case pounds:
+		return "lb"
+	default:
+		return "kg"
+	}
+}
+
+// SimBriefPounds is the units of the plan the import fetched last, after
+// a fetch that failed, or a plan whose units can't be read, those before;
+// not known before one, nor once the SimBrief user set up is another than
+// the plan's, or none.
 func TestSimBriefUnitsConfigured(t *testing.T) {
 	t.Parallel()
 
@@ -803,8 +807,8 @@ func TestSimBriefUnitsConfigured(t *testing.T) {
 	link.configure(&cfg)
 
 	// A fetch that failed counts for none, whatever it returned.
-	plans := []*simbrief.Plan{{Pounds: true}, {}, {UnitsUnread: true}}
-	errs := []error{nil, simbrief.ErrNoPlan, nil}
+	plans := []*simbrief.Plan{{UnitsUnread: true}, {Pounds: true}, {}, {UnitsUnread: true}, {}}
+	errs := []error{nil, nil, simbrief.ErrNoPlan, nil, nil}
 	latest := latestHandedTo(func(context.Context, simbrief.User) (*simbrief.Plan, error) {
 		p, err := plans[0], errs[0]
 		plans, errs = plans[1:], errs[1:]
@@ -812,28 +816,28 @@ func TestSimBriefUnitsConfigured(t *testing.T) {
 		return p, err
 	}, link.fetched)
 
-	if cfg.SimBriefPounds == nil || cfg.SimBriefPounds() {
-		t.Fatal("not kg at first")
+	if got := pounds(&cfg); got != "not known" {
+		t.Fatalf("at first: %s", got)
 	}
 
-	for i, want := range []bool{true, true, false} {
+	for i, want := range []string{"not known", "lb", "lb", "lb", "kg"} {
 		_, _ = latest(t.Context(), pilot)
 
-		if got := cfg.SimBriefPounds(); got != want {
-			t.Errorf("fetch %d: pounds %v, want %v", i, got, want)
+		if got := pounds(&cfg); got != want {
+			t.Errorf("fetch %d: %s, want %s", i, got, want)
 		}
 	}
 
 	link.fetched(&simbrief.Plan{Pounds: true}, pilot)
 
-	if !cfg.SimBriefPounds() {
-		t.Error("pounds again")
+	if got := pounds(&cfg); got != "lb" {
+		t.Errorf("pounds again: %s", got)
 	}
 
 	testutil.WriteFile(t, user, "someone\r\n")
 
-	if cfg.SimBriefPounds() {
-		t.Error("another user: pounds")
+	if got := pounds(&cfg); got != "not known" {
+		t.Errorf("another user: %s", got)
 	}
 
 	err = os.Remove(user)
@@ -841,8 +845,8 @@ func TestSimBriefUnitsConfigured(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.SimBriefPounds() {
-		t.Error("no user: pounds")
+	if got := pounds(&cfg); got != "not known" {
+		t.Errorf("no user: %s", got)
 	}
 }
 
@@ -871,14 +875,14 @@ func TestSimBriefUnitsAfterRestart(t *testing.T) {
 
 	link.configure(&cfg)
 
-	if !cfg.SimBriefPounds() {
-		t.Error("restarted: kg")
+	if got := pounds(&cfg); got != "lb" {
+		t.Errorf("restarted: %s", got)
 	}
 
 	testutil.WriteFile(t, user, "someone\r\n")
 
-	if cfg.SimBriefPounds() {
-		t.Error("another user: pounds")
+	if got := pounds(&cfg); got != "not known" {
+		t.Errorf("another user: %s", got)
 	}
 }
 

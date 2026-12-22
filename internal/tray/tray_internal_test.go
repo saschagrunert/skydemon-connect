@@ -34,6 +34,7 @@ func TestOpenSettings(t *testing.T) {
 
 	l, logs := testutil.Logger()
 
+	screen := &fakeUI{}
 	clicked := &tray{
 		opts: Options{Log: l, Settings: func() *SettingsWindow {
 			made++
@@ -47,18 +48,17 @@ func TestOpenSettings(t *testing.T) {
 				},
 			}
 		}},
-		ui: &fakeUI{
-			onBox: func(text string, isErr bool) {
-				shown = append(shown, fmt.Sprintf("%s %v", text, isErr))
-			},
-			onForm: func(f *win.Form) (bool, error) {
-				if f.Title != SettingsTitle {
-					t.Errorf("form %+v", f)
-				}
+		ui: screen,
+	}
+	screen.onBox = func(text string, isErr bool) {
+		shown = append(shown, fmt.Sprintf("%s %v", text, isErr))
+	}
+	screen.onForm = func(f *win.Form) (bool, error) {
+		if f.Title != SettingsTitle {
+			t.Errorf("form %+v", f)
+		}
 
-				return ok, openErr
-			},
-		},
+		return ok, openErr
 	}
 
 	clicked.command(idSettings)
@@ -75,6 +75,14 @@ func TestOpenSettings(t *testing.T) {
 
 	clicked.command(idSettings)
 
+	told = Told{Title: "", Text: "Starts with MSFS, from Downloads.", Warns: true}
+
+	clicked.command(idSettings)
+
+	if got := screen.warnings; !slices.Equal(got, []string{told.Text}) {
+		t.Errorf("warned %q", got)
+	}
+
 	told = Told{Title: "", Text: "Saved: many things.", Info: true}
 
 	clicked.command(idSettings)
@@ -87,7 +95,7 @@ func TestOpenSettings(t *testing.T) {
 
 	clicked.command(idSettings)
 
-	if made != 6 || len(applied) != 4 || clicked.pending != nil {
+	if made != 7 || len(applied) != 5 || clicked.pending != nil {
 		t.Errorf("made %d, applied %d, balloon %+v", made, len(applied), clicked.pending)
 	}
 
@@ -108,7 +116,7 @@ func TestOpenSettings(t *testing.T) {
 }
 
 // A change of the settings that waits for the next start asks whether to
-// restart now, in the box that tells it, an error in a box before, with
+// restart now, in the box that tells it, an error or a warning in a box before, with
 // No the default; Yes has the app start again and quits the tray. Not as
 // the tray quits meanwhile, and without Options.Restart it isn't asked.
 func TestOpenSettingsRestart(t *testing.T) {
@@ -140,6 +148,13 @@ func TestOpenSettingsRestart(t *testing.T) {
 			Told{Text: "Couldn't save the key.", Restart: true},
 			true, false, false,
 			[]string{"error: Couldn't save the key.", restartNowText},
+			1,
+		},
+		{
+			"with a warning",
+			Told{Text: "From Downloads.", Warns: true, Restart: true},
+			true, false, false,
+			[]string{restartNowText},
 			1,
 		},
 		{"quits meanwhile", balloonTold, true, true, false, []string{asked}, 0},
@@ -198,7 +213,8 @@ func TestOpenSettingsRestart(t *testing.T) {
 		if !slices.Equal(boxes, tc.boxes) || restarts != tc.restarts || screen.quits != quits ||
 			screen.noFirst != min(len(tc.boxes), 1) || asking.modal ||
 			(asking.pending != nil) != (tc.boxes == nil) ||
-			strings.Contains(logs.String(), "tray: quitting to start again") != (restarts > 0) {
+			strings.Contains(logs.String(), "tray: quitting to start again") != (restarts > 0) ||
+			tc.told.Warns != slices.Equal(screen.warnings, []string{tc.told.Text}) {
 			t.Errorf("%s: boxes %q, restarts %d, quits %d, balloon %+v; log:\n%s", tc.name, boxes,
 				restarts, screen.quits, asking.pending, logs)
 		}
@@ -1832,6 +1848,42 @@ func TestBalloonsWait(t *testing.T) {
 
 	if got := shell.take(); got != "" {
 		t.Errorf("said twice: %q", got)
+	}
+}
+
+// The answer of Check for updates now takes the place of "Checking" at the
+// next tick, though a balloon is left for balloonGap else.
+func TestCheckUpdatesAnswer(t *testing.T) {
+	t.Parallel()
+
+	shell := &fakeShell{}
+	trayIcon, _ := shellTray(t, shell)
+	trayIcon.check = Command{Run: func() string { return "Checking for updates…" }}
+
+	const answer = "SkyDemonConnect v1.2.0 is up to date."
+
+	trayIcon.opts.Balloons = []func() *balloon.Balloon{
+		func() *balloon.Balloon { return &balloon.Balloon{Title: UpdatesTitle, Text: answer} },
+	}
+
+	trayIcon.refresh()
+	trayIcon.command(idCheck)
+
+	if got := trayIcon.nid.info; got != "Checking for updates…" {
+		t.Errorf("clicked: %q", got)
+	}
+
+	trayIcon.tick()
+
+	if got := trayIcon.nid.info; got != answer {
+		t.Errorf("next tick: %q", got)
+	}
+
+	shell.take()
+	trayIcon.tick()
+
+	if got := shell.take(); got != "" {
+		t.Errorf("the answer replaced at once: %q", got)
 	}
 }
 

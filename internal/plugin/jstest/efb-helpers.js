@@ -97,7 +97,6 @@ function app(values, globals, token) {
       "setupText",
       "pluginSetupText",
       "pluginSetupWarn",
-      "READ_BACK_OFF",
       "keepTogether",
       "listHtml",
       "liveFigures",
@@ -108,6 +107,7 @@ function app(values, globals, token) {
       "fetchWithin",
       "nearestFix",
       "Sender",
+      "enginesOff",
       "loadsHtml",
       "timesHtml",
       "Measured",
@@ -283,12 +283,14 @@ const FSComponent = {
         from.splice(from.indexOf(child), 1);
         this.children.push(child);
         child.parent = this;
+        child.parentElement = this;
         return child;
       },
     };
     for (const child of children) {
       if (child && typeof child === "object") {
         child.parent = el;
+        child.parentElement = el;
       }
     }
     if (props && props.ref) {

@@ -19,9 +19,10 @@
  * losslessly, as oxipng does, so that it stays as committed otherwise.
  *
  * Both also fail where a live value of the Flight page breaks or doesn't
- * fit, see checkValues, and where the page's window in the PC's browser
- * shows a state otherwise than the EFB, see checkWindow: that window, with
- * the state WINDOW_STATE, is an image too, WINDOW_IMAGE.
+ * fit, see checkValues, where the page's window in the PC's browser shows
+ * a state otherwise than the EFB, and where no state shows a part of the
+ * page, see checkWindow for both. That window, with the state
+ * WINDOW_STATE, is an image too, WINDOW_IMAGE.
  */
 "use strict";
 
@@ -75,18 +76,23 @@ const MAX_PIXELS = 0;
 const OXIPNG_LEVEL = 4;
 // The page's window in the PC's browser: where the files of it are, whose
 // server is internal/efbwindow, its address, and what that server lets the
-// page do, as its policy has it; and the state the image of it shows, and
-// its size.
+// page do, as its policy has it; and the state the image of it shows, its
+// size, too low for all of the page, so that it has a scroll bar, and its
+// scale, so that it is sharp where the docs show it as wide as it is.
 const WINDOW_DIR = path.join(ROOT, "internal/efbwindow/page");
 const WINDOW_URL = "http://localhost:49081/";
 const WINDOW_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self';" +
   " img-src 'self'; connect-src 'self'";
 const WINDOW_STATE = "flight";
-const WINDOW_SIZE = { width: 1280, height: 800 };
-const WINDOW_IMAGE = "window-1280.png";
-// The widths, narrower than the EFB's, a browser's window may have too.
-const WINDOW_NARROW = [360, 400];
+const WINDOW_SIZE = { width: 640, height: 490 };
+const WINDOW_SCALE = 2;
+const WINDOW_IMAGE = "window-640.png";
+// The other widths a browser's window is checked at: narrower than half the
+// EFB's ever is, half that, and the narrowest with two columns.
+const WINDOW_WIDTHS = [300, 360, 570];
+// The smallest text of it, in px, see page.js.
+const WINDOW_TEXT_PX = 10;
 // The EFB's background, behind the app.
 const BACKGROUND = "#1a1d24";
 
@@ -343,12 +349,13 @@ async function checkValues(open) {
 }
 
 /**
- * The window of the EFB app's page in the PC's browser, of browser, of
- * size, showing what the EFB app of efb hands over, efb the page of a
- * state of states.js as opener has it: the files the server serves, as it
- * serves them, with its policy, unless anyStyle, for the image's fonts.
- * What the pilot opened on the EFB's page is opened here too. The sim is
- * out of its reach: page.js throws where the script asks it.
+ * The window of the EFB app's page in the PC's browser, of browser, one
+ * with scroll bars, see main, of size, showing what the EFB app of efb
+ * hands over, efb the page of a state of states.js as opener has it: the
+ * files the server serves, as it serves them, with its policy, unless
+ * anyStyle, for the image's fonts. What the pilot opened on the EFB's page
+ * is opened here too. The sim is out of its reach: page.js throws where
+ * the script asks it.
  */
 async function openWindow(browser, efb, size, anyStyle) {
   const text = await efb.evaluate(() =>
@@ -370,7 +377,7 @@ async function openWindow(browser, efb, size, anyStyle) {
   }
   const context = await browser.newContext({
     viewport: size,
-    deviceScaleFactor: SCALE,
+    deviceScaleFactor: WINDOW_SCALE,
     locale: "en-GB",
     timezoneId: "UTC",
     bypassCSP: anyStyle,
@@ -438,16 +445,17 @@ async function openWindow(browser, efb, size, anyStyle) {
 /**
  * What is wrong in page, the window of the EFB app's page as openWindow
  * has it, on each of its tabs: a hand over the status line where a click
- * does nothing, a page wider than the window, a button's text or a figure
- * of the pilot log that sticks out of its place, a value broken over two
- * lines, or out of its place, and what is told of the taps lying over the
- * page: it would hide a button, and a click on it might tap that.
+ * does nothing, a page wider than the window, text too small to read, a
+ * button's text or a figure of the pilot log that sticks out of its place,
+ * a value broken over two lines, or out of its place, and what is told of
+ * the taps lying over the page: it would hide a button, and a click on it
+ * might tap that.
  */
 async function windowProblems(page) {
   const problems = [];
   for (const tab of await page.locator(".sdc-tab").all()) {
     await tab.click();
-    const found = await page.evaluate(() => {
+    const found = await page.evaluate((least) => {
       const wrong = [];
       // The longest text of the button beside the route's head, see
       // Sender.sendText.
@@ -457,9 +465,25 @@ async function windowProblems(page) {
         Array.from(document.querySelectorAll(selector)).filter((el) =>
           el.checkVisibility(),
         );
-      for (const el of all(".sdc-button, .sdc-legs td:not([colspan])")) {
+      const cells = ".sdc-legs td:not([colspan]):not(:first-child)";
+      for (const el of all(".sdc-button, " + cells)) {
         if (el.scrollWidth > el.clientWidth) {
           wrong.push("sticks out of its place: " + el.textContent);
+        }
+      }
+      // A point's name in full runs on to before the time over it.
+      for (const el of all(".sdc-legs .sdc-to .sdc-pos")) {
+        const range = document.createRange();
+        range.selectNodeContents(el.closest("tr").querySelectorAll("td")[4]);
+        const over = Array.from(range.getClientRects(), (r) => r.left);
+        if (el.getBoundingClientRect().right > Math.min(...over)) {
+          wrong.push("lies over the time beside it: " + el.textContent);
+        }
+      }
+      for (const el of all("body *")) {
+        const size = parseFloat(window.getComputedStyle(el).fontSize);
+        if (size < least && el.textContent !== "") {
+          wrong.push("too small, " + size + " px: " + el.textContent);
         }
       }
       const cockpit = document.getElementById("efb-cockpitTab");
@@ -498,7 +522,7 @@ async function windowProblems(page) {
       }
       tap.textContent = before;
       return wrong;
-    });
+    }, WINDOW_TEXT_PX);
     const { width } = page.viewportSize();
     const name = await tab.textContent();
     problems.push(...found.map((p) => p + " (" + name + ", " + width + " px)"));
@@ -510,9 +534,12 @@ async function windowProblems(page) {
  * Fails unless the window of the EFB app's page in the PC's browser shows
  * each state of states.js as the EFB does, element by element and text by
  * text, from what the app hands over alone: so nothing the page shows can
- * be forgotten there. Also for what windowProblems finds.
+ * be forgotten there. Also for what windowProblems finds, and unless each
+ * part of the page, of the view's refs, is to be seen in a state.
  */
 async function checkWindow(browser, open, states) {
+  const unseen = new Set();
+  const seen = new Set();
   // The parts of the page, by their classes, attributes and texts, and
   // which don't show.
   const parts = () => {
@@ -538,14 +565,24 @@ async function checkWindow(browser, open, states) {
     add(document.querySelector(".skydemon-connect"), 0);
     return lines;
   };
-  const size = SIZES[0];
+  // Half as large, as the page there: it has one column too.
+  const size = { width: SIZES[0].width / 2, height: SIZES[0].height / 2 };
   for (const state of states) {
-    const efb = await open(state, size);
+    const efb = await open(state, SIZES[0]);
     const page = await openWindow(browser, efb, size, false);
+    const refs = await efb.evaluate(() =>
+      Object.entries(shown.view.refs).map(([name, { instance }]) => [
+        name,
+        instance.checkVisibility() && instance.getBoundingClientRect().height,
+      ]),
+    );
+    for (const [name, high] of refs) {
+      (high > 0 ? seen : unseen).add(name);
+    }
     const want = await efb.evaluate(parts);
     const got = await page.evaluate(parts);
     const problems = await windowProblems(page);
-    for (const width of WINDOW_NARROW) {
+    for (const width of WINDOW_WIDTHS) {
       await page.setViewportSize({ width, height: size.height });
       problems.push(...(await windowProblems(page)));
     }
@@ -561,11 +598,15 @@ async function checkWindow(browser, open, states) {
       throw new Error(state + " in the window: " + problems.join("; "));
     }
   }
+  const never = [...unseen].filter((name) => !seen.has(name));
+  if (never.length > 0) {
+    throw new Error("states.js: no state shows " + never.join(", "));
+  }
 }
 
 /** The image of the window of the EFB app's page, see checkWindow. */
 async function windowImage(browser, open) {
-  const efb = await open(WINDOW_STATE, WINDOW_SIZE);
+  const efb = await open(WINDOW_STATE, SIZES[0]);
   const page = await openWindow(browser, efb, WINDOW_SIZE, true);
   await page.evaluate(async (faces) => {
     const sheet = new CSSStyleSheet();
@@ -585,14 +626,14 @@ async function windowImage(browser, open) {
 
 /**
  * Renders every state at each of its widths, and hands each to take,
- * with its file's name and its PNG, in turn, and the window's.
+ * with its file's name and its PNG, in turn, and the window's, of barred.
  */
-async function render(browser, take) {
+async function render(browser, barred, take) {
   const states = fs.readFileSync(path.join(__dirname, "states.js"), "utf8");
   const byWidth = statesByWidth(states);
   const open = opener(browser, states);
   await checkValues(open);
-  await checkWindow(browser, open, new Set([...byWidth.values()].flat()));
+  await checkWindow(barred, open, new Set([...byWidth.values()].flat()));
   for (const size of SIZES) {
     const { width } = size;
     for (const state of byWidth.get(width)) {
@@ -614,7 +655,7 @@ async function render(browser, take) {
       await take(state + "-" + width + ".png", png);
     }
   }
-  await take(WINDOW_IMAGE, await windowImage(browser, open));
+  await take(WINDOW_IMAGE, await windowImage(barred, open));
 }
 
 /**
@@ -695,10 +736,10 @@ async function compare(browser, expected, actual) {
  * Renders into dir, writing, optimised, only the images whose pixels
  * changed, or that are new, and says which.
  */
-async function update(browser, dir) {
+async function update(browser, barred, dir) {
   fs.mkdirSync(dir, { recursive: true });
   const optimise = await oxipng();
-  await render(browser, async (name, png) => {
+  await render(browser, barred, async (name, png) => {
     const file = path.join(dir, name);
     if (fs.existsSync(file)) {
       const c = await compare(browser, fs.readFileSync(file), png);
@@ -718,7 +759,7 @@ async function update(browser, dir) {
  * where it differs, <name>-diff.png: the names of those that differ, are
  * new, or are in dir only.
  */
-async function check(browser, dir, out) {
+async function check(browser, barred, dir, out) {
   fs.mkdirSync(out, { recursive: true });
   const optimise = await oxipng();
   const committed = fs.existsSync(dir)
@@ -726,7 +767,7 @@ async function check(browser, dir, out) {
     : [];
   const names = [];
   const failed = [];
-  await render(browser, async (name, png) => {
+  await render(browser, barred, async (name, png) => {
     names.push(name);
     const want = path.join(dir, name);
     if (!committed.includes(name)) {
@@ -758,7 +799,7 @@ async function main(args) {
     throw new Error("usage: render.js <dir> | render.js --check <dir> <out>");
   }
   checkVersions();
-  const browser = await chromium.launch({
+  const options = {
     args: [
       // sRGB, grey antialiasing and no hinting, whatever the machine's
       // settings.
@@ -769,13 +810,19 @@ async function main(args) {
       // A container's /dev/shm is small.
       "--disable-dev-shm-usage",
     ],
+  };
+  const browser = await chromium.launch(options);
+  // As the PC's browser has them, which Playwright's hides: for the window.
+  const barred = await chromium.launch({
+    ...options,
+    ignoreDefaultArgs: ["--hide-scrollbars"],
   });
   try {
     if (!checking) {
-      await update(browser, args[0]);
+      await update(browser, barred, args[0]);
       return;
     }
-    const failed = await check(browser, args[1], args[2]);
+    const failed = await check(browser, barred, args[1], args[2]);
     if (failed.length > 0) {
       console.error(
         "The screenshots differ from the committed ones; if the change is" +
@@ -787,6 +834,7 @@ async function main(args) {
       console.log("The screenshots are the committed ones.");
     }
   } finally {
+    await barred.close();
     await browser.close();
   }
 }

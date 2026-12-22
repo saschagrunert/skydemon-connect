@@ -26,16 +26,21 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   choose **Go Flying → Connect to X-Plane**, on each device. Close any
   other simulator bridge, so that SkyDemon gets one feed only. A firewall
   in other security software, e.g. an antivirus suite, may block what
-  SkyDemonConnect sends: allow `SkyDemonConnect.exe` there.
+  SkyDemonConnect sends: allow `SkyDemonConnect.exe` there. With several
+  addresses in **Tablet address**, this PC gets nothing unless
+  `127.0.0.1` is one of them.
 - **The tablet gets nothing:** it must be on the same network as the PC,
   not a guest Wi-Fi, and without a VPN in the way. On an iPad or iPhone,
   SkyDemon needs the local network: in Settings → Privacy & Security →
   Local Network, turn SkyDemon on. Some routers don't pass broadcasts to
   Wi-Fi: send to the tablet directly, see
-  [Tablets and phones](../README.md#tablets-and-phones).
+  [Tablets and phones](../README.md#tablets-and-phones). With a **Tablet
+  address** set, compare it with the one its Wi-Fi settings show now: the
+  router may have given it another.
 - **The G1000, G3000 or G3X Touch doesn't get the route:** if MSFS
-  hasn't restarted since SkyDemonConnect first started, restart it once.
-  A route saved in SkyDemon on this PC loads by itself
+  hasn't restarted since SkyDemonConnect first started, or runs in Safe
+  Mode after a crash, restart it once. A route saved in SkyDemon on this
+  PC loads by itself
   [at its start](routes.md#at-the-routes-start), in an aircraft of
   [Which aircraft get the route?](../README.md#which-aircraft-get-the-route);
   elsewhere, one [saved before the flight](routes.md#saved-before-the-flight)
@@ -59,6 +64,15 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   flight runs it turns green by itself; if not, see **Open log**.
 - **The icon is red, with a cross:** hover over it for the problem, see
   [the tray icon and menu](#in-the-tray-icon-and-menu).
+- **The cockpit, or one radio, wasn't set:** the EFB app's page
+  **Cockpit** says why: the step it still waits for, e.g. the avionics to
+  turn on; in amber what the aircraft didn't take, to set yourself; and
+  what it didn't set, e.g. as MSFS's data of the field has no such
+  frequency. By itself it sets up once a flight, on the ground at the
+  route's start, see [When it sets up](cockpit-setup.md#when-it-sets-up),
+  with the [switch](cockpit-setup.md#the-switch) on; to have it done
+  again, stand still and tap **Set up the cockpit now**. What is set, and
+  when not: [What it sets](cockpit-setup.md#what-it-sets).
 - **The cockpit was set up wrongly:** the EFB app's page **Cockpit**
   says what was set and from where: set it yourself, and report it; the
   [switch](cockpit-setup.md#the-switch) there turns the set-up off.
@@ -68,7 +82,9 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
 - **The EFB app isn't there:** if MSFS hasn't restarted since
   SkyDemonConnect first started, restart it once. On the EFB it is the
   app **SkyDemonConnect**, in every aircraft; with SkyDemon routes off it
-  isn't installed. See [The EFB app](efb.md#the-efb-app).
+  isn't installed. In Safe Mode, which MSFS offers after a crash, MSFS
+  loads no add-ons: quit it and start it normally. See
+  [The EFB app](efb.md#the-efb-app).
 - **The EFB page doesn't open as MSFS starts:** with **Open the EFB page
   when MSFS starts** ticked in **Settings…**, it comes only as MSFS
   starts: not again once you closed it, nor where SkyDemonConnect started
@@ -175,6 +191,11 @@ With the EFB app's words in brackets, where they differ.
   [A flight without a route](efb.md#a-flight-without-a-route).
   [Why](rules.md#which-route-counts)
 
+- `EDDP-EDAC flown. Next: save a route in SkyDemon` (EFB:
+  `EDDP-EDAC flown. For the next flight, save its route in SkyDemon`)
+
+  Do so, once you want to fly on. [Why](rules.md#which-route-counts)
+
 - `EDDP-EDAC not loaded (G1000 refused it), trying again`,
   `EDDP-EDAC not offered (…), trying again` (EFB too)
 
@@ -269,7 +290,8 @@ With the EFB app's words in brackets, where they differ.
 
 - `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`
 
-  Do so, in its **Settings…**.
+  Do so, the tick in its **Settings…**. If you can't find the exe, see
+  [Where to put it](install.md#where-to-put-it).
 
 - `SkyDemonConnect answers with an error: see SkyDemonConnect.log`,
   `SkyDemon's Routes folder can't be read: see the log`,
@@ -390,11 +412,16 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Tap **Send to avionics**, or keep the flight plan.
   [Why](rules.md#loading-and-sending)
 
+- `Next route ready: it is sent once you shut down at its start. To fly it now, tap Send to avionics`
+
+  Nothing to do: the pilot log stays with the route you fly until you land.
+  [Why](rules.md#which-route-counts)
+
 - `No route for this flight: your newest, EDDP-EDAC, starts near here, but this flight began elsewhere. To use it, tap Load in the G1000`
 
   Do so, or park there and shut down. [Why](rules.md#which-route-counts)
 
-- `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg`; in place of
+- `Fuel on board 10.0 gal`, `Mass now 871 kg`, `of 1,111 kg`; in place of
   the route's name `EDDS (no route)`, `EDDS → EDMA (no route)`,
   `EDDS → no airport (no route)`
 
@@ -507,9 +534,10 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `The cockpit set-up won't load them: the engines run` or
   `Not the fuel and payload: the engines run`
 
-  Tap **Load fuel and payload**, stop the engines and set the parking
-  brake before the set-up, load a route you kept out of the avionics,
-  keep the aircraft's, or let the set-up load them, with
+  Set the parking brake, which loads them while the engines are off, tap
+  **Load fuel and payload**, stop the engines before the set-up, load a
+  route you kept out of the avionics, keep the aircraft's, or let the
+  set-up load them, with
   [their switch](cockpit-setup.md#the-switch) on.
   [Why](rules.md#fuel-and-payload)
 
@@ -537,6 +565,12 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   little: land on the way for fuel, or burn less.
   [Why](rules.md#the-pilot-log)
 
+- `MSFS: unlimited fuel is on`, below the fuel on board
+
+  The tanks stay full, whatever you burn. Turn it off in MSFS's
+  assistance options for the fuel used and the cruise measured.
+  [Why](rules.md#the-flight-summed-up)
+
 - `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`,
   `… payload 160 kg, SkyDemon plans 240 kg`
 
@@ -548,6 +582,14 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Land first; for the second, load it the aircraft's own way.
   [Why](rules.md#fuel-and-payload)
+
+- `Loaded at 14:40Z: …; no seat for Dog`,
+  `fuel not loaded: no tanks found`; `no such seat`, `no such tank` or
+  `no tanks found` below **Tanks and seats**
+
+  The aircraft has none of that kind, so loading again changes nothing:
+  load it the aircraft's own way, or change the route's loads in
+  SkyDemon. [Why](rules.md#fuel-and-payload)
 
 - `COM1 standby 118.755`, `COM1 standby 121.855 (taken as 121.850)`,
   `COM1 121.855, flipped by you`,
@@ -574,7 +616,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Touchdown 160 ft/min`
 
   Your flight, after the landing. No fuel used: fuel was added or taken
-  out between engine start and stop, or the engines still run.
+  out between engine start and stop, MSFS's unlimited fuel was on, or the
+  engines still run.
   [Why](rules.md#the-flight-summed-up)
 
 - `Cruise measured` with
@@ -664,6 +707,20 @@ name of what you clicked:
   EFB app must be there, see [By feature](#by-feature).
   [Why](rules.md#the-efb-apps-page)
 
+- `Restart MSFS once: it loads SkyDemonConnect's EFB app only as it starts.`
+
+  Do so.
+
+- `The EFB app in MSFS can't hand its page over: SkyDemonConnect's tray menu says why.`
+
+  Do as its line there needs, see
+  [In the tray icon and menu](#in-the-tray-icon-and-menu).
+
+- `The EFB app in MSFS is of another version of SkyDemonConnect, and isn't updated while SkyDemon routes are off: tick them in SkyDemonConnect's Settings, restart it, then MSFS.`
+
+  Do so, or start without `-no-route`; afterwards you may turn them off
+  again. [Why](rules.md#loading-and-sending)
+
 - `The EFB app in MSFS is of another version of SkyDemonConnect: restart MSFS.`
 
   Do so: MSFS runs the one from before an update. If it comes back, see
@@ -726,8 +783,9 @@ a menu line says why the routes don't reach the avionics while it lasts.
   `UDP: sending to the targets you named fails, see the log`,
   `UDP: sending to every target fails, see the log`
 
-  The tablet is off or elsewhere, or a firewall or VPN blocks it: allow
-  `SkyDemonConnect.exe`. The menu marks it `(failing)`.
+  The tablet is off or elsewhere, has another address now (compare
+  **Tablet address** with its Wi-Fi settings), or a firewall or VPN
+  blocks it: allow `SkyDemonConnect.exe`. The menu marks it `(failing)`.
   [Why](rules.md#the-tray-and-the-log)
 
 - `UDP: ipad.local not found, see the log`,
@@ -749,8 +807,9 @@ a menu line says why the routes don't reach the avionics while it lasts.
   `SkyDemonConnect couldn't install its MSFS plugin: the avionics and the EFB app get no routes. …`),
   `MSFS plugin not installed: no MSFS 2024 found`
 
-  Start MSFS 2024 once as this Windows user, check that you may write to
-  the folder of the log's `route: MSFS plugin:` line (see
+  Start MSFS 2024 once as this Windows user and close it again:
+  SkyDemonConnect then installs its plugin. If not, check that you may
+  write to the folder of the log's `route: MSFS plugin:` line (see
   [Windows warnings](install.md#windows-warnings)), then start
   SkyDemonConnect again. [Why](rules.md#loading-and-sending)
 
@@ -933,6 +992,7 @@ The EFB app shows most of them too.
   [Why](rules.md#simbriefs-import)
 
 - `The route has SkyDemon's Cessna 182, the first of its 2 aircraft of D-EGRU of type C182: pick yours in SkyDemon if it isn't.`,
+  `… its only aircraft of D-EGRU, of type C182, not SimBrief's TBM9: …`,
   `… No aircraft of its registration in SkyDemon: pick the aircraft in SkyDemon.`,
   `Payload: SkyDemon's defaults, as SimBrief's plan gives no payload.`,
   `Fuel: SkyDemon's default, as SimBrief's plan gives no block fuel.`,
@@ -1010,11 +1070,20 @@ The EFB app shows most of them too.
   [Why](rules.md#simbriefs-import)
 
 - `SkyDemonConnect stopped unexpectedly` (the balloon's title),
-  `SkyDemonConnect stopped unexpectedly in an earlier run: please report it with SkyDemonConnect.crash.log, next to SkyDemonConnect.log.`
+  `SkyDemonConnect stopped unexpectedly in an earlier run. Unless the PC crashed or you ended it yourself, please report it with SkyDemonConnect.crash.log, next to SkyDemonConnect.log.`
   (or `… SkyDemonConnect.previous.log, next to SkyDemonConnect.log; the next start renames it SkyDemonConnect.previous-2.log.`)
 
-  Please [report it](https://github.com/saschagrunert/skydemon-connect/issues/new/choose)
+  Nothing to do after a power cut, a blue screen or an end in Task
+  Manager. Else please
+  [report it](https://github.com/saschagrunert/skydemon-connect/issues/new/choose)
   with that file. [Why](rules.md#the-tray-and-the-log)
+
+- `Not used in settings.txt: udp, line 2. Correct it with Open settings file in Settings…; Open log says why.`,
+  `settings.txt couldn't be read, so this start uses the defaults: see Open log.`
+
+  Correct the option, or line, it names, one option a line, e.g.
+  `udp=127.0.0.1,192.168.1.23`, and start SkyDemonConnect again.
+  [Why](rules.md#the-settings-file)
 
 - `SkyDemonConnect doesn't write the GTN's flight plan: a folder in %PROGRAMDATA%\TDS\GTNXi is a link, …`,
   `Run as administrator, SkyDemonConnect doesn't write the GTN's flight plan, as other users may replace its folder. …`,
@@ -1050,13 +1119,10 @@ The EFB app shows most of them too.
   or, started by MSFS,
   `MSFS couldn't start SkyDemonConnect with this option of its entry in exe.xml. To mend it, start SkyDemonConnect yourself and tick Start with MSFS in Settings… of its tray menu.`
 
-  Do as it says: a new version may no longer have an option of an older
-  one. Ticking it keeps the entry's other options as settings. The
-  options are in [Options](reference.md#options). Gone after v0.10.0:
-  `-com` and `-baud`, for a GPS on a COM port, an empty `-udp`, as
-  positions always go over UDP, and `-no-simbrief-auto`, as SimBrief is
-  asked only as you click. As lines in `settings.txt` they do nothing,
-  but for one in the log.
+  Do as it says. Ticking it keeps the entry's other options as settings.
+  The options are in [Options](reference.md#options). The options gone
+  after v0.10.0, `-com`, `-baud` and `-no-simbrief-auto`, do nothing, but
+  for a line in the log; an empty `-udp` is `auto`.
   [Why](rules.md#the-tray-and-the-log)
 
 - `SkyDemonConnect is already running. Its icon is in the system tray (click ^ if it is hidden).`,
@@ -1096,6 +1162,17 @@ A field or item greyed out says why, also in the tray menu.
 
   Correct `settings.txt` in Notepad, or delete it.
   [Why](rules.md#the-settings-file)
+
+- `Not used in settings.txt: udp, line 2.`, at the top
+
+  Correct the option, or line, it names with **Open settings file**; the
+  log's `settings:` lines say why. [Why](rules.md#the-settings-file)
+
+- `Only the tablet gets the position, not this PC: put 127.0.0.1, before its address.`
+
+  Do so in **Tablet address** if SkyDemon runs on this PC too, e.g.
+  `127.0.0.1,192.168.1.23`; else leave it.
+  [Why](reference.md#sending-to-a-tablet)
 
 - `development build`
 
@@ -1160,6 +1237,14 @@ What each line means is in
 
   As each starts, the avionics and the EFB app say whether they found
   what an update of MSFS may change: report one `not found`.
+
+- `route: the G1000's error: …`,
+  `route: the EFB app didn't start in MSFS: …`,
+  `route: the route plugin didn't start in MSFS: …`
+
+  An error of SkyDemonConnect's own in MSFS, mostly after an update of
+  MSFS: report it, with the log, whose line `simconnect: connected to …`
+  has MSFS's version and build.
 
 - `route: the EFB's cockpit set-up: …`, `gdl90: weather: lookups: …`
 

@@ -2,6 +2,7 @@ package simbriefimport
 
 import (
 	"log"
+	"math"
 	"regexp"
 	"slices"
 
@@ -28,14 +29,20 @@ var simbriefType = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,3}$`)
 // ident.PlainRegistration, the key of the SimBrief user whose plan it
 // was, see simbrief.User.Key, its Internal ID, "" for none, see
 // simbrief.AirframeID, SimBrief's type of it, see
-// simbrief.Plan.AirframeType, and the plan's ICAO type, each "" for none.
+// simbrief.Plan.AirframeType, and the plan's ICAO type, each "" for none,
+// and its empty weight in the plan, to the kg, 0 for none, as in a file
+// of an older version.
 type knownAirframe struct {
-	Registration string `json:"reg"`
-	User         string `json:"user"`
-	ID           string `json:"id,omitempty"`
-	Type         string `json:"type,omitempty"`
-	ICAO         string `json:"icao,omitempty"`
+	Registration string  `json:"reg"`
+	User         string  `json:"user"`
+	ID           string  `json:"id,omitempty"`
+	Type         string  `json:"type,omitempty"`
+	ICAO         string  `json:"icao,omitempty"`
+	OEWKg        float64 `json:"oew,omitempty"`
 }
+
+// maxOEWKg is more than any aircraft weighs empty.
+const maxOEWKg = 1e6
 
 // valid reports whether a is one to keep: of a registration and a user,
 // with a valid ID or type, and nothing else.
@@ -43,8 +50,11 @@ func (a knownAirframe) valid() bool {
 	return a.Registration != "" && a.Registration == plainRegistration(a.Registration) &&
 		a.User != "" && len(a.User) <= maxUserKey &&
 		(a.ID != "" || a.Type != "") && a.ID == simbrief.AirframeID(a.ID) &&
-		typeOrNone(a.Type) && typeOrNone(a.ICAO)
+		typeOrNone(a.Type) && typeOrNone(a.ICAO) && oewOrNone(a.OEWKg)
 }
+
+// oewOrNone reports whether kg may be an aircraft's empty weight, or 0.
+func oewOrNone(kg float64) bool { return kg >= 0 && kg <= maxOEWKg }
 
 // typeOrNone reports whether t is an ICAO type designator, or "".
 func typeOrNone(t string) bool { return t == "" || simbriefType.MatchString(t) }
@@ -110,9 +120,9 @@ type airframesRecord struct {
 // weights in pounds, and the key of the SimBrief user whose plan it was,
 // see simbrief.User.Key: so that Plan in SimBrief sends the pilot's
 // units also after a restart, before a plan was fetched, see
-// Airframes.Pounds. Without it, SimBrief's dispatch page would get kg,
-// which sets the units of the plan made there, and so of every one
-// after it.
+// Airframes.Pounds. Without it, SimBrief's dispatch page gets those the
+// aircraft suggests, see formopen.Config.SimBriefPounds, which set the
+// units of the plan made there, and so of every one after it.
 type knownUnits struct {
 	User   string `json:"user"`
 	Pounds bool   `json:"pounds"`
@@ -178,17 +188,38 @@ func plainRegistration(r string) string {
 // Note keeps the airframe of plan, of u, the pilot's latest SimBrief
 // plan as fetched, as the newest: its Internal ID, SimBrief's type of
 // it, see simbrief.Plan.AirframeType, and the plan's ICAO type, which
-// replace those kept of its registration and model, see replaces; and
-// its units, see Pounds. A plan without a registration, or with neither
-// an ID nor SimBrief's type, keeps its units only; what is the same as
-// kept, and the newest, isn't written again, once written.
+// replace those kept of its registration and model, see replaces, with
+// its empty weight; and its units, see Pounds, unless they can't be
+// read. A plan without a registration, or with neither an ID nor
+// SimBrief's type, keeps its units only; what is the same as kept, and
+// the newest, isn't written again, once written.
 func (a *Airframes) Note(plan *simbrief.Plan, u simbrief.User) {
 	if plan == nil || a.dir == "" {
 		return
 	}
 
-	units := &knownUnits{User: u.Key(), Pounds: plan.Pounds}
+	var units *knownUnits
+	if !plan.UnitsUnread {
+		units = &knownUnits{User: u.Key(), Pounds: plan.Pounds}
+	}
 
+	known := airframeOf(plan, u)
+
+	a.file.change(a.dir, a.log, func(r *airframesRecord) bool {
+		changed := keepUnits(r, units)
+
+		if n := len(r.Airframes); !known.valid() || n > 0 && r.Airframes[n-1] == known {
+			return changed
+		}
+
+		r.Airframes = added(r.Airframes, known)
+
+		return true
+	})
+}
+
+// airframeOf is the airframe of plan, of u, as Note keeps it.
+func airframeOf(plan *simbrief.Plan, u simbrief.User) knownAirframe {
 	known := knownAirframe{
 		Registration: plainRegistration(plan.Registration),
 		User:         u.Key(),
@@ -204,17 +235,11 @@ func (a *Airframes) Note(plan *simbrief.Plan, u simbrief.User) {
 		known.ICAO = ""
 	}
 
-	a.file.change(a.dir, a.log, func(r *airframesRecord) bool {
-		changed := keepUnits(r, units)
+	if oew := math.Round(plan.Payload.OEWKg); plan.Payload.OEWKnown && oewOrNone(oew) {
+		known.OEWKg = oew
+	}
 
-		if n := len(r.Airframes); !known.valid() || n > 0 && r.Airframes[n-1] == known {
-			return changed
-		}
-
-		r.Airframes = added(r.Airframes, known)
-
-		return true
-	})
+	return known
 }
 
 // keepUnits keeps units, if valid, in r as the latest plan's, and
@@ -231,16 +256,19 @@ func keepUnits(r *airframesRecord, units *knownUnits) bool {
 
 // Pounds reports whether the latest SimBrief plan noted, see Note, gives
 // its weights in pounds, also of an earlier start: only of u, the
-// SimBrief user set up, not of another user's plan; false without one
+// SimBrief user set up, not of another user's plan; and whether one is
 // known.
-func (a *Airframes) Pounds(u simbrief.User) bool {
+func (a *Airframes) Pounds(u simbrief.User) (bool, bool) {
 	if a.dir == "" {
-		return false
+		return false, false
 	}
 
 	units := a.file.get(a.dir, a.log).Units
+	if units == nil || units.User != u.Key() {
+		return false, false
+	}
 
-	return units != nil && units.User == u.Key() && units.Pounds
+	return units.Pounds, true
 }
 
 // Of are the airframes of u, the SimBrief user set up, kept for
@@ -258,7 +286,9 @@ func (a *Airframes) Of(registration string, u simbrief.User) []forms.SimBriefAir
 
 	for _, k := range slices.Backward(a.file.get(a.dir, a.log).Airframes) {
 		if k.Registration == reg && k.User == key {
-			out = append(out, forms.SimBriefAirframe{ID: k.ID, Type: k.Type, ICAO: k.ICAO})
+			out = append(out, forms.SimBriefAirframe{
+				ID: k.ID, Type: k.Type, ICAO: k.ICAO, OEWKg: k.OEWKg,
+			})
 		}
 	}
 

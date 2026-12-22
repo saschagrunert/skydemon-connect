@@ -104,8 +104,9 @@ for (const name of ["G3000", "G3X Touch"]) {
           if (seconds === null) {
             pilot.powerOff();
             await pilot.stand(30);
-            assert.equal(avionics.loads, 2);
-            assert.match(efb.status.last, /^EDBB-EDCC no longer loaded: /);
+            assert.equal(avionics.loads, 3);
+            assert.deepEqual(avionics.flightPlan(), B_C);
+            assert.equal(efb.status.last, loaded("EDBB-EDCC"));
           }
           pilot.stopEngine();
           await pilot.stand(seconds || 0);
@@ -114,9 +115,55 @@ for (const name of ["G3000", "G3X Touch"]) {
           assert.deepEqual(avionics.flightPlan(), B_C);
           assert.equal(efb.status.last, loaded("EDBB-EDCC"));
           assert.deepEqual(setUps(world), [2, 0]);
-          if (seconds !== null) {
-            assert.equal(avionics.loads, 3);
+          assert.equal(avionics.loads, 3);
+        });
+      }
+    },
+  );
+
+  test(
+    "with a " +
+      name +
+      ", the next route saved after the landing, while taxiing in or at the stand, stays over the avionics switched off before the engine, and sets up once in the turnaround",
+    async () => {
+      for (const saved of ["taxiing in", "at the stand"]) {
+        await session({ avionics: name }, async (world) => {
+          const { pilot, skyDemon, avionics, efb, cockpit } = world;
+          skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+          await pilot.prepare();
+          await pilot.depart(EDBB);
+          await pilot.flyTo(EDBB);
+          await pilot.land();
+          await pilot.taxi(20);
+          if (saved === "taxiing in") {
+            skyDemon.save(route(EDBB, EDCC, { levelFt: 4000 }));
           }
+          await pilot.taxi(20);
+          await pilot.park();
+          if (saved === "at the stand") {
+            skyDemon.save(route(EDBB, EDCC, { levelFt: 4000 }));
+            await pilot.stand(20);
+          }
+          assert.deepEqual(avionics.flightPlan(), B_C, saved);
+          assert.equal(avionics.loads, 2);
+
+          pilot.powerOff();
+          await pilot.stand(5);
+          pilot.stopEngine();
+          pilot.powerOff();
+          await pilot.stand(600);
+          assert.deepEqual(setUps(world), [1, 0]);
+          pilot.powerOn();
+          await pilot.stand(60);
+          assert.deepEqual(avionics.flightPlan(), B_C, saved);
+          assert.equal(avionics.loads, 3);
+          assert.deepEqual(setUps(world), [2, 0]);
+          assert.equal(cockpit.read(ALTITUDE), 4000);
+          await pilot.depart(EDCC);
+          assert.deepEqual(avionics.flightPlan(), B_C, saved);
+          assert.equal(avionics.loads, 3);
+          assert.equal(efb.status.last, loaded("EDBB-EDCC"));
+          efb.status.never(/no longer loaded/);
         });
       }
     },
@@ -475,6 +522,134 @@ for (const name of ["G3000", "G3X Touch"]) {
         // The airport's, and one of the route.
         assert.deepEqual(setUps(world), [2, 0]);
       }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", the altitude a power cycle put to 0 is set again, once each, and the page says so",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb, cockpit } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.stand(30);
+        const set = efb.setup.last;
+        const line = "Autopilot altitude 3,000 ft: the route's first leg";
+        assert.ok(efb.setupLines().includes(line));
+        for (const seconds of [10, 600]) {
+          pilot.powerOff();
+          await pilot.stand(seconds);
+          pilot.powerOn();
+          await pilot.stand(1);
+          assert.equal(cockpit.read(ALTITUDE), 0);
+          await pilot.stand(30);
+          assert.equal(cockpit.read(ALTITUDE), 3000);
+          assert.equal(
+            efb
+              .setupLines()
+              .filter((l) => l.startsWith("Autopilot altitude"))
+              .join("\n"),
+            line + " (set again after it changed to 0)",
+          );
+        }
+        // As set before, so neither the MFD nor the page's head says that
+        // the cockpit was set up once more.
+        assert.equal(avionics.mfd.count(/Cockpit set/), 1);
+        assert.equal(efb.setup.last, set);
+        assert.deepEqual(setUps(world), [1, 0]);
+        // Once: put to 0 by the pilot, it stays.
+        pilot.dialAltitude(0);
+        await pilot.stand(30);
+        assert.equal(cockpit.read(ALTITUDE), 0);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", the altitude a power cycle put to 0, not taken once more, is told on the MFD and the page, once",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.stand(30);
+        Object.defineProperty(world.sim.vars, "K:AP_ALT_VAR_SET_ENGLISH", {
+          set: () => {},
+        });
+        avionics.log.mayError(/^cockpit set-up: ALT |not taken: ALT$/);
+        await powerCycle(pilot);
+        await powerCycle(pilot);
+        assert.equal(avionics.mfd.count(/; not taken: ALT$/), 1);
+        assert.match(efb.setup.last, /; not taken: ALT$/);
+        assert.match(
+          efb.setupLines().join("\n"),
+          /^ALT went back to 0 after it was set, also when set again: /m,
+        );
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      ", an altitude the pilot dialled before a power cycle or as the avionics start isn't set over, nor any once the aircraft flies",
+    async () => {
+      // As they start, once their own 0 was noted: also 0, dialled.
+      for (const [when, left] of [
+        ["before", 0],
+        ["as they start", 1500],
+        ["as they start", 0],
+        ["in flight", 0],
+      ]) {
+        await session({ avionics: name }, async (world) => {
+          const { pilot, skyDemon, cockpit } = world;
+          skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+          await pilot.prepare();
+          await pilot.stand(30);
+          if (when === "before") {
+            pilot.dialAltitude(1500);
+            await pilot.stand(10);
+          }
+          if (when === "in flight") {
+            await pilot.depart(EDBB);
+          }
+          pilot.powerOff();
+          await world.run(20);
+          pilot.powerOn();
+          await world.run(6);
+          if (when === "as they start") {
+            pilot.dialAltitude(left);
+          }
+          await world.run(60);
+          assert.equal(cockpit.read(ALTITUDE), left, when);
+        });
+      }
+    },
+  );
+
+  test(
+    "with a " +
+      name +
+      ", the route saved again with another altitude as the one a power cycle put to 0 is set again: it ends at the route's",
+    async () => {
+      for (const seconds of [5, 6, 7, 8, 9]) {
+        await session({ avionics: name }, async (world) => {
+          const { pilot, skyDemon, efb, cockpit } = world;
+          skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+          await pilot.prepare();
+          await pilot.stand(30);
+          pilot.powerOff();
+          await pilot.stand(10);
+          pilot.powerOn();
+          await pilot.stand(seconds);
+          skyDemon.save(route(EDAA, EDBB, { levelFt: 4500 }));
+          await pilot.stand(60);
+          assert.equal(cockpit.read(ALTITUDE), 4500, "saved after " + seconds);
+          assert.doesNotMatch(efb.setupLines().join("\n"), /you changed it/);
+        });
+      }
+    },
   );
 }
 

@@ -20,7 +20,7 @@
       this.loads = this.loads
         .then(run, run)
         .catch((e) => {
-          console.error("[SkyDemonConnect] load: " + errorText(e));
+          logError("load", e);
           return this.inLoader;
         })
         .then(() => {
@@ -416,9 +416,15 @@
      * and all it did to SkyDemonConnect for the EFB app's page, see
      * pollUrl; once more at each read again where a value changed a
      * while later, see CockpitSetup.recheck, which comes in its flight
-     * only: on the MFD only where its summary changed. Of a flight left
+     * only: on the MFD only where its summary changed, as SetupTold's
+     * same tells of one that isn't a read again. Of a flight left
      * meanwhile, nothing: the next one's set-up tells its own. Counted in
      * setupRuns until it came to it.
+     * Each has a number of its own, setupRun, kept by its reads again and
+     * by one that tells only new lines, as same has it, by which
+     * SkyDemonConnect's log and the EFB app's page tell another set-up,
+     * see routeserver.SetupRunParam: by the PC's clock, so that none comes
+     * again once MSFS loaded the plugin anew.
      * @param {Promise<SetupTold | null>} trying
      */
     saySetup(trying) {
@@ -436,21 +442,26 @@
             this.fuelLine = "";
           }
           this.setupDone = this.doneText(told);
-          if (told.summary) {
-            message(told.summary, !told.ok);
+          if (!told.same) {
+            this.setupRun = Math.max(this.setupRun + 1, Date.now());
+            this.setupSaid = told.summary;
+            if (told.summary) {
+              message(told.summary, !told.ok);
+            }
           }
           // Each read again that told something, in turn; one whose MFD
           // message fails is logged.
           eachLater(
             told,
-            (later, was) => {
+            (later) => {
               if (this.flight !== flight) {
                 return;
               }
               this.setupDone = this.doneText(later);
-              if (later.summary && later.summary !== was.summary) {
+              if (later.summary && later.summary !== this.setupSaid) {
                 message(later.summary, !later.ok);
               }
+              this.setupSaid = later.summary;
             },
             "cockpit set-up read again, not said",
           );

@@ -194,7 +194,7 @@ func TestToggleMSFSExposed(t *testing.T) {
 	told := start.toggle()
 	if told.Title != "" || !strings.HasPrefix(told.Text, exposedStartText+who) ||
 		!strings.HasSuffix(told.Text, "Saved as settings: name=My Sim.") ||
-		installs.State(exe, nil) != exexml.Ours {
+		!told.Warns || installs.State(exe, nil) != exexml.Ours {
 		t.Errorf("exposed: %+v", told)
 	}
 

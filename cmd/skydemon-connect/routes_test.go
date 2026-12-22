@@ -106,9 +106,8 @@ func (offSetup) SetOn(bool) (bool, error) { return false, nil }
 // the route server on a port of its own.
 func testEnv(installs exexml.Installs, running func() bool) routeEnv {
 	return routeEnv{
-		installs: installs,
-		running:  running,
-		addr:     "127.0.0.1:0",
+		msfsEnv: &msfsEnv{installs: installs, running: running},
+		addr:    "127.0.0.1:0",
 		pace: plugin.Pace{
 			Check: 10 * time.Millisecond, Retry: 10 * time.Millisecond,
 			Quick: plugin.DefaultPace().Quick, Tries: plugin.DefaultPace().Tries,
@@ -508,6 +507,177 @@ func TestRunRoutesInstalledWhileMSFSRuns(t *testing.T) {
 	}
 }
 
+// lateMSFS is an MSFS 2024 that runs for the first time while the routes
+// run, for runRoutesWith's env: before are the installs at the start, and
+// made those of an MSFS that ran.
+type lateMSFS struct {
+	before, made exexml.Installs
+	// again: it starts again as it is looked for.
+	again bool
+
+	running, ran atomic.Bool
+	asked        atomic.Int64
+}
+
+func (m *lateMSFS) isRunning() bool {
+	m.asked.Add(1)
+
+	return m.running.Load()
+}
+
+func (m *lateMSFS) find() exexml.Installs {
+	if !m.ran.Load() {
+		return m.before
+	}
+
+	m.running.Store(m.again)
+
+	return m.made
+}
+
+// set has MSFS run, or closed, for long enough to be seen.
+func (m *lateMSFS) set(t *testing.T, running bool) {
+	t.Helper()
+	m.running.Store(running)
+
+	seen := m.asked.Load()
+
+	if !testutil.WaitFor(5*time.Second, func() bool { return m.asked.Load() > seen+2 }) {
+		t.Fatal("MSFS isn't looked at")
+	}
+}
+
+// An MSFS 2024 that runs for the first time while SkyDemonConnect does,
+// also one whose folder was there without its settings, gets the plugin
+// once it closed, not before: the menu's line goes, and nothing asks for
+// a restart. One started again before SkyDemonConnect saw it closed gets
+// it then too, and is to restart.
+func TestRunRoutesInstallsLate(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		folder, again bool
+		line          string
+		then          []string
+	}{
+		{"no MSFS 2024", false, false, problemNoMSFS.line(), nil},
+		{"never started", true, false, problemNotInstalled.line(), nil},
+		{
+			"started again at once", false, true, problemNoMSFS.line(),
+			[]string{problemRestart.line()},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			made, community := withoutPlugin(t)
+			manifest := filepath.Join(community, plugin.Name, "manifest.json")
+			msfs := &lateMSFS{made: made, again: tc.again}
+
+			if tc.folder {
+				msfs.before = exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}
+			}
+
+			links := testLinks(t, nil)
+			env := testEnv(msfs.before, msfs.isRunning)
+			env.find = msfs.find
+
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+
+			go func() {
+				runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), links, testutil.Log(t), env)
+				close(done)
+			}()
+
+			defer func() {
+				cancel()
+				<-done
+			}()
+
+			lists := func(want ...string) {
+				t.Helper()
+
+				if !testutil.WaitFor(5*time.Second, func() bool {
+					return slices.Equal(links.problems.lines(), want)
+				}) {
+					t.Fatalf("lines %q, want %q", links.problems.lines(), want)
+				}
+			}
+
+			// A first run of MSFS that made nothing changes nothing.
+			lists(tc.line)
+			msfs.set(t, true)
+			msfs.set(t, false)
+			lists(tc.line)
+
+			msfs.ran.Store(true)
+			msfs.set(t, true)
+
+			_, err := os.Stat(manifest)
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("installed while MSFS runs: %v", err)
+			}
+
+			msfs.running.Store(false)
+			lists(tc.then...)
+
+			// Set right after the menu's line.
+			told := testutil.WaitFor(5*time.Second, func() bool {
+				return links.installed.Load() == tc.again
+			})
+
+			_, err = os.Stat(manifest)
+			if err != nil || !told {
+				t.Errorf("%v, restart told %v", err, links.installed.Load())
+			}
+
+			msfs.running.Store(false)
+			lists()
+		})
+	}
+}
+
+// A copy MSFS itself started, on its first run, which ends as MSFS closes,
+// installs the plugin then; not one that ends otherwise, as MSFS runs.
+func TestRunRoutesInstallsAtEnd(t *testing.T) {
+	t.Parallel()
+
+	for _, closed := range []bool{true, false} {
+		made, community := withoutPlugin(t)
+		msfs := &lateMSFS{
+			before: exexml.Installs{filepath.Join(t.TempDir(), "exe.xml")}, made: made,
+		}
+		msfs.running.Store(true)
+		msfs.ran.Store(true)
+
+		links := testLinks(t, nil)
+		links.msfsClosed = func() bool { return closed }
+
+		env := testEnv(msfs.before, msfs.isRunning)
+		env.find = msfs.find
+		env.exitWait = time.Minute
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			runRoutesWith(ctx, flags(t, "-routes", t.TempDir()), links, testutil.Log(t), env)
+			close(done)
+		}()
+
+		msfs.set(t, true)
+		cancel()
+		<-done
+
+		_, err := os.Stat(filepath.Join(community, plugin.Name, "manifest.json"))
+		if (err == nil) != closed {
+			t.Errorf("MSFS closed %v: %v", closed, err)
+		}
+	}
+}
+
 // The tray's menu says to restart MSFS while the plugin, installed as
 // MSFS runs, waits for it, and the EFB app, not there yet, gets no
 // notices: until the plugin asks, also without a Routes folder, or MSFS
@@ -553,7 +723,10 @@ func TestRestartListed(t *testing.T) {
 				want = nil
 
 				testInstall(installs, testutil.Log(t), true)
-				links.problems.set(problemRestart)
+
+				env.started = func() (int64, error) {
+					return time.Now().Add(-time.Minute).UnixNano(), nil
+				}
 			}
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -1982,8 +2155,12 @@ func TestRunRoutesImports(t *testing.T) {
 	links.server.importer = func(context.Context) (routeserver.Imported, error) {
 		return routeserver.Imported{Text: "imported"}, nil
 	}
-	links.server.answer = func(_ context.Context, ask string, replace bool) (string, error) {
-		return fmt.Sprint("answered ", ask, " ", replace), nil
+	links.server.answer = func(
+		_ context.Context,
+		ask string,
+		replace bool,
+	) (routeserver.Imported, error) {
+		return routeserver.Imported{Text: fmt.Sprint("answered ", ask, " ", replace)}, nil
 	}
 
 	addrs := make(chan string, 1)
@@ -2427,7 +2604,7 @@ func TestRunRoutesCancelled(t *testing.T) {
 		var listened atomic.Int32
 
 		links := testLinks(t, nil)
-		links.server.window = newPageWindow(testutil.Log(t))
+		links.server.window = newPageWindow(testutil.Log(t), nil)
 		links.server.window.listen = func(context.Context, string) (net.Listener, error) {
 			listened.Add(1)
 

@@ -31,6 +31,10 @@ of SimBrief's registration, with a cruise profile; SimBrief's block
 fuel, payload and off-block time. SimBrief's alternate is a second route
 in the file, for SkyDemon: the avionics never get it.
 
+To file such a plan on VATSIM, use SimBrief's own prefile: the imported
+route has no airways, SID or STAR, so **File on VATSIM** would file DCT
+between its points.
+
 Each import replaces `SimBrief.flightplan`: to keep a plan, save it in
 SkyDemon under another name (**Save As**). Where you changed the file in
 SkyDemon, a newer plan keeps yours first as
@@ -77,8 +81,8 @@ latest SimBrief plan**.
 SimBrief plans the rest, e.g. the alternate and the reserves, and may
 change the altitude: check the page. Import a plan made with your own
 SimBrief airframe once, so that the page selects that airframe from then
-on and keeps the route's values. To file on VATSIM, use **File on
-VATSIM** rather than SimBrief's prefile: it has your SkyDemon aircraft's
-equipment and times.
+on and keeps the route's values. To file a route planned in SkyDemon on
+VATSIM, use **File on VATSIM** rather than SimBrief's prefile: it has your
+SkyDemon aircraft's equipment and times.
 
 The exact rules: [Plan in SimBrief](rules.md#plan-in-simbrief).

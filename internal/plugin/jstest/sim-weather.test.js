@@ -1642,6 +1642,37 @@ test("SimWeather: the nearest METAR, of the 3 nearest airports that have one, of
   assert.equal(lone.nearest({ lat: 51.4, lon: 12.2 }), null);
 });
 
+test("SimWeather: the METAR of the airport the aircraft arrives at looked up with the nearest ones, once, or a station's nearby MSFS has for it", async () => {
+  const asked = [];
+  const metars = {
+    EDAX: "EDAX" + NEAR_REPORT,
+    EDBX: "EDZZ" + NEAR_REPORT,
+    EDBY: "EDBY" + NEAR_REPORT,
+  };
+  const at = { EDAX: north(2), EDZZ: north(28), EDBY: north(30) };
+  const o = { near: ["EDAX"], at, metars, asked, looked: [], filters: [] };
+  const { w, logged } = nearWeather(o);
+  const again = (code) => {
+    w.keptAt -= 60000;
+    return w.gather(1, code);
+  };
+  await w.gather(1);
+  assert.deepEqual(asked, ["EDAX"]);
+  await again("EDBX");
+  assert.deepEqual(asked.splice(0), ["EDAX", "EDAX", "EDBX"]);
+  assert.deepEqual(keptIdents(w), ["EDAX", "EDZZ"]);
+  assert.equal(w.nearest({ lat: north(27)[0], lon: 12.2 }).ident, "EDZZ");
+  await again("EDBY");
+  assert.deepEqual(asked.splice(0), ["EDAX", "EDBY"]);
+  assert.equal(w.nearest({ lat: north(30)[0], lon: 12.2 }).ident, "EDBY");
+  // Its own among the nearest, or without any: nothing more.
+  await again("EDAX");
+  assert.deepEqual(asked.splice(0), ["EDAX"]);
+  await again("EDCC");
+  assert.deepEqual(asked.splice(0), ["EDAX", "EDCC"]);
+  assert.deepEqual(logged.error, []);
+});
+
 test("SimWeather: the nearest METAR of the hand-overs and the minute's lookups, each station's latest, none dropped by a lookup that finds fewer, for 30 minutes, 30 at most, the farthest first", async () => {
   const net = {};
   answering(net, 204);

@@ -58,7 +58,7 @@
   // A POST there, with the header and the sim's METARs as JSON, hands them
   // to SkyDemonConnect, which sends them on with GDL90 while it says it
   // wants them, see SimWeather: MAX_METARS at most, each of MAX_METAR_TEXT
-  // characters at most, as routeserver.MaxMETARs and fisb.MaxText take
+  // characters at most, as weatherpost.MaxMETARs and fisb.MaxText take
   // them, as contract_internal_test.go checks. WEATHER_SET_PARAM names
   // the weather set they were looked up for, see SimWeather.handOver, and
   // WEATHER_NOTES_PARAM how the lookups went, for SkyDemonConnect's log,
@@ -84,8 +84,8 @@
   const WEATHER_MS = 300000;
   const WEATHER_RETRY_MS = 60000;
   // What the 429 of METARs handed over too often in the last hour says,
-  // routeserver.ErrTooManyWeather's text; any other 429 is of one too
-  // soon after the last.
+  // weatherpost.ErrTooMany's text; any other 429 is of one too soon
+  // after the last.
   const TOO_MANY_METARS =
     "too many METARs handed over in the last hour: try again later";
   const WEATHER_NEAR = 10;
@@ -151,25 +151,12 @@
   // Of the one the pilot picked of its file, see FileOpener.use.
   const PICKED_TEXT =
     "Not sent: the route you picked. Tap Send to avionics to replace the flight plan";
+  // Of either in flight, where it is the next route, see nextRoute.
+  const NEXT_ROUTE_TEXT =
+    "Next route ready: it is sent once you shut down at its start. To fly it now, tap Send to avionics";
   // Why the cockpit set-up sets up a route sent with a tap on Send, for
   // the log and its state, see Sender.send.
   const TAPPED_WHY = "sent with a tap";
-  // What a route plugin's cockpit set-up did changes as it reads its
-  // values again: SETUP_LATE_RECHECK_MS after its read back at the
-  // latest, SETUP_RECHECK_MS more where it set one again, and the
-  // requests that tell it take a few seconds more. Its MFD's line changed
-  // later than this, in seconds of the sim's time, is another set-up's,
-  // see Sender.takeSetup. The reads again wait in real time, as
-  // routeserver.SetupReadAgain counts it, this in the sim's: in a sim run
-  // faster than real time, a late read again may be taken here for
-  // another set-up, at its own time.
-  const READ_AGAIN_S = 120;
-  // What the line of a value read back off says in what a route plugin's
-  // cockpit set-up did, as only a read again changes such a line: one not
-  // taken, one changed meanwhile, one changed since, set again or not. As
-  // routeserver.ReadBackOff, which contract_internal_test.go checks.
-  const READ_BACK_OFF =
-    /not taken| meanwhile| after it changed to | went back to /;
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see

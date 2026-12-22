@@ -90,10 +90,10 @@ func safeLine(line string) bool {
 // A point GFP names by the sim's fix it is, see simIdent, whoever's its
 // name, is the GTN's own waypoint, and has none; nor has a point of
 // another route at its position, as GFP writes it: a route not handed
-// out yet lacks the sim's fixes, see Writer.SetFileRoute, and would put a
-// user waypoint on the GTN's own. A point of the same route there without
-// the fix, one the sim's names didn't take, e.g. of another kind, is
-// written as a position, and has one.
+// out yet may lack the sim's fixes, see Writer.SetFileRoute, and would
+// put a user waypoint on the GTN's own. A point of the same route there
+// without the fix, one the sim's names didn't take, e.g. of another kind,
+// is written as a position, and has one.
 // An aerodrome is one only once airports is a whole world's list: before,
 // it may be an airport of the sim's that the list lacks, which the GTN
 // would keep a user waypoint on, and which the plan gets the code of once

@@ -1252,6 +1252,50 @@ func TestTokenBehindExposedLink(t *testing.T) {
 	}
 }
 
+// A package counts as installed since a time by when it was written, in
+// any of the folders: not another's, one not there, nor one behind a link
+// that others may have put there, which isn't looked at.
+func TestInstalledSince(t *testing.T) {
+	t.Parallel()
+
+	user, community := msfs(t)
+	none, _ := msfs(t)
+	before, after := time.Now().Add(-time.Minute), time.Now().Add(time.Minute)
+
+	if InstalledSince([]string{user}, nil, before) {
+		t.Error("installed without a package")
+	}
+
+	if r := installOnce(t, user, "v1.0.0"); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+
+	var asked []string
+
+	for _, tc := range []struct {
+		dirs   []string
+		owners *Owners
+		since  time.Time
+		want   bool
+	}{
+		{[]string{none, user}, nil, before, true},
+		{[]string{none, user}, nil, after, false},
+		{[]string{none}, nil, before, false},
+		{nil, nil, before, false},
+		{[]string{user}, exposedLink(community, &asked), before, false},
+	} {
+		if got := InstalledSince(tc.dirs, tc.owners, tc.since); got != tc.want {
+			t.Errorf("%+v: %v", tc, got)
+		}
+	}
+
+	testutil.WriteFile(t, filepath.Join(community, Name, manifestName), `{"creator":"Someone"}`)
+
+	if InstalledSince([]string{user}, nil, before) {
+		t.Error("another's package counts")
+	}
+}
+
 // A copy run as administrator changes nothing below the Community folder
 // that is a link or another user's, and asks of nothing above it: the
 // Community folder may well be a link, e.g. to another drive.

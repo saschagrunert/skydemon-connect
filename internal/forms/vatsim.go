@@ -116,6 +116,12 @@ type Plan struct {
 	// simbrief.Aboard.
 	Passengers      int
 	PassengersKnown bool
+	// BesidesPilot are Passengers without the pilot, see
+	// simbrief.Passengers, and EmptyKg the empty weight of SkyDemon's
+	// aircraft, 0 without: for a SimBrief airframe whose empty weight
+	// holds the crew, see simbriefPassengers.
+	BesidesPilot int
+	EmptyKg      float64
 	// FuelKg is the usable fuel the route plans at the start, in kg, 0
 	// where it doesn't tell, see usableFuelKg, and BaggageKg what its
 	// weight and balance has on the baggage points, in kg, see
@@ -206,7 +212,7 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		BaggageKg:    simbrief.Baggage(r.Loads),
 	}
 
-	p.Passengers, p.PassengersKnown = simbrief.Aboard(r.Loads)
+	p.seat(r)
 
 	p.Equipment, p.Transponder = equipment(r.Equipment)
 
@@ -516,6 +522,16 @@ func aerodrome(p flightplan.Point, code string, airports []position.Airport) (st
 	return zzzz, coordinates(p.Lat, p.Lon)
 }
 
+// seat sets who r seats, and the empty weight of its aircraft.
+func (p *Plan) seat(r *flightplan.Route) {
+	p.Passengers, p.PassengersKnown = simbrief.Aboard(r.Loads)
+	p.BesidesPilot, _ = simbrief.Passengers(r.Loads)
+
+	if r.Profile != nil {
+		p.EmptyKg = r.Profile.EmptyKg
+	}
+}
+
 // route is item 15's route: the points between the first and the last,
 // each by its code, else as coordinates as coords writes them, joined by
 // DCT.
@@ -524,27 +540,38 @@ func route(points []flightplan.Point, codes []string,
 ) string {
 	parts := []string{"DCT"}
 
-	// A point that rounds to the one before it, or one without a code to
-	// the departure or the destination, is left out, as is one of the
-	// same code as the one before, or as the departure's or the
-	// destination's in codes, e.g. SkyDemon's aerodrome listed twice: the
-	// same point twice is no route. A point of another code, e.g. a VOR on
-	// the airfield, stays; the plan's departure and destination, which
-	// may be the sim's codes, aren't compared.
+	// A point that rounds to the one before it is left out, as is one of
+	// the same code as the one before, or one next to the departure or the
+	// destination that rounds to it without a code or has its code in
+	// codes, e.g. SkyDemon's aerodrome listed twice: the same point twice
+	// is no route. A point of another code, e.g. a VOR on the airfield,
+	// stays, and so does the departure or the destination passed over in
+	// between; the plan's own, which may be the sim's codes, aren't
+	// compared.
 	n := len(points) - 1
-	first, last := coords(points[0].Lat, points[0].Lon), coords(points[n].Lat, points[n].Lon)
-	skip := map[string]bool{
-		first: true, last: true,
-		pointName(first, 0, codes): true, pointName(last, n, codes): true,
+	written := func(i int) string { return coords(points[i].Lat, points[i].Lon) }
+	same := func(i, end int) bool {
+		name := pointName(written(i), i, codes)
+
+		return name == written(end) || name == pointName(written(end), end, codes)
+	}
+
+	first, last := 1, n-1
+	for first <= last && same(first, 0) {
+		first++
+	}
+
+	for first <= last && same(last, n) {
+		last--
 	}
 
 	previous, previousName := "", ""
 
-	for i := 1; i < n; i++ {
-		c := coords(points[i].Lat, points[i].Lon)
+	for i := first; i <= last; i++ {
+		c := written(i)
 
 		name := pointName(c, i, codes)
-		if c == previous || name == previousName || skip[name] {
+		if c == previous || name == previousName {
 			continue
 		}
 

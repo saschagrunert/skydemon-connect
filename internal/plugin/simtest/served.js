@@ -789,7 +789,7 @@ module.exports = {
     await pilot.depart(EDBB);
     await pilot.arrive(EDBB);
     await pilot.shutDown();
-    g1000.mfd.told("No route for this flight: EDAA-EDBB starts 14 NM away");
+    g1000.mfd.told("EDAA-EDBB flown. Next: save a route in SkyDemon");
     skyDemonConnect.log.told(setUp("Cockpit set: QNH 1013, COM UNICOM/GUARD"));
     efb.setup.told("The G1000: Cockpit set 00:10Z: QNH 1013, COM UNICOM/GUARD");
 
@@ -916,7 +916,7 @@ module.exports = {
       await pilot.shutDown();
 
       efb.status.told(
-        "No route for this flight: your newest, EDAA-EDBB, starts 14 NM away",
+        "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
       );
       efb.log.told(
         "cockpit set-up for EDBB, without a route: your newest route starts 14 NM away",

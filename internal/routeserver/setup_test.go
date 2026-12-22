@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -417,11 +418,12 @@ func TestSetupDoneForEFB(t *testing.T) {
 
 	// The route saved again, the set-up set again what it changed: logged
 	// as such, its own read again as checked again.
+	run2 := "&" + routeserver.SetupRunParam + "=2"
 	setAgain := "Cockpit set again: ALT 6500\nAutopilot altitude 6,500 ft: the route's first " +
 		"leg, changed with the route"
 	get(t, s, routeserver.Addr,
-		avionics+"&"+routeserver.SetupDoneParam+"="+url.QueryEscape(setAgain), coui)
-	get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"="+
+		avionics+run2+"&"+routeserver.SetupDoneParam+"="+url.QueryEscape(setAgain), coui)
+	get(t, s, routeserver.Addr, avionics+run2+"&"+routeserver.SetupDoneParam+"="+
 		url.QueryEscape(setAgain+" (set again after it changed to 4,500 ft)"), coui)
 
 	if !strings.Contains(out.String(), "route: the G3000 set the cockpit again, as the route "+
@@ -437,7 +439,7 @@ func TestSetupDoneForEFB(t *testing.T) {
 		"Arrival EDDP: COM1 standby Approach 120.855",
 		"Arrival EDDC: COM1 standby Tower 124.805",
 	} {
-		get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"="+
+		get(t, s, routeserver.Addr, avionics+run2+"&"+routeserver.SetupDoneParam+"="+
 			url.QueryEscape(setAgain+" (set again after it changed to 4,500 ft)\n"+
 				line), coui)
 
@@ -487,131 +489,61 @@ func TestSetupDoneForEFB(t *testing.T) {
 	}
 }
 
-// What the route plugin's set-up did, its first line changed as it reads
-// its values again, is logged as checked again: then it says or said that
-// the aircraft didn't take a value, and only within SetupReadAgain of the
-// set-up. Else it is another set-up, e.g. of the airport alone after the
-// landing, which may start and end between two requests. Another line
-// changed later, e.g. the fuel totalizer's, is the same set-up's.
-func TestSetupDoneLaterLogged(t *testing.T) {
+// What the route plugin's set-up did is logged by its number: another is
+// another set-up, also where it did the same, e.g. of the airport alone
+// after the landing, which may start and end between two requests, or
+// set the cockpit again; the same is that set-up's still, whatever of it
+// changed, its values read again. The EFB app gets the number.
+func TestSetupRunLogged(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		s, out := setupServer(t, &setupSwitch{on: true}, false)
-		told := func(done string) {
-			get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
-				"="+url.QueryEscape(done), coui)
-		}
-		set := "Cockpit set: ALT 3000, COM GND\nCOM1 Ground 121.900: EDAA's"
-
-		told("Cockpit set: ALT 3000; not taken: COM\nCOM1 Ground 121.900 not taken")
-		time.Sleep(20 * time.Second)
-		told(set + " (set again after the aircraft didn't take it at first)")
-		time.Sleep(routeserver.SetupReadAgain)
-		told(set + "\nG1000 fuel totalizer set to 75.7 L (20.0 gal): the fuel on board changed")
-		// After the landing, the airport alone, its read again, and a route
-		// saved soon after.
-		told("Cockpit set: QNH 1013; not taken: COM\nCOM1 Unicom 122.500 not taken")
-		time.Sleep(30 * time.Second)
-		told("Cockpit set: QNH 1013, COM UNICOM\nCOM1 Unicom 122.500: EDBB's (set again)")
-		time.Sleep(10 * time.Second)
-		told("Cockpit set: ALT 3000, HDG/CRS 303, QNH 1013\nHeading bug 303°")
-
-		log := out.String()
-		if strings.Count(log, "set up the cockpit") != 3 ||
-			strings.Count(log, "checked again") != 3 ||
-			!strings.Contains(log, "route: the G1000 set up the cockpit; the EFB app shows what "+
-				"it did: Cockpit set: QNH 1013; not taken: COM | ") ||
-			!strings.Contains(log, "route: the G1000 set up the cockpit; the EFB app shows what "+
-				"it did: Cockpit set: ALT 3000, HDG/CRS 303, QNH 1013 | ") {
-			t.Errorf("logged:\n%s", log)
-		}
-	})
-}
-
-// What the route plugin's set-up did, its first line changed as a read
-// again set a value again that the aircraft changed meanwhile or put
-// back, and the aircraft took then, is logged as checked again.
-func TestSetupDoneReadAgainLogged(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		s, out := setupServer(t, &setupSwitch{on: true}, false)
-		told := func(done string) {
-			get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
-				"="+url.QueryEscape(done), coui)
-			time.Sleep(10 * time.Second)
-		}
-
-		told("Cockpit set: QNH 1013, COM ATIS\n" +
-			"COM1 Ground 121.900: changed to 124.000 meanwhile")
-		told("Cockpit set: QNH 1013, COM GND/ATIS\n" +
-			"COM1 Ground 121.900 (set again after the aircraft didn't take it at first)")
-		told("Cockpit set: QNH 1012; not taken: COM\n" +
-			"COM1 Ground went back to 124.000 after it was set, not set again: the set-up is off")
-		told("Cockpit set: QNH 1012, COM GND/ATIS\n" +
-			"Altimeter 1012 hPa (set again after it changed to 1009 hPa)")
-
-		log := out.String()
-		if strings.Count(log, "set up the cockpit") != 1 ||
-			strings.Count(log, "checked again") != 3 {
-			t.Errorf("logged:\n%s", log)
-		}
-	})
-}
-
-// Set up with a tap on the EFB app's Set up the cockpit now, the route
-// plugin's set-up is logged as another one though it set the same, and
-// its read again as checked again.
-func TestSetupTappedLogged(t *testing.T) {
-	t.Parallel()
+	const (
+		setUp   = "the G1000 set up the cockpit; the EFB app shows what it did: "
+		checked = "the G1000's cockpit set-up, checked again: "
+		again   = "the G1000 set the cockpit again, as the route changed: "
+		alone   = "Cockpit set: QNH 1013\nAltimeter 1013 hPa"
+	)
 
 	s, out := setupServer(t, &setupSwitch{on: true}, false)
+	logged := 0
 
-	for _, done := range []string{
-		"Cockpit set: QNH 1013\nAltimeter 1013 hPa",
-		"Cockpit set: QNH 1013\nFor A - B: " + routeserver.SetupTapped + "10:00:00Z\nAltimeter 1013 hPa",
-		"Cockpit set: QNH 1013\nFor A - B: " + routeserver.SetupTapped + "10:00:00Z\nAltimeter 1013 hPa (set again)",
-		"Cockpit set: QNH 1013\nFor A - B: " + routeserver.SetupTapped + "10:01:00Z\nAltimeter 1013 hPa",
+	for _, tc := range []struct{ run, done, want string }{
+		{"1766400000000", alone, setUp},
+		{"1766400000000", alone, ""},
+		{"1766400000000", "Cockpit set: QNH 1012\nAltimeter 1012 hPa", checked},
+		{"1766400000000", "Cockpit set: QNH 1012\nHeading bug 303°", checked},
+		{"1766400000001", "Cockpit set: QNH 1012\nHeading bug 303°", setUp},
+		{"1766400000002", "Cockpit set again: ALT 6500\nAltitude 6,500 ft", again},
+		{"1766400000002", "Cockpit set again: ALT 6500\nAltitude 6,500 ft (set again)", checked},
+		{"1766400000003", "Cockpit set again: ALT 6500\nAltitude 6,500 ft (set again)", again},
+		// A number that isn't one is none.
+		{"x", alone, setUp},
+		{"-1", alone, ""},
+		// An older plugin tells none: another by its first line.
+		{"0", alone + " (set again)", checked},
+		{"0", "Cockpit set: ALT 6500\nAltitude 6,500 ft", setUp},
+		{"0", "Cockpit set again: ALT 5500\nAltitude 5,500 ft", again},
 	} {
 		get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
-			"="+url.QueryEscape(done), coui)
-	}
+			"="+url.QueryEscape(tc.done)+"&"+routeserver.SetupRunParam+"="+tc.run, coui)
 
-	log := out.String()
-	if strings.Count(log, "set up the cockpit;") != 3 || strings.Count(log, "checked again") != 1 {
-		t.Errorf("logged:\n%s", log)
-	}
-}
+		log := out.String()[logged:]
 
-// In an aircraft that never takes a value, each set-up of the route
-// plugin's says so: one after the other, e.g. of the airport alone after
-// the landing and of a route saved soon after, is logged as set up all
-// the same, as its other lines changed.
-func TestSetupDoneNotTakenLogged(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		s, out := setupServer(t, &setupSwitch{on: true}, false)
-		told := func(done string) {
-			get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
-				"="+url.QueryEscape(done), coui)
-			time.Sleep(10 * time.Second)
+		if tc.want == "" && strings.Contains(log, "cockpit") ||
+			tc.want != "" && !strings.Contains(log,
+				"route: "+tc.want+strings.ReplaceAll(tc.done, "\n", " | ")+"\n") {
+			t.Errorf("%s %q: logged %q, want %q", tc.run, tc.done, log, tc.want)
 		}
 
-		told("Cockpit set: QNH 1013, COM UNICOM; not taken: COM2\n" +
-			"For EDBB, without a route: after the landing\n" +
-			"COM2 guard 121.500 not taken by this aircraft")
-		told("Cockpit set: ALT 3000, HDG/CRS, QNH, COM; not taken: COM2\n" +
-			"Heading bug 303°\n" +
-			"COM2 guard 121.500 not taken by this aircraft")
+		run, _ := strconv.ParseInt(tc.run, 10, 64)
+		got := decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui))
 
-		log := out.String()
-		if strings.Count(log, "set up the cockpit") != 2 ||
-			strings.Count(log, "checked again") != 0 {
-			t.Errorf("logged:\n%s", log)
+		if got.CockpitSetupRun != max(run, 0) || got.CockpitSetupDone != tc.done {
+			t.Errorf("%s: told %d, %q", tc.run, got.CockpitSetupRun, got.CockpitSetupDone)
 		}
-	})
+
+		logged = len(out.String())
+	}
 }
 
 // While the route plugin says it failed to load the route for good, which

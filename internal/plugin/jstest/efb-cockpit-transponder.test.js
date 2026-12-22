@@ -42,6 +42,10 @@ test("Sender: the set-up of a VFR route sets the VFR code of its departure's reg
   for (const [code, region, want] of [
     ["EDAA", "ED", "7000"],
     ["LOWI", "", "7000"],
+    // Spain's outside Europe, not Morocco's.
+    ["GCLP", "", "7000"],
+    ["GEML", "", "7000"],
+    ["GMMN", "", ""],
     ["KBOS", "K6", "1200"],
     ["CYYZ", "CY", "1200"],
     // Alaska's, Hawaii's, Guam's, Puerto Rico's and the US Virgin

@@ -48,7 +48,9 @@ func newFlags() (*flag.FlagSet, map[string]bool) {
 }
 
 // settable are the options the settings file can hold, with whether each
-// is on or off: those Start with MSFS passed on in exe.xml.
+// is on or off: those Start with MSFS passed on in exe.xml. With them are
+// removedOptions, which a file of an earlier version may have, and which
+// withSettings leaves out, their values unread.
 func settable() map[string]bool {
 	set, local := newFlags()
 	out := map[string]bool{}
@@ -58,6 +60,10 @@ func settable() map[string]bool {
 			out[f.Name] = isBoolFlag(f)
 		}
 	})
+
+	for _, name := range removedOptions() {
+		out[name] = true
+	}
 
 	return out
 }
@@ -71,15 +77,23 @@ func parseSettings(text string) (map[string]string, []string) {
 // withSettings is c, as the command line gave it, with values, the
 // settings, for the options not given: each is taken unless it is wrong,
 // alone or with those given, e.g. -no-traffic with -test-traffic. c.notes
-// says which it took and why it left any out, for the log.
+// says which it took and why it left any out, for the log, and c.unused
+// which are wrong by themselves, for the pilot.
 func withSettings(c *config, values map[string]string) config {
 	var (
-		taken []string
-		notes []string
+		taken  []string
+		notes  []string
+		unused = slices.Clone(c.unused)
 	)
 
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		s := settingsfile.Setting{Name: name, Value: values[name]}
+
+		if slices.Contains(removedOptions(), name) {
+			notes = append(notes, name+leftOutText)
+
+			continue
+		}
 
 		if c.given[name] {
 			notes = append(notes, fmt.Sprintf("%s left out: -%s given", s, name))
@@ -92,6 +106,10 @@ func withSettings(c *config, values map[string]string) config {
 		_, _, err := parseFlags(try)
 		if err != nil {
 			notes = append(notes, fmt.Sprintf("%s left out: %v", s, errors.Unwrap(err)))
+
+			if checkOption([]string{"-" + s.String()}) != nil {
+				unused = append(unused, name)
+			}
 
 			continue
 		}
@@ -117,8 +135,39 @@ func withSettings(c *config, values map[string]string) config {
 	}
 
 	out.notes = append(slices.Clone(c.notes), notes...)
+	out.unused = unused
 
 	return out
+}
+
+// unusedLines are the lines of the settings file that notes, readSettings',
+// tell of, e.g. "line 2", for config.unused.
+func unusedLines(notes []string) []string {
+	lines := make([]string, len(notes))
+	for i, n := range notes {
+		lines[i], _, _ = strings.Cut(strings.TrimPrefix(n, settingsfile.Name+" "), ":")
+	}
+
+	return lines
+}
+
+// unusedShown is how many of config.unused unusedText names.
+const unusedShown = 3
+
+// unusedText says what of the settings file isn't used, "" for nothing:
+// the options' names and the lines' numbers, never what they say, which
+// may be, e.g., a key pasted into the wrong file.
+func unusedText(unused []string) string {
+	if len(unused) == 0 {
+		return ""
+	}
+
+	text := strings.Join(unused[:min(len(unused), unusedShown)], ", ")
+	if more := len(unused) - unusedShown; more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+
+	return "Not used in " + settingsfile.Name + ": " + text + "."
 }
 
 // readSettings reads the settings file in dir, none if it isn't there,
@@ -154,7 +203,11 @@ func readSettings(dir string) (map[string]string, []string, error) {
 func configure(c *config, dir string) config {
 	values, notes, err := readSettings(dir)
 	if err != nil {
+		c.unreadable = true
+
 		notes = append(notes, fmt.Sprintf("%v; no settings used", err))
+	} else {
+		c.unused = unusedLines(notes)
 	}
 
 	c.notes = append(c.notes, notes...)
@@ -250,7 +303,7 @@ func newLiveSettings(c *config, dir string, l *log.Logger) *liveSettings {
 // with the options this copy was started with, which go first, for the
 // settings window: nothing of it is applied.
 func (s *liveSettings) current() (config, map[string]string, error) {
-	values, _, err := readSettings(s.dir)
+	values, notes, err := readSettings(s.dir)
 	if err != nil {
 		return *s.started, nil, err
 	}
@@ -259,6 +312,8 @@ func (s *liveSettings) current() (config, map[string]string, error) {
 	if err != nil {
 		return *s.started, values, err
 	}
+
+	base.unused = unusedLines(notes)
 
 	return withSettings(&base, values), values, nil
 }

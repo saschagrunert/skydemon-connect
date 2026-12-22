@@ -126,6 +126,9 @@ class Scripted {
     this.fis = null;
     // The cruise measured it was handed, each aircraft.Measured's JSON.
     this.measured = [];
+    // What it would log of the scripts' own errors, each once: those
+    // among the notes, by who asked, and why one didn't start.
+    this.errors = [];
     // What the route plugin told with its last request, which the EFB
     // app's answers hand on while it asks: when, the route it failed to
     // load for good, what its cockpit set-up did or does, and, as loads,
@@ -199,6 +202,10 @@ class Scripted {
         (query.has("alt") && this.fis) || { reason: NO_FIS },
       );
     }
+    if (url.pathname === "/script-error" && method === "GET") {
+      this.errors.push(query.get("script") + ": " + query.get("error"));
+      return { status: 204, headers: allowing(origin, EXPOSED), body: "" };
+    }
     if (url.pathname === "/ask-plugin") {
       return posted(method, allowing(origin, EXPOSED), own, (headers) =>
         this.tapped(query, headers),
@@ -213,6 +220,11 @@ class Scripted {
     if (url.pathname !== "/route" || method !== "GET") {
       return { status: 404, headers: {}, body: "" };
     }
+    for (const note of (query.get("notes") || "").split("\n")) {
+      if (note.startsWith("error: ")) {
+        this.errors.push(who + ": " + note.slice("error: ".length));
+      }
+    }
     const headers = allowing(origin, ROUTE_EXPOSED);
     const more = {
       cockpitSetup: true,
@@ -226,6 +238,7 @@ class Scripted {
         loads: AVIONICS[query.get("client")] || "1",
         failed: query.get("failed") || "",
         done: query.get("setup") || "",
+        run: Number(query.get("setupRun")),
         state: query.get("setupState") || "",
         routeOf: query.get("routeOf") || "",
         routeState: query.get("routeState") || "",
@@ -248,6 +261,7 @@ class Scripted {
         headers["Skydemonconnect-G1000"] = this.plugin.loads;
         if (this.plugin.done) {
           more.cockpitSetupDone = this.plugin.done;
+          more.cockpitSetupRun = this.plugin.run;
         }
         if (this.plugin.state) {
           more.cockpitSetupState = this.plugin.state;

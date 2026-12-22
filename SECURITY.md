@@ -51,11 +51,11 @@ release, so please check with the latest one.
   your latest plan back and saves it in SkyDemon's Routes folder as
   `SimBrief.flightplan`, replacing that file, and notes the files it
   wrote in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and
-  the plan's airframe, its registration, Internal ID and types, and
-  whether it is in pounds or kg, with a hash of your SimBrief user, in
-  `simbrief-airframes.json` there, for Plan in SimBrief. The hash only
-  tells users apart: an Internal ID starts with your SimBrief pilot ID,
-  which the file so holds in clear. Any MSFS
+  the plan's airframe, its registration, Internal ID, types and empty
+  weight, and whether it is in pounds or kg, with a hash of your
+  SimBrief user, in `simbrief-airframes.json` there, for Plan in
+  SimBrief. The hash only tells users apart: an Internal ID starts with
+  your SimBrief pilot ID, which the file so holds in clear. Any MSFS
   package can ask as the EFB app does: one import runs at a time, the
   tray's or the EFB app's, one is asked for every 5 seconds and 6 an
   hour at most from the EFB app, and its answer, the tray's text, names
@@ -222,11 +222,13 @@ SkyDemonConnect serves the route last saved in SkyDemon, with the names
 of your user waypoints on it from SkyDemon's `Waypoints` folder, on
 `http://127.0.0.1:49080`, on this PC only. It opens VATSIM's flight plan
 form or SimBrief's dispatch page in the browser when asked, the only
-pages it opens for a request; SkyDemonConnect opens three more, only as
-you click at the tray icon: the help on GitHub, by **Help…**, an update's
-release there, by the balloon that tells of it, and
-[the EFB page's window](#the-efb-pages-window), from this PC. The plan is in the
-link of VATSIM's form or SimBrief's page: opening it sends the plan,
+pages it opens for a request. SkyDemonConnect opens three more: the help
+on GitHub, by **Help…**, and an update's release there, by the balloon
+that tells of it, both only as you click at the tray icon; and
+[the EFB page's window](#the-efb-pages-window), from this PC, as you click
+there or, with **Open the EFB page when MSFS starts** ticked, off at
+first, as MSFS starts. The plan is in the link of VATSIM's form or
+SimBrief's page: opening it sends the plan,
 e.g. the route, the callsign, the aerodromes and the off-block time, to
 the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's also gets
 the registration of SkyDemon's aircraft, unless it would select another
@@ -240,15 +242,16 @@ there, with the same checks, but answers each request of the plugin and
 the EFB app only that the routes are off, with whether the cockpit
 set-up is on and, to the EFB app, SkyDemonConnect's notices, still logs
 the EFB app's own state and the plugins' `notes`, and serves nothing
-else but `/weather`, `/efb-page` and `/fis`, see below.
+else but `/weather`, `/efb-page`, `/fis` and `/script-error`, see below.
 
 ### The requests it takes
 
-Besides the one for the route, it takes a GET of `/fis` and POSTs of the
-others below. Any MSFS package can send each as the plugins do, so each
-does only what the table says, and only so often; your clicks in the tray
-menu aren't counted. With SkyDemon routes off, all but `/weather`,
-`/efb-page` and `/fis` are refused.
+Besides the one for the route, it takes a GET of `/fis` and of
+`/script-error`, and POSTs of the others below. Any MSFS package can send
+each as the plugins do, so each does only what the table says, and only
+so often; your clicks in the tray menu aren't counted. With SkyDemon
+routes off, all but `/weather`, `/efb-page`, `/fis` and `/script-error`
+are refused.
 
 | Request            | Takes                                     | Does                                              | At most                                             |
 | ------------------ | ----------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
@@ -264,6 +267,7 @@ menu aren't counted. With SkyDemon routes off, all but `/weather`,
 | `/weather`         | a body: up to 30 METARs, and `notes`      | sends the METARs out with GDL90                   | every 2 s, 60 an hour                               |
 | `/efb-page`        | a body: what the EFB app's page shows     | shows it in the page's window                     | while one is open, 4 a second                       |
 | `/fis`             | a position, and an ICAO code or altitude  | asks openAIP for the sectors there, with your key | 60 new positions an hour, 300 asked again           |
+| `/script-error`    | which script didn't start, and why        | writes a line of the log                          | 100 an hour of each script, as it changes           |
 
 A body, which only `/aircraft`, `/measured`, `/weather` and `/efb-page`
 have, is of at most 32 KiB, that of `/efb-page` 1 MiB, and must come
@@ -317,7 +321,7 @@ text in a plugin's place, and so write it into the log:
 | why the route plugin failed to load a route, named by its ID | 200 bytes     |
 | which route has too many points for the avionics, by its ID  | no text       |
 | what the EFB app's own set-up did                            | 4.5 KiB       |
-| `notes`: how a set-up set the cockpit                        | 3 KiB         |
+| `notes`: how a set-up set the cockpit, and a script's errors | 4.5 KiB       |
 | `freqs`: the departure's frequencies as a set-up read them   | 3 KiB         |
 | the EFB app's pilot-log leg                                  | 1 KiB         |
 | the GPS's last and next waypoints                            | 64 bytes each |
@@ -325,8 +329,13 @@ text in a plugin's place, and so write it into the log:
 
 The first two also go to the EFB app, whose page shows them as text,
 never as markup; the others are only logged. `notes` are logged line by
-line, whether changed or not, up to 100 lines an hour of each plugin.
-Past the 100, the log says once that they stop.
+line, whether changed or not, up to 100 lines an hour of each plugin,
+and 30 errors, each of 600 bytes at most. Past those, the log says once
+that they stop. An error is logged without the token below, the user name
+in a folder's path and what follows the `?` of a URL.
+
+The text of `/script-error`, which only a page of the sim's may send, is
+logged as an error is. It never counts as avionics that ask for routes.
 
 ### Who can ask
 
@@ -501,11 +510,12 @@ to the EFB app in MSFS.
   SkyDemonConnect ends no browser, and closes no window you opened.
 - **The browser's profile** for the window is in
   `%LOCALAPPDATA%\SkyDemonConnect\EFB window`, apart from your own, with
-  neither its extensions nor its passwords. Where the page opens in your
-  usual browser instead, e.g. Firefox or by a bookmark, an extension you
-  allowed on all sites can read it and tap on it, as on any page. Run as administrator,
-  SkyDemonConnect has Windows' Explorer open the page in the usual
-  browser, without those rights. Where the desktop is another user's than
+  neither its extensions nor its passwords, and is started without
+  extensions, sync and the browser's own background downloads. Where the
+  page opens in your usual browser instead, e.g. Firefox or by a bookmark,
+  an extension you allowed on all sites can read it and tap on it, as on
+  any page. Run as administrator, SkyDemonConnect has Windows' Explorer
+  open the page in the usual browser, without those rights. Where the desktop is another user's than
   SkyDemonConnect's, e.g. as MSFS was run with another account's password,
   or that can't be told, it opens it itself: a browser that starts then
   has its rights, as with every page SkyDemonConnect opens. To avoid that,

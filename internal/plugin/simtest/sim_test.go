@@ -470,15 +470,19 @@ func (c *connect) importLatest(context.Context) (routeserver.Imported, error) {
 
 // answerPlan answers the last question of importLatest, as
 // routeserver.Answerer.
-func (c *connect) answerPlan(_ context.Context, ask string, replace bool) (string, error) {
+func (c *connect) answerPlan(
+	_ context.Context,
+	ask string,
+	replace bool,
+) (routeserver.Imported, error) {
 	switch {
 	case ask != strconv.Itoa(c.asked):
-		return "", routeserver.ErrNoQuestion
+		return routeserver.Imported{}, routeserver.ErrNoQuestion
 	case !replace:
-		return "Kept yours", nil
+		return routeserver.Imported{Text: "Kept yours"}, nil
 	}
 
-	return "Replaced it", c.importPlan(c.plan)
+	return routeserver.Imported{Text: "Replaced it"}, c.importPlan(c.plan)
 }
 
 // toggle is a switch of the cockpit set-up, on at first, see

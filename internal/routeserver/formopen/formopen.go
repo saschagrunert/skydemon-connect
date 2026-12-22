@@ -10,12 +10,14 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 )
@@ -122,7 +124,9 @@ type Config struct {
 	EFB string
 	// SimBriefPounds is whether SimBrief's dispatch page gets the route's
 	// fuel and baggage in pounds, else in kg, see forms.Plan.SimBrief.
-	SimBriefPounds func() bool
+	// Where it isn't known, or for nil, the aircraft tells, see
+	// poundsLikely.
+	SimBriefPounds func() (pounds, known bool)
 	// SimBriefAirframes are the pilot's SimBrief airframes known for a
 	// registration, see forms.Plan.SimBrief.
 	SimBriefAirframes func(registration string) []forms.SimBriefAirframe
@@ -415,12 +419,38 @@ func (o *Opener) simbriefFillOf(f Form, route *Route) simbriefFill {
 		return simbriefFill{}
 	}
 
-	extra := simbriefFill{pounds: o.cfg.SimBriefPounds != nil && o.cfg.SimBriefPounds()}
+	var (
+		extra simbriefFill
+		known bool
+	)
+
+	if o.cfg.SimBriefPounds != nil {
+		extra.pounds, known = o.cfg.SimBriefPounds()
+	}
+
+	if !known {
+		extra.pounds = poundsLikely(route.Plan)
+	}
+
 	if o.cfg.SimBriefAirframes != nil {
 		extra.airframes = o.cfg.SimBriefAirframes(route.Plan.Aircraft.Registration)
 	}
 
 	return extra
+}
+
+// usRegistration matches a registration of the US, plain, see
+// ident.PlainRegistration: an N, then a digit but 0.
+var usRegistration = regexp.MustCompile(`^N[1-9]`)
+
+// poundsLikely reports whether the pilot of r's aircraft likely plans in
+// pounds, while no SimBrief plan tells: SkyDemon shows its fuel in them,
+// or it is registered in the US. US gallons alone don't tell, as many
+// European aircraft show them. The units also become those of the plan
+// made there.
+func poundsLikely(r *flightplan.Route) bool {
+	return r.FuelShown == flightplan.FuelShownLb ||
+		usRegistration.MatchString(ident.PlainRegistration(r.Aircraft.Registration))
 }
 
 // routeNumberOf is the route number of query, see RouteParam, 0 without

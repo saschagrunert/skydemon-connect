@@ -54,7 +54,12 @@ func parseSized(t *testing.T, b []byte) parsed {
 	}
 
 	style := dword()
-	_ = dword() // extended style
+
+	// Not topmost, but on the taskbar, to come back from.
+	if ex := dword(); ex != wsExAppWindow {
+		t.Errorf("extended style %x", ex)
+	}
+
 	count := word()
 	_, _ = word(), word() // x, y
 

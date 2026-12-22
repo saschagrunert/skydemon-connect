@@ -86,9 +86,9 @@ func postWeather(
 func weatherBody(t *testing.T, metars ...[2]string) string {
 	t.Helper()
 
-	post := routeserver.WeatherPost{METARs: []routeserver.PostedMETAR{}, SimFlight: 3}
+	post := weatherpost.Post{METARs: []weatherpost.PostedMETAR{}, SimFlight: 3}
 	for _, m := range metars {
-		post.METARs = append(post.METARs, routeserver.PostedMETAR{Ident: m[0], Text: m[1]})
+		post.METARs = append(post.METARs, weatherpost.PostedMETAR{Ident: m[0], Text: m[1]})
 	}
 
 	b, err := json.Marshal(post)
@@ -138,7 +138,7 @@ func TestWeatherSetChanged(t *testing.T) {
 		{"2", http.StatusNoContent},
 	} {
 		addr := "http://" + routeserver.Addr + routeserver.WeatherPath + "?" +
-			routeserver.WeatherSetParam + "=" + tc.set
+			weatherpost.SetParam + "=" + tc.set
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, addr,
 			strings.NewReader(weatherBody(t, [2]string{"EDDP", eddpMETAR})))
 		req.Header.Set("Origin", coui)
@@ -158,8 +158,8 @@ func TestWeatherSetChanged(t *testing.T) {
 }
 
 // How the EFB app's lookups went goes to Weather with the METARs taken,
-// also none, cleaned, MaxWeatherNotes bytes at most; "" without, as from
-// older EFB apps.
+// also none, cleaned, weatherpost.MaxNotes bytes at most; "" without, as
+// from older EFB apps.
 func TestWeatherNotes(t *testing.T) {
 	t.Parallel()
 
@@ -173,9 +173,9 @@ func TestWeatherNotes(t *testing.T) {
 			"", long, "nearby, nearest first: none looked up; none found within 50 NM",
 		} {
 			addr := "http://" + routeserver.Addr + routeserver.WeatherPath + "?" +
-				routeserver.WeatherSetParam + "=2"
+				weatherpost.SetParam + "=2"
 			if notes != "" {
-				addr += "&" + routeserver.WeatherNotesParam + "=" + url.QueryEscape(notes)
+				addr += "&" + weatherpost.NotesParam + "=" + url.QueryEscape(notes)
 			}
 
 			// The last without METARs.
@@ -204,7 +204,7 @@ func TestWeatherNotes(t *testing.T) {
 
 		want := []string{
 			"nearby, nearest first: EDDP EDAC's METAR EDAQ none", "",
-			strings.TrimSpace(long[:routeserver.MaxWeatherNotes]),
+			strings.TrimSpace(long[:weatherpost.MaxNotes]),
 			"nearby, nearest first: none looked up; none found within 50 NM",
 		}
 		if strings.Join(sim.notes, "|") != strings.Join(want, "|") || len(sim.got[3]) != 0 {
@@ -305,7 +305,7 @@ func weatherTold(t *testing.T, s http.Handler) bool {
 func TestWeatherInvalid(t *testing.T) {
 	t.Parallel()
 
-	many := make([][2]string, routeserver.MaxMETARs+1)
+	many := make([][2]string, weatherpost.MaxMETARs+1)
 
 	for i := range many {
 		many[i] = [2]string{"EDDP", eddpMETAR}
@@ -519,7 +519,7 @@ func TestWeatherPerHour(t *testing.T) {
 
 		rec := postWeather(t, s, body, file())
 		if rec.Code != http.StatusTooManyRequests ||
-			!strings.Contains(rec.Body.String(), routeserver.ErrTooManyWeather.Error()) {
+			!strings.Contains(rec.Body.String(), weatherpost.ErrTooMany.Error()) {
 			t.Errorf("post 61: %d %s", rec.Code, rec.Body)
 		}
 

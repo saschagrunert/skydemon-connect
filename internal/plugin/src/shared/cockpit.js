@@ -15,19 +15,21 @@
    * its summary names, set or not taken, is of the COM radios, whose
    * frequencies the sim's airport data changed, see simOnly; late: it
    * loaded the fuel and payload the set-up left out, whose lines it has
-   * all the same, see CockpitSetup.loadLate.
-   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean, sim?: boolean, late?: boolean }} SetupTold
+   * all the same, see CockpitSetup.loadLate, or set the altitude the
+   * avionics lost, see altitudeBack. same: only its lines are new, not
+   * its summary, told before, with its time.
+   * @typedef {{ summary: string, lines: string[], ok: boolean, route: ServerRoute, parts: [string, string][], failed: string[], later: Promise<SetupTold | null>, again?: boolean, sim?: boolean, late?: boolean, same?: boolean }} SetupTold
    */
 
   /**
    * What the cockpit set-up, or a set again, last put in the aircraft:
-   * its steps, by key, as read back, the airport at its start; before,
-   * the values of SETUP_VARS right before the set-up, by key; alone, it
-   * set up the airport alone, see airportRoute; told, what a set again
-   * last said stays, by step key, see sayStays; reread, its first read
-   * again read the values, and settled, its late one is over, see
-   * CockpitSetup.wentBack.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, reread: boolean, settled: boolean }} SetupApplied
+   * its steps, by key, as read back, the airport at its start; level,
+   * whether the route had an altitude; before, the values of SETUP_VARS
+   * right before the set-up, by key; alone, it set up the airport alone,
+   * see airportRoute; told, what a set again last said stays, by step
+   * key, see sayStays; reread, its first read again read the values, and
+   * settled, its late one is over, see CockpitSetup.wentBack.
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, level: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, reread: boolean, settled: boolean }} SetupApplied
    */
 
   /**
@@ -404,19 +406,21 @@
       // set-up or set again ran, null before, see dropAgain; againFor: a
       // set again waiting for the set-up to have run, the switch, the
       // start, the end of a taxi or power, null without, againWhy what it last
-      // waited for; againRun: the set again running, which the next waits
-      // for; againSeq counts the flights and the routes that took over,
+      // waited for; againRun: the set again running, or the altitude's, see
+      // altitudeBack, which the next waits for; againSeq counts the flights and the routes that took over,
       // see forgetAgain, so that a set again queued or running then gives
       // up. See again. latest: what the set-up, or a set again, last told,
-      // see attempt, null before: only its recheck tells, see recheck.
+      // see attempt, null before: only its recheck tells, see recheck, also
+      // once tellMore told more of it.
       // freqs: the departure's frequencies in the sim, as the set-up
       // looked them up, see frequencyList, for SkyDemonConnect's log, ""
       // before.
       /** @type {SetupTold | null} */
       this.latest = null;
-      // toldLast: what the pilot was told last, latest or its read again's,
-      // see tellRecheck; lateLoads: the route set up with a tap after a
-      // landing before its turnaround, without its fuel and payload, and
+      // toldLast: what the pilot was told last, latest or what was told of
+      // it since, see tellRecheck and tellMore; lateLoads: the route set up
+      // without its fuel and payload, with a tap after a landing before its
+      // turnaround, or with the parking brake off, see brakeHolds, and
       // whether it is the newest, null without, see loadLate.
       /** @type {SetupTold | null} */
       this.toldLast = null;
@@ -506,8 +510,9 @@
       // arrivals: the destinations whose arrival presets were taken on in
       // this flight, until its turnaround, see nextFlight, by arrivalKey,
       // arrivalFails how often each failed, arrivalFor the ID of the
-      // route they were last asked for, "" before, and arrivalRoute that
-      // route, null before: see arrive and arrivalOf.
+      // route they were last asked for, "" before, arrivalRoute that
+      // route, null before, and arrivalAir whether in the air, or landed
+      // on the way to its end: see arrive and arrivalOf.
       /** @type {Set<string>} */
       this.arrivals = new Set();
       /** @type {Map<string, number>} */
@@ -515,6 +520,7 @@
       this.arrivalFor = "";
       /** @type {ServerRoute | null} */
       this.arrivalRoute = null;
+      this.arrivalAir = false;
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
       // stands was looked for in, to set up without a route, see airport,
@@ -842,26 +848,31 @@
       this.arrivalFails = new Map();
       this.arrivalFor = "";
       this.arrivalRoute = null;
+      this.arrivalAir = false;
     }
 
     /**
      * The route whose destination the arrival presets are for, route
-     * being the newest: route, but the one before it while the pilot
-     * picked route and the avionics hold another, see flies, e.g. the way
-     * back picked on the way out, until they took it.
+     * being the newest: route, but the one before it, until the avionics
+     * took route, see flies, while the pilot picked route and they hold
+     * another, e.g. the way back picked on the way out, or while route is
+     * the next route after it, see nextRoute, by blocks, the flight's block
+     * times, which came in the flight, until the landing at its start,
+     * not one on the way.
      * @param {ServerRoute} route
+     * @param {Blocks} blocks
      */
-    arrivalOf(route) {
+    arrivalOf(route, blocks) {
       const before = this.arrivalRoute;
-      if (
-        !before ||
-        !route.picked ||
-        !this.flying ||
-        this.flying === route.id
-      ) {
-        this.arrivalRoute = route;
-      }
-      return this.arrivalRoute || route;
+      const kept =
+        !!before &&
+        this.flying !== route.id &&
+        ((route.picked && !!this.flying) ||
+          (this.arrivalAir && nextRoute(before, route, blocks.takeoffs)));
+      const of = kept ? before : route;
+      this.arrivalRoute = of;
+      this.arrivalAir = !onGround() || (this.arrivalAir && !nearEnd(of));
+      return of;
     }
 
     /**
@@ -1041,6 +1052,7 @@
       this.looking = false;
       this.applied = null;
       this.latest = null;
+      this.toldLast = null;
       this.againFor = null;
       this.againSets = [];
       this.againWhy = "";
@@ -1254,8 +1266,9 @@
      * route's after the airport's alone, see set, or runs; that a set
      * again does, see again, with the lines of what it sets; and that it
      * loads the fuel and payload left out before the turnaround, see
-     * loadLate, there once the avionics have power. For the EFB app's
-     * page.
+     * loadLate, there once the avionics have power, but not where
+     * something keeps it from it by then, see loadsHeldUp, e.g. the
+     * parking brake off, as their line says. For the EFB app's page.
      */
     pending() {
       const waits = () =>
@@ -1272,7 +1285,11 @@
       }
       const l = this.lateLoads;
       const loads =
-        !!l && l.newest && this.loadsOn && (l.route.loads || []).length > 0;
+        !!l &&
+        l.newest &&
+        this.loadsOn &&
+        (l.route.loads || []).length > 0 &&
+        (this.turnedAt !== this.landing || !loadsHeldUp(l.route, this.loads));
       const a = this.againFor;
       if (this.againSets.length > 0 && !(a && this.whyNot(a.w.route))) {
         return setupDoneText({
@@ -1534,8 +1551,9 @@
      * With each poll of a flight: watches the avionics' power, see
      * watchPower, and sets up for the route waiting for it, if it has
      * come, see attempt, also one behind the airport's, see takeBehind,
-     * else sets again, see tryAgain, or loads the fuel and payload left
-     * out, see loadLate.
+     * else sets again, see tryAgain, or the altitude the avionics lost,
+     * see altitudeLost, or loads the fuel and payload left out, see
+     * loadLate.
      * @param {() => boolean} current
      * @param {SetupFlew} flew
      * @returns {Promise<SetupTold | null>}
@@ -1545,15 +1563,156 @@
       this.watchPower(this.polls === 1 && this.poweredAtStart);
       return (this.takeBehind(flew) || this.attempt(current, flew))
         .then((told) => told || this.tryAgain(flew))
-        .then((told) => told || this.loadLate(current, flew));
+        .then(
+          (told) =>
+            told ||
+            (this.altitudeLost(flew)
+              ? this.altitudeBack(current, flew)
+              : this.loadLate(current, flew)),
+        );
     }
 
     /**
-     * Loads the fuel and payload of the route set up with a tap after a
-     * landing before its turnaround, see heldUp, which loaded none, e.g.
-     * as the engine ran, see lateLoads: once in that turnaround, where and
-     * as its set-up would then, see whyNot, watchPower and decideLoads,
-     * while the route is the newest. Returns what to tell in place of what
+     * Whether the avionics put the autopilot's altitude the set-up set to
+     * 0, not initialised, as their power came back, as the G3000 and the
+     * G3X Touch do, see noteBooted and altInitialized: the PFD then shows
+     * none, and the autopilot arms no altitude capture. Once their power
+     * lasted, by flew before the aircraft has flown, where the set-up
+     * would set at all, see whyNot, and once its own read again is over,
+     * see recheck. Not one the pilot changed before, or dialled since.
+     * @param {SetupFlew} flew
+     */
+    altitudeLost(flew) {
+      const a = this.applied;
+      const st = a && a.steps.get("alt");
+      const booted = this.booted.get("alt");
+      return (
+        !!a &&
+        !!st &&
+        !!booted &&
+        flew === false &&
+        this.done &&
+        a.reread &&
+        st.result === "set" &&
+        stillSet(st, booted.was) &&
+        sameSetupVar("alt", booted.at, 0) &&
+        sameSetupVar("alt", setupVar("alt"), 0) &&
+        this.altInitialized() === false &&
+        !SimVar.GetSimVarValue("AUTOPILOT ALTITUDE LOCK", "bool") &&
+        !!this.setupRoute &&
+        !this.whyNot(this.setupRoute) &&
+        this.watchPower()
+      );
+    }
+
+    /**
+     * Sets the altitude again, see resetAltitude, after the set again
+     * running, if any, where it is still lost then, and the next waits for
+     * it: one read while it steps isn't the pilot's.
+     * @param {() => boolean} current
+     * @param {SetupFlew} flew
+     * @returns {Promise<SetupTold | null>}
+     */
+    altitudeBack(current, flew) {
+      const run = this.againRun.then(() =>
+        this.altitudeLost(flew) ? this.resetAltitude(current) : null,
+      );
+      this.againRun = run.catch(() => null);
+      return run;
+    }
+
+    /**
+     * Sets the autopilot's altitude once more, after altitudeLost, and
+     * reads it back: said as by a read again, see RecheckPass, in its line.
+     * Returns what to tell in place of what was told last, null for
+     * nothing, e.g. as the flight was left or a set again set it since.
+     * @param {() => boolean} current
+     * @returns {Promise<SetupTold | null>}
+     */
+    async resetAltitude(current) {
+      const st = this.applied && this.applied.steps.get("alt");
+      const told = this.toldLast;
+      this.booted.delete("alt");
+      if (!st || !told) {
+        return null;
+      }
+      const generation = this.generation;
+      const pass = new RecheckPass(this, [st], false, current, generation);
+      if (!pass.readSet(st, "")) {
+        return null;
+      }
+      await st.set(() => !pass.replaced(st) && pass.live());
+      await sleep(AP_VERIFY_MS);
+      if (!pass.still() || pass.replaced(st)) {
+        return null;
+      }
+      pass.readSetAgain(st);
+      if (!pass.changed) {
+        return null;
+      }
+      const not = st.result === "not";
+      // What was told meanwhile, e.g. of the fuel and payload, stays.
+      const base = this.toldLast || told;
+      return this.tellMore(
+        base,
+        pass.linesIn(base.lines),
+        base.parts.filter(([name]) => !not || name !== "ALT"),
+        base.failed.concat(not ? [st.label] : []),
+        base.route,
+      );
+    }
+
+    /**
+     * Tells what was done after base, what was told last: base with
+     * lines, parts and failed in place of its own, of route, in state too,
+     * and returns it for the pilot, see SetupTold's late and same. The
+     * reads again of latest go on, and tell of it too, see tellRecheck.
+     * @param {SetupTold} base
+     * @param {string[]} lines
+     * @param {[string, string][]} parts
+     * @param {string[]} failed
+     * @param {ServerRoute} route
+     * @returns {SetupTold}
+     */
+    tellMore(base, lines, parts, failed, route) {
+      const summary = setupSummary(parts, failed, base.again);
+      const same = summary === base.summary;
+      /** @type {SetupTold} */
+      const told = Object.assign({}, base, {
+        summary,
+        lines,
+        ok: failed.length === 0,
+        route,
+        parts,
+        failed,
+        later: Promise.resolve(null),
+        sim: same && base.sim,
+        late: true,
+        same,
+      });
+      this.state = setupDoneText(told);
+      this.toldLast = told;
+      return told;
+    }
+
+    /**
+     * Whether the parking brake alone, off, keeps route's fuel and payload
+     * from being loaded, see loadsHeldUp: they load once it is set, see
+     * loadLate.
+     * @param {ServerRoute} route
+     */
+    brakeHolds(route) {
+      return this.loadsOn && loadsHeldUp(route, this.loads) === BRAKE_OFF_WHY;
+    }
+
+    /**
+     * Loads the fuel and payload of the route set up without them, see
+     * lateLoads: with a tap after a landing before its turnaround, see
+     * heldUp, e.g. as the engine ran, in that turnaround; with the parking
+     * brake off, as it is set, see brakeHolds. Once, where and as its
+     * set-up would then, see whyNot, watchPower and decideLoads, while the
+     * route is the newest: with an engine running by then, or changed by
+     * the pilot since, not at all. Returns what to tell in place of what
      * the set-up told, null for nothing new.
      * @param {() => boolean} current
      * @param {SetupFlew} flew
@@ -1561,13 +1720,12 @@
      */
     async loadLate(current, flew) {
       const l = this.lateLoads;
-      const base = this.toldLast;
       if (
         !l ||
         !l.newest ||
         flew !== false ||
         !this.done ||
-        !base ||
+        !this.toldLast ||
         this.whyNot(l.route) ||
         this.inFlight() ||
         !this.watchPower()
@@ -1577,7 +1735,11 @@
       const generation = this.generation;
       /** @type {string[]} */
       const skipped = [];
-      const w = { route: l.route, departure: null, fixes: [] };
+      // Told with this one, also where it is saved again meanwhile, see
+      // refreshWaiting: that one's then still load, see the EFB app's
+      // Sender.resync, but not with a route plugin, as after any set-up.
+      const route = l.route;
+      const w = { route, departure: null, fixes: [] };
       const plan = this.decideLoads(w, w, skipped);
       const load = plan ? this.sendLoad(plan, readBacks()) : null;
       try {
@@ -1586,11 +1748,13 @@
         }
       } finally {
         // Until then still to come, see pending; a set-up since has its own.
-        if (this.lateLoads === l) {
+        if (this.lateLoads === l && (plan || !this.brakeHolds(route))) {
           this.lateLoads = null;
         }
       }
-      if (generation !== this.generation || !current()) {
+      // As told by now, e.g. by a read again meanwhile.
+      const base = this.toldLast;
+      if (generation !== this.generation || !current() || !base) {
         return null;
       }
       const line = load && load.back.line;
@@ -1606,28 +1770,15 @@
           "[SkyDemonConnect] cockpit set-up: " + n,
         );
       }
-      const failed = base.failed.concat(line && !line.ok ? ["LOAD"] : []);
-      const parts = base.parts.concat(
-        summaryParts([], !!line && line.ok, l.route),
-      );
-      /** @type {SetupTold} */
-      const told = Object.assign({}, base, {
-        summary: setupSummary(parts, failed, base.again),
-        lines: base.lines
+      return this.tellMore(
+        base,
+        base.lines
           .filter((b) => !b.startsWith("Fuel and payload not loaded: "))
           .concat(news),
-        ok: failed.length === 0,
-        route: l.route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
-        sim: false,
-        late: true,
-      });
-      this.state = setupDoneText(told);
-      this.latest = told;
-      this.toldLast = told;
-      return told;
+        base.parts.concat(summaryParts([], !!line && line.ok, route)),
+        base.failed.concat(line && !line.ok ? ["LOAD"] : []),
+        route,
+      );
     }
 
     /**
@@ -2003,8 +2154,7 @@
       }
       const line = load && load.back.line;
       const told = this.tellSetUp(d, reads, line);
-      const loaded = !!line && line.ok;
-      told.later = this.recheck(told, steps, loaded, current, generation, true);
+      told.later = this.recheck(told, steps, current, generation, true);
       return told;
     }
 
@@ -2191,9 +2341,13 @@
         ? this.keepOwn(steps, now)
         : { lines: [], steps: [] };
       const plan = this.decideLoads(w, found, skipped);
-      // With a tap before the turnaround, which loads them then.
+      // With a tap before the turnaround, which loads them then, or with
+      // the parking brake off, as it is set.
       this.lateLoads =
-        !alone && !plan && this.landing > 0 && this.turnedAt !== this.landing
+        !alone &&
+        !plan &&
+        ((this.landing > 0 && this.turnedAt !== this.landing) ||
+          this.brakeHolds(w.route))
           ? { route: w.route, newest: true }
           : null;
 
@@ -2349,6 +2503,7 @@
         steps: new Map(steps.concat(own.steps).map((st) => [st.key, st])),
         departure: d.w.departure,
         vfr: !!route.vfr,
+        level: !!firstLegLevel(route),
         before: d.now,
         alone: d.alone,
         told: new Map(),
@@ -2729,7 +2884,7 @@
           return null;
         }
         const told = this.tellAgain(w.route, steps, kept, now, reads);
-        told.later = this.recheck(told, steps, false, current, generation);
+        told.later = this.recheck(told, steps, current, generation);
         return told;
       } catch (e) {
         console.error(what + "not set again: " + errorText(e));
@@ -2916,24 +3071,20 @@
      * SETUP_LATE_RECHECK_MS after the read back, see recheckPass, as a
      * GTN may finish booting only after the first: what that tells is
      * the later of what this returns, or, where the first told nothing,
-     * what it returns. None after it. loaded: the fuel and payload were.
-     * Never fails.
+     * what it returns. None after it. Never fails.
      * @param {SetupTold} told
      * @param {SetupStep[]} steps
-     * @param {boolean} loaded
      * @param {() => boolean} current
      * @param {number} generation
      * @param {boolean} [late]
      * @returns {Promise<SetupTold | null>}
      */
-    async recheck(told, steps, loaded, current, generation, late) {
+    async recheck(told, steps, current, generation, late) {
       const applied = this.applied;
       const first = await this.recheckPass(
         told,
-        told,
         steps,
         false,
-        loaded,
         current,
         generation,
         SETUP_RECHECK_MS,
@@ -2941,14 +3092,11 @@
       if (!first || !late) {
         return first && first.later;
       }
-      /** @type {(base: SetupTold) => Promise<SetupTold | null>} */
-      const lastly = (base) =>
+      const lastly = () =>
         this.recheckPass(
           told,
-          base,
           steps,
           true,
-          loaded,
           current,
           generation,
           Math.max(0, SETUP_LATE_RECHECK_MS - first.waited),
@@ -2960,10 +3108,10 @@
           return r && r.later;
         });
       if (first.later) {
-        first.later.later = lastly(first.later);
+        first.later.later = lastly();
         return first.later;
       }
-      return lastly(told);
+      return lastly();
     }
 
     /**
@@ -2988,31 +3136,20 @@
      * notTaken line, or where the KAS 297B's knob left it between, a line
      * saying so. Not set again, its line stays. One a set again set
      * since, see again, is left to it. The summary and state follow, of
-     * base's lines, what was told last, unless a set again told since
+     * what was told last, see toldLast, unless a set again told since
      * told, see latest: then what this did is only logged. Returns later,
      * what to tell instead, null for nothing, and waited, how long it
      * waited; null once the flight was left or the set-up started over,
      * see startOver, or where there is nothing to read. Never fails.
      * @param {SetupTold} told
-     * @param {SetupTold} base
      * @param {SetupStep[]} steps
      * @param {boolean} late
-     * @param {boolean} loaded
      * @param {() => boolean} current
      * @param {number} generation
      * @param {number} wait
      * @returns {Promise<{ later: SetupTold | null, waited: number } | null>}
      */
-    async recheckPass(
-      told,
-      base,
-      steps,
-      late,
-      loaded,
-      current,
-      generation,
-      wait,
-    ) {
+    async recheckPass(told, steps, late, current, generation, wait) {
       const set = steps.filter(
         (s) =>
           s.result === "set" &&
@@ -3026,14 +3163,7 @@
         return null;
       }
       try {
-        const pass = new RecheckPass(
-          this,
-          base,
-          steps,
-          late,
-          current,
-          generation,
-        );
+        const pass = new RecheckPass(this, steps, late, current, generation);
         await sleep(wait);
         let waited = wait;
         if (!pass.still()) {
@@ -3077,9 +3207,7 @@
             }
           }
         }
-        const later = pass.changed
-          ? this.tellRecheck(told, pass, loaded)
-          : null;
+        const later = pass.changed ? this.tellRecheck(told, pass) : null;
         return { later, waited };
       } catch (e) {
         console.error(
@@ -3091,14 +3219,14 @@
 
     /**
      * What to tell instead of told, as pass, a read again of it, see
-     * recheckPass, said something: in state too; null, only logged, where
-     * a set again told since.
+     * recheckPass, said something: in state too, with what was told of it
+     * since, e.g. of the fuel and payload loaded late, see tellMore; null,
+     * only logged, where a set again told since.
      * @param {SetupTold} told
      * @param {RecheckPass} pass
-     * @param {boolean} loaded
      * @returns {SetupTold | null}
      */
-    tellRecheck(told, pass, loaded) {
+    tellRecheck(told, pass) {
       if (this.latest !== told) {
         // A set again told since: its summary and state stand, not
         // this one's, of values it replaced.
@@ -3107,20 +3235,25 @@
         );
         return null;
       }
-      const { steps, lines, generation } = pass;
-      const parts = summaryParts(steps, loaded, told.route);
+      const base = this.toldLast || told;
+      const { steps, generation } = pass;
+      const lines = pass.linesIn(base.lines);
+      const parts = summaryParts(steps, false, told.route).concat(
+        base.parts.filter(([name]) => name.endsWith("PAYLOAD")),
+      );
       // In the steps' order, as attempt has them, the fuel and payload's
-      // last.
+      // last, or what tellMore told of another step.
+      const labels = steps.map((s) => s.label);
       const failed = steps
         .filter((s) => s.result === "not")
         .map((s) => s.label)
-        .concat(told.failed.includes("LOAD") ? ["LOAD"] : []);
+        .concat(base.failed.filter((f) => !labels.includes(f)));
       /** @type {SetupTold} */
       const later = {
         summary: setupSummary(parts, failed, told.again),
         lines,
         ok: failed.length === 0,
-        route: told.route,
+        route: base.route,
         parts,
         failed,
         later: Promise.resolve(null),
@@ -3245,58 +3378,38 @@
      * see arrivalSteps, never an active frequency, nor one the COM radios
      * hold already, an active or a standby, which it tells; tells the
      * destination's QNH of the sim's METAR there, if the framework gives
-     * one, never set. In flight, as the aircraft comes within
-     * ARRIVAL_PRESET_NM of it and nearer it than the route's departure, so
-     * not right after takeoff, never for a circuit, a destination within
-     * AERODROME_MATCH_M of the departure; while the set-up is on, once a
-     * destination in a flight, up to its turnaround or a takeoff after a
-     * long stand on blocks with the engines running, see arrivals and
-     * nextFlight: a route saved again in flight with another destination
-     * presets it in turn. The destination is looked up as the departure
-     * is, by its code, then by a search, see airportAgain; none found,
-     * nothing is preset. Where its data in the sim has nothing to call,
-     * nor a FIS, openAIP's FIS is asked for, see openaipFis. One that
-     * didn't get to set, as the switch was turned off, the aircraft
-     * landed, the flight was left or a newer route came meanwhile, see
-     * arrivalFor, tries again with a later poll, and so does one whose
-     * lookup failed, ARRIVAL_TRIES times at most. Once it set, never again
-     * in that flight. What it set is read back AP_VERIFY_MS later, taken
-     * or not, but not set again; said only in the flight it was for. Its
-     * line, e.g. "Arrival EDDP: COM1 standby Approach 120.855, COM2
+     * one, never set. In flight, as the aircraft arrives there, see
+     * arriving; while the set-up is on, once a destination in a flight, up
+     * to its turnaround or a takeoff after a long stand on blocks with the
+     * engines running, see arrivals and nextFlight: a route saved again in
+     * flight with another destination presets it in turn. The destination is
+     * looked up as the departure is, by its code, then by a search, see
+     * airportAgain; none found, nothing is preset. Where its data in the sim
+     * has nothing to call, nor a FIS, openAIP's FIS is asked for, see
+     * openaipFis. One that didn't get to set, as the switch was turned off,
+     * the aircraft landed, the flight was left or a newer route came
+     * meanwhile, see arrivalFor, tries again with a later poll, and so does
+     * one whose lookup failed, ARRIVAL_TRIES times at most. Once it set,
+     * never again in that flight. What it set is read back AP_VERIFY_MS
+     * later, taken or not, but not set again; said only in the flight it was
+     * for. Its line, e.g. "Arrival EDDP: COM1 standby Approach 120.855, COM2
      * standby ATIS 126.405, QNH 1012", is logged and goes into state, see
      * withArrival. With each poll, of newest, the route SkyDemonConnect
-     * serves, or the one before it, see arrivalOf, by the one of the EFB
-     * app and the route plugin that sets up the cockpit; current tells
-     * whether the flight it was for still runs. Returns what to tell, null
-     * for nothing. Never fails.
+     * serves, or the one before it, see arrivalOf, by the one of the EFB app
+     * and the route plugin that sets up the cockpit; current tells whether
+     * the flight it was for still runs. Returns what to tell, null for
+     * nothing. Never fails.
      * @param {ServerRoute} newest
+     * @param {Blocks} blocks
      * @param {() => boolean} current
      * @returns {Promise<ArrivalTold | null>}
      */
-    async arrive(newest, current) {
-      const route = this.arrivalOf(newest);
+    async arrive(newest, blocks, current) {
+      const route = this.arrivalOf(newest, blocks);
       this.arrivalFor = route.id;
       const last = route.points.length - 1;
       const dest = route.points[last];
-      if (
-        !this.on ||
-        last < 1 ||
-        !dest.aerodrome ||
-        onGround() ||
-        !positionKnown()
-      ) {
-        return null;
-      }
-      // Not right after takeoff: nearer the destination than the
-      // departure, and never on a circuit, back at the departure.
-      const at = planePosition();
-      const start = route.points[0];
-      const toDest = distanceM(at.lat, at.lon, dest.lat, dest.lon);
-      if (
-        toDest > ARRIVAL_PRESET_NM * METERS_PER_NM ||
-        toDest >= distanceM(at.lat, at.lon, start.lat, start.lon) ||
-        distanceM(start.lat, start.lon, dest.lat, dest.lon) <= AERODROME_MATCH_M
-      ) {
+      if (!this.on || !arriving(route)) {
         return null;
       }
       const code = (route.airports || [])[last] || undefined;

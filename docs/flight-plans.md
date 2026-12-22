@@ -25,7 +25,10 @@ VATSIM takes flight plans on its website only.
 The form has the callsign, the aircraft and its equipment from your
 SkyDemon aircraft, the route's rules, aerodromes, points and level, the
 cruise speed and times from its cruise profile, and its departure time.
-No alternate is set. The aircraft needs a registration of at most 7
+No alternate is set. The route has DCT between its points, no airways,
+SID or STAR: file
+[a plan imported from SimBrief](simbrief.md#importing-from-simbrief) with
+SimBrief's own prefile. The aircraft needs a registration of at most 7
 characters without its dash, for the callsign.
 
 The exact rules: [VATSIM's form](rules.md#vatsims-form).

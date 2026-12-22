@@ -276,6 +276,25 @@ func TestNamesWithFixes(t *testing.T) {
 		t.Error("the fix moved not handed on")
 	}
 
+	// So for another route of the file, whose names the GTN reads as it
+	// starts, before that route is served.
+	next := moved.Route
+	next.Points = slices.Clone(moved.Points)
+	file := []*route.Route{&got.Route, &next}
+	before = watched(&got.Route, named, file)
+	next.Points[1].Fix = nil
+
+	if watched(&got.Route, named, file) == before {
+		t.Error("the next route's fix not handed on")
+	}
+
+	before = watched(&got.Route, named, file)
+	next.Points[1].Name = "Other"
+
+	if watched(&got.Route, named, file) == before {
+		t.Error("the next route's name not handed on")
+	}
+
 	// A local name, e.g. a town's, keeps the fix names give.
 	local := &loaded{
 		Points: []route.Point{{Type: "Town"}},

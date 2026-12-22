@@ -429,10 +429,11 @@ JS_FILES = $(shell find internal/plugin/package -name '*.js' | sort)
 JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js)) \
 	$(sort $(wildcard internal/plugin/simtest/*.test.js))
 JS_COVERAGE ?=
-# JS_TEST_TIMEOUT, in ms, names a test that hangs, e.g. waiting for a timer
-# it doesn't run, rather than leave it to the CI job's limit: all of them
-# take seconds.
-JS_TEST_TIMEOUT = 60000
+# JS_TEST_TIMEOUT, in ms, ends a test file that still runs after it, e.g.
+# as a test waits for a timer it doesn't run, and names the file, not the
+# test, rather than leave it to the CI job's limit: the longest takes
+# under a minute on CI's Windows runner.
+JS_TEST_TIMEOUT = 180000
 JS_COVERAGE_FLAGS = --experimental-test-coverage \
 	--test-coverage-include='internal/plugin/package/**' \
 	--test-reporter=spec --test-reporter-destination=stdout \

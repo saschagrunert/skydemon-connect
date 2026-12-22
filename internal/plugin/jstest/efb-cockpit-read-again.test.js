@@ -167,9 +167,9 @@ test("cockpit set-up: a value changed after its read back is set again, once, wh
 });
 
 // A route plugin's set-up is the shared one, of which the app gets only
-// the lines: see pluginSetupWarn, READ_BACK_OFF.
-test("pluginSetupWarn, READ_BACK_OFF: know each line the set-up really says of a value not taken, or read back off", async () => {
-  const { pluginSetupWarn, READ_BACK_OFF } = app();
+// the lines: see pluginSetupWarn.
+test("pluginSetupWarn: knows each line the set-up really says of a value not taken", async () => {
+  const { pluginSetupWarn } = app();
   const ALT = "AUTOPILOT ALTITUDE LOCK VAR:1";
   const cases = {
     "nothing taken": {
@@ -217,7 +217,6 @@ test("pluginSetupWarn, READ_BACK_OFF: know each line the set-up really says of a
     box.timers = [15000, 1000, 2000, 500];
     const { s, values, logged } = cockpitSender(box, {}, c.ignores);
     await poll(s);
-    const was = s.setupLines.get().slice();
     // The first read again, and that of what it set again, if any.
     for (const change of c.first ? [c.first, c.then] : []) {
       const again = box.caught[10000];
@@ -241,10 +240,6 @@ test("pluginSetupWarn, READ_BACK_OFF: know each line the set-up really says of a
       off,
       name,
     );
-    // A read again changes no line but by one of these.
-    for (const l of lines) {
-      assert.ok(was.includes(l) || READ_BACK_OFF.test(l), name + ": " + l);
-    }
   }
 });
 

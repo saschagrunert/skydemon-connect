@@ -420,7 +420,7 @@ func TestGDL90TrafficReport(t *testing.T) {
 
 	// Paused or held, sent at 0 kt, it still moved along its track, which
 	// is no heading; one the sim told too slow for a track has its heading.
-	still := movedOn([]position.Traffic{traffic}, trafficMove{paused: true})
+	still := movedOn([]position.Traffic{traffic}, trafficMove{pausedAt: time.Now()})
 
 	r = trafficReport(&still[0], &position.Sample{})
 	if r.GSKnots != 0 || r.TrackTrue != 270 || r.IsHeading {

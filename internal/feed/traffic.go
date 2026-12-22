@@ -61,9 +61,10 @@ type toldAt struct {
 
 // SetTraffic replaces the other aircraft sent while positions are. They
 // are sent where they are by then, moved on along their tracks by the
-// time since, see maxTrafficAge, as the own position is; but not while
-// the sim is paused, see SetPaused, nor a target whose position the sim
-// kept for stillAfter, as paused, also in a pause the sim didn't tell.
+// time since, see maxTrafficAge, as the own position is; but not a
+// target whose position the sim kept for stillAfter, as in a pause the
+// sim didn't tell, nor, while the sim is paused, see SetPaused, one it
+// kept since then: the active pause may hold the own aircraft alone.
 func (f *Feed) SetTraffic(t []position.Traffic) {
 	now := time.Now()
 
@@ -119,7 +120,7 @@ func (f *Feed) runTraffic(ctx context.Context) {
 			told, gdl := f.told, f.gdl90
 			f.mu.Unlock()
 
-			paused := f.flight.isPaused()
+			pausedAt := f.flight.pausedSince()
 
 			if !send {
 				continue
@@ -132,7 +133,7 @@ func (f *Feed) runTraffic(ctx context.Context) {
 			}
 
 			f.sendTraffic(movedOn(nearest(own, traffic), trafficMove{
-				now: now, simDuration: own.SimDuration, paused: paused, told: told,
+				now: now, simDuration: own.SimDuration, pausedAt: pausedAt, told: told,
 			}), &own, dests, gdl)
 		}
 	}
@@ -175,22 +176,25 @@ func nearest(own position.Sample, traffic []position.Traffic) []position.Traffic
 	return sorted[:maxTraffic]
 }
 
-// trafficMove is how movedOn moves the targets on.
+// trafficMove is how movedOn moves the targets on: the sim paused since
+// pausedAt, the zero time for not.
 type trafficMove struct {
 	now         time.Time
 	simDuration func(time.Duration) time.Duration
-	paused      bool
+	pausedAt    time.Time
 	told        map[uint32]toldAt
 }
 
-// movedOn returns traffic as it is sent, leaving traffic as it is: it is
-// shared. While the sim is paused, the targets stay where they are, at a
-// ground and vertical speed of 0; so do the held ones, as still, and
-// Extrapolated where the sim tells them moving, at parkedKnots or more,
-// as their position isn't new then, unlike a parked one's. The others are
-// moved on by their own age at the sim's rate, Extrapolated where
-// the sim told longer ago than trafficFresh: a receiver marks those as
-// not up to date, which an answer just before the send is.
+// movedOn returns traffic as it is sent, leaving traffic as it is: it
+// is shared. While the sim is paused, the targets stay where they are,
+// at a ground and vertical speed of 0, but those the sim told at a new
+// position pauseSettle or more after the pause began, which fly on, as
+// in the active pause; so do the held ones, as still, and Extrapolated
+// where the sim tells them moving, at parkedKnots or more, as their
+// position isn't new then, unlike a parked one's. The others are moved
+// on by their own age at the sim's rate, Extrapolated where the sim
+// told longer ago than trafficFresh: a receiver marks those as not up
+// to date, which an answer just before the send is.
 func movedOn(traffic []position.Traffic, move trafficMove) []position.Traffic {
 	out := slices.Clone(traffic)
 	for i := range out {
@@ -199,7 +203,7 @@ func movedOn(traffic []position.Traffic, move trafficMove) []position.Traffic {
 		age := move.now.Sub(when.last)
 
 		switch {
-		case move.paused:
+		case !move.pausedAt.IsZero() && when.first.Sub(move.pausedAt) < pauseSettle:
 			t.GSKnots, t.VSFpm = 0, 0
 		case when.last.Sub(when.first) >= stillAfter:
 			t.Extrapolated = t.Extrapolated || t.GSKnots >= parkedKnots

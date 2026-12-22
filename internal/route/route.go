@@ -229,8 +229,62 @@ type Profile struct {
 	FuelKgPerL float64 `json:"fuelKgPerL"`
 }
 
+// Told is what every answer to the plugins tells of SkyDemonConnect,
+// with a route, see Route, or without one.
+type Told struct {
+	// CockpitSetup is whether the route plugin and the EFB app set up the
+	// cockpit at the route's start, and CockpitLoads whether they load the
+	// fuel and payload then, settings of SkyDemonConnect's, and
+	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
+	// did, as its page shows it, "" for nothing, CockpitSetupRun the
+	// number of that set-up, see routeserver.SetupRunParam, 0, left out,
+	// for none, and CockpitSetupState what it does meanwhile or has yet to
+	// do, e.g. that it waits for the avionics' power: the route server
+	// sets them with each answer, as Follows.
+	CockpitSetup      bool   `json:"cockpitSetup"`
+	CockpitLoads      bool   `json:"cockpitLoads"`
+	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
+	CockpitSetupRun   int64  `json:"cockpitSetupRun,omitempty"`
+	CockpitSetupState string `json:"cockpitSetupState,omitempty"`
+	// Notices are, for the EFB app, what SkyDemonConnect tells the pilot
+	// while MSFS runs, in place of its tray's balloons, nil for none: the
+	// route server sets them with each answer, as Follows.
+	Notices []Notice `json:"notices,omitempty"`
+	// SimFlight is the flight the sim runs, as SkyDemonConnect counts
+	// them, see feed.Feed.SimFlight, 0, left out, while none runs:
+	// a higher one within a flight is a new flight, e.g. one MSFS
+	// restarted, which the plugins can't tell otherwise; a lower or the
+	// same one is of a new session with MSFS, e.g. of a SkyDemonConnect
+	// started anew. The route server sets it with each answer, as
+	// Follows.
+	SimFlight int `json:"simFlight,omitempty"`
+	// GDL90Weather is, for the EFB app, whether SkyDemonConnect sends
+	// the sim's METARs with GDL90, which it then hands over: 0, left
+	// out, while it doesn't, e.g. with GDL90 off, else the set of those
+	// it keeps, 1 and more, one more with each session with MSFS that
+	// ends or begins, which drops them, so that the EFB app hands them
+	// over anew. The route server sets it with each answer, as Follows.
+	GDL90Weather int `json:"gdl90Weather,omitempty"`
+	// Wanted is, for the route plugin, what the pilot tapped for it on the
+	// EFB app's page, told once, nil for nothing: the route server sets it
+	// with each answer, as Follows.
+	Wanted *Wanted `json:"wanted,omitempty"`
+	// Version is SkyDemonConnect's, e.g. v0.9.1-31-gbcaddc6, as its log's
+	// first line and -version say it, for the EFB app to show: "", left
+	// out, for none. The route server sets it with each answer, as
+	// Follows.
+	Version string `json:"version,omitempty"`
+	// Window is, for the EFB app, while a window of its page is open in
+	// the PC's browser, what its hand-overs of the page are to name, see
+	// efbwindow.Window: "", left out, without one. The route server sets
+	// it with each answer, as Follows.
+	Window string `json:"window,omitempty"`
+}
+
 // Route is a route as the plugin takes it.
 type Route struct {
+	Told
+
 	// ID changes with what the avionics get, the points, their levels and
 	// types and the rules: the plugin loads a route once, also when only
 	// its weight and balance changed.
@@ -289,18 +343,6 @@ type Route struct {
 	// Profile is null without the route's aircraft, in it or in its own
 	// file.
 	Profile *Profile `json:"profile"`
-	// CockpitSetup is whether the route plugin and the EFB app set up the
-	// cockpit at the route's start, and CockpitLoads whether they load the
-	// fuel and payload then, settings of SkyDemonConnect's, and
-	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
-	// did, as its page shows it, "" for nothing, and CockpitSetupState
-	// what it does meanwhile or has yet to do, e.g. that it waits for the
-	// avionics' power: the route server sets them with each answer, as
-	// Follows.
-	CockpitSetup      bool   `json:"cockpitSetup"`
-	CockpitLoads      bool   `json:"cockpitLoads"`
-	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
-	CockpitSetupState string `json:"cockpitSetupState,omitempty"`
 	// RouteState is, for the EFB app, what the route plugin did with this
 	// route, one of routeserver.RouteStates, e.g. "asked", while it asks
 	// LOAD or KEEP, "" for nothing told, and RouteText what the MFD said
@@ -310,25 +352,6 @@ type Route struct {
 	RouteState  string `json:"routeState,omitempty"`
 	RouteText   string `json:"routeText,omitempty"`
 	RouteChosen bool   `json:"routeChosen,omitempty"`
-	// Notices are, for the EFB app, what SkyDemonConnect tells the pilot
-	// while MSFS runs, in place of its tray's balloons, nil for none: the
-	// route server sets them with each answer, as Follows.
-	Notices []Notice `json:"notices,omitempty"`
-	// SimFlight is the flight the sim runs, as SkyDemonConnect counts
-	// them, see feed.Feed.SimFlight, 0, left out, while none runs:
-	// a higher one within a flight is a new flight, e.g. one MSFS
-	// restarted, which the plugins can't tell otherwise; a lower or the
-	// same one is of a new session with MSFS, e.g. of a SkyDemonConnect
-	// started anew. The route server sets it with each answer, as
-	// Follows.
-	SimFlight int `json:"simFlight,omitempty"`
-	// GDL90Weather is, for the EFB app, whether SkyDemonConnect sends
-	// the sim's METARs with GDL90, which it then hands over: 0, left
-	// out, while it doesn't, e.g. with GDL90 off, else the set of those
-	// it keeps, 1 and more, one more with each session with MSFS that
-	// ends or begins, which drops them, so that the EFB app hands them
-	// over anew. The route server sets it with each answer, as Follows.
-	GDL90Weather int `json:"gdl90Weather,omitempty"`
 	// Alternates are, for the EFB app, the codes of the sim's airports at
 	// the aerodromes of the routes of its file never served by
 	// themselves, SimBrief's alternate as imported, e.g. its destination's
@@ -347,20 +370,6 @@ type Route struct {
 	// after another save. The route server sets it with each answer that
 	// includes FormRoutes.
 	FormRevision string `json:"formRevision,omitempty"`
-	// Wanted is, for the route plugin, what the pilot tapped for it on the
-	// EFB app's page, told once, nil for nothing: the route server sets it
-	// with each answer, as Follows.
-	Wanted *Wanted `json:"wanted,omitempty"`
-	// Version is SkyDemonConnect's, e.g. v0.9.1-31-gbcaddc6, as its log's
-	// first line and -version say it, for the EFB app to show: "", left
-	// out, for none. The route server sets it with each answer, as
-	// Follows.
-	Version string `json:"version,omitempty"`
-	// Window is, for the EFB app, while a window of its page is open in
-	// the PC's browser, what its hand-overs of the page are to name, see
-	// efbwindow.Window: "", left out, without one. The route server sets
-	// it with each answer, as Follows.
-	Window string `json:"window,omitempty"`
 }
 
 // Wanted is what the pilot has the route plugin do from the EFB app's

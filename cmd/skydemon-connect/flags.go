@@ -80,10 +80,16 @@ type config struct {
 	spec *targets.Spec
 	// udp is -udp as given, or from the settings.
 	udp string
-	// notes are what the settings file did, see withSettings, logged as
-	// the feed starts.
+	// notes are what the settings file did, see withSettings, and which
+	// of removedOptions were given, logged as the feed starts.
 	notes []string
-	name  string
+	// unused is what of the settings file is wrong, and so not used: the
+	// options' names, and "line 2" of a line that is no setting, see
+	// unusedText. unreadable: the file couldn't be read, so this start
+	// uses none of it.
+	unused     []string
+	unreadable bool
+	name       string
 	// routes is -routes, SkyDemon's own Routes folder when "".
 	routes string
 	// updates is -updates, checked.
@@ -139,9 +145,6 @@ type runState struct {
 	// so that MSFS closing meanwhile still ends this one; nil opens it as
 	// the feed starts.
 	msfs msfsProcess
-	// msfsRestart: the copy before, which this one restarts, was waiting
-	// for MSFS to restart, see msfsRestartEnv.
-	msfsRestart bool
 	// failedUpdate is the version whose update of this copy failed, see
 	// plugin.Upkeep.Failed, "" for none.
 	failedUpdate string
@@ -149,12 +152,49 @@ type runState struct {
 
 // given are the options as given, which validate checks into a config.
 type given struct {
-	udp, updates string
+	udp     udpValue
+	updates string
 	// set holds the names of the options given.
 	set map[string]bool
 	// rest are the arguments after the options.
 	rest []string
 }
+
+// udpValue is -udp's value, checked by validateUDP: auto for a blank one,
+// e.g. of an exe.xml entry that SkyDemonConnect up to v0.5.0 wrote for the
+// COM port alone, and without the option.
+type udpValue string
+
+func (u *udpValue) String() string {
+	if strings.TrimSpace(string(*u)) == "" {
+		return targets.Auto
+	}
+
+	return string(*u)
+}
+
+// Set takes text.
+func (u *udpValue) Set(text string) error {
+	*u = udpValue(text)
+
+	return nil
+}
+
+// The options gone after v0.10.0. They are still read, and do nothing:
+// MSFS's entry in exe.xml, a shortcut or the settings file may have them,
+// and an update by itself must not keep the app from starting.
+const (
+	optCOM            = "com"
+	optBaud           = "baud"
+	optNoSimBriefAuto = "no-simbrief-auto"
+)
+
+// removedOptions are those gone, see optCOM.
+func removedOptions() []string { return []string{optCOM, optBaud, optNoSimBriefAuto} }
+
+// leftOutText is what the log says of one of removedOptions, given at the
+// start or in the settings file.
+const leftOutText = " left out: no longer an option"
 
 // parseFlags parses args. On -help it also returns the options' help, on
 // an error the error and how to see that help.
@@ -189,6 +229,8 @@ func parseFlags(args []string) (config, string, error) {
 		opts.set[f.Name] = true
 
 		switch {
+		case slices.Contains(removedOptions(), f.Name):
+			c.notes = append(c.notes, "-"+f.Name+leftOutText)
 		case local[f.Name]:
 		// A flag given at its default changes nothing for a plain start:
 		// leaving it out keeps exe.xml matching one. It still goes before
@@ -228,9 +270,8 @@ const (
 	// wrongOptionText is what to do about a wrong option.
 	wrongOptionText = "SkyDemonConnect didn't start: take the option out, or correct it, " +
 		"in the shortcut's Target or where you typed it."
-	// wrongEntryText is what to do about one in MSFS's start entry, e.g.
-	// one of an earlier version, which this one no longer has: Start with
-	// MSFS replaces the entry, see saveOptions.
+	// wrongEntryText is what to do about one in MSFS's start entry: Start
+	// with MSFS replaces the entry, see saveOptions.
 	wrongEntryText = "MSFS couldn't start SkyDemonConnect with this option of its entry in " +
 		"exe.xml. To mend it, start SkyDemonConnect yourself and tick Start with MSFS in " +
 		"Settings… of its tray menu."
@@ -248,7 +289,7 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 		return name
 	}
 
-	fs.StringVar(&opts.udp, optUDP, targets.Auto,
+	fs.Var(&opts.udp, optUDP,
 		"comma-separated UDP targets (host or host:port) for the ForeFlight messages, port "+
 			strconv.Itoa(foreflight.Port)+` if left out; "auto" `+
 			`is this PC and every local network (Wi-Fi tablets)`)
@@ -298,8 +339,17 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
 	fs.BoolVar(&c.finishUpdate, localFlag("finish-update"), false,
 		"used by the update itself; don't add it yourself")
+	defineRemoved(fs, localFlag)
 
 	return local
+}
+
+// defineRemoved defines removedOptions on fs, local ones by localFlag,
+// their values thrown away.
+func defineRemoved(fs *flag.FlagSet, localFlag func(name string) string) {
+	fs.String(localFlag(optCOM), "", leftOutText)
+	fs.String(localFlag(optBaud), "", leftOutText)
+	fs.Bool(localFlag(optNoSimBriefAuto), false, leftOutText)
 }
 
 // flagValueRE matches flag's error for a value an option can't take, e.g.
@@ -424,13 +474,13 @@ func help(fs *flag.FlagSet) string {
 	}
 
 	fs.VisitAll(func(f *flag.Flag) {
-		if slices.Contains(helpLast(), f.Name) {
+		switch {
+		case slices.Contains(removedOptions(), f.Name):
+		case slices.Contains(helpLast(), f.Name):
 			last = append(last, f)
-
-			return
+		default:
+			write(f)
 		}
-
-		write(f)
 	})
 
 	for _, name := range helpLast() {
@@ -503,7 +553,7 @@ func validateDemo(c *config, opts *given) error {
 
 // validateUDP checks -udp into c.
 func validateUDP(c *config, opts *given) error {
-	spec, err := targets.Parse(opts.udp, foreflight.Port)
+	spec, err := targets.Parse(opts.udp.String(), foreflight.Port)
 	if err != nil {
 		return fmt.Errorf("-udp: %w", err)
 	}
@@ -512,7 +562,7 @@ func validateUDP(c *config, opts *given) error {
 		return errEmptyUDP
 	}
 
-	c.spec, c.udp = spec, opts.udp
+	c.spec, c.udp = spec, opts.udp.String()
 
 	return nil
 }

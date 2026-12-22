@@ -2,7 +2,8 @@
    * Asks SkyDemonConnect to open VATSIM's flight plan form or SimBrief's
    * dispatch page, filled in with the newest route, in the PC's browser,
    * or to hand out another route of its file, and says what happened, for
-   * the app's page.
+   * the app's page, in status, with mark, its dot, see markedHtml, set
+   * before it, as the page shows both on status.
    */
   class FileOpener {
     /** @param {() => void} handedOut called once another is, see use */
@@ -14,6 +15,7 @@
       // by URL and id.
       this.canFile = sdk.Subject.create(false);
       this.status = sdk.Subject.create("");
+      this.mark = sdk.Subject.create("");
       this.id = null;
       this.opening = new Map();
       // routes are those of the route's file they can be filled in with,
@@ -40,6 +42,12 @@
       this.stale = "";
     }
 
+    /** Says text in status, with mark, its dot's: see the class. */
+    say(text, mark) {
+      this.mark.set(mark);
+      this.status.set(text);
+    }
+
     /**
      * Takes in the newest route, null without: what VATSIM's form or
      * SimBrief did is of the route it opened with. A route picked stays
@@ -61,7 +69,7 @@
       if (id !== this.id) {
         this.id = id;
         if (this.status.get() !== this.stale) {
-          this.status.set("");
+          this.say("", "");
         }
         this.stale = "";
       }
@@ -136,7 +144,7 @@
       const name = "Route " + number;
       const id = this.id;
       let changed = false;
-      this.status.set("");
+      this.say("", "");
       try {
         const answer = await postProven(url, name, FETCH_MS);
         if (!answer.ok) {
@@ -148,7 +156,7 @@
         }
       } catch (e) {
         if (this.served !== number) {
-          this.status.set(
+          this.say(
             name +
               ": not handed out (" +
               pilotText(
@@ -157,6 +165,7 @@
                 "no answer in " + FETCH_MS / 1000 + " s",
               ) +
               ")",
+            "warn",
           );
           // The file saved again, which the next answer tells, unless one
           // did already.
@@ -251,23 +260,24 @@
     async askToOpen(url, name, then, number) {
       // A result for a route since replaced isn't this one's.
       const id = this.id;
-      const say = (text) => {
+      const say = (text, mark) => {
         if (this.id === id) {
-          this.status.set(name + ": " + text);
+          this.say(name + ": " + text, mark);
         }
       };
-      say("opening on the PC…");
+      say("opening on the PC…", "busy");
       try {
         const answer = await postProven(url, name, OPEN_MS);
         // Being opened, or just opened, by a tap before or the tray.
         if (answer.status === 429 && answer.said === BEING_OPENED) {
-          say("being opened in your usual browser");
+          say("being opened in your usual browser", "busy");
           return;
         }
         if (answer.status === 429 && answer.said === JUST_OPENED) {
           say(
             "opened a moment ago on the PC; if it didn't come up, try" +
               " again in a few seconds",
+            "ok",
           );
           return;
         }
@@ -279,7 +289,7 @@
             name,
           );
         }
-        say("opened in your usual browser at " + zuluNow() + "; " + then);
+        say("opened in your usual browser at " + zuluNow() + "; " + then, "ok");
       } catch (e) {
         say(
           "not opened (" +
@@ -291,6 +301,7 @@
                 " minutes; if it didn't come up, try again",
             ) +
             ")",
+          "warn",
         );
       }
     }

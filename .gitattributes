@@ -6,3 +6,7 @@
 *.woff2 binary
 *.ico binary
 *.syso binary
+# Made of the fragments in internal/plugin/src, see its genscripts: GitHub
+# folds them in a pull request. A test checks that they are what those make.
+internal/plugin/package/html_ui/SkyDemonConnect/route-plugin.js linguist-generated
+internal/plugin/package/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js linguist-generated

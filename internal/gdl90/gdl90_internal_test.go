@@ -320,6 +320,7 @@ func TestReportFields(t *testing.T) {
 		{func(r *Report) { r.GSKnots = nan }, "no speed", []byte{0xFF, 0xF0}, 14},
 		{func(r *Report) { r.GSKnots = 5000 }, "speed capped", []byte{0xFF, 0xE0}, 14},
 		{func(r *Report) { r.VSFpm = nan }, "no vertical speed", []byte{0x07, 0xB8, 0x00}, 14},
+		{func(r *Report) { r.VSFpm = 6400 }, "steep climb", []byte{0x07, 0xB0, 0x64}, 14},
 		{func(r *Report) { r.VSFpm = -64 }, "descent", []byte{0x07, 0xBF, 0xFF}, 14},
 		{func(r *Report) { r.VSFpm = 50000 }, "climb capped", []byte{0x07, 0xB1, 0xFE}, 14},
 		{func(r *Report) { r.VSFpm = -50000 }, "descent capped", []byte{0x07, 0xBE, 0x02}, 14},

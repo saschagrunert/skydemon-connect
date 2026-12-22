@@ -465,7 +465,10 @@ func KeepCrash(dir string) (string, error) {
 		return "", nil
 	}
 
-	const stopped = "SkyDemonConnect stopped unexpectedly in an earlier run: please report it with "
+	// Not only the app's own: so ends a log too as the PC loses power or
+	// the pilot ends the app in the Task Manager.
+	const stopped = "SkyDemonConnect stopped unexpectedly in an earlier run. Unless the PC " +
+		"crashed or you ended it yourself, please report it with "
 
 	err := fileio.Write(filepath.Join(dir, Crash), b)
 	if err != nil {

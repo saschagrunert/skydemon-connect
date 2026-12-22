@@ -31,8 +31,9 @@ type logOnce struct {
 	// pluginDone what it did, pluginFailed the route it failed to load,
 	// pluginTooMany the one of too many points for it, pluginRoute what
 	// it did with its route, see RouteStateParam, efbFreqs and
-	// pluginFreqs the departure's frequencies each set-up looked up, as
-	// last logged: see changed.
+	// pluginFreqs the departure's frequencies each set-up looked up, and
+	// efbStart and pluginStart why each script didn't start, see
+	// ScriptErrorPath, as last logged: see changed.
 	efbSetup      toldLog
 	efbFlight     toldLog
 	efbLeg        toldLog
@@ -44,8 +45,10 @@ type logOnce struct {
 	pluginRoute   toldLog
 	efbFreqs      toldLog
 	pluginFreqs   toldLog
-	// notes counts the lines of each client's notes logged, see
-	// noteTaken.
+	efbStart      toldLog
+	pluginStart   toldLog
+	// notes counts the lines of each client's notes logged, and of its
+	// errors apart from them, see noteTaken.
 	notes map[string]*toldLog
 	// efbAt is when the EFB app asked last, zero before; efbSilent is set
 	// once it was logged that it hasn't for a while, and efbPauses counts

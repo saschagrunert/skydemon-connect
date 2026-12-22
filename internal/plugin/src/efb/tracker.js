@@ -36,9 +36,10 @@
    * What the page shows of the flight as it goes, see Tracker.tick. low
    * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
-   * SimWeather.nearest, null or none for none, and so fis, the FIS where
-   * the aircraft flies, see FlightFis.
-   * @typedef {{ gs: number, fob: number, flow: number, low: LowFuel, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, fis?: AreaFis | null }} Live
+   * SimWeather.nearest, null or none for none, metarThere the one nearest
+   * the destination on the way in, see Sender.metarThere, and fis, the FIS
+   * where the aircraft flies, see FlightFis.
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null }} Live
    */
 
   /**
@@ -57,12 +58,31 @@
       // counts the next flights that took off after a long stand on
       // blocks with the engines running, see Blocks.nextOffBlocks, of
       // which the Sender decides anew which route counts: see
-      // Sender.heldTurnaround.
+      // Sender.heldTurnaround. left counts those and the ones that took off
+      // after a turnaround without an engine start, neither with off blocks
+      // of its own to see: see PageState.
       this.heldRestarts = 0;
+      this.left = 0;
       // flowNow is the engines' fuel flow as of the last tick, in gallons
       // an hour, and flow that smoothed.
       this.flowNow = 0;
-      this.blocks = new Blocks(read, (held) => {
+      // unlimited: MSFS's assistance keeps the tanks full, as of the last
+      // tick, so that what they lose isn't what the engines burn.
+      // UNCONFIRMED in the sim: that the SimVar follows it.
+      this.unlimited = false;
+      // flowTold: the log on the PC was told in this flight whose fuel
+      // flow counts, see fuelNotes.
+      this.flowTold = false;
+      this.blocks = new Blocks(read, (held, turned) => {
+        if (turned) {
+          this.left++;
+          // One new since the landing is at its first leg already.
+          if (!this.holding) {
+            this.restartRoute();
+            this.heldStart = true;
+          }
+          return;
+        }
         if (!held && this.routeId !== null && this.landedOn === this.routeId) {
           this.kept = true;
           return;
@@ -71,6 +91,7 @@
         this.heldStart = held;
         if (held) {
           this.heldRestarts++;
+          this.left++;
         }
       });
       this.reset();
@@ -81,6 +102,7 @@
       this.blocks.reset();
       this.restartRoute();
       this.flow = null;
+      this.flowTold = false;
       // climb is how fast the aircraft climbs, in feet a minute, smoothed
       // as flow.
       /** @type {number} */
@@ -147,8 +169,9 @@
       this.timed = 0;
       this.from = 1;
       // heldStart: the next flight, which took off after a long stand on
-      // blocks with the engines running, see Blocks.nextOffBlocks, starts
-      // its route at its first leg.
+      // blocks with the engines running, see Blocks.nextOffBlocks, or after
+      // a turnaround without an engine start, starts its route at its first
+      // leg.
       this.heldStart = false;
       // motion is where the track moved along was taken last, { at,
       // track }: see trackOf.
@@ -205,8 +228,9 @@
       const zulu = read("E:ZULU TIME", "seconds");
       const gs = read("GROUND VELOCITY", "knots");
       const onGround = read("SIM ON GROUND", "bool") !== 0;
-      const { running, flow } = this.blocks.engines();
+      const { running, flow, sims } = this.blocks.engines();
       this.flowNow = flow;
+      this.fuelNotes(!onGround && running && !(sims > 0));
       this.flow =
         this.flow === null || !running
           ? flow
@@ -257,6 +281,7 @@
         gs,
         fob,
         flow: this.flow,
+        unlimited: this.unlimited,
         low: "",
         lbsPerGallon: read("FUEL WEIGHT PER GALLON", "pounds"),
         wind: {
@@ -296,6 +321,36 @@
         live.passed = this.passed.slice();
       }
       return { live, times: t };
+    }
+
+    /**
+     * Tells the log on the PC, see keepNotes, that MSFS's unlimited fuel is
+     * on, or off again, and, once a flight, with noFlow, flying with an
+     * engine running of which the sim has no fuel flow, whether the
+     * aircraft's own is taken, see Blocks.engines.
+     * @param {boolean} noFlow
+     */
+    fuelNotes(noFlow) {
+      const note = (/** @type {string} */ text) => {
+        console.log("[SkyDemonConnect] " + text);
+        keepNotes([text], false);
+      };
+      const on = this.read("UNLIMITED FUEL", "bool") > 0;
+      if (on !== this.unlimited) {
+        this.unlimited = on;
+        note("fuel: MSFS's unlimited fuel is " + (on ? "on" : "off"));
+      }
+      if (noFlow && !this.flowTold) {
+        this.flowTold = true;
+        note(
+          "fuel: MSFS says no fuel flow with the engine running" +
+            (this.flowNow > 0
+              ? ", the aircraft's own is taken: " +
+                this.flowNow.toFixed(1) +
+                " gal/h"
+              : ""),
+        );
+      }
     }
 
     /**

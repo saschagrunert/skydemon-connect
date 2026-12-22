@@ -741,9 +741,9 @@ func asRead(ofp *apiOFP, p *Plan) string {
 			orNone(icaoLevel(string(ofp.ATC.Route))) + ", trans_alt " +
 			numText(ofp.Origin.TransAlt) + " ft, cruise_tas " +
 			numText(ofp.General.CruiseTAS) + " kt",
-		"time_generated " + numText(ofp.Params.TimeGenerated) + generatedText(p.Generated),
+		"time_generated " + madeText(ofp.Params.TimeGenerated, p.Generated),
 		"sched_out " + numText(ofp.Times.SchedOut) + ", sched_off " +
-			numText(ofp.Times.SchedOff) + generatedText(p.Departure),
+			numText(ofp.Times.SchedOff) + departureText(p.Departure),
 		"SID " + orNone(proc.SID) + " runway " + orNone(proc.Runway) + ", STAR " +
 			orNone(proc.STAR) + " via " + orNone(proc.Via),
 		alternateRead(ofp, p),
@@ -790,9 +790,25 @@ func numText(n number) string {
 	return strconv.FormatFloat(n.v, 'f', -1, 64)
 }
 
-// generatedText is t, e.g. when the OFP was made, as asRead tells it,
-// e.g. " (2026-11-18 11:06Z)": "" for none.
-func generatedText(t time.Time) string {
+// madeText is when the OFP was made, t of time_generated n, as asRead
+// tells it: only its hour, e.g. "2026-11-18 11Z", "-" for one not given,
+// and never the number of one that is no time. SimBrief names the plan's
+// PDF by that second, with the airports, which the log has too, and
+// pilots post this line.
+func madeText(n number, t time.Time) string {
+	switch {
+	case !n.ok:
+		return "-"
+	case t.IsZero():
+		return "not a time"
+	}
+
+	return t.Format("2006-01-02 15Z")
+}
+
+// departureText is t, when the plan departs, as asRead tells it, e.g.
+// " (2026-11-18 11:56Z)": "" for none.
+func departureText(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
@@ -818,9 +834,10 @@ type navFix struct {
 	via     string
 }
 
-// fixesOf are the points of the navlog's fixes but the pseudo ones and
-// the origin and the destination, and the highest altitude of them, 0
-// for none: of at most maxFixes fixes.
+// fixesOf are the points of the navlog's fixes but the pseudo ones, the
+// origin it starts with and the destination it ends with, see endpoint,
+// and the highest altitude of them, 0 for none: of at most maxFixes
+// fixes. The origin or the destination passed over in between stays.
 func fixesOf(navlog []apiFix, origin, destination string) ([]navFix, int, error) {
 	if len(navlog) > maxFixes {
 		return nil, 0, fmt.Errorf("%w: %w", errAnswer, errTooLong)
@@ -831,11 +848,11 @@ func fixesOf(navlog []apiFix, origin, destination string) ([]navFix, int, error)
 		highest int
 	)
 
-	for i := range navlog {
+	for i := range beforeEnd(navlog, destination) {
 		f := &navlog[i]
 		id := ident.Code(string(f.Ident), maxCode)
 
-		if pseudo(f, id) || endpoint(f, id, origin, destination) {
+		if pseudo(f, id) || len(out) == 0 && endpoint(f, id, origin) {
 			continue
 		}
 
@@ -855,6 +872,21 @@ func fixesOf(navlog []apiFix, origin, destination string) ([]navFix, int, error)
 	}
 
 	return out, highest, nil
+}
+
+// beforeEnd are the fixes of navlog before the destination it ends with,
+// see endpoint, and the pseudo ones there.
+func beforeEnd(navlog []apiFix, destination string) []apiFix {
+	end := len(navlog)
+	for ; end > 0; end-- {
+		f := &navlog[end-1]
+		if id := ident.Code(string(f.Ident), maxCode); !pseudo(f, id) &&
+			!endpoint(f, id, destination) {
+			break
+		}
+	}
+
+	return navlog[:end]
 }
 
 // procedures are fixes without those of the SID and the STAR, with
@@ -1002,14 +1034,14 @@ func pseudo(f *apiFix, id string) bool {
 	return false
 }
 
-// endpoint reports whether f, of the ident id, is the origin or the
-// destination, an airport the route starts or ends at: its position
-// comes from origin and destination, which may differ a little from the
-// navlog's. CONFIRMED: the navlog ends with the destination, type apt,
-// without the origin, which is left out too should it come.
-func endpoint(f *apiFix, id, origin, destination string) bool {
-	return id != "" && strings.EqualFold(strings.TrimSpace(string(f.Type)), "apt") &&
-		(id == origin || id == destination)
+// endpoint reports whether f, of the ident id, is end, the origin's or
+// the destination's code, an airport the route starts or ends at: its
+// position comes from origin and destination, which may differ a little
+// from the navlog's. CONFIRMED: the navlog ends with the destination,
+// type apt, without the origin, which is left out too should it come
+// first.
+func endpoint(f *apiFix, id, end string) bool {
+	return id != "" && strings.EqualFold(strings.TrimSpace(string(f.Type)), "apt") && id == end
 }
 
 // toType is SkyDemon's type of a fix of SimBrief's type: apt an

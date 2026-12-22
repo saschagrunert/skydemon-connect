@@ -333,17 +333,17 @@ func onGround(f position.Flight, ok bool) bool { return ok && f.Live && f.Sample
 
 // first sets the route to serve first of those just read, and since
 // when, the aircraft where flight, nil for none, says it is. The file
-// read again unchanged, as its aircraft or what the local namers name by
-// changed, keeps the route served; so does one read again after a failed
-// load or folder. Saved anew, the first route is served, as for a new
-// file, choose then telling another by the aircraft's position; but see
+// read again unchanged, as its aircraft or what the local namers name
+// by changed, keeps the route served; so does one read again after a
+// failed load or folder, and one renamed, moved or copied unchanged,
+// see sameFile. Saved anew, the first route is served, as for a new file,
+// choose then telling another by the aircraft's position; but see
 // savedAgain. It follows none: the route served follows the one before
-// only as choose chose it, and as savedAgain does at the end of the route
-// flown, or at the start of the route served. A route the pilot picked is
-// no longer: see pick.
+// only as choose chose it, and as savedAgain does at the end of the
+// route flown, or at the start of the route served. A route the pilot
+// picked is no longer: see pick.
 func (src *source) first(flight func() (position.Flight, bool)) {
-	if src.good.same(src.read) && len(src.goodRoutes) == len(src.routes) &&
-		!src.routes[src.chosen].withheld {
+	if src.sameFile() && !src.routes[src.chosen].withheld {
 		return
 	}
 
@@ -361,6 +361,21 @@ func (src *source) first(flight func() (position.Flight, bool)) {
 			src.savedAgain(f, src.goodRoutes[was], was, since, followed)
 		}
 	}
+}
+
+// sameFile reports whether the file read is the one of goodRoutes,
+// unchanged, of as many routes; or that under another path, e.g. renamed,
+// moved into another folder or its copy, which Windows gives the same
+// time: of the same size, time and routes.
+func (src *source) sameFile() bool {
+	if src.good.same(src.read) {
+		return len(src.goodRoutes) == len(src.routes)
+	}
+
+	sameID := func(a, b *loaded) bool { return a.ID == b.ID }
+
+	return src.good.size == src.read.size && src.good.mod.Equal(src.read.mod) &&
+		slices.EqualFunc(src.goodRoutes, src.routes, sameID)
 }
 
 // savedAgain serves the route of the file saved anew like flown, the one

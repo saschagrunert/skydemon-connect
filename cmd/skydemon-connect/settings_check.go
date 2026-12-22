@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -76,6 +77,24 @@ func tabletOf(value string) string {
 	}
 
 	return value
+}
+
+// tabletAlone reports whether a -udp value sends to one target that isn't
+// this PC: the tablet's field looks the same with this PC, see tabletOf.
+func tabletAlone(value string) bool {
+	value = strings.TrimSpace(value)
+
+	return value != "" && !strings.Contains(value, ",") && !isAuto(value) &&
+		!isLoopback(value)
+}
+
+// isLoopback reports whether a -udp target is this PC, by its name or an
+// address of its own alone, with any port or without: also another
+// program's here.
+func isLoopback(target string) bool {
+	host, _, _ := strings.Cut(target, ":")
+
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
 // isThisPC reports whether a -udp target is this PC's address, with the

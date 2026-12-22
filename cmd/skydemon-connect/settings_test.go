@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -112,21 +113,23 @@ func TestWithSettings(t *testing.T) {
 		},
 		{
 			"wrong values are left out", nil,
-			map[string]string{"udp": "", "name": "a,b", "routes": "Routes"},
+			map[string]string{"udp": ",", "name": "a,b", "routes": "Routes"},
 			func(c *config) bool {
-				return c.udp == targets.Auto && c.name == "MSFS" && c.routes == ""
+				return c.udp == targets.Auto && c.name == "MSFS" && c.routes == "" &&
+					slices.Equal(c.unused, []string{"name", "routes", "udp"})
 			},
 			[]string{
 				"name=a,b left out: " + errName.Error(),
 				"routes=Routes left out: " + errRoutesPath.Error(),
-				"udp= left out: " + errEmptyUDP.Error(),
+				"udp=, left out: " + errEmptyUDP.Error(),
 			},
 		},
 		{
 			"with -test-traffic",
 			[]string{"-test-traffic"},
 			map[string]string{"no-traffic": "true"},
-			func(c *config) bool { return !c.noTraffic && c.testTraffic },
+			// Right by itself: nothing to correct.
+			func(c *config) bool { return !c.noTraffic && c.testTraffic && c.unused == nil },
 			[]string{"no-traffic=true left out: " + errTestTraffic.Error()},
 		},
 	} {
@@ -233,8 +236,7 @@ func TestEntryOptions(t *testing.T) {
 		{
 			"-auto -udp= -com COM11 -baud=9600 -name X-Plane",
 			[]settingsfile.Setting{{Name: "name", Value: "X-Plane"}},
-			[]string{"-udp=", "-com", "COM11", "-baud=9600"},
-			errEmptyUDP,
+			nil, nil,
 		},
 		// A local option isn't saved anyway, read or not.
 		{"-auto -demo-lat north", nil, nil, nil},
@@ -508,7 +510,9 @@ func (ts *testSettings) ok(t *testing.T, edit func(f *win.Form)) (tray.Told, err
 	edit(w.Form)
 
 	for g := range w.Form.Groups {
-		for i, field := range w.Form.Groups[g].Fields {
+		for i := range w.Form.Groups[g].Fields {
+			field := &w.Form.Groups[g].Fields[i]
+
 			was := before.Groups[g].Fields[i]
 			if field.Off != "" && (field.Text != was.Text || field.Checked != was.Checked ||
 				field.Chosen != was.Chosen) {
@@ -798,14 +802,15 @@ func TestSettingsAccountFileUnreadable(t *testing.T) {
 }
 
 // A settings file from when NMEA went to a COM port, with UDP off: its
-// lines are left out, noted, so UDP runs on auto, as the window says.
+// lines are left out, which only the log tells, and UDP runs on auto, as
+// the window says.
 func TestSettingsOfCOMPort(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
 
 	err := userfolders.WriteAppFile(s.dir, settingsfile.Name,
-		"com=COM11\nbaud=9600\nudp=\nname=My Sim\n")
+		"com=COM11\nbaud=9600\nudp=\nname=My Sim\nno-simbrief-auto\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -815,18 +820,121 @@ func TestSettingsOfCOMPort(t *testing.T) {
 		t.Errorf("udp %q, name %q", c.udp, c.name)
 	}
 
-	const left = "not one of the settings, left out: delete it, or correct it"
-
 	if want := []string{
-		"settings.txt line 1: " + left, "settings.txt line 2: " + left, "using name=My Sim",
-		"udp= left out: " + errEmptyUDP.Error(),
-	}; !slices.Equal(c.notes, want) {
-		t.Errorf("notes %q, want %q", c.notes, want)
+		"using name=My Sim udp=", "baud" + leftOutText, "com" + leftOutText,
+		"no-simbrief-auto" + leftOutText,
+	}; !slices.Equal(c.notes, want) || settingsWarning(&c) != nil {
+		t.Errorf("notes %q, want %q, unused %q", c.notes, want, c.unused)
+	}
+
+	if note := s.window.window().Form.Note; note != "" {
+		t.Errorf("the window notes %q", note)
 	}
 
 	if f := s.field(t, labelTablet); f.Text != "" || f.Off != "" ||
 		f.Cue != "empty: this PC and every local network" {
 		t.Errorf("tablet %+v", f)
+	}
+}
+
+// What of the settings file isn't used is told at the start and in the
+// window, by the option's name or the line's number, but not where the
+// option given at the start goes first; and so is a file that can't be
+// read.
+func TestSettingsUnused(t *testing.T) {
+	t.Parallel()
+
+	const none = "Not used in settings.txt: "
+
+	for _, tc := range []struct {
+		text, want string
+		args       []string
+	}{
+		{"udp=192.168.1,23\n", none + "udp.", nil},
+		{"udp=192.168.1\n", none + "udp.", nil},
+		{"udp 192.168.1.23\nroutes D:\\Flying\n", none + "line 1, line 2.", nil},
+		{"no-route=yes\nno-traffic=on\nno-gdl90=true\n", none + "no-route, no-traffic.", nil},
+		{
+			"foo\n\nname\nudp=,\nupdates=x\nroutes=x\n",
+			none + "line 1, line 3, routes and 2 more.", nil,
+		},
+		{"udp=192.168.1,23\n", "", []string{"-udp=192.168.1.9"}},
+		{"no-traffic\nudp=127.0.0.1,192.168.1.9\n# a note\n", "", nil},
+	} {
+		s := newTestSettings(t)
+
+		err := userfolders.WriteAppFile(s.dir, settingsfile.Name, tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		c := configure(flags(t, tc.args...), s.dir)
+		s.started = &c
+
+		told := ""
+		if n := settingsWarning(&c); n != nil {
+			told = n.Text
+
+			if !n.Greets || !n.Warning || n.Stale == nil || len(told) >= balloon.MaxText {
+				t.Errorf("%q: warning %+v", tc.text, n)
+			}
+		}
+
+		want := ""
+		if tc.want != "" {
+			want = tc.want + " " + correctSettingsText
+		}
+
+		if note := s.window.window().Form.Note; told != want || note != tc.want {
+			t.Errorf("%q: told %q, note %q, want %q", tc.text, told, note, tc.want)
+		}
+	}
+
+	s := newTestSettings(t)
+
+	err := os.Mkdir(filepath.Join(s.dir, settingsfile.Name), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := configure(flags(t), s.dir)
+	if n := settingsWarning(&c); n == nil || n.Text != settingsUnreadText {
+		t.Errorf("unreadable: %+v", n)
+	}
+}
+
+// A tablet that gets the position alone looks like one with this PC in
+// its field: the window's note tells them apart, of the tablet only.
+func TestSettingsTabletAlone(t *testing.T) {
+	t.Parallel()
+
+	for udp, want := range map[string]bool{
+		"192.168.1.23": true, "ipad.local:4000": true,
+		"127.0.0.1,192.168.1.23": false, "192.168.1.23,192.168.1.24": false,
+		"auto": false, "": false, "127.0.0.1": false, "127.0.0.1:49002": false,
+		"localhost": false, "Localhost:49002": false,
+		"127.0.0.1:50000": false, "127.0.0.2": false,
+	} {
+		s := newTestSettings(t)
+
+		err := userfolders.WriteAppFile(s.dir, settingsfile.Name, "udp="+udp+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if note := s.window.window().Form.Note; (note == tabletAloneNote) != want ||
+			!want && note != "" {
+			t.Errorf("%q: note %q", udp, note)
+		}
+	}
+
+	// Followed, the note goes.
+	s := newTestSettings(t)
+	s.set(t, map[string]string{labelTablet: "192.168.1.23"})
+	s.set(t, map[string]string{labelTablet: thisPC + ",192.168.1.23"})
+
+	if note := s.window.window().Form.Note; note != "" {
+		t.Errorf("both: note %q", note)
 	}
 }
 
@@ -861,6 +969,26 @@ func TestSettingsNoteRoom(t *testing.T) {
 		t.Errorf("%d characters, room for %d: %q", utf8.RuneCountInString(most), win.NoteRoom,
 			most)
 	}
+
+	// Of a file that is read, with the longest text of Start with Windows,
+	// a tablet alone and settings that aren't used.
+	key := &fakeLogon{command: `"D:\SkyDemonConnect.exe" -logon`}
+	s.window.logon = key.start(t, `D:\SkyDemonConnect.exe`)
+	s.window.logon.saved = func() bool { return false }
+
+	testutil.WriteFile(t, filepath.Join(s.dir, settingsfile.Name), "udp=192.168.1.23\n"+
+		"efb-window=x\nno-traffic=x\nno-gdl90=x\n"+strings.Repeat("x\n", 20))
+
+	most := s.window.window().Form.Note + " " + msfsOtherNote
+	for _, want := range []string{logonDiffersNote, openAIPEnvNote, tabletAloneNote, " and 20 more."} {
+		if !strings.Contains(most, want) {
+			t.Errorf("note %q without %q", most, want)
+		}
+	}
+
+	if n := utf8.RuneCountInString(most); n > win.NoteRoom {
+		t.Errorf("%d characters, room for %d: %q", n, win.NoteRoom, most)
+	}
 }
 
 // What changed goes in a balloon, or whole in a box of information when
@@ -884,6 +1012,18 @@ func TestSettingsToldFits(t *testing.T) {
 	if got.Title != "" || !got.Info || !strings.Contains(got.Text, long) ||
 		!strings.HasSuffix(got.Text, laterStart+"SkyDemon routes off.") {
 		t.Errorf("long: %+v", got)
+	}
+
+	done.boxes = []string{"It starts from Downloads."}
+	if got := done.told(); got.Title != "" || got.Info || !got.Warns {
+		t.Errorf("warning %+v", got)
+	}
+
+	done.boxes = nil
+	done.fail(errTestLogon)
+
+	if got := done.told(); got.Title != "" || got.Info || got.Warns {
+		t.Errorf("error %+v", got)
 	}
 
 	done.boxes = []string{"Couldn't save openaip-key.txt."}
@@ -1227,7 +1367,7 @@ func TestSettingsFileTooLarge(t *testing.T) {
 		t.Errorf("opened %q, %v", s.opened, err)
 	}
 
-	err = os.WriteFile(path, []byte("udp=192.168.1.23\r\n"), 0o600)
+	err = os.WriteFile(path, []byte("udp=127.0.0.1,192.168.1.23\r\n"), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1511,7 +1651,7 @@ func TestSettingsStartWithWindows(t *testing.T) {
 
 	told, err := s.ok(t, func(f *win.Form) { f.Field(labelWindows).Checked = true })
 	if err != nil || told.Title != "" || !strings.HasSuffix(told.Text,
-		logonExposedText+`BUILTIN\Users`) {
+		logonExposedText+`BUILTIN\Users`) || !told.Warns {
 		t.Errorf("exposed: %+v, %v", told, err)
 	}
 
@@ -1679,6 +1819,46 @@ func TestSettingsStartWithMSFS(t *testing.T) {
 
 	if told := w.Apply(w.Form); told.Text != "" || installs.State(exe, nil) != exexml.Absent {
 		t.Errorf("unticked, already so: %+v, %v", told, installs.State(exe, nil))
+	}
+
+	// One that isn't changed is an error's box.
+	s.window.msfs.save = func([]string) (savedOptions, error) {
+		return savedOptions{}, errTestLogon
+	}
+
+	told, err = s.ok(t, func(f *win.Form) { f.Field(labelMSFS).Checked = true })
+	if err != nil || told.Info || told.Warns || !strings.Contains(told.Text, "Couldn't save") {
+		t.Errorf("not ticked: %+v, %v", told, err)
+	}
+
+	s.window.msfs.save = nil
+
+	// Ticked from Downloads, it works, and warns; an error besides, e.g.
+	// of the key's file, makes it an error's box.
+	s.window.msfs.tidied = func() string { return "Downloads" }
+
+	told, err = s.ok(t, func(f *win.Form) { f.Field(labelMSFS).Checked = true })
+	if err != nil || !told.Warns || !strings.Contains(told.Text, "from Downloads") {
+		t.Errorf("tidied: %+v, %v", told, err)
+	}
+
+	_, err = installs.Set(false, exe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.MkdirAll(filepath.Join(s.dir, openAIPKeyFile, "x"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	told, err = s.ok(t, func(f *win.Form) {
+		f.Field(labelMSFS).Checked = true
+		f.Field(labelOpenAIP).Text = strings.Repeat("0123456789abcdef", 2)
+	})
+	if err != nil || told.Warns || !strings.Contains(told.Text, "from Downloads") ||
+		!strings.Contains(told.Text, "Couldn't save") {
+		t.Errorf("tidied, with an error: %+v, %v", told, err)
 	}
 
 	_, err = installs.Set(true, `D:\Old\SkyDemonConnect.exe`, nil)

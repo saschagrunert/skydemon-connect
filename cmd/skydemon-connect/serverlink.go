@@ -137,23 +137,16 @@ func newServerLink(airports *airportStore, dir string, l *log.Logger) *serverLin
 	}
 }
 
-// configure has the route server of cfg open the forms through f, see
+// configure has the route server of cfg open the forms through link, see
 // setServer, import through its importer and answer, give SimBrief's
 // weights in the units of the plan fetched last, and name the pilot's
-// SimBrief airframe of the plans fetched, see fetched, keep the cockpit
-// set-up's switches in its setup and setupLoads, tell the sim's flight by
-// its simFlight, hand its weather the sim's METARs, and its window the EFB
-// app's page.
+// SimBrief airframe of the plans fetched, see fetched: what only the
+// routes have, see commonConfig for the rest.
 func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 	cfg.Importer, cfg.Answer = link.importer, link.answer
 	cfg.SimBriefPounds = link.simbriefPounds
 	cfg.SimBriefAirframes = link.simbriefAirframes
-	cfg.Setup = cockpitSetupOf(link.setup, link.log)
-	cfg.SetupLoads = cockpitLoadsOf(link.setupLoads, link.log)
-	cfg.SimFlight = link.simFlight
-	cfg.Weather = link.weather
-	cfg.Window = link.pageWindow()
 }
 
 // pageWindow is the link's window for the route server, nil for none: a
@@ -167,13 +160,16 @@ func (link *serverLink) pageWindow() routeserver.Window {
 }
 
 // fetched notes the units of plan, the pilot's latest SimBrief plan as
-// the import fetched it for u, for Plan in SimBrief: pounds, or kg, also
-// of a plan whose units can't be read; and its airframe, see
+// the import fetched it for u, for Plan in SimBrief: pounds, or kg, those
+// before of a plan whose units can't be read; and its airframe, see
 // simbriefimport.Airframes.Note, first, so that it is kept once the
 // units tell of the plan.
 func (link *serverLink) fetched(plan *simbrief.Plan, u simbrief.User) {
 	link.airframes.Note(plan, u)
-	link.simbriefUnits.Store(&planUnits{user: u, pounds: plan.Pounds})
+
+	if !plan.UnitsUnread {
+		link.simbriefUnits.Store(&planUnits{user: u, pounds: plan.Pounds})
+	}
 }
 
 // planUnits are whether a SimBrief plan gives its weights in pounds, and
@@ -185,22 +181,23 @@ type planUnits struct {
 
 // simbriefPounds is whether the SimBrief plan fetched last gives its
 // weights in pounds, as the airframes, see simbriefAirframes, only that
-// of the SimBrief user set up now: before a plan was fetched since the
-// start, as the airframes kept it, see simbriefimport.Airframes.Pounds,
-// so that a pilot who plans in pounds stays with them; kg without a
-// user, after the user changed, or without a plan known.
-func (link *serverLink) simbriefPounds() bool {
+// of the SimBrief user set up now: before one of theirs was fetched since
+// the start, as the airframes kept it, see
+// simbriefimport.Airframes.Pounds, so that a pilot who plans in pounds
+// stays with them; and whether that is known: not without a user, or a
+// plan of theirs whose units could be read.
+func (link *serverLink) simbriefPounds() (bool, bool) {
 	u, _, err := simbriefimport.User(link.appDir)
 	if err != nil {
-		return false
+		return false, false
 	}
 
 	units := link.simbriefUnits.Load()
-	if units == nil {
+	if units == nil || u != units.user {
 		return link.airframes.Pounds(u)
 	}
 
-	return units.pounds && u == units.user
+	return units.pounds, true
 }
 
 // simbriefAirframes are the pilot's SimBrief airframes kept for

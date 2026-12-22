@@ -294,7 +294,7 @@ test("Sender: after a landing in a turnaround, moved or flown off elsewhere, the
   await poll(t.s);
   second(t);
   assert.equal(t.s.setupOf(), "airport");
-  assert.match(statusLine(t.s), /^\|No route for this flight: /);
+  assert.match(statusLine(t.s), /^\|EDAA-EDBB flown\. /);
 
   // Moved on the ground to where none of it starts.
   const m = cockpitSender({ route: NAV_ROUTE });
@@ -479,6 +479,7 @@ test("Sender: another route a route plugin's set-up wasn't of isn't told set up,
   ]);
   // Set up again: told of it with that very answer.
   const again = Object.assign({}, waits, {
+    cockpitSetupRun: 1766400000000,
     cockpitSetupDone:
       "Cockpit set again: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg, changed with the route",
   });

@@ -3,7 +3,8 @@
 // fragments, in order, a blank line apart. MSFS loads each as one plain
 // script, in an engine without modules, and the two run in instruments
 // that share no code: the fragments of src/shared, e.g. the requests and
-// the facilities, are in both. go generate runs it in internal/plugin,
+// the facilities, are in both. The style of the EFB app's page is a style
+// sheet of its own, see styleScript. go generate runs it in internal/plugin,
 // which it writes the scripts to, below package:
 //
 //	go generate ./internal/plugin
@@ -18,6 +19,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 )
 
 // script is a script of the package, by its path in internal/plugin, and
@@ -123,12 +126,73 @@ func efbParts() []string {
 		"efb/sender-sends.js",
 		"efb/window.js",
 		"efb/html.js",
+		styleFragment,
 		"efb/pages.js",
 		"efb/view.js",
 	}
 }
 
-var errFragment = errors.New("must end in one line break, without a blank line at its start or end")
+// styleFragment is the style of the EFB app's page.
+const styleFragment = "efb/style.css"
+
+var (
+	errFragment = errors.New("must end in one line break, without a blank line at its start or end")
+	errColours  = errors.New("must start with its colours, in a :root")
+	errNoColour = errors.New("is no colour of its :root")
+	errText     = errors.New("holds a character that a text of the script can't")
+)
+
+var (
+	cssComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	cssRoot    = regexp.MustCompile(`^\s*:root \{([^}]*)\}\s*`)
+	cssColour  = regexp.MustCompile(`(--[\w-]+):\s*([^;]+);`)
+	cssVar     = regexp.MustCompile(`var\((--[\w-]+)\)`)
+	cssSpace   = regexp.MustCompile(`\s+`)
+)
+
+// styleScript is css, the style of the EFB app's page, as the fragment that
+// has it as the constant STYLE: a rule a line, without the comments, and
+// with the colours its :root names in the place of their names, as
+// nobody has tried CSS's variables in the EFB's engine, Coherent GT.
+func styleScript(css []byte) ([]byte, error) {
+	text := cssComment.ReplaceAllString(string(css), "")
+
+	root := cssRoot.FindStringSubmatch(text)
+	if root == nil {
+		return nil, errColours
+	}
+
+	colours := map[string]string{}
+	for _, m := range cssColour.FindAllStringSubmatch(root[1], -1) {
+		colours[m[1]] = m[2]
+	}
+
+	var missing error
+
+	text = cssVar.ReplaceAllStringFunc(text[len(root[0]):], func(name string) string {
+		name = cssVar.FindStringSubmatch(name)[1]
+
+		colour, ok := colours[name]
+		if !ok {
+			missing = fmt.Errorf("%s %w", name, errNoColour)
+		}
+
+		return colour
+	})
+
+	if missing != nil {
+		return nil, missing
+	}
+
+	if strings.ContainsAny(text, "`\\$") {
+		return nil, errText
+	}
+
+	text = strings.TrimSpace(cssSpace.ReplaceAllString(text, " "))
+
+	return []byte("  // The page's style, made of src/" + styleFragment + ".\n" +
+		"  const STYLE = `" + strings.ReplaceAll(text, "} ", "}\n") + "`;\n"), nil
+}
 
 // generate makes the scripts of the fragments in src, by their path in
 // internal/plugin.
@@ -149,6 +213,13 @@ func generate(src fs.FS) (map[string][]byte, error) {
 			if !bytes.HasSuffix(text, []byte("\n")) || bytes.HasSuffix(text, []byte("\n\n")) ||
 				bytes.HasPrefix(text, []byte("\n")) {
 				return nil, fmt.Errorf("%s: %s %w", s.path, part, errFragment)
+			}
+
+			if part == styleFragment {
+				text, err = styleScript(text)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %s: %w", s.path, part, err)
+				}
 			}
 
 			if i > 0 {

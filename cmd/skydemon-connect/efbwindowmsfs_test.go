@@ -62,6 +62,11 @@ func (m *msfsRun) opens() []string {
 // asked is what p answers the page at page as it asks: whether its window
 // is to close.
 func asked(ctx context.Context, p *pageWindow, page string) bool {
+	return askedState(ctx, p, page).Get("Skydemonconnect-Close") != ""
+}
+
+// askedState is the header of what p answers the page at page as it asks.
+func askedState(ctx context.Context, p *pageWindow, page string) http.Header {
 	_, with, _ := strings.Cut(page, "?")
 	r := httptest.NewRequestWithContext(ctx, http.MethodGet,
 		efbwindow.URL+"state?after=&"+with, nil)
@@ -70,7 +75,7 @@ func asked(ctx context.Context, p *pageWindow, page string) bool {
 	rec := httptest.NewRecorder()
 	p.ServeHTTP(rec, r)
 
-	return rec.Header().Get("Skydemonconnect-Close") != ""
+	return rec.Header()
 }
 
 // runMSFSWindow runs a SkyDemonConnect with the setting on, whose folder is
@@ -78,7 +83,7 @@ func asked(ctx context.Context, p *pageWindow, page string) bool {
 func runMSFSWindow(t *testing.T, sim *msfsRun, dir string) (*pageWindow, func()) {
 	t.Helper()
 
-	p := newPageWindow(testutil.Log(t))
+	p := newPageWindow(testutil.Log(t), nil)
 	p.withMSFS.Store(true)
 
 	p.listen = testPageWindow(t, nil, nil, func(int) error { return nil }).listen
@@ -209,8 +214,8 @@ func TestWindowOpensWithMSFS(t *testing.T) {
 }
 
 // It doesn't open with the setting off, into a flight that may be on, as
-// MSFS started a while ago, where a window is open already, also one the
-// browser hides, nor where MSFS's start can't be told.
+// MSFS started a while ago, where a window is open already, nor where
+// MSFS's start can't be told.
 func TestWindowStaysClosed(t *testing.T) {
 	t.Parallel()
 
@@ -226,10 +231,6 @@ func TestWindowStaysClosed(t *testing.T) {
 		}, 0},
 		{"open", func(sim *msfsRun, _ *pageWindow) {
 			sim.set(func() { sim.asks = efbwindow.URL })
-		}, 0},
-		{"hidden", func(_ *msfsRun, p *pageWindow) {
-			asked(context.Background(), p, efbwindow.URL)
-			time.Sleep(time.Minute)
 		}, 0},
 		{"closed just before", func(sim *msfsRun, _ *pageWindow) {
 			sim.set(func() { sim.asks = efbwindow.URL })
@@ -329,7 +330,7 @@ func TestWindowNoStartLogged(t *testing.T) {
 		{"off", false, nil, ""},
 	} {
 		logger, out := testutil.Logger()
-		p := newPageWindow(logger)
+		p := newPageWindow(logger, nil)
 		p.withMSFS.Store(tc.on)
 
 		p.msfs = func() (int64, error) { return 0, tc.err }
@@ -369,7 +370,7 @@ func TestWindowConfigure(t *testing.T) {
 
 	for _, args := range [][]string{nil, {"-efb-window"}} {
 		c := flags(t, args...)
-		p := newPageWindow(testutil.Log(t))
+		p := newPageWindow(testutil.Log(t), nil)
 		settings := newLiveSettings(c, "", testutil.Log(t))
 		notices := newNoticeHub(notRunning, testutil.Log(t))
 

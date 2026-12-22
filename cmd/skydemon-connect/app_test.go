@@ -1560,14 +1560,15 @@ func TestSimBriefUnitsWired(t *testing.T) {
 
 	links.server.configure(&cfg)
 
-	if cfg.SimBriefPounds == nil || cfg.SimBriefPounds() {
-		t.Fatal("not kg before a plan")
+	if got := pounds(&cfg); got != "not known" {
+		t.Fatalf("before a plan: %s", got)
 	}
 
 	imports.ForTray(func(string, bool) {}, func(string) {}, func(string, func(bool, bool)) {})
 
-	if !testutil.WaitFor(10*time.Second, cfg.SimBriefPounds) || fetches.Load() != 1 {
-		t.Errorf("%d fetches, pounds %v", fetches.Load(), cfg.SimBriefPounds())
+	if !testutil.WaitFor(10*time.Second, func() bool { return pounds(&cfg) == "lb" }) ||
+		fetches.Load() != 1 {
+		t.Errorf("%d fetches, %s", fetches.Load(), pounds(&cfg))
 	}
 
 	// The tray's import replies in a balloon, through the notices.

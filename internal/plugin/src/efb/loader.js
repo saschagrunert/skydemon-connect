@@ -35,7 +35,9 @@
       this.flight = flight;
       /** @type {() => void} */
       this.took = took || (() => {});
+      // mark: the dot of what status says, see markedHtml and say.
       this.status = sdk.Subject.create("");
+      this.mark = sdk.Subject.create("");
       // mass: what the aircraft weighs now, see totalMass, read each
       // second while weighing: from a load read back until what loading
       // said goes, or the flight; null else.
@@ -54,11 +56,20 @@
       this.loading = null;
       /** @type {{ key: string, leg: number } | null} */
       this.putIn = null;
+      // tried is the load of Load, or the load again, last read back, null
+      // without one, or once a set-up loaded since: key, as putIn's,
+      // landing, see below, and not, what the aircraft didn't take, as the
+      // set-up says it, "" for nothing: see Sender.loadsSince.
+      /** @type {{ key: string, landing: number, not: string } | null} */
+      this.tried = null;
       /** @type {number} */
       this.runs = 0;
       // legs is how many legs the aircraft has flown in this flight.
       /** @type {() => number} */
       this.legs = () => 0;
+      // landing is the landing as of the set-up, see CockpitSetup.landing.
+      /** @type {() => number} */
+      this.landing = () => 0;
       // saidLeg is legs as it last said something, see say.
       this.saidLeg = 0;
       // again: the load running is a load again, see loadAgain.
@@ -72,6 +83,26 @@
      */
     tookAll(route) {
       this.putIn = { key: loadsKey(route), leg: this.legs() };
+    }
+
+    /** Forgets what the app put in, as another load takes its place. */
+    forget() {
+      this.putIn = null;
+      this.tried = null;
+    }
+
+    /**
+     * Notes that plan, route's, was put in and read back, see tried.
+     * @param {ServerRoute} route
+     * @param {ReturnType<typeof loadPlan>} plan
+     */
+    readBack(route, plan) {
+      const { line, ok } = reading(() => loadedLine(plan));
+      this.tried = {
+        key: loadsKey(route),
+        landing: this.landing(),
+        not: ok ? "" : line,
+      };
     }
 
     /**
@@ -101,12 +132,12 @@
      */
     loadNewest(route, flight) {
       if (route && this.loading && this.again) {
-        this.say(LOADING_AGAIN_TEXT);
+        this.say(LOADING_AGAIN_TEXT, "busy");
       }
       if (!route || this.loading) {
         return this.loading || Promise.resolve();
       }
-      this.say("Loading…");
+      this.say("Loading…", "busy");
       const done = () => {
         this.loading = null;
       };
@@ -121,7 +152,7 @@
      */
     async loadNow(route, flight) {
       if (!onGround()) {
-        this.say("Fuel and payload can only be loaded on the ground");
+        this.say("Fuel and payload can only be loaded on the ground", "warn");
         return;
       }
 
@@ -133,6 +164,7 @@
         if (!plan.fuel && plan.stations.length === 0) {
           this.say(
             "This aircraft has no tanks or seats to load SkyDemon's into",
+            "warn",
           );
           return;
         }
@@ -141,17 +173,18 @@
         // back all the same: see putLoads.
         sent = true;
         // A partial write also changes what the aircraft holds.
-        this.putIn = null;
+        this.forget();
         await putLoads(plan);
 
         await sleep(VERIFY_MS);
         if (this.flight() !== flight) {
-          this.say("");
+          this.say("", "");
           return;
         }
         const loaded = reading(() => loadedText(plan));
+        this.readBack(route, plan);
         const name = this.nameOf(route);
-        this.say(loaded.text, true);
+        this.say(loaded.text, loaded.ok ? "ok" : "warn", true);
         if (loaded.ok) {
           this.tookAll(route);
         }
@@ -170,7 +203,7 @@
           e && e.reading ? READ_ERROR_TEXT : OWN_ERROR_TEXT,
           "MSFS didn't answer",
         );
-        this.say("Not loaded (" + why + ")");
+        this.say("Not loaded (" + why + ")", "warn");
         this.notify("Fuel and payload not loaded (" + why + ")", "error");
       } finally {
         if (sent && this.flight() === flight) {
@@ -198,13 +231,14 @@
       // record, see took, in its flight.
       const run = (async () => {
         // A partial write also changes what the aircraft holds.
-        this.putIn = null;
+        this.forget();
         await putLoads(plan);
         await sleep(VERIFY_MS);
         if (this.flight() !== flight) {
           return "";
         }
         const loaded = reading(() => loadedParts(plan));
+        this.readBack(route, plan);
         const all = loaded.ok && !skipsFuel(route);
         const text =
           (all
@@ -213,7 +247,7 @@
           zuluNow() +
           ", changed in SkyDemon: " +
           loaded.parts.join("; ");
-        this.say(text, true);
+        this.say(text, all ? "ok" : "warn", true);
         if (all) {
           this.tookAll(route);
         }
@@ -239,7 +273,7 @@
         console.error("[SkyDemonConnect] " + text);
         // A tap on Load meanwhile was told it loads again: it didn't.
         if (this.status.get() === LOADING_AGAIN_TEXT) {
-          this.say(text);
+          this.say(text, "warn");
         }
         return "";
       });
@@ -252,7 +286,7 @@
         this.again = false;
         // Nor stays it told once the flight was left meanwhile.
         if (this.status.get() === LOADING_AGAIN_TEXT) {
-          this.say("");
+          this.say("", "");
         }
       };
       this.again = true;
@@ -261,11 +295,16 @@
     }
 
     /**
-     * Says what loading did, and, if weigh, below it what the aircraft
+     * Says what loading did, with mark, its dot's, set before it, as the
+     * page shows both on status, and, if weigh, below it what the aircraft
      * weighs now, as long as it says so.
+     * @param {string} text
+     * @param {string} mark
+     * @param {boolean} [weigh]
      */
-    say(text, weigh) {
+    say(text, mark, weigh) {
       this.saidLeg = this.legs();
+      this.mark.set(mark);
       this.status.set(text);
       this.weighing = !!weigh;
       this.weighFailed = false;

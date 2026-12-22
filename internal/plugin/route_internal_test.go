@@ -89,6 +89,7 @@ func fullRoute() route.Route {
 		CockpitSetup:      true,
 		CockpitLoads:      true,
 		CockpitSetupDone:  "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
+		CockpitSetupRun:   1766400000000,
 		CockpitSetupState: "Cockpit set-up waits for the avionics' power",
 		RouteState:        "loaded",
 		RouteText:         "EDDK-EDLN loaded without 1 altitude",

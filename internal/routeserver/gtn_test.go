@@ -136,3 +136,47 @@ func TestGTNSimFixesUnderOpenAIPNames(t *testing.T) {
 		}
 	})
 }
+
+// The routes of the file not served yet are handed on with the names the
+// namers have kept for them, as the GTN reads the user waypoints only as
+// it starts; without what Kept does for a route about to be served.
+func TestWatchFileNames(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, _, namer := formsOfSeveral(t, func(text string) string { return text }, &opener{})
+		startNamer(t, s)
+
+		var last []*route.Route
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			s.Watch(ctx, time.Second, func() bool { return true },
+				func(_ *route.Route, _ bool, file []*route.Route) { last = file })
+			close(done)
+		}()
+
+		_ = get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		cancel()
+		<-done
+
+		if len(last) != 3 {
+			t.Fatalf("%d routes", len(last))
+		}
+
+		if data := gtn.FileWaypoints(last, nil); !strings.Contains(data, "XYZ,SDC XYZ,") {
+			t.Errorf("user waypoints %q", data)
+		}
+
+		for _, p := range namer.keptStarts() {
+			if p.Lat != last[0].Points[0].Lat {
+				t.Errorf("kept for the route from %v", p)
+			}
+		}
+	})
+}

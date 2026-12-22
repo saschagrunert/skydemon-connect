@@ -130,11 +130,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await coldAndDark(pilot, page);
           waitsForPower(page, "Will be set for " + to.code);
           if (to === EDBB) {
-            assert.match(
+            assert.equal(
               page.said("routeLine"),
-              avionics
-                ? /^No route for this flight: .* tap Load in the G1000$/
-                : /^No route for this flight: .* NM away$/,
+              "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
             );
           }
           // The airport's own set-up then.

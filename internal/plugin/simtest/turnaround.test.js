@@ -89,7 +89,7 @@ test("without a route plugin, the route saved in flight is offered, then sent by
     // In the air the EFB app offers it. Nothing is sent without a tap,
     // also not after the landing, while the engine runs.
     efb.status.told(
-      "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
+      "Next route ready: it is sent once you shut down at its start. To fly it now, tap Send to avionics",
     );
     efb.notifications.told(OFFER);
     await pilot.arrive(EDBB);
@@ -146,3 +146,71 @@ test("without a route plugin, the airport's set-up keeps its reason though a rou
       "For EDAA, without a route: after the landing, parked with the engine stopped",
     );
   }));
+
+test("a route answered with KEEP, or closed, at its start is asked about again as the aircraft is back there in a later turnaround, and LOAD sets up", async () => {
+  for (const [avionics, choice] of [
+    ["G1000", "KEEP"],
+    ["G1000", "CLR"],
+    ["G3000", "KEEP"],
+    ["G3X Touch", "KEEP"],
+  ]) {
+    await session({ avionics }, async (world) => {
+      const { pilot, skyDemon, avionics: panel, cockpit } = world;
+      // Over a flight plan the pilot changed, a route is asked about also
+      // at its start.
+      skyDemon.save(route(EDAA, EDCC), { ago: 3600 });
+      await pilot.prepare();
+      pilot.addWaypoint();
+      skyDemon.save(route(EDAA, EDBB, { levelFt: 4000 }));
+      await pilot.stand(10);
+      assert.match(panel.question(), /^Load the SkyDemon route EDAA-EDBB/);
+      pilot.answer(choice);
+      await pilot.stand(10);
+      assert.equal(panel.question(), "");
+      await pilot.depart(EDCC);
+      await pilot.arrive(EDCC);
+      await pilot.shutDown();
+      assert.equal(panel.question(), "");
+      await pilot.depart(EDAA);
+      await pilot.arrive(EDAA);
+      await pilot.shutDown();
+      assert.match(
+        panel.question(),
+        /^Load the SkyDemon route EDAA-EDBB/,
+        avionics + " after " + choice,
+      );
+      pilot.answer("LOAD");
+      await pilot.stand(30);
+      assert.deepEqual(panel.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+      assert.equal(cockpit.read("AUTOPILOT ALTITUDE LOCK VAR:1"), 4000);
+    });
+  }
+});
+
+for (const [aircraft, avionics] of [
+  ["with a G1000", "G1000"],
+  ["without a route plugin", null],
+]) {
+  test(
+    aircraft +
+      ", landed elsewhere than the route ends: it is no route for the next flight, not said to be flown",
+    () =>
+      session({ avionics }, async ({ pilot, skyDemon, efb, ...world }) => {
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        await pilot.flyTo(along(EDAA, 90, 6));
+        await pilot.arrive(EDCC);
+        await pilot.shutDown();
+        assert.match(
+          efb.status.last,
+          /^No route for this flight: your newest, EDAA-EDBB, starts 12 NM away/,
+        );
+        if (avionics) {
+          world.avionics.mfd.told(
+            "No route for this flight: EDAA-EDBB starts 12 NM away",
+          );
+        }
+      }),
+  );
+}

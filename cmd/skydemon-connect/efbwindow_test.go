@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
-	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -29,7 +28,8 @@ func TestBrowserArgs(t *testing.T) {
 
 	chromium := []string{
 		"--app=" + page, "--user-data-dir=" + profile, "--no-first-run",
-		"--no-default-browser-check",
+		"--no-default-browser-check", "--disable-component-update",
+		"--disable-background-networking", "--disable-sync", "--disable-extensions",
 	}
 
 	for _, tc := range []struct {
@@ -52,6 +52,68 @@ func TestBrowserArgs(t *testing.T) {
 		if got := browserArgs(tc.exe, page, tc.profile); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %q, want %q", tc.exe, got, tc.want)
 		}
+	}
+}
+
+// The window says what the pilot has to do where the EFB app can't hand its
+// page over: restart MSFS, or look in the tray menu, by the problems that
+// last; with the routes off, as the menu lists none then, only to restart
+// MSFS, or of an EFB app of another version. One that doesn't keep the EFB app away is none.
+func TestWindowObstacle(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		set  []routeProblem
+		mute bool
+		want efbwindow.Obstacle
+	}{
+		{"none", nil, false, efbwindow.None},
+		{"restart", []routeProblem{problemRestart}, false, efbwindow.Restart},
+		{"token", []routeProblem{problemToken}, false, efbwindow.Restart},
+		{"both", []routeProblem{problemPort, problemRestart}, false, efbwindow.Restart},
+		{"no MSFS", []routeProblem{problemNoMSFS}, false, efbwindow.SeeTray},
+		{"port", []routeProblem{problemPort}, false, efbwindow.SeeTray},
+		{"refused", []routeProblem{problemRefused, problemForeign}, false, efbwindow.None},
+		{"off", []routeProblem{problemPort}, true, efbwindow.RoutesOff},
+		{"off, token", []routeProblem{problemToken}, true, efbwindow.RoutesOff},
+		{"off, restart", []routeProblem{problemRestart}, true, efbwindow.Restart},
+	} {
+		problems := new(routeProblems)
+		if tc.mute {
+			problems.mute()
+		}
+
+		for _, p := range tc.set {
+			problems.set(p)
+		}
+
+		if got := problems.obstacle(); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	if got := (*routeProblems)(nil).obstacle(); got != efbwindow.None {
+		t.Errorf("no problems: %v", got)
+	}
+
+	// Told from the first ask on, and no longer once MSFS restarted.
+	problems := new(routeProblems)
+	problems.set(problemRestart)
+
+	p := newPageWindow(testutil.Log(t), problems)
+	told := func() string {
+		return askedState(t.Context(), p, efbwindow.URL).Get("Skydemonconnect-News")
+	}
+
+	if got := told(); got != "restart" {
+		t.Errorf("before MSFS restarted: %q", got)
+	}
+
+	problems.restarted()
+
+	if got := told(); got != "waiting" {
+		t.Errorf("MSFS restarted: %q", got)
 	}
 }
 
@@ -82,7 +144,7 @@ func testPageWindow(
 
 	var last [2]idleListener
 
-	p := newPageWindow(testutil.Log(t))
+	p := newPageWindow(testutil.Log(t), nil)
 	p.browser = func(page string) error {
 		if page != efbwindow.URL {
 			t.Errorf("opens %s", page)
@@ -223,7 +285,7 @@ func TestPageWindowPort(t *testing.T) {
 func TestPageWindowNoBrowser(t *testing.T) {
 	t.Parallel()
 
-	p := newPageWindow(testutil.Log(t))
+	p := newPageWindow(testutil.Log(t), nil)
 	p.problem = ""
 	p.browser = func(string) error { return errNoBrowserTest }
 
@@ -248,12 +310,9 @@ func TestPageWindowServed(t *testing.T) {
 		t.Error("off: a window without one")
 	}
 
-	links.server.window = newPageWindow(l)
+	links.server.window = newPageWindow(l, nil)
 
-	var on routeserver.Config
-
-	links.server.configure(&on)
-
+	on := commonConfig(links, l)
 	if off := offConfig(links, "", "", l); on.Window == nil || off.Window == nil {
 		t.Errorf("windows %v, %v", on.Window, off.Window)
 	}

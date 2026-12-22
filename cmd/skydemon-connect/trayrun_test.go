@@ -214,9 +214,9 @@ func TestRunTrayWith(t *testing.T) {
 // The old version, put back as its update failed, replaces the plugin the
 // new one installed meanwhile, by the journal next to the exe; not where
 // others may change that folder. Not parallel: it sets the version.
+//
+//nolint:paralleltest // it sets the version
 func TestRunTrayAfterFailedUpdate(t *testing.T) {
-	t.Setenv(msfsRestartEnv, "") // none, and not parallel
-
 	was := version
 	version = "v1.2.0"
 
@@ -619,77 +619,55 @@ func TestRunTrayRestartExposed(t *testing.T) {
 	}
 }
 
-// The copy that restarts one that installed the plugin while MSFS ran
-// goes on saying that MSFS must restart, without the balloon, and passes
-// it on to the next, but not once the plugin asked, nor by itself. Not
-// parallel: it sets the environment.
-func TestRunTrayRestartKeepsMSFSRestart(t *testing.T) {
-	t.Setenv(msfsRestartEnv, "") // put back as the test ends
-
-	err := os.Unsetenv(msfsRestartEnv)
-	if err != nil {
-		t.Fatal(err)
-	}
+// A copy started again while MSFS runs, by the pilot or by the settings
+// window, goes on saying that MSFS must restart for the plugin the one
+// before installed meanwhile, also by the balloon; not once the plugin
+// asked in this run, nor where MSFS started after the install.
+func TestRunTrayAgainKeepsMSFSRestart(t *testing.T) {
+	t.Parallel()
 
 	installs, _ := withoutPlugin(t)
+	before := time.Now().Add(-time.Minute).UnixNano()
+	after := time.Now().Add(time.Minute).UnixNano()
 
-	// The starts of one exe after another, each in what the one before
-	// left in the environment.
+	// The starts of one exe after another.
 	for i, tc := range []struct {
-		asks                bool
-		balloon, says, left bool
+		started       int64
+		asks          bool
+		says, balloon bool
 	}{
-		{asks: false, balloon: true, says: true, left: true},
-		{asks: false, balloon: false, says: true, left: true},
-		{asks: true, balloon: false, says: true, left: false},
-		{asks: false, balloon: false, says: false, left: false},
+		{started: before, asks: false, says: true, balloon: true},
+		{started: before, asks: false, says: true, balloon: true},
+		{started: before, asks: true, says: false, balloon: false},
+		{started: after, asks: false, says: false, balloon: false},
+		{started: 0, asks: false, says: false, balloon: false},
 	} {
 		dir := t.TempDir()
-		exe := filepath.Join(dir, "SkyDemonConnect.exe")
 		conn := testutil.ListenUDP(t)
 		routes := testEnv(installs, func() bool { return true })
+		routes.started = func() (int64, error) { return tc.started, nil }
 		addrs := listenedOn(&routes)
-		says := func(o *tray.Options) bool {
-			return slices.Contains(o.RouteStatus(), problemRestart.line())
-		}
 
 		env := testTray(t, dir, func(opts *tray.Options) error {
 			addr := <-addrs
-
-			_, inherited := os.LookupEnv(msfsRestartEnv)
-			if balloon := opts.PluginInstalled(); balloon != tc.balloon || says(opts) != tc.says ||
-				inherited {
-				t.Errorf("start %d: balloon %v, says %v, inherited %v", i, balloon, says(opts),
-					inherited)
-			}
-
 			if tc.asks {
 				proofFromQuery(t, addr, "&plugin=x")
 			}
 
-			opts.Restart()
+			says := slices.Contains(opts.RouteStatus(), problemRestart.line())
+			if balloon := opts.PluginInstalled(); balloon != tc.balloon || says != tc.says {
+				t.Errorf("start %d: balloon %v, says %v", i, balloon, says)
+			}
 
 			return nil
 		})
 		env.routes = func(ctx context.Context, c *config, links routeLinks, l *log.Logger) {
 			runRoutesWith(ctx, c, links, l, routes)
 		}
-		env.updates = func(cfg *appupdate.Config) *appupdate.Updates {
-			cfg.Release = func() {}
-			cfg.Start = func(string, []string) (update.Child, error) {
-				return &startedChild{done: make(chan struct{})}, nil
-			}
-
-			return appupdate.New(cfg)
-		}
 
 		c := flags(t, "-udp", conn.LocalAddr().String(), "-routes", t.TempDir())
-		if code := runTrayWith(c, exe, env); code != 0 {
+		if code := runTrayWith(c, filepath.Join(dir, "SkyDemonConnect.exe"), env); code != 0 {
 			t.Fatalf("start %d: code %d", i, code)
-		}
-
-		if _, left := os.LookupEnv(msfsRestartEnv); left != tc.left {
-			t.Errorf("start %d: left for the next %v, want %v", i, left, tc.left)
 		}
 	}
 }

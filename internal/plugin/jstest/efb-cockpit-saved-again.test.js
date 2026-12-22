@@ -181,6 +181,67 @@ test("Sender: another route from the same start without an altitude or an NDB sa
   }
 });
 
+test("Sender: a route saved again with an altitude or an NDB it didn't have sets them, not over what the pilot changed since", async () => {
+  const ALT = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  const ADF = "ADF STANDBY FREQUENCY:1";
+  const without = Object.assign({}, NAV_ROUTE, {
+    levelFt: 0,
+    points: NAV_ROUTE.points
+      .filter((p) => p.lon !== 7.5)
+      .map((p) => Object.assign({}, p, { levelFt: 0 })),
+  });
+  for (const own of [false, true]) {
+    const box = { route: without };
+    const { s, keys, values } = cockpitSender(box, {
+      [ALT]: 10000,
+      [ADF]: 200,
+    });
+    await poll(s);
+    const lines = () => plain(s.setupLines.get());
+    assert.deepEqual(keys, []);
+    assert.ok(
+      lines().includes("Autopilot altitude not set: no altitude in the route"),
+    );
+    assert.ok(lines().includes("ADF not set: no NDB on the route"));
+    if (own) {
+      values[ALT] = 7700;
+      values[ADF] = 300;
+    }
+    box.route = navSavedAgain(1, 20);
+    await poll(s);
+    assert.deepEqual(keys, own ? [] : [4500]);
+    assert.equal(values[ADF], own ? 300 : 340.5);
+    assert.deepEqual(
+      lines().filter((l) => /^A/.test(l)),
+      own
+        ? [
+            "ALT 7700 stays, not set to 4500: changed after the set-up",
+            "ADF 300.0 stays, not set to 340.5: changed after the set-up",
+          ]
+        : [
+            "Autopilot altitude 4,500 ft: the route's first leg, changed with the route",
+            "ADF standby 340.5 DR: the route's first NDB, changed with the route",
+          ],
+    );
+  }
+});
+
+test("Sender: an altitude left out as the route got one, for an altitude hold, stays out as it is saved again", async () => {
+  // Its first leg alone at feet, none in another place either.
+  const at = (minutes, feet) =>
+    Object.assign(savedAgainRoute(minutes, feet, 50), { levelFt: 0 });
+  const box = { route: at(1, 0) };
+  const { s, keys, values } = autopilotSender(box);
+  await poll(s);
+  values["AUTOPILOT ALTITUDE LOCK"] = 1;
+  box.route = at(2, 5500);
+  await poll(s);
+  values["AUTOPILOT ALTITUDE LOCK"] = 0;
+  box.route = at(3, 6500);
+  await poll(s);
+  assert.deepEqual(keys, []);
+});
+
 test("Sender: another route from the same start that comes while a tap's set-up of the one before looks for its departure is set, not that one over it", async () => {
   // The first set-up read back, or, reading, before that.
   for (const reading of [false, true]) {

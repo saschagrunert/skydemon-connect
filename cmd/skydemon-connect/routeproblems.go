@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/notice"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
@@ -244,6 +245,33 @@ func (r *routeProblems) blocking() bool {
 	defer r.mu.Unlock()
 
 	return slices.ContainsFunc(r.now, routeProblem.blocksEFB)
+}
+
+// obstacle is why the EFB app can't hand its page over to the window of it,
+// see efbwindow.Obstacle: of the problems that keep it from
+// SkyDemonConnect, see blocksEFB, first one that MSFS's restart ends, also
+// the token's, which has no line in the menu; with the routes off only one
+// that ends without them on.
+func (r *routeProblems) obstacle() efbwindow.Obstacle {
+	if r == nil {
+		return efbwindow.None
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	switch {
+	case slices.Contains(r.now, problemRestart):
+		return efbwindow.Restart
+	case r.quiet:
+		return efbwindow.RoutesOff
+	case slices.Contains(r.now, problemToken):
+		return efbwindow.Restart
+	case slices.ContainsFunc(r.now, routeProblem.blocksEFB):
+		return efbwindow.SeeTray
+	}
+
+	return efbwindow.None
 }
 
 // lasts reports whether p lasts.

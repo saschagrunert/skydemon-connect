@@ -1059,20 +1059,34 @@ func TestRunTrafficExtrapolated(t *testing.T) {
 }
 
 // A target whose position the sim kept for stillAfter isn't moved on,
-// one that moves is; while the sim is paused, none is.
+// one that moves is; while the sim is paused, only one it tells at a new
+// position after a second of it, as in the active pause.
 func TestRunTrafficStill(t *testing.T) {
 	t.Parallel()
 
 	const degrees = 111195.0 // metres a degree north
 
-	for _, paused := range []bool{false, true} {
+	for _, tc := range []struct {
+		name string
+		// after is when the sim told the targets again, paused before or
+		// not, those that move at another position if moves.
+		after         time.Duration
+		paused, moves bool
+		// flies is whether those are sent moving.
+		flies bool
+	}{
+		{"not paused", stillAfter + time.Second/2, false, true, true},
+		{"paused", time.Second / 2, true, false, false},
+		{"moved as the pause began", time.Second / 2, true, true, false},
+		{"active pause", stillAfter + time.Second/2, true, true, true},
+	} {
 		synctest.Test(t, func(t *testing.T) {
 			u := &fakeUDP{}
 			f, _ := newFeed(Outputs{UDP: u, Name: "T", NoAttitude: true})
 			f.SetTargets([]netip.AddrPort{target(1)}, nil)
 			f.SetLive(true)
 			f.Update(position.Sample{Lat: 50, Lon: 12, GSKnots: 100, SimRate: 1})
-			f.SetPaused(paused)
+			f.SetPaused(tc.paused)
 
 			moving := position.Traffic{Callsign: "A", Lat: 51, Lon: 12, GSKnots: 100, ICAO: 1}
 			still := position.Traffic{Callsign: "B", Lat: 52, Lon: 12, GSKnots: 100, ICAO: 2}
@@ -1080,10 +1094,13 @@ func TestRunTrafficStill(t *testing.T) {
 			climbing := position.Traffic{Callsign: "C", Lat: 53, Lon: 12, VSFpm: 600, ICAO: 3}
 
 			f.SetTraffic([]position.Traffic{moving, still, climbing})
-			time.Sleep(stillAfter + time.Second/2)
+			time.Sleep(tc.after)
 
-			moving.Lat = 51.01
-			climbing.AltM += 10
+			if tc.moves {
+				moving.Lat = 51.01
+				climbing.AltM += 10
+			}
+
 			f.SetTraffic([]position.Traffic{moving, still, climbing})
 
 			// The first send, a second after the answer.
@@ -1115,21 +1132,21 @@ func TestRunTrafficStill(t *testing.T) {
 				}
 			}
 
-			if paused && climb != "0.0" || !paused && climb != "600.0" {
-				t.Errorf("paused %v: climbing at %s fpm", paused, climb)
+			wantA, wantClimb := 0.0, "0.0"
+			if tc.flies {
+				wantA, wantClimb = 51.44, "600.0" // a second at 100 kt
 			}
 
-			wantA := 51.44 // a second at 100 kt
-			if paused {
-				wantA = 0
+			if climb != wantClimb {
+				t.Errorf("%s: climbing at %s fpm", tc.name, climb)
 			}
 
-			if got := (lats["1"] - 51.01) * degrees; math.Abs(got-wantA) > 1 {
-				t.Errorf("paused %v: the moving one moved on %.2f m, want %.2f", paused, got, wantA)
+			if got := (lats["1"] - moving.Lat) * degrees; math.Abs(got-wantA) > 1 {
+				t.Errorf("%s: the moving one moved on %.2f m, want %.2f", tc.name, got, wantA)
 			}
 
 			if got := (lats["2"] - 52) * degrees; math.Abs(got) > 1 {
-				t.Errorf("paused %v: the still one moved on %.2f m", paused, got)
+				t.Errorf("%s: the still one moved on %.2f m", tc.name, got)
 			}
 		})
 	}
@@ -1238,17 +1255,19 @@ func TestMovedOn(t *testing.T) {
 	for _, tc := range []struct {
 		name                       string
 		age                        time.Duration
+		pausedAt                   time.Time
 		paused, moved, extrapolate bool
 	}{
-		{"fresh", time.Second / 2, false, true, false},
-		{"old", 2 * time.Second, false, true, true},
-		{"none since", 0, false, false, false},
-		{"paused", 2 * time.Second, true, false, false},
+		{"fresh", time.Second / 2, time.Time{}, false, true, false},
+		{"old", 2 * time.Second, time.Time{}, false, true, true},
+		{"none since", 0, time.Time{}, false, false, false},
+		{"paused", 2 * time.Second, received, true, false, false},
 	} {
 		traffic := []position.Traffic{target, still, parked}
 		own := flying()
 		got := movedOn(traffic, trafficMove{
-			now: received.Add(tc.age), simDuration: own.SimDuration, paused: tc.paused, told: told,
+			now: received.Add(tc.age), simDuration: own.SimDuration,
+			pausedAt: tc.pausedAt, told: told,
 		})
 
 		if traffic[0] != target || traffic[1] != still || traffic[2] != parked {
@@ -1732,7 +1751,7 @@ func TestFlightPauseMovedSameRun(t *testing.T) {
 		time.Sleep(time.Second)
 		tracker.update(after, time.Now())
 
-		if !tracker.isPaused() {
+		if tracker.pausedSince().IsZero() {
 			t.Error("a position unlike the one before a restart ended the pause")
 		}
 
@@ -1746,7 +1765,7 @@ func TestFlightPauseMovedSameRun(t *testing.T) {
 		time.Sleep(time.Second)
 		tracker.update(moved, time.Now())
 
-		if tracker.isPaused() {
+		if !tracker.pausedSince().IsZero() {
 			t.Error("moving in the run didn't end the pause")
 		}
 	})
@@ -1770,19 +1789,19 @@ func TestFlightPauseEndsAirborne(t *testing.T) {
 		moved.Lat += 1e-3
 		tracker.update(moved, time.Now())
 
-		if tracker.isPaused() {
+		if !tracker.pausedSince().IsZero() {
 			t.Error("moving in the air didn't end the pause")
 		}
 
 		tracker.setPaused(true)
 
-		if !tracker.isPaused() {
+		if tracker.pausedSince().IsZero() {
 			t.Fatal("not paused right after the pause began")
 		}
 
 		time.Sleep(maxPause)
 
-		if tracker.isPaused() {
+		if !tracker.pausedSince().IsZero() {
 			t.Error("still paused after maxPause")
 		}
 	})

@@ -263,6 +263,7 @@ function tapping() {
     }
   }
   return {
+    scope,
     sender,
     there,
     sent,
@@ -405,6 +406,29 @@ test("window: a tap does nothing once what it was drawn for changed", () => {
       });
     }
   }
+});
+
+test("window: the pilot log of the route flown while the newest route is the next one, its frequencies to tap", () => {
+  const { scope, sender, pages, did, act } = tapping();
+  const route = Object.assign({}, ROUTE, { id: "flown" });
+  const flown = routeDetails(scope, route);
+  flown.legs = scope.legsOf(route, [null, null, null], ["Z", "Y", "AD01"]);
+  flown.legs.fromInfo = "TWR 119.005";
+  sender.routeFlown = () => flown;
+  sender.live.set({ fis: { mhz: 126.95, name: "Info" }, gs: 90 });
+  const { view } = scope.SkyDemonConnect.inWindow(
+    scope.windowJson(scope.windowState(sender)),
+  );
+  view.onAfterRender(view.render());
+  const [here, there] = [pages[0], view.refs].map(
+    (refs) => refs.log.instance.innerHTML,
+  );
+  assert.match(there, />Z<.*>Y<.*>AD01</);
+  assert.equal(there, here);
+  const seen = view.props.sender.seen.tune;
+  assert.equal(act({ do: "tune", of: "com 119.005", seen }), true);
+  assert.deepEqual(did, [["tune", "com 119.005"]]);
+  assert.equal(act({ do: "tune", of: "com 118.755", seen }), false);
 });
 
 test("window: a tap the page doesn't have does nothing", () => {
