@@ -76,10 +76,10 @@ func (d Dir) Prune(now time.Time, more func(name string) (time.Duration, bool)) 
 
 // pruneDir deletes the files in dir that keepFor takes, by their names,
 // and that are older, by their modification time as of now, than it
-// keeps them, those it keeps for 0 whatever their time, and returns how
-// many. Folders stay. A file dated ahead stays: the clock may be behind
-// now, e.g. not set yet, rather than it was ahead then, and Fresh takes
-// it as stale, so that its next use writes it anew.
+// keeps them, and returns how many. Folders stay. A file dated ahead
+// stays: the clock may be behind now, e.g. not set yet, rather than it was
+// ahead then, and Fresh takes it as stale, so that its next use writes it
+// anew.
 func pruneDir(dir string, now time.Time, keepFor func(name string) (time.Duration, bool)) int {
 	if dir == "" {
 		return 0
@@ -103,7 +103,7 @@ func pruneDir(dir string, now time.Time, keepFor func(name string) (time.Duratio
 			continue
 		}
 
-		if keep > 0 && now.Sub(info.ModTime()) <= keep {
+		if now.Sub(info.ModTime()) <= keep {
 			continue
 		}
 

@@ -115,11 +115,10 @@ type Writer struct {
 // there, also one the pilot changed since, e.g. saved in SkyDemon: a plan
 // is kept by saving it as another route in SkyDemon. The file written
 // goes into the record at recordPath, "" for none, with its alternate's
-// route and its route's name, see RouteInfo, so that
-// NewestRoute and NewestCruise tell it from the pilot's routes; that
-// failing is ErrNotRecorded: the file is saved. A record there that is
-// none, e.g. corrupt, is logged to l, and one that can't be read now is
-// ErrRecord, nothing saved, see save.
+// route and its route's name, see RouteInfo, so that NewestCruise tells
+// it from the pilot's routes; that failing is ErrNotRecorded: the file
+// is saved. A record there that is none, e.g. corrupt, is logged to l,
+// and one that can't be read now is ErrRecord, nothing saved, see save.
 func (w *Writer) Save(
 	dir string, p *Plan, a *flightplan.Aircraft, recordPath string, l *log.Logger,
 ) error {

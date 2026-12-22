@@ -10,10 +10,9 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// A start by MSFS with a wrong option logs it, its first line, as
-// logfile.Other, replacing the one before, also while another copy runs,
-// whose log it leaves alone, as it does the logs before; and says when
-// it can't.
+// A start with a wrong option logs it, its first line, and whether it is
+// one of exe.xml, as logfile.Other, replacing the one before, also while
+// another copy runs, whose log it leaves alone, as it does the logs before.
 func TestLogUsage(t *testing.T) {
 	t.Parallel()
 
@@ -32,33 +31,27 @@ func TestLogUsage(t *testing.T) {
 
 	defer func() { _ = running.Close() }()
 
-	if !logUsage("-baud is wrong", dir) ||
-		!logUsage("-baud needs a whole number\n\n"+optionsHint(), dir) {
-		t.Fatal("not logged")
-	}
+	for _, tc := range []struct {
+		auto bool
+		want string
+	}{
+		{true, "not started, an option in exe.xml is wrong: unknown option -hz\n"},
+		// E.g. the new version of an update, with a shortcut's options.
+		{false, "not started, an option is wrong: unknown option -hz\n"},
+	} {
+		logUsage("-name is wrong", tc.auto, dir)
+		logUsage("unknown option -hz\n\n"+optionsHint(), tc.auto, dir)
 
-	got := testutil.ReadFile(t, dir, logfile.Other)
-	if !strings.HasSuffix(got,
-		"not started, an option in exe.xml is wrong: -baud needs a whole number\n") ||
-		strings.Contains(got, "-baud is wrong") {
-		t.Errorf("log %q", got)
+		got := testutil.ReadFile(t, dir, logfile.Other)
+		if !strings.HasSuffix(got, tc.want) || strings.Contains(got, "-name is wrong") {
+			t.Errorf("auto %v: log %q, want %q", tc.auto, got, tc.want)
+		}
 	}
 
 	for name, text := range logs {
 		if got := testutil.ReadFile(t, dir, name); got != text {
 			t.Errorf("%s %q, want %q", name, got, text)
 		}
-	}
-
-	notADir := filepath.Join(dir, "file")
-
-	err = os.WriteFile(notADir, nil, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if logUsage("x", notADir) {
-		t.Error("logged without a folder")
 	}
 }
 

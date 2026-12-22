@@ -32,10 +32,8 @@ release, so please check with the latest one.
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
   flight plan form or SimBrief's dispatch page when asked, see
   [The route server](#the-route-server).
-- When you click **Import latest SimBrief plan** or **Check SimBrief
-  now**, or tap Import latest SimBrief plan in the EFB app, and only
-  then, see [New plans](docs/simbrief.md#new-plans), it
-  sends your SimBrief username or pilot ID, from
+- When you click **Import latest SimBrief plan**, or tap it in the EFB
+  app, and only then, it sends your SimBrief username or pilot ID, from
   `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), with
   SkyDemonConnect's version as the user agent and its name and version
   as `client=`, e.g. `SkyDemonConnect-1.2.0`, as SimBrief asks, gets
@@ -48,9 +46,9 @@ release, so please check with the latest one.
   tells users apart: an Internal ID starts with your SimBrief pilot ID,
   which the file so holds in clear. Any MSFS
   package can ask as the EFB app does: one import runs at a time, the
-  tray's or the EFB app's, one is asked for every 5 seconds and 20 an
-  hour at most, and its answer, the tray's text, names no folder by a
-  path that holds your user name. See
+  tray's or the EFB app's, one is asked for every 5 seconds and 6 an
+  hour at most from the EFB app, and its answer, the tray's text, names
+  no folder by a path that holds your user name. See
   [Importing from SimBrief](docs/simbrief.md#importing-from-simbrief).
 - When you tap **Create SkyDemon aircraft** in the EFB app, it writes a
   new file into `SkyDemonConnect\Aircraft` in Documents, never over one,
@@ -60,18 +58,19 @@ release, so please check with the latest one.
   username or pilot ID to SimBrief, as the import does, to fetch your
   latest plan for its aircraft's equipment; the aircraft itself goes
   nowhere. Any MSFS package can ask as the EFB app does: one aircraft is
-  made at a time, one every 2 seconds and 30 an hour at most. Its answer
-  names the folders relative to Documents, e.g.
-  `Documents\SkyDemonConnect\Aircraft`, also in an error, and
-  `simbrief-user.txt` by its name, not by a full path, which holds your
-  user name. See
+  made at a time, one every 2 seconds and 30 an hour at most, for 6 of
+  which it asks SimBrief. Its answer names the folders relative to
+  Documents, e.g. `Documents\SkyDemonConnect\Aircraft`, also in an
+  error, and `simbrief-user.txt` by its name, not by a full path, which
+  holds your user name. See
   [Create SkyDemon aircraft](docs/efb.md#create-skydemon-aircraft).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
   with `-auto` alone, and installs its package in MSFS 2024's Community
   folder. Its settings, the SimBrief user and the openAIP key are in
   `%LOCALAPPDATA%\SkyDemonConnect`, in plain text, which programs
   running as you can read; the key is never in the settings file or the
-  log. The cockpit set-up's switch is there too, in `cockpit-setup.txt`.
+  log. The cockpit set-up's switches are there too, in
+  `cockpit-setup.txt` and `cockpit-loads.txt`.
 - Only with an openAIP API key set up, it asks openAIP for the data of
   the countries the route's points are in, and for the FIS sectors of
   the countries of an airport whose FIS the cockpit set-up asks it for,
@@ -141,10 +140,9 @@ of it. A `SKYDEMON.gfp` of the same route with more airport codes, which
 it otherwise keeps until it has the sim's airports, it keeps only if
 you, an administrator or Windows made it. A `user.wpt` that isn't its
 own, by its content, or that another user made, it doesn't replace or
-delete, nor does it delete such a `SKYDEMONP.gfp`, a plan earlier
-versions wrote, and it reads only a regular file of up to 64 KiB there,
-not a link. A file swapped for another between that read and the write
-or delete could still be replaced or deleted.
+delete, and it reads only a regular file of up to 64 KiB there, not a
+link. A file swapped for another between that read and the write or
+delete could still be replaced or deleted.
 
 #### The Community folder
 
@@ -242,30 +240,41 @@ the plan the question named, as an import does, your changed route
 kept first as `SimBrief (your changes).flightplan`; any other ID
 replaces nothing. Its POST to `/cockpit-setup`, without a body, turns the
 [cockpit set-up](docs/cockpit-setup.md#the-switch) on
-or off, by `on=1` or `on=0`, and nothing else: it writes only
-`cockpit-setup.txt`, as it changes, once a second and 60 times an hour
+or off, by `on=1` or `on=0`, or the fuel and payload in it, by `loads=1`
+or `loads=0`, and nothing else: it writes only `cockpit-setup.txt` or
+`cockpit-loads.txt`, as it changes, once a second and 60 times an hour
 at most, and is refused with the routes off; its answers name no folder
-by a full path. The route plugin's request for the route carries what
-its cockpit set-up did, as text, which the server cleans of control and
-format characters, e.g. one that turns the text around, takes up to
-4.5 KiB of, logs as it changes, and hands on to the EFB app, for its
-page, which shows it as text, never as markup: any MSFS package could
-send such a text in the plugin's place. The EFB app's request carries
+by a full path. Its POST to `/pick-route`, without a body, picks
+[which route of the newest file](docs/routes.md#routes-with-several-landings)
+is handed out, by its number and the save it is of, and nothing else,
+once a second and 60 times an hour at most, and is refused with the
+routes off. Its POST to `/ask-plugin`, without a body, asks the route
+plugin to load the newest route, by its ID, or to set up the cockpit, and
+nothing else: the plugin gets that once, with its next request within a
+minute, and still asks you before it replaces another tool's flight
+plan; as often at most, and refused with the routes off or while no route
+plugin asks for routes: any MSFS package could ask for it. The route
+plugin's request for the route carries what its cockpit set-up did, as
+text, which the server cleans of control and format characters, e.g. one
+that turns the text around, takes up to 4.5 KiB of, logs as it changes,
+and hands on to the EFB app, for its page, which shows it as text, never
+as markup: any MSFS package could send such a text in the plugin's
+place. What became of the route, one of a few known states with up to
+600 bytes of text, is treated the same. The EFB app's request carries
 what its own set-up did, which the server cleans and takes alike, and
 only logs, as it changes, 100 times an hour at most. The route plugin's
-or the EFB app's request for the route may also carry, as `notes`,
-lines of how its set-up set the cockpit, which the server cleans the
-same way, takes up to 3 KiB of, and only logs, each line on its own, up
-to 100 lines an hour of each client, then once that it stops, and so
-the route a route plugin failed to load, with why, which the server
-cleans the same way and takes up to 200 bytes of, and the route the
-plugin can't load for too many points, each as it changes, 100 times an
-hour at most: any MSFS package could write such lines into the log.
-Either request's `freqs`, the departure's frequencies as the set-up read
-them, up to 3 KiB, and the EFB app's pilot-log leg, up to 1 KiB, and the
-GPS's last and next waypoints are also only logged, as they change, at
-most 100 times an hour each: any MSFS package could write them into the
-log too.
+or the EFB app's request for the route may also carry, as `notes`, lines
+of how its set-up set the cockpit, which the server cleans the same way,
+takes up to 3 KiB of, and only logs, each line on its own, up to 100
+lines an hour of each client, then once that it stops, and so the route
+a route plugin failed to load, with why, which the server cleans the
+same way and takes up to 200 bytes of, and the route the plugin can't
+load for too many points, each as it changes, 100 times an hour at most:
+any MSFS package could write such lines into the log. Either request's
+`freqs`, the departure's frequencies as the set-up read them, up to 3
+KiB, and the EFB app's pilot-log leg, up to 1 KiB, and the GPS's last
+and next waypoints are also only logged, as they change, at most 100
+times an hour each: any MSFS package could write them into the log too.
 
 The EFB app's POST to `/weather` hands over the sim's METARs, at most
 30, while GDL90 is on with a target, to which SkyDemonConnect sends them
@@ -293,25 +302,28 @@ headers the plugins read and its body. See
 [Loading and sending](docs/rules.md#loading-and-sending).
 
 - **A web page** in a browser can't read the route, open the forms,
-  import a plan or turn the cockpit set-up on or off: a page can make the
-  browser ask for the route, but the browser keeps the answer from it,
-  and a page's request to open a form, to import or to switch is
-  refused. Only
-  requests as the sim's pages send them get a proof: not one without
-  their origin, nor one SkyDemonConnect refuses, e.g. a web page's or one
-  to another host name.
+  import a plan, pick a route, have the avionics load the route or set up
+  the cockpit, or turn the cockpit set-up, or the fuel and payload in it,
+  on or off: a page can make the browser ask for the route, but the
+  browser keeps the answer from it, and a page's request to do any of the
+  others is refused. Only requests as the sim's pages send them get a
+  proof: not one without their origin, nor one SkyDemonConnect refuses,
+  e.g. a web page's or one to another host name.
 - **Another program on this PC**, and any MSFS package, can read the
   route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
   dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, to
-  import your latest SimBrief plan into SkyDemon's Routes folder, or to
-  turn the cockpit set-up on or off; right after SkyDemonConnect starts,
+  import your latest SimBrief plan into SkyDemon's Routes folder, to
+  turn the cockpit set-up, or the fuel and payload in it, on or off, to
+  hand out another route of the newest file, or to have the route plugin
+  load the newest route, over any flight plan but another tool's without
+  asking, or set up the cockpit anew; right after SkyDemonConnect starts,
   before a flight runs, in flight, or on the ground at that route's
   start or end, it can also pick, by the route's ID, which route of a
   file of several is handed out, as the route plugin does after a
   restart; it can ask for an import and answer its question, so that
   SimBrief's plan replaces your changed route, which is kept as a copy
   first, see
-  [New plans](docs/simbrief.md#new-plans).
+  [Importing from SimBrief](docs/simbrief.md#importing-from-simbrief).
   It can also read SkyDemonConnect's notices for the EFB app, whose
   texts name no folder of yours by a full path, and tell it that the EFB
   app showed them, by their IDs, so that the EFB app doesn't: a number

@@ -266,6 +266,14 @@ class Log extends Channel {
     this.expected.push({ what, met: false });
   }
 
+  /**
+   * As expectError, of an error that needn't come, e.g. in a random
+   * flight.
+   */
+  mayError(what) {
+    this.expected.push({ what, met: true });
+  }
+
   /** Whether text, a line logged as an error, is one the scenario expects. */
   expects(text) {
     const found = this.expected.filter((e) => this.is(text, e.what));

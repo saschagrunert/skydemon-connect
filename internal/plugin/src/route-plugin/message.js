@@ -94,7 +94,7 @@
 
   /**
    * Drops text, as given to message, should it still wait to be shown:
-   * e.g. what to do, once done, see saveAgainText.
+   * e.g. what to do, once done, see tapText.
    * @param {string} text
    */
   function dropMessage(text) {
@@ -107,11 +107,15 @@
   }
 
   /**
-   * What the MFD says to do with a route named name, saved before the
-   * flight and not loaded, see SkyDemonConnectRoutePlugin.offer: save
-   * it again.
+   * What the MFD says to do with a route named name, not loaded, as it
+   * was saved before the flight, see SkyDemonConnectRoutePlugin.offer,
+   * or failed for good, see its failed: tap the EFB app's button, Load,
+   * see Sender.sendNewest, or, once the plugin gave the route up, Send to
+   * avionics. After the text that says why, as the MFD's line has no room
+   * for both.
    * @param {string} name
+   * @param {string} [button]
    */
-  function saveAgainText(name) {
-    return "Save " + name + " again in SkyDemon to load it";
+  function tapText(name, button = "Load") {
+    return "To load " + name + ", tap " + button + " in the EFB";
   }

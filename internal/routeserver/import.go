@@ -3,11 +3,10 @@ package routeserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
-
-	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // ImportPath is where the EFB app's POST, with FileHeader and without a
@@ -24,9 +23,8 @@ const ImportWait = time.Minute
 // within ctx, and says what it did, e.g. which file it saved, as the tray
 // tells it: an error is why not, as the tray tells it too, e.g. no
 // SimBrief user set up, ErrImporting while another import runs, the tray's
-// or the EFB app's, but not a look for a new plan of the app's own, which
-// the import ends and waits for, or ErrStopping. Neither names a folder by
-// a full path, which holds the Windows user name: the answer goes to the
+// or the EFB app's, or ErrStopping. Neither names a folder by a full
+// path, which holds the Windows user name: the answer goes to the
 // plugins of any package.
 type Importer func(ctx context.Context) (Imported, error)
 
@@ -64,13 +62,8 @@ type Answerer func(ctx context.Context, ask string, replace bool) (string, error
 
 // Why a plan wasn't imported.
 var (
-	// ErrImporting: another import runs, the tray's or the EFB app's; a
-	// look for a new plan of the app's own makes way.
+	// ErrImporting: another import runs, the tray's or the EFB app's.
 	ErrImporting = errors.New("your latest SimBrief plan is being imported")
-	// ErrTooManyImports: importsPerHour were asked for in the last hour;
-	// one asked for within importEvery of the last is ErrTooSoon.
-	ErrTooManyImports = errors.New(
-		"too many imports asked for in the last hour: try again later")
 	// ErrNoQuestion: the question answered is no longer open, e.g.
 	// answered already, asked anew since, or not answered within
 	// AnswerWait.
@@ -83,17 +76,28 @@ var (
 
 const (
 	// importEvery is how often an import is asked for at most, and
-	// importsPerHour how many in an hour: any MSFS package can send the
-	// request, which asks SimBrief and writes a file into SkyDemon's
-	// Routes folder; a pilot taps far less.
+	// importsPerHour how many in an hour, see errTooManyImports: any MSFS
+	// package can send the request, which asks SimBrief, which bans apps
+	// that poll it, and writes a file into SkyDemon's Routes folder; a
+	// pilot taps less, and the tray's import isn't limited.
 	importEvery    = 5 * time.Second
-	importsPerHour = 20
+	importsPerHour = 6
 	// answerEvery is how often a question is answered at most, and
-	// answersPerHour how many in an hour: each asks for an import first,
-	// but any MSFS package can send the request too.
+	// answersPerHour how many in an hour: an answer asks nothing of
+	// SimBrief, but any MSFS package can send the request.
 	answerEvery    = time.Second
-	answersPerHour = 2 * importsPerHour
+	answersPerHour = 40
 )
+
+// errTooManyImports: importsPerHour were asked for in the last hour; one
+// asked for within importEvery of the last is ErrTooSoon.
+var errTooManyImports = errors.New("too many imports asked for in the last hour")
+
+// tooManyImportsText is what a pilot is told of errTooManyImports, with
+// importsPerHour and when the next is imported: the time, as the EFB app
+// shows the text until the next tap.
+const tooManyImportsText = "no more than %d imports an hour from the EFB app: tap again after %s, " +
+	"or click Import latest SimBrief plan in the tray menu on the PC now"
 
 // importPlan imports for a POST with FileHeader, and answers what it did
 // as JSON, or why not as text: within importEvery of the last asked for,
@@ -110,9 +114,15 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	asked, err := s.imports.Start(importEvery, importsPerHour, ErrTooManyImports)
+	asked, err := s.imports.Start(importEvery, importsPerHour, errTooManyImports)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		text := err.Error()
+		if errors.Is(err, errTooManyImports) {
+			text = fmt.Sprintf(tooManyImportsText, importsPerHour,
+				s.imports.Again().Format("15:04Z"))
+		}
+
+		http.Error(w, text, http.StatusTooManyRequests)
 
 		return
 	}
@@ -124,7 +134,9 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 
 	// One the importer refused, as another runs or the app stops, isn't
 	// counted, as an aircraft asked for while another is made isn't: it
-	// asked SimBrief nothing, nor wrote a file.
+	// asked SimBrief nothing, nor wrote a file. One that failed is, also
+	// before SimBrief was asked, e.g. with no user set up: its text says
+	// what to do first.
 	if errors.Is(err, ErrImporting) || errors.Is(err, ErrStopping) {
 		s.imports.Undo(asked)
 	}
@@ -203,15 +215,6 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.sendJSON(w, http.StatusOK, Imported{Text: text, Ask: ""}, "import: send")
-}
-
-// importedNow is Config's Imported now, nil without.
-func (s *Server) importedNow() *route.Imported {
-	if s.cfg.Imported == nil {
-		return nil
-	}
-
-	return s.cfg.Imported()
 }
 
 // answerOf is the answer query gives, see AnswerPath: the question's ID

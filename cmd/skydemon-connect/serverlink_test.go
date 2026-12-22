@@ -588,7 +588,8 @@ func TestRouteStatus(t *testing.T) {
 
 // The tray's forms of a file of several: its routes, by the sim's
 // airports, the one handed out told; one picked opens that route's form,
-// one the file hasn't says why. None before the route server runs.
+// one the file hasn't says why; Route for the avionics hands one out, and
+// says why not alike. None before the route server runs.
 func TestFormRoutesForTray(t *testing.T) {
 	t.Parallel()
 
@@ -651,6 +652,15 @@ func TestFormRoutesForTray(t *testing.T) {
 		t.Errorf("route 5: %q", got)
 	}
 
+	avionics := avionicsTray()
+	if got, isErr := v.fileNow(&avionics, 2, revision); got != "" || isErr || len(opened) != 2 {
+		t.Errorf("route 2 to the avionics: %q, opened %q", got, opened)
+	}
+
+	if got, _ := v.formRoutes(); got[0].Now || !got[1].Now {
+		t.Errorf("handed out: %+v", got)
+	}
+
 	// The menu stays open while a new save replaces its routes.
 	testutil.CopyFile(t, "../../internal/flightplan/testdata/Kamenz - Rothenburg.flightplan",
 		filepath.Join(dir, "New.flightplan"), time.Now())
@@ -658,6 +668,11 @@ func TestFormRoutesForTray(t *testing.T) {
 	if text, isErr := v.fileNow(&f, 2, revision); !isErr || len(opened) != 2 ||
 		text != "No plan for SimBrief: the route file changed, pick the route again." {
 		t.Errorf("stale menu: %q, opened %q", text, opened)
+	}
+
+	if text, isErr := v.fileNow(&avionics, 2, revision); !isErr ||
+		text != "Route not handed out: the route file changed, pick the route again." {
+		t.Errorf("stale menu, to the avionics: %q", text)
 	}
 }
 
@@ -762,35 +777,6 @@ func TestWeatherConfigured(t *testing.T) {
 
 	if cfg.Weather != f {
 		t.Error("the weather not handed on")
-	}
-}
-
-// The route server's SimBrief hooks are the watch's, see
-// simbriefimport.Watch; without the watch, none.
-func TestSimBriefWatchConfigured(t *testing.T) {
-	t.Parallel()
-
-	l := testutil.Log(t)
-	link := testLink(l)
-
-	var cfg routeserver.Config
-
-	link.configure(&cfg)
-
-	if cfg.SimBriefOpened != nil || cfg.Imported != nil {
-		t.Fatal("hooks without a watch")
-	}
-
-	imports := newSimBriefImport(&config{}, nil, nil, simbrief.New("test", "test").Latest, l)
-	link.simbrief = simbriefimport.NewWatch(imports, func() bool { return true }, l)
-	link.configure(&cfg)
-
-	if cfg.SimBriefOpened == nil || cfg.Imported == nil {
-		t.Fatal("no hooks with a watch")
-	}
-
-	if cfg.Imported() != nil {
-		t.Error("imported at first")
 	}
 }
 

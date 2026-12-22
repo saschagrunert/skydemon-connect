@@ -1021,7 +1021,11 @@
   // left the app no record of the fuel and payload, loads none, see
   // CockpitSetup.loads.
   const NO_RECORD_WHY =
-    "the set-up before in this flight left no record of them, so yours stay";
+    "you may have changed them since the last set-up, so they stay";
+
+  // Why a set-up, or a load again, loads none while the pilot has the fuel
+  // and payload's own switch off, see CockpitSetup.loadsOn.
+  const LOADS_OFF_WHY = "left to you, as their switch is off";
 
   // Said where the fuel unit is a guess.
   const ASSUMED_TEXT =

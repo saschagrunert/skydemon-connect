@@ -72,8 +72,19 @@ func setupServer(t *testing.T, sw *setupSwitch, off bool) (*routeserver.Server, 
 func postSetup(t *testing.T, s http.Handler, on string, header map[string]string) *httpResult {
 	t.Helper()
 
-	rec := requestTo(t, s, routeserver.SetupPath+"?"+routeserver.SetupParam+"="+on,
-		http.MethodPost, coui, header)
+	return postSwitch(t, s, routeserver.SetupParam+"="+on, header)
+}
+
+// postSwitch is the sim's POST to SetupPath with query, and header.
+func postSwitch(
+	t *testing.T,
+	s http.Handler,
+	query string,
+	header map[string]string,
+) *httpResult {
+	t.Helper()
+
+	rec := requestTo(t, s, routeserver.SetupPath+"?"+query, http.MethodPost, coui, header)
 
 	return &httpResult{code: rec.Code, body: rec.Body.String(), header: rec.Header()}
 }
@@ -198,6 +209,54 @@ func switchSteps(t *testing.T, s http.Handler, switched *setupSwitch) {
 		}
 
 		time.Sleep(time.Second)
+	}
+}
+
+// The fuel and payload in the set-up have a switch of their own, turned
+// with SetupLoadsParam, on without one: each answer tells it, with a
+// route, without and with the routes off, and turning it leaves the
+// set-up's alone.
+func TestSetupLoadsSwitched(t *testing.T) {
+	t.Parallel()
+
+	setup, loads := &setupSwitch{on: true}, &setupSwitch{on: true}
+	cfg := routeserver.Config{Setup: setup, SetupLoads: loads}
+	s, out := aircraftServerOf(t, &cfg)
+	tells := func(s http.Handler, code int, want string) {
+		t.Helper()
+
+		rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+		if rec.Code != code || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%d %s, want %s", rec.Code, rec.Body, want)
+		}
+	}
+
+	const loaded, left = `"cockpitSetup":true,"cockpitLoads":true`,
+		`"cockpitSetup":true,"cockpitLoads":false`
+
+	tells(s, http.StatusNotFound, loaded)
+
+	got := postSwitch(t, s, routeserver.SetupLoadsParam+"=0", file())
+	if got.code != http.StatusOK || strings.TrimSpace(got.body) != "{"+left+"}" ||
+		loads.saves != 1 || setup.saves != 0 {
+		t.Errorf("turned off: %d %s", got.code, got.body)
+	}
+
+	tells(s, http.StatusNotFound, left)
+
+	routed, _ := aircraftServerOf(t, &cfg)
+	copyRoute(t, cfg.Dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
+	tells(routed, http.StatusOK, left)
+
+	routesOff, _ := aircraftServerOf(t, &routeserver.Config{Off: true, SetupLoads: loads})
+	tells(routesOff, http.StatusNotFound, left)
+
+	without, _ := aircraftServerOf(t, &routeserver.Config{Setup: setup})
+	tells(without, http.StatusNotFound, loaded)
+
+	const logged = "the EFB turned the fuel and payload in the cockpit set-up off"
+	if strings.Count(out.String(), logged) != 1 {
+		t.Errorf("logged:\n%s", out)
 	}
 }
 
@@ -343,7 +402,7 @@ func TestSetupDoneForEFB(t *testing.T) {
 
 	// Changed without a request without it between, as the set-up read
 	// its values again: logged as checked again, not as a second set-up.
-	again := done + " (set again after the aircraft put back 6,000 ft)"
+	again := done + " (set again after it changed to 6,000 ft)"
 	againQuery := "&" + routeserver.SetupDoneParam + "=" + url.QueryEscape(again)
 	get(t, s, routeserver.Addr, avionics+againQuery, coui)
 
@@ -359,14 +418,14 @@ func TestSetupDoneForEFB(t *testing.T) {
 	// The route saved again, the set-up set again what it changed: logged
 	// as such, its own read again as checked again.
 	setAgain := "Cockpit set again: ALT 6500\nAutopilot altitude 6,500 ft: the route's first " +
-		"leg, changed in SkyDemon"
+		"leg, changed with the route"
 	get(t, s, routeserver.Addr,
 		avionics+"&"+routeserver.SetupDoneParam+"="+url.QueryEscape(setAgain), coui)
 	get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"="+
-		url.QueryEscape(setAgain+" (set again after the aircraft put back 4,500 ft)"), coui)
+		url.QueryEscape(setAgain+" (set again after it changed to 4,500 ft)"), coui)
 
 	if !strings.Contains(out.String(), "route: the G3000 set the cockpit again, as the route "+
-		"changed in SkyDemon: Cockpit set again: ALT 6500 | ") ||
+		"changed: Cockpit set again: ALT 6500 | ") ||
 		strings.Count(out.String(), "set the cockpit again") != 1 ||
 		strings.Count(out.String(), "checked again") != 2 {
 		t.Errorf("set again:\n%s", out)
@@ -379,7 +438,7 @@ func TestSetupDoneForEFB(t *testing.T) {
 		"Arrival EDDC: COM1 standby Tower 124.805",
 	} {
 		get(t, s, routeserver.Addr, avionics+"&"+routeserver.SetupDoneParam+"="+
-			url.QueryEscape(setAgain+" (set again after the aircraft put back 4,500 ft)\n"+
+			url.QueryEscape(setAgain+" (set again after it changed to 4,500 ft)\n"+
 				line), coui)
 
 		if !strings.Contains(out.String(), "route: the G3000 preset the COM radios' "+
@@ -491,7 +550,7 @@ func TestSetupDoneReadAgainLogged(t *testing.T) {
 		told("Cockpit set: QNH 1012; not taken: COM\n" +
 			"COM1 Ground went back to 124.000 after it was set, not set again: the set-up is off")
 		told("Cockpit set: QNH 1012, COM GND/ATIS\n" +
-			"Altimeter 1012 hPa (set again after the aircraft put back 1009 hPa)")
+			"Altimeter 1012 hPa (set again after it changed to 1009 hPa)")
 
 		log := out.String()
 		if strings.Count(log, "set up the cockpit") != 1 ||
@@ -499,6 +558,30 @@ func TestSetupDoneReadAgainLogged(t *testing.T) {
 			t.Errorf("logged:\n%s", log)
 		}
 	})
+}
+
+// Set up with a tap on the EFB app's Set up the cockpit now, the route
+// plugin's set-up is logged as another one though it set the same, and
+// its read again as checked again.
+func TestSetupTappedLogged(t *testing.T) {
+	t.Parallel()
+
+	s, out := setupServer(t, &setupSwitch{on: true}, false)
+
+	for _, done := range []string{
+		"Cockpit set: QNH 1013\nAltimeter 1013 hPa",
+		"Cockpit set: QNH 1013\nFor A - B: " + routeserver.SetupTapped + "10:00:00Z\nAltimeter 1013 hPa",
+		"Cockpit set: QNH 1013\nFor A - B: " + routeserver.SetupTapped + "10:00:00Z\nAltimeter 1013 hPa (set again)",
+		"Cockpit set: QNH 1013\nFor A - B: " + routeserver.SetupTapped + "10:01:00Z\nAltimeter 1013 hPa",
+	} {
+		get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
+			"="+url.QueryEscape(done), coui)
+	}
+
+	log := out.String()
+	if strings.Count(log, "set up the cockpit;") != 3 || strings.Count(log, "checked again") != 1 {
+		t.Errorf("logged:\n%s", log)
+	}
 }
 
 // In an aircraft that never takes a value, each set-up of the route

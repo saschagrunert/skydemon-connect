@@ -183,6 +183,11 @@ func (s *Server) readNewest(number int, revision string) (*loaded, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	return s.newestLocked(number, revision)
+}
+
+// newestLocked is readNewest's route of what was read last, with mu held.
+func (s *Server) newestLocked(number int, revision string) (*loaded, error) {
 	served := s.src.route
 
 	switch {

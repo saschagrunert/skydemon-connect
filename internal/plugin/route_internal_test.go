@@ -85,19 +85,20 @@ func fullRoute() route.Route {
 			FuelUnusable:  6,
 			FuelKgPerL:    0.84,
 		},
+		Picked:            true,
 		CockpitSetup:      true,
+		CockpitLoads:      true,
 		CockpitSetupDone:  "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
 		CockpitSetupState: "Cockpit set-up waits for the avionics' power",
-		SimBriefImported: &route.Imported{
-			ID: 1, Text: "New in SimBrief: Saved SimBrief's plan EDDK-EDLN, made just now, as " +
-				"SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon.",
-		},
+		RouteState:        "loaded",
+		RouteText:         "EDDK-EDLN loaded without 1 altitude",
+		RouteChosen:       true,
 		Notices: []route.Notice{{
-			ID: 1764500000001, Text: "SimBrief's new plan EDDK-EDLN waits for the end of the " +
-				"flight, then it is imported.", Warning: true,
+			ID: 1764500000001, Text: "openAIP refused the API key, …4f2a.", Warning: true,
 		}},
 		SimFlight:    2,
 		GDL90Weather: 3,
+		Wanted:       &route.Wanted{Do: "load", Route: "3F2A"},
 		Alternates:   []string{"EDLN", "EDDL"},
 		FormRoutes: []route.FormRoute{
 			{Number: 1, Name: "EDDK-EDLN"},

@@ -285,8 +285,8 @@ func openMSFS() msfsProcess { return win.OpenMSFS() }
 // onSessionEnd calls fn at logoff or shutdown, before Windows ends the
 // process, and closed when the app is asked to close, e.g. by taskkill
 // without /F. Without it, which only a failing window leads to, the app
-// is ended as before: the sim's session times out, the COM port is
-// closed by Windows. It returns why it can't.
+// is ended as before: the sim's session times out. It returns why it
+// can't.
 func onSessionEnd(fn, closed func()) error {
 	err := win.OnSessionEnd(fn, closed)
 	if err != nil {
@@ -420,15 +420,14 @@ func processAlive(o update.Owner) bool {
 	return err == nil && o.Started != 0 && started == o.Started
 }
 
-// reportUsage tells of a wrong option. Started by MSFS (-auto), where a box
-// would wait unseen at the sim's start, it goes to logfile.Other instead,
-// see logUsage, unless none can be written. It comes before the
-// single-instance mutex is taken: a box doesn't keep it.
+// reportUsage tells of a wrong option in a box, also as MSFS starts it
+// (-auto), and in logfile.Other, see logUsage: MSFS's entry, or a
+// shortcut, stays wrong until the pilot mends it, e.g. with an option this
+// version no longer has, and nothing else tells why the app doesn't run,
+// or why the update to it was undone. It comes before the single-instance
+// mutex is taken: a box doesn't keep it.
 func reportUsage(text string, auto bool) {
-	if auto && logUsage(text, logDirs(exePath())...) {
-		return
-	}
-
+	logUsage(text, auto, logDirs(exePath())...)
 	notify(text, true)
 }
 

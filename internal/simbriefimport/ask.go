@@ -14,7 +14,7 @@ import (
 // An import of the pilot's, of the plan simbrief.FileName holds already
 // but changed in SkyDemon since, e.g. its fuel or payload, asks whether
 // to replace it: the tray in a box, the EFB app on its card, see
-// keepOrAsk. The watch never asks: it keeps the pilot's, see autoSave.
+// keepOrAsk.
 
 // askMode is how an import of the pilot's asks, see keepOrAsk.
 type askMode int
@@ -110,8 +110,9 @@ func (s *Import) dropQuestion(id string) *question {
 }
 
 // takeQuestion is the question of id, see keepOrAsk, answered now, nil,
-// logged, for none open: answered already, asked anew since, or, past
-// its until, not answered in time, which keeps the pilot's.
+// logged, for none open: answered already, asked anew or another plan
+// saved since, or, past its until, not answered in time, which keeps the
+// pilot's.
 func (s *Import) takeQuestion(id string) *question {
 	asked := s.dropQuestion(id)
 
@@ -133,11 +134,11 @@ func (s *Import) takeQuestion(id string) *question {
 // saves its plan as an import does, SimBrief's fuel and payload and all,
 // the pilot's changes kept first as a copy, see keepChanges, so that the
 // answer can be undone, also one another MSFS package gave, unless its
-// user changed or a newer plan was seen since; else simbrief.FileName
-// keeps the pilot's changes. It returns what to tell,
-// or why nothing was replaced: routeserver.ErrNoQuestion for a question
-// no longer open, see takeQuestion. Replacing, it runs as the import that
-// runs at a time, see take.
+// user changed since; else simbrief.FileName keeps the pilot's changes.
+// It returns what to tell, or why nothing was replaced:
+// routeserver.ErrNoQuestion for a question no longer open, see
+// takeQuestion. Replacing, it runs as the import that runs at a time,
+// see take.
 func (s *Import) answer(ctx context.Context, id string, replace bool) (string, error) {
 	asked := s.takeQuestion(id)
 
@@ -148,7 +149,7 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (string, e
 		s.log.Printf("simbrief: plan %s %s not replaced, as the pilot answered: %s keeps their "+
 			"changes", orDash(asked.plan.ID), asked.plan.Name(), simbrief.FileName)
 
-		return fmt.Sprintf(keptNoticeText, simbrief.FileName, asked.plan.Name()), nil
+		return fmt.Sprintf(keptText, simbrief.FileName, asked.plan.Name()), nil
 	}
 
 	u, _, err := User(s.appDir)
@@ -162,28 +163,20 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (string, e
 		return "", routeserver.ErrNoQuestion
 	}
 
-	if s.lastSeenOf(u) != seenOf(asked.plan, u) {
-		s.log.Printf("simbrief: plan %s %s not replaced: another plan was seen since it was asked",
-			orDash(asked.plan.ID), asked.plan.Name())
-
-		return "", routeserver.ErrNoQuestion
-	}
-
 	dir, text := s.routesDir()
 	if text != "" {
 		return "", importError(text)
 	}
 
-	done, isErr := s.save(ctx, dir, asked.plan)
+	text, isErr := s.save(ctx, dir, asked.plan)
 	if isErr {
-		return "", importError(done.text)
+		return "", importError(text)
 	}
 
 	s.log.Printf("simbrief: plan %s %s replaced %s, as the pilot answered", orDash(asked.plan.ID),
 		asked.plan.Name(), simbrief.FileName)
-	s.savedNow(asked.plan, u)
 
-	return done.text, nil
+	return text, nil
 }
 
 // answerTray answers the question of id the tray asked, see ForTray:

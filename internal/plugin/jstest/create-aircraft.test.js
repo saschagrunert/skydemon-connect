@@ -14,66 +14,7 @@ const {
   provenBy,
   response,
 } = require("./load.js");
-
-/** A Subject of the avionics framework that tells its subscribers. */
-const Subject = {
-  create: (v) => {
-    const handlers = [];
-    return {
-      get: () => v,
-      set: (x) => {
-        v = x;
-        for (const h of handlers) {
-          h(v);
-        }
-      },
-      sub: (h, now) => {
-        handlers.push(h);
-        if (now) {
-          h(v);
-        }
-        return { destroy: () => {} };
-      },
-    };
-  },
-};
-
-/** Elements as the avionics framework builds them, enough for the view. */
-const FSComponent = {
-  createRef: () => ({ instance: null }),
-  buildComponent: (tag, props, ...children) => {
-    const el = {
-      tag,
-      props: props || {},
-      children,
-      style: {},
-      textContent: "",
-      innerHTML: "",
-      listeners: {},
-      classList: { toggle: () => {} },
-      addEventListener(type, h) {
-        this.listeners[type] = h;
-      },
-      // Moved to its end, from where it was, as the DOM's.
-      appendChild(child) {
-        const from = child.parent.children;
-        from.splice(from.indexOf(child), 1);
-        this.children.push(child);
-        child.parent = this;
-        return child;
-      },
-    };
-    for (const child of children) {
-      if (child && typeof child === "object") {
-        child.parent = el;
-      }
-    }
-    if (props && props.ref) {
-      props.ref.instance = el;
-    }
-    return el;
-  },
-};
+const { LiveSubject: Subject, FSComponent } = require("./efb-helpers.js");
 
 /**
  * The app's scope, with the SimVars given, fetch net's, installed with

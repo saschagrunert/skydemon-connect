@@ -16,7 +16,7 @@
 //
 // make test-js ends a test file that still runs after a minute, see its
 // JS_TEST_TIMEOUT, in milliseconds: with it, that many walks need more,
-// e.g. SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=300000.
+// e.g. SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=600000.
 //
 // What the walks leave out, as the two scripts still look at the
 // aircraft each by its own timer, once a second, not at the same moment:

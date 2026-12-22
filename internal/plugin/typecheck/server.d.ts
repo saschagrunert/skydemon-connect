@@ -12,6 +12,7 @@ interface ServerRoute {
   routeNumber: number;
   routeCount: number;
   follows: string;
+  picked?: boolean;
   // Never null: the server serves no route without points.
   points: ServerPoint[];
   airports?: string[];
@@ -27,12 +28,16 @@ interface ServerRoute {
   performance: ServerPerformance | null;
   profile: ServerProfile | null;
   cockpitSetup: boolean;
+  cockpitLoads: boolean;
   cockpitSetupDone?: string;
   cockpitSetupState?: string;
-  simbriefImported?: ServerImported;
+  routeState?: string;
+  routeText?: string;
+  routeChosen?: boolean;
   notices?: ServerNotice[];
   simFlight?: number;
   gdl90Weather?: number;
+  wanted?: ServerWanted;
   alternates?: string[];
   formRoutes?: ServerFormRoute[];
   formRevision?: string;
@@ -46,11 +51,11 @@ interface ServerFormRoute {
   name: string;
 }
 
-// route.Imported: the SimBrief plan SkyDemonConnect last imported by
-// itself.
-interface ServerImported {
-  id: number;
-  text: string;
+// route.Wanted: what the pilot has the route plugin do from the EFB app's
+// page.
+interface ServerWanted {
+  do: string;
+  route?: string;
 }
 
 // route.Notice: what SkyDemonConnect tells the pilot while MSFS runs, in
@@ -173,10 +178,11 @@ interface ImportResult {
   ask?: string;
 }
 
-// routeserver.SetupState: whether the cockpit set-up is on, as /cockpit-setup
-// answers.
+// routeserver.SetupState: whether the cockpit set-up, and the fuel and
+// payload in it, are on, as /cockpit-setup answers.
 interface SetupResult {
   cockpitSetup: boolean;
+  cockpitLoads: boolean;
 }
 
 // routeserver.WeatherPost: the sim's METARs as the EFB app sends them to

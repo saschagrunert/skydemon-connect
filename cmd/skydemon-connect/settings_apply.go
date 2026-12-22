@@ -25,6 +25,8 @@ type applied struct {
 	log               *log.Logger
 	now, later, boxes []string
 	msfs              tray.Told
+	// restart: a restart of the app applies a change of later.
+	restart bool
 }
 
 // add notes what, which changed, at once with live, else from the next
@@ -60,7 +62,10 @@ type fileChange struct {
 // file's in one write, and what applies at once, the SimBrief user's and
 // the openAIP key's files, and Start with Windows. A change that fails
 // keeps none of the others from being made. It returns what to tell:
-// what changed in a balloon, or in a box with what went wrong.
+// what changed in a balloon, or in a box with what went wrong, and to
+// ask for a restart where a change of the file waits for the next start:
+// the openAIP key, which only waits while no routes are served, alone
+// needs none.
 func (w *settingsWindow) apply(f *win.Form, seen *opened) tray.Told {
 	done := applied{log: w.s.l}
 
@@ -80,7 +85,9 @@ func (w *settingsWindow) apply(f *win.Form, seen *opened) tray.Told {
 			done.fail(err)
 		} else {
 			for _, c := range changes {
-				done.add(c.then())
+				what, live := c.then()
+				done.add(what, live)
+				done.restart = done.restart || !live
 			}
 		}
 	}
@@ -88,7 +95,10 @@ func (w *settingsWindow) apply(f *win.Form, seen *opened) tray.Told {
 	w.applyFiles(f, seen, &done)
 	w.applyLogon(f, seen, &done)
 
-	return done.told()
+	told := done.told()
+	told.Restart = done.restart
+
+	return told
 }
 
 // applyMSFS ticks Start with MSFS, with on, or unticks it, into done:
@@ -167,11 +177,6 @@ func (w *settingsWindow) fileChanges(f *win.Form, seen *opened) []fileChange {
 			continue
 		}
 
-		// An empty tablet keeps UDP off, as it was.
-		if c.label == labelTablet && seen.udpOff && f.Field(labelTablet).Text == "" {
-			continue
-		}
-
 		changes = append(changes, c.change(f.Field(c.label), seen))
 	}
 
@@ -179,7 +184,7 @@ func (w *settingsWindow) fileChanges(f *win.Form, seen *opened) []fileChange {
 }
 
 // tabletChange sends to the tablet typed, alone with this PC, else auto,
-// at once while UDP is on.
+// at once.
 func (w *settingsWindow) tabletChange(field *win.FormField, _ *opened) fileChange {
 	value := udpFor(field.Text)
 
@@ -211,25 +216,18 @@ func (w *settingsWindow) trafficChange(field *win.FormField, _ *opened) fileChan
 	}
 }
 
-// gdl90Change turns GDL90 on or off, at once while UDP is on.
+// gdl90Change turns GDL90 on or off, at once.
 func (w *settingsWindow) gdl90Change(field *win.FormField, _ *opened) fileChange {
-	return switchChange(field, optNoGDL90, "GDL90", w.s.useGDL90)
-}
-
-// switchChange is the change of the option name, which turns off what
-// field ticks, told as what, on or off: at once with use, else, nil,
-// from the next start.
-func switchChange(field *win.FormField, name, what string, use func(on bool)) fileChange {
 	enable := field.Checked
 
 	return fileChange{
-		setting: settingsfile.Setting{Name: name, Value: settingsfile.TrueValue, Remove: enable},
+		setting: settingsfile.Setting{
+			Name: optNoGDL90, Value: settingsfile.TrueValue, Remove: enable,
+		},
 		then: func() (string, bool) {
-			if use != nil {
-				use(enable)
-			}
+			w.s.useGDL90(enable)
 
-			return what + " " + prose.OnOff(enable), use != nil
+			return "GDL90 " + prose.OnOff(enable), true
 		},
 	}
 }
@@ -330,24 +328,18 @@ func (w *settingsWindow) applyFiles(f *win.Form, seen *opened, done *applied) {
 	done.add(what, live)
 }
 
-// applySimBrief saves the SimBrief user, into done, and tells the
-// import, whose next Check SimBrief now looks for the new user's latest.
+// applySimBrief saves the SimBrief user, which each import reads anew,
+// into done.
 func (s *liveSettings) applySimBrief(user string, done *applied) {
 	err := s.saveFile(simbriefimport.UserFile, user)
 
 	switch {
 	case err != nil:
 		done.fail(err)
-
-		return
 	case user == "":
 		done.add("SimBrief user removed", true)
 	default:
 		done.add("SimBrief user "+user, true)
-	}
-
-	if s.simbriefChanged != nil {
-		s.simbriefChanged()
 	}
 }
 

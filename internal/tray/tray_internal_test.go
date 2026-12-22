@@ -107,6 +107,104 @@ func TestOpenSettings(t *testing.T) {
 	(&tray{ui: &fakeUI{}}).command(idSettings)
 }
 
+// A change of the settings that waits for the next start asks whether to
+// restart now, in the box that tells it, an error in a box before, with
+// No the default; Yes has the app start again and quits the tray. Not as
+// the tray quits meanwhile, and without Options.Restart it isn't asked.
+func TestOpenSettingsRestart(t *testing.T) {
+	t.Parallel()
+
+	const text = "From the next start of SkyDemonConnect: SkyDemon routes on."
+
+	balloonTold := Told{Title: SettingsTitle, Text: text, Restart: true}
+	asked := text + "\n\n" + restartNowText
+
+	for _, tc := range []struct {
+		name           string
+		told           Told
+		yes, ends, off bool
+		boxes          []string
+		restarts       int
+	}{
+		{"yes", balloonTold, true, false, false, []string{asked}, 1},
+		{"no", balloonTold, false, false, false, []string{asked}, 0},
+		{
+			"long",
+			Told{Text: text, Info: true, Restart: true},
+			true, false, false,
+			[]string{asked},
+			1,
+		},
+		{
+			"with an error",
+			Told{Text: "Couldn't save the key.", Restart: true},
+			true, false, false,
+			[]string{"error: Couldn't save the key.", restartNowText},
+			1,
+		},
+		{"quits meanwhile", balloonTold, true, true, false, []string{asked}, 0},
+		{"can't restart", balloonTold, true, false, true, nil, 0},
+		{"live", Told{Title: SettingsTitle, Text: text}, true, false, false, nil, 0},
+	} {
+		asking, screen, logs := fakeTray(t)
+		restarts := 0
+
+		var boxes []string
+
+		if !tc.off {
+			asking.opts.Restart = func() {
+				restarts++
+
+				if asking.quitting {
+					t.Errorf("%s: quit before the app knows to start again", tc.name)
+				}
+			}
+		}
+
+		asking.opts.Settings = func() *SettingsWindow {
+			return &SettingsWindow{
+				Form: &win.Form{}, Apply: func(*win.Form) Told { return tc.told },
+			}
+		}
+		screen.onForm = func(*win.Form) (bool, error) { return true, nil }
+		screen.onBox = func(text string, isErr bool) {
+			if isErr {
+				text = "error: " + text
+			}
+
+			boxes = append(boxes, text)
+		}
+		screen.onConfirm = func(text string) bool {
+			boxes = append(boxes, text)
+
+			if !asking.modal {
+				t.Errorf("%s: a click on the icon would open the menu", tc.name)
+			}
+
+			if tc.ends {
+				asking.quit()
+			}
+
+			return tc.yes
+		}
+
+		asking.command(idSettings)
+
+		quits := restarts
+		if tc.ends {
+			quits = 1
+		}
+
+		if !slices.Equal(boxes, tc.boxes) || restarts != tc.restarts || screen.quits != quits ||
+			screen.noFirst != min(len(tc.boxes), 1) || asking.modal ||
+			(asking.pending != nil) != (tc.boxes == nil) ||
+			strings.Contains(logs.String(), "tray: quitting to start again") != (restarts > 0) {
+			t.Errorf("%s: boxes %q, restarts %d, quits %d, balloon %+v; log:\n%s", tc.name, boxes,
+				restarts, screen.quits, asking.pending, logs)
+		}
+	}
+}
+
 // Check for updates now runs the check and tells what it says in a
 // balloon of the updates; greyed out, a click does nothing.
 func TestCheckUpdates(t *testing.T) {
@@ -148,9 +246,9 @@ func TestCheckUpdates(t *testing.T) {
 	}
 }
 
-// A route's item of File on VATSIM or Plan in SimBrief hands its number
-// on, the plain items 0, for the route handed out; the menu asks for the
-// routes each time it opens.
+// A route's item of File on VATSIM, Plan in SimBrief or Route for the
+// avionics hands its number on, the plain items 0, for the route handed
+// out; the menu asks for the routes each time it opens.
 func TestCommandRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -211,6 +309,37 @@ func TestCommandRoutes(t *testing.T) {
 		t.Errorf("filed %v, planned %v", filed, planned)
 	}
 
+	// Route for the avionics, the submenu there only where it can.
+	hasUse := func() bool {
+		return slices.ContainsFunc(shownMenu, func(m menuItem) bool {
+			return m.text == useRoutesText && m.sub != nil
+		})
+	}
+
+	var used []int
+
+	pick = idUseRoute + 2
+
+	clicked.showMenu()
+
+	if hasUse() {
+		t.Errorf("without it: menu %+v", shownMenu)
+	}
+
+	clicked.opts.UseRoute = func(route int, revision string, _ func(string, bool)) {
+		if revision != "save" {
+			t.Errorf("route %d, revision %q", route, revision)
+		}
+
+		used = append(used, route)
+	}
+
+	clicked.showMenu()
+
+	if !hasUse() || !slices.Equal(used, []int{2}) || len(filed) != 2 || len(planned) != 2 {
+		t.Errorf("used %v, filed %v, planned %v, menu %+v", used, filed, planned, shownMenu)
+	}
+
 	// Without the forms, nothing.
 	clicked.opts.VATSIM, clicked.opts.SimBrief = nil, nil
 	pick = idVATSIMRoute + 1
@@ -247,19 +376,19 @@ func TestCommandOpenLogWithoutLog(t *testing.T) {
 
 var errNoBrowser = errors.New("no browser")
 
-// File on VATSIM, Plan in SimBrief, Import latest SimBrief plan, Save
-// route for MSFS and Check SimBrief now hand the click on, each its own,
-// with the tray's report, whose notes wait for the tray's thread;
-// without, nothing happens. A log that doesn't open is told.
+// File on VATSIM, Plan in SimBrief, Import latest SimBrief plan and Save
+// route for MSFS hand the click on, each its own, with the tray's report,
+// whose notes wait for the tray's thread; without, nothing happens. A log
+// that doesn't open is told.
 func TestCommandVATSIM(t *testing.T) {
 	t.Parallel()
 
 	var (
-		filed, planned           int
-		imported, saved, checked int
-		helped                   int
-		shown                    []string
-		opened                   []string
+		filed, planned  int
+		imported, saved int
+		helped          int
+		shown           []string
+		opened          []string
 	)
 
 	clicked := &tray{
@@ -290,8 +419,7 @@ func TestCommandVATSIM(t *testing.T) {
 
 				reportSaved("saved for MSFS", `C:\Plans`)
 			},
-			CheckSimBrief: func() { checked++ },
-			Help:          func(func(string, bool)) { helped++ },
+			Help: func(func(string, bool)) { helped++ },
 		},
 		notes: make(chan note, 8),
 		ui: &fakeUI{
@@ -310,7 +438,6 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idSimBrief)
 	clicked.command(idImport)
 	clicked.command(idMSFSPlan)
-	clicked.command(idLook)
 	clicked.command(idLog)
 	clicked.command(idHelp)
 
@@ -318,18 +445,17 @@ func TestCommandVATSIM(t *testing.T) {
 	clicked.command(idHelp)
 
 	clicked.opts.VATSIM, clicked.opts.SimBrief, clicked.opts.Import = nil, nil, nil
-	clicked.opts.MSFSPlan, clicked.opts.CheckSimBrief = nil, nil
+	clicked.opts.MSFSPlan = nil
 	clicked.command(idVATSIM)
 	clicked.command(idSimBrief)
 	clicked.command(idImport)
 	clicked.command(idMSFSPlan)
-	clicked.command(idLook)
 
-	if filed != 1 || planned != 2 || imported != 1 || saved != 1 || checked != 1 ||
-		helped != 1 || !slices.Equal(opened, []string{`C:\x.log`}) ||
+	if filed != 1 || planned != 2 || imported != 1 || saved != 1 || helped != 1 ||
+		!slices.Equal(opened, []string{`C:\x.log`}) ||
 		!slices.Equal(shown, []string{`Couldn't open the log C:\x.log.`}) {
-		t.Errorf("filed %d, planned %d, imported %d, saved %d, checked %d, opened %q, shown %q",
-			filed, planned, imported, saved, checked, opened, shown)
+		t.Errorf("filed %d, planned %d, imported %d, saved %d, opened %q, shown %q",
+			filed, planned, imported, saved, opened, shown)
 	}
 
 	for _, want := range []note{
@@ -1445,8 +1571,8 @@ func TestProblemBalloonTakenBack(t *testing.T) {
 
 // Problems of the feed, see TestQuietProblem.
 var (
-	errNoDLL = errors.New("SimConnect.dll not found")
-	errNoCOM = errors.New("COM11 not found")
+	errNoDLL  = errors.New("SimConnect.dll not found")
+	errNoOpen = errors.New("MSFS did not answer the connection")
 )
 
 // The feed's problem that Quiet leaves out, e.g. while MSFS runs, shows
@@ -1486,10 +1612,10 @@ func TestQuietProblem(t *testing.T) {
 
 	quiet = false
 
-	trayIcon.opts.Feed.SetError(errNoCOM)
+	trayIcon.opts.Feed.SetError(errNoOpen)
 	trayIcon.refresh()
 
-	if !slices.Equal(infos, []string{"COM11 not found"}) {
+	if !slices.Equal(infos, []string{"MSFS did not answer the connection"}) {
 		t.Errorf("not quiet: balloons %q", infos)
 	}
 }
@@ -1829,38 +1955,58 @@ func TestWelcomeWithRestart(t *testing.T) {
 		return was
 	}}}
 
-	first := trayIcon.welcome()
-	second := trayIcon.welcome()
+	first := trayIcon.welcome(false)
+	second := trayIcon.welcome(false)
 
 	if first != withRestart(welcomeText) || second != welcomeText {
 		t.Errorf("welcome %q, then %q", first, second)
 	}
 }
 
-// With Start with MSFS ticked, the welcome doesn't say to tick it;
-// unticked, or without the exe's path, it does.
+// The welcome says to tick Start with MSFS in the settings, which a click
+// on it opens, also without the exe's path; with it ticked, it says so,
+// and a click does nothing.
 func TestWelcomeStartsWithMSFS(t *testing.T) {
 	t.Parallel()
 
-	starts := false
-	trayIcon := &tray{ui: &fakeUI{}, opts: Options{MSFSStarts: func() bool { return starts }}}
-
 	for _, tc := range []struct {
-		starts bool
-		want   string
+		name   string
+		starts func() bool
+		text   string
+		opened int
 	}{
-		{false, welcomeText},
-		{true, welcomeStartsText},
+		{"unticked", func() bool { return false }, welcomeText, 1},
+		{"ticked", func() bool { return true }, welcomeStartsText, 0},
+		{"no path", nil, welcomeText, 1},
 	} {
-		starts = tc.starts
-
-		if got := trayIcon.welcome(); got != tc.want {
-			t.Errorf("%v: %q", tc.starts, got)
+		greeted, _ := shellTray(t, &fakeShell{})
+		greeted.opts.MSFSStarts = tc.starts
+		greeted.opts.Settings = func() *SettingsWindow {
+			return &SettingsWindow{Form: &win.Form{}}
 		}
-	}
 
-	if got := (&tray{ui: &fakeUI{}}).welcome(); got != welcomeText {
-		t.Errorf("without the exe's path: %q", got)
+		opened := 0
+		fakeOf(greeted).onForm = func(*win.Form) (bool, error) {
+			opened++
+
+			return false, nil
+		}
+
+		greeted.refresh()
+		greeted.greet()
+
+		if got := greeted.nid.info; got != tc.text {
+			t.Errorf("%s: welcome %q, want %q", tc.name, got, tc.text)
+		}
+
+		// Clicked twice, as Windows may tell: opened once.
+		greeted.trayClick(ninBalloonUserClick)
+		greeted.trayClick(ninBalloonUserClick)
+
+		if opened != tc.opened {
+			t.Errorf("%s: a click opened the settings %d times, want %d", tc.name, opened,
+				tc.opened)
+		}
 	}
 }
 

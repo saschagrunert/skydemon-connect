@@ -48,12 +48,15 @@ function modelOf(app) {
 
 /**
  * The page of app, the EFB app installed, as far as a scenario asks it:
- * { status, setup, setupState, flight, setupLines, times, canSend },
+ * { status, setup, setupState, flight, setupLines, times, live, canSend,
+ * canLoad, canSetUp },
  * the values its view subscribes to, each with get() and sub(handler,
  * now), in turn the status line, the cockpit set-up's summary, what a
  * set-up does meanwhile, the name of a flight without a route, the
- * set-up's lines, the block times, and whether the page has Send to
- * avionics; and tapSend(), what a tap on that does.
+ * set-up's lines, the block times, the pilot log's live values, and
+ * whether the page has Send to avionics, or Load in the G1000 in its
+ * place, and Set up the cockpit now; and tapSend() and tapSetUp(), what
+ * a tap on the one and on the other does.
  */
 function efbPage(app) {
   const model = modelOf(app);
@@ -64,8 +67,11 @@ function efbPage(app) {
     "noRoute",
     "setupLines",
     "times",
+    "live",
     "canSend",
+    "canSetUp",
     "sendNewest",
+    "setUpNow",
   ]);
   return {
     status: m.status,
@@ -74,8 +80,13 @@ function efbPage(app) {
     flight: m.noRoute,
     setupLines: m.setupLines,
     times: m.times,
-    canSend: m.canSend,
+    live: m.live,
+    // Where a route plugin loads the routes, the button loads them there.
+    canSend: { get: () => !!m.canSend.get() && !model.avionics },
+    canLoad: { get: () => !!m.canSend.get() && !!model.avionics },
+    canSetUp: { get: () => !!m.canSetUp.get() },
     tapSend: () => m.sendNewest.call(model),
+    tapSetUp: () => m.setUpNow.call(model),
   };
 }
 

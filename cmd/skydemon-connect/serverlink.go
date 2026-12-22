@@ -24,8 +24,9 @@ var errFormsNoRoutes = errors.New("SkyDemon's Routes folder not found")
 // Save route for MSFS tell before the route server runs.
 const formsReadyText = "SkyDemon's routes aren't ready yet; try again in a moment."
 
-// trayForm is a form the tray opens in the browser: what it tells when
-// the form doesn't open, and how the route server opens it.
+// trayForm is a form the tray opens in the browser, or, see avionicsTray,
+// what it does with a route picked alike: what it tells when the form
+// doesn't open, and how the route server opens it.
 type trayForm struct {
 	// name is the form's, e.g. "VATSIM's flight plan form", and noPlan
 	// starts what is told when the route makes none.
@@ -49,6 +50,13 @@ func simbriefTray() trayForm {
 		name: "SimBrief's dispatch page", noPlan: "No plan for SimBrief: ",
 		open: (*routeserver.Server).OpenSimBriefRoute,
 	}
+}
+
+// avionicsTray hands out a route to the avionics, for Route for the
+// avionics: no form, so without a name, as it only fails as one whose
+// route makes none.
+func avionicsTray() trayForm {
+	return trayForm{noPlan: "Route not handed out: ", open: (*routeserver.Server).PickRoute}
 }
 
 // failedText says that no browser opened the form.
@@ -82,13 +90,12 @@ type serverLink struct {
 	// server is made.
 	importer routeserver.Importer
 	answer   routeserver.Answerer
-	// simbrief notes the route Plan in SimBrief sent, and has the EFB app
-	// told of a plan Check SimBrief now imported; nil for none. Set before
-	// the route server is made.
-	simbrief *simbriefimport.Watch
 	// setup keeps the cockpit set-up's switch, nil for the one in appDir,
 	// see cockpitSetupOf, or a test's.
 	setup routeserver.Setup
+	// setupLoads keeps alike the switch of the fuel and payload in it,
+	// see cockpitLoadsOf.
+	setupLoads routeserver.Setup
 	// simFlight is the flight the sim runs, see
 	// routeserver.Config.SimFlight, nil for none. Set before the route
 	// server is made.
@@ -130,22 +137,18 @@ func newServerLink(airports *airportStore, dir string, l *log.Logger) *serverLin
 // configure has the route server of cfg open the forms through f, see
 // setServer, import through its importer and answer, give SimBrief's
 // weights in the units of the plan fetched last, and name the pilot's
-// SimBrief airframe of the plans fetched, see fetched, tell its
-// SimBrief watch when a plan is about to be made, keep the cockpit
-// set-up's switch in its setup, tell the sim's flight by its simFlight,
-// and hand its weather the sim's METARs.
+// SimBrief airframe of the plans fetched, see fetched, keep the cockpit
+// set-up's switches in its setup and setupLoads, tell the sim's flight by
+// its simFlight, and hand its weather the sim's METARs.
 func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 	cfg.Importer, cfg.Answer = link.importer, link.answer
 	cfg.SimBriefPounds = link.simbriefPounds
 	cfg.SimBriefAirframes = link.simbriefAirframes
 	cfg.Setup = cockpitSetupOf(link.setup, link.log)
+	cfg.SetupLoads = cockpitLoadsOf(link.setupLoads, link.log)
 	cfg.SimFlight = link.simFlight
 	cfg.Weather = link.weather
-
-	if link.simbrief != nil {
-		link.simbrief.Configure(cfg)
-	}
 }
 
 // fetched notes the units of plan, the pilot's latest SimBrief plan as

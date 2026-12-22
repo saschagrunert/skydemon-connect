@@ -34,9 +34,12 @@
   const IMPORT_HINT = "Uses the SimBrief user set in the tray's Settings";
   const FILE_HINT = "Opens in the PC's browser";
   const FILE_ROUTES_HINT = "Opens the route picked in the PC's browser";
+  const USE_HINT = "Use this route hands the route picked to the avionics";
   const SETUP_HINT =
     "At the route's start: fuel and payload, radios, QNH, heading, course" +
     " and altitude; without a route, the airport's QNH and radios";
+  // The switch of the set-up's fuel and payload, before "on" or "off".
+  const LOADS_SWITCH = "With fuel and payload: ";
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
 
   /**
@@ -92,10 +95,13 @@
         "file",
         "plan",
         "fileRoutes",
+        "useButtons",
+        "use",
         "fileLine",
         "statusCard",
         "sendButtons",
         "send",
+        "setUp",
         "routeBox",
         "route",
         "fuelCard",
@@ -108,6 +114,7 @@
         "times",
         "toolsCard",
         "setupSwitch",
+        "loadsSwitch",
         "switchLine",
         "create",
         "createLine",
@@ -252,13 +259,19 @@
             button("plan", "Plan in SimBrief"),
           ),
           div("fileRoutes", "sdc-buttons"),
+          div("useButtons", "sdc-buttons", button("use", "Use this route")),
           div("fileLine", "sdc-dim"),
         ),
         div(
           "statusCard",
           "sdc-card sdc-stack",
           ...fold("status"),
-          div("sendButtons", "sdc-buttons", button("send", "Send to avionics")),
+          div(
+            "sendButtons",
+            "sdc-buttons",
+            button("send", "Send to avionics"),
+            button("setUp", SET_UP_NOW),
+          ),
         ),
         div("routeBox", "sdc-box", ...fold("route"), div("route", "")),
         div(
@@ -282,7 +295,12 @@
           ...fold(
             "tools",
             div("", "sdc-hint", SETUP_HINT),
-            div("", "sdc-buttons", button("setupSwitch", "Cockpit set-up: on")),
+            div(
+              "",
+              "sdc-buttons",
+              button("setupSwitch", "Cockpit set-up: on"),
+              button("loadsSwitch", LOADS_SWITCH + "on"),
+            ),
             div("switchLine", "sdc-dim"),
             div("", "sdc-hint", CREATE_HINT),
             div(
@@ -308,6 +326,7 @@
         r[ref].instance.addEventListener("click", then);
       };
       tap("send", () => sender.sendNewest());
+      tap("setUp", () => sender.setUpNow());
       tap("load", () => sender.loadNewest());
       tap("file", () => sender.fileOnVatsim());
       tap("plan", () => sender.planInSimBrief());
@@ -317,11 +336,13 @@
           sender.pickFileRoute(number);
         }
       });
+      tap("use", () => sender.useFileRoute());
       tap("create", () => sender.createAircraft());
       tap("import", () => sender.importSimBrief());
       tap("replace", () => sender.answerSimBrief(true));
       tap("keep", () => sender.answerSimBrief(false));
       tap("setupSwitch", () => sender.toggleSetup());
+      tap("loadsSwitch", () => sender.toggleLoads());
       for (const name of Object.keys(this.open)) {
         tap(name + "Fold", () => this.toggle(name));
       }
@@ -355,6 +376,7 @@
         sender.setupLines.sub(status),
         sender.setupState.sub(status),
         sender.canSend.sub(status),
+        sender.canSetUp.sub(status),
         sender.details.sub(route),
         sender.taxiStatus.sub(fuel),
         sender.canLoad.sub(fuel),
@@ -368,10 +390,13 @@
         sender.fileStatus.sub(plan),
         sender.fileRoutes.sub(plan),
         sender.filePicked.sub(plan),
+        sender.canUse.sub(plan),
         sender.importStatus.sub(plan),
         sender.importQuestion.sub(plan),
         sender.setupSwitch.on.sub(tool),
         sender.setupSwitch.status.sub(tool),
+        sender.loadsSwitch.on.sub(tool),
+        sender.loadsSwitch.status.sub(tool),
         sender.createStatus.sub(tool),
         sender.created.sub(tool),
         sender.connectVersion.sub(tool),
@@ -576,19 +601,28 @@
 
     /**
      * Shows the parts and buttons as the page and the parts' lines have
-     * them: Send to avionics and Load fuel and payload where the page
-     * needs them, see PageState, with why for Load, else only below their
-     * part's line, opened, where they can; each part's triangle where it
-     * has more to show; the fuel and payload's card only where it says
-     * something.
+     * them: Send to avionics, Set up the cockpit now and Load fuel and
+     * payload where the page needs them, see PageState, with why for Load,
+     * else only below their part's line, opened, where they can; each
+     * part's triangle where it has more to show; the fuel and payload's
+     * card only where it says something.
      */
     showParts() {
       const s = this.props.sender;
       const page = s.page.get();
       const lines = this.setupShown().lines.length > 0;
       const canSend = s.canSend.get();
-      this.fold("status", lines || (canSend && !page.send), lines);
-      this.shown("sendButtons", page.send || (this.open.status && canSend));
+      const canSetUp = s.canSetUp.get();
+      this.fold(
+        "status",
+        lines || (canSend && !page.send) || (canSetUp && !page.setUp),
+        lines,
+      );
+      const send = page.send || (this.open.status && canSend);
+      const setUp = page.setUp || (this.open.status && canSetUp);
+      this.shown("send", send);
+      this.shown("setUp", setUp);
+      this.shown("sendButtons", send || setUp);
 
       this.fold("route", !!this.routeShown(), true);
 
@@ -658,9 +692,7 @@
         ),
       );
       this.html("statusMore", setupHtml(setup.lines));
-      this.refs.send.instance.textContent = sent
-        ? "Send again"
-        : "Send to avionics";
+      this.refs.send.instance.textContent = s.sendText();
       this.showParts();
     }
 
@@ -721,7 +753,8 @@
      * else a hint, and the buttons that answer its question while it
      * asks one, in place of File on VATSIM's; File on VATSIM and Plan in
      * SimBrief only when a route can open them, of a file of several
-     * with a row of its routes below, to pick the one they open with,
+     * with a row of its routes below, to pick the one they open with, and
+     * Use this route once that isn't the one handed out, to have it be,
      * with what they said, else a hint, the line also once the route
      * went, without a row left for the buttons.
      */
@@ -738,32 +771,53 @@
       const can = s.canFile.get();
       const filed = s.fileStatus.get();
       const routes = s.fileRoutes.get();
+      const canUse = s.canUse.get();
       this.html(
         "fileLine",
         filed
           ? escapeHtml(filed)
-          : hint(routes.length > 0 ? FILE_ROUTES_HINT : FILE_HINT),
+          : hint(
+              canUse
+                ? USE_HINT
+                : routes.length > 0
+                  ? FILE_ROUTES_HINT
+                  : FILE_HINT,
+            ),
       );
       this.shown("fileLine", can || filed !== "");
       this.html("fileRoutes", fileRoutesHtml(routes, s.filePicked.get()));
       // While the import asks, its buttons are the card's only row.
       this.shown("buttons", can && !asking);
       this.shown("fileRoutes", can && !asking && routes.length > 0);
+      this.shown("useButtons", can && !asking && canUse);
     }
 
     /**
      * The tools' line, which tells the cockpit set-up's switch also while
-     * they are closed, the switch, what it and Create SkyDemon aircraft
-     * said, and at their end SkyDemonConnect's version, once an answer
-     * told it.
+     * they are closed, and that its fuel and payload are off, the
+     * switches, what they and Create SkyDemon aircraft said, and at their
+     * end SkyDemonConnect's version, once an answer told it.
      */
     showTools() {
       const s = this.props.sender;
-      const on = "Cockpit set-up: " + (s.setupSwitch.on.get() ? "on" : "off");
-      this.html("toolsLine", listHtml(["Tools", escapeHtml(on)]));
+      const isOn = s.setupSwitch.on.get();
+      const loads = s.loadsSwitch.on.get();
+      const on = "Cockpit set-up: " + (isOn ? "on" : "off");
+      this.html(
+        "toolsLine",
+        listHtml([
+          "Tools",
+          escapeHtml(on + (isOn && !loads ? ", without fuel and payload" : "")),
+        ]),
+      );
       this.refs.setupSwitch.instance.textContent = on;
+      this.refs.loadsSwitch.instance.textContent =
+        LOADS_SWITCH + (loads ? "on" : "off");
       for (const [ref, text] of [
-        ["switchLine", s.setupSwitch.status.get()],
+        [
+          "switchLine",
+          s.setupSwitch.status.get() || s.loadsSwitch.status.get(),
+        ],
         ["createLine", s.createStatus.get()],
       ]) {
         this.html(ref, escapeHtml(text));

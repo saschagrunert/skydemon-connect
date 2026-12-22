@@ -42,7 +42,7 @@ test("a takeoff after two minutes and ten seconds on blocks with the engine runn
     efb.log.told(NEW_FLIGHT + ": no route for it");
     g1000.mfd.told("No route for this flight: EDAA-EDBB, 13 NM from takeoff");
     efb.status.told(
-      "No route for this flight: your newest, EDAA-EDBB, 13 NM from takeoff",
+      "No route for this flight: your newest, EDAA-EDBB, starts 13 NM from where you took off. To use it, tap Load in the G1000",
     );
     // The EFB app's page names the new flight by where it took off, and
     // the block times on it are the new flight's.
@@ -80,6 +80,6 @@ test("creeps forward of 1.5 s split the stand: the takeoff after them is no new 
     g1000.log.never(NEW_FLIGHT);
     efb.log.never(NEW_FLIGHT);
     g1000.mfd.never(/^SkyDemonConnect: No route for this flight/);
-    assert.match(efb.status.last, /^The G1000 loads /);
+    assert.match(efb.status.last, /^The G1000: EDAA-EDBB loaded$/);
     assert.equal(efb.times().takeoff, tookOff);
   }));

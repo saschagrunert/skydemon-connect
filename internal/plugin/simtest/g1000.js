@@ -102,6 +102,11 @@ function fmsOf(world, who) {
   const S = PLAN_FRAMEWORK.FlightPlanSegmentType;
   const enroute = [];
   const state = { origin: null, destination: null, loads: 0, inAir: 0 };
+  const clear = () => {
+    enroute.length = 0;
+    state.origin = null;
+    state.destination = null;
+  };
   const airport = (facility) =>
     facility
       ? [{ leg: { type: LEG_AT_AIRPORT, fixIcao: facility.icao }, flags: 0 }]
@@ -136,9 +141,7 @@ function fmsOf(world, who) {
     hasPrimaryFlightPlan: () => true,
     getPrimaryFlightPlan: () => fpl,
     emptyPrimaryFlightPlan: () => {
-      enroute.length = 0;
-      state.origin = null;
-      state.destination = null;
+      clear();
       state.loads++;
       if (!world.sim.onGround()) {
         state.inAir++;
@@ -169,6 +172,7 @@ function fmsOf(world, who) {
   };
   return {
     fms,
+    clear,
     idents,
     get loads() {
       return state.loads;
@@ -333,7 +337,8 @@ function messageElement(world, mfd) {
  * what the pilot sees and does there. mfd are the messages the MFD
  * showed, those the pilot could see, see messageElement, flightPlan()
  * the idents its flight plan holds, loads how often a route was loaded
- * into it, inAir of them off the ground, question() and answer(choice)
+ * into it, inAir of them off the ground, deletePlan() has the pilot
+ * delete the flight plan, question() and answer(choice)
  * its dialog's, see dialogOf, and totalizer() its fuel totalizer's fuel,
  * see busOf. plugin is the plugin itself, for adapter.js alone.
  */
@@ -401,6 +406,7 @@ function g1000(world) {
     get inAir() {
       return plan.inAir;
     },
+    deletePlan: plan.clear,
     question: dialog.question,
     answer: dialog.answer,
     totalizer: () => bus.state.totalizer,

@@ -22,14 +22,14 @@ const (
 	// addedSaved comes before the options Start with MSFS saved as
 	// settings, if it saved any, and addedSkipped before those of the old
 	// entry it left out, as the settings have others, and addedDropped
-	// before those it dropped, as they can't be read; the counts stand in
-	// for them where they are too long for the balloon.
+	// before those it dropped, as they don't work, see entryOptions; the
+	// counts stand in for them where they are too long for the balloon.
 	addedSaved        = "Saved as settings: "
 	addedSkipped      = "Left out, as the settings have others: "
-	addedDropped      = "Dropped, as they can't be read: "
+	addedDropped      = "Dropped, as they don't work: "
 	addedSavedCount   = "Options saved as settings: %d. "
 	addedSkippedCount = "Options left out, as the settings have others: %d (see the log). "
-	addedDroppedCount = "Options dropped, as they can't be read: %d (see the log). "
+	addedDroppedCount = "Options dropped, as they don't work: %d (see the log). "
 	// partlyLog stands in for the options of old entries left out or
 	// dropped after a Start with MSFS that changed some exe.xml files
 	// only.
@@ -39,8 +39,8 @@ const (
 // savedOptions are what msfsStart.save did, each option as the settings
 // have it, e.g. "udp=127.0.0.1,192.168.1.23": Saved are the options it
 // saved as settings, Skipped those of the entries it left out, as the
-// settings have others, and Dropped those of the entries that can't be
-// read, as they are, e.g. "-nope", which go with the entry.
+// settings have others, and Dropped those of the entries that don't
+// work, as they are, e.g. "-nope", which go with the entry.
 type savedOptions struct {
 	Saved, Skipped, Dropped []string
 }
@@ -330,7 +330,7 @@ func partlyText(enable bool, done, failed []string) string {
 // addedMessage is the balloon text after Start with MSFS added its entry,
 // with -auto alone, and saved the options this copy was started with, and
 // those of the entry it replaced, as settings, but for those skipped, as
-// the settings have others, and those dropped, as they can't be read. All
+// the settings have others, and those dropped, as they don't work. All
 // are shown first, as they are, or counted, with the log to see, where
 // that leaves no room for the general text, which goes then.
 func addedMessage(saved savedOptions) string {

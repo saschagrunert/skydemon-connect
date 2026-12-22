@@ -36,6 +36,13 @@ type source struct {
 	// where it ends, before the next one was chosen: that one then
 	// follows none, see onGroundAgain.
 	edited bool
+	// picked is whether the pilot picked route, until it was flown to its
+	// end, and pickedAt when, also after that, zero for one served
+	// without: see pick. landed is whether the aircraft was on the ground
+	// at its end since, flown: see flownToEnd.
+	picked   bool
+	pickedAt time.Time
+	landed   bool
 	// fresh is whether route is the first of the first file read since
 	// the server started, also saved anew, chosen neither by the
 	// aircraft's position, by a look or as such a save started the file
@@ -112,7 +119,7 @@ func (src *source) shown() shown {
 
 	return shown{
 		route: src.route, routes: src.routes, revision: src.revision,
-		reason: src.reason, follows: src.follows,
+		reason: src.reason, follows: src.follows, picked: src.picked,
 	}
 }
 

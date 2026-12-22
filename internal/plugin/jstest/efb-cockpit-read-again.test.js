@@ -7,12 +7,13 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain, firstSet, settle } = require("./load.js");
-const { poll } = require("./efb-helpers.js");
+const { app, poll } = require("./efb-helpers.js");
 const {
   LEVEL_ROUTE,
   autopilotSender,
   ARMED,
   NAV_ROUTE,
+  navSavedAgain,
   cockpitSender,
 } = require("./efb-cockpit-helpers.js");
 
@@ -114,7 +115,7 @@ test("cockpit set-up: a value changed after its read back is set again, once, wh
     lines.some(
       (l) =>
         l.startsWith("Heading bug 093°: ") &&
-        l.endsWith(" (set again after the aircraft put back 120)"),
+        l.endsWith(" (set again after it changed to 120)"),
     ),
     lines.join("\n"),
   );
@@ -163,6 +164,88 @@ test("cockpit set-up: a value changed after its read back is set again, once, wh
       "[SkyDemonConnect] cockpit set-up: not read again, the flight was left",
     ),
   );
+});
+
+// A route plugin's set-up is the shared one, of which the app gets only
+// the lines: see pluginSetupWarn, READ_BACK_OFF.
+test("pluginSetupWarn, READ_BACK_OFF: know each line the set-up really says of a value not taken, or read back off", async () => {
+  const { pluginSetupWarn, READ_BACK_OFF } = app();
+  const ALT = "AUTOPILOT ALTITUDE LOCK VAR:1";
+  const cases = {
+    "nothing taken": {
+      ignores: [
+        "K:AP_ALT_VAR_SET_ENGLISH",
+        "K:HEADING_BUG_SET",
+        "K:VOR1_SET",
+        "K:KOHLSMAN_SET",
+        "K:BAROMETRIC",
+        "K:COM_RADIO_SET_HZ",
+        "K:NAV1_RADIO_SET_HZ",
+        "K:ADF_STBY_SET",
+      ],
+    },
+    "loaded in part": { route: navSavedAgain(0, 50) },
+    "gone back, taxiing": {
+      first: (values) => {
+        values["COM ACTIVE FREQUENCY:1"] = 124.85;
+        values["GROUND VELOCITY"] = 8;
+      },
+    },
+    "gone back, one twice": {
+      first: (values) => {
+        values["COM ACTIVE FREQUENCY:1"] = 124.85;
+        values["AUTOPILOT HEADING LOCK DIR:1"] = 120;
+      },
+      then: (values) => {
+        values["COM ACTIVE FREQUENCY:1"] = 124.85;
+      },
+    },
+    "stepped, short of it": {
+      first: (values) => {
+        values[ALT] = 2000;
+        Object.defineProperty(values, "K:AP_ALT_VAR_SET_ENGLISH", {
+          configurable: true,
+          set: () => {
+            values[ALT] = Math.min(values[ALT] + 1000, 4000);
+          },
+        });
+      },
+    },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    const box = { route: c.route || NAV_ROUTE, caught: {} };
+    box.timers = [15000, 1000, 2000, 500];
+    const { s, values, logged } = cockpitSender(box, {}, c.ignores);
+    await poll(s);
+    const was = s.setupLines.get().slice();
+    // The first read again, and that of what it set again, if any.
+    for (const change of c.first ? [c.first, c.then] : []) {
+      const again = box.caught[10000];
+      delete box.caught[10000];
+      if (change) {
+        change(values);
+      }
+      if (again) {
+        again();
+        await settle();
+      }
+    }
+    const lines = plain(s.setupLines.get());
+    // Those the set-up logged as errors, as not taken.
+    const off = lines.filter((l) =>
+      logged.error.some((e) => e.endsWith("cockpit set-up: " + l)),
+    );
+    assert.ok(off.length > 0, name + ": " + lines.join("\n"));
+    assert.deepEqual(
+      lines.filter((l) => pluginSetupWarn("Cockpit set: ALT…", [l])),
+      off,
+      name,
+    );
+    // A read again changes no line but by one of these.
+    for (const l of lines) {
+      assert.ok(was.includes(l) || READ_BACK_OFF.test(l), name + ": " + l);
+    }
+  }
 });
 
 test("cockpit set-up: a value put back is set again only as the set-up would set at all, and read again only in its flight", async () => {
@@ -487,7 +570,7 @@ test("cockpit set-up: a value the aircraft puts back after the first read again 
     assert.ok(t.s.setupLines.get().includes(atis));
     next(box)();
     await settle();
-    const line = atis + " (set again after the aircraft put back 124.850)";
+    const line = atis + " (set again after it changed to 124.850)";
     const lines = t.s.setupLines.get();
     assert.ok(lines.includes(line), lines.join("\n"));
     assert.ok(!lines.includes(atis));
@@ -714,7 +797,7 @@ test("cockpit set-up: a value the aircraft puts back after the first read again 
     await settle();
     assert.equal(t.values["NAV ACTIVE FREQUENCY:2"], 112.3);
     const line =
-      "NAV2 112.30 LEG: the route's second VOR (set again after the aircraft put back 110.50)";
+      "NAV2 112.30 LEG: the route's second VOR (set again after it changed to 110.50)";
     assert.deepEqual(
       t.s.setupLines.get(),
       lines.map((l) =>
@@ -838,7 +921,7 @@ test("cockpit set-up: the late read again sets again, once more, a value the fir
   };
   const count = () => t.all.filter(([e]) => e === "K:COM2_RADIO_SET_HZ").length;
   const line =
-    "COM2 ATIS 123.130: EDAA's, of the sim's airport data (set again after the aircraft put back 124.850)";
+    "COM2 ATIS 123.130: EDAA's, of the sim's airport data (set again after it changed to 124.850)";
   // Put back within the first read again: set again, kept.
   t.values["COM ACTIVE FREQUENCY:2"] = 124.85;
   next(10000)();

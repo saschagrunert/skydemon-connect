@@ -36,8 +36,8 @@ The page puts first what you need now:
   its routes below them, e.g. **2 EDNV-EDMK**, for **File on VATSIM**
   and **Plan in SimBrief** to open with it. It stays picked, also after
   a landing, until the file is saved anew or another is the newest; tap
-  the route handed out to follow it again. Then come the status line
-  and the route.
+  the route handed out to follow it again. **Use this route** hands the
+  one picked to the avionics. Then come the status line and the route.
 - **From the route's start on:** the status line, what the aircraft does
   now, the block times and the route; the card **Plan** further down.
 - **Tools**, at the end, closed: the
@@ -87,8 +87,9 @@ In flight in a window 1280 px wide: two columns.
 ### The status line
 
 The status line says what happened by itself, each on its own line after
-a dot: what was sent to the avionics and when, or that the newest route
-is [no route for this flight](#a-flight-without-a-route); and what
+a dot: what was sent to the avionics and when, or what the G1000, the
+G3000 or the G3X Touch did with the newest route, e.g. that it asks, or
+that it is [no route for this flight](#a-flight-without-a-route); and what
 [the cockpit set-up](cockpit-setup.md) set, also the route plugin's;
 tapped, it also says what it didn't set. The dot is green where it
 went, amber where the aircraft didn't take something, and grey else.
@@ -96,8 +97,15 @@ went, amber where the aircraft didn't take something, and grey else.
 **Send to avionics** is below the line while the route wasn't sent, e.g.
 one saved during the flight or away from its start. Tapped, the line
 also shows **Send again**. Either sends the route and sets up the
-cockpit for it anew where it can, see
-[Anew with a tap](cockpit-setup.md#anew-with-a-tap).
+cockpit for it anew where it can. Where the G1000, the G3000 or the G3X
+Touch loads the routes, the button loads the route there instead, e.g.
+**Load in the G1000**.
+
+Tap the status line to see all its buttons: **Load again in the G1000**
+once the route is loaded, and **Set up the cockpit now**, which sets up
+the cockpit anew, see
+[Anew with a tap](cockpit-setup.md#anew-with-a-tap). That one shows
+without a tap only after a landing where nothing was set up.
 
 ## The pilot log
 
@@ -142,7 +150,8 @@ The exact rules: [The pilot log](rules.md#the-pilot-log) and
 
 After three requests in a row failed, the page says so, and the route's
 buttons go until SkyDemonConnect answers again; the route stays shown,
-unless it is the flight before's.
+unless it is the flight before's, and a cockpit set-up that waits for
+the avionics' power still runs.
 It also says when SkyDemonConnect answers with an error or without a
 route, or another program answers in its place.
 
@@ -175,8 +184,7 @@ plan you want, see
 [Checking it is the right plan](simbrief.md#checking-it-is-the-right-plan).
 
 Where you changed that plan in SkyDemon since, the card asks whether to
-replace it, and it says what **Check SimBrief now** imported, see
-[New plans](simbrief.md#new-plans).
+replace it.
 
 ## A flight without a route
 
@@ -193,13 +201,13 @@ set-up sets up the airport you stand at instead, the pilot log is named
 after the airports, and the fuel and payload show what the aircraft
 holds.
 
-To use the route anyway, save it again in SkyDemon, even unchanged, or
-tap **Send to avionics**, which isn't there where the G1000, the G3000
-or the G3X Touch loads the routes. Getting to its start on the ground
-before you take off does it too, also after MSFS moved the aircraft or
-after a [turnaround](cockpit-setup.md#a-turnaround). After you land and
-shut down, it is decided again for the next flight: the newest route
-counts if it starts at your stand.
+To use the route anyway, tap **Send to avionics**, or **Load in the
+G1000** where the G1000, the G3000 or the G3X Touch loads the routes.
+Getting to its start on the ground before you take off does it too, also
+after MSFS moved the aircraft or after a
+[turnaround](cockpit-setup.md#a-turnaround). After you land and shut
+down, it is decided again for the next flight: the newest route counts
+if it starts at your stand, or you loaded or sent it since you landed.
 
 <img src="images/efb/no-route-936.png" width="420"
 alt="The EFB app on the tablet, 936 px wide, at EDDK before the flight:
@@ -240,8 +248,9 @@ away from its start, and three lines tapped: below the route's line
 which of its file's routes it is, Route 1 of 2, the aircraft, the rules
 and the cruise profile; below the fuel and payload each load with the
 station it goes onto, the endurance, and Load fuel and payload, as the
-cockpit set-up is off; and the Tools, with the switch Cockpit set-up:
-off, Create SkyDemon aircraft and SkyDemonConnect's version">
+cockpit set-up is off; and the Tools, with the switches Cockpit
+set-up: off and With fuel and payload: on, Create SkyDemon aircraft and
+SkyDemonConnect's version">
 
 The route's line, the fuel and payload, and **Tools** tapped, with the
 cockpit set-up off.

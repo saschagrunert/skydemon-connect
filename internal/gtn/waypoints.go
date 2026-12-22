@@ -386,7 +386,7 @@ func (w *Writer) placeWaypoints(path, data string, whole bool) (string, error) {
 
 	defer held.release()
 
-	b, err := w.own(path, maxWaypointsFile, ours)
+	b, err := w.own(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
@@ -478,23 +478,23 @@ func positionOf(point string) string {
 	return gfpPosition(lat, lon)
 }
 
-// own is the file at path, of up to maxSize bytes, if it is
-// SkyDemonConnect's, as match tells by what it holds, or why it isn't one
-// to replace or remove: errNotOurs for a link, another kind of file, one
-// too large, one match doesn't take, or one another user of the PC made;
-// an error fs.ErrNotExist matches for none. It is read once, without
-// waiting for a file another program has open, as the file is written,
-// see replaceFile: with the Writer locked, and a read that fails is
-// tried again later, as a write is.
-func (w *Writer) own(path string, maxSize int64, match func([]byte) bool) ([]byte, error) {
-	b, err := fileio.ReadRegularFileAtMostOnce(path, maxSize)
+// own is the file of user waypoints at path, if it is SkyDemonConnect's,
+// as ours tells by what it holds, or why it isn't one to replace or
+// remove: errNotOurs for a link, another kind of file, one too large, one
+// ours doesn't take, or one another user of the PC made; an error
+// fs.ErrNotExist matches for none. It is read once, without waiting for a
+// file another program has open, as the file is written, see replaceFile:
+// with the Writer locked, and a read that fails is tried again later, as
+// a write is.
+func (w *Writer) own(path string) ([]byte, error) {
+	b, err := fileio.ReadRegularFileAtMostOnce(path, maxWaypointsFile)
 
 	switch {
 	case errors.Is(err, fileio.ErrNotRegular) || errors.Is(err, fileio.ErrTooBig):
 		return nil, errNotOurs
 	case err != nil:
 		return nil, fmt.Errorf("read: %w", err)
-	case !match(b):
+	case !ours(b):
 		return nil, errNotOurs
 	case w.trusted == nil:
 		return b, nil

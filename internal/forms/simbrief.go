@@ -404,12 +404,6 @@ func inThousands(kg, perUnit float64) string {
 	return strconv.FormatFloat(n/thousand, 'f', thousandDecimals, 64)
 }
 
-// SimBriefAirports are the departure and the destination SimBrief's
-// page is given, see SimBrief: ICAO codes, "" for ZZZZ.
-func (p *Plan) SimBriefAirports() (string, string) {
-	return known(p.Departure), known(p.Destination)
-}
-
 // count is n if known, "" otherwise.
 func count(n int, known bool) string {
 	if !known {

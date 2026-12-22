@@ -138,6 +138,11 @@ func TestRun(t *testing.T) {
 		f.Run(ctx)
 	}()
 
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
 	a, ok := conn.LocalAddr().(*net.UDPAddr)
 	if !ok {
 		t.Fatal("not a UDP addr")
@@ -157,9 +162,6 @@ func TestRun(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(buf[:n]), "XGPST,") {
 		t.Errorf("after SetTargets: %q %v", buf[:n], err)
 	}
-
-	cancel()
-	<-done
 }
 
 // The status says how many frames a second the sim sends, and nothing

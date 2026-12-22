@@ -344,7 +344,7 @@ func (s *Server) readLocked(f file, read *readRoutes) {
 
 		src.first(s.cfg.Flight)
 		src.good, src.goodRoutes = f, src.routes
-		src.route = src.routes[src.chosen]
+		src.serve()
 	}
 }
 

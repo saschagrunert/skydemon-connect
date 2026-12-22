@@ -28,6 +28,8 @@ class Clock {
     // atOnce counts the timers fired since the time last moved on.
     this.atOnce = 0;
     this.firedAt = EPOCH_MS;
+    // setBy: how much the sim's UTC was set, in seconds, see zulu.
+    this.setBy = 0;
   }
 
   /** The seconds since the session started. */
@@ -36,10 +38,12 @@ class Clock {
   }
 
   /**
-   * The sim's UTC, in seconds of the day, as its E:ZULU TIME tells it.
+   * The sim's UTC, in seconds of the day, as its E:ZULU TIME tells it:
+   * the clock's, but for how much the pilot set it, see setBy.
    */
   zulu() {
-    return (this.now % 86400000) / 1000;
+    const ms = this.now + Math.round(this.setBy * 1000);
+    return (((ms % 86400000) + 86400000) % 86400000) / 1000;
   }
 
   /**

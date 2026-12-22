@@ -44,21 +44,16 @@ body:
     attributes:
       label: Logs
       description: >
-        `SkyDemonConnect.log`, from tray menu → Open log, right after the
-        problem. If SkyDemonConnect was restarted since, also
-        `SkyDemonConnect.previous.log` from the same folder, and after two
-        restarts `SkyDemonConnect.previous-2.log`. If a balloon said
-        SkyDemonConnect stopped unexpectedly, also
-        `SkyDemonConnect.crash.log` from there. If MSFS starts it but it
-        doesn't run, also `SkyDemonConnect.other.log` next to the exe or in
-        `%LOCALAPPDATA%\SkyDemonConnect`. Drag the files here, or paste their
-        text. They show the names of your routes and of your aircraft in
-        SkyDemon and MSFS, with their registrations, the airports of your
-        SimBrief plans, the IP addresses and host names of your tablets,
-        and folders of your user profile, with your Windows user name:
-        remove what you don't want to share. If SkyDemonConnect doesn't
-        start at all, leave this empty and describe what you saw under
-        What happened.
+        All `SkyDemonConnect*.log` files next to `SkyDemonConnect.exe` and
+        in `%LOCALAPPDATA%\SkyDemonConnect` (paste that into Explorer's
+        address bar), soon after the problem: the third start after it
+        deletes its log. Drag the files here, or paste their text. They show
+        the names of your routes and of your aircraft in SkyDemon and MSFS,
+        with their registrations, the airports of your SimBrief plans, the
+        IP addresses and host names of your tablets, and folders of your
+        user profile, with your Windows user name: remove what you don't
+        want to share. If SkyDemonConnect doesn't start at all, leave this
+        empty and describe what you saw under What happened.
     validations:
       required: false
   - type: input

@@ -266,7 +266,7 @@
         // aircraft took it now, e.g. rounded, see takenLine, not as shown
         // before, e.g. changed meanwhile: also in the summary.
         s.got = got;
-        const why = " (set again after the aircraft put back " + back + ")";
+        const why = " (set again after it changed to " + back + ")";
         this.say(s, knobLine(s, now || s.line, why), false);
         return;
       }

@@ -249,8 +249,13 @@ type Route struct {
 	// one and stopped at this one's start: the route plugin then replaces
 	// that route, with the procedures the pilot added, by this one
 	// without asking. "" otherwise.
-	Follows string  `json:"follows"`
-	Points  []Point `json:"points"`
+	Follows string `json:"follows"`
+	// Picked is whether the pilot picked this one of its file's routes to
+	// be handed out, in the EFB app or the tray, until it was flown to its
+	// end: SavedAt is then when, also of one handed out already. The route
+	// server sets it as it does Follows.
+	Picked bool    `json:"picked,omitempty"`
+	Points []Point `json:"points"`
 	// Airports are the codes of the sim's airports at Points, by index,
 	// as the route server finds them among the sim's airports, by the
 	// plugins' rules, "" for a point that is no aerodrome or has none:
@@ -285,18 +290,25 @@ type Route struct {
 	// file.
 	Profile *Profile `json:"profile"`
 	// CockpitSetup is whether the route plugin and the EFB app set up the
-	// cockpit at the route's start, a setting of SkyDemonConnect's, and
+	// cockpit at the route's start, and CockpitLoads whether they load the
+	// fuel and payload then, settings of SkyDemonConnect's, and
 	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
 	// did, as its page shows it, "" for nothing, and CockpitSetupState
 	// what it does meanwhile, e.g. that it waits for the avionics' power:
 	// the route server sets them with each answer, as Follows.
 	CockpitSetup      bool   `json:"cockpitSetup"`
+	CockpitLoads      bool   `json:"cockpitLoads"`
 	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
 	CockpitSetupState string `json:"cockpitSetupState,omitempty"`
-	// SimBriefImported is, for the EFB app, the SimBrief plan
-	// SkyDemonConnect last imported by itself, or left in SimBrief, nil
-	// for none: the route server sets it with each answer, as Follows.
-	SimBriefImported *Imported `json:"simbriefImported,omitempty"`
+	// RouteState is, for the EFB app, what the route plugin did with this
+	// route, one of routeserver.RouteStates, e.g. "asked", while it asks
+	// LOAD or KEEP, "" for nothing told, and RouteText what the MFD said
+	// of it; RouteChosen that the pilot had the plugin load it since the
+	// last landing, so that it counts for the flight wherever it starts:
+	// the route server sets them with each answer, as Follows.
+	RouteState  string `json:"routeState,omitempty"`
+	RouteText   string `json:"routeText,omitempty"`
+	RouteChosen bool   `json:"routeChosen,omitempty"`
 	// Notices are, for the EFB app, what SkyDemonConnect tells the pilot
 	// while MSFS runs, in place of its tray's balloons, nil for none: the
 	// route server sets them with each answer, as Follows.
@@ -334,6 +346,10 @@ type Route struct {
 	// after another save. The route server sets it with each answer that
 	// includes FormRoutes.
 	FormRevision string `json:"formRevision,omitempty"`
+	// Wanted is, for the route plugin, what the pilot tapped for it on the
+	// EFB app's page, told once, nil for nothing: the route server sets it
+	// with each answer, as Follows.
+	Wanted *Wanted `json:"wanted,omitempty"`
 	// Version is SkyDemonConnect's, e.g. v0.9.1-31-gbcaddc6, as its log's
 	// first line and -version say it, for the EFB app to show: "", left
 	// out, for none. The route server sets it with each answer, as
@@ -341,18 +357,19 @@ type Route struct {
 	Version string `json:"version,omitempty"`
 }
 
-// Imported is a SimBrief plan SkyDemonConnect imported by itself: ID
-// tells it from the one before, counted from when SkyDemonConnect
-// started, in milliseconds since 1970, so that a copy started anew counts
-// on, and Text says what was saved, as the EFB app's import would.
-type Imported struct {
-	ID   int64  `json:"id"`
-	Text string `json:"text"`
+// Wanted is what the pilot has the route plugin do from the EFB app's
+// page, see routeserver.AskPluginPath: Do is routeserver.DoLoad, of the
+// route of ID Route, or routeserver.DoSetup, with Route "".
+type Wanted struct {
+	Do    string `json:"do"`
+	Route string `json:"route,omitempty"`
 }
 
 // Notice is something SkyDemonConnect tells the pilot, for the EFB app
-// to show once: ID tells it from the others, counted as Imported's, Text
-// says it, and Warning tells a warning from news.
+// to show once: ID tells it from the others, counted from when
+// SkyDemonConnect started, in milliseconds since 1970, so that a copy
+// started anew counts on, Text says it, and Warning tells a warning from
+// news.
 type Notice struct {
 	ID      int64  `json:"id"`
 	Text    string `json:"text"`

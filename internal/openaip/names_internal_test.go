@@ -714,14 +714,12 @@ func TestCache(t *testing.T) {
 	}
 
 	// Countries fetched longer than keepFor ago go, others stay, as do
-	// files not the cache's; the tiles of an earlier version go, whenever
-	// fetched, as do files being written left over for a day.
+	// files not the cache's; files being written left over for a day go.
 	other := filepath.Join(dir, "openaip", "notes.txt")
-	tile := filepath.Join(dir, "openaip", "reporting-points_51.25_-12.00.json.gz")
 	leftOver := c.path(Airports, "DE") + ".123.tmp"
 	written := c.path(Navaids, "DE") + ".456.tmp"
 
-	for _, path := range []string{other, tile, leftOver, written} {
+	for _, path := range []string{other, leftOver, written} {
 		err = os.WriteFile(path, nil, 0o600)
 		if err != nil {
 			t.Fatal(err)
@@ -744,12 +742,12 @@ func TestCache(t *testing.T) {
 	touch(leftOver, clock.Now().Add(-diskcache.PartsFor-time.Hour))
 	touch(written, clock.Now().Add(-time.Minute))
 
-	if n := c.Prune(); n != 3 {
+	if n := c.Prune(); n != 2 {
 		t.Errorf("pruned %d", n)
 	}
 
 	for path, want := range map[string]bool{
-		c.path(Airports, south): false, c.path(Navaids, south): true, other: true, tile: false,
+		c.path(Airports, south): false, c.path(Navaids, south): true, other: true,
 		leftOver: false, written: true,
 	} {
 		_, err := os.Stat(path)

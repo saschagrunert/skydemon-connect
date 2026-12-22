@@ -27,11 +27,10 @@ themselves are in [Updates](reference.md#updates).
 - **Windows Firewall** may ask too. Either answer works: SkyDemonConnect
   only sends, and listens only for its route plugin and EFB app on this PC.
 - **Controlled folder access** may block **Save route for MSFS**,
-  **Import latest SimBrief plan**, **Check SimBrief now** and the EFB
-  app's **Create SkyDemon aircraft**, which write into Documents: in
-  Windows Security, open Virus & threat protection → Manage ransomware
-  protection → Allow an app through Controlled folder access, and add
-  `SkyDemonConnect.exe`.
+  **Import latest SimBrief plan** and the EFB app's **Create SkyDemon
+  aircraft**, which write into Documents: in Windows Security, open
+  Virus & threat protection → Manage ransomware protection → Allow an
+  app through Controlled folder access, and add `SkyDemonConnect.exe`.
 
 > [!WARNING]
 > **Smart App Control** on Windows 11 blocks unsigned apps, so it blocks
@@ -123,7 +122,8 @@ These can go too, if you don't want them any more:
   made.
 - In SkyDemon's Routes folder, `SimBrief.flightplan` and
   `SimBrief (your changes).flightplan`, `SimBrief (your changes 2).flightplan`
-  and so on, see [New plans](simbrief.md#new-plans), and the
+  and so on, see
+  [Importing from SimBrief](simbrief.md#importing-from-simbrief), and the
   `SimBrief … .flightplan` routes earlier versions saved.
 - With the [TDS GTNXi](avionics.md#the-tds-gtnxi): `SKYDEMON.gfp`, and
   `SKYDEMONP.gfp` of earlier versions, in `%PROGRAMDATA%\TDS\GTNXi\FPL`,

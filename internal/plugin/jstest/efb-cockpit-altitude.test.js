@@ -45,8 +45,8 @@ test("Sender: a route sent by itself at its start sets up the cockpit, its autop
   assert.deepEqual(keys, [3500, 3500]);
   assert.equal(s.setupStatus.get(), AP_SET);
 
-  // Nor for a new route at its start, of another file; what was said of
-  // the one before goes with it.
+  // Another route from the same start, of another file, sets again what
+  // it changed, the rest stays.
   const next = Object.assign({}, LEVEL_ROUTE, {
     id: "r2",
     name: "Cc - Dd",
@@ -57,13 +57,17 @@ test("Sender: a route sent by itself at its start sets up the cockpit, its autop
   box.route = next;
   await poll(s);
   assert.equal(box.sent.length, 3);
-  assert.deepEqual(keys, [3500, 3500]);
-  assert.equal(s.setupStatus.get(), "");
+  assert.deepEqual(keys, [3500, 3500, 6500]);
+  assert.equal(
+    s.setupStatus.get(),
+    "Cockpit set again 01:00Z (the route changed): ALT FL65",
+  );
 
   // A new flight starts over: what it said goes, and it sets it again,
   // a flight level as one.
   box.route = LEVEL_ROUTE;
   await poll(s);
+  assert.deepEqual(keys, [3500, 3500, 6500, 3500]);
   values["AUTOPILOT AVAILABLE"] = 0;
   box.route = next;
   box.state = 1;
@@ -77,7 +81,7 @@ test("Sender: a route sent by itself at its start sets up the cockpit, its autop
   assert.equal(s.setupStatus.get(), "");
   box.state = 3;
   await poll(s);
-  assert.deepEqual(keys, [3500, 3500, 6500]);
+  assert.deepEqual(keys, [3500, 3500, 6500, 3500, 6500]);
   assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT FL65, HDG 090");
 });
 
@@ -181,11 +185,11 @@ test("Sender: a route saved again at its start sets the autopilot's altitude aga
   assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 6000);
   assert.equal(
     s.setupLines.get()[0],
-    "Autopilot altitude FL60: the route's filed level, changed in SkyDemon (KAS 297B, by its knob)",
+    "Autopilot altitude FL60: the route's filed level, changed with the route (KAS 297B, by its knob)",
   );
   assert.equal(
     s.setupStatus.get(),
-    "Cockpit set again 01:00Z (changed in SkyDemon): ALT FL60",
+    "Cockpit set again 01:00Z (the route changed): ALT FL60",
   );
 });
 
@@ -998,7 +1002,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: a long climb by steps ho
     s.setupLines
       .get()
       .some((l) =>
-        /^COM1 Delivery 121\.855: .*\(set again after the aircraft put back 118\.000\)$/.test(
+        /^COM1 Delivery 121\.855: .*\(set again after it changed to 118\.000\)$/.test(
           l,
         ),
       ),
@@ -1051,7 +1055,7 @@ test("Sender: cockpit set-up, the autopilot's altitude: the re-check steps it ag
   assert.equal(s.setupStatus.get(), "Cockpit set 01:00Z: ALT 4500, HDG 090");
   assert.equal(
     s.setupLines.get()[0],
-    "Autopilot altitude 4,500 ft: the route's first leg (set again after the aircraft put back 2000)",
+    "Autopilot altitude 4,500 ft: the route's first leg (set again after it changed to 2000)",
   );
 
   // Short at first, the key event dropped from 2700 on: the re-check's

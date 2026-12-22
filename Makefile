@@ -101,10 +101,10 @@ BUNDLE := $(BUILD_DIR)/SkyDemonConnect-$(VERSION).zip
 # make bundle prints the actual SHA-256: check that the zip came from
 # sdk.flightsimulator.com, pin it, and do the same for SimConnect.dll and
 # the EULA.
-SDK_VERSION = 1.8.2
+SDK_VERSION = 1.8.3
 SDK_URL = https://sdk.flightsimulator.com/msfs2024/files/installers/$(SDK_VERSION)/MSFS2024_SDK_Core_Installer_$(SDK_VERSION).zip
-SDK_SHA256 = 1dd575e47a9c4de3efff39bd0f9ab180602059f4a1c16913f659d018a91b5a0a
-SIMCONNECT_SHA256 = 8f386401a990eb5dce561cd9ecebf4c3e7565f4501ed48e1785edf2467feee41
+SDK_SHA256 = c09bf05341837f807dec238c0d3f8080877e0ea326c73af7c913cefe7f744a0f
+SIMCONNECT_SHA256 = ebc3614adf47ce728aec4366e459a30b72fffa1e8b98c473356da1b91f19c35f
 EULA_SHA256 = 8856e6201705a2e7b0097e9ab891f1e36c7944d52af1f5bcd4ceee6a3e69386c
 SDK_DIR := $(BUILD_DIR)/sdk-$(SDK_VERSION)
 
@@ -180,9 +180,9 @@ TYPOS_ARCHIVE := $(if $(filter windows,$(HOST_OS)),zip,tar.gz)
 WINDOWS_TAR = "$$(cygpath -u "$$SYSTEMROOT")/System32/tar.exe"
 unpack = $(if $(filter windows,$(HOST_OS)),$(WINDOWS_TAR) -xf $(1) -C $(BUILD_DIR) --strip-components=$$(($(words $(subst /, ,$(2)))-1)) $(2),tar -xzf $(1) -C $(BUILD_DIR) --strip-components=1 $(2))
 
-# The code is mostly Windows-only (SimConnect, Win32 tray, COM ports), so
-# it is linted for both: the host run never loads *_windows.go files.
-# Windows as the release builds it, amd64, the only one with the SimConnect
+# The code is mostly Windows-only (SimConnect, Win32 tray), so it is
+# linted for both: the host run never loads *_windows.go files. Windows
+# as the release builds it, amd64, the only one with the SimConnect
 # bindings, also on an arm64 host; the host as it is, unless Windows.
 LINT_TARGETS = $(sort $(if $(filter windows,$(HOST_OS)),,$(HOST_OS)/$(HOST_ARCH)) windows/amd64)
 
@@ -419,10 +419,9 @@ test-go: ## Run the Go tests with the race detector and coverage
 # through whole flights, see test-sim. NODE is the node on the PATH;
 # NODE='$(NODE_IN_IMAGE)' runs the one of the pinned node image instead,
 # without a network, as CI's js job does. JS_COVERAGE=1 also writes the
-# coverage of the package's scripts to build/js-lcov.info, for Codecov,
-# put onto their fragments in internal/plugin/src by go, see genscripts:
-# else a shared fragment's lines would read as covered in one script and
-# not in the other.
+# coverage of the package's scripts to build/js-lcov.info, for Codecov: of
+# the scripts, not of their fragments in internal/plugin/src, so a shared
+# fragment's lines count in each.
 NODE ?= node
 NODE_IN_IMAGE = $(CONTAINER_RUNTIME) run --rm --network none -v "$(CURDIR)":/w:z -w /w \
 	$(CONTAINER_USER) --entrypoint node $(NODE_IMAGE_CHECKED)
@@ -439,11 +438,9 @@ JS_COVERAGE_FLAGS = --experimental-test-coverage \
 	--test-reporter=spec --test-reporter-destination=stdout \
 	--test-reporter=lcov --test-reporter-destination=$(BUILD_DIR)/js-lcov.info
 # NO_NODE is what test-js says without its node, before make test's Go
-# tests run; NO_GO_COVERAGE what it says of JS_COVERAGE without go.
+# tests run.
 NO_NODE = $(firstword $(NODE)) not found: install Node.js, or run \
 	make test-js NODE='\$$(NODE_IN_IMAGE)' with podman (or CONTAINER_RUNTIME=docker)
-NO_GO_COVERAGE = $(firstword $(GO)) not found: JS_COVERAGE puts the coverage onto \
-	internal/plugin/src with it; install Go, or run make test-js without JS_COVERAGE
 
 # The tests load the scripts of the package, which go generate makes of
 # internal/plugin/src: test-js first checks that they are up to date, so
@@ -451,13 +448,10 @@ NO_GO_COVERAGE = $(firstword $(GO)) not found: JS_COVERAGE puts the coverage ont
 # tests passed on the scripts before it, also in CI's js job, which sets
 # up go.mod's Go for it. Without go, it says so, and test-go's run of the
 # same test checks it. go test passes when no test matches -run: a renamed
-# test would check nothing, so its PASS line must be there. JS_COVERAGE
-# needs go, to put the coverage onto the fragments: without, it says so
-# before the tests run.
+# test would check nothing, so its PASS line must be there.
 .PHONY: test-js
 test-js: ## Check the plugin's JavaScript, run its unit tests and fly its simulated flights (needs node)
 	@command -v $(firstword $(NODE)) >/dev/null || { echo "ERROR: $(NO_NODE)" >&2; exit 1; }
-	@$(if $(JS_COVERAGE),command -v $(firstword $(GO)) >/dev/null || { echo "ERROR: $(NO_GO_COVERAGE)" >&2; exit 1; })
 	$(if $(JS_FILES),,$(error no plugin JavaScript found, e.g. with Windows' find first on the PATH))
 	$(if $(filter internal/plugin/jstest/%,$(JS_TESTS)),,$(error no JavaScript tests found in internal/plugin/jstest))
 	$(if $(filter internal/plugin/simtest/%,$(JS_TESTS)),,$(error no simulated flights found in internal/plugin/simtest))
@@ -470,7 +464,6 @@ test-js: ## Check the plugin's JavaScript, run its unit tests and fly its simula
 	@set -e; for f in $(JS_FILES); do echo "node --check $$f"; $(NODE) --check "$$f"; done
 	@$(if $(JS_COVERAGE),mkdir -p $(BUILD_DIR))
 	$(NODE) --test --test-timeout=$(JS_TEST_TIMEOUT) $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
-	$(if $(JS_COVERAGE),$(HOST_GO) run ./internal/plugin/genscripts -lcov $(BUILD_DIR)/js-lcov.info)
 
 # The simulated flights of internal/plugin/simtest, see
 # docs/development.md, fly in two tiers. test-js flies the first, in node

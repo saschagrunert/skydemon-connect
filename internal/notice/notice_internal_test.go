@@ -15,16 +15,19 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
-	"github.com/saschagrunert/skydemon-connect/internal/simbriefimport"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
+// simbriefTitle is the title of the replies to Import latest SimBrief
+// plan.
+const simbriefTitle = "SimBrief plan"
+
 // A balloonQueue hands out its balloons in the order given, once, the
 // latest of each title: one reply never takes the place of another's,
-// e.g. Check SimBrief now's that of Check for updates now.
+// e.g. Import latest SimBrief plan's that of Check for updates now.
 func TestBalloonQueue(t *testing.T) {
 	t.Parallel()
 
@@ -39,9 +42,9 @@ func TestBalloonQueue(t *testing.T) {
 	queue := new(balloonQueue)
 	queue.add(nil)
 	queue.add(&balloon.Balloon{Title: tray.UpdatesTitle, Text: "1"})
-	queue.add(&balloon.Balloon{Title: simbriefimport.CheckTitle, Text: "plan 1"})
+	queue.add(&balloon.Balloon{Title: simbriefTitle, Text: "plan 1"})
 	queue.add(&balloon.Balloon{Title: tray.UpdatesTitle, Text: "2"})
-	queue.add(&balloon.Balloon{Title: simbriefimport.CheckTitle, Text: "plan 2"})
+	queue.add(&balloon.Balloon{Title: simbriefTitle, Text: "plan 2"})
 
 	for _, want := range []string{"2", "plan 2"} {
 		if b := queue.take(); b == nil || b.Text != want {
@@ -464,7 +467,7 @@ func TestNoticeHubKept(t *testing.T) {
 	})
 	h.Add(&Notice{Title: "T", Text: "waits", Stale: func() bool { return false }})
 	h.Add(&Notice{made: now.Add(-keptFor), Title: "T", Text: "old"})
-	h.Reply(&balloon.Balloon{Title: simbriefimport.CheckTitle, Text: "asked"})
+	h.Reply(&balloon.Balloon{Title: simbriefTitle, Text: "asked"})
 
 	h.KeepIn(dir)
 

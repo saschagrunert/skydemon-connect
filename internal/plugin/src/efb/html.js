@@ -83,7 +83,7 @@
    * as SetupTold has them, all of them, not shortened as for the MFD:
    * e.g. "Cockpit set 14:32Z: ALT 5500, HDG/CRS 075, COM DEL/ATIS, fuel
    * and payload"; with again, of a set again, see CockpitSetup.again,
-   * e.g. "Cockpit set again 14:40Z (changed in SkyDemon): ALT FL110",
+   * e.g. "Cockpit set again 14:40Z (the route changed): ALT FL110",
    * with sim, of the sim's airport data alone, "(changed in the sim)".
    * @param {[string, string][]} parts
    * @param {string[]} failed
@@ -133,7 +133,7 @@
    * @param {boolean} [sim]
    */
   function againCause(sim) {
-    return sim ? " (changed in the sim)" : " (changed in SkyDemon)";
+    return sim ? " (changed in the sim)" : " (the route changed)";
   }
 
   /**
@@ -141,8 +141,8 @@
    * see setupSummary, as the status line says it, seen at, e.g. 14:32Z:
    * as setupText, but of the parts the MFD's line kept, a set again of
    * the COM radios' alone, its "…" of parts left out besides, of the
-   * sim's airport data, unless one of its lines says it changed in
-   * SkyDemon, e.g. as the route's rules did.
+   * sim's airport data, unless one of its lines says it changed with the
+   * route, e.g. as its rules did.
    * @param {string} summary
    * @param {string} at
    * @param {string[]} [lines]
@@ -173,7 +173,7 @@
           againCause(
             items.length > 0 &&
               items.every((x) => /^COM/.test(x) || x === "…") &&
-              !(lines || []).some((l) => l.includes(", changed in SkyDemon")),
+              !(lines || []).some((l) => l.includes(CHANGED_WITH_ROUTE)),
           ),
       ).replace(/^Cockpit set(?:-up)?/, again);
     }
@@ -713,17 +713,17 @@
   }
 
   /**
-   * Which of its file's routes route is, e.g. Route 2 of 3, where the
-   * file holds several, one for each flight of a plan with several
-   * landings: "" for one alone, also from an older SkyDemonConnect, which
-   * says neither.
+   * Which of its file's routes route is, e.g. Route 2 of 3, and whether
+   * the pilot picked it, where the file holds several, one for each
+   * flight of a plan with several landings: "" for one alone, also from
+   * an older SkyDemonConnect, which says neither.
    * @param {ServerRoute} route
    */
   function routeOfText(route) {
     const n = route.routeNumber;
     const of = route.routeCount;
     return Number.isInteger(n) && Number.isInteger(of) && of > 1 && n >= 1
-      ? "Route " + n + " of " + of
+      ? "Route " + n + " of " + of + (route.picked ? ", picked by you" : "")
       : "";
   }
 

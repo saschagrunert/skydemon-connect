@@ -36,8 +36,8 @@ func (t *tray) showMenu() {
 		state.noSimBrief = routesOffText
 	}
 
+	state.useRoute = t.opts.UseRoute != nil
 	state.noImport = t.opts.Import == nil
-	state.noLook = t.opts.CheckSimBrief == nil
 
 	if t.opts.MSFSPlan == nil {
 		state.noMSFSPlan = routesOffText
@@ -75,6 +75,8 @@ func (t *tray) menuCommand(cmd int, revision string) {
 		t.command(cmd)
 	case base == idVATSIMRoute:
 		t.fileOnVATSIM(number, revision)
+	case base == idUseRoute:
+		t.useRoute(number, revision)
 	default:
 		t.planInSimBrief(number, revision)
 	}
@@ -90,7 +92,6 @@ func (t *tray) command(cmd int) {
 		idVATSIM:   func() { t.fileOnVATSIM(0, "") },
 		idSimBrief: func() { t.planInSimBrief(0, "") },
 		idImport:   t.importFromSimBrief,
-		idLook:     t.checkSimBrief,
 		idMSFSPlan: t.saveForMSFS,
 		idQuit:     t.quit,
 	}[cmd]
@@ -129,7 +130,48 @@ func (t *tray) openSettings() {
 		return
 	}
 
-	t.tell(w.Apply(w.Form))
+	told := w.Apply(w.Form)
+	if told.Restart && t.opts.Restart != nil {
+		t.askRestart(told)
+
+		return
+	}
+
+	t.tell(told)
+}
+
+// askRestart tells told, of a change that waits for the app's next
+// start, and asks in the same box, an error's in a box of its own first,
+// whether to restart now: never without asking, as SkyDemon loses the
+// position meanwhile, and with No the default, which an Enter too many,
+// after the settings window's, clicks.
+func (t *tray) askRestart(told Told) {
+	text := restartNowText
+
+	switch {
+	case told.Text == "":
+	case told.Title == "" && !told.Info:
+		t.owned(told.Text, true)
+	default:
+		text = told.Text + "\n\n" + text
+	}
+
+	// The tray may have quit meanwhile, e.g. with MSFS.
+	if t.quitting {
+		return
+	}
+
+	t.modal = true
+	yes := t.ui.confirmNo(text)
+	t.modal = false
+
+	if !yes || t.quitting {
+		return
+	}
+
+	t.opts.Log.Printf("tray: quitting to start again, for the settings")
+	t.opts.Restart()
+	t.quit()
 }
 
 // checkUpdates runs Check for updates now, unless the menu greyed it
@@ -195,19 +237,19 @@ func (t *tray) planInSimBrief(route int, revision string) {
 	}
 }
 
+// useRoute hands out the route of the newest file numbered route to the
+// avionics, in the background.
+func (t *tray) useRoute(route int, revision string) {
+	if t.opts.UseRoute != nil {
+		t.opts.UseRoute(route, revision, t.report)
+	}
+}
+
 // importFromSimBrief saves the pilot's latest SimBrief plan into
 // SkyDemon's routes, in the background.
 func (t *tray) importFromSimBrief() {
 	if t.opts.Import != nil {
 		t.opts.Import(t.report, t.ask)
-	}
-}
-
-// checkSimBrief looks for a new SimBrief plan at once, in the
-// background, which tells what it found in a balloon.
-func (t *tray) checkSimBrief() {
-	if t.opts.CheckSimBrief != nil {
-		t.opts.CheckSimBrief()
 	}
 }
 

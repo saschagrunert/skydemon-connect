@@ -1995,7 +1995,8 @@ func TestNotFromPluginCached(t *testing.T) {
 }
 
 // serve serves s on a free port of the loopback, until cancel or the
-// test's end, and returns its address and what Serve returns.
+// test's end, which waits for it, and returns its address and what Serve
+// returns.
 func serve(t *testing.T, s *routeserver.Server) (string, context.CancelFunc, <-chan error) {
 	t.Helper()
 
@@ -2007,11 +2008,18 @@ func serve(t *testing.T, s *routeserver.Server) (string, context.CancelFunc, <-c
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
+	done, ended := make(chan error, 1), make(chan struct{})
 
-	done := make(chan error, 1)
+	go func() {
+		done <- s.Serve(ctx, l)
 
-	go func() { done <- s.Serve(ctx, l) }()
+		close(ended)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-ended
+	})
 
 	return l.Addr().String(), cancel, done
 }
@@ -2284,6 +2292,40 @@ func TestServeFails(t *testing.T) {
 		// wait for forever.
 		synctest.Wait()
 	})
+}
+
+// watch has s.Watch look for the newest route every millisecond until the
+// test ends, and returns what pick makes of each route handed on, with its
+// file's. The test's end waits for it: a look logs, which testutil.Log's
+// logger mustn't once the test ended. A route the test doesn't read
+// doesn't hold up the end.
+func watch[T any](
+	t *testing.T,
+	s *routeserver.Server,
+	pick func(r *route.Route, file []*route.Route) T,
+) <-chan T {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	got, done := make(chan T, 10), make(chan struct{})
+
+	go func() {
+		s.Watch(ctx, time.Millisecond, func() bool { return true },
+			func(r *route.Route, _ bool, file []*route.Route) {
+				select {
+				case got <- pick(r, file):
+				case <-ctx.Done():
+				}
+			})
+		close(done)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	return got
 }
 
 func TestWatch(t *testing.T) {

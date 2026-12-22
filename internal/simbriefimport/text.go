@@ -34,11 +34,6 @@ const (
 	unrecordedText = " SkyDemonConnect couldn't note the file as its own, so the " +
 		"alternate's route is handed out as any route of several, after landing at the " +
 		"destination."
-	// keptText is of the plan, see simbrief.Plan.Name, and the file's
-	// name, which the pilot changed since: Check SimBrief now keeps it, see
-	// Import.autoSave.
-	keptText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
-		"SkyDemon since: yours is kept. A newer plan you import replaces it."
 	// askText asks whether to replace the file, of the plan and the
 	// file's name, which the pilot changed since, see Import.keepOrAsk.
 	askText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
@@ -55,6 +50,18 @@ const (
 	// saveFailedText starts why the plan couldn't be saved, see
 	// Import.saveFailedText.
 	saveFailedText = "Couldn't save the plan"
+	// keptCopyText follows what is told of a plan that replaced the
+	// pilot's changes, of the file that keeps them, see
+	// Import.keepChanges; keptFailedText starts why it couldn't, which
+	// saves nothing, see Import.keptFailedText, and notSavedText follows
+	// it but before Controlled folder access's hint.
+	keptCopyText   = " Your changed route is kept as %s."
+	keptFailedText = "Couldn't keep your changes"
+	notSavedText   = ", so SimBrief's plan isn't saved: "
+	// keptText answers keep to an import's question, see Import.answer,
+	// of the file's name and the plan.
+	keptText = "%s keeps your changes: SimBrief's plan %s isn't imported again. A new one " +
+		"you generate there comes in with Import latest SimBrief plan."
 )
 
 // efbText is text, of now, for the EFB app: the Documents folder as
@@ -168,17 +175,41 @@ const (
 	departedFor     = 2 * time.Hour
 )
 
+// clockSkew is how far SimBrief's clock may be off the PC's: added to how
+// far ahead or back a plan's times count, see Import.plannedAhead, and a
+// route's, see Import.newestCruise.
+const clockSkew = 5 * time.Minute
+
+// plannedAhead reports whether plan, made more than staleAfter ago, is
+// all the same likely the one flown, as planned ahead, e.g. the evening
+// before: made within maxPlannedAhead, and its off-block time, see
+// departsSoon, still ahead, or passed within departedFor. clockSkew is
+// added to both.
+func (s *Import) plannedAhead(plan *simbrief.Plan) bool {
+	return s.clock().Sub(plan.Generated) <= maxPlannedAhead+clockSkew && s.departsSoon(plan)
+}
+
+// departsSoon reports whether plan's off-block time, see
+// simbrief.Plan.Departure, is ahead within maxPlannedAhead, or passed
+// within departedFor, each and clockSkew: not without one.
+func (s *Import) departsSoon(plan *simbrief.Plan) bool {
+	since := s.clock().Sub(plan.Departure)
+
+	return !plan.Departure.IsZero() && since <= departedFor+clockSkew &&
+		-since <= maxPlannedAhead+clockSkew
+}
+
 // check warns of a plan that may not be the one the pilot means to fly,
 // though it is saved all the same: one SimBrief made more than staleAfter
-// ago, but for one the watch imports as planned ahead, see
-// Import.plannedAhead, or one whose departure is more than
-// routeserver.NearStartNM from the sim's aircraft on the ground, as the
-// route server has it, as for a route's start; "" for none.
+// ago, but for one planned ahead, see plannedAhead, or one whose
+// departure is more than routeserver.NearStartNM from the sim's aircraft
+// on the ground, as the route server has it, as for a route's start; ""
+// for none.
 func (s *Import) check(plan *simbrief.Plan) string {
 	var why []string
 
 	if !plan.Generated.IsZero() && s.clock().Sub(plan.Generated) > staleAfter &&
-		!s.plannedAhead(plan, plan.Generated) {
+		!s.plannedAhead(plan) {
 		why = append(why, "it is more than 12 hours old")
 	}
 

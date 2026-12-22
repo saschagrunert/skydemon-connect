@@ -40,26 +40,27 @@ func TestParseSettings(t *testing.T) {
 
 	text := "# comment\r\n\r\n udp = 127.0.0.1,192.168.1.23 \r\n-no-traffic\r\n" +
 		"routes=\"D:\\My Routes\"\r\nname=My Sim\r\nopenaip-key=secret\r\ndemo=true\r\n" +
-		"com\r\nbaud=9600\r\nbaud=19200\r\n0123456789abcdefsecret\r\n"
+		"updates\r\nroutes=E:\\R\r\n0123456789abcdefsecret\r\n"
 
 	values, notes := parseSettings(text)
 
 	want := map[string]string{
 		"udp":        "127.0.0.1,192.168.1.23",
 		"no-traffic": "true",
-		"routes":     `D:\My Routes`,
+		"routes":     `E:\R`,
 		"name":       "My Sim",
-		"baud":       "19200",
 	}
 	if !maps.Equal(values, want) {
 		t.Errorf("values %v, want %v", values, want)
 	}
 
+	const left = "not one of the settings, left out: delete it, or correct it"
+
 	wantNotes := []string{
-		"line 7: no setting, left out",
-		"line 8: no setting, left out",
-		"line 9: com without a value, left out",
-		"line 12: no setting, left out",
+		"line 7: " + left,
+		"line 8: " + left,
+		"line 9: updates without a value, left out",
+		"line 11: " + left,
 	}
 	if !slices.Equal(notes, wantNotes) {
 		t.Errorf("notes %q, want %q", notes, wantNotes)
@@ -71,20 +72,8 @@ func TestParseSettings(t *testing.T) {
 	}
 }
 
-// -com and -baud go first, which the others may need, then by name.
-func TestSettingOrder(t *testing.T) {
-	t.Parallel()
-
-	values := map[string]string{"udp": "", "baud": "1", "com": "COM1", "name": "x", "no-route": "1"}
-	if got, want := settingOrder(values), []string{
-		"com", "baud", "name", "no-route", "udp",
-	}; !slices.Equal(got, want) {
-		t.Errorf("%q, want %q", got, want)
-	}
-}
-
 // The settings fill in the options not given, each unless it is wrong
-// alone or with those before; what was given stays, also what Start with
+// alone or with those given; what was given stays, also what Start with
 // MSFS passes on.
 func TestWithSettings(t *testing.T) {
 	t.Parallel()
@@ -123,23 +112,15 @@ func TestWithSettings(t *testing.T) {
 		},
 		{
 			"wrong values are left out", nil,
-			map[string]string{"baud": "9600", "udp": "", "name": "a,b", "routes": "Routes"},
+			map[string]string{"udp": "", "name": "a,b", "routes": "Routes"},
 			func(c *config) bool {
-				return c.udp == targets.Auto && c.baud == defaultBaud && c.name == "MSFS" &&
-					c.routes == ""
+				return c.udp == targets.Auto && c.name == "MSFS" && c.routes == ""
 			},
 			[]string{
-				"baud=9600 left out: -baud only works with -com",
 				"name=a,b left out: " + errName.Error(),
 				"routes=Routes left out: " + errRoutesPath.Error(),
-				"udp= left out: " + errNoOut.Error(),
+				"udp= left out: " + errEmptyUDP.Error(),
 			},
-		},
-		{
-			"-com first", nil,
-			map[string]string{"baud": "9600", "udp": "", "com": "COM11"},
-			func(c *config) bool { return c.com == "COM11" && c.baud == 9600 && c.spec.Empty() },
-			[]string{"using com=COM11 baud=9600 udp="},
 		},
 		{
 			"with -test-traffic",
@@ -196,21 +177,22 @@ func TestConfigure(t *testing.T) {
 
 	c = configure(flags(t), dir)
 	if want := []string{
-		"settings.txt line 2: no setting, left out", "using udp=192.168.1.23",
+		"settings.txt line 2: not one of the settings, left out: delete it, or correct it",
+		"using udp=192.168.1.23",
 	}; c.udp != "192.168.1.23" || !slices.Equal(c.notes, want) {
 		t.Errorf("udp %q, notes %q, want %q", c.udp, c.notes, want)
 	}
 }
 
 // An old exe.xml entry's options that the settings can hold: not local
-// ones, nor those at their default. Those that can't be read are
+// ones, nor those at their default. Those that don't work are
 // dropped, as the line has them, with why; the others are read all the
 // same, also with a value of their own.
 func TestEntryOptions(t *testing.T) {
 	t.Parallel()
 
 	got, dropped, err := entryOptions(`-auto -udp=127.0.0.1,192.168.1.23 "-name=My Sim" ` +
-		`-console -baud=115200 -no-traffic`)
+		`-console -updates=releases -no-traffic`)
 	if err != nil || dropped != nil {
 		t.Fatal(dropped, err)
 	}
@@ -233,12 +215,26 @@ func TestEntryOptions(t *testing.T) {
 		{"-auto -nope", nil, []string{"-nope"}, errUnknown},
 		{"-auto -udp", nil, []string{"-udp"}, errNoValue},
 		{
-			"-auto -nope -udp 192.168.1.9 -baud fast stray -no-traffic",
+			"-auto -nope -udp 192.168.1.9 -no-route=maybe stray -no-traffic",
 			[]settingsfile.Setting{
 				{Name: "no-traffic", Value: "true"}, {Name: "udp", Value: "192.168.1.9"},
 			},
-			[]string{"-nope", "-baud fast", "stray"},
+			[]string{"-nope", "-no-route=maybe", "stray"},
 			errNotOption,
+		},
+		// Read, but wrong by itself: a setting left out at each start.
+		{
+			"-auto -udp 192.168.1.9 -name=a,b -routes=Routes",
+			[]settingsfile.Setting{{Name: "udp", Value: "192.168.1.9"}},
+			[]string{"-name=a,b", "-routes=Routes"},
+			errRoutesPath,
+		},
+		// Of a version that sent NMEA to a COM port, with UDP off.
+		{
+			"-auto -udp= -com COM11 -baud=9600 -name X-Plane",
+			[]settingsfile.Setting{{Name: "name", Value: "X-Plane"}},
+			[]string{"-udp=", "-com", "COM11", "-baud=9600"},
+			errEmptyUDP,
 		},
 		// A local option isn't saved anyway, read or not.
 		{"-auto -demo-lat north", nil, nil, nil},
@@ -260,10 +256,9 @@ func TestSameValue(t *testing.T) {
 	}{
 		{"no-traffic", "true", "1", true},
 		{"no-traffic", "true", "false", false},
-		{"baud", "9600", "+9600", true},
 		{"udp", "auto", "auto", true},
 		{"udp", "auto", "AUTO", false},
-		{"baud", "x", "x", true},
+		{"no-traffic", "x", "x", true},
 	} {
 		if got := sameValue(tc.name, tc.a, tc.b); got != tc.want {
 			t.Errorf("%s %q %q: %v", tc.name, tc.a, tc.b, got)
@@ -347,9 +342,8 @@ func TestTablet(t *testing.T) {
 	}
 }
 
-// The traffic goes to the feed unless -test-traffic, UDP off or
-// -no-traffic; with the settings' switch it is asked for and dropped
-// while off.
+// The traffic goes to the feed unless -test-traffic or -no-traffic; with
+// the settings' switch it is asked for and dropped while off.
 func TestTrafficOf(t *testing.T) {
 	t.Parallel()
 
@@ -366,7 +360,6 @@ func TestTrafficOf(t *testing.T) {
 		{[]string{"-no-traffic"}, nil, false},
 		{[]string{"-no-traffic"}, &sending, true},
 		{[]string{"-test-traffic"}, &sending, false},
-		{[]string{"-udp=", "-com", "COM11"}, &sending, false},
 	} {
 		if got := trafficOf(flags(t, tc.args...), tc.sending, f) != nil; got != tc.want {
 			t.Errorf("%q, switch %v: %v", tc.args, tc.sending != nil, got)
@@ -407,11 +400,10 @@ func TestLiveOutputsTraffic(t *testing.T) {
 
 	f := new(fakeFeed)
 	s := newLiveSettings(flags(t), t.TempDir(), testutil.Log(t))
-	liveOutputs(s, &outputs{}, nil, &sending, f)
+	liveOutputs(s, nil, &sending, f)
 
-	if s.useUDP != nil || s.useGDL90 != nil || s.useTraffic == nil {
-		t.Fatalf("UDP off: useUDP set %v, useGDL90 set %v, useTraffic set %v", s.useUDP != nil,
-			s.useGDL90 != nil, s.useTraffic != nil)
+	if s.useTraffic == nil {
+		t.Fatal("useTraffic not set")
 	}
 
 	f.SetTraffic([]position.Traffic{{Callsign: "D-EABC", ICAO: 1}})
@@ -429,7 +421,7 @@ func TestLiveOutputsTraffic(t *testing.T) {
 
 	// Without the switch, the settings can't.
 	off := newLiveSettings(flags(t), t.TempDir(), testutil.Log(t))
-	liveOutputs(off, &outputs{}, nil, nil, f)
+	liveOutputs(off, nil, nil, f)
 
 	if off.useTraffic != nil {
 		t.Error("useTraffic without a switch")
@@ -660,49 +652,6 @@ func TestSettingsLive(t *testing.T) {
 	}
 }
 
-// Without UDP at the start, Send GDL90 is saved for the next start.
-func TestSettingsGDL90NextStart(t *testing.T) {
-	t.Parallel()
-
-	s := newTestSettings(t)
-	s.useGDL90 = nil
-
-	if msg := s.set(t, map[string]string{labelGDL90: "false"}); msg != later("GDL90 off") {
-		t.Errorf("GDL90: %q", msg)
-	}
-
-	if !strings.Contains(s.file(t, settingsfile.Name), "no-gdl90=true") {
-		t.Errorf("file %q", s.file(t, settingsfile.Name))
-	}
-}
-
-// no-simbrief-auto, the setting of new SimBrief plans imported by
-// themselves, which SkyDemonConnect no longer does, is left out of a
-// settings file that still has it, without an error: the others apply.
-func TestSettingsNoSimBriefAutoIgnored(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-
-	err := os.WriteFile(filepath.Join(dir, settingsfile.Name),
-		[]byte("no-simbrief-auto=true\nudp=192.168.1.23\n"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	values, _, err := readSettings(dir)
-	if _, kept := values["no-simbrief-auto"]; err != nil || kept {
-		t.Errorf("read %v, %v", values, err)
-	}
-
-	c := configure(flags(t), dir)
-	if want := []string{
-		"settings.txt line 1: no setting, left out", "using udp=192.168.1.23",
-	}; c.udp != "192.168.1.23" || !slices.Equal(c.notes, want) {
-		t.Errorf("udp %q, notes %q, want %q", c.udp, c.notes, want)
-	}
-}
-
 // A file changed by hand applies from the next start: the window shows
 // it, but nothing is applied.
 func TestSettingsByHand(t *testing.T) {
@@ -711,7 +660,7 @@ func TestSettingsByHand(t *testing.T) {
 	s := newTestSettings(t)
 
 	err := userfolders.WriteAppFile(s.dir, settingsfile.Name,
-		"no-traffic=true\nno-gdl90\nudp=192.168.1.9\ncom=COM11\nbaud=9600\n")
+		"no-traffic=true\nno-gdl90\nudp=192.168.1.9\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -808,52 +757,36 @@ func TestSettingsAccountFileUnreadable(t *testing.T) {
 	}
 }
 
-// With UDP off in the settings, the tablet's field says so, and empty
-// keeps it off.
-func TestSettingsUDPOff(t *testing.T) {
+// A settings file from when NMEA went to a COM port, with UDP off: its
+// lines are left out, noted, so UDP runs on auto, as the window says.
+func TestSettingsOfCOMPort(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
 
-	err := userfolders.WriteAppFile(s.dir, settingsfile.Name, "com=COM11\nudp=\n")
+	err := userfolders.WriteAppFile(s.dir, settingsfile.Name,
+		"com=COM11\nbaud=9600\nudp=\nname=My Sim\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if f := s.field(t, labelTablet); f.Text != "" || f.Cue != "empty: UDP stays off" {
+	c := configure(flags(t), s.dir)
+	if c.udp != targets.Auto || c.name != "My Sim" {
+		t.Errorf("udp %q, name %q", c.udp, c.name)
+	}
+
+	const left = "not one of the settings, left out: delete it, or correct it"
+
+	if want := []string{
+		"settings.txt line 1: " + left, "settings.txt line 2: " + left, "using name=My Sim",
+		"udp= left out: " + errEmptyUDP.Error(),
+	}; !slices.Equal(c.notes, want) {
+		t.Errorf("notes %q, want %q", c.notes, want)
+	}
+
+	if f := s.field(t, labelTablet); f.Text != "" || f.Off != "" ||
+		f.Cue != "empty: this PC and every local network" {
 		t.Errorf("tablet %+v", f)
-	}
-
-	if msg := s.set(t, map[string]string{labelTraffic: "true"}); msg != "" {
-		t.Errorf("unchanged: %q", msg)
-	}
-
-	if got := s.file(t, settingsfile.Name); got != "com=COM11\nudp=\n" || len(s.udp) != 0 {
-		t.Errorf("file %q, udp %q", got, s.udp)
-	}
-
-	s.set(t, map[string]string{labelTablet: "192.168.1.23"})
-
-	if values, _, _ := readSettings(s.dir); values["udp"] != "127.0.0.1,192.168.1.23" {
-		t.Errorf("values %v", values)
-	}
-
-	// A udp= without com= is left out, so UDP runs on auto, as the cue
-	// says then.
-	left := newTestSettings(t)
-
-	err = userfolders.WriteAppFile(left.dir, settingsfile.Name, "udp=\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	f := left.field(t, labelTablet)
-	if f.Cue != "empty: this PC and every local network" {
-		t.Errorf("udp= left out: tablet %+v", f)
-	}
-
-	if f := left.field(t, labelTraffic); f.Off != "" {
-		t.Errorf("udp= left out: traffic off %q", f.Off)
 	}
 }
 
@@ -978,6 +911,47 @@ func TestSettingsNextStart(t *testing.T) {
 	}
 }
 
+// The settings window asks for a restart where a change waits for one,
+// not for what applies at once or isn't saved, nor for the openAIP key,
+// which only waits while no routes are served.
+func TestSettingsRestart(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+
+	for _, tc := range []struct {
+		name  string
+		edit  func(f *win.Form)
+		noDir bool
+		want  bool
+	}{
+		{"routes", func(f *win.Form) { f.Field(labelRoutes).Checked = false }, false, true},
+		{"folder", func(f *win.Form) { f.Field(labelFolder).Text = folder }, false, true},
+		{"folder and traffic", func(f *win.Form) {
+			f.Field(labelFolder).Text, f.Field(labelTraffic).Checked = folder, false
+		}, false, true},
+		{"traffic", func(f *win.Form) { f.Field(labelTraffic).Checked = false }, false, false},
+		{"openAIP key", func(f *win.Form) {
+			f.Field(labelOpenAIP).Text = "0123456789abcdef0123456789abcdef"
+		}, false, false},
+		{"nothing", func(*win.Form) {}, false, false},
+		{"not saved", func(f *win.Form) { f.Field(labelRoutes).Checked = false }, true, false},
+	} {
+		s := newTestSettings(t)
+
+		told, err := s.ok(t, func(f *win.Form) {
+			tc.edit(f)
+
+			if tc.noDir {
+				s.dir = ""
+			}
+		})
+		if err != nil || told.Restart != tc.want || (told.Text == "") != (tc.name == "nothing") {
+			t.Errorf("%s: %+v, %v", tc.name, told, err)
+		}
+	}
+}
+
 // A routes folder whose check doesn't answer in time, e.g. on a server
 // switched off, is taken, and said to be unchecked, rather than hold the
 // window and the tray; one that answers is checked.
@@ -1044,14 +1018,11 @@ func TestSettingsOpenAIPEnvSpaces(t *testing.T) {
 }
 
 // The SimBrief user and the openAIP key go to their own files, which are
-// removed when emptied; a key is hidden, and never told in full. A user
-// saved is told to the import of new plans.
+// removed when emptied; a key is hidden, and never told in full.
 func TestSettingsFiles(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
-	userChanged := 0
-	s.simbriefChanged = func() { userChanged++ }
 
 	err := s.field(t, labelSimBrief).Check("not a user")
 	if err == nil {
@@ -1063,8 +1034,8 @@ func TestSettingsFiles(t *testing.T) {
 		t.Errorf("user: %q", msg)
 	}
 
-	if got := s.file(t, simbriefimport.UserFile); got != "pilot_1\r\n" || userChanged != 1 {
-		t.Errorf("user file %q, told the import %d times", got, userChanged)
+	if got := s.file(t, simbriefimport.UserFile); got != "pilot_1\r\n" {
+		t.Errorf("user file %q", got)
 	}
 
 	_, _, err = simbriefimport.User(s.dir)
@@ -1134,9 +1105,8 @@ func TestSettingsFiles(t *testing.T) {
 		t.Errorf("removed: %d changes, told %q", changes, msg)
 	}
 
-	if s.file(t, openAIPKeyFile) != "" || s.file(t, simbriefimport.UserFile) != "" ||
-		userChanged != 2 {
-		t.Errorf("files not removed, or told the import %d times", userChanged)
+	if s.file(t, openAIPKeyFile) != "" || s.file(t, simbriefimport.UserFile) != "" {
+		t.Error("files not removed")
 	}
 
 	if strings.Contains(s.file(t, settingsfile.Name), key) {
@@ -1155,14 +1125,11 @@ func TestSettingsFiles(t *testing.T) {
 	}
 }
 
-// A SimBrief user that can't be saved is told in a box, and not to the
-// import of new plans.
+// A SimBrief user that can't be saved is told in a box.
 func TestSettingsUserNotSaved(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t)
-	userChanged := 0
-	s.simbriefChanged = func() { userChanged++ }
 
 	// A folder in the user file's place, which can't be written over.
 	err := os.MkdirAll(filepath.Join(s.dir, simbriefimport.UserFile, "x"), 0o700)
@@ -1172,9 +1139,8 @@ func TestSettingsUserNotSaved(t *testing.T) {
 
 	told, err := s.ok(t, func(f *win.Form) { f.Field(labelSimBrief).Text = "pilot_2" })
 	if err != nil || told.Title != "" ||
-		!strings.HasPrefix(told.Text, "Couldn't save "+simbriefimport.UserFile) ||
-		userChanged != 0 {
-		t.Errorf("told %+v, %v, told the import %d times", told, err, userChanged)
+		!strings.HasPrefix(told.Text, "Couldn't save "+simbriefimport.UserFile) {
+		t.Errorf("told %+v, %v", told, err)
 	}
 }
 
@@ -1264,9 +1230,8 @@ func TestSettingsSaveLimit(t *testing.T) {
 	}
 }
 
-// An option given at the start greys its field out, as do -test-traffic
-// and UDP off the traffic's, and UDP off GDL90's; without a folder, all
-// are, and nothing opens the file.
+// An option given at the start greys its field out, as does -test-traffic
+// the traffic's; without a folder, all are, and nothing opens the file.
 func TestSettingsOff(t *testing.T) {
 	t.Parallel()
 
@@ -1280,9 +1245,7 @@ func TestSettingsOff(t *testing.T) {
 		{[]string{"-udp", "192.168.1.23"}, labelTablet, "-udp given at start"},
 		{[]string{"-no-traffic"}, labelTraffic, "-no-traffic given at start"},
 		{[]string{"-test-traffic"}, labelTraffic, "-test-traffic given at start"},
-		{[]string{"-udp=", "-com", "COM1"}, labelTraffic, "UDP is off"},
 		{[]string{"-no-gdl90"}, labelGDL90, "-no-gdl90 given at start"},
-		{[]string{"-udp=", "-com", "COM1"}, labelGDL90, "UDP is off"},
 		{[]string{"-test-traffic"}, labelGDL90, ""},
 		{[]string{"-no-route"}, labelRoutes, "-no-route given at start"},
 		{[]string{"-routes", routes}, labelFolder, "-routes given at start"},
@@ -2096,10 +2059,10 @@ func TestSaveKeepsUnreadSettings(t *testing.T) {
 	}
 }
 
-// The options of an entry that can't be read are dropped, named and
+// The options of an entry that don't work are dropped, named and
 // logged, and the others saved, so that the entry, which MSFS can't start
 // the app with, can be replaced, and then removed.
-func TestSaveOptionsUnreadable(t *testing.T) {
+func TestSaveOptionsDropped(t *testing.T) {
 	t.Parallel()
 
 	s := newTestSettings(t, "-name", "My Sim")
@@ -2118,9 +2081,9 @@ func TestSaveOptionsUnreadable(t *testing.T) {
 		t.Errorf("saved %q, want %q; dropped %q", got.Saved, want, got.Dropped)
 	}
 
-	// Why each can't be read, on the one line.
+	// Why each doesn't work, on the one line.
 	if !strings.Contains(logs.String(), `the old entry "-auto -nope -no-route -udp": `+
-		"dropped what can't be read: -nope -udp (unknown option -nope; -udp needs a value)\n") {
+		"dropped what doesn't work: -nope -udp (unknown option -nope; -udp needs a value)\n") {
 		t.Errorf("log %q", logs)
 	}
 }

@@ -383,7 +383,7 @@ func TestEFBLoggedRoutesOff(t *testing.T) {
 
 	s, out := setupServer(t, nil, true)
 	query := "&" + routeserver.SetupDoneParam + "=" +
-		url.QueryEscape("Cockpit not set up: it is off") +
+		url.QueryEscape("Cockpit not set up: the set-up is off") +
 		"&" + routeserver.LegParam + "=" + url.QueryEscape("on the leg to OSMOX (joined it)") +
 		"&" + routeserver.GPSPrevParam + "=&" + routeserver.GPSNextParam + "=OSMOX"
 
@@ -396,10 +396,10 @@ func TestEFBLoggedRoutesOff(t *testing.T) {
 
 	log := out.String()
 	for text, n := range map[string]int{
-		"route: the EFB's cockpit set-up: Cockpit not set up: it is off\n": 1,
-		"route: the EFB's pilot log: on the leg to OSMOX (joined it)\n":    1,
-		"route: the EFB reads the GPS's waypoints: from none to OSMOX\n":   1,
-		"it is off x": 0,
+		"route: the EFB's cockpit set-up: Cockpit not set up: the set-up is off\n": 1,
+		"route: the EFB's pilot log: on the leg to OSMOX (joined it)\n":            1,
+		"route: the EFB reads the GPS's waypoints: from none to OSMOX\n":           1,
+		"the set-up is off x": 0,
 	} {
 		if got := strings.Count(log, text); got != n {
 			t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
@@ -677,37 +677,6 @@ func (l *idleListener) Close() error {
 
 func (*idleListener) Addr() net.Addr {
 	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 49080}
-}
-
-// Each answer, with a route or without, carries the SimBrief plan
-// imported by itself, as Imported has it now; none without.
-func TestImportedAnswered(t *testing.T) {
-	t.Parallel()
-
-	var imported atomic.Pointer[route.Imported]
-
-	cfg := routeserver.Config{Imported: imported.Load}
-	s, _ := aircraftServerOf(t, &cfg)
-
-	rec := get(t, s, routeserver.Addr, efbAsks(""), coui)
-	if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "simbriefImported") {
-		t.Errorf("none: %d %s", rec.Code, rec.Body)
-	}
-
-	imported.Store(&route.Imported{ID: 3, Text: "New in SimBrief: saved"})
-
-	rec = get(t, s, routeserver.Addr, efbAsks(""), coui)
-	if !strings.Contains(rec.Body.String(),
-		`"simbriefImported":{"id":3,"text":"New in SimBrief: saved"}`) {
-		t.Errorf("no route: %s", rec.Body)
-	}
-
-	copyRoute(t, cfg.Dir, "Padova - TrevisoS.Angelo.flightplan", time.Now())
-
-	r := decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui))
-	if r.SimBriefImported == nil || *r.SimBriefImported != *imported.Load() {
-		t.Errorf("route: %+v", r.SimBriefImported)
-	}
 }
 
 // Each answer to the EFB app, with a route or without, also while

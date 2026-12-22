@@ -46,7 +46,8 @@ func Logger() (*log.Logger, *Buffer) {
 }
 
 // Log returns a logger that writes to the test's output, shown when the
-// test fails or with -v.
+// test fails or with -v. A write once the test ended panics: the test waits
+// for each goroutine that logs to it.
 func Log(tb testing.TB) *log.Logger {
 	tb.Helper()
 

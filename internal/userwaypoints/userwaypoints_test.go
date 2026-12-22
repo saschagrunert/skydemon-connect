@@ -461,6 +461,58 @@ func TestNamerNoUserWaypoints(t *testing.T) {
 	}
 }
 
+// A file changed to one that can't be read, e.g. held by another program,
+// goes by what was read of it last, until it is read again or gone.
+func TestNamerKept(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	now := time.Now().Truncate(time.Second)
+	kept := "W.userwaypoints.gpx"
+	other := "X.userwaypoints.gpx"
+
+	writeFile(t, dir, kept, gpxOf(wpt("50", "12", "Adler", "")), now)
+	writeFile(t, dir, other, gpxOf(wpt("51", "12", "Biber", "")), now)
+
+	l, out := testutil.Logger()
+	n := userwaypoints.NewNamer(dir, l)
+	points := []route.Point{
+		{Lat: 50, Lon: 12, Type: "UserWaypoint"}, {Lat: 51, Lon: 12, Type: "UserWaypoint"},
+	}
+
+	names := func(step, want string) {
+		t.Helper()
+
+		if got := strings.Join(namesOf(n, points...), " "); got != want {
+			t.Errorf("%s: %s, want %s, log:\n%s", step, got, want, out)
+		}
+	}
+
+	writeFile(t, dir, kept, "<gpx><wpt", now.Add(time.Second))
+	names("not read", "Adler/ADLER Biber/BIBER")
+
+	// The other file changes meanwhile: the names stay for longer.
+	writeFile(t, dir, other, gpxOf(wpt("51", "12", "Dachs", "")), now.Add(time.Second))
+	names("not read twice", "Adler/ADLER Dachs/DACHS")
+
+	writeFile(t, dir, kept, gpxOf(wpt("50", "12", "Elster", "")), now.Add(2*time.Second))
+	names("read again", "Elster/ELSTE Dachs/DACHS")
+
+	writeFile(t, dir, kept, "<gpx><wpt", now.Add(3*time.Second))
+	names("not read again", "Elster/ELSTE Dachs/DACHS")
+
+	err := os.Remove(filepath.Join(dir, kept))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names("deleted", "/ Dachs/DACHS")
+
+	// Back, but not read since: nothing of before counts.
+	writeFile(t, dir, kept, "<gpx><wpt", now.Add(4*time.Second))
+	names("back", "/ Dachs/DACHS")
+}
+
 // A file that couldn't be read is read again after a minute, then after
 // twice as long each time, although it didn't change: e.g. one OneDrive
 // has in the cloud only, offline.

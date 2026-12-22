@@ -2030,7 +2030,7 @@
    * Whether a set again's summary, of parts, see summaryParts, and
    * failed, by label, names something, and all of it of the COM radios,
    * whose frequencies the sim's airport data changed, as none of its
-   * lines says it changed in SkyDemon, e.g. COM1's standby as the
+   * lines says it changed with the route, e.g. COM1's standby as the
    * route's rules did: its status line says so, the EFB app's of a
    * route plugin's by its MFD's line and lines the same, see
    * pluginSetupText.
@@ -2043,7 +2043,7 @@
     return (
       names.length > 0 &&
       names.every((n) => /^COM/.test(n)) &&
-      !lines.some((l) => l.includes(", changed in SkyDemon"))
+      !lines.some((l) => l.includes(CHANGED_WITH_ROUTE))
     );
   }
 

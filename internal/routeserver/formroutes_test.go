@@ -42,26 +42,6 @@ func fileTime(t time.Time) string {
 	return strconv.FormatInt((t.Unix()+since1601)*10_000_000, 10)
 }
 
-// planned records what SimBriefOpened is told.
-type planned struct {
-	mu   sync.Mutex
-	told []string
-}
-
-func (p *planned) opened(departure, destination string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.told = append(p.told, departure+"-"+destination)
-}
-
-func (p *planned) got() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	return slices.Clone(p.told)
-}
-
 // peekNamer names the routes of severalRoutes: Names the first's town
 // TWN, Peek the second's reporting point XYZ; each Kept, for a route
 // about to be served, is recorded by its first point.
@@ -118,7 +98,6 @@ func formsOfSeveral(
 	t *testing.T,
 	change func(string) string,
 	browser *opener,
-	told *planned,
 ) (*routeserver.Server, *testutil.Buffer, *peekNamer) {
 	t.Helper()
 
@@ -145,8 +124,7 @@ func formsOfSeveral(
 
 	return routeserver.New(&routeserver.Config{
 		Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
-		Airports: severalAirports, Open: browser.open, SimBriefOpened: told.opened,
-		Namers: []route.Namer{namer},
+		Airports: severalAirports, Open: browser.open, Namers: []route.Namer{namer},
 	}), &out, namer
 }
 
@@ -185,22 +163,20 @@ func postForm(t *testing.T, s *routeserver.Server, path string) int {
 
 // The EFB's POST for a form names the route of a file of several by its
 // number: the form then has that route's airports, rules, passengers,
-// baggage, level, departure time and kept codes, and the log says which;
-// SimBrief is told that route's airports, so that a plan made of it
-// stays in SimBrief. Without a number, the route handed out, as before.
+// baggage, level, departure time and kept codes, and the log says which.
+// Without a number, the route handed out, as before.
 func TestFormOfRoute(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
 		browser := &opener{}
-		told := &planned{}
 
 		// The second route's departure 3 hours from now, to the minute.
 		departs := time.Now().UTC().Add(3 * time.Hour).Truncate(time.Minute)
 		s, out, _ := formsOfSeveral(t, func(text string) string {
 			return strings.Replace(text, `Level="FL55" CruiseProfile="65 %" Rules="Ifr"`,
 				`Level="FL55" CruiseProfile="65 %" Time="`+fileTime(departs)+`" Rules="Ifr"`, 1)
-		}, browser, told)
+		}, browser)
 
 		if code := postForm(t, s, "/simbrief"); code != http.StatusNoContent ||
 			browser.count() != 1 {
@@ -226,10 +202,6 @@ func TestFormOfRoute(t *testing.T) {
 			t.Errorf("route 2's %s", browser.opened[1])
 		}
 
-		if got := told.got(); !slices.Equal(got, []string{"EDXK-EDXB", "EDXB-EDXR"}) {
-			t.Errorf("SimBrief told %q", got)
-		}
-
 		for _, want := range []string{
 			"route: SimBrief's dispatch page opened for the EFB, route 1 of 3 (EDXK-EDXB)\n",
 			"route: SimBrief's dispatch page opened for the EFB, route 2 of 3 (EDXB-EDXR)\n",
@@ -249,8 +221,7 @@ func TestFormOfRouteAgain(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		browser := &opener{}
-		s, out, namer := formsOfSeveral(t, func(text string) string { return text }, browser,
-			&planned{})
+		s, out, namer := formsOfSeveral(t, func(text string) string { return text }, browser)
 		startNamer(t, s)
 
 		for i, tc := range []struct {
@@ -305,8 +276,7 @@ func TestFormOfRouteServed(t *testing.T) {
 
 	// Before any answer: named as about to be served, by Kept.
 	browser := &opener{}
-	s, _, namer := formsOfSeveral(t, func(text string) string { return text }, browser,
-		&planned{})
+	s, _, namer := formsOfSeveral(t, func(text string) string { return text }, browser)
 
 	if code := postForm(t, s, "/simbrief?route=1"); code != http.StatusNoContent ||
 		len(namer.keptStarts()) != 1 {
@@ -315,8 +285,7 @@ func TestFormOfRouteServed(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		browser := &opener{}
-		s, _, _ := formsOfSeveral(t, func(text string) string { return text }, browser,
-			&planned{})
+		s, _, _ := formsOfSeveral(t, func(text string) string { return text }, browser)
 		startNamer(t, s)
 
 		served(t, s)
@@ -335,7 +304,7 @@ func TestFormOfRouteRefused(t *testing.T) {
 	t.Parallel()
 
 	browser := &opener{}
-	s, _, _ := formsOfSeveral(t, func(text string) string { return text }, browser, &planned{})
+	s, _, _ := formsOfSeveral(t, func(text string) string { return text }, browser)
 
 	for _, tc := range []struct {
 		query string
@@ -480,7 +449,7 @@ func TestFormOfRouteSkipped(t *testing.T) {
 		return strings.Replace(text, "</DivelementsFlightPlanner>",
 			`<Route Start="N511748.00 E0140742.00" StartType="Aerodrome" />`+
 				"</DivelementsFlightPlanner>", 1)
-	}, browser, &planned{})
+	}, browser)
 
 	rec := requestTo(t, s, "/simbrief?route=4", http.MethodPost, coui, file())
 	if rec.Code != http.StatusNotFound ||
@@ -506,7 +475,7 @@ func TestFormOfRouteSkipped(t *testing.T) {
 func TestFormRoutes(t *testing.T) {
 	t.Parallel()
 
-	s, _, _ := formsOfSeveral(t, func(text string) string { return text }, &opener{}, &planned{})
+	s, _, _ := formsOfSeveral(t, func(text string) string { return text }, &opener{})
 
 	want := []route.FormRoute{
 		{Number: 1, Name: "EDXK-EDXB"},
@@ -543,7 +512,7 @@ func TestFormRoutes(t *testing.T) {
 	// are offered.
 	two, _, _ := formsOfSeveral(t, func(text string) string {
 		return regexp.MustCompile(`(?s)(</Route>).*</Route>`).ReplaceAllString(text, "$1")
-	}, &opener{}, &planned{})
+	}, &opener{})
 
 	if got := served(t, two); !slices.Equal(got.FormRoutes, want[:2]) || got.FormRevision == "" {
 		t.Errorf("a file of two: %+v, revision %q", got.FormRoutes, got.FormRevision)
@@ -675,6 +644,12 @@ func TestFormOfAlternate(t *testing.T) {
 
 	if routes, _, _ := s.FormRoutes(); routes != nil {
 		t.Errorf("for the tray %+v", routes)
+	}
+
+	// Nor handed out, picked all the same, see PickRoute.
+	err = s.PickRoute("the tray", 2, "")
+	if !errors.Is(err, formopen.ErrAlternate) || served(t, s).RouteNumber != 1 {
+		t.Errorf("picked: %v", err)
 	}
 
 	// The plan's own, by its number, opens.

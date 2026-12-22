@@ -17,13 +17,11 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
 	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
-	"github.com/saschagrunert/skydemon-connect/internal/serial"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
 )
 
 const (
-	defaultBaud    = 115200
 	defaultDemoLat = 51.4239 // Leipzig/Halle (EDDP)
 	defaultDemoLon = 12.2364
 	// The demo circle's longitude scale is 1/cos(lat), which grows without
@@ -44,8 +42,6 @@ const appName = "SkyDemonConnect"
 // them, and the settings and the settings window use.
 const (
 	optUDP       = "udp"
-	optCom       = "com"
-	optBaud      = "baud"
 	optName      = "name"
 	optNoXATT    = "no-xatt"
 	optNoTraffic = "no-traffic"
@@ -56,20 +52,17 @@ const (
 )
 
 var (
-	errNoOut = errors.New("an empty -udp turns UDP off, so give -com too, e.g. -com COM11")
-	errArg   = errors.New("options start with a dash, e.g. -demo; -udp takes one" +
+	errEmptyUDP = errors.New("-udp needs a target, e.g. auto or 192.168.1.23")
+	errArg      = errors.New("options start with a dash, e.g. -demo; -udp takes one" +
 		" comma-separated list (in PowerShell, put it in quotes)")
 	errUnknown     = errors.New("unknown option")
 	errNoValue     = errors.New("needs a value")
 	errNotNumber   = errors.New("needs a number")
-	errNotWhole    = errors.New("needs a whole number")
 	errNotBool     = errors.New("is on or off")
 	errOutOfRange  = errors.New("is out of range")
 	errQuiet       = errors.New("-quiet only works with -console")
-	errBaudNoCom   = errors.New("-baud only works with -com")
 	errDemoPlace   = errors.New("-demo-lat and -demo-lon only work with -demo")
 	errTestTraffic = errors.New("-test-traffic doesn't work with -no-traffic")
-	errTrafficUDP  = errors.New("-test-traffic needs UDP: NMEA has no traffic")
 	errRoutesPath  = errors.New(`-routes must be a full path, e.g. D:\SkyDemon\Routes`)
 	errName        = fmt.Errorf(
 		"-name must be 1 to %d printable ASCII characters, no commas",
@@ -88,14 +81,12 @@ type config struct {
 	udp string
 	// notes are what the settings file did, see withSettings, logged as
 	// the feed starts.
-	notes     []string
-	name, com string
+	notes []string
+	name  string
 	// routes is -routes, SkyDemon's own Routes folder when "".
 	routes string
 	// updates is -updates, checked.
-	updates update.Channel
-	// baud is -baud, checked.
-	baud             uint32
+	updates          update.Channel
 	demoLat, demoLon float64
 	noAttitude, demo bool
 	noTraffic        bool
@@ -145,12 +136,14 @@ type runState struct {
 	// so that MSFS closing meanwhile still ends this one; nil opens it as
 	// the feed starts.
 	msfs msfsProcess
+	// msfsRestart: the copy before, which this one restarts, was waiting
+	// for MSFS to restart, see msfsRestartEnv.
+	msfsRestart bool
 }
 
 // given are the options as given, which validate checks into a config.
 type given struct {
 	udp, updates string
-	baud         int
 	// set holds the names of the options given.
 	set map[string]bool
 	// rest are the arguments after the options.
@@ -204,38 +197,38 @@ func parseFlags(args []string) (config, string, error) {
 	if err == nil {
 		err = validate(&c, &opts)
 	} else {
-		err = friendly(err, fs)
+		err = friendly(err)
 	}
 
 	if err != nil {
-		return c, usageText(err), fmt.Errorf("parse flags: %w", err)
+		return c, usageText(err, autoGiven(args)), fmt.Errorf("parse flags: %w", err)
 	}
 
 	return c, "", nil
 }
 
-// usageText is what a wrong option, err, tells: why, and where the
-// options are explained.
-func usageText(err error) string { return err.Error() + "\n\n" + optionsHint() }
-
-// checkCombined checks the options of c that need others, which the
-// settings file may give: once withSettings merged them, so that, e.g.,
-// -baud on the command line takes -com from the settings. parseFlags
-// checks each option alone.
-func checkCombined(c *config) error {
-	switch {
-	case c.testTraffic && c.noTraffic:
-		return errTestTraffic
-	case c.spec.Empty() && c.com == "":
-		return errNoOut
-	case c.testTraffic && c.spec.Empty():
-		return errTrafficUDP
-	case c.given[optBaud] && c.com == "":
-		return errBaudNoCom
+// usageText is what a wrong option, err, tells: why, what to do, of a
+// start by MSFS with auto, and where the options are explained.
+func usageText(err error, auto bool) string {
+	todo := wrongOptionText
+	if auto {
+		todo = wrongEntryText
 	}
 
-	return nil
+	return err.Error() + "\n\n" + todo + "\n\n" + optionsHint()
 }
+
+const (
+	// wrongOptionText is what to do about a wrong option.
+	wrongOptionText = "SkyDemonConnect didn't start: take the option out, or correct it, " +
+		"in the shortcut's Target or where you typed it."
+	// wrongEntryText is what to do about one in MSFS's start entry, e.g.
+	// one of an earlier version, which this one no longer has: Start with
+	// MSFS replaces the entry, see saveOptions.
+	wrongEntryText = "MSFS couldn't start SkyDemonConnect with this option of its entry in " +
+		"exe.xml. To mend it, start SkyDemonConnect yourself and tick Start with MSFS in " +
+		"Settings… of its tray menu."
+)
 
 // define defines the options on fs, into c and opts. It returns the local
 // ones.
@@ -251,8 +244,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 
 	fs.StringVar(&opts.udp, optUDP, targets.Auto,
 		"comma-separated UDP targets (host or host:port) for the ForeFlight messages, port "+
-			strconv.Itoa(foreflight.Port)+" if left out; -udp= disables UDP (with -com). "+
-			`"auto" is this PC and every local network (Wi-Fi tablets)`)
+			strconv.Itoa(foreflight.Port)+` if left out; "auto" `+
+			`is this PC and every local network (Wi-Fi tablets)`)
 	fs.BoolVar(&c.noAttitude, optNoXATT, false, "don't send XATT attitude messages")
 	fs.BoolVar(&c.noTraffic, optNoTraffic, false,
 		"don't send the aircraft around yours over UDP (XTRAFFIC and GDL90)")
@@ -274,8 +267,6 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.StringVar(&c.name, optName, "MSFS",
 		"simulator name in the ForeFlight messages, up to "+strconv.Itoa(maxName)+
 			" ASCII characters, no commas")
-	fs.StringVar(&c.com, optCom, "", "COM port for NMEA output, e.g. COM11")
-	fs.IntVar(&opts.baud, optBaud, defaultBaud, "COM port baud rate (with -com)")
 	fs.StringVar(&opts.updates, optUpdates, update.Releases.String(),
 		"how it updates itself, while MSFS isn't running: releases (the latest release), "+
 			"unstable (the latest build of main) or off")
@@ -291,30 +282,26 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 		"used by Start with MSFS; don't add it yourself. No welcome balloon; wait up to "+
 			strconv.Itoa(int(instanceWait/time.Second))+" s for another copy to end, or "+
 			strconv.Itoa(int(takeOverWait/time.Second))+" s after asking it to quit; "+
-			"errors logged rather than shown, while a log can be written; exit when MSFS closes")
+			"errors logged rather than shown, while a log can be written, but a wrong option "+
+			"also shown; "+
+			"exit when MSFS closes")
 	fs.BoolVar(&c.logon, localFlag("logon"), false,
 		"used by Start with Windows; don't add it yourself. No welcome balloon")
 	fs.BoolVar(&c.version, localFlag("version"), false, "show the version and exit")
 	fs.BoolVar(&c.finishUpdate, localFlag("finish-update"), false,
 		"used by the update itself; don't add it yourself")
-	// -no-simbrief-auto turned off the import of new SimBrief plans by
-	// themselves, which earlier versions did: still taken, e.g. from
-	// their exe.xml entry or a shortcut, so that such a start doesn't
-	// fail, but it does nothing; nor is it a setting any more.
-	fs.Bool(localFlag("no-simbrief-auto"), false,
-		"no longer used: SkyDemonConnect asks SimBrief only when you ask")
 
 	return local
 }
 
 // flagValueRE matches flag's error for a value an option can't take, e.g.
-// `invalid value "x" for flag -baud: parse error`, with the value, the
+// `invalid value "x" for flag -demo-lat: parse error`, with the value, the
 // option and why.
 var flagValueRE = regexp.MustCompile(`^invalid (boolean )?value (".*") for (?:flag )?(-\S+): (.*)$`)
 
-// friendly rewords flag's own errors of fs as plain sentences: an option
-// that doesn't exist, one without its value, a value it can't take.
-func friendly(err error, fs *flag.FlagSet) error {
+// friendly rewords flag's own errors as plain sentences: an option that
+// doesn't exist, one without its value, a value it can't take.
+func friendly(err error) error {
 	const (
 		undefined = "flag provided but not defined: "
 		noValue   = "flag needs an argument: "
@@ -342,8 +329,6 @@ func friendly(err error, fs *flag.FlagSet) error {
 		return fmt.Errorf("%s %w, e.g. %s or %s=false, not %s", name, errNotBool, name, name, value)
 	case strings.HasSuffix(why, "value out of range"):
 		return outOfRange(name, value)
-	case isInt(fs, name):
-		return fmt.Errorf("%s %w, not %s", name, errNotWhole, value)
 	default:
 		return fmt.Errorf("%s %w, not %s", name, errNotNumber, value)
 	}
@@ -351,7 +336,7 @@ func friendly(err error, fs *flag.FlagSet) error {
 
 // outOfRange is the error of a value too large for the option name, with
 // its dash, to take at all, saying its limits. value is quoted, as flag
-// gives it, and unquoted here, as CheckBaud and validateDemo give values.
+// gives it, and unquoted here.
 func outOfRange(name, value string) error {
 	unquoted, err := strconv.Unquote(value)
 	if err == nil {
@@ -359,8 +344,6 @@ func outOfRange(name, value string) error {
 	}
 
 	switch name {
-	case "-baud":
-		return fmt.Errorf("-baud: %w, not %s", serial.ErrBaud, value)
 	case "-demo-lat":
 		return fmt.Errorf("%w, not %s", errDemoLat, value)
 	case "-demo-lon":
@@ -369,23 +352,6 @@ func outOfRange(name, value string) error {
 
 	// None other takes a number yet, but one added later may.
 	return fmt.Errorf("%s %w: %s", name, errOutOfRange, value)
-}
-
-// isInt reports whether the option name, with its dash, of fs takes an int.
-func isInt(fs *flag.FlagSet, name string) bool {
-	f := fs.Lookup(strings.TrimPrefix(name, "-"))
-	if f == nil {
-		return false
-	}
-
-	getter, ok := f.Value.(flag.Getter)
-	if !ok {
-		return false
-	}
-
-	_, isInt := getter.Get().(int)
-
-	return isInt
 }
 
 // optionsHint follows a wrong option: a shortcut's Target is no place for
@@ -494,12 +460,15 @@ func validate(c *config, opts *given) error {
 		return err
 	}
 
-	return validateOutputs(c, opts)
+	return validateUDP(c, opts)
 }
 
-// validateFeatures checks the options that turn features on and off;
-// checkCombined those that need others.
+// validateFeatures checks the options that turn features on and off.
 func validateFeatures(c *config) error {
+	if c.testTraffic && c.noTraffic {
+		return errTestTraffic
+	}
+
 	// -routes is kept with -no-route: Import latest SimBrief plan saves
 	// there. MSFS starts the exe in its own folder: a relative path would
 	// point elsewhere then.
@@ -524,27 +493,25 @@ func validateDemo(c *config, opts *given) error {
 	return nil
 }
 
-// validateOutputs checks -udp and -baud into c; checkCombined whether
-// anything is sent at all, and -baud's -com.
-func validateOutputs(c *config, opts *given) error {
+// validateUDP checks -udp into c.
+func validateUDP(c *config, opts *given) error {
 	spec, err := targets.Parse(opts.udp, foreflight.Port)
 	if err != nil {
 		return fmt.Errorf("-udp: %w", err)
 	}
 
-	c.spec, c.udp = spec, opts.udp
-
-	c.baud, err = serial.CheckBaud(opts.baud)
-	if err != nil {
-		return fmt.Errorf("-baud: %w", err)
+	if spec.Empty() {
+		return errEmptyUDP
 	}
+
+	c.spec, c.udp = spec, opts.udp
 
 	return nil
 }
 
 // autoGiven reports whether args have -auto, also where they couldn't be
-// parsed, e.g. when an option before it is wrong: a start by MSFS shows no
-// box, see reportUsage.
+// parsed, e.g. when an option before it is wrong: a start by MSFS is told
+// otherwise, see usageText and reportUsage.
 func autoGiven(args []string) bool {
 	for _, a := range args {
 		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")

@@ -67,7 +67,8 @@ func Parse(text string, names map[string]bool) (map[string]string, []string) {
 
 		switch {
 		case !known:
-			notes = append(notes, fmt.Sprintf("line %d: no setting, left out", i+1))
+			notes = append(notes, fmt.Sprintf(
+				"line %d: not one of the settings, left out: delete it, or correct it", i+1))
 		case !hasValue && !isBool:
 			notes = append(notes, fmt.Sprintf("line %d: %s without a value, left out", i+1, name))
 		case !hasValue:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -159,12 +160,14 @@ type tokenRead struct {
 }
 
 // systemRouteEnv is what runRoutes and runRoutesOff share of the system:
-// MSFS's installations, and where and how the route server listens and
-// the plugin's token is read.
+// MSFS's installations, whether it runs, and where and how the route
+// server listens and the plugin's token is read.
 func systemRouteEnv() routeEnv {
 	return routeEnv{
 		installs:  exexml.Find(),
+		running:   msfsRunning,
 		addr:      routeserver.Addr,
+		pace:      plugin.DefaultPace(),
 		listening: &listening{listen: routeserver.Listen, retry: listenRetry, giveUp: listenGiveUp},
 		tokenRead: &tokenRead{wait: plugin.TokenWait, copied: pluginTokenCopy()},
 	}
@@ -192,8 +195,6 @@ func runRoutes(ctx context.Context, c *config, links routeLinks, l *log.Logger) 
 	}
 
 	env := systemRouteEnv()
-	env.running = msfsRunning
-	env.pace = plugin.DefaultPace()
 	env.exitWait = msfsExitWait
 	env.namer = func(l *log.Logger) route.Namer {
 		return newLiveOpenAIP(func() (*openaip.Namer, bool) {
@@ -237,6 +238,17 @@ func cockpitSetupOf(setup routeserver.Setup, l *log.Logger) routeserver.Setup {
 	return newCockpitSetup(appDir(), l)
 }
 
+// cockpitLoadsOf is loads, the switch of the fuel and payload in the
+// cockpit set-up a test gives, else the one in appDir, see
+// newCockpitLoads.
+func cockpitLoadsOf(loads routeserver.Setup, l *log.Logger) routeserver.Setup {
+	if loads != nil {
+		return loads
+	}
+
+	return newCockpitLoads(appDir(), l)
+}
+
 // runRoutesOffWith serves, on env.addr until ctx is done, why the route
 // plugin and the EFB app get no routes, reason, see offConfig: they would
 // say else that SkyDemonConnect doesn't run. The answers are proven with
@@ -259,6 +271,13 @@ func runRoutesOffWith(
 	read := env.read()
 
 	problems.mute()
+
+	var wg sync.WaitGroup
+
+	// Of the copy before, see msfsRestartEnv.
+	wg.Go(func() { untilRestart(ctx, env, problems) })
+
+	defer wg.Wait()
 
 	// The plugin isn't updated with the routes off: one whose token
 	// can't be read, or isn't looked at behind a link, keeps the one it
@@ -312,18 +331,20 @@ func serveNoFolder(
 // offConfig is the route server's that tells the route plugin and the EFB
 // app only why they get no routes, see routeserver.Config.Off: reason,
 // routeserver.RoutesOffReason for "", proven with token, with the
-// cockpit set-up's switch of links' server link, see cockpitSetupOf, the
+// cockpit set-up's switches of links' server link, see cockpitSetupOf, the
 // EFB app links' notices, the sim's flight, see
 // routeserver.Config.SimFlight, its METARs, see
 // routeserver.Config.Weather, and SkyDemonConnect's version.
 func offConfig(links routeLinks, token, reason string, l *log.Logger) *routeserver.Config {
 	return &routeserver.Config{
 		Log: l, Token: token, OffReason: reason,
-		Setup:     cockpitSetupOf(links.server.setup, l),
-		Notices:   efbNotices(links.notices),
-		SimFlight: links.server.simFlight,
-		Weather:   links.server.weather,
-		Version:   version,
+		Setup:      cockpitSetupOf(links.server.setup, l),
+		SetupLoads: cockpitLoadsOf(links.server.setupLoads, l),
+		FirstAsked: links.problems.restarted,
+		Notices:    efbNotices(links.notices),
+		SimFlight:  links.server.simFlight,
+		Weather:    links.server.weather,
+		Version:    version,
 	}
 }
 
@@ -344,9 +365,16 @@ func runRoutesWith(
 	upkeep := newUpkeep(env, links, l)
 
 	st, whileRunning := upkeep.Start()
-	if whileRunning && links.installed != nil {
-		links.installed.Store(true)
+	if whileRunning {
+		if links.installed != nil {
+			links.installed.Store(true)
+		}
+
+		links.problems.set(problemRestart)
 	}
+
+	// Of the copy before too, see msfsRestartEnv.
+	wg.Go(func() { untilRestart(ctx, env, links.problems) })
 
 	if st.Later {
 		wg.Go(func() {
@@ -385,6 +413,19 @@ func runRoutesWith(
 	// Done by the end, which AfterFunc's call may not be yet.
 	if ctx.Err() != nil {
 		srv.Stop()
+	}
+}
+
+// untilRestart ends problemRestart, of problems, once MSFS closed: its
+// next start loads the plugin. It returns then, once the problem is over
+// already, as the plugin asked, see routeserver.Config.FirstAsked, or
+// once ctx is done.
+func untilRestart(ctx context.Context, env routeEnv, problems *routeProblems) {
+	const always = time.Duration(math.MaxInt64)
+
+	waiting := func() bool { return problems.lasts(problemRestart) && env.running() }
+	if background.Gone(waiting, always, env.pace.Check, ctx.Done()) {
+		problems.restarted()
 	}
 }
 
@@ -446,6 +487,7 @@ func newRouteServer(
 		DefaultFolder:  c.routes == "",
 		AheadFile:      links.aheadFile,
 		SimBriefRecord: simbriefimport.RecordFile(appDir()),
+		FirstAsked:     links.problems.restarted,
 		Notices:        efbNotices(links.notices),
 		Version:        version,
 	}

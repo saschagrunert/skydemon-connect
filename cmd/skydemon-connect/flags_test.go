@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,30 +11,47 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/saschagrunert/skydemon-connect/internal/serial"
-	"github.com/saschagrunert/skydemon-connect/internal/settingsfile"
 )
 
 func TestParseFlags(t *testing.T) {
 	t.Parallel()
 
 	c, _, err := parseFlags(nil)
-	if err != nil || !strings.HasPrefix(c.spec.Describe(), "auto") || c.baud != 115200 ||
-		c.name != "MSFS" {
+	if err != nil || !strings.HasPrefix(c.spec.Describe(), "auto") || c.name != "MSFS" {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
 
-	c, _, err = parseFlags([]string{"-udp", "127.0.0.1:49002", "-com", "COM11", "-auto"})
-	if err != nil || c.spec.Describe() != "127.0.0.1:49002" || c.com != "COM11" || !c.auto {
+	c, _, err = parseFlags([]string{"-udp", "127.0.0.1:49002", "-auto"})
+	if err != nil || c.spec.Describe() != "127.0.0.1:49002" || !c.auto {
 		t.Errorf("flags: %+v %v", c, err)
 	}
 
 	_, usage, err := parseFlags([]string{"-hz", "10"}) // removed: always 30 Hz
 	if err == nil || !errors.Is(err, errUnknown) ||
-		!strings.HasPrefix(usage, "unknown option -hz\n") ||
-		!strings.HasSuffix(usage, "\n\n"+optionsHint()) {
+		usage != "unknown option -hz\n\n"+wrongOptionText+"\n\n"+optionsHint() {
 		t.Errorf("unknown flag: %v, usage %q", err, usage)
+	}
+
+	// So is one of when NMEA went to a COM port, its value no argument of
+	// its own.
+	for _, args := range [][]string{{"-com", "COM11"}, {"-baud=9600", "-udp="}} {
+		_, usage, err := parseFlags(args)
+		name := optionName(args[0])
+
+		if !errors.Is(err, errUnknown) || usage != "unknown option -"+name+"\n\n"+
+			wrongOptionText+"\n\n"+optionsHint() {
+			t.Errorf("%q: %v, usage %q", args, err, usage)
+		}
+	}
+
+	// MSFS's start, also with the option before -auto, says how to mend
+	// its entry: one an earlier version wrote may have an option this one
+	// no longer has.
+	for _, args := range [][]string{{"-auto", "-hz=10"}, {"-hz=10", "-auto"}} {
+		_, usage, _ = parseFlags(args)
+		if usage != "unknown option -hz\n\n"+wrongEntryText+"\n\n"+optionsHint() {
+			t.Errorf("%q: usage %q", args, usage)
+		}
 	}
 
 	// flag's own errors read as sentences.
@@ -44,13 +60,6 @@ func TestParseFlags(t *testing.T) {
 		want string
 		err  error
 	}{
-		{[]string{"-baud", "x"}, `-baud needs a whole number, not "x"`, errNotWhole},
-		{[]string{"-baud=1.5"}, `-baud needs a whole number, not "1.5"`, errNotWhole},
-		{
-			[]string{"-baud=99999999999999999999"},
-			`-baud: baud rate must be 300 to 12000000, e.g. 115200, not 99999999999999999999`,
-			serial.ErrBaud,
-		},
 		{[]string{"-demo-lat=1e999"}, `-demo-lat must be within ±85, not 1e999`, errDemoLat},
 		{[]string{"-demo-lon=-1e999"}, `-demo-lon must be within ±180, not -1e999`, errDemoLon},
 		{[]string{"-demo-lat=north"}, `-demo-lat needs a number, not "north"`, errNotNumber},
@@ -70,11 +79,10 @@ func TestParseFlags(t *testing.T) {
 	if !errors.Is(err, flag.ErrHelp) || strings.Contains(usage, "\t") ||
 		!strings.HasPrefix(usage, helpIntro()) ||
 		!strings.Contains(usage, "/docs/reference.md#options") ||
-		!strings.Contains(usage, "\n-baud (default 115200):\n    COM port baud rate") ||
 		!strings.Contains(usage, "\n-udp (default auto):\n") ||
 		!strings.Contains(usage, "\n-udp (default auto):\n    comma-separated UDP targets "+
-			"(host or host:port) for the ForeFlight messages, port 49002 if left out; -udp= "+
-			"disables UDP (with -com). \"auto\" is this PC and every local network (Wi-Fi "+
+			"(host or host:port) for the ForeFlight messages, port 49002 if left out; "+
+			"\"auto\" is this PC and every local network (Wi-Fi "+
 			"tablets)\n\n-updates (default releases):\n") ||
 		!strings.Contains(usage, "or off\n\n-auto:\n") ||
 		!strings.HasSuffix(usage, "\n-version:\n    show the version and exit\n") {
@@ -135,12 +143,8 @@ func TestParseFlagsValidates(t *testing.T) {
 		args []string
 	}{
 		{errArg, []string{"-udp", "192.168.1.20:49002,", "192.168.1.21:49002"}},
-		{serial.ErrBaud, []string{"-com", "COM1", "-baud", "0"}},
-		{serial.ErrBaud, []string{"-com", "COM1", "-baud", "12000001"}},
-		{serial.ErrBaud, []string{"-com", "COM1", "-baud", "4294967296"}},
-		{errBaudNoCom, []string{"-baud", "9600"}},
-		{errNoOut, []string{"-udp="}},
-		{errNoOut, []string{"-udp", " , "}},
+		{errEmptyUDP, []string{"-udp="}},
+		{errEmptyUDP, []string{"-udp", " , "}},
 		{errName, []string{"-name", "MS,FS"}},
 		{errName, []string{"-name="}},
 		{errName, []string{"-name", "Flugsimulator für zu Hause"}},
@@ -151,93 +155,14 @@ func TestParseFlagsValidates(t *testing.T) {
 		{errDemoPlace, []string{"-demo-lat", "50"}},
 		{errDemoPlace, []string{"-demo-lon", "10"}},
 		{errTestTraffic, []string{"-test-traffic", "-no-traffic"}},
-		{errTrafficUDP, []string{"-test-traffic", "-udp=", "-com", "COM11"}},
 		{errRoutesPath, []string{"-routes", `Routes`}},
 	} {
-		_, usage, err := parseChecked(tc.args)
+		_, usage, err := parseFlags(tc.args)
 		if !errors.Is(err, tc.want) ||
 			!strings.Contains(strings.SplitN(usage, "\n", 2)[0], tc.want.Error()) ||
 			!strings.HasSuffix(usage, optionsHint()) {
 			t.Errorf("%v: %v, usage %q", tc.args, err, usage)
 		}
-	}
-}
-
-// The options that need others are checked once the settings are merged:
-// -baud or an empty -udp on the command line takes -com from the
-// settings.
-func TestCombinedAfterSettings(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		args   []string
-		values map[string]string
-		want   error
-	}{
-		{[]string{"-baud", "9600"}, map[string]string{optCom: "COM11"}, nil},
-		{[]string{"-udp="}, map[string]string{optCom: "COM11"}, nil},
-		{[]string{"-udp="}, map[string]string{optName: "X-Plane"}, errNoOut},
-		{[]string{"-baud", "9600"}, nil, errBaudNoCom},
-		{[]string{"-test-traffic"}, map[string]string{optUDP: ""}, nil},
-		// A setting that fails another way is left out: the error is
-		// the command line's.
-		{[]string{"-test-traffic", "-udp="}, map[string]string{optNoTraffic: "true"}, errNoOut},
-	} {
-		c, _, err := parseFlags(tc.args)
-		if err != nil {
-			t.Fatalf("%v: %v", tc.args, err)
-		}
-
-		merged := withSettings(&c, tc.values)
-
-		err = checkCombined(&merged)
-		if !errors.Is(err, tc.want) {
-			t.Errorf("%v with %v: %v, want %v; notes %q", tc.args, tc.values, err, tc.want,
-				merged.notes)
-		}
-	}
-
-	// As it starts: without settings, the command line alone fails.
-	for _, tc := range []struct {
-		want error
-		args []string
-	}{
-		{errBaudNoCom, []string{"-baud", "9600"}},
-		{errNoOut, []string{"-udp="}},
-	} {
-		_, err := configured(flags(t, tc.args...), t.TempDir())
-		if !errors.Is(err, tc.want) {
-			t.Errorf("%v: configured %v, want %v", tc.args, err, tc.want)
-		}
-	}
-
-	_, err := configured(flags(t, "-baud", "9600", "-com", "COM11"), t.TempDir())
-	if err != nil {
-		t.Errorf("-com given: configured %v", err)
-	}
-
-	// The settings' -com, merged first, makes them pass.
-	dir := t.TempDir()
-
-	err = os.WriteFile(filepath.Join(dir, settingsfile.Name), []byte("com=COM11\n"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, args := range [][]string{{"-baud", "9600"}, {"-udp="}} {
-		out, err := configured(flags(t, args...), dir)
-		if err != nil || out.com != "COM11" {
-			t.Errorf("%v with com=COM11: configured %v, com %q", args, err, out.com)
-		}
-	}
-
-	// Unrelated settings are still taken while the command line needs
-	// one it doesn't get.
-	c := flags(t, "-udp=")
-
-	merged := withSettings(c, map[string]string{optName: "X-Plane"})
-	if merged.name != "X-Plane" {
-		t.Errorf("name %q, notes %q", merged.name, merged.notes)
 	}
 }
 
@@ -301,22 +226,6 @@ func TestInsideArchive(t *testing.T) {
 	}
 }
 
-// parseChecked is parseFlags, then checkCombined: the options of args
-// alone, without the settings file's.
-func parseChecked(args []string) (config, string, error) {
-	c, usage, err := parseFlags(args)
-	if err != nil {
-		return c, usage, err
-	}
-
-	err = checkCombined(&c)
-	if err != nil {
-		return c, usageText(err), fmt.Errorf("parse flags: %w", err)
-	}
-
-	return c, "", nil
-}
-
 // flags returns the config for args, as parseFlags makes it.
 func flags(t *testing.T, args ...string) *config {
 	t.Helper()
@@ -342,10 +251,10 @@ func TestPassOn(t *testing.T) {
 	t.Parallel()
 
 	c := flags(t, "-auto", "-console", "-demo", "-test-traffic", "-udp", "auto,192.168.1.23:49002",
-		"-name", `My "Sim"`, "-com=COM11", "-baud", "115200")
+		"-name", `My "Sim"`, "-no-route=1", "-updates", "releases")
 
-	// Raw, unquoted; -baud at its default is left out.
-	want := []string{`-com=COM11`, `-name=My "Sim"`, `-udp=auto,192.168.1.23:49002`}
+	// Raw, unquoted; -updates at its default is left out.
+	want := []string{`-name=My "Sim"`, `-no-route=true`, `-udp=auto,192.168.1.23:49002`}
 	if !slices.Equal(c.passOn, want) {
 		t.Errorf("passOn %q, want %q", c.passOn, want)
 	}
@@ -372,25 +281,6 @@ func TestPassOn(t *testing.T) {
 	}
 }
 
-// -no-simbrief-auto of earlier versions, e.g. from their exe.xml entry,
-// still starts, but does nothing: it is neither passed on nor saved as a
-// setting.
-func TestNoSimBriefAutoTaken(t *testing.T) {
-	t.Parallel()
-
-	if c := flags(t, "-no-simbrief-auto", "-udp", "127.0.0.1"); c.passOn == nil ||
-		slices.ContainsFunc(c.passOn, func(o string) bool {
-			return strings.Contains(o, "simbrief")
-		}) {
-		t.Errorf("passOn %q", c.passOn)
-	}
-
-	got, dropped, err := entryOptions("-auto -no-simbrief-auto")
-	if len(got) != 0 || dropped != nil || err != nil {
-		t.Errorf("entry: %+v, dropped %q, %v", got, dropped, err)
-	}
-}
-
 // A value too large for an option names its limits; one without limits
 // of its own, as an option added later may be, says so in general.
 func TestOutOfRange(t *testing.T) {
@@ -400,7 +290,6 @@ func TestOutOfRange(t *testing.T) {
 		name, value, want string
 		err               error
 	}{
-		{"-baud", `"1e99"`, "-baud: baud rate must be", serial.ErrBaud},
 		{"-demo-lat", `"1e999"`, "-demo-lat must be within ±85, not 1e999", errDemoLat},
 		{"-demo-lon", `"1e999"`, "-demo-lon must be within ±180, not 1e999", errDemoLon},
 		{"-other", `"1e999"`, "-other is out of range: 1e999", errOutOfRange},
@@ -427,9 +316,9 @@ func TestParseFlagsVersion(t *testing.T) {
 	}
 
 	// One that flag itself can't parse is still an error.
-	_, _, err := parseFlags([]string{"-version", "-baud=x"})
-	if !errors.Is(err, errNotWhole) {
-		t.Errorf("-version -baud=x: %v", err)
+	_, _, err := parseFlags([]string{"-version", "-demo-lat=x"})
+	if !errors.Is(err, errNotNumber) {
+		t.Errorf("-version -demo-lat=x: %v", err)
 	}
 }
 
@@ -443,7 +332,7 @@ func TestOptionsText(t *testing.T) {
 	}{
 		{nil, "no options"},
 		{[]string{"-auto", "-no-route"}, "options -auto -no-route"},
-		{[]string{"-name=My Sim", "-udp=", "-com", "COM11"}, `options "-name=My Sim" -udp= -com COM11`},
+		{[]string{"-name=My Sim", "-udp", "auto"}, `options "-name=My Sim" -udp auto`},
 		// Windows' quoting, as exe.xml's: backslashes stay single.
 		{[]string{`-name=D:\My Sim`}, `options "-name=D:\My Sim"`},
 	} {
@@ -463,7 +352,7 @@ func TestAutoGiven(t *testing.T) {
 	}{
 		{nil, false},
 		{[]string{"-auto"}, true},
-		{[]string{"-baud=x", "--auto"}, true},
+		{[]string{"-demo=x", "--auto"}, true},
 		{[]string{"-auto=true"}, true},
 		{[]string{"-auto=false"}, false},
 		{[]string{"-auto=x"}, false},

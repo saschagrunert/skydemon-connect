@@ -311,7 +311,7 @@ test("Sender: a tap on Send of a route the plugin set up and then failed to load
     s.setupLines
       .get()
       .includes(
-        "Fuel and payload not loaded: the set-up before in this flight left no record of them, so yours stay",
+        "Fuel and payload not loaded: you may have changed them since the last set-up, so they stay",
       ),
     s.setupLines.get().join("\n"),
   );
@@ -334,7 +334,7 @@ test("Sender: after a route plugin's set-up, which left no record of the fuel an
   values["FUEL TANK LEFT MAIN QUANTITY"] = 15;
   values["FUEL TOTAL QUANTITY"] = 25;
   const none =
-    "Fuel and payload not loaded: the set-up before in this flight left no record of them, so yours stay";
+    "Fuel and payload not loaded: you may have changed them since the last set-up, so they stay";
   s.sendNewest();
   await settle();
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
@@ -359,7 +359,7 @@ test("Sender: after a route plugin's set-up, which left no record of the fuel an
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 15);
   assert.equal(
     s.resyncWhy,
-    "SkyDemon's fuel and payload changed: not loaded again, the set-up before in this flight left no record of them, so yours stay",
+    "SkyDemon's fuel and payload changed: not loaded again, you may have changed them since the last set-up, so they stay",
   );
 });
 
@@ -1117,7 +1117,7 @@ test("Sender: a tap on Send whose set-up waits for the avionics' power gives up 
   }
 });
 
-test("Sender: a tap on Send whose set-up waits for the avionics' power gives up as SkyDemonConnect answers without the route: not set up anew once it comes back", async () => {
+test("Sender: a tap on Send whose set-up waits for the avionics' power gives up as no route is saved any more: not set up anew once it comes back", async () => {
   const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
   const t = autopilotSender(box);
   await poll(t.s);
@@ -1149,8 +1149,30 @@ test("Sender: a tap on Send whose set-up waits for the avionics' power gives up 
   assert.equal(t.values["AUTOPILOT ALTITUDE LOCK VAR:1"], 6000);
   assert.deepEqual(
     t.notes.filter((n) => n.startsWith("Cockpit not set up anew")),
-    ["Cockpit not set up anew: SkyDemonConnect answered without a route"],
+    ["Cockpit not set up anew: no route was saved any more"],
   );
+});
+
+test("Sender: a tap on Send whose set-up waits for the avionics' power sets up anew all the same while SkyDemonConnect doesn't answer", async () => {
+  const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
+  const t = autopilotSender(box);
+  await poll(t.s);
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(t.s);
+  t.s.sendNewest();
+  await settle();
+  box.offline = true;
+  for (let i = 0; i < 4; i++) {
+    await poll(t.s);
+  }
+  assert.ok(t.s.setup.waiting && t.s.setup.waiting.renew);
+  t.values["AUTOPILOT ALTITUDE LOCK VAR:1"] = 6000;
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await poll(t.s);
+  stable(box);
+  await poll(t.s);
+  assert.deepEqual(t.keys, [3500, 3500]);
+  assert.ok(!t.notes.some((n) => n.startsWith("Cockpit not set up anew")));
 });
 
 test("Sender: tapped twice with the power on, after a set-up that loaded nothing, the fuel the pilot changed stays", async () => {
@@ -1522,7 +1544,7 @@ for (const nothingBefore of [false, true]) {
       assert.equal(s.seen.flew, true);
       box.route = Object.assign({}, LEVEL_ROUTE, {
         id: "r2",
-        savedAt: Date.now() + 10,
+        savedAt: LEVEL_ROUTE.savedAt + 60000,
       });
       await poll(s);
       const told = notes.length;
@@ -1565,6 +1587,31 @@ test("Sender: a tap on Send away from the route's start arms no set-up, only the
   assert.ok(
     logged.log.some((l) =>
       /not started over with the tap: not at the route's start/.test(l),
+    ),
+  );
+});
+
+test("Sender: a tap on Send on the takeoff run says that the aircraft is rolling, not that it isn't at the route's start", async () => {
+  const box = { route: LEVEL_ROUTE };
+  const { s, values, notes, logged } = autopilotSender(box);
+  await poll(s);
+  await settle();
+  // A tap's set-up waits for the avionics' power: the next tap, as the
+  // aircraft rolls, ends it, which the pilot is told.
+  values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  s.sendNewest();
+  await settle();
+  assert.ok(s.setup.waiting && s.setup.waiting.renew);
+  values["GROUND VELOCITY"] = 45;
+  s.sendNewest();
+  await settle();
+  assert.equal(
+    notes[notes.length - 1],
+    "Cockpit not set up anew: the aircraft is rolling",
+  );
+  assert.ok(
+    logged.log.some((l) =>
+      /not started over with the tap: the aircraft is rolling/.test(l),
     ),
   );
 });

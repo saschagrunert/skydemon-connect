@@ -59,7 +59,7 @@ func TestForm(t *testing.T) {
 	for _, click := range []uintptr{idOK, idCancel} {
 		f := testForm()
 		f.Field("Tablet").Text = "tablet.local"
-		f.Field("COM port").Text = "COM11"
+		f.Field("Routes folder").Text = `D:\Routes`
 
 		var started string
 
@@ -68,7 +68,7 @@ func TestForm(t *testing.T) {
 			started = itemText(hwnd, idFor(t, open, "Tablet", 0))
 
 			setText(hwnd, idFor(t, open, "Tablet", 0), " 192.168.1.9 ")
-			setText(hwnd, idFor(t, open, "COM port", 0), "COM3")
+			setText(hwnd, idFor(t, open, "Routes folder", 0), `D:\Other`)
 			setCheck(hwnd, uint16(idFor(t, open, "Start with MSFS", 0)), false)
 			setCheck(hwnd, uint16(idFor(t, open, "Updates", 1)), false)
 			setCheck(hwnd, uint16(idFor(t, open, "Updates", 2)), true)
@@ -95,10 +95,11 @@ func TestForm(t *testing.T) {
 
 		if got := f.Field("Tablet").Text; got != want.tablet ||
 			f.Field("Start with MSFS").Checked != want.msfs ||
-			f.Field("Updates").Chosen != want.updates || f.Field("COM port").Text != "COM11" {
-			t.Errorf("click %d: tablet %q, MSFS %v, updates %d, COM %q", click, got,
+			f.Field("Updates").Chosen != want.updates ||
+			f.Field("Routes folder").Text != `D:\Routes` {
+			t.Errorf("click %d: tablet %q, MSFS %v, updates %d, folder %q", click, got,
 				f.Field("Start with MSFS").Checked, f.Field("Updates").Chosen,
-				f.Field("COM port").Text)
+				f.Field("Routes folder").Text)
 		}
 	}
 }
@@ -127,9 +128,9 @@ func TestFormChecks(t *testing.T) {
 		}, "Not an address."},
 		{"form", func(f *Form) {
 			f.Check = func(f *Form) error {
-				return &FieldError{Err: textError("baud needs a COM port"), Field: f.Field("Baud")}
+				return &FieldError{Err: textError("not a SimBrief user"), Field: f.Field("SimBrief user")}
 			}
-		}, "Baud needs a COM port."},
+		}, "Not a SimBrief user."},
 		{"click", func(f *Form) {
 			f.Click = func() error { return textError("couldn't open it") }
 		}, "Couldn't open it."},

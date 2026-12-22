@@ -93,7 +93,12 @@
       // its load would have asked, see askOrDefer, and dialog and
       // dialogInput the G1000's dialog and the input of our last question
       // in it: see dialogBusy and askAgain.
+      // pickSeen is the save, see saveOf, of the route the pilot last
+      // picked in SkyDemonConnect, so that each pick counts once: see
+      // isNew.
       this.lastId = null;
+      /** @type {string | null} */
+      this.pickSeen = null;
       this.pending = null;
       /** @type {number} */
       this.asked = 0;
@@ -117,13 +122,13 @@
       /** @type {number | null} */
       this.simFlight = null;
       // waiting: the route last offered waits for the aircraft's position,
-      // or, forStart, for the aircraft at its start, { first, forStart },
-      // first as offer had it; null when it doesn't: see recheck. seen:
-      // whether the aircraft has flown in this flight, see flightSeen,
-      // which ends such a wait for its start. blocks: its block times, as
-      // the EFB app's pilot log tells them, looked at every BLOCKS_MS, see
-      // watchBlocks, by which a turnaround after a landing sets up anew,
-      // see setupFlew.
+      // or, forStart, for the aircraft at its start, { first, forStart,
+      // asked }, first as offer had it, asked: it was asked about
+      // elsewhere, see askOrDefer; null when it doesn't: see recheck.
+      // seen: whether the aircraft has flown in this flight, see
+      // flightSeen. blocks: its block times, as the EFB app's pilot log
+      // tells them, looked at every BLOCKS_MS, see watchBlocks, by which
+      // a turnaround after a landing sets up anew, see setupFlew.
       this.waiting = null;
       /** @type {FlightSeen} */
       this.seen = notFlown();
@@ -164,6 +169,11 @@
       this.liftRetry = null;
       /** @type {{ key: string, landing: number } | null} */
       this.dealt = null;
+      // chosen: the ID of the route the pilot last had loaded, with LOAD
+      // or a tap in the EFB app, and the landing it was then, as in dealt,
+      // null for none and once the aircraft moved on the ground: see chose.
+      /** @type {{ id: string, landing: number } | null} */
+      this.chosen = null;
       /** @type {string | null} */
       this.firstRoute = null;
       /** @type {Blocks} */
@@ -195,18 +205,36 @@
       // again or wasn't offered, offered again when saved anew.
       this.retried = null;
       this.failedSave = null;
+      // askFailed is the save of the route whose question last failed to
+      // show, see saveOf, and when to offer it again, at, Infinity once
+      // it was, until it is answered: see notOffered. null without.
+      /** @type {{ id: string, savedAt: number, key: string, at: number } | null} */
+      this.askFailed = null;
       // confirmed is the save of a route the pilot chose LOAD for whose
-      // load failed: tried again without asking again. declined is the
-      // save of the route last asked about that the pilot answered with
-      // KEEP, null without: a turnaround asks about it again rather than
+      // load failed, and whether that load was to set up the cockpit:
+      // tried again without asking again. declined is the save of the
+      // route last asked about that the pilot answered with KEEP, moved
+      // on as the same route is saved again, see noteRoute, null without: a
+      // turnaround, or its start, asks about it again rather than
       // loading it by itself, see armAtStart and offer.
+      /** @type {{ key: string, setup: boolean } | null} */
       this.confirmed = null;
-      /** @type {string | null} */
+      /** @type {{ id: string, savedAt: number, key: string } | null} */
       this.declined = null;
+      // tapped is the save of the route last loaded with a tap in the EFB
+      // app, until it is, or LOAD or KEEP is answered: see loadWanted.
+      /** @type {string | null} */
+      this.tapped = null;
+      // routeTold is what became of the route last offered or loaded, for
+      // the EFB app's page and the tray, null for nothing to say: see
+      // tells and toldQuery.
+      /** @type {{ id: string, state: string, text: string } | null} */
+      this.routeTold = null;
       // setup sets up the cockpit for setupFor, the route last loaded by
       // itself at its start, also should it be asked about after all over
       // another's flight plan there, until it is offered away from it or
-      // its load fails: see setUp. setupDone is what it did, for the EFB
+      // its load fails, or with LOAD on the ground before it got there, see
+      // answered: see setUp. setupDone is what it did, for the EFB
       // app's page, which SkyDemonConnect hands on, "" for nothing yet in
       // this flight: see pollUrl. It looks up a departure not found
       // again with the FMS's facility loader.
@@ -225,6 +253,10 @@
       // And steps the avionics' altitude select away and back where it
       // isn't initialised, see altSelectInitialized.
       this.setup.altInitialized = () => this.altSelectInitialized();
+      // Why a tap's set-up left what was set up as it is, once it waited.
+      this.setup.onNotAnew = (why) => {
+        message("Cockpit not set up anew: " + why, true);
+      };
       // altSelect: what the avionics' event bus, bus, last told of their
       // altitude select, see altSelectInitialized.
       /** @type {{ bus: EventBus | null, initialized: boolean | null }} */
@@ -274,8 +306,8 @@
       // loadedPlan is the route last loaded, { id, plan, route }, plan as
       // planSignature has it once loaded, route as routeSignature does.
       // loaded is the route last loaded and its plan, as resolve made it,
-      // { route, plan }, null before: a turnaround sets it up by them,
-      // see turnaroundRearm.
+      // { route, plan, text }, text what the MFD said of it, null before:
+      // a turnaround sets it up by them, see turnaroundRearm.
       this.startLate = false;
       this.loadedPlan = null;
       this.loaded = null;
@@ -604,7 +636,7 @@
      */
     leaveFlight() {
       // Our question of the flight left, should it still be open.
-      this.closeDialog();
+      this.closeDialog("the question of the flight before");
       this.pending = null;
       this.asked++;
       dropMessages();
@@ -651,11 +683,15 @@
       this.liftedAt = 0;
       this.liftRetry = null;
       this.dealt = null;
+      this.chosen = null;
       this.blocks.reset();
       this.retried = null;
       this.failedSave = null;
+      this.askFailed = null;
       this.confirmed = null;
       this.declined = null;
+      this.tapped = null;
+      this.routeTold = null;
       this.setup.reset();
       this.setupFor = null;
       this.setupDone = "";

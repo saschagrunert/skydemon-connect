@@ -28,6 +28,13 @@ const ALLOWING = [
   "Access-Control-Expose-Headers",
 ];
 
+// And those by which it lets that page send a POST with a header of its
+// own, see World.mayPost.
+const ALLOWING_POST = [
+  "Access-Control-Allow-Methods",
+  "Access-Control-Allow-Headers",
+];
+
 class Remote {
   /**
    * SkyDemonConnect, started on clock, the session's, with token, the
@@ -105,6 +112,14 @@ class Remote {
     this.ask("save", { file: name, ago, routes });
   }
 
+  /**
+   * Picks the route numbered number of the newest file to be handed out,
+   * as the pilot does in the tray.
+   */
+  pick(number) {
+    this.ask("pick", { number });
+  }
+
   stop() {
     this.up = false;
     this.ask("stop");
@@ -142,8 +157,8 @@ class Remote {
    * Answers the request of who for target, see Scripted.answer: null
    * while SkyDemonConnect doesn't run.
    */
-  answer(who, method, target, origin) {
-    const reply = this.ask("http", { method, target, origin });
+  answer(who, method, target, origin, headers = {}) {
+    const reply = this.ask("http", { method, target, origin, headers });
     if (reply.refused) {
       return null;
     }
@@ -152,7 +167,11 @@ class Remote {
       this.asks.set(who, (this.asks.get(who) || 0) + 1);
     }
     this.inStep(who, method, target, origin, reply);
-    return { status: reply.status, headers: reply.headers, body: reply.body };
+    return {
+      status: reply.status,
+      headers: reply.headers || {},
+      body: reply.body || "",
+    };
   }
 
   /**
@@ -160,7 +179,8 @@ class Remote {
    * what it copies of it by hand, see scripted.js, as reply, the real
    * one's answer to the request of who, tells: how long the route plugin
    * counts as asking, the headers by which an answer for the route or an
-   * airport's FIS lets a page read it, and what it says of a FIS, where
+   * airport's FIS lets a page read it, or have the route plugin asked with
+   * a tap, and what it says of a FIS, where
    * the real one answers a request for one. The first tier flies against
    * the copies alone, and nothing else would tell that the real one has
    * changed.
@@ -185,11 +205,12 @@ class Remote {
       this.pluginFreshMs,
       PLUGIN_FRESH_MS,
     );
-    if (method !== "GET" || (path !== "/route" && path !== "/fis")) {
+    const tap = method === "OPTIONS" && path === "/ask-plugin";
+    if (!tap && (method !== "GET" || (path !== "/route" && path !== "/fis"))) {
       return;
     }
     const copy = this.standIn.answer(who, method, target, origin);
-    for (const name of ALLOWING) {
+    for (const name of ALLOWING.concat(tap ? ALLOWING_POST : [])) {
       differs(
         "the header " + name + " of an answer to " + path,
         reply.headers[name],

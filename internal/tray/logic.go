@@ -21,22 +21,22 @@ const (
 	idImport   = 104
 	idMSFSPlan = 105
 	idCheck    = 106
-	idLook     = 107
 	idHelp     = 108
 	idQuit     = 999
-	// idVATSIMRoute and idSimBriefRoute are File on VATSIM's and Plan in
-	// SimBrief's items of the route of each number, see Options.FormRoutes,
-	// as their IDs plus the number, which maxMenuRoute keeps below the
-	// next's.
+	// idVATSIMRoute, idSimBriefRoute and idUseRoute are File on VATSIM's,
+	// Plan in SimBrief's and Route for the avionics' items of the route of
+	// each number, see Options.FormRoutes, as their IDs plus the number,
+	// which maxMenuRoute keeps below the next's.
 	idVATSIMRoute   = 1000
 	idSimBriefRoute = 2000
+	idUseRoute      = 3000
 	maxMenuRoute    = 999
 )
 
-// routeCommand is the form and the route number of the command cmd of a
-// route's item, see idVATSIMRoute, ok false for another command.
+// routeCommand is the submenu's ID and the route number of the command
+// cmd of a route's item, see idVATSIMRoute, ok false for another command.
 func routeCommand(cmd int) (int, int, bool) {
-	for _, base := range []int{idVATSIMRoute, idSimBriefRoute} {
+	for _, base := range []int{idVATSIMRoute, idSimBriefRoute, idUseRoute} {
 		if n := cmd - base; n >= 1 && n <= maxMenuRoute {
 			return base, n, true
 		}
@@ -106,10 +106,11 @@ const IconHint = "Its icon is in the system tray (click ^ if it is hidden)."
 const (
 	welcomeTitle = "SkyDemonConnect is running"
 	// welcomeConnect starts the welcome; welcomeText says to tick Start
-	// with MSFS, welcomeStartsText that it is ticked.
+	// with MSFS in the settings, which a click on it opens, see greet,
+	// welcomeStartsText that it is ticked.
 	welcomeConnect = "In SkyDemon: Go Flying → Connect to X-Plane."
-	welcomeText    = welcomeConnect + " To have MSFS start SkyDemonConnect, tick Start " +
-		"with MSFS in Settings… of this icon's menu (^ if hidden)."
+	welcomeText    = welcomeConnect + " MSFS can start SkyDemonConnect: click here for " +
+		"Settings… (or the tray menu, ^ if hidden) and tick Start with MSFS."
 	welcomeStartsText = welcomeConnect + " MSFS starts SkyDemonConnect too: Start with MSFS " +
 		"is ticked in Settings…"
 	// ProblemTitle heads the feed's problem, see Options.Quiet.
@@ -240,10 +241,6 @@ const (
 	// routes, also with -no-route: it only needs the routes folder. It
 	// tells what happened only after the click: the menu doesn't fetch.
 	importText = "Import latest SimBrief plan"
-	// lookText looks for a new SimBrief plan at once, and imports it if
-	// new: SkyDemonConnect asks SimBrief only on a click or a tap, never
-	// by itself. A balloon tells what it found.
-	lookText = "Check SimBrief now"
 	// msfsPlanText saves the newest route as a flight plan for MSFS's
 	// World Map; greyed out as vatsimText, and it tells what happened only
 	// after the click, as importText.
@@ -256,6 +253,9 @@ const (
 	vatsimRoutesText   = "File on VATSIM"
 	simbriefRoutesText = "Plan in SimBrief"
 	nowSuffix          = " (handed out)"
+	// useRoutesText is the submenu, alike, that picks the route handed out
+	// to the avionics: only there with several.
+	useRoutesText = "Route for the avionics"
 	// helpText opens the docs' page of problems in the browser.
 	helpText = "Help…"
 	// routesOffText is why none of these but importText can, with
@@ -277,9 +277,11 @@ type menuState struct {
 	// routes are the newest file's routes for the forms, see
 	// Options.FormRoutes: with two or more, each form's item is a submenu.
 	routes []FormRoute
+	// useRoute: one of routes can be picked for the avionics.
+	useRoute bool
 	// noImport: Import latest SimBrief plan can't work, without the
-	// app's import; noLook: Check SimBrief now can't either.
-	noImport, noLook bool
+	// app's import.
+	noImport bool
 	// noMSFSPlan is why Save route for MSFS can't work, "" when it can.
 	noMSFSPlan string
 	// settings: there is a settings window. check: there is Check for
@@ -319,22 +321,21 @@ func menu(s *menuState) []menuItem {
 		importPlan = menuItem{text: importText}
 	}
 
-	look := menuItem{text: lookText, id: idLook}
-	if s.noLook {
-		look = menuItem{text: lookText}
-	}
-
 	msfsPlan := menuItem{text: msfsPlanText, id: idMSFSPlan}
 	if s.noMSFSPlan != "" {
 		msfsPlan = menuItem{text: noMSFSPlanStart + s.noMSFSPlan + ")"}
 	}
 
+	items = append(items, menuItem{separator: true})
+	if s.useRoute && len(s.routes) > 1 {
+		items = append(items,
+			menuItem{text: useRoutesText, sub: routeItems(idUseRoute, s.routes)})
+	}
+
 	items = append(items,
-		menuItem{separator: true},
 		file,
 		plan,
 		importPlan,
-		look,
 		msfsPlan,
 		menuItem{separator: true},
 	)
@@ -364,10 +365,10 @@ func formItem(
 	return plain
 }
 
-// routeItems is the submenu of a form of routes, each item's ID base
-// plus its number, see idVATSIMRoute, e.g. "Route 1: EDMK-EDNV (handed
-// out)" and "Route 2: EDNV-EDMK", "Route 2" alone without a name. A
-// route of a number beyond maxMenuRoute is left out.
+// routeItems is the submenu of routes, a form's or the avionics', each
+// item's ID base plus its number, see idVATSIMRoute, e.g. "Route 1:
+// EDMK-EDNV (handed out)" and "Route 2: EDNV-EDMK", "Route 2" alone
+// without a name. A route of a number beyond maxMenuRoute is left out.
 func routeItems(base int, routes []FormRoute) *submenu {
 	sub := &submenu{}
 

@@ -81,6 +81,10 @@ func TestScriptsMatchServer(t *testing.T) {
 		header("ARRIVAL_HEAD", routeserver.ArrivalHead),
 		// The notes of the hooks found, which the log tells apart.
 		header("HOOKS_NOTE", routeserver.HooksNote),
+		header("DO_LOAD", routeserver.DoLoad),
+		header("DO_SETUP", routeserver.DoSetup),
+		// A cockpit set-up with a tap, another one as its time changes.
+		header("SET_UP_TAPPED", routeserver.SetupTapped),
 	}
 
 	for path, want := range map[string][]string{
@@ -96,6 +100,10 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.HoldsParam + `=" + queryValue(`,
 			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
 			`"&` + routeserver.SetupStateParam + `=" + queryValue(`,
+			`"&` + routeserver.RouteStateParam + `=" +`,
+			`"&` + routeserver.RouteOfParam + `=" +`,
+			`"&` + routeserver.RouteTextParam + `=" + queryValue(`,
+			`"&` + routeserver.RouteChosenParam + `=1"`,
 			`client: "` + routeserver.ClientG3000 + `",`,
 			`client: "` + routeserver.ClientG3X + `",`,
 		}, both...),
@@ -108,10 +116,14 @@ func TestScriptsMatchServer(t *testing.T) {
 			header("ROUTE_PARAM", routeserver.RouteParam),
 			header("REVISION_PARAM", routeserver.RevisionParam),
 			"const MAX_ROUTE = " + strconv.Itoa(routeserver.MaxRoute) + ";",
+			base + routeserver.PickPath + `"`,
 			// The 429's texts that tell a page being opened from one
 			// opened a moment ago, and both from any other 429.
 			header("BEING_OPENED", routeserver.ErrBeingOpened.Error()),
 			header("JUST_OPENED", routeserver.ErrJustOpened.Error()),
+			base + routeserver.AskPluginPath + `"`,
+			header("DO_PARAM", routeserver.DoParam),
+			header("WANTED_ID_PARAM", routeserver.WantedIDParam),
 			base + routeserver.AircraftPath + `"`,
 			// The 429's text that tells an aircraft being made from one
 			// made a moment ago.
@@ -123,6 +135,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			header("REPLACE_PARAM", routeserver.ReplaceParam),
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
+			header("SETUP_LOADS_PARAM", routeserver.SetupLoadsParam),
 			base + routeserver.WeatherPath + `"`,
 			header("WEATHER_SET_PARAM", routeserver.WeatherSetParam),
 			`WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set`,
@@ -362,6 +375,18 @@ func TestEFBWaitsForAircraft(t *testing.T) {
 	}
 }
 
+// A second tap for the route plugin waits after the first until the route
+// server takes it.
+func TestEFBAsksPluginAgain(t *testing.T) {
+	t.Parallel()
+
+	if n, want := number(t, efbScript, "ASK_EVERY_MS"),
+		int(routeserver.AskEvery.Milliseconds()); n < want {
+		t.Errorf("the EFB asks the plugin again after %d ms, the route server takes it after %d ms",
+			n, want)
+	}
+}
+
 // What a cockpit set-up did, of SETUP_DONE_MAX of JavaScript's
 // characters at most, UTF-16 code units, each of 3 bytes at most in
 // UTF-8, e.g. "…", and a pair of them of 4, of whatever script the
@@ -418,6 +443,56 @@ func TestLegFits(t *testing.T) {
 	if n := number(t, efbScript, "GPS_IDENT_MAX"); 3*n > routeserver.MaxGPSIdent {
 		t.Errorf("the EFB sends %d characters of an ident, the route server takes %d bytes",
 			n, routeserver.MaxGPSIdent)
+	}
+}
+
+// What the MFD said of the route, of ROUTE_TEXT_MAX characters at most,
+// as TestSetupDoneFits counts them, fits in what the route server takes.
+func TestRouteTextFits(t *testing.T) {
+	t.Parallel()
+
+	if n := number(t, routeScript, "ROUTE_TEXT_MAX"); 3*n > routeserver.MaxRouteText {
+		t.Errorf("the route plugin sends %d characters, the route server takes %d bytes",
+			n, routeserver.MaxRouteText)
+	}
+}
+
+// The states the route plugin tells of the route are the route server's,
+// each of which the EFB app's page has a text for.
+func TestRouteStatesAsServer(t *testing.T) {
+	t.Parallel()
+
+	told := map[string]bool{}
+	tells := regexp.MustCompile(`(?:\.tells\w*\([^;]*?, |state: )"(\w+)"`)
+
+	for _, m := range tells.FindAllStringSubmatch(script(t, routeScript), -1) {
+		told[m[1]] = true
+	}
+
+	shown := map[string]bool{}
+
+	_, page, _ := strings.Cut(script(t, efbScript), "function pluginRouteText(")
+	page, _, _ = strings.Cut(page, "\n  }\n")
+
+	for _, m := range regexp.MustCompile(`case "(\w+)":`).FindAllStringSubmatch(page, -1) {
+		shown[m[1]] = true
+	}
+
+	want := map[string]bool{}
+	for state := range routeserver.RouteStates() {
+		want[state] = true
+	}
+
+	if !maps.Equal(told, want) {
+		t.Errorf("told %v, the route server's %v", told, want)
+	}
+
+	// Not one failed, for which the route server doesn't name the
+	// avionics: the page says it with Send to avionics.
+	delete(want, "failed")
+
+	if !maps.Equal(shown, want) {
+		t.Errorf("shown %v, the route server's %v", shown, want)
 	}
 }
 
@@ -810,7 +885,7 @@ func TestServerTypes(t *testing.T) {
 		"ServerCruiseEntry": reflect.TypeFor[route.CruiseEntry](),
 		"ServerPerformance": reflect.TypeFor[route.Performance](),
 		"ServerProfile":     reflect.TypeFor[route.Profile](),
-		"ServerImported":    reflect.TypeFor[route.Imported](),
+		"ServerWanted":      reflect.TypeFor[route.Wanted](),
 		"ServerNotice":      reflect.TypeFor[route.Notice](),
 		"ServerFormRoute":   reflect.TypeFor[route.FormRoute](),
 		"SimAircraft":       reflect.TypeFor[aircraft.Sim](),

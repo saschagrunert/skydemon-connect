@@ -52,9 +52,9 @@ type Notice struct {
 	// Hub.KeepIn, gets its Show anew by them.
 	File, Page string
 	// Stale, unless nil, reports whether it is no longer news, e.g. a
-	// problem that is over, or a plan that no longer waits: it is
-	// dropped then, unless shown already. ThisRun, for one of this run's
-	// state only, which the next start finds out anew.
+	// problem that is over: it is dropped then, unless shown already.
+	// ThisRun, for one of this run's state only, which the next start finds
+	// out anew.
 	Stale func() bool
 	// TrayOnly: told in a balloon only, never by the EFB app, e.g. of
 	// the aircraft profile the EFB app had made, whose card says so: it
@@ -798,7 +798,7 @@ func (h *Hub) keptLinks(file, page string) (string, string) {
 // tray.Options.Balloons, in the order given, one per title: one not shown
 // yet gives way to a newer one of its title, in its place, so that each
 // reply's latest waits, never one of another's. They are the replies to
-// the pilot's clicks, e.g. what Check SimBrief now found, see Hub.Reply.
+// the pilot's clicks, e.g. what Check for updates now found, see Hub.Reply.
 type balloonQueue struct {
 	mu sync.Mutex
 	bs []*balloon.Balloon

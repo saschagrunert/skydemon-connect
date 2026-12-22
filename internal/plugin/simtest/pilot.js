@@ -292,6 +292,20 @@ class Pilot {
     this.world.efb.tapSend();
   }
 
+  /** Taps Load in the G1000 on the EFB app's page. */
+  tapLoad() {
+    this.did("taps Load in the G1000 on the EFB app's page");
+    this.world.monitor.occasion(true);
+    this.world.efb.tapLoad();
+  }
+
+  /** Taps Set up the cockpit now on the EFB app's page. */
+  tapSetUp() {
+    this.did("taps Set up the cockpit now on the EFB app's page");
+    this.world.monitor.occasion(false, true);
+    this.world.efb.tapSetUp();
+  }
+
   /**
    * Answers the avionics' question whether to load a route: "LOAD",
    * "KEEP", or "CLR", which closes it without an answer.
@@ -302,6 +316,12 @@ class Pilot {
       this.world.monitor.occasion(true);
     }
     this.world.avionics.answer(choice);
+  }
+
+  /** Deletes the flight plan in the avionics. */
+  deletePlan() {
+    this.did("deletes the flight plan in the avionics");
+    this.world.avionics.deletePlan();
   }
 }
 

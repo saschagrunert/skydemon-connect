@@ -156,9 +156,9 @@
   // taxies out: the cockpit set-up sets nothing then, and the EFB app
   // checks the fuel and payload, see checkTaxi.
   const TAXI_OUT_KT = 5;
-  // How far apart, in degrees of latitude and longitude, the starts of a
-  // route saved again may be and still be the same, see savedAgain: some
-  // 100 m.
+  // How far apart, in degrees of latitude and longitude, the starts of the
+  // route set up and one that comes after it may be and still be the
+  // same, see sameStart: some 100 m.
   const START_SAME_DEG = 0.001;
   // What a cockpit set-up did goes to SkyDemonConnect, the route plugin's
   // for the EFB app's page, the EFB app's own for the log, in at most
@@ -276,12 +276,28 @@
   // at most, after "SkyDemonConnect: ".
   const SETUP_SUMMARY_MAX = 58;
   // How the route plugin's cockpit set-up starts what it did once it set
-  // again what the route, saved again, changed, and the line of its
-  // arrival presets: SkyDemonConnect's log tells them by these, its
-  // routeserver.SetAgainHead and ArrivalHead, as contract_internal_test.go
-  // checks.
+  // again what the route, saved again or another from the same start,
+  // changed, and the line of its arrival presets: SkyDemonConnect's log
+  // tells them by these, its routeserver.SetAgainHead and ArrivalHead, as
+  // contract_internal_test.go checks.
   const SET_AGAIN_HEAD = "Cockpit set again";
   const ARRIVAL_HEAD = "Arrival ";
+  // Why the cockpit set-up sets up with a tap on the EFB app's button,
+  // SET_UP_NOW, before the time of the tap, see tapWhy: another set-up by
+  // it, also where it sets the same, see routeserver.SetupTapped.
+  const SET_UP_NOW = "Set up the cockpit now";
+  const SET_UP_TAPPED = "set up with a tap at ";
+  // What the set-up's state adds where it leaves a route alone, as that
+  // starts where the flight just flown began, see CockpitSetup.heldUp.
+  const SET_UP_FLOWN_TEXT = ". Tap " + SET_UP_NOW + " to set it up";
+  // What the EFB app has a route plugin do with a tap, see
+  // routeserver.AskPluginPath: load the newest route, or set up the
+  // cockpit.
+  const DO_LOAD = "load";
+  const DO_SETUP = "setup";
+  // How the line of a value set again ends, see CockpitSetup.again, but of
+  // one the sim's airport data changed.
+  const CHANGED_WITH_ROUTE = ", changed with the route";
   // How a note for SkyDemonConnect's log starts that says which hooks
   // into the avionics or the EFB a script found, see keepHooks, rather
   // than what the cockpit set-up did: its routeserver.HooksNote, as
@@ -398,4 +414,8 @@
   const TAKEOFF_KT = TAXI_KT;
   const TAKEOFF_AGL_FT = 50;
   const SECONDS_PER_DAY = 86400;
+  // The sim's UTC that went on by this much more or less than the sim's
+  // time, in seconds, since the look before, was set: see
+  // Blocks.followClock.
+  const CLOCK_SET_S = 5;
   // ---- end shared: constants ----

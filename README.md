@@ -95,7 +95,7 @@ release: for the pages of that version, follow the links on
 3. About 10 seconds later the MFD shows a message for up to 12 seconds, such
    as `SkyDemonConnect: EDDP-EDAC loaded`, with the route's departure and
    destination, or its name. The G1000's flight plan is now the route,
-   and the tray menu says `Route: EDDP-EDAC`. With the avionics on, it
+   and the tray menu says `Route: EDDP-EDAC, loaded`. With the avionics on, it
    says next what it set up in the cockpit, e.g. of a route with its fuel
    and payload and no VOR or NDB
    `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM, LOAD`.
@@ -245,10 +245,8 @@ accounts. It sends only this, for the features you use:
   [GeoNames](https://www.geonames.org), to download its lists of those
   countries.
 - With **Import latest SimBrief plan**, in the tray menu or the EFB app,
-  with **Check SimBrief now** in the tray menu, which imports a new
-  plan, see [New plans](docs/simbrief.md#new-plans), and with the EFB
-  app's **Create SkyDemon aircraft** once a SimBrief user is set up,
-  your SimBrief username or pilot ID, to
+  and with the EFB app's **Create SkyDemon aircraft** once a SimBrief
+  user is set up, your SimBrief username or pilot ID, to
   [SimBrief](https://www.simbrief.com), with SkyDemonConnect's name and
   version; never by itself.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
@@ -267,4 +265,5 @@ user agent. Those services' own privacy policies apply to what they get.
 ## License
 
 [Apache License 2.0](LICENSE). SkyDemonConnect is not affiliated with or
-endorsed by SkyDemon (Divelements Ltd), ForeFlight or Microsoft.
+endorsed by any of the companies and services it names, see
+[NOTICE.md](NOTICE.md).

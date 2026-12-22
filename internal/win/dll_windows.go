@@ -45,11 +45,6 @@ func SystemDLL(name string) *syscall.LazyDLL {
 	return syscall.NewLazyDLL(dir + `\` + name)
 }
 
-// Kernel32 is kernel32.dll, for the packages that call it, e.g. a serial
-// port's, rather than each declaring it again. syscall loads it from
-// System32.
-func Kernel32() *syscall.LazyDLL { return kernel32 }
-
 // systemDir is the System32 folder, by GetSystemDirectoryW.
 func systemDir() (string, error) {
 	return folderCall(procGetSystemDirectoryW, "GetSystemDirectory")

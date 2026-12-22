@@ -202,6 +202,8 @@
   function withRoute({ sender, get }) {
     sender.away = false;
     sender.flight = 1;
+    // Asked before, so that the status line offers what it can do.
+    sender.firstAsk = false;
     sender.route = ROUTE;
     sender.details.set({
       route: ROUTE,
@@ -290,9 +292,11 @@
 
   /**
    * The flight's ticks from the takeoff at the start at 14:45Z at 112 kt
-   * on: at each point, a second after it, and each second of the minute
-   * up to two thirds of the third leg, with the fuel burnt at 8.4 gal/h,
-   * the track the leg's, as true as the sim has it.
+   * on: a minute after it, still near the start, as the app notes the
+   * start's time once the aircraft flies; at each point, a second after
+   * it, and each second of the minute up to two thirds of the third leg,
+   * with the fuel burnt at 8.4 gal/h, the track the leg's, as true as the
+   * sim has it.
    */
   function flightSteps(get) {
     const pts = ROUTE.points;
@@ -322,6 +326,10 @@
         "PLANE ALT ABOVE GROUND": 60,
         "GROUND VELOCITY": 65,
       }),
+      Object.assign(
+        at(between(pts[0], pts[1], (60 * kt) / 3600 / nm(1)), 60, 1),
+        { "PLANE ALT ABOVE GROUND": 800 },
+      ),
     ];
     let s = 0;
     for (let i = 1; i <= 2; i++) {
@@ -384,6 +392,7 @@
         sender.say(OFFERED);
         sender.showCanLoad();
         sender.setupSwitch.on.set(false);
+        sender.setup.on = false;
         sender.refreshPage();
         view.toggle("route");
         view.toggle("fuel");

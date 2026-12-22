@@ -191,6 +191,10 @@ test("a script's log knows the errors it logged, and those its scenario expects"
   assert.equal(log.expects("no METAR of EDAA: the sim didn't answer"), true);
   assert.equal(log.expects("no METAR of EDBB: the sim didn't answer"), true);
   assert.equal(log.expects("poll: x is not a function"), false);
+  // One that may come needn't.
+  log.mayError("no FIS of");
+  assert.equal(log.expects("no FIS of EDAA"), true);
+  log.mayError("never logged");
   assert.deepEqual(log.unmet(), ["/^the route can't be read$/"]);
 });
 
@@ -212,6 +216,7 @@ function watched(over) {
   const world = Object.assign(
     {
       now: 100,
+      setBy: 0,
       onGround: true,
       at: EDAA,
       faults: [],
@@ -244,7 +249,10 @@ function watched(over) {
     },
     over,
   );
-  world.clock = { seconds: () => world.now };
+  world.clock = {
+    seconds: () => world.now,
+    zulu: () => (world.now + world.setBy) % 86400,
+  };
   world.sim = { onGround: () => world.onGround, position: () => world.at };
   world.fault = (who, what) => world.faults.push(who + " " + what);
   world.monitor = new Monitor(world, {
@@ -295,6 +303,38 @@ test("the monitor: block times out of order fail the session", () => {
     () => w.monitor.check(),
     /the route plugin's block times are out of order, landing before takeoff/,
   );
+
+  // Over midnight, they are in order.
+  const night = watched({ setBy: 86400 - 25 });
+  const over = { engineStart: 86385, offBlocks: 86395, takeoff: 5 };
+  night.pluginTimes = Object.assign({}, night.pluginTimes, over);
+  night.efbTimes = night.pluginTimes;
+  night.monitor.check();
+  night.pluginTimes = Object.assign({}, night.pluginTimes, { landing: 0 });
+  assert.throws(() => night.monitor.check(), /landing before takeoff/);
+});
+
+test("the monitor: block times that didn't move with the sim's clock fail the session", () => {
+  for (const by of [-3600, 5 * 3600]) {
+    const w = watched();
+    w.monitor.check();
+    w.setBy = 86400 + by;
+    w.monitor.clockSet();
+    // The scripts look every second: not at once.
+    w.monitor.check();
+    w.now += 2;
+    assert.throws(
+      () => w.monitor.check(),
+      /the EFB app's block times have for engineStart a time from before the session started/,
+    );
+    const moved = { ...w.efbTimes };
+    for (const name of ["engineStart", "offBlocks", "takeoff"]) {
+      moved[name] = (moved[name] + w.setBy) % 86400;
+    }
+    w.efbTimes = moved;
+    w.pluginTimes = moved;
+    w.monitor.check();
+  }
 });
 
 test("the monitor: block times it can't read, or without the takeoff of a flight, fail the session", () => {
@@ -682,6 +722,24 @@ test("a request the simulation doesn't carry whole fails the session", async () 
       await world.pilot.stand(1);
     }),
     /^Error: a script failed: EFB asked with GET \/route\?client=efb, with headers of its own, which the simulation doesn't carry yet\n/,
+  );
+  // A tap's POST goes, once SkyDemonConnect lets the page send its header.
+  const tap = async (headers) => {
+    let asked = null;
+    await session({ avionics: null }, async (world) => {
+      asked = world.fetch("EFB", "http://127.0.0.1:49080/ask-plugin?do=setup", {
+        method: "POST",
+        headers,
+      });
+      asked.catch(() => {});
+      await world.pilot.stand(1);
+    });
+    return asked;
+  };
+  assert.equal((await tap({ "Skydemonconnect-File": "1" })).status, 409);
+  await assert.rejects(
+    tap({ "Skydemonconnect-File": "1", "X-Other": "1" }),
+    /^TypeError: Failed to fetch$/,
   );
   // As the scripts ask: what a GET says of the cache is no header.
   await session({ avionics: null }, async (world) => {

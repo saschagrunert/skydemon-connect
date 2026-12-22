@@ -1227,6 +1227,107 @@ func TestFinish(t *testing.T) {
 	}
 }
 
+// A copy whose tray quit to start again does so, as it was started, with
+// its log and the single-instance mutex let go of first, also one that
+// can't update itself, and one MSFS starts while no MSFS runs; an update
+// ready stays for the copy started. Not one MSFS started once MSFS
+// closed, nor as Windows ends the session.
+func TestFinishRestart(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name                        string
+		args                        []string
+		msfs, closed, renamed, ends bool
+		want                        bool
+	}{
+		{name: "by hand", args: []string{"-name", "again"}, want: true},
+		{name: "by hand, MSFS runs", msfs: true, want: true},
+		{name: "renamed", renamed: true, want: true},
+		{name: "by MSFS", args: []string{"-auto"}, msfs: true, want: true},
+		{name: "by MSFS, renamed", args: []string{"-auto"}, renamed: true, want: true},
+		{name: "as by MSFS, which doesn't run", args: []string{"-auto"}, want: true},
+		{name: "by MSFS, which closed", args: []string{"-auto"}, msfs: true, closed: true},
+		{name: "session ends", ends: true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			dir, _ := oldApp(t)
+
+			var order []string
+
+			s := &starts{dir: dir, act: func(string, []string, *fakeChild) {
+				order = append(order, "start")
+			}}
+			a, out := testUpdate(t, dir, s, tc.args...)
+
+			if tc.renamed {
+				a.TurnOff(renamedText)
+			} else {
+				stagedUpdate(t, a)
+			}
+
+			a.running = func() bool { return tc.msfs }
+			a.msfsClosed = func() bool { return tc.closed }
+			a.release = func() { order = append(order, "release") }
+			a.ended.Store(tc.ends)
+
+			a.RestartAtEnd()
+
+			got := a.Finish(func() { order = append(order, "close") }, reopenTo(a))
+
+			var want []string
+			if tc.want {
+				want = []string{"close", "release", "start"}
+			}
+
+			if got != tc.want || !slices.Equal(order, want) ||
+				(tc.want && !slices.Equal(s.args[0], tc.args)) ||
+				testutil.ReadFile(t, dir, "SkyDemonConnect.exe") != "old exe" {
+				t.Errorf("%s: %v, %q, started %q\n%s", tc.name, got, order, s.args, out)
+			}
+		})
+	}
+}
+
+// A copy the pilot has start again that can't be started says so in a
+// box, with the log, which says why, let go of for the copy the pilot
+// starts; one that can be started shows none.
+func TestFinishRestartFails(t *testing.T) {
+	t.Parallel()
+
+	for _, fails := range []bool{true, false} {
+		dir, _ := oldApp(t)
+		s := &starts{dir: dir}
+		a, out := testUpdate(t, dir, s)
+
+		var order []string
+
+		a.start = func(exe string, args []string) (update.Child, error) {
+			if fails {
+				return nil, fs.ErrNotExist
+			}
+
+			return s.start(exe, args)
+		}
+		a.showError = func(text string) { order = append(order, text) }
+
+		a.RestartAtEnd()
+		a.Finish(func() {}, func() (*log.Logger, func()) {
+			return a.l, func() { order = append(order, "log closed") }
+		})
+
+		var want []string
+		if fails {
+			want = []string{"log closed", notRestartedText}
+		}
+
+		if !slices.Equal(order, want) ||
+			strings.Contains(out.String(), "update: start again: ") != fails {
+			t.Errorf("fails %v: %q, log:\n%s", fails, order, out)
+		}
+	}
+}
+
 // Checks that don't end within Waits.Checks keep the update from being
 // installed: a copy MSFS started leaves it for later, one started by hand
 // starts again.
@@ -1967,7 +2068,6 @@ func TestInstallGiveWay(t *testing.T) {
 }
 
 // The balloon of an update that failed names the log that says why: the
-// installer's own of an earlier version, as the main log was busy, the
 // installer's by its path in another folder than this copy's log, or
 // else the one before.
 func TestLogOf(t *testing.T) {
@@ -1983,7 +2083,6 @@ func TestLogOf(t *testing.T) {
 		{here, here, logfile.Previous},
 		{elsewhere, here, elsewhere},
 		{filepath.Join("X", logfile.Name), here, logfile.Previous}, // as Windows has folders
-		{filepath.Join("x", "SkyDemonConnect.9.log"), "", "SkyDemonConnect.9.log"},
 	} {
 		if got := logOf(&update.Journal{Log: tc.path}, tc.logPath); got != tc.want {
 			t.Errorf("%q, %q: %q, want %q", tc.path, tc.logPath, got, tc.want)

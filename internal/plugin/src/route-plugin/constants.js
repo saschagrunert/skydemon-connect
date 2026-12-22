@@ -41,11 +41,11 @@
   const MESSAGE_MS = 12000;
   const MESSAGE_HOLD_MS = 6000;
   const MAX_WAITING_MESSAGES = 3;
-  // Where a route plugin loads the routes, nothing sets up a route the
-  // cockpit set-up leaves alone as it starts where the flight just flown
-  // began, see CockpitSetup.heldUp: the EFB app shows no Send button
-  // then, so the set-up's state says only why.
-  const SET_UP_FLOWN_TEXT = "";
+  // What the MFD said of the route goes to SkyDemonConnect, see
+  // SkyDemonConnectRoutePlugin.tells, in at most this many characters:
+  // routeserver's MaxRouteText takes them, as contract_internal_test.go
+  // checks.
+  const ROUTE_TEXT_MAX = 200;
   // The key of the G1000's message dialog in its view service, both
   // versions'. Should it have no onClose (both have one), it is taken as
   // closed after DIALOG_MS.
@@ -99,8 +99,11 @@
   // How often in a row their dialog may fail to open with an error that
   // doesn't say it is already open, each taken as a question of their
   // own, asked again with the next answer, before that error fails the
-  // route: see dialogAsker.
+  // question: see dialogAsker.
   const DIALOG_TRIES = 5;
+  // A question that fails to show is asked again at once, then this often,
+  // see notOffered.
+  const ASK_RETRY_MS = 60000;
   const OVERLAY_LAYER = (
     (g3x && g3x.UiViewStackLayer) ||
     /** @type {typeof g3x.UiViewStackLayer} */ ({

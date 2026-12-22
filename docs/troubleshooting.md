@@ -37,9 +37,10 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   A route saved in SkyDemon on this PC loads by itself
   [at its start](routes.md#at-the-routes-start), in an aircraft of
   [Which aircraft get the route?](../README.md#which-aircraft-get-the-route);
-  one [saved before the flight](routes.md#saved-before-the-flight) needs
-  saving again elsewhere. The tray menu says why the routes don't reach
-  the avionics, and **Open log**'s `route:` lines what happened.
+  elsewhere, one [saved before the flight](routes.md#saved-before-the-flight)
+  needs a tap on **Load in the G1000** in the EFB app. The tray menu says
+  why the routes don't reach the avionics, and **Open log**'s `route:`
+  lines what happened.
 - **I missed a balloon:** see
   [Balloons and notices](reference.md#balloons-and-notices); **Open log**
   has what they told.
@@ -65,12 +66,9 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   app **SkyDemonConnect**, in every aircraft; with SkyDemon routes off it
   isn't installed. See [The EFB app](efb.md#the-efb-app).
 - **The wrong route of a plan with several landings:** the tray menu
-  says which is handed out; to start over, save the file again in
-  SkyDemon on the ground away from it, or start a new flight at the first
-  route's start, see
-  [Routes with several landings](routes.md#routes-with-several-landings).
-  VATSIM's form and SimBrief's page take another one picked in the tray
-  menu's submenu or the EFB app's row of routes.
+  says which is handed out; pick another one there, under **Route for the
+  avionics**, or in the EFB app's card **Plan**, with **Use this route**,
+  see [Routes with several landings](routes.md#routes-with-several-landings).
 - **The GTN doesn't list SKYDEMON, importing it fails, or points show
   as `USRnnn`:** see [the TDS GTNXi](avionics.md#the-tds-gtnxi).
 - **Load fuel and payload did nothing, or loaded `by total`:** some
@@ -90,11 +88,11 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
 - **The map still jumps:** another simulator bridge still runs, or the
   tablet gets the positions twice, see
   [Sending to a tablet](reference.md#sending-to-a-tablet).
-- **MSFS starts it, but it doesn't run:** e.g. with a wrong option in
-  `exe.xml`, the exe still in the zip or another copy still running, it
-  writes why to `SkyDemonConnect.other.log` where the
-  [log](reference.md#log) goes. For another copy, quit it (its tray
-  icon, or its console window), then start MSFS again.
+- **MSFS starts it, but it doesn't run:** e.g. with the exe still in the
+  zip or another copy still running, it writes why to
+  `SkyDemonConnect.other.log` where the [log](reference.md#log) goes.
+  For another copy, quit it (its tray icon, or its console window), then
+  start MSFS again.
   [Why](rules.md#the-tray-and-the-log)
 
 ## The message list
@@ -108,14 +106,28 @@ with the route's name, e.g. `EDDP-EDAC`.
 
 With the EFB app's words in brackets, where they differ.
 
-- `EDDP-EDAC loaded`, `SkyDemonConnect is back: SkyDemon routes load again`
+- `EDDP-EDAC loaded` (EFB: `The G1000: EDDP-EDAC loaded`, and, e.g.
+  while it loads, `The G1000 loads SkyDemon's routes in this aircraft`),
+  `SkyDemonConnect is back: SkyDemon routes load again`
 
   Nothing to do.
+
+- **LOAD** or **KEEP** (EFB:
+  `The G1000 asks whether to load EDDP-EDAC: answer LOAD or KEEP on the MFD`,
+  `EDDP-EDAC not loaded yet: first answer the G1000's own question on the MFD`,
+  `EDDP-EDAC not loaded: you chose KEEP or closed the question. To load it, tap Load in the G1000`)
+
+  **LOAD** replaces the flight plan, **KEEP** leaves it. After **KEEP**,
+  tap **Load in the G1000** in the EFB app to load it after all, or get
+  to its start before you have flown to be asked again.
+  [Why](rules.md#the-avionics)
 
 - `EDDP-EDAC loaded; 2 points not found yet, retrying`
 
   MSFS still loads its data: at the route's start it loads again once
-  they are found. [Why](rules.md#points-matched-to-the-sims)
+  they are found. Without `retrying` it doesn't, e.g. as the aircraft
+  moved off first: tap the EFB app's status line, then **Load again in
+  the G1000**. [Why](rules.md#points-matched-to-the-sims)
 
 - `EDDP-EDAC loaded without 3 altitudes`
 
@@ -123,33 +135,46 @@ With the EFB app's words in brackets, where they differ.
   flight plan. [Why](rules.md#altitudes)
 
 - `EDDP-EDAC not loaded: saved before flight, 42 NM away`, then
-  `Save EDDP-EDAC again in SkyDemon to load it`;
-  `EDDP-EDAC: you left its start, save it again`
+  `To load EDDP-EDAC, tap Load in the EFB`;
+  `EDDP-EDAC not loaded: the aircraft moved off first`, then the same (EFB:
+  `EDDP-EDAC not loaded: saved before this flight, starts 42 NM away. To load it, tap Load in the G1000`)
 
-  Save the route again in SkyDemon, even unchanged.
+  Do so on the [EFB app's page](efb.md#the-status-line).
   [Why](rules.md#loading-and-sending)
 
 - `No route for this flight: EDDP-EDAC starts 42 NM away` (EFB:
-  `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`);
+  `No route for this flight: your newest, EDDP-EDAC, starts 42 NM away`,
+  `The G1000 has no route for this flight: …`);
   after a [hot turnaround](rules.md#words-used-on-this-page)
   `No route for this flight: EDDP-EDAC, 42 NM from takeoff` (EFB:
-  `No route for this flight: your newest, EDDP-EDAC, 42 NM from takeoff`)
+  `No route for this flight: your newest, EDDP-EDAC, starts 42 NM from where you took off`);
+  the EFB app adds `To use it, tap Load in the G1000` where a route
+  plugin loads the routes
 
-  Save the route again in SkyDemon, or tap **Send to avionics**, see
+  Tap that button or **Send to avionics** in the EFB app, see
   [A flight without a route](efb.md#a-flight-without-a-route).
   [Why](rules.md#which-route-counts)
 
 - `EDDP-EDAC not loaded (G1000 refused it), trying again`,
-  `EDDP-EDAC not offered (…)`
+  `EDDP-EDAC not offered (…), trying again` (EFB too)
 
   It tries again by itself. [Why](rules.md#the-avionics)
 
-- `EDDP-EDAC not loaded (…): save it again`
+- `EDDP-EDAC not loaded (…)`, then
+  `To load EDDP-EDAC, tap Send to avionics in the EFB` (EFB:
+  `EDDP-EDAC not loaded (…): tap Send to avionics`)
 
-  Save it again in SkyDemon, or tap **Send to avionics**.
+  Tap **Send to avionics** in the EFB app.
   [Why](rules.md#the-avionics)
 
-- `EDDP-EDAC has too many points for the G1000`
+- `EDDP-EDAC not offered: tap Send to avionics in the EFB` (EFB:
+  `EDDP-EDAC not offered (…): tap Send to avionics`)
+
+  The plugin can't ask in these avionics: saving it again doesn't help.
+  [Why](rules.md#the-avionics)
+
+- `EDDP-EDAC has too many points for the G1000` (EFB:
+  `EDDP-EDAC not loaded: too many points for the G1000. Split it in SkyDemon`)
 
   Split the route in SkyDemon.
 
@@ -183,11 +208,14 @@ With the EFB app's words in brackets, where they differ.
   Push the BARO knob to leave STD. [Why](rules.md#the-altimeter)
 
 - `Cockpit set again: ALT FL110`, `Cockpit set again: nothing set` (EFB:
-  `Cockpit set again 14:40Z (changed in SkyDemon): …`,
+  `Cockpit set again 14:40Z (the route changed): …`,
   `Cockpit set again 14:40Z (changed in the sim): COM GUARD`)
 
-  The route was saved again at its start: what it changed is set again,
-  what you changed stays. [Why](rules.md#when-the-cockpit-is-set-up)
+  The route was saved again, or another from there loaded or sent: what
+  it changed is set again, what you changed stays, and so does what the
+  route has none of now, as the status line, tapped, says, e.g.
+  `ALT 4500 stays: no altitude on the route now`: set it yourself.
+  [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Arrival EDDP: STBY APP 120.855, ATIS 126.405, QNH 1012` (EFB:
   `Arrival EDDP: COM1 standby Approach 120.855, COM2 standby arrival ATIS 126.405, QNH 1012`),
@@ -248,6 +276,7 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 
 - `Flight started: asking SkyDemonConnect for the route`,
   `Not sent yet: waiting for the aircraft's position`,
+  `Not sent yet: waiting to see whether the avionics load it by themselves`,
   `Sending to the avionics…`, `Being created on the PC`,
   `Being loaded again, as changed in SkyDemon`,
   `Importing your latest SimBrief plan on the PC…`,
@@ -262,16 +291,18 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   Do so.
 
 - `Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan`,
+  `Not sent: the route you picked. Tap Send to avionics to replace the flight plan`,
   `Not sent yet: EDDP-EDAC starts near where the aircraft took off. Tap Send to avionics to load it`,
-  `Not sent: it starts 42 NM away`, `Not sent: you left its start`,
-  `Not sent: you have flown since`
+  `Not sent: it starts 42 NM away`,
+  `Not sent: the aircraft moved off first. Tap Send to avionics to load it`,
+  `Not sent: you have already flown. Tap Send to avionics to load it`
 
   Tap **Send to avionics**, or keep the flight plan.
   [Why](rules.md#loading-and-sending)
 
-- `No route for this flight: your newest, EDDP-EDAC, starts here, but this flight began elsewhere. Shut down here, or save it again in SkyDemon, to use it`
+- `No route for this flight: your newest, EDDP-EDAC, starts near here, but this flight began elsewhere. To use it, tap Load in the G1000`
 
-  Do so. [Why](rules.md#which-route-counts)
+  Do so, or park there and shut down. [Why](rules.md#which-route-counts)
 
 - `The aircraft's own: fuel 10.0 gal · 871 / 1,111 kg`; in the pilot log
   `EDDS (no route)`, `EDDS → EDMA (no route)`,
@@ -280,12 +311,25 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   Nothing to do: no route counts for the flight.
   [Why](rules.md#which-route-counts)
 
+- `Asking the G1000 to load EDDP-EDAC…`,
+  `Asking the G1000 to set up the cockpit…`
+
+  It does within a few seconds, and the page says so. If nothing
+  comes, tap again.
+
+- `The G1000 wasn't asked to load EDDP-EDAC (…)`,
+  `The G1000 wasn't asked to set up the cockpit (…)`, e.g.
+  `no avionics ask for routes now`,
+  `another route is the newest by now: tap again`
+
+  Tap again, once the avionics are on.
+
 - `Handed to the avionics at 14:05Z`
 
   Check the flight plan.
 
 - `Not sent (…)`, `Not created (…)`, `Not loaded (…)`, `Not imported (…)`,
-  `Not answered (…)`, `Not changed (…)`
+  `Not answered (…)`, `Not changed (…)`, `Route 3: not handed out (…)`
 
   Why, e.g. `SkyDemonConnect didn't answer`; **Open log** has its side.
   Tap again once it is fixed.
@@ -299,22 +343,22 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up: …`, `Not loaded by the cockpit set-up: …`, e.g.
-  `it is off`, `not at the route's start`, `the aircraft is rolling`,
+  `the set-up is off`, `not at the route's start`, `the aircraft is rolling`,
   `taxiing`,
-  `waiting until the aircraft is on blocks with the engine stopped`,
-  `waiting until the aircraft is on blocks for 30 s with the parking brake set, or for 5 min`,
+  `waiting until the aircraft is parked with the engine stopped`,
+  `waiting until the aircraft is parked for 30 s with the parking brake set, or for 5 min`,
   `the aircraft has flown`
 
   It sets up once that ends; once flown, after a
   [turnaround](cockpit-setup.md#a-turnaround).
   [Why](rules.md#when-the-cockpit-is-set-up)
 
-- `Not loaded by the cockpit set-up: Leipzig - Leipzig starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit`,
-  `Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off. Tap Send to avionics or Send again to set up the cockpit`,
-  `The G1000: Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off`
+- `Not loaded by the cockpit set-up: Leipzig - Leipzig starts near where the aircraft took off. Tap Set up the cockpit now to set it up`,
+  `Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off. Tap Set up the cockpit now to set it up` (route plugin's: after `The G1000: `)
 
-  Back where it took off, e.g. after circuits: tap **Send to avionics**
-  or **Send again** to set it up. [Why](rules.md#when-the-cockpit-is-set-up)
+  Back where it took off, e.g. after circuits: tap **Set up the cockpit
+  now**, below the status line, to set it up.
+  [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up: no airport where the aircraft stands`,
   `Cockpit not set up: the sim didn't answer the search for an airport`,
@@ -325,25 +369,29 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 
 - `Cockpit set: QNH 1018, COM DEL/ATIS`, the status line tapped
   `For EDDS, without a route: your newest route starts 120 NM away`,
-  `For EDDS, without a route: no SkyDemon route on this PC` or
-  `For EDDS, without a route: set up anew with a tap`
+  `For EDDS, without a route: no SkyDemon route on this PC`,
+  `For EDDS, without a route: set up anew with a tap` or, with a route too,
+  `… set up with a tap at 14:32:10Z`
 
-  No route counts: the airport was set up, see
-  [Without a route](cockpit-setup.md#without-a-route).
+  No route counts, or you tapped away from its start: the airport was
+  set up, see [Without a route](cockpit-setup.md#without-a-route).
   [Why](rules.md#when-the-cockpit-is-set-up)
 
-- `Cockpit not set up anew: …`
+- `Cockpit not set up anew: …`, after a tap (on the MFD too, there also
+  `Cockpit not set up: taxiing`), `Cockpit not set up (MSFS didn't answer)`,
+  `Cockpit not set up (MSFS error …)`
 
-  A tap sent the route, but what was set up stays: tap again while
-  stopped at its start. [Why](rules.md#when-the-cockpit-is-set-up)
+  What was set up stays, and nothing waits: tap **Set up the cockpit
+  now** again, once the aircraft has stopped at the route's start.
+  [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit set-up forgot EDSB-EDDS: …`,
   `Not loaded by the cockpit set-up: it forgot …`,
   `Cockpit set-up aborted: the flight was left before it read back`,
   with `it set nothing, so it tries again`
 
-  Where another route came or SkyDemonConnect didn't answer with it, the
-  EFB app sets up once the route is the newest again; where a route
+  Where another route came, none was saved any more or SkyDemon routes
+  are off, it sets up once the route is the newest again; where a route
   plugin loads the routes, that sets up; one that set nothing tries
   again; else set it yourself.
   [Why](rules.md#when-the-cockpit-is-set-up)
@@ -352,14 +400,17 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   `Fuel and payload not loaded: …`, e.g.
   `Fuel and payload not loaded: the parking brake is off`,
   `Fuel and payload not loaded: you changed them since (fuel 25.0 gal, was 39.7 gal)`
-  or `…: the app was loading them just then, so what it put in stays`;
+  or `…: left to you, as their switch is off`,
+  `…: the app was loading them just then, so what it put in stays`,
+  `…: you may have changed them since the last set-up, so they stay`;
   `Fuel and payload only partly loaded: …`,
   `Fuel not loaded: its unit unknown, …`,
   `The cockpit set-up loads them at the route's start (5.6 NM away)`,
   `The G1000 loads them at the route's start`
 
   Tap **Load fuel and payload**, keep the aircraft's, or let the set-up
-  load them. [Why](rules.md#fuel-and-payload)
+  load them, with [their switch](cockpit-setup.md#the-switch) on.
+  [Why](rules.md#fuel-and-payload)
 
 - `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L (37.0 gal); payload on 3 stations`
 
@@ -369,6 +420,7 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 - `Fuel and payload only partly loaded again at …`,
   `Fuel and payload not loaded again (…)`,
   `SkyDemon's fuel and payload changed: not loaded again, you changed them since (fuel 25.0 gal, was 20.0 gal)`
+  or `… not loaded again, the aircraft isn't parked at the route's start`
 
   Tap **Load fuel and payload**, or keep yours.
   [Why](rules.md#fuel-and-payload)
@@ -394,6 +446,15 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 
   Copy that file into SkyDemon. [Why](rules.md#create-skydemon-aircraft)
 
+- `Nothing from SimBrief: it is asked no more than 6 times an hour for aircraft, so create this one again after 14:32Z for its equipment.`
+
+  Do so, or type the equipment in SkyDemon.
+  [Why](rules.md#create-skydemon-aircraft)
+
+- `No more than 6 imports an hour from the EFB app: tap again after 14:32Z, or click Import latest SimBrief plan in the tray menu on the PC now.`
+
+  Do as it says. [Why](rules.md#simbriefs-import)
+
 - `Not answered in time: yours is kept.`
 
   Tap **Import latest SimBrief plan** to be asked again.
@@ -406,10 +467,14 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
   [Planning in SimBrief](simbrief.md#planning-in-simbrief).
 
 - `VATSIM, route 3: not opened (not in the file saved last, of 2 routes)`,
-  `… (the route file changed, pick the route again)` (the tray's box:
-  `No flight plan for VATSIM: route 3: …`, `No plan for SimBrief: route 2: …`)
+  `… (the route file changed, pick the route again)`,
+  `Route 3: not handed out (the route file changed, …)` (the tray's box:
+  `No flight plan for VATSIM: route 3: …`, `No plan for SimBrief: route 2: …`,
+  `Route not handed out: …`)
 
-  The file changed: pick a route it has. [Why](rules.md#vatsims-form)
+  The file changed: pick a route it has. Why:
+  [the forms](rules.md#vatsims-form),
+  [the route handed out](rules.md#routes-with-several-landings)
 
 - `SimBrief, route 2: not opened (SimBrief's alternate, as imported: never planned by itself)`
 
@@ -423,6 +488,12 @@ it shows too are under [balloons](#in-balloons-and-the-trays-boxes).
 
 The icon, red, names the problem after `Error: ` as you hover over it;
 a menu line says why the routes don't reach the avionics while it lasts.
+
+- `Route: EDDP-EDAC, loaded`, `Route: EDDP-EDAC, asks LOAD or KEEP`,
+  `Route: EDDP-EDAC, not loaded`
+
+  What the G1000, the G3000 or the G3X Touch did with it: the EFB app
+  says why and what to do.
 
 - `SimConnect.dll not found: keep it next to SkyDemonConnect.exe, as in the zip`
 
@@ -466,10 +537,12 @@ a menu line says why the routes don't reach the avionics while it lasts.
   Type the tablet's IP address in **Tablet address**, see
   [Sending to a tablet](reference.md#sending-to-a-tablet).
 
-- `COM11: not working (is it plugged in, and an app reading the other end?), see the log`
+- `Restart MSFS once: it loads the plugin only as it starts`,
+  `Restart MSFS once: it loads SkyDemonConnect's route plugin and EFB app only when it starts.`
+  (a balloon)
 
-  Check the port of `-com` and the app at the other end, see
-  [Options](reference.md#options).
+  Do so: until then neither the avionics nor the EFB app have the route.
+  [Why](rules.md#loading-and-sending)
 
 - `MSFS plugin not installed: see Open log` (also a balloon),
   `MSFS plugin not installed: no MSFS 2024 found`
@@ -535,8 +608,10 @@ The EFB app shows most of them too.
   `The update to v1.2.0 didn't work, and some of its files are in use, e.g. by a virus scanner: …`,
   `The update to v1.2.0 didn't work, so v1.1.0 stays; … says why.`
 
-  It is tried again, or a newer one; restart Windows if it stays.
-  [Why](rules.md#updates)
+  It is tried again, or a newer one; restart Windows if it stays. If
+  `SkyDemonConnect.other.log` next to the log names an option, quit
+  SkyDemonConnect, take the option out of its shortcut, start it again
+  and click **Check for updates now**. [Why](rules.md#updates)
 
 - `Updates wait: SkyDemonConnect-update.json next to SkyDemonConnect.exe can't be read. …`,
   `Updates can't be installed: SkyDemonConnect can't write to its folder. …`
@@ -603,8 +678,8 @@ The EFB app shows most of them too.
 
   Open it in SkyDemon to fly yours. [Why](rules.md#simbriefs-import)
 
-- `Couldn't save the plan.`, `Couldn't keep your changes.`, then how to
-  allow it (the balloon `SimBrief plan not imported`)
+- `Couldn't save the plan.`, `Couldn't keep your changes.`,
+  then how to allow it
 
   Allow it in Controlled folder access, see
   [Windows warnings](install.md#windows-warnings), then import again.
@@ -615,38 +690,10 @@ The EFB app shows most of them too.
 
   See the error and **Open log**, then import again.
 
-- `New in SimBrief: Saved SimBrief's plan EDDK-EDLN as SimBrief.flightplan in SkyDemon's Routes folder: …`
-  (the EFB app's card), the balloon `SimBrief plan imported`:
-  `Saved SimBrief's new plan EDDK-EDLN as SimBrief.flightplan.`
+- `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again. …`
 
-  **Check SimBrief now** imported it. [Why](rules.md#check-simbrief-now)
-
-- `SimBrief's plan …, made from your SkyDemon route, wasn't imported: your route stays. Import latest SimBrief plan brings it in.`
-  (the balloon `SimBrief plan left in SimBrief`),
-  `No new SimBrief plan: your latest, EDDK-EDLN, made 3 hours ago, was looked at before.`,
-  `SimBrief's latest plan … isn't imported: …`, e.g.
-  `a route saved since is newer`, `it is more than 12 hours old`,
-  `it isn't newer than the plan seen last`
-
-  **Import latest SimBrief plan** imports it anyway.
-  [Why](rules.md#check-simbrief-now)
-
-- `SimBrief's new plan … waits for the end of the flight, then it is imported.`
-  (or `… until the aircraft is placed, …`,
-  `… up to 30 seconds for MSFS to connect, …`)
-
-  Nothing to do. [Why](rules.md#check-simbrief-now)
-
-- `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again. …`,
-  `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since: yours is kept. A newer plan you import replaces it.`
-
-  **Import latest SimBrief plan** asks. [Why](rules.md#simbriefs-import)
-
-- `SimBrief's new plan … isn't imported: SkyDemon's Routes folder isn't there. …`,
-  `… can't be read: see the log, then click Check SimBrief now again.`,
-  `Can't check SimBrief for a new plan now: simbrief-seen.json, …`
-
-  Do as it says. [Why](rules.md#check-simbrief-now)
+  Nothing to do: yours is kept. Import again to be asked again.
+  [Why](rules.md#simbriefs-import)
 
 - `SkyDemonConnect stopped unexpectedly` (the balloon's title),
   `SkyDemonConnect stopped unexpectedly in an earlier run: please report it with SkyDemonConnect.crash.log, next to SkyDemonConnect.log.`
@@ -662,9 +709,30 @@ The EFB app shows most of them too.
 
   Do as it says. [Why](rules.md#the-tds-gtnxis-files)
 
+- `From the next start of SkyDemonConnect: … Restart SkyDemonConnect now? SkyDemon loses the position for some seconds.`
+
+  **Yes** applies the change now; in flight, choose **No** and restart
+  it later. [Why](rules.md#the-settings-file)
+
+- `SkyDemonConnect couldn't restart: start it yourself.`
+
+  Do so; an antivirus may block it, see
+  [Windows warnings](install.md#windows-warnings).
+
 - `SkyDemonConnect is running from inside the zip or a temporary folder. …`
 
   Extract the zip, see [Where to put it](install.md#where-to-put-it).
+
+- `unknown option -…` or `-… needs a value`, and so for each wrong
+  option, with
+  `SkyDemonConnect didn't start: take the option out, or correct it, in the shortcut's Target or where you typed it.`
+  or, started by MSFS,
+  `MSFS couldn't start SkyDemonConnect with this option of its entry in exe.xml. To mend it, start SkyDemonConnect yourself and tick Start with MSFS in Settings… of its tray menu.`
+
+  Do as it says: a new version may no longer have an option of an older
+  one. Ticking it keeps the entry's other options as settings. The
+  options are in [Options](reference.md#options).
+  [Why](rules.md#the-tray-and-the-log)
 
 - `SkyDemonConnect is already running. …`,
   `SkyDemonConnect is already running, but without a tray icon, …`

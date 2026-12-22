@@ -43,12 +43,17 @@ const (
 	// problemForeign: another package of the plugin's name, a link, or a
 	// newer SkyDemonConnect's, is in its place, and left alone.
 	problemForeign
+	// problemRestart: the plugin was installed while MSFS ran, which
+	// loads it only as it starts, see untilRestart.
+	problemRestart
 )
 
 // text is what is told of p as it starts, "" for one only listed in the
 // menu, see line: of no MSFS 2024, e.g. on a PC with MSFS 2020, and of
 // another package in the plugin's place, e.g. the pilot's own link, which
-// last over every start, perhaps on purpose.
+// last over every start, perhaps on purpose; and of MSFS to restart,
+// which the welcome or a balloon of its own tells, see
+// tray.Options.PluginInstalled.
 func (p routeProblem) text() string {
 	switch p {
 	case problemToken:
@@ -63,7 +68,7 @@ func (p routeProblem) text() string {
 		return serveFailedText
 	case problemNotInstalled:
 		return pluginNotInstalledText
-	case problemNoMSFS, problemForeign:
+	case problemNoMSFS, problemForeign, problemRestart:
 	}
 
 	return ""
@@ -91,6 +96,8 @@ func (p routeProblem) line() string {
 		return "MSFS plugin not installed: no MSFS 2024 found"
 	case problemForeign:
 		return "MSFS plugin not installed: another is in its place"
+	case problemRestart:
+		return "Restart MSFS once: it loads the plugin only as it starts"
 	}
 
 	return ""
@@ -145,6 +152,10 @@ func (r *routeProblems) set(p routeProblem) {
 // portFree notes that the routes' port is free again, so that its
 // problem is neither listed nor told, if it wasn't yet.
 func (r *routeProblems) portFree() { r.end(problemPort) }
+
+// restarted notes that MSFS closed, or has the plugin loaded, as it asks,
+// so that it needs no restart for it.
+func (r *routeProblems) restarted() { r.end(problemRestart) }
 
 // end notes that p is over, e.g. the port free again, or the token
 // installed anew, so that it is neither listed nor told, if it wasn't
@@ -207,13 +218,14 @@ func (r *routeProblems) notice() *notice.Notice {
 // answer, so that it can't tell p, see notice.Notice.NoEFB: the port another
 // program holds, or that couldn't be served on, a token that couldn't
 // be read, the Community folder not looked at, whose plugin's token
-// isn't known, or no plugin, and so no EFB app. Not a refused update: the
-// plugin there still has the token; nor another package in its place,
-// which may be SkyDemonConnect's own, e.g. linked.
+// isn't known, or no plugin, or none loaded before MSFS restarts, and so
+// no EFB app. Not a refused update: the plugin there still has the token;
+// nor another package in its place, which may be SkyDemonConnect's own,
+// e.g. linked.
 func (p routeProblem) blocksEFB() bool {
 	switch p {
 	case problemPort, problemServe, problemToken, problemBehindLink, problemNotInstalled,
-		problemNoMSFS:
+		problemNoMSFS, problemRestart:
 		return true
 	case problemRefused, problemForeign:
 	}

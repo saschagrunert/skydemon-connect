@@ -240,9 +240,8 @@ func confirmJournal(dir, self, logPath string, l *log.Logger) (*update.Journal, 
 // tray, the crash log, if one was kept then, next to logPath, this
 // copy's log, as the log before is of the short start that put the old
 // version back; else the one before of the copy that started anew
-// since, or the installer's own of an earlier version, as the main log
-// was busy; or the installer's itself, by its path, in another folder
-// than this copy's log, as the log next to the exe was busy then.
+// since; or the installer's itself, by its path, in another folder than
+// this copy's log, as the log next to the exe was busy then.
 func logOf(j *update.Journal, logPath string) string {
 	if j.Starts > 0 && logPath != "" {
 		info, err := os.Stat(filepath.Join(filepath.Dir(logPath), logfile.Crash))
@@ -254,10 +253,6 @@ func logOf(j *update.Journal, logPath string) string {
 	if j.Log != "" && logPath != "" &&
 		!strings.EqualFold(filepath.Dir(j.Log), filepath.Dir(logPath)) {
 		return j.Log
-	}
-
-	if name := filepath.Base(j.Log); j.Log != "" && !strings.EqualFold(name, logfile.Name) {
-		return name
 	}
 
 	return logfile.Previous

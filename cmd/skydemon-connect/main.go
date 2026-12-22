@@ -1,6 +1,6 @@
 // Package main is SkyDemonConnect: it feeds the Microsoft Flight Simulator
 // 2024 aircraft position to SkyDemon (and other EFB apps) at 30 Hz, via
-// ForeFlight-style UDP and/or NMEA on a COM port.
+// ForeFlight-style UDP.
 package main
 
 import (
@@ -37,21 +37,7 @@ func main() {
 	// Logged once the log is open, as what the settings did.
 	c.prepared = prepared
 
-	c, err = configured(&c, appDir())
-	if err != nil {
-		reportUsage(usageText(err), c.auto)
-		os.Exit(exitUsage)
-	}
+	c = configure(&c, appDir())
 
 	os.Exit(run(&c))
-}
-
-// configured is c with the settings in dir, see configure, checked for
-// the options that need others, e.g. -baud's -com, once the settings may
-// have given those, see checkCombined.
-func configured(c *config, dir string) (config, error) {
-	out := configure(c, dir)
-	err := checkCombined(&out)
-
-	return out, err
 }

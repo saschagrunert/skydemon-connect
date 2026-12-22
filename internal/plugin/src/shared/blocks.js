@@ -45,9 +45,10 @@
    * the latter. And, from each landing on until the aircraft flies again,
    * whether it has stood on blocks with every engine stopped since, a
    * turnaround, see ground, and where it took off, see takeoffs: not
-   * started anew with the times, see forgetLegs. The EFB
-   * app's pilot log looks every second, see Tracker. A route plugin looks
-   * as often, by a timer of its own, see its watchBlocks. read is
+   * started anew with the times, see forgetLegs. As the pilot sets the
+   * sim's time of day, the times noted move with it, see followClock. The
+   * EFB app's pilot log looks every second, see Tracker. A route plugin
+   * looks as often, by a timer of its own, see its watchBlocks. read is
    * SimVar.GetSimVarValue, or one for tests.
    */
   class Blocks {
@@ -71,6 +72,12 @@
       // look on the ground, also after settling onto it; null until then.
       /** @type {boolean | null} */
       this.runwayStart = null;
+      // clock is the sim's UTC and time as of the last look, null before
+      // one, and clockSet by how much the UTC was set since the look
+      // before that, 0 as a rule: see followClock.
+      /** @type {{ zulu: number, sim: number } | null} */
+      this.clock = null;
+      this.clockSet = 0;
       this.forgetLegs();
       this.restart();
     }
@@ -166,6 +173,7 @@
      * @param {boolean} running
      */
     look(zulu, gs, agl, onGround, running) {
+      this.followClock(zulu);
       // A sim without the SimVar says null: no runway.
       if (this.runwayStart === null && onGround) {
         this.runwayStart = running && this.read("ON ANY RUNWAY", "bool") > 0;
@@ -173,6 +181,43 @@
       const landed = this.blockTimes(zulu, gs, agl, onGround, running);
       this.prev = { running, onGround };
       return landed;
+    }
+
+    /**
+     * Moves the times noted with the sim's UTC, zulu, as the pilot sets
+     * the sim's time of day, e.g. to fly into the sunset: so the time
+     * from each to now stays what the flight took, and a short stop is no
+     * turnaround. It was set where it went on by CLOCK_SET_S more or less
+     * than the sim's time since the look before, see simTime. UNCONFIRMED
+     * in the sim: that setting the time of day moves the UTC alone, and
+     * that a pause and the sim's rate change both alike. Where the sim's
+     * time can't be read, 0 or NaN, or went back, nothing moves. clockSet
+     * is by how much, in seconds up to a day, for the times noted
+     * elsewhere, see Tracker.tick.
+     * @param {number} zulu
+     */
+    followClock(zulu) {
+      const sim = Number(this.read("E:SIMULATION TIME", "seconds"));
+      const before = this.clock;
+      this.clock = { zulu, sim };
+      this.clockSet = 0;
+      if (!before || !(before.sim > 0 && sim >= before.sim)) {
+        return;
+      }
+      const by = timeOfDay(zulu - before.zulu - (sim - before.sim));
+      if (!(by >= CLOCK_SET_S && by <= SECONDS_PER_DAY - CLOCK_SET_S)) {
+        return;
+      }
+      this.clockSet = by;
+      const t = this.times;
+      const names = /** @type {(keyof BlockTimes)[]} */ (Object.keys(t));
+      for (const name of names) {
+        t[name] = withClock(t[name], by);
+      }
+      this.stopSince = withClock(this.stopSince, by);
+      this.nextOffBlocks = withClock(this.nextOffBlocks, by);
+      this.airborneSince = withClock(this.airborneSince, by);
+      this.stillSince = withClock(this.stillSince, by);
     }
 
     /** look, of the sim as it is now. */
@@ -446,8 +491,28 @@
     }
   }
 
-  /** Seconds from one UTC time of day to another, over midnight too. */
+  /** sec, in seconds, as a UTC time of day, from 0 up to a day. */
+  function timeOfDay(sec) {
+    return ((sec % SECONDS_PER_DAY) + SECONDS_PER_DAY) % SECONDS_PER_DAY;
+  }
+
+  /**
+   * at, a UTC time of day noted, once the sim's was set by by, null
+   * without: see Blocks.followClock.
+   * @param {number | null} at
+   * @param {number} by
+   */
+  function withClock(at, by) {
+    return at === null ? null : timeOfDay(at + by);
+  }
+
+  /**
+   * Seconds from one UTC time of day to another, over midnight too. To
+   * one less than CLOCK_SET_S before it, it is 0, not nearly a day: the
+   * sim's UTC may go back so little unnoticed, see Blocks.followClock.
+   */
   function secondsBetween(from, to) {
-    return (to - from + SECONDS_PER_DAY) % SECONDS_PER_DAY;
+    const s = timeOfDay(to - from);
+    return s > SECONDS_PER_DAY - CLOCK_SET_S ? 0 : s;
   }
   // ---- end shared: blocks ----

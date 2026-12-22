@@ -25,8 +25,8 @@ and each section names the code that holds it in a comment.
   [altimeter](#the-altimeter), [autopilot](#the-autopilots-altitude),
   [arrival presets](#arrival-presets)
 - SimBrief and plans: [import](#simbriefs-import),
-  [Check SimBrief now](#check-simbrief-now), [files](#simbriefs-files),
-  [Plan in SimBrief](#plan-in-simbrief), [VATSIM](#vatsims-form),
+  [files](#simbriefs-files), [Plan in SimBrief](#plan-in-simbrief),
+  [VATSIM](#vatsims-form),
   [MSFS's flight plans](#msfss-flight-plans)
 - Names: [in order](#names-of-the-routes-points),
   [matched to the sim's](#points-matched-to-the-sims),
@@ -83,16 +83,17 @@ the Go files in `internal` but for those of `cmd/skydemon-connect`.
 | 10 s                             | the set-up reads again; the sim's search for a point                                                                                                                    | `SETUP_RECHECK_MS`, `SEARCH_MS` (`shared/constants.js`)                                                                                                                                                                                                          |
 | 20 s                             | the next route of several                                                                                                                                               | `stopFor` (`routeserver/choose.go`)                                                                                                                                                                                                                              |
 | 23 s                             | a copy MSFS starts waits for one ending                                                                                                                                 | `instanceWait` (`cmd/skydemon-connect/app.go`)                                                                                                                                                                                                                   |
-| 30 s                             | a turnaround without engines, brake set; a start waits for a copy asked to quit; a SimBrief plan waits for MSFS; a route kept while the newest can't be read            | `PARKED_S` (`shared/constants.js`), `takeOverWait` (`cmd/skydemon-connect/app.go`), `simConnectWait` (`simbriefimport/watch.go`), `heldFor` (`routeserver/source.go`)                                                                                            |
+| 30 s                             | a turnaround without engines, brake set; a start waits for a copy asked to quit; a route kept while the newest can't be read                                            | `PARKED_S` (`shared/constants.js`), `takeOverWait` (`cmd/skydemon-connect/app.go`), `heldFor` (`routeserver/source.go`)                                                                                                                                          |
 | 1 min                            | the radios read again; a load fails; names wait for MSFS; the nearest METAR, and METARs where none went, looked up; a copy MSFS started checks for updates              | `SETUP_LATE_RECHECK_MS` (`shared/constants.js`), `LOAD_MS` (`route-plugin/constants.js`), `maxNamesWait` (`gtn/waypoints.go`), `listWait` (`simfixes/namer.go`), `NEAREST_METAR_MS`, `WEATHER_RETRY_MS` (`efb/constants.js`), `LaterCheck` (`update/updater.go`) |
-| 2 min                            | a hot turnaround; a route dated ahead; a SimBrief plan waits for the aircraft; the EFB app's SimBrief question, a form opening                                          | `TURNAROUND_S` (`shared/constants.js`), `aheadTolerance` (`routeserver/ahead.go`), `flightSettle` (`simbriefimport/watch.go`), `AnswerWait` (`routeserver/import.go`), `OpeningFor` (`routeserver/formopen`)                                                     |
+| every minute                     | a question that can't be shown, asked again                                                                                                                             | `ASK_RETRY_MS` (`route-plugin/constants.js`)                                                                                                                                                                                                                     |
+| 2 min                            | a hot turnaround; a route dated ahead; the EFB app's SimBrief question, a form opening                                                                                  | `TURNAROUND_S` (`shared/constants.js`), `aheadTolerance` (`routeserver/ahead.go`), `AnswerWait` (`routeserver/import.go`), `OpeningFor` (`routeserver/formopen`)                                                                                                 |
 | 5 min                            | a turnaround without engines or brake; METARs looked up; VATSIM's off-block time rounded                                                                                | `STILL_S` (`shared/constants.js`), `WEATHER_MS` (`efb/constants.js`), `roundTo` (`forms/vatsim.go`)                                                                                                                                                              |
 | 15 min                           | VATSIM's off-block time ahead at least                                                                                                                                  | `leadTime` (`forms/vatsim.go`)                                                                                                                                                                                                                                   |
-| 30 min                           | the nearest METAR kept; the EFB app's card of a plan Check SimBrief now imported or left in SimBrief                                                                    | `NEAREST_KEEP_MS` (`efb/constants.js`), `autoShownFor` (`simbriefimport/watch.go`)                                                                                                                                                                               |
+| 30 min                           | the nearest METAR kept                                                                                                                                                  | `NEAREST_KEEP_MS` (`efb/constants.js`)                                                                                                                                                                                                                           |
 | 1 hour                           | openAIP after it refused the key                                                                                                                                        | `authBackoff` (`openaip/api.go`)                                                                                                                                                                                                                                 |
 | 2 h                              | a station's METAR kept; a SimBrief plan past its off-block time                                                                                                         | `metarKeep` (`feed/weather.go`), `departedFor` (`simbriefimport/text.go`)                                                                                                                                                                                        |
 | 6 h                              | the update checks                                                                                                                                                       | `Every` (`update/updater.go`)                                                                                                                                                                                                                                    |
-| 12 h, 36 h                       | a SimBrief plan's age; planned ahead                                                                                                                                    | `staleAfter`, `maxPlannedAhead` (`simbriefimport/text.go`), `sentFor` (`simbriefimport/watch.go`)                                                                                                                                                                |
+| 12 h, 36 h                       | a SimBrief plan's age; planned ahead                                                                                                                                    | `staleAfter`, `maxPlannedAhead` (`simbriefimport/text.go`)                                                                                                                                                                                                       |
 | 24 h                             | the notices kept; VATSIM's off-block time ahead at most                                                                                                                 | `keptFor` (`notice/notice.go`), `plannedWithin` (`forms/vatsim.go`)                                                                                                                                                                                              |
 | 28 days, 90 days                 | openAIP's and GeoNames' files fetched again; deleted                                                                                                                    | `freshFor`, `keepFor` (`openaip/cache.go`, `geonames/cache.go`)                                                                                                                                                                                                  |
 | 10 V for 5 s                     | the avionics have power                                                                                                                                                 | `AP_POWER_V`, `SETUP_POWER_MS` (`shared/constants.js`)                                                                                                                                                                                                           |
@@ -108,7 +109,7 @@ the Go files in `internal` but for those of `cmd/skydemon-connect`.
 | 3 starts                         | a new version crashing                                                                                                                                                  | `maxStarts` (`update/journal.go`)                                                                                                                                                                                                                                |
 | 10 countries                     | a route's names                                                                                                                                                         | `MaxCountries` (`route/countries.go`)                                                                                                                                                                                                                            |
 | 10, 50, 30                       | METARs: stations near; airports searched; looked up                                                                                                                     | `WEATHER_NEAR`, `WEATHER_SEARCH`, `WEATHER_LOOKUPS` (`efb/constants.js`)                                                                                                                                                                                         |
-| 20                               | SimBrief's files, page routes and airframes kept                                                                                                                        | `maxRecorded` (`simbrief/record.go`), `maxSent` (`simbriefimport/seen.go`), `maxAirframes` (`simbriefimport/airframes.go`)                                                                                                                                       |
+| 20                               | SimBrief's files and airframes kept                                                                                                                                     | `maxRecorded` (`simbrief/record.go`), `maxAirframes` (`simbriefimport/airframes.go`)                                                                                                                                                                             |
 | 30 METARs                        | kept                                                                                                                                                                    | `fisb.MaxMETARs`                                                                                                                                                                                                                                                 |
 | 50                               | the traffic sent; routes read for the cruise profile                                                                                                                    | `maxTraffic` (`feed/traffic.go`), `maxCruiseRoutes` (`simbrief/cruise.go`)                                                                                                                                                                                       |
 | 99                               | copies of a SimBrief route; MSFS flight plans                                                                                                                           | `maxKept` (`simbrief/record.go`), `maxCopies` (`fileio/copies.go`)                                                                                                                                                                                               |
@@ -142,8 +143,7 @@ requests.js; route-plugin/plugin-offers.js -->
 The route that counts for a flight is the one loaded, sent, set up and
 shown as its pilot log; when it is loaded or sent by itself is in
 [Loading and sending](#loading-and-sending). The EFB app and the route
-plugins (G1000, G3000, G3X Touch) decide alike but for rules 4.1 and
-4.2.
+plugins (G1000, G3000, G3X Touch) decide alike but for rule 4.2.
 
 1. As MSFS starts a flight on the ground, its first route doesn't count if
    it was saved before the flight and the aircraft, not flown yet, is
@@ -155,24 +155,26 @@ plugins (G1000, G3000, G3X Touch) decide alike but for rules 4.1 and
    imported during the flight.
 4. A route that doesn't count counts from then on, also as other routes
    come and go, as soon as:
-   1. it is saved again in SkyDemon, even unchanged: it is offered then
-      as a route saved during the flight, by a route plugin also where
-      it loaded it before, by the EFB app not where it sent it before;
-   2. **Send to avionics** is tapped for it, which the EFB app has only
-      where no route plugin loads the routes;
+   1. **Send to avionics** is tapped for it in the EFB app, or **Load in
+      the G1000** where a route plugin loads the routes, or **LOAD** in
+      the avionics to a question still open;
+   2. it is saved again in SkyDemon: it is offered then as one saved
+      during the flight, by a route plugin also where it loaded it
+      before, by the EFB app not where it sent it before;
    3. the aircraft is at its start before it has flown, also after a
       turnaround or a move;
    4. rule 5, 6 or 7 decides again, and it counts there.
 5. In a turnaround it is decided again, once, for the next flight: the
    newest route counts only if the aircraft is within 5 NM of its first
-   point, whatever its age. So the route just flown doesn't count unless
-   it starts there too, as a circuit does.
+   point, whatever its age, or you loaded or sent it as in rule 4.1 since
+   the landing. So the route just flown doesn't count unless it starts
+   there too, as a circuit does.
 6. At a hot turnaround it is decided again: the newest route counts only
    if its first point is within 5 NM of where the aircraft took off from
    the stand, not of a touch and go since, or it was saved after that
-   takeoff.
+   takeoff, or loaded or sent as in rule 4.1 since the landing before it.
 7. After a move it is decided again where the aircraft now stands, as in
-   rule 5.
+   rule 5, but only what you loaded or sent since the move counts.
 8. Nothing is decided while SkyDemonConnect doesn't answer, is still
    reading SkyDemon's routes or can't read them or the newest, e.g. as
    the Routes folder isn't found, nor before MSFS has placed the
@@ -202,8 +204,8 @@ Where no route counts, as the newest doesn't or none is saved:
 
 ## Routes with several landings
 
-<!-- routeserver/choose.go, files.go; simbrief/record.go; feed/flight.go;
-route-plugin/plugin.js, plans.js -->
+<!-- routeserver/choose.go, files.go, pick.go; simbrief/record.go;
+feed/flight.go; route-plugin/plugin.js, plans.js -->
 
 Guide: [Routes with several landings](routes.md#routes-with-several-landings).
 Here a route is flown once the aircraft was off the ground at 30 kt or
@@ -218,18 +220,16 @@ Which route it hands out, by where the aircraft is in MSFS:
    yet; one resumed from the pause menu doesn't.
 3. There, the route handed out stays at its own start until it has been
    flown: while you taxi out, or in a flight started again there.
-4. Else the first route after it that starts there: landed at B, the
-   route from B; circuits from A back to A go on to a route from A after
-   them. Once the route handed out has been flown, only after the
-   aircraft has stayed on the ground there below 30 kt for 20 seconds
-   without a break, as it does taxiing off the runway.
-5. Else, once flown, the route stays: landed back at A at the end of a
-   round trip, the first route isn't handed out again while you taxi in.
-6. Else the first route that starts there, e.g. for a new flight started
-   at an earlier route's start.
-7. So after a touch and go, a bounced landing, a go-around after
-   touching down or a stop and go shorter than 20 seconds, the route
-   flown stays.
+4. Else the first route after it that starts there: at B the route from
+   B, after circuits at A a route from A. Once the route handed out has
+   been flown, only after 20 seconds on the ground there below 30 kt
+   without a break, as taxiing off the runway takes.
+5. Else, once flown, the route stays: back at A after a round trip, the
+   first route isn't handed out again.
+6. Else the first route that starts there, e.g. for a new flight from an
+   earlier route's start.
+7. So a touch and go, a bounced landing, a go-around after touching down
+   and a stop and go under 20 seconds change nothing.
 
 After SkyDemonConnect started anew, e.g. after it crashed:
 
@@ -242,30 +242,39 @@ After SkyDemonConnect started anew, e.g. after it crashed:
 
 When you save the file again in SkyDemon:
 
-10. The route handed out before stays while the aircraft is in flight,
-    also paused, or on the ground at that route's start, or at its end
-    once flown.
-11. It is found in the new file by its start and points, else its start
-    and destination, else its start alone, also when routes before it
-    were added or removed.
-12. Else the file starts over, by rules 1 to 6, at once by the aircraft's
-    last position, as a new file does.
+10. The route handed out stays in flight, also paused, and on the ground
+    at its start, or at its end once flown.
+11. It is found by its start and points, else its start and destination,
+    else its start, also with routes added or removed before it.
+12. Else the file starts over, by rules 1 to 6, by the aircraft's last
+    position, as a new file does.
 
 The rest:
 
 13. The alternate of a [SimBrief plan](simbrief.md#importing-from-simbrief),
     a later route of the file that starts and ends within 1 NM of where
-    the alternate did as imported, is never handed out, also after a
-    restart or a save in SkyDemon, until its start or end is moved
-    farther.
-14. A route of the file that can't be read, e.g. one without points yet,
-    is left out, and the log says so; the others keep their numbers.
+    the alternate did as imported, is never handed out nor offered to
+    pick, also after a restart or a save in SkyDemon, until its start or
+    end is moved farther.
+14. A route that can't be read, e.g. one without points yet, is left out,
+    as the log says; the others keep their numbers.
 15. The G1000, the G3000 and the G3X Touch load the next route by rule 4
     by themselves at its start, also over the route just flown with the
     procedures, activated legs, holds and Direct-Tos you added in flight.
     Any other change to that flight plan, e.g. a waypoint or another
     destination, makes them ask, as do the route flown saved again
     changed and a next route that isn't the one right after it.
+
+Picked with **Route for the avionics** (tray) or **Use this route** (EFB
+app):
+
+16. It stays handed out until flown to its end, for the 20 seconds of
+    rule 4 or a new flight there, you pick another or save the file
+    again, or another is the newest. After a restart, rule 8 counts.
+17. The avionics and the EFB app take it as saved then, also the one
+    handed out already, whatever you answered: loaded or sent by itself
+    at its start, else asked about or offered. One still in the avionics
+    stays; one the EFB app sent last takes **Send again**.
 
 ## Loading and sending
 
@@ -293,9 +302,8 @@ The route SkyDemonConnect hands out:
    newest.
 5. A route dated ahead of this PC's clock, e.g. synced by OneDrive from
    a PC whose clock is ahead, counts as saved when SkyDemonConnect first
-   saw it, as `%LOCALAPPDATA%\SkyDemonConnect\routes-dated-ahead.json`
-   keeps; found more than 2 minutes ahead as it starts, and not in that
-   file, as older than any other: save it again in SkyDemon on this PC.
+   saw it; first seen more than 2 minutes ahead as it starts, as older
+   than any other: save it again in SkyDemon on this PC.
 
 How the plugins get it:
 
@@ -313,7 +321,8 @@ The plugin, the route plugin with the EFB app:
    in the Community folder of each MSFS 2024 installation, but leaves
    another package of that name, or a link to one, alone; the log's
    `route: MSFS plugin …` lines say what it did. MSFS loads it at its
-   next start.
+   next start; installed while MSFS runs, the tray menu says so until
+   then or until you quit SkyDemonConnect.
 9. After an update of SkyDemonConnect, it is updated where its files or
    version changed, only while MSFS is closed: as SkyDemonConnect starts
    or as MSFS closes. Quit while MSFS runs, or failing, which the log and
@@ -340,11 +349,11 @@ aircraft:
     they load as a flight starts, once settled, or one another tool
     loaded before it; over another's they ask.
 14. A route saved during the flight, elsewhere or in flight, the route
-    plugins ask about, **LOAD** or **KEEP**, and load by themselves only
-    at its start in a turnaround or after a move, by rules 8, 18 and 19
-    of [When the cockpit is set up](#when-the-cockpit-is-set-up); the
-    EFB app notifies once, and sends it should the aircraft get to its
-    start on the ground before it has flown.
+    plugins ask about, **LOAD** or **KEEP**, and the EFB app notifies
+    once. Once the aircraft gets to its start on the ground before it has
+    flown, it goes by itself, a question still open closed first; loaded
+    with **LOAD** before, it only sets up; answered with **KEEP**, it is
+    asked about again.
 15. A route saved before the flight goes only once the aircraft gets to
     its start on the ground before it has flown, not by landing there.
 16. At a hot turnaround, a route that counts and that the avionics don't
@@ -352,6 +361,10 @@ aircraft:
     unless loaded or answered at the stand and not saved again since;
     where no route plugin loads the routes, the EFB app offers it with a
     notification, unless it sent it.
+17. **Load in the G1000** in the EFB app loads the newest route
+    anywhere, as **LOAD** does, whatever was answered before; over
+    another tool's flight plan they still ask. A tap waits a minute at
+    most.
 
 ## Altitudes
 
@@ -397,9 +410,11 @@ The G1000, the G3000 and the G3X Touch:
    counts as **KEEP**; closing the G1000's with CLR loads nothing, but
    isn't **KEEP**.
 3. A load that fails, or isn't done within a minute, is tried once more;
-   failing again, it waits until the route is saved again, and the EFB
-   app sends it only with **Send to avionics**. A route with too many
-   points for the avionics isn't tried again.
+   failing again, the EFB app sends it only with **Send to avionics**. A
+   route with too many points for the avionics isn't tried again. A
+   question that can't be shown is asked again at once, then every
+   minute; avionics that can't ask at all leave the route to **Send to
+   avionics**.
 4. The MFD names a route by its departure and destination where the sim
    has both airports, else by its file's name, as the EFB app does.
 
@@ -417,7 +432,7 @@ In Black Square's Bonanza, told by its title:
 
 ## The TDS GTNXi's files
 
-<!-- gtn/gtn.go, waypoints.go, fallback.go -->
+<!-- gtn/gtn.go, waypoints.go -->
 
 Guide: [The TDS GTNXi](avionics.md#the-tds-gtnxi), which
 name each point gets in
@@ -530,6 +545,9 @@ Guide: [The block times](efb.md#the-block-times).
 2. An aircraft without an engine, e.g. a glider, has no engine start or
    stop and no off blocks, so its flights in one session share one set
    of times.
+3. When you set the sim's clock, the block times and the times you
+   passed the points move with it, so the flight and block time stay
+   right.
 
 ## Fuel and payload
 
@@ -581,18 +599,21 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
 
 Loaded by the cockpit set-up:
 
-11. The set-up loads them as **Load fuel and payload** does, with the
-    engines off and the parking brake set, not fuel in assumed litres;
-    the line of the fuel and payload says why it loaded none.
-12. It loads none where you changed any of them since the app last set
-    up or loaded them in this flight, also back to what the aircraft
-    held, nor after a route plugin's set-up, which leaves the app no
-    record, until the app loads them itself, e.g. with **Load**.
-13. The app's own, from its first set-up or load in a flight until a
-    restart, is what it put in, fuel burnt or taken out with an engine
-    running, and fuel gone with the engines off no faster than an APU
-    burns it, 3 gal a minute; yours, any other change, also by the aircraft itself. Fuel
-    moved between tanks isn't seen.
+11. The set-up loads them as **Load fuel and payload** does, with their
+    switch on, the engines off and the parking brake set, not fuel in
+    assumed litres; the line of the fuel and payload says why it loaded
+    none.
+12. It loads none where you changed any of them since the last of these
+    in this flight: a route's set-up, not the airport's alone, a load of
+    the app's, or a landing; also back to what the aircraft held. Nor
+    after a route plugin's set-up, which leaves the app no record before
+    a landing, until the app loads them itself, e.g. with **Load**.
+13. The app's own, from its first such set-up, load or landing in a
+    flight until a restart, is what it put in or found, fuel burnt or
+    taken out with an engine running, and fuel gone with the engines off
+    no faster than an APU burns it, 3 gal a minute; yours, any other
+    change, also by the aircraft itself. Fuel moved between tanks isn't
+    seen.
 
 ## Before takeoff
 
@@ -624,9 +645,10 @@ Guide: [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft).
    `… (D-EXXX) 2.aircraft` and so on, and writes into no folder that is a
    link. A second tap within 5 seconds makes no second file.
 2. With a SimBrief user set up, each tap asks SimBrief for your latest
-   plan. Only where the plan's aircraft is the sim's, of the same ICAO
-   type and registration whatever its dashes, its equipment goes in:
-   items 10a and 10b, the PBN codes and the Mode S address.
+   plan, 6 times an hour at most: beyond, the file has no equipment.
+   Only where the plan's aircraft is the sim's, of the same ICAO type and
+   registration whatever its dashes, its equipment goes in: items 10a and
+   10b, the PBN codes and the Mode S address.
 
 ## When the cockpit is set up
 
@@ -638,8 +660,8 @@ Guide: [When it sets up](cockpit-setup.md#when-it-sets-up).
 Who sets up, and when:
 
 1. The one that loads or sends the route sets up the cockpit for it, and
-   only that one: a route plugin as it loads it at its start, by itself
-   or with **LOAD**; else the EFB app as it sends it, also a route the
+   only that one: a route plugin that loads it, by itself or with
+   **LOAD**; else the EFB app as it sends it, also a route the
    plugin failed to load for good.
 2. It sets up once a flight, at the route's start before the aircraft
    has flown, not taxiing (faster than 5 kt), with the switch on; never
@@ -651,13 +673,14 @@ Who sets up, and when:
    the flight started. They have power once their bus has 10 V, or the
    avionics circuit is on, or, where neither had power yet in the
    flight, the main bus has 10 V with the avionics master switch on.
-4. The EFB app forgets a waiting route while it isn't the newest or
-   SkyDemonConnect doesn't answer with it, and waits again once it is
-   the newest again in that flight, unless another route was set up
-   meanwhile, `armed again after …` in [the log](#the-log-line-by-line);
-   once a route plugin loads the routes, for good. A route plugin keeps it waiting then; it forgets it
-   as it offers another, and sets it up by loading it anew once it is
-   offered again. Both forget it as the flight is left.
+4. A waiting route waits on while SkyDemonConnect doesn't answer, still
+   reads the routes or can't read them. It is forgotten once another
+   route is the newest, none is saved any more, SkyDemon routes are off
+   or the flight is left; the newest again in that flight, it waits
+   again, unless another route was set up meanwhile,
+   `armed again after …` in [the log](#the-log-line-by-line); after
+   another route, a route plugin loads it anew instead. Once a route
+   plugin loads the routes, the EFB app forgets it for good.
 5. A route loaded or sent before MSFS found all its points is loaded or
    sent again once it has, at its start on the ground, unless its flight
    plan was changed, and sets up with its VORs and NDBs; never found, it
@@ -669,8 +692,8 @@ What stays yours:
    or the booting avionics set before the set-up, which can't be told
    apart; but see rule 12 of [Fuel and payload](#fuel-and-payload).
 7. After it nothing is set again in the flight, also when the route is
-   loaded or sent again or another comes, but by rules 8 to 24 and the
-   [arrival presets](#arrival-presets).
+   loaded or sent again or one from elsewhere comes, but by rules 8 to
+   24 and the [arrival presets](#arrival-presets).
 8. After a move, where a set-up ran more than 5 NM away, the new place
    sets up once, as at a start, also for a route that starts where the
    flight flown began or one saved in flight and not sent yet, without
@@ -693,13 +716,13 @@ Read back and read again:
     the aircraft's own, also where you put it back, is set again as in
     rule 11; one you tuned or flipped since stays yours.
 
-Saved again in SkyDemon:
+Changed at the start:
 
-13. The same route, by its name and number in the file, saved again
-    from the same start before the aircraft has flown, sets again what it
-    changed, also COM1's standby where it changed between VFR and IFR and
-    the COM frequencies where MSFS's airport data changed; not the QNH;
-    the fuel and payload by rule 9 of [Fuel and payload](#fuel-and-payload).
+13. The route saved again, or another from the same start, before the
+    aircraft has flown, sets again what it changed, also COM1's standby
+    where it changed between VFR and IFR and the COM frequencies where
+    MSFS's airport data changed; not the QNH; the fuel and payload by
+    rule 9 of [Fuel and payload](#fuel-and-payload).
 14. Each goes in only where the aircraft still holds what the set-up put
     there, or, of a side it didn't set, what it held at the last read
     back; else it stays, and its line says why.
@@ -708,13 +731,13 @@ Saved again in SkyDemon:
 
 Anew with a tap, in the EFB app:
 
-16. **Send to avionics** or **Send again** sends the route and, once the
-    avionics have it, sets up all of it anew as
+16. **Set up the cockpit now**, and **Send to avionics** or **Send
+    again** once the avionics have the route, set up all of it anew as
     [Anew with a tap](cockpit-setup.md#anew-with-a-tap) says.
 17. Until it sets, what was set up stays, and for good should the
     aircraft taxi, leave the start or fly first, the switch go off or
-    another route come. A tap in flight, or away from the start after a
-    set-up, only sends the route.
+    another route come (rule 13). A tap in flight, or away from the
+    start after a set-up, only sends the route.
 
 A turnaround:
 
@@ -722,21 +745,23 @@ A turnaround:
     30 kt, so a touch and go or a bounce changes nothing. In the
     [turnaround](#words-used-on-this-page) the newest route at its start
     sets up as at a flight's start, once, also one saved in flight.
-19. The G1000, the G3000 and the G3X Touch set it up by their load where
-    their flight plan is still that load, else load it or ask as at a
+19. Then, and after a move, the route plugins set it up by their load
+    where the flight plan is still that load, else load it or ask as at a
     flight's start, but ask again about one you answered with **KEEP**;
     the EFB app sets up one it sent, else sends it.
 20. A route that comes as the aircraft taxies in, or stands with an
     engine running, waits for the turnaround, or, should the aircraft fly
-    first, the next one at its start.
-21. A route never sets up by itself where it starts within 1 NM of
-    where the aircraft first took off since the flight began, its last
+    first, the next one at its start. A tap sets it up at once; the
+    turnaround still loads or sends it, once, and its fuel and payload.
+21. A route never sets up by itself where it starts within 1 NM of where
+    the aircraft first took off since the flight began, its last
     turnaround or a hot turnaround's takeoff, e.g. a circuit, nor the
-    route the avionics took last within 5 NM; in the EFB app only a tap
-    does, in a route plugin nothing. Neither holds for the next route of
-    a plan with several landings where the avionics took the one flown.
+    route the avionics took last within 5 NM; only a tap does. Neither
+    holds for the next route of a plan with several landings where the
+    avionics took the one flown.
 22. What counts as fuel and payload you changed starts anew at the
-    landing: a refuel at the stand is yours.
+    landing: a refuel at the stand is yours, also after a flight without
+    a route.
 
 Without a route:
 
@@ -746,10 +771,10 @@ Without a route:
     loads the routes, else the EFB app, by rules 2, 3 and 6 to 12, at a
     flight's start, in each turnaround and after a move; never with
     SkyDemon routes off.
-24. A route that counts later, e.g. by **Send to avionics** or saved at
-    the stand, sets up all of a route's at its own start, before the
-    aircraft has flown; what you changed of the airport's set-up stays,
-    as by rule 14.
+24. A route that counts later, e.g. with a tap or saved at the stand,
+    sets up at its start, before the aircraft has flown; what you changed
+    of the airport's set-up stays, as by rule 14. Loaded or sent with a
+    tap elsewhere, the airport still sets up first.
 
 ## What the cockpit set-up sets
 
@@ -953,7 +978,9 @@ Guide: [Arrival presets](cockpit-setup.md#arrival-presets).
    with another destination presets that one.
 3. The one that sets up the cockpit presets them, for the route
    SkyDemonConnect serves, also where the avionics kept their own, e.g.
-   after **KEEP**; SimBrief's alternate only where it is the route flown.
+   after **KEEP**, but for one you picked only once it is loaded or sent,
+   until then for the route before it; SimBrief's alternate only where it
+   is the route flown.
 4. COM1's standby goes to the Approach, else the Tower, CTAF, Unicom,
    [Radio](#com-radios), MSFS's FIS, else openAIP's; COM2's to the ATIS
    named an arrival's, else one named neither, else a departure one.
@@ -971,7 +998,8 @@ Guide: [Arrival presets](cockpit-setup.md#arrival-presets).
 Guide: [Importing from SimBrief](simbrief.md#importing-from-simbrief), what
 goes to SimBrief in
 [What SkyDemonConnect exposes](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-skydemonconnect-exposes).
-The tray's and the EFB app's imports run one at a time.
+The tray's and the EFB app's imports run one at a time, the EFB app's 6
+times an hour at most.
 
 | Part           | From SimBrief's plan                                                                                                                                                                                                  |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1012,65 +1040,34 @@ The tray's and the EFB app's imports run one at a time.
    `plan_landing`; it is never handed out, by rule 13 of
    [Routes with several landings](#routes-with-several-landings).
 8. A warning comes first, the plan saved all the same, where SimBrief
-   made it more than 12 hours ago, unless planned ahead as in rule 1 of
-   [Check SimBrief now](#check-simbrief-now), or where the aircraft
-   stands in MSFS more than 5 NM from the departure.
+   made it more than 12 hours ago, unless planned ahead: at most 36
+   hours ago, with its off-block time at most 36 hours ahead or 2 hours
+   past; or where the aircraft stands in MSFS more than 5 NM from the
+   departure.
 9. Where you changed `SimBrief.flightplan` in SkyDemon, the same plan
    again, by SimBrief's ID and time, is asked about: the EFB app's card
-   keeps yours after about 2 minutes, Check SimBrief now always. A newer
-   plan replaces it, once your route is kept as
-   `SimBrief (your changes).flightplan`, over an older copy of its own,
-   else numbered; where none can be written, nothing is saved. The copy
-   is no newest route until you save it in SkyDemon.
+   keeps yours after about 2 minutes. A newer plan replaces it, once
+   your route is kept as `SimBrief (your changes).flightplan`, over an
+   older copy of its own, else numbered; where none can be written,
+   nothing is saved. The copy is no newest route until you save it in
+   SkyDemon.
 10. Each import logs SimBrief's values as it read them,
     `simbrief: plan … as read: …`, never your SimBrief user.
 
-## Check SimBrief now
-
-<!-- simbriefimport/watch.go, seen.go -->
-
-Guide: [New plans](simbrief.md#new-plans).
-
-1. It imports your latest plan only where:
-   1. it is newer, by SimBrief's time, than the plan seen last, also
-      one you imported;
-   2. SimBrief made it at most 12 hours ago, or, planned ahead, at most
-      36 hours ago with its off-block time at most 36 hours ahead or
-      2 hours past;
-   3. it was made after you last saved a route in SkyDemon's Routes
-      folder, not counting SkyDemonConnect's own files you didn't save
-      over;
-   4. it isn't made from Plan in SimBrief, by rule 2.
-2. A plan is made from Plan in SimBrief where its departure and
-   destination, both ICAO codes, are a route's that SimBrief's page
-   opened with, for the same SimBrief user, and SimBrief made it within
-   12 hours after the page opened or after the last plan left so, from
-   that plan's off-block time if later. It is seen, and a balloon and
-   the EFB app's card say so. Once you import one yourself, later plans
-   of that route count as new until the page opens with it again.
-3. In flight, also on the ground at 30 kt or more, before MSFS placed
-   the aircraft, and up to 30 seconds after the start without MSFS, a
-   new plan waits, then is imported without asking SimBrief again,
-   unless the SimBrief user changed, a check found another latest or it
-   was imported meanwhile.
-4. A plan that couldn't be saved, e.g. as Controlled folder access
-   blocks it, is tried again at the next check.
-
 ## SimBrief's files
 
-<!-- simbriefimport/config.go, seen.go, airframes.go;
+<!-- simbriefimport/config.go, airframes.go, airframesfile.go;
 simbrief/record.go -->
 
 In `%LOCALAPPDATA%\SkyDemonConnect` unless said:
 
-| File                                                      | Holds                                                                                                                                                      |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                                                        |
-| `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named e.g. `SimBrief EDDK-EDLN`                                                                                         |
-| `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it                                                                                                       |
-| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum and the alternate's points: one unchanged since is its own, not your route                        |
-| `simbrief-seen.json`                                      | the plan seen last and the routes Plan in SimBrief opened with, with a hash of your SimBrief user; while it can't be read, Check SimBrief now asks nothing |
-| `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user                                 |
+| File                                                      | Holds                                                                                                                               |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                                 |
+| `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named e.g. `SimBrief EDDK-EDLN`                                                                  |
+| `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it                                                                                |
+| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum and the alternate's points: one unchanged since is its own, not your route |
+| `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user          |
 
 ## Plan in SimBrief
 
@@ -1131,15 +1128,13 @@ what the browser sends in [The route server](https://github.com/saschagrunert/sk
    characters, nor for more than about 100 points.
 2. An aircraft neither in the route nor in SkyDemon's `Aircraft` folder
    leaves the type, the equipment, the speed and the times empty.
-3. The sim's airports are kept in `airports.gz`, so a plan filed with
-   MSFS closed has the last session's codes.
+3. A plan filed with MSFS closed has the last session's airport codes.
 4. A second tap within 5 seconds, or while it still opens, doesn't
    open the same form again, nor SimBrief's page; one corrected in
    SkyDemon, for another route of the file, or once the points' codes
    came, does.
-5. Of a file of several routes, both forms take any route picked but
-   SimBrief's alternate as imported; the avionics keep the route handed
-   out.
+5. Of a file of several routes, both forms take any route picked; the
+   avionics keep the route handed out.
 
 ## MSFS's flight plans
 
@@ -1150,9 +1145,8 @@ Guide: [Flight plans for MSFS](flight-plans.md#flight-plans-for-msfs).
 
 1. It saves the route handed out as e.g.
    `Padova - TrevisoS.Angelo.pln`, or `Plan (route 2 of 3).pln` of a
-   file of several, never over another plan, e.g. the route before you
-   changed it, but as `… (2).pln` and on, up to 99; the same plan again
-   is the file that holds it.
+   file of several, never over another plan, but as `… (2).pln` and on;
+   the same plan again is the file that holds it.
 2. It has the route's rules and level, else its highest leg's, in feet,
    each point at the altitude of the leg to it, the departure and the
    destination at 0 ft.
@@ -1325,7 +1319,8 @@ Guide: [Names of your user waypoints](names.md#names-of-your-user-waypoints).
 1. SkyDemonConnect reads each file of SkyDemon's `Waypoints` folder whose
    name ends in `.userwaypoints.gpx`, up to 16 of 8 MiB each, as it
    starts and as one is saved, added or deleted; one it couldn't read,
-   e.g. an online-only OneDrive file while offline, again later.
+   e.g. an online-only OneDrive file while offline, again later, going by
+   what it read of it last.
 2. With `-routes`, the folder is the `Waypoints` folder beside the
    nearest folder named `Routes` the given one is in, else beside it.
 3. A point SkyDemon saved as your user waypoint gets the name of the
@@ -1356,12 +1351,12 @@ Guide: [Settings, tray and options](reference.md#tray-icon).
    for the log was writable; **Check for updates now** with updates off,
    in a development build, while the settings file can't be read, or by
    rule 7 of
-   [Updates](#updates). Without a route the three say so once clicked;
-   their submenus hold no SimBrief alternate.
+   [Updates](#updates). Without a route the three say so once clicked.
 6. Run as administrator, it opens the browser, the log and the settings
    file without administrator rights.
 7. While MSFS runs, a balloon also tells what the EFB app can't get, as
-   the routes aren't served or their answers can't be proven.
+   the routes aren't served, their answers can't be proven, or MSFS
+   hasn't loaded the plugin just installed.
 8. What isn't told by the time SkyDemonConnect quits, the log says; what
    doesn't depend on the moment, e.g. a plan imported, is kept in
    `%LOCALAPPDATA%\SkyDemonConnect\notices-kept.json`, up to 4 KB, and
@@ -1379,7 +1374,7 @@ The log:
     session, logs in `%LOCALAPPDATA%\SkyDemonConnect`, its first lines
     naming the file; where that is in use too, none, as with `-console`.
 12. The log says whether the copy runs as administrator. It stops at
-    32 MiB but for the updater's lines and how the run ended.
+    32 MiB.
 13. The log of a run that crashed or was ended in Task Manager is kept as
     `SkyDemonConnect.crash.log`, and a balloon says so.
 14. Only one copy runs at a time in a Windows session. A copy MSFS
@@ -1389,10 +1384,10 @@ The log:
     to 30 seconds for it. Any other start waits up to 3 seconds, not at
     all while the other's tray icon shows.
 15. A copy MSFS or Windows at logon starts that finds another still
-    running, or that MSFS starts and can't start, e.g. with a wrong
-    option in `exe.xml`, says why in `SkyDemonConnect.other.log`, next to
-    the log; any other start says that SkyDemonConnect is already
-    running.
+    running, or that MSFS starts and can't start, says why in
+    `SkyDemonConnect.other.log`, next to the log; any other start says
+    that SkyDemonConnect is already running. A wrong option is told in
+    both that log and a box.
 
 ## Start with MSFS and Windows
 
@@ -1404,9 +1399,8 @@ Guide: [Start with MSFS](reference.md#start-with-msfs) and
 
 1. The entry in `exe.xml` has `-auto` alone, the one Windows starts
    `-logon` alone. Ticking either saves this copy's options as settings
-   where they differ from the defaults; one given at its default, e.g.
-   `-udp=auto`, removes a setting of another value. While the settings
-   file can't be read, ticking saves nothing.
+   where they differ from the defaults. While the settings file can't be
+   read, ticking saves nothing.
 2. The other options, e.g. `-demo` or `-console`, are for one start and
    never saved.
 3. Start with MSFS is ticked only for an entry of this copy, of `-auto`
@@ -1416,10 +1410,10 @@ Guide: [Start with MSFS](reference.md#start-with-msfs) and
 4. Start with MSFS is greyed out where no MSFS 2024 was found, also one
    never started. Where one install's `exe.xml` can't be changed, e.g.
    as it is read-only, a box says which it changed, which not, and why.
-5. An exe path `exe.xml`'s encoding can't hold goes as Windows' short
-   name; without one, a box says to move the exe.
+5. Where `exe.xml` can't hold the exe's path, a box says to move the
+   exe.
 6. MSFS's copy exits as MSFS exits, or as MSFS's SimConnect session
-   ends.
+   ends; restarted from the settings window, only as the session ends.
 7. Start with Windows is the value `SkyDemonConnect` in
    `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`,
    greyed out in a copy run as administrator as another Windows user.
@@ -1449,7 +1443,7 @@ Guide: [Traffic](reference.md#traffic),
 4. While MSFS is paused, and where MSFS tells the same position for
    2 seconds, an aircraft is sent where it is, at a speed of 0.
 5. With traffic off in the settings, SkyDemonConnect doesn't ask MSFS for
-   it. `-test-traffic`'s replaces MSFS's. NMEA on `-com` carries none.
+   it. `-test-traffic`'s replaces MSFS's.
 6. An address you give port 4000 gets no GDL90, as the ForeFlight
    messages go there.
 7. Altitudes are pressure altitudes, at 29.92 inHg (1013 hPa), so that an
@@ -1470,8 +1464,7 @@ Weather:
     loaded yet.
 11. SkyDemonConnect keeps each station's latest 2 hours, of that flight
     and SimConnect session, 30 at most, the oldest going first.
-12. Each goes as a FIS-B text report, upper case and without the closing
-    `=`.
+12. Each goes as a FIS-B text report.
 13. Each goes from a ground station at its airport, where the EFB app
     found it in MSFS, else from one station for the flight, where the
     aircraft was as the first such went; one whose METARs are dropped,
@@ -1486,30 +1479,28 @@ Weather:
 Guide: [Settings](reference.md#settings).
 
 1. `settings.txt` holds the options Start with MSFS saves, one a line
-   without the dash, in any case, e.g. `UDP=auto`: `-udp`, `-com`,
-   `-baud`, `-no-xatt`, `-no-traffic`, `-no-gdl90`, `-no-route`,
-   `-routes`, `-name` and `-updates`. Lines starting with `#` are
-   comments.
-2. A wrong line, e.g. `baud=9600` without `com`, is left out, and the log
-   says why (`settings:`). A file none of whose lines reads, e.g. in an
-   encoding the app doesn't read, isn't written over.
+   without the dash, in any case, e.g. `UDP=auto`: `-udp`, `-no-xatt`,
+   `-no-traffic`, `-no-gdl90`, `-no-route`, `-routes`, `-name` and
+   `-updates`. Lines starting with `#` are comments.
+2. A wrong line, e.g. an empty `udp=`, is left out, and the log says why
+   (`settings:`). A file none of whose lines reads isn't written over.
 3. A file that can't be read, e.g. while another program has it open, or
    is over 64 KB, isn't used, as the window says; until then, updates
-   aren't checked or installed, unless `-updates` was given. A change
-   that would put it over 64 KB is refused.
-4. The SimBrief user, the openAIP key and the EFB app's switch of the
-   cockpit set-up are in `simbrief-user.txt`, `openaip-key.txt` and
-   `cockpit-setup.txt` (`off` while it is off), in the same folder, each
-   on its first line that isn't blank, in any encoding Notepad saves.
-   One that can't be read, e.g. over 4 KB, leaves its field empty.
+   aren't checked or installed, unless `-updates` was given.
+4. The SimBrief user, the openAIP key and the EFB app's switches of the
+   cockpit set-up are in `simbrief-user.txt`, `openaip-key.txt`,
+   `cockpit-setup.txt` and `cockpit-loads.txt` (`off` while off), in the
+   same folder, each on its first line that isn't blank, in any encoding
+   Notepad saves. One that can't be read leaves its field empty, or its
+   switch off until it can be.
 5. A change by hand applies from the next start, but `updates=` at the
-   next check. In the window, the SimBrief user, the channel, traffic
-   and GDL90 apply at once, the openAIP key with the routes on, and
-   **Tablet address** while UDP is on; the rest from the next start.
+   next check. In the window, the SimBrief user, the channel, traffic,
+   GDL90 and **Tablet address** apply at once, the openAIP key with the
+   routes on; the rest from the next start, which the tray offers at
+   once, with the options of this one, but not for the openAIP key alone.
 6. A Routes folder that doesn't answer at once, e.g. on a server
    switched off, is taken unchecked, as the balloon says.
-7. Greyed out also: **Send traffic** with `-test-traffic`, and **Send
-   traffic** and **Send GDL90** while UDP is off.
+7. Greyed out also: **Send traffic** with `-test-traffic`.
 8. `auto` covers every network adapter with IPv4 and broadcast, also
    e.g. Hyper-V's or WSL's, public Wi-Fi, and VPNs whose adapter looks
    like Ethernet to Windows; not dial-up or tunnel adapters.
@@ -1551,7 +1542,7 @@ checked, kept and swapped in is in
 
 <!-- routeserver efb.go, server.go, setup.go, names.go; openaip/fis.go;
 openaip, simfixes, userwaypoints namer.go; efb/tracker.js;
-efb/weather.js; simbriefimport/watch.go -->
+efb/weather.js -->
 
 Guide: [Log](reference.md#log); the lines a pilot looks at are in
 [the message list](troubleshooting.md#in-the-log).
@@ -1574,7 +1565,7 @@ The cockpit set-up:
    COM1 and COM2 are picked from them, see [COM radios](#com-radios).
 5. Read again, a line says what changed, e.g.
    `COM1 went back to 124.850 after it was set, not set again: taxiing`
-   or `(set again after the aircraft put back 124.850)`.
+   or `(set again after it changed to 124.850)`.
 6. How a value was set, and what the aircraft holds of one not taken,
    goes on a line of its own, once, e.g.
    `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, …`.
@@ -1591,7 +1582,8 @@ The EFB app's requests:
    counts SkyDemonConnect as down.
 9. `route: "EDSB-EDDS", 12 points, for the EFB`, new to it,
    `route: "EDSB-EDDS" for the EFB again`, or
-   `route: no route for the EFB: …` and why; so for a route plugin.
+   `route: no route for the EFB: …` and why; so for a route plugin,
+   whose `route: the G1000 on "EDSB-EDDS": …` says what it did with it.
 
 The pilot log:
 
@@ -1618,8 +1610,7 @@ The METARs near the aircraft:
 SimBrief:
 
 13. What the import did with a plan, and why, e.g.
-    `simbrief: plan … waits for the end of the flight`,
-    `simbrief: plan … not imported: made from the route sent to SimBrief's page at 10:05Z, …`,
+    `simbrief: plan … not replaced, as the pilot answered: …`,
     `simbrief: plan … replaced SimBrief.flightplan, as the pilot answered`.
 
 <a id="names-in-the-log"></a>The names of the route's points:

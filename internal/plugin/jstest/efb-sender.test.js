@@ -901,6 +901,138 @@ test("Sender: a tap for another form, or another route, asks while one asks; the
   await Promise.all([planning, filing, second]);
 });
 
+test("Sender: Use this route has SkyDemonConnect hand out the route picked, asked for at once, or says why not", async () => {
+  const net = {};
+  const { s } = talking(net);
+  const asked = [];
+  let polled = 0;
+  s.pollNow = () => polled++;
+  let answer = () => Promise.resolve({ ...response(200, ""), status: 204 });
+  net.fetch = (url, init) => {
+    asked.push([
+      init.method,
+      init.headers["Skydemonconnect-File"],
+      url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N"),
+    ]);
+    return answer();
+  };
+  const of = (number, more) =>
+    Object.assign(
+      {},
+      ROUTE,
+      {
+        id: "r" + number,
+        routeNumber: number,
+        routeCount: 3,
+        formRoutes: [1, 2, 3].map((n) => ({ number: n, name: "" })),
+        formRevision: "rev",
+      },
+      more,
+    );
+  s.files.takeIn(of(1));
+
+  // The one handed out picked: nothing to ask.
+  assert.equal(s.canUse.get(), false);
+  await s.useFileRoute();
+  assert.deepEqual(asked, []);
+
+  // Another: a POST, once for two taps. Once the next answer has it, it
+  // is picked no longer, so that the forms follow the one handed out.
+  s.pickFileRoute(3);
+  assert.equal(s.canUse.get(), true);
+  const using = s.useFileRoute();
+  assert.equal(s.useFileRoute(), using);
+  await using;
+  assert.deepEqual(asked, [
+    [
+      "POST",
+      "1",
+      "http://127.0.0.1:49080/pick-route?route=3&revision=rev&nonce=N",
+    ],
+  ]);
+  assert.equal(s.fileStatus.get(), "");
+  assert.equal(polled, 1);
+  s.files.takeIn(of(3, { picked: true }));
+  assert.equal(s.filePicked.get(), 3);
+  assert.equal(s.canUse.get(), false);
+  s.files.takeIn(of(1));
+  assert.equal(s.filePicked.get(), 1);
+
+  // Refused, or without an answer: why, the route still to be had.
+  for (const [say, why] of [
+    [
+      () =>
+        Promise.resolve(
+          response(409, "the route file changed, pick the route again"),
+        ),
+      "the route file changed, pick the route again",
+    ],
+    [
+      () => Promise.resolve(response(404, "route 2 of 3: can't be read")),
+      "can't be read",
+    ],
+    [
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      "SkyDemonConnect didn't answer",
+    ],
+  ]) {
+    answer = say;
+    s.pickFileRoute(2);
+    await s.useFileRoute();
+    assert.equal(s.fileStatus.get(), "Route 2: not handed out (" + why + ")");
+    assert.equal(s.canUse.get(), true);
+    assert.equal(s.filePicked.get(), 2);
+  }
+  assert.equal(polled, 4);
+
+  // The answer with it before the POST's, or that one lost: handed out,
+  // nothing to say, and picked no longer either.
+  for (const say of [
+    () => Promise.resolve({ ...response(200, ""), status: 204 }),
+    () => Promise.reject(new TypeError("Failed to fetch")),
+  ]) {
+    s.files.takeIn(of(1));
+    s.pickFileRoute(2);
+    answer = () => {
+      s.files.takeIn(of(2, { picked: true }));
+      return say();
+    };
+    await s.useFileRoute();
+    assert.equal(s.fileStatus.get(), "");
+    s.files.takeIn(of(3));
+    assert.equal(s.filePicked.get(), 3);
+    assert.equal(s.canUse.get(), false);
+  }
+
+  // The file saved again: why, also once the next answer has the new
+  // save, before the POST's or after it, until the one after.
+  const why =
+    "Route 2: not handed out (the route file changed, pick the route again)";
+  const refused = () =>
+    Promise.resolve(
+      response(409, "the route file changed, pick the route again"),
+    );
+  s.files.takeIn(of(1));
+  s.pickFileRoute(2);
+  answer = refused;
+  await s.useFileRoute();
+  s.files.takeIn(of(1, { formRevision: "new" }));
+  assert.equal(s.fileStatus.get(), why);
+  assert.equal(s.filePicked.get(), 1);
+  s.files.takeIn(of(1, { formRevision: "newer" }));
+  assert.equal(s.fileStatus.get(), "");
+
+  s.pickFileRoute(2);
+  answer = () => {
+    s.files.takeIn(of(1, { formRevision: "newest" }));
+    return refused();
+  };
+  await s.useFileRoute();
+  assert.equal(s.fileStatus.get(), why);
+  s.files.takeIn(of(1));
+  assert.equal(s.fileStatus.get(), "");
+});
+
 test("Sender: what sending says, by the route's name and in plain words", async () => {
   const net = {};
   const { s, notes } = talking(net);
@@ -1235,9 +1367,10 @@ test("Sender: in an aircraft whose G1000 loads the routes, nothing is sent", asy
     s.status.get(),
     "The G1000 loads SkyDemon's routes in this aircraft",
   );
-  assert.equal(s.canSend.get(), false);
-  // Send does nothing either.
-  s.sendNewest();
+  // Its button loads it in the G1000, see "Load with a tap", and sends
+  // nothing.
+  assert.equal(s.sendText(), "Load in the G1000");
+  await s.sendNewest();
   await settle();
   assert.deepEqual(box.sent, []);
   // The page shows the route all the same.
@@ -1286,7 +1419,7 @@ test("Sender: a route the G1000 failed to load for good is the app's to send, wi
   const box = { route: ROUTE, g1000: true };
   const { s, notes, logged, clock } = routeSender(box);
   await poll(s);
-  assert.equal(s.canSend.get(), false);
+  assert.equal(s.sendText(), "Load in the G1000");
   // SkyDemonConnect no longer says that the G1000 loads it: still the
   // G1000's while the app holds it, as SkyDemonConnect may have just
   // started again, then the app's, said once.
@@ -1321,7 +1454,7 @@ test("Sender: a route the G1000 failed to load for good is the app's to send, wi
   // Saved again, the G1000 loads it again.
   box.g1000 = true;
   await poll(s);
-  assert.equal(s.canSend.get(), false);
+  assert.equal(s.sendText(), "Load in the G1000");
   assert.equal(box.sent.length, 1);
 });
 
@@ -1695,7 +1828,8 @@ test("Sender: a route saved before the flight says how far away it starts as the
   ]);
 });
 
-const FLOWN = "Not sent: you have flown since";
+const FLOWN =
+  "Not sent: you have already flown. Tap Send to avionics to load it";
 
 test("Sender: a route waiting for its start isn't sent by itself once the aircraft has flown", async () => {
   // Started elsewhere, flown to its start, landed there.
@@ -2014,7 +2148,7 @@ test("Sender: the flight's first request failed, a route plugin may ask less oft
   assert.deepEqual(box.sent, []);
   assert.equal(
     s.status.get(),
-    "Waiting to see whether the avionics' route plugin loads the route",
+    "Not sent yet: waiting to see whether the avionics load it by themselves",
   );
   clock.now += 43000;
   await poll(s);
@@ -2064,7 +2198,7 @@ test("Sender: an answer that no longer says the G1000 loads the routes, as of Sk
       }
       await poll(s);
       assert.deepEqual(box.sent, []);
-      assert.equal(s.canSend.get(), false);
+      assert.equal(s.canSend.get(), i === 3 && back);
       assert.equal(
         s.status.get(),
         "The G1000 loads SkyDemon's routes in this aircraft",
@@ -2283,7 +2417,10 @@ test("Sender: a send by itself whose lookup took long goes only into its flight,
   taxied.held = null;
   await settle();
   assert.deepEqual(taxied.sent, []);
-  assert.equal(t.s.status.get(), "Not sent: you left its start");
+  assert.equal(
+    t.s.status.get(),
+    "Not sent: the aircraft moved off first. Tap Send to avionics to load it",
+  );
 });
 
 test("Sender: a send the avionics don't take fails after 60 s, the next one goes", async () => {
@@ -2746,7 +2883,8 @@ test("Sender: a route shown is shown again only as it changes, not as the answer
     { cockpitSetupState: "Waiting for the avionics' power: 12 V" },
     { cockpitSetupState: "Waiting for the avionics' power: 24 V" },
     { cockpitSetupDone: "Cockpit set: ALT 4500", cockpitSetup: false },
-    { simbriefImported: { id: "1" }, notices: [{ id: 1, text: "x" }] },
+    { routeState: "loaded", routeText: "EDAA-EDBB loaded" },
+    { notices: [{ id: 1, text: "x" }] },
   ]) {
     s.show(Object.assign({}, NAV_ROUTE, own));
   }

@@ -9,9 +9,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
-	"github.com/saschagrunert/skydemon-connect/internal/nmea"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
-	"github.com/saschagrunert/skydemon-connect/internal/serial"
 )
 
 // errNoTargets is logged while no UDP target resolves.
@@ -22,12 +20,6 @@ var errNoTargets = errors.New("no target resolves")
 func (f *Feed) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
-
-	if f.out.Serial != nil {
-		// A slow or unread COM port must not delay UDP, so NMEA is
-		// written apart from the ticker.
-		wg.Go(func() { f.runSerial(ctx) })
-	}
 
 	if f.out.UDP != nil {
 		// Hundreds of datagrams a second, should writes block, must not
@@ -46,11 +38,10 @@ func (f *Feed) Run(ctx context.Context) {
 		case now := <-tick.C:
 			f.mu.Lock()
 			s, send := f.toSendLocked(now)
-			gen := f.gen
 			f.mu.Unlock()
 
-			if send {
-				f.send(fix{sample: s, at: now, gen: gen})
+			if send && f.out.UDP != nil {
+				f.sendUDP(s)
 			}
 		}
 	}
@@ -78,13 +69,13 @@ func (f *Feed) forget(keys []string) {
 // networks: only sendUDP reports them, one call at a time, so that once
 // it begins again, no outcome of a send before is still to come.
 func (f *Feed) pruneLocked() {
-	// Besides the targets', keyUDP and keySerial.
-	if len(f.forgotten) <= len(f.keys)+2 {
+	// Besides the targets', keyUDP.
+	if len(f.forgotten) <= len(f.keys)+1 {
 		return
 	}
 
 	for k := range f.forgotten {
-		if k != keyUDP && k != keySerial && !slices.Contains(f.keys, k) {
+		if k != keyUDP && !slices.Contains(f.keys, k) {
 			delete(f.forgotten, k)
 		}
 	}
@@ -102,19 +93,6 @@ func (f *Feed) report(key string, gen uint64, err error) {
 
 	if late {
 		f.errs.Forget(key)
-	}
-}
-
-// send sends x to every output. NMEA goes out at the full rate too, not
-// the 1-10 Hz of GPS receivers: a smooth map is the point, and a slow port
-// limits itself, since only the newest fix waits for it.
-func (f *Feed) send(x fix) {
-	if f.out.UDP != nil {
-		f.sendUDP(x.sample)
-	}
-
-	if f.out.Serial != nil {
-		f.queueNMEA(x)
 	}
 }
 
@@ -148,57 +126,10 @@ func (f *Feed) sendUDP(s position.Sample) {
 		f.report(keys[i], gen, err)
 	}
 
-	// Having no target is a failure only without serial output.
 	var none error
-	if len(dests) == 0 && f.out.Serial == nil {
+	if len(dests) == 0 {
 		none = errNoTargets
 	}
 
 	f.report(keyUDP, gen, none)
-}
-
-// queueNMEA hands x to the serial writer. While the writer is still busy,
-// x replaces the fix waiting for it, so that the next write is the newest
-// position rather than one that was queued a write earlier.
-func (f *Feed) queueNMEA(x fix) {
-	select {
-	case <-f.nmea:
-	default:
-	}
-
-	// send is the only sender, so there is room now.
-	f.nmea <- x
-}
-
-// runSerial writes the fixes queueNMEA hands it until ctx is done.
-func (f *Feed) runSerial(ctx context.Context) {
-	// buf holds the sentences, reused for every fix: a writer doesn't keep
-	// what it is given.
-	var buf []byte
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case x := <-f.nmea:
-			// A blocked port can leave a fix queued past the end of
-			// its flight. A change to UDP targets alone keeps it valid.
-			f.mu.Lock()
-			stale := f.forgotten[keySerial] > x.gen
-			f.mu.Unlock()
-
-			if stale {
-				continue
-			}
-
-			buf = nmea.AppendSentences(buf[:0], x.sample, x.at)
-
-			_, err := f.out.Serial.Write(buf)
-			if serial.Working(err) {
-				err = nil
-			}
-
-			f.report(keySerial, x.gen, err)
-		}
-	}
 }

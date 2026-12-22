@@ -92,20 +92,15 @@ func TestRealExe(t *testing.T) {
 func runRealExe(t *testing.T, exe string, args ...string) {
 	t.Helper()
 
-	conn, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = conn.Close() }()
+	addr, xgps := listenXGPS(t)
 
 	ctx, cancel := context.WithTimeout(t.Context(), realExeWait)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, exe, //nolint:gosec // the exe under test
-		append(args, "-udp", conn.LocalAddr().String())...)
+		append(args, "-udp", addr)...)
 
-	err = cmd.Start()
+	err := cmd.Start()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +121,33 @@ func runRealExe(t *testing.T, exe string, args ...string) {
 		<-exited
 	}()
 
+	select {
+	case s := <-xgps:
+		t.Logf("%s %v sent %q", exe, args, s)
+	case <-exited:
+		// The context kills the exe as it ends, which may be seen first.
+		if ctx.Err() != nil {
+			t.Fatalf("%s %v sent no XGPS within %v", exe, args, realExeWait)
+		}
+
+		t.Fatalf("%s %v ended before it sent XGPS: %v", exe, args, waitErr)
+	case <-ctx.Done():
+		t.Fatalf("%s %v sent no XGPS within %v", exe, args, realExeWait)
+	}
+}
+
+// listenXGPS listens on a UDP port of its own until the test ends, and
+// returns its address and the first XGPS sent there.
+func listenXGPS(t *testing.T) (string, <-chan string) {
+	t.Helper()
+
+	conn, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = conn.Close() })
+
 	xgps := make(chan string, 1)
 
 	go func() {
@@ -145,17 +167,5 @@ func runRealExe(t *testing.T, exe string, args ...string) {
 		}
 	}()
 
-	select {
-	case s := <-xgps:
-		t.Logf("%s %v sent %q", exe, args, s)
-	case <-exited:
-		// The context kills the exe as it ends, which may be seen first.
-		if ctx.Err() != nil {
-			t.Fatalf("%s %v sent no XGPS within %v", exe, args, realExeWait)
-		}
-
-		t.Fatalf("%s %v ended before it sent XGPS: %v", exe, args, waitErr)
-	case <-ctx.Done():
-		t.Fatalf("%s %v sent no XGPS within %v", exe, args, realExeWait)
-	}
+	return conn.LocalAddr().String(), xgps
 }

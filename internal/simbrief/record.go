@@ -47,7 +47,7 @@ var (
 
 // record is SkyDemonConnect's own record of the routes it wrote, kept
 // beside its log, not in the routes: a route as written, by its SHA-256,
-// is the import's, not the pilot's, see NewestRoute, until saved in
+// is the import's, not the pilot's, see NewestCruise, until saved in
 // SkyDemon or changed otherwise; and its alternate's route is withheld,
 // see RouteInfo. Oldest first.
 type record struct {
@@ -295,7 +295,7 @@ func isKept(path string) bool {
 // the route server hands out; and it goes into the record as written
 // here, its alternate withheld as FileName's was, and named after its
 // routes, e.g. "SimBrief EDDK-EDLN (your changes)", see RouteInfo, so
-// that it isn't the pilot's newest route either, see NewestRoute, until
+// that it isn't the pilot's newest route either, see NewestCruise, until
 // saved in SkyDemon. A record that can't be written then is
 // ErrNotRecorded: the copy is there. FileName of the record that
 // can't be read, e.g. held by another program for more than a moment, is
@@ -308,7 +308,7 @@ func (w *Writer) KeepChanges(dir, recordPath string) (string, error) {
 }
 
 // keepChanges is KeepChanges, with inCloud telling a file in the cloud,
-// see record.own, and write writing the record: a test's, to fail it.
+// fileio.InCloud, and write writing the record: a test's, to fail it.
 func (w *Writer) keepChanges(
 	dir, recordPath string,
 	inCloud func(fs.FileInfo) bool,
@@ -421,14 +421,13 @@ var errNoKeptName = fmt.Errorf("%s to %d of its numbers unavailable", KeptName,
 	maxKept)
 
 // keptPath is where KeepChanges keeps its copy in dir: the first of
-// keptName's names that is free, or r's copy as written here, see own.
+// keptName's names that is free, or r's copy as written here, see matches.
 // With none of those, the oldest copy, by its modification time, as the
 // pilot saved it, the first by its number of those as old: copies drop
 // out of r, e.g. as r begins anew or keeps its newest files only, see
 // fitted, and the pilot's own copies stay, so that the names would run
 // out, and each import then fail. Never a folder, link or cloud-only
-// file: own skips downloading those while looking for routes, which
-// cannot establish whether the pilot changed a copy.
+// file, which only a download could tell from the pilot's.
 func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, error) {
 	var (
 		oldest   string
@@ -544,67 +543,6 @@ func near(pt flightplan.Point, recorded string) bool {
 	return err == nil && position.DistanceM(pt.Lat, pt.Lon, lat, lon) <= alternateEndsM
 }
 
-// NewestRoute is when the route the pilot saved last in SkyDemon's routes
-// folder dir, or the folders below it, was saved, by its file's
-// modification time, see pilotsRoutes: so that FileName as the import
-// wrote it doesn't count, but as saved over since, e.g. in SkyDemon, does.
-// The zero time without one; dir that can't be listed is an error, as is
-// a record that can't be read now, ErrRecord, without which the import's
-// files would count.
-func NewestRoute(dir, recordPath string, until time.Time) (time.Time, error) {
-	return newestRoute(dir, recordPath, until, fileio.InCloud)
-}
-
-// newestRoute is NewestRoute, with inCloud telling a file in the cloud:
-// fileio.InCloud, or a test's.
-func newestRoute(
-	dir, recordPath string,
-	until time.Time,
-	inCloud func(fs.FileInfo) bool,
-) (time.Time, error) {
-	var newest time.Time
-
-	rec, err := loadRecord(recordPath)
-	if errors.Is(err, ErrRecord) {
-		return time.Time{}, err
-	}
-
-	err = rec.pilotsRoutes(dir, until, inCloud, func(_ string, info fs.FileInfo) {
-		if saved := info.ModTime(); saved.After(newest) {
-			newest = saved
-		}
-	})
-	if err != nil {
-		return time.Time{}, err
-	}
-
-	return newest, nil
-}
-
-// pilotsRoutes calls route with the path and the info of each route the
-// pilot saved in SkyDemon's routes folder dir, or the folders below it,
-// see flightplan.WalkRoutes: each but those r has as written here, as
-// they are now, which only reads the files r names. One dated after
-// until, e.g. synced from a PC whose clock is ahead, doesn't count
-// either: else no plan would be newer until then. A file r names whose
-// data is in the cloud, as inCloud tells, e.g. OneDrive's, counts as
-// written here unread, see own. dir that can't be listed is the error.
-func (r record) pilotsRoutes(
-	dir string,
-	until time.Time,
-	inCloud func(fs.FileInfo) bool,
-	route func(string, fs.FileInfo),
-) error {
-	_, err := flightplan.WalkRoutes(dir, func(path string, info fs.FileInfo) {
-		if !info.ModTime().After(until) && !r.own(path, info, inCloud) {
-			route(path, info)
-		}
-	})
-
-	// The callers say it is SkyDemon's Routes folder.
-	return err
-}
-
 // has reports whether r has a file at path, as written or not.
 func (r record) has(path string) bool {
 	return slices.ContainsFunc(
@@ -613,21 +551,9 @@ func (r record) has(path string) bool {
 	)
 }
 
-// own reports whether the file at path is one r has as written here, as
-// it is now: only a file r names is read. One that can't be read, e.g.
-// one another program holds, isn't. One r names whose data is in the
-// cloud, as inCloud tells of info, is, unread: a read would download it
-// first, or fail offline, and the file r names was written here.
-func (r record) own(path string, info fs.FileInfo, inCloud func(fs.FileInfo) bool) bool {
-	if inCloud(info) {
-		return r.has(path)
-	}
-
-	return r.matches(path)
-}
-
-// matches verifies a file against its checksum before replacing a copy.
-// A name in the record alone only suffices for discovery, see own.
+// matches reports whether the file at path is one r has as written here,
+// as it is now, by its checksum: only a file r names is read. One that
+// can't be read, e.g. one another program holds, isn't.
 func (r record) matches(path string) bool {
 	if !r.has(path) {
 		return false

@@ -440,7 +440,7 @@ func TestSystemDLL(t *testing.T) {
 		t.Errorf("user32.dll at %q", dll.Name)
 	}
 
-	for _, d := range []*syscall.LazyDLL{dll, SystemDLL("gdi32.dll"), ole32, Kernel32()} {
+	for _, d := range []*syscall.LazyDLL{dll, SystemDLL("gdi32.dll"), ole32, kernel32} {
 		err := d.Load()
 		if err != nil {
 			t.Errorf("%s: %v", d.Name, err)

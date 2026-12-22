@@ -1,6 +1,6 @@
-// What the unit tests of the EFB app, efb-*.test.js, share: its scope
-// with stand-ins for the sim's globals, aircraft and routes, and Senders
-// in them: see load.js.
+// What the unit tests of the EFB app, efb-*.test.js and a few others,
+// share: its scope with stand-ins for the sim's globals, aircraft and
+// routes, and Senders in them: see load.js.
 "use strict";
 
 const { load, simVar, quietConsole, settle } = require("./load.js");
@@ -66,7 +66,7 @@ function app(values, globals, token) {
       "shownUnit",
       "legsOf",
       "levelText",
-      "savedAgain",
+      "sameStart",
       "savedBefore",
       "startsElsewhere",
       "positionKnown",
@@ -81,6 +81,7 @@ function app(values, globals, token) {
       "setupText",
       "pluginSetupText",
       "pluginSetupWarn",
+      "READ_BACK_OFF",
       "keepTogether",
       "listHtml",
       "liveParts",

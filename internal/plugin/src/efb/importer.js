@@ -22,9 +22,7 @@
    * is called then, to ask for it at once. Where the pilot changed the
    * plan SimBrief.flightplan holds already, SkyDemonConnect asks whether
    * to replace it instead: question holds its ID while the card asks, for
-   * ANSWER_MS, see answer. A plan the tray's Check SimBrief now imported,
-   * or left in SimBrief as made from the route, as SkyDemonConnect's
-   * answers for the route tell, is said alike, once, see takeIn.
+   * ANSWER_MS, see answer.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */
@@ -33,42 +31,14 @@
       /** @type {Subject<string>} */
       this.question = sdk.Subject.create("");
       this.imported = imported;
-      // running is the request running, null without, shownId the ID of
-      // the plan Check SimBrief now imported last taken in, null for
-      // none, and meanwhile the text of one taken in while a request ran,
-      // null for none, see alone; askTimer ends the question after
-      // ANSWER_MS, null without, also once it ran out while an answer
-      // asked, see send; and busy is whether the last answer was refused
-      // as too soon or while another import runs, see send.
+      // running is the request running, null without; askTimer ends the
+      // question after ANSWER_MS, null without, also once it ran out while
+      // an answer asked, see send; and busy is whether the last answer was
+      // refused as too soon or while another import runs, see send.
       this.running = null;
-      /** @type {number | null} */
-      this.shownId = null;
-      /** @type {string | null} */
-      this.meanwhile = null;
       /** @type {any} */
       this.askTimer = null;
       this.busy = false;
-    }
-
-    /**
-     * Says what the tray's Check SimBrief now imported, imported, of an
-     * answer for the route, see routeOf, as status, once for each, unless
-     * a tap's request is asking: it then says its own, but a question it
-     * asks goes, as one asked before does, see alone: the plan it asks of
-     * is no longer the latest.
-     * @param {ServerImported | null} imported
-     */
-    takeIn(imported) {
-      if (!imported || imported.id === this.shownId) {
-        return;
-      }
-      this.shownId = imported.id;
-      if (this.running) {
-        this.meanwhile = imported.text;
-        return;
-      }
-      this.endQuestion();
-      this.status.set(imported.text);
     }
 
     /** Asks SkyDemonConnect to import, unless a tap before is asking. */
@@ -89,23 +59,13 @@
       return this.alone(() => this.send(ask, replace));
     }
 
-    /**
-     * Runs request, unless one runs: that one's then. A plan imported by
-     * itself meanwhile ends the question it leaves, and is said instead.
-     */
+    /** Runs request, unless one runs: that one's then. */
     alone(request) {
       if (this.running) {
         return this.running;
       }
-      this.meanwhile = null;
       const done = () => {
         this.running = null;
-        const meanwhile = this.meanwhile;
-        this.meanwhile = null;
-        if (meanwhile !== null && this.question.get()) {
-          this.endQuestion();
-          this.status.set(meanwhile);
-        }
       };
       this.running = request().then(done, done);
       return this.running;

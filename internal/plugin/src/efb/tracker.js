@@ -166,6 +166,12 @@
       if (this.blocks.look(zulu, gs, agl, onGround, running)) {
         this.landedOn = this.routeId;
       }
+      // The points' times move with the block times.
+      const set = this.blocks.clockSet;
+      if (set) {
+        this.passed = this.passed.map((at) => withClock(at, set));
+        this.closest.forEach((c) => (c.zulu = timeOfDay(c.zulu + set)));
+      }
 
       const t = this.times;
       this.gps = {

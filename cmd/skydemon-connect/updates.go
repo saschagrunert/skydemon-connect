@@ -47,6 +47,7 @@ func updateConfig(
 		Owner:      selfOwner,
 		Swap:       update.SwapStaged,
 		Open:       openBrowser,
+		ShowError:  func(text string) { showUnlessLogged(text, false) },
 		Waits: appupdate.Waits{
 			Checks: checksWait, SessionEnd: sessionEndWait, MSFSExit: msfsExitWait,
 			MSFSPoll: msfsExitPoll,

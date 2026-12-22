@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -69,44 +68,17 @@ func parseSettings(text string) (map[string]string, []string) {
 	return settingsfile.Parse(text, settable())
 }
 
-// settingOrder are the names of values in the order withSettings tries
-// them: -com and -baud first, as -baud and an empty -udp need -com, then
-// by name.
-func settingOrder(values map[string]string) []string {
-	first := []string{optCom, optBaud}
-	rank := func(name string) int {
-		i := slices.Index(first, name)
-		if i < 0 {
-			return len(first)
-		}
-
-		return i
-	}
-
-	names := slices.Sorted(maps.Keys(values))
-	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
-
-	return names
-}
-
 // withSettings is c, as the command line gave it, with values, the
 // settings, for the options not given: each is taken unless it is wrong,
-// alone or with those before, e.g. -baud without -com. c.notes says which
-// it took and why it left any out, for the log. The command line may need
-// a setting, e.g. -baud the settings' -com, which checkCombined checks
-// once merged: while it fails so, a setting is taken where it makes the
-// check pass, or leaves its error as it is, as an unrelated one does, but
-// not where it fails another way, so that the error the start then
-// reports is the command line's alone.
+// alone or with those given, e.g. -no-traffic with -test-traffic. c.notes
+// says which it took and why it left any out, for the log.
 func withSettings(c *config, values map[string]string) config {
 	var (
 		taken []string
 		notes []string
 	)
 
-	failing := checkCombined(c)
-
-	for _, name := range settingOrder(values) {
+	for _, name := range slices.Sorted(maps.Keys(values)) {
 		s := settingsfile.Setting{Name: name, Value: values[name]}
 
 		if c.given[name] {
@@ -117,21 +89,12 @@ func withSettings(c *config, values map[string]string) config {
 
 		try := append(append(slices.Clone(taken), "-"+s.String()), c.args...)
 
-		tried, _, err := parseFlags(try)
+		_, _, err := parseFlags(try)
 		if err != nil {
 			notes = append(notes, fmt.Sprintf("%s left out: %v", s, errors.Unwrap(err)))
 
 			continue
 		}
-
-		combined := checkCombined(&tried)
-		if combined != nil && !errors.Is(combined, failing) {
-			notes = append(notes, fmt.Sprintf("%s left out: %v", s, combined))
-
-			continue
-		}
-
-		failing = combined
 
 		taken = append(taken, "-"+s.String())
 	}
@@ -236,18 +199,14 @@ type liveSettings struct {
 	l *log.Logger
 	// started is the config the app started with.
 	started *config
-	// useUDP sends to spec from now on, nil when UDP is off. useTraffic
-	// turns the traffic on or off, nil when it can't, and useGDL90 GDL90,
-	// nil when UDP is off.
+	// useUDP sends to spec from now on. useTraffic turns the traffic on or
+	// off, nil when it can't, and useGDL90 GDL90.
 	useUDP     func(spec *targets.Spec)
 	useTraffic func(on bool)
 	useGDL90   func(on bool)
 	// keyChanged has the routes read the openAIP key anew, and reports
 	// whether a namer does so now, nil without routes, see liveOpenAIP.
 	keyChanged func() bool
-	// simbriefChanged tells the SimBrief import that the SimBrief user
-	// changed, nil for none.
-	simbriefChanged func()
 	// open opens a file, e.g. the settings file in Notepad.
 	open   func(string) error
 	getenv func(string) string

@@ -64,14 +64,9 @@ func sessionEnding(ctx context.Context) bool {
 	}
 }
 
-// shutdown closes the outputs once the background work, already
-// told to stop, ended or shutdownWait passed.
+// shutdown closes the UDP socket once the background work, already told
+// to stop, ended or shutdownWait passed.
 func (o *outputs) shutdown(work *sync.WaitGroup, ending <-chan struct{}, l *log.Logger) {
-	// Closing the COM port first ends a write blocked in the driver,
-	// which the wait below would otherwise sit out. An open that blocks
-	// in the driver, e.g. of a Bluetooth port whose device is off, is
-	// still waited out.
-	closeQuietly(o.Serial)
 	background.WaitFor(work, shutdownWait, sessionEndWait, ending, "background work", l)
 	closeQuietly(o.UDP)
 }

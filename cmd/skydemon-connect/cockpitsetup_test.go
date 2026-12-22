@@ -12,8 +12,8 @@ import (
 )
 
 // The cockpit set-up is on by default, without the file or a folder, and
-// off only by the file's first line; a file that can't be read leaves it
-// on, logged.
+// off only by the file's first line, or while the file can't be read,
+// logged.
 func TestCockpitSetupOn(t *testing.T) {
 	t.Parallel()
 
@@ -45,7 +45,7 @@ func TestCockpitSetupOn(t *testing.T) {
 		t.Error("not on without the file or a folder")
 	}
 
-	// A folder in the file's place can't be read: on meanwhile, logged
+	// A folder in the file's place can't be read: off meanwhile, logged
 	// once, and read again until it can be.
 	dir := t.TempDir()
 	path := filepath.Join(dir, cockpitSetupFile)
@@ -59,27 +59,28 @@ func TestCockpitSetupOn(t *testing.T) {
 	c := newCockpitSetup(dir, l)
 
 	first := c.On()
-	if !first || !c.On() ||
-		strings.Count(out.String(), "until it can be read") != 1 {
+	if first || c.On() ||
+		strings.Count(out.String(), "the cockpit set-up off until it can be read") != 1 {
 		t.Errorf("unreadable: logged %q", out.String())
 	}
 
 	err = os.Remove(path)
 	if err == nil {
-		err = os.WriteFile(path, []byte("off\n"), 0o600)
+		err = os.WriteFile(path, []byte("on\n"), 0o600)
 	}
 
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if c.On() {
+	if !c.On() {
 		t.Error("not read again once it could be")
 	}
 }
 
-// What the file says, or that it is missing, is read once: a change by
-// hand meanwhile applies from the next start.
+// What the file says, or that it is missing, is read once, before the
+// first answer to the plugins: a change by hand meanwhile applies from
+// the next start.
 func TestCockpitSetupReadOnce(t *testing.T) {
 	t.Parallel()
 
@@ -102,15 +103,14 @@ func TestCockpitSetupReadOnce(t *testing.T) {
 
 		l, _ := testutil.Logger()
 		c := newCockpitSetup(dir, l)
-		first := c.On()
 
 		err := os.WriteFile(path, []byte(tc.later), 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if first != tc.want || c.On() != tc.want {
-			t.Errorf("%s: %v, then %v", tc.name, first, c.On())
+		if c.On() != tc.want {
+			t.Errorf("%s: %v", tc.name, c.On())
 		}
 	}
 }
@@ -208,6 +208,45 @@ func TestCockpitSetupSaved(t *testing.T) {
 	}
 }
 
+// The fuel and payload in the set-up are kept alike, in a file of their
+// own: turning them off leaves the set-up on, and while the file can't be
+// read they are off, as the set-up is.
+func TestCockpitLoadsKeptApart(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	l, out := testutil.Logger()
+
+	loads := newCockpitLoads(dir, l)
+	if !loads.On() {
+		t.Error("not on by default")
+	}
+
+	changed, err := loads.SetOn(false)
+	if err != nil || !changed || loads.On() || newCockpitLoads(dir, l).On() ||
+		!newCockpitSetup(dir, l).On() {
+		t.Errorf("turned off: changed %v, %v", changed, err)
+	}
+
+	b, err := os.ReadFile(filepath.Join(dir, cockpitLoadsFile))
+	if err != nil || string(b) != "off\n" ||
+		!strings.Contains(out.String(), "saved the set-up's fuel and payload off") {
+		t.Errorf("file %q, %v, logged %q", b, err, out.String())
+	}
+
+	held := t.TempDir()
+
+	err = os.Mkdir(filepath.Join(held, cockpitLoadsFile), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if newCockpitLoads(held, l).On() || !newCockpitSetup(held, l).On() ||
+		!strings.Contains(out.String(), "the set-up's fuel and payload off until it can be read") {
+		t.Errorf("unreadable: logged %q", out.String())
+	}
+}
+
 // Without a folder, or where the file can't be written, it isn't saved,
 // and stays as it was; the error names no full path, and the log says
 // why.
@@ -221,15 +260,14 @@ func TestCockpitSetupNotSaved(t *testing.T) {
 		t.Errorf("without a folder: %v", err)
 	}
 
-	// A file in the folder's place.
+	// A file in the folder's place, once the switch was read as on.
 	file := filepath.Join(t.TempDir(), "file")
+	c := newCockpitSetup(file, l)
 
 	err = os.WriteFile(file, nil, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	c := newCockpitSetup(file, l)
 
 	_, err = c.SetOn(false)
 	if !errors.Is(err, errSetupNotSaved) || strings.Contains(err.Error(), file) || !c.On() {
@@ -241,68 +279,92 @@ func TestCockpitSetupNotSaved(t *testing.T) {
 	}
 }
 
+// Made while another program has the file open for a moment, it is read
+// once that lets go, so that the first answer to the plugins has it.
+func TestCockpitSetupFirstReadWaits(t *testing.T) {
+	t.Parallel()
+
+	l, out := testutil.Logger()
+	c := keptIn(t.TempDir(), cockpitSetupFile, "the cockpit set-up", l, readHeld,
+		func(string) (string, error) { return "on\n", nil })
+
+	if !c.On() || out.String() != "" {
+		t.Errorf("on %v, logged %q", c.On(), out.String())
+	}
+}
+
 // errHeld is a read of a file another program has open.
 var errHeld = errors.New("held by another program")
 
-// Turned on while the file, which says off, couldn't be read yet, as
+// readHeld is a read that finds the file held.
+func readHeld(string) (string, error) { return "", errHeld }
+
+// heldSetup is a cockpit set-up of dir whose file couldn't be read yet:
+// On's read finds it held, a turn's reads it with waiting.
+func heldSetup(
+	t *testing.T, dir string, waiting func(string) (string, error),
+) *cockpitSetup {
+	t.Helper()
+
+	c := keptIn(dir, cockpitSetupFile, "the cockpit set-up", testutil.Log(t), readHeld, readHeld)
+	c.readWaiting = waiting
+
+	return c
+}
+
+// Turned off while the file, which says on, couldn't be read yet, as
 // another program had it open as On asked, it is read again, waiting, and
-// saved on; one that still can't be read is saved as asked.
+// saved off; one that still can't be read is saved as asked.
 func TestCockpitSetupTurnedWhileHeld(t *testing.T) {
 	t.Parallel()
-
-	held := func(string) (string, error) { return "", errHeld }
 
 	for _, tc := range []struct {
 		name    string
 		waiting func(string) (string, error)
 	}{
 		{"read once it lets go", userfolders.ReadAppFile},
-		{"held for longer", held},
+		{"held for longer", readHeld},
 	} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, cockpitSetupFile)
 
-		err := os.WriteFile(path, []byte("off\n"), 0o600)
+		err := os.WriteFile(path, []byte("on\n"), 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		l, _ := testutil.Logger()
-		c := newCockpitSetup(dir, l)
-		c.readNow, c.readWaiting = held, tc.waiting
+		c := heldSetup(t, dir, tc.waiting)
 
-		if !c.On() {
-			t.Fatalf("%s: off though the file couldn't be read", tc.name)
+		if c.On() {
+			t.Fatalf("%s: on though the file couldn't be read", tc.name)
 		}
 
-		changed, err := c.SetOn(true)
+		changed, err := c.SetOn(false)
 
 		b, readErr := os.ReadFile(path)
-		if err != nil || readErr != nil || !changed || string(b) != "on\n" || !c.On() {
+		if err != nil || readErr != nil || !changed || string(b) != "off\n" || c.On() {
 			t.Errorf("%s: changed %v, %v, file %q, %v", tc.name, changed, err, b, readErr)
 		}
 	}
 }
 
-// Turned off while the file, which says off already, couldn't be read
-// yet, nothing is saved, and what the turn read stays: On, asked as the
-// file is held again, answers off.
+// Turned on while the file, which says on already, couldn't be read yet,
+// nothing is saved, and what the turn read stays: On, asked as the file
+// is held again, answers on.
 func TestCockpitSetupTurnKeepsRead(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 
-	err := os.WriteFile(filepath.Join(dir, cockpitSetupFile), []byte("off\n"), 0o600)
+	err := os.WriteFile(filepath.Join(dir, cockpitSetupFile), []byte("on\n"), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	l, _ := testutil.Logger()
-	c := newCockpitSetup(dir, l)
-	c.readNow = func(string) (string, error) { return "", errHeld }
+	c := heldSetup(t, dir, userfolders.ReadAppFile)
 
-	changed, err := c.SetOn(false)
-	if err != nil || changed || c.On() {
+	changed, err := c.SetOn(true)
+	if err != nil || changed || !c.On() {
 		t.Errorf("changed %v, %v, on %v", changed, err, c.On())
 	}
 }

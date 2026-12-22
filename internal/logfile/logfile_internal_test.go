@@ -112,8 +112,8 @@ func TestOpenLogKeepsThree(t *testing.T) {
 
 	dir := t.TempDir()
 	others := map[string]string{
-		"notes.txt": "mine\n", "SkyDemonConnect.123.log": "another copy's\n", Crash: "a crash\n",
-		Other: "a copy that ended at once\n",
+		"notes.txt": "mine\n", "SkyDemonConnect.123.log": "an earlier version's\n",
+		Crash: "a crash\n", Other: "a copy that ended at once\n",
 	}
 	writeLogs(t, dir, others)
 
@@ -682,27 +682,6 @@ func TestWritefLink(t *testing.T) {
 	}
 }
 
-// A start cleans the folder it logs in of the per-process logs of earlier
-// versions, see removeOld.
-func TestOpenLogRemovesOld(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	week := time.Now().Add(-oldAge - time.Hour)
-	testutil.WriteFileAt(t, filepath.Join(dir, "SkyDemonConnect.123.log"), "old\n", week)
-
-	opened := openLog(dir)
-	if opened.File == nil {
-		t.Fatal("no log")
-	}
-
-	_ = opened.File.Close()
-
-	if got := dirLogs(t, dir); !maps.Equal(got, map[string]string{Name: ""}) {
-		t.Errorf("logs %q", got)
-	}
-}
-
 // Writef cuts a line longer than maxOther short at a character's start.
 func TestWritefCutsAtRune(t *testing.T) {
 	t.Parallel()
@@ -717,63 +696,6 @@ func TestWritefCutsAtRune(t *testing.T) {
 	if !utf8.ValidString(got) || len(got) > maxOther || len(got) < maxOther-4 ||
 		!strings.HasSuffix(got, "ä\n") {
 		t.Errorf("%d bytes, valid %v", len(got), utf8.ValidString(got))
-	}
-}
-
-// Per-process logs are cleaned up after a week; the current and the two
-// before are not, nor a log kept under another name; also in a folder whose
-// name holds pattern characters.
-func TestRemoveOldLogs(t *testing.T) {
-	t.Parallel()
-
-	for _, folder := range []string{"logs", "MSFS [2024]"} {
-		dir := filepath.Join(t.TempDir(), folder)
-
-		err := os.Mkdir(dir, 0o700)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		week := time.Now().Add(-oldAge - time.Hour)
-		kept := "SkyDemonConnect.crash-2026-05.log"
-
-		for _, name := range []string{
-			"SkyDemonConnect.123.log", "SkyDemonConnect.456.log", Previous, Older, Name, kept,
-			Other,
-		} {
-			p := filepath.Join(dir, name)
-
-			err := os.WriteFile(p, nil, 0o600)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if name != "SkyDemonConnect.456.log" {
-				err = os.Chtimes(p, week, week)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-
-		removeOld(dir, time.Now().Add(-oldAge))
-
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		left := make([]string, 0, len(entries))
-		for _, entry := range entries {
-			left = append(left, entry.Name())
-		}
-
-		want := []string{
-			"SkyDemonConnect.456.log", kept, Name, Other, Older, Previous,
-		} // sorted
-		if !slices.Equal(left, want) {
-			t.Errorf("%s: left %q, want %q", folder, left, want)
-		}
 	}
 }
 
@@ -819,13 +741,6 @@ func TestCrashed(t *testing.T) {
 			"\n2026/12/02 10:00:01 feed: stopping\n", false},
 		{"2026/12/02 10:00:00 start\n2026/12/02 10:00:01 " + SessionEndLine +
 			"\npanic: boom\n", true},
-		// The log of a copy of the builds of main before this one, which
-		// ended without ByeLine as it installed an update.
-		{"2026/12/02 10:00:00 SkyDemonConnect v0.6.1-3-gb8c2f24 starting ()\n" +
-			"2026/12/02 10:00:05 update: swapped in v0.7.0: replaced SimConnect.dll " +
-			"SkyDemonConnect.exe, added none, the old files kept with .old until it runs; " +
-			"starting C:\\SkyDemonConnect\\SkyDemonConnect.exe \n", false},
-		{"2026/12/02 10:00:05 update: swapped in v0.7.0: …\n2026/12/02 10:00:06 later\n", true},
 	} {
 		text, want := tc.text, tc.want
 		if got := Crashed([]byte(text)); got != want {
@@ -1011,16 +926,15 @@ func TestAppendLog(t *testing.T) {
 }
 
 // A File ends its log with ByeLine once as it closes it, adds to the log
-// it closed again, whichever it was, and lets go of it each time.
+// it closed again, and lets go of it each time.
 func TestFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	own := filepath.Join(dir, "SkyDemonConnect.123.log")
-	testutil.WriteFile(t, own, "own\n")
-	testutil.WriteFile(t, filepath.Join(dir, Name), "main\n")
+	path := filepath.Join(dir, Name)
+	testutil.WriteFile(t, path, "before\n")
 
-	f, err := os.OpenFile(own, os.O_APPEND|os.O_WRONLY, logMode)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, logMode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1033,17 +947,16 @@ func TestFile(t *testing.T) {
 	logFile.Logger().Print("again")
 	logFile.Close()
 
-	got := testutil.ReadFile(t, dir, "SkyDemonConnect.123.log")
-	if logFile.Path() != own || !strings.HasPrefix(got, "own\n") ||
+	got := testutil.ReadFile(t, dir, Name)
+	if logFile.Path() != path || !strings.HasPrefix(got, "before\n") ||
 		strings.Count(got, " bye\n") != 2 || !strings.HasSuffix(got, " bye\n") ||
 		!strings.Contains(got, " first\n") ||
-		strings.Index(got, " first\n") > strings.Index(got, " again\n") ||
-		testutil.ReadFile(t, dir, Name) != "main\n" {
+		strings.Index(got, " first\n") > strings.Index(got, " again\n") {
 		t.Errorf("log:\n%s", got)
 	}
 
 	// Let go of: it can be moved aside, once a virus scanner did too.
-	err = fileio.Rename(own, filepath.Join(dir, Previous))
+	err = fileio.Rename(path, filepath.Join(dir, Previous))
 	if err != nil {
 		t.Error(err)
 	}
@@ -1052,7 +965,7 @@ func TestFile(t *testing.T) {
 	logFile.Close()
 	logFile.Reopen()
 
-	_, err = os.Stat(own)
+	_, err = os.Stat(path)
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("made again: %v", err)
 	}
