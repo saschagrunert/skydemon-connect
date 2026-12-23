@@ -271,12 +271,14 @@
       /** @type {string | null} */
       this.setupFor = null;
       // setupDone is what the last set-up did, "" for nothing yet, and
-      // setupRun its number, and setupSaid its summary, the MFD's, see
+      // setupRun its number, setupPlan that of the fuel and payload it was
+      // to load, see notePlan, and setupSaid its summary, the MFD's, see
       // saySetup.
       this.setupDone = "";
       this.setupSaid = "";
       /** @type {number} */
       this.setupRun = 0;
+      this.setupPlan = 0;
       // power: the bus whose power topic is listened to, null before, and
       // what it last told, see listenPower; cut: the avionics' power went
       // off with a flight plan held, or while run, a load, ran, until it is

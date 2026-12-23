@@ -455,9 +455,9 @@ The button is on the page **Plan**, and on **Cockpit** too, with why,
 where the set-up didn't load them, and where they differ
 [before takeoff](#before-takeoff). Until the set-up loads them, the card
 says `Will be loaded with the cockpit set-up`, or why it won't, e.g. as
-the engines run, then `Loaded with the cockpit set-up`. Changed in
-SkyDemon since, and not loaded again, the card says so and the button is
-on both pages.
+the engines run, then `Loaded with the cockpit set-up`, until the
+takeoff. Changed in SkyDemon since, and not loaded again, the card says
+so and the button is on both pages.
 
 **Tanks and seats**, tapped, lists each load and the tank or seat it goes
 into, the endurance, and where SkyDemon's aircraft and the sim's differ,

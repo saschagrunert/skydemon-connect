@@ -285,6 +285,31 @@ test("cockpit set-up: the QNH rounded down, in whole hPa or 0.01 inHg as the fie
       "Altimeter set to QNH " + told + ": the sim's sea-level pressure",
     );
   }
+  // One without a code, as openAIP names a field MSFS lacks: by its place,
+  // not by the ident of the route's point, made of the field's name.
+  for (const [name, lat, lon, told] of [
+    ["KEHL", 48, 8, "1028 hPa"],
+    ["CARK", 54.16, -2.96, "1028 hPa"],
+    ["DALE", 36, -113.8, "30.37 inHg"],
+  ]) {
+    const { line } = await qnhAt("XXXX", 1028.6, {
+      values: { "PLANE LATITUDE": lat, "PLANE LONGITUDE": lon },
+      box: {
+        route: Object.assign({}, NAV_ROUTE, {
+          airports: ["", "EDBB"],
+          points: NAV_ROUTE.points.map((p, i) =>
+            i === 0 ? Object.assign({}, p, { lat, lon, ident: name, name }) : p,
+          ),
+        }),
+        facilities: NAV_FACILITIES.slice(1),
+      },
+    });
+    assert.equal(
+      line,
+      "Altimeter set to QNH " + told + ": the sim's sea-level pressure",
+      name,
+    );
+  }
   // Out of range, as it would be told: not set at all.
   const top = await qnhAt("EDMK", 1100.9);
   assert.match(top.line, /^Altimeter set to QNH 1100 hPa/);

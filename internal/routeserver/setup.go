@@ -39,6 +39,13 @@ const (
 // tell another set-up from the one they have.
 const SetupRunParam = "setupRun"
 
+// SetupPlanParam is a number that tells the fuel and payload apart that the
+// cockpit set-up SetupDoneParam tells of was to load, with it, see
+// route.Route.CockpitSetupPlan: those of the route it began with, which may
+// be saved again meanwhile. By it, the EFB app's page doesn't take the
+// newest route's for loaded then. None after the airport alone.
+const SetupPlanParam = "setupPlan"
+
 // FreqsParam is the departure's frequencies in the sim, as text, as the
 // cockpit set-up of the route plugin or of the EFB app looked them up,
 // in their requests for the route, for the log only, see logFreqs: at
@@ -201,15 +208,15 @@ func oneLine(text string) string { return strings.ReplaceAll(text, "\n", " | ") 
 // bytes at most.
 func setupDone(text string) string { return cleanText(text, MaxSetupDone) }
 
-// setupRunOf is the number text, of SetupRunParam, is: 0, none, for one
-// that isn't above 0.
-func setupRunOf(text string) int64 {
-	run, err := strconv.ParseInt(text, 10, 64)
+// setupNumber is the number text, of SetupRunParam or SetupPlanParam, is:
+// 0, none, for one that isn't above 0.
+func setupNumber(text string) int64 {
+	n, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
 		return 0
 	}
 
-	return max(run, 0)
+	return max(n, 0)
 }
 
 // cleanText is a plugin's text, for its page or the log: valid UTF-8,

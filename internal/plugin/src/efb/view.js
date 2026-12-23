@@ -1237,6 +1237,7 @@
       } else if (
         need === null &&
         said === "" &&
+        !s.page.get().flown &&
         !!d &&
         s.setUpSaid() !== "" &&
         s.setUpHolds(s.route || d.route)

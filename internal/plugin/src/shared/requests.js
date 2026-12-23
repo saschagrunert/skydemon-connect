@@ -187,17 +187,19 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads,
-   * setupDone, setupRun, setupState, routeState, routeText, routeChosen,
-   * notices, simFlight, weather, wanted, version, window }, route null for
-   * a 404, reason then why, "" for none saved yet, also from an older
-   * SkyDemonConnect, which says none; setup whether the cockpit set-up is
-   * on, as it is unless the answer says it's off, also from an older one;
-   * loads alike whether it loads the fuel and payload; setupDone, for the
-   * EFB app, what the route plugin's set-up did, also with a 404, "" for
-   * nothing, see CockpitSetup, setupRun the number of that set-up, see
-   * SkyDemonConnectRoutePlugin.saySetup, 0 for none, and setupState what
-   * it does meanwhile or has yet to do, see CockpitSetup.pending, e.g.
-   * that it waits for the avionics' power, "" for nothing; routeState, for
+   * setupDone, setupRun, setupPlan, setupState, routeState, routeText,
+   * routeChosen, notices, simFlight, weather, wanted, version, window },
+   * route null for a 404, reason then why, "" for none saved yet, also
+   * from an older SkyDemonConnect, which says none; setup whether the
+   * cockpit set-up is on, as it is unless the answer says it's off, also
+   * from an older one; loads alike whether it loads the fuel and payload;
+   * setupDone, for the EFB app, what the route plugin's set-up did, also
+   * with a 404, "" for nothing, see CockpitSetup, setupRun the number of
+   * that set-up, see SkyDemonConnectRoutePlugin.saySetup, setupPlan that of
+   * the fuel and payload it was to load, see loadsNumber, each 0 for none,
+   * and setupState what it does meanwhile or has yet to do, see
+   * CockpitSetup.pending, e.g. that it waits for the avionics' power, ""
+   * for nothing; routeState, for
    * the EFB app, what the route plugin did with the route, see
    * pluginRouteText, and routeText what the MFD said of it, "" for
    * nothing, also without a route, and routeChosen whether the pilot had
@@ -259,6 +261,7 @@
       loads: from.cockpitLoads !== false,
       setupDone: textOf(from.cockpitSetupDone),
       setupRun: countOf(from.cockpitSetupRun),
+      setupPlan: countOf(from.cockpitSetupPlan),
       setupState: textOf(from.cockpitSetupState),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),

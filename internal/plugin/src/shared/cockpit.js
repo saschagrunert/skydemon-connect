@@ -1579,7 +1579,9 @@
      * none, and the autopilot arms no altitude capture. Once their power
      * lasted, by flew before the aircraft has flown, where the set-up
      * would set at all, see whyNot, and once its own read again is over,
-     * see recheck. Not one the pilot changed before, or dialled since.
+     * see recheck, also where that read the 0 before their power lasted
+     * and told it as not taken. Not one the pilot changed before, or
+     * dialled since.
      * @param {SetupFlew} flew
      */
     altitudeLost(flew) {
@@ -1593,8 +1595,8 @@
         flew === false &&
         this.done &&
         a.reread &&
-        st.result === "set" &&
-        stillSet(st, booted.was) &&
+        st.result !== "kept" &&
+        !!takenLine(st, booted.was) &&
         sameSetupVar("alt", booted.at, 0) &&
         sameSetupVar("alt", setupVar("alt"), 0) &&
         this.altInitialized() === false &&
@@ -1632,10 +1634,13 @@
     async resetAltitude(current) {
       const st = this.applied && this.applied.steps.get("alt");
       const told = this.toldLast;
+      const booted = this.booted.get("alt");
       this.booted.delete("alt");
-      if (!st || !told) {
+      if (!st || !told || !booted) {
         return null;
       }
+      // Not the 0 its own read again may have read, see altitudeLost.
+      st.got = booted.was;
       const generation = this.generation;
       const pass = new RecheckPass(this, [st], false, current, generation);
       if (!pass.readSet(st, "")) {
@@ -1653,11 +1658,17 @@
       const not = st.result === "not";
       // What was told meanwhile, e.g. of the fuel and payload, stays.
       const base = this.toldLast || told;
+      // Told as not taken before, by a read again: taken now, or still not.
+      const missed = base.failed.includes(st.label);
       return this.tellMore(
         base,
         pass.linesIn(base.lines),
-        base.parts.filter(([name]) => !not || name !== "ALT"),
-        base.failed.concat(not ? [st.label] : []),
+        not || missed
+          ? summaryParts([st], false, base.route).concat(
+              base.parts.filter(([name]) => name !== "ALT"),
+            )
+          : base.parts,
+        base.failed.filter((f) => f !== st.label).concat(not ? st.label : []),
         base.route,
       );
     }

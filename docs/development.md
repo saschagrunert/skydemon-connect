@@ -639,6 +639,8 @@ flights, not those of every run, from the seed `SIMTEST_SEED`, 1 unless
 given, and `SIMTEST_SEED` alone those of that seed. Fly a few hundred
 after a change to the flights' logic, each file alone: three hundred
 walks take about a minute, as many flights of each kind about three.
+CI's weekly run flies 150 new ones of each; one that fails says its
+seed, so fly it again with `SIMTEST_SEED` alone.
 
 ```sh
 SIMTEST_WALKS=300 node --test internal/plugin/simtest/walks.test.js

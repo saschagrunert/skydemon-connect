@@ -267,15 +267,16 @@
      * What the page says in place of what happened to the newest route,
      * null for nothing, where it waits for the pilot and the aircraft
      * stands on the ground at its destination, not at its start, before it
-     * has flown, or in a turnaround: that it ends here, see swappedText,
-     * and whether that is surely a mistake, warn: it was saved for this
-     * flight. One saved before may be the last evening's. Never for a
-     * route the pilot sent or loaded all the same, see chose, nor for one
-     * just flown here, see flewHere, nor where another was there for the
-     * flight from here, see hasNext, e.g. the way there of this one, the
-     * way back, nor for one picked of a file, whose other routes
-     * may start here: else SkyDemonConnect hands those out. Nor between
-     * flights, or while an answer can't be read, as the page says so.
+     * has flown, or in a turnaround, once a poll decided there what was
+     * flown, see pollOnce: that it ends here, see swappedText, and whether
+     * that is surely a mistake, warn: it was saved for this flight. One
+     * saved before may be the last evening's. Never for a route the pilot
+     * sent or loaded all the same, see chose, nor for one just flown here,
+     * see flewHere, nor where another was there for the flight from here,
+     * see hasNext, e.g. the way there of this one, the way back, nor for
+     * one picked of a file, whose other routes may start here: else
+     * SkyDemonConnect hands those out. Nor between flights, or while an
+     * answer can't be read, as the page says so.
      * @returns {{ text: string, warn: boolean } | null}
      */
     swapped() {
@@ -285,7 +286,8 @@
         !this.unreadable &&
         (this.sendNeeded() ||
           (this.pilotAsked() && this.pluginRoute.state !== "tooMany")) &&
-        this.flewSeen === false &&
+        this.setupFlew() === false &&
+        !this.setup.turnaroundDue() &&
         onGround() &&
         nearEnd(route) &&
         !nearStart(route) &&
@@ -1080,7 +1082,7 @@
                 : [];
           this.setupLanding = this.setup.landing;
           if (!told.again || told.late) {
-            this.setUpLoads = told.route;
+            this.noteSetUp(told.route);
           }
           // Its route's fuel and payload are those to load again from,
           // see resync: not of a set again, which loads none, so that

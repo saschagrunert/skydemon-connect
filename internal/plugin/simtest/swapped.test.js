@@ -231,6 +231,35 @@ for (const [aircraft, avionics] of [
 
   test(
     aircraft +
+      ", a route saved in flight, not loaded, flown to its end: from the shutdown on the page never says to reverse it",
+    async () => {
+      // The shutdown at other moments between the EFB app's polls.
+      for (const after of [0, 0.5, 1, 1.5, 2, 2.5]) {
+        await session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+          const page = efb.open();
+          await pilot.prepare();
+          await pilot.depart(EDBB);
+          await pilot.flyTo(along(EDAA, 90, 4));
+          skyDemon.save(route(EDAA, EDBB));
+          await pilot.world.run(10);
+          if (avionics) {
+            pilot.answer("KEEP");
+          }
+          await pilot.arrive(EDBB);
+          await pilot.stand(20 + after);
+          pilot.stopEngine();
+          for (let i = 0; i < 100; i++) {
+            await pilot.world.run(0.1);
+            noHint(page);
+          }
+          assert.match(page.said("routeLine"), /^EDAA-EDBB flown\. /);
+        });
+      }
+    },
+  );
+
+  test(
+    aircraft +
       ", a flight begun in the air, the route never loaded: after the landing the page says that it was flown",
     () =>
       session(

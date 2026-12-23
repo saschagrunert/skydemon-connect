@@ -1137,17 +1137,19 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads,
-   * setupDone, setupRun, setupState, routeState, routeText, routeChosen,
-   * notices, simFlight, weather, wanted, version, window }, route null for
-   * a 404, reason then why, "" for none saved yet, also from an older
-   * SkyDemonConnect, which says none; setup whether the cockpit set-up is
-   * on, as it is unless the answer says it's off, also from an older one;
-   * loads alike whether it loads the fuel and payload; setupDone, for the
-   * EFB app, what the route plugin's set-up did, also with a 404, "" for
-   * nothing, see CockpitSetup, setupRun the number of that set-up, see
-   * SkyDemonConnectRoutePlugin.saySetup, 0 for none, and setupState what
-   * it does meanwhile or has yet to do, see CockpitSetup.pending, e.g.
-   * that it waits for the avionics' power, "" for nothing; routeState, for
+   * setupDone, setupRun, setupPlan, setupState, routeState, routeText,
+   * routeChosen, notices, simFlight, weather, wanted, version, window },
+   * route null for a 404, reason then why, "" for none saved yet, also
+   * from an older SkyDemonConnect, which says none; setup whether the
+   * cockpit set-up is on, as it is unless the answer says it's off, also
+   * from an older one; loads alike whether it loads the fuel and payload;
+   * setupDone, for the EFB app, what the route plugin's set-up did, also
+   * with a 404, "" for nothing, see CockpitSetup, setupRun the number of
+   * that set-up, see SkyDemonConnectRoutePlugin.saySetup, setupPlan that of
+   * the fuel and payload it was to load, see loadsNumber, each 0 for none,
+   * and setupState what it does meanwhile or has yet to do, see
+   * CockpitSetup.pending, e.g. that it waits for the avionics' power, ""
+   * for nothing; routeState, for
    * the EFB app, what the route plugin did with the route, see
    * pluginRouteText, and routeText what the MFD said of it, "" for
    * nothing, also without a route, and routeChosen whether the pilot had
@@ -1209,6 +1211,7 @@
       loads: from.cockpitLoads !== false,
       setupDone: textOf(from.cockpitSetupDone),
       setupRun: countOf(from.cockpitSetupRun),
+      setupPlan: countOf(from.cockpitSetupPlan),
       setupState: textOf(from.cockpitSetupState),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
@@ -3303,6 +3306,7 @@
     "cockpitLoads",
     "cockpitSetupDone",
     "cockpitSetupRun",
+    "cockpitSetupPlan",
     "cockpitSetupState",
     "routeState",
     "routeText",
@@ -6410,7 +6414,9 @@
      * none, and the autopilot arms no altitude capture. Once their power
      * lasted, by flew before the aircraft has flown, where the set-up
      * would set at all, see whyNot, and once its own read again is over,
-     * see recheck. Not one the pilot changed before, or dialled since.
+     * see recheck, also where that read the 0 before their power lasted
+     * and told it as not taken. Not one the pilot changed before, or
+     * dialled since.
      * @param {SetupFlew} flew
      */
     altitudeLost(flew) {
@@ -6424,8 +6430,8 @@
         flew === false &&
         this.done &&
         a.reread &&
-        st.result === "set" &&
-        stillSet(st, booted.was) &&
+        st.result !== "kept" &&
+        !!takenLine(st, booted.was) &&
         sameSetupVar("alt", booted.at, 0) &&
         sameSetupVar("alt", setupVar("alt"), 0) &&
         this.altInitialized() === false &&
@@ -6463,10 +6469,13 @@
     async resetAltitude(current) {
       const st = this.applied && this.applied.steps.get("alt");
       const told = this.toldLast;
+      const booted = this.booted.get("alt");
       this.booted.delete("alt");
-      if (!st || !told) {
+      if (!st || !told || !booted) {
         return null;
       }
+      // Not the 0 its own read again may have read, see altitudeLost.
+      st.got = booted.was;
       const generation = this.generation;
       const pass = new RecheckPass(this, [st], false, current, generation);
       if (!pass.readSet(st, "")) {
@@ -6484,11 +6493,17 @@
       const not = st.result === "not";
       // What was told meanwhile, e.g. of the fuel and payload, stays.
       const base = this.toldLast || told;
+      // Told as not taken before, by a read again: taken now, or still not.
+      const missed = base.failed.includes(st.label);
       return this.tellMore(
         base,
         pass.linesIn(base.lines),
-        base.parts.filter(([name]) => !not || name !== "ALT"),
-        base.failed.concat(not ? [st.label] : []),
+        not || missed
+          ? summaryParts([st], false, base.route).concat(
+              base.parts.filter(([name]) => name !== "ALT"),
+            )
+          : base.parts,
+        base.failed.filter((f) => f !== st.label).concat(not ? st.label : []),
         base.route,
       );
     }
@@ -9030,6 +9045,7 @@
         // Of the last set again only, e.g. the first read again's. As the
         // aircraft took it now, e.g. rounded, see takenLine, not as shown
         // before, e.g. changed meanwhile: also in the summary.
+        s.result = "set";
         s.got = got;
         const why = " (set again after it changed to " + back + ")";
         this.say(s, knobLine(s, now || s.line, why), false);
@@ -9236,10 +9252,11 @@
   /**
    * Whether the QNH at the start of w's route is given in inHg, see
    * INHG_PREFIXES: by the ICAO code of its departure, or, where the sim
-   * hasn't found it, of the route's own for it, else, of an ident that
-   * isn't one, e.g. a US field's "1G4", by the departure's region in the
-   * sim, and without one, as the sim may have for an airport, UNCONFIRMED,
-   * by its place, see INHG_AREAS. Of no airport, in hPa.
+   * hasn't found it, of the route for it, else, of an ident that isn't
+   * one, e.g. a US field's "1G4", by the departure's region in the sim,
+   * and without one, as the sim may have for an airport, UNCONFIRMED, by
+   * its place, see INHG_AREAS. Of no airport, in hPa. Not by the ident of
+   * the route's point, which may be made of the field's name, e.g. "KEHL".
    * @param {SetupFor} w
    */
   function qnhInHg(w) {
@@ -9248,9 +9265,7 @@
     if (!fac && !(start && start.aerodrome)) {
       return false;
     }
-    const code = fac
-      ? ident(fac)
-      : (w.route.airports || [])[0] || start.ident || "";
+    const code = fac ? ident(fac) : (w.route.airports || [])[0] || "";
     return inHgAt(code, fac, fac || start);
   }
 
@@ -13194,6 +13209,33 @@
   }
 
   /**
+   * A route's fuel and payload, as one text to tell them by: see the
+   * EFB app's Loader.putIn.
+   * @param {ServerRoute} route
+   */
+  function loadsKey(route) {
+    return JSON.stringify([
+      route.loads || [],
+      route.fuelUnit || "",
+      assumedLitres(route),
+    ]);
+  }
+
+  /**
+   * loadsKey as a number above 0, by which a route plugin tells the EFB
+   * app the fuel and payload its set-up was to load, see
+   * routeserver.SetupPlanParam: short, as each request has it.
+   * @param {ServerRoute} route
+   */
+  function loadsNumber(route) {
+    let n = 0;
+    for (const c of loadsKey(route)) {
+      n = (n * 31 + /** @type {number} */ (c.codePointAt(0))) % 4294967291;
+    }
+    return n + 1;
+  }
+
+  /**
    * Whether the set-up or a load again leaves out the planned fuel, see
    * loadsPlan. Only Load itself puts in fuel of an unknown unit.
    * @param {ServerRoute} route
@@ -14586,19 +14628,20 @@
      * LOW_FUEL_S seconds, which a climb counts back, as its fuel flow and
      * ground speed, taken for all the way ahead, make it far too little;
      * less only once it is so by LOW_FUEL_CLEAR_MIN too. Nothing on the
-     * ground. Started over by a climb, it would never be told in waves or
-     * flown by hand; paused, it would be in a climb in steps, too short
-     * for the flow and the speed to settle.
+     * ground, nor with unlimited fuel. Started over by a climb, it would
+     * never be told in waves or flown by hand; paused, it would be in a
+     * climb in steps, too short for the flow and the speed to settle.
      * @param {ServerRoute} route
      * @param {Live} live
      * @param {boolean} onGround
      */
     lookAtFuel(route, live, onGround) {
       const end = live.at[route.points.length - 1];
-      if (onGround) {
+      const never = onGround || this.unlimited;
+      if (never) {
         this.low = "";
       }
-      if (onGround || !end || end.fuel === null) {
+      if (never || !end || end.fuel === null) {
         this.lowFor = 0;
         return;
       }
@@ -15011,12 +15054,13 @@
 
     /**
      * How far each point from the leg flown on is, and the times and fuel
-     * there, see Ahead.
+     * there, see Ahead: with unlimited fuel, all that is on board.
      * @param {ServerRoute} route
      */
     ahead(route, zulu, gs, fob, ac) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
+      const burn = this.unlimited ? 0 : this.flow;
       let nm = 0;
       for (let i = this.legIndex; i < route.points.length; i++) {
         nm +=
@@ -15032,7 +15076,7 @@
           nm,
           ete,
           eta: (zulu + ete) % SECONDS_PER_DAY,
-          fuel: this.flow > 0 ? fob - (this.flow * ete) / 3600 : null,
+          fuel: this.flow > 0 ? fob - (burn * ete) / 3600 : null,
         };
       }
       return at;
@@ -16303,10 +16347,14 @@
       this.taken = null;
       // landings are its landings, each with zulu when, and up: it climbed
       // away again after the last one, e.g. after a touch and go, so that
-      // the next is another: see touchDown.
+      // the next is another; stood: those as it stood at the flight's start
+      // or landed for good, see sumUp, null once it climbed away since, as
+      // a skip on the takeoff run before that is no landing: see touchDown.
       /** @type {(Omit<Landing, "ago"> & { zulu: number })[]} */
       this.landings = [];
       this.up = false;
+      /** @type {(Omit<Landing, "ago"> & { zulu: number })[] | null} */
+      this.stood = [];
       // off and on are the looks at the takeoff and the last touchdown,
       // null before; at those at the points of the route it took off with,
       // see taken, by their index, null where it didn't pass them, itself
@@ -16356,7 +16404,10 @@
         new Set([this.off, this.on, ...(this.at || []), ...this.looks]).forEach(
           (l) => l && (l.zulu = timeOfDay(l.zulu + set)),
         );
-        this.landings.forEach((l) => (l.zulu = timeOfDay(l.zulu + set)));
+        // Also those of stood that a skip took out, the others being both's.
+        new Set(this.landings.concat(this.stood || [])).forEach(
+          (l) => (l.zulu = timeOfDay(l.zulu + set)),
+        );
       }
       const held = this.nextFuel;
       if (t !== this.times) {
@@ -16559,8 +16610,9 @@
     /**
      * Notes the landings: each touchdown after the aircraft climbed to
      * TAKEOFF_AGL_FT is one, and the next ones, of a bounce, are the same
-     * one's. What the sim notes of a touchdown is read again until then,
-     * see touchdown.
+     * one's; those between a stand and the next climb are of the takeoff
+     * run, and count only up to it, see stood. What the sim notes of a touchdown is read again
+     * until the aircraft climbs away, see touchdown.
      * @param {Blocks} blocks
      * @param {Look} now
      * @param {boolean} onGround
@@ -16588,6 +16640,10 @@
         if (read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT) {
           this.touchedBefore = this.touchdownFps();
           this.up = true;
+          if (this.stood) {
+            this.landings = this.stood;
+            this.stood = null;
+          }
           return;
         }
       }
@@ -16661,6 +16717,7 @@
       ) {
         return;
       }
+      this.stood = this.stood || this.landings.slice();
       const levels = this.levels();
       this.keeper.keep(levels);
       const d = this.arrived(tracker);
@@ -18741,19 +18798,6 @@
   }
 
   /**
-   * A route's fuel and payload, as one text to tell them by: see
-   * Loader.putIn.
-   * @param {ServerRoute} route
-   */
-  function loadsKey(route) {
-    return JSON.stringify([
-      route.loads || [],
-      route.fuelUnit || "",
-      assumedLitres(route),
-    ]);
-  }
-
-  /**
    * The route and its loads for Sender.resync. Its ID alone stays the
    * same when only the fuel or payload changed, see routeserver.routeID.
    * @param {ServerRoute} route
@@ -19395,12 +19439,8 @@
       this.status = sdk.Subject.create("Waiting for the flight to start");
       this.canSend = sdk.Subject.create(false);
       // canSetUp: whether a tap on Set up the cockpit now sets it up, see
-      // canSetUpNow, with flewSeen, whether the aircraft has flown as of
-      // the last poll, see setupFlew; asker has a route plugin do it, or
-      // load the route.
+      // canSetUpNow; asker has a route plugin do it, or load the route.
       this.canSetUp = sdk.Subject.create(false);
-      /** @type {SetupFlew} */
-      this.flewSeen = false;
       this.asker = new PluginAsker((text) => this.notify(text, "error"));
       // sent: whether the newest route went to the avionics.
       this.sent = sdk.Subject.create(false);
@@ -19534,19 +19574,20 @@
       // the sets again since, line by line: that one tells only what
       // changed, see saySetup. setupLanding: the landing, as
       // CockpitSetup.landing counts them, after which the set-up shown
-      // ran, 0 before one, see setupPast. setUpLoads: the route whose
-      // fuel and payload it was to load, null where that isn't known:
-      // with a route plugin the newest as its set-up was first seen, see
-      // takeSetup. setupWas: what was shown last, that the set-up of the
-      // route of ID of did, null of a route plugin's, to be shown again,
-      // see setUpAlready, null before. setupAt: when the app's own last
-      // told what it did, e.g. "14:32Z", see saySetup, "" before.
+      // ran, 0 before one, see setupPast. setUpPlan: the number of the fuel
+      // and payload it was to load, see loadsNumber, 0 where that isn't
+      // known, and setUpLoads their route, see noteSetUp. setupWas: what
+      // was shown last, that the set-up of the route of ID of did, null of
+      // a route plugin's, to be shown again, see setUpAlready, null
+      // before. setupAt: when the app's own last told what it did, e.g.
+      // "14:32Z", see saySetup, "" before.
       /** @type {string[]} */
       this.setupEarlier = [];
       this.setupLanding = 0;
       this.setupAt = "";
       /** @type {ServerRoute | null} */
       this.setUpLoads = null;
+      this.setUpPlan = 0;
       /** @type {{ summary: string, lines: string[], warn: boolean, earlier: string[], of: string | null } | null} */
       this.setupWas = null;
       // setupState is what a cockpit set-up does while it hasn't said
@@ -19987,7 +20028,7 @@
         of: this.setupOf(),
         told: this.setUpSaid() !== "",
         missed: false,
-        flown: this.flewSeen !== false,
+        flown: this.setupFlew() !== false,
         left: this.tracker.left + (this.times.get().offBlocks !== null ? 1 : 0),
         flight: this.flight,
         swapped: this.swapped(),
@@ -20211,7 +20252,7 @@
         !!text &&
         missedLoads(text) &&
         !this.keptOut() &&
-        this.flewSeen === false &&
+        this.setupFlew() === false &&
         (this.setup.turnedAt === 0 ||
           (this.setUpSaid() !== "" && !this.ofAirport()))
       );
@@ -20365,7 +20406,7 @@
         Date.now() >= this.settleUntil &&
         (!!this.route || noneKind(this.reason) === "none") &&
         this.setupsRunning === 0 &&
-        this.setup.whyNoTap(this.flewSeen) === ""
+        this.setup.whyNoTap(this.setupFlew()) === ""
       );
     }
 
@@ -20382,7 +20423,7 @@
         this.canSetUp.get() &&
         !this.asking(DO_SETUP) &&
         this.setUpSaid() === "" &&
-        (typeof this.flewSeen === "string" ||
+        (typeof this.setupFlew() === "string" ||
           this.setupState.get().includes(SET_UP_FLOWN_TEXT))
       );
     }
@@ -20901,7 +20942,7 @@
       const { state } = this.pluginRoute;
       const did = this.setUpSaid() !== "" && this.setupLanding === s.landing;
       if (
-        this.flewSeen === false ||
+        this.setupFlew() === false ||
         this.failing !== null ||
         s.flewFrom(route) ||
         did
@@ -21053,8 +21094,7 @@
       if (this.toldLoads(route)) {
         // A set again tells nothing of them: the set-up before it does,
         // where it was of the same.
-        const of = this.setUpLoads;
-        const same = !!of && loadsKey(of) === loadsKey(route);
+        const same = this.setUpPlan === loadsNumber(route);
         const notIn = (/** @type {string[]} */ lines) =>
           lines.find((l) =>
             /^Fuel (?:and payload )?(?:not|only partly) loaded/.test(l),
@@ -21116,7 +21156,6 @@
      */
     toldLoads(route) {
       const text = this.setupStatus.get();
-      const of = this.setUpLoads;
       return (
         text !== "" &&
         !text.startsWith(ARRIVAL_HEAD) &&
@@ -21125,9 +21164,8 @@
         (this.setupByPlugin
           ? !!this.avionics &&
             (!this.setupOther() ||
-              (sameStart(route, of) &&
-                !!of &&
-                loadsKey(of) === loadsKey(route)))
+              (sameStart(route, this.setUpLoads) &&
+                this.setUpPlan === loadsNumber(route)))
           : this.setupShownFor === route.id &&
             (!this.setup.toldLast ||
               loadsKey(this.setup.toldLast.route) === loadsKey(route)))
@@ -21156,7 +21194,7 @@
       const put = this.loader.putIn;
       return (
         this.setUpLoaded() &&
-        (!this.setUpLoads || loadsKey(this.setUpLoads) === key) &&
+        (!this.setUpPlan || this.setUpPlan === loadsNumber(route)) &&
         (!put || put.key === key)
       );
     }
@@ -21168,7 +21206,7 @@
      */
     loadsYet() {
       return (
-        this.flewSeen === false &&
+        this.setupFlew() === false &&
         this.setupState.get().includes(LOADS_YET_TEXT)
       );
     }
@@ -21323,14 +21361,15 @@
      * flight's start until it set up, and again while it waits for power
      * to do so anew, or for a route after the airport alone, or to set
      * again what a route changed, or to load the fuel and payload left
-     * out, see CockpitSetup.pending: none with its
-     * switch off, once the aircraft has flown, before the turnaround after a
-     * landing, or while SkyDemonConnect doesn't answer, nor, at its start,
-     * for a route that waits for a tap on Send to avionics, or for the
-     * avionics, which ask the pilot first or can't take it, see pilotAsked:
-     * nothing is set up for it before. Nor while a route plugin that set up
-     * for a route before has yet to tell that it loaded the newest, see
-     * setupOther.
+     * out, see CockpitSetup.pending: none with its switch off, once the
+     * aircraft has flown, before the turnaround after a landing, or while
+     * SkyDemonConnect doesn't answer, nor, for a route from elsewhere,
+     * until a poll in the turnaround decided whether it still counts, see
+     * pollOnce, nor, at its start, for a route that waits for a tap on
+     * Send to avionics, or for the avionics, which ask the pilot first or
+     * can't take it, see pilotAsked: nothing is set up for it before. Nor
+     * while a route plugin that set up for a route before has yet to tell
+     * that it loaded the newest, see setupOther.
      */
     showSteps() {
       const was = this.steps.get();
@@ -21361,7 +21400,8 @@
           this.failing === null &&
           !this.unreadable &&
           (this.setUpSaid() === "" || setsUp(state)) &&
-          this.flewSeen === false &&
+          this.setupFlew() === false &&
+          !(route && !at && this.setup.turnaroundDue()) &&
           !(at && waits)
         ) {
           steps = this.setupSteps.look({
@@ -21658,7 +21698,6 @@
       this.seen = flightSeen(this.seen);
       // As the set-up takes it: after a landing, it starts over first.
       const flew = this.setupFlew();
-      this.flewSeen = flew;
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there, as
       // a turnaround since makes flew false again, see recheck.
@@ -21998,7 +22037,6 @@
       this.pluginHad = null;
       this.lastId = null;
       this.seen = notFlown();
-      this.flewSeen = false;
       this.asker.forget();
       this.heldSeen = this.tracker.heldRestarts;
       this.fromAirport = null;
@@ -22015,6 +22053,7 @@
       this.pluginEarlier = [];
       this.setupLanding = 0;
       this.setUpLoads = null;
+      this.setUpPlan = 0;
       this.setupWas = null;
       this.arrivalSaid = "";
       this.setupsRunning = 0;
@@ -22655,7 +22694,7 @@
               );
           if (!again) {
             this.pluginEarlier = [];
-            this.setUpLoads = answer.route;
+            this.noteSetUp(answer.route, answer.setupPlan);
             loaded = lines.some(loads);
           } else if (!goesOn) {
             this.pluginEarlier = this.pluginEarlier.concat(was.slice(1));
@@ -22665,7 +22704,7 @@
         }
         // In place of what the app put in.
         if (loaded) {
-          this.setUpLoads = answer.route;
+          this.noteSetUp(answer.route, answer.setupPlan);
           this.loader.forget();
         }
         this.setupDone = answer.setupDone;
@@ -22704,6 +22743,25 @@
       // Else what the route plugin's did stays until the flight ends, see
       // leaveFlight, also once it no longer loads the routes, as it gave
       // up a route: the server then no longer says it.
+    }
+
+    /**
+     * Notes route as the one whose fuel and payload the set-up shown was
+     * to load, null where that isn't known. With a route plugin it is the
+     * newest as its set-up was first seen, see takeSetup, which may be
+     * saved since the set-up began: by plan, the number the plugin tells of
+     * what it was to load, see loadsNumber, 0 from an older one. Where it
+     * was other than route's, that is noted without them.
+     * @param {ServerRoute | null} route
+     * @param {number} [plan]
+     */
+    noteSetUp(route, plan) {
+      const its = route ? loadsNumber(route) : 0;
+      this.setUpPlan = plan || its;
+      this.setUpLoads =
+        route && this.setUpPlan !== its
+          ? Object.assign({}, route, { loads: null })
+          : route;
     }
 
     /**
@@ -23276,15 +23334,16 @@
      * What the page says in place of what happened to the newest route,
      * null for nothing, where it waits for the pilot and the aircraft
      * stands on the ground at its destination, not at its start, before it
-     * has flown, or in a turnaround: that it ends here, see swappedText,
-     * and whether that is surely a mistake, warn: it was saved for this
-     * flight. One saved before may be the last evening's. Never for a
-     * route the pilot sent or loaded all the same, see chose, nor for one
-     * just flown here, see flewHere, nor where another was there for the
-     * flight from here, see hasNext, e.g. the way there of this one, the
-     * way back, nor for one picked of a file, whose other routes
-     * may start here: else SkyDemonConnect hands those out. Nor between
-     * flights, or while an answer can't be read, as the page says so.
+     * has flown, or in a turnaround, once a poll decided there what was
+     * flown, see pollOnce: that it ends here, see swappedText, and whether
+     * that is surely a mistake, warn: it was saved for this flight. One
+     * saved before may be the last evening's. Never for a route the pilot
+     * sent or loaded all the same, see chose, nor for one just flown here,
+     * see flewHere, nor where another was there for the flight from here,
+     * see hasNext, e.g. the way there of this one, the way back, nor for
+     * one picked of a file, whose other routes may start here: else
+     * SkyDemonConnect hands those out. Nor between flights, or while an
+     * answer can't be read, as the page says so.
      * @returns {{ text: string, warn: boolean } | null}
      */
     swapped() {
@@ -23294,7 +23353,8 @@
         !this.unreadable &&
         (this.sendNeeded() ||
           (this.pilotAsked() && this.pluginRoute.state !== "tooMany")) &&
-        this.flewSeen === false &&
+        this.setupFlew() === false &&
+        !this.setup.turnaroundDue() &&
         onGround() &&
         nearEnd(route) &&
         !nearStart(route) &&
@@ -24089,7 +24149,7 @@
                 : [];
           this.setupLanding = this.setup.landing;
           if (!told.again || told.late) {
-            this.setUpLoads = told.route;
+            this.noteSetUp(told.route);
           }
           // Its route's fuel and payload are those to load again from,
           // see resync: not of a set again, which loads none, so that
@@ -26947,15 +27007,12 @@
 .skydemon-connect .sdc-points td:nth-child(2) { width: 18%; font-weight: normal; }
 .skydemon-connect .sdc-points td:nth-child(3) { width: 13%; color: inherit; font-weight: bold; }
 .skydemon-connect .sdc-points .sdc-label td:nth-child(3) { font-weight: normal; }
-.skydemon-connect .sdc-points .sdc-pos { width: 100%; color: #a0a8b8; }
-.skydemon-connect .sdc-points td:not(:first-child) .sdc-pos { text-align: right; }
+.skydemon-connect .sdc-points .sdc-pos { color: #a0a8b8; }
 .skydemon-connect .sdc-legs { font-size: 0.7857em; width: 100%; table-layout: fixed; }
 .skydemon-connect .sdc-legs td { padding: 8px 6px 8px 0; white-space: nowrap; vertical-align: top; text-align: right; }
 .skydemon-connect .sdc-legs .sdc-heads td { padding: 4px 6px 6px 0; font-size: 0.9091em; }
 .skydemon-connect .sdc-legs .sdc-leg td { height: 2em; }
 .skydemon-connect .sdc-legs td:first-child { text-align: left; white-space: normal; word-wrap: break-word; padding-left: 8px; border-left: 5px solid transparent; }
-.skydemon-connect .sdc-legs .sdc-pos { width: 100%; }
-.skydemon-connect .sdc-legs td:not(:first-child) .sdc-pos { text-align: right; }
 .skydemon-connect .sdc-legs .sdc-to .sdc-pos { width: 200%; }
 .skydemon-connect .sdc-point { width: 30%; }
 .skydemon-connect .sdc-alt { width: 13%; }
@@ -26965,7 +27022,8 @@
 .skydemon-connect .sdc-fuel { width: 22%; }
 .skydemon-connect .sdc-tag { font-weight: normal; font-size: 0.8em; }
 .skydemon-connect .sdc-to { font-weight: bold; }
-.skydemon-connect .sdc-pos { font-weight: normal; font-size: 0.8889em; }
+.skydemon-connect .sdc-pos { width: 100%; font-weight: normal; font-size: 0.8889em; }
+.skydemon-connect td:not(:first-child) > .sdc-pos { text-align: right; }
 .skydemon-connect .sdc-legs .sdc-more td { padding-top: 0; font-size: 0.8889em; }
 .skydemon-connect .sdc-freqs .sdc-button { flex: 0 1 auto; color: white; }
 .skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px; white-space: normal; }
@@ -27113,9 +27171,9 @@
 
   // What tells that a route loaded, or handed to the avionics, isn't
   // there as planned: that points or altitudes are missing, or that points
-  // went as positions, see SkyDemonConnectRoutePlugin.sayLoaded and
-  // Sender.sendNow.
-  const LOADED_BUT = / loaded without | not found/;
+  // went as positions, or that sending it again failed, see
+  // SkyDemonConnectRoutePlugin.sayLoaded and Sender.sendNow.
+  const LOADED_BUT = / loaded without | not found|^Not sent \(/;
 
   // What tells that SkyDemonConnect can't read the routes, as its answers
   // say it, see noRouteYetText: a fault, not that none is saved yet, that
@@ -27125,9 +27183,9 @@
 
   /**
    * The dot of status, what happened to the newest route, see markedHtml:
-   * amber where it was loaded only in part, else green where it was sent
-   * or loaded for this flight, as sent says; amber too where the routes
-   * can't be read.
+   * amber where it was loaded only in part, or sent before and now not,
+   * else green where it was sent or loaded for this flight, as sent says;
+   * amber too where the routes can't be read.
    * @param {boolean} sent
    * @param {string} status
    */
@@ -28332,7 +28390,7 @@
    */
   function landingsHtml(landing, landings) {
     const head = (/** @type {string} */ a, /** @type {string} */ b) =>
-      "<td>" + a + "<div>" + b + "</div></td>";
+      "<td>" + a + below(b) + "</td>";
     const whole = (/** @type {number | null} */ v) => {
       const n = v === null ? 0 : Math.round(v);
       return v === null
@@ -29725,6 +29783,7 @@
       } else if (
         need === null &&
         said === "" &&
+        !s.page.get().flown &&
         !!d &&
         s.setUpSaid() !== "" &&
         s.setUpHolds(s.route || d.route)

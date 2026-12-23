@@ -105,6 +105,33 @@ for (const unlimited of [false, true]) {
   );
 }
 
+for (const unlimited of [false, true]) {
+  test(
+    "nearly empty tanks" +
+      (unlimited
+        ? ", with unlimited fuel: what is on board is left at the destination, no warning"
+        : ": a warning on the way"),
+    () =>
+      session({}, async ({ pilot, skyDemon, efb, sim }) => {
+        const v = sim.vars;
+        const page = efb.open();
+        skyDemon.save(FAR, { ago: 3600 });
+        await pilot.prepare();
+        v["UNLIMITED FUEL"] = unlimited ? 1 : 0;
+        // The sim holds them full: here at 4 gal, 15.1 L, 5 L unusable.
+        v["FUEL TANK LEFT MAIN QUANTITY"] = 2;
+        v["FUEL TANK RIGHT MAIN QUANTITY"] = 2;
+        await pilot.depart(EDFF);
+        for (const nm of [15, 30, 45]) {
+          await pilot.flyTo(along(EDAA, 90, nm));
+          const next = page.said("nextCard");
+          assert.equal(/usable fuel left there/.test(next), !unlimited, next);
+          assert.equal(next.includes("15.1 L left"), unlimited, next);
+        }
+      }),
+  );
+}
+
 // What the sim's flag says of an engine that runs, or not, once wrong.
 for (const [what, wrong] of [
   ["none in cruise and as it taxies in", () => false],

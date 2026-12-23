@@ -613,8 +613,8 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   const has = (rule) =>
     assert.ok(STYLE.includes(".skydemon-connect " + rule), rule);
   has("> * { flex-shrink: 0; }");
-  has(".sdc-legs .sdc-pos { width: 100%; }");
-  has(".sdc-legs td:not(:first-child) .sdc-pos { text-align: right; }");
+  assert.match(STYLE, /\.skydemon-connect \.sdc-pos \{ width: 100%;/);
+  has("td:not(:first-child) > .sdc-pos { text-align: right; }");
   // But a point's name in full, over the cells beside it, which have none.
   has(".sdc-legs .sdc-to .sdc-pos { width: 200%; }");
   // Cells of one line, but the points' names, which wrap.

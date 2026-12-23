@@ -223,7 +223,7 @@ func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 	// retry, as SkyDemon may still be writing the first route saved: then
 	// the plugins and the tray tell why.
 	if src.err != nil && (changed || held != nil && got.route != nil) {
-		src.hold(got, held)
+		src.hold(&got, held)
 	}
 }
 

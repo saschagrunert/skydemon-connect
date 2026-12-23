@@ -204,10 +204,14 @@
       this.taken = null;
       // landings are its landings, each with zulu when, and up: it climbed
       // away again after the last one, e.g. after a touch and go, so that
-      // the next is another: see touchDown.
+      // the next is another; stood: those as it stood at the flight's start
+      // or landed for good, see sumUp, null once it climbed away since, as
+      // a skip on the takeoff run before that is no landing: see touchDown.
       /** @type {(Omit<Landing, "ago"> & { zulu: number })[]} */
       this.landings = [];
       this.up = false;
+      /** @type {(Omit<Landing, "ago"> & { zulu: number })[] | null} */
+      this.stood = [];
       // off and on are the looks at the takeoff and the last touchdown,
       // null before; at those at the points of the route it took off with,
       // see taken, by their index, null where it didn't pass them, itself
@@ -257,7 +261,10 @@
         new Set([this.off, this.on, ...(this.at || []), ...this.looks]).forEach(
           (l) => l && (l.zulu = timeOfDay(l.zulu + set)),
         );
-        this.landings.forEach((l) => (l.zulu = timeOfDay(l.zulu + set)));
+        // Also those of stood that a skip took out, the others being both's.
+        new Set(this.landings.concat(this.stood || [])).forEach(
+          (l) => (l.zulu = timeOfDay(l.zulu + set)),
+        );
       }
       const held = this.nextFuel;
       if (t !== this.times) {
@@ -460,8 +467,9 @@
     /**
      * Notes the landings: each touchdown after the aircraft climbed to
      * TAKEOFF_AGL_FT is one, and the next ones, of a bounce, are the same
-     * one's. What the sim notes of a touchdown is read again until then,
-     * see touchdown.
+     * one's; those between a stand and the next climb are of the takeoff
+     * run, and count only up to it, see stood. What the sim notes of a touchdown is read again
+     * until the aircraft climbs away, see touchdown.
      * @param {Blocks} blocks
      * @param {Look} now
      * @param {boolean} onGround
@@ -489,6 +497,10 @@
         if (read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT) {
           this.touchedBefore = this.touchdownFps();
           this.up = true;
+          if (this.stood) {
+            this.landings = this.stood;
+            this.stood = null;
+          }
           return;
         }
       }
@@ -562,6 +574,7 @@
       ) {
         return;
       }
+      this.stood = this.stood || this.landings.slice();
       const levels = this.levels();
       this.keeper.keep(levels);
       const d = this.arrived(tracker);

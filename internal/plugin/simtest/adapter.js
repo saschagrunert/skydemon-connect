@@ -147,13 +147,14 @@ function windowView(App, state) {
 
 /**
  * A page rendered, of view: { names, html, said, shown, amber, banded,
- * busy, tap, tapIn }. names are those of its elements, the view's refs,
- * and html what one has; said is the text of its element of name, one of
- * the view's refs, its lines with " | " between, "" while it is hidden or
+ * busy, needed, tap, tapIn }. names are those of its elements, the view's
+ * refs, and html what one has; said is the text of its element of name, one
+ * of the view's refs, its lines with " | " between, "" while it is hidden or
  * has none; shown whether it isn't hidden itself; amber whether it warns,
- * banded whether over its whole width, and busy whether its dot is blue;
- * tap taps it, and tapIn what it has with that value of an attribute, e.g.
- * a button, the click going on to the page around it.
+ * banded whether over its whole width, busy whether its dot is blue, and
+ * needed whether it is filled, as the button the page needs; tap taps
+ * it, and tapIn what it has with that value of an attribute, e.g. a button,
+ * the click going on to the page around it.
  */
 function pageOf(view) {
   const element = (name) => fieldsOf(view.refs, "the page", [name])[name];
@@ -181,6 +182,7 @@ function pageOf(view) {
     },
     banded: (name) => element(name).instance.classes.has("sdc-bad"),
     busy: (name) => /sdc-mark busy"/.test(element(name).instance.innerHTML),
+    needed: (name) => element(name).instance.classes.has("sdc-needed"),
     tap: (name) => element(name).instance.listeners.click(),
     tapIn: (name, attribute, value) => {
       const el = element(name).instance;

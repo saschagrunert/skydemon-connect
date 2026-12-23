@@ -1005,6 +1005,33 @@
   }
 
   /**
+   * A route's fuel and payload, as one text to tell them by: see the
+   * EFB app's Loader.putIn.
+   * @param {ServerRoute} route
+   */
+  function loadsKey(route) {
+    return JSON.stringify([
+      route.loads || [],
+      route.fuelUnit || "",
+      assumedLitres(route),
+    ]);
+  }
+
+  /**
+   * loadsKey as a number above 0, by which a route plugin tells the EFB
+   * app the fuel and payload its set-up was to load, see
+   * routeserver.SetupPlanParam: short, as each request has it.
+   * @param {ServerRoute} route
+   */
+  function loadsNumber(route) {
+    let n = 0;
+    for (const c of loadsKey(route)) {
+      n = (n * 31 + /** @type {number} */ (c.codePointAt(0))) % 4294967291;
+    }
+    return n + 1;
+  }
+
+  /**
    * Whether the set-up or a load again leaves out the planned fuel, see
    * loadsPlan. Only Load itself puts in fuel of an unknown unit.
    * @param {ServerRoute} route

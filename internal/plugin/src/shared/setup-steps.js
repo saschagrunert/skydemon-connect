@@ -68,10 +68,11 @@
   /**
    * Whether the QNH at the start of w's route is given in inHg, see
    * INHG_PREFIXES: by the ICAO code of its departure, or, where the sim
-   * hasn't found it, of the route's own for it, else, of an ident that
-   * isn't one, e.g. a US field's "1G4", by the departure's region in the
-   * sim, and without one, as the sim may have for an airport, UNCONFIRMED,
-   * by its place, see INHG_AREAS. Of no airport, in hPa.
+   * hasn't found it, of the route for it, else, of an ident that isn't
+   * one, e.g. a US field's "1G4", by the departure's region in the sim,
+   * and without one, as the sim may have for an airport, UNCONFIRMED, by
+   * its place, see INHG_AREAS. Of no airport, in hPa. Not by the ident of
+   * the route's point, which may be made of the field's name, e.g. "KEHL".
    * @param {SetupFor} w
    */
   function qnhInHg(w) {
@@ -80,9 +81,7 @@
     if (!fac && !(start && start.aerodrome)) {
       return false;
     }
-    const code = fac
-      ? ident(fac)
-      : (w.route.airports || [])[0] || start.ident || "";
+    const code = fac ? ident(fac) : (w.route.airports || [])[0] || "";
     return inHgAt(code, fac, fac || start);
   }
 

@@ -514,10 +514,10 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    track is, those then with an `M`.
 2. A point keeps the name it has as loaded in the G1000.
 3. Tapped, an airport shows its tower's frequency, else its
-   [Radio](#com-radios) where it has no CTAF or Unicom of its own, else
-   its CTAF, Unicom or Multicom, as `AFIS` or `RADIO` where its name
-   says so; then its ATIS, else AWOS, else ASOS, and elevation. A
-   frequency listed twice shows by its [8.33 kHz channel](#com-radios).
+   [Radio](#com-radios) where it has no CTAF or Unicom, else its CTAF,
+   Unicom or Multicom, as `AFIS` or `RADIO` where its name says so; then
+   its ATIS, else AWOS, else ASOS, and elevation. A frequency
+   listed twice shows by its [8.33 kHz channel](#com-radios).
    Tapped, a COM one goes on COM1's standby, a VOR's on NAV1's, read
    back after 2 seconds. Also flip-flopped, only a set-up anew or the
    [arrival presets](#arrival-presets) set over it: not its reads again,
@@ -526,9 +526,9 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    the unusable fuel included, as in the fuel on board. The fuel left at
    the destination is in amber below 30 minutes at the cruise burn
    planned, at the route's level, plus the unusable fuel, in red at or
-   below that; only with a burn planned and in the air, once it was so
-   for a minute, which a climb of 150 ft/min or more counts back, until
-   enough for 2 minutes more.
+   below that; only with a burn planned, in the air, without unlimited
+   fuel, once it was so for a minute, which a climb of 150 ft/min or
+   more counts back, until enough for 2 minutes more.
 
 How it follows the flight:
 

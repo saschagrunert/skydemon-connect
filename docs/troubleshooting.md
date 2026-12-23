@@ -148,8 +148,9 @@ With the EFB app's words in brackets, where they differ.
 
   **LOAD** replaces the flight plan, **KEEP** leaves it. After **KEEP**,
   tap **Load in the G1000** in the EFB app to load it after all, or get
-  to its start before you have flown to be asked again.
-  [Why](rules.md#the-avionics)
+  to its start before you have flown to be asked again. If you closed
+  the G1000's question with CLR, it loads there by itself, without
+  asking. [Why](rules.md#the-avionics)
 
 - `EDDP-EDAC loaded; 2 points not found yet, retrying`
 
