@@ -1030,19 +1030,14 @@
           ? "Route " + escapeHtml(d.route.name)
           : "Route",
       );
-      this.part(
-        "routeLine",
-        status
-          ? markedHtml(
-              s.failing !== null
-                ? "warn"
-                : page.send || page.asked || page.loading
-                  ? "busy"
-                  : sentMark(sent, status),
-              status,
-            )
-          : "",
-      );
+      const { mark, text } =
+        s.failing === null && (page.send || page.asked || page.loading)
+          ? routeSaid(page, status)
+          : {
+              mark: s.failing !== null ? "warn" : sentMark(sent, status),
+              text: status,
+            };
+      this.part("routeLine", text ? markedHtml(mark, text) : "");
       const send = s.sendText();
       this.refs.send.instance.textContent = send;
       this.refs.sendHere.instance.textContent = send;

@@ -2015,3 +2015,194 @@ test("nmText: to a tenth below 10 NM, else whole, just beyond NEAR_START_M round
     }
   }
 });
+
+test("Sender: a route that ends where the aircraft is parked says so, with what to do, amber once saved for this flight", async () => {
+  const SWAPPED =
+    "EDAA-EDBB ends here. To fly it from here, reverse it in SkyDemon and save it";
+  // On the ground at the end of ROUTE, 39 NM from its start: what the page
+  // says of route, SimVars values, with box besides.
+  const swapped = async (route, values, box) => {
+    const t = routeSender(Object.assign({ route }, box));
+    Object.assign(t.values, { "PLANE LONGITUDE": 8 }, values);
+    await poll(t.s);
+    await poll(t.s);
+    return Object.assign(t, { said: plain(t.s.page.get().swapped) });
+  };
+  const NEW_ROUTE = Object.assign({}, ROUTE, { savedAt: 2000000 });
+
+  const old = await swapped(OLD_ROUTE);
+  assert.deepEqual(old.said, { text: SWAPPED, warn: false });
+  // What the page says of the route itself stays, for once it left.
+  assert.equal(old.s.status.get(), noRoute(39));
+  // Saved for this flight: a warning, also the notification.
+  const now = await swapped(NEW_ROUTE);
+  assert.deepEqual(now.said, { text: SWAPPED, warn: true });
+  assert.deepEqual(
+    now.live.map((n) => [n.description, n.style]),
+    [[SWAPPED, "warning"]],
+  );
+  // In the air: as any route saved in flight.
+  now.values["SIM ON GROUND"] = 0;
+  now.s.refreshPage();
+  assert.equal(now.s.page.get().swapped, null);
+  assert.equal(now.s.status.get(), OFFERED);
+
+  const at = (lon) => Object.assign({}, ROUTE.points[0], { lon });
+  const ends = (route, end) =>
+    Object.assign({}, route, {
+      points: ROUTE.points.slice(0, -1).concat(at(end)),
+    });
+  for (const [what, route, values, box] of [
+    // 5.4 NM from its end.
+    ["not at its end", OLD_ROUTE, { "PLANE LONGITUDE": 7.86 }],
+    ["neither at its start nor its end", NEW_ROUTE, { "PLANE LONGITUDE": 6 }],
+    // Airports 3.9 NM apart, both within 5 NM.
+    ["close together", ends(NEW_ROUTE, 7.1), { "PLANE LONGITUDE": 7.1 }],
+    ["a round trip", ends(NEW_ROUTE, 7), { "PLANE LONGITUDE": 7 }],
+    // Also where it waits for the pilot, who answered KEEP there.
+    ...[7, 7.1].map((lon) => [
+      "kept at its start, " + lon,
+      Object.assign(ends(NEW_ROUTE, lon), { routeState: "kept" }),
+      { "PLANE LONGITUDE": lon },
+      { g1000: true },
+    ]),
+    // Another route of its file may start here.
+    ["picked", Object.assign({}, NEW_ROUTE, { picked: true })],
+    [
+      "too many points for the avionics",
+      Object.assign({}, NEW_ROUTE, { routeState: "tooMany" }),
+      {},
+      { g1000: true },
+    ],
+    ["in the air", NEW_ROUTE, { "SIM ON GROUND": 0 }],
+  ]) {
+    const t = await swapped(route, values, box);
+    assert.equal(t.said, null, what);
+  }
+
+  // Sent all the same, also where that failed.
+  for (const [sendFails, said] of [
+    [false, "Handed to the avionics at 01:00Z"],
+    [true, "Not sent (MSFS error)"],
+  ]) {
+    const t = await swapped(OLD_ROUTE, {}, { sendFails });
+    assert.notEqual(t.said, null);
+    t.s.sendNewest();
+    await settle();
+    assert.equal(t.s.status.get(), said);
+    assert.equal(t.s.page.get().swapped, null);
+  }
+
+  // Just flown here: not from the landing on, nor in the turnaround, though
+  // it waits for a tap.
+  const kept = Object.assign({}, OLD_ROUTE, { routeState: "kept" });
+  const t = routeSender({ route: kept, g1000: true });
+  await poll(t.s);
+  // Lifting off right at its start.
+  t.values["E:ZULU TIME"] += 1;
+  t.s.tracker.tick(null);
+  Object.assign(t.values, {
+    "SIM ON GROUND": 0,
+    "GROUND VELOCITY": 90,
+    "PLANE ALT ABOVE GROUND": 1000,
+    "PLANE LONGITUDE": 7.01,
+  });
+  await efbLandedAtEnd(t);
+  assert.equal(t.s.page.get().send, true);
+  assert.equal(t.s.page.get().swapped, null);
+  await efbTurnAround(t);
+  assert.match(t.s.status.get(), /^EDAA-EDBB flown\. /);
+  assert.equal(t.s.page.get().swapped, null);
+});
+
+test("Sender: a route that ends where the aircraft is parked, saved during the flight: between flights, and once an answer can't be read, the page says that alone, though the avionics still ask", async () => {
+  const SAVED = Object.assign({}, ROUTE, {
+    savedAt: 2000000,
+    routeState: "asked",
+  });
+  for (const [what, says] of [
+    [(t) => t.s.leaveFlight(), "Waiting for the flight to start"],
+    [
+      (t) => t.s.unreadableAnswer(new Error("no JSON")),
+      "SkyDemonConnect's route can't be read",
+    ],
+  ]) {
+    const t = routeSender({ route: SAVED, g1000: true });
+    t.values["PLANE LONGITUDE"] = 8;
+    await poll(t.s);
+    await poll(t.s);
+    assert.equal(t.s.page.get().swapped.warn, true);
+    what(t);
+    assert.equal(t.s.page.get().asked, true);
+    assert.equal(t.s.status.get(), says);
+    assert.equal(t.s.page.get().swapped, null, says);
+  }
+});
+
+test("Sender: the way back saved at the start of the way out, also one the avionics never took: nothing of reversing it", async () => {
+  const back = (box) =>
+    Object.assign({}, box.route, {
+      id: "back",
+      name: "EDBB-EDAA",
+      savedAt: 2000000,
+      points: ROUTE.points.slice().reverse(),
+      routeState: box.g1000 ? "asked" : "",
+    });
+  const way = (routeState) =>
+    Object.assign({}, ROUTE, { savedAt: 1500000, routeState });
+  for (const [what, box, says] of [
+    ["sent", { route: way("") }, /^Handed to the avionics /],
+    [
+      "the send failed",
+      { route: way(""), sendFails: true },
+      /^Not sent \(MSFS error\)$/,
+    ],
+    ["kept", { route: way("kept"), g1000: true }, /not loaded: /],
+  ]) {
+    const t = routeSender(box);
+    await poll(t.s);
+    await poll(t.s);
+    await settle();
+    assert.match(t.s.status.get(), says, what);
+    box.route = back(box);
+    await poll(t.s);
+    await poll(t.s);
+    const page = t.s.page.get();
+    assert.ok(page.send || page.asked, what);
+    assert.equal(page.swapped, null, what);
+    assert.ok(!t.live.some((n) => n.style === "warning"), what);
+  }
+});
+
+test("Sender: another route to where the aircraft lands, saved in flight and never sent: planned for later, not flown, only where the avionics took the one of the flight", async () => {
+  for (const [sendFails, says, swapped] of [
+    [false, /^No route for this flight: /, true],
+    [true, / flown\. /, false],
+  ]) {
+    const box = { route: Object.assign({}, ROUTE), sendFails };
+    const t = routeSender(box);
+    await poll(t.s);
+    await poll(t.s);
+    await settle();
+    // Lifting off right at its start.
+    t.s.tracker.tick(null);
+    Object.assign(t.values, {
+      "E:ZULU TIME": 3601,
+      "SIM ON GROUND": 0,
+      "GROUND VELOCITY": 90,
+      "PLANE ALT ABOVE GROUND": 1000,
+      "PLANE LONGITUDE": 7.01,
+    });
+    t.s.tracker.tick(null);
+    const start = { name: "EDCC", type: "Aerodrome", lat: 51.2, lon: 8 };
+    box.route = Object.assign({}, ROUTE, {
+      id: "later",
+      savedAt: 2000000,
+      points: [start, ROUTE.points[ROUTE.points.length - 1]],
+    });
+    await efbLandedAtEnd(t);
+    await efbTurnAround(t);
+    assert.match(t.s.status.get(), says);
+    assert.equal(!!t.s.page.get().swapped, swapped, "failed: " + sendFails);
+  }
+});

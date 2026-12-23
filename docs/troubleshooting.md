@@ -191,6 +191,14 @@ With the EFB app's words in brackets, where they differ.
   [A flight without a route](efb.md#a-flight-without-a-route).
   [Why](rules.md#which-route-counts)
 
+- EFB:
+  `EDDP-EDAC ends here. To fly it from here, reverse it in SkyDemon and save it`
+
+  You are at the route's destination, not its start: do so, or plan the
+  next route. In amber, you saved it for this flight, so start and
+  destination may be swapped. To load it all the same, tap **Send to
+  avionics** or **Load in the G1000**. [Why](rules.md#which-route-counts)
+
 - `EDDP-EDAC flown. Next: save a route in SkyDemon` (EFB:
   `EDDP-EDAC flown. For the next flight, save its route in SkyDemon`)
 

@@ -2695,6 +2695,15 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
   // On the way to its start, what happened to the route.
   all.steps = step(1, "At its start", "Not at the route's start");
   assert.equal(of(all), "busy|Not sent: a new route|");
+  // That it ends here instead, amber where that is surely a mistake.
+  for (const [warn, mark] of [
+    [true, "warn"],
+    [false, "busy"],
+  ]) {
+    all.page.swapped = { text: "A-B ends here", warn };
+    assert.equal(of(all), mark + "|A-B ends here|");
+  }
+  all.page.swapped = null;
   all.page.send = false;
   assert.equal(of(all), "busy|Set up now: waits|");
   // The next route's card says so, and what then happens.

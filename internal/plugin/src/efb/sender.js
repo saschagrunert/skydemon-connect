@@ -21,8 +21,9 @@
    * load warns, see Sender.loadsMissed; flown, whether the aircraft has
    * flown, until a turnaround, see Sender.setupFlew; left, a number raised
    * as the aircraft leaves the blocks, or takes off without that seen, see
-   * Tracker.left; flight, the flight it is of, see Sender.flight.
-   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number }} PageState
+   * Tracker.left; flight, the flight it is of, see Sender.flight; swapped,
+   * that the newest route ends here, see Sender.swapped.
+   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null }} PageState
    */
 
   /**
@@ -45,6 +46,7 @@
       flown: false,
       left: 0,
       flight: 0,
+      swapped: null,
     };
   }
 
@@ -155,6 +157,10 @@
       // page said before it.
       this.sentId = null;
       this.pending = null;
+      // startRoute is the last route that was the newest while the aircraft
+      // was at its start, null without: see hasNext and planned.
+      /** @type {ServerRoute | null} */
+      this.startRoute = null;
       // resendId is the route sent by itself with positions for navaids
       // and waypoints not found, sent once more when they are, and
       // setupHeld its cockpit set-up held back until then, see sendNow:
@@ -653,6 +659,7 @@
         flown: this.flewSeen !== false,
         left: this.tracker.left + (this.times.get().offBlocks !== null ? 1 : 0),
         flight: this.flight,
+        swapped: this.swapped(),
       };
       now.missed = this.loadsMissed(now.load);
       if (JSON.stringify(now) !== JSON.stringify(was)) {

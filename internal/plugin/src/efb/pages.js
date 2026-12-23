@@ -154,6 +154,21 @@
   }
 
   /**
+   * What the page says of a route to send or load, or that the avionics ask
+   * about, see PageState, and its dot's mark: that it ends here, see
+   * Sender.swapped, amber where it warns, else status, blue.
+   * @param {PageState} page
+   * @param {string} status
+   */
+  function routeSaid(page, status) {
+    const { swapped } = page;
+    return {
+      mark: swapped && swapped.warn ? "warn" : "busy",
+      text: swapped ? swapped.text : status,
+    };
+  }
+
+  /**
    * What the status line says on every page: the most urgent of what the
    * app has to say, else what happened to the route and the cockpit:
    * mark, its dot's, see markedHtml, text, and note, at its end, which
@@ -190,7 +205,8 @@
     // A route to send or load, or a tap that asked for it, or the
     // avionics' question.
     if (s.page.send || s.page.asked || s.page.loading) {
-      return { mark: "busy", text: status, note: "" };
+      const { mark, text } = routeSaid(s.page, status);
+      return { mark, text, note: "" };
     }
     // What a tap on Set up the cockpit now does, else nothing: not over what
     // the next route's card says, that it sets up once parked.

@@ -313,6 +313,20 @@
   }
 
   /**
+   * What the page says of the newest route, by its name, as the aircraft
+   * stands at its destination, not at its start, not flown there: as if
+   * the two were swapped, see Sender.swapped. True of one flown there
+   * another evening too, which can't be told apart.
+   * @param {string} name
+   */
+  function swappedText(name) {
+    return (
+      name +
+      " ends here. To fly it from here, reverse it in SkyDemon and save it"
+    );
+  }
+
+  /**
    * What the page says as SkyDemonConnect answers without a route: why,
    * reason, where it says, else that none was saved yet. Also where a
    * route plugin loads the routes, as it has none to load either. Of
