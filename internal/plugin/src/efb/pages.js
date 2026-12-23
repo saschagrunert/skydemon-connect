@@ -969,6 +969,16 @@
   }
 
   /**
+   * To change tanks, below the fuel, as HTML, see TankWatch: "" where not.
+   * @param {Live | null} live
+   */
+  function tanksHtml(live) {
+    return live && live.tanks
+      ? '<div class="sdc-warn">' + escapeHtml(live.tanks) + "</div>"
+      : "";
+  }
+
+  /**
    * The destination of a route the aircraft landed at: its name, and that
    * in full.
    * @typedef {{ name: string, full: string }} LandedAt

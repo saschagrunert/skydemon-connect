@@ -45,9 +45,10 @@
    * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
    * SimWeather.nearest, null or none for none, metarThere the one nearest
-   * the destination on the way in, see Sender.metarThere, and fis, the FIS
-   * where the aircraft flies, see FlightFis.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null }} Live
+   * the destination on the way in, see Sender.metarThere, fis, the FIS
+   * where the aircraft flies, see FlightFis, and tanks, to change them, ""
+   * where not, see TankWatch.
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
    */
 
   /**

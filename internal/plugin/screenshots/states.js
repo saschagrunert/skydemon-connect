@@ -819,6 +819,30 @@
         await flying(app);
       },
     },
+    // The same in an aircraft that burns from one tank at a time, on its
+    // left one for long: time to change.
+    tanks: {
+      widths: [1280],
+      simVars: AIRCRAFT,
+      errors: ["[SkyDemonConnect] Change tanks: left 51.7, right 69.3 L"],
+      async setup(app) {
+        const { sender, values } = app;
+        await flying(app);
+        let tanks = "";
+        for (let s = 0; s <= 65; s++) {
+          const left = 13.8 - (8.4 * s) / 3600;
+          Object.assign(values, {
+            "E:SIMULATION TIME": s,
+            "FUEL LEFT QUANTITY": left,
+            "FUEL TANK LEFT MAIN QUANTITY": left,
+            "FUEL RIGHT QUANTITY": 18.3,
+            "FUEL TANK RIGHT MAIN QUANTITY": 18.3,
+          });
+          tanks = sender.tanks.look(sender.tracker, 1, "L", 6);
+        }
+        sender.live.set(Object.assign({}, sender.live.get(), { tanks }));
+      },
+    },
     // At the destination, the engine running still: the flight summed up,
     // and the file's next route from there, sent, with what to do for it,
     // above its pilot log.

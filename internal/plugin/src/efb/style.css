@@ -197,6 +197,9 @@
   flex: 1 1 13em;
   margin-bottom: 0;
 }
+.skydemon-connect .sdc-pairs + .sdc-warn {
+  padding-top: 8px;
+}
 .skydemon-connect .sdc-three .sdc-figure {
   width: 33.33%;
   box-sizing: border-box;

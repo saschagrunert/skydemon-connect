@@ -57,7 +57,7 @@ stand in their rules.
 | 6 s, 12 s                        | an MFD text shows at least; at most                                                                                                                                     |
 | 10 s                             | a tapped frequency's result shows                                                                                                                                       |
 | 5 min                            | a turnaround without engines or brake; METARs looked up; VATSIM's off-block time rounded; a cruise measured; the EFB page opened with MSFS                              |
-| 30 min                           | the nearest METAR kept; the fuel at the destination                                                                                                                     |
+| 30 min                           | the nearest METAR kept; the fuel at the destination; one tank below the other                                                                                           |
 | 2 h                              | a station's METAR kept; a SimBrief plan past its off-block time                                                                                                         |
 | 0.2 gal, 1 gal                   | a change that sets the fuel totalizer, fuel added; fuel taken out                                                                                                       |
 | 3 %, 10 %                        | a steady cruise: true airspeed; fuel flow                                                                                                                               |
@@ -469,7 +469,7 @@ Guide: [The EFB app](efb.md).
 ## The pilot log
 
 <!-- efb/html.js, route.js, tuning.js, tracker.js, plan-log.js, weather.js,
-runway.js, constants.js; route-plugin/avionics-plan.js -->
+runway.js, tanks.js, constants.js; route-plugin/avionics-plan.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
 
@@ -496,7 +496,9 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    planned, at the route's level, plus the unusable fuel, in red at or
    below that; only with a burn planned, in the air, without unlimited
    fuel, once it was so for a minute, which a climb of 150 ft/min or
-   more counts back, until enough for 2 minutes more.
+   more counts back, until enough for 2 minutes more. Change tanks: of
+   the two largest, alike, of one engine, no DA40 NG's or TDI's, the one
+   that fell alone for a minute holds 30 minutes' average burn less.
 
 How it follows the flight:
 
