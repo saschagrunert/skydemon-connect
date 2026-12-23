@@ -29,6 +29,9 @@ type Cruise struct {
 	Kt          float64
 	LevelFt     int
 	FlightLevel bool
+	// Below is whether that level is below those the profile has an
+	// airspeed for: Kt is of its lowest then.
+	Below bool
 }
 
 // PickCruise notes in p the cruise profile of SkyDemon's aircraft a as
@@ -308,7 +311,10 @@ func cruiseAt(c *flightplan.CruiseProfile, levelFt int, atFlightLevel bool) (Cru
 		return Cruise{}, false
 	}
 
-	return Cruise{Profile: c.Name, Kt: tas, LevelFt: levelFt, FlightLevel: atFlightLevel}, true
+	return Cruise{
+		Profile: c.Name, Kt: tas, LevelFt: levelFt, FlightLevel: atFlightLevel,
+		Below: levelFt < c.Entries[0].LevelFt,
+	}, true
 }
 
 // closest is the one of profiles whose true airspeed at levelFt, a flight

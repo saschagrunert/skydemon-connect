@@ -467,13 +467,15 @@ func (e importError) Error() string { return string(e) }
 // outcome is what an import tells: text, an error with isErr; or, with
 // ask, the ID of the question text asks, see ask. box is the text of a
 // plan saved for the tray's box, on lines of their own, see saved, kept
-// what they say of the pilot's changes, see keepChanges, "" for none,
-// warns whether they start with check's warning, and opens whether
-// SkyDemon can open the plan, see canOpen.
+// what they say of the pilot's changes, see keepChanges, and apart of how
+// the aircraft differs from SimBrief's, see prepared, "" for none, warns
+// whether they start with check's warning, and opens whether SkyDemon can
+// open the plan, see canOpen.
 type outcome struct {
 	text  string
 	box   string
 	kept  string
+	apart string
 	warns bool
 	opens bool
 	isErr bool
@@ -606,11 +608,14 @@ func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) outc
 
 // prepared is what save writes a plan with, see prepare: the aircraft in
 // SkyDemon, nil for none, the notes, each with a space before it or "",
-// and the aircraft as the log names it.
+// and the aircraft as the log names it; apart, one of the notes, is how it
+// differs from SimBrief's, see apartText, and values, for the log, what
+// simbrief.Compare compared.
 type prepared struct {
-	ref      *flightplan.Aircraft
-	notes    []string
-	aircraft string
+	ref           *flightplan.Aircraft
+	notes         []string
+	aircraft      string
+	apart, values string
 }
 
 // prepare is what save writes plan into dir with, the cruise profile
@@ -624,18 +629,28 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		s.log.Printf("simbrief: aircraft: %s", prose.OneLineErr(err))
 	}
 
-	var ref *flightplan.Aircraft
+	var (
+		ref           *flightplan.Aircraft
+		apart, values string
+	)
 
 	unread := err != nil
 	notes := []string{noAircraftText}
 	aircraft := "no aircraft of its registration in " + aircraftDir + noneOfType(plan, unread)
 
 	if found {
+		if weights := matched.PickWeight(plan); weights != "" {
+			s.log.Printf("simbrief: %s", weights)
+		}
+
 		s.pickNewest(ctx, dir, &matched)
 
 		a := &matched.Aircraft
+		match := matchText(plan, &matched, unread)
+		compared, both := simbrief.Compare(plan, a)
+		apart, values = apartText(plan, &matched, match, compared), both
 
-		ref, notes = a, []string{matchText(plan, &matched, unread)}
+		ref, notes = a, []string{match, compared}
 		if cruise := simbrief.PickCruise(plan, a, s.newestCruise(ctx, dir, a)); cruise != "" {
 			notes = append(notes, " "+cruise)
 		}
@@ -661,7 +676,7 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		notes = slices.Insert(notes, 0, " "+proc+".")
 	}
 
-	return prepared{ref: ref, notes: notes, aircraft: aircraft}
+	return prepared{ref: ref, notes: notes, aircraft: aircraft, apart: apart, values: values}
 }
 
 // matchedLog is what the log adds to the aircraft matched for plan,
@@ -671,12 +686,7 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 // D-EXXA", ", the first by its file's name of 2 of type C182, of 3 with
 // D-EXXA", or ", T182 like the plan's C182, of 2 with D-EXXA".
 func matchedLog(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) string {
-	with := prose.OneLineAll(matched.Registration)
-
-	which := "the first by its file's name"
-	if matched.Newest {
-		which = "the newest route's"
-	}
+	with, which := prose.OneLineAll(matched.Registration), whichLog(matched)
 
 	switch {
 	case matched.Registered == 0:
@@ -699,6 +709,25 @@ func matchedLog(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) str
 
 	return fmt.Sprintf(", %s of %d with %s, %s", which, matched.Registered, with,
 		noType(plan, unread))
+}
+
+// whichLog is which of those that match alike matched is, for matchedLog,
+// see alikeText.
+func whichLog(matched *simbrief.Matched) string {
+	which := "the first by its file's name"
+
+	switch {
+	case len(matched.Alike) == 1:
+		which = "the only one"
+	case matched.Newest:
+		which = "the newest route's"
+	}
+
+	if matched.ByWeight {
+		which += " whose maximum takeoff weight fits,"
+	}
+
+	return which
 }
 
 // likeWhat is what of a is of the model of the type typ, see
@@ -765,11 +794,14 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) outcome {
 		return failed(s.saveFailedText(err, dir))
 	}
 
-	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s",
+	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s%s",
 		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, p.aircraft,
-		filepath.Join(dir, name), strings.Join(notes, ""))
+		filepath.Join(dir, name), p.values, strings.Join(notes, ""))
 
-	return s.saved(plan, name, notes)
+	out := s.saved(plan, name, notes)
+	out.apart = p.apart
+
+	return out
 }
 
 // saveFailedText is what to tell of err, why plan couldn't be written

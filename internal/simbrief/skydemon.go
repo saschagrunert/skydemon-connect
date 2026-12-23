@@ -190,9 +190,10 @@ type Matched struct {
 	Registered, OfType int
 	// Alike are those that match as well as the one picked, it among
 	// them, the first by its file's name unless Newest: the one the newest
-	// route has, see NewestAircraft.
-	Alike  []flightplan.Aircraft
-	Newest bool
+	// route has, see NewestAircraft. With ByWeight only those of them are
+	// left whose weight fits, see PickWeight.
+	Alike            []flightplan.Aircraft
+	Newest, ByWeight bool
 	// ByType is whether its type is the plan's: of those of the
 	// registration, the one of the type, else, without one of the
 	// registration, the only one of the type. ByModel is whether, of

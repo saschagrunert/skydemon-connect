@@ -1237,15 +1237,15 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
-// checkFuel checks a's capacities, fuel and empty weight against want's.
+// checkFuel checks a's capacities, fuel and weights against want's.
 func checkFuel(t *testing.T, a, want *flightplan.Aircraft) {
 	t.Helper()
 
 	if !slices.Equal(a.Capacities, want.Capacities) || a.FuelMass != want.FuelMass ||
 		a.FuelKgPerL != want.FuelKgPerL || a.FuelShown != want.FuelShown ||
-		a.EmptyKg != want.EmptyKg || a.FuelUnusable != want.FuelUnusable {
-		t.Errorf("fuel: %+v, %v, %v, %q, %v, %v", a.Capacities, a.FuelMass, a.FuelKgPerL,
-			a.FuelShown, a.EmptyKg, a.FuelUnusable)
+		a.MaxKg != want.MaxKg || a.EmptyKg != want.EmptyKg || a.FuelUnusable != want.FuelUnusable {
+		t.Errorf("fuel: %+v, %v, %v, %q, %v, %v, %v", a.Capacities, a.FuelMass, a.FuelKgPerL,
+			a.FuelShown, a.MaxKg, a.EmptyKg, a.FuelUnusable)
 	}
 }
 
@@ -1292,10 +1292,10 @@ func TestAircraftIn(t *testing.T) {
 	}
 
 	// The tanks' capacities, in litres, the diesel's density, the unit
-	// SkyDemon shows it in, the empty weight and the unusable fuel.
+	// SkyDemon shows it in, the weights and the unusable fuel.
 	checkFuel(t, &all[0], &flightplan.Aircraft{
 		Capacities: []float64{77, 0, 0, 0, 0, 0, 77}, FuelKgPerL: 0.84,
-		FuelShown: flightplan.FuelShownUSGallons, EmptyKg: 824.6, FuelUnusable: 6,
+		FuelShown: flightplan.FuelShownUSGallons, MaxKg: 1150, EmptyKg: 824.6, FuelUnusable: 6,
 	})
 
 	all, err = flightplan.AircraftIn(fstest.MapFS{

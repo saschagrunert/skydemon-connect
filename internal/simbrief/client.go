@@ -83,6 +83,9 @@ type Plan struct {
 	// none, for SimBrief's page to name it by, not for Match, which
 	// takes AircraftType.
 	AirframeID, AirframeType string
+	// MaxTakeoffKg is the airframe's maximum takeoff weight, in kg, 0
+	// without, see Matched.PickWeight.
+	MaxTakeoffKg float64
 	// Procedures are the SID and the STAR of an IFR plan, which Points
 	// leave out but for the SID's last fix, where it ends; the STAR
 	// starts at the point before its fixes, Via.

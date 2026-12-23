@@ -227,13 +227,16 @@ type apiOFP struct {
 // pax_count passengers, pax_weight each, and cargo, the bags and freight
 // together, which payload, if given, is the sum of; oew is the
 // aircraft's empty weight, which a GA airframe's plan was seen to give
-// without the pilot, its one passenger the pilot, see crewInOEW.
+// without the pilot, its one passenger the pilot, see crewInOEW;
+// max_tow_struct is its maximum takeoff weight, while max_tow, unused, may
+// be lower for the runway.
 type apiWeights struct {
-	OEW       number `json:"oew"`
-	PaxCount  number `json:"pax_count"`
-	PaxWeight number `json:"pax_weight"`
-	Cargo     number `json:"cargo"`
-	Payload   number `json:"payload"`
+	OEW          number `json:"oew"`
+	MaxTOWStruct number `json:"max_tow_struct"`
+	PaxCount     number `json:"pax_count"`
+	PaxWeight    number `json:"pax_weight"`
+	Cargo        number `json:"cargo"`
+	Payload      number `json:"payload"`
 }
 
 // apiAirport is the origin or the destination. CONFIRMED: their
@@ -723,9 +726,9 @@ func asRead(ofp *apiOFP, p *Plan) string {
 		// Last, so that the cap cuts them rather than the alternate's.
 		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),
 		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + " (in units)",
-		"weights oew " + numText(w.OEW) + ", pax_count " + numText(w.PaxCount) +
-			", pax_weight " + numText(w.PaxWeight) + ", cargo " + numText(w.Cargo) +
-			", payload " + numText(w.Payload) + " (in units)",
+		"weights oew " + numText(w.OEW) + ", max_tow_struct " + numText(w.MaxTOWStruct) +
+			", pax_count " + numText(w.PaxCount) + ", pax_weight " + numText(w.PaxWeight) +
+			", cargo " + numText(w.Cargo) + ", payload " + numText(w.Payload) + " (in units)",
 	}
 
 	return oneLine(strings.Join(parts, "; "), maxRead)

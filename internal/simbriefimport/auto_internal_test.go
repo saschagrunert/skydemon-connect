@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/balloon"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
@@ -847,6 +848,52 @@ func TestAutoGivesWay(t *testing.T) {
 		cancel()
 		<-ended
 	})
+}
+
+// The balloon of a new plan says too how SkyDemon's aircraft differs from
+// SimBrief's, in its type or its weight, where that fits it whole.
+func TestAutoTellsAircraft(t *testing.T) {
+	t.Parallel()
+
+	const (
+		weight = "SkyDemon has 1,200 kg: check the aircraft."
+		typ    = "of type DA40, not SimBrief's TBM9: pick yours in SkyDemon if it isn't."
+	)
+
+	for _, tc := range []struct{ name, typ, want, logged string }{
+		{
+			"Test Trainer", "DA40", " SimBrief plans with 1,300 kg maximum takeoff weight, your " +
+				"Test Trainer in " + weight, weight,
+		},
+		{strings.Repeat("Long", 20), "DA40", "", weight},
+		{
+			"Test Trainer", "TBM9", " The route has SkyDemon's Test Trainer, its only aircraft of " +
+				"D-EXXX, " + typ, typ,
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			a := newAutoSim(t)
+			dir := flightplan.AircraftFolder(a.routes)
+
+			err := os.MkdirAll(dir, 0o700)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			testutil.WriteFile(t, filepath.Join(dir, "a.aircraft"), `<Aircraft Name="`+tc.name+
+				`" Registration="D-EXXX" Type="DA40" MaximumWeight="1200" />`)
+			a.makes("1", "EDDK", "EDLN")
+			a.plan.AirframeID, a.plan.AircraftType = "123456_1", tc.typ
+			a.plan.MaxTakeoffKg = 1300
+			a.run(5 * time.Minute)
+
+			want := newTitle + ": " + fmt.Sprintf(newText, "EDDK-EDLN", simbrief.FileName) + tc.want
+			if len(a.told) != 1 || a.told[0] != want ||
+				!strings.Contains(a.out.String(), tc.logged) {
+				t.Errorf("%s, %s: told %q, want %q\n%s", tc.name, tc.typ, a.told, want, a.out)
+			}
+		})
+	}
 }
 
 // What is told of new plans, of codes of 4 letters, fits a balloon whole.

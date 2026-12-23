@@ -1068,6 +1068,10 @@ The EFB app shows most of them too.
 
 - `The route has SkyDemon's Cessna 182, the first of its 2 aircraft of D-EXXA of type C182: pick yours in SkyDemon if it isn't.`,
   `… of its 2 aircraft of D-EXXA of type C182 the one your newest route has: …`,
+  `… its only aircraft of D-EXXA of type C182 whose maximum takeoff weight fits SimBrief's.`,
+  `… of its 2 aircraft of D-EXXA of type C182 whose maximum takeoff weight fits SimBrief's the one your newest route has: …`,
+  `SimBrief plans with 1,400 kg maximum takeoff weight, your Cessna 182 in SkyDemon has 1,300 kg: check the aircraft.`,
+  `SimBrief plans with 180 kt cruise airspeed, the closest of your Cessna 182 in SkyDemon is 140 kt: check the aircraft.`,
   `… its only aircraft of D-EXXA, of type C182, not SimBrief's TBM9: …`,
   `… No aircraft of its registration in SkyDemon: pick the aircraft in SkyDemon.`,
   `Payload: SkyDemon's defaults, as SimBrief's plan gives no payload.`,
@@ -1081,7 +1085,9 @@ The EFB app shows most of them too.
   or `… gives them in units that can't be read.`,
   `SimBrief's plan gives no cruise airspeed, so the route names no cruise profile: …`
 
-  Check the aircraft, its cruise profile and load in SkyDemon.
+  Check the aircraft, its weights, cruise profile and load in SkyDemon.
+  Where the maximum takeoff weight picks the wrong aircraft, or yours in
+  SkyDemon is right, correct it in the airframe you saved in SimBrief.
   [Why](rules.md#simbriefs-import)
 
 - `SimBrief's plan has no one aboard: the pilot's seat keeps SkyDemon's weight.`,
