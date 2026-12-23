@@ -247,7 +247,7 @@ func TestAsRead(t *testing.T) {
 
 	for _, want := range []string{
 		"; units lbs; fuel plan_ramp 500 (in units); weights oew 2400, " +
-			"pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)",
+			"max_tow_struct 3600, pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)",
 		"initial_altitude 33000 ft, atc level -, trans_alt 18000 ft, cruise_tas 448 kt; ",
 		"time_generated 2026-11-18 11Z; ",
 		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); ",
@@ -284,7 +284,7 @@ func TestAsRead(t *testing.T) {
 
 	for _, want := range []string{
 		"left out: alternate EDDL: no valid position; units kgs; fuel plan_ramp - " +
-			"(in units); weights oew -, pax_count -, pax_weight -, cargo -, " +
+			"(in units); weights oew -, max_tow_struct -, pax_count -, pax_weight -, cargo -, " +
 			"payload - (in units)",
 		"sched_out -, sched_off -; ",
 		"initial_altitude 3500 ft, atc level A035, trans_alt - ft, cruise_tas - kt",

@@ -56,10 +56,10 @@ const (
 	payloadSlack   = 0.01
 )
 
-// loadsOf notes the OFP's block fuel and its payload in p, in kg: for
-// each, only where the OFP gives all of it, in units it names, which p
-// notes as Pounds or not, or as UnitsUnread where it gives any of them in
-// others.
+// loadsOf notes the OFP's block fuel, its payload and the airframe's
+// maximum takeoff weight in p, in kg: for each, only where the OFP gives
+// all of it, in units it names, which p notes as Pounds or not, or as
+// UnitsUnread where it gives fuel or payload in others.
 func loadsOf(p *Plan, ofp *apiOFP) {
 	w := &ofp.Weights
 
@@ -73,6 +73,10 @@ func loadsOf(p *Plan, ofp *apiOFP) {
 	p.Pounds = perUnit != 1
 	p.Fuel = fuelOf(ofp.Fuel.PlanRamp, perUnit)
 	p.Payload = payloadOf(w, perUnit)
+
+	if kg, ok := inKg(w.MaxTOWStruct, perUnit); ok {
+		p.MaxTakeoffKg = kg
+	}
 }
 
 // payloadOf is the payload of an OFP's weights w, of perUnit kg each,

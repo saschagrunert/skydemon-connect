@@ -1047,20 +1047,22 @@ times an hour at most.
 | Rules          | IFR as SkyDemon's IFR+VFR, which keeps its VFR charts; the forms and MSFS's flight plans take that as IFR                                                                                                             |
 | Departure time | the off-block time, `sched_out`, else the takeoff time, in UTC                                                                                                                                                        |
 
-1. The aircraft is the one in SkyDemon's `Aircraft` folder with the
-   registration of SimBrief's airframe, whatever its dashes; of several,
-   the one of the plan's ICAO type, else the only one of its model; of
-   several left, the one your newest route has, of your 50 newest, else
-   the first by file name; of none, e.g. for SimBrief's own airframes,
-   the only one of the plan's type. The text says where it may not be
-   yours.
+1. The aircraft is the one in SkyDemon's `Aircraft` folder with
+   SimBrief's registration, whatever its dashes; of several, the one of
+   the plan's ICAO type, else the only one of its model; then those
+   within 3 % of your saved SimBrief airframe's maximum takeoff weight,
+   if the others' are 3 % further off; then your newest route's, of your
+   50 newest, else the first by file name; of none, e.g. for SimBrief's
+   own airframes, the only one of the plan's type. The text says where it
+   may not be yours, or is 5 % off that weight or, not below its
+   profile's levels, 20 % off that airframe's cruise airspeed.
 2. One model has the same three digits or more, e.g. a T182 and a C182,
    or one maker and two digits or more of one within the other's, e.g.
    a `Beechcraft Bonanza G36` and a BE36; a name's avionics or engine
    power make none.
-3. The cruise profile is the one your newest route with that aircraft
-   names, of your 50 newest; else the one closest to SimBrief's cruise
-   airspeed at the route's level; else the aircraft's first.
+3. The cruise profile is your newest route's with that aircraft, of your
+   50 newest; else the one closest to SimBrief's cruise airspeed at the
+   route's level; else the aircraft's first.
 4. The block fuel, `plan_ramp`, goes in by the fuel's usual density,
    e.g. 0.72 kg/L for avgas, or by mass, plus the aircraft's unusable
    fuel, as SimBrief plans usable fuel: the main tanks first, then the

@@ -670,7 +670,8 @@ func TestLoadsThresholds(t *testing.T) {
 }
 
 // The OFP's fuel and payload are read in kg, in the units it names, the
-// payload only whole and adding up to its passengers and cargo.
+// payload only whole and adding up to its passengers and cargo, and the
+// airframe's maximum takeoff weight.
 func TestLoadsOf(t *testing.T) {
 	t.Parallel()
 
@@ -680,6 +681,7 @@ func TestLoadsOf(t *testing.T) {
 	}
 
 	if !p.Pounds || !p.Fuel.Known || math.Abs(p.Fuel.Kg-500*kgPerLb) > 1e-9 ||
+		p.MaxTakeoffKg != 3600*kgPerLb ||
 		p.UnitsUnread || p.Payload != (Payload{
 		Passengers: 3, PassengerKg: 190 * kgPerLb, CargoKg: 60 * kgPerLb,
 		OEWKg: 2400 * kgPerLb, Known: true, OEWKnown: true,
@@ -705,6 +707,9 @@ func TestLoadsOf(t *testing.T) {
 				OEWKnown: true,
 			}},
 		},
+		// The structural maximum takeoff weight, not the runway's.
+		{"kgs", `{}`, `{"max_tow":"1100","max_tow_struct":"1200"}`, Plan{MaxTakeoffKg: 1200}},
+		{"kgs", `{}`, `{"max_tow_struct":"-1200"}`, Plan{}},
 		// Without a payload, the passengers and cargo stand.
 		{
 			" KG ", `{"plan_ramp":120}`, `{"pax_count":0,"pax_weight":80,"cargo":0}`,
@@ -771,9 +776,8 @@ func TestLoadsOf(t *testing.T) {
 
 		if got.Fuel != tc.want.Fuel || got.Payload != tc.want.Payload ||
 			got.UnitsUnread != tc.want.UnitsUnread ||
-			got.Pounds != tc.want.Pounds {
-			t.Errorf("%s %s %s: %+v %+v, want %+v %+v", tc.units, tc.fuel, tc.weights,
-				got.Fuel, got.Payload, tc.want.Fuel, tc.want.Payload)
+			got.Pounds != tc.want.Pounds || got.MaxTakeoffKg != tc.want.MaxTakeoffKg {
+			t.Errorf("%s %s %s: %+v, want %+v", tc.units, tc.fuel, tc.weights, got, tc.want)
 		}
 	}
 }

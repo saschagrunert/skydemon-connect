@@ -955,6 +955,115 @@ func TestSimBriefImportAircraftOfTypes(t *testing.T) {
 	}
 }
 
+// Of several that match alike, those of the maximum takeoff weight of the
+// pilot's SimBrief airframe go before the newest route's: the box doesn't
+// say to pick another where one is left, unless it is of another type. By
+// SimBrief's own airframe it is the newest route's; where none fits too, and
+// the box says how it differs.
+func TestSimBriefImportAircraftWeight(t *testing.T) {
+	t.Parallel()
+
+	imp := newTypeImport(t)
+	plan, out := imp.plan, imp.out
+
+	for name, kg := range map[string]int{"Heavy": 1300, "Light": 1200, "Light 2": 1210} {
+		testutil.WriteFile(t, filepath.Join(imp.aircraft, name+" (D-EXXX).aircraft"),
+			fmt.Sprintf(`<Aircraft Name="%s" Registration="D-EXXX" Type="DA40" `+
+				`MaximumWeight="%d" EmptyWeight="800" />`, name, kg))
+	}
+
+	// The newest route has Heavy, the one before Light 2.
+	for name, age := range map[string]time.Duration{"Heavy": time.Hour, "Light 2": 2 * time.Hour} {
+		path, saved := filepath.Join(imp.routes, name+".flightplan"), time.Now().Add(-age)
+		testutil.WriteFile(t, path,
+			`<DivelementsFlightPlanner><AircraftReference Name="`+name+`" Registration="D-EXXX" />`+
+				`<PrimaryRoute Start="N500000.00 E0080000.00" /></DivelementsFlightPlanner>`)
+
+		err := os.Chtimes(path, saved, saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		airframe, typ        string
+		planned              float64
+		aircraft, text, log  string
+		plannedText, ownText string
+	}{
+		{
+			"", "DA40", 1200, "Heavy",
+			"Heavy, of its 3 aircraft of D-EXXX of type DA40 the one your newest route has: pick " +
+				"yours in SkyDemon if it isn't. It is now",
+			"the newest route's of 3 of type DA40, of 3 with D-EXXX, saved as ",
+			"1,200 kg", "1,300 kg",
+		},
+		{
+			"123456_1", "DA40", 1400, "Heavy",
+			"Heavy, of its 3 aircraft of D-EXXX of type DA40 the one your newest route has: pick " +
+				"yours in SkyDemon if it isn't. SimBrief plans with 1,400 kg maximum takeoff " +
+				"weight, your Heavy in SkyDemon has 1,300 kg: check the aircraft. It is now",
+			"the newest route's of 3 of type DA40, of 3 with D-EXXX, saved as ",
+			"1,400 kg", "1,300 kg",
+		},
+		{
+			"123456_1", "DA40", 1200, "Light 2",
+			"Light 2, of its 2 aircraft of D-EXXX of type DA40 whose maximum takeoff weight fits " +
+				"SimBrief's the one your newest route has: pick yours in SkyDemon if it isn't. It " +
+				"is now",
+			"the newest route's whose maximum takeoff weight fits, of 3 of type DA40, of 3 with " +
+				"D-EXXX, saved as ",
+			"1,200 kg", "1,210 kg",
+		},
+		{
+			"123456_1", "DA40", 1290, "Heavy",
+			"Heavy, its only aircraft of D-EXXX of type DA40 whose maximum takeoff weight fits " +
+				"SimBrief's. It is now",
+			"the only one whose maximum takeoff weight fits, of 3 of type DA40, of 3 with D-EXXX, " +
+				"saved as ",
+			"1,290 kg", "1,300 kg",
+		},
+		{
+			"123456_1", "PA28", 1290, "Heavy",
+			"Heavy, its only aircraft of D-EXXX whose maximum takeoff weight fits SimBrief's, as " +
+				"none is of type PA28: pick yours in SkyDemon if it isn't. It is now",
+			"the only one whose maximum takeoff weight fits, of 3 with D-EXXX, none of type PA28, " +
+				"saved as ",
+			"1,290 kg", "1,300 kg",
+		},
+	} {
+		plan.AirframeID, plan.AircraftType, plan.MaxTakeoffKg = tc.airframe, tc.typ, tc.planned
+		before := len(out.String())
+		text, isErr := imp.s.now(t.Context())
+		logged := out.String()[before:]
+
+		if isErr || !strings.Contains(text, " The route has SkyDemon's "+tc.text) {
+			t.Errorf("%s: %q, want %q", tc.log, text, tc.text)
+		}
+
+		for _, want := range []string{
+			`that match alike: "Heavy (D-EXXX)" 1,300 kg, "Light (D-EXXX)" 1,200 kg, ` +
+				`"Light 2 (D-EXXX)" 1,210 kg, `,
+			tc.log + filepath.Join(imp.routes, simbrief.FileName) + "; SimBrief's aircraft and " +
+				"SkyDemon's: maximum takeoff weight " + tc.plannedText + " and " + tc.ownText + ", ",
+		} {
+			if !strings.Contains(logged, want) {
+				t.Errorf("no %q in %s", want, logged)
+			}
+		}
+
+		if r := imp.saved(t, tc.log)[0]; r.Aircraft.Name != tc.aircraft {
+			t.Errorf("%s: route %+v", tc.log, r)
+		}
+
+		// Not the newest route for the next one.
+		err := os.Remove(filepath.Join(imp.routes, simbrief.FileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A record that can't be written doesn't keep an import from replacing
 // the file the import before wrote.
 func TestSimBriefImportUnrecorded(t *testing.T) {

@@ -228,6 +228,8 @@
   },
   "weights": {
     "oew": "2400",
+    "max_tow": "3400",
+    "max_tow_struct": "3600",
     "pax_count": "3",
     "pax_weight": "190",
     "bag_count": "3",
