@@ -74,6 +74,11 @@ func OpenURL(u string) error {
 	return systemLauncher().open(u, seeMaskNoAsync|seeMaskFlagNoUI)
 }
 
+// OpenQuiet opens a file as Open does, but Windows asks for no program
+// where none is registered for its kind, see ProgramFor: a failure is the
+// caller's to tell, as OpenURL's.
+func OpenQuiet(file string) error { return OpenURL(file) }
+
 // launcher opens files and URLs: with shell, ShellExecuteEx, or, while
 // elevated tells this process runs as administrator and desktopIsSelf
 // that the desktop's Explorer runs as its user, with explorer.

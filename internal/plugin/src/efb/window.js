@@ -95,6 +95,10 @@
       },
     ],
     [
+      "openInSkyDemon",
+      { tap: (s) => s.openInSkyDemon(), seen: (s) => s.canOpen.get() },
+    ],
+    [
       "pickFileRoute",
       {
         tap: (s, of) => s.pickFileRoute(Number(of)),

@@ -409,9 +409,15 @@ func (s *Import) importNew(
 
 	// Where the pilot's changes are is news also after another import.
 	since := s.importedSince()
-	s.tell(&balloon.Balloon{
+	b := &balloon.Balloon{
 		Title: newTitle, Text: fmt.Sprintf(newText, plan.Name(), simbrief.FileName) + out.kept,
-	}, func() bool { return out.kept == "" && since() })
+	}
+
+	if out.opens {
+		b.Show = s.Open
+	}
+
+	s.tell(b, func() bool { return out.kept == "" && since() })
 
 	return nil
 }

@@ -382,6 +382,7 @@ func simbriefOf(
 	imports := newSimBriefImport(c, links, latestHandedTo(latest, links.server.fetched), l)
 	links.server.importer, links.server.answer = imports.ForEFB, imports.AnswerEFB
 	links.server.sent = imports.NoteSent
+	links.server.openPlan = imports.OpenEFB
 
 	return imports
 }
@@ -419,6 +420,7 @@ func newSimBriefImport(
 		Latest: latest,
 		Docs:   documentsDir,
 		Home:   os.UserHomeDir,
+		Open:   openRoute, Program: routeProgram,
 		Served: !c.noRoute,
 		Flight: links.flight,
 		Reply:  links.notices.Reply,
@@ -428,7 +430,8 @@ func newSimBriefImport(
 		// as each has a stale check.
 		Tell: func(b *balloon.Balloon, over func() bool) {
 			links.notices.Add(&notice.Notice{
-				Key: simbriefNotice, Title: b.Title, Text: b.Text, Warning: b.Warning, Stale: over,
+				Key: simbriefNotice, Title: b.Title, Text: b.Text, Warning: b.Warning, Show: b.Show,
+				Stale: over,
 			})
 		},
 	})

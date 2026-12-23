@@ -2202,7 +2202,7 @@ func testFlight(lat, lon float64, onGround, ok bool) func() (position.Flight, bo
 	return func() (position.Flight, bool) {
 		return position.Flight{
 			Sample: position.Sample{Lat: lat, Lon: lon, OnGround: onGround},
-			Live:   true,
+			Live:   true, Placed: true,
 		}, ok
 	}
 }

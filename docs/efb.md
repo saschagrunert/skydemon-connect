@@ -410,6 +410,9 @@ plan you want, see
 Where you changed that plan in SkyDemon since, the card asks whether to
 replace it.
 
+On the ground, **Open in SkyDemon** opens the plan saved in SkyDemon on
+the PC, where Windows opens `.flightplan` files with it.
+
 ## A flight without a route
 
 A route you saved before the flight counts for it only if the flight

@@ -341,9 +341,11 @@ const ASKED = JSON.stringify({ text: QUESTION, ask: "Q2Z7" });
  * A Sender asking net, as sender's, with the timers it sets in timers,
  * and the view of its page.
  */
-function asker(net) {
+function asker(net, values = {}, clock = Date) {
   const timers = [];
   const scope = app(net, undefined, {
+    Date: clock,
+    SimVar: simVar(Object.assign(values, { "E:ZULU TIME": 3600 })),
     setTimeout: (f, ms) => {
       timers.push({ f, ms });
       return timers.length;
@@ -602,6 +604,103 @@ test("view: a plan imported on a line for each thing: that it may not be the one
     line.innerHTML,
     sdcItem("ok", "Saved") + dim("Fuel &lt;a&gt;") + dim("Cruise"),
   );
+});
+
+test("Open in SkyDemon: offered with a plan saved that SkyDemonConnect can open, on the ground only, opens it, and says so below its button", async () => {
+  const net = {};
+  const values = { "SIM ON GROUND": 1 };
+  let now = Date.now();
+  const { s, view } = asker(net, values, { now: () => now });
+  const part = view.refs.openPart.instance;
+  const line = view.refs.openLine.instance;
+  const shown = () => part.style.display === "";
+  const asked = [];
+  let answer = response(200, ASKED);
+  net.fetch = (url) => {
+    asked.push(url.replace(/[?&]nonce=[0-9a-f]{32}$/, ""));
+    return Promise.resolve(answer);
+  };
+  assert.deepEqual(view.refs.open.instance.children, ["Open in SkyDemon"]);
+  assert.ok(!shown());
+  await s.openInSkyDemon();
+  // Asked, no plan is saved yet, and none by Keep mine.
+  await s.importSimBrief();
+  assert.ok(!shown());
+  answer = response(200, JSON.stringify({ text: "Yours is kept" }));
+  await s.answerSimBrief(false);
+  assert.ok(!shown());
+  answer = response(200, ASKED);
+  await s.importSimBrief();
+  answer = response(200, DONE);
+  await s.answerSimBrief(true);
+  assert.ok(shown());
+  assert.equal(line.innerHTML, "");
+
+  const opened = "Handed to SkyDemon on the PC";
+  answer = response(200, JSON.stringify({ text: opened }));
+  asked.length = 0;
+  view.refs.open.instance.listeners.click();
+  assert.equal(
+    line.innerHTML,
+    sdcItem("busy", "Opening it in SkyDemon on the PC…"),
+  );
+  await s.importer.running;
+  assert.deepEqual(asked, ["http://127.0.0.1:49080/simbrief-open"]);
+  assert.equal(line.innerHTML, sdcItem("ok", opened));
+  // What the import said, e.g. of the aircraft to pick there, stays.
+  assert.equal(s.importStatus.get(), DONE_TEXT);
+
+  // Again before SkyDemon shows: SkyDemonConnect would refuse it.
+  now += 4900;
+  await s.openInSkyDemon();
+  assert.equal(asked.length, 1);
+  assert.equal(line.innerHTML, sdcItem("ok", opened));
+  now += 100;
+
+  for (const [refused, want] of [
+    [response(500, "Couldn't open it.\n"), "Couldn&#39;t open it."],
+    [response(500, ""), "Not opened (SkyDemonConnect refused it)"],
+  ]) {
+    answer = refused;
+    await s.openInSkyDemon();
+    assert.equal(line.innerHTML, sdcItem("warn", want));
+    assert.equal(s.importStatus.get(), DONE_TEXT);
+    assert.ok(shown());
+  }
+
+  // In flight, a second later, and back on the ground.
+  asked.length = 0;
+  values["SIM ON GROUND"] = 0;
+  s.refreshPage();
+  assert.ok(!shown());
+  await s.openInSkyDemon();
+  assert.deepEqual(asked, []);
+  values["SIM ON GROUND"] = 1;
+  s.refreshPage();
+  assert.ok(shown());
+
+  // An import refused leaves the plan saved before, and so its button.
+  answer = response(200, JSON.stringify({ text: opened }));
+  await s.openInSkyDemon();
+  answer = response(429, "asked a moment ago\n");
+  await s.importSimBrief();
+  assert.equal(s.importStatus.get(), "Asked a moment ago.");
+  s.refreshPage();
+  assert.ok(shown());
+  assert.equal(line.innerHTML, sdcItem("ok", opened));
+
+  // The next import, of which SkyDemonConnect doesn't say so.
+  answer = response(200, JSON.stringify({ text: "Saved" }));
+  await s.importSimBrief();
+  assert.ok(!shown());
+  assert.equal(line.innerHTML, "");
+  answer = response(200, DONE);
+  await s.importSimBrief();
+  assert.ok(shown());
+  // Another plan than the one just opened: at once.
+  asked.length = 0;
+  await s.openInSkyDemon();
+  assert.equal(asked.length, 1);
 });
 
 /** text escaped as the view's HTML has it. */

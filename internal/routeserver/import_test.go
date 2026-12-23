@@ -383,6 +383,53 @@ func TestImportRefusedNotCounted(t *testing.T) {
 	})
 }
 
+// The EFB app's POST opens the plan imported last in SkyDemon, as an
+// import does it, however many requests come once per 5 seconds, and 20
+// times in an hour, whatever file it names; without one to open it, there
+// is nothing to open.
+func TestOpenPlan(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		imp := &importer{}
+		s, _ := aircraftServerOf(t, &routeserver.Config{OpenPlan: imp.run})
+
+		var last *httptest.ResponseRecorder
+
+		for i := range 25 {
+			for _, wait := range []time.Duration{4 * time.Second, time.Second} {
+				last = requestTo(t, s, routeserver.OpenPath+`?path=C:\x.exe`, http.MethodPost, coui,
+					file())
+
+				time.Sleep(wait)
+			}
+
+			if want := min(i+1, 20); imp.count() != want ||
+				last.Code != http.StatusTooManyRequests {
+				t.Errorf("%d: %d opened, %d", i, imp.count(), last.Code)
+			}
+		}
+
+		if got := strings.TrimSpace(last.Body.String()); got !=
+			routeserver.ErrTooManyOpens.Error() {
+			t.Errorf("told %q", got)
+		}
+
+		time.Sleep(time.Hour)
+
+		last = requestTo(t, s, routeserver.OpenPath, http.MethodPost, coui, file())
+		if last.Code != http.StatusOK || !strings.Contains(last.Body.String(), testSavedText) {
+			t.Errorf("later: %d %s", last.Code, last.Body)
+		}
+	})
+
+	rec := requestTo(t, importServer(t, &importer{}), routeserver.OpenPath, http.MethodPost, coui,
+		file())
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("without one: %d", rec.Code)
+	}
+}
+
 // Its answer is proven, as the forms', and comes also when the import
 // takes longer than an answer to /route may, as the answer is held back
 // for its proof.

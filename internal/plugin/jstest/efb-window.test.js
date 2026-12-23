@@ -245,6 +245,7 @@ function tapping() {
   sender.canSetUp.set(true);
   sender.canLoad.set(true);
   sender.importQuestion.set("q1");
+  sender.canOpen.set(true);
 
   const did = [];
   const { view } = scope.SkyDemonConnect.inWindow(
@@ -305,6 +306,10 @@ const TAPS = {
   loadNewest: {
     clicks: [["load"], ["loadHere"]],
     changes: [(s) => s.canLoad.set(false)],
+  },
+  openInSkyDemon: {
+    clicks: [["open"]],
+    changes: [(s) => s.canOpen.set(false)],
   },
   pickFileRoute: {
     clicks: [["fileRoutes", "data-route", "2"]],

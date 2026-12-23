@@ -267,6 +267,7 @@ are refused.
 | `/measured`        | a body: the cruise at up to 8 altitudes   | writes `measured.json`, of 50 aircraft at most    | every 2 s, 30 an hour                               |
 | `/simbrief-import` | nothing                                   | imports your latest SimBrief plan                 | one at a time, every 5 s, 6 an hour                 |
 | `/simbrief-answer` | a question's ID, `replace=1` or `=0`      | replaces your changed plan, or keeps it           | every second, 40 an hour                            |
+| `/simbrief-open`   | nothing                                   | opens `SimBrief.flightplan` in SkyDemon           | every 5 s, 20 an hour                               |
 | `/cockpit-setup`   | `on=1` or `=0`, or `loads=1` or `=0`      | writes `cockpit-setup.txt` or `cockpit-loads.txt` | every second, 60 an hour                            |
 | `/pick-route`      | the route's number and the save it is of  | hands out that route of the newest file           | every second, 60 an hour                            |
 | `/ask-plugin`      | `do=load` with the route's ID, `do=setup` | has the route plugin load the route or set up     | every second, 60 an hour                            |
@@ -291,6 +292,9 @@ within 5 seconds.
   minutes, of the question asked last, and once. Replacing saves the plan
   the question named, as an import does, your changed route kept first as
   `SimBrief (your changes).flightplan`; any other ID replaces nothing.
+- `/simbrief-open` opens only `SimBrief.flightplan` in SkyDemon's Routes
+  folder, not in flight, and only where Windows opens `.flightplan` files
+  with a program whose path names SkyDemon.
 - `/cockpit-setup` turns the
   [cockpit set-up](docs/cockpit-setup.md#the-switch), or the fuel and
   payload in it, on or off, and writes the file only as that changes; its
@@ -356,9 +360,9 @@ headers the plugins read and its body. See
 [Loading and sending](docs/rules.md#loading-and-sending).
 
 - **A web page** in a browser can't read the route, open the forms,
-  import a plan, hand over METARs, have openAIP asked, pick a route,
-  have the avionics load the route or set up the cockpit, or turn the
-  cockpit set-up, or the fuel and payload in it, on or off: a page can
+  import a plan or open it, hand over METARs, have openAIP asked, pick a
+  route, have the avionics load the route or set up the cockpit, or turn
+  the cockpit set-up, or the fuel and payload in it, on or off: a page can
   make the browser ask for the route, but the browser keeps the answer
   from it, and a page's request to do any of the others is refused. Only
   requests as the sim's pages send them get a proof: not one without
@@ -371,8 +375,9 @@ headers the plugins read and its body. See
   over METARs of its own, which GDL90 sends out over the network, to have
   openAIP asked with your key for the FIS at a position, though the
   answer never holds the key, to import your latest SimBrief plan into
-  SkyDemon's Routes folder, to turn the cockpit set-up, or the fuel and
-  payload in it, on or off, to hand out another route of the newest file,
+  SkyDemon's Routes folder and open it in SkyDemon, to turn the cockpit
+  set-up, or the fuel and payload in it, on or off, to hand out another
+  route of the newest file,
   or to have the route plugin load the newest route, over any flight plan
   but another tool's without asking, or set up the cockpit anew; right
   after SkyDemonConnect starts, before a flight runs, in flight, or on
@@ -473,7 +478,7 @@ to the EFB app in MSFS.
   change a post on its way, nor send one seen before once more. What isn't
   proven is refused before its body is read, and a body that isn't the
   one proven after.
-- **What a tap may do** is a fixed list of 13 names, those of the page's
+- **What a tap may do** is a fixed list of 14 names, those of the page's
   buttons, e.g. to send the route, set up the cockpit, tune a frequency the
   page shows or import the SimBrief plan: never a value to set, a file, an
   address or a command. The app does each as a tap on its own page, with

@@ -48,6 +48,11 @@
   const ANSWER_URL = "http://127.0.0.1:49080/simbrief-answer";
   const ASK_PARAM = "ask";
   const REPLACE_PARAM = "replace";
+  // A POST there, with the header and without a body, opens the plan
+  // imported last in SkyDemon on the PC. A tap within OPEN_AGAIN_MS of one
+  // that did does nothing, as SkyDemonConnect refuses it.
+  const OPEN_URL = "http://127.0.0.1:49080/simbrief-open";
+  const OPEN_AGAIN_MS = 5000;
   // A POST there, with the header and without a body, turns the cockpit
   // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch, or
   // the fuel and payload in it, with SETUP_LOADS_PARAM alike:

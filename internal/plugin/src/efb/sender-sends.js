@@ -1570,6 +1570,11 @@
       return this.importer.answer(replace);
     }
 
+    /** Opens the plan imported in SkyDemon on the PC: see SimBriefImporter. */
+    openInSkyDemon() {
+      return this.importer.open();
+    }
+
     /**
      * Loads the fuel and payload the page shows, of the newest route, as
      * Load does: see showCanLoad and Loader.

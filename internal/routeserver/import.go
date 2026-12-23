@@ -34,12 +34,20 @@ type Importer func(ctx context.Context) (Imported, error)
 // the tray does, on lines of their own, first, with Warns, that it may
 // not be the plan wanted, then what was saved; or, with Ask, the ID of the
 // question it asks instead, whether to replace the pilot's changes to the
-// plan imported before, see AnswerPath.
+// plan imported before, see AnswerPath. Opens says that SkyDemon can open
+// the plan saved, see OpenPath.
 type Imported struct {
 	Text  string `json:"text"`
 	Ask   string `json:"ask,omitempty"`
 	Warns bool   `json:"warns,omitempty"`
+	Opens bool   `json:"opens,omitempty"`
 }
+
+// OpenPath is where the EFB app's POST, with FileHeader and without a
+// body, opens the plan imported last in SkyDemon on the PC, and nothing
+// else, as it takes no file's name. The answer is Imported's JSON, Text
+// alone, or why not as text.
+const OpenPath = "/simbrief-open"
 
 // AnswerPath is where the EFB app's POST, with FileHeader and without a
 // body, answers the question of an import, see Imported.Ask, by its ID in
@@ -91,7 +99,17 @@ const (
 	// SimBrief, but any MSFS package can send the request.
 	answerEvery    = time.Second
 	answersPerHour = 40
+	// openEvery is how often the plan is opened in SkyDemon at most, and
+	// opensPerHour how many times in an hour: any MSFS package can send the
+	// request, which takes the focus from MSFS.
+	openEvery    = 5 * time.Second
+	opensPerHour = 20
 )
+
+// ErrTooManyOpens is why no plan was opened once opensPerHour were in the
+// last hour.
+var ErrTooManyOpens = errors.New(
+	"SkyDemon was opened too often in the last hour: open the plan there yourself")
 
 // errTooManyImports: importsPerHour were asked for in the last hour; one
 // asked for within importEvery of the last is ErrTooSoon.
@@ -108,11 +126,18 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 	s.runImport(w, r, &s.imports, importEvery, importsPerHour, errTooManyImports, s.cfg.Importer)
 }
 
-// runImport answers a POST with FileHeader with what run, an import or the
-// answer to its question, did, as JSON, or why not as text: within every
-// of the last, or beyond perHour an hour, 429, with tooMany; while the app
-// stops, 503; run's error, see importFailed. asked counts only those that
-// ran, not one refused as another import runs or the app stops.
+// openPlan opens the plan for a POST with FileHeader, see OpenPath and
+// runImport.
+func (s *Server) openPlan(w http.ResponseWriter, r *http.Request) {
+	s.runImport(w, r, &s.opens, openEvery, opensPerHour, ErrTooManyOpens, s.cfg.OpenPlan)
+}
+
+// runImport answers a POST with FileHeader with what run, an import, the
+// answer to its question or its plan's opening, did, as JSON, or why not
+// as text: within every of the last, or beyond perHour an hour, 429, with
+// tooMany; while the app stops, 503; run's error, see importFailed. asked
+// counts only those that ran, not one refused as another import runs or
+// the app stops.
 func (s *Server) runImport(
 	w http.ResponseWriter, r *http.Request,
 	asked *pace.Limiter, every time.Duration, perHour int, tooMany error,

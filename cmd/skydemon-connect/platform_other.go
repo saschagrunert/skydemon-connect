@@ -113,6 +113,11 @@ func openWindow(_, _ string) error { return errNoBrowser }
 // openFile opens nothing outside Windows either.
 func openFile(string) error { return errNoBrowser }
 
+// routeProgram and openRoute have no program outside Windows either.
+func routeProgram() (string, error) { return "", errNoBrowser }
+
+func openRoute(string) error { return errNoBrowser }
+
 // showFile shows nothing outside Windows either.
 func showFile(string) error { return errNoBrowser }
 

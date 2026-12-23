@@ -280,6 +280,20 @@ func TestExplorer(t *testing.T) {
 	}
 }
 
+// A kind of file no program is registered for has none, not the one that
+// asks for one: which have, depends on the PC, so it is only logged.
+func TestProgramFor(t *testing.T) {
+	t.Parallel()
+
+	exe, err := ProgramFor(".skydemonconnect-test")
+	if exe != "" || !errors.Is(err, errNoProgram) {
+		t.Errorf("%q, %v", exe, err)
+	}
+
+	exe, err = ProgramFor(".txt")
+	t.Logf(".txt: %q, %v", exe, err)
+}
+
 // Every Win32 procedure exists: NewProc only looks a name up on the first
 // call, which a typo would turn into a panic on a user's PC.
 func TestProcsExist(t *testing.T) {
@@ -300,6 +314,7 @@ func TestProcsExist(t *testing.T) {
 		procDestroyMenu, procGetCursorPos, procCreateIconIndirect, procDestroyIcon,
 		procGetSystemMetrics, procGetDpiForWindow, procGetSystemMetricsForDpi,
 		procCreateDIBSection, procCreateBitmap, procDeleteObject, procShellNotifyIconW,
+		procAssocQueryStringW,
 	} {
 		err := p.Find()
 		if err != nil {

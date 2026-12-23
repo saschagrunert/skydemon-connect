@@ -10,7 +10,7 @@ import (
 // FileHeader is "1" in the EFB app's POST to /vatsim, which opens VATSIM's
 // flight plan form in the PC's browser, to /simbrief, which opens
 // SimBrief's dispatch page, and to AircraftPath, MeasuredPath, ImportPath,
-// AnswerPath, SetupPath, PickPath, AskPluginPath, WeatherPath and
+// AnswerPath, OpenPath, SetupPath, PickPath, AskPluginPath, WeatherPath and
 // WindowPath. A web page can't send it: a header of its own makes the
 // browser ask first, with a preflight, which only the sim's coui:// pages
 // are answered.
@@ -43,8 +43,9 @@ func (s *Server) weatherSet() int {
 // makes an aircraft profile alike, see makeAircraft, /measured keeps the
 // cruise measured for it, see keepMeasured, /simbrief-import imports the
 // pilot's latest SimBrief plan, see importPlan,
-// /simbrief-answer answers its question, see answerPlan, /cockpit-setup
-// turns the cockpit set-up on or off, see setSetup, /pick-route picks the
+// /simbrief-answer answers its question, see answerPlan, /simbrief-open
+// opens it in SkyDemon, see openPlan, /cockpit-setup turns the cockpit
+// set-up on or off, see setSetup, /pick-route picks the
 // route handed out, see pickRoute, /ask-plugin has the route plugin load
 // it or set up the cockpit, see askPlugin, /weather takes the sim's
 // METARs, see weatherpost.Handler, and /efb-page the EFB app's page, see
@@ -113,16 +114,28 @@ func (s *Server) postOf(path string) (func(http.ResponseWriter, *http.Request), 
 		return s.filePost(formopen.VATSIM), s.cfg.Open != nil, true
 	case SimBriefPath:
 		return s.filePost(formopen.SimBrief), s.cfg.Open != nil, true
-	case ImportPath:
-		return s.importPlan, s.cfg.Importer != nil, true
-	case AnswerPath:
-		return s.answerPlan, s.cfg.Answer != nil, true
 	case SetupPath:
 		return s.setSetup, s.cfg.Setup != nil, true
 	case PickPath:
 		return s.pickRoute, true, true
 	case AskPluginPath:
 		return s.askPlugin, true, true
+	}
+
+	return s.importPostOf(path)
+}
+
+// importPostOf is postOf of the paths of Import latest SimBrief plan.
+func (s *Server) importPostOf(path string) (
+	func(http.ResponseWriter, *http.Request), bool, bool,
+) {
+	switch path {
+	case ImportPath:
+		return s.importPlan, s.cfg.Importer != nil, true
+	case AnswerPath:
+		return s.answerPlan, s.cfg.Answer != nil, true
+	case OpenPath:
+		return s.openPlan, s.cfg.OpenPlan != nil, true
 	}
 
 	return s.aircraftPostOf(path)

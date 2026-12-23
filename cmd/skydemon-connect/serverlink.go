@@ -86,10 +86,11 @@ type serverLink struct {
 	airports *airportStore
 	// importer imports the latest SimBrief plan for the EFB app, as the
 	// tray's Import latest SimBrief plan does, one at a time of both, and
-	// answer answers its question; nil for none. Set before the route
-	// server is made.
+	// answer answers its question; openPlan opens the plan in SkyDemon; nil
+	// for none. Set before the route server is made.
 	importer routeserver.Importer
 	answer   routeserver.Answerer
+	openPlan routeserver.Importer
 	// sent is told of each route SimBrief's page opened with, see
 	// routeserver.Config.SimBriefOpened, nil for none. Set before the
 	// route server is made.
@@ -148,6 +149,7 @@ func newServerLink(airports *airportStore, dir string, l *log.Logger) *serverLin
 func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Airports, cfg.KnownAirports, cfg.Open = link.airports.current, link.airports.known, link.open
 	cfg.Importer, cfg.Answer = link.importer, link.answer
+	cfg.OpenPlan = link.openPlan
 	cfg.SimBriefPounds = link.simbriefPounds
 	cfg.SimBriefAirframes = link.simbriefAirframes
 	cfg.SimBriefOpened = link.sent

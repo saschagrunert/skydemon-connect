@@ -36,6 +36,10 @@ type Config struct {
 	// Docs is the Documents folder, and Home the user's profile, see
 	// userfolders.Hide.
 	Docs, Home func() (string, error)
+	// Program is the exe Windows opens SkyDemon's routes with, or why there
+	// is none, and Open opens one with it: nil for no Open in SkyDemon.
+	Program func() (string, error)
+	Open    func(path string) error
 	// Served: SkyDemon routes are on, which hand the plan saved, the
 	// newest route, to the avionics and the EFB app.
 	Served bool
@@ -54,7 +58,7 @@ type Config struct {
 }
 
 // ErrConfig is a Config without what an Import needs: all but AppDir,
-// Served, Flight, Reply and Auto.
+// Program, Open, Served, Flight, Reply and Auto.
 var ErrConfig = errors.New("incomplete SimBrief import config")
 
 // New is the import of c. ErrConfig without what it needs, as a nil one
@@ -89,6 +93,8 @@ func New(c Config) (*Import, error) {
 		keepFile: writer.KeepChanges,
 		docs:     c.Docs,
 		home:     c.Home,
+		program:  c.Program,
+		openFile: c.Open,
 		served:   c.Served,
 		flight:   c.Flight,
 		clock:    time.Now,
