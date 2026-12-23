@@ -497,20 +497,19 @@
     /**
      * The wind across the way the aircraft rolls, from either side, and
      * from ahead, below 0 from behind, in knots: null below
-     * TOUCHDOWN_WIND_KT, or where the sim doesn't say.
+     * WIND_TRACK_KT, or where the sim doesn't say.
      * @returns {{ cross: number | null, head: number | null }}
      */
     runwayWind() {
       const read = this.read;
-      const kt = Number(read("AMBIENT WIND VELOCITY", "knots"));
-      const from = Number(read("AMBIENT WIND DIRECTION", "degrees"));
-      const track = read("GPS GROUND TRUE TRACK", "degrees");
-      const by = ((from - track) * Math.PI) / 180;
-      return read("GROUND VELOCITY", "knots") >= TOUCHDOWN_WIND_KT &&
-        typeof track === "number" &&
-        Number.isFinite(by) &&
-        Number.isFinite(kt)
-        ? { cross: Math.abs(kt * Math.sin(by)), head: kt * Math.cos(by) }
+      const along = windAlong(
+        simWind(read),
+        read("GROUND VELOCITY", "knots") >= WIND_TRACK_KT
+          ? read("GPS GROUND TRUE TRACK", "degrees")
+          : null,
+      );
+      return along
+        ? { cross: Math.abs(along.cross), head: along.head }
         : { cross: null, head: null };
     }
 
