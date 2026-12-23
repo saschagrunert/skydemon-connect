@@ -176,6 +176,7 @@ func (w *settingsWindow) fileChanges(f *win.Form, seen *opened) []fileChange {
 		{labelGDL90, w.gdl90Change},
 		{labelRoutes, w.routesChange},
 		{labelFolder, w.folderChange},
+		{labelNewPlans, w.newPlansChange},
 		{labelChannel, w.channelChange},
 	} {
 		if !w.changed(f, seen, c.label) {
@@ -246,16 +247,24 @@ func (w *settingsWindow) trafficChange(field *win.FormField, _ *opened) fileChan
 
 // gdl90Change turns GDL90 on or off, at once.
 func (w *settingsWindow) gdl90Change(field *win.FormField, _ *opened) fileChange {
-	enable := field.Checked
+	return switchChange(optNoGDL90, "GDL90 ", field.Checked, w.s.useGDL90)
+}
 
+// newPlansChange turns the import of new SimBrief plans on or off, at once.
+func (w *settingsWindow) newPlansChange(field *win.FormField, _ *opened) fileChange {
+	return switchChange(optNoSimBriefAuto, "importing new SimBrief plans ", field.Checked,
+		w.s.useNewPlans)
+}
+
+// switchChange turns what the option off turns off on, with enable, or
+// off, at once by use, told as what.
+func switchChange(off, what string, enable bool, use func(on bool)) fileChange {
 	return fileChange{
-		setting: settingsfile.Setting{
-			Name: optNoGDL90, Value: settingsfile.TrueValue, Remove: enable,
-		},
+		setting: settingsfile.Setting{Name: off, Value: settingsfile.TrueValue, Remove: enable},
 		then: func() (string, bool) {
-			w.s.useGDL90(enable)
+			use(enable)
 
-			return "GDL90 " + prose.OnOff(enable), true
+			return what + prose.OnOff(enable), true
 		},
 	}
 }

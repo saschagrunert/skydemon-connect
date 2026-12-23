@@ -1039,7 +1039,7 @@ Guide: [Arrival presets](cockpit-setup.md#arrival-presets).
 
 ## SimBrief's import
 
-<!-- simbrief; simbriefimport/import.go, text.go, ask.go -->
+<!-- simbrief; simbriefimport/import.go, auto.go, text.go, ask.go -->
 
 Guide: [Importing from SimBrief](simbrief.md#importing-from-simbrief), what
 goes to SimBrief in
@@ -1098,21 +1098,39 @@ times an hour at most.
    SkyDemon.
 10. Each import logs SimBrief's values as read,
     `simbrief: plan … as read: …`, never your SimBrief user.
+11. With **Import new SimBrief plans** on, SkyDemonConnect asks for the
+    latest plan by itself: every minute while MSFS runs, but not in
+    flight nor from 30 kt on the ground, and every 5 minutes without
+    MSFS; the first time 30 seconds after it or MSFS started or you
+    landed. It never does so twice within a minute, also over a restart,
+    and an import of yours goes first.
+12. After a failure it waits a minute, after each further one twice as
+    long, an hour at most, or 5 minutes for a plan that can't be saved;
+    an hour after a refusal, also of your import, i.e. a 401, 403 or
+    429, a user SimBrief doesn't know or another error it gives; and as
+    long as its `Retry-After` says, a day at most.
+13. It imports a plan SimBrief made after the latest seen, unless that is
+    too old by rule 8, you saved a route in SkyDemon since, or it has the
+    departure and destination of a route **Plan in SimBrief** opened in
+    the 12 hours before, one end without an ICAO code being any, until
+    you import such a plan. One left out counts as seen; one from more
+    than 5 NM from where the aircraft stands in MSFS waits.
 
 ## SimBrief's files
 
-<!-- simbriefimport/config.go, airframes.go, airframesfile.go;
+<!-- simbriefimport/config.go, airframes.go, auto.go, notefile.go;
 simbrief/record.go -->
 
 In `%LOCALAPPDATA%\SkyDemonConnect` unless said:
 
-| File                                                      | Holds                                                                                                                      |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                        |
-| `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named by their ends, e.g. `EDDK-EDLN`                                                   |
-| `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it, named alike                                                          |
-| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum: one unchanged since is its own, not your route                   |
-| `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user |
+| File                                                      | Holds                                                                                                                                            |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                                              |
+| `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named by their ends, e.g. `EDDK-EDLN`                                                                         |
+| `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it, named alike                                                                                |
+| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum: one unchanged since is its own, not your route                                         |
+| `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user                       |
+| `simbrief-seen.json`                                      | for new plans by themselves, when the latest seen was made and SimBrief was asked last, the last 20 routes Plan in SimBrief opened, and the hash |
 
 ## Plan in SimBrief
 
@@ -1516,7 +1534,8 @@ Guide: [Settings](reference.md#settings).
 1. `settings.txt` holds the options Start with MSFS saves, one a line
    without the dash, in any case, e.g. `UDP=auto`: `-udp`, `-no-xatt`,
    `-no-traffic`, `-no-gdl90`, `-no-route`, `-routes`, `-name`,
-   `-efb-window` and `-updates`. Lines starting with `#` are comments.
+   `-efb-window`, `-no-simbrief-auto` and `-updates`. Lines starting
+   with `#` are comments.
 2. A wrong line is left out: a balloon and the window say so, the log
    why (`settings:`). A file none of whose lines reads isn't written over.
 3. A file that can't be read, e.g. open in another program, or is over
@@ -1529,8 +1548,9 @@ Guide: [Settings](reference.md#settings).
    One that can't be read leaves its field empty, or its switch off
    until it can be.
 5. A change by hand applies from the next start, but `updates=` at the
-   next check. In the window, the SimBrief user, the channel, traffic,
-   GDL90, the EFB page's window and **Tablet address** apply at once,
+   next check. In the window, the SimBrief user, new SimBrief plans, the
+   channel, traffic, GDL90, the EFB page's window and **Tablet address**
+   apply at once,
    the openAIP key with the routes on; the rest from the next start,
    which the tray offers at once, with the options of this one, but not
    for the openAIP key alone.

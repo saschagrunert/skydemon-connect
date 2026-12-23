@@ -54,8 +54,8 @@ const (
 	notSavedText   = ", so SimBrief's plan isn't saved: "
 	// keptText answers keep to an import's question, see Import.answer,
 	// of the file's name and the plan.
-	keptText = "%s keeps your changes: SimBrief's plan %s isn't imported again. A new one " +
-		"you generate there comes in with Import latest SimBrief plan."
+	keptText = "%s keeps your changes: SimBrief's plan %s isn't imported again, only a new " +
+		"one you generate there."
 )
 
 // efbText is text, of now, for the EFB app: the Documents folder as

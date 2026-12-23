@@ -98,6 +98,8 @@ func testImport(t *testing.T, user string, latest func() (*simbrief.Plan, error)
 		Docs:   func() (string, error) { return docs, nil },
 		Home:   os.UserHomeDir,
 		Served: true,
+		MSFS:   func() bool { return false },
+		Tell:   func(*balloon.Balloon, func() bool) {},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1671,7 +1673,7 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 	id := ask()
 
 	const keptText = "SimBrief.flightplan keeps your changes: SimBrief's plan EDDK-EDLN isn't " +
-		"imported again. A new one you generate there comes in with Import latest SimBrief plan."
+		"imported again, only a new one you generate there."
 
 	done, err := s.AnswerEFB(t.Context(), id, false)
 	if err != nil || done.Warns || done.Text != keptText {
@@ -2503,7 +2505,7 @@ func TestNewIncomplete(t *testing.T) {
 
 	s, err := New(Config{Log: testutil.Log(t), Served: true})
 	if s != nil || !errors.Is(err, ErrConfig) ||
-		!strings.HasSuffix(err.Error(), ": no Docs, Home, Latest, Routes") {
+		!strings.HasSuffix(err.Error(), ": no Docs, Home, Latest, MSFS, Routes, Tell") {
 		t.Errorf("%v, %v", s, err)
 	}
 }

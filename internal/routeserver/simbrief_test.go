@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -529,4 +530,63 @@ func TestSimBriefBeingOpened(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
+}
+
+// SimBrief's page opened, for the EFB app or the tray, is told, with the
+// departure and the destination it was given, so that a plan made there
+// stays in SimBrief; neither a page not opened, nor VATSIM's form.
+func TestSimBriefOpenedTold(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		browser := &opener{}
+
+		var told []string
+
+		dir := t.TempDir()
+		copyRoute(t, dir, "LeipzigHalle - Karlovy Vary.flightplan", time.Now())
+
+		s := routeserver.New(&routeserver.Config{
+			Dir: dir, Plugin: plugin, Log: testutil.Log(t), Airports: airports,
+			Open: browser.open, SimBriefOpened: func(departure, destination string) {
+				told = append(told, departure+"-"+destination)
+			},
+		})
+
+		for _, tc := range []struct {
+			name string
+			open func() error
+			err  error
+			want int
+		}{
+			{"the EFB app's", func() error {
+				simbriefRequest(t, s, http.MethodPost, coui, file())
+
+				return nil
+			}, nil, 1},
+			{"VATSIM's", func() error { return s.OpenVATSIMRoute("the tray", 0, "") }, nil, 1},
+			{"not opened", func() error {
+				return s.OpenSimBriefRoute("the tray", 0, "")
+			}, errNoBrowser, 1},
+			{"the tray's", func() error {
+				return s.OpenSimBriefRoute("the tray", 0, "")
+			}, nil, 2},
+		} {
+			time.Sleep(5 * time.Second)
+
+			browser.mu.Lock()
+			browser.err = tc.err
+			browser.mu.Unlock()
+
+			err := tc.open()
+			if (err != nil) != (tc.err != nil) || len(told) != tc.want {
+				t.Errorf("%s: %v, told %q", tc.name, err, told)
+			}
+		}
+
+		// Karlovy Vary isn't among the airports, so its end is left out.
+		if !slices.Equal(told, []string{"EDDP-", "EDDP-"}) {
+			t.Errorf("told %q", told)
+		}
+	})
 }

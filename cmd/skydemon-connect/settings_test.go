@@ -464,6 +464,7 @@ type testSettings struct {
 	traffic []bool
 	gdl90   []bool
 	windows []bool
+	plans   []bool
 	opened  []string
 }
 
@@ -477,6 +478,7 @@ func newTestSettings(t *testing.T, args ...string) *testSettings {
 	live.useTraffic = func(on bool) { live.traffic = append(live.traffic, on) }
 	live.useGDL90 = func(on bool) { live.gdl90 = append(live.gdl90, on) }
 	live.useWindow = func(on bool) { live.windows = append(live.windows, on) }
+	live.useNewPlans = func(on bool) { live.plans = append(live.plans, on) }
 	live.open = func(path string) error {
 		live.opened = append(live.opened, path)
 
@@ -658,6 +660,36 @@ func TestSettingsLive(t *testing.T) {
 	}
 }
 
+// Import new SimBrief plans is on by default, applies at once, and is
+// saved as versions before had it.
+func TestSettingsNewPlans(t *testing.T) {
+	t.Parallel()
+
+	s := newTestSettings(t)
+
+	for _, tc := range []struct{ was, on, msg, file string }{
+		{"true", "false", "Saved: importing new SimBrief plans off.", "no-simbrief-auto=true"},
+		{"false", "true", "Saved: importing new SimBrief plans on.", ""},
+	} {
+		if was := strconv.FormatBool(s.field(t, labelNewPlans).Checked); was != tc.was {
+			t.Errorf("checked %s, want %s", was, tc.was)
+		}
+
+		if msg := s.set(t, map[string]string{labelNewPlans: tc.on}); msg != tc.msg {
+			t.Errorf("told %q, want %q", msg, tc.msg)
+		}
+
+		if got := s.file(t, settingsfile.Name); !strings.Contains(got, tc.file) ||
+			tc.file == "" && strings.Contains(got, optNoSimBriefAuto) {
+			t.Errorf("file %q, want %q", got, tc.file)
+		}
+	}
+
+	if !slices.Equal(s.plans, []bool{false, true}) {
+		t.Errorf("applied %v", s.plans)
+	}
+}
+
 // Open the EFB page when MSFS starts is off by default, applies at once,
 // and is saved, also without a window, which can't be made.
 func TestSettingsEFBWindow(t *testing.T) {
@@ -803,7 +835,7 @@ func TestSettingsAccountFileUnreadable(t *testing.T) {
 
 // A settings file from when NMEA went to a COM port, with UDP off: its
 // lines are left out, which only the log tells, and UDP runs on auto, as
-// the window says.
+// the window says; its choice to import no new SimBrief plans counts.
 func TestSettingsOfCOMPort(t *testing.T) {
 	t.Parallel()
 
@@ -816,13 +848,13 @@ func TestSettingsOfCOMPort(t *testing.T) {
 	}
 
 	c := configure(flags(t), s.dir)
-	if c.udp != targets.Auto || c.name != "My Sim" {
-		t.Errorf("udp %q, name %q", c.udp, c.name)
+	if c.udp != targets.Auto || c.name != "My Sim" || !c.noSimBriefAuto ||
+		s.field(t, labelNewPlans).Checked {
+		t.Errorf("udp %q, name %q, no new SimBrief plans %v", c.udp, c.name, c.noSimBriefAuto)
 	}
 
 	if want := []string{
-		"using name=My Sim udp=", "baud" + leftOutText, "com" + leftOutText,
-		"no-simbrief-auto" + leftOutText,
+		"using name=My Sim no-simbrief-auto=true udp=", "baud" + leftOutText, "com" + leftOutText,
 	}; !slices.Equal(c.notes, want) || settingsWarning(&c) != nil {
 		t.Errorf("notes %q, want %q, unused %q", c.notes, want, c.unused)
 	}
@@ -1427,6 +1459,7 @@ func TestSettingsOff(t *testing.T) {
 		{[]string{"-test-traffic"}, labelTraffic, "-test-traffic given at start"},
 		{[]string{"-no-gdl90"}, labelGDL90, "-no-gdl90 given at start"},
 		{[]string{"-efb-window"}, labelWindow, "-efb-window given at start"},
+		{[]string{"-no-simbrief-auto"}, labelNewPlans, "-no-simbrief-auto given at start"},
 		{[]string{"-test-traffic"}, labelGDL90, ""},
 		{[]string{"-no-route"}, labelRoutes, "-no-route given at start"},
 		{[]string{"-routes", routes}, labelFolder, "-routes given at start"},
@@ -2323,8 +2356,9 @@ func TestStartFeedSettings(t *testing.T) {
 	}
 
 	c := configure(flags(t, "-demo"), dir)
-	// No GDL90 to port 4000, which the settings' parse turned on again.
-	c.noGDL90 = true
+	// No GDL90 to port 4000, nor SimBrief asked, which the settings' parse
+	// turned on again.
+	c.noGDL90, c.noSimBriefAuto = true, true
 
 	r, err := startFeed(t.Context(), &c, input{sim: simconnect.Run, settingsDir: dir},
 		testutil.Log(t))

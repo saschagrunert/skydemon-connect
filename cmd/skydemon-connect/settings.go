@@ -245,9 +245,10 @@ func isBoolFlag(f *flag.Flag) bool {
 
 // liveSettings are the settings while the app runs, which the tray's
 // settings window changes. A change there to where positions go, to the
-// traffic, to GDL90, to the EFB page's window or to the openAIP key applies
-// at once, as the SimBrief user, read at each use, does; the rest, and a
-// change of the file by hand, apply from the next start.
+// traffic, to GDL90, to the EFB page's window, to the import of new
+// SimBrief plans or to the openAIP key applies at once, as the SimBrief
+// user, read at each use, does; the rest, and a change of the file by hand,
+// apply from the next start.
 type liveSettings struct {
 	l *log.Logger
 	// started is the config the app started with.
@@ -260,6 +261,8 @@ type liveSettings struct {
 	// useWindow has the EFB page's window open as MSFS starts, nil without
 	// one, see newPageWindow.
 	useWindow func(on bool)
+	// useNewPlans turns the import of new SimBrief plans on or off.
+	useNewPlans func(on bool)
 	// keyChanged has the routes read the openAIP key anew, and reports
 	// whether a namer does so now, nil without routes, see liveOpenAIP.
 	keyChanged func() bool

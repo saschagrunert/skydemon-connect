@@ -90,6 +90,10 @@ type serverLink struct {
 	// server is made.
 	importer routeserver.Importer
 	answer   routeserver.Answerer
+	// sent is told of each route SimBrief's page opened with, see
+	// routeserver.Config.SimBriefOpened, nil for none. Set before the
+	// route server is made.
+	sent func(departure, destination string)
 	// setup keeps the cockpit set-up's switch, nil for the one in appDir,
 	// see cockpitSetupOf, or a test's.
 	setup routeserver.Setup
@@ -146,6 +150,7 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.Importer, cfg.Answer = link.importer, link.answer
 	cfg.SimBriefPounds = link.simbriefPounds
 	cfg.SimBriefAirframes = link.simbriefAirframes
+	cfg.SimBriefOpened = link.sent
 }
 
 // pageWindow is the link's window for the route server, nil for none: a
