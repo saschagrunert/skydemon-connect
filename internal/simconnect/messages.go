@@ -265,23 +265,8 @@ func (d *dispatcher) answer(id uint32, buf []byte) {
 	case recvSimobjectDataByType:
 		d.trafficData(buf)
 	case recvAirportList:
-		all := d.airports.add(buf, time.Now())
-		switch {
-		case all == nil || d.h.Airports == nil:
-		case len(all) > 0:
-			d.log.Printf("simconnect: %d airports", len(all))
+		if all := takeList(d, &d.airports, buf); all != nil && d.h.Airports != nil {
 			d.h.Airports(all)
-		case !d.airports.emptyLogged:
-			// Most likely a layout other than MSFS 2024's.
-			d.airports.emptyLogged = true
-
-			size := "no elements"
-			if d.airports.size > 0 {
-				size = fmt.Sprintf("element size %d", d.airports.size)
-			}
-
-			d.log.Printf("simconnect: airport list of %d packets gave 0 airports (%s)",
-				d.airports.outOf, size)
 		}
 	default:
 		d.fixesAnswer(id, buf)

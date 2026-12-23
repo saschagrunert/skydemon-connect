@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saschagrunert/skydemon-connect/internal/diskcache"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
@@ -73,14 +72,6 @@ type fetched struct {
 	items []Item
 	state sectorState
 	retry time.Duration
-}
-
-// memo is a country's FIS sectors fetched, and when, kept in memory for
-// a cache that keeps none, e.g. without a folder, or couldn't write
-// them, see Namer.memo.
-type memo struct {
-	items []Item
-	at    time.Time
 }
 
 // FIS is openAIP's FIS at a place: the frequency of the FIS sector over
@@ -328,14 +319,11 @@ func (n *Namer) fisCountries(lat, lon float64, icao string) ([]string, error) {
 	return nil, errNoCountry
 }
 
-// sectors are a country's FIS sectors: kept and fresh, in the cache or,
-// where it keeps none, in memory, see memo; else as fetched, see
-// fetchSectors, once its request ended, or as kept, if stale, once ctx
-// is done before; how far they are known, and of a request failed, how
-// long until it is sent again. The memory goes first where the cache has
-// only stale ones, as one whose file couldn't be written. The request
-// runs with app, to its end, also once ctx is done; one running is
-// waited for, not sent again.
+// sectors are a country's FIS sectors: kept and fresh; else as fetched,
+// see fetchSectors, once its request ended, or as kept, if stale, once
+// ctx is done before; how far they are known, and of a request failed,
+// how long until it is sent again. The request runs with app, to its
+// end, also once ctx is done; one running is waited for, not sent again.
 func (n *Namer) sectors(
 	app, ctx context.Context,
 	country string,
@@ -343,12 +331,6 @@ func (n *Namer) sectors(
 	want := need{ep: Airspaces, country: country}
 
 	kept, fresh, ok := n.cache.Get(Airspaces, country)
-	if !fresh {
-		if mem, memFresh, memOK := n.memo(want); memOK {
-			kept, fresh, ok = mem, memFresh, memOK
-		}
-	}
-
 	if ok && fresh {
 		return kept, sectorsKnown, 0
 	}
@@ -377,31 +359,9 @@ func (n *Namer) sectors(
 	}
 }
 
-// memo is want's FIS sectors fetched and kept in memory, see remember,
-// whether they are fresh, and whether there are any; those older than
-// freshFor go.
-func (n *Namer) memo(want need) ([]Item, bool, bool) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	kept, ok := n.memos[want]
-	if !ok {
-		return nil, false, false
-	}
-
-	if !diskcache.Fresh(kept.at, n.now(), freshFor) {
-		delete(n.memos, want)
-
-		return nil, false, false
-	}
-
-	return kept.items, true, true
-}
-
 // fetchSectors fetches want, see fetch, with app, and hands what it got
-// to f, then closes f.done: fetched, also in memory, see memo, should
-// the cache keep none. A request that failed holds the country back for
-// fisRetry, or as long as the client backs off, which is logged; what
+// to f, then closes f.done. A request that failed holds the country back
+// for fisRetry, or as long as the client backs off, which is logged; what
 // was kept goes to f then, as known, else none, not yet known. A country
 // held back, see fetch, is so, with what was kept.
 func (n *Namer) fetchSectors(app context.Context, want need, f *fetched) {
@@ -412,13 +372,7 @@ func (n *Namer) fetchSectors(app context.Context, want need, f *fetched) {
 	n.mu.Unlock()
 
 	switch {
-	case err == nil && !held:
-		f.items, f.state = got, sectorsKnown
-
-		n.mu.Lock()
-		n.memos[want] = memo{items: got, at: n.now()}
-		n.mu.Unlock()
-	case len(got) > 0:
+	case err == nil && !held, len(got) > 0:
 		f.items, f.state = got, sectorsKnown
 	case err == nil:
 		f.state = sectorsHeldBack

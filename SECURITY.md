@@ -154,13 +154,11 @@ checks that it is still none.
 Another user may also put a `SKYDEMON.gfp` of their own there first,
 which a copy not run as administrator can't replace, and which it
 doesn't delete, so that the GTN loads their route: the tray then warns
-of it. A `SKYDEMON.gfp` of the same route with more airport codes, which
-it otherwise keeps until it has the sim's airports, it keeps only if
-you, an administrator or Windows made it. A `user.wpt` that isn't its
-own, by its content, or that another user made, it doesn't replace or
-delete, and it reads only a regular file of up to 64 KiB there, not a
-link. A file swapped for another between that read and the write or
-delete could still be replaced or deleted.
+of it. A `user.wpt` that isn't its own, by its content, or that another
+user made, it doesn't replace or delete, and it reads only a regular
+file of up to 59,000 bytes there, not a link. A file swapped for another
+between that read and the write or delete could still be replaced or
+deleted.
 
 #### The Community folder
 

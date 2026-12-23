@@ -610,7 +610,7 @@
         not.push("transponder (" + changed[1] + ")");
       }
       // One the pilot's or the aircraft's own since isn't as set: one set
-      // again after it changed is, see RecheckPass.readSetAgain.
+      // again after it changed is, see RecheckPass.readAgain.
       if (
         / stays[,:]? |: changed to .* meanwhile| after it was set[,;] /.test(l)
       ) {
@@ -986,14 +986,14 @@
   // The units fuel is shown in without a route.
   const NO_ROUTE = /** @type {ServerRoute} */ ({ fuelUnit: "L" });
 
-  /** n with its sign before text, n's amount: 0 has none. */
+  /** n with its sign before text, n's amount, "0" for none. */
   function signedText(n, text) {
-    return (n > 0 ? "+" : n < 0 ? "\u2212" : "") + text;
+    return n === 0 ? "0" : (n > 0 ? "+" : "\u2212") + text;
   }
 
   /** n whole minutes as a difference, e.g. "+9 min". */
   function signedMin(n) {
-    return n === 0 ? "0" : signedText(n, Math.abs(n) + " min");
+    return signedText(n, Math.abs(n) + " min");
   }
 
   /** gallons in the unit the flight f's fuel shows in, without the unit. */
@@ -1090,22 +1090,15 @@
     // A value flown and planned, null for none, in steps of 1 or 0.1.
     /** @type {(flown: number, plan: number | null, tenths: boolean) => string[]} */
     const values = (flown, plan, tenths) => {
-      const by = tenths ? 10 : 1;
-      const text = (/** @type {number} */ v) =>
-        tenths ? tenthText(v) : thousands(Math.round(v));
-      // In whole steps, rounded as text does: 31.15 is 31.1.
-      const steps = (/** @type {number} */ v) =>
-        Math.round(tenths ? Number(v.toFixed(1)) * by : v);
-      const n = plan === null ? 0 : steps(flown) - steps(plan);
-      return [
-        text(flown),
-        plan === null ? "\u2013" : text(plan),
-        plan === null
-          ? ""
-          : n === 0
-            ? "0"
-            : signedText(n, text(Math.abs(n) / by)),
-      ];
+      const text = tenths ? tenthText : thousands;
+      if (plan === null) {
+        return [text(flown), "\u2013", ""];
+      }
+      // Rounded as text does: 31.15 is 31.1.
+      const round = (/** @type {number} */ v) =>
+        Number(v.toFixed(tenths ? 1 : 0));
+      const n = round(flown) - round(plan);
+      return [text(flown), text(plan), signedText(n, text(Math.abs(n)))];
     };
     // US gallons too, of the values flown and planned, in unit, as the
     // sim's instruments have them.
@@ -1299,11 +1292,7 @@
           i === 0 ? "takeoff" : zuluText(timeOfDay(plan)),
         ) +
         cell(
-          i === 0 || at === null
-            ? ""
-            : so === 0
-              ? "0"
-              : signedText(so, String(Math.abs(so))),
+          i === 0 || at === null ? "" : signedText(so, String(Math.abs(so))),
           "",
         ) +
         cell(

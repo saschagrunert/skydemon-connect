@@ -15,7 +15,7 @@ func New(dir string, l *log.Logger) *Writer { return NewChecked(dir, nil, l) }
 
 // UserWaypoints is FileWaypoints of r alone.
 func UserWaypoints(r *route.Route, airports []position.Airport) string {
-	return FileWaypoints([]*route.Route{r}, airports)
+	return FileWaypoints([]*route.Route{r}, airports, position.IsWholeWorld(airports), "")
 }
 
 // SetNamedRoute is SetFileRoute of a route alone in its file.

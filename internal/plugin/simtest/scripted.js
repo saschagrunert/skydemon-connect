@@ -115,13 +115,15 @@ class Scripted {
   /** @param {{ now: number }} clock the session's */
   constructor(clock) {
     this.clock = clock;
-    // up: it runs. route: the route it serves, null for none saved yet.
+    // up: it runs. route: the route it serves, null for none, with reason
+    // why, "" for none saved yet.
     // unreadable: its answers with the route can't be read, see garble.
     // simFlight: the flight the sim runs, as it counts them. fis: its
     // answer with openAIP's FIS where the aircraft flies, null without a
     // key.
     this.up = true;
     this.route = null;
+    this.reason = "";
     this.unreadable = false;
     this.simFlight = 1;
     this.fis = null;
@@ -278,7 +280,7 @@ class Scripted {
     }
     return route
       ? json(200, headers, Object.assign({}, route, more))
-      : json(404, headers, Object.assign({ reason: "" }, more));
+      : json(404, headers, Object.assign({ reason: this.reason }, more));
   }
 
   /**

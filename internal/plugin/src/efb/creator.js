@@ -96,8 +96,9 @@
     constructor() {
       this.status = sdk.Subject.create("");
       this.mark = sdk.Subject.create("");
-      /** @type {Subject<AircraftResult | null>} */
-      this.result = sdk.Subject.create(null);
+      this.result = /** @type {Subject<AircraftResult | null>} */ (
+        sdk.Subject.create(null)
+      );
       // running is the request running, null without; madeAt when one
       // last made an aircraft, in milliseconds since 1970, and madeText
       // what the page said of it.

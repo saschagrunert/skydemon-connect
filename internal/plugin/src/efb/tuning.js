@@ -45,8 +45,9 @@
      */
     constructor(setup) {
       this.setup = setup;
-      /** @type {Subject<Tuned | null>} */
-      this.tuned = sdk.Subject.create(null);
+      this.tuned = /** @type {Subject<Tuned | null>} */ (
+        sdk.Subject.create(null)
+      );
       // taps counts the taps, and newest is each radio's last, by key.
       this.taps = 0;
       /** @type {Map<string, number>} */

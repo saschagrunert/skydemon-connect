@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -70,42 +69,4 @@ func TestAirframesFileHeldForAMoment(t *testing.T) {
 		buf.String() != "" {
 		t.Errorf("%+v, log %q", got, buf.String())
 	}
-}
-
-// A file that can't be read is logged while another goroutine notes a
-// change, without a race.
-func TestAirframesFileUnreadLogged(t *testing.T) {
-	t.Parallel()
-
-	// A file where the folder should be: the record can't be read.
-	dir := filepath.Join(t.TempDir(), "file")
-
-	err := os.WriteFile(dir, nil, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	l, _ := testutil.Logger()
-
-	var (
-		r  airframesFile
-		wg sync.WaitGroup
-	)
-
-	wg.Go(func() {
-		for range 200 {
-			r.change(dir, l, func(v *airframesRecord) bool {
-				v.Airframes = append(v.Airframes, knownAirframe{})
-
-				return true
-			})
-		}
-	})
-	wg.Go(func() {
-		for range 200 {
-			r.unread.Changed("")
-			r.readIn(dir, l)
-		}
-	})
-	wg.Wait()
 }

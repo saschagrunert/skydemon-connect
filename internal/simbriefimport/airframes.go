@@ -205,7 +205,7 @@ func (a *Airframes) Note(plan *simbrief.Plan, u simbrief.User) {
 
 	known := airframeOf(plan, u)
 
-	a.file.change(a.dir, a.log, func(r *airframesRecord) bool {
+	a.file.use(a.dir, a.log, func(r *airframesRecord) bool {
 		changed := keepUnits(r, units)
 
 		if n := len(r.Airframes); !known.valid() || n > 0 && r.Airframes[n-1] == known {
@@ -263,7 +263,7 @@ func (a *Airframes) Pounds(u simbrief.User) (bool, bool) {
 		return false, false
 	}
 
-	units := a.file.get(a.dir, a.log).Units
+	units := a.file.use(a.dir, a.log, nil).Units
 	if units == nil || units.User != u.Key() {
 		return false, false
 	}
@@ -284,7 +284,7 @@ func (a *Airframes) Of(registration string, u simbrief.User) []forms.SimBriefAir
 
 	var out []forms.SimBriefAirframe
 
-	for _, k := range slices.Backward(a.file.get(a.dir, a.log).Airframes) {
+	for _, k := range slices.Backward(a.file.use(a.dir, a.log, nil).Airframes) {
 		if k.Registration == reg && k.User == key {
 			out = append(out, forms.SimBriefAirframe{
 				ID: k.ID, Type: k.Type, ICAO: k.ICAO, OEWKg: k.OEWKg,

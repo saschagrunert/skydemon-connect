@@ -455,7 +455,7 @@ test("pilot log: the tracker started anew in the air, on and off the route", () 
     assert.deepEqual(timed(live.passed), [], what);
     assert.match(f.t.note, /picked anew in the air, \d+\.\d NM off/, what);
     // Without the sim's track, picked again once it has one.
-    f.t.restart();
+    f.t.restartRoute();
     f.tick({ track: NaN });
     f.tick({ lat: f.state.lat + 0.0001 });
     ({ live } = f.fly([offset(at, track, 0.5)], Object.assign({}, AIR)));
@@ -467,7 +467,7 @@ test("pilot log: the note of the leg picked anew says how far off and on what tr
   const f = flight();
   f.takeoff(30);
   f.fly([offset(onTheLine(40), 289, 0.5)], AIR);
-  f.t.restart();
+  f.t.restartRoute();
   f.tick({ track: 199 });
   f.tick({ lat: f.state.lat - 0.001 });
   assert.equal(
@@ -475,7 +475,7 @@ test("pilot log: the note of the leg picked anew says how far off and on what tr
     "on the leg to OSMOX (picked anew in the air, 0.5 NM off it, track 199° true)",
   );
   f.fly([offset(onTheLine(69), 289, 12)], AIR);
-  f.t.restart();
+  f.t.restartRoute();
   f.tick({ track: 199 });
   f.tick({ lat: f.state.lat - 0.001 });
   assert.match(
@@ -890,7 +890,7 @@ test("pilot log: picked anew by the GPS's next waypoint, of a point named twice 
     const f = flight({}, twice);
     f.takeoff(30);
     f.fly([at], AIR);
-    f.t.restart();
+    f.t.restartRoute();
     f.tick({ gpsNext: "LOMED", gpsPrev: "", track });
     const { live } = f.tick({
       lat: at.lat + 0.001 * Math.cos(track * DEG),
@@ -991,7 +991,7 @@ test("pilot log: the GPS's next waypoint within 2 NM counts as ahead, whatever t
   // On the SID, 1.5 NM north-west of LOMED, turning away from it.
   const nw = offset(point("LOMED"), 300, 1.5);
   f.fly([offset(LIPE, 300, 3), offset(nw, 19, 6), nw], AIR);
-  f.t.restart();
+  f.t.restartRoute();
   f.tick({ gpsNext: "LOMED", track: 300 });
   f.tick({ lat: f.state.lat + 0.0005, lon: f.state.lon - 0.001 });
   assert.equal(

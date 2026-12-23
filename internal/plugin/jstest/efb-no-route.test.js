@@ -1544,7 +1544,7 @@ test("Sender: set up without a route, then moved to the route's start: sent and 
     t.all.filter(([e]) => e === "K:AP_ALT_VAR_SET_ENGLISH"),
     [["K:AP_ALT_VAR_SET_ENGLISH", 4500]],
   );
-  assert.equal(t.s.movedSetUp, false);
+  assert.equal(t.s.setUpThere, "");
 });
 
 // A second aerodrome with a Tower and an ATIS at each end, by code.
@@ -1782,6 +1782,36 @@ test("Sender: SkyDemon routes turned off while the set-up without a route waits:
   assert.deepEqual(plain(t.all), EDAA_ALONE);
 });
 
+test("Sender: a route tapped away from its start still sets up there after a move and another tap that fails", async () => {
+  const box = { route: FAR_OLD_ROUTE, caught: {} };
+  const t = cockpitSender(box);
+  await poll(t.s);
+  t.s.sendNewest();
+  await settle();
+  assert.equal(box.sent.length, 1);
+  // Moved to 6 NM from its start, not to it.
+  t.values["PLANE LATITUDE"] = 50.9;
+  await poll(t.s);
+  await poll(t.s);
+  assert.equal(t.s.counts(t.s.route), false);
+  box.sendFails = true;
+  t.s.sendNewest();
+  await settle();
+  assert.match(t.s.status.get(), /^Not sent /);
+  box.sendFails = false;
+  t.all.length = 0;
+  // Taxied 3 NM towards it, no move.
+  t.values["PLANE LATITUDE"] = 50.95;
+  for (let i = 0; i < 4; i++) {
+    await poll(t.s);
+  }
+  assert.equal(box.sent.length, 1);
+  assert.deepEqual(
+    t.all.filter(([e]) => e === "K:AP_ALT_VAR_SET_ENGLISH"),
+    [["K:AP_ALT_VAR_SET_ENGLISH", 4500]],
+  );
+});
+
 test("Sender: a tap on Send of no route for the flight sets the airport up now, and the route's own at its start, keeping the pilot's changes; in flight, not anew", async () => {
   // Saved before the flight, starting 6 NM north of EDAA.
   const near = Object.assign({}, NAV_ROUTE, {
@@ -1808,7 +1838,7 @@ test("Sender: a tap on Send of no route for the flight sets the airport up now, 
     plain(t.all),
     EDAA_ALONE.filter(([e]) => !/RECEIVE/.test(e)),
   );
-  assert.equal(t.s.startSetUp, "near");
+  assert.equal(t.s.setUpThere, "tap");
   t.all.length = 0;
   await readAgain(box);
   t.values["COM ACTIVE FREQUENCY:2"] = 124.0;
@@ -1824,7 +1854,7 @@ test("Sender: a tap on Send of no route for the flight sets the airport up now, 
         "COM2 124.000 stays, not set to 121.500: you changed it after the set-up",
       ),
   );
-  assert.equal(t.s.startSetUp, null);
+  assert.equal(t.s.setUpThere, "");
 
   // Tapped in flight: sent, the set-up not anew, as before.
   const air = { route: near };
@@ -1857,25 +1887,24 @@ test("startsElsewhere: a route saved before the flight, starting elsewhere, at t
   const { startsElsewhere } = app(values);
   const route = OLD_ROUTE;
   const seen = { flew: false, at: null };
-  assert.equal(startsElsewhere(route, 1000000, false, seen), true);
+  assert.equal(startsElsewhere(route, 1000000, seen), true);
   assert.equal(
-    startsElsewhere(route, 1000000, false, { flew: true, at: null }),
+    startsElsewhere(route, 1000000, { flew: true, at: null }),
     false,
   );
   assert.equal(
     startsElsewhere(
       Object.assign({}, route, { savedAt: 2000000 }),
       1000000,
-      false,
       seen,
     ),
     false,
   );
   values["SIM ON GROUND"] = 0;
-  assert.equal(startsElsewhere(route, 1000000, false, seen), false);
+  assert.equal(startsElsewhere(route, 1000000, seen), false);
   values["SIM ON GROUND"] = 1;
   values["PLANE LONGITUDE"] = 7;
-  assert.equal(startsElsewhere(route, 1000000, false, seen), false);
+  assert.equal(startsElsewhere(route, 1000000, seen), false);
 });
 
 test("Sender: no route for the flight doesn't count once flown and landed at its start, before the turnaround", async () => {

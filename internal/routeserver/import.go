@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 )
 
 // ImportPath is where the EFB app's POST, with FileHeader and without a
@@ -101,13 +103,22 @@ var errTooManyImports = errors.New("too many imports asked for in the last hour"
 const tooManyImportsText = "no more than %d imports an hour from the EFB app: tap again after %s, " +
 	"or click Import latest SimBrief plan in the tray menu on the PC now"
 
-// importPlan imports for a POST with FileHeader, and answers what it did
-// as JSON, or why not as text: within importEvery of the last asked for,
-// beyond importsPerHour, or while another import runs, 429; while the app
-// stops, 503; the importer's error, 500. Only imports the importer ran
-// count for importEvery and importsPerHour.
+// importPlan imports for a POST with FileHeader, see runImport.
 func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
-	// SimBrief may take a while, within ImportWait.
+	s.runImport(w, r, &s.imports, importEvery, importsPerHour, errTooManyImports, s.cfg.Importer)
+}
+
+// runImport answers a POST with FileHeader with what run, an import or the
+// answer to its question, did, as JSON, or why not as text: within every
+// of the last, or beyond perHour an hour, 429, with tooMany; while the app
+// stops, 503; run's error, see importFailed. asked counts only those that
+// ran, not one refused as another import runs or the app stops.
+func (s *Server) runImport(
+	w http.ResponseWriter, r *http.Request,
+	asked *pace.Limiter, every time.Duration, perHour int, tooMany error,
+	run func(ctx context.Context) (Imported, error),
+) {
+	// SimBrief, or the file written, may take a while, within ImportWait.
 	noWriteTimeout(w)
 
 	if s.stopping.Load() {
@@ -116,12 +127,11 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	asked, err := s.imports.Start(importEvery, importsPerHour, errTooManyImports)
+	started, err := asked.Start(every, perHour, tooMany)
 	if err != nil {
 		text := err.Error()
 		if errors.Is(err, errTooManyImports) {
-			text = fmt.Sprintf(tooManyImportsText, importsPerHour,
-				s.imports.Again().Format("15:04Z"))
+			text = fmt.Sprintf(tooManyImportsText, perHour, asked.Again().Format("15:04Z"))
 		}
 
 		http.Error(w, text, http.StatusTooManyRequests)
@@ -132,15 +142,15 @@ func (s *Server) importPlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), ImportWait)
 	defer cancel()
 
-	done, err := s.cfg.Importer(ctx)
+	done, err := run(ctx)
 
-	// One the importer refused, as another runs or the app stops, isn't
-	// counted, as an aircraft asked for while another is made isn't: it
-	// asked SimBrief nothing, nor wrote a file. One that failed is, also
+	// One refused, as another import runs or the app stops, isn't counted,
+	// as an aircraft asked for while another is made isn't: it asked
+	// SimBrief nothing, nor wrote a file. One that failed is, also
 	// before SimBrief was asked, e.g. with no user set up: its text says
 	// what to do first.
 	if errors.Is(err, ErrImporting) || errors.Is(err, ErrStopping) {
-		s.imports.Undo(asked)
+		asked.Undo(started)
 	}
 
 	if err != nil {
@@ -169,22 +179,9 @@ func importFailed(w http.ResponseWriter, err error) {
 }
 
 // answerPlan answers an import's question for a POST with FileHeader, see
-// AnswerPath, and answers what it did as JSON, or why not as text, as
-// importPlan does: AskParam not an ID or ReplaceParam not 1 or 0, 400;
-// within answerEvery of the last, or beyond answersPerHour, 429, of
-// those the answerer ran, but not refused as another import runs or the
-// app stops.
+// AnswerPath and runImport: AskParam not an ID or ReplaceParam not 1 or
+// 0, 400.
 func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
-	// Replacing asks nothing of SimBrief, but writes the file within
-	// ImportWait.
-	noWriteTimeout(w)
-
-	if s.stopping.Load() {
-		http.Error(w, ErrStopping.Error(), http.StatusServiceUnavailable)
-
-		return
-	}
-
 	ask, replace, why := answerOf(r.URL.Query())
 	if why != "" {
 		http.Error(w, why, http.StatusBadRequest)
@@ -192,31 +189,8 @@ func (s *Server) answerPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	asked, err := s.answers.Start(answerEvery, answersPerHour, ErrTooManyAnswers)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusTooManyRequests)
-
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), ImportWait)
-	defer cancel()
-
-	done, err := s.cfg.Answer(ctx, ask, replace)
-
-	// One refused as an import runs, or the app stops, isn't counted, as
-	// an import isn't: the pilot taps again.
-	if errors.Is(err, ErrImporting) || errors.Is(err, ErrStopping) {
-		s.answers.Undo(asked)
-	}
-
-	if err != nil {
-		importFailed(w, err)
-
-		return
-	}
-
-	s.sendJSON(w, http.StatusOK, done, "import: send")
+	s.runImport(w, r, &s.answers, answerEvery, answersPerHour, ErrTooManyAnswers,
+		func(ctx context.Context) (Imported, error) { return s.cfg.Answer(ctx, ask, replace) })
 }
 
 // answerOf is the answer query gives, see AnswerPath: the question's ID

@@ -346,7 +346,7 @@ func serveNoFolder(
 	links routeLinks,
 	token string,
 ) {
-	links.server.servesOff(noDocumentsLine)
+	links.server.servesOff()
 	links.notices.Add(notice.RunWarning("", noRoutesFolderText))
 
 	serveOff(ctx, l, env, offConfig(links, token, noDocumentsReason, l), links.problems)

@@ -2,6 +2,7 @@ package simconnect
 
 import (
 	"encoding/binary"
+	"fmt"
 	"math"
 	"time"
 
@@ -53,9 +54,13 @@ const (
 )
 
 // listKind is what a list of facilities holds, of elements T, as its
-// zero value tells: its requests' IDs, its elements' layout and when it
-// is whole.
+// zero value tells: its name and type, its requests' IDs, its elements'
+// layout and when it is whole.
 type listKind[T any] interface {
+	// name is what the log calls one of its elements, and listType its
+	// SIMCONNECT_FACILITY_LIST_TYPE.
+	name() string
+	listType() uint32
 	// firstID is the ID of the kind's first request.
 	firstID() uint32
 	// maxPackets bounds the packets kept for one list.
@@ -74,6 +79,8 @@ type listKind[T any] interface {
 // airportKind is the airport list's listKind.
 type airportKind struct{}
 
+func (airportKind) name() string       { return "airport" }
+func (airportKind) listType() uint32   { return listTypeAirport }
 func (airportKind) firstID() uint32    { return airportsRequestID }
 func (airportKind) maxPackets() uint32 { return maxAirportPackets }
 func (airportKind) size() int          { return airportSize }
@@ -187,6 +194,78 @@ func (as *listState[T, K]) retryLost(now time.Time) {
 // isLost reports whether the last request got nothing for airportsLost.
 func (as *listState[T, K]) isLost(now time.Time) bool {
 	return !as.done && now.Sub(as.heard) >= airportsLost
+}
+
+// listsTick asks for the lists, if wanted, once the session is connected,
+// and again when a flight starts without a whole one yet, each on its
+// own: one that fails isn't asked for again in the session, the others
+// are. Without them positions and traffic go on.
+func listsTick(c conn, d *dispatcher) {
+	if !d.connected {
+		return
+	}
+
+	if d.h.Airports != nil {
+		askList(c, d, &d.airports)
+	}
+
+	if d.h.Fixes != nil {
+		askList(c, d, &d.fixes.waypoints)
+		askList(c, d, &d.fixes.vors)
+		askList(c, d, &d.fixes.ndbs)
+	}
+}
+
+// askList asks for the list of st, unless asked, see listsTick.
+func askList[T any, K listKind[T]](c conn, d *dispatcher, st *listState[T, K]) {
+	var kind K
+
+	st.retryLost(time.Now())
+
+	if st.asked || st.failed {
+		return
+	}
+
+	err := c.requestList(kind.listType(), st.nextID())
+	if err != nil {
+		d.log.Printf("simconnect: no %ss: %v", kind.name(), err)
+
+		st.failed = true
+
+		return
+	}
+
+	d.sends.record(c, fmt.Sprintf("request %ss", kind.name()))
+	st.ask(time.Now())
+}
+
+// takeList handles a packet of st's list, and returns the whole list once
+// it came, nil before, or for one without elements, which is logged.
+func takeList[T any, K listKind[T]](d *dispatcher, st *listState[T, K], buf []byte) []T {
+	var kind K
+
+	all := st.add(buf, time.Now())
+
+	switch {
+	case all == nil:
+	case len(all) > 0:
+		d.log.Printf("simconnect: %d %ss", len(all), kind.name())
+
+		return all
+	case !st.emptyLogged:
+		// Most likely a layout other than MSFS 2024's.
+		st.emptyLogged = true
+
+		size := "no elements"
+		if st.size > 0 {
+			size = fmt.Sprintf("element size %d", st.size)
+		}
+
+		d.log.Printf("simconnect: %s list of %d packets gave 0 %ss (%s)",
+			kind.name(), st.outOf, kind.name(), size)
+	}
+
+	return nil
 }
 
 // listHeader is the SIMCONNECT_RECV_FACILITIES_LIST part of a packet: the

@@ -162,19 +162,14 @@ jobs:
       # In Git Bash on Windows, with the image's make, as in make-windows.
       # The Go tests, whose coverage goes to Codecov but weekly; the js
       # job runs the JavaScript's with the pinned node, for its coverage.
+      # Among them are the simulated flights against the real route server,
+      # flown with the image's node: without one, SIMTEST_REQUIRED fails
+      # their test, which is skipped else. Not on Windows, where it isn't
+      # run yet: test-js flies the first tier there, in make-windows.
       - env:
           CGO_ENABLED: "1"
+          SIMTEST_REQUIRED: ${{ runner.os != 'Windows' && '1' || '' }}
         run: make test-go
-      # The simulated flights against the real route server, which
-      # test-go flew too, with the image's node: without one their test
-      # is skipped, so this fails unless it passed. Built as test-go
-      # built it, it compiles nothing anew. Not on Windows, where that
-      # test isn't run yet: test-js flies the first tier there, in
-      # make-windows.
-      - if: runner.os != 'Windows'
-        env:
-          CGO_ENABLED: "1"
-        run: make test-sim
       # Not weekly, nor for a release, as in js.
       - if: github.event_name != 'schedule' && !inputs.release
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -234,8 +229,8 @@ jobs:
   # the exe, which every run builds anyway, and the DLL's test doesn't use.
   # Not for a release, which tests the DLL of its bundle itself, and for
   # which bundle doesn't run. The pages the zip ships aren't inputs of the
-  # DLL's test: a change to one is zipped alone, see docs. Whether the
-  # screenshots of the EFB app are to be checked, too: see screenshots.
+  # DLL's test. Whether the screenshots of the EFB app are to be checked,
+  # too: see screenshots.
   changes:
     if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
@@ -243,7 +238,6 @@ jobs:
     outputs:
       test-dll: ${{ steps.changed.outputs.test-dll }}
       screenshots: ${{ steps.changed.outputs.screenshots }}
-      docs: ${{ steps.changed.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -261,25 +255,6 @@ jobs:
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: tools/ci/changes.sh
-
-  # The pages the zip ships, zipped alone as make bundle zips them, where
-  # changes says one, or the Makefile, changed: cheap, without the SDK,
-  # which bundle needs.
-  # Their links are checked by the Go tests, see internal/doclinks.
-  docs:
-    needs: changes
-    if: needs.changes.outputs.docs == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - run: make bundle-docs
 
   # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
   # (650 MB): built weekly, on demand, on every push to main, and for a pull
@@ -359,15 +334,14 @@ jobs:
       raw: true
       sha256: ${{ needs.bundle.outputs.zip-sha256 }}
 
-  # The check to require for the DLL's test, and for docs: simconnect-dll's
-  # own is "simconnect-dll / test" when it runs, but "simconnect-dll" when
-  # it is skipped, as for a change the bundle doesn't see, a release's run
-  # of ci, as release tests the DLL itself, or changes failing; docs runs
-  # only for a page the zip ships. This one is always there: it fails when
-  # a job the test needs, the test, or docs failed or was cancelled, and
-  # passes when they passed or were skipped.
+  # The check to require for the DLL's test: simconnect-dll's own is
+  # "simconnect-dll / test" when it runs, but "simconnect-dll" when it is
+  # skipped, as for a change the bundle doesn't see, a release's run of
+  # ci, as release tests the DLL itself, or changes failing. This one is
+  # always there: it fails when a job the test needs, or the test, failed
+  # or was cancelled, and passes when they passed or were skipped.
   simconnect-dll-result:
-    needs: [changes, bundle, simconnect-dll, docs]
+    needs: [changes, bundle, simconnect-dll]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -377,13 +351,12 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           BUNDLE: ${{ needs.bundle.result }}
           DLL: ${{ needs.simconnect-dll.result }}
-          DOCS: ${{ needs.docs.result }}
         run: |
-          echo "changes: $CHANGES, bundle: $BUNDLE, simconnect-dll: $DLL, docs: $DOCS"
-          for result in "$CHANGES" "$BUNDLE" "$DLL" "$DOCS"; do
+          echo "changes: $CHANGES, bundle: $BUNDLE, simconnect-dll: $DLL"
+          for result in "$CHANGES" "$BUNDLE" "$DLL"; do
             case "$result" in
               success | skipped) ;;
-              *) echo "::error::the DLL's test, docs, or a job they need, didn't pass"; exit 1 ;;
+              *) echo "::error::the DLL's test, or a job it needs, didn't pass"; exit 1 ;;
             esac
           done
 

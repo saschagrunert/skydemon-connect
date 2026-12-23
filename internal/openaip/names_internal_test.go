@@ -104,7 +104,7 @@ func testNamer(lister lister, cache *Cache, l *log.Logger) *Namer {
 		client: lister, cache: cache, log: l, airports: testAirports,
 		now:      func() time.Time { return cache.now() },
 		heldBack: map[need]time.Time{}, failures: map[need]failure{},
-		fetching: map[need]*fetched{}, memos: map[need]memo{},
+		fetching: map[need]*fetched{},
 	}
 }
 

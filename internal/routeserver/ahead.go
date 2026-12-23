@@ -163,8 +163,7 @@ func below(path string, folders []string) bool {
 }
 
 // savedAtMilli is saved as route.Route.SavedAt has it: 0 for the zero
-// time, not known, which the plugins take as from an older
-// SkyDemonConnect.
+// time, not known, which the plugins take as before the flight.
 func savedAtMilli(saved time.Time) int64 {
 	if saved.IsZero() {
 		return 0

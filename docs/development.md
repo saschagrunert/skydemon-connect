@@ -196,7 +196,7 @@ of go.mod's `toolchain` line (downloading it if needed), so that a build
 gives the same exe everywhere; CI installs that one, which
 `make verify-tidy` checks. `make help` lists the main targets, which
 include those that follow; the Makefile describes the helpers CI uses,
-such as `make version`, `make last-release` and `make bundle-docs`.
+such as `make version` and `make last-release`.
 
 | Command                  | What it does                                                                                       | Needs                                                                            |
 | ------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -373,15 +373,14 @@ server's JSON misspelled, and a value that may be null used as if it
 weren't (`strictNullChecks`), and what the EFB app's page reads of the
 app's `Sender` that its window in the PC's browser isn't given, see
 `PageSender` in `src/efb/window.js`, but not two numbers swapped, nor
-anything of the G1000's binder, which has no typings. Of the rest of
-`strict`, `noImplicitThis` and `strictBindCallApply` are on, the others off,
-`noImplicitAny` too: it would need a type for each of the scripts' some
-700 parameters, so values the JSDoc doesn't name stay as loosely typed as
-JavaScript has them. Type a function that other fragments call, and a
-field set outside a constructor, as `this.x = null` is typed null. The
-packages may lag the sim by months, so a pass says nothing of the MSFS
-that pilots fly; a Dependabot bump that fails it tells of a change in the
-framework the scripts call.
+anything of the G1000's binder, which has no typings. `strict` is on but
+for `useUnknownInCatchVariables` and `noImplicitAny`, which would need a
+type for each of the scripts' some 700 parameters, so values the JSDoc
+doesn't name stay as loosely typed as JavaScript has them. Type a function
+that other fragments call, and a field set outside a constructor, as
+`this.x = null` is typed null. The packages may lag the sim by months, so
+a pass says nothing of the MSFS that pilots fly; a Dependabot bump that
+fails it tells of a change in the framework the scripts call.
 
 ### After an update of MSFS
 
@@ -417,10 +416,9 @@ attestation, also once the next build replaced it. A pull request's run
 that tests the real `SimConnect.dll` keeps its zip for 7 days, for that
 test.
 
-The check to require for the real `SimConnect.dll`'s test, and for the
-`docs` job, which zips the shipped pages alone when one changed, is
-`simconnect-dll-result`: it is there in every run, and passes when they
-passed or weren't needed, while the test's own check, which runs only
+The check to require for the real `SimConnect.dll`'s test is
+`simconnect-dll-result`: it is there in every run, and passes when the
+test passed or wasn't needed, while the test's own check, which runs only
 when an input of the bundle changed, is named differently when skipped.
 
 ### The fuzz tests
@@ -499,14 +497,14 @@ They fly in two tiers:
   the Go tests. It needs Node.js 16.9 or newer. Without node on the PATH
   that test is skipped, and with an older one, e.g. a distribution's,
   which it names: the Go tests pass without node. On Windows it isn't
-  run yet. So `make test-sim`, which CI's `test` job runs on Linux, flies
-  it alone and fails unless it passed, below the test's line that says
-  why it was skipped. Each of its flights also keeps the stand-in of the
-  first tier in step with the real server, in what `scripted.js` copies
-  of it by hand: the headers that let a page of the sim's read an
-  answer, what it says of an airport's FIS, and how long the route
-  plugin counts as asking. A copy that differs from what the real one
-  answers fails the flight.
+  run yet. With `SIMTEST_REQUIRED=1`, as CI's `test` job runs it on Linux
+  and `make test-sim`, which flies it alone, it fails instead of being
+  skipped. Each of its flights also keeps the stand-in of the first tier
+  in step with the real server, in what `scripted.js` copies of it by
+  hand: the headers that let a page of the sim's read an answer, what it
+  says of an airport's FIS, and how long the route plugin counts as
+  asking. A copy that differs from what the real one answers fails the
+  flight.
 
 The second tier is the real `routeserver.Server` and `feed.Feed`, not
 all of SkyDemonConnect. It leaves out:

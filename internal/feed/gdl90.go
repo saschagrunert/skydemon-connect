@@ -114,68 +114,15 @@ func (f *Feed) tellGDL90Locked() string {
 	return line
 }
 
-// lineKind is what a line for the log tells, see logLine.
-type lineKind int
-
-const (
-	// gdl90Kind tells whether GDL90 is on, and where to, see
-	// tellGDL90Locked.
-	gdl90Kind lineKind = iota
-	// weatherKind tells the sim's METARs sent, see weather.stationsLine.
-	weatherKind
-	// lookupsKind tells how the EFB app's lookups of them went, see
-	// weather.notesLine.
-	lookupsKind
-	// lineKinds is how many kinds there are.
-	lineKinds
-)
-
-// logLine is a line for the log, of kind, said under the feed's lock as
-// the n-th, see lineLocked, and logged after it, see logGDL90.
-type logLine struct {
-	text string
-	kind lineKind
-	n    uint64
-}
-
-// lineLocked is text, a line said of kind, "" for none, as the latest
-// said.
-func (f *Feed) lineLocked(kind lineKind, text string) logLine {
-	f.lines++
-
-	return logLine{text: text, kind: kind, n: f.lines}
-}
-
-// logGDL90 logs line, unless its text is "" or one of its kind said after
-// it was logged already: outside f.mu, so that a slow log holds up no
-// sender, the lines of two calls at once may come in either order, and
-// the one said before would else be logged last, a stale one, which the
-// one said after held back as said.
-func (f *Feed) logGDL90(line logLine) {
-	if line.text == "" {
-		return
-	}
-
-	f.logMu.Lock()
-	defer f.logMu.Unlock()
-
-	if line.n < f.logged[line.kind] {
-		return
-	}
-
-	f.logged[line.kind] = line.n
-	f.l.Print(line.text)
-}
-
 // SetGDL90 turns GDL90 on or off, at once, as the log tells, see
 // tellGDL90Locked.
 func (f *Feed) SetGDL90(on bool) {
 	f.mu.Lock()
 	f.gdl90 = on
-	line := f.lineLocked(gdl90Kind, f.tellGDL90Locked())
+	f.lines.Say(f.tellGDL90Locked())
 	f.mu.Unlock()
 
-	f.logGDL90(line)
+	f.lines.Write()
 }
 
 // runGDL90 sends GDL90 while it is on, until ctx is done: the heartbeat
@@ -304,7 +251,7 @@ func ownReport(s position.Sample, name string) gdl90.Report {
 		ICAO:      ownICAO,
 		NIC:       gdl90NIC,
 		NACp:      gdl90NACp,
-		Emitter:   gdl90.EmitterNoInfo,
+		Category:  position.CategoryNone,
 		Airborne:  !s.OnGround,
 	}
 }
@@ -330,7 +277,7 @@ func trafficReport(t *position.Traffic, own *position.Sample) gdl90.Report {
 		ICAO:         t.ICAO,
 		NIC:          gdl90NIC,
 		NACp:         gdl90NACp,
-		Emitter:      gdl90.Emitter(t.Category),
+		Category:     t.Category,
 		Airborne:     t.Airborne,
 	}
 }

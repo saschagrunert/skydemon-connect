@@ -1126,16 +1126,9 @@
       if (waits.length === 0) {
         return null;
       }
-      /** @type {any} */
-      let timer = null;
-      const out = new Promise((resolve) => {
-        timer = setTimeout(() => resolve(true), SET_MS + AP_VERIFY_MS);
-      });
-      return Promise.race([Promise.all(waits).then(() => false), out]).then(
-        (late) => {
-          clearTimeout(timer);
-          return !!late && this.inFlight();
-        },
+      return within(Promise.all(waits), SET_MS + AP_VERIFY_MS).then(
+        () => false,
+        () => this.inFlight(),
       );
     }
 
@@ -1347,14 +1340,7 @@
         return null;
       }
       if (late) {
-        console.log(
-          "[SkyDemonConnect] cockpit not set up: " +
-            late +
-            ", as it looked for the departure; it set nothing, so it tries again",
-        );
-        this.why = late;
-        this.state = "Cockpit not set up: " + late + this.armedLine(w);
-        this.done = false;
+        this.triesAgain(late);
         return null;
       }
       if (stillLoads) {
@@ -1651,7 +1637,7 @@
       if (!pass.still() || pass.replaced(st)) {
         return null;
       }
-      pass.readSetAgain(st);
+      pass.readAgain(st, false);
       if (!pass.changed) {
         return null;
       }
@@ -2136,23 +2122,13 @@
       if (load) {
         sends.push(load.sent);
       }
-      /** @type {{ got: number, side: number | undefined }[]} */
-      let reads;
-      try {
-        await Promise.all(sends);
-        reads = await Promise.all(reading);
-        // Also with nothing to read back: a flight left meanwhile, as the
-        // sim may be out of it for a moment, may have read the aircraft
-        // as having nothing to set, so it tries again, see aborted.
-        if (sends.length === 0) {
-          await sleep(AP_VERIFY_MS);
-        }
-      } finally {
-        // Its load ended, also where started over meanwhile or failed:
-        // what the aircraft holds is the record, see takeLoads.
-        if (load) {
-          load.end();
-        }
+      await Promise.all(sends);
+      const reads = await Promise.all(reading);
+      // Also with nothing to read back: a flight left meanwhile, as the
+      // sim may be out of it for a moment, may have read the aircraft
+      // as having nothing to set, so it tries again, see aborted.
+      if (sends.length === 0) {
+        await sleep(AP_VERIFY_MS);
       }
       // Started over meanwhile, see startOver: the set-up after tells.
       if (generation !== this.generation && current()) {
@@ -2200,20 +2176,14 @@
         this.flewFrom(w.route)
           ? w.route.name + " starts near where the aircraft took off"
           : "";
-      if (keep) {
-        const not =
-          flew === true
-            ? "the aircraft has flown"
-            : this.whyNot(w.route) || untilTurnaround;
-        if (not) {
-          this.giveUp(w, not);
-          return true;
-        }
-      }
       const why =
         flew === true
           ? "the aircraft has flown"
           : flownFrom || this.whyNot(w.route) || untilTurnaround;
+      if (keep && why) {
+        this.giveUp(w, why);
+        return true;
+      }
       if (why !== this.why && why) {
         console.log("[SkyDemonConnect] cockpit not set up: " + why);
       }
@@ -2423,7 +2393,8 @@
     /**
      * Puts plan's fuel and payload in, see putLoadsIn and putLoads, and
      * reads them back by after, see readBacks: sent, which ends then, or
-     * fails as the load does; end, which ends the load for the record;
+     * fails as the load does, the load ended either way, also where started
+     * over meanwhile: what the aircraft holds is the record, see takeLoads;
      * back, its line the load's once read back, null before.
      * @param {NonNullable<ReturnType<typeof loadsPlan>>} plan
      * @param {ReturnType<typeof readBacks>} after
@@ -2440,7 +2411,7 @@
         .then(() => {
           back.line = loadedLine(plan);
         });
-      return { sent, end, back };
+      return { sent, back };
     }
 
     /**
@@ -2818,24 +2789,16 @@
         w.route.name +
         ", as the route changed: ";
       try {
+        const live = () =>
+          seq === this.againSeq && generation === this.generation && current();
         const a = this.applied;
-        if (
-          !a ||
-          seq !== this.againSeq ||
-          generation !== this.generation ||
-          !current()
-        ) {
+        if (!a || !live()) {
           return null;
         }
         const found = await this.withDeparture(
           Object.assign({}, w, { departure: w.departure || a.departure }),
         );
-        if (
-          seq !== this.againSeq ||
-          generation !== this.generation ||
-          !current() ||
-          !this.applied
-        ) {
+        if (!this.applied || !live()) {
           return null;
         }
         // The lookup may have taken a while: the aircraft may taxi now,
@@ -2887,8 +2850,6 @@
           applied.steps.set(st.key, st);
           this.booted.delete(st.key);
         }
-        const live = () =>
-          seq === this.againSeq && generation === this.generation && current();
         // Each read back after its own set, see readBacks.
         const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
@@ -3208,13 +3169,8 @@
             return null;
           }
           for (const s of again) {
-            if (pass.replaced(s)) {
-              continue;
-            }
-            if (missed.includes(s)) {
-              pass.readMissedAgain(s);
-            } else {
-              pass.readSetAgain(s);
+            if (!pass.replaced(s)) {
+              pass.readAgain(s, missed.includes(s));
             }
           }
         }
@@ -3324,6 +3280,15 @@
       if (!this.waiting) {
         this.waiting = w;
       }
+      this.triesAgain(why);
+    }
+
+    /**
+     * Notes why the set-up of the route waiting stopped as it looked for its
+     * departure, having set nothing: logged, and in state.
+     * @param {string} why
+     */
+    triesAgain(why) {
       this.why = why;
       console.log(
         "[SkyDemonConnect] cockpit not set up: " +

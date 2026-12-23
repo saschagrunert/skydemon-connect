@@ -49,7 +49,7 @@ func (a *Updates) Next() *notice.Notice {
 // e.g. installed, or the channel changed.
 func (a *Updates) downloadedNotice() *notice.Notice {
 	v := a.u.Downloaded()
-	if v == "" || !a.running() {
+	if v == "" || !a.cfg.Running() {
 		return nil
 	}
 
@@ -74,7 +74,7 @@ func (a *Updates) downloadedNotice() *notice.Notice {
 }
 
 // opening is what opens page in the browser, nil for "".
-func (a *Updates) opening(page string) func() error { return notice.OpeningPage(a.open, page) }
+func (a *Updates) opening(page string) func() error { return notice.OpeningPage(a.cfg.Open, page) }
 
 // Due reports whether the update is to be installed now, for the tray,
 // which then quits: one is ready, of the channel now, MSFS isn't running
@@ -84,12 +84,12 @@ func (a *Updates) opening(page string) func() error { return notice.OpeningPage(
 // install needs, see update.Installer.Install: the tray would quit and
 // start again each minute.
 func (a *Updates) Due() bool {
-	if a.u == nil || a.auto || a.connected() || a.u.Staged() == nil || a.running() ||
+	if a.u == nil || a.cfg.Auto || a.cfg.Connected() || a.u.Staged() == nil || a.cfg.Running() ||
 		update.Unfinished(a.dir) {
 		return false
 	}
 
-	_, err := a.owner()
+	_, err := a.cfg.Owner()
 	if err != nil {
 		if !a.noOwner.Swap(true) {
 			a.l.Printf("update: not installed, as this copy can't tell %v", err)

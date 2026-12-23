@@ -165,13 +165,10 @@
 
   /**
    * Whether a route was saved before the flight started, at startedAt in
-   * milliseconds since 1970, as its savedAt says. Without, as from an older
-   * SkyDemonConnect, first says: whether it is the first route seen.
+   * milliseconds since 1970, as its savedAt says: also one of 0, not known.
    */
-  function savedBefore(route, startedAt, first) {
-    return typeof route.savedAt === "number" && route.savedAt > 0
-      ? route.savedAt < startedAt
-      : first;
+  function savedBefore(route, startedAt) {
+    return route.savedAt < startedAt;
   }
 
   // What the MFD and the EFB app say while SkyDemonConnect doesn't answer,

@@ -421,7 +421,7 @@ The flight plan, `%PROGRAMDATA%\TDS\GTNXi\FPL\SKYDEMON.gfp`:
 1. It is the newest route, written while SkyDemonConnect is connected to
    MSFS, and again as a route is saved or its points' names come.
 2. An airport the sim has goes by its code, from MSFS's list of every
-   airport; until MSFS has sent it, the plan has no codes.
+   airport, the last one until MSFS sends it; without, by position.
 3. A point that is the sim's waypoint, VOR or NDB goes by its ident at
    the sim's position, so the GTN shows its own, e.g. `MIKE 3 (VP047)`;
    no other name does, as one the GTN's data lacks fails the whole

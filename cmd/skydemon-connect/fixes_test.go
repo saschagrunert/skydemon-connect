@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/gtn"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
@@ -266,4 +268,78 @@ func TestStartRoutesFixes(t *testing.T) {
 
 	cancel()
 	work.Wait()
+}
+
+// The GTN gets the airports kept from a session before at the start, then
+// the sim's whole list; a short one, as in its main menu, loses none of
+// their codes. An airport those kept lack is no user waypoint before the
+// sim's list came, which has it: the GTN would keep it for good.
+func TestStartRoutesGTNAirports(t *testing.T) {
+	t.Parallel()
+
+	programData := t.TempDir()
+	fpl := filepath.Join(programData, "TDS", "GTNXi", "FPL")
+
+	err := os.MkdirAll(fpl, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kept := position.Airport{Ident: "EDDP", Lat: 51.4239, Lon: 12.2364}
+	added := position.Airport{Ident: "EDAC", Lat: 50.9817, Lon: 12.5061}
+	l := testutil.Log(t)
+	cache := filepath.Join(t.TempDir(), airportsName)
+	newAirportStore(cache, l).set(slices.Repeat([]position.Airport{kept}, position.WholeWorld))
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	var work sync.WaitGroup
+
+	src := input{
+		programData: programData,
+		routes:      func(context.Context, *config, routeLinks, *log.Logger) {},
+	}
+	links := &routeLinks{server: keepingLink(cache, l), fixes: simfixes.NewStore("", l)}
+	sinks := startRoutes(ctx, &work, flags(t), src, links, l)
+
+	links.gtn.SetFileRoute(&route.Route{ID: "1", Points: []route.Point{
+		{Lat: kept.Lat, Lon: kept.Lon, Aerodrome: true},
+		{Lat: added.Lat, Lon: added.Lon, Aerodrome: true},
+	}}, true, nil)
+
+	wantPlan := func(what, want string) {
+		t.Helper()
+
+		var got []byte
+
+		if !testutil.WaitFor(5*time.Second, func() bool {
+			got, _ = os.ReadFile(filepath.Join(fpl, gtn.Name+".gfp"))
+
+			return string(got) == want
+		}) {
+			t.Errorf("%s: %s", what, got)
+		}
+	}
+
+	noWaypoints := func(what string) {
+		t.Helper()
+
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(fpl), gtn.WaypointsName))
+		if !os.IsNotExist(err) {
+			t.Errorf("%s: user waypoints %q, %v", what, b, err)
+		}
+	}
+
+	const first = "FPN/RI:F:EDDP,N51254E012142:F:"
+
+	wantPlan("kept", first+"N50589E012304")
+	links.gtn.Failing() // Waits for the write.
+	noWaypoints("kept")
+	sinks.airports(slices.Repeat([]position.Airport{kept, added}, position.WholeWorld))
+	wantPlan("the sim's", first+"EDAC,N50589E012304")
+	sinks.airports([]position.Airport{kept})
+	cancel()
+	work.Wait()
+	wantPlan("a short list after", first+"EDAC,N50589E012304")
+	noWaypoints("a short list after")
 }

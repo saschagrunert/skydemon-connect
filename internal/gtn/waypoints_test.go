@@ -310,13 +310,34 @@ const nextWaypoints = "E4,SDC ECHO EDYY,51.3000000,12.0000000\r\n" +
 func TestFileWaypoints(t *testing.T) {
 	t.Parallel()
 
-	got := gtn.FileWaypoints([]*route.Route{named(), nextRoute()}, wholeList())
+	got := gtn.FileWaypoints([]*route.Route{named(), nextRoute()}, wholeList(), true, "")
 	if want := namedWaypoints + nextWaypoints; got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 
-	if got := gtn.FileWaypoints([]*route.Route{named()}, wholeList()); got != namedWaypoints {
+	if got := gtn.UserWaypoints(named(), wholeList()); got != namedWaypoints {
 		t.Errorf("alone:\n%s", got)
+	}
+
+	// A later route's aerodrome that isn't in a whole list, as a glider
+	// site isn't, is a point too; a short list may lack it.
+	next := nextRoute()
+	next.Points = append(next.Points, route.Point{
+		Lat: 52.35, Lon: 12.05, Aerodrome: true, Type: "Aerodrome",
+		Name: "Kranich Glider Site", Ident: "KRANI",
+	})
+	routes := []*route.Route{named(), next}
+
+	const site = "KRANI,SDC KRANICH GLIDER SITE,52.3500000,12.0500000\r\n"
+
+	got = gtn.FileWaypoints(routes, wholeList(), true, "")
+	if got != namedWaypoints+nextWaypoints+site {
+		t.Errorf("glider site:\n%s", got)
+	}
+
+	got = gtn.FileWaypoints(routes, simAirports(), false, "")
+	if strings.Contains(got, "KRANICH") {
+		t.Errorf("glider site with a short list:\n%s", got)
 	}
 }
 
@@ -343,7 +364,7 @@ func TestFileWaypointsSimFixes(t *testing.T) {
 	want := "NAV01,SDC NAV01,51.6000000,12.2000000\r\n"
 
 	for _, routes := range [][]*route.Route{{there, back}, {back, there}} {
-		if got := gtn.FileWaypoints(routes, wholeList()); got != want {
+		if got := gtn.FileWaypoints(routes, wholeList(), true, ""); got != want {
 			t.Errorf("%s first: %q, want %q", routes[0].Name, got, want)
 		}
 	}
@@ -364,7 +385,7 @@ func TestWriterFileWaypoints(t *testing.T) {
 	w := gtn.New(dir, l)
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 
 	first, next := named(), nextRoute()
 	w.SetFileRoute(first, true, []*route.Route{first, next})
@@ -443,66 +464,6 @@ func TestWriterFileWaypoints(t *testing.T) {
 	}
 }
 
-// A file of several routes written with a whole list of airports, which
-// holds the later routes' aerodromes as points too, is kept for a short
-// list, as the first route's alone is: at a restart before the airports
-// come, the later routes' aerodromes stay.
-func TestWriterFileWaypointsKeptForShortList(t *testing.T) {
-	t.Parallel()
-
-	dir := fplDir(t)
-	path := waypointsOf(dir)
-
-	// Routes whose landings aren't in the list of airports, as a glider
-	// site isn't: points of the file with the whole list.
-	file := func() []*route.Route {
-		next := nextRoute()
-		next.Points = append(next.Points, route.Point{
-			Lat: 52.35, Lon: 12.05, Aerodrome: true, Type: "Aerodrome",
-			Name: "Kranich Glider Site", Ident: "KRANI",
-		})
-
-		third := &route.Route{ID: "third", Name: "Third", Points: []route.Point{
-			{Lat: 51.4239, Lon: 12.2364, Aerodrome: true, Type: "Aerodrome"},
-			{Lat: 52.45, Lon: 12.15, Type: "ReportingPoint", Name: "WHISKEY (EDOQ)", Ident: "W"},
-			{
-				Lat: 52.55, Lon: 12.25, Aerodrome: true, Type: "Aerodrome",
-				Name: "Storch Glider Site", Ident: "STORC",
-			},
-		}}
-
-		return []*route.Route{named(), next, third}
-	}
-
-	w := gtn.New(dir, testutil.Log(t))
-	w.SetAirports(wholeList())
-
-	routes := file()
-	w.SetFileRoute(routes[0], true, routes)
-	w.Close()
-
-	b, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(b), "SDC KRANICH GLIDER SITE") ||
-		!strings.Contains(string(b), "SDC STORCH GLIDER SITE") {
-		t.Fatalf("whole list: %q, %v", b, err)
-	}
-
-	l, out := testutil.Logger()
-
-	again := gtn.New(dir, l)
-	defer again.Close()
-
-	again.SetAirports(simAirports())
-
-	routes = file()
-	again.SetFileRoute(routes[0], true, routes)
-
-	if got, _ := os.ReadFile(path); !bytes.Equal(got, b) ||
-		!strings.Contains(out.String(), "and the 2 other routes of its file kept as "+path) {
-		t.Errorf("short list: %q, log:\n%s", got, out)
-	}
-}
-
 // The user waypoints go beside the FPL folder with the plan, again as
 // their names come, without the plan, which stays the same; a route
 // without removes them.
@@ -520,7 +481,7 @@ func TestWriterWaypoints(t *testing.T) {
 		t.Errorf("ready without a route: %q", got)
 	}
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 
 	unnamed := named()
 	for i := range unnamed.Points {
@@ -576,7 +537,7 @@ func TestWriterWaypoints(t *testing.T) {
 	other := gtn.New(fresh, l)
 	defer other.Close()
 
-	other.SetAirports(wholeList())
+	other.SetAirports(wholeList(), true)
 	other.SetRoute(airports)
 
 	_, err = os.Stat(waypointsOf(fresh))
@@ -661,7 +622,7 @@ func leftAlone(t *testing.T, dir, own string) {
 	w := gtn.New(dir, l)
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 
 	// None to give: left alone, untold.
 	airports := named()
@@ -898,7 +859,7 @@ func TestWriterWaypointsChecked(t *testing.T) {
 		}, l)
 		defer w.Close()
 
-		w.SetAirports(wholeList())
+		w.SetAirports(wholeList(), true)
 
 		setUnsafe(gtnxi)
 
@@ -981,33 +942,24 @@ func TestWriterWaypointsCheckFolder(t *testing.T) {
 	}
 }
 
-// While a plan with more codes is kept, the user waypoints are written
-// all the same, before the airports came: without the aerodromes. A
-// whole list writes them with the aerodromes it lacks.
-func TestWriterWaypointsKept(t *testing.T) {
+// The user waypoints are written before the airports came, without the
+// aerodromes. A whole list writes them with the aerodromes it lacks.
+func TestWriterWaypointsWholeList(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
 	path := waypointsOf(dir)
 
-	err := os.WriteFile(filepath.Join(dir, gtn.Name+".gfp"), []byte(exported), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	l, out := testutil.Logger()
-
-	w := gtn.New(dir, l)
+	w := gtn.New(dir, testutil.Log(t))
 	defer w.Close()
 
 	w.SetRoute(leipzigHolzdorf(t))
 
-	if b, _ := os.ReadFile(path); string(b) != "WPT01,SDC WPT01,51.5433333,12.1933333\r\n" ||
-		!strings.Contains(out.String(), "kept as "+gtn.Name) {
-		t.Errorf("for the plan kept %q\n%s", b, out.String())
+	if b, _ := os.ReadFile(path); string(b) != "WPT01,SDC WPT01,51.5433333,12.1933333\r\n" {
+		t.Errorf("before the airports came %q", b)
 	}
 
-	w.SetAirports(manyAirports())
+	w.SetAirports(manyAirports(), true)
 
 	if b, _ := os.ReadFile(path); !strings.HasPrefix(string(b), "WPT01,SDC WPT01,") ||
 		strings.Count(string(b), "\r\n") != 4 {
@@ -1015,101 +967,11 @@ func TestWriterWaypointsKept(t *testing.T) {
 	}
 }
 
-// A file of ours written with a whole list of airports is kept, and the
-// log says so, while a short one or none leaves the aerodromes out: after
-// MSFS's main menu, or a restart, also with the plan kept. One that lacks
-// a line, or has one more at a point that isn't an aerodrome, is written
-// anew; a whole list writes it anew all the same.
-func TestWriterWaypointsKeptForShortList(t *testing.T) {
+// An aerodrome a list of airports lacks is a user waypoint in MSFS's
+// flight plan, which takes the ident of a later point, KRANI, which is
+// then KRAN2; one the list has takes none.
+func TestUserWaypointsAerodromeNames(t *testing.T) {
 	t.Parallel()
-
-	dir := fplDir(t)
-	path := waypointsOf(dir)
-	l, out := testutil.Logger()
-
-	w := gtn.New(dir, l)
-	defer w.Close()
-
-	// The user's own file.
-	w.SetOwnerCheck(func(string) (bool, error) { return true, nil })
-	w.SetAirports(wholeList())
-	w.SetRoute(named())
-	w.SetAirports(simAirports())
-	w.SetAirports(nil)
-
-	keptLog := `GTN user waypoints: 8 for "Named" kept as ` + path
-	if b, _ := os.ReadFile(path); string(b) != namedWaypoints ||
-		strings.Count(out.String(), keptLog) != 1 {
-		t.Errorf("short list %q\n%s", b, out.String())
-	}
-
-	w.SetAirports(wholeList())
-
-	if n := strings.Count(out.String(), `GTN user waypoints: 8 for "Named" as`); n != 2 {
-		t.Errorf("not written anew by a whole list: %d\n%s", n, out.String())
-	}
-
-	w.Close()
-
-	// A restart: the plan and the user waypoints kept, as logged.
-	l, out = testutil.Logger()
-
-	again := gtn.New(dir, l)
-	defer again.Close()
-
-	again.SetRoute(named())
-
-	if b, _ := os.ReadFile(path); string(b) != namedWaypoints ||
-		!strings.Contains(out.String(), "kept as "+gtn.Name) ||
-		!strings.Contains(out.String(), keptLog) {
-		t.Errorf("restart %q\n%s", b, out.String())
-	}
-
-	// A point less, whose line the file has more: written anew, without
-	// the aerodromes.
-	fewer := named()
-	fewer.Points = slices.Delete(fewer.Points, 3, 4)
-	again.SetRoute(fewer)
-
-	b, _ := os.ReadFile(path)
-	if strings.Contains(string(b), "TEST1") || strings.Contains(string(b), "FELDB") {
-		t.Errorf("a point less %q", b)
-	}
-
-	// Another ident only: kept, its names the whole list's.
-	err := os.WriteFile(path, []byte(namedWaypoints), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	renamed := named()
-	renamed.Points[1].Ident = "EE"
-	again.SetRoute(renamed)
-
-	if b, _ := os.ReadFile(path); string(b) != namedWaypoints {
-		t.Errorf("another ident %q", b)
-	}
-
-	// Another name, whose line the file lacks: written anew.
-	renamed.Points[1].Name = "ECHO (EDXW)"
-	again.SetRoute(renamed)
-
-	if b, _ := os.ReadFile(path); !strings.HasPrefix(string(b), "EE,SDC ECHO EDXW,") ||
-		strings.Contains(string(b), "FELDB") {
-		t.Errorf("a point more %q", b)
-	}
-}
-
-// A short list's names may differ from the whole list's: an aerodrome
-// the short one lacks is a user waypoint, which takes the ident of a
-// later point, KRANI, which is then KRAN2. The file the whole list wrote
-// is kept, at a restart too, with the plan, as the plan's codes give its
-// names.
-func TestWriterWaypointsKeptNames(t *testing.T) {
-	t.Parallel()
-
-	dir := fplDir(t)
-	path := waypointsOf(dir)
 
 	r := named()
 	r.Points = []route.Point{
@@ -1123,39 +985,19 @@ func TestWriterWaypointsKeptNames(t *testing.T) {
 	}
 
 	whole := append(wholeList(), position.Airport{Ident: "EDXK", Lat: 52.1, Lon: 12.8})
-	want := "KRANI,SDC KRANICH,51.6000000,12.3000000\r\n"
 
-	w := gtn.New(dir, testutil.Log(t))
-	w.SetAirports(whole)
-	w.SetRoute(r)
-	w.Close()
-
-	if b, _ := os.ReadFile(path); string(b) != want {
-		t.Fatalf("whole list %q", b)
+	if got := gtn.UserWaypoints(r, whole); got != "KRANI,SDC KRANICH,51.6000000,12.3000000\r\n" {
+		t.Errorf("whole list %q", got)
 	}
 
 	if got := gtn.UserWaypoints(r, simAirports()); !strings.HasPrefix(got, "KRAN2,") {
-		t.Fatalf("the short list's names: %q", got)
-	}
-
-	l, out := testutil.Logger()
-
-	again := gtn.New(dir, l)
-	defer again.Close()
-
-	again.SetAirports(simAirports())
-	again.SetRoute(r)
-
-	if b, _ := os.ReadFile(path); string(b) != want || !strings.Contains(out.String(),
-		"kept as "+gtn.Name) || !strings.Contains(out.String(), `1 for "Named" kept as`) {
-		t.Errorf("after a restart %q\n%s", b, out.String())
+		t.Errorf("short list %q", got)
 	}
 }
 
-// A file kept for a short list is written anew by a whole list that
-// gives the same as the short one: its aerodrome is an airport now. One
-// with another line at a point that isn't an aerodrome isn't kept.
-func TestWriterWaypointsKeptReplaced(t *testing.T) {
+// A file of ours is written anew by a list of airports that has one of
+// its aerodromes, and at a restart with a line that isn't the route's.
+func TestWriterWaypointsReplaced(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
@@ -1167,16 +1009,15 @@ func TestWriterWaypointsKeptReplaced(t *testing.T) {
 	w := gtn.New(dir, testutil.Log(t))
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 	w.SetRoute(r)
-	w.SetAirports(simAirports())
 
 	if b, _ := os.ReadFile(path); strings.Count(string(b), "\r\n") != 2 {
-		t.Fatalf("not kept %q", b)
+		t.Fatalf("whole list %q", b)
 	}
 
 	feldberg := position.Airport{Ident: "EDXF", Lat: 52.1, Lon: 12.8}
-	w.SetAirports(append(wholeList(), feldberg))
+	w.SetAirports(append(wholeList(), feldberg), true)
 
 	echo := "E,SDC ECHO EDXY,51.5000000,12.2000000\r\n"
 	if b, _ := os.ReadFile(path); string(b) != echo {
@@ -1191,35 +1032,115 @@ func TestWriterWaypointsKeptReplaced(t *testing.T) {
 	again := gtn.New(dir, testutil.Log(t))
 	defer again.Close()
 
-	again.SetAirports(simAirports())
+	again.SetAirports(simAirports(), false)
 	again.SetRoute(r)
 
 	if b, _ := os.ReadFile(path); string(b) != echo {
-		t.Errorf("another line kept %q", b)
+		t.Errorf("another line left %q", b)
 	}
 }
 
-// A route of aerodromes only, which a whole list has a user waypoint of,
-// keeps it with a short list, which has none.
-func TestWriterWaypointsKeptAerodromes(t *testing.T) {
+// Before the sim's own whole list, one kept from a session before writes an
+// aerodrome it lacks as no user waypoint, which may be an airport added
+// since, but leaves one the file has already, also after a restart: the
+// GTN may read the file before the sim's list came.
+func TestWriterWaypointsKeptAirports(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
 	path := waypointsOf(dir)
+	want := func(what, want string) {
+		t.Helper()
+
+		if got := testutil.ReadFile(t, path); got != want {
+			t.Errorf("%s %q", what, got)
+		}
+	}
 
 	r := named()
-	r.Points = []route.Point{r.Points[0], r.Points[8], r.Points[10]}
+	r.Points = []route.Point{r.Points[0], r.Points[1], r.Points[8], r.Points[10]}
+
+	const (
+		echo = "E,SDC ECHO EDXY,51.5000000,12.2000000\r\n"
+		site = "FELDB,SDC FELDBERG GLIDER SITE,52.1000000,12.8000000\r\n"
+	)
 
 	w := gtn.New(dir, testutil.Log(t))
-	defer w.Close()
-
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), false)
 	w.SetRoute(r)
-	w.SetAirports(simAirports())
+	want("kept", echo)
+	w.SetAirports(wholeList(), true)
+	want("the sim's", echo+site)
+	w.SetAirports(wholeList(), false)
+	want("a short list after", echo+site)
+	w.Close()
 
-	if b, _ := os.ReadFile(path); !strings.HasPrefix(string(b), "FELDB,") {
-		t.Errorf("not kept %q", b)
+	again := gtn.New(dir, testutil.Log(t))
+	defer again.Close()
+
+	again.SetRoute(r)
+	again.SetAirports(wholeList(), false)
+	want("a restart", echo+site)
+
+	// Another route has another aerodrome.
+	other := named()
+	other.Points = []route.Point{other.Points[0], other.Points[1], other.Points[9]}
+	other.ID = "other"
+	again.SetRoute(other)
+	want("another route", echo)
+}
+
+// A file that can't be read for a moment, before the sim's own whole list,
+// keeps its aerodromes: it is written only once what it holds was read,
+// also where another program lets go of it right after the failed read.
+func TestWriterWaypointsHeldUnreadable(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a file the user can't read")
 	}
+
+	synctest.Test(t, func(t *testing.T) {
+		dir := fplDir(t)
+		path := waypointsOf(dir)
+
+		w := gtn.New(dir, testutil.Log(t))
+		w.SetAirports(wholeList(), true)
+		w.SetRoute(named())
+		w.Close()
+
+		chmod := func(mode os.FileMode) error { return os.Chmod(path, mode) }
+
+		err := chmod(0o000)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The folder is checked after that read, before the next.
+		again := gtn.NewChecked(dir, func(d string) error {
+			if d == filepath.Dir(path) {
+				return chmod(0o600)
+			}
+
+			return nil
+		}, testutil.Log(t))
+		defer again.Close()
+
+		again.SetAirports(wholeList(), false)
+		again.SetRoute(named())
+
+		err = chmod(0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+
+		if got := testutil.ReadFile(t, path); got != namedWaypoints {
+			t.Errorf("got\n%s\nwant\n%s", got, namedWaypoints)
+		}
+	})
 }
 
 // A file not SkyDemonConnect's moved away in MSFS's main menu, with a
@@ -1238,7 +1159,7 @@ func TestWriterWaypointsForeignMoved(t *testing.T) {
 	w := gtn.New(dir, testutil.Log(t))
 	defer w.Close()
 
-	w.SetAirports(simAirports())
+	w.SetAirports(simAirports(), false)
 	w.SetRoute(named())
 
 	err = os.Remove(path)
@@ -1246,7 +1167,7 @@ func TestWriterWaypointsForeignMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w.SetAirports(simAirports())
+	w.SetAirports(simAirports(), false)
 
 	if b, _ := os.ReadFile(path); !strings.HasPrefix(string(b), "E,SDC ECHO EDXY,") {
 		t.Errorf("not written %q", b)
@@ -1308,7 +1229,7 @@ func TestWriterWaypointsNotRemoved(t *testing.T) {
 		w := gtn.New(dir, l)
 		defer w.Close()
 
-		w.SetAirports(wholeList())
+		w.SetAirports(wholeList(), true)
 		w.SetRoute(named())
 
 		err := os.Chmod(gtnxi, 0o500) // a folder: listed, not changed
@@ -1355,7 +1276,7 @@ func TestWriterWaitsForNames(t *testing.T) {
 		w := gtn.New(dir, l)
 		defer w.Close()
 
-		w.SetAirports(wholeList())
+		w.SetAirports(wholeList(), true)
 
 		unnamed := named()
 		for i := range unnamed.Points {
@@ -1470,7 +1391,7 @@ func TestWriterReplacesLargeWaypoints(t *testing.T) {
 	w := gtn.New(dir, testutil.Log(t))
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 	w.SetRoute(many)
 
 	if b, _ := os.ReadFile(path); len(b) < 40000 {
@@ -1502,7 +1423,7 @@ func TestWriterWaypointsFailAgain(t *testing.T) {
 	}, l)
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 	w.SetRoute(named())
 
 	unsafe = false
@@ -1538,7 +1459,7 @@ func TestWriterWaitSettles(t *testing.T) {
 	}, l)
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 	w.SetRoute(named())
 
 	other := named()
@@ -1573,7 +1494,7 @@ func TestWriterWaypointsFileSize(t *testing.T) {
 		}
 
 		w := gtn.New(dir, testutil.Log(t))
-		w.SetAirports(wholeList())
+		w.SetAirports(wholeList(), true)
 		w.SetRoute(named())
 		w.Close()
 
@@ -1657,9 +1578,8 @@ func TestUserWaypointsSimFixes(t *testing.T) {
 
 // A file of ours with a line at a point the sim's fix names now, e.g.
 // one written before its name came, or before such points went by their
-// idents, isn't kept for a short list of airports: written anew without
-// it. One without such a line is kept, the aerodromes' lines with it.
-func TestWriterWaypointsSimFixesKept(t *testing.T) {
+// idents, is written anew without it.
+func TestWriterWaypointsSimFixes(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
@@ -1668,53 +1588,17 @@ func TestWriterWaypointsSimFixesKept(t *testing.T) {
 	r := named()
 	r.Points = slices.Insert(r.Points, 2, simPoint(51.55, "ReportingPoint", "TESTA", 51.55))
 
+	testutil.WriteFile(t, path, strings.Replace(namedWaypoints, "BADDU,",
+		"TESTA,SDC TESTA,51.5500000,12.2000000\r\nBADDU,", 1))
+
 	w := gtn.New(dir, testutil.Log(t))
-	w.SetAirports(wholeList())
+	defer w.Close()
+
+	w.SetAirports(wholeList(), true)
 	w.SetRoute(r)
-	w.Close()
 
-	if b, _ := os.ReadFile(path); string(b) != namedWaypoints {
-		t.Fatalf("whole list %q", b)
-	}
-
-	// A restart with a short list.
-	restart := func() {
-		t.Helper()
-
-		l, out := testutil.Logger()
-
-		again := gtn.New(dir, l)
-		defer again.Close()
-
-		again.SetAirports(simAirports())
-		again.SetRoute(r)
-
-		if b, _ := os.ReadFile(path); string(b) == namedWaypoints &&
-			!strings.Contains(out.String(), `8 for "Named" kept as`) {
-			t.Errorf("not logged as kept\n%s", out.String())
-		}
-	}
-
-	restart()
-
-	if b, _ := os.ReadFile(path); string(b) != namedWaypoints {
-		t.Errorf("not kept %q", b)
-	}
-
-	old := strings.Replace(namedWaypoints, "BADDU,",
-		"TESTA,SDC TESTA,51.5500000,12.2000000\r\nBADDU,", 1)
-
-	err := os.WriteFile(path, []byte(old), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	restart()
-
-	if b, _ := os.ReadFile(path); strings.Contains(string(b), "TESTA") ||
-
-		strings.Contains(string(b), "FELDB") || !strings.HasPrefix(string(b), "E,SDC ECHO EDXY,") {
-		t.Errorf("kept with the sim's fix %q", b)
+	if got := testutil.ReadFile(t, path); got != namedWaypoints {
+		t.Errorf("with the sim's fix %q", got)
 	}
 }
 

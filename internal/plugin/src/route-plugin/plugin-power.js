@@ -131,7 +131,7 @@
       this.decided(route, "not loaded any more: " + why);
       this.tells(route, "emptied");
       if (again && flew === false && !this.waiting) {
-        this.waiting = { first: false, forStart: true, asked: true };
+        this.waiting = { forStart: true, asked: true };
       }
     }
 

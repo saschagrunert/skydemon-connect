@@ -171,10 +171,8 @@ type Namer struct {
 	heldBack map[need]time.Time
 	failures map[need]failure
 	// fetching are the countries' FIS sectors being fetched, see
-	// sectors, memos those fetched that the cache may not keep, see memo,
-	// and lastFIS is what FIS logged last.
+	// sectors, and lastFIS is what FIS logged last.
 	fetching map[need]*fetched
-	memos    map[need]memo
 	lastFIS  string
 }
 
@@ -184,7 +182,7 @@ func NewNamer(c *Client, cache *Cache, airports func() []position.Airport, l *lo
 	return &Namer{
 		client: c, cache: cache, log: l, airports: airports, now: time.Now,
 		heldBack: map[need]time.Time{}, failures: map[need]failure{},
-		fetching: map[need]*fetched{}, memos: map[need]memo{},
+		fetching: map[need]*fetched{},
 	}
 }
 

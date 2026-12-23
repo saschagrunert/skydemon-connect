@@ -992,12 +992,8 @@ func (s *Server) logFreqs(client, text string) {
 		told = &s.once.efbFreqs
 	}
 
-	logIt, until := s.once.changed(told, text, time.Now())
-	if logIt {
-		s.log.Printf("route: %s's cockpit set-up: %s", client, text)
-	}
-
-	s.logCapped("the departure's frequencies "+client+" read", maxSetupStates, until)
+	s.logChangedf(told, text, time.Now(), "the departure's frequencies "+client+" read",
+		"%s's cockpit set-up: %s", client, text)
 }
 
 // logNotes logs each line of text, what client's cockpit set-up logged
@@ -1251,21 +1247,11 @@ func (s *Server) avionicsAskedLocked(
 		why = failed.id + "\n" + failed.why
 	}
 
-	logIt, until := s.once.changed(&s.once.pluginFailed, why, now)
-	if logIt {
-		s.log.Printf("route: %s failed to load %s; the EFB app may send it", client,
-			s.routeByIDLocked(failed.id, failed.why))
-	}
-
-	s.logCapped("the route "+client+" failed to load", maxSetupStates, until)
-
-	logIt, until = s.once.changed(&s.once.pluginTooMany, failed.tooMany, now)
-	if logIt {
-		s.log.Printf("route: %s can't load %s", client,
-			s.routeByIDLocked(failed.tooMany, "too many points"))
-	}
-
-	s.logCapped("the route "+client+" can't load", maxSetupStates, until)
+	s.logChangedf(&s.once.pluginFailed, why, now, "the route "+client+" failed to load",
+		"%s failed to load %s; the EFB app may send it", client,
+		s.routeByIDLocked(failed.id, failed.why))
+	s.logChangedf(&s.once.pluginTooMany, failed.tooMany, now, "the route "+client+" can't load",
+		"%s can't load %s", client, s.routeByIDLocked(failed.tooMany, "too many points"))
 	s.logRouteToldLocked(client, set.route, failed, now)
 
 	// With its number, so that a set-up that did the same is logged too.
@@ -1276,19 +1262,15 @@ func (s *Server) avionicsAskedLocked(
 
 	wasRun, before, _ := strings.Cut(s.once.lastOf(&s.once.pluginDone), "\n")
 
-	logIt, until = s.once.changed(&s.once.pluginDone, done, now)
+	logIt, until := s.once.changed(&s.once.pluginDone, done, now)
 	if logIt {
 		s.logPluginDoneLocked(client, set.done, run, before, wasRun)
 	}
 
 	s.logCapped("what "+client+" set up", maxSetupStates, until)
 
-	logIt, until = s.once.changed(&s.once.pluginSetup, set.state, now)
-	if logIt {
-		s.log.Printf("route: %s's cockpit set-up: %s", client, oneLine(set.state))
-	}
-
-	s.logCapped(client+"'s cockpit set-up", maxSetupStates, until)
+	s.logChangedf(&s.once.pluginSetup, set.state, now, client+"'s cockpit set-up",
+		"%s's cockpit set-up: %s", client, oneLine(set.state))
 
 	s.avionicsAt = now
 	s.avionics = name

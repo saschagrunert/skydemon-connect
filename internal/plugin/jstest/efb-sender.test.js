@@ -47,9 +47,9 @@ const {
 
 test("savedBefore: as the G1000 plugin's", () => {
   const { savedBefore } = app();
-  assert.equal(savedBefore({ savedAt: 1000 }, 2000, false), true);
-  assert.equal(savedBefore({ savedAt: 3000 }, 2000, true), false);
-  assert.equal(savedBefore({}, 2000, true), true);
+  assert.equal(savedBefore({ savedAt: 1000 }, 2000), true);
+  assert.equal(savedBefore({ savedAt: 3000 }, 2000), false);
+  assert.equal(savedBefore({ savedAt: 0 }, 2000), true);
 });
 
 /** Timers that fire when a test says: fire(ms) runs those of ms. */
@@ -1637,7 +1637,7 @@ test("Sender: a new route's notification is made once while its name is looked u
   assert.equal(notes.filter((n) => n.startsWith("New SkyDemon")).length, 1);
   // Sent, should it still wait to be notified: not again.
   s.withdraw();
-  s.waiting = { first: true, start: true, notify: true };
+  s.waiting = { start: true, notify: true };
   s.sentId = ROUTE.id;
   await poll(s);
   assert.equal(asked, 1);
@@ -1765,28 +1765,6 @@ test("Sender: a route waits for the aircraft's position, none at 0°/0°", async
   assert.deepEqual(during.sent, []);
   assert.equal(d.s.status.get(), OFFERED);
   assert.equal(d.notes.length, 1);
-
-  // Without savedAt, as from an older SkyDemonConnect, the first route
-  // of the flight is still taken as saved before it, a later one not.
-  const unsaved = Object.assign({}, ROUTE);
-  delete unsaved.savedAt;
-  const o = { route: unsaved };
-  const u = routeSender(o);
-  u.values["PLANE LATITUDE"] = 0;
-  u.values["PLANE LONGITUDE"] = 0;
-  await poll(u.s);
-  u.values["PLANE LATITUDE"] = 50;
-  u.values["PLANE LONGITUDE"] = 6;
-  await poll(u.s);
-  assert.equal(u.s.status.get(), noRoute(39));
-  o.route = Object.assign({}, unsaved, { id: "later" });
-  u.values["PLANE LATITUDE"] = 0;
-  u.values["PLANE LONGITUDE"] = 0;
-  await poll(u.s);
-  u.values["PLANE LATITUDE"] = 50;
-  u.values["PLANE LONGITUDE"] = 6;
-  await poll(u.s);
-  assert.equal(u.s.status.get(), OFFERED);
 });
 
 test("Sender: a route saved before the flight says how far away it starts as the aircraft taxies, sent once slow at its start", async () => {
@@ -3104,7 +3082,6 @@ test("Sender: a route waiting for its start doesn't wait past the flight", async
   await poll(s);
   // Notified: not again unless that notification is withdrawn.
   assert.deepEqual(plain(s.waiting), {
-    first: true,
     start: true,
     notify: false,
   });

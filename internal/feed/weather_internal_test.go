@@ -1064,49 +1064,6 @@ func TestWeatherFromText(t *testing.T) {
 	}
 }
 
-// The lines of the sim's METARs, of SetMETARs and SetConnected, are of
-// their own kind: a GDL90 line said before each, logged after it, isn't
-// stale.
-func TestWeatherLinesOfTheirKind(t *testing.T) {
-	t.Parallel()
-
-	f, logs := weatherFeed()
-	f.SetLive(true)
-
-	said := func(text string) logLine {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-
-		return f.lineLocked(gdl90Kind, text)
-	}
-
-	// A GDL90 line said, then one of the METARs said and logged, then
-	// the GDL90 line logged.
-	before := said("gdl90: before the METARs")
-
-	f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "")
-	f.logGDL90(before)
-
-	before = said("gdl90: before the session")
-
-	f.SetConnected(true)
-	f.logGDL90(before)
-
-	want := []string{
-		"1 METAR of the sim's, as FIS-B uplinks from the flight's ground station: EDDP",
-		"no METARs of the sim's left to send",
-	}
-	if got := weatherLines(logs); strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Errorf("logged %q, want %q", got, want)
-	}
-
-	for _, line := range []string{"gdl90: before the METARs", "gdl90: before the session"} {
-		if !strings.Contains(logs.String(), line+"\n") {
-			t.Errorf("%q not logged: %q", line, logs.String())
-		}
-	}
-}
-
 // How the EFB app's lookups went is logged after the stations, of the
 // METARs taken only, also of a hand-over without any, as it changes but
 // for the count found, and again, the same, in a new flight or session.

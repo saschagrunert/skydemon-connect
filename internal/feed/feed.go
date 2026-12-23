@@ -101,14 +101,9 @@ type Feed struct {
 	// udpBuf holds the messages sendUDP sends, reused for every position:
 	// only Run's loop calls it, one call at a time.
 	udpBuf []byte
-	// forgotten holds the gen at which each output's key was last
-	// forgotten, gen counting up with each change that
-	// forgets: an outcome of a send begun before, reported once its key
-	// was forgotten, is forgotten again, so that it doesn't bring the key
-	// back as it was. Those of targets no longer sent to go, see
-	// pruneLocked.
-	forgotten map[string]uint64
-	gen       uint64
+	// lives counts the changes of live: the outputs are judged afresh
+	// after each, see report.
+	lives uint64
 	// traffic are the other aircraft, sent at trafficHz; trafficFunc,
 	// when set, makes them instead. told tracks when the sim reported
 	// each target's position, by ICAO address, see SetTraffic.
@@ -130,25 +125,20 @@ type Feed struct {
 	gdl90 bool
 	// gdl90Said is the log's last line on GDL90, see tellGDL90Locked.
 	gdl90Said string
-	// lines counts the lines said for the log, see lineLocked; logged,
-	// under logMu, is the count of the last logged of each kind, see
-	// logGDL90.
-	lines  uint64
-	logMu  sync.Mutex
-	logged [lineKinds]uint64
+	// lines are the log's of GDL90, said under mu, so in the order of the
+	// changes, and written after it: a slow log holds up no sender.
+	lines *report.Lines
 	// weather is the sim's METARs, which go with GDL90, see SetMETARs.
 	weather weather
-	l       *log.Logger
 }
 
 // New returns a feed sending to out, logging output failures to l.
 func New(out Outputs, l *log.Logger) *Feed {
 	return &Feed{
-		out:       out,
-		errs:      report.NewSettled(l, outputSettle),
-		forgotten: map[string]uint64{},
-		gdl90:     !out.NoGDL90,
-		l:         l,
+		out:   out,
+		errs:  report.NewSettled(l, outputSettle),
+		gdl90: !out.NoGDL90,
+		lines: report.NewLines(l),
 	}
 }
 
@@ -239,12 +229,12 @@ func (f *Feed) SetLive(live bool) {
 	}
 
 	f.live, f.have = live, false
+	f.lives++
 
 	// Outputs are judged afresh: an error from before, e.g. of a tablet
 	// that came back meanwhile, would otherwise show as a new problem
 	// until the next sends settle.
 	keys := append([]string{keyUDP}, f.keys...)
-	f.forgottenLocked(keys)
 	f.mu.Unlock()
 
 	f.forget(keys)
@@ -261,18 +251,16 @@ func (f *Feed) SetConnected(connected bool) {
 
 	// A session's end, or a new one, which counts its flights from 1
 	// again, leaves none of the sim's METARs: see SetMETARs.
-	var line logLine
-
 	if connected != f.connected {
 		f.weather.clearLocked()
 		f.weather.sessions++
-		line = f.lineLocked(weatherKind, f.weather.stationsLine(nil))
+		f.lines.Say(f.weather.stationsLine(nil))
 	}
 
 	f.connected = connected
 	f.mu.Unlock()
 
-	f.logGDL90(line)
+	f.lines.Write()
 }
 
 // SetPaused records whether the sim is paused, the active pause too: the
@@ -353,12 +341,11 @@ func (f *Feed) SetTargets(t, named []netip.AddrPort, missing ...string) {
 		f.keys[i] = udpKey(to)
 	}
 
-	line := f.lineLocked(gdl90Kind, f.tellGDL90Locked())
-	f.forgottenLocked(gone)
+	f.lines.Say(f.tellGDL90Locked())
 	f.mu.Unlock()
 
 	f.forget(gone)
-	f.logGDL90(line)
+	f.lines.Write()
 }
 
 // Flight is the aircraft in the flight the sim runs, and whether there

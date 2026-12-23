@@ -62,6 +62,10 @@ const pluginID = "@SKYDEMON_CONNECT_PLUGIN_ID@"
 // run, a relative one from root, see world.js.
 const packageEnv = "SIMTEST_PACKAGE"
 
+// requiredEnv, if set, has the test fail where it is skipped else, see
+// nodePath.
+const requiredEnv = "SIMTEST_REQUIRED"
+
 // root is the repository's root, from this folder, which the test runs in.
 const root = "../../.."
 
@@ -625,20 +629,25 @@ func answered(h http.Handler, req *http.Request) reply {
 // nodePath is the node that flies the scenarios. Without one on the
 // PATH the test is skipped, and with one older than the scenarios need,
 // see nodeMajor, e.g. a distribution's: the Go tests pass without node.
-// make test-sim takes either for a failure. On Windows it is skipped
-// too: whether node there waits for each answer on its standard input
-// wasn't tried yet.
+// On Windows it is skipped too: whether node there waits for each answer
+// on its standard input wasn't tried yet. With requiredEnv, which make
+// test-sim sets, and CI on Linux, it fails instead.
 func nodePath(t *testing.T) string {
 	t.Helper()
 
+	skipf := t.Skipf
+	if os.Getenv(requiredEnv) != "" {
+		skipf = t.Fatalf
+	}
+
 	if runtime.GOOS == "windows" {
-		t.Skip("the simulated flights' Go test isn't run on Windows yet: " +
+		skipf("the simulated flights' Go test isn't run on Windows yet: " +
 			"make test-js flies their first tier there")
 	}
 
 	path, err := exec.LookPath("node")
 	if err != nil {
-		t.Skipf("node not found, which flies the scenarios: install Node.js %d.%d or newer (%v)",
+		skipf("node not found, which flies the scenarios: install Node.js %d.%d or newer (%v)",
 			nodeMajor, nodeMinor, err)
 	}
 
@@ -661,7 +670,7 @@ func nodePath(t *testing.T) string {
 	}
 
 	if major < nodeMajor || major == nodeMajor && minor < nodeMinor {
-		t.Skipf("%s is Node.js %s, too old to fly the scenarios: they need %d.%d or newer",
+		skipf("%s is Node.js %s, too old to fly the scenarios: they need %d.%d or newer",
 			path, version, nodeMajor, nodeMinor)
 	}
 

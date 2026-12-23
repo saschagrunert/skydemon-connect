@@ -254,10 +254,9 @@ func TestGFPFixPositions(t *testing.T) {
 	}
 }
 
-// A plan with the sim's fixes, as a whole list of airports wrote it, is
-// kept at a restart with a short one; another fix's, or a point without
-// its fix's name, is written anew.
-func TestWriterKeepsSimFixes(t *testing.T) {
+// A plan with the sim's fixes is written anew with another fix, or with a
+// point without its fix's name.
+func TestWriterSimFixes(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
@@ -265,9 +264,10 @@ func TestWriterKeepsSimFixes(t *testing.T) {
 	l, out := testutil.Logger()
 
 	w := gtn.New(dir, l)
-	w.SetAirports(simAirports())
+	defer w.Close()
+
+	w.SetAirports(simAirports(), false)
 	w.SetRoute(simNamed())
-	w.Close()
 
 	if b, _ := os.ReadFile(path); string(b) != simNamedPlan ||
 		!strings.Contains(out.String(), `route: "Sim" for the GTN as SKYDEMON, with the `+
@@ -276,23 +276,12 @@ func TestWriterKeepsSimFixes(t *testing.T) {
 		t.Fatalf("plan %s\n%s", b, out.String())
 	}
 
-	again := gtn.New(dir, testutil.Log(t))
-	defer again.Close()
-
-	again.SetAirports(simAirports()[:1])
-	again.SetRoute(simNamed())
-
-	if b, _ := os.ReadFile(path); string(b) != simNamedPlan {
-		t.Errorf("not kept %s", b)
-	}
-
 	other := simNamed()
 	other.ID = "other"
 	other.Points[1].Fix.Ident = "TESTG"
-	again.SetRoute(other)
+	w.SetRoute(other)
 
-	if b, _ := os.ReadFile(path); !strings.Contains(string(b), ":F:TESTG,N51301E012120:") ||
-		strings.Contains(string(b), "ETSH") {
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), ":F:TESTG,N51301E012120:") {
 		t.Errorf("another fix %s", b)
 	}
 
@@ -306,10 +295,9 @@ func TestWriterKeepsSimFixes(t *testing.T) {
 
 	unnamed := simNamed()
 	unnamed.Points[1].Fix = nil
-	again.SetRoute(unnamed)
+	w.SetRoute(unnamed)
 
-	if b, _ := os.ReadFile(path); !strings.Contains(string(b), ":F:N51300E012120:") ||
-		strings.Contains(string(b), "ETSH") {
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), ":F:N51300E012120:") {
 		t.Errorf("without its name %s", b)
 	}
 
@@ -328,7 +316,7 @@ func TestWriter(t *testing.T) {
 	w := gtn.New(dir, l)
 
 	// Airports first: nothing to write yet.
-	w.SetAirports(nil)
+	w.SetAirports(nil, false)
 
 	path := filepath.Join(dir, gtn.Name+".gfp")
 
@@ -345,7 +333,7 @@ func TestWriter(t *testing.T) {
 		t.Errorf("airports before they came: %s", b)
 	}
 
-	w.SetAirports(simAirports())
+	w.SetAirports(simAirports(), false)
 
 	if b, _ := os.ReadFile(path); string(b) != exported {
 		t.Errorf("with airports %s", b)
@@ -361,6 +349,15 @@ func TestWriter(t *testing.T) {
 	if !strings.Contains(out.String(), "by positions only") ||
 		!strings.Contains(out.String(), "with the airports EDDP, EDAD, EDAZ, ETSH") {
 		t.Errorf("log:\n%s", out.String())
+	}
+
+	// Another route is written, with the codes there are.
+	other := leipzigHolzdorf(t)
+	other.ID, other.Points = "other", other.Points[:2]
+	w.SetRoute(other)
+
+	if b, _ := os.ReadFile(path); string(b) != "FPN/RI:F:EDDP,N51254E012142:F:N51326E012116" {
+		t.Errorf("other route %s", b)
 	}
 
 	if left, _ := filepath.Glob(filepath.Join(dir, ".*")); len(left) > 0 {
@@ -380,7 +377,7 @@ func TestWriterFilesGone(t *testing.T) {
 	w := gtn.New(dir, l)
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 	w.SetRoute(named())
 
 	const ready = "GTN: SKYDEMON + 8 user waypoints ready"
@@ -422,7 +419,7 @@ func TestWriterFilesChanged(t *testing.T) {
 	w := gtn.New(dir, testutil.Log(t))
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 	w.SetRoute(named())
 
 	for _, path := range []string{filepath.Join(dir, gtn.Name+".gfp"), waypointsOf(dir)} {
@@ -460,7 +457,7 @@ func TestWriterPlanReplaced(t *testing.T) {
 	w := gtn.New(dir, testutil.Log(t))
 	defer w.Close()
 
-	w.SetAirports(wholeList())
+	w.SetAirports(wholeList(), true)
 	w.SetRoute(named())
 
 	path := filepath.Join(dir, gtn.Name+".gfp")
@@ -1086,50 +1083,6 @@ func TestWriterClose(t *testing.T) {
 	})
 }
 
-// At a start before the airports came, a plan of the same route with its
-// codes is kept, not replaced by its positions.
-func TestWriterKeepsCodes(t *testing.T) {
-	t.Parallel()
-
-	dir := fplDir(t)
-	path := filepath.Join(dir, gtn.Name+".gfp")
-
-	err := os.WriteFile(path, []byte(exported), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	w := gtn.New(dir, testutil.Log(t))
-	w.SetRoute(leipzigHolzdorf(t))
-
-	if b, _ := os.ReadFile(path); string(b) != exported {
-		t.Errorf("codes lost: %s", b)
-	}
-
-	// A short list, of some of its airports, keeps the codes too; the
-	// whole one writes them again.
-	w.SetAirports(simAirports()[:1])
-
-	if b, _ := os.ReadFile(path); string(b) != exported {
-		t.Errorf("codes lost to a short list: %s", b)
-	}
-
-	w.SetAirports(simAirports())
-
-	if b, _ := os.ReadFile(path); string(b) != exported {
-		t.Errorf("with the whole list %s", b)
-	}
-
-	// Another route is written, with the codes there are.
-	other := leipzigHolzdorf(t)
-	other.ID, other.Points = "other", other.Points[:2]
-	w.SetRoute(other)
-
-	if b, _ := os.ReadFile(path); string(b) != "FPN/RI:F:EDDP,N51254E012142:F:N51326E012116" {
-		t.Errorf("other route %s", b)
-	}
-}
-
 // manyAirports is a whole world's list as the sim gives it, holding only
 // the route's first airport: EDDP.
 func manyAirports() []position.Airport {
@@ -1141,34 +1094,9 @@ func manyAirports() []position.Airport {
 	return many
 }
 
-// A whole list replaces a plan with more codes, e.g. an airport that went
-// with an add-on.
+// A plan with more codes, e.g. of the run before, is replaced, e.g. as an
+// airport went with an add-on.
 func TestWriterWholeListReplaces(t *testing.T) {
-	t.Parallel()
-
-	dir := fplDir(t)
-	path := filepath.Join(dir, gtn.Name+".gfp")
-
-	err := os.WriteFile(path, []byte(exported), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	l, out := testutil.Logger()
-
-	w := gtn.New(dir, l)
-	w.SetRoute(leipzigHolzdorf(t))
-	w.SetAirports(manyAirports())
-
-	b, _ := os.ReadFile(path)
-	if strings.Count(string(b), ",") != 1 || !strings.Contains(out.String(), "kept as") {
-		t.Errorf("plan %s, log:\n%s", b, out.String())
-	}
-}
-
-// A whole list replaces a plan kept for a short one, also when both give
-// the same plan.
-func TestWriterWholeListAfterKept(t *testing.T) {
 	t.Parallel()
 
 	dir := fplDir(t)
@@ -1181,41 +1109,10 @@ func TestWriterWholeListAfterKept(t *testing.T) {
 
 	w := gtn.New(dir, testutil.Log(t))
 	w.SetRoute(leipzigHolzdorf(t))
-	w.SetAirports(simAirports()[:1])
-
-	if b, _ := os.ReadFile(path); string(b) != exported {
-		t.Fatalf("not kept for a short list: %s", b)
-	}
-
-	w.SetAirports(manyAirports())
+	w.SetAirports(manyAirports(), true)
 
 	if b, _ := os.ReadFile(path); strings.Count(string(b), ",") != 1 {
-		t.Errorf("kept with the whole list: %s", b)
-	}
-}
-
-// A link at the plan's name isn't read for codes, nor kept.
-func TestWriterIgnoresLinkedPlan(t *testing.T) {
-	t.Parallel()
-
-	dir := fplDir(t)
-	elsewhere := filepath.Join(t.TempDir(), "plan.gfp")
-
-	err := os.WriteFile(elsewhere, []byte(exported), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = os.Symlink(elsewhere, filepath.Join(dir, gtn.Name+".gfp"))
-	if err != nil {
-		t.Skipf("no symlinks here: %v", err)
-	}
-
-	gtn.New(dir, testutil.Log(t)).SetRoute(leipzigHolzdorf(t))
-
-	b, _ := os.ReadFile(filepath.Join(dir, gtn.Name+".gfp"))
-	if strings.Contains(string(b), "EDDP") {
-		t.Errorf("codes taken from a link: %s", b)
+		t.Errorf("plan %s", b)
 	}
 }
 
@@ -1259,51 +1156,5 @@ func TestWriterCheckedHoldsFolder(t *testing.T) {
 	_, err = os.Stat(filepath.Join(target, gtn.Name+".gfp"))
 	if err != nil {
 		t.Errorf("not written unchecked: %v", err)
-	}
-}
-
-// A plan with codes another user of the PC made isn't kept: it is
-// written anew, as the user's own, also when the owner can't be told.
-// The user's own is kept, as Windows always checks the owner.
-func TestWriterKeepsOwnCodesOnly(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name  string
-		owner func(string) (bool, error)
-		kept  bool
-	}{
-		{"another user's", func(string) (bool, error) { return false, nil }, false},
-		{"owner unknown", func(string) (bool, error) { return false, errDenied }, false},
-		{"own", func(string) (bool, error) { return true, nil }, true},
-	} {
-		dir := fplDir(t)
-		path := filepath.Join(dir, gtn.Name+".gfp")
-
-		err := os.WriteFile(path, []byte(exported), 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		l, out := testutil.Logger()
-
-		w := gtn.New(dir, l)
-		w.SetOwnerCheck(func(p string) (bool, error) {
-			if p != path {
-				t.Errorf("%s: owner of %s", tc.name, p)
-			}
-
-			return tc.owner(p)
-		})
-		w.SetRoute(leipzigHolzdorf(t))
-
-		b, _ := os.ReadFile(path)
-		if kept := string(b) == exported; kept != tc.kept ||
-			strings.Contains(string(b), "EDDP") != tc.kept ||
-			strings.Contains(out.String(), "kept as") != tc.kept {
-			t.Errorf("%s: plan %s, log:\n%s", tc.name, b, out)
-		}
-
-		w.Close()
 	}
 }

@@ -47,7 +47,7 @@
    * The COM radios' standby for the arrival at airport, the route's
    * destination in the sim, see CockpitSetup.arrive: COM1's to the first
    * frequency called inbound, see arrivalCall, COM2's to its ATIS for
-   * arrivals, see arrivalAtis. Only standby: the active frequencies stay
+   * arrivals, see airportAtis. Only standby: the active frequencies stay
    * as they are, for the pilot to flip-flop. A radio the aircraft lacks,
    * or the airport's frequency of it, is left out, which skipped says.
    * One the COM radios hold already, an active or a standby, see
@@ -78,7 +78,8 @@
     /** @type {{ n: number, f: { mhz: number, what: string, part: string, of?: string } }[]} */
     const wants = [];
     const call = arrivalCall(airport, vfr, openaip || null);
-    const atis = arrivalAtis(airport);
+    const weather = airportAtis(airport, "arrival");
+    const atis = weather && weather.active;
     // Both, also for a radio the aircraft lacks, as a standby that holds
     // either stays; the ATIS once, where it is the call's frequency too.
     const both = [call, atis].filter(
@@ -164,24 +165,14 @@
         );
         continue;
       }
-      const what = "COM" + to + " standby " + f.what + " " + comText(f.mhz);
-      const step = {
-        key: "com" + to + "s",
-        want: f.mhz,
-        set: keySetter(
-          to === 1 ? "K:COM_STBY_RADIO_SET_HZ" : "K:COM2_STBY_RADIO_SET_HZ",
-          "Hz",
-          Math.round(f.mhz * 1000) * 1000,
-        ),
-        group: "ARR",
-        part: f.part,
-        label: "COM" + to + " STBY",
-        keeper: "radio",
-        what,
-        text: comText,
-        line: what + from,
-        notTaken: what + " not taken by this aircraft",
-      };
+      const step = radioStep(
+        "com" + to + "s",
+        f.mhz,
+        f.what + " " + comText(f.mhz),
+        "ARR",
+        f.part,
+        from,
+      );
       steps.push(step);
       items.push({ step });
     }
@@ -266,28 +257,6 @@
     return openaip
       ? { mhz: openaip.mhz, what: "FIS", part: "FIS", of: OPENAIP_PART }
       : null;
-  }
-
-  /**
-   * The ATIS of airport for arrivals, for COM2's standby, of
-   * airportFrequencies: one the sim names an arrival's, else one of
-   * neither, else a departure's, each the first, see atisKind, one of
-   * both, e.g. "ARR/DEP ATIS", an arrival's: { mhz, what, part }, what
-   * as the lines say it, e.g. "arrival ATIS"; without one its AWOS or
-   * ASOS, see weatherStation, null without.
-   */
-  function arrivalAtis(airport) {
-    const all = airportFrequencies(airport, FREQUENCY.ATIS).map((f) => {
-      const kind = atisKind(f.name, "arrival");
-      return { mhz: f.mhz, kind, what: kind ? kind + " ATIS" : "ATIS" };
-    });
-    for (const kind of ["arrival", "", "departure"]) {
-      const f = all.find((x) => x.kind === kind);
-      if (f) {
-        return { mhz: f.mhz, what: f.what, part: "ATIS" };
-      }
-    }
-    return weatherStation(airport);
   }
 
   /**

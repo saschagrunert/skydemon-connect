@@ -1169,25 +1169,8 @@ func TestReadPlanned(t *testing.T) {
 	}
 }
 
-// errNotRead is a read beyond what ReadPlanned needs.
+// errNotRead is a read beyond the largest route.
 var errNotRead = errors.New("not read")
-
-// ReadPlanned reads no further than the PrimaryRoute's start, e.g. not a
-// file's rest still to come down from OneDrive.
-func TestReadPlannedStops(t *testing.T) {
-	t.Parallel()
-
-	r := io.MultiReader(strings.NewReader(`<DivelementsFlightPlanner>`+
-		`<AircraftReference Name="A" Registration="D-EXXX" />`+
-		`<PrimaryRoute CruiseProfile="65 %">`), iotest.ErrReader(errNotRead))
-
-	got, err := flightplan.ReadPlanned(r)
-	if err != nil || got != (flightplan.Planned{
-		Name: "A", Registration: "D-EXXX", CruiseProfile: "65 %",
-	}) {
-		t.Errorf("%+v, %v", got, err)
-	}
-}
 
 func TestParseErrors(t *testing.T) {
 	t.Parallel()

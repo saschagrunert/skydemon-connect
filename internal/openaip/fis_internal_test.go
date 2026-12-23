@@ -722,6 +722,8 @@ func TestNamerFISWithoutCache(t *testing.T) {
 		if err != nil || fis.Sector != "FIS SECTOR TESTDORF" {
 			t.Fatalf("FIS %+v, %v", fis, err)
 		}
+
+		cache.retain(nil)
 	}
 
 	if lister.calls != 1 {
@@ -738,9 +740,46 @@ func TestNamerFISWithoutCache(t *testing.T) {
 	}
 }
 
+// The sectors kept from a run before are read from their file once, not
+// again after each route, whose names drop the files read but theirs.
+func TestNamerFISReadOnce(t *testing.T) {
+	t.Parallel()
+
+	lister := &fakeLister{items: testItems(t)}
+	dir := t.TempDir()
+
+	err := NewCache(dir).Put(Airspaces, testCountry,
+		lister.items[need{ep: Airspaces, country: testCountry}])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reads := 0
+	cache := NewCache(dir)
+	cache.load = func(path string) ([]Item, time.Time, error) {
+		reads++
+
+		return load(path)
+	}
+	n := testNamer(lister, cache, testutil.Log(t))
+
+	for range 3 {
+		fis, err := n.FIS(t.Context(), t.Context(), 50.1, 8.6, "")
+		if err != nil || fis.Sector != "FIS SECTOR TESTDORF" {
+			t.Fatalf("FIS %+v, %v", fis, err)
+		}
+
+		cache.retain(nil)
+	}
+
+	if reads != 1 || lister.calls != 0 {
+		t.Errorf("%d reads, %d requests", reads, lister.calls)
+	}
+}
+
 // Where the cache has only a stale file and can't write the new one, the
 // sectors fetched are kept in memory, not fetched again for each FIS,
-// also once the cache let go of what it couldn't write.
+// also after another route was named.
 func TestNamerFISUnwritable(t *testing.T) {
 	t.Parallel()
 

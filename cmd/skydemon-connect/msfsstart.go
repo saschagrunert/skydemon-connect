@@ -80,6 +80,21 @@ type msfsStart struct {
 	log    *log.Logger
 }
 
+// newMSFSStart is Start with MSFS for exe, saving the options it was
+// started with in s.
+func newMSFSStart(exe string, s *liveSettings, l *log.Logger) *msfsStart {
+	return &msfsStart{
+		exe:      exe,
+		installs: exexml.Find,
+		saved:    s.optionsSaved,
+		save:     s.saveOptions,
+		moved:    s.optionsMoved,
+		exposed:  func() string { return exposure(exe, systemAccess()) },
+		tidied:   func() string { return tidiedFolder(longExe(exe), tidiedDirs()) },
+		log:      l,
+	}
+}
+
 // tidiedText warns, after Start with MSFS added the entry, that the exe
 // is in the folder it names, which gets tidied up.
 const tidiedText = "MSFS starts SkyDemonConnect from the next start on, from %s. If " +

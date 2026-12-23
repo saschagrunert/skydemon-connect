@@ -67,12 +67,8 @@ func (s *Server) serveScriptError(w http.ResponseWriter, r *http.Request) {
 
 	why := s.scriptError(query.Get(ErrorParam))
 
-	logIt, until := s.once.changed(told, why, time.Now())
-	if logIt {
-		s.log.Printf("route: %s didn't start in MSFS: %s", script, why)
-	}
-
-	s.logCapped("why "+script+" didn't start", maxSetupStates, until)
+	s.logChangedf(told, why, time.Now(), "why "+script+" didn't start",
+		"%s didn't start in MSFS: %s", script, why)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -4033,9 +4033,9 @@ test("view: neither Import latest SimBrief plan nor Create SkyDemon aircraft whi
     "SkyDemon routes are off: tick them in Settings and restart",
     "SkyDemon routes are off: started with -no-route",
   ]) {
-    sender.update(null, false, true, false, why);
+    sender.update(null, false, false, why);
     assert.deepEqual(cards(), ["none", "none"], why);
-    sender.update(null, false, true, false, "");
+    sender.update(null, false, false, "");
     assert.deepEqual(cards(), ["", ""]);
   }
 });

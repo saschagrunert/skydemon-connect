@@ -6,27 +6,8 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
-
-// gzipped is b compressed.
-func gzipped(tb testing.TB, b []byte) []byte {
-	tb.Helper()
-
-	var out bytes.Buffer
-
-	w := gzip.NewWriter(&out)
-
-	_, err := w.Write(b)
-	if err == nil {
-		err = w.Close()
-	}
-
-	if err != nil {
-		tb.Fatal(err)
-	}
-
-	return out.Bytes()
-}
 
 func TestFileRoundTrip(t *testing.T) {
 	t.Parallel()
@@ -83,18 +64,18 @@ func TestReadDamaged(t *testing.T) {
 	bad[8] = 'a'
 	skipped := append(append(append([]byte(nil), raw.Bytes()[:8]...), bad...), record...)
 
-	got, err := simfixes.Read(bytes.NewReader(gzipped(t, skipped)), simfixes.NDB)
+	got, err := simfixes.Read(bytes.NewReader(testutil.Gzip(t, skipped)), simfixes.NDB)
 	if err != nil || len(got) != 1 || got[0].Ident() != "AB" {
 		t.Errorf("skipped: %+v, %v", got, err)
 	}
 
 	for name, data := range map[string][]byte{
 		"not gzip":   []byte("SDCFIX1\n"),
-		"no magic":   gzipped(t, []byte("AIRPORTS")),
-		"short":      gzipped(t, []byte("SDC")),
-		"cut short":  gzipped(t, raw.Bytes()[:len(raw.Bytes())-1]),
-		"none":       gzipped(t, raw.Bytes()[:8]),
-		"none valid": gzipped(t, append(append([]byte(nil), raw.Bytes()[:8]...), bad...)),
+		"no magic":   testutil.Gzip(t, []byte("AIRPORTS")),
+		"short":      testutil.Gzip(t, []byte("SDC")),
+		"cut short":  testutil.Gzip(t, raw.Bytes()[:len(raw.Bytes())-1]),
+		"none":       testutil.Gzip(t, raw.Bytes()[:8]),
+		"none valid": testutil.Gzip(t, append(append([]byte(nil), raw.Bytes()[:8]...), bad...)),
 	} {
 		got, err := simfixes.Read(bytes.NewReader(data), simfixes.NDB)
 		if err == nil {
@@ -133,7 +114,7 @@ func TestReadBounded(t *testing.T) {
 	bad[8] = 'a'
 
 	// Three records that aren't fixes, then the fix.
-	data := gzipped(t, append(append(append([]byte(nil), head...), bytes.Repeat(bad, 3)...),
+	data := testutil.Gzip(t, append(append(append([]byte(nil), head...), bytes.Repeat(bad, 3)...),
 		good...))
 
 	got, err := simfixes.ReadAtMost(bytes.NewReader(data), simfixes.NDB, 4)

@@ -26,6 +26,11 @@ const blob = "https://github.com/saschagrunert/skydemon-connect/blob/main/"
 var blobRE = regexp.MustCompile(regexp.QuoteMeta(blob) +
 	`([^#\s"')\\` + "`" + `]+)(?:["` + "`" + `]\s*\+\s*["` + "`" + `])?(?:#([\w-]+))?`)
 
+// pageRE is a page's path that make bundle zips as it is: a space would
+// make two files of it, and two names that differ in case alone are one
+// file on Windows.
+var pageRE = regexp.MustCompile(`^([A-Z]+|docs/[a-z0-9-]+)\.md$`)
+
 // pages are the Markdown pages whose links are checked, by their paths
 // in the checkout, with a slash: the top folder's and every one in docs.
 func pages(t *testing.T) []string {
@@ -103,7 +108,8 @@ func check(t *testing.T, where, page, anchor string, anchors map[string]map[stri
 }
 
 // Each relative link of the pages, and each to main's files on GitHub, is
-// to a file of the checkout, and to an anchor it has.
+// to a file of the checkout, and to an anchor it has, and make bundle
+// takes the pages' names, see pageRE.
 func TestPagesLinks(t *testing.T) {
 	t.Parallel()
 
@@ -111,6 +117,10 @@ func TestPagesLinks(t *testing.T) {
 	relative, absolute := 0, 0
 
 	for _, p := range pages(t) {
+		if !pageRE.MatchString(p) {
+			t.Errorf("%s: a name make bundle may not take", p)
+		}
+
 		for _, l := range doclinks.Links(read(t, p)) {
 			where := p + ":" + strconv.Itoa(l.Line) + " " + l.Target
 

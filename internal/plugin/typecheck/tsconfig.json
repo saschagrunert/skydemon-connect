@@ -9,10 +9,9 @@
     "moduleResolution": "bundler",
     "types": [],
     "skipLibCheck": true,
-    "strict": false,
-    "strictNullChecks": true,
-    "noImplicitThis": true,
-    "strictBindCallApply": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false,
     "paths": {
       "@microsoft/*": ["/tmp/js/node_modules/@microsoft/*"]
     }

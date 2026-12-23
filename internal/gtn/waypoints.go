@@ -94,10 +94,12 @@ func safeLine(line string) bool {
 // put a user waypoint on the GTN's own. A point of the same route there
 // without the fix, one the sim's names didn't take, e.g. of another kind,
 // is written as a position, and has one.
-// An aerodrome is one only once airports is a whole world's list: before,
-// it may be an airport of the sim's that the list lacks, which the GTN
-// would keep a user waypoint on, and which the plan gets the code of once
-// the whole list came.
+// An aerodrome is one only once the sim sent its whole list, as whole
+// says: before, it may be an airport of the sim's that airports lacks, e.g.
+// one added since they were kept, which the GTN would keep a user waypoint
+// on, and which the plan gets the code of once the whole list came. One
+// where held, the file as it is, has a line keeps it: a whole list had it
+// written, and the GTN may start, and read the file, before the next came.
 // A line is Name,Comment,Latitude,Longitude, in degrees, as the TDS
 // manual has it, ending in CRLF.
 //
@@ -116,9 +118,9 @@ func safeLine(line string) bool {
 // positions. A route pln.Waypoints can't name, e.g. of one point, has
 // none. Each line is checked to be safeLine, and left out if it isn't,
 // e.g. of a position off the globe. At most maxWaypoints of them.
-func FileWaypoints(routes []*route.Route, airports []position.Airport) string {
-	whole := position.IsWholeWorld(airports)
-
+func FileWaypoints(
+	routes []*route.Route, airports []position.Airport, whole bool, held string,
+) string {
 	var (
 		b     strings.Builder
 		taken []string
@@ -139,7 +141,7 @@ func FileWaypoints(routes []*route.Route, airports []position.Airport) string {
 				continue
 			}
 
-			line := lineOf(point, &r.Points[i], whole)
+			line := lineOf(point, &r.Points[i], whole, held)
 			if line == "" {
 				continue
 			}
@@ -172,16 +174,20 @@ func fixesOf(routes []*route.Route) map[string][]int {
 }
 
 // lineOf is the line of point, p's, in the file of user waypoints, with
-// whole whether the sim's airports are a whole world's list, see
-// FileWaypoints; "" for none: an airport, an aerodrome before a whole
-// list, the sim's fix, or a line that isn't safeLine.
-func lineOf(point pln.Waypoint, p *route.Point, whole bool) string {
-	if point.Airport || point.Aerodrome && !whole || simIdent(p) != "" {
+// whole and held as FileWaypoints has them; "" for none: an airport, an
+// aerodrome before a whole list that held has no line at, the sim's fix,
+// or a line that isn't safeLine.
+func lineOf(point pln.Waypoint, p *route.Point, whole bool, held string) string {
+	if point.Airport || simIdent(p) != "" {
 		return ""
 	}
 
-	line := point.ID + "," + commentOf(point) + "," + degreesOf(point.Lat) + "," +
-		degreesOf(point.Lon)
+	at := "," + degreesOf(point.Lat) + "," + degreesOf(point.Lon)
+	if point.Aerodrome && !whole && !strings.Contains(held, at+waypointsNewline) {
+		return ""
+	}
+
+	line := point.ID + "," + commentOf(point) + at
 	if !safeLine(line) {
 		return ""
 	}
@@ -247,18 +253,14 @@ func (w *Writer) waypointsPath() string {
 // FileWaypoints, into the folder above the plan's, if they changed or the
 // file is gone, see unchangedWaypoints, or removes the file for routes
 // without, and reports whether the file is as it should be, or one not
-// SkyDemonConnect's was left alone. Without a whole list of airports, a
-// file of ours that holds them, and more at the routes' aerodromes only,
-// is kept, see keeps, until a whole list came, also one that gives the
-// same. Each is logged. A failure is logged and tried again, as the
-// plan's.
+// SkyDemonConnect's was left alone. Each is logged. A failure is logged
+// and tried again, as the plan's.
 func (w *Writer) writeWaypoints() bool {
-	whole := position.IsWholeWorld(w.airports)
-
 	path := w.waypointsPath()
+	held, err := w.heldWaypoints(path)
 
-	data := FileWaypoints(w.file, w.airports)
-	if w.unchangedWaypoints(path, data, whole) {
+	data := FileWaypoints(w.file, w.airports, w.whole, held)
+	if w.unchangedWaypoints(path, data) {
 		return true
 	}
 
@@ -269,7 +271,10 @@ func (w *Writer) writeWaypoints() bool {
 		return true
 	}
 
-	kept, err := w.placeWaypoints(path, data, whole)
+	// Without what the file holds, data may lack its aerodromes.
+	if err == nil {
+		err = w.placeWaypoints(path, data)
+	}
 
 	switch {
 	case errors.Is(err, errNotOurs):
@@ -284,29 +289,41 @@ func (w *Writer) writeWaypoints() bool {
 	}
 
 	w.waypoints, w.waypointsSet, w.foreignWaypoints = data, true, false
-	w.waypointsKept = kept != ""
 	w.waypointsFile = writtenFile(path)
-	w.logWaypoints(path, data, kept)
+	w.logWaypoints(path, data)
 
 	return true
 }
 
-// unchangedWaypoints reports whether the file of user waypoints at path
-// holds data, or is kept instead, and stays so, as unchanged does of the
-// plan.
-func (w *Writer) unchangedWaypoints(path, data string, whole bool) bool {
-	return w.waypointsSet && data == w.waypoints && (!w.waypointsKept || !whole) &&
-		(data == "" && !w.waypointsKept || stillThere(path, w.waypointsFile))
+// heldWaypoints is what the file of user waypoints at path holds, for
+// FileWaypoints: "" with the sim's whole list, which needs it not, and for
+// none, or one that isn't SkyDemonConnect's by its kind or size, which own
+// tells. Any other error, e.g. as another program has it open, is a failed
+// write's, tried again: the file would lose its aerodromes' lines.
+func (w *Writer) heldWaypoints(path string) (string, error) {
+	if w.whole {
+		return "", nil
+	}
+
+	b, err := fileio.ReadRegularFileAtMostOnce(path, maxWaypointsFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) &&
+		!errors.Is(err, fileio.ErrNotRegular) && !errors.Is(err, fileio.ErrTooBig) {
+		return "", fmt.Errorf("read: %w", err)
+	}
+
+	return string(b), nil
 }
 
-// logWaypoints logs the file of user waypoints at path: data written, or
-// kept, unless "", see placeWaypoints.
-func (w *Writer) logWaypoints(path, data, kept string) {
+// unchangedWaypoints reports whether the file of user waypoints at path
+// holds data, as unchanged does of the plan.
+func (w *Writer) unchangedWaypoints(path, data string) bool {
+	return w.waypointsSet && data == w.waypoints &&
+		(data == "" || stillThere(path, w.waypointsFile))
+}
+
+// logWaypoints logs the file of user waypoints at path: data written.
+func (w *Writer) logWaypoints(path, data string) {
 	switch {
-	case kept != "":
-		w.log.Printf("route: GTN user waypoints: %d for %s kept as %s, with aerodromes "+
-			"the airports known yet can't tell", strings.Count(kept, waypointsNewline),
-			w.routes(), path)
 	case data == "":
 		w.log.Printf("route: GTN user waypoints: none for %s", w.routes())
 	case w.named:
@@ -375,141 +392,65 @@ func (w *Writer) stopWait() {
 // placeWaypoints writes data to path, or removes the file at path for
 // "", unless a file there isn't SkyDemonConnect's, one ours takes, see
 // own: errNotOurs then, for a file the pilot may keep their own user
-// waypoints in. Without a whole list of airports, as whole says, a file
-// of ours that keeps data, see keeps, is kept, and returned. Nothing is
-// done in a folder that isn't safe, see checkDir.
-func (w *Writer) placeWaypoints(path, data string, whole bool) (string, error) {
+// waypoints in. Nothing is done in a folder that isn't safe, see checkDir.
+func (w *Writer) placeWaypoints(path, data string) error {
 	held, err := checkDir(filepath.Dir(path), w.check)
 	if err != nil {
-		return "", err
+		return err
 	}
 
 	defer held.release()
 
-	b, err := w.own(path)
+	err = w.own(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
-	}
-
-	// Without a file, data "" keeps none, and there is none to remove.
-	if !whole && keeps(string(b), data, w.file) {
-		return string(b), nil
+		return err
 	}
 
 	if data != "" {
-		return "", held.writeFile(path, []byte(data))
+		return held.writeFile(path, []byte(data))
 	}
 
 	// None there is none to remove.
 	err = os.Remove(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("remove: %w", err)
+		return fmt.Errorf("remove: %w", err)
 	}
 
-	return "", nil
+	return nil
 }
 
-// keeps reports whether file, a file of user waypoints of ours, holds
-// data's points, routes', and more at their aerodromes only: as a whole list of
-// airports wrote it, while a short one leaves the aerodromes out, see
-// FileWaypoints. The points are told by their comments and positions,
-// not by their names: the whole list's are kept, which the plan's codes
-// gave, while a short one may name an aerodrome as a point, which takes
-// the name of a later point, e.g. KRANI, which is then KRAN2.
-func keeps(file, data string, routes []*route.Route) bool {
-	aerodromes := map[string]bool{}
-
-	for _, r := range routes {
-		for _, p := range r.Points {
-			if p.Aerodrome {
-				aerodromes[gfpPosition(p.Lat, p.Lon)] = true
-			}
-		}
-	}
-
-	want, have := pointsOf(data), pointsOf(file)
-
-	for point := range want {
-		if !have[point] {
-			return false
-		}
-	}
-
-	for point := range have {
-		if !want[point] && !aerodromes[positionOf(point)] {
-			return false
-		}
-	}
-
-	return true
-}
-
-// pointsOf is the set of the points of a file of user waypoints of ours:
-// each line without its name, its comment and position. A line without
-// them, e.g. of a blank file, which ours takes, holds no point.
-func pointsOf(file string) map[string]bool {
-	points := map[string]bool{}
-
-	for line := range strings.SplitSeq(strings.TrimSuffix(file, waypointsNewline),
-		waypointsNewline) {
-		_, point, _ := strings.Cut(line, ",")
-		if strings.Count(point, ",") >= pointCommas {
-			points[point] = true
-		}
-	}
-
-	return points
-}
-
-// pointCommas is the commas of a point of pointsOf: its comment, latitude
-// and longitude.
-const pointCommas = 2
-
-// positionOf is the GFP position of a point of pointsOf.
-func positionOf(point string) string {
-	f := strings.Split(point, ",")
-	if len(f) <= pointCommas {
-		return ""
-	}
-
-	lat, _ := strconv.ParseFloat(f[1], 64)
-	lon, _ := strconv.ParseFloat(f[2], 64)
-
-	return gfpPosition(lat, lon)
-}
-
-// own is the file of user waypoints at path, if it is SkyDemonConnect's,
-// as ours tells by what it holds, or why it isn't one to replace or
-// remove: errNotOurs for a link, another kind of file, one too large, one
+// own returns why the file of user waypoints at path isn't one to replace
+// or remove, nil if it is SkyDemonConnect's, as ours tells by what it
+// holds: errNotOurs for a link, another kind of file, one too large, one
 // ours doesn't take, or one another user of the PC made; an error
 // fs.ErrNotExist matches for none. It is read once, without waiting for a
 // file another program has open, as the file is written, see replaceFile:
 // with the Writer locked, and a read that fails is tried again later, as
 // a write is.
-func (w *Writer) own(path string) ([]byte, error) {
+func (w *Writer) own(path string) error {
 	b, err := fileio.ReadRegularFileAtMostOnce(path, maxWaypointsFile)
 
 	switch {
 	case errors.Is(err, fileio.ErrNotRegular) || errors.Is(err, fileio.ErrTooBig):
-		return nil, errNotOurs
+		return errNotOurs
 	case err != nil:
-		return nil, fmt.Errorf("read: %w", err)
+		return fmt.Errorf("read: %w", err)
 	case !ours(b):
-		return nil, errNotOurs
+		return errNotOurs
 	case w.trusted == nil:
-		return b, nil
+		return nil
 	}
 
 	ok, err := w.trusted(path)
 
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("owner of %s: %w", path, err)
+		return fmt.Errorf("owner of %s: %w", path, err)
 	case !ok:
-		return nil, errNotOurs
+		return errNotOurs
 	}
 
-	return b, nil
+	return nil
 }
 
 // foreignFile notes a file of user waypoints at path not SkyDemonConnect's,

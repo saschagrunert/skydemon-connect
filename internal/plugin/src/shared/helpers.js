@@ -303,22 +303,22 @@
 
   /**
    * Whether route, the newest as it comes, is no route for the flight:
-   * saved before the flight, see savedBefore, at startedAt, first as
-   * there, while the aircraft stands on the ground at the flight's start,
-   * not flown yet, as seen tells, see flightSeen, farther than
-   * NEAR_START_M from its start, the start test the sends and the
-   * cockpit set-up go by, see nearStart: e.g. the last flight's route of
-   * another airport. Its start alone tells, not its age. Not without the
-   * aircraft's position, see positionKnown.
+   * saved before the flight, see savedBefore, at startedAt, while the
+   * aircraft stands on the ground at the flight's start, not flown yet,
+   * as seen tells, see flightSeen, farther than NEAR_START_M from its
+   * start, the start test the sends and the cockpit set-up go by, see
+   * nearStart: e.g. the last flight's route of another airport. Its start
+   * alone tells, not its age. Not without the aircraft's position, see
+   * positionKnown.
    * @param {ServerRoute} route
    * @param {FlightSeen} seen
    */
-  function startsElsewhere(route, startedAt, first, seen) {
+  function startsElsewhere(route, startedAt, seen) {
     return (
       !seen.flew &&
       onGround() &&
       positionKnown() &&
-      savedBefore(route, startedAt, first) &&
+      savedBefore(route, startedAt) &&
       !nearStart(route)
     );
   }

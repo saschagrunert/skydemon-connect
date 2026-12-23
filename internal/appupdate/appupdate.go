@@ -141,29 +141,11 @@ type Updates struct {
 	u        *update.Updater
 	unusable string
 	l        *log.Logger
-	// self is this copy's version, exe its exe, dir the exe's folder, and
-	// logPath its log; auto, args, finishArgs and readChannel, the
-	// Channel, are Config's.
-	self, exe, dir, logPath string
-	auto                    bool
-	args, finishArgs        []string
-	readChannel             func() (update.Channel, bool)
-	// running, connected, msfsClosed and msfsGone are Config's, nil for
-	// never but the first two.
-	running, connected, msfsClosed, msfsGone func() bool
-	// start, release, retake, owner, swap, open and showError are
-	// Config's, or a test's.
-	start   func(exe string, args []string) (update.Child, error)
-	release func()
-	retake  func() error
-	owner   func() (update.Owner, error)
-	swap    func(dir string, s *update.Staged, j *update.Journal) error
-	open    func(url string) error
-
-	showError func(text string)
+	// cfg is what the copy works with, dir its exe's folder.
+	cfg Config
+	dir string
 	// keys are a test's, nil for the app's own, see update.Config.
-	keys  *update.Keys
-	waits Waits
+	keys *update.Keys
 	// installing: the tray quit to install the update; again: it quit to
 	// start this copy again, see RestartAtEnd; ended: Windows ends the
 	// session, when nothing is installed, see EndSession; noOwner: owner
@@ -189,31 +171,13 @@ type Updates struct {
 // New is the updates of the copy of c.
 func New(c *Config) *Updates {
 	a := &Updates{
-		endedCh:     make(chan struct{}),
-		l:           c.Log,
-		self:        c.Version,
-		exe:         c.Exe,
-		dir:         filepath.Dir(c.Exe),
-		logPath:     c.LogPath,
-		auto:        c.Auto,
-		args:        c.Args,
-		finishArgs:  c.FinishArgs,
-		readChannel: c.Channel,
-		running:     c.Running,
-		connected:   c.Connected,
-		msfsClosed:  c.MSFSClosed,
-		msfsGone:    c.MSFSGone,
-		start:       c.Start,
-		release:     c.Release,
-		retake:      c.Retake,
-		owner:       c.Owner,
-		swap:        c.Swap,
-		open:        c.Open,
-		showError:   c.ShowError,
-		waits:       c.Waits,
+		endedCh: make(chan struct{}),
+		l:       c.Log,
+		cfg:     *c,
+		dir:     filepath.Dir(c.Exe),
 	}
 
-	a.unusable = updaterOff(c.Exe, a.self)
+	a.unusable = updaterOff(c.Exe, a.cfg.Version)
 	if a.unusable == "" {
 		a.u = a.updater(c.Source)
 	}
@@ -285,7 +249,7 @@ func (a *Updates) CheckOff() string {
 func (a *Updates) CheckUpdates() tray.Command {
 	off := a.CheckOff()
 	if off == "" {
-		ch, ok := a.readChannel()
+		ch, ok := a.cfg.Channel()
 		switch {
 		case !ok:
 			off = SettingsOffText
@@ -311,7 +275,7 @@ func (a *Updates) CheckNow() {
 }
 
 // Version is this copy's version.
-func (a *Updates) Version() string { return a.self }
+func (a *Updates) Version() string { return a.cfg.Version }
 
 // TurnOff turns the updates off for this run, as why says, e.g. as
 // others may change the exe's folder: the updater would write, run and
@@ -324,11 +288,11 @@ func (a *Updates) TurnOff(why string) {
 // updater is the updater of a, asking source.
 func (a *Updates) updater(source update.Source) *update.Updater {
 	return update.New(&update.Config{
-		Source: source, Log: a.l, Channel: a.readChannel, Skip: a.skip,
-		Version: a.self, Dir: a.dir, Keys: a.keys,
+		Source: source, Log: a.l, Channel: a.cfg.Channel, Skip: a.skip,
+		Version: a.cfg.Version, Dir: a.dir, Keys: a.keys,
 		// A copy MSFS started installs only as MSFS closes: no hurry
 		// while MSFS starts.
-		Later: a.auto,
+		Later: a.cfg.Auto,
 	})
 }
 
@@ -352,7 +316,7 @@ func (a *Updates) context() context.Context {
 func (a *Updates) stopChecks() bool {
 	a.cancelChecks()
 
-	return background.WaitFor(&a.work, a.waits.Checks, a.waits.SessionEnd, a.endedCh,
+	return background.WaitFor(&a.work, a.cfg.Waits.Checks, a.cfg.Waits.SessionEnd, a.endedCh,
 		"update's checks", a.l)
 }
 

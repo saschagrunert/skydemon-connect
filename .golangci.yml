@@ -1,125 +1,15 @@
 ---
 version: "2"
 linters:
-  # Every linter is listed, so that the config says what runs. When a
-  # golangci-lint bump adds linters, add them here (golangci-lint linters
-  # lists them). goheader has no template: the files carry no license
-  # header. Left out: the deprecated gomodguard, wsl and exhaustruct,
-  # replaced by gomodguard_v2, wsl_v5 and exhaustruct_v5.
-  default: none
-  enable:
-    - arangolint
-    - asasalint
-    - asciicheck
-    - bidichk
-    - bodyclose
-    - canonicalheader
-    - clickhouselint
-    - containedctx
-    - contextcheck
-    - copyloopvar
-    - cyclop
-    - decorder
-    - depguard
-    - dogsled
-    - dupl
-    - dupword
-    - durationcheck
-    - embeddedstructfieldcheck
-    - err113
-    - errcheck
-    - errchkjson
-    - errname
-    - errorlint
-    - exhaustive
-    - exhaustruct_v5
-    - exptostd
-    - fatcontext
-    - forbidigo
-    - forcetypeassert
-    - funcorder
-    - funlen
-    - ginkgolinter
-    - gocheckcompilerdirectives
-    - gochecknoglobals
-    - gochecknoinits
-    - gochecksumtype
-    - gocognit
-    - goconst
-    - gocritic
-    - gocyclo
-    - godoclint
-    - godot
-    - godox
-    - goheader
-    - gomoddirectives
-    - gomodguard_v2
-    - goprintffuncname
-    - gosec
-    - gosmopolitan
-    - govet
-    - grouper
-    - iface
-    - importas
-    - inamedparam
-    - ineffassign
-    - interfacebloat
-    - intrange
-    - iotamixing
-    - ireturn
-    - lll
-    - loggercheck
-    - maintidx
-    - makezero
-    - mirror
-    - misspell
-    - mnd
-    - modernize
-    - musttag
-    - nakedret
-    - nestif
-    - nilerr
-    - nilnesserr
-    - nilnil
-    - nlreturn
-    - noctx
-    - noinlineerr
-    - nolintlint
-    - nonamedreturns
-    - nosprintfhostport
-    - paralleltest
-    - perfsprint
-    - prealloc
-    - predeclared
-    - promlinter
-    - protogetter
-    - reassign
-    - recvcheck
-    - revive
-    - rowserrcheck
-    - sloglint
-    - spancheck
-    - sqlclosecheck
-    - staticcheck
-    - tagalign
-    - tagliatelle
-    - testableexamples
-    - testifylint
-    - testpackage
-    - thelper
-    - tparallel
-    - unconvert
-    - unparam
-    - unqueryvet
-    - unused
-    - usestdlibvars
-    - usetesting
-    - varnamelen
-    - wastedassign
-    - whitespace
-    - wrapcheck
-    - wsl_v5
-    - zerologlint
+  # All but the deprecated gomodguard, wsl and exhaustruct, replaced by
+  # gomodguard_v2, wsl_v5 and exhaustruct_v5. A golangci-lint bump may
+  # bring new ones, which golangci-lint linters lists. goheader has no
+  # template: the files carry no license header.
+  default: all
+  disable:
+    - exhaustruct
+    - gomodguard
+    - wsl
   settings:
     # Only the types where a forgotten field is a bug: the handlers, the
     # tray and feed options, and the aircraft state. Empty literals and
@@ -266,11 +156,6 @@ linters:
       - linters:
           - tagliatelle
         path: internal/(simbrief/ofp|openaip/api|update/github|plugin/plugin)\.go$
-      # Struct fields mirror the Windows SDK's names.
-      - linters:
-          - revive
-        text: "var-naming: struct field"
-        path: _windows.*\.go
       # Lazily loaded Win32 DLLs and procedures: package-level, so that
       # each is looked up once.
       - linters:
@@ -282,7 +167,7 @@ linters:
           - gosec
         text: G103
         path: _windows.*\.go
-# Every formatter, listed like the linters. gofumpt and gci are stricter
+# Every formatter, listed, as there is no "all". gofumpt and gci are stricter
 # than gofmt and goimports, whose rules they include; swaggo only touches
 # swag annotations, of which there are none.
 formatters:

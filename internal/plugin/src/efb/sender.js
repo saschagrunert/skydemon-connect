@@ -70,8 +70,9 @@
       // sent: whether the newest route went to the avionics.
       this.sent = sdk.Subject.create(false);
       // details: the newest route as the page shows it, null without.
-      /** @type {Subject<RouteDetails | null>} */
-      this.details = sdk.Subject.create(null);
+      this.details = /** @type {Subject<RouteDetails | null>} */ (
+        sdk.Subject.create(null)
+      );
       this.canLoad = sdk.Subject.create(false);
       // loader loads the fuel and payload, and says how it went in
       // loadStatus, its dot in loadMark, and what the aircraft weighs then
@@ -133,8 +134,9 @@
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
       );
-      /** @type {Subject<Live | null>} */
-      this.live = sdk.Subject.create(null);
+      this.live = /** @type {Subject<Live | null>} */ (
+        sdk.Subject.create(null)
+      );
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
@@ -281,22 +283,20 @@
       this.taxiStatus = sdk.Subject.create("");
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only sent near its start. startedAt is
-      // when the flight started; first, that no route was seen yet,
-      // tells without savedAt.
+      // when the flight started; first, that no route was seen yet.
       this.startedAt = Date.now();
       this.first = true;
       // waiting: the newest route, offered, waits for the aircraft's
       // position, or, start, for the aircraft at its start, or, saved
-      // before the flight, for its next save, { first, position, start,
-      // savedBefore, notify, flown }, first as offer had it, notify while
-      // the pilot is yet to be told to tap Send to avionics, again once
-      // that notification was withdrawn, see offerAgain, flown once it
-      // flew while waiting for its start, see pollOnce; null when it
-      // doesn't: see recheck.
+      // before the flight, for its next save, { position, start,
+      // savedBefore, notify, flown }, notify while the pilot is yet to be
+      // told to tap Send to avionics, again once that notification was
+      // withdrawn, see offerAgain, flown once it flew while waiting for
+      // its start, see pollOnce; null when it doesn't: see recheck.
       // seen: whether the aircraft has flown in this flight, see
       // flightSeen, which ends a wait for its start, as the set-up takes
       // it, see setupFlew.
-      /** @type {{ first: boolean, position?: boolean, start?: boolean, savedBefore?: boolean, notify?: boolean, flown?: boolean } | null} */
+      /** @type {{ position?: boolean, start?: boolean, savedBefore?: boolean, notify?: boolean, flown?: boolean } | null} */
       this.waiting = null;
       this.seen = notFlown();
       // elsewhere is the ID of the newest route as it came while it is no
@@ -313,9 +313,8 @@
       this.elsewhereFrom = null;
       /** @type {string | null} */
       this.decidedFor = null;
-      // firstFor: the flight's first route, by its ID, and whether it
-      // came first, see savedBefore, null before one came.
-      /** @type {{ id: string, first: boolean } | null} */
+      // firstFor: the flight's first route, by its ID, null before one came.
+      /** @type {string | null} */
       this.firstFor = null;
       // decidedPos: where that was decided last, see decide, null before;
       // noneHere: no route then, none saved; elsewhereSaved: the savedAt
@@ -349,31 +348,29 @@
       // page says while SkyDemonConnect is down, see noneKind.
       /** @type {{ id: string, takeoffs: number } | null} */
       this.keptFlown = null;
-      // movedSetUp: a set-up done before a move on the ground started
-      // over, see CockpitSetup.moved, and the route sent before is to
-      // set up at its start where the aircraft is now, see pollOnce;
-      // turnSetUp: so is the route sent before, no route for the flight
-      // as decided in a turnaround, see turnedElsewhere, once it counts
-      // at its start before the aircraft has flown; movePending: the
-      // move is decided with the next answer that tells, see
-      // decideMoved. startSetUp: the ID of a route sent with a tap
-      // away from its start, as no route for the flight, whose set-up
-      // comes at its start, see sendNow, null without. countedRoutes:
-      // the savedAt of each route that came to count in this flight, by
-      // ID, e.g. with a tap, which a newer route coming and going doesn't
-      // undo, see decide; a move or a turnaround forgets them. heldSeen:
-      // the tracker's heldRestarts taken, see heldTurnaround;
-      // liftPending: one is decided with the next answer that tells;
-      // liftedAt: when it took off, by Date.now, 0 before, see decide.
-      this.movedSetUp = false;
-      this.turnSetUp = false;
+      // setUpThere: why the route sent sets up once it counts at its start
+      // before the aircraft has flown, see armSentAtStart, "" where it
+      // doesn't: "move", as a set-up done before a move on the ground
+      // started over, see CockpitSetup.moved and pollOnce; "turnaround",
+      // as it was no route for the flight as decided in one, see
+      // turnedElsewhere; "tap", as it was sent with one away from its
+      // start, as no route for the flight, see sendNow, which a move
+      // keeps. Cleared as it sets up there, once the aircraft has flown,
+      // and by another send, see send. movePending: the move is decided
+      // with the next answer that tells, see decideMoved. countedRoutes:
+      // the savedAt of each route that came to count in this flight, by ID,
+      // e.g. with a tap, which a newer route coming and going doesn't undo,
+      // see decide; a move or a turnaround forgets them. heldSeen: the
+      // tracker's heldRestarts taken, see heldTurnaround; liftPending: one
+      // is decided with the next answer that tells; liftedAt: when it took
+      // off, by Date.now, 0 before, see decide.
+      /** @type {"" | "move" | "turnaround" | "tap"} */
+      this.setUpThere = "";
       this.movePending = false;
       this.heldSeen = 0;
       this.liftPending = false;
       /** @type {number} */
       this.liftedAt = 0;
-      /** @type {string | null} */
-      this.startSetUp = null;
       /** @type {Map<string, number>} */
       this.countedRoutes = new Map();
       this.reason = "";
@@ -1074,7 +1071,7 @@
      * turnaroundRearm.
      * @param {ServerRoute | null} route
      */
-    countRoute(route, first) {
+    countRoute(route) {
       if (!route) {
         if (
           this.firstFor === null &&
@@ -1087,15 +1084,12 @@
         return;
       }
       if (route.id !== this.decidedFor) {
-        // The flight's first route, and first as it came, should the
-        // position come later.
-        if (!this.firstFor) {
-          this.firstFor = { id: route.id, first };
-        }
+        // The flight's first route, also should the position come later.
+        this.firstFor = this.firstFor || route.id;
         if (!positionKnown()) {
           return;
         }
-        this.decide(route, route.id === this.firstFor.id ? "start" : "later");
+        this.decide(route, route.id === this.firstFor ? "start" : "later");
         return;
       }
       if (this.elsewhere !== route.id) {
@@ -1214,12 +1208,7 @@
             distanceM(liftOff.lat, liftOff.lon, start.lat, start.lon) >
               NEAR_START_M);
       } else if (route && kind === "start") {
-        none = startsElsewhere(
-          route,
-          this.startedAt,
-          !!this.firstFor && this.firstFor.first,
-          this.seen,
-        );
+        none = startsElsewhere(route, this.startedAt, this.seen);
       }
       if (
         route &&
@@ -1269,9 +1258,7 @@
     forgetPlace(flew) {
       if (flew !== false) {
         this.decidedPos = null;
-        this.movedSetUp = false;
-        this.turnSetUp = false;
-        this.startSetUp = null;
+        this.setUpThere = "";
       }
       // Nor is a move before still decided, in the air.
       if (flew === true) {

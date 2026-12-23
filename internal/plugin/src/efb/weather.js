@@ -165,17 +165,14 @@
         const asked = await postMETARs(set, simFlight, metars, notes);
         // The sim reconnected during the lookup. The next poll has
         // the new weather set, so it can start a fresh lookup at once.
-        if (asked.resp.status === 409) {
+        if (asked.status === 409) {
           this.key = null;
           this.retryAt = 0;
           return;
         }
-        tooMany =
-          asked.resp.status === 429 && asked.body.trim() === TOO_MANY_METARS;
-        if (!asked.resp.ok) {
-          throw new Error(
-            "HTTP " + asked.resp.status + " " + asked.body.trim(),
-          );
+        tooMany = asked.status === 429 && asked.said === TOO_MANY_METARS;
+        if (!asked.ok) {
+          throw new Error("HTTP " + asked.status + " " + asked.said);
         }
         console.log(
           "[SkyDemonConnect] weather: " + metars.map((m) => m.ident).join(", "),
@@ -210,10 +207,8 @@
       this.noneOf = of;
       try {
         const asked = await postMETARs(set, simFlight, [], notes);
-        if (!asked.resp.ok && asked.resp.status !== 409) {
-          throw new Error(
-            "HTTP " + asked.resp.status + " " + asked.body.trim(),
-          );
+        if (!asked.ok && asked.status !== 409) {
+          throw new Error("HTTP " + asked.status + " " + asked.said);
         }
       } catch (e) {
         console.error("[SkyDemonConnect] weather: notes: " + errorText(e));
@@ -223,9 +218,8 @@
     /**
      * The METARs of route's aerodromes, then of its alternate's, see
      * ServerRoute.alternates, then of the airports nearby, see lookUp,
-     * looked up for WEATHER_ROUND_MS at most, then placed, see place:
-     * those that failed are logged, in one line. With them, how the
-     * lookups went, see roundNotes.
+     * looked up for WEATHER_ROUND_MS at most, then placed, see place.
+     * With them, how the lookups went, see roundNotes.
      * @param {ServerRoute | null} route
      * @returns {Promise<{ metars: SimMETAR[], notes: string }>}
      */
@@ -249,14 +243,6 @@
       const out = [];
       await this.lookUp(loader, idents, out, round);
       await this.place(loader, out, round);
-      if (round.failed.length > 0) {
-        console.log(
-          "[SkyDemonConnect] weather: no METAR of " +
-            round.failed.join(", ") +
-            ": " +
-            round.why,
-        );
-      }
       return { metars: out, notes: roundNotes(round) };
     }
 
@@ -594,7 +580,11 @@
       const ms = left();
       if (ms > 0) {
         await Promise.all(
-          found.filter((a) => !a.at).map((a) => locate(loader, a, ms)),
+          found
+            .filter((a) => !a.at)
+            .map(async (a) => {
+              a.at = await airportPlace(loader, a.icao, ms);
+            }),
         );
       }
       for (const a of found) {
@@ -728,19 +718,6 @@
   }
 
   /**
-   * Looks up where a, an airport the weather's search found, lies, by its
-   * facility of the sim's, its data beyond that left out, within ms: a
-   * stays not known where that fails, last, see nearby, and is looked up
-   * again the next time.
-   * @param {FacilityLoader} loader
-   * @param {NearAirport} a
-   * @param {number} ms
-   */
-  async function locate(loader, a, ms) {
-    a.at = await airportPlace(loader, a.icao, ms);
-  }
-
-  /**
    * Where the airport of icao, a V1 string or an IcaoValue, lies, and its
    * name, by its facility of the sim's, its data beyond that left out,
    * within ms: null where that fails, or it lies nowhere on the globe,
@@ -783,43 +760,33 @@
    * Posts metars, the sim's, of simFlight, to SkyDemonConnect, as looked
    * up for set, see SimWeather.handOver, with notes, how the lookups went,
    * see roundNotes, as WEATHER_NOTES_PARAM, for its log: its answer, of
-   * fetchProven, which fails without SkyDemonConnect's proof.
+   * postProven, which fails without SkyDemonConnect's proof.
    * @param {number} set
    * @param {number} simFlight
    * @param {SimMETAR[]} metars
    * @param {string} notes
    */
-  async function postMETARs(set, simFlight, metars, notes) {
+  function postMETARs(set, simFlight, metars, notes) {
     const tell = notes
       ? "&" + WEATHER_NOTES_PARAM + "=" + queryValue(notes)
       : "";
-    const asked = await fetchProven(
+    return postProven(
       WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set + tell,
-      {
-        method: "POST",
-        headers: { [FILE_HEADER]: "1" },
-        body: JSON.stringify({ metars, simFlight }),
-      },
+      "weather",
       FETCH_MS,
+      JSON.stringify({ metars, simFlight }),
     );
-    if (!asked.proven) {
-      throw new Error(
-        "HTTP " + asked.resp.status + " without SkyDemonConnect's proof",
-      );
-    }
-    return asked;
   }
 
   /**
-   * A round of lookups of METARs: until end, by Date.now, with the codes
-   * of those that failed, and why the first did; and for roundNotes, how
-   * each went, see addMETAR, of the route's airports without a METAR of
-   * their own, route, and of those nearby, near, nearest first, as code
-   * and outcome, e.g. "EDDP EDAC's METAR"; how many airports the search
-   * nearby found, null before it, those it found not located, see
-   * SimWeather.nearby, those of them not looked up, left, and where the
-   * lookups stopped, "" while they go on.
-   * @typedef {{ end: number, failed: string[], why: string, route: string[], near: string[], found: number | null, unlocated: Set<string>, left: string[], stop: string }} METARRound
+   * A round of lookups of METARs: until end, by Date.now, and for
+   * roundNotes, how each went, see addMETAR, of the route's airports
+   * without a METAR of their own, route, and of those nearby, near,
+   * nearest first, as code and outcome, e.g. "EDDP EDAC's METAR"; how many
+   * airports the search nearby found, null before it, those it found not
+   * located, see SimWeather.nearby, those of them not looked up, left, and
+   * where the lookups stopped, "" while they go on.
+   * @typedef {{ end: number, route: string[], near: string[], found: number | null, unlocated: Set<string>, left: string[], stop: string }} METARRound
    */
 
   /**
@@ -830,8 +797,6 @@
   function newRound(ms) {
     return {
       end: Date.now() + ms,
-      failed: [],
-      why: "",
       route: [],
       near: [],
       found: null,
@@ -1027,8 +992,6 @@
           : "";
       return { text, why: "" };
     } catch (e) {
-      round.failed.push(code);
-      round.why = round.why || errorText(e);
       return { text: "", why: whyText(e) };
     }
   }

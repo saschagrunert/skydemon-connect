@@ -13,18 +13,10 @@ import (
 // value is not usable; use New or NewSettled. It is safe for concurrent
 // use.
 type Reporter struct {
-	log    *log.Logger
+	lines  *Lines
 	keys   map[string]*activity
 	settle time.Duration
-	// queue holds the lines to log, in the order of their changes, until
-	// whoever holds logMu writes them.
-	queue []string
-	mu    sync.Mutex
-	// logMu is held while writing the queue, so that the lines go out in
-	// order. It is taken only with a line to write, and never waited for:
-	// an outcome with nothing to log, e.g. a target that keeps working,
-	// isn't held up by a slow write of another's line.
-	logMu sync.Mutex
+	mu     sync.Mutex
 }
 
 // activity is what a Reporter knows about one activity.
@@ -48,7 +40,7 @@ func New(l *log.Logger) *Reporter { return NewSettled(l, 0) }
 // time, neither logs nor fails on every flip: it never counts as failing,
 // although up to half of its attempts may be lost.
 func NewSettled(l *log.Logger, settle time.Duration) *Reporter {
-	return &Reporter{log: l, keys: map[string]*activity{}, settle: settle}
+	return &Reporter{lines: NewLines(l), keys: map[string]*activity{}, settle: settle}
 }
 
 // Forget drops the state of what, e.g. when it is no longer tried, or is
@@ -59,15 +51,12 @@ func (r *Reporter) Forget(what string) {
 	state := r.keys[what]
 	delete(r.keys, what)
 
-	failing := state != nil && state.failing
-	if failing {
-		r.queue = append(r.queue, what+": reset")
+	if state != nil && state.failing {
+		r.lines.Say(what + ": reset")
 	}
 	r.mu.Unlock()
 
-	if failing {
-		r.flush()
-	}
+	r.lines.Write()
 }
 
 // Failing reports whether what counts as failing.
@@ -85,42 +74,10 @@ func (r *Reporter) Failing(what string) bool {
 // another error, and "what: working again" when it stops failing.
 func (r *Reporter) Report(what string, err error) {
 	r.mu.Lock()
-
-	msg := r.recordLocked(what, err)
-	if msg != "" {
-		r.queue = append(r.queue, msg)
-	}
+	r.lines.Say(r.recordLocked(what, err))
 	r.mu.Unlock()
 
-	if msg != "" {
-		r.flush()
-	}
-}
-
-// flush writes the queued lines, unless another goroutine is writing them:
-// it then writes those queued meanwhile too, as it looks again after
-// letting go of logMu.
-func (r *Reporter) flush() {
-	for r.logMu.TryLock() {
-		r.mu.Lock()
-		lines := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-
-		for _, l := range lines {
-			r.log.Print(l)
-		}
-
-		r.logMu.Unlock()
-
-		r.mu.Lock()
-		done := len(r.queue) == 0
-		r.mu.Unlock()
-
-		if done {
-			return
-		}
-	}
+	r.lines.Write()
 }
 
 // recordLocked records the outcome as Report, and returns what to log, ""
