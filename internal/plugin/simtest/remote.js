@@ -130,6 +130,11 @@ class Remote {
     this.ask("plan", { routes: [plan] });
   }
 
+  /** SkyDemonConnect has a list of the whole world's airports now. */
+  wholeWorld() {
+    this.ask("world");
+  }
+
   /**
    * Picks the route numbered number of the newest file to be handed out,
    * as the pilot does in the tray.

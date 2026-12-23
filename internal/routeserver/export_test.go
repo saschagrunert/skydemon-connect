@@ -135,3 +135,8 @@ func (s *Server) namedNow() (*loaded, bool) {
 
 	return r, s.namedLocked(r.ID)
 }
+
+// AirfieldLooks is airfieldLooks, for its test.
+func AirfieldLooks(s *Server, tell func(text string, stale func() bool)) func() {
+	return s.airfieldLooks(tell)
+}

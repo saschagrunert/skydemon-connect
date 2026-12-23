@@ -208,7 +208,7 @@ func TestLoopFixes(t *testing.T) {
 		}
 
 		for _, line := range []string{
-			"simconnect: 2 waypoints\n",
+			"simconnect: 2 waypoints of 4 listed\n",
 			"simconnect: VOR list of 1 packets gave 0 VORs (element size 80)\n",
 			"simconnect: no NDBs: fake\n",
 		} {

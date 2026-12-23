@@ -743,6 +743,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out.Told = told
 	out.Airports = airportsAt(out.Points, airports)
 	out.Alternates = alternatesAt(kept.plan.Alternates, airports)
+	out.NoAirfield = noAirfieldText(endsOf([]*loaded{kept}, airports))
 	out.FormRoutes = formRoutesOf(got.routes, airports)
 
 	if len(out.FormRoutes) > 0 {

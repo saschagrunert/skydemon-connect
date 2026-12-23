@@ -642,7 +642,8 @@
     sender.refreshPage();
   }
 
-  // A file of several routes with names as long as they get.
+  // A file of several routes with names as long as they get, and MSFS's
+  // airfield missing where one ends.
   const LONG_ROUTES = [
     "Bad Neuenahr-Ahrweiler - Aschaffenburg-Großostheim",
     "Aschaffenburg-Großostheim - Rothenburg ob der Tauber",
@@ -653,6 +654,9 @@
     name: LONG_ROUTES[0],
     routeCount: LONG_ROUTES.length,
     formRoutes: LONG_ROUTES.map((name, i) => ({ number: i + 1, name })),
+    noAirfield:
+      "MSFS has no airfield at the destination of route 1," +
+      " the nearest is EDFC, 5.2 NM",
     points: ROUTE.points.map((p, i) =>
       Object.assign({}, p, {
         name: [

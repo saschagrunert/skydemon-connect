@@ -1218,7 +1218,8 @@ Guide: [Names of the route's points](names.md).
 ## Points matched to the sim's
 
 <!-- shared/facilities.js, constants.js; position/airport.go;
-simfixes/namer.go match, twinOf; route-plugin/users.js -->
+simfixes/namer.go match, twinOf; route-plugin/users.js;
+routeserver/noairfield.go -->
 
 Guide: [How points are matched and named](names.md#how-points-are-matched-and-named).
 The route plugins match so as they load a route, and SkyDemonConnect for
@@ -1247,6 +1248,9 @@ the outputs it writes, e.g. the GTN's plan.
    after two such also the later ones, and the MFD says how many aren't
    found. Once they are, it is loaded or sent again by rule 5 of
    [When the cockpit is set up](#when-the-cockpit-is-set-up).
+7. You are told of an aerodrome at a start, destination or alternate with
+   no airport or heliport within 2 NM, by MSFS's whole list, sent or kept:
+   once per file saved in the last hour.
 
 ## openAIP's names
 

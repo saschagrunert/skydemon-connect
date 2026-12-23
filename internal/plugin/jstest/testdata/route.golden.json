@@ -85,6 +85,7 @@
   "simFlight": 2,
   "gdl90Weather": 3,
   "alternates": ["EDLN", "EDDL"],
+  "noAirfield": "MSFS has no airfield at the destination, the nearest is EDLN, 4.2 NM",
   "formRoutes": [
     {
       "number": 1,

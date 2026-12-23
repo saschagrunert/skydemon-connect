@@ -102,6 +102,7 @@ func fullRoute() route.Route {
 		GDL90Weather: 3,
 		Wanted:       &route.Wanted{Do: "load", Route: "3F2A"},
 		Alternates:   []string{"EDLN", "EDDL"},
+		NoAirfield:   "MSFS has no airfield at the destination, the nearest is EDLN, 4.2 NM",
 		FormRoutes: []route.FormRoute{
 			{Number: 1, Name: "EDDK-EDLN"},
 			{Number: 2, Name: "EDLN-EDDL"},

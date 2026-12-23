@@ -426,6 +426,11 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
     ),
   );
   assert.doesNotMatch(page(route, ["Ost", ""]), /Ost/);
+  // Where MSFS has no airfield, last, in amber.
+  assert.equal(
+    page(Object.assign({}, route, { noAirfield: "MSFS has <none>" })),
+    page(route) + '<div class="sdc-warn">MSFS has &lt;none&gt;</div>',
+  );
 });
 
 test("view: the Plan page credits the names of the route's ends alone", () => {

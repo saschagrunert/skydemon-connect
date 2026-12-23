@@ -84,6 +84,10 @@ type routeLinks struct {
 // routeCheck is how often a newly saved route is looked for, for the GTN.
 const routeCheck = 2 * time.Second
 
+// airfieldCheck is how often a newly saved route is looked for, also without
+// MSFS, to tell where it has no airfield, see routeserver.WatchAirfields.
+const airfieldCheck = 10 * time.Second
+
 // folderCheck is asked before each write whether a folder is safe to
 // write to, see gtn.NewChecked.
 type folderCheck struct {
@@ -430,6 +434,7 @@ func runRoutesWith(
 	_ = context.AfterFunc(ctx, srv.Stop)
 
 	wg.Go(func() { srv.NameRoutes(ctx) })
+	wg.Go(func() { srv.WatchAirfields(ctx, airfieldCheck, links.warnNoAirfield) })
 
 	links.server.setServer(srv)
 
@@ -443,6 +448,13 @@ func runRoutesWith(
 	if ctx.Err() != nil {
 		srv.Stop()
 	}
+}
+
+// warnNoAirfield is the tell of routeserver.Server.WatchAirfields.
+func (links *routeLinks) warnNoAirfield(text string, stale func() bool) {
+	n := notice.Warning("airfield", text)
+	n.Stale = stale
+	links.notices.Add(n)
 }
 
 // needRestart has the tray say that MSFS must restart for the plugin: in

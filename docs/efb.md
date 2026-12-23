@@ -98,7 +98,10 @@ dot. Tap the line for the page **Cockpit**, which says it in full.
 
 - **The route:** its name and places, distance, time in still air and
   level. The line below it says which route of its file it is, the
-  aircraft and the rules; tapped, also the cruise profile.
+  aircraft and the rules; tapped, also the cruise profile. Between them,
+  in amber, where MSFS has no airfield at its start, destination or
+  alternate, and the nearest one; a notification tells you once as you
+  save the route, also before you start MSFS.
 - **File on VATSIM** and **Plan in SimBrief** open their form in the PC's
   browser. Of a plan with
   [several landings](routes.md#routes-with-several-landings), tap one of

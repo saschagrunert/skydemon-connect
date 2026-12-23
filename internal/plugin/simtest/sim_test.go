@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -215,6 +216,9 @@ type connect struct {
 	setup, loads toggle
 	plan         []planned
 	asked        int
+	// world is whether its airports are a list of the whole world's, which
+	// takes longer to look through.
+	world bool
 	// done is whether the scenario ended, and failure why it failed.
 	done    bool
 	failure string
@@ -287,6 +291,10 @@ func (c *connect) answer(ctx context.Context, r *request) (reply, error) {
 		c.plan = r.Routes
 
 		return reply{}, nil
+	case "world":
+		c.world = true
+
+		return reply{}, nil
 	case "done":
 		c.done, c.failure = true, r.Failure
 
@@ -343,11 +351,16 @@ func (c *connect) start(token string) error {
 		},
 		// Those of places.js, by which the forms name a route's ends.
 		Airports: func() []position.Airport {
-			return []position.Airport{
+			airports := []position.Airport{
 				{Ident: "EDAA", Lat: 50, Lon: 7},
 				{Ident: "EDBB", Lat: 50, Lon: 7.35},
 				{Ident: "EDCC", Lat: 50.2, Lon: 7},
 			}
+			if c.world {
+				airports = slices.Repeat(airports, position.WholeWorld)
+			}
+
+			return airports
 		},
 		Open: func(url string) error {
 			page, _, _ := strings.Cut(url, "?")

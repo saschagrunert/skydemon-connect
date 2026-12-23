@@ -360,6 +360,12 @@ type Route struct {
 	// nil, left out, for none and without the sim's airports. The route
 	// server sets it with each answer, as Follows.
 	Alternates []string `json:"alternates,omitempty"`
+	// NoAirfield tells the pilot, on the EFB app's page, that the sim has
+	// no airport at the route's start, destination or alternate, by the
+	// airports of Airports, e.g. "MSFS has no airfield at the destination,
+	// the nearest is EDST, 4.2 NM": "", left out, where it has them all,
+	// and without the whole world's list of them.
+	NoAirfield string `json:"noAirfield,omitempty"`
 	// FormRoutes are, for the EFB app, the routes of its file VATSIM's
 	// form and SimBrief's page can be filled in with, in its order, each
 	// by the number a POST for the forms names: nil, left out, for a file

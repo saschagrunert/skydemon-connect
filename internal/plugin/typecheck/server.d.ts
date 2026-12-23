@@ -41,6 +41,7 @@ interface ServerRoute {
   gdl90Weather?: number;
   wanted?: ServerWanted;
   alternates?: string[];
+  noAirfield?: string;
   formRoutes?: ServerFormRoute[];
   formRevision?: string;
   version?: string;

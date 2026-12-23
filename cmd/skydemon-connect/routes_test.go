@@ -1672,6 +1672,77 @@ func TestRunRoutesGTN(t *testing.T) {
 	})
 }
 
+// A route just saved at the desk is told of in a balloon, by the airports
+// kept, where MSFS has no airfield, but not if it has it by then, nor an
+// hour after the last save.
+func TestRunRoutesNoAirfield(t *testing.T) {
+	t.Parallel()
+
+	// As in TestRunRoutesGTN: nothing listens inside the bubble.
+	taken, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = taken.Close() })
+
+	routes := t.TempDir()
+
+	synctest.Test(t, func(t *testing.T) {
+		env, links := testEnv(nil, notRunning), testLinks(t, nil)
+		env.addr = taken.Addr().String()
+		airports := slices.Repeat([]position.Airport{{Ident: "EDDP", Lat: 51.4239, Lon: 12.2364}},
+			position.WholeWorld)
+		ctx, cancel := context.WithCancel(t.Context())
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() {
+			runRoutesWith(ctx, flags(t, "-routes", routes), links, testutil.Log(t), env)
+		})
+
+		saved := func(name string, airports []position.Airport) {
+			links.server.airports.set(airports)
+			copyRoute(t, name, routes, time.Now())
+			time.Sleep(airfieldCheck)
+			synctest.Wait()
+		}
+
+		saved("LeipzigHalle - Holzdorf.flightplan", airports)
+
+		if b := links.notices.Next(); b == nil || !b.Warning ||
+			b.Text != "MSFS has no airfield at the destination, the nearest is EDDP, 40 NM" {
+			t.Errorf("told %+v", b)
+		}
+
+		saved("LeipzigHalle - Karlovy Vary.flightplan", airports)
+		saved("LeipzigHalle - Karlovy Vary.flightplan",
+			append(airports, position.Airport{Ident: "LKKV", Lat: 50.2030, Lon: 12.9150}))
+
+		if b := links.notices.Next(); b != nil {
+			t.Errorf("told though MSFS has it %+v", b)
+		}
+
+		for _, again := range []bool{false, true} {
+			saved("Meerane - Altenburg.flightplan", airports)
+			time.Sleep(50 * time.Minute)
+
+			if again {
+				saved("Meerane - Altenburg.flightplan", airports)
+			}
+
+			time.Sleep(10 * time.Minute)
+
+			if b := links.notices.Next(); (b != nil) != again {
+				t.Errorf("saved again %t, told an hour later %+v", again, b)
+			}
+		}
+
+		cancel()
+		wg.Wait()
+	})
+}
+
 // copyRoute copies the flightplan name of the testdata into routes, saved
 // at mod.
 func copyRoute(t *testing.T, name, routes string, mod time.Time) {
