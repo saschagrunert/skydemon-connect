@@ -247,7 +247,7 @@ func TestLoopAirports(t *testing.T) {
 		c.onAirports = func(c *fakeConn, request uint32) error {
 			c.msgs = append(c.msgs,
 				msgAirports(request, 1, 2, 12, liph),
-				msgAirports(request, 0, 2, 12, eddp),
+				msgAirports(request, 0, 2, 12, eddp, position.Airport{Ident: "edxx", Lat: 1}),
 				msgQuit())
 
 			return nil
@@ -262,7 +262,7 @@ func TestLoopAirports(t *testing.T) {
 			t.Errorf("airports %+v", got)
 		}
 
-		if !strings.Contains(out.String(), "simconnect: 2 airports") {
+		if !strings.Contains(out.String(), "simconnect: 2 airports of 3 listed\n") {
 			t.Errorf("log:\n%s", out.String())
 		}
 	})
@@ -475,8 +475,8 @@ func TestAirportsShortLimit(t *testing.T) {
 		state.again(now)
 	}
 
-	if asks != maxShortAirports+1 {
-		t.Errorf("asked %d times", asks)
+	if asks != maxShortAirports+1 || state.listed != 1 {
+		t.Errorf("asked %d times, %d listed", asks, state.listed)
 	}
 }
 

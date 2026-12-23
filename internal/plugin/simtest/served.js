@@ -11,7 +11,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { EDAA, EDBB, EDCC, route } = require("./places.js");
+const { EDAA, EDBB, EDCC, airport, route } = require("./places.js");
 const { along, GAME_STATES } = require("./sim.js");
 
 // A plan of three flights in one file, as SkyDemon saves it: from EDAA
@@ -610,6 +610,33 @@ module.exports = {
       assert.match(page.said("landed"), /^Landed at EDCC /);
     }
     assert.equal(g1000.inAir, 0);
+  },
+
+  // The page tells where MSFS has no airfield, and the nearest, from the
+  // plan on and in flight, also in the browser, until a route is saved
+  // whose start, destination and alternate it has.
+  "to an airfield that MSFS doesn't have": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, server, efb } = world;
+    const strip = airport("EDZZ", "Zz", 50.1, 7.3, []);
+    const none =
+      "MSFS has no airfield at the destination, the nearest is EDBB, 6.3 NM";
+    const page = efb.open();
+    const browser = browserOf(world);
+    const tells = () =>
+      [page, browser.page].map((p) => p.said("planHead").includes(none));
+    server.wholeWorld();
+    skyDemon.save(route(EDAA, strip, { alternate: EDBB }), { ago: 3600 });
+    await pilot.prepare();
+    browser.open();
+    await pilot.stand(5);
+    assert.deepEqual(tells(), [true, true]);
+    await pilot.depart(strip);
+    await pilot.flyTo(along(EDAA, 60, 6));
+    assert.deepEqual(tells(), [true, true]);
+    skyDemon.save(route(EDAA, EDBB, { alternate: EDCC }));
+    await skyDemonConnect.asked("EFB");
+    await pilot.world.run(3);
+    assert.deepEqual(tells(), [false, false]);
   },
 
   // The plan saved in SkyDemon with its last route selected: the routes

@@ -1012,6 +1012,14 @@ The EFB app shows most of them too.
   Copy the key from **API Clients** on openaip.net into **openAIP key**,
   or fix `OPENAIP_API_KEY`. [Why](rules.md#openaips-names)
 
+- `MSFS has no airfield at the destination, the nearest is EDST, 4.2 NM`,
+  so also `at the start`, `at an alternate` and `at the start of route 2`
+
+  Also on the EFB app's page **Plan**. There may be nothing to land on:
+  plan to another, e.g. the nearest, if it isn't a heliport, or get the
+  airfield as an add-on; the line goes once MSFS runs with it.
+  [Why](rules.md#points-matched-to-the-sims)
+
 - `Saved SimBrief's plan EDDK-EDLN, made 3 hours ago, as SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon.`,
   then what it took, e.g. `SID LAVAA5 (runway 10R), STAR HELNS5 via SEA.`,
   `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX).`,

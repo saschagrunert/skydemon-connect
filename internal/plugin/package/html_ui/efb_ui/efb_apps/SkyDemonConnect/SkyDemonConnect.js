@@ -27939,7 +27939,8 @@
   /**
    * The Plan page's route, as HTML: its name, its ends where the name
    * doesn't name them, see namesEnds, and their places, its distance, its
-   * time in still air and its level, those it has.
+   * time in still air and its level, those it has, and where MSFS has no
+   * airfield for it.
    * @param {RouteDetails} d
    */
   function planHtml(d) {
@@ -27977,7 +27978,10 @@
       (places.length > 0
         ? '<div class="sdc-label">' + listHtml(places) + "</div>"
         : "") +
-      figuresHtml(figures)
+      figuresHtml(figures) +
+      (r.noAirfield
+        ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"
+        : "")
     );
   }
 

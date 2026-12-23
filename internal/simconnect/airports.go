@@ -135,6 +135,10 @@ type listState[T any, K listKind[T]] struct {
 	// one.
 	id, requests uint32
 	lost, short  int
+	// listed is how many elements the packets had, for the log: those the
+	// list lacks have a code or a position that read doesn't take, or are
+	// localizers.
+	listed int
 	// size is the element size of the last packet with elements, for the
 	// log; emptyLogged is set once a list without elements was logged.
 	size        int
@@ -161,7 +165,7 @@ func (as *listState[T, K]) ask(now time.Time) {
 	as.id = as.nextID()
 	as.requests++
 	as.packets, as.outOf, as.done, as.asked, as.heard = nil, 0, false, true, now
-	as.listSize = 0
+	as.listSize, as.listed = 0, 0
 }
 
 // again, as a flight starts, lets the next tick ask again after a short
@@ -249,7 +253,7 @@ func takeList[T any, K listKind[T]](d *dispatcher, st *listState[T, K], buf []by
 	switch {
 	case all == nil:
 	case len(all) > 0:
-		d.log.Printf("simconnect: %d %ss", len(all), kind.name())
+		d.log.Printf("simconnect: %d %ss of %d listed", len(all), kind.name(), st.listed)
 
 		return all
 	case !st.emptyLogged:
@@ -316,6 +320,7 @@ func (as *listState[T, K]) add(buf []byte, now time.Time) []T {
 	}
 
 	as.packets[h.entry] = listOf[T, K](buf[listDataOffset:], h.n, size)
+	as.listed += int(h.n)
 	as.heard = now
 
 	if len(as.packets) < int(as.outOf) {
