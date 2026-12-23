@@ -572,6 +572,8 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 	aircraft := "no aircraft of its registration in " + aircraftDir + noneOfType(plan, unread)
 
 	if found {
+		s.pickNewest(ctx, dir, &matched)
+
 		a := &matched.Aircraft
 
 		ref, notes = a, []string{matchText(plan, &matched, unread)}
@@ -612,6 +614,11 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 func matchedLog(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) string {
 	with := prose.OneLineAll(matched.Registration)
 
+	which := "the first by its file's name"
+	if matched.Newest {
+		which = "the newest route's"
+	}
+
 	switch {
 	case matched.Registered == 0:
 		return ", the only " + plan.AircraftType + ", " + noneWith(plan)
@@ -621,8 +628,8 @@ func matchedLog(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) str
 	case matched.Registered == 1:
 		return ""
 	case matched.ByType && matched.OfType > 1:
-		return fmt.Sprintf(", the first by its file's name of %d of type %s, of %d with %s",
-			matched.OfType, plan.AircraftType, matched.Registered, with)
+		return fmt.Sprintf(", %s of %d of type %s, of %d with %s", which, matched.OfType,
+			plan.AircraftType, matched.Registered, with)
 	case matched.ByType:
 		return fmt.Sprintf(", %s as the plan's, of %d with %s", plan.AircraftType,
 			matched.Registered, with)
@@ -631,8 +638,8 @@ func matchedLog(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) str
 			plan.AircraftType), plan.AircraftType, matched.Registered, with)
 	}
 
-	return fmt.Sprintf(", the first by its file's name of %d with %s, %s", matched.Registered,
-		with, noType(plan, unread))
+	return fmt.Sprintf(", %s of %d with %s, %s", which, matched.Registered, with,
+		noType(plan, unread))
 }
 
 // likeWhat is what of a is of the model of the type typ, see
@@ -717,6 +724,27 @@ func (s *Import) saveFailedText(err error, dir string) string {
 	}
 
 	return saveFailedText + " to SkyDemon's Routes folder: " + prose.FullStop(err)
+}
+
+// pickNewest picks of several of SkyDemon's aircraft that match alike the
+// one of the newest route in SkyDemon's routes folder dir with one of
+// them, see simbrief.NewestAircraft, which the log names, or why it
+// couldn't be looked for: matched stays then, as without one.
+func (s *Import) pickNewest(ctx context.Context, dir string, matched *simbrief.Matched) {
+	if len(matched.Alike) <= 1 {
+		return
+	}
+
+	i, file, err := simbrief.NewestAircraft(ctx, dir, matched.Alike, s.clock().Add(clockSkew))
+
+	switch {
+	case err != nil:
+		s.log.Printf("simbrief: the aircraft of the newest route: %v", err)
+	case i >= 0:
+		matched.Aircraft, matched.Newest = matched.Alike[i], true
+		s.log.Printf("simbrief: the newest route with one of the %d aircraft, %s, has %q",
+			len(matched.Alike), file, simbrief.AircraftName(&matched.Aircraft))
+	}
 }
 
 // newestCruise is the cruise profile of the pilot's newest route in

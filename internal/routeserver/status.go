@@ -84,17 +84,25 @@ func airportsAt(points []route.Point, airports []position.Airport) []string {
 	out := make([]string, len(points))
 
 	for i := range points {
-		p := &points[i]
-		if !p.Aerodrome {
-			continue
-		}
-
-		if a, ok := position.NearestAirport(airports, p.Lat, p.Lon, position.IsIdent); ok {
-			out[i] = a.Ident
-		}
+		out[i] = airportAt(&points[i], airports)
 	}
 
 	return out
+}
+
+// airportAt is the code of the sim's airport among airports at p, found as
+// routeLabel finds it, "" for a point that is no aerodrome or has none.
+func airportAt(p *route.Point, airports []position.Airport) string {
+	if !p.Aerodrome {
+		return ""
+	}
+
+	a, ok := position.NearestAirport(airports, p.Lat, p.Lon, position.IsIdent)
+	if !ok {
+		return ""
+	}
+
+	return a.Ident
 }
 
 // alternatesAt are the codes of the sim's airports, among airports, at
@@ -151,18 +159,14 @@ func routeName(r *loaded, airports []position.Airport) string {
 // either isn't an aerodrome the sim has.
 func airportsName(r *loaded, airports []position.Airport) string {
 	last := len(r.Points) - 1
-	if last <= 0 || !r.Points[0].Aerodrome || !r.Points[last].Aerodrome {
+	if last <= 0 {
 		return ""
 	}
 
-	dep, okDep := position.NearestAirport(airports, r.Points[0].Lat, r.Points[0].Lon,
-		position.IsIdent)
-	dest, okDest := position.NearestAirport(airports, r.Points[last].Lat, r.Points[last].Lon,
-		position.IsIdent)
-
-	if !okDep || !okDest {
+	dep, dest := airportAt(&r.Points[0], airports), airportAt(&r.Points[last], airports)
+	if dep == "" || dest == "" {
 		return ""
 	}
 
-	return dep.Ident + "-" + dest.Ident
+	return dep + "-" + dest
 }

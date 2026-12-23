@@ -646,13 +646,13 @@
       /** @type {{ id: string, savedAt: number, key: string, at: number } | null} */
       this.askFailed = null;
       // confirmed is the save of a route the pilot chose LOAD for whose
-      // load failed, and whether that load was to set up the cockpit:
-      // tried again without asking again. declined is the save of the
-      // route last asked about that the pilot answered with KEEP, moved
-      // on as the same route is saved again, see noteRoute, null without: a
-      // turnaround, or its start, asks about it again rather than
-      // loading it by itself, see armAtStart and offer.
-      /** @type {{ key: string, setup: boolean } | null} */
+      // load failed, whether that load was to set up the cockpit, and the
+      // Direct-To it found, see load: tried again without asking again.
+      // declined is the save of the route last asked about that the pilot
+      // answered with KEEP, moved on as the same route is saved again, see
+      // noteRoute, null without: a turnaround, or its start, asks about it
+      // again rather than loading it by itself, see armAtStart and offer.
+      /** @type {{ key: string, setup: boolean, direct?: ReturnType<typeof directToOf> } | null} */
       this.confirmed = null;
       /** @type {{ id: string, savedAt: number, key: string } | null} */
       this.declined = null;

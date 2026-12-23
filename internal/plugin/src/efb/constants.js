@@ -78,9 +78,10 @@
   // flight changes, WEATHER_RETRY_MS after a hand-over that failed: of the
   // route's aerodromes, of its alternate's, and of up to WEATHER_NEAR
   // stations, looked up at the airports nearest the aircraft within
-  // WEATHER_NEAR_M, 50 NM, of the WEATHER_SEARCH nearest the sim's search
-  // finds, the WEATHER_LOOKUPS nearest of those looked up at most; the
-  // METARs of a hand-over are looked up for WEATHER_ROUND_MS at most.
+  // WEATHER_NEAR_M, 50 NM, of the WEATHER_SEARCH nearest each of the two
+  // searches finds, see SimWeather.nearby, WEATHER_LOOKUPS of those looked
+  // up at most, see lookUpNear; the METARs of a hand-over are looked up for
+  // WEATHER_ROUND_MS at most.
   const WEATHER_MS = 300000;
   const WEATHER_RETRY_MS = 60000;
   // What the 429 of METARs handed over too often in the last hour says,

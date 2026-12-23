@@ -2095,7 +2095,7 @@ func TestSimBriefAlternate(t *testing.T) {
 
 	first := served(t, s)
 	if first.RouteNumber != 1 || first.RouteCount != 1 || len(first.Points) != 2 ||
-		first.Name != "SimBrief EDXK-EDXB" || first.Alternates != nil {
+		first.Name != "EDXK-EDXB" || first.Alternates != nil {
 		t.Fatalf("as imported, without the sim's airports %+v", first)
 	}
 

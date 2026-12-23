@@ -310,14 +310,14 @@
   const ALTIMETERS = [2, 3, 4];
   // The COWS DA40's standby altimeter is none of the sim's: it reads this
   // L:var, in inHg, which its own knob sets from this to this, 0.01 a
-  // click, by the aircraft's code, UNCONFIRMED in the sim: see da40Standby.
-  // Its TITLE, UNCONFIRMED, as any livery's may, has this in it.
+  // click, by the aircraft's code: see da40Standby. Set so, the altimeter
+  // shows it, as seen in the sim, while the aircraft's L:STATE_BARO2 kept
+  // the value before, and so tells nothing. Its TITLE, UNCONFIRMED, as any
+  // livery's may, has this in it.
   const DA40_STANDBY = "L:KOHLSMAN SETTING HG:2";
   const DA40_MIN_INHG = 28;
   const DA40_MAX_INHG = 31.5;
   const DA40_TITLE = /da[-_ ]?40/i;
-  // What that altimeter shows, which the aircraft keeps here, of the same.
-  const DA40_STANDBY_SHOWN = "L:STATE_BARO2";
   // The COWS DA40 by its TITLE, e.g. "DA40-XLS Ribbon 2" or "DA40-NG
   // White", as measured in the aircraft, and not MSFS's own, "DA40-NG
   // Asobo", UNCONFIRMED for every livery: only there its L:vars count, as
@@ -4290,6 +4290,189 @@
     return { missing: constraints.size - set, dropped };
   }
 
+  // A point of the route within this of the user waypoint a Direct-To
+  // went to is that point still: SkyDemon saves one not moved unchanged.
+  const DIRECT_TO_M = 100;
+
+  /**
+   * The Direct-To active in fms before a load, which empties the flight
+   * plan and ends it, for keepDirectTo, null without: { icao, course, at,
+   * again, offRoute }. icao is its target's ICAO string. course is the one
+   * the pilot set, magnetic, undefined without. at is where a user waypoint
+   * of ours is, null for any other target: each load names ours anew.
+   * again is how often the flight plan comes to the target once more after
+   * it. offRoute says that it goes to a point not in the flight plan, by a
+   * flight plan of its own, which v2's route loader deletes. An older
+   * framework that doesn't flag its legs, see DIRECT_TO, tells none. One
+   * flown past its target counts as none, see flownPast: made anew, it
+   * would turn back there. ownFirst says that the avionics, the G3X Touch,
+   * make one themselves to a flight plan's only point, so to the first of
+   * each load, active until flown past: one there without a course, of a
+   * plan with more points, isn't taken as the pilot's, or the load would
+   * turn back to the departure.
+   * @param {Fms} fms
+   * @param {boolean} [ownFirst]
+   */
+  function directToOf(fms, ownFirst) {
+    const planner = fms.flightPlanner;
+    if (!planner || typeof planner.getActiveFlightPlan !== "function") {
+      return null;
+    }
+    try {
+      const fpl = planner.getActiveFlightPlan();
+      const legs = [...fpl.legs()];
+      const active = legs[fpl.activeLateralLeg];
+      const icao = active ? fixIcaoOf(active.leg) : "";
+      if (icao === "" || !(active.flags & DIRECT_TO)) {
+        return null;
+      }
+      const course = directToCourse(active.leg);
+      // Its legs come right after its target's.
+      const first =
+        legs.findIndex((def) => def.flags & DIRECT_TO) === 1 &&
+        fpl.activeLateralLeg < legs.length - 1;
+      if (
+        (ownFirst && first && course === undefined) ||
+        flownPast(active, course)
+      ) {
+        return null;
+      }
+      const user = loadedUsers.get(icao);
+      return {
+        icao,
+        course,
+        at: user ? { lat: user.lat, lon: user.lon } : null,
+        again: legs
+          .slice(fpl.activeLateralLeg + 1)
+          .filter((def) => !isHold(def) && fixIcaoOf(def.leg) === icao).length,
+        offRoute: planner.activePlanIndex !== PRIMARY_PLAN,
+      };
+    } catch (e) {
+      console.error("[SkyDemonConnect] Direct-To not read: " + errorText(e));
+      return null;
+    }
+  }
+
+  /**
+   * The course to the fix of leg, a Direct-To's active one, that the pilot
+   * set, magnetic, undefined without: OBS mode's while that is on, which a
+   * load ends, and of which the avionics make a Direct-To on its course as
+   * it ends otherwise; else the Direct-To's own.
+   */
+  function directToCourse(leg) {
+    if (SimVar.GetSimVarValue("GPS OBS ACTIVE", "Bool")) {
+      return SimVar.GetSimVarValue("GPS OBS VALUE", "degrees") || 360;
+    }
+    return leg.type === LEG.CF ? leg.course : undefined;
+  }
+
+  /**
+   * Whether the aircraft is past the end of def, the active leg of a
+   * Direct-To on course, see directToCourse: that is behind, seen along
+   * the course, or without along the last part of the leg's path as the
+   * avionics calculated it. With no leg after it, they fly on straight and
+   * keep it active. Not without a path.
+   */
+  function flownPast(def, course) {
+    const { endLat, endLon, flightPath } = def.calculated || {};
+    const last = (flightPath || []).slice(-1)[0];
+    if (!last || typeof endLat !== "number" || typeof endLon !== "number") {
+      return false;
+    }
+    const end = { lat: endLat, lon: endLon };
+    const along =
+      course === undefined
+        ? initialCourse({ lat: last.startLat, lon: last.startLon }, end)
+        : course + simVariation();
+    const off = heading360(initialCourse(planePosition(), end) - along);
+    return off > 90 && off < 270;
+  }
+
+  /**
+   * Makes direct, the Direct-To directToOf found before the load of plan,
+   * see resolve, into fms, active again, and returns whether it did: not
+   * without one, nor where its point is gone from the route, but for one
+   * off the route, whose point never was in it. Without a course it starts
+   * anew from where the aircraft is. The avionics are to steer to no other
+   * leg before: this runs in the same turn of the script as the end of the
+   * load, in which the route loader activated the nearest leg, while their
+   * LNAV steers, and tells the other instruments, only with the next
+   * frame. By the avionics' source, UNCONFIRMED in the sim. Never fails.
+   * @param {Fms} fms
+   * @param {ReturnType<typeof directToOf>} direct
+   */
+  function keepDirectTo(fms, direct, plan) {
+    if (!direct) {
+      return false;
+    }
+    try {
+      const at = directToTarget(fms, direct, plan);
+      if (at) {
+        directToLeg(fms, at.segment, at.leg, direct.course);
+        return true;
+      }
+      // One of ours the route doesn't have anymore is gone.
+      if (!direct.offRoute || direct.at) {
+        return false;
+      }
+      fms.createDirectToRandom(direct.icao, direct.course);
+      return true;
+    } catch (e) {
+      console.error("[SkyDemonConnect] Direct-To not kept: " + errorText(e));
+      return false;
+    }
+  }
+
+  /**
+   * Where direct's target, see directToOf, is in the flight plan of fms,
+   * plan loaded into it: the indices of its segment and leg, undefined
+   * without. Of a point the route comes to more than once, the one with as
+   * many after it as before the load, else the first.
+   * @param {Fms} fms
+   */
+  function directToTarget(fms, direct, plan) {
+    const icaos = direct.at
+      ? plan.legs
+          .filter(
+            (p) =>
+              distanceM(p.lat, p.lon, direct.at.lat, direct.at.lon) <=
+              DIRECT_TO_M,
+          )
+          .map((p) => icaoOf(p.fix || p.userFac))
+      : [direct.icao];
+    const found = [];
+    for (const segment of fms.getPrimaryFlightPlan().segments()) {
+      segment.legs.forEach((def, leg) => {
+        if (!(def.flags & DIRECT_TO) && icaos.includes(fixIcaoOf(def.leg))) {
+          found.push({ segment: segment.segmentIndex, leg });
+        }
+      });
+    }
+    return found[Math.max(0, found.length - 1 - direct.again)];
+  }
+
+  /**
+   * Has fms fly direct to a leg of its flight plan, on course, undefined
+   * for none. Without advanced VNAV, as in the G1000, it would start a
+   * vertical Direct-To with it a moment later, which deletes the altitudes
+   * before its own and changes the descent, unlike a load: so it does as
+   * with advanced VNAV, where it doesn't.
+   * @param {Fms} fms
+   * @param {number} segment
+   * @param {number} leg
+   * @param {number | undefined} course
+   */
+  function directToLeg(fms, segment, leg, course) {
+    const vnav = /** @type {{ isAdvancedVnav: boolean }} */ (fms);
+    const advanced = vnav.isAdvancedVnav;
+    vnav.isAdvancedVnav = true;
+    try {
+      fms.createDirectToExisting(segment, leg, course);
+    } finally {
+      vnav.isAdvancedVnav = advanced;
+    }
+  }
+
   // ---- shared: names ----
   /**
    * A route's name on the MFD and in the EFB app's messages: DEP-DEST by
@@ -7069,7 +7252,7 @@
 
     /**
      * The line of state that tells w's route and why it is set up, e.g.
-     * "For SimBrief EDSB-EDDS: sent by itself at its start", "" without.
+     * "For EDSB-EDDS: sent by itself at its start", "" without.
      * @param {SetupFor | null} w
      */
     armedLine(w) {
@@ -11228,30 +11411,15 @@
 
   /**
    * Sets the COWS DA40's standby altimeter to inHg, see da40Standby, and
-   * logs where it doesn't read back as that, or, in that aircraft, what it
-   * shows, see DA40_STANDBY_SHOWN, doesn't follow within BARO_WAIT_MS: a
-   * write by a name with a space and an index could go to the sim's own
-   * altimeter 2 instead, as one of SimConnect's was seen to, and read back
-   * from there. Never fails, see sendKey.
+   * logs where it doesn't read back as that. Never fails, see sendKey.
    * @param {number} inHg
    */
   async function setDa40Standby(inHg) {
     await sendKey(DA40_STANDBY, "number", inHg);
-    const read = (/** @type {string} */ name, /** @type {string} */ unit) =>
-      SimVar.GetSimVarValue(name, unit);
-    const off = (/** @type {string} */ name) => {
-      const got = Number(read(name, "number"));
-      return Math.abs(got - inHg) < 0.005 ? "" : String(got);
-    };
-    let at = off(DA40_STANDBY);
-    if (!at && cowsDa40(read) && off(DA40_STANDBY_SHOWN)) {
-      await sleep(BARO_WAIT_MS);
-      const shown = off(DA40_STANDBY_SHOWN);
-      at = shown && shown + " as the aircraft shows it";
-    }
-    if (at) {
+    const got = Number(SimVar.GetSimVarValue(DA40_STANDBY, "number"));
+    if (!(Math.abs(got - inHg) < 0.005)) {
       setupNote(
-        "standby altimeter not set to " + inHg.toFixed(2) + " inHg: at " + at,
+        "standby altimeter not set to " + inHg.toFixed(2) + " inHg: at " + got,
         true,
       );
     }
@@ -15286,13 +15454,13 @@
       /** @type {{ id: string, savedAt: number, key: string, at: number } | null} */
       this.askFailed = null;
       // confirmed is the save of a route the pilot chose LOAD for whose
-      // load failed, and whether that load was to set up the cockpit:
-      // tried again without asking again. declined is the save of the
-      // route last asked about that the pilot answered with KEEP, moved
-      // on as the same route is saved again, see noteRoute, null without: a
-      // turnaround, or its start, asks about it again rather than
-      // loading it by itself, see armAtStart and offer.
-      /** @type {{ key: string, setup: boolean } | null} */
+      // load failed, whether that load was to set up the cockpit, and the
+      // Direct-To it found, see load: tried again without asking again.
+      // declined is the save of the route last asked about that the pilot
+      // answered with KEEP, moved on as the same route is saved again, see
+      // noteRoute, null without: a turnaround, or its start, asks about it
+      // again rather than loading it by itself, see armAtStart and offer.
+      /** @type {{ key: string, setup: boolean, direct?: ReturnType<typeof directToOf> } | null} */
       this.confirmed = null;
       /** @type {{ id: string, savedAt: number, key: string } | null} */
       this.declined = null;
@@ -16376,7 +16544,7 @@
      * meanwhile. Not one only not offered, e.g. saved before the flight,
      * nor one with too many points, which goes as such, for the log
      * alone. With the route held, lastId, so that SkyDemonConnect
-     * started in flight hands it out, not the first of its file. With
+     * started in flight hands it out, not the one selected there. With
      * what became of the route, see toldQuery, and what the cockpit
      * set-up did in this flight, with its number, that of the fuel and
      * payload it was to load, see notePlan, and what it is yet to do, see
@@ -16582,7 +16750,7 @@
         if (confirmed.setup && this.setupFlew() === false) {
           this.setupFor = route.id;
         }
-        this.load(route);
+        this.load(route, false, confirmed.direct);
         return;
       }
       // Its load put off asking for the avionics' own question, see
@@ -17499,11 +17667,13 @@
     /**
      * Loads route once the loads before it are done, failed or not, and
      * the G1000 with them. unasked: without having asked, as the aircraft
-     * is at its start.
+     * is at its start. direct is the Direct-To, or null for none, that the
+     * load of it that failed before found, see directToOf: see failed.
      * @param {ServerRoute} route
      * @param {boolean} [unasked]
+     * @param {ReturnType<typeof directToOf>} [direct]
      */
-    load(route, unasked) {
+    load(route, unasked, direct) {
       // Not what was told of a newer one, as an older one's question is
       // answered with LOAD.
       if (this.routeTold && this.routeTold.id === route.id) {
@@ -17512,7 +17682,9 @@
       const flight = this.flight;
       this.loading++;
       const run = () =>
-        this.loadNow(route, !!unasked, flight).then(() => this.inLoader);
+        this.loadNow(route, !!unasked, flight, direct).then(
+          () => this.inLoader,
+        );
       // A fault of loadNow's own handling, e.g. the MFD's message
       // failing: logged, not left unhandled until the next load.
       this.loads = this.loads
@@ -17549,13 +17721,16 @@
      * LOAD; after that, the EFB app may send it, and saving it in SkyDemon
      * again, even unchanged, tries anew. A route replaced meanwhile by a
      * newer one is only said to have failed. why is why, for
-     * SkyDemonConnect's log, see pollUrl.
+     * SkyDemonConnect's log, see pollUrl. direct is the Direct-To that load
+     * found, for the one trying again: the flight plan it left has none, or
+     * one the avionics made.
      * @param {ServerRoute} route
      * @param {string} text
      * @param {boolean} [confirmed]
      * @param {string} [why]
+     * @param {ReturnType<typeof directToOf>} [direct]
      */
-    failed(route, text, confirmed, why) {
+    failed(route, text, confirmed, why, direct) {
       // Loaded again, it sets up the cockpit only as loaded by itself at
       // its start once more, or where LOAD was to, see offer, also where
       // it waits for the avionics' power.
@@ -17569,7 +17744,9 @@
         return;
       }
       if (this.again(route)) {
-        this.confirmed = confirmed ? { key: saveOf(route).key, setup } : null;
+        this.confirmed = confirmed
+          ? { key: saveOf(route).key, setup, direct }
+          : null;
         message(text + ", trying again", true);
         return;
       }
@@ -17588,19 +17765,23 @@
      * Loads route into the flight it was for, flight, see newFlight: one
      * started since ends it at its next step, quietly. It prepares the
      * load, see prepareLoad, hands it to the G1000, see handOff, and
-     * finishes it, see finishLoad.
+     * finishes it, see finishLoad. direct as for load.
      * @param {ServerRoute} route
      * @param {boolean} [unasked]
+     * @param {number} [flight]
+     * @param {ReturnType<typeof directToOf>} [direct]
      */
-    async loadNow(route, unasked, flight = this.flight) {
+    async loadNow(route, unasked, flight = this.flight, direct) {
       // name is the route's as known by now; left is what a load handed
-      // to the G1000 may leave: see leftBy.
+      // to the G1000 may leave, see leftBy, direct the Direct-To it found
+      // active, see directToOf, undefined until then.
       const load = {
         route,
         unasked,
         flight,
         name: this.nameOf(route),
         left: null,
+        direct,
       };
       try {
         const ready = await this.prepareLoad(load);
@@ -17619,6 +17800,7 @@
             load.name + " not loaded (" + why + ")",
             !unasked,
             why,
+            load.direct,
           );
           return;
         }
@@ -17653,6 +17835,7 @@
           load.name + " not loaded (" + why + ")",
           !unasked,
           why,
+          load.direct,
         );
         if (e && e.stack) {
           console.error(e.stack);
@@ -17775,6 +17958,9 @@
       }
       this.run = run;
       load.left = { fms, before: planSignature(fms), run, loading: null };
+      if (load.direct === undefined) {
+        load.direct = directToOf(fms, this.avionics.client === "g3x");
+      }
       const current = () => !run.late && !run.taken;
       const taken = () => run.taken;
       const loading =
@@ -17830,9 +18016,14 @@
         console.error("[SkyDemonConnect] altitudes not set: " + errorText(e));
       }
 
-      // In flight, on to the leg nearest to the aircraft. Should that
-      // fail, the route is still loaded, from its first leg.
-      if (!onGround() && typeof fms.activateNearestLeg === "function") {
+      // In flight, on with the Direct-To, else to the leg nearest to the
+      // aircraft. Should that fail, the route is still loaded, from its
+      // first leg.
+      if (
+        !onGround() &&
+        !keepDirectTo(fms, load.direct, plan) &&
+        typeof fms.activateNearestLeg === "function"
+      ) {
         try {
           fms.activateNearestLeg();
         } catch (e) {

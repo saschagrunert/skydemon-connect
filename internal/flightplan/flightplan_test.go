@@ -1125,6 +1125,14 @@ func TestReadPlanned(t *testing.T) {
 		t.Errorf("none: %+v, %v", got, err)
 	}
 
+	// The one selected, behind another.
+	got, err = flightplan.ReadPlanned(strings.NewReader(`<DivelementsFlightPlanner>` +
+		`<Route CruiseProfile="55 %"><RhumbLineRoute /></Route>` +
+		`<PrimaryRoute CruiseProfile="75 %" /></DivelementsFlightPlanner>`))
+	if err != nil || got.CruiseProfile != "75 %" {
+		t.Errorf("behind another: %+v, %v", got, err)
+	}
+
 	// Saved in Windows-1252 without saying so.
 	got, err = flightplan.ReadPlanned(strings.NewReader("<DivelementsFlightPlanner>" +
 		"<AircraftReference Name=\"M\xfcller\" Registration=\"D-EXXX\" />" +
@@ -1444,44 +1452,62 @@ func TestParseRoutesOne(t *testing.T) {
 	}
 }
 
-// Two routes, the second in the file's order whatever comes between, and
-// a route that can't be read named by its number, failing them all.
+// The aerodromes of legXML's routes, north of each other.
+const (
+	southXML = "N510000.00 E0120000.00"
+	midXML   = "N511000.00 E0120000.00"
+	northXML = "N512000.00 E0120000.00"
+)
+
+// legXML is a route of one leg, the element, from start to to.
+func legXML(element, start, to string) string {
+	return `<` + element + ` Start="` + start + `" StartType="Aerodrome" Level="2000">` +
+		`<RhumbLineRoute To="` + to + `" ToType="Aerodrome" /></` + element + `>`
+}
+
+// planXML is a file of routes, of an aircraft it refers to.
+func planXML(routes ...string) string {
+	return `<DivelementsFlightPlanner><AircraftReference Name="X" Registration="D-EXYZ" />` +
+		strings.Join(routes, "") + `</DivelementsFlightPlanner>`
+}
+
+// The routes are in the file's order, whatever comes between and whichever
+// is the PrimaryRoute, the one selected in SkyDemon: without one, or
+// where none can be read, there are none.
 func TestParseRoutesOrderAndErrors(t *testing.T) {
 	t.Parallel()
 
-	routeXML := func(element, start, to string) string {
-		return `<` + element + ` Start="` + start + `" StartType="Aerodrome" Level="2000">` +
-			`<RhumbLineRoute To="` + to + `" ToType="Aerodrome" /></` + element + `>`
-	}
+	for selected := range 3 {
+		elements := []string{"Route", "Route", "Route"}
+		elements[selected] = "PrimaryRoute"
 
-	a, b, c := "N510000.00 E0120000.00", "N511000.00 E0120000.00", "N512000.00 E0120000.00"
-	doc := func(routes ...string) string {
-		return `<DivelementsFlightPlanner><AircraftReference Name="X" Registration="D-EXYZ" />` +
-			strings.Join(routes, "") + `</DivelementsFlightPlanner>`
-	}
+		plan := planXML(legXML(elements[0], southXML, midXML), "<Other/>",
+			legXML(elements[1], midXML, northXML), legXML(elements[2], northXML, southXML))
 
-	three := doc(routeXML("PrimaryRoute", a, b), "<Other/>", routeXML("Route", b, c),
-		routeXML("Route", c, a))
+		routes, skipped, err := flightplan.ParseRoutes(strings.NewReader(plan), nil)
+		if err != nil || skipped != nil || len(routes) != 3 {
+			t.Fatalf("%d routes, %v, %v", len(routes), skipped, err)
+		}
 
-	routes, skipped, err := flightplan.ParseRoutes(strings.NewReader(three), nil)
-	if err != nil || skipped != nil || len(routes) != 3 {
-		t.Fatalf("%d routes, %v, %v", len(routes), skipped, err)
-	}
-
-	for i, lat := range []float64{51, 51 + 10.0/60, 51 + 20.0/60} {
-		if r := routes[i]; !near(r.Points[0].Lat, lat) || r.Aircraft.Registration != "D-EXYZ" ||
-			r.Number != i+1 || r.FileRoutes != 3 {
-			t.Errorf("route %d: %+v", i+1, r)
+		for i, lat := range []float64{51, 51 + 10.0/60, 51 + 20.0/60} {
+			r := routes[i]
+			if !near(r.Points[0].Lat, lat) || r.Number != i+1 || r.FileRoutes != 3 ||
+				r.Selected != (i == selected) ||
+				r.Aircraft.Registration != "D-EXYZ" {
+				t.Errorf("route %d selected, route %d: %+v", selected+1, i+1, r)
+			}
 		}
 	}
 
-	// A primary route that can't be read fails them all.
 	for name, w := range map[string]struct {
 		doc, err string
 	}{
-		"routes without a primary one": {doc(routeXML("Route", a, b)), "no PrimaryRoute"},
-		"a bad primary one": {
-			doc(routeXML("PrimaryRoute", a, "X1"), routeXML("Route", b, c)),
+		"routes without a primary one": {
+			planXML(legXML("Route", southXML, midXML)),
+			"no PrimaryRoute",
+		},
+		"none that can be read": {
+			planXML(legXML("Route", southXML, "X1"), legXML("PrimaryRoute", "X2", midXML)),
 			"point 1: ",
 		},
 	} {
@@ -1490,13 +1516,18 @@ func TestParseRoutesOrderAndErrors(t *testing.T) {
 			t.Errorf("%s: %v, want %q…", name, err, w.err)
 		}
 	}
+}
 
-	// A later one, e.g. one SkyDemon saved without points yet, is left
-	// out, the others are read, numbered in the file.
-	partly := doc(routeXML("PrimaryRoute", a, b), routeXML("Route", "X1", c),
-		`<Route Start="`+c+`" />`, routeXML("Route", c, a))
+// A route that can't be read, e.g. one SkyDemon saved without points yet,
+// is left out, also the one selected; the others are read, numbered in the
+// file.
+func TestParseRoutesLeftOut(t *testing.T) {
+	t.Parallel()
 
-	routes, skipped, err = flightplan.ParseRoutes(strings.NewReader(partly), nil)
+	partly := planXML(legXML("PrimaryRoute", southXML, midXML), legXML("Route", "X1", northXML),
+		`<Route Start="`+northXML+`" />`, legXML("Route", northXML, southXML))
+
+	routes, skipped, err := flightplan.ParseRoutes(strings.NewReader(partly), nil)
 	if err != nil || len(routes) != 2 || len(skipped) != 2 ||
 		!strings.HasPrefix(skipped[0].Error(), "route 2: start: ") ||
 		skipped[1].Error() != "route 3: a route needs at least two points" {
@@ -1506,6 +1537,15 @@ func TestParseRoutesOrderAndErrors(t *testing.T) {
 	if routes[0].Number != 1 || routes[1].Number != 4 || routes[1].FileRoutes != 4 ||
 		!near(routes[1].Points[0].Lat, 51+20.0/60) {
 		t.Errorf("routes %+v", routes)
+	}
+
+	// So is the one selected.
+	unread := planXML(legXML("Route", southXML, midXML), `<PrimaryRoute Start="`+midXML+`" />`)
+
+	routes, skipped, err = flightplan.ParseRoutes(strings.NewReader(unread), nil)
+	if err != nil || len(routes) != 1 || routes[0].Selected || routes[0].FileRoutes != 2 ||
+		len(skipped) != 1 {
+		t.Errorf("the one selected unread: %+v, %v, %v", routes, skipped, err)
 	}
 }
 

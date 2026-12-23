@@ -293,11 +293,12 @@ const pickYoursText = ": pick yours in SkyDemon if it isn't."
 
 // matchText is what to tell of SkyDemon's aircraft matched for plan,
 // see simbrief.Match, with files of aircraft unread or not, where it may
-// not be the plan's: of several of the registration the first of those
-// of the plan's type, the one of its model, or the first, as none is of
-// the type, or of none the only one of the type; or the only one of the
-// registration where it is of another type, see otherType. "" for any
-// other one of the registration alone, or the one of the type of several.
+// not be the plan's: of several of the registration the newest route's,
+// see Import.pickNewest, else the first, of those of the plan's type, or
+// of all, as none is of the type, or the one of its model, or of none the
+// only one of the type; or the only one of the registration where it is of
+// another type, see otherType. "" for any other one of the registration
+// alone, or the one of the type of several.
 func matchText(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) string {
 	with := prose.OneLineAll(matched.Registration)
 
@@ -315,9 +316,8 @@ func matchText(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) stri
 	case matched.ByType && matched.OfType <= 1:
 		return ""
 	case matched.ByType:
-		return fmt.Sprintf(" The route has SkyDemon's %s, the first of its %d aircraft of %s "+
-			"of type %s", cmp.Or(prose.OneLineAll(matched.Name), with), matched.OfType, with,
-			plan.AircraftType) + pickYoursText
+		return alikeText(matched, fmt.Sprintf("%d aircraft of %s of type %s", matched.OfType,
+			with, plan.AircraftType)) + pickYoursText
 	case matched.ByModel:
 		return fmt.Sprintf(" The route has SkyDemon's %s, of its %d aircraft of %s the one like "+
 			"SimBrief's %s", cmp.Or(prose.OneLineAll(matched.Name), with), matched.Registered,
@@ -332,9 +332,21 @@ func matchText(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) stri
 		why = "none that could be read is of type " + plan.AircraftType
 	}
 
-	return fmt.Sprintf(" The route has SkyDemon's %s, the first of its %d aircraft of %s, as %s",
-		cmp.Or(prose.OneLineAll(matched.Name), with), matched.Registered, with, why) +
-		pickYoursText
+	return alikeText(matched, fmt.Sprintf("%d aircraft of %s", matched.Registered, with)) +
+		", as " + why + pickYoursText
+}
+
+// alikeText starts matchText's sentence of the one picked of several of
+// SkyDemon's aircraft that match alike, e.g. "2 aircraft of D-EGRU": the
+// newest route's, see Import.pickNewest, else the first.
+func alikeText(matched *simbrief.Matched, aircraft string) string {
+	which := "the first of its " + aircraft
+	if matched.Newest {
+		which = "of its " + aircraft + " the one your newest route has"
+	}
+
+	return fmt.Sprintf(" The route has SkyDemon's %s, %s",
+		prose.OneLineAll(cmp.Or(matched.Name, matched.Registration)), which)
 }
 
 // otherTypeText is matchText's of SkyDemon's only aircraft of the plan's

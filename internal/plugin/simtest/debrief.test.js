@@ -61,7 +61,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           assert.match(
             page.said("nextRouteCard"),
             new RegExp(
-              "^Next: EDBB-EDCC \\| EDBB to EDCC \\| Distance \\| 18 NM" +
+              "^Next: EDBB-EDCC \\| Distance \\| 18 NM" +
                 " \\| Time \\| 0:10 \\| in still air \\| Fuel planned" +
                 " \\| 100\\.0 L \\| [\\d.]+ L on board" +
                 (text ? " \\| " + text : "") +

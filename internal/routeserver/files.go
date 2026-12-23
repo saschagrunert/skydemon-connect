@@ -277,14 +277,18 @@ func (r *readRoutes) aircraftErr() error {
 
 // readRoutes reads the routes of f, with their local names, without mu
 // held: the local namers lock themselves. record is the import record's
-// path, see load.
+// path, see nameByEnds.
 func (s *Server) readRoutes(f file, record string) readRoutes {
 	got := readRoutes{at: time.Now()}
 
 	s.looks.read(f.path + " and its aircraft in " + s.aircraftDir)
-	got.err = got.load(f.path, s.aircraftDir, record)
+	got.err = got.load(f.path, s.aircraftDir)
 
 	s.looks.read("the files of the local names of " + f.path)
+
+	if simbrief.Imported(f.path) {
+		s.nameByEnds(got.routes, simbrief.EndCodes(record, f.path))
+	}
 
 	for i, r := range got.routes {
 		r.SavedAt = savedAtMilli(f.saved)
@@ -301,6 +305,24 @@ func (s *Server) readRoutes(f file, record string) readRoutes {
 	}
 
 	return got
+}
+
+// nameByEnds names routes, those of an import's file, by the codes of
+// where each starts and ends, e.g. "EDDK-EDLN": the sim's airport there,
+// as far as known, as in routeLabel, else the plan's, by planned. One
+// with an end of neither keeps the file's name.
+func (s *Server) nameByEnds(routes []*loaded, planned func(p *route.Point) string) {
+	airports := s.knownAirports()
+	code := func(p *route.Point) string {
+		return cmp.Or(airportAt(p, airports), planned(p))
+	}
+
+	for _, r := range routes {
+		from, to := code(&r.Points[0]), code(&r.Points[len(r.Points)-1])
+		if from != "" && to != "" {
+			r.Name = from + "-" + to
+		}
+	}
 }
 
 // readLocked sets the routes read of f, and the one to serve first, see
@@ -503,9 +525,9 @@ func cruiseMissing(plan *flightplan.Route) string {
 	return what + ", which has none"
 }
 
-// load reads the routes at path in order with their aircraft and the
-// name, if any, from SimBrief's import record.
-func (r *readRoutes) load(path, aircraftDir, record string) error {
+// load reads the routes at path in order with their aircraft, named by
+// the file.
+func (r *readRoutes) load(path, aircraftDir string) error {
 	b, err := fileio.ReadFileAtMost(path, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
 		return errTooBig
@@ -520,8 +542,7 @@ func (r *readRoutes) load(path, aircraftDir, record string) error {
 		return fmt.Errorf("parse: %w", err)
 	}
 
-	name := cmp.Or(simbrief.RouteName(record, path, plans),
-		strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	out := make([]*loaded, 0, len(plans))
 
 	// The second of identical routes, and so on, is told apart from the
@@ -542,12 +563,11 @@ func (r *readRoutes) load(path, aircraftDir, record string) error {
 	return nil
 }
 
-// importRecord is the state of the import record for path, empty for an
-// unrelated file. Imports, including older versions' and copies of the
-// pilot's changes, have names beginning with SimBrief.
+// importRecord is the state of the import record for path, empty for a
+// file that isn't the import's.
 func (s *Server) importRecord(path string) file {
 	record := s.cfg.SimBriefRecord
-	if record == "" || !strings.HasPrefix(strings.ToLower(filepath.Base(path)), "simbrief") {
+	if record == "" || !simbrief.Imported(path) {
 		return file{}
 	}
 

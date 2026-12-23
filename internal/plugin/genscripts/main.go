@@ -55,6 +55,7 @@ func routePluginParts() []string {
 		"route-plugin/users.js",
 		"route-plugin/loaders.js",
 		"route-plugin/levels.js",
+		"route-plugin/direct-to.js",
 		"shared/names.js",
 		"shared/loads.js",
 		"shared/power.js",

@@ -52,8 +52,9 @@ const AIRPORTS = [EDAA, EDBB, EDCC];
  * { name, points, levelFt, vfr, loads }. A round trip from an airport
  * back to it goes by a point 6 NM north-east of it instead. more are
  * other values of it, e.g. its loads, each { name, fuel, amount }, the
- * fuel in litres, a payload in kg, as SkyDemon plans them, or its
- * alternate, an airport.
+ * fuel in litres, a payload in kg, as SkyDemon plans them, its alternate,
+ * an airport, or selected, whether it is the one selected in SkyDemon as
+ * it saves the plan, else the first.
  */
 function route(from, to, { alternate, ...more } = {}) {
   const round = from === to;

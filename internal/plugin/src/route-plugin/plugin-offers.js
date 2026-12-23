@@ -871,7 +871,7 @@
      * meanwhile. Not one only not offered, e.g. saved before the flight,
      * nor one with too many points, which goes as such, for the log
      * alone. With the route held, lastId, so that SkyDemonConnect
-     * started in flight hands it out, not the first of its file. With
+     * started in flight hands it out, not the one selected there. With
      * what became of the route, see toldQuery, and what the cockpit
      * set-up did in this flight, with its number, that of the fuel and
      * payload it was to load, see notePlan, and what it is yet to do, see
@@ -1077,7 +1077,7 @@
         if (confirmed.setup && this.setupFlew() === false) {
           this.setupFor = route.id;
         }
-        this.load(route);
+        this.load(route, false, confirmed.direct);
         return;
       }
       // Its load put off asking for the avionics' own question, see

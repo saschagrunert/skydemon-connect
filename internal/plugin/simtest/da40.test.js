@@ -21,15 +21,12 @@ const FAR = route(EDAA, EDFF, {
 });
 
 /**
- * Makes the aircraft of world the COWS DA40 of title: its standby altimeter
- * shows what is set by its own L:var.
+ * Makes the aircraft of world the COWS DA40 of title: its L:STATE_BARO2
+ * stays as its standby altimeter is set.
  */
 function da40({ sim }, title) {
-  const v = sim.vars;
-  v.TITLE = title;
-  Object.defineProperty(v, "L:STATE_BARO2", {
-    get: () => v["L:KOHLSMAN SETTING HG:2"],
-  });
+  sim.vars.TITLE = title;
+  sim.vars["L:STATE_BARO2"] = 29.92;
 }
 
 /**

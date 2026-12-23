@@ -282,6 +282,7 @@ const PLAN_FRAMEWORK = {
   },
   // The framework's values, those of the legs the tests tell apart.
   LegType: {
+    CF: 4,
     HA: 12,
     HF: 13,
     HM: 14,

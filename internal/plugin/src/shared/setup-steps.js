@@ -247,30 +247,15 @@
 
   /**
    * Sets the COWS DA40's standby altimeter to inHg, see da40Standby, and
-   * logs where it doesn't read back as that, or, in that aircraft, what it
-   * shows, see DA40_STANDBY_SHOWN, doesn't follow within BARO_WAIT_MS: a
-   * write by a name with a space and an index could go to the sim's own
-   * altimeter 2 instead, as one of SimConnect's was seen to, and read back
-   * from there. Never fails, see sendKey.
+   * logs where it doesn't read back as that. Never fails, see sendKey.
    * @param {number} inHg
    */
   async function setDa40Standby(inHg) {
     await sendKey(DA40_STANDBY, "number", inHg);
-    const read = (/** @type {string} */ name, /** @type {string} */ unit) =>
-      SimVar.GetSimVarValue(name, unit);
-    const off = (/** @type {string} */ name) => {
-      const got = Number(read(name, "number"));
-      return Math.abs(got - inHg) < 0.005 ? "" : String(got);
-    };
-    let at = off(DA40_STANDBY);
-    if (!at && cowsDa40(read) && off(DA40_STANDBY_SHOWN)) {
-      await sleep(BARO_WAIT_MS);
-      const shown = off(DA40_STANDBY_SHOWN);
-      at = shown && shown + " as the aircraft shows it";
-    }
-    if (at) {
+    const got = Number(SimVar.GetSimVarValue(DA40_STANDBY, "number"));
+    if (!(Math.abs(got - inHg) < 0.005)) {
       setupNote(
-        "standby altimeter not set to " + inHg.toFixed(2) + " inHg: at " + at,
+        "standby altimeter not set to " + inHg.toFixed(2) + " inHg: at " + got,
         true,
       );
     }

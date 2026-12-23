@@ -3,11 +3,13 @@ package routeserver
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
 // naming is the naming of the routes by one namer: toName holds the
@@ -90,9 +92,11 @@ func (s *Server) localNames(points []route.Point) []route.Name {
 	return names
 }
 
-// localNow is the state of what the local namers name by, see stater,
-// "" for none; without mu held, see lookNow.
-func (s *Server) localNow() string {
+// localNow is the state of what the routes of the file at path are named
+// by: their points by the local namers, see stater, those of the import's
+// file by the sim's airports too, see nameByEnds; without mu held, see
+// lookNow.
+func (s *Server) localNow(path string) string {
 	var b strings.Builder
 
 	for _, local := range s.locals {
@@ -101,6 +105,10 @@ func (s *Server) localNow() string {
 		}
 
 		b.WriteByte(0)
+	}
+
+	if simbrief.Imported(path) {
+		b.WriteString(strconv.Itoa(len(s.knownAirports())))
 	}
 
 	return b.String()

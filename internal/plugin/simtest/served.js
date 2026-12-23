@@ -113,7 +113,7 @@ async function nextOfTheFile(world) {
   assert.ok(!page.shown("nextRouteCard"));
   await pilot.taxi(40);
   const card =
-    /^Next: EDBB-EDCC \| Route 2 of 2 \| · \| EDBB to EDCC \| Distance \| 18 NM \| Fuel planned \| 120\.0 L \| [\d.]+ L on board/;
+    /^Next: EDBB-EDCC \| Route 2 of 2 \| Distance \| 18 NM \| Fuel planned \| 120\.0 L \| [\d.]+ L on board/;
   // Not the fuel: of an aircraft SkyDemonConnect doesn't have, its unit
   // isn't known.
   const all = "the engine: the cockpit and payload are then set";
@@ -526,17 +526,23 @@ module.exports = {
   // out at EDBB, as of any plan of several. The alternate changed in
   // SkyDemon in flight is no other route for the avionics.
   "SimBrief's plan with an alternate, extended": async (world) => {
-    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
     const plan = route(EDAA, EDBB, { alternate: EDCC });
+    const page = efb.open();
     const back = route(EDBB, EDAA, { levelFt: 4000 });
     skyDemonConnect.importPlan(plan);
     skyDemon.save([plan, back], { file: "SimBrief", ago: 3600 });
     await pilot.prepare();
     g1000.mfd.told("EDAA-EDBB loaded");
+    // Named by the route's ends, which nothing says again right below.
+    assert.match(page.said("planHead"), /^EDAA-EDBB \| Distance \|/);
+    assert.match(page.said("log"), /^EDAA-EDBB \|/);
     await pilot.depart(EDBB);
     skyDemon.save([route(EDAA, EDBB, { alternate: EDAA }), back], {
       file: "SimBrief",
     });
+    await pilot.flyTo(along(EDAA, 90, 6));
+    assert.match(page.said("planHead"), /^EDAA-EDBB \| Distance \|/);
     await pilot.arrive(EDBB);
     assert.equal(g1000.question(), "");
     assert.equal(g1000.inAir, 0);
@@ -550,6 +556,34 @@ module.exports = {
     g1000.mfd.told(/^SkyDemonConnect: Cockpit set: ALT 4000, /);
     assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDAA"]);
     assert.equal(g1000.loads, 2);
+    assert.match(page.said("planHead"), /^EDBB-EDAA \| Distance \|/);
+  },
+
+  // The plan saved in SkyDemon with its last route selected: the routes
+  // are flown in the plan's order all the same, also saved so in flight.
+  "three routes, the last selected in SkyDemon": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    const selected = [
+      ...TOUR.slice(0, 2),
+      Object.assign({}, TOUR[2], { selected: true }),
+    ];
+    skyDemon.save(selected, { file: "Tour", ago: 3600 });
+    await pilot.prepare();
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+    await pilot.depart(EDBB);
+    skyDemon.save(selected, { file: "Tour" });
+    await pilot.arrive(EDBB);
+    assert.equal(g1000.question(), "");
+    await pilot.shutDown();
+    skyDemonConnect.log.told(NEXT(2));
+    assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDAA"]);
+    await pilot.depart(EDAA);
+    await pilot.arrive(EDAA);
+    await pilot.shutDown();
+    skyDemonConnect.log.told(NEXT(3));
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDCC"]);
+    assert.equal(g1000.loads, 3);
+    assert.equal(g1000.inAir, 0);
   },
 
   // At EDAA, where the plan's first and third route start, the pilot

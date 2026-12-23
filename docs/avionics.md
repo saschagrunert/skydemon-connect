@@ -30,10 +30,12 @@ DA40 or the Carenado C182T.
    **Settings…** and restart SkyDemonConnect before the flight.
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** replaces the flight plan, **KEEP** leaves it. In
-   flight the G1000 then flies to the nearest leg. Get to the route's
-   start before you have flown, and it loads by itself, also after you
-   closed the question with CLR; after **KEEP** the MFD asks again, and
-   after **LOAD** it only sets up the cockpit.
+   flight the G1000 then flies on direct to the point of an active
+   Direct-To, if that is ahead and the route still has it or the flight
+   plan never had it, else to the nearest leg. Get to the route's start
+   before you have flown, and it loads by itself, also after you closed
+   the question with CLR; after **KEEP** the MFD asks again, and after
+   **LOAD** it only sets up the cockpit.
 4. To load the newest route at any time, tap **Load in the G1000** on
    the [EFB app's page](efb.md#cockpit), e.g. one
    [saved before the flight](routes.md#saved-before-the-flight) away
@@ -86,6 +88,9 @@ has no VNAV. The EFB app's pilot log still shows them. What differs:
   which a display showing only the PFD splits to show it.
 - The user waypoints are the G3X Touch's own, so its maps show them,
   named as the G1000's are, e.g. `VRP01`.
+- A Direct-To isn't kept to a point off the route, nor without a course
+  to the first point, as the G3X Touch makes one there itself: it flies
+  to the nearest leg.
 - It empties its flight plan as its power goes off, as the
   [G3000](#the-g3000) does, and the route loads again as there.
 

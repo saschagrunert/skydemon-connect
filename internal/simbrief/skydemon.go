@@ -84,8 +84,8 @@ type Writer struct {
 // SkyDemon's routes folder dir as FileName, whole, replacing the file
 // there, also one the pilot changed since, e.g. saved in SkyDemon: a
 // plan is kept by saving it as another route in SkyDemon. The file
-// written goes into the record at recordPath, "" for none, with its
-// route's name, see RouteName, so that NewestCruise tells it from the
+// written goes into the record at recordPath, "" for none, with the
+// plan's airports, see EndCodes, so that NewestCruise tells it from the
 // pilot's routes; that failing is ErrNotRecorded: the file is saved. A
 // record there that is none, e.g. corrupt, is logged to l, and one that
 // can't be read now is ErrRecord, nothing saved, see save.
@@ -94,7 +94,7 @@ func (w *Writer) Save(
 ) error {
 	data := FlightPlan(p, a)
 
-	err := save(dir, data, routeName(p), endsOf(p), planKey(p), recordPath, l,
+	err := save(dir, data, p.Name(), endsOf(p), planKey(p), recordPath, l,
 		record.write)
 	if err == nil || errors.Is(err, ErrNotRecorded) {
 		w.path, w.checksum = filepath.Join(dir, FileName), sum(data)
@@ -102,14 +102,6 @@ func (w *Writer) Save(
 
 	return err
 }
-
-// namePrefix starts a route's name, see routeName.
-const namePrefix = "SimBrief "
-
-// routeName is the name of p's route, its file's, see RouteName, e.g.
-// "SimBrief EDDK-EDLN", as earlier versions named the files: of p's
-// name, see Plan.Name.
-func routeName(p *Plan) string { return namePrefix + p.Name() }
 
 // endsOf are the positions of the first and the last point of p's route,
 // for the record, see recorded.Ends, nil for none.
@@ -125,12 +117,12 @@ func endsOf(p *Plan) []string {
 	}
 }
 
-// save is Save of the file's data, its route's name and ends, see
-// routeName and endsOf, the plan, see planKey, and so on, with write
-// writing the record: a test's, to fail it.
+// save is Save of the file's data, its plan's name and ends, see
+// recorded, the plan, see planKey, and so on, with write writing the
+// record: a test's, to fail it.
 //
 // The record has the file before it is at its path: the route server,
-// which may read it at once, then finds its name, see RouteName. The
+// which may read it at once, then finds its airports, see EndCodes. The
 // entry of the file there before stays until the file is replaced, see
 // record.also: should the write fail, e.g. on a file held busy, that
 // file is still the import's; the record before is then written back,
@@ -194,9 +186,13 @@ type Matched struct {
 
 	// Registered is how many of SkyDemon's aircraft have the plan's
 	// registration, the one picked among them; 0 for one picked by its
-	// type alone. OfType is how many of those are of the plan's type, the
-	// one picked the first of them by its file's name.
+	// type alone. OfType is how many of those are of the plan's type.
 	Registered, OfType int
+	// Alike are those that match as well as the one picked, it among
+	// them, the first by its file's name unless Newest: the one the newest
+	// route has, see NewestAircraft.
+	Alike  []flightplan.Aircraft
+	Newest bool
 	// ByType is whether its type is the plan's: of those of the
 	// registration, the one of the type, else, without one of the
 	// registration, the only one of the type. ByModel is whether, of
@@ -228,12 +224,13 @@ func AircraftName(a *flightplan.Aircraft) string {
 // icaoType, the plan's ICAO type designator, whatever its case, else the
 // only one of its model, see SameModel, by its Type or its Name, e.g. a
 // T182 or a Cessna T182T for a C182, else the first, each by its file's
-// name. Without one of the registration, the only one of icaoType itself,
-// not of its model, as an aircraft of another registration is a guess
-// already, e.g. for SimBrief's default airframe of its own registration,
-// N040SB for a DA40, but not with files that couldn't be read, of which
-// one may be another. ok is false without, also without the folder; the
-// error tells of the files that couldn't be read.
+// name, with those as good, see Matched.Alike. Without one of the
+// registration, the only one of icaoType itself, not of its model, as an
+// aircraft of another registration is a guess already, e.g. for SimBrief's
+// default airframe of its own registration, N040SB for a DA40, but not
+// with files that couldn't be read, of which one may be another. ok is
+// false without, also without the folder; the error tells of the files
+// that couldn't be read.
 func Match(dir fs.FS, registration, icaoType string) (Matched, bool, error) {
 	want, typ := ident.PlainRegistration(registration), ident.Code(icaoType, maxCode)
 	if want == "" && typ == "" {
@@ -275,28 +272,22 @@ func byRegistration(all []flightplan.Aircraft, want, typ string) (Matched, bool)
 		return Matched{}, false
 	}
 
+	alike := slices.DeleteFunc(slices.Clone(registered), func(a flightplan.Aircraft) bool {
+		return !ofType(&a, typ)
+	})
 	matched := Matched{
-		Aircraft: registered[0], Registered: len(registered), OfType: 0, ByType: false,
-		ByModel: false,
-	}
-
-	for i := range registered {
-		if !ofType(&registered[i], typ) {
-			continue
-		}
-
-		if matched.OfType == 0 {
-			matched.Aircraft, matched.ByType = registered[i], true
-		}
-
-		matched.OfType++
+		Registered: len(registered), OfType: len(alike), ByType: len(alike) > 0,
 	}
 
 	if !matched.ByType {
+		alike = registered
+
 		if i, ok := onlyWhere(registered, typ, ofModel); ok {
-			matched.Aircraft, matched.ByModel = registered[i], true
+			alike, matched.ByModel = registered[i:i+1], true
 		}
 	}
+
+	matched.Aircraft, matched.Alike = alike[0], alike
 
 	return matched, true
 }

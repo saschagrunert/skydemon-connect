@@ -1,11 +1,13 @@
     /**
      * Loads route once the loads before it are done, failed or not, and
      * the G1000 with them. unasked: without having asked, as the aircraft
-     * is at its start.
+     * is at its start. direct is the Direct-To, or null for none, that the
+     * load of it that failed before found, see directToOf: see failed.
      * @param {ServerRoute} route
      * @param {boolean} [unasked]
+     * @param {ReturnType<typeof directToOf>} [direct]
      */
-    load(route, unasked) {
+    load(route, unasked, direct) {
       // Not what was told of a newer one, as an older one's question is
       // answered with LOAD.
       if (this.routeTold && this.routeTold.id === route.id) {
@@ -14,7 +16,9 @@
       const flight = this.flight;
       this.loading++;
       const run = () =>
-        this.loadNow(route, !!unasked, flight).then(() => this.inLoader);
+        this.loadNow(route, !!unasked, flight, direct).then(
+          () => this.inLoader,
+        );
       // A fault of loadNow's own handling, e.g. the MFD's message
       // failing: logged, not left unhandled until the next load.
       this.loads = this.loads
@@ -51,13 +55,16 @@
      * LOAD; after that, the EFB app may send it, and saving it in SkyDemon
      * again, even unchanged, tries anew. A route replaced meanwhile by a
      * newer one is only said to have failed. why is why, for
-     * SkyDemonConnect's log, see pollUrl.
+     * SkyDemonConnect's log, see pollUrl. direct is the Direct-To that load
+     * found, for the one trying again: the flight plan it left has none, or
+     * one the avionics made.
      * @param {ServerRoute} route
      * @param {string} text
      * @param {boolean} [confirmed]
      * @param {string} [why]
+     * @param {ReturnType<typeof directToOf>} [direct]
      */
-    failed(route, text, confirmed, why) {
+    failed(route, text, confirmed, why, direct) {
       // Loaded again, it sets up the cockpit only as loaded by itself at
       // its start once more, or where LOAD was to, see offer, also where
       // it waits for the avionics' power.
@@ -71,7 +78,9 @@
         return;
       }
       if (this.again(route)) {
-        this.confirmed = confirmed ? { key: saveOf(route).key, setup } : null;
+        this.confirmed = confirmed
+          ? { key: saveOf(route).key, setup, direct }
+          : null;
         message(text + ", trying again", true);
         return;
       }
@@ -90,19 +99,23 @@
      * Loads route into the flight it was for, flight, see newFlight: one
      * started since ends it at its next step, quietly. It prepares the
      * load, see prepareLoad, hands it to the G1000, see handOff, and
-     * finishes it, see finishLoad.
+     * finishes it, see finishLoad. direct as for load.
      * @param {ServerRoute} route
      * @param {boolean} [unasked]
+     * @param {number} [flight]
+     * @param {ReturnType<typeof directToOf>} [direct]
      */
-    async loadNow(route, unasked, flight = this.flight) {
+    async loadNow(route, unasked, flight = this.flight, direct) {
       // name is the route's as known by now; left is what a load handed
-      // to the G1000 may leave: see leftBy.
+      // to the G1000 may leave, see leftBy, direct the Direct-To it found
+      // active, see directToOf, undefined until then.
       const load = {
         route,
         unasked,
         flight,
         name: this.nameOf(route),
         left: null,
+        direct,
       };
       try {
         const ready = await this.prepareLoad(load);
@@ -121,6 +134,7 @@
             load.name + " not loaded (" + why + ")",
             !unasked,
             why,
+            load.direct,
           );
           return;
         }
@@ -155,6 +169,7 @@
           load.name + " not loaded (" + why + ")",
           !unasked,
           why,
+          load.direct,
         );
         if (e && e.stack) {
           console.error(e.stack);
@@ -277,6 +292,9 @@
       }
       this.run = run;
       load.left = { fms, before: planSignature(fms), run, loading: null };
+      if (load.direct === undefined) {
+        load.direct = directToOf(fms, this.avionics.client === "g3x");
+      }
       const current = () => !run.late && !run.taken;
       const taken = () => run.taken;
       const loading =
@@ -332,9 +350,14 @@
         console.error("[SkyDemonConnect] altitudes not set: " + errorText(e));
       }
 
-      // In flight, on to the leg nearest to the aircraft. Should that
-      // fail, the route is still loaded, from its first leg.
-      if (!onGround() && typeof fms.activateNearestLeg === "function") {
+      // In flight, on with the Direct-To, else to the leg nearest to the
+      // aircraft. Should that fail, the route is still loaded, from its
+      // first leg.
+      if (
+        !onGround() &&
+        !keepDirectTo(fms, load.direct, plan) &&
+        typeof fms.activateNearestLeg === "function"
+      ) {
         try {
           fms.activateNearestLeg();
         } catch (e) {

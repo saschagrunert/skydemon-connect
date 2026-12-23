@@ -281,14 +281,14 @@
   const ALTIMETERS = [2, 3, 4];
   // The COWS DA40's standby altimeter is none of the sim's: it reads this
   // L:var, in inHg, which its own knob sets from this to this, 0.01 a
-  // click, by the aircraft's code, UNCONFIRMED in the sim: see da40Standby.
-  // Its TITLE, UNCONFIRMED, as any livery's may, has this in it.
+  // click, by the aircraft's code: see da40Standby. Set so, the altimeter
+  // shows it, as seen in the sim, while the aircraft's L:STATE_BARO2 kept
+  // the value before, and so tells nothing. Its TITLE, UNCONFIRMED, as any
+  // livery's may, has this in it.
   const DA40_STANDBY = "L:KOHLSMAN SETTING HG:2";
   const DA40_MIN_INHG = 28;
   const DA40_MAX_INHG = 31.5;
   const DA40_TITLE = /da[-_ ]?40/i;
-  // What that altimeter shows, which the aircraft keeps here, of the same.
-  const DA40_STANDBY_SHOWN = "L:STATE_BARO2";
   // The COWS DA40 by its TITLE, e.g. "DA40-XLS Ribbon 2" or "DA40-NG
   // White", as measured in the aircraft, and not MSFS's own, "DA40-NG
   // Asobo", UNCONFIRMED for every livery: only there its L:vars count, as

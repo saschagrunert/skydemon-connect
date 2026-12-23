@@ -532,13 +532,13 @@ func TestSave(t *testing.T) {
 	}
 }
 
-// The route of FileName is named after its plan's airports, as the files
-// of earlier versions were, a code that is empty once cleaned ZZZZ, also
-// once saved in SkyDemon since, while its first route starts and ends
-// where the plan did; another file, or one without a record, keeps its
-// file's name, also a copy of the pilot's changes. An entry without ends,
-// as earlier versions wrote, names it all the same.
-func TestRouteName(t *testing.T) {
+// A plan's name is of its airports' codes, one that is empty once cleaned
+// ZZZZ. Where a route of the import's file starts or ends, the record
+// tells the code of the plan's end within a nautical mile, also in an
+// entry of an earlier version, once saved in SkyDemon and for a copy of the
+// pilot's changes: none elsewhere, for another file, for an airport
+// without a code or without a record.
+func TestEndCodes(t *testing.T) {
 	t.Parallel()
 
 	var writer Writer
@@ -546,52 +546,24 @@ func TestRouteName(t *testing.T) {
 	for _, tc := range []struct {
 		origin, destination, want string
 	}{
-		{"EDDK", "EDLN", "SimBrief EDDK-EDLN"},
-		{"eddk", "EDDK", "SimBrief EDDK-EDDK"},
-		{`..\x/:*`, "", "SimBrief X-ZZZZ"},
-		{"::", "EDDM", "SimBrief ZZZZ-EDDM"},
+		{"EDDK", "EDLN", "EDDK-EDLN"},
+		{"eddk", "EDDK", "EDDK-EDDK"},
+		{`..\x/:*`, "", "X-ZZZZ"},
+		{"::", "EDDM", "ZZZZ-EDDM"},
 	} {
-		got := routeName(&Plan{Origin: tc.origin, Destination: tc.destination})
+		got := (&Plan{Origin: tc.origin, Destination: tc.destination}).Name()
 		if got != tc.want {
 			t.Errorf("%q %q: %q, want %q", tc.origin, tc.destination, got, tc.want)
 		}
 	}
 
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
-	path := filepath.Join(dir, FileName)
-
-	plan := testPlan(t)
+	path, plan := filepath.Join(dir, FileName), testPlan(t)
 
 	err := writer.Save(dir, plan, nil, recordPath, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	written := parsed(t, FlightPlan(plan, nil))
-
-	// change is the file as the pilot changed it: of written, with point
-	// i of its first route moved north by deg.
-	change := func(i int, deg float64) []flightplan.Route {
-		routes := slices.Clone(written)
-		routes[0].Points = slices.Clone(routes[0].Points)
-		routes[0].Points[i].Lat += deg
-
-		return routes
-	}
-
-	last := len(written[0].Points) - 1
-
-	// Of 0.6 NM and 1.2 NM.
-	const nearDeg, farDeg = 0.01, 0.02
-
-	other := change(0, 1)[:1]
-	other[0].Number = 2
-
-	// The plan's route behind another the pilot put first.
-	behind := []flightplan.Route{change(0, 1)[0], written[0]}
-	behind[1].Number = 2
-
-	kept := filepath.Join(dir, KeptName)
 
 	testutil.WriteFile(t, path, "saved in SkyDemon")
 
@@ -600,59 +572,99 @@ func TestRouteName(t *testing.T) {
 		t.Fatalf("kept %q, %v", name, err)
 	}
 
-	// The record as an earlier version wrote it.
-	old := filepath.Join(t.TempDir(), "simbrief-written.json")
+	// changed is the record with each entry changed by change.
+	changed := func(change func(e *recorded)) string {
+		r := readRecord(recordPath)
+		for i := range r.Files {
+			change(&r.Files[i])
+		}
 
-	r := readRecord(recordPath)
-	for i := range r.Files {
-		r.Files[i].Ends = nil
+		other := filepath.Join(t.TempDir(), "simbrief-written.json")
+
+		err := r.write(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return other
 	}
 
-	err = r.write(old)
-	if err != nil {
-		t.Fatal(err)
+	earlier := changed(func(e *recorded) { e.Name = "SimBrief " + e.Name + " (your changes)" })
+	without := changed(func(e *recorded) { e.Name = "ZZZZ-EDLN" })
+	noEnds := changed(func(e *recorded) { e.Ends = nil })
+
+	written := parsed(t, FlightPlan(plan, nil))[0].Points
+	first, last := written[0], written[len(written)-1]
+	north := func(p flightplan.Point, deg float64) flightplan.Point {
+		p.Lat += deg
+
+		return p
 	}
 
-	const named, copied = "SimBrief EDDK-EDLN", "SimBrief EDDK-EDLN (your changes)"
+	// Of 0.6 NM and 1.2 NM.
+	const nearDeg, farDeg = 0.01, 0.02
+
+	kept := filepath.Join(dir, KeptName)
 
 	for _, tc := range []struct {
 		what, record, path string
-		routes             []flightplan.Route
+		at                 flightplan.Point
 		want               string
 	}{
-		{"as written", recordPath, path, written, named},
-		{"its name in capitals", recordPath, strings.ToUpper(path), written, named},
-		{"start within 1 NM", recordPath, path, change(0, nearDeg), named},
-		{"end within 1 NM", recordPath, path, change(last, nearDeg), named},
-		{"start beyond 1 NM", recordPath, path, change(0, farDeg), ""},
-		{"end beyond 1 NM", recordPath, path, change(last, farDeg), ""},
-		{"the first route unreadable", recordPath, path, other, ""},
-		{"behind another route", recordPath, path, behind, ""},
-		{"copy, the ends the same", recordPath, kept, written, copied},
-		{"copy, another destination", recordPath, kept, change(last, farDeg), ""},
-		{"an earlier version's, changed", old, path, change(last, farDeg), named},
-		{"another file", recordPath, filepath.Join(dir, "Mine.flightplan"), written, ""},
-		{"no record", filepath.Join(dir, "none.json"), path, written, ""},
-		{"none", "", path, written, ""},
+		{"the start", recordPath, path, first, "EDDK"},
+		{"the end", recordPath, path, last, "EDLN"},
+		{"the path in capitals", recordPath, strings.ToUpper(path), first, "EDDK"},
+		{"within 1 NM", recordPath, path, north(last, nearDeg), "EDLN"},
+		{"beyond 1 NM", recordPath, path, north(last, farDeg), ""},
+		{"a point between", recordPath, path, written[1], ""},
+		{"a copy", recordPath, kept, last, "EDLN"},
+		{"an earlier version's", earlier, path, last, "EDLN"},
+		{"without a code", without, path, first, ""},
+		{"without a code, the other", without, path, last, "EDLN"},
+		{"without ends", noEnds, path, first, ""},
+		{"another file", recordPath, filepath.Join(dir, "Mine.flightplan"), first, ""},
+		{"no record", filepath.Join(dir, "none.json"), path, first, ""},
+		{"none", "", path, first, ""},
 	} {
-		if got := RouteName(tc.record, tc.path, tc.routes); got != tc.want {
+		if got := EndCodes(tc.record, tc.path)(&tc.at); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.what, got, tc.want)
 		}
 	}
 
 	// As after a write that failed, with the entry before still there, the
 	// newest has other ends than the file.
-	r = readRecord(recordPath).also(path, nil).
-		named("SimBrief EDDK-EDDP",
-			[]string{flightplan.Position(50.87, 7.14), flightplan.Position(51.42, 12.24)}, "")
-	if got := r.nameOf(path, written); got != named {
-		t.Errorf("after a write that failed: %q, want %q", got, named)
+	r := readRecord(recordPath).also(path, nil).named("EDDK-EDDP",
+		[]string{flightplan.Position(50.87, 7.14), flightplan.Position(51.42, 12.24)}, "")
+	if got := r.endCode(path, &last); got != "EDLN" {
+		t.Errorf("after a write that failed: %q", got)
+	}
+}
+
+// The import's files are told by their names, whatever their case: its own
+// and the copies of the pilot's changes.
+func TestImported(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]bool{
+		FileName:                                 true,
+		"simbrief.FLIGHTPLAN":                    true,
+		KeptName:                                 true,
+		"SimBrief (your changes 2).flightplan":   true,
+		"SimBrief (your changes 99).flightplan":  true,
+		"SimBrief (your changes 100).flightplan": false,
+		"SimBrief EDDK-EDLN.flightplan":          false,
+		"SimBrief (1).flightplan":                false,
+		"My SimBrief.flightplan":                 false,
+	} {
+		if got := Imported(filepath.Join("Routes", name)); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }
 
 // The record has the file before it is written, keeping the entry of the
 // file there before, so that the route server, which may read the file
-// at once, finds its name, and should the write fail, the one there
+// at once, finds its airports, and should the write fail, the one there
 // is still the import's; once written, the record has the new file
 // alone. A folder that isn't there is an error.
 func TestSaveRecordedFirst(t *testing.T) {
@@ -686,7 +698,7 @@ func TestSaveRecordedFirst(t *testing.T) {
 		return r.write(recordAt)
 	}
 
-	err = save(dir, data, "SimBrief EDDK-EDLN", nil, "", recordPath, testutil.Log(t), write)
+	err = save(dir, data, "EDDK-EDLN", nil, "", recordPath, testutil.Log(t), write)
 	if err != nil || len(writes) != 2 {
 		t.Fatalf("%v, %d writes", err, len(writes))
 	}
