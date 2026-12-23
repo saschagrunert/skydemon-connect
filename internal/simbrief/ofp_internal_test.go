@@ -68,7 +68,7 @@ func TestDecodeOFPAircraftType(t *testing.T) {
 		{`{"icaocode":"BE36"}`, "BE36"},
 		{`{"icao_code":{},"icaocode":"BE36"}`, "BE36"},
 		{`{"icao_code":"<C-182>"}`, "C182"},
-		{`{"reg":"D-EGRU"}`, ""},
+		{`{"reg":"D-EXXA"}`, ""},
 		{`{}`, ""},
 	} {
 		body := bytes.Replace(ofpWith(`[]`, testDestination, testGeneral, testATC),

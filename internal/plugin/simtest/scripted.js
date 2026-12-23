@@ -244,6 +244,7 @@ class Scripted {
         run: Number(query.get("setupRun")),
         plan: Number(query.get("setupPlan")),
         state: query.get("setupState") || "",
+        flown: query.get("plan") || "",
         routeOf: query.get("routeOf") || "",
         routeState: query.get("routeState") || "",
         routeText: query.get("routeText") || "",
@@ -270,6 +271,9 @@ class Scripted {
         }
         if (this.plugin.state) {
           more.cockpitSetupState = this.plugin.state;
+        }
+        if (this.plugin.flown) {
+          more.avionicsPlan = this.plugin.flown;
         }
       }
     }

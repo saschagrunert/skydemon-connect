@@ -1645,6 +1645,7 @@
       setupRun: countOf(from.cockpitSetupRun),
       setupPlan: countOf(from.cockpitSetupPlan),
       setupState: textOf(from.cockpitSetupState),
+      avionicsPlan: textOf(from.avionicsPlan),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
       weather: countOf(from.gdl90Weather),
@@ -4470,6 +4471,621 @@
       fms.createDirectToExisting(segment, leg, course);
     } finally {
       vnav.isAdvancedVnav = advanced;
+    }
+  }
+
+  // ---- The avionics' flight plan, for the pilot log -------------------------
+
+  // The legs that end at the fix they name. Others may name the one they
+  // start from, as a procedure turn does.
+  const TO_FIX = [LEG.IF, LEG.TF, LEG.DF, LEG.CF, LEG.AF, LEG.RF];
+  // The legs flown by hand until ATC says otherwise, on a course or heading.
+  const BY_HAND = [LEG.FM, LEG.VM];
+  // LegDefinitionFlags.MissedApproach: the legs after the runway.
+  const MISSED = sdk.LegDefinitionFlags
+    ? sdk.LegDefinitionFlags.MissedApproach
+    : 2;
+  // What a point is marked with in the pilot log: the avionics hold there,
+  // turn there for a procedure turn, or are vectored to it.
+  const HOLD = "h";
+  const TURN = "t";
+  const VECTORS = "v";
+  // At most this long, as routeserver's MaxPlan, which
+  // contract_internal_test.go checks: some 100 points not of the route.
+  const PLAN_TEXT_MAX = 3072;
+  // An approach's name is cut after this.
+  const APPROACH_NAME_MAX = 40;
+  // A point whose position isn't known in this many reads in a row: the
+  // pilot log is SkyDemon's until it is.
+  const NOWHERE_READS = 5;
+
+  /** The sim's kind of facility of an ICAO string, undefined for a runway. */
+  function facilityTypeOf(icao) {
+    const T = sdk.FacilityType;
+    return {
+      A: T.Airport,
+      N: T.NDB,
+      U: T.USR,
+      V: T.VOR,
+      W: T.Intersection,
+    }[icao.charAt(0)];
+  }
+
+  /** Whether leg is one of types, of an older framework maybe undefined. */
+  function legIs(leg, types) {
+    return leg.type !== undefined && types.includes(leg.type);
+  }
+
+  /**
+   * One point of the avionics' flight plan. index is that of the route's
+   * point it is, undefined for one of the avionics' only. icao is its fix,
+   * at the leg that has its position: null for one where SkyDemon has it,
+   * any of the route but a destination by its runway. mark: see HOLD.
+   * @typedef {{ index?: number, icao: string, at: any, mark: string }} PlanPoint
+   */
+
+  /**
+   * What readPlan has from its reads before, since the load: to is the point
+   * flown to, next the route's, by its index, that was or came after it, 0
+   * before the first read. past says that they flew to another point than the
+   * first. destinations are the flight plan's before the approach loaded and
+   * since, those left out where the avionics put them before it.
+   * @typedef {{ to: number, next: number, past: boolean, destinations: Set<string> }} PlanBefore
+   */
+
+  /** Whether def is a leg of a Direct-To in the flight plan. */
+  function ofDirectTo(def) {
+    return !!(def.flags & DIRECT_TO);
+  }
+
+  /** The fix of each point of the route loaded, { route, plan }. */
+  function fixesOf({ route, plan }) {
+    const fixes = route.points.map(() => "");
+    for (const p of plan.legs) {
+      fixes[p.index] = icaoOf(p.fix || p.userFac);
+    }
+    if (plan.departure) {
+      fixes[0] = icaoOf(plan.departure);
+    }
+    if (plan.destination) {
+      fixes[fixes.length - 1] = icaoOf(plan.destination);
+    }
+    return fixes;
+  }
+
+  /**
+   * What fms flies of the route loaded, { route, plan }, plan as resolve
+   * made it: null for an empty flight plan, or another than the route's,
+   * with none of its points but the start, and in an older framework that
+   * doesn't tell its segments. points are its points, see
+   * PlanPoint, the first always the route's, the last its destination. to
+   * is the one flown to, at least 1. direct is how, "" for along the
+   * flight plan, "d" by a Direct-To, "o" by one with a flight plan of its
+   * own, which doesn't go on after it. approach is the first point of the
+   * approach, -1 without. A Direct-To back to the departure airport ends the
+   * pilot log at the point flown to before, see was.
+   *
+   * ownFirst: the avionics are the G3X Touch, which makes a Direct-To to the
+   * first point itself, see directToOf, not the pilot's until it flew to
+   * another. For one off the route it empties the flight plan but for its
+   * point: that is put into the route then, as into the flight plan the
+   * others keep.
+   * @param {Fms} fms
+   * @param {{ route: ServerRoute, plan: any }} loaded
+   * @param {boolean} ownFirst
+   * @param {PlanBefore} was
+   */
+  function readPlan(fms, loaded, ownFirst, was) {
+    const fpl = fms.getPrimaryFlightPlan();
+    if (typeof fpl.segments !== "function") {
+      return null;
+    }
+    const segments = [...fpl.segments()];
+    const legs = segments.reduce(
+      (all, s) => all.concat(s.legs),
+      /** @type {any[]} */ ([]),
+    );
+    const active = legs[fpl.activeLateralLeg];
+    // The G3X Touch's Direct-To off the route, not the one it makes to the
+    // first point of a flight plan made on the ground.
+    let off =
+      ownFirst &&
+      was.next > 0 &&
+      !onGround() &&
+      active &&
+      ofDirectTo(active) &&
+      legs.filter((def) => !ofDirectTo(def)).length === 1
+        ? active
+        : null;
+    const read = off
+      ? {
+          points: fixesOf(loaded).map(
+            /** @returns {PlanPoint} */
+            (icao, index) => ({ index, icao, at: null, mark: "" }),
+          ),
+          to: was.next,
+          direct: "",
+          approach: -1,
+        }
+      : pointsOf(fpl, segments, loaded, ownFirst, was);
+    if (!read) {
+      return null;
+    }
+    const { points } = read;
+    let { to, direct, approach } = read;
+
+    // A Direct-To off the flight plan: a point put before the one flown
+    // to, unless it is one of those to come. An airport ends the pilot log.
+    const planner = fms.flightPlanner;
+    if (planner && planner.activePlanIndex !== PRIMARY_PLAN) {
+      const other = planner.getActiveFlightPlan();
+      off = [...other.legs()][other.activeLateralLeg];
+    }
+    if (off) {
+      direct = "o";
+      const icao = fixIcaoOf(off.leg);
+      const ahead = points.findIndex(
+        (p, i) => i >= Math.max(1, to) && p.icao === icao,
+      );
+      if (ahead > 0) {
+        to = ahead;
+        off = null;
+      }
+    } else if (direct && to === 0) {
+      // Back to the first point. On the ground, none is flown yet.
+      off = onGround() ? null : { leg: { fixIcao: points[0].icao } };
+      direct = off ? direct : "";
+      to = was.to;
+    }
+    to = Math.max(1, Math.min(to, points.length - 1));
+    if (off) {
+      const icao = fixIcaoOf(off.leg);
+      if (icao === "") {
+        return null;
+      }
+      points.splice(to, 0, { icao, at: off, mark: "" });
+      approach += approach >= to ? 1 : 0;
+      if (icao.charAt(0) === "A") {
+        points.length = to + 1;
+        approach = approach > to ? -1 : approach;
+      }
+    }
+    return { points, to, direct, approach };
+  }
+
+  /**
+   * What readPlan returns, of the flight plan fpl alone, whose segments
+   * those are: to is 0 for a leg to the first point.
+   *
+   * No points are: the legs of a Direct-To, which fly to the one before
+   * them; those of a missed approach; holds and procedure turns, which mark
+   * the one before them, and vectors, which mark the next; and all that end
+   * at no fix. The airports the avionics put before an approach, one with
+   * each loaded in flight, the destination until then, are none either until
+   * they fly there, nor is one an arrival ends at, with the approach at
+   * another. An approach that begins at the point before it has that one. A
+   * runway is the destination, whose position it has, but a departure's the
+   * start; so is the airport an arrival without one ends at.
+   * @param {FlightPlan} fpl
+   * @param {any[]} segments
+   * @param {{ route: ServerRoute, plan: any }} loaded
+   * @param {boolean} ownFirst
+   * @param {PlanBefore} was
+   */
+  function pointsOf(fpl, segments, loaded, ownFirst, was) {
+    const S = sdk.FlightPlanSegmentType;
+    const fixes = fixesOf(loaded);
+    const start = fixes[0];
+    const last = fixes.length - 1;
+    const airport = loaded.plan.destination ? fixes[last] : "";
+    const destination = airportIcaoOf(fpl, "destination");
+    const enroute = fixes
+      .map((icao, index) => ({ index, icao }))
+      .slice(1, airport ? last : undefined);
+
+    const legsOf = (type) =>
+      segments
+        .filter((s) => s.segmentType === type)
+        .reduce((all, s) => all.concat(s.legs), /** @type {any[]} */ ([]))
+        .filter((def) => !ofDirectTo(def));
+    const inApproach = legsOf(S.Approach).length > 0;
+    // The airports put before the approach, not one the pilot added there or
+    // holds at. Without an approach, only the destination itself could be.
+    if (!inApproach) {
+      was.destinations.clear();
+    }
+    was.destinations.add(destination);
+    const put = new Set();
+    for (const type of [S.Enroute, S.Arrival]) {
+      const legs = legsOf(type);
+      while (
+        legs.length > 0 &&
+        !isHold(legs[legs.length - 1]) &&
+        was.destinations.has(fixIcaoOf(legs[legs.length - 1].leg))
+      ) {
+        put.add(legs.pop());
+      }
+    }
+
+    /** @type {PlanPoint[]} */
+    const points = [{ index: 0, icao: start, at: null, mark: "" }];
+    let started = false;
+    let vectors = false;
+    // The destination, which is added last, at its runway's leg where there
+    // is one; another airport than the route's has no index.
+    /** @type {PlanPoint} */
+    const end =
+      destination === airport
+        ? { index: last, icao: destination, at: null, mark: "" }
+        : { icao: destination, at: {}, mark: "" };
+    let approach = -1;
+    // Whether any is the route's but the start.
+    let ours = destination !== "" && destination === airport;
+    let before = 0;
+    const used = new Set();
+    // The route's point a fix is: the next after the one before it, else,
+    // e.g. of a fix the route has twice whose first is gone, any left.
+    const indexOf = (icao) => {
+      const left = enroute.filter((p) => p.icao === icao && !used.has(p.index));
+      const next = left.find((p) => p.index > before) || left[0];
+      return next && next.index;
+    };
+    const add = (point) => {
+      points.push(point);
+      point.mark = vectors ? VECTORS : point.mark;
+      vectors = false;
+    };
+
+    // The point each leg flies to: one past the last for the next to come.
+    let to = points.length;
+    let direct = "";
+    let flat = 0;
+    let target = { at: 0, isPoint: false };
+    for (const segment of segments) {
+      const type = segment.segmentType;
+      for (const def of segment.legs) {
+        const leg = def.leg;
+        const icao = fixIcaoOf(leg);
+        const flown = flat++ === fpl.activeLateralLeg;
+        if (ofDirectTo(def)) {
+          if (flown) {
+            to = target.at;
+            direct =
+              target.isPoint &&
+              !(
+                ownFirst &&
+                to === 0 &&
+                !was.past &&
+                directToCourse(leg) === undefined
+              )
+                ? "d"
+                : "";
+          }
+          continue;
+        }
+        const pastEnd = target.at === Infinity;
+        target = { at: points.length, isPoint: false };
+        const mark = isHold(def) ? HOLD : legIs(leg, [LEG.PI]) ? TURN : "";
+        if (def.flags & MISSED) {
+          target.at = Infinity;
+        } else if (mark) {
+          target.at = pastEnd ? Infinity : points.length - 1;
+          const marked = points[target.at] || end;
+          marked.mark = marked.mark || mark;
+        } else if (
+          legIs(leg, BY_HAND) ||
+          (type === S.Approach && legIs(leg, [LEG.ThruDiscontinuity]))
+        ) {
+          vectors = true;
+        } else if (legIs(leg, TO_FIX) && icao !== "") {
+          const isRunway = icao.charAt(0) === "R";
+          target.isPoint = true;
+          if (
+            (type === S.Departure && isRunway) ||
+            (!started &&
+              (icao === start ||
+                (type === S.Departure && icao.charAt(0) === "A")))
+          ) {
+            target.at = 0;
+          } else if (
+            type === S.Destination ||
+            isRunway ||
+            (type === S.Arrival && icao === destination)
+          ) {
+            target.at = Infinity;
+            end.at = isRunway ? def : end.at;
+          } else if (
+            type === S.Approach &&
+            approach < 0 &&
+            !vectors &&
+            points.length > 1 &&
+            points[points.length - 1].icao === icao
+          ) {
+            approach = target.at = points.length - 1;
+          } else {
+            const index = indexOf(icao);
+            ours = ours || index !== undefined || icao === airport;
+            if (
+              index === undefined &&
+              put.has(def) &&
+              !flown &&
+              !ofDirectTo(segment.legs[segment.legs.indexOf(def) + 1] || {})
+            ) {
+              target.isPoint = false;
+            } else {
+              if (type === S.Approach && approach < 0) {
+                approach = points.length;
+              }
+              add({
+                index,
+                icao,
+                at: index === undefined ? def : null,
+                mark: "",
+              });
+              if (index !== undefined) {
+                used.add(index);
+                before = index;
+              }
+            }
+          }
+          started = true;
+        }
+        if (flown) {
+          to = target.at;
+        }
+      }
+    }
+
+    was.past = was.past || (fpl.activeLateralLeg < flat && to > 0);
+    if (destination !== "") {
+      add(end);
+    }
+    if (!ours) {
+      return null;
+    }
+    if (inApproach && approach < 0) {
+      approach = points.length - 1;
+    }
+    return { points, to: Math.min(to, points.length - 1), direct, approach };
+  }
+
+  /**
+   * Tells the EFB app's pilot log what the avionics fly, once that is no
+   * longer the route as loaded: its points and the one flown to, as one
+   * text the route plugin sends with each request, see pollUrl, and
+   * SkyDemonConnect hands on, see routeserver.PlanParam. The EFB app reads
+   * it, see planOf there. "" says that the pilot log is SkyDemon's.
+   *
+   * It is compared with the flight plan as it was right after the load, not
+   * with SkyDemon's points: the avionics leave out doubled fixes, and may
+   * refuse some.
+   */
+  class AvionicsPlan {
+    /** @param {boolean} ownFirst see readPlan */
+    constructor(ownFirst) {
+      this.ownFirst = ownFirst;
+      /** @type {{ route: ServerRoute, plan: any } | null} */
+      this.loaded = null;
+      // The points as loaded, and whether they, or the way to them, were
+      // changed since.
+      this.asLoaded = "";
+      this.changed = false;
+      /** @type {PlanBefore} */
+      this.was = { to: 1, next: 0, past: false, destinations: new Set() };
+      // The last text, and the reads in a row without a position of each
+      // point.
+      this.told = "";
+      this.nowhere = 0;
+      /** @type {Map<string, any>} */
+      this.facilities = new Map();
+      this.failed = false;
+    }
+
+    /**
+     * Follows loaded, just loaded into fms.
+     * @param {Fms} fms
+     * @param {{ route: ServerRoute, plan: any }} loaded
+     */
+    follow(fms, loaded) {
+      this.loaded = loaded;
+      this.asLoaded = "";
+      this.changed = false;
+      this.was = { to: 1, next: 0, past: false, destinations: new Set() };
+      this.told = "";
+      this.nowhere = 0;
+      try {
+        this.asLoaded = this.signature(this.read(fms));
+      } catch (e) {
+        this.fails(e);
+      }
+    }
+
+    /**
+     * The text of now: the last one still while a load runs, as loading
+     * says, or the flight plan is being changed, see changing. Never fails.
+     * @param {Fms | null} fms
+     * @param {() => boolean} loading
+     * @param {() => boolean} busy
+     */
+    text(fms, loading, busy) {
+      try {
+        if (this.loaded && fms && !loading() && !changing(fms, busy)) {
+          this.told = this.now(fms);
+        }
+      } catch (e) {
+        this.told = "";
+        this.fails(e);
+      }
+      return this.told;
+    }
+
+    fails(e) {
+      if (!this.failed) {
+        this.failed = true;
+        console.error(
+          "[SkyDemonConnect] flight plan not read for the pilot log: " +
+            errorText(e),
+        );
+      }
+    }
+
+    read(fms) {
+      const { was } = this;
+      const read =
+        this.loaded && fms.hasPrimaryFlightPlan()
+          ? readPlan(fms, this.loaded, this.ownFirst, was)
+          : null;
+      if (read) {
+        const next = read.points.slice(read.to).find((p) => p.index);
+        was.to = read.to;
+        was.next = next && next.index ? next.index : was.next;
+      }
+      return read;
+    }
+
+    /** What of read's result a change of the pilot's changes. */
+    signature(read) {
+      return read
+        ? read.points
+            .map((p) => (p.index === undefined ? p.icao : p.index) + p.mark)
+            .concat(read.approach >= 0 ? "approach" : [])
+            .join(",")
+        : "";
+    }
+
+    now(fms) {
+      const read = this.read(fms);
+      if (!read || !this.loaded) {
+        return "";
+      }
+      if (read.direct || this.signature(read) !== this.asLoaded) {
+        this.changed = true;
+      }
+      if (!this.changed) {
+        return "";
+      }
+      const points = [];
+      /** @type {{ from: number, to: number } | null} */
+      let run = null;
+      for (const p of read.points) {
+        if (p.index !== undefined && !p.at && !p.mark) {
+          if (run && run.to === p.index - 1) {
+            run.to = p.index;
+          } else {
+            run = { from: p.index, to: p.index };
+            points.push(run);
+          }
+          continue;
+        }
+        run = null;
+        const text = this.pointText(fms, p);
+        if (text === "") {
+          this.nowhere++;
+          return this.nowhere < NOWHERE_READS ? this.told : "";
+        }
+        points.push(text);
+      }
+      this.nowhere = 0;
+      const text = [
+        this.loaded.route.id,
+        read.to,
+        read.direct,
+        read.approach < 0
+          ? ""
+          : read.approach + "_" + this.approachName(fms).trim(),
+      ]
+        .concat(
+          points.map((p) =>
+            typeof p === "string"
+              ? p
+              : p.from === p.to
+                ? String(p.from)
+                : p.from + "-" + p.to,
+          ),
+        )
+        .join("~");
+      return text.length <= PLAN_TEXT_MAX ? text : "";
+    }
+
+    /**
+     * p, a point of readPlan's, as the text has it: a point of the route by
+     * its index, any other by its name after a dot, then its position, but
+     * for a point of the route as SkyDemon has it, and its mark. "" for one
+     * without a position yet.
+     */
+    pointText(fms, p) {
+      const name =
+        p.index === undefined ? "." + p.icao.substring(7).trim() : p.index;
+      const mark = p.mark ? "_" + p.mark : "";
+      if (!p.at) {
+        return name + mark;
+      }
+      const at = this.positionOf(fms, p);
+      return at
+        ? name + "_" + at.lat.toFixed(4) + "_" + at.lon.toFixed(4) + mark
+        : "";
+    }
+
+    /**
+     * Where p is: where the avionics calculated its leg's end, else as the
+     * leg has it, which legs on the way don't, else its facility.
+     */
+    positionOf(fms, p) {
+      const known = (lat, lon) =>
+        Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0)
+          ? { lat, lon }
+          : null;
+      const { endLat, endLon } = p.at.calculated || {};
+      const leg = p.at.leg || {};
+      const at = known(endLat, endLon) || known(leg.lat, leg.lon);
+      if (at) {
+        return at;
+      }
+      const fac = this.facilityOf(fms, p.icao);
+      return fac ? known(fac.lat, fac.lon) : null;
+    }
+
+    /** The sim's facility of icao once it answered, looked up once. */
+    facilityOf(fms, icao) {
+      const type = facilityTypeOf(icao);
+      if (!this.facilities.has(icao) && type !== undefined && fms.facLoader) {
+        this.facilities.set(icao, null);
+        facility(fms.facLoader, type, icao)
+          .then((fac) => this.facilities.set(icao, fac))
+          .catch((e) => {
+            console.log(
+              "[SkyDemonConnect] " +
+                icao +
+                " of the flight plan not looked up: " +
+                errorText(e),
+            );
+          });
+      }
+      return this.facilities.get(icao) || null;
+    }
+
+    /**
+     * The name of the approach loaded, as the avionics show it, "" until
+     * its airport's data are there, or should they not tell it.
+     */
+    approachName(fms) {
+      try {
+        const F = garmin && garmin.FmsUtils;
+        const fpl = fms.getPrimaryFlightPlan();
+        const icao = airportIcaoOf(fpl, "destination");
+        const at = F && icao !== "" ? this.facilityOf(fms, icao) : null;
+        const approach = at && F.getApproachFromPlan(fpl, at);
+        return approach
+          ? F.getApproachNameAsString(approach)
+              // It joins "RNAV" and "GPS" or "RNP", which they show apart.
+              .replace(/^RNAV(?=GPS|RNP)/, "RNAV ")
+              .replace(/[^ -}]|_/g, " ")
+              .slice(0, APPROACH_NAME_MAX)
+          : "";
+      } catch (e) {
+        this.fails(e);
+        return "";
+      }
     }
   }
 
@@ -15497,9 +16113,13 @@
       // the flight plan the G1000 loaded of its own, as planSignature has
       // it, null until ownLoaded: see foreignPlan. It loads it again in
       // each flight: not a change of the pilot's.
+      // avionicsPlan tells the EFB app's pilot log where the avionics' flight
+      // plan is another than the route as loaded, see pollUrl.
       this.loadedPlan = null;
       this.loaded = null;
       this.ownPlan = null;
+      /** @type {AvionicsPlan} */
+      this.avionicsPlan = new AvionicsPlan(this.avionics.client === "g3x");
     }
 
     /**
@@ -16553,12 +17173,18 @@
      * logs and hands on to the EFB app's page while the plugin asks, and
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
      * notes, what it logged of how it set the cockpit, see setupNote, for
-     * the log.
+     * the log. plan is what the avionics fly where that is no longer the
+     * route as loaded, for the EFB app's pilot log, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {
       const failed = this.failedSave;
       const state = this.setupDone ? this.setup.pending() : this.setup.state;
+      const plan = this.avionicsPlan.text(
+        this.fms(),
+        () => this.loading > 0,
+        this.busy,
+      );
       return (
         this.url +
         (failed && failed.loadFailed
@@ -16576,6 +17202,7 @@
           : "") +
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
+        (plan ? "&plan=" + queryValue(plan) : "") +
         notesQuery(notes || [])
       );
     }
@@ -18038,6 +18665,7 @@
         route: routeSignature(fms),
       };
       this.loaded = { route, plan, text: "" };
+      this.avionicsPlan.follow(fms, this.loaded);
       this.dealt = { key: saveOf(route).key, landing: this.blocks.landings };
       // A landing the block times told since the last poll, see
       // watchBlocks, is taken first, see CockpitSetup.flown: the route
@@ -18507,6 +19135,22 @@
   }
 
   /**
+   * Whether the flight plan is being changed, by a batch of changes, here
+   * or, as busy says, of another instrument. Not where an older framework
+   * has no batches.
+   * @param {Fms} fms
+   */
+  function changing(fms, busy) {
+    const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
+    if (!fpl || typeof fpl.getBatchStack !== "function") {
+      return false;
+    }
+    // Undefined without an open batch.
+    const batches = fpl.getBatchStack();
+    return (!!batches && batches.length > 0) || busy();
+  }
+
+  /**
    * Waits while the flight plan is being changed as a whole, e.g. by a
    * route the G1000 loads, or, as busy says, in another instrument, see
    * syncedBatches, for IDLE_MS at most: v2 refuses to load a route
@@ -18516,13 +19160,7 @@
   async function idle(fms, busy = () => false) {
     const until = Date.now() + IDLE_MS;
     while (Date.now() < until) {
-      const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
-      if (!fpl || typeof fpl.getBatchStack !== "function") {
-        return;
-      }
-      // Undefined without an open batch.
-      const batches = fpl.getBatchStack();
-      if ((!batches || batches.length === 0) && !busy()) {
+      if (!changing(fms, busy)) {
         return;
       }
       await sleep(IDLE_POLL_MS);

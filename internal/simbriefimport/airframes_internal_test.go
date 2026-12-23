@@ -128,14 +128,14 @@ func TestAirframesByModel(t *testing.T) {
 	pilot := sbUser(t, "pilot")
 	a := NewAirframes(dir, l)
 
-	a.Note(airframePlan("D-EGRU", "1_1", "C182"), pilot)
-	a.Note(airframePlan("D-EGRU", "1_2", "BE36"), pilot)
+	a.Note(airframePlan("D-EXXA", "1_1", "C182"), pilot)
+	a.Note(airframePlan("D-EXXA", "1_2", "BE36"), pilot)
 	a.Note(&simbrief.Plan{
-		Registration: "D-EGRU", AirframeID: "1_3", AirframeType: "C208", AircraftType: "C210",
+		Registration: "D-EXXA", AirframeID: "1_3", AirframeType: "C208", AircraftType: "C210",
 	}, pilot)
 
 	ids := func() []string {
-		all := NewAirframes(dir, l).Of("D-EGRU", pilot)
+		all := NewAirframes(dir, l).Of("D-EXXA", pilot)
 
 		out := make([]string, 0, len(all))
 		for _, k := range all {
@@ -158,10 +158,10 @@ func TestAirframesByModel(t *testing.T) {
 
 	// Of the C210's ICAO type, and of the BE36's ID; SimBrief's own of
 	// the C182's model replaces only one of SimBrief's own.
-	a.Note(airframePlan("D-EGRU", "1_4", "C210"), pilot)
-	a.Note(airframePlan("D-EGRU", "", "C182"), pilot)
-	a.Note(airframePlan("D-EGRU", "", "T182"), pilot)
-	a.Note(airframePlan("D-EGRU", "1_2", "BE35"), pilot)
+	a.Note(airframePlan("D-EXXA", "1_4", "C210"), pilot)
+	a.Note(airframePlan("D-EXXA", "", "C182"), pilot)
+	a.Note(airframePlan("D-EXXA", "", "T182"), pilot)
+	a.Note(airframePlan("D-EXXA", "1_2", "BE35"), pilot)
 
 	if got, want := ids(), []string{
 		"1_2:BE35/BE35",
@@ -176,8 +176,8 @@ func TestAirframesByModel(t *testing.T) {
 	}
 
 	// One of no type known replaces only one of none.
-	a.Note(airframePlan("D-EGRU", "1_5", ""), pilot)
-	a.Note(airframePlan("D-EGRU", "1_6", ""), pilot)
+	a.Note(airframePlan("D-EXXA", "1_5", ""), pilot)
+	a.Note(airframePlan("D-EXXA", "1_6", ""), pilot)
 
 	if got, want := ids(), []string{
 		"1_6:/", "1_2:BE35/BE35", ":T182/T182", "1_4:C210/C210", "1_1:C182/C182",
@@ -638,8 +638,8 @@ func TestAirframesPassengersRoundTrip(t *testing.T) {
 		imp := newTypeImport(t)
 		a, pilot := NewAirframes(t.TempDir(), testutil.Log(t)), sbUser(t, "pilot")
 
-		err := os.WriteFile(filepath.Join(imp.aircraft, "Cessna 182 (D-EGRU).aircraft"), []byte(
-			`<Aircraft Name="Cessna 182" Registration="D-EGRU" Type="C182" EmptyWeight="900">`+
+		err := os.WriteFile(filepath.Join(imp.aircraft, "Cessna 182 (D-EXXA).aircraft"), []byte(
+			`<Aircraft Name="Cessna 182" Registration="D-EXXA" Type="C182" EmptyWeight="900">`+
 				`<LoadingPoints><FuelLoadingPoint Name="Left" DefaultValue="100" />`+
 				`<LoadingPoint Name="Pilot" DefaultValue="80" />`+
 				`<LoadingPoint Name="Front passenger" DefaultValue="0" />`+
@@ -651,7 +651,7 @@ func TestAirframesPassengersRoundTrip(t *testing.T) {
 		}
 
 		plan := imp.plan
-		plan.Registration, plan.AircraftType, plan.AirframeType = "DEGRU", "C182", "C182"
+		plan.Registration, plan.AircraftType, plan.AirframeType = "DEXXA", "C182", "C182"
 		plan.AirframeID = "123456_1582090020"
 		plan.Payload = simbrief.Payload{
 			Passengers: 2, PassengerKg: 80, Known: true, OEWKg: oew, OEWKnown: true,

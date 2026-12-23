@@ -1,0 +1,847 @@
+// Unit tests of what the route plugin tells the EFB app's pilot log of the
+// avionics' flight plan, see AvionicsPlan: see load.js. The legs are those
+// the avionics' own FMS makes, by its source.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const {
+  load,
+  simVar,
+  settle,
+  quietConsole,
+  PLAN_FRAMEWORK,
+} = require("./load.js");
+
+const [DEPARTURE, ENROUTE, DESTINATION, ARRIVAL, APPROACH] = [1, 2, 3, 4, 5];
+const GAP = { type: 99 };
+const VECTORED = { type: 100 };
+
+/** A plugin's scope, off the ground, with the Garmin framework garmin. */
+function plugin(garmin) {
+  const { console, logged } = quietConsole();
+  const vars = { "SIM ON GROUND": 0 };
+  const scope = load(
+    "SkyDemonConnect/route-plugin.js",
+    {
+      console,
+      SimVar: simVar(vars),
+      garminsdk: garmin,
+      msfssdk: Object.assign(
+        {
+          registerPlugin: () => {},
+          AvionicsPlugin: class {},
+          FacilityType: {
+            Airport: "A",
+            VOR: "V",
+            NDB: "N",
+            Intersection: "W",
+            USR: "U",
+          },
+        },
+        PLAN_FRAMEWORK,
+      ),
+    },
+    ["AvionicsPlan"],
+  );
+  return Object.assign(scope, { logged, vars });
+}
+
+const airport = (id) => "AED    " + id.padEnd(5);
+const fix = (id) => "WED    " + id.padEnd(5);
+const icaoOf = (id) => (/^ED/.test(id) ? airport(id) : fix(id));
+
+/** A leg to id, by default a track to it; at, its position [lat, lon]. */
+function leg(id, more = {}, at = null, flags = 0) {
+  const def = {
+    leg: Object.assign({ type: 18, fixIcao: id ? icaoOf(id) : "" }, more),
+    flags,
+  };
+  return at
+    ? Object.assign(def, { calculated: { endLat: at[0], endLon: at[1] } })
+    : def;
+}
+
+const runway = (at) =>
+  leg("", { fixIcao: "RED EDBB24  ", lat: at[0], lon: at[1] });
+
+/** The three legs of a Direct-To to id, on course, if given. */
+const direct = (id, course, at) => [
+  leg("", GAP, null, 1),
+  leg("", { type: 15 }, null, 1),
+  leg(
+    id,
+    course === undefined ? { type: 7, course: 12 } : { type: 4, course },
+    at,
+    1,
+  ),
+];
+
+/**
+ * The route by ids as the plugin loaded it, see AvionicsPlan.follow, the
+ * ends that are airports by their code taken as departure and destination,
+ * and fms, the avionics', whose flight plan has it. fms.set(segments,
+ * active, off) changes that: segments as { type: legs }, off the active
+ * leg of a flight plan of a Direct-To off the route.
+ */
+function loaded(ids, { garmin, facilities = {}, g3x = false } = {}) {
+  const s = plugin(garmin);
+  const isAirport = (id) => /^ED/.test(id);
+  const legs = ids.map((id, index) => ({
+    index,
+    fix: { icao: icaoOf(id) },
+    userFac: null,
+  }));
+  const departure = isAirport(ids[0]) ? legs.shift().fix : null;
+  const destination = isAirport(ids[ids.length - 1]) ? legs.pop().fix : null;
+  const route = { id: "9f2c", points: ids.map(() => ({ lat: 50, lon: 7 })) };
+  const state = { segments: [], active: 1, off: null, destination, batch: [] };
+  const fpl = {
+    segments: () =>
+      state.segments
+        .map(([segmentType, of], segmentIndex) => ({
+          segmentIndex,
+          segmentType,
+          legs: of,
+        }))
+        .values(),
+    get activeLateralLeg() {
+      return state.active;
+    },
+    get destinationAirport() {
+      return state.destination ? state.destination.icao : undefined;
+    },
+    procedureDetails: {},
+    getBatchStack: () => state.batch,
+  };
+  const looked = [];
+  const fms = {
+    state,
+    looked,
+    facLoader: {
+      getFacility: async (type, icao) => {
+        looked.push(type + ":" + icao);
+        const fac = facilities[icao.substring(7).trim()];
+        if (!fac) {
+          throw new Error("none");
+        }
+        return Object.assign({ icao }, fac);
+      },
+    },
+    hasPrimaryFlightPlan: () => true,
+    getPrimaryFlightPlan: () => fpl,
+    flightPlanner: {
+      get activePlanIndex() {
+        return state.off ? 1 : 0;
+      },
+      getActiveFlightPlan: () =>
+        state.off
+          ? { activeLateralLeg: 2, legs: () => state.off.values() }
+          : fpl,
+    },
+    set: (segments, active = 1, off = null) =>
+      Object.assign(state, { segments, active, off }),
+  };
+  const asLoaded = () => [
+    [DEPARTURE, departure ? [leg(ids[0], { type: 15 })] : []],
+    [ENROUTE, legs.map((p, i) => leg(ids[p.index], { type: i ? 18 : 15 }))],
+    [DESTINATION, destination ? [leg(ids[ids.length - 1])] : []],
+  ];
+  fms.set(asLoaded());
+  const plan = new s.AvionicsPlan(g3x);
+  plan.follow(fms, { route, plan: { departure, destination, legs } });
+  let loading = false;
+  return {
+    s,
+    fms,
+    plan,
+    asLoaded,
+    hold: (is) => {
+      loading = is;
+    },
+    text: () =>
+      plan.text(
+        fms,
+        () => loading,
+        () => false,
+      ),
+  };
+}
+
+const ROUTE = ["EDAA", "ALFA", "BRAVO", "EDBB"];
+
+/**
+ * What ROUTE's plugin tells with segments, as fms.set takes them, but only
+ * those given, the others as loaded.
+ */
+function told(segments, active, off, options) {
+  const l = loaded(ROUTE, options);
+  l.fms.set(
+    [
+      ...l
+        .asLoaded()
+        .filter(([type]) => type !== DESTINATION || !segments.gone)
+        .map(([type, legs]) => [type, segments[type] || legs]),
+      ...(segments[ARRIVAL] ? [[ARRIVAL, segments[ARRIVAL]]] : []),
+      ...(segments[APPROACH] ? [[APPROACH, segments[APPROACH]]] : []),
+    ],
+    active,
+    off,
+  );
+  return l.text();
+}
+
+const ENROUTE_LEGS = [leg("ALFA", { type: 15 }), leg("BRAVO")];
+const TAGIL = [51.075, 7.1];
+const OSPAK = [51.014, 6.922];
+const RUNWAY = [50.88, 7.12];
+
+/** An approach's segment and the destination's, emptied, with legs. */
+const approach = (legs, enroute = ENROUTE_LEGS) => ({
+  [ENROUTE]: enroute,
+  [APPROACH]: legs,
+  gone: true,
+});
+
+test("nothing is told while the flight plan is the route as loaded", () => {
+  const l = loaded(ROUTE);
+  assert.equal(l.text(), "");
+  // Nor with another leg activated by hand.
+  l.fms.set(l.asLoaded(), 2);
+  assert.equal(l.text(), "");
+  assert.deepEqual(l.s.logged.error, []);
+});
+
+test("nor where the avionics dropped a doubled fix as they loaded it", () => {
+  const l = loaded(["EDAA", "ALFA", "ALFA", "BRAVO", "EDBB"]);
+  const dropped = [
+    [DEPARTURE, [leg("EDAA")]],
+    [ENROUTE, [leg("ALFA"), leg("BRAVO")]],
+    [DESTINATION, [leg("EDBB")]],
+  ];
+  l.fms.set(dropped);
+  l.plan.follow(l.fms, l.plan.loaded);
+  assert.equal(l.text(), "");
+});
+
+test("a point added, removed, and put elsewhere", () => {
+  assert.equal(
+    told({ [ENROUTE]: [leg("ALFA"), leg("MIKE", {}, TAGIL), leg("BRAVO")] }, 2),
+    "9f2c~2~~~0-1~.MIKE_51.0750_7.1000~2-3",
+  );
+  assert.equal(told({ [ENROUTE]: [leg("BRAVO")] }), "9f2c~1~~~0~2-3");
+  assert.equal(
+    told({ [ENROUTE]: [leg("BRAVO"), leg("ALFA")] }),
+    "9f2c~1~~~0~2~1~3",
+  );
+});
+
+test("a flight plan changed back to the route is told still", () => {
+  const l = loaded(ROUTE);
+  l.fms.set([
+    [DEPARTURE, [leg("EDAA")]],
+    [ENROUTE, [leg("ALFA")]],
+    [DESTINATION, [leg("EDBB")]],
+  ]);
+  assert.equal(l.text(), "9f2c~1~~~0-1~3");
+  l.fms.set(l.asLoaded(), 2);
+  assert.equal(l.text(), "9f2c~2~~~0-3");
+  // Until the next load.
+  l.plan.follow(l.fms, l.plan.loaded);
+  assert.equal(l.text(), "");
+});
+
+test("a Direct-To's legs are no points: its target is flown to", () => {
+  assert.equal(
+    told({ [ENROUTE]: [...ENROUTE_LEGS, ...direct("BRAVO", 77)] }, 5),
+    "9f2c~2~d~~0-3",
+  );
+  // One kept by a load counts as well, and once it was flown.
+  const l = loaded(ROUTE);
+  const [departure, , ...rest] = l.asLoaded();
+  const enroute = [...ENROUTE_LEGS, ...direct("BRAVO", 77)];
+  l.fms.set([departure, [ENROUTE, enroute], ...rest], 5);
+  l.plan.follow(l.fms, l.plan.loaded);
+  assert.equal(l.text(), "9f2c~2~d~~0-3");
+  l.fms.set(l.asLoaded(), 3);
+  assert.equal(l.text(), "9f2c~3~~~0-3");
+});
+
+test("a Direct-To off the route is put before the point flown to", () => {
+  const off = direct("OFFRT", undefined, OSPAK);
+  assert.equal(told({}, 2, off), "9f2c~2~o~~0-1~.OFFRT_51.0140_6.9220~2-3");
+  // The approach after it starts one later.
+  assert.equal(
+    told(approach([leg("TAGIL", {}, TAGIL), runway(RUNWAY)]), 2, off),
+    "9f2c~2~o~4_~0-1~.OFFRT_51.0140_6.9220~2~.TAGIL_51.0750_7.1000~3_50.8800_7.1200",
+  );
+  // An airport ends the list, and with it an approach after it.
+  assert.equal(
+    told(
+      approach([leg("TAGIL", {}, TAGIL), runway(RUNWAY)]),
+      2,
+      direct("EDZZ", undefined, OSPAK),
+    ),
+    "9f2c~2~o~~0-1~.EDZZ_51.0140_6.9220",
+  );
+  // One of the points to come is that one.
+  assert.equal(told({}, 1, direct("EDBB")), "9f2c~3~o~~0-3");
+  // One passed is put in again.
+  assert.equal(
+    told({}, 2, direct("ALFA", 90, TAGIL)),
+    "9f2c~2~o~~0-1~.ALFA_51.0750_7.1000~2-3",
+  );
+});
+
+test("a Direct-To back to the departure airport ends the list", () => {
+  const l = loaded(ROUTE);
+  l.fms.set(
+    [
+      [DEPARTURE, l.asLoaded()[0][1]],
+      [ENROUTE, [leg("ALFA")]],
+    ],
+    1,
+  );
+  l.fms.state.destination = null;
+  assert.equal(l.text(), "9f2c~1~~~0-1");
+  l.fms.set(
+    [
+      [DEPARTURE, [leg("EDAA", {}, RUNWAY), ...direct("EDAA", undefined)]],
+      ...l.asLoaded().slice(1),
+    ],
+    3,
+  );
+  l.plan.facilities.set(airport("EDAA"), { lat: 50, lon: 7 });
+  // From the way to the first point, and from that to the second.
+  assert.equal(l.text(), "9f2c~1~d~~0~.EDAA_50.0000_7.0000");
+  const back = l.fms.state.segments;
+  l.fms.set(l.asLoaded(), 2);
+  l.text();
+  l.fms.set(back, 3);
+  assert.equal(l.text(), "9f2c~2~d~~0-1~.EDAA_50.0000_7.0000");
+  // Not before the takeoff, where no leg is flown yet.
+  l.s.vars["SIM ON GROUND"] = 1;
+  assert.equal(l.text(), "9f2c~2~~~0-2");
+});
+
+test("the G3X Touch's own Direct-To to the first point isn't the pilot's, one back there is", () => {
+  const l = loaded(ROUTE, { g3x: true });
+  const own = [
+    [DEPARTURE, [leg("EDAA", {}, RUNWAY), ...direct("EDAA")]],
+    ...l.asLoaded().slice(1),
+  ];
+  l.fms.set(own, 3);
+  l.plan.follow(l.fms, l.plan.loaded);
+  assert.equal(l.text(), "");
+  // Gone on to the first point on the way.
+  l.fms.set(own, 4);
+  assert.equal(l.text(), "");
+  l.plan.facilities.set(airport("EDAA"), { lat: 50, lon: 7 });
+  l.fms.set(own, 3);
+  assert.equal(l.text(), "9f2c~1~d~~0~.EDAA_50.0000_7.0000");
+});
+
+test("the G3X Touch's Direct-To off the route empties its flight plan: its point is put into the route", () => {
+  const l = loaded(ROUTE, { g3x: true });
+  // Its flight plan with id alone, in the segment it puts it in.
+  const alone = (id, at) =>
+    l.fms.set(
+      [
+        [
+          /^ED/.test(id) ? DEPARTURE : ENROUTE,
+          [leg(id, {}, at), ...direct(id, undefined, at)],
+        ],
+      ],
+      3,
+    );
+  l.fms.set(l.asLoaded(), 2);
+  assert.equal(l.text(), "");
+  l.fms.state.destination = null;
+  alone("OFFRT", OSPAK);
+  assert.equal(l.text(), "9f2c~2~o~~0-1~.OFFRT_51.0140_6.9220~2-3");
+  assert.equal(l.text(), "9f2c~2~o~~0-1~.OFFRT_51.0140_6.9220~2-3");
+  // Another one takes its place, and an airport ends the list.
+  alone("MIKE", TAGIL);
+  assert.equal(l.text(), "9f2c~2~o~~0-1~.MIKE_51.0750_7.1000~2-3");
+  alone("EDZZ", OSPAK);
+  assert.equal(l.text(), "9f2c~2~o~~0-1~.EDZZ_51.0140_6.9220");
+  // A point of the route's isn't in its flight plan anymore either.
+  alone("BRAVO", TAGIL);
+  assert.equal(l.text(), "9f2c~2~o~~0-3");
+  alone("EDBB", TAGIL);
+  assert.equal(l.text(), "9f2c~3~o~~0-3");
+  alone("EDAA", TAGIL);
+  assert.equal(l.text(), "9f2c~3~o~~0-2~.EDAA_51.0750_7.1000");
+  // On the ground it is the first point of another flight plan.
+  l.s.vars["SIM ON GROUND"] = 1;
+  assert.equal(l.text(), "");
+  l.s.vars["SIM ON GROUND"] = 0;
+  // Loaded so, e.g. from an airport back to it, it is the route.
+  l.plan.follow(l.fms, l.plan.loaded);
+  assert.equal(l.text(), "");
+});
+
+test("a point left alone in the G1000's flight plan is all of it", () => {
+  const enroute = [leg("BRAVO"), ...direct("BRAVO")];
+  const l = loaded(ROUTE);
+  l.fms.state.destination = null;
+  l.fms.set([[ENROUTE, enroute]], 3);
+  assert.equal(l.text(), "9f2c~1~d~~0~2");
+});
+
+test("an approach's points come before the destination, at its runway", () => {
+  assert.equal(
+    told(
+      approach([
+        leg("TAGIL", { type: 15 }, TAGIL),
+        leg("TAGIL", { type: 13 }),
+        leg("OSPAK", { type: 4 }, OSPAK),
+        runway(RUNWAY),
+      ]),
+    ),
+    "9f2c~1~~3_~0-2~.TAGIL_51.0750_7.1000_h~.OSPAK_51.0140_6.9220~3_50.8800_7.1200",
+  );
+  // One that ends at no runway: the airport is still the last.
+  assert.equal(
+    told(approach([leg("TAGIL", {}, TAGIL)])),
+    "9f2c~1~~3_~0-2~.TAGIL_51.0750_7.1000~3",
+  );
+  // A visual one with the runway alone has its line above that.
+  assert.equal(
+    told(approach([runway(RUNWAY)])),
+    "9f2c~1~~3_~0-2~3_50.8800_7.1200",
+  );
+});
+
+test("an arrival to no runway ends at the airport, which is the destination", () => {
+  const list = "~0-2~.TAGIL_51.0750_7.1000~3";
+  const legs = [leg("TAGIL", {}, TAGIL), leg("EDBB", {}, RUNWAY)];
+  const arrival = (of) => ({ [ARRIVAL]: of, gone: true });
+  assert.equal(told(arrival(legs)), "9f2c~1~~" + list);
+  assert.equal(told(arrival(legs), 4), "9f2c~4~~" + list);
+  assert.equal(
+    told(arrival([...legs, ...direct("EDBB")]), 7),
+    "9f2c~4~d~" + list,
+  );
+});
+
+test("a hold at the destination marks that, and is flown there", () => {
+  const hold = { type: 14 };
+  const at = [leg("EDBB"), leg("EDBB", hold)];
+  assert.equal(told({ [DESTINATION]: at }, 3), "9f2c~3~~~0-2~3_h");
+  assert.equal(told({ [DESTINATION]: at }, 4), "9f2c~3~~~0-2~3_h");
+  // By a Direct-To, whose legs come before it.
+  const [airportLeg, holdLeg] = at;
+  assert.equal(
+    told({ [DESTINATION]: [airportLeg, ...direct("EDBB"), holdLeg] }, 7),
+    "9f2c~3~~~0-2~3_h",
+  );
+  // At an approach's runway, with a missed approach's after it.
+  const legs = [
+    leg("TAGIL", {}, TAGIL),
+    runway(RUNWAY),
+    Object.assign(runway(RUNWAY), { leg: { ...runway(RUNWAY).leg, ...hold } }),
+    leg("HOLDX", {}, TAGIL, 2),
+    leg("HOLDX", hold, null, 2),
+  ];
+  for (const active of [4, 5]) {
+    assert.equal(
+      told(approach(legs), active),
+      "9f2c~4~~3_~0-2~.TAGIL_51.0750_7.1000~3_50.8800_7.1200_h",
+    );
+  }
+});
+
+test("a leg that names the fix it starts from ends at none", () => {
+  assert.equal(
+    told(
+      approach([
+        leg("TAGIL", {}, TAGIL),
+        // A procedure turn, a course to an altitude, one to a DME distance.
+        leg("TAGIL", { type: 16 }),
+        leg("TAGIL", { type: 8 }),
+        leg("TAGIL", { type: 9 }),
+        runway(RUNWAY),
+      ]),
+    ),
+    "9f2c~1~~3_~0-2~.TAGIL_51.0750_7.1000_t~3_50.8800_7.1200",
+  );
+});
+
+test("active legs that end at no fix", () => {
+  const legs = [
+    leg("TAGIL", {}, TAGIL),
+    leg("TAGIL", { type: 14 }),
+    leg("", { type: 21 }),
+    leg("OSPAK", {}, OSPAK),
+    runway(RUNWAY),
+    leg("HOLDX", {}, TAGIL, 2),
+    leg("HOLDX", { type: 14 }, null, 2),
+  ];
+  // Of the segments' legs, the approach's first is the fourth.
+  const flownTo = (i) => Number(told(approach(legs), 3 + i).split("~")[1]);
+  // The hold is at TAGIL, the heading leads to OSPAK, and the missed
+  // approach leaves the destination.
+  assert.deepEqual(
+    legs.map((def, i) => flownTo(i)),
+    [3, 3, 4, 4, 5, 5, 5],
+  );
+  // Direct to a point of the missed approach, neither.
+  assert.equal(
+    told(approach([...legs.slice(0, 6), ...direct("HOLDX")]), 11).slice(0, 8),
+    "9f2c~5~~",
+  );
+});
+
+test("vectors mark the point they lead to, loaded and activated", () => {
+  const loadedOnly = [
+    leg("", VECTORED),
+    leg("TAGIL", {}, TAGIL),
+    leg("OSPAK", {}, OSPAK, 16),
+    runway(RUNWAY),
+  ];
+  assert.equal(
+    told(approach(loadedOnly)),
+    "9f2c~1~~3_~0-2~.TAGIL_51.0750_7.1000_v~.OSPAK_51.0140_6.9220~3_50.8800_7.1200",
+  );
+  const activated = [
+    ...loadedOnly.slice(0, 2),
+    leg("", VECTORED, null, 8),
+    ...loadedOnly.slice(2),
+  ];
+  assert.equal(
+    told(approach(activated), 6),
+    "9f2c~4~~3_~0-2~.TAGIL_51.0750_7.1000_v~.OSPAK_51.0140_6.9220_v~3_50.8800_7.1200",
+  );
+  // The arrival's, flown by hand.
+  assert.equal(
+    told({
+      [ARRIVAL]: [
+        leg("ALFA", { type: 11 }),
+        leg("MIKE", { type: 22 }),
+        leg("MIKE", {}, TAGIL),
+      ],
+    }),
+    "9f2c~1~~~0-2~.MIKE_51.0750_7.1000_v~3",
+  );
+});
+
+test("the airport the avionics put before an approach is none until flown to", () => {
+  const legs = [leg("TAGIL", {}, TAGIL), runway(RUNWAY)];
+  const before = [...ENROUTE_LEGS, leg("EDBB", {}, RUNWAY)];
+  assert.equal(
+    told(approach(legs, before)),
+    "9f2c~1~~3_~0-2~.TAGIL_51.0750_7.1000~3_50.8800_7.1200",
+  );
+  // The avionics go there past the last point on the way.
+  assert.equal(
+    told(approach(legs, before), 3),
+    "9f2c~3~~4_~0-2~.EDBB_50.8800_7.1200~.TAGIL_51.0750_7.1000~3_50.8800_7.1200",
+  );
+  assert.equal(
+    told(approach(legs, [...before, ...direct("EDBB")]), 6).slice(0, 9),
+    "9f2c~3~d~",
+  );
+});
+
+/** Puts an approach at id into l's flight plan, after the enroute legs. */
+function approachAt(l, id, enroute, active = 1, more = []) {
+  l.fms.set(
+    [
+      [DEPARTURE, [leg("EDAA")]],
+      [ENROUTE, enroute],
+      ...more,
+      [APPROACH, [leg("OSPAK", {}, OSPAK), runway(RUNWAY)]],
+    ],
+    active,
+  );
+  l.fms.state.destination = { icao: airport(id) };
+}
+
+const TO_EDZZ = ".OSPAK_51.0140_6.9220~.EDZZ_50.8800_7.1200";
+const TO_EDBB = ".OSPAK_51.0140_6.9220~3_50.8800_7.1200";
+
+test("an approach at another airport: the list ends there", () => {
+  const l = loaded(ROUTE);
+  approachAt(l, "EDZZ", [...ENROUTE_LEGS, leg("EDBB", {}, TAGIL)]);
+  assert.equal(l.text(), "9f2c~1~~3_~0-2~" + TO_EDZZ);
+  // On a route without a point on the way too.
+  const short = loaded(["EDAA", "EDBB"]);
+  approachAt(short, "EDZZ", [leg("EDBB", {}, TAGIL)], 2);
+  assert.equal(short.text(), "9f2c~1~~1_~0~" + TO_EDZZ);
+});
+
+test("the airports of the approaches loaded before are none either", () => {
+  const l = loaded(ROUTE);
+  const [EDBB_, EDZZ_] = ["EDBB", "EDZZ"].map((id) => leg(id, {}, TAGIL));
+  const enroute = [...ENROUTE_LEGS, EDBB_];
+  approachAt(l, "EDZZ", enroute);
+  l.text();
+  approachAt(l, "EDBB", [...enroute, EDZZ_]);
+  assert.equal(l.text(), "9f2c~1~~3_~0-2~" + TO_EDBB);
+  // But the one they fly to.
+  approachAt(l, "EDBB", [...enroute, EDZZ_], 4);
+  assert.equal(l.text(), "9f2c~3~~4_~0-2~.EDZZ_51.0750_7.1000~" + TO_EDBB);
+  approachAt(l, "EDZZ", [...enroute, EDZZ_, EDBB_]);
+  assert.equal(l.text(), "9f2c~1~~3_~0-2~" + TO_EDZZ);
+});
+
+test("an airport of the route's or the pilot's before an approach stays", () => {
+  // One of the route's with a practice approach first.
+  const l = loaded(["EDAA", "ALFA", "EDDD", "EDBB"]);
+  const [EDDD_, EDBB_, EDYY_] = ["EDDD", "EDBB", "EDYY"].map((id) =>
+    leg(id, {}, TAGIL),
+  );
+  const enroute = [leg("ALFA"), EDDD_, EDBB_];
+  approachAt(l, "EDDD", enroute);
+  assert.equal(
+    l.text(),
+    "9f2c~1~~3_~0-2~.OSPAK_51.0140_6.9220~.EDDD_50.8800_7.1200",
+  );
+  approachAt(l, "EDBB", [...enroute, leg("EDDD")]);
+  assert.equal(l.text(), "9f2c~1~~3_~0-2~" + TO_EDBB);
+  // One the pilot put in, with an approach at the next one.
+  const added = loaded(ROUTE);
+  approachAt(added, "EDBB", [...ENROUTE_LEGS, EDYY_, EDBB_]);
+  assert.equal(added.text(), "9f2c~1~~4_~0-2~.EDYY_51.0750_7.1000~" + TO_EDBB);
+  // One the pilot holds at.
+  const hold = leg("EDBB", { type: 14 });
+  approachAt(added, "EDBB", [...ENROUTE_LEGS, EDBB_, hold], 4);
+  assert.equal(
+    added.text(),
+    "9f2c~3~~4_~0-2~.EDBB_51.0750_7.1000_h~" + TO_EDBB,
+  );
+  // The route's destination, which the pilot flies on from.
+  const on = loaded(ROUTE);
+  on.fms.set([
+    [ENROUTE, [...ENROUTE_LEGS, EDBB_]],
+    [DESTINATION, [leg("EDZZ", {}, OSPAK)]],
+  ]);
+  on.fms.state.destination = { icao: airport("EDZZ") };
+  on.text();
+  approachAt(on, "EDZZ", [...ENROUTE_LEGS, EDBB_, leg("EDZZ", {}, OSPAK)]);
+  assert.equal(on.text(), "9f2c~1~~4_~0-2~.EDBB_51.0750_7.1000~" + TO_EDZZ);
+});
+
+test("an arrival's airport is none with the approach at another", () => {
+  const l = loaded(ROUTE);
+  const arrival = [leg("STARA", {}, TAGIL), leg("EDBB", {}, RUNWAY)];
+  approachAt(l, "EDZZ", ENROUTE_LEGS, 1, [[ARRIVAL, arrival]]);
+  assert.equal(l.text(), "9f2c~1~~4_~0-2~.STARA_51.0750_7.1000~" + TO_EDZZ);
+});
+
+test("an approach that begins at the route's last point has that one", () => {
+  const legs = [leg("BRAVO", { type: 15 }, TAGIL), leg("OSPAK", {}, OSPAK)];
+  const before = [...ENROUTE_LEGS, leg("EDBB", {}, RUNWAY)];
+  const list = "~2_~0-2~.OSPAK_51.0140_6.9220~3";
+  assert.equal(told(approach(legs, before)), "9f2c~1~" + list);
+  // Flown to on the way or in the approach, and by a Direct-To there.
+  assert.equal(told(approach(legs, before), 2), "9f2c~2~" + list);
+  assert.equal(told(approach(legs, before), 4), "9f2c~2~" + list);
+  assert.equal(
+    told(
+      approach([legs[0], ...direct("BRAVO", undefined), legs[1]], before),
+      7,
+    ),
+    "9f2c~2~d" + list,
+  );
+  // Not one flown back to from the airport, nor by vectors.
+  assert.equal(
+    told(approach(legs, before), 3),
+    "9f2c~3~~4_~0-2~.EDBB_50.8800_7.1200~.BRAVO_51.0750_7.1000~.OSPAK_51.0140_6.9220~3",
+  );
+  assert.equal(
+    told(approach([leg("", VECTORED), ...legs], before)),
+    "9f2c~1~~3_~0-2~.BRAVO_51.0750_7.1000_v~.OSPAK_51.0140_6.9220~3",
+  );
+});
+
+test("a point the avionics moved into the approach or the departure stays the route's", () => {
+  assert.equal(
+    told(approach([leg("BRAVO", {}, TAGIL), runway(RUNWAY)], [leg("ALFA")])),
+    "9f2c~1~~2_~0-2~3_50.8800_7.1200",
+  );
+  assert.equal(
+    told({
+      [DEPARTURE]: [
+        // From a runway, with a climb first.
+        runway(RUNWAY),
+        leg("", { type: 2 }),
+        leg("MIKE", {}, TAGIL),
+        leg("ALFA"),
+      ],
+      [ENROUTE]: [leg("BRAVO")],
+    }),
+    "9f2c~1~~~0~.MIKE_51.0750_7.1000~1-3",
+  );
+});
+
+test("a departure's runway after its airport is the start, not the destination", () => {
+  const legs = [leg("EDAA"), runway(RUNWAY), leg("MIKE", {}, TAGIL)];
+  assert.equal(
+    told({ [DEPARTURE]: legs }, 1),
+    "9f2c~1~~~0~.MIKE_51.0750_7.1000~1-3",
+  );
+});
+
+test("a fix twice in the route keeps its own index", () => {
+  const ids = ["EDAA", "ALFA", "BRAVO", "ALFA", "CHARL", "EDAA"];
+  const l = loaded(ids);
+  const enroute = (...of) =>
+    l.fms.set([
+      [DEPARTURE, [leg("EDAA")]],
+      [ENROUTE, of.map((id) => leg(id))],
+      [DESTINATION, [leg("EDAA")]],
+    ]);
+  assert.equal(l.text(), "", "from an airport back to it");
+  enroute("BRAVO", "ALFA", "CHARL");
+  assert.equal(l.text(), "9f2c~1~~~0~2-5");
+  enroute("ALFA", "BRAVO", "CHARL");
+  assert.equal(l.text(), "9f2c~1~~~0-2~4-5");
+  enroute("ALFA", "CHARL");
+  assert.equal(l.text(), "9f2c~1~~~0-1~4-5");
+});
+
+test("a route between points that are no airports", () => {
+  const l = loaded(["ALFA", "BRAVO", "CHARL"]);
+  assert.equal(l.text(), "");
+  const legs = [leg("ALFA"), leg("CHARL")];
+  l.fms.set([[ENROUTE, legs]], 1);
+  assert.equal(l.text(), "9f2c~1~~~0~2");
+});
+
+test("an empty flight plan and another one than the route's tell nothing", () => {
+  const l = loaded(ROUTE);
+  l.fms.set([[ENROUTE, [leg("BRAVO")]]]);
+  l.fms.state.destination = null;
+  assert.equal(l.text(), "9f2c~1~~~0~2");
+  l.fms.set([[ENROUTE, []]], 0);
+  assert.equal(l.text(), "");
+  l.fms.set([[ENROUTE, [leg("EDAA"), leg("OTHER", {}, TAGIL)]]]);
+  assert.equal(l.text(), "");
+  assert.deepEqual(l.s.logged.error, []);
+});
+
+test("the last text stays while a load runs or the flight plan is being changed", () => {
+  const l = loaded(ROUTE);
+  l.fms.set([[ENROUTE, [leg("BRAVO")]]]);
+  const before = l.text();
+  l.fms.set([]);
+  l.fms.state.destination = null;
+  l.hold(true);
+  assert.equal(l.text(), before);
+  l.hold(false);
+  l.fms.state.batch = [{}];
+  assert.equal(l.text(), before);
+  l.fms.state.batch = [];
+  assert.equal(l.text(), "");
+});
+
+test("a point's position is its facility's where its leg has none", async () => {
+  const l = loaded(ROUTE, { facilities: { MIKE: { lat: 51.5, lon: -7 } } });
+  const put = (id, more) =>
+    l.fms.set(
+      [
+        [ENROUTE, [leg("ALFA"), leg(id, more)]],
+        [DESTINATION, [leg("EDBB")]],
+      ],
+      0,
+    );
+  l.fms.set([[ENROUTE, [leg("ALFA")]]], 0);
+  const before = l.text();
+  // Not 0/0, which a leg on the way may have.
+  put("MIKE", { lat: 0, lon: 0 });
+  assert.equal(l.text(), before, "the last text until it is known");
+  await settle();
+  assert.equal(l.text(), "9f2c~1~~~0-1~.MIKE_51.5000_-7.0000~3");
+  l.text();
+  assert.deepEqual(l.fms.looked, ["W:" + fix("MIKE")]);
+  // Never found: no list after a few reads.
+  put("NOVEM");
+  const texts = [];
+  for (let i = 0; i < 6; i++) {
+    texts.push(l.text());
+    await settle();
+  }
+  assert.equal(texts.lastIndexOf(texts[0]), 3);
+  assert.deepEqual(texts.slice(4), ["", ""]);
+});
+
+test("too long a text isn't told", () => {
+  const many = (n) =>
+    Array.from({ length: n }, (_, i) => leg("P" + i, {}, TAGIL));
+  const with_ = (n) =>
+    told({ [ENROUTE]: [...ENROUTE_LEGS, ...many(n)] }).length;
+  assert.ok(with_(100) > 1000);
+  assert.equal(with_(160), 0);
+});
+
+test("the approach's name comes once it is known, and never holds the list up", async () => {
+  const list = "~0-2~.TAGIL_51.0750_7.1000~3_50.8800_7.1200";
+  const garmin = {
+    FmsUtils: {
+      getApproachFromPlan: (fpl, at) => at.approaches[0],
+      getApproachNameAsString: (name) => name,
+    },
+  };
+  const with_ = (options) => {
+    const l = loaded(ROUTE, options);
+    l.fms.set(
+      [
+        [ENROUTE, ENROUTE_LEGS],
+        [APPROACH, [leg("TAGIL", {}, TAGIL), runway(RUNWAY)]],
+      ],
+      0,
+    );
+    return l;
+  };
+  // As the framework joins them, and one with what would end the name.
+  for (const [name, shown] of [
+    ["RNAVGPS Y 24 LNAV/VNAV", "RNAV GPS Y 24 LNAV/VNAV"],
+    ["RNAVRNP Z 24", "RNAV RNP Z 24"],
+    ["VOR–A", "VOR A"],
+    ["ILS_Y~24", "ILS Y 24"],
+  ]) {
+    const l = with_({ garmin, facilities: { EDBB: { approaches: [name] } } });
+    assert.equal(l.text(), "9f2c~1~~3_" + list);
+    await settle();
+    assert.equal(l.text(), "9f2c~1~~3_" + shown + list);
+  }
+  // Not looked up, not of this framework, or one that throws.
+  for (const options of [
+    { garmin },
+    { garmin: {} },
+    { garmin: undefined },
+    {
+      garmin: {
+        FmsUtils: {
+          getApproachFromPlan: () => {
+            throw new Error("odd");
+          },
+        },
+      },
+      facilities: { EDBB: {} },
+    },
+  ]) {
+    const other = with_(options);
+    other.text();
+    await settle();
+    assert.equal(other.text(), "9f2c~1~~3_" + list);
+  }
+});
+
+test("a flight plan that can't be read tells nothing, logged once", () => {
+  const l = loaded(ROUTE);
+  l.fms.set([[ENROUTE, [leg("BRAVO")]]]);
+  assert.notEqual(l.text(), "");
+  l.fms.getPrimaryFlightPlan = () => {
+    throw new Error("odd");
+  };
+  assert.equal(l.text(), "");
+  assert.equal(l.text(), "");
+  assert.equal(l.s.logged.error.length, 1);
+  assert.match(
+    l.s.logged.error[0],
+    /flight plan not read for the pilot log: odd/,
+  );
+});

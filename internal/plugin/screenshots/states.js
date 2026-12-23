@@ -281,8 +281,8 @@
    * Takes the SimVars of each step, a tick of a second or more apart, and
    * ticks the app's tracker with them, then shows its live log, with the
    * nearest of METARS, FIS in flight, and block times, as the Sender's
-   * tick does: of next's route then, shown with the facilities facs, where
-   * given.
+   * tick does, and the pilot log by what its planTold tells: of next's
+   * route then, shown with the facilities facs, where given.
    */
   function track(app, steps, next = null) {
     const { sender, values } = app;
@@ -291,7 +291,12 @@
     const d = sender.details.get();
     for (const step of steps) {
       Object.assign(values, step);
-      t = sender.tracker.tick(d && d.route);
+      t = sender.tracker.tick(
+        d && d.route,
+        null,
+        (now) =>
+          d && sender.planLog.look(d, sender.planText(), sender.tracker, now),
+      );
       sender.measured.tick(sender.tracker, d);
     }
     if (next) {
@@ -305,6 +310,7 @@
       lon: values["PLANE LONGITUDE"],
     });
     t.live.fis = values["SIM ON GROUND"] ? null : FIS;
+    sender.log.set(t.log);
     sender.live.set(t.live);
     sender.times.set(Object.assign({}, t.times));
   }
@@ -795,6 +801,22 @@
         live.metarThere = sender.metarThere(to, live);
         get("favourRunway")(live, to, d);
         sender.live.set(live);
+      },
+    },
+    // The same flight, with an approach with a hold loaded in the G1000,
+    // made up as its points are: the pilot log follows the avionics.
+    approach: {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        app.sender.planTold = {
+          text:
+            ROUTE.id +
+            "~3~~4_RNAV GPS 08 LPV~0-3~.TAGIL_49.9300_8.3600_h~.OSPAK_49.9450_8.5000" +
+            "~4_49.9600_8.6300",
+          at: Date.now(),
+        };
+        await flying(app);
       },
     },
     // At the destination, the engine running still: the flight summed up,

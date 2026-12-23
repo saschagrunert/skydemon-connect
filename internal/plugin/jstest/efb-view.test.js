@@ -77,10 +77,10 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
   const before = routeHtml(d, null);
   for (const text of [
     "<td></td><td></td><td></td><td></td><td>60.0</td></tr>",
-    "<td>FL55</td><td>090</td><td>60</td><td>+0:30</td><td>45.0</td></tr>",
-    "<td>4,500</td><td>090</td><td>60</td><td>+1:00</td><td>30.0</td></tr>",
+    "<td>FL55</td><td>090</td><td>60</td><td>+30 min</td><td>45.0</td></tr>",
+    "<td>4,500</td><td>090</td><td>60</td><td>+1:00 h</td><td>30.0</td></tr>",
     '<tr class="sdc-total"><td colspan="6">' +
-      sdcList("Total 120 NM", "1:00", "30.0 L") +
+      sdcList("Total 120 NM", "1:00 h", "30.0 L") +
       "</td></tr>",
   ]) {
     assert.ok(before.includes(text), text + " in " + before);
@@ -94,7 +94,7 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
     "<td>60</td><td>00:50Z</td><td>45.0" + word("plan") + "</td></tr>",
     '<tr class="sdc-leg sdc-active" data-point="2">',
     "<td>60</td><td>01:00Z" +
-      sub("0:10") +
+      sub("10:00 min") +
       "</td><td>37.9" +
       word("est") +
       sub("30.0" + word("plan")) +
@@ -130,7 +130,7 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
     null,
     false,
   );
-  assert.ok(taxi.includes("<td>+0:30</td><td>45.0</td>"), taxi);
+  assert.ok(taxi.includes("<td>+30 min</td><td>45.0</td>"), taxi);
   assert.deepEqual(headings(taxi), ["Over", "Fuel (L)|Plan"]);
   assert.match(taxi, /sdc-active" data-point="1"/);
   // The times there without the fuel's flow, e.g. a glider's.
@@ -401,7 +401,7 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
       label("AD&lt;1&gt; → AD02") +
       '<div class="sdc-figures">' +
       figure("Distance", "60 NM") +
-      figure("Time", "0:30") +
+      figure("Time", "30 min") +
       figure("Altitude", "FL55") +
       "</div>",
   );
@@ -621,7 +621,7 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   assert.match(STYLE, /\.skydemon-connect \.sdc-pos \{ width: 100%;/);
   has("td:not(:first-child) > .sdc-pos { text-align: right; }");
   // But a point's name in full, over the cells beside it, which have none.
-  has(".sdc-legs .sdc-to .sdc-pos { width: 200%; }");
+  has(".sdc-legs .sdc-to .sdc-pos { width: 230%; }");
   // Cells of one line, but the points' names, which wrap.
   assert.match(STYLE, /\.sdc-legs td \{[^}]* white-space: nowrap;/);
   assert.match(
@@ -751,7 +751,7 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         "3,000",
         "090",
         "60",
-        live ? "00:50Z" : "+0:30",
+        live ? "00:50Z" : "+30 min",
         "25.0" + plan,
       ),
       // Ahead in flight: to go, ETA, fuel left.
@@ -760,7 +760,7 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         "3,000",
         "090",
         "60",
-        live ? "01:00Z" + sub("0:10") : "+1:00",
+        live ? "01:00Z" + sub("10:00 min") : "+1:00 h",
         live ? "27.2" + word("est") + sub("10.0" + word("plan")) : "10.0",
       ),
     ];
@@ -826,7 +826,7 @@ test("routeHtml: a point tapped shows more of its leg below its row", () => {
   assert.deepEqual(more(0), [2, row("N0000.0 E00000.0")]);
   assert.deepEqual(more(1), [
     3,
-    row("TAS 120 kt", "leg 0:30", "15.0 L", "N0000.0 E00100.0"),
+    row("TAS 120 kt", "leg 30 min", "15.0 L", "N0000.0 E00100.0"),
   ]);
   // Of an airport its frequencies and elevation, in place of a position,
   // which a point without a name has in its row.
@@ -1166,6 +1166,63 @@ test("the wind's parts: by the track from 20 kt on, slower by the heading, each 
   }
 });
 
+test("the times planned and to go in minutes, as hours from an hour on, each with its unit", () => {
+  const { timeText, toGoText, duration } = app();
+  for (const [sec, planned, toGo, flown] of [
+    [0, "0 min", "0:00 min", "0:00"],
+    [40, "1 min", "0:40 min", "0:01"],
+    [59.6, "1 min", "1:00 min", "0:01"],
+    [564, "9 min", "9:24 min", "0:09"],
+    [2520, "42 min", "42:00 min", "0:42"],
+    [3569, "59 min", "59:29 min", "0:59"],
+    [3599.4, "1:00 h", "59:59 min", "1:00"],
+    [3599.6, "1:00 h", "1:00 h", "1:00"],
+    [3900, "1:05 h", "1:05 h", "1:05"],
+    [36060, "10:01 h", "10:01 h", "10:01"],
+  ]) {
+    assert.deepEqual(
+      [timeText(sec), toGoText(sec), duration(sec)],
+      [planned, toGo, flown],
+      String(sec),
+    );
+  }
+});
+
+test("nextHtml and routeHtml: the next point's time to go is the same in both, the points after it in whole minutes", () => {
+  const { nextHtml, routeHtml, legsOf } = app();
+  const route = {
+    id: "r",
+    name: "Test",
+    points: [0, 1, 2, 3].map((lon) => ({ lat: 0, lon })),
+    loads: [],
+  };
+  const d = { route, legs: legsOf(route, [], []) };
+  const at = (ete) => ({ nm: 9, ete, eta: ete, fuel: null });
+  const live = (...etes) => ({
+    routeId: "r",
+    legIndex: 1,
+    at: [null].concat(etes.map(at)),
+    passed: [0, null, null, null],
+  });
+  const toGo = (l) =>
+    Array.from(
+      routeHtml(d, l).matchAll(/Z<div class="sdc-pos">(\d[^<]*)</g),
+      (m) => m[1],
+    );
+  const card = (l) =>
+    /<div class="sdc-huge">([^<]*)<span> (min|h) to go</
+      .exec(nextHtml(d, l))
+      .slice(1)
+      .join(" ");
+  const short = live(564, 960, 3900);
+  assert.deepEqual(toGo(short), ["9:24 min", "16 min", "1:05 h"]);
+  assert.equal(card(short), "9:24 min");
+  assert.equal(card(live(40, 960, 3900)), "0:40 min");
+  const long = live(3900, 4000, 7200);
+  assert.deepEqual(toGo(long), ["1:05 h", "1:07 h", "2:00 h"]);
+  assert.equal(card(long), "1:05 h");
+});
+
 test("nextHtml: the next point, how far, how long and the heading, and the destination", () => {
   const { nextHtml, legsOf } = app();
   const route = {
@@ -1204,7 +1261,7 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
       .replace(/\|+/g, "|");
   assert.equal(
     text(live),
-    "|Next| |VRP&lt;1&gt;|9.9| NM|0:07| to go|093°M| HDG|AD02 · 70 NM · 01:20Z · 26.5 L left |(plan 30.0)|",
+    "|Next| |VRP&lt;1&gt;|9.9| NM|7:00| min to go|093°M| HDG|AD02 · 70 NM · 01:20Z · 26.5 L left |(plan 30.0)|",
   );
   // Below 30 kt: how far alone, as the times and the heading come then.
   const slow = Object.assign({}, live, {
@@ -1219,7 +1276,7 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
   const last = Object.assign({}, live, { legIndex: 2 });
   assert.equal(
     text(last),
-    "|Next| |AD02|70| NM|0:37| to go|093°M| HDG|01:20Z · 26.5 L left |(plan 30.0)|",
+    "|Next| |AD02|70| NM|37:00| min to go|093°M| HDG|01:20Z · 26.5 L left |(plan 30.0)|",
   );
   // The leg's altitude, as planned, where it has one.
   legs.legs[0].levelFt = 3500;
@@ -2440,6 +2497,43 @@ test("view: a tap on a point of the pilot log opens it, also as the log changes 
   assert.equal(open(), null);
 });
 
+test("view: the pilot log by the avionics' flight plan, a row open until its points change", () => {
+  const { scope, sender, r } = viewed();
+  const d = routeDetails(scope, ROUTE);
+  sender.details.set(d);
+  const log = r.log.instance;
+  const today = log.innerHTML;
+  const by = (points, to = 1) =>
+    sender.log.set(
+      scope.logOf(d, scope.planOf(ROUTE.id + "~" + to + "~~~" + points)),
+    );
+  const tap = (n) =>
+    log.listeners.click({
+      target: { getAttribute: (a) => (a === "data-point" ? n : null) },
+    });
+  const open = () => {
+    const m = /data-point="(\d)">(?:(?!<tr).)*<tr class="sdc-more/.exec(
+      log.innerHTML,
+    );
+    return m ? m[1] : "";
+  };
+  tap("1");
+  assert.equal(open(), "1");
+  by("0~.KRESO_50.2000_7.4000_h~1-2");
+  assert.match(log.innerHTML, /KRESO/);
+  assert.match(log.innerHTML, /Hold: time not counted/);
+  assert.equal(open(), "");
+  tap("1");
+  assert.equal(open(), "1");
+  // The next leg begins, or the approach's name comes: the same points.
+  by("0~.KRESO_50.2000_7.4000_h~1-2", 2);
+  assert.equal(open(), "1");
+  by("0-1~.KRESO_50.2000_7.4000_h~2");
+  assert.equal(open(), "");
+  sender.log.set(null);
+  assert.equal(log.innerHTML, today);
+});
+
 test("view: a tap opens the points passed in the pilot log and folds them again, with the one of them open; all show once the flight is summed up", () => {
   const { scope, sender, r } = viewed();
   sender.details.set(routeDetails(scope, ROUTE));
@@ -2836,6 +2930,40 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
       setup: did("Cockpit set 14:32Z: HDG 090; not taken: ALT", true),
     }),
     "warn|This aircraft didn't take all of the cockpit set-up|",
+  );
+  // The avionics off again: never that the route is loaded, also where
+  // they no longer have it, e.g. a G3000.
+  const off = pageState({ off: true });
+  const set = did("The G3000: Cockpit set 14:32Z: ALT 4500");
+  for (const sent of [true, false]) {
+    assert.equal(
+      of({ page: off, sent, setup: set }),
+      "|Cockpit set 14:32Z, avionics off|",
+    );
+  }
+  assert.equal(
+    of({ page: off, setup: did("Cockpit set") }),
+    "|Cockpit set, avionics off|",
+  );
+  // But what went wrong, what to do, and what became of the route where
+  // the airport alone was set up.
+  const without = "The G3000: EDKB-EDFE loaded without 2 points";
+  assert.equal(
+    of({ page: off, status: without, setup: set }),
+    "warn|" + without + "|",
+  );
+  assert.equal(
+    of({
+      page: pageState({ off: true, send: true }),
+      sent: false,
+      status: "EDKB-EDFE no longer loaded",
+      setup: set,
+    }),
+    "busy|EDKB-EDFE no longer loaded|",
+  );
+  assert.equal(
+    of({ page: off, of: "airport", setup: set }),
+    "ok|Handed to the avionics at 14:31Z|",
   );
   assert.equal(
     of({ setup: did("Cockpit set-up 14:32Z: nothing set") }),
@@ -4034,10 +4162,13 @@ test("view: from WIDE_PX on, each page in two columns", () => {
   assert.equal(view.areaWidth(), 0);
   assert.ok(!wide());
   // Narrow, and the tablet's in portrait: one.
-  for (const px of [530, 940]) {
+  for (const px of [530, 640, 940]) {
     root.clientWidth = px;
     view.onOpen();
     assert.ok(!wide(), String(px));
+    // Its next point's figures smaller below NARROW_PX.
+    const narrow = r.main.instance.classes.has("sdc-narrow");
+    assert.equal(narrow, px < 640, String(px));
   }
   // As wide as a window on the PC, opened or resumed: two.
   root.clientWidth = 1280;

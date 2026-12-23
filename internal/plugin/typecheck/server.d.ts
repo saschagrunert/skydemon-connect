@@ -33,6 +33,7 @@ interface ServerRoute {
   cockpitSetupRun?: number;
   cockpitSetupPlan?: number;
   cockpitSetupState?: string;
+  avionicsPlan?: string;
   routeState?: string;
   routeText?: string;
   routeChosen?: boolean;

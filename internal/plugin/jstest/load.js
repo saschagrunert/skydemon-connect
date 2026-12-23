@@ -282,10 +282,18 @@ const PLAN_FRAMEWORK = {
   },
   // The framework's values, those of the legs the tests tell apart.
   LegType: {
+    AF: 1,
     CF: 4,
+    DF: 7,
+    FM: 11,
     HA: 12,
     HF: 13,
     HM: 14,
+    IF: 15,
+    PI: 16,
+    RF: 17,
+    TF: 18,
+    VM: 22,
     Discontinuity: 99,
     ThruDiscontinuity: 100,
   },

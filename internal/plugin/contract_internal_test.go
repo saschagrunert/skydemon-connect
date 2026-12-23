@@ -105,6 +105,8 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.SetupRunParam + `=" +`,
 			`"&` + routeserver.SetupPlanParam + `=" +`,
 			`"&` + routeserver.SetupStateParam + `=" + queryValue(`,
+			`"&` + routeserver.PlanParam + `=" + queryValue(`,
+			"const PLAN_TEXT_MAX = " + strconv.Itoa(routeserver.MaxPlan) + ";",
 			`"&` + routeserver.RouteStateParam + `=" +`,
 			`"&` + routeserver.RouteOfParam + `=" +`,
 			`"&` + routeserver.RouteTextParam + `=" + queryValue(`,

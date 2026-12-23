@@ -372,6 +372,7 @@
         route: routeSignature(fms),
       };
       this.loaded = { route, plan, text: "" };
+      this.avionicsPlan.follow(fms, this.loaded);
       this.dealt = { key: saveOf(route).key, landing: this.blocks.landings };
       // A landing the block times told since the last poll, see
       // watchBlocks, is taken first, see CockpitSetup.flown: the route

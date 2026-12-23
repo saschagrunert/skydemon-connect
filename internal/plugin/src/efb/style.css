@@ -621,9 +621,11 @@
   white-space: nowrap;
 }
 
-/* In two columns its three fit one line only smaller. */
-.skydemon-connect .sdc-wide .sdc-huge {
-  font-size: 1.375em;
+/* In two columns, or a window below NARROW_PX, its three fit one line only
+   smaller. */
+.skydemon-connect .sdc-wide .sdc-huge,
+.skydemon-connect .sdc-narrow .sdc-huge {
+  font-size: 1.29em;
 }
 .skydemon-connect .sdc-huge span {
   font-size: 0.5em;
@@ -770,13 +772,13 @@
 }
 
 /* A point's name in full runs on over the ft, Trk and NM cells, whose second
-   line is empty, and must stay so: twice its cell's 30 % end before Over,
-   which starts at 63 %. */
+   line is empty, and must stay so: 2.3 times its cell's 25 % end before Over,
+   which starts at 58 %. */
 .skydemon-connect .sdc-legs .sdc-to .sdc-pos {
-  width: 200%;
+  width: 230%;
 }
 .skydemon-connect .sdc-point {
-  width: 30%;
+  width: 25%;
 }
 .skydemon-connect .sdc-alt {
   width: 13%;
@@ -788,7 +790,7 @@
   width: 8%;
 }
 .skydemon-connect .sdc-over {
-  width: 15%;
+  width: 20%;
 }
 .skydemon-connect .sdc-fuel {
   width: 22%;
@@ -838,6 +840,11 @@
 .skydemon-connect .sdc-legs .sdc-total td {
   padding-top: 10px;
   border-top: 1px solid var(--dim);
+}
+
+/* The line above an approach's points: nearer to them than to those before. */
+.skydemon-connect .sdc-legs .sdc-approach td {
+  padding: 16px 6px 2px 8px;
 }
 .skydemon-connect .sdc-passed {
   color: #99a1b0;

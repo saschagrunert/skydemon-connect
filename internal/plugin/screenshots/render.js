@@ -56,6 +56,7 @@ const VALUE_WIDTHS = [530, 936, 1140, 1280];
 // The states opened at each of them too, for their pages to fit.
 const WIDTH_STATES = [
   "plan",
+  "approach",
   "landed",
   "landed-expanded",
   "circuits",
@@ -284,8 +285,9 @@ function opener(browser, states) {
  * now breaks, or doesn't fit its place, at any of VALUE_WIDTHS, with the
  * widest of each: a wind and its parts of three digits, the fuel and its
  * flow in each unit SkyDemon shows fuel in, and the next point's ident,
- * altitude, distance, time and heading. Fails too where the pages of
- * WIDTH_STATES are wider than their window, see opener.
+ * altitude, distance, time and heading, and the pilot log's times. Fails
+ * too where the pages of WIDTH_STATES are wider than their window, see
+ * opener.
  */
 async function checkValues(open) {
   for (const width of VALUE_WIDTHS) {
@@ -333,7 +335,7 @@ async function checkValues(open) {
       alt.childNodes[1].data = "45,000";
       [to, alt].forEach(look);
       const row = document.querySelector(".sdc-row");
-      const widest = ["108", "1:08", "288°M"];
+      const widest = ["108", "59:59", "288°M"];
       row.querySelectorAll(".sdc-huge").forEach((el, i) => {
         el.firstChild.data = widest[i];
       });
@@ -344,6 +346,22 @@ async function checkValues(open) {
           found.push(el.textContent + " on a line of its own");
         }
       });
+      // The pilot log's Over: how long after the takeoff, and to go.
+      const over = document.querySelector(".sdc-legs .sdc-active").children[4];
+      const { width: cell } = over.getBoundingClientRect();
+      const room =
+        cell - parseFloat(window.getComputedStyle(over).paddingRight);
+      for (const [el, text] of [
+        [over, "+10:58\u00a0h"],
+        [over.querySelector(".sdc-pos"), "59:59\u00a0min"],
+      ]) {
+        el.firstChild.data = text;
+        const range = document.createRange();
+        range.selectNode(el.firstChild);
+        if (range.getBoundingClientRect().width > room) {
+          found.push(text + " in the pilot log");
+        }
+      }
       return found;
     });
     await page.context().close();

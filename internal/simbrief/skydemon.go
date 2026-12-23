@@ -202,7 +202,7 @@ type Matched struct {
 }
 
 // AircraftName is a as the import names it, on one line: its name and
-// registration, e.g. "Cessna 182 (D-EGRU)", either alone without the
+// registration, e.g. "Cessna 182 (D-EXXA)", either alone without the
 // other, "" without both.
 func AircraftName(a *flightplan.Aircraft) string {
 	name, registration := prose.OneLineAll(a.Name), prose.OneLineAll(a.Registration)

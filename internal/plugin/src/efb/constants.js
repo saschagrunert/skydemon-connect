@@ -144,6 +144,10 @@
   // Sender.update. Where the plugin stopped, the app takes over this much
   // after the first such answer, with its poll after.
   const PLUGIN_HOLD_MS = 11000;
+  // The pilot log goes on by the avionics' flight plan this long without the
+  // route plugin or SkyDemonConnect heard, two of their RETRY_MS: see
+  // Sender.planText.
+  const PLAN_HOLD_MS = 60000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
   // What the page says while the newest route is being sent, from its
@@ -245,11 +249,24 @@
   // at most every MEASURE_MS while shown, as the EFB's window may be
   // resized, and as the window or the EFB's panel says it was.
   const WIDE_PX = 1140;
+  // Below this width the next point's figures are smaller, see STYLE.
+  const NARROW_PX = 640;
   const MEASURE_MS = 1000;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
-  // How quickly the fuel flow shown follows the engines': per second.
+  // How quickly the fuel flow shown follows the engines', and the ground
+  // speed the times to go are by the aircraft's: per second.
   const FLOW_SMOOTHING = 0.1;
+  // The seconds to go to the next point run down calmly: each second, the
+  // speed they are by takes on PACE_S / those seconds of its difference
+  // from that ground speed, which moves them by a third of a second at
+  // most, but all of it at once from PACE_OFF of it on, e.g. in the
+  // climb-out. See Tracker.paceTo.
+  const PACE_S = 5;
+  const PACE_OFF = 0.07;
+  // The avionics count as off again on the page after this long without
+  // power: a starter pulls their bus down for seconds. See SetupSteps.
+  const AVIONICS_OFF_MS = 10000;
   // Too little fuel at the destination: less than for RESERVE_MIN minutes
   // on top of the unusable fuel, see lowFuel. Told once it was so for
   // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle

@@ -761,6 +761,60 @@ for (const name of ["G3000", "G3X Touch"]) {
   );
 }
 
+for (const name of ["G1000", "G3000", "G3X Touch", null]) {
+  test(
+    (name ? "with a " + name : "without a route plugin") +
+      ", the avionics off again after the cockpit was set: the page says so, not that the route is loaded, until they are on, and what was set stays",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, efb } = world;
+        const page = efb.open();
+        const said = () => page.said("statusBar");
+        const GREEN = "Route loaded, cockpit set 00:00Z";
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        assert.equal(said(), GREEN);
+        // How often a set-up started, of the plugin or the app.
+        const starts = () =>
+          Array.from(world.logs.values())
+            .flatMap((log) => log.texts)
+            .filter((line) => STARTED.test(line.text)).length;
+        const [values, all] = [page.said("setupValues"), starts()];
+        const stays = () => {
+          assert.equal(page.said("setupValues"), values);
+          assert.equal(page.said("stepsCard"), "");
+        };
+        pilot.powerOff();
+        await pilot.stand(12);
+        for (let s = 0; s < 120; s++) {
+          await pilot.stand(1);
+          assert.equal(said(), "Cockpit set 00:00Z, avionics off");
+          stays();
+        }
+        pilot.powerOn();
+        for (let s = 0; s < 60; s++) {
+          await pilot.stand(1);
+          assert.equal(said(), GREEN);
+          stays();
+        }
+        // The starter pulls the bus down for some seconds.
+        pilot.set({ "ELECTRICAL AVIONICS BUS VOLTAGE": 6 });
+        pilot.set({ "CIRCUIT AVIONICS ON": 0 });
+        for (let s = 0; s < 6; s++) {
+          await pilot.stand(1);
+          assert.equal(said(), GREEN);
+        }
+        pilot.set({ "CIRCUIT AVIONICS ON": 1 });
+        pilot.startEngine();
+        for (let s = 0; s < 30; s++) {
+          await pilot.stand(1);
+          assert.equal(said(), GREEN);
+        }
+        assert.equal(starts(), all);
+      }),
+  );
+}
+
 test("with a G1000, a power cycle leaves the route and an open question as they are", () =>
   session({ avionics: "G1000" }, async (world) => {
     const { pilot, skyDemon, avionics, efb } = world;

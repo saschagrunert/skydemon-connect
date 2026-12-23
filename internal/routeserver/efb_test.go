@@ -408,6 +408,79 @@ func TestEFBLoggedRoutesOff(t *testing.T) {
 	}
 }
 
+// The avionics' flight plan, as the route plugin tells it, goes to the EFB
+// app as it is, while the plugin asks and tells it, and to no one else; the
+// log says once that it differs from the route, not each change of it, and
+// as it no longer does. One too long is dropped, not cut, as is one of more
+// than a line of clean text.
+func TestAvionicsPlanForEFB(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, out := setupServer(t, &setupSwitch{on: true}, false)
+		tells := func(client, plan string) string {
+			t.Helper()
+
+			asks := "/route?plugin=" + plugin + client
+			if plan != "" {
+				asks += "&" + routeserver.PlanParam + "=" + url.QueryEscape(plan)
+			}
+
+			own := decode(t, get(t, s, routeserver.Addr, asks, coui))
+			if own.AvionicsPlan != "" {
+				t.Errorf("told back to the route plugin: %q", own.AvionicsPlan)
+			}
+
+			return decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui)).AvionicsPlan
+		}
+
+		longest := strings.Repeat("x", routeserver.MaxPlan)
+		for _, plan := range []string{"3F2A~1~~3_ILS 23~0-3", "3F2A~2~~3_ILS 23~0-3", longest} {
+			if got := tells("", plan); got != plan {
+				t.Errorf("%q told as %q", plan, got)
+			}
+		}
+
+		for _, odd := range []string{longest + "x", "3F2A~1\n0-3", "3F2A~1\x07", "3F2A~1\u202e", ""} {
+			if got := tells("", odd); got != "" {
+				t.Errorf("%q told as %q", odd, got)
+			}
+		}
+
+		// In another aircraft: of no request but the last.
+		if got := tells("&client="+routeserver.ClientG3000, "3F2A~1~~~0~2"); got != "3F2A~1~~~0~2" {
+			t.Errorf("from the G3000: %q", got)
+		}
+
+		if got := decode(
+			t, get(t, s, routeserver.Addr, "/route", ""),
+		).AvionicsPlan; got != "" {
+			t.Errorf("to a browser: %q", got)
+		}
+
+		// Once the plugin no longer asks, it is gone.
+		time.Sleep(routeserver.G1000Fresh)
+
+		if got := decode(
+			t, get(t, s, routeserver.Addr, efbAsks(""), coui),
+		).AvionicsPlan; got != "" {
+			t.Errorf("without the plugin: %q", got)
+		}
+
+		log := out.String()
+		for text, n := range map[string]int{
+			"route: the G1000's flight plan differs from the route: the pilot log follows it\n": 1,
+			"route: the pilot log no longer follows the G1000's flight plan\n":                  1,
+			"route: the G3000's flight plan differs from the route: the pilot log follows it\n": 1,
+			"ILS 23": 0,
+		} {
+			if got := strings.Count(log, text); got != n {
+				t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)
+			}
+		}
+	})
+}
+
 // What the route plugin's cockpit set-up does, by its query parameter,
 // e.g. that it waits for the avionics' power, goes to the EFB app with
 // what it did while the plugin asks, as that does, logged as it changes;

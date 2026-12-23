@@ -260,6 +260,7 @@
       setupRun: countOf(from.cockpitSetupRun),
       setupPlan: countOf(from.cockpitSetupPlan),
       setupState: textOf(from.cockpitSetupState),
+      avionicsPlan: textOf(from.avionicsPlan),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
       weather: countOf(from.gdl90Weather),

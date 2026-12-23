@@ -241,13 +241,19 @@
         };
       }
       if (!setup.arrival && !setup.summary.endsWith("nothing set")) {
-        if (mark === "ok" && s.of === "route") {
+        const off = s.page.off && mark !== "warn";
+        if ((mark === "ok" || off) && s.of === "route") {
           const at = SET_AT.exec(setup.summary);
-          return {
-            mark,
-            text: "Route loaded, cockpit set" + (at ? " " + at[0] : ""),
-            note: "",
-          };
+          const time = at ? " " + at[0] : "";
+          // Off again, the avionics may not have the route: see
+          // Sender.avionicsOff.
+          return off
+            ? {
+                mark: "",
+                text: "Cockpit set" + time + ", avionics off",
+                note: "",
+              }
+            : { mark, text: "Route loaded, cockpit set" + time, note: "" };
         }
         if (!status) {
           return { mark: "", text: "Cockpit set", note: "" };
@@ -379,7 +385,7 @@
       figures.push({ label: "Distance", value: d.legs.nm.toFixed(0) + " NM" });
     }
     if (d.legs.sec !== null) {
-      figures.push({ label: "Time", value: duration(d.legs.sec) });
+      figures.push({ label: "Time", value: timeText(d.legs.sec) });
     }
     const level = plannedLevel(r);
     if (level > 0) {
@@ -792,15 +798,19 @@
       '<div class="sdc-huge">' + value + "<span> " + unit + "</span></div>";
     const figures = [big(aheadText(at.nm), "NM")];
     if (at.ete !== null) {
-      figures.push(big(duration(at.ete), "to go"));
+      const [value, unit] = toGoText(at.ete).split(" ");
+      figures.push(big(value, unit + " to go"));
     }
-    const steer = live.heading || leg.track;
-    figures.push(
-      big(
-        String(steer.deg).padStart(3, "0") + (steer.mag ? "°M" : "°T"),
-        live.heading ? "HDG" : "TRK",
-      ),
-    );
+    // Neither to a point ATC vectors the aircraft to.
+    if (live.heading || (d.marks || [])[i] !== VECTORS_MARK) {
+      const steer = live.heading || leg.track;
+      figures.push(
+        big(
+          String(steer.deg).padStart(3, "0") + (steer.mag ? "°M" : "°T"),
+          live.heading ? "HDG" : "TRK",
+        ),
+      );
+    }
     const end = live.at[legs.length];
     const to = legs[legs.length - 1];
     /** @type {string[]} */
@@ -1514,7 +1524,7 @@
     if (d.legs.sec !== null) {
       figures.push({
         label: "Time",
-        value: duration(d.legs.sec),
+        value: timeText(d.legs.sec),
         note: "in still air",
       });
     }

@@ -115,6 +115,12 @@
       // as flow.
       /** @type {number} */
       this.climb = 0;
+      // gs is the ground speed smoothed as flow, and pace the one the time
+      // to go to the next point is by, in knots, 0 before: see paceTo.
+      /** @type {number} */
+      this.gs = 0;
+      /** @type {number} */
+      this.pace = 0;
     }
 
     /** The block times of the flight, see Blocks. */
@@ -222,12 +228,16 @@
      * route just flown, see kept. Times are in seconds. names are the
      * route's points' names as the page and the avionics have them, e.g.
      * VRP01 for a user waypoint, see legsOf, null without: the GPS's
-     * waypoints are named so, see namedAs.
+     * waypoints are named so, see namedAs. look, if given, says of the same
+     * moment whether the pilot log is by the avionics' flight plan, see
+     * PlanLog.look: log is its details then, null without, and what live
+     * tells of the way is of that. The route is followed all the same.
      * @param {ServerRoute | null} route
      * @param {string[] | null} [names]
-     * @returns {{ live: Live | null, times: BlockTimes }}
+     * @param {(now: Parameters<PlanLog["look"]>[3]) => FlownLog | null} [look]
+     * @returns {{ live: Live | null, times: BlockTimes, log: RouteDetails | null }}
      */
-    tick(route, names) {
+    tick(route, names, look) {
       const read = this.read;
       const zulu = read("E:ZULU TIME", "seconds");
       const gs = read("GROUND VELOCITY", "knots");
@@ -274,9 +284,14 @@
       if (following && located) {
         this.follow(route, zulu, onGround, ac);
       }
+      const flown =
+        following && look
+          ? look({ zulu, onGround, ac: located ? ac : null, set: set || 0 })
+          : null;
+      const log = flown ? flown.d : null;
       const kept = this.kept && following && this.routeId === route.id;
       if (!running && t.takeoff === null && t.landing === null && !kept) {
-        return { live: null, times: t };
+        return { live: null, times: t, log };
       }
 
       const fob = read("FUEL TOTAL QUANTITY", "gallons");
@@ -305,19 +320,25 @@
       // Not before the route was followed where the sim had the aircraft's
       // position, see follow.
       if (following && this.routeId === route.id && this.legIndex !== null) {
-        live.routeId = route.id;
-        live.legIndex = this.legIndex;
-        const from = route.points[this.legIndex - 1];
-        live.heading = headingFor(
-          rhumbLine(from, route.points[this.legIndex]).track,
-          wind,
-          read("AIRSPEED TRUE", "knots"),
-          from,
-        );
-        if (located && !kept) {
-          live.at = this.ahead(route, zulu, gs, fob, ac);
+        const on = flown ? flown.d.route : route;
+        const leg = flown ? flown.legIndex : this.legIndex;
+        live.routeId = on.id;
+        live.legIndex = leg;
+        // To a point ATC vectors the aircraft to, the heading is ATC's.
+        const direct = !!flown && flown.direct && located;
+        const from = direct ? ac : on.points[leg - 1];
+        if (!flown || direct || (flown.d.marks || [])[leg] !== VECTORS_MARK) {
+          live.heading = headingFor(
+            rhumbLine(from, on.points[leg]).track,
+            wind,
+            read("AIRSPEED TRUE", "knots"),
+            from,
+          );
         }
-        this.lookAtFuel(route, live, onGround);
+        if (located && !kept) {
+          live.at = this.ahead(on, zulu, gs, fob, ac, leg);
+        }
+        this.lookAtFuel(on, live, onGround);
         live.low = this.low;
         // The destination's ATA is the landing on the last leg, which
         // the leg flown never moves past: on this route, not one of the
@@ -326,9 +347,9 @@
         if (this.legIndex === last && this.landedOn === route.id && !kept) {
           this.passed[last] = t.landing;
         }
-        live.passed = this.passed.slice();
+        live.passed = flown ? flown.passed : this.passed.slice();
       }
-      return { live, times: t };
+      return { live, times: t, log };
     }
 
     /**
@@ -792,25 +813,48 @@
     }
 
     /**
-     * How far each point from the leg flown on is, and the times and fuel
-     * there, see Ahead: with unlimited fuel, all that is on board.
+     * The speed the time to go to the next point, nm ahead, is by, each
+     * tick: it follows the smoothed ground speed, the farther the point the
+     * slower, so that the seconds don't jump back and forth with it: see
+     * PACE_S.
+     * @param {number} nm
+     */
+    paceTo(nm) {
+      const off = this.gs - this.pace;
+      if (Math.abs(off) > PACE_OFF * this.pace) {
+        this.pace = this.gs;
+      } else {
+        const sec = (nm / this.pace) * 3600;
+        this.pace += Math.min(1, PACE_S / sec) * off;
+      }
+      return this.pace;
+    }
+
+    /**
+     * How far each point from the one flown to, by its index to, on is, and
+     * the times and fuel there, see Ahead: with unlimited fuel, all that is
+     * on board.
      * @param {ServerRoute} route
      */
-    ahead(route, zulu, gs, fob, ac) {
+    ahead(route, zulu, gs, fob, ac, to = this.legIndex) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
       const burn = this.unlimited ? 0 : this.flow;
+      this.gs =
+        Math.min(gs, this.gs) < MIN_LIVE_KT
+          ? gs
+          : this.gs + FLOW_SMOOTHING * (gs - this.gs);
       let nm = 0;
-      for (let i = this.legIndex; i < route.points.length; i++) {
-        nm +=
-          i === this.legIndex
-            ? rhumbLine(ac, route.points[i]).nm
-            : rhumbLine(route.points[i - 1], route.points[i]).nm;
+      let ete = 0;
+      for (let i = to; i < route.points.length; i++) {
+        const next = i === to;
+        const leg = rhumbLine(next ? ac : route.points[i - 1], route.points[i]);
+        nm += leg.nm;
         if (gs < MIN_LIVE_KT) {
           at[i] = { nm, ete: null, eta: null, fuel: null };
           continue;
         }
-        const ete = (nm / gs) * 3600;
+        ete += (leg.nm / (next ? this.paceTo(nm) : this.gs)) * 3600;
         at[i] = {
           nm,
           ete,

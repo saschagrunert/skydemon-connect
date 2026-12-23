@@ -68,6 +68,11 @@
       /** @type {number} */
       this.since = 0;
       this.looked = false;
+      // offSince is when the avionics lost the power they had in this
+      // flight, by Date.now, 0 while they have it, or had none yet: see
+      // offFor.
+      /** @type {number} */
+      this.offSince = 0;
       // waits is the step waited for, and waitsSince since when.
       this.waits = "";
       /** @type {number} */
@@ -78,11 +83,24 @@
     lookPower() {
       this.busSeen = this.busSeen || avionicsBusSeen();
       if (!avionicsPowered(this.busSeen)) {
+        if (this.since > 0) {
+          this.offSince = Date.now();
+        }
         this.since = 0;
       } else if (this.since === 0) {
         this.since = this.looked ? Date.now() : Date.now() - SETUP_POWER_MS;
+        this.offSince = 0;
       }
       this.looked = true;
+    }
+
+    /**
+     * Whether the avionics had power in this flight and have been without
+     * for ms: never of an aircraft that doesn't tell. After lookPower.
+     * @param {number} ms
+     */
+    offFor(ms) {
+      return this.offSince > 0 && Date.now() - this.offSince >= ms;
     }
 
     /**

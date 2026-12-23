@@ -17,6 +17,7 @@ the sections after it.
   [the status line](#the-status-line), [Plan](#plan),
   [Cockpit](#cockpit) and [Flight](#flight)
 - [The pilot log](#the-pilot-log), with
+  [the avionics' flight plan](#the-avionics-flight-plan),
   [its frequencies to tap](#tap-a-frequency),
   [the block times](#the-block-times) and
   [the flight summed up](#the-flight-summed-up)
@@ -85,7 +86,9 @@ few words: what to do, after a blue or an amber dot, e.g.
 `Turn on the battery` with `Step 3 of 5`, or to answer the question on
 the MFD; else what the app did, e.g. `Route loaded, cockpit set 14:32Z`
 with a green one, only for a route of this flight, once the cockpit was
-set for it. While the page **Cockpit** shows the steps, it says the same
+set for it. With the avionics off again before the flight, it says so
+after a grey one until they are on: what was set stays, and nothing is set
+twice. While the page **Cockpit** shows the steps, it says the same
 step, but on the way to the route's start what became of the route. With
 the steps for the airport, as the route starts elsewhere, what became of
 the route, also the question on the MFD, is on that page alone. A route
@@ -213,19 +216,47 @@ point for the leg's true airspeed, time and fuel, and the point's
 position, or its elevation and its
 [frequencies to tune](#tap-a-frequency).
 
-In flight, as SkyDemon saves no winds with a route, the page fills in from
-the aircraft: for each point ahead the time to it, its ETA and, above the
-fuel planned, the fuel left there. Two or more points passed fold into one
-row, e.g. **3 points passed, SGB 15:01Z**: tap it for each, with the time
-it was passed and the takeoff as ATD. A point you have open stays as you
-pass it, with those after it, and closes at the next; after the landing
-all show. The log goes on leg by leg as you pass the points, also as the
-avionics' GPS sequences, and never goes back. Save the route again in
-flight, e.g. with another altitude, and the times of the points passed
-stay. Save the next route in flight, and the log stays with the one you
-fly until you land, or load or send the other. After the landing the log
-stays too, until the next takeoff or route, or, at the route's own start,
-until you start the engine again.
+In flight, as SkyDemon saves no winds with a route, the page fills in
+from the aircraft: for each point ahead its ETA, the time to go, e.g.
+`9:24 min` to the next one, `16 min` or `1:05 h` to those after it, and,
+above the fuel planned, the fuel left there. Two or more points passed
+fold into one row, e.g. **3 points passed, SGB 15:01Z**: tap it for
+each, with the time it was passed and the takeoff as ATD. A point you
+have open stays as you pass it, with those after it, and closes at the
+next; after the landing all show. The log goes on leg by leg as you pass
+the points, also as the avionics' GPS sequences, and never goes back,
+except by [the avionics' flight plan](#the-avionics-flight-plan). Save
+the route again in flight, e.g. with another altitude, and the times of
+the points passed stay. Save the next route in flight, and the log stays
+with the one you fly until you land, or load or send the other. After
+the landing the log stays too, until the next takeoff or route, or, at
+the route's own start, until you start the engine again.
+
+### The avionics' flight plan
+
+Change the flight plan in the G1000, the G3000 or the G3X Touch, and the
+pilot log follows it a few seconds later: a point you add, remove or fly
+to with a Direct-To, and an approach's points, below its name. A
+Direct-To to an airport off the route ends the log there. SkyDemon didn't
+plan the new points, so they have estimates only, no altitude, fuel
+planned or frequencies. Below the log are both distances.
+
+<img src="images/efb/approach-936.png" width="420"
+alt="The EFB app's page Flight on the tablet, 936 px wide, with an approach
+loaded in the G1000: in the pilot log, below the next point, NOVEM, the
+line Approach RNAV GPS 08 LPV, then its points TAGIL, with Hold: time not
+counted, and OSPAK, each with its ETA and the fuel left there, and the
+destination EDFE, with the fuel planned too; below them Avionics' flight
+plan 89 NM and SkyDemon's plan 75 NM">
+
+An approach with a hold, loaded in flight. The time and fuel in a hold or
+a procedure turn aren't counted, and to a point you are vectored to the
+log counts a straight line, without a track. The G3X Touch may have an
+approach's points only once you activate it.
+
+The fuel and payload, the flight summed up after the landing and SkyDemon
+itself keep SkyDemon's plan. Load the route again, and the log is
+SkyDemon's again.
 
 ### Tap a frequency
 

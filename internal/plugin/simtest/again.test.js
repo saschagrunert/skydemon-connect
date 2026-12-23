@@ -158,7 +158,10 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.stand(20);
         for (let s = 0; s < 20; s++) {
           await pilot.stand(1);
-          assert.match(page.said("statusBar"), SET);
+          assert.match(
+            page.said("statusBar"),
+            /^Cockpit set \d\d:\d\dZ, avionics off$/,
+          );
           assert.equal(page.said("stepsCard"), "");
           assert.equal(page.said("setupValues"), values);
         }

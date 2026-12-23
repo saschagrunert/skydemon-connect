@@ -30,7 +30,8 @@ type logOnce struct {
 	// pluginSetup what the route plugin's cockpit set-up does and
 	// pluginDone what it did, pluginFailed the route it failed to load,
 	// pluginTooMany the one of too many points for it, pluginRoute what
-	// it did with its route, see RouteStateParam, efbFreqs and
+	// it did with its route, see RouteStateParam, pluginPlan whether the
+	// avionics' flight plan is another, see PlanParam, efbFreqs and
 	// pluginFreqs the departure's frequencies each set-up looked up, and
 	// efbStart and pluginStart why each script didn't start, see
 	// ScriptErrorPath, as last logged: see changed.
@@ -43,6 +44,7 @@ type logOnce struct {
 	pluginFailed  toldLog
 	pluginTooMany toldLog
 	pluginRoute   toldLog
+	pluginPlan    toldLog
 	efbFreqs      toldLog
 	pluginFreqs   toldLog
 	efbStart      toldLog

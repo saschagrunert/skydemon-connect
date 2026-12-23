@@ -1869,6 +1869,69 @@ test("blockTimes: a flight over midnight", () => {
   });
 });
 
+test("Tracker: the seconds to go to the next point run down calmly in gusts and flown by hand, and follow a new speed", () => {
+  /**
+   * The seconds to go each tick, 1 s after the other, of a point min
+   * minutes ahead, at the ground speeds gs gives by the second, and the
+   * minutes to one half as far again, until 30 s before the first.
+   */
+  const run = (min, gs) => {
+    const state = { zulu: 0, lat: 50, lon: 7 };
+    const { t } = tracker(state);
+    t.legIndex = 1;
+    t.flow = 8;
+    const nm = (min * 110) / 60;
+    const points = [0, nm, 1.5 * nm].map((n) => ({ lat: 50 + n / 60, lon: 7 }));
+    const next = [];
+    for (let s = 0; next.length === 0 || next[next.length - 1] > 30; s++) {
+      state.lat += gs(s) / 3600 / 60;
+      const at = t.ahead({ points }, s, gs(s), 40, state);
+      next.push(Math.round(at[1].ete));
+      assert.ok(at[2].ete > at[1].ete);
+      assert.equal(at[1].eta, s + at[1].ete);
+    }
+    return next;
+  };
+  /** The share of the ticks by which the seconds went down by one. */
+  const calm = (next) =>
+    next.filter((sec, i) => i > 0 && next[i - 1] - sec === 1).length /
+    (next.length - 1);
+  // Gusts of up to 7 kt within seconds, and 4 kt more or less by hand.
+  const gusts = (s) =>
+    110 +
+    2 * Math.sin(s * 1.9) +
+    2 * Math.sin(s * 0.83) +
+    3 * Math.sin(s * 0.31);
+  const byHand = (s) => 110 + 4 * Math.sin(s / 6.5);
+  for (const min of [5, 20, 55]) {
+    for (const gs of [() => 110, gusts, byHand]) {
+      const next = run(min, gs);
+      next.forEach((sec, i) => {
+        const by = i > 0 ? next[i - 1] - sec : 1;
+        assert.ok(by >= 0 && by <= 2, by + " s after " + i + " s of " + min);
+      });
+      assert.ok(calm(next) > 0.85, min + " min: " + calm(next));
+      // And right: at 110 kt on average.
+      assert.ok(
+        Math.abs(next.length + 30 - min * 60) < 15,
+        next.length + " s of " + min + " min",
+      );
+      assert.ok(Math.abs(next[60] - (min * 60 - 61)) < 0.05 * min * 60);
+    }
+  }
+  // The climb-out done, or against the wind after a turn: soon right to
+  // within PACE_OFF.
+  for (const [was, now] of [
+    [70, 110],
+    [120, 95],
+  ]) {
+    const next = run(20, (s) => (s < 60 ? was : now));
+    const right = (s) => (20 * 110 * 60 - 61 * was - (s - 60) * now) / now;
+    const share = next[100] / right(100);
+    assert.ok(Math.abs(share - 1) < 0.08, String(share));
+  }
+});
+
 test("Tracker: an ETA after midnight is the next day's time", () => {
   const state = { zulu: 86000, lat: 50, lon: 7 };
   const { t } = tracker(state);

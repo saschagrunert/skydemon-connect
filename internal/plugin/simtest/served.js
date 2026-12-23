@@ -1265,6 +1265,37 @@ module.exports = {
     assert.equal(page.said("needLine"), "");
   },
 
+  // The avionics' flight plan once the pilot changed it: SkyDemonConnect
+  // hands it on to the pilot log, also as soon as it was started again.
+  "a point removed in the avionics": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
+    const page = efb.open();
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    assert.match(page.said("log"), /VRP01 .*Total 14 NM/);
+    g1000.loadApproach("ILS 36", [
+      Object.assign({ ident: "OSPAK" }, along(EDBB, 190, 3)),
+    ]);
+    g1000.remove("VRP01");
+    await world.run(25);
+    const follows = () => {
+      const log = page.said("log");
+      assert.doesNotMatch(log, /VRP01/);
+      assert.match(log, /\| Approach \| ILS 36 \| OSPAK \| /);
+      assert.match(
+        log,
+        /Avionics' flight plan \d+ NM \| SkyDemon's plan 14 NM/,
+      );
+    };
+    follows();
+    skyDemonConnect.restart();
+    for (let s = 0; s < 40; s += 4) {
+      await world.run(4);
+      follows();
+    }
+  },
+
   // Taps that must not act: those the EFB app doesn't fetch in time, as
   // between flights or while SkyDemonConnect is quit, and those on a page
   // that changed meanwhile.

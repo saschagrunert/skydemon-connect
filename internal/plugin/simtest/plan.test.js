@@ -1,0 +1,306 @@
+// The EFB app's pilot log over flights whose flight plan the pilot changes
+// in the avionics: an approach loaded, a Direct-To, a point removed and
+// what they do as their power goes and a route is loaded again; and what
+// it leaves alone, the log of a flight without a change and the comparison
+// with SkyDemon's plan after the landing.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { session } = require("./world.js");
+const { EDAA, EDBB, route } = require("./places.js");
+const { along } = require("./sim.js");
+
+const AVIONICS = ["G1000", "G3000", "G3X Touch"];
+
+// An approach to EDBB from the south-west: a hold 9 NM out, a point 3 NM
+// short of the runway, and the runway, a little off the airport's middle.
+const TAGIL = along(EDBB, 200, 5);
+const OSPAK = along(EDBB, 190, 3);
+const RUNWAY = along(EDBB, 180, 0.3);
+const APPROACH = [
+  Object.assign({ ident: "TAGIL", hold: true }, TAGIL),
+  Object.assign({ ident: "OSPAK" }, OSPAK),
+  Object.assign({ ident: "RW36" }, RUNWAY),
+];
+
+/** A route from EDAA to EDBB by VRP01, VRP02 and VRP03, 4, 7 and 10 NM out. */
+function planned() {
+  const r = route(EDAA, EDBB, {
+    loads: [{ name: "Fuel", fuel: true, amount: 100 }],
+    performance: {
+      cruise: "Normal",
+      trueAirspeed: true,
+      entries: [{ levelFt: 0, kt: 110, burn: 26 }],
+    },
+  });
+  const [from, , to] = r.points;
+  const points = [4, 7, 10].map((nm) =>
+    Object.assign({ type: "ReportingPoint" }, along(along(EDAA, 90, nm), 0, 1)),
+  );
+  return Object.assign(r, { points: [from, ...points, to] });
+}
+
+/** Takes off on planned's route, to nm NM out; returns the app's page. */
+async function departed({ pilot, skyDemon, efb }, nm) {
+  const page = efb.open();
+  skyDemon.save(planned(), { ago: 3600 });
+  await pilot.prepare();
+  await pilot.depart(EDBB);
+  await pilot.flyTo(along(EDAA, 90, nm));
+  return page;
+}
+
+/** Long enough for the plugin to tell of a change and the app to hear it. */
+const HEARD_S = 25;
+
+/** The idents of the points page's log shows, without the folded ones. */
+function points(page) {
+  return page
+    .said("log")
+    .split(" | ")
+    .filter((text) => /^(ED\w\w|VRP\d\d|[A-Z]{5})$/.test(text));
+}
+
+for (const avionics of AVIONICS) {
+  const as = "with a " + avionics;
+
+  test(
+    as +
+      ", an approach loaded on the way: the pilot log has its points, above them its name, and flies to them as the avionics do",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, avionics: unit } = world;
+        const page = await departed(world, 3);
+        const today = page.said("log");
+        assert.match(today, /\| Total 14 NM/);
+        assert.doesNotMatch(today, /Approach|flight plan/);
+        unit.loadApproach("ILS 36", APPROACH);
+        await world.run(HEARD_S);
+        assert.deepEqual(points(page).slice(-7), [
+          "EDAA",
+          "VRP01",
+          "VRP02",
+          "VRP03",
+          "TAGIL",
+          "OSPAK",
+          "EDBB",
+        ]);
+        const log = page.said("log");
+        assert.match(
+          log,
+          /\| Approach \| ILS 36 \| TAGIL \| Hold: time not counted \| \d{3} \| \d+ \| \d\d:\d\dZ/,
+        );
+        assert.match(
+          log,
+          /Avionics' flight plan \d\d NM \| SkyDemon's plan 14 NM/,
+        );
+        assert.match(page.said("nextCard"), /^Next \| VRP01/);
+
+        for (const ident of ["VRP01", "VRP02", "VRP03"]) {
+          unit.passes(ident);
+        }
+        await pilot.flyTo(along(EDAA, 90, 10));
+        await world.run(HEARD_S);
+        // The avionics first fly to the airport they put before the
+        // approach, until the pilot activates that.
+        assert.match(page.said("nextCard"), /^Next \| EDBB/);
+        assert.deepEqual(points(page).slice(-4), [
+          "EDBB",
+          "TAGIL",
+          "OSPAK",
+          "EDBB",
+        ]);
+        unit.passes("EDBB");
+        await world.run(HEARD_S);
+        assert.match(page.said("nextCard"), /^Next \| TAGIL \| \d/);
+        assert.deepEqual(points(page).slice(-3), ["TAGIL", "OSPAK", "EDBB"]);
+        await pilot.flyTo(TAGIL);
+        unit.passes("TAGIL");
+        await pilot.flyTo(OSPAK);
+        unit.passes("OSPAK");
+        await world.run(HEARD_S);
+        assert.match(page.said("nextCard"), /^Next \| EDBB/);
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        // As flown, with the avionics' power gone too.
+        assert.match(
+          page.said("log"),
+          /TAGIL \| Hold: time not counted \| \d{3} \| \d+ \| \d\d:\d\dZ .*OSPAK \| \d{3} \| \d+ \| \d\d:\d\dZ .*EDBB \|.* \d\d:\d\dZ/,
+        );
+      }),
+  );
+
+  test(
+    as +
+      ", a Direct-To on the way: the next point is its, and after it the avionics go on",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, avionics: unit } = world;
+        const page = await departed(world, 2);
+        assert.match(page.said("nextCard"), /^Next \| VRP01/);
+        unit.directTo("VRP03");
+        await world.run(HEARD_S);
+        assert.match(page.said("nextCard"), /^Next \| VRP03/);
+        // The points are the route's: one total, as before.
+        assert.match(page.said("log"), /\| Total 14 NM/);
+        await pilot.flyTo(along(along(EDAA, 90, 10), 0, 1));
+        unit.passes("VRP03");
+        await world.run(HEARD_S);
+        assert.match(page.said("nextCard"), /^Next \| EDBB/);
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        assert.match(page.said("log"), /\| VRP03 \|[^Z]*\d\d:\d\dZ/);
+      }),
+  );
+
+  test(
+    as +
+      ", a point removed: gone from the pilot log, whose others keep their plan, until the route is loaded again",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, avionics: unit } = world;
+        const page = await departed(world, 2);
+        const fuel = (name) =>
+          new RegExp("\\| " + name + " \\|.*?([\\d.]+) \\| plan").exec(
+            page.said("log"),
+          )[1];
+        const before = ["VRP01", "VRP03", "EDBB"].map(fuel);
+        unit.remove("VRP02");
+        await world.run(HEARD_S);
+        assert.deepEqual(points(page).slice(-4), [
+          "EDAA",
+          "VRP01",
+          "VRP03",
+          "EDBB",
+        ]);
+        assert.deepEqual(["VRP01", "VRP03", "EDBB"].map(fuel), before);
+        assert.match(page.said("log"), /Avionics' flight plan 14 NM/);
+        skyDemon.save(Object.assign(planned(), { levelFt: 4000 }));
+        await world.run(15);
+        pilot.answer("LOAD");
+        await world.run(HEARD_S);
+        assert.ok(points(page).includes("VRP02"));
+        assert.match(page.said("log"), /\| Total 14 NM/);
+      }),
+  );
+
+  test(
+    as +
+      ", the flight summed up, with an approach flown and a point removed: compared with SkyDemon's plan as without",
+    async () => {
+      const landed = async (changes) => {
+        let says = "";
+        await session({ avionics }, async (world) => {
+          const { pilot, avionics: unit } = world;
+          const page = await departed(world, 3);
+          if (changes) {
+            unit.remove("VRP03");
+            unit.loadApproach("ILS 36", APPROACH);
+          }
+          for (const p of [along(EDAA, 90, 10), TAGIL, OSPAK]) {
+            await pilot.flyTo(p);
+          }
+          assert.equal(/Approach/.test(page.said("log")), changes);
+          await pilot.arrive(EDBB);
+          await pilot.shutDown();
+          await pilot.stand(5);
+          says = page.said("landed");
+          page.tap("pointsFold");
+          says += page.said("pointsMore");
+        });
+        return says;
+      };
+      const without = await landed(false);
+      assert.match(without, /^Landed at EDBB /);
+      assert.equal(await landed(true), without);
+    },
+  );
+}
+
+for (const avionics of AVIONICS) {
+  test(
+    "with a " +
+      avionics +
+      ", a Direct-To to an airport off the route: the pilot log ends there, and one back to a point of the route's has it go on",
+    () =>
+      session({ avionics }, async (world) => {
+        const { avionics: unit } = world;
+        const page = await departed(world, 3);
+        unit.directTo("EDCC");
+        await world.run(HEARD_S);
+        assert.match(page.said("nextCard"), /^Next \| EDCC/);
+        assert.deepEqual(points(page).slice(-2), ["EDAA", "EDCC"]);
+        unit.directTo("EDBB");
+        await world.run(HEARD_S);
+        assert.match(page.said("nextCard"), /^Next \| EDBB/);
+        assert.deepEqual(points(page).slice(-2), ["VRP03", "EDBB"]);
+        assert.match(page.said("log"), /\| Total 14 NM/);
+      }),
+  );
+}
+
+test("with a G3000 without power, which empties its flight plan, the pilot log is SkyDemon's again", () =>
+  session({ avionics: "G3000" }, async (world) => {
+    const { pilot, avionics: unit } = world;
+    const page = await departed(world, 3);
+    unit.remove("VRP02");
+    await world.run(HEARD_S);
+    assert.ok(!points(page).includes("VRP02"));
+    pilot.powerOff();
+    await world.run(HEARD_S);
+    assert.ok(points(page).includes("VRP02"));
+  }));
+
+for (const [avionics, keeps] of [
+  ["G1000", true],
+  ["G3000", false],
+  ["G3X Touch", false],
+]) {
+  test(
+    "with a " +
+      avionics +
+      ", a point removed before the flight and the avionics off again: the status line says that they are off, and the pilot log is " +
+      (keeps ? "still by the flight plan they keep" : "SkyDemon's") +
+      ", its times in minutes",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, efb, avionics: unit } = world;
+        const page = efb.open();
+        const LOADED = /^Route loaded, cockpit set \d\d:\d\dZ$/;
+        const OFF = /^Cockpit set \d\d:\d\dZ, avionics off$/;
+        const changed =
+          /\| VRP01 \|[^+]*\| \+2 min \|[^+]*\| VRP03 \|[^+]*\| \+6 min \|.*Avionics' flight plan 14 NM \| SkyDemon's plan 14 NM \| · \| 8 min \|/;
+        const today =
+          /\| VRP02 \|[^+]*\| \+4 min \|.*\| Total 14 NM \| · \| 8 min \|/;
+        const says = (status, log) => {
+          assert.match(page.said("statusBar"), status);
+          assert.match(page.said("log"), log);
+        };
+        skyDemon.save(planned(), { ago: 3600 });
+        await pilot.prepare();
+        says(LOADED, today);
+        unit.remove("VRP02");
+        await world.run(HEARD_S);
+        says(LOADED, changed);
+        pilot.powerOff();
+        await world.run(HEARD_S);
+        says(OFF, keeps ? changed : today);
+        // On again, those that emptied theirs have the route loaded anew.
+        pilot.powerOn();
+        await world.run(HEARD_S);
+        says(LOADED, keeps ? changed : today);
+      }),
+  );
+}
+
+test("the pilot log stays SkyDemon's, whatever the pilot flies, while the flight plan is the route", () =>
+  session({ avionics: "G1000" }, async (world) => {
+    const { pilot, server } = world;
+    const page = await departed(world, 3);
+    assert.equal(server.plugin.flown, "");
+    await pilot.flyTo(along(EDAA, 0, 4));
+    await pilot.arrive(EDBB);
+    assert.equal(server.plugin.flown, "");
+    assert.match(page.said("log"), /\| Total 14 NM/);
+  }));

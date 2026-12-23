@@ -668,8 +668,8 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 // of how it was picked, see simbrief.Match, with files of aircraft
 // unread or not: "" for the only one of the registration, but one of
 // another type, see otherType, else e.g. ", C182 as the plan's, of 2 with
-// D-EGRU", ", the first by its file's name of 2 of type C182, of 3 with
-// D-EGRU", or ", T182 like the plan's C182, of 2 with D-EGRU".
+// D-EXXA", ", the first by its file's name of 2 of type C182, of 3 with
+// D-EXXA", or ", T182 like the plan's C182, of 2 with D-EXXA".
 func matchedLog(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) string {
 	with := prose.OneLineAll(matched.Registration)
 
