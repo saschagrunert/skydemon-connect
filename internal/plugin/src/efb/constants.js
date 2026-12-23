@@ -337,6 +337,16 @@
   // the way the aircraft moves: slower, e.g. at a helicopter's touchdown or
   // a pushback, that isn't the runway's, or the nose's.
   const WIND_TRACK_KT = 20;
+  // Where the aircraft touched down is told on a runway whose centre line it
+  // was at most RUNWAY_OFF_M off, as add-on scenery may draw one beside the
+  // sim's data of it, or as far short of it, along it within
+  // RUNWAY_TRACK_DEG: see runwayAt. By the sim's note of the place, where
+  // that is within TOUCHED_NEAR_M of the aircraft once read, some 4 s at 140
+  // kt; of a landing the first TOUCHDOWNS_LOGGED notes are logged.
+  const RUNWAY_OFF_M = 60;
+  const RUNWAY_TRACK_DEG = 30;
+  const TOUCHED_NEAR_M = 300;
+  const TOUCHDOWNS_LOGGED = 3;
   // What the page says of a flight: why it took longer or shorter from
   // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
   // type into SkyDemon's cruise profile from these shares of its true

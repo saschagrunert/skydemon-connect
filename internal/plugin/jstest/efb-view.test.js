@@ -1244,7 +1244,9 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
     planned: { sec: 2100, fuel: 23.6, nm: 70 },
     fuelGal: 6.4,
     nm: 73.4,
-    landings: [{ ago: 0, fpm: 163, kias: 58, cross: 6, head: -11 }],
+    landings: [
+      { ago: 0, fpm: 163, kias: 58, cross: 6, head: -11, note: { spot: null } },
+    ],
     levels,
     parts: { wind: 330, way: 0, climb: 60, speed: -30, paused: 0 },
     route: {

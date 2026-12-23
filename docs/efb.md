@@ -288,7 +288,9 @@ by the route from its start to its destination, it compares:
 
 Below are the block time, the last **Touchdown**, so after a bounce it
 isn't the hardest, and the block times. The touchdown has how fast the
-aircraft came down, its airspeed, and the wind across and along its nose.
+aircraft came down, where, e.g. `RWY 26, 280 m past the threshold`, its
+airspeed, and the wind across and along its nose. The place is left out
+where MSFS has no runway there.
 **Point by point** unfolds when you passed each point of the route, how
 far that was off the plan and why, and the fuel left there. A point you
 didn't come near shows `–`, and its part counts to the next one's.
@@ -308,7 +310,8 @@ the next one in flight. Without a route, landed elsewhere, or with touch
 and goes or short stops on the way, nothing is compared, nor by a route
 from an airport back to it without a point between: the card has the
 flight's figures and each altitude you cruised at, and of two landings or
-more a table with the touchdown, speed and wind of each, the latest 8.
+more a table with the touchdown, its place, speed and wind of each, the
+latest 8.
 With MSFS's unlimited fuel there is neither fuel used nor a cruise.
 
 **Next** is a card below, once you landed where the next route starts, not

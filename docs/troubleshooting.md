@@ -636,6 +636,12 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   unlimited fuel was on, or the flight began in the air.
   [Why](rules.md#the-flight-summed-up)
 
+- **Touchdown** without `RWY 26, 280 m past the threshold`
+
+  MSFS noted no place for it, or none on a runway it knows, e.g. as add-on
+  scenery has another: the log's `touchdown: …` says which.
+  [Why](rules.md#the-flight-summed-up)
+
 - `What the tanks lost: the fuel flow says 32.3 L (8.5 gal)`,
   `By the tanks: the fuel flow says 26.0 L/h (6.9 gal/h)`
 

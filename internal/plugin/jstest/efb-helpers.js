@@ -687,7 +687,16 @@ const FLOWN = {
   fuelGal: null,
   flowGal: 0,
   nm: null,
-  landings: [{ ago: 0, fpm: null, kias: null, cross: null, head: null }],
+  landings: [
+    {
+      ago: 0,
+      fpm: null,
+      kias: null,
+      cross: null,
+      head: null,
+      note: { spot: null },
+    },
+  ],
   levels: [],
   parts: null,
   points: null,

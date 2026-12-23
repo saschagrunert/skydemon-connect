@@ -883,6 +883,16 @@
   // the way the aircraft moves: slower, e.g. at a helicopter's touchdown or
   // a pushback, that isn't the runway's, or the nose's.
   const WIND_TRACK_KT = 20;
+  // Where the aircraft touched down is told on a runway whose centre line it
+  // was at most RUNWAY_OFF_M off, as add-on scenery may draw one beside the
+  // sim's data of it, or as far short of it, along it within
+  // RUNWAY_TRACK_DEG: see runwayAt. By the sim's note of the place, where
+  // that is within TOUCHED_NEAR_M of the aircraft once read, some 4 s at 140
+  // kt; of a landing the first TOUCHDOWNS_LOGGED notes are logged.
+  const RUNWAY_OFF_M = 60;
+  const RUNWAY_TRACK_DEG = 30;
+  const TOUCHED_NEAR_M = 300;
+  const TOUCHDOWNS_LOGGED = 3;
   // What the page says of a flight: why it took longer or shorter from
   // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
   // type into SkyDemon's cruise profile from these shares of its true
@@ -16035,6 +16045,190 @@
     }
   }
 
+  // ---- Where the aircraft touched down -----------------------------------
+
+  /**
+   * Where the aircraft touched down: runway the runway's name, e.g. 26L, m
+   * how far past its threshold, in metres, below 0 short of it, and off
+   * how far beside its centre line, for the log alone, as add-on scenery
+   * may draw a runway beside the sim's data of it.
+   * @typedef {{ runway: string, m: number, off: number }} Spot
+   */
+
+  /**
+   * The sim's note of the last touchdown: fps its rate, in feet a second,
+   * as the sim has it, lat and lon its place, fpm the rate of descent, in
+   * feet a minute, null where the sim has none, or as long as it is of an
+   * earlier touchdown, see Measured.touchdown, spot where that was on a
+   * runway, null as long as that isn't known, and n how many came since the
+   * aircraft was in the air, e.g. of a bounce.
+   * @typedef {{ fps: number, lat: number, lon: number, fpm: number | null, spot: Spot | null, n: number }} TouchdownNote
+   */
+
+  /**
+   * The sim's note of the last touchdown, as read has it, of an earlier one
+   * unless found to be new.
+   * @param {(name: string, unit: string) => any} read
+   * @returns {TouchdownNote}
+   */
+  function touchdownNote(read) {
+    return {
+      fps: Number(read("PLANE TOUCHDOWN NORMAL VELOCITY", "feet per second")),
+      lat: Number(read("PLANE TOUCHDOWN LATITUDE", "degrees")),
+      lon: Number(read("PLANE TOUCHDOWN LONGITUDE", "degrees")),
+      fpm: null,
+      spot: null,
+      n: 0,
+    };
+  }
+
+  /**
+   * Finds the spot of note, the sim's, right after it changed from was, by
+   * the runways of the airport there, which airport looks up: none where the
+   * place is still the one before, or not where the aircraft is, or the
+   * aircraft moves too slowly for its track to be the runway's. Never fails.
+   * Logs what the sim noted, also for the log on the PC, see keepNotes, of
+   * the first TOUCHDOWNS_LOGGED of a landing. UNCONFIRMED in the sim: that
+   * the place is set together with the rate, at each touchdown of a bounce
+   * too, and is in the unit asked for.
+   * @param {(name: string, unit: string) => any} read
+   * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
+   * @param {TouchdownNote} note
+   * @param {TouchdownNote} was
+   */
+  async function findSpot(read, airport, note, was) {
+    const lat = Number(read("PLANE LATITUDE", "degrees"));
+    const lon = Number(read("PLANE LONGITUDE", "degrees"));
+    const track = Number(read("GPS GROUND TRUE TRACK", "degrees"));
+    const kt = Number(read("GROUND VELOCITY", "knots"));
+    /** @type {string} */
+    let found;
+    if (note.lat === was.lat && note.lon === was.lon) {
+      found = "no new place";
+    } else if (!(distanceM(note.lat, note.lon, lat, lon) <= TOUCHED_NEAR_M)) {
+      found = "not where the aircraft is";
+    } else if (!(kt >= WIND_TRACK_KT)) {
+      found = "too slow to tell the runway";
+    } else {
+      try {
+        const fac = await airport(note);
+        const spot = fac && runwayAt(fac.runways || [], note, track);
+        note.spot = spot;
+        found = spot
+          ? "RWY " +
+            spot.runway +
+            " of " +
+            ident(fac) +
+            ", " +
+            Math.round(spot.m) +
+            " m past its threshold, " +
+            Math.round(spot.off) +
+            " m beside its centre line"
+          : fac
+            ? "on no runway of " + ident(fac)
+            : "no airport there";
+      } catch (e) {
+        found = "its airport not found: " + errorText(e);
+      }
+    }
+    if (note.n <= TOUCHDOWNS_LOGGED) {
+      const place = (/** @type {number[]} */ ...at) =>
+        at.map((v) => v.toFixed(5)).join(" ");
+      const text =
+        "touchdown: the sim notes " +
+        (note.fps * 60).toFixed(0) +
+        " ft/min at " +
+        place(note.lat, note.lon) +
+        ", the aircraft at " +
+        place(lat, lon) +
+        ", " +
+        kt.toFixed(0) +
+        " kt on track " +
+        track.toFixed(0) +
+        ": " +
+        found;
+      console.log("[SkyDemonConnect] " + text);
+      keepNotes([text], false);
+    }
+  }
+
+  // The runways' names: a number, or where they point, e.g. NE.
+  const RUNWAY_NAME = /^(0?[1-9]|[12]\d|3[0-6]|[NESW]{1,2})$/;
+
+  /**
+   * Where p lies on or beside one of runways, an airport's in the sim, with
+   * the aircraft on track, true: up to RUNWAY_OFF_M off its centre line or
+   * short of it, in the direction within RUNWAY_TRACK_DEG of track, past its
+   * displaced threshold, if it has one. Of two, e.g. a grass runway beside
+   * the other, or where they cross, the one it is less off, a degree of its
+   * direction counting as a metre. null for none, or none with a name.
+   * @param {any[]} runways
+   * @param {{ lat: number, lon: number }} p
+   * @param {number} track
+   * @returns {Spot | null}
+   */
+  function runwayAt(runways, p, track) {
+    const rad = Math.PI / 180;
+    // What follows a runway's number, by the framework's RunwayDesignator.
+    const letters = ["", "L", "R", "C", "W", "A", "B"];
+    /** @type {Spot | null} */
+    let best = null;
+    let least = Infinity;
+    for (const r of runways) {
+      // From the runway's centre, which is where the sim has it.
+      const north = (p.lat - r.latitude) * rad * EARTH_RADIUS_M;
+      const east =
+        (p.lon - r.longitude) * rad * EARTH_RADIUS_M * Math.cos(p.lat * rad);
+      const ends = [
+        [r.designatorCharPrimary, r.primaryThresholdLength],
+        [r.designatorCharSecondary, r.secondaryThresholdLength],
+      ];
+      // Its two directions, e.g. "8-26", the second the other way.
+      const names = String(r.designation).split("-").slice(0, 2);
+      for (const [i, name] of names.entries()) {
+        const course = r.direction + 180 * i;
+        const [sin, cos] = [Math.sin(course * rad), Math.cos(course * rad)];
+        const start = north * cos + east * sin + r.length / 2;
+        const off = Math.abs(east * cos - north * sin);
+        const turn = degreesApart(course, track);
+        const [letter, displaced] = ends[i];
+        const m = start - displaced;
+        if (
+          RUNWAY_NAME.test(name) &&
+          off <= RUNWAY_OFF_M &&
+          turn <= RUNWAY_TRACK_DEG &&
+          start >= -RUNWAY_OFF_M &&
+          start <= r.length &&
+          Number.isFinite(m) &&
+          off + turn < least
+        ) {
+          least = off + turn;
+          const runway = name.replace(/^\d$/, "0$&") + (letters[letter] || "");
+          best = { runway, m, off };
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * spot as the page tells it, to 10 m, e.g. "RWY 26, 280 m past the
+   * threshold", as HTML.
+   * @param {Spot} spot
+   */
+  function spotHtml(spot) {
+    const m = Math.round(spot.m / 10) * 10;
+    return (
+      "RWY " +
+      escapeHtml(spot.runway) +
+      ", " +
+      (m === 0
+        ? "at"
+        : thousands(Math.abs(m)) + " m " + (m < 0 ? "short of" : "past")) +
+      " the threshold"
+    );
+  }
+
   // ---- Measured in flight ------------------------------------------------
 
   /**
@@ -16083,8 +16277,14 @@
    * descent at the touchdown, the last one of a bounce, kias the airspeed
    * indicated right before it, and cross and head the wind across and from
    * ahead then, in knots, head below 0 from behind: each null where not
-   * known.
-   * @typedef {{ ago: number, fpm: number | null, kias: number | null, cross: number | null, head: number | null }} Landing
+   * known. note is the sim's of that touchdown, whose spot may be found
+   * only later.
+   * @typedef {{ ago: number, fpm: number | null, kias: number | null, cross: number | null, head: number | null, note: TouchdownNote }} Landing
+   */
+
+  /**
+   * A landing as it is noted: sec when, see Look, the rest as of Landing.
+   * @typedef {Omit<Landing, "ago" | "fpm"> & { sec: number }} LandingNoted
    */
 
   /**
@@ -16180,12 +16380,17 @@
    * CRUISE_MIN_S or more is measured. The climb isn't: its rate hangs on
    * the weight, the power, the speed flown and the air's own rise and
    * fall, none of which a flight holds for long. The levels measured go to
-   * SkyDemonConnect once landed, see LevelKeeper.
+   * SkyDemonConnect once landed, see LevelKeeper. airport looks up the
+   * sim's airport at a touchdown, see findSpot.
    */
   class Measured {
-    /** @param {(name: string, unit: string) => any} read */
-    constructor(read) {
+    /**
+     * @param {(name: string, unit: string) => any} read
+     * @param {(at: { lat: number, lon: number }) => Promise<any>} [airport]
+     */
+    constructor(read, airport = () => Promise.resolve(null)) {
       this.read = read;
+      this.airport = airport;
       this.flown = /** @type {Subject<Flown | null>} */ (
         sdk.Subject.create(null)
       );
@@ -16198,10 +16403,9 @@
       this.nextFuel = null;
       /** @type {number | null} */
       this.nextFrom = null;
-      // touchedBefore is what the sim's note of the last touchdown held in the
-      // air, null before that: still of an earlier one, see touchdown.
-      /** @type {number | null} */
-      this.touchedBefore = null;
+      // note is the sim's of the last touchdown, as of the last look at it, in
+      // the air still of an earlier one, see touchdown.
+      this.note = touchdownNote(() => NaN);
       // looks are the last looks at the way flown, see lookAt, and place
       // where the aircraft was at the last; kias the airspeed indicated as
       // of the last look in the air, null before one, and touchdowns how
@@ -16237,16 +16441,15 @@
       // as another is saved or picked in the air, e.g. the way back.
       /** @type {RouteDetails | null} */
       this.taken = null;
-      // landings are its landings, each with sec when, see Look, and up:
-      // it climbed away again after the last one, e.g. after a touch and
-      // go, so that the next is another; stood: those as it stood at the
-      // flight's start or landed for good, see sumUp, null once it climbed
-      // away since, as a skip on the takeoff run before that is no
-      // landing: see touchDown.
-      /** @type {(Omit<Landing, "ago"> & { sec: number })[]} */
+      // landings are its landings, and up: it climbed away again after the
+      // last one, e.g. after a touch and go, so that the next is another;
+      // stood: copies of those at the flight's start or once it landed for
+      // good, see sumUp, null once it climbed away since, as a skip on the
+      // takeoff run before that is no landing: see touchDown.
+      /** @type {LandingNoted[]} */
       this.landings = [];
       this.up = false;
-      /** @type {(Omit<Landing, "ago"> & { sec: number })[] | null} */
+      /** @type {LandingNoted[] | null} */
       this.stood = [];
       // off and on are the looks at the takeoff and the last touchdown,
       // null before; at those at the points of the route it took off with,
@@ -16505,7 +16708,7 @@
         }
         landings.push(
           Object.assign(
-            { sec: now.sec, fpm: null, kias: this.kias },
+            { sec: now.sec, note: this.note, kias: this.kias },
             this.runwayWind(),
           ),
         );
@@ -16517,7 +16720,7 @@
         const kias = Number(read("AIRSPEED INDICATED", "knots"));
         this.kias = kias > 0 && kias < Infinity ? kias : null;
         if (read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT) {
-          this.touchedBefore = this.touchdownFps();
+          this.note = touchdownNote(read);
           this.up = true;
           if (this.stood) {
             this.landings = this.stood;
@@ -16527,7 +16730,7 @@
         }
       }
       if (landings.length > 0 && !this.up) {
-        landings[landings.length - 1].fpm = this.touchdown();
+        landings[landings.length - 1].note = this.touchdown();
       }
     }
 
@@ -16595,7 +16798,7 @@
       ) {
         return;
       }
-      this.stood = this.stood || this.landings.slice();
+      this.stood = this.stood || this.landings.map((l) => Object.assign({}, l));
       const levels = this.levels();
       this.keeper.keep(levels);
       const d = this.arrived(tracker);
@@ -16608,10 +16811,11 @@
           nm: known ? on.nm - off.nm : null,
           landings: this.landings.map((l) => ({
             ago: on ? on.sec - l.sec : 0,
-            fpm: l.fpm,
+            fpm: l.note.fpm,
             kias: l.kias,
             cross: l.cross,
             head: l.head,
+            note: l.note,
           })),
           levels,
           parts:
@@ -16722,24 +16926,31 @@
     }
 
     /**
-     * The rate of descent at the last touchdown, in feet a minute, by the
-     * sim's own note of it: null where it has none, or still an earlier
-     * one's, e.g. as MSFS moved the aircraft to the ground. UNCONFIRMED in
-     * the sim: its sign, left out here.
+     * The sim's own note of the last touchdown, a new one as its rate
+     * changes, whose spot is then looked up, see findSpot, for the summary
+     * too where that is shown already: without a rate where the sim has none,
+     * or still an earlier one's, e.g. as MSFS moved the aircraft to the
+     * ground. UNCONFIRMED in the sim: its sign, left out here.
      */
     touchdown() {
-      const fps = this.touchdownFps();
-      const fpm = Math.abs(fps) * 60;
-      return fps !== this.touchedBefore && fpm >= 1 && fpm < Infinity
-        ? fpm
-        : null;
-    }
-
-    /** The sim's note of the last touchdown, in feet a second. */
-    touchdownFps() {
-      return Number(
-        this.read("PLANE TOUCHDOWN NORMAL VELOCITY", "feet per second"),
-      );
+      const was = this.note;
+      const note = touchdownNote(this.read);
+      if (Object.is(note.fps, was.fps)) {
+        return was;
+      }
+      const fpm = Math.abs(note.fps) * 60;
+      note.n = was.n + 1;
+      this.note = note;
+      if (fpm >= 1 && fpm < Infinity) {
+        note.fpm = fpm;
+        findSpot(this.read, this.airport, note, was).then(() => {
+          const flown = this.flown.get();
+          if (flown && note.spot) {
+            this.flown.set(Object.assign({}, flown));
+          }
+        });
+      }
+      return note;
     }
 
     /**
@@ -19518,7 +19729,9 @@
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
-      this.measured = new Measured(this.tracker.read);
+      this.measured = new Measured(this.tracker.read, (at) =>
+        airportHere(this.facLoader, SEARCH_MS, NEAR_START_M, true, at),
+      );
       this.flown = this.measured.flown;
       this.tracking = false;
       this.timesShown = "";
@@ -28027,10 +28240,13 @@
       figure("Distance", Math.round(flown.nm) + " NM");
     }
     if (landings.length === 1 && landings[0].fpm !== null) {
+      // Its place on a line of its own, so that it stays beside the block
+      // time.
+      const { spot } = landings[0].note;
       figure(
         "Touchdown",
         touchdownText(landings[0].fpm) + " ft/min",
-        listHtml(touchdownNotes(landings[0])),
+        (spot ? spotHtml(spot) : "") + listHtml(touchdownNotes(landings[0])),
       );
     }
     return (
@@ -28394,7 +28610,8 @@
 
   /**
    * The landings of a flight, the last at landing, as HTML, the latest
-   * LANDINGS_SHOWN: a value not known is a dash, a tailwind below 0.
+   * LANDINGS_SHOWN: a value not known is a dash, a tailwind below 0. Below
+   * each, where it touched down, where that is known.
    * @param {number} landing
    * @param {Landing[]} landings
    */
@@ -28419,18 +28636,25 @@
       "</tr>" +
       landings
         .slice(-LANDINGS_SHOWN)
-        .map((l) =>
-          [
-            zuluText(timeOfDay(landing - l.ago)),
-            l.fpm === null ? "\u2013" : touchdownText(l.fpm),
-            whole(l.kias),
-            whole(l.cross),
-            whole(l.head),
-          ]
-            .map((text) => "<td>" + text + "</td>")
-            .join(""),
+        .map(
+          (l) =>
+            "<tr>" +
+            [
+              zuluText(timeOfDay(landing - l.ago)),
+              l.fpm === null ? "\u2013" : touchdownText(l.fpm),
+              whole(l.kias),
+              whole(l.cross),
+              whole(l.head),
+            ]
+              .map((text) => "<td>" + text + "</td>")
+              .join("") +
+            "</tr>" +
+            (l.note.spot
+              ? '<tr class="sdc-label"><td colspan="5">' +
+                spotHtml(l.note.spot) +
+                "</td></tr>"
+              : ""),
         )
-        .map((cells) => "<tr>" + cells + "</tr>")
         .join("") +
       "</table>"
     );

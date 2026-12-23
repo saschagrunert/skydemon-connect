@@ -548,7 +548,7 @@ Guide: [The block times](efb.md#the-block-times).
 
 ## The flight summed up
 
-<!-- efb/measured.js, pages.js; aircraft/measured.go -->
+<!-- efb/measured.js, touchdown.js, pages.js; aircraft/measured.go -->
 
 Guide: [The flight summed up](efb.md#the-flight-summed-up).
 
@@ -576,6 +576,9 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
 7. The cruise is kept by the aircraft's name in the sim, 8 altitudes at
    most, newer, then longer ones first, in
    `%LOCALAPPDATA%\SkyDemonConnect\measured.json`.
+8. A touchdown's place is where MSFS notes it, to 10 m from the runway's
+   displaced threshold: on or within 60 m of a runway of the nearest
+   airport, by your track, from 20 kt on, else none.
 
 ## Fuel and payload
 

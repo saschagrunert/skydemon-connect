@@ -1004,10 +1004,13 @@
       figure("Distance", Math.round(flown.nm) + " NM");
     }
     if (landings.length === 1 && landings[0].fpm !== null) {
+      // Its place on a line of its own, so that it stays beside the block
+      // time.
+      const { spot } = landings[0].note;
       figure(
         "Touchdown",
         touchdownText(landings[0].fpm) + " ft/min",
-        listHtml(touchdownNotes(landings[0])),
+        (spot ? spotHtml(spot) : "") + listHtml(touchdownNotes(landings[0])),
       );
     }
     return (
@@ -1371,7 +1374,8 @@
 
   /**
    * The landings of a flight, the last at landing, as HTML, the latest
-   * LANDINGS_SHOWN: a value not known is a dash, a tailwind below 0.
+   * LANDINGS_SHOWN: a value not known is a dash, a tailwind below 0. Below
+   * each, where it touched down, where that is known.
    * @param {number} landing
    * @param {Landing[]} landings
    */
@@ -1396,18 +1400,25 @@
       "</tr>" +
       landings
         .slice(-LANDINGS_SHOWN)
-        .map((l) =>
-          [
-            zuluText(timeOfDay(landing - l.ago)),
-            l.fpm === null ? "\u2013" : touchdownText(l.fpm),
-            whole(l.kias),
-            whole(l.cross),
-            whole(l.head),
-          ]
-            .map((text) => "<td>" + text + "</td>")
-            .join(""),
+        .map(
+          (l) =>
+            "<tr>" +
+            [
+              zuluText(timeOfDay(landing - l.ago)),
+              l.fpm === null ? "\u2013" : touchdownText(l.fpm),
+              whole(l.kias),
+              whole(l.cross),
+              whole(l.head),
+            ]
+              .map((text) => "<td>" + text + "</td>")
+              .join("") +
+            "</tr>" +
+            (l.note.spot
+              ? '<tr class="sdc-label"><td colspan="5">' +
+                spotHtml(l.note.spot) +
+                "</td></tr>"
+              : ""),
         )
-        .map((cells) => "<tr>" + cells + "</tr>")
         .join("") +
       "</table>"
     );
