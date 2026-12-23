@@ -444,6 +444,79 @@ for (const [taps, tap] of [
   );
 }
 
+for (const name of ["G1000", "G3000", "G3X Touch"]) {
+  test(
+    "with a " +
+      name +
+      ", other fuel saved while the cockpit is set up: the page never says it is loaded while the aircraft holds the one before, and offers Load",
+    async () => {
+      const why = "SkyDemon's fuel and payload changed since the set-up";
+      // The same route saved again, or another from there, so many seconds
+      // after the avionics' power came on.
+      for (const to of [EDBB, EDCC]) {
+        let late = 0;
+        for (const after of [4, 6, 8, 10, 12]) {
+          await session({ avionics: name }, async (world) => {
+            const { pilot, skyDemon, skyDemonConnect, efb } = world;
+            const page = efb.open();
+            const said = to.code + " " + after;
+            // Stands, the fuel planned l litres as the page has it.
+            const stand = async (seconds, l) => {
+              for (let s = 0; s < seconds; s++) {
+                await pilot.stand(1);
+                const loaded = page.said("loadedLine");
+                if (WITH_SETUP.test(loaded)) {
+                  assert.equal(litres(pilot), l, said);
+                } else if (SET.test(page.said("statusBar"))) {
+                  assert.equal(loaded, why, said);
+                }
+              }
+            };
+            const save = async (end, planned) => {
+              skyDemon.save(route(EDAA, end, { loads: planned }));
+              await skyDemonConnect.asked("EFB");
+              await pilot.stand(1);
+            };
+            skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
+            await pilot.stand(30);
+            pilot.powerOn();
+            await stand(after, 100);
+            await save(to, changed);
+            await stand(45, 70);
+            if (litres(pilot) === 70) {
+              // Before the set-up began.
+              assert.match(page.said("loadedLine"), WITH_SETUP, said);
+              return;
+            }
+            late++;
+            assert.equal(page.said("needLine"), why, said);
+            assert.ok(page.shown("needButtons"), said);
+            // Also once SkyDemonConnect was started again, but not of the
+            // fuel the set-up loaded, saved once more.
+            skyDemonConnect.restart();
+            await stand(20, 70);
+            assert.equal(page.said("needLine"), why, said);
+            await save(to, loads);
+            await stand(20, 100);
+            assert.match(page.said("loadedLine"), WITH_SETUP, said);
+            assert.equal(page.said("needLine"), "", said);
+            // Set up anew, it loads what is planned by then.
+            await save(to, changed);
+            await stand(20, 70);
+            assert.equal(page.said("needLine"), why, said);
+            pilot.tapSetUp();
+            await stand(30, 70);
+            assert.equal(litres(pilot), 70, said);
+            assert.match(page.said("loadedLine"), WITH_SETUP, said);
+            assert.equal(page.said("needLine"), "", said);
+          });
+        }
+        assert.ok(late > 0, "saved while it was set up");
+      }
+    },
+  );
+}
+
 test("with a G1000, fuel changed in SkyDemon after the set-up: the page says so, and offers Load until the aircraft holds it", () =>
   session({ avionics: "G1000" }, async ({ pilot, skyDemon, efb }) => {
     const why = "SkyDemon's fuel and payload changed since the set-up";
@@ -479,6 +552,116 @@ test("with a G1000, fuel changed in SkyDemon after the set-up: the page says so,
     assert.match(page.said("loadedLine"), WITH_SETUP);
     assert.equal(page.said("needLine"), "");
   }));
+
+test("without a route plugin, Send again that fails stays told, in amber, until one is taken", () =>
+  session({ avionics: null }, async ({ pilot, skyDemon, efb }) => {
+    const page = efb.open();
+    skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
+    await pilot.prepare();
+    assert.match(page.said("statusBar"), SET);
+    efb.log.expectError("refused");
+    efb.log.expectError("EDAA-EDBB not sent (MSFS error)");
+    efb.refuse(true);
+    pilot.tapSend();
+    // Also after the next polls.
+    for (let s = 0; s < 4; s++) {
+      await pilot.stand(5);
+      for (const name of ["statusBar", "routeLine"]) {
+        assert.equal(page.said(name), "Not sent (MSFS error)");
+        assert.ok(page.amber(name), name);
+      }
+    }
+    efb.refuse(false);
+    pilot.tapSend();
+    await pilot.stand(10);
+    assert.match(page.said("statusBar"), SET);
+    assert.ok(!page.amber("statusBar") && !page.amber("routeLine"));
+  }));
+
+for (const [aircraft, avionics] of AIRCRAFT) {
+  test(
+    aircraft +
+      ", from the shutdown at the destination on, Set up the cockpit now is never what the page needs, as it goes by itself",
+    () =>
+      session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+        const page = efb.open();
+        skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        await pilot.arrive(EDBB);
+        await pilot.stand(20);
+        assert.ok(!page.needed("setUp"));
+        pilot.stopEngine();
+        for (let i = 0; i < 100; i++) {
+          await pilot.world.run(0.1);
+          assert.ok(!page.needed("setUp"), (i + 1) / 10 + " s after");
+        }
+      }),
+  );
+
+  test(
+    aircraft +
+      ", from the shutdown on, elsewhere than at the start of the next route, loaded in flight, the page never says to go there",
+    async () => {
+      // Turned back, or flown on to its end by its start.
+      for (const end of [EDAA, EDCC]) {
+        await session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+          const page = efb.open();
+          skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+          await pilot.prepare();
+          await pilot.depart(EDBB);
+          await pilot.flyTo(along(EDAA, 90, 5));
+          skyDemon.save(route(EDBB, EDCC));
+          await pilot.world.run(10);
+          if (avionics) {
+            pilot.answer("LOAD");
+          } else {
+            pilot.tapSend();
+          }
+          await pilot.world.run(20);
+          if (end === EDCC) {
+            await pilot.flyTo(EDBB);
+            await pilot.touchAndGo();
+          }
+          await pilot.arrive(end);
+          pilot.stopEngine();
+          for (let i = 0; i < 100; i++) {
+            await pilot.world.run(0.1);
+            const after = end.code + ", " + (i + 1) / 10 + " s after";
+            assert.doesNotMatch(page.said("stepsCard"), /Go to/, after);
+          }
+        });
+      }
+    },
+  );
+
+  test(
+    aircraft +
+      ", in the air the page doesn't say that the fuel and payload are loaded, whatever it said before the takeoff",
+    async () => {
+      for (const known of [true, false]) {
+        await session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+          const page = efb.open();
+          skyDemon.save(
+            route(
+              EDAA,
+              EDBB,
+              known ? { loads } : { loads, fuelUnitAssumed: true },
+            ),
+            { ago: 3600 },
+          );
+          await pilot.prepare();
+          assert.equal(WITH_SETUP.test(page.said("loadedLine")), known);
+          await pilot.depart(EDBB);
+          await pilot.flyTo(along(EDAA, 90, 5));
+          assert.equal(page.said("loadedLine"), "");
+          await pilot.arrive(EDBB);
+          assert.equal(page.said("loadedLine"), "");
+        });
+      }
+    },
+  );
+}
 
 test("without a route plugin, fuel changed in SkyDemon after the set-up is loaded again, no warning meanwhile", () =>
   session({ avionics: null }, async ({ pilot, skyDemon, efb }) => {

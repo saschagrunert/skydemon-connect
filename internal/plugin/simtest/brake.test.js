@@ -265,3 +265,27 @@ test("without a route plugin, a route saved again with other fuel around the mom
     });
   }
 });
+
+test("with a G1000, a route saved again with other fuel around the moment the parking brake is set: the page says which is in the aircraft", async () => {
+  for (const seconds of [0, 1, 2, 3, 4, 5, 6]) {
+    await session({ avionics: "G1000" }, async (world) => {
+      const { pilot, skyDemon, efb, cockpit } = world;
+      const page = efb.open();
+      const said = "saved " + seconds + " s after the brake";
+      pilot.brake(false);
+      skyDemon.save(route(EDAA, EDBB, PLANNED(100)), { ago: 3600 });
+      await pilot.prepare();
+      pilot.brake(true);
+      await world.run(seconds);
+      skyDemon.save(route(EDAA, EDBB, PLANNED(60)));
+      await pilot.stand(30);
+      assert.match(
+        page.said("loadedLine"),
+        Math.round(cockpit.fuelLitres()) === 60
+          ? /^Loaded with the cockpit set-up/
+          : /^SkyDemon's fuel and payload changed since the set-up$/,
+        said,
+      );
+    });
+  }
+});

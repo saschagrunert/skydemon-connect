@@ -290,7 +290,10 @@
      * keptNames, and the flight's first, see firstRoute. The pilot's KEEP
      * of it, see declined, still holds as it is saved again as the same
      * route, e.g. with other fuel, which asks nothing anew, see isNew;
-     * not as it comes back after another, nor as the pilot picks it again.
+     * not as the pilot picks it again, nor as it is saved again after
+     * another, which loads by itself at its start: forgotten then, as from
+     * the next answer on it would hold for that save too. The same save
+     * back, as the other's file is deleted, is still the one kept out.
      * @param {ServerRoute} route
      */
     noteRoute(route) {
@@ -299,10 +302,15 @@
         this.firstRoute = route.id;
       }
       const d = this.declined;
-      if (d && d.id === route.id && this.lastId === route.id) {
-        const save = saveOf(route);
+      if (!d || d.id !== route.id) {
+        return;
+      }
+      const save = saveOf(route);
+      if (this.lastId === route.id) {
         const picked = !!route.picked && this.pickSeen !== save.key;
         this.declined = picked ? null : save;
+      } else if (d.key !== save.key) {
+        this.declined = null;
       }
     }
 
@@ -868,8 +876,9 @@
      * alone. With the route held, lastId, so that SkyDemonConnect
      * started in flight hands it out, not the first of its file. With
      * what became of the route, see toldQuery, and what the cockpit
-     * set-up did in this flight, with its number and what it is yet to do,
-     * see CockpitSetup.pending, else what it does, e.g. that it waits for
+     * set-up did in this flight, with its number, that of the fuel and
+     * payload it was to load, see notePlan, and what it is yet to do, see
+     * CockpitSetup.pending, else what it does, e.g. that it waits for
      * the avionics' power, or why it didn't set up, which SkyDemonConnect
      * logs and hands on to the EFB app's page while the plugin asks, and
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
@@ -892,6 +901,9 @@
         this.toldQuery() +
         (this.setupDone ? "&setup=" + queryValue(this.setupDone) : "") +
         (this.setupDone ? "&setupRun=" + this.setupRun : "") +
+        (this.setupDone && this.setupPlan
+          ? "&setupPlan=" + this.setupPlan
+          : "") +
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         notesQuery(notes || [])

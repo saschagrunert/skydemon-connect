@@ -128,9 +128,9 @@
 
   // What tells that a route loaded, or handed to the avionics, isn't
   // there as planned: that points or altitudes are missing, or that points
-  // went as positions, see SkyDemonConnectRoutePlugin.sayLoaded and
-  // Sender.sendNow.
-  const LOADED_BUT = / loaded without | not found/;
+  // went as positions, or that sending it again failed, see
+  // SkyDemonConnectRoutePlugin.sayLoaded and Sender.sendNow.
+  const LOADED_BUT = / loaded without | not found|^Not sent \(/;
 
   // What tells that SkyDemonConnect can't read the routes, as its answers
   // say it, see noRouteYetText: a fault, not that none is saved yet, that
@@ -140,9 +140,9 @@
 
   /**
    * The dot of status, what happened to the newest route, see markedHtml:
-   * amber where it was loaded only in part, else green where it was sent
-   * or loaded for this flight, as sent says; amber too where the routes
-   * can't be read.
+   * amber where it was loaded only in part, or sent before and now not,
+   * else green where it was sent or loaded for this flight, as sent says;
+   * amber too where the routes can't be read.
    * @param {boolean} sent
    * @param {string} status
    */
@@ -1347,7 +1347,7 @@
    */
   function landingsHtml(landing, landings) {
     const head = (/** @type {string} */ a, /** @type {string} */ b) =>
-      "<td>" + a + "<div>" + b + "</div></td>";
+      "<td>" + a + below(b) + "</td>";
     const whole = (/** @type {number | null} */ v) => {
       const n = v === null ? 0 : Math.round(v);
       return v === null

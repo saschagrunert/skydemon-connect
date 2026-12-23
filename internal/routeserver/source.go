@@ -133,19 +133,19 @@ func (src *source) clear(err error, reason string) {
 	src.reason, src.held = reason, nil
 
 	if !errors.Is(err, errNoRoutes) && got.route != nil {
-		src.hold(got, held)
+		src.hold(&got, held)
 	}
 }
 
 // hold keeps got, what the plugins got before a load or the folder
 // failed, for them, see held: from now on, or, as held was already, for
 // what is left of heldFor.
-func (src *source) hold(got shown, held *shown) {
+func (src *source) hold(got, held *shown) {
 	switch {
 	case held != nil && time.Since(src.heldAt) < heldFor:
 		src.held = held
 	case held == nil:
-		src.held, src.heldAt = &got, time.Now()
+		src.held, src.heldAt = got, time.Now()
 	}
 }
 

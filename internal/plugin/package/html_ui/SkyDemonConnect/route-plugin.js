@@ -1572,17 +1572,19 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads,
-   * setupDone, setupRun, setupState, routeState, routeText, routeChosen,
-   * notices, simFlight, weather, wanted, version, window }, route null for
-   * a 404, reason then why, "" for none saved yet, also from an older
-   * SkyDemonConnect, which says none; setup whether the cockpit set-up is
-   * on, as it is unless the answer says it's off, also from an older one;
-   * loads alike whether it loads the fuel and payload; setupDone, for the
-   * EFB app, what the route plugin's set-up did, also with a 404, "" for
-   * nothing, see CockpitSetup, setupRun the number of that set-up, see
-   * SkyDemonConnectRoutePlugin.saySetup, 0 for none, and setupState what
-   * it does meanwhile or has yet to do, see CockpitSetup.pending, e.g.
-   * that it waits for the avionics' power, "" for nothing; routeState, for
+   * setupDone, setupRun, setupPlan, setupState, routeState, routeText,
+   * routeChosen, notices, simFlight, weather, wanted, version, window },
+   * route null for a 404, reason then why, "" for none saved yet, also
+   * from an older SkyDemonConnect, which says none; setup whether the
+   * cockpit set-up is on, as it is unless the answer says it's off, also
+   * from an older one; loads alike whether it loads the fuel and payload;
+   * setupDone, for the EFB app, what the route plugin's set-up did, also
+   * with a 404, "" for nothing, see CockpitSetup, setupRun the number of
+   * that set-up, see SkyDemonConnectRoutePlugin.saySetup, setupPlan that of
+   * the fuel and payload it was to load, see loadsNumber, each 0 for none,
+   * and setupState what it does meanwhile or has yet to do, see
+   * CockpitSetup.pending, e.g. that it waits for the avionics' power, ""
+   * for nothing; routeState, for
    * the EFB app, what the route plugin did with the route, see
    * pluginRouteText, and routeText what the MFD said of it, "" for
    * nothing, also without a route, and routeChosen whether the pilot had
@@ -1644,6 +1646,7 @@
       loads: from.cockpitLoads !== false,
       setupDone: textOf(from.cockpitSetupDone),
       setupRun: countOf(from.cockpitSetupRun),
+      setupPlan: countOf(from.cockpitSetupPlan),
       setupState: textOf(from.cockpitSetupState),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
@@ -5419,6 +5422,33 @@
   }
 
   /**
+   * A route's fuel and payload, as one text to tell them by: see the
+   * EFB app's Loader.putIn.
+   * @param {ServerRoute} route
+   */
+  function loadsKey(route) {
+    return JSON.stringify([
+      route.loads || [],
+      route.fuelUnit || "",
+      assumedLitres(route),
+    ]);
+  }
+
+  /**
+   * loadsKey as a number above 0, by which a route plugin tells the EFB
+   * app the fuel and payload its set-up was to load, see
+   * routeserver.SetupPlanParam: short, as each request has it.
+   * @param {ServerRoute} route
+   */
+  function loadsNumber(route) {
+    let n = 0;
+    for (const c of loadsKey(route)) {
+      n = (n * 31 + /** @type {number} */ (c.codePointAt(0))) % 4294967291;
+    }
+    return n + 1;
+  }
+
+  /**
    * Whether the set-up or a load again leaves out the planned fuel, see
    * loadsPlan. Only Load itself puts in fuel of an unknown unit.
    * @param {ServerRoute} route
@@ -8260,7 +8290,9 @@
      * none, and the autopilot arms no altitude capture. Once their power
      * lasted, by flew before the aircraft has flown, where the set-up
      * would set at all, see whyNot, and once its own read again is over,
-     * see recheck. Not one the pilot changed before, or dialled since.
+     * see recheck, also where that read the 0 before their power lasted
+     * and told it as not taken. Not one the pilot changed before, or
+     * dialled since.
      * @param {SetupFlew} flew
      */
     altitudeLost(flew) {
@@ -8274,8 +8306,8 @@
         flew === false &&
         this.done &&
         a.reread &&
-        st.result === "set" &&
-        stillSet(st, booted.was) &&
+        st.result !== "kept" &&
+        !!takenLine(st, booted.was) &&
         sameSetupVar("alt", booted.at, 0) &&
         sameSetupVar("alt", setupVar("alt"), 0) &&
         this.altInitialized() === false &&
@@ -8313,10 +8345,13 @@
     async resetAltitude(current) {
       const st = this.applied && this.applied.steps.get("alt");
       const told = this.toldLast;
+      const booted = this.booted.get("alt");
       this.booted.delete("alt");
-      if (!st || !told) {
+      if (!st || !told || !booted) {
         return null;
       }
+      // Not the 0 its own read again may have read, see altitudeLost.
+      st.got = booted.was;
       const generation = this.generation;
       const pass = new RecheckPass(this, [st], false, current, generation);
       if (!pass.readSet(st, "")) {
@@ -8334,11 +8369,17 @@
       const not = st.result === "not";
       // What was told meanwhile, e.g. of the fuel and payload, stays.
       const base = this.toldLast || told;
+      // Told as not taken before, by a read again: taken now, or still not.
+      const missed = base.failed.includes(st.label);
       return this.tellMore(
         base,
         pass.linesIn(base.lines),
-        base.parts.filter(([name]) => !not || name !== "ALT"),
-        base.failed.concat(not ? [st.label] : []),
+        not || missed
+          ? summaryParts([st], false, base.route).concat(
+              base.parts.filter(([name]) => name !== "ALT"),
+            )
+          : base.parts,
+        base.failed.filter((f) => f !== st.label).concat(not ? st.label : []),
         base.route,
       );
     }
@@ -10880,6 +10921,7 @@
         // Of the last set again only, e.g. the first read again's. As the
         // aircraft took it now, e.g. rounded, see takenLine, not as shown
         // before, e.g. changed meanwhile: also in the summary.
+        s.result = "set";
         s.got = got;
         const why = " (set again after it changed to " + back + ")";
         this.say(s, knobLine(s, now || s.line, why), false);
@@ -11086,10 +11128,11 @@
   /**
    * Whether the QNH at the start of w's route is given in inHg, see
    * INHG_PREFIXES: by the ICAO code of its departure, or, where the sim
-   * hasn't found it, of the route's own for it, else, of an ident that
-   * isn't one, e.g. a US field's "1G4", by the departure's region in the
-   * sim, and without one, as the sim may have for an airport, UNCONFIRMED,
-   * by its place, see INHG_AREAS. Of no airport, in hPa.
+   * hasn't found it, of the route for it, else, of an ident that isn't
+   * one, e.g. a US field's "1G4", by the departure's region in the sim,
+   * and without one, as the sim may have for an airport, UNCONFIRMED, by
+   * its place, see INHG_AREAS. Of no airport, in hPa. Not by the ident of
+   * the route's point, which may be made of the field's name, e.g. "KEHL".
    * @param {SetupFor} w
    */
   function qnhInHg(w) {
@@ -11098,9 +11141,7 @@
     if (!fac && !(start && start.aerodrome)) {
       return false;
     }
-    const code = fac
-      ? ident(fac)
-      : (w.route.airports || [])[0] || start.ident || "";
+    const code = fac ? ident(fac) : (w.route.airports || [])[0] || "";
     return inHgAt(code, fac, fac || start);
   }
 
@@ -14997,12 +15038,14 @@
       /** @type {string | null} */
       this.setupFor = null;
       // setupDone is what the last set-up did, "" for nothing yet, and
-      // setupRun its number, and setupSaid its summary, the MFD's, see
+      // setupRun its number, setupPlan that of the fuel and payload it was
+      // to load, see notePlan, and setupSaid its summary, the MFD's, see
       // saySetup.
       this.setupDone = "";
       this.setupSaid = "";
       /** @type {number} */
       this.setupRun = 0;
+      this.setupPlan = 0;
       // power: the bus whose power topic is listened to, null before, and
       // what it last told, see listenPower; cut: the avionics' power went
       // off with a flight plan held, or while run, a load, ran, until it is
@@ -15902,7 +15945,10 @@
      * keptNames, and the flight's first, see firstRoute. The pilot's KEEP
      * of it, see declined, still holds as it is saved again as the same
      * route, e.g. with other fuel, which asks nothing anew, see isNew;
-     * not as it comes back after another, nor as the pilot picks it again.
+     * not as the pilot picks it again, nor as it is saved again after
+     * another, which loads by itself at its start: forgotten then, as from
+     * the next answer on it would hold for that save too. The same save
+     * back, as the other's file is deleted, is still the one kept out.
      * @param {ServerRoute} route
      */
     noteRoute(route) {
@@ -15911,10 +15957,15 @@
         this.firstRoute = route.id;
       }
       const d = this.declined;
-      if (d && d.id === route.id && this.lastId === route.id) {
-        const save = saveOf(route);
+      if (!d || d.id !== route.id) {
+        return;
+      }
+      const save = saveOf(route);
+      if (this.lastId === route.id) {
         const picked = !!route.picked && this.pickSeen !== save.key;
         this.declined = picked ? null : save;
+      } else if (d.key !== save.key) {
+        this.declined = null;
       }
     }
 
@@ -16480,8 +16531,9 @@
      * alone. With the route held, lastId, so that SkyDemonConnect
      * started in flight hands it out, not the first of its file. With
      * what became of the route, see toldQuery, and what the cockpit
-     * set-up did in this flight, with its number and what it is yet to do,
-     * see CockpitSetup.pending, else what it does, e.g. that it waits for
+     * set-up did in this flight, with its number, that of the fuel and
+     * payload it was to load, see notePlan, and what it is yet to do, see
+     * CockpitSetup.pending, else what it does, e.g. that it waits for
      * the avionics' power, or why it didn't set up, which SkyDemonConnect
      * logs and hands on to the EFB app's page while the plugin asks, and
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
@@ -16504,6 +16556,9 @@
         this.toldQuery() +
         (this.setupDone ? "&setup=" + queryValue(this.setupDone) : "") +
         (this.setupDone ? "&setupRun=" + this.setupRun : "") +
+        (this.setupDone && this.setupPlan
+          ? "&setupPlan=" + this.setupPlan
+          : "") +
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         notesQuery(notes || [])
@@ -18052,6 +18107,7 @@
             this.fuelLine = "";
           }
           this.setupDone = this.doneText(told);
+          this.notePlan(told);
           if (!told.same) {
             this.setupRun = Math.max(this.setupRun + 1, Date.now());
             this.setupSaid = told.summary;
@@ -18084,6 +18140,23 @@
         .then(() => {
           this.setupRuns--;
         });
+    }
+
+    /**
+     * Notes the number of the fuel and payload the set-up that told was to
+     * load, see loadsNumber: those of its route, which may be saved again
+     * while it runs. A set again, which loads none, leaves them, but where
+     * they were loaded late since, see CockpitSetup.loadLate; the airport
+     * alone has none, 0.
+     * @param {SetupTold} told
+     */
+    notePlan(told) {
+      if (
+        !told.again ||
+        told.lines.some((l) => l.startsWith(LOADED_LINE_START))
+      ) {
+        this.setupPlan = airportOnly(told.route) ? 0 : loadsNumber(told.route);
+      }
     }
 
     /**

@@ -264,6 +264,7 @@
         // Of the last set again only, e.g. the first read again's. As the
         // aircraft took it now, e.g. rounded, see takenLine, not as shown
         // before, e.g. changed meanwhile: also in the summary.
+        s.result = "set";
         s.got = got;
         const why = " (set again after it changed to " + back + ")";
         this.say(s, knobLine(s, now || s.line, why), false);

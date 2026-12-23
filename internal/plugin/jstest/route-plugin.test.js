@@ -14045,6 +14045,51 @@ test("cockpit set-up: each has a number of its own, its reads again the same, al
   assert.equal(new Set(seen).size, 4);
 });
 
+test("cockpit set-up: each tells the number of the fuel and payload it was to load, not a set again but where they were loaded late since, nor the airport's alone", async () => {
+  const g = await withCockpit();
+  const planned = (amount) =>
+    Object.assign({}, NAV_ROUTE, {
+      loads: amount ? [{ name: "Fuel", fuel: true, amount }] : null,
+    });
+  const plan = async (route, more) => {
+    await g.p.saySetup(
+      Promise.resolve(
+        Object.assign(
+          {
+            summary: "Cockpit set: HDG 093",
+            lines: ["Heading bug 093°"],
+            ok: true,
+            route,
+            parts: [],
+            failed: [],
+            later: Promise.resolve(null),
+          },
+          more,
+        ),
+      ),
+    );
+    return Number((/&setupPlan=(\d+)&/.exec(g.p.pollUrl() + "&") || [])[1]);
+  };
+  assert.doesNotMatch(g.p.pollUrl(), /setupPlan/);
+  const first = await plan(planned(100));
+  assert.ok(first > 0);
+  assert.equal(await plan(planned(100)), first);
+  // Set again, of a route with other fuel: it loaded none.
+  assert.equal(await plan(planned(70), { again: true }), first);
+  const late = await plan(planned(70), {
+    again: true,
+    late: true,
+    lines: ["Fuel and payload, SkyDemon's: fuel 70.0 L (18.5 gal)"],
+  });
+  assert.ok(late > 0 && late !== first);
+  // A route without any is one too.
+  const none = await plan(planned(0));
+  assert.ok(none > 0 && none !== late && none !== first);
+  assert.ok(
+    Number.isNaN(await plan(Object.assign(planned(0), { id: "airport:EDAA" }))),
+  );
+});
+
 test("cockpit set-up: the fuel and payload a load again compares with are those held as it ran, also through a power cycle after", async () => {
   const k = powerClock();
   const g = await withCockpit(

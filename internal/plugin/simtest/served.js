@@ -1115,6 +1115,38 @@ module.exports = {
     assert.equal(cockpit.read("PAYLOAD STATION WEIGHT:1"), 150);
   },
 
+  // Another payload saved as the G1000 sets up the cockpit, which loads the
+  // one it began with: SkyDemonConnect hands on which that was, also once it
+  // was started again.
+  "another payload saved as the G1000 sets up": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, efb, cockpit } = world;
+    const page = efb.open();
+    const planned = (kg) =>
+      route(EDAA, EDBB, {
+        loads: [{ name: "Pilot", fuel: false, amount: kg }],
+      });
+    const aboard = () =>
+      Math.round(cockpit.read("PAYLOAD STATION WEIGHT:1") / 2.20462);
+    const why = "SkyDemon's fuel and payload changed since the set-up";
+    skyDemon.save(planned(80), { ago: 3600 });
+    await pilot.stand(30);
+    pilot.powerOn();
+    await pilot.stand(8);
+    skyDemon.save(planned(95));
+    await pilot.stand(40);
+    assert.equal(aboard(), 80);
+    assert.match(page.said("statusBar"), /^Route loaded, cockpit set/);
+    assert.equal(page.said("needLine"), why);
+    assert.ok(page.shown("needButtons"));
+    skyDemonConnect.restart();
+    await pilot.stand(30);
+    assert.equal(page.said("needLine"), why);
+    page.tap("loadHere");
+    await pilot.stand(15);
+    assert.equal(aboard(), 95);
+    assert.equal(page.said("needLine"), "");
+  },
+
   // Taps that must not act: those the EFB app doesn't fetch in time, as
   // between flights or while SkyDemonConnect is quit, and those on a page
   // that changed meanwhile.

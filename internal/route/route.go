@@ -237,14 +237,17 @@ type Told struct {
 	// fuel and payload then, settings of SkyDemonConnect's, and
 	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
 	// did, as its page shows it, "" for nothing, CockpitSetupRun the
-	// number of that set-up, see routeserver.SetupRunParam, 0, left out,
-	// for none, and CockpitSetupState what it does meanwhile or has yet to
-	// do, e.g. that it waits for the avionics' power: the route server
-	// sets them with each answer, as Follows.
+	// number of that set-up, see routeserver.SetupRunParam, and
+	// CockpitSetupPlan that of the fuel and payload it was to load, see
+	// routeserver.SetupPlanParam, each 0, left out, for none, and
+	// CockpitSetupState what it does meanwhile or has yet to do, e.g. that
+	// it waits for the avionics' power: the route server sets them with
+	// each answer, as Follows.
 	CockpitSetup      bool   `json:"cockpitSetup"`
 	CockpitLoads      bool   `json:"cockpitLoads"`
 	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
 	CockpitSetupRun   int64  `json:"cockpitSetupRun,omitempty"`
+	CockpitSetupPlan  int64  `json:"cockpitSetupPlan,omitempty"`
 	CockpitSetupState string `json:"cockpitSetupState,omitempty"`
 	// Notices are, for the EFB app, what SkyDemonConnect tells the pilot
 	// while MSFS runs, in place of its tray's balloons, nil for none: the

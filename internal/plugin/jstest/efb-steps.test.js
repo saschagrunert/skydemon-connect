@@ -153,7 +153,7 @@ test("Sender: no steps with the set-up off, once it flew, or while the page need
     [() => t.s.setupSwitch.on.set(false), () => t.s.setupSwitch.on.set(true)],
     [() => (t.s.failing = 1), () => (t.s.failing = null)],
     [() => (t.s.unreadable = true), () => (t.s.unreadable = false)],
-    [() => (t.s.flewSeen = true), () => (t.s.flewSeen = false)],
+    [() => (t.s.seen.flew = true), () => (t.s.seen.flew = false)],
     [() => (t.s.sentId = "older"), () => (t.s.sentId = LEVEL_ROUTE.id)],
   ]) {
     set();
@@ -431,6 +431,41 @@ test("Sender: the payload a route plugin's set-up put in is weighed by the route
   assert.equal(s.setUpLoads.id, NAV_ROUTE.id);
   s.startFlight();
   assert.equal(s.setUpLoads, null);
+});
+
+test("Sender: a route plugin's set-up loaded what the plugin tells it was for, not the newest route's, saved as it ran; an older plugin's, the route's it was seen with", async () => {
+  const done =
+    "Cockpit set: ALT 4500, LOAD\n" +
+    "Fuel and payload, SkyDemon's: fuel 75.7 L (20.0 gal); payload on 2 stations";
+  const { loadsNumber } = app(C172);
+  const own = loadsNumber(NAV_ROUTE);
+  for (const [cockpitSetupPlan, holds, payload] of [
+    [undefined, true, /^160 kg$/],
+    [own, true, /^160 kg$/],
+    [own + 1, false, /^2 stations$/],
+  ]) {
+    const box = {
+      route: Object.assign({}, NAV_ROUTE, {
+        cockpitSetupDone: done,
+        cockpitSetupRun: 1766400000000,
+        cockpitSetupPlan,
+        routeState: "loaded",
+      }),
+      g1000: true,
+      avionics: "G3000",
+    };
+    const { s } = cockpitSender(box);
+    await poll(s);
+    assert.equal(s.setUpHolds(s.route), holds);
+    assert.equal(
+      s.page.get().load,
+      holds ? null : "SkyDemon's fuel and payload changed since the set-up",
+    );
+    // Its weight isn't this route's then.
+    const { setupCells } = app(C172);
+    const { figures } = setupCells(s.setupLines.get(), s.setUpLoads);
+    assert.match(figures.find((f) => f.label === "Payload").value, payload);
+  }
 });
 
 test("Sender: another route a route plugin's set-up wasn't of isn't told set up, until loaded from the same start or set up again", async () => {

@@ -31,6 +31,7 @@ interface ServerRoute {
   cockpitLoads: boolean;
   cockpitSetupDone?: string;
   cockpitSetupRun?: number;
+  cockpitSetupPlan?: number;
   cockpitSetupState?: string;
   routeState?: string;
   routeText?: string;

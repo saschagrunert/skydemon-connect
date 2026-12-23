@@ -55,7 +55,7 @@ func TestAnswerChangesCapped(t *testing.T) {
 	s := New(&Config{Log: l})
 
 	for i := range maxAnswerChanges + 2 {
-		s.logAnswer("the G1000", shown{reason: []string{"none saved yet", "can't be read"}[i%2]})
+		s.logAnswer("the G1000", &shown{reason: []string{"none saved yet", "can't be read"}[i%2]})
 	}
 
 	const capped = "route: the plugins' answers changed 40 times within an hour: " +

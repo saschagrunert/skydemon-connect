@@ -480,6 +480,88 @@ test("the plan stays beside a flight with a bounce at its end", () => {
   assert.match(p.text()[0], /^Flight time \| 0:19 \| 0:21 /);
 });
 
+test("a skip on the takeoff run is no landing, one after a touch and go is", () => {
+  const skip = (p) => {
+    p.fly(2, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 3 });
+    p.fly(3, {
+      "SIM ON GROUND": 1,
+      "PLANE ALT ABOVE GROUND": 0,
+      "PLANE TOUCHDOWN NORMAL VELOCITY": -1,
+    });
+  };
+  const p = pilot(ROUTE);
+  p.fly(60, START);
+  p.fly(120, TAXI);
+  p.fly(10, { "GROUND VELOCITY": 55 });
+  skip(p);
+  skip(p);
+  p.fly(1160, CRUISE);
+  p.fly(5, LAND);
+  p.fly(30, TAXI);
+  assert.equal(p.flown().landings.length, 1);
+  assert.match(p.text()[0], /^Flight time \| 0:20 \| 0:21 /);
+  assert.notEqual(p.flown().points, null);
+
+  // Nor on the next flight's, after a stand with the engine stopped.
+  p.fly(300, STOP);
+  p.fly(60, START);
+  p.fly(60, TAXI);
+  p.fly(10, { "GROUND VELOCITY": 55 });
+  skip(p);
+  p.fly(600, CRUISE);
+  p.fly(5, LAND);
+  p.fly(30, TAXI);
+  assert.equal(p.flown().landings.length, 1);
+
+  // Nor after a full stop and a taxi back: the landing before stays as it
+  // was, also as the sim's clock is set on by by, meanwhile.
+  for (const by of [0, 3600]) {
+    const back = pilot(ROUTE);
+    let set = 0;
+    Object.defineProperty(back.values, "E:SIMULATION TIME", {
+      get: () => back.values["E:ZULU TIME"] - set,
+    });
+    back.fly(60, START);
+    back.fly(600, CRUISE);
+    back.fly(5, LAND);
+    back.fly(60, TAXI);
+    back.fly(10, { "GROUND VELOCITY": 55 });
+    skip(back);
+    back.values["E:ZULU TIME"] += set = by;
+    back.fly(600, CRUISE);
+    back.fly(5, LAND);
+    back.fly(30, TAXI);
+    assert.deepEqual(
+      plain(back.flown().landings).map((l) => [l.ago, l.fpm]),
+      [
+        [680, 180],
+        [0, 180],
+      ],
+    );
+  }
+
+  // The aircraft had climbed away before: the touch and go counts.
+  const go = pilot(ROUTE);
+  go.fly(60, START);
+  go.fly(120, TAXI);
+  go.fly(600, CRUISE);
+  go.fly(10, LAND);
+  skip(go);
+  go.fly(560, CRUISE);
+  go.fly(5, LAND);
+  go.fly(30, TAXI);
+  assert.equal(go.flown().landings.length, 2);
+  assert.equal(go.flown().planned, null);
+
+  // Never climbed to 50 ft, it is the landing.
+  const hop = pilot(null);
+  hop.fly(60, START);
+  hop.fly(10, { "GROUND VELOCITY": 55 });
+  skip(hop);
+  hop.fly(30, TAXI);
+  assert.equal(hop.flown().landings.length, 1);
+});
+
 test("no touchdown without the sim's figure, no flight time without a takeoff", () => {
   const p = pilot(ROUTE);
   p.fly(60, START);
@@ -1105,10 +1187,11 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
   ]);
   assert.doesNotMatch(lines.slice(0, from).join("\n"), /Touchdown|planned/);
   assert.equal(p.flown().planned, null);
-  assert.match(
-    p.scope.landedHtml(p.tracker.times, null, p.flown()),
-    /4 landings/,
-  );
+  const html = p.scope.landedHtml(p.tracker.times, null, p.flown());
+  assert.match(html, /4 landings/);
+  // Each unit as wide as its cell, see .sdc-pos in style.css.
+  assert.match(html, /<td>Speed<div class="sdc-pos">KIAS<\/div><\/td>/);
+  assert.doesNotMatch(html, /<td>[^<]*<div>/);
 
   // The sim's clock set on an hour in the last: all their times with it.
   const set = circuits(4, (q) => {

@@ -359,19 +359,20 @@
      * LOW_FUEL_S seconds, which a climb counts back, as its fuel flow and
      * ground speed, taken for all the way ahead, make it far too little;
      * less only once it is so by LOW_FUEL_CLEAR_MIN too. Nothing on the
-     * ground. Started over by a climb, it would never be told in waves or
-     * flown by hand; paused, it would be in a climb in steps, too short
-     * for the flow and the speed to settle.
+     * ground, nor with unlimited fuel. Started over by a climb, it would
+     * never be told in waves or flown by hand; paused, it would be in a
+     * climb in steps, too short for the flow and the speed to settle.
      * @param {ServerRoute} route
      * @param {Live} live
      * @param {boolean} onGround
      */
     lookAtFuel(route, live, onGround) {
       const end = live.at[route.points.length - 1];
-      if (onGround) {
+      const never = onGround || this.unlimited;
+      if (never) {
         this.low = "";
       }
-      if (onGround || !end || end.fuel === null) {
+      if (never || !end || end.fuel === null) {
         this.lowFor = 0;
         return;
       }
@@ -784,12 +785,13 @@
 
     /**
      * How far each point from the leg flown on is, and the times and fuel
-     * there, see Ahead.
+     * there, see Ahead: with unlimited fuel, all that is on board.
      * @param {ServerRoute} route
      */
     ahead(route, zulu, gs, fob, ac) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
+      const burn = this.unlimited ? 0 : this.flow;
       let nm = 0;
       for (let i = this.legIndex; i < route.points.length; i++) {
         nm +=
@@ -805,7 +807,7 @@
           nm,
           ete,
           eta: (zulu + ete) % SECONDS_PER_DAY,
-          fuel: this.flow > 0 ? fob - (this.flow * ete) / 3600 : null,
+          fuel: this.flow > 0 ? fob - (burn * ete) / 3600 : null,
         };
       }
       return at;

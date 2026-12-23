@@ -50,7 +50,6 @@
       this.seen = flightSeen(this.seen);
       // As the set-up takes it: after a landing, it starts over first.
       const flew = this.setupFlew();
-      this.flewSeen = flew;
       // Also while SkyDemonConnect doesn't answer: a route waiting for its
       // start isn't sent once it answers again after a landing there, as
       // a turnaround since makes flew false again, see recheck.
@@ -390,7 +389,6 @@
       this.pluginHad = null;
       this.lastId = null;
       this.seen = notFlown();
-      this.flewSeen = false;
       this.asker.forget();
       this.heldSeen = this.tracker.heldRestarts;
       this.fromAirport = null;
@@ -407,6 +405,7 @@
       this.pluginEarlier = [];
       this.setupLanding = 0;
       this.setUpLoads = null;
+      this.setUpPlan = 0;
       this.setupWas = null;
       this.arrivalSaid = "";
       this.setupsRunning = 0;
@@ -1047,7 +1046,7 @@
               );
           if (!again) {
             this.pluginEarlier = [];
-            this.setUpLoads = answer.route;
+            this.noteSetUp(answer.route, answer.setupPlan);
             loaded = lines.some(loads);
           } else if (!goesOn) {
             this.pluginEarlier = this.pluginEarlier.concat(was.slice(1));
@@ -1057,7 +1056,7 @@
         }
         // In place of what the app put in.
         if (loaded) {
-          this.setUpLoads = answer.route;
+          this.noteSetUp(answer.route, answer.setupPlan);
           this.loader.forget();
         }
         this.setupDone = answer.setupDone;
@@ -1096,6 +1095,25 @@
       // Else what the route plugin's did stays until the flight ends, see
       // leaveFlight, also once it no longer loads the routes, as it gave
       // up a route: the server then no longer says it.
+    }
+
+    /**
+     * Notes route as the one whose fuel and payload the set-up shown was
+     * to load, null where that isn't known. With a route plugin it is the
+     * newest as its set-up was first seen, see takeSetup, which may be
+     * saved since the set-up began: by plan, the number the plugin tells of
+     * what it was to load, see loadsNumber, 0 from an older one. Where it
+     * was other than route's, that is noted without them.
+     * @param {ServerRoute | null} route
+     * @param {number} [plan]
+     */
+    noteSetUp(route, plan) {
+      const its = route ? loadsNumber(route) : 0;
+      this.setUpPlan = plan || its;
+      this.setUpLoads =
+        route && this.setUpPlan !== its
+          ? Object.assign({}, route, { loads: null })
+          : route;
     }
 
     /**

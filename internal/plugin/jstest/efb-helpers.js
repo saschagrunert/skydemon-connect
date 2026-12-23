@@ -46,6 +46,7 @@ function app(values, globals, token) {
       "rowOf",
       "tankKinds",
       "loadPlan",
+      "loadsNumber",
       "safeLoadPlan",
       "aircraftCheck",
       "differ",

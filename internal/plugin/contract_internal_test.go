@@ -103,6 +103,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.HoldsParam + `=" + queryValue(`,
 			`"&` + routeserver.SetupDoneParam + `=" + queryValue(`,
 			`"&` + routeserver.SetupRunParam + `=" +`,
+			`"&` + routeserver.SetupPlanParam + `=" +`,
 			`"&` + routeserver.SetupStateParam + `=" + queryValue(`,
 			`"&` + routeserver.RouteStateParam + `=" +`,
 			`"&` + routeserver.RouteOfParam + `=" +`,

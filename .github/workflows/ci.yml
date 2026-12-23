@@ -6,10 +6,10 @@ on:
     branches: [main]
   # New standard library vulnerabilities appear, the pinned MSFS SDK
   # installer may go away, and a new runner image or Go may break the
-  # tests, without a code change: the weekly run is govulncheck, the tests
-  # and the release bundle. The versions pinned by hand, which age too,
-  # have a run of their own, pins.yml, so that one behind doesn't hide a
-  # failure here.
+  # tests, without a code change: the weekly run is govulncheck, the tests,
+  # with simulated flights of its own, see js, and the release bundle. The
+  # versions pinned by hand, which age too, have a run of their own,
+  # pins.yml, so that one behind doesn't hide a failure here.
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -97,7 +97,8 @@ jobs:
   # make, see the Makefile's test-js.
   js:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Weekly, its own flights take about five minutes more, see below.
+    timeout-minutes: ${{ github.event_name == 'schedule' && 20 || 10 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,6 +126,17 @@ jobs:
           # are compared with. That holds back main's unstable build until
           # the failed jobs are re-run, or the next push passes.
           fail_ci_if_error: ${{ github.ref == 'refs/heads/main' }}
+      # Every run flies the same simulated flights: weekly, new ones too,
+      # from the run's number on, which find what those miss. One that
+      # fails says its seed. With the image's node, as NODE_IN_IMAGE hands
+      # on no environment.
+      - if: github.event_name == 'schedule'
+        run: |
+          SIMTEST_SEED=$((GITHUB_RUN_NUMBER * 1000)) node --test \
+            internal/plugin/simtest/flights.test.js \
+            internal/plugin/simtest/walks.test.js
+        env:
+          SIMTEST_WALKS: "150"
 
   # Windows is where the binary runs and the Win32 code paths are tested.
   test:

@@ -31,8 +31,9 @@ DA40 or the Carenado C182T.
 3. Elsewhere and in flight, the MFD asks about a route saved during the
    flight: **LOAD** replaces the flight plan, **KEEP** leaves it. In
    flight the G1000 then flies to the nearest leg. Get to the route's
-   start before you have flown, and it loads by itself; after **KEEP**
-   the MFD asks again, and after **LOAD** it only sets up the cockpit.
+   start before you have flown, and it loads by itself, also after you
+   closed the question with CLR; after **KEEP** the MFD asks again, and
+   after **LOAD** it only sets up the cockpit.
 4. To load the newest route at any time, tap **Load in the G1000** on
    the [EFB app's page](efb.md#cockpit), e.g. one
    [saved before the flight](routes.md#saved-before-the-flight) away

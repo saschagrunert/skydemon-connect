@@ -442,6 +442,7 @@
             this.fuelLine = "";
           }
           this.setupDone = this.doneText(told);
+          this.notePlan(told);
           if (!told.same) {
             this.setupRun = Math.max(this.setupRun + 1, Date.now());
             this.setupSaid = told.summary;
@@ -474,6 +475,23 @@
         .then(() => {
           this.setupRuns--;
         });
+    }
+
+    /**
+     * Notes the number of the fuel and payload the set-up that told was to
+     * load, see loadsNumber: those of its route, which may be saved again
+     * while it runs. A set again, which loads none, leaves them, but where
+     * they were loaded late since, see CockpitSetup.loadLate; the airport
+     * alone has none, 0.
+     * @param {SetupTold} told
+     */
+    notePlan(told) {
+      if (
+        !told.again ||
+        told.lines.some((l) => l.startsWith(LOADED_LINE_START))
+      ) {
+        this.setupPlan = airportOnly(told.route) ? 0 : loadsNumber(told.route);
+      }
     }
 
     /**

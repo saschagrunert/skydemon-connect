@@ -106,6 +106,7 @@ function served(route, savedAt) {
     performance: route.performance,
     profile: route.profile,
     fuelUnit: "L",
+    fuelUnitAssumed: route.fuelUnitAssumed,
     fuelShown: "L",
   };
 }
@@ -239,6 +240,7 @@ class Scripted {
         failed: query.get("failed") || "",
         done: query.get("setup") || "",
         run: Number(query.get("setupRun")),
+        plan: Number(query.get("setupPlan")),
         state: query.get("setupState") || "",
         routeOf: query.get("routeOf") || "",
         routeState: query.get("routeState") || "",
@@ -262,6 +264,7 @@ class Scripted {
         if (this.plugin.done) {
           more.cockpitSetupDone = this.plugin.done;
           more.cockpitSetupRun = this.plugin.run;
+          more.cockpitSetupPlan = this.plugin.plan;
         }
         if (this.plugin.state) {
           more.cockpitSetupState = this.plugin.state;

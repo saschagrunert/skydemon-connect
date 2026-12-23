@@ -299,7 +299,10 @@ class Sim {
     } else {
       v["VERTICAL SPEED"] = 0;
     }
-    const burnt = (v["ENG FUEL FLOW GPH:1"] * hours) / TANKS.length;
+    // With unlimited fuel, the engines run on without taking any.
+    const burnt = v["UNLIMITED FUEL"]
+      ? 0
+      : (v["ENG FUEL FLOW GPH:1"] * hours) / TANKS.length;
     for (const tank of TANKS) {
       v[tank] = Math.max(0, v[tank] - burnt);
     }

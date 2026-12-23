@@ -66,7 +66,8 @@ function component(tag, props, ...children) {
  * those the EFB showed, withdrawn those of them the app took back
  * since, e.g. one that offered a route, each by its text, and sent what
  * the avionics got of each route handed to them, see sentIdents, inAir
- * counting those handed over off the ground. open() opens the app, whose
+ * counting those handed over off the ground; refuse(on) has the avionics
+ * refuse them, or take them again. open() opens the app, whose
  * page it renders, see efbView, and window(state) that page as a window
  * of the PC's browser draws it, see windowView. app is the app installed,
  * for adapter.js alone, which reads the page of it.
@@ -76,7 +77,7 @@ function efb(world) {
   const timers = world.clock.timers(who);
   const loader = world.sim.loader();
   const sent = [];
-  const state = { inAir: 0 };
+  const state = { inAir: 0, refuses: false };
 
   let App = null;
   world.load(SCRIPT, who, timers, {
@@ -114,6 +115,9 @@ function efb(world) {
         getManager: () =>
           Promise.resolve({
             sendRouteToAvionics: (route) => {
+              if (state.refuses) {
+                return Promise.reject(new Error("refused"));
+              }
               const idents = sentIdents(route);
               sent.push(idents);
               if (!world.sim.onGround()) {
@@ -197,6 +201,9 @@ function efb(world) {
     notifications,
     withdrawn,
     sent,
+    refuse: (on) => {
+      state.refuses = on;
+    },
     get inAir() {
       return state.inAir;
     },

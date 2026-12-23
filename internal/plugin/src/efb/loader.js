@@ -1,17 +1,4 @@
   /**
-   * A route's fuel and payload, as one text to tell them by: see
-   * Loader.putIn.
-   * @param {ServerRoute} route
-   */
-  function loadsKey(route) {
-    return JSON.stringify([
-      route.loads || [],
-      route.fuelUnit || "",
-      assumedLitres(route),
-    ]);
-  }
-
-  /**
    * The route and its loads for Sender.resync. Its ID alone stays the
    * same when only the fuel or payload changed, see routeserver.routeID.
    * @param {ServerRoute} route

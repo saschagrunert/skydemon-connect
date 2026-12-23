@@ -7,6 +7,7 @@
     "cockpitLoads",
     "cockpitSetupDone",
     "cockpitSetupRun",
+    "cockpitSetupPlan",
     "cockpitSetupState",
     "routeState",
     "routeText",

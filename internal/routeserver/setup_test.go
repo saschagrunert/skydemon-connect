@@ -493,7 +493,8 @@ func TestSetupDoneForEFB(t *testing.T) {
 // another set-up, also where it did the same, e.g. of the airport alone
 // after the landing, which may start and end between two requests, or
 // set the cockpit again; the same is that set-up's still, whatever of it
-// changed, its values read again. The EFB app gets the number.
+// changed, its values read again. The EFB app gets the number, and the one
+// of the fuel and payload it was to load.
 func TestSetupRunLogged(t *testing.T) {
 	t.Parallel()
 
@@ -525,7 +526,8 @@ func TestSetupRunLogged(t *testing.T) {
 		{"0", "Cockpit set again: ALT 5500\nAltitude 5,500 ft", again},
 	} {
 		get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+routeserver.SetupDoneParam+
-			"="+url.QueryEscape(tc.done)+"&"+routeserver.SetupRunParam+"="+tc.run, coui)
+			"="+url.QueryEscape(tc.done)+"&"+routeserver.SetupRunParam+"="+tc.run+
+			"&"+routeserver.SetupPlanParam+"="+tc.run, coui)
 
 		log := out.String()[logged:]
 
@@ -538,8 +540,10 @@ func TestSetupRunLogged(t *testing.T) {
 		run, _ := strconv.ParseInt(tc.run, 10, 64)
 		got := decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui))
 
-		if got.CockpitSetupRun != max(run, 0) || got.CockpitSetupDone != tc.done {
-			t.Errorf("%s: told %d, %q", tc.run, got.CockpitSetupRun, got.CockpitSetupDone)
+		if got.CockpitSetupRun != max(run, 0) || got.CockpitSetupPlan != max(run, 0) ||
+			got.CockpitSetupDone != tc.done {
+			t.Errorf("%s: told %d, %d, %q",
+				tc.run, got.CockpitSetupRun, got.CockpitSetupPlan, got.CockpitSetupDone)
 		}
 
 		logged = len(out.String())

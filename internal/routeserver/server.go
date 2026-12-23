@@ -368,14 +368,16 @@ type Server struct {
 	// which avionics, as G1000Header names them; failed is the route it
 	// said then it failed to load for good, "" for none, and done what
 	// its cockpit set-up did, see setupDone, "" for nothing yet, setupRun
-	// its number, see SetupRunParam, and state what it does or has yet to
-	// do, see SetupStateParam, "" while done says all of it; toldRoute is
-	// what it did with its route, see RouteStateParam.
+	// its number, see SetupRunParam, setupPlan that of what it was to
+	// load, see SetupPlanParam, and state what it does or has yet to do,
+	// see SetupStateParam, "" while done says all of it; toldRoute is what
+	// it did with its route, see RouteStateParam.
 	avionicsAt time.Time
 	avionics   string
 	failed     string
 	done       string
 	setupRun   int64
+	setupPlan  int64
 	state      string
 	toldRoute  routeTold
 	// wants is what the pilot tapped for the route plugin, by DoLoad and
@@ -396,7 +398,8 @@ type Server struct {
 // shown is a route the plugins get, nil for none, and why there is none,
 // with the ID of the route it follows, see route.Route.Follows, and, for
 // the EFB, what the route plugin's cockpit set-up did or does, see
-// route.Told.CockpitSetupDone, CockpitSetupRun and CockpitSetupState.
+// route.Told.CockpitSetupDone, CockpitSetupRun, CockpitSetupPlan and
+// CockpitSetupState.
 type shown struct {
 	route *loaded
 	// routes are those of route's file, see formRoutesOf.
@@ -406,6 +409,7 @@ type shown struct {
 	follows    string
 	setupDone  string
 	setupRun   int64
+	setupPlan  int64
 	setupState string
 	// picked is whether the pilot picked route, see PickRoute.
 	picked bool
@@ -620,12 +624,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // unreadableReason: "" for none saved yet.
 // The plugins say it once, after "SkyDemonConnect: ". It tells what each
 // answer does, told, as one with a route does, see route.Told.
-func (s *Server) notFound(w http.ResponseWriter, reason string, told route.Told) {
+func (s *Server) notFound(w http.ResponseWriter, reason string, told *route.Told) {
 	s.sendJSON(w, http.StatusNotFound, struct {
 		route.Told
 
 		Reason string `json:"reason"`
-	}{told, reason}, "send")
+	}{*told, reason}, "send")
 }
 
 // told is what every answer tells, with what only a plugin's gets, of
@@ -712,7 +716,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	told := s.told(query, plugin)
 	told.CockpitSetupDone, told.CockpitSetupRun = got.setupDone, got.setupRun
-	told.CockpitSetupState = got.setupState
+	told.CockpitSetupPlan, told.CockpitSetupState = got.setupPlan, got.setupState
 
 	if plugin {
 		told.Wanted = s.takeWanted(clientOf(query.Get(ClientParam)))
@@ -721,7 +725,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if got.route == nil {
 		// Before the first look ended, why, so that the plugins wait for
 		// it rather than take it for none saved yet.
-		s.notFound(w, cmp.Or(got.reason, s.firstLookReason()), told)
+		s.notFound(w, cmp.Or(got.reason, s.firstLookReason()), &told)
 
 		return
 	}
@@ -767,7 +771,8 @@ func (s *Server) serveOff(w http.ResponseWriter, query url.Values, origin string
 		s.logNotes(client, query.Get(NotesParam))
 	}
 
-	s.notFound(w, s.offReason, s.told(query, plugin))
+	told := s.told(query, plugin)
+	s.notFound(w, s.offReason, &told)
 }
 
 // httpServer is the server Serve serves with. net/http's own errors,
@@ -946,7 +951,8 @@ func (s *Server) forPlugin(
 		tooMany: query.Get(TooManyParam),
 	}, told{
 		done:  query.Get(SetupDoneParam),
-		run:   setupRunOf(query.Get(SetupRunParam)),
+		run:   setupNumber(query.Get(SetupRunParam)),
+		plan:  setupNumber(query.Get(SetupPlanParam)),
 		state: query.Get(SetupStateParam),
 		route: routeToldOf(query.Get(RouteOfParam), query.Get(RouteStateParam),
 			query.Get(RouteTextParam), query.Get(RouteChosenParam)),
@@ -960,13 +966,13 @@ func (s *Server) forPlugin(
 	s.logNotes(client, query.Get(NotesParam))
 
 	got := s.current(client, query.Get(HoldsParam))
-	s.logAnswer(client, got)
+	s.logAnswer(client, &got)
 
 	if avionics != "" && (got.route == nil || got.route.ID != failed) {
 		w.Header().Set(G1000Header, avionics)
 
 		got.setupDone, got.setupRun = set.done, set.run
-		got.setupState = set.state
+		got.setupPlan, got.setupState = set.plan, set.state
 	}
 
 	// Also of a route they failed to load, for which G1000Header isn't
@@ -1041,7 +1047,7 @@ const maxAnswerChanges = 40
 // logOnce.answerChanged: a route waiting at its start, e.g. for the
 // cockpit set-up, goes as there is none. A route got back is logged as
 // again, one new to client was logged as served, see current.
-func (s *Server) logAnswer(client string, got shown) {
+func (s *Server) logAnswer(client string, got *shown) {
 	none := ""
 	if got.route == nil {
 		none = cmp.Or(got.reason, s.noRouteYet())
@@ -1087,12 +1093,13 @@ const firstLookText = "SkyDemon's routes are still being read"
 func (s *Server) noRouteYet() string { return cmp.Or(s.firstLookReason(), "none saved yet") }
 
 // told is what a route plugin's cockpit set-up did, done, and its number,
-// run, 0 for none, or does, state, see SetupDoneParam, SetupRunParam and
-// SetupStateParam, and, as route, what the plugin did with its route, see
+// run, 0 for none, plan, that of what it was to load, or does, state, see
+// SetupDoneParam, SetupRunParam, SetupPlanParam and SetupStateParam, and,
+// as route, what the plugin did with its route, see
 // RouteStateParam.
 type told struct {
 	done, state string
-	run         int64
+	run, plan   int64
 	route       routeTold
 }
 
@@ -1146,13 +1153,15 @@ func (s *Server) fromPlugin(
 	if name := avionicsName(client); name != "" {
 		s.avionicsAskedLocked(client, name, failed,
 			told{
-				done: setupDone(set.done), run: set.run, state: setupDone(set.state),
-				route: set.route,
+				done: setupDone(set.done), run: set.run, plan: set.plan,
+				state: setupDone(set.state), route: set.route,
 			}, now)
 	} else if !s.avionicsAt.IsZero() && now.Sub(s.avionicsAt) < G1000Fresh {
 		avionics = s.avionics
 		failedID = s.failed
-		setTold = told{done: s.done, run: s.setupRun, state: s.state, route: s.toldRoute}
+		setTold = told{
+			done: s.done, run: s.setupRun, plan: s.setupPlan, state: s.state, route: s.toldRoute,
+		}
 	}
 
 	// Without an ID, e.g. with a linked package, there is nothing to tell.
@@ -1285,7 +1294,7 @@ func (s *Server) avionicsAskedLocked(
 	s.avionics = name
 	s.failed = failed.id
 	s.done, s.setupRun = set.done, set.run
-	s.state = set.state
+	s.setupPlan, s.state = set.plan, set.state
 	s.toldRoute = set.route
 }
 

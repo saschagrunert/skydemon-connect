@@ -690,11 +690,7 @@
   font-weight: normal;
 }
 .skydemon-connect .sdc-points .sdc-pos {
-  width: 100%;
   color: var(--dim);
-}
-.skydemon-connect .sdc-points td:not(:first-child) .sdc-pos {
-  text-align: right;
 }
 
 /* 6 columns, as wide as the page, fixed: they fit a column of about 530 px, as
@@ -730,17 +726,6 @@
   border-left: 5px solid transparent;
 }
 
-/* As wide as its cell, as Coherent GT makes a block in a cell as wide as its
-   text: else the line below sits left in a cell aligned right. Aligned right
-   in such a cell by itself too, should Coherent GT not pass the cell's
-   alignment on to it. */
-.skydemon-connect .sdc-legs .sdc-pos {
-  width: 100%;
-}
-.skydemon-connect .sdc-legs td:not(:first-child) .sdc-pos {
-  text-align: right;
-}
-
 /* A point's name in full runs on over the ft, Trk and NM cells, whose second
    line is empty, and must stay so: twice its cell's 30 % end before Over,
    which starts at 63 %. */
@@ -773,10 +758,17 @@
   font-weight: bold;
 }
 
-/* The second line of a cell of the pilot log. */
+/* The second line of a table's cell, see below in html.js. As wide as its
+   cell, as Coherent GT makes a block in a cell as wide as its text: else it
+   sits left in a cell aligned right. Aligned right in such a cell by itself
+   too, should Coherent GT not pass the cell's alignment on to it. */
 .skydemon-connect .sdc-pos {
+  width: 100%;
   font-weight: normal;
   font-size: 0.8889em;
+}
+.skydemon-connect td:not(:first-child) > .sdc-pos {
+  text-align: right;
 }
 
 /* What a tap opens belongs to the row above it. */

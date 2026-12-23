@@ -540,8 +540,7 @@
     sender.measured.keeper.keep = () => {};
     track(app, TAXI_OUT.concat(wholeFlightSteps(get, legs)), next);
     sender.seen = { flew: true, at: null };
-    // As Sender's poll and its set-up see the landing.
-    sender.flewSeen = true;
+    // As its set-up sees the landing.
     sender.setup.landing = 1;
   }
 

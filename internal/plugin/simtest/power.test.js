@@ -249,6 +249,114 @@ for (const name of ["G3000", "G3X Touch"]) {
   test(
     "with a " +
       name +
+      ", a route answered with KEEP in flight and saved again after another one loads at its start, and again after a power cycle; the same save back there, as the other's file is deleted, is asked about",
+    async () => {
+      for (const again of [true, false]) {
+        await session({ avionics: name }, async (world) => {
+          const { pilot, skyDemon, avionics, efb } = world;
+          skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+          await pilot.prepare();
+          await pilot.depart(EDBB);
+          await pilot.flyTo(along(EDAA, 90, 5));
+          skyDemon.save(route(EDBB, EDCC));
+          await world.run(10);
+          pilot.answer("KEEP");
+          await world.run(10);
+          const kept = world.server.route;
+          skyDemon.save(route(EDBB, EDAA));
+          await world.run(10);
+          await pilot.arrive(EDBB);
+          await pilot.shutDown(20);
+          if (!again) {
+            world.server.route = kept;
+            await pilot.stand(30);
+            assert.match(
+              avionics.question(),
+              /^Load the SkyDemon route EDBB-EDCC/,
+            );
+            assert.match(efb.status.last, asks("EDBB-EDCC"));
+            return;
+          }
+          skyDemon.save(route(EDBB, EDCC));
+          await pilot.stand(30);
+          assert.deepEqual(avionics.flightPlan(), B_C);
+          pilot.powerOff();
+          await pilot.stand(60);
+          assert.deepEqual(avionics.flightPlan(), B_C);
+          pilot.powerOn();
+          await pilot.stand(60);
+          assert.deepEqual(avionics.flightPlan(), B_C);
+          assert.equal(efb.status.last, loaded("EDBB-EDCC"));
+          assert.equal(avionics.question(), "");
+          assert.equal(efb.status.count(/you chose KEEP/), 1);
+        });
+      }
+    },
+  );
+
+  test(
+    "with a " +
+      name +
+      ", the avionics off and on again within seconds of the set-up: the altitude they put to 0 is set again once",
+    async () => {
+      // How long after the altitude was set they go off, and for how long.
+      for (const [on, off] of [
+        [3, 5],
+        [5, 3],
+        [8, 3],
+        [3, 12],
+        [20, 5],
+      ]) {
+        await session({ avionics: name }, async (world) => {
+          const { pilot, skyDemon, avionics, efb, cockpit } = world;
+          const said = on + " s on, " + off + " s off";
+          const page = efb.open();
+          for (const log of world.logs.values()) {
+            log.mayError(/\bALT\b/);
+          }
+          skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+          await pilot.stand(30);
+          pilot.powerOn();
+          for (let s = 0; s < 60 && cockpit.read(ALTITUDE) !== 3000; s++) {
+            await pilot.stand(1);
+          }
+          await pilot.stand(on);
+          pilot.powerOff();
+          await pilot.stand(off);
+          pilot.powerOn();
+          await pilot.stand(1);
+          assert.equal(cockpit.read(ALTITUDE), 0, said);
+          await pilot.stand(90);
+          assert.equal(cockpit.read(ALTITUDE), 3000, said);
+          assert.match(
+            efb.setupLines().join("\n"),
+            /^Autopilot altitude 3,000 ft: .* \(set again after it changed to 0\)$/m,
+            said,
+          );
+          assert.match(page.said("statusBar"), /^Route loaded, cockpit set/);
+          assert.ok(!page.amber("statusBar"), said);
+          assert.doesNotMatch(avionics.mfd.last, /not taken/, said);
+          // The set-up's summary, told anew or not, names it as set.
+          assert.match(
+            avionics.mfd.texts
+              .map((e) => e.text)
+              .filter((text) => /Cockpit set: /.test(text))
+              .pop(),
+            /Cockpit set: ALT 3000, /,
+            said,
+          );
+          // The pilot's own from then on.
+          pilot.set({ [ALTITUDE]: 0 });
+          await pilot.stand(30);
+          assert.equal(cockpit.read(ALTITUDE), 0, said);
+        });
+      }
+    },
+  );
+
+  test(
+    "with a " +
+      name +
       ", a question over a changed flight plan open as the power goes off gives way to the route's load, as nothing is left to replace",
     () =>
       session({ avionics: name }, async (world) => {
