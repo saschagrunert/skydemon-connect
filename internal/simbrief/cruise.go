@@ -85,9 +85,9 @@ type RouteCruise struct {
 	Profile, File string
 }
 
-// maxCruiseRoutes is how many of the pilot's routes NewestCruise reads at
-// most, the newest.
-const maxCruiseRoutes = 50
+// maxRoutesRead is how many of the pilot's routes NewestCruise and
+// NewestAircraft read at most, the newest.
+const maxRoutesRead = 50
 
 // NewestCruise is the cruise profile of the newest route the pilot saved
 // in SkyDemon's routes folder dir, or the folders below it, with aircraft
@@ -96,7 +96,7 @@ const maxCruiseRoutes = 50
 // route dated after until, e.g. synced from a PC whose clock is ahead,
 // don't count, nor FileName at all while the record at recordPath
 // doesn't have it, e.g. one that couldn't be written, as it may be the
-// import's own; of the maxCruiseRoutes newest, but those whose data is
+// import's own; of the maxRoutesRead newest, but those whose data is
 // in the cloud, see fileio.InCloud, which a read would download first,
 // e.g. from OneDrive. Only their start is read, see
 // flightplan.ReadPlanned, until ctx is done, which ends the look, its
@@ -120,51 +120,93 @@ func newestCruise(
 	until time.Time,
 	inCloud func(fs.FileInfo) bool,
 ) (RouteCruise, error) {
-	routes, err := cruiseRoutes(dir, recordPath, until, inCloud)
+	rec := readRecord(recordPath)
+	own := filepath.Join(dir, FileName)
+
+	planned, file, err := newestPlanned(ctx, dir, until, inCloud, func(path string) bool {
+		return (!fileio.SamePath(path, own) || rec.has(path)) && !rec.matches(path)
+	}, func(planned flightplan.Planned) bool {
+		return planned.Name == a.Name && planned.Registration == a.Registration &&
+			hasAirspeed(a.Cruise, planned.CruiseProfile)
+	})
+
+	return RouteCruise{Profile: planned.CruiseProfile, File: file}, err
+}
+
+// NewestAircraft is the index of the one of alike, SkyDemon's aircraft,
+// that the newest route in SkyDemon's routes folder dir with one of them
+// has, by its name and registration, and the route's file: looked for as
+// NewestCruise does, but the import's own count too, as the pilot may have
+// picked the aircraft in one before. -1 without.
+func NewestAircraft(
+	ctx context.Context, dir string, alike []flightplan.Aircraft, until time.Time,
+) (int, string, error) {
+	found := -1
+
+	_, file, err := newestPlanned(ctx, dir, until, fileio.InCloud,
+		func(string) bool { return true }, func(planned flightplan.Planned) bool {
+			found = slices.IndexFunc(alike, func(a flightplan.Aircraft) bool {
+				return planned.Name == a.Name && planned.Registration == a.Registration
+			})
+
+			return found >= 0
+		})
+
+	return found, file, err
+}
+
+// newestPlanned is what the newest route in dir that counts, by its path,
+// and that is one looked for, see takes, is planned with, and its file,
+// see NewestCruise: none without.
+func newestPlanned(
+	ctx context.Context,
+	dir string,
+	until time.Time,
+	inCloud func(fs.FileInfo) bool,
+	counts func(path string) bool,
+	takes func(planned flightplan.Planned) bool,
+) (flightplan.Planned, string, error) {
+	routes, err := savedRoutes(dir, until, inCloud, counts)
 	if err != nil {
-		return RouteCruise{}, err
+		return flightplan.Planned{}, "", err
 	}
 
-	for _, r := range routes[:min(len(routes), maxCruiseRoutes)] {
+	for _, r := range routes[:min(len(routes), maxRoutesRead)] {
 		err := ctx.Err()
 		if err != nil {
-			return RouteCruise{}, fmt.Errorf("routes not all read: %w", err)
+			return flightplan.Planned{}, "", fmt.Errorf("routes not all read: %w", err)
 		}
 
 		planned, err := readPlanned(r.path)
-		if err == nil && planned.Name == a.Name && planned.Registration == a.Registration &&
-			hasAirspeed(a.Cruise, planned.CruiseProfile) {
-			return RouteCruise{Profile: planned.CruiseProfile, File: r.path}, nil
+		if err == nil && takes(planned) {
+			return planned, r.path, nil
 		}
 	}
 
-	return RouteCruise{}, nil
+	return flightplan.Planned{}, "", nil
 }
 
-// savedRoute is a route of the pilot's, by its path, saved at at.
+// savedRoute is a route in SkyDemon's folder, by its path, saved at at.
 type savedRoute struct {
 	path string
 	at   time.Time
 }
 
-// cruiseRoutes are the routes newestCruise may read, see there, newest
+// savedRoutes are the routes newestPlanned may read, see there, newest
 // first.
-func cruiseRoutes(
-	dir, recordPath string,
+func savedRoutes(
+	dir string,
 	until time.Time,
 	inCloud func(fs.FileInfo) bool,
+	counts func(path string) bool,
 ) ([]savedRoute, error) {
 	var routes []savedRoute
-
-	rec := readRecord(recordPath)
-	own := filepath.Join(dir, FileName)
 
 	_, err := flightplan.WalkRoutes(dir, func(path string, info fs.FileInfo) {
 		// Not a pipe or a device, whose read may never end; a file
 		// OneDrive syncs is irregular too, see flightplan.WalkRoutes.
 		if info.Mode().Type()&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice) == 0 &&
-			!info.ModTime().After(until) && !inCloud(info) &&
-			(!fileio.SamePath(path, own) || rec.has(path)) && !rec.matches(path) {
+			!info.ModTime().After(until) && !inCloud(info) && counts(path) {
 			routes = append(routes, savedRoute{path: path, at: info.ModTime()})
 		}
 	})

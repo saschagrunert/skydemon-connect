@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -53,7 +54,7 @@ type record struct {
 type recorded struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
-	// Name is the route's name, of its plan's airports, see RouteName, ""
+	// Name is the plan's, of its airports, see Plan.Name and codesOf, ""
 	// for none, as of a file earlier versions wrote; Ends are the positions
 	// of its first and last point, as SkyDemon saves them, see
 	// flightplan.Position, none as of those; Plan is the plan written, see
@@ -134,8 +135,8 @@ func (r record) also(path string, data []byte) record {
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
 }
 
-// named is r with its newest file of the route's name, see RouteName,
-// and ends, see recorded.Ends, and of the plan, see planKey.
+// named is r with its newest file of the plan's name and ends, see
+// recorded, and of the plan, see planKey.
 func (r record) named(name string, ends []string, plan string) record {
 	files := slices.Clone(r.Files)
 	if len(files) > 0 {
@@ -233,12 +234,8 @@ func changedEntry(path string, r record) (recorded, []byte, bool, error) {
 	return entries[len(entries)-1], b, true, nil
 }
 
-// keptSuffix ends the name of the routes of a copy KeepChanges keeps,
-// and maxKept is how many copies it numbers, see keptName.
-const (
-	keptSuffix = " (your changes)"
-	maxKept    = 99
-)
+// maxKept is how many copies KeepChanges numbers, see keptName.
+const maxKept = 99
 
 // keptName is the name of the copy n, from 1, KeepChanges keeps: KeptName
 // for the first, e.g. "SimBrief (your changes 2).flightplan" for the
@@ -263,16 +260,14 @@ func keptName(n int) string {
 // changedEntry. The copy keeps FileName's modification time unless too
 // close to the next save or in the future, so that the import is the
 // newest route, which the route server hands out; and it goes into the
-// record as written here, named after its routes, e.g. "SimBrief
-// EDDK-EDLN (your changes)", see RouteName, so that it isn't the
-// pilot's newest route either, see NewestCruise, until saved in
-// SkyDemon. A record that can't be written then is ErrNotRecorded: the
-// copy is there. FileName of the record that can't be read, e.g. held
-// by another program for more than a moment, is an error, as is any
-// copy not written: FileName is then not to be replaced. Without an
-// entry for FileName, e.g. after a move to a new PC or with a damaged
-// record, it is copied too, without a name, unless it still matches
-// this writer's last save.
+// record as written here, so that it isn't the pilot's newest route
+// either, see NewestCruise, until saved in SkyDemon. A record that can't
+// be written then is ErrNotRecorded: the copy is there. FileName of the
+// record that can't be read, e.g. held by another program for more than a
+// moment, is an error, as is any copy not written: FileName is then not to
+// be replaced. Without an entry for FileName, e.g. after a move to a new
+// PC or with a damaged record, it is copied too, its plan's airports not
+// known, see EndCodes, unless it still matches this writer's last save.
 func (w *Writer) KeepChanges(dir, recordPath string) (string, error) {
 	return w.keepChanges(dir, recordPath, fileio.InCloud, record.write)
 }
@@ -314,8 +309,7 @@ func (w *Writer) keepChanges(
 		return "", err
 	}
 
-	err = write(rec.add(kept, data).
-		named(entry.copyName(), entry.Ends, ""), recordPath)
+	err = write(rec.add(kept, data).named(entry.Name, entry.Ends, ""), recordPath)
 	if err != nil {
 		return filepath.Base(kept), fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
@@ -327,15 +321,6 @@ func (w *Writer) keepChanges(
 // or a failed record write left an older entry for this path.
 func (w *Writer) unchanged(path string, data []byte) bool {
 	return w.checksum != "" && fileio.SamePath(w.path, path) && w.checksum == sum(data)
-}
-
-// copyName is the name to show for a copy, empty for its file name.
-func (entry recorded) copyName() string {
-	if entry.Name == "" {
-		return ""
-	}
-
-	return entry.Name + keptSuffix
 }
 
 // copyTime dates the copy before the next import even on a file system
@@ -429,34 +414,55 @@ func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, er
 	return oldest, nil
 }
 
-// RouteName is the name of the routes of the file at path, routes, as the
-// record at recordPath has it, see nameOf: "" also for a record that can't
-// be read, as in readRecord.
-func RouteName(recordPath, path string, routes []flightplan.Route) string {
-	return readRecord(recordPath).nameOf(path, routes)
+// Imported reports whether the file at path is the import's by its name,
+// FileName or one of the copies', see keptName, also once saved in
+// SkyDemon since: its routes are named by where they start and end.
+func Imported(path string) bool {
+	name := filepath.Base(path)
+
+	for n := 1; n <= maxKept; n++ {
+		if strings.EqualFold(name, keptName(n)) {
+			return true
+		}
+	}
+
+	return strings.EqualFold(name, FileName)
 }
 
-// nameOf is the name of routes, those of the file at path, of the plan
-// the import wrote there last, e.g. "SimBrief EDDK-EDLN" for FileName,
-// also once saved in SkyDemon since: "", so that they keep their file's
-// name, for a file r doesn't name, and once the first starts or ends
-// elsewhere, see sameEnds, e.g. with another destination or as another
-// route was saved over the file. One of an entry without ends, as earlier
-// versions wrote, is named all the same.
-func (r record) nameOf(path string, routes []flightplan.Route) string {
+// EndCodes gives the code of the airport at a point where a route of the
+// file at path starts or ends, by the plan the import wrote there last, as
+// the record at recordPath has it: "" away from the plan's ends, and for a
+// record that can't be read, as in readRecord.
+func EndCodes(recordPath, path string) func(p *flightplan.Point) string {
+	r := readRecord(recordPath)
+
+	return func(p *flightplan.Point) string { return r.endCode(path, p) }
+}
+
+// endCode is EndCodes' of r.
+func (r record) endCode(path string, p *flightplan.Point) string {
 	for _, file := range slices.Backward(r.Files) {
-		if !fileio.SamePath(file.Path, path) {
+		codes := codesOf(file.Name)
+		if !fileio.SamePath(file.Path, path) || len(file.Ends) != len(codes) {
 			continue
 		}
 
-		if len(file.Ends) == 0 || slices.ContainsFunc(routes, func(plan flightplan.Route) bool {
-			return plan.Number == 1 && sameEnds(plan.Points, file.Ends)
-		}) {
-			return file.Name
+		for i, end := range file.Ends {
+			if codes[i] != noCode && near(p, end) {
+				return codes[i]
+			}
 		}
 	}
 
 	return ""
+}
+
+// codesOf are the codes of the plan's name, see recorded.Name, in which
+// earlier versions wrote more, e.g. "SimBrief EDDK-EDLN (your changes)".
+func codesOf(name string) []string {
+	name, _, _ = strings.Cut(strings.TrimPrefix(name, "SimBrief "), " ")
+
+	return strings.Split(name, "-")
 }
 
 // endsM is how far a route's start and end may be from the recorded ends:
@@ -465,21 +471,9 @@ func (r record) nameOf(path string, routes []flightplan.Route) string {
 // file.
 const endsM = position.AerodromeMatchM
 
-// sameEnds reports whether points start and end within endsM of the first
-// and the last of the positions recorded, see recorded.Ends, whatever lies
-// between: false for fewer than two of either, or a position that can't be
-// read.
-func sameEnds(points []flightplan.Point, recorded []string) bool {
-	if len(points) < 2 || len(recorded) < 2 {
-		return false
-	}
-
-	return near(points[0], recorded[0]) && near(points[len(points)-1], recorded[len(recorded)-1])
-}
-
 // near reports whether pt is within endsM of the position
 // recorded, see flightplan.ParsePosition.
-func near(pt flightplan.Point, recorded string) bool {
+func near(pt *flightplan.Point, recorded string) bool {
 	lat, lon, err := flightplan.ParsePosition(recorded)
 
 	return err == nil && position.DistanceM(pt.Lat, pt.Lon, lat, lon) <= endsM

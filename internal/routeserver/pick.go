@@ -100,6 +100,7 @@ func (s *Server) pickRoute(w http.ResponseWriter, r *http.Request) {
 func (src *source) pick(i int) {
 	now := time.Now()
 	src.picked, src.pickedAt, src.landed, src.fresh = true, now, false, false
+	src.asSaved = false
 
 	if i != src.chosen {
 		src.chosen, src.chosenAt = i, now

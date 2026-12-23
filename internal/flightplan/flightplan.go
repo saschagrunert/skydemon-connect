@@ -9,10 +9,11 @@
 //
 // so which aerodrome a point is has to be looked up by its position. A
 // plan with several landings is several routes in one file, one for each
-// flight: the PrimaryRoute, then a Route element for each flight after
-// the first, each with its own start, level, rules, cruise profile and
-// weight and balance. A route's alternate is an Alternate element after its
-// last leg, with a leg's attributes, straight from the destination.
+// flight, in the plan's order, each with its own start, level, rules,
+// cruise profile and weight and balance: a PrimaryRoute for the one
+// selected in SkyDemon as it saved the file, wherever it stands, and a
+// Route for each other. A route's alternate is an Alternate element after
+// its last leg, with a leg's attributes, straight from the destination.
 //
 // It also knows SkyDemon's folders beside its Routes folder: Aircraft and
 // Waypoints, see AircraftFolder and WaypointsFolder.
@@ -24,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -70,13 +72,15 @@ type Performance struct {
 	CruiseMissing bool
 }
 
-// Route is a route of a flight plan: its primary route, or one of those
-// after it, see ParseRoutes.
+// Route is a route of a flight plan, see ParseRoutes.
 type Route struct {
-	// Number is which of its file's routes it is, from 1 for the primary
-	// one, and FileRoutes how many the file holds, also those left out.
+	// Number is which of its file's routes it is, from 1, and FileRoutes
+	// how many the file holds, also those left out.
 	Number, FileRoutes int
-	Points             []Point
+	// Selected is whether it is the PrimaryRoute, the one selected in
+	// SkyDemon as it saved the file.
+	Selected bool
+	Points   []Point
 	// Alternates are where to go instead of the destination, in the file's
 	// order: SkyDemon saves one, if any. Never points of the route.
 	Alternates []Point
@@ -141,15 +145,32 @@ type doc struct {
 		Name         string `xml:"Name,attr"`
 		Registration string `xml:"Registration,attr"`
 	} `xml:"AircraftReference"`
-	// Primary is the first route, Others those after it, of a plan with
-	// several landings, in the file's order: SkyDemon saves the primary
-	// one first.
-	Primary *routeDoc  `xml:"PrimaryRoute"`
-	Others  []routeDoc `xml:"Route"`
+	// Elements are every other one, the routes among them, see routes.
+	Elements []routeDoc `xml:",any"`
+}
+
+// The elements of a file's routes, see routeDoc.
+const (
+	primaryElement = "PrimaryRoute"
+	routeElement   = "Route"
+)
+
+// routes are d's, in the file's order.
+func (d *doc) routes() []*routeDoc {
+	var out []*routeDoc
+
+	for i := range d.Elements {
+		if r := &d.Elements[i]; r.selected() || r.XMLName.Local == routeElement {
+			out = append(out, r)
+		}
+	}
+
+	return out
 }
 
 // routeDoc is a route of a .flightplan, the PrimaryRoute or a Route.
 type routeDoc struct {
+	XMLName       xml.Name
 	Start         string `xml:"Start,attr"`
 	StartType     string `xml:"StartType,attr"`
 	Level         string `xml:"Level,attr"`
@@ -168,6 +189,9 @@ type routeDoc struct {
 	// RhumbLineRoute and its siblings.
 	Legs []legDoc `xml:",any"`
 }
+
+// selected reports whether r is the PrimaryRoute.
+func (r *routeDoc) selected() bool { return r.XMLName.Local == primaryElement }
 
 // legDoc is a leg of a route. Its Level is the altitude set for it, "MSL"
 // without one: then it is the route's, which changes with it in SkyDemon.
@@ -287,14 +311,13 @@ type cruiseDoc struct {
 
 // ParseRoutes reads every route of a .flightplan, with the aircraft it
 // holds, or, for routes that only refer to it, read from aircraftDir,
-// SkyDemon's folder of .aircraft files, if there, in the file's order:
-// the primary route first, then, for a plan with several landings, the
-// route of each flight after it. They share the aircraft. A route after
-// the primary one that can't be read, e.g. one without points yet, as
-// SkyDemon may save a plan still being made, is left out, the others
-// still flown: skipped says why, naming it, e.g. "route 3: a route needs
-// at least two points". A primary route that can't be read fails them
-// all, as does a file of more than MaxFile bytes.
+// SkyDemon's folder of .aircraft files, if there, in the file's order,
+// which is the plan's, one for each flight. They share the aircraft. A
+// route that can't be read, e.g. one without points yet, as SkyDemon may
+// save a plan still being made, is left out, the others still flown:
+// skipped says why, naming it, e.g. "route 3: a route needs at least two
+// points". Without any other, that is the error, as is a file without a
+// PrimaryRoute, or of more than MaxFile bytes.
 func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
 	b, err := fileio.ReadAtMost(r, MaxFile)
 	if err != nil {
@@ -311,40 +334,38 @@ func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
 		return nil, nil, fmt.Errorf("read flight plan: %w", err)
 	}
 
-	if d.Primary == nil {
+	docs := d.routes()
+	if !slices.ContainsFunc(docs, (*routeDoc).selected) {
 		return nil, nil, errNoRoute
 	}
 
 	referred, file, aircraftErr := referredAircraft(&d, aircraftDir)
 
-	docs := make([]*routeDoc, 0, 1+len(d.Others))
-	docs = append(docs, d.Primary)
-
-	for i := range d.Others {
-		docs = append(docs, &d.Others[i])
-	}
-
 	var (
-		out     = make([]Route, 0, len(docs))
-		skipped []error
+		out      = make([]Route, 0, len(docs))
+		skipped  []error
+		firstErr error
 	)
 
 	for i, rdoc := range docs {
 		one, err := routeOf(&d, rdoc)
-
-		switch {
-		case err != nil && i == 0:
-			return nil, nil, err
-		case err != nil:
-			// The primary route is route 1.
+		if err != nil {
 			skipped = append(skipped, fmt.Errorf("route %d: %w", i+1, err))
+
+			if firstErr == nil {
+				firstErr = err
+			}
 
 			continue
 		}
 
-		one.Number, one.FileRoutes = i+1, len(docs)
+		one.Number, one.FileRoutes, one.Selected = i+1, len(docs), rdoc.selected()
 		one.AircraftReferred, one.AircraftFile, one.AircraftErr = referred, file, aircraftErr
 		out = append(out, one)
+	}
+
+	if len(out) == 0 {
+		return nil, nil, firstErr
 	}
 
 	return out, skipped, nil
@@ -361,8 +382,9 @@ type Planned struct {
 // any: SkyDemon's are a few KiB.
 const MaxFile = 1 << 20
 
-// maxPlanned is how much of a route ReadPlanned reads at most: its
-// aircraft and the start of its PrimaryRoute come first, a few KiB.
+// maxPlanned is how much of a route ReadPlanned reads at most: far more
+// than its aircraft, a few KiB, and the routes before its PrimaryRoute,
+// of a few KiB each.
 // docDepth is the depth of the document's own elements, below its root.
 const (
 	maxPlanned = 64 << 10
@@ -372,11 +394,11 @@ const (
 // ReadPlanned reads what the .flightplan r is planned with, see Planned,
 // and nothing else of it, e.g. none of its points nor its aircraft's
 // file: to tell a pilot's routes of an aircraft cheaply. It reads up to
-// the PrimaryRoute's start, which SkyDemon writes after the aircraft, of
-// the first maxPlanned bytes, decoded as ParseRoutes does, see
-// charset.ReadXML: e.g. one in UTF-16, or one that isn't UTF-8 and says
-// nothing of its encoding in the ANSI code page. One without a PrimaryRoute
-// there is an error.
+// the PrimaryRoute's start, which SkyDemon writes after the aircraft and
+// the routes before it in the plan, of the first maxPlanned bytes, decoded
+// as ParseRoutes does, see charset.ReadXML: e.g. one in UTF-16, or one
+// that isn't UTF-8 and says nothing of its encoding in the ANSI code page.
+// One without a PrimaryRoute there is an error.
 func ReadPlanned(r io.Reader) (Planned, error) {
 	b, err := io.ReadAll(io.LimitReader(r, maxPlanned))
 	if err != nil {
@@ -426,7 +448,7 @@ func readPlanned(dec *xml.Decoder) (Planned, error) {
 			switch t.Name.Local {
 			case "Aircraft", "AircraftReference":
 				out.Name, out.Registration = attrOf(t, "Name"), attrOf(t, "Registration")
-			case "PrimaryRoute":
+			case primaryElement:
 				out.CruiseProfile = attrOf(t, "CruiseProfile")
 
 				return out, nil
@@ -454,6 +476,7 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 	out := Route{
 		Number:           0,
 		FileRoutes:       0,
+		Selected:         false,
 		Points:           nil,
 		Alternates:       nil,
 		LevelFt:          level(rdoc.Level),

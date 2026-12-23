@@ -224,10 +224,11 @@
 
   /**
    * Whether name is no more than a route's ends, from and to, as shown:
-   * of any case, after a leading "SimBrief ", as SkyDemonConnect names
-   * an imported SimBrief plan, it is from, a separator, -, –, —, →, >, _
-   * or spaces, with spaces around it or not, and to, e.g. "EDKB-EDFE" or
-   * "SimBrief EPZG – EPSC", or a round trip's from alone, e.g. "EDKB".
+   * of any case, after a leading "SimBrief ", as earlier versions named
+   * the files of SimBrief's plans, it is from, a separator, -, –, —, →, >,
+   * _ or spaces, with spaces around it or not, and to, e.g. "EDKB-EDFE",
+   * as SkyDemonConnect names the routes of an imported plan, or "SimBrief
+   * EPZG – EPSC", or a round trip's from alone, e.g. "EDKB".
    * Each end is an ident of letters and digits, at least one a letter:
    * not a point by its position, see legsOf, nor one of digits only,
    * which a name has as a number.

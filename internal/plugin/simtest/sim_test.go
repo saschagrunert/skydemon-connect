@@ -138,6 +138,9 @@ type planned struct {
 	LevelFt int          `json:"levelFt"`
 	VFR     bool         `json:"vfr"`
 	Loads   []route.Load `json:"loads"`
+	// Selected is whether it is the one selected in SkyDemon, see
+	// flightplan.Route.
+	Selected bool `json:"selected"`
 	// Registration is that of its aircraft, which its file refers to, ""
 	// for none.
 	Registration string `json:"registration"`
@@ -373,7 +376,7 @@ func (c *connect) save(r *request) error {
 
 	for _, p := range r.Routes {
 		planned := &flightplan.Route{
-			LevelFt: p.LevelFt, VFR: p.VFR, Loads: p.Loads,
+			Selected: p.Selected, LevelFt: p.LevelFt, VFR: p.VFR, Loads: p.Loads,
 			Aircraft:         route.Aircraft{Name: "Trainer", Registration: p.Registration},
 			AircraftReferred: p.Registration != "",
 		}

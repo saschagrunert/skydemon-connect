@@ -471,63 +471,6 @@ func parsed(t *testing.T, data []byte) []flightplan.Route {
 	return routes
 }
 
-// sameEnds takes a route of two points at least, recorded as positions of
-// two at least that can be read, as the plan's within a nautical mile of
-// both ends, whatever lies between.
-func TestSameEnds(t *testing.T) {
-	t.Parallel()
-
-	const nmDeg = 1.0 / 60 // a nautical mile of latitude, in degrees
-
-	pt := func(lat float64) flightplan.Point { return flightplan.Point{Lat: lat, Lon: 9} }
-	pos := func(lat float64) string { return flightplan.Position(lat, 9) }
-
-	for _, tc := range []struct {
-		name     string
-		points   []flightplan.Point
-		recorded []string
-		want     bool
-	}{
-		{"the same", []flightplan.Point{pt(45), pt(46)}, []string{pos(45), pos(46)}, true},
-		{
-			"others between",
-			[]flightplan.Point{pt(45), pt(40), pt(41), pt(46)},
-			[]string{pos(45), pos(45.5), pos(46)},
-			true,
-		},
-		{
-			"ends just within",
-			[]flightplan.Point{pt(45 + 0.99*nmDeg), pt(46 - 0.99*nmDeg)},
-			[]string{pos(45), pos(46)},
-			true,
-		},
-		{
-			"start beyond",
-			[]flightplan.Point{pt(45 + 1.01*nmDeg), pt(46)},
-			[]string{pos(45), pos(46)},
-			false,
-		},
-		{
-			"end beyond",
-			[]flightplan.Point{pt(45), pt(46 + 1.01*nmDeg)},
-			[]string{pos(45), pos(46)},
-			false,
-		},
-		{"reversed", []flightplan.Point{pt(46), pt(45)}, []string{pos(45), pos(46)}, false},
-		{"one point", []flightplan.Point{pt(45)}, []string{pos(45), pos(45)}, false},
-		{"one recorded", []flightplan.Point{pt(45), pt(45)}, []string{pos(45)}, false},
-		{"none recorded", []flightplan.Point{pt(45), pt(46)}, nil, false},
-		{"unreadable", []flightplan.Point{pt(45), pt(46)}, []string{"N45", pos(46)}, false},
-		// Not read as 0°, 0°.
-		{"unreadable start", []flightplan.Point{{}, pt(46)}, []string{"N45", pos(46)}, false},
-		{"unreadable end", []flightplan.Point{pt(45), {}}, []string{pos(45), "E009"}, false},
-	} {
-		if got := sameEnds(tc.points, tc.recorded); got != tc.want {
-			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
 // errDiskFull is a write of the record that failed.
 var errDiskFull = errors.New("disk full")
 
@@ -558,7 +501,7 @@ func TestSaveRecordFails(t *testing.T) {
 		recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 		calls := 0
 
-		err := save(dir, data, "SimBrief KAAA-KBBB", endsOf(p), "", recordPath,
+		err := save(dir, data, "KAAA-KBBB", endsOf(p), "", recordPath,
 			testutil.Log(t), func(r record, path string) error {
 				calls++
 				if tc.fail(calls) {

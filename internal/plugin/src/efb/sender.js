@@ -2071,7 +2071,7 @@
      * cockpit, see setupNote, which it logs a line each; and the notices
      * shown, see PcNotices.query. First, the route decided on in this
      * flight, so that SkyDemonConnect started in flight hands it out, not
-     * the first of its file.
+     * the one selected in SkyDemon.
      * @param {string[]} [notes]
      */
     routeUrl(notes) {

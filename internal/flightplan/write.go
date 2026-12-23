@@ -3,6 +3,7 @@ package flightplan
 import (
 	"bytes"
 	"encoding/xml"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,11 +70,11 @@ const (
 // Levels are in feet, or flight levels with FlightLevel, reached by
 // each leg's start; a leg at the route's level, or at none, is at the
 // route's, "MSL", and so is one of its Alternates. LevelAtEnd isn't
-// written, nor anything else of a route. The first is the PrimaryRoute,
-// with a reference to its aircraft if it only refers to it,
-// AircraftReferred; each after it is a Route, as SkyDemon saves a plan
-// of several flights, see the package's doc. Several are CONFIRMED as
-// SkyDemon writes them, see testdata; not yet tried in SkyDemon as
+// written, nor anything else of a route. The first Selected, else the
+// first, is the PrimaryRoute, with a reference to its aircraft if it only
+// refers to it, AircraftReferred; each other is a Route, as SkyDemon saves
+// a plan of several flights, see the package's doc. Several are CONFIRMED
+// as SkyDemon writes them, see testdata; not yet tried in SkyDemon as
 // written here. A route without points is left out; ParseRoutes reads
 // them back in their order, as IFR for IFR+VFR.
 func FormatRoutes(routes ...*Route) []byte {
@@ -87,27 +88,31 @@ func FormatRoutes(routes ...*Route) []byte {
 			Attr(a.Registration) + `" />` + "\n")
 	}
 
-	element := primaryElement
+	primary := slices.IndexFunc(routes, func(r *Route) bool {
+		return r.Selected && len(r.Points) > 0
+	})
 
-	for _, r := range routes {
+	for i, r := range routes {
 		if len(r.Points) == 0 {
 			continue
 		}
 
+		if primary < 0 {
+			primary = i
+		}
+
+		element := routeElement
+		if i == primary {
+			element = primaryElement
+		}
+
 		writeRoute(&b, element, r)
-		element = routeElement
 	}
 
 	b.WriteString("</DivelementsFlightPlanner>\n")
 
 	return b.Bytes()
 }
-
-// The elements of a file's routes: its first, then each after it.
-const (
-	primaryElement = "PrimaryRoute"
-	routeElement   = "Route"
-)
 
 // writeRoute writes r, of at least one point, as the route element, see
 // FormatRoutes.

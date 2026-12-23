@@ -1008,6 +1008,7 @@ The EFB app shows most of them too.
   [Why](rules.md#simbriefs-import)
 
 - `The route has SkyDemon's Cessna 182, the first of its 2 aircraft of D-EGRU of type C182: pick yours in SkyDemon if it isn't.`,
+  `… of its 2 aircraft of D-EGRU of type C182 the one your newest route has: …`,
   `… its only aircraft of D-EGRU, of type C182, not SimBrief's TBM9: …`,
   `… No aircraft of its registration in SkyDemon: pick the aircraft in SkyDemon.`,
   `Payload: SkyDemon's defaults, as SimBrief's plan gives no payload.`,

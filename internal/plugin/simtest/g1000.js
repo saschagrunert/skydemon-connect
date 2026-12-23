@@ -89,6 +89,16 @@ function waitOn(timers) {
 // the framework's LegType has them.
 const LEG_TO_FIX = 18;
 const LEG_AT_AIRPORT = 15;
+// The legs of a Direct-To: a discontinuity, a leg at the aircraft and one
+// to its fix, on a course or without. Their flag is LegDefinitionFlags'.
+const LEG_GAP = 99;
+const LEG_ON_COURSE = 4;
+const LEG_DIRECT = 7;
+const DIRECT_TO = 1;
+
+// How long after a change the avionics steer by it, one frame, in
+// milliseconds.
+const FRAME_MS = 33;
 
 /**
  * The G1000's FMS and its primary flight plan: what the plugin loads a
@@ -97,51 +107,141 @@ const LEG_AT_AIRPORT = 15;
  * procedures. plan are the idents of all of them, for the pilot; loads
  * counts the times it was emptied for a route, and inAir those of them
  * off the ground.
+ *
+ * directTo(ident, course) is the pilot's Direct-To, on course if given:
+ * on the route to its point there, whose three legs the flight plan then
+ * has after the point's, else to one off it, by a flight plan of its own.
+ * An empty flight plan ends the first alone. steered are the legs the
+ * avionics steered to, each as they look at them, a frame after a change,
+ * and not while the flight plan isn't calculated. vertical counts the
+ * vertical Direct-Tos, which delete altitudes, see directToLeg. failNext()
+ * has the next load into it fail at the route's last point.
  */
 function fmsOf(world, who) {
   const S = PLAN_FRAMEWORK.FlightPlanSegmentType;
   const enroute = [];
-  const state = { origin: null, destination: null, loads: 0, inAir: 0 };
+  // origin and destination are the airports' legs, active the leg active,
+  // direct a Direct-To on the route, { to, legs }, off one off it.
+  const state = {
+    origin: null,
+    destination: null,
+    loads: 0,
+    inAir: 0,
+    active: null,
+    direct: null,
+    off: null,
+    calculated: true,
+    vertical: 0,
+    fails: false,
+  };
+  const timers = world.clock.timers(who + " LNAV");
+  const steered = [];
+  let looks = null;
   const clear = () => {
     enroute.length = 0;
     state.origin = null;
     state.destination = null;
+    state.active = null;
+    state.direct = null;
   };
-  const airport = (facility) =>
-    facility
-      ? [{ leg: { type: LEG_AT_AIRPORT, fixIcao: facility.icao }, flags: 0 }]
-      : [];
+  const airportLeg = (facility) =>
+    facility && {
+      leg: { type: LEG_AT_AIRPORT, fixIcao: facility.icao },
+      flags: 0,
+    };
+  const route = () =>
+    [].concat(state.origin || [], enroute, state.destination || []);
   const all = () =>
-    [].concat(airport(state.origin), enroute, airport(state.destination));
-  const idents = () => all().map((def) => identOf(def.leg.fixIcao));
+    route().flatMap((def) =>
+      state.direct && state.direct.to === def
+        ? [def, ...state.direct.legs]
+        : [def],
+    );
+  const idents = () => route().map((def) => identOf(def.leg.fixIcao));
+  const directLegs = (fixIcao, course) =>
+    [
+      { type: LEG_GAP },
+      { type: LEG_AT_AIRPORT, fixIcao: "" },
+      course === undefined
+        ? { type: LEG_DIRECT, fixIcao, course: 0 }
+        : { type: LEG_ON_COURSE, fixIcao, course },
+    ].map((leg) => ({ leg, flags: DIRECT_TO }));
+  const steers = () => {
+    timers.clearTimeout(looks);
+    looks = timers.setTimeout(() => {
+      const def = state.off ? state.off.to : state.active;
+      if (!def || (!state.off && !state.calculated)) {
+        return;
+      }
+      const text =
+        (def.flags & DIRECT_TO ? "direct " : "") +
+        identOf(def.leg.fixIcao) +
+        (def.leg.type === LEG_ON_COURSE ? " on " + def.leg.course : "");
+      if (steered[steered.length - 1] !== text) {
+        steered.push(text);
+        world.note(who + " FMS", "steers to " + text);
+      }
+    }, FRAME_MS);
+  };
   const fpl = {
     get originAirport() {
-      return state.origin ? state.origin.icao : undefined;
+      return state.origin ? state.origin.leg.fixIcao : undefined;
     },
     get destinationAirport() {
-      return state.destination ? state.destination.icao : undefined;
+      return state.destination ? state.destination.leg.fixIcao : undefined;
+    },
+    get activeLateralLeg() {
+      return Math.max(0, all().indexOf(state.active));
+    },
+    // Each with the legs of a Direct-To to one of its own.
+    segments: () => {
+      const parts = [state.origin, enroute, state.destination];
+      return parts
+        .map((part, segmentIndex) => ({
+          segmentIndex,
+          legs: all().filter((def) => {
+            const of =
+              state.direct && state.direct.legs.includes(def)
+                ? state.direct.to
+                : def;
+            return Array.isArray(part) ? part.includes(of) : part === of;
+          }),
+        }))
+        .values();
     },
     segmentsOfType: (type) => {
       if (type === S.Enroute) {
         return [{ segmentIndex: 1, legs: enroute }];
       }
       if (type === S.Destination) {
-        return [{ segmentIndex: 2, legs: airport(state.destination) }];
+        return [{ segmentIndex: 2, legs: [].concat(state.destination || []) }];
       }
       return [];
     },
     legs: () => all().values(),
     calculate: () => {
       world.note(who + " FMS", "flight plan: " + idents().join(" "));
+      state.calculated = true;
+      state.active = state.active || route()[1] || null;
+      steers();
       return Promise.resolve();
     },
   };
   const fms = {
     facLoader: world.sim.loader(),
+    isAdvancedVnav: false,
+    flightPlanner: {
+      onEvent: () => ({ handle: () => {} }),
+      get activePlanIndex() {
+        return state.off ? 1 : 0;
+      },
+      getActiveFlightPlan: () => state.off || fpl,
+    },
     hasPrimaryFlightPlan: () => true,
     getPrimaryFlightPlan: () => fpl,
     emptyPrimaryFlightPlan: () => {
       clear();
+      state.calculated = false;
       state.loads++;
       if (!world.sim.onGround()) {
         state.inAir++;
@@ -150,10 +250,14 @@ function fmsOf(world, who) {
       return Promise.resolve();
     },
     setOrigin: (facility) => {
-      state.origin = facility;
+      state.origin = airportLeg(facility);
     },
     setDestination: (facility) => {
-      state.destination = facility;
+      if (state.fails) {
+        state.fails = false;
+        throw new Error("the " + who + " FMS fails");
+      }
+      state.destination = airportLeg(facility);
     },
     insertWaypoint: (segment, facility) => {
       const def = {
@@ -166,14 +270,59 @@ function fmsOf(world, who) {
     addUserFacility: () => {},
     removeUserFacility: () => {},
     setUserConstraintAdvanced: () => {},
+    // Here the first leg after the origin's.
     activateNearestLeg: () => {
+      state.off = null;
+      state.direct = null;
+      state.active = route()[1] || null;
       world.note(who + " FMS", "the leg nearest the aircraft is the active");
+      steers();
+    },
+    createDirectToExisting: (segment, leg, course) => {
+      const to = [...fpl.segments()][segment].legs[leg];
+      const legs = directLegs(to.leg.fixIcao, course);
+      state.off = null;
+      state.direct = { to, legs };
+      state.active = legs[2];
+      if (!fms.isAdvancedVnav) {
+        state.vertical++;
+      }
+      steers();
+    },
+    createDirectToRandom: (icao, course) => {
+      const legs = directLegs(icao, course);
+      state.off = {
+        to: legs[2],
+        legs: () => legs.values(),
+        activeLateralLeg: 2,
+      };
+      steers();
     },
   };
   return {
     fms,
     clear,
     idents,
+    steered,
+    failNext: () => {
+      state.fails = true;
+    },
+    cancelDirectTo: () => {
+      state.off = null;
+    },
+    directTo: (ident, course) => {
+      for (const { segmentIndex, legs } of fpl.segments()) {
+        const at = legs.findIndex((def) => identOf(def.leg.fixIcao) === ident);
+        if (at >= 0) {
+          fms.createDirectToExisting(segmentIndex, at, course);
+          return;
+        }
+      }
+      fms.createDirectToRandom("VED    " + ident.padEnd(5), course);
+    },
+    get vertical() {
+      return state.vertical;
+    },
     get loads() {
       return state.loads;
     },
@@ -413,7 +562,8 @@ function installed(world, who, timers, binder, parts, globals) {
  * showed, see installed, flightPlan() the idents its flight plan holds,
  * loads how often a route was loaded into it, inAir of them off the
  * ground, deletePlan() has the pilot delete the flight plan,
- * addWaypoint() change it, question() and answer(choice) its dialog's,
+ * addWaypoint() change it, directTo(ident, course), steered, failNext()
+ * and verticalDirectTos are fmsOf's, question() and answer(choice) its dialog's,
  * see dialogOf, and totalizer() its fuel totalizer's fuel, see busOf.
  * plugin is the plugin itself, for adapter.js alone.
  */
@@ -437,6 +587,12 @@ function g1000(world) {
     log: world.logs.get(who),
     mfd,
     flightPlan: () => plan.idents(),
+    directTo: plan.directTo,
+    failNext: plan.failNext,
+    steered: plan.steered,
+    get verticalDirectTos() {
+      return plan.vertical;
+    },
     get loads() {
       return plan.loads;
     },

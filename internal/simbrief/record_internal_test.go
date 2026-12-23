@@ -39,9 +39,10 @@ func TestRecordOfEarlierVersion(t *testing.T) {
 	testutil.WriteFile(t, recordPath, string(b))
 	testutil.WriteFile(t, path, string(data))
 
+	start := parsed(t, data)[0].Points[0]
+
 	r, err := loadRecord(recordPath)
-	if err != nil || !r.matches(path) ||
-		RouteName(recordPath, path, parsed(t, data)) != "SimBrief EDDK-EDLN" {
+	if err != nil || !r.matches(path) || EndCodes(recordPath, path)(&start) != "EDDK" {
 		t.Errorf("record %+v, %v", r, err)
 	}
 
@@ -139,7 +140,7 @@ func TestEdited(t *testing.T) {
 	// the plan before, is no edit of the newer plan, nor, as the record
 	// can't tell, of the plan before.
 	r := readRecord(recordPath).also(path, FlightPlan(&newer, nil)).
-		named(routeName(&newer), endsOf(&newer), planKey(&newer))
+		named(newer.Name(), endsOf(&newer), planKey(&newer))
 
 	err = r.write(recordPath)
 	if err != nil {
@@ -309,9 +310,9 @@ func TestKeepChanges(t *testing.T) {
 	}
 
 	r := readRecord(recordPath)
-	if !r.matches(kept) || r.matches(path) ||
-		RouteName(recordPath, kept, parsed(t, FlightPlan(p, nil))) !=
-			routeName(p)+" (your changes)" {
+	if !r.matches(kept) || r.matches(path) || len(r.entriesOf(kept)) != 1 ||
+		r.entriesOf(kept)[0].Name != p.Name() ||
+		!slices.Equal(r.entriesOf(kept)[0].Ends, endsOf(p)) {
 		t.Errorf("record %+v", r)
 	}
 }
@@ -666,11 +667,11 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 		}
 	}
 
-	saveText("first", "SimBrief EDDK-EDLN", record.write)
+	saveText("first", "EDDK-EDLN", record.write)
 
 	calls := 0
 
-	saveText("second", "SimBrief EDDK-EDDP", func(r record, path string) error {
+	saveText("second", "EDDK-EDDP", func(r record, path string) error {
 		calls++
 		if calls > 1 {
 			return errDiskFull
@@ -699,21 +700,22 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 		t.Fatalf("changed: kept %q, %v", kept, err)
 	}
 
-	saveText("third", "SimBrief EDDK-EDDL", record.write)
+	saveText("third", "EDDK-EDDL", record.write)
 
 	if got := testutil.ReadFile(t, dir, KeptName); got != "mine" {
 		t.Errorf("kept %q", got)
 	}
 
-	if got := RouteName(recordPath, filepath.Join(dir, KeptName), nil); got !=
-		"SimBrief EDDK-EDDP (your changes)" {
-		t.Errorf("named %q", got)
+	copies := readRecord(recordPath).entriesOf(filepath.Join(dir, KeptName))
+	if len(copies) != 1 || copies[0].Name != "EDDK-EDDP" {
+		t.Errorf("the copy's %+v", copies)
 	}
 }
 
 // While the record is there but can't be read, it isn't known whether
 // the pilot changed the file: nothing is kept nor saved, each
-// ErrRecord; once it can be, both are. The route has no name meanwhile.
+// ErrRecord; once it can be, both are. The plan's codes aren't known
+// meanwhile.
 // One that is none for good, corrupt or a folder, holds up no save; the
 // file, which may hold the pilot's changes, is kept first even then.
 func TestRecordHeld(t *testing.T) {
@@ -738,8 +740,9 @@ func TestRecordHeld(t *testing.T) {
 		t.Errorf("kept %q, %v", kept, err)
 	}
 
-	if name := RouteName(recordPath, path, nil); name != "" {
-		t.Errorf("route name: %q", name)
+	start := parsed(t, FlightPlan(testPlan(t), nil))[0].Points[0]
+	if code := EndCodes(recordPath, path)(&start); code != "" {
+		t.Errorf("the start's code: %q", code)
 	}
 
 	err = writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))

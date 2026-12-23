@@ -25,6 +25,13 @@ type source struct {
 	route    *loaded
 	chosen   int
 	chosenAt time.Time
+	// asSaved is whether route, one of several, is served only as the one
+	// selected in SkyDemon as it saved the file, chosen neither by the
+	// aircraft's position, a plugin nor the pilot, see first and choose.
+	// away is whether the aircraft was seen on the ground meanwhile where
+	// no route starts: see flew.
+	asSaved bool
+	away    bool
 	// follows is the ID of the route that route follows, "" for none: see
 	// route.Route.Follows and chooseLocked.
 	follows string
@@ -39,11 +46,12 @@ type source struct {
 	picked   bool
 	pickedAt time.Time
 	landed   bool
-	// fresh is whether route is the first of the first file read since
-	// the server started, also saved anew, chosen neither by the
-	// aircraft's position, by a look or as such a save started the file
-	// over on the ground, see startOver, nor by a plugin since, nor flown
-	// to its end before such a save, see onGroundAgain: see adopt.
+	// fresh is whether the file is the first read since the server
+	// started, also saved anew, and route its first or the one selected in
+	// SkyDemon, chosen neither by the aircraft's position, by a look or as
+	// such a save started the file over on the ground, see startOver, nor
+	// by a plugin since, nor flown to its end before such a save, see
+	// onGroundAgain: see adopt.
 	// grounded is whether the aircraft was seen on the ground meanwhile,
 	// as a plugin asked or the route was looked for, which keeps fresh
 	// there only.

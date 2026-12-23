@@ -241,7 +241,7 @@ func (s *Server) see(was *source, local string) sight {
 	got := sight{f: f, aircraft: s.aircraftOf(was.route)}
 
 	s.looks.read("the files of the local names, e.g. " + flightplan.WaypointsFolder(s.cfg.Dir))
-	got.local = s.localNow()
+	got.local = s.localNow(f.path)
 	got.record = s.importRecord(f.path)
 	got.changed = !f.same(was.read) || !f.saved.Equal(was.read.saved) ||
 		!got.record.same(was.record) || got.aircraft != was.aircraft || got.local != local

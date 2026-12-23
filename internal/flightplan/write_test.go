@@ -120,9 +120,9 @@ func TestFormatRoundTrip(t *testing.T) {
 }
 
 // Several routes are written as SkyDemon saves a plan of several
-// flights: the first as the PrimaryRoute, with the aircraft's reference,
-// each after it as a Route, with its own level, rules and cruise profile,
-// if any; a route without points is left out.
+// flights: the one selected, else the first, as the PrimaryRoute, each
+// other as a Route, with its own level, rules and cruise profile, if any,
+// after the first's aircraft; a route without points is left out.
 // ParseRoutes reads them back in their order.
 func TestFormatRoutes(t *testing.T) {
 	t.Parallel()
@@ -169,6 +169,14 @@ func TestFormatRoutes(t *testing.T) {
 		len(r.Points) != 2 || r.Aircraft.Registration != "D-EXXX" ||
 		r.CruiseProfile != "" || !strings.Contains(text, `Level="FL55" Rules="Vfr">`) {
 		t.Errorf("second %+v", r)
+	}
+
+	second.Selected = true
+
+	routes, _, err = flightplan.ParseRoutes(
+		bytes.NewReader(flightplan.FormatRoutes(&first, &second)), nil)
+	if err != nil || len(routes) != 2 || routes[0].Selected || !routes[1].Selected {
+		t.Errorf("the second selected: %+v, %v", routes, err)
 	}
 
 	if got := string(flightplan.FormatRoutes()); !strings.HasSuffix(got,

@@ -225,8 +225,8 @@ type Config struct {
 	// AheadFile keeps the route files dated ahead of the PC's clock
 	// across starts, see ahead: "" for none.
 	AheadFile string
-	// SimBriefRecord is the file recording the imports' names, see
-	// simbrief.RouteName. Empty without one.
+	// SimBriefRecord is the file recording the imports' airports, see
+	// simbrief.EndCodes. Empty without one.
 	SimBriefRecord string
 	// SimBriefPounds is whether the pilot's latest SimBrief plan, the
 	// one fetched last, gives its weights in pounds: SimBrief's dispatch

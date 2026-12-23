@@ -37,18 +37,21 @@
       this.retryAt = 0;
       /** @type {Promise<void> | null} */
       this.running = null;
-      // flight is the app's flight the positions below are of; session
-      // and found the search, each search reporting what changed since
-      // its last, found the ICAOs it found, by icaoKey, each with where
-      // its airport lies, null until looked up, see nearby; places where
-      // the airports of stations lie, by their codes, as found, see
-      // place. The SDK has no way to end a search session, each kept for
-      // good: one goes on across flights, a new one only where a search
-      // failed.
+      // flight is the app's flight the positions below are of; hard and
+      // towers the searches, see nearby, the second only while extended,
+      // as nearClasses set the first's extended filter, which it needs;
+      // found the airports of either, by icaoKey, each with where it
+      // lies, null until looked up; places where the airports of
+      // stations lie, by their codes, as found, see place. The SDK has no
+      // way to end a search session, each kept for good: one goes on
+      // across flights, a new one only where a search failed.
       /** @type {number | null} */
       this.flight = null;
-      /** @type {NearestSearchSession | null} */
-      this.session = null;
+      this.hard = newSearch("hard runways", (session) => {
+        this.extended = nearClasses(session);
+      });
+      this.towers = newSearch("towers", towersOnly);
+      this.extended = false;
       /** @type {Map<string, NearAirport>} */
       this.found = new Map();
       /** @type {Map<string, AirportPlace>} */
@@ -56,12 +59,10 @@
       // kept are the METARs looked up in this flight that were placed,
       // for the page's line of the nearest, see keep, keptAt when they
       // were last looked up, 0 for never, also by a lookup that found
-      // none, or failed. searchFailed: the search nearby failed last,
-      // see nearby and gather.
+      // none, or failed.
       /** @type {KeptMETAR[]} */
       this.kept = [];
       this.keptAt = 0;
-      this.searchFailed = false;
       // noneAt is when the notes of a hand-over without METARs last went,
       // see tellNone, 0 for never, and noneOf the set and the sim's
       // flight they went for; nearNoted the notes of gatherNear logged
@@ -390,7 +391,7 @@
      * Looks up the METARs of the airports nearest the aircraft for the
      * page's line of the nearest, see nearest, in the app's flight: every
      * NEAREST_METAR_MS since they were last looked up, also by a
-     * hand-over, see keep, WEATHER_MS after a search nearby that failed;
+     * hand-over, see keep, WEATHER_MS after neither search nearby worked;
      * not while a hand-over runs, nor while one of these does, which tick
      * waits for, and only then of another flight, see forFlight, as tick
      * does, so that neither writes into the next what it found in the
@@ -405,7 +406,9 @@
         return null;
       }
       this.forFlight(flight);
-      const every = this.searchFailed ? WEATHER_MS : NEAREST_METAR_MS;
+      const failed =
+        this.hard.why !== "" && !this.hard.session && !this.towers.session;
+      const every = failed ? WEATHER_MS : NEAREST_METAR_MS;
       if (Date.now() - this.keptAt < every) {
         return null;
       }
@@ -441,7 +444,7 @@
      */
     async gatherNear(flight, code) {
       const loader = this.loader();
-      const round = newRound(NEAREST_ROUND_MS);
+      const round = newRound(NEAREST_ROUND_MS, NEAREST_METAR_M);
       /** @type {SimMETAR[]} */
       const out = [];
       await lookUpNear(
@@ -498,16 +501,20 @@
     /**
      * The codes of the airports nearest the aircraft within
      * WEATHER_NEAR_M, nearest first, of AIRPORT_IDENT: the WEATHER_SEARCH
-     * nearest of those nearClasses lets the sim's search find, by a search
-     * kept, each by where its airport lies, looked up once a flight,
-     * those whose lookup failed last, in the order found; where each lies
-     * goes to places too, by its code. The search and the lookups each
-     * within what is left of round, SEARCH_MS at most; none with less
-     * than WEATHER_NEARBY_MIN_MS left, before the search's start or after
-     * it, which keeps it for the next round. None where the search fails,
-     * which is logged, but where quiet as it failed the last time too,
-     * see searchFailed. round notes how many it found, those not located,
-     * and why it searched none, see roundNotes.
+     * nearest of those nearClasses lets the sim's search find, and as many
+     * with a tower, see towersOnly, by a search beside it, as the first
+     * leaves out some that have a METAR, e.g. EDDP; each by where its
+     * airport lies, looked up once a flight, those whose lookup failed
+     * last, in the order found; where each lies goes to places too, by its
+     * code. The searches and the lookups each within what is left of
+     * round, SEARCH_MS at most, that of the towers within half of it, so
+     * that one without an answer leaves time for what the first found;
+     * none with less than WEATHER_NEARBY_MIN_MS left, before a search's
+     * start or after it, which keeps it for the next round. None where
+     * neither search works, those of the other where one doesn't. round
+     * notes how many they found, which have a tower within its towersM,
+     * and which were found by it only, those not located, and why a search
+     * didn't work, see roundNotes. quiet: see open.
      * @param {FacilityLoader} loader
      * @param {METARRound} round
      * @param {boolean} [quiet]
@@ -521,60 +528,46 @@
       }
       const left = () =>
         Math.max(0, Math.min(SEARCH_MS, round.end - Date.now()));
-      if (left() < WEATHER_NEARBY_MIN_MS) {
-        round.stop = "no search nearby: time up";
+      const half = () => left() / 2;
+      const { hard, towers } = this;
+      const opened = await this.open(hard, loader, left, quiet);
+      const [noHard, noTowers] = await Promise.all([
+        opened || this.search(hard, p, left, quiet),
+        this.extended
+          ? this.open(towers, loader, half, quiet).then(
+              (no) => no || this.search(towers, p, half, quiet),
+            )
+          : "",
+      ]);
+      if (noHard && (noTowers || !this.extended)) {
+        round.stop = "no search nearby: " + noHard;
         return [];
       }
-      try {
-        let session = this.session;
-        if (!session) {
-          session = /** @type {NearestSearchSession} */ (
-            await within(
-              Promise.resolve(
-                searchesValues(loader)
-                  ? loader.startNearestSearchSessionWithIcaoStructs(
-                      sdk.FacilitySearchType.Airport,
-                    )
-                  : loader.startNearestSearchSession(
-                      sdk.FacilitySearchType.Airport,
-                    ),
-              ),
-              left(),
-            )
-          );
-          nearClasses(session);
-          this.session = session;
+      if (noHard || noTowers) {
+        round.missed =
+          "search for " +
+          (noHard ? hard : towers).of +
+          ": " +
+          (noHard || noTowers);
+      }
+      // Not those of a search for towers not run this round: the aircraft
+      // may be elsewhere since its last.
+      const towered = this.extended && !noTowers ? towers.found : new Map();
+      for (const key of this.found.keys()) {
+        if (!hard.found.has(key) && !towered.has(key)) {
+          this.found.delete(key);
         }
-        // Kept for the next round: too little time left for its search.
-        if (left() < WEATHER_NEARBY_MIN_MS) {
-          round.stop = "no search nearby: time up";
-          return [];
+      }
+      for (const [key, icao] of [...hard.found, ...towered]) {
+        if (!this.found.has(key)) {
+          this.found.set(key, { icao, at: null });
         }
-        const diff = await within(
-          session.searchNearest(p.lat, p.lon, WEATHER_NEAR_M, WEATHER_SEARCH),
-          left(),
-        );
-        for (const icao of diff.removed || []) {
-          this.found.delete(icaoKey(icao));
-        }
-        for (const icao of diff.added || []) {
-          const key = icaoKey(icao);
-          if (!this.found.has(key)) {
-            this.found.set(key, { icao, at: null });
+        if (towered.has(key)) {
+          round.towered.add(icaoIdent(icao));
+          if (!hard.found.has(key)) {
+            round.byTower.add(icaoIdent(icao));
           }
         }
-        this.searchFailed = false;
-      } catch (e) {
-        this.session = null;
-        this.found.clear();
-        if (!quiet || !this.searchFailed) {
-          console.error(
-            "[SkyDemonConnect] weather: no airports nearby: " + errorText(e),
-          );
-        }
-        this.searchFailed = true;
-        round.stop = "no search nearby: failed (" + whyText(e) + ")";
-        return [];
       }
       const found = Array.from(this.found.values());
       const ms = left();
@@ -604,9 +597,143 @@
         if (a.m === Infinity) {
           round.unlocated.add(a.code);
         }
+        if (a.m > round.towersM) {
+          round.towered.delete(a.code);
+        }
       }
       return near.map((a) => a.code);
     }
+
+    /**
+     * Starts the session of s, where it has none, within left's ms: ""
+     * once it has one with time left to search, else why not, for
+     * roundNotes. Where quiet, in the minute's lookups, one that failed
+     * waits WEATHER_MS while the other works, as each start is a session
+     * more in the sim.
+     * @param {NearSearch} s
+     * @param {FacilityLoader} loader
+     * @param {() => number} left
+     * @param {boolean} [quiet]
+     */
+    async open(s, loader, left, quiet) {
+      if (
+        quiet &&
+        !s.session &&
+        Date.now() - s.failedAt < WEATHER_MS &&
+        (this.hard.session || this.towers.session)
+      ) {
+        return "failed (" + s.why + ")";
+      }
+      if (left() < WEATHER_NEARBY_MIN_MS) {
+        return "time up";
+      }
+      if (!s.session) {
+        try {
+          const session = /** @type {NearestSearchSession} */ (
+            await within(
+              Promise.resolve(
+                searchesValues(loader)
+                  ? loader.startNearestSearchSessionWithIcaoStructs(
+                      sdk.FacilitySearchType.Airport,
+                    )
+                  : loader.startNearestSearchSession(
+                      sdk.FacilitySearchType.Airport,
+                    ),
+              ),
+              left(),
+            )
+          );
+          s.filter(session);
+          s.session = session;
+        } catch (e) {
+          return searchFailed(s, e, quiet);
+        }
+      }
+      // Kept for the next round: too little time left for its search.
+      return left() < WEATHER_NEARBY_MIN_MS ? "time up" : "";
+    }
+
+    /**
+     * Searches with the session of s, see open, around p, within left's
+     * ms: "" once found has what it finds, else why not, for roundNotes.
+     * @param {NearSearch} s
+     * @param {{ lat: number, lon: number }} p
+     * @param {() => number} left
+     * @param {boolean} [quiet]
+     */
+    async search(s, p, left, quiet) {
+      try {
+        const diff = await within(
+          /** @type {NearestSearchSession} */ (s.session).searchNearest(
+            p.lat,
+            p.lon,
+            WEATHER_NEAR_M,
+            WEATHER_SEARCH,
+          ),
+          left(),
+        );
+        for (const icao of diff.removed || []) {
+          s.found.delete(icaoKey(icao));
+        }
+        for (const icao of diff.added || []) {
+          s.found.set(icaoKey(icao), icao);
+        }
+        s.why = "";
+        return "";
+      } catch (e) {
+        return searchFailed(s, e, quiet);
+      }
+    }
+  }
+
+  /**
+   * A search of SimWeather.nearby's, for of, as the log names it: filter
+   * sets the filters of its session, null before its first and once it
+   * failed; found what it found, by icaoKey, by what each search adds and
+   * removes; why it failed last, "" once it worked, and failedAt when, by
+   * Date.now.
+   * @typedef {{ of: string, filter: (session: NearestSearchSession) => void, session: NearestSearchSession | null, found: Map<string, unknown>, why: string, failedAt: number }} NearSearch
+   */
+
+  /**
+   * A search for of, by the filters filter sets, see NearSearch.
+   * @param {string} of
+   * @param {(session: NearestSearchSession) => void} filter
+   * @returns {NearSearch}
+   */
+  function newSearch(of, filter) {
+    return {
+      of,
+      filter,
+      session: null,
+      found: new Map(),
+      why: "",
+      failedAt: 0,
+    };
+  }
+
+  /**
+   * Drops the session of s, which failed with e, and what it found, as a
+   * new one finds all anew. Returns that it failed, with why, for
+   * roundNotes; logged, but where quiet as it failed the last time too.
+   * @param {NearSearch} s
+   * @param {unknown} e
+   * @param {boolean} [quiet]
+   */
+  function searchFailed(s, e, quiet) {
+    if (!quiet || !s.why) {
+      console.error(
+        "[SkyDemonConnect] weather: no airports nearby of the search for " +
+          s.of +
+          ": " +
+          errorText(e),
+      );
+    }
+    s.session = null;
+    s.found.clear();
+    s.why = whyText(e);
+    s.failedAt = Date.now();
+    return "failed (" + s.why + ")";
   }
 
   /**
@@ -670,7 +797,8 @@
    * the extended filter, of an older SDK, or where it throws, by the
    * airports' classes: those with a hard runway, not private ones, which
    * may have any. A session without either, or where both throw,
-   * searches airports of any kind.
+   * searches airports of any kind. Returns whether the extended filter
+   * was set, which towersOnly needs.
    */
   function nearClasses(session) {
     const s = /** @type {any} */ (session);
@@ -693,6 +821,19 @@
         (1 << classes.HardSurface) | (hard ? 1 << classes.Private : 0);
       filterNear(() => s.setAirportFilter(false, mask));
     }
+    return hard;
+  }
+
+  /**
+   * Lets a nearest-airport search session find only airports with a
+   * tower, not closed ones, of any class, None, 0, to Private, and any
+   * runway surface: few, and those most likely to have a METAR, also
+   * where the sim has a surface or class nearClasses leaves out.
+   */
+  function towersOnly(session) {
+    const s = /** @type {any} */ (session);
+    s.setExtendedAirportFilters(0x7fffffff, 0x7fffffff, 2, 0);
+    s.setAirportFilter(false, 0x3f);
   }
 
   /**
@@ -783,24 +924,33 @@
    * roundNotes, how each went, see addMETAR, of the route's airports
    * without a METAR of their own, route, and of those nearby, near,
    * nearest first, as code and outcome, e.g. "EDDP EDAC's METAR"; how many
-   * airports the search nearby found, null before it, those it found not
-   * located, see SimWeather.nearby, those of them not looked up, left, and
-   * where the lookups stopped, "" while they go on.
-   * @typedef {{ end: number, route: string[], near: string[], found: number | null, unlocated: Set<string>, left: string[], stop: string }} METARRound
+   * airports the searches nearby found, null before them, of these those
+   * not located, see SimWeather.nearby, those with a tower within towersM
+   * metres, for which lookUpNear keeps lookups, towered, and those only the
+   * search for towers found, byTower; which search didn't work while
+   * the other did, missed, "" for none; the airports not located not
+   * looked up, left, and where the lookups stopped, "" while they go on.
+   * @typedef {{ end: number, towersM: number, route: string[], near: string[], found: number | null, unlocated: Set<string>, towered: Set<string>, byTower: Set<string>, missed: string, left: string[], stop: string }} METARRound
    */
 
   /**
-   * A new round of lookups, for ms from now, see METARRound.
+   * A new round of lookups, for ms from now, see METARRound: towersM where
+   * METARs from farther away are of little use, else any airport's found.
    * @param {number} ms
+   * @param {number} [towersM]
    * @returns {METARRound}
    */
-  function newRound(ms) {
+  function newRound(ms, towersM = Infinity) {
     return {
       end: Date.now() + ms,
+      towersM,
       route: [],
       near: [],
       found: null,
       unlocated: new Set(),
+      towered: new Set(),
+      byTower: new Set(),
+      missed: "",
       left: [],
       stop: "",
     };
@@ -811,7 +961,9 @@
    * see SimWeather.nearby, but those of skip, into out, as addMETAR adds
    * them: until near were added, lookups looked up, out holds
    * MAX_METARS or round is over, which round notes, as it does how each
-   * went, see roundNotes.
+   * went, see roundNotes. Airports not of round.towered are passed over
+   * once the lookups left are needed for those of it farther away, as many
+   * as may still be added, so that small fields don't use them up.
    * @param {FacilityLoader} loader
    * @param {string[]} codes
    * @param {string[]} skip
@@ -821,22 +973,28 @@
    * @param {number} lookups
    */
   async function lookUpNear(loader, codes, skip, out, round, near, lookups) {
+    const wanted = codes.filter((c) => !skip.includes(c));
+    const enough = "stopped after " + lookups + " lookups";
+    /** @type {string[]} */
+    const passed = [];
+    let towers = wanted.filter((c) => round.towered.has(c)).length;
     let added = 0;
     let looked = 0;
-    for (const [i, code] of codes.entries()) {
+    for (const [i, code] of wanted.entries()) {
       round.stop =
         added >= near
           ? "stopped at " + near + " METARs nearby"
           : looked >= lookups
-            ? "stopped after " + lookups + " lookups"
+            ? enough
             : stopText(out, round);
       if (round.stop) {
-        round.left = codes
-          .slice(i)
-          .filter((c) => round.unlocated.has(c) && !skip.includes(c));
-        return;
+        passed.push(...wanted.slice(i));
+        break;
       }
-      if (skip.includes(code)) {
+      if (round.towered.has(code)) {
+        towers--;
+      } else if (lookups - looked <= Math.min(towers, near - added)) {
+        passed.push(code);
         continue;
       }
       looked++;
@@ -848,10 +1006,12 @@
         code +
           " " +
           got.what +
+          (round.byTower.has(code) ? " (by its tower)" : "") +
           (round.unlocated.has(code) ? " (not located)" : ""),
       );
     }
-    round.stop = round.stop || "all looked up";
+    round.left = passed.filter((c) => round.unlocated.has(c));
+    round.stop = round.stop || (passed.length > 0 ? enough : "all looked up");
   }
 
   /**
@@ -888,6 +1048,7 @@
         : round.found === 0
           ? "none" + radius
           : round.stop + ", of " + round.found + radius) +
+      (round.missed ? "; " + round.missed : "") +
       (round.left.length > 0
         ? "; not located in time: " + round.left.join(", ")
         : "");

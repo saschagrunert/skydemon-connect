@@ -355,25 +355,41 @@ function icaoValue(code) {
  * data asked for, and in o.filters the search's filters, the extended
  * one but with o.noExtended, which throws with o.extendedFails; an
  * airport of a code in o.failing fails to be looked up. Each airport is
- * named as o.names has it, if given.
+ * named as o.names has it, if given. A search for airports with a tower,
+ * by its extended filter, finds o.towers, if given, and no longer
+ * o.towersRemoved, in place of o.near and o.removed. o.searched, if
+ * given, is called with "hard" or "towers" at each search, whose promise
+ * it may give in place of the search's.
  */
 function valueLoader(o) {
-  const session = {
-    setAirportFilter: (...a) => o.filters.push(["classes", ...a]),
-    searchNearest: (lat, lon, m, max) =>
-      Promise.resolve({
-        added: o.near.splice(0).slice(0, max).reverse().map(icaoValue),
-        removed: (o.removed || []).splice(0).map(icaoValue),
-      }),
-  };
-  if (!o.noExtended) {
-    session.setExtendedAirportFilters = (...a) => {
-      if (o.extendedFails) {
-        throw new Error("no such filter");
-      }
-      o.filters.push(["extended", ...a]);
+  const start = () => {
+    let towers = false;
+    const session = {
+      setAirportFilter: (...a) => o.filters.push(["classes", ...a]),
+      searchNearest: (lat, lon, m, max) => {
+        const instead = o.searched && o.searched(towers ? "towers" : "hard");
+        const near = (towers ? o.towers : o.near) || [];
+        const removed = (towers ? o.towersRemoved : o.removed) || [];
+        return (
+          instead ||
+          Promise.resolve({
+            added: near.splice(0).slice(0, max).reverse().map(icaoValue),
+            removed: removed.splice(0).map(icaoValue),
+          })
+        );
+      },
     };
-  }
+    if (!o.noExtended) {
+      session.setExtendedAirportFilters = (...a) => {
+        if (o.extendedFails) {
+          throw new Error("no such filter");
+        }
+        towers = a[2] === 2;
+        o.filters.push(["extended", ...a]);
+      };
+    }
+    return session;
+  };
   return {
     getMetar: (code) => {
       o.asked.push(code);
@@ -392,7 +408,7 @@ function valueLoader(o) {
       const name = (o.names || {})[icao.ident];
       return Promise.resolve(p ? { lat: p[0], lon: p[1], name } : null);
     },
-    startNearestSearchSessionWithIcaoStructs: () => Promise.resolve(session),
+    startNearestSearchSessionWithIcaoStructs: () => Promise.resolve(start()),
   };
 }
 
@@ -427,7 +443,8 @@ test("SimWeather: of the airports nearby, the nearest WEATHER_NEAR with a METAR 
   );
   await w.tick(1, route, 1, 1);
   // Only airports with a runway of a hard surface, the SDK's but Paint,
-  // of any approach, tower and length, private ones too, none closed.
+  // of any approach, tower and length, private ones too, none closed;
+  // beside them, those with a tower, of any surface and class.
   let hard = 0;
   for (const [name, bit] of Object.entries(SURFACES)) {
     if (name !== "Grass" && name !== "Paint") {
@@ -437,6 +454,8 @@ test("SimWeather: of the airports nearby, the nearest WEATHER_NEAR with a METAR 
   assert.deepEqual(filters, [
     ["extended", hard, 0x7fffffff, 3, 0],
     ["classes", false, (1 << 1) | (1 << 5)],
+    ["extended", 0x7fffffff, 0x7fffffff, 2, 0],
+    ["classes", false, 63],
   ]);
   // The 50 nearest found, not the 10 farthest, each looked up once, of
   // its position only.
@@ -816,9 +835,283 @@ test("SimWeather: without the extended filter, or where it throws, airports with
     // Of the session, which the next flight's search goes on with.
     await w.tick(1, null, 2, 1);
     assert.deepEqual(filters, [["classes", false, 1 << 1]]);
+    // None for towers beside it, which needs that filter.
+    assert.equal(
+      net.notes[net.notes.length - 1],
+      "nearby, nearest first: none looked up; none found within 50 NM",
+    );
   }
   const failed = logged.error.filter((l) => l.includes("airport filter"));
   assert.equal(failed.length, 1, logged.error.join("\n"));
+});
+
+/**
+ * What a SimWeather of valueLoader's looks up nearby, with the airports
+ * at, due north, in NM, of whom those of own have a METAR: o, w, its net,
+ * logged, and again, a hand-over's round, which returns its notes.
+ */
+function towerWeather(at, own, o) {
+  const net = {};
+  answering(net, 204);
+  const all = Object.assign(
+    { at: {}, metars: {}, asked: [], looked: [], filters: [], near: [] },
+    o,
+  );
+  for (const [code, nm] of Object.entries(at)) {
+    all.at[code] = north(nm);
+  }
+  for (const code of own) {
+    all.metars[code] = code + NEAR_REPORT;
+  }
+  const { w, logged } = nearWeather(all, net);
+  const again = async () => {
+    // Also after one that found none, which waits, and tells it once.
+    w.at -= 300000;
+    w.retryAt = 0;
+    w.noneAt = 0;
+    all.asked.length = 0;
+    await w.tick(1, null, 1, 1);
+    return net.notes[net.notes.length - 1];
+  };
+  return { o: all, w, net, logged, again };
+}
+
+test("SimWeather: an airport the search for hard runways leaves out found by its tower, one both find once, each kept while either has it", async () => {
+  const { o, w, net, again } = towerWeather(
+    { EDAQ: 2, EDDP: 10, EDAC: 20 },
+    ["EDDP", "EDAC"],
+    { near: ["EDAQ", "EDAC"], towers: ["EDDP", "EDAC"] },
+  );
+  const both =
+    "nearby, nearest first: EDAQ none, EDDP own METAR (by its tower), " +
+    "EDAC own METAR; all looked up, of 3 found within 50 NM";
+  assert.equal(await again(), both);
+  assert.deepEqual(
+    net.bodies[0].metars.map((m) => m.ident),
+    ["EDDP", "EDAC"],
+  );
+  assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }).ident, "EDDP");
+  // Each located once, also the one both found.
+  assert.equal(o.looked.length, 3);
+
+  // No longer of one: the other's still, not looked up anew.
+  o.removed = ["EDAC"];
+  assert.equal(
+    await again(),
+    both.replace("EDAC own METAR", "EDAC own METAR (by its tower)"),
+  );
+  o.near = ["EDAC"];
+  o.towersRemoved = ["EDAC"];
+  assert.equal(await again(), both);
+  assert.equal(o.looked.length, 3);
+  // Of neither: gone.
+  o.removed = ["EDAC"];
+  o.towersRemoved = ["EDDP"];
+  assert.equal(
+    await again(),
+    "nearby, nearest first: EDAQ none; all looked up, of 1 found within 50 NM",
+  );
+});
+
+test("SimWeather: a search nearby that fails leaves what the other found, is told, and starts again, in the minute's lookups five minutes later", async () => {
+  for (const [fails, of, left] of [
+    ["hard", "hard runways", "EDDP own METAR (by its tower)"],
+    ["towers", "towers", "EDAQ none"],
+  ]) {
+    let failing = true;
+    const searches = { hard: 0, towers: 0 };
+    const { o, w, logged, again } = towerWeather(
+      { EDAQ: 2, EDDP: 10 },
+      ["EDDP"],
+      {
+        near: ["EDAQ"],
+        towers: ["EDDP"],
+        searched: (which) => {
+          searches[which]++;
+          return failing && which === fails
+            ? Promise.reject(new Error("search failed"))
+            : undefined;
+        },
+      },
+    );
+    const without =
+      "nearby, nearest first: " +
+      left +
+      "; all looked up, of 1 found within 50 NM; search for " +
+      of +
+      ": failed (search failed)";
+    assert.equal(await again(), without);
+    assert.equal(logged.error.length, 1);
+    assert.match(logged.error[0], new RegExp("search for " + of));
+
+    // A minute later, for the nearest METAR: the other only.
+    const minute = () => {
+      w.keptAt -= 60000;
+      return w.gather(1);
+    };
+    await minute();
+    assert.equal(searches[fails], 1);
+    assert.equal(searches.hard + searches.towers, 3);
+    assert.ok(logged.log.some((l) => l.endsWith("lookups: " + without)));
+    // Five minutes after it failed: both, the failure not logged again.
+    (fails === "hard" ? w.hard : w.towers).failedAt -= 300000;
+    await minute();
+    assert.equal(searches[fails], 2);
+    assert.equal(logged.error.length, 1);
+
+    // The next hand-over: both, the one that failed with all it finds.
+    failing = false;
+    if (fails === "hard") {
+      o.near = ["EDAQ"];
+    } else {
+      o.towers = ["EDDP"];
+    }
+    assert.equal(
+      await again(),
+      "nearby, nearest first: EDAQ none, EDDP own METAR (by its tower); " +
+        "all looked up, of 2 found within 50 NM",
+    );
+  }
+});
+
+test("SimWeather: a search for towers without an answer takes half the time left at most, none with too little left for it", async () => {
+  const clock = { t: 1e12 };
+  const net = {};
+  answering(net, 204);
+  /** @type {{ at: number, fn: () => void }[]} */
+  const timers = [];
+  const { SimWeather } = app(
+    net,
+    ["SimWeather"],
+    {
+      Date: class extends Date {
+        static now() {
+          return clock.t;
+        }
+      },
+      setTimeout: (fn, ms) => timers.push({ at: clock.t + ms, fn }),
+      clearTimeout: (n) => {
+        timers[n - 1].fn = () => {};
+      },
+    },
+    ICAO,
+  );
+  const o = {
+    near: ["EDAQ"],
+    at: { EDAQ: north(2), EDZZ: north(3) },
+    metars: { EDAQ: "EDAQ" + NEAR_REPORT },
+    asked: [],
+    looked: [],
+    filters: [],
+    spend: 54000,
+    searched: (which) => (which === "towers" ? new Promise(() => {}) : null),
+  };
+  const slow = valueLoader(o);
+  const getMetar = slow.getMetar;
+  slow.getMetar = (code) => {
+    clock.t += code === "EDZZ" ? o.spend : 0;
+    return getMetar(code);
+  };
+  const w = new SimWeather(() => slow);
+  const route = { id: "r", points: [{ aerodrome: true, ident: "EDZZ" }] };
+  // 6 s of the round left: the towers' search gets 3 s.
+  const running = w.tick(1, route, 1, 1);
+  for (let i = 0; i < 50; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const waiting = timers.filter((t) => t.at === clock.t + 3000);
+  assert.ok(waiting.length > 0);
+  clock.t += 3000;
+  waiting.forEach((t) => t.fn());
+  await running;
+  const nearby =
+    "route: EDZZ none; nearby, nearest first: EDAQ own METAR; all looked " +
+    "up, of 1 found within 50 NM; search for towers: ";
+  assert.equal(net.notes[0], nearby + "failed (no answer in time)");
+  // 1.5 s left: enough for the first only.
+  o.spend = 58500;
+  clock.t += 300000;
+  await w.tick(1, route, 1, 1);
+  assert.equal(net.notes[1], nearby + "time up");
+  // Nor those its last search found, as the aircraft may be elsewhere.
+  o.searched = null;
+  o.towers = ["EDDP"];
+  o.at.EDDP = north(10);
+  o.metars.EDDP = "EDDP" + NEAR_REPORT;
+  o.spend = 0;
+  clock.t += 300000;
+  await w.tick(1, route, 1, 1);
+  assert.match(net.notes[2], /EDDP own METAR \(by its tower\)/);
+  o.spend = 58500;
+  clock.t += 300000;
+  await w.tick(1, route, 1, 1);
+  assert.equal(net.notes[3], nearby + "time up");
+  // Found again by the next search, which adds nothing new.
+  o.spend = 0;
+  clock.t += 300000;
+  await w.tick(1, route, 1, 1);
+  assert.equal(net.notes[4], net.notes[2]);
+});
+
+test("SimWeather: the small fields nearer don't use up the lookups of the airports with a tower", async () => {
+  // 20 small fields within 10 NM, none with a METAR; five airports with a
+  // tower farther away, the first without one.
+  const small = {};
+  for (let i = 1; i <= 20; i++) {
+    small["ED" + String(i).padStart(2, "0")] = i / 2;
+  }
+  const towers = { EDT1: 11, EDT2: 12, EDT3: 13, EDT4: 14, EDT5: 15 };
+  const own = ["EDT2", "EDT3", "EDT4", "EDT5"];
+  const { o, w, logged } = towerWeather({ ...small, ...towers }, own, {
+    near: Object.keys(small),
+    towers: Object.keys(towers),
+  });
+  await w.gather(1);
+  // 15 looked up: the 12 nearest small ones, and three with a tower, as
+  // many as the METARs looked for.
+  assert.deepEqual(o.asked, [
+    ...Object.keys(small).slice(0, 12),
+    "EDT1",
+    "EDT2",
+    "EDT3",
+  ]);
+  assert.deepEqual(keptIdents(w), ["EDT2", "EDT3"]);
+  assert.match(
+    logged.log[0],
+    /ED12 none, EDT1 none \(by its tower\), .*; stopped after 15 lookups, of 25 found within 50 NM$/,
+  );
+
+  // The last of them the last airport: not all were looked up.
+  const few = towerWeather({ ...small, EDT1: 11 }, [], {
+    near: Object.keys(small),
+    towers: ["EDT1"],
+  });
+  await few.w.gather(1);
+  assert.equal(few.o.asked.length, 15);
+  assert.equal(few.o.asked[14], "EDT1");
+  assert.match(few.logged.log[0], /; stopped after 15 lookups, of 21 found/);
+});
+
+test("SimWeather: the nearest METAR's lookups are kept for airports with a tower within its 30 NM only, a hand-over's for all", async () => {
+  // Small fields without a METAR, then one with its own at 15 NM, and
+  // three towers beyond 30 NM.
+  const scene = (fields) => {
+    const at = { EDAX: 15, EDT1: 35, EDT2: 40, EDT3: 45 };
+    for (let i = 1; i <= fields; i++) {
+      at["ED" + String(i).padStart(2, "0")] = i / 3;
+    }
+    const towers = ["EDT1", "EDT2", "EDT3"];
+    const near = Object.keys(at).filter((c) => !towers.includes(c));
+    return towerWeather(at, ["EDAX", ...towers], { near, towers });
+  };
+  const { o, w } = scene(12);
+  await w.gather(1);
+  assert.deepEqual(o.asked.slice(12), ["EDAX", "EDT1", "EDT2"]);
+  assert.equal(w.nearest({ lat: 51.4, lon: 12.2 }).ident, "EDAX");
+
+  const all = scene(35);
+  await all.again();
+  assert.deepEqual(all.o.asked.slice(27), ["EDT1", "EDT2", "EDT3"]);
 });
 
 test("SimWeather: the alternate's aerodromes after the route's, before those nearby, of an airport's code each", async () => {
@@ -1911,7 +2204,10 @@ test("SimWeather: the nearest METAR's lookup never fails, also without a loader,
   await w.gather(1);
   assert.deepEqual(plain(w.kept), []);
   assert.equal(logged.error.length, 1);
-  assert.match(logged.error[0], /no airports nearby: search failed/);
+  assert.match(
+    logged.error[0],
+    /no airports nearby of the search for hard runways: search failed/,
+  );
   w.keptAt -= 60000;
   assert.equal(w.gather(1), null);
   w.keptAt -= 240000;

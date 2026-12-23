@@ -361,7 +361,7 @@
 
     /**
      * The line of state that tells w's route and why it is set up, e.g.
-     * "For SimBrief EDSB-EDDS: sent by itself at its start", "" without.
+     * "For EDSB-EDDS: sent by itself at its start", "" without.
      * @param {SetupFor | null} w
      */
     armedLine(w) {

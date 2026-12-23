@@ -15,6 +15,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // testProfile is a true cruise profile of the name, kt2000 at 2000 ft and
@@ -442,7 +443,7 @@ func TestNewestCruiseCloudAndContext(t *testing.T) {
 	}
 }
 
-// Of the pilot's routes, only the maxCruiseRoutes newest are read.
+// Of the pilot's routes, only the maxRoutesRead newest are read.
 func TestNewestCruiseBounded(t *testing.T) {
 	t.Parallel()
 
@@ -455,7 +456,7 @@ func TestNewestCruiseBounded(t *testing.T) {
 
 	writeRoute(t, dir, "Oldest.flightplan", "", "D-EZZZ", "75 % (25/2500)", base)
 
-	for i := range maxCruiseRoutes {
+	for i := range maxRoutesRead {
 		writeRoute(t, dir, fmt.Sprintf("Other %d.flightplan", i), "", "D-EYYY", "75 % (25/2500)",
 			base.Add(time.Duration(i+1)*time.Minute))
 	}
@@ -463,5 +464,62 @@ func TestNewestCruiseBounded(t *testing.T) {
 	got, err := NewestCruise(t.Context(), dir, "", a, base.Add(time.Hour*2))
 	if err != nil || got != (RouteCruise{}) {
 		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+// Of aircraft that match alike, the one the newest route has, by its name
+// and registration, counts, whatever route that is: one with another
+// aircraft doesn't, nor one dated ahead, but the import's own does, as
+// written or not.
+func TestNewestAircraft(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	until := base.Add(10 * time.Hour)
+	alike := []flightplan.Aircraft{
+		{Name: "First", Registration: "D-EZZZ"},
+		{Name: "Second", Registration: "D-EZZZ"},
+	}
+
+	// save saves a route with the aircraft of name and registration.
+	save := func(file, name, registration string, at time.Time) string {
+		path := filepath.Join(dir, file)
+		testutil.WriteFileAt(t, path, `<DivelementsFlightPlanner><AircraftReference Name="`+name+
+			`" Registration="`+registration+`" /><Route /><PrimaryRoute />`+
+			`</DivelementsFlightPlanner>`, at)
+
+		return path
+	}
+
+	check := func(what string, want int, wantFile string) {
+		t.Helper()
+
+		got, file, err := NewestAircraft(t.Context(), dir, alike, until)
+		if err != nil || got != want || file != wantFile {
+			t.Errorf("%s: %d of %q, %v, want %d of %q", what, got, file, err, want, wantFile)
+		}
+	}
+
+	check("no route", -1, "")
+
+	save("Third.flightplan", "Third", "D-EZZZ", base.Add(4*time.Hour))
+	save("Other registration.flightplan", "First", "D-EYYY", base.Add(5*time.Hour))
+	check("none with one of them", -1, "")
+
+	check("the second's", 1, save("Mine.flightplan", "Second", "D-EZZZ", base))
+	check("the first's, newer", 0, save("Newer.flightplan", "First", "D-EZZZ", base.Add(time.Hour)))
+
+	save("Ahead.flightplan", "Second", "D-EZZZ", base.Add(11*time.Hour))
+	check("one dated ahead", 0, filepath.Join(dir, "Newer.flightplan"))
+
+	check("the import's", 1, save(FileName, "Second", "D-EZZZ", base.Add(2*time.Hour)))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	got, _, err := NewestAircraft(ctx, dir, alike, until)
+	if !errors.Is(err, context.Canceled) || got != -1 {
+		t.Errorf("done: %d, %v", got, err)
 	}
 }

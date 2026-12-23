@@ -890,35 +890,18 @@ test("cockpit set-up: the QNH on the COWS DA40's standby altimeter too, in inHg"
       "[SkyDemonConnect] cockpit set-up: standby altimeter not set to 30.06 inHg: at 29.5",
     ),
   );
-  // Nor where the COWS DA40 doesn't show it, as a write that went to the
-  // sim's altimeter 2 reads back from there; in another DA40, where only
-  // an earlier aircraft kept what it shows, nothing is told.
-  const SHOWN = "L:STATE_BARO2";
-  const shows = async (TITLE, shown) =>
-    (
-      await standby("EDMK", 1018.6, {
-        values: { [STANDBY]: 29.5, TITLE, [SHOWN]: shown },
-        box: { timers: [15000, 1000, 2000, 500] },
-      })
-    ).errors;
-  assert.deepEqual(plain(await shows("DA40-XLS Ribbon 2", 29.5)), [
-    "[SkyDemonConnect] cockpit set-up: standby altimeter not set to 30.06 inHg: at 29.5 as the aircraft shows it",
-  ]);
-  assert.deepEqual(plain(await shows("DA40-NG White", 30.06)), []);
-  assert.deepEqual(plain(await shows("DA40-NG Asobo", 29.5)), []);
-  // It may show it only a moment later.
-  let slow;
-  const looks = [29.5, 30.06];
-  await qnhAt("EDMK", 1018.6, {
-    values: { [STANDBY]: 29.5, TITLE: "DA40-NG White" },
-    box: { timers: [15000, 1000, 2000, 500] },
-    before: (t) => {
-      slow = t;
-      Object.defineProperty(t.values, SHOWN, { get: () => looks.shift() });
+  // The COWS DA40's L:STATE_BARO2 may keep the value before, though the
+  // altimeter shows the QNH: it is set, and nothing told.
+  const kept = await standby("EDMK", 1018.6, {
+    values: {
+      [STANDBY]: 30.25,
+      TITLE: "DA40-NG White",
+      "L:STATE_BARO2": 30.25,
     },
+    box: { timers: [15000, 1000, 2000, 500] },
   });
-  assert.deepEqual(looks, []);
-  assert.deepEqual(plain(slow.logged.error), []);
+  assert.equal(kept.got, 30.06);
+  assert.deepEqual(plain(kept.errors), []);
 });
 
 test("cockpit set-up: the COWS DA40's standby altimeter not set once the set-up ended, set again and kept with the first", async () => {

@@ -78,7 +78,9 @@ MSFS** alike. VATSIM's form and SimBrief's page can be of another route
 of the file alone, see
 [Planning in SimBrief](simbrief.md#planning-in-simbrief). In short:
 
-1. At first it hands out the first route.
+1. At first it hands out the first route that starts where the aircraft
+   is, else the one selected in SkyDemon as you saved the file. The
+   routes keep SkyDemon's order.
 2. Land at the next route's start and taxi off the runway: after 20
    seconds on the ground there it hands out that route, which the
    avionics load by themselves, as at any

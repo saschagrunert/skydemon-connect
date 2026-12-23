@@ -1470,16 +1470,16 @@
 
   /**
    * What the page says of the next route after a landing, see
-   * Sender.nextRoute: its name by its airports, as its file's is that of
-   * the first route in it, or of none, text what the pilot does for it, ""
-   * for nothing, and gal the fuel on board, in gallons.
+   * Sender.nextRoute: its name by its airports, as its file's may be of
+   * the plan's others too, text what the pilot does for it, "" for
+   * nothing, and gal the fuel on board, in gallons.
    * @typedef {{ name: string, text: string, gal: number, lbsPerGallon: number }} NextRoute
    */
 
   /**
    * The next route, d's, once the aircraft landed at its start, as HTML, a
-   * card below the flight summed up: how long it is, and what to do for it.
-   * "" for none, next null.
+   * card below the flight summed up: where it goes, unless its name says
+   * no less, how long it is, and what to do for it. "" for none, next null.
    * @param {RouteDetails | null} d
    * @param {NextRoute | null} next
    */
@@ -1515,17 +1515,16 @@
       });
     }
     const last = legs[legs.length - 1];
+    const { from, fromName } = d.legs;
+    const about = of ? [of] : [];
+    if (fromName || last.toName || !namesEnds(next.name, from, last.to)) {
+      about.push(name(fromName, from) + " to " + name(last.toName, last.to));
+    }
     return (
       titleHtml("Next: " + escapeHtml(next.name)) +
-      '<div class="sdc-label">' +
-      listHtml(
-        (of ? [of] : []).concat([
-          name(d.legs.fromName, d.legs.from) +
-            " to " +
-            name(last.toName, last.to),
-        ]),
-      ) +
-      "</div>" +
+      (about.length > 0
+        ? '<div class="sdc-label">' + listHtml(about) + "</div>"
+        : "") +
       figuresHtml(figures) +
       (next.text ? markedHtml("busy", next.text) : "")
     );

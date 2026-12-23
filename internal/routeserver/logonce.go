@@ -92,6 +92,15 @@ func (o *logOnce) servedFirst(client, id string) bool {
 	return true
 }
 
+// wasServed reports whether the route of ID id is the one served to client
+// last, see servedFirst.
+func (o *logOnce) wasServed(client, id string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return id != "" && o.served[client] == id
+}
+
 // refusedFirst reports whether origin is refused for the first time, of
 // the first maxRefused, and notes it.
 func (o *logOnce) refusedFirst(origin string) bool {

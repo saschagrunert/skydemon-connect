@@ -118,8 +118,8 @@ type Alternate struct {
 }
 
 // Name is the plan's name as the tray tells it, its departure and
-// destination, e.g. "EDDK-EDLN", as a route's name has them, see
-// routeName: a code that is empty once cleaned is ZZZZ.
+// destination, e.g. "EDDK-EDLN", as a route's name has them: a code that
+// is empty once cleaned is ZZZZ.
 func (p *Plan) Name() string {
 	return cmp.Or(ident.Code(p.Origin, maxCode), noCode) + "-" +
 		cmp.Or(ident.Code(p.Destination, maxCode), noCode)

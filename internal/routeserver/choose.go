@@ -59,10 +59,11 @@ const stopFor = 20 * time.Second
 func choose(
 	routes []*loaded, current int, since time.Time, f position.Flight, ok bool,
 ) (int, bool) {
-	s := f.Sample
-	if !ok || !f.Live || !s.OnGround || s.GSKnots >= position.TaxiKnots {
+	if !taxiing(f, ok) {
 		return current, false
 	}
+
+	s := f.Sample
 
 	flown := f.AirborneAt.After(since)
 	if !flown && atStart(routes[current], s) {
@@ -134,8 +135,11 @@ func nearStart(m float64) bool { return m <= NearStartNM*position.MetersPerNM }
 // adoptLocked serves the route of the file read that client holds, of ID
 // holds, where the server started in flight, or on the ground at that
 // route's start or end, see source.adopt, with mu held, and logs a change.
+// One client got from this server decides nothing: a plugin holds a route
+// once it asked about it, also one the pilot never loads.
 func (s *Server) adoptLocked(client, holds string) {
-	if len(s.src.routes) < 2 || s.src.route == nil || s.cfg.Flight == nil {
+	if len(s.src.routes) < 2 || s.src.route == nil || s.cfg.Flight == nil ||
+		s.once.wasServed(client, holds) {
 		return
 	}
 
@@ -198,7 +202,10 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 
 	src.picked = false
 
-	i, next := choose(src.routes, src.chosen, src.chosenAt, f, ok)
+	from := src.from(f, ok)
+	i, next := choose(src.routes, from, src.chosenAt, f, ok)
+
+	src.fresh = src.fresh && i == from
 	if i == src.chosen {
 		return false
 	}
@@ -208,21 +215,68 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 		src.follows = src.route.ID
 	}
 
-	src.chosen, src.chosenAt, src.edited, src.fresh = i, time.Now(), false, false
+	src.chosen, src.chosenAt, src.asSaved, src.edited = i, time.Now(), false, false
 	src.pickedAt = time.Time{}
 	src.serve()
 
 	return true
 }
 
+// from is the index of the route choose goes on from in flight f, ok if
+// there is one: the one served, but where that is only the one selected in
+// SkyDemon, see asSaved, and the aircraft gets to a route's start, the
+// file's first, so that its position chooses alike whichever was selected,
+// from then on. So also after a landing, stopped as for choose's rule 2,
+// but at the end of the one served, which it then flew, see flew.
+func (src *source) from(f position.Flight, ok bool) int {
+	if !src.asSaved || !taxiing(f, ok) {
+		return src.chosen
+	}
+
+	flown := f.AirborneAt.After(src.chosenAt)
+	if flown && f.Stopped < stopFor || src.flew(f, src.chosen) {
+		return src.chosen
+	}
+
+	if _, found := firstAtStart(src.routes, 0, len(src.routes), f.Sample); !found {
+		src.away = true
+
+		return src.chosen
+	}
+
+	src.asSaved = false
+
+	if flown {
+		// That flight was of none of the routes.
+		src.chosenAt = f.AirborneAt
+	}
+
+	return 0
+}
+
+// flew reports whether the aircraft of f flew the route at index i, the one
+// served or, saved anew, the one like it, to its end since it was chosen.
+// Not one served only as the one selected in SkyDemon, e.g. the way back,
+// where an earlier route starts at that end and the aircraft was seen on
+// the ground elsewhere, see away: it came from there to fly that one.
+func (src *source) flew(f position.Flight, i int) bool {
+	if !f.AirborneAt.After(src.chosenAt) || !atEnd(src.routes[i], f.Sample) {
+		return false
+	}
+
+	_, earlier := firstAtStart(src.routes, 0, i, f.Sample)
+
+	return !earlier || !src.asSaved || !src.away
+}
+
 // adopt serves the route of ID holds, which a plugin holds, see
 // HoldsParam, and reports whether that is another: while fresh, the
 // aircraft not known to be on the ground, as when the server started in
-// flight, e.g. after a crash. It would serve the file's first route
-// else, which choose keeps in the air, and which would replace the
-// route flown in the avionics and the EFB app. So also before the sim
+// flight, e.g. after a crash. It would serve the route selected in
+// SkyDemon else, which choose keeps in the air, and which would replace
+// the route flown in the avionics and the EFB app. So also before the sim
 // sent a position, or placed the aircraft, see position.Flight.Placed,
-// which a pause in the air keeps from it: served the first route then,
+// which a pause in the air keeps from it: served the selected route then,
 // a plugin would hold that one next. Only a route of the file is
 // adopted, once: the first plugin to hold one of them decides. On the
 // ground, the aircraft's position decides, see choose: but where the
@@ -257,7 +311,14 @@ func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
 		take = take || src.heldAtEnd(i, f.Sample)
 	}
 
-	if i == src.chosen || !take {
+	if !take {
+		return false
+	}
+
+	// Decided, also where it is the one selected in SkyDemon.
+	src.asSaved = false
+
+	if i == src.chosen {
 		return false
 	}
 
@@ -325,15 +386,21 @@ func (src *source) heldAtEnd(i int, s position.Sample) bool {
 // is known to be on the ground: its position live, see choose.
 func onGround(f position.Flight, ok bool) bool { return ok && f.Live && f.Sample.OnGround }
 
+// taxiing reports whether it is known to be on the ground slower than
+// position.TaxiKnots, see onGround.
+func taxiing(f position.Flight, ok bool) bool {
+	return onGround(f, ok) && f.Sample.GSKnots < position.TaxiKnots
+}
+
 // first sets the route to serve first of those just read, and since
 // when, the aircraft where flight, nil for none, says it is. The file
 // read again unchanged, as its aircraft or what the local namers name
 // by changed, keeps the route served; so does one read again after a
 // failed load or folder, and one renamed, moved or copied unchanged,
-// see sameFile. Saved anew, the first route is served, as for a new file,
-// choose then telling another by the aircraft's position; but see
-// savedAgain. It follows none: the route served follows the one before
-// only as choose chose it, and as savedAgain does at the end of the
+// see sameFile. Saved anew, the route selected in SkyDemon is served, as
+// for a new file, choose then telling another by the aircraft's position;
+// but see savedAgain. It follows none: the route served follows the one
+// before only as choose chose it, and as savedAgain does at the end of the
 // route flown, or at the start of the route served. A route the pilot
 // picked is no longer: see pick.
 func (src *source) first(flight func() (position.Flight, bool)) {
@@ -341,8 +408,9 @@ func (src *source) first(flight func() (position.Flight, bool)) {
 		return
 	}
 
-	was, since, followed := src.chosen, src.chosenAt, src.follows
-	src.chosen, src.chosenAt, src.follows, src.edited = 0, time.Now(), "", false
+	was := *src
+	src.chosen, src.asSaved, src.away = selected(src.routes), len(src.routes) > 1, false
+	src.chosenAt, src.follows, src.edited = time.Now(), "", false
 	src.picked, src.pickedAt = false, time.Time{}
 	// The first file read since the server started, or saved anew before
 	// anything chose a route of it: the plugins may hold another of its
@@ -350,11 +418,17 @@ func (src *source) first(flight func() (position.Flight, bool)) {
 	// position.
 	src.fresh = src.good.path == "" || src.fresh && src.good.path == src.read.path
 
-	if src.good.path == src.read.path && was < len(src.goodRoutes) && flight != nil {
+	if src.good.path == src.read.path && was.chosen < len(src.goodRoutes) && flight != nil {
 		if f, ok := flight(); ok {
-			src.savedAgain(f, src.goodRoutes[was], was, since, followed)
+			src.savedAgain(f, &was)
 		}
 	}
+}
+
+// selected is the index of the one of routes selected in SkyDemon as it
+// saved the file, 0 where that one can't be read.
+func selected(routes []*loaded) int {
+	return max(slices.IndexFunc(routes, func(r *loaded) bool { return r.plan.Selected }), 0)
 }
 
 // sameFile reports whether the file read is the one of goodRoutes,
@@ -372,24 +446,22 @@ func (src *source) sameFile() bool {
 		slices.EqualFunc(src.goodRoutes, src.routes, sameID)
 }
 
-// savedAgain serves the route of the file saved anew like flown, the one
-// served of it before, at index was since since, see like, the aircraft
+// savedAgain serves the route of the file saved anew like the one served
+// of it before, by was, the source as it was, see like, the aircraft
 // in flight f: in flight, e.g. with a stop added before it; on the ground
 // where it starts, e.g. circuits from A and a flight from A, the second
 // changed; and where it ends once flown since, e.g. back at A after a
 // round trip, still flown, unless the next route starts there, as choose
 // has it. Elsewhere on the ground the route the aircraft is at is chosen
 // at once by the last known position, see choose, so that the route
-// served doesn't change as the flight goes on. followed is
-// the ID of the route flown followed, "" for none.
-func (src *source) savedAgain(
-	f position.Flight, flown *loaded, was int, since time.Time, followed string,
-) {
-	i, alike := like(src.routes, flown, was)
+// served doesn't change as the flight goes on. The save decides nothing:
+// a route served only as the one selected still is, see asSaved.
+func (src *source) savedAgain(f position.Flight, was *source) {
+	i, alike := like(src.routes, src.goodRoutes[was.chosen], was.chosen)
 
 	if !f.Sample.OnGround {
 		if alike {
-			src.chosen = i
+			src.chosen, src.asSaved, src.away = i, was.asSaved, was.away
 		}
 
 		return
@@ -397,21 +469,18 @@ func (src *source) savedAgain(
 
 	// A new save can use the last known position.
 	f.Live = true
-	src.onGroundAgain(f, flown, i, alike, since, followed)
+	src.onGroundAgain(f, was, i, alike)
 }
 
-// onGroundAgain is savedAgain on the ground, in f, i the route like
-// flown, the one served before since since, if alike, which followed the
-// route of the ID followed, "" for none. The file is fresh no longer, see
+// onGroundAgain is savedAgain on the ground, in f, i the route like the
+// one served before, by was, if alike. The file is fresh no longer, see
 // adopt, where the aircraft flew that route to its end since, or where
 // the file starts over by its position, see startOver: only at that
 // route's start does it stay as it was.
-func (src *source) onGroundAgain(
-	f position.Flight, flown *loaded, i int, alike bool, since time.Time, followed string,
-) {
+func (src *source) onGroundAgain(f position.Flight, was *source, i int, alike bool) {
 	switch {
 	// Before its start: a circuit flown ends where it starts.
-	case alike && f.AirborneAt.After(since) && atEnd(src.routes[i], f.Sample):
+	case alike && was.flew(f, i):
 		// As if not saved anew: the next route there, if one starts, and
 		// the aircraft stopped, then or later. It follows the route flown
 		// only unchanged: the avionics have that one.
@@ -420,34 +489,37 @@ func (src *source) onGroundAgain(
 		// The server saw that flight, so it didn't start after it, and no
 		// route a plugin holds is adopted, see adopt: a file of one route
 		// until now is still fresh, as nothing chose a route of it.
-		src.fresh = false
+		src.fresh, src.asSaved = false, false
 
-		edited := src.routes[i].ID != flown.ID
-		if src.chosen, next = choose(src.routes, i, since, f, true); src.chosen == i {
-			src.chosenAt, src.edited = since, edited
+		flown := src.goodRoutes[was.chosen].ID
+		edited := src.routes[i].ID != flown
+
+		if src.chosen, next = choose(src.routes, i, was.chosenAt, f, true); src.chosen == i {
+			src.chosenAt, src.edited = was.chosenAt, edited
 		} else if next && !edited {
-			src.follows = flown.ID
+			src.follows = flown
 		}
 	case alike && atStart(src.routes[i], f.Sample):
 		// As if not saved anew: it follows the route it followed while
 		// that is the one before it, unchanged, also with itself changed,
 		// e.g. at B after A to B, the route from B: the avionics have the
 		// route from A.
-		src.chosen, src.follows = i, src.before(i, followed)
+		src.chosen, src.asSaved, src.follows = i, was.asSaved, src.before(i, was.follows)
 	default:
 		src.startOver(f)
 	}
 }
 
 // startOver serves the route of the file saved anew that the aircraft of
-// f is at, as at first, see choose: the first, where the position chooses
-// no other. Either way the position decided: the file is fresh no longer,
-// so that no route a plugin held before the save is adopted over that
-// one, see adopt. A route held that ends there would be else, see
-// heldAtEnd, also where the first route starts there, which would then
-// never be served.
+// f is at, as at first, see choose: the one selected in SkyDemon, where
+// the position chooses no other. Either way the position decided: the file
+// is fresh no longer, so that no route a plugin held before the save is
+// adopted over that one, see adopt. A route held that ends there would be
+// else, see heldAtEnd, also where the first route starts there, which
+// would then never be served.
 func (src *source) startOver(f position.Flight) {
-	src.chosen, _ = choose(src.routes, 0, src.chosenAt, f, true)
+	from := src.from(f, true)
+	src.chosen, _ = choose(src.routes, from, src.chosenAt, f, true)
 	src.fresh = false
 }
 

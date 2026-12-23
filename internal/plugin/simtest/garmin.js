@@ -35,11 +35,15 @@ function icaoOf(value) {
 }
 
 /**
- * The avionics' route loader of plan, see fmsOf, whose FMS fms(given)
- * takes of what it is made with: it empties the flight plan and fills it
- * point by point, on timers. A cancelled load ends as refused.
+ * The avionics' route loader of plan, see fmsOf, in world's aircraft,
+ * whose FMS fms(given) takes of what it is made with: it empties the
+ * flight plan, ends a Direct-To off the route too, fills the flight plan
+ * point by point, on timers, and off the ground activates the nearest
+ * leg. A cancelled load ends as refused. ownFirst says that it makes a
+ * Direct-To to the first point, as the G3X Touch does as it is the only
+ * one of the flight plan.
  */
-function loaderOf(plan, timers, fms) {
+function loaderOf(world, plan, timers, fms, ownFirst = false) {
   return class {
     constructor(given) {
       this.fms = fms(given);
@@ -48,10 +52,17 @@ function loaderOf(plan, timers, fms) {
 
     async loadRoute(r) {
       await this.fms.emptyPrimaryFlightPlan();
+      plan.cancelDirectTo();
       const airport = (value) => ({ icao: icaoOf(value) });
       const steps = [
-        () =>
-          r.departureAirport && plan.fms.setOrigin(airport(r.departureAirport)),
+        () => {
+          if (r.departureAirport) {
+            plan.fms.setOrigin(airport(r.departureAirport));
+            if (ownFirst) {
+              plan.fms.createDirectToExisting(0, 0);
+            }
+          }
+        },
       ].concat(
         r.enroute.map(
           (leg) => () => plan.fms.insertWaypoint(1, airport(leg.fixIcao)),
@@ -68,6 +79,9 @@ function loaderOf(plan, timers, fms) {
         step();
       }
       await plan.fms.getPrimaryFlightPlan().calculate(0);
+      if (!world.sim.onGround()) {
+        plan.fms.activateNearestLeg();
+      }
       return true;
     }
 
@@ -225,6 +239,12 @@ function avionics(
     log: world.logs.get(who),
     mfd,
     flightPlan: () => plan.idents(),
+    directTo: plan.directTo,
+    failNext: plan.failNext,
+    steered: plan.steered,
+    get verticalDirectTos() {
+      return plan.vertical;
+    },
     get loads() {
       return plan.loads;
     },
@@ -275,7 +295,12 @@ function g3000(world) {
     },
     globals: {
       garminsdk: {
-        GarminPrimaryFlightPlanRouteLoader: loaderOf(plan, timers, (f) => f),
+        GarminPrimaryFlightPlanRouteLoader: loaderOf(
+          world,
+          plan,
+          timers,
+          (f) => f,
+        ),
       },
     },
   });
@@ -328,9 +353,11 @@ function g3x(world) {
       garminsdk: {},
       g3xtouch: {
         G3XInternalPrimaryFlightPlanRouteLoader: loaderOf(
+          world,
           plan,
           timers,
           (f) => f.internalFms,
+          true,
         ),
       },
     },
