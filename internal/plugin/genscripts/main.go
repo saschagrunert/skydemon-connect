@@ -112,6 +112,7 @@ func efbParts() []string {
 		"efb/opener.js",
 		"efb/asker.js",
 		"efb/creator.js",
+		"efb/touchdown.js",
 		"efb/measured.js",
 		"efb/importer.js",
 		"efb/notices.js",

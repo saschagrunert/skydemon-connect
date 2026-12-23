@@ -22,7 +22,8 @@ class Pilot {
   constructor(world) {
     this.world = world;
     // How fast the aircraft comes down at each touchdown, in feet a
-    // second, as the sim notes it: 0 for an aircraft it notes none of.
+    // second, as the sim notes it, with its place: 0 for an aircraft it
+    // notes none of.
     this.touchdownFps = 0;
   }
 
@@ -224,10 +225,18 @@ class Pilot {
     this.set({ "GROUND VELOCITY": 65, "ENG FUEL FLOW GPH:1": FLOW.approach });
     sim.climb = { toFt: 0, fpm: (agl / seconds) * 60 };
     await this.world.run(seconds);
+    this.touchDown();
+  }
+
+  /** Touches the ground, where the aircraft is. */
+  touchDown() {
+    const at = this.world.sim.position();
     this.set({
       "SIM ON GROUND": 1,
       "PLANE ALT ABOVE GROUND": 0,
       "PLANE TOUCHDOWN NORMAL VELOCITY": this.touchdownFps,
+      "PLANE TOUCHDOWN LATITUDE": at.lat,
+      "PLANE TOUCHDOWN LONGITUDE": at.lon,
     });
   }
 

@@ -406,16 +406,18 @@
    * out, see TAXI_OUT, and the takeoff at 14:45Z on along legs, each { to, altFt, kt,
    * head, gph }: to where, at which altitude, how fast through the air and
    * how much slower over the ground, 116 kt and 0 unless given, and what it
-   * burns, 8 gal/h. It climbs at 84 kt and 650 ft/min. A leg { fpm, kias }
-   * is a landing, with its rate of descent and speed, off again but for
-   * the last; then it taxies in for two minutes and stops, the engine
-   * running, unless a last leg is { off: true }.
+   * burns, 8 gal/h. It climbs at 84 kt and 650 ft/min. A leg { fpm, kias,
+   * past } is a landing, with its rate of descent and speed, past metres on
+   * from there as the sim notes it, off again but for the last; then it
+   * taxies in for two minutes and stops, the engine running, unless a last
+   * leg is { off: true }.
    */
   function wholeFlightSteps(get, legs) {
     const steps = [];
     let zuluNow = zulu(14, 38);
     let fuel = 140 / LITRES_PER_GALLON - 0.1;
     let at = START;
+    let track = 0;
     let alt = 200;
     /** One second on, burning gph. */
     const second = (gph, values) => {
@@ -452,16 +454,22 @@
       if (leg.fpm) {
         const kias = { "AIRSPEED INDICATED": leg.kias };
         second(3, Object.assign({ "PLANE ALT ABOVE GROUND": 8 }, kias));
+        const { lat, lon } = onward(at, track, leg.past);
         seconds(
           12,
           3,
-          down(50, { "PLANE TOUCHDOWN NORMAL VELOCITY": leg.fpm / 60 }),
+          down(50, {
+            "PLANE TOUCHDOWN NORMAL VELOCITY": leg.fpm / 60,
+            "PLANE TOUCHDOWN LATITUDE": lat,
+            "PLANE TOUCHDOWN LONGITUDE": lon,
+          }),
         );
         alt = 200;
         continue;
       }
       const from = at;
-      const { nm, track } = get("rhumbLine")(from, leg.to);
+      const { nm, track: course } = get("rhumbLine")(from, leg.to);
+      track = course;
       for (let gone = 0; gone < nm;) {
         const climbs = leg.altFt - alt > 20;
         const fpm = climbs ? 650 : alt - leg.altFt > 20 ? -600 : 0;
@@ -495,6 +503,33 @@
     return steps;
   }
 
+  /** m metres from p along the true course. */
+  const onward = (p, course, m) => {
+    const rad = Math.PI / 180;
+    const deg = m / 60 / 1852;
+    return {
+      lat: p.lat + deg * Math.cos(course * rad),
+      lon: p.lon + (deg * Math.sin(course * rad)) / Math.cos(p.lat * rad),
+    };
+  };
+
+  /**
+   * An airport's runway of m metres as the sim has it, whose second end is
+   * at p, on course.
+   */
+  const runwayFrom = (p, designation, course, m) => {
+    const middle = onward(p, course, m / 2);
+    return {
+      designation,
+      direction: course - 180,
+      latitude: middle.lat,
+      longitude: middle.lon,
+      length: m,
+      primaryThresholdLength: 0,
+      secondaryThresholdLength: 0,
+    };
+  };
+
   /** f of the way from a to b, off it by lat and lon degrees. */
   const beside = (a, b, f, lat, lon) => ({
     lat: a.lat + (b.lat - a.lat) * f + lat,
@@ -516,18 +551,27 @@
     },
     { to: NOVEMBER, altFt: 3500, head: 11 },
     { to: beside(EDFE, EDFE, 0, 0.03, 0.02), altFt: 1500, kt: 100, head: 2 },
-    { to: beside(EDFE, EDFE, 0, -0.01, 0.03), altFt: 1200, kt: 85 },
+    { to: beside(EDFE, EDFE, 0, 0.005, 0.046), altFt: 1200, kt: 85 },
     { to: EDFE, altFt: 500, kt: 72, head: 8 },
-    { fpm: 163, kias: 58 },
+    { fpm: 163, kias: 58, past: 280 },
   ];
 
   // A circuit at the start, each with its landing.
-  const circuit = (fpm, kias) => [
+  const circuit = (fpm, kias, past) => [
     { to: beside(START, START, 0, 0.02, -0.03), altFt: 1000 },
-    { to: beside(START, START, 0, 0.035, 0.02), altFt: 1000, kt: 95 },
+    { to: beside(START, START, 0, -0.008, 0.037), altFt: 1000, kt: 95 },
     { to: START, altFt: 350, kt: 75 },
-    { fpm, kias },
+    { fpm, kias, past },
   ];
+
+  // The runways where both land.
+  const LANDED_ON = {
+    icao: FACILITIES[0].icao,
+    runways: [
+      runwayFrom(EDFE, "8-26", 260, 1400),
+      runwayFrom(START, "11-29", 290, 1800),
+    ],
+  };
 
   /**
    * The flight along legs, landed and stopped, see wholeFlightSteps, with
@@ -539,6 +583,7 @@
     values["BRAKE PARKING POSITION"] = 0;
     // Nothing is handed over: no SkyDemonConnect runs here.
     sender.measured.keeper.keep = () => {};
+    sender.measured.airport = () => Promise.resolve(LANDED_ON);
     track(app, TAXI_OUT.concat(wholeFlightSteps(get, legs)), next);
     sender.seen = { flew: true, at: null };
     // As its set-up sees the landing.
@@ -769,10 +814,10 @@
         sender.lookAirport = (took) => took("EDKB", "BONN-HANGELAR");
         sender.update(null, false, false, "");
         landed(app, [
-          ...circuit(240, 62),
-          ...circuit(190, 60),
-          ...circuit(310, 54),
-          ...circuit(130, 57),
+          ...circuit(240, 62, 110),
+          ...circuit(190, 60, 230),
+          ...circuit(310, 54, 60),
+          ...circuit(130, 57, 280),
         ]);
         sender.nameLanding();
         sender.refreshPage();
