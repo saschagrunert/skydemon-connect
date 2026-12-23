@@ -50,6 +50,8 @@ const (
 	optRoutes    = "routes"
 	optUpdates   = "updates"
 	optEFBWindow = "efb-window"
+
+	optNoSimBriefAuto = "no-simbrief-auto"
 )
 
 var (
@@ -100,6 +102,8 @@ type config struct {
 	noGDL90          bool
 	testTraffic      bool
 	noRoute          bool
+	// noSimBriefAuto is -no-simbrief-auto, see simbriefimport.Import.Run.
+	noSimBriefAuto bool
 	// efbWindow is -efb-window, see pageWindow.follow.
 	efbWindow      bool
 	quiet, console bool
@@ -184,13 +188,12 @@ func (u *udpValue) Set(text string) error {
 // MSFS's entry in exe.xml, a shortcut or the settings file may have them,
 // and an update by itself must not keep the app from starting.
 const (
-	optCOM            = "com"
-	optBaud           = "baud"
-	optNoSimBriefAuto = "no-simbrief-auto"
+	optCOM  = "com"
+	optBaud = "baud"
 )
 
 // removedOptions are those gone, see optCOM.
-func removedOptions() []string { return []string{optCOM, optBaud, optNoSimBriefAuto} }
+func removedOptions() []string { return []string{optCOM, optBaud} }
 
 // leftOutText is what the log says of one of removedOptions, given at the
 // start or in the settings file.
@@ -302,15 +305,11 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 	fs.BoolVar(&c.noRoute, optNoRoute, false,
 		"turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, "+
 			"Save route for MSFS; the plugin isn't installed or updated")
-	fs.StringVar(
-		&c.routes,
-		optRoutes,
-		"",
-		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" in Documents; `+
-			`aircraft and the names of user waypoints are read from "Aircraft" and "Waypoints" `+
-			`beside the nearest folder named Routes, else beside this one. `+
-			`Import latest SimBrief plan saves there too, also with -no-route`,
-	)
+	fs.StringVar(&c.routes, optRoutes, "",
+		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" `+
+			`in Documents; aircraft and the names of user waypoints are read from "Aircraft" and `+
+			`"Waypoints" beside the nearest folder named Routes, else beside this one. `+
+			`SimBrief plans are saved there too, also with -no-route`)
 	fs.StringVar(&c.name, optName, "MSFS",
 		"simulator name in the ForeFlight messages, up to "+strconv.Itoa(maxName)+
 			" ASCII characters, no commas")
@@ -319,6 +318,8 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 			"unstable (the latest build of main) or off")
 	fs.BoolVar(&c.efbWindow, optEFBWindow, false,
 		"open the EFB app's page in a window of the PC's browser when MSFS starts")
+	fs.BoolVar(&c.noSimBriefAuto, optNoSimBriefAuto, false,
+		"don't import new SimBrief plans by themselves, only when asked")
 	fs.BoolVar(&c.demo, localFlag("demo"), false,
 		"fly a 100 kt circle without MSFS, to test SkyDemon")
 	fs.Float64Var(&c.demoLat, localFlag("demo-lat"), defaultDemoLat, "demo circle centre latitude")
@@ -349,7 +350,6 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 func defineRemoved(fs *flag.FlagSet, localFlag func(name string) string) {
 	fs.String(localFlag(optCOM), "", leftOutText)
 	fs.String(localFlag(optBaud), "", leftOutText)
-	fs.Bool(localFlag(optNoSimBriefAuto), false, leftOutText)
 }
 
 // flagValueRE matches flag's error for a value an option can't take, e.g.

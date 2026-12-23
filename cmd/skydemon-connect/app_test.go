@@ -1423,7 +1423,7 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 
 	defer r.stop()
 
-	if !<-got || r.settings.useWindow == nil {
+	if !<-got || r.settings.useWindow == nil || r.settings.useNewPlans == nil {
 		t.Error("no import or window for the EFB app")
 	}
 }
@@ -1490,6 +1490,8 @@ func TestCloseImportsFlushesAirframes(t *testing.T) {
 		},
 		Docs: func() (string, error) { return t.TempDir(), nil },
 		Home: func() (string, error) { return t.TempDir(), nil },
+		MSFS: notRunning,
+		Tell: func(*balloon.Balloon, func() bool) {},
 	})
 	if err == nil {
 		err = os.Remove(path)
@@ -1612,12 +1614,76 @@ func TestSimBriefUnitsWired(t *testing.T) {
 	}
 }
 
+// The app looks for new SimBrief plans by itself, unless its settings say
+// not to, while MSFS runs, knows the routes sent to SimBrief, and tells
+// through the notices, none kept for the next start.
+//
+//nolint:paralleltest // the app's folder is the test's, by t.Setenv
+func TestSimBriefNewPlansWired(t *testing.T) {
+	cache := t.TempDir()
+	for _, env := range []string{"LOCALAPPDATA", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(env, cache)
+	}
+
+	err := os.MkdirAll(appDir(), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testutil.WriteFile(t, filepath.Join(appDir(), simbriefimport.UserFile), "pilot")
+
+	routes := t.TempDir()
+
+	for _, off := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			l := testutil.Log(t)
+			links := testLinks(t, nil)
+			links.connected = func() bool { return true }
+			links.notices = notice.New(&notice.Config{Running: notRunning, Log: l})
+			looks := 0
+
+			imports := simbriefOf(&config{routes: routes, noSimBriefAuto: off}, &links,
+				func(context.Context, simbrief.User) (*simbrief.Plan, error) {
+					looks++
+
+					return &simbrief.Plan{
+						Origin: "EDDK", Destination: "EDLN", Generated: time.Now(),
+					}, nil
+				}, l)
+
+			var cfg routeserver.Config
+
+			links.server.configure(&cfg)
+			cfg.SimBriefOpened("EDDK", "EDLN")
+
+			ctx, cancel := context.WithCancel(t.Context())
+			ended := make(chan struct{})
+
+			go func() {
+				imports.Run(ctx)
+				close(ended)
+			}()
+
+			time.Sleep(165 * time.Second)
+			cancel()
+			<-ended
+
+			n := links.notices.Take()
+			if off && (looks != 0 || n != nil) || !off && (looks != 3 || n == nil ||
+				n.Title != "SimBrief plan left in SimBrief" || n.Key != simbriefNotice ||
+				n.Stale == nil) {
+				t.Errorf("off %v: asked %d times, told %+v", off, looks, n)
+			}
+		})
+	}
+}
+
 // The SimBrief import's Config is whole, see newSimBriefImport.
 func TestSimBriefImportWired(t *testing.T) {
 	t.Parallel()
 
-	l := testutil.Log(t)
-	if newSimBriefImport(&config{}, nil, nil, simbrief.New("test", "test").Latest, l) == nil {
+	l, links := testutil.Log(t), testLinks(t, nil)
+	if newSimBriefImport(&config{}, &links, simbrief.New("test", "test").Latest, l) == nil {
 		t.Fatal("no import")
 	}
 }

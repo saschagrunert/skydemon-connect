@@ -201,6 +201,7 @@ const (
 	labelRoutes   = "SkyDemon routes"
 	labelFolder   = "Routes folder"
 	labelSimBrief = "SimBrief user"
+	labelNewPlans = "Import new SimBrief plans"
 	labelOpenAIP  = "openAIP key"
 	labelChannel  = "Channel"
 	openFileText  = "Open settings file"
@@ -281,7 +282,7 @@ func (w *settingsWindow) window() *tray.SettingsWindow {
 			w.startGroup(&now, values, seen, &notes),
 			w.networkGroup(&now, values, &notes),
 			w.routesGroup(&now, values, seen),
-			w.accountsGroup(values, &notes),
+			w.accountsGroup(&now, values, &notes),
 		},
 	}
 
@@ -456,9 +457,11 @@ func (w *settingsWindow) routesGroup(
 }
 
 // accountsGroup is the SimBrief user and the openAIP key, in files of
-// their own, noting at the top an openAIP key in the environment, which
-// goes first.
-func (w *settingsWindow) accountsGroup(values map[string]string, notes *[]string) win.FormGroup {
+// their own, with whether new SimBrief plans are imported by themselves,
+// noting at the top an openAIP key in the environment, which goes first.
+func (w *settingsWindow) accountsGroup(
+	now *config, values map[string]string, notes *[]string,
+) win.FormGroup {
 	s := w.s
 
 	if openAIPEnvKey(s.getenv) != "" {
@@ -481,6 +484,10 @@ func (w *settingsWindow) accountsGroup(values map[string]string, notes *[]string
 
 				return err
 			},
+		},
+		{
+			Kind: win.FieldCheck, Label: labelNewPlans, Off: s.off(optNoSimBriefAuto, values),
+			Checked: !now.noSimBriefAuto,
 		},
 		{
 			Kind: win.FieldText, Label: labelOpenAIP, Off: s.off("", values),

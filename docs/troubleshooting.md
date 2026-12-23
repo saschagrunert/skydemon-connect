@@ -110,10 +110,14 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   the bulletins, see [Weather](reference.md#weather); why an airport
   nearby has none is in the log's `gdl90: weather: lookups:` line, see
   [the log, line by line](rules.md#the-log-line-by-line).
-- **A SimBrief plan no longer comes in by itself:** SkyDemonConnect
-  fetches one only when you ask, with **Import latest SimBrief plan** in
-  the tray menu or the EFB app, see
-  [Importing from SimBrief](simbrief.md#importing-from-simbrief).
+- **A SimBrief plan doesn't come in by itself:** check in **Settings…**
+  that your **SimBrief user** is set and **Import new SimBrief plans**
+  ticked. In flight it waits, and after errors it can take an hour. One
+  you made from your SkyDemon route, or before you last saved a route in
+  SkyDemon, stays in SimBrief, and one from another airport than you
+  stand at in MSFS waits: the log's `simbrief: new plan` lines say so.
+  **Import latest SimBrief plan** brings it in, see
+  [New plans by themselves](simbrief.md#new-plans-by-themselves).
 - **The map still jumps:** another simulator bridge still runs, or the
   tablet gets the positions twice, see
   [Sending to a tablet](reference.md#sending-to-a-tablet).
@@ -1050,6 +1054,25 @@ The EFB app shows most of them too.
   It names the error: try again later, type the user in **Settings…**
   anew, or see **Open log**.
 
+- `Your new SimBrief plan EDDK-EDLN is saved as SimBrief.flightplan: open it in SkyDemon.`
+
+  It came in by itself: check it in SkyDemon.
+  [Why](simbrief.md#new-plans-by-themselves)
+
+- `SimBrief's plan EDDK-EDLN, made from your SkyDemon route, isn't imported: your route stays. Import latest SimBrief plan brings it in.`
+
+  Nothing to do, unless you want SimBrief's route instead.
+  [Why](simbrief.md#new-plans-by-themselves)
+
+- `New SimBrief plans not imported` (the balloon's title), and why, as
+  for an import, or
+  `SkyDemon's Routes folder isn't there or can't be read. Save a route in SkyDemon once, or set the folder in Settings… in the tray menu and restart SkyDemonConnect. Import latest SimBrief plan then brings the plan in.`
+
+  Do as it says there, then use **Import latest SimBrief plan**. If
+  SimBrief blocks it, untick **Import new SimBrief plans** in
+  **Settings…**.
+  [Why](simbrief.md#new-plans-by-themselves)
+
 - `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`
 
   **Replace with SimBrief's plan** (**Yes**) or **Keep mine** (**No**).
@@ -1076,7 +1099,7 @@ The EFB app shows most of them too.
 
   See the error and **Open log**, then import again.
 
-- `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again. A new one you generate there comes in with Import latest SimBrief plan.`
+- `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`
 
   Nothing to do: yours is kept. Import again to be asked again.
   [Why](rules.md#simbriefs-import)
@@ -1133,8 +1156,8 @@ The EFB app shows most of them too.
 
   Do as it says. Ticking it keeps the entry's other options as settings.
   The options are in [Options](reference.md#options). The options gone
-  after v0.10.0, `-com`, `-baud` and `-no-simbrief-auto`, do nothing, but
-  for a line in the log; an empty `-udp` is `auto`.
+  after v0.10.0, `-com` and `-baud`, do nothing, but for a line in the
+  log; an empty `-udp` is `auto`.
   [Why](rules.md#the-tray-and-the-log)
 
 - `SkyDemonConnect is already running. Its icon is in the system tray (click ^ if it is hidden).`,

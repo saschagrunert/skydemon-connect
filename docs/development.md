@@ -149,7 +149,8 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/simbrief`: imports the latest SimBrief plan as a SkyDemon
   route.
 - `internal/simbriefimport`: the app's SimBrief import, for the tray and
-  the EFB app; the app hands it its folders.
+  the EFB app, and of new plans by themselves; the app hands it its
+  folders.
 - `internal/simconnect`: reads the aircraft and traffic from
   `SimConnect.dll`, without cgo, and the sim's airports, waypoints, VORs
   and NDBs.

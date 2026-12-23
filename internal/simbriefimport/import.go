@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/background"
@@ -131,14 +132,28 @@ type Import struct {
 	// reply shows a balloon that answers the pilot's click in the tray,
 	// nil for none.
 	reply func(b *balloon.Balloon)
+	// auto is whether new plans are imported by themselves, see Run, and
+	// msfs and tell are Config's for it. seen is what is noted of plans.
+	auto atomic.Bool
+	msfs func() bool
+	tell func(b *balloon.Balloon, over func() bool)
+	seen noteFile[seenRecord]
+	// fails is of the looks for a new plan that brought none in, saves
+	// counts the plans saved, see importedSince.
+	fails lookFails
+	saves atomic.Int64
 	// work runs the import, the tray's in the background, the EFB app's
 	// in its request's.
 	work background.Work
 
+	// turn is held by the import or the look running, see take.
+	turn sync.Mutex
+
 	mu sync.Mutex
 	// cancel ends the import running, the tray's or the EFB app's, nil
-	// without, see take.
-	cancel context.CancelFunc
+	// without, see take, and endLook the last look for a new plan, nil
+	// before one.
+	cancel, endLook context.CancelFunc
 	// closed: the app is stopping, nothing more is imported.
 	closed bool
 	// question is the one an import of the pilot's asked last, not
@@ -243,6 +258,7 @@ func (s *Import) Close() {
 	s.mu.Unlock()
 
 	s.work.Close()
+	s.seen.flush(s.appDir, s.log)
 }
 
 // imported is out, which isn't an error, for the EFB app: of a plan
@@ -391,25 +407,37 @@ func (s *Import) runTaken(ctx context.Context, run func(context.Context) outcome
 
 // take claims the import that runs at a time for one of the tray's or
 // the EFB app's, ended by cancel: routeserver.ErrImporting while another
-// runs, and routeserver.ErrStopping once closed.
+// runs, and routeserver.ErrStopping once closed. A look for a new plan
+// gives way: it ends it, and waits for that.
 func (s *Import) take(cancel context.CancelFunc) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	switch {
 	case s.closed:
+		s.mu.Unlock()
+
 		return routeserver.ErrStopping
 	case s.cancel != nil:
+		s.mu.Unlock()
+
 		return routeserver.ErrImporting
 	}
 
 	s.cancel = cancel
+	if s.endLook != nil {
+		s.endLook()
+	}
+	s.mu.Unlock()
+
+	s.turn.Lock()
 
 	return nil
 }
 
 // release ends what take claimed.
 func (s *Import) release() {
+	s.turn.Unlock()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -424,11 +452,13 @@ func (e importError) Error() string { return string(e) }
 
 // outcome is what an import tells: text, an error with isErr; or, with
 // ask, the ID of the question text asks, see ask. box is the text of a
-// plan saved for the tray's box, on lines of their own, see saved, and
-// warns whether it starts with check's warning.
+// plan saved for the tray's box, on lines of their own, see saved, kept
+// what they say of the pilot's changes, see keepChanges, "" for none, and
+// warns whether they start with check's warning.
 type outcome struct {
 	text  string
 	box   string
+	kept  string
 	warns bool
 	isErr bool
 	ask   string
@@ -465,6 +495,7 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 	plan, err := s.latest(ctx, u)
 	if err != nil {
 		s.log.Printf("simbrief: %v, user in %s", err, userFile)
+		s.noteHold(u, err)
 
 		return failed(FetchFailedText(err))
 	}
@@ -477,14 +508,9 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 	}
 
 	out := s.save(ctx, dir, plan)
-	if out.isErr {
-		return out
+	if !out.isErr {
+		s.noteSeen(plan, u, true)
 	}
-
-	// One asked before is of a plan no longer in the file.
-	s.mu.Lock()
-	s.question = nil
-	s.mu.Unlock()
 
 	return out
 }
@@ -497,11 +523,7 @@ func failed(text string) outcome {
 // routesDir is SkyDemon's Routes folder, or, without it, what an import
 // tells: "" for none.
 func (s *Import) routesDir() (string, string) {
-	dir, err := s.routes()
-	if err == nil {
-		err = fileio.IsFolder(dir)
-	}
-
+	dir, err := s.routesFolder()
 	if err != nil {
 		s.log.Printf("simbrief: SkyDemon's Routes folder: %v", err)
 
@@ -515,6 +537,16 @@ func (s *Import) routesDir() (string, string) {
 	}
 
 	return dir, ""
+}
+
+// routesFolder is SkyDemon's Routes folder, with why it can't be used.
+func (s *Import) routesFolder() (string, error) {
+	dir, err := s.routes()
+	if err == nil {
+		err = fileio.IsFolder(dir)
+	}
+
+	return dir, err
 }
 
 // save writes plan into SkyDemon's routes folder dir, as
@@ -536,11 +568,22 @@ func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) outc
 	}
 
 	out := s.write(dir, plan, p)
-	if !out.isErr && kept != "" {
-		text := fmt.Sprintf(keptCopyText, kept)
-		out.text += text
-		out.box += "\n" + strings.TrimSpace(text)
+	if out.isErr {
+		return out
 	}
+
+	if kept != "" {
+		out.kept = fmt.Sprintf(keptCopyText, kept)
+		out.text += out.kept
+		out.box += "\n" + strings.TrimSpace(out.kept)
+	}
+
+	s.saves.Add(1)
+
+	// One asked before is of a plan no longer in the file.
+	s.mu.Lock()
+	s.question = nil
+	s.mu.Unlock()
 
 	return out
 }

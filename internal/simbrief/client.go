@@ -19,6 +19,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/throttle"
 )
 
 const (
@@ -227,12 +228,7 @@ func (c *Client) latestBody(ctx context.Context, u User) ([]byte, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		// SimBrief may say why with another status too.
-		if message, ok := refusal(fetch.ErrBody(resp.Body)); ok && message != "" {
-			return nil, refusedError(message)
-		}
-
-		return nil, fmt.Errorf("%w %d", errStatus, resp.StatusCode)
+		return nil, statusError(resp, time.Now())
 	}
 
 	b, err := fileio.ReadAtMost(resp.Body, c.maxBody)
@@ -241,6 +237,47 @@ func (c *Client) latestBody(ctx context.Context, u User) ([]byte, error) {
 	}
 
 	return b, nil
+}
+
+// HoldError is an answer after which nothing may ask SimBrief by itself
+// for For: one that refuses the request, e.g. a 429, for RefusedFor, or
+// one with a Retry-After.
+type HoldError struct {
+	Err error
+	For time.Duration
+}
+
+func (e *HoldError) Error() string { return e.Err.Error() }
+
+func (e *HoldError) Unwrap() error { return e.Err }
+
+// RefusedFor is how long a refusal holds at least.
+const RefusedFor = time.Hour
+
+// statusError is the error of resp, come at now with another status than
+// 200, with which SimBrief may say why too.
+func statusError(resp *http.Response, now time.Time) error {
+	err := fmt.Errorf("%w %d", errStatus, resp.StatusCode)
+	if message, ok := refusal(fetch.ErrBody(resp.Body)); ok && message != "" {
+		err = refusedError(message)
+	}
+
+	var hold time.Duration
+
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+		hold = RefusedFor
+	}
+
+	if after := resp.Header.Get("Retry-After"); after != "" {
+		hold = max(hold, throttle.RetryAfter(after, now))
+	}
+
+	if hold == 0 {
+		return err
+	}
+
+	return &HoldError{Err: err, For: hold}
 }
 
 // reached is err, an error of asking SimBrief, as ErrUnreachable where it

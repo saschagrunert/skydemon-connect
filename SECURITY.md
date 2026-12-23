@@ -43,7 +43,9 @@ release, so please check with the latest one.
   page's buttons there to the EFB app, see
   [The EFB page's window](#the-efb-pages-window).
 - When you click **Import latest SimBrief plan**, or tap it in the EFB
-  app, and only then, it sends your SimBrief username or pilot ID, from
+  app, and by itself while **Import new SimBrief plans** in
+  **Settings…** is on, as it is by default, with a SimBrief user set up,
+  it sends your SimBrief username or pilot ID, from
   `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), with
   SkyDemonConnect's version as the user agent and its name and version
   as `client=`, e.g. `SkyDemonConnect-1.2.0`, as SimBrief asks, gets
@@ -58,7 +60,13 @@ release, so please check with the latest one.
   package can ask as the EFB app does: one import runs at a time, the
   tray's or the EFB app's, one is asked for every 5 seconds and 6 an
   hour at most from the EFB app, and its answer, the tray's text, names
-  no folder by a path that holds your user name. See
+  no folder by a path that holds your user name. By itself it asks every
+  minute while MSFS runs but you don't fly, every 5 minutes without MSFS,
+  and less often after an error: from that SimBrief can tell when
+  SkyDemonConnect runs. It notes in `simbrief-seen.json` there when the
+  latest plan was made and SimBrief was asked, the same hash, and the
+  departure and destination of the last 20 routes you opened SimBrief's
+  page with. See
   [Importing from SimBrief](docs/simbrief.md#importing-from-simbrief).
 - When you tap **Create SkyDemon aircraft** in the EFB app, it writes a
   new file into `SkyDemonConnect\Aircraft` in Documents, never over one,

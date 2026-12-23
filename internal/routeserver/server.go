@@ -241,6 +241,9 @@ type Config struct {
 	// by its Internal ID, else by SimBrief's type, see
 	// forms.Plan.SimBrief. Nil for none.
 	SimBriefAirframes func(registration string) []forms.SimBriefAirframe
+	// SimBriefOpened is called as SimBrief's dispatch page opened, see
+	// formopen.Config.SimBriefOpened.
+	SimBriefOpened func(departure, destination string)
 	// FirstAsked is called as a plugin, the route plugin of an avionics or
 	// the EFB app, asks for the first time since the start, also while
 	// SkyDemon routes are off: MSFS has loaded the plugin. Nil for none.
@@ -443,6 +446,7 @@ func New(cfg *Config) *Server {
 		EFB:               clientEFB,
 		SimBriefPounds:    cfg.SimBriefPounds,
 		SimBriefAirframes: cfg.SimBriefAirframes,
+		SimBriefOpened:    cfg.SimBriefOpened,
 	})
 
 	if cfg.Weather != nil {

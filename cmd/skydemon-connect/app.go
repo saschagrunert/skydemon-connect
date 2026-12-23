@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/demo"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/foreflight"
@@ -337,11 +338,13 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 	sinks.trafficOn = trafficSwitch(c, src.settingsDir)
 
 	wg.Go(func() { f.Run(ctx) })
+	wg.Go(func() { imports.Run(ctx) })
 	wg.Go(func() { runInput(ctx, f, c, src, sinks, quitWithMSFS, l) })
 
 	udp := newUDPTargets(ctx, &wg, f, l)
 	udp.use(c.spec, outs.resolver, outs.targets)
 	liveOutputs(settings, udp, sinks.trafficOn, f)
+	settings.useNewPlans = imports.SetAuto
 
 	stop, endSession := endOf(cancel, requestQuit, ending, &routes, &wg, outs, l,
 		links.server.close, closeImports(imports, links.server))
@@ -376,9 +379,9 @@ func simbriefOf(
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
 	l *log.Logger,
 ) *simbriefimport.Import {
-	imports := newSimBriefImport(c, links.flight, links.notices,
-		latestHandedTo(latest, links.server.fetched), l)
+	imports := newSimBriefImport(c, links, latestHandedTo(latest, links.server.fetched), l)
 	links.server.importer, links.server.answer = imports.ForEFB, imports.AnswerEFB
+	links.server.sent = imports.NoteSent
 
 	return imports
 }
@@ -393,16 +396,19 @@ func closeImports(imports *simbriefimport.Import, link *serverLink) func() {
 	}
 }
 
+// simbriefNotice is the key of the notices of new SimBrief plans: only the
+// last one not shown yet is.
+const simbriefNotice = "simbrief"
+
 // newSimBriefImport imports into c's routes folder, with the user's file
-// in appDir, the sim's aircraft where flight, nil for none, says, replies
-// to the tray through notices, nil for none, and fetches the plans with
+// in appDir, the sim's aircraft where links' flight, nil for none, says,
+// tells the pilot through links' notices, and fetches the plans with
 // latest. Its Config is whole, as TestSimBriefImportWired checks: an
 // error is a bug, which panics at the start rather than failing once
 // used.
 func newSimBriefImport(
 	c *config,
-	flight func() (position.Flight, bool),
-	notices *notice.Hub,
+	links *routeLinks,
 	latest func(context.Context, simbrief.User) (*simbrief.Plan, error),
 	l *log.Logger,
 ) *simbriefimport.Import {
@@ -414,8 +420,17 @@ func newSimBriefImport(
 		Docs:   documentsDir,
 		Home:   os.UserHomeDir,
 		Served: !c.noRoute,
-		Flight: flight,
-		Reply:  notices.Reply,
+		Flight: links.flight,
+		Reply:  links.notices.Reply,
+		Auto:   !c.noSimBriefAuto,
+		MSFS:   links.connected,
+		// None is kept for the next start, whose flight is likely another,
+		// as each has a stale check.
+		Tell: func(b *balloon.Balloon, over func() bool) {
+			links.notices.Add(&notice.Notice{
+				Key: simbriefNotice, Title: b.Title, Text: b.Text, Warning: b.Warning, Stale: over,
+			})
+		},
 	})
 	if err != nil {
 		panic(err)

@@ -467,6 +467,52 @@ func TestNewestCruiseBounded(t *testing.T) {
 	}
 }
 
+// The pilot's newest route is the last one saved, whatever it holds, but
+// one dated ahead or the import's own as written; none is told while the
+// record of those can't be read.
+func TestNewestRoute(t *testing.T) {
+	t.Parallel()
+
+	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	check := func(what string, want time.Time) {
+		t.Helper()
+
+		got, err := NewestRoute(dir, recordPath, base.Add(10*time.Hour))
+		if err != nil || !got.Equal(want) {
+			t.Errorf("%s: %s, %v, want %s", what, got, err, want)
+		}
+	}
+
+	check("none", time.Time{})
+	writeRoute(t, dir, filepath.Join("Trips", "New.flightplan"), "", "D-EZZZ", "", base)
+	writeRoute(t, dir, "Old.flightplan", "", "D-EZZZ", "", base.Add(-time.Hour))
+	writeRoute(t, dir, "Ahead.flightplan", "", "D-EZZZ", "", base.Add(11*time.Hour))
+	check("newest", base)
+
+	own := writeRoute(t, dir, FileName, "", "D-EZZZ", "", base.Add(time.Hour))
+
+	b, err := os.ReadFile(own)
+	if err == nil {
+		err = record{}.add(own, b).write(recordPath)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check("the import's own", base)
+	writeRoute(t, dir, FileName, "", "D-EYYY", "", base.Add(2*time.Hour))
+	check("saved over", base.Add(2*time.Hour))
+
+	defer testutil.Hold(t, recordPath)()
+
+	_, err = NewestRoute(dir, recordPath, base)
+	if !errors.Is(err, ErrRecord) {
+		t.Errorf("not read: %v", err)
+	}
+}
+
 // Of aircraft that match alike, the one the newest route has, by its name
 // and registration, counts, whatever route that is: one with another
 // aircraft doesn't, nor one dated ahead, but the import's own does, as

@@ -76,8 +76,7 @@ func TestParseFlags(t *testing.T) {
 			"tablets)\n\n-updates (default releases):\n") ||
 		!strings.Contains(usage, "or off\n\n-auto:\n") ||
 		!strings.HasSuffix(usage, "\n-version:\n    show the version and exit\n") ||
-		strings.Contains(usage, "\n-com") || strings.Contains(usage, "\n-baud") ||
-		strings.Contains(usage, "\n-no-simbrief-auto") {
+		strings.Contains(usage, "\n-com") || strings.Contains(usage, "\n-baud") {
 		t.Errorf("-help: %v\n%s", err, usage)
 	}
 
@@ -102,7 +101,6 @@ func TestParseFlagsRemoved(t *testing.T) {
 			[]string{"-baud" + leftOutText, "-com" + leftOutText},
 			nil,
 		},
-		{[]string{"-auto", "-no-simbrief-auto"}, []string{"-no-simbrief-auto" + leftOutText}, nil},
 		{[]string{"-auto", "-udp="}, nil, []string{"-udp=auto"}},
 		{[]string{"-auto", "-udp", " "}, nil, []string{"-udp=auto"}},
 	} {
@@ -269,6 +267,9 @@ func flags(t *testing.T, args ...string) *config {
 	if !slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "gdl90") }) {
 		c.noGDL90 = true
 	}
+
+	// Nor does a test ask SimBrief, with the user of the PC it runs on.
+	c.noSimBriefAuto = true
 
 	return &c
 }

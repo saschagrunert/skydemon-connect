@@ -154,17 +154,20 @@ func (file airframesRecord) merged(noted airframesRecord) airframesRecord {
 	return airframesRecord{Airframes: kept, Units: units}
 }
 
+// about is AirframesFile, see notes.
+func (airframesRecord) about() (string, string) { return AirframesFile, "the SimBrief airframes" }
+
 // Airframes keeps the pilot's SimBrief airframes by registration and
 // model, those of the SimBrief plans fetched, see Note, for SimBrief's
 // dispatch page to name the pilot's own airframe, see Of: in
 // AirframesFile in its folder, so that they hold after a restart,
-// maxAirframes at most, see airframesFile. Until the file is read, those
+// maxAirframes at most, see noteFile. Until the file is read, those
 // noted are kept in memory only, and the file isn't written, so that one
 // that couldn't be read for a moment isn't replaced by them.
 type Airframes struct {
 	dir  string
 	log  *log.Logger
-	file airframesFile
+	file noteFile[airframesRecord]
 }
 
 // NewAirframes keeps the airframes in AirframesFile in dir, "" for none,

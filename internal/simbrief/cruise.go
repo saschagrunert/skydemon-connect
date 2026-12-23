@@ -3,6 +3,7 @@ package simbrief
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"math"
@@ -153,6 +154,24 @@ func NewestAircraft(
 		})
 
 	return found, file, err
+}
+
+// NewestRoute is when the newest route the pilot saved in dir was, see
+// NewestCruise, of any aircraft: the zero time for none. ErrRecord while
+// it can't be told which are the import's own.
+func NewestRoute(dir, recordPath string, until time.Time) (time.Time, error) {
+	rec, err := loadRecord(recordPath)
+	if errors.Is(err, ErrRecord) {
+		return time.Time{}, err
+	}
+
+	routes, err := savedRoutes(dir, until, fileio.InCloud,
+		func(path string) bool { return !rec.matches(path) })
+	if err != nil || len(routes) == 0 {
+		return time.Time{}, err
+	}
+
+	return routes[0].at, nil
 }
 
 // newestPlanned is what the newest route in dir that counts, by its path,

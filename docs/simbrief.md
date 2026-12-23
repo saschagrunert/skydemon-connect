@@ -7,6 +7,7 @@ SimBrief, and when, in
 [What SkyDemonConnect exposes](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-skydemonconnect-exposes).
 
 - [Importing from SimBrief](#importing-from-simbrief), with
+  [new plans by themselves](#new-plans-by-themselves) and
   [checking it is the right plan](#checking-it-is-the-right-plan)
 - [Planning in SimBrief](#planning-in-simbrief)
 
@@ -42,12 +43,29 @@ SkyDemon, a newer plan keeps yours first as
 before it replaces yours. The EFB app's import needs SkyDemon routes on
 and runs 6 times an hour at most; the tray's always works.
 
-SkyDemonConnect asks SimBrief for your plan only when you click or tap,
-never by itself, as SimBrief asks of apps: so once you generated a plan,
-import it.
-
 The exact rules: [SimBrief's import](rules.md#simbriefs-import) and
 [SimBrief's files](rules.md#simbriefs-files).
+
+### New plans by themselves
+
+With your SimBrief user set up, a new plan you generate comes in by
+itself: within a minute or so while MSFS runs, or after the landing if
+you fly, and within about 5 minutes without MSFS. A balloon or the EFB
+app says so.
+
+A plan older than the route you last saved in SkyDemon doesn't, nor one
+you made from your SkyDemon route, see
+[Planning in SimBrief](#planning-in-simbrief): **Import latest SimBrief
+plan** brings it in, and later ones of that route then come in too. One
+that starts at another airport than you stand at in MSFS, e.g. of your
+next flight, waits until you are there or in no flight, so that the
+avionics keep the route you are about to fly.
+
+> [!NOTE]
+> SimBrief asks apps to fetch a plan only when you click, and may block
+> SkyDemonConnect for asking by itself. Then **Import latest SimBrief
+> plan** may fail too. To have it ask only when you click or tap, untick
+> **Import new SimBrief plans** in **Settings…**.
 
 ### Checking it is the right plan
 
@@ -76,7 +94,9 @@ out until you [pick that](routes.md#routes-with-several-landings) too.
 The plan generated stays in SimBrief, e.g. for BeyondATC or Navigraph
 Charts (Flights → Import from SimBrief): your SkyDemon route stays the
 one the avionics get. To fly SimBrief's plan instead, use **Import
-latest SimBrief plan**.
+latest SimBrief plan**. But where you change the departure or destination
+on SimBrief's page, or it opened with neither, the plan
+[comes in by itself](#new-plans-by-themselves).
 
 SimBrief plans the rest, e.g. the reserves, or an alternate where the
 route has none, and may change the altitude: check the page. Import a

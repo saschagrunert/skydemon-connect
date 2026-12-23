@@ -131,6 +131,10 @@ type Config struct {
 	// SimBriefAirframes are the pilot's SimBrief airframes known for a
 	// registration, see forms.Plan.SimBrief.
 	SimBriefAirframes func(registration string) []forms.SimBriefAirframe
+	// SimBriefOpened is called as SimBrief's dispatch page opened, with
+	// the departure and the destination it was given, ICAO codes, "" for
+	// none: nil for none.
+	SimBriefOpened func(departure, destination string)
 }
 
 // Opener opens the forms, each at most as often as its limits let it,
@@ -410,7 +414,7 @@ func RouteOf(rawQuery string) (int, string, error) {
 // logOpened logs that f opened for client, with which of its file's
 // routes route is, where it holds several, how SimBrief's was given the
 // aircraft, see forms.Plan.SimBriefAircraft, and what it left out, see
-// filled.
+// filled; and tells of SimBrief's, see Config.SimBriefOpened.
 func (o *Opener) logOpened(
 	f Form,
 	client string,
@@ -427,6 +431,10 @@ func (o *Opener) logOpened(
 
 	if f == SimBrief {
 		o.cfg.Log.Printf("route: %s: %s", f, plan.SimBriefAircraft())
+
+		if o.cfg.SimBriefOpened != nil {
+			o.cfg.SimBriefOpened(plan.SimBriefAirports())
+		}
 	}
 
 	for _, what := range leftOut {

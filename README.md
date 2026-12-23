@@ -34,7 +34,7 @@ brings:
   the PC's browser, e.g. on a second monitor.
 - [**VATSIM**](docs/flight-plans.md#filing-on-vatsim) **and
   [SimBrief](docs/simbrief.md):** their forms filled in with the route,
-  and your latest SimBrief plan as a SkyDemon route, when you ask.
+  and your new SimBrief plans as SkyDemon routes, by themselves.
 - [**MSFS's World Map:**](docs/flight-plans.md#flight-plans-for-msfs) the
   route as a flight plan for MSFS.
 
@@ -264,7 +264,9 @@ accounts. It sends only this, for the features you use:
   and with the EFB app's **Create SkyDemon aircraft** once a SimBrief
   user is set up, your SimBrief username or pilot ID, to
   [SimBrief](https://www.simbrief.com), with SkyDemonConnect's name and
-  version; never by itself.
+  version. With that user set up also by itself, once a minute at most,
+  to look for [new plans](docs/simbrief.md#new-plans-by-themselves),
+  unless **Import new SimBrief plans** in **Settings…** is off.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
   SimBrief's dispatch page in your browser with the route, once clicked;
   SimBrief's also with the aircraft's registration or your SimBrief

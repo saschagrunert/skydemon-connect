@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fetch"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -137,6 +138,51 @@ func TestLatestFails(t *testing.T) {
 		if !errors.Is(err, tc.err) || tc.text != "" && err.Error() != tc.text ||
 			strings.Contains(fmt.Sprint(err), testUser) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.err)
+		}
+	}
+}
+
+// An answer that refuses the request, or asks to wait, says for how long
+// nothing may ask by itself; its error stays SimBrief's.
+func TestLatestHolds(t *testing.T) {
+	t.Parallel()
+
+	noUser := string(readFixture(t, "unknown-user.json"))
+
+	for _, tc := range []struct {
+		status      int
+		after, body string
+		err         error
+		want        time.Duration
+	}{
+		{http.StatusUnauthorized, "", "", errStatus, RefusedFor},
+		{http.StatusForbidden, "", "<html>blocked</html>", errStatus, RefusedFor},
+		{http.StatusTooManyRequests, "", "", errStatus, RefusedFor},
+		{http.StatusTooManyRequests, "60", "", errStatus, RefusedFor},
+		{http.StatusTooManyRequests, "7200", noUser, ErrUnknownUser, 2 * time.Hour},
+		{http.StatusServiceUnavailable, "600", "", errStatus, 10 * time.Minute},
+		{http.StatusServiceUnavailable, "", "", errStatus, 0},
+		{http.StatusBadRequest, "", noUser, ErrUnknownUser, 0},
+	} {
+		_, c := serve(t, maxBody, func(w http.ResponseWriter, r *http.Request) {
+			if tc.after != "" {
+				w.Header().Set("Retry-After", tc.after)
+			}
+
+			withBody(tc.status, []byte(tc.body))(w, r)
+		})
+
+		u, _ := ParseUser(testUser)
+		_, err := c.Latest(t.Context(), u)
+
+		var got time.Duration
+		if hold, ok := errors.AsType[*HoldError](err); ok {
+			got = hold.For
+		}
+
+		if !errors.Is(err, tc.err) || got != tc.want {
+			t.Errorf("%d, Retry-After %q: %v for %s, want %s",
+				tc.status, tc.after, err, got, tc.want)
 		}
 	}
 }

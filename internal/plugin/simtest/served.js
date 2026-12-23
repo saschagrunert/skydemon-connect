@@ -559,6 +559,49 @@ module.exports = {
     assert.match(page.said("planHead"), /^EDBB-EDAA \| Distance \|/);
   },
 
+  // A new plan of SimBrief's, which SkyDemonConnect imports by itself,
+  // counts as one the pilot imports: it loads before the takeoff in place
+  // of the route loaded, also after a tap on Load, and at the stand after
+  // the landing, whose summary stays, for the next flight.
+  "SimBrief's new plans by themselves": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    const { efb, monitor } = world;
+    const page = efb.open();
+    const load = async () => {
+      monitor.occasion(true);
+      page.tap("send");
+      await pilot.stand(10);
+    };
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    await load();
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+    skyDemonConnect.importPlan(route(EDAA, EDCC));
+    await pilot.stand(30);
+    assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDCC"]);
+    assert.equal(g1000.question(), "");
+
+    await pilot.depart(EDCC);
+    await pilot.arrive(EDCC);
+    for (const [to, told] of [
+      [EDBB, SET_UP("122")],
+      [EDAA, "Cockpit set again: HDG/CRS 168"],
+    ]) {
+      const next = ["EDCC", "VRP01", to.code];
+      skyDemonConnect.importPlan(route(EDCC, to));
+      await pilot.stand(30);
+      assert.deepEqual(g1000.flightPlan(), next);
+      assert.match(page.said("landed"), /^Landed at EDCC /);
+      assert.match(page.said("nextRouteCard"), /^Next: EDCC-/);
+      await pilot.shutDown();
+      g1000.mfd.told(told);
+      await load();
+      assert.deepEqual(g1000.flightPlan(), next);
+      assert.match(page.said("landed"), /^Landed at EDCC /);
+    }
+    assert.equal(g1000.inAir, 0);
+  },
+
   // The plan saved in SkyDemon with its last route selected: the routes
   // are flown in the plan's order all the same, also saved so in flight.
   "three routes, the last selected in SkyDemon": async (world) => {
