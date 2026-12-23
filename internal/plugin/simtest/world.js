@@ -135,7 +135,7 @@ class World {
         this.startAgain();
       },
       pick: (number) => this.pick(number),
-      importPlan: (plan, alternate) => this.importPlan(plan, alternate),
+      importPlan: (plan) => this.importPlan(plan),
       unreadable: (on = true) => this.unreadable(on),
       // Has an openAIP key, and answers fis, the FIS where the aircraft
       // flies, see routeserver.FISPath: of the scripted stand-in alone.
@@ -463,16 +463,12 @@ class World {
   }
 
   /**
-   * The pilot imports SimBrief's plan, a route as of places.js, with its
-   * alternate's, as SimBrief.flightplan: of the real SkyDemonConnect
-   * alone, see served.js.
+   * The pilot imports SimBrief's plan, a route as of places.js, as
+   * SimBrief.flightplan: of the real SkyDemonConnect alone, see served.js.
    */
-  importPlan(plan, alternate) {
-    this.note(
-      "pilot",
-      "imports SimBrief's plan " + plan.name + ", alternate " + alternate.name,
-    );
-    this.server.importPlan([plan, alternate]);
+  importPlan(plan) {
+    this.note("pilot", "imports SimBrief's plan " + plan.name);
+    this.server.importPlan(plan);
     this.takeLog();
     this.monitor.occasion();
   }

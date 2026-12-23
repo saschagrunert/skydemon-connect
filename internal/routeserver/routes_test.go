@@ -1,6 +1,7 @@
 package routeserver_test
 
 import (
+	"context"
 	"log"
 	"net/url"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -30,8 +32,8 @@ const (
 	kamenzLat, kamenzLon         = 51 + 17.0/60 + 48.0/3600, 14 + 7.0/60 + 42.0/3600
 	bautzenLat, bautzenLon       = 51 + 11.0/60 + 36.0/3600, 14 + 31.0/60 + 12.0/3600
 	rothenburgLat, rothenburgLon = 51 + 21.0/60 + 48.0/3600, 14 + 57.0/60
-	// vorLat and vorLon are a VOR between Bautzen and Rothenburg, of
-	// TestSeveralRoutesSimBriefAlternate's alternate.
+	// vorLat and vorLon are a VOR between Bautzen and Rothenburg, where
+	// the sim has no airport.
 	vorLat, vorLon = 51 + 16.0/60 + 45.5/3600, 14 + 44.0/60 + 17.7/3600
 )
 
@@ -137,6 +139,14 @@ func (f *fakeFlight) inAir(lat, lon float64) {
 		Sample: position.Sample{Lat: lat, Lon: lon, GSKnots: 110}, Live: true, Placed: true,
 	}
 	f.ok = true
+}
+
+// pondFirst is a namer's names of points: the first named Pond.
+func pondFirst(_, _ context.Context, points []route.Point) ([]route.Name, time.Duration) {
+	names := make([]route.Name, len(points))
+	names[0] = route.Name{Name: "Pond"}
+
+	return names, 0
 }
 
 // Started in flight, e.g. after a crash, the server serves the route of a
@@ -2041,168 +2051,111 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 	}
 }
 
-// A SimBrief plan imported with its alternate is two routes, the plan's
-// first, the alternate never served by itself while it starts and ends
-// where the import wrote it: at the departure the plan's is served, and
-// still after landing and stopping at the destination, also for a flight
-// started there, once saved in SkyDemon with its aircraft picked, with
-// the alternate's VOR moved to SkyDemon's position of it and the first
-// route's cruise profile changed, and with a point added between. The
-// plan's route carries the alternate's aerodromes, for the EFB app's
-// METARs. With its end moved beyond a nautical mile, it is a route of
-// several as any.
-func TestSeveralRoutesSimBriefAlternate(t *testing.T) {
+// SimBrief's alternate, as imported, is the route's, no route of its own:
+// the route answered has the sim's airport there, for the EFB app's
+// weather. So has one the pilot sets in SkyDemon instead, also in flight,
+// the route the same, so that no plugin takes it for another, and
+// several, each once. Extended in SkyDemon by a route from the
+// destination, the file is as any of several: that one follows there.
+func TestSimBriefAlternate(t *testing.T) {
 	t.Parallel()
 
-	var writer simbrief.Writer
-
-	dir, app := t.TempDir(), t.TempDir()
-	record := filepath.Join(app, "simbrief-written.json")
-	plan := &simbrief.Plan{
-		Origin: "EDXK", Destination: "EDXB", LevelFt: 2500, VFR: true,
-		Points: []simbrief.Point{
-			{Ident: "EDXK", Lat: kamenzLat, Lon: kamenzLon, Type: route.TypeAerodrome},
-			{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
-		},
-		Alternate: &simbrief.Alternate{
-			Ident: "EDXR", LevelFt: 3000,
-			Points: []simbrief.Point{
-				{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
-				{Ident: "VOR", Lat: vorLat, Lon: vorLon, Type: route.TypeRadioAid},
-				{Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon, Type: route.TypeAerodrome},
-			},
-		},
+	dir, record := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
+	path := filepath.Join(dir, simbrief.FileName)
+	plan := planToBautzen()
+	plan.Alternate = &simbrief.Alternate{
+		Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon, Type: route.TypeAerodrome,
 	}
+
+	var writer simbrief.Writer
 
 	err := writer.Save(dir, plan, nil, record, testutil.Log(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	name := simbrief.FileName
-	path := filepath.Join(dir, name)
-
 	var (
-		out    testutil.Buffer
-		flight fakeFlight
+		flight   fakeFlight
+		noSimYet atomic.Bool
 	)
 
+	flight.moved(kamenzLat, kamenzLon)
+	noSimYet.Store(true)
+
 	s := routeserver.New(&routeserver.Config{
-		Dir:            dir,
-		Plugin:         plugin,
-		Log:            log.New(&out, "", 0),
-		Flight:         flight.get,
-		SimBriefRecord: record,
-		Airports: func() []position.Airport {
-			return []position.Airport{
-				{Ident: "EDXK", Lat: kamenzLat, Lon: kamenzLon},
-				{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon},
-				{Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon},
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get,
+		SimBriefRecord: record, Airports: func() []position.Airport {
+			if noSimYet.Load() {
+				return nil
 			}
+
+			return severalAirports()
 		},
 	})
 
-	flight.moved(kamenzLat, kamenzLon)
-
-	// Named after the plan's airports, not its file; with the alternate's
-	// aerodromes.
 	first := served(t, s)
-	if first.RouteNumber != 1 || first.RouteCount != 2 || first.LevelFt != 2500 ||
-		first.Name != "SimBrief EDXK-EDXB" {
-		t.Fatalf("at the departure %+v", first)
+	if first.RouteNumber != 1 || first.RouteCount != 1 || len(first.Points) != 2 ||
+		first.Name != "SimBrief EDXK-EDXB" || first.Alternates != nil {
+		t.Fatalf("as imported, without the sim's airports %+v", first)
 	}
 
-	if !slices.Equal(first.Alternates, []string{"EDXB", "EDXR"}) {
-		t.Errorf("alternates %q, want EDXB and EDXR", first.Alternates)
-	}
+	noSimYet.Store(false)
+
+	imported := alternateXML(rothenburgLat, rothenburgLon)
+	kamenz := strings.Replace(alternateXML(kamenzLat, kamenzLon), ` ToType="Aerodrome"`, "", 1)
 
 	flight.fly()
+
+	for i, tc := range []struct {
+		name, alternates string
+		want             []string
+	}{
+		{"as imported", imported, []string{"EDXR"}},
+		{"another, without its type", kamenz, []string{"EDXK"}},
+		{"several", kamenz + imported + kamenz, []string{"EDXK", "EDXR"}},
+		{"a broken one", `<Alternate To="?" />` + imported, []string{"EDXR"}},
+		{"where no airport is", alternateXML(vorLat, vorLon), nil},
+		{"none", "", nil},
+	} {
+		text := string(simbrief.FlightPlan(planToBautzen(), nil))
+		text = strings.Replace(text, "</PrimaryRoute>", tc.alternates+"</PrimaryRoute>", 1)
+		testutil.WriteFileAt(t, path, text, time.Now().Add(time.Duration(i+1)*time.Second))
+
+		if got := served(t, s); got.ID != first.ID || len(got.Points) != 2 ||
+			got.RouteCount != 1 || !slices.Equal(got.Alternates, tc.want) {
+			t.Errorf("%s: %+v, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	rewrite(t, path, time.Minute, func(text string) string {
+		return strings.Replace(text, "</PrimaryRoute>", imported+"</PrimaryRoute>\n"+
+			onToRothenburg(), 1)
+	})
+
+	if got := served(t, s); got.ID != first.ID || got.RouteCount != 2 {
+		t.Errorf("extended in flight %+v", got)
+	}
+
 	flight.landed(bautzenLat, bautzenLon)
 
-	if got := served(t, s); got.ID != first.ID {
-		t.Errorf("at the destination: route %d", got.RouteNumber)
+	if got := served(t, s); got.RouteNumber != 2 || got.LevelFt != 3000 || got.Alternates != nil {
+		t.Errorf("after landing %+v", got)
 	}
+}
 
-	// The alternate is no flight of its own.
-	if !strings.Contains(out.String(), "route: "+name+": route 2 is SimBrief's alternate, as "+
-		"imported: never served by itself") ||
-		strings.Contains(out.String(), "one for each flight") {
-		t.Errorf("log %s", out.String())
-	}
+// alternateXML is a route's alternate at lat, lon, as SkyDemon saves it.
+func alternateXML(lat, lon float64) string {
+	return `<Alternate To="` + flightplan.Position(lat, lon) +
+		`" ToType="Aerodrome" Level="2500" LevelChange="B" />`
+}
 
-	// A flight started at the destination: the plan's, not the
-	// alternate's.
-	var there fakeFlight
-
-	there.moved(bautzenLat, bautzenLon)
-
-	again := routeserver.New(&routeserver.Config{
-		Dir:            dir,
-		Plugin:         plugin,
-		Log:            log.New(&testutil.Buffer{}, "", 0),
-		Flight:         there.get,
-		SimBriefRecord: record,
-	})
-
-	if got := served(t, again); got.ID != first.ID {
-		t.Errorf("started at the destination: route %d", got.RouteNumber)
-	} else if got.Alternates != nil {
-		// Without the sim's airports.
-		t.Errorf("alternates without airports %q", got.Alternates)
-	}
-
-	// Saved in SkyDemon, as it saves a file once the aircraft is picked,
-	// the plan's level changed: still withheld.
-	rewrite(t, path, time.Minute, func(text string) string {
-		text = strings.ReplaceAll(text, ` Rules="Vfr">`, ` CruiseProfile="65 %" Rules="Vfr">`)
-		text = strings.Replace(text, `Level="2500"`, `Level="2600"`, 1)
-
-		return strings.Replace(text, "<DivelementsFlightPlanner>\n", "<DivelementsFlightPlanner>\n"+
-			`  <AircraftReference Name="Diamond DA40D" Registration="D-EXXX" />`+"\n", 1)
-	})
-
-	if got := served(t, s); got.RouteNumber != 1 || got.LevelFt != 2600 {
-		t.Errorf("saved in SkyDemon %+v", got)
-	}
-
-	// Saved again once the first route's cruise profile was picked, as
-	// SkyDemon saved the owner's: the alternate's VOR 0.05" of latitude
-	// off, at SkyDemon's position of it. Still withheld.
-	vor := `To="` + flightplan.Position(vorLat, vorLon) + `"`
-	snapped := `To="` + flightplan.Position(vorLat+0.05/3600, vorLon) + `"`
-
-	rewrite(t, path, 2*time.Minute, func(text string) string {
-		text = strings.Replace(text, ` CruiseProfile="65 %"`, ` CruiseProfile="Economy"`, 1)
-
-		return strings.Replace(text, vor, snapped, 1)
-	})
-
-	if got := served(t, s); got.RouteNumber != 1 || snapped == vor {
-		t.Errorf("its VOR snapped %+v", got)
-	}
-
-	// A point added between the alternate's ends: still withheld.
-	rewrite(t, path, 3*time.Minute, func(text string) string {
-		return strings.Replace(text, "<RhumbLineRoute "+snapped,
-			`<RhumbLineRoute To="`+flightplan.Position(vorLat+0.1, vorLon)+
-				`" ToType="Unknown" Level="MSL" LevelChange="B" />`+"\n    <RhumbLineRoute "+snapped, 1)
-	})
-
-	if got := served(t, s); got.RouteNumber != 1 {
-		t.Errorf("a point added %+v", got)
-	}
-
-	// The alternate's end moved beyond a nautical mile in SkyDemon: an
-	// ordinary route, which follows after landing at its start.
-	rewrite(t, path, 4*time.Minute, func(text string) string {
-		return strings.Replace(text, `To="`+flightplan.Position(rothenburgLat, rothenburgLon)+`"`,
-			`To="`+flightplan.Position(rothenburgLat+0.02, rothenburgLon)+`"`, 1)
-	})
-
-	if got := served(t, s); got.RouteNumber != 2 || got.LevelFt != 3000 ||
-		len(got.Points) != 4 || got.Alternates != nil {
-		t.Errorf("its end moved %+v", got)
-	}
+// onToRothenburg is a route from Bautzen to Rothenburg, as SkyDemon saves
+// one after a file's first.
+func onToRothenburg() string {
+	return `<Route Start="` + flightplan.Position(bautzenLat, bautzenLon) +
+		`" StartType="Aerodrome" Level="3000" Rules="Vfr"><RhumbLineRoute To="` +
+		flightplan.Position(rothenburgLat, rothenburgLon) +
+		`" ToType="Aerodrome" Level="MSL" LevelChange="B" /></Route>` + "\n"
 }
 
 // rewrite changes the file at path as change does, dated by ahead after

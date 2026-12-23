@@ -177,6 +177,44 @@ func TestFormatRoutes(t *testing.T) {
 	}
 }
 
+// The alternates are written after the route's legs, as SkyDemon saves
+// them, each at its level, or the route's, and read back apart from the
+// route's points.
+func TestFormatAlternates(t *testing.T) {
+	t.Parallel()
+
+	r := testRoute()
+	r.Alternates = []flightplan.Point{
+		{Lat: 51.289453, Lon: 6.766775, LevelFt: 3000, Type: "Aerodrome"},
+		{Lat: 51.5, Lon: 7, LevelFt: 5500, FlightLevel: true, Type: "Aerodrome"},
+	}
+
+	b := flightplan.FormatRoutes(&r)
+
+	const want = `LevelChange="B" />
+    <Alternate To="N511722.03 E0064600.39" ToType="Aerodrome" Level="3000" LevelChange="B" />
+    <Alternate To="N513000.00 E0070000.00" ToType="Aerodrome" Level="FL55" LevelChange="B" />
+    <ReferencedAirfields />
+`
+	if !strings.Contains(string(b), want) {
+		t.Errorf("file\n%s", b)
+	}
+
+	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(b), nil)
+	if err != nil || len(routes) != 1 || len(routes[0].Points) != len(r.Points) ||
+		len(routes[0].Alternates) != 2 {
+		t.Fatalf("%+v, %v", routes, err)
+	}
+
+	for i, got := range routes[0].Alternates {
+		w := r.Alternates[i]
+		if math.Abs(got.Lat-w.Lat) > 1.0/360000 || math.Abs(got.Lon-w.Lon) > 1.0/360000 ||
+			got.LevelFt != w.LevelFt || got.FlightLevel != w.FlightLevel || !got.Aerodrome {
+			t.Errorf("alternate %d %+v, want %+v", i, got, w)
+		}
+	}
+}
+
 // The aircraft's name and registration, the cruise profile and the
 // points' types are escaped.
 func TestFormatEscapes(t *testing.T) {

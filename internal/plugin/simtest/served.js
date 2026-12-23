@@ -294,7 +294,7 @@ async function tappedFlight(world) {
   assert.match(browser.page.said("createLine"), /^Created on the PC at /);
 
   // SimBrief's plan, which the pilot then changes: kept, then replaced.
-  server.latestPlan([route(EDAA, EDBB), route(EDBB, EDCC)]);
+  server.latestPlan(route(EDAA, EDBB, { alternate: EDCC }));
   await does("import");
   assert.match(browser.page.said("importLine"), /^Saved SimBrief\.flightplan/);
   const mine = route(EDAA, EDBB);
@@ -521,25 +521,29 @@ module.exports = {
     assert.equal(g1000.loads, 3);
   },
 
-  // SimBrief's plan has EDAA, the departure, as its alternate, and the
-  // pilot added the way back in SkyDemon, higher: that is handed out at
-  // EDBB, not SimBrief's alternate, which has the same ends.
-  "SimBrief's plan, the way back added": async (world) => {
+  // SimBrief's plan has the alternate EDCC, and the pilot extended it in
+  // SkyDemon by the flight after it, from the destination: that is handed
+  // out at EDBB, as of any plan of several. The alternate changed in
+  // SkyDemon in flight is no other route for the avionics.
+  "SimBrief's plan with an alternate, extended": async (world) => {
     const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
-    const plan = [route(EDAA, EDBB), route(EDBB, EDAA)];
-    skyDemonConnect.importPlan(...plan);
-    skyDemon.save([...plan, route(EDBB, EDAA, { levelFt: 4000 })], {
-      file: "SimBrief",
-      ago: 3600,
-    });
+    const plan = route(EDAA, EDBB, { alternate: EDCC });
+    const back = route(EDBB, EDAA, { levelFt: 4000 });
+    skyDemonConnect.importPlan(plan);
+    skyDemon.save([plan, back], { file: "SimBrief", ago: 3600 });
     await pilot.prepare();
     g1000.mfd.told("EDAA-EDBB loaded");
     await pilot.depart(EDBB);
+    skyDemon.save([route(EDAA, EDBB, { alternate: EDAA }), back], {
+      file: "SimBrief",
+    });
     await pilot.arrive(EDBB);
+    assert.equal(g1000.question(), "");
+    assert.equal(g1000.inAir, 0);
     await pilot.shutDown();
 
     skyDemonConnect.log.told(
-      "route 3 of 3 of SimBrief.flightplan, as the aircraft is on the " +
+      "route 2 of 2 of SimBrief.flightplan, as the aircraft is on the " +
         "ground at its start",
     );
     g1000.mfd.told("EDBB-EDAA loaded");

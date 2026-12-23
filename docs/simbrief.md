@@ -28,8 +28,8 @@ IFR, to fly with SkyDemon.
 The route has SimBrief's points, without those of the SID and the STAR,
 which the avionics add; its altitude and rules; your SkyDemon aircraft
 of SimBrief's registration, with a cruise profile; SimBrief's block
-fuel, payload and off-block time. SimBrief's alternate is a second route
-in the file, for SkyDemon: the avionics never get it.
+fuel, payload and off-block time. SimBrief's alternate is set as the
+route's alternate in SkyDemon.
 
 To file such a plan on VATSIM, use SimBrief's own prefile: the imported
 route has no airways, SID or STAR, so **File on VATSIM** would file DCT
@@ -63,8 +63,8 @@ with that line.
 
 1. Click **Plan in SimBrief…** in the tray menu, or tap **Plan in
    SimBrief** in the EFB app: SimBrief's dispatch page opens in your
-   usual browser, filled in with your SkyDemon route and its aircraft, load,
-   altitude, rules and departure time.
+   usual browser, filled in with your SkyDemon route, its alternate, aircraft,
+   load, altitude, rules and departure time.
 2. Sign in to your own SimBrief (Navigraph) account there if asked,
    check the plan and press Generate.
 
@@ -78,11 +78,11 @@ Charts (Flights → Import from SimBrief): your SkyDemon route stays the
 one the avionics get. To fly SimBrief's plan instead, use **Import
 latest SimBrief plan**.
 
-SimBrief plans the rest, e.g. the alternate and the reserves, and may
-change the altitude: check the page. Import a plan made with your own
-SimBrief airframe once, so that the page selects that airframe from then
-on and keeps the route's values. To file a route planned in SkyDemon on
-VATSIM, use **File on VATSIM** rather than SimBrief's prefile: it has your
-SkyDemon aircraft's equipment and times.
+SimBrief plans the rest, e.g. the reserves, or an alternate where the
+route has none, and may change the altitude: check the page. Import a
+plan made with your own SimBrief airframe once, so that the page selects
+that airframe from then on and keeps the route's values. To file a route
+planned in SkyDemon on VATSIM, use **File on VATSIM** rather than
+SimBrief's prefile: it has your SkyDemon aircraft's equipment and times.
 
 The exact rules: [Plan in SimBrief](rules.md#plan-in-simbrief).

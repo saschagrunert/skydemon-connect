@@ -23,9 +23,9 @@ VATSIM takes flight plans on its website only.
 3. Your pilot client, e.g. vPilot, finds the plan when you connect.
 
 The form has the callsign, the aircraft and its equipment from your
-SkyDemon aircraft, the route's rules, aerodromes, points and level, the
-cruise speed and times from its cruise profile, and its departure time.
-No alternate is set. The route has DCT between its points, no airways,
+SkyDemon aircraft, the route's rules, aerodromes, alternate, points and
+level, the cruise speed and times from its cruise profile, and its
+departure time. The route has DCT between its points, no airways,
 SID or STAR: file
 [a plan imported from SimBrief](simbrief.md#importing-from-simbrief) with
 SimBrief's own prefile. The aircraft needs a registration of at most 7

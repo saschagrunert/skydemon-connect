@@ -32,8 +32,7 @@ release, so please check with the latest one.
   traffic around it, by default to this PC and to the broadcast address of
   each local network. With GDL90 on, as it is by default, it also sends
   the sim's METARs: those near the aircraft and those of the route's
-  aerodromes and of a SimBrief plan's alternate, each with its airport's
-  position. Anyone on those networks can read them, and so tell where you
+  aerodromes and alternates, each with its airport's position. Anyone on those networks can read them, and so tell where you
   are and where you may fly from and to.
 - It serves the route last saved in SkyDemon on `http://127.0.0.1:49080`,
   on this PC only, for its route plugin and EFB app, and opens VATSIM's
@@ -227,7 +226,8 @@ that tells of it, both only as you click at the tray icon; and
 there or, with **Open the EFB page when MSFS starts** ticked, off at
 first, as MSFS starts. The plan is in the link of VATSIM's form or
 SimBrief's page: opening it sends the plan,
-e.g. the route, the callsign, the aerodromes and the off-block time, to
+e.g. the route, the callsign, the aerodromes, the alternate and the
+off-block time, to
 the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's also gets
 the registration of SkyDemon's aircraft, unless it would select another
 airframe you saved with it, or, for your airframe saved in SimBrief, its

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
@@ -25,9 +24,9 @@ const (
 	// "SimBrief EDDK-EDLN.flightplan"; one left out counts as the pilot's
 	// route.
 	maxRecorded = 20
-	// maxRecordFile bounds the record, as read and as written: an entry
-	// of an alternate of maxFixes points takes some 34 KiB, so that write
-	// keeps fewer than maxRecorded files of long alternates.
+	// maxRecordFile bounds the record, as read: far more than maxRecorded
+	// files take, but as much as earlier versions wrote, whose entries held
+	// the points of a plan's alternate too.
 	maxRecordFile = 64 << 10
 )
 
@@ -40,32 +39,25 @@ var (
 	// Save. Not one that is none for good, corrupt, too large or a
 	// folder, which the next Save begins anew.
 	ErrRecord = errors.New("the note of the routes saved can't be read now")
-	// errTooLarge is a record whose newest file alone is more than
-	// maxRecordFile.
-	errTooLarge = fmt.Errorf("a file's entry of more than %d bytes", maxRecordFile)
 )
 
 // record is SkyDemonConnect's own record of the routes it wrote, kept
 // beside its log, not in the routes: a route as written, by its SHA-256,
 // is the import's, not the pilot's, see NewestCruise, until saved in
-// SkyDemon or changed otherwise; and its alternate's route is withheld,
-// see RouteInfo. Oldest first.
+// SkyDemon or changed otherwise. Oldest first.
 type record struct {
 	Files []recorded `json:"files"`
 }
 
-// recorded is a route written, by its full path, with the points of its
-// plan's alternate's route, as SkyDemon saves positions, see
-// flightplan.Position, none without.
+// recorded is a route written, by its full path.
 type recorded struct {
-	Path      string   `json:"path"`
-	SHA256    string   `json:"sha256"`
-	Alternate []string `json:"alternate,omitempty"`
-	// Name is the route's name, of its plan's airports, see RouteInfo,
-	// "" for none, as of a file earlier versions wrote; Ends are the
-	// positions of its first and last point, as Alternate's, none as of
-	// those; Plan is the plan written, see planKey, "" for none, as of a
-	// file earlier versions wrote.
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+	// Name is the route's name, of its plan's airports, see RouteName, ""
+	// for none, as of a file earlier versions wrote; Ends are the positions
+	// of its first and last point, as SkyDemon saves them, see
+	// flightplan.Position, none as of those; Plan is the plan written, see
+	// planKey, "" for none, as of a file earlier versions wrote.
 	Name string   `json:"name,omitempty"`
 	Ends []string `json:"ends,omitempty"`
 	Plan string   `json:"plan,omitempty"`
@@ -116,10 +108,9 @@ func sum(data []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// add is r with path, holding data, whose route alternate is the plan's
-// alternate, nil for none, see recorded, as its newest file, of
-// maxRecorded files at most.
-func (r record) add(path string, data []byte, alternate []string) record {
+// add is r with path, holding data, as its newest file, of maxRecorded
+// files at most.
+func (r record) add(path string, data []byte) record {
 	files := make([]recorded, 0, len(r.Files)+1)
 
 	for _, e := range r.Files {
@@ -128,23 +119,22 @@ func (r record) add(path string, data []byte, alternate []string) record {
 		}
 	}
 
-	files = append(files, recorded{Path: path, SHA256: sum(data), Alternate: alternate})
+	files = append(files, recorded{Path: path, SHA256: sum(data)})
 
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
 }
 
-// also is r with path, holding data, of the plan's alternate's points,
-// as its newest file, as add has it, but keeping the entry of the file at
-// path before: the record of a file about to be written, while the one
-// there before may still stay, see save.
-func (r record) also(path string, data []byte, alternate []string) record {
-	files := append(slices.Clone(r.Files),
-		recorded{Path: path, SHA256: sum(data), Alternate: alternate})
+// also is r with path, holding data, as its newest file, as add has it,
+// but keeping the entry of the file at path before: the record of a file
+// about to be written, while the one there before may still stay, see
+// save.
+func (r record) also(path string, data []byte) record {
+	files := append(slices.Clone(r.Files), recorded{Path: path, SHA256: sum(data)})
 
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
 }
 
-// named is r with its newest file of the route's name, see RouteInfo,
+// named is r with its newest file of the route's name, see RouteName,
 // and ends, see recorded.Ends, and of the plan, see planKey.
 func (r record) named(name string, ends []string, plan string) record {
 	files := slices.Clone(r.Files)
@@ -261,51 +251,28 @@ func keptName(n int) string {
 	return "SimBrief (your changes " + strconv.Itoa(n) + ").flightplan"
 }
 
-// isKept reports whether path is of a copy KeepChanges keeps, by its
-// name, see keptName.
-func isKept(path string) bool {
-	middle, ok := strings.CutPrefix(filepath.Base(path), "SimBrief (your changes")
-	if !ok {
-		return false
-	}
-
-	middle, ok = strings.CutSuffix(middle, ").flightplan")
-
-	switch {
-	case !ok:
-		return false
-	case middle == "":
-		return true
-	}
-
-	number, ok := strings.CutPrefix(middle, " ")
-	n, err := strconv.Atoi(number)
-
-	return ok && err == nil && keptName(n) == filepath.Base(path) && n > 1 && n <= maxKept
-}
-
 // KeepChanges copies FileName in SkyDemon's routes folder dir, as the
 // pilot changed it since the import wrote it, of whichever plan, as the
-// record at recordPath has it, before a newer plan replaces FileName, and
-// returns the copy's name, "" for none: KeptName, replacing an older copy
-// of the record's, but not one the pilot saved since, e.g. in SkyDemon,
-// nor any other file, which take the next of keptName's numbers; with
-// all of them taken, the oldest copy, see keptPath. It writes the copy
-// whole or not at all, as Save writes, and neither from nor over a link:
-// FileName is read as a regular file only, see changedEntry. The copy
-// keeps FileName's modification time unless too close to the next
-// save or in the future, so that the import is the newest route, which
-// the route server hands out; and it goes into the record as written
-// here, its alternate withheld as FileName's was, and named after its
-// routes, e.g. "SimBrief EDDK-EDLN (your changes)", see RouteInfo, so
-// that it isn't the pilot's newest route either, see NewestCruise, until
-// saved in SkyDemon. A record that can't be written then is
-// ErrNotRecorded: the copy is there. FileName of the record that
-// can't be read, e.g. held by another program for more than a moment, is
-// an error, as is any copy not written: FileName is then not to be
-// replaced. Without an entry for FileName, e.g. after a move to a new
-// PC or with a damaged record, it is copied too, without a name,
-// unless it still matches this writer's last save.
+// record at recordPath has it, before a newer plan replaces FileName,
+// and returns the copy's name, "" for none: KeptName, replacing an
+// older copy of the record's, but not one the pilot saved since, e.g.
+// in SkyDemon, nor any other file, which take the next of keptName's
+// numbers; with all of them taken, the oldest copy, see keptPath. It
+// writes the copy whole or not at all, as Save writes, and neither from
+// nor over a link: FileName is read as a regular file only, see
+// changedEntry. The copy keeps FileName's modification time unless too
+// close to the next save or in the future, so that the import is the
+// newest route, which the route server hands out; and it goes into the
+// record as written here, named after its routes, e.g. "SimBrief
+// EDDK-EDLN (your changes)", see RouteName, so that it isn't the
+// pilot's newest route either, see NewestCruise, until saved in
+// SkyDemon. A record that can't be written then is ErrNotRecorded: the
+// copy is there. FileName of the record that can't be read, e.g. held
+// by another program for more than a moment, is an error, as is any
+// copy not written: FileName is then not to be replaced. Without an
+// entry for FileName, e.g. after a move to a new PC or with a damaged
+// record, it is copied too, without a name, unless it still matches
+// this writer's last save.
 func (w *Writer) KeepChanges(dir, recordPath string) (string, error) {
 	return w.keepChanges(dir, recordPath, fileio.InCloud, record.write)
 }
@@ -347,7 +314,7 @@ func (w *Writer) keepChanges(
 		return "", err
 	}
 
-	err = write(rec.add(kept, data, entry.Alternate).
+	err = write(rec.add(kept, data).
 		named(entry.copyName(), entry.Ends, ""), recordPath)
 	if err != nil {
 		return filepath.Base(kept), fmt.Errorf("%w: %w", ErrNotRecorded, err)
@@ -413,7 +380,7 @@ func toKeep(path, recordPath string) (record, recorded, []byte, error) {
 
 	// With the file as it is now, so that it is told once changed again,
 	// should the plan not be written after.
-	return rec.add(path, data, nil), recorded{}, nonNil(data), nil
+	return rec.add(path, data), recorded{}, nonNil(data), nil
 }
 
 // nonNil is data, not nil also where it is empty.
@@ -425,11 +392,11 @@ var errNoKeptName = fmt.Errorf("%s to %d of its numbers unavailable", KeptName,
 	maxKept)
 
 // keptPath is where KeepChanges keeps its copy in dir: the first of
-// keptName's names that is free, or r's copy as written here, see matches.
-// With none of those, the oldest copy, by its modification time, as the
-// pilot saved it, the first by its number of those as old: copies drop
-// out of r, e.g. as r begins anew or keeps its newest files only, see
-// fitted, and the pilot's own copies stay, so that the names would run
+// keptName's names that is free, or r's copy as written here, see
+// matches. With none of those, the oldest copy, by its modification
+// time, as the pilot saved it, the first by its number of those as old:
+// copies drop out of r, e.g. as r begins anew or keeps its newest files
+// only, and the pilot's own copies stay, so that the names would run
 // out, and each import then fail. Never a folder, link or cloud-only
 // file, which only a download could tell from the pilot's.
 func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, error) {
@@ -462,19 +429,11 @@ func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, er
 	return oldest, nil
 }
 
-// RouteInfo is the name of the routes of the file at path, routes, and
-// the numbers of those withheld as its plan's alternate, as the record at
-// recordPath has them, see nameOf and withheld. A record that can't be
-// read now is ErrRecord, which the route server tries again; one that is
-// none, damaged or too large has no entries, as in readRecord: no name,
-// none withheld.
-func RouteInfo(recordPath, path string, routes []flightplan.Route) (string, []int, error) {
-	rec, err := loadRecord(recordPath)
-	if errors.Is(err, ErrRecord) {
-		return "", nil, err
-	}
-
-	return rec.nameOf(path, routes), rec.withheld(path, routes), nil
+// RouteName is the name of the routes of the file at path, routes, as the
+// record at recordPath has it, see nameOf: "" also for a record that can't
+// be read, as in readRecord.
+func RouteName(recordPath, path string, routes []flightplan.Route) string {
+	return readRecord(recordPath).nameOf(path, routes)
 }
 
 // nameOf is the name of routes, those of the file at path, of the plan
@@ -500,50 +459,16 @@ func (r record) nameOf(path string, routes []flightplan.Route) string {
 	return ""
 }
 
-// alternateEndsM is how far a route's start and end may be from the
-// recorded alternate's, or the plan's, to be it: they are aerodromes,
-// e.g. the destination and the alternate, which SkyDemon places by its
-// own reference points, not SimBrief's, see position.AerodromeMatchM,
-// also when it saves the file.
-const alternateEndsM = position.AerodromeMatchM
+// endsM is how far a route's start and end may be from the recorded ends:
+// they are aerodromes, which SkyDemon places by its own reference points,
+// not SimBrief's, see position.AerodromeMatchM, also when it saves the
+// file.
+const endsM = position.AerodromeMatchM
 
-// withheld are the numbers of routes, those of the file at path, that are
-// its plan's alternate, as r has it, see Save: the first after route 1
-// that still starts and ends where the alternate's did as written, within
-// alternateEndsM, whatever else of the file changed, e.g. saved in
-// SkyDemon with its aircraft picked or the route itself changed, the
-// alternate's points moved to SkyDemon's positions of them, or one added,
-// moved or removed between its ends. None whose start or end moved
-// further, or of another file, nor a later one with its ends, which the
-// pilot added, e.g. the way back to an alternate that is the departure.
-// The route server never hands the alternate out by itself.
-func (r record) withheld(path string, routes []flightplan.Route) []int {
-	var out []int
-
-	for _, file := range r.Files {
-		if len(file.Alternate) == 0 || !fileio.SamePath(file.Path, path) {
-			continue
-		}
-
-		for i := range routes {
-			plan := &routes[i]
-			if plan.Number > 1 && sameEnds(plan.Points, file.Alternate) {
-				if !slices.Contains(out, plan.Number) {
-					out = append(out, plan.Number)
-				}
-
-				break
-			}
-		}
-	}
-
-	return out
-}
-
-// sameEnds reports whether points start and end within alternateEndsM
-// of the first and the last of the positions recorded, see
-// alternatePositions, whatever lies between: false for fewer than two of
-// either, or a position that can't be read.
+// sameEnds reports whether points start and end within endsM of the first
+// and the last of the positions recorded, see recorded.Ends, whatever lies
+// between: false for fewer than two of either, or a position that can't be
+// read.
 func sameEnds(points []flightplan.Point, recorded []string) bool {
 	if len(points) < 2 || len(recorded) < 2 {
 		return false
@@ -552,12 +477,12 @@ func sameEnds(points []flightplan.Point, recorded []string) bool {
 	return near(points[0], recorded[0]) && near(points[len(points)-1], recorded[len(recorded)-1])
 }
 
-// near reports whether pt is within alternateEndsM of the position
+// near reports whether pt is within endsM of the position
 // recorded, see flightplan.ParsePosition.
 func near(pt flightplan.Point, recorded string) bool {
 	lat, lon, err := flightplan.ParsePosition(recorded)
 
-	return err == nil && position.DistanceM(pt.Lat, pt.Lon, lat, lon) <= alternateEndsM
+	return err == nil && position.DistanceM(pt.Lat, pt.Lon, lat, lon) <= endsM
 }
 
 // has reports whether r has a file at path, as written or not.
@@ -588,49 +513,17 @@ func (r record) matches(path string) bool {
 	})
 }
 
-// write writes r to path, whole or not at all, making its folder: of
-// its newest files only, as many as fit maxRecordFile, which readRecord
-// reads; one more and the whole record would be lost. A newest file that
-// alone doesn't fit is errTooLarge, nothing written.
+// write writes r to path, whole or not at all, making its folder.
 func (r record) write(path string) error {
-	b, err := r.fitted()
+	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return fmt.Errorf("record: %w", err)
 	}
 
-	err = fileio.WriteMkdir(path, b)
+	err = fileio.WriteMkdir(path, append(b, '\n'))
 	if err != nil {
 		return fmt.Errorf("record: %w", err)
 	}
 
 	return nil
-}
-
-// fitted is r as write writes it, its oldest files dropped until it fits
-// maxRecordFile: the copies of the pilot's changes, see KeepChanges, after
-// the others, so that one isn't taken for the pilot's newest route while
-// a file of an older plan is still noted; the newest file never.
-func (r record) fitted() ([]byte, error) {
-	for files := slices.Clone(r.Files); ; {
-		b, err := json.MarshalIndent(record{Files: files}, "", "  ")
-		if err != nil {
-			return nil, err //nolint:wrapcheck // write says what failed
-		}
-
-		b = append(b, '\n')
-
-		switch {
-		case len(b) <= maxRecordFile:
-			return b, nil
-		case len(files) <= 1:
-			return nil, errTooLarge
-		}
-
-		older := files[:len(files)-1]
-
-		// Of none but copies, the oldest copy.
-		drop := max(slices.IndexFunc(older, func(e recorded) bool { return !isKept(e.Path) }), 0)
-
-		files = slices.Delete(files, drop, drop+1)
-	}
 }

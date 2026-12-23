@@ -32,7 +32,7 @@ const (
 	UserFile = "simbrief-user.txt"
 	// simbriefRecordFile, in appDir, records the routes the import wrote,
 	// to tell them from the pilot's while unchanged, see
-	// simbrief.NewestCruise, and their alternates.
+	// simbrief.NewestCruise.
 	simbriefRecordFile = "simbrief-written.json"
 	// importWait bounds an import, SimBrief's answer and the file
 	// written, the EFB app's as the route server does.
@@ -594,30 +594,13 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		aircraft += matchedLog(plan, &matched, unread)
 	}
 
-	notes = append(notes, alternateText(plan, found), s.alternateLoads(plan, ref))
+	notes = append(notes, alternateText(plan))
 
 	if proc := plan.Procedures.String(); proc != "" {
 		notes = slices.Insert(notes, 0, " "+proc+".")
 	}
 
 	return prepared{ref: ref, notes: notes, aircraft: aircraft}
-}
-
-// alternateLoads is what to tell of the fuel of plan's alternate's
-// route, for SkyDemon's aircraft a, nil for none, see
-// simbrief.AlternateLoads, whose planned fuel it logs as Loads' is: ""
-// without either.
-func (s *Import) alternateLoads(plan *simbrief.Plan, a *flightplan.Aircraft) string {
-	if a == nil || plan.Alternate == nil {
-		return ""
-	}
-
-	loads, text := simbrief.AlternateLoads(plan, a)
-	if note := simbrief.PlannedFuelNote(loads); note != "" {
-		s.log.Printf("simbrief: the alternate's weight and balance: %s", note)
-	}
-
-	return text
 }
 
 // matchedLog is what the log adds to the aircraft matched for plan,
@@ -708,13 +691,8 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) outcome {
 
 	switch {
 	case errors.Is(err, simbrief.ErrNotRecorded):
-		// Saved all the same; only counted as the pilot's route, and its
-		// alternate not withheld.
+		// Saved all the same; only counted as the pilot's route.
 		s.log.Printf("simbrief: %s: %v", name, err)
-
-		if plan.Alternate != nil {
-			notes = append(notes, unrecordedText)
-		}
 	case err != nil:
 		s.log.Printf("simbrief: %v", err)
 

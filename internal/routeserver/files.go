@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -175,20 +174,20 @@ func (f *keptRoutes) get(s *Server, r *loaded, routes []*loaded) []*route.Route 
 	return f.routes
 }
 
-// fileRoutes are those of routes, of the file of r, the route served, one
-// of them, that the avionics may get, in the file's order: r, with its
-// names, and the others, with the names kept for them, see peeked, but
-// those withheld, which are never served by themselves. Without mu held.
+// fileRoutes are routes, of the file of r, the route served, one of them,
+// in the file's order: r, with its names, and the others, with the names
+// kept for them, see peeked. Without mu held.
 func (s *Server) fileRoutes(r *loaded, routes []*loaded) []*route.Route {
-	var file []*route.Route
+	file := make([]*route.Route, 0, len(routes))
 
 	for _, l := range routes {
-		switch {
-		case l.ID == r.ID:
-			file = append(file, &r.Route)
-		case !l.withheld:
-			file = append(file, &s.peeked(l).Route)
+		if l.ID == r.ID {
+			l = r
+		} else {
+			l = s.peeked(l)
 		}
+
+		file = append(file, &l.Route)
 	}
 
 	return file
@@ -201,8 +200,7 @@ func (s *Server) fileRoutes(r *loaded, routes []*loaded) []*route.Route {
 // meanwhile, but no route only until its first retry: see held.
 func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 	src := &s.src
-	before, failed := src.err, src.recordFailed
-
+	before := src.err
 	got, held := src.shown(), src.held
 
 	src.held = nil
@@ -213,7 +211,7 @@ func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 
 	switch {
 	case src.err == nil:
-		s.logRoutes(filepath.Base(f.path), read, failed)
+		s.logRoutes(filepath.Base(f.path), read)
 		s.nameLocked()
 	case changed || before == nil || before.Error() != src.err.Error():
 		s.log.Printf("route: %s: %v", filepath.Base(f.path), src.err)
@@ -228,17 +226,14 @@ func (s *Server) loadLocked(f file, changed bool, read *readRoutes) {
 }
 
 // logRoutes logs what of the routes read from the file name is to know:
-// their aircraft, see logAircraft, which are served, see logServed, and
-// why those skipped were left out.
-func (s *Server) logRoutes(name string, read *readRoutes, recordFailed bool) {
+// their aircraft, see logAircraft, how many there are of a file of
+// several, and why those skipped were left out.
+func (s *Server) logRoutes(name string, read *readRoutes) {
 	s.logAircraft(name, s.src.routes)
-	s.logServed(name, read, recordFailed)
 
-	for _, r := range s.src.routes {
-		if r.withheld {
-			s.log.Printf("route: %s: route %d is SimBrief's alternate, as imported: never "+
-				"served by itself", name, r.RouteNumber)
-		}
+	if n := s.src.routes[0].RouteCount; n > 1 {
+		s.log.Printf("route: %s: %d routes, one for each flight, each served from its "+
+			"start, on the ground", name, n)
 	}
 
 	for _, err := range read.skipped {
@@ -246,58 +241,15 @@ func (s *Server) logRoutes(name string, read *readRoutes, recordFailed bool) {
 	}
 }
 
-// logServed logs which of the routes read from the file name are served:
-// how many there are of a file of several. While the import record fails,
-// the routes are its first alone, or those the record had before, the
-// route served kept, see recordFailedOnly, which is logged once: not if
-// the record failed before, as recordFailed says.
-func (s *Server) logServed(name string, read *readRoutes, recordFailed bool) {
-	// SimBrief's alternate is no flight of its own.
-	flights := s.src.routes[0].RouteCount
-
-	for _, r := range s.src.routes {
-		if r.withheld {
-			flights--
-		}
-	}
-
-	switch {
-	case read.recordErr != nil && read.info == nil:
-		s.log.Printf("route: %s: %v, serving only the first route until the record can be read",
-			name, read.recordErr)
-	case read.recordErr != nil:
-		if !recordFailed {
-			s.log.Printf("route: %s: %v, the route served is kept until the record can be read",
-				name, read.recordErr)
-		}
-	case flights > 1:
-		s.log.Printf("route: %s: %d routes, one for each flight, each served from its "+
-			"start, on the ground", name, flights)
-	}
-}
-
 // readRoutes are the routes of a file, see load, with their local names,
 // why those left out were, the error that left out all, when they were
-// read, and the state of their aircraft then. A recordErr leaves the
-// primary route available while the import record is retried, or the
-// routes as the record had them before, see load; info is what the
-// record has of them, nil without.
+// read, and the state of their aircraft then.
 type readRoutes struct {
-	routes    []*loaded
-	skipped   []error
-	recordErr error
-	err       error
-	at        time.Time
-	aircraft  aircraftState
-	info      *recordInfo
-}
-
-// recordInfo is what the import record has of a file's routes, see
-// simbrief.RouteInfo: their name, "" for the file's own, and the numbers
-// of those withheld.
-type recordInfo struct {
-	name string
-	held []int
+	routes   []*loaded
+	skipped  []error
+	err      error
+	at       time.Time
+	aircraft aircraftState
 }
 
 // sameAircraft reports whether the routes' aircraft, which they share, is
@@ -324,14 +276,13 @@ func (r *readRoutes) aircraftErr() error {
 }
 
 // readRoutes reads the routes of f, with their local names, without mu
-// held: the local namers lock themselves. kept, unless nil, is what the
-// import record had of them before, for a record that fails now, see
-// load.
-func (s *Server) readRoutes(f file, record string, kept *recordInfo) readRoutes {
+// held: the local namers lock themselves. record is the import record's
+// path, see load.
+func (s *Server) readRoutes(f file, record string) readRoutes {
 	got := readRoutes{at: time.Now()}
 
 	s.looks.read(f.path + " and its aircraft in " + s.aircraftDir)
-	got.err = got.load(f.path, s.aircraftDir, record, kept)
+	got.err = got.load(f.path, s.aircraftDir, record)
 
 	s.looks.read("the files of the local names of " + f.path)
 
@@ -358,7 +309,6 @@ func (s *Server) readLocked(f file, read *readRoutes) {
 	src := &s.src
 	src.read, src.loadedAt = f, read.at
 	src.routes, src.err = read.routes, read.err
-	src.recordFailed, src.info = read.recordErr != nil, read.info
 	src.route = nil
 
 	if src.err == nil {
@@ -554,10 +504,8 @@ func cruiseMissing(plan *flightplan.Route) string {
 }
 
 // load reads the routes at path in order with their aircraft and the
-// name and alternate, if any, from SimBrief's import record. A record
-// that fails leaves the first route alone, else, with kept, what it had
-// before, see recordFailedOnly.
-func (r *readRoutes) load(path, aircraftDir, record string, kept *recordInfo) error {
+// name, if any, from SimBrief's import record.
+func (r *readRoutes) load(path, aircraftDir, record string) error {
 	b, err := fileio.ReadFileAtMost(path, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
 		return errTooBig
@@ -572,21 +520,8 @@ func (r *readRoutes) load(path, aircraftDir, record string, kept *recordInfo) er
 		return fmt.Errorf("parse: %w", err)
 	}
 
-	name, held, err := simbrief.RouteInfo(record, path, plans)
-
-	switch {
-	case err == nil:
-		r.info = &recordInfo{name: name, held: held}
-	case kept != nil:
-		r.recordErr, r.info, name, held = err, kept, kept.name, kept.held
-	default:
-		// Any later route might be the alternate. The primary is
-		// always first, even if some routes could not be parsed.
-		r.recordErr = err
-		plans = plans[:1]
-	}
-
-	name = cmp.Or(name, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+	name := cmp.Or(simbrief.RouteName(record, path, plans),
+		strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 	out := make([]*loaded, 0, len(plans))
 
 	// The second of identical routes, and so on, is told apart from the
@@ -598,29 +533,13 @@ func (r *readRoutes) load(path, aircraftDir, record string, kept *recordInfo) er
 		first := one.ID
 		same[first]++
 		one.ID = routeID(&one.Route, same[first])
-		one.withheld = slices.Contains(held, one.RouteNumber)
 
 		out = append(out, one)
 	}
 
-	withAlternates(out)
-
 	r.routes, r.skipped = out, skipped
 
 	return nil
-}
-
-// withAlternates lets each of a file's routes know the points of those
-// withheld, SimBrief's alternate, for the EFB app's METARs: see
-// loaded.alternate.
-func withAlternates(routes []*loaded) {
-	for _, r := range routes {
-		for _, held := range routes {
-			if held.withheld {
-				r.alternate = append(r.alternate, held.Points...)
-			}
-		}
-	}
 }
 
 // importRecord is the state of the import record for path, empty for an

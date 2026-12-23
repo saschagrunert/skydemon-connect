@@ -38,7 +38,7 @@ var (
 // OpenVATSIMRoute opens VATSIM's form in the PC's browser, for client, as
 // the log says, filled in with the route of the newest file numbered
 // number, from 1, see RouteParam, 0 for the route handed out: why not,
-// formopen.ErrNoSuchRoute, formopen.ErrRouteSkipped or formopen.ErrAlternate. It doesn't open where
+// formopen.ErrNoSuchRoute or formopen.ErrRouteSkipped. It doesn't open where
 // the same form opened within formopen.OpenEvery: one corrected in
 // SkyDemon meanwhile, e.g. its registration, opens, and so does another
 // route than the one that opened last. A nonempty revision must match
@@ -88,11 +88,19 @@ func (s *Server) airportsNow() []position.Airport {
 }
 
 // codes are the official codes of r's points, by index, for the form's
-// route: openAIP's, or the sim's, see route.Point.Code.
-func codes(r *loaded) []string {
-	out := make([]string, 0, len(r.Points))
+// route, then of its first alternate, if any: openAIP's, or the sim's,
+// see route.Point.Code. The namers name only the route's points, so the
+// alternate gets the code they kept, as peeked has them. Without mu held.
+func (s *Server) codes(r *loaded) []string {
+	out := make([]string, 0, len(r.Points)+1)
 	for _, p := range r.Points {
 		out = append(out, p.Code)
+	}
+
+	if len(r.plan.Alternates) > 0 {
+		for _, name := range s.peek(r.plan.Alternates[:1]) {
+			out = append(out, name.Code)
+		}
 	}
 
 	return out
@@ -108,7 +116,7 @@ func (s *Server) formRouteOf(number int, revision string) (*formopen.Route, erro
 
 	return &formopen.Route{
 		Plan:   &r.plan,
-		Codes:  codes(r),
+		Codes:  s.codes(r),
 		Title:  r.Title(),
 		Number: r.RouteNumber,
 		Count:  r.RouteCount,
@@ -140,18 +148,14 @@ func (s *Server) formRoute(number int, revision string) (*loaded, error) {
 // numbered is the route of routes, a file's, numbered number, served if
 // it is the route served, or why there is none: formopen.ErrNoSuchRoute beyond the
 // file's routes, formopen.ErrRouteSkipped for one that couldn't be read, see
-// readRoutes, and formopen.ErrAlternate for one withheld, see source.choose.
+// readRoutes.
 func numbered(routes []*loaded, served *loaded, number int) (*loaded, error) {
 	if number == served.RouteNumber {
 		return served, nil
 	}
 
 	for _, r := range routes {
-		switch {
-		case r.RouteNumber != number:
-		case r.withheld:
-			return nil, fmt.Errorf("route %d: %w", number, formopen.ErrAlternate)
-		default:
+		if r.RouteNumber == number {
 			return r, nil
 		}
 	}
@@ -215,11 +219,10 @@ const minFormRoutes = 2
 
 // FormRoutes are the routes of the newest file the forms can be filled
 // in with, see OpenVATSIMRoute, by the sim's airports, for the tray's
-// menu: nil for a file of one, besides those never served by themselves,
-// SimBrief's alternate as imported, and while no route is served. served
-// is the number of the route the plugins get. The revision goes back with
-// the number picked, see RevisionParam. It never waits, as Status:
-// it tells what was looked up last.
+// menu: nil for a file of one, and while no route is served. served is
+// the number of the route the plugins get. The revision goes back with
+// the number picked, see RevisionParam. It never waits, as Status: it
+// tells what was looked up last.
 func (s *Server) FormRoutes() ([]route.FormRoute, int, string) {
 	if s.cfg.Off {
 		return nil, 0, ""
@@ -238,10 +241,10 @@ func (s *Server) FormRoutes() ([]route.FormRoute, int, string) {
 
 // formRoutesOf are the routes of routes, a file's, the forms can be
 // filled in with, named by the sim's airports among airports at their
-// ends, see airportsName: those not withheld, nil for fewer than two.
-// Those numbered beyond MaxRoute, which RouteParam can't name, are left
-// out: so a file of thousands of routes still answers within MaxProven,
-// each name being of two of the sim's codes of position.MaxIdent at most.
+// ends, see airportsName: nil for fewer than two. Those numbered beyond
+// MaxRoute, which RouteParam can't name, are left out: so a file of
+// thousands of routes still answers within MaxProven, each name being
+// of two of the sim's codes of position.MaxIdent at most.
 func formRoutesOf(routes []*loaded, airports []position.Airport) []route.FormRoute {
 	var out []route.FormRoute
 
@@ -250,12 +253,8 @@ func formRoutesOf(routes []*loaded, airports []position.Airport) []route.FormRou
 			break
 		}
 
-		if !r.withheld {
-			out = append(
-				out,
-				route.FormRoute{Number: r.RouteNumber, Name: airportsName(r, airports)},
-			)
-		}
+		out = append(out,
+			route.FormRoute{Number: r.RouteNumber, Name: airportsName(r, airports)})
 	}
 
 	if len(out) < minFormRoutes {

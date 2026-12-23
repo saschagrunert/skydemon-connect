@@ -1508,3 +1508,58 @@ func TestParseRoutesOrderAndErrors(t *testing.T) {
 		t.Errorf("routes %+v", routes)
 	}
 }
+
+// A route's alternates are no points of it, wherever they are: with
+// SkyDemon's ToType or without, as in a file published. One without a
+// valid position is left out, and a route of one alone is none.
+func TestParseAlternates(t *testing.T) {
+	t.Parallel()
+
+	const (
+		start = `<PrimaryRoute Start="N510000.00 E0120000.00" Level="2500">`
+		leg   = `<RhumbLineRoute To="N511000.00 E0120000.00" ToType="Aerodrome" Level="MSL" ` +
+			`LevelChange="B" />`
+		skyDemon = `<Alternate To="N512000.00 E0120000.00" ToType="Aerodrome" Level="2500" ` +
+			`LevelChange="B" />`
+		bare = `<Alternate To="N513000.00 E0120000.00" Level="2500" LevelChange="B" />`
+	)
+
+	for _, tc := range []struct {
+		name, legs string
+		want       []float64
+	}{
+		{"none", leg, nil},
+		{"SkyDemon's", leg + skyDemon, []float64{51 + 20.0/60}},
+		{"without its type", leg + bare, []float64{51.5}},
+		{"several", leg + bare + skyDemon, []float64{51.5, 51 + 20.0/60}},
+		{"before a leg", bare + leg, []float64{51.5}},
+		{"broken", leg + `<Alternate /><Alternate To="x" />` + bare, []float64{51.5}},
+	} {
+		routes, skipped, err := flightplan.ParseRoutes(strings.NewReader(
+			`<DivelementsFlightPlanner>`+start+tc.legs+`</PrimaryRoute>`+
+				`</DivelementsFlightPlanner>`), nil)
+		if err != nil || len(skipped) != 0 || len(routes) != 1 {
+			t.Fatalf("%s: %+v, %v, %v", tc.name, routes, skipped, err)
+		}
+
+		r := routes[0]
+		if len(r.Points) != 2 || len(r.Alternates) != len(tc.want) {
+			t.Errorf("%s: %+v", tc.name, r)
+
+			continue
+		}
+
+		for i, a := range r.Alternates {
+			if !near(a.Lat, tc.want[i]) || !a.Aerodrome || a.Type != route.TypeAerodrome {
+				t.Errorf("%s: alternate %+v, want %v", tc.name, a, tc.want[i])
+			}
+		}
+	}
+
+	_, _, err := flightplan.ParseRoutes(strings.NewReader(
+		`<DivelementsFlightPlanner>`+start+skyDemon+`</PrimaryRoute></DivelementsFlightPlanner>`),
+		nil)
+	if err == nil {
+		t.Error("a route of an alternate alone")
+	}
+}

@@ -89,56 +89,6 @@ func TestFlightPlanText(t *testing.T) {
 	}
 }
 
-// An alternate is the file's second route, after the plan's, from the
-// destination at its own level, sharing the aircraft, without a time;
-// the plan's stays the first, which the route server hands out at the
-// departure, with SimBrief's off-block time as its time. Of an aircraft
-// without loading points, neither has a weight and balance, see
-// TestFlightPlanDefaults.
-func TestFlightPlanAlternate(t *testing.T) {
-	t.Parallel()
-
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil || p.Alternate == nil {
-		t.Fatalf("%+v, %v", p, err)
-	}
-
-	b := FlightPlan(p, &flightplan.Aircraft{Name: "Bonanza", Registration: "N123AB"})
-
-	text := string(b)
-	if strings.Count(text, "<AircraftReference ") != 1 ||
-		strings.Count(text, "<PrimaryRoute ") != 1 || strings.Count(text, "<Route ") != 1 ||
-		strings.Count(text, " Time=") != 1 || strings.Contains(text, "WeightBalance") ||
-		strings.Contains(text, "PlannedFuel") {
-		t.Errorf("file\n%s", b)
-	}
-
-	routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(b), fstest.MapFS{})
-	if err != nil || len(skipped) != 0 || len(routes) != 2 {
-		t.Fatalf("%+v, %v, %v\n%s", routes, skipped, err, b)
-	}
-
-	main, alt := routes[0], routes[1]
-	if len(main.Points) != len(p.Points) || main.LevelFt != 33000 || !main.FlightLevel ||
-		main.VFR || len(main.Loads) != 0 || !main.Departure.Equal(p.Departure) ||
-		p.Departure.IsZero() {
-		t.Errorf("main %+v", main)
-	}
-
-	if len(alt.Points) != 3 || alt.LevelFt != 9000 || alt.FlightLevel || alt.VFR ||
-		alt.Points[0].Lat != main.Points[len(main.Points)-1].Lat || len(alt.Loads) != 0 ||
-		!alt.Departure.IsZero() ||
-		alt.Points[1].LevelFt != 9000 || alt.Aircraft.Registration != "N123AB" {
-		t.Errorf("alternate %+v", alt)
-	}
-
-	// Without an alternate, the plan's route alone, as FormatRoutes writes one.
-	p.Alternate = nil
-	if got := FlightPlan(p, nil); bytes.Contains(got, []byte("<Route ")) {
-		t.Errorf("without\n%s", got)
-	}
-}
-
 // The aircraft of the registration is found whatever its dashes and
 // case, in any file; none without.
 func TestMatch(t *testing.T) {
@@ -516,9 +466,9 @@ func TestAircraftName(t *testing.T) {
 }
 
 // Each import writes FileName, replacing it, also as the pilot saved it
-// since: the record has it once, as written last, with its alternate. A
-// file of the names earlier versions wrote, e.g. of the plan's airports,
-// is left as it is. Nothing else is left in the folder.
+// since: the record has it once, as written last. A file of the names
+// earlier versions wrote, e.g. of the plan's airports, is left as it
+// is. Nothing else is left in the folder.
 func TestSave(t *testing.T) {
 	t.Parallel()
 
@@ -528,8 +478,8 @@ func TestSave(t *testing.T) {
 	path := filepath.Join(dir, FileName)
 
 	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil || p.Alternate == nil {
-		t.Fatalf("%+v, %v", p, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	earlier := filepath.Join(dir, "SimBrief EDDK-EDLN.flightplan")
@@ -552,14 +502,8 @@ func TestSave(t *testing.T) {
 			t.Errorf("%s: file %q, %v", what, b, err)
 		}
 
-		var alternate []string
-		if p.Alternate != nil {
-			alternate = alternatePositions(p.Alternate)
-		}
-
 		r := readRecord(recordPath)
-		if len(r.Files) != 1 || r.Files[0].Path != path || r.Files[0].SHA256 != sum(b) ||
-			!slices.Equal(r.Files[0].Alternate, alternate) {
+		if len(r.Files) != 1 || r.Files[0].Path != path || r.Files[0].SHA256 != sum(b) {
 			t.Errorf("%s: record %+v", what, r)
 		}
 	}
@@ -574,7 +518,6 @@ func TestSave(t *testing.T) {
 	}
 
 	p.LevelFt = 4500
-	p.Alternate = nil
 
 	save("saved since")
 
@@ -692,14 +635,14 @@ func TestRouteName(t *testing.T) {
 		{"no record", filepath.Join(dir, "none.json"), path, written, ""},
 		{"none", "", path, written, ""},
 	} {
-		if got := nameIn(t, tc.record, tc.path, tc.routes); got != tc.want {
+		if got := RouteName(tc.record, tc.path, tc.routes); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.what, got, tc.want)
 		}
 	}
 
 	// As after a write that failed, with the entry before still there, the
 	// newest has other ends than the file.
-	r = readRecord(recordPath).also(path, nil, nil).
+	r = readRecord(recordPath).also(path, nil).
 		named("SimBrief EDDK-EDDP",
 			[]string{flightplan.Position(50.87, 7.14), flightplan.Position(51.42, 12.24)}, "")
 	if got := r.nameOf(path, written); got != named {
@@ -709,7 +652,7 @@ func TestRouteName(t *testing.T) {
 
 // The record has the file before it is written, keeping the entry of the
 // file there before, so that the route server, which may read the file
-// at once, finds its alternate, and should the write fail, the one there
+// at once, finds its name, and should the write fail, the one there
 // is still the import's; once written, the record has the new file
 // alone. A folder that isn't there is an error.
 func TestSaveRecordedFirst(t *testing.T) {
@@ -743,7 +686,7 @@ func TestSaveRecordedFirst(t *testing.T) {
 		return r.write(recordAt)
 	}
 
-	err = save(dir, data, nil, "SimBrief EDDK-EDLN", nil, "", recordPath, testutil.Log(t), write)
+	err = save(dir, data, "SimBrief EDDK-EDLN", nil, "", recordPath, testutil.Log(t), write)
 	if err != nil || len(writes) != 2 {
 		t.Fatalf("%v, %d writes", err, len(writes))
 	}
@@ -812,10 +755,10 @@ func TestRecordPruned(t *testing.T) {
 
 	var r record
 	for i := range maxRecorded + 5 {
-		r = r.add(fmt.Sprintf("file %d", i), []byte{byte(i)}, nil)
+		r = r.add(fmt.Sprintf("file %d", i), []byte{byte(i)})
 	}
 
-	r = r.add("FILE 24", []byte("again"), nil)
+	r = r.add("FILE 24", []byte("again"))
 
 	if len(r.Files) != maxRecorded || r.Files[0].Path != "file 5" ||
 		r.Files[maxRecorded-1].Path != "FILE 24" || r.Files[maxRecorded-2].Path != "file 23" {
@@ -850,15 +793,15 @@ func TestSaveNotRecorded(t *testing.T) {
 	}
 }
 
-// Without SimBrief's fuel and payload, the route and its alternate are
-// loaded by the aircraft's defaults, as SkyDemon loads it for a new
-// route, its first tank's as the planned fuel.
+// Without SimBrief's fuel and payload, the route is loaded by the
+// aircraft's defaults, as SkyDemon loads it for a new route, its first
+// tank's as the planned fuel.
 func TestFlightPlanDefaults(t *testing.T) {
 	t.Parallel()
 
 	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil || p.Alternate == nil {
-		t.Fatalf("%+v, %v", p, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	p.Fuel, p.Payload = Fuel{}, Payload{}
@@ -872,10 +815,9 @@ func TestFlightPlanDefaults(t *testing.T) {
 	})
 
 	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(b), fstest.MapFS{})
-	if err != nil || len(routes) != 2 || len(routes[0].Loads) != 3 ||
-		len(routes[1].Loads) != 3 ||
-		strings.Count(string(b), `Rules="Mixed" PlannedFuel="150.000000">`) != 2 ||
-		strings.Count(string(b), `<LoadingPoint Name="Tips" Weight="40.00" />`) != 2 {
+	if err != nil || len(routes) != 1 || len(routes[0].Loads) != 3 ||
+		strings.Count(string(b), `Rules="Mixed" PlannedFuel="150.000000">`) != 1 ||
+		strings.Count(string(b), `<LoadingPoint Name="Tips" Weight="40.00" />`) != 1 {
 		t.Errorf("defaults: %+v, %v\n%s", routes, err, b)
 	}
 }

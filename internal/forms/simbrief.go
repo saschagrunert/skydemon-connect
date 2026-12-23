@@ -32,15 +32,20 @@ func (p *Plan) SimBrief() (string, error) {
 }
 
 // SimBriefLink is SimBrief's dispatch page filled in with the plan: the
-// departure and destination, the aircraft, see simbriefAircraft, the
-// callsign, the passengers, the fuel at the start and the baggage, the
-// cruising altitude in feet, also of a flight level, the rules, the
-// off-block date and time in UTC, and the route with its coordinates to
-// the second. What the plan doesn't know, or SimBrief wouldn't take, e.g.
-// ZZZZ, is left out, for the pilot to fill in there. Where the URL would
-// be longer than maxURL with the fuel and the baggage, they are left out,
-// their units with them, so that the page opens with the route, which is
-// reported; ErrTooLongSimBrief where it would be without them too.
+// departure, destination and alternate, the aircraft, see
+// simbriefAircraft, the callsign, the passengers, the fuel at the start
+// and the baggage, the cruising altitude in feet, also of a flight
+// level, the rules, the off-block date and time in UTC, and the route
+// with its coordinates to the second. What the plan doesn't know, or
+// SimBrief wouldn't take, e.g. ZZZZ, is left out, for the pilot to fill
+// in there. Where the URL would be longer than maxURL with the fuel and
+// the baggage, they are left out, their units with them, so that the
+// page opens with the route, which is reported; ErrTooLongSimBrief
+// where it would be without them too.
+//
+// altn, "Alternate", an ICAO code, is as SimBrief's API documentation
+// names it; without it SimBrief picks the alternate itself. That the
+// dispatch page takes it is UNCONFIRMED.
 //
 // reg and pax are as SimBrief's Dispatch Redirect Guide on Navigraph's
 // forum, for this page, names them, "Aircraft Registration" and
@@ -93,6 +98,7 @@ func (p *Plan) simbriefURL(w simbriefWeights) (string, error) {
 	params := [][2]string{
 		{"orig", known(p.Departure)},
 		{"dest", known(p.Destination)},
+		{"altn", known(p.Alternate)},
 		{"type", typ},
 		{"reg", reg},
 		{"callsign", flightCallsign(p.Callsign)},

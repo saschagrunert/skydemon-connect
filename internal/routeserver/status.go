@@ -98,8 +98,8 @@ func airportsAt(points []route.Point, airports []position.Airport) []string {
 }
 
 // alternatesAt are the codes of the sim's airports, among airports, at
-// the aerodromes of points, those of the routes withheld, see
-// loaded.alternate, each once, as airportsAt finds them: nil for none.
+// a route's alternates points, each once, as airportsAt finds them: nil
+// for none.
 func alternatesAt(points []route.Point, airports []position.Airport) []string {
 	var out []string
 

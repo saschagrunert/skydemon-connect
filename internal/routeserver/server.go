@@ -225,8 +225,8 @@ type Config struct {
 	// AheadFile keeps the route files dated ahead of the PC's clock
 	// across starts, see ahead: "" for none.
 	AheadFile string
-	// SimBriefRecord is the file recording the imports' names and
-	// alternates, see simbrief.RouteInfo. Empty without one.
+	// SimBriefRecord is the file recording the imports' names, see
+	// simbrief.RouteName. Empty without one.
 	SimBriefRecord string
 	// SimBriefPounds is whether the pilot's latest SimBrief plan, the
 	// one fetched last, gives its weights in pounds: SimBrief's dispatch
@@ -734,7 +734,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out := kept.Route
 	out.Told = told
 	out.Airports = airportsAt(out.Points, airports)
-	out.Alternates = alternatesAt(kept.alternate, airports)
+	out.Alternates = alternatesAt(kept.plan.Alternates, airports)
 	out.FormRoutes = formRoutesOf(got.routes, airports)
 
 	if len(out.FormRoutes) > 0 {

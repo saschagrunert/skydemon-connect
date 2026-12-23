@@ -13,7 +13,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
-	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 const (
@@ -36,72 +35,43 @@ const (
 // cruise profile, if any, see PickCruise, and its departure time. Its
 // weight and balance and planned fuel are SimBrief's block fuel and
 // payload, in a's tanks and on its seats and baggage points, else a's
-// defaults, see Loads; without a, none is written. p's alternate, if
-// any, is a second route after it, from the destination, as SkyDemon
-// saves a plan of several flights, at its own cruise altitude, with its
-// own cruise profile and the same payload, with SimBrief's fuel at the
-// destination, see AlternateLoads, without a time; the route server
-// hands out the first at the departure. See
+// defaults, see Loads; without a, none is written. p's alternate, if any,
+// is the route's alternate in SkyDemon, at its own level. See
 // flightplan.FormatRoutes for what of it is CONFIRMED to open in
 // SkyDemon.
 func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
-	var loads, altLoads []route.Load
-	if a != nil {
-		loads, _ = Loads(p, a)
-		altLoads, _ = AlternateLoads(p, a)
-	}
-
-	main := routeOf(p.Points, p.LevelFt, p.FlightLevel, p.VFR, a, loads, p.Cruise.Profile)
-	main.Departure = p.Departure
-
-	if p.Alternate == nil {
-		return flightplan.FormatRoutes(&main)
-	}
-
-	alt := p.Alternate
-	second := routeOf(alt.Points, alt.LevelFt, alt.FlightLevel, p.VFR, a, altLoads,
-		alt.Cruise.Profile)
-
-	return flightplan.FormatRoutes(&main, &second)
-}
-
-// routeOf is a route of points, from the first at levelFt, a flight
-// level or not, each leg at it too, VFR or not, for aircraft a, nil for
-// none, loaded as loads has it, at its cruise profile, "" for none.
-func routeOf(
-	points []Point,
-	levelFt int,
-	atFlightLevel, vfr bool,
-	a *flightplan.Aircraft,
-	loads []route.Load,
-	cruise string,
-) flightplan.Route {
 	r := flightplan.Route{
-		Points:           make([]flightplan.Point, 0, len(points)),
-		LevelFt:          levelFt,
-		FlightLevel:      atFlightLevel,
-		VFR:              vfr,
-		CruiseProfile:    cruise,
+		Points:           make([]flightplan.Point, 0, len(p.Points)),
+		LevelFt:          p.LevelFt,
+		FlightLevel:      p.FlightLevel,
+		VFR:              p.VFR,
+		CruiseProfile:    p.Cruise.Profile,
+		Departure:        p.Departure,
 		AircraftReferred: a != nil,
 	}
 
 	if a != nil {
-		r.Aircraft, r.Loads = a.Aircraft, slices.Clone(loads)
+		r.Aircraft = a.Aircraft
+		r.Loads, _ = Loads(p, a)
 	}
 
-	for i, pt := range points {
-		level := levelFt
-		if i == 0 {
-			level = 0
+	for i, pt := range p.Points {
+		leg := flightplan.Point{Lat: pt.Lat, Lon: pt.Lon, Type: pt.Type}
+		if i > 0 {
+			leg.LevelFt, leg.FlightLevel = p.LevelFt, p.FlightLevel
 		}
 
-		r.Points = append(r.Points, flightplan.Point{
-			Lat: pt.Lat, Lon: pt.Lon, LevelFt: level, FlightLevel: i > 0 && atFlightLevel,
-			Type: pt.Type,
-		})
+		r.Points = append(r.Points, leg)
 	}
 
-	return r
+	if alt := p.Alternate; alt != nil {
+		r.Alternates = []flightplan.Point{{
+			Lat: alt.Lat, Lon: alt.Lon, Type: alt.Type,
+			LevelFt: alt.LevelFt, FlightLevel: alt.FlightLevel,
+		}}
+	}
+
+	return flightplan.FormatRoutes(&r)
 }
 
 // Writer remembers the last route this import wrote, even without a
@@ -112,24 +82,19 @@ type Writer struct {
 
 // Save writes p, for aircraft a, nil for none, see FlightPlan, into
 // SkyDemon's routes folder dir as FileName, whole, replacing the file
-// there, also one the pilot changed since, e.g. saved in SkyDemon: a plan
-// is kept by saving it as another route in SkyDemon. The file written
-// goes into the record at recordPath, "" for none, with its alternate's
-// route and its route's name, see RouteInfo, so that NewestCruise tells
-// it from the pilot's routes; that failing is ErrNotRecorded: the file
-// is saved. A record there that is none, e.g. corrupt, is logged to l,
-// and one that can't be read now is ErrRecord, nothing saved, see save.
+// there, also one the pilot changed since, e.g. saved in SkyDemon: a
+// plan is kept by saving it as another route in SkyDemon. The file
+// written goes into the record at recordPath, "" for none, with its
+// route's name, see RouteName, so that NewestCruise tells it from the
+// pilot's routes; that failing is ErrNotRecorded: the file is saved. A
+// record there that is none, e.g. corrupt, is logged to l, and one that
+// can't be read now is ErrRecord, nothing saved, see save.
 func (w *Writer) Save(
 	dir string, p *Plan, a *flightplan.Aircraft, recordPath string, l *log.Logger,
 ) error {
-	var alternate []string
-	if p.Alternate != nil {
-		alternate = alternatePositions(p.Alternate)
-	}
-
 	data := FlightPlan(p, a)
 
-	err := save(dir, data, alternate, routeName(p), endsOf(p), planKey(p), recordPath, l,
+	err := save(dir, data, routeName(p), endsOf(p), planKey(p), recordPath, l,
 		record.write)
 	if err == nil || errors.Is(err, ErrNotRecorded) {
 		w.path, w.checksum = filepath.Join(dir, FileName), sum(data)
@@ -141,7 +106,7 @@ func (w *Writer) Save(
 // namePrefix starts a route's name, see routeName.
 const namePrefix = "SimBrief "
 
-// routeName is the name of p's route, its file's, see RouteInfo, e.g.
+// routeName is the name of p's route, its file's, see RouteName, e.g.
 // "SimBrief EDDK-EDLN", as earlier versions named the files: of p's
 // name, see Plan.Name.
 func routeName(p *Plan) string { return namePrefix + p.Name() }
@@ -153,37 +118,25 @@ func endsOf(p *Plan) []string {
 		return nil
 	}
 
-	return positions([]Point{p.Points[0], p.Points[len(p.Points)-1]})
-}
+	first, last := p.Points[0], p.Points[len(p.Points)-1]
 
-// alternatePositions are the positions of a's points, for the record, see
-// RouteInfo.
-func alternatePositions(a *Alternate) []string { return positions(a.Points) }
-
-// positions are the positions of points, as FlightPlan writes them.
-func positions(points []Point) []string {
-	out := make([]string, 0, len(points))
-	for _, pt := range points {
-		out = append(out, flightplan.Position(pt.Lat, pt.Lon))
+	return []string{
+		flightplan.Position(first.Lat, first.Lon), flightplan.Position(last.Lat, last.Lon),
 	}
-
-	return out
 }
 
-// save is Save of the file's data, of the plan's alternate's positions,
-// nil for none, its route's name and ends, see routeName and endsOf, the
-// plan, see planKey, and so on, with write writing the record: a test's,
-// to fail it.
+// save is Save of the file's data, its route's name and ends, see
+// routeName and endsOf, the plan, see planKey, and so on, with write
+// writing the record: a test's, to fail it.
 //
 // The record has the file before it is at its path: the route server,
-// which may read it at once, then finds its alternate, see RouteInfo. The
+// which may read it at once, then finds its name, see RouteName. The
 // entry of the file there before stays until the file is replaced, see
-// record.also: should the write fail, e.g. on a file held busy, that file
-// is still the import's, and its alternate withheld; the record before is
-// then written back, so that the plan not written isn't taken as the
-// file's, see Edited. Should only the
-// record written once saved fail, the one written before, of the same
-// file, does: it is recorded.
+// record.also: should the write fail, e.g. on a file held busy, that
+// file is still the import's; the record before is then written back,
+// so that the plan not written isn't taken as the file's, see Edited.
+// Should only the record written once saved fail, the one written
+// before, of the same file, does: it is recorded.
 //
 // A record there that is none for good, e.g. of an older version, larger
 // than maxRecordFile, is logged to l: the record written begins
@@ -193,7 +146,6 @@ func positions(points []Point) []string {
 func save(
 	dir string,
 	data []byte,
-	alternate []string,
 	name string, ends []string, plan, recordPath string,
 	l *log.Logger,
 	write func(r record, path string) error,
@@ -210,7 +162,7 @@ func save(
 
 	path := filepath.Join(dir, FileName)
 	early := recordPath != "" &&
-		write(rec.also(path, data, alternate).named(name, ends, plan), recordPath) == nil
+		write(rec.also(path, data).named(name, ends, plan), recordPath) == nil
 
 	err = fileio.Write(path, data)
 	if err != nil {
@@ -228,7 +180,7 @@ func save(
 		return nil
 	}
 
-	err = write(rec.add(path, data, alternate).named(name, ends, plan), recordPath)
+	err = write(rec.add(path, data).named(name, ends, plan), recordPath)
 	if err != nil && !early {
 		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}

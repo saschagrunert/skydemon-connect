@@ -84,6 +84,9 @@ type Plan struct {
 	// Departure and Destination are ICAO codes, openAIP's or the sim's,
 	// ZZZZ without one, with DEP/ and DEST/ in Other.
 	Departure, Destination string
+	// Alternate is the route's first alternate's code, as Destination,
+	// with ALTN/ in Other, "" without an alternate.
+	Alternate string
 	// OffBlock is the time planned for off blocks, UTC.
 	OffBlock time.Time
 	// SpeedKt is the true airspeed at the cruising level.
@@ -105,7 +108,7 @@ type Plan struct {
 	// Other is item 18, e.g. DOF/261128 REG/DEXXX.
 	Other []string
 	// Remarks are what the form has no field for, which it would drop from
-	// item 18: DEP/, DEST/ and TYP/, e.g. "DEP 5052N00709E".
+	// item 18: DEP/, DEST/, ALTN/ and TYP/, e.g. "DEP 5052N00709E".
 	Remarks string
 	// Registration is SkyDemon's aircraft's, as it has it, e.g. D-EXXX,
 	// "" without one or for one that isn't letters, digits and dashes,
@@ -150,10 +153,11 @@ var (
 // New is the plan of r, for an off-block time after now, with the
 // aerodromes of SkyDemon's route looked up among airports. codes are the
 // official codes of r's points, an aerodrome's ICAO code or a navaid's
-// identifier, by index, "" for a point without, e.g. from openAIP: the
-// route names a point by its code instead of its coordinates, and the
-// departure and destination are their aerodromes' codes before the
-// sim's. nil is none.
+// identifier, by index, "" for a point without, e.g. from openAIP, and
+// after them that of r's first alternate, if any: the route names a point
+// by its code instead of its coordinates, and the departure, destination
+// and alternate are their aerodromes' codes before the sim's. nil is
+// none.
 func New(r *flightplan.Route, airports []position.Airport, codes []string,
 	now time.Time,
 ) (Plan, error) {
@@ -182,8 +186,6 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		return Plan{}, errTooShort
 	}
 
-	off := offBlock(now, r.Departure)
-
 	// The route's level, else its highest leg's, as SkyDemon's Level may
 	// be MSL with altitudes for the legs.
 	level, flightLevel := r.PlannedLevel()
@@ -197,7 +199,8 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		Transponder:  "",
 		Departure:    "",
 		Destination:  "",
-		OffBlock:     off,
+		Alternate:    "",
+		OffBlock:     offBlock(now, r.Departure),
 		SpeedKt:      tas(r.Performance, level),
 		LevelFt:      level,
 		FlightLevel:  flightLevel && !r.VFR,
@@ -216,35 +219,22 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 
 	p.Equipment, p.Transponder = equipment(r.Equipment)
 
-	first, last := r.Points[0], r.Points[len(r.Points)-1]
-	dep, depPos := aerodrome(first, codeAt(codes, 0), airports)
-	dest, destPos := aerodrome(last, codeAt(codes, len(r.Points)-1), airports)
-	p.Departure, p.Destination = dep, dest
 	p.Route = route(r.Points, codes, coordinates)
 	p.PreciseRoute = route(r.Points, codes, preciseCoordinates)
 
-	typ, typText := aircraftType(r.Aircraft.Type)
-	p.Type = typ
-
-	e := r.Equipment
-
-	p.Other = item18(
-		"PBN/"+word(e.PBN), "NAV/"+text(e.NAV), "COM/"+text(e.COM),
-		"DEP/"+depPos, "DEST/"+destPos, "DOF/"+off.Format("060102"),
-		"REG/"+p.Callsign, "TYP/"+typText, "CODE/"+ident.HexCode(e.HexCode),
-	)
-
-	p.Remarks = remarks(depPos, destPos, typText)
+	p.name(r, airports, codes)
 
 	return p, nil
 }
 
-// remarks are DEP/, DEST/ and TYP/ for the form's remarks, which has no
-// fields for them, e.g. "DEP 5052N00709E".
-func remarks(dep, dest, typ string) string {
+// remarks are DEP/, DEST/, ALTN/ and TYP/ for the form's remarks, which
+// has no fields for them, e.g. "DEP 5052N00709E".
+func remarks(dep, dest, alternate, typ string) string {
 	var out []string
 
-	for _, kv := range [][2]string{{"DEP", dep}, {"DEST", dest}, {"TYP", typ}} {
+	for _, kv := range [][2]string{
+		{"DEP", dep}, {"DEST", dest}, {"ALTN", alternate}, {"TYP", typ},
+	} {
 		if kv[1] != "" {
 			out = append(out, kv[0]+" "+kv[1])
 		}
@@ -275,7 +265,7 @@ func (p *Plan) URL() (string, error) {
 		{"speed", positive(p.SpeedKt)},
 		{"enroute_time", duration(p.EET)},
 		{"fuel_time", duration(p.Endurance)},
-		{"alternate", ""},
+		{"alternate", p.Alternate},
 		{"rmk", p.Remarks},
 		{"pbn", p.other("PBN")},
 		{"nav", p.other("NAV")},
@@ -331,15 +321,49 @@ func (p *Plan) message(route string) string {
 		other = "0"
 	}
 
+	alternate := ""
+	if p.Alternate != "" {
+		alternate = " " + p.Alternate
+	}
+
 	// Items 13 and 16 have a time, also of a plan without one, as ICAO
 	// asks.
-	return fmt.Sprintf("(FPL-%s-%sG\n-%s/%s-%s/%s\n-%s%s\n-%s%s %s\n-%s%s\n-%s)",
+	return fmt.Sprintf("(FPL-%s-%sG\n-%s/%s-%s/%s\n-%s%s\n-%s%s %s\n-%s%s%s\n-%s)",
 		p.Callsign, rules,
 		or(p.Type, typeUnknown), or(p.Wake, wakeUnknown),
 		or(p.Equipment, equipmentUnknown), or(p.Transponder, equipmentUnknown),
 		p.Departure, or(clock(p, "1504"), "0000"),
 		or(p.speed(), speedUnknown), or(p.level(), levelUnknown), route,
-		p.Destination, or(duration(p.EET), "0000"), other)
+		p.Destination, or(duration(p.EET), "0000"), alternate, other)
+}
+
+// name fills in the codes of r's aerodromes, among airports and codes, see
+// New, and of its aircraft's type, and Other and Remarks, which have what
+// has no code.
+func (p *Plan) name(r *flightplan.Route, airports []position.Airport, codes []string) {
+	first, last := r.Points[0], r.Points[len(r.Points)-1]
+	dep, depPos := aerodrome(first, codeAt(codes, 0), airports)
+	dest, destPos := aerodrome(last, codeAt(codes, len(r.Points)-1), airports)
+	p.Departure, p.Destination = dep, dest
+
+	altPos := ""
+	if len(r.Alternates) > 0 {
+		p.Alternate, altPos = aerodrome(r.Alternates[0], codeAt(codes, len(r.Points)), airports)
+	}
+
+	typ, typText := aircraftType(r.Aircraft.Type)
+	p.Type = typ
+
+	e := r.Equipment
+
+	p.Other = item18(
+		"PBN/"+word(e.PBN), "NAV/"+text(e.NAV), "COM/"+text(e.COM),
+		"DEP/"+depPos, "DEST/"+destPos, "DOF/"+p.OffBlock.Format("060102"),
+		"REG/"+p.Callsign, "TYP/"+typText, "CODE/"+ident.HexCode(e.HexCode),
+		"ALTN/"+altPos,
+	)
+
+	p.Remarks = remarks(depPos, destPos, altPos, typText)
 }
 
 // or is s, else the placeholder.
@@ -507,7 +531,7 @@ var icaoRE = regexp.MustCompile(`^[A-Z]{4}$`)
 
 // aerodrome is the ICAO code of an aerodrome of the route: its official
 // code, if it is one, else the sim's airport's at it, else ZZZZ and the
-// point's position for DEP/ or DEST/.
+// point's position for DEP/, DEST/ or ALTN/.
 func aerodrome(p flightplan.Point, code string, airports []position.Airport) (string, string) {
 	if p.Aerodrome {
 		if icaoRE.MatchString(code) {

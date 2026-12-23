@@ -28,12 +28,6 @@ const (
 	// none of SkyDemon's aircraft has.
 	noAircraftText = " No aircraft of its registration in SkyDemon: pick the aircraft in " +
 		"SkyDemon."
-	// unrecordedText follows the alternate's text where the record of
-	// the file couldn't be written, so that the route server doesn't
-	// know the alternate's route, see simbrief.RouteInfo.
-	unrecordedText = " SkyDemonConnect couldn't note the file as its own, so the " +
-		"alternate's route is handed out as any route of several, after landing at the " +
-		"destination."
 	// askText asks whether to replace the file, of the plan and the
 	// file's name, which the pilot changed since, see Import.keepOrAsk.
 	askText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
@@ -365,10 +359,9 @@ func otherType(plan *simbrief.Plan, matched *simbrief.Matched) bool {
 		plan.AircraftType != "" && simbrief.TypeOf(&matched.Aircraft) != ""
 }
 
-// alternateText is what to tell of plan's alternate, its second route,
-// with its cruise profile, of SkyDemon's aircraft found or not: "" without
-// one.
-func alternateText(plan *simbrief.Plan, found bool) string {
+// alternateText is what to tell of plan's alternate, the route's in
+// SkyDemon: "" without one.
+func alternateText(plan *simbrief.Plan) string {
 	alt := plan.Alternate
 	if alt == nil {
 		if altErr, ok := errors.AsType[*simbrief.AlternateError](plan.AlternateErr); ok {
@@ -379,17 +372,6 @@ func alternateText(plan *simbrief.Plan, found bool) string {
 		return ""
 	}
 
-	text := " The alternate " + cmp.Or(alt.Ident, unknownICAO) + " is its second route, from " +
-		cmp.Or(plan.Destination, unknownICAO)
-	if proc := alt.Procedures.String(); proc != "" {
-		text += ", " + proc
-	}
-
-	text += "."
-
-	if c := alt.Cruise.String(); found && c != "" {
-		text += " The alternate's cruise profile: " + c + "."
-	}
-
-	return text
+	return " SimBrief's alternate " + cmp.Or(alt.Ident, unknownICAO) +
+		" is set as the route's alternate."
 }

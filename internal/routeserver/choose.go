@@ -56,12 +56,6 @@ const stopFor = 20 * time.Second
 //     go back to the first route while taxiing in.
 //  4. Else the first route whose start is there: one before current,
 //     for a flight started at its start, or the aircraft moved there.
-//
-// A route withheld, SimBrief's alternate as imported, see Config.SimBriefRecord,
-// also once SkyDemon saved the file, is never chosen, not by rule 2 after
-// landing at the destination either: so the avionics never load it by
-// themselves, nor does anything done at a route's start happen at the
-// destination.
 func choose(
 	routes []*loaded, current int, since time.Time, f position.Flight, ok bool,
 ) (int, bool) {
@@ -105,11 +99,11 @@ func laterRoute(i, current int, flown bool, stopped time.Duration) (int, bool) {
 }
 
 // firstAtStart is the index of the first of routes from to before to
-// whose start the aircraft of s is at, see atStart, but those withheld,
-// and whether there is one.
+// whose start the aircraft of s is at, see atStart, and whether there is
+// one.
 func firstAtStart(routes []*loaded, from, to int, s position.Sample) (int, bool) {
 	for i := from; i < to; i++ {
-		if !routes[i].withheld && atStart(routes[i], s) {
+		if atStart(routes[i], s) {
 			return i, true
 		}
 	}
@@ -224,31 +218,31 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 // adopt serves the route of ID holds, which a plugin holds, see
 // HoldsParam, and reports whether that is another: while fresh, the
 // aircraft not known to be on the ground, as when the server started in
-// flight, e.g. after a crash. It would serve the file's first route else,
-// which choose keeps in the air, and which would replace the route flown
-// in the avionics and the EFB app. So also before the sim sent a position,
-// or placed the aircraft, see position.Flight.Placed, which a pause in the
-// air keeps from it: served the first route then, a plugin would hold that
-// one next. Only a route of the file, not one withheld, is adopted, once:
-// the first plugin to hold one of them decides. On the ground, the
-// aircraft's position decides, see choose: but where the route held
-// starts there too, taxiing, it is adopted, as where several routes start
-// at the same airport, e.g. circuits at A and then a flight from A, only
-// the plugin tells the one loaded for the next flight from the first. It
-// follows the one before where the aircraft is at its end, as choose
-// would have had it after that landing. The route held that ends there,
-// taxiing, is adopted too, as the one flown, see heldAtEnd: the next
-// look's choose goes on from it to the next route after it that starts
-// there. That one follows none, as the one adopted wasn't flown since it
-// was chosen: the avionics ask before they load it over a flight plan
-// changed with procedures, see route.Route.Follows. Where no later route
-// starts there, e.g. back at A after a round trip of two routes, choose
-// goes back to the first that does, as without the adoption.
-// There a plugin that holds nothing or the route served decides nothing,
-// e.g. the EFB app asking before the G1000, which holds the next
-// flight's: fresh stays until choose serves another route, a plugin asks
-// in the air, see deciding, or a save of the file ends it, see
-// onGroundAgain.
+// flight, e.g. after a crash. It would serve the file's first route
+// else, which choose keeps in the air, and which would replace the
+// route flown in the avionics and the EFB app. So also before the sim
+// sent a position, or placed the aircraft, see position.Flight.Placed,
+// which a pause in the air keeps from it: served the first route then,
+// a plugin would hold that one next. Only a route of the file is
+// adopted, once: the first plugin to hold one of them decides. On the
+// ground, the aircraft's position decides, see choose: but where the
+// route held starts there too, taxiing, it is adopted, as where several
+// routes start at the same airport, e.g. circuits at A and then a
+// flight from A, only the plugin tells the one loaded for the next
+// flight from the first. It follows the one before where the aircraft
+// is at its end, as choose would have had it after that landing. The
+// route held that ends there, taxiing, is adopted too, as the one
+// flown, see heldAtEnd: the next look's choose goes on from it to the
+// next route after it that starts there. That one follows none, as the
+// one adopted wasn't flown since it was chosen: the avionics ask before
+// they load it over a flight plan changed with procedures, see
+// route.Route.Follows. Where no later route starts there, e.g. back at
+// A after a round trip of two routes, choose goes back to the first
+// that does, as without the adoption. There a plugin that holds nothing
+// or the route served decides nothing, e.g. the EFB app asking before
+// the G1000, which holds the next flight's: fresh stays until choose
+// serves another route, a plugin asks in the air, see deciding, or a
+// save of the file ends it, see onGroundAgain.
 func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
 	i, decides := src.deciding(holds, f, ok)
 	if !decides {
@@ -273,13 +267,13 @@ func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
 	return true
 }
 
-// deciding is the index of the route of ID holds, of the file, not one
-// withheld, and whether that request decides adopt's route, in flight f,
-// ok if there is one: while fresh, but not on the ground for none or the
-// route served. Once a plugin asked on the ground, or a look saw the
-// aircraft there, see chooseLocked, the server didn't start in flight:
-// fresh no longer once in the air, and none decides until then, e.g. in
-// the sim's Esc menu.
+// deciding is the index of the route of ID holds, of the file, and
+// whether that request decides adopt's route, in flight f, ok if there
+// is one: while fresh, but not on the ground for none or the route
+// served. Once a plugin asked on the ground, or a look saw the aircraft
+// there, see chooseLocked, the server didn't start in flight: fresh no
+// longer once in the air, and none decides until then, e.g. in the
+// sim's Esc menu.
 func (src *source) deciding(holds string, f position.Flight, ok bool) (int, bool) {
 	if !src.fresh {
 		return 0, false
@@ -294,7 +288,7 @@ func (src *source) deciding(holds string, f position.Flight, ok bool) (int, bool
 
 	src.grounded = src.grounded || ground
 
-	i := slices.IndexFunc(src.routes, func(r *loaded) bool { return r.ID == holds && !r.withheld })
+	i := slices.IndexFunc(src.routes, func(r *loaded) bool { return r.ID == holds })
 
 	return i, holds != "" && i >= 0 && (!ground || i != src.chosen)
 }
@@ -308,7 +302,7 @@ func (src *source) heldAtStart(i int, s position.Sample) (string, bool) {
 		return "", false
 	}
 
-	if i > 0 && !src.routes[i-1].withheld && atEnd(src.routes[i-1], s) {
+	if i > 0 && atEnd(src.routes[i-1], s) {
 		return src.routes[i-1].ID, true
 	}
 
@@ -343,7 +337,7 @@ func onGround(f position.Flight, ok bool) bool { return ok && f.Live && f.Sample
 // route flown, or at the start of the route served. A route the pilot
 // picked is no longer: see pick.
 func (src *source) first(flight func() (position.Flight, bool)) {
-	if src.sameFile() && !src.routes[src.chosen].withheld {
+	if src.sameFile() {
 		return
 	}
 
@@ -480,15 +474,11 @@ const (
 // the one at index of the file's routes before, and whether one is like
 // it at all: it starts where flown does; more so with the same end, most
 // with the same points. Of two as like it, the one nearer index, e.g. of
-// identical circuits. One withheld is like none.
+// identical circuits.
 func like(routes []*loaded, flown *loaded, index int) (int, bool) {
 	best, most := 0, unlike
 
 	for i, r := range routes {
-		if r.withheld {
-			continue
-		}
-
 		how := likeness(r.Points, flown.Points)
 		if how > most || how == most && how > unlike && abs(i-index) < abs(best-index) {
 			best, most = i, how

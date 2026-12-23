@@ -92,8 +92,8 @@ type request struct {
 	Token string `json:"token"`
 	// File, Ago and Routes are save's: the file's name without its
 	// extension, how long ago it was saved, in seconds, and its routes;
-	// Routes also import's: SimBrief's plan, and its alternate's, and
-	// plan's, SimBrief's latest, which the EFB app has it import.
+	// Routes also import's, SimBrief's plan alone, and plan's, SimBrief's
+	// latest, which the EFB app has it import.
 	File   string    `json:"file"`
 	Ago    float64   `json:"ago"`
 	Routes []planned `json:"routes"`
@@ -130,6 +130,11 @@ type planned struct {
 		Lon  float64 `json:"lon"`
 		Type string  `json:"type"`
 	} `json:"points"`
+	// Alternate is the aerodrome of its alternate, nil for none.
+	Alternate *struct {
+		Lat float64 `json:"lat"`
+		Lon float64 `json:"lon"`
+	} `json:"alternate"`
 	LevelFt int          `json:"levelFt"`
 	VFR     bool         `json:"vfr"`
 	Loads   []route.Load `json:"loads"`
@@ -378,6 +383,12 @@ func (c *connect) save(r *request) error {
 			})
 		}
 
+		if alt := p.Alternate; alt != nil {
+			planned.Alternates = []route.Point{
+				{Lat: alt.Lat, Lon: alt.Lon, Type: route.TypeAerodrome},
+			}
+		}
+
 		routes = append(routes, planned)
 	}
 
@@ -399,30 +410,31 @@ func dated(path string, ago float64) error {
 	return os.Chtimes(path, saved, saved)
 }
 
-// simBriefPlan is SimBrief's plan of the first of routes, with the second
-// as its alternate's.
+// simBriefPlan is SimBrief's plan of routes, a single one.
 func simBriefPlan(routes []planned) (*simbrief.Plan, error) {
-	points := func(p planned) []simbrief.Point {
-		out := make([]simbrief.Point, 0, len(p.Points))
-		for _, pt := range p.Points {
-			out = append(out, simbrief.Point{Lat: pt.Lat, Lon: pt.Lon, Type: pt.Type})
-		}
-
-		return out
+	if len(routes) != 1 {
+		return nil, fmt.Errorf("%w: %d routes to import, not 1", errUnknownOp, len(routes))
 	}
 
-	if len(routes) != 2 {
-		return nil, fmt.Errorf("%w: %d routes to import, not 2", errUnknownOp, len(routes))
-	}
-
-	plan, alternate := routes[0], routes[1]
+	plan := routes[0]
 	origin, destination, _ := strings.Cut(plan.Name, " - ")
+
+	points := make([]simbrief.Point, 0, len(plan.Points))
+	for _, pt := range plan.Points {
+		points = append(points, simbrief.Point{Lat: pt.Lat, Lon: pt.Lon, Type: pt.Type})
+	}
+
+	var alternate *simbrief.Alternate
+	if alt := plan.Alternate; alt != nil {
+		alternate = &simbrief.Alternate{
+			Lat: alt.Lat, Lon: alt.Lon, Type: route.TypeAerodrome,
+		}
+	}
 
 	return &simbrief.Plan{
 		ID: plan.Name, Generated: time.Unix(1, 0),
 		Origin: origin, Destination: destination,
-		LevelFt: plan.LevelFt, VFR: plan.VFR, Points: points(plan),
-		Alternate: &simbrief.Alternate{LevelFt: alternate.LevelFt, Points: points(alternate)},
+		LevelFt: plan.LevelFt, VFR: plan.VFR, Points: points, Alternate: alternate,
 	}, nil
 }
 

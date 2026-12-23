@@ -32,8 +32,8 @@ func TestImportGolden(t *testing.T) {
 				Text: "Check it is the plan you want: it is more than 12 hours old.\n\nSaved " +
 					"SimBrief's plan EDDK-EDLN, made 3 days ago, as SimBrief.flightplan " +
 					"in SkyDemon's Routes folder: open it in SkyDemon. It is now the route the " +
-					"avionics and the EFB app get.\n\nThe alternate EDDL is its second route, " +
-					"from EDLN.",
+					"avionics and the EFB app get.\n\nSimBrief's alternate EDDL is set as the " +
+					"route's alternate.",
 				Warns: true,
 			}, nil
 		},
