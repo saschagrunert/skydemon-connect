@@ -28,6 +28,31 @@
       }
     }
 
+    /**
+     * Whether MSFS restarted the flight, by the number of the sim's flight
+     * in the answer, null for none. It passes no menu, loading or briefing:
+     * the flight is left, as by tick, and the next poll starts a new one,
+     * as one started through the menu, which takes the notices.
+     * @param {number | null} simFlight
+     */
+    restarted(simFlight) {
+      if (simRestarted(this.simFlight, simFlight)) {
+        console.log(
+          "[SkyDemonConnect] the sim restarted the flight, as its flight " +
+            simFlight +
+            " after " +
+            this.simFlight +
+            ": a new flight",
+        );
+        this.leaveFlight();
+        return true;
+      }
+      if (simFlight !== null) {
+        this.simFlight = simFlight;
+      }
+      return false;
+    }
+
     /** Asks for the route once, in a flight, and returns when to ask again. */
     async pollOnce() {
       if (!inFlight()) {
@@ -118,26 +143,13 @@
       }
       this.unreadable = false;
       this.connectVersion.set(answer.version);
+      this.notConnected = answer.notConnected;
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
-      // MSFS restarted the flight, which passes no menu, loading or
-      // briefing: it is left, as by tick, and the next poll starts a new
-      // one, as one started through the menu, which takes the notices.
-      if (simRestarted(this.simFlight, answer.simFlight)) {
-        console.log(
-          "[SkyDemonConnect] the sim restarted the flight, as its flight " +
-            answer.simFlight +
-            " after " +
-            this.simFlight +
-            ": a new flight",
-        );
-        this.leaveFlight();
+      if (this.restarted(answer.simFlight)) {
         return 0;
-      }
-      if (answer.simFlight !== null) {
-        this.simFlight = answer.simFlight;
       }
       // Told back at once, by a poll right after this one: shown only to
       // be told again, e.g. as the flight is left, it would show twice.
@@ -354,6 +366,7 @@
       this.resendId = null;
       this.setupHeld = null;
       this.taxiStatus.set("");
+      this.skyDemonStatus.set("");
       this.sent.set(false);
       this.status.set("Waiting for the flight to start");
       // The next flight counts its failed requests anew, see startFlight,
@@ -461,6 +474,8 @@
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
       }
       this.unreadable = true;
+      // Not known anymore, and it would hide that the answer can't be read.
+      this.notConnected = "";
       // Send to avionics goes, and with it the notification that says to
       // tap it, offered again once one can be read, see offerAgain.
       this.withdraw();

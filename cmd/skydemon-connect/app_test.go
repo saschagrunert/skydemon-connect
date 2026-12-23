@@ -1212,6 +1212,19 @@ func TestLinksOfSimFlight(t *testing.T) {
 	}
 }
 
+// The EFB app is told of a SkyDemon that isn't connected by the server
+// link, and of none before one runs.
+func TestLinksOfNotConnected(t *testing.T) {
+	t.Parallel()
+
+	l := testutil.Log(t)
+	links, _ := linksOf(feed.New(feed.Outputs{}, l), flags(t), input{}, func() {}, l)
+
+	if got := commonConfig(links, l).NotConnected; got == nil || got() != "" {
+		t.Error("not linked, or told without a target")
+	}
+}
+
 // The route server hands the feed the sim's METARs, by the server link,
 // which it wants while GDL90 goes over UDP, to a target, in a flight.
 func TestLinksOfWeather(t *testing.T) {

@@ -420,7 +420,7 @@ Both files:
 
 <!-- efb/sender.js phaseNow; efb/steps.js, pages.js, view.js,
 sender-routes.js, opener.js, notices.js, window.js; efbwindow;
-cmd/skydemon-connect/efbwindow*.go -->
+cmd/skydemon-connect/efbwindow*.go, skydemon.go -->
 
 Guide: [The EFB app](efb.md).
 
@@ -445,6 +445,9 @@ Guide: [The EFB app](efb.md).
    taken only its dot from the takeoff until the turnaround's set-up. It
    says `avionics off` before the flight once they had power and lost it
    for 10 seconds, sooner where they no longer have the route.
+   From off blocks to the takeoff it tells of a SkyDemon on this PC that
+   hasn't listened for a minute on the UDP port it last did,
+   `skydemon-port.txt`; a flight without it forgets that port.
 5. [A window in the PC's browser](efb.md#a-window-in-the-pcs-browser)
    shows what the EFB app hands over each second, only while one is open,
    its page asking within 5 seconds; after 10 seconds without, it says

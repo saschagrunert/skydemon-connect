@@ -524,6 +524,7 @@
           sender.status,
           sender.sent,
           sender.taxiStatus,
+          sender.skyDemonStatus,
           sender.canSend,
           sender.setupStatus,
           sender.setupState,
@@ -937,11 +938,14 @@
       // Not the green of a route sent for the flight before.
       const sent = s.sent.get() && (!s.route || s.counts(s.route));
       const next = this.nextRoute();
+      const skyDemon = s.skyDemonStatus.get();
       const line = statusOf({
         status,
         sent,
+        counts: s.counts(s.route),
         failing: s.failing !== null,
         taxi: s.taxiStatus.get(),
+        skyDemon,
         // Checked as it taxied out, that check tells of the loads.
         page: s.taxiChecked ? Object.assign({}, page, { load: null }) : page,
         steps: s.steps.get(),
@@ -950,9 +954,10 @@
         next: !!next && next.text !== "",
       });
       // A triangle where the pilot has something to do on the page a tap
-      // opens.
+      // opens, not in SkyDemon.
       const more =
         this.shownPage !== "cockpit" &&
+        line.text !== skyDemon &&
         (line.mark === "warn" || line.mark === "busy");
       this.html("statusBar", statusLineHtml(line, more));
       this.refs.statusBar.instance.classList.toggle(

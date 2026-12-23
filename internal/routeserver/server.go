@@ -273,6 +273,10 @@ type Config struct {
 	// while SkyDemon routes are off: without, none is, and the POST is
 	// refused.
 	Window Window
+	// NotConnected is what the plugins' answers tell of a SkyDemon that
+	// isn't connected, see route.Route.NotConnected, also while SkyDemon
+	// routes are off. Nil for nothing.
+	NotConnected func() string
 	// FIS is the FIS at lat, lon, an airport's, of code icao, "" for
 	// none, that a GET of FISPath asks for: within ctx, with what it asks
 	// run with app, the context Serve serves with, to its end, also once
@@ -287,12 +291,12 @@ type Config struct {
 	// Off: SkyDemon routes are off in SkyDemonConnect. Each request of
 	// the plugins, checked as any, gets RoutesOffReason, see serveOff,
 	// with whether the cockpit set-up is on, the notices, the sim's
-	// flight, whether its METARs are wanted, the version and the window
-	// open, and nothing else is served but the POSTs to WeatherPath and
-	// WindowPath and the GET of FISPath, with FIS, if any: Dir and the
-	// other funcs go unused, and Setup is only told. OffReason, unless "",
-	// is told in RoutesOffReason's place, e.g. that the Routes folder
-	// can't be found.
+	// flight, whether its METARs are wanted, the version, the window
+	// open and that SkyDemon isn't connected, and nothing else is served
+	// but the POSTs to WeatherPath and WindowPath and the GET of FISPath,
+	// with FIS, if any: Dir and the other funcs go unused, and Setup is
+	// only told. OffReason, unless "", is told in RoutesOffReason's
+	// place, e.g. that the Routes folder can't be found.
 	Off       bool
 	OffReason string
 }
@@ -655,6 +659,10 @@ func (s *Server) told(query url.Values, plugin bool) route.Told {
 
 	if plugin {
 		told.Notices, told.Window = s.noticesFor(query), s.windowFor(query)
+
+		if s.cfg.NotConnected != nil {
+			told.NotConnected = s.cfg.NotConnected()
+		}
 	}
 
 	return told

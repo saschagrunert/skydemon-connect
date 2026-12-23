@@ -927,3 +927,29 @@ func TestVersionAnswered(t *testing.T) {
 		t.Errorf("without Version: %s", rec.Body)
 	}
 }
+
+// The plugins' answers alone tell of a SkyDemon that isn't connected, with
+// a route or without, and while SkyDemon routes are off.
+func TestNotConnectedAnswered(t *testing.T) {
+	t.Parallel()
+
+	routes, _ := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, bautzenXML))
+
+	for _, cfg := range []routeserver.Config{
+		{Dir: routes}, {Dir: t.TempDir()}, {Dir: t.TempDir(), Off: true},
+	} {
+		cfg.Log = testutil.Log(t)
+		without := routeserver.New(&cfg)
+		cfg.NotConnected = func() string { return "it isn't" }
+		s := routeserver.New(&cfg)
+
+		told := func(s *routeserver.Server, origin string) bool {
+			return strings.Contains(get(t, s, routeserver.Addr, efbAsks(""), origin).Body.String(),
+				`"notConnected":"it isn't"`)
+		}
+		if !told(s, coui) || told(s, "") || told(without, coui) {
+			t.Errorf("off %t, in %s: told %t, outside the sim %t, without one %t",
+				cfg.Off, cfg.Dir, told(s, coui), told(s, ""), told(without, coui))
+		}
+	}
+}

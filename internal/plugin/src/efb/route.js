@@ -22,6 +22,7 @@
     "formRevision",
     "version",
     "window",
+    "notConnected",
   ];
 
   /**

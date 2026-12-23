@@ -504,6 +504,9 @@ func retakeInstance() error {
 // msfsRunning reports whether MSFS runs on this PC.
 func msfsRunning() bool { return win.MSFSRunning() }
 
+// udpProcesses are the processes running, with their UDP ports.
+func udpProcesses() ([]win.UDPProcess, error) { return win.UDPProcesses() }
+
 // msfsStarted is when the MSFS 2024 running started, see win.MSFSStarted.
 func msfsStarted() (int64, error) { return win.MSFSStarted() }
 

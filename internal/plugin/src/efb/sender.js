@@ -57,6 +57,15 @@
   }
 
   /**
+   * A subject of what the page shows, null until there is something.
+   * @template T
+   * @returns {Subject<T | null>}
+   */
+  function emptySubject() {
+    return /** @type {Subject<T | null>} */ (sdk.Subject.create(null));
+  }
+
+  /**
    * Asks SkyDemonConnect for routes, sends them to the avionics and loads
    * their fuel and payload. What it knows is for the app's page.
    */
@@ -76,9 +85,8 @@
       // sent: whether the newest route went to the avionics.
       this.sent = sdk.Subject.create(false);
       // details: the newest route as the page shows it, null without.
-      this.details = /** @type {Subject<RouteDetails | null>} */ (
-        sdk.Subject.create(null)
-      );
+      /** @type {Subject<RouteDetails | null>} */
+      this.details = emptySubject();
       this.canLoad = sdk.Subject.create(false);
       // loader loads the fuel and payload, and says how it went in
       // loadStatus, its dot in loadMark, and what the aircraft weighs then
@@ -144,15 +152,13 @@
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
       );
-      this.live = /** @type {Subject<Live | null>} */ (
-        sdk.Subject.create(null)
-      );
+      /** @type {Subject<Live | null>} */
+      this.live = emptySubject();
       // log is the pilot log by the avionics' flight plan, null while that
       // is the route as loaded, see PlanLog; planTold what the route plugin
       // told of it last, and when it was last heard.
-      this.log = /** @type {Subject<RouteDetails | null>} */ (
-        sdk.Subject.create(null)
-      );
+      /** @type {Subject<RouteDetails | null>} */
+      this.log = emptySubject();
       this.planLog = new PlanLog();
       this.planTold = { text: "", at: 0 };
       this.times = sdk.Subject.create(this.tracker.times);
@@ -301,6 +307,11 @@
       // Load said, see dropLoadSaid.
       this.loadTurn = 0;
       this.taxiStatus = sdk.Subject.create("");
+      // notConnected: what SkyDemonConnect's answer read last says of a
+      // SkyDemon that isn't connected, "" for nothing; skyDemonStatus is
+      // that while the aircraft taxies out, for the page, see tick.
+      this.notConnected = "";
+      this.skyDemonStatus = sdk.Subject.create("");
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only sent near its start. startedAt is
       // when the flight started; first, that no route was seen yet.
@@ -622,6 +633,15 @@
             this.timesShown = times;
             this.times.set(Object.assign({}, t.times));
           }
+          // Off blocks before the takeoff, an engine running: too late to
+          // tell of after it.
+          const { offBlocks, takeoff } = t.times;
+          const { prev } = this.tracker.blocks;
+          this.skyDemonStatus.set(
+            prev && prev.running && offBlocks !== null && takeoff === null
+              ? this.notConnected
+              : "",
+          );
           this.checkTaxi();
           this.dropLoadSaid();
           this.nameLanding();

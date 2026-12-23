@@ -95,7 +95,9 @@ the route, also the question on the MFD, is on that page alone. A route
 loaded without all its points or altitudes has an amber dot, and the line
 says what is missing. Where something is wrong the whole line is amber;
 for what the aircraft didn't take only until the takeoff, then just its
-dot. Tap the line for the page **Cockpit**, which says it in full.
+dot. Tap the line for the page **Cockpit**, which says it in full. As you
+taxi out, it also says when the SkyDemon running on this PC isn't
+connected, if you flew with it here the last time.
 
 ### Plan
 

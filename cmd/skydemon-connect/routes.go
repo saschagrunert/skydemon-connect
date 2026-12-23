@@ -361,8 +361,9 @@ func serveNoFolder(
 // answer, see route.Told: the cockpit set-up's switches of links' server
 // link, see cockpitSetupOf, the EFB app links' notices, the sim's flight,
 // see routeserver.Config.SimFlight, its METARs, see
-// routeserver.Config.Weather, the window of the EFB app's page, and
-// SkyDemonConnect's version.
+// routeserver.Config.Weather, the window of the EFB app's page,
+// SkyDemonConnect's version, and that SkyDemon isn't connected, see
+// routeserver.Config.NotConnected.
 func commonConfig(links routeLinks, l *log.Logger) routeserver.Config {
 	return routeserver.Config{
 		Log:        l,
@@ -374,6 +375,8 @@ func commonConfig(links routeLinks, l *log.Logger) routeserver.Config {
 		Weather:    links.server.weather,
 		Window:     links.server.pageWindow(),
 		Version:    version,
+
+		NotConnected: links.server.notConnected,
 	}
 }
 

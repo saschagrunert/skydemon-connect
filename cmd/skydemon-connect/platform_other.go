@@ -13,6 +13,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
 	"github.com/saschagrunert/skydemon-connect/internal/update"
+	"github.com/saschagrunert/skydemon-connect/internal/win"
 )
 
 // prepare has nothing to do outside Windows.
@@ -98,6 +99,9 @@ func documentsDir() (string, error) {
 
 // msfsRunning: MSFS runs on Windows only.
 func msfsRunning() bool { return false }
+
+// udpProcesses are none: SkyDemon runs on Windows only.
+func udpProcesses() ([]win.UDPProcess, error) { return nil, nil }
 
 // msfsStarted: none did, see msfsRunning.
 func msfsStarted() (int64, error) { return 0, nil }

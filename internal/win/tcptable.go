@@ -39,7 +39,7 @@ var ErrNoConnection = errors.New("no such connection")
 const stateEstablished = 5
 
 // errTable is a table cut short.
-var errTable = errors.New("TCP table cut short")
+var errTable = errors.New("table cut short")
 
 // tablePID is the process of the connection from local to remote in
 // table, a TCP_TABLE_OWNER_PID_CONNECTIONS table of IPv4, or of IPv6 with

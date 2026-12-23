@@ -296,6 +296,33 @@ func TestGDL90Targets(t *testing.T) {
 	}
 }
 
+// This PC's ports are those of its loopback address alone, GDL90's only
+// while it is on.
+func TestPortsHere(t *testing.T) {
+	t.Parallel()
+
+	here := netip.MustParseAddrPort("127.0.0.1:49002")
+
+	f, _ := newFeed(Outputs{UDP: &fakeUDP{}})
+
+	for _, test := range []struct {
+		to    []netip.AddrPort
+		gdl90 bool
+		want  []uint16
+	}{
+		{[]netip.AddrPort{target(1), here}, true, []uint16{49002, 4000}},
+		{[]netip.AddrPort{target(1), here}, false, []uint16{49002}},
+		{[]netip.AddrPort{target(1)}, true, nil},
+	} {
+		f.SetTargets(test.to, nil)
+		f.SetGDL90(test.gdl90)
+
+		if got := f.PortsHere(); !slices.Equal(got, test.want) {
+			t.Errorf("of %v, GDL90 %t: %v, want %v", test.to, test.gdl90, got, test.want)
+		}
+	}
+}
+
 // The log tells where GDL90 goes as the targets change, only when that
 // changes, and which target at its port it leaves out; nothing without
 // UDP.

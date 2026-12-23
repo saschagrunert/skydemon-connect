@@ -47,6 +47,7 @@ interface ServerRoute {
   formRevision?: string;
   version?: string;
   window?: string;
+  notConnected?: string;
 }
 
 // route.FormRoute: a route of the route's file the forms can be filled
