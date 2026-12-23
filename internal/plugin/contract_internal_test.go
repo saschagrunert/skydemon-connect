@@ -144,6 +144,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.AnswerPath + `"`,
 			header("ASK_PARAM", routeserver.AskParam),
 			header("REPLACE_PARAM", routeserver.ReplaceParam),
+			base + routeserver.OpenPath + `"`,
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
 			header("SETUP_LOADS_PARAM", routeserver.SetupLoadsParam),

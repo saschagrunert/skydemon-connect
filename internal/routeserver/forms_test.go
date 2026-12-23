@@ -240,7 +240,7 @@ func TestPostsNeedHeader(t *testing.T) {
 
 		s, _ := aircraftServerOf(t, &routeserver.Config{
 			Airports: airports, Open: browser.open, Aircraft: made.make, Importer: imp.run,
-			Answer: ans.answer, Setup: switched, Weather: sim, Off: off,
+			Answer: ans.answer, OpenPlan: imp.run, Setup: switched, Weather: sim, Off: off,
 			Measured: measured.keep,
 		})
 
@@ -248,7 +248,7 @@ func TestPostsNeedHeader(t *testing.T) {
 			routeserver.VATSIMPath, routeserver.SimBriefPath, routeserver.AircraftPath,
 			routeserver.MeasuredPath,
 			routeserver.ImportPath, routeserver.AnswerPath + "?ask=Q&replace=1",
-			routeserver.SetupPath + "?" + routeserver.SetupParam + "=0",
+			routeserver.OpenPath, routeserver.SetupPath + "?" + routeserver.SetupParam + "=0",
 			routeserver.WeatherPath, routeserver.PickPath + "?route=1&revision=R",
 			routeserver.AskPluginPath + "?do=setup",
 		} {

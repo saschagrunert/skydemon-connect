@@ -22,9 +22,14 @@ IFR, to fly with SkyDemon.
 2. Click **Import latest SimBrief plan** in the tray menu, or tap it on
    the EFB app's page **Plan**. A balloon, a box or the page says which
    plan it saved, how old it is and what it took.
-3. Open `SimBrief.flightplan` in SkyDemon, from its Routes folder. With
-   SkyDemon routes on, it is now the route the avionics and the EFB app
-   get.
+3. Open `SimBrief.flightplan` in SkyDemon, from its Routes folder, or,
+   on the ground, tap **Open in SkyDemon** on the page, or click the
+   balloon or **Yes** in the box. With SkyDemon routes on, it is now the
+   route the avionics and the EFB app get.
+
+**Open in SkyDemon** is there only where Windows opens `.flightplan` files
+with SkyDemon: if it isn't, right-click one in Explorer, choose **Open
+with** and SkyDemon, for always, then import again.
 
 The route has SimBrief's points, without those of the SID and the STAR,
 which the avionics add; its altitude and rules; your SkyDemon aircraft
@@ -50,8 +55,8 @@ The exact rules: [SimBrief's import](rules.md#simbriefs-import) and
 
 With your SimBrief user set up, a new plan you generate comes in by
 itself: within a minute or so while MSFS runs, or after the landing if
-you fly, and within about 5 minutes without MSFS. A balloon or the EFB
-app says so.
+you fly, and within about 5 minutes without MSFS. The EFB app says so, or
+without MSFS a balloon, on which a click opens the plan in SkyDemon.
 
 A plan older than the route you last saved in SkyDemon doesn't, nor one
 you made from your SkyDemon route, see

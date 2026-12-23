@@ -34,7 +34,7 @@ func TestImportGolden(t *testing.T) {
 					"in SkyDemon's Routes folder: open it in SkyDemon. It is now the route the " +
 					"avionics and the EFB app get.\n\nSimBrief's alternate EDDL is set as the " +
 					"route's alternate.",
-				Warns: true,
+				Warns: true, Opens: true,
 			}, nil
 		},
 	})

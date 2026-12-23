@@ -1540,7 +1540,7 @@ func TestSimBriefUnitsWired(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	l := testutil.Log(t)
+	l, out := testutil.Logger()
 	links := testLinks(t, nil)
 	// The app's folder, as the app has it.
 	links.server = newServerLink(links.server.airports, dir, l)
@@ -1566,6 +1566,12 @@ func TestSimBriefUnitsWired(t *testing.T) {
 
 	links.server.configure(&cfg)
 
+	// Nothing to open yet.
+	done, err := cfg.OpenPlan(t.Context())
+	if err == nil {
+		t.Errorf("opened %+v", done)
+	}
+
 	if got := pounds(&cfg); got != "not known" {
 		t.Fatalf("before a plan: %s", got)
 	}
@@ -1586,6 +1592,12 @@ func TestSimBriefUnitsWired(t *testing.T) {
 		return b != nil
 	}) || !strings.HasPrefix(b.Text, "Saved SimBrief's plan ") {
 		t.Errorf("reply %+v", b)
+	}
+
+	// It asked Windows which program opens SkyDemon's routes.
+	if !strings.Contains(out.String(), "simbrief: Open in SkyDemon is") ||
+		strings.Contains(out.String(), "no program to open it") {
+		t.Errorf("no program:\n%s", out)
 	}
 
 	// Noted before the units, so by now.

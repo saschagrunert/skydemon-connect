@@ -40,8 +40,8 @@ var tapID = regexp.MustCompile(`^[0-9a-f-]{8,64}$`)
 func tapNames() []string {
 	return []string{
 		"answerSimBrief", "createAircraft", "fileOnVatsim", "importSimBrief", "loadNewest",
-		"pickFileRoute", "planInSimBrief", "sendNewest", "setUpNow", "toggleLoads",
-		"toggleSetup", "tune", "useFileRoute",
+		"openInSkyDemon", "pickFileRoute", "planInSimBrief", "sendNewest", "setUpNow",
+		"toggleLoads", "toggleSetup", "tune", "useFileRoute",
 	}
 }
 

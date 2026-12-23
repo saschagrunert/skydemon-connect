@@ -120,6 +120,9 @@ type Import struct {
 	// efbText; home the user's profile, for efbText.
 	docs func() (string, error)
 	home func() (string, error)
+	// program and openFile are Config's Program and Open, see Open.
+	program  func() (string, error)
+	openFile func(path string) error
 	// served: SkyDemon routes are on, which hand the plan saved, the
 	// newest route, to the avionics and the EFB app.
 	served bool
@@ -165,18 +168,20 @@ type Import struct {
 // fits a balloon whole, without a warning that the plan may not be the
 // one wanted, see check, is told in one, as a reply to the click, see
 // Config.Reply; anything else in a box, through report, so that nothing
-// is cut, or through warn with that warning. Where simbrief.FileName
-// holds the plan, changed in SkyDemon since, ask asks the pilot whether
-// to replace it, in a box with Yes and No, and hands answer the reply,
-// and whether the pilot gave it: not for a box never shown, which keeps
-// the pilot's changes, as No does; Yes replaces it in the background,
-// told alike, see answer.
+// is cut, or through warn with that warning. A plan saved that SkyDemon
+// can open now, see Open, is opened by a click on the balloon, or by Yes
+// in the box, which ask shows then. Where simbrief.FileName holds the
+// plan, changed in SkyDemon since, ask asks the pilot whether to replace
+// it, in a box with Yes and No, and hands answer the reply, and whether
+// the pilot gave it: not for a box never shown, which keeps the pilot's
+// changes, as No does; Yes replaces it in the background, told alike, see
+// answer.
 func (s *Import) ForTray(
 	report func(text string, isErr bool),
 	warn func(text string),
 	ask func(text string, answer func(replace, answered bool)),
 ) {
-	tell := s.trayTell(report, warn)
+	tell := s.trayTell(report, warn, ask)
 
 	s.startWith(askTray, func(out outcome) {
 		if out.ask == "" {
@@ -267,27 +272,36 @@ func (s *Import) Close() {
 func (s *Import) imported(out outcome) routeserver.Imported {
 	return routeserver.Imported{
 		Text: s.efbText(cmp.Or(out.box, out.text)), Ask: out.ask, Warns: out.warns,
+		Opens: out.opens,
 	}
 }
 
 // trayTell is what tells the tray what an import did, see ForTray, in a
-// balloon, else through report or warn.
+// balloon, else through report, warn or ask.
 func (s *Import) trayTell(
 	report func(text string, isErr bool),
 	warn func(text string),
+	ask func(text string, answer func(yes, answered bool)),
 ) func(out outcome) {
 	return func(out outcome) {
+		b := &balloon.Balloon{Title: importTitle, Text: out.text, Warning: false, Show: nil}
+
+		opens := out.opens && !s.airborne()
+		if opens {
+			b.Text, b.Show = strings.Replace(out.text, openHint, clickHint, 1), s.Open
+		}
+
 		switch {
 		case out.isErr:
 			report(out.text, true)
+		case !out.warns && len(b.Text) < balloon.MaxText:
+			if s.reply != nil {
+				s.reply(b)
+			}
+		case opens:
+			ask(out.box+openAskText, func(yes, _ bool) { s.answerOpen(yes, report) })
 		case out.warns:
 			warn(out.box)
-		case len(out.text) < balloon.MaxText:
-			if s.reply != nil {
-				s.reply(&balloon.Balloon{
-					Title: importTitle, Text: out.text, Warning: false, Show: nil,
-				})
-			}
 		default:
 			report(out.box, false)
 		}
@@ -453,13 +467,15 @@ func (e importError) Error() string { return string(e) }
 // outcome is what an import tells: text, an error with isErr; or, with
 // ask, the ID of the question text asks, see ask. box is the text of a
 // plan saved for the tray's box, on lines of their own, see saved, kept
-// what they say of the pilot's changes, see keepChanges, "" for none, and
-// warns whether they start with check's warning.
+// what they say of the pilot's changes, see keepChanges, "" for none,
+// warns whether they start with check's warning, and opens whether
+// SkyDemon can open the plan, see canOpen.
 type outcome struct {
 	text  string
 	box   string
 	kept  string
 	warns bool
+	opens bool
 	isErr bool
 	ask   string
 }

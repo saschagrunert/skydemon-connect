@@ -906,6 +906,32 @@
         await sender.importSimBrief();
       },
     },
+    // The plan imported, opened in SkyDemon.
+    "import-saved": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      async setup(app) {
+        const { sender } = app;
+        offered(app);
+        const answers = [
+          {
+            text:
+              "Saved SimBrief's plan EDKB-EDFE, made 5 minutes ago, as" +
+              " SimBrief.flightplan in SkyDemon's Routes folder: open it in" +
+              " SkyDemon. It is now the route the avionics and the EFB app" +
+              " get.\n\nNo aircraft of its registration in SkyDemon: pick the" +
+              " aircraft in SkyDemon.",
+            opens: true,
+          },
+          {
+            text: "Handed to SkyDemon on the PC: its window may be behind MSFS.",
+          },
+        ];
+        sender.importer.post = () => Promise.resolve(answers.shift());
+        await sender.importSimBrief();
+        await sender.openInSkyDemon();
+      },
+    },
     // A file of four routes with long names, another than the one handed
     // out picked, and an import from SimBrief that failed.
     "file-routes": {

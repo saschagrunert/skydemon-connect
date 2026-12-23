@@ -143,6 +143,7 @@ const AROUND = {
   file: "buttons",
   keep: "askButtons",
   load: "loadButtons",
+  open: "openPart",
   plan: "buttons",
   replace: "askButtons",
   send: "sendButtons",
@@ -295,6 +296,7 @@ async function tappedFlight(world) {
 
   // SimBrief's plan, which the pilot then changes: kept, then replaced.
   server.latestPlan(route(EDAA, EDBB, { alternate: EDCC }));
+  assert.ok(!browser.page.shown("openPart"));
   await does("import");
   assert.match(browser.page.said("importLine"), /^Saved SimBrief\.flightplan/);
   const mine = route(EDAA, EDBB);
@@ -308,7 +310,12 @@ async function tappedFlight(world) {
     await does("import");
     await does(answer);
     assert.match(browser.page.said("importLine"), said);
+    // The one kept is the pilot's, not one just imported.
+    assert.equal(browser.page.shown("openPart"), answer === "replace");
   }
+  await does("open");
+  log.told("opened in SkyDemon");
+  assert.match(browser.page.said("openLine"), /^Handed to SkyDemon/);
 
   // Powered up: the route loaded and the cockpit set up by themselves, but
   // for the fuel, whose switch is off, then each again with a tap.
@@ -343,9 +350,12 @@ async function tappedFlight(world) {
   assert.equal(browser.went(id), "done");
   assert.equal(cockpit.read("COM STANDBY FREQUENCY:1"), 122.5);
   browser.shows(page);
+  // SkyDemon would take the focus from MSFS: opened on the ground only.
+  assert.ok(!page.shown("openPart"));
   await pilot.arrive(EDBB);
   await pilot.shutDown();
   browser.shows(page);
+  assert.ok(page.shown("openPart"));
 }
 
 module.exports = {

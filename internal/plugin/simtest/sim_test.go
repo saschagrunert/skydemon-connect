@@ -333,6 +333,11 @@ func (c *connect) start(token string) error {
 		SetupLoads:    &c.loads,
 		Importer:      c.importLatest,
 		Answer:        c.answerPlan,
+		OpenPlan: func(context.Context) (routeserver.Imported, error) {
+			c.log.Print("opened in SkyDemon")
+
+			return routeserver.Imported{Text: "Handed to SkyDemon"}, nil
+		},
 		Aircraft: func(_ context.Context, s *aircraft.Sim) (*aircraft.Result, error) {
 			return &aircraft.Result{File: s.ATCID + ".aircraft", Folder: "Aircraft"}, nil
 		},
@@ -484,7 +489,7 @@ func (c *connect) importLatest(context.Context) (routeserver.Imported, error) {
 
 	err = c.importPlan(c.plan)
 
-	return routeserver.Imported{Text: "Saved " + simbrief.FileName}, err
+	return routeserver.Imported{Text: "Saved " + simbrief.FileName, Opens: true}, err
 }
 
 // answerPlan answers the last question of importLatest, as
@@ -501,7 +506,7 @@ func (c *connect) answerPlan(
 		return routeserver.Imported{Text: "Kept yours"}, nil
 	}
 
-	return routeserver.Imported{Text: "Replaced it"}, c.importPlan(c.plan)
+	return routeserver.Imported{Text: "Replaced it", Opens: true}, c.importPlan(c.plan)
 }
 
 // toggle is a switch of the cockpit set-up, on at first, see

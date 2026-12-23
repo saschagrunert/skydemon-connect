@@ -298,6 +298,16 @@
                 div("replace", "sdc-button", "Replace with SimBrief's plan"),
                 div("keep", "sdc-button", "Keep mine"),
               ),
+              div(
+                "openPart",
+                "",
+                div(
+                  "",
+                  "sdc-buttons",
+                  div("open", "sdc-button", "Open in SkyDemon"),
+                ),
+                div("openLine", "sdc-list"),
+              ),
               div("", "sdc-hint", SAVE_HINT),
             ),
           ],
@@ -453,6 +463,7 @@
       tap("import", () => sender.importSimBrief());
       tap("replace", () => sender.answerSimBrief(true));
       tap("keep", () => sender.answerSimBrief(false));
+      tap("open", () => sender.openInSkyDemon());
       tap("setupSwitch", () => sender.toggleSetup());
       tap("loadsSwitch", () => sender.toggleLoads());
       r.log.instance.addEventListener("click", (e) => {
@@ -554,6 +565,8 @@
           sender.canUse,
           sender.importStatus,
           sender.importQuestion,
+          sender.canOpen,
+          sender.openStatus,
           sender.status,
           sender.sent,
           sender.details,
@@ -1200,9 +1213,10 @@
      * said, else a hint, the line also once the route went, without a row
      * left for the buttons; Import latest SimBrief plan with what it said,
      * else a hint, and the buttons that answer its question while it asks
-     * one. Not that, nor the Cockpit page's Create SkyDemon aircraft, while
-     * SkyDemon routes are off, as SkyDemonConnect refuses both then: the
-     * status line says what to do, and changes with the reason.
+     * one, or Open in SkyDemon where offered, with what it said. Not that,
+     * nor the Cockpit page's Create SkyDemon aircraft, while SkyDemon
+     * routes are off, as SkyDemonConnect refuses both then: the status line
+     * says what to do, and changes with the reason.
      */
     showPlan() {
       const s = this.sender;
@@ -1216,6 +1230,11 @@
           hint(escapeHtml(IMPORT_HINT)),
       );
       this.shown("askButtons", s.importQuestion.get() !== "");
+      this.shown("openPart", s.canOpen.get());
+      this.html(
+        "openLine",
+        s.openStatus.get() && markedHtml(s.openMark.get(), s.openStatus.get()),
+      );
       const can = s.canFile.get();
       const filed = s.fileStatus.get();
       const routes = s.fileRoutes.get();

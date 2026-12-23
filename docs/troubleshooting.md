@@ -365,6 +365,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Being loaded again, as changed in SkyDemon`,
   `Importing your latest SimBrief plan on the PC…`,
   `Replacing it with SimBrief's plan on the PC…`, `Keeping yours…`,
+  `Opening it in SkyDemon on the PC…`,
   `Cockpit set-up waits for the avionics' power to last`,
   `Cockpit set-up started: the avionics' power lasted, setting up`,
   `Cockpit set-up waits for the avionics' power, to set again what the route changed`,
@@ -458,8 +459,13 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Check the flight plan.
 
+- `Handed to SkyDemon on the PC: its window may be behind MSFS.`
+
+  Switch to SkyDemon. If it shows another route, open
+  `SimBrief.flightplan` there.
+
 - `Not sent (…)`, `Not created (…)`, `Not loaded (…)`, `Not imported (…)`,
-  `Not answered (…)`, `Not changed (…)`, `Route 3: not handed out (…)`
+  `Not answered (…)`, `Not opened (…)`, `Not changed (…)`, `Route 3: not handed out (…)`
 
   Why, e.g. `SkyDemonConnect didn't answer`; **Open log** has its side.
   Tap again once it is fixed.
@@ -1083,6 +1089,17 @@ The EFB app shows most of them too.
 
   **Replace with SimBrief's plan** (**Yes**) or **Keep mine** (**No**).
   [Why](rules.md#simbriefs-import)
+
+- `… click here to open it in SkyDemon.`, `Open it in SkyDemon now?`
+
+  Click the balloon, or **Yes**. Without it,
+  [Windows opens the file with another program](simbrief.md#importing-from-simbrief).
+
+- `Couldn't open SimBrief.flightplan: open it in SkyDemon yourself, from its Routes folder.`,
+  `SkyDemon was opened too often in the last hour: open the plan there yourself`,
+  `Not opened in flight, as SkyDemon would take the focus from MSFS.`
+
+  Do so; in flight, try again once landed. **Open log** says why.
 
 - `The question is no longer open, so nothing is replaced: import again.`,
   `Your latest SimBrief plan is being imported, so nothing is replaced: import again once it is done.`

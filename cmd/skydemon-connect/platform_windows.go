@@ -15,6 +15,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/efbwindow"
 	"github.com/saschagrunert/skydemon-connect/internal/exexml"
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/gtn"
 	"github.com/saschagrunert/skydemon-connect/internal/logfile"
 	"github.com/saschagrunert/skydemon-connect/internal/plugin"
@@ -530,6 +531,12 @@ func openWindow(page, profile string) error {
 
 // openFile opens a file in the program registered for its kind.
 func openFile(path string) error { return win.Open(path) }
+
+// routeProgram is the exe of the program that opens SkyDemon's routes, or
+// why there is none, and openRoute opens one in it.
+func routeProgram() (string, error) { return win.ProgramFor(flightplan.RouteExt) }
+
+func openRoute(path string) error { return win.OpenQuiet(path) }
 
 // showFile shows a file in a window of Explorer, selected.
 func showFile(path string) error { return win.ShowInExplorer(path) }

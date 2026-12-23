@@ -1170,7 +1170,8 @@ func TestReadTail(t *testing.T) {
 }
 
 // closeFile lets go of the log, also of the runtime's handle for a
-// panic's stack: the next start can move it aside.
+// panic's stack: the next start can move it aside, once e.g. a virus
+// scanner, which may hold a new file for a moment, let go too.
 func TestCloseFile(t *testing.T) {
 	t.Parallel()
 
@@ -1184,7 +1185,7 @@ func TestCloseFile(t *testing.T) {
 	CrashTo(f)
 	closeFile(f)
 
-	err := os.Rename(filepath.Join(dir, Name), filepath.Join(dir, Previous))
+	err := fileio.Rename(filepath.Join(dir, Name), filepath.Join(dir, Previous))
 	if err != nil {
 		t.Error(err)
 	}

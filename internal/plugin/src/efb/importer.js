@@ -23,7 +23,9 @@
    * newest route: imported is called then, to ask for it at once. Where
    * the pilot changed the plan SimBrief.flightplan holds already,
    * SkyDemonConnect asks whether to replace it instead: question holds its
-   * ID while the card asks, for ANSWER_MS, see answer.
+   * ID while the card asks, for ANSWER_MS, see answer. canOpen tells
+   * whether the page has Open in SkyDemon, see offerOpen, and openStatus,
+   * with openMark, how that went.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */
@@ -32,7 +34,15 @@
       this.mark = sdk.Subject.create("");
       /** @type {Subject<string>} */
       this.question = sdk.Subject.create("");
+      this.canOpen = sdk.Subject.create(false);
+      this.openStatus = sdk.Subject.create("");
+      this.openMark = sdk.Subject.create("");
       this.imported = imported;
+      // opens is whether SkyDemon can open the plan saved last, and
+      // openedAt when it was handed to it, in milliseconds since 1970, 0
+      // for not yet.
+      this.opens = false;
+      this.openedAt = 0;
       // running is the request running, null without; askTimer ends the
       // question after ANSWER_MS, null without, also once it ran out while
       // an answer asked, see send; and busy is whether the last answer was
@@ -67,6 +77,40 @@
       return this.alone(() => this.send(ask, replace));
     }
 
+    /**
+     * Offers Open in SkyDemon where opens, the last import's by default,
+     * says so, but not in flight, as SkyDemon takes the focus from MSFS:
+     * each second too, see Sender.refreshPage.
+     */
+    offerOpen(opens = this.opens) {
+      this.opens = opens;
+      this.canOpen.set(opens && onGround());
+    }
+
+    /**
+     * Opens the plan saved last in SkyDemon on the PC, where offered: once
+     * per OPEN_AGAIN_MS, as SkyDemon takes a while to show, and a second
+     * tap refused would read as if the first had failed.
+     */
+    open() {
+      const again = Date.now() - this.openedAt < OPEN_AGAIN_MS;
+      if (!this.canOpen.get() || again) {
+        return this.running || Promise.resolve();
+      }
+      return this.alone(async () => {
+        const say = (text, mark) => {
+          this.openMark.set(mark);
+          this.openStatus.set(text);
+        };
+        say("Opening it in SkyDemon on the PC…", "busy");
+        const done = await this.post(OPEN_URL, "open", "Not opened", say);
+        if (done) {
+          this.openedAt = Date.now();
+          say(done.text, "ok");
+        }
+      });
+    }
+
     /** Runs request, unless one runs: that one's then. */
     alone(request) {
       if (this.running) {
@@ -94,9 +138,13 @@
       this.say("Importing your latest SimBrief plan on the PC…", "busy");
       const done = await this.post(IMPORT_URL, "import", "Not imported");
       if (!done) {
+        // Open in SkyDemon stays: the plan saved before is still there.
         return;
       }
       this.say(done.text, done.ask ? "busy" : done.warns ? "warn" : "ok");
+      this.openedAt = 0;
+      this.openStatus.set("");
+      this.offerOpen(!!done.opens);
       if (!done.ask) {
         this.imported();
         return;
@@ -153,6 +201,7 @@
         return;
       }
       this.say(done.text, done.warns ? "warn" : "ok");
+      this.offerOpen(!!done.opens);
       if (replace) {
         this.imported();
       }
@@ -160,14 +209,15 @@
 
     /**
      * SkyDemonConnect's answer to a POST to url, for what, the console's
-     * name of it, null for none, then said in status: why not, as
-     * SkyDemonConnect says it, or why there is no answer, after failed.
+     * name of it, null for none, then said by say, else in status: why not,
+     * as SkyDemonConnect says it, or why there is no answer, after failed.
      * @param {string} url
      * @param {string} what
      * @param {string} failed
+     * @param {(text: string, mark: string) => void} say
      * @returns {Promise<ImportResult | null>}
      */
-    async post(url, what, failed) {
+    async post(url, what, failed, say = (text, mark) => this.say(text, mark)) {
       this.busy = false;
       try {
         const answer = await postProven(url, what, IMPORT_MS);
@@ -179,7 +229,7 @@
           if (!answer.said) {
             throw refused;
           }
-          this.say(sentence(answer.said), "warn");
+          say(sentence(answer.said), "warn");
           return null;
         }
         return answerJson(
@@ -192,7 +242,7 @@
             (v.ask === undefined || (typeof v.ask === "string" && !!v.ask)),
         );
       } catch (e) {
-        this.say(
+        say(
           failed +
             " (" +
             pilotText(

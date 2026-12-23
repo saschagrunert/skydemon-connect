@@ -594,6 +594,11 @@
   const ANSWER_URL = "http://127.0.0.1:49080/simbrief-answer";
   const ASK_PARAM = "ask";
   const REPLACE_PARAM = "replace";
+  // A POST there, with the header and without a body, opens the plan
+  // imported last in SkyDemon on the PC. A tap within OPEN_AGAIN_MS of one
+  // that did does nothing, as SkyDemonConnect refuses it.
+  const OPEN_URL = "http://127.0.0.1:49080/simbrief-open";
+  const OPEN_AGAIN_MS = 5000;
   // A POST there, with the header and without a body, turns the cockpit
   // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch, or
   // the fuel and payload in it, with SETUP_LOADS_PARAM alike:
@@ -17246,7 +17251,9 @@
    * newest route: imported is called then, to ask for it at once. Where
    * the pilot changed the plan SimBrief.flightplan holds already,
    * SkyDemonConnect asks whether to replace it instead: question holds its
-   * ID while the card asks, for ANSWER_MS, see answer.
+   * ID while the card asks, for ANSWER_MS, see answer. canOpen tells
+   * whether the page has Open in SkyDemon, see offerOpen, and openStatus,
+   * with openMark, how that went.
    */
   class SimBriefImporter {
     /** @param {() => void} imported */
@@ -17255,7 +17262,15 @@
       this.mark = sdk.Subject.create("");
       /** @type {Subject<string>} */
       this.question = sdk.Subject.create("");
+      this.canOpen = sdk.Subject.create(false);
+      this.openStatus = sdk.Subject.create("");
+      this.openMark = sdk.Subject.create("");
       this.imported = imported;
+      // opens is whether SkyDemon can open the plan saved last, and
+      // openedAt when it was handed to it, in milliseconds since 1970, 0
+      // for not yet.
+      this.opens = false;
+      this.openedAt = 0;
       // running is the request running, null without; askTimer ends the
       // question after ANSWER_MS, null without, also once it ran out while
       // an answer asked, see send; and busy is whether the last answer was
@@ -17290,6 +17305,40 @@
       return this.alone(() => this.send(ask, replace));
     }
 
+    /**
+     * Offers Open in SkyDemon where opens, the last import's by default,
+     * says so, but not in flight, as SkyDemon takes the focus from MSFS:
+     * each second too, see Sender.refreshPage.
+     */
+    offerOpen(opens = this.opens) {
+      this.opens = opens;
+      this.canOpen.set(opens && onGround());
+    }
+
+    /**
+     * Opens the plan saved last in SkyDemon on the PC, where offered: once
+     * per OPEN_AGAIN_MS, as SkyDemon takes a while to show, and a second
+     * tap refused would read as if the first had failed.
+     */
+    open() {
+      const again = Date.now() - this.openedAt < OPEN_AGAIN_MS;
+      if (!this.canOpen.get() || again) {
+        return this.running || Promise.resolve();
+      }
+      return this.alone(async () => {
+        const say = (text, mark) => {
+          this.openMark.set(mark);
+          this.openStatus.set(text);
+        };
+        say("Opening it in SkyDemon on the PC…", "busy");
+        const done = await this.post(OPEN_URL, "open", "Not opened", say);
+        if (done) {
+          this.openedAt = Date.now();
+          say(done.text, "ok");
+        }
+      });
+    }
+
     /** Runs request, unless one runs: that one's then. */
     alone(request) {
       if (this.running) {
@@ -17317,9 +17366,13 @@
       this.say("Importing your latest SimBrief plan on the PC…", "busy");
       const done = await this.post(IMPORT_URL, "import", "Not imported");
       if (!done) {
+        // Open in SkyDemon stays: the plan saved before is still there.
         return;
       }
       this.say(done.text, done.ask ? "busy" : done.warns ? "warn" : "ok");
+      this.openedAt = 0;
+      this.openStatus.set("");
+      this.offerOpen(!!done.opens);
       if (!done.ask) {
         this.imported();
         return;
@@ -17376,6 +17429,7 @@
         return;
       }
       this.say(done.text, done.warns ? "warn" : "ok");
+      this.offerOpen(!!done.opens);
       if (replace) {
         this.imported();
       }
@@ -17383,14 +17437,15 @@
 
     /**
      * SkyDemonConnect's answer to a POST to url, for what, the console's
-     * name of it, null for none, then said in status: why not, as
-     * SkyDemonConnect says it, or why there is no answer, after failed.
+     * name of it, null for none, then said by say, else in status: why not,
+     * as SkyDemonConnect says it, or why there is no answer, after failed.
      * @param {string} url
      * @param {string} what
      * @param {string} failed
+     * @param {(text: string, mark: string) => void} say
      * @returns {Promise<ImportResult | null>}
      */
-    async post(url, what, failed) {
+    async post(url, what, failed, say = (text, mark) => this.say(text, mark)) {
       this.busy = false;
       try {
         const answer = await postProven(url, what, IMPORT_MS);
@@ -17402,7 +17457,7 @@
           if (!answer.said) {
             throw refused;
           }
-          this.say(sentence(answer.said), "warn");
+          say(sentence(answer.said), "warn");
           return null;
         }
         return answerJson(
@@ -17415,7 +17470,7 @@
             (v.ask === undefined || (typeof v.ask === "string" && !!v.ask)),
         );
       } catch (e) {
-        this.say(
+        say(
           failed +
             " (" +
             pilotText(
@@ -19705,6 +19760,10 @@
       this.importStatus = this.importer.status;
       this.importMark = this.importer.mark;
       this.importQuestion = this.importer.question;
+      // Whether it offers Open in SkyDemon, and how that went.
+      this.canOpen = this.importer.canOpen;
+      this.openStatus = this.importer.openStatus;
+      this.openMark = this.importer.openMark;
       // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
       // its answers say it wants them, see pollOnce, and keeps the
       // nearest for the Flight page, see tick.
@@ -20226,6 +20285,7 @@
         this.noRoute.set(name);
       }
       this.canSetUp.set(this.canSetUpNow());
+      this.importer.offerOpen();
       this.showSteps();
       const was = this.page.get();
       /** @type {PageState} */
@@ -24821,6 +24881,11 @@
       return this.importer.answer(replace);
     }
 
+    /** Opens the plan imported in SkyDemon on the PC: see SimBriefImporter. */
+    openInSkyDemon() {
+      return this.importer.open();
+    }
+
     /**
      * Loads the fuel and payload the page shows, of the newest route, as
      * Load does: see showCanLoad and Loader.
@@ -25009,6 +25074,10 @@
         tap: (s) => s.loadNewest(),
         seen: (s) => [s.canLoad.get(), s.page.get().load !== null],
       },
+    ],
+    [
+      "openInSkyDemon",
+      { tap: (s) => s.openInSkyDemon(), seen: (s) => s.canOpen.get() },
     ],
     [
       "pickFileRoute",
@@ -29077,6 +29146,16 @@
                 div("replace", "sdc-button", "Replace with SimBrief's plan"),
                 div("keep", "sdc-button", "Keep mine"),
               ),
+              div(
+                "openPart",
+                "",
+                div(
+                  "",
+                  "sdc-buttons",
+                  div("open", "sdc-button", "Open in SkyDemon"),
+                ),
+                div("openLine", "sdc-list"),
+              ),
               div("", "sdc-hint", SAVE_HINT),
             ),
           ],
@@ -29232,6 +29311,7 @@
       tap("import", () => sender.importSimBrief());
       tap("replace", () => sender.answerSimBrief(true));
       tap("keep", () => sender.answerSimBrief(false));
+      tap("open", () => sender.openInSkyDemon());
       tap("setupSwitch", () => sender.toggleSetup());
       tap("loadsSwitch", () => sender.toggleLoads());
       r.log.instance.addEventListener("click", (e) => {
@@ -29333,6 +29413,8 @@
           sender.canUse,
           sender.importStatus,
           sender.importQuestion,
+          sender.canOpen,
+          sender.openStatus,
           sender.status,
           sender.sent,
           sender.details,
@@ -29979,9 +30061,10 @@
      * said, else a hint, the line also once the route went, without a row
      * left for the buttons; Import latest SimBrief plan with what it said,
      * else a hint, and the buttons that answer its question while it asks
-     * one. Not that, nor the Cockpit page's Create SkyDemon aircraft, while
-     * SkyDemon routes are off, as SkyDemonConnect refuses both then: the
-     * status line says what to do, and changes with the reason.
+     * one, or Open in SkyDemon where offered, with what it said. Not that,
+     * nor the Cockpit page's Create SkyDemon aircraft, while SkyDemon
+     * routes are off, as SkyDemonConnect refuses both then: the status line
+     * says what to do, and changes with the reason.
      */
     showPlan() {
       const s = this.sender;
@@ -29995,6 +30078,11 @@
           hint(escapeHtml(IMPORT_HINT)),
       );
       this.shown("askButtons", s.importQuestion.get() !== "");
+      this.shown("openPart", s.canOpen.get());
+      this.html(
+        "openLine",
+        s.openStatus.get() && markedHtml(s.openMark.get(), s.openStatus.get()),
+      );
       const can = s.canFile.get();
       const filed = s.fileStatus.get();
       const routes = s.fileRoutes.get();

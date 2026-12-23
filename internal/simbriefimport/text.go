@@ -20,7 +20,7 @@ import (
 const (
 	importingText = "Your latest SimBrief plan is being imported."
 	// savedText is of the plan, see planText, and the file's name.
-	savedText = "Saved SimBrief's plan %s as %s in SkyDemon's Routes folder: open it in SkyDemon."
+	savedText = "Saved SimBrief's plan %s as %s in SkyDemon's Routes folder" + openHint
 	// checkText starts the warning of a plan that may not be the one
 	// flown, see check.
 	checkText = "Check it is the plan you want: "
@@ -127,7 +127,9 @@ func (s *Import) saved(plan *simbrief.Plan, name string, notes []string) outcome
 		box = check + "\n\n" + box
 	}
 
-	return outcome{text: text, box: box, warns: check != "", isErr: false, ask: ""}
+	return outcome{
+		text: text, box: box, warns: check != "", opens: s.canOpen(), isErr: false, ask: "",
+	}
 }
 
 // orDash is s, "-" for "".

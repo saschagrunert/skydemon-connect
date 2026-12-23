@@ -184,12 +184,14 @@ type Config struct {
 	// Aircraft makes the profiles the EFB app's POST to AircraftPath asks
 	// for, Measured keeps the cruise its POST to MeasuredPath hands over
 	// for them, Importer imports the SimBrief plans its POST to ImportPath
-	// asks for, and Answer answers their questions its POST to
-	// AnswerPath answers, nil for none.
+	// asks for, Answer answers their questions its POST to AnswerPath
+	// answers, and OpenPlan opens the plan imported last in SkyDemon, for
+	// its POST to OpenPath, nil for none.
 	Aircraft AircraftMaker
 	Measured MeasuredKeeper
 	Importer Importer
 	Answer   Answerer
+	OpenPlan Importer
 	// Flight tells which route of a file of several the aircraft flies,
 	// by where the sim's aircraft is, with whether there is a flight: see
 	// choose and source.first. Without, the first is served.
@@ -331,12 +333,14 @@ type Server struct {
 	readBody     time.Duration
 	// makes limits the profiles Config's Aircraft makes, imports the
 	// imports its Importer runs, answers the answers its Answer takes,
-	// setups how often the switch of the cockpit set-up is turned, picks
-	// the EFB app's picks of the route handed out, and asks what it has
-	// the route plugin do, see AskPluginPath.
+	// opens how often its OpenPlan opens the plan, setups how often the
+	// switch of the cockpit set-up is turned, picks the EFB app's picks of
+	// the route handed out, and asks what it has the route plugin do, see
+	// AskPluginPath.
 	makes   makeLimiter
 	imports pace.Limiter
 	answers pace.Limiter
+	opens   pace.Limiter
 	setups  pace.Limiter
 	picks   pace.Limiter
 	asks    pace.Limiter
@@ -582,8 +586,8 @@ func shutdown(ctx context.Context, srv *http.Server) {
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, GET /fis with a FIS, see FISPath, GET /script-error, see
-// ScriptErrorPath, and POST /vatsim,
-// /simbrief, /aircraft, /measured, /simbrief-import, /simbrief-answer,
+// ScriptErrorPath, and POST /vatsim, /simbrief, /aircraft, /measured,
+// /simbrief-import, /simbrief-answer, /simbrief-open,
 // /cockpit-setup, /pick-route, /ask-plugin, /weather and /efb-page, see
 // FileHeader; 403 to a web page: see accept. A request with a body, which
 // none has but the POSTs to /aircraft, /measured, /weather and /efb-page,

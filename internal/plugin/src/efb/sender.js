@@ -116,6 +116,10 @@
       this.importStatus = this.importer.status;
       this.importMark = this.importer.mark;
       this.importQuestion = this.importer.question;
+      // Whether it offers Open in SkyDemon, and how that went.
+      this.canOpen = this.importer.canOpen;
+      this.openStatus = this.importer.openStatus;
+      this.openMark = this.importer.openMark;
       // weather hands SkyDemonConnect the sim's METARs, for GDL90, while
       // its answers say it wants them, see pollOnce, and keeps the
       // nearest for the Flight page, see tick.
@@ -637,6 +641,7 @@
         this.noRoute.set(name);
       }
       this.canSetUp.set(this.canSetUpNow());
+      this.importer.offerOpen();
       this.showSteps();
       const was = this.page.get();
       /** @type {PageState} */
