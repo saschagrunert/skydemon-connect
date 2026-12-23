@@ -72,7 +72,8 @@
       // more to show. openPoint is the point of the pilot log whose
       // details a tap opened, null for none, openLeg the leg flown as it
       // did, and unfolded, whether one opened the points passed, see
-      // routeHtml.
+      // routeHtml. openIn is the ID of the route shown by the avionics'
+      // flight plan, see logOf, "" for SkyDemon's.
       /** @type {Record<string, boolean>} */
       this.open = {
         about: false,
@@ -87,6 +88,7 @@
       this.openPoint = null;
       /** @type {number | null} */
       this.openLeg = null;
+      this.openIn = "";
       this.unfolded = false;
       // shownPage is the page shown, "" until first arranged, phase the
       // flight's, whose page shows unless the pilot picked one, picked, in
@@ -554,7 +556,7 @@
         ],
         fuel,
       );
-      all([sender.live, sender.tuned], () => this.showLive());
+      all([sender.live, sender.log, sender.tuned], () => this.showLive());
       all([sender.times, sender.flown], times);
       all(
         [
@@ -827,6 +829,7 @@
         this.font = font;
         this.refs.root.instance.style.fontSize = font * this.scale + "px";
       }
+      this.refs.main.instance.classList.toggle("sdc-narrow", px < NARROW_PX);
       this.wide = px >= WIDE_PX;
       this.arrange();
     }
@@ -1328,6 +1331,14 @@
       ) {
         this.openPoint = null;
       }
+      // Nor does one stay open as the avionics' points change: its place
+      // may be another's.
+      const log = this.sender.log.get();
+      const shownIn = log ? log.route.id : "";
+      if (this.openIn !== shownIn && !this.pressing()) {
+        this.openPoint = null;
+        this.openIn = shownIn;
+      }
       const of = [d, name, this.openPoint, tuned, unfolded];
       if (
         !logged &&
@@ -1370,10 +1381,12 @@
 
     /**
      * The details of the route the pilot log shows: the one flown while the
-     * newest is the next route, see Sender.routeFlown.
+     * newest is the next route, see Sender.routeFlown, or that by the
+     * avionics' flight plan, see Sender.log.
      */
     logShown() {
-      return this.sender.routeFlown() || this.routeShown();
+      const s = this.sender;
+      return s.log.get() || s.routeFlown() || this.routeShown();
     }
 
     /**

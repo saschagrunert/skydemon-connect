@@ -33,7 +33,7 @@ const maxAircraftFile = 1 << 20
 // findAircraft is the aircraft of the name and registration in dir, and
 // its file's name; nil and "" without, also without dir, with the files
 // that couldn't be read. SkyDemon names the files after both, e.g.
-// "Diamond DA40D (D-EHYL).aircraft", tried first, as each file read may
+// "Diamond DA40D (D-EXXE).aircraft", tried first, as each file read may
 // have to come down from OneDrive; another one may hold it, renamed.
 func findAircraft(dir fs.FS, name, registration string) (*aircraftDoc, string, error) {
 	if dir == nil {

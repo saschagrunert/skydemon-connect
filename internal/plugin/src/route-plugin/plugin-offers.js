@@ -880,12 +880,18 @@
      * logs and hands on to the EFB app's page while the plugin asks, and
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
      * notes, what it logged of how it set the cockpit, see setupNote, for
-     * the log.
+     * the log. plan is what the avionics fly where that is no longer the
+     * route as loaded, for the EFB app's pilot log, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {
       const failed = this.failedSave;
       const state = this.setupDone ? this.setup.pending() : this.setup.state;
+      const plan = this.avionicsPlan.text(
+        this.fms(),
+        () => this.loading > 0,
+        this.busy,
+      );
       return (
         this.url +
         (failed && failed.loadFailed
@@ -903,6 +909,7 @@
           : "") +
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
+        (plan ? "&plan=" + queryValue(plan) : "") +
         notesQuery(notes || [])
       );
     }

@@ -690,6 +690,10 @@
   // Sender.update. Where the plugin stopped, the app takes over this much
   // after the first such answer, with its poll after.
   const PLUGIN_HOLD_MS = 11000;
+  // The pilot log goes on by the avionics' flight plan this long without the
+  // route plugin or SkyDemonConnect heard, two of their RETRY_MS: see
+  // Sender.planText.
+  const PLAN_HOLD_MS = 60000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
   // What the page says while the newest route is being sent, from its
@@ -791,11 +795,24 @@
   // at most every MEASURE_MS while shown, as the EFB's window may be
   // resized, and as the window or the EFB's panel says it was.
   const WIDE_PX = 1140;
+  // Below this width the next point's figures are smaller, see STYLE.
+  const NARROW_PX = 640;
   const MEASURE_MS = 1000;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
-  // How quickly the fuel flow shown follows the engines': per second.
+  // How quickly the fuel flow shown follows the engines', and the ground
+  // speed the times to go are by the aircraft's: per second.
   const FLOW_SMOOTHING = 0.1;
+  // The seconds to go to the next point run down calmly: each second, the
+  // speed they are by takes on PACE_S / those seconds of its difference
+  // from that ground speed, which moves them by a third of a second at
+  // most, but all of it at once from PACE_OFF of it on, e.g. in the
+  // climb-out. See Tracker.paceTo.
+  const PACE_S = 5;
+  const PACE_OFF = 0.07;
+  // The avionics count as off again on the page after this long without
+  // power: a starter pulls their bus down for seconds. See SetupSteps.
+  const AVIONICS_OFF_MS = 10000;
   // Too little fuel at the destination: less than for RESERVE_MIN minutes
   // on top of the unusable fuel, see lowFuel. Told once it was so for
   // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle
@@ -1227,6 +1244,7 @@
       setupRun: countOf(from.cockpitSetupRun),
       setupPlan: countOf(from.cockpitSetupPlan),
       setupState: textOf(from.cockpitSetupState),
+      avionicsPlan: textOf(from.avionicsPlan),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
       weather: countOf(from.gdl90Weather),
@@ -3322,6 +3340,7 @@
     "cockpitSetupRun",
     "cockpitSetupPlan",
     "cockpitSetupState",
+    "avionicsPlan",
     "routeState",
     "routeText",
     "routeChosen",
@@ -14144,6 +14163,418 @@
   }
   // ---- end shared: blocks ----
 
+  // The most points of the avionics' flight plan the pilot log takes: more
+  // than one flown by hand has.
+  const MAX_PLAN_POINTS = 150;
+  // How the route plugin tells one: the route's points as a run of their
+  // indices, or one by its index, any other after a dot by its name; then
+  // the position, of the avionics' own always, and the mark.
+  const PLAN_RUN = /^(\d+)-(\d+)$/;
+  const PLAN_POINT =
+    /^(?:(\d+)|\.(\w{1,8}?))(?:_(-?\d+\.\d+)_(-?\d+\.\d+))?(?:_([htv]))?$/;
+  // What the marks say below a point's name.
+  const VECTORS_MARK = "v";
+  /** @type {Record<string, string>} */
+  const MARK_TEXTS = {
+    h: "Hold: time not counted",
+    t: "Procedure turn: time not counted",
+    [VECTORS_MARK]: "Vectors: counted as a straight line",
+  };
+
+  /**
+   * A point of the avionics' flight plan: index is that of the route's point
+   * it is, null for one of the avionics' only, called name. at is where the
+   * avionics have it, null for where SkyDemon does. key tells it from the
+   * others, also as those change: a name may come twice.
+   * @typedef {{ index: number | null, name: string, at: { lat: number, lon: number } | null, mark: string, key: string }} PlanPoint
+   */
+
+  /**
+   * The avionics' flight plan as the route plugin tells it, see its
+   * AvionicsPlan: route is the ID of the route it loaded, to the point flown
+   * to, how "d" by a Direct-To, "o" by one the avionics don't go on after,
+   * else "", and approach where the approach begins, null without one.
+   * points as told, by which one is told from another.
+   * @typedef {{ route: string, to: number, how: string, approach: { at: number, name: string } | null, points: PlanPoint[], told: string }} AvionicsFlown
+   */
+
+  /**
+   * Reads text, null for none or one with anything odd in it: the pilot log
+   * is SkyDemon's then.
+   * @param {string} text
+   * @returns {AvionicsFlown | null}
+   */
+  function planOf(text) {
+    const [route, to, how, approach, ...parts] = text.split("~");
+    /** @type {PlanPoint[]} */
+    const points = [];
+    const keys = new Set();
+    /** @param {Omit<PlanPoint, "key">} p */
+    const add = (p) => {
+      let key = p.index !== null ? "#" + p.index : p.name;
+      if (p.index !== null && keys.has(key)) {
+        return false;
+      }
+      while (keys.has(key)) {
+        key += "'";
+      }
+      keys.add(key);
+      return points.push(Object.assign(p, { key })) <= MAX_PLAN_POINTS;
+    };
+    const own = (index) => ({ index, name: "", at: null, mark: "" });
+    for (const part of parts) {
+      const run = PLAN_RUN.exec(part);
+      if (run) {
+        const end = Number(run[2]);
+        for (let i = Number(run[1]); i <= end; i++) {
+          if (!add(own(i))) {
+            return null;
+          }
+        }
+        continue;
+      }
+      const m = PLAN_POINT.exec(part);
+      if (!m) {
+        return null;
+      }
+      const at = m[3] ? { lat: Number(m[3]), lon: Number(m[4]) } : null;
+      if (
+        (at && !(Math.abs(at.lat) <= 90 && Math.abs(at.lon) <= 180)) ||
+        (m[2] && !at) ||
+        !add({
+          index: m[2] ? null : Number(m[1]),
+          name: m[2] || "",
+          at,
+          mark: m[5] || "",
+        })
+      ) {
+        return null;
+      }
+    }
+    const begins = /^(\d+)_(.*)$/.exec(approach || "");
+    const flown = /^\d+$/.test(to || "") ? Number(to) : 0;
+    if (
+      !route ||
+      points.length < 2 ||
+      points[0].index !== 0 ||
+      flown < 1 ||
+      flown >= points.length ||
+      !["", "d", "o"].includes(how) ||
+      (approach !== "" && !(begins && Number(begins[1]) < points.length))
+    ) {
+      return null;
+    }
+    return {
+      route,
+      to: flown,
+      how,
+      approach: begins ? { at: Number(begins[1]), name: begins[2] } : null,
+      points,
+      told: (begins ? begins[1] : "") + "~" + parts.join("~"),
+    };
+  }
+
+  /**
+   * The pilot log of plan, the avionics' flight plan, whose route is d's, as
+   * the page shows it, null where it has points d's route doesn't. The
+   * route's points keep their names, frequencies and planned fuel, but one
+   * that comes before one it was planned after has no planned fuel; the
+   * avionics' own have none, nor an altitude: their time before the flight
+   * is by the level of the route's next point. Its route has an ID of its
+   * own, which changes with the points alone: the rows opened stay open as
+   * the next leg begins.
+   * @param {RouteDetails} d
+   * @param {AvionicsFlown} plan
+   * @returns {RouteDetails | null}
+   */
+  function logOf(d, plan) {
+    const pts = d.route.points;
+    if (plan.points.some((p) => p.index !== null && p.index >= pts.length)) {
+      return null;
+    }
+    const planned = plannedLeft(d);
+    const named = [
+      {
+        to: d.legs.from,
+        toName: d.legs.fromName,
+        toPos: d.legs.fromPos,
+        toInfo: d.legs.fromInfo,
+      },
+    ].concat(d.legs.legs);
+    /** @type {ServerPoint[]} */
+    const points = [];
+    const airports = [];
+    const left = [];
+    // From the last on, by the route's next point.
+    let next = pts.length - 1;
+    let least = pts.length;
+    for (const p of plan.points.slice().reverse()) {
+      if (p.index !== null) {
+        next = p.index;
+        points.unshift(Object.assign({}, pts[next], p.at));
+        airports.unshift((d.route.airports || [])[next] || "");
+        left.unshift(next < least ? planned[next] : null);
+        least = Math.min(least, next);
+        continue;
+      }
+      points.unshift(
+        /** @type {ServerPoint} */ (
+          Object.assign({}, p.at, {
+            levelFt: pts[next].levelFt,
+            flightLevel: pts[next].flightLevel,
+          })
+        ),
+      );
+      airports.unshift("");
+      left.unshift(null);
+    }
+    const route = Object.assign({}, d.route, {
+      id: d.route.id + "~" + plan.told,
+      points,
+      airports,
+    });
+    const legs = legsOf(
+      route,
+      points.map(() => null),
+      plan.points.map((p) => p.name || null),
+    );
+    plan.points.forEach((p, i) => {
+      const leg = legs.legs[i - 1];
+      if (p.index === null) {
+        leg.levelFt = 0;
+      } else if (leg) {
+        const { to, toName, toPos, toInfo } = named[p.index];
+        Object.assign(leg, { to, toName, toPos, toInfo });
+      }
+    });
+    const { from, fromName, fromPos, fromInfo, nm, sec, fuel } = d.legs;
+    Object.assign(legs, { from, fromName, fromPos, fromInfo });
+    const same =
+      plan.points.length === pts.length &&
+      plan.points.every((p, i) => p.index === i && !p.at);
+    return {
+      route,
+      legs,
+      plan: d.plan,
+      left,
+      marks: plan.points.map((p) => p.mark),
+      approach: plan.approach,
+      planned: same ? null : { nm, sec, fuel },
+    };
+  }
+
+  /**
+   * What the tracker shows in the place of the route it follows, see
+   * PlanLog.look: d the pilot log's details, legIndex the leg flown, direct
+   * whether to its point from where the aircraft is, and passed when each
+   * point was passed, as Live has it.
+   * @typedef {{ d: RouteDetails, legIndex: number, direct: boolean, passed: (number | null)[] }} FlownLog
+   */
+
+  /**
+   * Has the pilot log follow the avionics' flight plan once that is no longer
+   * the route as loaded, as the route plugin tells it, see planOf. The
+   * tracker follows SkyDemon's route all the same: the route's points have
+   * their times from it, the others when the aircraft came nearest to them.
+   */
+  class PlanLog {
+    constructor() {
+      // made is the last log made, { d, told, name, log }, read the last
+      // text read, { text, plan }.
+      /** @type {{ d: RouteDetails | null, told: string, name: string, log: RouteDetails | null }} */
+      this.made = { d: null, told: "", name: "", log: null };
+      /** @type {{ text: string, plan: AvionicsFlown | null }} */
+      this.read = { text: "", plan: null };
+      /** @type {FlownLog | null} */
+      this.shown = null;
+      this.restart("");
+    }
+
+    /** Starts over, for the route by its ID. */
+    restart(routeId) {
+      this.routeId = routeId;
+      // passed holds when each point was, and closest the nearest the
+      // aircraft came to each ahead on the leg flown, { nm, zulu }, and how
+      // far it was as the leg began, from, by the points' keys; next is the
+      // one flown to.
+      /** @type {Map<string, number>} */
+      this.passed = new Map();
+      /** @type {Map<string, { nm: number, zulu: number, from: number }>} */
+      this.closest = new Map();
+      this.next = "";
+      // left: next, a Direct-To's the avionics don't go on after, was flown
+      // over and left. farOut: the aircraft was away from the log's end since
+      // the takeoff, so that a landing there ends it. ended: it landed there,
+      // and the log stays as it is; null in the air.
+      this.left = false;
+      this.farOut = false;
+      /** @type {boolean | null} */
+      this.ended = null;
+    }
+
+    /**
+     * The pilot log for d, the details of the route tracker follows, with
+     * text the route plugin's, null for SkyDemon's: also once the aircraft
+     * flew over a point off the route it had a Direct-To to, which the
+     * avionics stay with, until they fly to something else. Once landed at
+     * its end it stays as it was, whatever the avionics do then. zulu, ac,
+     * null without a position, onGround and set, by how much the sim's clock
+     * was set, are the tracker's.
+     * @param {RouteDetails} d
+     * @param {string} text
+     * @param {Tracker} tracker
+     * @param {{ zulu: number, onGround: boolean, ac: { lat: number, lon: number } | null, set: number }} now
+     * @returns {FlownLog | null}
+     */
+    look(d, text, tracker, now) {
+      if (this.routeId !== d.route.id || tracker.holding) {
+        this.restart(d.route.id);
+      }
+      if (now.set) {
+        this.passed.forEach((at, key) =>
+          this.passed.set(key, timeOfDay(at + now.set)),
+        );
+        this.closest.forEach((c) => (c.zulu = timeOfDay(c.zulu + now.set)));
+        this.shown =
+          this.shown &&
+          Object.assign({}, this.shown, {
+            passed: this.shown.passed.map((at) => withClock(at, now.set)),
+          });
+      }
+      if (!now.onGround || tracker.landedOn !== d.route.id) {
+        this.ended = null;
+      } else if (this.ended === null) {
+        this.ended = this.landed(d, tracker, now.ac);
+      }
+      if (this.ended) {
+        return this.shown;
+      }
+
+      if (this.read.text !== text) {
+        this.read = { text, plan: planOf(text) };
+      }
+      const plan = this.read.plan;
+      const log = plan && plan.route === d.route.id ? this.log(d, plan) : null;
+      if (now.ac && !now.onGround) {
+        const end = (log || d).route.points.slice(-1)[0];
+        this.farOut = this.farOut || rhumbLine(now.ac, end).nm > OFF_ROUTE_NM;
+      }
+      if (!plan || !log) {
+        this.closest.clear();
+        this.next = "";
+        this.shown = null;
+        return null;
+      }
+      const legIndex = tracker.holding ? 1 : plan.to;
+      if (!tracker.holding) {
+        this.fly(plan, legIndex, log.route.points, now);
+      }
+      this.shown = this.left
+        ? null
+        : {
+            d: log,
+            legIndex,
+            direct: plan.how !== "" && !tracker.holding,
+            passed: plan.points.map((p, i) => {
+              if (i >= legIndex) {
+                return null;
+              }
+              const own = p.index !== null ? tracker.passed[p.index] : null;
+              const at = this.passed.get(p.key);
+              return typeof own === "number"
+                ? own
+                : at !== undefined
+                  ? at
+                  : null;
+            }),
+          };
+      return this.shown;
+    }
+
+    /** The log of plan for d, the same while both are. */
+    log(d, plan) {
+      const name = plan.approach ? plan.approach.name : "";
+      const { made } = this;
+      if (made.d !== d || made.told !== plan.told || made.name !== name) {
+        this.made = { d, told: plan.told, name, log: logOf(d, plan) };
+      }
+      return this.made.log;
+    }
+
+    /**
+     * Notes how near the aircraft comes to the points of plan, at points,
+     * from the one flown to, legIndex, on: as the avionics go on to another,
+     * those before it are timed, each within NEAR_NM; as they go back, those
+     * from it on aren't passed anymore.
+     */
+    fly(plan, legIndex, points, { zulu, ac }) {
+      const { key } = plan.points[legIndex];
+      if (this.next !== key) {
+        plan.points.forEach((p, i) => {
+          const near = this.closest.get(p.key);
+          if (i >= legIndex) {
+            this.passed.delete(p.key);
+          } else if (near && near.nm <= NEAR_NM) {
+            this.passed.set(p.key, near.zulu);
+          }
+        });
+        this.closest.clear();
+        this.next = key;
+        this.left = false;
+      }
+      if (!ac) {
+        return;
+      }
+      for (let i = legIndex; i < points.length; i++) {
+        const nm = rhumbLine(ac, points[i]).nm;
+        const near = this.closest.get(plan.points[i].key);
+        if (!near || nm < near.nm) {
+          const from = near ? near.from : nm;
+          this.closest.set(plan.points[i].key, { nm, zulu, from });
+        }
+      }
+      // Flown over only where it came much nearer to it: a Direct-To may be
+      // given just past its point.
+      const to = this.closest.get(key);
+      this.left =
+        this.left ||
+        (plan.how === "o" &&
+          legIndex < points.length - 1 &&
+          !!to &&
+          to.nm <= Math.min(NEAR_NM, to.from / 2) &&
+          rhumbLine(ac, points[legIndex]).nm >= AWAY_NM);
+    }
+
+    /**
+     * Whether the aircraft, just landed at ac, did at the end of the log
+     * shown, SkyDemon's d without one: near it, on the last leg or back from
+     * farther away. The end is then passed as it landed.
+     */
+    landed(d, tracker, ac) {
+      const { shown } = this;
+      const points = (shown ? shown.d : d).route.points;
+      const last = points.length - 1;
+      if (
+        !ac ||
+        distanceM(ac.lat, ac.lon, points[last].lat, points[last].lon) >
+          NEAR_START_M ||
+        ((shown || tracker).legIndex !== last && !this.farOut)
+      ) {
+        return false;
+      }
+      if (shown) {
+        const passed = shown.passed.slice();
+        passed[last] = tracker.times.landing;
+        this.shown = Object.assign({}, shown, {
+          legIndex: last,
+          direct: false,
+          passed,
+        });
+      }
+      return true;
+    }
+  }
+
   function uuid() {
     if (sdk.UUID && typeof sdk.UUID.GenerateUuid === "function") {
       return sdk.UUID.GenerateUuid();
@@ -14261,6 +14692,12 @@
       // as flow.
       /** @type {number} */
       this.climb = 0;
+      // gs is the ground speed smoothed as flow, and pace the one the time
+      // to go to the next point is by, in knots, 0 before: see paceTo.
+      /** @type {number} */
+      this.gs = 0;
+      /** @type {number} */
+      this.pace = 0;
     }
 
     /** The block times of the flight, see Blocks. */
@@ -14368,12 +14805,16 @@
      * route just flown, see kept. Times are in seconds. names are the
      * route's points' names as the page and the avionics have them, e.g.
      * VRP01 for a user waypoint, see legsOf, null without: the GPS's
-     * waypoints are named so, see namedAs.
+     * waypoints are named so, see namedAs. look, if given, says of the same
+     * moment whether the pilot log is by the avionics' flight plan, see
+     * PlanLog.look: log is its details then, null without, and what live
+     * tells of the way is of that. The route is followed all the same.
      * @param {ServerRoute | null} route
      * @param {string[] | null} [names]
-     * @returns {{ live: Live | null, times: BlockTimes }}
+     * @param {(now: Parameters<PlanLog["look"]>[3]) => FlownLog | null} [look]
+     * @returns {{ live: Live | null, times: BlockTimes, log: RouteDetails | null }}
      */
-    tick(route, names) {
+    tick(route, names, look) {
       const read = this.read;
       const zulu = read("E:ZULU TIME", "seconds");
       const gs = read("GROUND VELOCITY", "knots");
@@ -14420,9 +14861,14 @@
       if (following && located) {
         this.follow(route, zulu, onGround, ac);
       }
+      const flown =
+        following && look
+          ? look({ zulu, onGround, ac: located ? ac : null, set: set || 0 })
+          : null;
+      const log = flown ? flown.d : null;
       const kept = this.kept && following && this.routeId === route.id;
       if (!running && t.takeoff === null && t.landing === null && !kept) {
-        return { live: null, times: t };
+        return { live: null, times: t, log };
       }
 
       const fob = read("FUEL TOTAL QUANTITY", "gallons");
@@ -14451,19 +14897,25 @@
       // Not before the route was followed where the sim had the aircraft's
       // position, see follow.
       if (following && this.routeId === route.id && this.legIndex !== null) {
-        live.routeId = route.id;
-        live.legIndex = this.legIndex;
-        const from = route.points[this.legIndex - 1];
-        live.heading = headingFor(
-          rhumbLine(from, route.points[this.legIndex]).track,
-          wind,
-          read("AIRSPEED TRUE", "knots"),
-          from,
-        );
-        if (located && !kept) {
-          live.at = this.ahead(route, zulu, gs, fob, ac);
+        const on = flown ? flown.d.route : route;
+        const leg = flown ? flown.legIndex : this.legIndex;
+        live.routeId = on.id;
+        live.legIndex = leg;
+        // To a point ATC vectors the aircraft to, the heading is ATC's.
+        const direct = !!flown && flown.direct && located;
+        const from = direct ? ac : on.points[leg - 1];
+        if (!flown || direct || (flown.d.marks || [])[leg] !== VECTORS_MARK) {
+          live.heading = headingFor(
+            rhumbLine(from, on.points[leg]).track,
+            wind,
+            read("AIRSPEED TRUE", "knots"),
+            from,
+          );
         }
-        this.lookAtFuel(route, live, onGround);
+        if (located && !kept) {
+          live.at = this.ahead(on, zulu, gs, fob, ac, leg);
+        }
+        this.lookAtFuel(on, live, onGround);
         live.low = this.low;
         // The destination's ATA is the landing on the last leg, which
         // the leg flown never moves past: on this route, not one of the
@@ -14472,9 +14924,9 @@
         if (this.legIndex === last && this.landedOn === route.id && !kept) {
           this.passed[last] = t.landing;
         }
-        live.passed = this.passed.slice();
+        live.passed = flown ? flown.passed : this.passed.slice();
       }
-      return { live, times: t };
+      return { live, times: t, log };
     }
 
     /**
@@ -14938,25 +15390,48 @@
     }
 
     /**
-     * How far each point from the leg flown on is, and the times and fuel
-     * there, see Ahead: with unlimited fuel, all that is on board.
+     * The speed the time to go to the next point, nm ahead, is by, each
+     * tick: it follows the smoothed ground speed, the farther the point the
+     * slower, so that the seconds don't jump back and forth with it: see
+     * PACE_S.
+     * @param {number} nm
+     */
+    paceTo(nm) {
+      const off = this.gs - this.pace;
+      if (Math.abs(off) > PACE_OFF * this.pace) {
+        this.pace = this.gs;
+      } else {
+        const sec = (nm / this.pace) * 3600;
+        this.pace += Math.min(1, PACE_S / sec) * off;
+      }
+      return this.pace;
+    }
+
+    /**
+     * How far each point from the one flown to, by its index to, on is, and
+     * the times and fuel there, see Ahead: with unlimited fuel, all that is
+     * on board.
      * @param {ServerRoute} route
      */
-    ahead(route, zulu, gs, fob, ac) {
+    ahead(route, zulu, gs, fob, ac, to = this.legIndex) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
       const burn = this.unlimited ? 0 : this.flow;
+      this.gs =
+        Math.min(gs, this.gs) < MIN_LIVE_KT
+          ? gs
+          : this.gs + FLOW_SMOOTHING * (gs - this.gs);
       let nm = 0;
-      for (let i = this.legIndex; i < route.points.length; i++) {
-        nm +=
-          i === this.legIndex
-            ? rhumbLine(ac, route.points[i]).nm
-            : rhumbLine(route.points[i - 1], route.points[i]).nm;
+      let ete = 0;
+      for (let i = to; i < route.points.length; i++) {
+        const next = i === to;
+        const leg = rhumbLine(next ? ac : route.points[i - 1], route.points[i]);
+        nm += leg.nm;
         if (gs < MIN_LIVE_KT) {
           at[i] = { nm, ete: null, eta: null, fuel: null };
           continue;
         }
-        const ete = (nm / gs) * 3600;
+        ete += (leg.nm / (next ? this.paceTo(nm) : this.gs)) * 3600;
         at[i] = {
           nm,
           ete,
@@ -19749,6 +20224,11 @@
       /** @type {number} */
       this.since = 0;
       this.looked = false;
+      // offSince is when the avionics lost the power they had in this
+      // flight, by Date.now, 0 while they have it, or had none yet: see
+      // offFor.
+      /** @type {number} */
+      this.offSince = 0;
       // waits is the step waited for, and waitsSince since when.
       this.waits = "";
       /** @type {number} */
@@ -19759,11 +20239,24 @@
     lookPower() {
       this.busSeen = this.busSeen || avionicsBusSeen();
       if (!avionicsPowered(this.busSeen)) {
+        if (this.since > 0) {
+          this.offSince = Date.now();
+        }
         this.since = 0;
       } else if (this.since === 0) {
         this.since = this.looked ? Date.now() : Date.now() - SETUP_POWER_MS;
+        this.offSince = 0;
       }
       this.looked = true;
+    }
+
+    /**
+     * Whether the avionics had power in this flight and have been without
+     * for ms: never of an aircraft that doesn't tell. After lookPower.
+     * @param {number} ms
+     */
+    offFor(ms) {
+      return this.offSince > 0 && Date.now() - this.offSince >= ms;
     }
 
     /**
@@ -19919,8 +20412,12 @@
   /**
    * The newest route as the page shows it: its legs, see legsOf, and its
    * fuel and payload as they would go into the aircraft, see
-   * safeLoadPlan.
-   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan> }} RouteDetails
+   * safeLoadPlan. The pilot log by the avionics' flight plan, see logOf, is
+   * one too, with left, the fuel SkyDemon planned to be left at each point,
+   * null for none, marks, each point's mark, see MARK_TEXTS, "" without,
+   * approach, where the approach begins, null without one, and planned, the
+   * totals of the route, null where the points are still the route's.
+   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
    */
 
   /**
@@ -19940,8 +20437,9 @@
    * flown, until a turnaround, see Sender.setupFlew; left, a number raised
    * as the aircraft leaves the blocks, or takes off without that seen, see
    * Tracker.left; flight, the flight it is of, see Sender.flight; swapped,
-   * that the newest route ends here, see Sender.swapped.
-   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null }} PageState
+   * that the newest route ends here, see Sender.swapped; off, whether the
+   * avionics are off again before the flight, see Sender.avionicsOff.
+   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null, off: boolean }} PageState
    */
 
   /**
@@ -19965,6 +20463,7 @@
       left: 0,
       flight: 0,
       swapped: null,
+      off: false,
     };
   }
 
@@ -20059,6 +20558,14 @@
       this.live = /** @type {Subject<Live | null>} */ (
         sdk.Subject.create(null)
       );
+      // log is the pilot log by the avionics' flight plan, null while that
+      // is the route as loaded, see PlanLog; planTold what the route plugin
+      // told of it last, and when it was last heard.
+      this.log = /** @type {Subject<RouteDetails | null>} */ (
+        sdk.Subject.create(null)
+      );
+      this.planLog = new PlanLog();
+      this.planTold = { text: "", at: 0 };
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
@@ -20442,6 +20949,17 @@
     }
 
     /**
+     * What the route plugin told of the avionics' flight plan, "" for the
+     * route as loaded: the last still for PLAN_HOLD_MS while neither it nor
+     * SkyDemonConnect is heard, e.g. as one of them starts again.
+     */
+    planText() {
+      return Date.now() - this.planTold.at < PLAN_HOLD_MS
+        ? this.planTold.text
+        : "";
+    }
+
+    /**
      * The tracker, each second of a flight; each flight starts over. A
      * flight left ends here, see leaveFlight, also between two polls, which
      * come every RETRY_MS while SkyDemonConnect doesn't answer: a flight
@@ -20456,6 +20974,7 @@
           if (this.tracking) {
             this.tracking = false;
             this.live.set(null);
+            this.log.set(null);
           }
         } else {
           if (!this.tracking) {
@@ -20477,6 +20996,10 @@
             d && d.legs
               ? [d.legs.from].concat(d.legs.legs.map((l) => l.to))
               : null,
+            d
+              ? (now) =>
+                  this.planLog.look(d, this.planText(), this.tracker, now)
+              : undefined,
           );
           // Taken off after a long stand on blocks with the engines
           // running: the next flight, whose route is decided anew.
@@ -20502,6 +21025,7 @@
               this.flight,
             );
           }
+          this.log.set(t.log);
           this.live.set(t.live);
           // A copy when they changed, so that a change is one.
           const times = JSON.stringify(t.times);
@@ -20581,11 +21105,25 @@
         left: this.tracker.left + (this.times.get().offBlocks !== null ? 1 : 0),
         flight: this.flight,
         swapped: this.swapped(),
+        off: this.avionicsOff(),
       };
       now.missed = this.loadsMissed(now.load);
       if (JSON.stringify(now) !== JSON.stringify(was)) {
         this.page.set(now);
       }
+    }
+
+    /**
+     * Whether the avionics, which had power, are off again before the
+     * flight: for AVIONICS_OFF_MS, but at once where they no longer have the
+     * route, as the G3000 and the G3X Touch empty their flight plan with
+     * their power, until it is loaded there again.
+     */
+    avionicsOff() {
+      return (
+        this.setupFlew() === false &&
+        this.setupSteps.offFor(this.sent.get() ? AVIONICS_OFF_MS : 0)
+      );
     }
 
     /**
@@ -22342,6 +22880,7 @@
       // plugin loads the routes.
       if (avionics) {
         this.settleUntil = 0;
+        this.planTold = { text: answer.avionicsPlan, at: Date.now() };
       } else if (this.avionics && !this.settleUntil) {
         this.settleUntil = Date.now() + PLUGIN_HOLD_MS;
       }
@@ -22509,6 +23048,8 @@
       // with it.
       this.tracking = false;
       this.live.set(null);
+      this.log.set(null);
+      this.planTold = { text: "", at: 0 };
       this.withdraw();
       // Nor does a route wait for its start or the aircraft's position:
       // the next flight's offer takes it anew, and whether it counts.
@@ -26243,10 +26784,30 @@
     return Number.isInteger(n) ? thousands(n) : tenthText(n);
   }
 
-  /** A duration in seconds as 1:05, hours and minutes. */
+  /**
+   * A duration in seconds as 1:05, hours and minutes, as in a logbook: of
+   * times flown. See timeText for the others.
+   */
   function duration(sec) {
     const min = Math.round(sec / 60);
     return Math.floor(min / 60) + ":" + String(min % 60).padStart(2, "0");
+  }
+
+  /**
+   * A time planned, or to go to a point after the next, in seconds, as
+   * whole minutes, "16 min", from an hour on "1:05 h".
+   */
+  function timeText(sec) {
+    const min = Math.round(sec / 60);
+    return min < 60 ? min + " min" : duration(sec) + " h";
+  }
+
+  /** The time to go to the next point, as timeText, but "9:24 min". */
+  function toGoText(sec) {
+    const s = Math.round(sec);
+    return s < 3600
+      ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " min"
+      : timeText(s);
   }
 
   /** A UTC time of day in seconds as 14:32Z. */
@@ -26454,6 +27015,9 @@
    * @returns {(number | null)[]}
    */
   function plannedLeft(d) {
+    if (d.left) {
+      return d.left;
+    }
     const r = d.route;
     const planned = plannedFuel(r);
     let left = planned !== null ? shownAmount(planned - taxiFuel(r), r) : null;
@@ -26508,7 +27072,9 @@
    * shows them without it, as before the flight and once it is over. They
    * are dimmed only while there is a way ahead: over, the whole log is to
    * read. The headings name a time to go and an estimate only while a row
-   * has one: none has either below MIN_LIVE_KT, e.g. taxiing.
+   * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
+   * avionics' flight plan, see logOf, it has a line above the approach's
+   * points, the points' marks, and both totals.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
@@ -26603,7 +27169,8 @@
       const ata = flying ? live.passed[i] : null;
       let over;
       if (at && at.eta !== null) {
-        over = cell(zuluText(at.eta), at.ete !== null ? duration(at.ete) : "");
+        const text = flying && i === live.legIndex ? toGoText : timeText;
+        over = cell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
       } else if (
         flying &&
         (i < live.legIndex || (ata !== null && ata !== undefined))
@@ -26611,24 +27178,33 @@
         // Not where it didn't come near it.
         over = cell(ata !== null && ata !== undefined ? zuluText(ata) : "", "");
       } else {
-        over = cell(after !== null ? "+" + duration(after) : "", "");
+        over = cell(after !== null ? "+" + timeText(after) : "", "");
+      }
+      const mark = (d.marks || [])[i] || "";
+      // To a point ATC vectors the aircraft to, no one knows the way.
+      const vectored = mark === VECTORS_MARK;
+      // Also with its first points folded.
+      if (d.approach && i === d.approach.at) {
+        rows += approachHtml(d.approach.name);
       }
       rows += row(
         i,
-        pointCell(leg.to, leg.toName, leg.toInfo) +
+        pointCell(leg.to, leg.toName, leg.toInfo, mark) +
           cell(
             leg.levelFt > 0 ? altText(leg.levelFt, leg.flightLevel) : "",
             "",
           ) +
           cell(
-            String(leg.track.deg).padStart(3, "0") +
-              // Under a heading of true tracks, should some be magnetic.
-              (!allMagnetic && leg.track.mag ? "M" : ""),
+            vectored
+              ? ""
+              : String(leg.track.deg).padStart(3, "0") +
+                  // Under a heading of true tracks, should some be magnetic.
+                  (!allMagnetic && leg.track.mag ? "M" : ""),
             "",
           ) +
           // A short one, e.g. onto a runway's extended centreline, to a
           // tenth.
-          cell(leg.nm.toFixed(leg.nm < 0.5 ? 1 : 0), "") +
+          cell(vectored ? "" : leg.nm.toFixed(leg.nm < 0.5 ? 1 : 0), "") +
           over +
           fuelCell(
             i,
@@ -26649,13 +27225,6 @@
       top +
       (bottom ? below(bottom) : "") +
       "</td>";
-    const total = [d.legs.nm.toFixed(0) + " NM"];
-    if (d.legs.sec !== null) {
-      total.push(duration(d.legs.sec));
-    }
-    if (d.legs.fuel !== null) {
-      total.push(plannedText(d.legs.fuel, r));
-    }
     return (
       '<table class="sdc-legs"><tr class="sdc-dim sdc-heads">' +
       head("point", escapeHtml(r.name), "") +
@@ -26681,12 +27250,50 @@
         : "") +
       rows +
       '<tr class="sdc-total"><td colspan="6">' +
-      listHtml(["Total " + total[0]].concat(total.slice(1))) +
+      totalHtml(d) +
       "</td></tr></table>" +
       '<div class="sdc-hint">Tap a point for its leg and frequencies,' +
       " a frequency to tune it</div>" +
       creditsHtml(r.points)
     );
+  }
+
+  /**
+   * The row of the pilot log above the points of the approach called name,
+   * "" for one the avionics don't name.
+   * @param {string} name
+   */
+  function approachHtml(name) {
+    return (
+      '<tr class="sdc-approach"><td colspan="6">Approach' +
+      (name ? ' <span class="sdc-name">' + escapeHtml(name) + "</span>" : "") +
+      "</td></tr>"
+    );
+  }
+
+  /**
+   * How far the pilot log of d goes, how long and with how much fuel, as
+   * SkyDemon planned it; by the avionics' flight plan, see logOf, how far
+   * that goes, above that.
+   * @param {RouteDetails} d
+   */
+  function totalHtml(d) {
+    const { nm, sec, fuel } = d.planned || d.legs;
+    const parts = [
+      (d.planned ? "SkyDemon's plan " : "Total ") + nm.toFixed(0) + " NM",
+    ];
+    if (sec !== null) {
+      parts.push(timeText(sec));
+    }
+    if (fuel !== null) {
+      parts.push(plannedText(fuel, d.route));
+    }
+    return d.planned
+      ? "Avionics' flight plan " +
+          d.legs.nm.toFixed(0) +
+          " NM" +
+          below(listHtml(parts))
+      : listHtml(parts);
   }
 
   /**
@@ -26719,9 +27326,10 @@
   /**
    * The cell of a point in the pilot log, as HTML: its name, and below it
    * full, its name in full, see fullName, unless it is name, and of a VOR
-   * or NDB, by info, see facilityInfo, its frequency.
+   * or NDB, by info, see facilityInfo, its frequency; then what its mark by
+   * the avionics' flight plan says, see MARK_TEXTS.
    */
-  function pointCell(name, full, info) {
+  function pointCell(name, full, info, mark = "") {
     const parts = [];
     // Not the ident again, e.g. of the sim's waypoint OBOLA.
     if (full && !sameName(full, name)) {
@@ -26729,6 +27337,9 @@
     }
     if (/^\d+(\.\d+)?( kHz)?$/.test(info)) {
       parts.push(escapeHtml(info));
+    }
+    if (mark) {
+      parts.push(MARK_TEXTS[mark]);
     }
     return (
       '<td class="sdc-to">' +
@@ -26821,7 +27432,7 @@
       parts.push("TAS " + Math.round(leg.kt) + " kt");
     }
     if (leg && leg.sec !== null) {
-      parts.push("leg " + duration(leg.sec));
+      parts.push("leg " + timeText(leg.sec));
     }
     if (leg && leg.fuel !== null) {
       parts.push(plannedText(leg.fuel, d.route));
@@ -27154,8 +27765,8 @@
       if (lasts !== null) {
         rows +=
           "<tr><td>Endurance</td><td>" +
-          duration(lasts) +
-          ' h</td><td class="sdc-dim">at ' +
+          timeText(lasts) +
+          '</td><td class="sdc-dim">at ' +
           burnText(cruise.burn, r) +
           (taxi > 0 ? ", after " + plannedText(taxi, r) + " taxi fuel" : "") +
           (unusable > 0
@@ -27521,7 +28132,7 @@
 .skydemon-connect .sdc-next .sdc-huge { flex: none; margin-left: 16px; line-height: 1.1em; }
 .skydemon-connect .sdc-row { display: flex; flex-wrap: wrap; justify-content: space-between; }
 .skydemon-connect .sdc-huge { font-size: 1.6429em; line-height: 1.2em; font-weight: bold; white-space: nowrap; }
-.skydemon-connect .sdc-wide .sdc-huge { font-size: 1.375em; }
+.skydemon-connect .sdc-wide .sdc-huge, .skydemon-connect .sdc-narrow .sdc-huge { font-size: 1.29em; }
 .skydemon-connect .sdc-huge span { font-size: 0.5em; font-weight: normal; }
 .skydemon-connect .sdc-last { padding-top: 14px; border-top: 1px solid #4a505c; }
 .skydemon-connect .sdc-rule { border-top: 1px solid #4a505c; }
@@ -27553,12 +28164,12 @@
 .skydemon-connect .sdc-legs .sdc-heads td { padding: 4px 6px 6px 0; font-size: 0.9091em; }
 .skydemon-connect .sdc-legs .sdc-leg td { height: 2em; }
 .skydemon-connect .sdc-legs td:first-child { text-align: left; white-space: normal; word-wrap: break-word; padding-left: 8px; border-left: 5px solid transparent; }
-.skydemon-connect .sdc-legs .sdc-to .sdc-pos { width: 200%; }
-.skydemon-connect .sdc-point { width: 30%; }
+.skydemon-connect .sdc-legs .sdc-to .sdc-pos { width: 230%; }
+.skydemon-connect .sdc-point { width: 25%; }
 .skydemon-connect .sdc-alt { width: 13%; }
 .skydemon-connect .sdc-trk { width: 12%; }
 .skydemon-connect .sdc-dist { width: 8%; }
-.skydemon-connect .sdc-over { width: 15%; }
+.skydemon-connect .sdc-over { width: 20%; }
 .skydemon-connect .sdc-fuel { width: 22%; }
 .skydemon-connect .sdc-tag { font-weight: normal; font-size: 0.8em; }
 .skydemon-connect .sdc-to { font-weight: bold; }
@@ -27569,6 +28180,7 @@
 .skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px; white-space: normal; }
 .skydemon-connect .sdc-more .sdc-button { padding: 0.55em 1em; font-size: 1.25em; }
 .skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px; border-top: 1px solid #a0a8b8; }
+.skydemon-connect .sdc-legs .sdc-approach td { padding: 16px 6px 2px 8px; }
 .skydemon-connect .sdc-passed { color: #99a1b0; }
 .skydemon-connect .sdc-legs .sdc-behind td { padding: 0 6px 0 8px; color: #a0a8b8; }
 .skydemon-connect .sdc-behind .sdc-fold { padding: 17px 0; }
@@ -27824,13 +28436,19 @@
         };
       }
       if (!setup.arrival && !setup.summary.endsWith("nothing set")) {
-        if (mark === "ok" && s.of === "route") {
+        const off = s.page.off && mark !== "warn";
+        if ((mark === "ok" || off) && s.of === "route") {
           const at = SET_AT.exec(setup.summary);
-          return {
-            mark,
-            text: "Route loaded, cockpit set" + (at ? " " + at[0] : ""),
-            note: "",
-          };
+          const time = at ? " " + at[0] : "";
+          // Off again, the avionics may not have the route: see
+          // Sender.avionicsOff.
+          return off
+            ? {
+                mark: "",
+                text: "Cockpit set" + time + ", avionics off",
+                note: "",
+              }
+            : { mark, text: "Route loaded, cockpit set" + time, note: "" };
         }
         if (!status) {
           return { mark: "", text: "Cockpit set", note: "" };
@@ -27962,7 +28580,7 @@
       figures.push({ label: "Distance", value: d.legs.nm.toFixed(0) + " NM" });
     }
     if (d.legs.sec !== null) {
-      figures.push({ label: "Time", value: duration(d.legs.sec) });
+      figures.push({ label: "Time", value: timeText(d.legs.sec) });
     }
     const level = plannedLevel(r);
     if (level > 0) {
@@ -28375,15 +28993,19 @@
       '<div class="sdc-huge">' + value + "<span> " + unit + "</span></div>";
     const figures = [big(aheadText(at.nm), "NM")];
     if (at.ete !== null) {
-      figures.push(big(duration(at.ete), "to go"));
+      const [value, unit] = toGoText(at.ete).split(" ");
+      figures.push(big(value, unit + " to go"));
     }
-    const steer = live.heading || leg.track;
-    figures.push(
-      big(
-        String(steer.deg).padStart(3, "0") + (steer.mag ? "°M" : "°T"),
-        live.heading ? "HDG" : "TRK",
-      ),
-    );
+    // Neither to a point ATC vectors the aircraft to.
+    if (live.heading || (d.marks || [])[i] !== VECTORS_MARK) {
+      const steer = live.heading || leg.track;
+      figures.push(
+        big(
+          String(steer.deg).padStart(3, "0") + (steer.mag ? "°M" : "°T"),
+          live.heading ? "HDG" : "TRK",
+        ),
+      );
+    }
     const end = live.at[legs.length];
     const to = legs[legs.length - 1];
     /** @type {string[]} */
@@ -29097,7 +29719,7 @@
     if (d.legs.sec !== null) {
       figures.push({
         label: "Time",
-        value: duration(d.legs.sec),
+        value: timeText(d.legs.sec),
         note: "in still air",
       });
     }
@@ -29202,7 +29824,8 @@
       // more to show. openPoint is the point of the pilot log whose
       // details a tap opened, null for none, openLeg the leg flown as it
       // did, and unfolded, whether one opened the points passed, see
-      // routeHtml.
+      // routeHtml. openIn is the ID of the route shown by the avionics'
+      // flight plan, see logOf, "" for SkyDemon's.
       /** @type {Record<string, boolean>} */
       this.open = {
         about: false,
@@ -29217,6 +29840,7 @@
       this.openPoint = null;
       /** @type {number | null} */
       this.openLeg = null;
+      this.openIn = "";
       this.unfolded = false;
       // shownPage is the page shown, "" until first arranged, phase the
       // flight's, whose page shows unless the pilot picked one, picked, in
@@ -29684,7 +30308,7 @@
         ],
         fuel,
       );
-      all([sender.live, sender.tuned], () => this.showLive());
+      all([sender.live, sender.log, sender.tuned], () => this.showLive());
       all([sender.times, sender.flown], times);
       all(
         [
@@ -29957,6 +30581,7 @@
         this.font = font;
         this.refs.root.instance.style.fontSize = font * this.scale + "px";
       }
+      this.refs.main.instance.classList.toggle("sdc-narrow", px < NARROW_PX);
       this.wide = px >= WIDE_PX;
       this.arrange();
     }
@@ -30458,6 +31083,14 @@
       ) {
         this.openPoint = null;
       }
+      // Nor does one stay open as the avionics' points change: its place
+      // may be another's.
+      const log = this.sender.log.get();
+      const shownIn = log ? log.route.id : "";
+      if (this.openIn !== shownIn && !this.pressing()) {
+        this.openPoint = null;
+        this.openIn = shownIn;
+      }
       const of = [d, name, this.openPoint, tuned, unfolded];
       if (
         !logged &&
@@ -30500,10 +31133,12 @@
 
     /**
      * The details of the route the pilot log shows: the one flown while the
-     * newest is the next route, see Sender.routeFlown.
+     * newest is the next route, see Sender.routeFlown, or that by the
+     * avionics' flight plan, see Sender.log.
      */
     logShown() {
-      return this.sender.routeFlown() || this.routeShown();
+      const s = this.sender;
+      return s.log.get() || s.routeFlown() || this.routeShown();
     }
 
     /**

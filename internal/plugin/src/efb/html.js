@@ -414,10 +414,30 @@
     return Number.isInteger(n) ? thousands(n) : tenthText(n);
   }
 
-  /** A duration in seconds as 1:05, hours and minutes. */
+  /**
+   * A duration in seconds as 1:05, hours and minutes, as in a logbook: of
+   * times flown. See timeText for the others.
+   */
   function duration(sec) {
     const min = Math.round(sec / 60);
     return Math.floor(min / 60) + ":" + String(min % 60).padStart(2, "0");
+  }
+
+  /**
+   * A time planned, or to go to a point after the next, in seconds, as
+   * whole minutes, "16 min", from an hour on "1:05 h".
+   */
+  function timeText(sec) {
+    const min = Math.round(sec / 60);
+    return min < 60 ? min + " min" : duration(sec) + " h";
+  }
+
+  /** The time to go to the next point, as timeText, but "9:24 min". */
+  function toGoText(sec) {
+    const s = Math.round(sec);
+    return s < 3600
+      ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " min"
+      : timeText(s);
   }
 
   /** A UTC time of day in seconds as 14:32Z. */
@@ -625,6 +645,9 @@
    * @returns {(number | null)[]}
    */
   function plannedLeft(d) {
+    if (d.left) {
+      return d.left;
+    }
     const r = d.route;
     const planned = plannedFuel(r);
     let left = planned !== null ? shownAmount(planned - taxiFuel(r), r) : null;
@@ -679,7 +702,9 @@
    * shows them without it, as before the flight and once it is over. They
    * are dimmed only while there is a way ahead: over, the whole log is to
    * read. The headings name a time to go and an estimate only while a row
-   * has one: none has either below MIN_LIVE_KT, e.g. taxiing.
+   * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
+   * avionics' flight plan, see logOf, it has a line above the approach's
+   * points, the points' marks, and both totals.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
@@ -774,7 +799,8 @@
       const ata = flying ? live.passed[i] : null;
       let over;
       if (at && at.eta !== null) {
-        over = cell(zuluText(at.eta), at.ete !== null ? duration(at.ete) : "");
+        const text = flying && i === live.legIndex ? toGoText : timeText;
+        over = cell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
       } else if (
         flying &&
         (i < live.legIndex || (ata !== null && ata !== undefined))
@@ -782,24 +808,33 @@
         // Not where it didn't come near it.
         over = cell(ata !== null && ata !== undefined ? zuluText(ata) : "", "");
       } else {
-        over = cell(after !== null ? "+" + duration(after) : "", "");
+        over = cell(after !== null ? "+" + timeText(after) : "", "");
+      }
+      const mark = (d.marks || [])[i] || "";
+      // To a point ATC vectors the aircraft to, no one knows the way.
+      const vectored = mark === VECTORS_MARK;
+      // Also with its first points folded.
+      if (d.approach && i === d.approach.at) {
+        rows += approachHtml(d.approach.name);
       }
       rows += row(
         i,
-        pointCell(leg.to, leg.toName, leg.toInfo) +
+        pointCell(leg.to, leg.toName, leg.toInfo, mark) +
           cell(
             leg.levelFt > 0 ? altText(leg.levelFt, leg.flightLevel) : "",
             "",
           ) +
           cell(
-            String(leg.track.deg).padStart(3, "0") +
-              // Under a heading of true tracks, should some be magnetic.
-              (!allMagnetic && leg.track.mag ? "M" : ""),
+            vectored
+              ? ""
+              : String(leg.track.deg).padStart(3, "0") +
+                  // Under a heading of true tracks, should some be magnetic.
+                  (!allMagnetic && leg.track.mag ? "M" : ""),
             "",
           ) +
           // A short one, e.g. onto a runway's extended centreline, to a
           // tenth.
-          cell(leg.nm.toFixed(leg.nm < 0.5 ? 1 : 0), "") +
+          cell(vectored ? "" : leg.nm.toFixed(leg.nm < 0.5 ? 1 : 0), "") +
           over +
           fuelCell(
             i,
@@ -820,13 +855,6 @@
       top +
       (bottom ? below(bottom) : "") +
       "</td>";
-    const total = [d.legs.nm.toFixed(0) + " NM"];
-    if (d.legs.sec !== null) {
-      total.push(duration(d.legs.sec));
-    }
-    if (d.legs.fuel !== null) {
-      total.push(plannedText(d.legs.fuel, r));
-    }
     return (
       '<table class="sdc-legs"><tr class="sdc-dim sdc-heads">' +
       head("point", escapeHtml(r.name), "") +
@@ -852,12 +880,50 @@
         : "") +
       rows +
       '<tr class="sdc-total"><td colspan="6">' +
-      listHtml(["Total " + total[0]].concat(total.slice(1))) +
+      totalHtml(d) +
       "</td></tr></table>" +
       '<div class="sdc-hint">Tap a point for its leg and frequencies,' +
       " a frequency to tune it</div>" +
       creditsHtml(r.points)
     );
+  }
+
+  /**
+   * The row of the pilot log above the points of the approach called name,
+   * "" for one the avionics don't name.
+   * @param {string} name
+   */
+  function approachHtml(name) {
+    return (
+      '<tr class="sdc-approach"><td colspan="6">Approach' +
+      (name ? ' <span class="sdc-name">' + escapeHtml(name) + "</span>" : "") +
+      "</td></tr>"
+    );
+  }
+
+  /**
+   * How far the pilot log of d goes, how long and with how much fuel, as
+   * SkyDemon planned it; by the avionics' flight plan, see logOf, how far
+   * that goes, above that.
+   * @param {RouteDetails} d
+   */
+  function totalHtml(d) {
+    const { nm, sec, fuel } = d.planned || d.legs;
+    const parts = [
+      (d.planned ? "SkyDemon's plan " : "Total ") + nm.toFixed(0) + " NM",
+    ];
+    if (sec !== null) {
+      parts.push(timeText(sec));
+    }
+    if (fuel !== null) {
+      parts.push(plannedText(fuel, d.route));
+    }
+    return d.planned
+      ? "Avionics' flight plan " +
+          d.legs.nm.toFixed(0) +
+          " NM" +
+          below(listHtml(parts))
+      : listHtml(parts);
   }
 
   /**
@@ -890,9 +956,10 @@
   /**
    * The cell of a point in the pilot log, as HTML: its name, and below it
    * full, its name in full, see fullName, unless it is name, and of a VOR
-   * or NDB, by info, see facilityInfo, its frequency.
+   * or NDB, by info, see facilityInfo, its frequency; then what its mark by
+   * the avionics' flight plan says, see MARK_TEXTS.
    */
-  function pointCell(name, full, info) {
+  function pointCell(name, full, info, mark = "") {
     const parts = [];
     // Not the ident again, e.g. of the sim's waypoint OBOLA.
     if (full && !sameName(full, name)) {
@@ -900,6 +967,9 @@
     }
     if (/^\d+(\.\d+)?( kHz)?$/.test(info)) {
       parts.push(escapeHtml(info));
+    }
+    if (mark) {
+      parts.push(MARK_TEXTS[mark]);
     }
     return (
       '<td class="sdc-to">' +
@@ -992,7 +1062,7 @@
       parts.push("TAS " + Math.round(leg.kt) + " kt");
     }
     if (leg && leg.sec !== null) {
-      parts.push("leg " + duration(leg.sec));
+      parts.push("leg " + timeText(leg.sec));
     }
     if (leg && leg.fuel !== null) {
       parts.push(plannedText(leg.fuel, d.route));
@@ -1325,8 +1395,8 @@
       if (lasts !== null) {
         rows +=
           "<tr><td>Endurance</td><td>" +
-          duration(lasts) +
-          ' h</td><td class="sdc-dim">at ' +
+          timeText(lasts) +
+          '</td><td class="sdc-dim">at ' +
           burnText(cruise.burn, r) +
           (taxi > 0 ? ", after " + plannedText(taxi, r) + " taxi fuel" : "") +
           (unusable > 0

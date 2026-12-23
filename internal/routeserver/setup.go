@@ -85,6 +85,17 @@ const maxNoteLines = 100
 // app's own goes as SetupDoneParam, for the log only: see logEFB.
 const SetupStateParam = "setupState"
 
+// PlanParam is the avionics' flight plan once that is no longer the route
+// as the route plugin loaded it, e.g. with an approach, as text, in its
+// requests for the route, see AvionicsPlan in avionics-plan.js: the EFB
+// app's pilot log follows it, see route.Told.AvionicsPlan. SkyDemonConnect
+// hands it on without reading it: one longer than MaxPlan bytes is
+// dropped, not cut, as a part would be another flight plan.
+const (
+	PlanParam = "plan"
+	MaxPlan   = 3072
+)
+
 // maxSetupStates is how often what a cockpit set-up does is logged at
 // most within setupLogWindow, the route plugin's and the EFB app's each,
 // as it changes, and so the EFB app's flight, its pilot log's leg, the
@@ -207,6 +218,16 @@ func oneLine(text string) string { return strings.ReplaceAll(text, "\n", " | ") 
 // text, as the EFB app's page shows it: see cleanText, of MaxSetupDone
 // bytes at most.
 func setupDone(text string) string { return cleanText(text, MaxSetupDone) }
+
+// planText is the avionics' flight plan text, of PlanParam: "" for one too
+// long or of more than a line of clean text, see cleanText.
+func planText(text string) string {
+	if len(text) > MaxPlan || strings.Contains(text, "\n") || cleanText(text, MaxPlan) != text {
+		return ""
+	}
+
+	return text
+}
 
 // setupNumber is the number text, of SetupRunParam or SetupPlanParam, is:
 // 0, none, for one that isn't above 0.

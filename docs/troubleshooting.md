@@ -400,6 +400,11 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Nothing to do: the page then says `Route loaded, cockpit set 14:32Z`,
   `Loaded with the cockpit set-up`.
 
+- `Cockpit set 14:32Z, avionics off`, before the flight
+
+  Nothing to do: what was set stays, and nothing is set twice. Once the
+  avionics are on, the page says again that the route is loaded.
+
 - `On already? Then this aircraft doesn't tell the app that it has power, so the app can't set the cockpit: set it by hand`
 
   Do so if the battery and the avionics are on, and report the aircraft.
@@ -664,6 +669,13 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Do so if you fly it that way again.
   [Why](rules.md#the-flight-summed-up)
+
+- `Hold: time not counted`, `Procedure turn: time not counted`,
+  `Vectors: counted as a straight line`, above
+  `Avionics' flight plan 89 NM`, `SkyDemon's plan 75 NM`
+
+  Add the time and fuel yourself: the ETAs and the fuel left ahead are
+  without. [Why](efb.md#the-avionics-flight-plan)
 
 - `Set the parking brake and stop the engine: the cockpit, fuel and payload are then set`,
   `… it is then sent`, `… it is then loaded`, `… the G1000 then asks whether to load it`;
@@ -1037,9 +1049,9 @@ The EFB app shows most of them too.
   It is old or departs elsewhere: check it.
   [Why](rules.md#simbriefs-import)
 
-- `The route has SkyDemon's Cessna 182, the first of its 2 aircraft of D-EGRU of type C182: pick yours in SkyDemon if it isn't.`,
-  `… of its 2 aircraft of D-EGRU of type C182 the one your newest route has: …`,
-  `… its only aircraft of D-EGRU, of type C182, not SimBrief's TBM9: …`,
+- `The route has SkyDemon's Cessna 182, the first of its 2 aircraft of D-EXXA of type C182: pick yours in SkyDemon if it isn't.`,
+  `… of its 2 aircraft of D-EXXA of type C182 the one your newest route has: …`,
+  `… its only aircraft of D-EXXA, of type C182, not SimBrief's TBM9: …`,
   `… No aircraft of its registration in SkyDemon: pick the aircraft in SkyDemon.`,
   `Payload: SkyDemon's defaults, as SimBrief's plan gives no payload.`,
   `Fuel: SkyDemon's default, as SimBrief's plan gives no block fuel.`,
@@ -1317,6 +1329,12 @@ What each line means is in
   An error of SkyDemonConnect's own in MSFS, mostly after an update of
   MSFS: report it, with the log, whose line `simconnect: connected to …`
   has MSFS's version and build.
+
+- `route: the G1000's flight plan differs from the route: the pilot log follows it`,
+  `route: the pilot log no longer follows the G1000's flight plan`
+
+  Nothing to do: you changed the flight plan there, or loaded a route
+  since. [Why](efb.md#the-avionics-flight-plan)
 
 - `route: the EFB's cockpit set-up: …`, `gdl90: weather: lookups: …`
 

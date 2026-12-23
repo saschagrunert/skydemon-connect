@@ -63,7 +63,7 @@ func wellFormed(t *testing.T, doc string) {
 func TestAddRemove(t *testing.T) {
 	t.Parallel()
 
-	path := `C:\Users\sascha\Sim Tools & Co\SkyDemonConnect.exe`
+	path := `C:\Users\pilot\Sim Tools & Co\SkyDemonConnect.exe`
 
 	out, err := add(sample, path, autoArg, cp1252)
 	if err != nil {

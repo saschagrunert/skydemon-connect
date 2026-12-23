@@ -526,7 +526,7 @@ test("view: the next route's card says what to do and what happens then, and the
   assert.deepEqual(lines(), [
     "Next: EDBB-&lt;EDCC&gt; \u00b7 Route 2 of 3 \u00b7 Bravo &lt;b&gt; to AD02",
     "Distance 39\u00a0NM",
-    "Time 0:21 \u00b7 in still air",
+    "Time 21\u00a0min \u00b7 in still air",
     "Fuel planned 60.0\u00a0L \u00b7 113.6\u00a0L on board" + ALL_SET,
   ]);
   assert.match(r.nextRouteCard.instance.innerHTML, /sdc-mark busy/);

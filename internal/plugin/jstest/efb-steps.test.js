@@ -279,6 +279,82 @@ test("Sender: taxiing at the route's start with the avionics off, the steps say 
   assert.equal(told(t.s)[2], "Turn on the battery");
 });
 
+test("Sender: the avionics off again before the flight, the status line says so once it lasts, not that the route is loaded, and what was set stays, without the steps", async () => {
+  const box = { route: NAV_ROUTE };
+  const t = cockpitSender(box);
+  const BUS = "ELECTRICAL AVIONICS BUS VOLTAGE";
+  const GREEN = /^\|Route loaded, cockpit set 01:00Z\|/;
+  const OFF = /^\|Cockpit set 01:00Z, avionics off\|/;
+  await poll(t.s);
+  second(t);
+  const set = plain(t.s.setupLines.get());
+  assert.ok(set.length > 3);
+  assert.match(statusLine(t.s), GREEN);
+  // The starter pulls the bus down for some seconds: nothing changes.
+  const on = t.values[BUS];
+  for (const down of [0, 7]) {
+    t.values[BUS] = down;
+    for (let s = 0; s < 9; s++) {
+      second(t, 1000);
+      assert.match(statusLine(t.s), GREEN);
+    }
+    t.values[BUS] = on;
+    second(t, 1000);
+    assert.match(statusLine(t.s), GREEN);
+  }
+  t.values[BUS] = 0;
+  second(t, 1000);
+  second(t, 9000);
+  assert.match(statusLine(t.s), GREEN);
+  second(t, 1000);
+  assert.match(statusLine(t.s), OFF);
+  await poll(t.s);
+  second(t, 60000);
+  assert.match(statusLine(t.s), OFF);
+  assert.equal(told(t.s), null);
+  assert.deepEqual(plain(t.s.setupLines.get()), set);
+  t.values[BUS] = on;
+  second(t, 1000);
+  assert.match(statusLine(t.s), GREEN);
+  assert.equal(told(t.s), null);
+
+  // Emptied with their power, the avionics don't have the route until it
+  // is loaded again: at once.
+  t.s.sent.set(false);
+  t.values[BUS] = 0;
+  second(t, 1000);
+  assert.match(statusLine(t.s), OFF);
+
+  // In flight as before: what it is off for is no matter of the set-up.
+  t.s.sent.set(true);
+  t.values["SIM ON GROUND"] = 0;
+  t.s.seen = { flew: true, at: null };
+  second(t, 60000);
+  assert.equal(t.s.page.get().off, false);
+});
+
+test("Sender: of an aircraft that never told its avionics' power, the status line says nothing of it", () => {
+  const values = { "ELECTRICAL AVIONICS BUS VOLTAGE": 0 };
+  const scope = app(values);
+  const steps = new scope.SetupSteps();
+  for (let s = 0; s < 3; s++) {
+    steps.lookPower();
+    assert.equal(steps.offFor(0), false);
+  }
+  // By its main bus and its avionics master, until either goes off.
+  values["ELECTRICAL MAIN BUS VOLTAGE"] = 24;
+  values["AVIONICS MASTER SWITCH:1"] = 1;
+  steps.lookPower();
+  assert.equal(steps.offFor(0), false);
+  values["AVIONICS MASTER SWITCH:1"] = 0;
+  steps.lookPower();
+  assert.equal(steps.offFor(0), true);
+  // Not in the next flight.
+  steps.restart();
+  steps.lookPower();
+  assert.equal(steps.offFor(0), false);
+});
+
 test("Sender: after a landing in a turnaround, moved or flown off elsewhere, the page never says the route flown is loaded and the cockpit set", async () => {
   const GREEN = /Route loaded, cockpit set/;
   // A turnaround where the route flown doesn't start: only the airport is

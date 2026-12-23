@@ -231,6 +231,22 @@
   }
 
   /**
+   * Whether the flight plan is being changed, by a batch of changes, here
+   * or, as busy says, of another instrument. Not where an older framework
+   * has no batches.
+   * @param {Fms} fms
+   */
+  function changing(fms, busy) {
+    const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
+    if (!fpl || typeof fpl.getBatchStack !== "function") {
+      return false;
+    }
+    // Undefined without an open batch.
+    const batches = fpl.getBatchStack();
+    return (!!batches && batches.length > 0) || busy();
+  }
+
+  /**
    * Waits while the flight plan is being changed as a whole, e.g. by a
    * route the G1000 loads, or, as busy says, in another instrument, see
    * syncedBatches, for IDLE_MS at most: v2 refuses to load a route
@@ -240,13 +256,7 @@
   async function idle(fms, busy = () => false) {
     const until = Date.now() + IDLE_MS;
     while (Date.now() < until) {
-      const fpl = fms.hasPrimaryFlightPlan() && fms.getPrimaryFlightPlan();
-      if (!fpl || typeof fpl.getBatchStack !== "function") {
-        return;
-      }
-      // Undefined without an open batch.
-      const batches = fpl.getBatchStack();
-      if ((!batches || batches.length === 0) && !busy()) {
+      if (!changing(fms, busy)) {
         return;
       }
       await sleep(IDLE_POLL_MS);

@@ -1,8 +1,12 @@
   /**
    * The newest route as the page shows it: its legs, see legsOf, and its
    * fuel and payload as they would go into the aircraft, see
-   * safeLoadPlan.
-   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan> }} RouteDetails
+   * safeLoadPlan. The pilot log by the avionics' flight plan, see logOf, is
+   * one too, with left, the fuel SkyDemon planned to be left at each point,
+   * null for none, marks, each point's mark, see MARK_TEXTS, "" without,
+   * approach, where the approach begins, null without one, and planned, the
+   * totals of the route, null where the points are still the route's.
+   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
    */
 
   /**
@@ -22,8 +26,9 @@
    * flown, until a turnaround, see Sender.setupFlew; left, a number raised
    * as the aircraft leaves the blocks, or takes off without that seen, see
    * Tracker.left; flight, the flight it is of, see Sender.flight; swapped,
-   * that the newest route ends here, see Sender.swapped.
-   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null }} PageState
+   * that the newest route ends here, see Sender.swapped; off, whether the
+   * avionics are off again before the flight, see Sender.avionicsOff.
+   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null, off: boolean }} PageState
    */
 
   /**
@@ -47,6 +52,7 @@
       left: 0,
       flight: 0,
       swapped: null,
+      off: false,
     };
   }
 
@@ -141,6 +147,14 @@
       this.live = /** @type {Subject<Live | null>} */ (
         sdk.Subject.create(null)
       );
+      // log is the pilot log by the avionics' flight plan, null while that
+      // is the route as loaded, see PlanLog; planTold what the route plugin
+      // told of it last, and when it was last heard.
+      this.log = /** @type {Subject<RouteDetails | null>} */ (
+        sdk.Subject.create(null)
+      );
+      this.planLog = new PlanLog();
+      this.planTold = { text: "", at: 0 };
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
@@ -524,6 +538,17 @@
     }
 
     /**
+     * What the route plugin told of the avionics' flight plan, "" for the
+     * route as loaded: the last still for PLAN_HOLD_MS while neither it nor
+     * SkyDemonConnect is heard, e.g. as one of them starts again.
+     */
+    planText() {
+      return Date.now() - this.planTold.at < PLAN_HOLD_MS
+        ? this.planTold.text
+        : "";
+    }
+
+    /**
      * The tracker, each second of a flight; each flight starts over. A
      * flight left ends here, see leaveFlight, also between two polls, which
      * come every RETRY_MS while SkyDemonConnect doesn't answer: a flight
@@ -538,6 +563,7 @@
           if (this.tracking) {
             this.tracking = false;
             this.live.set(null);
+            this.log.set(null);
           }
         } else {
           if (!this.tracking) {
@@ -559,6 +585,10 @@
             d && d.legs
               ? [d.legs.from].concat(d.legs.legs.map((l) => l.to))
               : null,
+            d
+              ? (now) =>
+                  this.planLog.look(d, this.planText(), this.tracker, now)
+              : undefined,
           );
           // Taken off after a long stand on blocks with the engines
           // running: the next flight, whose route is decided anew.
@@ -584,6 +614,7 @@
               this.flight,
             );
           }
+          this.log.set(t.log);
           this.live.set(t.live);
           // A copy when they changed, so that a change is one.
           const times = JSON.stringify(t.times);
@@ -663,11 +694,25 @@
         left: this.tracker.left + (this.times.get().offBlocks !== null ? 1 : 0),
         flight: this.flight,
         swapped: this.swapped(),
+        off: this.avionicsOff(),
       };
       now.missed = this.loadsMissed(now.load);
       if (JSON.stringify(now) !== JSON.stringify(was)) {
         this.page.set(now);
       }
+    }
+
+    /**
+     * Whether the avionics, which had power, are off again before the
+     * flight: for AVIONICS_OFF_MS, but at once where they no longer have the
+     * route, as the G3000 and the G3X Touch empty their flight plan with
+     * their power, until it is loaded there again.
+     */
+    avionicsOff() {
+      return (
+        this.setupFlew() === false &&
+        this.setupSteps.offFor(this.sent.get() ? AVIONICS_OFF_MS : 0)
+      );
     }
 
     /**

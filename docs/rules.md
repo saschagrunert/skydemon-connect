@@ -442,7 +442,9 @@ Guide: [The EFB app](efb.md).
 3. Each of SkyDemonConnect's notices is shown once, also should the app
    load anew.
 4. The status line is amber where something is wrong, of values not
-   taken only its dot from the takeoff until the turnaround's set-up.
+   taken only its dot from the takeoff until the turnaround's set-up. It
+   says `avionics off` before the flight once they had power and lost it
+   for 10 seconds, sooner where they no longer have the route.
 5. [A window in the PC's browser](efb.md#a-window-in-the-pcs-browser)
    shows what the EFB app hands over each second, only while one is open,
    its page asking within 5 seconds; after 10 seconds without, it says
@@ -463,15 +465,18 @@ Guide: [The EFB app](efb.md).
 
 ## The pilot log
 
-<!-- efb/html.js, route.js, tuning.js, tracker.js, weather.js,
-runway.js, constants.js -->
+<!-- efb/html.js, route.js, tuning.js, tracker.js, plan-log.js, weather.js,
+runway.js, constants.js; route-plugin/avionics-plan.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
 
 1. A leg's true airspeed is the cruise profile's at its altitude, an
    indicated one made true by 2 % per 1000 ft; its time and fuel are in
    still air. The track is magnetic, `°T` in the heading where not every
-   track is, those then with an `M`.
+   track is, those then with an `M`. Times planned and to go are in
+   minutes, from an hour on as `1:05 h`, the next point's to go with
+   seconds, which follow the ground speed slowly, at once from 7 % off;
+   times flown as in a logbook, `0:42`.
 2. A point keeps the name it has as loaded in the G1000.
 3. Tapped, an airport shows its tower's frequency, else its
    [Radio](#com-radios), else its CTAF, Unicom or Multicom, as `AFIS` or
@@ -508,13 +513,19 @@ How it follows the flight:
    and the times passed up to the first point changed. Landed within
    5 NM of the destination, the landing is the ATA there, and the page
    names it.
-9. The METAR nearest the aircraft and, from where the
-   [arrival presets](#arrival-presets) come, the one nearest the
-   destination are looked up every minute from the engine start on, also
-   with GDL90 off, and taken from each [hand-over](#traffic-and-gdl90).
-   Below the destination's own, from 5 kt, not variable, stands the runway
-   with most headwind, but none over a tenth shorter, past its threshold,
-   than one within 3 kt and 25%, nor closed, on water or below 150 m.
+9. Changed in the G1000, G3000 or G3X Touch, or flown by a Direct-To,
+   their flight plan is the log's until the next load, or 60 seconds
+   without word of it, with their next point, back a leg too. Left out:
+   a missed approach, and the airports they put before an approach
+   unless flown to. Past a Direct-To off the route, or with none of its
+   points but the start, the log is the route's.
+10. The METAR nearest the aircraft and, from where the
+    [arrival presets](#arrival-presets) come, the one nearest the
+    destination are looked up every minute from the engine start on, also
+    with GDL90 off, and taken from each [hand-over](#traffic-and-gdl90).
+    Below the destination's own, from 5 kt, not variable, stands the runway
+    with most headwind, but none over a tenth shorter, past its threshold,
+    than one within 3 kt and 25%, nor closed, on water or below 150 m.
 
 ## The block times
 
@@ -1621,7 +1632,8 @@ The pilot log:
     to it in the air) or `landed near it`.
 11. `route: the EFB reads the GPS's waypoints: from LOMED to OSMOX`:
     `from none to none` throughout, the avionics don't give them, e.g.
-    the TDS GTNXi.
+    the TDS GTNXi. `route: the G1000's flight plan differs from the route: …`:
+    the log follows that, until it `no longer follows` it.
 
 The METARs near the aircraft:
 

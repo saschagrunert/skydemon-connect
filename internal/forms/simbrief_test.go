@@ -45,7 +45,7 @@ func simbrief(t *testing.T, p *forms.Plan) url.Values {
 	return u.Query()
 }
 
-// The owner's Bonn-Hangelar round in a DA40 D-EHYL at 2300 ft, as SimBrief
+// A Bonn-Hangelar round in a DA40 D-EXXE at 2300 ft, as SimBrief
 // takes it: the same values as VATSIM's form, the points to the second
 // and by their codes, without the route's leading DCT, and the off-block
 // time in UTC.
@@ -53,7 +53,7 @@ func TestSimBrief(t *testing.T) {
 	t.Parallel()
 
 	r := parseFile(t, "Bonn-Hangelar round.flightplan")
-	r.Aircraft.Type, r.Aircraft.Registration, r.LevelFt = "DA40", "D-EHYL", 2300
+	r.Aircraft.Type, r.Aircraft.Registration, r.LevelFt = "DA40", "D-EXXE", 2300
 
 	p, err := forms.New(&r, airports(), bonnCodes(len(r.Points)), now())
 	if err != nil {
@@ -61,7 +61,7 @@ func TestSimBrief(t *testing.T) {
 	}
 
 	want := "https://dispatch.simbrief.com/options/custom?orig=EDDK&dest=EDDK&type=DA40" +
-		"&reg=D-EHYL&callsign=DEHYL&pax=1&units=KGS&cargo=0.005&fl=2300&flightrules=v" +
+		"&reg=D-EXXE&callsign=DEXXE&pax=1&units=KGS&cargo=0.005&fl=2300&flightrules=v" +
 		"&date=28NOV26&deph=12&depm=25" +
 		"&route=EDKB+DCT+503338N0071029E+DCT+503630N0064509E+DCT+504050N0063547E" +
 		"+DCT+504137N0062505E+DCT+NVO"
@@ -76,7 +76,7 @@ func TestSimBrief(t *testing.T) {
 	if q.Get("aircraft") != "DA40" || q.Get("altitude") != "2300" ||
 		q.Get("route") != "DCT EDKB DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E"+
 			" DCT 5042N00625E DCT NVO" ||
-		!strings.HasPrefix(p.FPL(), "(FPL-DEHYL-VG\n-DA40/L-N/N\n-EDDK1225\n") {
+		!strings.HasPrefix(p.FPL(), "(FPL-DEXXE-VG\n-DA40/L-N/N\n-EDDK1225\n") {
 		t.Errorf("VATSIM's form %v, FPL %q", q, p.FPL())
 	}
 }
@@ -220,16 +220,16 @@ func TestSimBriefAirframe(t *testing.T) {
 	t.Parallel()
 
 	r := parseFile(t, "Bonn-Hangelar round.flightplan")
-	r.Aircraft.Registration, r.LevelFt = "D-EHYL", 2300
+	r.Aircraft.Registration, r.LevelFt = "D-EXXE", 2300
 
-	rest := "&callsign=DEHYL&pax=1&units=KGS&cargo=0.005&fl=2300&flightrules=v" +
+	rest := "&callsign=DEXXE&pax=1&units=KGS&cargo=0.005&fl=2300&flightrules=v" +
 		"&date=28NOV26&deph=12&depm=25" +
 		"&route=EDKB+DCT+503338N0071029E+DCT+503630N0064509E+DCT+504050N0063547E" +
 		"+DCT+504137N0062505E+DCT+NVO"
 	mayLoad := ": SimBrief may load your airframe's options over the link's"
 	overLink := ", and load its options over the link's"
 	saved := "123456_1582090020"
-	own := "SimBrief's type C182 and the registration D-EHYL, as your latest SimBrief" +
+	own := "SimBrief's type C182 and the registration D-EXXE, as your latest SimBrief" +
 		" plan of it was on SimBrief's own airframe"
 
 	type airframes = []forms.SimBriefAirframe
@@ -244,33 +244,33 @@ func TestSimBriefAirframe(t *testing.T) {
 		{
 			"by its ID", "T182",
 			airframes{{ID: saved, Type: "C182", ICAO: "C182"}},
-			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+			"type=" + saved, "your airframe D-EXXE from SimBrief, by its ID",
 		},
 		{
 			"of its type", "C182",
 			airframes{{ID: saved, Type: "C182"}},
-			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+			"type=" + saved, "your airframe D-EXXE from SimBrief, by its ID",
 		},
 		{
 			"of no type in SkyDemon", "",
 			airframes{{ID: saved, Type: "C182"}},
-			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+			"type=" + saved, "your airframe D-EXXE from SimBrief, by its ID",
 		},
 		{
 			"of SimBrief's type", "C208",
 			airframes{{ID: saved, Type: "C208", ICAO: "C210"}},
-			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+			"type=" + saved, "your airframe D-EXXE from SimBrief, by its ID",
 		},
 		{
 			"of the plan's ICAO type", "C210",
 			airframes{{ID: saved, Type: "C208", ICAO: "C210"}},
-			"type=" + saved, "your airframe D-EHYL from SimBrief, by its ID",
+			"type=" + saved, "your airframe D-EXXE from SimBrief, by its ID",
 		},
 		{
 			"of neither", "BE36",
 			airframes{{ID: saved, Type: "C208", ICAO: "C210"}},
 			"type=BE36",
-			"D-EHYL's type BE36, without the registration, which would select your saved" +
+			"D-EXXE's type BE36, without the registration, which would select your saved" +
 				" airframe of it, a C208 (ICAO C210)" + overLink,
 		},
 		{
@@ -280,58 +280,58 @@ func TestSimBriefAirframe(t *testing.T) {
 				{ID: "123456_2", Type: "BE36"},
 				{ID: "123456_1", Type: "BE36"},
 			},
-			"type=123456_2", "your airframe D-EHYL from SimBrief, by its ID",
+			"type=123456_2", "your airframe D-EXXE from SimBrief, by its ID",
 		},
 		{
 			"SimBrief's type", "T182",
 			airframes{{ID: "", Type: "C182", ICAO: "C182"}},
-			"type=C182&reg=D-EHYL", own,
+			"type=C182&reg=D-EXXE", own,
 		},
 		{
 			"SimBrief's type, not the ICAO type", "C210",
 			airframes{{ID: "", Type: "C208", ICAO: "C210"}},
-			"type=C208&reg=D-EHYL",
-			"SimBrief's type C208 and the registration D-EHYL, as your latest SimBrief" +
+			"type=C208&reg=D-EXXE",
+			"SimBrief's type C208 and the registration D-EXXE, as your latest SimBrief" +
 				" plan of it was on SimBrief's own airframe",
 		},
 		{
 			"an invalid ID", "T182",
 			airframes{{ID: "1582090020", Type: "C182"}},
-			"type=C182&reg=D-EHYL", own,
+			"type=C182&reg=D-EXXE", own,
 		},
 		{
 			"another type", "BE36",
 			airframes{{ID: saved, Type: "C182"}},
 			"type=BE36",
-			"D-EHYL's type BE36, without the registration, which would select your saved" +
+			"D-EXXE's type BE36, without the registration, which would select your saved" +
 				" airframe of it, a C182" + overLink,
 		},
 		{
 			"other types", "BE36",
 			airframes{{ID: "", Type: "C182"}, {ID: saved}, {ID: "123456_1", ICAO: "DA40"}},
 			"type=BE36",
-			"D-EHYL's type BE36, without the registration, which would select one of your" +
+			"D-EXXE's type BE36, without the registration, which would select one of your" +
 				" saved airframes of it, one of no type known and a DA40" + overLink,
 		},
 		{
 			"SimBrief's own of other types", "BE36",
 			airframes{{ID: "", Type: "C182"}, {ID: "", Type: "DA40"}},
-			"type=BE36&reg=D-EHYL",
-			"D-EHYL's type BE36 and registration, as your SimBrief plans of it were on SimBrief's" +
+			"type=BE36&reg=D-EXXE",
+			"D-EXXE's type BE36 and registration, as your SimBrief plans of it were on SimBrief's" +
 				" own airframes of other types, a C182 and a DA40" + mayLoad,
 		},
 		{
 			"SimBrief's own of another type", "BE36",
 			airframes{{ID: "", Type: "C182"}},
-			"type=BE36&reg=D-EHYL",
-			"D-EHYL's type BE36 and registration, as your SimBrief plan of it was on SimBrief's" +
+			"type=BE36&reg=D-EXXE",
+			"D-EXXE's type BE36 and registration, as your SimBrief plan of it was on SimBrief's" +
 				" own airframe of another type, a C182" + mayLoad,
 		},
 		{
 			"SimBrief's type, one of it saved", "T182",
 			airframes{{ID: "", Type: "C182"}, {ID: saved, Type: "C182"}},
 			"type=C182",
-			"SimBrief's type C182, as your latest SimBrief plan of D-EHYL was on SimBrief's own" +
+			"SimBrief's type C182, as your latest SimBrief plan of D-EXXE was on SimBrief's own" +
 				" airframe, without the registration, which would select your saved airframe of it," +
 				" a C182" + overLink,
 		},
@@ -339,18 +339,18 @@ func TestSimBriefAirframe(t *testing.T) {
 			"SimBrief's type, another saved", "T182",
 			airframes{{ID: "", Type: "C182"}, {ID: saved, Type: "BE36"}},
 			"type=C182",
-			"SimBrief's type C182, as your latest SimBrief plan of D-EHYL was on SimBrief's own" +
+			"SimBrief's type C182, as your latest SimBrief plan of D-EXXE was on SimBrief's own" +
 				" airframe, without the registration, which would select your saved airframe of it," +
 				" a BE36" + overLink,
 		},
 		{
 			"an ID and type of more", "T182",
 			airframes{{ID: saved + "&reg=X", Type: "B738&reg=X", ICAO: "C182"}},
-			"type=T182&reg=D-EHYL", "D-EHYL's type T182 and registration" + mayLoad,
+			"type=T182&reg=D-EXXE", "D-EXXE's type T182 and registration" + mayLoad,
 		},
 		{
 			"nothing known", "T182", nil,
-			"type=T182&reg=D-EHYL", "D-EHYL's type T182 and registration" + mayLoad,
+			"type=T182&reg=D-EXXE", "D-EXXE's type T182 and registration" + mayLoad,
 		},
 	} {
 		r.Aircraft.Type = tc.typ
@@ -639,7 +639,7 @@ func vatsimShared(t *testing.T, p *forms.Plan) shared {
 
 	form := query(t, p)
 
-	// (FPL-DEHYL-VG, -DA40/L-..., -EDDK1225, -N0108A023 DCT ...,
+	// (FPL-DEXXE-VG, -DA40/L-..., -EDDK1225, -N0108A023 DCT ...,
 	// -EDDK0057, -...).
 	lines := strings.Split(strings.TrimPrefix(form.Get("raw"), "(FPL-"), "\n-")
 	if len(lines) != 6 {
@@ -734,13 +734,13 @@ func toMinutes(t *testing.T, w string) string {
 
 // VATSIM's form and SimBrief's page get the same plan: the aerodromes,
 // type, callsign, rules, off-block date and time, cruising altitude and
-// route, of the owner's VFR round and an IFR flight at a flight level,
+// route, of a VFR round and an IFR flight at a flight level,
 // off blocks past midnight UTC.
 func TestSimBriefAgrees(t *testing.T) {
 	t.Parallel()
 
 	bonn := parseFile(t, "Bonn-Hangelar round.flightplan")
-	bonn.Aircraft.Type, bonn.Aircraft.Registration, bonn.LevelFt = "DA40", "D-EHYL", 2300
+	bonn.Aircraft.Type, bonn.Aircraft.Registration, bonn.LevelFt = "DA40", "D-EXXE", 2300
 
 	ifr := parse(t, `<Aircraft Registration="D-EABC" Type="C172" MaximumWeight="1100" />`,
 		`<PrimaryRoute Start="N450000.00 E0110000.00" StartType="Aerodrome" Level="FL65"`+
@@ -760,7 +760,7 @@ func TestSimBriefAgrees(t *testing.T) {
 			name: "VFR", r: &bonn, airports: airports(), codes: bonnCodes(len(bonn.Points)),
 			at: now(),
 			want: shared{
-				dep: "EDDK", dest: "EDDK", typ: "DA40", callsign: "DEHYL", rules: "V",
+				dep: "EDDK", dest: "EDDK", typ: "DA40", callsign: "DEXXE", rules: "V",
 				date: "28NOV26", off: "1225", altitudeFt: 2300,
 				route: strings.Fields("EDKB DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E" +
 					" DCT 5042N00625E DCT NVO"),
@@ -859,9 +859,9 @@ func TestSimBriefRegistrationPassengers(t *testing.T) {
 		loads              []route.Load
 		reg, pax           string
 	}{
-		{"solo", "D-EHYL", r.Loads, "D-EHYL", "1"},
+		{"solo", "D-EXXE", r.Loads, "D-EXXE", "1"},
 		{"lower case, spaces", " n123ab ", nil, "N123AB", ""},
-		{"no seats", "D-EHYL", []route.Load{{Name: "Main", Fuel: true, Amount: 70}}, "D-EHYL", ""},
+		{"no seats", "D-EXXE", []route.Load{{Name: "Main", Fuel: true, Amount: 70}}, "D-EXXE", ""},
 		{"two passengers", "G-ABCD", []route.Load{
 			{Name: "Main Fuel Tank", Fuel: true, Amount: 74},
 			{Name: "Pilot", Amount: 80},

@@ -689,9 +689,13 @@
       // the flight plan the G1000 loaded of its own, as planSignature has
       // it, null until ownLoaded: see foreignPlan. It loads it again in
       // each flight: not a change of the pilot's.
+      // avionicsPlan tells the EFB app's pilot log where the avionics' flight
+      // plan is another than the route as loaded, see pollUrl.
       this.loadedPlan = null;
       this.loaded = null;
       this.ownPlan = null;
+      /** @type {AvionicsPlan} */
+      this.avionicsPlan = new AvionicsPlan(this.avionics.client === "g3x");
     }
 
     /**

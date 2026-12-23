@@ -155,6 +155,7 @@
       // plugin loads the routes.
       if (avionics) {
         this.settleUntil = 0;
+        this.planTold = { text: answer.avionicsPlan, at: Date.now() };
       } else if (this.avionics && !this.settleUntil) {
         this.settleUntil = Date.now() + PLUGIN_HOLD_MS;
       }
@@ -322,6 +323,8 @@
       // with it.
       this.tracking = false;
       this.live.set(null);
+      this.log.set(null);
+      this.planTold = { text: "", at: 0 };
       this.withdraw();
       // Nor does a route wait for its start or the aircraft's position:
       // the next flight's offer takes it anew, and whether it counts.

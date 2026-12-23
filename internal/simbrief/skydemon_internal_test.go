@@ -160,18 +160,18 @@ func checkMatch(t *testing.T, dir fs.FS, tc matchCase) {
 }
 
 // testSameRegistration is SkyDemon's folder of aircraft with two of
-// D-EGRU, of two types, and another of one of them.
+// D-EXXA, of two types, and another of one of them.
 func testSameRegistration() fstest.MapFS {
 	return fstest.MapFS{
-		"Beechcraft Bonanza (D-EGRU).aircraft": {
-			Data: []byte(`<Aircraft Name="Beechcraft Bonanza" Registration="D-EGRU" ` +
+		"Beechcraft Bonanza (D-EXXA).aircraft": {
+			Data: []byte(`<Aircraft Name="Beechcraft Bonanza" Registration="D-EXXA" ` +
 				`Type="BE36" />`),
 		},
-		"Cessna 182 (D-EGRU).aircraft": {
-			Data: []byte(`<Aircraft Name="Cessna 182" Registration="D-EGRU" Type="c182" />`),
+		"Cessna 182 (D-EXXA).aircraft": {
+			Data: []byte(`<Aircraft Name="Cessna 182" Registration="D-EXXA" Type="c182" />`),
 		},
-		"Cessna 182 (D-EGRV).aircraft": {
-			Data: []byte(`<Aircraft Name="Cessna 182" Registration="D-EGRV" Type="C182" />`),
+		"Cessna 182 (D-EXXB).aircraft": {
+			Data: []byte(`<Aircraft Name="Cessna 182" Registration="D-EXXB" Type="C182" />`),
 		},
 		"Diamond DA40 (D-EXXX).aircraft": {
 			Data: []byte(`<Aircraft Name="Diamond DA40" Registration="D-EXXX" Type="DA40" />`),
@@ -189,20 +189,20 @@ func TestMatchType(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []matchCase{
-		{"D-EGRU", "C182", "Cessna 182 (D-EGRU)", 2, true, false},
-		{"DEGRU", "c182", "Cessna 182 (D-EGRU)", 2, true, false},
-		{"D-EGRU", "BE36", "Beechcraft Bonanza (D-EGRU)", 2, true, false},
+		{"D-EXXA", "C182", "Cessna 182 (D-EXXA)", 2, true, false},
+		{"DEXXA", "c182", "Cessna 182 (D-EXXA)", 2, true, false},
+		{"D-EXXA", "BE36", "Beechcraft Bonanza (D-EXXA)", 2, true, false},
 		// Not by the type: the first by its file's name.
-		{"D-EGRU", "", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
-		{"D-EGRU", "PA28", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
-		{"D-EGRU", "DA40", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
+		{"D-EXXA", "", "Beechcraft Bonanza (D-EXXA)", 2, false, false},
+		{"D-EXXA", "PA28", "Beechcraft Bonanza (D-EXXA)", 2, false, false},
+		{"D-EXXA", "DA40", "Beechcraft Bonanza (D-EXXA)", 2, false, false},
 		// One of the registration, of another type: as ever.
 		{"D-EXXX", "C182", "Diamond DA40 (D-EXXX)", 1, false, false},
 		{"D-EYYY", "C182", "Untyped (D-EYYY)", 1, false, false},
 		// None of the registration: the only one of the type.
 		{"N040SB", "DA40", "Diamond DA40 (D-EXXX)", 0, true, false},
 		{"", "da40", "Diamond DA40 (D-EXXX)", 0, true, false},
-		{"N040SB", "BE36", "Beechcraft Bonanza (D-EGRU)", 0, true, false},
+		{"N040SB", "BE36", "Beechcraft Bonanza (D-EXXA)", 0, true, false},
 		// Of several, or of none, none.
 		{"N182SB", "C182", "", 0, false, false},
 		{"N040SB", "PA28", "", 0, false, false},
@@ -222,7 +222,7 @@ func TestMatchType(t *testing.T) {
 		t.Errorf("broken, by the type alone: %+v, %v, %v", a, found, err)
 	}
 
-	a, found, err = Match(dir, "D-EGRU", "C182")
+	a, found, err = Match(dir, "D-EXXA", "C182")
 	if !found || err == nil || a.Name != "Cessna 182" {
 		t.Errorf("broken, by the registration: %+v, %v, %v", a, found, err)
 	}
@@ -230,11 +230,11 @@ func TestMatchType(t *testing.T) {
 	// Of several of the registration and the type, the first by its
 	// file's name.
 	dir = testSameRegistration()
-	dir["Another 182 (D-EGRU).aircraft"] = &fstest.MapFile{
-		Data: []byte(`<Aircraft Name="Another 182" Registration="D-EGRU" Type="C182" />`),
+	dir["Another 182 (D-EXXA).aircraft"] = &fstest.MapFile{
+		Data: []byte(`<Aircraft Name="Another 182" Registration="D-EXXA" Type="C182" />`),
 	}
 
-	a, found, err = Match(dir, "D-EGRU", "C182")
+	a, found, err = Match(dir, "D-EXXA", "C182")
 	if !found || err != nil || a.Name != "Another 182" || a.Registered != 3 || a.OfType != 2 ||
 		!a.ByType {
 		t.Errorf("two of the type: %+v, %v, %v", a, found, err)
@@ -386,8 +386,8 @@ func TestInitials(t *testing.T) {
 }
 
 // testModels is SkyDemon's folder of aircraft with a Bonanza and a T182
-// of D-EGRU, a T182 by its name alone of D-EGRV, as two of D-EGRW, and
-// the only T182 of D-EGRX.
+// of D-EXXA, a T182 by its name alone of D-EXXB, as two of D-EXXC, and
+// the only T182 of D-EXXD.
 func testModels() fstest.MapFS {
 	aircraft := func(name, registration, typ string) *fstest.MapFile {
 		return &fstest.MapFile{Data: []byte(`<Aircraft Name="` + name + `" Registration="` +
@@ -395,14 +395,14 @@ func testModels() fstest.MapFS {
 	}
 
 	return fstest.MapFS{
-		"Beechcraft Bonanza (D-EGRU).aircraft": aircraft("Beechcraft Bonanza", "D-EGRU", "BE36"),
-		"Cessna T182T (D-EGRU).aircraft":       aircraft("Cessna T182T", "D-EGRU", "T182"),
-		"Beechcraft Bonanza (D-EGRV).aircraft": aircraft("Beechcraft Bonanza", "D-EGRV", "BE36"),
-		"Cessna T182T (D-EGRV).aircraft":       aircraft("Cessna T182T", "D-EGRV", ""),
-		"Beechcraft Bonanza (D-EGRW).aircraft": aircraft("Beechcraft Bonanza", "D-EGRW", "BE36"),
-		"Cessna 182 (D-EGRW).aircraft":         aircraft("Cessna 182", "D-EGRW", "T182"),
-		"Cessna T182T (D-EGRW).aircraft":       aircraft("Cessna T182T", "D-EGRW", "T182"),
-		"Cessna T182T (D-EGRX).aircraft":       aircraft("Cessna T182T", "D-EGRX", "T182"),
+		"Beechcraft Bonanza (D-EXXA).aircraft": aircraft("Beechcraft Bonanza", "D-EXXA", "BE36"),
+		"Cessna T182T (D-EXXA).aircraft":       aircraft("Cessna T182T", "D-EXXA", "T182"),
+		"Beechcraft Bonanza (D-EXXB).aircraft": aircraft("Beechcraft Bonanza", "D-EXXB", "BE36"),
+		"Cessna T182T (D-EXXB).aircraft":       aircraft("Cessna T182T", "D-EXXB", ""),
+		"Beechcraft Bonanza (D-EXXC).aircraft": aircraft("Beechcraft Bonanza", "D-EXXC", "BE36"),
+		"Cessna 182 (D-EXXC).aircraft":         aircraft("Cessna 182", "D-EXXC", "T182"),
+		"Cessna T182T (D-EXXC).aircraft":       aircraft("Cessna T182T", "D-EXXC", "T182"),
+		"Cessna T182T (D-EXXD).aircraft":       aircraft("Cessna T182T", "D-EXXD", "T182"),
 	}
 }
 
@@ -413,20 +413,20 @@ func TestMatchModel(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []matchCase{
-		{"D-EGRU", "C182", "Cessna T182T (D-EGRU)", 2, false, true},
-		{"D-EGRU", "c82t", "Cessna T182T (D-EGRU)", 2, false, true},
-		{"D-EGRU", "T182", "Cessna T182T (D-EGRU)", 2, true, false},
-		{"D-EGRU", "BE36", "Beechcraft Bonanza (D-EGRU)", 2, true, false},
-		{"D-EGRU", "PA28", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
-		{"D-EGRU", "", "Beechcraft Bonanza (D-EGRU)", 2, false, false},
+		{"D-EXXA", "C182", "Cessna T182T (D-EXXA)", 2, false, true},
+		{"D-EXXA", "c82t", "Cessna T182T (D-EXXA)", 2, false, true},
+		{"D-EXXA", "T182", "Cessna T182T (D-EXXA)", 2, true, false},
+		{"D-EXXA", "BE36", "Beechcraft Bonanza (D-EXXA)", 2, true, false},
+		{"D-EXXA", "PA28", "Beechcraft Bonanza (D-EXXA)", 2, false, false},
+		{"D-EXXA", "", "Beechcraft Bonanza (D-EXXA)", 2, false, false},
 		// By its name alone.
-		{"D-EGRV", "C182", "Cessna T182T (D-EGRV)", 2, false, true},
+		{"D-EXXB", "C182", "Cessna T182T (D-EXXB)", 2, false, true},
 		// Of two of the model, the first.
-		{"D-EGRW", "C182", "Beechcraft Bonanza (D-EGRW)", 3, false, false},
+		{"D-EXXC", "C182", "Beechcraft Bonanza (D-EXXC)", 3, false, false},
 		// Of the type itself, the first of it, not the other of its model.
-		{"D-EGRW", "T182", "Cessna 182 (D-EGRW)", 3, true, false},
+		{"D-EXXC", "T182", "Cessna 182 (D-EXXC)", 3, true, false},
 		// One alone of the registration: as ever.
-		{"D-EGRX", "BE36", "Cessna T182T (D-EGRX)", 1, false, false},
+		{"D-EXXD", "BE36", "Cessna T182T (D-EXXD)", 1, false, false},
 		// Of none of the registration, not by the model.
 		{"N182SB", "C182", "", 0, false, false},
 	} {
@@ -434,7 +434,7 @@ func TestMatchModel(t *testing.T) {
 	}
 
 	// Not even the only one of the model.
-	const file = "Cessna T182T (D-EGRX).aircraft"
+	const file = "Cessna T182T (D-EXXD).aircraft"
 
 	only := fstest.MapFS{file: testModels()[file]}
 
@@ -450,11 +450,11 @@ func TestAircraftName(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct{ name, registration, want string }{
-		{"Cessna 182", "D-EGRU", "Cessna 182 (D-EGRU)"},
+		{"Cessna 182", "D-EXXA", "Cessna 182 (D-EXXA)"},
 		{"Cessna 182", "", "Cessna 182"},
-		{"", "D-EGRU", "D-EGRU"},
+		{"", "D-EXXA", "D-EXXA"},
 		{"", "", ""},
-		{" Cessna\n182 ", "D-EGRU\t", "Cessna 182 (D-EGRU)"},
+		{" Cessna\n182 ", "D-EXXA\t", "Cessna 182 (D-EXXA)"},
 	} {
 		a := &flightplan.Aircraft{}
 		a.Name, a.Registration = tc.name, tc.registration

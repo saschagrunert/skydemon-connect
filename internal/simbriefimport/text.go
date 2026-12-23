@@ -339,7 +339,7 @@ func matchText(plan *simbrief.Plan, matched *simbrief.Matched, unread bool) stri
 }
 
 // alikeText starts matchText's sentence of the one picked of several of
-// SkyDemon's aircraft that match alike, e.g. "2 aircraft of D-EGRU": the
+// SkyDemon's aircraft that match alike, e.g. "2 aircraft of D-EXXA": the
 // newest route's, see Import.pickNewest, else the first.
 func alikeText(matched *simbrief.Matched, aircraft string) string {
 	which := "the first of its " + aircraft

@@ -92,6 +92,7 @@ func fullRoute() route.Route {
 		CockpitSetupRun:   1766400000000,
 		CockpitSetupPlan:  3735928559,
 		CockpitSetupState: "Cockpit set-up waits for the avionics' power",
+		AvionicsPlan:      "3F2A~2~d~3_ILS 23~0-2~.KRESO_51.0500_7.1000_h~3",
 		RouteState:        "loaded",
 		RouteText:         "EDDK-EDLN loaded without 1 altitude",
 		RouteChosen:       true,

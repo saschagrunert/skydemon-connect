@@ -240,6 +240,9 @@ function avionics(
     mfd,
     flightPlan: () => plan.idents(),
     directTo: plan.directTo,
+    loadApproach: plan.loadApproach,
+    remove: plan.remove,
+    passes: plan.passes,
     failNext: plan.failNext,
     steered: plan.steered,
     get verticalDirectTos() {
@@ -295,6 +298,7 @@ function g3000(world) {
     },
     globals: {
       garminsdk: {
+        FmsUtils: plan.avionicsUtils,
         GarminPrimaryFlightPlanRouteLoader: loaderOf(
           world,
           plan,
@@ -310,7 +314,7 @@ function g3000(world) {
 function g3x(world) {
   const who = "G3X Touch";
   const timers = world.clock.timers(who);
-  const plan = fmsOf(world, who);
+  const plan = fmsOf(world, who, true);
   plan.fms.isPrimary = true;
   const dialog = dialogOf(world, who);
   const bus = busOf(world, who);
@@ -350,7 +354,7 @@ function g3x(world) {
       },
     },
     globals: {
-      garminsdk: {},
+      garminsdk: { FmsUtils: plan.avionicsUtils },
       g3xtouch: {
         G3XInternalPrimaryFlightPlanRouteLoader: loaderOf(
           world,
