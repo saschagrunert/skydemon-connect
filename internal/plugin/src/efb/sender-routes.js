@@ -228,12 +228,9 @@
         (route || noneKind(answer.reason) !== "wait") &&
         this.setup.turnaroundNew(this.tracker.blocks)
       ) {
-        // The route flown, shown as it counted: still shown, its pilot
-        // log and its fuel and payload, until the next takeoff, see
-        // keptFlown. Not the next route, where another was, see routeFlown.
-        const shown = this.details.get();
-        const id = shown && !this.routeFlown() ? shown.route.id : null;
-        const flown = !!route && this.counts(route) && id === route.id;
+        // Still shown, its pilot log and its fuel and payload, until the
+        // next takeoff, see keptFlown.
+        const flown = this.flownNow(route);
         this.countedRoutes.clear();
         this.decide(route, "here");
         if (route && !this.counts(route)) {
@@ -258,6 +255,10 @@
           this.setUpAirport(this.noRouteWhy(route));
         }
       }
+      // The flight from here has a route: see hasNext and planned.
+      if (route && nearStart(route)) {
+        this.startRoute = route;
+      }
       // As the set-up at the route's start, once it is clear that no
       // route plugin loads the routes, which presets them itself; only
       // for a route that counts for this flight.
@@ -270,6 +271,21 @@
       this.refreshPage();
       this.window.told(answer.window);
       return POLL_MS;
+    }
+
+    /**
+     * Whether route, the newest, null for none, is the one just flown, in a
+     * turnaround, once, before it is decided anew which counts, see decide:
+     * shown as it counted. Not the next route, where another was, see
+     * routeFlown and planned.
+     * @param {ServerRoute | null} route
+     */
+    flownNow(route) {
+      const shown = this.details.get();
+      const id = shown && !this.routeFlown() ? shown.route.id : null;
+      return (
+        !!route && this.counts(route) && id === route.id && !this.planned(route)
+      );
     }
 
     /**
@@ -380,6 +396,7 @@
       this.fromAirport = null;
       this.toAirport = null;
       this.sentId = null;
+      this.startRoute = null;
       this.sentSaid = "";
       this.noneSaid = "";
       this.pending = null;

@@ -68,11 +68,13 @@ const SEED = Number(process.env.SIMTEST_SEED) || 0;
 const HOUR_S = 3600;
 
 // The errors a script may log in any of these flights: that
-// SkyDemonConnect doesn't answer, and that the pilot taxies out with
-// other loads than planned.
+// SkyDemonConnect doesn't answer, that the pilot taxies out with other
+// loads than planned, and that a route saved ends where the aircraft is
+// parked.
 const MAY_LOG = [
   "SkyDemonConnect isn't answering",
   /^Before takeoff: the aircraft holds /,
+  /^ED\w\w-ED\w\w ends here\. /,
 ];
 
 // And once MSFS restarted the flight, whose cockpit is cold and dark

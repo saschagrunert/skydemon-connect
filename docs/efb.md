@@ -413,7 +413,9 @@ counts. So a route saved before the flight that starts elsewhere, e.g.
 yesterday's from another airport, is no route for this flight: the page
 **Cockpit** says `No route for this flight: …` under **Route**, and so
 does the status line once no step is left, see
-[the message list](troubleshooting.md#on-the-mfd).
+[the message list](troubleshooting.md#on-the-mfd). Where the route ends
+at your stand, they say to reverse it in SkyDemon instead: in amber where
+you saved it for this flight, as start and destination may be swapped.
 
 Then nothing is loaded, sent or set up for that route. The cockpit
 set-up sets up the airport you stand at instead, the flight is named

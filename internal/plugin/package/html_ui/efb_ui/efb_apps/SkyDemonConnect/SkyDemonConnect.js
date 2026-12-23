@@ -3609,6 +3609,20 @@
   }
 
   /**
+   * What the page says of the newest route, by its name, as the aircraft
+   * stands at its destination, not at its start, not flown there: as if
+   * the two were swapped, see Sender.swapped. True of one flown there
+   * another evening too, which can't be told apart.
+   * @param {string} name
+   */
+  function swappedText(name) {
+    return (
+      name +
+      " ends here. To fly it from here, reverse it in SkyDemon and save it"
+    );
+  }
+
+  /**
    * What the page says as SkyDemonConnect answers without a route: why,
    * reason, where it says, else that none was saved yet. Also where a
    * route plugin loads the routes, as it has none to load either. Of
@@ -19338,8 +19352,9 @@
    * load warns, see Sender.loadsMissed; flown, whether the aircraft has
    * flown, until a turnaround, see Sender.setupFlew; left, a number raised
    * as the aircraft leaves the blocks, or takes off without that seen, see
-   * Tracker.left; flight, the flight it is of, see Sender.flight.
-   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number }} PageState
+   * Tracker.left; flight, the flight it is of, see Sender.flight; swapped,
+   * that the newest route ends here, see Sender.swapped.
+   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null }} PageState
    */
 
   /**
@@ -19362,6 +19377,7 @@
       flown: false,
       left: 0,
       flight: 0,
+      swapped: null,
     };
   }
 
@@ -19472,6 +19488,10 @@
       // page said before it.
       this.sentId = null;
       this.pending = null;
+      // startRoute is the last route that was the newest while the aircraft
+      // was at its start, null without: see hasNext and planned.
+      /** @type {ServerRoute | null} */
+      this.startRoute = null;
       // resendId is the route sent by itself with positions for navaids
       // and waypoints not found, sent once more when they are, and
       // setupHeld its cockpit set-up held back until then, see sendNow:
@@ -19970,6 +19990,7 @@
         flown: this.flewSeen !== false,
         left: this.tracker.left + (this.times.get().offBlocks !== null ? 1 : 0),
         flight: this.flight,
+        swapped: this.swapped(),
       };
       now.missed = this.loadsMissed(now.load);
       if (JSON.stringify(now) !== JSON.stringify(was)) {
@@ -21815,12 +21836,9 @@
         (route || noneKind(answer.reason) !== "wait") &&
         this.setup.turnaroundNew(this.tracker.blocks)
       ) {
-        // The route flown, shown as it counted: still shown, its pilot
-        // log and its fuel and payload, until the next takeoff, see
-        // keptFlown. Not the next route, where another was, see routeFlown.
-        const shown = this.details.get();
-        const id = shown && !this.routeFlown() ? shown.route.id : null;
-        const flown = !!route && this.counts(route) && id === route.id;
+        // Still shown, its pilot log and its fuel and payload, until the
+        // next takeoff, see keptFlown.
+        const flown = this.flownNow(route);
         this.countedRoutes.clear();
         this.decide(route, "here");
         if (route && !this.counts(route)) {
@@ -21845,6 +21863,10 @@
           this.setUpAirport(this.noRouteWhy(route));
         }
       }
+      // The flight from here has a route: see hasNext and planned.
+      if (route && nearStart(route)) {
+        this.startRoute = route;
+      }
       // As the set-up at the route's start, once it is clear that no
       // route plugin loads the routes, which presets them itself; only
       // for a route that counts for this flight.
@@ -21857,6 +21879,21 @@
       this.refreshPage();
       this.window.told(answer.window);
       return POLL_MS;
+    }
+
+    /**
+     * Whether route, the newest, null for none, is the one just flown, in a
+     * turnaround, once, before it is decided anew which counts, see decide:
+     * shown as it counted. Not the next route, where another was, see
+     * routeFlown and planned.
+     * @param {ServerRoute | null} route
+     */
+    flownNow(route) {
+      const shown = this.details.get();
+      const id = shown && !this.routeFlown() ? shown.route.id : null;
+      return (
+        !!route && this.counts(route) && id === route.id && !this.planned(route)
+      );
     }
 
     /**
@@ -21967,6 +22004,7 @@
       this.fromAirport = null;
       this.toAirport = null;
       this.sentId = null;
+      this.startRoute = null;
       this.sentSaid = "";
       this.noneSaid = "";
       this.pending = null;
@@ -23042,10 +23080,10 @@
 
     /**
      * Notifies the pilot of route, offered, see offer, to tap Send to
-     * avionics: by its name once its airports are known, unless withdrawn
-     * by then. Permanent, until withdrawn, see withdraw. Once, also where
-     * the EFB shows no notification: notified again only once withdrawn,
-     * see offerAgain.
+     * avionics, or that it ends here, see swapped: by its name once its
+     * airports are known, unless withdrawn by then. Permanent, until
+     * withdrawn, see withdraw. Once, also where the EFB shows no
+     * notification: notified again only once withdrawn, see offerAgain.
      * @param {ServerRoute} route
      */
     notifyOffer(route) {
@@ -23057,11 +23095,14 @@
             if (this.waiting) {
               this.waiting.notify = false;
             }
+            const swapped = this.swapped();
             this.offered = this.notify(
-              "New SkyDemon route " +
-                name +
-                ": open SkyDemonConnect and tap Send to avionics to load it",
-              "info",
+              swapped
+                ? swapped.text
+                : "New SkyDemon route " +
+                    name +
+                    ": open SkyDemonConnect and tap Send to avionics to load it",
+              swapped ? "warning" : "info",
               "SkyDemon route",
             );
           }
@@ -23229,6 +23270,119 @@
             ", starts near here, but this flight began elsewhere" +
             load
         : text + load;
+    }
+
+    /**
+     * What the page says in place of what happened to the newest route,
+     * null for nothing, where it waits for the pilot and the aircraft
+     * stands on the ground at its destination, not at its start, before it
+     * has flown, or in a turnaround: that it ends here, see swappedText,
+     * and whether that is surely a mistake, warn: it was saved for this
+     * flight. One saved before may be the last evening's. Never for a
+     * route the pilot sent or loaded all the same, see chose, nor for one
+     * just flown here, see flewHere, nor where another was there for the
+     * flight from here, see hasNext, e.g. the way there of this one, the
+     * way back, nor for one picked of a file, whose other routes
+     * may start here: else SkyDemonConnect hands those out. Nor between
+     * flights, or while an answer can't be read, as the page says so.
+     * @returns {{ text: string, warn: boolean } | null}
+     */
+    swapped() {
+      const route = this.route;
+      return route &&
+        !this.away &&
+        !this.unreadable &&
+        (this.sendNeeded() ||
+          (this.pilotAsked() && this.pluginRoute.state !== "tooMany")) &&
+        this.flewSeen === false &&
+        onGround() &&
+        nearEnd(route) &&
+        !nearStart(route) &&
+        !route.picked &&
+        !this.chose(route) &&
+        !this.hasNext() &&
+        !this.flewHere(route)
+        ? {
+            text: swappedText(this.nameOf(route)),
+            warn:
+              this.counts(route) && !savedBefore(route, this.startedAt, false),
+          }
+        : null;
+    }
+
+    /**
+     * Whether the flight from here had a route, see startRoute, whether or
+     * not the avionics took it: not one flown to the last turnaround, see
+     * CockpitSetup.flewFrom, e.g. a round trip.
+     */
+    hasNext() {
+      const { startRoute } = this;
+      return (
+        !!startRoute &&
+        nearStart(startRoute) &&
+        !this.setup.flewFrom(startRoute)
+      );
+    }
+
+    /**
+     * The ID of the route the avionics had on the flight to the last
+     * turnaround, which the MFD tells as flown, see CockpitSetup.legRoute,
+     * "" for none.
+     */
+    legFlown() {
+      return this.setup.turnedAt > 0 ? this.setup.legRoute : "";
+    }
+
+    /**
+     * Whether the aircraft, at route's end, flew it there in this flight:
+     * it is the route flown to the turnaround, see keptFlown, or doesn't
+     * count for what is flown next, and was flown before, see flew, also
+     * with a stop on the way, or circuits here since. One saved since the
+     * turnaround, which counts, wasn't flown, though it may start where
+     * the last flight did.
+     * @param {ServerRoute} route
+     */
+    flewHere(route) {
+      return (
+        (!!this.keptFlown && this.keptFlown.id === route.id) ||
+        (!this.counts(route) && this.flew(route))
+      );
+    }
+
+    /**
+     * Whether the aircraft flew route in this flight, for all the app
+     * knows: the avionics had it on the flight to the last turnaround, see
+     * legFlown, or the aircraft took off at its start.
+     * @param {ServerRoute} route
+     */
+    flew(route) {
+      const start = route.points[0];
+      return (
+        this.legFlown() === route.id ||
+        this.tracker.blocks.takeoffs.some(
+          (p) => distanceM(p.lat, p.lon, start.lat, start.lon) <= NEAR_START_M,
+        )
+      );
+    }
+
+    /**
+     * Whether route, the newest in a turnaround, was planned for a later
+     * flight, not flown: the avionics had another on the flight there, from
+     * its start on, see startRoute, and this one starts at an airfield where
+     * the aircraft didn't take off, see flew. Not one made in flight from
+     * where the aircraft was, nor one joined on the way without another, or
+     * in a flight begun in the air.
+     * @param {ServerRoute} route
+     */
+    planned(route) {
+      const { startRoute } = this;
+      return (
+        !!startRoute &&
+        this.legFlown() === startRoute.id &&
+        this.setup.flewFrom(startRoute) &&
+        String(route.points[0].type || "").toLowerCase() === "aerodrome" &&
+        !this.flew(route)
+      );
     }
 
     /**
@@ -26985,6 +27139,21 @@
   }
 
   /**
+   * What the page says of a route to send or load, or that the avionics ask
+   * about, see PageState, and its dot's mark: that it ends here, see
+   * Sender.swapped, amber where it warns, else status, blue.
+   * @param {PageState} page
+   * @param {string} status
+   */
+  function routeSaid(page, status) {
+    const { swapped } = page;
+    return {
+      mark: swapped && swapped.warn ? "warn" : "busy",
+      text: swapped ? swapped.text : status,
+    };
+  }
+
+  /**
    * What the status line says on every page: the most urgent of what the
    * app has to say, else what happened to the route and the cockpit:
    * mark, its dot's, see markedHtml, text, and note, at its end, which
@@ -27021,7 +27190,8 @@
     // A route to send or load, or a tap that asked for it, or the
     // avionics' question.
     if (s.page.send || s.page.asked || s.page.loading) {
-      return { mark: "busy", text: status, note: "" };
+      const { mark, text } = routeSaid(s.page, status);
+      return { mark, text, note: "" };
     }
     // What a tap on Set up the cockpit now does, else nothing: not over what
     // the next route's card says, that it sets up once parked.
@@ -29348,19 +29518,14 @@
           ? "Route " + escapeHtml(d.route.name)
           : "Route",
       );
-      this.part(
-        "routeLine",
-        status
-          ? markedHtml(
-              s.failing !== null
-                ? "warn"
-                : page.send || page.asked || page.loading
-                  ? "busy"
-                  : sentMark(sent, status),
-              status,
-            )
-          : "",
-      );
+      const { mark, text } =
+        s.failing === null && (page.send || page.asked || page.loading)
+          ? routeSaid(page, status)
+          : {
+              mark: s.failing !== null ? "warn" : sentMark(sent, status),
+              text: status,
+            };
+      this.part("routeLine", text ? markedHtml(mark, text) : "");
       const send = s.sendText();
       this.refs.send.instance.textContent = send;
       this.refs.sendHere.instance.textContent = send;

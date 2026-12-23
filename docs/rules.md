@@ -158,9 +158,8 @@ but for rule 4.2.
    takeoff, or loaded or sent as in rule 4.1 since the landing before it.
 7. After a move it is decided again where the aircraft stands, as in
    rule 5, but only what you loaded or sent since the move counts.
-8. Nothing is decided while SkyDemonConnect doesn't answer, is still
-   reading SkyDemon's routes or can't read them or the newest, nor before
-   MSFS has placed the aircraft: the first answer that tells decides.
+8. Nothing is decided until SkyDemonConnect answers with the routes read
+   and MSFS has placed the aircraft.
 
 Where no route counts:
 
@@ -180,7 +179,12 @@ Where no route counts:
 13. After a turnaround, the route just flown, also one made in flight,
     stays shown with its pilot log, fuel and payload until the next
     takeoff or another newest route; then the log names the flight by the
-    stand's airport.
+    stand's airport. One never loaded or sent, from an airfield where you
+    didn't take off, wasn't flown if you flew there with another loaded.
+14. On the ground, not flown yet, within 5 NM of the newest route's end,
+    not its start, the EFB app says so, amber where it counts and was
+    saved during the flight; not of one flown there, picked, loaded or
+    sent, nor if another from there, not flown, counted before.
 
 ## Routes with several landings
 
@@ -205,10 +209,9 @@ Which route it hands out, by where the aircraft is in MSFS:
    been flown, only after 20 seconds on the ground there below 30 kt
    without a break.
 5. Else, once flown, the route stays, also back at A after a round trip.
-6. Else the first route that starts there, e.g. for a new flight from an
-   earlier route's start.
+6. Else the first route that starts there.
 
-After SkyDemonConnect started anew, e.g. after it crashed:
+After SkyDemonConnect started anew:
 
 7. It hands out the route of the file the avionics or the EFB app hold,
    the first to tell deciding, in flight, or on the ground at its
@@ -233,8 +236,8 @@ The rest:
     alternate did as imported, is never handed out nor offered to pick,
     also after a restart or a save in SkyDemon, until its start or end is
     moved farther.
-13. A route that can't be read, e.g. one without points yet, is left out,
-    as the log says; the others keep their numbers.
+13. A route that can't be read, e.g. one without points yet, is left out;
+    the others keep their numbers.
 14. The G1000, the G3000 and the G3X Touch load the next route by rule 4
     by themselves at its start, also over the route just flown with
     procedures, activated legs, holds and Direct-Tos added in flight.
@@ -1408,9 +1411,8 @@ Guide: [Settings, tray and options](reference.md#tray-icon).
 
 1. Of many UDP addresses the menu lists some, the failing ones first.
 2. The icon turns red when sending fails to every address, or to every
-   one you named but `127.0.0.1`, e.g. a tablet behind a firewall or
-   VPN, or whose name isn't found for 30 seconds; not for `auto`'s
-   broadcasts alone.
+   one you named but `127.0.0.1`, or whose name isn't found for 30
+   seconds; not for `auto`'s broadcasts alone.
 3. The route is named as the MFD names it, as looked up last: one saved
    a moment ago shows the next time the menu opens.
 4. A line why the routes don't reach the avionics stays while that
@@ -1440,21 +1442,18 @@ The log:
 11. A copy whose log is in use, e.g. by a copy in another Windows
     session, logs in `%LOCALAPPDATA%\SkyDemonConnect`, its first lines
     naming the file; where that is in use too, none, as with `-console`.
-12. The log says whether the copy runs as administrator. It stops at
-    32 MiB.
+12. The log stops at 32 MiB.
 13. The log of a run that crashed or was ended in Task Manager is kept as
     `SkyDemonConnect.crash.log`, and a balloon says so.
 14. Only one copy runs at a time in a Windows session. A copy MSFS
-    starts waits up to 23 seconds for one still ending, e.g. updating
-    the plugin after MSFS closed; with MSFS run as administrator, it
-    first asks one that isn't to quit, as that can't reach MSFS, then
-    waits up to 30 seconds for it. Any other start waits up to 3
-    seconds, not at all while the other's tray icon shows.
+    starts waits up to 23 seconds for one still ending; with MSFS run as
+    administrator, it first asks one that isn't to quit, then waits up to
+    30 seconds for it. Any other start waits up to 3 seconds, not at all
+    while the other's tray icon shows.
 15. A copy MSFS or Windows at logon starts that finds another still
     running, or that MSFS starts and can't start, says why in
     `SkyDemonConnect.other.log`, next to the log; any other says that
-    SkyDemonConnect already runs. Both that log and a box tell a wrong
-    option.
+    SkyDemonConnect already runs.
 
 ## Start with MSFS and Windows
 

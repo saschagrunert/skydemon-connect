@@ -712,6 +712,7 @@ function pageState(changes) {
       flown: false,
       left: 0,
       flight: 0,
+      swapped: null,
     },
     changes,
   );
