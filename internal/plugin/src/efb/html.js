@@ -1073,7 +1073,8 @@
    * distance, e.g. "METAR Memmingen (EDJA)", another's with its distance
    * from there, e.g. "METAR for EDMK: Memmingen (EDJA), 14 NM from it".
    * Its text as the sim gives it, not kept together, see keepTogether: it
-   * wraps where a line ends.
+   * wraps where a line ends. Below it which runway its wind favours, where
+   * it has that, see favourRunway.
    * @param {NearestMETAR | METARThere | null | undefined} metar
    */
   function metarHtml(metar) {
@@ -1097,7 +1098,8 @@
       keepTogether(escapeHtml(head)) +
       "</div><div>" +
       escapeHtml(metarBody(metar.text, metar.ident)) +
-      "</div>"
+      "</div>" +
+      (metar.favours ? favoursHtml(metar.favours) : "")
     );
   }
 

@@ -625,6 +625,12 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Flip-flop when it is time; tune one not taken, or changed, yourself.
   [Why](rules.md#the-pilot-log)
 
+- `Wind favours RWY 26: ↓ 9 → 4 kt, 1,400 m asphalt`, below the
+  destination's METAR
+
+  Worked out of that METAR and MSFS's runways; the ATIS or the tower may
+  have another one in use. [Why](rules.md#the-pilot-log)
+
 - `FIS here, © openAIP …` with `126.950 Muenchen Information`
 
   Whom to call where you fly: tap it for COM1's standby.

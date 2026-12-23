@@ -177,7 +177,15 @@
       lat: 49.9608,
       lon: 8.6436,
       altitude: 117.04,
-      runways: [{ elevation: 117.04 }],
+      runways: [
+        {
+          elevation: 117.04,
+          designation: "8-26",
+          direction: 84,
+          length: 1400,
+          surface: 4,
+        },
+      ],
       frequencies: [
         { type: 4, freqMHz: 129.105, name: "Egelsbach Info" },
         { type: 1, freqMHz: 126.105, name: "ATIS" },
@@ -760,6 +768,29 @@
           text: "COM1 standby 126.105",
           warn: false,
         });
+      },
+    },
+    // The same with a METAR of the destination's own, as the app adds it on
+    // the way in, and the runway its wind favours.
+    arriving: {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender, get } = app;
+        await flying(app);
+        const d = sender.details.get();
+        const to = get("destinationOf")(d);
+        sender.weather.kept = METARS.concat({
+          ident: "EDFE",
+          name: "EGELSBACH",
+          text: "EDFE 151450Z 24010KT 9999 SCT045 14/05 Q1018",
+          lat: to.at.lat,
+          lon: to.at.lon,
+        });
+        const live = Object.assign({}, sender.live.get());
+        live.metarThere = sender.metarThere(to, live);
+        get("favourRunway")(live, to, d);
+        sender.live.set(live);
       },
     },
     // At the destination, the engine running still: the flight summed up,

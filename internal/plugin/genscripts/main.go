@@ -120,6 +120,7 @@ func efbParts() []string {
 		"efb/tuning.js",
 		"efb/fis.js",
 		"efb/weather.js",
+		"efb/runway.js",
 		"efb/loader.js",
 		"efb/steps.js",
 		"efb/sender.js",
